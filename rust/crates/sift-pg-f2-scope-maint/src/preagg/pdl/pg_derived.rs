@@ -1,5 +1,6 @@
 use crate::preagg::pdl::{SiftErrBuf, SiftError, SiftStatus, c_void};
-use core::ffi::c_char;
+use core::ffi::{c_char, c_int};
+use sift_pg_base::pg::{externs as pge, server as pgs};
 leaf!(sift_pdl_pg_read_link(p0: *mut c_void, p1: *mut c_void, u0: u64, u1: u64) -> (out_u2: u64, out_u3: u64));
 leaf!(sift_pdl_pg_verify_link(p0: *mut c_void, p1: *mut c_void, u0: u64, u1: u64) -> (out_u2: u64, out_u3: u64));
 leaf!(sift_pdl_pg_page_type(p0: *mut c_void, u0: u64) -> (out_u2: u64, out_u3: u64));
@@ -95,42 +96,34 @@ leaf!(
 leaf!(sift_pdl_pg_mem_end(p0: *mut c_void) -> ());
 leaf!(sift_pdl_pg_spool_arena_size(u0: u64) -> (out_u0: u64));
 leaf!(sift_pdl_pg_buffer_is_valid(p0: *mut c_void) -> (out_u0: u64));
-leaf!(sift_pdl_pg_list_make1_oid(u0: u64) -> (out: *mut c_void));
-leaf!(sift_pdl_pg_list_make2_oid(u0: u64, u1: u64) -> (out: *mut c_void));
-leaf!(sift_pdl_pg_lappend(p0: *mut c_void, p1: *mut c_void) -> (out: *mut c_void));
-leaf!(sift_pdl_pg_list_concat(p0: *mut c_void, p1: *mut c_void) -> (out: *mut c_void));
-leaf!(sift_pdl_pg_list_free(p0: *mut c_void) -> ());
-leaf!(sift_pdl_pg_bms_add_member(i2: i64, p0: *mut sift_abi::PgBitmapset) -> (out: *mut sift_abi::PgBitmapset));
-leaf!(sift_pdl_pg_bms_free(p0: *mut sift_abi::PgBitmapset) -> ());
+pg_try_fn!(sift_pdl_pg_list_make1_oid(u0: u64) -> *mut c_void => pgs::lappend_oid(core::ptr::null_mut(), u0 as u32).cast());
+pg_try_fn!(sift_pdl_pg_list_make2_oid(u0: u64, u1: u64) -> *mut c_void => pgs::lappend_oid(pgs::lappend_oid(core::ptr::null_mut(), u0 as u32), u1 as u32).cast());
+pg_try_fn!(sift_pdl_pg_lappend(p0: *mut c_void, p1: *mut c_void) -> *mut c_void => pgs::lappend(p0.cast(), p1).cast());
+pg_try_fn!(sift_pdl_pg_list_concat(p0: *mut c_void, p1: *mut c_void) -> *mut c_void => pgs::list_concat(p0.cast(), p1.cast()).cast());
+pg_try_fn!(sift_pdl_pg_list_free(p0: *mut c_void) -> () => pge::list_free(p0.cast()));
+pg_try_fn!(sift_pdl_pg_bms_add_member(i2: i64, p0: *mut sift_abi::PgBitmapset) -> *mut sift_abi::PgBitmapset => pgs::bms_add_member(p0, i2 as c_int));
+pg_try_fn!(sift_pdl_pg_bms_free(p0: *mut sift_abi::PgBitmapset) -> () => pge::bms_free(p0));
 leaf!(sift_pdl_pg_palloc0(u0: u64, u1: u64) -> (out_u0: u64));
 leaf!(sift_pdl_pg_repalloc(p0: *mut c_void, u0: u64) -> (out_u0: u64));
-leaf!(sift_pdl_pg_pfree(p0: *mut c_void) -> ());
-leaf!(sift_pdl_pg_pstrdup(p0: *mut c_void) -> (out: *mut c_char));
-leaf!(sift_pdl_pg_memory_context_alloc_zero(p0: *mut sift_abi::HostMemCtx, u0: u64) -> (out: *mut c_void));
+pg_try_fn!(sift_pdl_pg_pfree(p0: *mut c_void) -> () => pge::pfree(p0.cast()));
+pg_try_fn!(sift_pdl_pg_pstrdup(p0: *mut c_void) -> *mut c_char => pge::MemoryContextStrdup(pge::CurrentMemoryContext, p0.cast()));
+pg_try_fn!(sift_pdl_pg_memory_context_alloc_zero(p0: *mut sift_abi::HostMemCtx, u0: u64) -> *mut c_void => pgs::MemoryContextAllocZero(p0, u0 as usize).cast());
 leaf!(sift_pdl_pg_mem_allocset_exact_create(p0: *mut sift_abi::HostMemCtx, p1: *mut c_void, u0: u64) -> (out: *mut sift_abi::HostMemCtx));
-leaf!(sift_pdl_pg_memory_context_reset(p0: *mut c_void) -> ());
-leaf!(sift_pdl_pg_memory_context_delete(p0: *mut sift_abi::HostMemCtx) -> ());
-leaf!(
-    sift_pdl_pg_memory_context_register_reset_callback(
-        p0: *mut sift_abi::HostMemCtx,
-        p1: *mut c_void,
-    ) -> ()
-);
-leaf!(sift_pdl_pg_list_append_unique_oid(p0: *mut c_void, u0: u64) -> (out: *mut c_void));
+pg_try_fn!(sift_pdl_pg_memory_context_reset(p0: *mut c_void) -> () => pge::MemoryContextReset(p0.cast()));
+pg_try_fn!(sift_pdl_pg_memory_context_delete(p0: *mut sift_abi::HostMemCtx) -> () => pge::MemoryContextDelete(p0));
+pg_try_fn!(sift_pdl_pg_memory_context_register_reset_callback(p0: *mut sift_abi::HostMemCtx, p1: *mut c_void) -> () => pge::MemoryContextRegisterResetCallback(p0, p1.cast()));
+pg_try_fn!(sift_pdl_pg_list_append_unique_oid(p0: *mut c_void, u0: u64) -> *mut c_void => pge::list_append_unique_oid(p0.cast(), u0 as u32).cast());
 leaf!(sift_pdl_pg_uncommitted_guard_init(p0: *mut c_void, p1: *mut c_void) -> ());
 leaf!(sift_pdl_pg_uncommitted_guard_disarm(p0: *mut c_void) -> ());
 leaf!(sift_pdl_pg_uncommitted_guard_rethrow(p0: *mut c_void, u0: u64) -> ());
 leaf!(sift_pdl_pg_uncommitted_guard_finish(p0: *mut c_void, u0: u64) -> ());
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_palloc_object(p0: *mut c_void, p1: *mut c_void) -> ());
-#[cfg(feature = "testing")]
-leaf!(sift_pdl_pg_result_row(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> (out_u0: u64));
+pg_try_fn!(#[cfg(feature = "testing")] sift_pdl_pg_result_row(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> u64 => sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(p0.cast(), p1.cast(), p2.cast()));
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_tuple_result(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> (out_u0: u64));
-#[cfg(feature = "testing")]
-leaf!(sift_pdl_pg_f2t_open_index(p0: *mut c_void, u0: u64) -> (out_u0: u64));
-#[cfg(feature = "testing")]
-leaf!(sift_pdl_pg_f2t_open_col_index(p0: *mut c_void, u0: u64) -> (out_u0: u64));
+pg_try_fn!(#[cfg(feature = "testing")] sift_pdl_pg_f2t_open_index(p0: *mut c_void, u0: u64) -> *mut sift_abi::HostRel => sift_pg_f2_storage_maint::storage::test_sql::common_capi::f2t_open_index(p0.cast(), u0 as c_int));
+pg_try_fn!(#[cfg(feature = "testing")] sift_pdl_pg_f2t_open_col_index(p0: *mut c_void, u0: u64) -> *mut sift_abi::HostRel => sift_pg_f2_storage_maint::storage::test_sql::common_capi::f2t_open_col_index(p0.cast(), u0 as c_int));
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_f2t_srf_begin(p0: *mut c_void) -> (out_u0: u64));
 #[cfg(feature = "testing")]
@@ -147,8 +140,7 @@ leaf!(sift_pdl_pg_f2t_compact_gens(p0: *mut c_void, p1: *mut c_void) -> (out_i1:
 leaf!(sift_pdl_pg_f2t_spec(p0: *mut c_void, p1: *mut c_void, u0: u64, u1: u64) -> ());
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_f2t_arg_bound(i1: i64, p0: *mut c_void, p1: *mut c_void) -> (out_u0: u64));
-#[cfg(feature = "testing")]
-leaf!(sift_pdl_pg_f2t_check_compact_locks(p0: *mut c_void, u0: u64) -> ());
+pg_try_fn!(#[cfg(feature = "testing")] sift_pdl_pg_f2t_check_compact_locks(p0: *mut c_void, u0: u64) -> () => sift_pg_f2_storage_maint::storage::test_sql::common_capi::f2t_check_compact_locks(p0.cast(), u0));
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_f2t_require_nonnull(i1: i64, p0: *mut c_void, p1: *mut c_void) -> ());
 #[cfg(feature = "testing")]

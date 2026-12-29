@@ -102,16 +102,17 @@ pub unsafe fn sift_f2a_rjob_flush_stats(
     if stats.is_null() {
         return;
     }
+    #[cfg(feature = "testing")]
     unsafe {
         let j = &*job;
-        cube_reads::sift_pg_cube_read_posting_stats(
-            stats.cast(),
-            j.exact_posting_hit_granules,
-            j.granules_after_part_expand,
-            j.granules_after_key_expand,
-            j.em_repair_rows,
-        );
+        let st = &mut *stats.cast::<crate::scope::store::stats_test::CScopeBuildStatsIn>();
+        st.exact_posting_hit_granules += j.exact_posting_hit_granules;
+        st.granules_after_part_expand += j.granules_after_part_expand;
+        st.granules_after_key_expand += j.granules_after_key_expand;
+        st.em_repair_rows += j.em_repair_rows;
     }
+    #[cfg(not(feature = "testing"))]
+    let _ = job;
 }
 
 pub unsafe fn sift_f2a_rjob_init_fields(
@@ -510,7 +511,11 @@ pub unsafe fn sift_f2a_bld_stats_copy(
     unsafe {
         let b = &*vb;
         (*stats.cast::<SiftScopeBuildStatsBaseC>()).core = b.stats_core;
-        cube_reads::sift_pg_cube_read_before_evict(stats.cast(), b.testing_before_evict as u64);
+        #[cfg(feature = "testing")]
+        {
+            let st = &mut *stats.cast::<crate::scope::store::stats_test::CScopeBuildStatsIn>();
+            st.before_evict = st.before_evict.max(b.testing_before_evict as u64);
+        }
     }
 }
 
@@ -524,7 +529,12 @@ pub unsafe fn sift_f2a_bld_testing_before_evict(vb: *mut RustScopeBuild, live: u
 
 #[inline]
 pub unsafe fn sift_f2a_bld_testing_fanout_folds(add: u64) {
-    unsafe { cube_reads::sift_pg_cube_read_fanout_folds(add) };
+    #[cfg(feature = "testing")]
+    unsafe {
+        (*crate::f2::cube::opt_stream::sift_f2_scope_opt_stats.as_ptr()).fanout_folds += add as i64;
+    }
+    #[cfg(not(feature = "testing"))]
+    let _ = add;
 }
 
 #[inline]
@@ -538,7 +548,11 @@ pub unsafe fn sift_f2a_bld_testing_memberships(
         b.memberships += row_total;
         if spilled {
             b.membership_spills += 1;
-            cube_reads::sift_pg_cube_read_membership_spills(1);
+            #[cfg(feature = "testing")]
+            {
+                (*crate::f2::cube::opt_stream::sift_f2_scope_opt_stats.as_ptr())
+                    .membership_spills += 1;
+            }
         }
     }
 }

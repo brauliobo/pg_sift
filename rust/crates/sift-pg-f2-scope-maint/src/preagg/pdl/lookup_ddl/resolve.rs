@@ -235,7 +235,7 @@ pub(super) fn match_leaf(
     for i in 0..ncols {
         let d = unsafe { &*(*s).cols.cast::<CPdlColDef>().add(i) };
         metas.push(CSchemaLeafMeta {
-            att_name: sift_pdl_attname(base.cast(), (d.attno - 1) as usize) as *const c_char,
+            att_name: sift_pdl_attname(base.cast(), (d.attno - 1) as usize),
             path: d.path,
             parent: c_int::from(d.parent),
             lane: d.lane,
@@ -250,8 +250,7 @@ pub(super) fn match_leaf(
         for i in 0..ncols {
             let d = &*(*s).cols.cast::<CPdlColDef>().add(i);
             metas.push(CSchemaLeafMeta {
-                att_name: sift_pdl_attname(base.cast(), (d.attno - 1) as usize) as usize
-                    as *const c_char,
+                att_name: sift_pdl_attname(base.cast(), (d.attno - 1) as usize),
                 path: d.path,
                 parent: c_int::from(d.parent),
                 lane: d.lane,

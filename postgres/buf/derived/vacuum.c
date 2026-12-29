@@ -203,12 +203,9 @@ PG_LEAF(SiftStatus sift_f2s_pg_f2s_lock_heap_nowait(void *p0, void **out_p1, uin
 		(*out_p1) = heap;
 		(*out_u2) = locked;)
 PG_LEAF(SiftStatus sift_f2s_pg_table_open_collect_derived_vec(uint64 u1, void **out_p0, SiftErrBuf *error), (*out_p0) = table_open(sift_rel_must_exist((Oid) u1), AccessShareLock);)
-PG_LEAF(SiftStatus sift_f2s_pg_try_relation_open(uint64 u1, void **out_p0, SiftErrBuf *error), (*out_p0) = try_relation_open((Oid) u1, NoLock);)
-PG_LEAF(SiftStatus sift_f2s_pg_index_open(uint64 u1, void **out_p0, SiftErrBuf *error), (*out_p0) = index_open((Oid) u1, AccessShareLock);)
 PG_LEAF(SiftStatus sift_f2s_pg_try_index_open_nowait(uint64 u1, void **out_p0, SiftErrBuf *error), (*out_p0) = sift_try_index_open_nowait((Oid) u1, AccessShareLock, NULL);)
 PG_LEAF(SiftStatus sift_f2s_pg_scope_fact_oid(void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_scope_fact_oid((Relation) p0);)
 #ifdef SIFT_TESTING
-PG_LEAF(SiftStatus sift_f2s_pg_relation_open(uint64 u1, void **out_p0, SiftErrBuf *error), (*out_p0) = relation_open((Oid) u1, AccessShareLock);)
 #endif
 PG_LEAF(SiftStatus sift_f2s_pg_f2s_lock_oid_nowait(uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = (uint64) f2s_lock_oid_nowait((Oid) u1);)
 PG_LEAF(SiftStatus sift_f2s_pg_conn_relation_oid(void *p0, void *p1, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = (uint64) sift_conn_relation_oid((Oid) u1, (const char *) p0, (const char *) p1, NoLock, true);)
@@ -230,7 +227,6 @@ PG_LEAF(
 	})
 PG_LEAF(SiftStatus sift_f2s_pg_relation_get_index_predicate(void *p0, void **out_p1, SiftErrBuf *error), (*out_p1) = (void *) RelationGetIndexPredicate((Relation) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_relation_get_index_expressions(void *p0, void **out_p1, SiftErrBuf *error), (*out_p1) = (void *) RelationGetIndexExpressions((Relation) p0);)
-PG_LEAF(SiftStatus sift_f2s_pg_pull_var_clause(void *p0, void **out_p1, SiftErrBuf *error), (*out_p1) = (void *) pull_var_clause((Node *) p0, 0);)
 PG_LEAF(SiftStatus sift_f2s_pg_predicate_implied_by(void *p0, void *p1, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = predicate_implied_by((List *) p0, (List *) p1, false);)
 PG_LEAF(SiftStatus sift_f2s_pg_derived_predicate_ok(void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_derived_predicate_ok((List *) p0, false);)
 PG_LEAF(SiftStatus sift_f2s_pg_scope_resolve(void *p0, void *p1, uint64 u1, SiftErrBuf *error), sift_scope_resolve((Relation) p0, (Relation) p1, false, u1 != 0 ? SIFT_JOURNAL_EMPTY : SIFT_JOURNAL_PLAIN);
@@ -274,9 +270,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_scope_hop_index(int64 i0, void *p0, void *p1, voi
 		(*out_p3) = rel;
 		(*out_i1) = ca;
 		(*out_i2) = cb;)
-PG_LEAF(SiftStatus sift_f2s_pg_lappend_int(int64 i0, void *p0, SiftErrBuf *error), *(List **) p0 = lappend_int(*(List **) p0, (int) i0);)
-PG_LEAF(SiftStatus sift_f2s_pg_lappend(void *p0, void *p1, SiftErrBuf *error), *(List **) p0 = lappend(*(List **) p0, p1);)
-PG_LEAF(SiftStatus sift_f2s_pg_lappend_oid(void *p0, uint64 u1, SiftErrBuf *error), *(List **) p0 = lappend_oid(*(List **) p0, (Oid) u1);)
 PG_LEAF(SiftStatus sift_f2s_pg_split_identifier_string(void *p0, void **out_p1, uint64 *out_u1, SiftErrBuf *error),
 		List *out = NIL;
 		(*out_u1) = SplitIdentifierString(pstrdup((const char *) p0), ',', &out);
@@ -511,7 +504,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_dsa_allocate(void *p0, void *p1, uint64 u1, uint6
 		dsa_pointer dp = dsa_allocate((dsa_area *) p0, (Size) u1);
 		memcpy(dsa_get_address((dsa_area *) p0, dp), p1, (Size) u1);
 		(*out_u2) = dp;)
-PG_LEAF(SiftStatus sift_f2s_pg_dsa_free(void *p0, uint64 u1, SiftErrBuf *error), dsa_free((dsa_area *) p0, (dsa_pointer) u1);)
 PG_LEAF(SiftStatus sift_f2s_pg_par_barrier_await(int64 i0, int64 i1, void *p0, void *p1, uint64 *out_u1,
 												 SiftErrBuf *error),
 		SiftParMember *mem = (SiftParMember *) p0;
@@ -635,7 +627,6 @@ PG_LEAF(
 	memcpy(VARDATA(r.b), p1, sizeof(SiftScopeMapMeasure));
 	memcpy(VARDATA(r.b) + sizeof(SiftScopeMapMeasure), &u1, sizeof(uint64));
 	tuplesort_putdatum((Tuplesortstate *) p0, PointerGetDatum(r.b), false);)
-PG_LEAF(SiftStatus sift_f2s_pg_tuplesort_performsort(void *p0, SiftErrBuf *error), tuplesort_performsort((Tuplesortstate *) p0);)
 PG_LEAF(
 	SiftStatus sift_f2s_pg_tuplesort_getdatum(void *p0, void *p1, uint64 *out_u1, uint64 *out_u2, SiftErrBuf *error),
 	bool nl = false;
@@ -646,7 +637,6 @@ PG_LEAF(
 		memcpy(p1, b, sizeof(SiftScopeMapMeasure));
 		memcpy(&(*out_u2), b + sizeof(SiftScopeMapMeasure), sizeof(uint64));
 	})
-PG_LEAF(SiftStatus sift_f2s_pg_tuplesort_end(void *p0, SiftErrBuf *error), tuplesort_end((Tuplesortstate *) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_ixscan_init2(int64 i0, int64 i1, int64 i2, void *p0, void *p1, void *p2, void *p3,
 											SiftErrBuf *error),
 		sift_ixscan_init2((SiftIxScan *) p0, (Relation) p1, (Relation) p2, (Snapshot) p3, (int) i0, (AttrNumber) i1,
@@ -798,7 +788,6 @@ uint64 sift_pdl_partition_cmd(const void *p0, const void *p1) {
 	}
 	return 0;
 }
-int32 sift_pdl_error_code(const void *p0) { return ((const ErrorData *) p0)->sqlerrcode; }
 uint64 sift_pdl_check_lag(const void *p0) { return ((const StatusRow *) p0)->check_derived_lag; }
 uint64 sift_pdl_leader(const void *p0, const void *p1) {
 	uint64 *o = (uint64 *) p1;

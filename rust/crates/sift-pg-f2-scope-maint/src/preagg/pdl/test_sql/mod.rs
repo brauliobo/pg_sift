@@ -121,8 +121,7 @@ pub(super) fn f2t_open_index_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
     lock: u64,
 ) -> Result<*mut c_void, SiftError> {
-    let a = sift_pdl_pg_f2t_open_index(fcinfo.cast(), lock)?;
-    Ok((a as *mut u8).cast())
+    Ok(sift_pdl_pg_f2t_open_index(fcinfo.cast(), lock)?.cast())
 }
 pub(super) fn f2t_srf_begin_rs(
     fcinfo: *mut sift_abi::HostCallInfo,

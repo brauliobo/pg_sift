@@ -57,7 +57,9 @@ pub(crate) fn pg_cur_mcxt() -> *mut HostMemCtx {
 }
 #[inline]
 pub(crate) unsafe fn pg_close_share(rel: *mut HostRel) {
-    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_table_close(rel, 1) };
+    unsafe {
+        sift_pg_base::pg::externs::table_close(rel, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK)
+    };
 }
 #[inline]
 pub(crate) unsafe fn pg_alloc_raw<T>(

@@ -11,7 +11,6 @@ use crate::scope::store::pg::phase_stats::{
     sift_pg_buffile_close, sift_pg_buffile_read_exact, sift_pg_buffile_write, sift_pg_rel_is_index,
     sift_pg_w6b_buffile_create_fs, sift_pg_w6b_buffile_open_fs,
 };
-use crate::scope::store::pg::reads;
 use crate::scope::store::pg::storage;
 use crate::scope::store::prebuilt_lineage::{CSiftLineageFoldBuf, CSiftLineageLog};
 use crate::shared;
@@ -490,7 +489,14 @@ pub(crate) unsafe fn collect_derived_vec(
     let base = unsafe { crate::scope::store::pg::phase_stats::sift_pg_rel_oid(rel) };
     let is_ix = unsafe { sift_pg_rel_is_index(rel) };
     let h = if is_ix {
-        let indrelid = unsafe { reads::sift_f2s_pg_index_heap_oid(rel.cast()) as u32 };
+        let indrelid = unsafe {
+            let idx = sift_pg_sys::pg_relation_index(rel.cast());
+            if idx.is_null() {
+                0
+            } else {
+                sift_pg_sys::pg_pg_index_indrelid(idx)
+            }
+        };
         let mut oa_p0 = ptr::null_mut();
         crate::check_status(unsafe {
             storage::sift_f2s_pg_table_open_collect_derived_vec(
@@ -507,7 +513,12 @@ pub(crate) unsafe fn collect_derived_vec(
     let st3 = unsafe { storage::sift_f2s_pg_relation_get_index_list(h, &raw mut la_p1, err) };
     if st3 != SiftStatus::Ok {
         if h != rel.cast() {
-            unsafe { reads::sift_f2s_pg_table_close(h, 1) };
+            unsafe {
+                sift_pg_base::pg::externs::table_close(
+                    h,
+                    sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
+                )
+            };
         }
         return Err(st3);
     }
@@ -543,7 +554,9 @@ pub(crate) unsafe fn collect_derived_vec(
     }
     p_list_free(oids.cast());
     if h != rel.cast() {
-        unsafe { reads::sift_f2s_pg_table_close(h, 1) };
+        unsafe {
+            sift_pg_base::pg::externs::table_close(h, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK)
+        };
     }
     Ok(out)
 }

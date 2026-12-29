@@ -52,7 +52,6 @@ static inline uint16 sift_scope_list_meas_slots(const SiftScopeListMeasures *lis
 	return total;
 }
 static inline uint32 sift_derived_payload_slot(const SiftDerivedRecord *record, uint32 g) { return sift_derived_slice_offset(record) + (g - record->granule); }
-static inline bool sift_f2_path_tag_exact(uint8 tag) { return tag == 0 || tag == SIFT_COLTAG_JNULL || tag == SIFT_COLTAG_ROOTKEY; }
 #define SIFT_BRIDGE_DSM_NAME	"sift_scope_bridge_7"
 #define SIFT_BRIDGE_NSTRIPES	8
 typedef struct ScopeReloptions {
@@ -203,9 +202,6 @@ static void f2s_bridge_lock_acquire(int32 stripe, bool exclusive, bool raw_lwloc
 		sift_shm_lock(lk);
 	else
 		sift_shm_lock_shared(lk);
-}
-static bool f2s_lineage_lock_try(Relation rel) {
-	return ConditionalLockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock);
 }
 void sift_f2s_phase_visit(uint32 id) {
 	static const SiftResourceId ids[] = {
@@ -363,22 +359,12 @@ void sift_f2s_pg_usage_snap(int64 *out7) {
 }
 PG_READ(uint64 sift_f2s_pg_f24_ext_write_allowed_f24_ext_write_allowed(void), return (uint64) sift_f24_ext_write_allowed();)
 PG_READ(uint64 sift_f2s_pg_f25_write_allowed(void), return (uint64) (sift_f25_write_allowed() || sift_f24_ext_write_allowed());)
-PG_READ(uint64 sift_f2s_pg_temp_file_limit(void), return (uint64) (int64) temp_file_limit;)
 PG_READ(uint64 sift_f2s_pg_limit_or(uint64 u1), return sift_limit_or(scope_refresh_members, u1);)
 PG_READ(uint64 sift_f2s_pg_w6b_max_par_maint_workers(void), return (uint64) (int64) max_parallel_maintenance_workers;)
 PG_READ(uint64 sift_f2s_pg_w6b_limit_granule_rows(void), return (uint64) sift_limit(f2_granule_rows, SIFT_GRANULE_ROWS);)
 PG_READ(uint64 sift_f2s_pg_w6b_limit_build_mem_min(void), return (uint64) sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN);)
-PG_READ(uint64 sift_f2s_pg_is_in_parallel_mode_w6b_is_in_parallel_mode(void), return (uint64) IsInParallelMode();)
 PG_READ(uint64 sift_f2s_pg_am_auto_vacuum_worker_process(void), return (uint64) AmAutoVacuumWorkerProcess();)
 PG_READ(uint64 sift_f2s_pg_frozen_fxid(void), return U64FromFullTransactionId(sift_xid_to_fxid(FrozenTransactionId));)
-PG_READ(uint64 sift_f2s_pg_read_next_fxid(void), return U64FromFullTransactionId(ReadNextFullTransactionId());)
-PG_READ(uint64 sift_f2s_pg_transaction_id_is_valid(void), return (uint64) TransactionIdIsValid(GetTopTransactionIdIfAny());)
-PG_READ(uint64 sift_f2s_pg_w6a_top_fxid(void), return U64FromFullTransactionId(FullTransactionIdIsValid(GetTopFullTransactionIdIfAny()) ? GetTopFullTransactionIdIfAny() : ReadNextFullTransactionId());)
-PG_READ(uint64 sift_f2s_pg_w6a_cur_subxid(void), return (uint64) GetCurrentSubTransactionId();)
-PG_READ(uint64 sift_f2s_pg_w6b_par_worker_num(void), return (uint64) (int64) ParallelWorkerNumber;)
-PG_READ(void sift_f2s_pg_w6b_current_resowner(void **out_p0), (*out_p0) = (void *) CurrentResourceOwner;)
-PG_READ(void sift_f2s_pg_w6b_top_xact_mcxt(void **out_p0), (*out_p0) = (void *) TopTransactionContext;)
-PG_READ(uint64 sift_f2s_pg_interrupt_holdoff(void), return (uint64) InterruptHoldoffCount;)
 void sift_f2s_pg_note_dir_load(void) {
 #ifdef SIFT_TESTING
     sift_test_granule_dir_loads++;
@@ -402,16 +388,8 @@ sift_f2s_pair_fold((const SiftScopePairMap *) p0, u1 != 0);
 #endif
 return 0;
 }
-PG_READ(void sift_f2s_pg_hold_interrupts(uint64 u0), if (u0) HOLD_INTERRUPTS();
-else RESUME_INTERRUPTS();)
 PG_READ(uint64 sift_f2s_pg_par_pool_usable(uint64 u0), return (!sift_par_pool_usable() || sift_par_pool_busy() || u0 < 2 || sift_worker_paced() || AmAutoVacuumWorkerProcess())
 	? 1 : (uint64) Max(1, Min(Min(max_parallel_maintenance_workers + 1, SIFT_PAR_MAX_THREADS), (int) u0));)
-PG_READ(uint64 sift_f2s_pg___atomic_load_n(void), static uint32 ev = 0;
-		uint32 e = __atomic_load_n(&ev, __ATOMIC_RELAXED);
-		if (e == 0)
-			__atomic_store_n(&ev, (e = WaitEventExtensionNew("SiftScopeParBarrier")), __ATOMIC_RELAXED);
-		return e;)
-PG_READ(uint64 sift_f2s_pg_w6a_proc_self(int64 *out_i0, int64 *out_i1), return (uint64) (((*out_i0) = MyProcPid), ((*out_i1) = (int32) MyProcNumber), 0);)
 PG_READ(uint64 sift_f2s_pg_get_pgproc_by_number(int64 i0, int64 i1), return (uint64) ((int32) i0 == MyProcPid || ((int32) i1 != INVALID_PROC_NUMBER && GetPGProcByNumber((ProcNumber) i1)->pid == (int32) i0));)
 PG_READ(uint64 sift_f2s_pg_w6b_log_refresh_fallback(void *p0, void *p1),
 		ereport(LOG, (errmsg("sift: %s: scope incremental refresh fallback rebuild (reason=%s)",
@@ -420,23 +398,9 @@ PG_READ(uint64 sift_f2s_pg_w6b_log_refresh_fallback(void *p0, void *p1),
 PG_READ(uint64 sift_f2s_pg_call_write_stop(void *p0), bool (*fn)(void);
 memcpy(&fn, &p0, sizeof(fn));
 		return fn != NULL && fn();)
-PG_READ(uint64 sift_f2s_pg_get_memory_chunk_context(void *p0, void **out_p0), *out_p0 = p0;
-		return (uint64) (uintptr_t) ((*out_p0) = (void *) GetMemoryChunkContext((*out_p0)));)
 PG_READ(uint64 sift_f2s_pg_memory_context_get_parent(void *p0, void **out_p0), *out_p0 = p0;
 		return (uint64) (uintptr_t) ((*out_p0) = (void *) MemoryContextGetParent((MemoryContext) (*out_p0)));)
-PG_READ(void sift_f2s_pg_memory_context_set_parent_w6b_mcxt_set_parent(void *p0, void *p1), MemoryContextSetParent((MemoryContext) p0, (MemoryContext) p1);)
-PG_READ(void sift_f2s_pg_unregister_snapshot(void *p0), UnregisterSnapshot((Snapshot) p0);)
 PG_READ(void sift_f2s_pg_unregister_snapshot_from_owner(void *p0, void *p1), UnregisterSnapshotFromOwner((Snapshot) p0, (ResourceOwner) p1);)
-PG_READ(uint64 sift_f2s_pg_w5a_snap_is_mvcc(void *p0), return p0 != NULL && ((Snapshot) p0)->snapshot_type == SNAPSHOT_MVCC;)
-PG_READ(void sift_f2s_pg_w5b_snap_fields(Snapshot snap, uint32 *xmin, uint32 *xmax, uint32 *cid, uint32 *count, int32 *subcount, bool *overflow, const uint32 **xip, const uint32 **subxip),
-	*xmin=snap->xmin;
-	*xmax=snap->xmax;
-	*cid=snap->curcid;
-	*count=snap->xcnt;
-	*subcount=snap->subxcnt;
-	*overflow=snap->suboverflowed;
-	*xip=snap->xip;
-	*subxip=snap->subxip;)
 PG_READ(uint64 sift_f2s_pg_mem_used_w5a_batch_room(void *p0, uint64 u1),
 		SiftF2ScopeParts *p = (SiftF2ScopeParts *) p0;
 		const Size held = p->batch_mem != NULL ? sift_mem_used(p->batch_mem) : 0;
@@ -445,13 +409,6 @@ PG_READ(uint64 sift_f2s_pg_mem_used_w5a_batch_room(void *p0, uint64 u1),
 				   ? 0
 				   : Min((Size) u1, p->batch_mem->hard_limit - Min(held, p->batch_mem->hard_limit));)
 PG_READ(void sift_f2s_pg_memory_context_set_parent_w5a_rowbuf_reparent(void *p0, void *p1), MemoryContextSetParent(((SiftRowBuf *) p0)->cx, (MemoryContext) p1);)
-PG_READ(void sift_f2s_pg_dsa_get_address(void *p0, uint64 u1, void **out_p0), (*out_p0) = dsa_get_address((dsa_area *) p0, (dsa_pointer) u1);)
-PG_READ(uint64 sift_f2s_pg_rel_is_index(void *p0), Relation rel = (Relation) p0;
-		return (uint64) (rel->rd_index != NULL);)
-PG_READ(uint64 sift_f2s_pg_rel_name(void *p0), Relation rel = (Relation) p0;
-		return (uint64) (uintptr_t) RelationGetRelationName(rel);)
-PG_READ(uint64 sift_f2s_pg_relation_get_number_of_blocks(void *p0), Relation rel = (Relation) p0;
-		return (uint64) RelationGetNumberOfBlocks(rel);)
 PG_READ(uint64 sift_f2s_pg_relation_uses_local_buffers(void *p0), Relation rel = (Relation) p0;
 		return (uint64) RelationUsesLocalBuffers(rel);)
 PG_READ(uint64 sift_f2s_pg_w5b_rel_is_scope_am(void *p0), Relation rel = (Relation) p0;
@@ -461,8 +418,6 @@ PG_READ(uint64 sift_f2s_pg_w6a_rel_is_tbl_am(void *p0), Relation rel = (Relation
 PG_READ(uint64 sift_f2s_pg_w6a_bridge_rel_flags(void *p0), Relation rel = (Relation) p0;
 		return (uint64) (rel->rd_rel->relam == sift_catalog()->col_am ||
 						 rel->rd_rel->relam == sift_catalog()->tbl_am);)
-PG_READ(uint64 sift_f2s_pg_rel_locator_copy(void *p0, void *p1), Relation rel = (Relation) p0;
-		return (memcpy(p1, &rel->rd_locator, sizeof(RelFileLocator)), 0ULL);)
 PG_READ(uint64 sift_f2s_pg_index_ready_index_ready_ok(void *p0), Relation rel = (Relation) p0;
 		return (uint64) (sift_index_ready(rel) && !sift_index_quarantined(rel));)
 PG_READ(uint64 sift_f2s_pg_bulk_run_eligible(void *p0), Relation rel = (Relation) p0;
@@ -476,25 +431,6 @@ PG_READ(uint64 sift_f2s_pg_scope_specs_scope_spec_at(int64 i0, void *p0, void **
 		return (uint64) (uintptr_t) ((*out_p1) = (void *) (sift_scope_specs(rel)->s[(int) i0]));)
 PG_READ(uint64 sift_f2s_pg_rel_indkey_find(void *p0, void **out_p1), Relation rel = (Relation) p0;
 		return ((*out_p1) = (void *) rel->rd_index->indkey.values), (uint64) rel->rd_index->indnkeyatts;)
-PG_READ(uint64 sift_f2s_pg_build_pairs_leads(void *p0, uint64 *out_u2), Relation rel = (Relation) p0;
-		double rt = rel->rd_rel->reltuples;
-		memcpy(&(*out_u2), &rt, sizeof(rt));
-		return rel->rd_rel->relispartition;)
-PG_READ(void sift_f2s_pg_attribute_metadata(Relation rel, int16 number, Oid *type, Oid *collation, bool *byval, int16 *len, int8 *align),
-	Form_pg_attribute att=TupleDescAttr(rel->rd_att,number-1);
-	*type=att->atttypid;
-	*collation=att->attcollation;
-	*byval=att->attbyval;
-	*len=att->attlen;
-	*align=(int8)att->attalign;)
-PG_READ(uint64 sift_f2s_pg_index_heap_oid(void *p0), Relation rel = (Relation) p0;
-		return (uint64) (rel->rd_index != NULL ? rel->rd_index->indrelid : InvalidOid);)
-PG_READ(uint64 sift_f2s_pg_rel_natts(void *p0), Relation rel = (Relation) p0;
-		return (uint64) RelationGetDescr(rel)->natts;)
-PG_READ(uint64 sift_f2s_pg_index_relation_get_number_of_key_attributes(void *p0), Relation rel = (Relation) p0;
-		return (uint64) IndexRelationGetNumberOfKeyAttributes(rel);)
-PG_READ(uint64 sift_f2s_pg_w5b_scan_pairs(int64 i0, void *p0), Relation rel = (Relation) p0;
-		return (uint64) rel->rd_indoption[(int) i0];)
 PG_READ(
 	uint64 sift_f2s_pg_w5b_f2_rel_time_info(void *p0, int64 *out_i0, int64 *out_i1), Relation rel = (Relation) p0; {
 		const SiftF2Rel *f = sift_f2_rel(rel);
@@ -515,8 +451,6 @@ PG_READ(uint64 sift_f2s_pg_index_ready_sift_rs_f2b_preagg_floor_cb(void *p0), Re
 PG_READ(uint64 sift_f2s_pg_meta_is_f2(void *p0), Relation rel = (Relation) p0;
 		return (uint64) sift_meta_is_f2(rel);)
 #endif
-PG_READ(uint64 sift_f2s_pg_tuple_desc(void *p0, void **out_p1), Relation rel = (Relation) p0;
-		return (uint64) (uintptr_t) ((*out_p1) = RelationGetDescr(rel));)
 PG_READ(void sift_f2s_pg_meta_resolve_minor(Relation rel, bool *scope, uint16 *minor, bool *ext, bool *f25),
 	*scope=rel && rel->rd_rel->relam==sift_catalog()->scope_am;
 	*minor=rel ? (uint16) sift_meta_resolve_minor(rel) : 0;
@@ -553,7 +487,6 @@ PG_READ(void sift_f2s_pg_f2_rel_key_info(void *p0, int64 *out_i0, int64 *out_i1)
 	(*out_i0) = ((const SiftF2Rel *) p0)->nkey;
 	(*out_i1) = ((const SiftF2Rel *) p0)->nkey > 0 ? ((const SiftF2Rel *) p0)->key_cols[0] : -1;
 })
-PG_READ(uint64 sift_f2s_pg_part_header_blk(void *p0), return (uint64) ((const SiftPart *) p0)->header_blk;)
 PG_READ(uint64 sift_f2s_pg_part_set_read_page_part_set_read_page_if_unset(void *p0, void *p1, uint64 u1,
 																		  void **out_p2, uint64 *out_u2),
 		SiftPart *part = (SiftPart *) p0;
@@ -574,9 +507,6 @@ PG_READ(uint64 sift_f2s_pg_preagg_ngranules(void *p0), return (uint64) ((const S
 PG_READ(void sift_f2s_pg_plan_scopes(const SiftPlanSnapshot *plan, const void **scopes, int32 *count),
 	*scopes=plan->scopes;
 	*count=plan->nscopes;)
-PG_READ(void sift_f2s_pg_w6a_index_info_read(const IndexInfo *info, int32 *workers, bool *concurrent),
-	*workers=info->ii_ParallelWorkers;
-	*concurrent=info->ii_Concurrent;)
 PG_READ(uint64 sift_f2s_pg_partentry_has_l1_count(void *p0),
 		return (uint64) (((const SiftPartitionEntry *) p0)->l0_count == 0 &&
 						 sift_partentry_has_l1_count((const SiftPartitionEntry *) p0) &&
@@ -620,15 +550,10 @@ PG_READ(uint64 sift_f2s_pg_f2_l0_bounds_wanted(void *p0, void *p1, void *p2),
 												 sift_f2_spec_key_sig(&((const SiftF2Store *) p0)->spec));)
 PG_READ(uint64 sift_f2s_pg_scope_reconcile_should_rebuild(void *p0), return (uint64) sift_scope_reconcile_should_rebuild((const SiftScopeReconcileCost *) p0);)
 PG_READ(uint64 sift_f2s_pg_tail_blocks_from(void *p0, uint64 u1, uint64 u2), return sift_tail_blocks_from((const SiftExtent *) p0, (uint32) u1, (BlockNumber) u2);)
-PG_READ(uint64 sift_f2s_pg_f2_path_tag_exact(uint64 u1), return (uint64) sift_f2_path_tag_exact((uint8) u1);)
-PG_READ(void sift_f2s_pg_table_close(void *p0, uint64 u1), table_close((Relation) p0, u1 != 0 ? AccessShareLock : NoLock);)
-PG_READ(void sift_f2s_pg_relation_close_w4_rel_close_nolock(void *p0, uint64 u1), relation_close((Relation) p0, u1 != 0 ? AccessShareLock : NoLock);)
-PG_READ(void sift_f2s_pg_index_close(void *p0, uint64 u1), index_close((Relation) p0, u1 != 0 ? AccessShareLock : NoLock);)
 PG_READ(void sift_f2s_pg_buffile_close_unwind(void *p0, uint64 u1), u1 != 0 ? sift_buffile_close_unwind((BufFile *volatile *) p0) : sift_buffile_close((BufFile *volatile *) p0);)
 PG_READ(void sift_f2s_pg_buf_file_delete_file_set(void *p0, void *p1), BufFileDeleteFileSet((FileSet *) p0, (const char *) p1, true);)
 PG_READ(void sift_f2s_pg_file_close(int64 i0), FileClose((File) i0);)
 PG_READ(void sift_f2s_pg_f2_spans_release(void *p0), sift_f2_spans_release((SiftF2Spans *) p0);)
-PG_READ(void sift_f2s_pg_col_delta_part_map_free(void *p0), if (p0 != NULL) sift_col_delta_part_map_free((SiftColDeltaPartMap *) p0);)
 PG_READ(void sift_f2s_pg_close(void *p0), sift_f2_delta_ops.close((SiftDeltaReader *) p0);)
 PG_READ(void sift_f2s_pg_fsm_note_orphans(void *p0), sift_fsm_note_orphans(&((Relation) p0)->rd_locator);)
 PG_READ(void sift_f2s_pg_delta_stats_merge(void *p0, void *p1), sift_delta_stats_merge((SiftDeltaStats *) p0, (const SiftDeltaStats *) p1);)
@@ -707,15 +632,12 @@ PG_READ(void sift_f2s_pg_explain_wanted(void *p0, uint64 *out_u1, uint64 *out_u2
 	(*out_u1) = sift_explain_wanted((ExplainState *) p0);
 	(*out_u2) = ((ExplainState *) p0)->format == EXPLAIN_FORMAT_TEXT;
 })
-PG_READ(uint64 sift_f2s_pg_list_member_int(int64 i0, void *p0), return (uint64) list_member_int((const List *) p0, (int) i0);)
 PG_READ(uint64 sift_f2s_pg_int_val(void *p0), return (uint64) (int64) intVal(p0);)
 PG_READ(uint64 sift_f2s_pg_str_val(void *p0, void **out_p1), return (uint64) (uintptr_t) ((*out_p1) = strVal(p0));)
-PG_READ(uint64 sift_f2s_pg_pull_var_attnos(void *p0), return (uint64) (int64) ((const Var *) p0)->varattno;)
 PG_READ(uint64 sift_f2s_pg_cd_att_bit(int64 i0), return sift_cd_att_bit((int) i0 + FirstLowInvalidHeapAttributeNumber);)
 PG_READ(void sift_f2s_pg_syscache_register(void), sift_syscache_register(RELOID, f2b_probe_inval_cb, (Datum) 0);)
 PG_READ(void sift_f2s_pg_xact_callback_unnamed_register(void), (sift_xact_callback(f2b_un_xact_cb, NULL), sift_subxact_callback(f2b_un_subxact_cb, NULL));)
 PG_READ(void sift_f2s_pg_xact_touch_unnamed_xact_touch(void), sift_xact_touch();)
-PG_READ(void sift_f2s_pg_unnamed_rel_info(void *p0, void *p1, uint64 *out_u1), (memcpy(p1, &((Relation) p0)->rd_locator, sizeof(RelFileLocator)), ((*out_u1) = GetCurrentSubTransactionId()));)
 PG_READ(void sift_f2s_pg_xact_callback_bridge_register_cbs(void), (sift_xact_callback(f2b_br_xact_cb, NULL), sift_subxact_callback(f2b_br_subxact_cb, NULL));)
 PG_READ(void sift_f2s_pg_horizon_vacuum_read_end_lockrel(uint64 u1), LockRelId lr;
 memcpy(&lr, &u1, sizeof(lr));
@@ -732,20 +654,11 @@ PG_READ(void sift_f2s_pg_cancel_on_dsm_detach(void *p0, void *p1, uint64 u1),
 PG_READ(void sift_f2s_pg_shared_file_set_init(void *p0, void *p1), SharedFileSetInit((SharedFileSet *) p0, ((SiftParLeader *) p1)->pcxt->seg);)
 PG_READ(void sift_f2s_pg_shared_file_set_attach(void *p0, void *p1), SharedFileSetAttach((SharedFileSet *) p0, (dsm_segment *) p1);)
 PG_READ(void sift_f2s_pg_w6a_bridge_payload(void **out_p0), (*out_p0) = w6a_bridge_payload(w6a_bridge_shm);)
-PG_READ(uint64 sift_f2s_pg_w6a_bridge_stripe(void *p0), return (uint64) (int64) (hash_bytes((const unsigned char *) p0, sizeof(RelFileLocator)) % SIFT_BRIDGE_NSTRIPES);)
 PG_READ(void sift_f2s_pg_f2s_bridge_lock_acquire(int64 i0, uint64 u1, uint64 u2), f2s_bridge_lock_acquire((int32) i0, u1 != 0, u2 != 0);)
 PG_READ(void sift_f2s_pg_lwlock_release(int64 i0, uint64 u1), u1 != 0 ? LWLockRelease(&w6a_bridge_shm->lock[(int32) i0]) : sift_shm_unlock(&w6a_bridge_shm->lock[(int32) i0]);)
 PG_READ(void sift_f2s_pg_condition_variable_prepare_to_sleep(int64 i0), ConditionVariablePrepareToSleep(&w6a_bridge_shm->cv[(int32) i0]);)
 PG_READ(void sift_f2s_pg_condition_variable_timed_sleep(int64 i0, int64 i1), ConditionVariableTimedSleep(&w6a_bridge_shm->cv[(int32) i0], (int32) i1, PG_WAIT_EXTENSION);)
-PG_READ(void sift_f2s_pg_condition_variable_cancel_sleep(void), ConditionVariableCancelSleep();)
 PG_READ(void sift_f2s_pg_condition_variable_broadcast(int64 i0), ConditionVariableBroadcast(&w6a_bridge_shm->cv[(int32) i0]);)
-PG_READ(uint64 sift_f2s_pg_f2s_lineage_lock_try(void *p0), return f2s_lineage_lock_try((Relation) p0);)
-PG_READ(void sift_f2s_pg_unlock_page(void *p0), UnlockPage((Relation) p0, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock);)
-PG_READ(void sift_f2s_pg_unlock_relation_oid(uint64 u1), UnlockRelationOid((Oid) u1, AccessShareLock);)
-PG_READ(void sift_f2s_pg_relation_close_w6a_unlock_heap(void *p0, uint64 u1, uint64 u2),
-		if (p0 != NULL)
-			relation_close((Relation) p0, NoLock);
-		if (u2 != 0) UnlockRelationOid((Oid) u1, AccessShareLock);)
 PG_READ(uint64 sift_f2s_pg_w6b_scan_progress(uint64 u1, uint64 u2),
 		const int idx[5] = {PROGRESS_CREATEIDX_PHASE, PROGRESS_CREATEIDX_TUPLES_TOTAL,
 							PROGRESS_CREATEIDX_TUPLES_DONE, PROGRESS_SCAN_BLOCKS_TOTAL, PROGRESS_SCAN_BLOCKS_DONE};

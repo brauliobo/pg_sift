@@ -225,8 +225,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_raw_expression_tree_walker(int64 i1, void *p0, vo
 		(*out_u0) = raw_expression_tree_walker(p0, pdl_expr_walk_cb, &w);)
 PG_LEAF(SiftStatus sift_pdl_pg_set_opfuncid(void *p0, SiftErrBuf *error), set_opfuncid(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_set_sa_opfuncid(void *p0, SiftErrBuf *error), set_sa_opfuncid(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_expr_type(void *p0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = exprType(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_expr_collation(void *p0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = exprCollation(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_expr_typmod(void *p0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = (uint64) (int64) exprTypmod(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_make_relabel_type(int64 i2, void *p0, uint64 u0, uint64 u1, void **out, SiftErrBuf *error), *out = makeRelabelType(p0, (Oid) u0, (int32) i2, (Oid) u1, COERCE_IMPLICIT_CAST);)
 PG_LEAF(SiftStatus sift_pdl_pg_make_coalesce(void *p0, void *p1, void **out_p2, SiftErrBuf *error),
@@ -244,7 +242,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_make_range_table(uint64 u0, void **out_p0, SiftEr
 		rte->rtekind = RTE_RELATION;
 		rte->relid = (Oid) u0;
 		(*out_p0) = list_make1(rte);)
-PG_LEAF(SiftStatus sift_pdl_pg_eval_const_expressions(void *p0, void **out, SiftErrBuf *error), *out = eval_const_expressions(NULL, p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_fix_opfuncids(void *p0, SiftErrBuf *error), fix_opfuncids(p0);)
 extern SiftStatus sift_pdl_pg_equal(void *p0, void *p1, uint64 *out_u0, SiftErrBuf *error);
 SiftStatus
@@ -292,9 +289,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_sys_cache_get_attr(int64 i1, void *p0, void **out
 		if (raw) pfree(raw);)
 PG_LEAF(SiftStatus sift_pdl_pg_pg_class_aclcheck(uint64 u0, uint64 u1, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = (pg_class_aclcheck((Oid) u0, (Oid) u1, ACL_SELECT) == ACLCHECK_OK);)
 PG_LEAF(SiftStatus sift_pdl_pg_attname_att_num(void *p0, void *p1, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = (uint64) (int64) attnameAttNum(p0, p1, false);)
-PG_LEAF(SiftStatus sift_pdl_pg_get_base_type(uint64 u0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = getBaseType((Oid) u0);)
-PG_LEAF(SiftStatus sift_pdl_pg_get_atttype(int64 i2, uint64 u0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = get_atttype((Oid) u0, (AttrNumber) i2);)
-PG_LEAF(SiftStatus sift_pdl_pg_get_typlen(uint64 u0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = (uint64) (int64) get_typlen((Oid) u0);)
 PG_LEAF(SiftStatus sift_pdl_pg_get_typlenbyvalalign(uint64 u0, int64 *out_i2, uint64 *out_u1, uint64 *out_u2,
 													SiftErrBuf *error),
 		int16 tl = 0;
@@ -306,20 +300,14 @@ PG_LEAF(SiftStatus sift_pdl_pg_get_typlenbyvalalign(uint64 u0, int64 *out_i2, ui
 		(*out_u2) = (unsigned char) al;)
 PG_LEAF(SiftStatus sift_pdl_pg_get_collation_isdeterministic(uint64 u0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = get_collation_isdeterministic((Oid) u0);)
 PG_LEAF(SiftStatus sift_pdl_pg_get_attname(int64 i2, uint64 u0, const char **out, SiftErrBuf *error), *out = get_attname((Oid) u0, (AttrNumber) i2, false);)
-PG_LEAF(SiftStatus sift_pdl_pg_get_attnum(void *p0, uint64 u0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = (uint64) (int64) get_attnum((Oid) u0, p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_get_opfamily_member(int64 i2, uint64 u0, uint64 u1, uint64 u2, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = get_opfamily_member((Oid) u0, (Oid) u1, (Oid) u2, (int16) i2);)
 PG_LEAF(SiftStatus sift_pdl_pg_get_opcode(uint64 u0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = get_opcode((Oid) u0);)
-PG_LEAF(SiftStatus sift_pdl_pg_get_commutator(uint64 u0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = get_commutator((Oid) u0);)
-PG_LEAF(SiftStatus sift_pdl_pg_get_op_opfamily_strategy(uint64 u0, uint64 u1, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = (uint64) (int64) get_op_opfamily_strategy((Oid) u0, (Oid) u1);)
 PG_LEAF(SiftStatus sift_pdl_pg_op_input_types(uint64 u0, uint64 *out_u1, uint64 *out_u2, SiftErrBuf *error),
 		Oid lt = InvalidOid, rt = InvalidOid;
 		op_input_types((Oid) u0, &lt, &rt);
 		(*out_u1) = lt;
 		(*out_u2) = rt;)
-PG_LEAF(SiftStatus sift_pdl_pg_get_opfamily_proc(int64 i2, uint64 u0, uint64 u1, uint64 u2, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = get_opfamily_proc((Oid) u0, (Oid) u1, (Oid) u2, (int16) i2);)
 PG_LEAF(SiftStatus sift_pdl_pg_get_opname(uint64 u0, const char **out, SiftErrBuf *error), *out = get_opname((Oid) u0);)
-PG_LEAF(SiftStatus sift_pdl_pg_get_func_namespace(uint64 u0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = get_func_namespace((Oid) u0);)
-PG_LEAF(SiftStatus sift_pdl_pg_get_func_name(uint64 u0, const char **out, SiftErrBuf *error), *out = get_func_name((Oid) u0);)
 PG_LEAF(
 	SiftStatus sift_pdl_pg_builtin_internal(uint64 u0, uint64 *out_u0, SiftErrBuf *error), *out_u0 = u0;
 	Oid fid = (Oid) (*out_u0);
@@ -330,7 +318,6 @@ PG_LEAF(
 		ok = pr->prolang == INTERNALlanguageId && !pr->prosecdef && pr->provolatile == PROVOLATILE_IMMUTABLE;
 		ReleaseSysCache(tp);
 	}(*out_u0) = ok;)
-PG_LEAF(SiftStatus sift_pdl_pg_attcollation(int64 i2, void *p0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = TupleDescAttr(RelationGetDescr((Relation) p0), (int) i2 - 1)->attcollation;)
 static bool pdl_try_prepare_where(Relation index, Relation lookup, void *predicate, void **qual) {
 	volatile bool ok = true;
 	SIFT_PG_TRY_QUIET();
@@ -440,14 +427,11 @@ PG_LEAF(SiftStatus sift_pdl_pg_register_snapshot(void *p0, void **out, SiftErrBu
 PG_LEAF(SiftStatus sift_pdl_pg_get_latest_snapshot(void **out, SiftErrBuf *error), *out = GetLatestSnapshot();)
 PG_LEAF(SiftStatus sift_pdl_pg_active_snapshot_set(void **out, SiftErrBuf *error), *out = (ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot());)
 #ifdef SIFT_TESTING
-PG_LEAF(SiftStatus sift_pdl_pg_get_active_snapshot(void **out, SiftErrBuf *error), *out = GetActiveSnapshot();)
 #endif
 uint64 sift_pdl_pg_isolation_is_serializable(void) { return IsolationIsSerializable(); }
 PG_LEAF(SiftStatus sift_pdl_pg_table_beginscan(void *p0, void *p1, void **out, SiftErrBuf *error), *out = sift_table_beginscan(p0, p1, 0, NULL);)
 PG_LEAF(SiftStatus sift_pdl_pg_table_scan_getnextslot(void *p0, void *p1, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = table_scan_getnextslot(p0, ForwardScanDirection, p1);)
 PG_LEAF(SiftStatus sift_pdl_pg_table_endscan(void *p0, SiftErrBuf *error), table_endscan(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_table_slot_create(void *p0, void *p1, void **out, SiftErrBuf *error), *out = table_slot_create(p0, p1);)
-PG_LEAF(SiftStatus sift_pdl_pg_exec_drop_single_tuple_table_slot(void *p0, SiftErrBuf *error), ExecDropSingleTupleTableSlot(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_exec_clear_tuple(void *p0, SiftErrBuf *error), ExecClearTuple(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_slot_getattr(int64 i2, void *p0, uint64 *out_u0, uint64 *out_u1, SiftErrBuf *error),
 		bool isnull = false;
@@ -461,7 +445,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_datum_get_text_pp(uint64 u0, void **out_p0, void 
 		(*out_p1) = VARDATA_ANY(t);
 		(*out_u1) = VARSIZE_ANY_EXHDR(t);
 		(*out_u2) = (Pointer) t != DatumGetPointer((Datum) u0);)
-PG_LEAF(SiftStatus sift_pdl_pg_cstring_to_text_with_len(void *p0, uint64 u0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = PointerGetDatum(cstring_to_text_with_len(p0, (int) u0));)
 PG_LEAF(SiftStatus sift_pdl_pg_construct_array(int64 i2, int64 i3, void *p0, uint64 u0, uint64 u1, uint64 u2, void **out, SiftErrBuf *error), *out = construct_array(p0, (int) i2, (Oid) u0, (int) i3, u1 != 0, (char) u2);)
 PG_LEAF(SiftStatus sift_pdl_pg_ixscan_init2(int64 i2, int64 i3, void *p0, void *p1, void *p2, void *p3, SiftErrBuf *error), sift_ixscan_init2(p0, p1, p2, p3, 1, (AttrNumber) i2, (AttrNumber) i3);)
 PG_LEAF(SiftStatus sift_pdl_pg_ixscan_rescan(void *p0, void *p1, SiftErrBuf *error), sift_ixscan_rescan(p0, p1);)
@@ -475,9 +458,7 @@ PG_LEAF(SiftStatus sift_pdl_pg_ixscan_next(void *p0, uint64 *out_u0, uint64 *out
 		(*out_u3) = v1;
 		(*out_u4) = n1;)
 PG_LEAF(SiftStatus sift_pdl_pg_index_beginscan(int64 i2, void *p0, void *p1, void *p2, void **out_p3, SiftErrBuf *error), (*out_p3) = sift_index_beginscan(p0, p1, p2, (int) i2);)
-PG_LEAF(SiftStatus sift_pdl_pg_index_rescan(int64 i2, void *p0, void *p1, SiftErrBuf *error), index_rescan(p0, p1, (int) i2, NULL, 0);)
 PG_LEAF(SiftStatus sift_pdl_pg_index_getnext_slot(void *p0, void *p1, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = index_getnext_slot(p0, ForwardScanDirection, p1);)
-PG_LEAF(SiftStatus sift_pdl_pg_index_endscan(void *p0, SiftErrBuf *error), index_endscan(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_scan_key_entry_initialize(int64 i2, int64 i3, void *p0, uint64 u0, uint64 u1,
 														 uint64 u2, uint64 u3, SiftErrBuf *error),
 		ScanKeyEntryInitialize(p0, (int) i2, (AttrNumber) i3, BTEqualStrategyNumber, (Oid) u0, (Oid) u1,
@@ -490,7 +471,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_hash_search(int64 i2, void *p0, void *p1, void **
 		(*out_p2) = hash_search(p0, p1, (HASHACTION) i2, &found);
 		(*out_u0) = found;)
 uint64 sift_pdl_pg_hash_get_num_entries(void *p0) { return hash_get_num_entries(p0); }
-PG_LEAF(SiftStatus sift_pdl_pg_create_executor_state(void **out, SiftErrBuf *error), *out = CreateExecutorState();)
 PG_LEAF(SiftStatus sift_pdl_pg_exec_init_qual(void *p0, void **out, SiftErrBuf *error), *out = ExecInitQual(p0, NULL);)
 PG_LEAF(SiftStatus sift_pdl_pg_get_per_tuple_expr_context(void *p0, void *p1, void *p2, uint64 *out_u0,
 														  SiftErrBuf *error),

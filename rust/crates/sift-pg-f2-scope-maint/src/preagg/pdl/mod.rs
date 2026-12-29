@@ -14,6 +14,23 @@ macro_rules! leaf {
         }
     }
 }
+macro_rules! pg_try_fn {
+    ($(#[$m:meta])* $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr) => {
+        $(#[$m])*
+        #[inline]
+        pub(super) fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
+            unsafe { sift_pg_base::pg::pg_try_call(|| $body) }
+        }
+    };
+}
+macro_rules! pg_read_fn {
+    ($name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr) => {
+        #[inline]
+        pub(super) fn $name($($arg: $ty),*) -> $ret {
+            unsafe { $body }
+        }
+    };
+}
 mod pg_access;
 mod pg_derived;
 mod pg_lookup;
@@ -255,8 +272,7 @@ pub(crate) fn bms_add_pg(b: *mut PgBitmapset, m: i32) -> Result<*mut PgBitmapset
 }
 #[inline]
 pub(crate) fn mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
-    let a = sift_pdl_pg_memory_context_switch_to(cx);
-    Ok(a as *mut HostMemCtx)
+    Ok(sift_pdl_pg_memory_context_switch_to(cx))
 }
 #[inline]
 pub(crate) fn mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> {

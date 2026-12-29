@@ -342,7 +342,11 @@ pub unsafe extern "C" fn sift_f2a_buffile_close_slot(fp: *mut *mut sift_abi::Hos
 }
 #[inline]
 pub unsafe fn sift_f2a_em_test_note_slot_cache_hit() {
-    unsafe { cube_reads::sift_pg_cube_read_slot_hit() };
+    #[cfg(feature = "testing")]
+    unsafe {
+        (*crate::scope::store::pg::test_sql::sift_f2_scope_proj_em_stats.as_ptr())
+            .em_slot_cache_hits += 1;
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_gran_source_rows_direct(
@@ -503,7 +507,11 @@ pub unsafe fn sift_f2a_em_spill_debug_log(f: *mut sift_abi::HostBufFile, n: u64)
 }
 #[inline]
 pub unsafe fn sift_f2a_em_test_note_sparse_drop() {
-    unsafe { cube_reads::sift_pg_cube_read_sparse_drop() };
+    #[cfg(feature = "testing")]
+    unsafe {
+        (*crate::scope::store::pg::test_sql::sift_f2_scope_proj_em_stats.as_ptr())
+            .em_sparse_drops += 1;
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_gran_source_cube_direct(

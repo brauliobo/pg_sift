@@ -17,14 +17,11 @@ pub unsafe fn sift_f2a_ent_live(
     row_ord: u32,
     live_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_flag0: bool = Default::default();
-        let st = unsafe {
-            cube::sift_pg_cube_live(e.cast_mut().cast(), gidx, row_ord, &raw mut a_flag0, err)
-        };
-        *live_out = if st == SiftStatus::Ok { a_flag0 } else { true };
-        st
-    })
+    unsafe {
+        super::host_out_or(live_out, true, |v, err| {
+            cube::sift_pg_cube_live(e.cast_mut().cast(), gidx, row_ord, v, err)
+        })
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_ent_meta_excl_covered(e: *const sift_abi::HostScopeEntity) -> bool {
@@ -79,9 +76,8 @@ pub unsafe fn sift_f2a_ent_scan_ring(
     out: *mut SiftScopeNewestC,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut count = 0;
-        let status = unsafe {
+    unsafe {
+        super::host_out_or(n_out, 0, |count, err| {
             cube::sift_pg_cube_scan_ring(
                 e.cast_mut().cast(),
                 out.cast(),
@@ -90,16 +86,12 @@ pub unsafe fn sift_f2a_ent_scan_ring(
                 hi,
                 gidx,
                 ring,
-                &mut count,
+                count,
                 impure,
                 err,
             )
-        };
-        {
-            *n_out = if status == SiftStatus::Ok { count } else { 0 }
-        };
-        status
-    })
+        })
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_ent_scan_stride(
@@ -111,25 +103,20 @@ pub unsafe fn sift_f2a_ent_scan_stride(
     out: *mut SiftScopeNewestC,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut count = 0;
-        let status = unsafe {
+    unsafe {
+        super::host_out_or(n_out, 0, |count, err| {
             cube::sift_pg_cube_scan_stride(
                 e.cast_mut().cast(),
                 out.cast(),
                 key,
                 gidx,
                 stride,
-                &mut count,
+                count,
                 impure,
                 err,
             )
-        };
-        {
-            *n_out = if status == SiftStatus::Ok { count } else { 0 }
-        };
-        status
-    })
+        })
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_meta_topk_full(
@@ -210,28 +197,20 @@ pub unsafe fn sift_f2a_call_void_cb(
     })
 }
 #[inline]
-unsafe fn call_bool_out(
-    ok_out: *mut bool,
-    call: impl FnOnce(*mut bool) -> SiftStatus,
-) -> SiftStatus {
-    let mut ok = false;
-    let st = call(&raw mut ok);
-    if st == SiftStatus::Ok {
-        unsafe { *ok_out = ok };
-    }
-    st
-}
-#[inline]
 pub unsafe fn sift_f2a_map_meas_read(
     map_meas: *mut c_void,
     sec: *const SiftScopeSectionC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        call_bool_out(ok_out, |ok| {
-            cube::sift_pg_cube_scope_map_meas_read(map_meas.cast(), sec.cast_mut().cast(), ok, err)
+    *ok_out = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_f2_storage::storage::root::scope_api::sift_scope_map_meas_read(
+                map_meas.cast(),
+                sec.cast(),
+            )
         })
-    })
+    }?;
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2a_base_bins_read(
@@ -240,24 +219,16 @@ pub unsafe fn sift_f2a_base_bins_read(
     sec: *const SiftScopeSectionC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a_flag0: bool = Default::default();
-        let st = unsafe {
-            cube::sift_pg_cube_scope_base_bins_read(
+    *ok_out = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_f2_storage::storage::root::scope_api::sift_scope_base_bins_read(
                 base_bins.cast(),
                 map_meas.cast_mut().cast(),
-                sec.cast_mut().cast(),
-                &raw mut a_flag0,
-                err,
+                sec.cast(),
             )
-        };
-        if st == SiftStatus::Ok {
-            {
-                *ok_out = a_flag0
-            };
-        }
-        st
-    })
+        })
+    }?;
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2a_list_meas_read(
@@ -265,11 +236,15 @@ pub unsafe fn sift_f2a_list_meas_read(
     sec: *const SiftScopeSectionC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        call_bool_out(ok_out, |ok| {
-            cube::sift_pg_cube_scope_list_meas_read(meta.cast(), sec.cast_mut().cast(), ok, err)
+    *ok_out = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_f2_storage::storage::root::scope_api::sift_scope_list_meas_read(
+                meta.cast(),
+                sec.cast(),
+            )
         })
-    })
+    }?;
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2a_colz_require_lz4(what: *const c_char) -> Result<(), sift_host::SiftError> {

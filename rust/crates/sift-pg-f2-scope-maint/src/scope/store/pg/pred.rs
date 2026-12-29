@@ -90,7 +90,7 @@ pub(crate) unsafe fn sift_pg_pull_var_attnos(
             }
             for i in 0..n {
                 let v = p_list_nth(vars.cast(), i) as usize as *mut c_void;
-                unsafe { *arr.add(i) = reads::sift_f2s_pg_pull_var_attnos(v.cast()) as i32 };
+                unsafe { *arr.add(i) = i32::from(sift_pg_sys::pg_var_attno(v.cast())) };
             }
 
             *atts_out = arr;
@@ -316,7 +316,8 @@ pub(crate) unsafe fn sift_pg_pred_init(
             Ok(p) => p,
             Err(st) => return st,
         };
-        let natts = reads::sift_f2s_pg_rel_natts(p.heap.cast()) as usize;
+        let natts =
+            sift_pg_sys::pg_tupdesc_natts(sift_pg_sys::pg_relation_desc(p.heap.cast())) as usize;
         let leaves =
             common::host_alloc_cur((natts + 1) * size_of::<i32>(), true, err).cast::<i32>();
         if leaves.is_null() {
@@ -364,9 +365,7 @@ pub(crate) unsafe fn sift_pg_pred_init(
             }
         }
         if !is_nt {
-            let mut td_q_p1 = ptr::null_mut();
-            let ds = reads::sift_f2s_pg_tuple_desc(p.heap.cast(), &raw mut td_q_p1) as usize
-                as *mut c_void;
+            let ds = sift_pg_sys::pg_relation_desc(p.heap.cast()).cast::<c_void>();
             let mut ei_p2 = ptr::null_mut();
             let mut ei_p3 = ptr::null_mut();
             let mut ei_p4 = ptr::null_mut();

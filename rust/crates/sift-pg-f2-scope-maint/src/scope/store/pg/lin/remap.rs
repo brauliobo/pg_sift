@@ -217,8 +217,9 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
             err,
         ));
         let pred = pa_p1;
-        let nkey =
-            reads::sift_f2s_pg_index_relation_get_number_of_key_attributes(index.cast()) as i32;
+        let nkey = i32::from(sift_pg_sys::pg_pg_index_nkeyatts(
+            sift_pg_sys::pg_relation_index(index.cast()),
+        ));
         let pairs = sift_scope_am_pairs(index);
         let mut pred_ok = true;
         if !pred.is_null() {

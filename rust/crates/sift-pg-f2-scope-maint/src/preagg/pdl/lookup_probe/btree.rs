@@ -460,7 +460,7 @@ pub unsafe fn sift_derived_cache_probe(
                         kv.p[k].cast_mut().cast(),
                         u64::from(kv.len[k]),
                     )?;
-                    sift_pdl_scan_argument((sk_base.add(i * sk_stride)).cast(), (ct) as usize);
+                    sift_pdl_scan_argument((sk_base.add(i * sk_stride)).cast(), ct as usize);
                 }
             }
             mcxt_switch(old)?;

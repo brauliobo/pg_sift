@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
                 &raw mut ka_p1,
             );
             let ind0 = *ka_p1.cast::<i16>();
-            let indopt0 = crate::scope::store::pg::reads::sift_f2s_pg_w5b_scan_pairs(0, ix.cast());
+            let indopt0 = i64::from(*sift_pg_sys::pg_relation_indoption(ix.cast())) as u64;
             if out.is_null() && (ind0 != a_att || (indopt0 & 1) != 0) {
                 let st_sp = host_try_copy(err, || {
                     out = crate::scope::store::cow::api::sift_scope_spool_new(

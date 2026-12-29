@@ -445,9 +445,7 @@ pub(crate) unsafe fn sift_pg_granule_tags_exact(
             crate::status_of(err, sift_pg_w4_granule_tags(v, ph, tags.as_mut_ptr()))
         });
         for &t in &tags[..n as usize] {
-            if unsafe {
-                crate::scope::store::pg::reads::sift_f2s_pg_f2_path_tag_exact(u64::from(t)) == 0
-            } {
+            if !sift_f2_scope_store::list_meas::path_tag_exact(t) {
                 *ok_out = false;
                 break;
             }

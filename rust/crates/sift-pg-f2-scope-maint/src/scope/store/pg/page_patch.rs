@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
         if x.is_null() {
             return SiftStatus::ErrOom;
         }
-        let ho = unsafe { crate::scope::store::pg::reads::sift_f2s_pg_interrupt_holdoff() as u32 };
+        let ho = unsafe { sift_pg_base::pg::externs::InterruptHoldoffCount };
         let mut x_n = 0i32;
         let st = (|| -> SiftStatus {
             crate::try_status!(unsafe {

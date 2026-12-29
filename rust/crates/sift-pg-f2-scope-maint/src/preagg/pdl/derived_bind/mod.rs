@@ -100,7 +100,9 @@ pub(super) fn required_columns(
             out.push_str(", ");
         }
         if att > 0 {
-            let attname = sift_pdl_attname(heap.cast(), (att - 1) as usize) as *mut u8;
+            let attname = sift_pdl_attname(heap.cast(), (att - 1) as usize)
+                .cast_mut()
+                .cast::<u8>();
             let qa_a = sift_pdl_pg_quote_identifier(attname.cast())?;
             out.push_str(unsafe { cstr_to_str(qa_a) });
         } else {

@@ -286,7 +286,7 @@ pub(crate) unsafe fn sift_pg_list_nth_ptr(list: *const PgList, idx: i32) -> *mut
     unsafe { sift_pg_sys::pg_list_nth_ptr(list.cast(), idx as usize).unwrap_or(ptr::null_mut()) }
 }
 pub(crate) unsafe fn sift_pg_list_has_int(list: *const c_void, val: i32) -> bool {
-    unsafe { reads::sift_f2s_pg_list_member_int(i64::from(val), list.cast_mut().cast()) != 0 }
+    unsafe { sift_pg_base::pg::externs::list_member_int(list.cast(), val) }
 }
 pub(crate) unsafe fn sift_pg_bms_add_member(
     bms: *mut c_void,
@@ -324,7 +324,7 @@ pub(crate) fn sift_pg_w6b_opt_stream_v2_allowed() -> bool {
     unsafe { reads::sift_f2s_pg_f25_write_allowed() != 0 }
 }
 pub(crate) unsafe fn sift_pg_temp_file_limit() -> i32 {
-    unsafe { reads::sift_f2s_pg_temp_file_limit() as i32 }
+    unsafe { crate::cube::abi::pg::temp_file_limit }
 }
 pub(crate) fn sift_pg_limit_or_refresh_members(val: u64) -> u64 {
     unsafe { reads::sift_f2s_pg_limit_or(val) }
@@ -339,7 +339,7 @@ pub(crate) fn sift_pg_w6b_limit_build_mem_min() -> u64 {
     unsafe { reads::sift_f2s_pg_w6b_limit_build_mem_min() }
 }
 pub(crate) fn sift_pg_w6b_is_in_parallel_mode() -> bool {
-    unsafe { reads::sift_f2s_pg_is_in_parallel_mode_w6b_is_in_parallel_mode() != 0 }
+    unsafe { sift_pg_base::pg::externs::IsInParallelMode() }
 }
 pub(crate) fn sift_pg_w6b_is_autovacuum() -> bool {
     unsafe { reads::sift_f2s_pg_am_auto_vacuum_worker_process() != 0 }
@@ -348,50 +348,61 @@ pub(crate) fn sift_pg_frozen_fxid() -> u64 {
     unsafe { reads::sift_f2s_pg_frozen_fxid() }
 }
 pub(crate) fn sift_pg_read_next_fxid() -> u64 {
-    unsafe { reads::sift_f2s_pg_read_next_fxid() }
+    unsafe { sift_pg_base::pg::externs::ReadNextFullTransactionId() }
 }
 pub(crate) fn sift_pg_w5a_in_xact_xid() -> bool {
-    unsafe { reads::sift_f2s_pg_transaction_id_is_valid() != 0 }
+    unsafe { sift_pg_base::pg::externs::GetTopTransactionIdIfAny() != 0 }
 }
 pub(crate) fn sift_pg_w6a_top_fxid() -> u64 {
-    unsafe { reads::sift_f2s_pg_w6a_top_fxid() }
+    unsafe {
+        let fx = sift_pg_base::pg::externs::GetTopFullTransactionIdIfAny();
+        if fx != 0 {
+            fx
+        } else {
+            sift_pg_base::pg::externs::ReadNextFullTransactionId()
+        }
+    }
 }
 pub(crate) fn sift_pg_w6a_cur_subxid() -> u32 {
-    unsafe { reads::sift_f2s_pg_w6a_cur_subxid() as u32 }
+    unsafe { sift_pg_base::pg::externs::GetCurrentSubTransactionId() }
 }
 pub(crate) fn sift_pg_w6b_par_worker_num() -> i32 {
-    unsafe { reads::sift_f2s_pg_w6b_par_worker_num() as i32 }
+    unsafe { sift_pg_base::pg::externs::ParallelWorkerNumber }
 }
 pub(crate) fn sift_pg_w6b_current_resowner() -> *mut c_void {
-    let mut a_p0 = core::ptr::null_mut();
-    unsafe {
-        reads::sift_f2s_pg_w6b_current_resowner(&raw mut a_p0);
-        a_p0.cast()
-    }
+    unsafe { sift_pg_base::pg::externs::CurrentResourceOwner.cast() }
 }
 pub(crate) fn sift_pg_w6b_top_xact_mcxt() -> *mut sift_abi::HostMemCtx {
-    let mut a_p0 = core::ptr::null_mut();
-    unsafe {
-        reads::sift_f2s_pg_w6b_top_xact_mcxt(&raw mut a_p0);
-        a_p0
-    }
+    unsafe { sift_pg_base::pg::externs::TopTransactionContext }
 }
 pub(crate) fn sift_pg_hold_interrupts(hold: bool) {
-    unsafe { reads::sift_f2s_pg_hold_interrupts(u64::from(hold)) };
+    unsafe {
+        if hold {
+            sift_pg_base::pg::externs::InterruptHoldoffCount += 1;
+        } else {
+            sift_pg_base::pg::externs::InterruptHoldoffCount -= 1;
+        }
+    }
 }
 pub(crate) fn sift_pg_pack_threads(nsub: u32) -> i32 {
     unsafe { reads::sift_f2s_pg_par_pool_usable(u64::from(nsub)) as i32 }
 }
 pub(crate) fn sift_pg_w6b_par_barrier_event() -> u32 {
-    unsafe { reads::sift_f2s_pg___atomic_load_n() as u32 }
+    static EV: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+    let e = EV.load(core::sync::atomic::Ordering::Relaxed);
+    if e != 0 {
+        return e;
+    }
+    let e = unsafe {
+        sift_pg_base::pg::externs::WaitEventExtensionNew(c"SiftScopeParBarrier".as_ptr())
+    };
+    EV.store(e, core::sync::atomic::Ordering::Relaxed);
+    e
 }
 pub(crate) fn sift_pg_w6a_proc_self(pid_out: &mut i32, procno_out: &mut i32) {
-    let mut a_i0: i64 = 0;
-    let mut a_i1: i64 = 0;
     unsafe {
-        reads::sift_f2s_pg_w6a_proc_self(&raw mut a_i0, &raw mut a_i1);
-        *pid_out = a_i0 as i32;
-        *procno_out = a_i1 as i32;
+        *pid_out = sift_pg_base::pg::externs::MyProcPid;
+        *procno_out = sift_pg_base::pg::externs::MyProcNumber;
     }
 }
 pub(crate) fn sift_pg_w6a_proc_alive(pid: i32, procno: i32) -> bool {
@@ -412,11 +423,7 @@ pub(crate) unsafe fn sift_pg_mcxt_allocated(cx: *mut sift_abi::HostMemCtx) -> u6
 pub(crate) unsafe fn sift_pg_mcxt_of(
     ptr: *const crate::scope::store::structs::CScopeParts,
 ) -> *mut sift_abi::HostMemCtx {
-    let mut a_p0 = core::ptr::null_mut();
-    unsafe {
-        reads::sift_f2s_pg_get_memory_chunk_context(ptr.cast_mut().cast(), &raw mut a_p0);
-        a_p0
-    }
+    unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr.cast_mut().cast()) }
 }
 pub(crate) unsafe fn sift_pg_mcxt_parent(
     cx: *mut sift_abi::HostMemCtx,
@@ -431,10 +438,10 @@ pub(crate) unsafe fn sift_pg_w6b_mcxt_set_parent(
     cx: *mut sift_abi::HostMemCtx,
     parent: *mut sift_abi::HostMemCtx,
 ) {
-    unsafe { reads::sift_f2s_pg_memory_context_set_parent_w6b_mcxt_set_parent(cx, parent) };
+    unsafe { sift_pg_base::pg::externs::MemoryContextSetParent(cx, parent) };
 }
 pub(crate) unsafe fn sift_pg_snap_unregister(snap: *mut sift_abi::HostSnap) {
-    unsafe { reads::sift_f2s_pg_unregister_snapshot(snap) };
+    unsafe { sift_pg_base::pg::externs::UnregisterSnapshot(snap) };
 }
 pub(crate) unsafe fn sift_pg_w6b_unreg_snap_owner(
     snap: *mut sift_abi::HostSnap,
@@ -443,7 +450,17 @@ pub(crate) unsafe fn sift_pg_w6b_unreg_snap_owner(
     unsafe { reads::sift_f2s_pg_unregister_snapshot_from_owner(snap.cast(), owner.cast()) };
 }
 pub(crate) unsafe fn sift_pg_w5a_snap_is_mvcc(snap: *mut sift_abi::HostSnap) -> bool {
-    unsafe { reads::sift_f2s_pg_w5a_snap_is_mvcc(snap) != 0 }
+    if snap.is_null() {
+        return false;
+    }
+    let layout = sift_pg_sys::pg_layout();
+    unsafe {
+        snap.cast::<u8>()
+            .byte_add(layout.snap_type)
+            .cast::<i32>()
+            .read()
+            == sift_pg_base::abi::consts_shared::SNAPSHOT_MVCC
+    }
 }
 pub(crate) unsafe fn sift_pg_w5b_snap_fields(
     snap: *mut sift_abi::HostSnap,
@@ -456,10 +473,20 @@ pub(crate) unsafe fn sift_pg_w5b_snap_fields(
     xip: &mut *const u32,
     subxip: &mut *const u32,
 ) {
+    let layout = sift_pg_sys::pg_layout();
+    let base = snap.cast::<u8>();
     unsafe {
-        reads::sift_f2s_pg_w5b_snap_fields(
-            snap, xmin, xmax, curcid, xcnt, subxcnt, subovf, xip, subxip,
-        )
+        *xmin = sift_pg_sys::pg_snap_xmin(snap.cast());
+        *xmax = sift_pg_sys::pg_snap_xmax(snap.cast());
+        *curcid = sift_pg_sys::pg_snap_cid(snap.cast());
+        *xcnt = base.byte_add(layout.snap_xcnt).cast::<u32>().read();
+        *subxcnt = base.byte_add(layout.snap_subxcnt).cast::<i32>().read();
+        *subovf = base.byte_add(layout.snap_overflow).cast::<bool>().read();
+        *xip = base.byte_add(layout.snap_xip).cast::<*const u32>().read();
+        *subxip = base
+            .byte_add(layout.snap_subxip)
+            .cast::<*const u32>()
+            .read();
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_batch_room(p: *mut CScopeParts, base_room: usize) -> usize {
@@ -472,22 +499,23 @@ pub(crate) unsafe fn sift_pg_w5a_rowbuf_reparent(
     unsafe { reads::sift_f2s_pg_memory_context_set_parent_w5a_rowbuf_reparent(rb.cast(), cx) };
 }
 pub(crate) unsafe fn sift_pg_dsa_get_addr(dsa: *mut sift_abi::PgDsaArea, dp: u64) -> *mut c_void {
-    let mut a_p0 = core::ptr::null_mut();
-    unsafe {
-        reads::sift_f2s_pg_dsa_get_address(dsa.cast(), dp, &raw mut a_p0);
-        a_p0
-    }
+    unsafe { sift_pg_base::pg::server::dsa_get_address(dsa, dp) }
 }
 /* ---- Relation / Meta / Store / Part Non-Throwing Queries ---- */
 pub(crate) unsafe fn sift_pg_rel_is_index(rel: *mut HostRel) -> bool {
-    unsafe { reads::sift_f2s_pg_rel_is_index(rel.cast()) != 0 }
+    unsafe { !sift_pg_sys::pg_relation_index(rel.cast()).is_null() }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_pg_rel_name(rel: *mut HostRel) -> *const c_char {
-    unsafe { reads::sift_f2s_pg_rel_name(rel.cast()) as usize as *const c_char }
+    unsafe { sift_pg_base::pg::externs::sift_r3_host_rel_name(rel) }
 }
 pub(crate) unsafe fn sift_pg_rel_nblocks(rel: *mut HostRel) -> u32 {
-    unsafe { reads::sift_f2s_pg_relation_get_number_of_blocks(rel.cast()) as u32 }
+    unsafe {
+        sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork(
+            rel,
+            sift_pg_sys::pg_layout().main_forknum,
+        )
+    }
 }
 pub(crate) unsafe fn sift_pg_rel_oid(rel: *mut HostRel) -> u32 {
     unsafe { sift_pg_sys::pg_relation_id(rel.cast()) }
@@ -502,7 +530,13 @@ pub(crate) unsafe fn sift_pg_w6a_rel_is_tbl_am(rel: *mut HostRel) -> bool {
     unsafe { reads::sift_f2s_pg_w6a_rel_is_tbl_am(rel.cast()) != 0 }
 }
 pub(crate) unsafe fn sift_pg_rel_locator_copy(rel: *mut HostRel, loc_out: *mut CRelFileLocator) {
-    let _ = unsafe { reads::sift_f2s_pg_rel_locator_copy(rel.cast(), loc_out.cast()) };
+    let layout = sift_pg_sys::pg_layout();
+    let base = rel.cast::<u8>();
+    unsafe {
+        (*loc_out).spc_oid = base.byte_add(layout.relation_spc).cast::<u32>().read();
+        (*loc_out).db_oid = base.byte_add(layout.relation_db).cast::<u32>().read();
+        (*loc_out).rel_number = base.byte_add(layout.relation_number).cast::<u32>().read();
+    }
 }
 pub(crate) unsafe fn sift_pg_rel_locator(rel: *mut HostRel) -> CRelFileLocator {
     let mut loc = CRelFileLocator::default();
@@ -650,7 +684,7 @@ pub(crate) unsafe fn sift_pg_f2_rel_key_info(
     }
 }
 pub(crate) unsafe fn sift_pg_part_header_blk(part: *const types::CSiftPart) -> u32 {
-    unsafe { reads::sift_f2s_pg_part_header_blk(part.cast_mut()) as u32 }
+    unsafe { (*part).header_blk }
 }
 pub(crate) unsafe fn sift_pg_part_set_read_page_if_unset(
     part: *mut types::CSiftPart,

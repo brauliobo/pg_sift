@@ -99,15 +99,17 @@ pub(crate) unsafe fn rel_attr_meta(rel: *mut HostRel, attnum: i16) -> AttrMeta {
         align: 0,
     };
     unsafe {
-        reads::sift_f2s_pg_attribute_metadata(
-            rel,
-            attnum,
-            &mut attr.typid,
-            &mut attr.collation,
-            &mut attr.byval,
-            &mut attr.len,
-            &mut attr.align,
-        )
+        let desc = sift_pg_sys::pg_relation_desc(rel.cast());
+        let att = sift_pg_sys::pg_tupdesc_full_attr(desc, (attnum - 1) as usize);
+        attr.typid = sift_pg_sys::pg_att_type(att);
+        attr.collation = sift_pg_sys::pg_att_collation(att);
+        attr.byval = sift_pg_sys::pg_att_byval(att);
+        attr.len = sift_pg_sys::pg_att_len(att);
+        attr.align = att
+            .cast::<u8>()
+            .byte_add(sift_pg_sys::pg_layout().att_align)
+            .cast::<i8>()
+            .read();
     };
     attr
 }
@@ -216,7 +218,12 @@ pub(crate) unsafe fn lock_nowait_push(
     }
     let st2 = unsafe { storage::sift_f2s_pg_lappend_oid(locks.cast(), u64::from(oid), err) };
     if st2 != SiftStatus::Ok {
-        unsafe { reads::sift_f2s_pg_unlock_relation_oid(u64::from(oid)) };
+        unsafe {
+            sift_pg_base::pg::externs::UnlockRelationOid(
+                oid,
+                sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
+            )
+        };
         return Err(st2);
     }
     Ok(true)
@@ -424,7 +431,12 @@ pub(crate) unsafe fn sift_pg_w5b_scope_tables_unlock(locks: *mut c_void) {
     let n = p_list_len(locks.cast());
     for i in 0..n {
         let oid = p_list_nth_oid(locks.cast(), i);
-        unsafe { reads::sift_f2s_pg_unlock_relation_oid(u64::from(oid)) };
+        unsafe {
+            sift_pg_base::pg::externs::UnlockRelationOid(
+                oid,
+                sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
+            )
+        };
     }
     p_list_free(locks.cast());
 }
@@ -488,8 +500,12 @@ pub(crate) unsafe fn sift_pg_build_pairs_leads(
         let mut ka_p1 = ptr::null_mut();
         let _ = unsafe { reads::sift_f2s_pg_rel_indkey_find(bix.cast(), &raw mut ka_p1) };
         let ind0 = unsafe { *ka_p1.cast::<i16>() };
-        let mut rta_u2: u64 = 0;
-        let _ = unsafe { reads::sift_f2s_pg_build_pairs_leads(rel.cast(), &raw mut rta_u2) };
+        let rta_u2 = unsafe {
+            f64::from(sift_pg_sys::pg_pg_class_tuples(
+                sift_pg_sys::pg_relation_class(rel.cast()),
+            ))
+            .to_bits()
+        };
         unsafe {
             *leads_out = spec_full.joined.is_null()
                 && mem_map.is_null()

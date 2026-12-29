@@ -455,27 +455,11 @@ PG_LEAF(SiftStatus sift_pdl_pg_mem_init_sub(void *p0, void *p1, void *p2, uint64
 PG_LEAF(SiftStatus sift_pdl_pg_mem_end(void *p0, SiftErrBuf *error), sift_mem_end(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_spool_arena_size(uint64 u0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = sift_spool_arena_size((Size) u0);)
 PG_LEAF(SiftStatus sift_pdl_pg_buffer_is_valid(void *p0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = BufferIsValid(sift_struct_read_meta(p0));)
-PG_LEAF(SiftStatus sift_pdl_pg_list_make1_oid(uint64 u0, void **out, SiftErrBuf *error), *out = list_make1_oid((Oid) u0);)
-PG_LEAF(SiftStatus sift_pdl_pg_list_make2_oid(uint64 u0, uint64 u1, void **out, SiftErrBuf *error), *out = list_make2_oid((Oid) u0, (Oid) u1);)
-PG_LEAF(SiftStatus sift_pdl_pg_lappend(void *p0, void *p1, void **out, SiftErrBuf *error), *out = lappend(p0, p1);)
-PG_LEAF(SiftStatus sift_pdl_pg_list_concat(void *p0, void *p1, void **out, SiftErrBuf *error), *out = list_concat(p0, p1);)
-PG_LEAF(SiftStatus sift_pdl_pg_list_free(void *p0, SiftErrBuf *error), list_free(p0);)
-uint64 sift_pdl_pg_list_member_oid(void *p0, uint64 u0) { return list_member_oid(p0, (Oid) u0); }
-PG_LEAF(SiftStatus sift_pdl_pg_bms_add_member(int64 i2, void *p0, void **out, SiftErrBuf *error), *out = bms_add_member(p0, (int) i2);)
-PG_LEAF(SiftStatus sift_pdl_pg_bms_free(void *p0, SiftErrBuf *error), bms_free(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_palloc0(uint64 u0, uint64 u1, uint64 *out_u0, SiftErrBuf *error), *out_u0 = u0;
 		(*out_u0) = (uintptr_t) (u1 ? palloc0((Size) (*out_u0)) : palloc((Size) (*out_u0)));)
 PG_LEAF(SiftStatus sift_pdl_pg_repalloc(void *p0, uint64 u0, uint64 *out_u0, SiftErrBuf *error), *out_u0 = u0;
 		(*out_u0) = (uintptr_t) (p0 ? repalloc(p0, (Size) (*out_u0)) : palloc((Size) (*out_u0)));)
-PG_LEAF(SiftStatus sift_pdl_pg_pfree(void *p0, SiftErrBuf *error), pfree(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_pstrdup(void *p0, char **out, SiftErrBuf *error), *out = pstrdup(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_memory_context_alloc_zero(void *p0, uint64 u0, void **out, SiftErrBuf *error), *out = MemoryContextAllocZero(p0, (Size) u0);)
 PG_LEAF(SiftStatus sift_pdl_pg_mem_allocset_exact_create(void *p0, void *p1, uint64 u0, void **out, SiftErrBuf *error), *out = (u0 ? sift_mem_allocset_exact_create(p0, p1) : sift_mem_allocset_create(p0, p1));)
-uint64 sift_pdl_pg_memory_context_switch_to(void *p0) { return (uintptr_t) MemoryContextSwitchTo(p0); }
-PG_LEAF(SiftStatus sift_pdl_pg_memory_context_reset(void *p0, SiftErrBuf *error), MemoryContextReset(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_memory_context_delete(void *p0, SiftErrBuf *error), MemoryContextDelete(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_memory_context_register_reset_callback(void *p0, void *p1, SiftErrBuf *error), MemoryContextRegisterResetCallback(p0, p1);)
-PG_LEAF(SiftStatus sift_pdl_pg_list_append_unique_oid(void *p0, uint64 u0, void **out, SiftErrBuf *error), *out = list_append_unique_oid(p0, (Oid) u0);)
 PG_LEAF(SiftStatus sift_pdl_pg_uncommitted_guard_init(void *p0, void *p1, SiftErrBuf *error), sift_uncommitted_guard_init(p0, p1);)
 PG_LEAF(SiftStatus sift_pdl_pg_uncommitted_guard_disarm(void *p0, SiftErrBuf *error), sift_uncommitted_guard_disarm(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_uncommitted_guard_rethrow(void *p0, uint64 u0, SiftErrBuf *error), sift_uncommitted_guard_rethrow(p0, u0 != 0);)
@@ -486,9 +470,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_palloc_object(void *p0, void *p1, SiftErrBuf *err
 	*cb = (MemoryContextCallback){.func = pdl_retired_reset_cb, .arg = p1};
 	MemoryContextRegisterResetCallback(p0, cb);
 })
-PG_LEAF(SiftStatus sift_pdl_pg_result_row(void *p0, void *p1, void *p2, uint64 *out_u0, SiftErrBuf *error),
-		FunctionCallInfo fc = p0;
-		(*out_u0) = sift_result_row(fc, p1, p2);)
 PG_LEAF(
 	SiftStatus sift_pdl_pg_tuple_result(void *p0, void *p1, void *p2, uint64 *out_u0, SiftErrBuf *error),
 	FunctionCallInfo fc = p0;
@@ -497,13 +478,6 @@ PG_LEAF(
 		SIFT_INVARIANT(get_call_result_type(fc, NULL, &td) == TYPEFUNC_COMPOSITE, "return type must be a row type");
 		(*out_u0) = HeapTupleGetDatum(heap_form_tuple(td, p1, p2));
 	})
-PG_LEAF(SiftStatus sift_pdl_pg_f2t_open_index(void *p0, uint64 u0, uint64 *out_u0, SiftErrBuf *error), *out_u0 = u0;
-		FunctionCallInfo fc = p0;
-		(*out_u0) = (uintptr_t) f2t_open_index(fc, (LOCKMODE) (*out_u0));)
-PG_LEAF(SiftStatus sift_pdl_pg_f2t_open_col_index(void *p0, uint64 u0, uint64 *out_u0, SiftErrBuf *error),
-		*out_u0 = u0;
-		FunctionCallInfo fc = p0;
-		(*out_u0) = (uintptr_t) f2t_open_col_index(fc, (LOCKMODE) (*out_u0));)
 PG_LEAF(SiftStatus sift_pdl_pg_f2t_srf_begin(void *p0, uint64 *out_u0, SiftErrBuf *error), FunctionCallInfo fc = p0;
 		(*out_u0) = (uintptr_t) f2t_srf_begin(fc);)
 PG_LEAF(SiftStatus sift_pdl_pg_f2t_srf_put(void *p0, void *p1, void *p2, SiftErrBuf *error), f2t_srf_put(p0, p1, p2);)
@@ -531,7 +505,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_f2t_spec(void *p0, void *p1, uint64 u0, uint64 u1
 PG_LEAF(SiftStatus sift_pdl_pg_f2t_arg_bound(int64 i1, void *p0, void *p1, uint64 *out_u0, SiftErrBuf *error),
 		FunctionCallInfo fc = p0;
 		(*out_u0) = (uintptr_t) f2t_arg_bound(fc, (int) i1, p1);)
-PG_LEAF(SiftStatus sift_pdl_pg_f2t_check_compact_locks(void *p0, uint64 u0, SiftErrBuf *error), f2t_check_compact_locks(p0, (uint64) u0);)
 PG_LEAF(SiftStatus sift_pdl_pg_f2t_require_nonnull(int64 i1, void *p0, void *p1, SiftErrBuf *error),
 		FunctionCallInfo fc = p0;
 		f2t_require_nonnull(fc, (int) i1, p1);)

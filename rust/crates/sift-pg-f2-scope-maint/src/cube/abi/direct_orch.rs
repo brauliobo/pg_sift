@@ -99,9 +99,13 @@ pub(crate) unsafe fn sift_f2a_compact_check_defer(
         if !sp.defer_rebuild_reason.is_null() {
             *sp.defer_rebuild_reason = reason;
         }
+        #[cfg(feature = "testing")]
         if !stats.is_null() {
-            cube_reads::sift_pg_cube_read_rebuild_reason(stats.cast(), reason.cast_mut().cast());
+            (*stats.cast::<crate::scope::store::stats_test::CScopeBuildStatsIn>())
+                .internal_rebuild_reason = reason;
         }
+        #[cfg(not(feature = "testing"))]
+        let _ = stats;
         true
     }
 }
