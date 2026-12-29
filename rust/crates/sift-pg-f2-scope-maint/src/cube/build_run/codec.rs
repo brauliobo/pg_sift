@@ -53,13 +53,37 @@ unsafe fn sday_dump(
             size_of::<SiftScopeShapeC>(),
         );
         put_u32(out, dr.n);
-        strinfo_append(out, dr.e.cast(), n * size_of::<SiftScopeDayEntryC>());
-        if nmeas > 0 {
-            strinfo_append(
-                out,
-                dr.meas.cast(),
-                n * nmeas * size_of::<SiftScopeLeafAggC>(),
-            );
+        let entries = opt_slice(dr.e, n);
+        let dense = entries.iter().enumerate().all(|(i, e)| e.slot as usize == i);
+        if dense {
+            strinfo_append(out, dr.e.cast(), n * size_of::<SiftScopeDayEntryC>());
+            if nmeas > 0 {
+                strinfo_append(
+                    out,
+                    dr.meas.cast(),
+                    n * nmeas * size_of::<SiftScopeLeafAggC>(),
+                );
+            }
+        } else {
+            for (i, e) in entries.iter().enumerate() {
+                let mut ce = *e;
+                ce.slot = i as u32;
+                strinfo_append(
+                    out,
+                    ptr::from_ref(&ce).cast(),
+                    size_of::<SiftScopeDayEntryC>(),
+                );
+            }
+            if nmeas > 0 {
+                let mstride = nmeas * size_of::<SiftScopeLeafAggC>();
+                for e in entries {
+                    strinfo_append(
+                        out,
+                        dr.meas.add((e.slot as usize) * nmeas).cast(),
+                        mstride,
+                    );
+                }
+            }
         }
         Ok(())
     }

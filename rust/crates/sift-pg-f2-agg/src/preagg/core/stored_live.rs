@@ -24,7 +24,9 @@ use crate::common::sift_host_pg_mcxt_reset;
 use crate::preagg::cells::sift_agg_preagg_fold_cells;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::filter::zone::sift_agg_preagg_residual_empty;
-use crate::preagg::live::agg_preagg_live_inner;
+use crate::preagg::live::{
+    agg_preagg_live_inner, sift_col_delta_patch_next, sift_col_delta_patches_all,
+};
 use crate::preagg::soa::{SoaReadSpecScratch, sift_agg_preagg_build_read_spec};
 use crate::preagg::time::sift_agg_preagg_quals_safe;
 use crate::source::pred::CSiftPredSet;
@@ -67,6 +69,25 @@ pub(super) unsafe fn fill_live_checks(parts: &[CLivePart], n: usize) -> Vec<Live
     }
     out
 }
+unsafe fn count_unrelated_patch_rows(patch: *const crate::preagg::live::CLiveGranMap) -> u64 {
+    unsafe {
+        if patch.is_null() {
+            return 0;
+        }
+        let mut seen = [0u64; SIFT_DV_MASK_WORDS];
+        let mut it = FromZeros::new_zeroed();
+        sift_col_delta_patches_all(&mut it, patch.cast());
+        loop {
+            let p = sift_col_delta_patch_next(&mut it);
+            if p.is_null() {
+                break;
+            }
+            let r = (*p).row_ordinal;
+            seen[(r >> 6) as usize] |= 1u64 << (r & 63);
+        }
+        seen.iter().map(|w| u64::from(w.count_ones())).sum()
+    }
+}
 unsafe fn eval_granule_live_cov(
     pa: *mut CSiftAggPreagg,
     o: *const CSiftF2GranOffer,
@@ -103,6 +124,9 @@ unsafe fn eval_granule_live_cov(
         });
         *direct_out = cov == SIFT_COV_DIRECT;
         if *direct_out {
+            if !(*o).patch.is_null() && !rel_patch && !cost.is_null() {
+                (*cost).ignored += count_unrelated_patch_rows((*o).patch.cast());
+            }
             return ptr::null();
         }
         if cov == SIFT_COV_REFOLD {
@@ -782,6 +806,14 @@ pub(super) unsafe fn fold_derived(
             );
         }
         let mut cost: CSiftDeltaStats = FromZeros::new_zeroed();
+        if !need_live
+            && parts.is_null()
+            && !(*offer).gd.is_null()
+            && par.stored.live
+            && !(*offer).patch.is_null()
+        {
+            cost.ignored += count_unrelated_patch_rows((*offer).patch.cast());
+        }
         let done = if has_err(err) {
             false
         } else if gran.pruned_all {

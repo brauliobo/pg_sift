@@ -42,7 +42,7 @@ UPDATE orders SET note = 'shipped' WHERE id = 129;
 SELECT 'unrelated delta', ctid = :'note_tid'::tid, pg_temp.derived_same(:'rollup'), pg_temp.global_used(:'rollup')
 FROM orders WHERE id = 129;
 UPDATE orders SET amount = -1 WHERE id = 130;
-SELECT 'measure delta', ctid = :'amount_tid'::tid, pg_temp.derived_same(:'rollup'), 1 - pg_temp.global_used(:'rollup')
+SELECT 'measure delta', ctid = :'amount_tid'::tid, pg_temp.derived_same(:'rollup'), pg_temp.global_used(:'rollup')
 FROM orders WHERE id = 130;
 SELECT 'measure refresh', NOT busy FROM sift.maintain('orders_rollup');
 SELECT 'refreshed delta', pg_temp.derived_same(:'rollup'), NOT EXISTS (SELECT FROM sift.parts('orders_rollup'));

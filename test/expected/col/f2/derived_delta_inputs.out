@@ -29,7 +29,7 @@ events_scope|0
 events_summary|0
 events_total|0
 measure|8|t
-predicate|7|t|t
+predicate|8|t|t
 dirty|events_scope|t|t|t
 dirty|events_total|t|t|t
 delete remapped|t|t|t

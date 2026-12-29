@@ -123,10 +123,15 @@ unsafe fn eval_predicate_rows(
         let base = &par.stored.binding;
         let ri = pg_rel_info(par.stored.index, false, err);
         return_on_error!(err, false);
+        let heap = if !par.vet.is_null() {
+            (*par.vet).heap
+        } else {
+            par.stored.heap
+        };
         let mut pred = CSiftDerivedPredicate::default();
         sift_pg_pp_pred_ctx_op(
             0,
-            (*par.vet).heap,
+            heap,
             ri.indpred,
             &mut pred,
             base,

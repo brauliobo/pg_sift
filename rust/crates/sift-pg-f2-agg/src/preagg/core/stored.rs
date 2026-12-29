@@ -181,7 +181,7 @@ unsafe fn tracked_part_visible(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        if (*par.vet).heard_xmin == 0 {
+        if par.vet.is_null() || (*par.vet).heard_xmin == 0 {
             return false;
         }
         sift_host_pg_mcxt_reset(par.gcx, err);
@@ -573,7 +573,7 @@ pub(crate) unsafe fn try_stored_inner(
         let gran_vis = preagg_granule_visible_inner(pa, o, err);
         return_on_error!(err, false);
         let mut live_ins_vis = false;
-        if !gran_vis && par.stored.live && (*par.vet).heard_xmin != 0 {
+        if !gran_vis && par.stored.live && !par.vet.is_null() && (*par.vet).heard_xmin != 0 {
             crate::guard::run_ffi(err, || {
                 sift_rs_part_inserts_visible(or.rel, or.part, or.snap, &mut live_ins_vis)
             });
