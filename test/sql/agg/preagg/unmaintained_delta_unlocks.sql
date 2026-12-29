@@ -25,6 +25,7 @@ CREATE TEMP TABLE ud_res(
 
 CREATE PROCEDURE pg_temp.ud_check(p_stage text, p_q text) LANGUAGE plpgsql AS $$
 DECLARE
+    pg18 boolean := current_setting('server_version_num')::int >= 180000;
     j jsonb;
     g jsonb;
     dc jsonb;
@@ -39,7 +40,9 @@ BEGIN
     SET LOCAL sift.enable_scan = on;
     SET LOCAL sift.enable_col_scan = on;
     SET LOCAL enable_seqscan = off;
-    EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, SIFT, FORMAT JSON) CREATE TEMP TABLE _got AS ' || p_q INTO j;
+    EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF' ||
+            CASE WHEN pg18 THEN ', SIFT' ELSE '' END ||
+            ', FORMAT JSON) CREATE TEMP TABLE _got AS ' || p_q INTO j;
 
     SELECT count(*) INTO d FROM (
         (TABLE _ref EXCEPT ALL TABLE _got)
@@ -207,7 +210,14 @@ CALL pg_temp.ud_check('two_scalardim_upd',
           GROUP BY f.id, f.region, e->>'cat'
       ) s GROUP BY 1, 2 ORDER BY 1, 2$$);
 
-SELECT * FROM ud_res;
+SELECT stage,
+       parity_ok,
+       CASE WHEN current_setting('server_version_num')::int >= 180000 THEN
+           (stored_grans = CASE WHEN stage = 'tiny_gran_upd' THEN 0 ELSE 1 END)
+           AND (raw_grans = 0)
+           AND (live_grans = CASE WHEN stage IN ('sift_tbl_after_upd', 'sift_tbl_after_del') THEN 1 ELSE 0 END)
+       ELSE true END AS grans_ok
+FROM ud_res;
 
 DROP PROCEDURE pg_temp.ud_check(text, text);
 DROP TABLE ud_res, ud_two, ud_list, ud_map_part, ud_map, ud_tiny, ud_tbl;

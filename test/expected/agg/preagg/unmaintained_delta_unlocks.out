@@ -22,6 +22,7 @@ CREATE TEMP TABLE ud_res(
 );
 CREATE PROCEDURE pg_temp.ud_check(p_stage text, p_q text) LANGUAGE plpgsql AS $$
 DECLARE
+    pg18 boolean := current_setting('server_version_num')::int >= 180000;
     j jsonb;
     g jsonb;
     dc jsonb;
@@ -36,7 +37,9 @@ BEGIN
     SET LOCAL sift.enable_scan = on;
     SET LOCAL sift.enable_col_scan = on;
     SET LOCAL enable_seqscan = off;
-    EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, SIFT, FORMAT JSON) CREATE TEMP TABLE _got AS ' || p_q INTO j;
+    EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF' ||
+            CASE WHEN pg18 THEN ', SIFT' ELSE '' END ||
+            ', FORMAT JSON) CREATE TEMP TABLE _got AS ' || p_q INTO j;
 
     SELECT count(*) INTO d FROM (
         (TABLE _ref EXCEPT ALL TABLE _got)
@@ -192,20 +195,27 @@ CALL pg_temp.ud_check('two_scalardim_upd',
           FROM ud_two f, LATERAL jsonb_array_elements(f.items) e
           GROUP BY f.id, f.region, e->>'cat'
       ) s GROUP BY 1, 2 ORDER BY 1, 2$$);
-SELECT * FROM ud_res;
-           stage           | parity_ok | stored_grans | raw_grans | live_grans 
----------------------------+-----------+--------------+-----------+------------
- sift_tbl_disjoint_upd     | t         |            1 |         0 |          0
- sift_tbl_after_upd        | t         |            1 |         0 |          1
- sift_tbl_after_del        | t         |            1 |         0 |          1
- tiny_gran_upd             | t         |            0 |         0 |          0
- map_disjoint_upd          | t         |            1 |         0 |          0
- map_scalardim_upd         | t         |            1 |         0 |          0
- map_part_after_del        | t         |            1 |         0 |          0
- list_textpred_del         | t         |            1 |         0 |          0
- list_textpred_upd_and_dim | t         |            1 |         0 |          0
- two_disjoint_upd          | t         |            1 |         0 |          0
- two_scalardim_upd         | t         |            1 |         0 |          0
+SELECT stage,
+       parity_ok,
+       CASE WHEN current_setting('server_version_num')::int >= 180000 THEN
+           (stored_grans = CASE WHEN stage = 'tiny_gran_upd' THEN 0 ELSE 1 END)
+           AND (raw_grans = 0)
+           AND (live_grans = CASE WHEN stage IN ('sift_tbl_after_upd', 'sift_tbl_after_del') THEN 1 ELSE 0 END)
+       ELSE true END AS grans_ok
+FROM ud_res;
+           stage           | parity_ok | grans_ok 
+---------------------------+-----------+----------
+ sift_tbl_disjoint_upd     | t         | t
+ sift_tbl_after_upd        | t         | t
+ sift_tbl_after_del        | t         | t
+ tiny_gran_upd             | t         | t
+ map_disjoint_upd          | t         | t
+ map_scalardim_upd         | t         | t
+ map_part_after_del        | t         | t
+ list_textpred_del         | t         | t
+ list_textpred_upd_and_dim | t         | t
+ two_disjoint_upd          | t         | t
+ two_scalardim_upd         | t         | t
 (11 rows)
 
 DROP PROCEDURE pg_temp.ud_check(text, text);

@@ -442,7 +442,6 @@ pub static sift_shred_kernels_avx512: SiftShredKernels = SHRED_SCALAR_TABLE;
 mod neon {
     use super::{SiftShredKernels, minmax_f64_sc, minmax_i64_sc, state_bits_sc};
     use core::arch::aarch64::*;
-    use core::slice;
     #[inline(never)]
     unsafe extern "C" fn state_counts_neon(state: *const u8, n: u32, counts: *mut u32) {
         let mut c = [0u32; 4];
