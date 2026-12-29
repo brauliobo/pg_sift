@@ -10,8 +10,8 @@ use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREA
 use crate::preagg::elem_where::ElemWhereCache;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::two::core::abi::{
-    CTwoPartBind, CTwoPreaggCtx, TWO_MAX_MEAS, pag_fact_bins, pag_fact_count, pag_fact_meas,
-    pag_group, pag_measure, stored_slot, two_preagg_cell_fcnt,
+    CTwoPartBind, CTwoPreaggCtx, TWO_MAX_MEAS, TWO_STAR_MAX_DIMS, pag_fact_bins, pag_fact_count,
+    pag_fact_meas, pag_group, pag_measure, stored_slot, two_preagg_cell_fcnt,
 };
 use crate::two::core::comp::two_preagg_entity_present;
 use crate::two::core::pg::{sift_f2pg_two_gran_read, sift_f2pg_two_rstat_inc};
@@ -572,27 +572,119 @@ pub(crate) unsafe fn two_preagg_filter_cells(
         let mut checked = 0u64;
         let mut nsel = 0u32;
         if let Some(ranges) = crate::preagg::elem::CellRanges::bind(cdr, ps.pred, dims) {
-            let mut ew_cache = ElemWhereCache::new(ctx.pb.cdim.as_ptr(), ctx.eev_cols);
-            for c in 0..ncells {
-                let grp_p = pag_group(cdr, cells, c);
-                let ok = if (*grp_p).row_count != 0 {
-                    checked += 1;
-                    ranges.passes(&*grp_p)
-                        && two_preagg_cell_passes(
-                            ctx,
-                            o,
-                            cd,
-                            grp_p,
-                            ranges.remaining,
-                            &mut ew_cache,
-                        )
+            let fast_path = !ctx.mplan.partial
+                && ctx.pb.pbind.nf_dim < 0
+                && ranges.remaining <= 0
+                && ctx.pb.eb.vq.is_null()
+                && ctx.eev.is_null()
+                && (ctx.sp.entity_star.is_null() || ctx.sp.entity_raw_leaf < 0);
+            if fast_path {
+                let is_list = ctx.pb.is_list;
+                let fact_off = cdr.fact_offset();
+                let key_dim = ctx.pb.key_dim;
+                let nfdims = (ctx.pb.eb.nfdims.max(0) as usize).min(TWO_STAR_MAX_DIMS);
+                let mut fdim_has_last = [false; TWO_STAR_MAX_DIMS];
+                let mut fdim_last_key = [0i64; TWO_STAR_MAX_DIMS];
+                let mut fdim_last_ok = [false; TWO_STAR_MAX_DIMS];
+                let nn_mask = if ctx.ext.is_null() {
+                    0
                 } else {
-                    false
+                    (*ctx.ext).mapped_notnull_elem_mask & !ctx.pb.gran_nn_mask
                 };
-                *pass.add(c as usize) = ok;
-                if ok {
-                    *sel.add(nsel as usize) = c;
-                    nsel += 1;
+                let null_mask = if ctx.ext.is_null() {
+                    0
+                } else {
+                    (*ctx.ext).mapped_null_elem_mask
+                };
+                let has_mapped_masks = (nn_mask | null_mask) != 0;
+                let nn_meas = ctx.pb.nn_meas;
+                for c in 0..ncells {
+                    let grp_p = pag_group(cdr, cells, c);
+                    let gr = &*grp_p;
+                    let ok = if gr.row_count != 0 {
+                        checked += 1;
+                        let mut p = ranges.passes(gr);
+                        if p {
+                            if is_list {
+                                p = *grp_p.byte_add(fact_off).cast::<u64>() != 0;
+                            } else if key_dim >= 0 {
+                                p = ((gr.dim_null_mask >> (key_dim as u32)) & 1) == 0;
+                            }
+                        }
+                        if p && nfdims > 0 {
+                            for i in 0..nfdims {
+                                let fd = ctx.pb.eb.fdim_cube[i];
+                                if fd < 0 || ((gr.dim_null_mask >> (fd as u32)) & 1) != 0 {
+                                    p = false;
+                                    break;
+                                }
+                                let k = gr.keys[fd as usize];
+                                let hit = if fdim_has_last[i] && fdim_last_key[i] == k {
+                                    fdim_last_ok[i]
+                                } else {
+                                    let fdim = (*ctx.pb.eb.fdims.add(i)).dim;
+                                    let res = !fdim.is_null()
+                                        && crate::abi_readers::star_dim_has(fdim.cast(), k);
+                                    fdim_has_last[i] = true;
+                                    fdim_last_key[i] = k;
+                                    fdim_last_ok[i] = res;
+                                    res
+                                };
+                                if !hit {
+                                    p = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if p && has_mapped_masks {
+                            p = sift_agg_preagg_mapped_masks_pass(
+                                ctx.pb.cdim.as_ptr(),
+                                nn_mask,
+                                null_mask,
+                                grp_p,
+                            );
+                        }
+                        if p && nn_meas >= 0 {
+                            let m = if is_list {
+                                pag_fact_meas(cdr, grp_p, nn_meas)
+                            } else {
+                                pag_measure(grp_p, nn_meas)
+                            };
+                            p = (*m).count_nonnull != 0;
+                        }
+                        p
+                    } else {
+                        false
+                    };
+                    *pass.add(c as usize) = ok;
+                    if ok {
+                        *sel.add(nsel as usize) = c;
+                        nsel += 1;
+                    }
+                }
+            } else {
+                let mut ew_cache = ElemWhereCache::new(ctx.pb.cdim.as_ptr(), ctx.eev_cols);
+                for c in 0..ncells {
+                    let grp_p = pag_group(cdr, cells, c);
+                    let ok = if (*grp_p).row_count != 0 {
+                        checked += 1;
+                        ranges.passes(&*grp_p)
+                            && two_preagg_cell_passes(
+                                ctx,
+                                o,
+                                cd,
+                                grp_p,
+                                ranges.remaining,
+                                &mut ew_cache,
+                            )
+                    } else {
+                        false
+                    };
+                    *pass.add(c as usize) = ok;
+                    if ok {
+                        *sel.add(nsel as usize) = c;
+                        nsel += 1;
+                    }
                 }
             }
         } else {

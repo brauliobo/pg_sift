@@ -47,39 +47,39 @@ use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
 };
 use sift_pg_agg_exec::gather::sift_gather_width;
 use sift_pg_base::zero::FromZeros;
-struct RsTwoFoldHost<'a> {
-    ctx: &'a mut CTwoPreaggCtx,
-    o: *const CSiftF2GranOffer,
-    cd: *const CSiftPreaggCubeDesc,
-    f: *const TwoFoldGran,
+pub(super) struct RsTwoFoldHost<'a> {
+    pub(super) ctx: &'a mut CTwoPreaggCtx,
+    pub(super) o: *const CSiftF2GranOffer,
+    pub(super) cd: *const CSiftPreaggCubeDesc,
+    pub(super) f: *const TwoFoldGran,
     red_keys: *const CTwoKeyValue,
     red_valid: *const u32,
     red_acc: *const CAggAcc,
     rows: *const u32,
-    first: [u32; TWO_STAR_MAX_DIMS],
+    pub(super) first: [u32; TWO_STAR_MAX_DIMS],
     sp_rows: *const i64,
     sp_slot: *mut sift_abi::HostSlot,
     scalar_val: i64,
     cur_vals: *const i64,
     cur_dict: *const CSiftKeyDict,
-    has_spine: bool,
+    pub(super) has_spine: bool,
     spine_depends_expand: bool,
-    exact_float: bool,
-    naggs: usize,
-    agg_descs: [sift_f2_agg::two_preagg::fold_engine::TwoAggDesc; TWO_MAX_AGGS],
+    pub(super) exact_float: bool,
+    pub(super) naggs: usize,
+    pub(super) agg_descs: [sift_f2_agg::two_preagg::fold_engine::TwoAggDesc; TWO_MAX_AGGS],
     cur_acc_cell: u32,
     cur_acc_ok: bool,
     cur_acc: [CAggAcc; TWO_MAX_AGGS],
-    fused_dist: Vec<FusedDistGroup>,
+    pub(super) fused_dist: Vec<FusedDistGroup>,
     fused_dist_aggs: Vec<i32>,
-    memo: TwoJexprMemoGuard,
+    pub(super) memo: TwoJexprMemoGuard,
     need_elem_mask: u64,
     shared_dim_mask: u32,
     period_cache: PeriodRowCache,
-    err: *mut SiftErrBuf,
+    pub(super) err: *mut SiftErrBuf,
 }
 impl RsTwoFoldHost<'_> {
-    unsafe fn batch_reset_impl(&mut self) {
+    pub(super) unsafe fn batch_reset_impl(&mut self) {
         unsafe {
             if !self.ctx.sp.batch_cx.is_null() {
                 let _ = sift_host_pg_mcxt_reset(self.ctx.sp.batch_cx, self.err);
@@ -119,7 +119,7 @@ impl RsTwoFoldHost<'_> {
             fill_dense_sel_mask(n, &mut bs.mask);
         }
     }
-    unsafe fn cell_dims(
+    pub(super) unsafe fn cell_dims(
         &mut self,
         grp: &CSiftPreaggGroupHdr,
         cell: u32,
@@ -917,7 +917,9 @@ pub(crate) unsafe fn two_preagg_fold_cells(
     let has_period = ctx.use_month_cells || ctx.range_dim >= 0;
     let sel_s = unsafe { core::slice::from_raw_parts((*f).sel, (*f).nsel as usize) };
     let mut host = RsTwoFoldHost::new_for_gran(ctx, o, cd, f, true, err);
-    run_fold_cells(&mut host, sel_s, has_period);
+    if !super::pre_reduce::try_pre_reduce_fold_cells(&mut host, sel_s, has_period) {
+        run_fold_cells(&mut host, sel_s, has_period);
+    }
 }
 pub(crate) unsafe fn two_preagg_fold_dist(
     ctx: &mut CTwoPreaggCtx,

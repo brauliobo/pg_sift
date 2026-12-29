@@ -34,7 +34,7 @@ use sift_f2_agg::two_preagg::comp_exec::{
     STWO_AGG_FACT_COUNT, STWO_AGG_FACT_NONNULL, lookup_null_sub_bin_override, two_bin_count_sum,
 };
 use sift_f2_agg::two_preagg::fold_engine::{
-    SAGG_C_F64, SAGG_SUM, SIFT_AGG_FSUM_COUNT_MASK, TwoAcc, TwoAggDesc, finalize_two_cell_acc,
+    SAGG_C_F64, SAGG_COUNT_DISTINCT, SAGG_SUM, SIFT_AGG_FSUM_COUNT_MASK, TwoAcc, TwoAggDesc,
     scale_two_accs,
 };
 use sift_f2_agg::two_preagg::worker_pool::{
@@ -191,6 +191,9 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
                 v1: 0,
                 aux: 0,
             };
+            if desc.src == 0 {
+                continue;
+            }
             match desc.src {
                 STWO_AGG_FACT_COUNT => acc.n = fcnt as i64,
                 STWO_AGG_DIM_COUNT => {
@@ -266,16 +269,14 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
                 }
                 _ => {}
             }
-            let mut ta = TwoAcc {
-                n: acc.n,
-                v0: acc.v0,
-                v1: acc.v1,
-            };
-            let zbit = j < 64 && ((zero_mask >> j) & 1) != 0;
-            finalize_two_cell_acc(desc, zbit, &mut ta);
-            acc.n = ta.n;
-            acc.v0 = ta.v0;
-            acc.v1 = ta.v1;
+            if desc.rewrite_dist_id && desc.outer_kind == SAGG_COUNT_DISTINCT {
+                if j < 64 && ((zero_mask >> j) & 1) != 0 {
+                    acc.n = 0;
+                    acc.v0 = 0;
+                } else {
+                    acc.v0 = acc.n as u64;
+                }
+            }
         }
         true
     }
