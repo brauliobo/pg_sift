@@ -54,7 +54,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
 mod member_router;
-mod pck2_cache;
+pub mod pck2_cache;
 pub use self::member_router::*;
 use self::pck2_cache::Pck2Cache;
 pub(super) const ROUTE_META_CACHE_SLOTS: usize = 8;
