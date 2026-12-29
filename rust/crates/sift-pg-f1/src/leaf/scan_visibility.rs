@@ -78,17 +78,7 @@ unsafe extern "C" {
     static sift_cpu: [u8; 8];
     static sift_test_no_roots: bool;
 }
-#[inline]
-pub(crate) fn xid_is_normal(x: u32) -> bool {
-    x >= 3
-}
-#[inline]
-pub(crate) fn xid_precedes_or_eq(a: u32, b: u32) -> bool {
-    if !xid_is_normal(a) || !xid_is_normal(b) {
-        return a <= b;
-    }
-    (a.wrapping_sub(b) as i32) <= 0
-}
+pub(crate) use crate::common::{xid_is_normal, xid_precedes_or_equals as xid_precedes_or_eq};
 #[inline]
 pub(crate) fn dv_key(seg_gen: u64, u: u32) -> u64 {
     sift_f1_store::tomb::sift_dv_key(seg_gen, u)

@@ -130,14 +130,7 @@ pub(crate) const fn words_of(n: u32) -> usize {
 pub(crate) const fn tags_bytes(nov: u32) -> usize {
     ((nov as usize).div_ceil(2) + 7) & !7
 }
-#[inline]
-pub(crate) unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
-    if bits.is_null() {
-        return false;
-    }
-    let w = unsafe { *bits.add((i >> 6) as usize) };
-    ((w >> (i & 63)) & 1) != 0
-}
+pub(crate) use crate::common::bit_test;
 #[inline]
 pub(crate) fn str_prefix(s: &[u8]) -> i64 {
     let mut b = 0u64;

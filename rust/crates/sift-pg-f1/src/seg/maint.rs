@@ -30,10 +30,7 @@ use sift_pg_base::host_result;
 pub(crate) fn seg_has_vers(seg: &SiftColSegmentC) -> bool {
     (seg.entry.flags & crate::abi::bm::SIFT_SEG_VERS) != 0
 }
-#[inline]
-pub(super) unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
-    !bits.is_null() && unsafe { (*bits.add((i / 64) as usize) >> (i % 64)) & 1 } != 0
-}
+pub(super) use crate::common::bit_test;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn decode_unit_impl(
     seg: *mut SiftColSegmentC,
@@ -250,10 +247,7 @@ pub(super) unsafe fn unit_live_rows(
     }
 }
 pub use super::maint_exports::*;
-#[inline]
-fn xid_precedes(a: u32, b: u32) -> bool {
-    (a.wrapping_sub(b) as i32) < 0
-}
+use crate::common::xid_precedes;
 pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;

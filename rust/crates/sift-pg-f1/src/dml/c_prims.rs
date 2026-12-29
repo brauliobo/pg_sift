@@ -173,7 +173,6 @@ pub(crate) mod col_off {
     pub const DEF_ATTNO: usize = 8;
     pub const DEF_TYPE: usize = 10;
     pub const DEF_PATH: usize = 16;
-    pub const DEF_SCALE: usize = 24;
     pub const SEG_SCHEMA: usize = 304;
     pub const SEG_NSB: usize = 312;
     pub const SEG_SBDIR: usize = 320;
@@ -195,29 +194,16 @@ pub(crate) mod col_off {
     pub const LEAF_STATS_SIZE: usize = 264;
 }
 pub(crate) mod src_off {
-    pub const LAYOUT_SIZE: usize = 48;
-    pub const LAYOUT_HEAPOID: usize = 0;
-    pub const LAYOUT_IS_TABLE: usize = 4;
-    pub const LAYOUT_NATTS: usize = 8;
-    pub const LAYOUT_ATTEXPRS: usize = 16;
-    pub const LAYOUT_ATTALIAS: usize = 24;
-    pub const LAYOUT_NLEAVES: usize = 32;
     pub const LAYOUT_LEAF: usize = 40;
     pub const LEAF_SIZE: usize = 128;
-    pub const LEAF_ID: usize = 0;
     pub const LEAF_ATTNO: usize = 4;
     pub const LEAF_PARENT: usize = 8;
-    pub const LEAF_KIND: usize = 12;
     pub const LEAF_VTYPE: usize = 16;
     pub const LEAF_TYPID: usize = 20;
-    pub const LEAF_WTYPID: usize = 28;
     pub const LEAF_WIDE: usize = 32;
-    pub const LEAF_SCALE: usize = 40;
-    pub const LEAF_LOSSY: usize = 44;
     pub const LEAF_ASTEXT: usize = 45;
     pub const LEAF_PATH: usize = 48;
     pub const LEAF_NAME: usize = 56;
-    pub const LEAF_COLPATH: usize = 120;
     pub const STATS_SIZE: usize = 13888;
     pub const STATS_NROWS: usize = 0;
     pub const STATS_NUNITS: usize = 8;
@@ -243,8 +229,6 @@ pub(crate) mod src_off {
     pub const SEL_COMPACT: usize = 8;
     pub const SEL_SKIPPED: usize = 48;
     pub const CONST_SIZE: usize = 16;
-    pub const CONST_UNKNOWN: usize = 0;
-    pub const CONST_ISNULL: usize = 1;
     pub const CONST_V: usize = 8;
     pub const ZONES_SIZE: usize = 2088;
 }

@@ -314,6 +314,82 @@ pub use sift_abi::align::align8;
 
 pub use sift_abi::align::align8_u64;
 
+pub use sift_abi::xid::{xid_is_normal, xid_precedes, xid_precedes_or_equals};
+
+/// RAII guard for a pinned and locked PostgreSQL buffer.
+/// Calls `UnlockReleaseBuffer` on drop unless released via `into_raw`.
+#[cfg(feature = "host-pg")]
+pub(crate) struct LockedBuf {
+    pub buf: i32,
+    pub page: *mut u8,
+}
+
+#[cfg(feature = "host-pg")]
+impl LockedBuf {
+    #[inline]
+    pub const fn new(buf: i32, page: *mut u8) -> Self {
+        Self { buf, page }
+    }
+
+    #[inline]
+    pub const fn invalid() -> Self {
+        Self {
+            buf: sift_abi::pg::INVALID_BUFFER,
+            page: ptr::null_mut(),
+        }
+    }
+
+    #[inline]
+    pub fn into_raw(mut self) -> (i32, *mut u8) {
+        let out = (self.buf, self.page);
+        self.buf = sift_abi::pg::INVALID_BUFFER;
+        out
+    }
+}
+
+#[cfg(feature = "host-pg")]
+impl Drop for LockedBuf {
+    #[inline]
+    fn drop(&mut self) {
+        if self.buf != sift_abi::pg::INVALID_BUFFER {
+            unsafe { crate::pg::buf::unlock_release_buffer(self.buf) };
+        }
+    }
+}
+
+#[inline]
+pub unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
+    !bits.is_null() && unsafe { (*bits.add((i >> 6) as usize) >> (i & 63)) & 1 != 0 }
+}
+
+#[inline]
+pub unsafe fn bit_set(bits: *mut u64, i: u32) {
+    unsafe { *bits.add((i >> 6) as usize) |= 1u64 << (i & 63) }
+}
+
+#[inline]
+pub unsafe fn bit_clear(bits: *mut u64, i: u32) {
+    unsafe { *bits.add((i >> 6) as usize) &= !(1u64 << (i & 63)) }
+}
+
+#[inline]
+pub const fn key_to_tid(key: u64) -> crate::abi::CItemPointerData {
+    crate::abi::CItemPointerData::new((key >> 16) as u32, key as u16)
+}
+
+#[inline]
+pub const fn tid_to_key(tid: &crate::abi::CItemPointerData) -> u64 {
+    let blk = (tid.bi_hi as u64) << 16 | (tid.bi_lo as u64);
+    (blk << 16) | (tid.ip_posid as u64)
+}
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn eb_msg(eb: &SiftErrBuf) -> &str {
+    let n = (eb.msg_len as usize).min(eb.msg.len());
+    core::str::from_utf8(&eb.msg[..n]).unwrap_or("")
+}
+
 #[cfg(feature = "host-pg")]
 #[inline]
 pub const fn zero_si() -> crate::table::col::gorder::StringInfoDataC {

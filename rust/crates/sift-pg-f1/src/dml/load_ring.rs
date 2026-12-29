@@ -43,10 +43,7 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub(crate) static sift_tbl_vblock_floor: c_int;
 }
-#[inline]
-pub(crate) fn maxalign(n: usize) -> usize {
-    (n + 7) & !7
-}
+pub(crate) use crate::common::align8 as maxalign;
 pub(crate) fn load_budget() -> usize {
     #[cfg(feature = "testing")]
     {

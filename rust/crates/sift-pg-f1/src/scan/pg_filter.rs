@@ -16,12 +16,9 @@ use crate::host::{sift_rs_cc_drop, sift_rs_cc_get, sift_rs_cc_open};
 use crate::scan::source::ops::sift_col_sel_count;
 use crate::scan::unit::seg::sift_rs_unit_chunk_sel;
 use crate::scan::{
-    COL_TEST_RANGE, CS_OFF_ARENA, CS_OFF_CHUNK_UNITS, CS_OFF_CNT, CS_OFF_MCXT, CS_OFF_PLAN_COLD,
-    CS_OFF_PLAN_WANT, CS_OFF_SCHEMA, CS_OFF_UNIT_SEG, CS_OFF_UNITS_LOADED, ColCursorC, ColMemC,
-    ColUnitC, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX, SIFT_COLENC_CC,
-    SiftColCountersC, bit_test,
+    COL_TEST_RANGE, ColCursorC, ColMemC, ColUnitC, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_PREFIX,
+    SIFT_COL_CMP_SUFFIX, SIFT_COLENC_CC, bit_test,
 };
-use crate::seg::SiftColSegmentC;
 use crate::seg::core_exports::{sift_rs_cseg_unit_plan, sift_rs_cseg_unit_view};
 use crate::seg::sets_exports::{sift_rs_cseg_run, sift_rs_cseg_run_bytes_read};
 use crate::seg::unitbuf::sift_cseg_unit_release;
@@ -29,7 +26,6 @@ use crate::seg::zone_prune::sift_rs_cseg_zone;
 use crate::shred::{
     SiftLikeNeedle, SiftLikeShape, sift_like_dict, sift_like_needle_borrow, sift_like_shape_holds,
 };
-use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftColValueC;
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::runs::{SiftCRunC, sift_crun_entries};
@@ -37,7 +33,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 pub(crate) use sift_pg_col::host::types::SiftCLensC;
@@ -45,10 +41,6 @@ pub(crate) use sift_pg_col::host::types::SiftCLensC;
 unsafe extern "C" {
     static sift_test_ahead_cold: bool;
     static mut sift_col_mem_encodes: u64;
-}
-#[inline]
-pub(crate) unsafe fn cs_ptr<T>(src: *mut crate::abi::src::SiftColSourceC, off: usize) -> *mut T {
-    unsafe { src.byte_add(off).cast::<T>() }
 }
 pub(crate) unsafe fn filter_inline_text_pg_try(
     ch: &SiftCChunkC,
@@ -209,7 +201,7 @@ pub(crate) unsafe fn filter_run_window_try(
         {
             return Ok(());
         }
-        let schema = *cs_ptr::<*const SiftColSchema>(cur.src, CS_OFF_SCHEMA);
+        let schema = (*cur.src).schema;
         if (*(*schema).cols.add(col as usize)).store != SIFT_COLS_INT {
             return Ok(());
         }
@@ -300,7 +292,7 @@ pub(crate) unsafe fn filter_run_window_try(
                 for w in 0..nw {
                     *(*sel).bits.add(w) &= mask[w];
                 }
-                (*cs_ptr::<SiftColCountersC>(cur.src, CS_OFF_CNT)).run_windows += 1;
+                ((*cur.src).cnt).run_windows += 1;
                 return Ok(true);
             }
             Ok(false)
@@ -321,7 +313,7 @@ pub(crate) unsafe fn unit_group_pg_try(
         let _f = || {
             let cur = &mut *cu;
             let g = &mut *cur.grp.add(group as usize);
-            let arena = *cs_ptr::<*mut HostMemCtx>(cur.src, CS_OFF_ARENA);
+            let arena = (*cur.src).arena;
             let n = cur.v.nrows;
             let kept = if !cur.seg.is_null() {
                 sift_cseg_lens_find(cur.seg, cur.u, group, arena).cast::<SiftCLensC>()
@@ -375,8 +367,7 @@ pub(crate) unsafe fn unit_group_pg_try(
                     sift_rs_cchunk_decode_u32(&ch, g.counts)?;
                     g.nulls = ch.nulls;
                     g.ovf = ch.ovf;
-                    (*cs_ptr::<SiftColCountersC>(cur.src, CS_OFF_CNT)).bytes_decoded +=
-                        u64::from(ch.paylen);
+                    ((*cur.src).cnt).bytes_decoded += u64::from(ch.paylen);
                 }
                 let mut total = 0u64;
                 *g.eoff = 0;
@@ -416,11 +407,11 @@ pub(crate) unsafe fn load_stored_pg_try(
             let (cur, cr) = (&mut *cu, &*c);
             let (src, seg) = (cur.src, cr.seg);
             let reads = sift_cpg_shared_blks_read();
-            let unit_seg_p = cs_ptr::<*mut SiftColSegmentC>(src, CS_OFF_UNIT_SEG);
-            if !(*unit_seg_p).is_null() && *unit_seg_p != seg {
-                sift_cseg_unit_release(*unit_seg_p);
+            let unit_seg_p = &raw mut (*src).unit_seg;
+            if !(*unit_seg_p).is_null() && *unit_seg_p != seg.cast() {
+                sift_cseg_unit_release((*unit_seg_p).cast());
             }
-            *unit_seg_p = seg;
+            *unit_seg_p = seg.cast();
             cur.seg = seg;
             cur.u = u;
             cur.sb = (*(*seg).sbdir.add(u as usize)).id;
@@ -433,7 +424,7 @@ pub(crate) unsafe fn load_stored_pg_try(
                     (*seg).entry.seg_gen
                 )));
             }
-            let plan_cold = cs_ptr::<bool>(src, CS_OFF_PLAN_COLD);
+            let plan_cold = &raw mut (*src).plan_cold;
             if reads != sift_cpg_shared_blks_read() {
                 *plan_cold = true;
             }
@@ -441,13 +432,13 @@ pub(crate) unsafe fn load_stored_pg_try(
             if sift_test_ahead_cold {
                 *plan_cold = true;
             }
-            let chunk_units = *cs_ptr::<*const u32>(src, CS_OFF_CHUNK_UNITS);
-            let units_loaded = cs_ptr::<u32>(src, CS_OFF_UNITS_LOADED);
+            let chunk_units = (*src).chunk_units;
+            let units_loaded = &raw mut (*src).units_loaded;
             let ncols = (*(*seg).schema).ncols.max(0) as usize;
             if *plan_cold && !chunk_units.is_null() && *units_loaded > 0 {
-                let pw_p = cs_ptr::<*mut bool>(src, CS_OFF_PLAN_WANT);
+                let pw_p = &raw mut (*src).plan_want;
                 if (*pw_p).is_null() {
-                    let mcxt = *cs_ptr::<*mut HostMemCtx>(src, CS_OFF_MCXT);
+                    let mcxt = (*src).mcxt;
                     let p = host_out(ptr::null_mut(), |output, err| {
                         sift_cpg_palloc(mcxt, ncols.max(1), false, output, err)
                     })?;
@@ -455,14 +446,14 @@ pub(crate) unsafe fn load_stored_pg_try(
                 }
                 let (ul, pw) = (*units_loaded, *pw_p);
                 for col in 0..ncols {
-                    *pw.add(col) = *chunk_units.add(col) == ul;
+                    *pw.add(col) = u8::from(*chunk_units.add(col) == ul);
                 }
                 let mut planned = 0u64;
                 (sift_rs_cseg_unit_plan(seg, u, &cur.v, pw.cast(), next_kept, &mut planned))?;
                 *plan_cold = planned > 0;
             }
             *units_loaded += 1;
-            let arena = *cs_ptr::<*mut HostMemCtx>(src, CS_OFF_ARENA);
+            let arena = (*src).arena;
             let ld = host_out(ptr::null_mut(), |output, err| {
                 sift_cpg_palloc(arena, ncols.max(1), true, output, err)
             })?;

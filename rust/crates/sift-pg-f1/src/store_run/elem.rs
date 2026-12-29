@@ -29,14 +29,7 @@ pub struct SiftF1ElemsC {
     poison: [u64; SIFT_VEC_WORDS],
     doc_valid: [u64; SIFT_VEC_WORDS],
 }
-#[inline]
-unsafe fn bit_at(bits: *const u64, i: u32) -> bool {
-    unsafe { (((*bits.add((i >> 6) as usize)) >> (i & 63)) & 1) != 0 }
-}
-#[inline]
-unsafe fn bit_set(bits: *mut u64, i: u32) {
-    unsafe { *bits.add((i >> 6) as usize) |= 1u64 << (i & 63) };
-}
+use crate::common::{bit_set, bit_test as bit_at};
 #[inline]
 unsafe fn src_int(data: *const u8, vtype: c_int, idx: usize) -> i64 {
     if vtype == SCV_I32 {

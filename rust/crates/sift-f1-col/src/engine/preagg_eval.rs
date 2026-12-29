@@ -91,19 +91,9 @@ pub(crate) const fn cmp_verdict(op: i32, v: i64, zmin: i64, zmax: i64, nnull: i6
 #[inline]
 #[must_use]
 pub(crate) fn any_verdict(set: &[i64], zmin: i64, zmax: i64, nnull: i64) -> i32 {
-    let mut hits = false;
-    let mut covers = false;
-    for &x in set {
-        if x >= zmin && x <= zmax {
-            hits = true;
-            if zmin == zmax {
-                covers = true;
-            }
-        }
-    }
-    if !hits {
+    if !set.iter().any(|&x| x >= zmin && x <= zmax) {
         SF1V_NONE
-    } else if covers && nnull == 0 {
+    } else if zmin == zmax && nnull == 0 {
         SF1V_ALL
     } else {
         SF1V_SOME

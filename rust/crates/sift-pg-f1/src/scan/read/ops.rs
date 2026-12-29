@@ -12,7 +12,7 @@ pub(crate) unsafe fn sift_rs_col_read_idx(
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
-        let arena = src_field((*cu).src, CS_OFF_ARENA);
+        let arena = (*(*cu).src).arena;
         match read_idx_impl(cu, col, idx, m, arena, false, vec, err) {
             Ok(()) => SiftStatus::Ok,
             Err(s) => s,
@@ -28,7 +28,7 @@ pub unsafe extern "C" fn sift_rs_col_read(
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
-        let arena = src_field((*cu).src, CS_OFF_ARENA);
+        let arena = (*(*cu).src).arena;
         match read_sel_impl(cu, col, sel, arena, false, vec, &mut *err) {
             Ok(()) => SiftStatus::Ok,
             Err(s) => s,
@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_col_read_text(
             let lazy = !(*cu).seg.is_null()
                 && !unit_inline_impl(cu, col, err)?
                 && cseg_dict_lazy((*cu).seg, col, m);
-            let arena = src_field((*cu).src, CS_OFF_ARENA);
+            let arena = (*(*cu).src).arena;
             let mut vo_p = ptr::null_mut();
             check_status(alloc_zero_in_try(
                 arena,
@@ -215,7 +215,7 @@ pub unsafe fn sift_rs_col_leaf_windowed(
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
-        let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
+        let schema: *const SiftColSchema = (*(*cu).src).schema;
         let def = &*(*schema).cols.add(col as usize);
         if (*cu).seg.is_null() || def.parent >= 0 {
             *out = false;
@@ -253,7 +253,7 @@ pub unsafe fn sift_rs_col_read_rows(
         for k in 0..m {
             *idx.add(k as usize) = lo + k;
         }
-        let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
+        let schema: *const SiftColSchema = (*(*cu).src).schema;
         let store = (*(*schema).cols.add(col as usize)).store;
         let res = if store == SIFT_COLS_STR && cseg_dict_inplace((*cu).seg, col) {
             read_strs_inplace(cu, col, idx, m, cx, vec, err)
@@ -275,7 +275,7 @@ pub unsafe fn sift_rs_col_lane_n(
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
-        let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
+        let schema: *const SiftColSchema = (*(*cu).src).schema;
         let parent = i32::from((*(*schema).cols.add(col as usize)).parent);
         if parent < 0 {
             *out = (*cu).v.nrows;
@@ -302,7 +302,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let res = (|| -> Result<(), SiftStatus> {
-            let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
+            let schema: *const SiftColSchema = (*(*cu).src).schema;
             let def = &*(*schema).cols.add(col as usize);
             let n = if def.parent < 0 {
                 (*cu).v.nrows
@@ -395,7 +395,7 @@ pub unsafe fn sift_rs_col_group_offsets(
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
-        let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
+        let schema: *const SiftColSchema = (*(*cu).src).schema;
         if (*(*schema).cols.add(col as usize)).kind != SIFT_COLK_GROUP {
             *out = ptr::null();
             return SiftStatus::Ok;

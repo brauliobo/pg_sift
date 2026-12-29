@@ -4,6 +4,7 @@ use crate::abi::bm::{
     SIFT_CSET_FILTER_PCT, SIFT_CSET_LIMIT, SIFT_CSET_PRES_PCT, SIFT_CSET_RUNS, SIFT_HLL_MAX_BYTES,
     SiftMemTrackerC, VU_FROZEN, VU_VEC, sift_r3_mem_init_sub,
 };
+use crate::common::xid_precedes;
 use crate::core::spool::sift_eset_init;
 use crate::core::ver::sift_cver_encode;
 use crate::core::{SiftColBatchC, bit_test, f1_limit};
@@ -26,10 +27,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_core::sys::hll::sift_hll_build_buf;
-#[inline]
-fn xid_precedes(a: u32, b: u32) -> bool {
-    (a.wrapping_sub(b) as i32) < 0
-}
 #[inline]
 fn track_order(a: &mut PointAcc, key: i64, tid: u64) {
     a.unordered |= a.n > 0 && (key < a.last_key || tid < a.last_tid);

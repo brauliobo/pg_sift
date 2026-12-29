@@ -24,12 +24,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 #[inline]
 pub(crate) const fn pg_sqlstate(code: &[u8; 5]) -> i64 {
-    let c0 = (code[0].wrapping_sub(b'0') & 0x3F) as i64;
-    let c1 = (code[1].wrapping_sub(b'0') & 0x3F) as i64;
-    let c2 = (code[2].wrapping_sub(b'0') & 0x3F) as i64;
-    let c3 = (code[3].wrapping_sub(b'0') & 0x3F) as i64;
-    let c4 = (code[4].wrapping_sub(b'0') & 0x3F) as i64;
-    c0 + (c1 << 6) + (c2 << 12) + (c3 << 18) + (c4 << 24)
+    crate::store::host::make_sqlstate(*code) as i64
 }
 pub unsafe extern "C" fn sift_rs_b2_cb_void(
     id: u32,

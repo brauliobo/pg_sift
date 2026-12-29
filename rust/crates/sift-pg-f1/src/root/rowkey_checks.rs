@@ -45,13 +45,8 @@ pub(crate) unsafe fn rk_check_column_rs(
                 None,
             );
         }
-        let mut covered = false;
-        for i in 0..(imeta.nkeyatts.max(0) as usize) {
-            if *imeta.indkey.add(i) == att {
-                covered = true;
-                break;
-            }
-        }
+        let covered = sift_pg_base::guard::opt_slice(imeta.indkey, imeta.nkeyatts.max(0) as usize)
+            .contains(&att);
         if !covered {
             return pg_error(
                 ERRCODE_INVALID_PARAM,

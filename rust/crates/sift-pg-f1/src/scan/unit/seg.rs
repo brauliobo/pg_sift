@@ -8,7 +8,7 @@ unsafe fn table_allvisible_impl(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let nsb = seg_nsb(&*seg);
-        let vis = (src as *const u8).add(CS_OFF_VISIBILITY) as *const SiftColVisibilityC;
+        let vis = &raw const (*src).visibility;
         let mut av = [0u64; SIFT_PAGEMASK_WORDS];
         for u in 0..nsb {
             check_status(vis_sb_mask_try(
@@ -31,7 +31,7 @@ unsafe fn seg_exact_impl(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let nsb = seg_nsb(&*seg);
-        let flags: u32 = src_field(src, CS_OFF_FLAGS);
+        let flags: u32 = (*src).flags;
         if (flags & COLO_TABLE) != 0 {
             if !table_allvisible_impl(src, seg, err)? {
                 return Ok(false);
@@ -361,7 +361,7 @@ pub unsafe fn sift_rs_col_unit_seg_count(
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
-        let flags: u32 = src_field((*cu).src, CS_OFF_FLAGS);
+        let flags: u32 = (*(*cu).src).flags;
         if (*cu).seg.is_null() || (flags & COLO_TABLE) != 0 || !cseg_dict_counted((*cu).seg, col) {
             *out = false;
             return SiftStatus::Ok;
@@ -386,7 +386,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_elems(
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let seg = (*cu).seg;
-        let flags: u32 = src_field((*cu).src, CS_OFF_FLAGS);
+        let flags: u32 = (*(*cu).src).flags;
         if seg.is_null() || (flags & COLO_TABLE) != 0 {
             *out = false;
             return SiftStatus::Ok;
@@ -462,7 +462,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
         *read_bms = ptr::null_mut();
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let seg = (*cu).seg;
-        let flags: u32 = src_field((*cu).src, CS_OFF_FLAGS);
+        let flags: u32 = (*(*cu).src).flags;
         if seg.is_null() || (flags & COLO_TABLE) != 0 {
             *out = false;
             return SiftStatus::Ok;

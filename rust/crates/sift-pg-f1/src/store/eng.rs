@@ -105,10 +105,7 @@ pub(crate) struct PredKeys {
     pub(crate) preds: *const u8,
     pub(crate) npreds: c_int,
 }
-#[inline]
-pub(crate) fn xid_is_normal(x: u32) -> bool {
-    x >= 3
-}
+pub(crate) use crate::common::xid_is_normal;
 #[inline]
 pub(crate) fn xid_retreat(x: &mut u32) {
     *x = x.wrapping_sub(1);

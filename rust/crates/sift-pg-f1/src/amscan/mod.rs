@@ -26,19 +26,7 @@ pub use crate::consts::SIFT_GORD_EXACT;
 pub const SIFT_GORD_CHECK: c_int = 0;
 pub const SIFT_GORD_DEAD: c_int = -1;
 pub const SIFT_GORD_UNKNOWN: c_int = -2;
-pub const GBUF_SIZE: usize = 24936;
-pub const GBUF_OFF_AT: usize = 0;
-pub const GBUF_OFF_CM: usize = 4;
-pub const GBUF_OFF_AFROM: usize = 8;
-pub const GBUF_OFF_AN: usize = 12;
-pub const GBUF_OFF_DESC: usize = 16;
-pub const GBUF_OFF_ROWS: usize = 20;
-pub const GBUF_OFF_KFROM: usize = 24;
-pub const GBUF_OFF_KN: usize = 28;
-pub const GBUF_OFF_STORED: usize = 32;
-pub const GBUF_OFF_COMPACT: usize = 33;
-pub const GBUF_OFF_KEY: usize = 40;
-pub const GBUF_OFF_ADDR: usize = 8296;
+pub const GBUF_SIZE: usize = ::core::mem::size_of::<crate::seg::SiftCGOrdBufC>();
 /// C-ABI mirror of `SiftOrdBound` (264 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

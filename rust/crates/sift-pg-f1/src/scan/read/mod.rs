@@ -5,19 +5,18 @@ use crate::consts::{
 };
 use crate::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::reader::unit::col_f8_from_key;
-use crate::scan::source::src_field;
 use crate::scan::try_res;
 use crate::scan::unit::{
     col_nwords, dict_id_impl, unit_chunk_impl, unit_chunk_raw_impl, unit_chunk_sel_impl,
     unit_dict_impl, unit_inline_impl,
 };
 use crate::scan::{
-    CS_OFF_ARENA, CS_OFF_SCHEMA, ColGroupC, ColUnitC, SIFT_COLENC_ISTR, alloc_in_try,
-    alloc_zero_in_try, bit_set, bit_test, bits_to_flags, bits_to_idx, cchunk_decode_lane_try,
-    cchunk_decode_try, ccodes_below_try, cdict_match_try, check_status, cseg_dict_get_try,
-    cseg_dict_inplace, cseg_dict_lazy, cseg_dict_search_try, cseg_dict_view_lazy_try,
-    cunit_keys_try, cunit_row_keys_try, filter_inline_text_pg_try, palloc_try, pfree_try,
-    read_fail_hook_try, set_ones, unit_group_pg_try,
+    ColGroupC, ColUnitC, SIFT_COLENC_ISTR, alloc_in_try, alloc_zero_in_try, bit_set, bit_test,
+    bits_to_flags, bits_to_idx, cchunk_decode_lane_try, cchunk_decode_try, ccodes_below_try,
+    cdict_match_try, check_status, cseg_dict_get_try, cseg_dict_inplace, cseg_dict_lazy,
+    cseg_dict_search_try, cseg_dict_view_lazy_try, cunit_keys_try, cunit_row_keys_try,
+    filter_inline_text_pg_try, palloc_try, pfree_try, read_fail_hook_try, set_ones,
+    unit_group_pg_try,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftColDictC, SiftColValueC};
@@ -140,7 +139,7 @@ unsafe fn read_positions(
     err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
+        let schema: *const SiftColSchema = (*(*cu).src).schema;
         let def = &*(*schema).cols.add(col as usize);
         let mut keys_p = ptr::null_mut();
         check_status(alloc_zero_in_try(
@@ -260,7 +259,7 @@ unsafe fn sel_positions(
             && core::slice::from_raw_parts(sc.bits, sel.nwords as usize)
                 == core::slice::from_raw_parts(sel.bits, sel.nwords as usize);
         if !same {
-            let arena = src_field((*cu).src, CS_OFF_ARENA);
+            let arena = (*(*cu).src).arena;
             sc.gen_id += 1;
             sc.n = sel.n;
             sc.count = sel.count;
@@ -341,7 +340,7 @@ unsafe fn read_idx_impl(
     err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
+        let schema: *const SiftColSchema = (*(*cu).src).schema;
         let parent = i32::from((*(*schema).cols.add(col as usize)).parent);
         ptr::write_bytes(vec, 0, 1);
         if parent < 0 {
@@ -353,7 +352,7 @@ unsafe fn read_idx_impl(
         } else {
             let (mut offsets, mut pos, mut ne) = (ptr::null_mut(), ptr::null_mut(), 0u32);
             group_expand(
-                src_field((*cu).src, CS_OFF_ARENA),
+                (*(*cu).src).arena,
                 &*(g),
                 idx,
                 m,
@@ -380,7 +379,7 @@ unsafe fn read_sel_impl(
     err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
+        let schema: *const SiftColSchema = (*(*cu).src).schema;
         let parent = i32::from((*(*schema).cols.add(col as usize)).parent);
         let idx = if !sel.is_null() {
             sel_positions(cu, &*(sel), err)?
@@ -397,7 +396,7 @@ unsafe fn read_sel_impl(
             ptr::write_bytes(vec, 0, 1);
             if (*g).selgen != (*cu).selc.gen_id {
                 group_expand(
-                    src_field((*cu).src, CS_OFF_ARENA),
+                    (*(*cu).src).arena,
                     &*(g),
                     idx,
                     m,
@@ -431,7 +430,7 @@ unsafe fn unit_keys_impl(cu: *mut ColUnitC, err: &mut SiftErrBuf) -> Result<*mut
         if (*cu).keys.is_null() {
             let mut p = ptr::null_mut();
             check_status(alloc_in_try(
-                src_field((*cu).src, CS_OFF_ARENA),
+                (*(*cu).src).arena,
                 ((*cu).v.nrows as usize + 1) * size_of::<u64>(),
                 &mut p,
                 err,

@@ -187,15 +187,7 @@ fn tid_to_key(tid: CItemPointerData) -> u64 {
     let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
     (u64::from(blk) << 16) | u64::from(tid.ip_posid)
 }
-#[inline]
-fn key_to_tid(k: u64) -> CItemPointerData {
-    let blk = (k >> 16) as u32;
-    CItemPointerData {
-        bi_hi: (blk >> 16) as u16,
-        bi_lo: blk as u16,
-        ip_posid: (k & 0xffff) as u16,
-    }
-}
+use crate::common::key_to_tid;
 struct CursorState {
     m: *mut SiftOrdMergeC,
     budget: u64,

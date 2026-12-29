@@ -1,7 +1,9 @@
 use crate::abi::consts::UUID_LEN;
-use crate::dml::c_prims::{col_off, rd_at, wr_at};
+use crate::core::batch::SiftColRowC;
 use crate::dml::leaf::CSiftTblLayout;
 use crate::host::{sift_col_leaf_store, sift_col_numeric_scale};
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::SiftColValueC;
 use crate::table::common::pg_alloc_in;
 use crate::table::f2::leaf_fast::TupleAttr;
 use crate::table::f2::pg::base_type;
@@ -16,13 +18,8 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::{BPCHAROID, NUMERICOID, UUIDOID};
 use sift_host::SiftError;
 use sift_pg_base::pg::float4::{narrow, wide};
+use sift_pg_col::host::types::SiftColVecC;
 use sift_pg_col::types::sift_flip7_types_key_numeric;
-const VEC_I_OFF: usize = 8;
-const VEC_F_OFF: usize = 16;
-const VEC_CODES_OFF: usize = 24;
-const DICT_OFF_OFF: usize = 8;
-const DICT_BYTES_OFF: usize = 16;
-const VAL_LEN_OFF: usize = 8;
 #[inline]
 fn f8_key_rs(f: f64) -> i64 {
     let b = if f.is_nan() {
@@ -121,15 +118,14 @@ pub(crate) fn value_out_rs(
         let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc)?;
         let attlen = ai.length as i16;
         let attbyval = ai.byval != 0;
-        let store: u8 = rd_at(def, col_off::DEF_STORE);
-        let dtype: u8 = rd_at(def, col_off::DEF_TYPE);
-        let scale: u8 = rd_at(def, col_off::DEF_SCALE);
+        let def = &*def.cast::<SiftColDef>();
+        let vec = &*vec.cast::<SiftColVecC>();
         let i = idx as usize;
-        match store {
+        match def.store {
             SIFT_COLS_INT => {
-                let iv: i64 = *rd_at::<*const i64>(vec, VEC_I_OFF).add(i);
-                if dtype == SIFT_COLT_NUMERIC {
-                    return Ok(sift_flip7_types_key_numeric(c_int::from(scale), iv) as u64);
+                let iv = *vec.i.add(i);
+                if def.col_type == SIFT_COLT_NUMERIC {
+                    return Ok(sift_flip7_types_key_numeric(c_int::from(def.scale), iv) as u64);
                 }
                 Ok(match attlen {
                     1 => (iv as i8 as u8) as u64,
@@ -138,23 +134,14 @@ pub(crate) fn value_out_rs(
                     _ => iv as u64,
                 })
             }
-            SIFT_COLS_F4 => {
-                let fv: f64 = *rd_at::<*const f64>(vec, VEC_F_OFF).add(i);
-                Ok(u64::from(narrow(fv).to_bits()))
-            }
-            SIFT_COLS_F8 => {
-                let fv: f64 = *rd_at::<*const f64>(vec, VEC_F_OFF).add(i);
-                Ok(fv.to_bits())
-            }
+            SIFT_COLS_F4 => Ok(u64::from(narrow(*vec.f.add(i)).to_bits())),
+            SIFT_COLS_F8 => Ok((*vec.f.add(i)).to_bits()),
             SIFT_COLS_STR => {
-                let codes: *const u32 = rd_at(vec, VEC_CODES_OFF);
-                let code = (*codes.add(i)) as usize;
-                let dict: *const c_void = rd_at(vec, col_off::COLUMN_VECTOR_DICT_OFFSET);
-                let offs: *const u32 = rd_at(dict, DICT_OFF_OFF);
-                let bytes: *const u8 = rd_at(dict, DICT_BYTES_OFF);
-                let o0 = (*offs.add(code)) as usize;
-                let o1 = (*offs.add(code + 1)) as usize;
-                let sp = bytes.add(o0);
+                let code = *vec.codes.add(i) as usize;
+                let dict = &*vec.dict;
+                let o0 = *dict.off.add(code) as usize;
+                let o1 = *dict.off.add(code + 1) as usize;
+                let sp = dict.bytes.cast::<u8>().add(o0);
                 if is_uuid(&ai)? {
                     return image_datum_rs(attbyval, attlen, sp, UUID_LEN as u32);
                 }
@@ -168,11 +155,14 @@ pub(crate) fn value_out_rs(
                 Ok(t as usize as u64)
             }
             _ => {
-                let voff: *const u64 = rd_at(vec, col_off::VEC_VOFF);
-                let vbytes: *const u8 = rd_at(vec, col_off::VEC_VBYTES);
-                let o0 = (*voff.add(i)) as usize;
-                let o1 = (*voff.add(i + 1)) as usize;
-                image_datum_rs(attbyval, attlen, vbytes.add(o0), (o1 - o0) as u32)
+                let o0 = *vec.voff.add(i) as usize;
+                let o1 = *vec.voff.add(i + 1) as usize;
+                image_datum_rs(
+                    attbyval,
+                    attlen,
+                    vec.vbytes.cast::<u8>().add(o0),
+                    (o1 - o0) as u32,
+                )
             }
         }
     }
@@ -187,44 +177,51 @@ pub(crate) fn row_in_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         let lr = &*l;
-        let ncols = rd_at::<c_int>(lr.schema, col_off::SCHEMA_NCOLS);
-        let nc = ncols.max(0) as usize;
-        let val_arr =
-            pg_alloc_in(ptr::null_mut(), nc.max(1) * col_off::VAL_SIZE, true)?.cast::<u8>();
-        let elem_arr = pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<*mut c_void>(), true)?;
-        wr_at(row, col_off::ROW_TID, tid);
-        wr_at(row, 8, ncols);
-        wr_at(row, col_off::ROW_VAL, val_arr);
-        wr_at(row, col_off::ROW_ELEM, elem_arr);
-        let cols: *const u8 = rd_at(lr.schema, col_off::SCHEMA_COLS);
+        let schema = &*lr.schema.cast::<SiftColSchema>();
+        let nc = schema.ncols.max(0) as usize;
+        let val_arr = pg_alloc_in(
+            ptr::null_mut(),
+            nc.max(1) * size_of::<SiftColValueC>(),
+            true,
+        )?
+        .cast::<SiftColValueC>();
+        let elem_arr = pg_alloc_in(
+            ptr::null_mut(),
+            nc.max(1) * size_of::<*mut SiftColValueC>(),
+            true,
+        )?
+        .cast::<*mut SiftColValueC>();
+        *row.cast::<SiftColRowC>() = SiftColRowC {
+            tid,
+            ncols: schema.ncols,
+            val: val_arr,
+            elem: elem_arr,
+        };
         let mut exc: Vec<u8> = Vec::new();
         for a in 1..=lr.natts {
             let leaf_i = *lr.leaf.add(a as usize);
             if leaf_i < 0 {
                 continue;
             }
-            let v_p: *mut u8 = val_arr.add((leaf_i as usize) * col_off::VAL_SIZE).cast();
+            let v = &mut *val_arr.add(leaf_i as usize);
             if *isnull.add((a - 1) as usize) {
-                wr_at::<bool>(v_p, col_off::VAL_ISNULL, true);
+                v.isnull = true;
                 continue;
             }
-            let def: *const u8 = cols.add((leaf_i as usize) * col_off::DEF_SIZE).cast();
-            let store: u8 = rd_at(def, col_off::DEF_STORE);
-            let dtype: u8 = rd_at(def, col_off::DEF_TYPE);
-            let scale: u8 = rd_at(def, col_off::DEF_SCALE);
+            let def = &*schema.cols.add(leaf_i as usize);
             let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(a), desc)?;
             let attlen = ai.length as i16;
             let attbyval = ai.byval != 0;
             let d = (*values.add((a - 1) as usize)) as u64;
             let mut fits = true;
-            match store {
+            match def.store {
                 SIFT_COLS_INT => {
-                    if dtype == SIFT_COLT_NUMERIC {
-                        let nk = crate::table::f2::pg::finite_key(d as usize, scale as i32)?;
+                    if def.col_type == SIFT_COLT_NUMERIC {
+                        let nk = crate::table::f2::pg::finite_key(d as usize, def.scale as i32)?;
                         if !nk.ok {
                             fits = false;
                         } else {
-                            wr_at::<i64>(v_p, col_off::VAL_V, nk.key);
+                            v.v = nk.key as usize;
                         }
                     } else {
                         let iv: i64 = match attlen {
@@ -233,43 +230,41 @@ pub(crate) fn row_in_rs(
                             4 => (d as u32 as i32) as i64,
                             _ => d as i64,
                         };
-                        wr_at::<i64>(v_p, col_off::VAL_V, iv);
+                        v.v = iv as usize;
                     }
                 }
                 SIFT_COLS_F4 | SIFT_COLS_F8 => {
-                    let fv = if store == SIFT_COLS_F4 {
+                    let fv = if def.store == SIFT_COLS_F4 {
                         wide(f32::from_bits(d as u32))
                     } else {
                         f64::from_bits(d)
                     };
-                    wr_at::<f64>(v_p, col_off::VAL_V, fv);
+                    v.v = fv.to_bits() as usize;
                     let rt = f8_from_key_rs(f8_key_rs(fv));
                     fits = fv.to_bits() == rt.to_bits();
                 }
                 SIFT_COLS_STR => {
                     if is_uuid(&ai)? {
-                        wr_at::<u64>(v_p, col_off::VAL_V, d);
-                        wr_at::<u32>(v_p, VAL_LEN_OFF, UUID_LEN as u32);
+                        v.v = d as usize;
+                        v.len = UUID_LEN as u32;
                     } else {
                         let td = crate::table::f2::pg::packed_data(d as usize)?;
-                        wr_at::<u64>(v_p, col_off::VAL_V, td.data as usize as u64);
-                        wr_at::<u32>(v_p, VAL_LEN_OFF, td.length as u32);
+                        v.v = td.data as usize;
+                        v.len = td.length as u32;
                     }
                 }
                 _ => {
                     let (sp, slen) = image_of_rs(attbyval, attlen, d)?;
-                    {
-                        wr_at::<*const u8>(v_p, col_off::VAL_V, sp);
-                        wr_at::<u32>(v_p, VAL_LEN_OFF, slen);
-                    }
+                    v.v = sp as usize;
+                    v.len = slen;
                 }
             }
             if !fits {
                 let (sp, slen) = image_of_rs(attbyval, attlen, d)?;
-                wr_at::<bool>(v_p, col_off::VAL_ISNULL, true);
-                wr_at::<bool>(v_p, col_off::VAL_OVERFLOW, true);
-                wr_at::<u8>(v_p, col_off::VAL_TAG, SIFT_COLTAG_UNKNOWN);
-                wr_at::<u32>(v_p, VAL_LEN_OFF, slen);
+                v.isnull = true;
+                v.overflow = true;
+                v.tag = SIFT_COLTAG_UNKNOWN;
+                v.len = slen;
                 exc.extend_from_slice(&(a as u16).to_ne_bytes());
                 exc.extend_from_slice(&slen.to_ne_bytes());
                 if slen > 0 {
@@ -286,16 +281,14 @@ pub(crate) fn row_in_rs(
                 lr.first.cast(),
             )?;
         }
-        let exc_v: *mut u8 = val_arr.add((lr.exc as usize) * col_off::VAL_SIZE).cast();
+        let exc_v = &mut *val_arr.add(lr.exc as usize);
         if exc.is_empty() {
-            wr_at::<bool>(exc_v, col_off::VAL_ISNULL, true);
+            exc_v.isnull = true;
         } else {
             let ep = pg_alloc_in(ptr::null_mut(), exc.len(), false)?.cast::<u8>();
-            {
-                sift_pg_base::guard::write_slice(ep, exc.as_ref());
-                wr_at::<*const u8>(exc_v, col_off::VAL_V, ep);
-                wr_at::<u32>(exc_v, VAL_LEN_OFF, exc.len() as u32);
-            }
+            sift_pg_base::guard::write_slice(ep, exc.as_ref());
+            exc_v.v = ep as usize;
+            exc_v.len = exc.len() as u32;
         }
         Ok(())
     }

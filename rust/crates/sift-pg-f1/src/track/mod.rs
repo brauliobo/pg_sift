@@ -90,10 +90,7 @@ const _: () = assert!(offset_of!(SiftTombC, kind) == 24);
 const _: () = assert!(size_of::<SiftTombChanC>() == 16);
 const _: () = assert!(size_of::<HearC>() == 16);
 const _: () = assert!(offset_of!(HearC, witness) == 8);
-#[inline]
-pub const fn xid_is_normal(xid: u32) -> bool {
-    xid >= FIRST_NORMAL_XID
-}
+pub use crate::common::xid_is_normal;
 #[inline]
 pub const fn xid_is_valid(xid: u32) -> bool {
     xid != INVALID_XID

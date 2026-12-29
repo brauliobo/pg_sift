@@ -1,7 +1,5 @@
 use crate::amscan::ord_merge_cut_group::ordm_group_next_impl;
 use crate::amscan::{
-    GBUF_OFF_ADDR, GBUF_OFF_AFROM, GBUF_OFF_AN, GBUF_OFF_AT, GBUF_OFF_CM, GBUF_OFF_COMPACT,
-    GBUF_OFF_DESC, GBUF_OFF_KEY, GBUF_OFF_KFROM, GBUF_OFF_KN, GBUF_OFF_ROWS, GBUF_OFF_STORED,
     GBUF_SIZE, GORD_TREE_MIN, OrdMergeCurC, SIFT_GORD_EXACT, SIFT_GORD_UNKNOWN, SiftOrdBoundC,
     SiftOrdMergeC, gbuf_register, key_to_tid_d, tid_to_key_d,
 };
@@ -15,6 +13,7 @@ use crate::scan::gorder::{
 use crate::scan::{
     SIFT_CGORD_ROWS, SiftCGOrdWantC, alloc_in_try, check_status, chunk_mcxt, palloc_try, pfree_try,
 };
+use crate::seg::SiftCGOrdBufC;
 use crate::wbuf::cache_create_context_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -77,17 +76,17 @@ pub(crate) unsafe fn ordm_buf_get_impl(err: &mut SiftErrBuf) -> Result<*mut c_vo
             check_status(alloc_in_try(cx, GBUF_SIZE, &mut bp, err))?;
             bp
         };
-        let p = b as *mut u8;
-        ptr::write_unaligned(p.add(GBUF_OFF_AT).cast::<u32>(), u32::MAX);
-        ptr::write_unaligned(p.add(GBUF_OFF_CM).cast::<u32>(), 0u32);
-        ptr::write_unaligned(p.add(GBUF_OFF_ROWS).cast::<u32>(), 0u32);
-        ptr::write_unaligned(p.add(GBUF_OFF_KFROM).cast::<u32>(), 0u32);
-        ptr::write_unaligned(p.add(GBUF_OFF_KN).cast::<u32>(), 0u32);
-        ptr::write_unaligned(p.add(GBUF_OFF_AFROM).cast::<u32>(), 0u32);
-        ptr::write_unaligned(p.add(GBUF_OFF_AN).cast::<u32>(), 0u32);
-        ptr::write(p.add(GBUF_OFF_COMPACT) as *mut bool, false);
-        ptr::write(p.add(GBUF_OFF_STORED) as *mut bool, false);
-        ptr::write(p.add(GBUF_OFF_DESC) as *mut bool, false);
+        let gb = &mut *b.cast::<SiftCGOrdBufC>();
+        gb.at = u32::MAX;
+        gb.cm = 0;
+        gb.rows = 0;
+        gb.kfrom = 0;
+        gb.kn = 0;
+        gb.afrom = 0;
+        gb.an = 0;
+        gb.compact = false;
+        gb.stored = false;
+        gb.desc = false;
         Ok(b)
     }
 }
@@ -104,17 +103,8 @@ pub unsafe extern "C" fn sift_rs_ordm_release(arg: *mut c_void) {
     }
 }
 #[inline]
-pub(crate) unsafe fn gbuf_write<T: Copy>(b: *mut c_void, off: usize, v: T) {
-    unsafe { ptr::write((b as *mut u8).add(off) as *mut T, v) }
-}
-#[inline]
-pub(crate) unsafe fn cur_addr_ok(b: *const c_void, p: u32) -> bool {
-    unsafe {
-        let at: u32 = gbuf_read(b, GBUF_OFF_AT);
-        let afrom: u32 = gbuf_read(b, GBUF_OFF_AFROM);
-        let an: u32 = gbuf_read(b, GBUF_OFF_AN);
-        p.wrapping_sub(at).wrapping_sub(afrom) < an
-    }
+pub(crate) fn cur_addr_ok(b: &SiftCGOrdBufC, p: u32) -> bool {
+    p.wrapping_sub(b.at).wrapping_sub(b.afrom) < b.an
 }
 pub(crate) unsafe fn ordm_cur_fill_impl(
     g: *mut SiftOrdMergeC,
@@ -124,13 +114,11 @@ pub(crate) unsafe fn ordm_cur_fill_impl(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let b = (*c).buf;
-        let at: u32 = gbuf_read(b.cast_const().cast(), GBUF_OFF_AT);
-        let rows: u32 = gbuf_read(b.cast_const().cast(), GBUF_OFF_ROWS);
-        let an: u32 = gbuf_read(b.cast_const().cast(), GBUF_OFF_AN);
+        let gb = &*b.cast::<SiftCGOrdBufC>();
         let w = if (*c).gm {
             u32::MAX
-        } else if p.wrapping_sub(at) < rows {
-            an.saturating_mul(2).max((*g).head)
+        } else if p.wrapping_sub(gb.at) < gb.rows {
+            gb.an.saturating_mul(2).max((*g).head)
         } else {
             (*g).head
         };
@@ -149,28 +137,21 @@ pub(crate) unsafe fn cur_at_impl(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
     p: u32,
-    key: &mut i64,
-    addr: &mut u64,
     err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(i64, u64), SiftStatus> {
     unsafe {
-        let b = (*c).buf;
-        let at: u32 = gbuf_read(b.cast_const().cast(), GBUF_OFF_AT);
-        let kfrom: u32 = gbuf_read(b.cast_const().cast(), GBUF_OFF_KFROM);
-        let kn: u32 = gbuf_read(b.cast_const().cast(), GBUF_OFF_KN);
+        let gb = &*(*c).buf.cast::<SiftCGOrdBufC>();
         let need_fill = if (*c).gm {
-            !cur_addr_ok(b.cast_const().cast(), p)
+            !cur_addr_ok(gb, p)
         } else {
-            p.wrapping_sub(at).wrapping_sub(kfrom) >= kn || !cur_addr_ok(b.cast_const().cast(), p)
+            p.wrapping_sub(gb.at).wrapping_sub(gb.kfrom) >= gb.kn || !cur_addr_ok(gb, p)
         };
         if need_fill {
             ordm_cur_fill_impl(g, c, p, err)?;
         }
-        let at2: u32 = gbuf_read(b.cast_const().cast(), GBUF_OFF_AT);
-        let idx = (p - at2) as usize;
-        *key = ptr::read_unaligned((b as *const u8).add(GBUF_OFF_KEY).cast::<i64>().add(idx));
-        *addr = ptr::read_unaligned((b as *const u8).add(GBUF_OFF_ADDR).cast::<u64>().add(idx));
-        Ok(())
+        let gb = &*(*c).buf.cast::<SiftCGOrdBufC>();
+        let idx = (p - gb.at) as usize;
+        Ok((gb.key[idx], gb.addr[idx]))
     }
 }
 unsafe fn cur_group(
@@ -182,8 +163,7 @@ unsafe fn cur_group(
         if (*c).ge <= (*c).vs {
             return Ok(false);
         }
-        let (mut k, mut a) = (0i64, 0u64);
-        cur_at_impl(g, c, (*c).ge - 1, &mut k, &mut a, err)?;
+        let (k, _) = cur_at_impl(g, c, (*c).ge - 1, err)?;
         if (*c).lazy && k < (*g).far {
             (*c).vs = (*c).ge;
             (*c).lazy = false;
@@ -191,8 +171,7 @@ unsafe fn cur_group(
         }
         (*c).gs = (*c).ge - 1;
         while (*c).gs > (*c).vs {
-            let mut k2 = 0i64;
-            cur_at_impl(g, c, (*c).gs - 1, &mut k2, &mut a, err)?;
+            let (k2, _) = cur_at_impl(g, c, (*c).gs - 1, err)?;
             if k2 != k {
                 break;
             }
@@ -245,16 +224,7 @@ pub(super) unsafe fn copy_gorder_str(
     err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
-        let (mut len, mut s) = (0u32, ptr::null());
-        check_status(sift_rs_col_gorder_str(
-            (*g).src,
-            (*c).src,
-            (*g).leaf,
-            k,
-            &mut len,
-            &mut s,
-            err,
-        ))?;
+        let (len, s) = sift_rs_col_gorder_str((*g).src, (*c).src, (*g).leaf, k, err)?;
         if len > 0 {
             ptr::copy_nonoverlapping(s as *const u8, dst, len as usize);
         }
@@ -294,8 +264,7 @@ unsafe fn cur_next(
             if (*c).pos < (*c).end {
                 let p = (*c).pos;
                 (*c).pos += 1;
-                let (mut k, mut a) = (0i64, 0u64);
-                cur_at_impl(g, c, p, &mut k, &mut a, err)?;
+                let (k, a) = cur_at_impl(g, c, p, err)?;
                 if (*c).lazy && !nulls && !(*g).desc && k > (*g).far {
                     (*c).pos -= 1;
                     (*c).end = (*c).pos;
@@ -536,7 +505,7 @@ pub(crate) unsafe fn ordm_open_from_impl(
                 continue;
             }
             (*c).buf = (ordm_buf_get_impl(&mut *err)?).cast();
-            gbuf_write((*c).buf.cast(), GBUF_OFF_DESC, desc);
+            (*(*c).buf.cast::<SiftCGOrdBufC>()).desc = desc;
             (*c).slot = (*g).ncur;
             *(*g).cur.add((*g).ncur as usize) = c;
             (*g).ncur += 1;
@@ -569,10 +538,8 @@ pub(crate) unsafe fn ordm_open_from_impl(
                     if !has {
                         return Ok(default_pos);
                     }
-                    let mut r = 0u32;
-                    check_status(sift_rs_col_gorder_strrank(
-                        src, i, leaf, s_ptr, s_len, excl, &mut r, &mut *err,
-                    ))?;
+                    let r =
+                        sift_rs_col_gorder_strrank(src, i, leaf, s_ptr, s_len, excl, &mut *err)?;
                     let mut out = 0u32;
                     check_status(sift_rs_col_gorder_seek(
                         src, i, leaf, rvs, rve, r as i64, false, buf_use, &mut out, &mut *err,
@@ -616,16 +583,17 @@ pub(crate) unsafe fn ordm_open_from_impl(
                         ordm_buf_put((*c).buf.cast());
                         (*c).buf = (*pc).buf;
                         (*pc).buf = ptr::null_mut();
-                        gbuf_write((*c).buf.cast(), GBUF_OFF_DESC, desc);
-                        if !gbuf_read::<bool>((*c).buf.cast_const().cast(), GBUF_OFF_STORED) {
-                            gbuf_write((*c).buf.cast(), GBUF_OFF_AT, u32::MAX);
-                            gbuf_write((*c).buf.cast(), GBUF_OFF_CM, 0u32);
-                            gbuf_write((*c).buf.cast(), GBUF_OFF_ROWS, 0u32);
-                            gbuf_write((*c).buf.cast(), GBUF_OFF_KFROM, 0u32);
-                            gbuf_write((*c).buf.cast(), GBUF_OFF_KN, 0u32);
-                            gbuf_write((*c).buf.cast(), GBUF_OFF_AFROM, 0u32);
-                            gbuf_write((*c).buf.cast(), GBUF_OFF_AN, 0u32);
-                            gbuf_write((*c).buf.cast(), GBUF_OFF_COMPACT, false);
+                        let gb = &mut *(*c).buf.cast::<SiftCGOrdBufC>();
+                        gb.desc = desc;
+                        if !gb.stored {
+                            gb.at = u32::MAX;
+                            gb.cm = 0;
+                            gb.rows = 0;
+                            gb.kfrom = 0;
+                            gb.kn = 0;
+                            gb.afrom = 0;
+                            gb.an = 0;
+                            gb.compact = false;
                         }
                         break;
                     }
@@ -646,7 +614,3 @@ pub(crate) unsafe fn ordm_open_from_impl(
 }
 mod step;
 pub use step::*;
-#[inline]
-pub(crate) unsafe fn gbuf_read<T: Copy>(b: *const c_void, off: usize) -> T {
-    unsafe { ptr::read((b as *const u8).add(off) as *const T) }
-}

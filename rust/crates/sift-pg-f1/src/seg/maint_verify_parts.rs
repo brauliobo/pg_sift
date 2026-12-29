@@ -17,10 +17,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_core::sys::hll::sift_hll_build_buf;
 pub(super) const VERIFY_DUP_SCAN: u32 = 16;
-#[inline]
-pub(super) unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
-    !bits.is_null() && unsafe { (*bits.add((i / 64) as usize) >> (i % 64)) & 1 } != 0
-}
+pub(super) use crate::common::bit_test;
 pub(super) fn zone_equal(def: &SiftColDef, a: &SiftCZoneC, b: &SiftCZoneC) -> bool {
     let fl = def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8;
     if a.nvals != b.nvals

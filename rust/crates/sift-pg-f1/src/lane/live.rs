@@ -80,10 +80,7 @@ pub(crate) fn live2_bytes(h: &SiftLive2HeaderDataC) -> u64 {
 pub(crate) fn live2_bounds_off(h: &SiftLive2HeaderDataC) -> u64 {
     align8_u64(live2_bytes(h))
 }
-pub(crate) fn eb_msg(eb: &SiftErrBuf) -> &str {
-    let n = (eb.msg_len as usize).min(eb.msg.len());
-    core::str::from_utf8(&eb.msg[..n]).unwrap_or("")
-}
+pub(crate) use crate::common::eb_msg;
 pub(crate) fn seg_read_header_used_rs(
     index: *mut sift_abi::HostRel,
     entry: &CSiftSegEntry,
@@ -102,13 +99,16 @@ pub(crate) fn seg_read_header_used_rs(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let st = check_page_rs(index, buf, SIFT_PT_SEGHEADER, entry.generation, err);
-        if !st.is_ok() {
-            UnlockReleaseBuffer(buf);
-            return st;
-        }
-        let used = buf_page_info(buf).used;
-        let h = page.add(SIFT_PAGE_DATA_OFFSET);
+        let guard = crate::common::LockedBuf::new(buf, page);
+        crate::try_status!(check_page_rs(
+            index,
+            guard.buf,
+            SIFT_PT_SEGHEADER,
+            entry.generation,
+            err
+        ));
+        let used = buf_page_info(guard.buf).used;
+        let h = guard.page.add(SIFT_PAGE_DATA_OFFSET);
         let nextents = if (used as usize) >= SIFT_SEGHEADER_EXTENTS_OFF {
             ptr::read_unaligned(h.add(128).cast::<u32>()) as usize
         } else {
@@ -118,27 +118,23 @@ pub(crate) fn seg_read_header_used_rs(
             || nextents > SIFT_MAX_EXTENTS
             || (used as usize) < SIFT_SEGHEADER_EXTENTS_OFF + nextents * size_of::<CSiftExtent>()
         {
-            UnlockReleaseBuffer(buf);
+            drop(guard);
             let msg = format!("Header block {} holds {used} bytes.", entry.header_blk);
             return raise_seg_corrupt(index, entry.generation, &msg, err);
         }
-        let copy = (sift_host_alloc(
+        let copy = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),
             used as usize,
             8,
             false,
             err,
-        ))
+        )
         .cast::<u8>();
         if copy.is_null() {
-            UnlockReleaseBuffer(buf);
             return SiftStatus::ErrOom;
         }
-        {
-            ptr::copy_nonoverlapping(h, copy, used as usize);
-            UnlockReleaseBuffer(buf);
-        }
+        ptr::copy_nonoverlapping(h, copy, used as usize);
         *used_out = used;
         *copy_out = copy;
         SiftStatus::Ok

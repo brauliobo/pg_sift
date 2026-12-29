@@ -85,32 +85,17 @@ unsafe fn gord_keys(
     }
 }
 fn compact_bounds(buf: &SiftCGOrdBufC, from: u32, to: u32, key: i64, after: bool) -> (u32, u32) {
-    let (mut lo, mut hi) = (from, to);
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let kmax = if mid == 0 {
-            buf.kmin[0]
-        } else {
-            sift_gq_kmax(buf.kmin[mid as usize], buf.sh)
-        };
-        if if after { kmax <= key } else { kmax < key } {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    let i0 = lo;
-    hi = to;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let kmin = buf.kmin[mid as usize];
-        if if after { kmin <= key } else { kmin < key } {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    (i0, lo)
+    let below = |v: i64| if after { v <= key } else { v < key };
+    let lo0 = if from == 0 && to > 0 && below(buf.kmin[0]) {
+        1
+    } else {
+        from
+    };
+    let i0 = lo0
+        + buf.kmin[lo0 as usize..to as usize].partition_point(|&km| below(sift_gq_kmax(km, buf.sh)))
+            as u32;
+    let i1 = i0 + buf.kmin[i0 as usize..to as usize].partition_point(|&km| below(km)) as u32;
+    (i0, i1)
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn compact_seek(
@@ -293,11 +278,10 @@ pub(crate) unsafe fn seg_gord_addrs_impl(
             if !plain_ok {
                 let _ = gord_chunk_memo(seg, col, c, memo)?;
             }
-            for i in from..to {
-                let idx = *n as usize;
-                *t.add(idx) = memo.addr[(i - c * crows) as usize];
-                *n += 1;
-            }
+            let cnt = (to - from) as usize;
+            let src = &memo.addr[(from - c * crows) as usize..(to - c * crows) as usize];
+            sift_pg_base::guard::opt_slice_mut(t.add(*n as usize), cnt).copy_from_slice(src);
+            *n += cnt as u32;
         }
         Ok(())
     }

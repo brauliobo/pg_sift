@@ -60,10 +60,7 @@ pub(crate) fn pls_cache_drop(st: *mut c_void) {
         m.borrow_mut().remove(&(st as usize));
     });
 }
-#[inline]
-fn st_opts(st: *const sift_abi::HostTableState) -> *const crate::table::am::opts::SiftTblOptsRs {
-    unsafe { rd_at(st, rel_off::OPTS) }
-}
+use crate::dml::core::st_opts;
 /* ---- Verify ---- */
 struct TblVerifyRs {
     rel: *mut sift_abi::HostRel,

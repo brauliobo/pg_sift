@@ -13,7 +13,7 @@ unsafe fn gkept_current(
         if k.is_null() {
             return Ok(ptr::null_mut());
         }
-        let wtok: *const SiftCWbufTokenC = src_field(src, CS_OFF_WTOK);
+        let wtok: *const SiftCWbufTokenC = (*src).wtok;
         let mut same = true;
         for t in 0..(*k).ntok as usize {
             if (*(*k).tok.add(t)).fills != (*wtok.add(t)).fills {
@@ -114,7 +114,7 @@ unsafe fn gkept_store(
         if !gkept_named(src) || mcxt_mem_allocated(cx) as usize > GKEPT_BYTES {
             return Ok(());
         }
-        let g = *src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GMEM).add(v);
+        let g = (*src).gmem[v];
         let k = gkept_new(src, cx, g, leaf, gleaf, gval, collid, err)?;
         let (nmem, cb, cn, nwtok, tok) = copy_wbuf_cov_and_tokens(src, cx, err)?;
         (*k).ntok = nwtok;
@@ -123,7 +123,7 @@ unsafe fn gkept_store(
         (*k).cb = cb;
         (*k).cn = cn;
         gkept_keep(k, err)?;
-        *src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GMEM).add(v) = gkept_use_impl(src, k, err)?;
+        (*src).gmem[v] = gkept_use_impl(src, k, err)?;
         Ok(())
     }
 }
@@ -136,7 +136,7 @@ pub(crate) unsafe fn gkept_find_free_impl(
     n: c_int,
 ) -> *mut GOrdKept {
     unsafe {
-        if !src_field::<*const c_void>(src, CS_OFF_DVOV).is_null() {
+        if !(*src).dvov.is_null() {
             return ptr::null_mut();
         }
         let mut loc = CRelFileLocator::default();
@@ -173,10 +173,8 @@ pub(crate) unsafe fn gkept_store_free_impl(
     err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        let gfmem = src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GFMEM);
-        if mcxt_mem_allocated(cx) as usize > GKEPT_BYTES
-            || !src_field::<*const c_void>(src, CS_OFF_DVOV).is_null()
-        {
+        let gfmem = (*src).gfmem.as_mut_ptr();
+        if mcxt_mem_allocated(cx) as usize > GKEPT_BYTES || !(*src).dvov.is_null() {
             *gfmem.add(v as usize) = g;
             return Ok(());
         }
@@ -199,8 +197,8 @@ pub(crate) unsafe fn gkept_store_free_impl(
 #[inline]
 unsafe fn gdirect_tok(src: *const crate::abi::src::SiftColSourceC) -> u64 {
     unsafe {
-        let nwtok: c_int = src_field(src, CS_OFF_NWTOK);
-        let wtok: *const SiftCWbufTokenC = src_field(src, CS_OFF_WTOK);
+        let nwtok: c_int = (*src).nwtok;
+        let wtok: *const SiftCWbufTokenC = (*src).wtok;
         sift_host_hash_bytes_ext(
             wtok as *const u8,
             (nwtok as usize) * size_of::<SiftCWbufTokenC>(),
@@ -301,8 +299,8 @@ unsafe fn gpart_build(
             (*p).mask = slots - 1;
             (*p).gval = crate::common::alloc_in_typed::<i64>(cx, slots as usize, err)?;
             (*p).gid = crate::common::alloc_zero_in_typed::<u32>(cx, slots as usize, err)?;
-            let nmem: c_int = src_field(src, CS_OFF_NMEM);
-            let mem: *const ColMemC = src_field(src, CS_OFF_MEM);
+            let nmem: c_int = (*src).nmem;
+            let mem: *const ColMemC = (*src).mem;
             let (mut ng, mut at) = (0u32, 0usize);
             for i in 0..nmem as usize {
                 let b = &*(*mem.add(i)).b;
@@ -385,15 +383,11 @@ unsafe fn gpart_build(
             let _ = pfree_try(rowp, err);
             let _ = pfree_try(cvp, err);
             let _ = pfree_try(cnp, err);
-            let nwtok: c_int = src_field(src, CS_OFF_NWTOK);
+            let nwtok: c_int = (*src).nwtok;
             let tok = crate::common::alloc_in_typed::<SiftCWbufTokenC>(cx, nwtok as usize, err)?;
             (*p).ntok = nwtok;
             (*p).tok = tok;
-            ptr::copy_nonoverlapping(
-                src_field::<*const SiftCWbufTokenC>(src, CS_OFF_WTOK),
-                (*p).tok,
-                nwtok as usize,
-            );
+            ptr::copy_nonoverlapping((*src).wtok, (*p).tok, nwtok as usize);
             let parent = gkept_context(err)?;
             sift_cache_adopt_in(cx, parent);
             Ok(p)
@@ -424,8 +418,8 @@ unsafe fn gpart_get(
         let p = GPART.load(Ordering::Relaxed);
         let mut loc = CRelFileLocator::default();
         rel_locator_from_src(src, &mut loc);
-        let nwtok: c_int = src_field(src, CS_OFF_NWTOK);
-        let wtok: *const SiftCWbufTokenC = src_field(src, CS_OFF_WTOK);
+        let nwtok: c_int = (*src).nwtok;
+        let wtok: *const SiftCWbufTokenC = (*src).wtok;
         if !p.is_null()
             && (*p).db == loc.db_oid
             && (*p).rel == loc.rel_number
@@ -486,7 +480,7 @@ unsafe fn gord_mem_part(
             ptr::copy_nonoverlapping((*p).pn.add(*(*p).ns.add(g) as usize), pn, nn as usize);
         }
         let mem = gord_mem_make_impl(leaf, gleaf, gval, mc, pv, nv, pn, nn, err)?;
-        *src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GMEM).add(v) = mem;
+        (*src).gmem[v] = mem;
         let _ = pfree_try(pnp, err);
         Ok(())
     }
@@ -504,7 +498,7 @@ pub(crate) unsafe fn gord_mem_impl(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let vi = v as usize;
-        let gmem = src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GMEM);
+        let gmem = (*src).gmem.as_mut_ptr();
         let g = *gmem.add(vi);
         let non_c = collid != 0 && !collate_is_c(collid);
         if gord_mem_rows_impl(src) > cgord_mem_cap(non_c, rows) {

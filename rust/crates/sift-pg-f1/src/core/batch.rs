@@ -50,15 +50,7 @@ pub(crate) fn tid_to_key(tid: CItemPointerData) -> u64 {
     let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
     (u64::from(blk) << 16) | u64::from(tid.ip_posid)
 }
-#[inline]
-pub(crate) fn key_to_tid(key: u64) -> CItemPointerData {
-    let blk = (key >> 16) as u32;
-    CItemPointerData {
-        bi_hi: (blk >> 16) as u16,
-        bi_lo: blk as u16,
-        ip_posid: (key & 0xFFFF) as u16,
-    }
-}
+pub(crate) use crate::common::key_to_tid;
 #[inline]
 pub(crate) fn leaf_is_str(d: &SiftColDef) -> bool {
     d.store == SIFT_COLS_STR && d.kind == SIFT_COLK_SCALAR

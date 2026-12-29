@@ -3,15 +3,15 @@ use crate::consts::SIFT_COL_FORMAT_KINDS;
 use crate::core::SiftCChunkC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::scan::point_scope::sift_rs_col_point_sel;
-use crate::scan::source::{seg_test_status, sel_alloc_impl, src_field};
+use crate::scan::source::{seg_test_status, sel_alloc_impl};
 #[cfg(feature = "testing")]
 use crate::scan::unit::col_nwords;
 use crate::scan::unit::{unit_chunk_impl, unit_chunk_raw_impl, unit_dict_impl, unit_inline_impl};
 use crate::scan::{
-    COL_TEST_IS_NULL, COL_TEST_RANGE, CS_OFF_ARENA, CS_OFF_SCHEMA, CSEG_OFF_ENTRY, ColUnitC,
-    SiftColGroupPredC, alloc_in_try, alloc_zero_in_try, bit_clear, bit_test, bits_count,
-    check_status, filter_run_window_try, filter_tids_pg_try, palloc_try, palloc0_try, pfree_try,
-    pred_is_bound, set_ones, tidbridge_probe_sb, unit_group_pg_try, vet_pg_try,
+    COL_TEST_IS_NULL, COL_TEST_RANGE, CSEG_OFF_ENTRY, ColUnitC, SiftColGroupPredC, alloc_in_try,
+    alloc_zero_in_try, bit_clear, bit_test, bits_count, check_status, filter_run_window_try,
+    filter_tids_pg_try, palloc_try, palloc0_try, pfree_try, pred_is_bound, set_ones,
+    tidbridge_probe_sb, unit_group_pg_try, vet_pg_try,
 };
 use crate::store_run::widescan::{sift_colw_is_wide_pred, sift_rs_colw_filter};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
@@ -66,12 +66,12 @@ unsafe fn chunk_filter_impl(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let src = (*cu).src;
-        let schema: *const SiftColSchema = src_field(src, CS_OFF_SCHEMA);
+        let schema: *const SiftColSchema = (*src).schema;
         let def = (*schema).cols.add((*p).col as usize);
         let nulltest =
             ((*p).op as u32) == SIFT_COL_CMP_ISNULL || ((*p).op as u32) == SIFT_COL_CMP_NOTNULL;
         let inl = !nulltest && unit_inline_impl(cu, (*p).col, err)?;
-        let old = sift_r3_mcxt_switch(src_field(src, CS_OFF_ARENA));
+        let old = sift_r3_mcxt_switch((*src).arena);
         let body = (|| -> Result<bool, SiftStatus> {
             let mut t = <SiftCTestC as FromZeros>::new_zeroed();
             if inl {
@@ -170,7 +170,7 @@ pub(crate) unsafe fn filter_impl(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
-        let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
+        let schema: *const SiftColSchema = (*(*cu).src).schema;
         let mut taken = 0u64;
         for i in 0..npreds {
             if i < 64 && ((taken >> i) & 1) != 0 {
@@ -321,7 +321,7 @@ pub unsafe fn sift_rs_col_filter_points(
         }
         let mut rp = ptr::null_mut();
         crate::try_status!(alloc_in_try(
-            src_field((*unit).src.cast(), CS_OFF_ARENA),
+            (*(*unit).src.cast::<crate::abi::src::SiftColSourceC>()).arena,
             npreds.max(1) as usize * size_of::<SiftColPredC>(),
             &mut rp,
             &mut *err,
@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_rs_col_filter_types(
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
-        let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
+        let schema: *const SiftColSchema = (*(*cu).src).schema;
         if (*(*schema).cols.add(col as usize)).parent >= 0 {
             return invariant_fail_try(
                 c"sift_col: element column types not read per row".as_ptr(),
@@ -517,13 +517,13 @@ pub unsafe extern "C" fn sift_rs_col_filter_group(
             set_ones(el.bits, (*g).nelems);
             let mut up = ptr::null_mut();
             check_status(alloc_zero_in_try(
-                src_field((*cu).src, CS_OFF_ARENA),
+                (*(*cu).src).arena,
                 el.nwords as usize * size_of::<u64>(),
                 &mut up,
                 &mut *err,
             ))?;
             let unknown = up as *mut u64;
-            let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
+            let schema: *const SiftColSchema = (*(*cu).src).schema;
             for i in 0..(*gp).npreds {
                 let pi = (*gp).preds.add(i as usize);
                 if i32::from((*(*schema).cols.add((*pi).col as usize)).parent) != (*gp).group {

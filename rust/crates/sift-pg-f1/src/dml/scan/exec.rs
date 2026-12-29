@@ -91,10 +91,7 @@ struct F1FetchRs {
 struct F1ScanRsBox {
     rs: *mut c_void,
 }
-#[inline]
-fn maxalign(x: usize) -> usize {
-    (x + 7) & !7
-}
+use crate::common::align8 as maxalign;
 #[inline]
 fn dir_bytes_rs(dir: *const c_void) -> usize {
     let nsegs = unsafe { rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize };

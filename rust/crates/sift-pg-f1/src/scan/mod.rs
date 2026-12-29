@@ -57,21 +57,7 @@ pub use sift_abi::col::{SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP
 pub const COL_MARK_ROW_PRICE: f64 = 320.0;
 pub const COL_DV_UNIT_PRICE: f64 = 2000.0;
 pub const COL_DV_ROW_PRICE: f64 = 80.0;
-#[inline]
-pub unsafe fn bit_test(bits: *const u64, r: u32) -> bool {
-    if bits.is_null() {
-        return false;
-    }
-    unsafe { (((*bits.add((r >> 6) as usize)) >> (r & 63)) & 1) != 0 }
-}
-#[inline]
-pub unsafe fn bit_set(bits: *mut u64, r: u32) {
-    unsafe { *bits.add((r >> 6) as usize) |= 1u64 << (r & 63) };
-}
-#[inline]
-pub unsafe fn bit_clear(bits: *mut u64, r: u32) {
-    unsafe { *bits.add((r >> 6) as usize) &= !(1u64 << (r & 63)) };
-}
+pub use crate::common::{bit_clear, bit_set, bit_test};
 #[inline]
 pub unsafe fn set_ones(bits: *mut u64, n: u32) {
     let full = (n / 64) as usize;
@@ -372,81 +358,6 @@ pub struct SiftColDvUnitC {
     pub ndead: u32,
     pub bits: *const u64,
 }
-pub const CS_OFF_HEAP: usize = 0;
-pub const CS_OFF_INDEX: usize = 8;
-pub const CS_OFF_MCXT: usize = 16;
-pub const CS_OFF_ARENA: usize = 24;
-pub const CS_OFF_SCAN: usize = 32;
-pub const CS_OFF_FLAGS: usize = 48;
-pub const CS_OFF_SCHEMA: usize = 56;
-pub const CS_OFF_DIR_CHECKED: usize = 64;
-pub const CS_OFF_DIR_CURRENT: usize = 68;
-pub const CS_OFF_KEYS: usize = 69;
-pub const CS_OFF_DIRBUF: usize = 152;
-pub const CS_OFF_VISIBILITY: usize = 320;
-pub const CS_OFF_DVOV: usize = 408;
-pub const CS_OFF_BEGUN: usize = 420;
-pub const CS_OFF_SUPER: usize = 421;
-pub const CS_OFF_GXCX: usize = 424;
-pub const CS_OFF_GCX: usize = 432;
-pub const CS_OFF_CHUNK_UNITS: usize = 448;
-pub const CS_OFF_UNITS_LOADED: usize = 456;
-pub const CS_OFF_PLAN_WANT: usize = 464;
-pub const CS_OFF_PLAN_COLD: usize = 472;
-pub const CS_OFF_AHEAD_KEPT: usize = 480;
-pub const CS_OFF_NSEG: usize = 488;
-pub const CS_OFF_SEG: usize = 496;
-pub const CS_OFF_CHEAD: usize = 504;
-pub const CS_OFF_NCHEAD: usize = 512;
-pub const CS_OFF_HVALID: usize = 516;
-pub const CS_OFF_HSTALE: usize = 517;
-pub const CS_OFF_BOUND: usize = 520;
-pub const CS_OFF_BOUND_COL: usize = 528;
-pub const CS_OFF_BACK: usize = 532;
-pub const CS_OFF_MEM: usize = 536;
-pub const CS_OFF_NMEM: usize = 544;
-pub const CS_OFF_MEMSEQ: usize = 548;
-pub const CS_OFF_CAPMEM: usize = 552;
-pub const CS_OFF_MEM_LOADED: usize = 556;
-pub const CS_OFF_MEM_PARTIAL: usize = 557;
-pub const CS_OFF_GB: usize = 584;
-pub const CS_OFF_NGB: usize = 592;
-pub const CS_OFF_GB_LEAF: usize = 596;
-pub const CS_OFF_GB_GLEAF: usize = 600;
-pub const CS_OFF_GFSRC: usize = 604;
-pub const CS_OFF_GF_LEAF: usize = 608;
-pub const CS_OFF_GF_GLEAF: usize = 612;
-pub const CS_OFF_GF_N: usize = 616;
-pub const CS_OFF_GF_VALS: usize = 624;
-pub const CS_OFF_GFMEM: usize = 752;
-pub const CS_OFF_WTOK: usize = 880;
-pub const CS_OFF_NWTOK: usize = 888;
-pub const CS_OFF_ORDER: usize = 896;
-pub const CS_OFF_NORDER: usize = 904;
-pub const CS_OFF_OCUR: usize = 908;
-pub const CS_OFF_HEAP_SBS: usize = 912;
-pub const CS_OFF_CU: usize = 920;
-const CS_AFTER_CU: usize = CS_OFF_CU + core::mem::size_of::<ColUnitC>();
-pub const CS_OFF_UNIT_SEG: usize = CS_AFTER_CU;
-pub const CS_OFF_INL_SEQ: usize = CS_AFTER_CU + 8;
-pub const CS_OFF_SIG_GEN: usize = CS_AFTER_CU + 64;
-pub const CS_OFF_COUNTED: usize = CS_AFTER_CU + 68;
-pub const CS_OFF_NTESTS: usize = CS_AFTER_CU + 72;
-pub const CS_OFF_TEST_RING: usize = CS_AFTER_CU + 76;
-pub const CS_OFF_CNT: usize = CS_AFTER_CU + 80;
-pub const CS_OFF_PTID: usize = CS_AFTER_CU + 208;
-pub const CS_OFF_PTID_UNSORTED: usize = CS_AFTER_CU + 216;
-pub const CS_OFF_NPTID: usize = CS_AFTER_CU + 220;
-pub const CS_OFF_CAPPTID: usize = CS_AFTER_CU + 224;
-pub const CS_OFF_PSTREAM: usize = CS_AFTER_CU + 228;
-pub const CS_OFF_GPIN_LEAF: usize = CS_AFTER_CU + 232;
-pub const CS_OFF_GALEAF1: usize = CS_AFTER_CU + 236;
-pub const CS_OFF_GPIN_N: usize = CS_AFTER_CU + 240;
-pub const CS_OFF_GPIN_VALS: usize = CS_AFTER_CU + 248;
-pub const CS_OFF_DIR: usize = CS_AFTER_CU + 376;
-pub const CS_OFF_GPER: usize = CS_AFTER_CU + 384;
-pub const CS_OFF_GMEM: usize = CS_AFTER_CU + 392;
-pub const CS_OFF_TESTS: usize = CS_AFTER_CU + 520;
 pub const CSEG_OFF_ENTRY: usize = 16;
 pub const CSEG_OFF_SCHEMA: usize = 304;
 pub const DIR_OFF_META: usize = 0;

@@ -1,5 +1,7 @@
 use crate::abi::consts::{SCV_CODE, SCV_I32, SCV_I64};
+use crate::common::align8 as maxalign;
 use crate::consts::{CASHOID, SCL_SCALAR, SCV_F64, SIFT_SRCZONE_MAX};
+use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::dml::aux_bulk::wbuf_batch_rs;
 use crate::dml::c_prims::{
     CSiftColUnitRaw, CSiftColVisibility, CSiftTblScanState, MemoryContextSwitchTo, box_in_mcxt,
@@ -20,6 +22,7 @@ use crate::reader::sift_f1_units_pruned;
 use crate::scan::source::ops::sift_col_heap_sbs;
 use crate::store::types::CSiftSegEntry;
 use crate::store_run::sel::sift_srcsel_rows_left;
+use crate::table::col::api::SiftColSchema;
 use crate::table::common::{
     TABLE_ERR_INTERNAL, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
@@ -47,10 +50,6 @@ pub(crate) struct TblViewHdr {
     nwbuf: c_int,
     _pad: u32,
     dir_len: usize,
-}
-#[inline]
-fn maxalign(x: usize) -> usize {
-    (x + 7) & !7
 }
 #[inline]
 fn dir_bytes_rs(dir: *const c_void) -> usize {
@@ -107,15 +106,8 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(
             let cur = (*l).schema;
             let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
             let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as c_int;
-            let lay = pg_alloc_in(ptr::null_mut(), src_off::LAYOUT_SIZE, true)?;
-            ptr::write_bytes(lay.cast::<u8>(), 0, src_off::LAYOUT_SIZE);
-            wr_at::<u32>(
-                lay,
-                src_off::LAYOUT_HEAPOID,
-                tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32,
-            );
-            wr_at::<bool>(lay, src_off::LAYOUT_IS_TABLE, true);
-            wr_at::<c_int>(lay, src_off::LAYOUT_NATTS, natts);
+            let lay = pg_alloc_in(ptr::null_mut(), size_of::<SiftSrcLayoutC>(), true)?
+                .cast::<SiftSrcLayoutC>();
             let mut attexprs = ptr::null_mut();
             let mut attalias = ptr::null_mut();
             for k in 1..=natts {
@@ -123,40 +115,44 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(
                 attexprs = crate::table::f2::pg::append(attexprs, va.variable.cast())?;
                 attalias = crate::table::f2::pg::append(attalias, va.expression.cast())?;
             }
-            wr_at(lay, src_off::LAYOUT_ATTEXPRS, attexprs);
-            wr_at(lay, src_off::LAYOUT_ATTALIAS, attalias);
-            let nleaves = (rd_at::<c_int>(cur, col_off::SCHEMA_NCOLS) - 1).max(0) as usize;
-            wr_at::<c_int>(lay, src_off::LAYOUT_NLEAVES, nleaves as c_int);
-            let leaves = pg_alloc_in(ptr::null_mut(), nleaves.max(1) * src_off::LEAF_SIZE, true)?;
-            ptr::write_bytes(leaves.cast::<u8>(), 0, nleaves.max(1) * src_off::LEAF_SIZE);
-            wr_at(lay, src_off::LAYOUT_LEAF, leaves);
-            let cols: *const u8 = rd_at(cur, col_off::SCHEMA_COLS);
+            let schema = &*cur.cast::<SiftColSchema>();
+            let nleaves = (schema.ncols - 1).max(0) as usize;
+            let leaves = pg_alloc_in(
+                ptr::null_mut(),
+                nleaves.max(1) * size_of::<SiftSrcLeafC>(),
+                true,
+            )?
+            .cast::<SiftSrcLeafC>();
+            lay.write(SiftSrcLayoutC {
+                heapoid: tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32,
+                is_table: true,
+                natts,
+                attexprs: attexprs.cast(),
+                attalias: attalias.cast(),
+                nleaves: nleaves as c_int,
+                leaf: leaves,
+            });
             for i in 0..nleaves {
-                let def = cols.add(i * col_off::DEF_SIZE);
-                let lf = leaves.byte_add(i * src_off::LEAF_SIZE);
-                let attno: i16 = rd_at(def, col_off::DEF_ATTNO);
-                let path: *const c_char = rd_at(def, col_off::DEF_PATH);
-                if attno > 0 && !path.is_null() && *path != 0 {
+                let def = &*schema.cols.add(i);
+                let lf = &mut *leaves.add(i);
+                if def.attno > 0 && !def.path.is_null() && *def.path != 0 {
                     crate::dml::stor_direct::src_def_leaf(
                         i as i64,
-                        cols.cast_mut().cast(),
+                        schema.cols.cast(),
                         desc.cast(),
-                        lf.cast(),
+                        ptr::from_mut(lf).cast(),
                     )?;
                     continue;
                 }
-                let typid = sift_col_def_typid(desc.cast(), def.cast());
-                let store: u8 = rd_at(def, col_off::DEF_STORE);
-                let dtype: u8 = rd_at(def, col_off::DEF_TYPE);
-                let scale: u8 = rd_at(def, col_off::DEF_SCALE);
+                let typid = sift_col_def_typid(desc.cast(), ptr::from_ref(def).cast());
                 let is_wide_t = crate::table::f2::pg::wide_type(typid)?;
-                let wide = is_wide_t && store != SIFT_COLS_INT;
+                let wide = is_wide_t && def.store != SIFT_COLS_INT;
                 let att_info =
-                    crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc.cast())?;
+                    crate::table::f2::leaf_fast::tuple_attr(i64::from(def.attno), desc.cast())?;
                 let attlen = att_info.length as i64;
-                let vt = match store {
+                let vt = match def.store {
                     SIFT_COLS_INT => {
-                        if dtype == SIFT_COLT_NUMERIC || attlen == 8 {
+                        if def.col_type == SIFT_COLT_NUMERIC || attlen == 8 {
                             SCV_I64
                         } else {
                             SCV_I32
@@ -168,22 +164,22 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(
                 };
                 let wtypid = if typid == CASHOID
                     || typid == INTERVALOID
-                    || (typid == NUMERICOID && store == SIFT_COLS_VAR)
+                    || (typid == NUMERICOID && def.store == SIFT_COLS_VAR)
                 {
                     typid
                 } else {
                     INVALID_OID
                 };
-                wr_at::<c_int>(lf, src_off::LEAF_ID, i as c_int);
-                wr_at::<c_int>(lf, src_off::LEAF_ATTNO, c_int::from(attno));
-                wr_at::<c_int>(lf, src_off::LEAF_PARENT, -1);
-                wr_at::<c_int>(lf, src_off::LEAF_KIND, SCL_SCALAR);
-                wr_at::<c_int>(lf, src_off::LEAF_VTYPE, if wide { SCV_CODE } else { vt });
-                wr_at::<u32>(lf, src_off::LEAF_TYPID, typid);
-                wr_at::<bool>(lf, src_off::LEAF_WIDE, wide);
-                wr_at::<u32>(lf, src_off::LEAF_WTYPID, wtypid);
-                wr_at::<c_int>(lf, src_off::LEAF_SCALE, c_int::from(scale));
-                wr_at::<bool>(lf, src_off::LEAF_LOSSY, !wide && store == SIFT_COLS_VAR);
+                lf.id = i as c_int;
+                lf.attno = c_int::from(def.attno);
+                lf.parent = -1;
+                lf.kind = SCL_SCALAR;
+                lf.vtype = if wide { SCV_CODE } else { vt };
+                lf.typid = typid;
+                lf.wide = wide;
+                lf.wtypid = wtypid;
+                lf.scale = c_int::from(def.scale);
+                lf.lossy = !wide && def.store == SIFT_COLS_VAR;
                 if typid == JSONBOID {
                     let anm = cstr_str(att_info.name.cast());
                     let cp = CString::new(format!("{anm}#present")).unwrap_or_default();
@@ -194,13 +190,9 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(
                         buf,
                         cp.as_bytes_with_nul().len(),
                     );
-                    wr_at(lf, src_off::LEAF_COLPATH, buf);
+                    lf.colpath = buf.cast();
                     let nm = b"#present\0";
-                    ptr::copy_nonoverlapping(
-                        nm.as_ptr(),
-                        lf.cast::<u8>().add(src_off::LEAF_NAME),
-                        nm.len(),
-                    );
+                    ptr::copy_nonoverlapping(nm.as_ptr(), lf.name.as_mut_ptr().cast(), nm.len());
                 }
             }
             Ok(lay)
@@ -279,43 +271,38 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                         );
                     }
                 }
-                let lay = sift_f1_tbl_layout(heap);
-                let nl = rd_at::<c_int>(lay, src_off::LAYOUT_NLEAVES).max(0) as usize;
-                let leaves: *const u8 = rd_at(lay, src_off::LAYOUT_LEAF);
+                let lay = sift_f1_tbl_layout(heap).cast::<SiftSrcLayoutC>();
+                let nl = (*lay).nleaves.max(0) as usize;
+                let leaves = (*lay).leaf;
                 let desc = crate::table::f2::leaf_fast::relation_desc(heap.cast());
                 let mut absent = vec![[0u8; src_off::CONST_SIZE]; nl.max(1)];
                 for i in 0..nl {
-                    let lf = leaves.add(i * src_off::LEAF_SIZE).cast::<u8>();
-                    let path: *const c_void = rd_at(lf, src_off::LEAF_PATH);
-                    let parent: c_int = rd_at(lf, src_off::LEAF_PARENT);
-                    if !path.is_null() || parent >= 0 {
-                        wr_at::<bool>(absent[i].as_mut_ptr(), src_off::CONST_UNKNOWN, true);
+                    let lf = &*leaves.add(i);
+                    let ab = &mut *absent[i]
+                        .as_mut_ptr()
+                        .cast::<crate::core::src_zone::SiftSrcConstC>();
+                    if !lf.path.is_null() || lf.parent >= 0 {
+                        ab.unknown = true;
                         continue;
                     }
-                    let attno: c_int = rd_at(lf, src_off::LEAF_ATTNO);
-                    let ma = crate::table::f2::pg::missing_attr(desc.cast(), attno)?;
-                    let isnull = ma.is_null;
-                    wr_at::<bool>(absent[i].as_mut_ptr(), src_off::CONST_ISNULL, isnull);
-                    let nm = cstr_str(lf.cast::<u8>().add(src_off::LEAF_NAME).cast());
-                    let wide: bool = rd_at(lf, src_off::LEAF_WIDE);
-                    let vtype: c_int = rd_at(lf, src_off::LEAF_VTYPE);
-                    let typid: u32 = rd_at(lf, src_off::LEAF_TYPID);
+                    let ma = crate::table::f2::pg::missing_attr(desc.cast(), lf.attno)?;
+                    ab.isnull = ma.is_null;
+                    let nm = cstr_str(lf.name.as_ptr());
                     if nm == "#present" {
-                        wr_at::<i64>(absent[i].as_mut_ptr(), src_off::CONST_V, i64::from(!isnull));
-                    } else if !isnull && !wide && (vtype == SCV_I32 || vtype == SCV_I64) {
+                        ab.v = i64::from(!ma.is_null);
+                    } else if !ma.is_null
+                        && !lf.wide
+                        && (lf.vtype == SCV_I32 || lf.vtype == SCV_I64)
+                    {
                         let d = ma.datum as u64;
-                        let val: i64 = match typid {
+                        ab.v = match lf.typid {
                             INT2OID => (d as i16) as i64,
                             INT4OID | DATEOID => (d as i32) as i64,
                             BOOLOID => i64::from((d & 0xFF) != 0),
                             INT8OID | TIMESTAMPOID | TIMESTAMPTZOID | TIMEOID | CASHOID => d as i64,
-                            NUMERICOID => {
-                                let sc: c_int = rd_at(lf, src_off::LEAF_SCALE);
-                                crate::table::f2::pg::numeric_key(d as usize, sc)?
-                            }
+                            NUMERICOID => crate::table::f2::pg::numeric_key(d as usize, lf.scale)?,
                             _ => (d as u32 as i32) as i64,
                         };
-                        wr_at::<i64>(absent[i].as_mut_ptr(), src_off::CONST_V, val);
                     }
                 }
                 let nwbuf_c = wbuf.len() as c_int;

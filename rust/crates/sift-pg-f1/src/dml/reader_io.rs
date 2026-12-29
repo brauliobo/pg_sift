@@ -1,12 +1,13 @@
 use crate::abi::consts::{
     MAX_ALLOC_SIZE, SCV_CODE, SCV_I32, SCV_I64, SIFT_PAGEMASK_WORDS, SIFT_TBL_VER_ALL,
 };
-use crate::abi::ws::SiftSrcVecC;
+use crate::abi::ws::{SiftSrcDictC, SiftSrcLeafBufC, SiftSrcVecC};
 use crate::common::host_out;
+use crate::core::store_card::SiftSrcLayoutC;
 use crate::dml::aux_bulk::path_stats_rs;
 use crate::dml::c_prims::{
-    CSiftColVecRaw, MemoryContextSwitchTo, col_off, dir_off, mcxt_create_default, mcxt_reset,
-    ptr_at, rd_at, rel_off, sift_col_bit_test, src_off, wr_at,
+    CSiftColVecRaw, col_off, dir_off, mcxt_create_default, mcxt_reset, ptr_at, rd_at, rel_off,
+    sift_col_bit_test, src_off, wr_at,
 };
 use crate::dml::core::{refresh_rs, wbuf_page_rs};
 use crate::dml::core_orch::{sift_tbl_vers_sb, tbl_rel_impl};
@@ -35,6 +36,8 @@ use sift_abi::handles::{
 };
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID};
 use sift_host::SiftError;
+use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_col::host::types::SiftColVecC;
 #[repr(C)]
 struct CSiftSrcBuf {
     data: *mut u8,
@@ -56,7 +59,11 @@ pub(crate) unsafe extern "C" fn rdr_vis_sb_cb(arg: *mut c_void, sb: u32, pm: *mu
         && !unsafe { sift_tomb_any(tomb_ptr.cast(), lo_key, hi_key) }
         && unsafe { sift_tbl_vers_sb(t.rel, t.snapshot, t.vers.cast(), sb) } == SIFT_TBL_VER_ALL;
     unsafe {
-        ptr::write_bytes(pm, if pl { 0xFF } else { 0 }, SIFT_PAGEMASK_WORDS);
+        sift_pg_base::guard::opt_slice_mut(pm, SIFT_PAGEMASK_WORDS).fill(if pl {
+            u64::MAX
+        } else {
+            0
+        });
     }
 }
 pub(crate) unsafe extern "C" fn rdr_vis_pg_cb(arg: *mut c_void, blk: u32, om: *mut u64) -> c_int {
@@ -76,9 +83,8 @@ fn rdr_wide_read_rs(
     dnull: bool,
     vec: *mut SiftSrcVecC,
 ) -> Result<(), SiftError> {
-    let leaves: *const u8 = unsafe { rd_at(t.lay, src_off::LAYOUT_LEAF) };
-    let lf = unsafe { leaves.add(leaf * src_off::LEAF_SIZE).cast::<u8>() };
-    let attno: c_int = unsafe { rd_at(lf, src_off::LEAF_ATTNO) };
+    let lf = unsafe { &*(*t.lay.cast::<SiftSrcLayoutC>()).leaf.add(leaf) };
+    let attno = lf.attno;
     let desc = crate::table::f2::leaf_fast::relation_desc(t.rel.cast());
     let att_info = crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc.cast())?;
     let attname: *const c_char = att_info.name.cast();
@@ -93,13 +99,14 @@ fn rdr_wide_read_rs(
             as usize
     };
     let wd = WideDictGuard(sift_rs_f1_wide_dict_new(wd_cap));
-    let b_data: *mut u32 = unsafe { rd_at(b_ptr, src_off::LBUF_DATA) };
-    let b_isnull: *mut bool = unsafe { rd_at(b_ptr, src_off::LBUF_ISNULL) };
+    let lbuf = unsafe { &*b_ptr.cast::<SiftSrcLeafBufC>() };
+    let b_data = lbuf.data.cast::<u32>();
+    let b_isnull = lbuf.isnull;
     let mut has_null = false;
-    let old = unsafe { MemoryContextSwitchTo(t.wcxt[leaf].cast()) };
-    let res: Result<(u32, *mut u32, *mut u8), SiftError> = (|| {
-        let v_nulls: *const u64 = v.map_or(ptr::null(), |vr| unsafe {
-            rd_at(vr as *const CSiftColVecRaw, col_off::VEC_NULLS)
+    let (nd, off, bytes) = {
+        let _mcxt = unsafe { PgMcxtGuard::switch(t.wcxt[leaf].cast()) };
+        let v_nulls = v.map_or(ptr::null(), |vr| unsafe {
+            (*ptr::from_ref(vr).cast::<SiftColVecC>()).nulls
         });
         let def_p: *const c_void = p.map_or(ptr::null(), |pr| column_def(pr, pr.col[leaf]).cast());
         for i in 0..n {
@@ -110,7 +117,7 @@ fn rdr_wide_read_rs(
             };
             unsafe {
                 *b_data.add(i) = 0;
-                *b_isnull.add(i) = isnull;
+                *b_isnull.add(i) = u8::from(isnull);
             }
             if isnull {
                 has_null = true;
@@ -121,24 +128,26 @@ fn rdr_wide_read_rs(
                     desc.cast(),
                     attno,
                     def_p,
-                    (vr as *const CSiftColVecRaw).cast(),
+                    ptr::from_ref(vr).cast(),
                     i as u32,
                 )?
             } else {
                 dflt
             };
             let det = crate::table::f2::pg::datum_bytes(desc.cast(), d as usize, attno)?;
-            let img = det.data as *const u8;
-            let len = det.length as u32;
             let code = host_out(0u32, |output, err| unsafe {
-                sift_rs_f1_wide_dict_intern(&mut *wd.0, img, len, attname, output, err)
+                sift_rs_f1_wide_dict_intern(
+                    &mut *wd.0,
+                    det.data.cast(),
+                    det.length as u32,
+                    attname,
+                    output,
+                    err,
+                )
             })?;
             unsafe { *b_data.add(i) = code };
         }
-        let mut nd = 0u32;
-        let mut roff = ptr::null();
-        let mut rbytes = ptr::null();
-        let mut nbytes = 0usize;
+        let (mut nd, mut roff, mut rbytes, mut nbytes) = (0u32, ptr::null(), ptr::null(), 0usize);
         unsafe { sift_rs_f1_wide_dict_view(&*wd.0, &mut nd, &mut roff, &mut rbytes, &mut nbytes) };
         let off = pg_alloc_in(
             ptr::null_mut(),
@@ -151,24 +160,24 @@ fn rdr_wide_read_rs(
         if nbytes > 0 {
             unsafe { ptr::copy_nonoverlapping(rbytes, bytes, nbytes) };
         }
-        Ok((nd, off, bytes))
-    })();
-    unsafe { MemoryContextSwitchTo(old) };
+        (nd, off, bytes)
+    };
     drop(wd);
-    let (nd, off, bytes) = res?;
     unsafe {
         ptr::write_bytes(b_data.add(n), 0, SIFT_SRC_PAD);
         t.wseq += 1;
-        let dp = t.dict[leaf].as_mut_ptr().cast::<u8>();
-        ptr::write_bytes(dp.cast::<u8>(), 0, src_off::DICT_SIZE);
-        wr_at::<*const c_void>(
-            dp,
-            src_off::DICT_ID,
-            (0x7000_0000_0000_0000usize + t.wseq as usize) as *const _,
-        );
-        wr_at::<u32>(dp, src_off::DICT_N, nd);
-        wr_at::<*mut u32>(dp, src_off::DICT_OFF, off);
-        wr_at::<*mut u8>(dp, src_off::DICT_BYTES, bytes);
+        let dp = t.dict[leaf].as_mut_ptr().cast::<SiftSrcDictC>();
+        dp.write(SiftSrcDictC {
+            id: (0x7000_0000_0000_0000usize + t.wseq as usize) as *const c_void,
+            n: nd,
+            off,
+            bytes: bytes.cast(),
+            order: None,
+            octx: ptr::null(),
+            get: None,
+            full: None,
+            gctx: ptr::null(),
+        });
         vec.write(SiftSrcVecC {
             data: b_data.cast(),
             n: n as i64,

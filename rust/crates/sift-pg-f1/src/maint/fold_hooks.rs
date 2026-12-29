@@ -66,10 +66,7 @@ struct Fold {
     removed: u64,
     mt: SiftMemTrackerC,
 }
-#[inline]
-pub(crate) fn xid_precedes(a: u32, b: u32) -> bool {
-    (a.wrapping_sub(b) as i32) < 0
-}
+pub(crate) use crate::common::xid_precedes;
 pub(crate) unsafe fn fold_dead_cb_rs(tid: &CItemPointerData, arg: *mut c_void) -> bool {
     unsafe {
         let (f, t) = (&*arg.cast::<Fold>(), *tid);

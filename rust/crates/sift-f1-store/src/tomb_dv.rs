@@ -55,8 +55,7 @@ pub struct SiftDvRec {
 }
 
 impl SiftDvRec {
-    /// Sets every deleted row bit in `bits`.
-    pub fn or_bits(&self, bits: &mut [u64]) -> Result<(), SiftError> {
+    fn for_each_row(&self, mut f: impl FnMut(u32)) -> Result<(), SiftError> {
         if self.bitmap {
             for i in 0..self.desc.span {
                 let byte = *self
@@ -64,10 +63,7 @@ impl SiftDvRec {
                     .get((i / 8) as usize)
                     .ok_or_else(|| corrupt_data("DVEC bitmap truncated"))?;
                 if ((byte >> (i % 8)) & 1) != 0 {
-                    let r = (self.desc.row_lo + i) as usize;
-                    if let Some(w) = bits.get_mut(r / 64) {
-                        *w |= 1u64 << (r % 64);
-                    }
+                    f(self.desc.row_lo + i);
                 }
             }
         } else {
@@ -77,38 +73,26 @@ impl SiftDvRec {
                     .get(i * 2..i * 2 + 2)
                     .ok_or_else(|| corrupt_data("DVEC position list truncated"))?;
                 let off = u16::from_le_bytes([off_bytes[0], off_bytes[1]]);
-                let r = self.desc.row_lo as usize + usize::from(off);
-                if let Some(w) = bits.get_mut(r / 64) {
-                    *w |= 1u64 << (r % 64);
-                }
+                f(self.desc.row_lo + u32::from(off));
             }
         }
         Ok(())
     }
 
+    /// Sets every deleted row bit in `bits`.
+    pub fn or_bits(&self, bits: &mut [u64]) -> Result<(), SiftError> {
+        self.for_each_row(|row| {
+            let r = row as usize;
+            if let Some(w) = bits.get_mut(r / 64) {
+                *w |= 1u64 << (r % 64);
+            }
+        })
+    }
+
     /// Expands all deleted row positions in ascending order.
     pub fn rows(&self) -> Result<Vec<u32>, SiftError> {
         let mut out = Vec::with_capacity(self.desc.count as usize);
-        if self.bitmap {
-            for i in 0..self.desc.span {
-                let byte = *self
-                    .data
-                    .get((i / 8) as usize)
-                    .ok_or_else(|| corrupt_data("DVEC bitmap truncated"))?;
-                if ((byte >> (i % 8)) & 1) != 0 {
-                    out.push(self.desc.row_lo + i);
-                }
-            }
-        } else {
-            for i in 0..self.desc.count as usize {
-                let off_bytes = self
-                    .data
-                    .get(i * 2..i * 2 + 2)
-                    .ok_or_else(|| corrupt_data("DVEC position list truncated"))?;
-                let off = u16::from_le_bytes([off_bytes[0], off_bytes[1]]);
-                out.push(self.desc.row_lo + u32::from(off));
-            }
-        }
+        self.for_each_row(|row| out.push(row))?;
         Ok(out)
     }
 }

@@ -44,19 +44,12 @@ const _: () = assert!(offset_of!(SiftConnTagsC, page_tags) == 24);
 const _: () = assert!(offset_of!(SiftConnTagsC, map) == 56);
 const _: () = assert!(size_of::<SiftConnSpecC>() == 32);
 const _: () = assert!(size_of::<SiftConnSpecsC>() == 72);
+use crate::common::{xid_is_normal, xid_precedes};
 pub(crate) use crate::conn::pg::walk::{
     sift_r3_conn_gen_of, sift_r3_conn_journal_info, sift_r3_conn_keymap_hashes,
     sift_r3_conn_tags_fill_cb, sift_r3_conn_walk_begin, sift_r3_conn_walk_end,
     sift_r3_conn_walk_next, sift_r3_conn_xid_aborted,
 };
-#[inline]
-fn xid_is_normal(x: u32) -> bool {
-    x >= 3
-}
-#[inline]
-fn xid_precedes(a: u32, b: u32) -> bool {
-    (a.wrapping_sub(b) as i32) < 0
-}
 #[inline]
 pub(crate) fn conn_key_tag(key: i64) -> u16 {
     (1 + (((key as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15u64) >> 50)

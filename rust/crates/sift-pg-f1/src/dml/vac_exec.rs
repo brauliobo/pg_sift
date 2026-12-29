@@ -94,10 +94,7 @@ unsafe extern "C" fn relocate_page_cb(page: *mut c_void, map: *const c_void) {
         }
     }
 }
-#[inline]
-fn st_opts(st: *const sift_abi::HostTableState) -> *const crate::table::am::opts::SiftTblOptsRs {
-    unsafe { rd_at(st, rel_off::OPTS) }
-}
+use crate::dml::core::st_opts;
 fn batch_drain_rs(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,

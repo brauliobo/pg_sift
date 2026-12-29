@@ -5,13 +5,11 @@ use crate::c::sift_host_hash_bytes_ext;
 use crate::core::{SiftCValsC, SiftColBatchC};
 use crate::execution_kernels::{sift_cache_delete_context, sift_host_mcxt_register_cb};
 use crate::scan::gorder::{gmem_ranges_impl, gord_mem_text_impl, gorder_cx_impl};
-use crate::scan::source::{src_field, src_field_mut};
 use crate::scan::{
-    CS_OFF_DVOV, CS_OFF_GB, CS_OFF_GFMEM, CS_OFF_GMEM, CS_OFF_MEM, CS_OFF_NGB, CS_OFF_NMEM,
-    CS_OFF_NWTOK, CS_OFF_WTOK, ColGOrdMemC, ColMemC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF,
-    alloc_in_try, alloc_zero_in_try, bit_test, cache_create_in_try, cbatch_dead, cgord_mem_cap,
-    check_status, collate_is_c, gkept_fail_hook_try, gkept_register, gkept_stat_bump, mcxt_parent,
-    pfree_try, rel_locator_from_src, sift_cache_adopt_in,
+    ColGOrdMemC, ColMemC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, alloc_in_try,
+    alloc_zero_in_try, bit_test, cache_create_in_try, cbatch_dead, cgord_mem_cap, check_status,
+    collate_is_c, gkept_fail_hook_try, gkept_register, gkept_stat_bump, mcxt_parent, pfree_try,
+    rel_locator_from_src, sift_cache_adopt_in,
 };
 use crate::wbuf::{SiftCWbufTokenC, cache_create_context_try, mcxt_mem_allocated};
 use core::cell::Cell;
@@ -104,17 +102,17 @@ pub(crate) unsafe fn gord_mem_batch(
     i: c_int,
 ) -> *const SiftColBatchC {
     unsafe {
-        let nmem: c_int = src_field(src, CS_OFF_NMEM);
+        let nmem: c_int = (*src).nmem;
         if i < nmem {
-            (*src_field::<*const ColMemC>(src, CS_OFF_MEM).add(i as usize)).b
+            (*(*src).mem.add(i as usize)).b
         } else {
-            *src_field::<*const *mut SiftColBatchC>(src, CS_OFF_GB).add((i - nmem) as usize)
+            *(*src).gb.add((i - nmem) as usize)
         }
     }
 }
 pub(crate) unsafe fn gord_mem_rows_impl(src: *const crate::abi::src::SiftColSourceC) -> u64 {
     unsafe {
-        let total = src_field::<c_int>(src, CS_OFF_NMEM) + src_field::<c_int>(src, CS_OFF_NGB);
+        let total = (*src).nmem + (*src).ngb;
         let mut n = 0u64;
         for i in 0..total {
             n += (*gord_mem_batch(src, i)).nrows as u64;
@@ -137,7 +135,7 @@ unsafe fn gord_collect(
     unsafe {
         *nv = 0;
         *nn = 0;
-        let total = src_field::<c_int>(src, CS_OFF_NMEM) + src_field::<c_int>(src, CS_OFF_NGB);
+        let total = (*src).nmem + (*src).ngb;
         for i in 0..total {
             let b = &*gord_mem_batch(src, i);
             let v = &*b.col.add(leaf as usize);
@@ -236,9 +234,9 @@ pub(crate) unsafe fn copy_wbuf_cov_and_tokens(
     SiftStatus,
 > {
     unsafe {
-        let nmem: c_int = src_field(src, CS_OFF_NMEM);
-        let mem: *const ColMemC = src_field(src, CS_OFF_MEM);
-        let nwtok: c_int = src_field(src, CS_OFF_NWTOK);
+        let nmem: c_int = (*src).nmem;
+        let mem: *const ColMemC = (*src).mem;
+        let nwtok: c_int = (*src).nwtok;
         let ncb = crate::common::alloc_in_typed::<*const SiftColBatchC>(cx, nmem as usize, err)?;
         let ncn = crate::common::alloc_in_typed::<u32>(cx, nmem as usize, err)?;
         let ntok = crate::common::alloc_in_typed::<SiftCWbufTokenC>(cx, nwtok as usize, err)?;
@@ -247,11 +245,7 @@ pub(crate) unsafe fn copy_wbuf_cov_and_tokens(
             *ncb.add(i) = b;
             *ncn.add(i) = (*b).nrows;
         }
-        ptr::copy_nonoverlapping(
-            src_field::<*const SiftCWbufTokenC>(src, CS_OFF_WTOK),
-            ntok,
-            nwtok as usize,
-        );
+        ptr::copy_nonoverlapping((*src).wtok, ntok, nwtok as usize);
         Ok((nmem, ncb, ncn, nwtok, ntok))
     }
 }
@@ -285,7 +279,7 @@ unsafe fn gord_mem_num(
             return Ok(false);
         }
         let g = gord_mem_make_impl(leaf, gleaf, gval, mc, pv, nv, pn, nn, err)?;
-        *src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GMEM).add(v) = g;
+        (*src).gmem[v] = g;
         let _ = pfree_try(pnp, err);
         Ok(true)
     }
@@ -413,12 +407,7 @@ pub(crate) unsafe fn gkept_use_impl(
     }
 }
 unsafe fn gkept_named(src: *const crate::abi::src::SiftColSourceC) -> bool {
-    unsafe {
-        !src_field::<*const SiftCWbufTokenC>(src, CS_OFF_WTOK).is_null()
-            && src_field::<c_int>(src, CS_OFF_NWTOK) > 0
-            && src_field::<c_int>(src, CS_OFF_NMEM) > 0
-            && src_field::<c_int>(src, CS_OFF_NGB) == 0
-    }
+    unsafe { !(*src).wtok.is_null() && (*src).nwtok > 0 && (*src).nmem > 0 && (*src).ngb == 0 }
 }
 unsafe fn gkept_find(
     src: *const crate::abi::src::SiftColSourceC,
@@ -433,8 +422,8 @@ unsafe fn gkept_find(
         }
         let mut loc = CRelFileLocator::default();
         rel_locator_from_src(src, &mut loc);
-        let nwtok: c_int = src_field(src, CS_OFF_NWTOK);
-        let wtok: *const SiftCWbufTokenC = src_field(src, CS_OFF_WTOK);
+        let nwtok: c_int = (*src).nwtok;
+        let wtok: *const SiftCWbufTokenC = (*src).wtok;
         for slot in &GKEPT {
             let k = slot.load(Ordering::Relaxed);
             if k.is_null()
@@ -474,8 +463,8 @@ unsafe fn gkept_extend_in(
         if !(*g).ent.is_null() || !(*g).str_arr.is_null() {
             return Ok(false);
         }
-        let nmem: c_int = src_field(src, CS_OFF_NMEM);
-        let mem: *const ColMemC = src_field(src, CS_OFF_MEM);
+        let nmem: c_int = (*src).nmem;
+        let mem: *const ColMemC = (*src).mem;
         let cov = crate::common::palloc0_typed::<u32>(nmem.max(1) as usize, err)?;
         let mut fresh = 0u64;
         for i in 0..nmem as usize {

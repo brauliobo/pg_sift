@@ -102,10 +102,7 @@ impl LoadState {
         self.bytes = 0;
     }
 }
-#[inline]
-fn st_opts(st: *const sift_abi::HostTableState) -> *const crate::table::am::opts::SiftTblOptsRs {
-    unsafe { rd_at(st, rel_off::OPTS) }
-}
+use crate::dml::core::st_opts;
 pub(crate) fn load_refused_c_rs(ld: *mut LoadState) -> bool {
     unsafe { (*ld).refused }
 }

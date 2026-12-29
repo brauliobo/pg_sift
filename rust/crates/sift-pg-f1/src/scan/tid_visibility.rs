@@ -16,22 +16,20 @@ use crate::leaf::scan_visibility::paranoid_report;
 use crate::leaf::scan_visibility::{
     hf_taken_add, vis_counters_call, vis_filter_page_try, vis_stream_try,
 };
-use crate::scan::pg_filter::cs_ptr;
 use crate::scan::source::ops::sift_col_sel_count;
 use crate::scan::unit::seg::{
     sift_rs_col_hf_filter_page, sift_rs_col_hf_unit, sift_rs_col_unit_allvisible,
     sift_rs_unit_allvisible, sift_rs_unit_allvisible_vm,
 };
 use crate::scan::{
-    COL_MARK_ROW_PRICE, CS_OFF_ARENA, CS_OFF_CNT, CS_OFF_VISIBILITY, ColUnitC, SIFT_BLK_PAGES,
-    SIFT_CKEYED_BATCH, SiftColCountersC, SiftColVisibilityC, bit_clear, bit_set, bit_test, jitter,
-    sift_col_marks_note,
+    COL_MARK_ROW_PRICE, ColUnitC, SIFT_BLK_PAGES, SIFT_CKEYED_BATCH, bit_clear, bit_set, bit_test,
+    jitter, sift_col_marks_note,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
@@ -111,7 +109,7 @@ pub(crate) unsafe fn filter_tids_pg_try(
             } else {
                 sift_filter_sb(filter, cur.sb)
             };
-            let arena = *cs_ptr::<*mut HostMemCtx>(cur.src, CS_OFF_ARENA);
+            let arena = (*cur.src).arena;
             let nw = sr.nwords as usize;
             let out_raw = host_out(ptr::null_mut(), |output, err| {
                 sift_cpg_palloc(arena, nw.max(1) * size_of::<u64>(), true, output, err)
@@ -339,7 +337,7 @@ pub(crate) unsafe fn vet_pg_try(
             let cu = (*unit).priv_ptr.cast::<ColUnitC>();
             let cur = &mut *cu;
             let src = cur.src;
-            let vis = &*cs_ptr::<SiftColVisibilityC>(src, CS_OFF_VISIBILITY);
+            let vis = &(*src).visibility;
             let hf = host_out(false, |output, err| {
                 sift_rs_col_hf_unit(src, cu, output, &mut *err)
             })?;
@@ -443,7 +441,7 @@ pub(crate) unsafe fn vet_pg_try(
                     n += 1;
                     q = sel_next(sr.bits, sr.nwords, q + 1);
                 }
-                let cnt = &mut *cs_ptr::<SiftColCountersC>(src, CS_OFF_CNT);
+                let cnt = &mut (*src).cnt;
                 cnt.rows_vetted += n;
                 let mut hf_ok = false;
                 if hf {
@@ -496,7 +494,7 @@ pub(crate) unsafe fn vet_pg_try(
             if !vis.counters.is_null() {
                 let mut pages = 0i64;
                 vis_counters_call(vis, &mut pages);
-                (*cs_ptr::<SiftColCountersC>(src, CS_OFF_CNT)).heap_pages += pages as u64;
+                ((*src).cnt).heap_pages += pages as u64;
             }
             *out_b = sift_col_sel_count(sel) > 0;
             Ok(())
