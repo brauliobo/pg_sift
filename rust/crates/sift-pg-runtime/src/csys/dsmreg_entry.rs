@@ -3,9 +3,8 @@ use crate::crt::entry::ERRCODE_OBJECT_NOT_IN_PREREQ;
 use crate::crt::entry::{ERRCODE_CONFIG_LIMIT_EXCEEDED, PG_ERROR, core_ereport};
 use crate::crt::vis_dsm::dsm_host_code_id;
 use crate::csys::shm_dsmreg::{
-    SiftDsmInitFn, SiftRsDsmAttachArgs, SiftRsDsmEntryArgs, sift_dsm_why, sift_rs_dsm_attach,
-    sift_rs_dsm_entry, sift_rs_dsm_find_build, sift_rs_dsm_list, sift_rs_dsm_try,
-    sift_rs_dsm_unmap, sift_rs_dsm_why_hint,
+    SiftDsmInitFn, sift_dsm_why, sift_rs_dsm_attach, sift_rs_dsm_entry, sift_rs_dsm_find_build,
+    sift_rs_dsm_list, sift_rs_dsm_try, sift_rs_dsm_unmap, sift_rs_dsm_why_hint,
 };
 #[cfg(feature = "testing")]
 use crate::csys::shm_dsmreg::{sift_rs_dsm_test_leak_user, sift_rs_dsm_test_magic};
@@ -142,17 +141,7 @@ pub unsafe extern "C" fn sift_dsm_attach(
     let mut p = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_dsm_attach(SiftRsDsmAttachArgs {
-                name,
-                size,
-                init,
-                failed,
-                what,
-                guc,
-                test_fail,
-                out_ptr: &mut p,
-                err: eb,
-            })
+            sift_rs_dsm_attach(name, size, init, failed, what, guc, test_fail, &mut p, eb)
         });
     }
     p
@@ -169,17 +158,17 @@ pub unsafe extern "C" fn sift_dsm_entry(
     let mut ok = false;
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_dsm_entry(SiftRsDsmEntryArgs {
+            sift_rs_dsm_entry(
                 i,
                 others_only,
-                name_out: name,
-                build_out: build,
-                size_out: size,
-                handle_out: handle,
-                users_out: users,
-                out_ok: &mut ok,
-                err: eb,
-            })
+                name,
+                build,
+                size,
+                handle,
+                users,
+                &mut ok,
+                eb,
+            )
         });
     }
     ok

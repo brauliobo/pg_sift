@@ -282,9 +282,8 @@ unsafe extern "C" fn colk_zone_notnull_avx512(
         })
     };
 }
-struct Unpack16Avx512Args<'a0> {
-    g: *const u8,
-    lb: &'a0 [usize; 4],
+struct Unpack16Plan<'a> {
+    lb: &'a [usize; 4],
     ca: __m512i,
     cb: __m512i,
     vs: __m512i,
@@ -292,32 +291,26 @@ struct Unpack16Avx512Args<'a0> {
     mask: __m512i,
     wide: bool,
 }
-#[inline(always)]
-unsafe fn unpack16_avx512(
-    Unpack16Avx512Args {
-        g,
-        lb,
-        ca,
-        cb,
-        vs,
-        vs2,
-        mask,
-        wide,
-    }: Unpack16Avx512Args<'_>,
-) -> __m512i {
-    unsafe {
-        let mut w = _mm512_castsi128_si512(_mm_loadu_si128(g.add(lb[0]).cast()));
-        w = _mm512_inserti32x4::<1>(w, _mm_loadu_si128(g.add(lb[1]).cast()));
-        w = _mm512_inserti32x4::<2>(w, _mm_loadu_si128(g.add(lb[2]).cast()));
-        w = _mm512_inserti32x4::<3>(w, _mm_loadu_si128(g.add(lb[3]).cast()));
-        let mut v = _mm512_srlv_epi32(_mm512_shuffle_epi8(w, ca), vs);
-        if wide {
-            v = _mm512_or_si512(
-                v,
-                _mm512_sllv_epi32(_mm512_srli_epi32::<24>(_mm512_shuffle_epi8(w, cb)), vs2),
-            );
+impl Unpack16Plan<'_> {
+    #[inline(always)]
+    unsafe fn unpack(&self, g: *const u8) -> __m512i {
+        unsafe {
+            let mut w = _mm512_castsi128_si512(_mm_loadu_si128(g.add(self.lb[0]).cast()));
+            w = _mm512_inserti32x4::<1>(w, _mm_loadu_si128(g.add(self.lb[1]).cast()));
+            w = _mm512_inserti32x4::<2>(w, _mm_loadu_si128(g.add(self.lb[2]).cast()));
+            w = _mm512_inserti32x4::<3>(w, _mm_loadu_si128(g.add(self.lb[3]).cast()));
+            let mut v = _mm512_srlv_epi32(_mm512_shuffle_epi8(w, self.ca), self.vs);
+            if self.wide {
+                v = _mm512_or_si512(
+                    v,
+                    _mm512_sllv_epi32(
+                        _mm512_srli_epi32::<24>(_mm512_shuffle_epi8(w, self.cb)),
+                        self.vs2,
+                    ),
+                );
+            }
+            _mm512_and_si512(v, self.mask)
         }
-        _mm512_and_si512(v, mask)
     }
 }
 #[inline(never)]
@@ -357,41 +350,25 @@ unsafe extern "C" fn colk_unpack_avx512(src: *const u8, bits: u32, n: u32, dst: 
                 (1u32 << bits) - 1
             }) as i32,
         );
+        let plan = Unpack16Plan {
+            lb: &lb,
+            ca: va,
+            cb: vb,
+            vs,
+            vs2,
+            mask,
+            wide,
+        };
         let mut i = 0u32;
         while i + 16 <= n {
             let g = src.add(((i >> 4) as usize) * 2 * (bits as usize));
-            _mm512_storeu_si512(
-                dst.add(i as usize).cast(),
-                unpack16_avx512(Unpack16Avx512Args {
-                    g,
-                    lb: &lb,
-                    ca: va,
-                    cb: vb,
-                    vs,
-                    vs2,
-                    mask,
-                    wide,
-                }),
-            );
+            _mm512_storeu_si512(dst.add(i as usize).cast(), plan.unpack(g));
             i += 16;
         }
         if i < n {
             let g = src.add(((i >> 4) as usize) * 2 * (bits as usize));
             let k = lanes_mask(n, i, 16) as __mmask16;
-            _mm512_mask_storeu_epi32(
-                dst.add(i as usize).cast(),
-                k,
-                unpack16_avx512(Unpack16Avx512Args {
-                    g,
-                    lb: &lb,
-                    ca: va,
-                    cb: vb,
-                    vs,
-                    vs2,
-                    mask,
-                    wide,
-                }),
-            );
+            _mm512_mask_storeu_epi32(dst.add(i as usize).cast(), k, plan.unpack(g));
         }
     }
 }

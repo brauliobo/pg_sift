@@ -410,7 +410,7 @@ unsafe fn register_setting(
         })
     };
 }
-struct GucBoolArgs {
+struct GucBoolSpec {
     name: &'static CStr,
     short: &'static CStr,
     long: Option<&'static CStr>,
@@ -420,25 +420,34 @@ struct GucBoolArgs {
     check: *mut c_void,
     assign: *mut c_void,
 }
-unsafe fn guc_bool(
-    GucBoolArgs {
-        name,
-        short,
-        long,
-        var,
-        boot,
-        ctx,
-        check,
-        assign,
-    }: GucBoolArgs,
-) {
-    unsafe {
-        register_setting(name, short, long, |name, short, long, err| {
-            sift_register_guc_bool(name, short, long, var, boot, ctx, check, assign, err)
-        })
-    };
+unsafe fn guc_bool(spec: GucBoolSpec) {
+    unsafe { spec.register() };
 }
-struct GucIntArgs {
+impl GucBoolSpec {
+    unsafe fn register(self) {
+        unsafe {
+            register_setting(
+                self.name,
+                self.short,
+                self.long,
+                |name, short, long, err| {
+                    sift_register_guc_bool(
+                        name,
+                        short,
+                        long,
+                        self.var,
+                        self.boot,
+                        self.ctx,
+                        self.check,
+                        self.assign,
+                        err,
+                    )
+                },
+            )
+        };
+    }
+}
+struct GucIntSpec {
     name: &'static CStr,
     short: &'static CStr,
     long: Option<&'static CStr>,
@@ -451,28 +460,35 @@ struct GucIntArgs {
     check: *mut c_void,
     assign: *mut c_void,
 }
-unsafe fn guc_int(
-    GucIntArgs {
-        name,
-        short,
-        long,
-        var,
-        boot,
-        min,
-        max,
-        ctx,
-        flags,
-        check,
-        assign,
-    }: GucIntArgs,
-) {
-    unsafe {
-        register_setting(name, short, long, |name, short, long, err| {
-            sift_register_guc_int(
-                name, short, long, var, boot, min, max, ctx, flags, check, assign, err,
+unsafe fn guc_int(spec: GucIntSpec) {
+    unsafe { spec.register() };
+}
+impl GucIntSpec {
+    unsafe fn register(self) {
+        unsafe {
+            register_setting(
+                self.name,
+                self.short,
+                self.long,
+                |name, short, long, err| {
+                    sift_register_guc_int(
+                        name,
+                        short,
+                        long,
+                        self.var,
+                        self.boot,
+                        self.min,
+                        self.max,
+                        self.ctx,
+                        self.flags,
+                        self.check,
+                        self.assign,
+                        err,
+                    )
+                },
             )
-        })
-    };
+        };
+    }
 }
 pub unsafe fn guc_enum(
     name: &'static CStr,
@@ -496,9 +512,9 @@ fn define_gucs() {
         sift_pg_f2_storage::storage::l0::ops::stage_exports::sift_stage_define_gucs();
         sift_shm_budget_define_gucs();
         sift_tier_define_gucs();
-        guc_int(GucIntArgs { name: c"sift.max_expansions", short: c"Maximum terms a wildcard, regex or fuzzy leaf may expand to, and a prefix may be scored over.", long: Some(c"A prefix with more terms matches all of them and scores as the one term prefix_index would index."), var: &raw mut sift_max_expansions, boot: 512, min: 1, max: 1_000_000, ctx: PGC_SUSET, flags: 0, check: ptr::null_mut(), assign: ptr::null_mut() });
+        guc_int(GucIntSpec { name: c"sift.max_expansions", short: c"Maximum terms a wildcard, regex or fuzzy leaf may expand to, and a prefix may be scored over.", long: Some(c"A prefix with more terms matches all of them and scores as the one term prefix_index would index."), var: &raw mut sift_max_expansions, boot: 512, min: 1, max: 1_000_000, ctx: PGC_SUSET, flags: 0, check: ptr::null_mut(), assign: ptr::null_mut() });
         let guc_user = |n: &'static CStr, d: &'static CStr, v: *mut bool| {
-            guc_bool(GucBoolArgs {
+            guc_bool(GucBoolSpec {
                 name: n,
                 short: d,
                 long: None,
@@ -524,7 +540,7 @@ fn define_gucs() {
             c"Lets the planner use parallel sift scans and counts (they pay off on large, heap-bound scans only).",
             &raw mut sift_parallel_scan,
         );
-        guc_bool(GucBoolArgs { name: c"sift.rls_scores", short: c"Lets a ranked scan serve a role under a row-level security policy.", long: Some(c"The scores count the rows the policy hides: document frequencies and field lengths come from the whole index. Off, such a role gets no ranked scan and sift.score() raises an error."), var: &raw mut sift_rls_scores, boot: false, ctx: PGC_SUSET, check: ptr::null_mut(), assign: ptr::null_mut() });
+        guc_bool(GucBoolSpec { name: c"sift.rls_scores", short: c"Lets a ranked scan serve a role under a row-level security policy.", long: Some(c"The scores count the rows the policy hides: document frequencies and field lengths come from the whole index. Off, such a role gets no ranked scan and sift.score() raises an error."), var: &raw mut sift_rls_scores, boot: false, ctx: PGC_SUSET, check: ptr::null_mut(), assign: ptr::null_mut() });
         #[cfg(feature = "testing")]
         {
             guc_user(
@@ -538,8 +554,8 @@ fn define_gucs() {
                 &raw mut sift_vis_page_cache,
             );
         }
-        guc_bool(GucBoolArgs { name: c"sift.standby_conflicts", short: c"Logs the reuse of released blocks as a recovery conflict, so a standby without hot_standby_feedback waits for or cancels the queries that may still read them.", long: Some(c"Off, such a query fails with \"segment recycled during scan, retry\" when the blocks it reads are reused."), var: &raw mut sift_standby_conflicts, boot: true, ctx: PGC_SUSET, check: ptr::null_mut(), assign: ptr::null_mut() });
-        guc_bool(GucBoolArgs {
+        guc_bool(GucBoolSpec { name: c"sift.standby_conflicts", short: c"Logs the reuse of released blocks as a recovery conflict, so a standby without hot_standby_feedback waits for or cancels the queries that may still read them.", long: Some(c"Off, such a query fails with \"segment recycled during scan, retry\" when the blocks it reads are reused."), var: &raw mut sift_standby_conflicts, boot: true, ctx: PGC_SUSET, check: ptr::null_mut(), assign: ptr::null_mut() });
+        guc_bool(GucBoolSpec {
             name: c"sift.async_maintenance",
             short: c"Promotes and merges segments in a dynamic background worker.",
             long: None,
@@ -549,7 +565,7 @@ fn define_gucs() {
             check: (sift_maint_check_async as *const ()).cast_mut().cast(),
             assign: (sift_maint_assign_async as *const ()).cast_mut().cast(),
         });
-        guc_int(GucIntArgs {
+        guc_int(GucIntSpec {
             name: c"sift.derived_refresh_delay",
             short: c"Coalesce automatic derived refreshes for this long.",
             long: None,
@@ -562,7 +578,7 @@ fn define_gucs() {
             check: ptr::null_mut(),
             assign: ptr::null_mut(),
         });
-        guc_int(GucIntArgs {
+        guc_int(GucIntSpec {
             name: c"sift.derived_refresh_threshold",
             short: c"Dirty rows before early refresh, plus the scaled live rows.",
             long: None,
@@ -578,7 +594,7 @@ fn define_gucs() {
         pg_global::call(|err| {
             sift_register_refresh_scale(&raw mut sift_derived_refresh_scale_factor, PGC_SIGHUP, err)
         });
-        guc_int(GucIntArgs {
+        guc_int(GucIntSpec {
             name: c"sift.max_derived_workers",
             short: c"Maximum simultaneous automatic derived refreshes.",
             long: None,
@@ -591,7 +607,7 @@ fn define_gucs() {
             check: ptr::null_mut(),
             assign: ptr::null_mut(),
         });
-        guc_int(GucIntArgs {
+        guc_int(GucIntSpec {
             name: c"sift.maintenance_work_mem",
             short: c"Background maintenance memory in kB (-1 inherits maintenance_work_mem).",
             long: None,
@@ -604,10 +620,10 @@ fn define_gucs() {
             check: (check_maint_mem as *const ()).cast_mut().cast(),
             assign: ptr::null_mut(),
         });
-        guc_int(GucIntArgs { name: c"sift.maintenance_naptime", short: c"Time between background maintenance workers of an index; a worker stays this long after it starts.", long: None, var: &raw mut sift_maintenance_naptime, boot: 2000, min: 200, max: 60000, ctx: PGC_SIGHUP, flags: GUC_UNIT_MS, check: ptr::null_mut(), assign: (sift_maint_assign_naptime as *const ()).cast_mut().cast() });
-        guc_int(GucIntArgs { name: c"sift.maintenance_cost_delay", short: c"Milliseconds the maintenance worker sleeps after every 16 pages (128 kB) its merges read or write, 0 to run them at full speed.", long: None, var: &raw mut sift_maintenance_cost_delay, boot: 0, min: 0, max: 100, ctx: PGC_SUSET, flags: GUC_UNIT_MS, check: ptr::null_mut(), assign: ptr::null_mut() });
-        guc_int(GucIntArgs { name: c"sift.maintenance_wal_rate", short: c"Kilobytes of WAL per second the merges of the maintenance worker may write, 0 for adaptive ceiling.", long: Some(c"When 0, the shared adaptive WAL ceiling is 8 MB/s at full pace, 4 MB/s under moderate load and 1 MB/s when throttled, with further standby backoff."), var: &raw mut sift_maintenance_wal_rate, boot: 0, min: 0, max: 1_048_576, ctx: PGC_SUSET, flags: GUC_UNIT_KB, check: ptr::null_mut(), assign: ptr::null_mut() });
-        guc_int(GucIntArgs { name: c"sift.vacuum_rewrite_limit", short: c"Maximum MB of parts rewritten per non-aggressive background VACUUM pass (0 = unlimited).", long: Some(c"VACUUM FREEZE, anti-wraparound autovacuum and a VACUUM someone runs are never cut short; a round of the move of the end of the file into free blocks below it, which holds the table or index under an exclusive lock, copies at most this much."), var: &raw mut sift_vacuum_rewrite_limit, boot: 0, min: 0, max: i32::MAX, ctx: PGC_SUSET, flags: PG_GUC_UNIT_MB, check: ptr::null_mut(), assign: ptr::null_mut() });
+        guc_int(GucIntSpec { name: c"sift.maintenance_naptime", short: c"Time between background maintenance workers of an index; a worker stays this long after it starts.", long: None, var: &raw mut sift_maintenance_naptime, boot: 2000, min: 200, max: 60000, ctx: PGC_SIGHUP, flags: GUC_UNIT_MS, check: ptr::null_mut(), assign: (sift_maint_assign_naptime as *const ()).cast_mut().cast() });
+        guc_int(GucIntSpec { name: c"sift.maintenance_cost_delay", short: c"Milliseconds the maintenance worker sleeps after every 16 pages (128 kB) its merges read or write, 0 to run them at full speed.", long: None, var: &raw mut sift_maintenance_cost_delay, boot: 0, min: 0, max: 100, ctx: PGC_SUSET, flags: GUC_UNIT_MS, check: ptr::null_mut(), assign: ptr::null_mut() });
+        guc_int(GucIntSpec { name: c"sift.maintenance_wal_rate", short: c"Kilobytes of WAL per second the merges of the maintenance worker may write, 0 for adaptive ceiling.", long: Some(c"When 0, the shared adaptive WAL ceiling is 8 MB/s at full pace, 4 MB/s under moderate load and 1 MB/s when throttled, with further standby backoff."), var: &raw mut sift_maintenance_wal_rate, boot: 0, min: 0, max: 1_048_576, ctx: PGC_SUSET, flags: GUC_UNIT_KB, check: ptr::null_mut(), assign: ptr::null_mut() });
+        guc_int(GucIntSpec { name: c"sift.vacuum_rewrite_limit", short: c"Maximum MB of parts rewritten per non-aggressive background VACUUM pass (0 = unlimited).", long: Some(c"VACUUM FREEZE, anti-wraparound autovacuum and a VACUUM someone runs are never cut short; a round of the move of the end of the file into free blocks below it, which holds the table or index under an exclusive lock, copies at most this much."), var: &raw mut sift_vacuum_rewrite_limit, boot: 0, min: 0, max: i32::MAX, ctx: PGC_SUSET, flags: PG_GUC_UNIT_MB, check: ptr::null_mut(), assign: ptr::null_mut() });
         guc_enum(c"sift.format_version", c"On-disk Format Major 2 version written for new relations (2.4, 2.3, 2.2, 2.1, or 2.0).", Some(c"Existing Format 2.0-2.3 relations preserve their minor on-disk until explicitly upgraded."), &raw mut sift_format_version, 4, FORMAT_VERSION_OPTS.as_ptr(), PGC_USERSET);
         guc_enum(c"sift.format_write_ceiling", c"Cluster-wide maximum Format Major 2 minor version writers may emit (2.4, 2.3, 2.2, 2.1, or 2.0).", Some(c"Caps new relations and progressive online upgrades during rolling cluster upgrades."), &raw mut sift_format_write_ceiling, 4, FORMAT_VERSION_OPTS.as_ptr(), PGC_SIGHUP);
         guc_enum(c"sift.format_24_compat", c"Intra-Format 2.4 feature compatibility level (base or latest).", Some(c"Set to base during rolling upgrades from earlier Format 2.4 binaries to suppress post-base capability bits while preserving Format 2.4 pre-aggregate coverage."), &raw mut sift_format_24_compat, 1, FORMAT_24_COMPAT_OPTS.as_ptr(), PGC_SIGHUP);

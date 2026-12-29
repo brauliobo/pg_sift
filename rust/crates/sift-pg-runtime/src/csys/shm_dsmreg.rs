@@ -57,7 +57,6 @@ sift_pg_base::pg_backend_local! {
     static DSM_LOCAL: RefCell<DsmLocalState> = const { RefCell::new(DsmLocalState::new()) };
 }
 use crate::crt::vis_dsm::{
-    DsmHostCreateEntryArgs, DsmHostRunAttachSubxactArgs,
     dsm_host_addin_lock as sift_dsm_host_addin_lock,
     dsm_host_addin_unlock as sift_dsm_host_addin_unlock, dsm_host_code_id as sift_dsm_host_code_id,
     dsm_host_col_writing as sift_dsm_host_col_writing,
@@ -266,17 +265,17 @@ fn dsm_try_impl(
                         let ent_ptr = &mut (*d).ent[idx] as *mut DsmDirEnt;
                         let mut why_buf = [0u8; 256];
                         let mut shortage = false;
-                        ret_st = sift_dsm_host_create_entry(DsmHostCreateEntryArgs {
-                            e: ent_ptr,
+                        ret_st = sift_dsm_host_create_entry(
+                            ent_ptr,
                             name,
                             size,
                             init,
-                            out_seg: &mut seg,
-                            why_out: why_buf.as_mut_ptr() as *mut c_char,
-                            why_cap: why_buf.len(),
-                            shortage_out: &mut shortage,
-                            err: &mut *err,
-                        });
+                            &mut seg,
+                            why_buf.as_mut_ptr() as *mut c_char,
+                            why_buf.len(),
+                            &mut shortage,
+                            &mut *err,
+                        );
                         if ret_st == SiftStatus::Ok {
                             if shortage || seg.is_null() {
                                 DSM_LOCAL.with(|c| {
@@ -483,30 +482,17 @@ pub(crate) unsafe fn sift_rs_dsm_list(
         SiftStatus::Ok
     }
 }
-#[derive(Debug)]
-pub struct SiftRsDsmAttachArgs<'a0, 'a1> {
-    pub name: *const c_char,
-    pub size: usize,
-    pub init: SiftDsmInitFn,
-    pub failed: *mut bool,
-    pub what: *const c_char,
-    pub guc: *const c_char,
-    pub test_fail: bool,
-    pub out_ptr: &'a0 mut *mut c_void,
-    pub err: &'a1 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_rs_dsm_attach(
-    SiftRsDsmAttachArgs {
-        name,
-        size,
-        init,
-        failed,
-        what,
-        guc,
-        test_fail,
-        out_ptr,
-        err,
-    }: SiftRsDsmAttachArgs<'_, '_>,
+    name: *const c_char,
+    size: usize,
+    init: SiftDsmInitFn,
+    failed: *mut bool,
+    what: *const c_char,
+    guc: *const c_char,
+    test_fail: bool,
+    out_ptr: &'_ mut *mut c_void,
+    err: &'_ mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_ptr = ptr::null_mut();
@@ -526,21 +512,19 @@ pub unsafe fn sift_rs_dsm_attach(
         let mut msg_buf = [0u8; 256];
         let mut hint_buf = [0u8; 256];
         try_status!(sift_dsm_host_run_attach_subxact(
-            DsmHostRunAttachSubxactArgs {
-                name,
-                size,
-                init,
-                what,
-                test_fail,
-                _first_size: false,
-                out_ptr,
-                failed_out: &mut sub_failed,
-                msg_out: msg_buf.as_mut_ptr() as *mut c_char,
-                msg_cap: msg_buf.len(),
-                hint_out: hint_buf.as_mut_ptr() as *mut c_char,
-                hint_cap: hint_buf.len(),
-                err
-            }
+            name,
+            size,
+            init,
+            what,
+            test_fail,
+            false,
+            out_ptr,
+            &mut sub_failed,
+            msg_buf.as_mut_ptr() as *mut c_char,
+            msg_buf.len(),
+            hint_buf.as_mut_ptr() as *mut c_char,
+            hint_buf.len(),
+            err
         ));
         if sub_failed {
             let hint_ptr = if hint_buf[0] != 0 {
@@ -561,30 +545,17 @@ pub unsafe fn sift_rs_dsm_attach(
         SiftStatus::Ok
     }
 }
-#[derive(Debug)]
-pub struct SiftRsDsmEntryArgs<'a0, 'a1> {
-    pub i: c_int,
-    pub others_only: bool,
-    pub name_out: *mut *const c_char,
-    pub build_out: *mut *const c_char,
-    pub size_out: *mut u64,
-    pub handle_out: *mut u32,
-    pub users_out: *mut u32,
-    pub out_ok: &'a0 mut bool,
-    pub err: &'a1 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_rs_dsm_entry(
-    SiftRsDsmEntryArgs {
-        i,
-        others_only,
-        name_out,
-        build_out,
-        size_out,
-        handle_out,
-        users_out,
-        out_ok,
-        err,
-    }: SiftRsDsmEntryArgs<'_, '_>,
+    i: c_int,
+    others_only: bool,
+    name_out: *mut *const c_char,
+    build_out: *mut *const c_char,
+    size_out: *mut u64,
+    handle_out: *mut u32,
+    users_out: *mut u32,
+    out_ok: &'_ mut bool,
+    err: &'_ mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_ok = false;

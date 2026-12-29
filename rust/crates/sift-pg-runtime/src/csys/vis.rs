@@ -681,16 +681,6 @@ pub unsafe fn sift_rs_vis_fetch(
     out_ok: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let vis = { &mut *v };
-    vis.heap_checks += 1;
-    unsafe {
-        sift_vis_host_fetch_tuple(
-            vis.fetch.cast(),
-            tid.cast(),
-            vis.snapshot,
-            slot,
-            out_ok,
-            err,
-        )
-    }
+    v.heap_checks += 1;
+    unsafe { sift_vis_host_fetch_tuple(v.fetch.cast(), tid.cast(), v.snapshot, slot, out_ok, err) }
 }

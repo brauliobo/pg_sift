@@ -8,7 +8,7 @@ pub(super) mod prelude {
     pub(crate) use crate::crt::test::f1_store::maint_lock;
     pub(crate) use crate::crt::test::f1_store::maint_unlock;
     pub(crate) use crate::crt::test::f1_store::open_index;
-    pub(crate) use crate::crt::test::f1_store::{WriteTestSegmentRsArgs, write_test_segment_rs};
+    pub(crate) use crate::crt::test::f1_store::write_test_segment_rs;
     pub(crate) use crate::crt::test::fc_array_raw;
     pub(crate) use crate::crt::test::fc_i32;
     pub(crate) use crate::crt::test::fc_i64;

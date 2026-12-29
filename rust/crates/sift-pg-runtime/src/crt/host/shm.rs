@@ -5,13 +5,9 @@ use crate::crt::host::{
     pg, set_invariant, sift_r3_host_now_us, sift_r3_host_recovery_in_progress,
     sift_shm_host_backoff_no_cfi,
 };
-use crate::shm::combiner::{
-    CCombArena, CCombHdr, CCombOps, CCombQueueView, SiftRsCombSubmitArgs, sift_rs_comb_submit,
-};
+use crate::shm::combiner::{CCombArena, CCombHdr, CCombOps, CCombQueueView, sift_rs_comb_submit};
 use crate::shm::dhash::{CDHashCtrlView, CDHashLocal, CDHashShardView};
-use crate::shm::lease::{
-    CLeaseSlotView, SiftRsLeaseTakeStepArgs, sift_rs_lease_grow_commit, sift_rs_lease_take_step,
-};
+use crate::shm::lease::{CLeaseSlotView, sift_rs_lease_grow_commit, sift_rs_lease_take_step};
 use crate::shm::manifest_epoch::{
     CBackendReaderView, CStructEpochStats, sift_rs_struct_epoch_advance,
     sift_rs_struct_epoch_clear, sift_rs_struct_epoch_enter, sift_rs_struct_epoch_floor,
@@ -473,16 +469,7 @@ pub unsafe extern "C" fn sift_comb_submit(
         let mut force_lead = false;
         loop {
             let mut err_ptr = ptr::null_mut();
-            let rc = sift_rs_comb_submit(SiftRsCombSubmitArgs {
-                a,
-                q,
-                ops: &*ops,
-                ctx,
-                req,
-                used,
-                force_lead,
-                saved_err: &mut err_ptr,
-            });
+            let rc = sift_rs_comb_submit(a, q, &*ops, ctx, req, used, force_lead, &mut err_ptr);
             if rc == 0 {
                 return;
             }
@@ -569,16 +556,8 @@ pub unsafe extern "C" fn sift_lease_take(
             let mut g = 0u64;
             let mut seq = 0u64;
             let mut slot = ptr::null_mut();
-            let rc = sift_rs_lease_take_step(SiftRsLeaseTakeStepArgs {
-                kind,
-                loc,
-                n,
-                min,
-                out_first: &mut first,
-                out_got: &mut g,
-                out_slot: &mut slot,
-                out_seq: &mut seq,
-            });
+            let rc =
+                sift_rs_lease_take_step(kind, loc, n, min, &mut first, &mut g, &mut slot, &mut seq);
             if rc == 0 {
                 *got = g;
                 return first;
@@ -587,16 +566,16 @@ pub unsafe extern "C" fn sift_lease_take(
                 let mut out_first = 0u64;
                 pg_global::call(|eb| {
                     match crate::crt::host::outputs(|(result_ret, result_u1)| {
-                        actions::shm_lease_grow_try(actions::ShmLeaseGrowTryArgs {
-                            a_p0: (grow as *mut u8).cast(),
-                            a_p1: arg.cast(),
-                            a_p2: p2,
-                            a_u0: want,
-                            a_i0: mode,
-                            out_ret: result_ret,
-                            out_u1: result_u1,
-                            err: eb,
-                        })
+                        actions::shm_lease_grow_try(
+                            (grow as *mut u8).cast(),
+                            arg.cast(),
+                            p2,
+                            want,
+                            mode,
+                            result_ret,
+                            result_u1,
+                            eb,
+                        )
                     }) {
                         Ok((result_ret, result_u1)) => {
                             out_first = result_ret;

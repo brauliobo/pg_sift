@@ -5,9 +5,8 @@ use crate::crt::horizon::{
 };
 pub(crate) use crate::crt::host::leaf::q_rt::xact_touch as sift_r3_host_xact_touch;
 use crate::crt::manifest_combiner::{
-    CCombArena, CCombHdr, CManifestEntryDelta, CMcAdapter, CMcPublishFn, SiftRsR3McCommitArgs,
-    sift_rs_r3_mc_commit, sift_rs_r3_mc_extract_deltas, sift_rs_r3_mc_finish_batch,
-    sift_rs_r3_mc_init,
+    CCombArena, CCombHdr, CManifestEntryDelta, CMcAdapter, CMcPublishFn, sift_rs_r3_mc_commit,
+    sift_rs_r3_mc_extract_deltas, sift_rs_r3_mc_finish_batch, sift_rs_r3_mc_init,
 };
 use crate::crt::part_lock::{
     CAppendSlot, sift_rs_r3_part_append_counter, sift_rs_r3_part_appends_read,
@@ -30,7 +29,7 @@ pub unsafe fn sift_r3_host_snap_is_mvcc(snap: *mut HostSnap) -> bool {
 }
 #[inline]
 pub unsafe fn sift_r3_host_has_own_xid() -> bool {
-    unsafe { u64::from(super::pg_syms::GetTopFullTransactionIdIfAny() != 0) != 0 }
+    unsafe { super::pg_syms::GetTopFullTransactionIdIfAny() != 0 }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_host_xid_mvcc_status(
@@ -106,18 +105,18 @@ pub unsafe extern "C" fn sift_mc_commit(
     let l = mc_layout();
     unsafe {
         pg_global::call_out(0u64, |out, eb| {
-            sift_rs_r3_mc_commit(SiftRsR3McCommitArgs {
-                mc: mc.cast(),
-                queues_offset: l.qoff,
-                queue_stride: l.qstride,
-                slots_offset: l.soff,
+            sift_rs_r3_mc_commit(
+                mc.cast(),
+                l.qoff,
+                l.qstride,
+                l.soff,
                 rel,
                 delta,
                 publish,
                 ctx,
-                out_version: out,
-                err: eb,
-            })
+                out,
+                eb,
+            )
         })
     }
 }
@@ -234,10 +233,14 @@ pub unsafe extern "C" fn sift_part_unlock(loc: *const CRelFileLocator, part_id: 
     unsafe { pg_global::call(|eb| sift_rs_r3_part_unlock(loc, part_id, eb)) };
 }
 pub unsafe extern "C" fn sift_part_lock_pair(loc: *const CRelFileLocator, a: u32, b: u32) {
-    unsafe { pg_global::call(|eb| sift_rs_r3_part_lock_pair(loc, a, b, 0, eb)) };
+    unsafe {
+        pg_global::call(|eb| super::status_from_result(sift_rs_r3_part_lock_pair(loc, a, b, 0, eb)))
+    };
 }
 pub unsafe extern "C" fn sift_part_unlock_pair(loc: *const CRelFileLocator, a: u32, b: u32) {
-    unsafe { pg_global::call(|eb| sift_rs_r3_part_unlock_pair(loc, a, b, eb)) };
+    unsafe {
+        pg_global::call(|eb| super::status_from_result(sift_rs_r3_part_unlock_pair(loc, a, b, eb)))
+    };
 }
 pub unsafe extern "C" fn sift_part_lock_acquire(
     rel: *mut HostRel,

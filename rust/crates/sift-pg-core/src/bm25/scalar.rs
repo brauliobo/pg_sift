@@ -1,5 +1,5 @@
 use crate::bm25::simd::{
-    BmwMinMaxOut, EfPackArgs, GrpScanOut, PostwOut, SIFT_LIST_BLOCK, SiftGrp, SiftKernels,
+    BmwMinMaxOut, EfPackInput, GrpScanOut, PostwOut, SIFT_LIST_BLOCK, SiftGrp, SiftKernels,
     andnot_wide_gen, bmw_minmax_tail, ef_pack_tail, ef_rank_inline, finish_postw_stats,
     grp_and_count_inline, grp_and2_inline, grp_andnot_inline, grp_count_mask_inline,
     grp_or2_inline, grp_ranks_inline, grp_scan_tail, grp_tids_inline, max_off_tail, om_scan_tail,
@@ -112,7 +112,7 @@ unsafe extern "C" fn ef_pack_sc(
 ) {
     let mut lo_buf = [0u64; SIFT_LIST_BLOCK];
     let mut hi_buf = [0u64; SIFT_LIST_BLOCK];
-    let args = EfPackArgs {
+    let input = EfPackInput {
         t,
         cnt,
         ob,
@@ -121,7 +121,7 @@ unsafe extern "C" fn ef_pack_sc(
         lows,
         highs,
     };
-    ef_pack_tail(&args, 0, &mut lo_buf, &mut hi_buf);
+    ef_pack_tail(&input, 0, &mut lo_buf, &mut hi_buf);
 }
 unsafe extern "C" fn om_scan_sc(om: *const u64, nwords: u32, count: *mut u32, maxbit: *mut u32) {
     unsafe { om_scan_tail(om, 0, nwords, (0, 1), count, maxbit) };

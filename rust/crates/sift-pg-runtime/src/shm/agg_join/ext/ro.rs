@@ -141,10 +141,8 @@ fn pre_derive_raises(p: *mut u8, sh: *mut u8, quals: *mut u8) -> Result<bool, Si
                         sh: sh.cast(),
                         it: &raw const it,
                     };
-                    expr = (cb_mutate_pgexpr_fact_var(
-                        (&raw mut map).cast::<c_void>().cast(),
-                        u64_p(expr),
-                    )? as usize as *mut u8)
+                    expr = (cb_mutate_pgexpr_fact_var((&raw mut map).cast(), u64_p(expr))? as usize
+                        as *mut u8)
                         .cast();
                 }
                 if virtual_expr_may_raise_after(p0[0], expr.cast(), quals)? {

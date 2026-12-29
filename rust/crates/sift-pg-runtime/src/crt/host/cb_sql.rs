@@ -75,7 +75,15 @@ pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::csys::sql_status::sift_rs_status_one(&*candidate.cast(), row.cast(), emit, &mut *err)
+        *emit = false;
+        match crate::csys::sql_status::sift_rs_status_one(&*candidate.cast(), row.cast(), &mut *err)
+        {
+            Ok(should_emit) => {
+                *emit = should_emit;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
+        }
     }
 }
 #[inline]

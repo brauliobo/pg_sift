@@ -103,11 +103,7 @@ pub(super) const STATUS_TYPES: [u32; ST_NCOLS + 1] = [
 ];
 #[inline]
 pub(crate) fn sift_sql_host_get_am_name(amoid: u32) -> *const c_char {
-    unsafe {
-        pg_syms::get_am_name((i64::from(amoid)) as u32)
-            .cast::<c_void>()
-            .cast()
-    }
+    unsafe { pg_syms::get_am_name(amoid) }
 }
 #[inline]
 pub(crate) unsafe fn sift_sql_host_rel_am(rel: *mut HostRel) -> u32 {
@@ -535,10 +531,6 @@ pub(crate) unsafe fn sift_sql_host_scratch_create(
 pub(crate) unsafe fn sift_sql_host_scratch_reset(cx: *mut sift_abi::HostMemCtx) {
     unsafe { q::mcxt_reset(cx) };
 }
-#[inline]
-pub(crate) unsafe fn sift_sql_host_scratch_delete(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { q::mcxt_delete(cx) };
-}
 pub(crate) unsafe fn sift_sql_host_table_options_unapplied_rel(
     rel: *mut HostRel,
     out: &mut bool,
@@ -650,7 +642,16 @@ pub unsafe extern "C" fn sift_maintain_f2(
 ) -> bool {
     unsafe {
         pg_global::call_out(false, |out, eb| {
-            sift_rs_maintain_f2(relid, what, force, promoted, merged, out, eb)
+            match sift_rs_maintain_f2(relid, what, force, eb) {
+                Ok(Some((p, m))) => {
+                    *promoted = p;
+                    *merged = m;
+                    *out = true;
+                    SiftStatus::Ok
+                }
+                Ok(None) => SiftStatus::Ok,
+                Err(st) => st,
+            }
         })
     }
 }

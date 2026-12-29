@@ -103,33 +103,19 @@ pub unsafe fn sift_explain_end(ln_ptr: *mut CExplainLine) {
         sift_r3_host_pfree(ln.buf.data.cast());
     }
 }
-pub(crate) struct SiftRsR3ExplainFormatRefusalArgs<'a0> {
-    pub(crate) has_oid: bool,
-    pub(crate) candidate: *const c_char,
-    pub(crate) candidate_name: *const c_char,
-    pub(crate) candidate_am: *const c_char,
-    pub(crate) cube_ordinal: i32,
-    pub(crate) coverage: f64,
-    pub(crate) linked_ratio: f64,
-    pub(crate) scan_cost: f64,
-    pub(crate) slug: *const c_char,
-    pub(crate) reason: *const c_char,
-    pub(crate) out: &'a0 mut [c_char],
-}
+
 pub(crate) unsafe fn sift_rs_r3_explain_format_refusal(
-    SiftRsR3ExplainFormatRefusalArgs {
-        has_oid,
-        candidate,
-        candidate_name,
-        candidate_am,
-        cube_ordinal,
-        coverage,
-        linked_ratio,
-        scan_cost,
-        slug,
-        reason,
-        out,
-    }: SiftRsR3ExplainFormatRefusalArgs<'_>,
+    has_oid: bool,
+    candidate: *const c_char,
+    candidate_name: *const c_char,
+    candidate_am: *const c_char,
+    cube_ordinal: i32,
+    coverage: f64,
+    linked_ratio: f64,
+    scan_cost: f64,
+    slug: *const c_char,
+    reason: *const c_char,
+    out: &'_ mut [c_char],
 ) {
     let (cand, cname, cam, slug_s, reason_s, slice) = unsafe {
         (

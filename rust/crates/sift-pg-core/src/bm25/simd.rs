@@ -103,7 +103,7 @@ impl GrpScanOut {
     }
 }
 #[derive(Debug)]
-pub(crate) struct EfPackArgs {
+pub(crate) struct EfPackInput {
     pub t: *const u64,
     pub cnt: u32,
     pub ob: u32,
@@ -113,7 +113,7 @@ pub(crate) struct EfPackArgs {
     pub highs: *mut u8,
 }
 #[cfg(not(feature = "simd-none"))]
-impl EfPackArgs {
+impl EfPackInput {
     #[inline(always)]
     pub const fn new(
         t: *const u64,

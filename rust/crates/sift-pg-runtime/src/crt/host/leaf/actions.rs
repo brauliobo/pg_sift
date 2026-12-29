@@ -621,27 +621,16 @@ pub(crate) unsafe fn filter_build(
         }
     }
 }
-pub(crate) struct ShmLeaseGrowTryArgs<'a0, 'a1, 'a2> {
-    pub(crate) a_p0: *mut u8,
-    pub(crate) a_p1: *mut u8,
-    pub(crate) a_p2: *mut u8,
-    pub(crate) a_u0: u64,
-    pub(crate) a_i0: i64,
-    pub(crate) out_ret: &'a0 mut u64,
-    pub(crate) out_u1: &'a1 mut u64,
-    pub(crate) err: &'a2 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn shm_lease_grow_try(
-    ShmLeaseGrowTryArgs {
-        a_p0,
-        a_p1,
-        a_p2,
-        a_u0,
-        a_i0,
-        out_ret,
-        out_u1,
-        err,
-    }: ShmLeaseGrowTryArgs<'_, '_, '_>,
+    a_p0: *mut u8,
+    a_p1: *mut u8,
+    a_p2: *mut u8,
+    a_u0: u64,
+    a_i0: i64,
+    out_ret: &'_ mut u64,
+    out_u1: &'_ mut u64,
+    err: &'_ mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg::sift_crt_pg_grow_lease(

@@ -1,7 +1,7 @@
 use crate::sys::runtime::maint::pick::{
-    CAdmission, CDeferDbs, CLAIM_SLOTS, DB_SLOTS, HeapFrontier, SlotFreeArgs, db_dir_find_raw,
-    db_held_raw, db_index, db_worker_count_raw, defer_starved, index_claims, index_databases,
-    is_derived_incr, older, rel_held_raw, slot_free, slot_runnable, stepped,
+    CAdmission, CDeferDbs, CLAIM_SLOTS, DB_SLOTS, HeapFrontier, db_dir_find_raw, db_held_raw,
+    db_index, db_worker_count_raw, defer_starved, index_claims, index_databases, is_derived_incr,
+    older, rel_held_raw, slot_free, slot_runnable, stepped,
 };
 use crate::sys::runtime::maint::sched::{CMaintShmemView, CMaintSlot};
 use core::slice;
@@ -219,20 +219,12 @@ pub unsafe fn sift_rs_maint_needs_worker(
         }
         let mut runnable = 0i32;
         let mut is_candidate = |i: usize| -> bool {
-            slot_free(SlotFreeArgs {
-                v: view,
-                slots,
-                claims: &claims,
-                mask,
-                idx: i,
-                db,
-                allow_cold,
-                now,
-            }) && (slots[i].kind != MaintKind::DerivedRefresh as u8 || {
-                let ok = derived_avail > 0;
-                derived_avail -= 1;
-                ok
-            })
+            slot_free(view, slots, &claims, mask, i, db, allow_cold, now)
+                && (slots[i].kind != MaintKind::DerivedRefresh as u8 || {
+                    let ok = derived_avail > 0;
+                    derived_avail -= 1;
+                    ok
+                })
         };
         if d >= 0 {
             let mut cur = (*view.db_dir.add(d as usize)).head;
@@ -282,17 +274,7 @@ pub unsafe fn sift_rs_maint_pick_derived_incr(
         for &s_u16 in slice::from_raw_parts(view.queued, nq) {
             let i = usize::from(s_u16);
             let s = &slots[i];
-            if !is_derived_incr(view, s)
-                || !slot_free(SlotFreeArgs {
-                    v: view,
-                    slots,
-                    claims: &claims,
-                    mask,
-                    idx: i,
-                    db: 0,
-                    allow_cold: true,
-                    now,
-                })
+            if !is_derived_incr(view, s) || !slot_free(view, slots, &claims, mask, i, 0, true, now)
             {
                 continue;
             }

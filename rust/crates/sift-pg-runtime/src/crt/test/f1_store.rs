@@ -207,27 +207,16 @@ pub(super) fn aligned_pos(mut pos: u64, align: u32) -> u64 {
         pos += room as u64;
     }
 }
-pub(crate) struct WriteTestSegmentRsArgs<'a0, 'a1> {
-    pub(crate) wt: *mut c_void,
-    pub(crate) generation: u64,
-    pub(crate) payload: u64,
-    pub(crate) seed: u64,
-    pub(crate) piece: u32,
-    pub(crate) align: u32,
-    pub(crate) entry: &'a0 mut CSiftSegEntry,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
+
 pub(crate) fn write_test_segment_rs(
-    WriteTestSegmentRsArgs {
-        wt,
-        generation,
-        payload,
-        seed,
-        piece,
-        align,
-        entry,
-        err,
-    }: WriteTestSegmentRsArgs<'_, '_>,
+    wt: *mut c_void,
+    generation: u64,
+    payload: u64,
+    seed: u64,
+    piece: u32,
+    align: u32,
+    entry: &'_ mut CSiftSegEntry,
+    err: &'_ mut SiftErrBuf,
 ) -> CtResult<()> {
     let mut a = pg_leaf!(TestRelation; n0: 4, p0: wt, u0: generation);
     crate::crt::test::checked(unsafe { a.call(err) })?;

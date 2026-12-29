@@ -321,22 +321,20 @@ fn current_for_db(t: &PacerTelemetry, db: u32, observer: bool) -> CPaceDecision 
         let base_delay = maintenance_reads::maintenance_cost_delay() as i64 as i32;
         unsafe {
             sift_rs_pacer_apply_sample(
-                sift_pg_core::sys::runtime::pacer::SiftRsPacerApplySampleArgs {
-                    fg_ewma: (&raw const fg.fg_lat_ewma_us).cast_mut().cast(),
-                    fg_base: (&raw const fg.fg_lat_base_us).cast(),
-                    fg_last_ts: (&raw const fg.last_fg_ts).cast(),
-                    w_active_oltp: (&raw const w.active_oltp).cast_mut().cast(),
-                    w_mode: (&raw const w.pacer_mode).cast_mut().cast(),
-                    w_share_pm: (&raw const w.share_pm).cast_mut().cast(),
-                    w_eff_delay: (&raw const w.eff_delay_ms).cast_mut().cast(),
-                    w_deferred_since: (&raw const w.deferred_since).cast_mut().cast(),
-                    w_defer_until: (&raw const w.defer_until).cast_mut().cast(),
-                    running,
-                    observer,
-                    cpus,
-                    base_delay_ms: base_delay,
-                    now_us: now,
-                },
+                (&raw const fg.fg_lat_ewma_us).cast_mut().cast(),
+                (&raw const fg.fg_lat_base_us).cast(),
+                (&raw const fg.last_fg_ts).cast(),
+                (&raw const w.active_oltp).cast_mut().cast(),
+                (&raw const w.pacer_mode).cast_mut().cast(),
+                (&raw const w.share_pm).cast_mut().cast(),
+                (&raw const w.eff_delay_ms).cast_mut().cast(),
+                (&raw const w.deferred_since).cast_mut().cast(),
+                (&raw const w.defer_until).cast_mut().cast(),
+                running,
+                observer,
+                cpus,
+                base_delay,
+                now,
             );
         }
     }

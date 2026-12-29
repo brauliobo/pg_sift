@@ -1,5 +1,5 @@
 use crate::bm25::simd::{
-    BmwMinMaxOut, EfPackArgs, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT,
+    BmwMinMaxOut, EfPackInput, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT,
     SIFT_LIST_BLOCK, SIFT_VEC_PRED_AND, SIFT_VEC_PRED_OR, nbits64, st8,
 };
 use core::ffi::c_int;
@@ -74,7 +74,7 @@ unsafe fn ef_flush_lows(lo_buf: &[u64; SIFT_LIST_BLOCK], cnt: u32, l: u32, lows:
 }
 #[inline(always)]
 pub(crate) fn ef_pack_tail(
-    args: &EfPackArgs,
+    args: &EfPackInput,
     mut k: u32,
     lo_buf: &mut [u64; SIFT_LIST_BLOCK],
     hi_buf: &mut [u64; SIFT_LIST_BLOCK],

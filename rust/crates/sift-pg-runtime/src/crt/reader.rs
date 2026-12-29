@@ -282,46 +282,46 @@ pub unsafe fn sift_rs_r3_sr_get(
         let mut lpage = (off / (SIFT_PAGE_PAYLOAD as u64)) as u32;
         let in_off = (off % (SIFT_PAGE_PAYLOAD as u64)) as usize;
         let last = ((off + len as u64 - 1) / (SIFT_PAGE_PAYLOAD as u64)) as u32 + 1;
-        if in_off + len <= SIFT_PAGE_PAYLOAD {
-            match sr_bytes(sr, lpage, in_off, len, &mut *err) {
-                Ok(p) => {
-                    *out_ptr = p.cast();
-                    return SiftStatus::Ok;
-                }
-                Err(st) => return st,
+        let res: Result<*const c_void, SiftStatus> = (|| {
+            if in_off + len <= SIFT_PAGE_PAYLOAD {
+                return sr_bytes(sr, lpage, in_off, len, &mut *err).map(<*const u8>::cast);
             }
-        }
-        let reads = sift_r3_host_sr_shared_blks_read();
-        let first_n = SIFT_PAGE_PAYLOAD - in_off;
-        let p0 = sift_pg_base::try_status!(value, sr_bytes(sr, lpage, in_off, first_n, &mut *err));
-        lpage += 1;
-        let mut dst = scratch.cast::<u8>();
-        core::ptr::copy_nonoverlapping(p0, dst, first_n);
-        dst = dst.add(first_n);
-        sr_unlock(sr);
-        len -= first_n;
-        let reads_after = sift_r3_host_sr_shared_blks_read();
-        if sr.stream.is_null() && (reads != reads_after || last - lpage >= 3) {
-            st_try!(sift_r3_host_sr_copy_stream(
-                sr, lpage, last, 0, dst, len, &mut *err
-            ));
-            sr.miss_page = i64::from(last) - 1;
-            sr.ra = 0;
-            *out_ptr = scratch.cast();
-            return SiftStatus::Ok;
-        }
-        while len > 0 {
-            let n = len.min(SIFT_PAGE_PAYLOAD);
-            let p = sift_pg_base::try_status!(value, sr_bytes(sr, lpage, 0, n, &mut *err));
+            let reads = sift_r3_host_sr_shared_blks_read();
+            let first_n = SIFT_PAGE_PAYLOAD - in_off;
+            let p0 = sr_bytes(sr, lpage, in_off, first_n, &mut *err)?;
             lpage += 1;
-            core::ptr::copy_nonoverlapping(p, dst, n);
-            dst = dst.add(n);
+            let mut dst = scratch.cast::<u8>();
+            core::ptr::copy_nonoverlapping(p0, dst, first_n);
+            dst = dst.add(first_n);
             sr_unlock(sr);
-            st_try!(sift_r3_host_check_interrupts(err));
-            len -= n;
+            len -= first_n;
+            let reads_after = sift_r3_host_sr_shared_blks_read();
+            if sr.stream.is_null() && (reads != reads_after || last - lpage >= 3) {
+                sift_r3_host_sr_copy_stream(sr, lpage, last, 0, dst, len, &mut *err)
+                    .into_result()?;
+                sr.miss_page = i64::from(last) - 1;
+                sr.ra = 0;
+                return Ok(scratch.cast());
+            }
+            while len > 0 {
+                let n = len.min(SIFT_PAGE_PAYLOAD);
+                let p = sr_bytes(sr, lpage, 0, n, &mut *err)?;
+                lpage += 1;
+                core::ptr::copy_nonoverlapping(p, dst, n);
+                dst = dst.add(n);
+                sr_unlock(sr);
+                sift_r3_host_check_interrupts(err).into_result()?;
+                len -= n;
+            }
+            Ok(scratch.cast())
+        })();
+        match res {
+            Ok(p) => {
+                *out_ptr = p;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        *out_ptr = scratch.cast();
-        SiftStatus::Ok
     }
 }
 unsafe extern "C" fn sr_no_more(_arg: *mut c_void, _off: *mut u64, _len: *mut u64) -> bool {

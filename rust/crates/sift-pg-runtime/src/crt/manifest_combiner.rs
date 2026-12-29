@@ -104,31 +104,18 @@ pub(crate) unsafe fn sift_rs_r3_mc_init(
         }
     }
 }
-pub(crate) struct SiftRsR3McCommitArgs<'a0> {
-    pub(crate) mc: *mut c_void,
-    pub(crate) queues_offset: usize,
-    pub(crate) queue_stride: usize,
-    pub(crate) slots_offset: usize,
-    pub(crate) rel: *const CRelFileLocator,
-    pub(crate) delta: *const CManifestEntryDelta,
-    pub(crate) publish: CMcPublishFn,
-    pub(crate) ctx: *mut c_void,
-    pub(crate) out_version: *mut u64,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn sift_rs_r3_mc_commit(
-    SiftRsR3McCommitArgs {
-        mc,
-        queues_offset,
-        queue_stride,
-        slots_offset,
-        rel,
-        delta,
-        publish,
-        ctx,
-        out_version,
-        err,
-    }: SiftRsR3McCommitArgs<'_>,
+    mc: *mut c_void,
+    queues_offset: usize,
+    queue_stride: usize,
+    slots_offset: usize,
+    rel: *const CRelFileLocator,
+    delta: *const CManifestEntryDelta,
+    publish: CMcPublishFn,
+    ctx: *mut c_void,
+    out_version: *mut u64,
+    err: &'_ mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let queue_idx = mc_queue_index(&*rel);

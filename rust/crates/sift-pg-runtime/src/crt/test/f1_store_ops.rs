@@ -1,9 +1,8 @@
 use crate::crt::test::TestRelation;
 use crate::crt::test::f1_store::prelude::*;
 use crate::crt::test::f1_store::{
-    SIFT_ALLOC_MAX_LOCKED, SIFT_TOMB_DIR_LANE, SIFT_WRITE_SHARED, WriteTestSegmentRsArgs,
-    close_rel, find_segment_rs, maint_lock, maint_unlock, open_index, read_segment_rs, sleep_ms_rs,
-    write_test_segment_rs,
+    SIFT_ALLOC_MAX_LOCKED, SIFT_TOMB_DIR_LANE, SIFT_WRITE_SHARED, close_rel, find_segment_rs,
+    maint_lock, maint_unlock, open_index, read_segment_rs, sleep_ms_rs, write_test_segment_rs,
 };
 use crate::f1::store::host::{InspectRuntime, StoreCallback, StoreLock};
 use core::ffi::c_void;
@@ -67,16 +66,9 @@ pub(crate) fn seg_write_rs(
             }
         };
         let mut entry = CSiftSegEntry::default();
-        if let Err(st) = write_test_segment_rs(WriteTestSegmentRsArgs {
-            wt,
-            generation,
-            payload: nbytes,
-            seed,
-            piece,
-            align,
-            entry: &mut entry,
-            err: &mut *err,
-        }) {
+        if let Err(st) = write_test_segment_rs(
+            wt, generation, nbytes, seed, piece, align, &mut entry, &mut *err,
+        ) {
             maint_unlock(index, false);
             return Err(st);
         }

@@ -219,6 +219,25 @@ unsafe fn return_value<T: LeafResult>(
     }
     status
 }
+#[inline]
+pub(crate) fn status_from_result(r: Result<(), SiftStatus>) -> SiftStatus {
+    match r {
+        Ok(()) => SiftStatus::Ok,
+        Err(st) => st,
+    }
+}
+#[inline]
+pub(crate) unsafe fn write_out_result<T>(out: *mut T, r: Result<T, SiftStatus>) -> SiftStatus {
+    match r {
+        Ok(val) => {
+            if !out.is_null() {
+                unsafe { *out = val };
+            }
+            SiftStatus::Ok
+        }
+        Err(st) => st,
+    }
+}
 fn outputs<T: Default>(call: impl FnOnce(&mut T) -> SiftStatus) -> Result<T, SiftStatus> {
     let mut result = T::default();
     match call(&mut result) {

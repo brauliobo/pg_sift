@@ -67,15 +67,12 @@ pub(crate) fn sift_r3_host_sr_prefetch_limit() -> usize {
 #[inline]
 pub(crate) fn sift_r3_host_sr_unlock_buf(buf: i32) {
     unsafe {
-        super::pg_syms::sift_pg_lock_buffer(
-            (i64::from(buf)) as i32,
-            super::pg_syms::BUFFER_LOCK_UNLOCK,
-        );
+        super::pg_syms::sift_pg_lock_buffer(buf, super::pg_syms::BUFFER_LOCK_UNLOCK);
     }
 }
 #[inline]
 pub(crate) fn sift_r3_host_sr_release_buf(buf: i32) {
-    unsafe { super::pg_syms::ReleaseBuffer((i64::from(buf)) as i32) };
+    unsafe { super::pg_syms::ReleaseBuffer(buf) };
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_host_sr_stream_end(sr: *mut CStreamReader) {

@@ -35,6 +35,52 @@ impl Drop for PgMcxtGuard {
         unsafe { CurrentMemoryContext = self.prev };
     }
 }
+
+/// RAII owner for a PostgreSQL `MemoryContext`.
+///
+/// Deletes the context via `pg_mcxt_delete` on drop unless released via [`PgMemCtx::into_raw`].
+#[derive(Debug)]
+pub struct PgMemCtx {
+    cx: *mut HostMemCtx,
+}
+
+impl PgMemCtx {
+    #[inline]
+    pub unsafe fn from_raw(cx: *mut HostMemCtx) -> Option<Self> {
+        (!cx.is_null()).then_some(Self { cx })
+    }
+
+    #[inline]
+    pub const fn as_ptr(&self) -> *mut HostMemCtx {
+        self.cx
+    }
+
+    #[inline]
+    pub unsafe fn switch(&self) -> PgMcxtGuard {
+        unsafe { PgMcxtGuard::switch(self.cx) }
+    }
+
+    #[inline]
+    pub unsafe fn reset(&self) {
+        unsafe { pg_mcxt_reset(self.cx) };
+    }
+
+    #[inline]
+    pub fn into_raw(mut self) -> *mut HostMemCtx {
+        let cx = self.cx;
+        self.cx = core::ptr::null_mut();
+        cx
+    }
+}
+
+impl Drop for PgMemCtx {
+    #[inline]
+    fn drop(&mut self) {
+        if !self.cx.is_null() {
+            unsafe { pg_mcxt_delete(self.cx) };
+        }
+    }
+}
 #[inline]
 pub unsafe fn mcxt_reset(cx: *mut HostMemCtx) {
     if !cx.is_null() {

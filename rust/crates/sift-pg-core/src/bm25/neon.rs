@@ -1,6 +1,6 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use crate::bm25::simd::{
-    EfPackArgs, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SiftGrp, SiftKernels,
+    EfPackInput, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SiftGrp, SiftKernels,
     and_wide_gen, andnot_wide_gen, ef_rank_inline, finish_postw_stats, grp_and_count_inline,
     grp_and2_inline, grp_andnot_inline, grp_count_mask_inline, grp_or2_inline, grp_ranks_inline,
     grp_scan_tail, grp_tids_inline, max_off_tail, om_scan_tail, or_wide_gen, popcount_words_inline,
@@ -212,7 +212,7 @@ unsafe extern "C" fn bm25_ef_pack_neon(
     lows: *mut u8,
     highs: *mut u8,
 ) {
-    let args = EfPackArgs::new(t, cnt, ob, x0, l, lows, highs);
+    let args = EfPackInput::new(t, cnt, ob, x0, l, lows, highs);
     unsafe {
         let shifts = (vdupq_n_s64(i64::from(ob)), vdupq_n_s64(-i64::from(l)));
         let k01: [u64; 2] = [0, 1];

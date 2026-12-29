@@ -5,11 +5,11 @@ pub use crate::abi::consts::{
 };
 pub(crate) use crate::crt::host::cache_prog::sift_r3_host_my_db;
 pub(crate) use crate::crt::host::worker_par::{
-    SiftR3HostWorkerLogRefusedArgs, SiftR3HostWorkerRegisterBgwArgs, sift_r3_host_worker_bgw_type,
-    sift_r3_host_worker_lease_ms, sift_r3_host_worker_log_refused, sift_r3_host_worker_max_guc,
-    sift_r3_host_worker_max_procs, sift_r3_host_worker_nap_io, sift_r3_host_worker_queue_enter_io,
-    sift_r3_host_worker_refused, sift_r3_host_worker_register_bgw,
-    sift_r3_host_worker_register_held_exit, sift_r3_host_worker_slots,
+    sift_r3_host_worker_bgw_type, sift_r3_host_worker_lease_ms, sift_r3_host_worker_log_refused,
+    sift_r3_host_worker_max_guc, sift_r3_host_worker_max_procs, sift_r3_host_worker_nap_io,
+    sift_r3_host_worker_queue_enter_io, sift_r3_host_worker_refused,
+    sift_r3_host_worker_register_bgw, sift_r3_host_worker_register_held_exit,
+    sift_r3_host_worker_slots,
 };
 use crate::maint::pacer::{sift_pacer_note_starved, sift_pacer_should_yield};
 use crate::maint::runtime::{sift_maint_active_workers, sift_maint_other_bgworkers};
@@ -295,16 +295,16 @@ fn emit_refused(job: i32, subject: *const c_char) {
                     .is_ok()
         };
         let for_index = job != SIFT_JOB_ROLLUP && job != SIFT_JOB_ORPHANS;
-        sift_r3_host_worker_log_refused(SiftR3HostWorkerLogRefusedArgs {
+        sift_r3_host_worker_log_refused(
             is_log,
             for_index,
-            job_name: JOB_NAMES[job as usize].as_ptr().cast::<c_char>(),
+            JOB_NAMES[job as usize].as_ptr().cast::<c_char>(),
             subject,
-            max_w: sift_r3_host_worker_max_guc(),
-            running: slots_taken(),
-            max_p: sift_r3_host_worker_max_procs(),
-            hint: JOB_HINTS[job as usize].as_ptr().cast::<c_char>(),
-        });
+            sift_r3_host_worker_max_guc(),
+            slots_taken(),
+            sift_r3_host_worker_max_procs(),
+            JOB_HINTS[job as usize].as_ptr().cast::<c_char>(),
+        );
     }
 }
 pub(crate) unsafe fn sift_rs_r3_worker_register(
@@ -327,16 +327,16 @@ pub(crate) unsafe fn sift_rs_r3_worker_register(
             return SiftStatus::Ok;
         };
         let mut ok = false;
-        let st = sift_r3_host_worker_register_bgw(SiftR3HostWorkerRegisterBgwArgs {
+        let st = sift_r3_host_worker_register_bgw(
             kind,
-            job_name: JOB_NAMES[desc.job as usize].as_ptr().cast::<c_char>(),
+            JOB_NAMES[desc.job as usize].as_ptr().cast::<c_char>(),
             subject,
             main_arg,
             slot,
             claim,
-            out_ok: &mut ok,
+            &mut ok,
             err,
-        });
+        );
         if st != SiftStatus::Ok {
             slot_give_back(slot, claim);
             return st;

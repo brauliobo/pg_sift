@@ -322,11 +322,16 @@ pub(crate) unsafe fn sift_rs_r3_maint_storage_step(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let is_f2 = sift_pg_base::try_status!(value, is_f2_storage(rel, err));
+        let is_f2 = match is_f2_storage(rel, err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
         if is_track_seal && !is_f2 {
             if sift_r3_host_col_is_index(rel) {
                 let mut peek = CMetaPeek::default();
-                st_try!(sift_r3_host_meta_peek_block0(rel, &mut peek, err));
+                if let Err(st) = sift_r3_host_meta_peek_block0(rel, &mut peek, err).into_result() {
+                    return st;
+                }
                 if peek.major == SIFT_FORMAT_MAJOR {
                     return sift_r3_host_col_f1_track_step(rel, out_step, err);
                 }

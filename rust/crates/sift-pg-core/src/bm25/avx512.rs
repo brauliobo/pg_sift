@@ -1,6 +1,6 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use crate::bm25::simd::{
-    EfPackArgs, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SiftGrp, SiftKernels,
+    EfPackInput, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SiftGrp, SiftKernels,
     ef_rank_inline, finish_postw_stats, grp_and_count_inline, grp_and2_inline, grp_andnot_inline,
     grp_count_mask_inline, grp_or2_inline, grp_pair_meta, grp_ranks_inline, grp_scan_tail, grp_set,
     grp_tids_inline, load_mask4, max_off_tail, nbits64, om_scan_tail,
@@ -682,7 +682,7 @@ unsafe extern "C" fn bm25_ef_pack_avx512(
     lows: *mut u8,
     highs: *mut u8,
 ) {
-    let args = EfPackArgs::new(t, cnt, ob, x0, l, lows, highs);
+    let args = EfPackInput::new(t, cnt, ob, x0, l, lows, highs);
     unsafe {
         let shifts = (_mm_cvtsi32_si128(ob as i32), _mm_cvtsi32_si128(l as i32));
         crate::bm25_ef_pack_vec_body!(

@@ -267,11 +267,7 @@ pub(crate) unsafe fn sift_qual_host_saop_inspect(
 }
 #[inline]
 pub(crate) fn sift_qual_host_elem_type(arr_type: u32) -> u32 {
-    unsafe {
-        (u64::from(crate::crt::host::pg_syms::get_element_type(
-            (i64::from(arr_type)) as u32,
-        ))) as u32
-    }
+    unsafe { (u64::from(crate::crt::host::pg_syms::get_element_type(arr_type))) as u32 }
 }
 pub(crate) unsafe fn sift_qual_host_deconstruct_datum_array(
     arr_datum: usize,
@@ -284,16 +280,14 @@ pub(crate) unsafe fn sift_qual_host_deconstruct_datum_array(
     match unsafe {
         crate::crt::host::outputs(|(result_p0, result_p1, result_i0)| {
             crate::crt::host::leaf::op_sql::qual_deconstruct_arr(
-                crate::crt::host::leaf::op_sql::QualDeconstructArrArgs {
-                    a_p0: core::ptr::null_mut(),
-                    a_u0: arr_datum as u64,
-                    a_u1: u64::from(elemtype),
-                    a_i0: 0,
-                    out_i0: result_i0,
-                    out_p0: result_p0,
-                    out_p1: result_p1,
-                    err,
-                },
+                core::ptr::null_mut(),
+                arr_datum as u64,
+                u64::from(elemtype),
+                0,
+                result_i0,
+                result_p0,
+                result_p1,
+                err,
             )
         })
     } {
@@ -416,7 +410,7 @@ pub unsafe extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *
     }
     let ops = unsafe {
         pg_global::call_out(ptr::null(), |out, eb| {
-            sift_rs_store_ops_for_oid(relid, is_table, out, eb)
+            super::write_out_result(out, sift_rs_store_ops_for_oid(relid, is_table, eb))
         })
     };
     if env.in_tx && relid != 0 && !env.quar && !ops.is_null() {
@@ -444,7 +438,7 @@ pub unsafe extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *
 pub unsafe extern "C" fn sift_store_ops_require(relid: u32, is_table: bool) -> *const CStoreOps {
     unsafe {
         pg_global::call_out(ptr::null(), |out, eb| {
-            sift_rs_store_ops_require(relid, is_table, out, eb)
+            super::write_out_result(out, sift_rs_store_ops_require(relid, is_table, eb))
         })
     }
 }
@@ -476,7 +470,10 @@ pub unsafe extern "C" fn sift_store_table_operand_exact(
 ) -> bool {
     unsafe {
         pg_global::call_out(false, |out, eb| {
-            sift_rs_store_table_operand_exact(coltype, scale, operand, eq, out, eb)
+            super::write_out_result(
+                out,
+                sift_rs_store_table_operand_exact(coltype, scale, operand, eq, eb),
+            )
         })
     }
 }
@@ -502,16 +499,14 @@ pub unsafe extern "C" fn sift_store_deconstruct_array(
         pg_global::call(|eb| {
             match crate::crt::host::outputs(|(result_p0, result_p1, result_i0)| {
                 crate::crt::host::leaf::op_sql::qual_deconstruct_arr(
-                    crate::crt::host::leaf::op_sql::QualDeconstructArrArgs {
-                        a_p0: arr.cast(),
-                        a_u0: 0,
-                        a_u1: u64::from(elemtype),
-                        a_i0: 1,
-                        out_i0: result_i0,
-                        out_p0: result_p0,
-                        out_p1: result_p1,
-                        err: eb,
-                    },
+                    arr.cast(),
+                    0,
+                    u64::from(elemtype),
+                    1,
+                    result_i0,
+                    result_p0,
+                    result_p1,
+                    eb,
                 )
             }) {
                 Ok((result_p0, result_p1, result_i0)) => {
@@ -538,7 +533,7 @@ pub unsafe extern "C" fn sift_store_table_qual(
 ) -> *mut PgNode {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
-            sift_rs_store_table_qual(t.cast(), clause, out, eb)
+            super::write_out_result(out, sift_rs_store_table_qual(t.cast(), clause, eb))
         })
     }
 }

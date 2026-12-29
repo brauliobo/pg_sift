@@ -103,7 +103,8 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
         });
     }
 }
-struct ReplaceNArgs {
+
+fn replace_n(
     index: *mut sift_abi::HostRel,
     wt: *mut sift_abi::HostWriteTarget,
     old: *const u64,
@@ -119,25 +120,6 @@ struct ReplaceNArgs {
     part_first: c_int,
     part_n: c_int,
     part_lo: *const c_void,
-}
-fn replace_n(
-    ReplaceNArgs {
-        index,
-        wt,
-        old,
-        nold,
-        neu,
-        nneu,
-        release,
-        nrelease,
-        what,
-        start,
-        docs,
-        inserted,
-        part_first,
-        part_n,
-        part_lo,
-    }: ReplaceNArgs,
 ) {
     unsafe {
         pg_call(|| {
@@ -209,9 +191,9 @@ pub unsafe extern "C" fn sift_maint_replace_partitions(
     part_n: c_int,
     part_lo: *const c_void,
 ) {
-    replace_n(ReplaceNArgs {
+    replace_n(
         index,
-        wt: ptr::null_mut(),
+        ptr::null_mut(),
         old,
         nold,
         neu,
@@ -221,11 +203,11 @@ pub unsafe extern "C" fn sift_maint_replace_partitions(
         what,
         start,
         docs,
-        inserted: 0,
+        0,
         part_first,
         part_n,
         part_lo,
-    });
+    );
 }
 pub unsafe extern "C" fn sift_maint_promote_n(
     index: *mut sift_abi::HostRel,
@@ -239,11 +221,11 @@ pub unsafe extern "C" fn sift_maint_promote_n(
     start: i64,
     docs: i64,
 ) {
-    replace_n(ReplaceNArgs {
+    replace_n(
         index,
-        wt: ptr::null_mut(),
-        old: &sealed,
-        nold: 1,
+        ptr::null_mut(),
+        &sealed,
+        1,
         neu,
         nneu,
         release,
@@ -251,11 +233,11 @@ pub unsafe extern "C" fn sift_maint_promote_n(
         what,
         start,
         docs,
-        inserted: records,
-        part_first: 0,
-        part_n: 0,
-        part_lo: ptr::null(),
-    });
+        records,
+        0,
+        0,
+        ptr::null(),
+    );
 }
 pub unsafe extern "C" fn sift_maint_replace(
     index: *mut sift_abi::HostRel,
@@ -269,23 +251,23 @@ pub unsafe extern "C" fn sift_maint_replace(
     start: i64,
     docs: i64,
 ) {
-    replace_n(ReplaceNArgs {
+    replace_n(
         index,
         wt,
         old,
         nold,
         neu,
-        nneu: i32::from(!neu.is_null()),
+        i32::from(!neu.is_null()),
         release,
         nrelease,
         what,
         start,
         docs,
-        inserted: 0,
-        part_first: 0,
-        part_n: 0,
-        part_lo: ptr::null(),
-    });
+        0,
+        0,
+        0,
+        ptr::null(),
+    );
 }
 /* ---- Backoff helpers ---- */
 pub unsafe extern "C" fn sift_maint_kind_backoff_ms(meta: *const CMetaPageHead, p0: bool) -> i64 {

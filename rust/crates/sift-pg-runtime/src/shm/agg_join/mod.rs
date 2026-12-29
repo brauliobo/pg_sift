@@ -80,11 +80,8 @@ impl JoinHost for PgJoinHost {
     }
     #[inline]
     fn list_len(&self, list_ptr: u64) -> Result<usize, Self::Error> {
-        if list_ptr == 0 {
-            return Ok(0);
-        }
-        // SAFETY: `list_ptr` is a live PostgreSQL `List`.
-        Ok(unsafe { sift_pg_sys::pg_list_len(list_ptr as usize as *const _) })
+        // SAFETY: `list_ptr` is a live PostgreSQL `List` or 0.
+        Ok(unsafe { sift_pg_base::pg::list_len(list_ptr as usize as *const _) })
     }
     #[inline]
     fn list_ptrs(&self, list_ptr: u64) -> Result<sift_host::StackVec<u64, 16>, Self::Error> {
@@ -93,7 +90,7 @@ impl JoinHost for PgJoinHost {
         }
         // SAFETY: `list_ptr` is a live PostgreSQL pointer `List`.
         let slice = unsafe {
-            let len = sift_pg_sys::pg_list_len(list_ptr as usize as *const _);
+            let len = sift_pg_base::pg::list_len(list_ptr as usize as *const _);
             if len == 0 {
                 &[]
             } else {
@@ -105,20 +102,8 @@ impl JoinHost for PgJoinHost {
     }
     #[inline]
     fn list_oids(&self, list_ptr: u64) -> Result<Vec<u32>, Self::Error> {
-        if list_ptr == 0 {
-            return Ok(Vec::new());
-        }
-        // SAFETY: `list_ptr` is a live PostgreSQL OID/int `List`.
-        let len = unsafe { sift_pg_sys::pg_list_len(list_ptr as usize as *const _) };
-        let mut out = Vec::with_capacity(len);
-        for i in 0..len {
-            let v = unsafe {
-                sift_pg_sys::pg_list_nth_cell(list_ptr as usize as *const _, i)
-                    .map_or(0, |cell| sift_pg_sys::pg_cell_int(cell) as u32)
-            };
-            out.push(v);
-        }
-        Ok(out)
+        // SAFETY: `list_ptr` is a live PostgreSQL OID/int `List` or 0.
+        Ok(unsafe { sift_pg_base::pg::list_oids(list_ptr as usize as *const _) }.collect())
     }
     #[inline]
     fn pg_equal(&self, a: u64, b: u64) -> Result<bool, Self::Error> {

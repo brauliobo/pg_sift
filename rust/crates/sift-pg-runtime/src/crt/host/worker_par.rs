@@ -40,64 +40,42 @@ pub(crate) fn sift_r3_host_worker_max_procs() -> i32 {
 pub(crate) fn sift_r3_host_worker_bgw_type() -> *const c_char {
     unsafe { pg::sift_crt_pg_worker_type() }
 }
-pub(crate) struct SiftR3HostWorkerRegisterBgwArgs<'a0, 'a1> {
-    pub(crate) kind: i32,
-    pub(crate) job_name: *const c_char,
-    pub(crate) subject: *const c_char,
-    pub(crate) main_arg: usize,
-    pub(crate) slot: i32,
-    pub(crate) claim: u64,
-    pub(crate) out_ok: &'a0 mut bool,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn sift_r3_host_worker_register_bgw(
-    SiftR3HostWorkerRegisterBgwArgs {
-        kind,
-        job_name,
-        subject,
-        main_arg,
-        slot,
-        claim,
-        out_ok,
-        err,
-    }: SiftR3HostWorkerRegisterBgwArgs<'_, '_>,
+    kind: i32,
+    job_name: *const c_char,
+    subject: *const c_char,
+    main_arg: usize,
+    slot: i32,
+    claim: u64,
+    out_ok: &'_ mut bool,
+    err: &'_ mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_ok, |result| {
-            op_par::wrk_reg_bgw(crate::crt::host::leaf::op_par::WrkRegBgwArgs {
-                a_p0: job_name.cast_mut().cast(),
-                a_p1: subject.cast_mut().cast(),
-                a_u0: main_arg as u64,
-                a_u1: claim,
-                a_i0: i64::from(kind),
-                a_i1: i64::from(slot),
-                out_ret: result,
+            op_par::wrk_reg_bgw(
+                job_name.cast_mut().cast(),
+                subject.cast_mut().cast(),
+                main_arg as u64,
+                claim,
+                i64::from(kind),
+                i64::from(slot),
+                result,
                 err,
-            })
+            )
         })
     }
 }
-pub(crate) struct SiftR3HostWorkerLogRefusedArgs {
-    pub(crate) is_log: bool,
-    pub(crate) for_index: bool,
-    pub(crate) job_name: *const c_char,
-    pub(crate) subject: *const c_char,
-    pub(crate) max_w: i32,
-    pub(crate) running: i32,
-    pub(crate) max_p: i32,
-    pub(crate) hint: *const c_char,
-}
+
 pub(crate) unsafe fn sift_r3_host_worker_log_refused(
-    SiftR3HostWorkerLogRefusedArgs {
-        is_log,
-        for_index,
-        job_name,
-        subject,
-        max_w,
-        running,
-        max_p,
-        hint,
-    }: SiftR3HostWorkerLogRefusedArgs,
+    is_log: bool,
+    for_index: bool,
+    job_name: *const c_char,
+    subject: *const c_char,
+    max_w: i32,
+    running: i32,
+    max_p: i32,
+    hint: *const c_char,
 ) {
     if is_log {
         unsafe {
@@ -252,16 +230,16 @@ pub unsafe extern "C" fn sift_par_setup(
     unsafe {
         pg_global::call_out(false, |out, eb| {
             super::return_value(out, |result| {
-                op_par::par_setup(crate::crt::host::leaf::op_par::ParSetupArgs {
-                    a_p0: ldr,
-                    a_p1: worker.cast_mut().cast(),
-                    a_p2: snapshot.cast(),
-                    a_u0: shared_size as u64,
-                    a_u1: parts_size as u64,
-                    a_i0: i64::from(nworkers),
-                    out_ret: result,
-                    err: eb,
-                })
+                op_par::par_setup(
+                    ldr,
+                    worker.cast_mut().cast(),
+                    snapshot.cast(),
+                    shared_size as u64,
+                    parts_size as u64,
+                    i64::from(nworkers),
+                    result,
+                    eb,
+                )
             })
         })
     }

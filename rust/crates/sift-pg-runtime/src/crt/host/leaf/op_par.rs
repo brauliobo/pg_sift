@@ -44,27 +44,16 @@ struct CR3ParLeader {
 unsafe extern "C" fn plain_rel_inval(_arg: usize, _cacheid: i32, _hashvalue: u32) {
     crate::crt::dispatch::sift_dispatch_invalidate();
 }
-pub(crate) struct WrkRegBgwArgs<'a0, 'a1> {
-    pub(crate) a_p0: *mut u8,
-    pub(crate) a_p1: *mut u8,
-    pub(crate) a_u0: u64,
-    pub(crate) a_u1: u64,
-    pub(crate) a_i0: i64,
-    pub(crate) a_i1: i64,
-    pub(crate) out_ret: &'a0 mut u64,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn wrk_reg_bgw(
-    WrkRegBgwArgs {
-        a_p0,
-        a_p1,
-        a_u0,
-        a_u1,
-        a_i0,
-        a_i1,
-        out_ret,
-        err,
-    }: WrkRegBgwArgs<'_, '_>,
+    a_p0: *mut u8,
+    a_p1: *mut u8,
+    a_u0: u64,
+    a_u1: u64,
+    a_i0: i64,
+    a_i1: i64,
+    out_ret: &'_ mut u64,
+    err: &'_ mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         #[repr(C)]
@@ -135,27 +124,16 @@ pub(crate) unsafe fn par_enter(a_u0: u64, out_ret: &mut u64, err: &mut SiftErrBu
         SiftStatus::Ok
     }
 }
-pub(crate) struct ParSetupArgs<'a0> {
-    pub(crate) a_p0: *mut HostParallelLeader,
-    pub(crate) a_p1: *mut u8,
-    pub(crate) a_p2: *mut u8,
-    pub(crate) a_u0: u64,
-    pub(crate) a_u1: u64,
-    pub(crate) a_i0: i64,
-    pub(crate) out_ret: &'a0 mut u64,
-    pub(crate) err: *mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn par_setup(
-    ParSetupArgs {
-        a_p0,
-        a_p1,
-        a_p2,
-        a_u0,
-        a_u1,
-        a_i0,
-        out_ret,
-        err,
-    }: ParSetupArgs<'_>,
+    a_p0: *mut HostParallelLeader,
+    a_p1: *mut u8,
+    a_p2: *mut u8,
+    a_u0: u64,
+    a_u1: u64,
+    a_i0: i64,
+    out_ret: &'_ mut u64,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ldr = &mut *a_p0.cast::<CSiftParLeader>();

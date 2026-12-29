@@ -441,10 +441,8 @@ pub(crate) fn handle_er_ext(
                     root: a.cast(),
                     rcx: b.cast(),
                 };
-                let stripped = cb_mutate_strip_covered(
-                    (&raw mut acx).cast::<c_void>().cast(),
-                    tlist,
-                )? as usize as *mut u8;
+                let stripped =
+                    cb_mutate_strip_covered((&raw mut acx).cast(), tlist)? as usize as *mut u8;
                 out[0] = join_host::ext::planned_expr_may_raise(a.cast(), stripped.cast())?;
             }
         }
@@ -727,8 +725,7 @@ pub(crate) fn handle_seed_ext(
                             ok: true,
                         };
                         let cp = pg_copy_object(kexpr.cast())?;
-                        let sub =
-                            cb_mutate_subst_values((&raw mut sc).cast::<c_void>().cast(), cp)?;
+                        let sub = cb_mutate_subst_values((&raw mut sc).cast(), cp)?;
                         let mut ev = if sc.ok {
                             join_host::eval_const(a.cast(), sub)?
                         } else {

@@ -49,29 +49,18 @@ impl Default for CSiftMaintReq {
         Self { raw: [0; 104] }
     }
 }
-struct SetArgs {
-    db: u32,
-    rel: u32,
-    kind: i32,
-    tier: i32,
-    urgency: u32,
-    part_id: u64,
-    wake_backoff: bool,
-    not_before: i64,
-}
+
 impl CSiftMaintReq {
     fn set(
         &mut self,
-        SetArgs {
-            db,
-            rel,
-            kind,
-            tier,
-            urgency,
-            part_id,
-            wake_backoff,
-            not_before,
-        }: SetArgs,
+        db: u32,
+        rel: u32,
+        kind: i32,
+        tier: i32,
+        urgency: u32,
+        part_id: u64,
+        wake_backoff: bool,
+        not_before: i64,
     ) {
         self.raw[0..4].copy_from_slice(&db.to_ne_bytes());
         self.raw[4..8].copy_from_slice(&rel.to_ne_bytes());
@@ -256,16 +245,16 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 return Err(ct_err("invalid kind of maintenance", err));
             }
             let mut req = CSiftMaintReq::default();
-            req.set(SetArgs {
+            req.set(
                 db,
-                rel: fc_oid(fc.cast(), 0, err)?,
+                fc_oid(fc.cast(), 0, err)?,
                 kind,
-                tier: SIFT_MAINT_TIER_DEFAULT,
-                urgency: 0,
-                part_id: 0,
-                wake_backoff: kind == SIFT_MK_DERIVED_REFRESH as i32,
-                not_before: 0,
-            });
+                SIFT_MAINT_TIER_DEFAULT,
+                0,
+                0,
+                kind == SIFT_MK_DERIVED_REFRESH as i32,
+                0,
+            );
             let mut a = pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req));
             crate::crt::test::checked(unsafe { a.call(err) })?;
             let nm = unsafe { CStr::from_ptr(sift_maint_enq_name(a.i0 as u32)) }.to_string_lossy();
@@ -290,16 +279,16 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 0
             };
             let mut req = CSiftMaintReq::default();
-            req.set(SetArgs {
+            req.set(
                 db,
-                rel: fc_oid(fc.cast(), 0, err)?,
+                fc_oid(fc.cast(), 0, err)?,
                 kind,
-                tier: fc_i32(fc.cast(), 2, err)?,
-                urgency: fc_i32(fc.cast(), 3, err)?.max(0) as u32,
+                fc_i32(fc.cast(), 2, err)?,
+                fc_i32(fc.cast(), 3, err)?.max(0) as u32,
                 part_id,
-                wake_backoff: fc_bool(fc.cast(), 5, err)?,
+                fc_bool(fc.cast(), 5, err)?,
                 not_before,
-            });
+            );
             let mut a = pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req));
             crate::crt::test::checked(unsafe { a.call(err) })?;
             let nm = unsafe { CStr::from_ptr(sift_maint_enq_name(a.i0 as u32)) }.to_string_lossy();
@@ -321,16 +310,16 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 ));
             }
             let mut req = CSiftMaintReq::default();
-            req.set(SetArgs {
+            req.set(
                 db,
-                rel: fc_oid(fc.cast(), 0, err)?,
+                fc_oid(fc.cast(), 0, err)?,
                 kind,
-                tier: SIFT_MAINT_TIER_DEFAULT,
-                urgency: 0,
+                SIFT_MAINT_TIER_DEFAULT,
+                0,
                 part_id,
-                wake_backoff: false,
-                not_before: 0,
-            });
+                false,
+                0,
+            );
             let mut a = pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req));
             crate::crt::test::checked(unsafe { a.call(err) })?;
             let nm = unsafe { CStr::from_ptr(sift_maint_enq_name(a.i0 as u32)) }.to_string_lossy();
@@ -606,16 +595,16 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         45 => {
             let db = my_db_id(err)?;
             let mut req = CSiftMaintReq::default();
-            req.set(SetArgs {
+            req.set(
                 db,
-                rel: fc_oid(fc.cast(), 0, err)?,
-                kind: SIFT_MK_SLAB_FLUSH as i32,
-                tier: SIFT_TIER_P0,
-                urgency: 0,
-                part_id: 0,
-                wake_backoff: false,
-                not_before: 0,
-            });
+                fc_oid(fc.cast(), 0, err)?,
+                SIFT_MK_SLAB_FLUSH as i32,
+                SIFT_TIER_P0,
+                0,
+                0,
+                false,
+                0,
+            );
             let mut cl = [0u8; 192];
             let mut a = pg_leaf!(TestMaintenance; n1: 1, n0: 8, p1: ptr::from_mut(&mut req));
             crate::crt::test::checked(unsafe { a.call(err) })?;

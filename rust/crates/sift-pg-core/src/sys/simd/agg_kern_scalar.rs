@@ -1,7 +1,7 @@
 use super::agg_kern::{
-    MaskTailFinishArgs, SiftI128, SiftStrView, add_f64_canon, ak_nw, call_in_set, call_minmax,
-    call_sum_f64, call_sum_i64, cmp_op_of, hash_step, i128_of, mask_row_bit, mask_tail_finish,
-    op_holds, sift_i128_of, sv_eq, sv_hash, upd_minmax_f64,
+    SiftI128, SiftStrView, add_f64_canon, ak_nw, call_in_set, call_minmax, call_sum_f64,
+    call_sum_i64, cmp_op_of, hash_step, i128_of, mask_row_bit, mask_tail_finish, op_holds,
+    sift_i128_of, sv_eq, sv_hash, upd_minmax_f64,
 };
 use core::mem::MaybeUninit;
 use core::slice;
@@ -12,18 +12,7 @@ use sift_simd::agg::{
 };
 use sift_simd::bits::mask_to_sel16_scalar;
 pub(crate) unsafe extern "C" fn ak_mask_andn_del_sc(dst: *mut u64, del: *const u64, n: u16) -> u16 {
-    unsafe {
-        mask_tail_finish(MaskTailFinishArgs {
-            dst,
-            a: dst,
-            b: del,
-            c: core::ptr::null(),
-            w: 0,
-            n,
-            andn: true,
-            pc: 0,
-        })
-    }
+    unsafe { mask_tail_finish(dst, dst, del, core::ptr::null(), 0, n, true, 0) }
 }
 pub(crate) unsafe extern "C" fn ak_mask_and_sc(
     dst: *mut u64,
@@ -31,18 +20,7 @@ pub(crate) unsafe extern "C" fn ak_mask_and_sc(
     b: *const u64,
     n: u16,
 ) -> u16 {
-    unsafe {
-        mask_tail_finish(MaskTailFinishArgs {
-            dst,
-            a,
-            b,
-            c: core::ptr::null(),
-            w: 0,
-            n,
-            andn: false,
-            pc: 0,
-        })
-    }
+    unsafe { mask_tail_finish(dst, a, b, core::ptr::null(), 0, n, false, 0) }
 }
 pub(crate) unsafe extern "C" fn ak_mask_to_sel16_sc(
     sel: *mut u16,
@@ -68,18 +46,7 @@ pub(crate) unsafe extern "C" fn ak_key_present_apply_sc(
     negate: bool,
 ) -> u16 {
     let valid = if negate { doc_valid } else { core::ptr::null() };
-    unsafe {
-        mask_tail_finish(MaskTailFinishArgs {
-            dst,
-            a: dst,
-            b: kp,
-            c: valid,
-            w: 0,
-            n,
-            andn: negate,
-            pc: 0,
-        })
-    }
+    unsafe { mask_tail_finish(dst, dst, kp, valid, 0, n, negate, 0) }
 }
 pub(crate) unsafe extern "C" fn ak_cmp_i32_sc(
     out: *mut u64,

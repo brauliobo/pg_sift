@@ -534,27 +534,16 @@ pub(crate) unsafe fn qual_copy_opexpr(
         SiftStatus::Ok
     }
 }
-pub(crate) struct QualDeconstructArrArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) a_p0: *mut u8,
-    pub(crate) a_u0: u64,
-    pub(crate) a_u1: u64,
-    pub(crate) a_i0: i64,
-    pub(crate) out_i0: &'a0 mut i64,
-    pub(crate) out_p0: &'a1 mut *mut u8,
-    pub(crate) out_p1: &'a2 mut *mut u8,
-    pub(crate) err: &'a3 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn qual_deconstruct_arr(
-    QualDeconstructArrArgs {
-        a_p0,
-        a_u0,
-        a_u1,
-        a_i0,
-        out_i0,
-        out_p0,
-        out_p1,
-        err,
-    }: QualDeconstructArrArgs<'_, '_, '_, '_>,
+    a_p0: *mut u8,
+    a_u0: u64,
+    a_u1: u64,
+    a_i0: i64,
+    out_i0: &'_ mut i64,
+    out_p0: &'_ mut *mut u8,
+    out_p1: &'_ mut *mut u8,
+    err: &'_ mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_p0 = a_p0;

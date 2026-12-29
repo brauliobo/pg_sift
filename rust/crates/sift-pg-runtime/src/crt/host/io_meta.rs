@@ -169,10 +169,7 @@ struct CSnapInfoOut {
     hwm: u32,
     next_gen: u64,
 }
-pub(crate) struct SiftR3HostVerifySnapInfoArgs<'a0, 'a1> {
-    pub(crate) out_next_gen: &'a0 mut u64,
-    pub(crate) out_hwm: &'a1 mut u32,
-}
+
 pub(crate) unsafe fn sift_r3_host_verify_snap_info(
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     out_segs: &mut *const CSegEntry,
@@ -180,10 +177,8 @@ pub(crate) unsafe fn sift_r3_host_verify_snap_info(
     out_chain: &mut *const u32,
     out_nchain: &mut i32,
     out_version: &mut u32,
-    SiftR3HostVerifySnapInfoArgs {
-        out_next_gen,
-        out_hwm,
-    }: SiftR3HostVerifySnapInfoArgs<'_, '_>,
+    out_next_gen: &'_ mut u64,
+    out_hwm: &'_ mut u32,
 ) {
     let mut info = CSnapInfoOut {
         segs: ptr::null(),
@@ -250,27 +245,16 @@ pub(crate) unsafe fn sift_r3_host_verify_rel_nblocks(
 pub(crate) unsafe fn sift_r3_host_verify_gate19(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::sift_crt_pg_gate_verify(err) }
 }
-pub(crate) struct SiftR3HostVerifyCallVisitArgs {
-    pub(crate) visit: CExtentVisitFn,
-    pub(crate) arg: *mut u8,
-    pub(crate) what: *const c_char,
-    pub(crate) gen_id: u64,
-    pub(crate) start: u32,
-    pub(crate) n: u64,
-    pub(crate) pending: bool,
-    pub(crate) err: *mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn sift_r3_host_verify_call_visit(
-    SiftR3HostVerifyCallVisitArgs {
-        visit,
-        arg,
-        what,
-        gen_id,
-        start,
-        n,
-        pending,
-        err,
-    }: SiftR3HostVerifyCallVisitArgs,
+    visit: CExtentVisitFn,
+    arg: *mut u8,
+    what: *const c_char,
+    gen_id: u64,
+    start: u32,
+    n: u64,
+    pending: bool,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg::sift_crt_pg_visit_extent(

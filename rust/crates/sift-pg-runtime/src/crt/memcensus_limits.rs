@@ -53,29 +53,17 @@ const MUST_BE_POSITIVE: [&str; 37] = [
     "shred_groups",
     "drop_events",
 ];
-pub(crate) struct SiftRsR3LimitsParseArgs {
-    pub(crate) newval: *const c_char,
-    pub(crate) rows: *const CLimitRow,
-    pub(crate) defaults: *const i64,
-    pub(crate) count: usize,
-    pub(crate) ov: *mut i64,
-    pub(crate) err_msg: *mut c_char,
-    pub(crate) err_msg_cap: usize,
-    pub(crate) err_hint: *mut c_char,
-    pub(crate) err_hint_cap: usize,
-}
+
 pub(crate) unsafe fn sift_rs_r3_limits_parse(
-    SiftRsR3LimitsParseArgs {
-        newval,
-        rows,
-        defaults,
-        count,
-        ov,
-        err_msg,
-        err_msg_cap,
-        err_hint,
-        err_hint_cap,
-    }: SiftRsR3LimitsParseArgs,
+    newval: *const c_char,
+    rows: *const CLimitRow,
+    defaults: *const i64,
+    count: usize,
+    ov: *mut i64,
+    err_msg: *mut c_char,
+    err_msg_cap: usize,
+    err_hint: *mut c_char,
+    err_hint_cap: usize,
 ) -> bool {
     unsafe {
         for i in 0..count {

@@ -209,7 +209,7 @@ pub(crate) fn prog_am_op(i0: i64) -> *mut u8 {
         } else {
             c"sift".as_ptr()
         };
-        s.cast_mut().cast::<c_void>().cast()
+        s.cast_mut().cast()
     }
 }
 pub(crate) fn prog_res_phase(i0: i64) -> u64 {
@@ -450,7 +450,7 @@ pub(crate) unsafe fn page_set_used(p0: *const u8, i0: i64) -> u64 {
     }
 }
 pub(crate) unsafe fn page_data_ptr(p0: *const u8) -> *mut u8 {
-    unsafe { p0.cast::<u8>().add(24).cast_mut().cast::<c_void>().cast() }
+    unsafe { p0.cast::<u8>().add(24).cast_mut().cast() }
 }
 pub(crate) unsafe fn wt_bm25_f21(p0: *const sift_abi::HostWriteTarget) -> u64 {
     unsafe {

@@ -365,7 +365,7 @@ pub(crate) fn shm_ledger_get() -> *mut u8 {
                 ADMIT_LEDGER.with(|c| c.set(type_align(128, raw.cast()).cast()));
             }
         }
-        ADMIT_LEDGER.with(Cell::get).cast::<c_void>().cast()
+        ADMIT_LEDGER.with(Cell::get).cast()
     }
 }
 pub(crate) fn shm_epoch_attach() -> u64 {
@@ -650,7 +650,7 @@ pub(crate) unsafe fn shm_ret_ovf_attach(p0: *const u8, i0: i64) -> *mut u8 {
         let loc_ptr = RET_OVF_LOC.with(|c| c.get());
         let pair = [ctrl, ptr::null_mut()];
         if queries::shm_dhash_attach(loc_ptr.cast(), pair.as_ptr().cast(), i0) != 0 {
-            loc_ptr.cast::<c_void>().cast()
+            loc_ptr.cast()
         } else {
             core::ptr::null_mut::<c_void>().cast()
         }
@@ -691,7 +691,7 @@ pub(crate) unsafe fn shm_lease_slot_at(p0: *const u8, i0: i64) -> *mut u8 {
         } else {
             base.add(l.lease_extra_off + (idx - SIFT_LEASE_SLOTS) * l.lease_slot_sz)
         };
-        sp.cast::<c_void>().cast()
+        sp.cast()
     }
 }
 pub(crate) unsafe fn shm_lease_slot_v(p0: *const u8, p1: *const u8) -> u64 {

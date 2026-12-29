@@ -417,27 +417,15 @@ thread_local! {
 pub extern "C" fn sift_maint_test_candidates() -> u64 {
     PICK_CANDIDATES.get()
 }
-pub(crate) struct SlotFreeArgs<'a0, 'a1, 'a2> {
-    pub(crate) v: &'a0 CMaintShmemView,
-    pub(crate) slots: &'a1 [CMaintSlot],
-    pub(crate) claims: &'a2 [u32],
-    pub(crate) mask: u32,
-    pub(crate) idx: usize,
-    pub(crate) db: u32,
-    pub(crate) allow_cold: bool,
-    pub(crate) now: i64,
-}
 pub(crate) fn slot_free(
-    SlotFreeArgs {
-        v,
-        slots,
-        claims,
-        mask,
-        idx,
-        db,
-        allow_cold,
-        now,
-    }: SlotFreeArgs<'_, '_, '_>,
+    v: &CMaintShmemView,
+    slots: &[CMaintSlot],
+    claims: &[u32],
+    mask: u32,
+    idx: usize,
+    db: u32,
+    allow_cold: bool,
+    now: i64,
 ) -> bool {
     #[cfg(feature = "testing")]
     PICK_CANDIDATES.set(PICK_CANDIDATES.get() + 1);
@@ -479,16 +467,16 @@ impl PickCtx<'_> {
         } else {
             self.db
         };
-        if !(slot_free(SlotFreeArgs {
-            v: self.v,
-            slots: self.slots,
-            claims: self.claims,
-            mask: self.mask,
-            idx: i,
-            db: target_db,
+        if !slot_free(
+            self.v,
+            self.slots,
+            self.claims,
+            self.mask,
+            i,
+            target_db,
             allow_cold,
-            now: self.ready_by,
-        })) {
+            self.ready_by,
+        ) {
             return false;
         }
         if s.tier > PacerTier::P1 as u8

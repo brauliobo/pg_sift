@@ -246,7 +246,7 @@ fn emit_reading(
             }
             if s.state == PROGRESS_WAITING {
                 let wait_p = if s.wait_event != 0 {
-                    super::pg_syms::pgstat_get_wait_event((i64::from(s.wait_event)) as u32)
+                    super::pg_syms::pgstat_get_wait_event(s.wait_event)
                         .cast_mut()
                         .cast::<c_void>()
                         .cast::<c_char>()

@@ -347,29 +347,16 @@ pub(crate) unsafe fn dsm_host_map_entry(
     SiftStatus::Ok
 }
 
-pub(crate) struct DsmHostCreateEntryArgs<'a0, 'a1> {
-    pub(crate) e: *mut DsmDirEnt,
-    pub(crate) name: *const c_char,
-    pub(crate) size: usize,
-    pub(crate) init: SiftDsmInitFn,
-    pub(crate) out_seg: *mut *mut DsmSegment,
-    pub(crate) why_out: *mut c_char,
-    pub(crate) why_cap: usize,
-    pub(crate) shortage_out: &'a0 mut bool,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
 pub(crate) unsafe fn dsm_host_create_entry(
-    DsmHostCreateEntryArgs {
-        e,
-        name,
-        size,
-        init,
-        out_seg,
-        why_out,
-        why_cap,
-        shortage_out,
-        err,
-    }: DsmHostCreateEntryArgs<'_, '_>,
+    e: *mut DsmDirEnt,
+    name: *const c_char,
+    size: usize,
+    init: SiftDsmInitFn,
+    out_seg: *mut *mut DsmSegment,
+    why_out: *mut c_char,
+    why_cap: usize,
+    shortage_out: &'_ mut bool,
+    err: &'_ mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out_seg = ptr::null_mut() };
     *shortage_out = false;
@@ -555,37 +542,21 @@ unsafe extern "C" fn dsm_attach_subxact_cb(arg: *mut c_void) {
         unsafe { core_ereport(PG_ERROR, ERRCODE_CONFIG_LIMIT_EXCEEDED, &m, h, None) };
     }
 }
-pub(crate) struct DsmHostRunAttachSubxactArgs<'a0, 'a1, 'a2> {
-    pub(crate) name: *const c_char,
-    pub(crate) size: usize,
-    pub(crate) init: SiftDsmInitFn,
-    pub(crate) what: *const c_char,
-    pub(crate) test_fail: bool,
-    pub(crate) _first_size: bool,
-    pub(crate) out_ptr: &'a0 mut *mut c_void,
-    pub(crate) failed_out: &'a1 mut bool,
-    pub(crate) msg_out: *mut c_char,
-    pub(crate) msg_cap: usize,
-    pub(crate) hint_out: *mut c_char,
-    pub(crate) hint_cap: usize,
-    pub(crate) err: &'a2 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn dsm_host_run_attach_subxact(
-    DsmHostRunAttachSubxactArgs {
-        name,
-        size,
-        init,
-        what,
-        test_fail,
-        _first_size,
-        out_ptr,
-        failed_out,
-        msg_out,
-        msg_cap,
-        hint_out,
-        hint_cap,
-        err,
-    }: DsmHostRunAttachSubxactArgs<'_, '_, '_>,
+    name: *const c_char,
+    size: usize,
+    init: SiftDsmInitFn,
+    what: *const c_char,
+    test_fail: bool,
+    _first_size: bool,
+    out_ptr: &'_ mut *mut c_void,
+    failed_out: &'_ mut bool,
+    msg_out: *mut c_char,
+    msg_cap: usize,
+    hint_out: *mut c_char,
+    hint_cap: usize,
+    err: &'_ mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {

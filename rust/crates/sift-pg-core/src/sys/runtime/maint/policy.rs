@@ -160,8 +160,7 @@ pub fn sift_rs_standby_evaluate(
     standby_conflicts: bool,
     out: &mut CStandbyResult,
 ) {
-    let raw: &[CWalSenderSample] = { samples };
-    let converted: Vec<WalSenderSample> = raw
+    let converted: Vec<WalSenderSample> = samples
         .iter()
         .map(|s| WalSenderSample {
             pid: s.pid,

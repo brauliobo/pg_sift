@@ -31,3 +31,93 @@ pub const SIFT_SCOPE_MAX: usize = 4;
 pub const SIFT_SCOPE_JOURNALS: usize = 3;
 /// Number of sampled units for planner zone estimation (`SIFT_COL_ZONE_SAMPLE`).
 pub const SIFT_COL_ZONE_SAMPLE: usize = 2048;
+
+/// Format major family identifier, extensible to F3+ without retiring F1.
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub enum ColFormatKind {
+    F1,
+    F2,
+    Future(u8),
+}
+
+impl ColFormatKind {
+    #[inline]
+    pub const fn from_major(major: u8) -> Option<Self> {
+        match major {
+            0 => None,
+            1 => Some(Self::F1),
+            2 => Some(Self::F2),
+            other => Some(Self::Future(other)),
+        }
+    }
+
+    #[inline]
+    pub const fn major(self) -> u8 {
+        match self {
+            Self::F1 => 1,
+            Self::F2 => 2,
+            Self::Future(v) => v,
+        }
+    }
+
+    #[inline]
+    pub const fn is_f1(self) -> bool {
+        matches!(self, Self::F1)
+    }
+
+    #[inline]
+    pub const fn is_f2(self) -> bool {
+        matches!(self, Self::F2)
+    }
+
+    #[inline]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::F1 => "f1",
+            Self::F2 => "f2",
+            Self::Future(_) => "custom",
+        }
+    }
+}
+
+/// Static capability descriptor for a columnar storage format.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct FormatCapabilities {
+    pub max_cols: usize,
+    pub max_unit_rows: usize,
+    pub supports_scopes: bool,
+    pub supports_delta_drain: bool,
+    pub supports_column_projections: bool,
+}
+
+pub const F1_CAPABILITIES: FormatCapabilities = FormatCapabilities {
+    max_cols: SIFT_COL_MAX_COLS,
+    max_unit_rows: SIFT_COL_UNIT_MAX_ROWS,
+    supports_scopes: true,
+    supports_delta_drain: true,
+    supports_column_projections: true,
+};
+
+pub const F2_CAPABILITIES: FormatCapabilities = FormatCapabilities {
+    max_cols: SIFT_COL_MAX_COLS,
+    max_unit_rows: SIFT_COL_UNIT_MAX_ROWS,
+    supports_scopes: true,
+    supports_delta_drain: true,
+    supports_column_projections: true,
+};
+
+/// Format-agnostic metadata contract implemented by F1, F2, and future F3+ storage engines.
+pub trait ColumnFormat {
+    const KIND: ColFormatKind;
+    const CAPABILITIES: FormatCapabilities;
+
+    #[inline]
+    fn format_kind(&self) -> ColFormatKind {
+        Self::KIND
+    }
+
+    #[inline]
+    fn capabilities(&self) -> FormatCapabilities {
+        Self::CAPABILITIES
+    }
+}

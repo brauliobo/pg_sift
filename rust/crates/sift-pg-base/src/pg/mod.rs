@@ -6,12 +6,22 @@ pub mod float4;
 pub mod frame;
 mod leaf;
 #[cfg(feature = "host-pg")]
+pub mod list;
+#[cfg(feature = "host-pg")]
 pub mod mcxt;
+#[cfg(feature = "host-pg")]
+pub mod rel;
 #[cfg(feature = "host-pg")]
 pub mod server;
 pub use error::{check_interrupts, err_from_buf, pg_try};
 #[cfg(feature = "host-pg")]
-pub use mcxt::{PgMcxtGuard, mcxt_current, mcxt_switch};
+pub use list::{
+    PgListIter, PgListOidIter, list_iter, list_len, list_nth, list_nth_int, list_nth_oid, list_oids,
+};
+#[cfg(feature = "host-pg")]
+pub use mcxt::{PgMcxtGuard, PgMemCtx, mcxt_current, mcxt_switch};
+#[cfg(feature = "host-pg")]
+pub use rel::{PgRel, PgRelKind};
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn pg_special_vars() -> (u32, u32, u32) {

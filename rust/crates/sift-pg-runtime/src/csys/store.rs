@@ -3,7 +3,6 @@ pub(crate) use crate::crt::host::store::{
     sift_store_host_call_owns_rel, sift_store_host_catalog_am, sift_store_host_mcxt_alloc,
     sift_store_host_raise_invariant, sift_store_host_raise_no_owner, sift_store_host_relid_relam,
 };
-use crate::try_status;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -265,17 +264,15 @@ pub extern "C" fn sift_store_ops_at(i: c_int) -> *const CStoreOps {
 pub(crate) unsafe fn sift_rs_store_ops_for_oid(
     relid: u32,
     is_table: bool,
-    out_ops: *mut *const CStoreOps,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*const CStoreOps, SiftStatus> {
     unsafe {
-        *out_ops = ptr::null();
         if relid == 0 {
-            return SiftStatus::Ok;
+            return Ok(ptr::null());
         }
         let relam = sift_store_host_relid_relam(relid);
         if !sift_store_ops_may_own(relam, is_table) {
-            return SiftStatus::Ok;
+            return Ok(ptr::null());
         }
         let (snapshot, len) = STORE_OPS.with(|cell| {
             let reg = cell.borrow();
@@ -286,29 +283,26 @@ pub(crate) unsafe fn sift_rs_store_ops_for_oid(
                 continue;
             };
             let mut owned = false;
-            try_status!(sift_store_host_call_owns_rel(
-                owns_fn, relid, is_table, &mut owned, err
-            ));
+            sift_store_host_call_owns_rel(owns_fn, relid, is_table, &mut owned, err)
+                .into_result()?;
             if owned {
-                *out_ops = p;
-                return SiftStatus::Ok;
+                return Ok(p);
             }
         }
-        SiftStatus::Ok
+        Ok(ptr::null())
     }
 }
 pub(crate) unsafe fn sift_rs_store_ops_require(
     relid: u32,
     is_table: bool,
-    out_ops: *mut *const CStoreOps,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*const CStoreOps, SiftStatus> {
     unsafe {
-        try_status!(sift_rs_store_ops_for_oid(relid, is_table, out_ops, err));
-        if (*out_ops).is_null() {
-            return sift_store_host_raise_no_owner(relid, err);
+        let ops = sift_rs_store_ops_for_oid(relid, is_table, err)?;
+        if ops.is_null() {
+            return Err(sift_store_host_raise_no_owner(relid, err));
         }
-        SiftStatus::Ok
+        Ok(ops)
     }
 }
 #[inline]

@@ -6,8 +6,7 @@ use crate::abi::consts::SIFT_SEG_VALRUN;
 use crate::abi::consts::{FIRST_DATA_BLKNO, SIFT_LANES, SIFT_PT_SEGHEADER, SIFT_PT_WBUFDATA};
 pub(crate) use crate::crt::host::cache_prog::sift_r3_host_pfree;
 pub(crate) use crate::crt::host::io_meta::{
-    SiftR3HostVerifyCallVisitArgs, SiftR3HostVerifySnapInfoArgs, sift_r3_host_bms_add,
-    sift_r3_host_bms_next, sift_r3_host_palloc, sift_r3_host_repalloc,
+    sift_r3_host_bms_add, sift_r3_host_bms_next, sift_r3_host_palloc, sift_r3_host_repalloc,
     sift_r3_host_store_removable, sift_r3_host_verify_call_visit, sift_r3_host_verify_dir_free,
     sift_r3_host_verify_dir_read, sift_r3_host_verify_freelist_walk, sift_r3_host_verify_gate19,
     sift_r3_host_verify_hwm, sift_r3_host_verify_page_in_flight,
@@ -125,16 +124,14 @@ fn mark(
         m.set.insert_range(start, n);
         if let Some(vfn) = m.visit {
             st_try!(sift_r3_host_verify_call_visit(
-                SiftR3HostVerifyCallVisitArgs {
-                    visit: Some(vfn),
-                    arg: m.visit_arg.cast(),
-                    what: what_c.as_ptr().cast::<c_char>(),
-                    gen_id,
-                    start,
-                    n,
-                    pending: m.pending,
-                    err: m.err
-                }
+                Some(vfn),
+                m.visit_arg.cast(),
+                what_c.as_ptr().cast::<c_char>(),
+                gen_id,
+                start,
+                n,
+                m.pending,
+                m.err
             ));
         }
         SiftStatus::Ok
@@ -229,7 +226,7 @@ fn mark_immutable(m: &mut BlockMap, s: &CSegEntry) -> SiftStatus {
             );
         }
         if !ext.is_null() {
-            sift_r3_host_pfree(ext.cast::<c_void>().cast());
+            sift_r3_host_pfree(ext.cast());
         }
         res
     }
@@ -428,10 +425,8 @@ pub unsafe fn sift_rs_r3_store_segment_blocks_since(
             &mut c_p,
             &mut c_n,
             &mut ver,
-            SiftR3HostVerifySnapInfoArgs {
-                out_next_gen: &mut ng,
-                out_hwm: &mut shwm,
-            },
+            &mut ng,
+            &mut shwm,
         );
         sift_r3_host_verify_snap_info(
             snap,
@@ -440,10 +435,8 @@ pub unsafe fn sift_rs_r3_store_segment_blocks_since(
             &mut c_p,
             &mut c_n,
             &mut ver,
-            SiftR3HostVerifySnapInfoArgs {
-                out_next_gen: &mut ng,
-                out_hwm: &mut shwm,
-            },
+            &mut ng,
+            &mut shwm,
         );
         let mut listed = HashSet::with_capacity(b_n.max(0) as usize);
         for i in 0..(b_n.max(0) as usize) {
@@ -568,10 +561,8 @@ unsafe fn read_verify_snap_info_full(
             &mut c_p,
             &mut c_n,
             &mut ver,
-            SiftR3HostVerifySnapInfoArgs {
-                out_next_gen: &mut next_gen,
-                out_hwm: &mut hwm,
-            },
+            &mut next_gen,
+            &mut hwm,
         );
     }
     (segs, nsegs, c_p, c_n, ver, next_gen, hwm)

@@ -65,8 +65,8 @@ pub unsafe fn sift_rs_r3_cache_create_context(
     out_cx: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let root = sift_pg_base::try_status!(value, root_context(err));
+    let res: Result<*mut HostMemCtx, SiftStatus> = (|| unsafe {
+        let root = root_context(err)?;
         let root_slot = CACHE.with(|cell| {
             let mut s = cell.borrow_mut();
             let slot = &raw mut s.inline_containers[0];
@@ -76,16 +76,12 @@ pub unsafe fn sift_rs_r3_cache_create_context(
                 None
             }
         });
-        if let Some(slot) = root_slot
-            && let Err(st) = cache_sync_container(slot, err)
-        {
-            return st;
+        if let Some(slot) = root_slot {
+            cache_sync_container(slot, err)?;
         }
         let mut cx = core::ptr::null_mut();
-        crate::try_status!(sift_r3_host_cache_create_child(root, name, &mut cx, err));
-        if let Err(st) = register_container(cx, err) {
-            return st;
-        }
+        sift_r3_host_cache_create_child(root, name, &mut cx, err).into_result()?;
+        register_container(cx, err)?;
         CACHE.with(|cell| {
             let mut s = cell.borrow_mut();
             let slot = &raw mut s.inline_containers[0];
@@ -93,8 +89,14 @@ pub unsafe fn sift_rs_r3_cache_create_context(
                 (*slot).last_head = cx;
             }
         });
-        *out_cx = cx;
-        SiftStatus::Ok
+        Ok(cx)
+    })();
+    match res {
+        Ok(cx) => {
+            unsafe { *out_cx = cx };
+            SiftStatus::Ok
+        }
+        Err(st) => st,
     }
 }
 pub unsafe fn sift_rs_r3_cache_adopt_in(

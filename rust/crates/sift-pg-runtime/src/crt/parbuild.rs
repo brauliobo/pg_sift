@@ -148,7 +148,9 @@ pub(crate) unsafe fn sift_rs_r3_par_barrier_await(
         }
         sift_r3_host_par_cv_cancel();
         sift_progress_wait(0);
-        sift_pg_base::try_status!(st);
+        if st != SiftStatus::Ok {
+            return st;
+        }
         if is_aborted(&*(m)) {
             return raise_abort(m, err);
         }
@@ -166,7 +168,9 @@ pub(crate) unsafe fn sift_rs_r3_par_barrier_arrive(
             sift_progress_wait(wait_event);
             let st = sift_r3_host_par_barrier_arrive_wait((*m).b.cast(), wait_event, err);
             sift_progress_wait(0);
-            sift_pg_base::try_status!(st);
+            if st != SiftStatus::Ok {
+                return st;
+            }
         }
         *out_ok = !is_aborted(&*(m));
     }

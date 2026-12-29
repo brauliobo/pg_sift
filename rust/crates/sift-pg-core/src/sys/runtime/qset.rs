@@ -158,11 +158,10 @@ pub fn sift_rs_qset_mirror_count() -> i32 {
 }
 /// Replace backend-local mirror snapshot with `rel[0..n]` at generation `generation`.
 pub fn sift_rs_qset_mirror_replace(generation: u64, rel: &[RelFileLocator]) {
-    let items: &[RelFileLocator] = { rel };
     QSET_MIRROR.with(|cell| {
         let mut mirror = cell.borrow_mut();
         mirror.members.clear();
-        mirror.members.extend(items.iter().copied());
+        mirror.members.extend(rel.iter().copied());
         mirror.generation = generation;
     });
 }

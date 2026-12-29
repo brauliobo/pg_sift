@@ -85,7 +85,7 @@ fn fold_row(tmpl: &SubstCx, expr: u64) -> Result<*mut u8, SiftError> {
         row: tmpl.row,
         ok: true,
     };
-    let sub = cb_mutate_subst_vars((&raw mut cx).cast::<c_void>().cast(), expr)?;
+    let sub = cb_mutate_subst_vars((&raw mut cx).cast(), expr)?;
     if !cx.ok || sub == 0 || join_host::has_vars(sub)? != 0 || join_host::volatile(sub)? != 0 {
         return Ok(ptr::null_mut());
     }

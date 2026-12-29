@@ -170,7 +170,7 @@ pub fn child_resno(tlist: u64, v: u64) -> Result<i32, SiftError> {
         &HOST,
         tlist,
         u64::from(varno) as u32,
-        (i64::from(varattno) as u64) as i32,
+        i32::from(varattno),
     )? as u64 as i32)
 }
 pub fn target_has(target: u64, v: u64) -> Result<bool, SiftError> {
@@ -180,7 +180,7 @@ pub fn target_has(target: u64, v: u64) -> Result<bool, SiftError> {
         &HOST,
         exprs,
         u64::from(varno) as u32,
-        (i64::from(varattno) as u64) as i32,
+        i32::from(varattno),
     )
 }
 pub fn batch_path_rows(path: u64) -> Result<f64, SiftError> {
@@ -294,7 +294,8 @@ fn par_paths(o: *mut u8) -> Result<u64, SiftError> {
         Ok(0)
     }
 }
-struct EmptyReadsCallArgs {
+
+fn empty_reads_call(
     root: *mut u8,
     paths: u64,
     partial: u64,
@@ -303,18 +304,6 @@ struct EmptyReadsCallArgs {
     for_probe: bool,
     key_raises: bool,
     want_none: bool,
-}
-fn empty_reads_call(
-    EmptyReadsCallArgs {
-        root,
-        paths,
-        partial,
-        fact,
-        elem_rels,
-        for_probe,
-        key_raises,
-        want_none,
-    }: EmptyReadsCallArgs,
 ) -> Result<(u32, u64), SiftError> {
     let fl = u64::from(for_probe) | (u64::from(key_raises) << 1) | (u64::from(want_none) << 2);
     let ov = {
@@ -342,16 +331,7 @@ pub(crate) fn join_empty_reads_dims(
 ) -> Result<(u32, u64), SiftError> {
     let own = empty_reads::own_paths(&HOST, u64_pm(root), o)?;
     let par = par_paths(o as usize as *mut u8)?;
-    empty_reads_call(EmptyReadsCallArgs {
-        root,
-        paths: own,
-        partial: par,
-        fact,
-        elem_rels,
-        for_probe: false,
-        key_raises: false,
-        want_none: true,
-    })
+    empty_reads_call(root, own, par, fact, elem_rels, false, false, true)
 }
 pub(crate) fn join_empty_reads_paths_dims(
     root: *mut u8,
@@ -365,16 +345,7 @@ pub(crate) fn join_empty_reads_paths_dims(
     } else {
         ptr::null_mut::<c_void>().cast()
     };
-    empty_reads_call(EmptyReadsCallArgs {
-        root,
-        paths: ps,
-        partial: u64_pm(par_l),
-        fact,
-        elem_rels,
-        for_probe: false,
-        key_raises: false,
-        want_none: true,
-    })
+    empty_reads_call(root, ps, u64_pm(par_l), fact, elem_rels, false, false, true)
 }
 pub(crate) fn join_probe_empty_reads(
     root: *mut u8,
@@ -385,17 +356,7 @@ pub(crate) fn join_probe_empty_reads(
 ) -> Result<u32, SiftError> {
     let own = empty_reads::own_paths(&HOST, u64_pm(root), o)?;
     let par = par_paths(o as usize as *mut u8)?;
-    Ok(empty_reads_call(EmptyReadsCallArgs {
-        root,
-        paths: own,
-        partial: par,
-        fact,
-        elem_rels,
-        for_probe: true,
-        key_raises,
-        want_none: false,
-    })?
-    .0)
+    Ok(empty_reads_call(root, own, par, fact, elem_rels, true, key_raises, false)?.0)
 }
 pub(crate) fn join_first_quals(root: *mut u8, fact: *mut u8) -> Result<u64, SiftError> {
     let bri = join_host::structs::relation(fact.cast())?[2] as usize as *mut u8;
@@ -464,8 +425,7 @@ pub unsafe extern "C" fn sift_agg_join_key_op(
     let ri: *const u8 = ri.cast();
     pg_call_ret(ptr::null(), || {
         let ov = {
-            let (op, ns) =
-                common::join_key_op(&HOST, u64_p(ri), (u64::from(!null_safe.is_null())) != 0)?;
+            let (op, ns) = common::join_key_op(&HOST, u64_p(ri), !null_safe.is_null())?;
             [op, u64::from(ns)]
         };
         if !null_safe.is_null() {

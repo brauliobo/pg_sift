@@ -194,7 +194,7 @@ pub(crate) unsafe fn sift_retired_pool_put(
                 };
                 if sift_shm_dhash_mutate(
                     ovf_loc,
-                    loc.cast::<c_void>().cast(),
+                    loc.cast(),
                     retired_hash64(&l),
                     true,
                     Some(retired_ovf_put_cb),
@@ -236,7 +236,7 @@ pub(crate) unsafe fn sift_retired_pool_take(
         let mut ovf: CRetiredOverflowVal = FromZeros::new_zeroed();
         if !sift_shm_dhash_take(
             ovf_loc,
-            loc.cast::<c_void>().cast(),
+            loc.cast(),
             retired_hash64(&l),
             (&raw mut ovf).cast::<c_void>(),
         ) {
@@ -293,8 +293,7 @@ pub(crate) unsafe fn sift_retired_pool_forget(pools: *mut c_void, loc: *const Re
         let _ = take_inline_retired(pools, &v, loc, l, None);
         if (*v.overflow_count).load(Ordering::Relaxed) > 0 {
             let ovf_loc = sift_shm_host_retired_ovf_attach(pools.cast(), false);
-            if !ovf_loc.is_null()
-                && sift_shm_dhash_delete(ovf_loc, loc.cast::<c_void>().cast(), retired_hash64(&l))
+            if !ovf_loc.is_null() && sift_shm_dhash_delete(ovf_loc, loc.cast(), retired_hash64(&l))
             {
                 (*v.overflow_count).fetch_sub(1, Ordering::Relaxed);
             }

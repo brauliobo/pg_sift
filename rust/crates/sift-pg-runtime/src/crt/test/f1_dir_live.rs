@@ -260,16 +260,16 @@ pub(crate) fn run_test_ambuild(
         entries.resize(n, CSiftSegEntry::default());
         for i in 0..n {
             let v = bs.vals[i];
-            write_test_segment_rs(WriteTestSegmentRsArgs {
+            write_test_segment_rs(
                 wt,
-                generation: (i + 1) as u64,
-                payload: i64::from(v).unsigned_abs(),
-                seed: if v < 0 { 0 } else { v as u64 + 1 },
-                piece: 0,
-                align: 0,
-                entry: &mut entries[i],
-                err: eb,
-            })?;
+                (i + 1) as u64,
+                i64::from(v).unsigned_abs(),
+                if v < 0 { 0 } else { v as u64 + 1 },
+                0,
+                0,
+                &mut entries[i],
+                eb,
+            )?;
         }
         Ok(())
     })?;

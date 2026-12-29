@@ -199,7 +199,7 @@ pub(crate) fn pair_expr(p: *mut u8, e: *mut u8) -> Result<u64, SiftError> {
     } else {
         e.cast()
     };
-    let out = cb_mutate_pair_var((&raw mut ctx).cast::<c_void>().cast(), u64_p(start))?;
+    let out = cb_mutate_pair_var((&raw mut ctx).cast(), u64_p(start))?;
     Ok(if ctx.ok { out } else { 0 })
 }
 pub(crate) fn handle_pairs_ext(
@@ -493,7 +493,8 @@ pub(crate) fn handle_pairs_ext(
         Ok(out)
     }
 }
-struct MakeJoinPathArgs {
+
+fn make_join_path(
     joinrel: *mut u8,
     op: *mut u8,
     ip: u64,
@@ -510,26 +511,6 @@ struct MakeJoinPathArgs {
     rows: f64,
     parallel_aware: bool,
     parallel_workers: i32,
-}
-fn make_join_path(
-    MakeJoinPathArgs {
-        joinrel,
-        op,
-        ip,
-        jtype,
-        jointype,
-        restrictlist,
-        nequi,
-        vec_child,
-        okeys,
-        ikeys,
-        resid,
-        post,
-        build_bytes,
-        rows,
-        parallel_aware,
-        parallel_workers,
-    }: MakeJoinPathArgs,
 ) -> Result<*mut u8, SiftError> {
     let gucs = pg_cost_gucs()?;
     let hmem = join_host::ext::budgets(0)?[0];
@@ -757,24 +738,24 @@ pub(crate) fn handle_jp_ext(
                 }
             };
             let jt_raw = c & 0xff;
-            let cp = make_join_path(MakeJoinPathArgs {
-                joinrel: b as usize as *mut u8,
-                op: op_p,
-                ip: ip_p,
-                jtype: in_u64[2] as u32,
-                jointype: jt_raw,
-                restrictlist: in_u64[3],
-                nequi: in_u64[9] as i32,
-                vec_child: (c & (1 << 8)) != 0,
-                okeys: dup(in_u64[4])?,
-                ikeys: dup(in_u64[5])?,
-                resid: dup(in_u64[6])?,
-                post: dup(in_u64[7])?,
-                build_bytes: bb,
+            let cp = make_join_path(
+                b as usize as *mut u8,
+                op_p,
+                ip_p,
+                in_u64[2] as u32,
+                jt_raw,
+                in_u64[3],
+                in_u64[9] as i32,
+                (c & (1 << 8)) != 0,
+                dup(in_u64[4])?,
+                dup(in_u64[5])?,
+                dup(in_u64[6])?,
+                dup(in_u64[7])?,
+                bb,
                 rows,
-                parallel_aware: is_par,
-                parallel_workers: in_i32[0],
-            })?;
+                is_par,
+                in_i32[0],
+            )?;
             join_host::prepare_expression(
                 (b as usize as *mut u8).cast(),
                 cp.cast(),
