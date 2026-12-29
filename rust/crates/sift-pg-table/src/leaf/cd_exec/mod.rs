@@ -4,7 +4,7 @@ mod ops;
 mod stage;
 use crate::cd::api::sift_cddir_chain_entries_cov;
 use crate::cd::api_io::{
-    CSiftColDeltaDiskReader, SiftColDeltaMapcacheGetArgs, sift_col_delta_head_mask,
+    CSiftColDeltaDiskReader, MapcacheGetReq, sift_col_delta_head_mask,
     sift_col_delta_load_map_pruned, sift_col_delta_mapcache_get,
 };
 use crate::cd::bridge::sift_rs_stage_plan_record_flags;
@@ -16,9 +16,9 @@ use crate::cd::dir_cov_pg::{
 };
 use crate::cd::epq::CSiftColDeltaLast;
 use crate::cd::exec::{
-    SiftRsCdiAdmitPlanArgs, SiftRsCdpVisitPageArgs, SiftRsDecodeHeadMaskPageArgs,
-    sift_rs_cdi_admit_plan, sift_rs_cdp_visit_page, sift_rs_decode_head_mask_page,
-    sift_rs_decode_head_page_stamp, sift_rs_point_tail_cache_hit, sift_rs_time_col_flags_for_att,
+    CdiAdmitPlanInput, sift_rs_cdi_admit_plan, sift_rs_cdp_visit_page,
+    sift_rs_decode_head_mask_page, sift_rs_decode_head_page_stamp, sift_rs_point_tail_cache_hit,
+    sift_rs_time_col_flags_for_att,
 };
 use crate::cd::io::CHeadMaskInfo;
 use crate::cd::point::{CPointTailView, CSiftColDeltaTarget};
@@ -223,31 +223,14 @@ pub fn cdp_inc_v2_neg() {
         },
     );
 }
-#[derive(Debug)]
-pub struct CdpReadDataTryArgs<'a0, 'a1, 'a2> {
-    pub rel: *mut HostRel,
-    pub pid: u32,
-    pub ver: u64,
-    pub blk: u32,
-    pub depth: u32,
-    pub pg: *mut c_char,
-    pub gen_out: &'a0 mut u64,
-    pub prev_out: &'a1 mut u32,
-    pub left_out: &'a2 mut u32,
-}
 pub unsafe fn cdp_read_data_try(
-    CdpReadDataTryArgs {
-        rel,
-        pid,
-        ver,
-        blk,
-        depth,
-        pg,
-        gen_out,
-        prev_out,
-        left_out,
-    }: CdpReadDataTryArgs<'_, '_, '_>,
-) -> Result<(), sift_host::SiftError> {
+    rel: *mut HostRel,
+    pid: u32,
+    ver: u64,
+    blk: u32,
+    depth: u32,
+    pg: *mut c_char,
+) -> Result<(u64, u32, u32), sift_host::SiftError> {
     unsafe {
         let mut d = CSiftColDeltaDiskReader {
             rel,
@@ -277,10 +260,7 @@ pub unsafe fn cdp_read_data_try(
             ..Default::default()
         };
         cd_op(7, &mut oio)?;
-        *gen_out = oio.u0;
-        *prev_out = h_prev;
-        *left_out = u32::from(h_cp - 1);
-        Ok(())
+        Ok((oio.u0, h_prev, u32::from(h_cp - 1)))
     }
 }
 unsafe fn cdp_vis_try_cb(
@@ -292,16 +272,15 @@ unsafe fn cdp_vis_try_cb(
 ) -> SiftStatus {
     let ops = unsafe { &*ops_p.cast::<CSiftColDeltaOps>() };
     unsafe {
-        crate::leaf::cd_cb_bool_try(crate::leaf::CdCbBoolTryArgs {
-            a: 1,
-            fn_ptr: (ops.visible as *mut u8).cast(),
-            ctx: ops.ctx,
-            cp0: ptr::null(),
-            b: x,
-            c: cid,
-            out: vis_out,
-            err: &mut *err,
-        })
+        crate::leaf::cd_cb_bool_try(
+            1,
+            ((ops.visible as *mut u8).cast(), ops.ctx),
+            ptr::null(),
+            x,
+            cid,
+            vis_out,
+            &mut *err,
+        )
     }
 }
 unsafe fn cdp_collect_try_cb(
@@ -337,16 +316,16 @@ pub unsafe fn cdp_visit_page_try(
     );
     let st = unsafe {
         crate::guard::run_ffi(err, || {
-            sift_rs_cdp_visit_page(SiftRsCdpVisitPageArgs {
+            stats = sift_rs_cdp_visit_page(
                 pg,
                 rev,
                 t,
                 ops,
-                col: col.cast(),
-                vis_try: cdp_vis_try_cb,
-                collect_try: cdp_collect_try_cb,
-                stats_out: &mut stats,
-            })
+                col.cast(),
+                cdp_vis_try_cb,
+                cdp_collect_try_cb,
+            )?;
+            Ok(())
         })
     };
     crate::leaf::cd_visit_n(15, u64::from(stats.records));
@@ -420,29 +399,19 @@ pub unsafe fn cdp_tv_info(tv_p: *const CSiftPartTailView, out: &mut CPointTailVi
         };
     }
 }
-#[derive(Debug)]
-pub struct CdpLoadDirEntriesTryArgs<'a0, 'a1, 'a2, 'a3> {
-    pub rel: *mut HostRel,
-    pub pid: u32,
-    pub ver: u64,
-    pub a: *const CSiftColDeltaAnchor,
-    pub e: &'a0 mut *mut CSiftColDeltaDirEntry,
-    pub c: &'a1 mut *mut CSiftCdCoverage,
-    pub nc: &'a2 mut u32,
-    pub comp: &'a3 mut bool,
+#[derive(Copy, Clone, Debug)]
+pub struct CdpDirEntries {
+    pub entries: *mut CSiftColDeltaDirEntry,
+    pub cov: *mut CSiftCdCoverage,
+    pub ncov: u32,
+    pub cov_complete: bool,
 }
 pub unsafe fn cdp_load_dir_entries_try(
-    CdpLoadDirEntriesTryArgs {
-        rel,
-        pid,
-        ver,
-        a,
-        e,
-        c,
-        nc,
-        comp,
-    }: CdpLoadDirEntriesTryArgs<'_, '_, '_, '_>,
-) -> Result<(), sift_host::SiftError> {
+    rel: *mut HostRel,
+    pid: u32,
+    ver: u64,
+    a: *const CSiftColDeltaAnchor,
+) -> Result<CdpDirEntries, sift_host::SiftError> {
     unsafe {
         let mut d = CSiftColDeltaDiskReader {
             rel,
@@ -451,10 +420,18 @@ pub unsafe fn cdp_load_dir_entries_try(
             head_mask: ptr::null_mut(),
         };
         let r = sift_col_delta_disk_reader(&mut d);
+        let (mut e, mut c, mut nc, mut comp) = (ptr::null_mut(), ptr::null_mut(), 0u32, false);
         let (mut db, mut nd) = (ptr::null_mut(), 0i32);
-        let why = sift_cddir_chain_entries_cov(a, &r, e, c, nc, comp, &mut db, &mut nd);
+        let why = sift_cddir_chain_entries_cov(
+            a, &r, &mut e, &mut c, &mut nc, &mut comp, &mut db, &mut nd,
+        );
         sift_f2_cddir_handle_error(rel, a.cast(), pid, ver, db, why);
-        Ok(())
+        Ok(CdpDirEntries {
+            entries: e,
+            cov: c,
+            ncov: nc,
+            cov_complete: comp,
+        })
     }
 }
 /* ---- 2. Scan cache / attach (`cd_scan.rs`) ---- */
@@ -526,33 +503,21 @@ pub unsafe fn cds_vis_info(vis_p: *mut CSiftTblVis, st: &mut c_int, ser: &mut bo
         *ser = v.serializable;
     }
 }
-#[derive(Debug)]
-pub struct CdsEntryPinInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub e_p: *const CSiftPartitionEntry,
-    pub pin_p: *const CSiftF2PartPin,
-    pub tv_p: *const CSiftPartTailView,
-    pub pid: &'a0 mut u64,
-    pub ef: &'a1 mut u32,
-    pub pg: &'a2 mut u64,
-    pub ng: &'a3 mut u32,
-    pub thc: &'a4 mut bool,
-    pub tcc: &'a5 mut bool,
-    pub g: u32,
+#[derive(Copy, Clone, Debug)]
+pub struct CdsEntryPinInfo {
+    pub part_id: u64,
+    pub entry_flags: u32,
+    pub part_gen: u64,
+    pub ngranules: u32,
+    pub tv_has_cd: bool,
+    pub tv_cov_clean: bool,
 }
 pub unsafe fn cds_entry_pin_info(
-    CdsEntryPinInfoArgs {
-        e_p,
-        pin_p,
-        tv_p,
-        pid,
-        ef,
-        pg,
-        ng,
-        thc,
-        tcc,
-        g,
-    }: CdsEntryPinInfoArgs<'_, '_, '_, '_, '_, '_>,
-) {
+    e_p: *const CSiftPartitionEntry,
+    pin_p: *const CSiftF2PartPin,
+    tv_p: *const CSiftPartTailView,
+    g: u32,
+) -> CdsEntryPinInfo {
     unsafe {
         let e = &*e_p.cast::<CSiftPartitionEntry>();
         let (pgen, pgrans) = if !pin_p.is_null() {
@@ -583,11 +548,13 @@ pub unsafe fn cds_entry_pin_info(
         } else {
             (false, false)
         };
-        *pid = e.part_id;
-        *ef = e.flags;
-        *pg = pgen;
-        *ng = pgrans;
-        *thc = has_cd;
-        *tcc = cov_clean;
+        CdsEntryPinInfo {
+            part_id: e.part_id,
+            entry_flags: e.flags,
+            part_gen: pgen,
+            ngranules: pgrans,
+            tv_has_cd: has_cd,
+            tv_cov_clean: cov_clean,
+        }
     }
 }

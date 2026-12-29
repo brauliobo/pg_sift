@@ -263,29 +263,16 @@ fn encode_compact_group_chunk(
     true
 }
 
-#[derive(Debug)]
-pub struct CompactSmallerArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub body: &'a0 mut Vec<u8>,
-    pub d: &'a1 mut SiftCGOrdDirC,
-    pub e: Option<&'a2 [OrdEnt]>,
-    pub kv: &'a3 [i64],
-    pub av: &'a4 [i64],
-    pub dense: bool,
-    pub force: bool,
-    pub pol: CcPolicy,
-}
 pub fn compact_smaller(
-    CompactSmallerArgs {
-        body,
-        d,
-        e,
-        kv,
-        av,
-        dense,
-        force,
-        pol,
-    }: CompactSmallerArgs<'_, '_, '_, '_, '_>,
+    body: &mut Vec<u8>,
+    d: &mut SiftCGOrdDirC,
+    e: Option<&[OrdEnt]>,
+    kv: &[i64],
+    av: &[i64],
+    flags: (bool, bool),
+    pol: CcPolicy,
 ) -> bool {
+    let (dense, force) = flags;
     let mut cb = Vec::new();
     let mut wb = Vec::new();
     let mut cd = *d;

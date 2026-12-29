@@ -9,7 +9,6 @@ use sift_abi::pg::{
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::kll_wire::{sift_kll_sec_build, sift_kll_sec_check, sift_kll_sec_find};
 use sift_pg_core::{c::sift_host_alloc, c::sift_host_free};
@@ -72,17 +71,12 @@ unsafe fn sift_r3_kll_granule_read_col(
     is_f8: bool,
     values: *mut c_void,
     isnull: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         if is_f8 {
-            crate::guard::run_ffi(err, || {
-                crate::host::f2_part::sift_rs_granule_f8(v, col, values.cast(), isnull)
-            })
+            crate::host::f2_part::sift_rs_granule_f8(v, col, values.cast(), isnull)
         } else {
-            crate::guard::run_ffi(err, || {
-                crate::host::f2_part::sift_rs_granule_ints(v, col, values.cast(), isnull)
-            })
+            crate::host::f2_part::sift_rs_granule_ints(v, col, values.cast(), isnull)
         }
     }
 }
@@ -110,26 +104,21 @@ unsafe fn sift_r3_kll_part_has_section(part: *const sift_abi::handles::SiftPart)
 unsafe fn sift_r3_kll_part_read_section(
     rel: *mut HostRel,
     part: *const CSiftPart,
-    data_out: &mut *mut u8,
-    len_out: &mut u64,
-    part_gen_out: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*mut u8, u64, u64), SiftError> {
     unsafe {
-        *data_out = ptr::null_mut();
-        *len_out = 0;
-        *part_gen_out = (*part.cast::<crate::host::types::CSiftPart>()).hdr.part_gen;
-        let mut out_ptr = ptr::null_mut();
-        let st = crate::host::f2_part::sift_r3_part_read_section(
-            rel,
-            part.cast(),
-            0x020C,
-            len_out,
-            &mut out_ptr,
-            err,
-        );
-        *data_out = out_ptr.cast();
-        st
+        let part_gen = (*part.cast::<crate::host::types::CSiftPart>()).hdr.part_gen;
+        let (len, out_ptr) =
+            sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(len_out, ptr_out), err| {
+                crate::host::f2_part::sift_r3_part_read_section(
+                    rel,
+                    part.cast(),
+                    0x020C,
+                    len_out,
+                    ptr_out,
+                    err,
+                )
+            })?;
+        Ok((out_ptr.cast(), len, part_gen))
     }
 }
 use crate::host::f2_store::{
@@ -376,13 +365,13 @@ pub unsafe fn sift_rs_f2_kll_add_granule(
             } else {
                 *scales.add(col)
             };
-            host_result!(sift_r3_kll_granule_read_col(
+            sift_r3_kll_granule_read_col(
                 v,
                 col as i32,
                 kind as u32 == SIFT_CELL_F8,
                 values.as_mut_ptr().cast(),
-                isnull.as_mut_ptr()
-            ))?;
+                isnull.as_mut_ptr(),
+            )?;
             let cin = CSiftColInPrefix {
                 kind,
                 i: values.as_ptr().cast::<i64>(),
@@ -449,12 +438,7 @@ pub unsafe fn kll_load_impl(
             return Ok(false);
         }
         let mut eb = SiftErrBuf::default();
-        let (data, len, part_gen) = sift_pg_base::guard::host_out(
-            (ptr::null_mut(), 0u64, 0u64),
-            |(data, len, part_gen), eb| {
-                sift_r3_kll_part_read_section(rel, part.cast(), data, len, part_gen, eb)
-            },
-        )?;
+        let (data, len, part_gen) = sift_r3_kll_part_read_section(rel, part.cast())?;
         (*out).data = data;
         (*out).len = len as u32;
         if len > u64::from(u32::MAX) || !sift_kll_sec_check(data, len as u32) {

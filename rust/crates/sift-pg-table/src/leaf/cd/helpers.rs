@@ -1,6 +1,4 @@
-use crate::cd::api::{
-    SiftCddirCovPageAppendArgs, sift_cddir_cov_page_append, sift_cddir_cov_page_init,
-};
+use crate::cd::api::{sift_cddir_cov_page_append, sift_cddir_cov_page_init};
 use crate::cd::bridge::sift_rs_cddir_apply_tail_anchor;
 use crate::cd::compact::CSiftColDeltaBatch;
 use crate::cd::dir_cov_pg::{
@@ -22,7 +20,7 @@ use crate::host::{sift_f2_key_set, sift_f2_time_window};
 use crate::leaf::cd_disk::cd_anchor_sane;
 use crate::leaf::cd_fold::cd_invariant_fail;
 use crate::leaf::lock::sift_rowlock_txn_cx;
-use crate::leaf::scan_prune::{SiftRsF2PruneNewArgs, sift_rs_f2_prune_new};
+use crate::leaf::scan_prune::sift_rs_f2_prune_new;
 use crate::leaf::{CSiftF2PgIo, cd_op};
 use crate::lock::touched::{
     CTouchedHostOps, sift_rs_touched_cx_gone, sift_rs_touched_set_host_ops,
@@ -211,16 +209,16 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
             *dpage.add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() = nh.prefix as u32;
         }
         if v2 {
-            sift_cddir_cov_page_append(SiftCddirCovPageAppendArgs {
-                page: dpage.cast(),
-                ents,
-                n: c_int::from(rec.nentries),
-                cov,
-                ncov,
-                ep: rec.prev_total_delta_pages,
-                lo: CFullTransactionId { value: rec.min_xid },
-                hi: CFullTransactionId { value: rec.max_xid },
-            });
+            sift_cddir_cov_page_append(
+                dpage.cast(),
+                sift_pg_base::guard::opt_slice(ents, usize::from(rec.nentries)),
+                sift_pg_base::guard::opt_slice(cov, ncov as usize),
+                rec.prev_total_delta_pages,
+                (
+                    CFullTransactionId { value: rec.min_xid },
+                    CFullTransactionId { value: rec.max_xid },
+                ),
+            );
         } else {
             sift_cddir_page_append_batch(
                 dpage.cast(),
@@ -274,16 +272,14 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
             );
         }
         let _ = sift_f2_time_window(ptr::from_ref(&f).cast(), preds.cast(), npreds, &mut tw);
-        sift_rs_f2_prune_new(SiftRsF2PruneNewArgs {
-            preds,
-            psets: psets.cast(),
-            npreds,
-            att_bloom: bloom,
-            f: ptr::from_ref(&f).cast(),
-            keys: ptr::from_ref(&keys).cast(),
-            tw: ptr::from_ref(&tw).cast(),
-            plan: ptr::from_ref(&plan),
-        })
+        sift_rs_f2_prune_new(
+            (preds, psets.cast(), npreds),
+            bloom,
+            ptr::from_ref(&f).cast(),
+            ptr::from_ref(&keys).cast(),
+            ptr::from_ref(&tw).cast(),
+            ptr::from_ref(&plan),
+        )
     }
 }
 #[unsafe(no_mangle)]

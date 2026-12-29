@@ -323,7 +323,7 @@ pub unsafe fn sl_gbuf_tid_pin_gran(
     }
 }
 #[derive(Debug)]
-pub struct SlStoreSourceTryArgs {
+pub struct SlStoreSourceReq {
     pub s: *mut c_void,
     pub rel: *mut sift_abi::HostRel,
     pub store: *mut types::CSiftF2Store,
@@ -340,7 +340,7 @@ pub struct SlStoreSourceTryArgs {
     pub fr: *mut *mut c_void,
 }
 pub unsafe fn sl_store_source_try(
-    SlStoreSourceTryArgs {
+    SlStoreSourceReq {
         s,
         rel,
         store,
@@ -355,7 +355,7 @@ pub unsafe fn sl_store_source_try(
         gm,
         rcx,
         fr,
-    }: SlStoreSourceTryArgs,
+    }: SlStoreSourceReq,
 ) -> Result<(), sift_host::SiftError> {
     c_op(
         28,
@@ -497,17 +497,21 @@ fn try_store_delta_point(
         ))?;
         if ok {
             let pm = sift_col_delta_scan_part_map(f.delta.cast());
-            sift_rs_f2_slot_store(SiftRsF2SlotStoreArgs {
-                slot: sl,
-                rel,
-                store,
-                gb: loc.gb,
-                row: loc.row,
-                map: pm,
-                gm,
-                rowcx: cur_cx,
-                frames: ptr::null_mut(),
-            })?;
+            sift_rs_f2_slot_store(
+                SlotStoreTarget {
+                    slot: sl,
+                    rel,
+                    store,
+                    rowcx: cur_cx,
+                },
+                SlotDeltaCtx {
+                    gb: loc.gb,
+                    map: pm,
+                    gm,
+                },
+                loc.row,
+                ptr::null_mut(),
+            )?;
         }
         Ok(ok)
     }

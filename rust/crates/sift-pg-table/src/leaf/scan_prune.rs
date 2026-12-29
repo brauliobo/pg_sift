@@ -75,29 +75,15 @@ unsafe extern "C" fn prune_drop_cb(arg: *mut c_void) {
         unsafe { drop(Box::from_raw(arg.cast::<PruneStateRs>())) };
     }
 }
-#[derive(Debug)]
-pub struct SiftRsF2PruneNewArgs {
-    pub preds: *const c_void,
-    pub psets: *mut c_void,
-    pub npreds: c_int,
-    pub att_bloom: u64,
-    pub f: *const CSiftF2Rel,
-    pub keys: *const CF2KeySet,
-    pub tw: *const CF2TimeWin,
-    pub plan: *const CSiftKeyPlan,
-}
 pub unsafe fn sift_rs_f2_prune_new(
-    SiftRsF2PruneNewArgs {
-        preds,
-        psets,
-        npreds,
-        att_bloom,
-        f,
-        keys,
-        tw,
-        plan,
-    }: SiftRsF2PruneNewArgs,
+    preds: (*const c_void, *mut c_void, c_int),
+    att_bloom: u64,
+    f: *const CSiftF2Rel,
+    keys: *const CF2KeySet,
+    tw: *const CF2TimeWin,
+    plan: *const CSiftKeyPlan,
 ) -> *mut c_void {
+    let (preds, psets, npreds) = preds;
     unsafe {
         let mut st = Box::new(PruneStateRs {
             preds,
@@ -167,29 +153,15 @@ pub(crate) unsafe fn pr_slab(p_raw: *const PruneStateRs, tv: *const c_void) -> b
     let sig = unsafe { sift_f2_spec_key_sig(ptr::from_ref(&p.f.spec)) };
     !unsafe { sift_f2_l0_bounds_wanted(tv.cast(), ks, ptr::from_ref(&p.tw), sig) }
 }
-#[derive(Debug)]
-pub(crate) struct PrSpansTryArgs<'a0> {
-    pub(crate) p_raw: *const PruneStateRs,
-    pub(crate) rel: *mut HostRel,
-    pub(crate) st: *mut crate::types::CSiftF2Store,
-    pub(crate) e_raw: *const CSiftPartitionEntry,
-    pub(crate) hc: bool,
-    pub(crate) d_raw: *const CSiftPartDesc,
-    pub(crate) sp_raw: *mut CSiftF2Spans,
-    pub(crate) o: &'a0 mut c_int,
-}
 pub(crate) unsafe fn pr_spans_try(
-    PrSpansTryArgs {
-        p_raw,
-        rel,
-        st,
-        e_raw,
-        hc,
-        d_raw,
-        sp_raw,
-        o,
-    }: PrSpansTryArgs<'_>,
-) -> Result<(), sift_host::SiftError> {
+    p_raw: *const PruneStateRs,
+    rel: *mut HostRel,
+    st: *mut crate::types::CSiftF2Store,
+    e_raw: *const CSiftPartitionEntry,
+    hc: bool,
+    d_raw: *const CSiftPartDesc,
+    sp_raw: *mut CSiftF2Spans,
+) -> Result<c_int, sift_host::SiftError> {
     let d = unsafe { &*d_raw };
     let e = unsafe { &*e_raw };
     let pr = !p_raw.is_null() && pr_kp(unsafe { &*p_raw }, hc, d);
@@ -219,14 +191,13 @@ pub(crate) unsafe fn pr_spans_try(
         unsafe { sift_f2_pin_unhold(held.cast()) };
     }
     if ns >= 0 {
-        *o = ns;
+        Ok(ns)
     } else {
         let sp = unsafe { &mut *sp_raw };
         sp.items = sp.local.as_mut_ptr();
         sp.local[0] = [0, ng];
-        *o = c_int::from(ng > 0);
+        Ok(c_int::from(ng > 0))
     }
-    Ok(())
 }
 pub unsafe fn pr_granule_try(
     p_raw: *const c_void,

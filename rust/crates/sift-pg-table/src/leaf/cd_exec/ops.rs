@@ -1,7 +1,7 @@
 use crate::common::CScopeDecl;
 use crate::leaf::cd_exec::*;
 use sift_pg_base::zero::FromZeros;
-use sift_table_f2::col_delta::page::PointTailCacheHitArgs;
+use sift_table_f2::col_delta::page::PointTailKey;
 pub unsafe fn cds_map_key_now_try(
     rel: *mut sift_abi::HostRel,
     vis_p: *mut u8,
@@ -125,7 +125,7 @@ pub unsafe fn cds_map_key_now_try(
     }
 }
 #[derive(Debug)]
-pub struct CdsLoadMapTryArgs<'a0, 'a1, 'a2, 'a3> {
+pub struct CdsLoadMapReq<'a0, 'a1, 'a2, 'a3> {
     pub rel: *mut sift_abi::HostRel,
     pub cx: *mut sift_abi::HostMemCtx,
     pub vis: *mut u8,
@@ -144,7 +144,7 @@ pub struct CdsLoadMapTryArgs<'a0, 'a1, 'a2, 'a3> {
     pub fc: &'a3 mut bool,
 }
 pub unsafe fn cds_load_map_try(
-    CdsLoadMapTryArgs {
+    CdsLoadMapReq {
         rel,
         cx,
         vis,
@@ -161,12 +161,12 @@ pub unsafe fn cds_load_map_try(
         mb,
         set,
         fc,
-    }: CdsLoadMapTryArgs<'_, '_, '_, '_>,
+    }: CdsLoadMapReq<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut loaded = ptr::null_mut();
         let mut settled = false;
-        let hit = sift_col_delta_mapcache_get(SiftColDeltaMapcacheGetArgs {
+        let hit = sift_col_delta_mapcache_get(MapcacheGetReq {
             r: rel.cast(),
             e: e.cast(),
             vt: tv.cast(),
@@ -258,7 +258,7 @@ unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
         } else {
             let p_ncols = *map.byte_add(4).cast::<c_int>();
             if phys < p_ncols {
-                let lop = { *map.byte_add(8).cast::<*const i16>() };
+                let lop = *map.byte_add(8).cast::<*const i16>();
                 c_int::from(*lop.add(phys as usize))
             } else {
                 -1
@@ -269,7 +269,7 @@ unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
         }
         let lfu = leaf as usize;
         if !map.is_null() {
-            let pk = { *map.byte_add(40).cast::<*const u8>() };
+            let pk = *map.byte_add(40).cast::<*const u8>();
             if c_int::from(*pk.add(lfu)) != *store.kinds.add(lfu) {
                 return;
             }
@@ -307,37 +307,20 @@ pub unsafe fn cds_attach_gb_try(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct CdsPointReadTryArgs<'a0, 'a1> {
-    pub rel: *mut sift_abi::HostRel,
-    pub vis_p: *mut u8,
-    pub tail_p: *mut u8,
-    pub entry_p: *const u8,
-    pub gb_p: *const u8,
-    pub ver: u64,
-    pub ds: *mut u8,
-    pub mo: &'a0 mut *const u8,
-    pub cur: &'a1 mut bool,
-}
 pub unsafe fn cds_point_read_try(
-    CdsPointReadTryArgs {
-        rel,
-        vis_p,
-        tail_p,
-        entry_p,
-        gb_p,
-        ver,
-        ds,
-        mo,
-        cur,
-    }: CdsPointReadTryArgs<'_, '_>,
-) -> Result<(), sift_host::SiftError> {
+    rel: *mut sift_abi::HostRel,
+    vis_p: *mut u8,
+    tail_p: *mut u8,
+    entry_p: *const u8,
+    gb_p: *const u8,
+    ver: u64,
+    ds: *mut u8,
+) -> Result<(*const u8, bool), sift_host::SiftError> {
     unsafe {
-        *mo = ptr::null();
-        *cur = true;
+        let mut mo: *const u8 = ptr::null();
         let gb = &*gb_p.cast::<CSiftF2GranuleBuf>();
         if gb.pin.is_null() || (*gb.pin).part_gen == 0 {
-            return Ok(());
+            return Ok((ptr::null(), true));
         }
         let pgen = (*gb.pin).part_gen;
         sift_f2_pg_gate(SIFT_F2_GATE_CD_FETCH);
@@ -369,19 +352,23 @@ pub unsafe fn cds_point_read_try(
         let tail = &mut *tail_p.cast::<CPointTailHolder>();
         let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         let c;
-        if sift_rs_point_tail_cache_hit(PointTailCacheHitArgs {
+        if sift_rs_point_tail_cache_hit(
             cacheable,
-            cached_ver: tail.ver,
-            cached_gen: tail.gen_id,
-            cached_part_id: tail.part_id,
-            cached_appends: tail.appends,
-            cached_tail_blk: tail.view.tail_blk,
-            ver,
-            gen_id: now.manifest_gen,
-            part_id: now.part_id,
-            appends: app,
-            tail_blk: partentry_disk_tail_blk(&now),
-        }) {
+            PointTailKey {
+                ver: tail.ver,
+                gen_id: tail.gen_id,
+                part_id: tail.part_id,
+                appends: tail.appends,
+                tail_blk: tail.view.tail_blk,
+            },
+            PointTailKey {
+                ver,
+                gen_id: now.manifest_gen,
+                part_id: now.part_id,
+                appends: app,
+                tail_blk: partentry_disk_tail_blk(&now),
+            },
+        ) {
             tv = tail.view;
             c = true;
         } else {
@@ -410,11 +397,10 @@ pub unsafe fn cds_point_read_try(
                 gb.granule_id,
                 ptr::from_ref(&tv).cast(),
                 0,
-                &mut *(&raw mut *mo).cast(),
+                &mut *(&raw mut mo).cast(),
             )?;
         }
-        *cur = c;
-        Ok(())
+        Ok((mo, c))
     }
 }
 pub unsafe fn sift_col_delta_writers_of(

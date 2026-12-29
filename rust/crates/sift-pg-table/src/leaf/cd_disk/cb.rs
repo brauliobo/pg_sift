@@ -48,16 +48,14 @@ unsafe extern "C" fn disk_dir_promote_cb(ctx: *mut c_void, dh: u32, np: c_int) -
             let r = sift_col_delta_disk_reader(&mut dr);
             let mut lo = CFullTransactionId { value: 0 };
             let mut hi = CFullTransactionId { value: 0 };
-            let why = sift_cddir_cov_promote_entries(SiftCddirCovPromoteEntriesArgs {
-                h: dh,
-                n: np,
-                r: &r,
-                e: ent.as_mut_ptr(),
-                c: &mut cov,
-                nc: &mut ncov,
-                lo: &mut lo,
-                hi: &mut hi,
-            });
+            let why = sift_cddir_cov_promote_entries(
+                dh,
+                np,
+                &r,
+                ent.as_mut_ptr(),
+                (&mut cov, &mut ncov),
+                (&mut lo, &mut hi),
+            );
             if !why.is_null() {
                 let ws = core::ffi::CStr::from_ptr(why).to_string_lossy();
                 return Err(cd_corrupt_err(rel, &format!("{ws} (partition {pid}).")));
@@ -65,7 +63,7 @@ unsafe extern "C" fn disk_dir_promote_cb(ctx: *mut c_void, dh: u32, np: c_int) -
             let blk = sift_fsm_alloc_meta_page(rel);
             let gen_id = sift_manifest_new_gen(rel, 1);
             let v2 = sift_rs_cddir_promote_fits_v2(np, ncov);
-            fmt_dir_pg_gen(FmtDirPgGenArgs {
+            fmt_dir_pg_gen(DirPageGenSpec {
                 rel,
                 blk,
                 gen_id,
@@ -115,7 +113,7 @@ unsafe extern "C" fn disk_dir_add_cb(
                 &mut sift_pg_base::req!(CSiftF2PgIo; a: 11, p1: d.new_pages.as_mut_ptr().cast()),
             )?;
             d.tail_committed = false;
-            sift_rs_disk_dir_add(SiftRsDiskDirAddArgs {
+            sift_rs_disk_dir_add(DiskDirAddReq {
                 ctx: ptr::from_mut(&mut dc).cast(),
                 rel,
                 op_fn: dd_op_rs,

@@ -205,9 +205,8 @@ pub unsafe fn sift_rs_f2_vac_plan_chunks(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsF2SnapKeyCheckArgs {
-    pub fetch_ptr: *const c_void,
+#[derive(Copy, Clone, Debug)]
+pub struct F2SnapKeyInput {
     pub has_vis: bool,
     pub snap_type: c_int,
     pub snap_any: c_int,
@@ -225,9 +224,8 @@ pub struct SiftRsF2SnapKeyCheckArgs {
     pub xip: *const u32,
     pub subxip: *const u32,
 }
-pub unsafe fn sift_rs_f2_snap_key_check(
-    SiftRsF2SnapKeyCheckArgs {
-        fetch_ptr,
+pub unsafe fn sift_rs_f2_snap_key_check(fetch_ptr: *const c_void, inp: F2SnapKeyInput) -> bool {
+    let F2SnapKeyInput {
         has_vis,
         snap_type,
         snap_any,
@@ -244,8 +242,7 @@ pub unsafe fn sift_rs_f2_snap_key_check(
         subid,
         xip,
         subxip,
-    }: SiftRsF2SnapKeyCheckArgs,
-) -> bool {
+    } = inp;
     let mvcc = snap_type == snap_mvcc;
     let mut xids = Vec::new();
     if mvcc {
@@ -314,29 +311,16 @@ pub fn sift_rs_f2_analyze_blk_range(
     *hi_out = hi;
     lo < hi
 }
-#[derive(Debug)]
-pub struct SiftRsF2PageFilterRowsArgs {
-    pub tids: *const u64,
-    pub nrows: u16,
-    pub tids_sorted: bool,
-    pub vb: u32,
-    pub offs: *const u16,
-    pub no: c_int,
-    pub rows_out: *mut u16,
-    pub offs_out: *mut u16,
-}
 pub unsafe fn sift_rs_f2_page_filter_rows(
-    SiftRsF2PageFilterRowsArgs {
-        tids,
-        nrows,
-        tids_sorted,
-        vb,
-        offs,
-        no,
-        rows_out,
-        offs_out,
-    }: SiftRsF2PageFilterRowsArgs,
+    tids: *const u64,
+    nrows: u16,
+    tids_sorted: bool,
+    vb: u32,
+    want_offs: (*const u16, c_int),
+    rows_out: *mut u16,
+    offs_out: *mut u16,
 ) -> c_int {
+    let (offs, no) = want_offs;
     let (ts, want, r_out, o_out) = unsafe {
         (
             opt_slice(tids, usize::from(nrows)),

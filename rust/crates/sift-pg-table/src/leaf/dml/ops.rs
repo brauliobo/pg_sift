@@ -101,29 +101,16 @@ pub unsafe fn dml_fetch_row_scoped_try(
         sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, sn, sl, o)
     }
 }
-#[derive(Debug)]
-pub struct DmlTupleDeleteTryArgs {
-    pub rel: *mut sift_abi::HostRel,
-    pub tid: *mut CItemPointerData,
-    pub cid: u32,
-    pub sn: *mut c_void,
-    pub cr: *mut sift_abi::HostSnap,
-    pub wait: bool,
-    pub tf: *mut crate::leaf::lock::CTmFailureData,
-    pub mv: bool,
-}
 pub unsafe fn dml_tuple_delete_try(
-    DmlTupleDeleteTryArgs {
-        rel,
-        tid,
-        cid,
-        sn,
-        cr,
-        wait,
-        tf,
-        mv,
-    }: DmlTupleDeleteTryArgs,
+    rel: *mut sift_abi::HostRel,
+    tid: *mut CItemPointerData,
+    cid: u32,
+    sn: *mut c_void,
+    cr: *mut sift_abi::HostSnap,
+    flags: (bool, bool),
+    tf: *mut crate::leaf::lock::CTmFailureData,
 ) -> Result<c_int, SiftError> {
+    let (wait, mv) = flags;
     unsafe {
         let _sc = RowScopeGuard::enter(c"sift f2 delete row")?;
         let s = store_open_impl(rel)?;
@@ -139,12 +126,7 @@ pub unsafe fn dml_tuple_delete_try(
             wait,
             sn.cast(),
             cid,
-            SiftTblF2LockForModifyArgs::new(
-                tf,
-                ptr::null(),
-                &mut wt,
-                ptr::from_mut(&mut loc).cast(),
-            ),
+            RowLockModifyOut::new(tf, ptr::null(), &mut wt, ptr::from_mut(&mut loc).cast()),
         );
         if res == TM_OK {
             if !cr.is_null() && dml_cc_fails(rel, tid, cr.cast())? {
@@ -249,33 +231,21 @@ pub unsafe fn dml_tuple_delete_try(
         Ok(res)
     }
 }
-#[derive(Debug)]
-pub struct DmlTupleUpdateTryArgs {
-    pub rel: *mut sift_abi::HostRel,
-    pub ot: *mut CItemPointerData,
-    pub sl: *mut sift_abi::HostSlot,
-    pub cid: u32,
-    pub sn: *mut c_void,
-    pub cr: *mut sift_abi::HostSnap,
-    pub wait: bool,
-    pub tf: *mut crate::leaf::lock::CTmFailureData,
-    pub lm_p: *mut c_int,
-    pub ui_p: *mut c_int,
-}
 pub unsafe fn dml_tuple_update_try(
-    DmlTupleUpdateTryArgs {
-        rel,
-        ot,
-        sl,
-        cid,
-        sn,
-        cr,
-        wait,
-        tf,
-        lm_p,
-        ui_p,
-    }: DmlTupleUpdateTryArgs,
+    rel: *mut sift_abi::HostRel,
+    ot: *mut CItemPointerData,
+    sl: *mut sift_abi::HostSlot,
+    cid: u32,
+    snaps: (*mut c_void, *mut sift_abi::HostSnap),
+    wait: bool,
+    out: (
+        *mut crate::leaf::lock::CTmFailureData,
+        *mut c_int,
+        *mut c_int,
+    ),
 ) -> Result<c_int, SiftError> {
+    let (sn, cr) = snaps;
+    let (tf, lm_p, ui_p) = out;
     unsafe {
         let _sc = RowScopeGuard::enter(c"sift f2 update row")?;
         let s = store_open_impl(rel)?;
@@ -369,7 +339,7 @@ pub unsafe fn dml_tuple_update_try(
                             wait,
                             sn.cast(),
                             cid,
-                            SiftTblF2LockForModifyArgs::new(
+                            RowLockModifyOut::new(
                                 tf,
                                 ptr::from_ref(&loc_copy).cast(),
                                 &mut wt,
@@ -388,12 +358,7 @@ pub unsafe fn dml_tuple_update_try(
                     wait,
                     sn.cast(),
                     cid,
-                    SiftTblF2LockForModifyArgs::new(
-                        tf,
-                        ptr::null(),
-                        &mut wt,
-                        ptr::from_mut(&mut loc).cast(),
-                    ),
+                    RowLockModifyOut::new(tf, ptr::null(), &mut wt, ptr::from_mut(&mut loc).cast()),
                 );
             }
             if res == TM_OK && !cr.is_null() && dml_cc_fails(rel, ot, cr.cast())? {

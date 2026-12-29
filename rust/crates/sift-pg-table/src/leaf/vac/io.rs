@@ -319,17 +319,19 @@ pub unsafe fn vac_io_try(
                 }
                 12 => {
                     io.i0 = c_int::from(unsafe {
-                        sift_vac_stage(SiftVacStageArgs {
-                            r: sc.rel.cast(),
-                            s: sc.st.cast(),
-                            c: &sc.cand,
-                            o: CFullTransactionId { value: sc.old },
-                            ro: CFullTransactionId { value: sc.raw },
-                            t: CFullTransactionId { value: sc.tgt },
-                            l: &mut io.a,
-                            pl: &mut io.b0,
-                            df: &mut io.b1,
-                        })
+                        sift_vac_stage(
+                            sc.rel.cast(),
+                            sc.st.cast(),
+                            &sc.cand,
+                            (
+                                CFullTransactionId { value: sc.old },
+                                CFullTransactionId { value: sc.raw },
+                                CFullTransactionId { value: sc.tgt },
+                            ),
+                            &mut io.a,
+                            &mut io.b0,
+                            &mut io.b1,
+                        )
                     });
                 }
                 13 => {
@@ -351,16 +353,15 @@ pub unsafe fn vac_io_try(
                         PG_EXCLUSIVE_LOCK,
                     )
                 },
-                15 => vc_cmp_planned(VcCmpPlannedArgs {
-                    r: sc.rel.cast(),
-                    s: sc.st,
-                    c: &sc.cand,
-                    bf: ptr::null(),
-                    nb: 0,
-                    kd: false,
-                    ox: sc.old,
-                    rl: &mut io.a,
-                })?,
+                15 => vc_cmp_planned(
+                    sc.rel.cast(),
+                    sc.st,
+                    &sc.cand,
+                    &[],
+                    false,
+                    sc.old,
+                    &mut io.a,
+                )?,
                 16 => {
                     let mut found = false;
                     unsafe {
@@ -446,46 +447,40 @@ pub unsafe fn vac_io_try(
                         {
                             crate::leaf::cd_fold::cd_phase_visit(2)
                         };
-                        unsafe {
-                            sift_rs_col_delta_fold_gens(SiftRsColDeltaFoldGensArgs {
-                                rel: sc.rel,
-                                entry: ptr::from_ref(&sc.entry).cast(),
-                                parts: sc.pts.as_ptr().cast(),
-                                nparts: sc.pts.len() as i32,
-                                horizon: sc.old,
-                                fold_short: sc.ag || !is_av,
-                                gens: gs.as_mut_ptr(),
-                                ngens: ng,
-                                out_ngens: &mut ng,
-                            })
+                        ng = unsafe {
+                            sift_rs_col_delta_fold_gens(
+                                sc.rel,
+                                ptr::from_ref(&sc.entry).cast(),
+                                (sc.pts.as_ptr().cast(), sc.pts.len() as i32),
+                                sc.old,
+                                sc.ag || !is_av,
+                                gs.as_mut_ptr(),
+                                ng,
+                            )
                         }?;
                     }
                     if ng > 0 {
                         unsafe {
-                            vac_compact_chunks_try(VacCompactChunksTryArgs {
-                                r: sc.rel.cast(),
-                                s: sc.st.cast(),
-                                e: ptr::from_ref(&sc.entry).cast(),
-                                pts: sc.pts.as_ptr().cast(),
-                                np: sc.pts.len() as i32,
-                                gens: gs.as_ptr(),
-                                ng,
-                                kd: sc.kd,
-                                ox_u: sc.old,
-                                rl: &mut io.a,
-                            })
+                            vac_compact_chunks_try(
+                                sc.rel.cast(),
+                                sc.st.cast(),
+                                ptr::from_ref(&sc.entry).cast(),
+                                &sc.pts,
+                                &gs[..ng as usize],
+                                (sc.kd, sc.old),
+                                &mut io.a,
+                            )
                         }?;
                     }
-                    vc_cmp_planned(VcCmpPlannedArgs {
-                        r: sc.rel.cast(),
-                        s: sc.st,
-                        c: &sc.entry,
-                        bf: sc.pts.as_ptr(),
-                        nb: sc.pts.len() as i32,
-                        kd: sc.kd,
-                        ox: sc.old,
-                        rl: &mut io.a,
-                    })?;
+                    vc_cmp_planned(
+                        sc.rel.cast(),
+                        sc.st,
+                        &sc.entry,
+                        &sc.pts,
+                        sc.kd,
+                        sc.old,
+                        &mut io.a,
+                    )?;
                     if io.a < bf {
                         unsafe {
                             sift_f2_vac_settle_or_seal_parts(

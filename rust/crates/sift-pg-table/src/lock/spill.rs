@@ -298,39 +298,19 @@ fn append_keep(
     keep_buf.clear();
     Ok(())
 }
-pub struct SiftRsRowlockSpillMergeBatchesArgs {
-    pub loc: *const RelFileLocator,
-    pub part_id: u64,
-    pub subxid: u32,
-    pub aborting: bool,
-    pub fn_ptr: unsafe extern "C" fn(*const CSiftTouched, u32, *mut c_void),
-    pub arg: *mut c_void,
-    pub ops: *const CSpillHostOps,
-    pub ok_out: *mut bool,
-}
-impl core::fmt::Debug for SiftRsRowlockSpillMergeBatchesArgs {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftRsRowlockSpillMergeBatchesArgs")
-            .finish_non_exhaustive()
-    }
-}
 pub unsafe fn sift_rs_rowlock_spill_merge_batches(
-    SiftRsRowlockSpillMergeBatchesArgs {
-        loc,
-        part_id,
-        subxid,
-        aborting,
-        fn_ptr,
-        arg,
-        ops,
-        ok_out,
-    }: SiftRsRowlockSpillMergeBatchesArgs,
-) -> Result<(), sift_host::SiftError> {
+    loc: *const RelFileLocator,
+    part_id: u64,
+    subxid: u32,
+    aborting: bool,
+    fn_ptr: unsafe extern "C" fn(*const CSiftTouched, u32, *mut c_void),
+    arg: *mut c_void,
+    ops: *const CSpillHostOps,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let runs: Vec<SpillRun> = SPILL.with(|cell| cell.borrow().runs.clone());
         if runs.is_empty() {
-            sift_pg_base::guard::write_opt(ok_out, true);
-            return Ok(());
+            return Ok(true);
         }
         let (host, filter_loc) = (*ops, loc.as_ref().copied());
         let (mut cursors, mut ok) = init_cursors(&runs, &host, aborting)?;
@@ -355,8 +335,7 @@ pub unsafe fn sift_rs_rowlock_spill_merge_batches(
         if ok {
             ok = dispatch_batch(&host, fn_ptr, arg, &mut batch, aborting)?;
         }
-        sift_pg_base::guard::write_opt(ok_out, ok);
-        Ok(())
+        Ok(ok)
     }
 }
 pub unsafe fn sift_rs_rowlock_spill_consume_batches(

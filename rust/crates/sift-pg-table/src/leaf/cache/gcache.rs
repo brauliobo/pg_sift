@@ -36,7 +36,7 @@ pub unsafe fn cc_cd_create_try(
         let old = sift_r3_mcxt_switch(cx);
         let mut r: CSiftColDeltaWatchRead = FromZeros::new_zeroed();
         let mut ok = false;
-        let run_res = sift_rs_watch_read_run(SiftRsWatchReadRunArgs {
+        let run_res = sift_rs_watch_read_run(WatchReadRunReq {
             manifest_blk: e.manifest_blk,
             manifest_gen: e.manifest_gen,
             tail_blk: partentry_disk_tail_blk(e),
@@ -464,39 +464,29 @@ pub unsafe fn gc_f_key(
         true
     }
 }
-#[derive(Debug)]
-pub struct GcFInflateTryArgs<'a0, 'a1, 'a2> {
-    pub gb: *const u8,
-    pub kind: c_int,
-    pub col: u32,
-    pub fr: u32,
-    pub oo: *mut *mut u32,
-    pub bo: *mut *mut c_char,
-    pub ns: &'a0 mut u32,
-    pub fo: &'a1 mut *mut f64,
-    pub eb_out: &'a2 mut usize,
+#[derive(Copy, Clone, Debug)]
+pub struct GcInflatedFrame {
+    pub off: *mut u32,
+    pub bytes: *mut c_char,
+    pub nstr: u32,
+    pub f8: *mut f64,
+    pub entry_bytes: usize,
 }
 pub unsafe fn gc_f_inflate_try(
-    GcFInflateTryArgs {
-        gb,
-        kind,
-        col,
-        fr,
-        oo,
-        bo,
-        ns,
-        fo,
-        eb_out,
-    }: GcFInflateTryArgs<'_, '_, '_>,
-) -> Result<(), sift_host::SiftError> {
+    gb: *const u8,
+    kind: c_int,
+    col: u32,
+    fr: u32,
+) -> Result<GcInflatedFrame, sift_host::SiftError> {
     unsafe {
         let fcx = CACHE_CX.get().gc_f_cx;
         let old = sift_r3_mcxt_switch(fcx);
-        *oo = ptr::null_mut();
-        *bo = ptr::null_mut();
-        *ns = 0;
-        *fo = ptr::null_mut();
-        let res = (|| -> Result<(), SiftError> {
+        let res = (|| -> Result<GcInflatedFrame, SiftError> {
+            let mut off = ptr::null_mut();
+            let mut bytes = ptr::null_mut();
+            let mut nstr = 0u32;
+            let mut f8 = ptr::null_mut();
+            let entry_bytes;
             if kind == SIFT_CELL_F8 as i32 {
                 let mut eb = SiftErrBuf::default();
                 let ptr_f =
@@ -504,20 +494,33 @@ pub unsafe fn gc_f_inflate_try(
                 if ptr_f.is_null() {
                     return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                 }
-                *fo = ptr_f.cast();
+                f8 = ptr_f.cast();
                 let view = gb.byte_add(112).cast();
                 (sift_rs_granule_frame_f8(view, col as i32, fr, ptr_f.cast()))?;
-                *eb_out = 96 + SIFT_FRAME_ROWS * 8;
+                entry_bytes = 96 + SIFT_FRAME_ROWS * 8;
             } else {
-                let mut nstr = 0i32;
+                let mut nstr_i = 0i32;
                 let view = gb.byte_add(112).cast();
-                (sift_rs_granule_frame_str(view, col as i32, fr, oo, bo, &mut nstr))?;
-                let n = nstr as u32;
-                let total_bytes = (*(*oo).add(n as usize)) as usize;
-                *ns = n;
-                *eb_out = 96 + (n as usize + 1) * 4 + total_bytes;
+                (sift_rs_granule_frame_str(
+                    view,
+                    col as i32,
+                    fr,
+                    &mut off,
+                    &mut bytes,
+                    &mut nstr_i,
+                ))?;
+                let n = nstr_i as u32;
+                let total_bytes = (*off.add(n as usize)) as usize;
+                nstr = n;
+                entry_bytes = 96 + (n as usize + 1) * 4 + total_bytes;
             }
-            Ok(())
+            Ok(GcInflatedFrame {
+                off,
+                bytes,
+                nstr,
+                f8,
+                entry_bytes,
+            })
         })();
         sift_r3_mcxt_switch(old);
         res
@@ -595,29 +598,15 @@ pub unsafe fn gc_f_install_unkept_try(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct GcFCopyKeepTryArgs {
-    pub cx: *mut sift_abi::HostMemCtx,
-    pub so: *const u32,
-    pub sb: *const c_char,
-    pub ns: u32,
-    pub sf: *const f64,
-    pub do_: *mut *mut u32,
-    pub db: *mut *mut c_char,
-    pub df: *mut *mut f64,
-}
 pub unsafe fn gc_f_copy_keep_try(
-    GcFCopyKeepTryArgs {
-        cx,
-        so,
-        sb,
-        ns,
-        sf,
-        do_,
-        db,
-        df,
-    }: GcFCopyKeepTryArgs,
+    cx: *mut sift_abi::HostMemCtx,
+    so: *const u32,
+    sb: *const c_char,
+    ns: u32,
+    sf: *const f64,
+    dst: (*mut *mut u32, *mut *mut c_char, *mut *mut f64),
 ) -> Result<(), sift_host::SiftError> {
+    let (do_, db, df) = dst;
     unsafe {
         if !sf.is_null() {
             let p = alloc_copy_in(cx, sf.cast(), SIFT_FRAME_ROWS * 8)?;

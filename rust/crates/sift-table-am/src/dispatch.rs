@@ -16,9 +16,17 @@ pub enum TableFormatMajor {
 }
 
 impl TableFormatMajor {
+    /// All supported on-disk format majors in ascending version order.
+    pub const ALL: &'static [Self] = &[Self::F1, Self::F2];
+
     #[inline]
     pub const fn as_u16(self) -> u16 {
         self as u16
+    }
+
+    #[inline]
+    pub const fn is_v2_or_newer(self) -> bool {
+        self.as_u16() >= Self::F2.as_u16()
     }
 
     /// Resolves a numeric format major or raises `ERRCODE_FEATURE_NOT_SUPPORTED`

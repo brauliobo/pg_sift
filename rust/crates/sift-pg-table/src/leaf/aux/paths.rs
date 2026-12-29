@@ -35,7 +35,7 @@ pub unsafe fn pth_table_paths_try(
     }
     unsafe {
         sift_pg_base::guard::call_host(|__err| {
-            sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
+            sift_f2_pg_def_pth_op_try(F2PgDefPthOpReq {
                 op: 5,
                 rel,
                 p0: pth_row_cb as *mut c_void,
@@ -78,7 +78,7 @@ pub unsafe fn pth_option_val_try(
 ) -> Result<(), sift_host::SiftError> {
     let v: *const c_char =
         sift_pg_base::guard::host_out(ptr::null::<c_char>(), |output, eb| unsafe {
-            sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
+            sift_f2_pg_def_pth_op_try(F2PgDefPthOpReq {
                 op: 6,
                 rel: ptr::null_mut(),
                 p0: (take_paths_opt_cb as *const c_void).cast_mut(),
@@ -104,7 +104,7 @@ pub unsafe fn pth_leaf_count_try(
     let store = unsafe { &mut *store_p };
     let sh: *mut c_void =
         (sift_pg_base::guard::host_out(ptr::null_mut::<u8>(), |output, eb| unsafe {
-            sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
+            sift_f2_pg_def_pth_op_try(F2PgDefPthOpReq {
                 op: 7,
                 rel,
                 p0: store.cx.cast(),
@@ -143,7 +143,7 @@ pub unsafe fn pth_validate_spec_try(
         if !paths.is_null() {
             unsafe {
                 sift_pg_base::guard::call_host(|__err| {
-                    sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
+                    sift_f2_pg_def_pth_op_try(F2PgDefPthOpReq {
                         op: 7,
                         rel,
                         p0: cx,
@@ -314,9 +314,7 @@ pub unsafe fn pth_ready_try(
                 let chk_res = (|| -> Result<bool, SiftError> {
                     let mut part = ptr::null_mut();
                     sift_r3_part_open_desc(rel, ptr::from_ref(d).cast(), pid, &mut part)?;
-                    let map_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                        sift_rs_tbl_f2_build_col_map(store_p, rel, part, tmp.cast(), output, eb)
-                    })?;
+                    let map_raw = sift_rs_tbl_f2_build_col_map(store_p, rel, part, tmp.cast())?;
                     let mut ready = true;
                     if !map_raw.is_null() {
                         let m = &*map_raw.cast::<CSiftF2ColMap>();

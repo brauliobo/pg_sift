@@ -336,31 +336,16 @@ unsafe extern "C" fn chk_vis_cb(
         sift_f2_pg_gate(SIFT_F2_GATE_LOCATE_VISIBLE);
     }
 }
-#[derive(Debug)]
-pub struct LocateVisibleResArgs<'a0> {
-    pub rel: *mut sift_abi::HostRel,
-    pub store_slot: &'a0 mut *mut c_void,
-    pub tid: u64,
-    pub vis: *mut CSiftTblVis,
-    pub hold_gb: bool,
-    pub loc_p: *mut CSiftF2Loc,
-    pub mver: *mut u64,
-    pub waiting: *mut bool,
-    pub packed_p: *mut CSiftF2PackedTry,
-}
 pub unsafe fn locate_visible_res(
-    LocateVisibleResArgs {
-        rel,
-        store_slot,
-        tid,
-        vis,
-        hold_gb,
-        loc_p,
-        mver,
-        waiting,
-        packed_p,
-    }: LocateVisibleResArgs<'_>,
+    rel: *mut sift_abi::HostRel,
+    store_slot: &mut *mut c_void,
+    tid: u64,
+    vis: *mut CSiftTblVis,
+    hold_gb: bool,
+    loc_p: *mut CSiftF2Loc,
+    out: (*mut u64, *mut bool, *mut CSiftF2PackedTry),
 ) -> Result<bool, SiftError> {
+    let (mver, waiting, packed_p) = out;
     unsafe {
         let vr = &mut *vis.cast::<CSiftTblVis>();
         let loc = loc_p.cast::<CSiftF2Loc>();
@@ -436,49 +421,6 @@ pub unsafe fn locate_visible_res(
         Ok(p.vis_ok)
     }
 }
-#[derive(Debug)]
-pub struct LocateVisibleTryArgs<'a0, 'a1, 'a2> {
-    pub rel: *mut sift_abi::HostRel,
-    pub store: &'a0 mut *mut c_void,
-    pub tid: u64,
-    pub vis: *mut c_void,
-    pub hold_gb: bool,
-    pub loc: *mut c_void,
-    pub mver: *mut u64,
-    pub waiting: &'a1 mut bool,
-    pub packed: *mut c_void,
-    pub ok_out: &'a2 mut bool,
-}
-pub unsafe fn locate_visible_try(
-    LocateVisibleTryArgs {
-        rel,
-        store,
-        tid,
-        vis,
-        hold_gb,
-        loc,
-        mver,
-        waiting,
-        packed,
-        ok_out,
-    }: LocateVisibleTryArgs<'_, '_, '_>,
-) -> Result<(), sift_host::SiftError> {
-    let ok = unsafe {
-        locate_visible_res(LocateVisibleResArgs {
-            rel,
-            store_slot: store,
-            tid,
-            vis: vis.cast(),
-            hold_gb,
-            loc_p: loc.cast(),
-            mver,
-            waiting,
-            packed_p: packed.cast(),
-        })?
-    };
-    *ok_out = ok;
-    Ok(())
-}
 pub unsafe fn tuple_satisfies_try(
     rel: *mut sift_abi::HostRel,
     slot: *mut sift_abi::HostSlot,
@@ -494,17 +436,15 @@ pub unsafe fn tuple_satisfies_try(
     unsafe { crate::leaf::serializable_check(rel, snap.cast(), tid, 3) }?;
     unsafe { sift_rs_tbl_f2_vis_begin((&raw mut v).cast(), rel, snap) };
     let ok = unsafe {
-        locate_visible_res(LocateVisibleResArgs {
+        locate_visible_res(
             rel,
-            store_slot: &mut store,
+            &mut store,
             tid,
-            vis: (&raw mut v).cast(),
-            hold_gb: false,
-            loc_p: (&raw mut loc).cast(),
-            mver: ptr::null_mut(),
-            waiting: &mut wait,
-            packed_p: ptr::null_mut(),
-        })?
+            (&raw mut v).cast(),
+            false,
+            (&raw mut loc).cast(),
+            (ptr::null_mut(), &mut wait, ptr::null_mut()),
+        )?
     };
     if ok && !wait {
         unsafe { sift_f2_gbuf_unref(loc.gb) };

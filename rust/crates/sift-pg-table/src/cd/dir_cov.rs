@@ -227,53 +227,41 @@ pub unsafe fn sift_rs_par_cdview_append(
         off
     }
 }
-#[derive(Debug)]
-pub struct SiftRsParCdviewDecodeArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub base: *const c_void,
-    pub off: u32,
-    pub entries_out: &'a0 mut *const CSiftColDeltaDirEntry,
-    pub nentries_out: &'a1 mut c_int,
-    pub cov_out: &'a2 mut *const CSiftCdCoverage,
-    pub ncov_out: &'a3 mut u32,
-    pub cov_complete_out: &'a4 mut bool,
-    pub magic_out: &'a5 mut u32,
+#[derive(Copy, Clone, Debug)]
+pub struct ParCdviewDecoded {
+    pub entries: *const CSiftColDeltaDirEntry,
+    pub nentries: c_int,
+    pub cov: *const CSiftCdCoverage,
+    pub ncov: u32,
+    pub cov_complete: bool,
+    pub magic: u32,
 }
 pub unsafe fn sift_rs_par_cdview_decode(
-    SiftRsParCdviewDecodeArgs {
-        base,
-        off,
-        entries_out,
-        nentries_out,
-        cov_out,
-        ncov_out,
-        cov_complete_out,
-        magic_out,
-    }: SiftRsParCdviewDecodeArgs<'_, '_, '_, '_, '_, '_>,
-) -> bool {
+    base: *const c_void,
+    off: u32,
+) -> Result<Option<ParCdviewDecoded>, u32> {
     if base.is_null() {
-        return true;
+        return Ok(None);
     }
     unsafe {
         let p = base.cast::<u8>().add(off as usize);
         let hdr_bytes = core::slice::from_raw_parts(p, size_of::<CSiftParCdViewHdr>());
         match dir_cov::par_cdview_decode_hdr(hdr_bytes) {
-            Err(magic) => {
-                *magic_out = magic;
-                false
-            }
+            Err(magic) => Err(magic),
             Ok(layout) => {
-                *magic_out = dir_cov::SIFT_PAR_CDVIEW_MAGIC;
-                *entries_out = p.add(layout.entries_off).cast::<CSiftColDeltaDirEntry>();
-                *nentries_out = layout.nentries as i32;
-                *cov_complete_out = layout.cov_complete;
-                if layout.ncov > 0 {
-                    *cov_out = p.add(layout.cov_off).cast::<CSiftCdCoverage>();
-                    *ncov_out = layout.ncov;
+                let (cov, ncov) = if layout.ncov > 0 {
+                    (p.add(layout.cov_off).cast::<CSiftCdCoverage>(), layout.ncov)
                 } else {
-                    *cov_out = ptr::null();
-                    *ncov_out = 0;
-                }
-                true
+                    (ptr::null(), 0)
+                };
+                Ok(Some(ParCdviewDecoded {
+                    entries: p.add(layout.entries_off).cast::<CSiftColDeltaDirEntry>(),
+                    nentries: layout.nentries as i32,
+                    cov,
+                    ncov,
+                    cov_complete: layout.cov_complete,
+                    magic: dir_cov::SIFT_PAR_CDVIEW_MAGIC,
+                }))
             }
         }
     }

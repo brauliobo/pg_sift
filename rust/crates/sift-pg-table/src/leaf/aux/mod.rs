@@ -26,7 +26,7 @@ use crate::host::{
 };
 pub use crate::leaf::aux::paths::*;
 use crate::leaf::{
-    CSiftF2PgIo, SiftF2PgDefPthOpTryArgs, c_op, cd_op, d_op, sift_f2_pg_def_pth_op_try,
+    CSiftF2PgIo, F2PgDefPthOpReq, c_op, cd_op, d_op, sift_f2_pg_def_pth_op_try,
     sift_f2_pg_upg_op_try, tbl_extra,
 };
 use crate::row::orch::read_row_state_inner;
@@ -312,7 +312,7 @@ unsafe fn aux_damage_other_try(msg: *const c_char) -> Result<(), sift_host::Sift
 /* ---- Defaults & Paths host hooks ---- */
 fn rel_natts(rel: *mut HostRel) -> Result<c_int, SiftError> {
     let n = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
-        sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
+        sift_f2_pg_def_pth_op_try(F2PgDefPthOpReq {
             op: 1,
             rel,
             p0: ptr::null_mut(),
@@ -394,7 +394,7 @@ pub unsafe fn def_attach_scan_try(
                     };
                     let mut cell: CSiftCell = FromZeros::new_zeroed();
                     let isnull = sift_pg_base::guard::host_out(false, |output, eb| {
-                        sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
+                        sift_f2_pg_def_pth_op_try(F2PgDefPthOpReq {
                             op: 3,
                             rel,
                             p0: store_p.cast(),
@@ -467,9 +467,7 @@ pub unsafe fn def_build_col_remap_try(
     out: *mut *const crate::types::CSiftColRemap,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let m_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_rs_tbl_f2_build_col_map(store_p, rel, part, cx, output, eb)
-        })?;
+        let m_raw = sift_rs_tbl_f2_build_col_map(store_p, rel, part, cx)?;
         if m_raw.is_null() {
             *out = ptr::null();
             return Ok(());

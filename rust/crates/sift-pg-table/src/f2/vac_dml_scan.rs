@@ -262,41 +262,23 @@ sift_pg_base::pg_backend_local! {
     static F2_PAR_IMAGES: RefCell<F2ParImageQueue> = RefCell::new(F2ParImageQueue::default());
     static F2_PATH_READY: RefCell<F2PathReadyRegistry> = RefCell::new(F2PathReadyRegistry::default());
 }
-#[derive(Debug)]
-pub struct SiftRsF2VacRunsFinishArgs {
-    pub pool: *mut c_void,
-    pub file0: *mut c_void,
-    pub file1: *mut c_void,
-    pub runs_n: u32,
-    pub by_key: bool,
-    pub mixed: bool,
-    pub item_size: usize,
-    pub out: *mut *mut c_void,
-}
 pub unsafe fn sift_rs_f2_vac_runs_finish(
-    SiftRsF2VacRunsFinishArgs {
-        pool,
-        file0,
-        file1,
-        runs_n,
-        by_key,
-        mixed,
-        item_size,
-        out,
-    }: SiftRsF2VacRunsFinishArgs,
-) -> Result<(), sift_host::SiftError> {
+    pool: *mut c_void,
+    files: [*mut c_void; 2],
+    runs_n: u32,
+    by_key: bool,
+    mixed: bool,
+    item_size: usize,
+) -> Result<*mut c_void, sift_host::SiftError> {
     let mut host = PgVacSpoolHost { pool };
     let stream = VacRunStream {
-        file: [file0 as usize, file1 as usize],
+        file: [files[0] as usize, files[1] as usize],
         runs: runs_n,
         by_key,
         last: VacSortKey::default(),
     };
     let sp = vac_runs_finish_engine(&mut host, stream, mixed, item_size)?;
-    if !out.is_null() {
-        unsafe { *out = (sp as *mut u8).cast() };
-    }
-    Ok(())
+    Ok((sp as *mut u8).cast())
 }
 pub unsafe fn sift_rs_f2_bound_key_inc(key: *mut u8) -> bool {
     if key.is_null() {

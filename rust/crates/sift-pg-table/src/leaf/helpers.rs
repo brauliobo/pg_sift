@@ -4,7 +4,7 @@ use crate::f2::gcache_fb::sift_rs_f2_locate_cached_read;
 use crate::host::dsm_host_code_id as sift_dsm_host_code_id;
 use crate::host::{sift_r3_del_manifest_find_entry_try, sift_rs_dsm_find_build, sift_rs_dsm_try};
 use crate::leaf::{
-    CSiftF2PgIo, SiftF2PgVmOpTryArgs, cd_op, d_op, sift_f2_pg_rel_info, sift_f2_pg_vm_op_try,
+    CSiftF2PgIo, F2PgVmOpReq, cd_op, d_op, sift_f2_pg_rel_info, sift_f2_pg_vm_op_try,
 };
 use crate::types::{CSiftF2Loc, CSiftPartitionEntry, sift_host_mcxt_register_cb};
 use core::ffi::{CStr, c_void};
@@ -112,7 +112,7 @@ pub fn vm_oldest_xid(rel: *mut HostRel) -> Result<u64, SiftError> {
             0,
             0,
             0,
-            SiftF2PgVmOpTryArgs {
+            F2PgVmOpReq {
                 p0: ptr::null_mut(),
                 p1: ptr::null_mut(),
                 cp0: ptr::null(),

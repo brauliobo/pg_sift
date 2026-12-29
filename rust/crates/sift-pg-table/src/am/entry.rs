@@ -2,8 +2,8 @@ use crate::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, raise_pg_err};
 use crate::leaf::am::am_index_validate_try as sift_r3_am_index_validate_try;
 use crate::leaf::am::{am_set_new_filelocator_try, dml_blcksz};
 use core::ffi::{c_char, c_void};
+use sift_abi::HostRel;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub unsafe fn sift_rs_tbl_f2_relation_set_new_filelocator(
     rel: *mut HostRel,
     newloc: *const c_void,
@@ -29,11 +29,8 @@ pub unsafe fn sift_rs_tbl_f2_index_validate_scan(
     info: *mut sift_abi::PgIndexInfo,
     snap: *mut sift_abi::HostSnap,
     state: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_r3_am_index_validate_try(tbl.cast(), idx.cast(), info.cast(), snap.cast(), state)
-        })
+        sift_r3_am_index_validate_try(tbl.cast(), idx.cast(), info.cast(), snap.cast(), state)
     }
 }

@@ -90,9 +90,8 @@ pub struct SiftColDeltaScanRs {
     bytes: usize,
 }
 use crate::leaf::cd_exec::{
-    CdsEntryPinInfoArgs, CdsLoadMapTryArgs, CdsPointReadTryArgs, cdp_inc_v2_neg,
-    cds_alloc_holders_try, cds_attach_gb_try, cds_entry_pin_info, cds_gate_scan_view,
-    cds_gb_pin_gran, cds_gran_changes, cds_load_map_try,
+    CdsLoadMapReq, cdp_inc_v2_neg, cds_alloc_holders_try, cds_attach_gb_try, cds_entry_pin_info,
+    cds_gate_scan_view, cds_gb_pin_gran, cds_gran_changes, cds_load_map_try,
     cds_map_key_now_try as sift_r3_cds_map_key_now_try,
     cds_point_read_try as sift_r3_cds_point_read_try, cds_set_par_tail, cds_view_tail,
     cds_vis_info,
@@ -230,20 +229,15 @@ fn scan_granule_impl(
         let (mut snap_type, mut serializable) = (0, false);
         cds_vis_info(s.vis.cast(), &mut snap_type, &mut serializable);
         let mutable_snap = s.point_lookup && snap_type != SNAPSHOT_MVCC;
-        let (mut part_id, mut entry_flags, mut part_gen) = (0u64, 0u32, 0u64);
-        let (mut ngranules, mut tv_has_cd, mut tv_cov_clean) = (0u32, false, false);
-        cds_entry_pin_info(CdsEntryPinInfoArgs {
-            e_p: entry.cast(),
-            pin_p: pin.cast(),
-            tv_p: tv.cast(),
-            pid: &mut part_id,
-            ef: &mut entry_flags,
-            pg: &mut part_gen,
-            ng: &mut ngranules,
-            thc: &mut tv_has_cd,
-            tcc: &mut tv_cov_clean,
-            g: granule_id,
-        });
+        let info = cds_entry_pin_info(entry.cast(), pin.cast(), tv.cast(), granule_id);
+        let (part_id, entry_flags, part_gen, ngranules, tv_has_cd, tv_cov_clean) = (
+            info.part_id,
+            info.entry_flags,
+            info.part_gen,
+            info.ngranules,
+            info.tv_has_cd,
+            info.tv_cov_clean,
+        );
         let has_cd = if !tv.is_null() {
             tv_has_cd
         } else {
@@ -321,7 +315,7 @@ fn scan_granule_impl(
                 }
                 let (mut loaded, mut mbytes, mut settled) = (ptr::null_mut(), 0usize, false);
                 let mut from_cache = false;
-                cds_load_map_try(CdsLoadMapTryArgs {
+                cds_load_map_try(CdsLoadMapReq {
                     rel: s.rel,
                     cx: s.cx,
                     vis: s.vis.cast(),
@@ -428,17 +422,17 @@ pub unsafe fn sift_rs_col_delta_scan_point(
     unsafe {
         let s = &mut *ds;
         s.cur_key = None;
-        sift_r3_cds_point_read_try(CdsPointReadTryArgs {
-            rel: s.rel,
-            vis_p: s.vis.cast(),
-            tail_p: s.point_tail_holder.cast(),
-            entry_p: entry.cast(),
-            gb_p: gb.cast(),
-            ver: manifest_ver,
-            ds: ds.cast(),
-            mo: &mut *(&raw mut *map_out).cast(),
-            cur: current_out,
-        })?;
+        let (m, cur) = sift_r3_cds_point_read_try(
+            s.rel,
+            s.vis.cast(),
+            s.point_tail_holder.cast(),
+            entry.cast(),
+            gb.cast(),
+            manifest_ver,
+            ds.cast(),
+        )?;
+        *map_out = m.cast();
+        *current_out = cur;
         Ok(())
     }
 }

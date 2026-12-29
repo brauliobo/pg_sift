@@ -22,9 +22,28 @@ pub enum FormatMajor {
 }
 
 impl FormatMajor {
+    /// All supported on-disk format majors in ascending version order.
+    pub const ALL: &'static [Self] = &[Self::F1, Self::F2];
+
     #[inline]
     pub const fn as_u16(self) -> u16 {
         self as u16
+    }
+
+    /// Resolves a numeric format major, falling back to `F1` for legacy/unknown values.
+    #[inline]
+    pub const fn from_u16_or_f1(major: u16) -> Self {
+        match major {
+            2 => Self::F2,
+            _ => Self::F1,
+        }
+    }
+
+    /// Format 2+ tracks row addresses directly via one trigger for UPDATE/DELETE;
+    /// Format 1 tracks by row key column or `ctid` (`SiftColFormatOps.tracks_addresses`).
+    #[inline]
+    pub const fn tracks_addresses(self) -> bool {
+        self.as_u16() >= Self::F2.as_u16()
     }
 
     /// Resolves a numeric format major or raises `ERRCODE_FEATURE_NOT_SUPPORTED`
@@ -38,13 +57,6 @@ impl FormatMajor {
                 "Install the pg_sift release that wrote the index, or REINDEX it.",
             )),
         }
-    }
-
-    /// Format 2 tracks row addresses directly via one trigger for UPDATE/DELETE;
-    /// Format 1 tracks by row key column or `ctid` (`SiftColFormatOps.tracks_addresses`).
-    #[inline]
-    pub const fn tracks_addresses(self) -> bool {
-        matches!(self, Self::F2)
     }
 }
 

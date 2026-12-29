@@ -13,7 +13,7 @@ use crate::host::table::{sift_rs_col_build_rel, sift_rs_col_drain_writers};
 use crate::host::types::SiftConnTagsC;
 use crate::leaves::access;
 use crate::pg_prim::{sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_ereport_msg};
-use crate::scope::decl::{SiftRsScopePathIndexArgs, sift_rs_scope_path_index};
+use crate::scope::decl::sift_rs_scope_path_index;
 use crate::scope::declaration::read_spec;
 use crate::scope::journal_helpers::{
     ACCESS_EXCLUSIVE_LOCK, NOTICE_ELEVEL, SHARE_ROW_EXCLUSIVE_LOCK, SIFT_SEG_SCOPE, cstr_lossy,
@@ -65,31 +65,21 @@ pub(super) unsafe fn specs_info(
     }
     SiftStatus::Ok
 }
-pub(super) struct ResolveHopArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub(super) arg_heap: *mut c_void,
-    pub(super) arg_index: *mut c_void,
-    pub(super) arg_scope: i64,
-    pub(super) arg_hop: i64,
-    pub(super) out_relation: &'a0 mut *mut c_void,
-    pub(super) out_btree: &'a1 mut u64,
-    pub(super) out_journal: &'a2 mut u64,
-    pub(super) out_member: &'a3 mut i64,
-    pub(super) out_key: &'a4 mut i64,
-    pub(super) eb: &'a5 mut SiftErrBuf,
+#[derive(Copy, Clone, Debug, Default)]
+pub(super) struct ResolvedHop {
+    pub(super) relation: *mut c_void,
+    pub(super) btree: u64,
+    pub(super) journal: u64,
+    pub(super) member: i64,
+    pub(super) key: i64,
 }
 pub(super) unsafe fn resolve_hop(
-    ResolveHopArgs {
-        arg_heap,
-        arg_index,
-        arg_scope,
-        arg_hop,
-        out_relation,
-        out_btree,
-        out_journal,
-        out_member,
-        out_key,
-        eb,
-    }: ResolveHopArgs<'_, '_, '_, '_, '_, '_>,
+    arg_heap: *mut c_void,
+    arg_index: *mut c_void,
+    arg_scope: i64,
+    arg_hop: i64,
+    out: &mut ResolvedHop,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (heap, idx) = (arg_heap, arg_index);
     let (mut count, mut spec_ptr) = (0, ptr::null_mut());
@@ -100,27 +90,27 @@ pub(super) unsafe fn resolve_hop(
     let (mut rel, mut a, mut b, mut bt) = (ptr::null_mut(), 0i16, 0i16, 0u32);
     crate::try_status!(unsafe {
         crate::guard::run_ffi(eb, || {
-            sift_rs_scope_path_index(SiftRsScopePathIndexArgs {
-                heap: heap.cast(),
-                index: idx.cast(),
-                spec: spec_ptr.cast(),
-                path: j,
-                rel_out: &mut rel,
-                a_out: &mut a,
-                b_out: &mut b,
-                bt_out: &mut bt,
-            })
+            (rel, a, b, bt) =
+                sift_rs_scope_path_index(heap.cast(), idx.cast(), spec_ptr.cast(), j)?;
+            Ok(())
         })
     });
     let mut jrnl = 0u32;
     if bt != 0 {
-        crate::try_status!(unsafe { sift_rs_scope_hop_journal(rel, j, a, b, bt, &mut jrnl, eb) });
+        crate::try_status!(unsafe {
+            crate::guard::run_ffi(eb, || {
+                jrnl = sift_rs_scope_hop_journal(rel, j, a, b, bt)?;
+                Ok(())
+            })
+        });
     }
-    *out_relation = rel.cast();
-    *out_btree = bt as u64;
-    *out_journal = jrnl as u64;
-    *out_member = a as i64;
-    *out_key = b as i64;
+    *out = ResolvedHop {
+        relation: rel.cast(),
+        btree: bt as u64,
+        journal: jrnl as u64,
+        member: a as i64,
+        key: b as i64,
+    };
     SiftStatus::Ok
 }
 pub(super) unsafe fn conn_keys_free(arg_keys: *mut c_void) {
@@ -207,29 +197,20 @@ pub(super) unsafe fn stale_close(arg_heap: *mut sift_abi::HostRel, arg_snap: *mu
         ffi::sift_sc_release_snapshot(arg_snap.cast());
     }
 }
-pub(super) struct DirSummaryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub(super) arg_index: *mut c_void,
-    pub(super) arg_count: i64,
-    pub(super) arg_mask: u64,
-    pub(super) out_paid: &'a0 mut u64,
-    pub(super) out_rows: &'a1 mut u64,
-    pub(super) out_entries: &'a2 mut u64,
-    pub(super) out_columns: &'a3 mut f64,
-    pub(super) out_stored: &'a4 mut bool,
-    pub(super) eb: &'a5 mut SiftErrBuf,
+#[derive(Copy, Clone, Debug, Default)]
+pub(super) struct DirSummary {
+    pub(super) paid: u64,
+    pub(super) rows: u64,
+    pub(super) entries: u64,
+    pub(super) columns: f64,
+    pub(super) stored: bool,
 }
 pub(super) unsafe fn dir_summary(
-    DirSummaryArgs {
-        arg_index,
-        arg_count,
-        arg_mask,
-        out_paid,
-        out_rows,
-        out_entries,
-        out_columns,
-        out_stored,
-        eb,
-    }: DirSummaryArgs<'_, '_, '_, '_, '_, '_>,
+    arg_index: *mut c_void,
+    arg_count: i64,
+    arg_mask: u64,
+    out: &mut DirSummary,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (idx, nsc, mask) = (arg_index, arg_count as i32, arg_mask);
@@ -278,11 +259,13 @@ pub(super) unsafe fn dir_summary(
         }
         sift_cpg_dir_free(snap.cast());
         if run_st == SiftStatus::Ok {
-            *out_paid = paid;
-            *out_rows = rows;
-            *out_entries = entries;
-            *out_columns = ecol;
-            *out_stored = stored;
+            *out = DirSummary {
+                paid,
+                rows,
+                entries,
+                columns: ecol,
+                stored,
+            };
         }
         run_st
     }
@@ -529,36 +512,24 @@ pub(super) unsafe fn journal_rel_index_list(
         *out_count = lc_i1 as u64;
     })
 }
-pub(super) struct JournalCandCheckArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(super) arg_oid: u64,
-    pub(super) arg_btree: u64,
-    pub(super) arg_member: i64,
-    pub(super) arg_key: i64,
-    pub(super) arg_pending: bool,
-    pub(super) arg_have_pred: bool,
-    pub(super) arg_pred: *mut c_void,
-    pub(super) out_loaded: &'a0 mut bool,
-    pub(super) out_predicate: &'a1 mut *mut c_void,
-    pub(super) out_index: &'a2 mut *mut c_void,
-    pub(super) out_valid: &'a3 mut bool,
-    pub(super) eb: &'a4 mut SiftErrBuf,
+#[derive(Copy, Clone, Debug, Default)]
+pub(super) struct JournalCandCheck {
+    pub(super) loaded: bool,
+    pub(super) predicate: *mut c_void,
+    pub(super) index: *mut c_void,
+    pub(super) valid: bool,
 }
 pub(super) unsafe fn journal_cand_check(
-    JournalCandCheckArgs {
-        arg_oid,
-        arg_btree,
-        arg_member,
-        arg_key,
-        arg_pending,
-        arg_have_pred,
-        arg_pred,
-        out_loaded,
-        out_predicate,
-        out_index,
-        out_valid,
-        eb,
-    }: JournalCandCheckArgs<'_, '_, '_, '_, '_>,
+    arg_oid: u64,
+    arg_btree: u64,
+    attrs: (i64, i64),
+    arg_pending: bool,
+    pred_state: (bool, *mut c_void),
+    out: &mut JournalCandCheck,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let (arg_member, arg_key) = attrs;
+    let (arg_have_pred, arg_pred) = pred_state;
     let mut idx = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_cpg_index_open(arg_oid as u32, ACCESS_SHARE_LOCK, &mut idx, eb)
@@ -598,14 +569,14 @@ pub(super) unsafe fn journal_cand_check(
             }
         }
     }
-    *out_predicate = arg_pred;
-    *out_loaded = arg_have_pred;
+    out.predicate = arg_pred;
+    out.loaded = arg_have_pred;
     if ok {
         if !arg_have_pred {
             let st = unsafe {
                 ffi::sift_sc_predicate(
                     arg_btree as u32,
-                    core::ptr::from_mut(out_predicate).cast(),
+                    core::ptr::from_mut(&mut out.predicate).cast(),
                     eb,
                 )
             };
@@ -613,9 +584,9 @@ pub(super) unsafe fn journal_cand_check(
                 unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
                 return st;
             }
-            *out_loaded = true;
+            out.loaded = true;
         }
-        let st = unsafe { ffi::sift_sc_implied(idx, (*out_predicate).cast(), &mut ok, eb) };
+        let st = unsafe { ffi::sift_sc_implied(idx, out.predicate.cast(), &mut ok, eb) };
         if st != SiftStatus::Ok {
             unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
             return st;
@@ -624,8 +595,8 @@ pub(super) unsafe fn journal_cand_check(
     if !ok {
         unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
     }
-    *out_index = if ok { idx.cast() } else { ptr::null_mut() };
-    *out_valid = ok;
+    out.index = if ok { idx.cast() } else { ptr::null_mut() };
+    out.valid = ok;
     SiftStatus::Ok
 }
 pub(super) unsafe fn journal_cand_rank(

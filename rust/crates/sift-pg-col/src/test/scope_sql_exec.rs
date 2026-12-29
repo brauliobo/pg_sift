@@ -25,8 +25,7 @@ use crate::pg_prim::{
 };
 use crate::scope::decl::{SiftScopeLegC, sift_rs_scope_legs_find};
 use crate::scope::journal::{
-    SiftConnKeysC, SiftConnStampC, SiftRsScopeChangedArgs, sift_rs_scope_changed,
-    sift_rs_scope_take, sift_rs_scope_vouch,
+    SiftConnKeysC, SiftConnStampC, sift_rs_scope_changed, sift_rs_scope_take, sift_rs_scope_vouch,
 };
 use crate::scope::stale::{
     sift_rs_scope_refresh_balance, sift_rs_scope_stale_begin, sift_rs_scope_stale_end,
@@ -274,19 +273,16 @@ pub(super) fn dispatch_scope_test(
                     let snap = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                         crate::pg_prim::sift_cpg_active_snap(output, eb)
                     })?;
-                    let mut why = 0;
-                    sift_rs_scope_changed(SiftRsScopeChangedArgs {
-                        index: idx.cast(),
-                        scope: sift_cpg_arg_i32(fcinfo, 1),
-                        stamp: st.as_ptr(),
-                        snap: snap.cast(),
-                        cap: sift_cpg_arg_i32(fcinfo, 4) as u32,
-                        keys: ptr::null(),
-                        nkeys: 0,
-                        km: ptr::null_mut(),
-                        out: (&raw mut keys),
-                        why_out: &mut why,
-                    })?;
+                    let (k, why) = sift_rs_scope_changed(
+                        idx.cast(),
+                        sift_cpg_arg_i32(fcinfo, 1),
+                        st.as_ptr(),
+                        snap.cast(),
+                        sift_cpg_arg_i32(fcinfo, 4) as u32,
+                        (ptr::null(), 0),
+                        ptr::null_mut(),
+                    )?;
+                    keys = k;
                     sift_rs_test_changed_emit(rsi.cast(), why, keys.keys, keys.n)
                 })();
                 sift_conn_keys_free(&mut keys);

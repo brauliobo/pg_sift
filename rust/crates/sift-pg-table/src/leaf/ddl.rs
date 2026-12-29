@@ -523,29 +523,31 @@ pub unsafe fn ddl_flush_all_slabs_try(rel: *mut HostRel) -> Result<(), sift_host
     }
     Ok(())
 }
-#[derive(Debug)]
-pub struct DdlBeforeTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub rel: *mut HostRel,
-    pub stmt: *mut c_void,
-    pub ek: &'a0 mut c_int,
-    pub co: &'a1 mut *const c_char,
-    pub ow: &'a2 mut *const c_char,
-    pub to_t: &'a3 mut *const c_char,
-    pub qc: &'a4 mut *const c_char,
-    pub is_s: &'a5 mut bool,
+#[derive(Copy, Clone, Debug)]
+pub struct DdlBeforeErr {
+    pub kind: c_int,
+    pub col: *const c_char,
+    pub opt_or_what: *const c_char,
+    pub to_type: *const c_char,
+    pub qcol: *const c_char,
+    pub is_str: bool,
+}
+impl Default for DdlBeforeErr {
+    fn default() -> Self {
+        Self {
+            kind: 0,
+            col: ptr::null(),
+            opt_or_what: ptr::null(),
+            to_type: ptr::null(),
+            qcol: ptr::null(),
+            is_str: false,
+        }
+    }
 }
 pub unsafe fn ddl_before_try(
-    DdlBeforeTryArgs {
-        rel,
-        stmt,
-        ek,
-        co,
-        ow,
-        to_t,
-        qc,
-        is_s,
-    }: DdlBeforeTryArgs<'_, '_, '_, '_, '_, '_>,
-) -> Result<(), sift_host::SiftError> {
+    rel: *mut HostRel,
+    stmt: *mut c_void,
+) -> Result<DdlBeforeErr, sift_host::SiftError> {
     unsafe {
         let s = &*store_open_impl(rel)?;
         let rid = crate::leaf::rel_id(rel);
@@ -560,7 +562,6 @@ pub unsafe fn ddl_before_try(
             (c"compression", s.opts.compression),
         ];
         let (mut fence, mut fold, mut drp) = (false, false, false);
-        *ek = 0;
         let mut idx = 0u32;
         loop {
             let mut cio = CSiftF2PgIo {
@@ -579,10 +580,12 @@ pub unsafe fn ddl_before_try(
             let mut ttl: CSiftTtlPolicy = FromZeros::new_zeroed();
             if sub == DDL_AT_REMOVE_NOT_NULL {
                 if sift_ttl_policy_of(rel, &mut ttl) && cstr_str(ttl.col) == cstr_str(cname) {
-                    *ek = 2;
-                    *co = cname;
-                    *ow = c"drop NOT NULL of".as_ptr();
-                    return Ok(());
+                    return Ok(DdlBeforeErr {
+                        kind: 2,
+                        col: cname,
+                        opt_or_what: c"drop NOT NULL of".as_ptr(),
+                        ..DdlBeforeErr::default()
+                    });
                 }
             } else if sub == DDL_AT_REMOVE_CONSTRAINT {
                 if sift_ttl_policy_of(rel, &mut ttl) {
@@ -594,26 +597,32 @@ pub unsafe fn ddl_before_try(
                     c_op(38, &mut nio)?;
                     if !nio.cp1.is_null() && cstr_str(nio.cp1.cast()) == cstr_str(cname) {
                         let dup = strdup_cx(crate::host::sift_r3_mcxt_current(), ttl.col)?;
-                        *ek = 2;
-                        *co = dup;
-                        *ow = c"drop NOT NULL of".as_ptr();
-                        return Ok(());
+                        return Ok(DdlBeforeErr {
+                            kind: 2,
+                            col: dup,
+                            opt_or_what: c"drop NOT NULL of".as_ptr(),
+                            ..DdlBeforeErr::default()
+                        });
                     }
                 }
             } else if sub == AT_REMOVE_COLUMN {
                 for &(nm, val) in &topts {
                     if sift_names_option_names_column(nm.as_ptr(), val, rid, cname) {
-                        *ek = 1;
-                        *co = cname;
-                        *ow = nm.as_ptr();
-                        return Ok(());
+                        return Ok(DdlBeforeErr {
+                            kind: 1,
+                            col: cname,
+                            opt_or_what: nm.as_ptr(),
+                            ..DdlBeforeErr::default()
+                        });
                     }
                 }
                 if sift_ttl_policy_of(rel, &mut ttl) && cstr_str(ttl.col) == cstr_str(cname) {
-                    *ek = 2;
-                    *co = cname;
-                    *ow = c"drop".as_ptr();
-                    return Ok(());
+                    return Ok(DdlBeforeErr {
+                        kind: 2,
+                        col: cname,
+                        opt_or_what: c"drop".as_ptr(),
+                        ..DdlBeforeErr::default()
+                    });
                 }
                 fence = true;
             } else if sub == AT_ALTER_COLUMN_TYPE {
@@ -628,10 +637,12 @@ pub unsafe fn ddl_before_try(
                     && sift_ttl_policy_of(rel, &mut ttl)
                     && cstr_str(ttl.col) == cstr_str(cname)
                 {
-                    *ek = 2;
-                    *co = cname;
-                    *ow = c"change the type of".as_ptr();
-                    return Ok(());
+                    return Ok(DdlBeforeErr {
+                        kind: 2,
+                        col: cname,
+                        opt_or_what: c"change the type of".as_ptr(),
+                        ..DdlBeforeErr::default()
+                    });
                 }
                 if (tio.a as i32) > 0 {
                     let kf = (tio.b & 0xFF) as u8;
@@ -645,12 +656,14 @@ pub unsafe fn ddl_before_try(
                         (tio.b & (1 << 18)) != 0,
                     );
                     if !sf && !tio.b0 {
-                        *ek = 3;
-                        *co = cname;
-                        *to_t = tio.cp1.cast();
-                        *qc = tio.p2.cast();
-                        *is_s = u32::from(kt) == SIFT_CELL_STR;
-                        return Ok(());
+                        return Ok(DdlBeforeErr {
+                            kind: 3,
+                            col: cname,
+                            to_type: tio.cp1.cast(),
+                            qcol: tio.p2.cast(),
+                            is_str: u32::from(kt) == SIFT_CELL_STR,
+                            ..DdlBeforeErr::default()
+                        });
                     }
                 }
                 fold = true;
@@ -687,7 +700,7 @@ pub unsafe fn ddl_before_try(
         if fence {
             crate::leaf::ddl::ddl_flush_all_slabs_try(rel)?;
         }
-        Ok(())
+        Ok(DdlBeforeErr::default())
     }
 }
 pub unsafe fn ddl_after_try(

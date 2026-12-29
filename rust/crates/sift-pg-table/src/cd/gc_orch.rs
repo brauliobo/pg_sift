@@ -1,6 +1,6 @@
 use crate::cd::api::{
-    SiftColDeltaCompactStreamArgs, sift_col_delta_compact_carry, sift_col_delta_compact_stream,
-    sift_col_delta_freeze_plan, sift_col_delta_sorted_gens,
+    sift_col_delta_compact_carry, sift_col_delta_compact_stream, sift_col_delta_freeze_plan,
+    sift_col_delta_sorted_gens,
 };
 use crate::cd::api_io::sift_tbl_cd_fresh_entry_into;
 use crate::cd::bridge::sift_rs_all_gens_present_sorted;
@@ -12,8 +12,7 @@ use crate::cd::delta_events::sift_col_delta_fold_idx_reset;
 use crate::cd::dir_cov_pg::{CSiftExtent, sift_cddir_page_span};
 use crate::cd::fold::{CFoldDensity, CSiftColDeltaGc};
 use crate::cd::fold_engine::{
-    CGcOpArg, CPartDensityIn, SiftRsCdfoFoldGensCollectArgs, sift_rs_cdfo_fold_gens_collect,
-    sift_rs_cdfo_gc_run,
+    CGcOpArg, CPartDensityIn, sift_rs_cdfo_fold_gens_collect, sift_rs_cdfo_gc_run,
 };
 use crate::cd::fold_orch::{
     FoldState, Trail, dummy_hz, fo_carry_plan, sift_pg_cd_corrupt_why, sift_pg_cd_entry_part_id,
@@ -29,8 +28,8 @@ use crate::cd::fold_orch::{
 use crate::cd::fold_orch::{sift_pg_cd_test_classify_bytes, trail_page_at_cb};
 use crate::cd::orch::{sift_col_delta_chain_out_begin, sift_col_delta_chain_out_seal};
 use crate::cd::trail::{
-    SiftRsTrailInfoArgs, sift_rs_trail_copy_dir_blks, sift_rs_trail_dir_blk_at,
-    sift_rs_trail_extents, sift_rs_trail_info, sift_rs_trail_page_meta, sift_rs_trail_set_from,
+    sift_rs_trail_copy_dir_blks, sift_rs_trail_dir_blk_at, sift_rs_trail_extents,
+    sift_rs_trail_info, sift_rs_trail_page_meta, sift_rs_trail_set_from,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use core::ffi::{c_char, c_int, c_void};
@@ -117,15 +116,11 @@ unsafe fn gc_op_cb(
                     } else {
                         sift_col_delta_compact_stream(
                             &g.src,
-                            ptr::null(),
-                            0,
-                            g.live,
-                            g.np,
+                            &[],
+                            sift_pg_base::guard::opt_slice(g.live, g.np.max(0) as usize),
                             &g.hz,
-                            SiftColDeltaCompactStreamArgs {
-                                fold_limit: u32::MAX,
-                                plan: &mut g.plan,
-                            },
+                            u32::MAX,
+                            &mut g.plan,
                         );
                     }
                     arg.u32_a = g.plan.ncarry as u32;
@@ -155,22 +150,12 @@ unsafe fn gc_op_cb(
                         &none,
                     );
                 } else if op == 10 {
-                    let mut ndir = 0;
                     let mut pages = 0;
                     g.shrink_prefix = CSiftColDeltaAnchor {
                         delta_head_blkno: u32::MAX,
                         ..Default::default()
                     };
-                    sift_rs_trail_info(SiftRsTrailInfoArgs {
-                        ptr: g.t.rs.cast(),
-                        npages_out: ptr::null_mut(),
-                        ndir_out: &mut ndir,
-                        from_out: ptr::null_mut(),
-                        nrecords_out: ptr::null_mut(),
-                        head_gen_out: ptr::null_mut(),
-                        min_xid_out: ptr::null_mut(),
-                        prefix_held_out: ptr::null_mut(),
-                    });
+                    let ndir = sift_rs_trail_info(g.t.rs.cast()).ndir;
                     if ndir > 1 {
                         let mut lo = 0;
                         let mut hi = 0;
@@ -203,15 +188,11 @@ unsafe fn gc_op_cb(
                         sift_col_delta_compact_plan_free(&mut g.plan);
                         sift_col_delta_compact_stream(
                             &g.src,
-                            ptr::null(),
-                            0,
-                            g.live,
-                            g.np,
+                            &[],
+                            sift_pg_base::guard::opt_slice(g.live, g.np.max(0) as usize),
                             &g.hz,
-                            SiftColDeltaCompactStreamArgs {
-                                fold_limit: u32::MAX,
-                                plan: &mut g.plan,
-                            },
+                            u32::MAX,
+                            &mut g.plan,
                         );
                         if g.plan.ndropped == 0 {
                             arg.flag = false;
@@ -298,49 +279,23 @@ pub unsafe fn cdfo_min_xid_rs(
         if !trail_open(&mut t, rel, entry, None) {
             *out = 0;
         } else {
-            sift_rs_trail_info(SiftRsTrailInfoArgs {
-                ptr: t.rs.cast(),
-                npages_out: ptr::null_mut(),
-                ndir_out: ptr::null_mut(),
-                from_out: ptr::null_mut(),
-                nrecords_out: ptr::null_mut(),
-                head_gen_out: ptr::null_mut(),
-                min_xid_out: out,
-                prefix_held_out: ptr::null_mut(),
-            });
+            *out = sift_rs_trail_info(t.rs.cast()).min_xid;
             trail_free(&mut t);
         }
     }
     Ok(())
 }
-#[derive(Debug)]
-pub struct CdfoFoldGensCollectRsArgs<'a0, 'a1> {
-    pub rel: *mut HostRel,
-    pub entry: *const c_void,
-    pub parts: *const c_void,
-    pub np: c_int,
-    pub hz_u64: u64,
-    pub fs: bool,
-    pub orank: &'a0 mut *mut CFoldDensity,
-    pub onr: &'a1 mut c_int,
-}
 pub unsafe fn cdfo_fold_gens_collect_rs(
-    CdfoFoldGensCollectRsArgs {
-        rel,
-        entry,
-        parts,
-        np,
-        hz_u64,
-        fs,
-        orank,
-        onr,
-    }: CdfoFoldGensCollectRsArgs<'_, '_>,
-) -> Result<(), sift_host::SiftError> {
+    rel: *mut HostRel,
+    entry: *const c_void,
+    parts: *const c_void,
+    np: c_int,
+    hz_u64: u64,
+    fs: bool,
+) -> Result<(*mut CFoldDensity, c_int), sift_host::SiftError> {
     unsafe {
         let mut a = crate::cd::xlog::CSiftColDeltaAnchor::default();
         sift_pg_cd_manifest_read_cd(rel, entry, &mut a);
-        *orank = ptr::null_mut();
-        *onr = 0;
         let mut t = crate::cd::fold_orch::Trail::default();
         let pid = sift_pg_cd_entry_part_id(entry.cast());
         if (fs || sift_pg_cd_fold_due(rel, &a, entry.cast()))
@@ -361,27 +316,21 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
                 status: dummy_hz,
             };
             sift_pg_cd_hc_new_on_stack(hz_u64, &mut hc, &mut hz);
-            let mut why = ptr::null();
-            let mut rank_eng = ptr::null_mut();
-            sift_rs_cdfo_fold_gens_collect(SiftRsCdfoFoldGensCollectArgs {
-                trail: t.rs,
-                parts: opt_slice(pin.as_ptr(), np.max(0) as usize),
-                nparts: np,
-                hz: &hz,
-                read_fn: trail_read_blk_cb,
-                read_ctx: (&raw mut t).cast(),
-                rank_out: &mut rank_eng,
-                nrank_out: onr,
-                why_out: &mut why,
-            })?;
-            *orank = rank_eng;
+            let (rank_eng, nrank, why) = sift_rs_cdfo_fold_gens_collect(
+                t.rs,
+                opt_slice(pin.as_ptr(), np.max(0) as usize),
+                &hz,
+                trail_read_blk_cb,
+                (&raw mut t).cast(),
+            )?;
             trail_free(&mut t);
             if !why.is_null() {
                 sift_pg_cd_corrupt_why(rel, why, pid);
             }
+            return Ok((rank_eng, nrank));
         }
     }
-    Ok(())
+    Ok((ptr::null_mut(), 0))
 }
 #[cfg(feature = "testing")]
 pub unsafe fn sift_tbl_cd_test_classify_entry(
@@ -435,15 +384,11 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
         let mut plan = core::mem::MaybeUninit::<CSiftColDeltaCompactPlan>::zeroed().assume_init();
         sift_col_delta_compact_stream(
             &src,
-            f.gens.as_ptr(),
-            f.gens.len() as c_int,
-            f.pre_live,
-            f.pre_nlive,
+            &f.gens,
+            sift_pg_base::guard::opt_slice(f.pre_live, f.pre_nlive.max(0) as usize),
             &f.hz,
-            SiftColDeltaCompactStreamArgs {
-                fold_limit: f.nrecords,
-                plan: &mut plan,
-            },
+            f.nrecords,
+            &mut plan,
         );
         if plan.nfolded == 0 && plan.ndropped == 0 && plan.nwant == 0 {
             sift_col_delta_compact_plan_free(&mut plan);
@@ -483,17 +428,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
             return true;
         }
         let live = sift_col_delta_sorted_gens(parts, np);
-        let mut prefix_held = false;
-        sift_rs_trail_info(SiftRsTrailInfoArgs {
-            ptr: t.rs.cast(),
-            npages_out: ptr::null_mut(),
-            ndir_out: ptr::null_mut(),
-            from_out: ptr::null_mut(),
-            nrecords_out: ptr::null_mut(),
-            head_gen_out: ptr::null_mut(),
-            min_xid_out: ptr::null_mut(),
-            prefix_held_out: &mut prefix_held,
-        });
+        let prefix_held = sift_rs_trail_info(t.rs.cast()).prefix_held;
         if !f.out.is_null()
             && (!prefix_held
                 || !sift_rs_all_gens_present_sorted(
@@ -527,15 +462,11 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
         let mut plan = CSiftColDeltaCompactPlan::default();
         sift_col_delta_compact_stream(
             &src,
-            f.gens.as_ptr(),
-            f.gens.len() as c_int,
-            live,
-            np,
+            &f.gens,
+            sift_pg_base::guard::opt_slice(live, np.max(0) as usize),
             &f.hz,
-            SiftColDeltaCompactStreamArgs {
-                fold_limit: fl,
-                plan: &mut plan,
-            },
+            fl,
+            &mut plan,
         );
         let mut rw = true;
         let mut pl = true;
@@ -571,7 +502,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
         let fr = sift_rs_trail_extents(t.rs.cast(), 0, 0, &mut nf);
         let mut ndir = 0;
         let db = sift_rs_trail_copy_dir_blks(t.rs.cast(), &mut ndir);
-        sift_pg_cd_fo_commit_edit(crate::leaf::cd_fold::CdFoCommitEditArgs {
+        sift_pg_cd_fo_commit_edit(crate::leaf::cd_fold::CdFoCommitEditReq {
             edit_p: edit.cast(),
             na: &f.new_anchor,
             rel: rel_ext,

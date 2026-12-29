@@ -369,31 +369,16 @@ pub unsafe extern "C" fn sift_names_rewrite_expr(
         })
     }
 }
-#[derive(Debug)]
-pub struct SuggestSpecTryArgs<'a0> {
-    pub rel: *mut HostRel,
-    pub attno: i16,
-    pub col: *const c_char,
-    pub count: c_int,
-    pub ncols: *mut c_int,
-    pub ngroups: *mut c_int,
-    pub sample: *const c_void,
-    pub out: *mut *mut c_char,
-    pub eb: &'a0 mut SiftErrBuf,
-}
 pub unsafe fn suggest_spec_try(
-    SuggestSpecTryArgs {
-        rel,
-        attno,
-        col,
-        count,
-        ncols,
-        ngroups,
-        sample,
-        out,
-        eb,
-    }: SuggestSpecTryArgs<'_>,
-) -> SiftStatus {
+    rel: *mut HostRel,
+    attno: i16,
+    col: *const c_char,
+    count: c_int,
+    counts: (*mut c_int, *mut c_int),
+    sample: *const c_void,
+    eb: &mut SiftErrBuf,
+) -> Result<*mut c_char, SiftStatus> {
+    let (ncols, ngroups) = counts;
     let tree = sift_rs_suggest_new(unsafe { *ncols }, unsafe { *ngroups });
     let st = unsafe {
         access::sift_cm_names_sample(
@@ -417,16 +402,17 @@ pub unsafe fn suggest_spec_try(
         }
     }
     unsafe { sift_rs_suggest_free(tree) };
-    if final_st == SiftStatus::Ok {
-        unsafe { *out = result };
-    }
     let _ = (
         sift_cpg_check_interrupts,
         sift_cpg_mcxt_create,
         sift_cpg_mcxt_switch,
         sift_keystore_follow_names,
     );
-    final_st
+    if final_st == SiftStatus::Ok {
+        Ok(result)
+    } else {
+        Err(final_st)
+    }
 }
 pub unsafe extern "C" fn sift_col_suggest_spec(
     rel: *mut HostRel,
@@ -439,17 +425,13 @@ pub unsafe extern "C" fn sift_col_suggest_spec(
 ) -> *mut c_char {
     unsafe {
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            suggest_spec_try(SuggestSpecTryArgs {
-                rel,
-                attno,
-                col,
-                count,
-                ncols,
-                ngroups,
-                sample: sample.cast(),
-                out,
-                eb,
-            })
+            match suggest_spec_try(rel, attno, col, count, (ncols, ngroups), sample.cast(), eb) {
+                Ok(res) => {
+                    *out = res;
+                    SiftStatus::Ok
+                }
+                Err(st) => st,
+            }
         })
     }
 }
@@ -645,20 +627,20 @@ pub unsafe fn names_sql_dispatch(
                     return sift_r3_raise_err_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb);
                 }
                 let (mut ncols, mut ngroups) = (0, 0);
-                let mut res = ptr::null_mut();
-                let st = suggest_spec_try(SuggestSpecTryArgs {
+                let res = suggest_spec_try(
                     rel,
                     attno,
                     col,
-                    count: sample,
-                    ncols: &mut ncols,
-                    ngroups: &mut ngroups,
-                    sample: ptr::null(),
-                    out: &mut res,
+                    sample,
+                    (&mut ncols, &mut ngroups),
+                    ptr::null(),
                     eb,
-                });
+                );
                 sift_cpg_table_close(rel, ACCESS_SHARE_LOCK);
-                sift_pg_base::try_status!(st);
+                let res = match res {
+                    Ok(p) => p,
+                    Err(st) => return st,
+                };
                 if res.is_null() {
                     *isnull = true;
                     return SiftStatus::Ok;

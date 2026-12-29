@@ -7,9 +7,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 pub use sift_abi::ffi::CSiftConnStamp;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_col_am::dispatch::{FormatMajor, SIFT_FORMAT1_MAJOR, SIFT_FORMAT2_MAJOR_ID};
+use sift_col_am::dispatch::{FormatMajor, SIFT_FORMAT1_MAJOR};
 use sift_col_am::route::{
-    JrnlCoversRowsArgs, ParentIndexCandidate, jrnl_covers_rows, parse_repack_index_oid,
+    JrnlCoverInfo, ParentIndexCandidate, jrnl_covers_rows, parse_repack_index_oid,
     scope_journal_read_stamp, select_serving_index, xid_precedes,
 };
 use sift_col_api::{ConnStamp, HostAttrNum, HostRelId};
@@ -22,8 +22,8 @@ unsafe fn sift_conn_specs_free(specs: *mut CSiftConnSpecs) {
     unsafe { crate::host::sift_conn_specs_free(specs.cast()) }
 }
 use sift_pg_col::am::connection_journal::{
-    SiftR3ConnJrnlChangedTryArgs, sift_r3_conn_collect_serving_cands_try,
-    sift_r3_conn_format_major_try, sift_r3_conn_journal_alter_try, sift_r3_conn_jrnl_changed_try,
+    sift_r3_conn_collect_serving_cands_try, sift_r3_conn_format_major_try,
+    sift_r3_conn_journal_alter_try, sift_r3_conn_jrnl_changed_try,
     sift_r3_conn_jrnl_covers_info_try, sift_r3_conn_jrnl_inserted_rows_try,
     sift_r3_conn_jrnl_on_try, sift_r3_conn_jrnl_take_try, sift_r3_conn_jrnl_unchanged_try,
     sift_r3_conn_jrnl_vouches_try, sift_r3_conn_major_of_try, sift_r3_conn_rel_is_f1_index_try,
@@ -66,12 +66,8 @@ pub unsafe fn sift_rs_jrnl_covers_rows(
         let info = sift_pg_base::guard::host_out(CJrnlCoversInfo::default(), |output, eb| {
             sift_r3_conn_jrnl_covers_info_try(heap, index, output, eb)
         })?;
-        let fmt = if info.format_major == SIFT_FORMAT2_MAJOR_ID {
-            FormatMajor::F2
-        } else {
-            FormatMajor::F1
-        };
-        let covers = jrnl_covers_rows(JrnlCoversRowsArgs {
+        let fmt = FormatMajor::from_u16_or_f1(info.format_major);
+        let covers = jrnl_covers_rows(JrnlCoverInfo {
             is_sift_col: info.index_ready,
             is_ready: info.indisvalid,
             is_valid: info.indislive,
@@ -196,19 +192,15 @@ pub unsafe fn sift_rs_jrnl_changed(
     }: SiftRsJrnlChangedArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let why = sift_pg_base::guard::host_out(SIFT_CONN_OK, |output, eb| {
-            sift_r3_conn_jrnl_changed_try(SiftR3ConnJrnlChangedTryArgs {
-                heap,
-                index,
-                stamp: stamp.cast(),
-                snap,
-                cap,
-                heap_rows,
-                out_keys,
-                out_why: output,
-                err: eb,
-            })
-        })?;
+        let why = sift_r3_conn_jrnl_changed_try(
+            heap,
+            index,
+            stamp.cast(),
+            snap,
+            cap,
+            heap_rows,
+            out_keys,
+        )?;
         *out_why = why;
         Ok(())
     }

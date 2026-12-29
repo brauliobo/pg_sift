@@ -245,7 +245,7 @@ pub type FoldCollectRecTryFn = unsafe fn(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 #[derive(Debug)]
-pub struct SiftRsFoldIdxGranCollectArgs<'a0> {
+pub struct FoldIdxGranCollectReq<'a0> {
     pub x: *const SiftRsFoldIdx,
     pub gen_idx: c_int,
     pub granule_id: u32,
@@ -263,7 +263,7 @@ pub struct SiftRsFoldIdxGranCollectArgs<'a0> {
     pub err: &'a0 mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_fold_idx_gran_collect(
-    SiftRsFoldIdxGranCollectArgs {
+    FoldIdxGranCollectReq {
         x,
         gen_idx,
         granule_id,
@@ -279,7 +279,7 @@ pub unsafe fn sift_rs_fold_idx_gran_collect(
         page_ctx,
         collect_rec_try,
         err,
-    }: SiftRsFoldIdxGranCollectArgs<'_>,
+    }: FoldIdxGranCollectReq<'_>,
 ) -> SiftStatus {
     unsafe {
         {
@@ -451,7 +451,7 @@ pub unsafe fn sift_rs_fold_apply_row_tids(gm: *const CSiftColDeltaGranMap, tids:
     }
 }
 #[derive(Debug)]
-pub struct SiftRsFoldIdxGranBuildArgs<'a0> {
+pub struct FoldIdxGranBuildReq<'a0> {
     pub x: *mut SiftRsFoldIdx,
     pub gen_idx: c_int,
     pub granule_id: u32,
@@ -470,7 +470,7 @@ pub struct SiftRsFoldIdxGranBuildArgs<'a0> {
     pub err: &'a0 mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_fold_idx_gran_build(
-    SiftRsFoldIdxGranBuildArgs {
+    FoldIdxGranBuildReq {
         x,
         gen_idx,
         granule_id,
@@ -487,7 +487,7 @@ pub unsafe fn sift_rs_fold_idx_gran_build(
         collect_rec_try,
         gm_out,
         err,
-    }: SiftRsFoldIdxGranBuildArgs<'_>,
+    }: FoldIdxGranBuildReq<'_>,
 ) -> SiftStatus {
     unsafe {
         use crate::host::{sift_col_delta_collector_free, sift_rs_col_delta_collector_new};
@@ -504,7 +504,7 @@ pub unsafe fn sift_rs_fold_idx_gran_build(
                     host_call(|eb| {
                         sift_pg_base::guard::run_ffi(eb, || sift_rs_col_delta_collector_new(&mut c))
                     })?;
-                    let st2 = sift_rs_fold_idx_gran_collect(SiftRsFoldIdxGranCollectArgs {
+                    let st2 = sift_rs_fold_idx_gran_collect(FoldIdxGranCollectReq {
                         x,
                         gen_idx,
                         granule_id,

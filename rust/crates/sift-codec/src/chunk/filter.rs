@@ -4,9 +4,9 @@
 use sift_host::SiftError;
 
 use crate::kernels::{
-    UnpackDeltaRangeI64Args, bit_words, clear_tail, range_i64, range_u8, range_u16_bytes,
-    range_u32, range_u32_bytes, range_u64_bytes, rows_for, set_ones, set_range, set_zeros,
-    unpack_delta_range_i64, unpack_range32_bytes,
+    bit_words, clear_tail, range_i64, range_u8, range_u16_bytes, range_u32, range_u32_bytes,
+    range_u64_bytes, rows_for, set_ones, set_range, set_zeros, unpack_delta_range_i64,
+    unpack_range32_bytes,
 };
 use crate::{corrupt, read_i64_le};
 
@@ -298,16 +298,15 @@ fn filter_delta(
         } else if bounded && lo <= bmin && hi >= bmax {
             set_ones(&mut bits[w0..w0 + nw], cnt);
         } else {
-            unpack_delta_range_i64(UnpackDeltaRangeI64Args {
-                src_bytes: &words[b * blk_stride..],
-                w: w_u32,
+            unpack_delta_range_i64(
+                &words[b * blk_stride..],
+                w_u32,
                 cnt,
-                first: cur_first,
-                add: nd.mind,
-                lo,
-                hi,
-                bits: &mut bits[w0..w0 + nw],
-            });
+                cur_first,
+                nd.mind,
+                (lo, hi),
+                &mut bits[w0..w0 + nw],
+            );
         }
         cur_first = next_first;
     }

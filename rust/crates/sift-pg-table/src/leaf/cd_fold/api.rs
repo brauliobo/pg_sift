@@ -88,19 +88,8 @@ pub unsafe fn cd_gc_replace_segment(
         sift_col_delta_chain_out_feed(co, plan, src, next, ptr::null());
         sift_col_delta_chain_out_seal(co);
     }
-    let (mut t_ndir, mut t_from) = (0i32, 0i32);
-    unsafe {
-        sift_rs_trail_info(SiftRsTrailInfoArgs {
-            ptr: t_rs.cast(),
-            npages_out: ptr::null_mut(),
-            ndir_out: &mut t_ndir,
-            from_out: &mut t_from,
-            nrecords_out: ptr::null_mut(),
-            head_gen_out: ptr::null_mut(),
-            min_xid_out: ptr::null_mut(),
-            prefix_held_out: ptr::null_mut(),
-        });
-    }
+    let ti = unsafe { sift_rs_trail_info(t_rs.cast()) };
+    let (t_ndir, t_from) = (ti.ndir, ti.from);
     let mut nrel = 0i32;
     let rl = unsafe { sift_rs_trail_extents(t_rs.cast(), t_from, (*src).npages, &mut nrel) };
     let mut sr_vec: Vec<u32> = Vec::new();
@@ -398,7 +387,7 @@ pub unsafe fn cd_par_cdview_read(
     *comp = tv.cd_cov_complete;
 }
 #[derive(Debug)]
-pub struct CdCovFormatPageGenArgs {
+pub struct CdCovPageGenSpec {
     pub rel: *mut sift_abi::HostRel,
     pub blk: u32,
     pub gen_id: u64,
@@ -414,7 +403,7 @@ pub struct CdCovFormatPageGenArgs {
     pub hi: CFullTransactionId,
 }
 pub unsafe fn cd_cov_format_page_gen(
-    CdCovFormatPageGenArgs {
+    CdCovPageGenSpec {
         rel,
         blk,
         gen_id,
@@ -428,7 +417,7 @@ pub unsafe fn cd_cov_format_page_gen(
         nc,
         lo,
         hi,
-    }: CdCovFormatPageGenArgs,
+    }: CdCovPageGenSpec,
 ) {
     unsafe {
         crate::common::tbl_pg_void(rel, || {
@@ -437,16 +426,13 @@ pub unsafe fn cd_cov_format_page_gen(
             sift_cddir_cov_page_init(p, gen_id, pid, next, pb);
             *p.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>() |= 1;
             *p.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() = pfx;
-            sift_cddir_cov_page_append(SiftCddirCovPageAppendArgs {
-                page: p,
-                ents: f,
-                n: nf,
-                cov: c,
-                ncov: nc,
-                ep: pb,
-                lo,
-                hi,
-            });
+            sift_cddir_cov_page_append(
+                p,
+                sift_pg_base::guard::opt_slice(f, nf.max(0) as usize),
+                sift_pg_base::guard::opt_slice(c, nc as usize),
+                pb,
+                (lo, hi),
+            );
             cd_op(
                 7,
                 &mut CSiftF2PgIo {
@@ -594,16 +580,7 @@ pub unsafe fn cd_watch_visit_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::leaf::cd_cb_bool_try(crate::leaf::CdCbBoolTryArgs {
-            a: 2,
-            fn_ptr: fn_p,
-            ctx: arg,
-            cp0: pg.cast(),
-            b: blk,
-            c: from_used,
-            out: ok_out,
-            err: &mut *err,
-        })
+        crate::leaf::cd_cb_bool_try(2, (fn_p, arg), pg.cast(), blk, from_used, ok_out, &mut *err)
     }
 }
 pub unsafe fn cd_walk_rev_read_try(

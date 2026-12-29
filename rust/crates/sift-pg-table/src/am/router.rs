@@ -19,12 +19,19 @@ unsafe extern "C" {
     pub(crate) static sift_tbl_f1_ops: SiftTableFormatOps;
 }
 #[inline]
+fn table_format_ops_table() -> [(u16, *const SiftTableFormatOps); 2] {
+    [
+        (TableFormatMajor::F1.as_u16(), &raw const sift_tbl_f1_ops),
+        (TableFormatMajor::F2.as_u16(), &raw const sift_tbl_v2_ops),
+    ]
+}
+#[inline]
 pub fn tbl_ops_ptr(major: u16) -> Result<*const SiftTableFormatOps, SiftError> {
+    let table = table_format_ops_table();
     crate::common::router_ops_or_err(
         "sift_table",
         major,
-        &raw const sift_tbl_f1_ops,
-        &raw const sift_tbl_v2_ops,
+        &table,
         "Install the pg_sift release that wrote the table.",
     )
 }
@@ -61,7 +68,7 @@ pub unsafe fn sift_tbl_forget_catalogs(relid: u32, tier: bool) {
 pub unsafe fn sift_tbl_dropping(relid: u32, temp: bool) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            for ops in [&raw const sift_tbl_f1_ops, &raw const sift_tbl_v2_ops] {
+            for &(_, ops) in &table_format_ops_table() {
                 crate::f2::pg::dropping(ops.cast_mut(), relid)?;
             }
             if temp {

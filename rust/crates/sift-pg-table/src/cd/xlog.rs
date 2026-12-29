@@ -232,29 +232,16 @@ pub unsafe extern "C" fn sift_col_delta_append_desc(
         );
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCddirXlogAppendArgs {
-    pub rel: *mut HostRel,
-    pub dbuf: c_int,
-    pub tbuf: c_int,
-    pub rec: *const CSiftXlCddirAppend,
-    pub newhdr: *const CSiftXlCddirNewHdr,
-    pub ents: *const c_void,
-    pub cov: *const c_void,
-    pub ncov: u32,
-}
 pub unsafe fn sift_rs_cddir_xlog_append(
-    SiftRsCddirXlogAppendArgs {
-        rel,
-        dbuf,
-        tbuf,
-        rec,
-        newhdr,
-        ents,
-        cov,
-        ncov,
-    }: SiftRsCddirXlogAppendArgs,
+    rel: *mut HostRel,
+    bufs: (c_int, c_int),
+    rec: *const CSiftXlCddirAppend,
+    newhdr: *const CSiftXlCddirNewHdr,
+    ents: *const c_void,
+    cov_slice: (*const c_void, u32),
 ) -> Result<(), sift_host::SiftError> {
+    let (dbuf, tbuf) = bufs;
+    let (cov, ncov) = cov_slice;
     unsafe {
         let mut loc = sift_abi::ffi::CRelFileLocator::default();
         let mut flags = 0u8;

@@ -24,16 +24,20 @@ pub unsafe fn sift_rs_cddir_apply_tail_anchor(
     let Some(a) = (unsafe { anchor.as_mut() }) else {
         return;
     };
-    let upd = chain::cddir_apply_tail_anchor(chain::CddirApplyTailAnchorArgs {
-        cur_flags: a.flags,
-        cur_min_xid: a.min_xid,
-        cur_max_xid: a.max_xid,
+    let upd = chain::cddir_apply_tail_anchor(
+        chain::AnchorXidState {
+            flags: a.flags,
+            min_xid: a.min_xid,
+            max_xid: a.max_xid,
+        },
         dblk,
         ntot,
-        rec_flags,
-        rec_min_xid,
-        rec_max_xid,
-    });
+        chain::AnchorXidState {
+            flags: rec_flags,
+            min_xid: rec_min_xid,
+            max_xid: rec_max_xid,
+        },
+    );
     a.delta_head_blkno = upd.delta_head_blkno;
     a.npages = upd.npages;
     a.flags = upd.flags;

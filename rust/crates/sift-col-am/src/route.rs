@@ -65,7 +65,7 @@ pub fn select_serving_index(
         {
             continue;
         }
-        if cand.format_major == FormatMajor::F2 && !cand.f2_journal_id_ok {
+        if cand.format_major.tracks_addresses() && !cand.f2_journal_id_ok {
             continue;
         }
         let replace = match best {
@@ -104,7 +104,7 @@ pub const fn scope_journal_read_stamp(
     mut stamp: ConnStamp,
     snap_xmin: u32,
 ) -> ConnStamp {
-    if (!is_index || matches!(major, FormatMajor::F2)) && xid_precedes(snap_xmin, stamp.xmin) {
+    if (!is_index || major.tracks_addresses()) && xid_precedes(snap_xmin, stamp.xmin) {
         stamp.xmin = snap_xmin;
     }
     stamp
@@ -113,8 +113,8 @@ pub const fn scope_journal_read_stamp(
 /// Wraparound-safe 32-bit PostgreSQL `TransactionIdPrecedes`.
 pub use sift_abi::xid::xid_precedes;
 
-#[derive(Debug)]
-pub struct JrnlCoversRowsArgs {
+#[derive(Copy, Clone, Debug)]
+pub struct JrnlCoverInfo {
     pub is_sift_col: bool,
     pub is_ready: bool,
     pub is_valid: bool,
@@ -126,23 +126,17 @@ pub struct JrnlCoversRowsArgs {
     pub key_att_not_null_validated: bool,
 }
 /// Checks whether a parent index journal covers every heap row change (`sift_jrnl_covers_rows`).
-pub const fn jrnl_covers_rows(
-    JrnlCoversRowsArgs {
-        is_sift_col,
-        is_ready,
-        is_valid,
-        is_live,
-        is_partial,
-        journal_on,
-        major,
-        tracks_ctid,
-        key_att_not_null_validated,
-    }: JrnlCoversRowsArgs,
-) -> bool {
-    if !is_sift_col || !is_ready || !is_valid || !is_live || is_partial || !journal_on {
+pub const fn jrnl_covers_rows(info: JrnlCoverInfo) -> bool {
+    if !info.is_sift_col
+        || !info.is_ready
+        || !info.is_valid
+        || !info.is_live
+        || info.is_partial
+        || !info.journal_on
+    {
         return false;
     }
-    matches!(major, FormatMajor::F2) || tracks_ctid || key_att_not_null_validated
+    info.major.tracks_addresses() || info.tracks_ctid || info.key_att_not_null_validated
 }
 
 // ---------------------------------------------------------------------------

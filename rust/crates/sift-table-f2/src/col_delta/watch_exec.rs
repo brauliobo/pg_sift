@@ -14,8 +14,8 @@ use sift_host::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET, SiftError};
 use crate::col_delta::chain::SIFT_CDLA_INDEXED_DIR;
 use crate::col_delta::dir_cov::{DIR_ENTRY_SIZE, DIR_HDR_SIZE, DirHdr, PAGE_DATA_OFF};
 use crate::col_delta::{
-    WatchDecideEntryArgs, WatchEntryAction, WatchHeadSeenRaw, WatchMatchesFieldsArgs,
-    walk_reverse_check_data_blk, watch_decide_entry, watch_matches_fields, watch_same_page_bytes,
+    WatchEntryAction, WatchEntryMeta, WatchFields, WatchHeadSeenRaw, walk_reverse_check_data_blk,
+    watch_decide_entry, watch_matches_fields, watch_same_page_bytes,
 };
 
 const OPAQUE_GEN_OFF: usize = SIFT_PAGE_SPECIAL_OFFSET as usize + 8;
@@ -151,18 +151,22 @@ pub fn run_watch_read<H: WatchReadHost>(
         skipped_bloom: 0,
     };
 
-    if watch_matches_fields(WatchMatchesFieldsArgs {
-        w_npages: watch.npages,
-        w_manifest_blk: watch.manifest_blk,
-        w_manifest_gen: watch.manifest_gen,
-        w_tail_blk: watch.tail_blk,
-        w_delta_head_blkno: watch.delta_head_blkno,
-        manifest_blk,
-        manifest_gen,
-        tail_blk,
-        delta_head_blkno: anchor.delta_head_blkno,
-        npages: i32::from(anchor.npages),
-    }) {
+    if watch_matches_fields(
+        WatchFields {
+            npages: watch.npages,
+            manifest_blk: watch.manifest_blk,
+            manifest_gen: watch.manifest_gen,
+            tail_blk: watch.tail_blk,
+            delta_head_blkno: watch.delta_head_blkno,
+        },
+        WatchFields {
+            npages: i32::from(anchor.npages),
+            manifest_blk,
+            manifest_gen,
+            tail_blk,
+            delta_head_blkno: anchor.delta_head_blkno,
+        },
+    ) {
         out.ok = read_head_step(host, watch, &mut out.last_blk)?;
         return Ok(out);
     }
@@ -288,19 +292,19 @@ fn walk_entry_step<H: WatchReadHost>(
 ) -> Result<bool, SiftError> {
     let old_prev = *prev;
     *prev = e.blkno;
-    match watch_decide_entry(WatchDecideEntryArgs {
+    match watch_decide_entry(
         i,
-        watch_npages: watch.npages,
-        watch_blk: watch.blk,
+        (watch.npages, watch.blk),
         anchor_npages,
-        entry_blkno: e.blkno,
-        entry_part_gen: e.part_gen,
-        entry_attnum_bloom: e.attnum_bloom,
-        entry_wanted: e.wanted,
-        prune_present,
-        prune_part_gen,
-        prev_blk: old_prev,
-    }) {
+        WatchEntryMeta {
+            blkno: e.blkno,
+            part_gen: e.part_gen,
+            attnum_bloom: e.attnum_bloom,
+            wanted: e.wanted,
+        },
+        prune_present.then_some(prune_part_gen),
+        old_prev,
+    ) {
         WatchEntryAction::ReadHead => read_head_step(host, watch, &mut out.last_blk),
         WatchEntryAction::Skip { add_skipped_bloom } => {
             out.skipped_bloom |= add_skipped_bloom;

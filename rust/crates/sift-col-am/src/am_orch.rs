@@ -252,34 +252,21 @@ pub const fn resolve_sql_major(
     }
 }
 
-#[derive(Debug)]
-pub struct ChainRootMemoHitArgs {
-    pub roots_read: bool,
-    pub memo_rel: u32,
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct ChainRootKey {
     pub rel: u32,
-    pub memo_relnum: u32,
     pub relnum: u32,
-    pub memo_blk: u32,
     pub blk: u32,
-    pub memo_cid: u32,
     pub cid: u32,
 }
 /// Evaluates whether a `SiftChainRoots` memo cache hit applies for `(rel, relnumber, blk, cid)`.
 #[inline]
-pub const fn chain_root_memo_hit(
-    ChainRootMemoHitArgs {
-        roots_read,
-        memo_rel,
-        rel,
-        memo_relnum,
-        relnum,
-        memo_blk,
-        blk,
-        memo_cid,
-        cid,
-    }: ChainRootMemoHitArgs,
-) -> bool {
-    roots_read && memo_rel == rel && memo_relnum == relnum && memo_blk == blk && memo_cid == cid
+pub const fn chain_root_memo_hit(roots_read: bool, memo: ChainRootKey, key: ChainRootKey) -> bool {
+    roots_read
+        && memo.rel == key.rel
+        && memo.relnum == key.relnum
+        && memo.blk == key.blk
+        && memo.cid == key.cid
 }
 
 /// Whether an `XactEvent` ends the transaction and must reset the track trigger cache.

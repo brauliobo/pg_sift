@@ -193,39 +193,23 @@ pub unsafe fn lrow_2pc_probe_try(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct LrowLockedResultTryArgs<'a0> {
-    pub rel: *mut sift_abi::HostRel,
-    pub tid: u64,
-    pub cid: u32,
-    pub raised: bool,
-    pub delta_snap: *mut c_void,
-    pub tmfd: *mut CTmFailureData,
-    pub locked: *mut c_void,
-    pub res: &'a0 mut c_int,
-}
 pub unsafe fn lrow_locked_result_try(
-    LrowLockedResultTryArgs {
-        rel,
-        tid,
-        cid,
-        raised,
-        delta_snap,
-        tmfd,
-        locked,
-        res,
-    }: LrowLockedResultTryArgs<'_>,
-) -> Result<(), sift_host::SiftError> {
-    let r = unsafe { row_locked_result_inner(rel, tid, cid, raised, delta_snap, tmfd, locked)? };
-    *res = r;
-    Ok(())
+    rel: *mut sift_abi::HostRel,
+    tid: u64,
+    cid: u32,
+    raised: bool,
+    delta_snap: *mut c_void,
+    tmfd: *mut CTmFailureData,
+    locked: *mut c_void,
+) -> Result<c_int, sift_host::SiftError> {
+    unsafe { row_locked_result_inner(rel, tid, cid, raised, delta_snap, tmfd, locked) }
 }
 pub unsafe fn lrow_drop_overflow_try(
     rel: *mut sift_abi::HostRel,
     tid: u64,
     keep_mode: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let loc = { t1_rel_loc(rel) };
+    let loc = t1_rel_loc(rel);
     let k = RowLockKey {
         locator: loc,
         pad: 0,
@@ -457,7 +441,7 @@ pub(crate) unsafe fn vm_oldest_xmin_fxid(rel: *mut sift_abi::HostRel) -> u64 {
             0,
             0,
             0,
-            SiftF2PgVmOpTryArgs {
+            F2PgVmOpReq {
                 p0: ptr::null_mut(),
                 p1: ptr::null_mut(),
                 cp0: ptr::null(),

@@ -1,13 +1,13 @@
 //! Unit tests for `sift-col-am::am_orch`.
 
 use sift_col_am::am_orch::{
-    ChainRootMemoHitArgs, RelAttLeafOutcome, SIFT_COL_ARR_LANES, SIFT_COL_ARR_NOIMAGE,
-    SIFT_COL_ARRLEN_ON, att_array_lane_mode, bpchar_pad_spaces, bpchar_trimmed_len,
-    chain_root_memo_hit, classify_parent_resolve_err, conn_cand_wants_service_major,
-    conn_rk_is_auto_or_off, evaluate_rel_att_leaves, expand_key_order_offsets,
-    is_scope_journal_opts, key_cut_is_auto, key_order_is_auto, key_order_is_auto_pending,
-    make_sqlstate, paths_is_unresolved, rekey_hash_matches_any, resolve_sql_major,
-    sqlstate_for_tag, track_ctid_for_row_key, track_is_xact_end_event,
+    ChainRootKey, RelAttLeafOutcome, SIFT_COL_ARR_LANES, SIFT_COL_ARR_NOIMAGE, SIFT_COL_ARRLEN_ON,
+    att_array_lane_mode, bpchar_pad_spaces, bpchar_trimmed_len, chain_root_memo_hit,
+    classify_parent_resolve_err, conn_cand_wants_service_major, conn_rk_is_auto_or_off,
+    evaluate_rel_att_leaves, expand_key_order_offsets, is_scope_journal_opts, key_cut_is_auto,
+    key_order_is_auto, key_order_is_auto_pending, make_sqlstate, paths_is_unresolved,
+    rekey_hash_matches_any, resolve_sql_major, sqlstate_for_tag, track_ctid_for_row_key,
+    track_is_xact_end_event,
 };
 
 #[test]
@@ -123,28 +123,14 @@ fn col_am_rel_pred_conn_and_dispatch_helpers() {
     assert_eq!(resolve_sql_major(false, 0, 2, 1, 2), 2);
     assert_eq!(resolve_sql_major(false, 0, 0, 1, 2), 1);
 
-    assert!(chain_root_memo_hit(ChainRootMemoHitArgs {
-        roots_read: true,
-        memo_rel: 10,
+    let key = ChainRootKey {
         rel: 10,
-        memo_relnum: 20,
         relnum: 20,
-        memo_blk: 3,
         blk: 3,
-        memo_cid: 1,
-        cid: 1
-    }));
-    assert!(!chain_root_memo_hit(ChainRootMemoHitArgs {
-        roots_read: false,
-        memo_rel: 10,
-        rel: 10,
-        memo_relnum: 20,
-        relnum: 20,
-        memo_blk: 3,
-        blk: 3,
-        memo_cid: 1,
-        cid: 1
-    }));
+        cid: 1,
+    };
+    assert!(chain_root_memo_hit(true, key, key));
+    assert!(!chain_root_memo_hit(false, key, key));
     assert!(track_is_xact_end_event(0));
     assert!(!track_is_xact_end_event(3));
 }

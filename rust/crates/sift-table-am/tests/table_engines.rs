@@ -14,14 +14,14 @@ use sift_table_am::cache_util_engine::{
 use sift_table_am::ddl_vac_engine::{
     CurColSpec, F2VacDeadBatch, PartColId, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
     SIFT_CHINT_AUTO, SIFT_CHINT_F4, SIFT_CMAP_DIRECT, SIFT_CMAP_MISSING, SIFT_CMAP_RECAST,
-    SIFT_CMAP_WIDEN_N64, VacPartInput, build_col_map_plan, ddl_is_time_oid, ddl_type_storage_compat,
-    plan_compact_chunks,
+    SIFT_CMAP_WIDEN_N64, VacPartInput, build_col_map_plan, ddl_is_time_oid,
+    ddl_type_storage_compat, plan_compact_chunks,
 };
 use sift_table_am::f2_vac_orch::{
-    F2VacFullHost, F2VacSettleHost, F2VacStageHost, StageWindowShouldFlushArgs,
-    VacRelstatsDirtyArgs, VacRunInit, VacStageItemMeta, VacStagePartMeta, dv_xmax_removable,
-    run_vac_full, run_vac_settle, run_vac_stage, select_granule_dead_rows, sort_parts_by_held,
-    stage_window_should_flush, vac_relstats_dirty, vac_should_flush_l0,
+    F2VacFullHost, F2VacSettleHost, F2VacStageHost, VacRelstatsCurrent, VacRelstatsNew, VacRunInit,
+    VacStageItemMeta, VacStagePartMeta, dv_xmax_removable, run_vac_full, run_vac_settle,
+    run_vac_stage, select_granule_dead_rows, sort_parts_by_held, stage_window_should_flush,
+    vac_relstats_dirty, vac_should_flush_l0,
 };
 use sift_table_am::vac_order::SIFT_VAC_BOUND_BYTES;
 use sift_table_am::vac_runs_engine::{
@@ -234,56 +234,58 @@ fn f2_vac_orch_and_vm_plan_engines() {
     assert_eq!(vm_horizon_xid(50, 100), 50);
     let _ = vm_stripe(42);
 
-    assert!(stage_window_should_flush(StageWindowShouldFlushArgs {
-        n: 1,
-        same_gen: true,
-        cur_bytes: 90,
-        cur_mem: 0,
-        item_bytes: 20,
-        item_mem: 0,
-        out_budget: 100,
-        mem_budget: 1000
-    }));
-    assert!(!stage_window_should_flush(StageWindowShouldFlushArgs {
-        n: 1,
-        same_gen: false,
-        cur_bytes: 90,
-        cur_mem: 0,
-        item_bytes: 20,
-        item_mem: 0,
-        out_budget: 100,
-        mem_budget: 1000
-    }));
-    assert!(vac_relstats_dirty(VacRelstatsDirtyArgs {
-        relpages: 10,
-        reltuples: 5.0,
-        relallvisible: 1,
-        relallfrozen: 1,
-        relfrozenxid: 10,
-        nb: 11,
-        live: 5.0,
-        av: 1,
-        af: 1,
-        check_allfrozen: true,
-        fx: 10,
-        oldest_mxid: 0,
-        mxid_precedes: false
-    }));
-    assert!(!vac_relstats_dirty(VacRelstatsDirtyArgs {
-        relpages: 10,
-        reltuples: 5.0,
-        relallvisible: 1,
-        relallfrozen: 1,
-        relfrozenxid: 10,
-        nb: 10,
-        live: 5.0,
-        av: 1,
-        af: 1,
-        check_allfrozen: true,
-        fx: 10,
-        oldest_mxid: 0,
-        mxid_precedes: false
-    }));
+    assert!(stage_window_should_flush(
+        1,
+        true,
+        (90, 0),
+        (20, 0),
+        (100, 1000)
+    ));
+    assert!(!stage_window_should_flush(
+        1,
+        false,
+        (90, 0),
+        (20, 0),
+        (100, 1000)
+    ));
+    assert!(vac_relstats_dirty(
+        VacRelstatsCurrent {
+            relpages: 10,
+            reltuples: 5.0,
+            relallvisible: 1,
+            relallfrozen: 1,
+            relfrozenxid: 10,
+        },
+        VacRelstatsNew {
+            nb: 11,
+            live: 5.0,
+            av: 1,
+            af: 1,
+            check_allfrozen: true,
+            fx: 10,
+            oldest_mxid: 0,
+            mxid_precedes: false,
+        },
+    ));
+    assert!(!vac_relstats_dirty(
+        VacRelstatsCurrent {
+            relpages: 10,
+            reltuples: 5.0,
+            relallvisible: 1,
+            relallfrozen: 1,
+            relfrozenxid: 10,
+        },
+        VacRelstatsNew {
+            nb: 10,
+            live: 5.0,
+            av: 1,
+            af: 1,
+            check_allfrozen: true,
+            fx: 10,
+            oldest_mxid: 0,
+            mxid_precedes: false,
+        },
+    ));
     assert!(dv_xmax_removable(5, 10, |_| true));
     assert!(!dv_xmax_removable(15, 10, |_| true));
 

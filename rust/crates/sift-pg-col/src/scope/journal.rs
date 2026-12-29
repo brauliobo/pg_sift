@@ -263,30 +263,24 @@ pub(super) fn journals_open(
     let loop_res = (|| -> Result<bool, SiftError> {
         for j in 0..njournals {
             journal_step()?;
-            let mut rc_relation = core::ptr::null_mut();
-            let mut rc_btree: u64 = Default::default();
-            let mut rc_journal: u64 = Default::default();
-            let mut rc_member: i64 = Default::default();
-            let rc_key: i64 =
-                sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                    super::host_b2::resolve_hop(super::host_b2::ResolveHopArgs {
-                        arg_heap: heap.cast(),
-                        arg_index: index.cast(),
-                        arg_scope: i64::from(scope),
-                        arg_hop: j as i64,
-                        out_relation: &mut rc_relation,
-                        out_btree: &mut rc_btree,
-                        out_journal: &mut rc_journal,
-                        out_member: &mut rc_member,
-                        out_key: output,
+            let rc = sift_pg_base::guard::host_out(
+                super::host_b2::ResolvedHop::default(),
+                |output, eb| unsafe {
+                    super::host_b2::resolve_hop(
+                        heap.cast(),
+                        index.cast(),
+                        i64::from(scope),
+                        j as i64,
+                        output,
                         eb,
-                    })
-                })?;
-            let rel = rc_relation;
-            let btree = rc_btree as u32;
-            let joid = rc_journal as u32;
-            let a = rc_member as i16;
-            let b = rc_key as i16;
+                    )
+                },
+            )?;
+            let rel = rc.relation;
+            let btree = rc.btree as u32;
+            let joid = rc.journal as u32;
+            let a = rc.member as i16;
+            let b = rc.key as i16;
             if joid == 0 {
                 if !rel.is_null() {
                     unsafe { crate::pg_prim::sift_cpg_table_close(rel.cast(), 0) };
@@ -516,28 +510,16 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
         crate::guard::run_ffi(eb, _f)
     }
 }
-pub(super) struct JournalsChangedArgs<'a0, 'a1> {
-    pub(super) j: &'a0 ScopeJournals,
-    pub(super) stamp: *const SiftConnStampC,
-    pub(super) snap: *mut HostSnap,
-    pub(super) cap: u32,
-    pub(super) keys: *const i64,
-    pub(super) nkeys: u32,
-    pub(super) km: *mut c_void,
-    pub(super) out: &'a1 mut SiftConnKeysC,
-}
 pub(super) fn journals_changed(
-    JournalsChangedArgs {
-        j,
-        stamp,
-        snap,
-        cap,
-        keys,
-        nkeys,
-        km,
-        out,
-    }: JournalsChangedArgs<'_, '_>,
+    j: &ScopeJournals,
+    stamp: *const SiftConnStampC,
+    snap: *mut HostSnap,
+    cap: u32,
+    key_slice: (*const i64, u32),
+    km: *mut c_void,
+    out: &mut SiftConnKeysC,
 ) -> Result<c_int, SiftError> {
+    let (keys, nkeys) = key_slice;
     unsafe {
         let mut k = [SiftConnKeysC::default(); SIFT_SCOPE_JOURNALS];
         let mut why = SIFT_CONN_OK;
@@ -786,57 +768,27 @@ pub unsafe fn sift_rs_scope_vouch(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsScopeChangedArgs {
-    pub index: *mut HostRel,
-    pub scope: c_int,
-    pub stamp: *const SiftConnStampC,
-    pub snap: *mut HostSnap,
-    pub cap: u32,
-    pub keys: *const i64,
-    pub nkeys: u32,
-    pub km: *mut c_void,
-    pub out: *mut SiftConnKeysC,
-    pub why_out: *mut c_int,
-}
 pub unsafe fn sift_rs_scope_changed(
-    SiftRsScopeChangedArgs {
-        index,
-        scope,
-        stamp,
-        snap,
-        cap,
-        keys,
-        nkeys,
-        km,
-        out,
-        why_out,
-    }: SiftRsScopeChangedArgs,
-) -> Result<(), SiftError> {
-    unsafe {
-        *out = SiftConnKeysC::default();
-        let mut j = ScopeJournals::empty(index, scope);
-        let mut why = SIFT_CONN_NO_JOURNAL;
-        let res = (|| -> Result<(), SiftError> {
-            if journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)? {
-                why = journals_changed(JournalsChangedArgs {
-                    j: &j,
-                    stamp,
-                    snap,
-                    cap,
-                    keys,
-                    nkeys,
-                    km,
-                    out: &mut *out,
-                })?;
-            }
-            Ok(())
-        })();
-        let cr = j.close();
-        res.and(cr)?;
-        *why_out = why;
+    index: *mut HostRel,
+    scope: c_int,
+    stamp: *const SiftConnStampC,
+    snap: *mut HostSnap,
+    cap: u32,
+    key_slice: (*const i64, u32),
+    km: *mut c_void,
+) -> Result<(SiftConnKeysC, c_int), SiftError> {
+    let mut out = SiftConnKeysC::default();
+    let mut j = ScopeJournals::empty(index, scope);
+    let mut why = SIFT_CONN_NO_JOURNAL;
+    let res = (|| -> Result<(), SiftError> {
+        if journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)? {
+            why = journals_changed(&j, stamp, snap, cap, key_slice, km, &mut out)?;
+        }
         Ok(())
-    }
+    })();
+    let cr = j.close();
+    res.and(cr)?;
+    Ok((out, why))
 }
 pub unsafe fn sift_rs_scope_journal_tagatt(
     owner: u32,

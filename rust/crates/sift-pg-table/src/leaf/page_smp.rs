@@ -5,14 +5,12 @@ use crate::cd::scan::{
 use crate::common::{INVALID_BLOCK_NUMBER, sift_crc32c};
 use crate::f2::api_cache::sift_f2_gcache_get;
 use crate::f2::blob::sift_rs_tbl_blob_release_ref;
-use crate::f2::engines::{
-    SiftRsF2PageFilterRowsArgs, sift_rs_f2_blob_slice_extents, sift_rs_f2_page_filter_rows,
-};
+use crate::f2::engines::{sift_rs_f2_blob_slice_extents, sift_rs_f2_page_filter_rows};
 use crate::f2::page_sample::{
     CSamplePartInfo, sift_rs_pg_push_row, sift_rs_tbl_f2_scan_page_emit,
     sift_rs_tbl_f2_scan_page_load, sift_rs_tbl_f2_scan_page_store, sift_rs_tbl_f2_scan_page_view,
 };
-use crate::f2::slot_fetch::{SiftRsF2SlotStoreArgs, sift_rs_f2_slot_store};
+use crate::f2::slot_fetch::{SlotDeltaCtx, SlotStoreTarget, sift_rs_f2_slot_store};
 use crate::host::{
     new_gen_inner, sift_bulk_abort, sift_bulk_begin, sift_bulk_end, sift_bulk_extend,
     sift_bulk_page, sift_bulk_run_abort, sift_bulk_run_begin, sift_bulk_run_end,
@@ -395,29 +393,20 @@ pub unsafe fn blob_reclaim_visit_try(
     Ok(())
 }
 /* ---- Page & Sample scan helpers ---- */
-#[derive(Debug)]
-pub struct PgOpenStateTryArgs<'a0, 'a1, 'a2, 'a3> {
-    pub scan: *mut sift_abi::HostScan,
-    pub st: *mut crate::types::CSiftF2Store,
-    pub d: *mut c_void,
-    pub par: *mut c_void,
-    pub ro: &'a0 mut *mut HostRel,
-    pub oo: &'a1 mut *mut c_void,
-    pub tso: &'a2 mut *mut c_void,
-    pub pcx: &'a3 mut *mut sift_abi::HostMemCtx,
-}
 pub unsafe fn pg_open_state_try(
-    PgOpenStateTryArgs {
-        scan,
-        st,
-        d,
-        par,
-        ro,
-        oo,
-        tso,
-        pcx,
-    }: PgOpenStateTryArgs<'_, '_, '_, '_>,
-) -> Result<(), SiftError> {
+    scan: *mut sift_abi::HostScan,
+    st: *mut crate::types::CSiftF2Store,
+    d: *mut c_void,
+    par: *mut c_void,
+) -> Result<
+    (
+        *mut HostRel,
+        *mut c_void,
+        *mut c_void,
+        *mut sift_abi::HostMemCtx,
+    ),
+    SiftError,
+> {
     let rel = unsafe { scan_rel(scan) };
     let old = unsafe { sift_r3_mcxt_switch(par.cast()) };
     let mut ow = ptr::null_mut();
@@ -438,11 +427,7 @@ pub unsafe fn pg_open_state_try(
     })();
     unsafe { sift_r3_mcxt_switch(old) };
     let (ts, cx) = res?;
-    *ro = rel.cast();
-    *oo = ow.cast();
-    *tso = ts;
-    *pcx = cx.cast();
-    Ok(())
+    Ok((rel.cast(), ow.cast(), ts, cx.cast()))
 }
 struct PageLoadCtx {
     pg: *mut crate::f2::page_sample::SiftTblF2PageRs,
@@ -498,16 +483,15 @@ unsafe extern "C" fn pg_visit_cb(
             let tids_sorted = *gb.byte_add(344).cast::<bool>();
             let mut rows = vec![0u16; SIFT_GRANULE_ROWS];
             let mut offs = vec![0u16; SIFT_GRANULE_ROWS];
-            let nh = sift_rs_f2_page_filter_rows(SiftRsF2PageFilterRowsArgs {
+            let nh = sift_rs_f2_page_filter_rows(
                 tids,
-                nrows: g.nrows,
+                g.nrows,
                 tids_sorted,
-                vb: pl.vb,
-                offs: pl.offs,
-                no: pl.no,
-                rows_out: rows.as_mut_ptr(),
-                offs_out: offs.as_mut_ptr(),
-            });
+                pl.vb,
+                (pl.offs, pl.no),
+                rows.as_mut_ptr(),
+                offs.as_mut_ptr(),
+            );
             for i in 0..nh.max(0) as usize {
                 let mut ok = false;
                 vis_row_try(
@@ -533,7 +517,7 @@ unsafe extern "C" fn pg_visit_cb(
     }
 }
 #[derive(Debug)]
-pub struct PgLoadVisitTryArgs<'a0, 'a1> {
+pub struct PgLoadVisitReq<'a0, 'a1> {
     pub pg: *mut c_void,
     pub rel: *mut HostRel,
     pub vis: *mut CSiftTblVis,
@@ -548,7 +532,7 @@ pub struct PgLoadVisitTryArgs<'a0, 'a1> {
     pub no: c_int,
 }
 pub unsafe fn pg_load_visit_try(
-    PgLoadVisitTryArgs {
+    PgLoadVisitReq {
         pg,
         rel,
         vis,
@@ -561,7 +545,7 @@ pub unsafe fn pg_load_visit_try(
         vb,
         offs,
         no,
-    }: PgLoadVisitTryArgs<'_, '_>,
+    }: PgLoadVisitReq<'_, '_>,
 ) -> Result<(), SiftError> {
     let vr = unsafe { &mut *vis.cast::<CSiftTblVis>() };
     let mut pl = PageLoadCtx {
@@ -595,42 +579,14 @@ pub unsafe fn pg_load_visit_try(
     }
     Ok(())
 }
-#[derive(Debug)]
-pub struct PgEmitTryArgs {
-    pub slot: *mut sift_abi::HostSlot,
-    pub rel: *mut HostRel,
-    pub st: *mut crate::types::CSiftF2Store,
-    pub gb: *mut c_void,
-    pub row: u16,
-    pub pm: *mut c_void,
-    pub gm: *const c_void,
-    pub rcx: *mut sift_abi::HostMemCtx,
-}
 pub unsafe fn pg_emit_try(
-    PgEmitTryArgs {
-        slot,
-        rel,
-        st,
-        gb,
-        row,
-        pm,
-        gm,
-        rcx,
-    }: PgEmitTryArgs,
+    target: SlotStoreTarget,
+    delta: SlotDeltaCtx,
+    row: u16,
 ) -> Result<(), SiftError> {
     unsafe {
-        crate::host::pg_mcxt_reset(rcx);
-        sift_rs_f2_slot_store(SiftRsF2SlotStoreArgs {
-            slot,
-            rel,
-            store: st,
-            gb,
-            row,
-            map: pm,
-            gm,
-            rowcx: rcx,
-            frames: ptr::null_mut(),
-        })?;
+        crate::host::pg_mcxt_reset(target.rowcx);
+        sift_rs_f2_slot_store(target, delta, row, ptr::null_mut())?;
         Ok(())
     }
 }
@@ -706,34 +662,16 @@ pub unsafe fn smp_collect_parts_try(
         Ok(())
     }
 }
-pub struct SmpSparsePartTryArgs {
-    pub rel: *mut HostRel,
-    pub store: *mut crate::types::CSiftF2Store,
-    pub pid: u32,
-    pub d: *const c_void,
-    pub flo: u32,
-    pub fhi: u32,
-    pub ctx: *mut c_void,
-    pub push_fn: unsafe fn(*mut c_void, u32, u32) -> bool,
-}
-impl core::fmt::Debug for SmpSparsePartTryArgs {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SmpSparsePartTryArgs")
-            .finish_non_exhaustive()
-    }
-}
 pub unsafe fn smp_sparse_part_try(
-    SmpSparsePartTryArgs {
-        rel,
-        store,
-        pid,
-        d,
-        flo,
-        fhi,
-        ctx,
-        push_fn,
-    }: SmpSparsePartTryArgs,
+    rel: *mut HostRel,
+    store: *mut crate::types::CSiftF2Store,
+    pid: u32,
+    d: *const c_void,
+    bounds: (u32, u32),
+    ctx: *mut c_void,
+    push_fn: unsafe fn(*mut c_void, u32, u32) -> bool,
 ) -> Result<(), SiftError> {
+    let (flo, fhi) = bounds;
     let mut pin_raw = ptr::null_mut();
     unsafe { sift_r3_pin_open(rel, store, d.cast(), pid, true, &mut pin_raw) }?;
     let pin_held = hold_pin_try(pin_raw)?;

@@ -122,14 +122,8 @@ pub const fn staged_pages_from_bytes(staged_bytes: u64, page_room: u64) -> u32 {
     staged_bytes.div_ceil(page_room) as u32
 }
 
-#[derive(Debug)]
-pub struct PointTailCacheHitArgs {
-    pub cacheable: bool,
-    pub cached_ver: u64,
-    pub cached_gen: u64,
-    pub cached_part_id: u64,
-    pub cached_appends: u64,
-    pub cached_tail_blk: u32,
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct PointTailKey {
     pub ver: u64,
     pub gen_id: u64,
     pub part_id: u64,
@@ -139,24 +133,14 @@ pub struct PointTailCacheHitArgs {
 /// Decides whether `sift_r3_cds_point_read_try` can reuse its cached `CPointTailHolder`.
 #[inline]
 pub const fn point_tail_cache_hit(
-    PointTailCacheHitArgs {
-        cacheable,
-        cached_ver,
-        cached_gen,
-        cached_part_id,
-        cached_appends,
-        cached_tail_blk,
-        ver,
-        gen_id,
-        part_id,
-        appends,
-        tail_blk,
-    }: PointTailCacheHitArgs,
+    cacheable: bool,
+    cached: PointTailKey,
+    current: PointTailKey,
 ) -> bool {
     cacheable
-        && cached_ver == ver
-        && cached_gen == gen_id
-        && cached_part_id == part_id
-        && cached_appends == appends
-        && cached_tail_blk == tail_blk
+        && cached.ver == current.ver
+        && cached.gen_id == current.gen_id
+        && cached.part_id == current.part_id
+        && cached.appends == current.appends
+        && cached.tail_blk == current.tail_blk
 }

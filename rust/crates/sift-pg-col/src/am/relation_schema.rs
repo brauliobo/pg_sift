@@ -9,8 +9,7 @@ use crate::am::relation_access::{
     sift_cpg_rel_close, sift_cpg_rel_oid, sift_r3_raise_err_try,
 };
 use crate::host::agg::{
-    SiftRsColEvalAttLeavesArgs, sift_rs_col_eval_att_leaves, sift_rs_col_paths_unresolved,
-    sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid,
+    sift_rs_col_paths_unresolved, sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid,
 };
 use crate::host::f1::sift_col_row_key_on;
 use crate::host::sys::{
@@ -23,7 +22,7 @@ use crate::host::table::{
 };
 use crate::host::types::SiftColSchema;
 use crate::leaves::access;
-use crate::scope::decl::{SiftRsScopeLeavesArgs, sift_rs_scope_leaves};
+use crate::scope::decl::sift_rs_scope_leaves;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{JSONBOID, NAMEOID};
@@ -115,44 +114,43 @@ pub(super) unsafe fn build_rel_with_inner(
                 unsafe { sift_col_shred_set_base(r.shred.cast(), a, k0) };
             }
         }
-        let mut k = k0 + kshred;
+        let k = k0 + kshred;
         let drop_pres = n + k > max_leaves
             && !r.shred.is_null()
             && unsafe { sift_col_shred_drop_present(r.shred.cast(), a) };
-        let mut pending = false;
-        let mut dropped = false;
-        let eval_rc = unsafe {
-            sift_rs_col_eval_att_leaves(SiftRsColEvalAttLeavesArgs {
-                is_json: isjson,
-                k,
-                infer_paths,
-                paths_unresolved,
-                cur_n: n,
-                max_leaves,
-                has_droppable_present: drop_pres,
-                final_k_out: &mut k,
-                paths_pending_out: &mut pending,
-                dropped_out: &mut dropped,
-            })
+        let (k, pending, _dropped) = match sift_col_am::am_orch::evaluate_rel_att_leaves(
+            isjson,
+            k,
+            infer_paths,
+            paths_unresolved,
+            n,
+            max_leaves,
+            drop_pres,
+        ) {
+            sift_col_am::am_orch::RelAttLeafOutcome::Ok {
+                final_k,
+                paths_pending,
+                dropped_present,
+            } => (final_k, paths_pending, dropped_present),
+            sift_col_am::am_orch::RelAttLeafOutcome::NeedJsonbPaths => {
+                return Err(unsafe { raise_jsonb_needs_paths(att_name, err) });
+            }
+            sift_col_am::am_orch::RelAttLeafOutcome::TooManyCols { total } => {
+                let nm = unsafe { core::ffi::CStr::from_ptr(att_name) }.to_string_lossy();
+                let msg = std::ffi::CString::new(std::format!(
+                    "a sift_col index holds at most {max_leaves} columns"
+                ))
+                .unwrap();
+                let det = std::ffi::CString::new(std::format!(
+                    "Column \"{nm}\" brings the index to {total} columns and paths."
+                ))
+                .unwrap();
+                let hint = c"Leave out the columns the queries do not read, or create several indexes: the planner picks among them.";
+                return Err(unsafe {
+                    sift_r3_raise_err_try(3, msg.as_ptr(), det.as_ptr(), hint.as_ptr(), err)
+                });
+            }
         };
-        if eval_rc == 1 {
-            return Err(unsafe { raise_jsonb_needs_paths(att_name, err) });
-        }
-        if eval_rc == 2 {
-            let nm = unsafe { core::ffi::CStr::from_ptr(att_name) }.to_string_lossy();
-            let msg = std::ffi::CString::new(std::format!(
-                "a sift_col index holds at most {max_leaves} columns"
-            ))
-            .unwrap();
-            let det = std::ffi::CString::new(std::format!(
-                "Column \"{nm}\" brings the index to {k} columns and paths."
-            ))
-            .unwrap();
-            let hint = c"Leave out the columns the queries do not read, or create several indexes: the planner picks among them.";
-            return Err(unsafe {
-                sift_r3_raise_err_try(3, msg.as_ptr(), det.as_ptr(), hint.as_ptr(), err)
-            });
-        }
         let mut bc_res: u64 = 0;
         let st = unsafe { access::sift_cm_base_type(atttypid as u64, &mut bc_res, err) };
         if st != SiftStatus::Ok {
@@ -205,16 +203,18 @@ pub(super) unsafe fn build_rel_with_inner(
     r.scope_first = n;
     let mut n_after_scope = n;
     let st = unsafe {
-        sift_rs_scope_leaves(SiftRsScopeLeavesArgs {
-            index,
-            defs: defs.cast(),
-            n_in: n,
-            max: max_leaves,
-            leaf: r.scope_leaf.as_mut_ptr(),
-            nscope_out: &mut r.nscope,
-            kept_flat: r.scope_cols.as_mut_ptr().cast(),
-            out_n: &mut n_after_scope,
-            eb: err,
+        crate::guard::run_ffi(err, || {
+            let (nsp, n_out) = sift_rs_scope_leaves(
+                index,
+                defs.cast(),
+                n,
+                max_leaves,
+                r.scope_leaf.as_mut_ptr(),
+                r.scope_cols.as_mut_ptr().cast(),
+            )?;
+            r.nscope = nsp;
+            n_after_scope = n_out;
+            Ok(())
         })
     };
     if st != SiftStatus::Ok {

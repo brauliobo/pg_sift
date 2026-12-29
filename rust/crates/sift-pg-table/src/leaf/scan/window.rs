@@ -253,17 +253,15 @@ fn sc_list_units(
                     continue;
                 }
                 let mut sp: CSiftF2Spans = FromZeros::new_zeroed();
-                let mut n = 0;
-                crate::leaf::scan_prune::pr_spans_try(crate::leaf::scan_prune::PrSpansTryArgs {
-                    p_raw: s.prune.cast(),
-                    rel: s.rel,
-                    st: s.store,
-                    e_raw: ptr::from_ref(&part.entry).cast(),
-                    hc: part.tail.has_col_delta,
-                    d_raw: ptr::from_ref(&part.desc).cast(),
-                    sp_raw: ptr::from_mut(&mut sp).cast(),
-                    o: &mut n,
-                })?;
+                let n = crate::leaf::scan_prune::pr_spans_try(
+                    s.prune.cast(),
+                    s.rel,
+                    s.store,
+                    ptr::from_ref(&part.entry).cast(),
+                    part.tail.has_col_delta,
+                    ptr::from_ref(&part.desc).cast(),
+                    ptr::from_mut(&mut sp).cast(),
+                )?;
                 if n > 0 {
                     w.parts[w.nparts as usize] = part;
                     w.nparts += 1;

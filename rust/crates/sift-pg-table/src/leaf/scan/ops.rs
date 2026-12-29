@@ -233,22 +233,18 @@ pub unsafe fn sc_next_try(
             let ent = s.window.as_ref().unwrap().parts
                 [s.window.as_ref().unwrap().units[s.unit].part_idx as usize]
                 .entry;
-            let mut vis_ok = false;
             let mut st_p: *mut c_void = s.store.cast();
-            unsafe {
-                sift_rs_tbl_f2_vis_scan_dirty_row(SiftRsTblF2VisScanDirtyRowArgs {
-                    v: ptr::from_mut(&mut s.vis).cast(),
-                    rel: s.rel,
-                    store: &mut st_p,
-                    gb: s.gb.cast(),
-                    row: s.r as u16,
-                    entry: ptr::from_ref(&ent).cast(),
-                    manifest_ver: s.root.version,
-                    relocated: ptr::from_mut(&mut loc).cast(),
-                    use_relocated: &mut reloc,
-                    out: &mut vis_ok,
-                })
+            let (use_reloc, vis_ok) = unsafe {
+                sift_rs_tbl_f2_vis_scan_dirty_row(
+                    ptr::from_mut(&mut s.vis).cast(),
+                    s.rel,
+                    &mut st_p,
+                    (s.gb.cast(), s.r as u16),
+                    (ptr::from_ref(&ent).cast(), s.root.version),
+                    ptr::from_mut(&mut loc).cast(),
+                )
             }?;
+            reloc = use_reloc;
             s.store = st_p.cast();
             if !vis_ok {
                 continue;
@@ -278,17 +274,21 @@ pub unsafe fn sc_next_try(
             ptr::null_mut()
         };
         unsafe {
-            sift_rs_f2_slot_store(SiftRsF2SlotStoreArgs {
-                slot: sl,
-                rel: s.rel,
-                store: s.store,
-                gb: gb.cast(),
+            sift_rs_f2_slot_store(
+                SlotStoreTarget {
+                    slot: sl,
+                    rel: s.rel,
+                    store: s.store,
+                    rowcx: s.rowcx,
+                },
+                SlotDeltaCtx {
+                    gb: gb.cast(),
+                    map: pm,
+                    gm,
+                },
                 row,
-                map: pm,
-                gm,
-                rowcx: s.rowcx,
-                frames: ptr::null_mut(),
-            })
+                ptr::null_mut(),
+            )
         }?;
         let g_ref = unsafe { &*gb };
         let map = if g_ref.pin.is_null() {
@@ -364,17 +364,21 @@ pub unsafe fn sc_analyze_next_tuple_try(
             if r >= 0 {
                 s.r = r;
                 unsafe {
-                    sift_rs_f2_slot_store(SiftRsF2SlotStoreArgs {
-                        slot: sl,
-                        rel: s.rel,
-                        store: s.store,
-                        gb: s.gb.cast(),
-                        row: r as u16,
-                        map: ptr::null_mut(),
-                        gm: ptr::null(),
-                        rowcx: s.rowcx,
-                        frames: ptr::null_mut(),
-                    })
+                    sift_rs_f2_slot_store(
+                        SlotStoreTarget {
+                            slot: sl,
+                            rel: s.rel,
+                            store: s.store,
+                            rowcx: s.rowcx,
+                        },
+                        SlotDeltaCtx {
+                            gb: s.gb.cast(),
+                            map: ptr::null_mut(),
+                            gm: ptr::null(),
+                        },
+                        r as u16,
+                        ptr::null_mut(),
+                    )
                 }?;
                 unsafe { *lv += 1.0 };
                 return Ok(true);

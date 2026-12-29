@@ -1,9 +1,9 @@
 use crate::cd::compact::CSiftColDeltaChain;
 use crate::cd::dir_cov_pg::{
-    CSiftColDeltaPageReader, CSiftColDeltaPrune, SiftRsCddirReadEntriesCovArgs,
-    sift_rs_cddir_read_entries, sift_rs_cddir_read_entries_cov,
+    CSiftColDeltaPageReader, CSiftColDeltaPrune, sift_rs_cddir_read_entries,
+    sift_rs_cddir_read_entries_cov,
 };
-use crate::cd::dir_io::{SiftRsCddirReadDirChainArgs, sift_rs_cddir_read_dir_chain};
+use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
 use crate::cd::xlog::CSiftColDeltaAnchor as Anchor;
 use crate::common::SIFT_COL_DELTA_RUN_OUT_BYTES;
 use crate::common::{host_call, host_err};
@@ -214,48 +214,29 @@ pub unsafe fn sift_rs_cddir_chain_read_full(
     out: *mut CSiftColDeltaChain,
     why_out: *mut *const c_char,
 ) -> Result<(), SiftError> {
-    let (mut ents, mut cov) = (ptr::null_mut(), ptr::null_mut());
-    let mut ncov = 0u32;
-    let (mut comp, mut why) = (false, ptr::null());
     let mut eb = SiftErrBuf::default();
     unsafe {
         *why_out = ptr::null();
-        host_call(|eb| {
-            crate::guard::run_ffi(eb, || {
-                sift_rs_cddir_read_dir_chain(
-                    anchor,
-                    reader,
-                    0,
-                    &mut (*out).dir_blks,
-                    &mut (*out).ndir,
-                    true,
-                    SiftRsCddirReadDirChainArgs {
-                        entries_out: &mut ents,
-                        cov_out: &mut cov,
-                        ncov_out: &mut ncov,
-                        cov_complete_out: &mut comp,
-                        why_out: &mut why,
-                    },
-                )
-            })
-        })?;
+        let res = sift_rs_cddir_read_dir_chain(anchor, reader, 0, true, true)?;
+        (*out).dir_blks = res.dir_blks;
+        (*out).ndir = res.ndir;
+        let (ents, cov, ncov, comp) = (res.entries, res.cov, res.ncov, res.cov_complete);
+        let mut why = res.why;
         if !why.is_null() {
             *why_out = why;
             return Ok(());
         }
         let npages = i32::from((*anchor).npages);
         let st2 = if comp {
-            sift_rs_cddir_read_entries_cov(SiftRsCddirReadEntriesCovArgs {
-                ent: ents,
-                n: npages,
-                cov,
-                ncov,
+            sift_rs_cddir_read_entries_cov(
+                (ents, npages),
+                (cov, ncov),
                 reader,
                 prune,
                 out,
-                why_out: &mut why,
-                err: &mut eb,
-            })
+                &mut why,
+                &mut eb,
+            )
         } else {
             sift_rs_cddir_read_entries(ents, npages, reader, prune, out, &mut why, &mut eb)
         };
@@ -272,30 +253,17 @@ pub unsafe fn sift_rs_cddir_chain_read_full(
     }
     Ok(())
 }
-struct CollectPageCheckedArgs<'a0, 'a1> {
-    col: &'a0 mut crate::types::CSiftColDeltaCollector,
-    pg: *const u8,
-    from: u32,
-    to: u32,
-    part_gen: u64,
-    ngranules: u32,
-    granule: u32,
-    ops: *const c_void,
-    eb: &'a1 mut SiftErrBuf,
-}
 unsafe fn collect_page_checked(
-    CollectPageCheckedArgs {
-        col,
-        pg,
-        from,
-        to,
-        part_gen,
-        ngranules,
-        granule,
-        ops,
-        eb,
-    }: CollectPageCheckedArgs<'_, '_>,
+    col: &mut crate::types::CSiftColDeltaCollector,
+    pg: *const u8,
+    range: (u32, u32),
+    part_gen: u64,
+    gran: (u32, u32),
+    ops: *const c_void,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftError> {
+    let (from, to) = range;
+    let (ngranules, granule) = gran;
     let (mut why, mut ok) = (ptr::null(), false);
     let st = unsafe {
         crate::guard::run_ffi(eb, || {
@@ -310,7 +278,7 @@ unsafe fn collect_page_checked(
     Ok(ok)
 }
 #[derive(Debug)]
-pub struct SiftRsMcCollectPageArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+pub struct McCollectPageCtx<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub blk: u32,
     pub pg: *const c_char,
     pub from: u32,
@@ -334,7 +302,7 @@ pub struct SiftRsMcCollectPageArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub err: &'a4 mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_mc_collect_page(
-    SiftRsMcCollectPageArgs {
+    McCollectPageCtx {
         blk,
         pg,
         mut from,
@@ -356,7 +324,7 @@ pub unsafe fn sift_rs_mc_collect_page(
         cut_used_io,
         ok_out,
         err,
-    }: SiftRsMcCollectPageArgs<'_, '_, '_, '_, '_>,
+    }: McCollectPageCtx<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         use crate::host::{sift_rs_col_delta_collect_page_by_gen, sift_rs_col_delta_page_cut};
@@ -394,17 +362,15 @@ pub unsafe fn sift_rs_mc_collect_page(
                                     )
                                 })
                             })?;
-                        } else if !collect_page_checked(CollectPageCheckedArgs {
-                            col: &mut *c,
-                            pg: pg.cast::<u8>(),
-                            from,
-                            to: cut,
-                            part_gen: spg,
-                            ngranules: rng,
-                            granule: sg,
+                        } else if !collect_page_checked(
+                            &mut *c,
+                            pg.cast::<u8>(),
+                            (from, cut),
+                            spg,
+                            (rng, sg),
                             ops,
-                            eb: &mut eb,
-                        })? {
+                            &mut eb,
+                        )? {
                             *ok_out = false;
                             return Ok(());
                         }
@@ -426,17 +392,15 @@ pub unsafe fn sift_rs_mc_collect_page(
                         *cut_used_io = cut;
                         from = cut;
                     }
-                    *ok_out = collect_page_checked(CollectPageCheckedArgs {
-                        col: &mut *tail,
-                        pg: pg.cast::<u8>(),
-                        from,
-                        to: used,
-                        part_gen: rpg,
-                        ngranules: rng,
-                        granule: g,
-                        ops: tail_ops,
-                        eb: &mut eb,
-                    })?;
+                    *ok_out = collect_page_checked(
+                        &mut *tail,
+                        pg.cast::<u8>(),
+                        (from, used),
+                        rpg,
+                        (rng, g),
+                        tail_ops,
+                        &mut eb,
+                    )?;
                 }
                 Ok(())
             };

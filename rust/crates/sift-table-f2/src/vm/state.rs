@@ -115,14 +115,18 @@ pub const fn vm_orphan_hash(db: u32, rel: u32) -> u64 {
     sift_shm::fmix64(((db as u64) << 32) | (rel as u64))
 }
 
-#[derive(Debug)]
-pub struct VmCountsStoredArgs {
+#[derive(Copy, Clone, Debug)]
+pub struct VmStoredMeta {
     pub ro_compat_flags: u64,
     pub rocompat_table_vm: u64,
     pub state_flags: u32,
-    pub cur_all_vis: u32,
-    pub cur_all_frz: u32,
-    pub cur_total: u64,
+    pub all_vis: u32,
+    pub all_frz: u32,
+    pub total: u64,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub struct VmDesiredMeta {
     pub enable_vm: bool,
     pub counts: bool,
     pub all_visible: u32,
@@ -133,26 +137,12 @@ pub struct VmCountsStoredArgs {
 }
 /// Returns true if the metapage already stores the requested VM flags and counts (`meta.c`).
 #[inline]
-pub const fn vm_counts_stored(
-    VmCountsStoredArgs {
-        ro_compat_flags,
-        rocompat_table_vm,
-        state_flags,
-        cur_all_vis,
-        cur_all_frz,
-        cur_total,
-        enable_vm,
-        counts,
-        all_visible,
-        all_frozen,
-        total,
-        set_flags,
-        clear_flags,
-    }: VmCountsStoredArgs,
-) -> bool {
-    (!enable_vm || (ro_compat_flags & rocompat_table_vm) != 0)
-        && (state_flags & set_flags) == set_flags
-        && (state_flags & clear_flags) == 0
-        && (!counts
-            || (cur_all_vis == all_visible && cur_all_frz == all_frozen && cur_total == total))
+pub const fn vm_counts_stored(cur: VmStoredMeta, want: VmDesiredMeta) -> bool {
+    (!want.enable_vm || (cur.ro_compat_flags & cur.rocompat_table_vm) != 0)
+        && (cur.state_flags & want.set_flags) == want.set_flags
+        && (cur.state_flags & want.clear_flags) == 0
+        && (!want.counts
+            || (cur.all_vis == want.all_visible
+                && cur.all_frz == want.all_frozen
+                && cur.total == want.total))
 }

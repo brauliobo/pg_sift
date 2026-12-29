@@ -5,7 +5,7 @@ use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap};
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const SIFT_POINT_FETCH_MAX_RETRIES: c_int = 8;
 use crate::leaf::slot_fetch::{
-    SlStoreSourceTryArgs, ft_attempt_locked_try, ft_attempt_try, ft_index_finish_try,
+    SlStoreSourceReq, ft_attempt_locked_try, ft_attempt_try, ft_index_finish_try,
     ft_materialize_slot_try, ft_prepare_one_try, ft_store_locked_step_try, ft_tx_for_try,
     sl_gbuf_tid_pin_gran, sl_patch_datum_try, sl_store_source_try,
 };
@@ -20,90 +20,80 @@ pub unsafe fn sift_rs_f2_slot_patch_datum(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sl_patch_datum_try(store.cast(), att, kind, scale, patch.cast(), cx, out) }
 }
-#[derive(Debug)]
-pub struct SiftRsF2SlotStoreArgs {
+#[derive(Copy, Clone, Debug)]
+pub struct SlotStoreTarget {
     pub slot: *mut HostSlot,
     pub rel: *mut HostRel,
     pub store: *mut crate::types::CSiftF2Store,
+    pub rowcx: *mut HostMemCtx,
+}
+#[derive(Copy, Clone, Debug)]
+pub struct SlotDeltaCtx {
     pub gb: *mut c_void,
-    pub row: u16,
     pub map: *mut c_void,
     pub gm: *const c_void,
-    pub rowcx: *mut HostMemCtx,
-    pub frames: *mut *mut c_void,
 }
 pub unsafe fn sift_rs_f2_slot_store(
-    SiftRsF2SlotStoreArgs {
-        slot,
-        rel,
-        store,
-        gb,
-        row,
-        map,
-        gm,
-        rowcx,
-        frames,
-    }: SiftRsF2SlotStoreArgs,
+    target: SlotStoreTarget,
+    delta: SlotDeltaCtx,
+    row: u16,
+    frames: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut pin = ptr::null_mut();
     let mut gran = 0u32;
     let mut tid = 0u64;
-    unsafe { sl_gbuf_tid_pin_gran(gb.cast(), row, &mut pin, &mut gran, &mut tid) };
+    unsafe { sl_gbuf_tid_pin_gran(delta.gb.cast(), row, &mut pin, &mut gran, &mut tid) };
     unsafe {
-        sl_store_source_try(SlStoreSourceTryArgs {
-            s: slot.cast(),
-            rel,
-            store,
+        sl_store_source_try(SlStoreSourceReq {
+            s: target.slot.cast(),
+            rel: target.rel,
+            store: target.store,
             pin,
             gid: gran,
             rw: row,
             blk: ptr::null(),
             br: 0,
             tid,
-            gb: gb.cast(),
-            map,
-            gm,
-            rcx: rowcx,
+            gb: delta.gb.cast(),
+            map: delta.map,
+            gm: delta.gm,
+            rcx: target.rowcx,
             fr: frames,
         })
     }?;
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsF2SlotStorePackedArgs {
-    pub slot: *mut HostSlot,
-    pub rel: *mut HostRel,
-    pub store: *mut crate::types::CSiftF2Store,
+#[derive(Copy, Clone, Debug)]
+pub struct PackedRowSource {
     pub pin: *mut c_void,
     pub granule_id: u32,
     pub row: u16,
     pub blk: *const c_void,
     pub blk_row: u32,
     pub tid: u64,
-    pub gb: *mut c_void,
-    pub map: *mut c_void,
-    pub gm: *const c_void,
-    pub rowcx: *mut HostMemCtx,
 }
 pub unsafe fn sift_rs_f2_slot_store_packed(
-    SiftRsF2SlotStorePackedArgs {
+    target: SlotStoreTarget,
+    delta: SlotDeltaCtx,
+    src: PackedRowSource,
+) -> Result<(), sift_host::SiftError> {
+    let SlotStoreTarget {
         slot,
         rel,
         store,
+        rowcx,
+    } = target;
+    let SlotDeltaCtx { gb, map, gm } = delta;
+    let PackedRowSource {
         pin,
         granule_id,
         row,
         blk,
         blk_row,
         tid,
-        gb,
-        map,
-        gm,
-        rowcx,
-    }: SiftRsF2SlotStorePackedArgs,
-) -> Result<(), sift_host::SiftError> {
+    } = src;
     unsafe {
-        sl_store_source_try(SlStoreSourceTryArgs {
+        sl_store_source_try(SlStoreSourceReq {
             s: slot.cast(),
             rel,
             store,

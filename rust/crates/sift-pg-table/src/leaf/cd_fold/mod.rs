@@ -6,9 +6,7 @@ use sift_pg_col::gran::chunk_api::{sift_part_granule_dir, sift_part_read_tids};
 mod api;
 #[cfg(feature = "testing")]
 use crate::cd::api::sift_col_delta_sorted_gens;
-use crate::cd::api::{
-    SiftCddirCovPageAppendArgs, sift_cddir_cov_page_append, sift_cddir_cov_page_init,
-};
+use crate::cd::api::{sift_cddir_cov_page_append, sift_cddir_cov_page_init};
 use crate::cd::bridge::sift_rs_replace_segment_release_valid;
 use crate::cd::compact::{CSiftColDeltaCompactPlan, CSiftColDeltaHorizon, CSiftColDeltaPageSource};
 #[cfg(feature = "testing")]
@@ -29,8 +27,8 @@ use crate::cd::orch::{
 };
 use crate::cd::point::CSiftColDeltaTarget;
 use crate::cd::trail::{
-    SiftRsTrailInfoArgs, sift_rs_trail_copy_dir_blks, sift_rs_trail_dir_blk_at,
-    sift_rs_trail_extents, sift_rs_trail_info,
+    sift_rs_trail_copy_dir_blks, sift_rs_trail_dir_blk_at, sift_rs_trail_extents,
+    sift_rs_trail_info,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::col_delta_fold_group::sift_col_delta_fold_apply_group;
@@ -171,7 +169,7 @@ pub unsafe fn cd_trail_read_blk_try(
     why_out: *mut *const c_char,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let rd = { &*r };
+    let rd = &*r;
     unsafe {
         crate::leaf::cd_cb_read_try((rd.read as *mut u8).cast(), rd.ctx, blk, dst, why_out, err)
     }
@@ -180,7 +178,7 @@ pub unsafe fn cd_entry_part_id(e: *const CSiftPartitionEntry) -> u64 {
     unsafe { (*e).part_id }
 }
 #[derive(Debug)]
-pub struct CdFoEnvOpenArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+pub struct CdFoEnvOpenReq<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
     pub rel: *mut HostRel,
     pub parts: *const c_void,
     pub np: c_int,
@@ -194,7 +192,7 @@ pub struct CdFoEnvOpenArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
     pub out_pe: &'a5 mut *mut c_void,
 }
 pub unsafe fn cd_fo_env_open(
-    CdFoEnvOpenArgs {
+    CdFoEnvOpenReq {
         rel,
         parts,
         np,
@@ -206,7 +204,7 @@ pub unsafe fn cd_fo_env_open(
         out_hz,
         out_parts,
         out_pe,
-    }: CdFoEnvOpenArgs<'_, '_, '_, '_, '_, '_>,
+    }: CdFoEnvOpenReq<'_, '_, '_, '_, '_, '_>,
 ) {
     unsafe {
         crate::common::tbl_pg_void(rel, || {
@@ -320,7 +318,7 @@ pub unsafe fn cd_fo_open_hook_try(
     Ok(())
 }
 #[derive(Debug)]
-pub struct CdFoApplyGranArgs {
+pub struct CdFoApplyGranReq {
     pub rel: *mut HostRel,
     pub store_p: *const crate::types::CSiftF2Store,
     pub cx: *mut sift_abi::HostMemCtx,
@@ -337,7 +335,7 @@ pub struct CdFoApplyGranArgs {
     pub remap: *mut *const c_void,
 }
 pub unsafe fn cd_fo_apply_gran(
-    CdFoApplyGranArgs {
+    CdFoApplyGranReq {
         rel,
         store_p,
         cx,
@@ -352,7 +350,7 @@ pub unsafe fn cd_fo_apply_gran(
         nrel,
         remap_gen,
         remap,
-    }: CdFoApplyGranArgs,
+    }: CdFoApplyGranReq,
 ) {
     let rows = unsafe { &mut *rows_p };
     let parts = parts_p;
@@ -483,7 +481,7 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
     m.twice
 }
 #[derive(Debug)]
-pub struct CdFoPlaceLeafArgs<'a0, 'a1, 'a2> {
+pub struct CdFoPlaceLeafReq<'a0, 'a1, 'a2> {
     pub rel: *mut HostRel,
     pub pid: u64,
     pub out_p: *const CSiftPartDesc,
@@ -495,7 +493,7 @@ pub struct CdFoPlaceLeafArgs<'a0, 'a1, 'a2> {
     pub out_twice: &'a2 mut bool,
 }
 pub unsafe fn cd_fo_place_leaf(
-    CdFoPlaceLeafArgs {
+    CdFoPlaceLeafReq {
         rel,
         pid,
         out_p,
@@ -505,7 +503,7 @@ pub unsafe fn cd_fo_place_leaf(
         out_pl,
         out_npl,
         out_twice,
-    }: CdFoPlaceLeafArgs<'_, '_, '_>,
+    }: CdFoPlaceLeafReq<'_, '_, '_>,
 ) {
     let mut eb = SiftErrBuf::default();
     let v = unsafe {
@@ -640,7 +638,7 @@ pub fn cd_fo_prepare_check(has_out: bool, npages: u16) {
     }
 }
 #[derive(Debug)]
-pub struct CdFoCommitEditArgs {
+pub struct CdFoCommitEditReq {
     pub edit_p: *mut crate::types::CSiftManifestEdit,
     pub na: *const CSiftColDeltaAnchor,
     pub rel: *mut *mut CSiftExtent,
@@ -653,7 +651,7 @@ pub struct CdFoCommitEditArgs {
     pub f_str: u64,
 }
 pub unsafe fn cd_fo_commit_edit(
-    CdFoCommitEditArgs {
+    CdFoCommitEditReq {
         edit_p,
         na,
         rel,
@@ -664,7 +662,7 @@ pub unsafe fn cd_fo_commit_edit(
         ndir,
         stripped,
         f_str,
-    }: CdFoCommitEditArgs,
+    }: CdFoCommitEditReq,
 ) {
     let edit = unsafe { &mut *edit_p };
     edit.set_col_delta = true;

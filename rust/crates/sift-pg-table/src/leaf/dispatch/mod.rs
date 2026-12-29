@@ -31,7 +31,7 @@ pub use crate::leaf::dispatch::d::*;
 use crate::leaf::lock::xid_fxid_at;
 use crate::leaf::scan_prune::CSiftTblF2Parallel;
 use crate::leaf::{
-    CSiftF2PgIo, CSiftTblF2ExtraPrefix, SiftF2PgDefPthOpTryArgs, lock_op, sift_f2_pg_c_op_try,
+    CSiftF2PgIo, CSiftTblF2ExtraPrefix, F2PgDefPthOpReq, lock_op, sift_f2_pg_c_op_try,
     sift_f2_pg_def_pth_op_try, sift_f2_pg_rel_info, sift_f2_pg_snap_info, sift_tbl_host_ops,
 };
 use crate::types::{
@@ -200,7 +200,7 @@ where
         r
     }
 }
-pub struct VmStoreMetaInnerArgs {
+pub struct VmStoreMetaReq {
     pub rel: *mut HostRel,
     pub en: bool,
     pub cnt: bool,
@@ -212,14 +212,13 @@ pub struct VmStoreMetaInnerArgs {
     pub chk:
         extern "C" fn(u64, u64, u32, u32, u32, u64, bool, bool, u32, u32, u64, u32, u32) -> bool,
 }
-impl core::fmt::Debug for VmStoreMetaInnerArgs {
+impl core::fmt::Debug for VmStoreMetaReq {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("VmStoreMetaInnerArgs")
-            .finish_non_exhaustive()
+        f.debug_struct("VmStoreMetaReq").finish_non_exhaustive()
     }
 }
 pub fn vm_store_meta_inner(
-    VmStoreMetaInnerArgs {
+    VmStoreMetaReq {
         rel,
         en,
         cnt,
@@ -229,7 +228,7 @@ pub fn vm_store_meta_inner(
         sf,
         cf,
         chk,
-    }: VmStoreMetaInnerArgs,
+    }: VmStoreMetaReq,
 ) -> Result<(), SiftError> {
     col_meta_update_raw(rel, |m| {
         if chk(
@@ -493,7 +492,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 let mut raw = 0u64;
                 let mut isn = true;
                 let res = sift_pg_base::guard::call_host(|__err| {
-                    sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
+                    sift_f2_pg_def_pth_op_try(F2PgDefPthOpReq {
                         op: 3,
                         rel: io.p0.cast(),
                         p0: io.cp0.cast_mut(),

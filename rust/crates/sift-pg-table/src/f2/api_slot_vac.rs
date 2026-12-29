@@ -205,18 +205,14 @@ pub unsafe fn sift_vac_runs_finish_rs(
     item_size: usize,
 ) -> *mut c_void {
     unsafe {
-        crate::common::tbl_pg_out(ptr::null_mut(), ptr::null_mut(), |out| {
+        crate::common::tbl_pg_val(ptr::null_mut(), || {
             crate::f2::vac_dml_scan::sift_rs_f2_vac_runs_finish(
-                crate::f2::vac_dml_scan::SiftRsF2VacRunsFinishArgs {
-                    pool,
-                    file0,
-                    file1,
-                    runs_n,
-                    by_key,
-                    mixed,
-                    item_size,
-                    out,
-                },
+                pool,
+                [file0, file1],
+                runs_n,
+                by_key,
+                mixed,
+                item_size,
             )
         })
     }

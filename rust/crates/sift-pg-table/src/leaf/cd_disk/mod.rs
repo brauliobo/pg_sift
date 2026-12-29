@@ -2,8 +2,7 @@ pub use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 mod cb;
 mod writer;
 use crate::cd::api::{
-    SiftCddirCovFormatPageGenArgs, SiftCddirCovPageAppendArgs, SiftCddirCovPromoteEntriesArgs,
-    SiftCddirXlogAppendArgs, sift_cddir_chain_entries, sift_cddir_cov_format_page_gen,
+    CddirCovPageGenSpec, sift_cddir_chain_entries, sift_cddir_cov_format_page_gen,
     sift_cddir_cov_page_append, sift_cddir_cov_promote_entries, sift_cddir_read_entries,
     sift_cddir_read_entries_cov, sift_cddir_xlog_append, sift_col_delta_xlog_append,
 };
@@ -13,7 +12,7 @@ use crate::cd::compact::{
     CSiftColDeltaBatch, CSiftColDeltaChain, CSiftColDeltaCompactPlan, CSiftColDeltaEntryHdr,
     CSiftColDeltaPageSource,
 };
-use crate::cd::delta_events::{SiftColDeltaWatchReadArgs, sift_col_delta_watch_read};
+use crate::cd::delta_events::sift_col_delta_watch_read;
 use crate::cd::dir_cov::sift_rs_cddir_cov_can_widen_last;
 use crate::cd::dir_cov_pg::{
     CSiftCdCoverage, CSiftColDeltaDirEntry, CSiftColDeltaPageReader, CSiftColDeltaPrune,
@@ -21,7 +20,7 @@ use crate::cd::dir_cov_pg::{
     sift_cddir_page_init,
 };
 use crate::cd::disk::{
-    CDiskOpArg, SiftRsDiskDirAddArgs, sift_rs_cddir_promote_fits_v2, sift_rs_disk_dir_add,
+    CDiskOpArg, DiskDirAddReq, sift_rs_cddir_promote_fits_v2, sift_rs_disk_dir_add,
 };
 use crate::cd::exec::{sift_rs_cdc_decode_col_attnums, sift_rs_cdc_page_recs_extract};
 use crate::cd::fold_store::sift_rs_fold_store_free as fold_store_free;
@@ -223,11 +222,7 @@ pub unsafe fn cdc_want_add(p: &mut CSiftColDeltaCompactPlan, tid: u64) {
             );
             p.want = fold_store_new();
         }
-        let mut added = false;
-        let mut eb = SiftErrBuf::default();
-        if sift_rs_fold_store_want_add(p.want.cast(), tid, &mut added, &mut eb) == SiftStatus::Ok
-            && added
-        {
+        if sift_rs_fold_store_want_add(p.want.cast(), tid).unwrap_or(false) {
             p.nwant += 1;
         }
     }
@@ -257,7 +252,7 @@ pub unsafe fn cdc_page_recs_begin_try(
     n_out: &mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let s = { &*src };
+    let s = &*src;
     let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 5, p1: (s.page as *mut u8).cast(), p2: s.ctx, i0: i64::from(idx));
     crate::try_status!(unsafe { crate::leaf::sift_f2_pg_cd_op_try(3, &mut io, err) });
     unsafe {
@@ -577,46 +572,19 @@ pub unsafe fn sift_col_delta_safe_cddir_open(
     }
     why
 }
-#[derive(Debug)]
-pub struct SiftColDeltaWatchReadSafeArgs {
-    pub rel: *mut HostRel,
-    pub e: *const CSiftPartitionEntry,
-    pub a: *const CSiftColDeltaAnchor,
-    pub w: *const CSiftColDeltaWatch,
-    pub pr: *const CSiftColDeltaPrune,
-    pub v: *mut c_void,
-    pub arg: *mut c_void,
-    pub r: *mut CSiftColDeltaWatchRead,
-}
 pub unsafe fn sift_col_delta_watch_read_safe(
-    SiftColDeltaWatchReadSafeArgs {
-        rel,
-        e,
-        a,
-        w,
-        pr,
-        v,
-        arg,
-        r,
-    }: SiftColDeltaWatchReadSafeArgs,
+    rel: *mut HostRel,
+    e: *const CSiftPartitionEntry,
+    a: *const CSiftColDeltaAnchor,
+    w: *const CSiftColDeltaWatch,
+    pr: *const CSiftColDeltaPrune,
+    cb: (*mut c_void, *mut c_void),
+    r: *mut CSiftColDeltaWatchRead,
 ) -> bool {
     unsafe {
         let (anc, pid) = (&*a, (*e).part_id);
         if (anc.flags & SIFT_CDLA_INDEXED_DIR) == 0 || part_change_held(rel, pid) {
-            return sift_col_delta_watch_read(
-                rel,
-                e.cast(),
-                a,
-                ptr::null(),
-                0,
-                w,
-                SiftColDeltaWatchReadArgs {
-                    prune: pr,
-                    visit: v,
-                    arg,
-                    r,
-                },
-            );
+            return sift_col_delta_watch_read(rel, e.cast(), (a, ptr::null()), (0, w), pr, cb, r);
         }
         let Ok(_g) = crate::types::StructReadGuard::begin(rel) else {
             return false;
@@ -630,20 +598,7 @@ pub unsafe fn sift_col_delta_watch_read_safe(
         tv.has_col_delta
             && t_anc.delta_head_blkno == anc.delta_head_blkno
             && t_anc.npages >= anc.npages
-            && sift_col_delta_watch_read(
-                rel,
-                e.cast(),
-                a,
-                ptr::null(),
-                0,
-                w,
-                SiftColDeltaWatchReadArgs {
-                    prune: pr,
-                    visit: v,
-                    arg,
-                    r,
-                },
-            )
+            && sift_col_delta_watch_read(rel, e.cast(), (a, ptr::null()), (0, w), pr, cb, r)
     }
 }
 #[derive(Debug)]

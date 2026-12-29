@@ -1,6 +1,4 @@
-use crate::cd::gc_orch::{
-    CdfoFoldGensCollectRsArgs, cdfo_fold_gens_collect_rs, cdfo_gc_run_rs, cdfo_min_xid_rs,
-};
+use crate::cd::gc_orch::{cdfo_fold_gens_collect_rs, cdfo_gc_run_rs, cdfo_min_xid_rs};
 use core::ffi::{c_int, c_void};
 use sift_pg_base::host_result;
 #[repr(C)]
@@ -57,44 +55,19 @@ pub unsafe fn sift_rs_col_delta_min_xid(
     unsafe { cdfo_min_xid_rs(rel, entry, out) }?;
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsColDeltaFoldGensArgs {
-    pub rel: *mut sift_abi::HostRel,
-    pub entry: *const c_void,
-    pub parts: *const c_void,
-    pub nparts: c_int,
-    pub horizon: u64,
-    pub fold_short: bool,
-    pub gens: *mut u64,
-    pub ngens: c_int,
-    pub out_ngens: *mut c_int,
-}
 pub unsafe fn sift_rs_col_delta_fold_gens(
-    SiftRsColDeltaFoldGensArgs {
-        rel,
-        entry,
-        parts,
-        nparts,
-        horizon,
-        fold_short,
-        gens,
-        ngens,
-        out_ngens,
-    }: SiftRsColDeltaFoldGensArgs,
-) -> Result<(), sift_host::SiftError> {
+    rel: *mut sift_abi::HostRel,
+    entry: *const c_void,
+    parts_n: (*const c_void, c_int),
+    horizon: u64,
+    fold_short: bool,
+    gens: *mut u64,
+    ngens: c_int,
+) -> Result<c_int, sift_host::SiftError> {
+    let (parts, nparts) = parts_n;
     unsafe {
-        let mut rank = core::ptr::null_mut();
-        let mut nrank: c_int = 0;
-        cdfo_fold_gens_collect_rs(CdfoFoldGensCollectRsArgs {
-            rel,
-            entry,
-            parts,
-            np: nparts,
-            hz_u64: horizon,
-            fs: fold_short,
-            orank: &mut rank,
-            onr: &mut nrank,
-        })?;
+        let (rank, nrank) =
+            cdfo_fold_gens_collect_rs(rel, entry, parts, nparts, horizon, fold_short)?;
         let mut cur_n = ngens;
         if !rank.is_null() && nrank > 0 {
             sift_rs_cdfo_sort_density(rank, nrank);
@@ -111,7 +84,6 @@ pub unsafe fn sift_rs_col_delta_fold_gens(
             }
             crate::c::sift_host_free(rank);
         }
-        *out_ngens = cur_n;
-        Ok(())
+        Ok(cur_n)
     }
 }

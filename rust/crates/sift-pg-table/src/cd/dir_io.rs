@@ -14,7 +14,7 @@ use crate::leaf::cd_disk::{cdio_append_in_place_try, cdio_dir_newest_data_try};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_SCOPE;
 use sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_TIME0;
 use sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_TIME1;
@@ -202,86 +202,46 @@ unsafe fn read_cdd_page_checked(
         ))
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCddirCovChunkTakeArgs<'a0, 'a1, 'a2, 'a3> {
-    pub rel: *mut HostRel,
-    pub blks: *const u32,
-    pub parts: *const CSiftColDeltaBatch,
-    pub n: c_int,
-    pub first_ord: u32,
-    pub cov_out: &'a0 mut *mut CSiftCdCoverage,
-    pub ncov_out: &'a1 mut u32,
-    pub take_out: &'a2 mut c_int,
-    pub err: &'a3 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_cddir_cov_chunk_take(
-    SiftRsCddirCovChunkTakeArgs {
-        rel,
-        blks,
-        parts,
-        n,
-        first_ord,
-        cov_out,
-        ncov_out,
-        take_out,
-        err,
-    }: SiftRsCddirCovChunkTakeArgs<'_, '_, '_, '_>,
-) -> SiftStatus {
+    rel: *mut HostRel,
+    blks: *const u32,
+    parts: *const CSiftColDeltaBatch,
+    n: c_int,
+    first_ord: u32,
+) -> Result<(*mut CSiftCdCoverage, u32, c_int), sift_host::SiftError> {
     unsafe {
-        let _f = || {
-            let payload_cap = sift_r3_cdd_page_payload_cap();
-            let mut take = n.min(SIFT_CDDIR_MAX_ENTRIES as i32);
-            while take > 1 {
-                let mut ncov = 0u32;
-                let mut cov = ptr::null_mut();
-                sift_rs_cddir_cov_batches_extract(
-                    rel, blks, parts, take, first_ord, &mut ncov, &mut cov,
-                )?;
-                let need = size_of::<CSiftColDeltaDirHdr>()
-                    + (take as usize) * size_of::<CSiftColDeltaDirEntry>()
-                    + size_of::<CSiftCdCovHdr>()
-                    + (ncov as usize) * size_of::<CSiftCdCoverage>();
-                if need <= payload_cap {
-                    *cov_out = cov;
-                    *ncov_out = ncov;
-                    *take_out = take;
-                    return Ok(());
-                }
-                crate::c::sift_host_free(cov);
-                take = (take / 2).max(1);
+        let payload_cap = sift_r3_cdd_page_payload_cap();
+        let mut take = n.min(SIFT_CDDIR_MAX_ENTRIES as i32);
+        while take > 1 {
+            let mut ncov = 0u32;
+            let mut cov = ptr::null_mut();
+            sift_rs_cddir_cov_batches_extract(
+                rel, blks, parts, take, first_ord, &mut ncov, &mut cov,
+            )?;
+            let need = size_of::<CSiftColDeltaDirHdr>()
+                + (take as usize) * size_of::<CSiftColDeltaDirEntry>()
+                + size_of::<CSiftCdCovHdr>()
+                + (ncov as usize) * size_of::<CSiftCdCoverage>();
+            if need <= payload_cap {
+                return Ok((cov, ncov, take));
             }
-            sift_rs_cddir_cov_batches_extract(rel, blks, parts, 1, first_ord, ncov_out, cov_out)?;
-            *take_out = 1;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+            crate::c::sift_host_free(cov);
+            take = (take / 2).max(1);
+        }
+        let mut ncov = 0u32;
+        let mut cov = ptr::null_mut();
+        sift_rs_cddir_cov_batches_extract(rel, blks, parts, 1, first_ord, &mut ncov, &mut cov)?;
+        Ok((cov, ncov, 1))
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCddirCovPromoteEntriesArgs<'a0, 'a1> {
-    pub head: u32,
-    pub n: c_int,
-    pub reader: *const CSiftColDeltaPageReader,
-    pub entries: *mut CSiftColDeltaDirEntry,
-    pub cov_out: &'a0 mut *mut CSiftCdCoverage,
-    pub ncov_out: &'a1 mut u32,
-    pub min_xid: *mut u64,
-    pub max_xid: *mut u64,
-    pub why_out: *mut *const c_char,
-}
 pub unsafe fn sift_rs_cddir_cov_promote_entries(
-    SiftRsCddirCovPromoteEntriesArgs {
-        head,
-        n,
-        reader,
-        entries,
-        cov_out,
-        ncov_out,
-        min_xid,
-        max_xid,
-        why_out,
-    }: SiftRsCddirCovPromoteEntriesArgs<'_, '_>,
-) -> Result<(), sift_host::SiftError> {
+    head: u32,
+    n: c_int,
+    reader: *const CSiftColDeltaPageReader,
+    entries: *mut CSiftColDeltaDirEntry,
+    xid_bounds: (*mut u64, *mut u64),
+) -> Result<(*mut CSiftCdCoverage, u32, *const c_char), sift_host::SiftError> {
+    let (min_xid, max_xid) = xid_bounds;
     unsafe {
         let mut page = vec![0u8; BLCKSZ];
         let mut all: Vec<CSiftCdCoverage> = Vec::with_capacity((n.max(0) as usize * 8).max(16));
@@ -323,60 +283,42 @@ pub unsafe fn sift_rs_cddir_cov_promote_entries(
             blk = prev_blk;
         }
         if !why.is_null() {
-            *cov_out = ptr::null_mut();
-            *ncov_out = 0;
-            *why_out = why;
-            return Ok(());
+            return Ok((ptr::null_mut(), 0, why));
         }
         let (nmerged, out_ptr) = merge_cov_to_pg(&mut all)?;
-        *ncov_out = nmerged;
-        *cov_out = out_ptr;
-        *why_out = ptr::null();
-        Ok(())
+        Ok((out_ptr, nmerged, ptr::null()))
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCddirReadDirChainArgs {
-    pub entries_out: *mut *mut CSiftColDeltaDirEntry,
-    pub cov_out: *mut *mut CSiftCdCoverage,
-    pub ncov_out: *mut u32,
-    pub cov_complete_out: *mut bool,
-    pub why_out: *mut *const c_char,
+#[derive(Copy, Clone, Debug)]
+pub struct DirChainRead {
+    pub dir_blks: *mut u32,
+    pub ndir: c_int,
+    pub entries: *mut CSiftColDeltaDirEntry,
+    pub cov: *mut CSiftCdCoverage,
+    pub ncov: u32,
+    pub cov_complete: bool,
+    pub why: *const c_char,
 }
-impl SiftRsCddirReadDirChainArgs {
-    #[inline(always)]
-    pub fn new(
-        entries_out: *mut *mut CSiftColDeltaDirEntry,
-        cov_out: *mut *mut CSiftCdCoverage,
-        ncov_out: *mut u32,
-        cov_complete_out: *mut bool,
-        why_out: *mut *const c_char,
-    ) -> Self {
+impl Default for DirChainRead {
+    fn default() -> Self {
         Self {
-            entries_out,
-            cov_out,
-            ncov_out,
-            cov_complete_out,
-            why_out,
+            dir_blks: ptr::null_mut(),
+            ndir: 0,
+            entries: ptr::null_mut(),
+            cov: ptr::null_mut(),
+            ncov: 0,
+            cov_complete: false,
+            why: ptr::null(),
         }
     }
 }
-
 pub unsafe fn sift_rs_cddir_read_dir_chain(
     anchor_ptr: *const CSiftColDeltaAnchor,
     reader_ptr: *const CSiftColDeltaPageReader,
     start: c_int,
-    dir_blks_out: *mut *mut u32,
-    ndir_out: *mut c_int,
     want_entries: bool,
-    SiftRsCddirReadDirChainArgs {
-        entries_out,
-        cov_out,
-        ncov_out,
-        cov_complete_out,
-        why_out,
-    }: SiftRsCddirReadDirChainArgs,
-) -> Result<(), sift_host::SiftError> {
+    want_cov: bool,
+) -> Result<DirChainRead, sift_host::SiftError> {
     unsafe {
         let (anchor, reader) = (&*anchor_ptr, &*reader_ptr);
         let npages = c_int::from(anchor.npages);
@@ -393,7 +335,7 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
         let mut page = vec![0u8; BLCKSZ];
         let mut dir_blks: Vec<u32> = Vec::new();
         let mut cov_vec: Vec<CSiftCdCoverage> = Vec::new();
-        let mut complete = !cov_out.is_null();
+        let mut complete = want_cov;
         let mut why: *const c_char = ptr::null();
         let mut filled = npages;
         let mut blk = anchor.delta_head_blkno;
@@ -433,7 +375,7 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
                         cov_vec.push(*item);
                     }
                 }
-            } else if !cov_out.is_null() {
+            } else if want_cov {
                 complete = false;
             }
             filled = lo;
@@ -446,15 +388,10 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
             if !ent_ptr.is_null() {
                 crate::c::sift_host_free(ent_ptr);
             }
-            *dir_blks_out = ptr::null_mut();
-            *ndir_out = 0;
-            if !cov_out.is_null() {
-                *cov_out = ptr::null_mut();
-                *ncov_out = 0;
-                *cov_complete_out = false;
-            }
-            *why_out = why;
-            return Ok(());
+            return Ok(DirChainRead {
+                why,
+                ..DirChainRead::default()
+            });
         }
         let blks_pg = if dir_blks.is_empty() {
             ptr::null_mut()
@@ -464,40 +401,36 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
             sift_pg_base::guard::write_slice(p, dir_blks.as_ref());
             p
         };
-        *dir_blks_out = blks_pg;
-        *ndir_out = dir_blks.len() as i32;
-        if want_entries && !entries_out.is_null() {
-            *entries_out = ent_ptr;
-        }
-        if !cov_out.is_null() {
-            if complete {
-                let nmerged = if cov_vec.is_empty() {
-                    0
-                } else {
-                    sift_cddir_cov_sort_merge(&mut cov_vec)
-                };
-                let cp = if nmerged > 0 {
-                    let p = pg_alloc_in(
-                        ptr::null_mut(),
-                        (nmerged as usize) * size_of::<CSiftCdCoverage>(),
-                        false,
-                    )?
-                    .cast::<CSiftCdCoverage>();
-                    ptr::copy_nonoverlapping(cov_vec.as_ptr(), p, nmerged as usize);
-                    p
-                } else {
-                    ptr::null_mut()
-                };
-                *cov_out = cp;
-                *ncov_out = nmerged;
-                *cov_complete_out = true;
+        let (cov, ncov, cov_complete) = if want_cov && complete {
+            let nmerged = if cov_vec.is_empty() {
+                0
             } else {
-                *cov_out = ptr::null_mut();
-                *ncov_out = 0;
-                *cov_complete_out = false;
-            }
-        }
-        *why_out = ptr::null();
-        Ok(())
+                sift_cddir_cov_sort_merge(&mut cov_vec)
+            };
+            let cp = if nmerged > 0 {
+                let p = pg_alloc_in(
+                    ptr::null_mut(),
+                    (nmerged as usize) * size_of::<CSiftCdCoverage>(),
+                    false,
+                )?
+                .cast::<CSiftCdCoverage>();
+                ptr::copy_nonoverlapping(cov_vec.as_ptr(), p, nmerged as usize);
+                p
+            } else {
+                ptr::null_mut()
+            };
+            (cp, nmerged, true)
+        } else {
+            (ptr::null_mut(), 0, false)
+        };
+        Ok(DirChainRead {
+            dir_blks: blks_pg,
+            ndir: dir_blks.len() as i32,
+            entries: ent_ptr,
+            cov,
+            ncov,
+            cov_complete,
+            why: ptr::null(),
+        })
     }
 }

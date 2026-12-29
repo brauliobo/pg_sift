@@ -88,18 +88,11 @@ pub unsafe fn sift_rs_fold_store_free(ptr: *mut PgFoldStore) {
 pub unsafe fn sift_rs_fold_store_want_add(
     ptr: *mut PgFoldStore,
     tid: u64,
-    added_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let _f = || {
-        let Some(store) = (unsafe { ptr.as_mut() }) else {
-            return Ok(());
-        };
-        let added = store.want_add(tid)?;
-        *added_out = added;
-        Ok(())
+) -> Result<bool, sift_host::SiftError> {
+    let Some(store) = (unsafe { ptr.as_mut() }) else {
+        return Ok(false);
     };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    store.want_add(tid)
 }
 pub unsafe fn sift_rs_fold_store_lookup(
     ptr: *mut PgFoldStore,

@@ -10,29 +10,15 @@ pub unsafe fn am_rewrite_rows_try(
     unsafe { *out = r.live + r.recently_dead };
     Ok(())
 }
-#[derive(Debug)]
-pub struct AmCopyForClusterTryArgs {
-    pub o: *mut c_void,
-    pub n: *mut c_void,
-    pub ox: u32,
-    pub xc: *mut u32,
-    pub mc: *mut u32,
-    pub nt: *mut f64,
-    pub tv: *mut f64,
-    pub td: *mut f64,
-}
 pub unsafe fn am_copy_for_cluster_try(
-    AmCopyForClusterTryArgs {
-        o,
-        n,
-        ox,
-        xc,
-        mc,
-        nt,
-        tv,
-        td,
-    }: AmCopyForClusterTryArgs,
+    o: *mut c_void,
+    n: *mut c_void,
+    ox: u32,
+    cutoffs: (*mut u32, *mut u32),
+    counts: (*mut f64, *mut f64, *mut f64),
 ) -> Result<(), sift_host::SiftError> {
+    let (xc, mc) = cutoffs;
+    let (nt, tv, td) = counts;
     let mut info = CSiftF2PgIo {
         p0: o,
         ..Default::default()
@@ -49,35 +35,17 @@ pub unsafe fn am_copy_for_cluster_try(
     }
     Ok(())
 }
-#[derive(Debug)]
-pub struct AmIndexBuildTryArgs {
-    pub tr: *mut c_void,
-    pub ir: *mut c_void,
-    pub ii: *mut c_void,
-    pub allow_sync: bool,
-    pub progress: bool,
-    pub sb: u32,
-    pub nb: u32,
-    pub cb_p: *const c_void,
-    pub cs: *mut c_void,
-    pub sc: *mut sift_abi::HostScan,
-    pub out: *mut f64,
-}
 pub unsafe fn am_index_build_try(
-    AmIndexBuildTryArgs {
-        tr,
-        ir,
-        ii,
-        allow_sync,
-        progress,
-        sb,
-        nb,
-        cb_p,
-        cs,
-        mut sc,
-        out,
-    }: AmIndexBuildTryArgs,
-) -> Result<(), sift_host::SiftError> {
+    rels: (*mut c_void, *mut c_void, *mut c_void),
+    flags: (bool, bool),
+    blk_range: (u32, u32),
+    cb: (*const c_void, *mut c_void),
+    mut sc: *mut sift_abi::HostScan,
+) -> Result<f64, sift_host::SiftError> {
+    let (tr, ir, ii) = rels;
+    let (allow_sync, progress) = flags;
+    let (sb, nb) = blk_range;
+    let (cb_p, cs) = cb;
     let mut setup = CSiftF2PgIo {
         p0: tr,
         p1: ii,
@@ -238,8 +206,7 @@ pub unsafe fn am_index_build_try(
         },
     );
     res?;
-    unsafe { *out = rt as f64 };
-    Ok(())
+    Ok(rt as f64)
 }
 pub unsafe fn am_index_validate_try(
     tr: *mut c_void,

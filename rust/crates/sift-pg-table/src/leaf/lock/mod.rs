@@ -21,7 +21,7 @@ use crate::host::{
 pub use crate::leaf::lock::tier1::*;
 use crate::leaf::slot_fetch::sift_f2_slot_note_epq_ack;
 use crate::leaf::{
-    CSiftF2PgIo, SiftF2PgVmOpTryArgs, d_op, d2_op, lock_op, sift_f2_pg_point, sift_f2_pg_snap_info,
+    CSiftF2PgIo, F2PgVmOpReq, d_op, d2_op, lock_op, sift_f2_pg_point, sift_f2_pg_snap_info,
     sift_f2_pg_snap_set_dirty, sift_f2_pg_top_xact_cx, sift_f2_pg_vm_op_try, sift_f2_pg_xid_flags,
 };
 use crate::lock::api::sift_tbl_rowlock_probe_staged;

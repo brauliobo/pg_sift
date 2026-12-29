@@ -1,4 +1,3 @@
-use crate::common::rs_void;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::handles::{
@@ -97,16 +96,13 @@ pub unsafe extern "C" fn sift_tbl_f2_copy_for_cluster_rs(
 ) {
     unsafe {
         crate::common::tbl_pg_void(old_tbl.cast(), || {
-            crate::leaf::am::am_copy_for_cluster_try(crate::leaf::am::AmCopyForClusterTryArgs {
-                o: old_tbl.cast(),
-                n: new_tbl.cast(),
-                ox: oldest,
-                xc: xid_cutoff,
-                mc: multi_cutoff,
-                nt: num_tuples,
-                tv: tups_vac,
-                td: tups_dead,
-            })
+            crate::leaf::am::am_copy_for_cluster_try(
+                old_tbl.cast(),
+                new_tbl.cast(),
+                oldest,
+                (xid_cutoff, multi_cutoff),
+                (num_tuples, tups_vac, tups_dead),
+            )
         })
     }
 }
@@ -126,20 +122,14 @@ pub unsafe extern "C" fn sift_tbl_f2_index_build_range_scan(
     scan: *mut sift_abi::HostScan,
 ) -> f64 {
     unsafe {
-        crate::common::tbl_pg_out(tbl.cast(), 0.0f64, |out| {
-            crate::leaf::am::am_index_build_try(crate::leaf::am::AmIndexBuildTryArgs {
-                tr: tbl.cast(),
-                ir: idx.cast(),
-                ii: info.cast(),
-                allow_sync,
-                progress,
-                sb: start_blk,
-                nb: numblks,
-                cb_p: cb,
-                cs: cb_state,
-                sc: scan,
-                out,
-            })
+        crate::common::tbl_pg_val(tbl.cast(), || {
+            crate::leaf::am::am_index_build_try(
+                (tbl.cast(), idx.cast(), info.cast()),
+                (allow_sync, progress),
+                (start_blk, numblks),
+                (cb, cb_state),
+                scan,
+            )
         })
     }
 }
@@ -152,14 +142,13 @@ pub unsafe extern "C" fn sift_tbl_f2_index_validate_scan(
     state: *mut ValidateIndexState,
 ) {
     unsafe {
-        rs_void(tbl.cast(), |eb| {
+        crate::common::tbl_pg_void(tbl.cast(), || {
             crate::am::entry::sift_rs_tbl_f2_index_validate_scan(
                 tbl.cast(),
                 idx,
                 info.cast(),
                 snap,
                 state.cast(),
-                eb,
             )
         })
     }
@@ -273,16 +262,15 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_delete(
 ) -> c_int {
     unsafe {
         crate::common::tbl_pg_val(rel, || {
-            crate::leaf::dml::dml_tuple_delete_try(crate::leaf::dml::DmlTupleDeleteTryArgs {
+            crate::leaf::dml::dml_tuple_delete_try(
                 rel,
                 tid,
                 cid,
-                sn: snap.cast(),
-                cr: cross,
-                wait,
-                tf: tmfd.cast(),
-                mv: moving,
-            })
+                snap.cast(),
+                cross,
+                (wait, moving),
+                tmfd.cast(),
+            )
         })
     }
 }
@@ -301,18 +289,15 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_update(
 ) -> c_int {
     unsafe {
         crate::common::tbl_pg_val(rel, || {
-            crate::leaf::dml::dml_tuple_update_try(crate::leaf::dml::DmlTupleUpdateTryArgs {
+            crate::leaf::dml::dml_tuple_update_try(
                 rel,
-                ot: otid,
-                sl: slot,
+                otid,
+                slot,
                 cid,
-                sn: snap.cast(),
-                cr: cross,
+                (snap.cast(), cross),
                 wait,
-                tf: tmfd.cast(),
-                lm_p: lockmode,
-                ui_p: upd_idx,
-            })
+                (tmfd.cast(), lockmode, upd_idx),
+            )
         })
     }
 }

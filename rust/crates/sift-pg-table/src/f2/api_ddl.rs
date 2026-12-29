@@ -1,4 +1,4 @@
-use crate::common::{rs_out, rs_void};
+use crate::common::rs_void;
 use crate::leaf::aux::scan_rel as sift_pg_tbl_scan_rel;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -208,8 +208,8 @@ pub unsafe extern "C" fn sift_tbl_f2_build_col_map(
     cx: *mut sift_abi::HostMemCtx,
 ) -> *mut crate::common::CSiftF2ColMap {
     unsafe {
-        rs_out(rel, ptr::null_mut(), |out, eb| {
-            crate::f2::ddl::sift_rs_tbl_f2_build_col_map(store, rel, part, cx, out.cast(), eb)
+        crate::common::tbl_pg_val(rel, || {
+            Ok(crate::f2::ddl::sift_rs_tbl_f2_build_col_map(store, rel, part, cx)?.cast())
         })
     }
 }

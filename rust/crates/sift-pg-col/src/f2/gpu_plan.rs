@@ -672,17 +672,13 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                     *pv.parts[pi].pend.add(gl as usize)
                 };
                 let mut mask_buf = [0u64; SIFT_DV_MASK_WORDS];
-                let has_dg = sift_pg_base::guard::host_out(false, |output, eb| {
-                    sift_r3_gpu_dv_mask(
-                        qv.rel,
-                        pv.parts[pi].pin,
-                        gl,
-                        qv.snap,
-                        mask_buf.as_mut_ptr(),
-                        output,
-                        eb,
-                    )
-                })?;
+                let has_dg = sift_r3_gpu_dv_mask(
+                    qv.rel,
+                    pv.parts[pi].pin,
+                    gl,
+                    qv.snap,
+                    mask_buf.as_mut_ptr(),
+                )?;
                 let mut ndead = 0u32;
                 let mut dead_ptr: *const u32 = ptr::null();
                 if has_dg || !pend_ptr.is_null() {

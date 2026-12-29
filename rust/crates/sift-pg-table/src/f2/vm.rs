@@ -496,9 +496,8 @@ pub unsafe fn sift_tbl_vm_orphan_prep_free(prep: *mut VmOrphanPrep) {
         let _ = unsafe { Box::from_raw(prep) };
     }
 }
-#[derive(Debug)]
-pub struct SiftTblVmVacuumOptsArgs {
-    pub rel: *mut sift_abi::HostRel,
+#[derive(Copy, Clone, Debug)]
+pub struct VmVacuumOpts {
     pub oldest: CFullTransactionId,
     pub freeze: CFullTransactionId,
     pub indexes: *mut *mut sift_abi::HostRel,
@@ -509,9 +508,8 @@ pub struct SiftTblVmVacuumOptsArgs {
     pub seen: CVmOrphanSeen,
     pub skip_indexes: bool,
 }
-pub unsafe fn sift_tbl_vm_vacuum_opts(
-    SiftTblVmVacuumOptsArgs {
-        rel,
+pub unsafe fn sift_tbl_vm_vacuum_opts(rel: *mut sift_abi::HostRel, opts: VmVacuumOpts) -> bool {
+    let VmVacuumOpts {
         oldest,
         freeze,
         indexes,
@@ -521,8 +519,7 @@ pub unsafe fn sift_tbl_vm_vacuum_opts(
         already_swept,
         seen,
         skip_indexes,
-    }: SiftTblVmVacuumOptsArgs,
-) -> bool {
+    } = opts;
     unsafe {
         tbl_pg_val(rel, || {
             let seen_v = VmOrphanSeen {

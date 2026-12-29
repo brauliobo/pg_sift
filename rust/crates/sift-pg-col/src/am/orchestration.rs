@@ -1,11 +1,11 @@
 use crate::guard::opt_slice;
 use core::ffi::{CStr, c_char, c_int};
 use sift_col_am::am_orch::{
-    RelAttLeafOutcome, bpchar_pad_spaces, bpchar_trimmed_len, classify_parent_resolve_err,
-    conn_cand_wants_service_major, conn_rk_is_auto_or_off, evaluate_rel_att_leaves,
-    expand_key_order_offsets, is_scope_journal_opts, key_cut_is_auto, key_order_is_auto,
-    key_order_is_auto_pending, paths_is_unresolved, rekey_hash_matches_any, sqlstate_for_tag,
-    track_ctid_for_row_key, track_is_xact_end_event,
+    bpchar_pad_spaces, bpchar_trimmed_len, classify_parent_resolve_err,
+    conn_cand_wants_service_major, conn_rk_is_auto_or_off, expand_key_order_offsets,
+    is_scope_journal_opts, key_cut_is_auto, key_order_is_auto, key_order_is_auto_pending,
+    paths_is_unresolved, rekey_hash_matches_any, sqlstate_for_tag, track_ctid_for_row_key,
+    track_is_xact_end_event,
 };
 #[inline]
 unsafe fn cstr_or_empty<'a>(p: *const c_char) -> &'a str {
@@ -67,71 +67,6 @@ pub unsafe extern "C" fn sift_rs_col_expand_ko_offsets(
         }
         if let Some(o) = key_out.as_mut() {
             *o = key;
-        }
-    }
-}
-#[derive(Debug)]
-pub struct SiftRsColEvalAttLeavesArgs {
-    pub is_json: bool,
-    pub k: c_int,
-    pub infer_paths: bool,
-    pub paths_unresolved: bool,
-    pub cur_n: c_int,
-    pub max_leaves: c_int,
-    pub has_droppable_present: bool,
-    pub final_k_out: *mut c_int,
-    pub paths_pending_out: *mut bool,
-    pub dropped_out: *mut bool,
-}
-pub unsafe fn sift_rs_col_eval_att_leaves(
-    SiftRsColEvalAttLeavesArgs {
-        is_json,
-        k,
-        infer_paths,
-        paths_unresolved,
-        cur_n,
-        max_leaves,
-        has_droppable_present,
-        final_k_out,
-        paths_pending_out,
-        dropped_out,
-    }: SiftRsColEvalAttLeavesArgs,
-) -> c_int {
-    unsafe {
-        match evaluate_rel_att_leaves(
-            is_json,
-            k,
-            infer_paths,
-            paths_unresolved,
-            cur_n,
-            max_leaves,
-            has_droppable_present,
-        ) {
-            RelAttLeafOutcome::Ok {
-                final_k,
-                paths_pending,
-                dropped_present,
-            } => {
-                {
-                    if let Some(o) = final_k_out.as_mut() {
-                        *o = final_k;
-                    }
-                    if let Some(o) = paths_pending_out.as_mut() {
-                        *o = paths_pending;
-                    }
-                    if let Some(o) = dropped_out.as_mut() {
-                        *o = dropped_present;
-                    }
-                }
-                0
-            }
-            RelAttLeafOutcome::NeedJsonbPaths => 1,
-            RelAttLeafOutcome::TooManyCols { total } => {
-                if let Some(o) = final_k_out.as_mut() {
-                    *o = total;
-                }
-                2
-            }
         }
     }
 }

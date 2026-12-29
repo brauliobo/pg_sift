@@ -15,8 +15,7 @@ use crate::common::{
 };
 use crate::f2::engines::{sift_rs_f2_analyze_blk_range, sift_rs_f2_scan_next_sel};
 use crate::f2::mvcc::{
-    SiftRsTblF2VisScanDirtyRowArgs, sift_rs_tbl_f2_vis_begin, sift_rs_tbl_f2_vis_granule,
-    sift_rs_tbl_f2_vis_scan_dirty_row,
+    sift_rs_tbl_f2_vis_begin, sift_rs_tbl_f2_vis_granule, sift_rs_tbl_f2_vis_scan_dirty_row,
 };
 use crate::f2::page_sample::{sift_rs_tbl_f2_page_end, sift_rs_tbl_f2_page_open};
 use crate::f2::scan_prune::{
@@ -24,7 +23,7 @@ use crate::f2::scan_prune::{
     sift_rs_tbl_f2_prune_granule, sift_rs_tbl_f2_prune_part, sift_rs_tbl_f2_prune_rows,
     sift_rs_tbl_f2_prune_slab,
 };
-use crate::f2::slot_fetch::{SiftRsF2SlotStoreArgs, sift_rs_f2_slot_store};
+use crate::f2::slot_fetch::{SlotDeltaCtx, SlotStoreTarget, sift_rs_f2_slot_store};
 use crate::f2::vac_dml_scan::{
     sift_rs_f2_par_img_clear, sift_rs_f2_par_img_push, sift_rs_f2_par_img_subxact,
     sift_rs_f2_par_img_take,
@@ -400,7 +399,7 @@ pub unsafe fn sc_validate_window_try(
         vp.begin = keep;
         vp.next = keep;
         while vp.end < vp.parts.len() {
-            let d = { &*vp.parts[vp.end].desc };
+            let d = &*vp.parts[vp.end].desc;
             let k = if d.tid_max != 0 { d.tid_min } else { 0 };
             if k > s.maxtid {
                 break;

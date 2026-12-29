@@ -47,19 +47,21 @@ pub unsafe extern "C" fn sift_rs_srcfold_add_col(
             let s = st
                 .as_mut()
                 .ok_or_else(|| SiftError::invalid("null SrcFoldState"))?;
-            let (slot, is_new) = s.add_or_find_col(sift_col_am::src_fold::AddOrFindColArgs {
-                attno,
-                jmember,
-                cls,
-                takes_nan,
-                gate,
-                vatt,
-                jsonb_cast,
-                jint,
-                vatt_raises,
-                reads_vqual,
+            let (slot, is_new) = s.add_or_find_col(
+                sift_col_am::src_fold::SrcFoldColSpec {
+                    attno,
+                    jmember,
+                    cls,
+                    takes_nan,
+                    gate,
+                    vatt,
+                    jsonb_cast,
+                    jint,
+                    vatt_raises,
+                    reads_vqual,
+                },
                 next_slot,
-            })?;
+            )?;
             sift_pg_base::guard::write_opt(slot_out, slot);
             sift_pg_base::guard::write_opt(is_new_out, is_new);
             Ok(())
@@ -206,11 +208,7 @@ unsafe fn srcfold_batch_driver(
             return Ok(());
         }
         if count_only {
-            return pg_leaf!(
-                granules::sift_cm_fold_count,
-                f,
-                u64::from((*bs).n_active)
-            );
+            return pg_leaf!(granules::sift_cm_fold_count, f, u64::from((*bs).n_active));
         }
         let fold_columns = granules::sift_cm_fold_columns(f, b);
         let b_col = fold_columns.columns;

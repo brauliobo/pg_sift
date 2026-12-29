@@ -1,4 +1,3 @@
-use crate::leaf::vac::VacCompactChunksTryArgs;
 use crate::leaf::vm::*;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
@@ -111,7 +110,7 @@ pub unsafe fn vm_fold_col_deltas_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (oldest_xid, _) = {
-            let __a = crate::leaf::VmCallU64BArgs::new(
+            let __a = crate::leaf::VmCallU64BReq::new(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null(),
@@ -145,34 +144,28 @@ pub unsafe fn vm_fold_col_deltas_try(
             let parts = read_parts_vec(rel, e, None, None, None, None)?.unwrap_or_default();
             let np = parts.len() as i32;
             let mut gens = vec![0u64; parts.len().max(1)];
-            let mut ngens: c_int = 0;
             crate::leaf::cd_fold::cd_phase_visit(2);
-            sift_rs_col_delta_fold_gens(SiftRsColDeltaFoldGensArgs {
+            let ngens = sift_rs_col_delta_fold_gens(
                 rel,
-                entry: ep.cast(),
-                parts: parts.as_ptr().cast(),
-                nparts: np,
+                ep.cast(),
+                (parts.as_ptr().cast(), np),
                 horizon,
-                fold_short: true,
-                gens: gens.as_mut_ptr(),
-                ngens: 0,
-                out_ngens: &mut ngens,
-            })?;
+                true,
+                gens.as_mut_ptr(),
+                0,
+            )?;
             if ngens > 0 {
                 let store = store_open_impl(rel)?;
                 let mut left = u64::MAX;
-                sift_r3_vac_compact_chunks_try(VacCompactChunksTryArgs {
-                    r: rel.cast(),
-                    s: store.cast(),
-                    e: ep.cast(),
-                    pts: parts.as_ptr().cast(),
-                    np,
-                    gens: gens.as_ptr(),
-                    ng: ngens,
-                    kd: false,
-                    ox_u: horizon,
-                    rl: &mut left,
-                })?;
+                sift_r3_vac_compact_chunks_try(
+                    rel.cast(),
+                    store.cast(),
+                    ep.cast(),
+                    sift_pg_base::guard::opt_slice(parts.as_ptr().cast(), parts.len()),
+                    &gens[..ngens as usize],
+                    (false, horizon),
+                    &mut left,
+                )?;
             }
             let mut gc_out: CSiftColDeltaGc = FromZeros::new_zeroed();
             sift_rs_col_delta_gc(rel, e.part_id, e.key_lo.as_ptr(), horizon, &mut gc_out)?;
@@ -276,7 +269,7 @@ pub unsafe fn vm_io_try(
                         let _ = sift_ttl_rearm_rocompat(rel);
                     }
                     2 => io.b = sift_tbl_vm_recycle_gen(rel),
-                    3 => vm_store_try(VmStoreTryArgs {
+                    3 => vm_store_try(VmStoreReq {
                         rel,
                         en: false,
                         cnt: false,
@@ -506,7 +499,7 @@ pub unsafe fn vm_io_try(
                 let mut vb = 0i32;
                 let mut pg = ptr::null_mut::<u8>();
                 let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                    let __a = SiftF2PgVmOpTryArgs::new(
+                    let __a = F2PgVmOpReq::new(
                         ptr::from_mut(&mut vb).cast(),
                         ptr::from_mut(&mut pg).cast(),
                         ptr::null(),
@@ -530,7 +523,7 @@ pub unsafe fn vm_io_try(
                         *odd.add(w) = (wd >> 1) & EVEN_MASK;
                     }
                     let _ = sift_pg_base::guard::call_host(|__err| {
-                        let __a = SiftF2PgVmOpTryArgs::new(
+                        let __a = F2PgVmOpReq::new(
                             ptr::from_mut(&mut vb).cast(),
                             ptr::null_mut(),
                             ptr::null(),
@@ -581,7 +574,7 @@ pub unsafe fn vm_io_try(
                         continue;
                     }
                     let got = sift_pg_base::guard::host_out(false, |output, eb| {
-                        let __a = SiftF2PgVmOpTryArgs::new(
+                        let __a = F2PgVmOpReq::new(
                             ptr::null_mut(),
                             ptr::null_mut(),
                             ptr::null(),
@@ -597,7 +590,7 @@ pub unsafe fn vm_io_try(
                             lkd |= 1u32 << i;
                         } else {
                             let _ = {
-                                let __a = crate::leaf::VmCallU64BArgs::new(
+                                let __a = crate::leaf::VmCallU64BReq::new(
                                     ptr::null_mut(),
                                     ptr::null_mut(),
                                     ptr::null(),
@@ -613,7 +606,7 @@ pub unsafe fn vm_io_try(
             13 => {
                 if io.i0 > 0 {
                     let _ = {
-                        let __a = crate::leaf::VmCallU64BArgs::new(
+                        let __a = crate::leaf::VmCallU64BReq::new(
                             ptr::null_mut(),
                             ptr::null_mut(),
                             io.cp0,
@@ -633,7 +626,7 @@ pub unsafe fn vm_io_try(
                 for i in 0..SIFT_VM_LOCK_SLOTS as u32 {
                     if (io.u1 & (1u32 << i)) != 0 {
                         let _ = {
-                            let __a = crate::leaf::VmCallU64BArgs::new(
+                            let __a = crate::leaf::VmCallU64BReq::new(
                                 ptr::null_mut(),
                                 ptr::null_mut(),
                                 ptr::null(),
@@ -660,7 +653,7 @@ pub unsafe fn vm_io_try(
                         let (idx_rel, stat_slot) =
                             (*indexes.add(i as usize), stats.add(i as usize));
                         sift_pg_base::guard::call_host(|__err| {
-                            let __a = SiftF2PgVmOpTryArgs::new(
+                            let __a = F2PgVmOpReq::new(
                                 idx_rel,
                                 (&raw mut batch).cast(),
                                 io.cp0,
@@ -691,7 +684,7 @@ pub unsafe fn vm_io_try(
             15 => match io.i0 {
                 1 => {
                     let _ = {
-                        let __a = crate::leaf::VmCallU64BArgs::new(
+                        let __a = crate::leaf::VmCallU64BReq::new(
                             ptr::null_mut(),
                             ptr::null_mut(),
                             ptr::null(),
@@ -702,7 +695,7 @@ pub unsafe fn vm_io_try(
                 }
                 2 => {
                     let (packed, _) = {
-                        let __a = crate::leaf::VmCallU64BArgs::new(
+                        let __a = crate::leaf::VmCallU64BReq::new(
                             ptr::null_mut(),
                             ptr::null_mut(),
                             ptr::null(),
@@ -713,7 +706,7 @@ pub unsafe fn vm_io_try(
                     io.u0 = packed as u32;
                     io.u1 = (packed >> 32) as u32;
                 }
-                3 => vm_store_try(VmStoreTryArgs {
+                3 => vm_store_try(VmStoreReq {
                     rel,
                     en: io.b0,
                     cnt: true,

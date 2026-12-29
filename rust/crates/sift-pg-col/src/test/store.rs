@@ -24,8 +24,7 @@ use crate::test::misc::{
     sift_test_seg_flip_mask, text_datum_cstr,
 };
 use crate::test::shred::{
-    SiftRsTestDynJsonbRoundtripArgs, sift_rs_test_dyn_jsonb_roundtrip,
-    sift_rs_test_shred_count_vals,
+    DynJsonbBatch, DynJsonbProbe, sift_rs_test_dyn_jsonb_roundtrip, sift_rs_test_shred_count_vals,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
@@ -666,56 +665,36 @@ pub(super) fn next_stored_unit(
         }
     }
 }
-pub(super) struct JsonRoundtripArgs {
-    pub(super) p0: *mut c_void,
-    pub(super) ac: *mut c_void,
-    pub(super) p5: *mut c_void,
-    pub(super) pk: *const c_char,
-    pub(super) pk_len: u32,
-    pub(super) ps: *const c_char,
-    pub(super) ps_len: u32,
-    pub(super) p1: *mut c_void,
-    pub(super) p2: *mut c_void,
-    pub(super) p3: *mut c_void,
-    pub(super) i1: i64,
-}
 pub(super) fn json_roundtrip(
-    JsonRoundtripArgs {
-        p0,
-        ac,
-        p5,
-        pk,
-        pk_len,
-        ps,
-        ps_len,
-        p1,
-        p2,
-        p3,
-        i1,
-    }: JsonRoundtripArgs,
+    fcinfo: *mut c_void,
+    rsi: *mut c_void,
+    ac: *mut c_void,
+    probe_key: (*const c_char, u32),
+    probe_str: (*const c_char, u32),
+    batch: DynJsonbBatch,
 ) -> Result<(), SiftError> {
-    let fcinfo = p0;
     let eq_cb: unsafe extern "C" fn(*const u8, *const u8, usize) -> bool =
         unsafe { *(&raw const ac).cast() };
     call_host(|eb| unsafe {
-        sift_rs_test_dyn_jsonb_roundtrip(SiftRsTestDynJsonbRoundtripArgs {
-            rsi: p5.cast(),
-            max_subcols: sift_cpg_arg_i32(fcinfo.cast(), 1),
-            gran_rows: sift_cpg_arg_i32(fcinfo.cast(), 2),
-            probe_key: pk,
-            probe_key_len: pk_len,
-            probe_lo: sift_cpg_arg_i64(fcinfo.cast(), 4),
-            probe_hi: sift_cpg_arg_i64(fcinfo.cast(), 5),
-            probe_val: sift_cpg_arg_i64(fcinfo.cast(), 6),
-            probe_str: ps,
-            probe_str_len: ps_len,
-            jbs: p1.cast(),
-            jblens: p2.cast(),
-            nulls: p3.cast(),
-            nelems: i1 as c_int,
-            jsonb_eq_cb: eq_cb,
-            err: eb,
-        })
+        sift_rs_test_dyn_jsonb_roundtrip(
+            rsi.cast(),
+            (
+                sift_cpg_arg_i32(fcinfo.cast(), 1),
+                sift_cpg_arg_i32(fcinfo.cast(), 2),
+            ),
+            DynJsonbProbe {
+                key: probe_key.0,
+                key_len: probe_key.1,
+                lo: sift_cpg_arg_i64(fcinfo.cast(), 4),
+                hi: sift_cpg_arg_i64(fcinfo.cast(), 5),
+                val: sift_cpg_arg_i64(fcinfo.cast(), 6),
+                str_ptr: probe_str.0,
+                str_len: probe_str.1,
+            },
+            batch,
+            eq_cb,
+            eb,
+        )
     })
 }
 pub(super) fn shred_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, SiftError> {

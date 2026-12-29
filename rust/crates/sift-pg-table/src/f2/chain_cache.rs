@@ -47,9 +47,9 @@ sift_pg_base::pg_backend_local! {
     static CC: RefCell<HostCache> = RefCell::new(HostCache::new());
 }
 use crate::leaf::cache::{
-    CcPdLoadTryArgs, CcRelInfoArgs, cc_adopt_cached, cc_adopt_uncached, cc_cd_create_try,
-    cc_cd_fits_read_try, cc_cd_follow_try, cc_cd_watch_matches, cc_init_host, cc_pd_load_try,
-    cc_pd_set_probe_rel, cc_read_pd_head_try, cc_rel_info, cc_stamp_read_try, cc_tv_info,
+    cc_adopt_cached, cc_adopt_uncached, cc_cd_create_try, cc_cd_fits_read_try, cc_cd_follow_try,
+    cc_cd_watch_matches, cc_init_host, cc_pd_load_try, cc_pd_set_probe_rel, cc_read_pd_head_try,
+    cc_rel_info, cc_stamp_read_try, cc_tv_info,
 };
 #[inline]
 fn delete_slot_cx(slot: Option<HostSlot>) {
@@ -100,33 +100,17 @@ struct CcRelInfo {
     appends: u64,
 }
 unsafe fn read_cc_rel_info(rel: *mut HostRel, entry: *const u8) -> CcRelInfo {
-    let mut raw_loc = RelFileLocator::default();
-    let mut info = CcRelInfo {
-        loc: CacheRelLocator::default(),
-        relhash: 0,
-        part_id: 0,
-        mgen: 0,
-        recovery: false,
-        tail_backed: false,
-        tail_or_pd: CHAIN_INVALID_BLOCK,
-        appends: 0,
-    };
-    unsafe {
-        cc_rel_info(CcRelInfoArgs {
-            rel,
-            entry,
-            loc_out: &mut raw_loc,
-            rh_out: &mut info.relhash,
-            pid_out: &mut info.part_id,
-            mg_out: &mut info.mgen,
-            rec_out: &mut info.recovery,
-            tb_out: &mut info.tail_backed,
-            blk_out: &mut info.tail_or_pd,
-            app_out: &mut info.appends,
-        });
+    let raw = unsafe { cc_rel_info(rel, entry) };
+    CcRelInfo {
+        loc: to_cache_loc(raw.loc),
+        relhash: raw.relhash,
+        part_id: raw.part_id,
+        mgen: raw.mgen,
+        recovery: raw.recovery,
+        tail_backed: raw.tail_backed,
+        tail_or_pd: raw.tail_or_pd,
+        appends: raw.appends,
     }
-    info.loc = to_cache_loc(raw_loc);
-    info
 }
 fn find_ready_chain_slot(
     key: &ChainKey,
@@ -243,19 +227,14 @@ pub unsafe fn sift_rs_pend_del_log(
             });
             delete_slot_cx(dropped);
         }
-        let (mut cx, mut log_ptr) = (ptr::null_mut(), ptr::null_mut());
-        let mut stamp = CPageStamp::default();
-        let (mut is_probe, mut stable) = (false, false);
-        cc_pd_load_try(CcPdLoadTryArgs {
-            rel,
-            entry,
-            head: pd_head,
-            cx_out: &mut cx,
-            log_out: &mut log_ptr,
-            stamp_out: &mut stamp,
-            is_probe_out: &mut is_probe,
-            stable_out: &mut stable,
-        })?;
+        let loaded = cc_pd_load_try(rel, entry, pd_head)?;
+        let (cx, log_ptr, stamp, is_probe, stable) = (
+            loaded.cx,
+            loaded.log,
+            loaded.stamp,
+            loaded.is_probe,
+            loaded.stable,
+        );
         let slot = HostSlot {
             key,
             cx: cx.cast(),

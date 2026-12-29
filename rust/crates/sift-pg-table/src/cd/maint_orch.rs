@@ -4,7 +4,7 @@ use crate::cd::bridge::{
 };
 use crate::cd::delta_events::{sift_col_delta_watch_read, sift_col_delta_watch_set};
 use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
-use crate::cd::maint::{SiftRsMcCollectPageArgs, sift_rs_mc_collect_page};
+use crate::cd::maint::{McCollectPageCtx, sift_rs_mc_collect_page};
 use crate::cd::mapcache::{
     CMapGenResult, CSiftColDeltaWatch, sift_col_delta_part_map_unref, sift_r3_mc_map_ref,
 };
@@ -45,8 +45,8 @@ struct McNews {
     cut_used: u32,
 }
 use crate::leaf::cd_maint::{
-    CdMcWatchReadTryArgs, cd_collector_new, cd_mc_map_with_try, cd_mc_vis_init,
-    cd_mc_watch_read_try, cd_mem_trim, cd_page_chain_pages, cd_pm_info, cd_vt_entries,
+    CdMcWatchReadReq, cd_collector_new, cd_mc_map_with_try, cd_mc_vis_init, cd_mc_watch_read_try,
+    cd_mem_trim, cd_page_chain_pages, cd_pm_info, cd_vt_entries,
 };
 unsafe extern "C" fn mc_for_gen_cb(ctx: *mut c_void, pg: u64, gid: u32) -> *mut c_void {
     unsafe {
@@ -69,7 +69,7 @@ unsafe extern "C" fn mc_collect_cb(
         let n = &mut *arg.cast::<McNews>();
         let mut ok = false;
         crate::common::rs_void(ptr::null_mut(), |eb| {
-            sift_rs_mc_collect_page(SiftRsMcCollectPageArgs {
+            sift_rs_mc_collect_page(McCollectPageCtx {
                 blk,
                 pg,
                 from,
@@ -109,7 +109,7 @@ unsafe fn collector_free_release(c: *mut CSiftColDeltaCollector) {
         }
     }
 }
-pub struct McBuildSlotRsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
+pub struct McBuildSlotCtx<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
     pub rel: *mut HostRel,
     pub e: *const c_void,
     pub vt: *const c_void,
@@ -139,13 +139,13 @@ pub struct McBuildSlotRsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
     pub oadv: &'a7 mut bool,
     pub err: &'a8 mut SiftErrBuf,
 }
-impl core::fmt::Debug for McBuildSlotRsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
+impl core::fmt::Debug for McBuildSlotCtx<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("McBuildSlotRsArgs").finish_non_exhaustive()
+        f.debug_struct("McBuildSlotCtx").finish_non_exhaustive()
     }
 }
 pub unsafe fn mc_build_slot_rs(
-    McBuildSlotRsArgs {
+    McBuildSlotCtx {
         rel,
         e,
         vt,
@@ -174,7 +174,7 @@ pub unsafe fn mc_build_slot_rs(
         osm,
         oadv,
         err,
-    }: McBuildSlotRsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    }: McBuildSlotCtx<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let _ = (sift_col_delta_watch_read, cd_vt_entries);
@@ -243,7 +243,7 @@ pub unsafe fn mc_build_slot_rs(
                 };
                 let mut r = CSiftColDeltaWatchRead::default();
                 let mut adv = false;
-                cd_mc_watch_read_try(CdMcWatchReadTryArgs {
+                cd_mc_watch_read_try(CdMcWatchReadReq {
                     rel,
                     e,
                     vt: vt.cast(),

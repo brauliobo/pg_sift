@@ -59,30 +59,16 @@ pub unsafe fn cdf_compact_stage_try(
     sift_mem_trim_if_free(256 * 1024);
     Ok(())
 }
-struct CdfRelocateStaleArgs<'a0> {
+fn cdf_relocate_stale(
     rel: *mut sift_abi::HostRel,
     st: *mut c_void,
     ts: *mut sift_abi::HostTransactionStage,
     cd_p: *mut CSiftColDeltaStage,
-    ord: *const c_int,
-    lo: c_int,
-    hi: c_int,
-    parts: &'a0 [CSiftPartDesc],
+    ord_range: (*const c_int, c_int, c_int),
+    parts: &[CSiftPartDesc],
     mgen: u64,
-}
-fn cdf_relocate_stale(
-    CdfRelocateStaleArgs {
-        rel,
-        st,
-        ts,
-        cd_p,
-        ord,
-        lo,
-        hi,
-        parts,
-        mgen,
-    }: CdfRelocateStaleArgs<'_>,
 ) -> Result<c_int, SiftError> {
+    let (ord, lo, hi) = ord_range;
     unsafe {
         let rfl = crate::leaf::rel_flags(rel);
         let is_idx = (rfl & (1 << 4)) != 0;
@@ -487,28 +473,16 @@ fn cdf_table_fallback(
         run
     }
 }
-struct CdfRunStableArgs<'a0, 'a1, 'a2> {
+fn cdf_run_stable(
     rel: *mut sift_abi::HostRel,
-    e: &'a0 CSiftPartitionEntry,
+    e: &CSiftPartitionEntry,
     cd_p: *const CSiftColDeltaStage,
     ord: *const c_int,
-    lo: c_int,
-    hi: c_int,
-    locked: &'a1 mut CSiftPartitionEntry,
-    preads: &'a2 mut u64,
-}
-fn cdf_run_stable(
-    CdfRunStableArgs {
-        rel,
-        e,
-        cd_p,
-        ord,
-        lo,
-        hi,
-        locked,
-        preads,
-    }: CdfRunStableArgs<'_, '_, '_>,
+    range: (c_int, c_int),
+    locked: &mut CSiftPartitionEntry,
+    preads: &mut u64,
 ) -> Result<bool, SiftError> {
+    let (lo, hi) = range;
     unsafe {
         let mut found = false;
         (sift_r3_del_manifest_find_entry_try(
@@ -563,7 +537,7 @@ fn cdf_release_and_gate(
     }
 }
 #[derive(Debug)]
-pub struct CdfFlushPartTryArgs<'a0, 'a1, 'a2> {
+pub struct CdfFlushPartReq<'a0, 'a1, 'a2> {
     pub rel: *mut sift_abi::HostRel,
     pub store_p: *mut crate::types::CSiftF2Store,
     pub ts: *mut sift_abi::HostTransactionStage,
@@ -578,7 +552,7 @@ pub struct CdfFlushPartTryArgs<'a0, 'a1, 'a2> {
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn cdf_flush_part_try(
-    CdfFlushPartTryArgs {
+    CdfFlushPartReq {
         rel,
         store_p,
         ts,
@@ -591,7 +565,7 @@ pub unsafe fn cdf_flush_part_try(
         re,
         pr,
         err,
-    }: CdfFlushPartTryArgs<'_, '_, '_>,
+    }: CdfFlushPartReq<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -661,17 +635,15 @@ pub unsafe fn cdf_flush_part_try(
                         .into_iter()
                         .map(|p| core::ptr::read(ptr::from_ref(&p).cast()))
                         .collect();
-                    moved = cdf_relocate_stale(CdfRelocateStaleArgs {
+                    moved = cdf_relocate_stale(
                         rel,
-                        st: store_p.cast(),
+                        store_p.cast(),
                         ts,
-                        cd_p: cd,
-                        ord,
-                        lo,
-                        hi,
-                        parts: &parts_vec,
-                        mgen: e.manifest_gen,
-                    })?;
+                        cd,
+                        (ord, lo, hi),
+                        &parts_vec,
+                        e.manifest_gen,
+                    )?;
                     if moved != 0 || !hp {
                         break;
                     }
@@ -686,16 +658,8 @@ pub unsafe fn cdf_flush_part_try(
                     sift_part_lock_acquire(rel, pid as u32, SIFT_PART_CHANGE, SHARE_LOCK, false);
                     let share_res = (|| -> Result<(), SiftError> {
                         if b.nentries > 0 {
-                            stable = cdf_run_stable(CdfRunStableArgs {
-                                rel,
-                                e: &e,
-                                cd_p: cd,
-                                ord,
-                                lo,
-                                hi,
-                                locked: &mut locked,
-                                preads: &mut *pr,
-                            })?;
+                            stable =
+                                cdf_run_stable(rel, &e, cd, ord, (lo, hi), &mut locked, &mut *pr)?;
                             if stable {
                                 let raw_a = sift_manifest_read_col_delta(
                                     rel,
@@ -744,16 +708,7 @@ pub unsafe fn cdf_flush_part_try(
                     );
                     let mut fallback_lo: Option<c_int> = None;
                     let excl_res = (|| -> Result<(), SiftError> {
-                        stable = cdf_run_stable(CdfRunStableArgs {
-                            rel,
-                            e: &e,
-                            cd_p: cd,
-                            ord,
-                            lo,
-                            hi,
-                            locked: &mut locked,
-                            preads: &mut *pr,
-                        })?;
+                        stable = cdf_run_stable(rel, &e, cd, ord, (lo, hi), &mut locked, &mut *pr)?;
                         if stable {
                             let rem = if b.nentries == 0 {
                                 0

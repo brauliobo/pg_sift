@@ -14,9 +14,9 @@ pub struct SiftTblPagePdelRs {
     cache: PagePdelLru<*mut c_void>,
 }
 use crate::leaf::mvcc::{
-    LocateVisibleTryArgs, delta_visible, filter_page_visit_try, gbuf_tid_at, locate_visible_try,
-    pdel_build_in_try, predicate_scan_try, vis_begin_init, vis_deletes_try, vis_dirty_point_try,
-    vis_inserts_try, vis_row_try,
+    delta_visible, filter_page_visit_try, gbuf_tid_at, locate_visible_res, pdel_build_in_try,
+    predicate_scan_try, vis_begin_init, vis_deletes_try, vis_dirty_point_try, vis_inserts_try,
+    vis_row_try,
 };
 pub unsafe fn sift_rs_tbl_f2_vis_begin(
     v: *mut c_void,
@@ -38,10 +38,10 @@ pub unsafe fn sift_rs_tbl_f2_vis_row(
     gb: *mut c_void,
     row: u16,
     pdel: *const c_void,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || vis_row_try(v, gb, row, pdel, ptr::null(), out)) }
+) -> Result<bool, sift_host::SiftError> {
+    let mut out = false;
+    unsafe { vis_row_try(v, gb, row, pdel, ptr::null(), &mut out) }?;
+    Ok(out)
 }
 pub unsafe fn sift_rs_tbl_f2_vis_granule(
     v: *mut c_void,
@@ -59,34 +59,16 @@ pub unsafe fn sift_rs_tbl_f2_vis_granule(
     unsafe { vis_deletes_try(v.cast(), gb.cast(), pdel.cast(), sel, out) }?;
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsTblF2VisScanDirtyRowArgs<'a0, 'a1, 'a2> {
-    pub v: *mut c_void,
-    pub rel: *mut HostRel,
-    pub store: &'a0 mut *mut c_void,
-    pub gb: *mut c_void,
-    pub row: u16,
-    pub entry: *const c_void,
-    pub manifest_ver: u64,
-    pub relocated: *mut c_void,
-    pub use_relocated: &'a1 mut bool,
-    pub out: &'a2 mut bool,
-}
 pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
-    SiftRsTblF2VisScanDirtyRowArgs {
-        v,
-        rel,
-        store,
-        gb,
-        row,
-        entry,
-        manifest_ver,
-        relocated,
-        use_relocated,
-        out,
-    }: SiftRsTblF2VisScanDirtyRowArgs<'_, '_, '_>,
-) -> Result<(), sift_host::SiftError> {
-    *use_relocated = false;
+    v: *mut c_void,
+    rel: *mut HostRel,
+    store: &mut *mut c_void,
+    row_ref: (*mut c_void, u16),
+    part_entry: (*const c_void, u64),
+    relocated: *mut c_void,
+) -> Result<(bool, bool), sift_host::SiftError> {
+    let (gb, row) = row_ref;
+    let (entry, manifest_ver) = part_entry;
     let mut retry = false;
     let mut vis_ok = false;
     if manifest_ver != 0 {
@@ -102,51 +84,39 @@ pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
             )
         }?;
         if vis_ok {
-            *out = true;
-            return Ok(());
+            return Ok((false, true));
         }
         if !retry {
-            *out = false;
-            return Ok(());
+            return Ok((false, false));
         }
     }
     let tid = unsafe { gbuf_tid_at(gb, row) };
     let mut waiting = false;
-    let mut found = false;
-    unsafe {
-        locate_visible_try(LocateVisibleTryArgs {
+    let found = unsafe {
+        locate_visible_res(
             rel,
             store,
             tid,
-            vis: v,
-            hold_gb: false,
-            loc: relocated,
-            mver: ptr::null_mut(),
-            waiting: &mut waiting,
-            packed: ptr::null_mut(),
-            ok_out: &mut found,
-        })
+            v.cast(),
+            false,
+            relocated.cast(),
+            (ptr::null_mut(), &mut waiting, ptr::null_mut()),
+        )
     }?;
-    if found && !waiting {
-        *use_relocated = true;
-        *out = true;
-    } else {
-        *out = false;
-    }
+    let use_relocated = found && !waiting;
     let _ = (
         SNAPSHOT_MVCC,
         SNAPSHOT_DIRTY,
         SIFT_DV_MASK_WORDS,
         SIFT_TBL_OFFMASK_WORDS,
     );
-    Ok(())
+    Ok((use_relocated, use_relocated))
 }
 pub unsafe fn sift_rs_tbl_f2_predicate_scan(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_host_try(err, |eb| predicate_scan_try(rel, snap, eb)) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_pg_base::host_result!(predicate_scan_try(rel, snap)) }
 }
 unsafe extern "C" fn page_pdel_reset_cb(arg: *mut c_void) {
     if arg.is_null() {

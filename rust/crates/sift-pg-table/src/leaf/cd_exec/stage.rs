@@ -179,16 +179,14 @@ pub unsafe fn cdi_head_mask_read_try(
             };
             cd_op(7, &mut sio)?;
             o.sum_ok = sio.b1;
-            sift_rs_decode_head_mask_page(SiftRsDecodeHeadMaskPageArgs {
-                page: blk.as_ptr().cast(),
-                is_dir: dir,
-                used_out: &mut o.used,
-                magic_out: &mut o.magic,
-                ver_out: &mut o.version,
-                flags_out: &mut o.flags,
-                count_out: &mut o.count,
-                mask_out: &mut o.chain_mask,
-            });
+            if let Some(f) = sift_rs_decode_head_mask_page(blk.as_ptr().cast(), dir) {
+                o.used = f.used;
+                o.magic = f.magic;
+                o.version = f.version;
+                o.flags = f.flags;
+                o.count = f.count;
+                o.chain_mask = f.chain_mask;
+            }
         }
         Ok(())
     }
@@ -358,31 +356,16 @@ pub unsafe fn cdi_load_pruned_try(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct CdiLoadMapPrunedTryArgs {
-    pub r: *mut c_void,
-    pub e: *const CSiftPartitionEntry,
-    pub tv: *const CSiftPartTailView,
-    pub p: *const CSiftColDeltaPrune,
-    pub ng: u32,
-    pub v: *mut c_void,
-    pub smv: u64,
-    pub set: *mut bool,
-    pub mo: *mut *mut c_void,
-}
 pub unsafe fn cdi_load_map_pruned_try(
-    CdiLoadMapPrunedTryArgs {
-        r,
-        e,
-        tv,
-        p,
-        ng,
-        v,
-        smv,
-        set,
-        mo,
-    }: CdiLoadMapPrunedTryArgs,
-) -> Result<(), sift_host::SiftError> {
+    r: *mut c_void,
+    part_view: (*const CSiftPartitionEntry, *const CSiftPartTailView),
+    p: *const CSiftColDeltaPrune,
+    ng: u32,
+    v: *mut c_void,
+    smv: u64,
+    set: *mut bool,
+) -> Result<*mut c_void, sift_host::SiftError> {
+    let (e, tv) = part_view;
     unsafe {
         let mut ch: CSiftColDeltaChain = zeroed();
         let loaded = if !tv.is_null() {
@@ -433,33 +416,18 @@ pub unsafe fn cdi_load_map_pruned_try(
             }
             sift_pg_base::guard::write_opt(set, !so.unsettled);
         }
-        *mo = m;
-        Ok(())
+        Ok(m)
     }
 }
-#[derive(Debug)]
-pub struct CdiPartAttBloomTryArgs {
-    pub r: *mut c_void,
-    pub e: *const c_void,
-    pub tv: *const c_void,
-    pub part_p: *const CSiftPartDesc,
-    pub v: *mut c_void,
-    pub ver: u64,
-    pub inp: u64,
-    pub bo: *mut u64,
-}
 pub unsafe fn cdi_part_att_bloom_try(
-    CdiPartAttBloomTryArgs {
-        r,
-        e,
-        tv,
-        part_p,
-        v,
-        ver,
-        inp,
-        bo,
-    }: CdiPartAttBloomTryArgs,
-) -> Result<(), sift_host::SiftError> {
+    r: *mut c_void,
+    e: *const c_void,
+    tv: *const c_void,
+    part_p: *const CSiftPartDesc,
+    v: *mut c_void,
+    ver: u64,
+    inp: u64,
+) -> Result<u64, sift_host::SiftError> {
     unsafe {
         let p = &*part_p.cast::<CSiftPartDesc>();
         let pr = CSiftColDeltaPrune {
@@ -486,12 +454,11 @@ pub unsafe fn cdi_part_att_bloom_try(
                 ..Default::default()
             };
             cd_op(7, &mut io)?;
-            *bo = io.u0;
             sift_col_delta_part_map_free(m);
+            Ok(io.u0)
         } else {
-            *bo = 0;
+            Ok(0)
         }
-        Ok(())
     }
 }
 pub unsafe fn cdi_plan_try(
@@ -639,7 +606,7 @@ pub unsafe fn cdi_plan_try(
         };
         let _ = cd_op(7, &mut cd_io);
         let _ = cd_io;
-        plan.reason = sift_rs_cdi_admit_plan(SiftRsCdiAdmitPlanArgs {
+        plan.reason = sift_rs_cdi_admit_plan(CdiAdmitPlanInput {
             live_attrs: live,
             row_in_part,
             after_update_triggers: after_upd,

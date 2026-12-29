@@ -2,15 +2,11 @@ use crate::host::f2::sift_rs_f2b_journal_floor_changed;
 use crate::host::types::MAINT_HALF;
 use crate::{pg_prim::register_box_drop, pg_prim::sift_cpg_mcxt_disarm_drop};
 use crate::{
-    scope::journal::ACCESS_SHARE_LOCK,
-    scope::journal::SIFT_CONN_OK,
-    scope::journal::SIFT_SCOPE_JOURNALS,
-    scope::journal::ScopeJournals,
-    scope::journal::SiftConnKeysC,
-    scope::journal::SiftConnStampC,
-    scope::journal::journals_open,
+    scope::journal::ACCESS_SHARE_LOCK, scope::journal::SIFT_CONN_OK,
+    scope::journal::SIFT_SCOPE_JOURNALS, scope::journal::ScopeJournals,
+    scope::journal::SiftConnKeysC, scope::journal::SiftConnStampC,
+    scope::journal::journals_changed, scope::journal::journals_open,
     scope::journal::take_journals_loop,
-    scope::journal::{JournalsChangedArgs, journals_changed},
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -110,26 +106,22 @@ fn compute_refresh_balance(st: &ScopeStaleState) -> Result<(u64, f64), SiftError
             vouch_mask |= 1u64 << i;
         }
     }
-    let mut dc_paid: u64 = Default::default();
-    let mut dc_rows: u64 = Default::default();
-    let mut dc_entries: u64 = Default::default();
-    let dc_columns: f64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::host_b2::dir_summary(super::host_b2::DirSummaryArgs {
-            arg_index: st.index.cast(),
-            arg_count: st.entries.len() as i64,
-            arg_mask: vouch_mask,
-            out_paid: &mut dc_paid,
-            out_rows: &mut dc_rows,
-            out_entries: &mut dc_entries,
-            out_columns: output,
-            out_stored: &mut Default::default(),
-            eb,
-        })
-    })?;
-    let paid = dc_paid;
-    let rows = dc_rows;
-    let entries = dc_entries;
-    let entry_columns = dc_columns;
+    let dc = sift_pg_base::guard::host_out(
+        super::host_b2::DirSummary::default(),
+        |output, eb| unsafe {
+            super::host_b2::dir_summary(
+                st.index.cast(),
+                st.entries.len() as i64,
+                vouch_mask,
+                output,
+                eb,
+            )
+        },
+    )?;
+    let paid = dc.paid;
+    let rows = dc.rows;
+    let entries = dc.entries;
+    let entry_columns = dc.columns;
     let mut pc_price: f64 = Default::default();
     super::host_b2::refresh_price(rows, entries, entry_columns, &mut pc_price);
     Ok((paid, MAINT_HALF * pc_price))
@@ -152,21 +144,19 @@ pub unsafe fn sift_rs_scope_floor_stale(
     unsafe {
         let st = &mut *st_p.cast::<ScopeStaleState>();
         if st.floored == 0 {
-            let dc_stored: bool =
-                sift_pg_base::guard::host_out(Default::default(), |output, eb| {
-                    super::host_b2::dir_summary(super::host_b2::DirSummaryArgs {
-                        arg_index: st.index.cast(),
-                        arg_count: st.entries.len() as i64,
-                        arg_mask: 0,
-                        out_paid: &mut Default::default(),
-                        out_rows: &mut Default::default(),
-                        out_entries: &mut Default::default(),
-                        out_columns: &mut Default::default(),
-                        out_stored: output,
+            let dc = sift_pg_base::guard::host_out(
+                super::host_b2::DirSummary::default(),
+                |output, eb| {
+                    super::host_b2::dir_summary(
+                        st.index.cast(),
+                        st.entries.len() as i64,
+                        0,
+                        output,
                         eb,
-                    })
-                })?;
-            let stored = dc_stored;
+                    )
+                },
+            )?;
+            let stored = dc.stored;
             let mut pct_c_percent: i64 = Default::default();
             super::host_b2::scope_refresh_pct(&mut pct_c_percent);
             let pct = pct_c_percent as f64;
@@ -199,16 +189,15 @@ pub unsafe fn sift_rs_scope_floor_stale(
                     }
                     let limit = e.members * pct / 100.0;
                     let mut keys = SiftConnKeysC::default();
-                    let why = journals_changed(JournalsChangedArgs {
-                        j: &e.j,
-                        stamp: stamp.as_ptr(),
-                        snap: st.snap,
-                        cap: (limit.max(1.0)) as u32,
-                        keys: ptr::null(),
-                        nkeys: 0,
-                        km: ptr::null_mut(),
-                        out: &mut keys,
-                    })?;
+                    let why = journals_changed(
+                        &e.j,
+                        stamp.as_ptr(),
+                        st.snap,
+                        (limit.max(1.0)) as u32,
+                        (ptr::null(), 0),
+                        ptr::null_mut(),
+                        &mut keys,
+                    )?;
                     if why != SIFT_CONN_OK {
                         stale = true;
                         break;

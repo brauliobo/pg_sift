@@ -520,31 +520,17 @@ pub unsafe fn sift_rs_cddir_read_entries(
         })
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCddirReadEntriesCovArgs<'a0> {
-    pub ent: *const CSiftColDeltaDirEntry,
-    pub n: c_int,
-    pub cov: *const CSiftCdCoverage,
-    pub ncov: u32,
-    pub reader: *const CSiftColDeltaPageReader,
-    pub prune: *const CSiftColDeltaPrune,
-    pub out: *mut CSiftColDeltaChain,
-    pub why_out: *mut *const c_char,
-    pub err: &'a0 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_cddir_read_entries_cov(
-    SiftRsCddirReadEntriesCovArgs {
-        ent,
-        n,
-        cov,
-        ncov,
-        reader,
-        prune,
-        out,
-        why_out,
-        err,
-    }: SiftRsCddirReadEntriesCovArgs<'_>,
+    ent_slice: (*const CSiftColDeltaDirEntry, c_int),
+    cov_slice: (*const CSiftCdCoverage, u32),
+    reader: *const CSiftColDeltaPageReader,
+    prune: *const CSiftColDeltaPrune,
+    out: *mut CSiftColDeltaChain,
+    why_out: *mut *const c_char,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let (ent, n) = ent_slice;
+    let (cov, ncov) = cov_slice;
     unsafe {
         if prune.is_null() || (*prune).part_gen == 0 {
             return sift_rs_cddir_read_entries(ent, n, reader, prune, out, why_out, err);

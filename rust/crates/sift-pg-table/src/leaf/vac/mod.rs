@@ -16,8 +16,7 @@ use crate::am::vac::{
 };
 use crate::am::vm_clear_orphan::CSiftVmOrphanSeen;
 use crate::cd::fold::{
-    CSiftColDeltaGc, SiftRsColDeltaFoldGensArgs, sift_rs_col_delta_fold_gens, sift_rs_col_delta_gc,
-    sift_rs_col_delta_min_xid,
+    CSiftColDeltaGc, sift_rs_col_delta_fold_gens, sift_rs_col_delta_gc, sift_rs_col_delta_min_xid,
 };
 use crate::common::{INVALID_BLOCK_NUMBER, SIFT_PARTENTRY_HAS_COL_DELTA};
 use crate::f2::api_slot_vac::{
@@ -29,10 +28,10 @@ use crate::f2::engines::{
     sift_rs_f2_vac_batch_stats, sift_rs_f2_vac_plan_chunks,
 };
 use crate::f2::vacuum::{
-    CVacIo, CVacPartMeta, CVacSettlePart, SiftRsF2VacSelectDeadArgs, sift_rs_f2_vac_select_dead,
+    CVacIo, CVacPartMeta, CVacSettlePart, VacDeadSelectCtx, sift_rs_f2_vac_select_dead,
 };
 use crate::f2::vm::{
-    SiftTblVmVacuumOptsArgs, sift_tbl_vm_orphan_prep, sift_tbl_vm_orphan_prep_complete,
+    VmVacuumOpts, sift_tbl_vm_orphan_prep, sift_tbl_vm_orphan_prep_complete,
     sift_tbl_vm_orphan_prep_free, sift_tbl_vm_vacuum_opts,
 };
 use crate::host::{
@@ -194,37 +193,27 @@ pub(super) fn tbl_vacuum_tid_cost(nindexes: c_int) -> u64 {
 pub fn vac_compact_dead_due(nd: u64, nr: u64, ds: f64) -> bool {
     nd > 0 && (nd as f64) / (nr as f64) >= ds
 }
-#[derive(Debug)]
-pub struct VacPartInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub d_p: *const CSiftPartDesc,
-    pub lv: &'a0 mut u8,
-    pub fl: &'a1 mut u32,
-    pub ef: &'a2 mut u32,
-    pub nr: &'a3 mut u64,
-    pub nd: &'a4 mut u64,
-    pub nb: &'a5 mut u64,
-    pub mx: &'a6 mut u64,
+#[derive(Copy, Clone, Debug)]
+pub struct VacPartInfo {
+    pub level: u8,
+    pub flags: u32,
+    pub ext_flags: u32,
+    pub nrows: u64,
+    pub ndead: u64,
+    pub nbytes: u64,
+    pub min_xid: u64,
 }
-pub unsafe fn vac_part_info(
-    VacPartInfoArgs {
-        d_p,
-        lv,
-        fl,
-        ef,
-        nr,
-        nd,
-        nb,
-        mx,
-    }: VacPartInfoArgs<'_, '_, '_, '_, '_, '_, '_>,
-) {
-    let d = unsafe { &*d_p.cast::<CSiftPartDesc>() };
-    *lv = d.level;
-    *fl = u32::from(d.flags);
-    *ef = u32::from(d.ext_flags);
-    *nr = d.nrows;
-    *nd = d.ndead;
-    *nb = d.nbytes;
-    *mx = d.min_xid;
+pub unsafe fn vac_part_info(d_p: *const CSiftPartDesc) -> VacPartInfo {
+    let d = unsafe { &*d_p };
+    VacPartInfo {
+        level: d.level,
+        flags: u32::from(d.flags),
+        ext_flags: u32::from(d.ext_flags),
+        nrows: d.nrows,
+        ndead: d.ndead,
+        nbytes: d.nbytes,
+        min_xid: d.min_xid,
+    }
 }
 pub fn vac_cutoff_allowable(nx: u64, x: u32) -> u64 {
     let mut io = CSiftF2PgIo {
@@ -419,30 +408,15 @@ fn vc_part_old(rel: *mut HostRel, e: &CSiftPartitionEntry, mut lo: u64) -> Resul
         Ok(lo)
     }
 }
-struct VcCmpGrpArgs {
+fn vc_cmp_grp(
     r: *mut c_void,
     s: *mut CSiftF2Store,
     e: *const CSiftPartitionEntry,
-    g: *const u64,
-    ng: c_int,
-    jn: bool,
-    kl: bool,
-    kd: bool,
+    gens: &[u64],
+    flags: (bool, bool, bool),
     ox: u64,
-}
-fn vc_cmp_grp(
-    VcCmpGrpArgs {
-        r,
-        s,
-        e,
-        g,
-        ng,
-        jn,
-        kl,
-        kd,
-        ox,
-    }: VcCmpGrpArgs,
 ) -> u64 {
+    let (jn, kl, kd) = flags;
     unsafe {
         let mut res = crate::types::CSiftCompactResult::default();
         let spec = ptr::from_ref(&(*s).spec);
@@ -454,8 +428,8 @@ fn vc_cmp_grp(
             r.cast(),
             spec,
             e,
-            g,
-            ng,
+            gens.as_ptr(),
+            gens.len() as c_int,
             mode,
             kl,
             kd,
@@ -469,28 +443,23 @@ fn vc_cmp_grp(
         res.bytes_out
     }
 }
-struct VcCmpPlannedArgs<'a0, 'a1> {
+fn vc_cmp_planned(
     r: *mut c_void,
     s: *mut CSiftF2Store,
-    c: &'a0 CSiftPartitionEntry,
-    bf: *const CSiftPartDesc,
-    nb: c_int,
+    c: &CSiftPartitionEntry,
+    before: &[CSiftPartDesc],
     kd: bool,
     ox: u64,
-    rl: &'a1 mut u64,
-}
-fn vc_cmp_planned(
-    VcCmpPlannedArgs {
-        r,
-        s,
-        c,
-        bf,
-        nb,
-        kd,
-        ox,
-        rl,
-    }: VcCmpPlannedArgs<'_, '_>,
+    rl: &mut u64,
 ) -> Result<(), SiftError> {
+    let (bf, nb) = (
+        if before.is_empty() {
+            ptr::null()
+        } else {
+            before.as_ptr()
+        },
+        before.len() as c_int,
+    );
     unsafe {
         let mut e: CSiftPartitionEntry = zeroed();
         let mut found = false;
@@ -535,17 +504,14 @@ fn vc_cmp_planned(
                 break;
             }
             crate::leaf::check_interrupts()?;
-            let w = vc_cmp_grp(VcCmpGrpArgs {
+            let w = vc_cmp_grp(
                 r,
                 s,
-                e: &e,
-                g: g.gens,
-                ng: g.n,
-                jn: g.join,
-                kl: g.keep_level,
-                kd,
+                &e,
+                opt_slice(g.gens, g.n.max(0) as usize),
+                (g.join, g.keep_level, kd),
                 ox,
-            });
+            );
             *rl = rl.saturating_sub(w);
         }
         Ok(())
@@ -754,32 +720,34 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                                     } else {
                                         (ptr::null(), 0)
                                     };
-                                    nn = sift_rs_f2_vac_select_dead(SiftRsF2VacSelectDeadArgs {
-                                        nrows: gd.nrows,
-                                        frz: frz,
-                                        sgl: sgl,
-                                        sab: sab,
-                                        dv_rows: opt_slice(dv_rows, dv_n.max(0) as usize),
-                                        dv_xmaxs: opt_slice(
-                                            if dvg.is_null() {
+                                    nn = sift_rs_f2_vac_select_dead(
+                                        VacDeadSelectCtx {
+                                            nrows: gd.nrows,
+                                            frz,
+                                            sgl,
+                                            sab,
+                                            dv_rows: opt_slice(dv_rows, dv_n.max(0) as usize),
+                                            dv_xmaxs: opt_slice(
+                                                if dvg.is_null() {
+                                                    ptr::null()
+                                                } else {
+                                                    dvx.as_ptr()
+                                                },
+                                                dv_n.max(0) as usize,
+                                            ),
+                                            ndv: dv_n,
+                                            row_xmins: if vrw.is_null() {
                                                 ptr::null()
                                             } else {
-                                                dvx.as_ptr()
+                                                xm.as_ptr()
                                             },
-                                            dv_n.max(0) as usize,
-                                        ),
-                                        ndv: dv_n,
-                                        row_xmins: if vrw.is_null() {
-                                            ptr::null()
-                                        } else {
-                                            xm.as_ptr()
+                                            old_x,
+                                            did_commit: vc_did_commit_cb,
+                                            xmin_aborted: vc_xmin_aborted_cb,
+                                            cb_ctx: ptr::from_mut(&mut hc).cast(),
                                         },
-                                        old_x: old_x,
-                                        did_commit: vc_did_commit_cb,
-                                        xmin_aborted: vc_xmin_aborted_cb,
-                                        cb_ctx: ptr::from_mut(&mut hc).cast(),
-                                        out_rows: rs.as_mut_ptr(),
-                                    });
+                                        rs.as_mut_ptr(),
+                                    );
                                     if nn > 0 {
                                         sift_r3_pin_granule_tids(
                                             vr.rel,

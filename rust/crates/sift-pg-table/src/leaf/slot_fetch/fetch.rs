@@ -115,25 +115,27 @@ pub(super) fn ft_snap(f: &mut FetchStateRs, s: *mut c_void) -> Result<(), SiftEr
     let mut act = CSiftF2PgIo::default();
     d2_op(5, &mut act)?;
     let ok = unsafe {
-        sift_rs_f2_snap_key_check(SiftRsF2SnapKeyCheckArgs {
-            fetch_ptr: ptr::from_ref(f).cast(),
-            has_vis: !f.vis.snap.is_null(),
-            snap_type: sio.a as c_int,
-            snap_any: SNAPSHOT_ANY,
-            snap_mvcc: SNAPSHOT_MVCC,
-            xmin: sio.b,
-            xmax: sio.c,
-            curcid: sio.u0 as u32,
-            xcnt: sio.u1 as u32,
-            subxcnt: sio.i0 as i32,
-            nsub: sio.i1 as c_int,
-            suboverflowed: sio.b0,
-            own_xid: act.b0,
-            serializable: act.b1,
-            subid: act.b,
-            xip: sio.p2.cast(),
-            subxip: sio.p3.cast(),
-        })
+        sift_rs_f2_snap_key_check(
+            ptr::from_ref(f).cast(),
+            F2SnapKeyInput {
+                has_vis: !f.vis.snap.is_null(),
+                snap_type: sio.a as c_int,
+                snap_any: SNAPSHOT_ANY,
+                snap_mvcc: SNAPSHOT_MVCC,
+                xmin: sio.b,
+                xmax: sio.c,
+                curcid: sio.u0 as u32,
+                xcnt: sio.u1 as u32,
+                subxcnt: sio.i0 as i32,
+                nsub: sio.i1 as c_int,
+                suboverflowed: sio.b0,
+                own_xid: act.b0,
+                serializable: act.b1,
+                subid: act.b,
+                xip: sio.p2.cast(),
+                subxip: sio.p3.cast(),
+            },
+        )
     };
     if !ok {
         f.drop_gb();
@@ -245,21 +247,23 @@ unsafe extern "C" fn ft_pk_hit_cb(
                             h.row_idx / SIFT_ROW_PACK_ROWS,
                         );
                         let pm = sift_col_delta_scan_part_map(f.delta.cast());
-                        (sift_rs_f2_slot_store_packed(SiftRsF2SlotStorePackedArgs {
-                            slot: p.slot,
-                            rel,
-                            store: f.store,
-                            pin: pin_p.cast(),
-                            granule_id: h.granule_id,
-                            row: (u64::from(h.row_idx) - gd.row_base) as u16,
-                            blk: blk2,
-                            blk_row: h.row_idx % SIFT_ROW_PACK_ROWS,
-                            tid: p.tid,
-                            gb,
-                            map: pm,
-                            gm,
-                            rowcx: f.rowcx,
-                        }))?;
+                        (sift_rs_f2_slot_store_packed(
+                            SlotStoreTarget {
+                                slot: p.slot,
+                                rel,
+                                store: f.store,
+                                rowcx: f.rowcx,
+                            },
+                            SlotDeltaCtx { gb, map: pm, gm },
+                            PackedRowSource {
+                                pin: pin_p.cast(),
+                                granule_id: h.granule_id,
+                                row: (u64::from(h.row_idx) - gd.row_base) as u16,
+                                blk: blk2,
+                                blk_row: h.row_idx % SIFT_ROW_PACK_ROWS,
+                                tid: p.tid,
+                            },
+                        ))?;
                         p.try_packed.found = true;
                     }
                     Ok(())
@@ -372,17 +376,15 @@ fn ft_attempt(
             } else {
                 ptr::null_mut()
             };
-            let found = locate_visible_res(LocateVisibleResArgs {
+            let found = locate_visible_res(
                 rel,
-                store_slot: &mut st_p,
+                &mut st_p,
                 tid,
-                vis: ptr::from_mut(&mut f.vis).cast(),
-                hold_gb: f.held,
-                loc_p: ptr::from_mut(&mut loc).cast(),
-                mver: &mut lver,
-                waiting: &mut wait,
-                packed_p: pk_ptr,
-            })?;
+                ptr::from_mut(&mut f.vis).cast(),
+                f.held,
+                ptr::from_mut(&mut loc).cast(),
+                (&mut lver, &mut wait, pk_ptr),
+            )?;
             f.store = st_p.cast();
             if let Some(e) = pk.err {
                 return Err(e);
@@ -418,17 +420,21 @@ fn ft_attempt(
         ))?;
         if ok_cd {
             let pm = sift_col_delta_scan_part_map(f.delta.cast());
-            (sift_rs_f2_slot_store(SiftRsF2SlotStoreArgs {
-                slot: sl,
-                rel,
-                store: f.store,
-                gb: f.gb.cast(),
-                row: row as u16,
-                map: pm,
-                gm,
-                rowcx: f.rowcx,
-                frames: f.frames.as_mut_ptr(),
-            }))?;
+            (sift_rs_f2_slot_store(
+                SlotStoreTarget {
+                    slot: sl,
+                    rel,
+                    store: f.store,
+                    rowcx: f.rowcx,
+                },
+                SlotDeltaCtx {
+                    gb: f.gb.cast(),
+                    map: pm,
+                    gm,
+                },
+                row as u16,
+                f.frames.as_mut_ptr(),
+            ))?;
             return Ok(1);
         }
         f.drop_gb();

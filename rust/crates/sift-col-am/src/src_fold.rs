@@ -59,8 +59,8 @@ pub struct SrcFoldState {
     pub has_bq: bool,
 }
 
-#[derive(Debug)]
-pub struct AddOrFindColArgs {
+#[derive(Copy, Clone, Debug)]
+pub struct SrcFoldColSpec {
     pub attno: i32,
     pub jmember: i32,
     pub cls: i32,
@@ -71,7 +71,6 @@ pub struct AddOrFindColArgs {
     pub jint: bool,
     pub vatt_raises: bool,
     pub reads_vqual: bool,
-    pub next_slot: i32,
 }
 impl SrcFoldState {
     pub fn new() -> Self {
@@ -91,7 +90,10 @@ impl SrcFoldState {
     /// Returns `Ok((slot, is_new))` or `Err` if `MAX_COLS` exceeded.
     pub fn add_or_find_col(
         &mut self,
-        AddOrFindColArgs {
+        spec: SrcFoldColSpec,
+        next_slot: i32,
+    ) -> Result<(i32, bool), SiftError> {
+        let SrcFoldColSpec {
             attno,
             jmember,
             cls,
@@ -102,9 +104,7 @@ impl SrcFoldState {
             jint,
             vatt_raises,
             reads_vqual,
-            next_slot,
-        }: AddOrFindColArgs,
-    ) -> Result<(i32, bool), SiftError> {
+        } = spec;
         for c in &mut self.cols {
             if c.attno == attno
                 && c.jmember == jmember

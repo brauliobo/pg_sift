@@ -8,8 +8,8 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_am::f2_vac_orch::{
     F2VacFullHost, F2VacSettleHost, F2VacStageHost, SIFT_MAINT_WINDOW, SettlePartsList,
-    VacRelstatsDirtyArgs, VacRunInit, VacStageItemMeta, VacStagePartMeta, run_vac_full,
-    run_vac_settle, run_vac_stage, select_granule_dead_rows, vac_relstats_dirty,
+    VacRelstatsCurrent, VacRelstatsNew, VacRunInit, VacStageItemMeta, VacStagePartMeta,
+    run_vac_full, run_vac_settle, run_vac_stage, select_granule_dead_rows, vac_relstats_dirty,
 };
 const SIFT_VAC_ROW_BYTES: u64 = 64;
 const SIFT_VAC_EXPANSION: u64 = 8;
@@ -62,41 +62,12 @@ pub struct CVacSettlePart {
     pub needs_compact: bool,
 }
 use crate::leaf::vac::{
-    VacPartInfoArgs, vac_compact_dead_due, vac_cutoff_allowable as sift_r3_vac_cutoff_allowable,
+    VacPartInfo, vac_compact_dead_due, vac_cutoff_allowable as sift_r3_vac_cutoff_allowable,
     vac_io_try, vac_part_info,
 };
-struct VacPartInfo {
-    level: u8,
-    flags: u32,
-    ext_flags: u32,
-    nrows: u64,
-    ndead: u64,
-    nbytes: u64,
-    min_xid: u64,
-}
+#[inline]
 unsafe fn read_vac_part_info(d: *const c_void) -> VacPartInfo {
-    let mut info = VacPartInfo {
-        level: 0,
-        flags: 0,
-        ext_flags: 0,
-        nrows: 0,
-        ndead: 0,
-        nbytes: 0,
-        min_xid: 0,
-    };
-    unsafe {
-        vac_part_info(VacPartInfoArgs {
-            d_p: d.cast(),
-            lv: &mut info.level,
-            fl: &mut info.flags,
-            ef: &mut info.ext_flags,
-            nr: &mut info.nrows,
-            nd: &mut info.ndead,
-            nb: &mut info.nbytes,
-            mx: &mut info.min_xid,
-        });
-    }
-    info
+    unsafe { vac_part_info(d.cast()) }
 }
 struct PgVacHost {
     ctx: *mut c_void,
@@ -489,7 +460,7 @@ pub unsafe fn sift_rs_tbl_f2_vacuum_run(ctx: *mut c_void) -> Result<(), sift_hos
     unsafe { crate::leaf::sift_f2_pg_phase_visit_tbl(3) };
     run_vac_full(&mut host)
 }
-pub struct SiftRsF2VacSelectDeadArgs<'a0, 'a1> {
+pub struct VacDeadSelectCtx<'a0, 'a1> {
     pub nrows: u16,
     pub frz: bool,
     pub sgl: bool,
@@ -502,16 +473,14 @@ pub struct SiftRsF2VacSelectDeadArgs<'a0, 'a1> {
     pub did_commit: fn(*mut c_void, u32) -> bool,
     pub xmin_aborted: fn(*mut c_void, u32) -> bool,
     pub cb_ctx: *mut c_void,
-    pub out_rows: *mut u16,
 }
-impl core::fmt::Debug for SiftRsF2VacSelectDeadArgs<'_, '_> {
+impl core::fmt::Debug for VacDeadSelectCtx<'_, '_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftRsF2VacSelectDeadArgs")
-            .finish_non_exhaustive()
+        f.debug_struct("VacDeadSelectCtx").finish_non_exhaustive()
     }
 }
-pub unsafe fn sift_rs_f2_vac_select_dead(
-    SiftRsF2VacSelectDeadArgs {
+pub unsafe fn sift_rs_f2_vac_select_dead(ctx: VacDeadSelectCtx<'_, '_>, out_rows: *mut u16) -> u32 {
+    let VacDeadSelectCtx {
         nrows,
         frz,
         sgl,
@@ -524,9 +493,7 @@ pub unsafe fn sift_rs_f2_vac_select_dead(
         did_commit,
         xmin_aborted,
         cb_ctx,
-        out_rows,
-    }: SiftRsF2VacSelectDeadArgs<'_, '_>,
-) -> u32 {
+    } = ctx;
     unsafe {
         let _nd = ndv.max(0) as usize;
         let (dvr, dvx, xmins) = (dv_rows, dv_xmaxs, opt_slice(row_xmins, usize::from(nrows)));
@@ -562,19 +529,23 @@ pub extern "C" fn sift_rs_f2_vac_relstats_dirty(
     oldest_mxid: u32,
     mxid_precedes: bool,
 ) -> bool {
-    vac_relstats_dirty(VacRelstatsDirtyArgs {
-        relpages,
-        reltuples,
-        relallvisible,
-        relallfrozen,
-        relfrozenxid,
-        nb,
-        live,
-        av,
-        af,
-        check_allfrozen,
-        fx,
-        oldest_mxid,
-        mxid_precedes,
-    })
+    vac_relstats_dirty(
+        VacRelstatsCurrent {
+            relpages,
+            reltuples,
+            relallvisible,
+            relallfrozen,
+            relfrozenxid,
+        },
+        VacRelstatsNew {
+            nb,
+            live,
+            av,
+            af,
+            check_allfrozen,
+            fx,
+            oldest_mxid,
+            mxid_precedes,
+        },
+    )
 }

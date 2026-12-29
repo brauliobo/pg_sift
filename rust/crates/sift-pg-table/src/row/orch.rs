@@ -9,8 +9,8 @@ use crate::row::pack::{
     SiftRowPackHdrC, SiftRowPackRowC,
 };
 use crate::row::pack_read::{
-    SiftRsRowPackDecodeBlockArgs, sift_rs_row_pack_decode_block, sift_rs_row_pack_holds,
-    sift_rs_row_pack_row, sift_rs_row_pack_validate_head,
+    sift_rs_row_pack_decode_block, sift_rs_row_pack_holds, sift_rs_row_pack_row,
+    sift_rs_row_pack_validate_head,
 };
 use crate::row::state::{
     PG_TM_BEING_MODIFIED, PG_TM_DELETED, PG_TM_INVISIBLE, PG_TM_SELF_MODIFIED, PG_TM_UPDATED,
@@ -176,21 +176,19 @@ pub fn row_pack_read_block_rs(
             read_sec_bytes(rel, part, se, payload_off, &mut payload)?;
         }
         sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_rs_row_pack_decode_block(SiftRsRowPackDecodeBlockArgs {
-                ncols: ncols,
-                cols_bytes: head.as_ptr().add(hdr_sz),
-                entry: &ev2,
-                v2: v2,
-                data_off: hdr.data_off,
-                sec_len: sec_len,
-                payload: if payload.is_empty() {
+            sift_rs_row_pack_decode_block(
+                (ncols, head.as_ptr().add(hdr_sz)),
+                &ev2,
+                v2,
+                (hdr.data_off, sec_len),
+                if payload.is_empty() {
                     ptr::null()
                 } else {
                     payload.as_ptr()
                 },
-                out_blk: output,
-                err: eb,
-            })
+                output,
+                eb,
+            )
         })
     }
 }

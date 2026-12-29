@@ -58,47 +58,39 @@ pub(super) unsafe fn check_readable_notice(
     }
     SiftStatus::Ok
 }
-pub(super) struct PairBtreeCandsArgs<'a0, 'a1, 'a2> {
-    pub(super) arg_rel: *mut c_void,
-    pub(super) arg_spec: *mut c_void,
-    pub(super) arg_hop: i64,
-    pub(super) arg_member: i64,
-    pub(super) arg_key: i64,
-    pub(super) out_candidates: &'a0 mut *mut c_void,
-    pub(super) out_count: &'a1 mut u64,
-    pub(super) out_named: &'a2 mut bool,
-    pub(super) eb: *mut SiftErrBuf,
+#[derive(Copy, Clone, Debug)]
+pub(super) struct PairBtreeCands {
+    pub(super) candidates: *mut c_void,
+    pub(super) count: u64,
+    pub(super) named: bool,
 }
 pub(super) unsafe fn pair_btree_cands(
-    PairBtreeCandsArgs {
-        arg_rel,
-        arg_spec,
-        arg_hop,
-        arg_member,
-        arg_key,
-        out_candidates,
-        out_count,
-        out_named,
-        eb,
-    }: PairBtreeCandsArgs<'_, '_, '_>,
-) -> SiftStatus {
+    arg_rel: *mut c_void,
+    arg_spec: *mut c_void,
+    arg_hop: i64,
+    arg_member: i64,
+    arg_key: i64,
+    eb: &mut SiftErrBuf,
+) -> Result<PairBtreeCands, SiftStatus> {
     unsafe {
         let rel = arg_rel;
         let sv = read_spec(arg_spec.cast(), arg_hop);
-        let (oids, n) =
-            sift_pg_base::try_status!(value, crate::common::rel_index_oids(rel.cast(), &mut *eb));
+        let (oids, n) = match crate::common::rel_index_oids(rel.cast(), eb) {
+            Ok(v) => v,
+            Err(st) => return Err(st),
+        };
         let arr = if n > 0 {
-            match crate::common::palloc_array::<PairBtreeCand>(n, false, &mut *eb) {
+            match crate::common::palloc_array::<PairBtreeCand>(n, false, eb) {
                 Ok(p) => p.cast::<c_void>(),
                 Err(st) => {
                     sift_cpg_pfree(oids.cast());
-                    return st;
+                    return Err(st);
                 }
             }
         } else {
             ptr::null_mut()
         };
-        let open_or_free = |oid: u32| -> Result<*mut c_void, SiftStatus> {
+        let mut open_or_free = |oid: u32| -> Result<*mut c_void, SiftStatus> {
             let mut idx = ptr::null_mut();
             let st = sift_cpg_index_open(oid, ACCESS_SHARE_LOCK, &mut idx, eb);
             if st != SiftStatus::Ok {
@@ -109,7 +101,7 @@ pub(super) unsafe fn pair_btree_cands(
         };
         let cands = arr.cast::<PairBtreeCand>();
         for (i, &ioid) in sift_pg_base::guard::opt_slice(oids, n).iter().enumerate() {
-            let idx = sift_pg_base::try_status!(value, open_or_free(ioid));
+            let idx = open_or_free(ioid)?;
             let mut is_unique = false;
             let pair = ffi::sift_sc_pair(
                 idx.cast(),
@@ -133,10 +125,11 @@ pub(super) unsafe fn pair_btree_cands(
         if !oids.is_null() {
             sift_cpg_pfree(oids.cast());
         }
-        *out_candidates = arr.cast();
-        *out_count = n as u64;
-        *out_named = !sv.index_name.is_null();
-        SiftStatus::Ok
+        Ok(PairBtreeCands {
+            candidates: arr.cast(),
+            count: n as u64,
+            named: !sv.index_name.is_null(),
+        })
     }
 }
 pub(super) unsafe fn pair_btree_err(

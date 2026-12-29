@@ -42,7 +42,7 @@ use crate::lock::api::{
     sift_tbl_rowlock_spec_done, sift_tbl_rowlock_staged_flushed, sift_tbl_rowlock_staged_written,
 };
 use crate::lock::row::{
-    SiftTblF2LockForModifyArgs, sift_tbl_f2_lock_for_modify, sift_tbl_f2_record_delete,
+    RowLockModifyOut, sift_tbl_f2_lock_for_modify, sift_tbl_f2_record_delete,
     sift_tbl_f2_record_update,
 };
 use crate::lock::tier1::{

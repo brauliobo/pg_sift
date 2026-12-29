@@ -77,29 +77,28 @@ pub struct AnchorTailUpdate {
     pub max_xid: u64,
 }
 
-#[derive(Debug)]
-pub struct CddirApplyTailAnchorArgs {
-    pub cur_flags: u16,
-    pub cur_min_xid: u64,
-    pub cur_max_xid: u64,
-    pub dblk: u32,
-    pub ntot: u32,
-    pub rec_flags: u16,
-    pub rec_min_xid: u64,
-    pub rec_max_xid: u64,
+#[derive(Copy, Clone, Debug)]
+pub struct AnchorXidState {
+    pub flags: u16,
+    pub min_xid: u64,
+    pub max_xid: u64,
 }
 pub fn cddir_apply_tail_anchor(
-    CddirApplyTailAnchorArgs {
-        cur_flags,
-        cur_min_xid,
-        cur_max_xid,
-        dblk,
-        ntot,
-        rec_flags,
-        rec_min_xid,
-        rec_max_xid,
-    }: CddirApplyTailAnchorArgs,
+    cur: AnchorXidState,
+    dblk: u32,
+    ntot: u32,
+    rec: AnchorXidState,
 ) -> AnchorTailUpdate {
+    let AnchorXidState {
+        flags: cur_flags,
+        min_xid: cur_min_xid,
+        max_xid: cur_max_xid,
+    } = cur;
+    let AnchorXidState {
+        flags: rec_flags,
+        min_xid: rec_min_xid,
+        max_xid: rec_max_xid,
+    } = rec;
     let mut flags = cur_flags | SIFT_CDLA_INDEXED_DIR;
     if (rec_flags & SIFT_XL_CDDIR_DIRTY_T0) != 0 {
         flags |= SIFT_CDLA_DIRTY_TIME0;

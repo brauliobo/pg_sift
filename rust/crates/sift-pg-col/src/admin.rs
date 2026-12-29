@@ -3,7 +3,6 @@ use core::ptr;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_core::c::sift_host_free;
 const SIFT_DSM_NAME_LEN: usize = 40;
@@ -205,112 +204,88 @@ pub unsafe fn sift_rs_col_projection_filter_served(
     *out = served;
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsColProjectionIndexSqlArgs<'a0, 'a1> {
-    pub index_name: *const c_char,
-    pub source_oid: u32,
-    pub leaves: *const *const c_char,
-    pub nleaves: c_int,
-    pub options: *const c_char,
-    pub filter: *const c_char,
-    pub concurrently: bool,
-    pub out_sql: &'a0 mut *mut c_char,
-    pub err: &'a1 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_col_projection_index_sql(
-    SiftRsColProjectionIndexSqlArgs {
-        index_name,
-        source_oid,
-        leaves,
-        nleaves,
-        options,
-        filter,
-        concurrently,
-        out_sql,
-        err,
-    }: SiftRsColProjectionIndexSqlArgs<'_, '_>,
-) -> SiftStatus {
+    index_name: *const c_char,
+    source_oid: u32,
+    leaves: &[*const c_char],
+    options: *const c_char,
+    filter: *const c_char,
+    concurrently: bool,
+) -> Result<*mut c_char, SiftError> {
     unsafe {
-        let _f = || {
-            let mut eb = SiftErrBuf::default();
-            let qname = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_proj_source_qualname(source_oid, output, eb)
-            })?;
-            let qname_s = CStr::from_ptr(qname).to_string_lossy().into_owned();
-            sift_host_free(qname);
-            let qidx = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                sift_r3_proj_quote_ident(index_name, output, eb)
-            })?;
-            let qidx_s = CStr::from_ptr(qidx).to_string_lossy().into_owned();
-            let mut sql = String::with_capacity(128);
-            sql.push_str("CREATE INDEX ");
-            if concurrently {
-                sql.push_str("CONCURRENTLY ");
-            }
-            sql.push_str(&qidx_s);
-            sql.push_str(" ON ");
-            sql.push_str(&qname_s);
-            sql.push_str(" USING sift_col (");
-            for (i, &lp) in opt_slice(leaves, nleaves.max(0) as usize)
-                .iter()
-                .enumerate()
-            {
-                let leaf = if lp.is_null() {
-                    ""
-                } else {
-                    CStr::from_ptr(lp).to_str().unwrap_or("")
-                };
-                let probe = format!("CREATE INDEX ON t USING sift_col ({leaf})\0");
-                sift_pg_base::host_result!(sift_r3_proj_validate_stmt(
-                    probe.as_ptr().cast(),
-                    1,
-                    false,
-                    false
-                ))?;
-                if i > 0 {
-                    sql.push_str(", ");
-                }
-                sql.push_str(leaf);
-            }
-            sql.push(')');
-            if !options.is_null() {
-                let opt_s = CStr::from_ptr(options).to_string_lossy();
-                sql.push_str(" WITH (");
-                sql.push_str(&opt_s);
-                sql.push(')');
-            }
-            if !filter.is_null() {
-                let flt_s = CStr::from_ptr(filter).to_string_lossy();
-                sql.push_str(" WHERE ");
-                sql.push_str(&flt_s);
-            }
-            sql.push('\0');
-            host_result!(sift_r3_proj_validate_stmt(
-                sql.as_ptr().cast(),
-                nleaves,
-                !options.is_null(),
-                !filter.is_null()
-            ))?;
-            let dst = crate::c::sift_host_alloc(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                sql.len(),
+        let mut eb = SiftErrBuf::default();
+        let qname = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_proj_source_qualname(source_oid, output, eb)
+        })?;
+        let qname_s = CStr::from_ptr(qname).to_string_lossy().into_owned();
+        sift_host_free(qname);
+        let qidx = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+            sift_r3_proj_quote_ident(index_name, output, eb)
+        })?;
+        let qidx_s = CStr::from_ptr(qidx).to_string_lossy().into_owned();
+        let mut sql = String::with_capacity(128);
+        sql.push_str("CREATE INDEX ");
+        if concurrently {
+            sql.push_str("CONCURRENTLY ");
+        }
+        sql.push_str(&qidx_s);
+        sql.push_str(" ON ");
+        sql.push_str(&qname_s);
+        sql.push_str(" USING sift_col (");
+        for (i, &lp) in leaves.iter().enumerate() {
+            let leaf = if lp.is_null() {
+                ""
+            } else {
+                CStr::from_ptr(lp).to_str().unwrap_or("")
+            };
+            let probe = format!("CREATE INDEX ON t USING sift_col ({leaf})\0");
+            sift_pg_base::host_result!(sift_r3_proj_validate_stmt(
+                probe.as_ptr().cast(),
                 1,
                 false,
-                &mut eb,
-            )
-            .cast::<c_char>();
-            if dst.is_null() {
-                return Err(SiftError::from_err_buf(
-                    SiftStatus::from_u32(eb.status),
-                    &eb,
-                ));
+                false
+            ))?;
+            if i > 0 {
+                sql.push_str(", ");
             }
-            ptr::copy_nonoverlapping(sql.as_ptr().cast(), dst, sql.len());
-            *out_sql = dst;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+            sql.push_str(leaf);
+        }
+        sql.push(')');
+        if !options.is_null() {
+            let opt_s = CStr::from_ptr(options).to_string_lossy();
+            sql.push_str(" WITH (");
+            sql.push_str(&opt_s);
+            sql.push(')');
+        }
+        if !filter.is_null() {
+            let flt_s = CStr::from_ptr(filter).to_string_lossy();
+            sql.push_str(" WHERE ");
+            sql.push_str(&flt_s);
+        }
+        sql.push('\0');
+        host_result!(sift_r3_proj_validate_stmt(
+            sql.as_ptr().cast(),
+            leaves.len() as c_int,
+            !options.is_null(),
+            !filter.is_null()
+        ))?;
+        let dst = crate::c::sift_host_alloc(
+            ptr::null_mut(),
+            ptr::null_mut(),
+            sql.len(),
+            1,
+            false,
+            &mut eb,
+        )
+        .cast::<c_char>();
+        if dst.is_null() {
+            return Err(SiftError::from_err_buf(
+                SiftStatus::from_u32(eb.status),
+                &eb,
+            ));
+        }
+        ptr::copy_nonoverlapping(sql.as_ptr().cast(), dst, sql.len());
+        Ok(dst)
     }
 }
 pub unsafe fn sift_rs_ix_att_pos(

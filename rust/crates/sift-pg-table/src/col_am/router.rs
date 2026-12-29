@@ -14,12 +14,11 @@ use crate::host::{
     sift_new_relation_format_major, sift_tbl_pop_new_format, sift_tbl_push_new_format,
 };
 use sift_pg_col::am::index_maintenance::{
-    SiftR3ColAmcostestimateRunTryArgs, sift_r3_col_ambeginscan_run_try,
-    sift_r3_col_ambulkdelete_run_try, sift_r3_col_amcanreturn_run_try,
-    sift_r3_col_amcostestimate_run_try, sift_r3_col_aminsert_run_try,
-    sift_r3_col_amvacuumcleanup_run_try, sift_r3_col_default_opclass_present_try,
-    sift_r3_col_ops_buildphasename_try, sift_r3_col_ops_first_build_phase,
-    sift_r3_col_vacuum_stats_try,
+    CostEstimateOut, sift_r3_col_ambeginscan_run_try, sift_r3_col_ambulkdelete_run_try,
+    sift_r3_col_amcanreturn_run_try, sift_r3_col_amcostestimate_run_try,
+    sift_r3_col_aminsert_run_try, sift_r3_col_amvacuumcleanup_run_try,
+    sift_r3_col_default_opclass_present_try, sift_r3_col_ops_buildphasename_try,
+    sift_r3_col_ops_first_build_phase, sift_r3_col_vacuum_stats_try,
 };
 use sift_pg_col::am::relation_access::{
     sift_r3_col_ambuild_run_try, sift_r3_col_ambuildempty_run_try, sift_r3_col_format1_only_try,
@@ -49,12 +48,22 @@ impl Drop for FormatPushGuard {
     }
 }
 #[inline]
+fn col_format_ops_table() -> [(u16, *const c_void); 2] {
+    [
+        (SIFT_FORMAT1_MAJOR, &raw const sift_col_f1_ops),
+        (
+            sift_col_am::dispatch::SIFT_FORMAT2_MAJOR_ID,
+            &raw const sift_col_v2_ops,
+        ),
+    ]
+}
+#[inline]
 pub fn ops_ptr_for_major(major: u16) -> Result<*const c_void, sift_host::SiftError> {
+    let table = col_format_ops_table();
     crate::common::router_ops_or_err(
         "sift_col",
         major,
-        &raw const sift_col_f1_ops,
-        &raw const sift_col_v2_ops,
+        &table,
         "Install the pg_sift release that wrote the index, or REINDEX it.",
     )
 }
@@ -87,7 +96,7 @@ pub unsafe fn sift_rs_col_ops_for_build(
     }
 }
 pub unsafe fn sift_rs_col_flush_held() -> Result<(), sift_host::SiftError> {
-    for ops in [&raw const sift_col_f1_ops, &raw const sift_col_v2_ops] {
+    for &(_, ops) in &col_format_ops_table() {
         unsafe { host_result!(sift_r3_col_ops_flush_held_try(ops.cast())) }?;
     }
     Ok(())
@@ -258,17 +267,19 @@ pub unsafe fn sift_rs_col_route_amcostestimate(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {
-            sift_r3_col_amcostestimate_run_try(SiftR3ColAmcostestimateRunTryArgs {
+            sift_r3_col_amcostestimate_run_try(
                 root,
                 path,
                 loop_count,
-                startup,
-                total,
-                selectivity,
-                correlation,
-                pages,
-                err: eb,
-            })
+                CostEstimateOut {
+                    startup,
+                    total,
+                    selectivity,
+                    correlation,
+                    pages,
+                },
+                eb,
+            )
         })
     }
 }
@@ -277,7 +288,7 @@ pub unsafe fn sift_rs_col_route_ambuildphasename(
     out: *mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        for ops in [&raw const sift_col_v2_ops, &raw const sift_col_f1_ops] {
+        for &(_, ops) in col_format_ops_table().iter().rev() {
             if phase >= sift_r3_col_ops_first_build_phase(ops) {
                 let name = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     sift_r3_col_ops_buildphasename_try(ops.cast(), phase, output, eb)

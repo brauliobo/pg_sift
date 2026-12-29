@@ -7,7 +7,7 @@ use crate::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_gpu::{SIFT_VK_MAXCOLS, SiftVkKey, SiftVkTabKey, wire_gran_meta};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -107,21 +107,18 @@ pub unsafe fn sift_r3_gpu_dv_mask(
     gl: u32,
     snap: *mut sift_abi::HostSnap,
     mask_out: *mut u64,
-    has_dg_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut dg = ptr::null();
-        crate::try_status!(crate::guard::run_ffi(err, || {
-            crate::host::f2_part::sift_r3_pin_dv_granule(rel, pin, gl, &mut dg)
-        }));
+        crate::host::f2_part::sift_r3_pin_dv_granule(rel, pin, gl, &mut dg)?;
         if dg.is_null() {
-            *has_dg_out = false;
-            return SiftStatus::Ok;
+            return Ok(false);
         }
-        *has_dg_out = true;
         let mut n = 0u16;
-        crate::host::f2_store::sift_r3_dv_mask64(dg, snap, mask_out, &mut n, err)
+        sift_pg_base::host_result!(crate::host::f2_store::sift_r3_dv_mask64(
+            dg, snap, mask_out, &mut n
+        ))?;
+        Ok(true)
     }
 }
 pub unsafe fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut CSiftGpuPlan {
@@ -142,43 +139,22 @@ pub unsafe fn sift_gpu_f2_load(
     why: *mut *const c_char,
 ) -> bool {
     unsafe {
-        pg_global::result_out(false, |ok| {
-            sift_rs_gpu_f2_load(SiftRsGpuF2LoadArgs {
-                p,
-                g0,
-                gmax,
-                max_bytes,
-                resident,
-                g1,
-                why,
-                ok_out: ok,
-            })
+        pg_global::result_out(false, |ok_out| {
+            let (end_g, ok) = sift_rs_gpu_f2_load(p, (g0, gmax), max_bytes, resident, why)?;
+            *g1 = end_g;
+            *ok_out = ok;
+            Ok(())
         })
     }
 }
-#[derive(Debug)]
-pub struct SiftRsGpuF2LoadArgs {
-    pub p: *mut CSiftGpuPlan,
-    pub g0: u32,
-    pub gmax: u32,
-    pub max_bytes: u64,
-    pub resident: *const u8,
-    pub g1: *mut u32,
-    pub why: *mut *const c_char,
-    pub ok_out: *mut bool,
-}
 pub unsafe fn sift_rs_gpu_f2_load(
-    SiftRsGpuF2LoadArgs {
-        p,
-        g0,
-        gmax,
-        max_bytes,
-        resident,
-        g1,
-        why,
-        ok_out,
-    }: SiftRsGpuF2LoadArgs,
-) -> Result<(), SiftError> {
+    p: *mut CSiftGpuPlan,
+    gran_range: (u32, u32),
+    max_bytes: u64,
+    resident: *const u8,
+    why: *mut *const c_char,
+) -> Result<(u32, bool), SiftError> {
+    let (g0, gmax) = gran_range;
     unsafe {
         let plan = &mut *p;
         let pv = &mut *plan.priv_.cast::<GpuPlanPriv>();
@@ -269,9 +245,7 @@ pub unsafe fn sift_rs_gpu_f2_load(
         sift_r3_gpu_switch_cx(old_cx);
         res?;
         pv.loaded_hi = pv.loaded_hi.max(if ok { g } else { g + 1 });
-        *g1 = g;
-        *ok_out = ok;
-        Ok(())
+        Ok((g, ok))
     }
 }
 pub unsafe extern "C" fn sift_gpu_f2_unload(p: *mut CSiftGpuPlan) {

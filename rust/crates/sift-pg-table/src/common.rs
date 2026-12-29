@@ -330,19 +330,17 @@ pub fn unsupported_format_major_err(kind: &str, major: u16, ver: &str, hint: &st
 pub fn router_ops_or_err<T>(
     kind: &str,
     major: u16,
-    f1_ops: *const T,
-    f2_ops: *const T,
+    table: &[(u16, *const T)],
     hint: &str,
 ) -> Result<*const T, SiftError> {
-    match major {
-        1 => Ok(f1_ops),
-        2 => Ok(f2_ops),
-        _ => {
-            // SAFETY: `sift_r3_module_version` returns a static NUL-terminated version string.
-            let ver = unsafe { cstr_str(sift_r3_module_version()) };
-            Err(unsupported_format_major_err(kind, major, ver, hint))
+    for &(m, ops) in table {
+        if m == major {
+            return Ok(ops);
         }
     }
+    // SAFETY: `sift_r3_module_version` returns a static NUL-terminated version string.
+    let ver = unsafe { cstr_str(sift_r3_module_version()) };
+    Err(unsupported_format_major_err(kind, major, ver, hint))
 }
 #[cfg(feature = "host-pg")]
 #[inline]

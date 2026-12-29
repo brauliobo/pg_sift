@@ -1,4 +1,4 @@
-use crate::cd::maint_orch::{McBuildSlotRsArgs, mc_build_slot_rs};
+use crate::cd::maint_orch::{McBuildSlotCtx, mc_build_slot_rs};
 use crate::cd::mapcache::{
     ALL_ATTRS, BLCKSZ, CMapCacheReqInfo, CMapGenResult, CSiftColDeltaWatch, MC, MapKey, MapSlot,
     PG_UINT32_MAX, SettledCtx, advance_max, settled_keep_cb, sift_cache_room,
@@ -19,28 +19,18 @@ fn watch_ahead(from: &CSiftColDeltaWatch, s: &CSiftColDeltaWatch) -> bool {
             && from.head.generation == s.head.generation
             && from.head.used > s.head.used)
 }
-struct AdvanceSlotArgs<'a1> {
-    anchor: &'a1 CSiftColDeltaAnchor,
-    key: MapKey,
-    req_part_gen: u64,
-    ngranules: u32,
-    granule: u32,
-}
 fn advance_slot(
     rel: *mut sift_abi::HostRel,
-    entry: *const c_void,
-    view_tail: *const c_void,
-    ver: u64,
-    vis: *mut c_void,
+    entry_tail: (*const c_void, *const c_void),
+    ver_vis: (u64, *mut c_void),
     info: &CMapCacheReqInfo,
-    AdvanceSlotArgs {
-        anchor,
-        key,
-        req_part_gen,
-        ngranules,
-        granule,
-    }: AdvanceSlotArgs<'_>,
+    anchor: &CSiftColDeltaAnchor,
+    key: MapKey,
+    target: (u64, u32, u32),
 ) -> Result<(bool, *mut c_void), sift_host::SiftError> {
+    let (entry, view_tail) = entry_tail;
+    let (ver, vis) = ver_vis;
+    let (req_part_gen, ngranules, granule) = target;
     unsafe {
         let (mut watch, built_bloom, base_map, base_gens, base_st, base_recent, has_bytes) = MC
             .with(|c| {
@@ -109,7 +99,7 @@ fn advance_slot(
         let mut own = false;
         let mut stmt_map = ptr::null_mut();
         let advanced = sift_pg_base::guard::host_out(false, |output, eb| {
-            mc_build_slot_rs(McBuildSlotRsArgs {
+            mc_build_slot_rs(McBuildSlotCtx {
                 rel,
                 e: entry,
                 vt: view_tail,
@@ -211,7 +201,7 @@ fn new_empty_slot(key: MapKey, relhash: u32, built_bloom: u64) -> MapSlot {
     }
 }
 #[derive(Debug)]
-pub struct SiftRsColDeltaMapcacheGetArgs<'a0, 'a1> {
+pub struct ColDeltaMapcacheGetReq<'a0, 'a1> {
     pub rel: *mut sift_abi::HostRel,
     pub entry: *const c_void,
     pub view_tail: *const c_void,
@@ -227,7 +217,7 @@ pub struct SiftRsColDeltaMapcacheGetArgs<'a0, 'a1> {
     pub hit_out: *mut bool,
 }
 pub unsafe fn sift_rs_col_delta_mapcache_get(
-    SiftRsColDeltaMapcacheGetArgs {
+    ColDeltaMapcacheGetReq {
         rel,
         entry,
         view_tail,
@@ -241,7 +231,7 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
         map_out,
         settled_out,
         hit_out,
-    }: SiftRsColDeltaMapcacheGetArgs<'_, '_>,
+    }: ColDeltaMapcacheGetReq<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut info = CMapCacheReqInfo {
@@ -454,18 +444,12 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             MC.with(|c| c.borrow_mut().touch(&key));
             let (ok1, m1) = advance_slot(
                 rel,
-                entry,
-                view_tail,
-                ver,
-                vis,
+                (entry, view_tail),
+                (ver, vis),
                 &info,
-                AdvanceSlotArgs {
-                    anchor: &tail_info.anchor,
-                    key,
-                    req_part_gen: part_gen,
-                    ngranules,
-                    granule,
-                },
+                &tail_info.anchor,
+                key,
+                (part_gen, ngranules, granule),
             )?;
             advanced = ok1;
             result_map = m1;
@@ -489,18 +473,12 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
                 });
                 let (ok2, m2) = advance_slot(
                     rel,
-                    entry,
-                    view_tail,
-                    ver,
-                    vis,
+                    (entry, view_tail),
+                    (ver, vis),
                     &info,
-                    AdvanceSlotArgs {
-                        anchor: &tail_info.anchor,
-                        key,
-                        req_part_gen: part_gen,
-                        ngranules,
-                        granule,
-                    },
+                    &tail_info.anchor,
+                    key,
+                    (part_gen, ngranules, granule),
                 )?;
                 advanced = ok2;
                 result_map = m2;

@@ -22,39 +22,29 @@ pub unsafe fn sift_r3_col_vacuum_stats_try(
     }
     unsafe { sift_cpg_palloc(sift_cpg_mcxt_current().cast(), 128, true, out, err) }
 }
-#[derive(Debug)]
-pub struct SiftR3ColAmcostestimateRunTryArgs<'a0> {
-    pub root: *mut sift_abi::HostPlannerInfo,
-    pub path: *mut sift_abi::PgNode,
-    pub loop_count: f64,
+#[derive(Copy, Clone, Debug)]
+pub struct CostEstimateOut {
     pub startup: *mut f64,
     pub total: *mut f64,
     pub selectivity: *mut f64,
     pub correlation: *mut f64,
     pub pages: *mut f64,
-    pub err: &'a0 mut SiftErrBuf,
 }
 pub unsafe fn sift_r3_col_amcostestimate_run_try(
-    SiftR3ColAmcostestimateRunTryArgs {
-        root,
-        path,
-        loop_count,
-        startup,
-        total,
-        selectivity,
-        correlation,
-        pages,
-        err,
-    }: SiftR3ColAmcostestimateRunTryArgs<'_>,
+    root: *mut sift_abi::HostPlannerInfo,
+    path: *mut sift_abi::PgNode,
+    loop_count: f64,
+    out: CostEstimateOut,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         access::sift_cm_estimate_cost(
             path.cast(),
-            startup.cast(),
-            total.cast(),
-            selectivity.cast(),
-            correlation.cast(),
-            pages as usize as u64,
+            out.startup.cast(),
+            out.total.cast(),
+            out.selectivity.cast(),
+            out.correlation.cast(),
+            out.pages as usize as u64,
             root.cast(),
             loop_count,
             err,

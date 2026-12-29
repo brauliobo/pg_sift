@@ -26,7 +26,7 @@ pub use foreign::{
     lru_remove, lru_touch, merge_runs_tail, retain_runs_in_place, scan_matching_runs,
 };
 pub use watch::{
-    WatchDecideEntryArgs, WatchEntryAction, WatchHeadSeenRaw, WatchMatchesFieldsArgs,
-    walk_reverse_check_data_blk, watch_compute_head_seen, watch_decide_entry, watch_matches_fields,
-    watch_page_used, watch_same_page_bytes,
+    WatchEntryAction, WatchEntryMeta, WatchFields, WatchHeadSeenRaw, walk_reverse_check_data_blk,
+    watch_compute_head_seen, watch_decide_entry, watch_matches_fields, watch_page_used,
+    watch_same_page_bytes,
 };

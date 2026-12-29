@@ -14,9 +14,9 @@ use crate::lock::mxid::{
     sift_rs_mx_held_mode, sift_rs_mx_live,
 };
 use crate::lock::spill::{
-    SiftRsRowlockSpillMergeBatchesArgs, sift_rowlock_spill_can_write,
-    sift_rs_rowlock_spill_consume_batches, sift_rs_rowlock_spill_merge_batches,
-    sift_rs_rowlock_spill_reset, sift_rs_rowlock_spill_write_run,
+    sift_rowlock_spill_can_write, sift_rs_rowlock_spill_consume_batches,
+    sift_rs_rowlock_spill_merge_batches, sift_rs_rowlock_spill_reset,
+    sift_rs_rowlock_spill_write_run,
 };
 use crate::lock::tier1_settle::{GetCurrentTransactionId, sift_pg_mxid_precedes};
 use crate::lock::touched::sift_rs_touched_add_by;
@@ -68,17 +68,16 @@ pub unsafe fn sift_rowlock_spill_merge_batches(
     arg: *mut c_void,
 ) -> bool {
     unsafe {
-        crate::common::tbl_pg_out(ptr::null_mut(), true, |ok| {
-            sift_rs_rowlock_spill_merge_batches(SiftRsRowlockSpillMergeBatchesArgs {
+        crate::common::tbl_pg_val(ptr::null_mut(), || {
+            sift_rs_rowlock_spill_merge_batches(
                 loc,
                 part_id,
                 subxid,
                 aborting,
                 fn_ptr,
                 arg,
-                ops: spill_host_ops(),
-                ok_out: ok,
-            })
+                spill_host_ops(),
+            )
         })
     }
 }

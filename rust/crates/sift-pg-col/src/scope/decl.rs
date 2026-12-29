@@ -6,8 +6,8 @@ use crate::host::types::CPairBtreeCand;
 use crate::pg_prim::{sift_cpg_pfree, sift_cpg_rel_oid};
 use crate::scope::journal::sift_rs_scope_start;
 use crate::scope::make::{
-    SiftRsScopeJournalMakeArgs, sift_rs_scope_hop_journal, sift_rs_scope_journal_drop_unused,
-    sift_rs_scope_journal_index, sift_rs_scope_journal_make,
+    sift_rs_scope_hop_journal, sift_rs_scope_journal_drop_unused, sift_rs_scope_journal_index,
+    sift_rs_scope_journal_make,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -122,24 +122,32 @@ fn pair_index(
     member: i16,
     key: i16,
 ) -> Result<u32, SiftError> {
-    let mut cc_candidates = core::ptr::null_mut();
-    let mut cc_count: u64 = Default::default();
-    let cc_named: bool = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::host_a2::pair_btree_cands(super::host_a2::PairBtreeCandsArgs {
-            arg_rel: rel.cast(),
-            arg_spec: spec.cast_mut().cast(),
-            arg_hop: i64::from(path),
-            arg_member: i64::from(member),
-            arg_key: i64::from(key),
-            out_candidates: &mut cc_candidates,
-            out_count: &mut cc_count,
-            out_named: output,
-            eb,
-        })
-    })?;
-    let cands_ptr = cc_candidates.cast::<CPairBtreeCand>().cast_const();
-    let n = cc_count as u32;
-    let want_named = cc_named;
+    let cands = sift_pg_base::guard::host_out(
+        super::host_a2::PairBtreeCands {
+            candidates: ptr::null_mut(),
+            count: 0,
+            named: false,
+        },
+        |output, eb| unsafe {
+            match super::host_a2::pair_btree_cands(
+                rel.cast(),
+                spec.cast_mut().cast(),
+                i64::from(path),
+                i64::from(member),
+                i64::from(key),
+                eb,
+            ) {
+                Ok(v) => {
+                    *output = v;
+                    SiftStatus::Ok
+                }
+                Err(st) => st,
+            }
+        },
+    )?;
+    let cands_ptr = cands.candidates.cast::<CPairBtreeCand>().cast_const();
+    let n = cands.count as u32;
+    let want_named = cands.named;
     let mut chosen = 0u32;
     let rc = unsafe { sift_rs_f2b_select_pair_btree(cands_ptr, n, want_named, &mut chosen) };
     if !cands_ptr.is_null() {
@@ -230,38 +238,15 @@ fn path_index(
         Ok(bt)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsScopePathIndexArgs {
-    pub heap: *mut HostRel,
-    pub index: *mut HostRel,
-    pub spec: *const sift_abi::handles::SiftAggSpec,
-    pub path: c_int,
-    pub rel_out: *mut *mut HostRel,
-    pub a_out: *mut i16,
-    pub b_out: *mut i16,
-    pub bt_out: *mut u32,
-}
 pub unsafe fn sift_rs_scope_path_index(
-    SiftRsScopePathIndexArgs {
-        heap,
-        index,
-        spec,
-        path,
-        rel_out,
-        a_out,
-        b_out,
-        bt_out,
-    }: SiftRsScopePathIndexArgs,
-) -> Result<(), SiftError> {
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    path: c_int,
+) -> Result<(*mut HostRel, i16, i16, u32), SiftError> {
     let (mut rel, mut a, mut b) = (ptr::null_mut(), 0i16, 0i16);
     let bt = path_index(heap, index, spec, path, &mut rel, &mut a, &mut b)?;
-    unsafe {
-        *rel_out = rel.cast();
-        *a_out = a;
-        *b_out = b;
-        *bt_out = bt;
-    }
-    Ok(())
+    Ok((rel.cast(), a, b, bt))
 }
 struct JournalNeed {
     spec: *const c_void,
@@ -409,29 +394,23 @@ pub unsafe fn sift_rs_scope_resolve(
                 ))?;
                 for h in 0..npath {
                     let mut joid = 0u32;
-                    crate::guard::call_host(|heb| {
-                        if joined {
-                            sift_rs_scope_hop_journal(
-                                rels[h].cast(),
-                                h as c_int,
-                                atts[h][0],
-                                atts[h][1],
-                                btrees[h],
-                                &mut joid,
-                                heb,
-                            )
-                        } else {
-                            crate::guard::run_ffi(heb, || {
-                                sift_rs_scope_journal_index(
-                                    rels[h].cast(),
-                                    atts[h][0],
-                                    atts[h][1],
-                                    btrees[h],
-                                    &mut joid,
-                                )
-                            })
-                        }
-                    })?;
+                    if joined {
+                        joid = sift_rs_scope_hop_journal(
+                            rels[h].cast(),
+                            h as c_int,
+                            atts[h][0],
+                            atts[h][1],
+                            btrees[h],
+                        )?;
+                    } else {
+                        sift_rs_scope_journal_index(
+                            rels[h].cast(),
+                            atts[h][0],
+                            atts[h][1],
+                            btrees[h],
+                            &mut joid,
+                        )?;
+                    }
                     if joid != 0 {
                         push_unique(&mut keep, joid);
                     } else {
@@ -451,17 +430,15 @@ pub unsafe fn sift_rs_scope_resolve(
             if make != SIFT_JOURNAL_DEFER {
                 sift_host::sort::sort_by_key(&mut needs[..], |n| n.rel_oid);
                 for n in &needs {
-                    let mut joid = 0u32;
-                    sift_rs_scope_journal_make(SiftRsScopeJournalMakeArgs {
-                        spec: n.spec.cast(),
-                        rel: n.rel,
-                        hop: n.hop,
-                        member: n.member,
-                        key: n.key,
-                        btree: n.btree,
+                    let joid = sift_rs_scope_journal_make(
+                        n.spec.cast(),
+                        n.rel,
+                        n.hop,
+                        n.member,
+                        n.key,
+                        n.btree,
                         make,
-                        out_oid: &mut joid,
-                    })?;
+                    )?;
                     push_unique(&mut keep, joid);
                 }
             }
@@ -568,98 +545,75 @@ pub unsafe fn sift_rs_scope_stamp_key(
     unsafe { *out = any };
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsScopeLeavesArgs<'a0, 'a1> {
-    pub index: *mut HostRel,
-    pub defs: *mut SiftColDef,
-    pub n_in: c_int,
-    pub max: c_int,
-    pub leaf: *mut c_int,
-    pub nscope_out: &'a0 mut c_int,
-    pub kept_flat: *mut bool,
-    pub out_n: &'a1 mut c_int,
-    pub eb: *mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_scope_leaves(
-    SiftRsScopeLeavesArgs {
-        index,
-        defs,
-        n_in,
-        max,
-        leaf,
-        nscope_out,
-        kept_flat,
-        out_n,
-        eb,
-    }: SiftRsScopeLeavesArgs<'_, '_>,
-) -> SiftStatus {
-    let _f = || {
-        *nscope_out = 0;
-        let nsp = specs_count(index)?;
-        let lim = max.min(SIFT_COL_MAX_COLS as c_int);
-        if nsp > 0 && n_in + nsp > lim {
-            unsafe { host_result!(super::host_a3::check_max_cols_err(i64::from(lim))) }?;
-        }
-        let first = n_in;
-        let mut n = n_in;
-        for c in 0..nsp {
-            unsafe {
-                sift_pg_base::host_result!(super::host_a3::init_scope_leaf(
+    index: *mut HostRel,
+    defs: *mut SiftColDef,
+    n_in: c_int,
+    max: c_int,
+    leaf: *mut c_int,
+    kept_flat: *mut bool,
+) -> Result<(c_int, c_int), SiftError> {
+    let nsp = specs_count(index)?;
+    let lim = max.min(SIFT_COL_MAX_COLS as c_int);
+    if nsp > 0 && n_in + nsp > lim {
+        unsafe { host_result!(super::host_a3::check_max_cols_err(i64::from(lim))) }?;
+    }
+    let first = n_in;
+    let mut n = n_in;
+    for c in 0..nsp {
+        unsafe {
+            sift_pg_base::host_result!(super::host_a3::init_scope_leaf(
+                index,
+                defs,
+                i64::from(c),
+                i64::from(n)
+            ))
+        }?;
+        unsafe { *leaf.add(c as usize) = n };
+        n += 1;
+    }
+    let cols = unsafe { crate::guard::opt_slice(defs.cast::<SiftColDef>(), n as usize) };
+    let time = time_leaf(&cols[..first as usize]);
+    for c in 0..(nsp as usize) {
+        let mut kc_has_cols: bool = Default::default();
+        let mut kc_attrs = core::ptr::null_mut();
+        let kc_count: u64 =
+            sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+                super::host_a3::scope_kept_data(
                     index,
-                    defs,
-                    i64::from(c),
-                    i64::from(n)
-                ))
-            }?;
-            unsafe { *leaf.add(c as usize) = n };
-            n += 1;
-        }
-        *nscope_out = nsp;
-        let cols = unsafe { crate::guard::opt_slice(defs.cast::<SiftColDef>(), n as usize) };
-        let time = time_leaf(&cols[..first as usize]);
-        for c in 0..(nsp as usize) {
-            let mut kc_has_cols: bool = Default::default();
-            let mut kc_attrs = core::ptr::null_mut();
-            let kc_count: u64 =
-                sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                    super::host_a3::scope_kept_data(
-                        index,
-                        c as i64,
-                        &mut kc_has_cols,
-                        &mut kc_attrs,
-                        output,
-                        &mut *eb,
-                    )
-                })?;
-            let row = unsafe {
-                core::slice::from_raw_parts_mut(kept_flat.add(c * SIFT_COL_MAX_COLS), cols.len())
-            };
-            if !kc_has_cols {
-                row.fill(true);
-            } else {
-                let natt = kc_count as usize;
-                let att_ptr = kc_attrs.cast::<i16>();
-                let mut atts: HashSet<i16> = HashSet::new();
-                if natt > 0 && !att_ptr.is_null() {
-                    for k in 0..natt {
-                        atts.insert(unsafe { *att_ptr.add(k) });
-                    }
-                    unsafe { sift_cpg_pfree(att_ptr.cast()) };
+                    c as i64,
+                    &mut kc_has_cols,
+                    &mut kc_attrs,
+                    output,
+                    &mut *eb,
+                )
+            })?;
+        let row = unsafe {
+            core::slice::from_raw_parts_mut(kept_flat.add(c * SIFT_COL_MAX_COLS), cols.len())
+        };
+        if !kc_has_cols {
+            row.fill(true);
+        } else {
+            let natt = kc_count as usize;
+            let att_ptr = kc_attrs.cast::<i16>();
+            let mut atts: HashSet<i16> = HashSet::new();
+            if natt > 0 && !att_ptr.is_null() {
+                for k in 0..natt {
+                    atts.insert(unsafe { *att_ptr.add(k) });
                 }
-                let own = unsafe { *leaf.add(c) };
-                for (id, (keep, col)) in row.iter_mut().zip(cols).enumerate() {
-                    *keep = if col.flags & SIFT_COLD_SCOPE != 0 {
-                        id as c_int == own
-                    } else {
-                        id as c_int == time || atts.contains(&col.attno)
-                    };
-                }
+                unsafe { sift_cpg_pfree(att_ptr.cast()) };
+            }
+            let own = unsafe { *leaf.add(c) };
+            for (id, (keep, col)) in row.iter_mut().zip(cols).enumerate() {
+                *keep = if col.flags & SIFT_COLD_SCOPE != 0 {
+                    id as c_int == own
+                } else {
+                    id as c_int == time || atts.contains(&col.attno)
+                };
             }
         }
-        *out_n = n;
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(eb, _f) }
+    }
+    Ok((nsp, n))
 }
 pub unsafe fn sift_rs_scope_pairs_multiset(
     index: *mut HostRel,

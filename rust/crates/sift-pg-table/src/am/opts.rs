@@ -629,8 +629,7 @@ pub unsafe extern "C" fn sift_tbl_f2_load_options(
             } else {
                 st.epoch_kind = 0;
             }
-            let mut eb = SiftErrBuf::default();
-            err_st(sift_rs_tbl_f2_define_leaves(rel, store, &mut eb), &eb)
+            sift_rs_tbl_f2_define_leaves(rel, store)
         });
     }
 }

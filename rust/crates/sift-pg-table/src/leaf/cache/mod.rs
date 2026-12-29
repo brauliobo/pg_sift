@@ -7,7 +7,7 @@ use self::row_index::{PgRowIndex, cx_resize_array};
 use crate::cd::api_io::CSiftColDeltaDiskReader;
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
 use crate::cd::watch::{
-    CSiftColDeltaWatchRead, SiftRsWatchReadRunArgs, sift_col_delta_watch_release,
+    CSiftColDeltaWatchRead, WatchReadRunReq, sift_col_delta_watch_release,
     sift_rs_col_delta_watch_matches_fields, sift_rs_col_delta_watch_set, sift_rs_walk_reverse_run,
     sift_rs_watch_read_run,
 };
@@ -441,58 +441,46 @@ pub unsafe fn cc_adopt_cached(cx: *mut HostMemCtx) {
         sift_cache_resync_context(cx);
     }
 }
-#[derive(Debug)]
-pub struct CcRelInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
-    pub rel: *mut HostRel,
-    pub entry: *const u8,
-    pub loc_out: &'a0 mut RelFileLocator,
-    pub rh_out: &'a1 mut u32,
-    pub pid_out: &'a2 mut u64,
-    pub mg_out: &'a3 mut u64,
-    pub rec_out: &'a4 mut bool,
-    pub tb_out: &'a5 mut bool,
-    pub blk_out: &'a6 mut u32,
-    pub app_out: &'a7 mut u64,
+#[derive(Copy, Clone, Debug)]
+pub struct CcRawRelInfo {
+    pub loc: RelFileLocator,
+    pub relhash: u32,
+    pub part_id: u64,
+    pub mgen: u64,
+    pub recovery: bool,
+    pub tail_backed: bool,
+    pub tail_or_pd: u32,
+    pub appends: u64,
 }
-pub unsafe fn cc_rel_info(
-    CcRelInfoArgs {
-        rel,
-        entry,
-        loc_out,
-        rh_out,
-        pid_out,
-        mg_out,
-        rec_out,
-        tb_out,
-        blk_out,
-        app_out,
-    }: CcRelInfoArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
-) {
+pub unsafe fn cc_rel_info(rel: *mut HostRel, entry: *const u8) -> CcRawRelInfo {
     unsafe {
-        let (mut cloc, mut flags) = (CRelFileLocator::default(), 0u8);
-        sift_f2_pg_rel_info(rel, &mut cloc, ptr::null_mut(), rh_out, &mut flags);
+        let (mut cloc, mut relhash, mut flags) = (CRelFileLocator::default(), 0u32, 0u8);
+        sift_f2_pg_rel_info(rel, &mut cloc, ptr::null_mut(), &mut relhash, &mut flags);
         let e = &*entry.cast::<CSiftPartitionEntry>();
-        let rec = (flags & (1 << 1)) != 0;
-        let tb = (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
-        *loc_out = RelFileLocator {
-            spc_oid: cloc.spc_oid,
-            db_oid: cloc.db_oid,
-            rel_number: cloc.rel_number,
-        };
-        *pid_out = e.part_id;
-        *mg_out = e.manifest_gen;
-        *rec_out = rec;
-        *tb_out = tb;
-        *blk_out = if tb {
-            partentry_disk_tail_blk(e)
-        } else {
-            e.pend_del_blk
-        };
-        *app_out = if rec {
-            0
-        } else {
-            sift_part_appends(&cloc, e.part_id as u32)
-        };
+        let recovery = (flags & (1 << 1)) != 0;
+        let tail_backed = (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
+        CcRawRelInfo {
+            loc: RelFileLocator {
+                spc_oid: cloc.spc_oid,
+                db_oid: cloc.db_oid,
+                rel_number: cloc.rel_number,
+            },
+            relhash,
+            part_id: e.part_id,
+            mgen: e.manifest_gen,
+            recovery,
+            tail_backed,
+            tail_or_pd: if tail_backed {
+                partentry_disk_tail_blk(e)
+            } else {
+                e.pend_del_blk
+            },
+            appends: if recovery {
+                0
+            } else {
+                sift_part_appends(&cloc, e.part_id as u32)
+            },
+        }
     }
 }
 pub unsafe fn cc_read_pd_head_try(
@@ -533,29 +521,19 @@ pub unsafe fn cc_pd_set_probe_rel(log: *mut u8, rel: *mut HostRel) {
         p.rel = rel;
     }
 }
-#[derive(Debug)]
-pub struct CcPdLoadTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub rel: *mut HostRel,
-    pub entry: *const u8,
-    pub head: u32,
-    pub cx_out: &'a0 mut *mut HostMemCtx,
-    pub log_out: &'a1 mut *mut u8,
-    pub stamp_out: &'a2 mut CPageStamp,
-    pub is_probe_out: &'a3 mut bool,
-    pub stable_out: &'a4 mut bool,
+#[derive(Copy, Clone, Debug)]
+pub struct CcPdLoaded {
+    pub cx: *mut HostMemCtx,
+    pub log: *mut u8,
+    pub stamp: CPageStamp,
+    pub is_probe: bool,
+    pub stable: bool,
 }
 pub unsafe fn cc_pd_load_try(
-    CcPdLoadTryArgs {
-        rel,
-        entry,
-        head,
-        cx_out,
-        log_out,
-        stamp_out,
-        is_probe_out,
-        stable_out,
-    }: CcPdLoadTryArgs<'_, '_, '_, '_, '_>,
-) -> Result<(), sift_host::SiftError> {
+    rel: *mut HostRel,
+    entry: *const u8,
+    head: u32,
+) -> Result<CcPdLoaded, sift_host::SiftError> {
     unsafe {
         let e = &*entry.cast::<CSiftPartitionEntry>();
         let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
@@ -712,14 +690,13 @@ pub unsafe fn cc_pd_load_try(
             Ok((raw, stamp, is_probe, stable))
         })();
         match res {
-            Ok((raw, stamp, is_probe, stable)) => {
-                *cx_out = cx;
-                *log_out = raw.cast();
-                *stamp_out = stamp;
-                *is_probe_out = is_probe;
-                *stable_out = stable;
-                Ok(())
-            }
+            Ok((raw, stamp, is_probe, stable)) => Ok(CcPdLoaded {
+                cx,
+                log: raw.cast(),
+                stamp,
+                is_probe,
+                stable,
+            }),
             Err(e) => {
                 pg_mcxt_delete(cx);
                 Err(e)
@@ -830,7 +807,7 @@ pub unsafe fn cc_cd_follow_try(
         let mut r: CSiftColDeltaWatchRead = FromZeros::new_zeroed();
         let mut ext = false;
         let old = sift_r3_mcxt_switch(cx);
-        let res = sift_rs_watch_read_run(SiftRsWatchReadRunArgs {
+        let res = sift_rs_watch_read_run(WatchReadRunReq {
             manifest_blk: e.manifest_blk,
             manifest_gen: e.manifest_gen,
             tail_blk: partentry_disk_tail_blk(e),

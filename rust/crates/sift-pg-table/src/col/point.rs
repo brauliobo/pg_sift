@@ -274,38 +274,23 @@ fn delta_list(lists: &mut Vec<u8>, slice: &[(i64, u64)], tid: bool) -> u64 {
         SIFT_CPOINT_LIST | word
     }
 }
-struct PointBuildArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    key: &'a0 [i64],
-    row: *const u32,
-    tid: *const u64,
-    n: u32,
-    dense: u32,
-    exact: bool,
-    packed: bool,
-    par: *mut SiftCPackParC,
-    out: *mut sift_abi::handles::StringInfoData,
-    nslots_out: &'a1 mut u32,
-    nkeys_out: &'a2 mut u32,
-    words_out: &'a3 mut u32,
-    nrows_out: &'a4 mut u32,
+#[derive(Copy, Clone, Debug)]
+struct PointBuildStats {
+    nslots: u32,
+    nkeys: u32,
+    words: u32,
+    nrows: u32,
 }
 unsafe fn point_build(
-    PointBuildArgs {
-        key,
-        row,
-        tid,
-        n,
-        dense,
-        exact,
-        packed,
-        par,
-        out,
-        nslots_out,
-        nkeys_out,
-        words_out,
-        nrows_out,
-    }: PointBuildArgs<'_, '_, '_, '_, '_>,
-) {
+    key: &[i64],
+    addrs: (*const u32, *const u64),
+    n: u32,
+    opts: (u32, bool, bool),
+    par: *mut SiftCPackParC,
+    out: *mut sift_abi::handles::StringInfoData,
+) -> PointBuildStats {
+    let (row, tid) = addrs;
+    let (dense, exact, packed) = opts;
     unsafe {
         let is_tid = !tid.is_null();
         let mut e: Vec<(i64, u64)> = Vec::with_capacity(n as usize);
@@ -342,11 +327,12 @@ unsafe fn point_build(
         {
             sift_pg_base::guard::write_opt(par, pk_par);
             let _ = si_append(out.cast(), &pk_buf);
-            *nslots_out = ns;
-            *nkeys_out = nkeys;
-            *words_out = words;
-            *nrows_out = e.len() as u32;
-            return;
+            return PointBuildStats {
+                nslots: ns,
+                nkeys,
+                words,
+                nrows: e.len() as u32,
+            };
         }
         if dense > 0 {
             let mut fp = Vec::with_capacity(nk as usize);
@@ -361,11 +347,12 @@ unsafe fn point_build(
             }
             fp.sort_unstable();
             if fp.windows(2).any(|w| w[0] == w[1]) {
-                *nslots_out = 0;
-                *nkeys_out = 0;
-                *words_out = 0;
-                *nrows_out = 0;
-                return;
+                return PointBuildStats {
+                    nslots: 0,
+                    nkeys: 0,
+                    words: 0,
+                    nrows: 0,
+                };
             }
         }
         let nslots = cpoint_slots(nk, exact);
@@ -410,10 +397,12 @@ unsafe fn point_build(
             out_bytes.extend_from_slice(&[0u8; 4]);
         }
         let _ = si_append(out.cast(), &out_bytes);
-        *nslots_out = nslots;
-        *nkeys_out = nk;
-        *words_out = words;
-        *nrows_out = nr;
+        PointBuildStats {
+            nslots,
+            nkeys: nk,
+            words,
+            nrows: nr,
+        }
     }
 }
 #[derive(Debug)]
@@ -448,21 +437,18 @@ pub unsafe fn sift_cpoint_build(
     }: SiftCpointBuildArgs<'_, '_, '_, '_, '_>,
 ) {
     unsafe {
-        point_build(PointBuildArgs {
-            key: opt_slice(key, n as usize),
-            row,
-            tid: ptr::null(),
+        let st = point_build(
+            opt_slice(key, n as usize),
+            (row, ptr::null()),
             n,
-            dense,
-            exact,
-            packed,
+            (dense, exact, packed),
             par,
             out,
-            nslots_out: &mut *(nslots),
-            nkeys_out: &mut *(nkeys),
-            words_out: &mut *(words),
-            nrows_out: nrows,
-        });
+        );
+        *nslots = st.nslots;
+        *nkeys = st.nkeys;
+        *words = st.words;
+        *nrows = st.nrows;
     }
 }
 #[derive(Debug)]
@@ -492,22 +478,17 @@ pub unsafe fn sift_cpoint_build_tids(
         words,
     }: SiftCpointBuildTidsArgs,
 ) {
-    let mut nrows = 0u32;
     unsafe {
-        point_build(PointBuildArgs {
-            key: opt_slice(key, n as usize),
-            row: ptr::null(),
-            tid,
+        let st = point_build(
+            opt_slice(key, n as usize),
+            (ptr::null(), tid),
             n,
-            dense: 0,
-            exact,
-            packed,
+            (0, exact, packed),
             par,
             out,
-            nslots_out: &mut *(nslots),
-            nkeys_out: &mut *(nkeys),
-            words_out: &mut *(words),
-            nrows_out: &mut nrows,
-        });
+        );
+        *nslots = st.nslots;
+        *nkeys = st.nkeys;
+        *words = st.words;
     }
 }

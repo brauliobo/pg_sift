@@ -527,19 +527,19 @@ fn dispatch_store(
                 let mut ps_len = 0u32;
                 pg_leaf!(sift_cpg_arg_text, fcinfo, 3, &mut pk, &mut pk_len)?;
                 pg_leaf!(sift_cpg_arg_text, fcinfo, 7, &mut ps, &mut ps_len)?;
-                store::json_roundtrip(store::JsonRoundtripArgs {
-                    p0: fcinfo.cast(),
-                    ac: ac_p4,
-                    p5: ac_p5,
-                    pk,
-                    pk_len,
-                    ps,
-                    ps_len,
-                    p1: ac_p1,
-                    p2: ac_p2,
-                    p3: ac_p3,
-                    i1: ac_i1,
-                })?;
+                store::json_roundtrip(
+                    fcinfo.cast(),
+                    ac_p5,
+                    ac_p4,
+                    (pk, pk_len),
+                    (ps, ps_len),
+                    super::shred::DynJsonbBatch {
+                        jbs: ac_p1.cast(),
+                        jblens: ac_p2.cast(),
+                        nulls: ac_p3.cast(),
+                        nelems: ac_i1 as c_int,
+                    },
+                )?;
                 Ok(0)
             }
             52..=57 => {

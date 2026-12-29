@@ -118,16 +118,13 @@ pub fn run_vac_stage<H: F2VacStageHost>(
         let mut mem = 0u64;
         let mut n = 0i32;
         while let Some(it) = host.stage_ord_next()? {
-            if stage_window_should_flush(StageWindowShouldFlushArgs {
+            if stage_window_should_flush(
                 n,
-                same_gen: it.same_gen,
-                cur_bytes: by,
-                cur_mem: mem,
-                item_bytes: it.nbytes,
-                item_mem: it.part_mem,
-                out_budget: obdg,
-                mem_budget: bdg,
-            }) {
+                it.same_gen,
+                (by, mem),
+                (it.nbytes, it.part_mem),
+                (obdg, bdg),
+            ) {
                 host.stage_flush_window(by, n, &mut rem, false)?;
                 n = 0;
                 by = 0;
@@ -320,44 +317,31 @@ pub fn run_vac_full<H: F2VacFullHost>(host: &mut H) -> Result<(), H::Err> {
     fini
 }
 
-#[derive(Debug)]
-pub struct StageWindowShouldFlushArgs {
-    pub n: i32,
-    pub same_gen: bool,
-    pub cur_bytes: u64,
-    pub cur_mem: u64,
-    pub item_bytes: u64,
-    pub item_mem: u64,
-    pub out_budget: u64,
-    pub mem_budget: u64,
-}
 /// Evaluates whether a chunk window flush is needed before appending `it` (`vs_stage_body`).
 #[must_use]
 pub const fn stage_window_should_flush(
-    StageWindowShouldFlushArgs {
-        n,
-        same_gen,
-        cur_bytes,
-        cur_mem,
-        item_bytes,
-        item_mem,
-        out_budget,
-        mem_budget,
-    }: StageWindowShouldFlushArgs,
+    n: i32,
+    same_gen: bool,
+    cur: (u64, u64),
+    item: (u64, u64),
+    budget: (u64, u64),
 ) -> bool {
     n > 0
         && same_gen
-        && (cur_bytes.saturating_add(item_bytes) > out_budget
-            || cur_mem.saturating_add(item_mem) > mem_budget)
+        && (cur.0.saturating_add(item.0) > budget.0 || cur.1.saturating_add(item.1) > budget.1)
 }
 
-#[derive(Debug)]
-pub struct VacRelstatsDirtyArgs {
+#[derive(Copy, Clone, Debug)]
+pub struct VacRelstatsCurrent {
     pub relpages: i32,
     pub reltuples: f32,
     pub relallvisible: i32,
     pub relallfrozen: i32,
     pub relfrozenxid: u32,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub struct VacRelstatsNew {
     pub nb: u32,
     pub live: f64,
     pub av: u32,
@@ -369,29 +353,13 @@ pub struct VacRelstatsDirtyArgs {
 }
 /// Decides whether `sift_r3_vac_run_try` needs to call `sift_vac_update_relstats`.
 #[must_use]
-pub fn vac_relstats_dirty(
-    VacRelstatsDirtyArgs {
-        relpages,
-        reltuples,
-        relallvisible,
-        relallfrozen,
-        relfrozenxid,
-        nb,
-        live,
-        av,
-        af,
-        check_allfrozen,
-        fx,
-        oldest_mxid,
-        mxid_precedes,
-    }: VacRelstatsDirtyArgs,
-) -> bool {
-    relpages != nb as i32
-        || reltuples != live as f32
-        || relallvisible != av as i32
-        || (check_allfrozen && relallfrozen != af as i32)
-        || (fx >= FIRST_NORMAL_XID && xid_precedes(relfrozenxid, fx))
-        || (oldest_mxid != 0 && mxid_precedes)
+pub fn vac_relstats_dirty(cur: VacRelstatsCurrent, next: VacRelstatsNew) -> bool {
+    cur.relpages != next.nb as i32
+        || cur.reltuples != next.live as f32
+        || cur.relallvisible != next.av as i32
+        || (next.check_allfrozen && cur.relallfrozen != next.af as i32)
+        || (next.fx >= FIRST_NORMAL_XID && xid_precedes(cur.relfrozenxid, next.fx))
+        || (next.oldest_mxid != 0 && next.mxid_precedes)
 }
 
 /// Evaluates whether a granule DV entry's `xmax` is removable under `old_x`.

@@ -18,9 +18,7 @@ use crate::am::vm_recycle::{
     sift_tbl_vm_recycle_sweep,
 };
 use crate::cd::dir_cov_pg::{CSiftColDeltaDirHdr, sift_cddir_page_check};
-use crate::cd::fold::{
-    CSiftColDeltaGc, SiftRsColDeltaFoldGensArgs, sift_rs_col_delta_fold_gens, sift_rs_col_delta_gc,
-};
+use crate::cd::fold::{CSiftColDeltaGc, sift_rs_col_delta_fold_gens, sift_rs_col_delta_gc};
 use crate::cd::io::sift_rs_col_delta_fresh_entry;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{
@@ -45,10 +43,10 @@ use crate::host::{
     sift_tbl_vm_lease_inval_cb, sift_tbl_vm_lease_xact_cb, sift_ttl_rearm_rocompat,
     sift_xact_callback, store_open_impl,
 };
-use crate::leaf::dispatch::{VmStoreMetaInnerArgs, vm_store_meta_inner};
+use crate::leaf::dispatch::{VmStoreMetaReq, vm_store_meta_inner};
 pub use crate::leaf::vm::sweep::*;
 use crate::leaf::{
-    CSiftF2PgIo, SIFT_PART_EXT_REMOTE, SiftF2PgVmOpTryArgs, hold_pin_try, lock_op,
+    CSiftF2PgIo, F2PgVmOpReq, SIFT_PART_EXT_REMOTE, hold_pin_try, lock_op,
     sift_f2_pg_col_meta_shm_try, sift_f2_pg_my_db, sift_f2_pg_rel_info,
     sift_f2_pg_sys_rel_gone_try, sift_f2_pg_vm_op_try, tbl_extra,
 };
@@ -492,7 +490,7 @@ pub unsafe fn vmc_lock_stripe_try(
             0,
             stripe,
             0,
-            SiftF2PgVmOpTryArgs {
+            F2PgVmOpReq {
                 p0: ptr::null_mut(),
                 p1: ptr::null_mut(),
                 cp0: ptr::null(),
@@ -527,7 +525,7 @@ pub unsafe fn vmc_clear_one_try(
                 0,
                 0,
                 0,
-                SiftF2PgVmOpTryArgs {
+                F2PgVmOpReq {
                     p0: ptr::null_mut(),
                     p1: ptr::null_mut(),
                     cp0: ptr::null(),
@@ -556,7 +554,7 @@ pub unsafe fn vmc_clear_ranges_begin_try(
         0,
         0,
         0,
-        crate::leaf::VmCallU64BArgs {
+        crate::leaf::VmCallU64BReq {
             p0: ptr::null_mut(),
             p1: ptr::null_mut(),
             cp0: ptr::null(),
@@ -579,7 +577,7 @@ pub unsafe fn vmc_clear_page_cb(arg: *mut c_void, base: u64, words: *const u64) 
             0,
             0,
             0,
-            SiftF2PgVmOpTryArgs {
+            F2PgVmOpReq {
                 p0: (&raw mut c.vmbuf).cast(),
                 p1: ptr::null_mut(),
                 cp0: words.cast(),
@@ -607,7 +605,7 @@ pub(crate) unsafe fn vmc_clear_ranges_end(arg: *mut VmClearRangesCtx) {
                 0,
                 0,
                 0,
-                SiftF2PgVmOpTryArgs {
+                F2PgVmOpReq {
                     p0: (&raw mut c.vmbuf).cast(),
                     p1: ptr::null_mut(),
                     cp0: ptr::null(),
@@ -711,7 +709,7 @@ pub unsafe fn vmo_visit(
         unsafe { sift_shm_dhash_visit(&mut s.loc, (&raw const k).cast(), h, Some(cb), arg) }
     })
 }
-pub struct VmStoreTryArgs {
+pub struct VmStoreReq {
     pub rel: *mut HostRel,
     pub en: bool,
     pub cnt: bool,
@@ -723,13 +721,13 @@ pub struct VmStoreTryArgs {
     pub chk:
         extern "C" fn(u64, u64, u32, u32, u32, u64, bool, bool, u32, u32, u64, u32, u32) -> bool,
 }
-impl core::fmt::Debug for VmStoreTryArgs {
+impl core::fmt::Debug for VmStoreReq {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("VmStoreTryArgs").finish_non_exhaustive()
+        f.debug_struct("VmStoreReq").finish_non_exhaustive()
     }
 }
 pub fn vm_store_try(
-    VmStoreTryArgs {
+    VmStoreReq {
         rel,
         en,
         cnt,
@@ -739,9 +737,9 @@ pub fn vm_store_try(
         sf,
         cf,
         chk,
-    }: VmStoreTryArgs,
+    }: VmStoreReq,
 ) -> Result<(), sift_host::SiftError> {
-    vm_store_meta_inner(VmStoreMetaInnerArgs {
+    vm_store_meta_inner(VmStoreMetaReq {
         rel,
         en,
         cnt,

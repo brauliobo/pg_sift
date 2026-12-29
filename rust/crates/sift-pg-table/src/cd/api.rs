@@ -1,33 +1,31 @@
 use crate::cd::compact::{
     CSiftColDeltaBatch, CSiftColDeltaChain, CSiftColDeltaCompactPlan, CSiftColDeltaHorizon,
-    CSiftColDeltaPageSource, CSiftColDeltaRemap, SiftColDeltaCarryRs,
-    SiftRsColDeltaCompactStreamArgs, sift_col_delta_carry_begin, sift_rs_col_delta_carry_end,
-    sift_rs_col_delta_carry_feed, sift_rs_col_delta_compact_stream,
+    CSiftColDeltaPageSource, CSiftColDeltaRemap, SiftColDeltaCarryRs, sift_col_delta_carry_begin,
+    sift_rs_col_delta_carry_end, sift_rs_col_delta_carry_feed, sift_rs_col_delta_compact_stream,
 };
 use crate::cd::dir_cov::{
-    SiftRsParCdviewDecodeArgs, sift_cddir_cov_page_room, sift_rs_cddir_cov_page_append,
-    sift_rs_cddir_cov_page_widen_last, sift_rs_par_cdview_append, sift_rs_par_cdview_decode,
+    sift_cddir_cov_page_room, sift_rs_cddir_cov_page_append, sift_rs_cddir_cov_page_widen_last,
+    sift_rs_par_cdview_append, sift_rs_par_cdview_decode,
 };
 use crate::cd::dir_cov_pg::{
     CSiftCdCoverage, CSiftColDeltaDirEntry, CSiftColDeltaPageReader, CSiftColDeltaPrune,
-    CSiftExtent, SiftRsCddirReadEntriesCovArgs, sift_cddir_page_is_v2, sift_rs_cddir_read_entries,
-    sift_rs_cddir_read_entries_cov, sift_rs_col_delta_chain_extents,
+    CSiftExtent, sift_cddir_page_is_v2, sift_rs_cddir_read_entries, sift_rs_cddir_read_entries_cov,
+    sift_rs_col_delta_chain_extents,
 };
 use crate::cd::dir_io::{
-    SiftRsCddirCovPromoteEntriesArgs, SiftRsCddirReadDirChainArgs,
     sift_rs_cddir_cov_promote_entries, sift_rs_cddir_read_dir_chain,
     sift_rs_col_delta_disk_append_in_place,
 };
 use crate::cd::disk::sift_rs_cddir_cov_page_init_payload;
 use crate::cd::maint::sift_rs_cddir_chain_read_full;
 use crate::cd::xlog::{
-    CSiftColDeltaAnchor, CSiftXlCddirAppend, CSiftXlCddirNewHdr, SiftRsCddirXlogAppendArgs,
-    sift_rs_cddir_xlog_append, sift_rs_cddir_xlog_append_redo, sift_rs_col_delta_append_redo,
-    sift_rs_col_delta_sorted_gens, sift_rs_col_delta_xlog_append,
+    CSiftColDeltaAnchor, CSiftXlCddirAppend, CSiftXlCddirNewHdr, sift_rs_cddir_xlog_append,
+    sift_rs_cddir_xlog_append_redo, sift_rs_col_delta_append_redo, sift_rs_col_delta_sorted_gens,
+    sift_rs_col_delta_xlog_append,
 };
 use crate::common::rs_out;
 use crate::leaf::cd_fold::{
-    CdCovFormatPageGenArgs, cd_cddir_cov_append_prep, cd_cov_format_page_gen, cd_invariant_fail,
+    CdCovPageGenSpec, cd_cddir_cov_append_prep, cd_cov_format_page_gen, cd_invariant_fail,
     cd_page_init_seal, cd_par_cdview_attach_set, cd_par_cdview_read,
 };
 use core::ffi::{c_char, c_int, c_void};
@@ -39,33 +37,17 @@ use sift_pg_core::sys::common::CFullTransactionId;
 /* =========================================================================
  * 1. Compact, Xlog, Dir-Cov, Dir-IO direct C-ABI exports
  * ========================================================================= */
-#[derive(Debug)]
-pub struct SiftColDeltaCompactStreamArgs<'a0> {
-    pub fold_limit: u32,
-    pub plan: &'a0 mut CSiftColDeltaCompactPlan,
-}
 pub unsafe fn sift_col_delta_compact_stream(
     src: &CSiftColDeltaPageSource,
-    gens: *const u64,
-    ngens: c_int,
-    live: *const u64,
-    nlive: c_int,
+    gens: &[u64],
+    live: &[u64],
     hz: &CSiftColDeltaHorizon,
-    SiftColDeltaCompactStreamArgs { fold_limit, plan }: SiftColDeltaCompactStreamArgs<'_>,
+    fold_limit: u32,
+    plan: &mut CSiftColDeltaCompactPlan,
 ) {
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
-            sift_rs_col_delta_compact_stream(SiftRsColDeltaCompactStreamArgs {
-                src,
-                gens,
-                ngens,
-                live,
-                nlive,
-                hz,
-                fold_limit,
-                freeze: false,
-                plan,
-            })
+            sift_rs_col_delta_compact_stream(src, gens, live, hz, fold_limit, false, plan)
         });
     }
 }
@@ -78,17 +60,15 @@ pub unsafe fn sift_col_delta_freeze_plan(
 ) {
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
-            sift_rs_col_delta_compact_stream(SiftRsColDeltaCompactStreamArgs {
+            sift_rs_col_delta_compact_stream(
                 src,
-                gens: ptr::null(),
-                ngens: 0,
-                live,
-                nlive,
+                &[],
+                opt_slice(live, nlive.max(0) as usize),
                 hz,
-                fold_limit: u32::MAX,
-                freeze: true,
-                plan: &mut *plan,
-            })
+                u32::MAX,
+                true,
+                &mut *plan,
+            )
         });
     }
 }
@@ -140,41 +120,17 @@ pub unsafe extern "C" fn sift_col_delta_append_redo(r: *mut sift_abi::handles::X
         crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_col_delta_append_redo(r.cast()))
     };
 }
-#[derive(Debug)]
-pub struct SiftCddirXlogAppendArgs {
-    pub r: *mut c_void,
-    pub db: c_int,
-    pub tb: c_int,
-    pub rec: *const CSiftXlCddirAppend,
-    pub nh: *const CSiftXlCddirNewHdr,
-    pub e: *const c_void,
-    pub c: *const c_void,
-    pub nc: u32,
-}
 pub unsafe fn sift_cddir_xlog_append(
-    SiftCddirXlogAppendArgs {
-        r,
-        db,
-        tb,
-        rec,
-        nh,
-        e,
-        c,
-        nc,
-    }: SiftCddirXlogAppendArgs,
+    r: *mut c_void,
+    bufs: (c_int, c_int),
+    rec: *const CSiftXlCddirAppend,
+    nh: *const CSiftXlCddirNewHdr,
+    e: *const c_void,
+    cov_slice: (*const c_void, u32),
 ) {
     unsafe {
         crate::common::tbl_pg_void(r.cast(), || {
-            sift_rs_cddir_xlog_append(SiftRsCddirXlogAppendArgs {
-                rel: r.cast(),
-                dbuf: db,
-                tbuf: tb,
-                rec,
-                newhdr: nh,
-                ents: e,
-                cov: c,
-                ncov: nc,
-            })
+            sift_rs_cddir_xlog_append(r.cast(), bufs, rec, nh, e, cov_slice)
         })
     };
 }
@@ -224,17 +180,7 @@ pub unsafe fn sift_cddir_read_entries_cov(
 ) -> *const c_char {
     unsafe {
         rs_out(ptr::null_mut(), ptr::null(), |why, eb| {
-            sift_rs_cddir_read_entries_cov(SiftRsCddirReadEntriesCovArgs {
-                ent: e,
-                n,
-                cov: c,
-                ncov: nc,
-                reader: r,
-                prune: p,
-                out: o,
-                why_out: why,
-                err: eb,
-            })
+            sift_rs_cddir_read_entries_cov((e, n), (c, nc), r, p, o, why, eb)
         })
     }
 }
@@ -248,42 +194,26 @@ pub unsafe extern "C" fn sift_col_delta_chain_extents(
         })
     }
 }
-#[derive(Debug)]
-pub struct SiftCddirCovPromoteEntriesArgs<'a0, 'a1, 'a2> {
-    pub h: u32,
-    pub n: c_int,
-    pub r: &'a0 CSiftColDeltaPageReader,
-    pub e: *mut CSiftColDeltaDirEntry,
-    pub c: &'a1 mut *mut CSiftCdCoverage,
-    pub nc: &'a2 mut u32,
-    pub lo: *mut CFullTransactionId,
-    pub hi: *mut CFullTransactionId,
-}
 pub unsafe fn sift_cddir_cov_promote_entries(
-    SiftCddirCovPromoteEntriesArgs {
-        h,
-        n,
-        r,
-        e,
-        c,
-        nc,
-        lo,
-        hi,
-    }: SiftCddirCovPromoteEntriesArgs<'_, '_, '_>,
+    h: u32,
+    n: c_int,
+    r: &CSiftColDeltaPageReader,
+    e: *mut CSiftColDeltaDirEntry,
+    cov_out: (&mut *mut CSiftCdCoverage, &mut u32),
+    xid_bounds: (*mut CFullTransactionId, *mut CFullTransactionId),
 ) -> *const c_char {
     unsafe {
-        crate::common::tbl_pg_out(ptr::null_mut(), ptr::null(), |why| {
-            sift_rs_cddir_cov_promote_entries(SiftRsCddirCovPromoteEntriesArgs {
-                head: h,
+        crate::common::tbl_pg_val(ptr::null_mut(), || {
+            let (cov, ncov, why) = sift_rs_cddir_cov_promote_entries(
+                h,
                 n,
-                reader: r,
-                entries: e,
-                cov_out: c,
-                ncov_out: nc,
-                min_xid: lo.cast::<u64>(),
-                max_xid: hi.cast::<u64>(),
-                why_out: why,
-            })
+                r,
+                e,
+                (xid_bounds.0.cast::<u64>(), xid_bounds.1.cast::<u64>()),
+            )?;
+            *cov_out.0 = cov;
+            *cov_out.1 = ncov;
+            Ok(why)
         })
     }
 }
@@ -295,24 +225,14 @@ pub unsafe extern "C" fn sift_cddir_chain_entries(
     nd: *mut c_int,
 ) -> *const c_char {
     unsafe {
-        rs_out(ptr::null_mut(), ptr::null(), |why, eb| {
-            crate::guard::run_ffi(eb, || {
-                sift_rs_cddir_read_dir_chain(
-                    a,
-                    r,
-                    0,
-                    db,
-                    nd,
-                    true,
-                    SiftRsCddirReadDirChainArgs::new(
-                        e,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        why,
-                    ),
-                )
-            })
+        crate::common::tbl_pg_val(ptr::null_mut(), || {
+            let res = sift_rs_cddir_read_dir_chain(a, r, 0, true, false)?;
+            *db = res.dir_blks;
+            *nd = res.ndir;
+            if res.why.is_null() && !e.is_null() {
+                *e = res.entries;
+            }
+            Ok(res.why)
         })
     }
 }
@@ -327,18 +247,19 @@ pub unsafe extern "C" fn sift_cddir_chain_entries_cov(
     nd: *mut c_int,
 ) -> *const c_char {
     unsafe {
-        rs_out(ptr::null_mut(), ptr::null(), |why, eb| {
-            crate::guard::run_ffi(eb, || {
-                sift_rs_cddir_read_dir_chain(
-                    a,
-                    r,
-                    0,
-                    db,
-                    nd,
-                    true,
-                    SiftRsCddirReadDirChainArgs::new(e, c, nc, comp, why),
-                )
-            })
+        crate::common::tbl_pg_val(ptr::null_mut(), || {
+            let res = sift_rs_cddir_read_dir_chain(a, r, 0, true, !c.is_null())?;
+            *db = res.dir_blks;
+            *nd = res.ndir;
+            if !c.is_null() {
+                *c = res.cov;
+                *nc = res.ncov;
+                *comp = res.cov_complete;
+            }
+            if res.why.is_null() && !e.is_null() {
+                *e = res.entries;
+            }
+            Ok(res.why)
         })
     }
 }
@@ -380,33 +301,32 @@ pub unsafe fn sift_cddir_cov_page_init(
         cd_page_init_seal(page, 0, 0, true);
     }
 }
-#[derive(Debug)]
-pub struct SiftCddirCovPageAppendArgs {
-    pub page: *mut c_char,
-    pub ents: *const CSiftColDeltaDirEntry,
-    pub n: c_int,
-    pub cov: *const CSiftCdCoverage,
-    pub ncov: u32,
-    pub ep: u32,
-    pub lo: CFullTransactionId,
-    pub hi: CFullTransactionId,
-}
 pub unsafe fn sift_cddir_cov_page_append(
-    SiftCddirCovPageAppendArgs {
-        page,
-        ents,
-        n,
-        cov,
-        ncov,
-        ep,
-        lo,
-        hi,
-    }: SiftCddirCovPageAppendArgs,
+    page: *mut c_char,
+    ents: &[CSiftColDeltaDirEntry],
+    cov: &[CSiftCdCoverage],
+    ep: u32,
+    xids: (CFullTransactionId, CFullTransactionId),
 ) {
+    let (lo, hi) = xids;
     unsafe {
         let _ = sift_cddir_cov_page_room;
-        cd_cddir_cov_append_prep(page, ents, n, ncov, ep);
-        if !sift_rs_cddir_cov_page_append(page, ents, n, cov, ncov, lo.value, hi.value) {
+        cd_cddir_cov_append_prep(
+            page,
+            ents.as_ptr(),
+            ents.len() as c_int,
+            cov.len() as u32,
+            ep,
+        );
+        if !sift_rs_cddir_cov_page_append(
+            page,
+            ents.as_ptr(),
+            ents.len() as c_int,
+            cov.as_ptr(),
+            cov.len() as u32,
+            lo.value,
+            hi.value,
+        ) {
             cd_invariant_fail(c"CDDIR v2 append overflowed page".as_ptr());
         }
         cd_page_init_seal(page, 0, 0, true);
@@ -444,26 +364,25 @@ pub unsafe fn sift_par_cdview_attach(base: *const u8, off: u32, tv: *mut c_void)
     if base.is_null() {
         return;
     }
-    let (mut e, mut c, mut ne, mut nc) = (ptr::null(), ptr::null(), 0, 0);
-    let (mut mg, mut comp) = (0, false);
     unsafe {
-        if !sift_rs_par_cdview_decode(SiftRsParCdviewDecodeArgs {
-            base: base.cast(),
-            off,
-            entries_out: &mut e,
-            nentries_out: &mut ne,
-            cov_out: &mut c,
-            ncov_out: &mut nc,
-            cov_complete_out: &mut comp,
-            magic_out: &mut mg,
-        }) {
-            cd_invariant_fail(c"parallel CDDIR view has invalid magic".as_ptr());
+        match sift_rs_par_cdview_decode(base.cast(), off) {
+            Err(_) => cd_invariant_fail(c"parallel CDDIR view has invalid magic".as_ptr()),
+            Ok(Some(v)) => {
+                cd_par_cdview_attach_set(
+                    tv.cast(),
+                    v.entries,
+                    v.nentries,
+                    v.cov,
+                    v.ncov,
+                    v.cov_complete,
+                );
+            }
+            Ok(None) => {}
         }
-        cd_par_cdview_attach_set(tv.cast(), e, ne, c, nc, comp);
     }
 }
 #[derive(Debug)]
-pub struct SiftCddirCovFormatPageGenArgs {
+pub struct CddirCovPageGenSpec {
     pub rel: *mut sift_abi::HostRel,
     pub blk: u32,
     pub gen_id: u64,
@@ -479,7 +398,7 @@ pub struct SiftCddirCovFormatPageGenArgs {
     pub hi: CFullTransactionId,
 }
 pub unsafe fn sift_cddir_cov_format_page_gen(
-    SiftCddirCovFormatPageGenArgs {
+    CddirCovPageGenSpec {
         rel,
         blk,
         gen_id,
@@ -493,10 +412,10 @@ pub unsafe fn sift_cddir_cov_format_page_gen(
         nc,
         lo,
         hi,
-    }: SiftCddirCovFormatPageGenArgs,
+    }: CddirCovPageGenSpec,
 ) {
     unsafe {
-        cd_cov_format_page_gen(CdCovFormatPageGenArgs {
+        cd_cov_format_page_gen(CdCovPageGenSpec {
             rel,
             blk,
             gen_id,

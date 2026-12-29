@@ -178,29 +178,15 @@ pub type CdpCollectTryFn = unsafe fn(
     h: *const SiftColDeltaEntryHdr,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-#[derive(Debug)]
-pub struct SiftRsCdpVisitPageArgs<'a0> {
-    pub pg: *const c_char,
-    pub rev: bool,
-    pub t: *mut CSiftColDeltaTarget,
-    pub ops: *const c_void,
-    pub col: *mut CSiftColDeltaCollector,
-    pub vis_try: CdpVisTryFn,
-    pub collect_try: CdpCollectTryFn,
-    pub stats_out: &'a0 mut CVisitPageStats,
-}
 pub unsafe fn sift_rs_cdp_visit_page(
-    SiftRsCdpVisitPageArgs {
-        pg,
-        rev,
-        t,
-        ops,
-        col,
-        vis_try,
-        collect_try,
-        stats_out,
-    }: SiftRsCdpVisitPageArgs<'_>,
-) -> Result<(), sift_host::SiftError> {
+    pg: *const c_char,
+    rev: bool,
+    t: *mut CSiftColDeltaTarget,
+    ops: *const c_void,
+    col: *mut CSiftColDeltaCollector,
+    vis_try: CdpVisTryFn,
+    collect_try: CdpCollectTryFn,
+) -> Result<CVisitPageStats, sift_host::SiftError> {
     unsafe {
         let (page_bytes, mut it) = init_page_recs(pg, col.is_null());
         if !col.is_null() {
@@ -252,44 +238,15 @@ pub unsafe fn sift_rs_cdp_visit_page(
                 };
             }
         }
-        *stats_out = stats;
+        Ok(stats)
     }
-    Ok(())
-}
-#[derive(Debug)]
-pub struct SiftRsDecodeHeadMaskPageArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub page: *const c_char,
-    pub is_dir: bool,
-    pub used_out: &'a0 mut u32,
-    pub magic_out: &'a1 mut u32,
-    pub ver_out: &'a2 mut u16,
-    pub flags_out: &'a3 mut u16,
-    pub count_out: &'a4 mut u32,
-    pub mask_out: &'a5 mut u32,
 }
 pub unsafe fn sift_rs_decode_head_mask_page(
-    SiftRsDecodeHeadMaskPageArgs {
-        page,
-        is_dir,
-        used_out,
-        magic_out,
-        ver_out,
-        flags_out,
-        count_out,
-        mask_out,
-    }: SiftRsDecodeHeadMaskPageArgs<'_, '_, '_, '_, '_, '_>,
-) {
-    unsafe {
-        let buf = opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ);
-        if let Some(f) = page::decode_head_mask_page(buf, is_dir) {
-            *used_out = f.used;
-            *magic_out = f.magic;
-            *ver_out = f.version;
-            *flags_out = f.flags;
-            *count_out = f.count;
-            *mask_out = f.chain_mask;
-        }
-    }
+    page: *const c_char,
+    is_dir: bool,
+) -> Option<page::HeadMaskPageFields> {
+    let buf = unsafe { opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ) };
+    page::decode_head_mask_page(buf, is_dir)
 }
 pub unsafe fn sift_rs_decode_head_page_stamp(
     page: *const c_char,
@@ -324,9 +281,9 @@ pub unsafe fn sift_rs_decode_cd_page_prev_xids(
     }
 }
 pub use page::time_col_flags_for_att as sift_rs_time_col_flags_for_att;
-pub use page::{PointTailCacheHitArgs, point_tail_cache_hit as sift_rs_point_tail_cache_hit};
+pub use page::{PointTailKey, point_tail_cache_hit as sift_rs_point_tail_cache_hit};
 #[derive(Debug)]
-pub struct SiftRsCdiAdmitPlanArgs {
+pub struct CdiAdmitPlanInput {
     pub live_attrs: c_int,
     pub row_in_part: bool,
     pub after_update_triggers: bool,
@@ -341,7 +298,7 @@ pub struct SiftRsCdiAdmitPlanArgs {
     pub page_room: u64,
 }
 pub unsafe fn sift_rs_cdi_admit_plan(
-    SiftRsCdiAdmitPlanArgs {
+    CdiAdmitPlanInput {
         live_attrs,
         row_in_part,
         after_update_triggers,
@@ -354,7 +311,7 @@ pub unsafe fn sift_rs_cdi_admit_plan(
         stg,
         part_id,
         page_room,
-    }: SiftRsCdiAdmitPlanArgs,
+    }: CdiAdmitPlanInput,
 ) -> c_int {
     use crate::host::sift_col_delta_stage_part_bytes;
     use crate::host::{sift_col_delta_admit, sift_col_delta_payload_bytes};

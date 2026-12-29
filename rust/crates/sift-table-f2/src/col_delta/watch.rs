@@ -75,40 +75,22 @@ pub fn watch_same_page_bytes(held: &WatchHeadSeenRaw, now: &[u8]) -> bool {
     crc32c(slice) == held.sum
 }
 
-#[derive(Debug)]
-pub struct WatchMatchesFieldsArgs {
-    pub w_npages: i32,
-    pub w_manifest_blk: u32,
-    pub w_manifest_gen: u64,
-    pub w_tail_blk: u32,
-    pub w_delta_head_blkno: u32,
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct WatchFields {
+    pub npages: i32,
     pub manifest_blk: u32,
     pub manifest_gen: u64,
     pub tail_blk: u32,
     pub delta_head_blkno: u32,
-    pub npages: i32,
 }
 /// Checks whether a watch tuple matches the current manifest/tail/anchor tuple.
 #[inline]
-pub const fn watch_matches_fields(
-    WatchMatchesFieldsArgs {
-        w_npages,
-        w_manifest_blk,
-        w_manifest_gen,
-        w_tail_blk,
-        w_delta_head_blkno,
-        manifest_blk,
-        manifest_gen,
-        tail_blk,
-        delta_head_blkno,
-        npages,
-    }: WatchMatchesFieldsArgs,
-) -> bool {
-    w_npages == npages
-        && w_manifest_blk == manifest_blk
-        && w_manifest_gen == manifest_gen
-        && w_tail_blk == tail_blk
-        && w_delta_head_blkno == delta_head_blkno
+pub const fn watch_matches_fields(watched: WatchFields, current: WatchFields) -> bool {
+    watched.npages == current.npages
+        && watched.manifest_blk == current.manifest_blk
+        && watched.manifest_gen == current.manifest_gen
+        && watched.tail_blk == current.tail_blk
+        && watched.delta_head_blkno == current.delta_head_blkno
 }
 
 /// Decision for visiting a single directory entry during `sift_col_delta_watch_read`.
@@ -127,50 +109,36 @@ pub enum WatchEntryAction {
     Mismatch,
 }
 
-#[derive(Debug)]
-pub struct WatchDecideEntryArgs {
-    pub i: i32,
-    pub watch_npages: i32,
-    pub watch_blk: u32,
-    pub anchor_npages: i32,
-    pub entry_blkno: u32,
-    pub entry_part_gen: u64,
-    pub entry_attnum_bloom: u64,
-    pub entry_wanted: bool,
-    pub prune_present: bool,
-    pub prune_part_gen: u64,
-    pub prev_blk: u32,
+#[derive(Copy, Clone, Debug)]
+pub struct WatchEntryMeta {
+    pub blkno: u32,
+    pub part_gen: u64,
+    pub attnum_bloom: u64,
+    pub wanted: bool,
 }
 /// Computes the exact action for directory entry `i` during an incremental watch walk
 /// (`watch_walk_entry` in `pg_bridge.c`).
 pub const fn watch_decide_entry(
-    WatchDecideEntryArgs {
-        i,
-        watch_npages,
-        watch_blk,
-        anchor_npages,
-        entry_blkno,
-        entry_part_gen,
-        entry_attnum_bloom,
-        entry_wanted,
-        prune_present,
-        prune_part_gen,
-        prev_blk,
-    }: WatchDecideEntryArgs,
+    i: i32,
+    watch_head: (i32, u32),
+    anchor_npages: i32,
+    entry: WatchEntryMeta,
+    prune_part_gen: Option<u64>,
+    prev_blk: u32,
 ) -> WatchEntryAction {
+    let (watch_npages, watch_blk) = watch_head;
     if i < watch_npages {
-        if entry_blkno == watch_blk {
+        if entry.blkno == watch_blk {
             WatchEntryAction::ReadHead
         } else {
             WatchEntryAction::Mismatch
         }
-    } else if i < anchor_npages - 1 && !entry_wanted {
-        let add = if prune_present
-            && (prune_part_gen == 0 || entry_part_gen == 0 || entry_part_gen == prune_part_gen)
-        {
-            entry_attnum_bloom
-        } else {
-            0
+    } else if i < anchor_npages - 1 && !entry.wanted {
+        let add = match prune_part_gen {
+            Some(pg) if pg == 0 || entry.part_gen == 0 || entry.part_gen == pg => {
+                entry.attnum_bloom
+            }
+            _ => 0,
         };
         WatchEntryAction::Skip {
             add_skipped_bloom: add,

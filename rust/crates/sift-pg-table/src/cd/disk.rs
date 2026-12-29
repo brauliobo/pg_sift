@@ -2,8 +2,7 @@ use crate::cd::compact::CSiftColDeltaBatch;
 use crate::cd::dir_cov::CSiftColDeltaDirEntry;
 use crate::cd::dir_cov_pg::CSiftCdCoverage;
 use crate::cd::dir_io::{
-    SiftRsCddirCovChunkTakeArgs, sift_rs_cddir_cov_batches_extract, sift_rs_cddir_cov_chunk_take,
-    sift_rs_cddir_parts_summary,
+    sift_rs_cddir_cov_batches_extract, sift_rs_cddir_cov_chunk_take, sift_rs_cddir_parts_summary,
 };
 use crate::cd::point::sift_rs_col_delta_index_pages;
 pub use crate::cd::xlog::{CSiftXlCddirAppend, CSiftXlCddirNewHdr};
@@ -322,29 +321,13 @@ impl DiskDirHost for PgDiskDirHost {
         rem: usize,
         first_ord: u32,
     ) -> Result<usize, SiftError> {
-        let mut cov = ptr::null_mut();
-        let mut ncov = 0u32;
-        let mut tk: c_int = 1;
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
+        let (cov, _ncov, tk) = unsafe {
             let (blks, parts) = (self.blks.add(at), self.parts.add(at));
-            let s = sift_rs_cddir_cov_chunk_take(SiftRsCddirCovChunkTakeArgs {
-                rel: self.rel,
-                blks,
-                parts,
-                n: rem as i32,
-                first_ord,
-                cov_out: &mut cov,
-                ncov_out: &mut ncov,
-                take_out: &mut tk,
-                err: &mut eb,
-            });
-            if !cov.is_null() {
-                host_free(cov);
-            }
-            s
+            sift_rs_cddir_cov_chunk_take(self.rel, blks, parts, rem as i32, first_ord)?
         };
-        self.check(st, &eb)?;
+        if !cov.is_null() {
+            unsafe { host_free(cov) };
+        }
         Ok(tk.max(1) as usize)
     }
     fn alloc_meta_page(&mut self) -> Result<u32, SiftError> {
@@ -448,7 +431,7 @@ impl DiskDirHost for PgDiskDirHost {
     }
 }
 #[derive(Debug)]
-pub struct SiftRsDiskDirAddArgs<'a0, 'a1> {
+pub struct DiskDirAddReq<'a0, 'a1> {
     pub ctx: *mut c_void,
     pub rel: *mut HostRel,
     pub op_fn: DiskOpFn,
@@ -464,7 +447,7 @@ pub struct SiftRsDiskDirAddArgs<'a0, 'a1> {
     pub head_out: &'a1 mut u32,
 }
 pub unsafe fn sift_rs_disk_dir_add(
-    SiftRsDiskDirAddArgs {
+    DiskDirAddReq {
         ctx,
         rel,
         op_fn,
@@ -478,7 +461,7 @@ pub unsafe fn sift_rs_disk_dir_add(
         has_capture,
         tail_blk,
         head_out,
-    }: SiftRsDiskDirAddArgs<'_, '_>,
+    }: DiskDirAddReq<'_, '_>,
 ) -> Result<(), SiftError> {
     let count = n.max(0) as usize;
     let (blk_slice, part_slice, allocs) =

@@ -7,7 +7,7 @@ use crate::f2::api_dml_scan::{
 use crate::f2::api_slot_vac::{
     sift_tbl_f2_fetch_filter_page, sift_tbl_f2_index_fetch_begin_rs, sift_tbl_f2_index_fetch_end,
 };
-use crate::f2::vm::{CVmOrphanSeen, SiftTblVmVacuumOptsArgs, sift_tbl_vm_vacuum_opts};
+use crate::f2::vm::{CVmOrphanSeen, VmVacuumOpts, sift_tbl_vm_vacuum_opts};
 use crate::host::{
     collect_range_inner, pg_mcxt_delete, pg_mcxt_reset, sift_f2_gbuf_unref,
     sift_f2_locate_published_if, sift_f2_par_plan_stream, sift_f2_scan_morsel,
@@ -303,18 +303,20 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
                 let stats = oio.p2.cast::<*mut c_void>();
                 let fx = CFullTransactionId { value: oldest };
                 let seen: CVmOrphanSeen = CVmOrphanSeen::default();
-                let complete = sift_tbl_vm_vacuum_opts(SiftTblVmVacuumOptsArgs {
+                let complete = sift_tbl_vm_vacuum_opts(
                     rel,
-                    oldest: fx,
-                    freeze: fx,
-                    indexes: indexes.cast(),
-                    nindexes,
-                    stats: stats.cast(),
-                    bstrategy: ptr::null_mut(),
-                    already_swept: false,
-                    seen,
-                    skip_indexes: false,
-                });
+                    VmVacuumOpts {
+                        oldest: fx,
+                        freeze: fx,
+                        indexes: indexes.cast(),
+                        nindexes,
+                        stats: stats.cast(),
+                        bstrategy: ptr::null_mut(),
+                        already_swept: false,
+                        seen,
+                        skip_indexes: false,
+                    },
+                );
                 let mut removed = 0i64;
                 for &st in sift_pg_base::guard::opt_slice(stats, nindexes.max(0) as usize) {
                     if !st.is_null() {

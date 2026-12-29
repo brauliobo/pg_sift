@@ -3,9 +3,9 @@ use crate::cd::dir_cov_pg::{
     CSiftColDeltaDirEntry as DirEntry, CSiftColDeltaPageReader, CSiftColDeltaPrune,
     sift_cddir_entry_of_page, sift_cddir_entry_wanted, sift_cddir_page_span,
 };
-use crate::cd::dir_io::{SiftRsCddirReadDirChainArgs, sift_rs_cddir_read_dir_chain};
+use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
 use crate::col_delta_abi::{CSiftColDeltaHeadSeen, CSiftColDeltaWatch};
-use crate::common::{host_call, host_err, sift_col_delta_check_link, sift_col_delta_page_check};
+use crate::common::{host_call, sift_col_delta_check_link, sift_col_delta_page_check};
 use crate::host_helpers::{host_alloc, host_free};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -18,8 +18,7 @@ use sift_table_f2::col_delta::watch_exec::{
     run_watch_read,
 };
 use sift_table_f2::col_delta::{
-    WatchHeadSeenRaw, WatchMatchesFieldsArgs, watch_compute_head_seen, watch_matches_fields,
-    watch_page_used,
+    WatchFields, WatchHeadSeenRaw, watch_compute_head_seen, watch_matches_fields, watch_page_used,
 };
 /// C-ABI layout matching `SiftColDeltaWatchRead` (`src/table/f2/col_delta/ffi.h`).
 #[repr(C)]
@@ -77,18 +76,22 @@ pub unsafe fn sift_rs_col_delta_watch_matches_fields(
     let Some(watch) = (unsafe { w.as_ref() }) else {
         return false;
     };
-    watch_matches_fields(WatchMatchesFieldsArgs {
-        w_npages: watch.npages,
-        w_manifest_blk: watch.manifest_blk,
-        w_manifest_gen: watch.manifest_gen,
-        w_tail_blk: watch.tail_blk,
-        w_delta_head_blkno: watch.delta_head_blkno,
-        manifest_blk,
-        manifest_gen,
-        tail_blk,
-        delta_head_blkno,
-        npages,
-    })
+    watch_matches_fields(
+        WatchFields {
+            npages: watch.npages,
+            manifest_blk: watch.manifest_blk,
+            manifest_gen: watch.manifest_gen,
+            tail_blk: watch.tail_blk,
+            delta_head_blkno: watch.delta_head_blkno,
+        },
+        WatchFields {
+            npages,
+            manifest_blk,
+            manifest_gen,
+            tail_blk,
+            delta_head_blkno,
+        },
+    )
 }
 pub unsafe fn sift_col_delta_watch_cover(
     w: *mut CSiftColDeltaWatch,
@@ -228,39 +231,12 @@ impl WatchReadHost for PgWatchReadHost {
         &mut self,
         start: i32,
     ) -> Result<Option<Vec<WatchDirEntry>>, SiftError> {
-        let mut dir_blks = ptr::null_mut();
-        let mut ndir: c_int = 0;
-        let mut ents = ptr::null_mut();
-        let mut why = ptr::null();
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
-            crate::guard::run_ffi(&mut eb, || {
-                sift_rs_cddir_read_dir_chain(
-                    self.anchor,
-                    self.reader,
-                    0,
-                    &mut dir_blks,
-                    &mut ndir,
-                    true,
-                    SiftRsCddirReadDirChainArgs {
-                        entries_out: &mut ents,
-                        cov_out: ptr::null_mut(),
-                        ncov_out: ptr::null_mut(),
-                        cov_complete_out: ptr::null_mut(),
-                        why_out: &mut why,
-                    },
-                )
-            })
-        };
-        if !dir_blks.is_null() {
-            unsafe { host_free(dir_blks) };
+        let res =
+            unsafe { sift_rs_cddir_read_dir_chain(self.anchor, self.reader, 0, true, false)? };
+        if !res.dir_blks.is_null() {
+            unsafe { host_free(res.dir_blks) };
         }
-        if st != SiftStatus::Ok {
-            if !ents.is_null() {
-                unsafe { host_free(ents) };
-            }
-            return Err(host_err(st, &eb));
-        }
+        let (ents, why) = (res.entries, res.why);
         if !why.is_null() || ents.is_null() {
             if !ents.is_null() {
                 unsafe { host_free(ents) };
@@ -286,7 +262,7 @@ impl WatchReadHost for PgWatchReadHost {
     }
 }
 #[derive(Debug)]
-pub struct SiftRsWatchReadRunArgs {
+pub struct WatchReadRunReq {
     pub manifest_blk: u32,
     pub manifest_gen: u64,
     pub tail_blk: u32,
@@ -303,7 +279,7 @@ pub struct SiftRsWatchReadRunArgs {
     pub ok_out: *mut bool,
 }
 pub unsafe fn sift_rs_watch_read_run(
-    SiftRsWatchReadRunArgs {
+    WatchReadRunReq {
         manifest_blk,
         manifest_gen,
         tail_blk,
@@ -318,7 +294,7 @@ pub unsafe fn sift_rs_watch_read_run(
         visit_arg,
         r,
         ok_out,
-    }: SiftRsWatchReadRunArgs,
+    }: WatchReadRunReq,
 ) -> Result<(), SiftError> {
     unsafe {
         let (anc, watch_ref, read_out, prune_part_gen, cached_opt) = {

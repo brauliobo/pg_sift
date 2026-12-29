@@ -5,14 +5,13 @@ use crate::am::relation_access::{
 };
 use crate::am::tramps::{sift_col_is_index, sift_col_options_row_key};
 use crate::leaves::access;
-use crate::pg_rs_call_out;
 use crate::scope::decl::{
-    SiftRsScopePathIndexArgs, SiftScopeLegC, sift_rs_scope_legs_find, sift_rs_scope_path_index,
-    sift_rs_scope_resolve, sift_rs_scope_stamp_key, sift_rs_scope_stamp_key_of,
+    SiftScopeLegC, sift_rs_scope_legs_find, sift_rs_scope_path_index, sift_rs_scope_resolve,
+    sift_rs_scope_stamp_key, sift_rs_scope_stamp_key_of,
 };
 use crate::scope::journal::{
-    SiftConnKeysC, SiftConnStampC, SiftRsScopeChangedArgs, sift_rs_scope_changed,
-    sift_rs_scope_has_journal, sift_rs_scope_start, sift_rs_scope_take, sift_rs_scope_vouch,
+    SiftConnKeysC, SiftConnStampC, sift_rs_scope_changed, sift_rs_scope_has_journal,
+    sift_rs_scope_start, sift_rs_scope_take, sift_rs_scope_vouch,
 };
 use crate::scope::make::{sift_rs_scope_journal_drop_unused, sift_rs_scope_journals_validate};
 use crate::scope::stale::{
@@ -70,16 +69,12 @@ pub unsafe extern "C" fn sift_scope_relation_index(
 ) -> u32 {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, 0, |out| {
-            sift_rs_scope_path_index(SiftRsScopePathIndexArgs {
-                heap,
-                index,
-                spec: s.cast(),
-                path: 0,
-                rel_out: rel,
-                a_out: member,
-                b_out: scope_key,
-                bt_out: out,
-            })
+            let (r, a, b, bt) = sift_rs_scope_path_index(heap, index, s.cast(), 0)?;
+            *rel = r;
+            *member = a;
+            *scope_key = b;
+            *out = bt;
+            Ok(())
         })
     }
 }
@@ -95,16 +90,12 @@ pub unsafe extern "C" fn sift_scope_hop_index(
 ) -> u32 {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, 0, |out| {
-            sift_rs_scope_path_index(SiftRsScopePathIndexArgs {
-                heap,
-                index,
-                spec: s.cast(),
-                path: hop,
-                rel_out: rel,
-                a_out: a,
-                b_out: b,
-                bt_out: out,
-            })
+            let (r, ra, rb, bt) = sift_rs_scope_path_index(heap, index, s.cast(), hop)?;
+            *rel = r;
+            *a = ra;
+            *b = rb;
+            *out = bt;
+            Ok(())
         })
     }
 }
@@ -182,18 +173,11 @@ pub unsafe extern "C" fn sift_scope_changed(
 ) -> c_int {
     unsafe {
         pg_result_out(index, SIFT_CONN_NO_JOURNAL, |out| {
-            sift_rs_scope_changed(SiftRsScopeChangedArgs {
-                index,
-                scope,
-                stamp,
-                snap,
-                cap,
-                keys,
-                nkeys,
-                km: km.cast(),
-                out: out_keys,
-                why_out: out,
-            })
+            let (k, why) =
+                sift_rs_scope_changed(index, scope, stamp, snap, cap, (keys, nkeys), km.cast())?;
+            *out_keys = k;
+            *out = why;
+            Ok(())
         })
     }
 }
@@ -270,8 +254,9 @@ pub unsafe fn sift_scope_journal_index(r: *mut c_void, m: i16, k: i16, bt: u32) 
 }
 pub unsafe fn sift_scope_hop_journal(r: *mut c_void, h: c_int, a: i16, b: i16, bt: u32) -> u32 {
     unsafe {
-        pg_rs_call_out(r.cast(), 0, |o, eb| {
-            crate::scope::make::sift_rs_scope_hop_journal(r.cast(), h, a, b, bt, o, eb)
+        sift_pg_base::pg::frame::pg_result_out(r.cast(), 0, |o| {
+            *o = crate::scope::make::sift_rs_scope_hop_journal(r.cast(), h, a, b, bt)?;
+            Ok(())
         })
     }
 }

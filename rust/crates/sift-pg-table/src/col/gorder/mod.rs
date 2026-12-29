@@ -7,8 +7,8 @@ use crate::col::dict::SiftCDictC;
 use crate::col::dict_order::sift_cdict_str;
 use crate::col::dict_ser::{pack_u32_bits, perm_bits};
 use crate::col::gorder::chunks::{
-    CompactSmallerArgs, OrdEnt, SIFT_CGORD_POS_MAX_GAP, compact_smaller, cpoint_tid_code,
-    encode_plain_chunk, pad8, pos_smaller, seek_upgrade,
+    OrdEnt, SIFT_CGORD_POS_MAX_GAP, compact_smaller, cpoint_tid_code, encode_plain_chunk, pad8,
+    pos_smaller, seek_upgrade,
 };
 use crate::col::gorder::meta::{
     SIFT_CGORD_L_COMPACT, SIFT_CGORD_L_WHOLE, sift_cgord_ends, sift_cgord_rows,
@@ -118,7 +118,7 @@ fn entry_positions(plain: &SiftCGOrdPlainC, ent: &[OrdEnt]) -> Vec<i64> {
         pv
     }
 }
-struct BuildBlockArgs<'a0> {
+struct BlockBuildSource {
     ent: Option<Vec<OrdEnt>>,
     src: *mut u8,
     read_fn: Option<SiftEntSrcReadFn>,
@@ -127,17 +127,18 @@ struct BuildBlockArgs<'a0> {
     gcol: c_int,
     grouped: bool,
     dense: bool,
-    out: *mut SiftBlobC,
+}
+struct BlockBuildMeta<'a> {
     collid: u32,
-    strs: Option<&'a0 [u8]>,
+    strs: Option<&'a [u8]>,
     strver: u32,
     head: u32,
     vtotal: u32,
     layout: c_int,
     plain: *const SiftCGOrdPlainC,
 }
-unsafe fn build_block(
-    BuildBlockArgs {
+unsafe fn build_block(source: BlockBuildSource, meta: BlockBuildMeta<'_>, out: *mut SiftBlobC) {
+    let BlockBuildSource {
         mut ent,
         src,
         read_fn,
@@ -146,7 +147,8 @@ unsafe fn build_block(
         gcol,
         grouped,
         dense,
-        out,
+    } = source;
+    let BlockBuildMeta {
         collid,
         strs,
         strver,
@@ -154,8 +156,7 @@ unsafe fn build_block(
         vtotal,
         layout,
         plain,
-    }: BuildBlockArgs<'_>,
-) {
+    } = meta;
     unsafe {
         if out.is_null() {
             return;
@@ -278,16 +279,15 @@ unsafe fn build_block(
             let mut cmp = false;
             if want_compact {
                 let eslice = ent.as_ref().map(|v| &v[at as usize..at as usize + m]);
-                cmp = compact_smaller(CompactSmallerArgs {
-                    body: &mut cb,
-                    d: &mut dir[c as usize],
-                    e: eslice,
-                    kv: &kv[..m],
-                    av: &av[..m],
-                    dense,
-                    force: layout == SIFT_CGORD_L_COMPACT,
+                cmp = compact_smaller(
+                    &mut cb,
+                    &mut dir[c as usize],
+                    eslice,
+                    &kv[..m],
+                    &av[..m],
+                    (dense, layout == SIFT_CGORD_L_COMPACT),
                     pol,
-                });
+                );
             } else {
                 encode_plain_chunk(
                     &mut cb,
@@ -502,24 +502,28 @@ pub unsafe fn sift_rs_cgord_build(
         SIFT_CGORD_L_WHOLE
     };
     unsafe {
-        build_block(BuildBlockArgs {
-            ent,
-            src,
-            read_fn: Some(read_fn),
-            nvals,
-            nnull,
-            gcol: 0,
-            grouped: false,
-            dense,
+        build_block(
+            BlockBuildSource {
+                ent,
+                src,
+                read_fn: Some(read_fn),
+                nvals,
+                nnull,
+                gcol: 0,
+                grouped: false,
+                dense,
+            },
+            BlockBuildMeta {
+                collid: 0,
+                strs: None,
+                strver: 0,
+                head,
+                vtotal,
+                layout: eff_layout,
+                plain: ptr::null(),
+            },
             out,
-            collid: 0,
-            strs: None,
-            strver: 0,
-            head,
-            vtotal,
-            layout: eff_layout,
-            plain: ptr::null(),
-        });
+        );
     }
 }
 #[derive(Debug)]
@@ -589,24 +593,28 @@ pub unsafe fn sift_cgord_build_grouped(
         } else {
             SIFT_CGORD_L_WHOLE
         };
-        build_block(BuildBlockArgs {
-            ent: Some(ent),
-            src: ptr::null_mut(),
-            read_fn: None,
-            nvals: nvals,
-            nnull: nnull,
-            gcol: gcol,
-            grouped: true,
-            dense: dense,
-            out: out,
-            collid: 0,
-            strs: None,
-            strver: 0,
-            head: 0,
-            vtotal: 0,
-            layout: eff_layout,
-            plain: if dense { plain } else { ptr::null() },
-        });
+        build_block(
+            BlockBuildSource {
+                ent: Some(ent),
+                src: ptr::null_mut(),
+                read_fn: None,
+                nvals,
+                nnull,
+                gcol,
+                grouped: true,
+                dense,
+            },
+            BlockBuildMeta {
+                collid: 0,
+                strs: None,
+                strver: 0,
+                head: 0,
+                vtotal: 0,
+                layout: eff_layout,
+                plain: if dense { plain } else { ptr::null() },
+            },
+            out,
+        );
     }
 }
 #[derive(Debug)]
@@ -686,28 +694,32 @@ pub unsafe fn sift_rs_cgord_build_text(
             strs.extend_from_slice(&body);
         }
         pad8(&mut strs);
-        build_block(BuildBlockArgs {
-            ent: None,
-            src: src,
-            read_fn: Some(read_fn),
-            nvals: nvals,
-            nnull: nnull,
-            gcol: 0,
-            grouped: false,
-            dense: dense,
-            out: out,
-            collid: collid,
-            strs: Some(&strs),
-            strver: if perm {
-                SIFT_CGORD_VERSION_TEXTPERM
-            } else {
-                SIFT_CGORD_VERSION_TEXT
+        build_block(
+            BlockBuildSource {
+                ent: None,
+                src,
+                read_fn: Some(read_fn),
+                nvals,
+                nnull,
+                gcol: 0,
+                grouped: false,
+                dense,
             },
-            head: 0,
-            vtotal: 0,
-            layout: SIFT_CGORD_L_WHOLE,
-            plain: ptr::null(),
-        });
+            BlockBuildMeta {
+                collid,
+                strs: Some(&strs),
+                strver: if perm {
+                    SIFT_CGORD_VERSION_TEXTPERM
+                } else {
+                    SIFT_CGORD_VERSION_TEXT
+                },
+                head: 0,
+                vtotal: 0,
+                layout: SIFT_CGORD_L_WHOLE,
+                plain: ptr::null(),
+            },
+            out,
+        );
     }
 }
 

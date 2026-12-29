@@ -341,29 +341,17 @@ pub(crate) fn unpack32_bytes_delta_i64(
     });
 }
 
-pub(crate) struct UnpackDeltaRangeI64Args<'a0, 'a1> {
-    pub(crate) src_bytes: &'a0 [u8],
-    pub(crate) w: u32,
-    pub(crate) cnt: u32,
-    pub(crate) first: i64,
-    pub(crate) add: i64,
-    pub(crate) lo: i64,
-    pub(crate) hi: i64,
-    pub(crate) bits: &'a1 mut [u64],
-}
 /// Zero-allocation fused vertical bit-unpack + 64-bit prefix sum + signed range filter.
 pub(crate) fn unpack_delta_range_i64(
-    UnpackDeltaRangeI64Args {
-        src_bytes,
-        w,
-        cnt,
-        first,
-        add,
-        lo,
-        hi,
-        bits,
-    }: UnpackDeltaRangeI64Args<'_, '_>,
+    src_bytes: &[u8],
+    w: u32,
+    cnt: u32,
+    first: i64,
+    add: i64,
+    bounds: (i64, i64),
+    bits: &mut [u64],
 ) {
+    let (lo, hi) = bounds;
     let nw = bit_words(cnt);
     bits[..nw].fill(0);
     if cnt == 0 {

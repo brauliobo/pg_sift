@@ -261,32 +261,24 @@ fn fate_set(fates: &mut Vec<u8>, seq: usize, fate: u8) {
         fates[idx] = (fates[idx] & 0x0F) | ((fate & 0x0F) << 4);
     }
 }
-struct StreamRecordsImplArgs<'a0, 'a1, 'a2> {
-    src: &'a0 CSiftColDeltaPageSource,
-    gens: *const u64,
-    ngens: c_int,
-    live: *const u64,
-    nlive: c_int,
-    hz: &'a1 CSiftColDeltaHorizon,
+fn stream_records_impl(
+    src: &CSiftColDeltaPageSource,
+    gens: &[u64],
+    live: &[u64],
+    hz: &CSiftColDeltaHorizon,
     fold_limit: u32,
     freeze: bool,
-    plan: &'a2 mut CSiftColDeltaCompactPlan,
-}
-fn stream_records_impl(
-    StreamRecordsImplArgs {
-        src,
-        gens,
-        ngens,
-        live,
-        nlive,
-        hz,
-        fold_limit,
-        freeze,
-        plan,
-    }: StreamRecordsImplArgs<'_, '_, '_>,
+    plan: &mut CSiftColDeltaCompactPlan,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pass = sift_col_delta_pass_begin(gens, ngens, live, nlive, hz, fold_limit);
+        let pass = sift_col_delta_pass_begin(
+            gens.as_ptr(),
+            gens.len() as c_int,
+            live.as_ptr(),
+            live.len() as c_int,
+            hz,
+            fold_limit,
+        );
         struct PassGuard(*mut SiftColDeltaPassRs);
         impl Drop for PassGuard {
             fn drop(&mut self) {
@@ -409,42 +401,16 @@ fn stream_records_impl(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsColDeltaCompactStreamArgs<'a0, 'a1, 'a2> {
-    pub src: &'a0 CSiftColDeltaPageSource,
-    pub gens: *const u64,
-    pub ngens: c_int,
-    pub live: *const u64,
-    pub nlive: c_int,
-    pub hz: &'a1 CSiftColDeltaHorizon,
-    pub fold_limit: u32,
-    pub freeze: bool,
-    pub plan: &'a2 mut CSiftColDeltaCompactPlan,
-}
 pub fn sift_rs_col_delta_compact_stream(
-    SiftRsColDeltaCompactStreamArgs {
-        src,
-        gens,
-        ngens,
-        live,
-        nlive,
-        hz,
-        fold_limit,
-        freeze,
-        plan,
-    }: SiftRsColDeltaCompactStreamArgs<'_, '_, '_>,
+    src: &CSiftColDeltaPageSource,
+    gens: &[u64],
+    live: &[u64],
+    hz: &CSiftColDeltaHorizon,
+    fold_limit: u32,
+    freeze: bool,
+    plan: &mut CSiftColDeltaCompactPlan,
 ) -> Result<(), sift_host::SiftError> {
-    stream_records_impl(StreamRecordsImplArgs {
-        src,
-        gens,
-        ngens,
-        live,
-        nlive,
-        hz,
-        fold_limit,
-        freeze,
-        plan: &mut *plan,
-    })
+    stream_records_impl(src, gens, live, hz, fold_limit, freeze, plan)
 }
 pub unsafe fn sift_col_delta_compact_plan_free(plan: *mut CSiftColDeltaCompactPlan) {
     unsafe {

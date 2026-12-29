@@ -1,4 +1,3 @@
-use crate::common::{rs_out, rs_void};
 use crate::f2::gcache::CStrCell;
 use crate::leaf::mvcc::vis_rel;
 use core::ffi::{c_int, c_void};
@@ -37,8 +36,8 @@ pub unsafe fn sift_tbl_f2_vis_row(
 ) -> bool {
     unsafe {
         let rel = vis_rel(v.cast());
-        rs_out(rel.cast(), false, |out, eb| {
-            crate::f2::mvcc::sift_rs_tbl_f2_vis_row(v, gb, row, pdel, out, eb)
+        crate::common::tbl_pg_val(rel.cast(), || {
+            crate::f2::mvcc::sift_rs_tbl_f2_vis_row(v, gb, row, pdel)
         })
     }
 }
@@ -60,8 +59,8 @@ pub unsafe fn sift_tbl_f2_predicate_scan(
     snap: *mut sift_abi::HostSnap,
 ) {
     unsafe {
-        rs_void(rel, |eb| {
-            crate::f2::mvcc::sift_rs_tbl_f2_predicate_scan(rel, snap, eb)
+        crate::common::tbl_pg_void(rel, || {
+            crate::f2::mvcc::sift_rs_tbl_f2_predicate_scan(rel, snap)
         })
     }
 }

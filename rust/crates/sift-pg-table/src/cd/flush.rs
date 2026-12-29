@@ -2,13 +2,13 @@ use crate::common::{TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, raise_pg_err};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_abi::{HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostTransactionStage, SiftErrBuf};
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const SIFT_COL_DELTA_REGROUPS: c_int = 8;
 static REENCODES: AtomicU64 = AtomicU64::new(0);
 static PARTLIST_READS: AtomicU64 = AtomicU64::new(0);
 use crate::leaf::cd_maint::{
-    CdfFlushPartTryArgs, cd_is_serializable, cdf_compact_stage_try, cdf_conflict_in_try,
+    CdfFlushPartReq, cd_is_serializable, cdf_compact_stage_try, cdf_conflict_in_try,
     cdf_flush_part_try as sift_r3_cdf_flush_part_try, cdf_item_part_id, cdf_stage_event_try,
 };
 pub extern "C" fn sift_rs_test_cd_reencodes() -> i64 {
@@ -69,7 +69,7 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
             let mut moved = 0;
             let mut reenc = 0u64;
             let mut preads = 0u64;
-            let st = sift_r3_cdf_flush_part_try(CdfFlushPartTryArgs {
+            let st = sift_r3_cdf_flush_part_try(CdfFlushPartReq {
                 rel,
                 store_p: store,
                 ts: st_ptr,
@@ -119,7 +119,6 @@ pub unsafe fn sift_rs_col_delta_stage_event(
     ev: c_int,
     sub: u32,
     parent: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || cdf_stage_event_try(rel, st_ptr, ev, sub, parent)) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { cdf_stage_event_try(rel, st_ptr, ev, sub, parent) }
 }

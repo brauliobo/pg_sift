@@ -5,7 +5,7 @@ use crate::cd::api::{sift_col_delta_disk_append_in_place, sift_col_delta_sorted_
 use crate::cd::api_io::sift_col_delta_stage_event;
 use crate::cd::bridge::sift_rs_all_gens_present_sorted;
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
-use crate::cd::delta_events::{SiftColDeltaWatchReadArgs, sift_col_delta_watch_read};
+use crate::cd::delta_events::sift_col_delta_watch_read;
 use crate::cd::dir_cov_pg::{CSiftColDeltaDirEntry, CSiftColDeltaPrune};
 use crate::cd::flush::sift_rs_col_delta_flush_stage_loop;
 use crate::cd::maint::{
@@ -43,9 +43,8 @@ use crate::host::{
 };
 use crate::leaf::CSiftF2PgIo;
 use crate::leaf::cd_disk::{
-    CSiftColDeltaPatch, DiskChainRs, SiftColDeltaWatchReadSafeArgs, cd_anchor_has_chain,
-    cd_anchor_sane, cd_disk_release_and_free, sift_col_delta_disk_writer,
-    sift_col_delta_watch_read_safe,
+    CSiftColDeltaPatch, DiskChainRs, cd_anchor_has_chain, cd_anchor_sane, cd_disk_release_and_free,
+    sift_col_delta_disk_writer, sift_col_delta_watch_read_safe,
 };
 use crate::leaf::cd_exec::{CSiftColDeltaOps, sift_col_delta_ops_init, sift_col_delta_ops_make};
 pub use crate::leaf::cd_maint::flush::*;
@@ -318,7 +317,7 @@ pub unsafe fn cd_mc_vis_init(
         sift_col_delta_ops_init(tail_ops, vis);
     }
 }
-pub struct CdMcWatchReadTryArgs<'a0> {
+pub struct CdMcWatchReadReq<'a0> {
     pub rel: *mut HostRel,
     pub e: *const c_void,
     pub vt: *const CSiftPartTailView,
@@ -331,14 +330,13 @@ pub struct CdMcWatchReadTryArgs<'a0> {
     pub r: *mut CSiftColDeltaWatchRead,
     pub out_adv: &'a0 mut bool,
 }
-impl core::fmt::Debug for CdMcWatchReadTryArgs<'_> {
+impl core::fmt::Debug for CdMcWatchReadReq<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("CdMcWatchReadTryArgs")
-            .finish_non_exhaustive()
+        f.debug_struct("CdMcWatchReadReq").finish_non_exhaustive()
     }
 }
 pub unsafe fn cd_mc_watch_read_try(
-    CdMcWatchReadTryArgs {
+    CdMcWatchReadReq {
         rel,
         e,
         vt,
@@ -350,7 +348,7 @@ pub unsafe fn cd_mc_watch_read_try(
         arg,
         r,
         out_adv,
-    }: CdMcWatchReadTryArgs<'_>,
+    }: CdMcWatchReadReq<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let use_direct = !vt.is_null() && (ver == 0 || !((*vt).cd_entries).is_null());
@@ -359,28 +357,14 @@ pub unsafe fn cd_mc_watch_read_try(
             sift_col_delta_watch_read(
                 rel,
                 e,
-                a,
-                ents.cast(),
-                ver,
-                w,
-                SiftColDeltaWatchReadArgs {
-                    prune: pr,
-                    visit: (v as *mut u8).cast(),
-                    arg,
-                    r,
-                },
+                (a, ents.cast()),
+                (ver, w),
+                pr,
+                ((v as *mut u8).cast(), arg),
+                r,
             )
         } else {
-            sift_col_delta_watch_read_safe(SiftColDeltaWatchReadSafeArgs {
-                rel,
-                e: e.cast(),
-                a,
-                w,
-                pr,
-                v: (v as *mut u8).cast(),
-                arg,
-                r,
-            })
+            sift_col_delta_watch_read_safe(rel, e.cast(), a, w, pr, ((v as *mut u8).cast(), arg), r)
         };
         *out_adv = adv;
         Ok(())

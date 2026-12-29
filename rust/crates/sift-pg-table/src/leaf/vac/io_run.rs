@@ -280,22 +280,24 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 let (idef, asw) = (io.b0, io.b1);
                 let mut tot_dead = 0u64;
                 sift_f2_tier_maintain(vr.rel, vr.store, vr.old_fx, vr.kd);
-                let vm_ok = sift_tbl_vm_vacuum_opts(SiftTblVmVacuumOptsArgs {
-                    rel: vr.rel,
-                    oldest: CFullTransactionId { value: vr.raw_o },
-                    freeze: CFullTransactionId { value: vr.frz_fx },
-                    indexes: vr.vc.indexes,
-                    nindexes: vr.vc.nindexes,
-                    stats: vr.vc.stats,
-                    bstrategy: vr.bs.cast(),
-                    already_swept: asw,
-                    seen: crate::f2::vm::CVmOrphanSeen {
-                        orphans: vr.seen.orphans,
-                        swept: vr.seen.swept,
-                        made: vr.seen.made,
+                let vm_ok = sift_tbl_vm_vacuum_opts(
+                    vr.rel,
+                    VmVacuumOpts {
+                        oldest: CFullTransactionId { value: vr.raw_o },
+                        freeze: CFullTransactionId { value: vr.frz_fx },
+                        indexes: vr.vc.indexes,
+                        nindexes: vr.vc.nindexes,
+                        stats: vr.vc.stats,
+                        bstrategy: vr.bs.cast(),
+                        already_swept: asw,
+                        seen: crate::f2::vm::CVmOrphanSeen {
+                            orphans: vr.seen.orphans,
+                            swept: vr.seen.swept,
+                            made: vr.seen.made,
+                        },
+                        skip_indexes: vr.ski,
                     },
-                    skip_indexes: vr.ski,
-                });
+                );
                 io.b0 = idef || !vm_ok;
                 sift_rs_f2_vac_batch_stats(
                     vr.vc.rs_batch,
@@ -565,51 +567,30 @@ unsafe fn vc_chunk_run_cb(ctx: *mut c_void, gens: *const u64, k: c_int, out: u64
     if !unsafe { sift_f2_vac_can_rewrite(out, k) } {
         return false;
     }
-    let wr = vc_cmp_grp(VcCmpGrpArgs {
-        r: c.r,
-        s: c.s,
-        e: c.e,
-        g: gens,
-        ng: k,
-        jn: false,
-        kl: false,
-        kd: c.kd,
-        ox: c.ox,
-    });
+    let wr = vc_cmp_grp(
+        c.r,
+        c.s,
+        c.e,
+        unsafe { opt_slice(gens, k.max(0) as usize) },
+        (false, false, c.kd),
+        c.ox,
+    );
     *rl = rl.saturating_sub(wr);
     true
 }
-#[derive(Debug)]
-pub struct VacCompactChunksTryArgs {
-    pub r: *mut c_void,
-    pub s: *mut c_void,
-    pub e: *const c_void,
-    pub pts: *const CSiftPartDesc,
-    pub np: c_int,
-    pub gens: *const u64,
-    pub ng: c_int,
-    pub kd: bool,
-    pub ox_u: u64,
-    pub rl: *mut u64,
-}
 pub unsafe fn vac_compact_chunks_try(
-    VacCompactChunksTryArgs {
-        r,
-        s,
-        e,
-        pts,
-        np,
-        gens,
-        ng,
-        kd,
-        ox_u,
-        rl,
-    }: VacCompactChunksTryArgs,
+    r: *mut c_void,
+    s: *mut c_void,
+    e: *const c_void,
+    pts: &[CSiftPartDesc],
+    gens: &[u64],
+    opts: (bool, u64),
+    rl: *mut u64,
 ) -> Result<(), SiftError> {
+    let (kd, ox_u) = opts;
     unsafe {
-        let mut inp = Vec::with_capacity(np.max(0) as usize);
-        for i in 0..np.max(0) as usize {
-            let d = &*pts.cast::<CSiftPartDesc>().add(i);
+        let mut inp = Vec::with_capacity(pts.len());
+        for d in pts {
             inp.push(CVacPartInput {
                 part_gen: d.part_gen,
                 nbytes: d.nbytes,
@@ -629,15 +610,8 @@ pub unsafe fn vac_compact_chunks_try(
             err: None,
         };
         sift_rs_f2_vac_plan_chunks(
-            opt_slice(
-                if inp.is_empty() {
-                    ptr::null()
-                } else {
-                    inp.as_ptr()
-                },
-                np.max(0) as usize,
-            ),
-            opt_slice(gens, ng.max(0) as usize),
+            &inp,
+            gens,
             sift_f2_vac_output_budget(),
             sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2) as u64,
             Some(vc_chunk_run_cb),
@@ -649,31 +623,16 @@ pub unsafe fn vac_compact_chunks_try(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftVacStageArgs {
-    pub r: *mut c_void,
-    pub s: *mut c_void,
-    pub c: *const CSiftPartitionEntry,
-    pub o: CFullTransactionId,
-    pub ro: CFullTransactionId,
-    pub t: CFullTransactionId,
-    pub l: *mut u64,
-    pub pl: *mut bool,
-    pub df: *mut bool,
-}
 pub unsafe fn sift_vac_stage(
-    SiftVacStageArgs {
-        r,
-        s,
-        c,
-        o,
-        ro,
-        t,
-        l,
-        pl,
-        df,
-    }: SiftVacStageArgs,
+    r: *mut c_void,
+    s: *mut c_void,
+    c: *const CSiftPartitionEntry,
+    xids: (CFullTransactionId, CFullTransactionId, CFullTransactionId),
+    l: *mut u64,
+    pl: *mut bool,
+    df: *mut bool,
 ) -> bool {
+    let (o, ro, t) = xids;
     unsafe {
         let mut vs = VacStageCtx {
             rel: r.cast(),
