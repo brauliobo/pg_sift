@@ -232,13 +232,14 @@ pub const MEMBER_RUN_MIN: u32 = 8192;
 pub const MEMBER_RUN_MAX: u32 = 65536;
 
 /// Computes the in-memory `MEMBER_RUN` cap (in 6-byte `SiftMembershipC` items)
-/// from the build memory budget, bounded to `[8192, 65536]` and `<= budget / 4`.
+/// from the build memory budget, bounded to `[8192, 65536]` and `<= budget / 128`
+/// (staying at `MEMBER_RUN_MIN` for tight `<= 8 MiB` budgets).
 #[inline]
 pub const fn member_run_cap(budget: usize) -> u32 {
-    if budget < 512 * 1024 {
+    if budget <= 8 * 1024 * 1024 {
         return MEMBER_RUN_MIN;
     }
-    let allowed = (budget / 4) / 6;
+    let allowed = (budget / 128) / 6;
     if allowed <= MEMBER_RUN_MIN as usize {
         MEMBER_RUN_MIN
     } else if allowed >= MEMBER_RUN_MAX as usize {

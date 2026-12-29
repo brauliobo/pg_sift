@@ -457,8 +457,12 @@ fn em_span_coalescing_matches_per_cube_copy_and_benchmarks_speedup() {
 #[test]
 fn member_run_cap_and_mpost_rdep_thresholds() {
     assert_eq!(member_run_cap(256 * 1024), MEMBER_RUN_MIN);
-    assert_eq!(member_run_cap(512 * 1024), (512 * 1024 / 4 / 6) as u32);
-    assert_eq!(member_run_cap(2 * 1024 * 1024), MEMBER_RUN_MAX);
+    assert_eq!(member_run_cap(6 * 1024 * 1024), MEMBER_RUN_MIN);
+    assert_eq!(member_run_cap(8 * 1024 * 1024), MEMBER_RUN_MIN);
+    assert_eq!(
+        member_run_cap(16 * 1024 * 1024),
+        (16 * 1024 * 1024 / 128 / 6) as u32
+    );
     assert_eq!(member_run_cap(64 * 1024 * 1024), MEMBER_RUN_MAX);
 
     assert!(!mpost_should_build_rdep(1, 10));

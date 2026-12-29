@@ -356,7 +356,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                         break 'done;
                     }
                     *first[ku].add(1) = nc;
-                    cube[ku].max_groups_per_gran = nc;
+                    cube[ku].max_groups_per_gran = cube[ku].max_groups_per_gran.max(nc);
                 }
                 k += 1;
             }

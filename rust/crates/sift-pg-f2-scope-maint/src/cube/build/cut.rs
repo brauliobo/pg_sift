@@ -624,7 +624,9 @@ pub(super) unsafe fn granule_cut(
                                 break;
                             }
                         }
-                        if (*k).l1_rows.len == 0 && ((*k).l1_all.row_count > 0 || nkey_inc >= 8) {
+                        if (*k).l1_rows.len == 0
+                            && ((*k).l1_all.row_count > 0 || (independent && nkey_inc >= 8))
+                        {
                             status = direct_fold_l1_run(sp, k, rows, rids_ptr, rstart, rlen, map);
                         } else {
                             status = sift_rs_f2a_sbld_l1_push_rows(
