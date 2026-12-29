@@ -3,7 +3,7 @@ use crate::dispatch::{sift_bm25_host_float_shortest, sift_bm25_host_regex_compil
 use crate::guard::opt_slice;
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery, c_str_bytes, host_alloc_checked, host_pnstrdup};
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::{Analyzer, Token, utf8_decode};
 use sift_bm25::query::{
@@ -73,7 +73,7 @@ pub(crate) unsafe fn c_node_to_rust(n: *const SiftQNode) -> QNode {
         out.leafno = c.leafno;
         out.headlen = c.headlen.max(0) as usize;
         if c.textlen > 0 && !c.text.is_null() {
-            let bytes = slice::from_raw_parts(c.text.cast::<u8>(), c.textlen as usize);
+            let bytes = opt_slice(c.text.cast::<u8>(), c.textlen as usize);
             out.text = bytes.to_vec();
         }
         if !c.fieldname.is_null() {
@@ -82,27 +82,24 @@ pub(crate) unsafe fn c_node_to_rust(n: *const SiftQNode) -> QNode {
         }
         if c.nterms > 0 && !c.terms.is_null() && !c.termlens.is_null() {
             let nt = c.nterms as usize;
-            let (tptrs, tlens) = (
-                slice::from_raw_parts(c.terms, nt),
-                slice::from_raw_parts(c.termlens, nt),
-            );
+            let (tptrs, tlens) = (opt_slice(c.terms, nt), opt_slice(c.termlens, nt));
             out.terms = Vec::with_capacity(nt);
             for i in 0..nt {
                 if tlens[i] > 0 && !tptrs[i].is_null() {
-                    let tb = slice::from_raw_parts(tptrs[i].cast::<u8>(), tlens[i] as usize);
+                    let tb = opt_slice(tptrs[i].cast::<u8>(), tlens[i] as usize);
                     out.terms.push(tb.to_vec());
                 } else {
                     out.terms.push(Vec::new());
                 }
             }
             if !c.offs.is_null() {
-                let offs = slice::from_raw_parts(c.offs, nt);
+                let offs = opt_slice(c.offs, nt);
                 out.offs = Some(offs.iter().map(|&o| o.max(0) as u32).collect());
             }
         }
         if c.nchild > 0 && !c.child.is_null() {
             let nc = c.nchild as usize;
-            let kids = slice::from_raw_parts(c.child, nc);
+            let kids = opt_slice(c.child, nc);
             out.children = Vec::with_capacity(nc);
             for &kid in kids {
                 out.children.push(c_node_to_rust(kid));
@@ -339,8 +336,8 @@ pub unsafe fn sift_rs_query_parse_any(
         }
         let qlim = query_lim_from_ptr(lim);
         let nu = n as usize;
-        let src_slice = slice::from_raw_parts(srcs, nu);
-        let len_slice = slice::from_raw_parts(lens, nu);
+        let src_slice = opt_slice(srcs, nu);
+        let len_slice = opt_slice(lens, nu);
         let mut total_bytes: u64 = 0;
         let mut total_leaves: usize = 0;
         let mut kids: Vec<QNode> = Vec::new();
@@ -443,8 +440,8 @@ pub unsafe fn sift_rs_query_weigh(
             }
             let qlim = query_lim_from_ptr(lim);
             let nfu = nf as usize;
-            let name_ptrs = slice::from_raw_parts(names, nfu);
-            let w_slice = slice::from_raw_parts(weights, nfu);
+            let name_ptrs = opt_slice(names, nfu);
+            let w_slice = opt_slice(weights, nfu);
             let mut name_strs: Vec<String> = Vec::with_capacity(nfu);
             for &np in name_ptrs {
                 let b = c_str_bytes(np);

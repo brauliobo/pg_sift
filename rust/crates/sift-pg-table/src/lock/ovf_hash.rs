@@ -2,7 +2,7 @@ pub use crate::common::SIFT_ROWLOCK_BUCKETS;
 use core::cell::Cell;
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 pub use sift_pg_base::pg::externs::IsTransactionState;
 use sift_table_am::lock_ovf::{
     OVF_DIR_CAP, OVF_HPAGE_CAP, OVF_HPAGE_MASK, OVF_HPAGE_SHIFT, OVF_ROOT_DIR_PAGES,
@@ -171,8 +171,8 @@ pub unsafe fn find_tagged_slice(
             return ptr::null_mut();
         }
         let (tag_slice, entry_slice) = (
-            slice::from_raw_parts(tags, SIFT_ROWLOCK_BUCKETS),
-            slice::from_raw_parts(entries, n_usize),
+            sift_pg_base::guard::opt_slice(tags, SIFT_ROWLOCK_BUCKETS),
+            sift_pg_base::guard::opt_slice(entries, n_usize),
         );
         let Some(i) = find_tagged_index(tag_slice, n_usize, rowlock_tag(k), |idx| {
             key_eq(&entry_slice[idx].key, k)

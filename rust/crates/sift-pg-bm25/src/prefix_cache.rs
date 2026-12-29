@@ -3,7 +3,7 @@ use super::SiftTermInfo;
 use crate::consts::SIFT_KERN_PAD;
 use crate::lru_cache::{LruByteCache, LruEntry, lock_unpoison};
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -220,7 +220,7 @@ fn with_prefix_entry<R>(
     let (rel_v, key_bytes) = unsafe {
         (
             *p.rel,
-            slice::from_raw_parts(p.key.cast::<u8>(), p.keylen as usize),
+            sift_pg_base::guard::opt_slice(p.key.cast::<u8>(), p.keylen as usize),
         )
     };
     let mut cache = lock_unpoison(&PREFIX_CACHE);
@@ -309,7 +309,7 @@ pub unsafe fn sift_rs_prefix_cache_put(
         }
         let (rel_v, key_bytes, info_v) = (
             *rel,
-            slice::from_raw_parts(key.cast::<u8>(), keylen as usize),
+            sift_pg_base::guard::opt_slice(key.cast::<u8>(), keylen as usize),
             *info,
         );
         let blob_len = if blob.is_null() {
@@ -344,7 +344,7 @@ pub unsafe fn sift_rs_prefix_cache_put(
         let aligned = if blob.is_null() {
             None
         } else {
-            let src = slice::from_raw_parts(blob, blob_len);
+            let src = sift_pg_base::guard::opt_slice(blob, blob_len);
             Some(AlignedBlob::from_padded(src))
         };
         let id = cache.next_id;

@@ -73,7 +73,7 @@ fn render_value(sh: &CSiftShred, cd: &CSiftShredColDef, v: &CSiftShredVal) -> St
             SIFT_SHRED_FLOAT4 => fmt_f32_pg(v.f as f32),
             SIFT_SHRED_FLOAT8 => fmt_f64_pg(v.f),
             SIFT_SHRED_TEXT | SIFT_SHRED_ASTEXT => {
-                let s = core::slice::from_raw_parts(
+                let s = sift_pg_base::guard::opt_slice(
                     sh.doc.text.cast::<u8>().add(v.s.off as usize),
                     v.s.len as usize,
                 );
@@ -168,7 +168,7 @@ pub unsafe fn sift_rs_test_shred(
                     let key_s = if is_map && *gr.keyid.add(i) != SIFT_SHRED_NO_KEY {
                         let mut klen = 0u32;
                         let kptr = sift_cdict_str(sh_ref.dict, *gr.keyid.add(i), &mut klen);
-                        let kb = core::slice::from_raw_parts(kptr.cast::<u8>(), klen as usize);
+                        let kb = sift_pg_base::guard::opt_slice(kptr.cast::<u8>(), klen as usize);
                         Some(String::from_utf8_lossy(kb).into_owned())
                     } else {
                         None

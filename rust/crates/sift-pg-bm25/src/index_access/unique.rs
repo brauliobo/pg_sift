@@ -39,7 +39,7 @@ fn scan_seg_candidates(
     cx: *mut sift_abi::HostMemCtx,
     found: &mut Vec<u64>,
 ) -> Result<(), SiftError> {
-    let mut info: crate::SiftTermInfo = unsafe { core::mem::zeroed() };
+    let mut info: crate::SiftTermInfo = sift_pg_base::zero::FromZeros::new_zeroed();
     let hit = guarded_call(|| unsafe {
         crate::seg_live_api::sift_seg_lookup(
             seg.cast(),
@@ -73,7 +73,7 @@ fn scan_seg_candidates(
                 pages &= pages - 1;
                 let mut mask = [0u64; sift_abi::format::SIFT_OFFMASK_WORDS];
                 let mb = unsafe {
-                    core::slice::from_raw_parts_mut(
+                    sift_pg_base::guard::opt_slice_mut(
                         mask.as_mut_ptr().cast::<u8>(),
                         gw.min(sift_abi::format::SIFT_OFFMASK_WORDS * 8),
                     )

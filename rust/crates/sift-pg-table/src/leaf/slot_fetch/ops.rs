@@ -544,7 +544,7 @@ pub unsafe fn ft_store_locked_step_try(
         } else {
             crate::leaf::check_interrupts()?;
             let v = unsafe { sift_vis_f2_manifest_now(rel) };
-            let mut now: CSiftF2Loc = unsafe { zeroed() };
+            let mut now: CSiftF2Loc = FromZeros::new_zeroed();
             let found = crate::leaf::locate_cached_read_res(rel, store, tid, &mut now)?;
             if found {
                 now.gb = hold_gbuf_try(now.gb)?;
@@ -567,7 +567,7 @@ pub unsafe fn ft_store_locked_step_try(
         };
         d2_op(19, &mut lio)?;
         let inner = (|| -> Result<c_int, SiftError> {
-            let mut now: CSiftF2Loc = unsafe { zeroed() };
+            let mut now: CSiftF2Loc = FromZeros::new_zeroed();
             let found = crate::leaf::locate_cached_read_res(rel, store, tid, &mut now)?;
             if !found {
                 return Ok(0);

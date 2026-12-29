@@ -210,12 +210,12 @@ unsafe fn prefetch_cols_impl(
         }
         let ncols = usize::from(info.ncols);
         let nchunks = ncols + 1;
-        let want_slice = core::slice::from_raw_parts(want, ncols);
+        let want_slice = sift_pg_base::guard::opt_slice(want, ncols);
         let nwant = want_slice.iter().filter(|&&w| w).count();
         if nwant == 0 && !want_tids {
             return Ok(0);
         }
-        let span_slice = core::slice::from_raw_parts(spans, nspans as usize);
+        let span_slice = sift_pg_base::guard::opt_slice(spans, nspans as usize);
         let mut glist = [0u32; SIFT_PF_COLS_MAX_GRANULES];
         let mut ng = 0usize;
         'outer: for &[lo, hi] in span_slice {

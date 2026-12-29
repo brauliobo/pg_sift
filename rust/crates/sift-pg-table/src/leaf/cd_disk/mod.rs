@@ -57,7 +57,7 @@ use crate::types::{
     CSiftPlanSnapshot, CXidHorizonCache, SIFT_PARTENTRY_TAIL_BACKED,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
@@ -74,6 +74,7 @@ use sift_pg_base::abi::consts_shared::{SIFT_CDCOL_HAS_TAG, SIFT_CDDIR_FLAT_PAGES
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_pg_base::pg::externs::{sift_manifest_new_gen, sift_pg_raise_status};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -409,9 +410,9 @@ pub unsafe fn cdxl_check_try(
     unsafe {
         let e = &*entry.cast::<CSiftPartitionEntry>();
         let flagged = (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
-        let mut chain: CSiftColDeltaChain = zeroed();
+        let mut chain: CSiftColDeltaChain = FromZeros::new_zeroed();
         if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
-            let mut tv: CSiftPartTailView = zeroed();
+            let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
             part_tail_read_inner(
                 rel,
                 &*entry.cast::<SiftPartitionEntry>(),
@@ -557,7 +558,7 @@ pub unsafe fn sift_col_delta_safe_cddir_open(
     let Ok(g) = crate::types::StructReadGuard::begin(rel) else {
         return ptr::null();
     };
-    let mut tv: CSiftPartTailView = unsafe { zeroed() };
+    let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
     let mut why: *const c_char = ptr::null();
     if unsafe { sift_part_tail_read_current(g.as_ref(), e.cast(), ptr::from_mut(&mut tv)) }
         && tv.has_col_delta
@@ -589,7 +590,7 @@ pub unsafe fn sift_col_delta_watch_read_safe(
         let Ok(_g) = crate::types::StructReadGuard::begin(rel) else {
             return false;
         };
-        let mut tv: CSiftPartTailView = zeroed();
+        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         let pg = if !pr.is_null() { (*pr).part_gen } else { 0 };
         if !sift_part_tail_read_chain(rel, e.cast(), 0, pg, ptr::from_mut(&mut tv)) {
             return false;

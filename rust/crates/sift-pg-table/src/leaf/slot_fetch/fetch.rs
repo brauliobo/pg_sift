@@ -81,8 +81,8 @@ fn ft_new(
         held,
         gb_ext_held: false,
         reset: false,
-        entry: unsafe { zeroed() },
-        vis: unsafe { zeroed() },
+        entry: FromZeros::new_zeroed(),
+        vis: FromZeros::new_zeroed(),
         page_pdel: ptr::null_mut(),
         page_cx: ptr::null_mut(),
         delta: ptr::null_mut(),
@@ -368,7 +368,7 @@ fn ft_attempt(
                 err: None,
             };
             pk.try_packed.arg = ptr::from_mut(&mut pk).cast();
-            let mut loc: CSiftF2Loc = zeroed();
+            let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
             let (mut lver, mut wait) = (0u64, false);
             let mut st_p: *mut c_void = f.store.cast();
             let pk_ptr = if stype == SNAPSHOT_MVCC {
@@ -488,7 +488,7 @@ pub unsafe fn ft_flush_host_pending_try(
         let hp = if s.is_null() {
             0
         } else {
-            s.byte_add(584).cast::<u64>().read_unaligned()
+            (*s.cast::<crate::types::CSiftTxnStageHostFields>()).host_pending
         };
         *any = hp > 0;
         sift_r3_stage_flush_host_pending(rel)

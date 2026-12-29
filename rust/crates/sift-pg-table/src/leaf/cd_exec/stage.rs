@@ -155,7 +155,7 @@ pub unsafe fn cdi_head_mask_read_try(
             &*tv_p.cast::<CSiftPartTailView>(),
             &mut *o_p,
         );
-        *o = zeroed();
+        *o = FromZeros::new_zeroed();
         if tv.cd_mask != 0 {
             o.has_tv_mask = true;
             o.tv_mask = tv.cd_mask;
@@ -213,7 +213,7 @@ fn cdi_read_cap_rs(
             head_mask: ptr::null_mut(),
         };
         let r = sift_col_delta_disk_reader(&mut d);
-        *c = zeroed();
+        *c = FromZeros::new_zeroed();
         if tv.has_col_delta
             && !pr.is_null()
             && (*pr).attnum_bloom != 0
@@ -260,11 +260,11 @@ fn cdi_load_pruned_rs(
     c: *mut CSiftColDeltaChain,
 ) -> Result<bool, SiftError> {
     unsafe {
-        *c = zeroed();
+        *c = FromZeros::new_zeroed();
         if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
             return Ok(false);
         }
-        let mut tv: CSiftPartTailView = zeroed();
+        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
             part_tail_read_inner(
                 rel,
@@ -373,7 +373,7 @@ pub unsafe fn cdi_load_map_pruned_try(
 ) -> Result<*mut c_void, sift_host::SiftError> {
     let (e, tv) = part_view;
     unsafe {
-        let mut ch: CSiftColDeltaChain = zeroed();
+        let mut ch: CSiftColDeltaChain = FromZeros::new_zeroed();
         let loaded = if !tv.is_null() {
             cdi_read_cap_rs(
                 r.cast(),
@@ -481,7 +481,7 @@ pub unsafe fn cdi_plan_try(
             &*loc_p.cast::<CSiftF2Loc>(),
             &mut *plan_p.cast::<CSiftColDeltaPlan>(),
         );
-        *plan = zeroed();
+        *plan = FromZeros::new_zeroed();
         let x = tbl_extra(&*store_p);
         let mut ts = ptr::null_mut();
         sift_r3_stage_get(rel, ptr::from_ref(&store.spec).cast(), &mut ts)?;
@@ -546,7 +546,7 @@ pub unsafe fn cdi_plan_try(
             hs |= bio.b2;
             hp |= (bio.u0 & 1) != 0;
             let n_null = *nn_ptr.add(au);
-            let mut cell: CSiftCell = zeroed();
+            let mut cell = CSiftCell::default();
             cell.isnull = n_null;
             if !n_null {
                 let mut cio = CSiftF2PgIo {
@@ -587,7 +587,7 @@ pub unsafe fn cdi_plan_try(
         let after_upd = tio.b0;
         let mut chain_pages = 0u32;
         if row_in_part {
-            let mut cur: CSiftPartitionEntry = zeroed();
+            let mut cur: CSiftPartitionEntry = FromZeros::new_zeroed();
             let mut found = false;
             sift_r3_del_manifest_find_entry_try(
                 rel,

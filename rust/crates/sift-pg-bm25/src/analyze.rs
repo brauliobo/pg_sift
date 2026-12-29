@@ -5,7 +5,7 @@ use crate::{
     c_str_bytes, write_c_array,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::stem::stem_en_in_place;
 use sift_bm25::analyze::{
@@ -199,21 +199,21 @@ pub unsafe extern "C" fn sift_term_hash64(term: *const c_char, len: c_int) -> u6
     if len <= 0 || term.is_null() {
         return term_hash64(&[]);
     }
-    let bytes = unsafe { slice::from_raw_parts(term.cast::<u8>(), len as usize) };
+    let bytes = unsafe { opt_slice(term.cast::<u8>(), len as usize) };
     term_hash64(bytes)
 }
 pub unsafe extern "C" fn sift_term_hash(term: *const c_char, len: c_int) -> u32 {
     if len <= 0 || term.is_null() {
         return term_hash(&[]);
     }
-    let bytes = unsafe { slice::from_raw_parts(term.cast::<u8>(), len as usize) };
+    let bytes = unsafe { opt_slice(term.cast::<u8>(), len as usize) };
     term_hash(bytes)
 }
 pub unsafe extern "C" fn sift_analyze_stem_en(w: *mut c_char, len: c_int) -> c_int {
     if len <= 0 || w.is_null() {
         return len.max(0);
     }
-    let buf = unsafe { slice::from_raw_parts_mut(w.cast::<u8>(), len as usize) };
+    let buf = unsafe { sift_pg_base::guard::opt_slice_mut(w.cast::<u8>(), len as usize) };
     stem_en_in_place(buf, len as usize) as i32
 }
 #[cfg(feature = "host-pg")]
@@ -390,7 +390,7 @@ pub unsafe extern "C" fn sift_analyzer_field(
     if len <= 0 || name.is_null() {
         return 0;
     }
-    let needle = unsafe { slice::from_raw_parts(name.cast::<u8>(), len as usize) };
+    let needle = unsafe { opt_slice(name.cast::<u8>(), len as usize) };
     let stored = c_array_bytes(&an.c_cfg.field_names);
     if stored.is_empty() {
         return 0;
@@ -452,7 +452,7 @@ pub unsafe fn sift_rs_field_dl(
             return;
         }
         let nf = nfields as usize;
-        let dl_slice = slice::from_raw_parts_mut(dl, nf);
+        let dl_slice = sift_pg_base::guard::opt_slice_mut(dl, nf);
         dl_slice.fill(0);
         if nterms <= 0 || terms.is_empty() {
             return;
@@ -461,7 +461,7 @@ pub unsafe fn sift_rs_field_dl(
         let slice = terms;
         for t in slice {
             if t.len > 1 && !t.term.is_null() {
-                let b = slice::from_raw_parts(t.term.cast::<u8>(), usize::from(t.len));
+                let b = opt_slice(t.term.cast::<u8>(), usize::from(t.len));
                 if let Some(fi) = field_term_index(b[0], nf)
                     && b[1] != SIFT_PREFIX_SEP
                 {

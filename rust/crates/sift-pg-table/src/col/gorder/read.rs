@@ -113,7 +113,7 @@ unsafe fn read_4_u32(sec: *const u8, strbytes: u32) -> Option<[u32; 4]> {
     if sec.is_null() || (strbytes as usize) < 16 {
         return None;
     }
-    let b = unsafe { core::slice::from_raw_parts(sec, 16) };
+    let b = unsafe { sift_pg_base::guard::opt_slice(sec, 16) };
     Some([
         u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
         u32::from_le_bytes([b[4], b[5], b[6], b[7]]),
@@ -182,7 +182,7 @@ pub unsafe fn sift_cgord_str_get(
         if b.is_null() || st.is_null() || out.is_null() {
             return false;
         }
-        let (bytes, sr) = (core::slice::from_raw_parts(b, len as usize), &mut *st);
+        let (bytes, sr) = (sift_pg_base::guard::opt_slice(b, len as usize), &mut *st);
         if idx + 1 < sr.next {
             *sr = SiftCStrPosC::default();
         }
@@ -227,7 +227,7 @@ pub unsafe fn sift_cgord_head(blk: *const u8, len: u64, h: *mut SiftCGOrdHdrC) -
         if blk.is_null() || h.is_null() || len < SIFT_CGORD_HDR {
             return false;
         }
-        let b = core::slice::from_raw_parts(blk, 32);
+        let b = sift_pg_base::guard::opt_slice(blk, 32);
         let mut w = [0u32; 8];
         for (i, slot) in w.iter_mut().enumerate() {
             *slot = u32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
@@ -344,7 +344,7 @@ pub unsafe fn sift_cgord_groups_check(
         let gs = if n == 0 {
             &[][..]
         } else {
-            core::slice::from_raw_parts(e, n as usize)
+            sift_pg_base::guard::opt_slice(e, n as usize)
         };
         for g in gs {
             if (sr.started && g.group <= sr.prev)
@@ -383,7 +383,7 @@ pub unsafe fn sift_cgord_dirent(
         if c >= hr.chunks {
             return false;
         }
-        let b = core::slice::from_raw_parts(ent, 24);
+        let b = sift_pg_base::guard::opt_slice(ent, 24);
         let dir = SiftCGOrdDirC {
             first: i64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]),
             off: u32::from_le_bytes([b[8], b[9], b[10], b[11]]),
@@ -434,7 +434,7 @@ pub unsafe fn sift_cgord_has_seek(blk: *const u8, h: *const SiftCGOrdHdrC) -> bo
         let hr = &*h;
         for c in 0..hr.chunks {
             let off = (SIFT_CGORD_HDR + u64::from(c) * SIFT_CGORD_DIRENT + 20) as usize;
-            let b = core::slice::from_raw_parts(blk.add(off), 4);
+            let b = sift_pg_base::guard::opt_slice(blk.add(off), 4);
             let pad = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
             if (pad & (SIFT_CGORD_SEEK | SIFT_CGORD_POS)) != 0 {
                 return true;
@@ -515,7 +515,7 @@ unsafe fn seek_open_keys(
         if kb.is_null() || m == 0 || (nb as usize) > SIFT_CGORD_SUBS || klen < 2 {
             return false;
         }
-        let bytes = core::slice::from_raw_parts(kb, klen as usize);
+        let bytes = sift_pg_base::guard::opt_slice(kb, klen as usize);
         let fw = u32::from(bytes[0]);
         let fzz = ((bytes[1] >> 1) & 1) != 0;
         s.scale = 1;
@@ -604,7 +604,7 @@ pub unsafe fn sift_cgord_seek_open(
         if !seek_open_keys(sr, kb, klen, m, first) || alen < 9 + 2 * nb {
             return false;
         }
-        let abytes = core::slice::from_raw_parts(ab, alen as usize);
+        let abytes = sift_pg_base::guard::opt_slice(ab, alen as usize);
         sr.ab = ab;
         sr.ob = (pad >> 8) & 0xF;
         sr.wa = u32::from(abytes[0]);
@@ -659,7 +659,7 @@ pub unsafe fn sift_cgord_pos_open(
         if s.is_null() || ab.is_null() || alen != 8 {
             return false;
         }
-        let b = core::slice::from_raw_parts(ab, 4);
+        let b = sift_pg_base::guard::opt_slice(ab, 4);
         let first = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
         let sr = &mut *s;
         sr.ab = ptr::null();

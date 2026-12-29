@@ -192,7 +192,7 @@ unsafe fn upgrade_dir_mask(page: *mut c_char) {
         let h = &mut *data.cast::<CSiftColDeltaDirHdr>();
         if (h.flags & SIFT_CDDIR_CHAIN_MASK) == 0 {
             let mut mask = if h.next_dir_blk == INVALID_BLOCK_NUMBER {
-                let ents = core::slice::from_raw_parts(
+                let ents = opt_slice(
                     data.add(size_of::<CSiftColDeltaDirHdr>())
                         .cast::<CSiftColDeltaDirEntry>(),
                     h.nentries as usize,
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_
             return ERR_DEPTH.as_ptr();
         }
         let prefix = cddir_prefix(h);
-        let ents = core::slice::from_raw_parts(
+        let ents = opt_slice(
             dp.add(size_of::<CSiftColDeltaDirHdr>())
                 .cast::<CSiftColDeltaDirEntry>(),
             h.nentries as usize,

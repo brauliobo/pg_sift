@@ -45,7 +45,7 @@ fn walk_container(
                         let kbytes = if val.ptr.is_null() || val.len <= 0 {
                             &[]
                         } else {
-                            core::slice::from_raw_parts(val.ptr.cast::<u8>(), val.len as usize)
+                            sift_pg_base::guard::opt_slice(val.ptr.cast::<u8>(), val.len as usize)
                         };
                         let mut vval = CR3JsonbVal {
                             ty: 0,

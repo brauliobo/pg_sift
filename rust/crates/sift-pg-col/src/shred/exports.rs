@@ -21,8 +21,8 @@ use crate::{
     shred::core::shred_enter_impl, shred::core::shred_finish_impl, shred::core::shred_key_impl,
 };
 use core::ffi::{c_char, c_int};
+use core::ptr;
 use core::sync::atomic::Ordering;
-use core::{ptr, slice};
 #[cfg(feature = "host-pg")]
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
@@ -214,7 +214,7 @@ pub unsafe fn sift_rs_shred_held_int(payload: *const c_char, len: u32, out: *mut
         if !(8..=PG_MAX_ALLOC_SIZE).contains(&ulen) {
             return -1;
         }
-        let bytes = slice::from_raw_parts(payload.cast::<u8>(), ulen);
+        let bytes = sift_pg_base::guard::opt_slice(payload.cast::<u8>(), ulen);
         match rs_shred_held_int(Some(bytes)) {
             Ok(Some(v)) => {
                 sift_pg_base::guard::write_opt(out, v);

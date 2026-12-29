@@ -336,24 +336,27 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                     Ok(())
                 }
                 15 => {
-                    io.p2 = *io.p1.byte_add(544).cast::<*mut c_void>();
+                    io.p2 = (*io.p1.cast::<crate::types::CSiftTxnStageHostFields>())
+                        .host_stage
+                        .cast();
                     Ok(())
                 }
                 16 => {
-                    let ts = io.p1.cast::<u8>();
-                    *ts.add(544).cast::<*mut c_void>() = io.p2;
+                    let ts = &mut *io.p1.cast::<crate::types::CSiftTxnStageHostFields>();
+                    ts.host_stage = io.p2.cast();
                     if !io.b0 {
-                        *ts.add(552).cast::<*mut c_void>() = io.p3;
-                        *ts.add(560).cast::<*const c_void>() = io.cp0;
+                        ts.host_event = io.p3.cast();
+                        ts.host_holds_in = io.cp0.cast();
                     }
                     Ok(())
                 }
                 17 => {
-                    let p = io.p1.byte_add(584).cast::<c_int>();
+                    let p =
+                        &mut (*io.p1.cast::<crate::types::CSiftTxnStageHostFields>()).host_pending;
                     *p = if io.b == 1 {
                         *p + 1
                     } else if io.b == 2 {
-                        io.c as i32
+                        io.c
                     } else {
                         0
                     };

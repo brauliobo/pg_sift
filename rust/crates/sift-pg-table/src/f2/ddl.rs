@@ -25,7 +25,7 @@ pub unsafe fn sift_rs_tbl_f2_schema_identities(
                 "the schema section of a part of a sift_table is shorter than its header",
             ));
         }
-        let bytes = core::slice::from_raw_parts(schema.cast::<u8>(), len_us);
+        let bytes = sift_pg_base::guard::opt_slice(schema.cast::<u8>(), len_us);
         let ncols = u16::from_ne_bytes([bytes[0], bytes[1]]);
         let flags = u16::from_ne_bytes([bytes[2], bytes[3]]);
         if (flags & SIFT_SCHEMA_EXT_ATTNUM) == 0 {

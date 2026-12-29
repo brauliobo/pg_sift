@@ -409,7 +409,8 @@ pub unsafe fn vm_io_try(
                             if r.is_ok() {
                                 let rbr = &*rb.cast::<crate::types::CSiftRowBuf>();
                                 if rbr.n > 0 {
-                                    let sl = core::slice::from_raw_parts(rbr.tid, rbr.n as usize);
+                                    let sl =
+                                        sift_pg_base::guard::opt_slice(rbr.tid, rbr.n as usize);
                                     c.cur_l0.extend_from_slice(sl);
                                 }
                             }

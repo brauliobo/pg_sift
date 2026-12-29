@@ -226,7 +226,7 @@ fn serving_index_impl(
         let (raw, n) = sift_r3_conn_collect_serving_cands_try(parent.cast(), key)?;
         let mut cands: Vec<ParentIndexCandidate> = Vec::new();
         if !raw.is_null() && n > 0 {
-            let slice = core::slice::from_raw_parts(raw, n as usize);
+            let slice = sift_pg_base::guard::opt_slice(raw, n as usize);
             for c in slice {
                 let Ok(fmt) = FormatMajor::from_u16(c.in_service_major) else {
                     continue;

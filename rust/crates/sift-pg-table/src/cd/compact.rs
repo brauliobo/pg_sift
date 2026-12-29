@@ -179,12 +179,12 @@ pub unsafe fn sift_col_delta_pass_begin(
 ) -> *mut SiftColDeltaPassRs {
     unsafe {
         let g = if !gens.is_null() && ngens > 0 {
-            core::slice::from_raw_parts(gens, ngens as usize).to_vec()
+            sift_pg_base::guard::opt_slice(gens, ngens as usize).to_vec()
         } else {
             Vec::new()
         };
         let l = if !live.is_null() && nlive > 0 {
-            core::slice::from_raw_parts(live, nlive as usize).to_vec()
+            sift_pg_base::guard::opt_slice(live, nlive as usize).to_vec()
         } else {
             Vec::new()
         };

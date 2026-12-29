@@ -101,8 +101,8 @@ pub unsafe extern "C" fn sift_cschema_same_leaves(
             return true;
         }
         let (ocols, ccols) = (
-            core::slice::from_raw_parts(os.cols, ncols),
-            core::slice::from_raw_parts(cs.cols, ncols),
+            sift_pg_base::guard::opt_slice(os.cols, ncols),
+            sift_pg_base::guard::opt_slice(cs.cols, ncols),
         );
         for i in 0..ncols {
             let a: &SiftColDef = &ocols[i];

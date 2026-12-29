@@ -91,7 +91,9 @@ pub unsafe fn cd_gc_replace_segment(
         let mut n_sr = 0i32;
         let ptr_sr = unsafe { sift_rs_trail_copy_dir_blks(t_rs.cast(), &mut n_sr) };
         if !ptr_sr.is_null() && n_sr > 0 {
-            sr_vec.extend_from_slice(unsafe { core::slice::from_raw_parts(ptr_sr, n_sr as usize) });
+            sr_vec.extend_from_slice(unsafe {
+                sift_pg_base::guard::opt_slice(ptr_sr, n_sr as usize)
+            });
             unsafe { sift_host_free(ptr_sr) };
         }
     } else if t_ndir > 0 {
@@ -221,7 +223,7 @@ pub unsafe fn cd_test_classify_bytes(
             .flatten()
             .unwrap_or_default();
         let live = sift_col_delta_sorted_gens(parts.as_ptr().cast(), parts.len() as c_int);
-        let mut hc: CXidHorizonCache = zeroed();
+        let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
         sift_xid_horizon_init(&mut hc, CFullTransactionId { value: hz_u64 });
         let hz = CSiftColDeltaHorizon {
             ctx: &mut hc,
@@ -243,12 +245,12 @@ pub unsafe fn cd_test_classify_bytes(
         for j in 0..npages {
             let (mut seq, mut left) = (0u32, 0u32);
             let pg = page_fn(page_ctx, j, &mut seq, &mut left);
-            let used = usize::from(pg.byte_add(12).cast::<u16>().read_unaligned())
+            let used = usize::from(sift_pg_base::pg::buf::page_lower(pg.cast()))
                 .saturating_sub(SIFT_PAGE_HDR_SIZE);
             let first = pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 64);
             let end = pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + used);
-            let mut recs: CSiftColDeltaRecs = zeroed();
-            let mut h: CSiftColDeltaEntryHdr = zeroed();
+            let mut recs: CSiftColDeltaRecs = FromZeros::new_zeroed();
+            let mut h = CSiftColDeltaEntryHdr::default();
             let mut rec = ptr::null();
             sift_col_delta_recs_init(&mut recs, first, end);
             while left > 0
@@ -475,7 +477,7 @@ pub unsafe fn sift_col_delta_patch_widened(
     slen: *mut u32,
 ) {
     let gb = unsafe { &*gb_p };
-    let mut it: CSiftColDeltaPatchIter = unsafe { zeroed() };
+    let mut it: CSiftColDeltaPatchIter = FromZeros::new_zeroed();
     let arg = if !gb.patch.is_null() {
         gb.patch_arg.cast()
     } else {

@@ -14,7 +14,7 @@ use crate::host::agg::sift_gpu_blob_unwrap;
 use crate::host::f2_part::{sift_vis_granule_class, sift_vis_part_class};
 use crate::host::types::{CGranuleHeader, CGranuleView, CPartDesc, CZone};
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::ffi::CRelFileLocator;
@@ -305,7 +305,7 @@ pub unsafe fn sift_gpu_chunk_fill(
             if r.len < 8 {
                 return refuse(why, c"a wrapped chunk is shorter than its header");
             }
-            let hdr_bytes = slice::from_raw_parts(chunk_ptr.cast::<u8>(), 8);
+            let hdr_bytes = sift_pg_base::guard::opt_slice(chunk_ptr.cast::<u8>(), 8);
             let alg = u32::from_ne_bytes([hdr_bytes[0], hdr_bytes[1], hdr_bytes[2], hdr_bytes[3]]);
             let rawlen =
                 u32::from_ne_bytes([hdr_bytes[4], hdr_bytes[5], hdr_bytes[6], hdr_bytes[7]]);

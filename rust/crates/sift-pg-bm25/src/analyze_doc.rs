@@ -2,7 +2,7 @@ use crate::analyze::RsAnalyzer;
 use crate::guard::{opt_slice, run_ffi};
 use crate::{SiftBm25Limits, SiftTermFreq};
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::{field_term_index, term_encode_field_lim};
 use sift_bm25::varint::term_hash64;
@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_analyzer_expand_prefixes(
             let max_terms = limits.doc_terms.max(1) as usize;
             let max_tf = limits.term_tf.min(u32::from(SIFT_MAX_TF));
             let nfields = usize::from(an.c_cfg.nfields);
-            let in_slice = slice::from_raw_parts(input, nterms as usize);
+            let in_slice = opt_slice(input, nterms as usize);
             let mut pfx_map: HashMap<Vec<u8>, usize> = HashMap::new();
             let mut pfx_entries: Vec<(usize, u16, u32, u32)> = Vec::new();
             let mut pfx_buf = Vec::new();
@@ -186,7 +186,7 @@ pub unsafe fn sift_rs_analyzer_expand_prefixes(
                 if item.len == 0 || item.term.is_null() {
                     continue;
                 }
-                let b = slice::from_raw_parts(item.term.cast::<u8>(), usize::from(item.len));
+                let b = opt_slice(item.term.cast::<u8>(), usize::from(item.len));
                 if b[0] == SIFT_PREFIX_SEP
                     || (field_term_index(b[0], nfields).is_some()
                         && b.len() > 1
@@ -270,7 +270,7 @@ pub unsafe fn sift_rs_analyze_emit_word(
         if word.is_null() || wlen <= 0 || out_terms.is_null() || out_cap <= 0 {
             return;
         }
-        let wbytes = slice::from_raw_parts(word.cast::<u8>(), wlen as usize);
+        let wbytes = opt_slice(word.cast::<u8>(), wlen as usize);
         let nfields = usize::from(an.c_cfg.nfields);
         let positioned = an.inner.positions_enabled();
         let utf8 = an.inner.utf8();

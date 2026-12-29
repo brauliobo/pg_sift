@@ -197,7 +197,7 @@ pub unsafe extern "C" fn sift_cstrs_contains(
         if nw == 0 {
             return;
         }
-        let out_words = core::slice::from_raw_parts_mut(out, nw);
+        let out_words = sift_pg_base::guard::opt_slice_mut(out, nw);
         out_words.fill(0);
         let c0 = &*c;
         let fold = op as u32 == SIFT_COL_CMP_ICONTAINS;
@@ -217,12 +217,12 @@ pub unsafe extern "C" fn sift_cstrs_contains(
             let s1 = if v1.len == 0 || v1.as_str_ptr().is_null() {
                 &[][..]
             } else {
-                core::slice::from_raw_parts(v1.as_str_ptr(), v1.len as usize)
+                opt_slice(v1.as_str_ptr(), v1.len as usize)
             };
             let s2 = if v2.len == 0 || v2.as_str_ptr().is_null() {
                 &[][..]
             } else {
-                core::slice::from_raw_parts(v2.as_str_ptr(), v2.len as usize)
+                opt_slice(v2.as_str_ptr(), v2.len as usize)
             };
             (Some(s1), Some(s2))
         } else {
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_cstrs_contains(
             let hay = if slen == 0 || bytes.is_null() {
                 &[][..]
             } else {
-                core::slice::from_raw_parts(bytes.cast::<u8>().add(o0), slen)
+                opt_slice(bytes.cast::<u8>().add(o0), slen)
             };
             let mut matched = if needle_buf.is_empty() {
                 true
@@ -287,7 +287,7 @@ pub unsafe extern "C" fn sift_cdict_match(
         let nw = (dr.n as usize).div_ceil(64);
         if op as u32 == SIFT_COL_CMP_NOTCONTAINS {
             let count = sift_cdict_match(d, SIFT_COL_CMP_CONTAINS as i32, c, nvals, lut);
-            let words = core::slice::from_raw_parts_mut(lut, nw);
+            let words = sift_pg_base::guard::opt_slice_mut(lut, nw);
             for w in words.iter_mut() {
                 *w = !*w;
             }
@@ -303,7 +303,7 @@ pub unsafe extern "C" fn sift_cdict_match(
         }
         if op as u32 == SIFT_COL_CMP_CONTAINS || op as u32 == SIFT_COL_CMP_ICONTAINS {
             sift_cstrs_contains(lut, dr.bytes.cast::<c_char>(), dr.off, dr.n, op, c, nvals);
-            let words = core::slice::from_raw_parts(lut, nw);
+            let words = opt_slice(lut, nw);
             return words.iter().map(|w| w.count_ones()).sum();
         }
         let sort_after = if dr.built.is_some() {
@@ -318,7 +318,7 @@ pub unsafe extern "C" fn sift_cdict_match(
                 cdict_sort(d);
             }
         }
-        let words = core::slice::from_raw_parts_mut(lut, nw);
+        let words = sift_pg_base::guard::opt_slice_mut(lut, nw);
         if dr.sorted.is_null() || op as u32 == SIFT_COL_CMP_SUFFIX {
             let mut count = 0u32;
             for k in 0..dr.n {

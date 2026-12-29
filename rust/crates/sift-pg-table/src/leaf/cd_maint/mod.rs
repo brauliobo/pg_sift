@@ -60,7 +60,7 @@ use crate::types::{
     CSiftPartitionEntry, CSiftStageColDelta, CSiftTblVis, CStageBy, StructReadGuard,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_BOUND_COMPS};
@@ -70,6 +70,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_MAX_PAGES;
 use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 const SIFT_COL_DELTA_FOLD_MAX_PAGES: u16 = 16;
 const SIFT_F2_GATE_COL_DELTA: c_int = 14;
@@ -226,7 +227,7 @@ pub unsafe fn mc_tail_info_try(
     vt_p: *const CSiftPartTailView,
     o_p: *mut CMapTailInfo,
 ) -> Result<(), sift_host::SiftError> {
-    let mut tv: CSiftPartTailView = unsafe { zeroed() };
+    let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
     if !vt_p.is_null() {
         tv = unsafe { *vt_p };
     } else {

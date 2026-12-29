@@ -305,13 +305,13 @@ pub(super) fn slot_settled_for(s: &MapSlot, info: &CMapCacheReqInfo, vis: *mut c
         }
         if !info.suboverflowed {
             if !info.xip.is_null() && info.xcnt > 0 {
-                let xips = core::slice::from_raw_parts(info.xip, info.xcnt as usize);
+                let xips = sift_pg_base::guard::opt_slice(info.xip, info.xcnt as usize);
                 if xips.iter().any(|x| w.recent.contains(x)) {
                     return false;
                 }
             }
             if !info.subxip.is_null() && info.subxcnt > 0 {
-                let subxips = core::slice::from_raw_parts(info.subxip, info.subxcnt as usize);
+                let subxips = sift_pg_base::guard::opt_slice(info.subxip, info.subxcnt as usize);
                 if subxips.iter().any(|x| w.recent.contains(x)) {
                     return false;
                 }

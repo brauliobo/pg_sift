@@ -111,7 +111,7 @@ pub unsafe fn sift_gq_encode_sh(
         if key.is_null() || m == 0 || out.is_null() {
             return 0;
         }
-        let keys = core::slice::from_raw_parts(key, m as usize);
+        let keys = sift_pg_base::guard::opt_slice(key, m as usize);
         let mut buf = Vec::new();
         let len = encode_gq_sh_to_vec(&mut buf, keys, sh);
         let _ = si_append(out.cast(), &buf);
@@ -128,7 +128,7 @@ pub unsafe extern "C" fn sift_gq_encode(
         if key.is_null() || m == 0 || q == 0 {
             return 0;
         }
-        let keys = core::slice::from_raw_parts(key, m as usize);
+        let keys = sift_pg_base::guard::opt_slice(key, m as usize);
         let tgt = if m > 1 {
             (keys[m as usize - 1] as u64).wrapping_sub(keys[0] as u64)
                 / u64::from(m - 1)
@@ -228,7 +228,7 @@ unsafe extern "C" fn gq_decode_scalar(
         if b.is_null() || kmin.is_null() || sh_out.is_null() || len < 1 {
             return false;
         }
-        let bytes = core::slice::from_raw_parts(b, len as usize);
+        let bytes = sift_pg_base::guard::opt_slice(b, len as usize);
         let sh = u32::from(bytes[0]);
         if sh > 63 {
             return false;
@@ -323,7 +323,7 @@ unsafe extern "C" fn gq_decode_avx2(
         if b.is_null() || kmin.is_null() || sh_out.is_null() || len < 1 {
             return false;
         }
-        let bytes = core::slice::from_raw_parts(b, len as usize);
+        let bytes = sift_pg_base::guard::opt_slice(b, len as usize);
         let sh = u32::from(bytes[0]);
         if sh > 63 {
             return false;

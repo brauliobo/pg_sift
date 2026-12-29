@@ -501,7 +501,7 @@ pub unsafe fn sift_rs_scope_leaves(
         let (kc_has_cols, kc_attrs, kc_count) =
             unsafe { super::host_a3::scope_kept_data(index, c as i64) }?;
         let row = unsafe {
-            core::slice::from_raw_parts_mut(kept_flat.add(c * SIFT_COL_MAX_COLS), cols.len())
+            sift_pg_base::guard::opt_slice_mut(kept_flat.add(c * SIFT_COL_MAX_COLS), cols.len())
         };
         if !kc_has_cols {
             row.fill(true);

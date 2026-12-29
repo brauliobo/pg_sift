@@ -249,7 +249,7 @@ pub unsafe fn sift_cset_keys(c: *const SiftCPaggColC, out: *mut i64) -> u32 {
             m += 1;
         }
         if m > 1 {
-            let sl = core::slice::from_raw_parts_mut(out, m);
+            let sl = sift_pg_base::guard::opt_slice_mut(out, m);
             sl.sort_unstable();
             let mut d = 1usize;
             for i in 1..m {
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn sift_cset_build(
         if keys.is_null() || out.is_null() || nd < 2 {
             return false;
         }
-        let ks = core::slice::from_raw_parts(keys, nd as usize);
+        let ks = sift_pg_base::guard::opt_slice(keys, nd as usize);
         let span = (ks[nd as usize - 1] as u64).wrapping_sub(ks[0] as u64);
         if span == u64::from(nd - 1) {
             return false;
@@ -324,7 +324,7 @@ pub unsafe fn sift_cset_build_filter(
         if keys.is_null() || out.is_null() || nd < 2 || max_bytes <= SIFT_CSET_HDR {
             return false;
         }
-        let ks = core::slice::from_raw_parts(keys, nd as usize);
+        let ks = sift_pg_base::guard::opt_slice(keys, nd as usize);
         if (ks[nd as usize - 1] as u64).wrapping_sub(ks[0] as u64) == u64::from(nd - 1) {
             return false;
         }

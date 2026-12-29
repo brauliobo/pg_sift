@@ -251,7 +251,7 @@ impl F2VacSettleHost for PgVacHost {
         let has_cd = io.b0;
         let mut parts = Vec::with_capacity(np);
         if np > 0 && !io.cp.is_null() {
-            let slice = unsafe { core::slice::from_raw_parts(io.cp.cast::<CVacSettlePart>(), np) };
+            let slice = unsafe { opt_slice(io.cp.cast::<CVacSettlePart>(), np) };
             for p in slice {
                 parts.push((p.part_gen, p.needs_compact));
             }

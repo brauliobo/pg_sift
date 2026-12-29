@@ -421,7 +421,7 @@ pub(super) unsafe fn dd_op_rs(
             unlock_buf_opt(&mut x.tbuf);
             unlock_buf_opt(&mut x.hbuf);
             if !a.blks.is_null() && a.i32_a > 0 {
-                let sl = core::slice::from_raw_parts(a.blks, a.i32_a as usize);
+                let sl = opt_slice(a.blks, a.i32_a as usize);
                 disk_release_blks_quiet(d.rel, sl);
             }
             let mut loc = CRelFileLocator::default();

@@ -53,7 +53,7 @@ pub unsafe fn sift_rs_tbl_wal_validate(info: u8, data: *const u8, len: u32) -> b
     {
         return false;
     }
-    let bytes = unsafe { core::slice::from_raw_parts(data, SIFT_TBL_CHANGE_HDR_SIZE) };
+    let bytes = unsafe { opt_slice(data, SIFT_TBL_CHANGE_HDR_SIZE) };
     let Ok(hdr) = TblChangeHeader::decode(bytes) else {
         return false;
     };

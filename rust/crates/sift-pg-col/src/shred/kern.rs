@@ -1,5 +1,5 @@
+use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
-use core::{ptr, slice};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use sift_abi::SIFT_SIMD_NEON;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
@@ -15,13 +15,13 @@ unsafe extern "C" fn state_counts_scalar(state: *const u8, n: u32, counts: *mut 
     unsafe {
         let mut c = [0u32; 4];
         if n > 0 && !state.is_null() {
-            let s = slice::from_raw_parts(state, n as usize);
+            let s = sift_pg_base::guard::opt_slice(state, n as usize);
             for &b in s {
                 c[usize::from(b & 3)] += 1;
             }
         }
         if !counts.is_null() {
-            slice::from_raw_parts_mut(counts, 4).copy_from_slice(&c);
+            sift_pg_base::guard::opt_slice_mut(counts, 4).copy_from_slice(&c);
         }
     }
 }

@@ -28,7 +28,7 @@ use crate::{
     shred::abi::release_large, shred::abi::shred_limit_u32, shred::abi::sift_test_no_roots,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{
     SIFT_COLTAG_ARRAY, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE,
     SIFT_COLTAG_NUMBER, SIFT_COLTAG_OBJECT, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
@@ -431,8 +431,8 @@ pub unsafe fn shred_key_impl(
         let fast_hit = !m.is_null()
             && (*m).len == len
             && (len <= 0
-                || slice::from_raw_parts((*m).key.cast::<u8>(), len as usize)
-                    == slice::from_raw_parts(key.cast::<u8>(), len as usize));
+                || sift_pg_base::guard::opt_slice((*m).key.cast::<u8>(), len as usize)
+                    == sift_pg_base::guard::opt_slice(key.cast::<u8>(), len as usize));
         if !fast_hit {
             m = find_member(node, key, len, ptr::null_mut());
         }

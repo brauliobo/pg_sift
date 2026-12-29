@@ -251,15 +251,14 @@ pub unsafe fn cds_gb_pin_gran(gb_p: *const u8, pin: &mut *const u8, g: &mut u32)
 unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
     unsafe {
         let gb = &mut *gb_p.cast::<CSiftF2GranuleBuf>();
-        let store = &*(*gb_p.byte_add(24).cast::<*const CSiftF2Store>());
-        let map = (*gb.pin).col_map;
+        let store = &*gb.store;
+        let map = (*gb.pin).col_map.cast::<crate::common::CSiftF2ColMap>();
         let leaf: c_int = if map.is_null() {
             phys
         } else {
-            let p_ncols = *map.byte_add(4).cast::<c_int>();
+            let p_ncols = (*map).phys_ncols;
             if phys < p_ncols {
-                let lop = *map.byte_add(8).cast::<*const i16>();
-                c_int::from(*lop.add(phys as usize))
+                c_int::from(*(*map).leaf_of_phys.add(phys as usize))
             } else {
                 -1
             }
@@ -269,13 +268,11 @@ unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
         }
         let lfu = leaf as usize;
         if !map.is_null() {
-            let pk = *map.byte_add(40).cast::<*const u8>();
-            if c_int::from(*pk.add(lfu)) != *store.kinds.add(lfu) {
+            if c_int::from(*(*map).phys_kind.add(lfu)) != *store.kinds.add(lfu) {
                 return;
             }
         }
         let phu = phys as usize;
-        let gb_cx = *gb_p.byte_add(16).cast::<*mut u8>();
         let mut cells = CSiftColDeltaCells {
             kind: *store.kinds.add(lfu),
             i: *gb.col_i.add(phu),
@@ -284,7 +281,7 @@ unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
             isnull: *gb.col_isnull.add(phu),
             tagp: gb.col_tag.add(phu),
             nrows: u32::from(gb.nrows),
-            cx: gb_cx.cast(),
+            cx: gb.cx,
         };
         sift_col_delta_apply_cells(
             ptr::from_mut(&mut cells).cast(),
@@ -300,8 +297,7 @@ pub unsafe fn cds_attach_gb_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let gb = &mut *gb_p.cast::<CSiftF2GranuleBuf>();
-        let gb_cx = *gb_p.byte_add(16).cast::<*mut HostMemCtx>();
-        sift_col_delta_part_map_hold_in(gb_cx, pm.cast());
+        sift_col_delta_part_map_hold_in(gb.cx, pm.cast());
         gb.patch_arg = gm.cast_mut().cast();
         gb.patch = (patch_decoded_rs as *mut u8).cast();
         Ok(())

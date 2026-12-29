@@ -1,5 +1,4 @@
 use crate::{SiftPosBlk, SiftPosBytes};
-use core::slice;
 use sift_abi::varint::put_varint;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::posting::posblk::{SIFT_POS_EVERY, br_get, br_load64, br_unary, posblk_put};
@@ -24,7 +23,7 @@ pub unsafe fn sift_posblk_open(bk: *mut SiftPosBlk, b: *const u8, len: u32, k: u
         return false;
     }
     let (ku, nbits) = (k as usize, u64::from(len) * 8);
-    let (bytes, out) = unsafe { (slice::from_raw_parts(b, len as usize), &mut *bk) };
+    let (bytes, out) = unsafe { (sift_pg_base::guard::opt_slice(b, len as usize), &mut *bk) };
     if (bytes[0] & BLK_RAW) != 0 {
         if bytes[0] != BLK_RAW {
             return false;
@@ -194,7 +193,7 @@ fn next_gap_in_place(bk: &mut SiftPosBlk, bytes: &[u8], rbp: &mut u64) -> Option
 }
 unsafe fn record_bytes<'a>(bk: &SiftPosBlk, idx: usize) -> Option<&'a [u8]> {
     (idx < bk.k as usize && !bk.b.is_null())
-        .then(|| unsafe { slice::from_raw_parts(bk.b, (bk.nbits / 8) as usize) })
+        .then(|| unsafe { sift_pg_base::guard::opt_slice(bk.b, (bk.nbits / 8) as usize) })
 }
 pub unsafe fn sift_posblk_get(bk: *mut SiftPosBlk, i: u32, v: *mut u32) -> bool {
     unsafe {
@@ -207,7 +206,7 @@ pub unsafe fn sift_posblk_get(bk: *mut SiftPosBlk, i: u32, v: *mut u32) -> bool 
             return false;
         };
         let n = bk.cnt[idx] as usize;
-        let out = slice::from_raw_parts_mut(v, n);
+        let out = sift_pg_base::guard::opt_slice_mut(v, n);
         if (bytes[0] & BLK_RAW) != 0 {
             let mut q = bk.gofs[idx] as usize;
             let mut pos = leb_unchecked(&mut q, bytes) >> 1;
@@ -265,7 +264,7 @@ pub unsafe fn sift_rs_posblk_encode(
             if p.is_null() || out_vec.is_null() {
                 return Err(SiftError::invalid("sift_rs_posblk_encode: null pointer"));
             }
-            let raw = slice::from_raw_parts(p, len);
+            let raw = sift_pg_base::guard::opt_slice(p, len);
             let mut buf = Vec::with_capacity(len.min(4096) + 16);
             posblk_put(raw, k as usize, &mut buf)?;
             let blen = buf.len();

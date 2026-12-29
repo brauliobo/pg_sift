@@ -20,7 +20,7 @@ pub unsafe fn sift_rs_cdfo_sort_density(rank: *mut CFoldDensity, n: c_int) {
     if rank.is_null() || n <= 1 {
         return;
     }
-    let slice = unsafe { core::slice::from_raw_parts_mut(rank, n as usize) };
+    let slice = unsafe { sift_pg_base::guard::opt_slice_mut(rank, n as usize) };
     sift_host::sort::sort_unstable_by(&mut slice[..], &mut |x, y| {
         let left = (x.patches as f64) * (y.bytes as f64);
         let right = (y.patches as f64) * (x.bytes as f64);
@@ -71,7 +71,7 @@ pub unsafe fn sift_rs_col_delta_fold_gens(
         let mut cur_n = ngens;
         if !rank.is_null() && nrank > 0 {
             sift_rs_cdfo_sort_density(rank, nrank);
-            let slice = core::slice::from_raw_parts(rank, nrank as usize);
+            let slice = sift_pg_base::guard::opt_slice(rank, nrank as usize);
             let mut listed: std::collections::HashSet<u64> = std::collections::HashSet::new();
             for k in 0..ngens.max(0) {
                 listed.insert(*gens.add(k as usize));

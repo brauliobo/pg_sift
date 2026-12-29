@@ -280,10 +280,11 @@ pub unsafe fn gc_g_drop_entry(e_raw: *mut u8, gb: *mut u8) {
     unsafe {
         let e = &mut *e_raw.cast::<CF2GcEntry>();
         dlist_delete(&mut e.hold.node);
-        *gb.cast::<*mut u8>() = ptr::null_mut();
-        *gb.byte_add(376).cast::<*mut u8>() = ptr::null_mut();
-        *gb.byte_add(368).cast::<*mut u8>() = ptr::null_mut();
-        *gb.byte_add(364).cast::<bool>() = false;
+        let g = &mut *gb.cast::<CSiftF2GranuleBuf>();
+        g.cache_hold = ptr::null_mut();
+        g.on_idle = ptr::null();
+        g.cache_entry = ptr::null_mut();
+        g.cached = false;
         sift_f2_gbuf_unref(gb.cast());
         sift_host_free(e_raw);
         sift_mem_trim_if_free(256 * 1024);
@@ -292,12 +293,11 @@ pub unsafe fn gc_g_drop_entry(e_raw: *mut u8, gb: *mut u8) {
 pub unsafe fn gc_g_bytes(gb_p: *const u8) -> usize {
     unsafe {
         let g = &*gb_p.cast::<CSiftF2GranuleBuf>();
-        let cx = *gb_p.byte_add(16).cast::<*mut u8>();
-        if !cx.is_null() {
+        if !g.cx.is_null() {
             return sift_f2_gbuf_bytes(gb_p.cast());
         }
         let data_len = g._gdesc_pad.as_ptr().add(32).cast::<u32>().read_unaligned() as usize;
-        let ncols = gb_p.byte_add(78).cast::<u16>().read_unaligned() as usize;
+        let ncols = usize::from(g.ncols);
         let nrows = usize::from(g.nrows);
         let mut n = size_of::<CSiftF2GranuleBuf>()
             + data_len
@@ -338,7 +338,7 @@ pub unsafe fn gc_g_load_lazy_try(
 }
 pub unsafe fn gc_g_track_uncached_try(gb: *mut u8) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let gcx = *gb.byte_add(16).cast::<*mut u8>();
+        let gcx = (*gb.cast::<CSiftF2GranuleBuf>()).cx;
         sift_cache_adopt_in_raw(gcx.cast(), sift_f2_pg_top_xact_cx().cast());
         sift_f2_gbuf_track_xact(gb.cast());
         Ok(())
@@ -365,11 +365,12 @@ pub unsafe fn gc_g_adopt_and_attach_try(
         }
         let e = &mut *raw.cast::<CF2GcEntry>();
         e.key = *k;
-        let buf_cx = *gb.byte_add(16).cast::<*mut u8>();
+        let g = &mut *gb.cast::<CSiftF2GranuleBuf>();
+        let buf_cx = g.cx;
         {
             sift_cache_adopt_in_raw(buf_cx.cast(), gcx);
             sift_f2_gbuf_untrack_xact(gb.cast());
-            *gb.byte_add(364).cast::<bool>() = true;
+            g.cached = true;
             let _ = sift_f2_gbuf_ref(gb.cast());
             e.hold = CSiftLruHold {
                 queue: F2_GC_EVICTION.0.get(),
@@ -393,8 +394,9 @@ pub unsafe fn gc_g_adopt_and_attach_try(
 }
 pub unsafe fn gc_g_set_idle_cb(e: *mut u8, gb: *mut u8) {
     unsafe {
-        *gb.byte_add(368).cast::<*mut u8>() = e;
-        *gb.byte_add(376).cast::<*const u8>() = f2_gc_idle_cb as *const u8;
+        let g = &mut *gb.cast::<CSiftF2GranuleBuf>();
+        g.cache_entry = e;
+        g.on_idle = f2_gc_idle_cb as *const u8;
     }
 }
 pub unsafe fn gc_g_release_hold(e_raw: *mut u8) {
@@ -409,7 +411,7 @@ pub unsafe fn gc_g_release_hold(e_raw: *mut u8) {
     }
 }
 pub unsafe fn gc_g_refcnt(gb: *const u8) -> i64 {
-    i64::from(unsafe { gb.byte_add(8).cast::<u32>().read_unaligned() })
+    i64::from(unsafe { (*gb.cast::<CSiftF2GranuleBuf>()).refcnt })
 }
 pub fn gc_f_init() {
     let cx = init_cache_kind(c"sift cache f2 table frames", &GC_F_KIND.0, true);
@@ -433,7 +435,8 @@ pub unsafe fn gc_f_key(
         let mut ok = false;
         let mut fref = [0u32; 2];
         let mut eb = SiftErrBuf::default();
-        let view = gb.byte_add(112).cast();
+        let g = &*gb.cast::<CSiftF2GranuleBuf>();
+        let view = (&raw const g.view).cast();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_granule_frame_ref(view, ph, row, fref.as_mut_ptr().cast(), &mut ok)
         });
@@ -443,7 +446,6 @@ pub unsafe fn gc_f_key(
         let packed = (u64::from(fref[0]) << 16) | u64::from(fref[1] as u16);
         let mut cloc = CRelFileLocator::default();
         sift_f2_pg_rel_info(rel, &mut cloc, ptr::null_mut(), rh, ptr::null_mut());
-        let g = &*gb.cast::<CSiftF2GranuleBuf>();
         let pin = &*g.pin;
         *k = FKey {
             granule: GKey {
@@ -495,12 +497,12 @@ pub unsafe fn gc_f_inflate_try(
                     return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                 }
                 f8 = ptr_f.cast();
-                let view = gb.byte_add(112).cast();
+                let view = (&raw const (*gb.cast::<CSiftF2GranuleBuf>()).view).cast();
                 (sift_rs_granule_frame_f8(view, col as i32, fr, ptr_f.cast()))?;
                 entry_bytes = 96 + SIFT_FRAME_ROWS * 8;
             } else {
                 let mut nstr_i = 0i32;
-                let view = gb.byte_add(112).cast();
+                let view = (&raw const (*gb.cast::<CSiftF2GranuleBuf>()).view).cast();
                 (sift_rs_granule_frame_str(
                     view,
                     col as i32,

@@ -339,9 +339,9 @@ pub unsafe fn sift_cgord_pay(zr: &SiftCGOrdZonesC, out: &mut SiftCGOrdPayC) {
     }
     let (mins, maxs, nvs) = unsafe {
         (
-            core::slice::from_raw_parts(zr.min, nsb),
-            core::slice::from_raw_parts(zr.max, nsb),
-            core::slice::from_raw_parts(zr.nvals, nsb),
+            opt_slice(zr.min, nsb),
+            opt_slice(zr.max, nsb),
+            opt_slice(zr.nvals, nsb),
         )
     };
     let mut lo = i64::MAX;

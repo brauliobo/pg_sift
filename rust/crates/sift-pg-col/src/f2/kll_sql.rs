@@ -1,7 +1,7 @@
 use crate::c::sift_host_free;
 use crate::{f2::kll::SIFT_KLL_K_DEFAULT, f2::kll::sift_f2_kll_type_ok};
 use core::ffi::{CStr, c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::{DATEOID, INVALID_OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
@@ -78,7 +78,7 @@ pub unsafe fn sift_rs_approx_quantile(
         let ps_slice = if np == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(ps, np as usize)
+            sift_pg_base::guard::opt_slice(ps, np as usize)
         };
         for &p in ps_slice {
             if !(0.0..=1.0).contains(&p) {

@@ -6,7 +6,7 @@ use crate::host::{check_interrupts, pg_pfree};
 use crate::status::status_ok;
 use core::cmp::Ordering;
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
@@ -302,7 +302,7 @@ unsafe fn runs_merge_terms_rs(
         if !bt.pos.is_null() {
             pg_pfree(bt.pos);
         }
-        let _ = slice::from_raw_parts(rd, nr);
+        let _ = sift_pg_base::guard::opt_slice(rd, nr);
         res
     }
 }

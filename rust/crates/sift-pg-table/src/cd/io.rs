@@ -25,6 +25,7 @@ pub struct CHeadMaskInfo {
     pub anchor_npages: u32,
     pub chain_mask: u32,
 }
+sift_pg_base::from_zeros!(CHeadMaskInfo);
 use crate::leaf::cd_exec::{
     cdi_fresh_entry_try as sift_r3_cdi_fresh_entry_try,
     cdi_head_mask_read_try as sift_r3_cdi_head_mask_read_try,

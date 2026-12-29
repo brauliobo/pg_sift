@@ -145,7 +145,7 @@ pub(crate) fn sql_test_posblk(
             {
                 same = false;
             }
-            let mut bk: SiftPosBlk = core::mem::zeroed();
+            let mut bk: SiftPosBlk = sift_pg_base::zero::FromZeros::new_zeroed();
             if !sift_posblk_open(&raw mut bk, buf.as_ptr(), blk.len as u32, k as u32) {
                 same = false;
             }

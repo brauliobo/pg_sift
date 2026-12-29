@@ -140,7 +140,8 @@ fn framed_case_failures(
                 if ws[r].isnull != nl[r] {
                     failures += 1;
                 } else if !nl[r] {
-                    let got = core::slice::from_raw_parts(ws[r].p.cast::<u8>(), ws[r].len as usize);
+                    let got =
+                        sift_pg_base::guard::opt_slice(ws[r].p.cast::<u8>(), ws[r].len as usize);
                     if got != strs[r].as_bytes() {
                         failures += 1;
                     }

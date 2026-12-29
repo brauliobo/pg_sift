@@ -132,7 +132,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 ))?;
                 vr.rb = sift_vacuum_rewrite_budget(vr.ag);
                 if vr.em && vr.entries.len() > 1 {
-                    let mut wb: Box<CSiftMaintWindow> = Box::new(zeroed());
+                    let mut wb: Box<CSiftMaintWindow> = Box::new(FromZeros::new_zeroed());
                     wb.horizon = vr.old_fx;
                     wb.raw = vr.raw_o;
                     wb.target = vr.tgt_fx;
@@ -641,21 +641,21 @@ pub unsafe fn sift_vac_stage(
             raw_o: ro.value,
             target: t.value,
             pool: CSiftSpoolPool { budget: 0, used: 0 },
-            runs: zeroed(),
-            entry: zeroed(),
+            runs: FromZeros::new_zeroed(),
+            entry: FromZeros::new_zeroed(),
             ver: 0,
             ds: 0.0,
             old_cx: ptr::null_mut(),
             keep: ptr::null_mut(),
             ord: ptr::null_mut(),
             grp: ptr::null_mut(),
-            cur: zeroed(),
-            pg: zeroed(),
+            cur: FromZeros::new_zeroed(),
+            pg: FromZeros::new_zeroed(),
             pk: 0,
             b: None,
             ord_at: 0,
             ord_len: 0,
-            cur_it: zeroed(),
+            cur_it: FromZeros::new_zeroed(),
         };
         sift_vac_stage_run_c(r.cast(), ptr::from_mut(&mut vs).cast(), l, pl, df)
     }
@@ -695,10 +695,10 @@ pub unsafe fn sift_vac_settle(
             tgt: t.value,
             ag,
             kd,
-            entry: zeroed(),
+            entry: FromZeros::new_zeroed(),
             pts: Vec::new(),
             meta: Vec::new(),
-            shc: zeroed(),
+            shc: FromZeros::new_zeroed(),
         };
         sift_vac_settle_run_c(r.cast(), ptr::from_mut(&mut sc).cast(), kd, l)
     }

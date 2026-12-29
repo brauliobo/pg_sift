@@ -402,7 +402,7 @@ unsafe fn schema_count_flag(s: *const SiftColSchema, flag: u16) -> c_int {
         if sr.ncols <= 0 || sr.cols.is_null() {
             return 0;
         }
-        let cols = core::slice::from_raw_parts(sr.cols, sr.ncols as usize);
+        let cols = opt_slice(sr.cols, sr.ncols as usize);
         cols.iter().filter(|d| (d.flags & flag) != 0).count() as i32
     }
 }
@@ -426,7 +426,7 @@ pub unsafe fn cschema_serialize_vec(s: *const SiftColSchema) -> Vec<u8> {
         buf.extend_from_slice(&(sr.ncols as u32).to_le_bytes());
         buf.extend_from_slice(&sr.hash.to_le_bytes());
         if sr.ncols > 0 {
-            let cols = core::slice::from_raw_parts(sr.cols, sr.ncols as usize);
+            let cols = opt_slice(sr.cols, sr.ncols as usize);
             for d in cols {
                 push_disk_def(&mut buf, d, true);
             }
@@ -456,7 +456,7 @@ pub unsafe extern "C" fn sift_cschema_parse(
         if data.is_null() || len < 12 {
             return ptr::null_mut();
         }
-        let bytes = core::slice::from_raw_parts(data.cast::<u8>(), len);
+        let bytes = opt_slice(data.cast::<u8>(), len);
         let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
         let ncols = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
         let stored_hash = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
@@ -547,7 +547,7 @@ pub unsafe fn sift_arr_img_open(
         {
             return false;
         }
-        let bytes = core::slice::from_raw_parts(img, img_len as usize);
+        let bytes = opt_slice(img, img_len as usize);
         if (bytes[0] & 3) != 0 {
             return false;
         }
@@ -628,7 +628,7 @@ pub unsafe fn sift_arr_img_next(
             }
         }
         st.idx += 1;
-        let bytes = core::slice::from_raw_parts(st.p, st.len as usize);
+        let bytes = opt_slice(st.p, st.len as usize);
         if st.kind == SIFT_ARR_TEXT {
             if st.pos < st.len && bytes[st.pos as usize] == 0 {
                 st.pos = align4(st.pos);

@@ -379,7 +379,7 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
             let idx_oid = sift_cpg_rel_oid(g.j.index);
             let stamp = *g.stamp;
             let key_slice = if g.nkeys > 0 {
-                core::slice::from_raw_parts(g.keys, g.nkeys as usize)
+                sift_pg_base::guard::opt_slice(g.keys, g.nkeys as usize)
             } else {
                 &[]
             };
@@ -448,10 +448,13 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
                     }
                     let mut all = Vec::with_capacity(now_n + (ch.n as usize));
                     if now_n > 0 {
-                        all.extend_from_slice(core::slice::from_raw_parts(now_ptr, now_n));
+                        all.extend_from_slice(sift_pg_base::guard::opt_slice(now_ptr, now_n));
                     }
                     if ch.n > 0 {
-                        all.extend_from_slice(core::slice::from_raw_parts(ch.keys, ch.n as usize));
+                        all.extend_from_slice(sift_pg_base::guard::opt_slice(
+                            ch.keys,
+                            ch.n as usize,
+                        ));
                     }
                     all.sort_unstable();
                     all.dedup();

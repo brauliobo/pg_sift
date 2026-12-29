@@ -324,7 +324,7 @@ fn plain_varlena(s: *const u8, len: u32) -> bool {
         if len < 4 {
             return false;
         }
-        let hdr = *s.cast::<u32>();
+        let hdr = s.cast::<u32>().read_unaligned();
         if (hdr & 0x03) == 0x02 {
             return false;
         }

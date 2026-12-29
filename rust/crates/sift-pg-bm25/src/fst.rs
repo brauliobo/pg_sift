@@ -1,7 +1,6 @@
 use crate::guard::opt_slice;
 use crate::{SiftFst, SiftQNode};
 use core::ffi::{c_char, c_int};
-use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::dict::fst::{FstBuilder, FstView};
 use sift_host::SiftError;
@@ -44,7 +43,7 @@ pub unsafe fn sift_rs_fst_builder_add(
                 "sift fst: invalid term len {len}"
             )));
         }
-        let slice = slice::from_raw_parts(term.cast::<u8>(), len as usize);
+        let slice = opt_slice(term.cast::<u8>(), len as usize);
         if let Some(hf) = builder.hash_fn {
             let wrapper = |canon: &[u8]| hf(canon.as_ptr(), canon.len());
             builder.inner.add_with_hash(slice, val, Some(&wrapper))

@@ -208,10 +208,10 @@ pub fn like_pred_impl(
         let pat = if pat_ptr.is_null() || len == 0 {
             &[]
         } else {
-            core::slice::from_raw_parts(pat_ptr.cast::<u8>(), len)
+            sift_pg_base::guard::opt_slice(pat_ptr.cast::<u8>(), len)
         };
         let buf = pg_alloc_in(ptr::null_mut(), len + 1, false)?.cast::<u8>();
-        let buf_slice = core::slice::from_raw_parts_mut(buf, len + 1);
+        let buf_slice = sift_pg_base::guard::opt_slice_mut(buf, len + 1);
         let mut rest = len;
         let n = if starts_with {
             if len > 0 {
@@ -394,8 +394,8 @@ fn same_constant(def: &SiftColDef, a: &SiftColValue, b: &SiftColValue) -> bool {
                 return true;
             }
             let (aslice, bslice) = (
-                core::slice::from_raw_parts(a.v.s.cast::<u8>(), a.len as usize),
-                core::slice::from_raw_parts(b.v.s.cast::<u8>(), b.len as usize),
+                sift_pg_base::guard::opt_slice(a.v.s.cast::<u8>(), a.len as usize),
+                sift_pg_base::guard::opt_slice(b.v.s.cast::<u8>(), b.len as usize),
             );
             return aslice == bslice;
         }
@@ -424,8 +424,8 @@ fn common_constants(
             return Ok(false);
         }
         let (cslice, bslice) = (
-            core::slice::from_raw_parts(cut.vals, ncut),
-            core::slice::from_raw_parts(by.vals, nby),
+            sift_pg_base::guard::opt_slice(cut.vals, ncut),
+            sift_pg_base::guard::opt_slice(by.vals, nby),
         );
         let kept = pg_alloc_in(ptr::null_mut(), ncut * size_of::<SiftColValue>(), false)?
             .cast::<SiftColValue>();
@@ -526,7 +526,7 @@ fn bounded_constants(
         if n == 0 {
             return Ok(false);
         }
-        let lslice = core::slice::from_raw_parts(list.vals, n);
+        let lslice = sift_pg_base::guard::opt_slice(list.vals, n);
         let kept = pg_alloc_in(ptr::null_mut(), n * size_of::<SiftColValue>(), false)?
             .cast::<SiftColValue>();
         let mut m = 0usize;

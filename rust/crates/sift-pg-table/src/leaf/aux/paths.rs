@@ -141,7 +141,7 @@ pub unsafe fn pth_validate_spec_try(
             if k > 0 {
                 let mut metas = Vec::with_capacity(k as usize);
                 for i in 0..k {
-                    let mut d: sift_abi::ffi::CSiftColDef = unsafe { core::mem::zeroed() };
+                    let mut d = sift_abi::ffi::CSiftColDef::default();
                     unsafe { sift_col_shred_leaf(sh, a, i, ptr::from_mut(&mut d).cast()) };
                     metas.push(CR3PathDefMeta {
                         path: d.path,

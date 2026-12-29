@@ -117,7 +117,7 @@ pub unsafe fn dml_tuple_delete_try(
         let ip = *tid.cast::<CItemPointerData>();
         let blk = (u32::from(ip.bi_hi) << 16) | u32::from(ip.bi_lo);
         let pk = (u64::from(blk) << 16) | u64::from(ip.ip_posid);
-        let mut loc: CSiftF2Loc = core::mem::zeroed();
+        let mut loc: CSiftF2Loc = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut wt = false;
         let mut res = sift_tbl_f2_lock_for_modify(
             rel,
@@ -252,7 +252,7 @@ pub unsafe fn dml_tuple_update_try(
         let ip = *ot.cast::<CItemPointerData>();
         let blk = (u32::from(ip.bi_hi) << 16) | u32::from(ip.bi_lo);
         let op = (u64::from(blk) << 16) | u64::from(ip.ip_posid);
-        let mut loc: CSiftF2Loc = core::mem::zeroed();
+        let mut loc: CSiftF2Loc = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut sio = CSiftF2PgIo {
             p0: rel.cast(),
             b0: true,
@@ -406,7 +406,7 @@ pub unsafe fn dml_tuple_update_try(
                         .cast::<sift_pg_base::abi::sift_types::CSiftPartDesc>())
                     .ext_flags;
                     let in_slab = (ext_fl & SIFT_PART_EXT_SLAB) != 0;
-                    let mut patch: CSiftColDeltaPlan = core::mem::zeroed();
+                    let mut patch: CSiftColDeltaPlan = sift_pg_base::zero::FromZeros::new_zeroed();
                     if !in_slab {
                         sift_rs_col_delta_plan(
                             rel,
@@ -470,7 +470,7 @@ pub unsafe fn dml_tuple_update_try(
                         let bulk_rows = if peek.is_null() {
                             0
                         } else {
-                            peek.byte_add(576).cast::<u32>().read_unaligned()
+                            (*peek.cast::<crate::types::CSiftTxnStageHostFields>()).bulk_rows
                         };
                         if sift_tbl_rowlock_is_escalated(rel) && bulk_rows == 0 {
                             let mut _ts2 = ptr::null_mut();

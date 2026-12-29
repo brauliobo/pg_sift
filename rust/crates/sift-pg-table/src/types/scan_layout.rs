@@ -242,14 +242,19 @@ const _: () = {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2GranuleBuf {
-    pub _pad0: [u8; 32],
+    pub cache_hold: *mut u8,
+    pub refcnt: u32,
+    pub _pad0a: u32,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub store: *const CSiftF2Store,
     pub pin: *mut CSiftF2PartPin,
     pub _pad1: [u8; 32],
     pub granule_id: u32,
     pub nrows: u16,
-    pub _pad2: [u8; 10],
+    pub ncols: u16,
+    pub rec: *mut c_char,
     pub chunk_slices: *mut *mut c_void,
-    pub _pad3: [u8; 4],
+    pub nchunks: u32,
     pub prefix_len: u32,
     pub gran_base: u64,
     pub view: CGranuleView,
@@ -272,14 +277,30 @@ pub struct CSiftF2GranuleBuf {
     pub col_isnull: *mut *mut bool,
     pub patch: *mut c_void,
     pub patch_arg: *mut c_void,
-    pub _pad5: [u8; 72],
+    pub lazy: *mut u8,
+    pub tids_sorted: bool,
+    pub _pad5a: [u8; 7],
+    pub tid_ht: *mut u16,
+    pub tid_ht_mask: u32,
+    pub cached: bool,
+    pub _pad5b: [u8; 3],
+    pub cache_entry: *mut u8,
+    pub on_idle: *const u8,
+    pub xact_node: [*mut u8; 2],
+    pub subid: u32,
+    pub on_xact_list: bool,
+    pub _pad5c: [u8; 3],
     pub ext_holds: c_int,
     pub _pad6: [u8; 4],
 }
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2GranuleBuf>() == 416);
+const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, refcnt) == 8);
+const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, cx) == 16);
+const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, store) == 24);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, pin) == 32);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, granule_id) == 72);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, nrows) == 76);
+const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, ncols) == 78);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, chunk_slices) == 88);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, prefix_len) == 100);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, gran_base) == 104);
@@ -294,7 +315,40 @@ const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, col
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, col_isnull) == 312);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, patch) == 320);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, patch_arg) == 328);
+const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, lazy) == 336);
+const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, tids_sorted) == 344);
+const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, cached) == 364);
+const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, cache_entry) == 368);
+const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, on_idle) == 376);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, ext_holds) == 408);
+
+/// Tail fields of `SiftTxnStage` (`postgres/include/col/f2/f2.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftTxnStageHostFields {
+    pub _pad0: [u8; 544],
+    pub host_stage: *mut u8,
+    pub host_event: *mut u8,
+    pub host_holds_in: *const u8,
+    pub bulk_rows: u32,
+    pub _pad1: u32,
+    pub bulk_budget: u64,
+    pub host_pending: u32,
+    pub _pad2: u32,
+    pub host_mem: u64,
+    pub row_source: c_int,
+    pub sub_max: u32,
+}
+const _: () = {
+    assert!(core::mem::size_of::<CSiftTxnStageHostFields>() == 608);
+    assert!(core::mem::offset_of!(CSiftTxnStageHostFields, host_stage) == 544);
+    assert!(core::mem::offset_of!(CSiftTxnStageHostFields, host_event) == 552);
+    assert!(core::mem::offset_of!(CSiftTxnStageHostFields, host_holds_in) == 560);
+    assert!(core::mem::offset_of!(CSiftTxnStageHostFields, bulk_rows) == 568);
+    assert!(core::mem::offset_of!(CSiftTxnStageHostFields, bulk_budget) == 576);
+    assert!(core::mem::offset_of!(CSiftTxnStageHostFields, host_pending) == 584);
+    assert!(core::mem::offset_of!(CSiftTxnStageHostFields, host_mem) == 592);
+};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftStoreScanOpts {

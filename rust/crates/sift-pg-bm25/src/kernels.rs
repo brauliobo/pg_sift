@@ -5,8 +5,8 @@ use crate::bm25_kern::{
     sift_kernels_neon, tf_decode_scalar_rs, ub_accum_scalar_rs, vm_scalar_rs,
 };
 use core::ffi::c_int;
+use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
-use core::{ptr, slice};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use sift_abi::SIFT_SIMD_NEON;
 use sift_abi::SIFT_SIMD_SCALAR;
@@ -166,12 +166,15 @@ pub unsafe extern "C" fn sift_kern_tf_encode(
         if count == 0 {
             return;
         }
-        let (p, tf_s) = (&mut *pos, slice::from_raw_parts(tf, count as usize));
+        let (p, tf_s) = (
+            &mut *pos,
+            sift_pg_base::guard::opt_slice(tf, count as usize),
+        );
         let l1_len = ((p.rank as usize) + (count as usize)).div_ceil(8);
         let nib_len = ((p.nib as usize) + (count as usize)).div_ceil(2);
         let esc_len = (p.esc as usize) + (count as usize);
         let (l1_s, nib_s, esc_s) = (
-            slice::from_raw_parts_mut(l1, l1_len),
+            sift_pg_base::guard::opt_slice_mut(l1, l1_len),
             crate::guard::opt_slice_mut(nib, nib_len),
             crate::guard::opt_slice_mut(esc, esc_len),
         );
@@ -242,7 +245,7 @@ pub unsafe extern "C" fn sift_kern_topk_sort(t: *mut SiftTopK) -> i64 {
         if n <= 1 || tk.hit.is_null() {
             return tk.n;
         }
-        let slice = slice::from_raw_parts_mut(tk.hit, n);
+        let slice = sift_pg_base::guard::opt_slice_mut(tk.hit, n);
         topk_sort_by(slice, hit_better);
         tk.n
     }

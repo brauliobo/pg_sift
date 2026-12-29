@@ -1,6 +1,6 @@
 use crate::c::sift_host_alloc;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::analyze::SIFT_FIELDS_BYTES;
@@ -213,7 +213,7 @@ impl SiftBm25Limits {
     }
 }
 pub(crate) fn c_array_bytes(buf: &[c_char]) -> &[u8] {
-    let raw = unsafe { slice::from_raw_parts(buf.as_ptr().cast::<u8>(), buf.len()) };
+    let raw = unsafe { sift_pg_base::guard::opt_slice(buf.as_ptr().cast::<u8>(), buf.len()) };
     let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
     &raw[..end]
 }

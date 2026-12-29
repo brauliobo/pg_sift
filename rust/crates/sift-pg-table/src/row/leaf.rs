@@ -108,7 +108,9 @@ fn read_state_inner(
             rs.xmin = *gb.single_xmin_mut();
             rs.cmin = *gb.single_cmin_mut();
         } else {
-            let vers = *loc.gb.byte_add(248).cast::<*const CRowVerEntry>();
+            let vers = (*loc.gb.cast::<crate::types::CSiftF2GranuleBuf>())
+                .vers
+                .cast::<CRowVerEntry>();
             let v = *vers.add(usize::from(loc.row));
             rs.xmin = v.xmin;
             rs.cmin = v.cmin;

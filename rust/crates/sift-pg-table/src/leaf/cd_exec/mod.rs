@@ -61,12 +61,12 @@ use crate::leaf::{
     tbl_extra,
 };
 use crate::types::{
-    CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView,
-    CSiftPartitionEntry, CSiftPlanSnapshot, CSiftTblVis, SIFT_PARTENTRY_TAIL_BACKED,
-    StructReadGuard, sift_host_mcxt_register_cb,
+    CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry,
+    CSiftPlanSnapshot, CSiftTblVis, SIFT_PARTENTRY_TAIL_BACKED, StructReadGuard,
+    sift_host_mcxt_register_cb,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::ffi::CRelFileLocator;
@@ -78,6 +78,7 @@ use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
 use sift_pg_base::c::sift_host_alloc;
 use sift_pg_base::guard::call_host;
 use sift_pg_base::pg::externs::{sift_col_delta_part_map_free, sift_manifest_new_gen};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 #[inline]
 pub fn cd_rec_is_of_row(h: &CSiftColDeltaEntryHdr, t: &CSiftColDeltaTarget) -> bool {
@@ -154,6 +155,7 @@ pub struct CSiftColDeltaPlan {
     pub flags: u8,
     pub cols: [CSiftColDeltaCol; SIFT_COL_DELTA_MAX_COLS_PER_REC],
 }
+sift_pg_base::from_zeros!(CSiftColDeltaPlan);
 #[repr(C)]
 struct CSiftColDeltaCells {
     kind: c_int,
@@ -477,7 +479,7 @@ pub unsafe fn cds_set_par_tail(
     let h = unsafe { &mut *h_p.cast::<CParViewHolder>() };
     h.entry = unsafe { *e.cast::<CSiftPartitionEntry>() };
     h.tv = unsafe { *tv.cast::<CSiftPartTailView>() };
-    h.view = unsafe { zeroed() };
+    h.view = FromZeros::new_zeroed();
     h.view.manifest_version = ver;
     h.view.npartitions = 1;
     h.view.partitions = &mut h.entry;

@@ -107,7 +107,7 @@ unsafe fn group_counts_add(
         while *gc.slots.add(h as usize) != 0 {
             let idx = (*gc.slots.add(h as usize) - 1) as usize;
             if *gc.nulls.add(idx) == nullmask
-                && core::slice::from_raw_parts(gc.keys.add(idx * nk), nk) == keys
+                && sift_pg_base::guard::opt_slice(gc.keys.add(idx * nk), nk) == keys
             {
                 *gc.counts.add(idx) += 1;
                 return Ok(());

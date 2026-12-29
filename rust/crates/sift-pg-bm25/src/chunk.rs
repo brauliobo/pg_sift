@@ -3,7 +3,7 @@ use super::{
 };
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::bitmap::{
     ContainerType, chunk_check_cstr, chunk_count, chunk_decode_array_into, chunk_encode_with_scan,
@@ -107,7 +107,7 @@ pub unsafe extern "C" fn sift_chunk_encode(
         if out.is_null() {
             return size;
         }
-        let dst = slice::from_raw_parts_mut(out, size);
+        let dst = opt_slice_mut(out, size);
         chunk_encode_with_scan(&pm_arr, om_slice, count, maxbit, ct, Some(dst))
     }
 }
@@ -133,7 +133,7 @@ unsafe fn checked_chunk_bytes(chunk: *const u8) -> usize {
         let n = (h >> 8) as usize;
         let w = (h & 0x7f) as usize;
         if (h & 0x80) == 0 {
-            let pm = chunk_pagemask(slice::from_raw_parts(chunk, 36));
+            let pm = chunk_pagemask(opt_slice(chunk, 36));
             36 + (pages_count(&pm) as usize) * w
         } else {
             let es = if w <= 32 { 2usize } else { 4usize };
@@ -154,7 +154,7 @@ pub unsafe fn sift_rs_chunk_grp(
         let w = h & 0x7f;
         let n = h >> 8;
         if (h & 0x80) == 0 {
-            let pages = chunk_pagemask(slice::from_raw_parts(chunk, 36));
+            let pages = chunk_pagemask(opt_slice(chunk, 36));
             *g = SiftGrp {
                 gid,
                 w,
@@ -240,7 +240,7 @@ pub unsafe fn sift_rs_keylist_decode(
             }
         };
         if !tids.is_empty() && !out.is_null() {
-            slice::from_raw_parts_mut(out, tids.len()).copy_from_slice(&tids);
+            opt_slice_mut(out, tids.len()).copy_from_slice(&tids);
         }
         tids.len() as u32
     }

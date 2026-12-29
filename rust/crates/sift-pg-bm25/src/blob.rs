@@ -1,7 +1,7 @@
 use super::chunk::ctype_from_c;
 use super::{SIFT_GROUPED, SIFT_LIST, SiftEncOpts, get_varint_padded, ld32};
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_bm25::bitmap::{
     BlobKind, EncodeOpts, check_blob_cstr, encode_blob, encode_blob_size, tf_quant, w_for,
 };
@@ -76,7 +76,7 @@ pub unsafe extern "C" fn sift_encode(
         let tf_slice = if tf.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(tf, nu))
+            Some(sift_pg_base::guard::opt_slice(tf, nu))
         };
         if out.is_null() {
             return encode_blob_size(tids, tf_slice, &enc_opts);
@@ -84,10 +84,10 @@ pub unsafe extern "C" fn sift_encode(
         let ub_slice = if ub.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(ub, nu))
+            Some(sift_pg_base::guard::opt_slice(ub, nu))
         };
         let encoded = encode_blob(tids, tf_slice, ub_slice, &enc_opts);
-        slice::from_raw_parts_mut(out, encoded.len()).copy_from_slice(&encoded);
+        sift_pg_base::guard::opt_slice_mut(out, encoded.len()).copy_from_slice(&encoded);
         encoded.len()
     }
 }

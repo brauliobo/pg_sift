@@ -30,7 +30,7 @@ unsafe extern "C" fn spill_prepare_cb(recs: *const CSiftTouched, n: u32, _arg: *
         if recs.is_null() || n == 0 {
             return;
         }
-        let slice = core::slice::from_raw_parts(recs, n as usize);
+        let slice = sift_pg_base::guard::opt_slice(recs, n as usize);
         for r in slice {
             sift_lock_2pc_prepare_row(r);
         }

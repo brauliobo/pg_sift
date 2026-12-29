@@ -277,7 +277,7 @@ unsafe fn varlena_size_any(p: *const u8) -> u32 {
         if (b0 & 1) != 0 {
             u32::from((b0 >> 1) & 0x7F)
         } else {
-            *p.cast::<u32>() >> 2
+            p.cast::<u32>().read_unaligned() >> 2
         }
     }
 }

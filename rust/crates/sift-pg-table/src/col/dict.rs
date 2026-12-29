@@ -349,7 +349,7 @@ pub unsafe fn sift_cdict_plain_valid(d: *const SiftCDictC) -> bool {
             return false;
         }
         let dr = &*d;
-        let offs = core::slice::from_raw_parts(dr.off, dr.n as usize + 1);
+        let offs = opt_slice(dr.off, dr.n as usize + 1);
         for c in 0..(dr.n as usize) {
             if offs[c + 1] < offs[c] || (offs[c + 1] - offs[c]) as usize > SIFT_COL_DICT_MAX_ENTRY {
                 return false;

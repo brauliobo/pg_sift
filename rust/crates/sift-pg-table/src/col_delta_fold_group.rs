@@ -1,7 +1,7 @@
 use crate::types::CSiftRowBuf;
 use core::ffi::c_char;
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 use sift_pg_core::sys::root::host_alloc_in;
@@ -243,7 +243,7 @@ unsafe fn read_scalar_col<T: Copy + Default>(cols: *mut *mut T, c: usize, total:
         if !cols.is_null() {
             let p = *cols.add(c);
             if !p.is_null() {
-                return slice::from_raw_parts(p, total).to_vec();
+                return sift_pg_base::guard::opt_slice(p, total).to_vec();
             }
         }
         vec![T::default(); total]
@@ -313,11 +313,11 @@ fn read_child_leaf(rb: &CSiftRowBuf, c: usize, total: usize) -> LeafStorage {
         if isnull_p.is_null() {
             return empty_leaf(kind, total);
         }
-        let nulls = slice::from_raw_parts(isnull_p, total).to_vec();
+        let nulls = sift_pg_base::guard::opt_slice(isnull_p, total).to_vec();
         let tags = if !rb.tag.is_null() {
             let tp = *rb.tag.add(c);
             if !tp.is_null() {
-                Some(slice::from_raw_parts(tp, total).to_vec())
+                Some(sift_pg_base::guard::opt_slice(tp, total).to_vec())
             } else {
                 None
             }
@@ -327,14 +327,15 @@ fn read_child_leaf(rb: &CSiftRowBuf, c: usize, total: usize) -> LeafStorage {
         let xpay = if !rb.xpay.is_null() && !rb.xplen.is_null() {
             let (xp_arr, xl_arr) = (*rb.xpay.add(c), *rb.xplen.add(c));
             if !xp_arr.is_null() && !xl_arr.is_null() {
-                let ptrs = slice::from_raw_parts(xp_arr, total);
-                let lens = slice::from_raw_parts(xl_arr, total);
+                let ptrs = sift_pg_base::guard::opt_slice(xp_arr, total);
+                let lens = sift_pg_base::guard::opt_slice(xl_arr, total);
                 let v = ptrs
                     .iter()
                     .zip(lens)
                     .map(|(&p, &len)| {
-                        (!p.is_null())
-                            .then(|| Box::from(slice::from_raw_parts(p.cast::<u8>(), len as usize)))
+                        (!p.is_null()).then(|| {
+                            Box::from(sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize))
+                        })
                     })
                     .collect();
                 Some(v)
@@ -384,7 +385,7 @@ fn read_child_leaf(rb: &CSiftRowBuf, c: usize, total: usize) -> LeafStorage {
                         if ptr_k.is_null() {
                             vals.push(Some(Box::<[u8]>::default()));
                         } else {
-                            let bytes = slice::from_raw_parts(ptr_k.cast::<u8>(), len_k);
+                            let bytes = sift_pg_base::guard::opt_slice(ptr_k.cast::<u8>(), len_k);
                             vals.push(Some(bytes.to_vec().into_boxed_slice()));
                         }
                     }
@@ -426,7 +427,7 @@ unsafe fn write_bytes_col(
         let old_ptrs: Vec<*const c_char> = {
             let sp = *ptr_col;
             if !sp.is_null() && old_total > 0 {
-                slice::from_raw_parts(sp, old_total).to_vec()
+                sift_pg_base::guard::opt_slice(sp, old_total).to_vec()
             } else {
                 Vec::new()
             }
@@ -436,8 +437,8 @@ unsafe fn write_bytes_col(
         if dst_p.is_null() || dst_l.is_null() {
             return;
         }
-        let ptrs = slice::from_raw_parts_mut(dst_p, total);
-        let lens = slice::from_raw_parts_mut(dst_l, total);
+        let ptrs = sift_pg_base::guard::opt_slice_mut(dst_p, total);
+        let lens = sift_pg_base::guard::opt_slice_mut(dst_l, total);
         let Some(vals) = vals_opt else {
             ptrs.fill(ptr::null());
             lens.fill(0);
@@ -660,7 +661,7 @@ pub unsafe fn sift_col_delta_fold_apply_group(rb: *mut CSiftRowBuf, p: *const CS
         if payload_ptr.is_null() || patch.vlen == 0 {
             return;
         }
-        let payload = slice::from_raw_parts(payload_ptr, usize::from(patch.vlen));
+        let payload = sift_pg_base::guard::opt_slice(payload_ptr, usize::from(patch.vlen));
         let decoded = decode_group_payload(rb_ref, payload);
         let (row, nrows) = (usize::from(patch.row_ordinal), rb_ref.n as usize);
         let ncols = rb_ref.ncols as usize;
@@ -672,7 +673,7 @@ pub unsafe fn sift_col_delta_fold_apply_group(rb: *mut CSiftRowBuf, p: *const CS
             if es_ptr.is_null() {
                 continue;
             }
-            let estart = slice::from_raw_parts(es_ptr, nrows + 1).to_vec();
+            let estart = sift_pg_base::guard::opt_slice(es_ptr, nrows + 1).to_vec();
             let old_total = *estart.last().unwrap_or(&0) as usize;
             let old_start = estart[row] as usize;
             let old_cnt = (estart[row + 1] - estart[row]) as usize;

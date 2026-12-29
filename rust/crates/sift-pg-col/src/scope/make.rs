@@ -95,7 +95,7 @@ fn journal_index_inner(
     let (oids_ptr, lc_count) = unsafe { super::host_b2::journal_rel_index_list(rel) }?;
     let n = lc_count as usize;
     let oids: Vec<u32> = if n > 0 && !oids_ptr.is_null() {
-        unsafe { core::slice::from_raw_parts(oids_ptr, n) }.to_vec()
+        unsafe { sift_pg_base::guard::opt_slice(oids_ptr, n) }.to_vec()
     } else {
         Vec::new()
     };
@@ -225,7 +225,7 @@ pub unsafe fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
     let ptr = sc_journals;
     let n = sc_count as usize;
     let made: Vec<u32> = if n > 0 && !ptr.is_null() {
-        unsafe { core::slice::from_raw_parts(ptr, n) }.to_vec()
+        unsafe { sift_pg_base::guard::opt_slice(ptr, n) }.to_vec()
     } else {
         Vec::new()
     };
@@ -246,7 +246,7 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
             return Ok(());
         }
         let nu = n as usize;
-        let raw_vec = core::slice::from_raw_parts(raw, nu).to_vec();
+        let raw_vec = sift_pg_base::guard::opt_slice(raw, nu).to_vec();
         sift_cpg_pfree(raw.cast());
         let mut heaps = vec![0u32; nu];
         for (i, &oid) in raw_vec.iter().enumerate() {

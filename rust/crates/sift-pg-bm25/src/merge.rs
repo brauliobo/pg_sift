@@ -3,7 +3,7 @@ use crate::consts::SIFT_SEG_DIRTY;
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_bm25::merge_policy::{
     MergePlanSeg, merge_irreducible_count, merge_reducible_counts, merge_same_tier, pick_merge_plan,
@@ -40,7 +40,7 @@ pub unsafe extern "C" fn sift_merge_same_tier(
     if n <= 1 || pol.is_null() || e.is_null() {
         return true;
     }
-    let (pol, entries) = unsafe { (&*pol, slice::from_raw_parts(e, n as usize)) };
+    let (pol, entries) = unsafe { (&*pol, opt_slice(e, n as usize)) };
     let sizes: Vec<u64> = entries.iter().map(|s| s.bytes).collect();
     merge_same_tier(&sizes, pol.tier_base, pol.fanin)
 }
@@ -204,7 +204,7 @@ pub unsafe fn sift_rs_merge_pick_plan(
         );
         qr.first = first as i32;
         if picked > 0 && !sel.is_null() {
-            let dst = slice::from_raw_parts_mut(sel, picked as usize);
+            let dst = opt_slice_mut(sel, picked as usize);
             for (k, out_slot) in dst.iter_mut().enumerate() {
                 *out_slot = *order[first + k];
             }

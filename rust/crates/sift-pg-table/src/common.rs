@@ -606,6 +606,8 @@ pub struct CSiftVacItem {
     pub gen_id: u64,
 }
 #[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftVacItem);
+#[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub fn sift_col_delta_part_map_unref(map: *mut SiftColDeltaPartMap);
     pub fn sift_f2_pg_tranche(tr: c_int, name: *const c_char) -> c_int;

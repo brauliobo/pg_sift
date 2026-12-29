@@ -333,7 +333,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
         });
         let mut gvec = crate::guard::opt_slice(gens, ng.max(0) as usize).to_vec();
         gvec.sort_unstable();
-        let mut f = Box::new(FoldState {
+        let f_ptr = Box::into_raw(Box::new(FoldState {
             rel,
             store: store.cast(),
             hc,
@@ -357,13 +357,16 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
             out: ptr::null_mut(),
             new_anchor: crate::cd::xlog::CSiftColDeltaAnchor::default(),
             stripped: 0,
-        });
+        }));
+        // Register the MemoryContext drop callback before any diverging PG call
+        // so `FoldState` (and its owned `Vec`s / `Trail`s) cannot leak on `ereport`.
+        sift_pg_cd_own(f_ptr.cast(), fold_state_drop);
+        let f = &mut *f_ptr;
         if trail_open(&mut f.trail, rel, e, None) {
             let live = sift_col_delta_sorted_gens(parts, np);
             let mut why = ptr::null();
             f.idx =
                 sift_col_delta_fold_idx_new(f.gens.as_ptr(), f.gens.len() as c_int, f.trail.npages);
-            let f_ptr: *mut FoldState = &mut *f;
             pg_result(rel, || {
                 sift_rs_fold_open_scan(FoldOpenScanReq {
                     trail: f.trail.rs,
@@ -390,9 +393,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
                 sift_pg_cd_corrupt_why(rel, why, sift_pg_cd_entry_part_id(e.cast()));
             }
         }
-        let raw = Box::into_raw(f).cast();
-        sift_pg_cd_own(raw, fold_state_drop);
-        raw
+        f_ptr.cast()
     }
 }
 unsafe extern "C" fn fold_state_drop(ptr: *mut c_void) {

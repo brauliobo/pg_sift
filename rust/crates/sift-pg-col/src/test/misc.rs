@@ -546,7 +546,7 @@ pub(super) fn run_col_read_or_counters(
                     let mut less = *sref;
                     let mut first = vec![0u32; cnt + 16];
                     let nw = sref.nwords as usize;
-                    let mut bits = core::slice::from_raw_parts(sref.bits, nw).to_vec();
+                    let mut bits = sift_pg_base::guard::opt_slice(sref.bits, nw).to_vec();
                     less.bits = bits.as_mut_ptr();
                     let _ = crate::host::f1::sift_col_sel_idx(sref, first.as_mut_ptr());
                     let f0 = first[0] as usize;

@@ -68,7 +68,7 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
         };
         let mut pairs: Vec<(u32, i16)> = Vec::new();
         if !raw_keys.is_null() && nkeys > 0 {
-            let slice = core::slice::from_raw_parts(raw_keys, nkeys as usize);
+            let slice = sift_pg_base::guard::opt_slice(raw_keys, nkeys as usize);
             pairs.extend(slice.iter().map(|k| (k.table, k.att)));
             sift_cpg_pfree(raw_keys.cast());
         }
@@ -182,7 +182,7 @@ pub unsafe fn sift_rs_col_drain_writers(
         let _f = || {
             let (items, count) = sift_r3_lock_get_conflicts_try(relid, mode)?;
             if count > 0 && !items.is_null() {
-                let slice = core::slice::from_raw_parts(items, count as usize);
+                let slice = sift_pg_base::guard::opt_slice(items, count as usize);
                 let shown = slice.len().min(8);
                 let mut detail = String::new();
                 for (i, c) in slice[..shown].iter().enumerate() {

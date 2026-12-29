@@ -541,7 +541,7 @@ pub(crate) unsafe fn bm25a_unique_tsort_next_try(
         )
     };
     if st == SiftStatus::Ok && (*ok_out) && len >= 14 && !ptr.is_null() {
-        let raw = unsafe { core::slice::from_raw_parts(ptr, 14) };
+        let raw = unsafe { sift_pg_base::guard::opt_slice(ptr, 14) };
         *key_out = u64::from_be_bytes(raw[..8].try_into().unwrap_or([0; 8])) as i64;
         *blk_out = u32::from_be_bytes(raw[8..12].try_into().unwrap_or([0; 4]));
         *off_out = u16::from_be_bytes(raw[12..14].try_into().unwrap_or([0; 2]));

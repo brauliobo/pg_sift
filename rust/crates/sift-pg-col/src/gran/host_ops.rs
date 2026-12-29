@@ -97,7 +97,7 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
         {
             return sift_r3_part_read_ranges(rel, part.cast(), ranges, n, dst_base, mode, eb);
         }
-        let mut sorted = core::slice::from_raw_parts(ranges, n as usize).to_vec();
+        let mut sorted = sift_pg_base::guard::opt_slice(ranges, n as usize).to_vec();
         sift_host::sort::sort_unstable_by_key(&mut sorted[..], |r| r.off);
         let (page_pay, mut cap) = (SIFT_PAGE_PAYLOAD as u64, 0u64);
         for r in &sorted {
@@ -214,7 +214,7 @@ pub unsafe fn sift_r3_gpw_put_str_dict_chunk_try(
         let slen = unsafe { *de.len.add(idx) } as usize;
         if slen > 0 {
             let sp = unsafe { *de.p.add(idx) }.cast::<u8>();
-            bytes.extend_from_slice(unsafe { core::slice::from_raw_parts(sp, slen) });
+            bytes.extend_from_slice(unsafe { sift_pg_base::guard::opt_slice(sp, slen) });
         }
         off.push(bytes.len() as u32);
     }

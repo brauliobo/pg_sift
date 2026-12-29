@@ -290,7 +290,7 @@ fn untransform_pairs(datum: usize) -> Result<Vec<(String, String)>, sift_host::S
         let (pairs, n) = sift_r3_opt_untransform_try(datum)?;
         let mut out = Vec::new();
         if !pairs.is_null() && n > 0 {
-            let slice = core::slice::from_raw_parts(pairs, n as usize);
+            let slice = sift_pg_base::guard::opt_slice(pairs, n as usize);
             for p in slice {
                 let (k, v) = (cstr_str(p.name).to_owned(), cstr_str(p.val).to_owned());
                 out.push((k, v));

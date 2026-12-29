@@ -163,7 +163,7 @@ fn col_tags_clear(col: &SiftColInC, nrows: usize) -> bool {
     if col.tag.is_null() {
         return true;
     }
-    let tags = unsafe { core::slice::from_raw_parts(col.tag, nrows) };
+    let tags = unsafe { sift_pg_base::guard::opt_slice(col.tag, nrows) };
     tags.iter().all(|&t| t == 0)
 }
 #[inline]
@@ -196,8 +196,8 @@ pub unsafe fn sift_rs_row_pack_build(
         }
         let (nrows, ncols) = (r.nrows as usize, r.ncols as usize);
         let (col_ins, tids) = (
-            core::slice::from_raw_parts(r.cols, ncols),
-            core::slice::from_raw_parts(r.tid, nrows),
+            sift_pg_base::guard::opt_slice(r.cols, ncols),
+            sift_pg_base::guard::opt_slice(r.tid, nrows),
         );
         let mut cols = Vec::with_capacity(ncols);
         for col in col_ins {
@@ -298,7 +298,7 @@ pub unsafe fn sift_rs_row_pack_build(
                         };
                         raw.extend_from_slice(&stored.to_le_bytes());
                         if !is_ext && slen > 0 {
-                            let sbytes = core::slice::from_raw_parts(sp, slen as usize);
+                            let sbytes = sift_pg_base::guard::opt_slice(sp, slen as usize);
                             raw.extend_from_slice(sbytes);
                         }
                     }

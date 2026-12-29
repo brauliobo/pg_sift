@@ -275,7 +275,7 @@ pub unsafe fn blob_spill_rows_try(
                                 pg.add(SIFT_PAGE_HDR_SIZE),
                                 nn as usize,
                             );
-                            pg.byte_add(12)
+                            pg.byte_add(sift_pg_base::sys::pg_layout().page_lower)
                                 .cast::<u16>()
                                 .write_unaligned((SIFT_PAGE_HDR_SIZE + nn as usize) as u16);
                             if fr {
@@ -481,7 +481,7 @@ unsafe extern "C" fn pg_visit_cb(
             if !gm.is_null() {
                 sift_col_delta_part_map_hold_in(pl.patch_cx, pm.cast());
             }
-            let tids_sorted = *gb.byte_add(344).cast::<bool>();
+            let tids_sorted = g.tids_sorted;
             let mut rows = vec![0u16; SIFT_GRANULE_ROWS];
             let mut offs = vec![0u16; SIFT_GRANULE_ROWS];
             let nh = sift_rs_f2_page_filter_rows(

@@ -429,8 +429,8 @@ pub unsafe fn tuple_satisfies_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut store = store_open_impl(rel)?.cast();
     let tid = unsafe { sift_f2_pg_slot_tid(slot) };
-    let mut v: CSiftTblVis = unsafe { core::mem::zeroed() };
-    let mut loc: CSiftF2Loc = unsafe { core::mem::zeroed() };
+    let mut v: CSiftTblVis = sift_pg_base::zero::FromZeros::new_zeroed();
+    let mut loc: CSiftF2Loc = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut wait = false;
     unsafe { sift_r3_stage_flush(rel) }?;
     unsafe { crate::leaf::serializable_check(rel, snap.cast(), tid, 3) }?;

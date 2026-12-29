@@ -23,12 +23,12 @@ use crate::leaf::scan::sift_rs_test_last_scan_work;
 use crate::leaf::{CSiftF2PgIo, c_op, d2_op};
 use crate::types::{CSiftF2Loc, CSiftPartitionEntry};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::externs::{sift_r3_host_mcxt_allocated, sift_r3_host_read_next_fxid};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 static LAST_PLAN_PEAK: AtomicUsize = AtomicUsize::new(0);
 static LAST_PAR_BYTES: AtomicUsize = AtomicUsize::new(0);
@@ -120,7 +120,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_table_run(
         let _f = || {
             let store = store_open_impl(rel)?;
             let leaf: c_int = 0;
-            let mut opts: crate::types::CSiftStoreScanOpts = unsafe { zeroed() };
+            let mut opts = crate::types::CSiftStoreScanOpts::default();
             opts.rel = rel;
             opts.store = store;
             opts.snap = snap.cast();
@@ -316,10 +316,20 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
                     skip_indexes: false,
                 },
             );
+            #[repr(C)]
+            struct PgIndexBulkDeleteStatsHead {
+                _num_pages: u32,
+                _estimated_count: bool,
+                _pad: [u8; 3],
+                _num_index_tuples: f64,
+                tuples_removed: f64,
+            }
+            const _: () =
+                assert!(core::mem::offset_of!(PgIndexBulkDeleteStatsHead, tuples_removed) == 16);
             let mut removed = 0i64;
             for &st in sift_pg_base::guard::opt_slice(stats, nindexes.max(0) as usize) {
                 if !st.is_null() {
-                    let rem = st.byte_add(16).cast::<f64>().read_unaligned();
+                    let rem = (*st.cast::<PgIndexBulkDeleteStatsHead>()).tuples_removed;
                     removed += rem as i64;
                 }
             }
@@ -411,7 +421,7 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
             let rel = test_open_rel(oid, 1, true)?;
             let res = (|| -> Result<bool, sift_host::SiftError> {
                 let store = store_open_impl(rel)?;
-                let mut loc: CSiftF2Loc = zeroed();
+                let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
                 let f = sift_f2_locate_published_if(
                     rel,
                     store,

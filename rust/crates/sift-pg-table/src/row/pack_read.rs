@@ -32,7 +32,7 @@ pub unsafe fn sift_rs_row_pack_validate_head(
                 "sift: a row pack is shorter than its header",
             ));
         }
-        let bytes = core::slice::from_raw_parts(head, head_len);
+        let bytes = opt_slice(head, head_len);
         let le_u16 = |o: usize| u16::from_le_bytes(bytes[o..o + 2].try_into().unwrap_or([0; 2]));
         let le_u32 = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap_or([0; 4]));
         let le_u64 = |o: usize| u64::from_le_bytes(bytes[o..o + 8].try_into().unwrap_or([0; 8]));

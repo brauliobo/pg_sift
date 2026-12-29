@@ -191,7 +191,7 @@ pub unsafe fn sift_cdict_tsig_fill(d: *const SiftCDictC, lg: u32, sig: *mut u8) 
         if total == 0 {
             return;
         }
-        let out = core::slice::from_raw_parts_mut(sig, total);
+        let out = sift_pg_base::guard::opt_slice_mut(sig, total);
         out.fill(0);
         for c in 0..(dr.n as usize) {
             let blk_base = (c / DICT_BLOCK) * bytes;
@@ -199,7 +199,7 @@ pub unsafe fn sift_cdict_tsig_fill(d: *const SiftCDictC, lg: u32, sig: *mut u8) 
             if o1 - o0 < 3 {
                 continue;
             }
-            let s = core::slice::from_raw_parts(dr.bytes.add(o0), o1 - o0);
+            let s = opt_slice(dr.bytes.add(o0), o1 - o0);
             for w in s.windows(3) {
                 let bit = tsig_bit(w[0], w[1], w[2], lg) as usize;
                 out[blk_base + (bit >> 3)] |= 1u8 << (bit & 7);
@@ -485,7 +485,7 @@ unsafe fn serialize_blocks(
             while buf.len() % 4 != 0 {
                 buf.push(0);
             }
-            let sorted = core::slice::from_raw_parts(d.sorted, n);
+            let sorted = opt_slice(d.sorted, n);
             if (form & DICT_PERM_PACKED) != 0 {
                 pack_u32_bits(&mut buf, sorted, perm_bits(d.n));
                 while buf.len() % 4 != 0 {
@@ -567,7 +567,7 @@ pub unsafe fn sift_cdict_blocks_extra(
                 };
         }
         let mut pn = 0usize;
-        let offs = core::slice::from_raw_parts(dr.off, n + 1);
+        let offs = opt_slice(dr.off, n + 1);
         while pn < n && (offs[pn] as usize) < COMPACT_SAMPLE {
             pn += 1;
         }
@@ -616,10 +616,7 @@ pub unsafe extern "C" fn sift_cdict_serialize(
             && dr.n <= SIFT_CC_MAXROWS
             && plain >= SIFT_CC_MIN_WRAP
         {
-            let (offs, bytes) = (
-                core::slice::from_raw_parts(dr.off, n + 1),
-                opt_slice(dr.bytes, dr.nbytes),
-            );
+            let (offs, bytes) = (opt_slice(dr.off, n + 1), opt_slice(dr.bytes, dr.nbytes));
             let mut scan = CcScan::default();
             let scan_opt = if dr.scan { Some(&mut scan) } else { None };
             if encode_strs(&mut encoded, offs, bytes, &rust_pol, scan_opt, &CAbiHost).is_ok() {

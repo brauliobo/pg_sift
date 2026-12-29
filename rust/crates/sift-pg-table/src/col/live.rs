@@ -98,7 +98,7 @@ pub unsafe fn live_fill_page_rs(
         if page_data.is_null() {
             return;
         }
-        let dst = core::slice::from_raw_parts_mut(page_data, used);
+        let dst = sift_pg_base::guard::opt_slice_mut(page_data, used);
         dst.fill(0);
         if page_idx == 0 && dst.len() >= 8 {
             dst[0..4].copy_from_slice(&nsb.to_le_bytes());
@@ -127,13 +127,13 @@ pub unsafe fn live_bits_unpack_rs(raw: *const u8, sh: u32, n: u32, out: *mut u64
         if out.is_null() {
             return;
         }
-        let dst = core::slice::from_raw_parts_mut(out, nwords as usize);
+        let dst = sift_pg_base::guard::opt_slice_mut(out, nwords as usize);
         dst.fill(0);
         if n == 0 || raw.is_null() {
             return;
         }
         let nw = (n as usize).div_ceil(64);
-        let src = core::slice::from_raw_parts(raw, nw * 8 + 8);
+        let src = opt_slice(raw, nw * 8 + 8);
         for (w, dst_slot) in dst.iter_mut().enumerate().take(nw) {
             let o = w * 8;
             let lo = u64_at(src, o);

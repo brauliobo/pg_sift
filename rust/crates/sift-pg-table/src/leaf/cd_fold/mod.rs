@@ -68,7 +68,7 @@ use crate::types::{
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
@@ -83,6 +83,7 @@ use sift_pg_base::abi::consts_shared::{
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_pg_base::pg::externs::sift_pg_raise_status;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_append, sift_ext_vec_drain};
 use sift_shm::RelFileLocator;
@@ -390,8 +391,11 @@ pub unsafe fn cd_fo_apply_gran(
                         sift_r3_mcxt_switch(o);
                     }
                 }
-                let sc = unsafe { *(*(*remap).byte_add(24).cast::<*const i16>()).add(lf as usize) }
-                    as u8;
+                let sc = unsafe {
+                    *(*(*remap).cast::<crate::types::CSiftColRemap>())
+                        .num64_scale
+                        .add(lf as usize)
+                } as u8;
                 sift_col_delta_patch_widen(&mut pt, sc);
             }
             let (mut old, mut oldlen) = (ptr::null(), 0u32);
@@ -532,7 +536,7 @@ pub unsafe fn cd_fo_place_leaf(
     };
     let out = out_p;
     let wslice = if nwant > 0 {
-        unsafe { core::slice::from_raw_parts(want, nwant as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(want, nwant as usize) }
     } else {
         &[]
     };

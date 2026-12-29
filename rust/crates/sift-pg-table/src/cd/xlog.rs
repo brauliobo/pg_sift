@@ -398,7 +398,7 @@ pub unsafe fn sift_rs_col_delta_sorted_gens(
         let n = nparts.max(0) as usize;
         let ptr = pg_alloc_in(ptr::null_mut(), n.max(1) * size_of::<u64>(), false)?.cast::<u64>();
         if n > 0 {
-            let slice = core::slice::from_raw_parts_mut(ptr, n);
+            let slice = sift_pg_base::guard::opt_slice_mut(ptr, n);
             for (i, slot) in slice.iter_mut().enumerate() {
                 *slot = cdxl_part_gen_at(parts.cast(), i as c_int);
             }

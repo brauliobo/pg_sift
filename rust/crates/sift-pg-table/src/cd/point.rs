@@ -191,7 +191,7 @@ fn build_run(
             let mut have_tid = false;
             let mut overflow = false;
             if !recs.is_null() && n > 0 {
-                let slice = core::slice::from_raw_parts(recs, n as usize);
+                let slice = opt_slice(recs, n as usize);
                 for rec in slice {
                     let rh = row_hash(rec.part_gen, rec.granule_id, rec.row_ordinal);
                     let bh = tid_hash(rec.move_tid);

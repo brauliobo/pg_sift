@@ -14,7 +14,7 @@ use crate::segment::sift_rs_r3_seg_open;
 use crate::status::status_ok;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 #[repr(transparent)]
@@ -197,7 +197,7 @@ unsafe fn relax_phrase(
             .enumerate()
         {
             let tlen = *n.termlens.add(i);
-            let bytes = slice::from_raw_parts(tptr.cast::<u8>(), tlen.max(0) as usize);
+            let bytes = sift_pg_base::guard::opt_slice(tptr.cast::<u8>(), tlen.max(0) as usize);
             if let Some(&prev_idx) = seen.get(bytes) {
                 *leaf.add(i) = *leaf.add(prev_idx);
                 continue;

@@ -538,7 +538,7 @@ pub unsafe extern "C" fn sift_colz_decompress(
                 if dctx.is_null() || clen == 0 {
                     return ZSTD_decompress(dst.cast(), rawlen, src.cast(), clen) == rawlen;
                 }
-                let bytes = core::slice::from_raw_parts(src.cast::<u8>(), clen);
+                let bytes = sift_pg_base::guard::opt_slice(src.cast::<u8>(), clen);
                 return if ZSTD_TLS.with(|cell| cell.borrow().dctx_work.is_null()) {
                     decode_zstd(dctx, bytes, dst.cast(), rawlen)
                 } else {

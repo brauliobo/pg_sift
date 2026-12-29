@@ -245,7 +245,7 @@ pub unsafe fn sift_rs_par_cdview_decode(
     }
     unsafe {
         let p = base.cast::<u8>().add(off as usize);
-        let hdr_bytes = core::slice::from_raw_parts(p, size_of::<CSiftParCdViewHdr>());
+        let hdr_bytes = opt_slice(p, size_of::<CSiftParCdViewHdr>());
         match dir_cov::par_cdview_decode_hdr(hdr_bytes) {
             Err(magic) => Err(magic),
             Ok(layout) => {

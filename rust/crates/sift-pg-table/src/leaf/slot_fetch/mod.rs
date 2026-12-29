@@ -53,7 +53,6 @@ use crate::types::{
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COLTAG_UNSURE, SIFT_COLTAG_WIDE_BLOB};
@@ -61,6 +60,7 @@ use sift_abi::pg::FROZEN_XID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_CDCOL_IS_NULL;
+use sift_pg_base::zero::FromZeros;
 use sift_shm::RelFileLocator;
 const SIFT_RPACK_EXTERNAL: c_int = 2;
 const SIFT_ROW_PACK_ROWS: u32 = 64;
@@ -85,6 +85,7 @@ struct CSiftF2Cell {
     s_len: u32,
     _pad2: [u8; 4],
 }
+sift_pg_base::from_zeros!(CSiftF2Cell);
 #[repr(C)]
 struct CSiftTidHashHit {
     row_idx: u32,
@@ -266,7 +267,7 @@ fn fill_att(
         } else {
             (*store.kinds.add(lfu)) as u32
         };
-        let mut cell: CSiftF2Cell = zeroed();
+        let mut cell: CSiftF2Cell = FromZeros::new_zeroed();
         let dec;
         if !src.rp.is_null()
             && (sift_row_pack_cell(src.rp.cast(), ph, ptr::from_mut(&mut cell).cast()) as c_int)
@@ -282,7 +283,8 @@ fn fill_att(
                     got.cast()
                 };
             }
-            let (g, lazy_ptr) = (&**src.gb, *(*src.gb).byte_add(336).cast::<*mut c_void>());
+            let g = &**src.gb;
+            let lazy_ptr = g.lazy;
             let mut framed = false;
             if k != SIFT_CELL_INT && !lazy_ptr.is_null() && !*g.col_decoded.add(ph as usize) {
                 d2_op(
@@ -392,7 +394,7 @@ fn fill_att(
             let lazy_ptr = if (*src.gb).is_null() {
                 ptr::null_mut()
             } else {
-                *(*src.gb).byte_add(336).cast::<*mut c_void>()
+                (**src.gb).lazy
             };
             let stable = !copy_all && ((*src.gb).is_null() || lazy_ptr.is_null());
             let mut dio = CSiftF2PgIo {
@@ -516,7 +518,7 @@ fn fill_atts(
     } else {
         unsafe { (*ss.gb).pin }
     };
-    let mut ctx = unsafe { core::mem::zeroed() };
+    let mut ctx = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe { crate::host::sift_errctx_push(&mut ctx, crate::leaf::rel_id(ss.rel)) };
     let old = unsafe { sift_r3_mcxt_switch(ss.rowcx) };
     let mut dec = false;
@@ -554,7 +556,7 @@ fn fill_atts(
         crate::common::tbl_pg_void(ss.rel, || res);
         crate::host::sift_errctx_pop(&mut ctx);
     }
-    if dec && !ss.gb.is_null() && unsafe { *ss.gb.byte_add(376).cast::<bool>() } {
+    if dec && !ss.gb.is_null() && unsafe { (*ss.gb).cached } {
         let _ = unsafe { sift_cache_commit() };
     }
     Ok(())

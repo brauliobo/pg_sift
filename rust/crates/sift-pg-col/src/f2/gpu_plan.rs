@@ -9,7 +9,7 @@ use crate::{
     f2::gpu_chunk::sift_gpu_part_eligible,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_DV_MASK_WORDS, SIFT_ZONE_NONE};
@@ -313,7 +313,7 @@ fn zone_rules_out(
             let any = if let Some(sorted) = sorted_opt {
                 set_meets_i64(sorted, z.min, z.max)
             } else {
-                let vals = slice::from_raw_parts(inv.vals, inv.n as usize);
+                let vals = sift_pg_base::guard::opt_slice(inv.vals, inv.n as usize);
                 vals.iter().any(|&v| v >= z.min && v <= z.max)
             };
             if !any {
@@ -452,7 +452,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         let mut in_sorted: Vec<Option<Vec<i64>>> = Vec::with_capacity(qv.nin.max(0) as usize);
         for inv in sift_pg_base::guard::opt_slice(qv.in_arr, qv.nin.max(0) as usize) {
             if inv.n >= ZONE_IN_SORT_MIN {
-                let mut v = slice::from_raw_parts(inv.vals, inv.n as usize).to_vec();
+                let mut v = sift_pg_base::guard::opt_slice(inv.vals, inv.n as usize).to_vec();
                 v.sort_unstable();
                 in_sorted.push(Some(v));
             } else {
@@ -655,7 +655,8 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                     )
                 })?;
                 if nsp > 0 && !sp_ptr.is_null() {
-                    pv.parts[pi].spans = slice::from_raw_parts(sp_ptr, nsp as usize).to_vec();
+                    pv.parts[pi].spans =
+                        sift_pg_base::guard::opt_slice(sp_ptr, nsp as usize).to_vec();
                 }
             }
             for gl in 0..ng {
@@ -683,7 +684,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                 let mut dead_ptr: *const u32 = ptr::null();
                 if has_dg || !pend_ptr.is_null() {
                     if !pend_ptr.is_null() {
-                        let pend = slice::from_raw_parts(pend_ptr, SIFT_DV_MASK_WORDS);
+                        let pend = sift_pg_base::guard::opt_slice(pend_ptr, SIFT_DV_MASK_WORDS);
                         for w in 0..SIFT_DV_MASK_WORDS {
                             mask_buf[w] |= pend[w];
                         }

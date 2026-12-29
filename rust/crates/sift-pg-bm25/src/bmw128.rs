@@ -1,5 +1,4 @@
 use crate::SiftBmw128;
-use core::slice;
 #[cfg(not(feature = "sb-shift-3"))]
 use sift_bm25::segment::live::{Live2BoundEntry, live2_bounds_checksum};
 use sift_bm25::varint::fnv1a_32;
@@ -20,7 +19,7 @@ pub unsafe fn sift_post_bmw128_ub_scan(
     if n == 0 || arr.is_null() {
         return 0.0f32;
     }
-    let slice = unsafe { slice::from_raw_parts(arr.cast::<Bmw128>(), n as usize) };
+    let slice = unsafe { sift_pg_base::guard::opt_slice(arr.cast::<Bmw128>(), n as usize) };
     bmw128_ub(slice, k1_1mb, k1_b_inv, w_scale)
 }
 use crate::consts::SIFT_BLKS_PER_SB as LIVE2_BLKS_PER_SB;
@@ -44,7 +43,7 @@ pub unsafe extern "C" fn sift_live2_bounds_checksum(
         let n = nentries as usize;
         #[cfg(not(feature = "sb-shift-3"))]
         {
-            let slice = slice::from_raw_parts(entries, n);
+            let slice = sift_pg_base::guard::opt_slice(entries, n);
             let mut owned = Vec::with_capacity(n);
             for e in slice {
                 owned.push(Live2BoundEntry {
@@ -77,7 +76,7 @@ pub unsafe fn sift_rs_live2_apply_bounds(
             return false;
         }
         let n = nentries as usize;
-        let slice = slice::from_raw_parts(entries, n);
+        let slice = sift_pg_base::guard::opt_slice(entries, n);
         let Ok(idx) =
             slice.binary_search_by(|e| e.post_off.cmp(&post_off).then_with(|| e.sb.cmp(&sb)))
         else {

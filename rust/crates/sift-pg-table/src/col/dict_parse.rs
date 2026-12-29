@@ -301,7 +301,7 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
         if data.is_null() || len < DICT_HEAD {
             return ptr::null_mut();
         }
-        let p = core::slice::from_raw_parts(data.cast::<u8>(), len);
+        let p = sift_pg_base::guard::opt_slice(data.cast::<u8>(), len);
         let form_raw = u32::from_le_bytes([p[0], p[1], p[2], p[3]]);
         let n = u32::from_le_bytes([p[4], p[5], p[6], p[7]]);
         let base_form = form_raw & !DICT_FLAGS;

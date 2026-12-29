@@ -211,7 +211,7 @@ pub unsafe fn lrow_drop_overflow_try(
     };
     let mut si = unsafe { t1_stripe_of(&k) };
     let grow = unsafe { t1_grow_lock(sift_tbl_rowlock_map(), si) };
-    let mut members: CSiftMxMembers = unsafe { core::mem::zeroed() };
+    let mut members: CSiftMxMembers = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe { sift_shm_host_lwlock_acq(grow.cast(), true) };
     let run = (|| -> Result<(), SiftError> {
         let mut mx = 0u32;

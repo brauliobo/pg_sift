@@ -22,7 +22,7 @@ pub unsafe fn sift_cgord_decode_keys(
         if kb.is_null() || key.is_null() || m == 0 {
             return;
         }
-        let blob = core::slice::from_raw_parts(kb, klen as usize);
+        let blob = sift_pg_base::guard::opt_slice(kb, klen as usize);
         let Ok(chunk) = CcChunk::open_rows(blob, false, m, &CAbiHost) else {
             return;
         };
@@ -72,7 +72,7 @@ pub unsafe fn sift_cgord_decode_addrs(
         }
         let ob = if pad != 0 { (pad >> 8) & 0xF } else { 9 };
         let mask = (1u64 << ob) - 1;
-        let ablob = core::slice::from_raw_parts(ab, alen as usize);
+        let ablob = sift_pg_base::guard::opt_slice(ab, alen as usize);
         if (pad & SIFT_CGORD_GAPS) != 0 {
             if key.is_null() || ablob.len() < 8 {
                 return false;
@@ -83,7 +83,7 @@ pub unsafe fn sift_cgord_decode_addrs(
             if nf == 0 || nf >= m || g_off > ablob.len() {
                 return false;
             }
-            let ks = core::slice::from_raw_parts(key, a1 as usize);
+            let ks = sift_pg_base::guard::opt_slice(key, a1 as usize);
             while s > 0 && ks[s as usize] == ks[s as usize - 1] {
                 s -= 1;
             }
@@ -258,7 +258,7 @@ pub unsafe fn sift_cgord_decode_compact(
         if ab.is_null() || addr.is_null() {
             return false;
         }
-        let ablob = core::slice::from_raw_parts(ab, alen as usize);
+        let ablob = sift_pg_base::guard::opt_slice(ab, alen as usize);
         let Ok(chunk) = CcChunk::open_rows(ablob, false, m, &CAbiHost) else {
             return false;
         };
@@ -289,12 +289,12 @@ pub unsafe fn sift_cgord_group_bounds(
             return false;
         }
         let pk_off = align8_u64(u64::from(n) * 2) as usize;
-        let km = core::slice::from_raw_parts_mut(kmin, m as usize);
+        let km = sift_pg_base::guard::opt_slice_mut(kmin, m as usize);
         let (mut i, mut base) = (1usize, first);
         let mut qa = km[0];
         for next in 0..=(n as usize) {
             let p = if next < (n as usize) {
-                let pb = core::slice::from_raw_parts(anch.add(next * 2), 2);
+                let pb = sift_pg_base::guard::opt_slice(anch.add(next * 2), 2);
                 usize::from(u16::from_le_bytes([pb[0], pb[1]]))
             } else {
                 m as usize

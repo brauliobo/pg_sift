@@ -425,7 +425,7 @@ pub(super) fn sql_open(
             let fs = if want_free {
                 sift_store_free_stats(idx)
             } else {
-                core::mem::zeroed()
+                sift_pg_base::zero::FromZeros::new_zeroed()
             };
             let meta = host::metadata(snap);
             let nblks = if want_free {

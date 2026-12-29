@@ -10,7 +10,7 @@ use crate::seg_abi::SIFT_MAX_TERM_BYTES;
 use crate::status::status_ok;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 const SIFT_MAX_TF: u32 = 255;
@@ -153,7 +153,7 @@ fn wbuf_tab_build(p: &CSiftPlan) -> WbufTab {
                 continue;
             }
             let n = &*l.node;
-            let t = slice::from_raw_parts(n.text.cast::<u8>(), n.textlen as usize);
+            let t = sift_pg_base::guard::opt_slice(n.text.cast::<u8>(), n.textlen as usize);
             let mut s = l.hash & mask;
             while head[s as usize] != 0 {
                 let hi = (head[s as usize] - 1) as usize;
@@ -278,7 +278,7 @@ unsafe fn wbuf_phrase_holds(
             if !hit[lf] || pos_ptrs[lf].is_null() || pos_lens[lf] == 0 {
                 return false;
             }
-            let rec = slice::from_raw_parts(pos_ptrs[lf], pos_lens[lf] as usize);
+            let rec = sift_pg_base::guard::opt_slice(pos_ptrs[lf], pos_lens[lf] as usize);
             if !decode_wbuf_pos(rec, pb) {
                 return false;
             }
@@ -449,7 +449,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                                 let lf = &mut *p.leaves.add(gi);
                                 let counts = lf.scoring && p.scoring;
                                 let skip = usize::from(lf.field != 0);
-                                let ntext = slice::from_raw_parts(
+                                let ntext = sift_pg_base::guard::opt_slice(
                                     (*lf.node).text.cast::<u8>(),
                                     (*lf.node).textlen as usize,
                                 );

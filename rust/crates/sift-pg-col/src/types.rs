@@ -91,7 +91,7 @@ pub unsafe fn sift_flip7_types_varlena_payload(d: usize, len_out: &mut u32) -> *
         if (b0 & 3) != 0 {
             return ptr::null(); // compressed
         }
-        let len = *p.cast::<u32>() >> 2;
+        let len = p.cast::<u32>().read_unaligned() >> 2;
         *len_out = len.saturating_sub(4);
         p.add(4)
     }

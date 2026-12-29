@@ -651,7 +651,7 @@ pub unsafe extern "C" fn spill_settle_cb(recs: *const CSiftTouched, n: u32, arg:
             return;
         }
         let (slice, a) = (
-            core::slice::from_raw_parts(recs, n as usize),
+            sift_pg_base::guard::opt_slice(recs, n as usize),
             &*arg.cast::<SpillSettleArg>(),
         );
         settle_batch(rows, slice, a.commit, a.keep_staged, None, a.esc_loc);

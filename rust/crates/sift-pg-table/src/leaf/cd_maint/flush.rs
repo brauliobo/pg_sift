@@ -88,7 +88,7 @@ fn cdf_relocate_stale(
                     it.manifest_gen = mgen;
                     continue;
                 }
-                let mut loc: CSiftF2Loc = zeroed();
+                let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
                 let found = if is_idx {
                     sift_cdi_locate_published(
                         rel,
@@ -210,7 +210,7 @@ fn cdf_table_fallback(
         let cur = sift_r3_mcxt_current();
         let rcx = crate::leaf::alloc_mcxt(cur, c"sift col_delta fallback row")?;
         let ncols = store.ncols.max(1) as usize;
-        let mut cells = vec![zeroed::<CSiftCell>(); ncols];
+        let mut cells = vec![CSiftCell::default(); ncols];
         let mut elem = if store.has_groups {
             vec![ptr::null_mut::<CSiftCell>(); ncols]
         } else {
@@ -228,7 +228,7 @@ fn cdf_table_fallback(
                 }
                 crate::leaf::check_interrupts()?;
                 let h: CSiftColDeltaEntryHdr = core::ptr::read(it.rec.cast());
-                let mut by: CStageBy = zeroed();
+                let mut by: CStageBy = FromZeros::new_zeroed();
                 by.xid = h.xmin;
                 by.cid = h.cid;
                 by.sub = it.subxid;
@@ -237,7 +237,7 @@ fn cdf_table_fallback(
                 while let Some(&nx) = remap.get(&ct) {
                     ct = nx;
                 }
-                let mut loc: CSiftF2Loc = zeroed();
+                let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
                 let found = sift_pg_base::guard::host_out(false, |output, eb| {
                     sift_rs_f2_locate_cached_read(
                         rel,
@@ -302,7 +302,7 @@ fn cdf_table_fallback(
                             ok.as_mut_ptr(),
                         )?;
                     } else {
-                        let mut kc = vec![zeroed::<CSiftCell>(); ncols];
+                        let mut kc = vec![CSiftCell::default(); ncols];
                         for i in 0..nks {
                             let l = usize::from(*store.spec.sort_cols.add(i));
                             let a = c_int::from(*store.leaf_attno.add(l));
@@ -333,7 +333,7 @@ fn cdf_table_fallback(
                     let mut p: *const u8 = it.rec.add(size_of::<CSiftColDeltaEntryHdr>());
                     let end: *const u8 = it.rec.add(usize::from(h.rec_bytes));
                     for _ in 0..h.ncols {
-                        let mut pt: CSiftColDeltaPatch = zeroed();
+                        let mut pt: CSiftColDeltaPatch = FromZeros::new_zeroed();
                         p = sift_col_delta_decode_col(p, end, ptr::from_mut(&mut pt));
                         if p.is_null() {
                             return Err(SiftError::invariant(
@@ -573,7 +573,7 @@ pub unsafe fn cdf_flush_part_try(
             let first_it = &*cd.items.add((*ord.add(lo as usize)) as usize);
             let pid = first_it.part_id;
             let klo = first_it.key_lo;
-            let mut anchor: CSiftColDeltaAnchor = zeroed();
+            let mut anchor = CSiftColDeltaAnchor::default();
             let (mut moved, mut pbytes) = (0i32, 0u64);
             let _ = cd_op(
                 2,
@@ -588,8 +588,8 @@ pub unsafe fn cdf_flush_part_try(
             let is_idx = crate::leaf::rel_is_index(rel);
             let mut done_early = false;
             for attempt in 0..SIFT_RETRY_TRIES {
-                let mut e: CSiftPartitionEntry = zeroed();
-                let mut locked: CSiftPartitionEntry = zeroed();
+                let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
+                let mut locked: CSiftPartitionEntry = FromZeros::new_zeroed();
                 let mut found = false;
                 if attempt == 0 {
                     sift_r3_del_manifest_find_entry_try(

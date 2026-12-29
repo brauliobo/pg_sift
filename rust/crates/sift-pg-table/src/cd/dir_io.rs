@@ -86,7 +86,7 @@ pub unsafe fn sift_rs_cddir_parts_summary(
         ptr::null::<u8>(),
     );
     if !parts.is_null() && n > 0 {
-        let slice = unsafe { core::slice::from_raw_parts(parts, n as usize) };
+        let slice = unsafe { opt_slice(parts, n as usize) };
         for p in slice {
             if p.min_xid != 0 && (lo == 0 || p.min_xid < lo) {
                 lo = p.min_xid;
@@ -364,8 +364,7 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
             }
             if complete && sift_cddir_page_is_v2(p_ptr) {
                 let ch = &*sift_cddir_cov_page_hdr(p_ptr);
-                let items =
-                    core::slice::from_raw_parts(sift_cddir_cov_page_items(p_ptr), ch.ncov as usize);
+                let items = opt_slice(sift_cddir_cov_page_items(p_ptr), ch.ncov as usize);
                 for item in items {
                     if u32::from(item.page_ordinal) < u32::from(anchor.npages) {
                         cov_vec.push(*item);

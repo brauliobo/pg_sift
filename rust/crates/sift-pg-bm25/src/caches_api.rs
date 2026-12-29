@@ -329,10 +329,8 @@ pub(crate) unsafe fn deadkeys_live_block_status(
             }
         }
         *live_pages = pages;
-        let a =
-            core::slice::from_raw_parts(tm.cast::<u8>(), SIFT_BLK_PAGES * SIFT_OFFMASK_WORDS * 8);
-        let c =
-            core::slice::from_raw_parts(tmc.cast::<u8>(), SIFT_BLK_PAGES * SIFT_OFFMASK_WORDS * 8);
+        let a = opt_slice(tm.cast::<u8>(), SIFT_BLK_PAGES * SIFT_OFFMASK_WORDS * 8);
+        let c = opt_slice(tmc.cast::<u8>(), SIFT_BLK_PAGES * SIFT_OFFMASK_WORDS * 8);
         *changed_out = a != c;
         SiftStatus::Ok
     }

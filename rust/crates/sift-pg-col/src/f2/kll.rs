@@ -1,7 +1,7 @@
 use crate::f2::gpu_chunk::SIFT_CELL_F8;
 use crate::host::types::{CGranuleView, CPartDesc, CSiftPart};
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::{
     DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID,
     TIMESTAMPTZOID,
@@ -513,7 +513,7 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
         let (mut ok, br) = (loaded, &*b);
         let n = br.n.max(0) as usize;
         if ok {
-            let cols = slice::from_raw_parts(br.col, n);
+            let cols = opt_slice(br.col, n);
             for &col in cols {
                 let (mut blob, mut len, mut cnt) = (ptr::null(), 0u32, 0u64);
                 if !sift_kll_sec_find(

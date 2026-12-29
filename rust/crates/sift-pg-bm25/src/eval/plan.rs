@@ -16,7 +16,7 @@ use crate::tail::{tail_conj_sb_span_rs, tail_defer_leaf_rs, tail_wide_key_rs, ta
 use crate::wbind::{bind_scoring_rs, bind_wbuf_rs, import_wbuf_rs, score_wbuf_rs};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 fn distinct_terms(p: &CSiftPlan, l: &CEvalLeaf) -> i64 {
@@ -34,7 +34,10 @@ fn distinct_terms(p: &CSiftPlan, l: &CEvalLeaf) -> i64 {
             let nt = *l.nterms.add(s) as usize;
             let ts = *l.terms.add(s);
             for t in sift_pg_base::guard::opt_slice(ts, nt) {
-                all.push(slice::from_raw_parts(t.term.cast::<u8>(), t.len as usize));
+                all.push(sift_pg_base::guard::opt_slice(
+                    t.term.cast::<u8>(),
+                    t.len as usize,
+                ));
             }
         }
         all.sort_unstable();

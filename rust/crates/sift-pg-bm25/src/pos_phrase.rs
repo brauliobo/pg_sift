@@ -1,6 +1,6 @@
 use super::{active_kernels, swar_pc64};
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_bm25::posting::phrase::pos_next_record;
 use sift_bm25::posting::posblk_stream::{
     PosStreamBits, PosblkStreamPlan, posblk_stream_plan, posblk_stream_put_gap,
@@ -16,7 +16,7 @@ pub unsafe fn sift_rs_pos_next(
         if p.is_null() || end.is_null() || p >= end {
             return ptr::null();
         }
-        let data = slice::from_raw_parts(p, end.offset_from(p) as usize);
+        let data = sift_pg_base::guard::opt_slice(p, end.offset_from(p) as usize);
         let Some((consumed, cnt, last)) = pos_next_record(data) else {
             return ptr::null();
         };

@@ -277,8 +277,7 @@ unsafe extern "C" fn walk_term_cb(
             (*(*w).st).nterms % SIFT_DICT_BLOCK == 0,
             &mut shared,
         ) {
-            let pbytes =
-                core::slice::from_raw_parts((*w).prev.as_ptr(), (*w).prevlen.max(0) as usize);
+            let pbytes = opt_slice((*w).prev.as_ptr(), (*w).prevlen.max(0) as usize);
             let pstr = core::str::from_utf8(pbytes).unwrap_or("");
             walk_corrupt_fmt(
                 seg,

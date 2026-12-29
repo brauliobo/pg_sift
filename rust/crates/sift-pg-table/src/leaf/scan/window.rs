@@ -415,7 +415,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         } else {
             s.parallel_read = true;
         }
-        let is_remote = *(*s.pin).part.byte_add(80).cast::<bool>();
+        let is_remote = !(*(*s.pin).part).remote.is_null();
         if is_remote {
             sift_tier_pf_table_step(
                 s.rel,

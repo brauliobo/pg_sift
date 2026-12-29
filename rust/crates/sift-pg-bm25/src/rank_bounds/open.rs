@@ -515,7 +515,7 @@ pub unsafe fn sift_rs_r3_rank_parallel(
                 return st;
             }
             if r.nunit > 1 {
-                let sl = core::slice::from_raw_parts_mut(r.unit_ptr, r.nunit as usize);
+                let sl = sift_pg_base::guard::opt_slice_mut(r.unit_ptr, r.nunit as usize);
                 sift_host::sort::sort_by(&mut sl[..], &mut |a, b| unit_cmp_rs(a, b));
             }
             crate::par_api::sift_par_units_publish(par.cast(), r.nunit);

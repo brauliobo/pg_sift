@@ -52,7 +52,7 @@ fn decode_checked_ref(
         if ref_bytes.is_null() || (ref_len as usize) < core::mem::size_of::<CSiftTblBlobRefHdr>() {
             return Err(bad());
         }
-        let bytes = core::slice::from_raw_parts(ref_bytes.cast::<u8>(), ref_len as usize);
+        let bytes = sift_pg_base::guard::opt_slice(ref_bytes.cast::<u8>(), ref_len as usize);
         let mut hdr = CSiftTblBlobRefHdr::default();
         ptr::copy_nonoverlapping(
             bytes.as_ptr(),

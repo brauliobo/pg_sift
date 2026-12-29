@@ -380,7 +380,7 @@ pub unsafe fn sift_crun_head(blob: *const u8, len: u32, nrows: u32, r: *mut Sift
         if blob.is_null() || r.is_null() || len < SIFT_CRUN_HDR {
             return false;
         }
-        let b = core::slice::from_raw_parts(blob, len as usize);
+        let b = sift_pg_base::guard::opt_slice(blob, len as usize);
         if u32::from(b[2]) > SIFT_CRUN_HEAD_MAX || b[3] != 0 {
             return false;
         }
@@ -462,7 +462,7 @@ pub unsafe fn sift_crun_matches(
         if def.is_null() || c.is_null() || blob.is_null() {
             return false;
         }
-        let stored = core::slice::from_raw_parts(blob, len as usize);
+        let stored = sift_pg_base::guard::opt_slice(blob, len as usize);
         let has_heads = len >= SIFT_CRUN_HDR && stored[2] != 0;
         let Some(want) = build_run_vec(&*def, &*c, addr, has_heads) else {
             return false;

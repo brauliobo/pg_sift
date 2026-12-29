@@ -20,7 +20,7 @@ use crate::types::{
     CSiftPlanSnapshot, CSiftPredSet, CSiftZone, sift_host_mcxt_register_cb,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::format::SIFT_PART_EXT_SLAB;
@@ -32,6 +32,7 @@ use sift_pg_base::abi::consts_shared::{
     SIFT_F2_GATE_SCAN_VIEW, SIFT_KEY_PLAN_RANGES, SIFT_SKIP_PRUNE,
 };
 use sift_pg_base::abi::sift_types::{CSiftPartDesc, SiftGranuleDict as CSiftGranuleDict};
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftTblF2Parallel {
@@ -339,13 +340,7 @@ pub(crate) unsafe fn pr_rows_try(
     sel: *mut u64,
     o: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    let (p, gb, st) = unsafe {
-        (
-            &*p_raw,
-            &mut *gb_raw,
-            &*(*gb_raw.byte_add(24).cast::<*const CSiftF2Store>()),
-        )
-    };
+    let (p, gb, st) = unsafe { (&*p_raw, &mut *gb_raw, &*(*gb_raw).store) };
     let map = unsafe { (*gb.pin).col_map.cast::<CSiftF2ColMapPrefix>() };
     let nrows = usize::from(gb.nrows);
     for k in 0..p.npreds.max(0) as usize {
@@ -379,7 +374,7 @@ pub(crate) unsafe fn pr_rows_try(
                 let mut cd = vec![0u32; nrows];
                 let mut nl = vec![false; nrows];
                 let mut tg = vec![0u8; nrows];
-                let mut dt: CSiftGranuleDict = unsafe { zeroed() };
+                let mut dt: CSiftGranuleDict = FromZeros::new_zeroed();
                 let mut cio = sift_pg_base::req!(CSiftF2PgIo; cp0: gb_raw.cast(), p1: cd.as_mut_ptr().cast(), p2: nl.as_mut_ptr().cast(), p3: ptr::from_mut(&mut dt).cast(), a: 0, b: ph as u32);
                 d_op(23, &mut cio)?;
                 let wb = if cio.b0 {
@@ -590,7 +585,7 @@ pub unsafe fn sp_read_root_try(
 }
 pub unsafe fn sp_reinit(p_raw: *mut CSiftTblF2Parallel) {
     let par = unsafe { &mut *p_raw };
-    par.cursor = unsafe { zeroed() };
+    par.cursor = FromZeros::new_zeroed();
     par.has_image = false;
     par.window.n = 0;
     par.next = 0;

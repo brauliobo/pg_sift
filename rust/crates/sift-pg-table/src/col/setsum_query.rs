@@ -9,7 +9,7 @@ pub unsafe extern "C" fn sift_cset_open(blob: *const u8, len: u32, s: *mut SiftC
         if blob.is_null() || s.is_null() || (len as usize) < SIFT_CSET_HDR {
             return false;
         }
-        let b = core::slice::from_raw_parts(blob, len as usize);
+        let b = sift_pg_base::guard::opt_slice(blob, len as usize);
         let kind = b[0];
         let aux = b[1];
         let flags = u16::from_le_bytes([b[2], b[3]]);
@@ -288,7 +288,7 @@ pub unsafe extern "C" fn sift_cset_matches(s: *const SiftCSetC, keys: *const i64
         if sr.n != nd {
             return false;
         }
-        let ks = core::slice::from_raw_parts(keys, nd as usize);
+        let ks = sift_pg_base::guard::opt_slice(keys, nd as usize);
         match sr.kind {
             SIFT_CSET_PRES => ks.iter().all(|&k| pres_any(sr, k, k)),
             SIFT_CSET_RUNS => {

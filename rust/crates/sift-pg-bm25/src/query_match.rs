@@ -4,7 +4,6 @@ use crate::guard::opt_slice;
 use crate::query::{bytes_to_pg_wchars, u32_to_qkind};
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery};
 use core::ffi::{c_char, c_int, c_void};
-use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::{SIFT_TERM_TAIL, term_encode_field_lim};
 use sift_bm25::query::{
@@ -97,11 +96,11 @@ pub unsafe fn sift_rs_query_leaf_dead_prefix(
         let head = if hl == 0 || node.text.is_null() || hl > node.textlen.max(0) as usize {
             &[][..]
         } else {
-            slice::from_raw_parts(node.text.cast::<u8>(), hl)
+            opt_slice(node.text.cast::<u8>(), hl)
         };
         let (qw, bytes) = (
             opt_slice(node.tail, node.ntail.max(0) as usize),
-            slice::from_raw_parts(term.cast::<u8>(), len as usize),
+            opt_slice(term.cast::<u8>(), len as usize),
         );
         fuzzy_dead_prefix(head, qw, node.fuzzy.max(0) as usize, bytes, utf8) as i32
     }
@@ -194,12 +193,12 @@ impl RsDoc {
                 return false;
             }
             let nt = n.nterms as usize;
-            let tptrs = slice::from_raw_parts(n.terms, nt);
-            let tlens = slice::from_raw_parts(n.termlens, nt);
+            let tptrs = opt_slice(n.terms, nt);
+            let tlens = opt_slice(n.termlens, nt);
             let offs = if n.offs.is_null() {
                 None
             } else {
-                Some(slice::from_raw_parts(n.offs, nt))
+                Some(opt_slice(n.offs, nt))
             };
             let term_at =
                 |i: usize| -> &[u8] { opt_slice(tptrs[i].cast::<u8>(), tlens[i].max(0) as usize) };
@@ -391,7 +390,7 @@ pub unsafe fn sift_rs_doc_term_tf(
     if len <= 0 || term.is_null() {
         return 0;
     }
-    let mut bytes = unsafe { slice::from_raw_parts(term.cast::<u8>(), len as usize) };
+    let mut bytes = unsafe { opt_slice(term.cast::<u8>(), len as usize) };
     let mut field = 0u8;
     if bytes[0] >= SIFT_FIELD_BASE && usize::from(bytes[0] - SIFT_FIELD_BASE) < SIFT_MAX_FIELDS {
         field = bytes[0] - SIFT_FIELD_BASE + 1;

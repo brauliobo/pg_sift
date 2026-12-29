@@ -650,7 +650,7 @@ pub unsafe fn sift_rs_cgord_build_text(
         }
         let dr = &*d;
         let nstr = dr.n;
-        let ord_slice = core::slice::from_raw_parts(order, nstr as usize);
+        let ord_slice = opt_slice(order, nstr as usize);
         let mut strs = Vec::new();
         if perm {
             let bits = perm_bits(nstr);

@@ -238,10 +238,10 @@ fn run_tomb_ops(
                 let n = nents + nrec;
                 let mut all = Vec::<SiftTombC>::with_capacity(n);
                 if nents > 0 {
-                    all.extend_from_slice(unsafe { core::slice::from_raw_parts(ents, nents) });
+                    all.extend_from_slice(unsafe { sift_pg_base::guard::opt_slice(ents, nents) });
                 }
                 if nrec > 0 {
-                    all.extend_from_slice(unsafe { core::slice::from_raw_parts(recent, nrec) });
+                    all.extend_from_slice(unsafe { sift_pg_base::guard::opt_slice(recent, nrec) });
                 }
                 unsafe { sift_rs_test_sort_tombs_by_seq(all.as_mut_ptr(), n as u32) };
                 let mut st: *mut c_void = ptr::null_mut();
