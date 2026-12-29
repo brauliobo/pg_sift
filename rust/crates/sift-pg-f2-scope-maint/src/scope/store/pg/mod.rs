@@ -146,7 +146,6 @@ pub(crate) unsafe fn pg_cd_iter_init(
         })
     }
 }
-#[inline]
 pub(crate) unsafe fn pg_open_keymap_rel(
     sub: u64,
     heap: *mut HostRel,

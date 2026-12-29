@@ -5,11 +5,10 @@ sift_pg_base::pg_backend_local! {
     static LOCAL_REFUSED: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
     static LOCAL_LIMIT: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
 }
-#[cfg(test)]
-type LocalVecCell = std::thread::LocalKey<RefCell<Vec<i64>>>;
-#[cfg(not(test))]
-type LocalVecCell = sift_pg_base::backend_cell::PgBackendStatic<RefCell<Vec<i64>>>;
-fn bump_local(cell: &'static LocalVecCell, idx: c_int) {
+fn bump_local(
+    cell: &'static sift_pg_base::backend_cell::PgBackendStatic<RefCell<Vec<i64>>>,
+    idx: c_int,
+) {
     if idx < 0 {
         return;
     }
@@ -22,7 +21,10 @@ fn bump_local(cell: &'static LocalVecCell, idx: c_int) {
         v[u] += 1;
     });
 }
-fn read_local(cell: &'static LocalVecCell, idx: usize) -> i64 {
+fn read_local(
+    cell: &'static sift_pg_base::backend_cell::PgBackendStatic<RefCell<Vec<i64>>>,
+    idx: usize,
+) -> i64 {
     cell.with(|c| c.borrow().get(idx).copied().unwrap_or(0))
 }
 use crate::abi::agg::CAggAcc;

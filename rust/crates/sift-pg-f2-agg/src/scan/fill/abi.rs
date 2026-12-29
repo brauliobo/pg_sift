@@ -112,7 +112,7 @@ pub struct CAggRaises {
     pub rows: [u64; VEC_WORDS],
     pub r#where: [u64; VEC_WORDS],
 }
-pub const SIFT_BATCH_HAS_COL_DELTA: u32 = 1 << 0;
+pub use sift_pg_f2_storage::storage::build::scan::types::SIFT_BATCH_HAS_COL_DELTA;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct F2ScanBatch {

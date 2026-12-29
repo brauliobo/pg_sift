@@ -228,7 +228,6 @@ pub(crate) unsafe fn sift_r3_cddir_chain_read_try(
     Ok(())
 }
 
-#[inline]
 pub(crate) unsafe fn sift_r3_cd_ops_judge_try(
     loc: *const c_void,
     tid: u64,
