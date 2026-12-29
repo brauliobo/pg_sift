@@ -219,35 +219,21 @@ pub(crate) unsafe fn sift_r3_pf_copy_stream_page_try(
     from: u32,
     to: u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut img = [0u8; BLCKSZ];
-        sift_pg_base::try_status!(sift_r3_pf_blk_copy_try(
-            rel,
-            from,
-            img.as_mut_ptr().cast(),
-            err
-        ));
-        sift_pg_base::try_status!(sift_r3_pf_page_expect_try(
+        sift_pg_base::host_result!(sift_r3_pf_blk_copy_try(rel, from, img.as_mut_ptr().cast()))?;
+        sift_pg_base::host_result!(sift_r3_pf_page_expect_try(
             rel,
             img.as_ptr().cast(),
             from,
             SIFT_PT_DATA,
             part_gen,
-            part_id,
-            err,
-        ));
-        let (mut fresh, mut dst) = (false, core::ptr::null_mut());
-        sift_pg_base::try_status!(sift_r3_pf_bulk_page_try(
-            bw,
-            core::ptr::null_mut(),
-            to,
-            &mut fresh,
-            &mut dst,
-            err
-        ));
+            part_id
+        ))?;
+        let (_fresh, dst) = sift_r3_pf_bulk_page_try(bw, core::ptr::null_mut(), to)?;
         opt_slice_mut(dst.cast::<u8>(), BLCKSZ).copy_from_slice(&img);
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_prepare_sections_try(

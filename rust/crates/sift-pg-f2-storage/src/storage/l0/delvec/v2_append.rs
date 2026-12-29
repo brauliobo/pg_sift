@@ -452,7 +452,7 @@ pub unsafe fn sift_r3_dv_write_delta(
     append: *const CDvAppend,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_host_try(err, |eb| sift_r3_dv_write_delta_try(rel, d, append, eb)) }
+    unsafe { crate::guard::run_ffi(err, || sift_r3_dv_write_delta_try(rel, d, append)) }
 }
 pub unsafe extern "C" fn sift_dv_stream_untailed(
     p_0: *mut HostRel,

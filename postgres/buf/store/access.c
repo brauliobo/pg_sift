@@ -150,23 +150,14 @@ SIFT_PG_LEAF(sift_cf2_pg_delta_apply, (void *arg_p0, void *arg_p1, bool *arg_b0,
 	else if (sift_epq_ack_matches(arg_p2, arg_u0, arg_n0, last))
 		(*arg_b3) = true;
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_xid_test, (bool *arg_b0, void *arg_p0, void *arg_p1, uint32 arg_n0, SiftErrBuf *err)) {
-	(*arg_b0) = ((bool (*) (void *, TransactionId)) arg_p0) (arg_p1, arg_n0);
-} SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_observe, (void *arg_p0, int64 arg_i0, SiftErrBuf *err)) {
 	const SiftColDeltaMapObserver *obs = arg_p0;
 	if (obs->pages_read != NULL)
 		*obs->pages_read += (int) arg_i0;
 	obs->before_release(obs->arg);
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_load_leaves, (void *arg_p0, void *arg_p1, void *arg_p2, int64 arg_i0, SiftErrBuf *err)) {
-	((SiftCdLoadLeavesFn) arg_p0) (arg_p1, arg_p2, (int) arg_i0);
-} SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_meta_page, (void **arg_p1, int64 *arg_i1, void *arg_p0, int64 arg_i0, SiftErrBuf *err)) {
 	(*arg_p1) = BufferGetPage((Buffer) ((*arg_i1) = sift_col_meta_lock(arg_p0, (int) arg_i0)));
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_meta_copy, (int64 arg_i0, void *arg_p0, void *arg_p1, SiftErrBuf *err)) {
-	sift_col_meta_copy_inline(BufferGetPage((Buffer) arg_i0), arg_p0, arg_p1);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_wal_start, (void **arg_p1, void *arg_p0, SiftErrBuf *err)) {
 	*(SiftXlog *) (*arg_p1) = sift_xlog_start(arg_p0);
@@ -231,20 +222,6 @@ SIFT_PG_LEAF(sift_cf2_pg_invalidate_blocks, (void *arg_p0, uint32 *arg_n0, bool 
 		(*arg_b0) = true;
 	}
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_split_lock, (void *arg_p0, bool arg_b0, SiftErrBuf *err)) {
-	LockPage(arg_p0, SIFT_F2_SPLIT_LOCK_BLKNO, arg_b0 ? ExclusiveLock : ShareLock);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_file, (void *arg_p0, uint32 arg_n0, void *arg_p1, uint64 arg_u0, SiftErrBuf *err)) {
-	void	  **h = arg_p0;
-	if (arg_n0 == 0)
-		*h = BufFileCreateTemp(false);
-	else if (arg_n0 == 1)
-		BufFileWrite(*h, arg_p1, (Size) arg_u0);
-	else if (arg_n0 == 2 && BufFileSeek(*h, 0, 0, SEEK_SET))
-		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind packed ownership run: %m")));
-	else if (arg_n0 == 3)
-		BufFileReadExact(*h, arg_p1, (Size) arg_u0);
-} SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_publish, (void **arg_p1, void *arg_p0, bool arg_b0, SiftErrBuf *err)) {
 	*(SiftManifestPublish *) (*arg_p1) = sift_manifest_publish_lock(arg_p0, arg_b0 ? LW_EXCLUSIVE : LW_SHARED);
 } SIFT_PG_END
@@ -275,9 +252,6 @@ SIFT_PG_LEAF(sift_cf2_pg_tail_view, (void *arg_p1, void *arg_p0, uint32 arg_n0, 
 		v->ncd_entries = v->col_delta.npages;
 	} else
 		v->cd_mask = sift_col_delta_head_mask(&d, v);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_manifest_match, (bool *arg_b0, void *arg_p2, void *arg_p0, void *arg_p1, void *arg_p3, SiftErrBuf *err)) {
-	(*arg_b0) = ((SiftManifestMatch) arg_p2) (arg_p0, arg_p1, arg_p3);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_test_point, (uint32 arg_n0, SiftErrBuf *err)) {
 #ifdef SIFT_TESTING
@@ -524,9 +498,6 @@ SIFT_PG_LEAF(sift_cf2_pg_read_granule, (void *arg_p0, void *arg_p1, void *arg_p2
 		sift_chunk_open(&v, i, &ch);
 		((uint64 *) arg_p2)[sift_rs_f2_codec_class(ch.ref->enc)]++;
 	}
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_load_block, (uint32 *arg_n0, void *arg_p0, void *arg_p1, void *arg_p2, SiftErrBuf *err)) {
-	(*arg_n0) = ((SiftBlockLoadFn) arg_p0) (arg_p1, arg_p2, SIFT_WIDE_BLOCK_SIZE);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_qualified_name, (void **arg_p1, void *arg_p0, SiftErrBuf *err)) {
 	(*arg_p1) = quote_qualified_identifier(get_namespace_name(RelationGetNamespace((Relation) arg_p0)), RelationGetRelationName((Relation) arg_p0));

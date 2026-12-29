@@ -7,8 +7,8 @@ use crate::f2::manifest::common::{
 use crate::guard::write_err_buf;
 use crate::manifest::core_f2::*;
 use crate::manifest::core_f2::{
-    Cf2Gate, Cf2Lease, Cf2ManifestMatch, Cf2MetaCopy, Cf2Publish, Cf2SplitLock, Cf2TailView,
-    Cf2TestPoint, Cf2Transaction, PeekLimit, PeekPhase, PeekPhaseLog, PeekRuntime,
+    Cf2Gate, Cf2Lease, Cf2Publish, Cf2TailView, Cf2TestPoint, Cf2Transaction, PeekLimit, PeekPhase,
+    PeekPhaseLog, PeekRuntime,
 };
 use crate::manifest::core_f2_wrap::*;
 use crate::manifest::mf::io::{CSiftManifestPublish, CSiftPlanTailStats};
@@ -68,11 +68,15 @@ pub(crate) unsafe fn sift_mf_pg_split_lock_try(
     rel: *mut HostRel,
     excl: bool,
 ) -> Result<(), SiftError> {
-    let mut a = Cf2SplitLock {
-        p0: rel.cast(),
-        b0: excl,
-    };
-    unsafe { a.try_call() }
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::f2::storage::compact::runner::f2cv_op::LockPage(
+                rel,
+                SIFT_F2_SPLIT_LOCK_BLKNO,
+                if excl { EXCLUSIVE_LOCK } else { SHARE_LOCK },
+            );
+        })
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_split_unlock(rel: *mut HostRel, excl: bool) {
@@ -221,7 +225,35 @@ pub(crate) unsafe fn sift_mf_pg_owner_spill_op_try(
 ) -> SiftStatus {
     unsafe {
         mf_stream_file_op(
-            |p0, p1, u0, n0, err| crate::manifest::core_f2::Cf2File { p0, p1, u0, n0 }.call(err),
+            |p0, p1, u0, n0, err| {
+                let h = p0.cast::<*mut sift_abi::HostBufFile>();
+                if n0 == 2 {
+                    match sift_pg_base::pg::pg_try_call(|| {
+                        sift_pg_base::pg::server::BufFileSeek(*h, 0, 0, 0)
+                    }) {
+                        Ok(0) => SiftStatus::Ok,
+                        Ok(_) => crate::guard::write_err_buf(
+                            err,
+                            &SiftError::new(sift_host::SiftErrorKind::HostSqlState {
+                                sqlstate: sift_col_am::am_orch::make_sqlstate(
+                                    b'5', b'8', b'0', b'3', b'0',
+                                ) as u32,
+                                msg: "could not rewind packed ownership run".to_owned(),
+                                detail: String::new(),
+                                hint: String::new(),
+                            }),
+                        ),
+                        Err(e) => crate::guard::write_err_buf(err, &e),
+                    }
+                } else {
+                    sift_pg_base::pg::pg_try_eb(err, || match n0 {
+                        0 => *h = sift_pg_base::pg::server::BufFileCreateTemp(false),
+                        1 => sift_pg_base::pg::server::BufFileWrite(*h, p1.cast(), u0 as usize),
+                        3 => sift_pg_base::pg::server::BufFileReadExact(*h, p1.cast(), u0 as usize),
+                        _ => {}
+                    })
+                }
+            },
             op,
             handle.cast(),
             buf.cast(),
@@ -336,12 +368,15 @@ pub(crate) unsafe fn sift_mf_pg_col_meta_copy_inline_try(
     out_inl: *mut *mut SiftPartitionEntry,
     out_ninl: *mut c_int,
 ) -> Result<(), SiftError> {
-    let mut a = Cf2MetaCopy {
-        i0: i64::from(buf),
-        p1: out_ninl.cast(),
-        p0: out_inl.cast(),
-    };
-    unsafe { a.try_call() }
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::f2::storage::root::rel::meta_api::sift_col_meta_copy_inline(
+                sift_f2_pg_buf_page(buf),
+                out_inl.cast(),
+                out_ninl,
+            );
+        })
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_col_meta_set_inline(
@@ -735,10 +770,13 @@ pub(crate) unsafe fn sift_mf_pg_match_cb_try(
     arg: *mut c_void,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut a = pg_leaf!(Cf2ManifestMatch; p3: arg, p2: cb.cast_mut(), p1: e.cast_mut(), p0: rel);
-    unsafe { a.try_call() }?;
-    *out = a.b0;
-    Ok(())
+    type MatchFn =
+        unsafe extern "C" fn(*mut HostRel, *const SiftPartitionEntry, *mut c_void) -> bool;
+    unsafe {
+        let f: MatchFn = *(&raw const cb).cast();
+        *out = sift_pg_base::pg::pg_try_call(|| f(rel, e, arg))?;
+        Ok(())
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_plan_match_cb_try(

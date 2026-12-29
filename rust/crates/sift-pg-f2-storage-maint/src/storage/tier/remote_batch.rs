@@ -46,20 +46,16 @@ fn verify_batch(
             };
         }
         let mut stage = CTierReadStage::default();
-        let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-            sift_r3_cache_read_batch_staged_try(
-                via.cache.cast(),
-                via.be,
-                r.key.as_ptr(),
-                &r.ref_data,
-                reads.as_ptr(),
-                spans.len() as i32,
-                &mut stage,
-                tier_err,
-                output,
-                eb,
-            )
-        })?;
+        let mut rc = sift_r3_cache_read_batch_staged_try(
+            via.cache.cast(),
+            via.be,
+            r.key.as_ptr(),
+            &r.ref_data,
+            reads.as_ptr(),
+            spans.len() as i32,
+            &mut stage,
+            tier_err,
+        )?;
         for (i, &(f, l)) in spans.iter().enumerate() {
             let off = reads[i].off - base;
             for j in f..=l {
@@ -177,18 +173,14 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
                     return Ok(());
                 }
                 let mut handled = false;
-                let pst = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-                    sift_r3_pf_read_try(
-                        rem.pf.cast(),
-                        q.off,
-                        u64::from(q.len),
-                        dst_u8.add(q.dst_off as usize).cast(),
-                        &mut handled,
-                        tier_err,
-                        output,
-                        eb,
-                    )
-                })?;
+                let pst = sift_r3_pf_read_try(
+                    rem.pf.cast(),
+                    q.off,
+                    u64::from(q.len),
+                    dst_u8.add(q.dst_off as usize).cast(),
+                    &mut handled,
+                    tier_err,
+                )?;
                 if handled && pst != SIFT_TIER_OK {
                     rc_out.write(pst);
                     return Ok(());

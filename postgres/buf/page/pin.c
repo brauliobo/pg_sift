@@ -403,7 +403,6 @@ SiftStatus f2r_seal_init(Relation rel, uint32 hash, SiftErrBuf *err)
 			UnlockReleaseBuffer(ib);
 		}
 	); }
-SiftStatus f2r_extend_logged(Relation rel, BlockNumber blocks, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_blk_extend_logged(rel, blocks)); }
 typedef void (*BuildPages)(Page, Page, Page, const void *);
 SiftStatus f2r_write_pages(Relation rel, SMgrRelation smgr, ForkNumber fork, bool use_wal, BuildPages build, const void *arg, SiftErrBuf *err)
 {

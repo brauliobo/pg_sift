@@ -349,8 +349,7 @@ unsafe extern "C" fn visit_slab_page_cb(arg: *mut c_void, blk: u32) {
         return;
     }
     let c = unsafe { &mut *s.validation };
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
+    if let Err(e) = unsafe {
         sift_cd_pg_slab_visit_try(
             s.index,
             blk,
@@ -359,11 +358,10 @@ unsafe extern "C" fn visit_slab_page_cb(arg: *mut c_void, blk: u32) {
             (&raw mut c.xc).cast(),
             remember_tid_cb,
             arg,
-            &mut eb,
         )
-    };
-    if st != SiftStatus::Ok && s.err.is_none() {
-        s.err = Some(err_from_buf(st, &eb));
+    } && s.err.is_none()
+    {
+        s.err = Some(e);
     }
 }
 unsafe fn collect_slab(
@@ -426,9 +424,7 @@ unsafe fn collect_part(
     version: u64,
 ) -> Result<(), SiftError> {
     let mut bound = unsafe { (*moves.parts).nparts }.max(0) as u64;
-    let mut why = ptr::null();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
+    let why = unsafe {
         sift_cd_pg_walk_reverse_try(
             index,
             entry.part_id as u32,
@@ -436,19 +432,15 @@ unsafe fn collect_part(
             anchor,
             count_part_moves_cb,
             (&raw mut bound).cast(),
-            &mut why,
-            &mut eb,
-        )
+        )?
     };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
     if !why.is_null() {
         return Err(cd_corrupt(index, why, entry.part_id, true));
     }
     moves.capacity = (bound.saturating_mul(2)).max(1).next_power_of_two();
     let bytes = (moves.capacity as usize).saturating_mul(size_of::<MoveSlot>());
     moves.pages = RemapPages::new(bytes.min(REMAP_RESIDENT_BYTES));
-    let mut eb2 = SiftErrBuf::default();
-    let st2 = unsafe {
+    let res2 = unsafe {
         sift_cd_pg_walk_reverse_try(
             index,
             entry.part_id as u32,
@@ -456,14 +448,12 @@ unsafe fn collect_part(
             anchor,
             part_moves_page_cb,
             core::ptr::from_mut(moves).cast(),
-            &mut why,
-            &mut eb2,
         )
     };
     if let Some(e) = moves.err.take() {
         return Err(e);
     }
-    sift_pg_base::pg::error::check_status(st2, &eb2)?;
+    let why = res2?;
     if !why.is_null() {
         return Err(cd_corrupt(index, why, entry.part_id, true));
     }
@@ -518,10 +508,7 @@ unsafe fn build_membership(
 ) -> Result<(), SiftError> {
     unsafe { sift_cd_pg_misc_hook(0, 5, ptr::null()) };
     let _g = unsafe { McxtRestoreGuard::switch_to(c.cx) };
-    let mut spec = ptr::null();
-    let mut seb = SiftErrBuf::default();
-    let sst = unsafe { sift_cd_pg_store_spec_try(index, &mut spec, &mut seb) };
-    sift_pg_base::pg::error::check_status(sst, &seb)?;
+    let spec = unsafe { sift_cd_pg_store_spec_try(index)? };
     let mut reader = SlabReader {
         validation: c as *mut SiftCdiValidation,
         index,
@@ -539,17 +526,9 @@ unsafe fn build_membership(
         check_interrupts()?;
         let (entry, parts) = unsafe { (&*view.partitions.add(i), view.partlists.add(i)) };
         let mut tv: CSiftPartTailView = unsafe { zeroed() };
-        let mut teb = SiftErrBuf::default();
-        let tst = unsafe {
-            sift_cd_pg_part_tail_read_captured_try(
-                index,
-                entry,
-                view.manifest_version,
-                &mut tv,
-                &mut teb,
-            )
+        unsafe {
+            sift_cd_pg_part_tail_read_captured_try(index, entry, view.manifest_version, &mut tv)?
         };
-        sift_pg_base::pg::error::check_status(tst, &teb)?;
         unsafe { collect_slab(&mut reader, entry.part_id, &tv)? };
         if unsafe { (*parts).nparts } == 0 || !tv.has_col_delta {
             continue;
@@ -719,19 +698,13 @@ pub unsafe extern "C" fn sift_cdi_validation_holds(
 ) -> bool {
     run_pg_out(index, false, || unsafe {
         let val = &mut *c;
-        let mut found = false;
-        let mut leb = SiftErrBuf::default();
-        let st = sift_cd_pg_validate_locate_try(
+        sift_cd_pg_validate_locate_try(
             val.visit.cast(),
             index,
             tid,
             (&raw mut val.xc).cast(),
             locate_member_cb,
             c.cast(),
-            &mut found,
-            &mut leb,
-        );
-        sift_pg_base::pg::error::check_status(st, &leb)?;
-        Ok(found)
+        )
     })
 }

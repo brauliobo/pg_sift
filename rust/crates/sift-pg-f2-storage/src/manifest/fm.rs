@@ -23,8 +23,7 @@ use crate::manifest::core_ext_vis::{
 };
 use crate::manifest::core_f2::{
     Cf2DeltaApply, Cf2DeltaRead, Cf2DeltaWrite, Cf2Gate, Cf2Generation, Cf2InvalidateBlocks,
-    Cf2LoadLeaves, Cf2Observe, Cf2Resize, Cf2StoreContext, Cf2TryRelation, Cf2WaitTail, Cf2XidTest,
-    PeekPhase, PeekRuntime,
+    Cf2Observe, Cf2Resize, Cf2StoreContext, Cf2TryRelation, Cf2WaitTail, PeekPhase, PeekRuntime,
 };
 use crate::manifest::fsm::entry::sift_uncommitted_guard_alloc_meta;
 use crate::manifest::fsm::shrink::CSiftTailShrinkResult;
@@ -298,13 +297,11 @@ pub(crate) unsafe fn sift_r3_cd_keep_try(
     xmin: u32,
     out_keep: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2XidTest; p1: ctx, p0: keep.cast_mut(), n0: xmin);
+    type KeepFn = unsafe extern "C" fn(*mut c_void, u32) -> bool;
     unsafe {
-        let status = a.try_call();
-        if status.is_ok() {
-            *out_keep = a.b0;
-        }
-        status
+        let f: KeepFn = *(&raw const keep).cast();
+        *out_keep = sift_pg_base::pg::pg_try_call(|| f(ctx, xmin))?;
+        Ok(())
     }
 }
 #[inline]
@@ -405,13 +402,11 @@ pub(crate) unsafe fn sift_r3_cdi_load_leaves_try(
     leaves: *const c_int,
     nleaves: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = Cf2LoadLeaves {
-        p2: leaves.cast_mut().cast(),
-        p1: load_ctx,
-        p0: load_leaves.cast_mut(),
-        i0: i64::from(nleaves),
-    };
-    unsafe { a.try_call() }
+    type LoadLeavesFn = unsafe extern "C" fn(*mut c_void, *const c_int, c_int);
+    unsafe {
+        let f: LoadLeavesFn = *(&raw const load_leaves).cast();
+        sift_pg_base::pg::pg_try_call(|| f(load_ctx, leaves, nleaves))
+    }
 }
 
 #[inline]

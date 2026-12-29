@@ -1,5 +1,4 @@
 use super::*;
-use sift_pg_base::host_result;
 
 pub(crate) fn wide_write_impl(
     rel: *mut sift_abi::HostRel,
@@ -72,13 +71,13 @@ pub(crate) fn wide_write_impl(
                     let mut off = 0u64;
                     while off < s.len {
                         let take = (s.len - off).min(SIFT_WIDE_BLOCK_SIZE as u64) as usize;
-                        host_result!(sift_r3_pf_call_fill_try(
+                        sift_r3_pf_call_fill_try(
                             fill,
                             s.fill_arg,
                             off,
                             take as u64,
-                            fbuf.as_mut_ptr().cast()
-                        ))?;
+                            fbuf.as_mut_ptr().cast(),
+                        )?;
                         scrc = sift_r3_pf_crc_comp(scrc, fbuf.as_ptr().cast(), take);
                         hdr_w.append(&mut spool, &mut comp_buf, &fbuf[..take], false)?;
                         off += take as u64;
@@ -112,13 +111,13 @@ pub(crate) fn wide_write_impl(
                     if gbuf.len() < dlen as usize {
                         gbuf.resize(dlen as usize, 0);
                     }
-                    host_result!(sift_r3_pf_call_fill_try(
+                    sift_r3_pf_call_fill_try(
                         fill,
                         gran_sec.fill_arg,
                         doff,
                         dlen as u64,
-                        gbuf.as_mut_ptr().cast()
-                    ))?;
+                        gbuf.as_mut_ptr().cast(),
+                    )?;
                     if (gran_sec.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
                         gran_crc =
                             sift_r3_pf_crc_comp(gran_crc, gbuf.as_ptr().cast(), dlen as usize);
@@ -309,7 +308,7 @@ pub(crate) fn wide_write_impl(
             .cast();
             *next_out = 0;
             let mut pre_extended = false;
-            let rc = sift_r3_pf_part_alloc_try(
+            sift_r3_pf_part_alloc_try(
                 rel,
                 pin.bulk_tail,
                 npages,
@@ -318,9 +317,7 @@ pub(crate) fn wide_write_impl(
                 next_out,
                 taken_out,
                 &mut pre_extended,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            )?;
             ninline = ninline.min(*next_out as u32);
             *ninline_out = ninline;
             if (ninline as i32) < *next_out {
@@ -334,17 +331,8 @@ pub(crate) fn wide_write_impl(
                     extlist_out,
                 )?;
             }
-            let rc = sift_r3_pf_bulk_open_try(
-                rel,
-                *ext_out,
-                *next_out,
-                pre_extended,
-                pin.bulk_tail,
-                &mut bw,
-                &mut run,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            (bw, run) =
+                sift_r3_pf_bulk_open_try(rel, *ext_out, *next_out, pre_extended, pin.bulk_tail)?;
             let mut wpe = WidePageEmitter {
                 part_gen: pin.part_gen,
                 part_id: pin.part_id,

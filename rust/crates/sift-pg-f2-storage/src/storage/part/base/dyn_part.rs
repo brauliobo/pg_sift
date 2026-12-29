@@ -153,16 +153,15 @@ pub(crate) fn dyn_part_build_sec_impl(
                             gbuf.resize(dlen as usize, 0);
                         }
                         sift_r3_mcxt_switch(old);
-                        let rc = sift_r3_pf_call_fill_try(
+                        let res = sift_r3_pf_call_fill_try(
                             fill,
                             gran_sec.fill_arg,
                             doff,
                             dlen as u64,
                             gbuf.as_mut_ptr().cast(),
-                            &mut eb,
                         );
                         sift_r3_mcxt_switch(scratch);
-                        sift_pg_base::pg::error::check_status(rc, &eb)?;
+                        res?;
                         gbuf.as_ptr().cast()
                     } else {
                         gran_sec.data.cast::<c_char>().add(doff as usize)

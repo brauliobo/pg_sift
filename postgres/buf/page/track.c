@@ -202,17 +202,6 @@ SiftStatus f2r_extract_key(TriggerData *td, const ItemPointerData *tid, Relation
 		}
 		out->has_bounds = bounds && bounds->flags != 0;
 	); }
-SiftStatus f2r_free_track(TupleTableSlot *slot, EState *estate, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		if (slot)
-			ExecDropSingleTupleTableSlot(slot);
-		if (estate)
-			FreeExecutorState(estate);
-	); }
-void f2r_delete_recursive(MemoryContext old, MemoryContext cx) {
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(cx);
-}
-SiftStatus f2r_open_track(Oid oid, Relation *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = index_open(oid, RowExclusiveLock)); }
 void f2r_mute_track(Relation rel, SiftColTrackEntry *entry) {
 	index_close(rel, NoLock);
 	F2R_MUTE(entry);
@@ -275,7 +264,6 @@ SiftStatus f2r_copy_target(Oid oid, RootCopyTarget *out, SiftErrBuf *err) { SIFT
 			}
 		}
 	); }
-void f2r_close_copy(Relation rel, bool keep_lock) { relation_close(rel, keep_lock ? NoLock : RowExclusiveLock); }
 SiftStatus f2r_diff_context(MemoryContext cx, Relation idx, bool live, MemoryContext *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		if (live)
 			*out = sift_mem_allocset_create(cx, "sift_col track diff");

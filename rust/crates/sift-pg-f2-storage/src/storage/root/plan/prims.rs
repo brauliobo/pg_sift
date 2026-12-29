@@ -331,55 +331,49 @@ pub(super) unsafe fn sift_f2s3_cost_count_parts_try(
     nents_out: &mut c_int,
     fallback_stats: &mut CPlanPartStats,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        use crate::f2::consts::SIFT_PARTENTRY_TAIL_BACKED;
-        use crate::f2::manifest::mf::io::free_opt;
-        use crate::f2::manifest::mf::rt_read::{
-            StructReadGuard, open_walk_from_read, walk_entries_inner,
-        };
-        const SIFT_PARTENTRY_L1_SUMMARY: u32 = 1 << 9;
-        const SIFT_PARTENTRY_L1_HIGH_MASK: u32 = 0xffff_0000;
-        unsafe {
-            crate::guard::run_ffi(err, || {
-                let mut ents = core::ptr::null_mut();
-                let mut nents: c_int = 0;
-                let _ = crate::f2::storage::root::rel::meta_ops::read_meta_inline_inner(
-                    rel, &mut ents, &mut nents,
-                )?;
-                if nents <= 0 || ents.is_null() {
-                    let guard = StructReadGuard::begin(rel)?;
-                    let walk = open_walk_from_read(rel, guard.as_ref())?;
-                    let st = &mut *fallback_stats;
-                    let r = walk_entries_inner(&walk, |e| {
-                        let l1 = if (e.flags & SIFT_PARTENTRY_L1_SUMMARY) != 0 {
-                            u64::from(
-                                (e.flags & SIFT_PARTENTRY_L1_HIGH_MASK) | u32::from(e.l1_count_low),
-                            )
-                        } else {
-                            0
-                        };
-                        let uncomp = u64::from(e.l0_count) + l1;
-                        st.nparts += u64::from(e.nparts);
-                        st.uncompacted += uncomp.min(u64::from(e.nparts));
-                        let has_tail = if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
-                            e.pend_del_blk != sift_abi::pg::INVALID_BLOCK_NUMBER
-                        } else {
-                            e.l0_slab_blk != sift_abi::pg::INVALID_BLOCK_NUMBER
-                        };
-                        if has_tail {
-                            st.tails += 1;
-                        }
-                        Ok(false)
-                    });
-                    free_opt(walk.inl);
-                    r?;
+    use crate::f2::consts::SIFT_PARTENTRY_TAIL_BACKED;
+    use crate::f2::manifest::mf::io::free_opt;
+    use crate::f2::manifest::mf::rt_read::{
+        StructReadGuard, open_walk_from_read, walk_entries_inner,
+    };
+    const SIFT_PARTENTRY_L1_SUMMARY: u32 = 1 << 9;
+    const SIFT_PARTENTRY_L1_HIGH_MASK: u32 = 0xffff_0000;
+    unsafe {
+        let mut ents = core::ptr::null_mut();
+        let mut nents: c_int = 0;
+        let _ = crate::f2::storage::root::rel::meta_ops::read_meta_inline_inner(
+            rel, &mut ents, &mut nents,
+        )?;
+        if nents <= 0 || ents.is_null() {
+            let guard = StructReadGuard::begin(rel)?;
+            let walk = open_walk_from_read(rel, guard.as_ref())?;
+            let st = &mut *fallback_stats;
+            let r = walk_entries_inner(&walk, |e| {
+                let l1 = if (e.flags & SIFT_PARTENTRY_L1_SUMMARY) != 0 {
+                    u64::from((e.flags & SIFT_PARTENTRY_L1_HIGH_MASK) | u32::from(e.l1_count_low))
+                } else {
+                    0
+                };
+                let uncomp = u64::from(e.l0_count) + l1;
+                st.nparts += u64::from(e.nparts);
+                st.uncompacted += uncomp.min(u64::from(e.nparts));
+                let has_tail = if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
+                    e.pend_del_blk != sift_abi::pg::INVALID_BLOCK_NUMBER
+                } else {
+                    e.l0_slab_blk != sift_abi::pg::INVALID_BLOCK_NUMBER
+                };
+                if has_tail {
+                    st.tails += 1;
                 }
-                *ents_out = ents;
-                *nents_out = nents;
-                Ok(())
-            })
+                Ok(false)
+            });
+            free_opt(walk.inl);
+            r?;
         }
-    })
+        *ents_out = ents;
+        *nents_out = nents;
+        Ok(())
+    }
 }
 pub(super) unsafe fn sift_f2s3_cost_pages_fetched(
     root: *mut HostPlannerInfo,

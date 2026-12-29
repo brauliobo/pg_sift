@@ -163,24 +163,8 @@ fn same_bytes(
     unsafe {
         let mut want = vec![0u8; n as usize];
         let mut got = vec![0u8; n as usize];
-        sift_pg_base::host_result!(sift_r3_tier_src_read_try(
-            src.cast(),
-            off,
-            n,
-            want.as_mut_ptr().cast()
-        ))?;
-        let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-            sift_r3_be_get_try(
-                be,
-                key,
-                off,
-                n,
-                got.as_mut_ptr().cast(),
-                tier_err,
-                output,
-                eb,
-            )
-        })?;
+        sift_r3_tier_src_read_try(src.cast(), off, n, want.as_mut_ptr().cast())?;
+        let mut rc = sift_r3_be_get_try(be, key, off, n, got.as_mut_ptr().cast(), tier_err)?;
         if rc == SIFT_TIER_OK && want != got {
             rc = write_tier_err(
                 tier_err,
@@ -209,18 +193,7 @@ fn digest_stored(
             let mut eb = SiftErrBuf::default();
             let ist = sift_host_check_interrupts(&mut eb);
             sift_pg_base::pg::error::check_status(ist, &eb)?;
-            sift_pg_base::guard::call_host(|__err| {
-                sift_r3_be_get_try(
-                    be,
-                    key,
-                    off,
-                    n,
-                    buf.as_mut_ptr().cast(),
-                    tier_err,
-                    &mut rc,
-                    __err,
-                )
-            })?;
+            rc = sift_r3_be_get_try(be, key, off, n, buf.as_mut_ptr().cast(), tier_err)?;
             if rc != SIFT_TIER_OK {
                 break;
             }
@@ -338,9 +311,7 @@ fn head_tier_obj(
         len: 0,
         etag: [0; 64],
     };
-    let rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| unsafe {
-        sift_r3_be_head_try(be, key, &mut info, tier_err, output, eb)
-    })?;
+    let rc = unsafe { sift_r3_be_head_try(be, key, &mut info, tier_err)? };
     Ok((rc, info))
 }
 fn verify_object(
@@ -438,21 +409,17 @@ pub unsafe fn sift_rs_tier_upload_opts(
             let hex = hex_encode(&sha);
             hex_buf[..64].copy_from_slice(hex.as_bytes());
         }
-        let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-            sift_r3_be_upload_try(
-                be,
-                key,
-                &mut obj,
-                use_multipart,
-                hex_buf.as_ptr().cast(),
-                &mut crc,
-                sha.as_mut_ptr(),
-                &mut info,
-                tier_err,
-                output,
-                eb,
-            )
-        })?;
+        let mut rc = sift_r3_be_upload_try(
+            be,
+            key,
+            &mut obj,
+            use_multipart,
+            hex_buf.as_ptr().cast(),
+            &mut crc,
+            sha.as_mut_ptr(),
+            &mut info,
+            tier_err,
+        )?;
         if rc == SIFT_TIER_OK {
             rc = check_stored(be, key, &obj, &info, crc, &sha, tier_err)?;
         }
@@ -509,9 +476,7 @@ pub unsafe fn sift_rs_tier_check_object(
             len: 0,
             etag: [0; 64],
         };
-        let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-            sift_r3_be_head_try(be, key, &mut info, tier_err, output, eb)
-        })?;
+        let mut rc = sift_r3_be_head_try(be, key, &mut info, tier_err)?;
         if rc != SIFT_TIER_OK {
             rc_out.write(rc);
             return Ok(());
@@ -532,18 +497,14 @@ pub unsafe fn sift_rs_tier_check_object(
                 return Ok(());
             }
             let mut root = vec![0u8; root_len as usize];
-            sift_pg_base::guard::call_host(|__err| {
-                sift_r3_be_get_try(
-                    be,
-                    key,
-                    root_off,
-                    u64::from(root_len),
-                    root.as_mut_ptr().cast(),
-                    tier_err,
-                    &mut rc,
-                    __err,
-                )
-            })?;
+            rc = sift_r3_be_get_try(
+                be,
+                key,
+                root_off,
+                u64::from(root_len),
+                root.as_mut_ptr().cast(),
+                tier_err,
+            )?;
             let (mut image, mut rmeta) = (ptr::null_mut(), CRemoteRootMeta::default());
             let mut iranges: *mut CRemoteRange = ptr::null_mut();
             let mut rentries: *mut CRemoteIdxEntry = ptr::null_mut();
@@ -587,18 +548,7 @@ pub unsafe fn sift_rs_tier_check_object(
                 return Ok(());
             }
             let mut first = [0u8; size_of::<SiftRemotePartHeaderC>()];
-            sift_pg_base::guard::call_host(|__err| {
-                sift_r3_be_get_try(
-                    be,
-                    key,
-                    0,
-                    hdr_sz,
-                    first.as_mut_ptr().cast(),
-                    tier_err,
-                    &mut rc,
-                    __err,
-                )
-            })?;
+            rc = sift_r3_be_get_try(be, key, 0, hdr_sz, first.as_mut_ptr().cast(), tier_err)?;
             if rc == SIFT_TIER_OK {
                 rc = sift_tier_obj_parse_header(first.as_ptr().cast(), &mut hdr, tier_err);
             }

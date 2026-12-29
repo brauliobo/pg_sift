@@ -13,7 +13,7 @@ use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::du::{
     DeleteMetadata, WriteDeletes, alloc_small_cx, maint_step_can_write_est, mf_find_entry_inner,
-    part_change_lock_res, part_change_unlock, res_to_status, reset_mcxt, unit_to_status,
+    part_change_lock_res, part_change_unlock, res_to_status, reset_mcxt,
 };
 use crate::f2::storage::common::{corrupt_err, scope_alloc};
 use crate::f2::storage::compact::runner::vac::maint_api::{
@@ -101,45 +101,31 @@ pub unsafe fn sift_r3_dv_fsm_alloc_meta(
     }
     st
 }
-pub unsafe fn sift_r3_dv_fsm_alloc(
-    rel: *mut HostRel,
-    npages: u32,
-    out: &mut CExtent,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let (v, st) = unsafe { res_to_status(alloc_inner(rel, npages), err) };
-    if let Some(ext) = v {
-        *out = CExtent {
-            start: ext.start,
-            nblocks: ext.nblocks,
-        };
-    }
-    st
+pub unsafe fn sift_r3_dv_fsm_alloc(rel: *mut HostRel, npages: u32) -> Result<CExtent, SiftError> {
+    let ext = alloc_inner(rel, npages)?;
+    Ok(CExtent {
+        start: ext.start,
+        nblocks: ext.nblocks,
+    })
 }
 pub unsafe fn sift_r3_dv_fsm_alloc_stream(
     rel: *mut HostRel,
     npages: u32,
     exts: *mut CExtent,
     cap: c_int,
-    out_n: &mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<c_int, SiftError> {
+    let mut n: c_int = 0;
     unsafe {
-        let mut n: c_int = 0;
-        let res = alloc_stream_into_inner(
+        alloc_stream_into_inner(
             rel,
             u64::from(npages),
             SIFT_FSM_MAX_EXTENT as u32,
             exts,
             cap,
             &mut n,
-        );
-        let st = unit_to_status(res, err);
-        if st == SiftStatus::Ok {
-            *out_n = n;
-        }
-        st
+        )?;
     }
+    Ok(n)
 }
 pub unsafe fn sift_r3_dv_guard_track_blocks(
     g: *mut c_void,
@@ -160,10 +146,9 @@ pub unsafe fn sift_r3_dv_write_fn_try(
     rel: *mut HostRel,
     q: *const CDvQPage,
     nq: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut r = sift_pg_base::req!(WriteDeletes; kind: 3, mode: nq, relation: rel.cast(), snapshot: (write_fn as *const ()).cast_mut().cast(), page: q.cast_mut().cast());
-    unsafe { r.delete(err) }
+    unsafe { r.delete_result() }
 }
 pub unsafe fn sift_r3_dv_settle_aux_try(
     op: c_int,
@@ -172,17 +157,11 @@ pub unsafe fn sift_r3_dv_settle_aux_try(
     xid: u64,
     out_ptr: *mut *mut sift_pg_table::types::CSiftF2Store,
     out_i32: *mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         if op == 0 {
-            let (v, st) = res_to_status(store_open_impl(rel), err);
-            if let Some(p) = v {
-                {
-                    *out_ptr = p
-                };
-            }
-            return st;
+            *out_ptr = store_open_impl(rel)?;
+            return Ok(());
         }
         let mut r = WriteDeletes {
             kind: if op == 1 { 7 } else { 8 },
@@ -191,23 +170,20 @@ pub unsafe fn sift_r3_dv_settle_aux_try(
             value: xid,
             ..Default::default()
         };
-        let st = r.delete(err);
-        if st == SiftStatus::Ok && op == 2 && !out_i32.is_null() {
-            {
-                *out_i32 = r.mode
-            };
+        r.delete_result()?;
+        if op == 2 && !out_i32.is_null() {
+            *out_i32 = r.mode;
         }
-        st
+        Ok(())
     }
 }
 pub unsafe fn sift_r3_dv_write_delta_try(
     rel: *mut HostRel,
     d: *const CPartDesc,
     append: *const CDvAppend,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut r = sift_pg_base::req!(WriteDeletes; kind: 9, relation: rel.cast(), snapshot: d.cast_mut().cast(), page: append.cast_mut().cast());
-    unsafe { r.delete(err) }
+    unsafe { r.delete_result() }
 }
 pub unsafe fn sift_r3_dv_phase_visit(which: c_int) {
     if (0..=3).contains(&which) {
@@ -242,10 +218,9 @@ pub unsafe fn sift_r3_dv_write_streams_try(
     descs: *mut *mut CPartDesc,
     n: c_int,
     guard: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut r = sift_pg_base::req!(WriteDeletes; kind: 4, mode: n, oid: part_id, relation: rel.cast(), snapshot: streams.cast_mut().cast(), page: descs.cast(), records: guard.cast());
-    unsafe { r.delete(err) }
+    unsafe { r.delete_result() }
 }
 /* ---- Pure-Rust DV consolidation orchestration (replaces f2_del_pg.c) ---- */
 struct DvFold {
@@ -425,16 +400,14 @@ unsafe fn dv_folds_flush(
                     sift_uncommitted_guard_init(&mut ug.g, rel)
                 };
                 let mut committed_flag = false;
-                {
-                    host_result!(sift_r3_dv_write_streams_try(
-                        rel,
-                        part_id as u32,
-                        streams.as_ptr(),
-                        descs.as_mut_ptr(),
-                        cnt,
-                        (&raw mut ug.g).cast()
-                    ))
-                }?;
+                sift_r3_dv_write_streams_try(
+                    rel,
+                    part_id as u32,
+                    streams.as_ptr(),
+                    descs.as_mut_ptr(),
+                    cnt,
+                    (&raw mut ug.g).cast(),
+                )?;
                 let mut edit = CSiftManifestEdit::default();
                 edit.part_id = part_id;
                 edit.key_lo = key_lo;

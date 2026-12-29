@@ -484,10 +484,9 @@ pub(crate) fn dv_write_streams_body_impl(
         let mut nq = 0usize;
         let flush_q = |q: &[CDvQPage], nq: &mut usize| -> Result<(), SiftError> {
             if *nq > 0 {
-                let mut eb2 = SiftErrBuf::default();
-                let st = sift_r3_dv_write_fn_try(write_fn, rel, q.as_ptr(), *nq as i32, &mut eb2);
+                let count = *nq as i32;
                 *nq = 0;
-                sift_pg_base::pg::error::check_status(st, &eb2)?;
+                sift_r3_dv_write_fn_try(write_fn, rel, q.as_ptr(), count)?;
             }
             Ok(())
         };
@@ -519,16 +518,12 @@ pub(crate) fn dv_write_streams_body_impl(
                     &dir_blk,
                     1,
                 )?;
-                let next = sift_pg_base::guard::host_out(0, |output, eb| {
-                    sift_r3_dv_fsm_alloc_stream(
-                        rel,
-                        npages,
-                        exts.as_mut_ptr(),
-                        SIFT_DV_MAX_EXTENTS as i32,
-                        output,
-                        eb,
-                    )
-                })?;
+                let next = sift_r3_dv_fsm_alloc_stream(
+                    rel,
+                    npages,
+                    exts.as_mut_ptr(),
+                    SIFT_DV_MAX_EXTENTS as i32,
+                )?;
                 sift_r3_dv_guard_track_extents(g, exts.as_ptr(), next)?;
                 flush_q(&q, &mut nq)?;
                 let mut hdir = *h;
@@ -578,16 +573,13 @@ pub(crate) fn dv_write_streams_body_impl(
             } else {
                 let capacity =
                     npages + u32::from(npages > 1 && npages < SIFT_FSM_MAX_EXTENT as u32);
-                let mut ext = CExtent {
-                    start: 0,
-                    nblocks: 0,
-                };
-                if capacity == 1 {
-                    host_result!(sift_r3_dv_fsm_alloc_meta(rel, &mut ext.start))?;
-                    ext.nblocks = 1;
+                let ext = if capacity == 1 {
+                    let mut start = 0u32;
+                    host_result!(sift_r3_dv_fsm_alloc_meta(rel, &mut start))?;
+                    CExtent { start, nblocks: 1 }
                 } else {
-                    host_result!(sift_r3_dv_fsm_alloc(rel, capacity, &mut ext))?;
-                }
+                    sift_r3_dv_fsm_alloc(rel, capacity)?
+                };
                 sift_r3_dv_guard_track_extents(g, &ext, 1)?;
                 for p in 0..capacity {
                     let from = (len as u64).min(payload_bytes(p as u64)) as u32;
@@ -617,13 +609,10 @@ pub(crate) fn dv_write_streams_body_impl(
             sift_r3_dv_set_meta_try(rel, part_id, h, desc)?;
             if fail {
                 use crate::f2::storage::root::stor::sift_r3_raise_disk_full_try;
-                let mut feb = SiftErrBuf::default();
-                let fst = sift_r3_raise_disk_full_try(
+                sift_r3_raise_disk_full_try(
                     c"sift test: replacement deletion vector write failed (dv_replace_write)"
                         .as_ptr(),
-                    &mut feb,
-                );
-                return Err(err_from_buf(fst, &feb));
+                )?;
             }
         }
         flush_q(&q, &mut nq)

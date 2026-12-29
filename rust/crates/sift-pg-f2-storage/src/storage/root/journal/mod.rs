@@ -10,9 +10,9 @@ use self::prims::{
     sift_f2s3_jrnl_hear_check_try, sift_f2s3_jrnl_lock_page_try, sift_f2s3_jrnl_raise_trim_try,
     sift_f2s3_jrnl_rel_meta_try, sift_f2s3_jrnl_store_page_try, sift_f2s3_jrnl_test_add,
     sift_f2s3_jrnl_unlock_buf, sift_f2s3_jrnl_visit, sift_f2s3_jrnl_xact_hook_try,
-    sift_f2s3_jrnl_xid_info_try, sift_f2s3_jrnl_xid_status_try, sift_jrnl_index_close,
-    sift_jrnl_index_open, sift_jrnl_memo_begin, sift_jrnl_memo_valid, sift_jrnl_reset_hint,
-    sift_jrnl_set_full_mask, xid_is_normal, xid_precedes,
+    sift_f2s3_jrnl_xid_info_try, sift_jrnl_index_close, sift_jrnl_index_open, sift_jrnl_memo_begin,
+    sift_jrnl_memo_valid, sift_jrnl_reset_hint, sift_jrnl_set_full_mask, xid_is_normal,
+    xid_precedes,
 };
 use crate::f2::manifest::journal_pack::sift_rs_journal_read_header;
 use core::cell::RefCell;
@@ -93,19 +93,10 @@ impl Drop for PgJournal<'_> {
 impl Pages for PgJournal<'_> {
     type Error = SiftError;
     fn lock(&mut self, slot: usize, exclusive: bool) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
         let blk = self.hdr.slot_blk[slot];
-        let st = unsafe {
-            sift_f2s3_jrnl_lock_page_try(
-                self.index,
-                blk,
-                exclusive,
-                &mut self.buf,
-                &mut self.page,
-                &mut eb,
-            )
-        };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let (buf, page) = unsafe { sift_f2s3_jrnl_lock_page_try(self.index, blk, exclusive)? };
+        self.buf = buf;
+        self.page = page;
         Ok(())
     }
     fn page(&self) -> &[u8] {
@@ -123,20 +114,19 @@ impl Pages for PgJournal<'_> {
 impl Xids for PgJournal<'_> {
     type Error = SiftError;
     fn aborted(&mut self, xid: u32) -> Result<bool, SiftError> {
-        let mut out = false;
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe { sift_f2s3_jrnl_xid_status_try(xid, &mut out, ptr::null_mut(), &mut eb) };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-        Ok(out)
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                let committed = sift_pg_base::pg::externs::TransactionIdDidCommit(xid);
+                !sift_pg_base::pg::externs::TransactionIdIsCurrentTransactionId(xid)
+                    && !sift_pg_base::pg::externs::TransactionIdIsInProgress(xid)
+                    && !committed
+            })
+        }
     }
 }
 impl PgJournal<'_> {
     fn store_buf(&self, buf: c_int, payload: &[u8]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
-            sift_f2s3_jrnl_store_page_try(self.index, buf, payload.as_ptr(), payload.len(), &mut eb)
-        };
-        crate::f2::storage::common::check_eb(st, &eb)
+        unsafe { sift_f2s3_jrnl_store_page_try(self.index, buf, payload.as_ptr(), payload.len()) }
     }
 }
 impl Writer for PgJournal<'_> {
@@ -165,11 +155,9 @@ impl Writer for PgJournal<'_> {
 }
 impl Trimmer for PgJournal<'_> {
     fn committed(&mut self, xid: u32) -> Result<bool, SiftError> {
-        let mut out = false;
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe { sift_f2s3_jrnl_xid_status_try(xid, ptr::null_mut(), &mut out, &mut eb) };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-        Ok(out)
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::TransactionIdDidCommit(xid))
+        }
     }
     fn store(&mut self, payload: &[u8]) -> Result<(), SiftError> {
         let buf = self.buf;
@@ -358,9 +346,7 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
                 while j < recs.len() && recs[j].index == idx_oid {
                     j += 1;
                 }
-                let mut rel = ptr::null_mut();
-                let st = sift_jrnl_index_open(idx_oid, &mut rel, &mut eb);
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                let rel = sift_jrnl_index_open(idx_oid)?;
                 if rel.is_null() {
                     flushed += (j - i) as i32;
                 } else {

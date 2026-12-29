@@ -53,13 +53,6 @@ fn bl_buf_blkno(buf: c_int) -> u32 {
     unsafe { r.inspect() };
     r.oid
 }
-unsafe fn bl_flag(mut r: StageRows, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
-    let st = unsafe { r.append(err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = r.result_code != 0 };
-    }
-    st
-}
 pub(super) fn bl_unlock_rel_buf(buf: c_int) {
     {
         crate::f2::storage::build::du::unlock_release_buf(buf)
@@ -362,30 +355,26 @@ pub unsafe fn sift_r3_l0h_vis_xid_status_try(
     xid: u32,
     out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut r = StageRows {
-            oid: xid,
-            ..StageRows::new(4, 1, vis.cast_mut().cast())
-        };
-        let st = unsafe { r.append(err) };
-        if st == SiftStatus::Ok {
-            *out = r.result_code;
-        }
-        st
-    })
+    let mut r = StageRows {
+        oid: xid,
+        ..StageRows::new(4, 1, vis.cast_mut().cast())
+    };
+    unsafe { r.append_result()? };
+    *out = r.result_code;
+    Ok(())
 }
 pub unsafe fn sift_r3_l0h_vis_pend_del_try(
     vis: *const CHrefVis,
     href: *const CL0HeapRef,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let r = StageRows {
-            rows: href.cast_mut().cast(),
-            ..StageRows::new(4, 2, vis.cast_mut().cast())
-        };
-        unsafe { bl_flag(r, out, err) }
-    })
+    let mut r = StageRows {
+        rows: href.cast_mut().cast(),
+        ..StageRows::new(4, 2, vis.cast_mut().cast())
+    };
+    unsafe { r.append_result()? };
+    *out = r.result_code != 0;
+    Ok(())
 }
 pub unsafe fn sift_r3_l0h_heap_fetch_try(
     heap: *const CHrefHeap,
@@ -393,14 +382,14 @@ pub unsafe fn sift_r3_l0h_heap_fetch_try(
     out: *mut CHrefTuple,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut r = StageRows {
-            rows: href.cast_mut().cast(),
-            ..StageRows::new(4, 3, heap.cast_mut().cast())
-        };
-        r.page = out.cast();
-        unsafe { bl_flag(r, ok_out, err) }
-    })
+    let mut r = StageRows {
+        rows: href.cast_mut().cast(),
+        ..StageRows::new(4, 3, heap.cast_mut().cast())
+    };
+    r.page = out.cast();
+    unsafe { r.append_result()? };
+    *ok_out = r.result_code != 0;
+    Ok(())
 }
 pub unsafe fn sift_r3_l0h_heap_hit_try(
     heap: *const CHrefHeap,
@@ -408,15 +397,13 @@ pub unsafe fn sift_r3_l0h_heap_hit_try(
     xmin: u32,
     cmin: u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut r = StageRows {
-            rows: href.cast_mut().cast(),
-            oid: xmin,
-            block: cmin,
-            ..StageRows::new(4, 4, heap.cast_mut().cast())
-        };
-        unsafe { r.append(err) }
-    })
+    let mut r = StageRows {
+        rows: href.cast_mut().cast(),
+        oid: xmin,
+        block: cmin,
+        ..StageRows::new(4, 4, heap.cast_mut().cast())
+    };
+    unsafe { r.append_result() }
 }
 use crate::f2::storage::build::hooks::sift_r3_host_read_next_fxid;
 pub unsafe fn sift_r3_l0h_next_fxid() -> u64 {
@@ -442,23 +429,16 @@ pub unsafe fn sift_r3_l0h_io_alloc_try(
     io: *const CL0PageIO,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut r = StageRows::new(4, 6, io.cast_mut().cast());
-        let st = unsafe { r.append(err) };
-        if st == SiftStatus::Ok {
-            unsafe { *out = r.oid };
-        }
-        st
-    })
+    let mut r = StageRows::new(4, 6, io.cast_mut().cast());
+    unsafe { r.append_result()? };
+    unsafe { *out = r.oid };
+    Ok(())
 }
 pub unsafe fn sift_r3_l0h_io_rec_begin_try(
     io: *const CL0PageIO,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|__eb| {
-        let err: *mut sift_abi::SiftErrBuf = __eb;
-        let mut r = StageRows::new(4, 8, io.cast_mut().cast());
-        unsafe { r.append(err) }
-    })
+    let mut r = StageRows::new(4, 8, io.cast_mut().cast());
+    unsafe { r.append_result() }
 }
 pub unsafe fn sift_r3_l0h_io_rec_page_try(
     io: *const CL0PageIO,
@@ -525,51 +505,47 @@ pub unsafe fn sift_r3_l0h_gc_submit_href_try(
     bytes: u32,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let _ = err;
-        #[repr(C)]
-        struct GcReq {
-            locator: CRelFileLocator,
-            _p0: u32,
-            part_id: u64,
-            shard_id: u16,
-            _p1: u16,
-            expect_slab_blk: u32,
-            expect_pd_blk: u32,
-            _p2: u32,
-            rec: *const c_void,
-            rec_bytes: u32,
-            _p3: [u32; 5],
+    #[repr(C)]
+    struct GcReq {
+        locator: CRelFileLocator,
+        _p0: u32,
+        part_id: u64,
+        shard_id: u16,
+        _p1: u16,
+        expect_slab_blk: u32,
+        expect_pd_blk: u32,
+        _p2: u32,
+        rec: *const c_void,
+        rec_bytes: u32,
+        _p3: [u32; 5],
+    }
+    let req = GcReq {
+        locator: unsafe { *loc },
+        _p0: 0,
+        part_id,
+        shard_id,
+        _p1: 0,
+        expect_slab_blk: anchor,
+        expect_pd_blk: INVALID_BLOCK_NUMBER,
+        _p2: 0,
+        rec: refs.cast(),
+        rec_bytes: bytes,
+        _p3: [0; 5],
+    };
+    unsafe extern "C" fn apply_cb(c: *mut c_void, items: *const *mut c_void, n: u32) {
+        unsafe {
+            pg_result(ptr::null_mut(), || sift_r3_l0_shard_apply(c, items, n));
         }
-        let req = GcReq {
-            locator: unsafe { *loc },
-            _p0: 0,
-            part_id,
-            shard_id,
-            _p1: 0,
-            expect_slab_blk: anchor,
-            expect_pd_blk: INVALID_BLOCK_NUMBER,
-            _p2: 0,
-            rec: refs.cast(),
-            rec_bytes: bytes,
-            _p3: [0; 5],
-        };
-        unsafe extern "C" fn apply_cb(c: *mut c_void, items: *const *mut c_void, n: u32) {
-            unsafe {
-                pg_result(ptr::null_mut(), || sift_r3_l0_shard_apply(c, items, n));
-            }
-        }
-        let rv = unsafe {
-            sift_l0_gc_submit(
-                gc,
-                (&raw const req).cast(),
-                (apply_cb as *const u8).cast(),
-                ctx.cast_mut(),
-            )
-        };
-        *out = rv;
-        SiftStatus::Ok
-    })
+    }
+    *out = unsafe {
+        sift_l0_gc_submit(
+            gc,
+            (&raw const req).cast(),
+            (apply_cb as *const u8).cast(),
+            ctx.cast_mut(),
+        )
+    };
+    Ok(())
 }
 
 sift_pg_base::from_zeros!(CHrefIo);

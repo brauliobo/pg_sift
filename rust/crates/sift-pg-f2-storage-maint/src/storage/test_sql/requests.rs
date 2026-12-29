@@ -145,7 +145,11 @@ request!(Maintenance, sift_f2t_maintenance, relation: *mut HostRel, phase: i64, 
 local_request!(FlushSlab, relation: *mut HostRel, key: *mut u8, spec: *mut u8, generation: u64, flushed: bool => |c| c.flushed = l0::ops::l0_api::sift_l0_slab_flush(c.relation, c.generation, c.key, c.spec.cast()));
 request!(CacheStats, sift_f2t_cache_stats, count: u64, reset: bool);
 local_request!(ReadDeletes, relation: *mut HostRel, data: *mut u8, count: i64, pages: i64, generation: u64, block: u64 => |c| { let (mut cnt, mut np) = (0i32, 0i32); c.data = l0::del::pend::stamp::sift_pend_del_read(c.relation, c.generation, c.block as u32, &mut cnt, core::ptr::null_mut(), &mut np).cast(); c.count = i64::from(cnt); c.pages = i64::from(np); });
-request!(TrySeal, sift_f2t_try_seal, relation: *mut HostRel, part: *mut u8, flags: u64, sealed: bool);
+local_request!(TrySeal, relation: *mut HostRel, part: *mut u8, flags: u64, sealed: bool => |c| {
+    let mut hc = core::mem::zeroed::<crate::host::CXidHorizonCache>();
+    crate::host::sift_xid_horizon_init(&mut hc, sift_pg_core::sys::common::CFullTransactionId { value: sift_pg_base::pg::externs::ReadNextFullTransactionId() });
+    c.sealed = root::trampolines::sift_part_try_seal(c.relation, c.flags as u32, c.part.cast(), (&raw mut hc).cast());
+});
 local_request!(OpenPreagg, relation: *mut HostRel, part: *mut u8 => |c| { let _ = crate::host::sift_preagg_part_open(c.relation, c.part.cast()); });
 request!(Visibility, sift_f2t_visibility, relation: *mut HostRel, guard: *mut u8, visibility: *mut u8, generation: u64, heap_pages_offset: u64);
 request!(Storage, sift_f2t_storage, relation: *mut HostRel, store: *mut u8, schema: *mut u8, first: *mut u8, leaves: *mut c_void, kind: i64);

@@ -259,17 +259,13 @@ pub(super) unsafe fn write_merged_dv(
         *outp = *d;
         (*outp).dv_blk = INVALID_BLOCK_NUMBER;
         let mut descs_arr = [outp];
-        check_st(
-            sift_r3_dv_write_streams_try(
-                rel,
-                part_id,
-                &stream,
-                descs_arr.as_mut_ptr(),
-                1,
-                guard.cast(),
-                &mut eb,
-            ),
-            &eb,
+        sift_r3_dv_write_streams_try(
+            rel,
+            part_id,
+            &stream,
+            descs_arr.as_mut_ptr(),
+            1,
+            guard.cast(),
         )
     }
 }

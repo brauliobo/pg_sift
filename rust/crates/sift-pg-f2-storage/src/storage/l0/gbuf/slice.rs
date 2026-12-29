@@ -334,18 +334,14 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
         )?
         .cast::<*mut c_char>();
         let mut view = <CGranuleView as FromZeros>::new_zeroed();
-        call_host(|eb| {
-            crate::guard::run_ffi(eb, || {
-                sift_r3_gb_granule_open_part_try(
-                    rel,
-                    part.cast(),
-                    hdr_buf.cast(),
-                    data_len,
-                    gd,
-                    &mut view,
-                )
-            })
-        })?;
+        sift_r3_gb_granule_open_part_try(
+            rel,
+            part.cast(),
+            hdr_buf.cast(),
+            data_len,
+            gd,
+            &mut view,
+        )?;
         {
             *(&mut view as *mut CGranuleView)
                 .byte_add(24)

@@ -395,19 +395,11 @@ pub unsafe fn sift_f2d_mf_read_col_delta_flags_try(
     e: *const sift_f2_manifest::wire::SiftPartitionEntry,
     flags_out: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|__eb| {
-        let err: *mut sift_abi::SiftErrBuf = __eb;
-        unsafe {
-            let ent = &*e;
-            let (v, st) = res_to_status(read_col_delta_inner(index, ent), err);
-            if let Some(a) = v {
-                {
-                    *flags_out = a.flags
-                };
-            }
-            st
-        }
-    })
+    unsafe {
+        let a = read_col_delta_inner(index, &*e)?;
+        *flags_out = a.flags;
+        Ok(())
+    }
 }
 
 pub unsafe fn sift_f2d_part_cfilt_try(
@@ -422,31 +414,20 @@ pub unsafe fn sift_f2d_part_cfilt_try(
     part_cf: *mut c_void,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|__eb| {
-        let err: *mut sift_abi::SiftErrBuf = __eb;
-        unsafe {
-            let res = {
-                crate::f2::storage::build::scan::part_cfilt_impl(
-                    index,
-                    part,
-                    schema.cast(),
-                    exc,
-                    nexc,
-                    preds,
-                    npreds,
-                    cf_ok,
-                    part_cf.cast(),
-                )
-            };
-            let (v, st) = res_to_status(res, err);
-            if let Some(ok) = v {
-                {
-                    *ok_out = ok
-                };
-            }
-            st
-        }
-    })
+    unsafe {
+        *ok_out = crate::f2::storage::build::scan::part_cfilt_impl(
+            index,
+            part,
+            schema.cast(),
+            exc,
+            nexc,
+            preds,
+            npreds,
+            cf_ok,
+            part_cf.cast(),
+        )?;
+        Ok(())
+    }
 }
 
 pub unsafe fn sift_f2d_prune_exclude_part_try(

@@ -152,38 +152,35 @@ pub(crate) unsafe fn sift_f2s3_chk_fsst_open_try(
     f: &mut CFsstChunk,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut ok = false;
-        let st = crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_open(ck, f, &mut ok, err);
+        let res = sift_pg_base::host_result!(
+            crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_open(ck, f, &mut ok)
+        );
         *ok_out = ok;
-        if st == SiftStatus::Ok && ok {
+        res?;
+        if ok {
             let nn = (*ck).nnonnull as u32;
-            return crate::guard::run_ffi(err, || {
-                crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_offsets(f, nn)
-            });
+            crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_offsets(f, nn)?;
         }
-        st
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2s3_chk_array_layout_try(
     v: *const CGranuleView,
     col: c_int,
     l: *mut CSiftArrayLayout,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut ok = false;
-        unsafe {
-            crate::guard::run_ffi(err, || {
-                crate::f2::storage::granule::vec::layout::sift_r3_granule_array_layout_valid(
-                    v,
-                    col,
-                    l.cast(),
-                    ptr::null_mut(),
-                    &mut ok,
-                )
-            })
-        }
-    })
+    let mut ok = false;
+    unsafe {
+        crate::f2::storage::granule::vec::layout::sift_r3_granule_array_layout_valid(
+            v,
+            col,
+            l.cast(),
+            ptr::null_mut(),
+            &mut ok,
+        )
+    }
 }
 pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
     v: *const CGranuleView,
@@ -192,48 +189,42 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
     row: u16,
     kv_out: *mut SiftKeyValC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         ptr::write_bytes(kv_out, 0, 1);
         let kv = &mut *kv_out;
         if kind == SIFT_CELL_INT as i32 {
-            crate::guard::run_ffi(err, || {
-                crate::f2::storage::granule::core::sift_rs_granule_point_ints(
-                    v,
-                    col,
-                    &row,
-                    1,
-                    &mut kv.i,
-                    &mut kv.isnull,
-                )
-            })
+            crate::f2::storage::granule::core::sift_rs_granule_point_ints(
+                v,
+                col,
+                &row,
+                1,
+                &mut kv.i,
+                &mut kv.isnull,
+            )
         } else if kind == SIFT_CELL_F8 as i32 {
-            crate::guard::run_ffi(err, || {
-                crate::f2::storage::granule::core::sift_rs_granule_point_f8(
-                    v,
-                    col,
-                    &row,
-                    1,
-                    &mut kv.f,
-                    &mut kv.isnull,
-                )
-            })
+            crate::f2::storage::granule::core::sift_rs_granule_point_f8(
+                v,
+                col,
+                &row,
+                1,
+                &mut kv.f,
+                &mut kv.isnull,
+            )
         } else {
             let (mut p, mut valid) = (ptr::null(), false);
-            let st = crate::guard::run_ffi(err, || {
-                crate::f2::storage::granule::codes::sift_rs_granule_point_str(
-                    v,
-                    col,
-                    row,
-                    &mut p,
-                    &mut kv.len,
-                    &mut valid,
-                )
-            });
+            let res = crate::f2::storage::granule::codes::sift_rs_granule_point_str(
+                v,
+                col,
+                row,
+                &mut p,
+                &mut kv.len,
+                &mut valid,
+            );
             kv.isnull = !valid;
             kv.p = p.cast();
-            st
+            res
         }
-    })
+    }
 }
 pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
     rel: *mut HostRel,
@@ -307,32 +298,28 @@ pub(crate) unsafe fn sift_f2s3_chk_blocks_fsm_prep_try(
     complete_out: &mut bool,
     hw_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        use crate::f2::manifest::fsm::rt_release::meta_pool_drain_inner;
-        use crate::f2::manifest::fsm::rt_sweep::{
-            sift_fsm_names_all_extents, sift_fsm_sweep_due, sweep_orphans_inner,
-        };
-        unsafe {
-            crate::guard::run_ffi(err, || {
-                let mut xid_unass = false;
-                let ro = sift_chk_read_only(&mut xid_unass);
-                let mut leaks = false;
-                if !ro {
-                    meta_pool_drain_inner(rel)?;
-                    if !xid_unass && sift_fsm_sweep_due(rel) {
-                        let _ = sweep_orphans_inner(rel)?;
-                    }
-                    leaks = !sift_fsm_sweep_due(rel);
-                }
-                let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
-                *ro_out = ro;
-                *leaks_out = leaks;
-                *complete_out = leaks && sift_fsm_names_all_extents(rel.cast());
-                *hw_out = m.high_water;
-                Ok(())
-            })
+    use crate::f2::manifest::fsm::rt_release::meta_pool_drain_inner;
+    use crate::f2::manifest::fsm::rt_sweep::{
+        sift_fsm_names_all_extents, sift_fsm_sweep_due, sweep_orphans_inner,
+    };
+    unsafe {
+        let mut xid_unass = false;
+        let ro = sift_chk_read_only(&mut xid_unass);
+        let mut leaks = false;
+        if !ro {
+            meta_pool_drain_inner(rel)?;
+            if !xid_unass && sift_fsm_sweep_due(rel) {
+                let _ = sweep_orphans_inner(rel)?;
+            }
+            leaks = !sift_fsm_sweep_due(rel);
         }
-    })
+        let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
+        *ro_out = ro;
+        *leaks_out = leaks;
+        *complete_out = leaks && sift_fsm_names_all_extents(rel.cast());
+        *hw_out = m.high_water;
+        Ok(())
+    }
 }
 pub(super) type ReadWideBlob =
     unsafe extern "C" fn(*mut c_void, *const c_char, u32, u32, i16, *mut c_void) -> usize;

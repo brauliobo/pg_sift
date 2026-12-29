@@ -88,8 +88,7 @@ pub(crate) unsafe fn dv_settle_part_impl(
     unsafe {
         let mut store = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
-        let st0 = sift_r3_dv_settle_aux_try(0, rel, 0, 0, &mut store, ptr::null_mut(), &mut eb);
-        sift_pg_base::pg::error::check_status(st0, &eb)?;
+        sift_r3_dv_settle_aux_try(0, rel, 0, 0, &mut store, ptr::null_mut())?;
         let mut pin = ptr::null_mut();
         let st1 = sift_r3_pin_open(rel, store, d, part_id, true, &mut pin, &mut eb);
         sift_pg_base::pg::error::check_status(st1, &eb)?;
@@ -99,39 +98,28 @@ pub(crate) unsafe fn dv_settle_part_impl(
         sift_r3_pin_dv(rel, pin, &mut dv)?;
         let (mut stripped, mut settled) = (0u64, ptr::null_mut());
         sift_r3_dv_settle(dv, horizon, &mut stripped, &mut settled)?;
-        {
-            let _ = sift_r3_mcxt_switch(scratch.old);
-        }
+        let _ = sift_r3_mcxt_switch(scratch.old);
         if stripped != 0 {
-            let st_c = sift_r3_dv_settle_aux_try(
+            sift_r3_dv_settle_aux_try(
                 1,
                 rel,
                 (*d).dv_blk,
                 stripped,
                 ptr::null_mut(),
                 ptr::null_mut(),
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(st_c, &eb)?;
+            )?;
         }
         sift_r3_dv_extents_push(rel, d, release, nrelease)?;
         if (*settled).ndirty == 0 {
             dv_drop_desc(d);
         } else {
-            {
-                let _ = sift_r3_mcxt_switch(scratch.scx);
-            }
+            let _ = sift_r3_mcxt_switch(scratch.scx);
             let mut new_gen = 0u64;
             let st5 = sift_r3_pf_manifest_new_gen_try(rel, &mut new_gen, &mut eb);
             sift_pg_base::pg::error::check_status(st5, &eb)?;
             let mut out_ext = CExtent::default();
-            let st6 = {
-                (*settled).dv_gen = new_gen;
-                crate::guard::run_ffi(&mut eb, || {
-                    sift_r3_dv_write(rel, settled, part_id, d, &mut out_ext)
-                })
-            };
-            sift_pg_base::pg::error::check_status(st6, &eb)?;
+            (*settled).dv_gen = new_gen;
+            sift_r3_dv_write(rel, settled, part_id, d, &mut out_ext)?;
         }
         Ok(())
     }
@@ -145,8 +133,7 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
     unsafe {
         let mut eb = SiftErrBuf::default();
         let mut tcol: c_int = -1;
-        let st0 = sift_r3_dv_settle_aux_try(2, rel, 0, 0, ptr::null_mut(), &mut tcol, &mut eb);
-        sift_pg_base::pg::error::check_status(st0, &eb)?;
+        sift_r3_dv_settle_aux_try(2, rel, 0, 0, ptr::null_mut(), &mut tcol)?;
         let (ndirty, ndead, flags, ext_flags, hdr_blk, ngranules, tmin0, tmax0) = {
             let h = &*h_ptr;
             let base = d.cast::<u8>();

@@ -4,7 +4,7 @@ use crate::f2::storage::common::{raw_slice, scope_free, write_opt};
 use crate::storage::l0::rowbuf::CPartSpec;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_l0::proj_algo::ProjCursorState;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
@@ -18,19 +18,13 @@ pub(crate) use crate::c::sift_host_check_interrupts as sift_r3_proj_check_interr
 pub(crate) unsafe fn sift_r3_proj_assert_no_arrays_try(
     spec: *const CPartSpec,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let sp = unsafe { &*spec.cast::<crate::f2::storage::l0::rowbuf::CPartSpec>() };
-        if !sp.parent.is_null() {
-            return unsafe {
-                crate::guard::run_ffi(err, || {
-                    Err(SiftError::invariant(
-                        "the rows of a projection part hold no arrays",
-                    ))
-                })
-            };
-        }
-        SiftStatus::Ok
-    })
+    let sp = unsafe { &*spec.cast::<crate::f2::storage::l0::rowbuf::CPartSpec>() };
+    if !sp.parent.is_null() {
+        return Err(SiftError::invariant(
+            "the rows of a projection part hold no arrays",
+        ));
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_r3_proj_own_try(
     cx: *mut HostMemCtx,

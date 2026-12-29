@@ -187,17 +187,16 @@ unsafe extern "C" fn cd_subxact_cb_rs(
 pub(crate) unsafe fn sift_cd_pg_remap_init_try(
     cx_out: *mut *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        pg_try_into_err(err, move || {
+    unsafe {
+        sift_pg_base::pg::pg_try_call(move || {
             *cx_out = sift_cache_create_context(c"sift cache f2 col delta remaps".as_ptr());
             crate::host::sift_cache_register(&CD_REMAP_KIND.0);
             sift_f2_invalidator_register(super::remap::sift_rs_cd_remap_inval_cb);
             let _ = crate::host::sift_xact_callback(Some(cd_xact_cb_rs), ptr::null_mut());
             crate::host::sift_subxact_callback(Some(cd_subxact_cb_rs), ptr::null_mut());
         })
-    })
+    }
 }
-
 pub(crate) unsafe fn sift_cd_pg_host_load_info_try(
     rel: *mut HostRel,
     cx: *mut sift_abi::HostMemCtx,
@@ -207,31 +206,31 @@ pub(crate) unsafe fn sift_cd_pg_host_load_info_try(
     tslice_out: *mut *const c_char,
     track_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        pg_try_into_err(err, move || {
+    unsafe {
+        sift_pg_base::pg::pg_try_call(move || {
             *r_out = sift_col_rel_private(rel, cx);
             *f_out = crate::f2::storage::root::rel::rel::sift_f2_rel(rel);
             *skip_out = sift_col_options_skip_index(rel);
             *tslice_out = sift_col_options_time_slice(rel);
             *track_out = sift_col_track_on(rel);
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_cd_pg_horizon_pinned_try(
     rel: *mut HostRel,
     pinned_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let xid = sift_cd_pg_top_xid();
         let target = if xid != 0 {
             xid
         } else {
             sift_f2_pg_next_full_xid()
         };
-        pg_try_into_err(err, move || {
+        sift_pg_base::pg::pg_try_call(move || {
             *pinned_out = sift_horizon(rel).value < target;
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_cd_pg_serial_err_try(
     rel: *mut HostRel,

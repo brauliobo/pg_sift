@@ -262,14 +262,6 @@ typedef struct F2tCacheStats
 	bool reset;
 } F2tCacheStats;
 extern SiftStatus sift_f2t_cache_stats(F2tCacheStats *c, SiftErrBuf *err);
-typedef struct F2tTrySeal
-{
-	void *relation;
-	void *part;
-	uint64 flags;
-	bool sealed;
-} F2tTrySeal;
-extern SiftStatus sift_f2t_try_seal(F2tTrySeal *c, SiftErrBuf *err);
 typedef struct F2tVisibility
 {
 	void *relation;

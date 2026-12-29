@@ -466,15 +466,6 @@ SiftStatus sift_f2t_cache_stats(F2tCacheStats *c, SiftErrBuf *err)
 			memset(&sift_cf_cc_stats, 0, sizeof(sift_cf_cc_stats));
 	);
 }
-SiftStatus sift_f2t_try_seal(F2tTrySeal *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		Relation rel = c->relation;
-		SiftXidHorizonCache hc;
-		sift_xid_horizon_init(&hc, ReadNextFullTransactionId());
-		c->sealed = sift_part_try_seal(rel, (uint32) c->flags, (SiftPartDesc *) c->part, &hc);
-	);
-}
 SiftStatus sift_f2t_visibility(F2tVisibility *c, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(

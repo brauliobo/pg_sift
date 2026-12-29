@@ -29,14 +29,14 @@ use crate::f2::storage::col_delta::{
     sift_cd_pg_scan_set_cd, sift_cd_pg_snapshot_map_try, sift_cd_pg_vis_inserted,
     sift_cd_pg_xid_cache_init, sift_col_delta_ops_make, sift_r3_host_alloc_exact_cx,
 };
-use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_delete};
+use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_delete};
 use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
 use crate::f2::storage::root::trampolines::sift_f2_pin_exc;
 use crate::host::{sift_f2_undecided, sift_f2_zones_leaves};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_EQ as ABI_COLOP_EQ, SIFT_COLS_INT};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::col_delta::srv_validate::find_unique_point_row;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
@@ -294,21 +294,7 @@ unsafe fn point_row_impl(
         let mut nulls = vec![false; n];
         let read_res = {
             let _g = McxtRestoreGuard::switch_to(tmp);
-            let mut reb = SiftErrBuf::default();
-            let rst = sift_cd_pg_point_row_read_try(
-                rel,
-                pin,
-                g,
-                leaf,
-                vals.as_mut_ptr(),
-                nulls.as_mut_ptr(),
-                &mut reb,
-            );
-            if rst != SiftStatus::Ok {
-                Err(err_from_buf(rst, &reb))
-            } else {
-                Ok(())
-            }
+            sift_cd_pg_point_row_read_try(rel, pin, g, leaf, vals.as_mut_ptr(), nulls.as_mut_ptr())
         };
         pg_mcxt_delete(tmp);
         read_res?;
@@ -415,20 +401,11 @@ unsafe fn point_map_impl(
         };
         let mut ops: CCdOps = FromZeros::new_zeroed();
         sift_col_delta_ops_make(&mut ops, (&raw mut (*cd).xc).cast(), snapshot_sees_cb);
-        let mut peb = SiftErrBuf::default();
-        let pst = sift_cd_pg_col_delta_point_try(
-            rel,
-            (*e).part_id,
-            tv,
-            ver,
-            &mut target,
-            &ops,
-            collector,
-            &mut peb,
-        );
-        if pst != SiftStatus::Ok {
+        if let Err(e) =
+            sift_cd_pg_col_delta_point_try(rel, (*e).part_id, tv, ver, &mut target, &ops, collector)
+        {
             sift_col_delta_collector_free(collector);
-            return Err(err_from_buf(pst, &peb));
+            return Err(e);
         }
         let mut map = ptr::null_mut();
         let mut teb = SiftErrBuf::default();
@@ -486,19 +463,8 @@ unsafe fn scan_begin_part_impl(
         sl.part_id = pid;
         sl.part_gen = pgen;
         let _g = McxtRestoreGuard::switch_to(sl.cx);
-        let mut map_out = ptr::null();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_cd_pg_snapshot_map_try(
-            rel,
-            e,
-            tv,
-            ver,
-            part,
-            (&raw mut (*cd).xc).cast(),
-            &mut map_out,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let map_out =
+            sift_cd_pg_snapshot_map_try(rel, e, tv, ver, part, (&raw mut (*cd).xc).cast())?;
         sl.map = map_out.cast_mut().cast();
         sl.built = true;
         Ok(sl.map)

@@ -47,9 +47,7 @@ unsafe fn journal_for(
     let mut xinfo = CJrnlXactInfo::default();
     let st = unsafe { sift_f2s3_jrnl_xid_info_try(false, false, false, &mut xinfo, &mut eb) };
     sift_pg_base::pg::error::check_status(st, &eb)?;
-    let mut sinfo = CJrnlSnapInfo::default();
-    let st = unsafe { sift_f2s3_jrnl_snap_info_try(snap, 0, &mut sinfo, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    let sinfo = unsafe { sift_f2s3_jrnl_snap_info_try(snap, 0)? };
     if !sinfo.is_mvcc
         || xinfo.is_serializable
         || !xid_is_normal(sinfo.xmin)
@@ -69,10 +67,7 @@ unsafe fn journal_for(
     };
     let horizon = age_horizon_from(xinfo.next_xid);
     if xid_is_normal(h.baseline_xid) && !xid_precedes(h.baseline_xid, horizon) {
-        let mut sinfo2 = CJrnlSnapInfo::default();
-        let st =
-            unsafe { sift_f2s3_jrnl_snap_info_try(snap, h.baseline_xid, &mut sinfo2, &mut eb) };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let sinfo2 = unsafe { sift_f2s3_jrnl_snap_info_try(snap, h.baseline_xid)? };
         let is_cur = xinfo.top_xid != 0 && h.baseline_xid == xinfo.top_xid;
         if if is_cur {
             !latest

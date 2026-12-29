@@ -195,61 +195,57 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
     npreds: c_int,
     af: *mut SiftAdaptiveFilter,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let dr = unsafe { &*d.cast::<CSiftPartDesc>() };
-        let afr = unsafe { &mut *af.cast::<SiftAdaptiveFilter>() };
-        afr.io_cold = dr.level >= SIFT_LF_COLD_LEVEL || (dr.ext_flags & SIFT_LF_EXT_REMOTE) != 0;
-        if afr.granules_seen != 0 || npreds <= 0 {
-            return SiftStatus::Ok;
+    let dr = unsafe { &*d.cast::<CSiftPartDesc>() };
+    let afr = unsafe { &mut *af.cast::<SiftAdaptiveFilter>() };
+    afr.io_cold = dr.level >= SIFT_LF_COLD_LEVEL || (dr.ext_flags & SIFT_LF_EXT_REMOTE) != 0;
+    if afr.granules_seen != 0 || npreds <= 0 {
+        return Ok(());
+    }
+    let mut cs: SiftColStatsC = unsafe { zeroed() };
+    let mut ok = false;
+    unsafe {
+        crate::f2::storage::part::marks::sift_rs_part_col_stats(
+            rel,
+            part,
+            ptr::addr_of_mut!(cs).cast(),
+            &mut ok,
+        )?;
+    }
+    if !ok {
+        return Ok(());
+    }
+    unsafe {
+        let part_nrows = (*part).hdr.nrows;
+        let mut init = Vec::with_capacity(npreds as usize);
+        for (k, pk) in sift_pg_base::guard::opt_slice(preds, npreds as usize)
+            .iter()
+            .enumerate()
+        {
+            let st_k = &*afr.st.add(k);
+            let pst = sift_col_stats_get(&cs, pk.col);
+            let nulls = sift_col_stats_nulls(&cs, pk.col);
+            let pass_prior = sift_col_stats_pass_prior(
+                &pst,
+                part_nrows,
+                nulls,
+                predicate_prior(pk.op).0,
+                pk.nvals,
+            );
+            let cpu = st_k
+                .cpu
+                .max(sift_cost_class_ns(w5_cost_class(pst.dominant_enc)));
+            let io = sift_col_stats_bytes_per_row(&pst, part_nrows);
+            init.push(SiftConjunctInit {
+                col: pk.col,
+                barrier_group: st_k.barrier_group,
+                pass_prior,
+                cpu_ns_row: cpu,
+                io_bytes_row: io,
+            });
         }
-        let mut cs: SiftColStatsC = unsafe { zeroed() };
-        let mut ok = false;
-        let st = unsafe {
-            crate::guard::run_ffi(err, || {
-                crate::f2::storage::part::marks::sift_rs_part_col_stats(
-                    rel,
-                    part,
-                    ptr::addr_of_mut!(cs).cast(),
-                    &mut ok,
-                )
-            })
-        };
-        if st != SiftStatus::Ok || !ok {
-            return st;
-        }
-        unsafe {
-            let part_nrows = (*part).hdr.nrows;
-            let mut init = Vec::with_capacity(npreds as usize);
-            for (k, pk) in (sift_pg_base::guard::opt_slice(preds, npreds as usize))
-                .iter()
-                .enumerate()
-            {
-                let st_k = &*afr.st.add(k);
-                let pst = sift_col_stats_get(&cs, pk.col);
-                let nulls = sift_col_stats_nulls(&cs, pk.col);
-                let pass_prior = sift_col_stats_pass_prior(
-                    &pst,
-                    part_nrows,
-                    nulls,
-                    predicate_prior(pk.op).0,
-                    pk.nvals,
-                );
-                let cpu = st_k
-                    .cpu
-                    .max(sift_cost_class_ns(w5_cost_class(pst.dominant_enc)));
-                let io = sift_col_stats_bytes_per_row(&pst, part_nrows);
-                init.push(SiftConjunctInit {
-                    col: pk.col,
-                    barrier_group: st_k.barrier_group,
-                    pass_prior,
-                    cpu_ns_row: cpu,
-                    io_bytes_row: io,
-                });
-            }
-            sift_afilt_reset(afr, init.as_ptr(), afr.io_cold);
-            SiftStatus::Ok
-        }
-    })
+        sift_afilt_reset(afr, init.as_ptr(), afr.io_cold);
+        Ok(())
+    }
 }
 /* ---- Batch codec hooks ---- */
 pub unsafe fn sift_f2d_encode_granule_batch_try(
@@ -388,20 +384,24 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
     tid: u64,
     want_cols: *const bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut v: CGranuleView = zeroed();
-        let (nrows, xmin, cmin) =
-            sift_pg_base::try_status!(value, open_l0_granule_batch(rel.cast(), b, &mut v, err));
+        let (nrows, xmin, cmin) = sift_pg_base::guard::host_out((0, 0, 0), |out, err| {
+            match open_l0_granule_batch(rel.cast(), b, &mut v, err) {
+                Ok(val) => {
+                    *out = val;
+                    SiftStatus::Ok
+                }
+                Err(st) => st,
+            }
+        })?;
         if tid != 0 {
             let mut tids = [0u64; SIFT_GRANULE_ROWS];
-            let st = crate::guard::run_ffi(err, || {
-                crate::f2::storage::granule::core::sift_rs_granule_tids_head(
-                    &v,
-                    nrows as c_int,
-                    tids.as_mut_ptr(),
-                )
-            });
-            sift_pg_base::try_status!(st);
+            crate::f2::storage::granule::core::sift_rs_granule_tids_head(
+                &v,
+                nrows as c_int,
+                tids.as_mut_ptr(),
+            )?;
             let mut r = 0usize;
             while r < nrows as usize && tids[r] != tid {
                 r += 1;
@@ -409,66 +409,65 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
             if r < nrows as usize {
                 let mut vers = vec![CRowVer { xmin: 0, cmin: 0 }; r + 1];
                 vers[r] = CRowVer { xmin, cmin };
-                return crate::guard::run_ffi(err, || {
-                    crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
-                        rb.cast(),
-                        ptr::addr_of!(v),
-                        vers.as_ptr(),
-                        spec.cast(),
-                        ptr::null(),
-                        ptr::null(),
-                        r as c_int,
-                        (r + 1) as c_int,
-                        ptr::null(),
-                    )
-                });
-            }
-            return SiftStatus::Ok;
-        }
-        if !want_cols.is_null() {
-            return crate::guard::run_ffi(err, || {
-                crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
+                return crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
                     rb.cast(),
                     ptr::addr_of!(v),
-                    ptr::null(),
+                    vers.as_ptr(),
                     spec.cast(),
                     ptr::null(),
                     ptr::null(),
-                    0,
-                    nrows as c_int,
-                    want_cols,
-                )
-            });
+                    r as c_int,
+                    (r + 1) as c_int,
+                    ptr::null(),
+                );
+            }
+            return Ok(());
         }
-        let vers = vec![CRowVer { xmin, cmin }; nrows as usize];
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
+        if !want_cols.is_null() {
+            return crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
                 rb.cast(),
                 ptr::addr_of!(v),
-                vers.as_ptr(),
+                ptr::null(),
                 spec.cast(),
                 ptr::null(),
                 ptr::null(),
                 0,
                 nrows as c_int,
-                ptr::null(),
-            )
-        })
-    })
+                want_cols,
+            );
+        }
+        let vers = vec![CRowVer { xmin, cmin }; nrows as usize];
+        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
+            rb.cast(),
+            ptr::addr_of!(v),
+            vers.as_ptr(),
+            spec.cast(),
+            ptr::null(),
+            ptr::null(),
+            0,
+            nrows as c_int,
+            ptr::null(),
+        )
+    }
 }
 pub unsafe fn sift_f2d_l0_granule_batch_tids_try(
     rel: *mut HostRel,
     b: *const u8,
     tids: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut v: CGranuleView = zeroed();
-        let (nrows, _, _) =
-            sift_pg_base::try_status!(value, open_l0_granule_batch(rel.cast(), b, &mut v, err));
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::granule::core::sift_rs_granule_tids_head(&v, nrows as c_int, tids)
-        })
-    })
+        let (nrows, _, _) = sift_pg_base::guard::host_out((0, 0, 0), |out, err| {
+            match open_l0_granule_batch(rel.cast(), b, &mut v, err) {
+                Ok(val) => {
+                    *out = val;
+                    SiftStatus::Ok
+                }
+                Err(st) => st,
+            }
+        })?;
+        crate::f2::storage::granule::core::sift_rs_granule_tids_head(&v, nrows as c_int, tids)
+    }
 }
 /* ---- L0 dir release hook ---- */
 struct W5RelPages {

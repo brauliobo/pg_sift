@@ -690,10 +690,7 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
             *cb_armed = true;
         }
         if (*pf_slot).is_null() {
-            let opened = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_tier_host_pf_open_try(rel, remote, output, eb)
-            })?;
-            *pf_slot = opened.cast::<RustTierPrefetch>();
+            *pf_slot = sift_r3_tier_host_pf_open_try(rel, remote)?.cast::<RustTierPrefetch>();
         }
         let pf = *pf_slot;
         if pf.is_null() {

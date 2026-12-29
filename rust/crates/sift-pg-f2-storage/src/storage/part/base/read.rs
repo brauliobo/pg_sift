@@ -58,8 +58,7 @@ pub fn part_read_phys_bytes_impl(
         }
         let first = phys_off / (SIFT_PAGE_PAYLOAD as u64);
         let last = (phys_off + len - 1) / (SIFT_PAGE_PAYLOAD as u64);
-        let mut eb = SiftErrBuf::default();
-        let st = if first == last {
+        if first == last {
             let blk = sift_part_page_block(part, first);
             sift_r3_part_read_page_cached_try(
                 rel,
@@ -68,12 +67,10 @@ pub fn part_read_phys_bytes_impl(
                 phys_off % (SIFT_PAGE_PAYLOAD as u64),
                 len,
                 dst.cast(),
-                &mut eb,
-            )
+            )?;
         } else {
-            sift_r3_part_read_streamed_try(rel, part, phys_off, len, dst.cast(), &mut eb)
-        };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_r3_part_read_streamed_try(rel, part, phys_off, len, dst.cast())?;
+        }
         Ok(())
     }
 }
@@ -468,19 +465,16 @@ pub unsafe fn sift_r3_part_read_ranges(
                 reqs.as_mut_ptr(),
                 slices.as_mut_ptr(),
             );
-            let mut eb = SiftErrBuf::default();
             if nreqs == 1 {
-                let st = sift_r3_part_read_single_req_try(
+                sift_r3_part_read_single_req_try(
                     rel,
                     part,
                     reqs.as_ptr(),
                     slices.as_ptr(),
                     dst_base,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                )?;
             } else if nreqs > 1 {
-                let st = sift_r3_part_ios_exec_slices_try(
+                sift_r3_part_ios_exec_slices_try(
                     rel,
                     reqs.as_ptr(),
                     nreqs,
@@ -489,9 +483,7 @@ pub unsafe fn sift_r3_part_read_ranges(
                     part_part_gen(part),
                     part_part_id(part),
                     mode,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                )?;
             }
             Ok(())
         };

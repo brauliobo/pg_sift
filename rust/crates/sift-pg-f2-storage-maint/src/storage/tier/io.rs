@@ -291,13 +291,10 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
         let (mut off, mut rc) = (0u64, SIFT_TIER_OK);
         while off < total && rc == SIFT_TIER_OK {
             let n = SIFT_TIER_CHUNK.min(total - off);
-            let mut eb = SiftErrBuf::default();
-            let st =
-                sift_r3_tier_src_read_try(src.cast(), off, n, buf.as_mut_ptr().cast(), &mut eb);
-            if st != SiftStatus::Ok {
+            if let Err(e) = sift_r3_tier_src_read_try(src.cast(), off, n, buf.as_mut_ptr().cast()) {
                 drop(f);
                 let _ = fs::remove_file(&tmp_s);
-                return Err(err_from_buf(st, &eb));
+                return Err(e);
             }
             if let Err(e) = f.write_all(&buf[..(n as usize)]) {
                 rc = write_tier_err(

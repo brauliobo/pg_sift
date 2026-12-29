@@ -328,12 +328,12 @@ pub(crate) unsafe fn shard_apply_impl(
                 };
                 place_pages(slab_ref, pd_opt, items, &mut ln)
             };
-            let rc_end = if changed {
-                sift_r3_l0h_io_rec_done_try(c.io, &mut eb)
+            if changed {
+                let rc_end = sift_r3_l0h_io_rec_done_try(c.io, &mut eb);
+                sift_pg_base::pg::error::check_status(rc_end, &eb)?;
             } else {
-                sift_r3_l0s_io_rec_abort_try(c.io, &mut eb)
-            };
-            sift_pg_base::pg::error::check_status(rc_end, &eb)?;
+                sift_r3_l0s_io_rec_abort_try(c.io)?;
+            }
             for &it in &items[from..ln.done] {
                 slot_set_result(it.cast(), SIFT_L0_GC_APPLIED);
                 slot_publish_applied(it.cast());

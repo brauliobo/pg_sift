@@ -1,8 +1,6 @@
 use super::pg_io::pg_call_res;
 use crate::f2::consts::SIFT_WIDE_BLOCK_SIZE;
-use crate::manifest::core_f2::{
-    Cf2LoadBlock, CurrentMemoryContext, pfree, sift_cf2_rt_wide_lru_op,
-};
+use crate::manifest::core_f2::{CurrentMemoryContext, pfree, sift_cf2_rt_wide_lru_op};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
@@ -10,7 +8,6 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::ffi::CRelFileLocator;
 use sift_host::SiftError;
-use sift_pg_base::pg_leaf;
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWideIoStats {
     pub blocks_read: u64,
@@ -85,9 +82,11 @@ unsafe fn load_slice(
     loader: *const c_void,
     loader_arg: *mut c_void,
 ) -> Result<u32, SiftError> {
-    let mut a = pg_leaf!(Cf2LoadBlock; p2: raw, p1: loader_arg, p0: loader.cast_mut());
-    unsafe { a.try_call() }?;
-    let got = a.n0;
+    type BlockLoadFn = unsafe extern "C" fn(*mut c_void, *mut u8, u32) -> u32;
+    let got = unsafe {
+        let f: BlockLoadFn = *(&raw const loader).cast();
+        sift_pg_base::pg::pg_try_call(|| f(loader_arg, raw, SIFT_WIDE_BLOCK_SIZE as u32))?
+    };
     wide_stat_add(5, 1);
     if got == 0 {
         return Ok(0);

@@ -44,29 +44,21 @@ pub unsafe fn sift_r3_stg_work_mem_bytes() -> u64 {
     unsafe { r.inspect() };
     r.value
 }
-pub unsafe fn sift_r3_stg_check_ser_conflict_try(
-    rel: *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut r = StageRows {
-            oid: INVALID_BLOCK_NUMBER,
-            ..StageRows::new(2, 0, rel.cast())
-        };
-        unsafe { r.flush(err) }
-    })
+pub unsafe fn sift_r3_stg_check_ser_conflict_try(rel: *mut HostRel) -> Result<(), SiftError> {
+    let mut r = StageRows {
+        oid: INVALID_BLOCK_NUMBER,
+        ..StageRows::new(2, 0, rel.cast())
+    };
+    unsafe { r.flush_result() }
 }
 pub unsafe fn sift_r3_stg_open_rel_for_del_try(
     relid: u32,
     out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut r = sift_pg_base::req!(StageRows; kind: 2, mode: 1, oid: relid);
-        let st = unsafe { r.flush(err) };
-        if st == SiftStatus::Ok {
-            *out = r.rows;
-        }
-        st
-    })
+) -> Result<(), SiftError> {
+    let mut r = sift_pg_base::req!(StageRows; kind: 2, mode: 1, oid: relid);
+    unsafe { r.flush_result()? };
+    *out = r.rows;
+    Ok(())
 }
 pub unsafe fn sift_r3_stg_rel_close(rel: *mut HostRel) {
     let mut r = sift_pg_base::req!(BuildRuntime; kind: 1, mode: 10, state: rel.cast());
@@ -222,34 +214,29 @@ pub unsafe fn sift_r3_stg_update_pool_set_budget(b: usize) {
 pub unsafe fn sift_r3_stg_bulk_when_loading_try(
     rel: *mut HostRel,
     st_ptr: *mut sift_abi::HostTransactionStage,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let res = (|| -> Result<(), SiftError> {
-            let st = st_ptr.cast::<u8>();
-            let (bulk_rows, mem_bytes, total_rows) = unsafe {
-                (
-                    *st.add(STG_BULK_ROWS).cast::<u32>(),
-                    *st.add(STG_MEM_BYTES).cast::<u64>(),
-                    *st.add(STG_TOTAL_ROWS).cast::<u64>(),
-                )
-            };
-            let wm = unsafe { sift_r3_stg_work_mem_bytes() };
-            if bulk_rows == 0 && mem_bytes >= wm && total_rows > 0 {
-                let store = crate::f2::storage::store::store_open_impl(rel)?;
-                let mut hr = StageRows::new(3, 1, rel.cast());
-                hr.result_code = 3;
-                hr.page = store.cast();
-                unsafe { hr.flush_result()? };
-                if hr.count == SIFT_F2_HOST_INDEX {
-                    let budget = unsafe { sift_stage_bulk_budget() };
-                    let flush_rows = sift_batch_flush_rows(budget, mem_bytes / total_rows);
-                    unsafe { sift_stage_set_bulk(st_ptr, flush_rows, budget) };
-                }
-            }
-            Ok(())
-        })();
-        unsafe { unit_to_status(res, err) }
-    })
+) -> Result<(), SiftError> {
+    let st = st_ptr.cast::<u8>();
+    let (bulk_rows, mem_bytes, total_rows) = unsafe {
+        (
+            *st.add(STG_BULK_ROWS).cast::<u32>(),
+            *st.add(STG_MEM_BYTES).cast::<u64>(),
+            *st.add(STG_TOTAL_ROWS).cast::<u64>(),
+        )
+    };
+    let wm = unsafe { sift_r3_stg_work_mem_bytes() };
+    if bulk_rows == 0 && mem_bytes >= wm && total_rows > 0 {
+        let store = crate::f2::storage::store::store_open_impl(rel)?;
+        let mut hr = StageRows::new(3, 1, rel.cast());
+        hr.result_code = 3;
+        hr.page = store.cast();
+        unsafe { hr.flush_result()? };
+        if hr.count == SIFT_F2_HOST_INDEX {
+            let budget = unsafe { sift_stage_bulk_budget() };
+            let flush_rows = sift_batch_flush_rows(budget, mem_bytes / total_rows);
+            unsafe { sift_stage_set_bulk(st_ptr, flush_rows, budget) };
+        }
+    }
+    Ok(())
 }
 pub unsafe fn sift_r3_stg_push_active_snap_try() -> Result<(), SiftError> {
     let mut r = sift_pg_base::req!(StageRows; kind: 2, mode: 2);

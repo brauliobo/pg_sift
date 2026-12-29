@@ -440,16 +440,10 @@ pub unsafe fn sift_f2d_part_sec_len_try(
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut len = 0u64;
-        unsafe {
-            crate::guard::run_ffi(err, || {
-                crate::f2::storage::part::base::read::sift_r3_part_section_length(
-                    rel, part, sec, &mut len,
-                )
-            })
-        }
-    })
+    let mut len = 0u64;
+    unsafe {
+        crate::f2::storage::part::base::read::sift_r3_part_section_length(rel, part, sec, &mut len)
+    }
 }
 #[inline]
 pub unsafe fn sift_f2d_main_nblocks_try(

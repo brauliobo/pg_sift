@@ -25,12 +25,11 @@ pub(crate) fn l0_scan_impl(
             }
             let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
             let d = ptr::read_unaligned(sl.add(1).cast::<CL0ShardDirData>());
-            if v.page.is_some() {
-                let rc = sift_r3_l0s_visit_page_try(v, blk, pg, &mut eb);
-                if rc != SiftStatus::Ok {
-                    sift_r3_l0h_io_rdunlock(io, blk);
-                    return Err(err_from_buf(rc, &eb));
-                }
+            if v.page.is_some()
+                && let Err(e) = sift_r3_l0s_visit_page_try(v, blk, pg)
+            {
+                sift_r3_l0h_io_rdunlock(io, blk);
+                return Err(e);
             }
             scan_unlock(io, v, blk)?;
             if (d.nshards as u32) > SIFT_L0_SHARD_ABS_MAX as u32 {

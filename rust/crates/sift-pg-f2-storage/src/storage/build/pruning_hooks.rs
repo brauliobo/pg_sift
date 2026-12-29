@@ -54,19 +54,17 @@ pub unsafe fn sift_f2d_pin_zones_try(
     leaf: c_int,
     out_ptr: &mut *mut CZone,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let mut out_c = ptr::null();
-        let st = crate::guard::run_ffi(err, || {
-            crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(
-                index,
-                pin.cast(),
-                leaf,
-                &mut out_c,
-            )
-        });
-        *out_ptr = out_c.cast_mut().cast();
-        st
-    })
+    let mut out_c = ptr::null();
+    let res = unsafe {
+        crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(
+            index,
+            pin.cast(),
+            leaf,
+            &mut out_c,
+        )
+    };
+    *out_ptr = out_c.cast_mut().cast();
+    res
 }
 #[inline]
 pub unsafe fn sift_f2d_skip_open_try(
@@ -74,14 +72,11 @@ pub unsafe fn sift_f2d_skip_open_try(
     part: *const sift_pg_col::host::types::CSiftPart,
     out_ptr: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let mut r = ptr::null_mut();
-        let st = crate::guard::run_ffi(err, || {
-            crate::f2::storage::part::skip_probe::sift_rs_skip_open(index, part, &mut r)
-        });
-        *out_ptr = r.cast();
-        st
-    })
+    let mut r = ptr::null_mut();
+    let res =
+        unsafe { crate::f2::storage::part::skip_probe::sift_rs_skip_open(index, part, &mut r) };
+    *out_ptr = r.cast();
+    res
 }
 #[inline]
 pub unsafe fn sift_f2d_skip_query_try(
@@ -143,20 +138,16 @@ pub unsafe fn sift_f2d_lazy_granule_load_try(
     chunks: *const c_int,
     nc: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut bytes = 0u64;
-        unsafe {
-            crate::guard::run_ffi(err, || {
-                crate::f2::storage::granule::part::sift_r3_lazy_granule_load(
-                    rel,
-                    lg.cast(),
-                    chunks,
-                    nc,
-                    &mut bytes,
-                )
-            })
-        }
-    })
+    let mut bytes = 0u64;
+    unsafe {
+        crate::f2::storage::granule::part::sift_r3_lazy_granule_load(
+            rel,
+            lg.cast(),
+            chunks,
+            nc,
+            &mut bytes,
+        )
+    }
 }
 #[inline]
 pub fn sift_f2d_part_dict_max(nn: u32) -> u32 {

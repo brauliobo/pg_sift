@@ -112,7 +112,7 @@ unsafe extern "C" {
     pub fn sift_f2c_needs_dicts(idx: *mut sift_abi::HostRel) -> bool;
     pub fn sift_f2v_report_vacuum(rel: *mut HostRel, live: u64, dead: u64);
     pub fn sift_f2v_policy_index(rel: *mut HostRel, l0: *mut c_int, sc: *mut f64);
-    fn LockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int);
+    pub(crate) fn LockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int);
 }
 use crate::pg::externs::ConditionalLockPage;
 use crate::pg::externs::UnlockPage;

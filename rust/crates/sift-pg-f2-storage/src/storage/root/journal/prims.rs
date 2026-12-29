@@ -163,10 +163,7 @@ pub unsafe fn sift_f2s3_jrnl_lock_page_try(
     index: *mut HostRel,
     blk: u32,
     exclusive: bool,
-    buf_out: &mut c_int,
-    payload_out: &mut *const u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(c_int, *const u8), SiftError> {
     use crate::f2::manifest::pg_io::{
         BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, PgBuf, sift_f2_pg_page_expect_try,
     };
@@ -176,47 +173,44 @@ pub unsafe fn sift_f2s3_jrnl_lock_page_try(
     };
     use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET, SiftPageType};
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mode = if exclusive {
-                BUFFER_LOCK_EXCLUSIVE
-            } else {
-                BUFFER_LOCK_SHARE
-            };
-            let pbuf = PgBuf::read(index, blk, mode)?;
-            sift_f2_pg_page_expect_try(
-                index,
-                pbuf.page.cast_const(),
-                blk,
-                SiftPageType::KeyJrnl as u16,
-                1,
-                0,
-            )?;
-            let page = &*pbuf.page.cast::<[u8; BLCKSZ]>();
-            let pv = PageReader::open(page)?;
-            let h = &*page[SIFT_PAGE_DATA_OFFSET..]
-                .as_ptr()
-                .cast::<SiftKeyJrnlHeader>();
-            let ver = h.version & SIFT_KJ_VER_MASK;
-            if h.magic != SIFT_KJ_MAGIC
-                || (ver != SIFT_KJ_VERSION_LEGACY && ver != SIFT_KJ_VERSION_V2)
-                || !pv.sum_ok()
-            {
-                return Err(SiftError::corrupt_index(format!(
-                    "Block {blk}: the key journal page is damaged."
-                )));
-            }
-            let used = pv.payload().len();
-            if !((h.nslots as usize) == KJ_SLOTS && used == SIFT_KJ_HEADER_SIZE)
-                && !jrnl_slot_valid(page, used)
-            {
-                return Err(SiftError::corrupt_index(format!(
-                    "Block {blk}: invalid key journal slot length."
-                )));
-            }
-            *payload_out = pbuf.page.add(SIFT_PAGE_DATA_OFFSET);
-            *buf_out = pbuf.into_raw();
-            Ok(())
-        })
+        let mode = if exclusive {
+            BUFFER_LOCK_EXCLUSIVE
+        } else {
+            BUFFER_LOCK_SHARE
+        };
+        let pbuf = PgBuf::read(index, blk, mode)?;
+        sift_f2_pg_page_expect_try(
+            index,
+            pbuf.page.cast_const(),
+            blk,
+            SiftPageType::KeyJrnl as u16,
+            1,
+            0,
+        )?;
+        let page = &*pbuf.page.cast::<[u8; BLCKSZ]>();
+        let pv = PageReader::open(page)?;
+        let h = &*page[SIFT_PAGE_DATA_OFFSET..]
+            .as_ptr()
+            .cast::<SiftKeyJrnlHeader>();
+        let ver = h.version & SIFT_KJ_VER_MASK;
+        if h.magic != SIFT_KJ_MAGIC
+            || (ver != SIFT_KJ_VERSION_LEGACY && ver != SIFT_KJ_VERSION_V2)
+            || !pv.sum_ok()
+        {
+            return Err(SiftError::corrupt_index(format!(
+                "Block {blk}: the key journal page is damaged."
+            )));
+        }
+        let used = pv.payload().len();
+        if !((h.nslots as usize) == KJ_SLOTS && used == SIFT_KJ_HEADER_SIZE)
+            && !jrnl_slot_valid(page, used)
+        {
+            return Err(SiftError::corrupt_index(format!(
+                "Block {blk}: invalid key journal slot length."
+            )));
+        }
+        let payload = pbuf.page.add(SIFT_PAGE_DATA_OFFSET);
+        Ok((pbuf.into_raw(), payload))
     }
 }
 pub unsafe fn sift_f2s3_jrnl_unlock_buf(buf: c_int) {
@@ -277,153 +271,119 @@ pub unsafe fn sift_f2s3_jrnl_store_page_try(
     buf: c_int,
     payload: *const u8,
     len: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            jrnl_write_page_inner(index, buf, payload, len, false, false, false)
-        })
-    }
+) -> Result<(), SiftError> {
+    unsafe { jrnl_write_page_inner(index, buf, payload, len, false, false, false) }
 }
 pub unsafe fn sift_f2s3_jrnl_create_pages_try(
     index: *mut HostRel,
     h: &mut SiftKeyJrnlHeader,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
-        use crate::f2::manifest::fsm::rt_release::{
-            alloc_meta_page_top_inner, sift_fsm_release_unpublished_blocks_quiet,
-        };
-        use crate::f2::manifest::journal_pack::sift_f2_journal_init_page;
-        use crate::f2::manifest::pg_io::{
-            BUFFER_LOCK_EXCLUSIVE, PgBuf, PgXlog, sift_f2_pg_newlog_write_try,
-        };
-        use sift_f2_manifest::wire::SiftColMetaPageData;
-        use sift_f2_wire::caps::{SIFT_F2_FMT_2_3, SIFT_F23_LOOKUP_JOURNAL_V2};
-        use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
-        unsafe {
-            crate::guard::run_ffi(err, || {
-                let mut pages = [0u32; 1 + SIFT_KJ_SLOTS];
-                let mut nalloc: c_int = 0;
-                let mut published = false;
-                let res: Result<(), SiftError> = (|| {
-                    for p in &mut pages {
-                        *p = alloc_meta_page_top_inner(index)?;
-                        nalloc += 1;
-                    }
-                    (*h).slot_blk.copy_from_slice(&pages[1..]);
-                    let mut imgs = vec![0u8; pages.len() * BLCKSZ];
-                    for i in 0..pages.len() {
-                        sift_f2_journal_init_page(imgs.as_mut_ptr().add(i * BLCKSZ), h, i == 0);
-                    }
-                    sift_f2_pg_newlog_write_try(
-                        index,
-                        pages.as_ptr(),
-                        imgs.as_ptr(),
-                        pages.len() as i32,
-                    )?;
-                    let mut x = PgXlog::start(index, sift_abi::pg::INVALID_BUFFER)?;
-                    let b0 = PgBuf::lock_meta(index, BUFFER_LOCK_EXCLUSIVE)?;
-                    let p0 = x.register_owned(b0, 0)?;
-                    let m = &mut *p0.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>();
-                    m.jrnl_blk = pages[0];
-                    if (*h).version == SIFT_KJ_VERSION_V2 {
-                        m.common.format_minor = m.common.format_minor.max(SIFT_F2_FMT_2_3);
-                        m.common.compat_flags |= SIFT_F23_LOOKUP_JOURNAL_V2;
-                    }
-                    sift_rs_f2_meta_seal(p0, m.common.struct_size as usize);
-                    #[cfg(feature = "testing")]
-                    {
-                        sift_pg_base::host_result!(sift_jrnl_test_make())?;
-                    }
-                    x.finish()?;
-                    published = true;
-                    Ok(())
-                })();
-                if !published && nalloc > 0 {
-                    sift_fsm_release_unpublished_blocks_quiet(index, pages.as_ptr(), &mut nalloc);
-                }
-                res
-            })
-        }
-    })
-}
-unsafe fn jrnl_meta_blk(index: *mut HostRel, err: &mut SiftErrBuf) -> Result<u32, SiftStatus> {
-    let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
-    let st = unsafe {
-        crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(index, &mut m, err)
+) -> Result<(), SiftError> {
+    use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
+    use crate::f2::manifest::fsm::rt_release::{
+        alloc_meta_page_top_inner, sift_fsm_release_unpublished_blocks_quiet,
     };
-    st.into_result()?;
+    use crate::f2::manifest::journal_pack::sift_f2_journal_init_page;
+    use crate::f2::manifest::pg_io::{
+        BUFFER_LOCK_EXCLUSIVE, PgBuf, PgXlog, sift_f2_pg_newlog_write_try,
+    };
+    use sift_f2_manifest::wire::SiftColMetaPageData;
+    use sift_f2_wire::caps::{SIFT_F2_FMT_2_3, SIFT_F23_LOOKUP_JOURNAL_V2};
+    use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
+    unsafe {
+        let mut pages = [0u32; 1 + SIFT_KJ_SLOTS];
+        let mut nalloc: c_int = 0;
+        let mut published = false;
+        let res: Result<(), SiftError> = (|| {
+            for p in &mut pages {
+                *p = alloc_meta_page_top_inner(index)?;
+                nalloc += 1;
+            }
+            (*h).slot_blk.copy_from_slice(&pages[1..]);
+            let mut imgs = vec![0u8; pages.len() * BLCKSZ];
+            for i in 0..pages.len() {
+                sift_f2_journal_init_page(imgs.as_mut_ptr().add(i * BLCKSZ), h, i == 0);
+            }
+            sift_f2_pg_newlog_write_try(index, pages.as_ptr(), imgs.as_ptr(), pages.len() as i32)?;
+            let mut x = PgXlog::start(index, sift_abi::pg::INVALID_BUFFER)?;
+            let b0 = PgBuf::lock_meta(index, BUFFER_LOCK_EXCLUSIVE)?;
+            let p0 = x.register_owned(b0, 0)?;
+            let m = &mut *p0.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>();
+            m.jrnl_blk = pages[0];
+            if (*h).version == SIFT_KJ_VERSION_V2 {
+                m.common.format_minor = m.common.format_minor.max(SIFT_F2_FMT_2_3);
+                m.common.compat_flags |= SIFT_F23_LOOKUP_JOURNAL_V2;
+            }
+            sift_rs_f2_meta_seal(p0, m.common.struct_size as usize);
+            #[cfg(feature = "testing")]
+            {
+                sift_pg_base::host_result!(sift_jrnl_test_make())?;
+            }
+            x.finish()?;
+            published = true;
+            Ok(())
+        })();
+        if !published && nalloc > 0 {
+            sift_fsm_release_unpublished_blocks_quiet(index, pages.as_ptr(), &mut nalloc);
+        }
+        res
+    }
+}
+unsafe fn jrnl_meta_blk(index: *mut HostRel) -> Result<u32, SiftError> {
+    let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
+    sift_pg_base::guard::call_host(|err| unsafe {
+        crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(index, &mut m, err)
+    })?;
     Ok(m.jrnl_blk)
 }
 pub unsafe fn sift_f2s3_jrnl_write_hdr_try(
     index: *mut HostRel,
     h: *const SiftKeyJrnlHeader,
     is_v2: bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let blk = match unsafe { jrnl_meta_blk(index, err) } {
-            Ok(b) => b,
-            Err(st) => return st,
-        };
-        let mut buf = 0;
-        let mut pay = core::ptr::null();
-        let st = unsafe { sift_f2s3_jrnl_lock_page_try(index, blk, true, &mut buf, &mut pay, err) };
-        sift_pg_base::try_status!(st);
-        unsafe {
-            crate::guard::run_ffi(err, || {
-                jrnl_write_page_inner(
-                    index,
-                    buf,
-                    h.cast(),
-                    core::mem::size_of::<SiftKeyJrnlHeader>(),
-                    true,
-                    false,
-                    is_v2,
-                )
-            })
-        }
-    })
+) -> Result<(), SiftError> {
+    let blk = unsafe { jrnl_meta_blk(index)? };
+    let (buf, _pay) = unsafe { sift_f2s3_jrnl_lock_page_try(index, blk, true)? };
+    unsafe {
+        jrnl_write_page_inner(
+            index,
+            buf,
+            h.cast(),
+            core::mem::size_of::<SiftKeyJrnlHeader>(),
+            true,
+            false,
+            is_v2,
+        )
+    }
 }
 unsafe fn jrnl_edit_hdr_try(
     index: *mut HostRel,
-    err: &mut SiftErrBuf,
     edit: impl FnOnce(&mut SiftKeyJrnlHeader) -> bool,
-) -> SiftStatus {
-    let blk = match unsafe { jrnl_meta_blk(index, err) } {
-        Ok(b) => b,
-        Err(st) => return st,
-    };
-    let mut buf = 0;
-    let mut pay = core::ptr::null();
-    let st = unsafe { sift_f2s3_jrnl_lock_page_try(index, blk, true, &mut buf, &mut pay, err) };
-    sift_pg_base::try_status!(st);
+) -> Result<(), SiftError> {
+    let blk = unsafe { jrnl_meta_blk(index)? };
+    let (buf, pay) = unsafe { sift_f2s3_jrnl_lock_page_try(index, blk, true)? };
     let mut hdr = unsafe { *pay.cast::<SiftKeyJrnlHeader>() };
     if edit(&mut hdr) {
         unsafe {
-            crate::guard::run_ffi(err, || {
-                jrnl_write_page_inner(
-                    index,
-                    buf,
-                    (&raw const hdr).cast(),
-                    core::mem::size_of::<SiftKeyJrnlHeader>(),
-                    true,
-                    true,
-                    false,
-                )
-            })
+            jrnl_write_page_inner(
+                index,
+                buf,
+                (&raw const hdr).cast(),
+                core::mem::size_of::<SiftKeyJrnlHeader>(),
+                true,
+                true,
+                false,
+            )
         }
     } else {
         unsafe { sift_f2s3_jrnl_unlock_buf(buf) };
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_f2s3_jrnl_raise_trim_try(
     index: *mut HostRel,
     trim: u32,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        jrnl_edit_hdr_try(index, err, |hdr| {
+) -> Result<(), SiftError> {
+    unsafe {
+        jrnl_edit_hdr_try(index, |hdr| {
             if xid_is_normal(trim) {
                 hdr.trim = later_xid(hdr.trim, trim);
             } else {
@@ -431,51 +391,45 @@ pub unsafe fn sift_f2s3_jrnl_raise_trim_try(
             }
             true
         })
-    })
+    }
 }
 pub unsafe fn sift_f2s3_jrnl_restore_empty_try(
     index: *mut HostRel,
     lineage: u64,
     max_trim: u32,
     restored_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        *restored_out = false;
-        let mut changed = false;
-        let st = unsafe {
-            jrnl_edit_hdr_try(index, err, |hdr| {
-                if hdr.lineage == lineage && (hdr.flags & SIFT_KJ_HDR_EMPTY) == 0 {
-                    hdr.trim = later_xid(hdr.trim, max_trim);
-                    hdr.flags |= SIFT_KJ_HDR_EMPTY;
-                    changed = true;
-                    true
-                } else {
-                    false
-                }
-            })
-        };
-        if st == SiftStatus::Ok && changed {
-            *restored_out = true;
-        }
-        st
-    })
+) -> Result<(), SiftError> {
+    *restored_out = false;
+    let mut changed = false;
+    unsafe {
+        jrnl_edit_hdr_try(index, |hdr| {
+            if hdr.lineage == lineage && (hdr.flags & SIFT_KJ_HDR_EMPTY) == 0 {
+                hdr.trim = later_xid(hdr.trim, max_trim);
+                hdr.flags |= SIFT_KJ_HDR_EMPTY;
+                changed = true;
+                true
+            } else {
+                false
+            }
+        })?;
+    }
+    if changed {
+        *restored_out = true;
+    }
+    Ok(())
 }
 pub unsafe fn sift_f2s3_jrnl_peek_pages_try(
     index: *mut HostRel,
     blk: u32,
     page_out: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
-        use sift_f2_wire::page::BLCKSZ;
-        unsafe {
-            crate::guard::run_ffi(err, || {
-                let pbuf = PgBuf::read(index, blk, BUFFER_LOCK_SHARE)?;
-                core::ptr::copy_nonoverlapping(pbuf.page, page_out, BLCKSZ);
-                Ok(())
-            })
-        }
-    })
+) -> Result<(), SiftError> {
+    use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
+    use sift_f2_wire::page::BLCKSZ;
+    unsafe {
+        let pbuf = PgBuf::read(index, blk, BUFFER_LOCK_SHARE)?;
+        core::ptr::copy_nonoverlapping(pbuf.page, page_out, BLCKSZ);
+        Ok(())
+    }
 }
 unsafe extern "C" {
     pub fn sift_f2s3_jrnl_visit(tag: c_int, count: u32);
@@ -486,7 +440,6 @@ unsafe extern "C" {
 }
 sift_pg_base::pg_status! {
     pub fn sift_f2s3_jrnl_xid_info_try(need_cur: bool, need_top: bool, need_latest: bool, out: *mut CJrnlXactInfo);
-    pub fn sift_f2s3_jrnl_xid_status_try(xid: u32, aborted_out: *mut bool, committed_out: *mut bool);
     pub fn sift_f2s3_jrnl_rel_meta_try(heap: *mut HostRel, index: *mut HostRel, need_minor: bool, out: *mut CJrnlRelMeta);
     pub fn sift_f2s3_jrnl_col_rel_get_try(index: *mut HostRel, built_only: bool, has_out: *mut bool, out: *mut CJrnlColRelCache);
     pub(crate) fn sift_jrnl_cache_key(index: *mut HostRel, lineage: u64, att: i16);
@@ -512,50 +465,26 @@ pub(crate) unsafe fn sift_jrnl_unlock(index: *mut HostRel) {
 pub unsafe fn sift_f2s3_jrnl_snap_info_try(
     snap: *mut sift_abi::HostSnap,
     baseline_xid: u32,
-    out: *mut CJrnlSnapInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<CJrnlSnapInfo, SiftError> {
     let layout = sift_pg_base::sys::pg_layout();
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let xmin = sift_pg_base::sys::pg_snap_xmin(snap.cast());
-            let is_mvcc =
-                snap.byte_add(layout.snap_type).cast::<i32>().read() == layout.snapshot_mvcc;
-            let baseline_in_snap = baseline_xid >= 3
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| CJrnlSnapInfo {
+            xmin: sift_pg_base::sys::pg_snap_xmin(snap.cast()),
+            is_mvcc: snap.byte_add(layout.snap_type).cast::<i32>().read() == layout.snapshot_mvcc,
+            baseline_in_snap: baseline_xid >= 3
                 && (sift_pg_base::pg::externs::TransactionIdIsCurrentTransactionId(baseline_xid)
-                    || sift_pg_base::pg::externs::XidInMVCCSnapshot(baseline_xid, snap));
-            (xmin, is_mvcc, baseline_in_snap)
+                    || sift_pg_base::pg::externs::XidInMVCCSnapshot(baseline_xid, snap)),
         })
-    } {
-        Ok((xmin, is_mvcc, baseline_in_snap)) => {
-            unsafe {
-                (*out).xmin = xmin;
-                (*out).is_mvcc = is_mvcc;
-                (*out).baseline_in_snap = baseline_in_snap;
-            }
-            SiftStatus::Ok
-        }
-        Err(e) => crate::guard::write_err_buf(err, &e),
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_jrnl_index_open(
-    oid: u32,
-    out: *mut *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    match unsafe {
+pub(crate) unsafe fn sift_jrnl_index_open(oid: u32) -> Result<*mut HostRel, SiftError> {
+    unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             sift_pg_base::pg::server::try_index_open(
                 oid,
                 sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK,
             )
         })
-    } {
-        Ok(rel) => {
-            unsafe { *out = rel };
-            SiftStatus::Ok
-        }
-        Err(e) => crate::guard::write_err_buf(err, &e),
     }
 }

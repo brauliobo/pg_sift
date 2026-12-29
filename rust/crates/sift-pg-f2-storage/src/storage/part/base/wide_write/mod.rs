@@ -30,17 +30,7 @@ struct WideSpool {
 }
 impl WideSpool {
     fn write_file(&self, bytes: &[u8]) -> Result<(c_int, i64), SiftError> {
-        let (fileno, off) = sift_pg_base::guard::host_out((0, 0i64), |(fileno, off), eb| unsafe {
-            sift_r3_pf_buffile_write_try(
-                self.file,
-                bytes.as_ptr().cast(),
-                bytes.len(),
-                fileno,
-                off,
-                eb,
-            )
-        })?;
-        Ok((fileno, off))
+        unsafe { sift_r3_pf_buffile_write_try(self.file, bytes.as_ptr().cast(), bytes.len()) }
     }
     fn write(&mut self, src: &[u8]) -> Result<(c_int, i64), SiftError> {
         unsafe {
@@ -264,11 +254,7 @@ impl WidePageEmitter {
             }
             let blk = (*self.ext.add(self.ext_i as usize)).start + self.blk_i;
             self.blk_i += 1;
-            let mut fresh = false;
-            let mut pg = ptr::null_mut();
-            let mut eb = SiftErrBuf::default();
-            let rc = sift_r3_pf_bulk_page_try(self.bw, self.run, blk, &mut fresh, &mut pg, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            let (fresh, pg) = sift_r3_pf_bulk_page_try(self.bw, self.run, blk)?;
             sift_r3_pf_page_init_part(pg, SIFT_PT_DATA, self.part_gen, self.part_id);
             let pdata = sift_r3_pf_page_data(pg).cast::<u8>();
             ptr::copy_nonoverlapping(self.buf.as_ptr(), pdata, self.used);
@@ -277,8 +263,7 @@ impl WidePageEmitter {
             }
             sift_r3_pf_page_set_used(pg, self.used as u32);
             if fresh {
-                let rc = sift_r3_pf_bulk_run_write_try(self.run, blk, pg, &mut eb);
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                sift_r3_pf_bulk_run_write_try(self.run, blk, pg)?;
             }
             self.used = 0;
             Ok(())

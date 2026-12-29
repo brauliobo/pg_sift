@@ -73,24 +73,6 @@ SiftStatus f2r_hook_relops(Relation rel, RootHookRelops *out, SiftErrBuf *err) {
 		out->relid = RelationGetRelid(rel);
 		out->subid = GetCurrentSubTransactionId();
 	); }
-typedef struct RootRelIds {
-	Oid				 relid;
-	SubTransactionId subid;
-} RootRelIds;
-void f2r_rel_ids(Relation rel, RootRelIds *out) {
-	out->relid = RelationGetRelid(rel);
-	out->subid = GetCurrentSubTransactionId();
-}
-typedef struct RootPhysicalIndex {
-	bool physical;
-	Oid	 oid;
-} RootPhysicalIndex;
-SiftStatus f2r_physical_index(Relation rel, RootPhysicalIndex *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		if (rel->rd_rel->relkind != RELKIND_PARTITIONED_INDEX && RelationGetNumberOfBlocks(rel)) {
-			out->physical = true;
-			out->oid = RelationGetRelid(rel);
-		}
-	); }
 typedef struct RootRenameHash {
 	uint32 renamed;
 	uint32 original;
@@ -116,7 +98,6 @@ SiftStatus f2r_schema_hash(Relation rel, RootSchemaHash *out, SiftErrBuf *err) {
 		if (!out->holds_rows)
 			out->hash = sift_col_rel(rel)->schema->hash;
 	); }
-SiftStatus f2r_invalidate(Relation rel, SiftErrBuf *err) { SIFT_LEAF_TRY(CacheInvalidateRelcache(rel)); }
 SiftStatus f2r_reconcile(Relation rel, Datum before, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		sift_col_warn_f2_deprecated_relopts(rel, before);
 		sift_list_lookup_journal_alter(rel, before);

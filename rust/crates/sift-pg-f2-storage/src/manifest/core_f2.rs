@@ -15,11 +15,8 @@ sift_pg_base::pg_leaf!(Cf2Generation, sift_cf2_pg_generation, call(err: *mut Sif
 sift_pg_base::pg_leaf!(Cf2DeltaWrite, sift_cf2_pg_delta_write, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter, in n0: u32, out n1: u32, in n2: u32, in p1: *mut c_void, out b0: bool, out u0: u64, in i0: i64, in n3: u32, in p2: *mut sift_pg_table::types::CSiftColDeltaBatch);
 sift_pg_base::pg_leaf!(Cf2DeltaRead, sift_cf2_pg_delta_read, call(err: *mut SiftErrBuf) -> SiftStatus, out p4: *mut c_void, in n0: u32, in p0: *mut c_void, in n1: u32, in p1: *mut c_void, in p2: *mut sift_pg_table::cd::dir_cov_pg::CSiftColDeltaPrune, in p3: *mut sift_pg_table::types::CSiftColDeltaChain);
 sift_pg_base::pg_leaf!(Cf2DeltaApply, sift_cf2_pg_delta_apply, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_pg_table::leaf::cd_exec::CSiftColDeltaOps, in p1: *mut sift_pg_table::types::CSiftColDeltaLast, out b0: bool, out b1: bool, out b2: bool, in p2: *mut sift_abi::ffi::CRelFileLocator, in u0: u64, in n0: u32, out b3: bool);
-sift_pg_base::pg_leaf!(Cf2XidTest, sift_cf2_pg_xid_test, call(err: *mut SiftErrBuf) -> SiftStatus, out b0: bool, in p0: *mut c_void, in p1: *mut c_void, in n0: u32);
 sift_pg_base::pg_leaf!(Cf2Observe, sift_cf2_pg_observe, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::handles::SiftColDeltaMapObserver, in i0: i64);
-sift_pg_base::pg_leaf!(Cf2LoadLeaves, sift_cf2_pg_load_leaves, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void, in p1: *mut c_void, in p2: *mut i32, in i0: i64);
 sift_pg_base::pg_leaf!(Cf2MetaPage, sift_cf2_pg_meta_page, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut u8, out i1: i64, in p0: *mut sift_abi::HostRel, in i0: i64);
-sift_pg_base::pg_leaf!(Cf2MetaCopy, sift_cf2_pg_meta_copy, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, in p0: *mut *mut sift_f2_manifest::wire::SiftPartitionEntry, in p1: *mut i32);
 sift_pg_base::pg_leaf!(Cf2WalStart, sift_cf2_pg_wal_start, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut CSiftXlog, in p0: *mut sift_abi::HostRel);
 sift_pg_base::pg_leaf!(Cf2WalRegister, sift_cf2_pg_wal_register, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut u8, in p0: *mut CSiftXlog, in i0: i64, in i1: i64);
 sift_pg_base::pg_leaf!(Cf2WalFinish, sift_cf2_pg_wal_finish, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut CSiftXlog);
@@ -31,14 +28,11 @@ sift_pg_base::pg_leaf!(Cf2Fence, sift_cf2_pg_fence, call(err: *mut SiftErrBuf) -
 sift_pg_base::pg_leaf!(Cf2TryRelation, sift_cf2_pg_try_relation, call(err: *mut SiftErrBuf) -> SiftStatus, out b0: bool, in p0: *mut sift_abi::HostRel, in b1: bool);
 sift_pg_base::pg_leaf!(Cf2WaitTail, sift_cf2_pg_wait_tail, call(err: *mut SiftErrBuf) -> SiftStatus, in b0: bool);
 sift_pg_base::pg_leaf!(Cf2InvalidateBlocks, sift_cf2_pg_invalidate_blocks, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel, out n0: u32, out b0: bool);
-sift_pg_base::pg_leaf!(Cf2SplitLock, sift_cf2_pg_split_lock, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel, in b0: bool);
-sift_pg_base::pg_leaf!(Cf2File, sift_cf2_pg_file, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void, in n0: u32, in p1: *mut c_void, in u0: u64);
 sift_pg_base::pg_leaf!(Cf2Publish, sift_cf2_pg_publish, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut sift_pg_table::types::CSiftManifestPublish, in p0: *mut sift_abi::HostRel, in b0: bool);
 sift_pg_base::pg_leaf!(Cf2Transaction, sift_cf2_pg_transaction, call(err: *mut SiftErrBuf) -> SiftStatus, out u0: u64);
 sift_pg_base::pg_leaf!(Cf2Lease, sift_cf2_pg_lease, call(err: *mut SiftErrBuf) -> SiftStatus, out u0: u64, in p0: *mut sift_abi::HostRel, in n0: u32, in p1: *mut c_void);
 sift_pg_base::pg_leaf!(Cf2Combine, sift_cf2_pg_combine, call(err: *mut SiftErrBuf) -> SiftStatus, in b0: bool, in p0: *mut c_void, in p1: *mut c_void, in p2: *mut c_void, in p3: *mut c_void, in p4: *mut c_void, out u0: u64);
 sift_pg_base::pg_leaf!(Cf2TailView, sift_cf2_pg_tail_view, call(err: *mut SiftErrBuf) -> SiftStatus, in p1: *mut sift_pg_table::types::CSiftPartTailView, in p0: *mut sift_abi::HostRel, in n0: u32, in u0: u64, in b0: bool, in p2: *mut sift_abi::HostMemCtx, out p4: *mut c_void, out p3: *mut u32);
-sift_pg_base::pg_leaf!(Cf2ManifestMatch, sift_cf2_pg_manifest_match, call(err: *mut SiftErrBuf) -> SiftStatus, out b0: bool, in p2: *mut c_void, in p0: *mut sift_abi::HostRel, in p1: *mut sift_f2_manifest::wire::SiftPartitionEntry, in p3: *mut c_void);
 sift_pg_base::pg_leaf!(Cf2TestPoint, sift_cf2_pg_test_point, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32);
 sift_pg_base::pg_leaf!(Cf2StoreContext, sift_cf2_pg_store_context, call(err: *mut SiftErrBuf) -> SiftStatus, in p1: *mut sift_abi::HostMemCtx, in p2: *mut sift_f2_manifest::wire::SiftPartDesc, in p0: *mut sift_abi::HostRel, in n2: u32, in n1: u32, in u0: u64, in n0: u32, out b0: bool, out n3: u32, out p3: *mut c_void, out i0: i64);
 sift_pg_base::pg_leaf!(Cf2StoreOpen, sift_cf2_pg_store_open, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel, in p1: *mut sift_abi::HostMemCtx, in p2: *mut sift_f2_manifest::wire::SiftPartDesc, in n0: u32, out p3: *mut c_void, out i0: i64);
@@ -70,7 +64,6 @@ sift_pg_base::pg_leaf!(Cf2Heap, sift_cf2_pg_heap, call(err: *mut SiftErrBuf) -> 
 sift_pg_base::pg_leaf!(Cf2Vacuum, sift_cf2_pg_vacuum, call(err: *mut SiftErrBuf) -> SiftStatus, in b0: bool, in p0: *mut sift_abi::HostRel, in b1: bool, out n0: u32);
 sift_pg_base::pg_leaf!(Cf2OpenRelation, sift_cf2_pg_open_relation, call(err: *mut SiftErrBuf) -> SiftStatus, out p0: *mut sift_abi::HostRel, in b0: bool, in n0: u32);
 sift_pg_base::pg_leaf!(Cf2ReadGranule, sift_cf2_pg_read_granule, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::HostRel, in p1: *mut sift_pg_col::host::types::CSiftPart, in p2: *mut u64);
-sift_pg_base::pg_leaf!(Cf2LoadBlock, sift_cf2_pg_load_block, call(err: *mut SiftErrBuf) -> SiftStatus, out n0: u32, in p0: *mut c_void, in p1: *mut c_void, in p2: *mut u8);
 sift_pg_base::pg_leaf!(Cf2QualifiedName, sift_cf2_pg_qualified_name, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut core::ffi::c_char, in p0: *mut sift_abi::HostRel);
 sift_pg_base::pg_leaf!(Cf2Options, sift_cf2_pg_options, call(err: *mut SiftErrBuf) -> SiftStatus, out b0: bool, in p0: *mut sift_abi::HostRel, out b1: bool, out b2: bool);
 sift_pg_base::pg_leaf!(Cf2ScopeCount, sift_cf2_pg_scope_count, call(err: *mut SiftErrBuf) -> SiftStatus, out n0: u32, in p0: *mut sift_abi::HostRel);

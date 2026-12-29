@@ -157,9 +157,7 @@ pub unsafe fn sift_r3_part_write_cost(
     ninline: u32,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let rc = unsafe { sift_r3_pf_part_write_cost_try(rel, pages, ninline, out, &mut eb) };
-    sift_pg_base::pg::error::check_status(rc, &eb)?;
+    unsafe { *out = sift_r3_pf_part_write_cost_try(rel, pages, ninline) };
     Ok(())
 }
 pub unsafe fn sift_r3_part_admission_accept(
@@ -322,12 +320,10 @@ pub unsafe fn sift_r3_part_write(
                 fixed = core::mem::size_of::<CPartHeaderData>() as u32
                     + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
                 if admitted {
-                    let rc =
-                        sift_r3_pf_fsm_alloc_meta_try(rel, ptr::null_mut(), &mut hdr_blk, &mut eb);
-                    sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    hdr_blk = sift_r3_pf_fsm_alloc_meta_try(rel, ptr::null_mut())?;
                 }
             } else {
-                let rc = sift_r3_pf_part_alloc_try(
+                sift_r3_pf_part_alloc_try(
                     rel,
                     pin.bulk_tail,
                     npages,
@@ -336,9 +332,7 @@ pub unsafe fn sift_r3_part_write(
                     &mut next,
                     &mut taken,
                     &mut pre_extended,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                )?;
                 ninline = ninline.min(next as u32);
                 if (ninline as i32) < next {
                     sift_r3_pf_extlist_write_try(
@@ -351,8 +345,7 @@ pub unsafe fn sift_r3_part_write(
                         &mut extlist,
                     )?;
                 }
-                let rc = sift_r3_pf_fsm_alloc_meta_try(rel, ptr::null_mut(), &mut hdr_blk, &mut eb);
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                hdr_blk = sift_r3_pf_fsm_alloc_meta_try(rel, ptr::null_mut())?;
                 if npages > 0 {
                     write_stream_impl(
                         rel,

@@ -359,12 +359,10 @@ pub unsafe fn sift_r3_dv_write(
         dv_gen: unsafe { (*dv).dv_gen },
     };
     let mut dp = desc;
-    let mut eb2 = SiftErrBuf::default();
-    let st2 = unsafe {
-        sift_r3_dv_write_streams_try(rel, part_id, &stream, &mut dp, 1, ptr::null_mut(), &mut eb2)
-    };
+    let res =
+        unsafe { sift_r3_dv_write_streams_try(rel, part_id, &stream, &mut dp, 1, ptr::null_mut()) };
     unsafe { scope_free(bytes) };
-    sift_pg_base::pg::error::check_status(st2, &eb2)?;
+    res?;
     unsafe {
         *out_ext = CExtent {
             start: *desc_u32_mut(desc, DESC_DV_BLK_OFF),

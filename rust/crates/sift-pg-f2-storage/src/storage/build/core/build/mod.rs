@@ -264,23 +264,19 @@ pub unsafe fn sift_r3_bld_rowbuf_cluster_try(
     spec: *const CPartSpec,
     tier: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut moved = false;
-        unsafe {
-            crate::guard::run_ffi(err, || {
-                crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_cluster_ex(
-                    rb,
-                    spec,
-                    tier,
-                    ptr::null_mut(),
-                    ptr::null(),
-                    false,
-                    ptr::null_mut(),
-                    &mut moved,
-                )
-            })
-        }
-    })
+    let mut moved = false;
+    unsafe {
+        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_cluster_ex(
+            rb,
+            spec,
+            tier,
+            ptr::null_mut(),
+            ptr::null(),
+            false,
+            ptr::null_mut(),
+            &mut moved,
+        )
+    }
 }
 #[inline]
 pub unsafe fn sift_r3_bld_rowbuf_sort_try(

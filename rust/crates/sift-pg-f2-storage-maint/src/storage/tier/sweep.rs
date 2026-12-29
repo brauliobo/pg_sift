@@ -1,5 +1,4 @@
 use crate::f2::storage::abi::{INVALID_BLOCK_NUMBER, SiftPartDesc};
-use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::compact::plan::sift_part_has_time;
 use crate::f2::storage::tier::core::{SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK, SiftTierErrC};
 use crate::f2::storage::tier::io::{
@@ -9,7 +8,6 @@ use crate::f2::storage::tier::obj::{SiftTierPartRefC, sift_tier_object_key_ver};
 use crate::f2::storage::tier::page::sift_tier_refs_find;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
 use sift_f2_tier::maint::{is_disposable_artifact, parse_orphan_marker};
 use sift_f2_tier::policy::{PartMeta, part_eligible_for_tier};
@@ -151,21 +149,15 @@ pub(crate) unsafe fn sift_rs_tier_mark_exists(
             return Ok(());
         }
         let pref = format!("{ks}.orphan-\0");
-        let mut st_tier = SIFT_TIER_OK;
+        let mut st_tier;
         loop {
-            let mut eb = SiftErrBuf::default();
-            let st = sift_r3_be_list_try(
-                be,
-                pref.as_ptr().cast(),
-                probe,
-                tier_err,
-                &mut st_tier,
-                &mut eb,
-            );
-            if st != SiftStatus::Ok {
-                sift_tier_list_close(be, probe);
-                return Err(err_from_buf(st, &eb));
-            }
+            st_tier = match sift_r3_be_list_try(be, pref.as_ptr().cast(), probe, tier_err) {
+                Ok(rc) => rc,
+                Err(e) => {
+                    sift_tier_list_close(be, probe);
+                    return Err(e);
+                }
+            };
             let p = &mut *probe;
             while p.n > 0 {
                 let last_s = opt_cstr(p.keys[(p.n - 1) as usize].as_ptr()).unwrap_or("");
@@ -211,22 +203,19 @@ pub unsafe fn sift_rs_tier_sweep_key(
                 len: 0,
                 etag: [0; 64],
             };
-            let mut st_tier = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-                sift_r3_be_head_try(be, key, &mut info, tier_err, output, eb)
-            })?;
+            let mut st_tier = sift_r3_be_head_try(be, key, &mut info, tier_err)?;
             if st_tier == SIFT_TIER_E_NOT_FOUND {
                 return Ok(());
             }
             if st_tier == SIFT_TIER_OK {
                 let mkey = format!("{ks}.orphan-{:x}-{:x}\0", g.now_s as u64, g.lsn);
                 let sha = format!("{EMPTY_SHA256_HEX}\0");
-                sift_r3_be_put_empty_try(
+                st_tier = sift_r3_be_put_empty_try(
                     be,
                     mkey.as_ptr().cast(),
                     sha.as_ptr().cast(),
                     &mut info,
                     tier_err,
-                    &mut st_tier,
                 )?;
                 if st_tier == SIFT_TIER_OK {
                     t.marked += 1;
@@ -239,9 +228,7 @@ pub unsafe fn sift_rs_tier_sweep_key(
             if !is_disposable_artifact(ks) {
                 return Ok(());
             }
-            let st_tier = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-                sift_r3_be_del_try(be, key, tier_err, output, eb)
-            })?;
+            let st_tier = sift_r3_be_del_try(be, key, tier_err)?;
             if st_tier == SIFT_TIER_OK {
                 t.deleted += 1;
             }
@@ -253,9 +240,7 @@ pub unsafe fn sift_rs_tier_sweep_key(
         }
         let obj_c = format!("{}\0", marker.obj_key);
         let del_key = |k_ptr: *const c_char| -> Result<c_int, sift_host::SiftError> {
-            sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-                sift_r3_be_del_try(be, k_ptr, tier_err, output, eb)
-            })
+            sift_r3_be_del_try(be, k_ptr, tier_err)
         };
         let is_named = sift_tier_named(scope, obj_c.as_ptr().cast(), refs, n);
         if key_part_parse(scope, &marker.obj_key).is_none() || is_named {
@@ -267,9 +252,7 @@ pub unsafe fn sift_rs_tier_sweep_key(
             len: 0,
             etag: [0; 64],
         };
-        let st_tier = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-            sift_r3_be_head_try(be, obj_c.as_ptr().cast(), &mut info, tier_err, output, eb)
-        })?;
+        let st_tier = sift_r3_be_head_try(be, obj_c.as_ptr().cast(), &mut info, tier_err)?;
         if st_tier == SIFT_TIER_E_NOT_FOUND {
             let rc = del_key(key)?;
             rc_out.write(rc);

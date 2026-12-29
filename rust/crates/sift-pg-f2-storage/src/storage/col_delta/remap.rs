@@ -294,12 +294,7 @@ fn point_lookup_raw(
     target: &mut CSiftColDeltaTarget,
     ops: &CCdOps,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        sift_cd_pg_col_delta_point_try(rel, part_id, tv, ver, target, ops, ptr::null_mut(), &mut eb)
-    };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    Ok(())
+    unsafe { sift_cd_pg_col_delta_point_try(rel, part_id, tv, ver, target, ops, ptr::null_mut()) }
 }
 fn rel_loc_and_hash(rel: *mut HostRel) -> (CRelFileLocator, u32) {
     let mut loc = CRelFileLocator::default();
@@ -324,10 +319,7 @@ fn read_tail_captured(
     ver: u64,
     out: *mut CSiftPartTailView,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_cd_pg_part_tail_read_captured_try(rel, entry, ver, out, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    Ok(())
+    unsafe { sift_cd_pg_part_tail_read_captured_try(rel, entry, ver, out) }
 }
 fn store_empty_remap(
     loc: &CRelFileLocator,
@@ -606,8 +598,7 @@ pub(crate) unsafe fn remap_is_current_impl(
             };
             let mut ops: CCdOps = FromZeros::new_zeroed();
             sift_col_delta_ops_make(&mut ops, ptr::null_mut(), committed_or_current_cb);
-            let mut peb = SiftErrBuf::default();
-            let pst = sift_cd_pg_col_delta_point_try(
+            sift_cd_pg_col_delta_point_try(
                 rel,
                 e.part_id,
                 &tv,
@@ -615,9 +606,7 @@ pub(crate) unsafe fn remap_is_current_impl(
                 &mut target,
                 &ops,
                 ptr::null_mut(),
-                &mut peb,
-            );
-            sift_pg_base::pg::error::check_status(pst, &peb)?;
+            )?;
             let current = target.tid == 0 || target.tid == raw_tid;
             if current && !tail_out.is_null() {
                 *tail_out = tv;

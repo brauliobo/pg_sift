@@ -590,23 +590,20 @@ pub(super) fn read_granule_into_impl(
     } else {
         hdrlen
     };
-    crate::guard::call_host(|eb| unsafe {
+    unsafe {
         if is_sec_inline {
-            sift_r3_del_part_read_sec_bytes_try(
+            sift_pg_base::host_result!(sift_r3_del_part_read_sec_bytes_try(
                 rel,
                 part,
                 gs,
                 gd_data_off(d),
                 prefix as u64,
                 rec.cast(),
-                eb,
-            )
+            ))?;
         } else {
-            crate::guard::run_ffi(eb, || {
-                sift_r3_gp_part_read_bytes_try(rel, part, base, prefix as u64, rec.cast())
-            })
+            sift_r3_gp_part_read_bytes_try(rel, part, base, prefix as u64, rec.cast())?;
         }
-    })?;
+    }
     if !want.is_null() {
         unsafe {
             if !sift_part_granule_head_ok(part, rec, d) {

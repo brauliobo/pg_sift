@@ -13,7 +13,6 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 pub(crate) unsafe fn bulk_finish_with_point(
     bw: *mut c_void,
     run: *mut c_void,
@@ -21,9 +20,9 @@ pub(crate) unsafe fn bulk_finish_with_point(
 ) -> Result<(), SiftError> {
     unsafe {
         if sift_r3_pf_bulk_n(bw) > 0 {
-            host_result!(sift_r3_pf_point_hit_try(point_name.as_ptr()))?;
+            sift_r3_pf_point_hit_try(point_name.as_ptr())?;
         }
-        host_result!(sift_r3_pf_bulk_finish_try(bw, run))
+        sift_r3_pf_bulk_finish_try(bw, run)
     }
 }
 use crate::f2::storage::common::{
@@ -185,20 +184,7 @@ fn write_stream_impl(
         let mut crc = vec![sift_r3_pf_crc_init(); nsec.max(1)];
         let holdoff = sift_r3_pf_holdoff_count();
         let cx = sift_r3_mcxt_current();
-        let mut bw = ptr::null_mut();
-        let mut run = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_pf_bulk_open_try(
-            rel,
-            ext,
-            next,
-            pre_extended,
-            pin.bulk_tail,
-            &mut bw,
-            &mut run,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        let (bw, run) = sift_r3_pf_bulk_open_try(rel, ext, next, pre_extended, pin.bulk_tail)?;
         let res = (|| -> Result<(), SiftError> {
             let mut g = 0u64;
             for &ex in sift_pg_base::guard::opt_slice(ext, next as usize) {
@@ -207,10 +193,7 @@ fn write_stream_impl(
                         break;
                     }
                     let blk = ex.start + b;
-                    let mut fresh = false;
-                    let mut pg = ptr::null_mut();
-                    let rc = sift_r3_pf_bulk_page_try(bw, run, blk, &mut fresh, &mut pg, &mut eb);
-                    sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    let (fresh, pg) = sift_r3_pf_bulk_page_try(bw, run, blk)?;
                     let from = payload_bytes(g);
                     let n = (stream_bytes - from).min(SIFT_PAGE_PAYLOAD as u64);
                     sift_r3_pf_page_init_part(pg, SIFT_PT_DATA, pin.part_gen, pin.part_id);
@@ -224,15 +207,13 @@ fn write_stream_impl(
                         }
                         let to = pdata.add((lo - from) as usize);
                         if let Some(fill) = secs[i].fill {
-                            let rc = sift_r3_pf_call_fill_try(
+                            sift_r3_pf_call_fill_try(
                                 fill,
                                 secs[i].fill_arg,
                                 lo - dir[i].off,
                                 hi - lo,
                                 to,
-                                &mut eb,
-                            );
-                            sift_pg_base::pg::error::check_status(rc, &eb)?;
+                            )?;
                             crc[i] = sift_r3_pf_crc_comp(crc[i], to.cast(), (hi - lo) as usize);
                         } else {
                             ptr::copy_nonoverlapping(
@@ -244,8 +225,7 @@ fn write_stream_impl(
                     }
                     sift_r3_pf_page_set_used(pg, n as u32);
                     if fresh {
-                        let rc = sift_r3_pf_bulk_run_write_try(run, blk, pg, &mut eb);
-                        sift_pg_base::pg::error::check_status(rc, &eb)?;
+                        sift_r3_pf_bulk_run_write_try(run, blk, pg)?;
                     }
                     g += 1;
                 }
@@ -296,7 +276,6 @@ pub(crate) fn part_write_header_page_impl(
     let page = img.as_mut_ptr().cast::<c_char>();
     let fixed = core::mem::size_of::<CPartHeaderData>() as u32
         + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
-    let mut eb = SiftErrBuf::default();
     unsafe {
         sift_r3_pf_page_init_part(page, SIFT_PT_PARTHDR as u16, pin.part_gen, pin.part_id);
         let pdata = sift_r3_pf_page_data(page);
@@ -331,8 +310,7 @@ pub(crate) fn part_write_header_page_impl(
             d.off += h.inline_meta_off as u64;
             let dst = pdata.add(d.off as usize);
             if let Some(fill) = s.fill {
-                let rc = sift_r3_pf_call_fill_try(fill, s.fill_arg, 0, s.len, dst, &mut eb);
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                sift_r3_pf_call_fill_try(fill, s.fill_arg, 0, s.len, dst)?;
                 if (s.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
                     d.crc32c = sift_r3_part_crc32c(dst.cast(), s.len as usize);
                 }
@@ -350,8 +328,7 @@ pub(crate) fn part_write_header_page_impl(
             fixed + ninline * core::mem::size_of::<CExtent>() as u32 + inline_bytes,
         );
         sift_r3_pf_page_seal(page);
-        let rc = sift_r3_pf_write_hdr_xlog_try(rel, hdr_blk, page, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_r3_pf_write_hdr_xlog_try(rel, hdr_blk, page)?;
     }
     Ok(())
 }
@@ -390,10 +367,8 @@ pub(crate) fn part_admit_impl(
         if pin.admission.is_null() {
             return Ok(true);
         }
-        let mut cost = 0u64;
+        let cost = sift_r3_pf_part_write_cost_try(rel, pages, ninline);
         let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_pf_part_write_cost_try(rel, pages, ninline, &mut cost, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
         let mut ok = false;
         sift_r3_pf_admission_accept_try(rel, pin.admission, cost, &mut ok)?;
         if !ok {

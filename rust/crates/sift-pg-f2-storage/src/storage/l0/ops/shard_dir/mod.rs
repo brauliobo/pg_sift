@@ -9,7 +9,7 @@ pub use self::scan::{
     sift_r3_l0_flush_seal, sift_r3_l0_scan, sift_r3_l0_shard_apply, sift_r3_l0_shm_load,
 };
 use crate::c::sift_host_check_interrupts;
-use crate::f2::storage::common::{corrupt_err, err_from_buf};
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::ops::href::{
     SIFT_L0_HEAPREF_HARD_PAGES, SIFT_L0_REC_PAGES, SIFT_L0_SLAB_NOCRC_OPEN, sift_l0_href_format,
     sift_l0_href_seal, sift_r3_l0h_io_alloc_try, sift_r3_l0h_io_rdlock_try,
@@ -27,7 +27,7 @@ use crate::f2::storage::part::base::format_abi::{sift_r3_pf_page_data, sift_r3_p
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_host::SiftError;
 const SIFT_L0_SHARD_DIR_MAGIC: u32 = 0x4C30_5344;
@@ -452,12 +452,11 @@ fn scan_slab_chain(
             let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
             let (flags, prev) = ((*sl).flags, (*sl).link_blk);
             let prows = ((*sl).page_rows) as u32;
-            if v.page.is_some() {
-                let rc = sift_r3_l0s_visit_page_try(v, blk, pg, &mut eb);
-                if rc != SiftStatus::Ok {
-                    sift_r3_l0h_io_rdunlock(io, blk);
-                    return Err(err_from_buf(rc, &eb));
-                }
+            if v.page.is_some()
+                && let Err(e) = sift_r3_l0s_visit_page_try(v, blk, pg)
+            {
+                sift_r3_l0h_io_rdunlock(io, blk);
+                return Err(e);
             }
             if (flags & SIFT_L0_SLAB_HEAPREF) != 0 {
                 let need =
@@ -470,10 +469,9 @@ fn scan_slab_chain(
                 }
                 if v.refs.is_some() {
                     let rptr = sl.add(1).cast::<CL0HeapRef>();
-                    let rc = sift_r3_l0s_visit_refs_try(v, rptr, prows, &mut eb);
-                    if rc != SiftStatus::Ok {
+                    if let Err(e) = sift_r3_l0s_visit_refs_try(v, rptr, prows) {
                         sift_r3_l0h_io_rdunlock(io, blk);
-                        return Err(err_from_buf(rc, &eb));
+                        return Err(e);
                     }
                 }
             } else {
@@ -501,7 +499,6 @@ fn scan_slab_chain(
 fn scan_pd_chain(io: *const CL0PageIO, tail: u32, v: &CL0ScanVisitor) -> Result<(), SiftError> {
     unsafe {
         let (mut walked, mut blk) = (0u32, tail);
-        let mut eb = SiftErrBuf::default();
         while blk != INVALID_BLOCK_NUMBER {
             let pg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
                 sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_PEND_DEL, output, eb)
@@ -517,19 +514,17 @@ fn scan_pd_chain(io: *const CL0PageIO, tail: u32, v: &CL0ScanVisitor) -> Result<
                     "sift: pending delete records exceed page capacity",
                 ));
             }
-            if v.page.is_some() {
-                let rc = sift_r3_l0s_visit_page_try(v, blk, pg, &mut eb);
-                if rc != SiftStatus::Ok {
-                    sift_r3_l0h_io_rdunlock(io, blk);
-                    return Err(err_from_buf(rc, &eb));
-                }
+            if v.page.is_some()
+                && let Err(e) = sift_r3_l0s_visit_page_try(v, blk, pg)
+            {
+                sift_r3_l0h_io_rdunlock(io, blk);
+                return Err(e);
             }
-            if v.dels.is_some() {
-                let rc = sift_r3_l0s_visit_dels_try(v, pd.add(32).cast(), nrecs, &mut eb);
-                if rc != SiftStatus::Ok {
-                    sift_r3_l0h_io_rdunlock(io, blk);
-                    return Err(err_from_buf(rc, &eb));
-                }
+            if v.dels.is_some()
+                && let Err(e) = sift_r3_l0s_visit_dels_try(v, pd.add(32).cast(), nrecs)
+            {
+                sift_r3_l0h_io_rdunlock(io, blk);
+                return Err(e);
             }
             scan_unlock(io, v, blk)?;
             blk = prev;

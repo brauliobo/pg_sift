@@ -116,28 +116,25 @@ pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
     recs: *const PendDelRecC,
     nrecs: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut r = 0;
-        let st = crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::del::sift_r3_del_bulk_try(
-                rel,
-                (*e).part_id,
-                (*e).key_lo.as_ptr(),
-                core::ptr::null(),
-                recs.cast(),
-                nrecs,
-                false,
-                spec,
-                &mut r,
-            )
-        });
-        if st == SiftStatus::Ok && !stats.is_null() {
-            let st_p = stats;
-            (*st_p).tuples_removed += f64::from(r);
-            (*st_p).num_index_tuples -= f64::from(r);
+        crate::f2::storage::l0::del::sift_r3_del_bulk_try(
+            rel,
+            (*e).part_id,
+            (*e).key_lo.as_ptr(),
+            core::ptr::null(),
+            recs.cast(),
+            nrecs,
+            false,
+            spec,
+            &mut r,
+        )?;
+        if !stats.is_null() {
+            (*stats).tuples_removed += f64::from(r);
+            (*stats).num_index_tuples -= f64::from(r);
         }
-        st
-    })
+        Ok(())
+    }
 }
 
 pub(super) unsafe fn sift_f2s3_wr_probe_index_parts_try(

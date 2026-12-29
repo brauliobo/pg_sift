@@ -73,7 +73,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn f2r_pop_snapshot();
     pub(super) fn f2r_error_note(error: *const sift_abi::PgErrorData, msg: *mut u8, capacity: usize, out: *mut RootErrorNote);
     pub(super) fn f2r_max_leaves() -> i32;
-    pub(super) fn f2r_rel_ids(rel: *mut HostRel, out: *mut RootRelIds);
     pub(super) fn f2r_def_info(def: *const c_void, info: *mut sift_abi::PgIndexInfo);
     pub(super) fn f2r_schema_def_info(schema: *const sift_abi::handles::SiftColSchema, col: i32, info: *mut sift_abi::PgIndexInfo);
     pub(super) fn f2r_rel_sizes(out: *mut RootRelSizes);
@@ -87,9 +86,7 @@ sift_pg_base::pg_extern! {
     pub(super) fn f2r_take_tid(rel: *mut HostRel, tid: *const c_void, out: *mut RootTakeTid);
     pub(super) fn f2r_begin_memo(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut RootBeginMemo);
     pub(super) fn f2r_memo_valid(generation: u64) -> bool;
-    pub(super) fn f2r_delete_recursive(old: *mut sift_abi::HostMemCtx, cx: *mut sift_abi::HostMemCtx);
     pub(super) fn f2r_mute_track(rel: *mut HostRel, entry: *mut c_void);
-    pub(super) fn f2r_close_copy(rel: *mut HostRel, keep_lock: bool);
     pub(super) fn f2r_stage_close(rel: *mut HostRel, ctx: *mut sift_abi::handles::SiftErrCtx);
     pub(super) fn f2r_reset_diff(slot: *mut sift_abi::HostSlot, cx: *mut sift_abi::HostMemCtx);
     pub(super) fn f2r_snapshot_info(snap: *mut HostSnap, out: *mut RootSnapshotInfo);
@@ -107,16 +104,13 @@ sift_pg_base::pg_status! {
     pub(super) fn f2r_manifest_version(rel: *mut HostRel, out: *mut u64);
     pub(super) fn f2r_try_meta_lock(rel: *mut HostRel, write: bool, out: *mut RootTryMetaLock);
     pub(super) fn f2r_seal_init(rel: *mut HostRel, hash: u32);
-    pub(super) fn f2r_extend_logged(rel: *mut HostRel, blocks: u32);
     pub(super) fn f2r_new_format(am: i32, out: *mut RootNewFormat);
     pub(super) fn f2r_refresh_info(rel: *mut HostRel, out: *mut RootRefreshInfo);
     pub(super) fn f2r_clear_refresh_error(rel: *mut HostRel);
     pub(super) fn f2r_parse_options(rel: *mut HostRel, r: *mut c_void, names: *mut *mut c_char);
     pub(super) fn f2r_hook_relops(rel: *mut HostRel, out: *mut RootHookRelops);
-    pub(super) fn f2r_physical_index(rel: *mut HostRel, out: *mut RootPhysicalIndex);
     pub(super) fn f2r_rename_hash(sc: *const c_void, attno: i16, source: *const c_char, target: *const c_char, out: *mut RootRenameHash);
     pub(super) fn f2r_schema_hash(rel: *mut HostRel, out: *mut RootSchemaHash);
-    pub(super) fn f2r_invalidate(rel: *mut HostRel);
     pub(super) fn f2r_reconcile(rel: *mut HostRel, before: usize);
     pub(super) fn f2r_scope_order(rel: *mut HostRel, r: *const c_void, out: *mut *const c_char);
     pub(super) fn f2r_build_rel(rel: *mut HostRel, ctx: *mut c_void, out: *mut RootBuildRel);
@@ -170,8 +164,6 @@ sift_pg_base::pg_status! {
     pub(super) fn f2r_track_target(cx: *mut sift_abi::HostMemCtx, idx: *mut sift_abi::HostRel, heap: *mut HostRel, ia: *mut i16, ha: *mut i16, out: *mut RootTrackTarget);
     pub(super) fn f2r_prepare_track(cx: *mut sift_abi::HostMemCtx, idx: *mut sift_abi::HostRel, heap: *mut HostRel, out: *mut RootPrepareTrack);
     pub(super) fn f2r_extract_key(td: *mut sift_abi::PgTupleDesc, tid: *const c_void, idx: *mut sift_abi::HostRel, cells: *mut c_void, key: *mut u8, info: *mut sift_abi::PgIndexInfo, estate: *mut PgExecutorState, slot: *mut sift_abi::HostSlot, pred: *mut c_void, iatt: *const i16, hatt: *const i16, bounds: *mut CL0Bounds, direct: bool, is_new: bool, out: *mut RootExtractKey);
-    pub(super) fn f2r_free_track(slot: *mut sift_abi::HostSlot, estate: *mut PgExecutorState);
-    pub(super) fn f2r_open_track(oid: u32, out: *mut *mut sift_abi::HostRel);
     pub(super) fn f2r_recursive_track(out: *mut RootRecursiveTrack);
     pub(super) fn f2r_reset_track(entry: *mut c_void, out: *mut *mut c_void);
     pub(super) fn f2r_live_target(oid: u32, out: *mut RootLiveTarget);
@@ -213,8 +205,40 @@ sift_pg_base::pg_try_status_fns! {
         (*out).heap = sift_pg_base::pg::server::table_open(sift_pg_base::sys::pg_pg_index_indrelid(idx), sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
         (*out).valid = sift_pg_base::sys::pg_pg_index_isvalid(idx);
     };
+    pub(super) f2r_invalidate(rel: *mut HostRel) => {
+        sift_pg_base::pg::externs::CacheInvalidateRelcache(rel);
+    };
+    pub(super) f2r_physical_index(rel: *mut HostRel, out: *mut RootPhysicalIndex) => {
+        if sift_pg_base::sys::pg_pg_class_relkind(sift_pg_base::sys::pg_relation_class(rel.cast())) != b'I'
+            && sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork(rel, 0) != 0
+        {
+            (*out).physical = true;
+            (*out).oid = sift_pg_base::sys::pg_relation_id(rel.cast());
+        }
+    };
+    pub(super) f2r_free_track(slot: *mut HostSlot, estate: *mut PgExecutorState) => {
+        if !slot.is_null() { sift_pg_base::pg::server::ExecDropSingleTupleTableSlot(slot); }
+        if !estate.is_null() { sift_pg_base::pg::externs::FreeExecutorState(estate); }
+    };
+    pub(super) f2r_open_track(oid: u32, out: *mut *mut HostRel) => {
+        *out = sift_pg_base::pg::server::index_open(oid, sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK);
+    };
+    pub(super) f2r_extend_logged(rel: *mut HostRel, blocks: u32) => {
+        crate::manifest::rt::io_meta::sift_blk_extend_logged(rel, blocks);
+    };
 }
 sift_pg_base::pg_plain_fns! {
+    pub(super) f2r_rel_ids(rel: *mut HostRel, out: *mut RootRelIds) -> () => {
+        (*out).relid = sift_pg_base::sys::pg_relation_id(rel.cast());
+        (*out).subid = sift_pg_base::pg::externs::GetCurrentSubTransactionId();
+    };
+    pub(super) f2r_delete_recursive(old: *mut HostMemCtx, cx: *mut HostMemCtx) -> () => {
+        let _ = sift_pg_base::pg::mcxt_switch(old);
+        sift_pg_base::pg::externs::MemoryContextDelete(cx);
+    };
+    pub(super) f2r_close_copy(rel: *mut HostRel, keep_lock: bool) -> () => {
+        sift_pg_base::pg::externs::relation_close(rel, if keep_lock { sift_pg_base::abi::consts::NO_LOCK } else { sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK });
+    };
     pub(super) f2r_index_close(rel: *mut HostRel, unlock: bool) -> () => sift_pg_base::pg::externs::index_close(rel, if unlock { sift_pg_base::abi::consts::ACCESS_SHARE_LOCK } else { sift_pg_base::abi::consts::NO_LOCK });
     pub(super) f2r_seal_close(rel: *mut HostRel, idx: *mut HostRel) -> () => { sift_pg_base::pg::externs::index_close(idx, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK); sift_pg_base::pg::externs::table_close(rel, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK); };
     pub(super) f2r_rel_id(rel: *mut HostRel) -> u32 => sift_pg_base::sys::pg_relation_id(rel.cast());

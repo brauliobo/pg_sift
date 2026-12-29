@@ -450,23 +450,16 @@ pub unsafe fn sift_f2s3_tail_mf_scopes_try(
     nscopes_out: &mut c_int,
     refs_out: &mut *mut CSiftManifestScopeRef,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
-        let st = unsafe {
-            crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(rel, &mut m, err)
-        };
-        sift_pg_base::try_status!(st);
-        unsafe {
-            crate::guard::run_ffi(err, || {
-                let mut refs = core::ptr::null_mut();
-                let mut n = 0i32;
-                crate::f2::manifest::mf::rt_parts::read_scopes_inner(rel, &m, &mut refs, &mut n)?;
-                *nscopes_out = n;
-                *refs_out = refs.cast();
-                Ok(())
-            })
-        }
-    })
+    let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
+    sift_pg_base::host_result!(
+        crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(rel, &mut m)
+    )?;
+    let mut refs = core::ptr::null_mut();
+    let mut n = 0i32;
+    crate::f2::manifest::mf::rt_parts::read_scopes_inner(rel, &m, &mut refs, &mut n)?;
+    *nscopes_out = n;
+    *refs_out = refs.cast();
+    Ok(())
 }
 pub unsafe fn sift_f2s3_tail_mf_commit_flag_try(
     rel: *mut HostRel,

@@ -129,16 +129,6 @@ SiftStatus sift_f2s3_jrnl_xid_info_try(bool need_cur, bool need_top, bool need_l
 		out->is_par_worker = IsParallelWorker();
 	); }
 
-SiftStatus sift_f2s3_jrnl_xid_status_try(TransactionId xid, bool *aborted_out, bool *committed_out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		bool committed = TransactionIdDidCommit(xid);
-
-		if (aborted_out)
-			*aborted_out = !TransactionIdIsCurrentTransactionId(xid) &&
-						   !TransactionIdIsInProgress(xid) && !committed;
-		if (committed_out)
-			*committed_out = committed;
-	); }
-
 SiftStatus sift_f2s3_jrnl_rel_meta_try(Relation heap, Relation index, bool need_minor, JrnlRelMeta *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		*out = (JrnlRelMeta){0};
 		if (index) {

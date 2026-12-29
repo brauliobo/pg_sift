@@ -285,7 +285,7 @@ fn read_stream_span(
                 block_idx: bidx,
                 err: None,
             };
-            let st = sift_r3_wide_read_block_try(
+            let res = sift_r3_wide_read_block_try(
                 rel,
                 part,
                 stream_id,
@@ -296,12 +296,11 @@ fn read_stream_span(
                 cache_put,
                 wide_block_loader_cb,
                 (&raw mut ctx).cast(),
-                &mut eb,
             );
             if let Some(e) = ctx.err.take() {
                 return Err(e);
             }
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            res?;
             raw_off += take as u64;
             dst = dst.add(take as usize);
             len -= take as u64;

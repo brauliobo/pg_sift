@@ -121,19 +121,7 @@ pub unsafe fn sift_r3_part_open_desc(
         let _f = || {
             let pgen = *pd_part_gen_mut(d.cast_mut());
             if (pd_ext_flags(d) & SIFT_PART_EXT_REMOTE) != 0 {
-                let (mut img, mut len, mut remote) = (ptr::null_mut(), 0u32, ptr::null_mut());
-                let mut rpid = 0u32;
-                let mut eb = SiftErrBuf::default();
-                let rc = sift_r3_pf_tier_host_open_try(
-                    rel,
-                    d,
-                    &mut img,
-                    &mut len,
-                    &mut remote,
-                    &mut rpid,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                let (img, len, remote, rpid) = sift_r3_pf_tier_host_open_try(rel, d)?;
                 let p = parse_part_impl(rel, img, len, INVALID_BLOCK_NUMBER, pgen, rpid, true)?;
                 *part_remote_mut(p) = remote;
                 *out = p;
@@ -179,10 +167,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         let holdoff = sift_r3_pf_holdoff_count();
         let cx = sift_r3_mcxt_current();
         let mut eb = SiftErrBuf::default();
-        let mut bw = ptr::null_mut();
-        let mut run = ptr::null_mut();
-        let rc = sift_r3_pf_bulk_open_try(rel, to, nto, false, false, &mut bw, &mut run, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        let (bw, run) = sift_r3_pf_bulk_open_try(rel, to, nto, false, false)?;
         let copy_res = (|| -> Result<(), SiftError> {
             let mut at: c_int = 0;
             let mut used = 0u32;
@@ -314,11 +299,8 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
             fixed + ninline * core::mem::size_of::<CExtent>() as u32 + h.inline_meta_len,
         );
         sift_r3_pf_page_seal(page);
-        let mut hdr_blk = INVALID_BLOCK_NUMBER;
-        let rc = sift_r3_pf_fsm_alloc_meta_try(rel, guard, &mut hdr_blk, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
-        let rc = sift_r3_pf_write_moved_hdr_page_try(rel, hdr_blk, page, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        let hdr_blk = sift_r3_pf_fsm_alloc_meta_try(rel, guard)?;
+        sift_r3_pf_write_moved_hdr_page_try(rel, hdr_blk, page)?;
         *freed.add(nfreed as usize) = CExtent {
             start: part_header_blk(part),
             nblocks: 1,

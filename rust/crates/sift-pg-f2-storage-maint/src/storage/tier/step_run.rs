@@ -94,19 +94,14 @@ impl SweepListing for SweepRunner<'_> {
     fn page(&mut self) -> Result<Option<usize>, SiftError> {
         check_interrupts()?;
         crash_or_gate(4);
-        let mut rc = SIFT_TIER_OK;
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let lst = unsafe {
+        let rc = unsafe {
             crate::f2::storage::tier::sweep::sift_r3_be_list_try(
                 self.t.be,
                 self.prefix.as_ptr(),
                 &mut *self.page,
                 self.err,
-                &mut rc,
-                &mut eb,
-            )
+            )?
         };
-        sift_pg_base::pg::error::check_status(lst, &eb)?;
         self.st = rc;
         if rc != SIFT_TIER_OK {
             return Ok(None);
