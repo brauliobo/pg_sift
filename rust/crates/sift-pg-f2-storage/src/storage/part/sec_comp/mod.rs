@@ -536,5 +536,6 @@ pub unsafe fn sift_part_blocked_dir_raw_len(dir: *const CSecBlockDir) -> u64 {
         unsafe { (*dir).hdr.raw_len }
     }
 }
+mod blk_cache;
 mod blocked_sections;
 pub use blocked_sections::*;

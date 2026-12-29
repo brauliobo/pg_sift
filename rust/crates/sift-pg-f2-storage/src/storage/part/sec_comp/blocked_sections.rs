@@ -131,15 +131,39 @@ pub unsafe fn sift_rs_part_blocked_read_slice(
                 dr.hdr.raw_len, sr.tag
             )));
         }
+        let budget = blk_cache::current_budget();
+        let mut cache_key = if budget >= dr.hdr.block_size as usize {
+            blk_cache::key_prefix(rel, part, sr)
+        } else {
+            None
+        };
         let blk_sz = u64::from(dr.hdr.block_size);
         let mut out = dst.cast::<u8>();
         while len > 0 {
             let blk = (off / blk_sz) as u32;
-            let in_blk = (off % blk_sz) as u32;
-            let blk_raw = (*dr.descs.add(blk as usize)).raw_len;
-            let take = len.min(u64::from(blk_raw - in_blk)) as usize;
-            let data = cache_get(rel, part, sr, dr, blk)?;
-            ptr::copy_nonoverlapping(data.add(in_blk as usize), out, take);
+            let in_blk = (off % blk_sz) as usize;
+            let blk_raw = (*dr.descs.add(blk as usize)).raw_len as usize;
+            let take = (len as usize).min(blk_raw - in_blk);
+            if let Some(slot) = cache_find(dr, blk) {
+                dr.cache_tick = dr.cache_tick.wrapping_add(1);
+                dr.cached_age[slot] = dr.cache_tick;
+                STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
+                ptr::copy_nonoverlapping(dr.cached_data[slot].add(in_blk), out, take);
+            } else if let Some(ref mut key) = cache_key {
+                key.blk_idx = blk;
+                let out_slice = slice::from_raw_parts_mut(out, take);
+                if blk_cache::get_slice(key, in_blk, out_slice, budget) {
+                    STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    let mut raw = vec![0u8; blk_raw];
+                    decode_one_block(rel, part, sr, dr, blk, raw.as_mut_ptr())?;
+                    out_slice.copy_from_slice(&raw[in_blk..in_blk + take]);
+                    blk_cache::insert_block(rel, *key, raw.into_boxed_slice(), budget);
+                }
+            } else {
+                let data = cache_get(rel, part, sr, dr, blk)?;
+                ptr::copy_nonoverlapping(data.add(in_blk), out, take);
+            }
             out = out.add(take);
             off += take as u64;
             len -= take as u64;
@@ -163,6 +187,12 @@ pub unsafe fn sift_rs_part_blocked_decompress_all(
         if data.is_null() {
             return Err(oom_err());
         }
+        let budget = blk_cache::current_budget();
+        let mut cache_key = if budget >= dr.hdr.block_size as usize {
+            blk_cache::key_prefix(rel, part, sr)
+        } else {
+            None
+        };
         for b in 0..dr.hdr.nblocks {
             check_interrupts()?;
             let at = data.add((u64::from(b) * blk_sz) as usize);
@@ -170,6 +200,20 @@ pub unsafe fn sift_rs_part_blocked_decompress_all(
             if let Some(slot) = cache_find(dr, b) {
                 ptr::copy_nonoverlapping(dr.cached_data[slot], at, raw_len);
                 STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
+            } else if let Some(ref mut key) = cache_key {
+                key.blk_idx = b;
+                let dst_slice = slice::from_raw_parts_mut(at, raw_len);
+                if blk_cache::get_slice(key, 0, dst_slice, budget) {
+                    STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    decode_one_block(rel, part, sr, dr, b, at)?;
+                    blk_cache::insert_block(
+                        rel,
+                        *key,
+                        dst_slice.to_vec().into_boxed_slice(),
+                        budget,
+                    );
+                }
             } else {
                 decode_one_block(rel, part, sr, dr, b, at)?;
             }
