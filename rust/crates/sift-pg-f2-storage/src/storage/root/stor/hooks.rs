@@ -298,6 +298,10 @@ pub fn sift_f2d_inval_and_cid(inval_out: &mut u64, cid_out: &mut u32) {
     *inval_out = g.value;
     *cid_out = g.oid;
 }
+pub fn sift_f2d_meta_cache_stamp() -> (u64, u32, u64, u32) {
+    let g = { stor_globals() };
+    (g.value, g.oid, g.size, g.block)
+}
 pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
     rel: *mut HostRel,
     inline_entries: *mut *mut c_void,

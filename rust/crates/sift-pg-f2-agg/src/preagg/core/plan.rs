@@ -113,6 +113,57 @@ unsafe fn refuse_oid_by_name(
         }
     }
 }
+unsafe fn check_month_only_refuse(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+    heap: *mut sift_abi::HostRel,
+    base: *mut sift_abi::HostRel,
+    spec: *mut CSiftAggSpec,
+    range_days: &mut Option<(bool, [f64; 3])>,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        let sr = &*spec;
+        let (ok_d, days) = *range_days.get_or_insert_with(|| {
+            let base_idx = if sr.is_table { ptr::null_mut() } else { base };
+            spec_range_days_inner(
+                root.cast(),
+                rel.cast(),
+                heap.cast(),
+                base_idx.cast(),
+                spec.cast(),
+                &mut *err,
+            )
+        });
+        !has_err(err) && ok_d && days[1] > 0.0 && days[0] <= 0.0
+    }
+}
+unsafe fn refuse_month_only_cand(
+    sr: &mut CSiftAggSpec,
+    elem_unnest: bool,
+    ix_oid: u32,
+    cand: &CSiftRefusalCandidate,
+    relname: usize,
+    err: *mut SiftErrBuf,
+) {
+    unsafe {
+        if elem_unnest {
+            sr.derived_list_veto = veto_append(
+                sr.derived_list_veto,
+                ix_oid,
+                c"derived_shape".as_ptr(),
+                err,
+            );
+        }
+        refuse_plan_cand(
+            cand,
+            AGG_REFUSE_DERIVED_SHAPE,
+            relname as *const c_char,
+            true,
+            &mut *err,
+        );
+    }
+}
 unsafe fn price_plan_cand(
     cand: &CSiftRefusalCandidate,
     cand_cost: f64,
@@ -296,6 +347,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
             } else {
                 single_key_gl
             };
+            let mut range_days: Option<(bool, [f64; 3])> = None;
             for &(_, ix_oid, has_pred, pred_ok) in &ix_vec {
                 if has_err(err) {
                     break;
@@ -525,6 +577,26 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                         continue;
                     }
                 }
+                if !env.agg_force && pc.month_only_checked && pc.is_month_only {
+                    let refuse_mo = check_month_only_refuse(
+                        root,
+                        rel,
+                        heap.cast(),
+                        base.cast(),
+                        spec,
+                        &mut range_days,
+                        err,
+                    );
+                    if has_err(err) {
+                        pg_mcxt_switch(old_cx);
+                        break;
+                    }
+                    if refuse_mo {
+                        pg_mcxt_switch(old_cx);
+                        refuse_month_only_cand(sr, elem_unnest, ix_oid, &cand, pc.relname, err);
+                        continue;
+                    }
+                }
                 let index = sift_pg_pp_rel_op(
                     1,
                     ix_oid,
@@ -538,50 +610,40 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     pg_mcxt_switch(old_cx);
                     break;
                 }
-                if !env.agg_force {
+                if !env.agg_force && !pc.month_only_checked {
                     let def = catalog_def_inner(heap.cast(), index.cast(), base.cast(), err);
                     let is_mo = !has_err(err)
                         && !def.is_null()
                         && sift_preagg_plan_is_month_only(def.cast());
-                    if is_mo {
-                        let base_idx = if sr.is_table { ptr::null_mut() } else { base };
-                        let (ok_d, days) = spec_range_days_inner(
-                            root.cast(),
-                            rel.cast(),
+                    if !has_err(err) {
+                        pc.month_only_checked = true;
+                        pc.is_month_only = is_mo;
+                        save_cand(use_memo, plan_epoch, slot_opt, key, &pc);
+                    }
+                    if is_mo
+                        && check_month_only_refuse(
+                            root,
+                            rel,
                             heap.cast(),
-                            base_idx.cast(),
-                            spec.cast(),
+                            base.cast(),
+                            spec,
+                            &mut range_days,
                             err,
+                        )
+                    {
+                        pg_mcxt_switch(old_cx);
+                        refuse_month_only_cand(sr, elem_unnest, ix_oid, &cand, pc.relname, err);
+                        let mut ce = SiftErrBuf::default();
+                        sift_pg_pp_rel_op(
+                            3,
+                            0,
+                            index.cast(),
+                            100 + ACCESS_SHARE_LOCK,
+                            ptr::null(),
+                            ptr::null(),
+                            &mut ce,
                         );
-                        if !has_err(err) && ok_d && days[1] > 0.0 && days[0] <= 0.0 {
-                            pg_mcxt_switch(old_cx);
-                            if elem_unnest {
-                                sr.derived_list_veto = veto_append(
-                                    sr.derived_list_veto,
-                                    ix_oid,
-                                    c"derived_shape".as_ptr(),
-                                    err,
-                                );
-                            }
-                            refuse_plan_cand(
-                                &cand,
-                                AGG_REFUSE_DERIVED_SHAPE,
-                                pc.relname as *const c_char,
-                                true,
-                                err,
-                            );
-                            let mut ce = SiftErrBuf::default();
-                            sift_pg_pp_rel_op(
-                                3,
-                                0,
-                                index.cast(),
-                                100 + ACCESS_SHARE_LOCK,
-                                ptr::null(),
-                                ptr::null(),
-                                &mut ce,
-                            );
-                            continue;
-                        }
+                        continue;
                     }
                 }
                 probe.derived_preagg = ix_oid;

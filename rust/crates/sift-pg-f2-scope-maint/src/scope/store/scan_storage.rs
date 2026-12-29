@@ -13,7 +13,7 @@ const _: () = assert!(size_of::<CSiftScopeStorage>() == 40);
 struct ReadinessKey {
     base_oid: u32,
     summary_oid: u32,
-    snap_ptr: usize,
+    snap_flags: u8,
 }
 #[derive(Copy, Clone)]
 struct ReadinessVal {
@@ -185,7 +185,9 @@ fn readiness_memo_eval(
     let key = ReadinessKey {
         base_oid,
         summary_oid: sum_oid,
-        snap_ptr: snap as usize,
+        snap_flags: u8::from(!snap.is_null())
+            | (u8::from(is_ser) << 1)
+            | (u8::from(is_mvcc) << 2),
     };
     if has_memo {
         let hit = READINESS_MEMO.with(|cell| {

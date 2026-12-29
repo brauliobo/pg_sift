@@ -9,7 +9,7 @@ use sift_abi::HostRel;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftMetaInlineHeader};
 use sift_f2_wire::page::crc32c;
-const META_PLAN_CACHE_SLOTS: usize = 16;
+const META_PLAN_CACHE_SLOTS: usize = 64;
 const META_SIZE: usize = 432;
 use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;
 const INLINE_MAX_PARTS: usize = 16;
@@ -58,6 +58,8 @@ struct MetaPlanCache {
     glob: usize,
     inval: u64,
     cid: u32,
+    xact_cc: u64,
+    subxid: u32,
 }
 impl MetaPlanCache {
     fn new() -> Self {
@@ -72,6 +74,8 @@ impl MetaPlanCache {
             glob: 0,
             inval: 0,
             cid: 0,
+            xact_cc: 0,
+            subxid: 0,
         }
     }
     #[inline]
@@ -101,7 +105,7 @@ sift_pg_base::pg_backend_local! {
 }
 use crate::f2::manifest::mf::rt_read::sift_struct_read_active;
 use crate::f2::storage::root::stor::{
-    sift_f2d_inval_and_cid, sift_f2d_meta_read_tail_inline_uncached_try,
+    sift_f2d_meta_cache_stamp, sift_f2d_meta_read_tail_inline_uncached_try,
 };
 #[inline]
 unsafe fn sift_f2d_meta_base_size(m: *const u8) -> usize {
@@ -284,19 +288,26 @@ pub unsafe fn sift_col_meta_plan_get_inline(
         })
     }
 }
+pub(crate) fn sift_meta_plan_epoch() -> u64 {
+    META_PLAN.with(|cell| cell.borrow().epoch)
+}
 pub extern "C" fn sift_meta_plan_cache_begin_glob(glob: *const c_void) {
     META_PLAN.with(|cell| {
         let mut cache = cell.borrow_mut();
         if cache.depth == 0 {
-            let (mut inval, mut cid) = (0u64, 0u32);
-            sift_f2d_inval_and_cid(&mut inval, &mut cid);
-            let gaddr = glob as usize;
-            if gaddr == 0 || gaddr != cache.glob || inval != cache.inval || cid != cache.cid {
+            let (inval, cid, xact_cc, subxid) = sift_f2d_meta_cache_stamp();
+            if inval != cache.inval
+                || cid != cache.cid
+                || xact_cc != cache.xact_cc
+                || subxid != cache.subxid
+            {
                 cache.epoch = cache.epoch.wrapping_add(1);
-                cache.glob = gaddr;
                 cache.inval = inval;
                 cache.cid = cid;
+                cache.xact_cc = xact_cc;
+                cache.subxid = subxid;
             }
+            cache.glob = glob as usize;
         }
         cache.depth += 1;
         META_PLAN_DEPTH.with(|d| d.set(cache.depth));
@@ -309,7 +320,6 @@ pub extern "C" fn sift_meta_plan_cache_end_glob(keep_for_glob: bool) {
         if cache.depth <= 0 {
             cache.depth = 0;
             if !keep_for_glob {
-                cache.epoch = cache.epoch.wrapping_add(1);
                 cache.glob = 0;
             }
         }
@@ -325,9 +335,6 @@ pub extern "C" fn sift_meta_plan_cache_end() {
 pub unsafe extern "C" fn sift_col_meta_plan_cache_invalidate(locator: *const CRelFileLocator) {
     META_PLAN.with(|cell| {
         let mut cache = cell.borrow_mut();
-        if cache.depth <= 0 && cache.glob == 0 {
-            return;
-        }
         if locator.is_null() {
             cache.epoch = cache.epoch.wrapping_add(1);
             cache.glob = 0;

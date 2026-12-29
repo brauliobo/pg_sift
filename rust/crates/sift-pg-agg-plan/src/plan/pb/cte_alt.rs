@@ -10,7 +10,10 @@ use super::cte::{
 use super::read_plan::{plan_no_costlier_plain_rs, plan_no_costlier_rs};
 use super::refuse::arms_save_rs;
 use super::rules_cte::cte_rewrite_rs;
-use super::{node_tag, pg_copy_object, pg_equal, pg_mcxt_delete, pg_mcxt_switch, pg_query_walk};
+use super::{
+    list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_mcxt_delete, pg_mcxt_switch,
+    pg_query_walk,
+};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -18,8 +21,10 @@ use sift_planner::cte_lateral_beats;
 const CTE_COST_FUZZ: f64 = 1.01;
 const CTE_PROPAGATE_SINGLE: u32 = 1 << 0;
 const CTE_PROPAGATE_SCOPE: u32 = 1 << 1;
-use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
-use crate::plan::consts::RTE_SUBQUERY_WORD as RTE_SUBQUERY;
+use crate::plan::consts::{
+    CMD_SELECT, QTW_EXAMINE_RTES_BEFORE, RTE_RELATION_WORD as RTE_RELATION,
+    RTE_SUBQUERY_WORD as RTE_SUBQUERY,
+};
 fn plan_adaptive_alt(
     pp: PlannerParams,
     w: *mut PgNode,
@@ -292,6 +297,15 @@ pub(super) fn plan_dim_alt_rs(
     let raising_empty = (wi.flags & 32) != 0;
     let scope_dims = (wi.flags & 64) != 0;
     let plain_dim = (wi.flags & 128) != 0;
+    if !plain.is_null() && !union_collapsed && plain_dim {
+        let mut plain_check = CteTrial::default();
+        trial_refresh(&mut plain_check, plain.cast())?;
+        if plain_check.has_agg && (plain_check.has_scope || !mark_dimensions) {
+            let _ = pg_mcxt_switch(caller)?;
+            trial_discard(&mut trial, None, 0, stmt_total_cost(plain.cast()))?;
+            return Ok(plain);
+        }
+    }
     let mut rewrites = cte_rewrite_rs(alt, wi.fences as i32, wi.skipped as i32, union_collapsed)?;
     let _ = pg_mcxt_switch(caller)?;
     plan_with_fences(
@@ -498,14 +512,46 @@ pub(super) fn plan_lateral_share_alt_rs(
     trial_discard(&mut trial, None, 0, best_cost)?;
     Ok(best)
 }
+fn query_matches_union_buckets_shape(q: *mut PgNode) -> bool {
+    let qi = query::query_info(q);
+    let ql = query::query_lists(q);
+    if qi.command != CMD_SELECT
+        || ql.set_operations.is_null()
+        || (qi.flags & 1) != 0
+        || !ql.groups.is_null()
+        || !ql.grouping_sets.is_null()
+    {
+        return false;
+    }
+    let nrtes = list_len(qi.rtable.cast());
+    if nrtes < 2 {
+        return false;
+    }
+    let mut sub_arm_found = false;
+    for i in 0..nrtes {
+        let rti = query::rte_info(list_nth(qi.rtable.cast(), i));
+        if rti.kind != RTE_SUBQUERY || rti.subquery.is_null() {
+            return false;
+        }
+        let aqi = query::query_info(rti.subquery);
+        if aqi.command != CMD_SELECT || (aqi.flags & 1) == 0 || list_len(aqi.rtable.cast()) != 1 {
+            return false;
+        }
+        let base_rti = query::rte_info(list_nth(aqi.rtable.cast(), 0));
+        if base_rti.kind != RTE_RELATION {
+            return false;
+        }
+        sub_arm_found = true;
+    }
+    sub_arm_found
+}
 fn query_has_setops_walk(n: *mut PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
     let tag = node_tag(n.cast());
     if tag == TAG_QUERY {
-        let ql = query::query_lists(n.cast());
-        if !ql.set_operations.is_null() {
+        if query_matches_union_buckets_shape(n) {
             return Ok(true);
         }
         return pg_query_walk(n, QTW_EXAMINE_RTES_BEFORE, &mut query_has_setops_walk);

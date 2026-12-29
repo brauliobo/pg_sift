@@ -35,11 +35,14 @@ struct PlanCacheState {
     rel_cache: HashMap<u32, *const c_void>,
     cache_cx: *mut HostMemCtx,
     cache_seq: u64,
+    cache_dirty: bool,
+    cache_in_plan_used: bool,
     last_inval: u64,
     last_cid: u32,
     last_xmin: u32,
     last_xmax: u32,
     last_xcnt: u32,
+    last_quar_gen: u64,
 }
 fn quarantine_state() -> (bool, u64) {
     unsafe {
@@ -248,15 +251,21 @@ pub unsafe fn sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftE
             return Ok(());
         }
         am_leaf_plan.store(0, Ordering::Relaxed);
-        let (cx, dirty_rel_cx) = PLAN_STATE.with(|cell| {
+        let (cx, dirty_rel_cx, dirty_cache_cx) = PLAN_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
             st.rel_cache_in_plan_used = false;
+            st.cache_in_plan_used = false;
             let dcx = if st.rel_cache_dirty {
                 st.rel_cache_cx
             } else {
                 ptr::null_mut()
             };
-            (st.plan_memo, dcx)
+            let ccx = if st.cache_dirty {
+                st.cache_cx
+            } else {
+                ptr::null_mut()
+            };
+            (st.plan_memo, dcx, ccx)
         });
         if !cx.is_null() {
             host_result!(sift_r3_rel_delete_mcxt_try(cx))?;
@@ -267,6 +276,14 @@ pub unsafe fn sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftE
                 let mut st = cell.borrow_mut();
                 st.rel_cache.clear();
                 st.rel_cache_dirty = false;
+            });
+        }
+        if !dirty_cache_cx.is_null() {
+            host_result!(sift_r3_rel_reset_mcxt_try(dirty_cache_cx))?;
+            PLAN_STATE.with(|cell| {
+                let mut st = cell.borrow_mut();
+                st.cache_seq = st.cache_seq.wrapping_add(1);
+                st.cache_dirty = false;
             });
         }
         Ok(())
@@ -321,16 +338,33 @@ pub unsafe fn sift_rs_col_plan_cache_memo(
                 let (mut inval, mut cid, mut xmin, mut xmax) = (0u64, 0u32, 0u32, 0u32);
                 let mut xcnt = 0u32;
                 sift_r3_rel_cache_snap_state(&mut inval, &mut cid, &mut xmin, &mut xmax, &mut xcnt);
-                let (mut cx, need_reset) = PLAN_STATE.with(|cell| {
-                    let st = cell.borrow();
+                let (quar_active, quar_gen) = quarantine_state();
+                let in_plan = am_leaf_plan.load(Ordering::Relaxed) != 0;
+                let (mut cx, need_reset, use_plan_fallback) = PLAN_STATE.with(|cell| {
+                    let mut st = cell.borrow_mut();
                     let changed = !st.cache_cx.is_null()
-                        && (st.last_inval != inval
+                        && (st.cache_dirty
+                            || quar_active
+                            || st.last_inval != inval
                             || st.last_cid != cid
                             || st.last_xmin != xmin
                             || st.last_xmax != xmax
-                            || st.last_xcnt != xcnt);
-                    (st.cache_cx, changed)
+                            || st.last_xcnt != xcnt
+                            || st.last_quar_gen != quar_gen);
+                    if changed && in_plan && st.cache_in_plan_used {
+                        st.cache_dirty = true;
+                        return (ptr::null_mut(), false, true);
+                    }
+                    (st.cache_cx, changed, false)
                 });
+                if use_plan_fallback || quar_active {
+                    let (pm_cx, pm_plan) = plan_memo_impl()?;
+                    if !pm_cx.is_null() {
+                        *epoch_out = pm_plan | (1u64 << 63);
+                        *cx_out = pm_cx;
+                        return Ok(());
+                    }
+                }
                 if cx.is_null() {
                     host_result!(sift_r3_rel_create_cache_memo_try(&mut cx))?;
                     PLAN_STATE.with(|cell| {
@@ -341,6 +375,7 @@ pub unsafe fn sift_rs_col_plan_cache_memo(
                     PLAN_STATE.with(|cell| {
                         let mut st = cell.borrow_mut();
                         st.cache_seq = st.cache_seq.wrapping_add(1);
+                        st.cache_dirty = false;
                     });
                 }
                 let epoch = PLAN_STATE.with(|cell| {
@@ -353,6 +388,10 @@ pub unsafe fn sift_rs_col_plan_cache_memo(
                     st.last_xmin = xmin;
                     st.last_xmax = xmax;
                     st.last_xcnt = xcnt;
+                    st.last_quar_gen = quar_gen;
+                    if in_plan {
+                        st.cache_in_plan_used = true;
+                    }
                     st.cache_seq
                 });
                 *epoch_out = epoch;

@@ -481,7 +481,7 @@ pub fn plan_statement_impl(
                 }
                 dimensions = ptr::null_mut();
                 dcx = ptr::null_mut();
-            } else if !dw.scope_dimensions {
+            } else if !dw.scope_dimensions || !agg_scope {
                 w = dw;
                 alt = dimensions;
                 cx = dcx;

@@ -369,7 +369,7 @@ pub(crate) unsafe fn sift_pg_readiness_env(
         );
         *ser = (a_u1 & 1) != 0;
         *mvcc = (a_u1 & 2) != 0;
-        *hm = (a_u1 & 4) != 0;
+        *hm = (a_u1 & 12) == 12;
         *ep = a_u2;
         *bo = a_u3 as u32;
         *so = a_u4 as u32;

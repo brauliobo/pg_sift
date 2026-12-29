@@ -87,6 +87,7 @@ pub(crate) struct RootCacheState {
     pub(crate) by_loc: HashMap<LocKey, *mut CSiftPlanSnapshot>,
     pub(crate) lru: Vec<*mut CSiftPlanSnapshot>,
     pub(crate) meta_plan_id: u64,
+    pub(crate) meta_stamp: (u64, u32, u64, u32),
     pub(crate) meta_memo: HashMap<LocKey, PlanMetaEntry>,
 }
 impl RootCacheState {
@@ -97,6 +98,7 @@ impl RootCacheState {
             by_loc: HashMap::new(),
             lru: Vec::new(),
             meta_plan_id: 0,
+            meta_stamp: (0, 0, 0, 0),
             meta_memo: HashMap::new(),
         }
     }
@@ -421,11 +423,14 @@ pub unsafe fn sift_f2_manifest_meta_plan(rel: *mut HostRel) -> CShmIndexMeta {
                     return Ok(());
                 }
                 let key = LocKey::of(env.locator);
+                let meta_epoch = crate::f2::storage::meta::plan::sift_meta_plan_epoch();
+                let stamp = crate::f2::storage::root::stor::sift_f2d_meta_cache_stamp();
                 let hit = CACHE.with(|c| {
                     let mut st = c.borrow_mut();
-                    if st.meta_plan_id != env.plan_id {
+                    if st.meta_plan_id != meta_epoch || st.meta_stamp != stamp {
                         st.meta_memo.clear();
-                        st.meta_plan_id = env.plan_id;
+                        st.meta_plan_id = meta_epoch;
+                        st.meta_stamp = stamp;
                     }
                     st.meta_memo
                         .get(&key)
@@ -669,7 +674,8 @@ pub unsafe extern "C" fn sift_plan_cache_get_plan(rel: *mut HostRel) -> *const C
     if !hit.is_null() && unsafe { !(*hit).retired } {
         return hit;
     }
-    let snap = unsafe { sift_plan_cache_get(rel, env.memo_cx) };
+    let meta = unsafe { sift_f2_manifest_meta_plan(rel) };
+    let snap = unsafe { sift_plan_cache_get_meta(rel, &meta, env.memo_cx) };
     sift_f2rs_plan_snap_memo_put(
         env.plan_id,
         env.locator.spc_oid,

@@ -5,6 +5,7 @@
 #include "access/parallel.h"
 #include "access/relation.h"
 #include "access/table.h"
+#include "access/transam.h"
 #include "access/xact.h"
 #include "commands/progress.h"
 #include "commands/vacuum.h"
@@ -683,9 +684,16 @@ PG_READ(
 		MemoryContext cx = sift_col_plan_memo(&p);
 		Snapshot sn = (Snapshot) p2;
 		{
+			bool active_snap = (sn == NULL || (ActiveSnapshotSet() && sn == GetActiveSnapshot()));
+			uint64 epoch = TransamVariables->xactCompletionCount;
+			if (sn != NULL) {
+				epoch ^= ((uint64) sn->xmin << 1) ^ ((uint64) sn->xmax << 21) ^ ((uint64) sn->xcnt << 41);
+			}
 			(*out_u1) = (IsolationIsSerializable() ? 1U : 0U) |
-						((sn != NULL && sn->snapshot_type == SNAPSHOT_MVCC) ? 2U : 0U) | (cx != NULL ? 4U : 0U);
-			(*out_u2) = p;
+						((sn != NULL && sn->snapshot_type == SNAPSHOT_MVCC) ? 2U : 0U) |
+						(cx != NULL ? 4U : 0U) |
+						(active_snap ? 8U : 0U);
+			(*out_u2) = epoch;
 			(*out_u3) = RelationGetRelid((Relation) p0);
 			(*out_u4) = p1 != NULL ? RelationGetRelid((Relation) p1) : InvalidOid;
 			(*out_u5) = SharedInvalidMessageCounter;

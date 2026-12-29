@@ -25,7 +25,8 @@ pub use sift_pg_agg_plan::plan::pb::price_bytes::CSiftAggAggPrice;
 use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_f2_scope::preagg::path::sift_preagg_find_group;
 use sift_pg_table::col::api::SiftColSchema;
-use sift_pg_table::col_am::rel::sift_rs_col_plan_memo;
+use core::sync::atomic::Ordering;
+use sift_pg_table::col_am::rel::{am_leaf_plan, sift_rs_col_plan_cache_memo};
 use std::collections::HashMap;
 use std::sync::Mutex;
 const _: () = {
@@ -40,6 +41,8 @@ pub(super) struct PreaggPlanCand {
     pub(super) base_resolved: bool,
     pub(super) is_list_lookup: bool,
     pub(super) has_unnest: bool,
+    pub(super) month_only_checked: bool,
+    pub(super) is_month_only: bool,
     pub(super) lookup_checked: bool,
     pub(super) lookup_ready: bool,
     pub(super) has_lookup_cube: bool,
@@ -62,6 +65,8 @@ impl Default for PreaggPlanCand {
             base_resolved: false,
             is_list_lookup: false,
             has_unnest: false,
+            month_only_checked: false,
+            is_month_only: false,
             lookup_checked: false,
             lookup_ready: false,
             has_lookup_cube: false,
@@ -647,7 +652,9 @@ pub(super) unsafe fn plan_cand_get(
         let base_oid = pg_rel_info(base, false, err).oid;
         let key = (heap_oid, base_oid, ix_oid);
         let (mut plan_epoch, mut memo_cx_h) = (0u64, ptr::null_mut());
-        sift_rs_col_plan_memo(&mut plan_epoch, &mut memo_cx_h, err);
+        if am_leaf_plan.load(Ordering::Relaxed) != 0 {
+            sift_rs_col_plan_cache_memo(&mut plan_epoch, &mut memo_cx_h, err);
+        }
         let memo_cx: *mut sift_abi::HostMemCtx = memo_cx_h;
         let (use_memo, slot_opt, cx) = if !memo_cx.is_null() {
             (true, None, memo_cx)

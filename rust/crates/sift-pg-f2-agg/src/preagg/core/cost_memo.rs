@@ -32,7 +32,7 @@ use sift_pg_f2_scope::preagg::derived::v4_api::sift_derived_quarantine_guard;
 use sift_pg_f2_scope::preagg::meta::SiftPreaggFamilyMeta;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_table::col_am::preds::{sift_col_preds_keep, sift_rs_col_key_preds};
-use sift_pg_table::col_am::rel::sift_rs_col_plan_memo;
+use sift_pg_table::col_am::rel::sift_rs_col_plan_cache_memo;
 use std::collections::HashMap;
 use std::sync::Mutex;
 #[derive(Clone)]
@@ -633,7 +633,7 @@ unsafe fn read_cost_facts(
 fn plan_memo_ctx() -> (*mut c_void, u64) {
     let (mut plan, mut cx) = (0u64, ptr::null_mut());
     let mut eb = SiftErrBuf::default();
-    unsafe { sift_rs_col_plan_memo(&mut plan, &mut cx, &mut eb) };
+    unsafe { sift_rs_col_plan_cache_memo(&mut plan, &mut cx, &mut eb) };
     (cx.cast(), plan)
 }
 pub(super) unsafe fn catalog_definition(
