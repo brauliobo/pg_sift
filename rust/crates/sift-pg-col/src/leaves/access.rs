@@ -1,4 +1,49 @@
 use super::{ErrorBuf, Handle, Status};
+use crate::pg_prim::pg_try_eb;
+use sift_pg_base::pg::externs as pg_externs;
+
+#[inline]
+pub unsafe fn sift_cm_close_relation(oc: Handle, eb: ErrorBuf) -> Status {
+    unsafe { pg_try_eb(eb, || pg_externs::RelationClose(oc.cast())) }
+}
+
+#[inline]
+pub unsafe fn sift_cm_is_table(rel: Handle, out: *mut bool, eb: ErrorBuf) -> Status {
+    unsafe { pg_try_eb(eb, || *out = pg_externs::sift_tbl_is_table(rel.cast())) }
+}
+
+#[inline]
+pub unsafe fn sift_cm_relation_am(oid: u64, out: *mut u64, eb: ErrorBuf) -> Status {
+    unsafe {
+        pg_try_eb(eb, || {
+            *out = sift_pg_base::pg::server::get_rel_relam(oid as u32) as u64;
+        })
+    }
+}
+
+#[inline]
+pub unsafe fn sift_cm_text_length(p0: Handle, i1: i64, out: *mut i64, eb: ErrorBuf) -> Status {
+    unsafe {
+        pg_try_eb(eb, || {
+            *out = pg_externs::pg_mbstrlen_with_len(p0.cast(), i1 as core::ffi::c_int) as i64;
+        })
+    }
+}
+
+#[inline]
+pub unsafe fn sift_cm_try_open(
+    relid: u64,
+    lockmode: i64,
+    out: *mut Handle,
+    eb: ErrorBuf,
+) -> Status {
+    unsafe {
+        pg_try_eb(eb, || {
+            *out = pg_externs::try_relation_open(relid as u32, lockmode as core::ffi::c_int).cast();
+        })
+    }
+}
+
 sift_pg_base::pg_extern! {
     pub fn sift_cm_alter_base(p0: Handle, heap: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_alter_check(p0: Handle, p1: Handle, before: u64, eb: ErrorBuf) -> Status;
@@ -11,7 +56,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_check_acl(u0: u64, sift_rs_col_sql_requires_maintain: bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_check_relation(indexoid: u64, p1: Handle, b1: bool, p0: Handle, heapallindexed: bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_children(heap: Handle, p1: Handle, out_p2: *mut Handle, out_i1: *mut i64, out_u0: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_close_relation(oc: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_compare_key(func: Handle, arg: Handle, attno: i64, key: Handle, len: i64, out: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_connection_text(p0: Handle, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_derived_am(indexoid: u64, out_u1: *mut u64, out_b0: *mut bool, eb: ErrorBuf) -> Status;
@@ -30,7 +74,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_index_statement(parse: Handle) -> CmIndexStatement;
     pub fn sift_cm_init_relation(p0: Handle, p1: Handle, r_ptr: Handle, defs: Handle, names: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_invalidate(p0: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_is_table(rel: Handle, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_ix_att_pos_pg(ix: Handle, i0: i64, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_journal_changed(p1: Handle, heap: Handle, stamp: Handle, snap: Handle, cap: u64, heap_rows: bool, out_keys: Handle, out: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_journal_ready(p0: Handle, parent: Handle, idx: Handle, out: *mut bool, eb: ErrorBuf) -> Status;
@@ -84,7 +127,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_reindex_heap(copy: u64, u1: u64, out: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_reindexing(p0: Handle) -> bool;
     pub fn sift_cm_rekey_layout(p0: Handle, p1: Handle, s_ptr: Handle, hash: u64, attno: i64, from: Handle, to: Handle, out: *mut bool, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_relation_am(oid: u64, out: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_relation_oid(hoid: u64, schema: Handle, name: Handle, lockmode: i64, missing_ok: bool, out: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_relation_options(p0: Handle, out_b0: *mut bool, out_u0: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_set_cache(rel: Handle, cache: Handle);
@@ -98,7 +140,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_storage_info(p0: Handle, out_b0: *mut bool, out_b1: *mut bool, out_b2: *mut bool, out_p1: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_stored_layout(p0: Handle, p1: Handle, out_b0: *mut bool, out_u0: *mut u32, out_u1: *mut u32, eb: ErrorBuf) -> Status;
     pub fn sift_cm_take_leaves(p0: Handle, p1: Handle, out: *mut bool, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_text_length(p0: Handle, i1: i64, out: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_th_direct_parents(u0: u64, out_p0: *mut Handle, out_i0: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_th_list_to_ptr_array(p0: Handle, out_p1: *mut Handle, out_i0: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_th_register_swap_xact(b0: bool);
@@ -106,7 +147,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_track_trigger(p0: Handle, fcinfo: Handle, out: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_trigger_info(fcinfo: Handle) -> CmTriggerInfo;
     pub fn sift_cm_try_lock(parent: Handle, SHARE_LOCK: i64, out: *mut bool, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_try_open(relid: u64, lockmode: i64, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_unchanged(p1: Handle, heap: Handle, stamp: Handle, snap: Handle, out_b1: *mut bool, out_b0: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_writer_lock(oid: u64) -> bool;
 }

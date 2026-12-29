@@ -2,21 +2,17 @@ use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use sift_abi::handles::{
     ConditionVariable, SiftDirSnapshot, SiftMetaPageData, SiftMetaReads, SiftPageEdit, SiftXlog,
 };
+use sift_pg_base::pg::{externs as pg_externs, pg_try_call, server as pg_server};
 sift_pg_base::pg_extern! {
     pub fn sift_table_pg_buffer_page(in_buffer: i32, out_page: *mut *mut core::ffi::c_char, out_block: *mut u32);
     pub fn sift_table_pg_page_init(page: *mut core::ffi::c_char, kind: u16, generation: u64);
     pub fn sift_table_pg_xlog_abort(in_xlog: *mut SiftXlog);
-    pub fn sift_table_pg_cv_init(in_condition: *mut ConditionVariable);
-    pub fn sift_table_pg_cv_prepare(in_condition: *mut ConditionVariable);
-    pub fn sift_table_pg_cv_cancel();
-    pub fn sift_table_pg_cv_broadcast(in_condition: *mut ConditionVariable);
     pub fn sift_table_pg_vacuum_costs();
 }
 sift_pg_base::pg_status! {
     #[link_name = "sift_pg_rel_nblocks"]
     pub fn sift_table_pg_blocks(in_relation: *mut sift_abi::HostRel, out_value: *mut u32);
     pub fn sift_table_pg_edit_begin(pageedit: *mut SiftPageEdit, in_size: usize, in_buffer: i32);
-    pub fn sift_table_pg_edit_end(in_relation: *mut sift_abi::HostRel, pageedit: *mut SiftPageEdit, in_number: i32);
     pub fn sift_table_pg_edit_extra(pageedit: *mut SiftPageEdit, in_size: usize, in_size2: usize);
     pub fn sift_table_pg_xlog_start(in_relation: *mut sift_abi::HostRel, in_xlog: *mut SiftXlog);
     pub fn sift_table_pg_xlog_register(in_xlog: *mut SiftXlog, in_number: i32, in_buffer: i32, out_value: *mut *mut core::ffi::c_char);
@@ -27,15 +23,11 @@ sift_pg_base::pg_status! {
     pub fn sift_table_pg_estimate_size(in_relation: *mut sift_abi::HostRel, in_int32: *mut i32, blocknumber: *mut u32, in_double: *mut f64, in_double2: *mut f64);
     pub fn sift_table_pg_read_next(readstream: *mut sift_abi::HostReadStream, out_value: *mut bool);
     pub fn sift_table_pg_lock_page(in_relation: *mut sift_abi::HostRel, in_block: u32, in_mode: i32);
-    pub fn sift_table_pg_unlock_page(in_relation: *mut sift_abi::HostRel, in_block: u32, in_mode: i32);
-    pub fn sift_table_pg_try_lock_page(in_relation: *mut sift_abi::HostRel, in_block: u32, in_mode: i32, out_value: *mut bool);
     pub fn sift_table_pg_lock_tuple(in_relation: *mut sift_abi::HostRel, in_tid: *mut sift_abi::ffi::CItemPointerData, in_mode: i32);
     pub fn sift_table_pg_unlock_tuple(in_relation: *mut sift_abi::HostRel, in_tid: *mut sift_abi::ffi::CItemPointerData, in_mode: i32);
     pub fn sift_table_pg_wait_xact(in_relation: *mut sift_abi::HostRel, in_tid: *mut sift_abi::ffi::CItemPointerData, in_xid: u32, xltw_oper: i32);
     pub fn sift_table_pg_try_lock_relation(in_oid: u32, in_mode: i32, out_value: *mut bool);
-    pub fn sift_table_pg_predicate_lock(in_relation: *mut sift_abi::HostRel, in_snapshot: *mut sift_abi::HostSnap);
     pub fn sift_table_pg_check_conflict(in_relation: *mut sift_abi::HostRel, in_tid: *mut sift_abi::ffi::CItemPointerData, in_block: u32);
-    pub fn sift_table_pg_current_xid(out_value: *mut u32);
     pub fn sift_table_pg_oldest_xid(in_relation: *mut sift_abi::HostRel, out_value: *mut u32);
     pub fn sift_table_pg_start_transaction();
     #[link_name = "sift_pg_commit_transaction"]
@@ -86,7 +78,14 @@ pub fn buffer_page(in_buffer: i32) -> Result<BufferPage, SiftError> {
 }
 pg_call!(blocks(in_relation: *mut sift_abi::HostRel) -> u32 => sift_table_pg_blocks);
 pg_call!(edit_begin(pageedit: *mut SiftPageEdit, in_size: usize, in_buffer: i32) => sift_table_pg_edit_begin);
-pg_call!(edit_end(in_relation: *mut sift_abi::HostRel, pageedit: *mut SiftPageEdit, in_number: i32) => sift_table_pg_edit_end);
+#[inline]
+pub fn edit_end(
+    in_relation: *mut sift_abi::HostRel,
+    pageedit: *mut SiftPageEdit,
+    in_number: i32,
+) -> Result<(), SiftError> {
+    unsafe { pg_try_call(|| pg_server::sift_page_edit_end(in_relation, pageedit, in_number)) }
+}
 pg_call!(edit_extra(pageedit: *mut SiftPageEdit, in_size: usize, in_size2: usize) => sift_table_pg_edit_extra);
 pg_call!(xlog_start(in_relation: *mut sift_abi::HostRel, in_xlog: *mut SiftXlog) => sift_table_pg_xlog_start);
 pg_call!(xlog_register(
@@ -115,12 +114,22 @@ pg_call!(estimate_size(
 ) => sift_table_pg_estimate_size);
 pg_call!(read_next(readstream: *mut sift_abi::HostReadStream) -> bool => sift_table_pg_read_next);
 pg_call!(lock_page(in_relation: *mut sift_abi::HostRel, in_block: u32, in_mode: i32) => sift_table_pg_lock_page);
-pg_call!(unlock_page(in_relation: *mut sift_abi::HostRel, in_block: u32, in_mode: i32) => sift_table_pg_unlock_page);
-pg_call!(try_lock_page(
+#[inline]
+pub fn unlock_page(
     in_relation: *mut sift_abi::HostRel,
     in_block: u32,
-    in_mode: i32
-) -> bool => sift_table_pg_try_lock_page);
+    in_mode: i32,
+) -> Result<(), SiftError> {
+    unsafe { pg_try_call(|| pg_externs::UnlockPage(in_relation, in_block, in_mode)) }
+}
+#[inline]
+pub fn try_lock_page(
+    in_relation: *mut sift_abi::HostRel,
+    in_block: u32,
+    in_mode: i32,
+) -> Result<bool, SiftError> {
+    unsafe { pg_try_call(|| pg_externs::ConditionalLockPage(in_relation, in_block, in_mode)) }
+}
 pg_call!(lock_tuple(in_relation: *mut sift_abi::HostRel, in_tid: *mut sift_abi::ffi::CItemPointerData, in_mode: i32) => sift_table_pg_lock_tuple);
 pg_call!(unlock_tuple(
     in_relation: *mut sift_abi::HostRel,
@@ -134,13 +143,22 @@ pg_call!(wait_xact(
     xltw_oper: i32
 ) => sift_table_pg_wait_xact);
 pg_call!(try_lock_relation(in_oid: u32, in_mode: i32) -> bool => sift_table_pg_try_lock_relation);
-pg_call!(predicate_lock(in_relation: *mut sift_abi::HostRel, in_snapshot: *mut sift_abi::HostSnap) => sift_table_pg_predicate_lock);
+#[inline]
+pub fn predicate_lock(
+    in_relation: *mut sift_abi::HostRel,
+    in_snapshot: *mut sift_abi::HostSnap,
+) -> Result<(), SiftError> {
+    unsafe { pg_try_call(|| pg_server::PredicateLockRelation(in_relation, in_snapshot)) }
+}
 pg_call!(check_conflict(
     in_relation: *mut sift_abi::HostRel,
     in_tid: *mut sift_abi::ffi::CItemPointerData,
     in_block: u32
 ) => sift_table_pg_check_conflict);
-pg_call!(current_xid() -> u32 => sift_table_pg_current_xid);
+#[inline]
+pub fn current_xid() -> Result<u32, SiftError> {
+    unsafe { pg_try_call(|| pg_externs::GetCurrentTransactionId()) }
+}
 pg_call!(oldest_xid(in_relation: *mut sift_abi::HostRel) -> u32 => sift_table_pg_oldest_xid);
 pg_call!(start_transaction() => sift_table_pg_start_transaction);
 pg_call!(commit_transaction() => sift_table_pg_commit_transaction);
@@ -153,23 +171,23 @@ pg_call!(register_snapshot(in_snapshot: *mut sift_abi::HostSnap) -> *mut sift_ab
 pg_call!(unregister_snapshot(in_snapshot: *mut sift_abi::HostSnap) => sift_table_pg_unregister_snapshot);
 #[inline]
 pub fn cv_init(in_condition: *mut c_void) -> Result<(), SiftError> {
-    unsafe { sift_table_pg_cv_init(in_condition.cast()) };
+    unsafe { pg_externs::ConditionVariableInit(in_condition.cast()) };
     Ok(())
 }
 #[inline]
 pub fn cv_prepare(in_condition: *mut c_void) -> Result<(), SiftError> {
-    unsafe { sift_table_pg_cv_prepare(in_condition.cast()) };
+    unsafe { pg_externs::ConditionVariablePrepareToSleep(in_condition.cast()) };
     Ok(())
 }
 pg_call!(cv_sleep(in_condition: *mut ConditionVariable, in_number: u32) => sift_table_pg_cv_sleep);
 #[inline]
 pub fn cv_cancel() -> Result<(), SiftError> {
-    unsafe { sift_table_pg_cv_cancel() };
+    unsafe { pg_externs::ConditionVariableCancelSleep() };
     Ok(())
 }
 #[inline]
 pub fn cv_broadcast(in_condition: *mut c_void) -> Result<(), SiftError> {
-    unsafe { sift_table_pg_cv_broadcast(in_condition.cast()) };
+    unsafe { pg_externs::ConditionVariableBroadcast(in_condition.cast()) };
     Ok(())
 }
 pg_call!(alloc_context(in_parent: *mut sift_abi::HostMemCtx, in_bool: bool) -> *mut sift_abi::HostMemCtx => sift_table_pg_alloc_context);

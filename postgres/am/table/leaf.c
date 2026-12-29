@@ -92,7 +92,6 @@ F2_LEAF(void, sift_f2_pg_misc_op, (SiftF2PgIo *io)) {
 		io->cp1 = SIFT_MODULE_VERSION;
 }
 F2_LEAF(bool, sift_f2_pg_xid_nonmvcc_sees, (Snapshot s, TransactionId xid, bool ins)) { return sift_xid_nonmvcc_sees(s, xid, ins); }
-F2_LEAF(uint8, sift_f2_pg_xid_flags, (TransactionId xid)) { return (TransactionIdIsCurrentTransactionId(xid) ? 1u : 0u) | (TransactionIdIsInProgress(xid) ? 2u : 0u) | (TransactionIdDidCommit(xid) ? 4u : 0u); }
 F2_LEAF(void, sift_f2_pg_rel_info, (Relation rel, RelFileLocator *loc, Oid *relid, uint32 *relhash, uint8 *flags)) {
 	if (loc)
 		*loc = rel->rd_locator;

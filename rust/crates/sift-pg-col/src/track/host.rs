@@ -430,9 +430,13 @@ pub unsafe extern "C" fn sift_col_swap_origin(
         })
     }
 }
-unsafe extern "C" {
-    pub fn sift_r3_th_list_free_deep(list: *mut PgList);
-    pub fn sift_r3_th_usleep(usec: i64);
+#[inline]
+pub unsafe fn sift_r3_th_list_free_deep(list: *mut PgList) {
+    unsafe { sift_pg_base::pg::externs::list_free_deep(list.cast()) }
+}
+#[inline]
+pub unsafe fn sift_r3_th_usleep(usec: i64) {
+    unsafe { sift_pg_base::pg::externs::pg_usleep(usec as core::ffi::c_long) }
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_th_drop_trigger(index: *mut HostRel, trig_oid: u32);

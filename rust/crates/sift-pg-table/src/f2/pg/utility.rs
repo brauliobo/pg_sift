@@ -13,7 +13,6 @@ sift_pg_base::pg_status! {
     pub fn sift_table_pg_rebind_policy(in_str: *mut core::ffi::c_char, in_oid: u32, in_oid2: u32);
     pub fn sift_table_pg_config_scan(in_relation: *mut sift_abi::HostRel, in_oid: u32, in_bool: bool, out_value: *mut *mut SysScanDescData);
     pub fn sift_table_pg_config_next(in_relation: *mut sift_abi::HostRel, sysscandesc: *mut SysScanDescData, out_tuple: *mut *mut HeapTupleData, out_name: *mut *mut core::ffi::c_char, out_value: *mut *mut core::ffi::c_char);
-    pub fn sift_table_pg_end_scan(sysscandesc: *mut SysScanDescData);
     pub fn sift_table_pg_delete_tuple(in_relation: *mut sift_abi::HostRel, in_tuple: *mut HeapTupleData);
     pub fn sift_table_pg_insert_option(in_relation: *mut sift_abi::HostRel, in_str: *mut core::ffi::c_char, in_str2: *mut core::ffi::c_char, in_oid: u32);
     pub fn sift_table_pg_slot_attrs(in_slot: *mut sift_abi::HostSlot, out_natts: *mut i32, out_values: *mut *mut u64, out_nulls: *mut *mut bool, out_desc: *mut *mut sift_abi::PgTupleDesc);
@@ -66,7 +65,12 @@ pg_call!(config_next(
     name: *mut core::ffi::c_char,
     value: *mut core::ffi::c_char
 } => sift_table_pg_config_next);
-pg_call!(end_scan(sysscandesc: *mut SysScanDescData) => sift_table_pg_end_scan);
+#[inline]
+pub fn end_scan(sysscandesc: *mut SysScanDescData) -> Result<(), SiftError> {
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::systable_endscan(sysscandesc))
+    }
+}
 pg_call!(delete_tuple(in_relation: *mut sift_abi::HostRel, in_tuple: *mut HeapTupleData) => sift_table_pg_delete_tuple);
 pg_call!(insert_option(
     in_relation: *mut sift_abi::HostRel,

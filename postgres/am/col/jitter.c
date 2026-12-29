@@ -354,7 +354,6 @@ SiftStatus sift_pg_f1_source_bind(void *ptr, void *ptr2, SiftErrBuf *err) {
 	done: );
 }
 SiftStatus sift_pg_f1_col_nan_numeric(bool is_nan, int64 scale, int64 num, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) (is_nan ? sift_col_nan_numeric() : sift_col_key_numeric((int) scale, num))); }
-SiftStatus sift_pg_f1_cstring_to_text_with_len(void *ptr, uint64 len, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) PointerGetDatum(cstring_to_text_with_len(ptr, (int) len))); }
 SiftStatus sift_pg_f1_srcfold_range(bool flag, void *quals, int64 set, int64 idx, void *bound, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, *out_result = (uint64) (int64) (flag ? sift_srcfold_range(quals, (int) set, (int) idx, bound)
 													 : sift_srcfold_bounds(quals, bound)));
@@ -419,7 +418,6 @@ SiftStatus sift_pg_f1_reader_filter_types(void *ptr, void *src, void *unit, int6
 	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
 	rd->filter_types(src, unit, (int) leaf, (uint32) types, bits, known));
 }
-SiftStatus sift_pg_f1_equal(void *path, void *lpath, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = equal(list_copy_head(path, list_length(path) - 1), lpath)); }
 SiftStatus sift_pg_f1_datum_get_jsonb_p(uint64 doc, void *path, void *cx, void *pay, void *plen, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, Jsonb	   *jb = DatumGetJsonbP((Datum) doc);
 	*out_result = sift_agg_json_payload_member((const char *) jb, VARSIZE(jb), path, cx, pay, plen));
@@ -528,7 +526,6 @@ SiftStatus sift_pg_f1_agg_star_attr_pushes(void *star, void *att, void *push, ui
 SiftStatus sift_pg_f1_expr_type_info(void *ptr, uint64 *out_value, int64 *out_num, SiftErrBuf *err) { CF_TRY(err, *out_value = getBaseType(exprType(ptr)), *out_num = exprTypmod(ptr)); }
 SiftStatus sift_pg_f1_get_base_type(uint64 typid, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = getBaseType((Oid) typid)); }
 SiftStatus sift_pg_f1_get_typtype(uint64 typid, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) (unsigned char) get_typtype((Oid) typid)); }
-SiftStatus sift_pg_f1_get_typlenbyval(uint64 typid, void *typlen, void *typbyval, SiftErrBuf *err) { CF_TRY(err, get_typlenbyval((Oid) typid, typlen, typbyval)); }
 SiftStatus sift_pg_f1_get_attname(uint64 relid, int64 attno, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) get_attname((Oid) relid, (AttrNumber) attno, false)); }
 SiftStatus sift_pg_f1_default_btree_opclass(uint64 typid, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, Oid			opc = OidIsValid((Oid) typid) ? sift_default_btree_opclass((Oid) typid) : InvalidOid;
@@ -725,7 +722,6 @@ SiftStatus sift_pg_f1_memory_context_alloc_aligned(void *ptr, void *ptr2, void *
 						   src->scan = AllocSetContextCreate(ptr, "sift_col scan", ALLOCSET_START_SMALL_SIZES),
 						   (uint64) (uintptr_t) src)));
 }
-SiftStatus sift_pg_f1_predicate_lock_relation(void *heap, void *snapshot, SiftErrBuf *err) { CF_TRY(err, PredicateLockRelation(heap, snapshot)); }
 SiftStatus sift_pg_f1_lane_layout_error(bool flag, void *src, uint64 value, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, if (flag)
 	sift_lane_layout_error(src, "column definitions");

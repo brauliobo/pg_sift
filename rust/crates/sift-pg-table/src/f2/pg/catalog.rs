@@ -1,16 +1,62 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use crate::f2::ops_vtable::SiftTableFormatOps;
 use sift_abi::handles::{AlterTableStmt, DefElem, RangeVar, SiftCheck};
+use sift_pg_base::pg::{externs as pg_externs, pg_try_call, server as pg_server};
+
+#[inline]
+pub fn rel_namespace(in_oid: u32) -> Result<u32, SiftError> {
+    unsafe { pg_try_call(|| pg_externs::get_rel_namespace(in_oid)) }
+}
+
+#[inline]
+pub fn rel_kind(in_oid: u32) -> Result<u8, SiftError> {
+    unsafe { pg_try_call(|| pg_externs::get_rel_relkind(in_oid) as u8) }
+}
+
+#[inline]
+pub fn rel_am(in_oid: u32) -> Result<u32, SiftError> {
+    unsafe { pg_try_call(|| pg_server::get_rel_relam(in_oid)) }
+}
+
+#[inline]
+pub fn try_index_relation(in_oid: u32) -> Result<u32, SiftError> {
+    unsafe { pg_try_call(|| pg_externs::IndexGetRelation(in_oid, true)) }
+}
+
+#[inline]
+pub fn index_relation(in_oid: u32) -> Result<u32, SiftError> {
+    unsafe { pg_try_call(|| pg_externs::IndexGetRelation(in_oid, false)) }
+}
+
+#[inline]
+pub fn attnum(in_str: *mut core::ffi::c_char, in_oid: u32) -> Result<i16, SiftError> {
+    unsafe { pg_try_call(|| pg_externs::get_attnum(in_oid, in_str)) }
+}
+
+#[inline]
+pub fn open_relation(in_oid: u32, in_mode: i32) -> Result<*mut sift_abi::HostRel, SiftError> {
+    unsafe { pg_try_call(|| pg_server::relation_open(in_oid, in_mode)) }
+}
+
+#[inline]
+pub fn open_table(in_oid: u32, in_mode: i32) -> Result<*mut sift_abi::HostRel, SiftError> {
+    unsafe { pg_try_call(|| pg_server::table_open(in_oid, in_mode)) }
+}
+
+#[inline]
+pub fn open_index(in_oid: u32, in_mode: i32) -> Result<*mut sift_abi::HostRel, SiftError> {
+    unsafe { pg_try_call(|| pg_server::index_open(in_oid, in_mode)) }
+}
+
+#[inline]
+pub fn try_open_index(in_oid: u32, in_mode: i32) -> Result<*mut sift_abi::HostRel, SiftError> {
+    unsafe { pg_try_call(|| pg_server::try_index_open(in_oid, in_mode)) }
+}
 sift_pg_base::pg_extern! {
     pub fn sift_table_pg_event_trigger(in_fc: *mut sift_abi::HostCallInfo, out_ok: *mut bool, out_tree: *mut *mut sift_abi::PgNode, out_event: *mut *mut core::ffi::c_char);
     pub fn sift_table_pg_option_flags(in_ops: *mut SiftTableFormatOps, out_value: *mut u32);
 }
 sift_pg_base::pg_status! {
-    pub fn sift_table_pg_rel_namespace(in_oid: u32, out_value: *mut u32);
-    pub fn sift_table_pg_rel_kind(in_oid: u32, out_value: *mut u8);
-    pub fn sift_table_pg_rel_am(in_oid: u32, out_value: *mut u32);
-    pub fn sift_table_pg_try_index_relation(in_oid: u32, out_value: *mut u32);
-    pub fn sift_table_pg_index_relation(in_oid: u32, out_value: *mut u32);
     pub fn sift_table_pg_has_subclass(in_oid: u32, out_value: *mut bool);
     pub fn sift_table_pg_is_sift_table(in_oid: u32, out_value: *mut bool);
     pub fn sift_table_pg_table_am(in_oid: u32, out_value: *mut u32);
@@ -22,7 +68,6 @@ sift_pg_base::pg_status! {
     pub fn sift_table_pg_col_am(out_value: *mut u32);
     pub fn sift_table_pg_scope_am(out_value: *mut u32);
     pub fn sift_table_pg_owner_check(in_oid: u32, in_oid2: u32, in_oid2b: u32, out_value: *mut bool);
-    pub fn sift_table_pg_attnum(in_str: *mut core::ffi::c_char, in_oid: u32, out_value: *mut i16);
     pub fn sift_table_pg_index_list(in_relation: *mut sift_abi::HostRel, out_value: *mut *mut sift_abi::PgList);
     pub fn sift_table_pg_require_relation(in_oid: u32, out_value: *mut u32);
     pub fn sift_table_pg_meta_status(in_relation: *mut sift_abi::HostRel, out_value: *mut i32);
@@ -43,11 +88,7 @@ sift_pg_base::pg_status! {
     pub fn sift_table_pg_make_range(in_list: *mut sift_abi::PgList, out_value: *mut *mut RangeVar);
     pub fn sift_table_pg_qualified_name(in_str: *mut core::ffi::c_char, node: *mut sift_abi::PgNode, out_value: *mut *mut sift_abi::PgList);
     pub fn sift_table_pg_open_verifiable(in_oid: u32, out_value: *mut *mut sift_abi::HostRel);
-    pub fn sift_table_pg_open_relation(in_oid: u32, in_mode: i32, out_value: *mut *mut sift_abi::HostRel);
-    pub fn sift_table_pg_open_table(in_oid: u32, in_mode: i32, out_value: *mut *mut sift_abi::HostRel);
-    pub fn sift_table_pg_open_index(in_oid: u32, in_mode: i32, out_value: *mut *mut sift_abi::HostRel);
     pub fn sift_table_pg_try_open_table(in_oid: u32, in_mode: i32, out_value: *mut *mut sift_abi::HostRel);
-    pub fn sift_table_pg_try_open_index(in_oid: u32, in_mode: i32, out_value: *mut *mut sift_abi::HostRel);
     #[link_name = "sift_pg_relation_close"]
     pub fn sift_table_pg_close_relation(in_relation: *mut sift_abi::HostRel, in_mode: i32);
     #[link_name = "sift_pg_table_close"]
@@ -89,11 +130,6 @@ sift_pg_base::pg_status! {
     pub fn sift_table_pg_acl_error(in_str: *mut core::ffi::c_char, in_oid: u32, in_kind: i8, aclresult: i32);
     pub fn sift_table_pg_invalidate_class(in_oid: u32);
 }
-pg_call!(rel_namespace(in_oid: u32) -> u32 => sift_table_pg_rel_namespace);
-pg_call!(rel_kind(in_oid: u32) -> u8 => sift_table_pg_rel_kind);
-pg_call!(rel_am(in_oid: u32) -> u32 => sift_table_pg_rel_am);
-pg_call!(try_index_relation(in_oid: u32) -> u32 => sift_table_pg_try_index_relation);
-pg_call!(index_relation(in_oid: u32) -> u32 => sift_table_pg_index_relation);
 pg_call!(has_subclass(in_oid: u32) -> bool => sift_table_pg_has_subclass);
 pg_call!(is_sift_table(in_oid: u32) -> bool => sift_table_pg_is_sift_table);
 pg_call!(table_am(in_oid: u32) -> u32 => sift_table_pg_table_am);
@@ -105,7 +141,6 @@ pg_call!(relation_exists(in_oid: u32) -> bool => sift_table_pg_relation_exists);
 pg_call!(col_am() -> u32 => sift_table_pg_col_am);
 pg_call!(scope_am() -> u32 => sift_table_pg_scope_am);
 pg_call!(owner_check(in_oid: u32, in_oid2: u32, in_oid2b: u32) -> bool => sift_table_pg_owner_check);
-pg_call!(attnum(in_str: *mut core::ffi::c_char, in_oid: u32) -> i16 => sift_table_pg_attnum);
 pg_call!(index_list(in_relation: *mut sift_abi::HostRel) -> *mut sift_abi::PgList => sift_table_pg_index_list);
 pg_call!(require_relation(in_oid: u32) -> u32 => sift_table_pg_require_relation);
 pg_call!(meta_status(in_relation: *mut sift_abi::HostRel) -> i32 => sift_table_pg_meta_status);
@@ -130,11 +165,7 @@ pg_call!(qualified_name(
     node: *mut sift_abi::PgNode
 ) -> *mut sift_abi::PgList => sift_table_pg_qualified_name);
 pg_call!(open_verifiable(in_oid: u32) -> *mut sift_abi::HostRel => sift_table_pg_open_verifiable);
-pg_call!(open_relation(in_oid: u32, in_mode: i32) -> *mut sift_abi::HostRel => sift_table_pg_open_relation);
-pg_call!(open_table(in_oid: u32, in_mode: i32) -> *mut sift_abi::HostRel => sift_table_pg_open_table);
-pg_call!(open_index(in_oid: u32, in_mode: i32) -> *mut sift_abi::HostRel => sift_table_pg_open_index);
 pg_call!(try_open_table(in_oid: u32, in_mode: i32) -> *mut sift_abi::HostRel => sift_table_pg_try_open_table);
-pg_call!(try_open_index(in_oid: u32, in_mode: i32) -> *mut sift_abi::HostRel => sift_table_pg_try_open_index);
 pg_call!(close_relation(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_table_pg_close_relation);
 pg_call!(close_table(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_table_pg_close_table);
 pg_call!(close_index(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_table_pg_close_index);

@@ -338,7 +338,6 @@ SiftStatus sift_pg_f1_heap_scan_end(void *slot, void *scan, SiftErrBuf *err) {
 }
 SiftStatus sift_pg_f1_slot_new(void *heap, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) MakeSingleTupleTableSlot(RelationGetDescr((Relation) heap), &TTSOpsHeapTuple)); }
 SiftStatus sift_pg_f1_slot_store(void *sample, uint64 idx, void *slot, SiftErrBuf *err) { CF_TRY(err, ExecStoreHeapTuple(((const SiftColSample *) sample)->rows[idx].tuple, slot, false)); }
-SiftStatus sift_pg_f1_slot_drop(void *slot, SiftErrBuf *err) { CF_TRY(err, ExecDropSingleTupleTableSlot(slot)); }
 void sift_pg_f1_batch_rows(void *sample, uint64 *out_result) { *out_result = ((const SiftColSample *) sample)->nrows; }
 SiftStatus sift_pg_f1_slot_value(void *slot, int64 hatt, void *heap, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, bool		isnull;
@@ -523,7 +522,6 @@ SiftStatus sift_pg_f1_snapshot_slot_create(void *rel, uint64 *out_result, void *
 	CF_TRY(err, *out_rel = rel;
 	*out_result = (*out_rel = table_slot_create(*out_rel, NULL), (uint64) (uintptr_t) RegisterSnapshot(GetTransactionSnapshot())));
 }
-SiftStatus sift_pg_f1_snapshot_slot_drop(void *slot, void *tmp_snap, SiftErrBuf *err) { CF_TRY(err, ExecDropSingleTupleTableSlot(slot), UnregisterSnapshot(tmp_snap)); }
 SiftStatus sift_pg_f1_register_transaction_snapshot(void **out_result, bool *out_flag, SiftErrBuf *err) {
 	CF_TRY(err, *out_result = (*out_flag = IsInParallelMode(),
 							   (*out_flag ? GetActiveSnapshot() : RegisterSnapshot(GetTransactionSnapshot()))));
@@ -626,8 +624,6 @@ SiftStatus sift_pg_f1_scope_journal(void *ptr, int64 scope, uint64 value, uint64
 			}
 		});
 }
-SiftStatus sift_pg_f1_table_open(uint64 relid, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) table_open((Oid) relid, AccessShareLock)); }
-SiftStatus sift_pg_f1_index_open(uint64 pred_index, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) index_open((Oid) pred_index, AccessShareLock)); }
 SiftStatus sift_pg_f1_scope_limit_error(uint64 max_entries, void *ptr, SiftErrBuf *err) {
 	CF_TRY(err, ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the rows of a batch expand to more than %u scope entries", (uint32) max_entries), errdetail("Each row has an entry for every scope key of its member."), errhint("Declare the scope with fewer keys for each member, or build the index on partitions of the table.")));
 	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift_col index \"%s\" has a scope, which sift.col_format_minor %d cannot write", RelationGetRelationName((Relation) ptr), sift_col_format_minor), errdetail("A scope needs the units cut by key, written at sift.col_format_minor %d or more, and a release before 5.0 cannot read it.", SIFT_COL_FORMAT_PRESENCE), errhint("Build it at the normal setting, or build the index without the scope, which an older library reads."))));
@@ -871,7 +867,6 @@ SiftStatus sift_pg_f1_relation_get(uint64 hrel, int64 hatt, uint64 *out_result, 
 	*out_result = 0;
 	done: );
 }
-SiftStatus sift_pg_f1_relation_close(void *rel, SiftErrBuf *err) { CF_TRY(err, RelationClose(rel)); }
 SiftStatus sift_pg_f1_read_buffer(void *ptr, uint64 value, uint64 blk, int64 att, bool wide, bool two, uint64 *out_result, int64 *out_num, SiftErrBuf *err) {
 	CF_TRY(err, Relation	rel = ptr;
 	OffsetNumber off = (OffsetNumber) value;

@@ -42,7 +42,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_sc_set_option(index: *mut HostRel, text: *const c_char);
     pub(super) fn sift_sc_parent(rel: *mut HostRel, edge: *mut HostRel, out: *mut u32);
     pub(super) fn sift_sc_index_ref(index: *mut HostRel, out: *mut *const c_char);
-    pub(super) fn sift_sc_index_heap(index: u32, missing_ok: bool, heap: *mut u32);
     pub(super) fn sift_sc_names(cols: *mut sift_abi::PgList, names: *mut *mut *const c_char, n: *mut i32);
     pub(super) fn sift_sc_am(am: *mut u32);
     pub(super) fn sift_sc_memo_begin(ring: i32, generation: *mut u64);
@@ -69,4 +68,17 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_sc_validate_finish(xmin: u32, journals: *const u32, count: i32);
     pub(super) fn sift_sc_implied(index: *mut HostRel, pred: *mut sift_abi::PgList, implied: *mut bool);
     pub(super) fn sift_sc_tagatt(index: *mut HostRel, att: *mut i16);
+}
+#[inline]
+pub(super) unsafe fn sift_sc_index_heap(
+    index: u32,
+    missing_ok: bool,
+    heap: *mut u32,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        crate::pg_prim::pg_try_eb(eb, || {
+            *heap = sift_pg_base::pg::externs::IndexGetRelation(index, missing_ok);
+        })
+    }
 }

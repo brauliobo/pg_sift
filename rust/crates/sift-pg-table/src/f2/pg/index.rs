@@ -1,8 +1,5 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use sift_abi::handles::{Expr, HeapTupleData, MinimalTupleData, TableScanDescData, Var};
-sift_pg_base::pg_extern! {
-    pub fn sift_table_pg_chunk_context(in_arg: *mut c_void, out_value: *mut *mut sift_abi::HostMemCtx);
-}
 sift_pg_base::pg_status! {
     #[link_name = "sift_pg_exec_drop_slot"]
     pub fn sift_table_pg_drop_slot(in_slot: *mut sift_abi::HostSlot);
@@ -17,7 +14,6 @@ sift_pg_base::pg_status! {
     pub fn sift_table_pg_virtual_minimal(in_slot: *mut sift_abi::HostSlot, in_number: u32, out_value: *mut *mut MinimalTupleData);
     pub fn sift_table_pg_virtual_clear(in_slot: *mut sift_abi::HostSlot);
     pub fn sift_table_pg_relation_get(in_oid: u32, out_value: *mut *mut sift_abi::HostRel);
-    pub fn sift_table_pg_relation_release(in_relation: *mut sift_abi::HostRel);
     pub fn sift_table_pg_column_expr(in_relation: *mut sift_abi::HostRel, in_number: i32, out_variable: *mut *mut Var, out_expression: *mut *mut Expr);
     pub fn sift_table_pg_wide_type(in_oid: u32, out_value: *mut bool);
     pub fn sift_table_pg_numeric_key(in_datum: usize, in_number: i32, out_value: *mut i64);
@@ -52,12 +48,15 @@ pg_call!(virtual_minimal(
 ) -> *mut MinimalTupleData => sift_table_pg_virtual_minimal);
 pg_call!(virtual_clear(in_slot: *mut sift_abi::HostSlot) => sift_table_pg_virtual_clear);
 pg_call!(relation_get(in_oid: u32) -> *mut sift_abi::HostRel => sift_table_pg_relation_get);
-pg_call!(relation_release(in_relation: *mut sift_abi::HostRel) => sift_table_pg_relation_release);
+#[inline]
+pub fn relation_release(in_relation: *mut sift_abi::HostRel) -> Result<(), SiftError> {
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::RelationClose(in_relation))
+    }
+}
 #[inline]
 pub fn chunk_context(in_arg: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut output: *mut c_void = core::ptr::null_mut();
-    unsafe { sift_table_pg_chunk_context(in_arg, (&raw mut output).cast()) };
-    Ok(output)
+    Ok(unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(in_arg.cast()).cast() })
 }
 pg_call!(column_expr(
     in_relation: *mut sift_abi::HostRel,

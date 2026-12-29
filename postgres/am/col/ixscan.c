@@ -238,7 +238,6 @@ SiftStatus sift_r3_lock_child_relid_try(void *stmt, int mode, uint32 *out_oid, S
 	CF_TRY(err, (*out_oid = RangeVarGetRelidExtended(((IndexStmt *) stmt)->relation, (LOCKMODE) mode,
 													 RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL)));
 }
-SiftStatus sift_cm_close_relation(void *oc, SiftErrBuf *eb) { CF_TRY(eb, RelationClose(oc)); }
 SiftStatus sift_cm_compare_key(void *func, void *arg, int64 attno, void *key, int64 len, int64 *result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, (*result_out =
 					((int (*)(const void *, int, const char *, int)) func)(arg, (int) attno, key, (int) len)));
@@ -304,7 +303,6 @@ SiftStatus sift_cm_has_predicate(void *p0, bool *result_out, SiftErrBuf *eb) { C
 SiftStatus sift_cm_index_column(void *idx, int64 *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = sift_conn_index_column(idx, (AttrNumber) *result_out))); }
 SiftStatus sift_r3_conn_jrnl_inserted_rows_try(void *heap, void *index, void *from, uint64 *out_rows, SiftErrBuf *err) { CF_TRY(err, (*out_rows = J_OF(index)->inserted_rows(heap, index, from))); }
 SiftStatus sift_cm_invalidate(void *p0, SiftErrBuf *eb) { CF_TRY(eb, CacheInvalidateRelcache(p0)); }
-SiftStatus sift_cm_is_table(void *rel, bool *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = sift_tbl_is_table(rel))); }
 SiftStatus sift_r3_conn_journal_alter_try(void *heap, void *index, SiftErrBuf *err) { CF_TRY(err, J_OF(index)->alter(heap, index)); }
 SiftStatus sift_cm_journal_changed(void *p1, void *heap, void *stamp, void *snap, uint64 cap, bool heap_rows, void *out_keys, int64 *result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, (*result_out = (int) J_OF(p1)->changed(heap, p1, stamp, snap, (uint32) cap, heap_rows, out_keys)));

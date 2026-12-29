@@ -70,8 +70,6 @@ SiftStatus sift_r3_lock_is_plain_heap_try(uint32 oid, bool *out_plain, SiftErrBu
 }
 SiftStatus sift_cm_refuse_alter(void *p0, void *p1, SiftErrBuf *eb) { CF_TRY(eb, sift_lane_alter_refuse(p0, p1)); }
 bool sift_cm_reindexing(void *p0) { return ReindexIsProcessingIndex(RelationGetRelid((Relation) p0)); }
-SiftStatus sift_cm_relation_am(uint64 oid, uint64 *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = get_rel_relam((Oid) oid))); }
-SiftStatus sift_r3_lock_rel_name_try(uint32 oid, void **out, SiftErrBuf *err) { CF_TRY(err, (*out = get_rel_name((Oid) oid))); }
 SiftStatus sift_cm_relation_oid(uint64 hoid, void *schema, void *name, int64 lockmode, bool missing_ok, uint64 *result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, (*result_out = sift_conn_relation_oid((Oid) hoid, schema, name, (LOCKMODE) lockmode, missing_ok)));
 }
@@ -126,10 +124,8 @@ SiftStatus sift_cm_storage_info(void *p0, bool *out_b0, bool *out_b1, bool *out_
 												(*out_b2 = RELKIND_HAS_STORAGE(rel->rd_rel->relkind)),
 												(*out_p1 = *out_b1 ? (void *) sift_api_am_name(am) : NULL));
 }
-SiftStatus sift_cm_text_length(void *p0, int64 i1, int64 *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = pg_mbstrlen_with_len(p0, (int) i1))); }
 SiftStatus sift_cm_try_lock(void *parent, int64 SHARE_LOCK, bool *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = ConditionalLockRelation(parent, (LOCKMODE) SHARE_LOCK))); }
 SiftStatus sift_r3_lock_conditional_oid_try(uint32 oid, int mode, bool *out_ok, SiftErrBuf *err) { CF_TRY(err, (*out_ok = ConditionalLockRelationOid((Oid) oid, (LOCKMODE) mode))); }
-SiftStatus sift_cm_try_open(uint64 relid, int64 lockmode, void **result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = try_relation_open((Oid) relid, (LOCKMODE) lockmode))); }
 SiftStatus sift_r3_pred_tz_to_date_try(size_t d, int32 *out_day, bool *out_valid_neighbors, SiftErrBuf *err) {
 	CF_TRY(err, DateADT day = DatumGetDateADT(DirectFunctionCall1(timestamptz_date, (Datum) d));
 		   ((*out_day = day), (*out_valid_neighbors = IS_VALID_DATE(day - 1) && IS_VALID_DATE(day + 1))));
@@ -138,15 +134,12 @@ SiftStatus sift_cm_unchanged(void *p1, void *heap, void *stamp, void *snap, bool
 	CF_TRY(eb, ((*out_b1 = J_OF(p1)->unchanged != NULL),
 				(*out_b0 = *out_b1 && J_OF(p1)->unchanged(heap, p1, stamp, snap))));
 }
-SiftStatus sift_r3_lock_unlock_oid_try(uint32 oid, int mode, SiftErrBuf *err) { CF_TRY(err, UnlockRelationOid((Oid) oid, (LOCKMODE) mode)); }
 SiftStatus sift_r3_lock_wait_for_lockers_try(uint32 relid, int mode, SiftErrBuf *err) {
 	CF_TRY(err, LOCKTAG tag;
 	SET_LOCKTAG_RELATION(tag, MyDatabaseId, (Oid) relid);
 		   WaitForLockers(tag, (LOCKMODE) mode, false));
 }
 bool sift_r3_th_is_binary_upgrade(void) { return IsBinaryUpgrade; }
-void sift_r3_th_list_free_deep(void *list) { list_free_deep(list); }
-void sift_r3_th_usleep(int64 usec) { pg_usleep(usec); }
 SiftStatus sift_cm_reindex_heap(uint64 copy, uint64 u1, uint64 *result_out, SiftErrBuf *eb) {
 	CF_TRY(
 		eb, if (ActivePortal && ActivePortal->commandTag == CMDTAG_REINDEX) {

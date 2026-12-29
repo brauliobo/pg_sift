@@ -20,6 +20,7 @@ pub mod write_buffer_exports;
 pub mod write_buffer_hooks;
 pub use rollup_callbacks as leaf_b3;
 pub(crate) mod pg;
+pub(crate) mod pg_direct;
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f1_leaf: sift_pg_base::FnTable<30> = sift_pg_base::FnTable([
     reader_exports::sift_col_begin as *const (),

@@ -679,7 +679,6 @@ SiftStatus sift_table_pg_config_next(Relation in_relation, SysScanDesc sysscande
 			*out_value = TextDatumGetCString(heap_getattr(tup, 3, d, &nl));
 		}
 	); }
-SiftStatus sift_table_pg_end_scan(SysScanDesc sysscandesc, SiftErrBuf *err) { SIFT_LEAF_TRY(systable_endscan(sysscandesc)); }
 SiftStatus sift_table_pg_delete_tuple(Relation in_relation, HeapTuple in_tuple, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_cat_delete(in_relation, &(in_tuple)->t_self)); }
 SiftStatus sift_table_pg_insert_option(Relation in_relation, const char *in_str, const char *in_str2, Oid in_oid, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Datum v[3] = {ObjectIdGetDatum(in_oid), CStringGetTextDatum(in_str), CStringGetTextDatum(in_str2)};

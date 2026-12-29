@@ -533,7 +533,6 @@ SiftStatus sift_r3_arr_iter_next(void *it, uint32 elem_oid, void *out, bool *has
 									   .str_free_ptr = t && (Pointer) t != DatumGetPointer(d) ? (void *) t : NULL};
 	});
 }
-SiftStatus sift_r3_check_stack_depth(SiftErrBuf *err) { CF_TRY(err, if (unlikely(stack_is_too_deep())) check_stack_depth()); }
 SiftStatus sift_r3_int8_out(int64 v, void **out, SiftErrBuf *err) { CF_TRY(err, ((*out = DatumGetCString(DirectFunctionCall1(int8out, Int64GetDatum(v)))))); }
 SiftStatus sift_cm_jb_get_key(void *cont, void *key, int64 len, void *jbv_buf, void *p3, bool *result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, ((*result_out = getKeyJsonValueFromContainer((JsonbContainer *) cont, key, len, jbv_buf) != NULL),

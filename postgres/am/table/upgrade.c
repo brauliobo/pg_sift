@@ -516,7 +516,6 @@ F2_LEAF(int, sift_f2_pg_tranche, (int tr, const char *name)) {
 	sift_tranche_register(tr, name);
 	return tr;
 }
-F2_LEAF(void, sift_f2_pg_lw_init, (void *lock, int tr)) { LWLockInitialize((LWLock *) lock, tr); }
 F2_LEAF(void, sift_tbl_f2_pg_log, (int elevel, const char *msg)) { ereport(elevel, (errmsg("%s", msg))); }
 static void spill_exit_cb(int c pg_attribute_unused(), Datum a pg_attribute_unused()) { sift_rowlock_spill_reset(); }
 static void esc_shmem_request(void) {

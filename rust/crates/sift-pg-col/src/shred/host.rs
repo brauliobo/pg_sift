@@ -579,8 +579,11 @@ pub unsafe fn sift_r3_numeric_scale(
     }
     st
 }
+#[inline]
+pub unsafe fn sift_r3_check_stack_depth(err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::pg_prim::pg_try_eb(err, || sift_pg_base::pg::externs::check_stack_depth()) }
+}
 sift_pg_base::pg_status! {
-    pub fn sift_r3_check_stack_depth();
     pub fn sift_r3_numeric_float8(num: *const NumericData, out: *mut f64);
     pub fn sift_r3_numeric_out(num: *const NumericData, out: *mut *mut c_char);
 }

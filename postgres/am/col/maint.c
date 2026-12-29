@@ -413,9 +413,6 @@ SiftStatus sift_pg_f1_worker_transaction(uint64 indexoid, void *ptr, void *name,
 	return status;
 }
 SiftStatus sift_pg_f1_try_open_index(uint64 oid, int64 lockmode, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_try_open_index((Oid) oid, (LOCKMODE) lockmode)); }
-SiftStatus sift_pg_f1_try_index_open(uint64 indexoid, int64 num, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) try_index_open((Oid) indexoid, (LOCKMODE) num)); }
-SiftStatus sift_pg_f1_try_relation_open(uint64 oindex, int64 num, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) try_relation_open((Oid) oindex, (LOCKMODE) num)); }
-SiftStatus sift_pg_f1_index_get_relation(uint64 indexoid, bool flag, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = IndexGetRelation((Oid) indexoid, flag)); }
 SiftStatus sift_pg_f1_col_open_heap_briefly(void *ptr, int64 lockmode, void *what, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_col_open_heap_briefly(ptr, (LOCKMODE) lockmode, what)); }
 SiftStatus sift_pg_f1_wt_publish(void *ptr, void *fresh, void *wt, void *rel_p, int64 nrel, SiftErrBuf *err) {
 	CF_TRY(err, SiftMaintSwitch swd = {.old = ptr, .nold = 1, .neu = fresh};
@@ -504,7 +501,6 @@ SiftStatus sift_pg_f1_colp_merge(void *ptr, void *ptr2, int64 num, int64 num2, i
 void sift_pg_f1_cseg_dir_units(void *plain, uint64 *out_result) { *out_result = sift_cseg_dir_units(plain); }
 SiftStatus sift_pg_f1_cseg_mirror_for(void *seg, int64 nlist, void **out_result, uint64 *out_value, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_cseg_mirror_for(seg, (int) nlist, (uint32 *) out_value)); }
 SiftStatus sift_pg_f1_maint_segment_cx(void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) maint_segment_cx()); }
-SiftStatus sift_pg_f1_memory_context_strdup(void *cx, void *qc, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) MemoryContextStrdup(cx, qc)); }
 SiftStatus sift_pg_f1_buffer_get_block_number(int64 num, uint64 value, uint64 value2, void *ptr, uint64 *out_result, int64 *out_num, SiftErrBuf *err) {
 	CF_TRY(err, *out_num = num;
 	Buffer		buf = (Buffer) *out_num;
@@ -521,7 +517,6 @@ SiftStatus sift_pg_f1_buffer_get_block_number(int64 num, uint64 value, uint64 va
 	LockBuffer(buf, BUFFER_LOCK_UNLOCK);
 	*out_result = (*out_num = buf, dead));
 }
-SiftStatus sift_pg_f1_maint_release_buffer(int64 vmbuf, SiftErrBuf *err) { CF_TRY(err, if (BufferIsValid((Buffer) vmbuf)) ReleaseBuffer((Buffer) vmbuf)); }
 SiftStatus sift_pg_f1_run_in_subxact(void *ptr, void *heap, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, R3RootsCtx	ctx = {ptr, heap, true};
 	ErrorData  *e = sift_run_in_subxact(r3_str_root_cb, &ctx, NULL, NULL, 0);
@@ -701,7 +696,6 @@ SiftStatus sift_pg_f1_track_info(void *ptr, void *heap, uint64 *out_result, Sift
 }
 SiftStatus sift_pg_f1_col_ric_origin(void *ptr, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) sift_col_ric_origin(ptr)); }
 SiftStatus sift_pg_f1_quote_literal_cstr(void *ptr, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) quote_literal_cstr(sift_col_options_row_key(ptr))); }
-SiftStatus sift_pg_f1_list_free_deep(void *trigs, SiftErrBuf *err) { CF_TRY(err, list_free_deep(trigs)); }
 SiftStatus sift_pg_f1_col_track_made_before(void *snap, bool own, uint64 indexoid, uint64 base_xid, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, *out_result = ((Snapshot) snap)->snapshot_type == SNAPSHOT_MVCC &&
 							  (own ? sift_col_track_made_before((Oid) indexoid, snap)

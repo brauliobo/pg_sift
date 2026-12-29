@@ -743,9 +743,7 @@ SiftStatus sift_pg_f1_key_to_tid(uint64 key, void *fn_ptr, void *arg, uint64 *ou
 	*out_result = (sift_key_to_tid(key, &tid), ((SiftCsegDead) fn_ptr)(&tid, arg)));
 }
 SiftStatus sift_pg_f1_call_found_cb(void *fn_ptr, uint64 value, void *rows, void *at, uint64 nl, void *arg, SiftErrBuf *err) { CF_TRY(err, ((SiftCsegFoundFn) fn_ptr)((uint32) value, rows, at, (uint32) nl, arg)); }
-void sift_pg_f1_attname(void *ptr, int64 attno, void **out_result) { *out_result = (void *) NameStr(TupleDescAttr(RelationGetDescr((Relation) ptr), (int) attno - 1)->attname); }
 void sift_pg_f1_attno(void *ptr, void *ptr2, uint64 *out_result) { *out_result = (uint64) (int64) (((const SiftColDef *) ptr)->path[0] != '\0' ? 0 : ((Relation) ptr2)->rd_index->indkey.values[((const SiftColDef *) ptr)->attno - 1]); }
-void sift_pg_f1_atttypid(void *ptr, int64 attno, uint64 *out_result) { *out_result = TupleDescAttr(RelationGetDescr((Relation) ptr), (int) attno - 1)->atttypid; }
 void sift_pg_f1_index_options(void *ptr, uint64 *out_result, bool *out_flag, bool *out_flag2, bool *out_flag3, bool *out_flag4, int64 *out_num) {
 	Relation	idx = ptr;
 	*out_flag = sift_col_options_key_order_auto(idx), *out_flag2 = sift_col_options_key_cut_auto(idx);
@@ -767,7 +765,6 @@ void sift_pg_f1_scope_time_leaf(void *ptr, int64 scope, uint64 *out_result, int6
 				   (uint64) (int64) sift_scope_time_leaf(((const SiftColRel *) ptr)->schema->cols,
 														 ((const SiftColRel *) ptr)->schema->ncols));
 }
-void sift_pg_f1_xmin(void *snap, uint64 *out_result) { *out_result = ((Snapshot) snap)->xmin; }
 void sift_pg_f1_meta_floor_get(void *ptr, void *meta, int64 scope, void **out_result) {
 	*out_result = (void *) memcpy(ptr, &((const SiftMetaPageData *) meta)->scope_floor[scope * SIFT_SCOPE_JOURNALS],
 								  SIFT_SCOPE_JOURNALS * sizeof(SiftConnStamp));
@@ -788,4 +785,3 @@ void sift_pg_f1_unit(void *ptr, uint64 value, void **out_result) {
 	*out_result = (void *) (dv ? dv->bits : NULL);
 }
 void sift_pg_f1_pg_prng_seed(void *state, uint64 seed) { pg_prng_seed((pg_prng_state *) state, seed); }
-void sift_pg_f1_pg_prng_uint64_range(void *state, uint64 lo, uint64 hi, uint64 *out_result) { *out_result = pg_prng_uint64_range((pg_prng_state *) state, lo, hi); }

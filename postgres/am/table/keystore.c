@@ -536,7 +536,6 @@ void sift_table_pg_buffer_page(Buffer in_buffer, Page *out_page, BlockNumber *ou
 }
 void sift_table_pg_page_init(Page in_page, uint16 in_uint16, uint64 in_amount) { sift_page_init(in_page, in_uint16, in_amount); }
 SiftStatus sift_table_pg_edit_begin(SiftPageEdit *pageedit, Size in_size, Buffer in_buffer, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_page_edit_begin(pageedit, in_buffer, in_size)); }
-SiftStatus sift_table_pg_edit_end(Relation in_relation, SiftPageEdit *pageedit, int in_number, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_page_edit_end(in_relation, pageedit, in_number)); }
 SiftStatus sift_table_pg_edit_extra(SiftPageEdit *pageedit, Size in_size, Size in_size2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_page_edit_extra(pageedit, in_size, in_size2)); }
 SiftStatus sift_table_pg_xlog_start(Relation in_relation, SiftXlog *in_xlog, SiftErrBuf *err) { SIFT_LEAF_TRY(*in_xlog = sift_xlog_start(in_relation)); }
 SiftStatus sift_table_pg_xlog_register(SiftXlog *in_xlog, int in_number, Buffer in_buffer, Page *out_value, SiftErrBuf *err)
@@ -699,20 +698,13 @@ SiftStatus sift_pg_f1_report(int64 elevel, int64 num, void *msg, void *ptr, void
 									   ptr2 ? errhint("%s", (const char *) ptr2) : 0)));
 }
 SiftStatus sift_pg_f1_report_invariant(uint64 value, SiftErrBuf *err) { CF_TRY(err, SIFT_INVARIANT(false, "segment %llu left the directory while its partitions were recorded", (unsigned long long) value)); }
-void sift_pg_f1_recovery_in_progress(uint64 *out_result) { *out_result = RecoveryInProgress(); }
-void sift_pg_f1_relam(void *rel, uint64 *out_result) { *out_result = ((Relation) rel)->rd_rel->relam == HEAP_TABLE_AM_OID; }
-void sift_pg_f1_relpersistence(void *ptr, uint64 *out_result) { *out_result = ((Relation) ptr)->rd_rel->relpersistence == RELPERSISTENCE_TEMP; }
-void sift_pg_f1_indisvalid(void *ptr, uint64 *out_result) { *out_result = ((Relation) ptr)->rd_index->indisvalid; }
 void sift_pg_f1_index_ready(void *ptr, uint64 *out_result) { *out_result = sift_index_ready((Relation) ptr); }
 void sift_pg_f1_trk_naptime_ms(uint64 *out_result) { *out_result = (uint64) (int64) sift_maintenance_naptime; }
 void sift_pg_f1_is_parallel_worker(void *ptr, uint64 *out_result) {
 	*out_result = (sift_async_maintenance && IsUnderPostmaster && !IsParallelWorker() && !RecoveryInProgress() &&
 				   ((Relation) ptr)->rd_rel->relpersistence != RELPERSISTENCE_TEMP && sift_col_track_on(ptr));
 }
-void sift_pg_f1_transaction_id_is_current_transaction_id(uint64 xid, uint64 *out_result) { *out_result = TransactionIdIsCurrentTransactionId((TransactionId) xid); }
 void sift_pg_f1_quarantine_skips(void *ptr, uint64 *out_result) { *out_result = sift_quarantine_skips((Relation) ptr, SIFT_SKIP_WRITE); }
-void sift_pg_f1_get_top_transaction_id_if_any(uint64 *out_result) { *out_result = GetTopTransactionIdIfAny(); }
-void sift_pg_f1_get_current_statement_start_timestamp(uint64 *out_result) { *out_result = (uint64) GetCurrentStatementStartTimestamp(); }
 void sift_pg_f1_xact_is_pre_end(int64 event, uint64 *out_result) { *out_result = sift_xact_is_pre_end((XactEvent) event); }
 void sift_pg_f1_spin_acquire(void *lock) { SpinLockAcquire((slock_t *) lock); }
 void sift_pg_f1_spin_release(void *lock) { SpinLockRelease((slock_t *) lock); }
@@ -762,7 +754,6 @@ void sift_pg_f1_maint_atttypid(void *ptr, uint64 *out_result) {
 	*out_result = 0;
 	done: ;
 }
-void sift_pg_f1_isnull(void *ptr) { ((FunctionCallInfo) ptr)->isnull = true; }
 void sift_pg_f1_maint_requested_at(void *snap, uint64 *out_result, uint64 *out_value, uint64 *out_value2, int64 *out_num, int64 *out_num2) {
 	const SiftMetaPageData *m = snap;
 	*out_result = (*out_value = m->high_water, *out_value2 = m->shrink_blocked, *out_num = m->last_shrink, *out_num2 = m->maint_requested_at, 0);

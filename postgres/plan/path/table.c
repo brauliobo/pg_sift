@@ -590,11 +590,6 @@ SiftStatus sift_ile_upper(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, ui
 	done:
 		(void)0;
 	); }
-SiftStatus sift_table_pg_rel_namespace(Oid in_oid, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = get_rel_namespace(in_oid)); }
-SiftStatus sift_table_pg_rel_kind(Oid in_oid, uint8 *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = (uint8)get_rel_relkind(in_oid)); }
-SiftStatus sift_table_pg_rel_am(Oid in_oid, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = get_rel_relam(in_oid)); }
-SiftStatus sift_table_pg_try_index_relation(Oid in_oid, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = IndexGetRelation(in_oid, true)); }
-SiftStatus sift_table_pg_index_relation(Oid in_oid, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = IndexGetRelation(in_oid, false)); }
 SiftStatus sift_table_pg_has_subclass(Oid in_oid, bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = has_subclass(in_oid)); }
 SiftStatus sift_table_pg_is_sift_table(Oid in_oid, bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_relid_is_sift_table(in_oid)); }
 SiftStatus sift_table_pg_table_am(Oid in_oid, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_relid_relam(in_oid)); }
@@ -606,7 +601,6 @@ SiftStatus sift_table_pg_relation_exists(Oid in_oid, bool *out_value, SiftErrBuf
 SiftStatus sift_table_pg_col_am(Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_catalog()->col_am); }
 SiftStatus sift_table_pg_scope_am(Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_catalog()->scope_am); }
 SiftStatus sift_table_pg_owner_check(Oid in_oid, Oid in_oid2, Oid in_oid2b, bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = object_ownercheck(in_oid2, in_oid, in_oid2b ? in_oid2b : GetUserId())); }
-SiftStatus sift_table_pg_attnum(const char *in_str, Oid in_oid, AttrNumber *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = get_attnum(in_oid, in_str)); }
 SiftStatus sift_table_pg_index_list(Relation in_relation, List **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = RelationGetIndexList(in_relation)); }
 SiftStatus sift_table_pg_require_relation(Oid in_oid, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_rel_must_exist(in_oid)); }
 SiftStatus sift_table_pg_meta_status(Relation in_relation, int *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_meta_peek_format(in_relation).status); }
@@ -628,28 +622,10 @@ SiftStatus sift_table_pg_owned_relation(RangeVar *rangevar, LOCKMODE in_mode, Oi
 SiftStatus sift_table_pg_make_range(List *in_list, RangeVar **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = makeRangeVarFromNameList(in_list)); }
 SiftStatus sift_table_pg_qualified_name(const char *in_str, Node *node, List **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = stringToQualifiedNameList(in_str, node)); }
 SiftStatus sift_table_pg_open_verifiable(Oid in_oid, Relation *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_tbl_open_verifiable(in_oid)); }
-SiftStatus sift_table_pg_open_relation(Oid in_oid, LOCKMODE in_mode, Relation *out_value, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(*out_value = relation_open(in_oid, in_mode));
-}
-SiftStatus sift_table_pg_open_table(Oid in_oid, LOCKMODE in_mode, Relation *out_value, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(*out_value = table_open(in_oid, in_mode));
-}
-SiftStatus sift_table_pg_open_index(Oid in_oid, LOCKMODE in_mode, Relation *out_value, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(*out_value = index_open(in_oid, in_mode));
-}
 SiftStatus
 sift_table_pg_try_open_table(Oid in_oid, LOCKMODE in_mode, Relation *out_value, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(*out_value = try_table_open(in_oid, in_mode));
-
-}
-SiftStatus
-sift_table_pg_try_open_index(Oid in_oid, LOCKMODE in_mode, Relation *out_value, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(*out_value = try_index_open(in_oid, in_mode));
 
 }
 SiftStatus sift_table_pg_has_extension(bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_db_has_extension()); }

@@ -376,7 +376,6 @@ sift_pg_base::pg_status! {
     pub fn sift_r3_lock_db_has_extension_try(out: *mut bool);
     pub fn sift_r3_lock_build_option_try(stmt: *const IndexStmt, name: *const c_char, out: *mut *const c_char);
     pub fn sift_r3_lock_conditional_oid_try(oid: u32, mode: c_int, out_ok: *mut bool);
-    pub fn sift_r3_lock_unlock_oid_try(oid: u32, mode: c_int);
     pub fn sift_r3_lock_log_waiting_try(relid: u32, count: c_int, detail: *const c_char);
     pub fn sift_r3_lock_wait_for_lockers_try(relid: u32, mode: c_int);
 }
@@ -384,5 +383,30 @@ sift_pg_base::pg_status! {
     pub fn sift_r3_col_ops_buildphasename_try(ops: *const SiftColFormatOps, phase: i64, out: *mut *mut c_char);
     pub fn sift_r3_lock_child_relid_try(stmt: *mut IndexStmt, mode: c_int, out_oid: *mut u32);
     pub fn sift_r3_lock_is_plain_heap_try(oid: u32, out_plain: *mut bool);
-    pub fn sift_r3_lock_rel_name_try(oid: u32, out: *mut *mut c_char);
+}
+
+#[inline]
+pub unsafe fn sift_r3_lock_unlock_oid_try(
+    oid: u32,
+    mode: c_int,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        crate::pg_prim::pg_try_eb(err, || {
+            sift_pg_base::pg::externs::UnlockRelationOid(oid, mode)
+        })
+    }
+}
+
+#[inline]
+pub unsafe fn sift_r3_lock_rel_name_try(
+    oid: u32,
+    out: *mut *mut c_char,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        crate::pg_prim::pg_try_eb(err, || {
+            *out = sift_pg_base::pg::externs::get_rel_name(oid);
+        })
+    }
 }

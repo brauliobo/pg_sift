@@ -784,8 +784,15 @@ unsafe extern "C" {
         flags: *mut u8,
     );
     pub fn sift_f2_pg_xid_nonmvcc_sees(s: *mut sift_abi::HostSnap, xid: u32, ins: bool) -> bool;
-    pub fn sift_f2_pg_xid_flags(xid: u32) -> u8;
     pub fn sift_f2_pg_pr_init_hook();
+}
+#[inline]
+pub unsafe fn sift_f2_pg_xid_flags(xid: u32) -> u8 {
+    unsafe {
+        u8::from(sift_pg_base::pg::externs::TransactionIdIsCurrentTransactionId(xid))
+            | (u8::from(sift_pg_base::pg::externs::TransactionIdIsInProgress(xid)) << 1)
+            | (u8::from(sift_pg_base::pg::externs::TransactionIdDidCommit(xid)) << 2)
+    }
 }
 sift_pg_base::pg_status! {
     pub fn sift_f2_pg_c_op_try(op: c_int, io: *mut CSiftF2PgIo);

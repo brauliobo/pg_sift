@@ -149,8 +149,8 @@ const _: () = {
 unsafe extern "C" {
     fn sift_esc_init();
     fn sift_mx_lowered(s: *const CSiftMxMembers, xid: u32, keep_mode: c_int) -> u32;
-    fn sift_f2_pg_lw_init(lock: *mut sift_abi::handles::LWLock, tr: c_int);
 }
+use sift_pg_base::pg::externs::LWLockInitialize as sift_f2_pg_lw_init;
 use sift_pg_base::pg::externs::sift_shm_first;
 sift_pg_base::pg_backend_local! {
     static ESC_TXN_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
