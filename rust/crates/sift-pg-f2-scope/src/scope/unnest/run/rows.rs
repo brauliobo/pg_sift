@@ -527,10 +527,12 @@ unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *co
         let col = if vatt_is_json(att) {
             sift_agg_spec_vatt_col(u.spec, att, ic.typid, c_int::from(ic.scale))
         } else {
-            let mut sc = CSiftAggCol::default();
-            sc.attno = att;
-            sc.typid = ic.typid;
-            sc.scale = c_int::from(ic.scale);
+            let sc = CSiftAggCol {
+                attno: att,
+                typid: ic.typid,
+                scale: c_int::from(ic.scale),
+                ..Default::default()
+            };
             sc
         };
         let xe = &(*u.x).elem;

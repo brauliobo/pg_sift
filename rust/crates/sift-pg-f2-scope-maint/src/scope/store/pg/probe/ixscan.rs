@@ -12,33 +12,39 @@ use crate::shared::SiftCachePin;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+#[inline]
 pub(crate) unsafe fn ixscan_key_code(
     typid: u32,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     datum: u64,
     err: &mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
-    let mut a_i0: i64 = 0;
-    crate::check_status(unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_scope_key_code(
-            km,
-            u64::from(typid),
-            datum,
-            &raw mut a_i0,
-            err,
-        )
-    })?;
-    Ok(a_i0)
+    unsafe {
+        let mut a_i0: i64 = 0;
+        crate::check_status(
+            crate::scope::store::pg::storage::sift_f2s_pg_scope_key_code(
+                km,
+                u64::from(typid),
+                datum,
+                &raw mut a_i0,
+                err,
+            ),
+        )?;
+        Ok(a_i0)
+    }
 }
+#[inline]
 pub(crate) unsafe fn ixscan_next_checked(
     scan: *mut sift_abi::HostIndexScan,
     err: &mut SiftErrBuf,
 ) -> Result<Option<(u64, bool, u64, bool)>, SiftStatus> {
-    let row = unsafe { ixscan_next_row(scan, err) }?;
-    if row.is_some() {
-        crate::check_status(unsafe { sift_host_check_interrupts(err) })?;
+    unsafe {
+        let row = ixscan_next_row(scan, err)?;
+        if row.is_some() {
+            crate::check_status(sift_host_check_interrupts(err))?;
+        }
+        Ok(row)
     }
-    Ok(row)
 }
 pub(crate) unsafe fn ixscan_next_row(
     scan: *mut sift_abi::HostIndexScan,
@@ -64,24 +70,24 @@ pub(crate) unsafe fn ixscan_next_row(
         Ok(Some((a_u2, (a_u4 & 1) != 0, a_u3, (a_u4 & 2) != 0)))
     }
 }
+#[inline]
 pub(crate) unsafe fn keymap_hold_opt(
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     hold: bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
+    unsafe {
         if km.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        unsafe {
-            host_try_copy(err, || {
-                if hold {
-                    crate::host::sift_keymap_hold(km);
-                } else {
-                    crate::host::sift_keymap_release(km);
-                }
-            })
-        }
-    })
+
+        crate::scope::store::pg::pg_try_copy(|| {
+            if hold {
+                crate::host::sift_keymap_hold(km);
+            } else {
+                crate::host::sift_keymap_release(km);
+            }
+        })
+    }
 }
 impl ProberState {
     pub(crate) unsafe fn init(
@@ -338,11 +344,13 @@ impl ProberState {
 }
 #[inline]
 pub(crate) unsafe fn filter_allows(filter: *const i64, nfilter: u32, code: i64) -> bool {
-    if filter.is_null() {
-        return true;
+    unsafe {
+        if filter.is_null() {
+            return true;
+        }
+        let slice = core::slice::from_raw_parts(filter, nfilter as usize);
+        slice.binary_search(&code).is_ok()
     }
-    let slice = unsafe { core::slice::from_raw_parts(filter, nfilter as usize) };
-    slice.binary_search(&code).is_ok()
 }
 /* ---- Scan Pairs / Probe Keys / Probe Via / Journal Probe / Ed One Hop ---- */
 pub(crate) unsafe fn sift_pg_w5b_scan_pairs(

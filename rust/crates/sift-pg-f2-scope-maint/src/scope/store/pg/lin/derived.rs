@@ -590,6 +590,7 @@ pub(crate) unsafe fn sift_pg_w4_scope_ready_check(
         Ok(())
     }
 }
+#[inline]
 unsafe fn run_lineage_subxact(
     ctx: *mut c_void,
     base: *mut sift_abi::HostRel,
@@ -597,16 +598,16 @@ unsafe fn run_lineage_subxact(
     oid: u32,
     err: &mut SiftErrBuf,
 ) -> (SiftStatus, u64) {
-    let mut warned = 0;
-    let status = unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_run_in_subxact(
+    unsafe {
+        let mut warned = 0;
+        let status = crate::scope::store::pg::storage::sift_f2s_pg_run_in_subxact(
             ctx,
             base,
             floor,
             u64::from(oid),
             &mut warned,
             err,
-        )
-    };
-    (status, warned)
+        );
+        (status, warned)
+    }
 }

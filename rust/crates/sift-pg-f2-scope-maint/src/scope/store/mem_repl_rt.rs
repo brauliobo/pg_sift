@@ -15,8 +15,7 @@ use crate::scope::store::pg::{
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftStatus};
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) unsafe fn sift_mem_init(

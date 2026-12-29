@@ -174,20 +174,19 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
     st: *mut SiftEmitStreamState,
     rec: *mut SiftKeyRecC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (s, rr) = (&mut *st, &*rec);
         if !s.in_key {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope emit stream: key_finish without key_begin",
-            );
+            ));
         }
         let (key_ord, mut root) = (s.nkeys, rr.root);
         s.in_key = false;
         root.l1_first = s.key_l1_first;
         root.l1_count = s.key_l1_count;
-        crate::try_status!(crate::status_of(err, stream_topk_key(s, rr, &mut root)));
+        stream_topk_key(s, rr, &mut root)?;
         if (rr.root.flags & SIFT_L2_HAS_MONTHMAP) != 0 {
             let off = s.mm_wr.len;
             if !rr.from.is_null() {
@@ -195,129 +194,96 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
                 let src_off = scope_monthmap_offset(fm, &rr.root);
                 let copy_len =
                     align8_u64(u64::from(rr.root.monthmap_len)).min(fm.monthmap.len - src_off);
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_stream_range(&mut s.mm_wr, &fm.monthmap, src_off, copy_len)
-                ));
+                sift_rs_f2a_scope_stream_range(&mut s.mm_wr, &fm.monthmap, src_off, copy_len)?;
             } else {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_write(
-                        ptr::from_mut(&mut s.mm_wr),
-                        rr.monthmap.cast(),
-                        u64::from(rr.root.monthmap_len)
-                    )
-                ));
+                sift_f2a_scope_write(
+                    ptr::from_mut(&mut s.mm_wr),
+                    rr.monthmap.cast(),
+                    u64::from(rr.root.monthmap_len),
+                )?;
             }
             root.monthmap_off = off as u32;
             root.reserved1[1] = (root.reserved1[1] & !0xFFFF_FFFF) | (off >> 32);
             if off > u64::from(u32::MAX) {
                 s.off64 = true;
             }
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_scope_write_pad(ptr::from_mut(&mut s.mm_wr))
-            ));
+            sift_f2a_scope_write_pad(ptr::from_mut(&mut s.mm_wr))?;
         }
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_emit_l2_root(&mut s.l2_wr, 0, rec, &mut root, &mut s.off64, s.opt)
-        ));
+        sift_rs_f2a_emit_l2_root(&mut s.l2_wr, 0, rec, &mut root, &mut s.off64, s.opt)?;
         let append_desc = |pool: &mut SiftScopePoolC,
                            ptr_raw: *const c_void,
                            n: u32,
                            rec_sz: usize,
                            total: &mut u32|
-         -> SiftStatus {
+         -> Result<(), sift_host::SiftError> {
             if n == 0 {
-                return SiftStatus::Ok;
+                return Ok(());
             }
-            let r = crate::status_of(
-                err,
-                sift_rs_f2a_scpool_append(pool, ptr_raw.cast(), u64::from(n) * (rec_sz as u64)),
-            );
-            if r.is_ok() {
-                *total += n;
-            }
-            r
+            sift_rs_f2a_scpool_append(pool, ptr_raw.cast(), u64::from(n) * (rec_sz as u64))?;
+            *total += n;
+            Ok(())
         };
         if s.has_time {
             let mut ny = 0u32;
-            let mut res = crate::status_of(
-                err,
-                sift_rs_f2a_emit_years_key(
-                    key_ord,
-                    rec,
-                    ptr::from_mut(&mut s.year_wr),
-                    0,
-                    &mut s.tmp_years,
-                    &mut ny,
-                    &mut s.cap_tmp_years,
-                    s.mcxt,
-                    s.opt,
-                ),
-            );
-            if res.is_ok() {
-                res = append_desc(
-                    &mut s.year_desc_pool,
-                    s.tmp_years.cast(),
-                    ny,
-                    size_of::<SiftScopeYearCellC>(),
-                    &mut s.nyears,
-                );
-            }
+            sift_rs_f2a_emit_years_key(
+                key_ord,
+                rec,
+                ptr::from_mut(&mut s.year_wr),
+                0,
+                &mut s.tmp_years,
+                &mut ny,
+                &mut s.cap_tmp_years,
+                s.mcxt,
+                s.opt,
+            )?;
+            append_desc(
+                &mut s.year_desc_pool,
+                s.tmp_years.cast(),
+                ny,
+                size_of::<SiftScopeYearCellC>(),
+                &mut s.nyears,
+            )?;
             let mut nd = 0u32;
-            if res.is_ok() {
-                res = crate::status_of(
-                    err,
-                    sift_rs_f2a_emit_dayblocks_key(
-                        key_ord,
-                        rec,
-                        ptr::from_mut(&mut s.day_wr),
-                        0,
-                        &mut s.tmp_days,
-                        &mut nd,
-                        &mut s.cap_tmp_days,
-                        s.mcxt,
-                    ),
-                );
-            }
-            if res.is_ok() {
-                res = append_desc(
-                    &mut s.day_desc_pool,
-                    s.tmp_days.cast(),
-                    nd,
-                    size_of::<SiftScopeDayBlockEntryC>(),
-                    &mut s.ndays,
-                );
-            }
-            crate::try_status!(res);
+            sift_rs_f2a_emit_dayblocks_key(
+                key_ord,
+                rec,
+                ptr::from_mut(&mut s.day_wr),
+                0,
+                &mut s.tmp_days,
+                &mut nd,
+                &mut s.cap_tmp_days,
+                s.mcxt,
+            )?;
+            append_desc(
+                &mut s.day_desc_pool,
+                s.tmp_days.cast(),
+                nd,
+                size_of::<SiftScopeDayBlockEntryC>(),
+                &mut s.ndays,
+            )?;
         }
         if s.has_excl {
             let (mut nk, mut ny, mut nm, mut ndb) = (0u32, 0u32, 0u32, 0u32);
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_emit_excl_key(
-                    key_ord,
-                    rec,
-                    ptr::from_mut(&mut s.excl_wr),
-                    0,
-                    &mut s.tmp_ekeys,
-                    &mut nk,
-                    &mut s.cap_tmp_ekeys,
-                    &mut s.tmp_eyears,
-                    &mut ny,
-                    &mut s.cap_tmp_eyears,
-                    &mut s.tmp_emonths,
-                    &mut nm,
-                    &mut s.cap_tmp_emonths,
-                    &mut s.tmp_edbs,
-                    &mut ndb,
-                    &mut s.cap_tmp_edbs,
-                    s.mcxt,
-                    s.opt
-                )
-            ));
+            sift_rs_f2a_emit_excl_key(
+                key_ord,
+                rec,
+                ptr::from_mut(&mut s.excl_wr),
+                0,
+                &mut s.tmp_ekeys,
+                &mut nk,
+                &mut s.cap_tmp_ekeys,
+                &mut s.tmp_eyears,
+                &mut ny,
+                &mut s.cap_tmp_eyears,
+                &mut s.tmp_emonths,
+                &mut nm,
+                &mut s.cap_tmp_emonths,
+                &mut s.tmp_edbs,
+                &mut ndb,
+                &mut s.cap_tmp_edbs,
+                s.mcxt,
+                s.opt,
+            )?;
             for i in 0..nk {
                 (*s.tmp_ekeys.add(i as usize)).year_dir_off += s.nexcl_years;
                 (*s.tmp_ekeys.add(i as usize)).month_dir_off += s.nexcl_months;
@@ -325,13 +291,13 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             macro_rules! push_excl {
             ($(($pool:ident, $tmp:ident, $cnt:expr, $ty:ty, $tot:ident)),+ $(,)?) => {
                 $(
-                    crate::try_status!(append_desc(
+                    append_desc(
                         &mut s.$pool,
                         s.$tmp.cast(),
                         $cnt,
                         size_of::<$ty>(),
                         &mut s.$tot,
-                    ));
+                    )?;
                 )+
             };
         }
@@ -360,15 +326,15 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
                 ),
             );
         }
-        crate::try_status!(crate::status_of(err, stream_record_root(s, &root)));
+        stream_record_root(s, &root)?;
         if s.sharing_room {
             stream_share_room(s);
         }
         if (key_ord & 63) == 0 {
             s.sample_peak();
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(super) unsafe fn finish_topk_section(
     s: &mut SiftEmitStreamState,

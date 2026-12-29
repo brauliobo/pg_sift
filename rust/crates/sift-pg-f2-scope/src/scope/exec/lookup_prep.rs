@@ -1,12 +1,11 @@
 pub(crate) use crate::f2::scope::common::SCOPE_LOOKUP_MAX_KEYS;
 use crate::f2::scope::common::{
-    Datum, Oid, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, check_interrupts, read_spec_info,
+    Datum, Oid, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, read_spec_info,
 };
 use crate::shared::SiftMeasMaskC;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_f2_agg::scope::merge_lookup::{
     SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MEMBER, fmix64, lookup_table_array_bytes, mix_hash_component,
 };
@@ -221,6 +220,7 @@ fn table_insert(
     tbl.nrows += 1;
     Ok(true)
 }
+#[inline]
 pub unsafe fn sift_f2_scope_lookup_free(ls_ptr: *mut *mut c_void) {
     unsafe {
         if ls_ptr.is_null() {
@@ -243,16 +243,13 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     out: &mut *mut c_void,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         sift_f2_scope_lookup_free(out);
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp.cast(), ptr::null(), &mut info);
         let mut budget = 0usize;
         let mut pg_ctx = ptr::null_mut();
-        crate::try_status!(crate::status_of(
-            err,
-            pg_lookup_ctx_new(css, sp.cast(), &mut budget, &mut pg_ctx)
-        ));
+        pg_lookup_ctx_new(css, sp.cast(), &mut budget, &mut pg_ctx)?;
         let nlookups = info.nlookups.max(0) as usize;
         let nlg = info.nlookup_groups.max(0) as usize;
         let nmap = info.nmap_active.max(0) as usize;
@@ -261,13 +258,11 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         let mut map_key_datums = vec![0usize; if info.map_each { nmap } else { 0 }];
         if info.map_each && nmap > 0 {
             used_bytes += nmap * size_of::<Datum>();
-            let st = crate::status_of(
-                err,
-                pg_lookup_map_keys_init(pg_ctx.cast(), sp.cast(), map_key_datums.as_mut_ptr()),
-            );
-            if st != SiftStatus::Ok {
+            if let Err(e) =
+                pg_lookup_map_keys_init(pg_ctx.cast(), sp.cast(), map_key_datums.as_mut_ptr())
+            {
                 pg_lookup_ctx_free(pg_ctx.cast());
-                return st;
+                return Err(e);
             }
         }
         let mut tables = Vec::with_capacity(nlookups);
@@ -285,13 +280,11 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             }
             used_bytes += init_bytes;
             let mut tbl_ok = false;
-            let st = crate::status_of(
-                err,
-                pg_lookup_begin_table(pg_ctx.cast(), css, sp.cast(), k as i32, &mut tbl_ok),
-            );
-            if st != SiftStatus::Ok {
+            if let Err(e) =
+                pg_lookup_begin_table(pg_ctx.cast(), css, sp.cast(), k as i32, &mut tbl_ok)
+            {
                 pg_lookup_ctx_free(pg_ctx.cast());
-                return st;
+                return Err(e);
             }
             if !tbl_ok {
                 failed = true;
@@ -320,29 +313,26 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                 map_key_datums.as_ptr()
             };
             loop {
-                if let Err(st) = check_interrupts(err) {
+                if let Err(e) = crate::f2::scope::common::check_interrupts_rs() {
                     pg_lookup_ctx_free(pg_ctx.cast());
-                    return st;
+                    return Err(e);
                 }
                 let mut row_st = 0i32;
-                let st = crate::status_of(
-                    err,
-                    pg_lookup_next_row(
-                        pg_ctx.cast(),
-                        sp.cast(),
-                        k as i32,
-                        mk_ptr,
-                        nmap as i32,
-                        ik.as_mut_ptr(),
-                        tk.as_mut_ptr(),
-                        crate::nullable_mut(&mut ov),
-                        crate::nullable_mut(&mut on),
-                        &mut used_bytes,
-                        budget,
-                        &mut row_st,
-                    ),
+                let st = pg_lookup_next_row(
+                    pg_ctx.cast(),
+                    sp.cast(),
+                    k as i32,
+                    mk_ptr,
+                    nmap as i32,
+                    ik.as_mut_ptr(),
+                    tk.as_mut_ptr(),
+                    crate::nullable_mut(&mut ov),
+                    crate::nullable_mut(&mut on),
+                    &mut used_bytes,
+                    budget,
+                    &mut row_st,
                 );
-                if st != SiftStatus::Ok {
+                if st.is_err() {
                     pg_lookup_ctx_free(pg_ctx.cast());
                     return st;
                 }
@@ -364,7 +354,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                             &ov,
                             &on,
                         )
-                        .map_err(|e| crate::status_of(err, Err(e)))
+                        .map_err(|e| Err(e))
                         {
                             Ok(true) => {}
                             Ok(false) => {
@@ -391,7 +381,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         if failed {
             pg_lookup_ctx_free(pg_ctx.cast());
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut group_specs = Vec::with_capacity(nlg);
         for s in 0..nlg {
@@ -402,24 +392,21 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         let mut group_null_val = vec![0usize; nlg];
         let mut group_null_isnull = vec![false; nlg];
         let mut grp_ok = false;
-        let st = crate::status_of(
-            err,
-            pg_lookup_init_groups(pg_ctx.cast(), sp.cast(), &mut grp_ok),
-        );
-        if st != SiftStatus::Ok {
+        if let Err(e) = pg_lookup_init_groups(pg_ctx.cast(), sp.cast(), &mut grp_ok) {
             pg_lookup_ctx_free(pg_ctx.cast());
-            return st;
+            return Err(e);
         }
         if !grp_ok {
             pg_lookup_ctx_free(pg_ctx.cast());
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut map_null_vals = vec![Vec::new(); nlg];
         let mut map_null_nulls = vec![Vec::new(); nlg];
-        let mut eval_null = |s: usize, v: &mut Datum, n: &mut bool| -> SiftStatus {
-            crate::status_of(err, pg_lookup_eval_null(pg_ctx.cast(), css, s as i32, v, n))
-        };
+        let eval_null =
+            |s: usize, v: &mut Datum, n: &mut bool| -> Result<(), sift_host::SiftError> {
+                pg_lookup_eval_null(pg_ctx.cast(), css, s as i32, v, n)
+            };
         // Consume expr_list in lookup_groups order to match lookup_append_nulls.
         for (s, gs) in group_specs.iter().enumerate() {
             let mut lspec = LookupJoinSpec::default();
@@ -434,19 +421,17 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                 let mut mv = vec![0usize; nmap];
                 let mut mn = vec![false; nmap];
                 for ms in 0..nmap {
-                    let st = eval_null(s, &mut mv[ms], &mut mn[ms]);
-                    if st != SiftStatus::Ok {
+                    if let Err(e) = eval_null(s, &mut mv[ms], &mut mn[ms]) {
                         pg_lookup_ctx_free(pg_ctx.cast());
-                        return st;
+                        return Err(e);
                     }
                 }
                 map_null_vals[s] = mv;
                 map_null_nulls[s] = mn;
             } else {
-                let st = eval_null(s, &mut group_null_val[s], &mut group_null_isnull[s]);
-                if st != SiftStatus::Ok {
+                if let Err(e) = eval_null(s, &mut group_null_val[s], &mut group_null_isnull[s]) {
                     pg_lookup_ctx_free(pg_ctx.cast());
-                    return st;
+                    return Err(e);
                 }
             }
         }
@@ -462,6 +447,6 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         });
         *out = Box::into_raw(state).cast();
         *ok_out = true;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

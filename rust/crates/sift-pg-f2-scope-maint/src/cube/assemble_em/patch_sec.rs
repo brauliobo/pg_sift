@@ -88,96 +88,67 @@ pub(super) unsafe fn patch_desc_section(
     rec_size: u32,
     is_year: bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (mut old_nrec, mut pat_nrec, mut old_roff, mut old_pool) = (0u32, 0u32, 0u64, 0u64);
         let (mut pat_roff, mut pat_pool, mut ok1, mut ok2) = (0u64, 0u64, false, false);
-        crate::try_status!(crate::status_of(
-            err,
-            read_sec_footer(
-                old_sec,
-                rec_size,
-                &mut old_nrec,
-                &mut old_roff,
-                &mut old_pool,
-                None,
-                &mut ok1
-            )
-        ));
-        crate::try_status!(crate::status_of(
-            err,
-            read_sec_footer(
-                pat_sec,
-                rec_size,
-                &mut pat_nrec,
-                &mut pat_roff,
-                &mut pat_pool,
-                None,
-                &mut ok2
-            )
-        ));
+        read_sec_footer(
+            old_sec,
+            rec_size,
+            &mut old_nrec,
+            &mut old_roff,
+            &mut old_pool,
+            None,
+            &mut ok1,
+        )?;
+        read_sec_footer(
+            pat_sec,
+            rec_size,
+            &mut pat_nrec,
+            &mut pat_roff,
+            &mut pat_pool,
+            None,
+            &mut ok2,
+        )?;
         if !ok1 || !ok2 {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrCorruptOtherData,
                 "corrupt scope object: malformed descriptor section footer",
-            );
+            ));
         }
         let mut s = 0u64;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut s)
-        ));
+        sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut s)?;
         let (mut delta, mut pool) = (0u64, 0u64);
-        crate::try_status!(crate::status_of(
-            err,
-            emit_concat_pool(
-                out, s, old_sec, old_pool, pat_sec, pat_pool, &mut delta, &mut pool
-            )
-        ));
+        emit_concat_pool(
+            out, s, old_sec, old_pool, pat_sec, pat_pool, &mut delta, &mut pool,
+        )?;
         let rsz = u64::from(rec_size);
         let (mut new_nrec, mut cur, mut pi) = (0u32, 0u32, 0u32);
-        let stream_old_recs = |from: u32, count: u32, out_n: &mut u32| -> SiftStatus {
-            if count == 0 {
-                return SiftStatus::Ok;
-            }
-            let st = crate::status_of(
-                err,
+        let stream_old_recs =
+            |from: u32, count: u32, out_n: &mut u32| -> Result<(), sift_host::SiftError> {
+                if count == 0 {
+                    return Ok(());
+                }
                 sift_rs_f2a_scope_stream_range(
                     out,
                     old_sec,
                     old_roff + u64::from(from) * rsz,
                     u64::from(count) * rsz,
-                ),
-            );
-            if st.is_ok() {
+                )?;
                 *out_n += count;
-            }
-            st
-        };
+                Ok(())
+            };
         for ip in 0..snap.nplans {
             let ord = (*snap.plans.add(ip as usize)).old_ord;
             let (mut lo, mut hi) = (0u32, 0u32);
-            crate::try_status!(crate::status_of(
-                err,
-                sec_key_bound(
-                    old_sec, old_roff, cur, old_nrec, rec_size, ord, false, &mut lo
-                )
-            ));
-            crate::try_status!(crate::status_of(
-                err,
-                sec_key_bound(
-                    old_sec, old_roff, lo, old_nrec, rec_size, ord, true, &mut hi
-                )
-            ));
-            crate::try_status!(stream_old_recs(cur, lo.saturating_sub(cur), &mut new_nrec));
+            sec_key_bound(
+                old_sec, old_roff, cur, old_nrec, rec_size, ord, false, &mut lo,
+            )?;
+            sec_key_bound(
+                old_sec, old_roff, lo, old_nrec, rec_size, ord, true, &mut hi,
+            )?;
+            stream_old_recs(cur, lo.saturating_sub(cur), &mut new_nrec)?;
             while pi < pat_nrec {
-                let ko: u32 =
-                    match crate::f2::cube::read_pod(pat_sec, pat_roff + u64::from(pi) * rsz)
-                        .map_err(|e| crate::status_of(err, Err(e)))
-                    {
-                        Ok(v) => v,
-                        Err(st) => return st,
-                    };
+                let ko: u32 = crate::f2::cube::read_pod(pat_sec, pat_roff + u64::from(pi) * rsz)?;
                 if ko < ip {
                     pi += 1;
                     continue;
@@ -185,47 +156,27 @@ pub(super) unsafe fn patch_desc_section(
                 if ko > ip {
                     break;
                 }
-                let st = if is_year {
-                    crate::status_of(
-                        err,
-                        patch_copy_rec::<SiftScopeYearCellC>(pat_sec, pat_roff, pi, out, |c| {
-                            c.key_ord = ord;
-                            c.cube_off += delta;
-                        }),
-                    )
+                if is_year {
+                    patch_copy_rec::<SiftScopeYearCellC>(pat_sec, pat_roff, pi, out, |c| {
+                        c.key_ord = ord;
+                        c.cube_off += delta;
+                    })?;
                 } else {
-                    crate::status_of(
-                        err,
-                        patch_copy_rec::<SiftScopeDayBlockEntryC>(
-                            pat_sec,
-                            pat_roff,
-                            pi,
-                            out,
-                            |e| {
-                                e.key_ord = ord;
-                                e.off += delta;
-                            },
-                        ),
-                    )
-                };
-                crate::try_status!(st);
+                    patch_copy_rec::<SiftScopeDayBlockEntryC>(pat_sec, pat_roff, pi, out, |e| {
+                        e.key_ord = ord;
+                        e.off += delta;
+                    })?;
+                }
                 new_nrec += 1;
                 pi += 1;
             }
             cur = hi;
         }
-        crate::try_status!(stream_old_recs(
-            cur,
-            old_nrec.saturating_sub(cur),
-            &mut new_nrec
-        ));
-        crate::try_status!(crate::status_of(
-            err,
-            crate::f2::cube::write_sec_footer_st(out, new_nrec, 0, pool)
-        ));
+        stream_old_recs(cur, old_nrec.saturating_sub(cur), &mut new_nrec)?;
+        crate::f2::cube::write_sec_footer_st(out, new_nrec, 0, pool)?;
         sift_emit_end_section(out, dir, nsec, s);
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn patch_copy_rec<T: Default>(
     pat_sec: *const SiftScopeSectionC,
@@ -242,6 +193,7 @@ unsafe fn patch_copy_rec<T: Default>(
         crate::f2::cube::write_pod_st(out, &rec)
     }
 }
+#[inline]
 pub(super) unsafe fn begin_concat_sec(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,

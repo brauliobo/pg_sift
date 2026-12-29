@@ -79,6 +79,7 @@ pub(super) fn two_scope_spec_ok(s: *const CSiftAggSpec) -> bool {
             && !crate::host::sift_agg_preagg_fn_map(x.elem.r#fn)
     }
 }
+#[inline]
 pub(super) unsafe fn count_single_int_array(
     arr: Datum,
     elem: Oid,
@@ -488,21 +489,21 @@ pub(super) unsafe fn bind_quals_and_dims(
     nkeys: i32,
     err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    tp.base_spans.clear();
-    tp.base_spans.push(DaySpan {
-        lo: i64::MIN,
-        hi: i64::MAX,
-    });
-    let mut p_arr = [
-        ptr::null_mut(),
-        ptr::null_mut(),
-        tp.cfg.predicate,
-        keys.cast(),
-    ];
-    let mut npred_i = 0i64;
-    let mut ok_q = false;
-    crate::check_status(unsafe {
-        crate::status_of(
+    unsafe {
+        tp.base_spans.clear();
+        tp.base_spans.push(DaySpan {
+            lo: i64::MIN,
+            hi: i64::MAX,
+        });
+        let mut p_arr = [
+            ptr::null_mut(),
+            ptr::null_mut(),
+            tp.cfg.predicate,
+            keys.cast(),
+        ];
+        let mut npred_i = 0i64;
+        let mut ok_q = false;
+        crate::check_status(crate::status_of(
             err,
             bind_index_quals(
                 tp.index.cast(),
@@ -513,31 +514,29 @@ pub(super) unsafe fn bind_quals_and_dims(
                 &mut npred_i,
                 &mut ok_q,
             ),
-        )
-    })?;
-    if !ok_q {
-        return Ok(false);
-    }
-    tp.preds = p_arr[0].cast();
-    tp.npred = npred_i.max(0) as usize;
-    let vq_ptr = p_arr[1].cast::<CSiftPreaggVqual>();
-    let store = unsafe { &*tp.store };
-    let cols = unsafe { (*store.schema).cols };
-    for (i, pr) in unsafe { sift_pg_base::guard::opt_slice(tp.preds, tp.npred) }
-        .iter()
-        .enumerate()
-    {
-        if pr.op == SIFT_COL_CMP_ISNULL
-            && pr.col >= 0
-            && pr.col < store.ncols
-            && unsafe { (*cols.add(pr.col as usize)).parent } < 0
-            && tp.excl_col == 0
-            && tp.cfg.owner.is_null()
+        ))?;
+        if !ok_q {
+            return Ok(false);
+        }
+        tp.preds = p_arr[0].cast();
+        tp.npred = npred_i.max(0) as usize;
+        let vq_ptr = p_arr[1].cast::<CSiftPreaggVqual>();
+        let store = &*tp.store;
+        let cols = (*store.schema).cols;
+        for (i, pr) in sift_pg_base::guard::opt_slice(tp.preds, tp.npred)
+            .iter()
+            .enumerate()
         {
-            let attno = i32::from(unsafe { (*cols.add(pr.col as usize)).attno });
-            let mut ex_ok = false;
-            crate::check_status(unsafe {
-                crate::status_of(
+            if pr.op == SIFT_COL_CMP_ISNULL
+                && pr.col >= 0
+                && pr.col < store.ncols
+                && (*cols.add(pr.col as usize)).parent < 0
+                && tp.excl_col == 0
+                && tp.cfg.owner.is_null()
+            {
+                let attno = i32::from((*cols.add(pr.col as usize)).attno);
+                let mut ex_ok = false;
+                crate::check_status(crate::status_of(
                     err,
                     excluded_column_supported(
                         tp.index.cast(),
@@ -548,92 +547,93 @@ pub(super) unsafe fn bind_quals_and_dims(
                         attno,
                         &mut ex_ok,
                     ),
-                )
-            })?;
-            if ex_ok {
-                tp.excl_col = attno;
+                ))?;
+                if ex_ok {
+                    tp.excl_col = attno;
+                    continue;
+                }
+            }
+            if tp.cfg.time_leaf >= 0
+                && pr.col == tp.cfg.time_leaf
+                && (*cols.add(tp.cfg.time_leaf as usize)).r#type == SIFT_COLT_DATE
+            {
+                if pr.nvals <= 0 || (pr.nvals as usize) > SIFT_PREAGG_VQUAL_MAX_SPANS {
+                    return Ok(false);
+                }
+                let mut vbuf = Vec::with_capacity(pr.nvals as usize);
+                for k in 0..(pr.nvals as usize) {
+                    vbuf.push((*pr.vals.add(k)).v.i);
+                }
+                let Some(ps) = parse_date_pred_spans(
+                    pr.op,
+                    &vbuf,
+                    i64::from(DATEVAL_NOBEGIN),
+                    i64::from(DATEVAL_NOEND),
+                    SIFT_PREAGG_VQUAL_MAX_SPANS,
+                ) else {
+                    return Ok(false);
+                };
+                let Some(isect) =
+                    intersect_day_spans(&tp.base_spans, &ps, SIFT_PREAGG_VQUAL_MAX_SPANS)
+                else {
+                    return Ok(false);
+                };
+                tp.base_spans = isect;
                 continue;
             }
-        }
-        if tp.cfg.time_leaf >= 0
-            && pr.col == tp.cfg.time_leaf
-            && unsafe { (*cols.add(tp.cfg.time_leaf as usize)).r#type } == SIFT_COLT_DATE
-        {
-            if pr.nvals <= 0 || (pr.nvals as usize) > SIFT_PREAGG_VQUAL_MAX_SPANS {
+            let d = find_scope_dim(&tp.cfg, pr.col);
+            if d < 0 || tp.dflt.len() >= TWO_SCOPE_MAX_DIM_FILTERS {
                 return Ok(false);
             }
-            let mut vbuf = Vec::with_capacity(pr.nvals as usize);
-            for k in 0..(pr.nvals as usize) {
-                vbuf.push(unsafe { (*pr.vals.add(k)).v.i });
+            let is_dict = tp.cfg.dim_desc[d as usize].kind == SIFT_SDIM_DICT;
+            let tbe =
+                is_dict && pr.collid != 0 && sift_f2e_pg_collation_deterministic(pr.collid, err);
+            if !super::sift_rs_two_scope_dim_op_ok(pr.op, is_dict, tbe) {
+                return Ok(false);
             }
-            let Some(ps) = parse_date_pred_spans(
-                pr.op,
-                &vbuf,
-                i64::from(DATEVAL_NOBEGIN),
-                i64::from(DATEVAL_NOEND),
-                SIFT_PREAGG_VQUAL_MAX_SPANS,
-            ) else {
-                return Ok(false);
-            };
-            let Some(isect) = intersect_day_spans(&tp.base_spans, &ps, SIFT_PREAGG_VQUAL_MAX_SPANS)
-            else {
-                return Ok(false);
-            };
-            tp.base_spans = isect;
-            continue;
+            tp.dflt.push(DimFilter {
+                dim: d,
+                pred_idx: i,
+                is_str: is_dict,
+                str_code: -1,
+                str_missing: false,
+                set: SiftScopeDimSetC {
+                    vals: ptr::null_mut(),
+                    n: 0,
+                    has_null: false,
+                    missing: false,
+                    empty: false,
+                },
+            });
+            tp.dim_mask |= 1u32 << (d as u32);
         }
-        let d = find_scope_dim(&tp.cfg, pr.col);
-        if d < 0 || tp.dflt.len() >= TWO_SCOPE_MAX_DIM_FILTERS {
-            return Ok(false);
+        if !vq_ptr.is_null() {
+            let vq = &*vq_ptr;
+            if !vq.always_true {
+                if tp.cfg.time_leaf < 0
+                    || vq.leaf != tp.cfg.time_leaf
+                    || vq.vartype != DATEOID
+                    || (*cols.add(tp.cfg.time_leaf as usize)).r#type != SIFT_COLT_DATE
+                {
+                    return Ok(false);
+                }
+                let nsp = vq.nspans.max(0) as usize;
+                let vs: Vec<DaySpan> = (0..nsp)
+                    .map(|i| DaySpan {
+                        lo: vq.lo[i],
+                        hi: vq.hi[i],
+                    })
+                    .collect();
+                let Some(isect) =
+                    intersect_day_spans(&tp.base_spans, &vs, SIFT_PREAGG_VQUAL_MAX_SPANS)
+                else {
+                    return Ok(false);
+                };
+                tp.base_spans = isect;
+            }
         }
-        let is_dict = tp.cfg.dim_desc[d as usize].kind == SIFT_SDIM_DICT;
-        let tbe = is_dict
-            && pr.collid != 0
-            && unsafe { sift_f2e_pg_collation_deterministic(pr.collid, err) };
-        if !super::sift_rs_two_scope_dim_op_ok(pr.op, is_dict, tbe) {
-            return Ok(false);
-        }
-        tp.dflt.push(DimFilter {
-            dim: d,
-            pred_idx: i,
-            is_str: is_dict,
-            str_code: -1,
-            str_missing: false,
-            set: SiftScopeDimSetC {
-                vals: ptr::null_mut(),
-                n: 0,
-                has_null: false,
-                missing: false,
-                empty: false,
-            },
-        });
-        tp.dim_mask |= 1u32 << (d as u32);
+        Ok(true)
     }
-    if !vq_ptr.is_null() {
-        let vq = unsafe { &*vq_ptr };
-        if !vq.always_true {
-            if tp.cfg.time_leaf < 0
-                || vq.leaf != tp.cfg.time_leaf
-                || vq.vartype != DATEOID
-                || unsafe { (*cols.add(tp.cfg.time_leaf as usize)).r#type } != SIFT_COLT_DATE
-            {
-                return Ok(false);
-            }
-            let nsp = vq.nspans.max(0) as usize;
-            let vs: Vec<DaySpan> = (0..nsp)
-                .map(|i| DaySpan {
-                    lo: vq.lo[i],
-                    hi: vq.hi[i],
-                })
-                .collect();
-            let Some(isect) = intersect_day_spans(&tp.base_spans, &vs, SIFT_PREAGG_VQUAL_MAX_SPANS)
-            else {
-                return Ok(false);
-            };
-            tp.base_spans = isect;
-        }
-    }
-    Ok(true)
 }
 pub(super) unsafe fn scope_members_match(
     dim: &CSiftStarDim,

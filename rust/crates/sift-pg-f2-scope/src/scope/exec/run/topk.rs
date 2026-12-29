@@ -28,14 +28,17 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_NO_MONTH, scope_month_of, scope_year_of};
 use sift_pg_base::zero::FromZeros;
 const TOPN_WINDOW_READ_MAX: u32 = 4096;
+#[inline]
 pub(super) unsafe fn rel_schema_first(
     rel: *mut HostRel,
     is_table: bool,
 ) -> Result<(*const crate::shared::CColDef, *const i32, *const i16), sift_host::SiftError> {
-    let (mut cols_p, mut first_p, mut indkey_p) =
-        (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-    unsafe { relation_store_shape(is_table, rel, &mut cols_p, &mut first_p, &mut indkey_p) }?;
-    Ok((cols_p.cast(), first_p.cast(), indkey_p.cast()))
+    unsafe {
+        let (mut cols_p, mut first_p, mut indkey_p) =
+            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+        relation_store_shape(is_table, rel, &mut cols_p, &mut first_p, &mut indkey_p)?;
+        Ok((cols_p.cast(), first_p.cast(), indkey_p.cast()))
+    }
 }
 pub unsafe fn cell_datum(
     scale: i32,
@@ -312,43 +315,40 @@ unsafe fn topn_collect_key(
     why: &mut *const c_char,
     err: &mut SiftErrBuf,
 ) -> Result<Option<Vec<TopRowC>>, SiftStatus> {
-    let sv = unsafe { scope_view(sc) };
-    let mut rbuf = SiftScopeL2RootC::default();
-    let root = unsafe {
-        scope_l2_find(&*sv.meta, key, &mut rbuf).map_err(|e| crate::status_of(err, Err(e)))?
-    };
-    let edited = sv.nchanged > 0;
-    let want = if edited { sp.limit * 2 } else { sp.limit } as u32;
-    let lo = if w.ranged { w.lo } else { i64::MIN };
-    let hi = if w.ranged && !w.hi_max {
-        w.hi - 1
-    } else {
-        i64::MAX
-    };
-    if w.ranged && ring != 0 {
-        *why = c"a window of the facts is read from the ring of their time leaf alone".as_ptr();
-        return Ok(None);
-    }
-    let not_null = w.ranged
-        || sp.leaf_not_null
-        || (ring == 0
-            && sp.nulls_first
-            && unsafe { time_never_null(sc, root, key, sp.excl_col > 0, err)? });
-    if !unsafe {
-        crate::f2::cube::topk::sift_scope_ring_serves(
+    unsafe {
+        let sv = scope_view(sc);
+        let mut rbuf = SiftScopeL2RootC::default();
+        let root =
+            scope_l2_find(&*sv.meta, key, &mut rbuf).map_err(|e| crate::status_of(err, Err(e)))?;
+        let edited = sv.nchanged > 0;
+        let want = if edited { sp.limit * 2 } else { sp.limit } as u32;
+        let lo = if w.ranged { w.lo } else { i64::MIN };
+        let hi = if w.ranged && !w.hi_max {
+            w.hi - 1
+        } else {
+            i64::MAX
+        };
+        if w.ranged && ring != 0 {
+            *why = c"a window of the facts is read from the ring of their time leaf alone".as_ptr();
+            return Ok(None);
+        }
+        let not_null = w.ranged
+            || sp.leaf_not_null
+            || (ring == 0
+                && sp.nulls_first
+                && time_never_null(sc, root, key, sp.excl_col > 0, err)?);
+        if !crate::f2::cube::topk::sift_scope_ring_serves(
             sv.meta,
             ring as u32,
             sp.nulls_first,
             not_null,
-        )
-    } {
-        *why = c"a row of the key may have a NULL order value, which sorts first".as_ptr();
-        return Ok(None);
-    }
-    if ring != 0 && edited {
-        let mut arank = false;
-        crate::check_status(unsafe {
-            crate::guard::run_ffi(err, || {
+        ) {
+            *why = c"a row of the key may have a NULL order value, which sorts first".as_ptr();
+            return Ok(None);
+        }
+        if ring != 0 && edited {
+            let mut arank = false;
+            crate::check_status(crate::guard::run_ffi(err, || {
                 crate::f2::scope::store::delta::serve::sift_rs_f2b_scope_added_rank(
                     sc,
                     key,
@@ -357,38 +357,37 @@ unsafe fn topn_collect_key(
                     ptr::null(),
                     &mut arank,
                 )
-            })
-        })?;
-        if arank {
-            *why = c"rows the summary lacks rank among the newest of a ring the pair edits leave unchecked".as_ptr();
+            }))?;
+            if arank {
+                *why = c"rows the summary lacks rank among the newest of a ring the pair edits leave unchecked".as_ptr();
 
-            return Ok(None);
+                return Ok(None);
+            }
         }
-    }
-    if !root.is_null() && w.ranged && hi < i64::MAX && ring == 0 && !edited {
-        if !unsafe { meta_topk_in_reach_impl(sv.meta, &key, 1, hi, want as i32, err)? } {
-            *why = c"the rows of the key above the window are more than a read of its ring takes"
-                .as_ptr();
+        if !root.is_null() && w.ranged && hi < i64::MAX && ring == 0 && !edited {
+            if !meta_topk_in_reach_impl(sv.meta, &key, 1, hi, want as i32, err)? {
+                *why =
+                    c"the rows of the key above the window are more than a read of its ring takes"
+                        .as_ptr();
 
-            return Ok(None);
+                return Ok(None);
+            }
         }
-    }
-    let mut rows: Vec<SiftScopeNewestC> = Vec::new();
-    let mut complete = true;
-    let mut tie_at_cut = false;
-    if !root.is_null() {
-        let mut req = want.max(1);
-        loop {
-            rows.resize(req as usize, SiftScopeNewestC::default());
-            let mut from_ring = 0u32;
-            let mut got = 0u32;
-            let tac_ptr = if sp.tie_col > 0 {
-                &raw mut tie_at_cut
-            } else {
-                ptr::null_mut()
-            };
-            crate::check_status(unsafe {
-                crate::status_of(
+        let mut rows: Vec<SiftScopeNewestC> = Vec::new();
+        let mut complete = true;
+        let mut tie_at_cut = false;
+        if !root.is_null() {
+            let mut req = want.max(1);
+            loop {
+                rows.resize(req as usize, SiftScopeNewestC::default());
+                let mut from_ring = 0u32;
+                let mut got = 0u32;
+                let tac_ptr = if sp.tie_col > 0 {
+                    &raw mut tie_at_cut
+                } else {
+                    ptr::null_mut()
+                };
+                crate::check_status(crate::status_of(
                     err,
                     crate::f2::cube::topk::sift_rs_f2a_scope_latest_ring(
                         sv.meta,
@@ -402,41 +401,39 @@ unsafe fn topn_collect_key(
                         tac_ptr,
                         &mut got,
                     ),
-                )
-            })?;
-            let got_u = got as usize;
-            complete = got < req || (got_u > 0 && rows[got_u - 1].time < lo);
-            let last_got_time = if got_u > 0 { rows[got_u - 1].time } else { 0 };
-            let mut in_n = 0usize;
-            for i in 0..got_u {
-                if rows[i].time >= lo && rows[i].time <= hi {
-                    rows[in_n] = rows[i];
-                    in_n += 1;
+                ))?;
+                let got_u = got as usize;
+                complete = got < req || (got_u > 0 && rows[got_u - 1].time < lo);
+                let last_got_time = if got_u > 0 { rows[got_u - 1].time } else { 0 };
+                let mut in_n = 0usize;
+                for i in 0..got_u {
+                    if rows[i].time >= lo && rows[i].time <= hi {
+                        rows[in_n] = rows[i];
+                        in_n += 1;
+                    }
                 }
-            }
-            if complete || (in_n as u32) >= want || req * 4 > TOPN_WINDOW_READ_MAX {
-                if sp.tie_col > 0 {
-                    tie_at_cut &= in_n > 0 && rows[in_n - 1].time == last_got_time;
+                if complete || (in_n as u32) >= want || req * 4 > TOPN_WINDOW_READ_MAX {
+                    if sp.tie_col > 0 {
+                        tie_at_cut &= in_n > 0 && rows[in_n - 1].time == last_got_time;
+                    }
+                    rows.truncate(in_n);
+                    break;
                 }
-                rows.truncate(in_n);
-                break;
+                req *= 4;
             }
-            req *= 4;
         }
-    }
-    if !complete && (rows.len() as u32) < want {
-        *why =
-            c"the rows of the key above the window are more than a read of its ring takes".as_ptr();
+        if !complete && (rows.len() as u32) < want {
+            *why = c"the rows of the key above the window are more than a read of its ring takes"
+                .as_ptr();
 
-        return Ok(None);
-    }
-    let mut flat = rows;
-    if sp.tie_col > 0 && !flat.is_empty() && tie_at_cut {
-        let cut_time = flat[flat.len() - 1].time;
-        let mut ties_ptr = ptr::null_mut();
-        let mut nties = 0u32;
-        crate::check_status(unsafe {
-            crate::status_of(
+            return Ok(None);
+        }
+        let mut flat = rows;
+        if sp.tie_col > 0 && !flat.is_empty() && tie_at_cut {
+            let cut_time = flat[flat.len() - 1].time;
+            let mut ties_ptr = ptr::null_mut();
+            let mut nties = 0u32;
+            crate::check_status(crate::status_of(
                 err,
                 crate::f2::cube::topk::sift_rs_f2a_scope_ring_ties(
                     sv.meta,
@@ -447,28 +444,25 @@ unsafe fn topn_collect_key(
                     &mut ties_ptr,
                     &mut nties,
                 ),
-            )
-        })?;
-        let keep = flat.iter().take_while(|r| r.time != cut_time).count();
-        let total = keep + nties as usize;
-        if total < flat.len() {
-            unsafe {
+            ))?;
+            let keep = flat.iter().take_while(|r| r.time != cut_time).count();
+            let total = keep + nties as usize;
+            if total < flat.len() {
                 pg_pfree(ties_ptr);
                 *why = c"the ring keeps fewer of the rows tied at its cut than the limit needs"
                     .as_ptr();
+
+                return Ok(None);
             }
-            return Ok(None);
+            flat.truncate(keep);
+            let ties_sl = crate::guard::opt_slice(ties_ptr, nties as usize);
+            flat.extend_from_slice(ties_sl);
+            pg_pfree(ties_ptr);
         }
-        flat.truncate(keep);
-        let ties_sl = unsafe { crate::guard::opt_slice(ties_ptr, nties as usize) };
-        flat.extend_from_slice(ties_sl);
-        unsafe { pg_pfree(ties_ptr) };
-    }
-    if edited && !flat.is_empty() {
-        let mut m: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); flat.len()];
-        let ml = sv.member_leaf;
-        crate::check_status(unsafe {
-            crate::guard::run_ffi(err, || {
+        if edited && !flat.is_empty() {
+            let mut m: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); flat.len()];
+            let ml = sv.member_leaf;
+            crate::check_status(crate::guard::run_ffi(err, || {
                 crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
                     sc,
                     flat.as_ptr().cast(),
@@ -477,37 +471,33 @@ unsafe fn topn_collect_key(
                     1,
                     m.as_mut_ptr(),
                 )
-            })
-        })?;
-        let mut ow = 0usize;
-        for i in 0..flat.len() {
-            let mut owns = false;
-            crate::check_status(unsafe {
-                crate::status_of(
+            }))?;
+            let mut ow = 0usize;
+            for i in 0..flat.len() {
+                let mut owns = false;
+                crate::check_status(crate::status_of(
                     err,
                     crate::f2::scope::store::mem_replace::sift_rs_f2b_owns_cell(
                         sc, &m[i], key, &mut owns,
                     ),
-                )
-            })?;
-            if owns {
-                flat[ow] = flat[i];
-                ow += 1;
+                ))?;
+                if owns {
+                    flat[ow] = flat[i];
+                    ow += 1;
+                }
             }
+            flat.truncate(ow);
         }
-        flat.truncate(ow);
-    }
-    if edited && !complete && (flat.len() as i32) < sp.limit {
-        *why = c"the members the key lost since the summary leave its ring short of the limit"
-            .as_ptr();
+        if edited && !complete && (flat.len() as i32) < sp.limit {
+            *why = c"the members the key lost since the summary leave its ring short of the limit"
+                .as_ptr();
 
-        return Ok(None);
-    }
-    let mut added_ptr: *mut crate::f2::scope::store::added_rows::CSiftF2ScopeAdded =
-        ptr::null_mut();
-    let mut nadded = 0u32;
-    crate::check_status(unsafe {
-        crate::guard::run_ffi(err, || {
+            return Ok(None);
+        }
+        let mut added_ptr: *mut crate::f2::scope::store::added_rows::CSiftF2ScopeAdded =
+            ptr::null_mut();
+        let mut nadded = 0u32;
+        crate::check_status(crate::guard::run_ffi(err, || {
             crate::f2::scope::store::added_rows::sift_rs_f2b_added_top_ring(
                 sc,
                 key,
@@ -518,23 +508,21 @@ unsafe fn topn_collect_key(
                 &mut added_ptr,
                 &mut nadded,
             )
-        })
-    })?;
-    if nadded == u32::MAX {
-        *why =
-            c"the rows the summary lacks at the cut of the key exceed the overlay limit".as_ptr();
+        }))?;
+        if nadded == u32::MAX {
+            *why = c"the rows the summary lacks at the cut of the key exceed the overlay limit"
+                .as_ptr();
 
-        return Ok(None);
-    }
-    let added = unsafe { crate::guard::opt_slice(added_ptr, nadded as usize) };
-    let mut tr = Vec::new();
-    let mut ta = Vec::new();
-    if sp.tie_col > 0 {
-        tr.resize(flat.len(), FromZeros::new_zeroed());
-        ta.resize(added.len(), FromZeros::new_zeroed());
-        if !flat.is_empty() {
-            let st = unsafe {
-                crate::guard::run_ffi(err, || {
+            return Ok(None);
+        }
+        let added = crate::guard::opt_slice(added_ptr, nadded as usize);
+        let mut tr = Vec::new();
+        let mut ta = Vec::new();
+        if sp.tie_col > 0 {
+            tr.resize(flat.len(), FromZeros::new_zeroed());
+            ta.resize(added.len(), FromZeros::new_zeroed());
+            if !flat.is_empty() {
+                let st = crate::guard::run_ffi(err, || {
                     crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
                         sc,
                         flat.as_ptr().cast(),
@@ -543,16 +531,14 @@ unsafe fn topn_collect_key(
                         1,
                         tr.as_mut_ptr(),
                     )
-                })
-            };
-            if st != SiftStatus::Ok {
-                unsafe { pg_pfree(added_ptr) };
-                return Err(st);
+                });
+                if st != SiftStatus::Ok {
+                    pg_pfree(added_ptr);
+                    return Err(st);
+                }
             }
-        }
-        if !added.is_empty() {
-            let st = unsafe {
-                crate::guard::run_ffi(err, || {
+            if !added.is_empty() {
+                let st = crate::guard::run_ffi(err, || {
                     crate::f2::scope::store::added_rows::sift_rs_f2b_added_cells(
                         sc,
                         added.as_ptr(),
@@ -561,80 +547,76 @@ unsafe fn topn_collect_key(
                         1,
                         ta.as_mut_ptr(),
                     )
-                })
-            };
-            if st != SiftStatus::Ok {
-                unsafe { pg_pfree(added_ptr) };
-                return Err(st);
+                });
+                if st != SiftStatus::Ok {
+                    pg_pfree(added_ptr);
+                    return Err(st);
+                }
             }
         }
-    }
-    let mut c_rows = Vec::with_capacity(flat.len() + added.len());
-    for (i, r) in flat.iter().enumerate() {
-        if sp.tie_col > 0 && tr[i].isnull {
-            unsafe {
+        let mut c_rows = Vec::with_capacity(flat.len() + added.len());
+        for (i, r) in flat.iter().enumerate() {
+            if sp.tie_col > 0 && tr[i].isnull {
                 pg_pfree(added_ptr);
                 *why = c"a row of the key has a NULL tie value".as_ptr();
+
+                return Ok(None);
             }
-            return Ok(None);
+            c_rows.push(TopRowC {
+                time: r.time,
+                tie: if sp.tie_col > 0 { tr[i].i } else { 0 },
+                key,
+                seq: c_rows.len() as i32,
+                added: false,
+                ring_time: r.time,
+                ring_gidx: r.gidx,
+                ring_row_ord: r.row_ord,
+                add_time: 0,
+                add_src: 0,
+                add_g: 0,
+                add_row: 0,
+            });
         }
-        c_rows.push(TopRowC {
-            time: r.time,
-            tie: if sp.tie_col > 0 { tr[i].i } else { 0 },
-            key,
-            seq: c_rows.len() as i32,
-            added: false,
-            ring_time: r.time,
-            ring_gidx: r.gidx,
-            ring_row_ord: r.row_ord,
-            add_time: 0,
-            add_src: 0,
-            add_g: 0,
-            add_row: 0,
-        });
-    }
-    for (i, a) in added.iter().enumerate() {
-        if sp.tie_col > 0 && ta[i].isnull {
-            unsafe {
+        for (i, a) in added.iter().enumerate() {
+            if sp.tie_col > 0 && ta[i].isnull {
                 pg_pfree(added_ptr);
                 *why = c"a row of the key has a NULL tie value".as_ptr();
+
+                return Ok(None);
             }
-            return Ok(None);
+            c_rows.push(TopRowC {
+                time: a.time,
+                tie: if sp.tie_col > 0 { ta[i].i } else { 0 },
+                key,
+                seq: c_rows.len() as i32,
+                added: true,
+                ring_time: 0,
+                ring_gidx: 0,
+                ring_row_ord: 0,
+                add_time: a.time,
+                add_src: a.src,
+                add_g: a.g,
+                add_row: a.row,
+            });
         }
-        c_rows.push(TopRowC {
-            time: a.time,
-            tie: if sp.tie_col > 0 { ta[i].i } else { 0 },
-            key,
-            seq: c_rows.len() as i32,
-            added: true,
-            ring_time: 0,
-            ring_gidx: 0,
-            ring_row_ord: 0,
-            add_time: a.time,
-            add_src: a.src,
-            add_g: a.g,
-            add_row: a.row,
-        });
-    }
-    unsafe { pg_pfree(added_ptr) };
-    topn_sort_rows(&mut c_rows, sp.tie_desc);
-    let have = c_rows.len().min(sp.limit.max(0) as usize);
-    if (have as i32) != sp.limit && !not_null {
-        *why =
+        pg_pfree(added_ptr);
+        topn_sort_rows(&mut c_rows, sp.tie_desc);
+        let have = c_rows.len().min(sp.limit.max(0) as usize);
+        if (have as i32) != sp.limit && !not_null {
+            *why =
             c"the key has fewer rows than the limit, and rows with a NULL order value may follow"
                 .as_ptr();
 
-        return Ok(None);
-    }
-    if edited {
-        let cut = if (have as i32) == sp.limit {
-            c_rows[have - 1].time
-        } else {
-            i64::MIN
-        };
-        let mut ed = SiftScopeEditC::default();
-        crate::check_status(unsafe {
-            crate::status_of(
+            return Ok(None);
+        }
+        if edited {
+            let cut = if (have as i32) == sp.limit {
+                c_rows[have - 1].time
+            } else {
+                i64::MIN
+            };
+            let mut ed = SiftScopeEditC::default();
+            crate::check_status(crate::status_of(
                 err,
                 crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
                     sv.meta,
@@ -646,23 +628,21 @@ unsafe fn topn_collect_key(
                     sv.nchanged,
                     &mut ed,
                 ),
-            )
-        })?;
-        let (gained, ng) = if ed.exact {
-            (ed.added, ed.nadded as usize)
-        } else {
-            (ed.own, ed.nown as usize)
-        };
-        let mut cubes: Vec<SiftScopeCubeAccC> =
-            vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
-        let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];
-        let mut rank = false;
-        let mut from = 0usize;
-        while from < ng && !rank {
-            let nb = SIFT_SCOPE_MEMBERS_BATCH.min(ng - from);
-            has[..nb].fill(false);
-            let st = unsafe {
-                f2s_pg_entity_op(
+            ))?;
+            let (gained, ng) = if ed.exact {
+                (ed.added, ed.nadded as usize)
+            } else {
+                (ed.own, ed.nown as usize)
+            };
+            let mut cubes: Vec<SiftScopeCubeAccC> =
+                vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
+            let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];
+            let mut rank = false;
+            let mut from = 0usize;
+            while from < ng && !rank {
+                let nb = SIFT_SCOPE_MEMBERS_BATCH.min(ng - from);
+                has[..nb].fill(false);
+                let st = f2s_pg_entity_op(
                     sc,
                     EntityOp::KeyCubes,
                     0,
@@ -674,29 +654,30 @@ unsafe fn topn_collect_key(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     err,
-                )
-            };
-            if st != SiftStatus::Ok {
-                unsafe { crate::f2::cube::overlay::sift_scope_edit_free(&mut ed) };
-                return Err(st);
-            }
-            for i in 0..nb {
-                if has[i] {
-                    rank |= cubes[i].has_time && cubes[i].time_max >= cut;
-                    unsafe { scube_free(&mut cubes[i]) };
+                );
+                if st != SiftStatus::Ok {
+                    crate::f2::cube::overlay::sift_scope_edit_free(&mut ed);
+                    return Err(st);
                 }
+                for i in 0..nb {
+                    if has[i] {
+                        rank |= cubes[i].has_time && cubes[i].time_max >= cut;
+                        scube_free(&mut cubes[i]);
+                    }
+                }
+                from += nb;
             }
-            from += nb;
-        }
-        unsafe { crate::f2::cube::overlay::sift_scope_edit_free(&mut ed) };
-        if rank {
-            *why = c"a member the key gained since the summary has rows among the newest".as_ptr();
+            crate::f2::cube::overlay::sift_scope_edit_free(&mut ed);
+            if rank {
+                *why =
+                    c"a member the key gained since the summary has rows among the newest".as_ptr();
 
-            return Ok(None);
+                return Ok(None);
+            }
         }
+        c_rows.truncate(have);
+        Ok(Some(c_rows))
     }
-    c_rows.truncate(have);
-    Ok(Some(c_rows))
 }
 pub(super) unsafe fn topn_multi(
     sc: *mut sift_abi::HostScope,

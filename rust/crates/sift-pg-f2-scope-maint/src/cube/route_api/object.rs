@@ -37,9 +37,11 @@ pub unsafe fn sift_scope_meta_open_ex(
     flags: u32,
 ) -> bool {
     unsafe {
-        let mut s = SiftScopeSectionC::default();
-        s.p = base;
-        s.len = len;
+        let s = SiftScopeSectionC {
+            p: base,
+            len,
+            ..Default::default()
+        };
         sift_scope_meta_open_range(m, &s, flags)
     }
 }

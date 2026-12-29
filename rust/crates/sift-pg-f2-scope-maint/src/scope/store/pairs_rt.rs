@@ -38,8 +38,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 const SIFT_PAIR_RUN_ROWS: u64 = 2048;
 #[repr(C)]

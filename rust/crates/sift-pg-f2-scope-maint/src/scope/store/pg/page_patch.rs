@@ -379,22 +379,8 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
         st
     })
 }
-#[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) unsafe fn sift_pg_fast_flip_verify_crc(
-    rel: *mut HostRel,
-    blk: u32,
-    part_gen: u64,
-    expect_len: u64,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_mem_allocset_create(
-            rel.cast(),
-            u64::from(blk),
-            part_gen,
-            expect_len,
-            err,
-        )
-    })
+sift_pg_base::pg_plain_fns! {
+    #[cfg_attr(not(feature = "testing"), allow(dead_code))] pub(crate) sift_pg_fast_flip_verify_crc(rel: *mut HostRel, blk: u32, part_gen: u64, expect_len: u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_mem_allocset_create(rel.cast(), u64::from(blk), part_gen, expect_len, err,) });
 }
 /* ---- Fused Scope Check / Pck2 Diff / Pair-Pages FileSet ---- */
 pub(crate) unsafe fn sift_pg_fuse_scope_check(
@@ -724,27 +710,15 @@ pub(crate) unsafe fn sift_pg_fileset_open_files(
         SiftStatus::Ok
     })
 }
-pub(crate) unsafe fn sift_pg_file_rw(
-    f: i32,
-    buf: *mut u8,
-    len: usize,
-    off: i64,
-    is_write: bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::scope::store::pg::access::sift_f2s_pg_check_for_interrupts(
-            i64::from(f),
-            off,
-            buf.cast(),
-            len as u64,
-            u64::from(is_write),
-            err,
-        )
-    })
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_pg_file_rw(f: i32, buf: *mut u8, len: usize, off: i64, is_write: bool) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { crate::scope::store::pg::access::sift_f2s_pg_check_for_interrupts(i64::from(f), off, buf.cast(), len as u64, u64::from(is_write), err,) });
 }
+#[inline]
 unsafe fn page_get_data(page: *mut core::ffi::c_char, err: *mut SiftErrBuf) -> (*mut u8, u64) {
-    let mut p = core::ptr::null_mut();
-    let mut u = 0u64;
-    let _ = unsafe { storage::sift_f2s_pg_page_get_data(page, &raw mut p, &raw mut u, err) };
-    (p.cast(), u)
+    unsafe {
+        let mut p = core::ptr::null_mut();
+        let mut u = 0u64;
+        let _ = storage::sift_f2s_pg_page_get_data(page, &raw mut p, &raw mut u, err);
+        (p.cast(), u)
+    }
 }

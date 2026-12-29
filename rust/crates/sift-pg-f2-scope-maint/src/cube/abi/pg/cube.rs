@@ -1,14 +1,8 @@
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {
-    pub(crate) fn sift_pg_cube_scope_bytes_read(p_0: *mut sift_abi::handles::SiftScopeSection, p_1: *mut c_void, u_0: u64, u_1: u64);
-    pub(crate) fn sift_pg_cube_scope_bytes_view(p_0: *mut sift_abi::handles::SiftScopeSection, p_1: *mut core::ffi::c_char, p_2: *mut *mut core::ffi::c_char, u_0: u64, u_1: u64);
-    pub(crate) fn sift_pg_cube_scope_write(p_0: *mut sift_abi::handles::SiftScopeWrite, p_1: *mut c_void, u_0: u64);
-    pub(crate) fn sift_pg_cube_scope_write_pad(p_0: *mut sift_abi::handles::SiftScopeWrite);
     pub(crate) fn sift_pg_cube_palloc0(p_0: *mut sift_abi::handles::F2aProbeVtable, p_1: *mut c_void, p_2: *mut *mut sift_abi::handles::SiftScopePairMap, u_0: u64, n_0: u32, n_1: u32);
     pub(crate) fn sift_pg_cube_scan_range(p_0: *mut sift_abi::handles::SiftScopePairProbe, p_1: *mut c_void, i_0: i64, i_1: i64, b_0: *mut bool);
-    pub(crate) fn sift_pg_cube_scope_index_check(n_0: u32, n_1: u32);
-    pub(crate) fn sift_pg_cube_scope_root_at(p_0: *mut sift_abi::handles::SiftScopeMeta, p_1: *mut sift_abi::handles::SiftScopeL2Root, n_1: u32);
     pub(crate) fn sift_pg_cube_scope_node_at(p_0: *mut sift_abi::handles::SiftScopeMeta, p_1: *mut sift_abi::handles::SiftScopeL1Node, n_1: u32);
     pub(crate) fn sift_pg_cube_scope_part_at(p_0: *mut sift_abi::handles::SiftScopeMeta, p_1: *mut sift_abi::handles::SiftScopePartMapEntry, n_1: u32);
     pub(crate) fn sift_pg_cube_v3_key_is_part_local(p_0: *mut sift_abi::handles::SiftScopeMeta, n_1: u32, b_0: *mut bool);
@@ -24,13 +18,9 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_cube_sift_scope_gran_ref(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut sift_abi::handles::SiftScopeGranRef, p_3: *mut *mut sift_abi::handles::SiftScopeGranRef);
     pub(crate) fn sift_pg_cube_sift_pair_diff_cb(p_0: *mut c_void, p_1: *mut c_void, i_0: i64, i_1: i64, u_0: u64, u_1: u64);
     pub(crate) fn sift_pg_cube_sift_f2_gate();
-    pub(crate) fn sift_pg_cube_colz_require(p_0: *mut core::ffi::c_char);
     pub(crate) fn sift_pg_cube_sift_scope_merge_keys_fn(p_0: *mut c_void, p_1: *mut sift_abi::handles::SiftScopeMergeJob, p_2: *mut u32, p_3: *mut sift_abi::handles::SiftEmitStream, p_4: *mut sift_abi::HostMemCtx, p_5: *mut c_void, b_0: bool);
     pub(crate) fn sift_pg_cube_sift_scope_merge_months_fn(p_0: *mut c_void, p_1: *mut sift_abi::handles::SiftScopeWrite, p_2: *mut c_void);
-    pub(crate) fn sift_pg_cube_rebuild_cost(p_0: *mut sift_abi::handles::SiftScopeBuildSpec, p_1: *mut i64, u_0: u64, u_1: u64, n_1: u32, b_0: *mut bool);
     pub(crate) fn sift_pg_cube_scope_par_merge_stitch_hook(p_0: *mut sift_abi::handles::SiftEmitStreamStitch, n_1: u32);
-    pub(crate) fn sift_pg_cube_pair_iter_next(p_0: *mut sift_abi::handles::SiftPairIter, p_1: *mut sift_abi::handles::SiftPairRun, b_0: *mut bool);
-    pub(crate) fn sift_pg_cube_pair_iter_close(p_0: *mut sift_abi::handles::SiftPairIter);
     pub(crate) fn sift_pg_cube_pck2_walk_touched(p_0: *mut sift_abi::handles::SiftScopePairMap, p_1: *mut sift_abi::handles::SiftScopeGranSource, p_2: *mut c_void, n_1: u32, n_2: u32, b_0: bool);
     pub(crate) fn sift_pg_cube_buf_file_delete_file_set(p_0: *mut sift_abi::PgSharedFileSet, p_1: *mut core::ffi::c_char);
     pub(crate) fn sift_pg_cube_api_check_desc(p_0: *mut sift_abi::HostCallInfo, p_1: *mut sift_abi::handles::SiftApiRel, p_2: *mut *mut sift_abi::handles::ReturnSetInfo, p_3: *mut *mut sift_abi::HostRel, n_1: *mut u32, b_0: bool);

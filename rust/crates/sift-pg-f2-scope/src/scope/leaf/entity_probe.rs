@@ -261,20 +261,24 @@ pub(crate) unsafe fn btree_cursor_close(ctx_io: *mut *mut u8) -> SiftStatus {
     SiftStatus::Ok
 }
 
+#[inline]
 pub(crate) unsafe fn index_store_pointer(
     a0: *mut u8,
     p_out: *mut *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a = leaf::primitives::F2StoreOpen223::default();
-        a.arg0 = a0.cast();
-        let st = unsafe { a.call(err) };
-        if st == SiftStatus::Ok {
-            unsafe { sift_pg_base::guard::write_opt(p_out, a.arg0.cast()) };
-        }
-        st
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut a = leaf::primitives::F2StoreOpen223::default();
+            a.arg0 = a0.cast();
+            let st = a.call(err);
+            if st == SiftStatus::Ok {
+                sift_pg_base::guard::write_opt(p_out, a.arg0.cast());
+            }
+            st
+        })
+    }
 }
+#[inline]
 pub(crate) unsafe fn scope_readiness(
     a0: *mut u8,
     b0: *mut u8,
@@ -285,12 +289,14 @@ pub(crate) unsafe fn scope_readiness(
     i_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut value = 0;
-    let st = unsafe { leaf::custom_scan::scope_readiness(a0.cast(), b0.cast(), &mut value, err) };
-    if st.is_ok() {
-        unsafe { sift_pg_base::guard::write_opt(i_out, value) };
+    unsafe {
+        let mut value = 0;
+        let st = leaf::custom_scan::scope_readiness(a0.cast(), b0.cast(), &mut value, err);
+        if st.is_ok() {
+            sift_pg_base::guard::write_opt(i_out, value);
+        }
+        st
     }
-    st
 }
 pub(crate) unsafe fn base_type(
     i0: i32,
@@ -502,16 +508,10 @@ pub(crate) unsafe fn make_expression_context(
         st
     })
 }
-pub(crate) unsafe fn drop_tuple_slot(a0: *mut u8) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        leaf::custom_scan::ExecDropSingleTupleTableSlot::new(a0.cast()).call(err)
-    })
-}
-pub(crate) unsafe fn free_expression_context(a0: *mut u8, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { leaf::custom_scan::FreeExprContext::new(a0.cast()).call(err) }
-}
-pub(crate) unsafe fn reset_expression_context(a0: *mut u8, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { leaf::custom_scan::ResetExprContext::new(a0.cast()).call(err) }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) drop_tuple_slot(a0: *mut u8) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { leaf::custom_scan::ExecDropSingleTupleTableSlot::new(a0.cast()).call(err) });
+    pub(crate) free_expression_context(a0: *mut u8, err: *mut SiftErrBuf) -> SiftStatus => leaf::custom_scan::FreeExprContext::new(a0.cast()).call(err);
+    pub(crate) reset_expression_context(a0: *mut u8, err: *mut SiftErrBuf) -> SiftStatus => leaf::custom_scan::ResetExprContext::new(a0.cast()).call(err);
 }
 
 pub(crate) unsafe fn slot_step(
@@ -566,6 +566,7 @@ pub(crate) unsafe fn spine_next_group(
         st
     })
 }
+#[inline]
 pub(crate) unsafe fn fold_group_batch(
     a0: *mut u8,
     b0: *mut u8,
@@ -573,18 +574,21 @@ pub(crate) unsafe fn fold_group_batch(
     d0: *mut u8,
     i0: i32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a = leaf::custom_scan::AggGroupUpdateDistCells::new(
-            i0,
-            false,
-            a0.cast(),
-            b0.cast(),
-            c0.cast(),
-            d0.cast(),
-        );
-        unsafe { a.call(err) }
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut a = leaf::custom_scan::AggGroupUpdateDistCells::new(
+                i0,
+                false,
+                a0.cast(),
+                b0.cast(),
+                c0.cast(),
+                d0.cast(),
+            );
+            a.call(err)
+        })
+    }
 }
+#[inline]
 pub(crate) unsafe fn fold_distinct_batch(
     a0: *mut u8,
     b0: *mut u8,
@@ -592,18 +596,21 @@ pub(crate) unsafe fn fold_distinct_batch(
     d0: *mut u8,
     i0: i32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a = leaf::custom_scan::AggGroupUpdateDistCells::new(
-            i0,
-            true,
-            a0.cast(),
-            b0.cast(),
-            c0.cast(),
-            d0.cast(),
-        );
-        unsafe { a.call(err) }
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut a = leaf::custom_scan::AggGroupUpdateDistCells::new(
+                i0,
+                true,
+                a0.cast(),
+                b0.cast(),
+                c0.cast(),
+                d0.cast(),
+            );
+            a.call(err)
+        })
+    }
 }
+#[inline]
 pub(crate) unsafe fn spine_key_value(
     a0: *mut u8,
     b0: *mut u8,
@@ -611,17 +618,19 @@ pub(crate) unsafe fn spine_key_value(
     d0: *mut u8,
     i0: i32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a = leaf::custom_scan::AggVecPutDatum {
-            index1: i0,
-            arg0: a0.cast(),
-            arg1: b0.cast(),
-            arg2: c0.cast(),
-            arg3: d0.cast(),
-            ..Default::default()
-        };
-        unsafe { a.call(err) }
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut a = leaf::custom_scan::AggVecPutDatum {
+                index1: i0,
+                arg0: a0.cast(),
+                arg1: b0.cast(),
+                arg2: c0.cast(),
+                arg3: d0.cast(),
+                ..Default::default()
+            };
+            a.call(err)
+        })
+    }
 }
 pub(crate) unsafe fn load_scope_config(
     a0: *mut u8,
@@ -649,6 +658,7 @@ pub(crate) unsafe fn load_scope_config(
         st
     })
 }
+#[inline]
 pub(crate) unsafe fn pair_layout_supported(
     a0: *mut u8,
     b0: *mut u8,
@@ -658,16 +668,18 @@ pub(crate) unsafe fn pair_layout_supported(
     _i1: i32,
     b_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut yes = false;
-        let st =
-            unsafe { leaf::custom_scan::scope_lists_possible(a0.cast(), b0.cast(), &mut yes, err) };
-        if st.is_ok() {
-            unsafe { sift_pg_base::guard::write_opt(b_out, yes) };
-        }
-        st
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut yes = false;
+            let st = leaf::custom_scan::scope_lists_possible(a0.cast(), b0.cast(), &mut yes, err);
+            if st.is_ok() {
+                sift_pg_base::guard::write_opt(b_out, yes);
+            }
+            st
+        })
+    }
 }
+#[inline]
 pub(crate) unsafe fn element_leaf_supported(
     a0: *mut u8,
     _b0: *mut u8,
@@ -677,15 +689,18 @@ pub(crate) unsafe fn element_leaf_supported(
     _i1: i32,
     b_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut yes = false;
-        let st = unsafe { leaf::custom_scan::scope_list_value(a0.cast(), i0, &mut yes, err) };
-        if st.is_ok() {
-            unsafe { sift_pg_base::guard::write_opt(b_out, yes) };
-        }
-        st
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut yes = false;
+            let st = leaf::custom_scan::scope_list_value(a0.cast(), i0, &mut yes, err);
+            if st.is_ok() {
+                sift_pg_base::guard::write_opt(b_out, yes);
+            }
+            st
+        })
+    }
 }
+#[inline]
 pub(crate) unsafe fn excluded_column_supported(
     a0: *mut u8,
     _b0: *mut u8,
@@ -695,14 +710,16 @@ pub(crate) unsafe fn excluded_column_supported(
     i1: i32,
     b_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut yes = false;
-        let st = unsafe { leaf::custom_scan::scope_exclusion(a0.cast(), i0, i1, &mut yes, err) };
-        if st.is_ok() {
-            unsafe { sift_pg_base::guard::write_opt(b_out, yes) };
-        }
-        st
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut yes = false;
+            let st = leaf::custom_scan::scope_exclusion(a0.cast(), i0, i1, &mut yes, err);
+            if st.is_ok() {
+                sift_pg_base::guard::write_opt(b_out, yes);
+            }
+            st
+        })
+    }
 }
 pub(crate) unsafe fn star_dimension_pointer(
     a0: *mut u8,
@@ -722,6 +739,7 @@ pub(crate) unsafe fn star_dimension_pointer(
         st
     })
 }
+#[inline]
 pub(crate) unsafe fn dimension_predicates_match(
     a0: *mut u8,
     _b0: *mut u8,
@@ -730,24 +748,19 @@ pub(crate) unsafe fn dimension_predicates_match(
     k0: i64,
     b_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut yes = false;
-        let st =
-            unsafe { leaf::custom_scan::scope_payload_equal(a0.cast(), k0, i0, i1, &mut yes, err) };
-        if st.is_ok() {
-            unsafe { sift_pg_base::guard::write_opt(b_out, yes) };
-        }
-        st
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut yes = false;
+            let st = leaf::custom_scan::scope_payload_equal(a0.cast(), k0, i0, i1, &mut yes, err);
+            if st.is_ok() {
+                sift_pg_base::guard::write_opt(b_out, yes);
+            }
+            st
+        })
+    }
 }
-pub(crate) unsafe fn scope_member_set(
-    scope: *mut u8,
-    members: *mut u8,
-    key: i64,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        leaf::custom_scan::scope_key_members(scope.cast(), members.cast(), &mut { key }, err)
-    })
+sift_pg_base::pg_plain_fns! {
+    pub(crate) scope_member_set(scope: *mut u8, members: *mut u8, key: i64) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { leaf::custom_scan::scope_key_members(scope.cast(), members.cast(), &mut { key }, err) });
 }
 pub(crate) unsafe fn constant_fields(
     a0: *mut u8,

@@ -111,6 +111,7 @@ pub(crate) unsafe fn u_pg_free_exec(
         }
     }
 }
+#[inline]
 pub(crate) unsafe fn u_pg_row_tests_open(
     u: *mut CUnRun,
     cb: unsafe extern "C" fn(
@@ -119,25 +120,30 @@ pub(crate) unsafe fn u_pg_row_tests_open(
     ) -> c_int,
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a = leaf::custom_scan::AggRowTestsOpenExec::new(
-            u.cast(),
-            core::ptr::with_exposed_provenance_mut(cb as usize),
-            arg,
-        );
-        unsafe { a.call(err) }
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut a = leaf::custom_scan::AggRowTestsOpenExec::new(
+                u.cast(),
+                core::ptr::with_exposed_provenance_mut(cb as usize),
+                arg,
+            );
+            a.call(err)
+        })
+    }
 }
+#[inline]
 pub(crate) unsafe fn u_pg_row_tests_eval(
     u: *mut CUnRun,
     in_p: *const CSiftAggStreamIn,
     rem: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a =
-            leaf::custom_scan::AggRowTestsEvalMask::new(rem, u.cast(), in_p.cast_mut().cast());
-        unsafe { a.call(err) }
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut a =
+                leaf::custom_scan::AggRowTestsEvalMask::new(rem, u.cast(), in_p.cast_mut().cast());
+            a.call(err)
+        })
+    }
 }
 pub(crate) unsafe fn u_pg_kexpr_var(ke: *mut c_void) -> c_int {
     unsafe {
@@ -216,21 +222,24 @@ pub(crate) unsafe fn u_pg_kexpr_open(
         st
     })
 }
+#[inline]
 pub(crate) unsafe fn u_pg_pgexpr_derive(
     pg: *mut c_void,
     in_p: *const *const CSiftVec,
     bs: *const CSiftBatchSel,
     out: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a = leaf::preaggregate::AggPgexprDerive::new(
-            pg.cast(),
-            in_p.cast_mut().cast(),
-            bs.cast_mut().cast(),
-            out.cast(),
-        );
-        unsafe { a.call(err) }
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut a = leaf::preaggregate::AggPgexprDerive::new(
+                pg.cast(),
+                in_p.cast_mut().cast(),
+                bs.cast_mut().cast(),
+                out.cast(),
+            );
+            a.call(err)
+        })
+    }
 }
 pub(crate) unsafe fn u_pg_json_exc(
     typid: u32,

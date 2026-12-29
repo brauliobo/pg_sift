@@ -355,7 +355,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
     out: *mut *mut SiftScopeDirtyC,
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         sift_f2a_phase_visit_dirty(6);
         let oldr = &*old;
         let mut sorted = if nm > 0 && !members.is_null() {
@@ -369,49 +369,29 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
         sift_f2a_phase_visit_dirty(1);
         if oldr.pair_ckpt_v2.len > 0 || oldr.member_keys.len > 0 {
             let mut exact_mult = false;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scope_member_keys_exact(old.cast(), &mut exact_mult)
-            ));
+            sift_rs_f2a_scope_member_keys_exact(old.cast(), &mut exact_mult)?;
             for &m_id in &sorted {
-                crate::try_status!(crate::status_of(
-                    err,
-                    note_pair_changes(old, pm, m_id, exact_mult, &mut c)
-                ));
+                note_pair_changes(old, pm, m_id, exact_mult, &mut c)?;
             }
         } else {
             for k in 0..oldr.hdr.nkeys {
                 let mut root = SiftScopeL2RootC::default();
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_root_at(old, k, &mut root)
-                ));
+                sift_f2a_scope_root_at(old, k, &mut root)?;
                 for v in 0..root.l1_count {
-                    let nd1 = match crate::f2::cube::scope_node_at_val(old, root.l1_first + v)
-                        .map_err(|e| crate::status_of(err, Err(e)))
-                    {
-                        Ok(v) => v,
-                        Err(st) => return st,
-                    };
+                    let nd1 = crate::f2::cube::scope_node_at_val(old, root.l1_first + v)?;
                     let mut j = sorted.partition_point(|&x| x < nd1.member_lo);
                     while j < sorted.len() && sorted[j] <= nd1.member_hi {
                         let mut has = false;
-                        crate::try_status!(crate::status_of(
-                            err,
-                            sift_rs_f2a_scope_node_has_member(old, &nd1, sorted[j], &mut has)
-                        ));
+                        sift_rs_f2a_scope_node_has_member(old, &nd1, sorted[j], &mut has)?;
                         if has {
-                            crate::try_status!(crate::status_of(
-                                err,
-                                note_push(&mut c, root.scope_key, sorted[j])
-                            ));
+                            note_push(&mut c, root.scope_key, sorted[j])?;
                         }
                         j += 1;
                     }
                 }
             }
             for &m_id in &sorted {
-                crate::try_status!(note_owners(pm, m_id, &mut c, err));
+                crate::call_host_ptr(|err| note_owners(pm, m_id, &mut c, err))?;
             }
         }
         let nedited = c.len();
@@ -419,15 +399,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
             let cur_m = (*held.add(i)).member;
             let dup = i > 0 && { (*held.add(i - 1)).member == cur_m };
             if !dup {
-                crate::try_status!(note_owners(pm, cur_m, &mut h, err));
+                crate::call_host_ptr(|err| note_owners(pm, cur_m, &mut h, err))?;
             }
         }
         if whole {
             for item in &h {
-                crate::try_status!(crate::status_of(
-                    err,
-                    note_push(&mut c, item.key, item.member)
-                ));
+                note_push(&mut c, item.key, item.member)?;
             }
         }
         sift_f2a_phase_visit_dirty(5);
@@ -468,8 +445,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
         }
         *out = dd;
         *n_out = nd as u32;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn key_excl_free(e: &mut *mut SiftKeyExclC) {
     if !(*e).is_null() {

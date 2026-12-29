@@ -507,10 +507,12 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
                 kept_excl: pl.kept_excl,
             },
             {
-                let mut fsrc = SiftJoinSrcC::default();
-                fsrc.meta = fresh;
-                fsrc.root = froot;
-                fsrc.root_ord = u32::MAX;
+                let fsrc = SiftJoinSrcC {
+                    meta: fresh,
+                    root: froot,
+                    root_ord: u32::MAX,
+                    ..Default::default()
+                };
                 fsrc
             },
         ];

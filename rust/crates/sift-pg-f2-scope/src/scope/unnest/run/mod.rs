@@ -281,22 +281,20 @@ pub(super) unsafe fn expand_unnest_loop(
     fallback: *mut u64,
     check_reject: bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut cur = sift_planner::unnest_exec::CSiftUnnestCursor::default();
         while !(sift_unnest_done(un_in, &cur)) {
             let m = sift_unnest_expand(un_in, &mut cur, u.pidx, u.eidx, UN_BATCH_LIMIT, fallback);
-            if let Err(st) = check_interrupts(err) {
-                return st;
-            }
+            crate::f2::scope::common::check_interrupts_rs()?;
             if m > 0 {
-                crate::try_status!(crate::status_of(err, emit_pairs_inner(u, fact, elems, m)));
+                emit_pairs_inner(u, fact, elems, m)?;
             }
             if check_reject && !u.stream_rejected.is_null() && *u.stream_rejected {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(super) unsafe fn fold_heap_fallback(
     u: &mut CUnRun,
@@ -307,7 +305,7 @@ pub(super) unsafe fn fold_heap_fallback(
     check_pulled: bool,
     allow_tests: bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut rows: Vec<(u64, u32)> = Vec::new();
         for (w, &mw) in heap_mask.iter().enumerate().take(words) {
             let mut bits = mw;
@@ -320,32 +318,27 @@ pub(super) unsafe fn fold_heap_fallback(
             }
         }
         if rows.is_empty() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if rows.len() > 1 {
             sift_host::sort::sort_unstable_by_key(&mut rows[..], |&(tid, _)| tid);
         }
         for (tid, row) in rows {
-            if let Err(st) = check_interrupts(err) {
-                return st;
-            }
+            crate::f2::scope::common::check_interrupts_rs()?;
             if check_pulled && u.pulled <= u.seen {
                 break;
             }
             if allow_tests && u.ntests > 0 {
-                crate::try_status!(crate::status_of(err, emit_test_heap_row_inner(u, tid, row)));
+                emit_test_heap_row_inner(u, tid, row)?;
             } else {
-                crate::try_status!(crate::status_of(
-                    err,
-                    emit_heap_row_inner(u, cols, tid, row)
-                ));
+                emit_heap_row_inner(u, cols, tid, row)?;
             }
             if !check_pulled && !u.stream_rejected.is_null() && *u.stream_rejected {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn unnest_batch_inner(
     u: &mut CUnRun,
@@ -356,11 +349,13 @@ pub(crate) unsafe fn unnest_batch_inner(
         let words = (n as usize).div_ceil(64);
         (*u.stats).batches += 1;
         if !u.rows.is_null() {
-            let mut tv = CSiftVec::default();
-            tv.data = b.tid.cast_mut().cast();
-            tv.len = n;
-            tv.all_valid = true;
-            tv.dense = true;
+            let mut tv = CSiftVec {
+                data: b.tid.cast_mut().cast(),
+                len: n,
+                all_valid: true,
+                dense: true,
+                ..Default::default()
+            };
             tv.r#type = SVEC_I64;
             u.tidv = tv;
         }

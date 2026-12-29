@@ -33,11 +33,13 @@ pub(crate) unsafe fn sift_f2b_hook_dv_entry_rows(
 ) {
     unsafe {
         let e = &*e_ptr;
-        let mut r = SiftScopeRowsFullC::default();
-        r.n = e.nrows;
-        r.member = e.member;
-        r.time = e.time;
-        r.time_null = e.time_null;
+        let mut r = SiftScopeRowsFullC {
+            n: e.nrows,
+            member: e.member,
+            time: e.time,
+            time_null: e.time_null,
+            ..Default::default()
+        };
         for d in 0..usize::from(e.ndims).min(SIFT_SCOPE_DIMS_CAP) {
             r.dim[d] = e.dim[d];
         }
@@ -136,10 +138,12 @@ pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
             sift_rs_f2b_dv_entry_rows(prefix, (&raw mut prior).cast());
         }
         let p = &*p_ptr;
-        let mut r = SiftScopeRowsFullC::default();
-        r.want_filter = p.meta_excl_covered;
-        r.has_need = true;
-        r.need = ptr::read((&raw const need).cast::<SiftScopeNeedMaskC>());
+        let mut r = SiftScopeRowsFullC {
+            want_filter: p.meta_excl_covered,
+            has_need: true,
+            need: ptr::read((&raw const need).cast::<SiftScopeNeedMaskC>()),
+            ..Default::default()
+        };
         if nmissing > 0 {
             let mut gcx = ptr::null_mut();
             sift_pg_over_gcx_reset(p_ptr, &mut gcx)?;

@@ -29,7 +29,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 const SIFT_SOURCE_CURSOR_BYTES: usize = 2824;
 /* ---- 2. Build-scan cursor hooks (replaces f2_scope_pg_storage.c part 1) ---- */
 use crate::f2::scope::store::absorb_rt::part_at_wm as part_at_watermark;
@@ -171,7 +170,7 @@ unsafe extern "C" fn capture_part_cb(
     unsafe {
         let s = &mut *arg.cast::<CScopeCursor>();
         (*s.input).has_l0 |= (*t).l0_head != INVALID_BLOCK_NUMBER;
-        pg_rs_call(s.rel, |eb| crate::status_of(eb, capture_entry(s, &*e, 0)));
+        crate::pg_try_fn(s.rel, || capture_entry(s, &*e, 0));
         false
     }
 }

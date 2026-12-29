@@ -1,5 +1,6 @@
 use crate::scope::store::scan_storage::CSiftScopeStorage;
 use sift_abi::ffi::CSiftManifestScopeRef;
+#[inline]
 pub(crate) unsafe fn sift_pg_scope_am_ref_header(
     st: *const CSiftScopeStorage,
     sref: *mut CSiftManifestScopeRef,

@@ -174,7 +174,9 @@ pub use crate::pg::externs::{
 };
 #[inline]
 pub(crate) unsafe fn sift_buffile_close_unwind(fp: *mut *mut sift_abi::HostBufFile) {
-    unsafe { cube_reads::sift_pg_cube_read_buffile_close_unwind(fp.cast()) };
+    unsafe {
+        cube_reads::sift_pg_cube_read_buffile_close_unwind(fp.cast());
+    }
 }
 #[inline]
 pub(crate) unsafe fn f2a_fit_cube_if_ok(
@@ -183,11 +185,13 @@ pub(crate) unsafe fn f2a_fit_cube_if_ok(
     ok_out: *mut bool,
     res: Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    res?;
-    if unsafe { *ok_out } {
-        unsafe { crate::cube::abi::sift_f2a_scope_meta_fit(meta, out) }?;
+    unsafe {
+        res?;
+        if *ok_out {
+            crate::cube::abi::sift_f2a_scope_meta_fit(meta, out)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 #[inline]
 pub(crate) fn f2a_lower_bound(len: u32, key: u32, end_at: impl Fn(u32) -> u32) -> u32 {

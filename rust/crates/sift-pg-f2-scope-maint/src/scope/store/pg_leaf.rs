@@ -93,11 +93,9 @@ pub(crate) unsafe fn sift_pg_rel_locator_hash(
     }
 }
 use crate::f2::scope::common::sift_f2_rel_hash;
-pub(crate) use crate::host::sift_f2_step_budget;
-pub(crate) use crate::host::sift_host_current_mcxt;
-pub(crate) use crate::host::sift_maint_objects;
 use crate::host::sift_maint_step_can_write_since;
 pub(crate) use crate::host::sift_part_write_cost;
+pub(crate) use crate::host::{sift_f2_step_budget, sift_host_current_mcxt, sift_maint_objects};
 pub(crate) use crate::pg::externs::sift_host_pg_mcxt_delete;
 pub(crate) use sift_maint_objects as sift_pg_maint_objects;
 pub(crate) use sift_part_write_cost as sift_pg_part_write_cost;

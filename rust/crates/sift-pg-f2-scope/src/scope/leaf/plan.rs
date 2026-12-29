@@ -41,10 +41,12 @@ pub(crate) unsafe fn open_relation(
     }
     st
 }
+#[inline]
 pub(crate) unsafe fn close_relation(f0: bool, f1: bool, rel: *mut HostRel) -> SiftStatus {
-    if !rel.is_null() {
-        let lock = i32::from(f1);
-        unsafe {
+    unsafe {
+        if !rel.is_null() {
+            let lock = i32::from(f1);
+
             if f0 {
                 leaf::primitives::RelationClose {
                     arg0: rel.cast(),
@@ -55,22 +57,25 @@ pub(crate) unsafe fn close_relation(f0: bool, f1: bool, rel: *mut HostRel) -> Si
                 leaf::primitives::IndexClose::new(lock, rel.cast()).query();
             }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
+#[inline]
 pub(crate) unsafe fn relation_identity(
     rel: *mut HostRel,
     d_out: *mut Datum,
     k_out: *mut i64,
 ) -> SiftStatus {
-    let mut a = leaf::primitives::RelationGetDescr::default();
-    a.arg0 = rel.cast();
-    unsafe {
-        a.call(ptr::null_mut());
-        *k_out = i64::from((a.index1 as u8) != b'i');
-        *d_out = a.oid0 as usize;
+    {
+        let mut a = leaf::primitives::RelationGetDescr::default();
+        a.arg0 = rel.cast();
+        unsafe {
+            a.call(ptr::null_mut());
+            *k_out = i64::from((a.index1 as u8) != b'i');
+            *d_out = a.oid0 as usize;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 pub(crate) unsafe fn relation_store_shape(
     f0: bool,
@@ -101,57 +106,69 @@ pub(crate) unsafe fn relation_store_shape(
         SiftStatus::Ok
     })
 }
+#[inline]
 pub(crate) unsafe fn encode_scope_key(
     oid: u32,
     km: *mut u8,
     d: Datum,
     k_out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a = leaf::custom_scan::ScopeKeyCode::new(oid, km.cast(), d as u64);
-        let st = unsafe { a.call(err) };
-        if st == SiftStatus::Ok {
-            unsafe { *k_out = a.number0 };
-        }
-        st
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut a = leaf::custom_scan::ScopeKeyCode::new(oid, km.cast(), d as u64);
+            let st = a.call(err);
+            if st == SiftStatus::Ok {
+                *k_out = a.number0;
+            }
+            st
+        })
+    }
 }
+#[inline]
 pub(crate) unsafe fn decode_scope_key(
     oid: u32,
     km: *mut u8,
     k: i64,
     d_out: *mut Datum,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a = leaf::custom_scan::ScopeKeyDatum::new(oid, km.cast(), k);
-        let st = unsafe { a.call(err) };
-        if st == SiftStatus::Ok {
-            unsafe { *d_out = a.value0 as usize };
-        }
-        st
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut a = leaf::custom_scan::ScopeKeyDatum::new(oid, km.cast(), k);
+            let st = a.call(err);
+            if st == SiftStatus::Ok {
+                *d_out = a.value0 as usize;
+            }
+            st
+        })
+    }
 }
+#[inline]
 pub(crate) unsafe fn plan_keymap(
     oid: u32,
     rel: *mut HostRel,
     ord: i32,
     p0: *mut *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a = leaf::custom_scan::F2ScopePlanKeymap::new(oid, ord, rel.cast());
-        let st = unsafe { a.call(err) };
-        if st == SiftStatus::Ok {
-            unsafe { *p0 = a.arg0.cast() };
-        }
-        st
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut a = leaf::custom_scan::F2ScopePlanKeymap::new(oid, ord, rel.cast());
+            let st = a.call(err);
+            if st == SiftStatus::Ok {
+                *p0 = a.arg0.cast();
+            }
+            st
+        })
+    }
 }
+#[inline]
 pub(crate) unsafe fn release_relation(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a = leaf::primitives::PgstatCountIndexScan::default();
-        a.arg0 = rel.cast();
-        unsafe { a.call(err) }
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut a = leaf::primitives::PgstatCountIndexScan::default();
+            a.arg0 = rel.cast();
+            a.call(err)
+        })
+    }
 }
 pub(crate) unsafe fn repeatable_read_state(
     p0: *mut *mut u8,

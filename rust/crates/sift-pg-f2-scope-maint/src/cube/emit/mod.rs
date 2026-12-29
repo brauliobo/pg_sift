@@ -222,10 +222,7 @@ fn rebase_cells(cells: &mut [u8], nmonths: u32, delta: i64) -> Result<(), sift_h
                 ptr::from_mut(&mut c).cast::<u8>(),
                 csz,
             );
-            c.cube_off = match shift_u32_checked(c.cube_off, delta, "scope month cell") {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
+            c.cube_off = (shift_u32_checked(c.cube_off, delta, "scope month cell"))?;
             ptr::copy_nonoverlapping(
                 ptr::from_ref(&c).cast::<u8>(),
                 cells.as_mut_ptr().add(i * csz),

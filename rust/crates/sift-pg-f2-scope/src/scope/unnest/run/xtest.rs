@@ -530,11 +530,13 @@ pub(crate) unsafe fn decide_tests(
                         *fd.add(w * 64 + bit) = ((yw >> bit) & 1) as i64;
                     }
                 }
-                let mut fv = CSiftVec::default();
-                fv.data = fd.cast();
-                fv.valid = fv_ptr;
-                fv.len = b.n;
-                fv.dense = true;
+                let mut fv = CSiftVec {
+                    data: fd.cast(),
+                    valid: fv_ptr,
+                    len: b.n,
+                    dense: true,
+                    ..Default::default()
+                };
                 fv.r#type = SVEC_I64;
                 u.flagv[k] = fv;
             }

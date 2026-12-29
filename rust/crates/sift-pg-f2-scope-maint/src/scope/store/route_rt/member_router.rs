@@ -45,8 +45,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_IN, SIFT_COLS_INT};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::pg_rs_call;
 pub(super) unsafe fn router_of(
     rel: *mut HostRel,

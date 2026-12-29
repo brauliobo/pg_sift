@@ -389,10 +389,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
         let ent_sz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
         while at < hdr.nentries {
             let e: SiftScopeEntityMonthEntryC =
-                match crate::f2::cube::read_pod(em_sec, hdr.entries_off + u64::from(at) * ent_sz) {
-                    Ok(v) => v,
-                    Err(e) => return Err(e),
-                };
+                (crate::f2::cube::read_pod(em_sec, hdr.entries_off + u64::from(at) * ent_sz))?;
             if e.entity_id != entity_id {
                 break;
             }
@@ -418,11 +415,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
                 let mut dmbuf = [0u8; SIFT_EM_DM_WIRE_BYTES];
                 let mut dm_bytes = 0u32;
                 let dm_off = hdr.cubes_off + e.cube_off + u64::from(e.cube_len);
-                let fit = match em_dm_wire_len_inner(em_sec, dm_off, e.day_mask_len, &mut dm_bytes)
-                {
-                    Ok(v) => v,
-                    Err(e) => return Err(e),
-                };
+                let fit = (em_dm_wire_len_inner(em_sec, dm_off, e.day_mask_len, &mut dm_bytes))?;
                 if !fit || (dm_bytes as usize) > dmbuf.len() {
                     {
                         *unknown_out = true

@@ -1,6 +1,5 @@
 use super::*;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn stride_rows(
     p_ptr: *mut CScopeParts,

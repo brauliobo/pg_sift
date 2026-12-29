@@ -6,10 +6,12 @@ use core::ptr;
 use leaf::primitives as primitive;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_pg_f2_storage::storage::leaf;
+#[inline]
 pub(crate) unsafe fn t_pg_date_in_range(base: *const u8, lo: i64, hi: i64) -> bool {
-    let a =
-        unsafe { leaf::primitives::AggDateInRange::new(base.cast_mut().cast(), lo, hi).query() };
-    a.flag0
+    unsafe {
+        let a = leaf::primitives::AggDateInRange::new(base.cast_mut().cast(), lo, hi).query();
+        a.flag0
+    }
 }
 pub(crate) unsafe fn t_pg_node_pred(a0: *const c_void, b0: *const c_void, kind: c_int) -> bool {
     let node = a0.cast_mut();
@@ -36,22 +38,19 @@ pub(crate) unsafe fn t_pg_node_pred(a0: *const c_void, b0: *const c_void, kind: 
         }
     }
 }
+#[inline]
 pub(crate) unsafe fn t_pg_same_scan_exprs(a0: *mut c_void, b0: *mut c_void) -> bool {
-    let x = unsafe { leaf::custom_scan::LeafCExprMut::new(a0.cast()).query() };
-    let y = unsafe { leaf::custom_scan::LeafCExprMut::new(b0.cast()).query() };
-    if !x.flag0 || !y.flag0 {
-        return false;
-    }
-    unsafe { t_pg_node_pred(x.arg0.cast(), y.arg0.cast(), 0) }
-}
-unsafe fn t_same_lexpr(a: *mut c_void, b: *mut c_void) -> bool {
     unsafe {
-        t_pg_node_pred(a, ptr::null(), 1)
-            && (t_pg_node_pred(a, b, 0)
-                || (t_pg_node_pred(a, ptr::null(), 4)
-                    && t_pg_node_pred(b, ptr::null(), 4)
-                    && t_pg_same_scan_exprs(a, b)))
+        let x = leaf::custom_scan::LeafCExprMut::new(a0.cast()).query();
+        let y = leaf::custom_scan::LeafCExprMut::new(b0.cast()).query();
+        if !x.flag0 || !y.flag0 {
+            return false;
+        }
+        t_pg_node_pred(x.arg0.cast(), y.arg0.cast(), 0)
     }
+}
+sift_pg_base::pg_plain_fns! {
+    t_same_lexpr(a: *mut c_void, b: *mut c_void) -> bool => t_pg_node_pred(a, ptr::null(), 1) && (t_pg_node_pred(a, b, 0) || (t_pg_node_pred(a, ptr::null(), 4) && t_pg_node_pred(b, ptr::null(), 4) && t_pg_same_scan_exprs(a, b)));
 }
 unsafe fn t_same_lookup(ast: *const CSiftAggState, a_id: c_int, b_id: c_int) -> bool {
     let la = unsafe { leaf::custom_scan::ListNth::new(1, a_id, ast.cast_mut().cast()).query() };
@@ -163,6 +162,7 @@ pub(crate) unsafe fn t_pg_same_resid(
             && t_pg_same_expr(ast, m.arg0.cast(), cr.arg0.cast())
     }
 }
+#[inline]
 pub(crate) unsafe fn t_pg_arm_unwrap(
     node: *mut sift_abi::PgNode,
     ast_out: &mut *mut CSiftAggState,
@@ -170,27 +170,32 @@ pub(crate) unsafe fn t_pg_arm_unwrap(
     node_tl_out: &mut *mut c_void,
     is_unnest_out: &mut bool,
 ) -> bool {
-    *sub_tl_out = ptr::null_mut();
-    let a = unsafe { leaf::custom_scan::Strcmp::new(node.cast()).query() };
-    if !a.flag0 {
-        return false;
-    }
-    *ast_out = a.arg0.cast();
-    *sub_tl_out = a.arg1.cast();
-    *node_tl_out = a.arg2.cast();
-    *is_unnest_out = a.flag1;
-    true
-}
-pub(crate) unsafe fn t_pg_tle_expr(tl: *const c_void, att: c_int) -> *const c_void {
-    let a = unsafe {
-        leaf::primitives::GetTleByResno {
-            index0: att,
-            flag0: true,
-            arg0: tl.cast_mut().cast(),
+    unsafe {
+        *sub_tl_out = ptr::null_mut();
+        let a = leaf::custom_scan::Strcmp::new(node.cast()).query();
+        if !a.flag0 {
+            return false;
         }
-        .query()
-    };
-    a.arg0.cast()
+        *ast_out = a.arg0.cast();
+        *sub_tl_out = a.arg1.cast();
+        *node_tl_out = a.arg2.cast();
+        *is_unnest_out = a.flag1;
+        true
+    }
+}
+#[inline]
+pub(crate) unsafe fn t_pg_tle_expr(tl: *const c_void, att: c_int) -> *const c_void {
+    {
+        let a = unsafe {
+            leaf::primitives::GetTleByResno {
+                index0: att,
+                flag0: true,
+                arg0: tl.cast_mut().cast(),
+            }
+            .query()
+        };
+        a.arg0.cast()
+    }
 }
 pub(crate) unsafe fn t_pg_unique_id(
     sr: &CSiftAggScanSrc,
@@ -224,13 +229,16 @@ pub(crate) unsafe fn t_pg_unique_id(
         st
     })
 }
+#[inline]
 pub(crate) unsafe fn t_pg_node_natts(
     ps: *mut sift_abi::handles::PlanState,
     td_out: *mut *mut c_void,
 ) -> c_int {
-    let a = unsafe { leaf::custom_scan::ExecGetResultType::new(ps.cast()).query() };
-    unsafe { sift_pg_base::guard::write_opt(td_out, a.arg0.cast()) };
-    a.index1
+    unsafe {
+        let a = leaf::custom_scan::ExecGetResultType::new(ps.cast()).query();
+        sift_pg_base::guard::write_opt(td_out, a.arg0.cast());
+        a.index1
+    }
 }
 pub(crate) unsafe fn t_pg_ast_meta(
     ast: *const CSiftAggState,
@@ -248,35 +256,42 @@ pub(crate) unsafe fn t_pg_ast_meta(
     }
     a.arg0.cast()
 }
+#[inline]
 pub(crate) unsafe fn t_pg_detoast_str(
     d: usize,
     ptr_out: &mut *const c_char,
     len_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a = leaf::primitives::PgDetoastDatumPacked::new(3, d as u64);
-        let st = unsafe { a.call(err) };
-        if st == SiftStatus::Ok {
-            *ptr_out = a.arg0.cast();
-            *len_out = a.oid0;
-        }
-        st
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut a = leaf::primitives::PgDetoastDatumPacked::new(3, d as u64);
+            let st = a.call(err);
+            if st == SiftStatus::Ok {
+                *ptr_out = a.arg0.cast();
+                *len_out = a.oid0;
+            }
+            st
+        })
+    }
 }
+#[inline]
 pub(crate) unsafe fn t_pg_fold_direct_inputs(
     inputs: *mut c_void,
     nout: c_int,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a = leaf::custom_scan::TwoFoldDirectInputs::new(nout, inputs.cast());
-        let st = unsafe { a.call(err) };
-        if st == SiftStatus::Ok {
-            *out = a.arg0.cast();
-        }
-        st
-    })
+    unsafe {
+        sift_pg_base::guard::call_host(|err| {
+            let mut a = leaf::custom_scan::TwoFoldDirectInputs::new(nout, inputs.cast());
+            let st = a.call(err);
+            if st == SiftStatus::Ok {
+                *out = a.arg0.cast();
+            }
+            st
+        })
+    }
 }
+#[inline]
 pub(crate) unsafe fn t_pg_fold_new(
     spec: *const CSiftAggSpec,
     inputs: *mut c_void,
@@ -285,20 +300,22 @@ pub(crate) unsafe fn t_pg_fold_new(
     desc: *mut sift_abi::PgTupleDesc,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a = leaf::custom_scan::TwoFoldNew::new(
-            spec.cast_mut().cast(),
-            inputs.cast(),
-            fcx.cast(),
-            pcx.cast(),
-            desc,
-        );
-        let st = unsafe { a.call(err) };
-        if st == SiftStatus::Ok {
-            *out = a.arg0;
-        }
-        st
-    })
+    unsafe {
+        sift_pg_base::guard::call_host(|err| {
+            let mut a = leaf::custom_scan::TwoFoldNew::new(
+                spec.cast_mut().cast(),
+                inputs.cast(),
+                fcx.cast(),
+                pcx.cast(),
+                desc,
+            );
+            let st = a.call(err);
+            if st == SiftStatus::Ok {
+                *out = a.arg0;
+            }
+            st
+        })
+    }
 }
 pub(crate) unsafe fn t_pg_slot_ops(
     ad: *mut c_void,
@@ -347,40 +364,49 @@ pub(crate) unsafe fn t_pg_slot_ops(
         SiftStatus::Ok
     })
 }
+#[inline]
 pub(crate) unsafe fn t_pg_spine_rescan(spine: *mut c_void) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a = leaf::custom_scan::ExecReScan::new(spine.cast());
-        unsafe { a.call(err) }
-    })
+    unsafe {
+        sift_pg_base::guard::call_host(|err| {
+            let mut a = leaf::custom_scan::ExecReScan::new(spine.cast());
+            a.call(err)
+        })
+    }
 }
+#[inline]
 pub(crate) unsafe fn t_pg_genkeys_new(
     cx: *mut HostMemCtx,
     spec: *const CSiftAggSpec,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a = leaf::custom_scan::AggGenkeysNew::new(cx.cast(), spec.cast_mut().cast());
-        let st = unsafe { a.call(err) };
-        if st == SiftStatus::Ok {
-            *out = a.arg0.cast();
-        }
-        st
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut a = leaf::custom_scan::AggGenkeysNew::new(cx.cast(), spec.cast_mut().cast());
+            let st = a.call(err);
+            if st == SiftStatus::Ok {
+                *out = a.arg0.cast();
+            }
+            st
+        })
+    }
 }
+#[inline]
 pub(crate) unsafe fn t_pg_genkeys_intern(
     codes: *mut c_void,
     k: c_int,
     d: usize,
     out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a = leaf::custom_scan::AggGenkeysIntern::new(k, d as u64, codes.cast());
-        let st = unsafe { a.call(err) };
-        if st == SiftStatus::Ok {
-            unsafe { *out = a.number0 };
-        }
-        st
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut a = leaf::custom_scan::AggGenkeysIntern::new(k, d as u64, codes.cast());
+            let st = a.call(err);
+            if st == SiftStatus::Ok {
+                *out = a.number0;
+            }
+            st
+        })
+    }
 }
 pub(crate) unsafe fn t_pg_genkeys_slice_apply(
     codes: *mut c_void,
@@ -413,19 +439,22 @@ pub(crate) unsafe fn t_pg_genkeys_slice_apply(
         st
     })
 }
+#[inline]
 pub(crate) unsafe fn t_pg_star_open_route(
     ast: *mut CSiftAggState,
     prefer_lazy: bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a = leaf::custom_scan::AggStarOpen::new(ast.cast(), prefer_lazy);
-        let st = unsafe { a.call(err) };
-        if st == SiftStatus::Ok {
-            *ok_out = a.flag0;
-        }
-        st
-    })
+    unsafe {
+        sift_pg_base::guard::call_host(|err| {
+            let mut a = leaf::custom_scan::AggStarOpen::new(ast.cast(), prefer_lazy);
+            let st = a.call(err);
+            if st == SiftStatus::Ok {
+                *ok_out = a.flag0;
+            }
+            st
+        })
+    }
 }
 pub(crate) unsafe fn t_pg_explain(arms: i32, batches: u64, es: *mut sift_abi::PgExplainState) {
     unsafe {

@@ -22,22 +22,31 @@ pub struct F2sMergePgCtx {
     pub put: *mut c_void,
     pub get: *mut c_void,
 }
+#[inline]
 pub(crate) unsafe fn f2s_pg_state_tail(
     st: *mut sift_abi::PgCustomScanState,
 ) -> *mut CScopeStateTail {
-    let a = unsafe { leaf::custom_scan::Spec::new(st.cast()).query() };
-    a.arg0.cast()
+    unsafe {
+        let a = leaf::custom_scan::Spec::new(st.cast()).query();
+        a.arg0.cast()
+    }
 }
+#[inline]
 pub(crate) unsafe fn f2s_pg_scope_view(
     sc: *const sift_abi::HostScope,
     ptrs: *mut *const u8,
     shape: *mut SiftScopeShapeC,
     ints: *mut i32,
 ) {
-    let _a = unsafe {
-        leaf::custom_scan::Entity::new(sc.cast_mut().cast(), ptrs.cast(), shape.cast(), ints.cast())
-            .query()
-    };
+    unsafe {
+        let _a = leaf::custom_scan::Entity::new(
+            sc.cast_mut().cast(),
+            ptrs.cast(),
+            shape.cast(),
+            ints.cast(),
+        )
+        .query();
+    }
 }
 pub(crate) fn f2s_pg_phase_visit(id: u32) {
     if id < 10 {
@@ -113,6 +122,7 @@ pub(crate) unsafe fn scan_column_type(
     }
     SiftStatus::Ok
 }
+#[inline]
 pub(crate) unsafe fn fallback_reason(
     st: *mut sift_abi::PgCustomScanState,
     f0: bool,
@@ -120,15 +130,16 @@ pub(crate) unsafe fn fallback_reason(
     s_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut m = leaf::custom_scan::Spec::new(st.cast());
-    unsafe { m.call(err) };
-
-    let mut r = leaf::custom_scan::AggScopeRepairReason::new(f0, f1);
     unsafe {
-        r.call(err);
-        *s_out = r.arg0.cast();
+        let mut m = leaf::custom_scan::Spec::new(st.cast());
+        m.call(err);
+        let mut r = leaf::custom_scan::AggScopeRepairReason::new(f0, f1);
+        {
+            r.call(err);
+            *s_out = r.arg0.cast();
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 pub(crate) unsafe fn start_memory_tracking(
     st: *mut sift_abi::PgCustomScanState,
@@ -397,30 +408,7 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
         SiftStatus::Ok
     })
 }
-pub(crate) unsafe fn f2s_pg_datum_op(
-    op: i32,
-    fval: f64,
-    lo: u64,
-    hi: i64,
-    i0: i32,
-    i1: i32,
-    k0: i64,
-    s: *const c_char,
-    out: &mut Datum,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { leaf::primitives::f2s_pg_datum_op(op, fval, lo, hi, i0, i1, k0, s, out, err) }
-}
-pub(crate) unsafe fn f2s_pg_tz_op(
-    op: i32,
-    a_in: i64,
-    b_in: i32,
-    c_in: i32,
-    o0: *mut i64,
-    o1: *mut i64,
-    o2: *mut i64,
-    oi: &mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { leaf::primitives::f2s_pg_tz_op(op, a_in, b_in, c_in, o0, o1, o2, oi, err) }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) f2s_pg_datum_op(op: i32, fval: f64, lo: u64, hi: i64, i0: i32, i1: i32, k0: i64, s: *const c_char, out: &mut Datum, err: *mut SiftErrBuf) -> SiftStatus => leaf::primitives::f2s_pg_datum_op(op, fval, lo, hi, i0, i1, k0, s, out, err);
+    pub(crate) f2s_pg_tz_op(op: i32, a_in: i64, b_in: i32, c_in: i32, o0: *mut i64, o1: *mut i64, o2: *mut i64, oi: &mut i32, err: *mut SiftErrBuf) -> SiftStatus => leaf::primitives::f2s_pg_tz_op(op, a_in, b_in, c_in, o0, o1, o2, oi, err);
 }

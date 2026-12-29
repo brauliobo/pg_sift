@@ -166,7 +166,7 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
     hg_out: &mut *mut u32,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *ht_out = ptr::null_mut();
         *hg_out = ptr::null_mut();
         *n_out = 0;
@@ -179,7 +179,7 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
         for &tid in opt_slice(miss, nmiss as usize) {
             let mut hits = ptr::null_mut();
             let mut nh = 0i32;
-            crate::try_status!(host_try_copy(err, || {
+            crate::scope::store::pg::pg_try_copy(|| {
                 nh = crate::host::sift_tid_hash_find(
                     rel,
                     part,
@@ -188,19 +188,17 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
                     (&raw mut hdr).cast(),
                     &raw mut hits,
                 );
-            }));
+            })?;
             for h in 0..nh.max(0) as usize {
                 ht.push(tid);
                 hg.push((*hits.add(h)).granule_id);
             }
             sift_pg_base::guard::free_opt(hits);
         }
-        crate::status_of(
-            err,
-            crate::scope::store::pg::pg_alloc_pair_copy(&ht, &hg, ht_out, hg_out, n_out),
-        )
-    })
+        crate::scope::store::pg::pg_alloc_pair_copy(&ht, &hg, ht_out, hg_out, n_out)
+    }
 }
+#[inline]
 pub(crate) unsafe fn sift_pg_rowbuf_copy_cells(
     rb: *const c_void,
     row: i32,
@@ -208,19 +206,22 @@ pub(crate) unsafe fn sift_pg_rowbuf_copy_cells(
     nl: i32,
     dst: *mut CSiftF2ScopeCell,
 ) -> Result<(), sift_host::SiftError> {
-    for j in 0..nl.max(0) as usize {
-        crate::call_host_ptr(|err| unsafe {
-            crate::scope::store::pg::storage::sift_f2s_pg_rowbuf_cell(
-                i64::from(*leaves.add(j)),
-                i64::from(row),
-                rb.cast_mut().cast(),
-                dst.add(j).cast(),
-                err,
-            )
-        })?;
+    unsafe {
+        for j in 0..nl.max(0) as usize {
+            crate::call_host_ptr(|err| {
+                crate::scope::store::pg::storage::sift_f2s_pg_rowbuf_cell(
+                    i64::from(*leaves.add(j)),
+                    i64::from(row),
+                    rb.cast_mut().cast(),
+                    dst.add(j).cast(),
+                    err,
+                )
+            })?;
+        }
+        Ok(())
     }
-    Ok(())
 }
+#[inline]
 pub(crate) unsafe fn sift_pg_w5a_rowbuf_copy_cells(
     rb: *const CRowBuf,
     row: i32,
@@ -445,7 +446,7 @@ pub(crate) unsafe fn sift_pg_w5a_href_rows(
     count: u32,
     rb: *mut CRowBuf,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut refs = vec![
             L0HeapRef {
                 ctid_hi: 0,
@@ -463,7 +464,7 @@ pub(crate) unsafe fn sift_pg_w5a_href_rows(
             refs[q].ctid_pos = (tid & 0xFFFF) as u16;
         }
         let refs_ptr = refs.as_mut_ptr();
-        let st = host_try_copy(err, || {
+        let st = crate::scope::store::pg::pg_try_copy(|| {
             crate::host::sift_href_rows(
                 rel,
                 snap,
@@ -476,7 +477,7 @@ pub(crate) unsafe fn sift_pg_w5a_href_rows(
         });
         drop(refs);
         st
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
     rel: *mut HostRel,
@@ -489,43 +490,45 @@ pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
     ks: *mut c_void,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        *ok_out = false;
-        let mut vl = [<CColVal as FromZeros>::new_zeroed(); 2];
-        let mut pr = [<CColPred as FromZeros>::new_zeroed(); 2];
-        let mut np = 0usize;
-        if hlo {
-            vl[np].v = lo as u64;
-            pr[np].col = col;
-            pr[np].op = COL_CMP_GE;
-            pr[np].nvals = 1;
-            pr[np].vals = (&raw const vl[np]).cast();
-            np += 1;
-        }
-        if hhi {
-            vl[np].v = hi as u64;
-            pr[np].col = col;
-            pr[np].op = COL_CMP_LE;
-            pr[np].nvals = 1;
-            pr[np].vals = (&raw const vl[np]).cast();
-            np += 1;
-        }
-        let pr_ptr = pr.as_ptr();
-        unsafe {
-            host_try_copy(err, || {
-                *ok_out = crate::host::sift_f2_key_set(rel, f.cast(), pr_ptr, np as i32, ks.cast())
-            })
-        }
-    })
+    *ok_out = false;
+    let mut vl = [<CColVal as FromZeros>::new_zeroed(); 2];
+    let mut pr = [<CColPred as FromZeros>::new_zeroed(); 2];
+    let mut np = 0usize;
+    if hlo {
+        vl[np].v = lo as u64;
+        pr[np].col = col;
+        pr[np].op = COL_CMP_GE;
+        pr[np].nvals = 1;
+        pr[np].vals = (&raw const vl[np]).cast();
+        np += 1;
+    }
+    if hhi {
+        vl[np].v = hi as u64;
+        pr[np].col = col;
+        pr[np].op = COL_CMP_LE;
+        pr[np].nvals = 1;
+        pr[np].vals = (&raw const vl[np]).cast();
+        np += 1;
+    }
+    let pr_ptr = pr.as_ptr();
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
+            *ok_out = crate::host::sift_f2_key_set(rel, f.cast(), pr_ptr, np as i32, ks.cast())
+        })
+    }
 }
+#[inline]
 unsafe fn key_set_in_pred(col: i32, vals: *const CColVal, nvals: u32) -> CColPred {
-    let mut pr: CColPred = unsafe { core::mem::zeroed() };
-    pr.col = col;
-    pr.op = COL_CMP_IN;
-    pr.nvals = nvals as i32;
-    pr.vals = vals.cast();
-    pr
+    unsafe {
+        let mut pr: CColPred = core::mem::zeroed();
+        pr.col = col;
+        pr.op = COL_CMP_IN;
+        pr.nvals = nvals as i32;
+        pr.vals = vals.cast();
+        pr
+    }
 }
+#[inline]
 pub(crate) unsafe fn sift_pg_f2_key_set_in(
     rel: *mut HostRel,
     f: *const c_void,
@@ -535,17 +538,16 @@ pub(crate) unsafe fn sift_pg_f2_key_set_in(
     ks: *mut c_void,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
+    unsafe {
         {
             *ok_out = false
         };
-        let pr = unsafe { key_set_in_pred(col, vals, nvals) };
-        unsafe {
-            host_try_copy(err, || {
-                *ok_out = crate::host::sift_f2_key_set(rel, f.cast(), &pr, 1, ks.cast())
-            })
-        }
-    })
+        let pr = key_set_in_pred(col, vals, nvals);
+
+        crate::scope::store::pg::pg_try_copy(|| {
+            *ok_out = crate::host::sift_f2_key_set(rel, f.cast(), &pr, 1, ks.cast())
+        })
+    }
 }
 pub(crate) unsafe fn sift_pg_mc_key_plan(
     rel: *mut HostRel,

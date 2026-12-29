@@ -59,7 +59,7 @@ use crate::f2::cube::ring_io::{
     sift_rs_f2a_scope_topk_append_blocks, sift_rs_f2a_scope_topk_can_append,
 };
 use crate::f2::cube::route::{sift_rs_f2a_scope_ent_route, sift_rs_f2a_scope_member_keys};
-use crate::f2::cube::{palloc, pfree, set_err};
+use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;

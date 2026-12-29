@@ -1,22 +1,25 @@
 use super::cursor::{EmSecCur, em_secheap_push, em_secheap_sift_down};
 use super::*;
 use sift_pg_base::zero::FromZeros;
+#[inline]
 unsafe fn advance_secheap(
     heap: &mut Vec<usize>,
     cur: &mut [EmSecCur],
     idx: usize,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe { cur[idx].next(err) })?;
-    if cur[idx].valid {
-        em_secheap_sift_down(heap, 0, cur);
-    } else {
-        let last = heap.pop().unwrap_or(0);
-        if !heap.is_empty() {
-            heap[0] = last;
+    unsafe {
+        crate::call_host_ptr(|err| cur[idx].next(err))?;
+        if cur[idx].valid {
             em_secheap_sift_down(heap, 0, cur);
+        } else {
+            let last = heap.pop().unwrap_or(0);
+            if !heap.is_empty() {
+                heap[0] = last;
+                em_secheap_sift_down(heap, 0, cur);
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 pub unsafe fn sift_rs_f2a_em_split(
     job: *const c_void,
@@ -157,295 +160,267 @@ unsafe fn em_merge_sections_impl(
     pool_limit: u64,
     budget: *mut SiftScopePoolBudgetC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        if nsecs == 0 {
-            return SiftStatus::Ok;
-        }
-        let n = nsecs as usize;
-        let mut cur: Vec<EmSecCur> = (0..n)
-            .map(|s| EmSecCur::new(unsafe { secs.add(s) }))
-            .collect();
-        let mut heap: Vec<usize> = Vec::with_capacity(n);
-        for s in 0..n {
-            let sec = unsafe { secs.add(s) };
-            if unsafe { (*sec).len } == 0 {
-                continue;
+    unsafe {
+        crate::call_host_ptr(|err| {
+            if nsecs == 0 {
+                return SiftStatus::Ok;
             }
-            let mut hok = false;
-            crate::try_status!(unsafe {
-                crate::status_of(
+            let n = nsecs as usize;
+            let mut cur: Vec<EmSecCur> = (0..n).map(|s| EmSecCur::new(secs.add(s))).collect();
+            let mut heap: Vec<usize> = Vec::with_capacity(n);
+            for s in 0..n {
+                let sec = secs.add(s);
+                if (*sec).len == 0 {
+                    continue;
+                }
+                let mut hok = false;
+                crate::try_status!(crate::status_of(
                     err,
                     sift_rs_f2a_em_open_sec_hdr(sec, &mut cur[s].hdr, &mut hok),
-                )
-            });
-            if !hok || cur[s].hdr.nentries == 0 {
-                continue;
-            }
-            crate::try_status!(unsafe { cur[s].load_parts(err) });
-            if !lo.is_null() {
-                let mut pos = 0u32;
-                crate::try_status!(unsafe {
-                    crate::status_of(
+                ));
+                if !hok || cur[s].hdr.nentries == 0 {
+                    continue;
+                }
+                crate::try_status!(cur[s].load_parts(err));
+                if !lo.is_null() {
+                    let mut pos = 0u32;
+                    crate::try_status!(crate::status_of(
                         err,
                         sift_rs_f2a_em_find_entity(sec, &cur[s].hdr, *lo, &mut pos),
-                    )
-                });
-                cur[s].pos = pos;
-            }
-            if !hi.is_null() {
-                let mut end_pos = 0u32;
-                crate::try_status!(unsafe {
-                    crate::status_of(
+                    ));
+                    cur[s].pos = pos;
+                }
+                if !hi.is_null() {
+                    let mut end_pos = 0u32;
+                    crate::try_status!(crate::status_of(
                         err,
                         sift_rs_f2a_em_find_entity(sec, &cur[s].hdr, *hi, &mut end_pos),
-                    )
-                });
-                cur[s].hdr.nentries = end_pos;
+                    ));
+                    cur[s].hdr.nentries = end_pos;
+                }
+                if s == 0 && !drop_ents.is_null() && ndrop > 0 {
+                    cur[s].drop_ents = drop_ents;
+                    cur[s].ndrop = ndrop;
+                }
+                if s == 0 && !drop_parts.is_null() && ndrop_parts > 0 {
+                    cur[s].drop_parts = drop_parts;
+                    cur[s].ndrop_parts = ndrop_parts;
+                }
+                crate::try_status!(cur[s].next(err));
+                if cur[s].valid {
+                    em_secheap_push(&mut heap, s, &cur);
+                }
             }
-            if s == 0 && !drop_ents.is_null() && ndrop > 0 {
-                cur[s].drop_ents = drop_ents;
-                cur[s].ndrop = ndrop;
+            if heap.is_empty() {
+                return SiftStatus::Ok;
             }
-            if s == 0 && !drop_parts.is_null() && ndrop_parts > 0 {
-                cur[s].drop_parts = drop_parts;
-                cur[s].ndrop_parts = ndrop_parts;
-            }
-            crate::try_status!(unsafe { cur[s].next(err) });
-            if cur[s].valid {
-                em_secheap_push(&mut heap, s, &cur);
-            }
-        }
-        if heap.is_empty() {
-            return SiftStatus::Ok;
-        }
-        let mut eo: EmOutC = FromZeros::new_zeroed();
-        crate::try_status!(unsafe {
-            crate::status_of(
+            let mut eo: EmOutC = FromZeros::new_zeroed();
+            crate::try_status!(crate::status_of(
                 err,
                 sift_rs_f2a_em_out_init_budget(&raw mut eo, out, pool_limit, budget),
-            )
-        });
-        let eo = &mut eo;
-        let mut status = SiftStatus::Ok;
-        let mut coal = sift_f2_cube::pcontrib_order::EmCopySpanCoalescer::new();
-        while !heap.is_empty() {
-            let s0 = heap[0];
-            let best = cur[s0].k;
-            let e0 = cur[s0].cur;
-            status = unsafe { sift_host_check_interrupts(err) };
-            if !status.is_ok() {
-                break;
-            }
-            status = unsafe { crate::status_of(err, advance_secheap(&mut heap, &mut cur, s0)) };
-            if !status.is_ok() {
-                break;
-            }
-            let read_dm_len =
-                |c: &EmSecCur, e: &SiftScopeEntityMonthEntryC| -> Result<u32, SiftStatus> {
-                    let mut dm_bytes = 0u32;
-                    let dm_ok = unsafe {
-                        em_dm_wire_len_inner(
+            ));
+            let eo = &mut eo;
+            let mut status = SiftStatus::Ok;
+            let mut coal = sift_f2_cube::pcontrib_order::EmCopySpanCoalescer::new();
+            while !heap.is_empty() {
+                let s0 = heap[0];
+                let best = cur[s0].k;
+                let e0 = cur[s0].cur;
+                status = sift_host_check_interrupts(err);
+                if !status.is_ok() {
+                    break;
+                }
+                status = crate::status_of(err, advance_secheap(&mut heap, &mut cur, s0));
+                if !status.is_ok() {
+                    break;
+                }
+                let read_dm_len =
+                    |c: &EmSecCur, e: &SiftScopeEntityMonthEntryC| -> Result<u32, SiftStatus> {
+                        let mut dm_bytes = 0u32;
+                        let dm_ok = em_dm_wire_len_inner(
                             c.sec,
                             c.hdr.cubes_off + e.cube_off + u64::from(e.cube_len),
                             e.day_mask_len,
                             &mut dm_bytes,
                         )
-                        .map_err(|e| crate::status_of(err, Err(e)))?
+                        .map_err(|e| crate::status_of(err, Err(e)))?;
+                        if !dm_ok {
+                            return Err(set_err(
+                                err,
+                                SiftStatus::ErrCorruptOtherData,
+                                "scope merge: invalid entity-month day mask length",
+                            ));
+                        }
+                        Ok(dm_bytes)
                     };
-                    if !dm_ok {
-                        return Err(set_err(
-                            err,
-                            SiftStatus::ErrCorruptOtherData,
-                            "scope merge: invalid entity-month day mask length",
-                        ));
-                    }
-                    Ok(dm_bytes)
-                };
-            let read_cube_and_dm = |c: &EmSecCur,
-                                    e: &SiftScopeEntityMonthEntryC,
-                                    dst_cube: *mut SiftScopeCubeAccC,
-                                    dst_dm: &mut SiftEmDayMasksC|
-             -> Result<bool, SiftStatus> {
-                let dm_bytes = read_dm_len(c, e)?;
-                let (owned, bytes) = unsafe {
-                    crate::f2::cube::bytes_view(
+                let read_cube_and_dm = |c: &EmSecCur,
+                                        e: &SiftScopeEntityMonthEntryC,
+                                        dst_cube: *mut SiftScopeCubeAccC,
+                                        dst_dm: &mut SiftEmDayMasksC|
+                 -> Result<bool, SiftStatus> {
+                    let dm_bytes = read_dm_len(c, e)?;
+                    let (owned, bytes) = crate::f2::cube::bytes_view(
                         c.sec,
                         c.hdr.cubes_off + e.cube_off,
                         u64::from(e.cube_len) + u64::from(dm_bytes),
                     )
-                    .map_err(|e| crate::status_of(err, Err(e)))?
-                };
-                let mut have = false;
-                let st = unsafe {
-                    crate::status_of(
+                    .map_err(|e| crate::status_of(err, Err(e)))?;
+                    let mut have = false;
+                    let st = crate::status_of(
                         err,
                         sift_rs_f2a_scube_read_bytes(
                             bytes, e.cube_len, dst_cube, true, true, &mut have,
                         ),
-                    )
-                };
-                if st.is_ok() && have && dm_bytes > 0 {
-                    let _ = unsafe {
-                        sift_em_dm_decode(
+                    );
+                    if st.is_ok() && have && dm_bytes > 0 {
+                        let _ = sift_em_dm_decode(
                             bytes.add(e.cube_len as usize),
                             dm_bytes,
                             e.day_mask_len == SIFT_EM_DM_WIDE_LEN,
                             dst_dm,
-                        )
-                    };
-                }
-                unsafe { pfree(owned) };
-                if st.is_ok() { Ok(have) } else { Err(st) }
-            };
-            if heap.is_empty() || em_key_cmp(&cur[heap[0]].k, &best) != Ordering::Equal {
-                let cur_off = unsafe { sift_f2a_write_len(eo.out) } - eo.base;
-                let dm_bytes = match read_dm_len(&cur[s0], &e0) {
-                    Ok(v) => v,
-                    Err(st) => {
-                        status = st;
-                        break;
+                        );
                     }
+                    pfree(owned);
+                    if st.is_ok() { Ok(have) } else { Err(st) }
                 };
-                let (flush_prev, off) = coal.push(
-                    s0,
-                    cur[s0].hdr.cubes_off + e0.cube_off,
-                    u64::from(e0.cube_len) + u64::from(dm_bytes),
-                    cur_off,
-                );
-                if let Some(sp) = flush_prev {
-                    status = unsafe {
-                        crate::status_of(
-                            err,
-                            sift_f2a_scope_stream_range(
-                                eo.out,
-                                cur[sp.src_idx].sec,
-                                sp.src_off,
-                                sp.len,
-                            ),
-                        )
-                    };
-                    if !status.is_ok() {
-                        break;
-                    }
-                }
-                status = unsafe {
-                    crate::status_of(
-                        err,
-                        sift_rs_f2a_em_out_push(eo, &best, off, e0.cube_len, e0.day_mask_len),
-                    )
-                };
-                if !status.is_ok() {
-                    break;
-                }
-            } else {
-                if let Some(sp) = coal.flush() {
-                    status = unsafe {
-                        crate::status_of(
-                            err,
-                            sift_f2a_scope_stream_range(
-                                eo.out,
-                                cur[sp.src_idx].sec,
-                                sp.src_off,
-                                sp.len,
-                            ),
-                        )
-                    };
-                    if !status.is_ok() {
-                        break;
-                    }
-                }
-                let mut acc = SiftScopeCubeAccC::default();
-                let mut dm_acc: SiftEmDayMasksC = FromZeros::new_zeroed();
-                let dm_acc = &mut dm_acc;
-                let mut have = match read_cube_and_dm(&cur[s0], &e0, &raw mut acc, dm_acc) {
-                    Ok(v) => v,
-                    Err(st) => {
-                        status = st;
-                        break;
-                    }
-                };
-                while !heap.is_empty() && em_key_cmp(&cur[heap[0]].k, &best) == Ordering::Equal {
-                    let sr = heap[0];
-                    let er = cur[sr].cur;
-                    let mut cb = SiftScopeCubeAccC::default();
-                    let mut dm_r: SiftEmDayMasksC = FromZeros::new_zeroed();
-                    let dm_r = &mut dm_r;
-                    let cok = match read_cube_and_dm(&cur[sr], &er, &raw mut cb, dm_r) {
+                if heap.is_empty() || em_key_cmp(&cur[heap[0]].k, &best) != Ordering::Equal {
+                    let cur_off = sift_f2a_write_len(eo.out) - eo.base;
+                    let dm_bytes = match read_dm_len(&cur[s0], &e0) {
                         Ok(v) => v,
                         Err(st) => {
                             status = st;
                             break;
                         }
                     };
-                    if cok {
-                        if !have {
-                            acc = cb;
-                            *dm_acc = *dm_r;
-                            have = true;
-                        } else {
-                            status = unsafe {
-                                crate::status_of(err, em_merge_cube(&raw mut acc, &raw mut cb))
-                            };
-                            if !status.is_ok() {
-                                break;
-                            }
-                            unsafe { sift_em_dm_merge(&mut *dm_acc, dm_r) };
+                    let (flush_prev, off) = coal.push(
+                        s0,
+                        cur[s0].hdr.cubes_off + e0.cube_off,
+                        u64::from(e0.cube_len) + u64::from(dm_bytes),
+                        cur_off,
+                    );
+                    if let Some(sp) = flush_prev {
+                        status = crate::status_of(
+                            err,
+                            sift_f2a_scope_stream_range(
+                                eo.out,
+                                cur[sp.src_idx].sec,
+                                sp.src_off,
+                                sp.len,
+                            ),
+                        );
+                        if !status.is_ok() {
+                            break;
                         }
                     }
-                    status =
-                        unsafe { crate::status_of(err, advance_secheap(&mut heap, &mut cur, sr)) };
+                    status = crate::status_of(
+                        err,
+                        sift_rs_f2a_em_out_push(eo, &best, off, e0.cube_len, e0.day_mask_len),
+                    );
                     if !status.is_ok() {
                         break;
                     }
-                }
-                if !status.is_ok() {
-                    if have {
-                        unsafe { sift_scube_free(&raw mut acc) };
+                } else {
+                    if let Some(sp) = coal.flush() {
+                        status = crate::status_of(
+                            err,
+                            sift_f2a_scope_stream_range(
+                                eo.out,
+                                cur[sp.src_idx].sec,
+                                sp.src_off,
+                                sp.len,
+                            ),
+                        );
+                        if !status.is_ok() {
+                            break;
+                        }
                     }
-                    break;
-                }
-                if have {
-                    status = unsafe {
-                        crate::status_of(
+                    let mut acc = SiftScopeCubeAccC::default();
+                    let mut dm_acc: SiftEmDayMasksC = FromZeros::new_zeroed();
+                    let dm_acc = &mut dm_acc;
+                    let mut have = match read_cube_and_dm(&cur[s0], &e0, &raw mut acc, dm_acc) {
+                        Ok(v) => v,
+                        Err(st) => {
+                            status = st;
+                            break;
+                        }
+                    };
+                    while !heap.is_empty() && em_key_cmp(&cur[heap[0]].k, &best) == Ordering::Equal
+                    {
+                        let sr = heap[0];
+                        let er = cur[sr].cur;
+                        let mut cb = SiftScopeCubeAccC::default();
+                        let mut dm_r: SiftEmDayMasksC = FromZeros::new_zeroed();
+                        let dm_r = &mut dm_r;
+                        let cok = match read_cube_and_dm(&cur[sr], &er, &raw mut cb, dm_r) {
+                            Ok(v) => v,
+                            Err(st) => {
+                                status = st;
+                                break;
+                            }
+                        };
+                        if cok {
+                            if !have {
+                                acc = cb;
+                                *dm_acc = *dm_r;
+                                have = true;
+                            } else {
+                                status =
+                                    crate::status_of(err, em_merge_cube(&raw mut acc, &raw mut cb));
+                                if !status.is_ok() {
+                                    break;
+                                }
+                                sift_em_dm_merge(&mut *dm_acc, dm_r);
+                            }
+                        }
+                        status = crate::status_of(err, advance_secheap(&mut heap, &mut cur, sr));
+                        if !status.is_ok() {
+                            break;
+                        }
+                    }
+                    if !status.is_ok() {
+                        if have {
+                            sift_scube_free(&raw mut acc);
+                        }
+                        break;
+                    }
+                    if have {
+                        status = crate::status_of(
                             err,
                             sift_rs_f2a_em_out_emit_cube(eo, &best, &raw const acc, dm_acc),
-                        )
-                    };
-                    unsafe { sift_scube_free(&raw mut acc) };
-                    if !status.is_ok() {
-                        break;
+                        );
+                        sift_scube_free(&raw mut acc);
+                        if !status.is_ok() {
+                            break;
+                        }
                     }
                 }
             }
-        }
-        if status.is_ok()
-            && let Some(sp) = coal.flush()
-        {
-            status = unsafe {
-                crate::status_of(
+            if status.is_ok()
+                && let Some(sp) = coal.flush()
+            {
+                status = crate::status_of(
                     err,
                     sift_f2a_scope_stream_range(eo.out, cur[sp.src_idx].sec, sp.src_off, sp.len),
-                )
+                );
+            }
+            let mut finish_st = if status.is_ok() {
+                crate::status_of(err, sift_rs_f2a_em_out_finish(eo))
+            } else {
+                status
             };
-        }
-        let mut finish_st = if status.is_ok() {
-            unsafe { crate::status_of(err, sift_rs_f2a_em_out_finish(eo)) }
-        } else {
-            status
-        };
-        let mut eb_f = SiftErrBuf::default();
-        let st_f = unsafe {
-            crate::status_of(
+            let mut eb_f = SiftErrBuf::default();
+            let st_f = crate::status_of(
                 if finish_st.is_ok() { err } else { &mut eb_f },
                 sift_rs_f2a_em_out_free(eo),
-            )
-        };
-        if finish_st.is_ok() {
-            finish_st = st_f;
-        }
-        finish_st
-    })
+            );
+            if finish_st.is_ok() {
+                finish_st = st_f;
+            }
+            finish_st
+        })
+    }
 }
+#[inline]
 pub unsafe fn sift_rs_f2a_em_merge_sections(
     secs: *const SiftScopeSectionC,
     nsecs: u32,
@@ -467,6 +442,7 @@ pub unsafe fn sift_rs_f2a_em_merge_sections(
         )
     }
 }
+#[inline]
 pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
     secs: *const SiftScopeSectionC,
     nsecs: u32,
@@ -525,6 +501,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
         )
     }
 }
+#[inline]
 pub unsafe fn sift_rs_f2a_em_merge_filtered(
     old_sec: &SiftScopeSectionC,
     drop_ents: *const i64,

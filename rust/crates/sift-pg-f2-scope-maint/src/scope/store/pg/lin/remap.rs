@@ -9,9 +9,8 @@ use crate::scope::store::lineage::remap::{CScopeGenerationRunV3, CSiftHandoffRem
 use crate::scope::store::pg::access;
 use crate::scope::store::pg::lin::*;
 use crate::scope::store::pg::part_manifest::{sift_pg_part_blocks, sift_pg_part_open};
-use crate::scope::store::pg::reads;
-use crate::scope::store::pg::storage;
 use crate::scope::store::pg::{host_try_copy, sift_scope_am_pairs};
+use crate::scope::store::pg::{reads, storage};
 use crate::scope::store::prebuilt_lineage::CSiftLineageLog;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::slot_rt;
@@ -292,19 +291,22 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
     }
     Ok(())
 }
+#[inline]
 pub(crate) unsafe fn sift_pg_w6a_part_blocks_init(
     _index: *mut u8,
     part: *mut sift_pg_col::host::types::CSiftPart,
     vec: &mut CExtVec,
 ) -> Result<(), sift_host::SiftError> {
-    let (mut nb, mut base) = (0i32, ptr::null_mut());
-    let st = unsafe { sift_pg_part_blocks(part, &mut nb, &mut base) };
-    if st.is_ok() {
-        vec.ext = base;
-        vec.n = nb;
-        vec.cap = nb;
+    unsafe {
+        let (mut nb, mut base) = (0i32, ptr::null_mut());
+        let st = sift_pg_part_blocks(part, &mut nb, &mut base);
+        if st.is_ok() {
+            vec.ext = base;
+            vec.n = nb;
+            vec.cap = nb;
+        }
+        st
     }
-    st
 }
 pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
     rel: *mut HostRel,

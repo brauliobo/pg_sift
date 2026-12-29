@@ -1,6 +1,5 @@
-use crate::f2::scope::common::Datum;
-use crate::f2::scope::common::STREAM_HASH_MIN;
 pub(crate) use crate::f2::scope::common::STREAM_INIT_CELLS;
+use crate::f2::scope::common::{Datum, STREAM_HASH_MIN};
 use crate::f2::scope::unnest::two::outer::{
     CStreamParContResult, CStreamParValue, SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS,
     sift_rs_two_stream_outer_emit, sift_two_stream_outer_add_words, sift_two_stream_outer_can_fit,

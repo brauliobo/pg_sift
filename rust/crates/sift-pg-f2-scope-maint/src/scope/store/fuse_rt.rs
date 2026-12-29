@@ -87,10 +87,9 @@ unsafe fn fuse_lens_ptr(h: *const CFuseHdr) -> *const u64 {
 }
 unsafe extern "C" fn lz4r_read_cb(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        crate::pg_try_rs(
-            ptr::null_mut(),
-            sift_rs_f2b_lz4r_read(arg, off, len, dst.cast()),
-        );
+        crate::pg_try_fn(ptr::null_mut(), || {
+            sift_rs_f2b_lz4r_read(arg, off, len, dst.cast())
+        });
     }
 }
 unsafe extern "C" fn close_bf_normal(f: *mut *mut HostBufFile) {

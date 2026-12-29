@@ -1,18 +1,14 @@
 use crate::f2::scope::store::common;
 use crate::host::{p_list_len, p_list_nth};
-use crate::scope::store::cfg::api;
-use crate::scope::store::cfg::hooks;
-use crate::scope::store::cfg::maps;
 use crate::scope::store::cfg::structs::{CChunkRef, CF2Store, CGranuleView, CScopeCfgFull};
+use crate::scope::store::cfg::{api, hooks, maps};
 use crate::scope::store::map_cells::CSiftScopeMapMeasure;
-use crate::scope::store::pg::access;
-use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::pg::part_manifest::sift_pg_list_append_int;
 use crate::scope::store::pg::phase_stats::{
     sift_pg_col_value_lanes, sift_pg_list_has_int, sift_pg_store_is_table,
 };
-use crate::scope::store::pg::reads;
-use crate::scope::store::pg::storage;
+use crate::scope::store::pg::{access, host_try_copy};
+use crate::scope::store::pg::{reads, storage};
 use crate::scope::store::slot_abi::{CScopeRowsFull, CScopeSlotFull};
 use crate::scope::store::slot_meta_rt;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
@@ -21,8 +17,7 @@ use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 struct ScopePredicate {
@@ -45,16 +40,19 @@ struct VariantExcEntry {
 }
 const _: () = assert!(size_of::<VariantExcEntry>() == 8);
 /* ---- Indkey / List / Pull-Var / Map-Measure Matching ---- */
+#[inline]
 pub(crate) unsafe fn sift_pg_rel_indkey_find(base: *mut c_void, natts: i32, att: i16) -> i32 {
-    let mut a_p1 = ptr::null_mut();
-    let _ = unsafe { reads::sift_f2s_pg_rel_indkey_find(base.cast(), &raw mut a_p1) };
-    let vals = a_p1.cast::<i16>();
-    for i in 0..natts.max(0) as usize {
-        if unsafe { *vals.add(i) } == att {
-            return i as i32;
+    unsafe {
+        let mut a_p1 = ptr::null_mut();
+        let _ = reads::sift_f2s_pg_rel_indkey_find(base.cast(), &raw mut a_p1);
+        let vals = a_p1.cast::<i16>();
+        for i in 0..natts.max(0) as usize {
+            if *vals.add(i) == att {
+                return i as i32;
+            }
         }
+        -1
     }
-    -1
 }
 pub(crate) unsafe fn sift_pg_list_has_str(list: *const c_void, s: *const c_char) -> bool {
     let target = unsafe { CStr::from_ptr(s) }.to_bytes();
@@ -647,28 +645,28 @@ pub(crate) unsafe fn sift_pg_pred_filter(
     })
 }
 /* ---- Tuplesort Orchestration ---- */
+#[inline]
 pub(crate) unsafe fn sift_pg_mm_sort_begin(
     work_kb: i32,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_p0 = ptr::null_mut();
-        unsafe {
-            let st =
-                storage::sift_f2s_pg_tuplesort_begin_datum(i64::from(work_kb), &raw mut a_p0, err);
-            *out = a_p0.cast();
-            st
-        }
-    })
+    {
+        sift_pg_base::guard::call_host(|err| {
+            let mut a_p0 = ptr::null_mut();
+            unsafe {
+                let st = storage::sift_f2s_pg_tuplesort_begin_datum(
+                    i64::from(work_kb),
+                    &raw mut a_p0,
+                    err,
+                );
+                *out = a_p0.cast();
+                st
+            }
+        })
+    }
 }
-pub(crate) unsafe fn sift_pg_mm_sort_put_rec(
-    sort: *mut c_void,
-    m: *const CSiftScopeMapMeasure,
-    cnt: u64,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_scope_note_map_sort_put(sort.cast(), m.cast_mut().cast(), cnt, err)
-    })
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_pg_mm_sort_put_rec(sort: *mut c_void, m: *const CSiftScopeMapMeasure, cnt: u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_scope_note_map_sort_put(sort.cast(), m.cast_mut().cast(), cnt, err) });
 }
 pub(crate) unsafe fn sift_pg_mm_sort_finish_all(
     sort: *mut c_void,

@@ -34,9 +34,9 @@ pub(crate) fn sift_maint_stage(phase: i32, done: u64, total: u64) {
     crate::host::sift_maint_stage(phase as u32, done, total)
 }
 pub(crate) use crate::f2::scope::store::types::sift_maint_step_spent;
-pub(crate) use crate::host::sift_f2_progress_phase;
-pub(crate) use crate::host::sift_maint_aux_workers;
-pub(crate) use crate::host::sift_par_barrier_init;
+pub(crate) use crate::host::{
+    sift_f2_progress_phase, sift_maint_aux_workers, sift_par_barrier_init,
+};
 #[inline]
 pub(crate) unsafe fn sift_par_barrier_arrive(
     m: *mut sift_abi::handles::SiftParMember,

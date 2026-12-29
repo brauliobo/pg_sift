@@ -47,8 +47,7 @@ use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct CMemberPostHdr {
@@ -630,9 +629,11 @@ unsafe fn rewrite_topk_section(
                 for item in e.iter_mut().take(ne as usize) {
                     item.gidx = *plan.remap.add(item.gidx as usize);
                 }
-                let mut h = SiftTopKHeapC::default();
-                h.n = ne;
-                h.e = e.as_mut_ptr();
+                let h = SiftTopKHeapC {
+                    n: ne,
+                    e: e.as_mut_ptr(),
+                    ..Default::default()
+                };
                 let mut written = 0u32;
                 status = sift_rs_f2a_topk_write(&h, wn, (&raw mut rb).cast(), &mut written);
                 if status.is_err() {

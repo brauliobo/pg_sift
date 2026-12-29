@@ -60,9 +60,8 @@ pub unsafe fn sift_f2a_gran_source_runs_opt(
         Ok(())
     }
 }
-#[inline]
-pub unsafe fn sift_f2a_mpost_write_v2() -> bool {
-    unsafe { sift_format_version >= core::ffi::c_int::from(sift_abi::format::SIFT_F2_FMT_2_4) }
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2a_mpost_write_v2() -> bool => sift_format_version >= core::ffi::c_int::from(sift_abi::format::SIFT_F2_FMT_2_4);
 }
 #[inline]
 pub unsafe fn sift_f2a_scpool_meta(
@@ -78,7 +77,9 @@ pub unsafe fn sift_f2a_scpool_meta(
 }
 #[inline]
 pub unsafe fn sift_f2a_scpool_set_len(p: *mut SiftScopePoolC, len: u64) {
-    unsafe { (*p).len = len };
+    unsafe {
+        (*p).len = len;
+    }
 }
 pub unsafe fn sift_f2a_mpost_collect_source_parts(
     src_v: *const SiftScopePartSourceC,
@@ -124,9 +125,8 @@ pub unsafe fn sift_f2a_mpost_collect_source_parts(
         Ok(())
     }
 }
-#[inline]
-pub unsafe fn sift_f2a_mpost_rdep_validate(raw: *const c_char, len: u64) -> bool {
-    unsafe { crate::host::sift_rdep_validate(raw.cast(), len).is_null() }
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2a_mpost_rdep_validate(raw: *const c_char, len: u64) -> bool => crate::host::sift_rdep_validate(raw.cast(), len).is_null();
 }
 #[inline]
 pub unsafe fn sift_f2a_mpost_rdep_lookup(
@@ -135,29 +135,33 @@ pub unsafe fn sift_f2a_mpost_rdep_lookup(
     member: i64,
     ctx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let _ = crate::host::sift_rdep_lookup_i64(
-            raw.cast(),
-            len,
-            sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER,
-            0,
-            member,
-            Some(crate::f2::cube::mpost_read::lookup::sift_f2a_mpost_rdep_part_cb),
-            ctx,
-        );
+    {
+        unsafe {
+            let _ = crate::host::sift_rdep_lookup_i64(
+                raw.cast(),
+                len,
+                sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER,
+                0,
+                member,
+                Some(crate::f2::cube::mpost_read::lookup::sift_f2a_mpost_rdep_part_cb),
+                ctx,
+            );
+        }
+        Ok(())
     }
-    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2a_mpost_stat_add(postings: u64, slices: u64) {
-    #[cfg(feature = "testing")]
-    unsafe {
-        sift_preagg_refresh_stats[10] += postings as i64;
-        sift_preagg_refresh_stats[11] += slices as i64;
-    }
-    #[cfg(not(feature = "testing"))]
     {
-        let _ = (postings, slices);
+        #[cfg(feature = "testing")]
+        unsafe {
+            sift_preagg_refresh_stats[10] += postings as i64;
+            sift_preagg_refresh_stats[11] += slices as i64;
+        }
+        #[cfg(not(feature = "testing"))]
+        {
+            let _ = (postings, slices);
+        }
     }
 }
 #[inline]
@@ -240,43 +244,25 @@ pub unsafe fn sift_f2a_pair_iter_next(
     out: *mut SiftPairRunC,
     has_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a_flag0: bool = Default::default();
-        let st = unsafe {
-            cube::sift_pg_cube_pair_iter_next(it.cast(), out.cast(), &raw mut a_flag0, err)
-        };
-        if st == SiftStatus::Ok {
-            unsafe { *has_out = a_flag0 };
-        }
-        st
-    })
+    unsafe {
+        let f: unsafe extern "C" fn(*mut u8, *mut SiftPairRunC) -> bool =
+            crate::cast_fn_ptr((*it).next);
+        *has_out = sift_pg_base::pg::pg_try_call(|| f((*it).arg.cast(), out))?;
+        Ok(())
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_pair_iter_close(it: *mut SiftPairIterC) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        cube::sift_pg_cube_pair_iter_close(it.cast(), err)
-    })
+    unsafe {
+        if !it.is_null() {
+            let f: unsafe extern "C" fn(*mut u8) = crate::cast_fn_ptr((*it).close);
+            sift_pg_base::pg::pg_try_call(|| f((*it).arg.cast()))?;
+        }
+        Ok(())
+    }
 }
-#[inline]
-pub unsafe fn sift_f2a_pair_diff_cb(
-    cb: *const c_void,
-    cb_arg: *mut c_void,
-    member: i64,
-    key: i64,
-    old_mult: u64,
-    new_mult: u64,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        cube::sift_pg_cube_sift_pair_diff_cb(
-            cb.cast_mut(),
-            cb_arg,
-            member,
-            key,
-            old_mult,
-            new_mult,
-            err,
-        )
-    })
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2a_pair_diff_cb(cb: *const c_void, cb_arg: *mut c_void, member: i64, key: i64, old_mult: u64, new_mult: u64) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| cube::sift_pg_cube_sift_pair_diff_cb(cb.cast_mut(), cb_arg, member, key, old_mult, new_mult, err));
 }
 #[inline]
 pub unsafe fn sift_f2a_pck2_probe_write(
@@ -284,16 +270,18 @@ pub unsafe fn sift_f2a_pck2_probe_write(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     handled_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let pr = unsafe { (*pm).probe.cast::<SiftScopePairProbeC>() };
-    if !pr.is_null()
-        && let Some(f) = unsafe { (*pr).write_pck2 }
-    {
-        *handled_out = true;
-        unsafe { sift_pg_base::pg::pg_try_call(|| f((*pr).arg, out)) }?;
-    } else {
-        *handled_out = false;
+    unsafe {
+        let pr = (*pm).probe.cast::<SiftScopePairProbeC>();
+        if !pr.is_null()
+            && let Some(f) = (*pr).write_pck2
+        {
+            *handled_out = true;
+            sift_pg_base::pg::pg_try_call(|| f((*pr).arg, out))?;
+        } else {
+            *handled_out = false;
+        }
+        Ok(())
     }
-    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2a_cow_call_scan_cb(
@@ -307,25 +295,8 @@ pub unsafe fn sift_f2a_cow_call_scan_cb(
         sift_pg_base::pg::pg_try_call(|| f(ctx, member, key))
     }
 }
-#[inline]
-pub unsafe fn sift_f2a_cow_walk_touched(
-    pm: *const SiftScopePairMapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    lo: u32,
-    hi: u32,
-    ts_ctx: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        cube::sift_pg_cube_pck2_walk_touched(
-            pm.cast_mut().cast(),
-            src.cast_mut().cast(),
-            ts_ctx,
-            lo,
-            hi,
-            false,
-            err,
-        )
-    })
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2a_cow_walk_touched(pm: *const SiftScopePairMapC, src: *const crate::cube::abi::SiftScopeGranSourceC, lo: u32, hi: u32, ts_ctx: *mut c_void) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| cube::sift_pg_cube_pck2_walk_touched(pm.cast_mut().cast(), src.cast_mut().cast(), ts_ctx, lo, hi, false, err));
 }
 #[inline]
 pub unsafe fn sift_f2a_cow_probe_scan_range(
@@ -335,16 +306,17 @@ pub unsafe fn sift_f2a_cow_probe_scan_range(
     ctx: *mut c_void,
     used_lazy_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a_flag0: bool = Default::default();
-        let st = unsafe {
-            cube::sift_pg_cube_scan_range((*pm).probe.cast(), ctx, lo, hi, &raw mut a_flag0, err)
-        };
-        if st == SiftStatus::Ok {
-            unsafe { *used_lazy_out = a_flag0 };
-        }
-        st
-    })
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut f0 = false;
+            let st =
+                cube::sift_pg_cube_scan_range((*pm).probe.cast(), ctx, lo, hi, &raw mut f0, err);
+            if st == SiftStatus::Ok {
+                *used_lazy_out = f0;
+            }
+            st
+        })
+    }
 }
 #[inline]
 pub unsafe extern "C" fn sift_f2a_buffile_close_slot(fp: *mut *mut sift_abi::HostBufFile) {
@@ -357,10 +329,12 @@ pub unsafe extern "C" fn sift_f2a_buffile_close_slot(fp: *mut *mut sift_abi::Hos
 }
 #[inline]
 pub unsafe fn sift_f2a_em_test_note_slot_cache_hit() {
-    #[cfg(feature = "testing")]
-    unsafe {
-        (*crate::scope::store::pg::test_sql::sift_f2_scope_proj_em_stats.as_ptr())
-            .em_slot_cache_hits += 1;
+    {
+        #[cfg(feature = "testing")]
+        unsafe {
+            (*crate::scope::store::pg::test_sql::sift_f2_scope_proj_em_stats.as_ptr())
+                .em_slot_cache_hits += 1;
+        }
     }
 }
 #[inline]
@@ -382,18 +356,14 @@ pub unsafe fn sift_f2a_gran_source_rows_direct(
 }
 #[inline]
 pub unsafe fn sift_f2a_em_default_pool_limit() -> u64 {
-    let mut a_value0: u64 = Default::default();
-    unsafe { cube_reads::sift_pg_cube_read_scope_inline_pool_cap(&raw mut a_value0) };
-    a_value0
+    unsafe {
+        let mut a_value0: u64 = Default::default();
+        cube_reads::sift_pg_cube_read_scope_inline_pool_cap(&raw mut a_value0);
+        a_value0
+    }
 }
-#[inline]
-pub unsafe fn sift_f2a_scope_meta_fit(
-    m: *const SiftScopeMetaC,
-    out: *mut SiftScopeCubeAccC,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        cube::sift_pg_cube_scope_meta_fit(m.cast_mut().cast(), out.cast(), err)
-    })
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2a_scope_meta_fit(m: *const SiftScopeMetaC, out: *mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_scope_meta_fit(m.cast_mut().cast(), out.cast(), err) });
 }
 #[inline]
 pub unsafe fn sift_f2a_pool_dir_transition_log(p: *const SiftScopePoolC) {
@@ -430,55 +400,23 @@ pub unsafe fn sift_f2a_spill_init_blk(
             name.cast_mut().cast(),
             blk,
             nslots,
-        )
-    };
+        );
+    }
 }
-#[inline]
-pub unsafe fn sift_f2a_spill_append(
-    s: *mut SiftScopeSpillC,
-    data: *const u8,
-    len: u64,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        cube::sift_pg_cube_scope_spill_append(s.cast(), data.cast_mut().cast(), len, err)
-    })
-}
-#[inline]
-pub unsafe fn sift_f2a_spill_read(
-    s: *mut SiftScopeSpillC,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        cube::sift_pg_cube_scope_spill_read(s.cast(), dst.cast(), off, len, err)
-    })
-}
-#[inline]
-pub unsafe fn sift_f2a_spill_seek(
-    s: *mut SiftScopeSpillC,
-    off: u64,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_scope_spill_seek(s.cast(), off, err) })
-}
-#[inline]
-pub unsafe fn sift_f2a_spill_seal(s: *mut SiftScopeSpillC) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_scope_spill_seal(s.cast(), err) })
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2a_spill_append(s: *mut SiftScopeSpillC, data: *const u8, len: u64) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_scope_spill_append(s.cast(), data.cast_mut().cast(), len, err) });
+    pub sift_f2a_spill_read(s: *mut SiftScopeSpillC, off: u64, len: u64, dst: *mut u8) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_scope_spill_read(s.cast(), dst.cast(), off, len, err) });
+    pub sift_f2a_spill_seek(s: *mut SiftScopeSpillC, off: u64) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_scope_spill_seek(s.cast(), off, err) });
+    pub sift_f2a_spill_seal(s: *mut SiftScopeSpillC) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_scope_spill_seal(s.cast(), err) });
 }
 #[inline]
 pub unsafe fn sift_f2a_spill_free(s: *mut SiftScopeSpillC) {
-    unsafe { cube_reads::sift_pg_cube_read_scope_spill_free(s.cast()) };
+    unsafe {
+        cube_reads::sift_pg_cube_read_scope_spill_free(s.cast());
+    }
 }
-#[inline]
-pub unsafe fn sift_f2a_spill_copy_block(
-    dst: *mut SiftScopeSpillC,
-    src: *mut SiftScopeSpillC,
-    blk_idx: u32,
-    buf: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        cube::sift_pg_cube_scope_spill_window(dst.cast(), src.cast(), buf.cast(), blk_idx, err)
-    })
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2a_spill_copy_block(dst: *mut SiftScopeSpillC, src: *mut SiftScopeSpillC, blk_idx: u32, buf: *mut u8) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_scope_spill_window(dst.cast(), src.cast(), buf.cast(), blk_idx, err) });
 }
 #[inline]
 pub unsafe fn sift_f2a_sec_call_read(
@@ -499,13 +437,14 @@ pub unsafe extern "C" fn sift_f2a_buffile_close_unwind_slot(fp: *mut *mut sift_a
 }
 #[inline]
 pub unsafe fn sift_f2a_em_budget_limit(budget: usize) -> usize {
-    let mut a_value0: u64 = budget as u64;
-    unsafe { cube_reads::sift_pg_cube_read_limit_or(&raw mut a_value0) };
-    a_value0 as usize
+    unsafe {
+        let mut a_value0: u64 = budget as u64;
+        cube_reads::sift_pg_cube_read_limit_or(&raw mut a_value0);
+        a_value0 as usize
+    }
 }
-#[inline]
-pub unsafe fn sift_f2a_em_gate() -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_sift_f2_gate(err) })
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2a_em_gate() -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_sift_f2_gate(err) });
 }
 #[inline]
 pub unsafe fn sift_f2a_em_spill_debug_log(f: *mut sift_abi::HostBufFile, n: u64) {
@@ -523,10 +462,12 @@ pub unsafe fn sift_f2a_em_spill_debug_log(f: *mut sift_abi::HostBufFile, n: u64)
 }
 #[inline]
 pub unsafe fn sift_f2a_em_test_note_sparse_drop() {
-    #[cfg(feature = "testing")]
-    unsafe {
-        (*crate::scope::store::pg::test_sql::sift_f2_scope_proj_em_stats.as_ptr())
-            .em_sparse_drops += 1;
+    {
+        #[cfg(feature = "testing")]
+        unsafe {
+            (*crate::scope::store::pg::test_sql::sift_f2_scope_proj_em_stats.as_ptr())
+                .em_sparse_drops += 1;
+        }
     }
 }
 #[inline]

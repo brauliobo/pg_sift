@@ -255,44 +255,7 @@ F2S_TEST_SQL_TRAMP(sift_test_f2_scope_chunks_rewritten, 25)
 F2S_TEST_SQL_TRAMP(sift_test_f2_scope_packed_read_blocks, 26)
 F2S_TEST_SQL_TRAMP(sift_test_scope_meta_linear, 27)
 #include "postgres/ffi.h"
-SiftStatus sift_pg_scope_test_pg_argisnull(void *p_0, int64 i_0, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		FunctionCallInfo fcinfo = (FunctionCallInfo) p_0;
-		int			idx = (int) i_0;
-		(*u_1) = PG_ARGISNULL(idx);
-	); }
-SiftStatus sift_pg_scope_test_pg_getarg_bool(void *p_0, int64 i_0, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		FunctionCallInfo fcinfo = (FunctionCallInfo) p_0;
-		int			idx = (int) i_0;
-		(*u_1) = PG_GETARG_BOOL(idx);
-	); }
-SiftStatus sift_pg_scope_test_pg_getarg_int32(void *p_0, int64 i_0, int64 *i_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		FunctionCallInfo fcinfo = (FunctionCallInfo) p_0;
-		int			idx = (int) i_0;
-		(*i_1) = PG_GETARG_INT32(idx);
-	); }
-SiftStatus sift_pg_scope_test_pg_getarg_int64(void *p_0, int64 i_0, int64 *i_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		FunctionCallInfo fcinfo = (FunctionCallInfo) p_0;
-		int			idx = (int) i_0;
-		(*i_1) = PG_GETARG_INT64(idx);
-	); }
-SiftStatus sift_pg_scope_test_pg_getarg_oid(void *p_0, int64 i_0, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		FunctionCallInfo fcinfo = (FunctionCallInfo) p_0;
-		int			idx = (int) i_0;
-		(*u_1) = PG_GETARG_OID(idx);
-	); }
-SiftStatus sift_pg_scope_test_text_to_cstring(void *p_0, void **p_1, int64 i_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		FunctionCallInfo fcinfo = (FunctionCallInfo) p_0;
-		int			idx = (int) i_0;
-		(*p_1) = text_to_cstring(PG_GETARG_TEXT_PP(idx));
-	); }
 SiftStatus sift_pg_scope_test_direct_function_call1(void *p_1, uint64 *u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_2) = DirectFunctionCall1(jsonb_in, CStringGetDatum((const char *) p_1))); }
-SiftStatus sift_pg_scope_test_get_call_result_type(void *p_0, void *p_1, void *p_2, uint64 *u_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		FunctionCallInfo fcinfo = (FunctionCallInfo) p_0;
-		TupleDesc	td = NULL;
-		SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &td) == TYPEFUNC_COMPOSITE, "(*u_2) = type must be a row type");
-		(*u_2) = HeapTupleGetDatum(heap_form_tuple(td, (Datum *) p_1, (bool *) p_2));
-	); }
-SiftStatus sift_pg_scope_test_rel_must_exist(uint64 u_1, uint64 *u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_2) = sift_rel_must_exist((Oid) u_1)); }
 SiftStatus sift_pg_scope_test_inspect_expect(const char *p_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_inspect_expect((Oid) u_1, p_0, NULL)); }
 SiftStatus sift_pg_scope_test_partition_compact_opts(void *p_0, void *p_1, uint64 u_1, uint64 *u_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		FunctionCallInfo fcinfo = (FunctionCallInfo) p_0;
@@ -307,6 +270,5 @@ SiftStatus sift_pg_scope_test_partition_compact_opts(void *p_0, void *p_1, uint6
 		pfree(gens);
 		relation_close(rel, ShareUpdateExclusiveLock);
 	); }
-SiftStatus sift_pg_scope_test_ereport(void *p_0, int64 i_0, SiftErrBuf *err) { SIFT_LEAF_TRY(ereport(ERROR, (errcode((int) i_0), errmsg("%s", (const char *) p_0)))); }
 #endif							/* SIFT_TESTING */
 #include "postgres/callbacks/test.h"

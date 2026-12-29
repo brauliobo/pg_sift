@@ -301,18 +301,22 @@ pub(crate) fn fits_inl(l: u64) -> bool {
 }
 #[inline]
 pub(crate) unsafe fn part_cost(rel: *mut HostRel, l: u64, inl: bool) -> u64 {
-    let np = if inl { 0 } else { payload_pages(l) };
-    let ninline =
-        ((SIFT_PAGE_PAYLOAD - size_of::<CPartHeaderData>() - size_of::<CSiftSecDirEntry>())
-            / size_of::<CSiftExtent>()) as u32;
-    unsafe { sift_pg_part_write_cost(rel, np, ninline) }
+    unsafe {
+        let np = if inl { 0 } else { payload_pages(l) };
+        let ninline =
+            ((SIFT_PAGE_PAYLOAD - size_of::<CPartHeaderData>() - size_of::<CSiftSecDirEntry>())
+                / size_of::<CSiftExtent>()) as u32;
+        sift_pg_part_write_cost(rel, np, ninline)
+    }
 }
 #[inline]
 unsafe fn ne_cost(rel: *mut HostRel, off: u64, len: u64) -> u64 {
-    if len == 0 || (off & SIFT_SCOPE_EXTENT_BIT) != 0 {
-        0
-    } else {
-        unsafe { part_cost(rel, len, fits_inl(len)) }
+    unsafe {
+        if len == 0 || (off & SIFT_SCOPE_EXTENT_BIT) != 0 {
+            0
+        } else {
+            part_cost(rel, len, fits_inl(len))
+        }
     }
 }
 pub(crate) unsafe fn enable_meas_only(
@@ -464,12 +468,15 @@ unsafe extern "C" fn fill_slice_cb(a: *mut c_void, o: u64, l: u64, d: *mut c_cha
     }
 }
 #[cfg(feature = "testing")]
+#[inline]
 unsafe fn note_part_blocks(p: &CSiftPart) {
-    let mut b = 1u64 + (p.nextlist_pages as u64);
-    for i in 0..(p.hdr.total_extents as usize) {
-        b += u64::from(unsafe { (*p.extents.add(i)).nblocks });
+    unsafe {
+        let mut b = 1u64 + (p.nextlist_pages as u64);
+        for i in 0..(p.hdr.total_extents as usize) {
+            b += u64::from((*p.extents.add(i)).nblocks);
+        }
+        count_extent_bytes(b * (BLCKSZ as u64));
     }
-    count_extent_bytes(b * (BLCKSZ as u64));
 }
 unsafe fn store_extent(
     rel: *mut HostRel,
@@ -482,10 +489,10 @@ unsafe fn store_extent(
     off: &mut u64,
     len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         if len == 0 {
             *off = 0;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if (*off & SIFT_SCOPE_EXTENT_BIT) != 0 {
             let pv = ((*off & !SIFT_SCOPE_EXTENT_BIT) >> 32) as u32;
@@ -494,10 +501,7 @@ unsafe fn store_extent(
                 pv < o.nextents && (*o.extents.add(pv as usize)).len == len
             };
             if !ok {
-                return crate::status_of(
-                    err,
-                    sift_pg_invariant_fail(c"invalid scope chunk reuse".as_ptr()),
-                );
+                return sift_pg_invariant_fail(c"invalid scope chunk reuse".as_ptr());
             }
             let src = *(*old_ptr).extents.add(pv as usize);
             *ex.add(sl as usize) = CScopeChunkExtent {
@@ -523,51 +527,47 @@ unsafe fn store_extent(
                 fill: Some(fill_slice_cb),
                 fill_arg: (&raw mut slc).cast(),
             };
-            let cx = match crate::f2::scope::store::common::mcxt_create_child(
+            let cx = crate::f2::scope::store::common::mcxt_create_child(
                 c"sift scope extent write",
                 false,
-            )
-            .map_err(|e| crate::status_of(err, Err(e)))
-            {
-                Ok(c) => c,
-                Err(st) => return st,
-            };
+            )?;
             let pv = sift_pg_mcxt_switch(cx);
             if fits_inl(len) {
-                let b = sift_host_alloc(cx, ptr::null_mut(), len as usize, 0, false, err);
-                if b.is_null() {
+                let mut b: *mut u8 = ptr::null_mut();
+                if let Err(e) = crate::call_host_ptr(|err| {
+                    b = sift_host_alloc(cx, ptr::null_mut(), len as usize, 0, false, err);
+                    if b.is_null() {
+                        SiftStatus::ErrOom
+                    } else {
+                        SiftStatus::Ok
+                    }
+                }) {
                     let _ = sift_pg_mcxt_switch(pv);
                     sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
-                    return SiftStatus::ErrOom;
+                    return Err(e);
                 }
                 fill_slice_cb((&raw mut slc).cast(), 0, len, b.cast());
                 sec.data = b.cast();
                 sec.fill = None;
             }
             let mut rf = CSiftManifestScopeRef::default();
-            let st = crate::status_of(
-                err,
-                sift_rs_f2b_write_sections(
-                    rel,
-                    ord,
-                    &raw const sec,
-                    1,
-                    gen_base + u64::from(sl),
-                    0,
-                    ptr::null_mut(),
-                    &mut rf,
-                ),
+            let st = sift_rs_f2b_write_sections(
+                rel,
+                ord,
+                &raw const sec,
+                1,
+                gen_base + u64::from(sl),
+                0,
+                ptr::null_mut(),
+                &mut rf,
             );
             let mut pt = ptr::null_mut();
-            let st = if st == SiftStatus::Ok {
-                crate::status_of(
-                    err,
-                    sift_pg_part_open(rel, rf.header_blk, rf.meta_gen, 0, &mut pt),
-                )
+            let st = if st.is_ok() {
+                sift_pg_part_open(rel, rf.header_blk, rf.meta_gen, 0, &mut pt)
             } else {
                 st
             };
-            if st == SiftStatus::Ok {
+            if st.is_ok() {
                 #[cfg(feature = "testing")]
                 {
                     count_extent_writes(1);
@@ -584,11 +584,11 @@ unsafe fn store_extent(
             }
             let _ = sift_pg_mcxt_switch(pv);
             sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
-            sift_pg_base::try_status!(st);
+            st?;
         }
         *off = SIFT_SCOPE_EXTENT_BIT | (u64::from(sl) << 32);
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 #[repr(C)]
 struct RootOut {

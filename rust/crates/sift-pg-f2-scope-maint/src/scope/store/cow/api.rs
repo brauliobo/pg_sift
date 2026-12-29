@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_scope_cow_link(
     staging: *const c_void,
     build: *mut c_void,
 ) {
-    unsafe { crate::pg_try_rs(rel, sift_rs_f2b_cow_link(rel, root, staging, build)) };
+    unsafe { crate::pg_try_fn(rel, || sift_rs_f2b_cow_link(rel, root, staging, build)) };
 }
 pub unsafe extern "C" fn sift_f2_scope_open_part(
     rel: *mut HostRel,
@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_f2_scope_open_ref(
     m: *mut c_void,
     flags: u32,
 ) {
-    unsafe { crate::pg_try_rs(rel, sift_rs_f2b_scope_open_ref(rel, sref, m, flags)) };
+    unsafe { crate::pg_try_fn(rel, || sift_rs_f2b_scope_open_ref(rel, sref, m, flags)) };
 }
 pub(crate) unsafe extern "C" fn sift_ctree_read(
     arg: *mut c_void,
@@ -160,30 +160,28 @@ pub(crate) unsafe fn sift_lz4w_init(
 }
 pub(crate) unsafe extern "C" fn sift_lz4w_write(arg: *mut c_void, bytes: *const u8, len: u64) {
     unsafe {
-        crate::pg_try_rs(
-            ptr::null_mut(),
-            sift_rs_f2b_lz4w_write(arg, bytes.cast(), len),
-        )
+        crate::pg_try_fn(ptr::null_mut(), || {
+            sift_rs_f2b_lz4w_write(arg, bytes.cast(), len)
+        })
     };
 }
 pub(crate) unsafe fn sift_lz4w_finish(w: *mut c_void) -> u64 {
     let mut total = 0u64;
-    unsafe { crate::pg_try_rs(ptr::null_mut(), sift_rs_f2b_lz4w_finish(w, &mut total)) };
+    unsafe { crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_lz4w_finish(w, &mut total)) };
     total
 }
 pub(crate) unsafe fn sift_lz4r_open(r: *mut c_void, f: *mut HostBufFile, disk_len: u64) {
-    unsafe { crate::pg_try_rs(ptr::null_mut(), sift_rs_f2b_lz4r_open(r, f, disk_len)) };
+    unsafe { crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_lz4r_open(r, f, disk_len)) };
 }
 pub(crate) unsafe extern "C" fn sift_lz4r_read(arg: *mut c_void, off: u64, len: u64, dst: *mut u8) {
     unsafe {
-        crate::pg_try_rs(
-            ptr::null_mut(),
-            sift_rs_f2b_lz4r_read(arg, off, len, dst.cast()),
-        )
+        crate::pg_try_fn(ptr::null_mut(), || {
+            sift_rs_f2b_lz4r_read(arg, off, len, dst.cast())
+        })
     };
 }
 pub(crate) unsafe fn sift_lz4r_close(r: *mut c_void) {
-    unsafe { crate::pg_try_rs(ptr::null_mut(), sift_rs_f2b_lz4r_close(r)) };
+    unsafe { crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_lz4r_close(r)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_handoff_write(arg: *mut c_void, bytes: *const u8, len: u64) {

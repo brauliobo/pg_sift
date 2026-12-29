@@ -287,10 +287,12 @@ unsafe fn resolve_2key_matches(
             va.len = nuniq as u16;
             va.all_valid = true;
             va.dense = true;
-            let mut ve = CSiftVec::default();
-            ve.len = nuniq as u16;
-            ve.all_valid = true;
-            ve.dense = true;
+            let mut ve = CSiftVec {
+                len: nuniq as u16,
+                all_valid: true,
+                dense: true,
+                ..Default::default()
+            };
             if dd.dim_kexpr.is_null() {
                 ve.r#type = SVEC_STRVIEW;
                 ve.data = ms.as_mut_ptr().cast();

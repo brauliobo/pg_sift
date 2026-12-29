@@ -287,10 +287,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
         sift_rs_f2a_scope_l1_base(old, nd, &mut blk_off)?;
         let blen = (block_end(ndr) - u64::from(base)) as u32;
         let (owned, blk) =
-            match crate::f2::cube::bytes_view(ptr::from_ref(&oldr.l1), blk_off, u64::from(blen)) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
+            (crate::f2::cube::bytes_view(ptr::from_ref(&oldr.l1), blk_off, u64::from(blen)))?;
         sift_smonth_init(months);
         sift_sday_init(days);
         let mut ok = false;

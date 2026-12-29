@@ -16,51 +16,25 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c::sift_host_free;
 
-use crate::scope::store::cfg::hooks::F2bCfgColMetaC;
-use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_is_measure_leaf;
-use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_is_member_ok;
-use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_is_path_leaf;
-use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_is_plain_leaf;
-use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_parse_measure_token;
-use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_ring_kind;
-use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_select_auto;
-use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_validate_measures;
-use crate::scope::store::cfg::structs::CColDef;
-use crate::scope::store::cfg::structs::CColRelScope;
-use crate::scope::store::cfg::structs::CF2Store;
-use crate::scope::store::cfg::structs::CScopeCfgFull;
-use crate::scope::store::cfg::structs::CScopeDimDesc;
-use crate::scope::store::cfg::structs::CScopeKeyDecl;
-use crate::scope::store::cfg::structs::CScopeMeasureOption;
-use crate::scope::store::cfg::structs::CScopeOptions;
-use crate::scope::store::cfg::structs::base_measures_of;
-use crate::scope::store::cfg::structs::sift_pg_bad_opt_err;
-use crate::scope::store::cfg::structs::sift_pg_col_value_lanes;
-use crate::scope::store::cfg::structs::sift_pg_f2_delta_attnum;
-use crate::scope::store::cfg::structs::sift_pg_list_append_int;
-use crate::scope::store::cfg::structs::sift_pg_list_append_ptr;
-use crate::scope::store::cfg::structs::sift_pg_list_has_int;
-use crate::scope::store::cfg::structs::sift_pg_list_has_str;
-use crate::scope::store::cfg::structs::sift_pg_list_len;
-use crate::scope::store::cfg::structs::sift_pg_list_nth_int;
-use crate::scope::store::cfg::structs::sift_pg_list_nth_ptr;
-use crate::scope::store::cfg::structs::sift_pg_pred_filter;
-use crate::scope::store::cfg::structs::sift_pg_pred_init;
-use crate::scope::store::cfg::structs::sift_pg_pred_slab;
-use crate::scope::store::cfg::structs::sift_pg_pred_want;
-use crate::scope::store::cfg::structs::sift_pg_pull_var_attnos;
-use crate::scope::store::cfg::structs::sift_pg_rel_indkey_find;
-use crate::scope::store::cfg::structs::sift_pg_rel_is_index;
-use crate::scope::store::cfg::structs::sift_pg_scope_spec_at;
-use crate::scope::store::cfg::structs::sift_pg_scope_time_leaf;
-use crate::scope::store::cfg::structs::sift_pg_split_ident;
-use crate::scope::store::cfg::structs::sift_pg_store_is_table;
-use crate::scope::store::cfg::structs::sift_pg_unsupported_member_err;
+use crate::scope::store::cfg::hooks::{
+    F2bCfgColMetaC, sift_rs_f2b_cfg_is_measure_leaf, sift_rs_f2b_cfg_is_member_ok,
+    sift_rs_f2b_cfg_is_path_leaf, sift_rs_f2b_cfg_is_plain_leaf,
+    sift_rs_f2b_cfg_parse_measure_token, sift_rs_f2b_cfg_ring_kind, sift_rs_f2b_cfg_select_auto,
+    sift_rs_f2b_cfg_validate_measures,
+};
+use crate::scope::store::cfg::structs::{
+    CColDef, CColRelScope, CF2Store, CScopeCfgFull, CScopeDimDesc, CScopeKeyDecl,
+    CScopeMeasureOption, CScopeOptions, base_measures_of, sift_pg_bad_opt_err,
+    sift_pg_col_value_lanes, sift_pg_f2_delta_attnum, sift_pg_list_append_int,
+    sift_pg_list_append_ptr, sift_pg_list_has_int, sift_pg_list_has_str, sift_pg_list_len,
+    sift_pg_list_nth_int, sift_pg_list_nth_ptr, sift_pg_pred_filter, sift_pg_pred_init,
+    sift_pg_pred_slab, sift_pg_pred_want, sift_pg_pull_var_attnos, sift_pg_rel_indkey_find,
+    sift_pg_rel_is_index, sift_pg_scope_spec_at, sift_pg_scope_time_leaf, sift_pg_split_ident,
+    sift_pg_store_is_table, sift_pg_unsupported_member_err,
+};
 use crate::scope::store::dims::rt::sift_f2s_dim_reads;
-use crate::scope::store::list::meas_rt::sift_f2s_list_reads;
-use crate::scope::store::list::meas_rt::sift_f2s_list_value_leaf;
-use crate::scope::store::mm_rt::sift_f2b_hook_mm_key_leaf;
-use crate::scope::store::mm_rt::sift_f2b_hook_mm_reads;
+use crate::scope::store::list::meas_rt::{sift_f2s_list_reads, sift_f2s_list_value_leaf};
+use crate::scope::store::mm_rt::{sift_f2b_hook_mm_key_leaf, sift_f2b_hook_mm_reads};
 use crate::scope::store::over::core::SIFT_SCOPE_MEAS_CAP;
 use crate::scope::store::pg_leaf::sift_pg_bms_add_member;
 use crate::scope::store::types::sift_pg_rel_locator_copy;

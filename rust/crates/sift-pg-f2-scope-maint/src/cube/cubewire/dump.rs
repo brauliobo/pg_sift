@@ -166,10 +166,7 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
             arg: ptr::null_mut(),
         };
         let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
-        let hdr_ok = match scube_read_header_inner(ptr::from_ref(&sec), 0, len, &mut h, &mut hlen) {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
+        let hdr_ok = (scube_read_header_inner(ptr::from_ref(&sec), 0, len, &mut h, &mut hlen))?;
         if !hdr_ok {
             *ok_out = false;
             return Ok(());

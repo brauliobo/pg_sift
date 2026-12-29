@@ -48,8 +48,7 @@ impl Default for MemStrCache {
     }
 }
 
-use crate::host::sift_keymap_transient_n;
-use crate::host::sift_member_hash_bytes;
+use crate::host::{sift_keymap_transient_n, sift_member_hash_bytes};
 
 use super::mem_repl_rt::{
     sift_f2b_hook_cfg_mem, sift_f2b_hook_keymap_bytes, sift_f2b_hook_keystore_word_codes,

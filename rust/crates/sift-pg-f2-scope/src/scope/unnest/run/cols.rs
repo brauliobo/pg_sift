@@ -184,12 +184,14 @@ pub(crate) unsafe fn col_index(
                 UN_CLS_I64
             };
             {
-                let mut uc = CUnCol::default();
-                uc.leaf = leaf;
-                uc.cls = cls;
-                uc.typid = UN_OID_BOOL;
-                uc.read = true;
-                uc.mask = u.nmasks;
+                let uc = CUnCol {
+                    leaf,
+                    cls,
+                    typid: UN_OID_BOOL,
+                    read: true,
+                    mask: u.nmasks,
+                    ..Default::default()
+                };
                 *u.cols.add(idx as usize) = uc;
             }
             *out_idx = idx;
@@ -213,10 +215,12 @@ pub(crate) unsafe fn col_index(
         let d = &*sch.cols.add(leaf as usize);
         if jtype {
             {
-                let mut uc = CUnCol::default();
-                uc.leaf = leaf;
-                uc.cls = UN_CLS_TEXT;
-                uc.jtype = true;
+                let mut uc = CUnCol {
+                    leaf,
+                    cls: UN_CLS_TEXT,
+                    jtype: true,
+                    ..Default::default()
+                };
                 uc.jbase = if d.r#type == UN_COLT_BOOL {
                     UN_COLTAG_BOOLEAN
                 } else if d.r#type == UN_COLT_TEXT {
@@ -232,14 +236,16 @@ pub(crate) unsafe fn col_index(
             return SiftStatus::Ok;
         }
         {
-            let mut uc = CUnCol::default();
-            uc.leaf = leaf;
-            uc.cls = unnest_class_of_oid(c.typid);
-            uc.month = month;
-            uc.json = (c.jleaf > 0 || vatt_is_json(c.attno)) && !col_def_arrlen_lane(d);
-            uc.typid = c.typid;
-            uc.jint = jint;
-            uc.read = true;
+            let mut uc = CUnCol {
+                leaf,
+                cls: unnest_class_of_oid(c.typid),
+                month,
+                json: (c.jleaf > 0 || vatt_is_json(c.attno)) && !col_def_arrlen_lane(d),
+                typid: c.typid,
+                jint,
+                read: true,
+                ..Default::default()
+            };
             let (mut key, mut klen) = (ptr::null(), 0i32);
             if *r.key_leaf.add(leaf as usize) && sift_f2_def_top_key(d, &mut key, &mut klen) {
                 uc.json = true;
@@ -389,10 +395,12 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), sif
                 u.outer_slot[k * UN_XCMPS + c] = slot;
             }
             if xt.doc_leaf >= 0 {
-                let mut dc = CSiftAggCol::default();
-                dc.attno = 1;
-                dc.typid = UN_OID_BOOL;
-                dc.jleaf = xt.doc_leaf + 1;
+                let dc = CSiftAggCol {
+                    attno: 1,
+                    typid: UN_OID_BOOL,
+                    jleaf: xt.doc_leaf + 1,
+                    ..Default::default()
+                };
                 let (before, mut idx) = (u.ncols, 0i32);
                 crate::try_status!(col_index(u, r, &dc, false, &mut idx, err));
                 if u.ncols > before {

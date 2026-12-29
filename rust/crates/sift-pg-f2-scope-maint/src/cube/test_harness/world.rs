@@ -223,9 +223,11 @@ fn build_and_verify(
             .cast::<SiftScopeMemberKeyC>();
         ptr::copy_nonoverlapping(w.pairs.as_ptr(), pg_pairs, n);
         let pm = crate::f2::cube::pairmap::sift_spm_build(pg_pairs, n as u64, false);
-        let mut shape = SiftScopeShapeC::default();
-        shape.nmeas = 1;
-        shape.ndims = 1;
+        let shape = SiftScopeShapeC {
+            nmeas: 1,
+            ndims: 1,
+            ..Default::default()
+        };
         let mut out_buf = stringinfo_new(4096);
         let (mut evictions, mut l1_flushes, mut spilled_keys, mut peak_bytes, mut runs) =
             (0u64, 0u64, 0u64, 0u64, 0u32);

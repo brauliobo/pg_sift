@@ -281,8 +281,7 @@ pub(crate) use crate::f2::preagg::lookup::orch::sift_meta_is_f2;
 use crate::f2::scope::store::pg_leaf::sift_f2_step_budget;
 pub(crate) use crate::host::sift_maint_step_active;
 use crate::host::sift_maint_step_can_reserve_since;
-pub(crate) use crate::host::sift_maint_step_lock_waiter;
-pub(crate) use crate::host::sift_maint_step_spent;
+pub(crate) use crate::host::{sift_maint_step_lock_waiter, sift_maint_step_spent};
 #[inline]
 pub(crate) unsafe fn sift_source_begin(c: *mut c_void, e: *const CSiftPartitionEntry) {
     unsafe { crate::host::sift_source_begin(c.cast(), e.cast()) }

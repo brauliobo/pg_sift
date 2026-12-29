@@ -61,50 +61,42 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
     key_ord: u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    *ok_out = false;
-    let SbldPcontribInfo {
-        shape,
-        time_leaf,
-        flags,
-        pcw_sec,
-        pcw_hdr,
-        pcw_ready,
-        ..
-    } = unsafe { sbld_pcontrib_info(b) };
-    if !pcw_ready {
-        return Ok(());
-    }
-    let kr = unsafe {
-        sift_f2a_phase_visit_pcontrib(9);
-        &mut *k
-    };
-    let has_time = time_leaf >= 0;
-    let dual = (flags & SIFT_SMETA_DUAL_EXCL) != 0;
-    let mut lo = 0u32;
-    let mut hi = 0u32;
-    let st =
-        unsafe { sift_rs_f2a_pcontrib_key_range(pcw_sec, &*pcw_hdr, kr.ord, &mut lo, &mut hi) };
-    if !st.is_ok() || lo == hi {
-        return st;
-    }
-    let esz = size_of::<SiftScopePartContribEntryC>() as u64;
-    let dir_off = unsafe { (*pcw_hdr).dir_off };
-    for i in lo..hi {
-        let e: SiftScopePartContribEntryC =
-            match unsafe { crate::f2::cube::read_pod(pcw_sec, dir_off + u64::from(i) * esz) } {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-        let (owned, bytes) = match unsafe {
-            crate::f2::cube::bytes_view(pcw_sec, e.cube_off, u64::from(e.cube_len))
-        } {
-            Ok(v) => v,
-            Err(e) => return Err(e),
+    unsafe {
+        *ok_out = false;
+        let SbldPcontribInfo {
+            shape,
+            time_leaf,
+            flags,
+            pcw_sec,
+            pcw_hdr,
+            pcw_ready,
+            ..
+        } = sbld_pcontrib_info(b);
+        if !pcw_ready {
+            return Ok(());
+        }
+        let kr = {
+            sift_f2a_phase_visit_pcontrib(9);
+            &mut *k
         };
-        let mut ex = ptr::null_mut();
-        let mut fok = false;
-        let st = unsafe {
-            sift_rs_f2a_pcontrib_fold_blob(
+        let has_time = time_leaf >= 0;
+        let dual = (flags & SIFT_SMETA_DUAL_EXCL) != 0;
+        let mut lo = 0u32;
+        let mut hi = 0u32;
+        let st = sift_rs_f2a_pcontrib_key_range(pcw_sec, &*pcw_hdr, kr.ord, &mut lo, &mut hi);
+        if !st.is_ok() || lo == hi {
+            return st;
+        }
+        let esz = size_of::<SiftScopePartContribEntryC>() as u64;
+        let dir_off = (*pcw_hdr).dir_off;
+        for i in lo..hi {
+            let e: SiftScopePartContribEntryC =
+                (crate::f2::cube::read_pod(pcw_sec, dir_off + u64::from(i) * esz))?;
+            let (owned, bytes) =
+                (crate::f2::cube::bytes_view(pcw_sec, e.cube_off, u64::from(e.cube_len)))?;
+            let mut ex = ptr::null_mut();
+            let mut fok = false;
+            let st = sift_rs_f2a_pcontrib_fold_blob(
                 bytes,
                 e.cube_len,
                 shape,
@@ -115,53 +107,48 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
                 &mut kr.l2_days,
                 &mut ex,
                 &mut fok,
-            )
-        };
-        unsafe { pfree(owned) };
-        if !st.is_ok() {
-            if !ex.is_null() {
-                unsafe { sift_pcontrib_free_excl(&mut ex) };
-            }
-            return st;
-        }
-        if !fok {
-            if !ex.is_null() {
-                unsafe { sift_pcontrib_free_excl(&mut ex) };
-            }
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope build: damaged partition contribution",
-            ));
-        }
-        if !ex.is_null() {
-            let st = unsafe { sift_f2a_sbld_ensure_excl(b, k) };
+            );
+            pfree(owned);
             if !st.is_ok() {
-                unsafe { sift_pcontrib_free_excl(&mut ex) };
+                if !ex.is_null() {
+                    sift_pcontrib_free_excl(&mut ex);
+                }
                 return st;
             }
-            let (kex, exr) = unsafe { (&mut *kr.excl, &*ex) };
-            let mut mst = unsafe { scube_merge_inner(&mut kex.all, &exr.all, ptr::null()) };
-            if mst.is_ok() {
-                mst = unsafe {
-                    sift_rs_f2a_smonth_merge(&mut kex.months, shape, &exr.months, ptr::null())
-                };
+            if !fok {
+                if !ex.is_null() {
+                    sift_pcontrib_free_excl(&mut ex);
+                }
+                return Err(crate::err_of(
+                    SiftStatus::ErrInvariant,
+                    "scope build: damaged partition contribution",
+                ));
             }
-            if mst.is_ok() {
-                mst =
-                    unsafe { sift_rs_f2a_sday_merge(&mut kex.days, shape, &exr.days, ptr::null()) };
+            if !ex.is_null() {
+                let st = sift_f2a_sbld_ensure_excl(b, k);
+                if !st.is_ok() {
+                    sift_pcontrib_free_excl(&mut ex);
+                    return st;
+                }
+                let (kex, exr) = (&mut *kr.excl, &*ex);
+                let mut mst = scube_merge_inner(&mut kex.all, &exr.all, ptr::null());
+                if mst.is_ok() {
+                    mst =
+                        sift_rs_f2a_smonth_merge(&mut kex.months, shape, &exr.months, ptr::null());
+                }
+                if mst.is_ok() {
+                    mst = sift_rs_f2a_sday_merge(&mut kex.days, shape, &exr.days, ptr::null());
+                }
+                sift_pcontrib_free_excl(&mut ex);
+                mst?;
             }
-            unsafe { sift_pcontrib_free_excl(&mut ex) };
-            mst?;
-        }
-        if !out_pcw.is_null() && hi - lo >= 2 {
-            unsafe {
+            if !out_pcw.is_null() && hi - lo >= 2 {
                 sift_rs_f2a_pcw_copy_section(
                     out_pcw, key_ord, e.part_id, pcw_sec, e.cube_off, e.cube_len,
-                )
-            }?;
+                )?;
+            }
         }
-    }
-    unsafe {
+
         sift_smonth_sort(&kr.l2_months);
         sift_sday_sort(&kr.l2_days);
         if !kr.excl.is_null() {
@@ -169,8 +156,9 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
             sift_sday_sort(&(*kr.excl).days);
         }
         *ok_out = !out_pcw.is_null() && hi - lo >= 2;
+
+        Ok(())
     }
-    Ok(())
 }
 pub unsafe fn sift_rs_f2a_sbld_part_switch(
     b: *mut crate::cube::abi::RustScopeBuild,

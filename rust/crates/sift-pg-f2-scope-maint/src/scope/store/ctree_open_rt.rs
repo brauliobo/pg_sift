@@ -72,45 +72,45 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_part_run(
     flags: u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        *ok_out = false;
-        let cx = match unsafe {
-            crate::f2::scope::store::common::mcxt_create_child(c"sift scope summary", false)
-                .map_err(|e| crate::status_of(err, Err(e)))
-        } {
-            Ok(c) => c,
-            Err(st) => return st,
-        };
-        let old = unsafe { sift_pg_mcxt_switch(cx) };
-        let mut ok = false;
-        let is_dj = unsafe { !sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).is_null() };
-        let st = if is_dj {
-            unsafe {
+    unsafe {
+        sift_pg_base::guard::call_host(|err| {
+            *ok_out = false;
+            let cx = match crate::f2::scope::store::common::mcxt_create_child(
+                c"sift scope summary",
+                false,
+            )
+            .map_err(|e| crate::status_of(err, Err(e)))
+            {
+                Ok(c) => c,
+                Err(st) => return st,
+            };
+            let old = sift_pg_mcxt_switch(cx);
+            let mut ok = false;
+            let is_dj = !sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).is_null();
+            let st = if is_dj {
                 crate::guard::run_ffi(err, || {
                     sift_rs_f2b_dj_open(rel, part, m.cast(), flags, &mut ok)
                 })
-            }
-        } else {
-            unsafe {
+            } else {
                 crate::status_of(
                     err,
                     sift_rs_f2b_ctree_open(rel, part, m.cast(), flags, &mut ok),
                 )
+            };
+            let _ = sift_pg_mcxt_switch(old);
+            if st != SiftStatus::Ok {
+                sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
+                return st;
             }
-        };
-        let _ = unsafe { sift_pg_mcxt_switch(old) };
-        if st != SiftStatus::Ok {
-            unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast()) };
-            return st;
-        }
-        if ok {
-            unsafe { (*m.cast::<SiftScopeMetaC>()).owner = cx };
-        } else {
-            crate::try_status!(unsafe { sift_host_pg_mcxt_delete(cx, err) });
-        }
-        *ok_out = ok;
-        SiftStatus::Ok
-    })
+            if ok {
+                (*m.cast::<SiftScopeMetaC>()).owner = cx;
+            } else {
+                crate::try_status!(sift_host_pg_mcxt_delete(cx, err));
+            }
+            *ok_out = ok;
+            SiftStatus::Ok
+        })
+    }
 }
 pub(crate) unsafe fn open_part_then(
     rel: *mut HostRel,

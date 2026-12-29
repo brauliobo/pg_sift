@@ -449,10 +449,12 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                 if !status.is_ok() {
                     break;
                 }
-                let mut nr = SiftKeyNodeRecC::default();
-                nr.node = cn.node;
-                nr.block_len = cn.block_len;
-                nr.block_off = cn.block_off;
+                let mut nr = SiftKeyNodeRecC {
+                    node: cn.node,
+                    block_len: cn.block_len,
+                    block_off: cn.block_off,
+                    ..Default::default()
+                };
                 match cn.src {
                     CoalSrcKind::Pool => {
                         if !coal_sec.p.is_null() {
@@ -513,9 +515,11 @@ pub(super) unsafe fn emit_node_direct(
     final_g: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut nr = SiftKeyNodeRecC::default();
-        nr.node = nd.d;
-        nr.block_len = nd.block_len;
+        let mut nr = SiftKeyNodeRecC {
+            node: nd.d,
+            block_len: nd.block_len,
+            ..Default::default()
+        };
         if !inline_blk.is_null() {
             nr.block = inline_blk;
         } else if !l1_sec.p.is_null() {

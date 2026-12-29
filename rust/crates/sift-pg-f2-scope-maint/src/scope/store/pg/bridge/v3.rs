@@ -13,28 +13,10 @@ fn host_try_ptr<T>(
         unsafe { host_try_copy(err, || *out = f()) }
     })
 }
-pub(crate) unsafe fn sift_pg_v3_probe_pairs(
-    heap: *mut HostRel,
-    rel: *mut HostRel,
-    cfg: *const c_void,
-    snap: *mut HostSnap,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    fkeys: *const i64,
-    nfkeys: u32,
-    out: &mut *mut SiftScopePairMapC,
-) -> Result<(), sift_host::SiftError> {
-    host_try_ptr(out, || unsafe {
-        crate::scope::store::twohop_rt::sift_f2s_probe_pairs(
-            heap,
-            rel,
-            cfg.cast(),
-            snap,
-            km,
-            fkeys,
-            nfkeys,
-        )
-    })
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_pg_v3_probe_pairs(heap: *mut HostRel, rel: *mut HostRel, cfg: *const c_void, snap: *mut HostSnap, km: *mut sift_pg_base::abi::engine::CSiftKeyMap, fkeys: *const i64, nfkeys: u32, out: &mut *mut SiftScopePairMapC) -> Result<(), sift_host::SiftError> => host_try_ptr(out, || unsafe { crate::scope::store::twohop_rt::sift_f2s_probe_pairs(heap, rel, cfg.cast(), snap, km, fkeys, nfkeys,) });
 }
+#[inline]
 pub(crate) unsafe fn sift_pg_v3_probe_edited(
     p: *mut crate::scope::store::structs::CScopeParts,
     out: &mut *mut SiftScopePairMapC,
@@ -46,6 +28,7 @@ pub(crate) unsafe fn sift_pg_v3_probe_edited(
         })
     }
 }
+#[inline]
 pub(crate) unsafe fn sift_pg_v3_all_pair_edits(
     p: *mut crate::scope::store::structs::CScopeParts,
     ch_out: &mut *mut i64,
@@ -59,6 +42,7 @@ pub(crate) unsafe fn sift_pg_v3_all_pair_edits(
         })
     }
 }
+#[inline]
 pub(crate) unsafe fn sift_pg_v3_range_resume_start(
     ow: *mut c_void,
     ord: i32,
@@ -80,6 +64,7 @@ pub(crate) unsafe fn sift_pg_v3_range_resume_start(
         })
     }
 }
+#[inline]
 pub(crate) unsafe fn sift_pg_v3_checkpoint_changes(
     ow: *mut c_void,
     h: *mut c_void,
@@ -103,6 +88,7 @@ pub(crate) unsafe fn sift_pg_v3_checkpoint_changes(
         })
     }
 }
+#[inline]
 pub(crate) unsafe fn sift_pg_fuse_pm_view(
     h: *mut c_void,
     fs: *const CFuseScope,
@@ -119,6 +105,7 @@ pub(crate) unsafe fn sift_pg_fuse_pm_view(
         })
     }
 }
+#[inline]
 pub(crate) unsafe fn sift_pg_pck2_overlay_pm(
     sec: *const c_void,
     nkeys: u32,

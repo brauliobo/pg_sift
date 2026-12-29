@@ -172,11 +172,13 @@ fn scenario_ceilings(t: &mut TCheck) {
         let mut eb = SiftErrBuf::default();
         let mut lens = [u32::MAX, 8u32];
         let mut strs = [c"a".as_ptr().cast_mut(), c"b".as_ptr().cast_mut()];
-        let mut d = SiftScopeDictC::default();
-        d.n = 2;
-        d.cap = 2;
-        d.str_arr = strs.as_mut_ptr();
-        d.len = lens.as_mut_ptr();
+        let d = SiftScopeDictC {
+            n: 2,
+            cap: 2,
+            str_arr: strs.as_mut_ptr(),
+            len: lens.as_mut_ptr(),
+            ..Default::default()
+        };
         let mut tmp_si = stringinfo_new(64);
         let st_dict = crate::status_of(
             &mut eb,
@@ -531,10 +533,12 @@ fn scenario_probed(t: &mut TCheck) {
 fn scenario_cube(t: &mut TCheck, rich: bool) {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let mut shape = SiftScopeShapeC::default();
-        shape.nmeas = 2;
-        shape.ndims = 2;
-        shape.float_meas = SiftMeasMaskC { w: [2, 0] };
+        let mut shape = SiftScopeShapeC {
+            nmeas: 2,
+            ndims: 2,
+            float_meas: SiftMeasMaskC { w: [2, 0] },
+            ..Default::default()
+        };
         if rich {
             shape.nrollups = 2;
             shape.ndsets = 1;

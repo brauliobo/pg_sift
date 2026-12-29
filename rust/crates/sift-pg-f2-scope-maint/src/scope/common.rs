@@ -244,6 +244,13 @@ pub fn check_interrupts(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
     }
     Ok(())
 }
+#[inline]
+pub fn check_interrupts_rs() -> Result<(), sift_host::SiftError> {
+    if unsafe { crate::c::sift_host_interrupt_pending() } {
+        crate::call_host_ptr(|err| unsafe { crate::c::sift_host_check_interrupts(err) })?;
+    }
+    Ok(())
+}
 unsafe extern "C" {
     pub fn sift_scope_am_owner(a0: *const SiftScopeStorage) -> *mut sift_abi::HostRel;
 }

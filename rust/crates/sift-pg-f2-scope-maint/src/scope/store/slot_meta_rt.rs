@@ -44,8 +44,7 @@ use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_PREAGG, SIFT_PCUBE_KIND, SIFT_ZONE_NONE};
 use sift_abi::handles::{SiftScopeDayTable, SiftScopeDictMap, SiftScopeMonthTable};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::pg_rs_call;
 #[inline]
 unsafe fn sift_smonth_merge_cube(

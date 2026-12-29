@@ -416,10 +416,7 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
             *ok_out = false;
             return Ok(());
         }
-        let root: ScopeRootV3C = match crate::f2::cube::read_pod(info.part_dir, 0) {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
+        let root: ScopeRootV3C = (crate::f2::cube::read_pod(info.part_dir, 0))?;
         sift_f2a_meta_v3_set_root(&mut *m, &root);
         let p_sz = size_of::<ScopePartitionV3C>() as u64;
         let run_sz = size_of::<ScopeGenerationRunV3C>() as u64;
@@ -436,10 +433,7 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
         let (pdir_end, mut total_runs) = (root.directory_off + root.npartitions * p_sz, 0u64);
         for p in 0..root.npartitions {
             let sp: ScopePartitionV3C =
-                match crate::f2::cube::read_pod(info.part_dir, root.directory_off + p * p_sz) {
-                    Ok(v) => v,
-                    Err(e) => return Err(e),
-                };
+                (crate::f2::cube::read_pod(info.part_dir, root.directory_off + p * p_sz))?;
             if sp.generation_runs_off != pdir_end + total_runs * run_sz
                 || sp.generation_runs_count > (pd_len - pdir_end) / run_sz - total_runs
             {

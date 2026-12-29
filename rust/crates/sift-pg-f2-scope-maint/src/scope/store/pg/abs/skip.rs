@@ -17,23 +17,21 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
     items_out: &mut *const [u32; 2],
     n_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mcxt = unsafe { sift_pg_base::pg::mcxt::mcxt_current() };
-        unsafe {
-            host_try_copy(err, || {
-                *n_out = crate::host::sift_f2_granule_spans(
-                    rel,
-                    part,
-                    f.cast(),
-                    keys.cast(),
-                    plan.cast(),
-                    sp_buf.cast(),
-                    mcxt,
-                );
-                *items_out = *(sp_buf.cast::<*const [u32; 2]>());
-            })
-        }
-    })
+    let mcxt = unsafe { sift_pg_base::pg::mcxt::mcxt_current() };
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
+            *n_out = crate::host::sift_f2_granule_spans(
+                rel,
+                part,
+                f.cast(),
+                keys.cast(),
+                plan.cast(),
+                sp_buf.cast(),
+                mcxt,
+            );
+            *items_out = *(sp_buf.cast::<*const [u32; 2]>());
+        })
+    }
 }
 pub(crate) unsafe fn sift_pg_mc_skip_open(
     rel: *mut HostRel,
@@ -52,11 +50,13 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
         *sk_out = ptr::null_mut();
         *q_out = ptr::null_mut();
         *skip_all_out = false;
-        let mut pr = CColPred::default();
-        pr.col = lf;
-        pr.op = COL_CMP_IN;
-        pr.nvals = n as i32;
-        pr.vals = vals.cast();
+        let pr = CColPred {
+            col: lf,
+            op: COL_CMP_IN,
+            nvals: n as i32,
+            vals: vals.cast(),
+            ..Default::default()
+        };
         let mut dt = ptr::null();
         if has_mem {
             crate::try_status!(crate::status_of(
@@ -102,14 +102,12 @@ pub(crate) unsafe fn sift_pg_mc_skip_probe(
     g: u32,
     prune_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        unsafe {
-            host_try_copy(err, || {
-                *prune_out =
-                    crate::host::sift_skip_probe(rel, part, sk.cast(), q.cast(), g, false) == 0; // SIFT_SKIP_PRUNE
-            })
-        }
-    })
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
+            *prune_out =
+                crate::host::sift_skip_probe(rel, part, sk.cast(), q.cast(), g, false) == 0; // SIFT_SKIP_PRUNE
+        })
+    }
 }
 pub(crate) unsafe fn sift_pg_mc_zone_verdict(
     def: *const c_void,
@@ -121,28 +119,28 @@ pub(crate) unsafe fn sift_pg_mc_zone_verdict(
     ps_cx: *mut HostMemCtx,
     none_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut pr = CColPred::default();
-        pr.col = lf;
-        pr.op = COL_CMP_IN;
-        pr.nvals = n as i32;
-        pr.vals = vals.cast();
-        unsafe {
-            host_try_copy(err, || {
-                let mut ps: crate::shared::CSiftPredSet = core::mem::zeroed();
-                ps.cx = ps_cx;
-                *none_out = matches!(
-                    crate::host::sift_f2_zone_verdict(
-                        def.cast(),
-                        (&raw const pr).cast(),
-                        mz.cast(),
-                        u32::from(nrows),
-                        false,
-                        (&raw mut ps).cast(),
-                    ),
-                    crate::shared::ZoneVerdict::ZNone
-                );
-            })
-        }
-    })
+    let pr = CColPred {
+        col: lf,
+        op: COL_CMP_IN,
+        nvals: n as i32,
+        vals: vals.cast(),
+        ..Default::default()
+    };
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
+            let mut ps: crate::shared::CSiftPredSet = core::mem::zeroed();
+            ps.cx = ps_cx;
+            *none_out = matches!(
+                crate::host::sift_f2_zone_verdict(
+                    def.cast(),
+                    (&raw const pr).cast(),
+                    mz.cast(),
+                    u32::from(nrows),
+                    false,
+                    (&raw mut ps).cast(),
+                ),
+                crate::shared::ZoneVerdict::ZNone
+            );
+        })
+    }
 }

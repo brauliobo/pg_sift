@@ -554,15 +554,19 @@ pub(crate) unsafe fn refresh_write_budgeted(
             .byte_add(offset_of_borrow_source())
             .cast::<*mut c_void>()) = old.chunk_reader;
         sift_f2s_refresh_budget_attach(rbudget.cast(), rebuilt.as_mut_ptr().cast());
-        let mut output = SiftScopeWriteC::default();
-        output.append = (sift_scpool_write_cb as *const u8).cast();
-        output.arg = out.as_mut_ptr().cast();
-        output.borrow = (sift_scpool_borrow as *const u8).cast();
-        output.borrow_source = old.chunk_reader;
-        let mut scratch = SiftScopeWriteC::default();
-        scratch.append = (sift_f2s_obj_append as *const u8).cast();
-        scratch.arg = rebuilt.as_mut_ptr().cast();
-        scratch.read = (sift_f2s_obj_read as *const u8).cast();
+        let mut output = SiftScopeWriteC {
+            append: (sift_scpool_write_cb as *const u8).cast(),
+            arg: out.as_mut_ptr().cast(),
+            borrow: (sift_scpool_borrow as *const u8).cast(),
+            borrow_source: old.chunk_reader,
+            ..Default::default()
+        };
+        let mut scratch = SiftScopeWriteC {
+            append: (sift_f2s_obj_append as *const u8).cast(),
+            arg: rebuilt.as_mut_ptr().cast(),
+            read: (sift_f2s_obj_read as *const u8).cast(),
+            ..Default::default()
+        };
         spec.output = &mut output;
         spec.scratch = &mut scratch;
         spec.remapped_compaction = remapped_compaction;
@@ -868,11 +872,13 @@ pub(crate) unsafe fn refresh_restamp_only(
             };
         }
         let mut out = [0u64; 185];
-        let mut sw = SiftScopeWriteC::default();
-        sw.append = (sift_scpool_write_cb as *const u8).cast();
-        sw.arg = out.as_mut_ptr().cast();
-        sw.borrow = (sift_scpool_borrow as *const u8).cast();
-        sw.borrow_source = old.chunk_reader;
+        let mut sw = SiftScopeWriteC {
+            append: (sift_scpool_write_cb as *const u8).cast(),
+            arg: out.as_mut_ptr().cast(),
+            borrow: (sift_scpool_borrow as *const u8).cast(),
+            borrow_source: old.chunk_reader,
+            ..Default::default()
+        };
         sift_f2s_refresh_budget_attach(rbudget.cast(), out.as_mut_ptr().cast());
         *(out
             .as_mut_ptr()

@@ -22,8 +22,7 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::abi::sift_types::{CSiftPartDesc, SiftPlanPartList as CPlanPartList};
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use std::collections::HashSet;
 /* ---- impact_plan_run pure-Rust orchestration ---- */
 use crate::f2::consts::SIFT_SMETA_L2_ONLY;

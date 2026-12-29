@@ -1,6 +1,5 @@
 #![allow(private_interfaces)]
-use crate::f2::cube::abi::SiftScopeCubeAccC;
-use crate::f2::cube::abi::SiftScopeReadMaskC;
+use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeReadMaskC};
 use crate::f2::cube::cube::sift_scube_free;
 use crate::f2::cube::mask::sift_rmask_want_span;
 use crate::scope::store::Phase;

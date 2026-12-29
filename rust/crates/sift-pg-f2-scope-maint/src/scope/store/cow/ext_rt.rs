@@ -332,8 +332,7 @@ struct RhwArg {
 unsafe extern "C" fn rhw_cb(a: *mut c_void) {
     unsafe {
         let w = &mut *a.cast::<RhwArg>();
-        crate::pg_try_rs(
-            w.rel,
+        crate::pg_try_fn(w.rel, || {
             sift_rs_f2b_write_root_header(
                 w.rel,
                 w.ord,
@@ -343,8 +342,8 @@ unsafe extern "C" fn rhw_cb(a: *mut c_void) {
                 w.gen_id,
                 w.nr,
                 &mut w.upd,
-            ),
-        );
+            )
+        });
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(

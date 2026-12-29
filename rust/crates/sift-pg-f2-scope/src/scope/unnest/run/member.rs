@@ -273,22 +273,24 @@ pub(crate) unsafe fn member_col(
         u.ncols += 1;
         let ileaf = !length && map_id == 0 && (*sch.cols.add(leaf as usize)).store == UN_COLS_INT;
         {
-            let mut uc = CUnCol::default();
-            uc.leaf = leaf;
-            uc.cls = crate::host::agg_class_of_oid(c.typid);
-            uc.json = true;
-            uc.typid = c.typid;
-            uc.read = true;
-            uc.jsonb_cast = c.jsonb_cast;
-            uc.heap_att = u_pg_heap_attno(u.host.cast(), u.table, c.attno);
-            uc.key = key;
-            uc.keylen = klen;
-            uc.member = true;
-            uc.map = map_id;
-            uc.path = path.cast();
-            uc.length = length;
-            uc.ileaf = ileaf;
-            uc.numeric_match = nm.cast();
+            let uc = CUnCol {
+                leaf,
+                cls: crate::host::agg_class_of_oid(c.typid),
+                json: true,
+                typid: c.typid,
+                read: true,
+                jsonb_cast: c.jsonb_cast,
+                heap_att: u_pg_heap_attno(u.host.cast(), u.table, c.attno),
+                key,
+                keylen: klen,
+                member: true,
+                map: map_id,
+                path: path.cast(),
+                length,
+                ileaf,
+                numeric_match: nm.cast(),
+                ..Default::default()
+            };
             *u.cols.add(idx as usize) = uc;
         }
         *out_idx = idx;

@@ -122,6 +122,7 @@ pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
         false
     }
 }
+#[inline]
 pub(crate) unsafe fn sift_pg_manifest_find_part_descs(
     base: *mut sift_abi::HostRel,
     gens: *const u64,
@@ -130,22 +131,23 @@ pub(crate) unsafe fn sift_pg_manifest_find_part_descs(
     pids_out: *mut u32,
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut ctx = AbsFindCtx {
-            gens,
-            n: ngen,
-            descs: descs_out,
-            pids: pids_out,
-            found: found_out,
-        };
-        unsafe {
+    unsafe {
+        sift_pg_base::guard::call_host(|err| {
+            let mut ctx = AbsFindCtx {
+                gens,
+                n: ngen,
+                descs: descs_out,
+                pids: pids_out,
+                found: found_out,
+            };
+
             crate::scope::store::pg::access::sift_f2s_pg_manifest_any_partition(
                 base,
                 (&raw mut ctx).cast(),
                 err,
             )
-        }
-    })
+        })
+    }
 }
 pub(crate) unsafe fn sift_pg_dv_read_for_part(
     base: *mut sift_abi::HostRel,
@@ -154,28 +156,25 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
     part: *mut sift_pg_col::host::types::CSiftPart,
     dv_out: &mut *mut CScopeDv,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *dv_out = ptr::null_mut();
         if (*d).dv_blk == INVALID_BLOCK_NUMBER {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut dir = ptr::null();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_w5a_part_granule_dir(base.cast(), part, &mut dir)
-        ));
+        sift_pg_w5a_part_granule_dir(base.cast(), part, &mut dir)?;
         let ng = ((*(part)).hdr.ngranules) as usize;
         let mut grows = vec![0u16; ng.max(1)];
         for (g, slot) in grows.iter_mut().enumerate().take(ng) {
             *slot = (*dir.add(g)).nrows;
         }
         let grows_ptr = grows.as_ptr();
-        let st2 = host_try_copy(err, || {
+        let st2 = crate::scope::store::pg::pg_try_copy(|| {
             *dv_out = crate::host::sift_dv_read(base.cast(), d.cast(), part_id, grows_ptr).cast()
         });
         drop(grows);
         st2
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_gran_counted_check(
     cells: *const SiftScopeAbsorbedCellC,
@@ -391,16 +390,19 @@ unsafe fn cd_patch_next_raw(
     })?;
     Ok((!a_p1.is_null()).then_some((a_i0, a_u1, a_u2, a_u3)))
 }
+#[inline]
 unsafe fn next_non_remap_patch(
     it: &mut [u64; 9],
     err: &mut SiftErrBuf,
 ) -> Result<Option<(u16, i16, u8, i64)>, SiftStatus> {
-    loop {
-        let Some((a_i0, a_u1, a_u2, a_u3)) = (unsafe { cd_patch_next_raw(it, err) })? else {
-            return Ok(None);
-        };
-        if a_i0 as i16 != SIFT_CD_ATT_TID_REMAP {
-            return Ok(Some((a_u1 as u16, a_i0 as i16, a_u2 as u8, a_u3 as i64)));
+    unsafe {
+        loop {
+            let Some((a_i0, a_u1, a_u2, a_u3)) = (cd_patch_next_raw(it, err))? else {
+                return Ok(None);
+            };
+            if a_i0 as i16 != SIFT_CD_ATT_TID_REMAP {
+                return Ok(Some((a_u1 as u16, a_i0 as i16, a_u2 as u8, a_u3 as i64)));
+            }
         }
     }
 }

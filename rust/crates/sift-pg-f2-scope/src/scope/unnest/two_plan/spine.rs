@@ -154,16 +154,19 @@ fn scale_pow2(mut x: f64, mut exp: i32) -> f64 {
     }
     x * f64::from_bits(((exp + 1023) as u64) << 52)
 }
+#[inline]
 pub(crate) unsafe fn fsum_value_acc(
     a: &CAggAcc,
     val_out: &mut f64,
 ) -> Result<(), sift_host::SiftError> {
-    let sum = fsum_value_unchecked_acc(a);
-    if sum.is_infinite() && (fsum_flags_acc(a) & (FSUM_PINF | FSUM_NINF)) == 0 {
-        return unsafe { u_pg_float_overflow() };
+    unsafe {
+        let sum = fsum_value_unchecked_acc(a);
+        if sum.is_infinite() && (fsum_flags_acc(a) & (FSUM_PINF | FSUM_NINF)) == 0 {
+            return u_pg_float_overflow();
+        }
+        *val_out = sum;
+        Ok(())
     }
-    *val_out = sum;
-    Ok(())
 }
 #[inline]
 pub(crate) fn outer_datum_word(t: u32, d: usize) -> i64 {
@@ -580,199 +583,198 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
     disjoint: bool,
     out_opt: &mut Option<StreamOuterPlan>,
 ) -> Result<(), sift_host::SiftError> {
-    *out_opt = None;
-    let spec = unsafe { &*plan.outer };
-    let base = plan.base_spec();
-    if spec.nkeys == 0
-        || spec.nsets != 0
-        || spec.naggs > STREAM_OUTER_AGGS as c_int
-        || spec.nfilters != 0
-        || !unsafe { sift_rs_two_fold_empty(fold.cast()) }
-    {
-        return Ok(());
-    }
-    let mut out = StreamOuterPlan {
-        plan: plan as *const StreamPlan,
-        inputs,
-        spine_hash: ptr::null_mut(),
-        spine: None,
-        key: [[STREAM_OUTER_KEY_NULL; 32]; 32],
-        key_source: [-1; 32],
-        const_word: [[0; 32]; 32],
-        lit_sv: Vec::new(),
-        lit_datum: Vec::new(),
-        strings: 0,
-        jsonb: 0,
-        spine_keys: 0,
-        disjoint: 0,
-        distinct: 0,
-        f64_mask: 0,
-        sums: 0,
-        counts: 0,
-        averages: 0,
-    };
-    let mut mixed_nonfixed_const = false;
-    for (k, sk) in unsafe { sift_pg_base::guard::opt_slice(spec.key, spec.nkeys as usize) }
-        .iter()
-        .enumerate()
-    {
-        let t = sk.typid;
-        let att = sk.attno - 1;
-        if !unsafe {
-            t_pg_node_pred(
-                core::ptr::with_exposed_provenance(sk.collid as usize),
-                ptr::null(),
-                8,
-            )
-        } || (!is_outer_fixed_type(t)
-            && t != UN_OID_TEXT
-            && t != UN_OID_VARCHAR
-            && t != UN_OID_JSONB)
+    unsafe {
+        *out_opt = None;
+        let spec = &*plan.outer;
+        let base = plan.base_spec();
+        if spec.nkeys == 0
+            || spec.nsets != 0
+            || spec.naggs > STREAM_OUTER_AGGS as c_int
+            || spec.nfilters != 0
+            || !sift_rs_two_fold_empty(fold.cast())
         {
             return Ok(());
         }
-        if t == UN_OID_TEXT || t == UN_OID_VARCHAR {
-            out.strings |= 1u32 << k;
-        } else if t == UN_OID_JSONB {
-            out.jsonb |= 1u32 << k;
-        }
-        if unsafe { sift_rs_two_fold_direct_spine(inputs.cast(), att) } {
-            if spine.is_null() {
+        let mut out = StreamOuterPlan {
+            plan: plan as *const StreamPlan,
+            inputs,
+            spine_hash: ptr::null_mut(),
+            spine: None,
+            key: [[STREAM_OUTER_KEY_NULL; 32]; 32],
+            key_source: [-1; 32],
+            const_word: [[0; 32]; 32],
+            lit_sv: Vec::new(),
+            lit_datum: Vec::new(),
+            strings: 0,
+            jsonb: 0,
+            spine_keys: 0,
+            disjoint: 0,
+            distinct: 0,
+            f64_mask: 0,
+            sums: 0,
+            counts: 0,
+            averages: 0,
+        };
+        let mut mixed_nonfixed_const = false;
+        for (k, sk) in sift_pg_base::guard::opt_slice(spec.key, spec.nkeys as usize)
+            .iter()
+            .enumerate()
+        {
+            let t = sk.typid;
+            let att = sk.attno - 1;
+            if !t_pg_node_pred(
+                core::ptr::with_exposed_provenance(sk.collid as usize),
+                ptr::null(),
+                8,
+            ) || (!is_outer_fixed_type(t)
+                && t != UN_OID_TEXT
+                && t != UN_OID_VARCHAR
+                && t != UN_OID_JSONB)
+            {
                 return Ok(());
             }
-            out.spine_keys |= 1u32 << k;
-            for a in 0..plan.arms.len() {
-                out.key[a][k] = STREAM_OUTER_KEY_SPINE;
+            if t == UN_OID_TEXT || t == UN_OID_VARCHAR {
+                out.strings |= 1u32 << k;
+            } else if t == UN_OID_JSONB {
+                out.jsonb |= 1u32 << k;
             }
-            continue;
-        }
-        let oc = unsafe { sift_rs_two_fold_direct_const(inputs.cast(), att) };
-        if !oc.is_null() {
-            let mut ci = CUNodeInfo::default();
-            unsafe { u_pg_node_unpack(oc.cast(), false, &mut ci) };
-            let mut w = 0i64;
-            if !ci.b1 {
-                if is_outer_fixed_type(t) {
-                    w = outer_datum_word(t, ci.val);
-                } else {
-                    unsafe { outer_add_lit(&mut out, t, ci.val, &mut w) }?;
-                }
-            }
-            for a in 0..plan.arms.len() {
-                out.key[a][k] = if ci.b1 {
-                    STREAM_OUTER_KEY_NULL
-                } else {
-                    STREAM_OUTER_KEY_CONST
-                };
-                out.const_word[a][k] = w;
-            }
-            continue;
-        }
-        let input = unsafe { sift_rs_two_fold_direct_attno(inputs.cast(), att, true) } - 1;
-        if input < 0 {
-            return Ok(());
-        }
-        let mut source = -1i32;
-        let mut has_var = false;
-        let mut has_const = false;
-        for (a, arm) in plan.arms.iter().enumerate() {
-            let v = &arm.out[input as usize];
-            out.key[a][k] = STREAM_OUTER_KEY_NULL;
-            if !v.constant.is_null() {
-                let mut ci = CUNodeInfo::default();
-                unsafe { u_pg_node_unpack(v.constant.cast(), false, &mut ci) };
-                if ci.b1 {
-                    continue;
-                }
-                if ci.oid != t && !(is_outer_int_type(ci.oid) && is_outer_int_type(t)) {
+            if sift_rs_two_fold_direct_spine(inputs.cast(), att) {
+                if spine.is_null() {
                     return Ok(());
                 }
-                out.key[a][k] = STREAM_OUTER_KEY_CONST;
-                if is_outer_fixed_type(t) {
-                    out.const_word[a][k] = outer_datum_word(ci.oid, ci.val);
-                } else {
-                    let mut cw = 0i64;
-                    unsafe { outer_add_lit(&mut out, t, ci.val, &mut cw) }?;
-                    out.const_word[a][k] = cw;
+                out.spine_keys |= 1u32 << k;
+                for a in 0..plan.arms.len() {
+                    out.key[a][k] = STREAM_OUTER_KEY_SPINE;
                 }
-                has_const = true;
                 continue;
             }
-            let arm_nkeys = unsafe { (*(*arm.state).spec).nkeys };
-            if v.slot >= arm_nkeys {
+            let oc = sift_rs_two_fold_direct_const(inputs.cast(), att);
+            if !oc.is_null() {
+                let mut ci = CUNodeInfo::default();
+                u_pg_node_unpack(oc.cast(), false, &mut ci);
+                let mut w = 0i64;
+                if !ci.b1 {
+                    if is_outer_fixed_type(t) {
+                        w = outer_datum_word(t, ci.val);
+                    } else {
+                        outer_add_lit(&mut out, t, ci.val, &mut w)?;
+                    }
+                }
+                for a in 0..plan.arms.len() {
+                    out.key[a][k] = if ci.b1 {
+                        STREAM_OUTER_KEY_NULL
+                    } else {
+                        STREAM_OUTER_KEY_CONST
+                    };
+                    out.const_word[a][k] = w;
+                }
+                continue;
+            }
+            let input = sift_rs_two_fold_direct_attno(inputs.cast(), att, true) - 1;
+            if input < 0 {
                 return Ok(());
             }
-            let j = arm.key[v.slot as usize];
-            if (source >= 0 && source != j) || unsafe { (*base.key.add(j as usize)).typid } != t {
-                return Ok(());
+            let mut source = -1i32;
+            let mut has_var = false;
+            let mut has_const = false;
+            for (a, arm) in plan.arms.iter().enumerate() {
+                let v = &arm.out[input as usize];
+                out.key[a][k] = STREAM_OUTER_KEY_NULL;
+                if !v.constant.is_null() {
+                    let mut ci = CUNodeInfo::default();
+                    u_pg_node_unpack(v.constant.cast(), false, &mut ci);
+                    if ci.b1 {
+                        continue;
+                    }
+                    if ci.oid != t && !(is_outer_int_type(ci.oid) && is_outer_int_type(t)) {
+                        return Ok(());
+                    }
+                    out.key[a][k] = STREAM_OUTER_KEY_CONST;
+                    if is_outer_fixed_type(t) {
+                        out.const_word[a][k] = outer_datum_word(ci.oid, ci.val);
+                    } else {
+                        let mut cw = 0i64;
+                        outer_add_lit(&mut out, t, ci.val, &mut cw)?;
+                        out.const_word[a][k] = cw;
+                    }
+                    has_const = true;
+                    continue;
+                }
+                let arm_nkeys = (*(*arm.state).spec).nkeys;
+                if v.slot >= arm_nkeys {
+                    return Ok(());
+                }
+                let j = arm.key[v.slot as usize];
+                if (source >= 0 && source != j) || (*base.key.add(j as usize)).typid != t {
+                    return Ok(());
+                }
+                source = j;
+                out.key[a][k] = j as i8;
+                out.key_source[k] = j as i8;
+                has_var = true;
             }
-            source = j;
-            out.key[a][k] = j as i8;
-            out.key_source[k] = j as i8;
-            has_var = true;
+            if has_var && has_const && !is_outer_fixed_type(t) {
+                mixed_nonfixed_const = true;
+            }
         }
-        if has_var && has_const && !is_outer_fixed_type(t) {
-            mixed_nonfixed_const = true;
-        }
-    }
-    if !spine.is_null() {
-        let mut sp_ok = false;
-        unsafe {
+        if !spine.is_null() {
+            let mut sp_ok = false;
+
             spine_build(
                 &mut out, plan, inputs, fold, spine, spine_keys, codes, coded, &mut sp_ok,
-            )
-        }?;
-        if !sp_ok {
-            return Ok(());
-        }
-    }
-    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize) }
-        .iter()
-        .enumerate()
-    {
-        let bit = 1u32 << j;
-        if a.kind == sift_abi::agg::SAGG_COUNT_STAR {
-            out.counts |= bit;
-            continue;
-        }
-        let attno = unsafe { sift_rs_two_fold_direct_attno(inputs.cast(), a.arg.attno - 1, false) };
-        if attno < 0 {
-            return Ok(());
-        }
-        if a.kind == sift_abi::agg::SAGG_COUNT_DISTINCT {
-            if a.nxcols != 0 || !is_outer_int_type(a.arg.typid) {
+            )?;
+            if !sp_ok {
                 return Ok(());
             }
-            let mut fact_id = disjoint && !mixed_nonfixed_const && attno > 0;
-            for arm in &plan.arms {
-                if !fact_id {
-                    break;
+        }
+        for (j, a) in sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize)
+            .iter()
+            .enumerate()
+        {
+            let bit = 1u32 << j;
+            if a.kind == sift_abi::agg::SAGG_COUNT_STAR {
+                out.counts |= bit;
+                continue;
+            }
+            let attno = sift_rs_two_fold_direct_attno(inputs.cast(), a.arg.attno - 1, false);
+            if attno < 0 {
+                return Ok(());
+            }
+            if a.kind == sift_abi::agg::SAGG_COUNT_DISTINCT {
+                if a.nxcols != 0 || !is_outer_int_type(a.arg.typid) {
+                    return Ok(());
                 }
-                fact_id = arm.out[(attno - 1) as usize].slot == arm.id;
-            }
-            if fact_id {
-                out.disjoint |= bit;
-            } else {
-                out.distinct |= bit;
-            }
-        } else if a.kind == sift_abi::agg::SAGG_SUM || a.kind == sift_abi::agg::SAGG_AVG {
-            if a.arg.typid == UN_OID_FLOAT8 {
-                out.f64_mask |= bit;
-            } else if !is_outer_int_type(a.arg.typid) {
+                let mut fact_id = disjoint && !mixed_nonfixed_const && attno > 0;
+                for arm in &plan.arms {
+                    if !fact_id {
+                        break;
+                    }
+                    fact_id = arm.out[(attno - 1) as usize].slot == arm.id;
+                }
+                if fact_id {
+                    out.disjoint |= bit;
+                } else {
+                    out.distinct |= bit;
+                }
+            } else if a.kind == sift_abi::agg::SAGG_SUM || a.kind == sift_abi::agg::SAGG_AVG {
+                if a.arg.typid == UN_OID_FLOAT8 {
+                    out.f64_mask |= bit;
+                } else if !is_outer_int_type(a.arg.typid) {
+                    return Ok(());
+                }
+                out.sums |= bit;
+            } else if a.kind != sift_abi::agg::SAGG_COUNT {
                 return Ok(());
             }
-            out.sums |= bit;
-        } else if a.kind != sift_abi::agg::SAGG_COUNT {
-            return Ok(());
         }
-    }
-    for j in 0..(base.naggs as usize) {
-        if unsafe { (*base.agg.add(j)).kind } == sift_abi::agg::SAGG_AVG {
-            out.averages |= 1u32 << j;
+        for j in 0..(base.naggs as usize) {
+            if (*base.agg.add(j)).kind == sift_abi::agg::SAGG_AVG {
+                out.averages |= 1u32 << j;
+            }
         }
+        *out_opt = Some(out);
+        Ok(())
     }
-    *out_opt = Some(out);
-    Ok(())
 }
 #[inline]
 fn two_cov_hash(part_gen: u64, granule: u32) -> u32 {
@@ -811,6 +813,7 @@ unsafe fn two_cov_find_exact(
         }
     }
 }
+#[inline]
 pub(crate) unsafe fn two_cov_find(
     cov: *const CUnnestCoverage,
     part_gen: u64,

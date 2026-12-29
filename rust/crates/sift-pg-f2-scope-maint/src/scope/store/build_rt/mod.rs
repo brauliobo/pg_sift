@@ -290,11 +290,13 @@ pub(super) fn pick_rings(
             {
                 continue;
             }
-            let mut c = SiftScopeRingCandC::default();
-            c.leaf = i as i16;
-            c.kind = kind as u8;
-            c.nrows = sh.nrows;
-            c.nnull = sh.nnull;
+            let c = SiftScopeRingCandC {
+                leaf: i as i16,
+                kind: kind as u8,
+                nrows: sh.nrows,
+                nnull: sh.nnull,
+                ..Default::default()
+            };
             cand.push(c);
         }
         cfg.nrings = (sift_scope_rings_pick(

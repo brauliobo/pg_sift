@@ -25,20 +25,13 @@ use crate::f2::scope::unnest::two_plan::{
 use crate::host::sift_clause_eval;
 use sift_f2_agg::unnest::two_stream_exec::is_outer_int_type;
 
-use crate::host::sift_par_pool_start;
-use crate::host::sift_par_pool_threads;
 use crate::host::sift_two_fold_direct_value as sift_rs_two_fold_direct_value;
 use crate::host::sift_two_fold_partials as sift_rs_two_fold_partials;
-use crate::host::sift_two_hash_left;
-use crate::host::sift_two_hash_mark_matched;
 use crate::host::{SiftRsTwoFoldMergeVecsArgs, sift_rs_two_fold_merge_vecs};
-use crate::shared::CSiftBatchSel;
-use crate::shared::CSiftF2ExtBatch;
-use crate::shared::CSiftStrView;
-use crate::shared::CSiftVec;
-use sift_abi::agg::SVEC_BOOL;
-use sift_abi::agg::SVEC_I32;
-use sift_abi::agg::SVEC_STRVIEW;
+use crate::host::{sift_par_pool_start, sift_par_pool_threads};
+use crate::host::{sift_two_hash_left, sift_two_hash_mark_matched};
+use crate::shared::{CSiftBatchSel, CSiftF2ExtBatch, CSiftStrView, CSiftVec};
+use sift_abi::agg::{SVEC_BOOL, SVEC_I32, SVEC_STRVIEW};
 use sift_pg_base::abi::sift_types::CAggAcc;
 
 pub(crate) unsafe fn two_outer_plan_meta(

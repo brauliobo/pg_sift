@@ -116,7 +116,9 @@ pub fn sift_f2a_sbld_key_rec_set_l2(rec: &mut SiftKeyRecC, sec: &SiftScopeSectio
 }
 #[inline]
 pub(crate) unsafe fn close_pool_files(p: *mut SiftScopePoolC, fn_ptr: *const c_void) {
-    unsafe { cube_reads::sift_pg_cube_read_fn(p.cast(), fn_ptr.cast_mut()) };
+    unsafe {
+        cube_reads::sift_pg_cube_read_fn(p.cast(), fn_ptr.cast_mut());
+    }
 }
 #[inline]
 unsafe fn close_sort_files(s: *mut SiftScopeSortC, fn_ptr: *const c_void) {
@@ -170,6 +172,7 @@ pub unsafe fn sift_f2a_sbld_run_close_files(b_v: *mut RustScopeBuild) {
         b.em = ptr::null_mut();
     }
 }
+#[inline]
 pub unsafe fn sift_f2a_sbld_build_close_files(b_v: *mut crate::cube::abi::RustScopeBuild) {
     unsafe {
         let b = &mut *b_v;
@@ -271,24 +274,24 @@ pub unsafe fn sift_f2a_sbld_preagg_call(
     ctx: *mut c_void,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a_flag0: bool = Default::default();
-        let st = unsafe {
-            cube::sift_pg_cube_memory_context_switch_to_12_6(
+    unsafe {
+        crate::call_host_ptr(|err| {
+            let mut f0 = false;
+            let st = cube::sift_pg_cube_memory_context_switch_to_12_6(
                 src_v.cast_mut().cast(),
                 (*b_v).caller.cast(),
                 ctx,
                 base_gidx,
                 ngranules,
-                &raw mut a_flag0,
+                &raw mut f0,
                 err,
-            )
-        };
-        if st == SiftStatus::Ok {
-            *ok_out = a_flag0;
-        }
-        st
-    })
+            );
+            if st == SiftStatus::Ok {
+                *ok_out = f0;
+            }
+            st
+        })
+    }
 }
 #[inline]
 pub fn sift_f2a_spec_join_info(
@@ -341,6 +344,7 @@ pub unsafe fn sift_f2a_pcw_pools_create(
         Ok(())
     }
 }
+#[inline]
 pub unsafe fn sift_f2a_pcw_pools_abort(p_v: *mut RustPcwPools) {
     unsafe {
         let p = &mut *p_v;

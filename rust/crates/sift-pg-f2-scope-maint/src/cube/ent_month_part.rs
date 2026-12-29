@@ -12,7 +12,7 @@ use crate::f2::cube::common::{EM_HLL_M, em_min_rows};
 use crate::f2::cube::dirty::{mm_any, mm_set, mm_test, mm_zero};
 use crate::f2::cube::extrema::{dim_key_checked, mm_popcount};
 use crate::f2::cube::wire::{WireCurC, put_mm, put_u8, put_var, si_append, wire_unzig, wire_zig};
-use crate::f2::cube::{palloc, pfree, regrow_in, set_err};
+use crate::f2::cube::{palloc, pfree, regrow_in};
 use crate::f2::preagg::distinct::fmix64;
 use core::cmp::Ordering;
 use core::ffi::c_char;
@@ -58,21 +58,24 @@ fn em_cache_hit(a: &SiftEntityMonthAccC, k: &EmKeyC) -> *mut c_char {
     }
 }
 use crate::f2::cube::ent_month::{set_slot_dim_slot, slot_dim_slot};
+#[inline]
 pub(crate) unsafe fn sift_em_live(a: *const SiftEntityMonthAccC) -> bool {
-    if a.is_null() {
-        return false;
-    }
-    let ar = unsafe { &*a };
-    if ar.sparse {
-        return false;
-    }
-    if !ar.abort_flag.is_null() {
-        let flag = unsafe { &*ar.abort_flag.cast::<AtomicU32>() };
-        if flag.load(AtomicOrd::Relaxed) != 0 {
+    unsafe {
+        if a.is_null() {
             return false;
         }
+        let ar = &*a;
+        if ar.sparse {
+            return false;
+        }
+        if !ar.abort_flag.is_null() {
+            let flag = &*ar.abort_flag.cast::<AtomicU32>();
+            if flag.load(AtomicOrd::Relaxed) != 0 {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
 pub unsafe fn sift_rs_f2a_em_aborted(
     a: *mut SiftEntityMonthAccC,
@@ -485,7 +488,7 @@ unsafe fn em_replay_row(
 pub unsafe fn sift_rs_f2a_em_drain_parts(
     a: *mut SiftEntityMonthAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let ar = &mut *a;
         let mut in_f = EmFrameInC {
             buf: ptr::null_mut(),
@@ -493,7 +496,7 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
             len: 0,
             cap: 0,
         };
-        let mut status = SiftStatus::Ok;
+        let mut status: Result<(), sift_host::SiftError> = Ok(());
         while !ar.sparse {
             if ar.parted {
                 if ar.npend + ar.nparts > ar.pend_cap {
@@ -507,10 +510,7 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
                     ar.pend_cap = cap;
                 }
                 for p in 0..(ar.nparts as usize) {
-                    status = crate::status_of(
-                        err,
-                        sift_f2a_em_flush_frame(ar.parts[p].f, &mut ar.parts[p].frame),
-                    );
+                    status = sift_f2a_em_flush_frame(ar.parts[p].f, &mut ar.parts[p].frame);
                     if !status.is_ok() {
                         break;
                     }
@@ -533,7 +533,7 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
                 (pf.f, pf.n, pf.used)
             };
             if pf_n > u64::from(ar.cap - ar.n) {
-                status = crate::status_of(err, sift_f2a_em_spill(a));
+                status = sift_f2a_em_spill(a);
                 if !status.is_ok() {
                     break;
                 }
@@ -542,9 +542,12 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
                 break;
             }
             ar.part_used = pf_used;
-            status = sift_host_buffile_seek(pf_f, 0, 0, 0, err);
+            status = crate::call_host_ptr(|err| sift_host_buffile_seek(pf_f, 0, 0, 0, err));
             if !status.is_ok() {
-                status = set_err(err, SiftStatus::ErrInvariant, "entity_month: rewind failed");
+                status = Err(crate::err_of(
+                    SiftStatus::ErrInvariant,
+                    "entity_month: rewind failed",
+                ));
                 break;
             }
             for i in 0..pf_n {
@@ -553,24 +556,21 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
                 }
                 if (i & (EM_CHECK_STRIDE - 1)) == 0 {
                     let mut ab = false;
-                    status = crate::status_of(err, sift_rs_f2a_em_aborted(a, &mut ab));
+                    status = sift_rs_f2a_em_aborted(a, &mut ab);
                     if !status.is_ok() || ab {
                         break;
                     }
                 }
                 if in_f.pos >= in_f.len {
-                    status = crate::status_of(
-                        err,
-                        crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_frame_next(
-                            pf_f.cast(),
-                            &mut in_f,
-                        ),
+                    status = crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_frame_next(
+                        pf_f.cast(),
+                        &mut in_f,
                     );
                     if !status.is_ok() {
                         break;
                     }
                 }
-                status = crate::status_of(err, em_replay_row(a, &mut in_f));
+                status = em_replay_row(a, &mut in_f);
                 if !status.is_ok() {
                     break;
                 }
@@ -585,7 +585,7 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
         }
         pfree(in_f.buf);
         status
-    })
+    }
 }
 pub unsafe fn sift_em_part_local_sparse(ar: &SiftEntityMonthAccC) -> bool {
     if ar.max_entries == u32::MAX || ar.nparts_seen < 2 || ar.cur_part_id == 0 {

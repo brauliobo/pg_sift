@@ -154,12 +154,14 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
                 );
                 open_merge_readers(sh, w.parts.cast(), (*sh).nparticipants, &mut mr);
                 RANGE_DONE_PGSTAT.with(|c| c.set((*sh).merge_plan.report_ranges));
-                let mut job = SiftScopeMergeJobC::default();
-                job.spec = (&raw mut wspec).cast();
-                job.pm = &mut pm;
-                job.range_done = (range_done_cb as *const u8).cast();
-                job.src = mr.src;
-                job.nsrc = (*sh).nparticipants as u32;
+                let mut job = SiftScopeMergeJobC {
+                    spec: (&raw mut wspec).cast(),
+                    pm: &mut pm,
+                    range_done: (range_done_cb as *const u8).cast(),
+                    src: mr.src,
+                    nsrc: (*sh).nparticipants as u32,
+                    ..Default::default()
+                };
                 sift_scope_par_merge_worker(
                     &mut job,
                     &mut (*sh).merge_plan,
@@ -551,12 +553,14 @@ pub(crate) unsafe fn sift_f2s_par_build(
                 lspec.output = &mut flat_wr;
             }
             let mut peak = 0u64;
-            let mut job = SiftScopeMergeJobC::default();
-            job.spec = (&raw mut lspec).cast();
-            job.pm = par.pm.cast_mut();
-            job.src = mr.src;
-            job.nsrc = sh.nparticipants as u32;
-            job.peak_bytes = &mut peak;
+            let mut job = SiftScopeMergeJobC {
+                spec: (&raw mut lspec).cast(),
+                pm: par.pm.cast_mut(),
+                src: mr.src,
+                nsrc: sh.nparticipants as u32,
+                peak_bytes: &mut peak,
+                ..Default::default()
+            };
             sh.merge_active =
                 sift_scope_par_merge_plan(&mut job, sh.nparticipants, &mut sh.merge_plan);
             if sh.merge_active {

@@ -523,9 +523,11 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
             };
             let mut srcs = CFuseParSrcs::default();
             let mut out = [0u64; 185];
-            let mut output = SiftScopeWriteC::default();
-            output.append = sift_f2s_obj_append as *const c_void;
-            output.arg = out.as_mut_ptr().cast();
+            let mut output = SiftScopeWriteC {
+                append: sift_f2s_obj_append as *const c_void,
+                arg: out.as_mut_ptr().cast(),
+                ..Default::default()
+            };
             let mut spec = fs.spec;
             let maps_ptr = &fs.maps;
             let lists_ptr = &fs.lists;
@@ -555,10 +557,12 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
                 false,
             );
             let mut peak = 0u64;
-            let mut job = SiftScopeMergeJobC::default();
-            job.spec = (&raw mut spec).cast();
-            job.pm = &mut pm;
-            job.parts = parts.as_ptr();
+            let mut job = SiftScopeMergeJobC {
+                spec: (&raw mut spec).cast(),
+                pm: &mut pm,
+                parts: parts.as_ptr(),
+                ..Default::default()
+            };
             job.part_ids = if use_pids {
                 part_ids.as_ptr()
             } else {

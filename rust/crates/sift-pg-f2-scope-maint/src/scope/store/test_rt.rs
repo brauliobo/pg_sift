@@ -59,9 +59,9 @@ use std::fmt::Write as _;
 unsafe fn sift_scope_am_owner(storage: *const CScopeStorageFull) -> *mut sift_abi::HostRel {
     unsafe { crate::f2::scope::common::sift_scope_am_owner(storage.cast()) }
 }
-use crate::f2::cube::api_io::sift_v3_part_owner_at;
-use crate::f2::cube::api_io::sift_v3_resolve_local;
-use crate::f2::cube::api_io::sift_v3_unreachable_bytes;
+use crate::f2::cube::api_io::{
+    sift_v3_part_owner_at, sift_v3_resolve_local, sift_v3_unreachable_bytes,
+};
 #[inline]
 unsafe fn sift_scope_cube_live(
     m: &SiftScopeMetaC,

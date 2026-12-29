@@ -146,10 +146,12 @@ pub(super) unsafe fn build_summary_parts(
             return FromZeros::new_zeroed();
         }
         let mut rbudget: CScopeRefreshBudget = FromZeros::new_zeroed();
-        let mut output = SiftScopeWriteC::default();
-        output.append = (sift_f2s_obj_append as *const u8).cast();
-        output.arg = out.as_mut_ptr().cast();
-        output.borrow = (copy_handoff as *const u8).cast();
+        let mut output = SiftScopeWriteC {
+            append: (sift_f2s_obj_append as *const u8).cast(),
+            arg: out.as_mut_ptr().cast(),
+            borrow: (copy_handoff as *const u8).cast(),
+            ..Default::default()
+        };
         {
             let cur = sift_host_current_mcxt();
             sift_f2s_refresh_budget_init(

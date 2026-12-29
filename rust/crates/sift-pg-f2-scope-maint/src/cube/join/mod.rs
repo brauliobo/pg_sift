@@ -49,7 +49,7 @@ use crate::f2::cube::topk::{
     sift_scope_ring_present,
 };
 use crate::f2::cube::wire::si_append;
-use crate::f2::cube::{palloc, pfree, set_err};
+use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -127,21 +127,12 @@ unsafe fn finish_node_refs(
     let shift_rel =
         |off: u32, rel_base: u32, what: &str| shift_u32_checked(off - rel_base, shift, what);
     if nr.node.bloom_len > 0 {
-        nr.node.bloom_off = match shift_rel(nr.node.bloom_off, base, "scope level-1 bloom") {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
+        nr.node.bloom_off = (shift_rel(nr.node.bloom_off, base, "scope level-1 bloom"))?;
     }
-    nr.node.all_cube_off = match shift_rel(nr.node.all_cube_off, base, "scope level-1 cube") {
-        Ok(v) => v,
-        Err(e) => return Err(e),
-    };
+    nr.node.all_cube_off = (shift_rel(nr.node.all_cube_off, base, "scope level-1 cube"))?;
     if nr.node.nmonths > 0 {
         nr.node.month_dir_off =
-            match shift_rel(nr.node.month_dir_off, base, "scope level-1 month directory") {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
+            (shift_rel(nr.node.month_dir_off, base, "scope level-1 month directory"))?;
         let csz = size_of::<SiftScopeMonthCellC>();
         for i in 0..usize::from(nr.node.nmonths) {
             let mut c = SiftScopeMonthCellC::default();
@@ -149,26 +140,17 @@ unsafe fn finish_node_refs(
             unsafe {
                 ptr::copy_nonoverlapping(at.cast::<u8>(), ptr::from_mut(&mut c).cast::<u8>(), csz)
             };
-            c.cube_off = match shift_rel(c.cube_off, cbase, "scope level-1 month cube") {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
+            c.cube_off = (shift_rel(c.cube_off, cbase, "scope level-1 month cube"))?;
             unsafe {
                 ptr::copy_nonoverlapping(ptr::from_ref(&c).cast::<u8>(), at.cast::<u8>(), csz)
             };
         }
     }
     if nr.node.day_len > 0 {
-        nr.node.day_off = match shift_rel(nr.node.day_off, base, "scope level-1 days") {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
+        nr.node.day_off = (shift_rel(nr.node.day_off, base, "scope level-1 days"))?;
     }
     if nr.node.excl_len > 0 {
-        nr.node.excl_off = match shift_rel(nr.node.excl_off, base, "scope level-1 excl") {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
+        nr.node.excl_off = (shift_rel(nr.node.excl_off, base, "scope level-1 excl"))?;
     }
     nr.node.flags |= SIFT_L1_REL_OFF | SIFT_L1_CELL_REL;
     nr.block = copy;
@@ -201,6 +183,7 @@ unsafe fn rewrite_node_refs_buf(
         st
     }
 }
+#[inline]
 unsafe fn encode_refs_si(
     refs: &[SiftScopeGranRefC],
     nrefs: u32,

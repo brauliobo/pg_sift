@@ -3,18 +3,15 @@ pub mod ixscan;
 pub mod journal;
 use crate::host::{p_bms_free, p_bms_members, p_list_free, p_list_len, p_list_nth_oid};
 use crate::scope::store::cfg::structs::{CScopeCfgFull, CScopeKeyDecl};
-use crate::scope::store::mem_replace;
-use crate::scope::store::pairs_probe;
-use crate::scope::store::pg::access;
-use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::pg::part_manifest::{sift_pg_w5b_rel_index, sift_pg_w6b_index_open_share};
 use crate::scope::store::pg::phase_stats::{
     gate_scope_deltas, sift_pg_rel_oid, sift_pg_w4_index_close_nolock, sift_pg_w4_rel_close_nolock,
     sift_pg_w4_table_close_nolock, sift_pg_w5b_rel_is_scope_am, sift_pg_w6b_index_close_share,
 };
-use crate::scope::store::pg::reads;
-use crate::scope::store::pg::storage;
+use crate::scope::store::pg::{access, host_try_copy};
+use crate::scope::store::pg::{reads, storage};
 use crate::scope::store::spool::ScopeSpool;
+use crate::scope::store::{mem_replace, pairs_probe};
 use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -114,13 +111,16 @@ pub(crate) unsafe fn rel_attr_meta(rel: *mut HostRel, attnum: i16) -> AttrMeta {
     attr
 }
 /* ---- BMS to Bloom & Delta Chain Overlap ---- */
+#[inline]
 pub(crate) unsafe fn sift_pg_w5b_bms_to_bloom(attrs: *mut c_void) -> u64 {
-    let mut bloom = 0u64;
-    for bit in p_bms_members(attrs.cast()) {
-        bloom |= unsafe { reads::sift_f2s_pg_cd_att_bit(i64::from(bit)) };
+    {
+        let mut bloom = 0u64;
+        for bit in p_bms_members(attrs.cast()) {
+            bloom |= unsafe { reads::sift_f2s_pg_cd_att_bit(i64::from(bit)) };
+        }
+        p_bms_free(attrs.cast());
+        bloom
     }
-    p_bms_free(attrs.cast());
-    bloom
 }
 pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
     rel: *mut HostRel,
@@ -338,21 +338,24 @@ pub(crate) unsafe fn lock_scope_tables_inner(
     }
     unsafe { lock_inputs_vec(tables, Vec::new(), locks, err) }
 }
+#[inline]
 pub(crate) unsafe fn sift_pg_w5b_scope_tables_lock_nowait(
     rel: *mut HostRel,
     ord: i32,
     locks: *mut *mut c_void,
     locked_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        match lock_scope_tables_inner(rel, ord, locks, err) {
-            Ok(ok) => {
-                *locked_out = ok;
-                SiftStatus::Ok
+    {
+        sift_pg_base::guard::call_host(|err| unsafe {
+            match lock_scope_tables_inner(rel, ord, locks, err) {
+                Ok(ok) => {
+                    *locked_out = ok;
+                    SiftStatus::Ok
+                }
+                Err(st) => st,
             }
-            Err(st) => st,
-        }
-    })
+        })
+    }
 }
 pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
     heap: *mut HostRel,
@@ -427,18 +430,20 @@ pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
         }
     })
 }
+#[inline]
 pub(crate) unsafe fn sift_pg_w5b_scope_tables_unlock(locks: *mut c_void) {
-    let n = p_list_len(locks.cast());
-    for i in 0..n {
-        let oid = p_list_nth_oid(locks.cast(), i);
-        unsafe {
+    unsafe {
+        let n = p_list_len(locks.cast());
+        for i in 0..n {
+            let oid = p_list_nth_oid(locks.cast(), i);
+
             sift_pg_base::pg::externs::UnlockRelationOid(
                 oid,
                 sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
-            )
-        };
+            );
+        }
+        p_list_free(locks.cast());
     }
-    p_list_free(locks.cast());
 }
 /* ---- Pair Types / Keymap Open / Build Pairs Leads / Covering Key Index ---- */
 pub(crate) unsafe fn sift_pg_w5b_check_pair_types(
@@ -458,6 +463,7 @@ pub(crate) unsafe fn sift_pg_w5b_check_pair_types(
         SiftStatus::Ok
     })
 }
+#[inline]
 pub(crate) unsafe fn sift_pg_key_map_open_rel(
     heap: *mut HostRel,
     ix: *mut c_void,
@@ -465,8 +471,9 @@ pub(crate) unsafe fn sift_pg_key_map_open_rel(
     write: bool,
     out: &mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
 ) -> Result<(), sift_host::SiftError> {
-    let sub = if heap == ix.cast() { 13 } else { 12 };
     unsafe {
+        let sub = if heap == ix.cast() { 13 } else { 12 };
+
         crate::scope::store::pg::pg_open_keymap_rel(
             sub,
             heap,
@@ -730,17 +737,24 @@ pub(crate) unsafe fn open_pair_rel_and_bt(
     }
     Ok((rel.cast(), bix.cast(), att_a, att_b))
 }
+#[inline]
 pub(crate) unsafe fn ixscan_key_datum(
     typid: u32,
     km: *mut engine::CSiftKeyMap,
     id: i64,
     err: &mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
-    let mut a_u2: u64 = 0;
-    crate::check_status(unsafe {
-        storage::sift_f2s_pg_scope_key_datum(id, km, u64::from(typid), &raw mut a_u2, err)
-    })?;
-    Ok(a_u2)
+    unsafe {
+        let mut a_u2: u64 = 0;
+        crate::check_status(storage::sift_f2s_pg_scope_key_datum(
+            id,
+            km,
+            u64::from(typid),
+            &raw mut a_u2,
+            err,
+        ))?;
+        Ok(a_u2)
+    }
 }
 pub(crate) use crate::scope::store::pg::probe::ixscan::*;
 pub(crate) use crate::scope::store::pg::probe::journal::*;

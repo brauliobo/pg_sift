@@ -132,10 +132,9 @@ const _: () = {
 pub unsafe fn sift_f2s_pair_attach(rf: *const CPairRef, pg: *const c_void) -> SiftScopePairMapC {
     unsafe {
         let mut r = SiftScopePairMapC::default();
-        crate::pg_try_rs(
-            ptr::null_mut(),
-            sift_rs_f2b_pair_attach(rf, pg.cast(), &raw mut r),
-        );
+        crate::pg_try_fn(ptr::null_mut(), || {
+            sift_rs_f2b_pair_attach(rf, pg.cast(), &raw mut r)
+        });
         r
     }
 }
@@ -145,10 +144,9 @@ pub(crate) unsafe fn sift_f2s_pair_share(
 ) -> CPairRef {
     unsafe {
         let mut r: CPairRef = core::mem::zeroed();
-        crate::pg_try_rs(
-            ptr::null_mut(),
-            sift_rs_f2b_pair_share(pm.cast(), pg.cast(), (&raw mut r).cast()),
-        );
+        crate::pg_try_fn(ptr::null_mut(), || {
+            sift_rs_f2b_pair_share(pm.cast(), pg.cast(), (&raw mut r).cast())
+        });
         r
     }
 }
@@ -436,12 +434,14 @@ unsafe fn pview(p: *mut PPages) -> SiftScopePairMapC {
             _pad2: [0; 2],
             first_multi: r.first_multi,
         };
-        let mut pm = SiftScopePairMapC::default();
-        pm.probe = (&raw mut pr.probe).cast();
-        pm.nmembers = r.nmembers;
-        pm.nkeys = r.nkeys;
-        pm.npairs = r.npairs;
-        pm.from_btree = r.from_btree;
+        let pm = SiftScopePairMapC {
+            probe: (&raw mut pr.probe).cast(),
+            nmembers: r.nmembers,
+            nkeys: r.nkeys,
+            npairs: r.npairs,
+            from_btree: r.from_btree,
+            ..Default::default()
+        };
         pm
     }
 }

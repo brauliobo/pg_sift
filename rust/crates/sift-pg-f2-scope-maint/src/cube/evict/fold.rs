@@ -87,24 +87,25 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
     gc: *const SiftScopeGranCubeC,
     all_excl: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let (v, sp, gcr) = unsafe {
-        let v = bld_view(&mut *b.cast_mut());
-        let sp = bld_spec(&v);
-        (v, sp, &*gc)
-    };
-    let sh = sp.shape;
-    let ht = sp.time_leaf >= 0;
-    let l1_meas = sbld_l1_meas_only(&sp);
-    let rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
-    if l1_meas {
-        if all_excl {
-            unsafe { ensure_l1_excl(&v, &sp, k) }?;
-        }
-        unsafe { sift_rs_f2a_sbld_fold_gran_l1_meas(b, k, &*gc, all_excl) }?;
-    } else if all_excl {
-        unsafe { ensure_l1_excl(&v, &sp, k) }?;
-        let l1e = unsafe { (*k).l1_excl };
-        unsafe {
+    unsafe {
+        let (v, sp, gcr) = {
+            let v = bld_view(&mut *b.cast_mut());
+            let sp = bld_spec(&v);
+            (v, sp, &*gc)
+        };
+        let sh = sp.shape;
+        let ht = sp.time_leaf >= 0;
+        let l1_meas = sbld_l1_meas_only(&sp);
+        let rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
+        if l1_meas {
+            if all_excl {
+                ensure_l1_excl(&v, &sp, k)?;
+            }
+            sift_rs_f2a_sbld_fold_gran_l1_meas(b, k, &*gc, all_excl)?;
+        } else if all_excl {
+            ensure_l1_excl(&v, &sp, k)?;
+            let l1e = (*k).l1_excl;
+
             merge_gran_tables(
                 &mut (*l1e).all,
                 &mut (*l1e).months,
@@ -113,10 +114,8 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
                 ht,
                 true,
                 gcr,
-            )
-        }?;
-    } else {
-        unsafe {
+            )?;
+        } else {
             merge_gran_tables(
                 &mut (*k).l1_all,
                 &mut (*k).l1_months,
@@ -125,57 +124,53 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
                 ht,
                 !rdm,
                 gcr,
-            )
-        }?;
-        if ht && !gcr.months.is_null() {
-            if !rdm {
-            } else if !gcr.all.is_null() {
-                let allr = unsafe { &*gcr.all };
-                if allr.has_time
-                    && (!sift_day_time_ok(allr.time_min) || !sift_day_time_ok(allr.time_max))
-                {
-                    let min_mo = sift_scope_month_of(i64::MIN);
-                    let ms_tab = unsafe { &*gcr.months };
-                    for entry in
-                        unsafe { sift_pg_base::guard::opt_slice(ms_tab.e, ms_tab.n as usize) }
+            )?;
+            if ht && !gcr.months.is_null() {
+                if !rdm {
+                } else if !gcr.all.is_null() {
+                    let allr = &*gcr.all;
+                    if allr.has_time
+                        && (!sift_day_time_ok(allr.time_min) || !sift_day_time_ok(allr.time_max))
                     {
-                        let mo = entry.month_id;
-                        let ms = if mo <= min_mo {
-                            i64::MIN
-                        } else {
-                            sift_scope_month_start(mo)
-                        };
-                        if !sift_day_time_ok(ms) {
-                            unsafe {
+                        let min_mo = sift_scope_month_of(i64::MIN);
+                        let ms_tab = &*gcr.months;
+                        for entry in sift_pg_base::guard::opt_slice(ms_tab.e, ms_tab.n as usize) {
+                            let mo = entry.month_id;
+                            let ms = if mo <= min_mo {
+                                i64::MIN
+                            } else {
+                                sift_scope_month_start(mo)
+                            };
+                            if !sift_day_time_ok(ms) {
                                 sift_rs_f2a_smonth_merge_cube(
                                     &mut (*k).l1_months,
                                     sh,
                                     mo,
                                     &entry.cube,
                                     gcr.map,
-                                )
-                            }?;
+                                )?;
+                            }
                         }
                     }
                 }
             }
         }
-    }
-    if ht && !gcr.months.is_null() {
-        let (ms_tab, arr) = unsafe { (&*gcr.months, (*k).narrivals) };
-        for i in 0..(ms_tab.n as usize) {
-            let mo = unsafe { (*ms_tab.e.add(i)).month_id };
-            unsafe { sift_rs_f2a_mmap_add(&mut (*k).mmap, mo, arr) }?;
+        if ht && !gcr.months.is_null() {
+            let (ms_tab, arr) = (&*gcr.months, (*k).narrivals);
+            for i in 0..(ms_tab.n as usize) {
+                let mo = (*ms_tab.e.add(i)).month_id;
+                sift_rs_f2a_mmap_add(&mut (*k).mmap, mo, arr)?;
+            }
+        } else if ht && !gcr.days.is_null() {
+            let (ds_tab, arr) = (&*gcr.days, (*k).narrivals);
+            for i in 0..(ds_tab.n as usize) {
+                let day_id = (*ds_tab.e.add(i)).day_id;
+                let mo = sift_scope_month_of(sift_scope_day_start(day_id));
+                sift_rs_f2a_mmap_add(&mut (*k).mmap, mo, arr)?;
+            }
         }
-    } else if ht && !gcr.days.is_null() {
-        let (ds_tab, arr) = unsafe { (&*gcr.days, (*k).narrivals) };
-        for i in 0..(ds_tab.n as usize) {
-            let day_id = unsafe { (*ds_tab.e.add(i)).day_id };
-            let mo = sift_scope_month_of(sift_scope_day_start(day_id));
-            unsafe { sift_rs_f2a_mmap_add(&mut (*k).mmap, mo, arr) }?;
-        }
+        Ok(())
     }
-    Ok(())
 }
 pub unsafe fn sift_rs_f2a_sbld_fold_members(
     b: &mut crate::cube::abi::RustScopeBuild,
@@ -312,6 +307,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
         status
     }
 }
+#[inline]
 pub unsafe fn sift_rs_f2a_sbld_free_member_folds(b: *mut crate::cube::abi::RustScopeBuild) {
     unsafe {
         let v = bld_view(&mut *b);

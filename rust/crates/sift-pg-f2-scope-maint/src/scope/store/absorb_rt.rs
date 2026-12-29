@@ -83,10 +83,9 @@ pub(crate) unsafe fn sift_f2s_diff_parts(
     unsafe {
         ptr::write_bytes(d, 0, 1);
         Phase::DiffParts.visit();
-        crate::pg_try_rs(
-            rel,
-            sift_rs_f2b_diff_parts_with_mode(rel, o, mr.cast(), true, d),
-        );
+        crate::pg_try_fn(rel, || {
+            sift_rs_f2b_diff_parts_with_mode(rel, o, mr.cast(), true, d)
+        });
     }
 }
 
@@ -272,7 +271,9 @@ unsafe extern "C" fn vmask_cb(
 ) {
     let va = unsafe { &*a.cast::<ViewArgC>() };
     unsafe {
-        crate::pg_try_rs((*va.p).rel, sift_rs_f2b_member_mask(va.p, ms, n, f, ng, k));
+        crate::pg_try_fn((*va.p).rel, || {
+            sift_rs_f2b_member_mask(va.p, ms, n, f, ng, k)
+        });
     }
 }
 
