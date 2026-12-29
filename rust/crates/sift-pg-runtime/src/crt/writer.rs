@@ -6,15 +6,12 @@ pub use crate::abi::consts::{
     SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_LAYOUT, SIFT_WRITE_SHARED,
 };
 pub(crate) use crate::crt::host::cache_prog::sift_r3_host_pfree;
-pub(crate) use crate::crt::host::io_stream::{
-    sift_r3_host_extlist_add, sift_r3_host_page_data_ptr, sift_r3_host_page_init_data,
-    sift_r3_host_page_set_used, sift_r3_host_sw_call_emit, sift_r3_host_sw_spool_write,
-    sift_r3_host_wt_alloc_in_owner, sift_r3_host_wt_bulk_take, sift_r3_host_wt_expect,
-    sift_r3_host_wt_get_page, sift_r3_host_wt_index, sift_r3_host_wt_is_bulk,
-    sift_r3_host_wt_log_batch, sift_r3_host_wt_put_bulk, sift_r3_host_wt_shared_take,
-    sift_r3_host_wt_spare_push, sift_r3_host_wt_spare_take,
+use crate::crt::host::io_stream::{
+    sift_r3_host_wt_bulk_take, sift_r3_host_wt_expect, sift_r3_host_wt_index,
+    sift_r3_host_wt_is_bulk, sift_r3_host_wt_spare_take,
 };
-use crate::f1::scan::check_status;
+use crate::crt::host::leaf::{op_io, q};
+use crate::crt::host::{outputs, pg, return_value};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{SiftErrBuf, SiftStatus};
 const RUN_MIN: u32 = 16;
@@ -73,13 +70,15 @@ pub(crate) unsafe fn sift_rs_r3_extents_subtract(
             }
         }
         let alloc_count = result.len().max(1);
-        let mut raw = core::ptr::null_mut();
-        st_try!(sift_r3_host_wt_alloc_in_owner(
-            wt,
-            alloc_count * core::mem::size_of::<CExtent>(),
-            &mut raw,
-            err,
-        ));
+        let mut raw = core::ptr::null_mut::<u8>();
+        st_try!(return_value(&mut raw, |res| {
+            pg::sift_crt_pg_alloc_owner(
+                wt,
+                (alloc_count * core::mem::size_of::<CExtent>()) as u64,
+                res,
+                err,
+            )
+        }));
         let dst = raw.cast::<CExtent>();
         for (i, &ext) in result.iter().enumerate() {
             *dst.add(i) = ext;
@@ -149,10 +148,11 @@ fn wt_take(
             *got = want;
             return Ok(start);
         }
-        check_status(sift_r3_host_wt_shared_take(
-            wt, want, min, &mut start, got, err,
-        ))?;
-        Ok(start)
+        let (s, g) = outputs(|(u2, u3)| {
+            op_io::wt_shared_take(wt, u64::from(want), u64::from(min), u2, u3, err)
+        })?;
+        *got = g as u32;
+        Ok(s as u32)
     }
 }
 pub(crate) unsafe fn sift_rs_r3_wt_reserve(
@@ -220,7 +220,13 @@ fn sw_log_local(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> SiftStatus {
         return SiftStatus::Ok;
     }
     st_try!(unsafe {
-        sift_r3_host_wt_log_batch(sw.wt.cast(), sw.local_blk.as_ptr(), sw.local, n, err)
+        op_io::wt_log_batch(
+            sw.wt.cast(),
+            sw.local_blk.as_ptr().cast_mut().cast(),
+            sw.local.cast(),
+            i64::from(n),
+            err,
+        )
     });
     sw.nlocal = 0;
     SiftStatus::Ok
@@ -230,9 +236,14 @@ fn sw_flush(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> SiftStatus {
         if sw.page.is_null() {
             return SiftStatus::Ok;
         }
-        sift_r3_host_page_set_used(sw.page, sw.used);
+        q::page_set_used(sw.page.cast(), sw.used as i64);
         if sift_r3_host_wt_is_bulk(sw.wt.cast()) {
-            st_try!(sift_r3_host_wt_put_bulk(sw.wt.cast(), sw.blk, sw.page, err));
+            st_try!(op_io::wt_put_bulk(
+                sw.wt.cast(),
+                sw.page.cast(),
+                u64::from(sw.blk),
+                err
+            ));
         } else {
             if sw.nlocal as usize >= SW_BATCH_PAGES {
                 st_try!(sw_log_local(sw, err));
@@ -263,21 +274,29 @@ fn sw_start_page(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> SiftStatus {
         }
         sw.blk = sw.run_next;
         sw.run_next += 1;
-        st_try!(sift_r3_host_extlist_add(&raw mut sw.ext, sw.blk, err));
+        st_try!(pg::sift_crt_pg_extent_add(
+            (&raw mut sw.ext).cast(),
+            u64::from(sw.blk),
+            err
+        ));
         let local_slot = if sw.local.is_null() {
             core::ptr::null_mut()
         } else {
             sw.local.add((sw.nlocal as usize) * 8192)
         };
-        let mut page = core::ptr::null_mut();
-        st_try!(sift_r3_host_wt_get_page(
+        let mut page = core::ptr::null_mut::<u8>();
+        st_try!(return_value(&mut page, |res| op_io::wt_get_page(
             sw.wt.cast(),
-            local_slot,
-            &mut page,
+            local_slot.cast(),
+            res,
             err
-        ));
+        )));
         sw.page = page;
-        sift_r3_host_page_init_data(sw.page, SIFT_PT_DATA, sw.gen_id);
+        q::page_init_data(
+            sw.page.cast(),
+            (&raw const sw.gen_id).cast(),
+            i64::from(SIFT_PT_DATA),
+        );
         sw.used = 0;
         SiftStatus::Ok
     }
@@ -291,11 +310,11 @@ pub unsafe fn sift_rs_r3_sw_write(
     unsafe {
         let sw = &mut *sw_ptr;
         if let Some(emit_fn) = sw.emit {
-            let st = sift_r3_host_sw_call_emit(
-                Some(emit_fn),
+            let st = pg::sift_crt_pg_write_bytes(
+                (emit_fn as *mut u8).cast(),
                 sw.emit_arg.cast(),
-                data.cast(),
-                len,
+                data.cast_mut().cast(),
+                len as u64,
                 &mut *err,
             );
             if st == SiftStatus::Ok {
@@ -304,7 +323,12 @@ pub unsafe fn sift_rs_r3_sw_write(
             return st;
         }
         if !sw.spool.is_null() {
-            let st = sift_r3_host_sw_spool_write(sw.spool.cast(), data.cast(), len, &mut *err);
+            let st = pg::sift_crt_pg_spool_write(
+                sw.spool.cast(),
+                data.cast_mut().cast(),
+                len as u64,
+                &mut *err,
+            );
             if st == SiftStatus::Ok {
                 sw.pos += len as u64;
             }
@@ -317,7 +341,7 @@ pub unsafe fn sift_rs_r3_sw_write(
                 st_try!(sw_start_page(sw, &mut *err));
             }
             let n = len.min(SIFT_PAGE_PAYLOAD - sw.used);
-            let dst = sift_r3_host_page_data_ptr(sw.page).add(sw.used);
+            let dst = q::page_data_ptr(sw.page.cast()).cast::<u8>().add(sw.used);
             core::ptr::copy_nonoverlapping(p, dst, n);
             p = p.add(n);
             sw.used += n;
@@ -341,10 +365,10 @@ pub unsafe fn sift_rs_r3_sw_finish(
         }
         let rem = sw.run_end - sw.run_next;
         if rem > 0 {
-            st_try!(sift_r3_host_wt_spare_push(
+            st_try!(op_io::wt_spare_push(
                 sw.wt.cast(),
-                sw.run_next,
-                rem,
+                u64::from(sw.run_next),
+                u64::from(rem),
                 &mut *err
             ));
         }

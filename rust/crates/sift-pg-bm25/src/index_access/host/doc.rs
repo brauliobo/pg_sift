@@ -202,13 +202,6 @@ pub(crate) unsafe fn bm25a_doctext_set_state(dt: *mut c_void, st: *const Bm25aDo
     };
     unsafe { a.invoke_infallible() };
 }
-pub(crate) unsafe fn bm25a_doctext_snapshot_push_try(
-    _dt: *mut c_void,
-    pop_first: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::index_access::build::progress::doctext_snap_swap_rs(pop_first, err) }
-}
 pub(crate) unsafe fn bm25a_doctext_fetch_any_try(
     dt: *mut c_void,
     blk: u32,

@@ -463,17 +463,6 @@ SiftStatus sift_pg_maint_api_check_desc_5_2(void *p_0, void *p_1, void *p_2, int
 			(*u_0) = u_1 != 0 ? sift_may_read_stats() : sift_may_inspect_rel((Oid) u_2);
 		}
 	); }
-SiftStatus sift_pg_maint_api_am_by_oid(int64 *i_1, uint64 *u_0, uint64 u_1, uint64 u_2, SiftErrBuf *err) { SIFT_LEAF_TRY( {
-			SiftApiAm	am = 0;
-			(*u_0) = (u_1 != 0 || IsTransactionState()) && sift_api_am_by_oid(sift_relid_relam((Oid) u_2), &am);
-			(*i_1) = (int) am;
-		}
-	); }
-SiftStatus sift_pg_maint_result_row(void *p_0, void *p_1, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		FunctionCallInfo fc = p_0;
-		(*u_0) = (uint64) sift_result_row(fc, p_1, p_2);
-	); }
-SiftStatus sift_pg_maint_may_inspect_rel(uint64 *u_0, uint64 u_1, uint64 u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (sift_may_inspect_rel((Oid) u_1) && (u_2 == 0 || SearchSysCacheExists1(RELOID, ObjectIdGetDatum((Oid) u_1))))); }
 uint64 sift_pg_maint_read_sync_rep_requested(void) { return (uint64) SyncRepRequested(); }
 uint64 sift_pg_maint_read_xlog_standby_info_active(void) { return (uint64) XLogStandbyInfoActive(); }
 uint64 sift_pg_maint_read_limit_or(void) { return (uint64) sift_limit_or(maint_backoff_ms, 3600000); }

@@ -6,8 +6,8 @@ use crate::crt::host::leaf::q;
 use crate::crt::verify::CExtent;
 use crate::crt::worker;
 use crate::crt::writer::{
-    CExtentList, CStreamWriter, CWriteBytesFn, sift_rs_r3_bulk_trim_spare,
-    sift_rs_r3_extents_subtract, sift_rs_r3_sw_finish, sift_rs_r3_sw_write, sift_rs_r3_wt_reserve,
+    CStreamWriter, CWriteBytesFn, sift_rs_r3_bulk_trim_spare, sift_rs_r3_extents_subtract,
+    sift_rs_r3_sw_finish, sift_rs_r3_sw_write, sift_rs_r3_wt_reserve,
 };
 use crate::crt::{INVALID_BLOCK_NUMBER, pg_rs_call};
 use core::ffi::{c_char, c_int, c_void};
@@ -67,138 +67,6 @@ pub(crate) unsafe fn sift_r3_host_wt_bulk_take(
         if !*out_overflow {
             wt.next = end as u32;
         }
-    }
-}
-pub(crate) unsafe fn sift_r3_host_wt_shared_take(
-    wt: *mut HostWriteTarget,
-    want: u32,
-    min: u32,
-    out_start: &mut u32,
-    out_got: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    match unsafe {
-        super::outputs(|(result_u2, result_u3)| {
-            op_io::wt_shared_take(
-                wt,
-                u64::from(want),
-                u64::from(min),
-                result_u2,
-                result_u3,
-                err,
-            )
-        })
-    } {
-        Ok((result_u2, result_u3)) => {
-            *out_start = result_u2 as u32;
-            *out_got = result_u3 as u32;
-
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
-}
-pub(crate) unsafe fn sift_r3_host_wt_spare_push(
-    wt: *mut u8,
-    start: u32,
-    n: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { op_io::wt_spare_push(wt, u64::from(start), u64::from(n), err) }
-}
-pub(crate) unsafe fn sift_r3_host_wt_log_batch(
-    wt: *mut HostWriteTarget,
-    blknos: *const u32,
-    pages_base: *mut u8,
-    n: i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        op_io::wt_log_batch(
-            wt,
-            blknos.cast_mut().cast(),
-            pages_base.cast(),
-            i64::from(n),
-            err,
-        )
-    }
-}
-pub(crate) unsafe fn sift_r3_host_wt_put_bulk(
-    wt: *mut u8,
-    blkno: u32,
-    page: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { op_io::wt_put_bulk(wt, page.cast(), u64::from(blkno), err) }
-}
-pub(crate) unsafe fn sift_r3_host_wt_get_page(
-    wt: *mut u8,
-    local_slot: *mut u8,
-    out_page: &mut *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        super::return_value(out_page, |result| {
-            op_io::wt_get_page(wt, local_slot.cast(), result, err)
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_page_init_data(page: *mut u8, ptype: u16, gen_id: u64) {
-    unsafe {
-        q::page_init_data(page.cast(), (&raw const gen_id).cast(), i64::from(ptype));
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_page_set_used(page: *mut u8, used: usize) {
-    unsafe { q::page_set_used(page.cast(), used as i64) };
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_page_data_ptr(page: *mut u8) -> *mut u8 {
-    unsafe { q::page_data_ptr(page.cast()).cast() }
-}
-pub(crate) unsafe fn sift_r3_host_extlist_add(
-    list: *mut CExtentList,
-    blk: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_extent_add(list.cast(), u64::from(blk), err) }
-}
-pub(crate) unsafe fn sift_r3_host_sw_call_emit(
-    emit: CWriteBytesFn,
-    arg: *mut u8,
-    data: *const u8,
-    len: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg::sift_crt_pg_write_bytes(
-            emit.map_or(ptr::null_mut(), |f| (f as *mut u8).cast()),
-            arg.cast(),
-            data.cast_mut().cast(),
-            len as u64,
-            err,
-        )
-    }
-}
-pub(crate) unsafe fn sift_r3_host_sw_spool_write(
-    spool: *mut u8,
-    data: *const u8,
-    len: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_spool_write(spool.cast(), data.cast_mut().cast(), len as u64, err) }
-}
-pub(crate) unsafe fn sift_r3_host_wt_alloc_in_owner(
-    wt: *mut HostWriteTarget,
-    bytes: usize,
-    out_ptr: &mut *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        super::return_value(out_ptr, |result| {
-            pg::sift_crt_pg_alloc_owner(wt, bytes as u64, result, err)
-        })
     }
 }
 #[unsafe(no_mangle)]

@@ -218,29 +218,20 @@ pub(crate) fn pg_dict_max(fmt64: bool) -> u64 {
 pub(crate) fn pg_blob_max(fmt64: bool) -> u64 {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0, b0: fmt64).run() }.u1
 }
-#[inline]
-pub(crate) fn pg_inv_run_docs_limit() -> u32 {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.u2 as u32
+macro_rules! io_limits {
+    ($($name:ident => ($sub:expr, $field:ident, $ty:ty)),* $(,)?) => {
+        $(#[inline] pub(crate) fn $name() -> $ty {
+            unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: $sub).run() }.$field as $ty
+        })*
+    };
 }
-#[inline]
-pub(crate) fn seg_maint_budget() -> usize {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.u5 as usize
-}
-#[inline]
-pub(crate) fn pg_inv_pool_max() -> u32 {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i1 as u32
-}
-#[inline]
-pub(crate) fn pg_seg_postings_knob() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i2 as i32
-}
-#[inline]
-pub(crate) fn seg_test_segfmt() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i3 as i32
-}
-#[inline]
-pub(crate) fn pg_block_tf_check_on() -> bool {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.b0
+io_limits! {
+    pg_inv_run_docs_limit => (0, u2, u32),
+    seg_maint_budget => (0, u5, usize),
+    pg_inv_pool_max => (1, i1, u32),
+    pg_seg_postings_knob => (1, i2, c_int),
+    seg_test_segfmt => (1, i3, c_int),
+    pg_block_tf_check_on => (1, b0, bool),
 }
 #[inline]
 pub(crate) fn seg_bump_dead_windows() {

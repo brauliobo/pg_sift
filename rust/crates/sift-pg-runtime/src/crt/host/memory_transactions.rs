@@ -20,41 +20,20 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgErrorData, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
-#[inline]
-pub fn sift_r3_host_maint_is_autovacuum() -> bool {
-    crate::crt::host::leaf::q_rt::maint_autovac() != 0
+super::host_fns! {
+    pub fn sift_r3_host_maint_is_autovacuum() -> bool => crate::crt::host::leaf::q_rt::maint_autovac() != 0;
+    pub(crate) fn sift_r3_host_guc_maint_work_mem() -> i32 => unsafe { super::pg_syms::maintenance_work_mem };
+    pub(crate) fn sift_r3_host_guc_autovac_work_mem() -> i32 => unsafe { super::pg_syms::autovacuum_work_mem };
+    pub(crate) fn sift_r3_host_guc_sift_maint_work_mem() -> i32 => unsafe { super::pg_syms::sift_maintenance_work_mem };
+    pub(crate) fn sift_r3_host_guc_max_server_mem_kb() -> i32 => unsafe { super::pg_syms::sift_max_server_memory_usage };
+    pub(crate) fn sift_r3_host_hash_mem_limit() -> usize => unsafe { (super::pg_syms::get_hash_memory_limit() as u64) as usize };
+    pub(crate) fn sift_r3_host_heap_free_bytes() -> usize => crate::crt::host::leaf::q_rt::heap_free_bytes() as usize;
+    pub(crate) fn sift_r3_host_have_mallinfo2() -> bool => crate::crt::host::leaf::q_rt::have_mallinfo2() != 0;
 }
-#[inline]
-pub unsafe fn sift_r3_host_guc_work_mem() -> i32 {
-    unsafe { super::pg_syms::work_mem }
-}
-#[inline]
-pub(crate) fn sift_r3_host_guc_maint_work_mem() -> i32 {
-    unsafe { super::pg_syms::maintenance_work_mem }
-}
-#[inline]
-pub(crate) fn sift_r3_host_guc_autovac_work_mem() -> i32 {
-    unsafe { super::pg_syms::autovacuum_work_mem }
-}
-#[inline]
-pub(crate) fn sift_r3_host_guc_sift_maint_work_mem() -> i32 {
-    unsafe { super::pg_syms::sift_maintenance_work_mem }
-}
-#[inline]
-pub(crate) fn sift_r3_host_guc_max_server_mem_kb() -> i32 {
-    unsafe { super::pg_syms::sift_max_server_memory_usage }
-}
-#[inline]
-pub(crate) fn sift_r3_host_hash_mem_limit() -> usize {
-    unsafe { (super::pg_syms::get_hash_memory_limit() as u64) as usize }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_mcxt_reset(cx: *mut HostMemCtx) {
-    unsafe { q::mcxt_reset(cx) };
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_mcxt_alloc_nooom(cx: *mut HostMemCtx, bytes: usize) -> *mut u8 {
-    unsafe { q::mcxt_alloc_nooom(cx.cast(), bytes as i64) }
+super::host_fns! { unsafe
+    pub fn sift_r3_host_guc_work_mem() -> i32 => super::pg_syms::work_mem;
+    pub(crate) fn sift_r3_host_mcxt_reset(cx: *mut HostMemCtx) => { q::mcxt_reset(cx); };
+    pub(crate) fn sift_r3_host_mcxt_alloc_nooom(cx: *mut HostMemCtx, bytes: usize) -> *mut u8 => q::mcxt_alloc_nooom(cx.cast(), bytes as i64);
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_host_memtrack_begin(t: *mut CMemTracker) {
@@ -75,14 +54,6 @@ pub(crate) unsafe fn sift_r3_host_memtrack_note(t: *mut CMemTracker, used: usize
     let _ = (t, used);
 }
 pub(crate) use crate::crt::host::leaf::q_rt::malloc_trim as sift_r3_host_malloc_trim;
-#[inline]
-pub(crate) fn sift_r3_host_heap_free_bytes() -> usize {
-    crate::crt::host::leaf::q_rt::heap_free_bytes() as usize
-}
-#[inline]
-pub(crate) fn sift_r3_host_have_mallinfo2() -> bool {
-    crate::crt::host::leaf::q_rt::have_mallinfo2() != 0
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_allocset_create(
     parent: *mut HostMemCtx,

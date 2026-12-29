@@ -16,29 +16,13 @@ use core::sync::atomic::{AtomicU32, AtomicU64};
 use sift_abi::{HostParallelLeader, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
-#[inline]
-pub(crate) fn sift_r3_host_worker_slots() -> *mut AtomicU64 {
-    q_rt::wrk_slots().cast()
-}
-#[inline]
-pub(crate) fn sift_r3_host_worker_refused() -> *mut AtomicU64 {
-    q_rt::wrk_refused().cast()
-}
-#[inline]
-pub(crate) fn sift_r3_host_worker_lease_ms() -> i32 {
-    q_rt::wrk_lease_ms() as i32
-}
-#[inline]
-pub(crate) fn sift_r3_host_worker_max_guc() -> i32 {
-    unsafe { super::pg_syms::sift_max_maint_workers_val }
-}
-#[inline]
-pub(crate) fn sift_r3_host_worker_max_procs() -> i32 {
-    unsafe { super::pg_syms::max_worker_processes }
-}
-#[inline]
-pub(crate) fn sift_r3_host_worker_bgw_type() -> *const c_char {
-    unsafe { pg::sift_crt_pg_worker_type() }
+super::host_fns! {
+    pub(crate) fn sift_r3_host_worker_slots() -> *mut AtomicU64 => q_rt::wrk_slots().cast();
+    pub(crate) fn sift_r3_host_worker_refused() -> *mut AtomicU64 => q_rt::wrk_refused().cast();
+    pub(crate) fn sift_r3_host_worker_lease_ms() -> i32 => q_rt::wrk_lease_ms() as i32;
+    pub(crate) fn sift_r3_host_worker_max_guc() -> i32 => unsafe { super::pg_syms::sift_max_maint_workers_val };
+    pub(crate) fn sift_r3_host_worker_max_procs() -> i32 => unsafe { super::pg_syms::max_worker_processes };
+    pub(crate) fn sift_r3_host_worker_bgw_type() -> *const c_char => unsafe { pg::sift_crt_pg_worker_type() };
 }
 
 pub(crate) unsafe fn sift_r3_host_worker_register_bgw(

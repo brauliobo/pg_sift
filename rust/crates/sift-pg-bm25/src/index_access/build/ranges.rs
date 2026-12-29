@@ -3,9 +3,9 @@ use crate::consts::{MAX_MERGE_FANIN, WAIT_RANGE_FIN};
 use crate::index_access::build::runs::progress_segment_cb;
 use crate::index_access::build::{BuildCtx, build_unique_partition};
 use crate::index_access::host::build::{
-    Bm25aRangesInfo, Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_shared_info,
-    bm25a_ranges_exec_write_try, bm25a_ranges_info, bm25a_ranges_publish_leaf,
-    bm25a_ranges_segw_ext_fst, bm25a_ranges_spin_op, bm25a_ranges_wait_try,
+    Bm25aRangesInfo, Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_shared_info, bm25a_ranges_info,
+    bm25a_ranges_publish_leaf, bm25a_ranges_segw_ext_fst, bm25a_ranges_spin_op,
+    bm25a_ranges_wait_try,
 };
 use crate::index_access::host::system::{bm25a_phase_visit, bm25a_testing_knob};
 use crate::index_access::ranges_exec::{
@@ -19,7 +19,6 @@ use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::build_plan::{admit_range_writers, runs_score_ref_avgdl, stitch_leader_budget};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_MEM_MIN_MAINT_BYTES;
-use sift_pg_base::host_result;
 const WAIT_NEWS: c_int = 0;
 const WAIT_UNIQUE_READY: c_int = 1;
 const WAIT_UNIQUE_FINISHED: c_int = 2;
@@ -62,7 +61,7 @@ pub(crate) fn ranges_check_unique(
     unsafe {
         bm25a_ranges_spin_op(shared, SPIN_SET_UNIQUE_SOURCES, sources);
         check_unique_loop(shared, heap, index)?;
-        host_result!(bm25a_ranges_wait_try(shared, WAIT_UNIQUE_FINISHED, 0))
+        bm25a_ranges_wait_try(shared, WAIT_UNIQUE_FINISHED, 0)
     }
 }
 pub(crate) fn ranges_worker_impl(
@@ -75,12 +74,12 @@ pub(crate) fn ranges_worker_impl(
         let mut sinfo = Bm25aSharedInfo::default();
         bm25a_build_shared_info(shared, ptr::null(), &mut sinfo);
         if sinfo.unique_partitions > 0 {
-            host_result!(bm25a_ranges_wait_try(shared, WAIT_UNIQUE_READY, 0))?;
+            bm25a_ranges_wait_try(shared, WAIT_UNIQUE_READY, 0)?;
             check_unique_loop(shared, heap, index)?;
         }
         let mut seen = 0i32;
         loop {
-            host_result!(bm25a_ranges_wait_try(shared, WAIT_NEWS, seen))?;
+            bm25a_ranges_wait_try(shared, WAIT_NEWS, seen)?;
             let mut rinfo = Bm25aRangesInfo::default();
             bm25a_ranges_info(shared, &mut rinfo);
             if rinfo.seg_gen == seen {
@@ -152,10 +151,10 @@ pub(crate) fn ranges_stitch_impl(
                 if i >= 0 {
                     ranges_write_one_rs(shared, index, rinfo.seg_gen, i, budget)?;
                 } else {
-                    host_result!(bm25a_ranges_wait_try(shared, WAIT_RANGE_FIN, next))?;
+                    bm25a_ranges_wait_try(shared, WAIT_RANGE_FIN, next)?;
                 }
             } else {
-                host_result!(bm25a_ranges_wait_try(shared, WAIT_RANGE_FIN, next))?;
+                bm25a_ranges_wait_try(shared, WAIT_RANGE_FIN, next)?;
             }
         }
         ranges_stitch_finish_rs(shared, sw, rinfo.seg_gen, rinfo.external_fst, entry)
@@ -246,7 +245,7 @@ pub(crate) fn ranges_write(
             return Ok(false);
         }
         sift_pg_base::guard::call_host(|__err| {
-            bm25a_ranges_exec_write_try(
+            crate::index_access::ranges_exec::ranges_exec_write_rs(
                 bs.shared,
                 bs.pcxt,
                 bs.index,
@@ -259,7 +258,6 @@ pub(crate) fn ranges_write(
                 writers,
                 seg_gen,
                 &bs.sref,
-                plan_opaque,
                 progress_segment_cb,
                 core::ptr::from_mut(bs).cast::<c_void>(),
                 entry,

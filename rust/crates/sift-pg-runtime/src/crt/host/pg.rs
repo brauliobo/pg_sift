@@ -1,9 +1,9 @@
-pub(super) use super::pg_direct::*;
+pub(crate) use super::pg_direct::*;
 use crate::crt::errctx_extlock::CCheckStepFn;
 use core::ffi::c_char;
 use sift_abi::handles::{
     ArrayType, BackgroundWorker, BufferAccessStrategyData, BufferUsage, BulkWriteState, LOCKTAG,
-    LWLock, LockData, MaintainResult, PGIOAlignedBlock, ParallelContext, PartRow, PlanState, Query,
+    LockData, MaintainResult, PGIOAlignedBlock, ParallelContext, PartRow, PlanState, Query,
     ResourceOwnerData, ReturnSetInfo, SiftApiRel, SiftApiSpace, SiftArgState, SiftBoundValue,
     SiftCacheKind, SiftCheck, SiftCombHdr, SiftCombQueue, SiftCrtDsaAttachReq, SiftDependEdge,
     SiftDependScan, SiftDirSnapshot, SiftExtentList, SiftFacetRecheck, SiftMaintClaim,
@@ -33,7 +33,7 @@ macro_rules! pg_actions {
         unsafe extern "C" {
             $(
                 $(#[$attr])*
-                pub(super) fn $name($($arg: $ty,)* err: *mut SiftErrBuf) -> SiftStatus;
+                pub(crate) fn $name($($arg: $ty,)* err: *mut SiftErrBuf) -> SiftStatus;
             )*
         }
     };
@@ -43,7 +43,7 @@ macro_rules! pg_queries {
         unsafe extern "C" {
             $(
                 $(#[$attr])*
-                pub(super) fn $name($($arg: $ty),*) -> u64;
+                pub(crate) fn $name($($arg: $ty),*) -> u64;
             )*
         }
     };
@@ -62,7 +62,6 @@ pg_actions! {
     sift_crt_pg_quote_ident(p0: *mut sift_abi::HostRel, out_ret: *mut u64);
     sift_crt_pg_put_values(p0: *mut ReturnSetInfo, p1: *mut u64, p2: *mut bool);
     sift_crt_pg_progress_open(u0: u64, inputs: *mut u8, out_ret: *mut u64);
-    sift_crt_pg_end_scan_tx();
     sift_crt_pg_alloc_local(out_ret: *mut u64);
     sift_crt_pg_begin_stream(p0: *mut sift_abi::HostRel, p1: *mut BufferAccessStrategyData, p2: *mut u8, p3: *mut u8, u0: u64, u1: u64, out_ret: *mut u64);
     sift_crt_pg_extend_zeroed(p0: *mut sift_abi::HostRel, p1: *mut BufferAccessStrategyData, u0: u64, out_ret: *mut u64);
@@ -70,7 +69,6 @@ pg_actions! {
     sift_crt_pg_text_csv(p0: *mut core::ffi::c_char, out_ret: *mut u64);
     sift_crt_pg_numeric_sub(u0: u64, u1: u64, out_ret: *mut u64);
     sift_crt_pg_numeric_in(p0: *mut core::ffi::c_char, out_ret: *mut u64);
-    sift_crt_pg_result_row(p0: *mut sift_abi::HostCallInfo, p1: *mut u64, p2: *mut bool, out_ret: *mut u64);
     sift_crt_pg_open_group(p0: *mut PgExplainState, p1: *mut core::ffi::c_char, p2: *mut core::ffi::c_char, u0: u64);
     sift_crt_pg_close_group(p0: *mut PgExplainState, p1: *mut core::ffi::c_char, p2: *mut core::ffi::c_char, u0: u64);
     sift_crt_pg_phase_total(p0: *mut sift_abi::HostRel, p1: *mut core::ffi::c_char, p2: *mut SiftBoundValue);
@@ -105,7 +103,6 @@ pg_actions! {
     sift_crt_pg_depend_end(p0: *mut SiftDependScan);
     sift_crt_pg_owner_sql(p0: *mut SiftOwnerSql, u0: u64);
     sift_crt_pg_first_attr(u0: u64, out_u1: *mut u64, out_ret: *mut u64);
-    sift_crt_pg_lwlock_acquire(p0: *mut LWLock, i1: i64);
     sift_crt_pg_lock_vacuum(p0: *mut sift_abi::HostRel);
     sift_crt_pg_lock_extension(p0: *mut sift_abi::HostRel);
     sift_crt_pg_arrive_wait(p0: *mut SiftParBarrier, u0: u64);
@@ -127,16 +124,11 @@ pg_actions! {
     sift_crt_pg_index_list(p0: *mut sift_abi::HostRel, out_p0: *mut *mut u32, out_ret: *mut u64);
     sift_crt_pg_index_options(p0: *mut sift_abi::HostRel, p2: *mut u8, out_p1: *mut *mut u8, out_p2: *mut *mut u8, out_u0: *mut u64, out_ret: *mut u64);
     sift_crt_pg_may_inspect(u0: u64, u1: u64, out_ret: *mut u64);
-    sift_crt_pg_must_exist(u0: u64, out_ret: *mut u64);
     sift_crt_pg_acl_mask(u0: u64, u1: u64, out_ret: *mut u64);
-    sift_crt_pg_not_owner(u0: u64);
-    sift_crt_pg_access_denied(u0: u64);
-    sift_crt_pg_lock_oid(u0: u64, i1: i64, out_ret: *mut u64);
     sift_crt_pg_try_lock_oid(u0: u64, i1: i64, out_ret: *mut u64);
     sift_crt_pg_prevent_write(p0: *mut core::ffi::c_char);
     sift_crt_pg_superuser(u0: u64, out_ret: *mut u64);
     sift_crt_pg_is_owner(u0: u64, u1: u64, out_ret: *mut u64);
-    sift_crt_pg_acl_check(u0: u64, u1: u64, u2: u64, out_ret: *mut u64);
     sift_crt_pg_inspect_target(u0: u64, out_p0: *mut *mut core::ffi::c_char, out_p1: *mut *mut core::ffi::c_char, out_u0: *mut u64, out_u1: *mut u64, out_ret: *mut u64);
     sift_crt_pg_check_trigger(p0: *mut sift_abi::HostCallInfo, p1: *mut core::ffi::c_char, out_ret: *mut u64);
     sift_crt_pg_json_calls(p0: *mut sift_abi::PgNode, out_ret: *mut u64);
@@ -183,12 +175,10 @@ pg_actions! {
     sift_crt_pg_parallel_launch(p0: *mut ParallelContext, out_ret: *mut u64);
     sift_crt_pg_parallel_attach(p0: *mut ParallelContext, what: *const core::ffi::c_char, index: *mut sift_abi::HostRel);
     sift_crt_pg_parallel_destroy(p0: *mut ParallelContext);
-    sift_crt_pg_pop_snapshot(out_ret: *mut u64);
     sift_crt_pg_exit_parallel(out_ret: *mut u64);
     sift_crt_pg_enter_parallel(out_ret: *mut u64);
     sift_crt_pg_worker_activity(toc: *mut u8);
     sift_crt_pg_worker_snapshot(u0: u64, out_ret: *mut u64);
-    sift_crt_pg_push_snapshot(out_ret: *mut u64);
     sift_crt_pg_serialize_snapshot(p0: *mut sift_abi::HostSnap, p1: *mut core::ffi::c_char, out_ret: *mut u64);
     sift_crt_pg_snapshot_space(p0: *mut sift_abi::HostSnap, out_ret: *mut u64);
     sift_crt_pg_register_snapshot(p0: *mut core::ffi::c_char, out_ret: *mut u64);

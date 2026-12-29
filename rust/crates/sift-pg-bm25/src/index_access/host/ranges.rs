@@ -78,19 +78,16 @@ pub(crate) unsafe fn bm25a_extract_key_fn_kind(keys: *const c_void, col: c_int) 
 pub(crate) unsafe fn bm25a_extract_numeric_out_try(
     raw: *const u8,
     len: c_int,
-    out_cstr: &mut *mut c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        requests::NumericText::run(
-            err,
-            |a| {
-                a.data = raw.cast_mut().cast();
-                a.length = i64::from(len);
-            },
-            |a| *out_cstr = a.text.cast(),
-        )
-    }
+) -> Result<*mut c_char, SiftError> {
+    let a = unsafe {
+        requests::NumericText {
+            data: raw.cast_mut().cast(),
+            length: i64::from(len),
+            ..Default::default()
+        }
+        .invoke()
+    }?;
+    Ok(a.text.cast())
 }
 pub(crate) unsafe fn bm25a_extract_tsort_bytea_put_try(
     sort: *mut sift_abi::handles::Tuplesortstate,
@@ -166,14 +163,16 @@ pub(crate) unsafe fn bm25a_ranges_wait_try(
     shared: *mut c_void,
     kind: c_int,
     arg: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = requests::WaitRanges {
-        kind: i64::from(kind),
-        argument: i64::from(arg),
-        shared: shared.cast(),
-    };
-    unsafe { a.call(err) }
+) -> Result<(), SiftError> {
+    unsafe {
+        requests::WaitRanges {
+            kind: i64::from(kind),
+            argument: i64::from(arg),
+            shared: shared.cast(),
+        }
+        .invoke()
+    }?;
+    Ok(())
 }
 pub(crate) unsafe fn bm25a_ranges_spin_op(shared: *mut c_void, op: c_int, arg: c_int) -> c_int {
     let a = sift_pg_base::req!(requests::RangeLock; action: i64::from(op), argument: i64::from(arg), shared: shared.cast());

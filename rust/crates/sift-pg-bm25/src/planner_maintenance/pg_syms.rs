@@ -156,8 +156,8 @@ unsafe extern "C" {
     );
     /* Storage / Relations / Locks / Xact / Memory / Sort */
     pub(crate) fn mark_partial_aggref(agg: *mut c_void, aggsplit: c_int);
-    pub(crate) fn CommitTransactionCommand();
-    pub(crate) fn PopActiveSnapshot();
+    pub fn CommitTransactionCommand();
+    pub fn PopActiveSnapshot();
     pub(crate) fn CopyErrorData() -> *mut sift_abi::PgErrorData;
     pub(crate) fn FlushErrorState();
     pub(crate) fn AbortCurrentTransaction();
@@ -167,7 +167,7 @@ unsafe extern "C" {
         key2: usize,
         key3: usize,
     ) -> *mut sift_abi::handles::HeapTupleData;
-    pub(crate) fn ReleaseSysCache(tuple: *mut sift_abi::handles::HeapTupleData);
+    pub fn ReleaseSysCache(tuple: *mut sift_abi::handles::HeapTupleData);
     pub(crate) fn LockTuple(relation: *mut sift_abi::HostRel, tid: *mut c_void, lockmode: c_int);
     pub(crate) fn UnlockTuple(relation: *mut sift_abi::HostRel, tid: *mut c_void, lockmode: c_int);
     pub(crate) fn SpeculativeInsertionWait(xid: u32, token: u32);
@@ -180,7 +180,7 @@ unsafe extern "C" {
     pub(crate) fn getTypeOutputInfo(typid: u32, typ_output: *mut u32, typ_is_varlena: *mut bool);
     pub(crate) fn OutputFunctionCall(flinfo: *mut sift_abi::HostMemCtx, val: usize) -> *mut c_char;
     pub(crate) fn OidOutputFunctionCall(function_id: u32, val: usize) -> *mut c_char;
-    pub(crate) fn pg_class_aclcheck(table_oid: u32, roleid: u32, mode: u64) -> c_int;
+    pub fn pg_class_aclcheck(table_oid: u32, roleid: u32, mode: u64) -> c_int;
     pub(crate) fn pg_mbcliplen(mbstr: *const c_char, len: c_int, limit: c_int) -> c_int;
     pub(crate) fn shm_mq_detach(mqh: *mut sift_abi::handles::ShmMqHandle);
     pub(crate) fn vacuum_delay_point(is_analyze: bool);
@@ -207,7 +207,7 @@ unsafe extern "C" {
         tcount: i64,
     ) -> c_int;
     pub(crate) fn SPI_finish() -> c_int;
-    pub(crate) fn get_relkind_objtype(relkind: c_char) -> c_int;
+    pub fn get_relkind_objtype(relkind: c_char) -> c_int;
     pub(crate) fn palloc0(size: usize) -> *mut c_void;
     pub(crate) fn tuplesort_begin_datum(
         datum_type: u32,
@@ -218,8 +218,8 @@ unsafe extern "C" {
         coord: *mut c_void,
         sortopt: c_int,
     ) -> *mut sift_abi::handles::Tuplesortstate;
-    pub(crate) fn GetTransactionSnapshot() -> *mut sift_abi::HostSnap;
-    pub(crate) fn PushActiveSnapshot(snap: *mut sift_abi::HostSnap);
+    pub fn GetTransactionSnapshot() -> *mut sift_abi::HostSnap;
+    pub fn PushActiveSnapshot(snap: *mut sift_abi::HostSnap);
     pub(crate) fn get_typlenbyvalalign(
         typid: u32,
         typlen: *mut i16,
@@ -353,7 +353,7 @@ pub(crate) fn unpack_sql_state(sql_state: c_int) -> *mut c_char {
     }
 }
 #[inline]
-pub(crate) fn sift_rel_must_exist(relid: u32) -> u32 {
+pub fn sift_rel_must_exist(relid: u32) -> u32 {
     unsafe { bm25a_rel_must_exist(relid) }
 }
 #[inline]

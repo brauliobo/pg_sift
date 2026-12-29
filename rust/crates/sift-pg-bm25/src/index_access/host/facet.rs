@@ -12,21 +12,6 @@ pub(crate) fn bm25a_facet_stat_inc(kind: c_int, val: u64) {
     };
     unsafe { a.invoke_infallible() };
 }
-pub(crate) unsafe fn bm25a_facet_open_check_try(
-    _fcinfo: *mut sift_abi::HostCallInfo,
-    index_oid: u32,
-    findex_oid: u32,
-    index_out: &mut *mut HostRel,
-    findex_out: &mut *mut c_void,
-    heap_out: &mut *mut HostRel,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::facet_access::facet_open_check_rs(
-            index_oid, findex_oid, index_out, findex_out, heap_out, err,
-        )
-    }
-}
 pub(crate) unsafe fn bm25a_facet_rls_open_try(
     heap: *mut HostRel,
     snap: *mut sift_abi::HostSnap,

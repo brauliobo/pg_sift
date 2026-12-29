@@ -23,65 +23,25 @@ use sift_abi::{HostRel, PgErrorData, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 use sift_shm::RelFileLocator;
-#[inline]
-pub(crate) unsafe fn sift_shm_host_loc_hash(loc: *const RelFileLocator) -> u32 {
-    unsafe { queries::shm_loc_hash(loc.cast()) as u32 }
+super::host_fns! { unsafe
+    pub(crate) fn sift_shm_host_loc_hash(loc: *const RelFileLocator) -> u32 => queries::shm_loc_hash(loc.cast()) as u32;
+    pub(crate) fn sift_shm_host_xact_track_file(loc: *const RelFileLocator) => { queries::shm_xact_track(loc.cast()); };
+    pub fn sift_shm_host_lwlock_try(lock: *mut u8) -> bool => queries::shm_lwlock_try(lock) != 0;
+    pub fn sift_shm_host_dsa_detach(area: *mut sift_abi::PgDsaArea) => { queries::shm_dsa_detach(area.cast()); };
+    pub fn sift_shm_host_mcxt_delete(cx: *mut sift_abi::HostMemCtx) => { crate::crt::host::leaf::q::mcxt_delete(cx); };
+    pub(crate) fn sift_shm_host_epoch_reader_view(epochs_raw: *mut u8, idx: i32, out: *mut CBackendReaderView) => { queries::shm_epoch_view(epochs_raw, out.cast(), i64::from(idx)); };
 }
-#[inline]
-pub(crate) fn sift_shm_host_my_procno() -> i32 {
-    unsafe { pg_syms::MyProcNumber }
-}
-#[inline]
-pub(crate) fn sift_shm_host_now() -> i64 {
-    unsafe { sift_r3_host_now_us() }
-}
-#[inline]
-pub(crate) unsafe fn sift_shm_host_xact_track_file(loc: *const RelFileLocator) {
-    unsafe { queries::shm_xact_track(loc.cast()) };
-}
-#[inline]
-pub unsafe fn sift_shm_host_lwlock_try(lock: *mut u8) -> bool {
-    unsafe { queries::shm_lwlock_try(lock) != 0 }
-}
-#[inline]
-pub unsafe fn sift_shm_host_dsa_detach(area: *mut sift_abi::PgDsaArea) {
-    unsafe { queries::shm_dsa_detach(area.cast()) };
-}
-#[inline]
-pub unsafe fn sift_shm_host_mcxt_delete(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { crate::crt::host::leaf::q::mcxt_delete(cx) };
-}
-#[inline]
-pub(crate) fn sift_shm_host_wake(procno: i32) {
-    unsafe { crate::crt::host::pg::sift_crt_pg_set_latch(procno) };
-}
-#[inline]
-pub(crate) fn sift_shm_host_hold_interrupts() {
-    unsafe { pg::sift_crt_pg_hold_interrupts() };
-}
-#[inline]
-pub(crate) fn sift_shm_host_resume_interrupts() {
-    unsafe { pg::sift_crt_pg_resume_interrupts() };
-}
-#[inline]
-pub(crate) fn sift_shm_host_interrupts_pending() -> bool {
-    unsafe { pg::sift_crt_pg_interrupts() != 0 }
-}
-#[inline]
-pub(crate) fn sift_shm_host_comb_wait() {
-    unsafe { pg::sift_crt_pg_shm_wait() };
-}
-#[inline]
-pub(crate) fn sift_shm_host_comb_wait_done() {
-    unsafe { pg::sift_crt_pg_shm_wait_done() };
-}
-#[inline]
-pub(crate) fn sift_shm_host_comb_backoff(tries: i32) {
-    unsafe { crate::crt::host::pg::sift_crt_pg_backoff(tries) };
-}
-#[inline]
-pub(crate) fn sift_shm_host_usleep_10() {
-    unsafe { pg_syms::pg_usleep(10) };
+super::host_fns! {
+    pub(crate) fn sift_shm_host_my_procno() -> i32 => unsafe { pg_syms::MyProcNumber };
+    pub(crate) fn sift_shm_host_now() -> i64 => unsafe { sift_r3_host_now_us() };
+    pub(crate) fn sift_shm_host_wake(procno: i32) => { unsafe { crate::crt::host::pg::sift_crt_pg_set_latch(procno) }; };
+    pub(crate) fn sift_shm_host_hold_interrupts() => { unsafe { pg::sift_crt_pg_hold_interrupts() }; };
+    pub(crate) fn sift_shm_host_resume_interrupts() => { unsafe { pg::sift_crt_pg_resume_interrupts() }; };
+    pub(crate) fn sift_shm_host_interrupts_pending() -> bool => unsafe { pg::sift_crt_pg_interrupts() != 0 };
+    pub(crate) fn sift_shm_host_comb_wait() => { unsafe { pg::sift_crt_pg_shm_wait() }; };
+    pub(crate) fn sift_shm_host_comb_wait_done() => { unsafe { pg::sift_crt_pg_shm_wait_done() }; };
+    pub(crate) fn sift_shm_host_comb_backoff(tries: i32) => { unsafe { crate::crt::host::pg::sift_crt_pg_backoff(tries) }; };
+    pub(crate) fn sift_shm_host_usleep_10() => { unsafe { pg_syms::pg_usleep(10) }; };
 }
 pub unsafe extern "C" fn sift_shm_registry() -> *mut c_void {
     queries::shm_tid_reg().cast()
@@ -90,14 +50,7 @@ pub unsafe extern "C" fn sift_shm_registry() -> *mut c_void {
 pub unsafe extern "C" fn sift_shm_manifest_test_postwal_fault() {
     unsafe { pg_global::call(|eb| pg::sift_crt_pg_postwal_fault(eb)) };
 }
-#[inline]
-pub(crate) unsafe fn sift_shm_host_epoch_reader_view(
-    epochs_raw: *mut u8,
-    idx: i32,
-    out: *mut CBackendReaderView,
-) {
-    unsafe { queries::shm_epoch_view(epochs_raw, out.cast(), i64::from(idx)) };
-}
+
 #[repr(C)]
 pub(crate) struct CEpochInfo {
     pub(crate) tbl: *mut c_void,

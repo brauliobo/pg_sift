@@ -8,7 +8,6 @@ use super::{
 use crate::abi::consts::{LOCK_YIELD_SLOTS, PACER_DB_SLOTS, WAL_REL_SLOTS};
 use crate::crt::worker::{sift_worker_paced, sift_worker_tier};
 use crate::maint::pg;
-use crate::maint::pg::Request;
 use crate::runtime::pacer::{
     CPaceDecision, sift_pacer_delay_ms, sift_rs_pacer_apply_sample, sift_rs_pacer_cold_turn,
     sift_rs_pacer_db_slot_start, sift_rs_pacer_defer_log_due, sift_rs_pacer_feed_fg,
@@ -165,13 +164,11 @@ fn telemetry() -> &'static PacerTelemetry {
         }
         let mut ptr_out: *mut PacerTelemetry = ptr::null_mut();
         pg_call(|| {
-            let mut a = pg::DsmTry {
-                arg1: (c"sift_pacer_2".as_ptr().cast_mut()).cast(),
-                value0: (size_of::<PacerTelemetry>() + 64) as u64,
-                value1: 0,
-            };
-            a.execute()?;
-            let raw = a.value0 as usize;
+            let raw = pg::dsm_try(
+                c"sift_pacer_2".as_ptr(),
+                size_of::<PacerTelemetry>() + 64,
+                0,
+            )? as usize;
             if raw != 0 {
                 ptr_out = ((raw + 63) & !63) as *mut PacerTelemetry;
             }
@@ -573,15 +570,18 @@ pub fn sift_pacer_defer_db(db: u32, tier: u32, rel: u32) -> bool {
             now,
         )
     };
-    pg_call(|| {
-        let mut a = pg::SiftDamageOtherData {
-            number1: 5,
-            value0: u64::from(log_due),
-            value1: u64::from(w.active_oltp.load(Ordering::Relaxed)),
-            value2: u64::from(w.eff_delay_ms.load(Ordering::Relaxed)),
-            ..Default::default()
-        };
-        a.execute()
+    pg_call(|| unsafe {
+        pg::damage_or_log(
+            ptr::null(),
+            ptr::null(),
+            5,
+            0,
+            u64::from(log_due),
+            u64::from(w.active_oltp.load(Ordering::Relaxed)),
+            u64::from(w.eff_delay_ms.load(Ordering::Relaxed)),
+            0,
+            0,
+        )
     });
     true
 }
@@ -658,14 +658,7 @@ pub unsafe extern "C" fn sift_maint_worker_options(rel: *mut sift_abi::HostRel) 
             && sift_am_oid_is_derived(maintenance_reads::relation_access_method(rel) as u32)
         {
             let wr = sift_pacer_wal_rate_kbps();
-            pg_call(|| {
-                let mut a = pg::AmOidIsDerived {
-                    arg0: (rel).cast(),
-                    number1: i64::from(opts.delay),
-                    number2: i64::from(wr),
-                };
-                a.execute()
-            });
+            pg_call(|| pg::am_oid_is_derived(rel, i64::from(opts.delay), i64::from(wr)));
         }
         opts.enabled
     }
@@ -727,10 +720,7 @@ pub extern "C" fn sift_maint_ring_open() {
     if PACER_LOC.with(|l| l.borrow().ring_cached) {
         return;
     }
-    pg_call(|| {
-        let mut a = pg::CacheCreateContext::default();
-        a.execute()
-    });
+    pg_call(pg::cache_create_context);
     PACER_LOC.with(|l| l.borrow_mut().ring_cached = true);
 }
 pub extern "C" fn sift_pacer_wal_rate_kbps() -> c_int {

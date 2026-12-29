@@ -18,11 +18,16 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
-pub(crate) unsafe fn sift_r3_host_verify_hwm(
-    index: *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
-    super::ret_val(|r| unsafe { crate::crt::host::leaf::op::verify_hwm(index.cast(), r, err) })
+super::host_fns! { unsafe
+    pub(crate) fn sift_r3_host_verify_hwm(index: *mut HostRel, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> => super::ret_val(|r| crate::crt::host::leaf::op::verify_hwm(index.cast(), r, err));
+    pub(crate) fn sift_r3_host_verify_read_wbuf_lanes(index: *mut HostRel, s: *const CSegEntry, out_heads: *mut u32, err: *mut SiftErrBuf) -> Result<(), SiftStatus> => crate::crt::host::leaf::op::verify_wbuf_lanes(index.cast(), s.cast_mut().cast(), out_heads.cast(), err).into_result();
+    pub(crate) fn sift_r3_host_verify_wbuf_next(index: *mut HostRel, blk: u32, gen_id: u64, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> => super::ret_val(|r| crate::crt::host::leaf::op::verify_wbuf_next(index.cast(), u64::from(blk), gen_id, r, err));
+    pub(crate) fn sift_r3_host_verify_freelist_walk(index: *mut HostRel, cb: unsafe extern "C" fn(u32, *const CFreeExtent, u32, *mut c_void) -> bool, arg: *mut u8, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> => super::ret_val(|r| pg::sift_crt_pg_walk_freelist(index.cast(), (cb as *mut u8).cast(), arg.cast(), r, err));
+    pub(crate) fn sift_r3_host_store_removable(index: *mut HostRel, fxid: u64, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> => super::ret_val(|r| pg::sift_crt_pg_removable(index.cast(), fxid, r, err));
+    pub(crate) fn sift_r3_host_verify_read_view(index: *mut HostRel, err: &mut SiftErrBuf) -> Result<*mut sift_pg_base::abi::engine::CSiftDirSnapshot, SiftStatus> => super::ret_val(|r| pg::sift_crt_pg_read_view(index.cast(), r, err));
+    pub(crate) fn sift_r3_host_verify_release_view(index: *mut HostRel, snap: *mut sift_abi::HostSnap) => { pg::sift_crt_pg_release_view(index.cast(), snap.cast()); };
+    pub(crate) fn sift_r3_host_verify_dir_read(index: *mut HostRel, err: &mut SiftErrBuf) -> Result<*mut sift_pg_base::abi::engine::CSiftDirSnapshot, SiftStatus> => super::ret_val(|r| pg::sift_crt_pg_read_dir(index.cast(), r, err));
+    pub(crate) fn sift_r3_host_verify_dir_free(snap: *mut sift_abi::HostSnap) => { crate::crt::host::leaf::q::verify_dir_free(snap.cast()); };
 }
 pub(crate) unsafe fn sift_r3_host_verify_read_seg_extents(
     index: *mut HostRel,
@@ -43,72 +48,6 @@ pub(crate) unsafe fn sift_r3_host_verify_read_seg_extents(
         })
     }?;
     Ok((p2.cast(), u0 as u32, u1 as u32, u2 as u32))
-}
-pub(crate) unsafe fn sift_r3_host_verify_read_wbuf_lanes(
-    index: *mut HostRel,
-    s: *const CSegEntry,
-    out_heads: *mut u32,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
-    unsafe {
-        crate::crt::host::leaf::op::verify_wbuf_lanes(
-            index.cast(),
-            s.cast_mut().cast(),
-            out_heads.cast(),
-            err,
-        )
-    }
-    .into_result()
-}
-pub(crate) unsafe fn sift_r3_host_verify_wbuf_next(
-    index: *mut HostRel,
-    blk: u32,
-    gen_id: u64,
-    err: *mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
-    super::ret_val(|r| unsafe {
-        crate::crt::host::leaf::op::verify_wbuf_next(index.cast(), u64::from(blk), gen_id, r, err)
-    })
-}
-pub(crate) unsafe fn sift_r3_host_verify_freelist_walk(
-    index: *mut HostRel,
-    cb: unsafe extern "C" fn(u32, *const CFreeExtent, u32, *mut c_void) -> bool,
-    arg: *mut u8,
-    err: *mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
-    super::ret_val(|r| unsafe {
-        pg::sift_crt_pg_walk_freelist(index.cast(), (cb as *mut u8).cast(), arg.cast(), r, err)
-    })
-}
-pub(crate) unsafe fn sift_r3_host_store_removable(
-    index: *mut HostRel,
-    fxid: u64,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
-    super::ret_val(|r| unsafe { pg::sift_crt_pg_removable(index.cast(), fxid, r, err) })
-}
-pub(crate) unsafe fn sift_r3_host_verify_read_view(
-    index: *mut HostRel,
-    err: &mut SiftErrBuf,
-) -> Result<*mut sift_pg_base::abi::engine::CSiftDirSnapshot, SiftStatus> {
-    super::ret_val(|r| unsafe { pg::sift_crt_pg_read_view(index.cast(), r, err) })
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_verify_release_view(
-    index: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-) {
-    unsafe { pg::sift_crt_pg_release_view(index.cast(), snap.cast()) };
-}
-pub(crate) unsafe fn sift_r3_host_verify_dir_read(
-    index: *mut HostRel,
-    err: &mut SiftErrBuf,
-) -> Result<*mut sift_pg_base::abi::engine::CSiftDirSnapshot, SiftStatus> {
-    super::ret_val(|r| unsafe { pg::sift_crt_pg_read_dir(index.cast(), r, err) })
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_verify_dir_free(snap: *mut sift_abi::HostSnap) {
-    unsafe { crate::crt::host::leaf::q::verify_dir_free(snap.cast()) };
 }
 #[repr(C)]
 struct CSnapInfoOut {
@@ -263,107 +202,27 @@ pub unsafe extern "C" fn sift_store_extent_map(
 pub unsafe extern "C" fn sift_store_verify(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| sift_rs_r3_store_verify(index, eb)) };
 }
-pub(crate) unsafe fn sift_r3_host_srun_alloc_in(
-    cxt: *mut sift_abi::HostMemCtx,
-    bytes: usize,
-    err: &mut SiftErrBuf,
-) -> Result<*mut u8, SiftStatus> {
-    super::ret_val(|r| unsafe { pg::sift_crt_pg_alloc(cxt.cast(), bytes as u64, r, err) })
+super::host_fns! { unsafe
+    pub(crate) fn sift_r3_host_srun_alloc_in(cxt: *mut sift_abi::HostMemCtx, bytes: usize, err: &mut SiftErrBuf) -> Result<*mut u8, SiftStatus> => super::ret_val(|r| pg::sift_crt_pg_alloc(cxt.cast(), bytes as u64, r, err));
+    pub(crate) fn sift_r3_host_srun_repalloc_huge(cxt: *mut sift_abi::HostMemCtx, ptr: *mut u8, bytes: usize, err: *mut SiftErrBuf) -> Result<*mut u8, SiftStatus> => super::ret_val(|r| pg::sift_crt_pg_resize_huge(cxt.cast(), ptr.cast(), bytes as u64, r, err));
+    pub(crate) fn sift_r3_host_srun_resowner_enter(slot: *mut *mut sift_abi::handles::ResourceOwnerData, err: &mut SiftErrBuf) -> Result<*mut sift_abi::handles::ResourceOwnerData, SiftStatus> => super::ret_val(|r| pg::sift_crt_pg_enter_owner(slot.cast(), r, err));
+    pub(crate) fn sift_r3_host_srun_resowner_leave(old: *mut sift_abi::handles::ResourceOwnerData) => { crate::crt::host::leaf::q::resowner_leave(old.cast_const().cast()); };
+    pub(crate) fn sift_r3_host_srun_resowner_release(owner: *mut sift_abi::handles::ResourceOwnerData) => { crate::crt::host::leaf::q::resowner_release(owner.cast_const().cast()); };
+    pub(crate) fn sift_r3_host_srun_buffile_create(cxt: *mut sift_abi::HostMemCtx, err: &mut SiftErrBuf) -> Result<*mut sift_abi::HostBufFile, SiftStatus> => super::ret_val(|r| pg::sift_crt_pg_create_buffile(cxt.cast(), r, err));
+    pub(crate) fn sift_r3_host_srun_buffile_write(file: *mut sift_abi::HostBufFile, data: *const u8, len: usize, err: *mut SiftErrBuf) -> Result<(), SiftStatus> => sift_host_buffile_write(file.cast(), data.cast(), len, err).into_result();
+    pub(crate) fn sift_r3_host_srun_buffile_seek_block(file: *mut sift_abi::HostBufFile, blkno: i64, err: *mut SiftErrBuf) -> Result<(), SiftStatus> => pg::sift_crt_pg_seek_block(file.cast(), blkno, err).into_result();
+    pub(crate) fn sift_r3_host_srun_buffile_read_exact(file: *mut sift_abi::HostBufFile, dst: *mut u8, len: usize, err: &mut SiftErrBuf) -> Result<(), SiftStatus> => sift_host_buffile_read_exact(file.cast(), dst.cast(), len, err).into_result();
+    pub(crate) fn sift_r3_host_srun_buffile_close_quiet(file: *mut sift_abi::HostBufFile) => { crate::crt::host::leaf::q::buffile_close_quiet(file.cast_const().cast()); };
+    pub(crate) fn sift_r3_host_srun_test_phase(is_merge: bool, err: &mut SiftErrBuf) -> Result<(), SiftStatus> => pg::sift_crt_pg_run_phase(i64::from(is_merge), err).into_result();
 }
-pub(crate) unsafe fn sift_r3_host_srun_repalloc_huge(
-    cxt: *mut sift_abi::HostMemCtx,
-    ptr: *mut u8,
-    bytes: usize,
-    err: *mut SiftErrBuf,
-) -> Result<*mut u8, SiftStatus> {
-    super::ret_val(|r| unsafe {
-        pg::sift_crt_pg_resize_huge(cxt.cast(), ptr.cast(), bytes as u64, r, err)
-    })
-}
-pub(crate) unsafe fn sift_r3_host_srun_resowner_enter(
-    slot: *mut *mut sift_abi::handles::ResourceOwnerData,
-    err: &mut SiftErrBuf,
-) -> Result<*mut sift_abi::handles::ResourceOwnerData, SiftStatus> {
-    super::ret_val(|r| unsafe { pg::sift_crt_pg_enter_owner(slot.cast(), r, err) })
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_srun_resowner_leave(
-    old: *mut sift_abi::handles::ResourceOwnerData,
-) {
-    unsafe { crate::crt::host::leaf::q::resowner_leave(old.cast_const().cast()) };
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_srun_resowner_release(
-    owner: *mut sift_abi::handles::ResourceOwnerData,
-) {
-    unsafe { crate::crt::host::leaf::q::resowner_release(owner.cast_const().cast()) };
-}
-pub(crate) unsafe fn sift_r3_host_srun_buffile_create(
-    cxt: *mut sift_abi::HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> Result<*mut sift_abi::HostBufFile, SiftStatus> {
-    super::ret_val(|r| unsafe { pg::sift_crt_pg_create_buffile(cxt.cast(), r, err) })
-}
-pub(crate) unsafe fn sift_r3_host_srun_buffile_write(
-    file: *mut sift_abi::HostBufFile,
-    data: *const u8,
-    len: usize,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
-    unsafe { sift_host_buffile_write(file.cast(), data.cast(), len, err) }.into_result()
-}
-pub(crate) unsafe fn sift_r3_host_srun_buffile_seek_block(
-    file: *mut sift_abi::HostBufFile,
-    blkno: i64,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
-    unsafe { pg::sift_crt_pg_seek_block(file.cast(), blkno, err) }.into_result()
-}
-pub(crate) unsafe fn sift_r3_host_srun_buffile_read_exact(
-    file: *mut sift_abi::HostBufFile,
-    dst: *mut u8,
-    len: usize,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
-    unsafe { sift_host_buffile_read_exact(file.cast(), dst.cast(), len, err) }.into_result()
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_srun_buffile_close_quiet(file: *mut sift_abi::HostBufFile) {
-    unsafe { crate::crt::host::leaf::q::buffile_close_quiet(file.cast_const().cast()) };
-}
-pub(crate) unsafe fn sift_r3_host_srun_test_phase(
-    is_merge: bool,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
-    unsafe { pg::sift_crt_pg_run_phase(i64::from(is_merge), err) }.into_result()
-}
-#[inline]
-pub(crate) fn sift_r3_host_meta_major_memo_slot() -> usize {
-    unsafe { pg::sift_crt_pg_memo_slot() as usize }
-}
-#[inline]
-pub(crate) fn sift_r3_host_meta_base_size() -> u32 {
-    unsafe { pg::sift_crt_pg_meta_size() as u32 }
-}
-#[inline]
-pub(crate) fn sift_r3_host_meta_module_version() -> *const c_char {
-    unsafe { (pg::sift_crt_pg_module_version() as usize as *mut u8).cast() }
-}
-#[inline]
-pub(crate) fn sift_r3_host_meta_new_format_journal() -> bool {
-    unsafe { super::pg_syms::sift_new_format_journal }
-}
-#[inline]
-pub(crate) fn sift_r3_host_meta_test_create_f1() -> bool {
-    crate::crt::host::leaf::q::meta_test_f1() != 0
-}
-#[inline]
-pub(crate) fn sift_r3_host_meta_format_version() -> i32 {
-    unsafe { super::pg_syms::sift_format_version }
-}
-#[inline]
-pub(crate) fn sift_r3_host_meta_format_write_ceiling() -> i32 {
-    unsafe { super::pg_syms::sift_format_write_ceiling }
+super::host_fns! {
+    pub(crate) fn sift_r3_host_meta_major_memo_slot() -> usize => unsafe { pg::sift_crt_pg_memo_slot() as usize };
+    pub(crate) fn sift_r3_host_meta_base_size() -> u32 => unsafe { pg::sift_crt_pg_meta_size() as u32 };
+    pub(crate) fn sift_r3_host_meta_module_version() -> *const c_char => unsafe { (pg::sift_crt_pg_module_version() as usize as *mut u8).cast() };
+    pub(crate) fn sift_r3_host_meta_new_format_journal() -> bool => unsafe { super::pg_syms::sift_new_format_journal };
+    pub(crate) fn sift_r3_host_meta_test_create_f1() -> bool => crate::crt::host::leaf::q::meta_test_f1() != 0;
+    pub(crate) fn sift_r3_host_meta_format_version() -> i32 => unsafe { super::pg_syms::sift_format_version };
+    pub(crate) fn sift_r3_host_meta_format_write_ceiling() -> i32 => unsafe { super::pg_syms::sift_format_write_ceiling };
 }
 pub(crate) unsafe fn sift_r3_host_meta_rel_info(
     rel: *mut HostRel,

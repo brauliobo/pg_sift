@@ -16,7 +16,6 @@ use crate::maint::core::{
     SIFT_STEP_DONE,
 };
 use crate::maint::pg;
-use crate::maint::pg::Request;
 use crate::shm::maint::kick::sift_maint_dispatch;
 use crate::shm::maint::sched::sift_maint_enqueue;
 use crate::shm::maint::types::{
@@ -40,19 +39,13 @@ use sift_pg_agg_plan_cold::plan::maint::step::{
 };
 use sift_pg_base::guard::opt_slice;
 fn step_yields() -> Result<bool, SiftError> {
-    let mut a = pg::CheckForInterrupts::default();
-    a.execute()?;
+    pg::check_for_interrupts()?;
     Ok(crate::crt::worker::sift_worker_should_yield(0))
 }
 fn begin_forced_steps() -> Result<(), SiftError> {
-    let mut a = pg::TestWait::default();
-    a.execute()?;
-    let mut b = pg::SetLocktagAdvisory {
-        value0: 0,
-        value1: 2,
-        ..Default::default()
-    };
-    b.execute()
+    pg::test_wait()?;
+    let _ = pg::set_locktag_advisory(0, 0, 2)?;
+    Ok(())
 }
 /* ---- Segment switch & publish ---- */
 pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
@@ -88,13 +81,7 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
                 ));
             }
             if !sw.neu.is_null() {
-                let mut a = pg::DirPartReplace {
-                    arg0: (arg).cast(),
-                    arg1: (d as *mut CDirectoryHead).cast(),
-                    number1: i64::from(at),
-                    number2: i64::from(k),
-                };
-                a.execute()?;
+                pg::dir_part_replace(arg.cast(), d, at, k)?;
             }
             d.nsegs = n as u16;
             m.inserted = m.inserted.wrapping_add(sw.inserted);
@@ -142,37 +129,10 @@ fn replace_n(
             }
             sift_rs_maint_add_written(bytes);
             sift_progress_step(nold as i64, bytes);
-            let mut change = pg::Switching {
-                arg0: (ops.cast_mut()).cast(),
-                arg1: (index).cast(),
-                arg2: (old.cast_mut()).cast(),
-                number1: i64::from(nold),
-            };
-            change.execute()?;
-            let mut change = pg::DirPublish {
-                arg1: (index).cast(),
-                arg2: (&raw mut sw).cast(),
-                arg3: (release).cast(),
-                arg4: wt.cast(),
-                number1: i64::from(nrelease),
-                number2: i64::from(nneu.max(1)),
-            };
-            change.execute()?;
-            let mut change = pg::Switched {
-                arg0: (ops.cast_mut()).cast(),
-                arg1: (index).cast(),
-            };
-            change.execute()?;
-            let mut lg = pg::LogMaint {
-                arg0: (index).cast(),
-                arg1: (what.cast_mut()).cast(),
-                number1: start,
-                number2: docs,
-                value0: 0,
-                value1: 0,
-                value2: bytes,
-            };
-            lg.execute()
+            pg::switching(ops.cast(), index, old, i64::from(nold))?;
+            pg::dir_publish(index, &raw mut sw, release, wt, nrelease, nneu.max(1))?;
+            pg::switched(ops.cast(), index)?;
+            pg::log_maint(index, what, start, docs, false, false, bytes)
         });
     }
 }
@@ -289,15 +249,9 @@ pub unsafe extern "C" fn in_backoff(meta: *const CMetaPageHead) -> bool {
 pub unsafe extern "C" fn sift_maint_f1_has_sealed(index: *mut sift_abi::HostRel) -> bool {
     let mut has = false;
     pg_call(|| {
-        let mut a = pg::DirRead {
-            arg0: (index).cast(),
-            ..Default::default()
-        };
-        a.execute()?;
-        has = unsafe {
-            sift_rs_maint_count_sealed(opt_slice(a.arg2.cast(), (a.number1 as i32).max(0) as usize))
-        } > 0;
-        unsafe { sift_dir_free(a.arg1.cast()) };
+        let d = unsafe { pg::dir_read(index)? };
+        has = unsafe { sift_rs_maint_count_sealed(opt_slice(d.segs, d.nsegs.max(0) as usize)) } > 0;
+        unsafe { sift_dir_free(d.snap.cast()) };
         Ok(())
     });
     has
@@ -316,16 +270,16 @@ fn open_index_table_first(
     missing_ok: bool,
 ) -> Result<*mut sift_abi::HostRel, SiftError> {
     loop {
-        let mut a = pg::RelMissing {
-            number1: i64::from(table_lock),
-            number2: i64::from(index_lock),
-            value0: u64::from(indexoid),
-            value1: u64::from(missing_ok),
-            ..Default::default()
+        let (rel, retry) = unsafe {
+            pg::rel_missing(
+                i64::from(table_lock),
+                i64::from(index_lock),
+                indexoid,
+                missing_ok,
+            )?
         };
-        a.execute()?;
-        if a.value2 == 0 {
-            return Ok(a.arg0.cast());
+        if !retry {
+            return Ok(rel);
         }
     }
 }
@@ -356,21 +310,11 @@ fn mops_open_impl(
     maint: bool,
 ) -> Result<*mut c_void, SiftError> {
     let idx = open_index_table_first(indexoid, lock, lock, false)?;
-    let mut is_a = pg::IsIndex {
-        arg0: ops.cast_mut().cast(),
-        arg1: (idx).cast(),
-        ..Default::default()
-    };
-    is_a.execute()?;
-    if is_a.value0 == 0 {
+    if !unsafe { pg::is_index(ops.cast(), idx)? } {
         let on = unsafe { CStr::from_ptr((*ops.cast::<CMaintOpsHead>()).name) }.to_string_lossy();
         return Err(err_wrong_index(idx.cast(), &format!("is not a {on} index")));
     }
-    let mut ca = pg::RefusePartitionedIndex {
-        arg0: (idx).cast(),
-        value0: u64::from(maint),
-    };
-    ca.execute()?;
+    unsafe { pg::refuse_partitioned_index(idx, maint)? };
     Ok(idx.cast())
 }
 pub unsafe extern "C" fn sift_mops_open(
@@ -404,14 +348,7 @@ pub unsafe extern "C" fn sift_maint_register_worker_oid(
 ) -> bool {
     let mut ok = false;
     pg_call(|| {
-        let mut a = pg::WorkerRegister {
-            arg0: (subject.cast_mut()).cast(),
-            number1: i64::from(kind),
-            value0: u64::from(indexoid),
-            ..Default::default()
-        };
-        a.execute()?;
-        ok = a.value0 != 0;
+        ok = unsafe { pg::worker_register(subject, ptr::null_mut(), kind as i32, indexoid)? };
         Ok(())
     });
     ok
@@ -422,14 +359,7 @@ pub unsafe extern "C" fn sift_maint_register_worker(
 ) -> bool {
     let mut ok = false;
     pg_call(|| {
-        let mut a = pg::WorkerRegister {
-            arg0: (ptr::null_mut::<c_void>()).cast(),
-            arg1: (index).cast(),
-            number1: i64::from(kind),
-            value0: u64::from(rel_id(index.cast())),
-        };
-        a.execute()?;
-        ok = a.value0 != 0;
+        ok = unsafe { pg::worker_register(ptr::null(), index, kind as i32, rel_id(index.cast()))? };
         Ok(())
     });
     ok
@@ -437,14 +367,7 @@ pub unsafe extern "C" fn sift_maint_register_worker(
 pub unsafe extern "C" fn sift_maint_stay_begin(indexoid: u32, kind: u32) -> bool {
     let mut ok = false;
     pg_call(|| {
-        let mut a = pg::SetLocktagAdvisory {
-            number1: i64::from(kind),
-            value0: u64::from(indexoid),
-            value1: 1,
-            ..Default::default()
-        };
-        a.execute()?;
-        ok = a.value2 != 0;
+        ok = pg::set_locktag_advisory(i64::from(kind), indexoid, 1)?;
         Ok(())
     });
     ok
@@ -501,32 +424,14 @@ pub(super) fn request_worker_impl(
         if !(*maint_opts(index.cast())).enabled {
             return Ok(false);
         }
-        if stays {
-            let mut sa = pg::SetLocktagAdvisory {
-                number1: i64::from(kind),
-                value0: u64::from(rel_id(index.cast())),
-                value1: 0,
-                ..Default::default()
-            };
-            sa.execute()?;
-            if sa.value2 != 0 {
-                return Ok(false);
-            }
+        if stays && pg::set_locktag_advisory(i64::from(kind), rel_id(index.cast()), 0)? {
+            return Ok(false);
         }
-        let mut da = pg::DirRead {
-            arg0: (index).cast(),
-            ..Default::default()
-        };
-        da.execute()?;
-        let (snap, flags, req_at) = (da.arg1, da.value0 as u32, da.value1 as i64);
-        let mut oa = pg::IndexOut {
-            arg0: (index).cast(),
-            value0: 0,
-            value2: u64::from(flags),
-        };
-        let io_res = oa.execute();
+        let d = pg::dir_read(index)?;
+        let (snap, flags, req_at) = (d.snap, d.flags, d.req_at);
+        let io_res = pg::index_out(index, flags);
         sift_dir_free(snap.cast());
-        io_res?;
+        let index_out = io_res?;
         let mut retry_at = 0i64;
         let nap = maintenance_reads::maintenance_naptime() as i64;
         let bo_lim = maintenance_reads::limit_or() as i64;
@@ -539,7 +444,7 @@ pub(super) fn request_worker_impl(
                 stays,
                 p0,
                 backoff_limit_ms: bo_lim,
-                index_out: oa.value0 != 0,
+                index_out,
                 retry_at_out: &mut retry_at,
             },
         );
@@ -549,19 +454,9 @@ pub(super) fn request_worker_impl(
             }
             return Ok(false);
         }
-        let mut change = pg::MetaUpdate {
-            arg0: (index).cast(),
-            number1: now,
-        };
-        change.execute()?;
-        let mut ra = pg::WorkerRegister {
-            arg0: (ptr::null_mut::<c_void>()).cast(),
-            arg1: (index).cast(),
-            number1: i64::from(kind),
-            value0: u64::from(rel_id(index.cast())),
-        };
-        ra.execute()?;
-        Ok(ra.value0 != 0)
+        let mut ts = now;
+        pg::meta_update(index, &mut ts)?;
+        pg::worker_register(ptr::null(), index, kind as i32, rel_id(index.cast()))
     }
 }
 pub unsafe extern "C" fn sift_maint_request_worker(

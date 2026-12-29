@@ -16,7 +16,6 @@ use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_agg_abi::sys::crt_entry::*;
 use sift_pg_agg_exec::abi::pg_sys::dsm_find_mapping;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg_leaf;
 use sift_shm::dsmreg::{
     DSM_DIR_ENTRIES, DSM_DIR_WARM_DSA, DSM_DYN_MAX, DSM_HANDLE_INVALID, DsmDir, DsmDirEnt,
     DsmDynBytes,
@@ -333,8 +332,12 @@ pub(crate) unsafe fn dsm_host_map_entry(
         }
         return st;
     }
-    let mut r =
-        pg_leaf!(EntrySegmentPin; b0: true, p4: r.p4, users: unsafe { &raw mut (*e).users });
+    let mut r = EntrySegmentPin {
+        b0: true,
+        p4: r.p4.cast(),
+        users: unsafe { &raw mut (*e).users },
+        ..Default::default()
+    };
     let st2 = unsafe { r.call(err) };
     if st2 != SiftStatus::Ok {
         let partial = unsafe { dsm_find_mapping(handle) };

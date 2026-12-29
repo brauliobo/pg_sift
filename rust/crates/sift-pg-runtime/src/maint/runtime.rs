@@ -15,7 +15,6 @@ use super::{
 };
 use crate::crt::worker::{sift_worker_in_queue, sift_worker_legacy_active};
 use crate::maint::pg;
-use crate::maint::pg::Request;
 use crate::shm::maint::db::{sift_maint_effective_max, sift_maint_mode};
 use crate::shm::maint::kick::sift_maint_dispatch;
 use crate::shm::maint::sched::sift_maint_enqueue;
@@ -109,14 +108,7 @@ pub extern "C" fn sift_maint_table() -> *mut sift_abi::HostMaintTable {
         RT.with(|r| r.borrow_mut().table_tried = true);
         let mut tbl = ptr::null_mut();
         pg_call(|| {
-            let mut a = pg::DsmTry {
-                arg1: (c"sift_maint".as_ptr().cast_mut()).cast(),
-                ..Default::default()
-            };
-            a.value0 = sift_maint_shmem_size() as u64;
-            a.value1 = 1;
-            a.execute()?;
-            tbl = a.value0 as usize as *mut c_void;
+            tbl = pg::dsm_try(c"sift_maint".as_ptr(), sift_maint_shmem_size(), 1)?;
             Ok(())
         });
         RT.with(|r| r.borrow_mut().table = tbl.cast());
@@ -204,12 +196,7 @@ pub unsafe extern "C" fn sift_maint_check_async(
 ) -> bool {
     let mut ok = false;
     pg_call(|| {
-        let mut a = pg::GucMalloc {
-            value1: 0,
-            value2: mem::size_of::<c_int>() as u64,
-        };
-        a.execute()?;
-        let p = a.value1 as usize as *mut c_int;
+        let p = unsafe { pg::guc_malloc_res(mem::size_of::<c_int>())? }.cast::<c_int>();
         if !p.is_null() {
             unsafe {
                 *p = src;
@@ -258,10 +245,7 @@ pub(super) fn reload_config() -> bool {
     if maintenance_reads::config_reload_pending() == 0 || maintenance_reads::is_in_parallel_mode() {
         return false;
     }
-    pg_call(|| {
-        let mut a = pg::ProcessConfigFile { value1: 0 };
-        a.execute()
-    });
+    pg_call(|| pg::process_config_file(false));
     true
 }
 #[unsafe(no_mangle)]
@@ -479,9 +463,7 @@ pub fn sift_maint_blocker_reason() -> *const c_char {
     let mut reset_off = false;
     if !lreg && !m.is_null() {
         pg_call(|| {
-            let mut a = pg::Strcmp::default();
-            a.execute()?;
-            reset_off = a.value1 != 0;
+            reset_off = unsafe { pg::async_maint_reset_is_off()? };
             Ok(())
         });
     }

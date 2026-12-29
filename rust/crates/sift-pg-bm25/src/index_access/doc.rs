@@ -461,7 +461,9 @@ fn doctext_snapshot(dt: *mut c_void, st: &mut Bm25aDocTextState) -> Result<(), S
     }
     st.batch_left = DOCTEXT_SNAPSHOT_DOCS - 1;
     let pop_first = st.snapshot;
-    call_host(|eb| unsafe { bm25a_doctext_snapshot_push_try(dt, pop_first, eb) })?;
+    call_host(|eb| unsafe {
+        crate::index_access::build::progress::doctext_snap_swap_rs(pop_first, eb)
+    })?;
     st.snapshot = true;
     unsafe { bm25a_doctext_set_state(dt, st) };
     Ok(())

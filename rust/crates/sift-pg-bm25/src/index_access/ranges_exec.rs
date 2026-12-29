@@ -139,10 +139,8 @@ fn queue_call<T: Copy + Default>(mut call: impl FnMut() -> T) -> T {
 #[inline]
 unsafe fn rwait_checked(sh: *mut c_void, kind: c_int, arg: c_int) {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { bm25a_ranges_wait_try(sh, kind, arg, &mut eb) };
-    {
-        check_st(st, &eb)
-    };
+    let st = unsafe { crate::guard::run_ffi(&mut eb, || bm25a_ranges_wait_try(sh, kind, arg)) };
+    check_st(st, &eb);
 }
 struct RangeSend {
     mq: *mut sift_abi::handles::ShmMqHandle,

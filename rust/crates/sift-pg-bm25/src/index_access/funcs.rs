@@ -610,17 +610,8 @@ pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
                     ),
                 ));
             }
-            let eq = sift_pg_base::guard::host_out(false, |output, eb| {
-                bm25a_key_equal_try(
-                    args.arg0_type,
-                    args.collation,
-                    args.vals[0],
-                    args.vals[1],
-                    output,
-                    eb,
-                )
-            })?;
-            *eq_out = eq;
+            *eq_out =
+                bm25a_key_equal_try(args.arg0_type, args.collation, args.vals[0], args.vals[1])?;
             Ok(())
         })
     }

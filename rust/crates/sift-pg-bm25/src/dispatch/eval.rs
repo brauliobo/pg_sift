@@ -94,21 +94,24 @@ pub(crate) unsafe fn eval_mtab_dump(
     }
 }
 /* ---- Eval knobs, dir, state open, prefetch, list, vis, callbacks ---- */
-#[inline]
-pub(crate) fn eval_prefix_budget() -> u64 {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.u3
+macro_rules! eval_limits {
+    ($($name:ident => ($sub:expr, $field:ident, $ty:ty)),* $(,)?) => {
+        $(#[inline] pub(crate) fn $name() -> $ty {
+            unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: $sub).run() }.$field as $ty
+        })*
+    };
 }
-#[inline]
-pub(crate) fn eval_max_expansions() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i1 as c_int
-}
-#[inline]
-pub(crate) fn eval_limit_query_leaves() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i2 as c_int
-}
-#[inline]
-pub(crate) fn eval_limit_plan_expansions() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i3 as c_int
+eval_limits! {
+    eval_prefix_budget => (0, u3, u64),
+    eval_max_expansions => (0, i1, c_int),
+    eval_limit_query_leaves => (0, i2, c_int),
+    eval_limit_plan_expansions => (0, i3, c_int),
+    rank_test_mode => (1, i4, c_int),
+    rank_work_mem_kb => (0, i4, c_int),
+    rank_limit_batch_leaves => (0, i5, c_int),
+    rank_limit_batch_units => (0, i6, c_int),
+    runs_test_fanin => (1, i5, c_int),
+    runs_test_sample_bytes => (0, u4, u64),
 }
 #[inline]
 pub(crate) unsafe fn eval_count_gate(err: &mut SiftErrBuf) -> SiftStatus {
@@ -116,14 +119,35 @@ pub(crate) unsafe fn eval_count_gate(err: &mut SiftErrBuf) -> SiftStatus {
 }
 #[inline]
 pub(crate) unsafe fn eval_dir_nsegs(dir: *const c_void) -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.i1 as c_int
+    #[cfg(feature = "host-pg")]
+    {
+        unsafe { (*dir.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).nsegs }
+    }
+    #[cfg(not(feature = "host-pg"))]
+    {
+        unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.i1
+            as c_int
+    }
 }
 #[inline]
 pub(crate) unsafe fn eval_dir_seg(dir: *const c_void, i: c_int) -> *const SiftSegEntry {
-    let base = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }
-        .p1
-        .cast::<SiftSegEntry>();
-    unsafe { base.add(i as usize) }
+    #[cfg(feature = "host-pg")]
+    {
+        unsafe {
+            (*dir.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>())
+                .segs_ptr()
+                .cast::<SiftSegEntry>()
+                .add(i as usize)
+        }
+    }
+    #[cfg(not(feature = "host-pg"))]
+    {
+        let base =
+            unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }
+                .p1
+                .cast::<SiftSegEntry>();
+        unsafe { base.add(i as usize) }
+    }
 }
 #[inline]
 pub(crate) unsafe fn eval_dir_bytes(dir: *const c_void) -> usize {
@@ -529,22 +553,6 @@ pub(crate) unsafe fn eval_wbuf_finish(
 }
 /* ---- Rank & Runs wrappers ---- */
 #[inline]
-pub(crate) fn rank_test_mode() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i4 as c_int
-}
-#[inline]
-pub(crate) fn rank_work_mem_kb() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i4 as c_int
-}
-#[inline]
-pub(crate) fn rank_limit_batch_leaves() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i5 as c_int
-}
-#[inline]
-pub(crate) fn rank_limit_batch_units() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i6 as c_int
-}
-#[inline]
 pub(crate) fn rank_visit_phase(kind: c_int) {
     host_phase_visit(if kind == 0 { 7 } else { 8 });
 }
@@ -675,14 +683,6 @@ pub(crate) unsafe fn rank_hitspill_end(s: *mut c_void) {
     {
         let _ = s;
     }
-}
-#[inline]
-pub(crate) fn runs_test_fanin() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i5 as c_int
-}
-#[inline]
-pub(crate) fn runs_test_sample_bytes() -> u64 {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.u4
 }
 #[inline]
 pub(crate) fn runs_limit_resident(cur: usize) -> usize {

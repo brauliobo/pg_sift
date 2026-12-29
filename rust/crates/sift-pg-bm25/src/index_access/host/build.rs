@@ -158,47 +158,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn bm25a_ranges_exec_write_try(
-    shared: *mut c_void,
-    pcxt: *mut c_void,
-    index: *mut HostRel,
-    wt: *mut HostWriteTarget,
-    runs: *mut *mut c_void,
-    nruns: c_int,
-    spool: bool,
-    has_attrs: bool,
-    ncuts: c_int,
-    writers: c_int,
-    seg_gen: u64,
-    sref: *const CSiftScoreRef,
-    _plan_opaque: *mut c_void,
-    progress_cb: unsafe extern "C" fn(*mut c_void, u64),
-    progress_arg: *mut c_void,
-    entry_out: *mut SiftSegEntry,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::ranges_exec::ranges_exec_write_rs(
-            shared,
-            pcxt,
-            index,
-            wt,
-            runs,
-            nruns,
-            spool,
-            has_attrs,
-            ncuts,
-            writers,
-            seg_gen,
-            sref,
-            progress_cb,
-            progress_arg,
-            entry_out,
-            err,
-        )
-    }
-}
 /* ---- Build leaves (bm25a_leaf_build) ---- */
 pub(crate) unsafe fn bm25a_build_check_heap_try(heap: *mut HostRel) -> Result<(), SiftError> {
     unsafe { requests::CheckHeap { heap: heap.cast() }.invoke() }?;

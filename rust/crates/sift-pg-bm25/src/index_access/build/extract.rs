@@ -324,9 +324,7 @@ impl JsonbWalkHost for NativeWalkHost<'_, '_> {
     fn emit_numeric(&mut self, off: i32, len: i32) -> Result<(), SiftError> {
         let mut raw = vec![0u8; len.max(0) as usize];
         self.src.read_at(off, &mut raw)?;
-        let cstr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            bm25a_extract_numeric_out_try(raw.as_ptr(), len, output, eb)
-        })?;
+        let cstr = unsafe { bm25a_extract_numeric_out_try(raw.as_ptr(), len) }?;
         let s = unsafe { CStr::from_ptr(cstr).to_bytes() };
         let res = self.out.write(s);
         unsafe {

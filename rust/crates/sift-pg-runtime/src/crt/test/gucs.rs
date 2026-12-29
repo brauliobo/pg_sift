@@ -2,7 +2,7 @@ use crate::abi::consts::GUC_UNIT_KB;
 use crate::abi::consts::{SIFT_DIR_FLAT_MAX, SIFT_DIR_POLICY_MAX};
 use crate::crt::test::TestMemory;
 use crate::crt::test::sift_core_test_guc_var;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::sync::atomic::{AtomicI32, Ordering};
 use sift_abi::SiftErrBuf;
 use sift_pg_base::pg_leaf;
@@ -28,9 +28,7 @@ static ARMED_CRASH_POINT: AtomicI32 = AtomicI32::new(-1);
 pub(crate) fn crash_point_armed() -> i32 {
     ARMED_CRASH_POINT.load(Ordering::Relaxed)
 }
-unsafe extern "C" {
-    fn guc_malloc(elevel: c_int, size: usize) -> *mut c_void;
-}
+use crate::maint::pg::guc_malloc;
 pub(crate) unsafe fn crash_point_check_cb(
     newval: *mut *mut c_char,
     extra: *mut *mut c_void,

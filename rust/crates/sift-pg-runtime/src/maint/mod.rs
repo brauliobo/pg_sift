@@ -2,7 +2,6 @@ use sift_pg_base::pg::frame::global as pg_global;
 pub mod core;
 mod maintenance_reads;
 pub(crate) mod pg;
-use crate::maint::pg::Request;
 pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_bind::sift_am_oid_is_derived;
 pub mod core_ops_req;
 pub mod inspect_sql;
@@ -153,10 +152,7 @@ pub(crate) fn err_wrong_index(rel: *const c_void, suffix: &str) -> SiftError {
     )
 }
 pub(crate) fn init_bgw_signals_and_table(sig_die: i64) -> *mut sift_abi::HostMaintTable {
-    pg_call(|| {
-        let mut a = crate::maint::pg::Pqsignal { number1: sig_die };
-        a.execute()
-    });
+    pg_call(|| crate::maint::pg::pqsignal(sig_die));
     step_drain_ops::sift_maint_check_worker_build();
     let m = runtime::sift_maint_table();
     if m.is_null() {

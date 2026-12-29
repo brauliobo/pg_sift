@@ -12,7 +12,6 @@ use super::{
 };
 use crate::crt::worker::{sift_worker_paced, sift_worker_tier};
 use crate::maint::pg;
-use crate::maint::pg::Request;
 use crate::runtime::maint::policy::{
     CCrashReapEvent, CStandbyHorizon, CStandbyResult, CWalSenderSample, sift_f2_pace_deadline_us,
     sift_horizon_ring_record, sift_rs_crash_begin, sift_rs_crash_count_delete, sift_rs_crash_end,
@@ -178,17 +177,9 @@ pub unsafe extern "C" fn sift_standby_safe_horizon(
         raw = unsafe {
             sift_pg_base::pg::pg_try_call(|| crate::crt::host::runtime::sift_horizon(index).value)
         }?;
-        let mut wa = pg::RelationGetRelid {
-            arg0: (index).cast(),
-            ..Default::default()
-        };
-        wa.execute()?;
-        if wa.value0 != 0 {
-            urgent_wrap = sift_rs_horizon_wraparound_urgent(
-                wa.value1 as u32,
-                wa.value2 as u32,
-                wa.number1 as i32,
-            );
+        let (ok, next_xid, frozen_xid, freeze_age) = unsafe { pg::relation_get_relid(index)? };
+        if ok {
+            urgent_wrap = sift_rs_horizon_wraparound_urgent(next_xid, frozen_xid, freeze_age);
         }
         Ok(())
     });
@@ -224,9 +215,7 @@ pub fn sift_standby_horizon_heartbeat() {
     }
     let mut fxid = 0u64;
     pg_call(|| {
-        let mut a = pg::U64FromFullTransactionId::default();
-        a.execute()?;
-        fxid = a.value0;
+        fxid = pg::u64_from_full_xid()?;
         Ok(())
     });
     with_ring(|r| {
@@ -303,10 +292,7 @@ pub unsafe fn sift_f2_pace_attach_parallel(p: *const CParPace) {
     let pp = unsafe { &*p };
     let need_hook = PACE.with(|st| !st.borrow().exit_hooked);
     if need_hook {
-        pg_call(|| {
-            let mut a = pg::ShmRegisterBeforeExit { number1: 0 };
-            a.execute()
-        });
+        pg_call(|| pg::shm_register_before_exit(0));
         PACE.with(|st| st.borrow_mut().exit_hooked = true);
     }
     PACE.with(|st| {
@@ -458,8 +444,7 @@ fn reload_pending() -> Result<(), sift_host::SiftError> {
     let btype = maintenance_reads::my_backend_type() as i64;
     let is_av = maintenance_reads::am_auto_vacuum_worker_process() != 0;
     if reload && !in_par && (btype == B_BG_WORKER || is_av) {
-        let mut a = pg::ProcessConfigFile { value1: 1 };
-        a.execute()?;
+        pg::process_config_file(true)?;
     }
     Ok(())
 }
@@ -508,8 +493,7 @@ pub(crate) fn sift_f2_pace_pay_tier(default_tier: u32) {
             delay_ms = sift_pacer_pause_ms(tier, 0);
             if delay_ms > 0 {
                 for _ in 0..units {
-                    let mut ta = pg::Elog::default();
-                    ta.execute()?;
+                    pg::elog()?;
                 }
             }
         }
@@ -554,12 +538,19 @@ pub extern "C" fn sift_f2_pace_pages(npages: u64) {
 }
 /* ---- 3. Crash Tracker Host Bridge ---- */
 fn crash_raise(rc: i32, err: &[c_char]) -> Result<(), sift_host::SiftError> {
-    let mut a = pg::SiftDamageOtherData {
-        arg0: (err.as_ptr().cast_mut()).cast(),
-        number1: i64::from(rc != 2 && rc != -2),
-        ..Default::default()
-    };
-    a.execute()
+    unsafe {
+        pg::damage_or_log(
+            err.as_ptr(),
+            ptr::null(),
+            i64::from(rc != 2 && rc != -2),
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        )
+    }
 }
 pub(crate) unsafe fn sift_maint_crash_begin(worker: c_int, claim: *const CMaintClaim) {
     pg_call(|| {
@@ -687,17 +678,17 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
                 } else {
                     [9, 3, ev.backoff_us / 1000]
                 };
-                let mut crash = pg::SiftDamageOtherData {
-                    number1: detail[1],
-                    number2: detail[2],
-                    value0: 0,
-                    value1: u64::from(ev.db),
-                    value2: u64::from(ev.rel),
-                    value3: u64::from(ev.kind),
-                    value4: u64::from(ev.crashes),
-                    ..Default::default()
-                };
-                crash.execute()?;
+                pg::damage_or_log(
+                    ptr::null(),
+                    ptr::null(),
+                    detail[1],
+                    detail[2],
+                    0,
+                    u64::from(ev.db),
+                    u64::from(ev.rel),
+                    u64::from(ev.kind),
+                    u64::from(ev.crashes),
+                )?;
             }
             Ok(())
         });

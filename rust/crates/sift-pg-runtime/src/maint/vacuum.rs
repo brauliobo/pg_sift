@@ -12,12 +12,10 @@ use crate::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
 use crate::crt::progress_ops::sift_progress_end;
 use crate::crt::worker::sift_worker_paced;
 use crate::f1::store::space_ops::{sift_maint_cut_lock_busy, sift_maint_online_fallback};
-use crate::f1::store::types::CSiftSegEntry;
 use crate::maint::core::{
     CMaintOpsHead, maint_lock_mode, maint_unlock_mode, sift_maint_lock, sift_maint_unlock,
 };
 use crate::maint::pg;
-use crate::maint::pg::Request;
 use crate::runtime::maint::policy::{
     sift_rs_vacuum_parallel_defer, sift_rs_vacuum_rewrite_budget, sift_rs_vacuum_rewrite_cap,
 };
@@ -96,36 +94,24 @@ pub unsafe fn host_vac_say_deferred_try(
     written: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg::Ereport {
-        number2: i64::from(msg_level),
-        value1: written,
-    };
-    unsafe { a.call(err) }
+    unsafe { pg::sift_pg_maint_ereport(i64::from(msg_level), written, err) }
 }
 pub unsafe fn host_claim_wait_try(
     index: *mut HostRel,
     generation: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg::Claim {
-        arg0: (index).cast(),
-        value0: generation,
-    };
-    unsafe { a.call(err) }
+    unsafe { pg::sift_pg_maint_claim(index, generation, err) }
 }
 /* ---- bulkdelete / vacuumcleanup ---- */
 #[repr(C, align(8))]
 struct Scratch256([u8; 256]);
 fn quarantine_run<T>(index: *mut c_void, kind: i64, state: &mut T) -> Result<(), SiftError> {
-    pg::QuarantineRun {
-        arg0: index.cast(),
-        arg1: ptr::from_mut(state).cast(),
-        number1: kind,
-        ..Default::default()
-    }
-    .execute()
+    let _ = unsafe { pg::quarantine_run(index.cast(), ptr::from_mut(state).cast(), kind as i32)? };
+    Ok(())
 }
-fn vac_alloc_switch_ctx() -> Result<(*mut c_void, *mut c_void), SiftError> {
+fn vac_alloc_switch_ctx()
+-> Result<(*mut sift_abi::HostMemCtx, *mut sift_abi::HostMemCtx), SiftError> {
     let cx = unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             crate::crt::host::memory_transactions::sift_mem_allocset_create(
@@ -135,7 +121,7 @@ fn vac_alloc_switch_ctx() -> Result<(*mut c_void, *mut c_void), SiftError> {
         })
     }?;
     let old = unsafe { mcxt::mcxt_switch(cx) };
-    Ok((cx.cast(), old.cast()))
+    Ok((cx, old))
 }
 pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
     unsafe {
@@ -149,31 +135,16 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
             let (cx, old) = vac_alloc_switch_ctx()?;
             let mut mt = Scratch256([0; 256]);
             let mut ctx = Scratch256([0; 256]);
-            let mut mi = pg::MemInitSub {
-                arg0: (&raw mut mt).cast(),
-                arg1: (cx).cast(),
-            };
-            mi.execute()?;
+            pg::mem_init_sub((&raw mut mt).cast(), cx.cast())?;
             let _ = sift_maint_lock(index, true);
             sift_errctx_push((&raw mut ctx).cast(), rel_id(index.cast()));
-            let mut da = pg::DirRead {
-                arg0: (index).cast(),
-                ..Default::default()
-            };
-            da.execute()?;
-            let (snap, nsegs, segs) = (da.arg1, da.number1 as i32, da.arg2.cast::<CSiftSegEntry>());
+            let d = pg::dir_read(index)?;
+            let (snap, nsegs, segs) = (d.snap.cast::<c_void>(), d.nsegs, d.segs);
             let mut order: Vec<c_int> = vec![0; (nsegs.max(1)) as usize];
             let n = sift_dir_clear_order(snap.cast_const().cast(), order.as_mut_ptr());
             let mut out = false;
             for &ord in order.iter().take(n.max(0) as usize) {
-                let mut ba = pg::IndexKnownOut {
-                    arg0: (arg).cast(),
-                    arg1: (snap),
-                    number1: i64::from(ord),
-                    ..Default::default()
-                };
-                ba.execute()?;
-                if ba.value1 != 0 {
+                if pg::index_known_out(arg.cast(), snap.cast(), i64::from(ord))? {
                     out = true;
                     break;
                 }
@@ -186,20 +157,12 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
             if !out && !report_prog {
                 for i in 0..nsegs {
                     if (*segs.add(i as usize)).kind == 4 {
-                        let mut ta = pg::BulkdeleteTomb {
-                            arg0: (arg).cast(),
-                            arg1: (snap),
-                            number1: i64::from(i),
-                        };
-                        ta.execute()?;
+                        pg::bulkdelete_tomb(arg.cast(), snap.cast(), i64::from(i))?;
                     }
                 }
             }
             if (*bd.stats).tuples_removed > removed && !out {
-                let mut ua = pg::DirUpdate {
-                    arg0: (index).cast(),
-                };
-                ua.execute()?;
+                pg::dir_update(index)?;
             }
             sift_errctx_pop((&raw mut ctx).cast());
             sift_maint_unlock(index);
@@ -247,19 +210,13 @@ pub extern "C" fn sift_vacuum_rewrite_budget(aggressive: bool) -> u64 {
     )
 }
 pub extern "C" fn sift_vacuum_say_deferred(message_level: c_int, written: u64) {
-    pg_call(|| {
-        let mut a = pg::Ereport {
-            number2: i64::from(message_level),
-            value1: written,
-        };
-        a.execute()
-    });
+    pg_call(|| pg::ereport(i64::from(message_level), written));
 }
 #[repr(C)]
 struct VacCleanupState {
     vc: *mut CVacuumCleanup,
-    cx: *mut c_void,
-    old: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
+    old: *mut sift_abi::HostMemCtx,
     relid: u32,
     vac_hold: bool,
     keep_hold: bool,
@@ -273,42 +230,18 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
             let (index, msg_level) = ((*vc.info).index, (*vc.info).message_level);
             let mut mt = Scratch256([0; 256]);
             let mut ctx = Scratch256([0; 256]);
-            let mut mi = pg::MemInitSub {
-                arg0: (&raw mut mt).cast(),
-                arg1: (st.cx).cast(),
-            };
-            mi.execute()?;
+            pg::mem_init_sub((&raw mut mt).cast(), st.cx.cast())?;
             let (step_lock, worker_kind) = {
                 let h = &*vc.ops.cast::<CMaintOpsHead>();
                 (h.step_lock, h.worker)
             };
             let _ = maint_lock_mode(index, true, step_lock);
             sift_errctx_push((&raw mut ctx).cast(), st.relid);
-            let mut pa = pg::ProgressBegin {
-                arg0: (index).cast(),
-                arg1: (c"promote".as_ptr().cast_mut()).cast(),
-                number1: i64::from(SIFT_JOB_VACUUM),
-                ..Default::default()
-            };
-            pa.execute()?;
-            let began = pa.value0 != 0;
-            let mut va = pg::VacuumSeal {
-                arg0: vc.ops.cast_mut().cast(),
-                arg2: (index).cast(),
-            };
-            va.execute()?;
+            let began = pg::progress_begin(index, c"promote".as_ptr(), SIFT_JOB_VACUUM)?;
+            pg::vacuum_seal(vc.ops.cast(), index)?;
             let _ = promote_locked(vc.ops, index, false, false);
-            let mut va = pg::VacuumLog {
-                arg0: vc.ops.cast_mut().cast(),
-                arg1: (vc.info).cast(),
-                arg2: (index).cast(),
-                ..Default::default()
-            };
-            va.value1 = u64::from(vc.skipped);
-            va.execute()?;
-            pa.number1 = -1;
-            pa.arg1 = c"merge".as_ptr().cast_mut().cast();
-            pa.execute()?;
+            pg::vacuum_log(vc.ops.cast(), vc.info.cast(), index, vc.skipped)?;
+            let _ = pg::progress_begin(index, c"merge".as_ptr(), -1)?;
             let mut ti = [0u64; 6];
             let _ = maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast());
             let mut limited = false;
@@ -320,11 +253,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
             sift_pg_base::pg::pg_try_call(|| {
                 crate::crt::test::mem_leak::sift_mem_assert_within((&raw mut mt).cast());
             })?;
-            let mut va = pg::SiftTestGate {
-                arg0: vc.ops.cast_mut().cast(),
-                arg2: (index).cast(),
-            };
-            va.execute()?;
+            pg::sift_test_gate(vc.ops.cast(), index)?;
             if step_lock != EXCLUSIVE_LOCK {
                 maint_unlock_mode(index, step_lock);
                 maint_lock_mode(index, true, EXCLUSIVE_LOCK);
@@ -333,15 +262,8 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
                 sift_pg_f1::store::entry::sift_recycle(index);
                 sift_pg_f1::store::entry::sift_maint_orphan_sweep(index);
             })?;
-            pa.arg1 = c"space".as_ptr().cast_mut().cast();
-            pa.execute()?;
-            let mut va = pg::VacuumOwes {
-                arg0: vc.ops.cast_mut().cast(),
-                arg1: (vc.info).cast(),
-                ..Default::default()
-            };
-            va.execute()?;
-            let vac_owed = va.value1 != 0;
+            let _ = pg::progress_begin(index, c"space".as_ptr(), -1)?;
+            let vac_owed = pg::vacuum_owes(vc.ops.cast(), vc.info)?;
             if !vac_owed {
                 reclaim_space_impl(vc.ops, index, msg_level)?;
             }
@@ -363,17 +285,9 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
                 };
                 let _ = sift_maint_enqueue_here(&req);
             }
-            let mut va = pg::VacuumDone {
-                arg0: vc.ops.cast_mut().cast(),
-                arg2: (index).cast(),
-            };
-            va.execute()?;
-            let mut da = pg::DirRead {
-                arg0: (index).cast(),
-                ..Default::default()
-            };
-            da.execute()?;
-            let (snap, nsegs, segs) = (da.arg1, da.number1 as i32, da.arg2.cast::<CSiftSegEntry>());
+            pg::vacuum_done(vc.ops.cast(), index)?;
+            let d = pg::dir_read(index)?;
+            let (snap, nsegs, segs) = (d.snap, d.nsegs, d.segs);
             // SAFETY: `index` is a valid open `Relation`.
             let nblocks = sift_pg_base::pg::pg_try_call(|| {
                 sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork(index.cast(), 0)
@@ -412,13 +326,13 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
                 keep_hold: false,
                 vac_succeeded: false,
             };
-            let mut ta = pg::RsMaintVaccleanupBodyCb {
-                arg0: (&raw mut st).cast(),
-                number1: 0,
-                value1: u64::from(if vac_hold { relid } else { 0 }),
-                ..Default::default()
-            };
-            let res = ta.execute();
+            let res = pg::rs_maint_vaccleanup_body_cb(
+                (&raw mut st).cast(),
+                ptr::null_mut(),
+                0,
+                0,
+                if vac_hold { relid } else { 0 },
+            );
             if vac_hold && res.is_ok() {
                 sift_maint_rel_vacuum_end(relid, st.vac_succeeded, st.keep_hold);
             }
@@ -465,32 +379,15 @@ pub unsafe extern "C" fn sift_rs_maint_owed_xact_cb(event: c_int) {
     }
     pg_call(|| {
         for o in due {
-            let mut oa = pg::TableOpen {
-                value1: u64::from(o.heap),
-                value2: u64::from(o.index),
-                ..Default::default()
-            };
-            oa.execute()?;
-            let (heap, idx) = (oa.arg0, oa.arg1);
+            let (heap, idx) = unsafe { pg::table_open_pair(o.heap, o.index)? };
             let mut run = OwedRun {
                 space: o.space,
                 arg: o.arg,
                 message_level: o.message_level,
                 index: idx.cast(),
             };
-            let mut qa = pg::QuarantineRun {
-                arg0: (idx),
-                arg1: (&raw mut run).cast(),
-                number1: 2,
-                ..Default::default()
-            };
-            let qres = qa.execute();
-            let mut ca = pg::VacUpdateRelstats {
-                arg0: (heap),
-                arg1: (idx),
-                value1: u64::from(qres.is_ok() && qa.value1 != 0),
-            };
-            let cres = ca.execute();
+            let qres = unsafe { pg::quarantine_run(idx, (&raw mut run).cast(), 2) };
+            let cres = unsafe { pg::vac_update_relstats(heap, idx, matches!(qres, Ok(true))) };
             qres?;
             cres?;
         }
@@ -522,8 +419,7 @@ fn owe(
             });
         });
         if !OWED_HOOKED.with(Cell::get) {
-            let mut a = pg::XactCallback { number1: 0 };
-            a.execute()?;
+            pg::xact_callback(0)?;
             OWED_HOOKED.with(|h| h.set(true));
         }
         Ok(())
@@ -541,24 +437,14 @@ pub extern "C" fn sift_vacuum_maint_snap(latest: bool) -> *mut sift_abi::HostSna
         }
         let mut out = ptr::null_mut();
         pg_call(|| {
-            let mut a = pg::GetLatestSnapshot {
-                number1: 1,
-                ..Default::default()
-            };
-            a.execute()?;
-            out = a.value0 as usize as *mut sift_abi::HostSnap;
+            out = unsafe { pg::get_latest_snapshot(true)? };
             Ok(())
         });
         return out;
     }
     let mut out = ptr::null_mut();
     pg_call(|| {
-        let mut a = pg::GetLatestSnapshot {
-            number1: i64::from(!latest),
-            ..Default::default()
-        };
-        a.execute()?;
-        out = a.value0 as usize as *mut sift_abi::HostSnap;
+        out = unsafe { pg::get_latest_snapshot(!latest)? };
         Ok(())
     });
     out
@@ -584,14 +470,7 @@ fn online_shrink_impl(
     index: *mut HostRel,
     elevel: c_int,
 ) -> Result<u64, SiftError> {
-    let mut a = pg::MaintBufferAboveShrink {
-        arg0: ops.cast_mut().cast(),
-        arg2: (index).cast(),
-        number1: i64::from(elevel),
-        ..Default::default()
-    };
-    a.execute()?;
-    Ok(a.value1)
+    unsafe { pg::maint_buffer_above_shrink(ops.cast(), index, i64::from(elevel)) }
 }
 pub unsafe extern "C" fn sift_rs_maint_online_fallback_body(
     ops: *const sift_abi::HostMaintOps,
@@ -600,12 +479,7 @@ pub unsafe extern "C" fn sift_rs_maint_online_fallback_body(
 ) {
     pg_call(|| {
         let moved = online_shrink_impl(ops, index, elevel)?;
-        let mut budget = pg::MaintSpaceBudget {
-            arg2: (index).cast(),
-            number1: i64::from(elevel),
-            ..Default::default()
-        };
-        budget.execute()?;
+        let budget = unsafe { pg::maint_space_budget(index, elevel, false)? };
         // SAFETY: `index` is a valid open `Relation`; runs inside `PG_TRY`.
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
@@ -613,7 +487,7 @@ pub unsafe extern "C" fn sift_rs_maint_online_fallback_body(
                     index,
                     elevel,
                     moved,
-                    budget.value1 as u32,
+                    budget as u32,
                 );
             })
         }
@@ -628,14 +502,15 @@ fn online_fallback_impl(
         return Ok(());
     }
     sift_maint_online_fallback(true);
-    let mut a = pg::RsMaintVaccleanupBodyCb {
-        arg0: ops.cast_mut().cast(),
-        arg1: (index).cast(),
-        number1: 1,
-        number2: i64::from(elevel),
-        ..Default::default()
+    let res = unsafe {
+        pg::rs_maint_vaccleanup_body_cb(
+            ops.cast_mut().cast(),
+            index.cast(),
+            1,
+            i64::from(elevel),
+            0,
+        )
     };
-    let res = a.execute();
     sift_maint_online_fallback(false);
     res
 }
@@ -643,13 +518,7 @@ fn can_reclaim_space(
     ops: *const sift_abi::HostMaintOps,
     index: *mut HostRel,
 ) -> Result<bool, SiftError> {
-    let mut ta = pg::VacuumTruncate {
-        arg0: ops.cast_mut().cast(),
-        arg2: (index).cast(),
-        ..Default::default()
-    };
-    ta.execute()?;
-    Ok(ta.value1 != 0)
+    unsafe { pg::vacuum_truncate(ops.cast(), index) }
 }
 fn reclaim_space_impl(
     ops: *const sift_abi::HostMaintOps,
@@ -691,20 +560,14 @@ pub(crate) fn cut_free_end_impl(
         return Ok(());
     }
     let _ = unsafe { sift_maint_lock(index, true) };
-    let mut ba = pg::MaintSpaceBudget {
-        arg2: (index).cast(),
-        number1: i64::from(DEBUG1),
-        number2: i64::from(released),
-        ..Default::default()
-    };
-    let r1 = ba.execute();
+    let r1 = unsafe { pg::maint_space_budget(index, DEBUG1, released) };
     let r2 = if r1.is_ok() {
         online_fallback_impl(ops, index, DEBUG1)
     } else {
         Ok(())
     };
     unsafe { sift_maint_unlock(index) };
-    r1?;
+    let _ = r1?;
     r2
 }
 pub fn cut_free_end(ops: *const sift_abi::HostMaintOps, index: *mut HostRel, released: bool) {

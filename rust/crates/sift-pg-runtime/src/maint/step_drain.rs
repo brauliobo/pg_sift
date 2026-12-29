@@ -23,7 +23,6 @@ use super::{
 pub(super) use crate::abi::consts::SIFT_GOAL_ANY;
 use crate::crt::worker::{sift_worker_in_queue, sift_worker_tier};
 use crate::maint::pg;
-use crate::maint::pg::Request;
 use crate::shm::maint::claim::sift_maint_complete;
 use crate::shm::maint::db::sift_maint_rel_held_locked;
 use crate::shm::maint::snapshot::{sift_maint_note_job_err, sift_maint_note_skip};
@@ -83,10 +82,7 @@ pub extern "C" fn sift_maint_step_lock_waiter() -> bool {
                 sift_rs_maint_step_set_lock_yielded(true);
                 return true;
             }
-            pg_call(|| {
-                let mut a = pg::ProcessConfigFile { value1: 0 };
-                a.execute()
-            });
+            pg_call(|| pg::process_config_file(false));
         }
         if sift_worker_in_queue() && !sift_maint_async_enabled() {
             sift_maint_skip(SIFT_SKIP_PAUSED);
@@ -167,16 +163,18 @@ pub fn sift_maint_step_cap_yield() -> bool {
         w
     };
     if waits {
-        pg_call(|| {
-            let mut a = pg::SiftDamageOtherData {
-                number1: 7,
-                ..Default::default()
-            };
-            a.arg0 = c"sift maint step yields to due P0 work"
-                .as_ptr()
-                .cast_mut()
-                .cast();
-            a.execute()
+        pg_call(|| unsafe {
+            pg::damage_or_log(
+                c"sift maint step yields to due P0 work".as_ptr(),
+                ptr::null(),
+                7,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
         });
         if !sift_maint_step_lock_yielded() {
             sift_maint_skip(SIFT_SKIP_CAP_REACHED);
@@ -229,13 +227,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
                 let ops = sift_mops_of(rel);
                 let mut is_ok = false;
                 if !ops.is_null() {
-                    let mut ia = pg::IsIndex {
-                        arg0: (ops.cast_mut()).cast(),
-                        arg1: (rel).cast(),
-                        ..Default::default()
-                    };
-                    ia.execute()?;
-                    is_ok = ia.value0 != 0;
+                    is_ok = pg::is_index(ops.cast(), rel)?;
                 }
                 if !is_ok {
                     return Err(super::err_wrong_index(
@@ -255,13 +247,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
             let derived =
                 sift_am_oid_is_derived(maintenance_reads::relation_access_method(rel) as u32);
             out = if c.kind == SIFT_MK_TAIL_SHRINK && derived {
-                let mut reclaim = pg::DerivedReclaim {
-                    arg0: (rel).cast(),
-                    arg1: (claim.cast_mut()).cast(),
-                    ..Default::default()
-                };
-                reclaim.execute()?;
-                reclaim.value1 as u32
+                pg::derived_reclaim(rel.cast(), claim.cast_mut().cast())? as u32
             } else {
                 // SAFETY: `rel` and `claim` are valid; runs inside `PG_TRY`.
                 sift_pg_base::pg::pg_try_call(|| {
@@ -274,14 +260,10 @@ pub unsafe extern "C" fn sift_maint_relation_step(
     }
 }
 fn lock_claim_relations(c: &CMaintClaim) -> Result<bool, sift_host::SiftError> {
-    let mut a = pg::IndexGetRelation {
-        number1: i64::from(sift_maint_step_lock(c.kind, c.part_id)),
-        value1: u64::from(c.rel),
-        ..Default::default()
-    };
-    a.execute()?;
-    if a.value2 != 0 {
-        sift_maint_step_watch_rel(a.value3 as u32);
+    let (ok, heap) =
+        pg::index_get_relation(i64::from(sift_maint_step_lock(c.kind, c.part_id)), c.rel)?;
+    if ok {
+        sift_maint_step_watch_rel(heap);
         sift_maint_step_watch_rel(c.rel);
         return Ok(true);
     }
@@ -315,47 +297,34 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
         }
         let mut step = SIFT_MSTEP_GONE;
         pg_call(|| {
-            let mut tx = pg::SetCurrentStatementStartTimestamp::default();
-            tx.execute()?;
+            pg::start_xact_cmd()?;
             if c.kind == SIFT_MK_DERIVED_REFRESH {
                 if cold && !cold_admit(&c) {
-                    let mut tx = pg::CommitTransactionCommand::default();
-                    tx.execute()?;
+                    pg::commit_transaction()?;
                     step = SIFT_MSTEP_DEFERRED;
                     return Ok(());
                 }
-                let mut tx = pg::PushActiveSnapshot::default();
-                tx.execute()?;
+                pg::push_active_snapshot()?;
                 let wal0 = wal_bytes_now();
-                let mut da = pg::DerivedStep {
-                    value1: 0,
-                    value2: u64::from(c.rel),
-                };
-                da.execute()?;
-                step = da.value1 as u32;
+                step = pg::derived_step(c.rel)? as u32;
                 let yielded = sift_maint_step_lock_yielded() || sift_maint_step_cap_yielded();
-                let mut usage = pg::Elog252 {
-                    number1: i64::from(yielded),
-                    value1: u64::from(c.rel),
-                    value2: wal_bytes_now().saturating_sub(wal0),
-                };
-                usage.execute()?;
-                let mut tx = pg::PopActiveSnapshot::default();
-                tx.execute()?;
-                let mut tx = pg::CommitTransactionCommand::default();
-                tx.execute()?;
+                pg::elog_2_5_2(
+                    i64::from(yielded),
+                    u64::from(c.rel),
+                    wal_bytes_now().saturating_sub(wal0),
+                )?;
+                pg::pop_active_snapshot()?;
+                pg::commit_transaction()?;
                 return Ok(());
             }
             if !lock_claim_relations(&c)? {
                 sift_pacer_note_lock_yield(c.rel);
-                let mut tx = pg::CommitTransactionCommand::default();
-                tx.execute()?;
+                pg::commit_transaction()?;
                 step = SIFT_MSTEP_BUSY;
                 return Ok(());
             }
             if cold && !cold_admit(&c) {
-                let mut tx = pg::CommitTransactionCommand::default();
-                tx.execute()?;
+                pg::commit_transaction()?;
                 step = SIFT_MSTEP_DEFERRED;
                 return Ok(());
             }
@@ -366,25 +335,19 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
             if !rel.is_null() {
                 let pushed = c.kind != SIFT_MK_QUARANTINE_MARK;
                 if pushed {
-                    let mut tx = pg::PushActiveSnapshot::default();
-                    tx.execute()?;
+                    pg::push_active_snapshot()?;
                 }
-                let mut ga = pg::TestMaintSnapshotGate {
-                    number1: i64::from(c.kind),
-                };
-                ga.execute()?;
+                pg::test_maint_snapshot_gate(i64::from(c.kind))?;
                 if c.kind == SIFT_MK_QUARANTINE_MARK || sift_maint_worker_options(rel.cast()) {
                     step = sift_maint_relation_step(rel.cast(), claim);
                 }
                 if pushed {
-                    let mut tx = pg::PopActiveSnapshot::default();
-                    tx.execute()?;
+                    pg::pop_active_snapshot()?;
                 }
                 // SAFETY: `rel` was opened above with `NoLock` (0).
                 sift_pg_base::pg::externs::relation_close(rel, 0);
             }
-            let mut tx = pg::CommitTransactionCommand::default();
-            tx.execute()
+            pg::commit_transaction()
         });
         if matches!(step, SIFT_MSTEP_DONE | SIFT_MSTEP_MORE) {
             crate::crt::memtrack::sift_mem_trim_os();
@@ -450,8 +413,7 @@ pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: 
         return;
     }
     pg_call(|| {
-        let mut tx = pg::SetCurrentStatementStartTimestamp::default();
-        tx.execute()?;
+        pg::start_xact_cmd()?;
         if lock_claim_relations(&c)? {
             // SAFETY: `try_relation_open` may throw on syscache error; wrapped in `pg_try_call`.
             let rel = unsafe {
@@ -470,8 +432,7 @@ pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: 
                 unsafe { sift_pg_base::pg::externs::relation_close(rel, 0) };
             }
         }
-        let mut tx = pg::CommitTransactionCommand::default();
-        tx.execute()
+        unsafe { pg::commit_transaction() }
     });
 }
 pub use super::step_drain_ops::*;

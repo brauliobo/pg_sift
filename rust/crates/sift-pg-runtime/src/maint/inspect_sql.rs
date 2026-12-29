@@ -15,7 +15,6 @@ use crate::crt::progress::sift_progress_last;
 use crate::crt::progress_sql::sift_progress_sum;
 use crate::csys::sql_api::{sift_api_am_name, sift_api_shrink_blocked_by};
 use crate::maint::pg;
-use crate::maint::pg::Request;
 use crate::shm::maint::jobs::{sift_maint_job_name, sift_maint_phase_name};
 use crate::shm::maint::snapshot::{
     sift_maint_outcome_name, sift_maint_skip_name, sift_maint_snapshot, sift_maint_snapshot_vec,
@@ -115,16 +114,18 @@ pub fn host_rss_trim(full_trim: bool) -> u64 {
     sift_mem_rss_anon_bytes()
 }
 pub fn host_rss_log(before: u64, after: u64, released: u64, budget: u64) {
-    pg_call(|| {
-        let mut a = pg::SiftDamageOtherData {
-            number1: 6,
-            value0: before,
-            value1: after,
-            value2: released,
-            value3: budget,
-            ..Default::default()
-        };
-        a.execute()
+    pg_call(|| unsafe {
+        pg::damage_or_log(
+            ptr::null(),
+            ptr::null(),
+            6,
+            0,
+            before,
+            after,
+            released,
+            budget,
+            0,
+        )
     });
 }
 pub unsafe fn host_fill_progress(rel: u32, e: *mut CMaintHistoryEntry) {
@@ -167,15 +168,9 @@ pub unsafe fn host_fill_progress(rel: u32, e: *mut CMaintHistoryEntry) {
 pub fn host_rel_am_id(rel: u32) -> u8 {
     let mut am_id = 0u8;
     pg_call(|| {
-        let mut a = pg::ApiAmByOid {
-            value0: 0,
-            value1: 0,
-            value2: u64::from(rel),
-            ..Default::default()
-        };
-        a.execute()?;
-        if a.value0 != 0 {
-            am_id = (a.number1 + 1) as u8;
+        let (ok, am) = unsafe { pg::api_am_by_oid(false, rel)? };
+        if ok {
+            am_id = (am + 1) as u8;
         }
         Ok(())
     });
@@ -194,24 +189,23 @@ fn cstr_datum(p: *const c_char) -> Result<usize, SiftError> {
     Ok(txt as usize)
 }
 fn emit_row(op: i64, fc: *mut c_void, v: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
-    let pointers = (fc, v.as_ptr().cast_mut(), nulls.as_ptr().cast_mut());
     if op == 1 {
-        let mut put = pg::TuplestorePutvalues {
-            arg0: (pointers.0).cast(),
-            arg1: (pointers.1).cast(),
-            arg2: (pointers.2).cast(),
+        unsafe {
+            pg::tuplestore_putvalues(
+                fc.cast(),
+                v.as_ptr().cast_mut().cast(),
+                nulls.as_ptr().cast_mut(),
+            )?
         };
-        put.execute()?;
         Ok(0)
     } else {
-        let mut row = pg::ResultRow {
-            arg0: (pointers.0).cast(),
-            arg1: (pointers.1).cast(),
-            arg2: (pointers.2).cast(),
-            ..Default::default()
-        };
-        row.execute()?;
-        Ok(row.value0 as usize)
+        Ok(unsafe {
+            pg::result_row(
+                fc.cast(),
+                v.as_ptr().cast_mut().cast(),
+                nulls.as_ptr().cast_mut(),
+            )?
+        } as usize)
     }
 }
 fn check_stats_row(
@@ -221,17 +215,16 @@ fn check_stats_row(
     read_stats: bool,
     relid: u32,
 ) -> Result<bool, SiftError> {
-    let mut a = pg::ApiCheckDesc52 {
-        arg0: (fc).cast(),
-        arg1: (types.as_ptr().cast_mut()).cast(),
-        arg2: (fn_name.as_ptr().cast_mut()).cast(),
-        number1: types.len() as i64,
-        value0: 0,
-        value1: u64::from(read_stats),
-        value2: u64::from(relid),
-    };
-    a.execute()?;
-    Ok(a.value0 != 0)
+    unsafe {
+        pg::api_check_desc_5_2(
+            fc.cast(),
+            types.as_ptr().cast(),
+            fn_name.as_ptr(),
+            types.len() as i64,
+            read_stats,
+            relid,
+        )
+    }
 }
 fn queue_copy(rows: Option<&mut Vec<CMaintRow>>, status: &mut CMaintStatus) -> c_int {
     let m = sift_maint_table();
@@ -349,13 +342,7 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
             TEXTOID,
             INT8OID,
         ];
-        let mut ia = pg::ApiCheckDesc {
-            arg0: (fc).cast(),
-            arg1: (MAINT_STATUS_TYPES.as_ptr().cast_mut()).cast(),
-            number1: 11,
-            number2: 28,
-        };
-        ia.execute()?;
+        pg::api_check_desc(fc.cast(), MAINT_STATUS_TYPES.as_ptr().cast(), 11, 28)?;
         let mut rows = Vec::new();
         let mut status = CMaintStatus::default();
         let _ = queue_copy(Some(&mut rows), &mut status);
@@ -364,13 +351,7 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
             if q.db != my_db {
                 continue;
             }
-            let mut ma = pg::MayInspectRel {
-                value0: 0,
-                value1: u64::from(q.rel),
-                value2: 0,
-            };
-            ma.execute()?;
-            if ma.value0 == 0 {
+            if !pg::may_inspect_rel(q.rel, false)? {
                 continue;
             }
             let (mut committed, mut idle, mut ended) = (0u64, 0u64, 0u64);
@@ -435,13 +416,7 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
         let mut args = [0u64; 4];
         let _ = maintenance_reads::pg_nargs(fc, args.as_mut_ptr().cast());
         let filter_rel = if args[1] != 0 { 0 } else { args[2] as u32 };
-        let mut ia = pg::ApiCheckDesc {
-            arg0: (fc).cast(),
-            arg1: (HISTORY_TYPES.as_ptr().cast_mut()).cast(),
-            number1: 19,
-            number2: 19,
-        };
-        ia.execute()?;
+        pg::api_check_desc(fc.cast(), HISTORY_TYPES.as_ptr().cast(), 19, 19)?;
         let m = sift_maint_table();
         if m.is_null() {
             return Ok(0);
@@ -449,27 +424,15 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
         let mut rows = vec![CMaintHistoryEntry::default(); SIFT_MAINT_HISTORY_SLOTS];
         let n = sift_rs_maint_history_collect(m, my_db_id(), filter_rel, rows.as_mut_ptr());
         for e in rows.iter().take(n.max(0) as usize) {
-            let mut ma = pg::MayInspectRel {
-                value0: 0,
-                value1: u64::from(e.rel),
-                value2: 1,
-            };
-            ma.execute()?;
-            if ma.value0 == 0 {
+            if !pg::may_inspect_rel(e.rel, true)? {
                 continue;
             }
             let am_name = if e.am > 0 {
                 sift_api_am_name(u32::from(e.am - 1))
             } else {
-                let mut aa = pg::ApiAmByOid {
-                    value0: 0,
-                    value1: 1,
-                    value2: u64::from(e.rel),
-                    ..Default::default()
-                };
-                aa.execute()?;
-                if aa.value0 != 0 {
-                    sift_api_am_name(aa.number1 as u32)
+                let (ok, am) = pg::api_am_by_oid(true, e.rel)?;
+                if ok {
+                    sift_api_am_name(am as u32)
                 } else {
                     ptr::null()
                 }

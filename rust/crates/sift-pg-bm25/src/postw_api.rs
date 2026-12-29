@@ -384,17 +384,9 @@ impl PostwHost for CSiftPostingWriter {
         let inl_ptr = inline_pos.map_or(ptr::null(), |s| s.as_ptr());
         let mut cinfo = meta_to_c(info, inl_ptr);
         let mut eb = SiftErrBuf::default();
-        // SAFETY: invokes C header callback under PG_TRY via `Bm25Spool`.
+        // SAFETY: invokes C header callback under host_try.
         let st = unsafe {
-            pg_leaf!(
-                crate::dispatch::Bm25Spool;
-                i0: 6,
-                p0: cb as *mut CStreamWriter,
-                p1: self.hdr_arg,
-                p2: &raw mut cinfo
-            )
-            .with_status(&mut eb)
-            .0
+            crate::dispatch::host_try_void(&mut eb, || cb(self.hdr_arg.cast(), &raw mut cinfo))
         };
         err_from_status(st, &eb)?;
         info.df = cinfo.df;
@@ -415,20 +407,15 @@ impl PostwHost for CSiftPostingWriter {
             return Ok(0);
         };
         let mut eb = SiftErrBuf::default();
-        // SAFETY: invokes C position source callback under PG_TRY via `Bm25Spool`.
-        let (st, res) = unsafe {
-            pg_leaf!(
-                crate::dispatch::Bm25Spool;
-                i0: 7,
-                p0: cb as *mut CStreamWriter,
-                p1: self.pos_arg,
-                p2: dst.as_mut_ptr(),
-                u0: dst.len() as u64
-            )
-            .with_status(&mut eb)
+        let mut n = 0usize;
+        // SAFETY: invokes C position source callback under host_try.
+        let st = unsafe {
+            crate::dispatch::host_try_out(&mut n, &mut eb, || {
+                cb(self.pos_arg.cast(), dst.as_mut_ptr(), dst.len())
+            })
         };
         err_from_status(st, &eb)?;
-        Ok(res.u1 as usize)
+        Ok(n)
     }
 }
 

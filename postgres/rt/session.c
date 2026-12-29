@@ -429,7 +429,6 @@ CRT_ACTION(SiftStatus sift_crt_pg_progress_open(uint64 u0, SiftPhaseInputs *inpu
            inputs->shared = inputs->active = inputs->leader = sift_bound_value(0);
            inputs->consumers = sift_bound_value(1);
            *out_ret = (uint64) (uintptr_t) relation_open(sift_rel_must_exist((Oid) u0), AccessShareLock);)
-CRT_ACTION(SiftStatus sift_crt_pg_end_scan_tx(SiftErrBuf *err), PopActiveSnapshot(), CommitTransactionCommand();)
 SiftStatus sift_crt_pg_alloc_local(uint64 *out_ret, SiftErrBuf *err)
 {
 	CRT_TRY *out_ret = (uint64) (uintptr_t) palloc_aligned(SW_BATCH_PAGES * sizeof(PGIOAlignedBlock), PG_IO_ALIGN_SIZE, 0); CRT_FINISH
@@ -449,7 +448,6 @@ CRT_ACTION(SiftStatus sift_crt_pg_numeric_uint(uint64 u0, uint64 *out_ret, SiftE
 CRT_ACTION(SiftStatus sift_crt_pg_text_csv(const char *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (DirectFunctionCall2Coll(text_to_array, C_COLLATION_OID, CStringGetTextDatum(p0), CStringGetTextDatum(",")));)
 CRT_ACTION(SiftStatus sift_crt_pg_numeric_sub(uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (DirectFunctionCall2(numeric_sub, (Datum) u0, (Datum) u1));)
 CRT_ACTION(SiftStatus sift_crt_pg_numeric_in(const char *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (DirectFunctionCall3(numeric_in, CStringGetDatum(p0), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1)));)
-CRT_ACTION(SiftStatus sift_crt_pg_result_row(FunctionCallInfo p0, Datum *p1, bool *p2, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (sift_result_row(p0, p1, p2));)
 CRT_ACTION(SiftStatus sift_crt_pg_open_group(ExplainState *p0, const char *p1, const char *p2, uint64 u0, SiftErrBuf *err), ExplainOpenGroup(p1, p2, u0 != 0, p0);)
 CRT_ACTION(SiftStatus sift_crt_pg_close_group(ExplainState *p0, const char *p1, const char *p2, uint64 u0, SiftErrBuf *err), ExplainCloseGroup(p1, p2, u0 != 0, p0);)
 CRT_BEGIN(SiftStatus sift_crt_pg_phase_total(Relation p0, const char *p1, SiftBoundValue *p2, SiftErrBuf *err))
@@ -675,10 +673,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_depend_end(void *p0, SiftErrBuf *err))
 	systable_endscan(s->scan);
 	table_close(s->catalog, AccessShareLock);
 CRT_END
-SiftStatus sift_crt_pg_lwlock_acquire(LWLock *p0, int64 i1, SiftErrBuf *err)
-{
-	CRT_TRY LWLockAcquire(p0, (LWLockMode) i1); CRT_FINISH
-}
 SiftStatus sift_crt_pg_lock_vacuum(Relation p0, SiftErrBuf *err)
 {
 	CRT_TRY LockPage(p0, SIFT_F2_VACUUM_READ_LOCK_BLKNO, ShareLock); CRT_FINISH

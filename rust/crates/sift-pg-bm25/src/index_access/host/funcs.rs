@@ -98,21 +98,18 @@ pub(crate) unsafe fn bm25a_key_equal_try(
     collation: u32,
     va: u64,
     vb: u64,
-    out_eq: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = requests::KeyEqual {
-        ..Default::default()
-    };
-    a.type_id = typid.into();
-    a.collation = collation.into();
-    a.left = va;
-    a.right = vb;
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok {
-        *out_eq = a.equal;
-    }
-    st
+) -> Result<bool, SiftError> {
+    let a = unsafe {
+        requests::KeyEqual {
+            type_id: typid.into(),
+            collation: collation.into(),
+            left: va,
+            right: vb,
+            ..Default::default()
+        }
+        .invoke()
+    }?;
+    Ok(a.equal)
 }
 pub(crate) struct MatchStats {
     pub rel: *mut HostRel,

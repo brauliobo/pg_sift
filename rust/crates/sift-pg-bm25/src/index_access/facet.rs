@@ -13,8 +13,8 @@ use crate::index_access::facet_exec::{
 };
 use crate::index_access::facet_f2::{FacetBufferState, FacetReduceState, try_f2_facets};
 use crate::index_access::host::build::{
-    bm25a_facet_fseg_post_seek_try, bm25a_facet_open_check_try, bm25a_facet_rls_open_try,
-    bm25a_facet_rls_version_try, bm25a_facet_stat_inc, bm25a_facet_state_close,
+    bm25a_facet_fseg_post_seek_try, bm25a_facet_rls_open_try, bm25a_facet_rls_version_try,
+    bm25a_facet_stat_inc, bm25a_facet_state_close,
 };
 use crate::index_access::host::system::{
     Bm25aFuncArgs, bm25a_budget_check_try, bm25a_datum_detoast_text_try, bm25a_fcinfo_inspect,
@@ -685,8 +685,7 @@ fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErro
         let chunkcx = super::create_child_mcxt(mcxt, c"sift facet chunk", true)?;
         let tmpcx = super::create_child_mcxt(mcxt, c"sift facet value", true)?;
         let (mut index, mut findex, mut heap) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        let open_res = host_result!(bm25a_facet_open_check_try(
-            fcinfo,
+        let open_res = host_result!(crate::index_access::facet_access::facet_open_check_rs(
             args.vals[0] as u32,
             args.vals[1] as u32,
             &mut index,

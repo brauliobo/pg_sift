@@ -592,10 +592,9 @@ pub(crate) unsafe fn sift_bm25_host_text_read_try(
     len: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let Some(f) = cb else {
-        return SiftStatus::Ok;
-    };
-    unsafe { host_try_void(err, || f(arg, offset, dst, len)) }
+    cb.map_or(SiftStatus::Ok, |f| unsafe {
+        host_try_void(err, || f(arg, offset, dst, len))
+    })
 }
 #[inline]
 pub(crate) unsafe fn sift_bm25_host_term_emit_try(
@@ -607,10 +606,9 @@ pub(crate) unsafe fn sift_bm25_host_term_emit_try(
     positioned: bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let Some(f) = cb else {
-        return SiftStatus::Ok;
-    };
-    unsafe { host_try_void(err, || f(arg, term, len, pos, positioned)) }
+    cb.map_or(SiftStatus::Ok, |f| unsafe {
+        host_try_void(err, || f(arg, term, len, pos, positioned))
+    })
 }
 #[inline]
 pub(crate) unsafe fn sift_bm25_host_fst_block_cb_try(
@@ -620,11 +618,13 @@ pub(crate) unsafe fn sift_bm25_host_fst_block_cb_try(
     out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let Some(f) = cb else {
-        *out = false;
-        return SiftStatus::Ok;
-    };
-    unsafe { host_try_out(out, err, || f(arg, blk)) }
+    match cb {
+        Some(f) => unsafe { host_try_out(out, err, || f(arg, blk)) },
+        None => {
+            *out = false;
+            SiftStatus::Ok
+        }
+    }
 }
 #[inline]
 #[allow(clippy::too_many_arguments)]
@@ -644,14 +644,14 @@ pub(crate) unsafe fn sift_bm25_host_dict_skip_try(
     next: *mut *const c_char,
     nextlen: *mut c_int,
     out: *mut bool,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let Some(f) = cb else {
-            *out = false;
-            return SiftStatus::Ok;
-        };
-        host_try_out(out, err, || f(arg, term, len, next, nextlen))
+    match cb {
+        Some(f) => unsafe { host_try_out(out, err, || f(arg, term, len, next, nextlen)) },
+        None => {
+            unsafe { *out = false };
+            SiftStatus::Ok
+        }
     }
 }
 #[inline]
@@ -664,10 +664,9 @@ pub(crate) unsafe fn sift_bm25_host_dict_sample_try(
     cnt: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let Some(f) = cb else {
-        return SiftStatus::Ok;
-    };
-    unsafe { host_try_void(err, || f(arg, term, len, post, cnt)) }
+    cb.map_or(SiftStatus::Ok, |f| unsafe {
+        host_try_void(err, || f(arg, term, len, post, cnt))
+    })
 }
 #[inline]
 pub(crate) unsafe fn sift_bm25_host_dict_visit_try(
@@ -679,13 +678,13 @@ pub(crate) unsafe fn sift_bm25_host_dict_visit_try(
     len: c_int,
     info: *const SiftTermInfo,
     out: *mut bool,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let Some(f) = cb else {
-            *out = false;
-            return SiftStatus::Ok;
-        };
-        host_try_out(out, err, || f(arg, term, len, info))
+    match cb {
+        Some(f) => unsafe { host_try_out(out, err, || f(arg, term, len, info)) },
+        None => {
+            unsafe { *out = false };
+            SiftStatus::Ok
+        }
     }
 }

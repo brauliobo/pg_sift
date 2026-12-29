@@ -334,13 +334,30 @@ pub(crate) unsafe fn pg_dir_segs(
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     nsegs_out: &mut c_int,
 ) -> *const SiftSegEntry {
-    let c = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: snap.cast_mut()).run() };
-    *nsegs_out = c.i1 as c_int;
-    c.p1.cast()
+    #[cfg(feature = "host-pg")]
+    unsafe {
+        *nsegs_out = (*snap).nsegs;
+        (*snap).segs_ptr().cast()
+    }
+    #[cfg(not(feature = "host-pg"))]
+    {
+        let c =
+            unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: snap.cast_mut()).run() };
+        *nsegs_out = c.i1 as c_int;
+        c.p1.cast()
+    }
 }
 #[inline]
 pub(crate) unsafe fn pg_dir_version(dir: *const c_void) -> u32 {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.u0 as u32
+    #[cfg(feature = "host-pg")]
+    {
+        unsafe { (*dir.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).version }
+    }
+    #[cfg(not(feature = "host-pg"))]
+    {
+        unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.u0
+            as u32
+    }
 }
 #[cfg(all(feature = "host-pg", not(feature = "host-embed")))]
 #[inline]

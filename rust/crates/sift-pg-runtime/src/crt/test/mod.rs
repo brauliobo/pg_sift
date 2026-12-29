@@ -10,14 +10,13 @@ pub mod root;
 pub mod store;
 pub mod store_ops_live;
 use crate::crt::test;
-use crate::f1::store::host::StoreInterrupts;
 pub(crate) use crate::f1::store::host::make_sqlstate;
 use crate::f1::store::host::{PG_ELEVEL_ERROR, raise_ereport};
 use core::ffi::{CStr, c_char, c_void};
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::{externs, pg_try_eb, server};
 use sift_pg_base::pg_leaf;
-use std::ffi::CString;
 pub(crate) type CtResult<T> = Result<T, SiftStatus>;
 sift_pg_base::pg_leaf!(TestArgument, sift_test_pg_argument, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void, in n1: u32, in n0: u32, out n2: u32, out b0: bool, out u0: u64, out p1: *mut c_void, out i0: i64, in i1: i64, out p2: *mut c_void, out i2: i64);
 sift_pg_base::pg_leaf!(TestRelation, sift_test_pg_relation, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out n1: u32, out b0: bool, out p1: *mut c_void, out p0: *mut c_void, out i0: i64, out n2: u32, out u0: u64, out p2: *mut c_void, in p3: *mut c_void, in n3: u32, in u1: u64);
@@ -118,21 +117,22 @@ pub(crate) fn fc_jsonb(
     Ok(a.p1)
 }
 pub(crate) fn text_datum(s: &str, err: *mut SiftErrBuf) -> CtResult<u64> {
-    let c = CString::new(
-        s.as_bytes()
-            .iter()
-            .copied()
-            .filter(|&b| b != 0)
-            .collect::<Vec<u8>>(),
-    )
-    .unwrap_or_default();
-    let mut a = pg_leaf!(TestArgument; n0: 6, p1: c.as_ptr().cast_mut());
-    test::checked(unsafe { a.call(err) })?;
-    Ok(a.u0)
+    let bytes = s.as_bytes();
+    let mut out = 0u64;
+    let st = unsafe {
+        pg_try_eb(err, || {
+            out = server::cstring_to_text_with_len(
+                bytes.as_ptr().cast(),
+                bytes.len() as core::ffi::c_int,
+            )
+            .addr() as u64;
+        })
+    };
+    checked(st)?;
+    Ok(out)
 }
 pub(crate) fn srf_init(fcinfo: *mut sift_abi::HostCallInfo, err: *mut SiftErrBuf) -> CtResult<()> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n0: 8);
-    test::checked(unsafe { a.call(err) })
+    checked(unsafe { pg_try_eb(err, || server::InitMaterializedSRF(fcinfo, 0)) })
 }
 pub(crate) fn srf_put(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -149,9 +149,18 @@ pub(crate) fn res_row(
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
-    let mut a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo, n0: 10);
-    test::checked(unsafe { a.call(err) })?;
-    Ok(a.u0)
+    let mut out = 0u64;
+    let st = unsafe {
+        pg_try_eb(err, || {
+            out = sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(
+                fcinfo.cast(),
+                vals.as_ptr().cast_mut().cast(),
+                nulls.as_ptr().cast_mut(),
+            ) as u64;
+        })
+    };
+    checked(st)?;
+    Ok(out)
 }
 pub(crate) fn tuple_row(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -190,51 +199,44 @@ pub(crate) fn srf_per_query_mcxt(
     test::checked(unsafe { a.call(err) })?;
     Ok(a.p1)
 }
+fn deconstruct_arr<T>(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: u32,
+    elem_oid: u32,
+    align: u8,
+    len: i64,
+    conv: fn(u64) -> T,
+    err: &mut SiftErrBuf,
+) -> CtResult<Vec<Option<T>>> {
+    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n2: elem_oid, n1: idx, n0: 3, i1: i64::from(align), i0: len);
+    test::checked(unsafe { a.call(err) })?;
+    let n = a.i2.max(0) as usize;
+    let mut out = Vec::with_capacity(n);
+    unsafe {
+        let (dp, np) = (a.p1.cast::<u64>(), a.p2.cast::<bool>());
+        for i in 0..n {
+            out.push(if *np.add(i) {
+                None
+            } else {
+                Some(conv(*dp.add(i)))
+            });
+        }
+    }
+    Ok(out)
+}
 pub(crate) fn deconstruct_i32_arr(
     fcinfo: *mut sift_abi::HostCallInfo,
     idx: u32,
     err: &mut SiftErrBuf,
 ) -> CtResult<Vec<Option<i32>>> {
-    let mut a =
-        pg_leaf!(TestArgument; p0: fcinfo, n2: INT4OID, n1: idx, n0: 3, i1: i64::from(b'i'), i0: 4);
-    test::checked(unsafe { a.call(err) })?;
-    let n = a.i2.max(0) as usize;
-    let mut out = Vec::with_capacity(n);
-    unsafe {
-        let dp = a.p1.cast::<u64>();
-        let np = a.p2.cast::<bool>();
-        for i in 0..n {
-            out.push(if *np.add(i) {
-                None
-            } else {
-                Some(*dp.add(i) as i32)
-            });
-        }
-    }
-    Ok(out)
+    deconstruct_arr(fcinfo, idx, INT4OID, b'i', 4, |d| d as i32, err)
 }
 pub(crate) fn deconstruct_i64_arr(
     fcinfo: *mut sift_abi::HostCallInfo,
     idx: u32,
     err: &mut SiftErrBuf,
 ) -> CtResult<Vec<Option<i64>>> {
-    let mut a =
-        pg_leaf!(TestArgument; p0: fcinfo, n2: INT8OID, n1: idx, n0: 3, i1: i64::from(b'd'), i0: 8);
-    test::checked(unsafe { a.call(err) })?;
-    let n = a.i2.max(0) as usize;
-    let mut out = Vec::with_capacity(n);
-    unsafe {
-        let dp = a.p1.cast::<u64>();
-        let np = a.p2.cast::<bool>();
-        for i in 0..n {
-            out.push(if *np.add(i) {
-                None
-            } else {
-                Some(*dp.add(i) as i64)
-            });
-        }
-    }
-    Ok(out)
+    deconstruct_arr(fcinfo, idx, INT8OID, b'd', 8, |d| d as i64, err)
 }
 #[inline]
 pub(crate) fn sift_mix64(mut x: u64) -> u64 {
@@ -244,9 +246,7 @@ pub(crate) fn sift_mix64(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 pub(crate) fn pg_f1_check_int(err: *mut SiftErrBuf) -> CtResult<()> {
-    let mut a = StoreInterrupts::default();
-    let st = unsafe { a.call(err) };
-    if st.is_ok() { Ok(()) } else { Err(st) }
+    checked(unsafe { externs::sift_r3_host_check_interrupts(err) })
 }
 pub unsafe extern "C" fn sift_rs_core_test_dispatch(
     id: u32,

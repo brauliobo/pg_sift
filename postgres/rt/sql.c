@@ -309,16 +309,11 @@ CRT_BEGIN(SiftStatus sift_crt_pg_may_inspect(uint64 u0, uint64 u1, uint64 *out_r
 	bool m = false;
 	*out_ret = has_privs_of_role((Oid) u0, ROLE_PG_MONITOR) || (OidIsValid((Oid) u1) && pg_class_aclcheck_ext((Oid) u1, (Oid) u0, ACL_SELECT | ACL_MAINTAIN, &m) == ACLCHECK_OK && !m);
 CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_must_exist(uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = sift_rel_must_exist((Oid) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_acl_mask(uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err), *out_ret = pg_class_aclmask((Oid) u0, GetUserId(), (AclMode) u1, ACLMASK_ANY);)
-CRT_ACTION(SiftStatus sift_crt_pg_not_owner(uint64 u0, SiftErrBuf *err), aclcheck_error(ACLCHECK_NOT_OWNER, get_relkind_objtype(get_rel_relkind((Oid) u0)), get_rel_name((Oid) u0));)
-CRT_ACTION(SiftStatus sift_crt_pg_access_denied(uint64 u0, SiftErrBuf *err), aclcheck_error(ACLCHECK_NO_PRIV, get_relkind_objtype(get_rel_relkind((Oid) u0)), get_rel_name((Oid) u0));)
-CRT_ACTION(SiftStatus sift_crt_pg_lock_oid(uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err), *out_ret = (LockRelationOid((Oid) u0, (LOCKMODE) i1), (uint64) 1);)
 CRT_ACTION(SiftStatus sift_crt_pg_try_lock_oid(uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err), *out_ret = ConditionalLockRelationOid((Oid) u0, (LOCKMODE) i1);)
 CRT_ACTION(SiftStatus sift_crt_pg_prevent_write(const char *p0, SiftErrBuf *err), PreventCommandIfReadOnly(p0), PreventCommandDuringRecovery(p0);)
 CRT_ACTION(SiftStatus sift_crt_pg_superuser(uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = superuser_arg((Oid) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_is_owner(uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err), *out_ret = object_ownercheck(RelationRelationId, (Oid) u1, (Oid) u0);)
-CRT_ACTION(SiftStatus sift_crt_pg_acl_check(uint64 u0, uint64 u1, uint64 u2, uint64 *out_ret, SiftErrBuf *err), *out_ret = (pg_class_aclcheck((Oid) u1, (Oid) u0, (AclMode) u2) == ACLCHECK_OK);)
 CRT_BEGIN(SiftStatus sift_crt_pg_inspect_target(uint64 u0, void **out_p0, void **out_p1, uint64 *out_u0, uint64 *out_u1, uint64 *out_ret, SiftErrBuf *err))
 	*out_u0 = u0; {
 		HeapTuple tup = SearchSysCache1(RELOID, ObjectIdGetDatum((Oid) *out_u0));
@@ -602,7 +597,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_parallel_attach(ParallelContext *pcxt, const ch
 	WaitForParallelWorkersToAttach(pcxt);
 CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_parallel_destroy(ParallelContext *p0, SiftErrBuf *err), DestroyParallelContext(p0);)
-CRT_ACTION(SiftStatus sift_crt_pg_pop_snapshot(uint64 *out_ret, SiftErrBuf *err), *out_ret = ((PopActiveSnapshot(), (uint64) 0));)
 CRT_ACTION(SiftStatus sift_crt_pg_exit_parallel(uint64 *out_ret, SiftErrBuf *err), *out_ret = ((ExitParallelMode(), (uint64) 0));)
 CRT_ACTION(SiftStatus sift_crt_pg_enter_parallel(uint64 *out_ret, SiftErrBuf *err), *out_ret = ((EnterParallelMode(), (uint64) 0));)
 CRT_BEGIN(SiftStatus sift_crt_pg_worker_activity(shm_toc *toc, SiftErrBuf *err))
@@ -610,7 +604,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_worker_activity(shm_toc *toc, SiftErrBuf *err))
 	pgstat_report_activity(STATE_RUNNING, debug_query_string);
 CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_worker_snapshot(uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = ((uint64) (uintptr_t) (u0 ? RegisterSnapshot(GetTransactionSnapshot()) : SnapshotAny));)
-CRT_ACTION(SiftStatus sift_crt_pg_push_snapshot(uint64 *out_ret, SiftErrBuf *err), *out_ret = ((!ActiveSnapshotSet() ? (PushActiveSnapshot(GetTransactionSnapshot()), (uint64) 1) : 0));)
 CRT_ACTION(SiftStatus sift_crt_pg_serialize_snapshot(Snapshot p0, void *p1, uint64 *out_ret, SiftErrBuf *err), *out_ret = ((SerializeSnapshot(p0, (char *) p1), (uint64) 0));)
 CRT_READ(SiftStatus sift_crt_pg_snapshot_space(Snapshot p0, uint64 *out_ret, SiftErrBuf *err)) *out_ret = (EstimateSnapshotSpace(p0));
 	return SIFT_STATUS_OK; }

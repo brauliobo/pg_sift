@@ -23,55 +23,21 @@ use core::sync::atomic::AtomicU64;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
-#[inline]
-pub unsafe fn sift_r3_host_snap_is_mvcc(snap: *mut HostSnap) -> bool {
-    unsafe { pg::sift_crt_pg_mvcc(snap.cast()) != 0 }
+super::host_fns! { unsafe
+    pub fn sift_r3_host_snap_is_mvcc(snap: *mut HostSnap) -> bool => pg::sift_crt_pg_mvcc(snap.cast()) != 0;
+    pub fn sift_r3_host_has_own_xid() -> bool => super::pg_syms::GetTopFullTransactionIdIfAny() != 0;
+    pub(crate) fn sift_r3_host_xid_mvcc_status(xid: u32, snap: *mut HostSnap, has_own_xid: bool) -> i32 => crate::crt::host::leaf::q_rt::xid_mvcc_stat(snap.cast(), i64::from(xid) | (i64::from(has_own_xid) << 32)) as i32;
+    pub(crate) fn sift_r3_host_mc_submit(arena: *const CCombArena, queue: *mut u8, adapter: *mut CMcAdapter, req: *mut CCombHdr, used: usize, err: &mut SiftErrBuf) -> SiftStatus => crate::crt::host::leaf::op_rt::mc_submit(arena.cast_mut().cast(), queue, adapter.cast(), req.cast(), used as u64, err);
+    pub(crate) fn sift_crt_mc_extract_deltas(batch: *const *mut CCombHdr, n: u32, out: *mut *const CManifestEntryDelta) => { sift_rs_r3_mc_extract_deltas(batch, n, out); };
+    pub(crate) fn sift_crt_mc_finish_batch(batch: *const *mut CCombHdr, n: u32, version: u64) => { sift_rs_r3_mc_finish_batch(batch, n, version); };
+    pub(crate) fn sift_r3_host_part_stripes(out: *mut *mut u8, err: &mut SiftErrBuf) -> SiftStatus => super::return_value(out, |r| crate::crt::host::leaf::op_rt::part_stripes(r, err));
+    pub(crate) fn sift_r3_host_part_append_slots(out: &mut *mut CAppendSlot, err: &mut SiftErrBuf) -> SiftStatus => super::return_value(out, |r| crate::crt::host::leaf::op_rt::part_appends(r, err));
+    pub(crate) fn sift_r3_host_lwlock_acquire(lock: *mut u8, mode: i32, err: &mut SiftErrBuf) -> SiftStatus => pg::sift_crt_pg_lwlock_acquire(lock.cast(), i64::from(mode), err);
+    pub(crate) fn sift_r3_host_lwlock_cond_acquire(lock: *mut u8, mode: i32) -> bool => crate::crt::host::leaf::q_rt::lwlock_cond(lock, i64::from(mode)) != 0;
+    pub(crate) fn sift_r3_host_lwlock_release(lock: *mut u8) => { sift_shm_host_lwlock_rel(lock.cast()); };
 }
-#[inline]
-pub unsafe fn sift_r3_host_has_own_xid() -> bool {
-    unsafe { super::pg_syms::GetTopFullTransactionIdIfAny() != 0 }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_xid_mvcc_status(
-    xid: u32,
-    snap: *mut HostSnap,
-    has_own_xid: bool,
-) -> i32 {
-    let packed = i64::from(xid) | (i64::from(has_own_xid) << 32);
-    unsafe { crate::crt::host::leaf::q_rt::xid_mvcc_stat(snap.cast(), packed) as i32 }
-}
-#[inline]
-pub(crate) fn sift_r3_host_xid_foreign_status(xid: u32) -> i32 {
-    crate::crt::host::leaf::q_rt::xid_foreign_stat(i64::from(xid)) as i32
-}
-pub(crate) unsafe fn sift_r3_host_mc_submit(
-    arena: *const CCombArena,
-    queue: *mut u8,
-    adapter: *mut CMcAdapter,
-    req: *mut CCombHdr,
-    used: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::crt::host::leaf::op_rt::mc_submit(
-            arena.cast_mut().cast(),
-            queue,
-            adapter.cast(),
-            req.cast(),
-            used as u64,
-            err,
-        )
-    }
-}
-pub(crate) unsafe fn sift_crt_mc_extract_deltas(
-    batch: *const *mut CCombHdr,
-    n: u32,
-    out: *mut *const CManifestEntryDelta,
-) {
-    unsafe { sift_rs_r3_mc_extract_deltas(batch, n, out) };
-}
-pub(crate) unsafe fn sift_crt_mc_finish_batch(batch: *const *mut CCombHdr, n: u32, version: u64) {
-    unsafe { sift_rs_r3_mc_finish_batch(batch, n, version) };
+super::host_fns! {
+    pub(crate) fn sift_r3_host_xid_foreign_status(xid: u32) -> i32 => crate::crt::host::leaf::q_rt::xid_foreign_stat(i64::from(xid)) as i32;
 }
 #[repr(C)]
 struct CMcLayout {
@@ -120,41 +86,7 @@ pub unsafe extern "C" fn sift_mc_commit(
         })
     }
 }
-pub(crate) unsafe fn sift_r3_host_part_stripes(
-    out: *mut *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        super::return_value(out, |result| {
-            crate::crt::host::leaf::op_rt::part_stripes(result, err)
-        })
-    }
-}
-pub(crate) unsafe fn sift_r3_host_part_append_slots(
-    out: &mut *mut CAppendSlot,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        super::return_value(out, |result| {
-            crate::crt::host::leaf::op_rt::part_appends(result, err)
-        })
-    }
-}
-pub(crate) unsafe fn sift_r3_host_lwlock_acquire(
-    lock: *mut u8,
-    mode: i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_lwlock_acquire(lock.cast(), i64::from(mode), err) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_lwlock_cond_acquire(lock: *mut u8, mode: i32) -> bool {
-    unsafe { crate::crt::host::leaf::q_rt::lwlock_cond(lock, i64::from(mode)) != 0 }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_host_lwlock_release(lock: *mut u8) {
-    unsafe { sift_shm_host_lwlock_rel(lock.cast()) };
-}
+
 pub(crate) unsafe fn sift_r3_host_part_lock_acquire(
     rel: *mut HostRel,
     part_id: u32,

@@ -367,7 +367,7 @@ pub(crate) unsafe fn sift_crt_require_owner(
 unsafe fn require_rel_acl(
     oid: u32,
     check: impl FnOnce(u64, &mut u64) -> SiftStatus,
-    denied: unsafe extern "C" fn(u64, *mut SiftErrBuf) -> SiftStatus,
+    denied: unsafe fn(u64, *mut SiftErrBuf) -> SiftStatus,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

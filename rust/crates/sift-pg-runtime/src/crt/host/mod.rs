@@ -10,7 +10,7 @@ pub(crate) mod leaf;
 pub mod memory_transactions;
 pub mod misc;
 pub mod par;
-mod pg;
+pub(crate) mod pg;
 mod pg_direct;
 pub mod pg_syms;
 pub(crate) mod prog_sql;
@@ -50,6 +50,15 @@ pub(crate) use crate::pg::externs::{
     sift_shm_host_spin_unlock,
 };
 pub(crate) const ERRCODE_INVALID_PARAM: u32 = crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE;
+macro_rules! host_fns {
+    ($($vis:vis fn $name:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)? => $body:expr;)*) => {
+        $(#[inline] $vis fn $name($($arg: $ty),*) $(-> $ret)? { $body })*
+    };
+    (unsafe $($vis:vis fn $name:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)? => $body:expr;)*) => {
+        $(#[inline] $vis unsafe fn $name($($arg: $ty),*) $(-> $ret)? { unsafe { $body } })*
+    };
+}
+pub(super) use host_fns;
 pub(crate) unsafe fn set_pg_err(
     err: *mut SiftErrBuf,
     sqlstate: u32,
@@ -212,7 +221,7 @@ pub(super) fn ret_val<T: LeafResult>(
     call(&mut value).into_result()?;
     Ok(T::from_word(value))
 }
-unsafe fn return_value<T: LeafResult>(
+pub(crate) unsafe fn return_value<T: LeafResult>(
     out: *mut T,
     call: impl FnOnce(&mut u64) -> SiftStatus,
 ) -> SiftStatus {
@@ -242,7 +251,9 @@ pub(crate) unsafe fn write_out_result<T>(out: *mut T, r: Result<T, SiftStatus>) 
         Err(st) => st,
     }
 }
-fn outputs<T: Default>(call: impl FnOnce(&mut T) -> SiftStatus) -> Result<T, SiftStatus> {
+pub(crate) fn outputs<T: Default>(
+    call: impl FnOnce(&mut T) -> SiftStatus,
+) -> Result<T, SiftStatus> {
     let mut result = T::default();
     match call(&mut result) {
         SiftStatus::Ok => Ok(result),

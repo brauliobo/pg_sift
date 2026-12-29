@@ -27,7 +27,6 @@ use crate::crt::worker::{
     sift_worker_queue_enter, sift_worker_queue_tier, sift_worker_should_yield,
 };
 use crate::maint::pg;
-use crate::maint::pg::Request;
 use crate::shm::maint::db::{
     sift_maint_db_connected, sift_maint_db_mark_tail_deferred, sift_maint_db_promote_tail_deferred,
     sift_maint_due_soon, sift_maint_next_nap_ms, sift_maint_take_rescan,
@@ -118,12 +117,7 @@ pub extern "C" fn sift_maint_stage(phase: u32, done: u64, total: u64) {
     step_progress(phase);
     let is_deriv = RT.with(|r| r.borrow().step_claim.kind == SIFT_MK_DERIVED_REFRESH);
     if done > 0 && is_deriv {
-        pg_call(|| {
-            let mut a = pg::TestPhaseWait {
-                value1: u64::from(phase == SIFT_PHASE_SCOPE_REFRESH as u32),
-            };
-            a.execute()
-        });
+        pg_call(|| pg::test_phase_wait(phase == SIFT_PHASE_SCOPE_REFRESH as u32));
     }
 }
 pub fn sift_maint_set_phase(phase: u32) {
@@ -171,12 +165,7 @@ pub extern "C" fn sift_maint_step_end() {
     let mut peak: c_int = 0;
     let was = sift_rs_maint_acct_end(&mut peak);
     if was && maintenance_reads::am_auto_vacuum_worker_process() != 0 {
-        pg_call(|| {
-            let mut a = pg::Elog25 {
-                number1: i64::from(peak),
-            };
-            a.execute()
-        });
+        pg_call(|| pg::elog_2_5(i64::from(peak)));
     }
     sift_maint_step_lock_reset();
     sift_pacer_reset_options();
@@ -490,12 +479,11 @@ pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(
             ed,
         ) {
             pg_call(|| {
-                let mut fa = pg::MaintStepFailed {
-                    arg0: ((&raw const claim).cast_mut()).cast(),
-                    arg1: (ed.cast_mut()).cast(),
-                    number1: 0,
-                };
-                fa.execute()
+                pg::maint_step_failed(
+                    (&raw const claim).cast_mut().cast(),
+                    ed.cast_mut().cast(),
+                    0,
+                )
             });
         }
         let _ = sift_maint_worker_rss_check(m, ptr::null_mut());
@@ -504,13 +492,7 @@ pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(
 fn nap_ms(ms: i64) -> bool {
     let mut timed_out = false;
     pg_call(|| {
-        let mut a = pg::WaitEvent {
-            number1: ms,
-            value0: 0,
-            ..Default::default()
-        };
-        a.execute()?;
-        timed_out = a.value1 != 0;
+        timed_out = pg::wait_event(ms, false)?;
         Ok(())
     });
     timed_out
@@ -531,12 +513,8 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
             return;
         }
         pg_call(|| {
-            let mut ea = pg::ShmRegisterBeforeExit { number1: 1 };
-            ea.execute()?;
-            let mut ca = pg::ShmExitAfterConnect {
-                value1: u64::from(db),
-            };
-            ca.execute()
+            pg::shm_register_before_exit(1)?;
+            pg::shm_exit_after_connect(db)
         });
         RT.with(|r| r.borrow_mut().worker_connected = true);
         sift_worker_queue_enter();
@@ -563,14 +541,7 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
             let mut yielded = false;
             let mut ran: c_int = 0;
             pg_call(|| {
-                let mut ra = pg::MaintRun {
-                    arg0: m.cast(),
-                    arg1: (&raw mut yielded).cast(),
-                    value1: u64::from(db),
-                    ..Default::default()
-                };
-                ra.execute()?;
-                ran = ra.number1 as i32;
+                ran = pg::maint_run(m.cast(), (&raw mut yielded).cast(), db)? as i32;
                 Ok(())
             });
             sift_pacer_queue_relation(0);
@@ -589,13 +560,7 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
                 rescan_only = false;
                 idle = 0;
             } else if sift_maint_take_rescan(m, db) {
-                pg_call(|| {
-                    let mut ra = pg::MaintStepFailed {
-                        number1: 1,
-                        ..Default::default()
-                    };
-                    ra.execute()
-                });
+                pg_call(|| pg::maint_step_failed(ptr::null_mut(), ptr::null_mut(), 1));
                 rescan_only = !worked;
                 idle = 0;
                 continue;
@@ -657,14 +622,17 @@ pub fn sift_maint_launcher_register() {
     RT.with(|r| r.borrow_mut().launcher_registered = true);
     sift_rs_sched_cfg_set_launcher(true);
     pg_call(|| {
-        let mut a = pg::DsmCodeId {
-            arg0: (c"sift_maint_sched_launcher_main".as_ptr().cast_mut()).cast(),
-            arg1: (c"sift maintenance launcher".as_ptr().cast_mut()).cast(),
-            arg2: (c"sift maintenance launcher".as_ptr().cast_mut()).cast(),
-            value0: 0,
-            ..Default::default()
+        let _ = unsafe {
+            pg::dsm_code_id(
+                c"sift_maint_sched_launcher_main".as_ptr(),
+                c"sift maintenance launcher".as_ptr(),
+                c"sift maintenance launcher".as_ptr(),
+                ptr::null(),
+                false,
+                0,
+            )?
         };
-        a.execute()
+        Ok(())
     });
 }
 fn spawn_startup_rescan(m: *mut sift_abi::HostMaintTable) {
@@ -683,10 +651,7 @@ fn spawn_startup_rescan(m: *mut sift_abi::HostMaintTable) {
 }
 pub extern "C" fn sift_rs_maint_sched_launcher_main() {
     unsafe {
-        pg_call(|| {
-            let mut a = pg::Pqsignal { number1: 1 };
-            a.execute()
-        });
+        pg_call(|| pg::pqsignal(1));
         let m = sift_maint_table();
         if m.is_null() {
             let _ = maintenance_reads::proc_exit(0);
@@ -696,10 +661,7 @@ pub extern "C" fn sift_rs_maint_sched_launcher_main() {
         let init_async = RT.with(|r| r.borrow().async_on);
         (*p[72].cast::<AtomicU32>()).store(u32::from(init_async), Ordering::Relaxed);
         (*p[5].cast::<AtomicU32>()).store((my_proc_num() + 1) as u32, Ordering::Relaxed);
-        pg_call(|| {
-            let mut ea = pg::ShmRegisterBeforeExit { number1: 2 };
-            ea.execute()
-        });
+        pg_call(|| pg::shm_register_before_exit(2));
         spawn_startup_rescan(m);
         let mut cleared_gen = 0u32;
         let host = server_host_ptr();

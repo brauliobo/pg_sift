@@ -4,7 +4,6 @@ use crate::crt::progress_ops::sift_progress_end;
 use crate::f1::dml::maint_orch::{sift_tbl_bulk_load_pending, sift_tbl_bulk_load_publish};
 use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::maint::pg;
-use crate::maint::pg::Request;
 use crate::maint::vacuum;
 use crate::maint::{EXCLUSIVE_LOCK, maintenance_reads, now_ts, pg_call, rel_id, sift_dir_free};
 use core::cell::Cell;
@@ -86,14 +85,7 @@ pub unsafe extern "C" fn sift_maint_options_written(index: *mut HostRel) {
 pub unsafe fn maint_lock_mode(index: *mut HostRel, wait: bool, mode: c_int) -> bool {
     let mut got = false;
     pg_call(|| {
-        let mut a = pg::LockPage {
-            arg0: (index).cast(),
-            number1: i64::from(mode),
-            value0: u64::from(wait),
-            ..Default::default()
-        };
-        a.execute()?;
-        got = a.value1 != 0;
+        got = unsafe { pg::lock_page(index, mode, wait)? };
         Ok(())
     });
     got
@@ -119,14 +111,10 @@ pub unsafe fn host_mops_is_index_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg::IsIndex {
-        arg0: (ops.cast_mut()).cast(),
-        arg1: (index).cast(),
-        ..Default::default()
-    };
-    let st = unsafe { a.call(err) };
+    let mut v = 0u64;
+    let st = unsafe { pg::sift_pg_maint_is_index(ops.cast_mut().cast(), index, &mut v, err) };
     if st.is_ok() {
-        unsafe { *out = a.value0 != 0 };
+        unsafe { *out = v != 0 };
     }
     st
 }
@@ -153,18 +141,16 @@ pub unsafe fn host_dir_snap_info_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut a = pg::DirRead {
-            arg0: (index).cast(),
-            ..Default::default()
-        };
-        let st = a.call(err);
+        let mut d = None;
+        let st = sift_pg_base::pg::pg_try_eb(err, || {
+            d = Some(pg::dir_read_raw(index));
+        });
         sift_pg_base::try_status!(st);
-        let snap = a.arg1;
-        let nsegs = a.number1 as i32;
-        let segs = a.arg2.cast::<CSiftSegEntry>();
-        let cap = a.number2 as i32;
-        let flags = a.value0 as u32;
-        let req_at = a.value1 as i64;
+        let Some(d) = d else {
+            return SiftStatus::ErrInvariant;
+        };
+        let (snap, nsegs, segs, cap, flags, req_at) =
+            (d.snap, d.nsegs, d.segs, d.cap, d.flags, d.req_at);
         let mut ti = [0u64; 6];
         let _ = maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast());
         let test_room = ti[0] as i64 as i32;
@@ -195,15 +181,12 @@ pub unsafe fn host_lock_try(
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg::LockPage {
-        arg0: (index).cast(),
-        number1: i64::from(mode),
-        value0: u64::from(wait),
-        ..Default::default()
+    let mut got = 0u64;
+    let st = unsafe {
+        pg::sift_pg_maint_lock_page(index, i64::from(mode), u64::from(wait), &mut got, err)
     };
-    let st = unsafe { a.call(err) };
     if st.is_ok() {
-        unsafe { *got_out = a.value1 != 0 };
+        unsafe { *got_out = got != 0 };
     }
     st
 }
@@ -216,11 +199,7 @@ pub unsafe fn host_wait_claim_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let start = now_ts();
-    let mut a = pg::Claim {
-        arg0: (index).cast(),
-        value0: generation,
-    };
-    let st = unsafe { a.call(err) };
+    let st = unsafe { guard::run_ffi(err, || pg::claim(index, generation)) };
     if st.is_ok() {
         host_note_wait_done(start);
     }
@@ -251,14 +230,11 @@ pub unsafe fn host_promote_next_try(
     res_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg::PromoteNext {
-        arg0: ops.cast_mut().cast(),
-        arg1: (index).cast(),
-        value0: u64::from(propagate),
-        ..Default::default()
+    let (mut v0, mut v1) = (u64::from(propagate), 0u64);
+    let st = unsafe {
+        pg::sift_pg_maint_promote_next(ops.cast_mut().cast(), index, &mut v0, &mut v1, err)
     };
-    let st = unsafe { a.call(err) };
-    unsafe { step_result(st, a.value0, a.value1, &mut *(res_out), busy_out) }
+    unsafe { step_result(st, v0, v1, &mut *(res_out), busy_out) }
 }
 #[derive(Debug)]
 pub struct HostMergeNextTryArgs {
@@ -283,16 +259,19 @@ pub unsafe fn host_merge_next_try(
         err,
     }: HostMergeNextTryArgs,
 ) -> SiftStatus {
-    let mut a = pg::MergeNext {
-        arg0: ops.cast_mut().cast(),
-        arg1: (index).cast(),
-        number2: i64::from(goal),
-        value0: u64::from(force),
-        value1: u64::from(propagate),
-        ..Default::default()
+    let (mut v0, mut v2) = (u64::from(force), 0u64);
+    let st = unsafe {
+        pg::sift_pg_maint_merge_next(
+            ops.cast_mut().cast(),
+            index,
+            i64::from(goal),
+            &mut v0,
+            u64::from(propagate),
+            &mut v2,
+            err,
+        )
     };
-    let st = unsafe { a.call(err) };
-    unsafe { step_result(st, a.value0, a.value2, &mut *(res_out), busy_out) }
+    unsafe { step_result(st, v0, v2, &mut *(res_out), busy_out) }
 }
 pub unsafe fn host_seal_try(
     ops: *const HostMaintOps,
@@ -301,20 +280,15 @@ pub unsafe fn host_seal_try(
     gen_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg::Seal {
-        arg0: ops.cast_mut().cast(),
-        arg1: (index).cast(),
-        value0: u64::from(force),
-    };
-    let st = unsafe { a.call(err) };
+    let mut v0 = u64::from(force);
+    let st = unsafe { pg::sift_pg_maint_seal(ops.cast_mut().cast(), index, &mut v0, err) };
     if st.is_ok() {
-        unsafe { *gen_out = a.value0 };
+        unsafe { *gen_out = v0 };
     }
     st
 }
 pub unsafe fn host_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = pg::CheckForInterrupts::default();
-    unsafe { a.call(err) }
+    unsafe { sift_pg_base::pg::externs::sift_r3_host_check_interrupts(err) }
 }
 pub unsafe fn host_progress_begin_try(
     index: *mut HostRel,
@@ -323,17 +297,14 @@ pub unsafe fn host_progress_begin_try(
     began_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg::ProgressBegin {
-        arg0: (index).cast(),
-        arg1: (phase.cast_mut()).cast(),
-        number1: i64::from(job),
-        ..Default::default()
-    };
-    let st = unsafe { a.call(err) };
-    if st.is_ok() && job >= 0 {
-        unsafe { *began_out = a.value0 != 0 };
+    unsafe {
+        sift_pg_base::pg::pg_try_eb(err, || {
+            if job >= 0 {
+                *began_out = crate::crt::progress_ops::sift_progress_begin(index, job);
+            }
+            crate::crt::progress_ops::sift_progress_phase(index, phase);
+        })
     }
-    st
 }
 pub fn host_progress_end(began: bool) {
     sift_progress_end(began);
@@ -401,15 +372,12 @@ pub unsafe fn host_rewrite_due_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut a = pg::RewriteDue {
-            arg0: ops.cast_mut().cast(),
-            arg1: (index).cast(),
-            ..Default::default()
-        };
-        let st = a.call(err);
+        let (mut why, mut all) = (ptr::null(), 0u64);
+        let st =
+            pg::sift_pg_maint_rewrite_due(ops.cast_mut().cast(), index, &mut why, &mut all, err);
         if st.is_ok() {
-            *why_out = a.arg2.cast();
-            *all_out = a.value0 != 0;
+            *why_out = why;
+            *all_out = all != 0;
         }
         st
     }
@@ -432,16 +400,9 @@ pub unsafe fn host_log_rewrite_try(
     start_us: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg::LogMaint {
-        arg0: (index).cast(),
-        arg1: (why.cast_mut()).cast(),
-        number1: start_us,
-        number2: -1,
-        value0: 1,
-        value1: u64::from(all),
-        value2: u64::MAX,
-    };
-    unsafe { a.call(err) }
+    unsafe {
+        pg::sift_pg_maint_log_maint(index, why, start_us, -1, 1, u64::from(all), u64::MAX, err)
+    }
 }
 pub unsafe fn host_worker_ok_try(
     index: *mut HostRel,
