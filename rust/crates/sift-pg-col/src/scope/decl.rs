@@ -20,8 +20,7 @@ use sift_pg_base::host_result;
 use std::collections::HashSet;
 const BTREE_MEMO_N: u32 = 8;
 pub use crate::abi::consts::SIFT_COL_MAX_COLS;
-use crate::abi::consts::SIFT_JOURNAL_DEFER;
-use crate::abi::consts::SIFT_JOURNAL_PLAIN;
+use crate::abi::consts::{SIFT_JOURNAL_DEFER, SIFT_JOURNAL_PLAIN};
 /// C-ABI mirror of `SiftScopeLeg` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

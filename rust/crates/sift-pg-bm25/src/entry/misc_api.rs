@@ -25,15 +25,9 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::SIFT_FIELDS_BYTES;
 use sift_pg_base::guard::opt_slice;
 const ESTIMATE_MEMO_MAX_KEY: usize = 8192;
-use sift_pg_base::abi::consts::SQ_AND;
-use sift_pg_base::abi::consts::SQ_FUZZY;
-use sift_pg_base::abi::consts::SQ_NOT;
-use sift_pg_base::abi::consts::SQ_OR;
-use sift_pg_base::abi::consts::SQ_PHRASE;
-use sift_pg_base::abi::consts::SQ_PREFIX;
-use sift_pg_base::abi::consts::SQ_REGEX;
-use sift_pg_base::abi::consts::SQ_TERM;
-use sift_pg_base::abi::consts::SQ_WILDCARD;
+use sift_pg_base::abi::consts::{
+    SQ_AND, SQ_FUZZY, SQ_NOT, SQ_OR, SQ_PHRASE, SQ_PREFIX, SQ_REGEX, SQ_TERM, SQ_WILDCARD,
+};
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct EstimateKeyHead {
@@ -76,9 +70,8 @@ unsafe fn pg_index_key_info(
     a.context = index.cast();
     a.name = attnames_out.cast();
     let st = unsafe { a.call(&mut eb) };
-    {
-        check_r3(st, &eb)
-    };
+
+    check_r3(st, &eb);
     *opts_out = a.callback.cast();
     *explicit_fields_out = a.release.cast();
     *relname_out = a.reset.cast();
@@ -166,30 +159,28 @@ pub unsafe fn sift_estimate_cached(
             return;
         }
         let mut raw = ptr::null_mut();
-        {
-            checked_call(|eb| {
-                pg_alloc(
-                    pg_mcxt_current(),
-                    n * size_of::<CSiftQuerySrc>(),
-                    false,
-                    false,
-                    &mut raw,
-                    eb,
-                )
-            })
-        };
+
+        checked_call(|eb| {
+            pg_alloc(
+                pg_mcxt_current(),
+                n * size_of::<CSiftQuerySrc>(),
+                false,
+                false,
+                &mut raw,
+                eb,
+            )
+        });
         let ptr_s = raw.cast::<CSiftQuerySrc>();
-        {
-            for i in 0..n {
-                *ptr_s.add(i) = CSiftQuerySrc {
-                    texts: queries.add(i),
-                    ntexts: 1,
-                    any: false,
-                };
-            }
-            sift_estimate_cached_src(index, ptr_s, nqueries, est);
-            pg_pfree(raw);
+
+        for i in 0..n {
+            *ptr_s.add(i) = CSiftQuerySrc {
+                texts: queries.add(i),
+                ntexts: 1,
+                any: false,
+            };
         }
+        sift_estimate_cached_src(index, ptr_s, nqueries, est);
+        pg_pfree(raw);
     }
 }
 pub unsafe fn sift_estimate_cached_src(
@@ -225,9 +216,8 @@ pub unsafe fn sift_estimate_cached_src(
             };
             if st == SiftStatus::Ok {
                 key_copy = raw.cast::<u8>();
-                {
-                    ptr::copy_nonoverlapping(k.as_ptr(), key_copy, key_len)
-                };
+
+                ptr::copy_nonoverlapping(k.as_ptr(), key_copy, key_len);
             }
             drop(k);
         }

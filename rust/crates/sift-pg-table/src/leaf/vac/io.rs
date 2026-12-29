@@ -444,9 +444,8 @@ pub unsafe fn vac_io_try(
                         let mut pio = sift_pg_base::req!(CSiftF2PgIo; p0: sc.rel.cast());
                         let _ = d2_op(11, &mut pio);
                         let is_av = (pio.u0 & 4) != 0;
-                        {
-                            crate::leaf::cd_fold::cd_phase_visit(2)
-                        };
+
+                        crate::leaf::cd_fold::cd_phase_visit(2);
                         ng = unsafe {
                             sift_rs_col_delta_fold_gens(
                                 sc.rel,

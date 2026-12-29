@@ -54,16 +54,16 @@ pub unsafe extern "C" fn sift_shred_dec_parse(
         let base = bytes.as_ptr() as usize;
         let ip_off = parsed.int_digits.as_ptr() as usize - base;
         let fp_off = parsed.frac_digits.as_ptr() as usize - base;
-        {
-            *d = SiftShredDec {
-                neg: parsed.neg,
-                ip: s.add(ip_off),
-                nint: parsed.int_digits.len() as i32,
-                fp: s.add(fp_off),
-                nfrac: parsed.frac_digits.len() as i32,
-                ex: parsed.exp,
-            };
-        }
+
+        *d = SiftShredDec {
+            neg: parsed.neg,
+            ip: s.add(ip_off),
+            nint: parsed.int_digits.len() as i32,
+            fp: s.add(fp_off),
+            nfrac: parsed.frac_digits.len() as i32,
+            ex: parsed.exp,
+        };
+
         true
     }
 }

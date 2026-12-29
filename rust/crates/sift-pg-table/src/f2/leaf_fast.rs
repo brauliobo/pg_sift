@@ -79,8 +79,7 @@ unsafe extern "C" {
     fn SetCurrentStatementStartTimestamp();
     fn GlobalVisCheckRemovableXid(rel: *mut sift_abi::HostRel, xid: u32) -> bool;
 }
-use sift_pg_base::pg::externs::GetCurrentTimestamp;
-use sift_pg_base::pg::externs::RecoveryInProgress;
+use sift_pg_base::pg::externs::{GetCurrentTimestamp, RecoveryInProgress};
 #[inline]
 fn f1_guc_val(idx: usize, kind: i64) -> u64 {
     unsafe {

@@ -28,11 +28,10 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
-use sift_pg_base::abi::consts_shared::SIFT_F2_GATE_SCAN_VIEW;
-use sift_pg_base::abi::consts_shared::SIFT_KEY_PLAN_RANGES;
-use sift_pg_base::abi::consts_shared::SIFT_SKIP_PRUNE;
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_base::abi::consts_shared::{
+    SIFT_F2_GATE_SCAN_VIEW, SIFT_KEY_PLAN_RANGES, SIFT_SKIP_PRUNE,
+};
+use sift_pg_base::abi::sift_types::{CSiftPartDesc, SiftGranuleDict as CSiftGranuleDict};
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftTblF2Parallel {

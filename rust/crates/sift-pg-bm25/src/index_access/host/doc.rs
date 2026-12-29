@@ -423,9 +423,8 @@ pub(crate) unsafe fn bm25a_unique_dir_read_try(
         ..Default::default()
     };
     let a = unsafe { request.invoke() }?;
-    {
-        *dir_out = a.directory
-    };
+
+    *dir_out = a.directory;
     Ok(())
 }
 pub(crate) unsafe fn bm25a_unique_dir_entry(

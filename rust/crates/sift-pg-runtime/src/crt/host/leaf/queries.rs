@@ -10,13 +10,11 @@ use crate::crt::host::cb_sql::{comb_lead_exit_cb, lease_fill_exit_cb, shm_budget
 use crate::crt::host::leaf::queries;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    LWLockConditionalAcquire, LWLockInitialize, MemoryContextDelete, MyProcNumber,
-    before_shmem_exit, dsa_detach, dsa_get_total_size, hash_bytes, shm_layouts, sift_dsm_try,
-    sift_pg_tranche_new, sift_pg_tranche_register,
+    LWLockInitialize, MemoryContextDelete, MyProcNumber, before_shmem_exit, dsa_detach,
+    dsa_get_total_size, shm_layouts, sift_dsm_try, sift_pg_tranche_new, sift_pg_tranche_register,
 };
 use crate::crt::host::shm_budget;
 use crate::crt::host::{sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
-use crate::crt::ops_inspect;
 #[cfg(feature = "testing")]
 use crate::crt::vis_dsm;
 use crate::csys::dsmreg_entry::sift_dsm_try_warm;
@@ -29,10 +27,8 @@ use crate::shm::retired::CRetiredPoolsView;
 use crate::shm::tid::{CShmTidLease, CTidDynShardView, CTidIdxView, CTidTableView};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
-use core::mem;
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+use core::{mem, ptr, slice};
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::pg::externs;
 #[inline]
@@ -320,24 +316,6 @@ unsafe extern "C" fn dhash_exit_cb(_code: c_int, arg: usize) {
 }
 unsafe extern "C" fn dyn_exit_cb(_code: c_int, _arg: usize) {
     tid_dyn_on_exit();
-}
-pub(crate) unsafe fn shm_loc_hash(p0: *const u8) -> u64 {
-    unsafe { u64::from(hash_bytes(p0.cast(), 12)) }
-}
-pub(crate) unsafe fn shm_xact_track(p0: *const u8) -> u64 {
-    unsafe {
-        ops_inspect::sift_xact_track_file(p0.cast());
-        0
-    }
-}
-pub(crate) unsafe fn shm_lwlock_try(p0: *const u8) -> u64 {
-    unsafe { u64::from(LWLockConditionalAcquire(p0.cast_mut().cast(), 0)) }
-}
-pub(crate) unsafe fn shm_dsa_detach(p0: *const u8) -> u64 {
-    unsafe {
-        dsa_detach(p0.cast_mut().cast());
-        0
-    }
 }
 pub(crate) fn shm_tid_reg() -> *mut u8 {
     unsafe {

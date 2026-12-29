@@ -391,10 +391,6 @@ static bool apply_reads(SiftMetaPageData *m, void *arg) {
 SiftStatus sift_crt_pg_resize_huge(MemoryContext p0, void *p1, uint64 u0, uint64 *out_ret, SiftErrBuf *err) {
 	CRT_TRY *out_ret = (uint64) (uintptr_t) ((sift_pg_resize_huge(p0, p1, u0))); CRT_FINISH
 }
-SiftStatus sift_crt_pg_resize(void *p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err)
-{
-	CRT_TRY *out_ret = (uint64) (uintptr_t) (repalloc(p0, u0)); CRT_FINISH
-}
 CRT_ACTION(SiftStatus sift_crt_pg_create_generation(MemoryContext p0, const char *p1, uint64 *out_ret,
 													SiftErrBuf *err),
 		   *out_ret = (uint64) (uintptr_t) (GenerationContextCreate(p0, p1, SIFT_MEM_INIT_BLOCK, SIFT_MEM_GEN_BLOCK,
@@ -682,7 +678,6 @@ SiftStatus sift_crt_pg_lock_extension(Relation p0, SiftErrBuf *err) {
 }
 CRT_ACTION(SiftStatus sift_crt_pg_arrive_wait(SiftParBarrier *p0, uint64 u0, SiftErrBuf *err), (void) BarrierArriveAndWait(&p0->barrier, (uint32) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_sleep_joined(SiftParBarrier *p0, uint64 u0, SiftErrBuf *err), ConditionVariableSleep(&p0->joined_cv, (uint32) u0);)
-CRT_ACTION(SiftStatus sift_crt_pg_wait_workers(ParallelContext *p0, SiftErrBuf *err), WaitForParallelWorkersToFinish(p0);)
 CRT_ACTION(SiftStatus sift_crt_pg_rethrow(ErrorData *p0, SiftErrBuf *err), sift_error_rethrow(p0);)
 CRT_BEGIN(SiftStatus sift_crt_pg_lock_partition(Relation p0, uint64 u0, uint64 u1, int64 i1, int64 i2, uint64 *out_ret, SiftErrBuf *err))
 	LOCKTAG tag = sift_part_lock_tag(p0->rd_lockInfo.lockRelId, (uint32) u0, (SiftPartLockKind) i1);

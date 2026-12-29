@@ -301,7 +301,7 @@ pub unsafe extern "C" fn sift_hybrid_begin(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_end(run: *mut CSiftHybridRun) {
-    unsafe { crate::crt::host::leaf::q::mcxt_delete((*run).mcxt) };
+    unsafe { super::pg_syms::MemoryContextDelete((*run).mcxt) };
 }
 pub unsafe extern "C" fn sift_hybrid_set_limit(run: *mut CSiftHybridRun, limit: i64) {
     unsafe { (*run).limit = limit };

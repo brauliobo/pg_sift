@@ -42,204 +42,197 @@ pub unsafe fn tbl_rowlock_acquire_impl(
     mode: c_int,
 ) -> Result<CSiftRowLockResult, sift_host::SiftError> {
     unsafe {
-        {
-            let loc = sift_r3_t1_rel_loc(rel);
-            let k = key_of(loc, tid);
-            let si = sift_r3_t1_stripe_of(&k);
-            sift_xact_touch();
-            let rows = tier1_ready();
-            let _ = GetCurrentTransactionId();
-            let mut o = CSiftHoldOutside {
-                ask: CSiftXidAsk {
-                    rel,
-                    n: 0,
-                    nq: 0,
-                    rounds: 0,
-                    xid: [0; 32],
-                    state: [0; 32],
-                    q: [0; 32],
-                    gone_q: 0,
-                    gone_fxid: 0,
-                    gone: false,
-                },
-                seen: CSiftMxMembers {
-                    mx: 0,
-                    members: ptr::null_mut(),
-                    running: ptr::null_mut(),
-                    n: 0,
-                },
-                grown: 0,
-                grown_from: 0,
-                grown_first: 0,
-                read: 0,
-                grow: false,
-                answer: false,
-                base: 0,
-                first: 0,
-                first_mode: 0,
-                grow_lock: ptr::null_mut(),
-            };
-            let mut outside = crate::lock::tier1_settle::Outside::new(&raw mut o.ask);
-            let mut spins = 0u32;
-            struct CleanupGuard<'a> {
-                o: &'a mut CSiftHoldOutside,
-                outside: &'a mut Outside,
-            }
-            impl Drop for CleanupGuard<'_> {
-                fn drop(&mut self) {
-                    sift_rowlock_chunks_release();
-                    unsafe {
-                        sift_hold_done(&mut *self.o);
-                        sift_mx_free(&mut self.outside.seen);
-                    }
+        let loc = sift_r3_t1_rel_loc(rel);
+        let k = key_of(loc, tid);
+        let si = sift_r3_t1_stripe_of(&k);
+        sift_xact_touch();
+        let rows = tier1_ready();
+        let _ = GetCurrentTransactionId();
+        let mut o = CSiftHoldOutside {
+            ask: CSiftXidAsk {
+                rel,
+                n: 0,
+                nq: 0,
+                rounds: 0,
+                xid: [0; 32],
+                state: [0; 32],
+                q: [0; 32],
+                gone_q: 0,
+                gone_fxid: 0,
+                gone: false,
+            },
+            seen: CSiftMxMembers {
+                mx: 0,
+                members: ptr::null_mut(),
+                running: ptr::null_mut(),
+                n: 0,
+            },
+            grown: 0,
+            grown_from: 0,
+            grown_first: 0,
+            read: 0,
+            grow: false,
+            answer: false,
+            base: 0,
+            first: 0,
+            first_mode: 0,
+            grow_lock: ptr::null_mut(),
+        };
+        let mut outside = crate::lock::tier1_settle::Outside::new(&raw mut o.ask);
+        let mut spins = 0u32;
+        struct CleanupGuard<'a> {
+            o: &'a mut CSiftHoldOutside,
+            outside: &'a mut Outside,
+        }
+        impl Drop for CleanupGuard<'_> {
+            fn drop(&mut self) {
+                sift_rowlock_chunks_release();
+                unsafe {
+                    sift_hold_done(&mut *self.o);
+                    sift_mx_free(&mut self.outside.seen);
                 }
             }
-            let final_r: CSiftRowLockResult;
-            {
-                let guard = CleanupGuard {
-                    o: &mut o,
-                    outside: &mut outside,
-                };
-                loop {
-                    let r = {
-                        sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
-                        let mut r = CSiftRowLockResult {
-                            result: TM_OK,
-                            prev_mode: mode,
-                            ..Default::default()
-                        };
-                        let mut tag = ptr::null_mut();
-                        let mut e = sift_rowlock_find_tagged(rows, si, &k, &mut tag);
-                        let mut bail = false;
-                        if !e.is_null()
-                            && (*e).overflow_mxid != 0
-                            && !sift_mx_has(&guard.o.seen, (*e).overflow_mxid)
-                        {
-                            guard.o.read = (*e).overflow_mxid;
+        }
+        let final_r: CSiftRowLockResult;
+        {
+            let guard = CleanupGuard {
+                o: &mut o,
+                outside: &mut outside,
+            };
+            loop {
+                let r = {
+                    sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
+                    let mut r = CSiftRowLockResult {
+                        result: TM_OK,
+                        prev_mode: mode,
+                        ..Default::default()
+                    };
+                    let mut tag = ptr::null_mut();
+                    let mut e = sift_rowlock_find_tagged(rows, si, &k, &mut tag);
+                    let mut bail = false;
+                    if !e.is_null()
+                        && (*e).overflow_mxid != 0
+                        && !sift_mx_has(&guard.o.seen, (*e).overflow_mxid)
+                    {
+                        guard.o.read = (*e).overflow_mxid;
+                        bail = true;
+                    }
+                    if !bail && !e.is_null() {
+                        if ((*e).flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 {
+                            let _ = sift_ask_gone(&mut guard.o.ask, (*e).updater_fxid);
+                        } else if updater_of(&*e) != 0 {
+                            let _ = sift_ask_running(&mut guard.o.ask, updater_of(&*e));
+                        }
+                        sift_hold_ask(e, mode, &mut guard.o.ask);
+                    }
+                    if !bail {
+                        guard.o.answer = sift_ask_must(&guard.o.ask);
+                        if guard.o.answer {
                             bail = true;
                         }
-                        if !bail && !e.is_null() {
-                            if ((*e).flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 {
-                                let _ = sift_ask_gone(&mut guard.o.ask, (*e).updater_fxid);
-                            } else if updater_of(&*e) != 0 {
-                                let _ = sift_ask_running(&mut guard.o.ask, updater_of(&*e));
-                            }
-                            sift_hold_ask(e, mode, &mut guard.o.ask);
-                        }
-                        if !bail {
-                            guard.o.answer = sift_ask_must(&guard.o.ask);
-                            if guard.o.answer {
-                                bail = true;
-                            }
-                        }
-                        if !bail {
-                            if !e.is_null() {
-                                reap_prepared(&mut *e, &guard.o.seen, &mut guard.o.ask);
-                                if ((*e).flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0
-                                    && unheld(&*e)
-                                    && sift_ask_gone(&mut guard.o.ask, (*e).updater_fxid)
-                                {
-                                    sift_rowlock_remove_tagged(rows, si, e, tag);
-                                    e = ptr::null_mut();
-                                }
-                            }
-                            if !e.is_null() {
-                                let updater = updater_of(&*e);
-                                if ((*e).flags & (SIFT_ROWLOCK_UPDATE_CHAIN | SIFT_ROWLOCK_DELETED))
-                                    != 0
-                                {
-                                    r.xid = updater;
-                                    r.cid = (*e).updater_cid;
-                                    r.updated_tid = (*e).updated_tid;
-                                    if ((*e).flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 {
-                                        r.result = TM_UPDATED;
-                                    } else if TransactionIdIsCurrentTransactionId(updater) {
-                                        r.result = TM_SELF_MODIFIED;
-                                    } else if sift_ask_running(&mut guard.o.ask, updater) {
-                                        r.result = TM_BEING_MODIFIED;
-                                    } else {
-                                        r.result = if !sift_ask_committed(&guard.o.ask, updater) {
-                                            TM_OK
-                                        } else if ((*e).flags & SIFT_ROWLOCK_UPDATE_CHAIN) != 0 {
-                                            TM_UPDATED
-                                        } else {
-                                            TM_DELETED
-                                        };
-                                        resolve_updater(&mut *e, r.result != TM_OK);
-                                    }
-                                }
-                                if r.result == TM_OK {
-                                    r.xid = sift_hold_conflict(
-                                        e,
-                                        mode,
-                                        &guard.o.seen,
-                                        &mut guard.o.ask,
-                                    );
-                                    if r.xid != 0 {
-                                        r.result = TM_BEING_MODIFIED;
-                                    }
-                                }
-                            }
-                            if r.result == TM_OK && e.is_null() {
-                                guard.outside.ask = &raw mut guard.o.ask;
-                                e = slot_for_write(rows, si, &k, guard.outside, true);
-                            }
-                            r.stripe_full = r.result == TM_OK && e.is_null();
-                            if r.result == TM_OK && !e.is_null() {
-                                let my_xid = GetCurrentTransactionId();
-                                let mut om = -1;
-                                for i in 0..c_int::from((*e).nholders) {
-                                    if (*e).holders[i as usize].xid == my_xid {
-                                        om = sift_hold_mode(&*e, i);
-                                        break;
-                                    }
-                                }
-                                if om < 0
-                                    && (*e).overflow_mxid != 0
-                                    && sift_mx_has(&guard.o.seen, (*e).overflow_mxid)
-                                {
-                                    om = sift_mx_held_mode(&guard.o.seen);
-                                }
-                                r.prev_mode = om;
-                            }
-                            if r.result == TM_OK && !e.is_null() && sift_hold_add(e, mode, guard.o)
+                    }
+                    if !bail {
+                        if !e.is_null() {
+                            reap_prepared(&mut *e, &guard.o.seen, &mut guard.o.ask);
+                            if ((*e).flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0
+                                && unheld(&*e)
+                                && sift_ask_gone(&mut guard.o.ask, (*e).updater_fxid)
                             {
-                                r.added = if r.prev_mode >= 0 && GetCurrentSubTransactionId() == 1 {
-                                    false
-                                } else {
-                                    sift_touched_add(&k, part_id)
-                                };
-                                sift_esc_note_tier1_acquire(&loc, part_id, mode, r.added);
+                                sift_rowlock_remove_tagged(rows, si, e, tag);
+                                e = ptr::null_mut();
                             }
                         }
-                        stripe_unlock(rows, si);
-                        r
-                    };
-                    if guard.outside.wants_horizon
-                        || guard.outside.wants_chunk
-                        || guard.outside.wants_answers
-                        || guard.outside.wants_mx != 0
-                    {
-                        guard.outside.ask = &raw mut guard.o.ask;
-                        let res_p = provide_outside(rows, guard.outside);
-                        res_p?;
-                    } else {
-                        if !sift_hold_asks(guard.o) {
-                            final_r = r;
-                            break;
+                        if !e.is_null() {
+                            let updater = updater_of(&*e);
+                            if ((*e).flags & (SIFT_ROWLOCK_UPDATE_CHAIN | SIFT_ROWLOCK_DELETED))
+                                != 0
+                            {
+                                r.xid = updater;
+                                r.cid = (*e).updater_cid;
+                                r.updated_tid = (*e).updated_tid;
+                                if ((*e).flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 {
+                                    r.result = TM_UPDATED;
+                                } else if TransactionIdIsCurrentTransactionId(updater) {
+                                    r.result = TM_SELF_MODIFIED;
+                                } else if sift_ask_running(&mut guard.o.ask, updater) {
+                                    r.result = TM_BEING_MODIFIED;
+                                } else {
+                                    r.result = if !sift_ask_committed(&guard.o.ask, updater) {
+                                        TM_OK
+                                    } else if ((*e).flags & SIFT_ROWLOCK_UPDATE_CHAIN) != 0 {
+                                        TM_UPDATED
+                                    } else {
+                                        TM_DELETED
+                                    };
+                                    resolve_updater(&mut *e, r.result != TM_OK);
+                                }
+                            }
+                            if r.result == TM_OK {
+                                r.xid =
+                                    sift_hold_conflict(e, mode, &guard.o.seen, &mut guard.o.ask);
+                                if r.xid != 0 {
+                                    r.result = TM_BEING_MODIFIED;
+                                }
+                            }
                         }
-                        sift_r3_t1_hold_do_try(guard.o, mode, sift_r3_t1_grow_lock(rows, si))?;
+                        if r.result == TM_OK && e.is_null() {
+                            guard.outside.ask = &raw mut guard.o.ask;
+                            e = slot_for_write(rows, si, &k, guard.outside, true);
+                        }
+                        r.stripe_full = r.result == TM_OK && e.is_null();
+                        if r.result == TM_OK && !e.is_null() {
+                            let my_xid = GetCurrentTransactionId();
+                            let mut om = -1;
+                            for i in 0..c_int::from((*e).nholders) {
+                                if (*e).holders[i as usize].xid == my_xid {
+                                    om = sift_hold_mode(&*e, i);
+                                    break;
+                                }
+                            }
+                            if om < 0
+                                && (*e).overflow_mxid != 0
+                                && sift_mx_has(&guard.o.seen, (*e).overflow_mxid)
+                            {
+                                om = sift_mx_held_mode(&guard.o.seen);
+                            }
+                            r.prev_mode = om;
+                        }
+                        if r.result == TM_OK && !e.is_null() && sift_hold_add(e, mode, guard.o) {
+                            r.added = if r.prev_mode >= 0 && GetCurrentSubTransactionId() == 1 {
+                                false
+                            } else {
+                                sift_touched_add(&k, part_id)
+                            };
+                            sift_esc_note_tier1_acquire(&loc, part_id, mode, r.added);
+                        }
                     }
-                    if spins > 0 {
-                        sift_r3_t1_spin_backoff(&mut spins);
-                    } else {
-                        sift_pg_base::pg::check_interrupts()?;
-                        spins += 1;
+                    stripe_unlock(rows, si);
+                    r
+                };
+                if guard.outside.wants_horizon
+                    || guard.outside.wants_chunk
+                    || guard.outside.wants_answers
+                    || guard.outside.wants_mx != 0
+                {
+                    guard.outside.ask = &raw mut guard.o.ask;
+                    let res_p = provide_outside(rows, guard.outside);
+                    res_p?;
+                } else {
+                    if !sift_hold_asks(guard.o) {
+                        final_r = r;
+                        break;
                     }
+                    sift_r3_t1_hold_do_try(guard.o, mode, sift_r3_t1_grow_lock(rows, si))?;
+                }
+                if spins > 0 {
+                    sift_r3_t1_spin_backoff(&mut spins);
+                } else {
+                    sift_pg_base::pg::check_interrupts()?;
+                    spins += 1;
                 }
             }
-            Ok(final_r)
         }
+        Ok(final_r)
     }
 }
 pub unsafe fn sift_tbl_rowlock_lower(rel: *mut sift_abi::HostRel, tid: u64, prev_mode: c_int) {

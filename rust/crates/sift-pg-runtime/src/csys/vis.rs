@@ -48,19 +48,21 @@ pub use sift_pg_base::abi::engine::SiftVisNextFn;
 pub type SiftTidTestFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
 pub use crate::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 use crate::crt::host::pg_syms::sift_tbl_is_table;
-use crate::crt::vis_dsm::vis_host_fetch_end as sift_vis_host_fetch_end;
-use crate::crt::vis_dsm::vis_host_fetch_reset as sift_vis_host_fetch_reset;
-use crate::crt::vis_dsm::vis_host_own_cache as sift_vis_host_own_cache;
-use crate::crt::vis_dsm::vis_host_page_cache_enabled as sift_vis_host_page_cache_enabled;
-use crate::crt::vis_dsm::vis_host_release_buf as sift_vis_host_release_buf;
-use crate::crt::vis_dsm::vis_host_stream_end as sift_vis_host_stream_end;
-use crate::crt::vis_dsm::vis_host_test_pause as sift_vis_host_test_pause;
 use crate::crt::vis_dsm::{
     sift_vis_host_begin, sift_vis_host_buf_block_num, sift_vis_host_buf_contents,
     sift_vis_host_call_next, sift_vis_host_dir_check, sift_vis_host_fetch_tuple,
     sift_vis_host_heap_filter_page, sift_vis_host_nblocks, sift_vis_host_read_vm_buf,
     sift_vis_host_relid, sift_vis_host_stream_begin, sift_vis_host_stream_next_buf,
     sift_vis_host_table_filter_page, sift_vis_host_tid_test, sift_vis_host_vm_nblocks,
+};
+use crate::crt::vis_dsm::{
+    vis_host_fetch_end as sift_vis_host_fetch_end,
+    vis_host_fetch_reset as sift_vis_host_fetch_reset,
+    vis_host_own_cache as sift_vis_host_own_cache,
+    vis_host_page_cache_enabled as sift_vis_host_page_cache_enabled,
+    vis_host_release_buf as sift_vis_host_release_buf,
+    vis_host_stream_end as sift_vis_host_stream_end,
+    vis_host_test_pause as sift_vis_host_test_pause,
 };
 pub use sift_pg_base::abi::engine::CSiftVis;
 unsafe extern "C" fn drop_vis_page_cache(ptr: *mut c_void) {

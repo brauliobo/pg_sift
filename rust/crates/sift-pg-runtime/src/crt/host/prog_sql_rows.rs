@@ -133,7 +133,7 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
             *out_rejected = rejected;
             SiftStatus::Ok
         })();
-        crate::crt::host::leaf::q::prog_close_rel(rel.cast());
+        super::pg_syms::relation_close(rel.cast(), super::pg_syms::ACCESS_SHARE_LOCK);
         st
     }
 }

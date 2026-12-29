@@ -23,12 +23,10 @@ use crate::crt::host::pg_syms::{
 };
 #[cfg(feature = "testing")]
 use crate::crt::host::pg_syms::{ProcessUtility_hook, on_proc_exit};
-use crate::crt::progress;
-use crate::crt::progress_ops;
+use crate::crt::{progress, progress_ops};
 use crate::f1::ks::rel::sift_keystore_init;
 use core::ffi::{c_int, c_void};
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_abi::{HostParallelLeader, SiftErrBuf, SiftStatus};
 const SIFT_PAR_KEY_SHARED: u64 = 1;
 const SIFT_PAR_KEY_PARTS: u64 = 2;
@@ -673,13 +671,13 @@ pub(crate) fn init_end_dispatch() {
             plan_q,
         );
         macro_rules! swap_hook {
-            ($slot:expr, $field:ident, $entry:expr) => {{
+            ($slot:expr, $field:ident, $entry:expr) => {
                 let cur = $slot;
                 sift_r3_sift_hooks.$field = cur;
                 if cur.map(|f| f as usize) != sift_r3_before_hooks.$field.map(|f| f as usize) {
                     $slot = Some($entry);
                 }
-            }};
+            };
         }
         for (slot, before, saved, q) in [
             (

@@ -456,14 +456,13 @@ use crate::abi::consts::SIFT_ESC_PART_ALL;
 use crate::pg::externs::{
     sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
 };
-use crate::table::leaf::lock::fi_coarse_conflicts as sift_fi_host_coarse_conflicts;
-use crate::table::leaf::lock::fi_esc_buckets_default as sift_fi_host_esc_buckets_default;
-use crate::table::leaf::lock::fi_intent_conflicts as sift_fi_host_intent_conflicts;
-use crate::table::leaf::lock::fi_layout_buckets as sift_fi_host_layout_buckets;
-use crate::table::leaf::lock::fi_layout_size as sift_fi_host_layout_size;
-use crate::table::leaf::lock::fi_nprocs as sift_fi_host_nprocs;
-use crate::table::leaf::lock::fi_stripe_of as sift_fi_host_stripe_of;
-use crate::table::leaf::lock::fi_test_esc_buckets as sift_fi_host_test_esc_buckets;
-use crate::table::leaf::lock::fi_view as sift_fi_host_view;
-use crate::table::leaf::lock::fi_xid_in_progress as sift_fi_host_xid_in_progress;
-use crate::table::leaf::lock::fi_xid_is_current as sift_fi_host_xid_is_current;
+use crate::table::leaf::lock::{
+    fi_coarse_conflicts as sift_fi_host_coarse_conflicts,
+    fi_esc_buckets_default as sift_fi_host_esc_buckets_default,
+    fi_intent_conflicts as sift_fi_host_intent_conflicts,
+    fi_layout_buckets as sift_fi_host_layout_buckets, fi_layout_size as sift_fi_host_layout_size,
+    fi_nprocs as sift_fi_host_nprocs, fi_stripe_of as sift_fi_host_stripe_of,
+    fi_test_esc_buckets as sift_fi_host_test_esc_buckets, fi_view as sift_fi_host_view,
+    fi_xid_in_progress as sift_fi_host_xid_in_progress,
+    fi_xid_is_current as sift_fi_host_xid_is_current,
+};

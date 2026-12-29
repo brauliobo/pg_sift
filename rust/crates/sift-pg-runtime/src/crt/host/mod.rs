@@ -55,7 +55,7 @@ macro_rules! host_fns {
         $(#[inline] $vis fn $name($($arg: $ty),*) $(-> $ret)? { $body })*
     };
     (unsafe $($vis:vis fn $name:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)? => $body:expr;)*) => {
-        $(#[inline] $vis unsafe fn $name($($arg: $ty),*) $(-> $ret)? { unsafe { $body } })*
+        $(#[inline] $vis unsafe fn $name($($arg: $ty),*) $(-> $ret)? { #[allow(unused_unsafe)] unsafe { $body } })*
     };
 }
 pub(super) use host_fns;

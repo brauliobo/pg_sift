@@ -1,8 +1,6 @@
 use super::pg;
 use crate::abi::consts::SIFT_META_BM25_64BIT;
-use crate::crt::host::leaf::op;
-use crate::crt::host::leaf::op_io;
-use crate::crt::host::leaf::q;
+use crate::crt::host::leaf::{op, op_io, q};
 use crate::crt::verify::CExtent;
 use crate::crt::worker;
 use crate::crt::writer::{
@@ -11,8 +9,7 @@ use crate::crt::writer::{
 };
 use crate::crt::{INVALID_BLOCK_NUMBER, pg_rs_call};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_abi::{HostRel, HostWriteTarget, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;

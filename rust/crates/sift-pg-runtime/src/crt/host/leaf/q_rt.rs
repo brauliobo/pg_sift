@@ -11,29 +11,25 @@ use crate::crt::host::cb_sql::{
     worker_exit_cb,
 };
 use crate::crt::host::leaf::queries;
-use crate::crt::host::memory_transactions;
-use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    BarrierAttach, BarrierDetach, BarrierInit, CacheMemoryContext, CacheRegisterSyscacheCallback,
-    ConditionVariableBroadcast, ConditionVariableCancelSleep, ConditionVariableInit,
-    ConditionVariablePrepareToSleep, ConditionalLockPage, EXCLUSIVE_LOCK, IndexGetRelation,
-    IsTransactionState, LWLockConditionalAcquire, LockHeldByMe, LockRelease,
-    MemoryContextMemAllocated, MessageContext, MyDatabaseId, MyProcPid, ProcDiePending,
-    QueryCancelPending, SIFT_MAINT_MAX_WORKERS, TopMemoryContext, TopTransactionContext,
-    TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress,
-    UnlockPage, UnlockRelationForExtension, WaitEventExtensionNew, XidInMVCCSnapshot,
-    appendBinaryStringInfo, autovacuum_work_mem, error_context_stack, get_database_name,
-    get_rel_name, get_rel_relkind, getrusage, initStringInfo, pg_global_prng_state,
+    BarrierInit, CacheMemoryContext, CacheRegisterSyscacheCallback, ConditionVariableBroadcast,
+    ConditionVariableCancelSleep, ConditionVariableInit, ConditionVariablePrepareToSleep,
+    ConditionalLockPage, EXCLUSIVE_LOCK, IndexGetRelation, IsTransactionState,
+    LWLockConditionalAcquire, LockHeldByMe, LockRelease, MemoryContextMemAllocated, MessageContext,
+    MyDatabaseId, MyProcPid, ProcDiePending, QueryCancelPending, SIFT_MAINT_MAX_WORKERS,
+    TopMemoryContext, TopTransactionContext, TransactionIdDidCommit,
+    TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, UnlockPage,
+    UnlockRelationForExtension, XidInMVCCSnapshot, autovacuum_work_mem, error_context_stack,
+    get_database_name, get_rel_name, get_rel_relkind, getrusage, pg_global_prng_state,
     pg_prng_uint64_range, sift_catalog, sift_dsm_try, sift_f2_pace_begin, sift_f2_pace_reset,
     sift_maint_standby_info, smgrGetPendingDeletes,
 };
 use crate::crt::host::shm_budget;
+use crate::crt::host::{memory_transactions, pg};
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem;
-use core::ptr;
-use core::slice;
 use core::sync::atomic::AtomicU64;
+use core::{mem, ptr, slice};
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::guard;
 static WORKER_SLOTS_FALLBACK: CWorkerSlotsLocal = CWorkerSlotsLocal {
@@ -132,21 +128,6 @@ unsafe fn copy_cstr_raw(dst: *mut u8, src: *const c_char, cap: usize) {
             *dst.add(n) = 0;
         }
     }
-}
-pub(crate) unsafe fn explain_init_buf(p0: *const u8) -> u64 {
-    unsafe {
-        initStringInfo(p0.cast_mut().cast());
-        0
-    }
-}
-pub(crate) unsafe fn explain_append(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
-    unsafe {
-        appendBinaryStringInfo(p0.cast_mut().cast(), p1.cast(), i0 as c_int);
-        0
-    }
-}
-pub(crate) unsafe fn wait_event_new(p0: *const u8) -> u64 {
-    unsafe { u64::from(WaitEventExtensionNew(p0.cast())) }
 }
 pub(crate) fn op_memo_valid(i0: i64) -> u64 {
     unsafe {
@@ -546,18 +527,6 @@ pub(crate) fn wrk_queue_enter_io() -> u64 {
 pub(crate) fn par_reg_exit() -> u64 {
     unsafe {
         shm_budget::sift_shm_register_before_exit(par_members_exit_cb, 0);
-        0
-    }
-}
-pub(crate) unsafe fn par_bar_attach(p0: *const u8) -> u64 {
-    unsafe {
-        let _ = BarrierAttach(p0.cast_mut().cast());
-        0
-    }
-}
-pub(crate) unsafe fn par_bar_detach(p0: *const u8) -> u64 {
-    unsafe {
-        let _ = BarrierDetach(p0.cast_mut().cast());
         0
     }
 }

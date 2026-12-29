@@ -14,8 +14,7 @@ use sift_col_am::src_fold::{FoldRaiseKind, SrcFoldState, VEC_WORDS};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 use sift_pg_core::sys::root::col::source_fold::sift_rs_srcfold_and_gate;
 pub type SiftSrcOpen = unsafe extern "C" fn(
     *mut SiftSrcOpenArg,

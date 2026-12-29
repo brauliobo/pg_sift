@@ -478,10 +478,10 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 let n = io.a as i32;
                 let idxs = io.p1.cast::<*mut c_void>();
                 let stats = io.p2.cast::<*mut c_void>();
-                {
-                    sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_VACUUM_INDEX);
-                    sift_f2_vacuum_progress_indexes(n, 0);
-                }
+
+                sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_VACUUM_INDEX);
+                sift_f2_vacuum_progress_indexes(n, 0);
+
                 let res = (|| -> Result<(), SiftError> {
                     for i in 0..n.max(0) as usize {
                         let mut sub = CSiftF2PgIo {
@@ -526,10 +526,10 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 let n = io.a as i32;
                 let idxs = io.p1.cast::<*mut c_void>();
                 let stats = io.p2.cast::<*mut c_void>();
-                {
-                    sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_INDEX_CLEANUP);
-                    sift_f2_vacuum_progress_indexes(n, 0);
-                }
+
+                sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_INDEX_CLEANUP);
+                sift_f2_vacuum_progress_indexes(n, 0);
+
                 for i in 0..n.max(0) as usize {
                     let mut sub = CSiftF2PgIo {
                         p0: io.p0,

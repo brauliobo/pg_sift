@@ -4,8 +4,7 @@ use crate::common::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
-use sift_pg_base::abi::consts_shared::SIFT_SCHEMA_EXT_ATTNUM;
-use sift_pg_base::abi::consts_shared::SIFT_SCHEMA_EXT_PROMO;
+use sift_pg_base::abi::consts_shared::{SIFT_SCHEMA_EXT_ATTNUM, SIFT_SCHEMA_EXT_PROMO};
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const SIFT_COL_PROMO_SIZE: usize = 8;
 const SIFT_PART_COL_IDENTITY_SIZE: usize = 8;

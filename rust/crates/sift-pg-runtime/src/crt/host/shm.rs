@@ -24,11 +24,11 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 use sift_shm::RelFileLocator;
 super::host_fns! { unsafe
-    pub(crate) fn sift_shm_host_loc_hash(loc: *const RelFileLocator) -> u32 => queries::shm_loc_hash(loc.cast()) as u32;
-    pub(crate) fn sift_shm_host_xact_track_file(loc: *const RelFileLocator) => { queries::shm_xact_track(loc.cast()); };
-    pub fn sift_shm_host_lwlock_try(lock: *mut u8) -> bool => queries::shm_lwlock_try(lock) != 0;
-    pub fn sift_shm_host_dsa_detach(area: *mut sift_abi::PgDsaArea) => { queries::shm_dsa_detach(area.cast()); };
-    pub fn sift_shm_host_mcxt_delete(cx: *mut sift_abi::HostMemCtx) => { crate::crt::host::leaf::q::mcxt_delete(cx); };
+    pub(crate) fn sift_shm_host_loc_hash(loc: *const RelFileLocator) -> u32 => super::pg_syms::hash_bytes(loc.cast(), 12);
+    pub(crate) fn sift_shm_host_xact_track_file(loc: *const RelFileLocator) => { crate::crt::ops_inspect::sift_xact_track_file(loc.cast()); };
+    pub fn sift_shm_host_lwlock_try(lock: *mut u8) -> bool => super::pg_syms::LWLockConditionalAcquire(lock.cast(), 0);
+    pub fn sift_shm_host_dsa_detach(area: *mut sift_abi::PgDsaArea) => { super::pg_syms::dsa_detach(area.cast()); };
+    pub fn sift_shm_host_mcxt_delete(cx: *mut sift_abi::HostMemCtx) => { super::pg_syms::MemoryContextDelete(cx); };
     pub(crate) fn sift_shm_host_epoch_reader_view(epochs_raw: *mut u8, idx: i32, out: *mut CBackendReaderView) => { queries::shm_epoch_view(epochs_raw, out.cast(), i64::from(idx)); };
 }
 super::host_fns! {

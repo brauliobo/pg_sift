@@ -68,18 +68,16 @@ pub unsafe fn sift_rs_query_leaf_match(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let node = leaf
-                    .as_ref()
-                    .ok_or_else(|| SiftError::invalid("sift_query_leaf_match: null leaf"))?;
-                let bytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
-                let m = leaf_match_inner(node, bytes, utf8)?;
-                sift_pg_base::guard::write_opt(out_match, m);
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || {
+            let node = leaf
+                .as_ref()
+                .ok_or_else(|| SiftError::invalid("sift_query_leaf_match: null leaf"))?;
+            let bytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
+            let m = leaf_match_inner(node, bytes, utf8)?;
+            sift_pg_base::guard::write_opt(out_match, m);
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_query_leaf_dead_prefix(

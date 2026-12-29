@@ -5,13 +5,10 @@ use crate::crt::host::cache_prog;
 use crate::crt::host::cb_sql::{prog_exit_cb, prog_subxact_cb, prog_xact_cb};
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    ACCESS_SHARE_LOCK, BufFileClose, CurrentResourceOwner, GetSessionUserId, GetUserId,
-    MemoryContextAllocExtended, MemoryContextDelete, MemoryContextRegisterResetCallback,
-    MemoryContextReset, MemoryContextSetParent, MyDatabaseId, MyProcPid, ResourceOwnerDelete,
-    ResourceOwnerRelease, TopMemoryContext, hash_destroy, read_stream_end, relation_close,
-    sift_catalog, sift_col_is_index, sift_dir_free, sift_directory_inspect_ops, sift_dsm_try,
-    sift_f1_table_inspect_ops, sift_f2_inspect_ops, sift_f2_pace_pages, sift_page_init_data,
-    sift_page_set_used, sift_tbl_is_table, work_mem,
+    BufFileClose, GetSessionUserId, GetUserId, MyDatabaseId, MyProcPid, ResourceOwnerDelete,
+    ResourceOwnerRelease, TopMemoryContext, read_stream_end, sift_catalog,
+    sift_directory_inspect_ops, sift_dsm_try, sift_f1_table_inspect_ops, sift_f2_inspect_ops,
+    sift_f2_pace_pages, work_mem,
 };
 use crate::crt::host::shm_budget;
 use crate::crt::progress;
@@ -21,15 +18,13 @@ use core::cell::Cell;
 #[cfg(feature = "testing")]
 use core::ffi::CStr;
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
 #[cfg(feature = "testing")]
 use core::sync::atomic;
+use core::{ptr, slice};
 use sift_abi::ffi::CRelFileLocator;
 use sift_f1_store::wire;
 #[cfg(feature = "testing")]
 use sift_pg_f1::store::upd;
-use sift_pg_f2_storage::manifest::legacy_fsm::mf_rt_read::sift_struct_read_active;
 use sift_pg_f2_storage::storage::meta::plan;
 const PROGRESS_TOTAL: usize = 4096 + 256 * 2048;
 sift_pg_base::pg_backend_local! {
@@ -126,39 +121,6 @@ pub(crate) unsafe fn mcxt_parent(
         } else {
             pg::sift_crt_pg_parent(p0) as usize as *mut sift_abi::HostMemCtx
         }
-    }
-}
-pub(crate) unsafe fn mcxt_set_parent(p0: *const sift_abi::HostMemCtx, p1: *const u8) -> u64 {
-    unsafe {
-        MemoryContextSetParent(p0.cast_mut(), p1.cast_mut().cast());
-        0
-    }
-}
-pub(crate) unsafe fn mcxt_delete(p0: *const sift_abi::HostMemCtx) -> u64 {
-    unsafe {
-        MemoryContextDelete(p0.cast_mut());
-        0
-    }
-}
-pub(crate) unsafe fn mcxt_reset(p0: *const sift_abi::HostMemCtx) -> u64 {
-    unsafe {
-        MemoryContextReset(p0.cast_mut());
-        0
-    }
-}
-pub(crate) unsafe fn mcxt_reg_cb(p0: *const sift_abi::HostMemCtx, p1: *const u8) -> u64 {
-    unsafe {
-        MemoryContextRegisterResetCallback(p0.cast_mut(), p1.cast_mut().cast());
-        0
-    }
-}
-pub(crate) unsafe fn mcxt_alloc_nooom(p0: *const u8, i0: i64) -> *mut u8 {
-    unsafe { (MemoryContextAllocExtended(p0.cast_mut().cast(), i0 as usize, 0x02)).cast() }
-}
-pub(crate) unsafe fn pg_hash_destroy(p0: *const u8) -> u64 {
-    unsafe {
-        hash_destroy(p0.cast_mut().cast());
-        0
     }
 }
 pub(crate) fn cache_stress() -> u64 {
@@ -297,24 +259,12 @@ pub(crate) fn prog_test_gate() -> u64 {
         0
     }
 }
-pub(crate) unsafe fn prog_close_rel(p0: *const u8) -> u64 {
-    unsafe {
-        relation_close(p0.cast_mut().cast(), ACCESS_SHARE_LOCK);
-        0
-    }
-}
 pub(crate) fn may_read_stats() -> u64 {
     unsafe {
         u64::from(crate::crt::host::pg_syms::has_privs_of_role(
             GetUserId(),
             ROLE_PG_READ_ALL_STATS,
         ))
-    }
-}
-pub(crate) unsafe fn verify_dir_free(p0: *const u8) -> u64 {
-    unsafe {
-        sift_dir_free(p0.cast_mut().cast());
-        0
     }
 }
 pub(crate) unsafe fn verify_snap_info(p0: *const u8, p1: *const u8) -> u64 {
@@ -339,12 +289,6 @@ pub(crate) unsafe fn verify_snap_info(p0: *const u8, p1: *const u8) -> u64 {
         out.version = (o[3] & 0xFFFF_FFFF) as u32;
         out.hwm = (o[3] >> 32) as u32;
         out.next_gen = o[4];
-        0
-    }
-}
-pub(crate) unsafe fn resowner_leave(p0: *const u8) -> u64 {
-    unsafe {
-        CurrentResourceOwner = p0.cast_mut().cast();
         0
     }
 }
@@ -404,12 +348,6 @@ pub(crate) unsafe fn meta_ops_ptrs(p0: *const u8) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn tbl_is_table(p0: *const u8) -> u64 {
-    unsafe { u64::from(sift_tbl_is_table(p0.cast_mut().cast())) }
-}
-pub(crate) unsafe fn col_is_index(p0: *const u8) -> u64 {
-    unsafe { u64::from(sift_col_is_index(p0.cast_mut().cast())) }
-}
 pub(crate) unsafe fn plan_cache_peek(p0: *const u8, p1: *const u8) -> u64 {
     unsafe {
         u64::from(plan::sift_col_meta_plan_cache_peek(
@@ -417,9 +355,6 @@ pub(crate) unsafe fn plan_cache_peek(p0: *const u8, p1: *const u8) -> u64 {
             p1.cast_mut().cast(),
         ))
     }
-}
-pub(crate) fn struct_read_active() -> u64 {
-    u64::from(sift_struct_read_active())
 }
 pub(crate) unsafe fn wt_is_bulk(p0: *const sift_abi::HostWriteTarget) -> u64 {
     unsafe {
@@ -436,21 +371,6 @@ pub(crate) unsafe fn wt_index(p0: *const sift_abi::HostWriteTarget) -> *mut u8 {
             .cast::<c_void>()
             .cast()
     }
-}
-pub(crate) unsafe fn page_init_data(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
-    unsafe {
-        sift_page_init_data(p0.cast_mut().cast(), i0 as u16, *p1.cast::<u64>());
-        0
-    }
-}
-pub(crate) unsafe fn page_set_used(p0: *const u8, i0: i64) -> u64 {
-    unsafe {
-        sift_page_set_used(p0.cast_mut().cast(), i0 as u16);
-        0
-    }
-}
-pub(crate) unsafe fn page_data_ptr(p0: *const u8) -> *mut u8 {
-    unsafe { p0.cast::<u8>().add(24).cast_mut().cast() }
 }
 pub(crate) unsafe fn wt_bm25_f21(p0: *const sift_abi::HostWriteTarget) -> u64 {
     unsafe {

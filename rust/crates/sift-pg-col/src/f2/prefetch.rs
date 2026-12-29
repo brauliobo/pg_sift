@@ -1,6 +1,4 @@
-use crate::abi::consts::SIFT_PF_MAX_GAP_PAGES;
-use crate::abi::consts::SIFT_PF_MIN_PAGES;
-use crate::abi::consts::SIFT_PF_SINGLE_MIN_PAGES;
+use crate::abi::consts::{SIFT_PF_MAX_GAP_PAGES, SIFT_PF_MIN_PAGES, SIFT_PF_SINGLE_MIN_PAGES};
 use crate::host::f2_part::sift_r3_wide_prefetch_pages;
 use crate::host::types::CSiftPart;
 use crate::{abi::consts::SEC_GRANULES, host::types::SIFT_IOS_SELECTIVE};

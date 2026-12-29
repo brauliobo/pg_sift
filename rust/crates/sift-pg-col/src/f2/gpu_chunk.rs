@@ -1,16 +1,10 @@
 pub use crate::abi::consts::SIFT_CHINT_AUTO;
 pub use crate::abi::consts::SIFT_CHINT_BOOL;
-use crate::abi::consts::SIFT_CHUNK_ALL_NULL;
-use crate::abi::consts::SIFT_CHUNK_ALL_VALID;
-use crate::abi::consts::SIFT_CHUNK_COMPRESSED;
-use crate::abi::consts::SIFT_CHUNK_ELEMS;
-use crate::abi::consts::SIFT_CHUNK_HAS_KINDS;
-use crate::abi::consts::SIFT_CHUNK_HAS_OVERFLOW;
-use crate::abi::consts::SIFT_ENC_KEY_ANY;
-use crate::abi::consts::SIFT_ENC_NONNULL_SPARSE;
-use crate::abi::consts::SIFT_ENC_NULL_SPARSE;
-use crate::abi::consts::SIFT_ENC_PART_DICT;
-use crate::abi::consts::SIFT_VIS_GRANULE_SETTLED;
+use crate::abi::consts::{
+    SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS,
+    SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_ENC_KEY_ANY, SIFT_ENC_NONNULL_SPARSE,
+    SIFT_ENC_NULL_SPARSE, SIFT_ENC_PART_DICT, SIFT_VIS_GRANULE_SETTLED,
+};
 use crate::c::sift_host_alloc;
 pub use crate::common::SIFT_CHINT_NUM64;
 use crate::common::{SIFT_ENC_FRAMED, SIFT_ENC_MASK};

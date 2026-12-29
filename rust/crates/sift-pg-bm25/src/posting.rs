@@ -1,7 +1,6 @@
 use super::blob::{sift_blob_check, sift_blob_kind, sift_rs_blob_n};
 use super::{SIFT_GROUPED, SIFT_LIST, SIFT_LIST_BLOCK, SIFT_LIST_OB_MAX, SiftTermInfo, ld32};
-use crate::guard::opt_slice;
-use crate::guard::opt_slice_mut;
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_bm25::SIFT_BLKS_PER_SB;

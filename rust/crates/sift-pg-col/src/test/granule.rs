@@ -1,6 +1,4 @@
-use crate::abi::consts::SIFT_POINT_ROWS_MAX;
-use crate::abi::consts::SIFT_TIER_COLD_L2;
-use crate::abi::consts::SIFT_TIER_WARM_L1;
+use crate::abi::consts::{SIFT_POINT_ROWS_MAX, SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1};
 use crate::host::f2_part::sift_rs_granule_encode;
 use crate::host::types::StringInfoDataC;
 use crate::{common::SIFT_ENC_FRAMED, common::SIFT_ENC_MASK};

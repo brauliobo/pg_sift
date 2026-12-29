@@ -24,10 +24,7 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_crt_pg_stamp_worker(worker: *mut BackgroundWorker, build: *const c_char);
     pub(super) fn sift_crt_pg_worker_build() -> *const c_char;
 }
-use sift_abi::{
-    HostMemCtx, HostRel, HostWriteTarget, PgErrorData, PgExplainState, PgNode, SiftErrBuf,
-    SiftStatus,
-};
+use sift_abi::{HostMemCtx, HostRel, PgErrorData, PgExplainState, PgNode, SiftErrBuf, SiftStatus};
 macro_rules! pg_actions {
     ($($(#[$attr:meta])* $name:ident($($arg:ident: $ty:ty),*);)*) => {
         unsafe extern "C" {
@@ -50,7 +47,6 @@ macro_rules! pg_queries {
 }
 pg_actions! {
     sift_crt_pg_resize_huge(p0: *mut sift_abi::HostMemCtx, p1: *mut u8, u0: u64, out_ret: *mut u64);
-    sift_crt_pg_resize(p0: *mut HostWriteTarget, u0: u64, out_ret: *mut u64);
     sift_crt_pg_create_generation(p0: *mut HostMemCtx, p1: *mut core::ffi::c_char, out_ret: *mut u64);
     sift_crt_pg_create_cache_root(out_ret: *mut u64);
     sift_crt_pg_create_slab(u0: u64, out_u1: *mut u64, out_ret: *mut u64);
@@ -107,7 +103,6 @@ pg_actions! {
     sift_crt_pg_lock_extension(p0: *mut sift_abi::HostRel);
     sift_crt_pg_arrive_wait(p0: *mut SiftParBarrier, u0: u64);
     sift_crt_pg_sleep_joined(p0: *mut SiftParBarrier, u0: u64);
-    sift_crt_pg_wait_workers(p0: *mut ParallelContext);
     sift_crt_pg_rethrow(p0: *mut PgErrorData);
     sift_crt_pg_lock_partition(p0: *mut sift_abi::HostRel, u0: u64, u1: u64, i1: i64, i2: i64, out_ret: *mut u64);
     sift_crt_pg_worker_ok(index: *mut sift_abi::HostRel, job: i32, start: i64);

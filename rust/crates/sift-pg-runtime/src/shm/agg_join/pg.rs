@@ -1,9 +1,7 @@
 use crate::shm::agg_join::{HOST, JoinExtCtx, exports};
 use core::ffi::c_void;
 use core::ptr;
-use sift_col_api::agg_join::dim_guard;
-use sift_col_api::agg_join::empty_reads;
-use sift_col_api::agg_join::pairs;
+use sift_col_api::agg_join::{dim_guard, empty_reads, pairs};
 use sift_host::SiftError;
 use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;
 use sift_pg_agg_plan::plan::host::join as join_host;

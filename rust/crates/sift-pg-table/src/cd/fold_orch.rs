@@ -35,8 +35,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch as FmPatch;
 use sift_pg_base::c::sift_host_free;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 use sift_pg_core::sys::common::CFullTransactionId;
 const SIFT_FOLD_PAGE_ITEMS: usize = 255;
 #[repr(C)]

@@ -77,9 +77,9 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 #[cfg(feature = "testing")]
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDCOL_IS_NULL};
-use sift_pg_base::abi::consts_shared::SEC_TID_INDEX;
-use sift_pg_base::abi::consts_shared::SIFT_CDCOL_GROUP_REPLACE;
-use sift_pg_base::abi::consts_shared::SIFT_F2_HOST_INDEX;
+use sift_pg_base::abi::consts_shared::{
+    SEC_TID_INDEX, SIFT_CDCOL_GROUP_REPLACE, SIFT_F2_HOST_INDEX,
+};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_pg_base::pg::externs::sift_pg_raise_status;

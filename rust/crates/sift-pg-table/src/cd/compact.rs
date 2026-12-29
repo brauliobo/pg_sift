@@ -20,9 +20,9 @@ use crate::common::{
     SIFT_COL_DELTA_MAX_REC_BYTES, SIFT_COL_DELTA_PAGE_ROOM, SIFT_COL_DELTA_RUN_OUT_BYTES,
 };
 use sift_pg_base::abi::consts::SIFT_CDENT_FLAG_LEAF_ADDR;
-use sift_pg_base::abi::consts_shared::FIRST_NORMAL_TRANSACTION_ID;
-use sift_pg_base::abi::consts_shared::FROZEN_TRANSACTION_ID;
-use sift_pg_base::abi::consts_shared::SIFT_CDENT_FLAG_SUBXID;
+use sift_pg_base::abi::consts_shared::{
+    FIRST_NORMAL_TRANSACTION_ID, FROZEN_TRANSACTION_ID, SIFT_CDENT_FLAG_SUBXID,
+};
 const FIRST_COMMAND_ID: u32 = 0;
 /// C-ABI mirror of `SiftColDeltaEntryHdr` (32 bytes).
 #[repr(C)]

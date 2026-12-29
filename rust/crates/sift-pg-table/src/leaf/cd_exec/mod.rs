@@ -77,8 +77,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
 use sift_pg_base::c::sift_host_alloc;
 use sift_pg_base::guard::call_host;
-use sift_pg_base::pg::externs::sift_col_delta_part_map_free;
-use sift_pg_base::pg::externs::sift_manifest_new_gen;
+use sift_pg_base::pg::externs::{sift_col_delta_part_map_free, sift_manifest_new_gen};
 use sift_pg_core::sys::common::CFullTransactionId;
 #[inline]
 pub fn cd_rec_is_of_row(h: &CSiftColDeltaEntryHdr, t: &CSiftColDeltaTarget) -> bool {

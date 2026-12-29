@@ -15,8 +15,7 @@ use core::ptr;
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::consts_shared::SIFT_CDDIR_FLAT_PAGES;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_shm::RelFileLocator;
 use std::collections::{HashMap, VecDeque};
 #[derive(Copy, Clone, Debug, Default)]

@@ -10,7 +10,7 @@ use crate::crt::host::io_stream::{
     sift_r3_host_wt_bulk_take, sift_r3_host_wt_expect, sift_r3_host_wt_index,
     sift_r3_host_wt_is_bulk, sift_r3_host_wt_spare_take,
 };
-use crate::crt::host::leaf::{op_io, q};
+use crate::crt::host::leaf::op_io;
 use crate::crt::host::{outputs, pg, return_value};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -236,7 +236,7 @@ fn sw_flush(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> SiftStatus {
         if sw.page.is_null() {
             return SiftStatus::Ok;
         }
-        q::page_set_used(sw.page.cast(), sw.used as i64);
+        crate::crt::host::pg_syms::sift_page_set_used(sw.page.cast(), sw.used as u16);
         if sift_r3_host_wt_is_bulk(sw.wt.cast()) {
             st_try!(op_io::wt_put_bulk(
                 sw.wt.cast(),
@@ -292,10 +292,10 @@ fn sw_start_page(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> SiftStatus {
             err
         )));
         sw.page = page;
-        q::page_init_data(
+        crate::crt::host::pg_syms::sift_page_init_data(
             sw.page.cast(),
-            (&raw const sw.gen_id).cast(),
-            i64::from(SIFT_PT_DATA),
+            SIFT_PT_DATA as u16,
+            sw.gen_id,
         );
         sw.used = 0;
         SiftStatus::Ok
@@ -341,7 +341,7 @@ pub unsafe fn sift_rs_r3_sw_write(
                 st_try!(sw_start_page(sw, &mut *err));
             }
             let n = len.min(SIFT_PAGE_PAYLOAD - sw.used);
-            let dst = q::page_data_ptr(sw.page.cast()).cast::<u8>().add(sw.used);
+            let dst = sw.page.cast::<u8>().add(24 + sw.used);
             core::ptr::copy_nonoverlapping(p, dst, n);
             p = p.add(n);
             sw.used += n;

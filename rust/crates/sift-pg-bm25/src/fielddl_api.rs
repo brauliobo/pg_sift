@@ -37,8 +37,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::walk_driver::FieldDlHost;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 const SIFT_SEGCACHE_FIELDDEAD: c_int = 4;
 pub unsafe fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {

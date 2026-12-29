@@ -79,8 +79,7 @@ use sift_pg_base::abi::consts::{
     EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDCOL_IS_NULL, SIFT_MK_COMPACT_PART, SIFT_TIER_P1,
     SIFT_TIER_P2,
 };
-use sift_pg_base::abi::consts_shared::SIFT_MK_COMPACT_L2;
-use sift_pg_base::abi::consts_shared::SIFT_RETRY_TRIES;
+use sift_pg_base::abi::consts_shared::{SIFT_MK_COMPACT_L2, SIFT_RETRY_TRIES};
 #[repr(C)]
 struct McNewsPrefix {
     vis: *mut CSiftTblVis,

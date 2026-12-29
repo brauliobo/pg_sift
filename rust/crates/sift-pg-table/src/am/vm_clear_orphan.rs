@@ -9,8 +9,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_f2_wire::caps::{SIFT_META_FLAG_VM_ORPHANS, SIFT_ROCOMPAT_TABLE_VM};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_shm::RelFileLocator;
 use sift_table_f2::vm::state::{
     VmClearTracker, VmDesiredMeta, VmStoredMeta, vm_counts_stored, vm_merge_ranges, vm_orphan_hash,

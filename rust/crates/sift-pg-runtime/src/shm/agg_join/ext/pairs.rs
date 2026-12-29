@@ -1,10 +1,8 @@
 use crate::shm::agg_join::HOST;
 use core::ffi::c_void;
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_col_api::agg_join::join_path::{JoinPathCostIn, compute_join_path_costs};
-use sift_col_api::agg_join::pairs;
-use sift_col_api::agg_join::rels;
+use sift_col_api::agg_join::{pairs, rels};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::agg1_exec_ffi::spill_set::sift_spill_nparts;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, SIFT_AGG_RESID_COLS};

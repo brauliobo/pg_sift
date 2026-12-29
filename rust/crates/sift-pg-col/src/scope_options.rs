@@ -1,5 +1,4 @@
-use crate::host::types::agg::CScopeRel;
-use crate::host::types::agg::OwnedScopeSpec as CScopeSpec;
+use crate::host::types::agg::{CScopeRel, OwnedScopeSpec as CScopeSpec};
 pub use crate::host::types::agg::{SiftRsScopeParsed, SiftRsScopeRelView, SiftRsScopeSpecView};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;

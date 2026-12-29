@@ -261,143 +261,135 @@ pub(super) fn prepare_insert(
 ) -> Result<PrepareInsert, SiftError> {
     let mut result: PrepareInsert = Default::default();
     pg_try(|| unsafe {
-        {
-            let cu = check as c_int;
-            let info = host::insert_info(index, ii);
-            let amcache = info.cache;
-            let ii_cxt = info.context;
-            let mut rd_amcache = info.amcache;
-            let rd_idxcxt = info.index_context;
-            let relid = info.relid;
-            let indisunique = info.unique;
-            let opts_pos = info.positions;
-            let narrow_or_no_pos = info.narrow;
-            let speculating = info.speculating;
-            let oos_ptr = (&raw const OOS_SENTINEL).cast_mut().cast();
-            if amcache == oos_ptr || sift_index_quarantined(index) {
-                result.done = true;
-                result.keyed = !indisunique
-                    && sift_bm25_assemble_doc(
-                        index,
-                        values.cast(),
-                        isnull.cast(),
-                        pg_mcxt_current(),
-                    )
+        let cu = check as c_int;
+        let info = host::insert_info(index, ii);
+        let amcache = info.cache;
+        let ii_cxt = info.context;
+        let mut rd_amcache = info.amcache;
+        let rd_idxcxt = info.index_context;
+        let relid = info.relid;
+        let indisunique = info.unique;
+        let opts_pos = info.positions;
+        let narrow_or_no_pos = info.narrow;
+        let speculating = info.speculating;
+        let oos_ptr = (&raw const OOS_SENTINEL).cast_mut().cast();
+        if amcache == oos_ptr || sift_index_quarantined(index) {
+            result.done = true;
+            result.keyed = !indisunique
+                && sift_bm25_assemble_doc(index, values.cast(), isnull.cast(), pg_mcxt_current())
                     .is_null();
-                if !result.keyed {
-                    host::set_insert_cache(ii, oos_ptr);
-                    sift_quarantine_stopped(index, 0 /* SIFT_SKIP_WRITE */);
-                }
-                return;
+            if !result.keyed {
+                host::set_insert_cache(ii, oos_ptr);
+                sift_quarantine_stopped(index, 0 /* SIFT_SKIP_WRITE */);
             }
-            let st_ptr: *mut RsInsertState = if amcache.is_null() {
-                if rd_amcache.is_null() {
-                    rd_amcache =
-                        memory_context_alloc_zero(rd_idxcxt, size_of::<RsWbufHint>()).cast();
-                    host::set_index_cache(index, rd_amcache.cast());
-                }
-                let hint = &mut *rd_amcache.cast::<RsWbufHint>();
-                let mut cfg = SiftAnalyzerConfig::default();
-                let mut eb = SiftErrBuf::default();
-                check_st(pg_analyzer_cfg_from_index(index, &mut cfg, &mut eb), &eb);
-                let st_raw = memory_context_alloc_zero(ii_cxt, size_of::<RsInsertState>());
-                host::set_insert_cache(ii, st_raw.cast());
-                let st = &mut *st_raw.cast::<RsInsertState>();
-                st.layout = cfg.hash;
-                cfg.prefix_len = 0;
-                st.analyzer = sift_analyzer_create(&cfg, ii_cxt).cast();
-                if !hint.has_bm25_64bit {
-                    hint.bm25_64bit = sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT);
-                    hint.has_bm25_64bit = true;
-                }
-                st.pos_eligible = opts_pos && !cfg.keyword && hint.bm25_64bit;
-                st.keys = host::alloc_doc_keys(ii_cxt);
-                sift_bm25_doc_keys(index, st.keys.cast(), ii_cxt);
-                st_raw.cast()
-            } else {
-                amcache.cast()
-            };
-            let st = &mut *st_ptr;
-            let t = sift_bm25_keys_doc(
-                st.keys.cast(),
+            return;
+        }
+        let st_ptr: *mut RsInsertState = if amcache.is_null() {
+            if rd_amcache.is_null() {
+                rd_amcache = memory_context_alloc_zero(rd_idxcxt, size_of::<RsWbufHint>()).cast();
+                host::set_index_cache(index, rd_amcache.cast());
+            }
+            let hint = &mut *rd_amcache.cast::<RsWbufHint>();
+            let mut cfg = SiftAnalyzerConfig::default();
+            let mut eb = SiftErrBuf::default();
+            check_st(pg_analyzer_cfg_from_index(index, &mut cfg, &mut eb), &eb);
+            let st_raw = memory_context_alloc_zero(ii_cxt, size_of::<RsInsertState>());
+            host::set_insert_cache(ii, st_raw.cast());
+            let st = &mut *st_raw.cast::<RsInsertState>();
+            st.layout = cfg.hash;
+            cfg.prefix_len = 0;
+            st.analyzer = sift_analyzer_create(&cfg, ii_cxt).cast();
+            if !hint.has_bm25_64bit {
+                hint.bm25_64bit = sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT);
+                hint.has_bm25_64bit = true;
+            }
+            st.pos_eligible = opts_pos && !cfg.keyword && hint.bm25_64bit;
+            st.keys = host::alloc_doc_keys(ii_cxt);
+            sift_bm25_doc_keys(index, st.keys.cast(), ii_cxt);
+            st_raw.cast()
+        } else {
+            amcache.cast()
+        };
+        let st = &mut *st_ptr;
+        let t = sift_bm25_keys_doc(
+            st.keys.cast(),
+            values.cast(),
+            isnull.cast(),
+            pg_mcxt_current(),
+        );
+        if t.is_null() {
+            result.done = true;
+            result.keyed = true;
+            return;
+        }
+        let use_pos = st.pos_eligible && !narrow_or_no_pos;
+        sift_analyzer_set_positions(st.analyzer.cast(), use_pos);
+        let mut key = 0u64;
+        let keyed =
+            indisunique && sift_bm25_keys_unique(st.keys, values.cast(), isnull.cast(), &mut key);
+        if keyed && cu != UNIQUE_CHECK_NO && st.prober.is_null() {
+            st.prober = sift_bm25_unique_probe(heap, index, ii_cxt);
+        }
+        if keyed && cu == UNIQUE_CHECK_EXISTING {
+            let ok = sift_bm25_unique_check(
+                st.prober.cast(),
                 values.cast(),
                 isnull.cast(),
-                pg_mcxt_current(),
+                htid,
+                cu,
+                key,
+                st.layout,
             );
-            if t.is_null() {
-                result.done = true;
-                result.keyed = true;
-                return;
-            }
-            let use_pos = st.pos_eligible && !narrow_or_no_pos;
-            sift_analyzer_set_positions(st.analyzer.cast(), use_pos);
-            let mut key = 0u64;
-            let keyed = indisunique
-                && sift_bm25_keys_unique(st.keys, values.cast(), isnull.cast(), &mut key);
-            if keyed && cu != UNIQUE_CHECK_NO && st.prober.is_null() {
-                st.prober = sift_bm25_unique_probe(heap, index, ii_cxt);
-            }
-            if keyed && cu == UNIQUE_CHECK_EXISTING {
-                let ok = sift_bm25_unique_check(
-                    st.prober.cast(),
-                    values.cast(),
-                    isnull.cast(),
-                    htid,
-                    cu,
-                    key,
-                    st.layout,
-                );
-                result.done = true;
-                result.keyed = ok;
-                return;
-            }
-            let mut tp = ptr::null();
-            let mut tlen: c_int = 0;
-            pos_text_slice(t, &mut tp, &mut tlen);
-            let mut terms = ptr::null_mut();
-            let mut dl = 0u32;
-            let mut n = sift_analyze_doc(st.analyzer.cast(), tp, tlen, &mut terms, &mut dl);
-            if keyed {
-                n = sift_bm25_unique_terms(st.analyzer.cast(), terms, n, key, &mut dl, &mut terms);
-            }
-            let nf = sift_analyzer_nfields(st.analyzer.cast());
-            sift_field_dl(terms, n, nf, st.fdl.as_mut_ptr());
-            let unique = if keyed && cu != UNIQUE_CHECK_NO {
-                sift_bm25_unique_check(
-                    st.prober.cast(),
-                    values.cast(),
-                    isnull.cast(),
-                    htid,
-                    cu,
-                    key,
-                    st.layout,
-                )
-            } else {
-                true
-            };
-            let stage_ok = if speculating {
-                host::heap_committed(heap, htid)
-            } else {
-                true
-            };
-            st.stmt_docs += 1;
-            result.terms = terms.cast();
-            result.lengths = st.fdl.as_mut_ptr().cast();
-            result.analyzer = st.analyzer;
-            result.terms_count = i64::from(n);
-            result.fields = i64::from(nf);
-            result.unique = i64::from(unique);
-            result.length = u64::from(dl);
-            result.relid = relid;
-            result.subid = u64::from(GetCurrentSubTransactionId());
-            result.docs = u64::from(st.stmt_docs);
-            result.seals = u64::from(st.deferred_seals);
-            result.key = key;
-            result.done = false;
-            result.keyed = keyed;
-            result.stage = stage_ok;
-            result.positions = use_pos;
+            result.done = true;
+            result.keyed = ok;
+            return;
         }
+        let mut tp = ptr::null();
+        let mut tlen: c_int = 0;
+        pos_text_slice(t, &mut tp, &mut tlen);
+        let mut terms = ptr::null_mut();
+        let mut dl = 0u32;
+        let mut n = sift_analyze_doc(st.analyzer.cast(), tp, tlen, &mut terms, &mut dl);
+        if keyed {
+            n = sift_bm25_unique_terms(st.analyzer.cast(), terms, n, key, &mut dl, &mut terms);
+        }
+        let nf = sift_analyzer_nfields(st.analyzer.cast());
+        sift_field_dl(terms, n, nf, st.fdl.as_mut_ptr());
+        let unique = if keyed && cu != UNIQUE_CHECK_NO {
+            sift_bm25_unique_check(
+                st.prober.cast(),
+                values.cast(),
+                isnull.cast(),
+                htid,
+                cu,
+                key,
+                st.layout,
+            )
+        } else {
+            true
+        };
+        let stage_ok = if speculating {
+            host::heap_committed(heap, htid)
+        } else {
+            true
+        };
+        st.stmt_docs += 1;
+        result.terms = terms.cast();
+        result.lengths = st.fdl.as_mut_ptr().cast();
+        result.analyzer = st.analyzer;
+        result.terms_count = i64::from(n);
+        result.fields = i64::from(nf);
+        result.unique = i64::from(unique);
+        result.length = u64::from(dl);
+        result.relid = relid;
+        result.subid = u64::from(GetCurrentSubTransactionId());
+        result.docs = u64::from(st.stmt_docs);
+        result.seals = u64::from(st.deferred_seals);
+        result.key = key;
+        result.done = false;
+        result.keyed = keyed;
+        result.stage = stage_ok;
+        result.positions = use_pos;
     })?;
     Ok(result)
 }

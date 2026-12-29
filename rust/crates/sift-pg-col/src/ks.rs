@@ -80,8 +80,6 @@ sift_pg_base::pg_status! {
     pub fn sift_ks_undepend(oid: u32, parent: u32, kind: u8);
     pub fn sift_ks_change_owner(oid: u32, owner: u32);
     pub fn sift_ks_lock_catalog(oid: u32);
-    pub fn sift_ks_advance_command();
-    pub fn sift_ks_comment(oid: u32, text: *const c_char);
     pub fn sift_ks_rel_finish_layout_try(rel: *mut HostRel, meta_flag: u32);
     pub fn sift_ks_append_need(needs: *mut sift_abi::PgList, need: *mut KsNeed, out: *mut *mut sift_abi::PgList);
     pub fn sift_ks_needs(needs: *mut sift_abi::PgList, out: *mut *mut CKeystoreNeed, len: *mut i32);
@@ -90,6 +88,28 @@ sift_pg_base::pg_status! {
     pub fn sift_ks_create(heap: *mut HostRel, col: *const c_char, index: *mut HostRel, out: *mut u32, pending: *mut bool);
     pub fn sift_ks_drop_candidates(stores: *mut *mut u32, n: *mut i32);
     pub(crate) fn sift_ks_relation(oid: u32, out: *mut KsRelation);
+}
+unsafe extern "C" {
+    fn CreateComments(oid: u32, classoid: u32, objsubid: i32, comment: *const c_char);
+}
+#[inline]
+pub unsafe fn sift_ks_advance_command(eb: *mut SiftErrBuf) -> SiftStatus {
+    unsafe {
+        sift_pg_base::pg::pg_try_eb(eb, || sift_pg_base::pg::externs::CommandCounterIncrement())
+    }
+}
+#[inline]
+pub unsafe fn sift_ks_comment(oid: u32, text: *const c_char, eb: *mut SiftErrBuf) -> SiftStatus {
+    unsafe {
+        sift_pg_base::pg::pg_try_eb(eb, || {
+            CreateComments(
+                oid,
+                sift_pg_base::abi::consts::RELATION_RELATION_ID,
+                0,
+                text,
+            )
+        })
+    }
 }
 pub(super) unsafe extern "C" fn vs_noop_6(
     _a: *mut c_void,

@@ -1,8 +1,6 @@
 use crate::abi::sift_types::CAdmitLedger;
-use crate::crt::host::leaf::q;
-use crate::crt::host::leaf::queries;
-use crate::crt::host::pg_syms;
-use crate::crt::host::set_invariant;
+use crate::crt::host::leaf::{q, queries};
+use crate::crt::host::{pg_syms, set_invariant};
 use crate::runtime::shm_budget::{
     sift_rs_admit_limit_bytes, sift_rs_admit_pressure, sift_rs_admit_sub_sat,
     sift_rs_admit_take_bytes,

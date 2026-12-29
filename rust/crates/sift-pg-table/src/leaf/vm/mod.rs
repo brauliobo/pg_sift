@@ -65,9 +65,9 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
-use sift_pg_base::abi::consts_shared::SIFT_CDLA_KNOWN;
-use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_ANCHOR_MAGIC;
-use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_ANCHOR_VER;
+use sift_pg_base::abi::consts_shared::{
+    SIFT_CDLA_KNOWN, SIFT_COL_DELTA_ANCHOR_MAGIC, SIFT_COL_DELTA_ANCHOR_VER,
+};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_shm::RelFileLocator;
 use sift_table_am::vm_sweep::SIFT_VM_LOCK_SLOTS;
@@ -79,8 +79,10 @@ const ORPHAN_SHARD_CAP: u32 = 1024;
 use crate::cd::api_io::CSiftColDeltaDiskReader as CdDiskReader;
 use crate::leaf::cd_exec::sift_col_delta_disk_reader;
 use crate::leaf::dml::sift_tbl_f2_tid_reset;
-use crate::leaf::vac::vac_compact_chunks_try as sift_r3_vac_compact_chunks_try;
-use crate::leaf::vac::vac_cutoff_allowable as sift_r3_vac_cutoff_allowable;
+use crate::leaf::vac::{
+    vac_compact_chunks_try as sift_r3_vac_compact_chunks_try,
+    vac_cutoff_allowable as sift_r3_vac_cutoff_allowable,
+};
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct OrphanKey {

@@ -32,8 +32,7 @@ use sift_host::SiftError;
 use sift_pg_agg_plan_cold::plan::maint::entry::promote_locked;
 use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_rs_maint_vacuum_merge;
 use sift_pg_agg_plan_cold::plan::maint::step::sift_maint_step_cold_admitted;
-use sift_pg_base::pg::externs;
-use sift_pg_base::pg::mcxt;
+use sift_pg_base::pg::{externs, mcxt};
 use sift_pg_base::sys;
 use sift_pg_f2_storage::storage::common::{pg_alloc_cur, pg_mcxt_delete};
 #[repr(C)]

@@ -2,15 +2,12 @@
 
 use sift_codec::{CcKind, CcPolicy, encode_chunk};
 
-use crate::col::gorder::read::SIFT_CGORD_COMPACT;
-use crate::col::gorder::read::SIFT_CGORD_GAPS;
-use crate::col::gorder::read::SIFT_CGORD_RUNS_SHIFT;
-use crate::col::gorder::read::SIFT_CGORD_TIES;
-use crate::col::gorder::seek::SIFT_CGORD_SUB;
-use crate::col::gorder::seek::SiftCGOrdDirC;
-use crate::col::gorder::seek::addr_codes_slice;
-use crate::col::gorder::seek::encode_pos_chunk_vec;
-use crate::col::gorder::seek::encode_seek_chunk_vec;
+use crate::col::gorder::read::{
+    SIFT_CGORD_COMPACT, SIFT_CGORD_GAPS, SIFT_CGORD_RUNS_SHIFT, SIFT_CGORD_TIES,
+};
+use crate::col::gorder::seek::{
+    SIFT_CGORD_SUB, SiftCGOrdDirC, addr_codes_slice, encode_pos_chunk_vec, encode_seek_chunk_vec,
+};
 use crate::col::gquant::encode_gq_sh_to_vec;
 use crate::host_helpers::host_limit;
 use sift_pg_base::c::CAbiHost;

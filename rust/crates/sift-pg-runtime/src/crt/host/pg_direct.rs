@@ -6,8 +6,8 @@ use crate::crt::errctx_extlock::CCheckStepFn;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::{
-    Aggref, Expr, SiftAnalyzer, SiftAnalyzerConfig, SiftCheck, SiftDirChange, SiftErr,
-    SiftIndexStats, SiftMaintClaim, SiftSpool, SiftToken,
+    Aggref, Expr, ParallelContext, SiftAnalyzer, SiftAnalyzerConfig, SiftCheck, SiftDirChange,
+    SiftErr, SiftIndexStats, SiftMaintClaim, SiftSpool, SiftToken,
 };
 use sift_abi::pg::NAMEDATALEN;
 use sift_abi::{
@@ -148,6 +148,8 @@ sift_pg_base::pg_try_status_fns! {
     pub(crate) sift_crt_pg_publish_dir(p0: *mut HostWriteTarget, p1: *mut SiftDirChange) => sift_pg_f1::store::directory_exports::sift_dir_publish((*p0.cast::<super::pg_syms::CSiftWriteTarget>()).index, p1.cast(), p0);
     pub(crate) sift_crt_pg_pace_pay() => crate::maint::pace_crash::sift_f2_pace_pay();
     pub(crate) sift_crt_pg_par_rethrow(p0: *mut HostRel, p1: *mut SiftErr) => sift_pg_core::sys::runtime::arena::sift_err_rethrow(p0, p1.cast());
+    pub(crate) sift_crt_pg_resize(p0: *mut HostWriteTarget, u0: u64, out_ret: *mut u64) => *out_ret = sift_pg_agg_exec::abi::pg_sys::repalloc(p0.cast(), u0 as usize).addr() as u64;
+    pub(crate) sift_crt_pg_wait_workers(p0: *mut ParallelContext) => sift_pg_agg_exec::abi::pg_sys::WaitForParallelWorkersToFinish(p0);
 }
 
 sift_pg_base::pg_plain_fns! {

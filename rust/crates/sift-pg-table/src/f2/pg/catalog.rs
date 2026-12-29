@@ -35,6 +35,8 @@ unsafe extern "C" {
     ) -> *mut sift_abi::PgList;
     fn defGetBoolean(def: *mut DefElem) -> bool;
     fn defGetInt32(def: *mut DefElem) -> i32;
+    #[link_name = "has_subclass"]
+    fn pg_has_subclass(relationId: u32) -> bool;
 }
 
 pg_try! {
@@ -66,13 +68,13 @@ pg_try! {
     try_open_table(in_oid: u32, in_mode: i32) -> *mut sift_abi::HostRel => try_table_open(in_oid, in_mode);
     def_bool(defelem: *mut DefElem) -> bool => defGetBoolean(defelem);
     def_int(defelem: *mut DefElem) -> i32 => defGetInt32(defelem);
+    has_subclass(in_oid: u32) -> bool => pg_has_subclass(in_oid);
 }
 sift_pg_base::pg_extern! {
     pub fn sift_table_pg_event_trigger(in_fc: *mut sift_abi::HostCallInfo, out_ok: *mut bool, out_tree: *mut *mut sift_abi::PgNode, out_event: *mut *mut core::ffi::c_char);
     pub fn sift_table_pg_option_flags(in_ops: *mut SiftTableFormatOps, out_value: *mut u32);
 }
 sift_pg_base::pg_status! {
-    pub fn sift_table_pg_has_subclass(in_oid: u32, out_value: *mut bool);
     pub fn sift_table_pg_is_sift_table(in_oid: u32, out_value: *mut bool);
     pub fn sift_table_pg_namespace_oid(in_str: *mut core::ffi::c_char, out_value: *mut u32);
     pub fn sift_table_pg_relation_exists(in_oid: u32, out_value: *mut bool);
@@ -125,7 +127,6 @@ sift_pg_base::pg_status! {
     pub fn sift_table_pg_require_table(in_relation: *mut sift_abi::HostRel);
     pub fn sift_table_pg_check_publication(in_relation: *mut sift_abi::HostRel);
 }
-pg_call!(has_subclass(in_oid: u32) -> bool => sift_table_pg_has_subclass);
 pg_call!(is_sift_table(in_oid: u32) -> bool => sift_table_pg_is_sift_table);
 pg_call!(namespace_oid(in_str: *mut core::ffi::c_char) -> u32 => sift_table_pg_namespace_oid);
 pg_call!(relation_exists(in_oid: u32) -> bool => sift_table_pg_relation_exists);

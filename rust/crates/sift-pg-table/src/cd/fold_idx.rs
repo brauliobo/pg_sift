@@ -282,63 +282,61 @@ pub unsafe fn sift_rs_fold_idx_gran_collect(
     }: FoldIdxGranCollectReq<'_>,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let Some(idx) = x.as_ref() else {
-                    return Ok(());
-                };
-                let g = gen_idx as usize;
-                let limit = (npages.max(0) as usize).min(idx.inner.npages());
-                let part_gen = idx.inner.part_gen(g);
-                for i in 0..limit {
-                    if !idx.inner.page_hits(g, i, granule_id, win_hi) {
-                        continue;
+        let _f = || {
+            let Some(idx) = x.as_ref() else {
+                return Ok(());
+            };
+            let g = gen_idx as usize;
+            let limit = (npages.max(0) as usize).min(idx.inner.npages());
+            let part_gen = idx.inner.part_gen(g);
+            for i in 0..limit {
+                if !idx.inner.page_hits(g, i, granule_id, win_hi) {
+                    continue;
+                }
+                let (mut first_seq, mut nrec, mut pg): (u32, u32, *const c_char) =
+                    (0, 0, ptr::null());
+                host_call(|eb| {
+                    page_read_try(
+                        page_fn,
+                        page_ctx,
+                        i as i32,
+                        &mut first_seq,
+                        &mut nrec,
+                        &mut pg,
+                        eb,
+                    )
+                })?;
+                let first_ptr = pg.cast::<u8>();
+                let (page_bytes, mut recs) = init_page_recs(pg, false);
+                let (mut left, mut rec_ptr) = (nrec, ptr::null());
+                let mut h = SiftColDeltaEntryHdr::default();
+                while left > 0 && sift_col_delta_recs_next(&mut recs, &mut rec_ptr, &mut h) {
+                    let seq = first_seq;
+                    first_seq = first_seq.wrapping_add(1);
+                    left -= 1;
+                    if seq >= nrecords {
+                        break;
                     }
-                    let (mut first_seq, mut nrec, mut pg): (u32, u32, *const c_char) =
-                        (0, 0, ptr::null());
-                    host_call(|eb| {
-                        page_read_try(
-                            page_fn,
-                            page_ctx,
-                            i as i32,
-                            &mut first_seq,
-                            &mut nrec,
-                            &mut pg,
-                            eb,
-                        )
-                    })?;
-                    let first_ptr = pg.cast::<u8>();
-                    let (page_bytes, mut recs) = init_page_recs(pg, false);
-                    let (mut left, mut rec_ptr) = (nrec, ptr::null());
-                    let mut h = SiftColDeltaEntryHdr::default();
-                    while left > 0 && sift_col_delta_recs_next(&mut recs, &mut rec_ptr, &mut h) {
-                        let seq = first_seq;
-                        first_seq = first_seq.wrapping_add(1);
-                        left -= 1;
-                        if seq >= nrecords {
-                            break;
-                        }
-                        if idx.inner.bit_test(seq)
-                            && h.part_gen == part_gen
-                            && h.granule_id >= granule_id
-                            && h.granule_id < win_hi
-                            && u32::from(h.row_ordinal) >= row_lo
-                            && u32::from(h.row_ordinal) < row_hi
-                            && (!tid_remap_only || (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0)
-                        {
-                            let end_off = (recs.p as usize).saturating_sub(first_ptr as usize);
-                            let cut = cd_record_cut(page_bytes, end_off);
-                            host_call(|eb| {
-                                sift_col_delta_collector_set_cut(collector, cut);
-                                collect_rec_try(collector, rec_ptr, &h, eb)
-                            })?;
-                        }
+                    if idx.inner.bit_test(seq)
+                        && h.part_gen == part_gen
+                        && h.granule_id >= granule_id
+                        && h.granule_id < win_hi
+                        && u32::from(h.row_ordinal) >= row_lo
+                        && u32::from(h.row_ordinal) < row_hi
+                        && (!tid_remap_only || (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0)
+                    {
+                        let end_off = (recs.p as usize).saturating_sub(first_ptr as usize);
+                        let cut = cd_record_cut(page_bytes, end_off);
+                        host_call(|eb| {
+                            sift_col_delta_collector_set_cut(collector, cut);
+                            collect_rec_try(collector, rec_ptr, &h, eb)
+                        })?;
                     }
                 }
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+            }
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_fold_idx_gran_digest(

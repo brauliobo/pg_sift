@@ -590,7 +590,6 @@ SiftStatus sift_ile_upper(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, ui
 	done:
 		(void)0;
 	); }
-SiftStatus sift_table_pg_has_subclass(Oid in_oid, bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = has_subclass(in_oid)); }
 SiftStatus sift_table_pg_is_sift_table(Oid in_oid, bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_relid_is_sift_table(in_oid)); }
 SiftStatus sift_table_pg_table_am(Oid in_oid, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_relid_relam(in_oid)); }
 SiftStatus sift_table_pg_namespace_oid(const char *in_str, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = get_namespace_oid(in_str, true)); }

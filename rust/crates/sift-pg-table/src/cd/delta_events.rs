@@ -23,23 +23,23 @@ use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::rs_out;
 use crate::host::sift_col_delta_gran_map;
 use crate::leaf::cd_exec::sift_col_delta_disk_reader;
-use crate::leaf::cd_fold::cd_own as sift_pg_cd_own;
-use crate::leaf::cd_fold::cd_phase_visit as sift_pg_cd_phase_visit;
-use crate::leaf::cd_fold::cd_walk_rev_read_try as sift_pg_cd_walk_rev_read_try;
-use crate::leaf::cd_fold::cd_walk_rev_visit_try as sift_pg_cd_walk_rev_visit_try;
-use crate::leaf::cd_fold::cd_watch_read_page_try as sift_pg_cd_watch_read_page_try;
-use crate::leaf::cd_fold::cd_watch_visit_try as sift_pg_cd_watch_visit_try;
 use crate::leaf::cd_fold::{
     cd_corrupt_chain, cd_entry_watch_fields, cd_epq_arm_xact, cd_fold_collect_rec_try,
     cd_fold_idx_alloc_cx, cd_fold_page_read_try, cd_foreign_emit_one, cd_foreign_env,
     cd_foreign_finish_commit, cd_foreign_visit_hooks, cd_mcxt_reset, cd_mcxt_switch, cd_rel_loc,
     cd_snap_mvcc_cid, cd_xid_precedes,
 };
+use crate::leaf::cd_fold::{
+    cd_own as sift_pg_cd_own, cd_phase_visit as sift_pg_cd_phase_visit,
+    cd_walk_rev_read_try as sift_pg_cd_walk_rev_read_try,
+    cd_walk_rev_visit_try as sift_pg_cd_walk_rev_visit_try,
+    cd_watch_read_page_try as sift_pg_cd_watch_read_page_try,
+    cd_watch_visit_try as sift_pg_cd_watch_visit_try,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 use sift_shm::RelFileLocator;
 /* =========================================================================
  * 3. EPQ, Watch, Walk-Reverse, FoldIdx, Foreign direct C-ABI exports

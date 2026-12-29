@@ -32,8 +32,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::posting::tf::{CGroupBounds, CTfPos};
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::bm25::simd::SiftGrp;
 pub unsafe fn sift_post_bmw128_ub(
     c: *mut CSiftPostingCursor,

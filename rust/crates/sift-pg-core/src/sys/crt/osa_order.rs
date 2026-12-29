@@ -1,8 +1,7 @@
 use super::host_cb::{PgHost, PgOpCb};
 use core::ffi::{c_int, c_void};
-use sift_col_am::osa::osa_lerp as osa_lerp_impl;
-use sift_col_am::osa::osa_prop as osa_prop_impl;
 use sift_col_am::osa::{ModeHost, ModeTable, OsaShipState, mode_canonical_f8, mode_type_countable};
+use sift_col_am::osa::{osa_lerp as osa_lerp_impl, osa_prop as osa_prop_impl};
 use sift_host::SiftError;
 /* ---- 1. agg/osa/mode.c ---- */
 pub const OSA_MODE_HASH: u32 = 1;

@@ -483,16 +483,14 @@ pub unsafe extern "C" fn sift_mem_end(t: *mut CMemTracker) {
     }
 }
 pub extern "C" fn sift_mem_trim_os() {
-    {
-        sift_r3_host_malloc_trim();
-        TRIM_ACCUM.with(|c| c.set(0));
-        let floor = if sift_r3_host_have_mallinfo2() {
-            sift_r3_host_heap_free_bytes()
-        } else {
-            0
-        };
-        TRIM_FREE_FLOOR.with(|c| c.set(floor));
-    }
+    sift_r3_host_malloc_trim();
+    TRIM_ACCUM.with(|c| c.set(0));
+    let floor = if sift_r3_host_have_mallinfo2() {
+        sift_r3_host_heap_free_bytes()
+    } else {
+        0
+    };
+    TRIM_FREE_FLOOR.with(|c| c.set(floor));
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_trim_if_free(min_free_bytes: usize) {

@@ -1,14 +1,9 @@
-use crate::crt::host::leaf::actions;
-use crate::crt::host::leaf::op_sql;
-use crate::crt::host::leaf::q;
-use crate::crt::host::leaf::q_sql;
-use crate::crt::host::pg;
-use crate::crt::host::pg_syms;
-use crate::crt::host::sql_inspect;
+use crate::crt::host::leaf::{actions, op_sql, q_sql};
 use crate::crt::host::{
     ERRCODE_OBJECT_NOT_IN_PREREQ, ERRCODE_WRONG_OBJECT_TYPE, set_pg_err, sift_par_host_pfree,
     sift_r3_host_recovery_in_progress, sift_r3_host_rel_name,
 };
+use crate::crt::host::{pg, pg_syms, sql_inspect};
 use crate::crt::meta_peek::{sift_rs_r3_meta_resolve_major, sift_rs_r3_meta_resolve_minor};
 use crate::crt::misc::sift_shrink_block_name;
 use crate::crt::{cstr_or_empty, pg_rs_call};
@@ -435,7 +430,7 @@ pub(crate) unsafe fn sift_sql_host_scratch_create(
 }
 #[inline]
 pub(crate) unsafe fn sift_sql_host_scratch_reset(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { q::mcxt_reset(cx) };
+    unsafe { super::pg_syms::MemoryContextReset(cx) };
 }
 pub(crate) unsafe fn sift_sql_host_table_options_unapplied_rel(
     rel: *mut HostRel,

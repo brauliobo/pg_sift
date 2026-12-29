@@ -7,18 +7,14 @@ use crate::crt::host::pg_syms::{
     CErrorDataHead, CSiftCheck, CSiftOwnerSql, FreeErrorData, INT8ARRAYOID, MemoryContextDelete,
     SIFT_CHECK_WHOLE, SPI_OK_SELECT, sift_catalog, sift_pg_tranche_new, sift_pg_tranche_register,
 };
-use crate::crt::host::runtime;
-use crate::crt::host::shm;
 use crate::crt::host::{ERRCODE_NULL_NOT_ALLOWED, set_pg_err};
-use crate::crt::manifest_combiner;
-use crate::crt::small;
+use crate::crt::host::{runtime, shm};
+use crate::crt::{manifest_combiner, small};
 use crate::csys::shm_dsmreg::sift_rs_dsm_try;
 use crate::shm::combiner;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem;
-use core::ptr;
-use core::slice;
+use core::{mem, ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_fsm::wire;
 use sift_pg_base::zero::FromZeros;

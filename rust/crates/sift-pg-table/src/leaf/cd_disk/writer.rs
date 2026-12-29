@@ -1,6 +1,5 @@
 use crate::leaf::cd_disk::*;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 /* ---- CDDIR page helpers (`cd_dir_cov.rs`) ---- */
 pub unsafe fn cdd_page_layout_info(
     pg: *const c_char,

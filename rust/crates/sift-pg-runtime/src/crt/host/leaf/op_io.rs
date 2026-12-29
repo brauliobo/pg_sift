@@ -12,15 +12,12 @@ use crate::crt::host::pg_syms::{
 use crate::crt::host::set_pg_err;
 use crate::crt::progress_ops;
 use crate::crt::reader::CSrRange;
-use crate::f1::store::dirchain_memo;
-use crate::f1::store::store;
+use crate::f1::store::{dirchain_memo, store};
 use crate::maint::pace_crash;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem;
-use core::ptr;
-use core::slice;
 #[cfg(feature = "testing")]
 use core::sync::atomic;
+use core::{mem, ptr, slice};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{SiftErrBuf, SiftStatus};
 #[cfg(feature = "testing")]

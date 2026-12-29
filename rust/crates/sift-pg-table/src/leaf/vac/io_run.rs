@@ -417,10 +417,9 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                     let _ = sift_fsm_reclaim(vr.rel);
                 }
                 if vr.tr && !sift_maint_step_spent(sift_f2_step_budget()) {
-                    {
-                        sift_colz_thread_fini();
-                        sift_mem_trim_os();
-                    }
+                    sift_colz_thread_fini();
+                    sift_mem_trim_os();
+
                     let st = store_open_impl(vr.rel)?;
                     let gcut = if vr.em || sift_maint_step_active() {
                         vr.gbef

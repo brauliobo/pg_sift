@@ -3,8 +3,6 @@ use crate::abi::pg_types;
 use crate::col::compress::{sift_colz_thread_fini, sift_colz_thread_init};
 use crate::crt::host::cb_sql::{par_pool_exit_cb, par_pool_fork_cb, par_pool_proc_exit_cb};
 use crate::crt::host::leaf::queries::{relid_relam, type_align};
-use crate::crt::host::par;
-use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     ACCESS_SHARE_LOCK, GetCurrentCommandId, InterruptHoldoffCount, IsTransactionState,
     ProcDiePending, QueryCancelHoldoffCount, QueryCancelPending, SharedInvalidMessageCounter,
@@ -13,14 +11,11 @@ use crate::crt::host::pg_syms::{
     sigdelset, sigfillset,
 };
 use crate::crt::host::shm_budget;
-use crate::csys::par_pool;
-use crate::csys::sql_api;
-use crate::csys::store_qual;
+use crate::crt::host::{par, pg};
+use crate::csys::{par_pool, sql_api, store_qual};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
-use core::mem;
-use core::ptr;
-use core::slice;
+use core::{mem, ptr, slice};
 use sift_abi::PgNode;
 use sift_pg_agg_plan_cold::plan::maint::inspect;
 use sift_pg_col::host::types;

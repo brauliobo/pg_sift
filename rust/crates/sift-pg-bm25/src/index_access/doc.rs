@@ -247,9 +247,8 @@ pub(crate) fn attr_array_set_impl(
     })?;
     let dst = unsafe { opt_slice_mut(raw.cast::<i64>(), u) };
     dst.copy_from_slice(&vals[..u]);
-    {
-        *out_set = raw.cast::<i64>()
-    };
+
+    *out_set = raw.cast::<i64>();
     Ok(u as c_int)
 }
 pub(crate) fn build_attr_layout(

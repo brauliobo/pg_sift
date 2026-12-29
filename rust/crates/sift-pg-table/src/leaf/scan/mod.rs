@@ -288,10 +288,9 @@ pub unsafe fn sc_par_estimate_try(rel: *mut HostRel) -> Result<usize, SiftError>
     let old2 = unsafe { sift_r3_mcxt_switch(top.cast()) };
     sift_xact_touch();
     if !SC_PAR_HOOKED.get() {
-        {
-            sift_xact_callback(Some(sc_par_xend), ptr::null_mut());
-            sift_subxact_callback(Some(sc_par_sub), ptr::null_mut());
-        }
+        sift_xact_callback(Some(sc_par_xend), ptr::null_mut());
+        sift_subxact_callback(Some(sc_par_sub), ptr::null_mut());
+
         SC_PAR_HOOKED.set(true);
     }
     unsafe {

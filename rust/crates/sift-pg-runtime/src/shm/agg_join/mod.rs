@@ -1,8 +1,4 @@
-use crate::shm::agg_join::ext::dg;
-use crate::shm::agg_join::ext::pairs;
-use crate::shm::agg_join::ext::rels;
-use crate::shm::agg_join::ext::ro;
-use crate::shm::agg_join::ext::seed;
+use crate::shm::agg_join::ext::{dg, pairs, rels, ro, seed};
 pub use sift_pg_agg_abi::sys::shm_agg_join::PgExtCb;
 pub mod exports;
 pub mod ext;

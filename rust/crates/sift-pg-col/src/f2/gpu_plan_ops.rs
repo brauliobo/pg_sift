@@ -10,8 +10,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_gpu::{SIFT_VK_MAXCOLS, SiftVkKey, SiftVkTabKey, wire_gran_meta};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 pub unsafe extern "C" fn sift_rs_gpu_f2_drop_priv(priv_ptr: *mut GpuPlanPriv) {
     if priv_ptr.is_null() {
         return;

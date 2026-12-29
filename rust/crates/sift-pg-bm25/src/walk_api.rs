@@ -22,8 +22,7 @@ use crate::posting_api::{
     sift_post_open_verified, sift_post_window_bound, sift_post_window_seek,
 };
 use crate::posting_tf_api::{sift_post_bounds, sift_post_check, sift_post_group_tf};
-use crate::query_api::check_r3;
-use crate::query_api::checked_call;
+use crate::query_api::{check_r3, checked_call};
 use crate::seg_abi::{
     CDocCache, CDocMap, CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_SHIFT, SIFT_SB_PAGES,
     SIFT_SEGFMT_F21, SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_PACKED,

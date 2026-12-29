@@ -5,9 +5,7 @@ pub mod ast;
 pub mod attr;
 pub mod build;
 pub mod path;
-use super::hook_dispatch;
-use super::host;
-use super::planner_costs;
+use super::{hook_dispatch, host, planner_costs};
 use crate::planner_maintenance::planner;
 use core::ffi::c_void;
 use core::ptr;
@@ -23,57 +21,22 @@ use super::plan_match::{
     query_limit, reads_score_of, rel_secured, scan_limit, scan_match_clause, score_exprs,
     score_walker_collect, sorted_by_score, tie_node,
 };
-use crate::planner_maintenance::plan::ast::NT_AGGREF;
-use crate::planner_maintenance::plan::ast::NT_APPEND;
-use crate::planner_maintenance::plan::ast::NT_APPENDPATH;
-use crate::planner_maintenance::plan::ast::NT_BITMAPAND;
-use crate::planner_maintenance::plan::ast::NT_BITMAPHEAPSCAN;
-use crate::planner_maintenance::plan::ast::NT_BITMAPINDEXSCAN;
-use crate::planner_maintenance::plan::ast::NT_CONST;
-use crate::planner_maintenance::plan::ast::NT_CUSTOMPATH;
-use crate::planner_maintenance::plan::ast::NT_CUSTOMSCAN;
-use crate::planner_maintenance::plan::ast::NT_FUNCEXPR;
-use crate::planner_maintenance::plan::ast::NT_GATHERPATH;
-use crate::planner_maintenance::plan::ast::NT_MERGEAPPEND;
-use crate::planner_maintenance::plan::ast::NT_MERGEAPPENDPATH;
-use crate::planner_maintenance::plan::ast::NT_MODIFYTABLE;
-use crate::planner_maintenance::plan::ast::NT_OPEXPR;
-use crate::planner_maintenance::plan::ast::NT_PROJECTIONPATH;
-use crate::planner_maintenance::plan::ast::NT_SORTPATH;
-use crate::planner_maintenance::plan::ast::NT_SUBQUERYSCAN;
-use crate::planner_maintenance::plan::ast::NT_TARGETENTRY;
-use crate::planner_maintenance::plan::ast::SIFT_MODE_RANKED;
-use crate::planner_maintenance::plan::ast::SIFT_MODE_UNORDERED;
-use crate::planner_maintenance::plan::ast::SIFT_PRIV_MODE;
-use crate::planner_maintenance::plan::ast::SIFT_PUSHDOWN_FORCE;
-use crate::planner_maintenance::plan::ast::bms_is_member;
-use crate::planner_maintenance::plan::ast::bms_is_singleton;
-use crate::planner_maintenance::plan::ast::bms_is_subset;
-use crate::planner_maintenance::plan::ast::catalog_oids;
-use crate::planner_maintenance::plan::ast::list_append;
-use crate::planner_maintenance::plan::ast::list_concat_unique;
-use crate::planner_maintenance::plan::ast::list_delete_ptr;
-use crate::planner_maintenance::plan::ast::list_len;
-use crate::planner_maintenance::plan::ast::list_nth;
-use crate::planner_maintenance::plan::ast::node_equal;
-use crate::planner_maintenance::plan::ast::node_inspect;
-use crate::planner_maintenance::plan::ast::planner_globals;
-use crate::planner_maintenance::plan::ast::root_info;
-use crate::planner_maintenance::plan::ast::strip_relabel;
-use crate::planner_maintenance::plan::attr::filter_bitmap_path;
-use crate::planner_maintenance::plan::attr::scan_attr_tests;
-use crate::planner_maintenance::plan::attr::scan_include_col;
-use crate::planner_maintenance::plan::attr::scan_semi_tests;
-use crate::planner_maintenance::plan::path::ScanCand;
-use crate::planner_maintenance::plan::path::add_parallel_count;
-use crate::planner_maintenance::plan::path::add_scan_paths;
-use crate::planner_maintenance::plan::path::any_list_too_long;
-use crate::planner_maintenance::plan::path::cheaper;
-use crate::planner_maintenance::plan::path::count_path;
-use crate::planner_maintenance::plan::path::keyed_path;
-use crate::planner_maintenance::plan::path::late_quals;
-use crate::planner_maintenance::plan::path::scan_est;
-use crate::planner_maintenance::plan::path::unknown_query_path;
+use crate::planner_maintenance::plan::ast::{
+    NT_AGGREF, NT_APPEND, NT_APPENDPATH, NT_BITMAPAND, NT_BITMAPHEAPSCAN, NT_BITMAPINDEXSCAN,
+    NT_CONST, NT_CUSTOMPATH, NT_CUSTOMSCAN, NT_FUNCEXPR, NT_GATHERPATH, NT_MERGEAPPEND,
+    NT_MERGEAPPENDPATH, NT_MODIFYTABLE, NT_OPEXPR, NT_PROJECTIONPATH, NT_SORTPATH, NT_SUBQUERYSCAN,
+    NT_TARGETENTRY, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED, SIFT_PRIV_MODE, SIFT_PUSHDOWN_FORCE,
+    bms_is_member, bms_is_singleton, bms_is_subset, catalog_oids, list_append, list_concat_unique,
+    list_delete_ptr, list_len, list_nth, node_equal, node_inspect, planner_globals, root_info,
+    strip_relabel,
+};
+use crate::planner_maintenance::plan::attr::{
+    filter_bitmap_path, scan_attr_tests, scan_include_col, scan_semi_tests,
+};
+use crate::planner_maintenance::plan::path::{
+    ScanCand, add_parallel_count, add_scan_paths, any_list_too_long, cheaper, count_path,
+    keyed_path, late_quals, scan_est, unknown_query_path,
+};
 
 use sift_pg_base::abi::consts::{RELKIND_MATVIEW, RELKIND_RELATION};
 const UPPERREL_ORDERED: i64 = 6;

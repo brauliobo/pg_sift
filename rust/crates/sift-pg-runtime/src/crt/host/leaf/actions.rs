@@ -1,19 +1,15 @@
 use crate::bm25::analyze;
-use crate::crt::host::leaf::actions;
-use crate::crt::host::leaf::op;
-use crate::crt::host::leaf::q_rt;
+use crate::crt::host::leaf::{actions, op, q_rt};
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     ACCESS_SHARE_LOCK, CArgMeta, CArgState, NO_LOCK, initStringInfo, pfree, relation_close,
 };
-use crate::crt::host::shm;
-use crate::crt::host::sql_inspect;
 use crate::crt::host::{CastPtrExt, ERRCODE_TRIGGER_VIOLATED, set_pg_err};
+use crate::crt::host::{shm, sql_inspect};
 use crate::pg::externs;
 use crate::root::filter;
 use core::ffi::{CStr, c_char, c_void};
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_abi::ffi::CStringInfoData;
 use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe fn read_fc_text_arg(

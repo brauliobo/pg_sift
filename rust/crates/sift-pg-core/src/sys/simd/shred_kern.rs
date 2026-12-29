@@ -107,8 +107,7 @@ unsafe extern "C" fn minmax_f64_sc(
 mod x86 {
     use super::{SIFT_SHRED_OVERFLOW, SIFT_SHRED_VALUE, SiftShredKernels};
     use core::arch::x86_64::*;
-    use core::ptr;
-    use core::slice;
+    use core::{ptr, slice};
     #[inline(always)]
     const fn lowbits(rem: u32) -> u64 {
         if rem >= 64 {

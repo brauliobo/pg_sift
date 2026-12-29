@@ -3,9 +3,7 @@ use crate::csys::store::sift_store_ops_any;
 use crate::shm::agg_join::{HOST, JoinExtCtx};
 use core::ffi::c_void;
 use core::ptr;
-use sift_col_api::agg_join::common;
-use sift_col_api::agg_join::dim_guard;
-use sift_col_api::agg_join::dim_guard_tree;
+use sift_col_api::agg_join::{common, dim_guard, dim_guard_tree};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggExt;
 use sift_pg_agg_plan::plan::abi::join::{

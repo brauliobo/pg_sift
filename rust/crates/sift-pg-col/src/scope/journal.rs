@@ -1,7 +1,6 @@
 use crate::abi::consts::SIFT_CONN_NO_JOURNAL;
 pub(super) use crate::abi::consts::SIFT_CONN_OK;
-use crate::abi::consts::SIFT_CONN_OVERFLOW;
-use crate::abi::consts::SIFT_SCOPE_MAX;
+use crate::abi::consts::{SIFT_CONN_OVERFLOW, SIFT_SCOPE_MAX};
 pub(super) use crate::common::SIFT_SCOPE_JOURNALS;
 use crate::host::f2::{sift_rs_f2b_journal_merge_two_path, sift_rs_f2b_journal_order_start};
 use crate::pg_prim::sift_cpg_rel_oid;

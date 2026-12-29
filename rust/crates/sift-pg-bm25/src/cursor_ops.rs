@@ -14,8 +14,7 @@ use sift_bm25::bitmap::combinator::{
     peek_gid_lim, seek_eq,
 };
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::bm25::simd::SiftGrp;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -524,19 +523,17 @@ unsafe fn run_cur_seek<E: Into<SiftError>>(
     f: impl FnOnce(&mut FfiCurHost, usize) -> Result<bool, E>,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let ops_v = *ops;
-                let mut host = FfiCurHost {
-                    ops: ops_v,
-                    tids_out: ptr::null_mut(),
-                };
-                let ok = f(&mut host, c as usize).map_err(Into::into)?;
-                *out_grp = if ok { &(*c).g } else { ptr::null() };
-                Ok(())
+        let _f = || {
+            let ops_v = *ops;
+            let mut host = FfiCurHost {
+                ops: ops_v,
+                tids_out: ptr::null_mut(),
             };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+            let ok = f(&mut host, c as usize).map_err(Into::into)?;
+            *out_grp = if ok { &(*c).g } else { ptr::null() };
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_cur_gr_seek(

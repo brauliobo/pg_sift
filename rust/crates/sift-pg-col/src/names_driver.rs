@@ -1,5 +1,4 @@
-use crate::abi::consts::LOCK_ACCESS_SHARE;
-use crate::abi::consts::LOCK_NO;
+use crate::abi::consts::{LOCK_ACCESS_SHARE, LOCK_NO};
 use crate::leaves::access;
 use crate::names;
 use crate::{
@@ -126,19 +125,17 @@ fn capture_derived(
     index: *mut sift_abi::HostRel,
 ) -> Result<Option<(u32, u32)>, SiftError> {
     let (c_b0, c_u0, c_u1) = unsafe {
-        {
-            let mut c_b0 = Default::default();
-            let mut c_u0 = Default::default();
-            let mut c_u1 = Default::default();
-            host_result!(access::sift_cm_names_capture_identity(
-                heap.cast(),
-                index.cast(),
-                &mut c_b0,
-                &mut c_u0,
-                &mut c_u1
-            ))
-            .map(|()| (c_b0, c_u0, c_u1))
-        }
+        let mut c_b0 = Default::default();
+        let mut c_u0 = Default::default();
+        let mut c_u1 = Default::default();
+        host_result!(access::sift_cm_names_capture_identity(
+            heap.cast(),
+            index.cast(),
+            &mut c_b0,
+            &mut c_u0,
+            &mut c_u1
+        ))
+        .map(|()| (c_b0, c_u0, c_u1))
     }?;
     Ok(c_b0.then_some((c_u0 as u32, c_u1 as u32)))
 }
@@ -184,16 +181,14 @@ fn follow_attribute(indexoid: u32, pos: i32, ch: &SiftNameChange) -> Result<(), 
 }
 fn derived_am(oid: u32) -> Result<(u64, bool), SiftError> {
     unsafe {
-        {
-            let mut am = Default::default();
-            let mut derived = Default::default();
-            host_result!(access::sift_cm_derived_am(
-                u64::from(oid),
-                &mut am,
-                &mut derived
-            ))
-            .map(|()| (am, derived))
-        }
+        let mut am = Default::default();
+        let mut derived = Default::default();
+        host_result!(access::sift_cm_derived_am(
+            u64::from(oid),
+            &mut am,
+            &mut derived
+        ))
+        .map(|()| (am, derived))
     }
 }
 fn follow_column(heapoid: u32, attno: i16, ch: &SiftNameChange) -> Result<(), SiftError> {

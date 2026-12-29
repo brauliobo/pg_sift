@@ -17,8 +17,7 @@ use crate::index_access::host::system::{
 use crate::index_access::{block_sb, with_mcxt};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::format::SIFT_F2_FMT_2_1;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_OFFMASK_WORDS};
 use sift_abi::{HostRel, SiftStatus};
 use sift_host::SiftError;
 use std::collections::HashMap;

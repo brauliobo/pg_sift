@@ -13,11 +13,11 @@ pub mod sketches;
 pub mod sys;
 #[macro_export]
 macro_rules! st_try {
-    ($st:expr) => {{
+    ($st:expr) => {
         let st: ::sift_abi::SiftStatus = $st;
         if !st.is_ok() {
             return st;
         }
-    }};
+    };
 }
 mod host_callbacks;

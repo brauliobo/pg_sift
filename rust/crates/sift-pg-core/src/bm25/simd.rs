@@ -673,7 +673,7 @@ pub(crate) unsafe fn ef_rank_inline(
 #[macro_export]
 #[doc(hidden)]
 macro_rules! bm25_vop_vec_body {
-    ($o:expr, $a:expr, $b:expr, $n:expr, $op:expr, $step:expr, $ld:expr, $st:expr, $and:expr, $or:expr, $andnot:expr) => {{
+    ($o:expr, $a:expr, $b:expr, $n:expr, $op:expr, $step:expr, $ld:expr, $st:expr, $and:expr, $or:expr, $andnot:expr) => {
         let mut i = 0usize;
         while i + $step <= $n {
             let va = $ld($a.add(i).cast());
@@ -687,12 +687,12 @@ macro_rules! bm25_vop_vec_body {
             i += $step;
         }
         $crate::bm25::simd::vop_tail_inline($o, $a, $b, i, $n, $op);
-    }};
+    };
 }
 #[macro_export]
 #[doc(hidden)]
 macro_rules! bm25_ef_pack_vec_body {
-    ($args:expr, $step:expr, ($ld:expr, $st:expr, $set1:expr, $init_vk:expr), ($shl:expr, $shr:expr, $sr16:expr, $and:expr, $or:expr, $sub:expr, $add:expr), ($vob:expr, $vl:expr)) => {{
+    ($args:expr, $step:expr, ($ld:expr, $st:expr, $set1:expr, $init_vk:expr), ($shl:expr, $shr:expr, $sr16:expr, $and:expr, $or:expr, $sub:expr, $add:expr), ($vob:expr, $vl:expr)) => {
         let mut lo_buf = [0u64; $crate::bm25::simd::SIFT_LIST_BLOCK];
         let mut hi_buf = [0u64; $crate::bm25::simd::SIFT_LIST_BLOCK];
         let m_off = $set1(0xFFFFu64);
@@ -718,12 +718,12 @@ macro_rules! bm25_ef_pack_vec_body {
             k += $step;
         }
         $crate::bm25::simd::ef_pack_tail(&$args, k, &mut lo_buf, &mut hi_buf);
-    }};
+    };
 }
 #[macro_export]
 #[doc(hidden)]
 macro_rules! bm25_bmw_minmax_vec_body {
-    ($tf:expr, $dl:expr, $n:expr, $dl_unknown:expr, $max_tf:expr, $min_dl:expr, $tf_step:expr, $dl_step:expr, $zero_tf:expr, $ld_tf:expr, $max_u8:expr, $hmax_u8:expr, $max_u16_init:expr, $ld_dl:expr, $min_u16:expr, $hmin_u16:expr) => {{
+    ($tf:expr, $dl:expr, $n:expr, $dl_unknown:expr, $max_tf:expr, $min_dl:expr, $tf_step:expr, $dl_step:expr, $zero_tf:expr, $ld_tf:expr, $max_u8:expr, $hmax_u8:expr, $max_u16_init:expr, $ld_dl:expr, $min_u16:expr, $hmin_u16:expr) => {
         let mut vmtf = $zero_tf;
         let (mut i_tf, mut i_dl) = (0u32, 0u32);
         while i_tf + $tf_step <= $n {
@@ -750,7 +750,7 @@ macro_rules! bm25_bmw_minmax_vec_body {
                 min_dl: $min_dl,
             },
         );
-    }};
+    };
 }
 #[unsafe(no_mangle)]
 pub static sift_kern_scalar: SiftKernels = crate::bm25::scalar::SCALAR_TABLE;

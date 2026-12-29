@@ -12,8 +12,7 @@ pub struct RsFstBuilder {
     hash_fn: SiftFstHashFn,
 }
 use crate::consts::{SQ_FUZZY, SQ_REGEX};
-use sift_pg_base::abi::consts::SQ_PREFIX;
-use sift_pg_base::abi::consts::SQ_WILDCARD;
+use sift_pg_base::abi::consts::{SQ_PREFIX, SQ_WILDCARD};
 pub fn sift_rs_fst_builder_new() -> *mut RsFstBuilder {
     Box::into_raw(Box::new(RsFstBuilder {
         inner: FstBuilder::new(),

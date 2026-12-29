@@ -633,12 +633,10 @@ fn run_morsel_weighted(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
         let n_lanes = ptr::read_unaligned(q.add(12).cast::<u32>()) as usize;
         let part_starts = core::slice::from_raw_parts(q.add(4360).cast::<u32>(), sizes.len());
         let read_lane = |l: usize| -> (u32, u32) {
-            {
-                let lp = q.add(128 + l * 128);
-                let lo = (*(lp.cast::<AtomicU32>())).load(Ordering::Relaxed);
-                let hi = ptr::read_unaligned(lp.add(4).cast::<u32>());
-                (lo, hi)
-            }
+            let lp = q.add(128 + l * 128);
+            let lo = (*(lp.cast::<AtomicU32>())).load(Ordering::Relaxed);
+            let hi = ptr::read_unaligned(lp.add(4).cast::<u32>());
+            (lo, hi)
         };
         let (lo0, hi0) = read_lane(0);
         let first_lane_g = hi0.saturating_sub(lo0);

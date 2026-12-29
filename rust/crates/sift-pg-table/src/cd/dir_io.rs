@@ -15,15 +15,11 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
-use sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_SCOPE;
-use sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_TIME0;
-use sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_TIME1;
-use sift_pg_base::abi::consts_shared::SIFT_CDLA_TID_ONLY;
-use sift_pg_base::abi::consts_shared::SIFT_CDPG_DIRTY_SCOPE;
-use sift_pg_base::abi::consts_shared::SIFT_CDPG_DIRTY_TIME0;
-use sift_pg_base::abi::consts_shared::SIFT_CDPG_DIRTY_TIME1;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::abi::consts_shared::{
+    SIFT_CDLA_DIRTY_SCOPE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_CDLA_TID_ONLY,
+    SIFT_CDPG_DIRTY_SCOPE, SIFT_CDPG_DIRTY_TIME0, SIFT_CDPG_DIRTY_TIME1,
+};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 #[inline]
 const fn anchor_flags_of(page_flags: u16) -> u16 {

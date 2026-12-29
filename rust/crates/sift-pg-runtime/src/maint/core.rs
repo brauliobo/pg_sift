@@ -3,9 +3,8 @@ use crate::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
 use crate::crt::progress_ops::sift_progress_end;
 use crate::f1::dml::maint_orch::{sift_tbl_bulk_load_pending, sift_tbl_bulk_load_publish};
 use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
-use crate::maint::pg;
-use crate::maint::vacuum;
 use crate::maint::{EXCLUSIVE_LOCK, maintenance_reads, now_ts, pg_call, rel_id, sift_dir_free};
+use crate::maint::{pg, vacuum};
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -352,16 +351,14 @@ pub unsafe fn host_async_request_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                if maintenance_reads::async_maintenance() != 0 {
-                    let wk = (*ops.cast::<CMaintOpsHead>()).worker;
-                    let _ = request_worker_impl(index, wk)?;
-                }
-                Ok(())
-            };
-            guard::run_ffi(err, _f)
-        }
+        let _f = || {
+            if maintenance_reads::async_maintenance() != 0 {
+                let wk = (*ops.cast::<CMaintOpsHead>()).worker;
+                let _ = request_worker_impl(index, wk)?;
+            }
+            Ok(())
+        };
+        guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn host_rewrite_due_try(
@@ -422,13 +419,11 @@ pub unsafe fn host_schedule_f1_retry_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                sift_maint_schedule_f1_retry(index, retry_at);
-                Ok(())
-            };
-            guard::run_ffi(err, _f)
-        }
+        let _f = || {
+            sift_maint_schedule_f1_retry(index, retry_at);
+            Ok(())
+        };
+        guard::run_ffi(err, _f)
     }
 }
 pub(super) use crate::abi::consts::SIFT_META_FAILURES_MASK;

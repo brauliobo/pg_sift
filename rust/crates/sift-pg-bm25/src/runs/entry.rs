@@ -3,8 +3,7 @@ use crate::host::{
     host_in_temp_mcxt, pg_alloc, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch,
     pg_pfree, pg_spool_budget, pg_spool_close,
 };
-use crate::query_api::check_r3;
-use crate::query_api::checked_call;
+use crate::query_api::{check_r3, checked_call};
 /// C-ABI mirror of `RunHome` in `src/bm25/runs.h`.
 pub use crate::runs::CRunHome;
 use crate::runs::io::io_varint_rs;
@@ -22,8 +21,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostWriteTarget, SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::shm::bm25_runs::{
     sift_rs_merge_term_bytes, sift_rs_run_file_fmt, sift_rs_runs_note_term, sift_rs_seg_postings,

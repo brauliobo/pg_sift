@@ -42,47 +42,42 @@ pub(super) fn run_store_alloc_cache(
         0 => {
             let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
             let (g, rel, outfn, batches, naggs) = unsafe {
-                {
-                    let mut c_p1 = Default::default();
-                    let mut c_p2 = Default::default();
-                    let mut c_u1 = Default::default();
-                    let mut c_i4 = Default::default();
-                    let mut c_i5 = Default::default();
-                    host_result!(testing::sift_cm_test_group_begin(
-                        u64::from(sift_cpg_arg_oid(fcinfo, 0)),
-                        sift_cpg_arg_bool(fcinfo, 1),
-                        i64::from(sift_cpg_arg_i32(fcinfo, 2)),
-                        crate::common::arg_i32_or_zero(fcinfo, 3),
-                        crate::common::arg_i32_or_zero(fcinfo, 4),
-                        if sift_cpg_arg_isnull(fcinfo, 5) {
-                            0
-                        } else {
-                            sift_cpg_arg_i64(fcinfo, 5)
-                        },
-                        &mut c_p1,
-                        &mut c_p2,
-                        &mut c_u1,
-                        &mut c_i4,
-                        &mut c_i5
-                    ))
-                    .map(|()| (c_p1, c_p2, c_u1, c_i4, c_i5))
-                }
+                let mut c_p1 = Default::default();
+                let mut c_p2 = Default::default();
+                let mut c_u1 = Default::default();
+                let mut c_i4 = Default::default();
+                let mut c_i5 = Default::default();
+                host_result!(testing::sift_cm_test_group_begin(
+                    u64::from(sift_cpg_arg_oid(fcinfo, 0)),
+                    sift_cpg_arg_bool(fcinfo, 1),
+                    i64::from(sift_cpg_arg_i32(fcinfo, 2)),
+                    crate::common::arg_i32_or_zero(fcinfo, 3),
+                    crate::common::arg_i32_or_zero(fcinfo, 4),
+                    if sift_cpg_arg_isnull(fcinfo, 5) {
+                        0
+                    } else {
+                        sift_cpg_arg_i64(fcinfo, 5)
+                    },
+                    &mut c_p1,
+                    &mut c_p2,
+                    &mut c_u1,
+                    &mut c_i4,
+                    &mut c_i5
+                ))
+                .map(|()| (c_p1, c_p2, c_u1, c_i4, c_i5))
             }?;
             let r = (|| -> Result<(), SiftError> {
                 loop {
                     let (nc_b0, nc_u0, nc_u2, nc_u3, nc_b1) = unsafe {
-                        {
-                            let mut nc_b0 = Default::default();
-                            let mut nc_u0 = Default::default();
-                            let mut nc_u2 = Default::default();
-                            let mut nc_u3 = Default::default();
-                            let mut nc_b1 = Default::default();
-                            host_result!(testing::sift_cm_test_group_next(
-                                g, outfn, &mut nc_b0, &mut nc_u0, &mut nc_u2, &mut nc_u3,
-                                &mut nc_b1
-                            ))
-                            .map(|()| (nc_b0, nc_u0, nc_u2, nc_u3, nc_b1))
-                        }
+                        let mut nc_b0 = Default::default();
+                        let mut nc_u0 = Default::default();
+                        let mut nc_u2 = Default::default();
+                        let mut nc_u3 = Default::default();
+                        let mut nc_b1 = Default::default();
+                        host_result!(testing::sift_cm_test_group_next(
+                            g, outfn, &mut nc_b0, &mut nc_u0, &mut nc_u2, &mut nc_u3, &mut nc_b1
+                        ))
+                        .map(|()| (nc_b0, nc_u0, nc_u2, nc_u3, nc_b1))
                     }?;
                     if !nc_b0 {
                         break;
@@ -313,15 +308,13 @@ pub(super) fn run_part_op(
             let r = (|| -> Result<(), SiftError> {
                 let pc_b0: bool = false;
                 let (pc_i1, _, pc_p3) = unsafe {
-                    {
-                        let mut pc_i1 = Default::default();
-                        let mut pc_p2 = Default::default();
-                        let mut pc_p3 = Default::default();
-                        host_result!(testing::sift_cm_test_read_parts(
-                            idx, pc_b0, &mut pc_i1, &mut pc_p2, &mut pc_p3
-                        ))
-                        .map(|()| (pc_i1, pc_p2, pc_p3))
-                    }
+                    let mut pc_i1 = Default::default();
+                    let mut pc_p2 = Default::default();
+                    let mut pc_p3 = Default::default();
+                    host_result!(testing::sift_cm_test_read_parts(
+                        idx, pc_b0, &mut pc_i1, &mut pc_p2, &mut pc_p3
+                    ))
+                    .map(|()| (pc_i1, pc_p2, pc_p3))
                 }?;
                 let np = pc_i1 as c_int;
                 if k < 0 || k + 1 >= np {
@@ -358,15 +351,13 @@ pub(super) fn run_part_op(
             let how = unsafe { CStr::from_ptr(how_p) }.to_str().unwrap_or("");
             let r = (|| -> Result<(), SiftError> {
                 let (pc_i1, pc_p2, pc_p3) = unsafe {
-                    {
-                        let mut pc_i1 = Default::default();
-                        let mut pc_p2 = Default::default();
-                        let mut pc_p3 = Default::default();
-                        host_result!(testing::sift_cm_test_read_parts(
-                            idx, true, &mut pc_i1, &mut pc_p2, &mut pc_p3
-                        ))
-                        .map(|()| (pc_i1, pc_p2, pc_p3))
-                    }
+                    let mut pc_i1 = Default::default();
+                    let mut pc_p2 = Default::default();
+                    let mut pc_p3 = Default::default();
+                    host_result!(testing::sift_cm_test_read_parts(
+                        idx, true, &mut pc_i1, &mut pc_p2, &mut pc_p3
+                    ))
+                    .map(|()| (pc_i1, pc_p2, pc_p3))
                 }?;
                 let np = pc_i1 as c_int;
                 let parts = pc_p3.cast::<SiftDirPartC>();
@@ -580,17 +571,15 @@ pub(super) fn visibility_counts(fcinfo: *mut sift_abi::HostCallInfo) -> Result<u
             arg as u32
         };
         let (vc_u1, vc_u2) = unsafe {
-            {
-                let mut vc_u1 = Default::default();
-                let mut vc_u2 = Default::default();
-                host_result!(testing::sift_cm_test_visibility_count(
-                    rel.cast(),
-                    u64::from(nblocks),
-                    &mut vc_u1,
-                    &mut vc_u2
-                ))
-                .map(|()| (vc_u1, vc_u2))
-            }
+            let mut vc_u1 = Default::default();
+            let mut vc_u2 = Default::default();
+            host_result!(testing::sift_cm_test_visibility_count(
+                rel.cast(),
+                u64::from(nblocks),
+                &mut vc_u1,
+                &mut vc_u2
+            ))
+            .map(|()| (vc_u1, vc_u2))
         }?;
         let (vis, cln) = (vc_u1 as i64, vc_u2 as i64);
         let (mut ov, mut oc, mut all, mut vmbuf) = (0i64, 0i64, true, 0i32);

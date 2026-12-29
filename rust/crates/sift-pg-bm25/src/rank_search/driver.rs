@@ -484,22 +484,18 @@ pub fn sift_rank_next_k(k: i64) -> i64 {
     k * if k < RANK_FAST_GROWTH_K { 16 } else { 4 }
 }
 pub fn sift_rs_r3_rank_reopen(rk: &mut Ranker) {
-    {
-        if !rk.ties || rk.spill_all {
-            return;
-        }
-        rk.ties = false;
-        rk.complete = false;
-        rk.big_k = rk.big_k.max(rk.nhit);
+    if !rk.ties || rk.spill_all {
+        return;
     }
+    rk.ties = false;
+    rk.complete = false;
+    rk.big_k = rk.big_k.max(rk.nhit);
 }
 pub fn sift_rs_r3_rank_feedback(rk: &mut Ranker, read: i64, kept: i64, want: i64) {
-    {
-        rk.dropping = true;
-        rk.fb_read = read;
-        rk.fb_kept = kept;
-        rk.fb_want = want;
-    }
+    rk.dropping = true;
+    rk.fb_read = read;
+    rk.fb_kept = kept;
+    rk.fb_want = want;
 }
 /* ---- Fallible C-ABI entrypoints ---- */
 pub unsafe fn sift_rs_r3_rank_dead_tid(

@@ -178,7 +178,7 @@ pub(crate) unsafe fn rank_bits(rb: *const u64, pos: u32, n: u32) -> u64 {
 }
 #[cfg(not(feature = "simd-none"))]
 macro_rules! bm25_for_each_knorm_byte {
-    ($knorm:expr, $dl:expr, $mask:expr, $npages:expr, $bytes_nz:expr, |$kp:ident, $row:ident, $s:ident, $k:ident, $last:ident| $body:block) => {{
+    ($knorm:expr, $dl:expr, $mask:expr, $npages:expr, $bytes_nz:expr, |$kp:ident, $row:ident, $s:ident, $k:ident, $last:ident| $body:block) => {
         for p in 0..(($npages).max(0) as usize) {
             let pm = ($mask).add(p * SIFT_OFFMASK_WORDS);
             let pb = pm.cast::<u8>();
@@ -197,13 +197,13 @@ macro_rules! bm25_for_each_knorm_byte {
                 nz &= nz - 1;
             }
         }
-    }};
+    };
 }
 #[cfg(not(feature = "simd-none"))]
 pub(crate) use bm25_for_each_knorm_byte;
 #[cfg(not(feature = "simd-none"))]
 macro_rules! bm25_ub_accum_loop {
-    ($ub:expr, $bounds:expr, $w:expr, $n:expr, $step:expr, $step_fn:expr) => {{
+    ($ub:expr, $bounds:expr, $w:expr, $n:expr, $step:expr, $step_fn:expr) => {
         let len = ($n).max(0) as usize;
         let mut i = 0usize;
         while i + $step <= len {
@@ -211,7 +211,7 @@ macro_rules! bm25_ub_accum_loop {
             i += $step;
         }
         ub_accum_scalar_rs(($ub).add(i), ($bounds).add(i), $w, (len - i) as i32);
-    }};
+    };
 }
 #[cfg(not(feature = "simd-none"))]
 pub(crate) use bm25_ub_accum_loop;

@@ -10,9 +10,8 @@ use crate::crt::test::{
 use crate::f1::store::host::GetCurrentTimestamp;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_void};
-use core::mem;
-use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::{mem, ptr};
 use sift_abi::handles::SiftMaintTestWatch;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg_leaf;

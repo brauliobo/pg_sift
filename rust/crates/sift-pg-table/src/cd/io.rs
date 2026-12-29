@@ -7,8 +7,7 @@ use crate::common::{
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_MAGIC;
-use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_VERSION;
+use sift_pg_base::abi::consts_shared::{SIFT_COL_DELTA_MAGIC, SIFT_COL_DELTA_VERSION};
 const SIFT_CDPG_KNOWN: u16 = 0x003F;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -26,14 +25,15 @@ pub struct CHeadMaskInfo {
     pub anchor_npages: u32,
     pub chain_mask: u32,
 }
-use crate::leaf::cd_exec::cdi_fresh_entry_try as sift_r3_cdi_fresh_entry_try;
-use crate::leaf::cd_exec::cdi_head_mask_read_try as sift_r3_cdi_head_mask_read_try;
-use crate::leaf::cd_exec::cdi_load_map_pruned_try as sift_r3_cdi_load_map_pruned_try;
-use crate::leaf::cd_exec::cdi_load_pruned_try as sift_r3_cdi_load_pruned_try;
-use crate::leaf::cd_exec::cdi_part_att_bloom_try as sift_r3_cdi_part_att_bloom_try;
-use crate::leaf::cd_exec::cdi_plan_try as sift_r3_cdi_plan_try;
-use crate::leaf::cd_exec::cdi_read_captured_try as sift_r3_cdi_read_captured_try;
-use crate::leaf::cd_exec::cdi_stage_plan_try as sift_r3_cdi_stage_plan_try;
+use crate::leaf::cd_exec::{
+    cdi_fresh_entry_try as sift_r3_cdi_fresh_entry_try,
+    cdi_head_mask_read_try as sift_r3_cdi_head_mask_read_try,
+    cdi_load_map_pruned_try as sift_r3_cdi_load_map_pruned_try,
+    cdi_load_pruned_try as sift_r3_cdi_load_pruned_try,
+    cdi_part_att_bloom_try as sift_r3_cdi_part_att_bloom_try, cdi_plan_try as sift_r3_cdi_plan_try,
+    cdi_read_captured_try as sift_r3_cdi_read_captured_try,
+    cdi_stage_plan_try as sift_r3_cdi_stage_plan_try,
+};
 const _: () = {
     let _ = (
         SIFT_CDLA_INDEXED_DIR,

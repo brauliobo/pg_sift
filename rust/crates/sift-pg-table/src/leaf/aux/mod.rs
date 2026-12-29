@@ -27,9 +27,9 @@ use crate::host::{
 pub use crate::leaf::aux::paths::*;
 use crate::leaf::{CSiftF2PgIo, c_op, cd_op, d_op, def_pth_op, tbl_extra, upg_op};
 use crate::row::orch::read_row_state_inner;
-use crate::types::CDefaultVal as CSiftDefaultVal;
-use crate::types::CSchemaDefaults as CSiftSchemaDefaults;
-use crate::types::CSiftColRemap;
+use crate::types::{
+    CDefaultVal as CSiftDefaultVal, CSchemaDefaults as CSiftSchemaDefaults, CSiftColRemap,
+};
 use crate::types::{
     CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry, sift_host_mcxt_register_cb,
 };
@@ -42,11 +42,9 @@ use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_UNKEYE
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::BUFFER_LOCK_SHARE;
-use sift_pg_base::abi::consts_shared::SEC_SCHEMA_DEFAULTS;
-use sift_pg_base::abi::consts_shared::SIFT_DEFAULT_F8;
-use sift_pg_base::abi::consts_shared::SIFT_DEFAULT_INT;
-use sift_pg_base::abi::consts_shared::SIFT_DEFAULT_STR;
-use sift_pg_base::abi::consts_shared::SIFT_PT_DATA;
+use sift_pg_base::abi::consts_shared::{
+    SEC_SCHEMA_DEFAULTS, SIFT_DEFAULT_F8, SIFT_DEFAULT_INT, SIFT_DEFAULT_STR, SIFT_PT_DATA,
+};
 use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;

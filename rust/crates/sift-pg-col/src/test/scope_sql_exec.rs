@@ -1,5 +1,4 @@
-use crate::abi::consts::ACCESS_SHARE_LOCK as ACCESS_SHARE_I;
-use crate::abi::consts::NO_LOCK;
+use crate::abi::consts::{ACCESS_SHARE_LOCK as ACCESS_SHARE_I, NO_LOCK};
 use crate::host::f1::{
     sift_conn_keys_free, sift_conn_why_name, sift_cwbuf_last_set, sift_rs_col_fold_due,
     sift_rs_col_fold_marks, sift_rs_col_log, sift_rs_col_log_cache_stats, sift_rs_col_log_create,
@@ -43,8 +42,7 @@ const SHARE_UPDATE_EXCL_I: c_int = 4;
 const SHARE_LOCK_I: c_int = 5;
 const EXCL_LOCK_I: c_int = 7;
 const ACCESS_EXCL_I: c_int = 8;
-use crate::abi::consts::PG_ERROR;
-use crate::abi::consts::SIFT_SEG_WBUF_OPEN;
+use crate::abi::consts::{PG_ERROR, SIFT_SEG_WBUF_OPEN};
 use crate::abi::consts::{SIFT_CONN_OK, SIFT_MAINT_LOCK_BLKNO};
 use crate::common::SIFT_SCOPE_JOURNALS;
 use crate::host::types::SIFT_TOMB_DELETE;

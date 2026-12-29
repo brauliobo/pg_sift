@@ -22,8 +22,7 @@ use crate::pg_prim::{
     sift_cpg_tid_datum, sift_cpg_tomb_find_seg, sift_cpg_unlock_page,
 };
 use crate::scope::journal::SiftConnStampC;
-use crate::test::misc::TEST_ROW_EXCL as ROW_EXCL;
-use crate::test::misc::wbuf_test_schema_ptr;
+use crate::test::misc::{TEST_ROW_EXCL as ROW_EXCL, wbuf_test_schema_ptr};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -127,20 +126,18 @@ fn in_scope_eval_rs(fcinfo: *mut sift_abi::HostCallInfo, keys: &[i64]) -> Result
         return Ok(0);
     }
     let (sc_u0, sc_u1, sc_u2, sc_i1) = unsafe {
-        {
-            let mut sc_u0 = Default::default();
-            let mut sc_u1 = Default::default();
-            let mut sc_u2 = Default::default();
-            let mut sc_i1 = Default::default();
-            host_result!(testing::sift_cm_test_snapshot_key(
-                fcinfo.cast(),
-                &mut sc_u0,
-                &mut sc_u1,
-                &mut sc_u2,
-                &mut sc_i1
-            ))
-            .map(|()| (sc_u0, sc_u1, sc_u2, sc_i1))
-        }
+        let mut sc_u0 = Default::default();
+        let mut sc_u1 = Default::default();
+        let mut sc_u2 = Default::default();
+        let mut sc_i1 = Default::default();
+        host_result!(testing::sift_cm_test_snapshot_key(
+            fcinfo.cast(),
+            &mut sc_u0,
+            &mut sc_u1,
+            &mut sc_u2,
+            &mut sc_i1
+        ))
+        .map(|()| (sc_u0, sc_u1, sc_u2, sc_i1))
     }?;
     let (xmin, xmax, curcid, fk) = (sc_u0 as u32, sc_u1 as u32, sc_u2 as u32, sc_i1);
     let extra = unsafe { sift_cpg_fn_extra(fcinfo) }.cast::<InScopeRs>();
@@ -268,18 +265,16 @@ fn run_tomb_ops(
                                 st = bc_res;
                             }
                             let (kc_u1, kc_p3) = unsafe {
-                                {
-                                    let mut kc_u1 = Default::default();
-                                    let mut kc_p3 = Default::default();
-                                    host_result!(testing::sift_cm_test_record_keys(
-                                        st,
-                                        (&raw const all[i]).cast_mut().cast(),
-                                        slots as u64,
-                                        &mut kc_u1,
-                                        &mut kc_p3
-                                    ))
-                                    .map(|()| (kc_u1, kc_p3))
-                                }
+                                let mut kc_u1 = Default::default();
+                                let mut kc_p3 = Default::default();
+                                host_result!(testing::sift_cm_test_record_keys(
+                                    st,
+                                    (&raw const all[i]).cast_mut().cast(),
+                                    slots as u64,
+                                    &mut kc_u1,
+                                    &mut kc_p3
+                                ))
+                                .map(|()| (kc_u1, kc_p3))
                             }?;
                             let keys = kc_p3.cast::<u64>();
                             let nkeys = kc_u1 as usize;
@@ -329,18 +324,16 @@ fn run_tomb_ops(
                 let lr = (|| -> Result<(), SiftError> {
                     loop {
                         let (nc_p3, nc_u0) = unsafe {
-                            {
-                                let mut nc_p3 = Default::default();
-                                let mut nc_u0 = Default::default();
-                                host_result!(testing::sift_cm_test_walk_next(
-                                    walk.as_mut_ptr().cast(),
-                                    buf.as_mut_ptr().cast(),
-                                    (&raw mut dv).cast(),
-                                    &mut nc_p3,
-                                    &mut nc_u0
-                                ))
-                                .map(|()| (nc_p3, nc_u0))
-                            }
+                            let mut nc_p3 = Default::default();
+                            let mut nc_u0 = Default::default();
+                            host_result!(testing::sift_cm_test_walk_next(
+                                walk.as_mut_ptr().cast(),
+                                buf.as_mut_ptr().cast(),
+                                (&raw mut dv).cast(),
+                                &mut nc_p3,
+                                &mut nc_u0
+                            ))
+                            .map(|()| (nc_p3, nc_u0))
                         }?;
                         if nc_p3.is_null() {
                             break;
@@ -398,19 +391,17 @@ fn run_tomb_ops(
                 return Ok(0);
             }
             let (tc_b2, tc_i1) = unsafe {
-                {
-                    let mut tc_b2 = Default::default();
-                    let mut tc_i1 = Default::default();
-                    host_result!(testing::sift_cm_test_tomb_page(
-                        rel.cast(),
-                        u64::from((*e).header_blk),
-                        sift_cpg_arg_bool(fcinfo, 1),
-                        sift_cpg_arg_bool(fcinfo, 2),
-                        &mut tc_b2,
-                        &mut tc_i1
-                    ))
-                    .map(|()| (tc_b2, tc_i1))
-                }
+                let mut tc_b2 = Default::default();
+                let mut tc_i1 = Default::default();
+                host_result!(testing::sift_cm_test_tomb_page(
+                    rel.cast(),
+                    u64::from((*e).header_blk),
+                    sift_cpg_arg_bool(fcinfo, 1),
+                    sift_cpg_arg_bool(fcinfo, 2),
+                    &mut tc_b2,
+                    &mut tc_i1
+                ))
+                .map(|()| (tc_b2, tc_i1))
             }?;
             crate::test::misc::res_row(fcinfo, &[usize::from(tc_b2), tc_i1 as usize], &[false; 2])
         })();

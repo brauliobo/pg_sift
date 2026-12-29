@@ -32,48 +32,46 @@ pub unsafe fn sift_rs_col_hear_apply(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let p = &*plan;
-                let makes = extract_wants(p.make.cast())?;
-                let enables = extract_trigs(p.enable.cast())?;
-                let drops = extract_trigs(p.drop.cast())?;
-                for &wp in &makes {
-                    if !lock_to_arm(heap, (*wp).relid)? {
-                        *out = false;
-                        return Ok(());
-                    }
+        let _f = || {
+            let p = &*plan;
+            let makes = extract_wants(p.make.cast())?;
+            let enables = extract_trigs(p.enable.cast())?;
+            let drops = extract_trigs(p.drop.cast())?;
+            for &wp in &makes {
+                if !lock_to_arm(heap, (*wp).relid)? {
+                    *out = false;
+                    return Ok(());
                 }
-                for &tp in &enables {
-                    if !lock_to_arm(heap, (*tp).relid)? {
-                        *out = false;
-                        return Ok(());
-                    }
+            }
+            for &tp in &enables {
+                if !lock_to_arm(heap, (*tp).relid)? {
+                    *out = false;
+                    return Ok(());
                 }
-                for &tp in &drops {
-                    if !lock_briefly_impl((*tp).relid, ACCESS_EXCLUSIVE_LOCK)? {
-                        *out = false;
-                        return Ok(());
-                    }
+            }
+            for &tp in &drops {
+                if !lock_briefly_impl((*tp).relid, ACCESS_EXCLUSIVE_LOCK)? {
+                    *out = false;
+                    return Ok(());
                 }
-                for &wp in &makes {
-                    let w = *wp;
-                    host_result!(sift_r3_th_create_trigger(w.relid, index, w.events))?;
-                }
-                for &tp in &enables {
-                    let t = &*tp;
-                    sift_pg_base::host_result!(sift_r3_th_enable_trigger(
-                        heap,
-                        t.relid,
-                        t.name.as_ptr().cast()
-                    ))?;
-                }
-                crate::track::hear::drop_triggers_and_cci(index, &drops)?;
-                *out = true;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+            }
+            for &wp in &makes {
+                let w = *wp;
+                host_result!(sift_r3_th_create_trigger(w.relid, index, w.events))?;
+            }
+            for &tp in &enables {
+                let t = &*tp;
+                sift_pg_base::host_result!(sift_r3_th_enable_trigger(
+                    heap,
+                    t.relid,
+                    t.name.as_ptr().cast()
+                ))?;
+            }
+            crate::track::hear::drop_triggers_and_cci(index, &drops)?;
+            *out = true;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_col_hear_may_make(
@@ -158,50 +156,48 @@ pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                if is_pre_commit && has_xid {
-                    let mut eb = SiftErrBuf::default();
-                    host_result!(sift_r3_th_cci())?;
-                    let pending = HEAR_SWAPS.with(|s| core::mem::take(&mut *s.borrow_mut()));
-                    let (mut keep, mut idx) = (Vec::new(), 0usize);
-                    while idx < pending.len() {
-                        let sw = &pending[idx];
-                        let mut done = false;
-                        let st = sift_r3_th_swap_pre_commit_one(
-                            sw.origin,
-                            sw.copy,
-                            sw.triggers.as_ptr(),
-                            sw.triggers.len() as i32,
-                            &mut done,
-                            &mut eb,
-                        );
-                        if !st.is_ok() {
-                            keep.extend_from_slice(&pending[idx..]);
-                            HEAR_SWAPS.with(|s| *s.borrow_mut() = keep);
-                            return Err(SiftError::from_err_buf(st, &eb));
-                        }
-                        if !done {
-                            keep.push(sw.clone());
-                        }
-                        idx += 1;
+        let _f = || {
+            if is_pre_commit && has_xid {
+                let mut eb = SiftErrBuf::default();
+                host_result!(sift_r3_th_cci())?;
+                let pending = HEAR_SWAPS.with(|s| core::mem::take(&mut *s.borrow_mut()));
+                let (mut keep, mut idx) = (Vec::new(), 0usize);
+                while idx < pending.len() {
+                    let sw = &pending[idx];
+                    let mut done = false;
+                    let st = sift_r3_th_swap_pre_commit_one(
+                        sw.origin,
+                        sw.copy,
+                        sw.triggers.as_ptr(),
+                        sw.triggers.len() as i32,
+                        &mut done,
+                        &mut eb,
+                    );
+                    if !st.is_ok() {
+                        keep.extend_from_slice(&pending[idx..]);
+                        HEAR_SWAPS.with(|s| *s.borrow_mut() = keep);
+                        return Err(SiftError::from_err_buf(st, &eb));
                     }
-                    HEAR_SWAPS.with(|s| *s.borrow_mut() = keep);
-                }
-                let empty = HEAR_SWAPS.with(|s| {
-                    if is_abort {
-                        s.borrow_mut().clear();
+                    if !done {
+                        keep.push(sw.clone());
                     }
-                    s.borrow().is_empty()
-                });
-                if (is_abort || empty) && HEAR_SWAP_REGISTERED.with(|reg| *reg.borrow()) {
-                    sift_r3_th_unregister_swap_xact();
-                    HEAR_SWAP_REGISTERED.with(|reg| *reg.borrow_mut() = false);
+                    idx += 1;
                 }
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+                HEAR_SWAPS.with(|s| *s.borrow_mut() = keep);
+            }
+            let empty = HEAR_SWAPS.with(|s| {
+                if is_abort {
+                    s.borrow_mut().clear();
+                }
+                s.borrow().is_empty()
+            });
+            if (is_abort || empty) && HEAR_SWAP_REGISTERED.with(|reg| *reg.borrow()) {
+                sift_r3_th_unregister_swap_xact();
+                HEAR_SWAP_REGISTERED.with(|reg| *reg.borrow_mut() = false);
+            }
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_col_track_function(
@@ -377,29 +373,27 @@ pub unsafe fn sift_rs_col_swap_origin(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let mut origin = ric_origin_oid(index);
-                if origin == INVALID_OID {
-                    sift_r3_th_repack_origin_oid(index, &mut origin);
-                }
-                let orig = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_r3_th_open_copy_origin(heap, index, origin, output, eb)
-                })?;
-                if orig.is_null() {
-                    *out = INVALID_OID;
-                    return Ok(());
-                }
-                let ok = if triggered {
-                    heard_whole(heap, orig.cast())
-                } else {
-                    Ok(true)
-                };
-                sift_r3_th_close_rel_share(orig.cast());
-                *out = if ok? { origin } else { INVALID_OID };
-                Ok(())
+        let _f = || {
+            let mut origin = ric_origin_oid(index);
+            if origin == INVALID_OID {
+                sift_r3_th_repack_origin_oid(index, &mut origin);
+            }
+            let orig = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_th_open_copy_origin(heap, index, origin, output, eb)
+            })?;
+            if orig.is_null() {
+                *out = INVALID_OID;
+                return Ok(());
+            }
+            let ok = if triggered {
+                heard_whole(heap, orig.cast())
+            } else {
+                Ok(true)
             };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+            sift_r3_th_close_rel_share(orig.cast());
+            *out = if ok? { origin } else { INVALID_OID };
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }

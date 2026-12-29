@@ -57,8 +57,7 @@ use crate::host::{
     sift_r3_host_horizon_removable, sift_r3_host_rel_lock_id, sift_shm_host_lwlock_try,
     sift_shm_host_mcxt_delete,
 };
-use sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES;
-use sift_pg_base::abi::consts_shared::SIFT_FAST_SHARDS;
+use sift_pg_base::abi::consts_shared::{SIFT_ESC_STRIPES, SIFT_FAST_SHARDS};
 #[repr(C)]
 #[derive(Debug)]
 pub struct CTmFailureData {
@@ -149,8 +148,7 @@ unsafe extern "C" {
     fn sift_esc_init();
     fn sift_mx_lowered(s: *const CSiftMxMembers, xid: u32, keep_mode: c_int) -> u32;
 }
-use sift_pg_base::pg::externs::LWLockInitialize as sift_f2_pg_lw_init;
-use sift_pg_base::pg::externs::sift_shm_first;
+use sift_pg_base::pg::externs::{LWLockInitialize as sift_f2_pg_lw_init, sift_shm_first};
 sift_pg_base::pg_backend_local! {
     static ESC_TXN_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
 }

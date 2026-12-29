@@ -369,69 +369,67 @@ pub unsafe fn sift_rs_shred_array(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                if !shred_enter_impl(sh, true)? {
-                    return Ok(());
-                }
-                let (mut elem_oid, mut it) = (0u32, ptr::null_mut());
-                let mut eb = SiftErrBuf::default();
-                let st = sift_r3_arr_iter_begin(arr, &mut elem_oid, &mut it, &mut eb);
-                if !st.is_ok() {
-                    sift_shred_leave(sh);
-                    return Err(SiftError::from_err_buf(st, &eb));
-                }
-                let res = (|| -> Result<(), SiftError> {
-                    while !sift_shred_full(sh) {
-                        let mut elem = CR3ArrElem {
-                            isnull: false,
-                            is_int: false,
-                            ival: 0,
-                            str_ptr: ptr::null(),
-                            str_len: 0,
-                            str_free_ptr: ptr::null_mut(),
-                        };
-                        let has_next = sift_pg_base::guard::host_out(false, |output, eb| {
-                            sift_r3_arr_iter_next(it, elem_oid, &mut elem, output, eb)
-                        })?;
-                        if !has_next {
-                            break;
-                        }
-                        check_interrupts()?;
-                        if elem.isnull {
-                            shred_null_impl(sh)?;
-                        } else if elem.is_int {
-                            let mut col = 0;
-                            let is_astext = sift_shred_target(sh, &mut col) == SIFT_SHRED_T_LEAF
-                                && (*(*(*sh).spec).cols.add(col as usize)).ty == SIFT_SHRED_ASTEXT;
-                            if is_astext {
-                                let text = sift_pg_base::guard::host_out(
-                                    ptr::null_mut(),
-                                    |output, eb| sift_r3_int8_out(elem.ival, output, eb),
-                                )?;
-                                let len = CStr::from_ptr(text).to_bytes().len() as i32;
-                                let r = shred_number_impl(sh, text, len);
-                                sift_host_free(text);
-                                r?;
-                            } else {
-                                shred_number_i64_impl(sh, elem.ival)?;
-                            }
-                        } else {
-                            let r = shred_string_impl(sh, elem.str_ptr, elem.str_len);
-                            if !elem.str_free_ptr.is_null() {
-                                sift_host_free(elem.str_free_ptr);
-                            }
-                            r?;
-                        }
-                    }
-                    Ok(())
-                })();
-                sift_r3_arr_iter_end(it);
+        let _f = || {
+            if !shred_enter_impl(sh, true)? {
+                return Ok(());
+            }
+            let (mut elem_oid, mut it) = (0u32, ptr::null_mut());
+            let mut eb = SiftErrBuf::default();
+            let st = sift_r3_arr_iter_begin(arr, &mut elem_oid, &mut it, &mut eb);
+            if !st.is_ok() {
                 sift_shred_leave(sh);
-                res
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+                return Err(SiftError::from_err_buf(st, &eb));
+            }
+            let res = (|| -> Result<(), SiftError> {
+                while !sift_shred_full(sh) {
+                    let mut elem = CR3ArrElem {
+                        isnull: false,
+                        is_int: false,
+                        ival: 0,
+                        str_ptr: ptr::null(),
+                        str_len: 0,
+                        str_free_ptr: ptr::null_mut(),
+                    };
+                    let has_next = sift_pg_base::guard::host_out(false, |output, eb| {
+                        sift_r3_arr_iter_next(it, elem_oid, &mut elem, output, eb)
+                    })?;
+                    if !has_next {
+                        break;
+                    }
+                    check_interrupts()?;
+                    if elem.isnull {
+                        shred_null_impl(sh)?;
+                    } else if elem.is_int {
+                        let mut col = 0;
+                        let is_astext = sift_shred_target(sh, &mut col) == SIFT_SHRED_T_LEAF
+                            && (*(*(*sh).spec).cols.add(col as usize)).ty == SIFT_SHRED_ASTEXT;
+                        if is_astext {
+                            let text =
+                                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                                    sift_r3_int8_out(elem.ival, output, eb)
+                                })?;
+                            let len = CStr::from_ptr(text).to_bytes().len() as i32;
+                            let r = shred_number_impl(sh, text, len);
+                            sift_host_free(text);
+                            r?;
+                        } else {
+                            shred_number_i64_impl(sh, elem.ival)?;
+                        }
+                    } else {
+                        let r = shred_string_impl(sh, elem.str_ptr, elem.str_len);
+                        if !elem.str_free_ptr.is_null() {
+                            sift_host_free(elem.str_free_ptr);
+                        }
+                        r?;
+                    }
+                }
+                Ok(())
+            })();
+            sift_r3_arr_iter_end(it);
+            sift_shred_leave(sh);
+            res
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub extern "C" fn sift_shred_array_elem_ok(elem: u32) -> bool {

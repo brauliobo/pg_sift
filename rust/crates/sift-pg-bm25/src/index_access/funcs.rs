@@ -29,14 +29,10 @@ use sift_abi::handles::Query;
 use sift_abi::{HostCallInfo, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::highlight::{HighlightSet, parse_field_weights};
 use sift_host::SiftError;
-use sift_pg_base::abi::consts::ERR_FEATURE_NOT_SUPPORTED;
-use sift_pg_base::abi::consts::ERR_INVALID_PARAM;
-use sift_pg_base::abi::consts::SQ_AND;
-use sift_pg_base::abi::consts::SQ_NOT;
-use sift_pg_base::abi::consts::SQ_OR;
-use sift_pg_base::abi::consts::SQ_PHRASE;
-use sift_pg_base::abi::consts::SQ_REGEX;
-use sift_pg_base::abi::consts::SQ_TERM;
+use sift_pg_base::abi::consts::{
+    ERR_FEATURE_NOT_SUPPORTED, ERR_INVALID_PARAM, SQ_AND, SQ_NOT, SQ_OR, SQ_PHRASE, SQ_REGEX,
+    SQ_TERM,
+};
 const ERR_NULL_NOT_ALLOWED: c_int = 4;
 const LIMIT_BOOST: c_int = 3;
 const SIFT_MAX_BOOST: f64 = 1e18;

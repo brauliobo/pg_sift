@@ -22,12 +22,10 @@ pub struct CShmArena {
 }
 #[inline]
 unsafe fn arena_init_raw(a: &mut CShmArena, slab: *mut u8, cap: usize) {
-    {
-        a.base = slab;
-        a.cap = cap;
-        a.used = 0;
-        a.high_water = 0;
-    }
+    a.base = slab;
+    a.cap = cap;
+    a.used = 0;
+    a.high_water = 0;
 }
 #[inline]
 pub(crate) unsafe fn arena_alloc_raw(arena: &mut CShmArena, n: usize, align: usize) -> *mut u8 {

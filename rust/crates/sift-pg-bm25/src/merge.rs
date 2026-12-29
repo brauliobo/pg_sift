@@ -1,7 +1,6 @@
 use super::SiftSegEntry;
 use crate::consts::SIFT_SEG_DIRTY;
-use crate::guard::opt_slice;
-use crate::guard::opt_slice_mut;
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};

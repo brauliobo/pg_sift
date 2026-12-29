@@ -1,10 +1,10 @@
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
+use crate::shred::sift_like_verify;
 #[cfg(all(
     not(feature = "simd-none"),
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 use crate::shred::{FindPreflight, like_find_preflight, verify_or_fallback};
-#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-use crate::shred::sift_like_verify;
 use crate::shred::{SiftLikeNeedle, sift_like_find_scalar};
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
 use crate::shred::{like_fold_ascii_scalar, like_has_high_scalar};

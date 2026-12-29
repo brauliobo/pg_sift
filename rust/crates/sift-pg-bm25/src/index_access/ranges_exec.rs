@@ -119,9 +119,8 @@ pub(crate) unsafe fn rng_field(
     fill(&mut a);
     let mut eb = SiftErrBuf::default();
     let st = unsafe { a.call(&mut eb) };
-    {
-        check_st(st, &eb)
-    };
+
+    check_st(st, &eb);
     a
 }
 #[inline]

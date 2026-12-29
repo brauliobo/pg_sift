@@ -2,9 +2,8 @@ use super::host_cb::pg_node_list;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, INT8OID, NUMERICOID};
+use sift_abi::{PgList, PgNode};
 use sift_col_am::expr_num::{
     ExprNumHost, NumFactor, match_vn_derive, run_bind_agg, run_case_mut_aggref, run_filter_to_case,
     run_null_mut_aggref,

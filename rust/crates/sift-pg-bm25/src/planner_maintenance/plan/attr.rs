@@ -14,11 +14,12 @@ use crate::planner_maintenance::plan::ast::{
 };
 use crate::planner_maintenance::plan_match::rinfo_pushable;
 use core::ptr;
-use sift_bm25::planner_math::saop_descents as rs_saop_descents;
-use sift_bm25::planner_math::saop_saving_cost as rs_saop_saving;
 use sift_bm25::planner_math::{
     PushdownSpan, attr_commute_op, attr_op_from_btree_strat, btree_descent_cost,
     filter_estimate_finish, span_correlate, span_intersect, span_union,
+};
+use sift_bm25::planner_math::{
+    saop_descents as rs_saop_descents, saop_saving_cost as rs_saop_saving,
 };
 use sift_bm25::planner_rules::{
     attr_is_int_type, attr_saop_op, attr_semi_sj_safe, attr_semi_worthwhile, attr_type_compat,

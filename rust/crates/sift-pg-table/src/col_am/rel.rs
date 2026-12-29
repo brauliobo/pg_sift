@@ -1,7 +1,6 @@
 use crate::col::api::SiftColSchema;
 use crate::common::{SIFT_META_QUARANTINED, cstr_bytes};
-use crate::host::quar_host_view as sift_quar_host_view;
-use crate::host::sift_quar_table;
+use crate::host::{quar_host_view as sift_quar_host_view, sift_quar_table};
 use crate::types::sift_quar_local;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -147,36 +146,31 @@ pub unsafe fn sift_rs_col_build_rel(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let mut layouts = [0u32; 3];
-                sift_r3_rel_present_layouts_try(index, layouts.as_mut_ptr());
-                let (mut r, mut r_hash) = sift_r3_rel_build_with_try(index, mcxt, layouts[0])?;
-                let (stored, hash, flags) = sift_r3_rel_stored_layout_try(index, r.cast())?;
-                if stored
-                    && r_hash != hash
-                    && (layouts[0] != layouts[1] || layouts[0] != layouts[2])
-                {
-                    for i in 1..3 {
-                        if layouts[i] == layouts[0] || (i == 2 && layouts[2] == layouts[1]) {
-                            continue;
-                        }
-                        let (o, o_hash) = sift_r3_rel_build_with_try(index, mcxt, layouts[i])?;
-                        if o_hash == hash {
-                            r = o;
-                            r_hash = o_hash;
-                            break;
-                        }
+        let _f = || {
+            let mut layouts = [0u32; 3];
+            sift_r3_rel_present_layouts_try(index, layouts.as_mut_ptr());
+            let (mut r, mut r_hash) = sift_r3_rel_build_with_try(index, mcxt, layouts[0])?;
+            let (stored, hash, flags) = sift_r3_rel_stored_layout_try(index, r.cast())?;
+            if stored && r_hash != hash && (layouts[0] != layouts[1] || layouts[0] != layouts[2]) {
+                for i in 1..3 {
+                    if layouts[i] == layouts[0] || (i == 2 && layouts[2] == layouts[1]) {
+                        continue;
+                    }
+                    let (o, o_hash) = sift_r3_rel_build_with_try(index, mcxt, layouts[i])?;
+                    if o_hash == hash {
+                        r = o;
+                        r_hash = o_hash;
+                        break;
                     }
                 }
-                let stale = stored && r_hash != hash;
-                let out_flag = stored && (flags & SIFT_META_QUARANTINED) != 0;
-                sift_r3_rel_set_status_flags(r.cast(), stale, out_flag);
-                *out_rel = r;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+            }
+            let stale = stored && r_hash != hash;
+            let out_flag = stored && (flags & SIFT_META_QUARANTINED) != 0;
+            sift_r3_rel_set_status_flags(r.cast(), stale, out_flag);
+            *out_rel = r;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_col_rekey(
@@ -290,17 +284,15 @@ pub unsafe fn sift_rs_col_plan_memo(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let (cx, plan) = plan_memo_impl()?;
-                if !cx.is_null() && !plan_out.is_null() {
-                    *plan_out = plan;
-                }
-                *cx_out = cx;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || {
+            let (cx, plan) = plan_memo_impl()?;
+            if !cx.is_null() && !plan_out.is_null() {
+                *plan_out = plan;
+            }
+            *cx_out = cx;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_col_plan_cache_memo(
@@ -309,73 +301,71 @@ pub unsafe fn sift_rs_col_plan_cache_memo(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let (mut inval, mut cid, mut xmin, mut xmax) = (0u64, 0u32, 0u32, 0u32);
-                let mut xcnt = 0u32;
-                sift_r3_rel_cache_snap_state(&mut inval, &mut cid, &mut xmin, &mut xmax, &mut xcnt);
-                let (quar_active, quar_gen) = quarantine_state();
-                let in_plan = am_leaf_plan.load(Ordering::Relaxed) != 0;
-                let (mut cx, need_reset, use_plan_fallback) = PLAN_STATE.with(|cell| {
-                    let mut st = cell.borrow_mut();
-                    let changed = !st.cache_cx.is_null()
-                        && (st.cache_dirty
-                            || quar_active
-                            || st.last_inval != inval
-                            || st.last_cid != cid
-                            || st.last_xmin != xmin
-                            || st.last_xmax != xmax
-                            || st.last_xcnt != xcnt
-                            || st.last_quar_gen != quar_gen);
-                    if changed && in_plan && st.cache_in_plan_used {
-                        st.cache_dirty = true;
-                        return (ptr::null_mut(), false, true);
-                    }
-                    (st.cache_cx, changed, false)
-                });
-                if use_plan_fallback || quar_active {
-                    let (pm_cx, pm_plan) = plan_memo_impl()?;
-                    if !pm_cx.is_null() {
-                        *epoch_out = pm_plan | (1u64 << 63);
-                        *cx_out = pm_cx;
-                        return Ok(());
-                    }
+        let _f = || {
+            let (mut inval, mut cid, mut xmin, mut xmax) = (0u64, 0u32, 0u32, 0u32);
+            let mut xcnt = 0u32;
+            sift_r3_rel_cache_snap_state(&mut inval, &mut cid, &mut xmin, &mut xmax, &mut xcnt);
+            let (quar_active, quar_gen) = quarantine_state();
+            let in_plan = am_leaf_plan.load(Ordering::Relaxed) != 0;
+            let (mut cx, need_reset, use_plan_fallback) = PLAN_STATE.with(|cell| {
+                let mut st = cell.borrow_mut();
+                let changed = !st.cache_cx.is_null()
+                    && (st.cache_dirty
+                        || quar_active
+                        || st.last_inval != inval
+                        || st.last_cid != cid
+                        || st.last_xmin != xmin
+                        || st.last_xmax != xmax
+                        || st.last_xcnt != xcnt
+                        || st.last_quar_gen != quar_gen);
+                if changed && in_plan && st.cache_in_plan_used {
+                    st.cache_dirty = true;
+                    return (ptr::null_mut(), false, true);
                 }
-                if cx.is_null() {
-                    cx = sift_r3_rel_create_cache_memo_try()?;
-                    PLAN_STATE.with(|cell| {
-                        cell.borrow_mut().cache_cx = cx;
-                    });
-                } else if need_reset {
-                    host_result!(sift_r3_rel_reset_mcxt_try(cx))?;
-                    PLAN_STATE.with(|cell| {
-                        let mut st = cell.borrow_mut();
-                        st.cache_seq = st.cache_seq.wrapping_add(1);
-                        st.cache_dirty = false;
-                    });
+                (st.cache_cx, changed, false)
+            });
+            if use_plan_fallback || quar_active {
+                let (pm_cx, pm_plan) = plan_memo_impl()?;
+                if !pm_cx.is_null() {
+                    *epoch_out = pm_plan | (1u64 << 63);
+                    *cx_out = pm_cx;
+                    return Ok(());
                 }
-                let epoch = PLAN_STATE.with(|cell| {
-                    let mut st = cell.borrow_mut();
-                    if st.cache_seq == 0 {
-                        st.cache_seq = 1;
-                    }
-                    st.last_inval = inval;
-                    st.last_cid = cid;
-                    st.last_xmin = xmin;
-                    st.last_xmax = xmax;
-                    st.last_xcnt = xcnt;
-                    st.last_quar_gen = quar_gen;
-                    if in_plan {
-                        st.cache_in_plan_used = true;
-                    }
-                    st.cache_seq
+            }
+            if cx.is_null() {
+                cx = sift_r3_rel_create_cache_memo_try()?;
+                PLAN_STATE.with(|cell| {
+                    cell.borrow_mut().cache_cx = cx;
                 });
-                *epoch_out = epoch;
-                *cx_out = cx;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+            } else if need_reset {
+                host_result!(sift_r3_rel_reset_mcxt_try(cx))?;
+                PLAN_STATE.with(|cell| {
+                    let mut st = cell.borrow_mut();
+                    st.cache_seq = st.cache_seq.wrapping_add(1);
+                    st.cache_dirty = false;
+                });
+            }
+            let epoch = PLAN_STATE.with(|cell| {
+                let mut st = cell.borrow_mut();
+                if st.cache_seq == 0 {
+                    st.cache_seq = 1;
+                }
+                st.last_inval = inval;
+                st.last_cid = cid;
+                st.last_xmin = xmin;
+                st.last_xmax = xmax;
+                st.last_xcnt = xcnt;
+                st.last_quar_gen = quar_gen;
+                if in_plan {
+                    st.cache_in_plan_used = true;
+                }
+                st.cache_seq
+            });
+            *epoch_out = epoch;
+            *cx_out = cx;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_col_plan_rel(
@@ -527,7 +517,8 @@ pub unsafe fn sift_rs_col_plan_rel(
         Ok(())
     }
 }
-use crate::types::sift_cpg_mcxt_current as sift_r3_rel_current_mcxt;
-use crate::types::sift_cpg_rel_oid;
-use sift_pg_base::pg::externs::sift_host_pg_mcxt_delete as sift_r3_rel_delete_mcxt_try;
-use sift_pg_base::pg::externs::sift_host_pg_mcxt_reset as sift_r3_rel_reset_mcxt_try;
+use crate::types::{sift_cpg_mcxt_current as sift_r3_rel_current_mcxt, sift_cpg_rel_oid};
+use sift_pg_base::pg::externs::{
+    sift_host_pg_mcxt_delete as sift_r3_rel_delete_mcxt_try,
+    sift_host_pg_mcxt_reset as sift_r3_rel_reset_mcxt_try,
+};

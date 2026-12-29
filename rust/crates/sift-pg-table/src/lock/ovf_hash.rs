@@ -4,15 +4,14 @@ use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 pub use sift_pg_base::pg::externs::IsTransactionState;
-use sift_table_am::lock_ovf::SIFT_ROWLOCK_CHUNK_ENTRIES as AM_CHUNK_ENTRIES;
-use sift_table_am::lock_ovf::find_tagged_index;
-use sift_table_am::lock_ovf::ovf_hash as am_ovf_hash;
-use sift_table_am::lock_ovf::root_dir_coords;
-use sift_table_am::lock_ovf::rowlock_tag as am_rowlock_tag;
 use sift_table_am::lock_ovf::{
     OVF_DIR_CAP, OVF_HPAGE_CAP, OVF_HPAGE_MASK, OVF_HPAGE_SHIFT, OVF_ROOT_DIR_PAGES,
     OVF_ROOT_HASH_PAGES, OVF_ROOT_INLINE_CHUNKS, OVF_ROOT_MAGIC, OVF_SLOT_EMPTY, OVF_SLOT_TOMB,
     slot_pack, slot_unpack,
+};
+use sift_table_am::lock_ovf::{
+    SIFT_ROWLOCK_CHUNK_ENTRIES as AM_CHUNK_ENTRIES, find_tagged_index, ovf_hash as am_ovf_hash,
+    root_dir_coords, rowlock_tag as am_rowlock_tag,
 };
 use sift_table_f2::lock::{RowLockEntry, RowLockKey};
 pub const SIFT_ROWLOCK_CHUNK_ENTRIES: usize = AM_CHUNK_ENTRIES;

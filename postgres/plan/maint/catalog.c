@@ -693,8 +693,6 @@ SiftStatus sift_ks_lock_catalog(Oid oid, SiftErrBuf *eb)
 		AcceptInvalidationMessages();
 		InvalidateCatalogSnapshot();
 	); }
-SiftStatus sift_ks_advance_command(SiftErrBuf *eb) { CF_TRY(eb, CommandCounterIncrement()); }
-SiftStatus sift_ks_comment(Oid oid, const char *text, SiftErrBuf *eb) { CF_TRY(eb, CreateComments(oid, RelationRelationId, 0, text)); }
 SiftStatus sift_ks_rel_finish_layout_try(Relation rel, uint32 meta_flag, SiftErrBuf *eb) { SIFT_LEAF_TRY_ERR(eb,
 		if (RelationGetNumberOfBlocks(rel) == 0) {
 			sift_tbl_push_new_format(SIFT_FORMAT_MAJOR);

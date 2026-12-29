@@ -23,8 +23,9 @@ use crate::leaf::cache::{
     sift_pend_del_log_count, sift_pend_del_log_newest, sift_pend_del_log_prev,
     sift_pend_del_log_rec,
 };
-use crate::leaf::cd_exec::CSiftColDeltaOps as CColDeltaOps;
-use crate::leaf::cd_exec::CSiftColDeltaWriters as CColDeltaWriters;
+use crate::leaf::cd_exec::{
+    CSiftColDeltaOps as CColDeltaOps, CSiftColDeltaWriters as CColDeltaWriters,
+};
 use crate::leaf::cd_exec::{sift_col_delta_ops_init, sift_col_delta_writers_of};
 use crate::leaf::lock::{lrow_tmfd_set_ctid, lrow_tmfd_set_mod};
 use crate::lock::api::sift_tbl_rowlock_peek;
@@ -45,8 +46,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 #[cfg(feature = "testing")]
 use sift_pg_base::abi::consts_shared::SEC_GRANULES;
-use sift_pg_base::abi::consts_shared::SEC_ROW_PACK;
-use sift_pg_base::abi::consts_shared::SIFT_PD_TID_UPDATED;
+use sift_pg_base::abi::consts_shared::{SEC_ROW_PACK, SIFT_PD_TID_UPDATED};
 use sift_pg_base::pg::externs::sift_host_pg_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]

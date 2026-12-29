@@ -23,9 +23,10 @@ use crate::cd::disk::{
     CDiskOpArg, DiskDirAddReq, sift_rs_cddir_promote_fits_v2, sift_rs_disk_dir_add,
 };
 use crate::cd::exec::{sift_rs_cdc_decode_col_attnums, sift_rs_cdc_page_recs_extract};
-use crate::cd::fold_store::sift_rs_fold_store_free as fold_store_free;
-use crate::cd::fold_store::sift_rs_fold_store_new as fold_store_new;
-use crate::cd::fold_store::sift_rs_fold_store_want_add;
+use crate::cd::fold_store::{
+    sift_rs_fold_store_free as fold_store_free, sift_rs_fold_store_new as fold_store_new,
+    sift_rs_fold_store_want_add,
+};
 use crate::cd::mapcache::CSiftColDeltaWatch;
 use crate::cd::watch::CSiftColDeltaWatchRead;
 use crate::cd::xlog::CSiftColDeltaAnchor;
@@ -69,8 +70,7 @@ use sift_pg_base::abi::consts::{
     BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, EXCLUSIVE_LOCK, MAX_ALLOC_SIZE, SHARE_LOCK,
     SIFT_BUDGET_MAINT_MEM, SIFT_CDCOL_IS_NULL,
 };
-use sift_pg_base::abi::consts_shared::SIFT_CDCOL_HAS_TAG;
-use sift_pg_base::abi::consts_shared::SIFT_CDDIR_FLAT_PAGES;
+use sift_pg_base::abi::consts_shared::{SIFT_CDCOL_HAS_TAG, SIFT_CDDIR_FLAT_PAGES};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_pg_base::pg::externs::{sift_manifest_new_gen, sift_pg_raise_status};

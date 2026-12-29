@@ -70,14 +70,6 @@ pub(crate) unsafe fn sift_par_host_sigmask_push(saved_buf: *mut u8, saved_cap: u
 pub(crate) unsafe fn sift_par_host_sigmask_pop(saved_buf: *const u8) {
     unsafe { q_sql::par_sigmask_pop(saved_buf.cast()) };
 }
-pub(crate) unsafe fn sift_par_host_alloc_morsel_queue(
-    bytes: usize,
-    err: *mut SiftErrBuf,
-) -> Result<*mut CMorselQueue, SiftStatus> {
-    super::ret_val(|r| unsafe {
-        pg::sift_crt_pg_alloc_aligned(ptr::null_mut(), bytes as u64, 128, 0, r, err)
-    })
-}
 #[inline]
 pub(crate) unsafe fn sift_par_host_try(err: *mut SiftErrBuf, f: impl FnOnce()) -> SiftStatus {
     unsafe { pg::try_pg_err(err, f) }
@@ -205,4 +197,7 @@ pub unsafe extern "C" fn sift_par_run(
         }
     }
     ok
+}
+super::host_fns! { unsafe
+    pub(crate) fn sift_par_host_alloc_morsel_queue(bytes: usize, err: *mut SiftErrBuf) -> Result<*mut CMorselQueue, SiftStatus> => super::ret_val(|r| unsafe { pg::sift_crt_pg_alloc_aligned(ptr::null_mut(), bytes as u64, 128, 0, r, err) });
 }

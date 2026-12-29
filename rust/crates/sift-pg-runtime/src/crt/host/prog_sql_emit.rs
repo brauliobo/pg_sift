@@ -322,7 +322,7 @@ fn emit_reading(
             super::crt_put_srf_row(out.rsi.cast(), &f.v, &f.nulls, err)
         })();
         pg::sift_crt_pg_switch_context(old.cast());
-        q::mcxt_reset(out.scratch);
+        super::pg_syms::MemoryContextReset(out.scratch);
         st
     }
 }

@@ -22,9 +22,9 @@ pub(crate) unsafe fn rescan_one_body(
             return SiftStatus::Ok;
         }
         if sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_needs_mark(rel.cast()) {
-            use crate::shm::maint::types::CMaintReq;
-            use crate::shm::maint::types::SIFT_MAINT_TIER_DEFAULT;
-            use crate::shm::maint::types::SIFT_MK_QUARANTINE_MARK;
+            use crate::shm::maint::types::{
+                CMaintReq, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_QUARANTINE_MARK,
+            };
             crate::maint::runtime::sift_maint_enqueue_here(&CMaintReq {
                 db: crate::maint::my_db_id(),
                 rel: relid,

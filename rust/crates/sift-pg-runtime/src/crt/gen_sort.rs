@@ -12,9 +12,8 @@ use sift_pg_agg_exec::gen_agg::gen_cmp_pct_f8;
 use sift_pg_agg_exec::s1_gen::{
     CAggAcc, CAggGen, CAggGenAggHead, gen_advance, gen_final, gen_keep_result,
 };
-use sift_pg_agg_plan::plan::s1::ast;
-use sift_pg_agg_plan::plan::s1::exec;
 use sift_pg_agg_plan::plan::s1::exec::executor;
+use sift_pg_agg_plan::plan::s1::{ast, exec};
 use sift_pg_base::abi::consts;
 use sift_pg_base::guard;
 use sift_pg_core::sys::crt::host_cb as native_ast;

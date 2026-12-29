@@ -21,8 +21,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
-use sift_pg_base::guard::call_host;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{call_host, opt_slice_mut};
 #[repr(C)]
 struct McNews {
     vis: *mut c_void,

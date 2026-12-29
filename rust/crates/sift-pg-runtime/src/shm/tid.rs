@@ -134,10 +134,8 @@ unsafe fn slot_publish(l: *mut CShmTidLease, loc: &RelFileLocator, seq: &mut u64
 }
 #[inline]
 fn slot_retire(l: &mut CShmTidLease) {
-    {
-        fence(Ordering::Release);
-        l.owner.store(0, Ordering::Relaxed);
-    }
+    fence(Ordering::Release);
+    l.owner.store(0, Ordering::Relaxed);
 }
 #[derive(Eq, PartialEq)]
 enum SlotObs {

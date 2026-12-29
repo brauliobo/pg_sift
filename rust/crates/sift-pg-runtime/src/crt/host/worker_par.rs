@@ -25,32 +25,6 @@ super::host_fns! {
     pub(crate) fn sift_r3_host_worker_bgw_type() -> *const c_char => unsafe { pg::sift_crt_pg_worker_type() };
 }
 
-pub(crate) unsafe fn sift_r3_host_worker_register_bgw(
-    kind: i32,
-    job_name: *const c_char,
-    subject: *const c_char,
-    main_arg: usize,
-    slot: i32,
-    claim: u64,
-    out_ok: &'_ mut bool,
-    err: &'_ mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        super::return_value(out_ok, |result| {
-            op_par::wrk_reg_bgw(
-                job_name.cast_mut().cast(),
-                subject.cast_mut().cast(),
-                main_arg as u64,
-                claim,
-                i64::from(kind),
-                i64::from(slot),
-                result,
-                err,
-            )
-        })
-    }
-}
-
 pub(crate) unsafe fn sift_r3_host_worker_log_refused(
     is_log: bool,
     for_index: bool,
@@ -145,18 +119,11 @@ pub(crate) unsafe fn sift_r3_host_par_barrier_ptrs(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_host_par_barrier_attach(b: *mut u8) {
-    unsafe { q_rt::par_bar_attach(b) };
+    unsafe { super::pg_syms::BarrierAttach(b.cast()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_host_par_barrier_detach(b: *mut u8) {
-    unsafe { q_rt::par_bar_detach(b) };
-}
-pub(crate) unsafe fn sift_r3_host_par_barrier_arrive_wait(
-    b: *mut u8,
-    wait_event: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_arrive_wait(b.cast(), u64::from(wait_event), err) }
+    unsafe { super::pg_syms::BarrierDetach(b.cast()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_host_par_cv_broadcast(b: *mut u8) {
@@ -166,34 +133,7 @@ pub(crate) unsafe fn sift_r3_host_par_cv_broadcast(b: *mut u8) {
 pub(crate) unsafe fn sift_r3_host_par_cv_prepare(b: *mut u8) {
     unsafe { q_rt::par_cv_prep(b) };
 }
-pub(crate) unsafe fn sift_r3_host_par_cv_sleep(
-    b: *mut u8,
-    wait_event: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_sleep_joined(b.cast(), u64::from(wait_event), err) }
-}
 pub(crate) use crate::crt::host::leaf::q_rt::par_cv_cancel as sift_r3_host_par_cv_cancel;
-pub(crate) unsafe fn sift_r3_host_par_wait_workers_finish(
-    pcxt: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_wait_workers(pcxt.cast(), err) }
-}
-pub(crate) unsafe fn sift_r3_host_par_launch_core(
-    ldr: *mut HostParallelLeader,
-    what: *const c_char,
-    index: *mut u8,
-    _nworkers: i32,
-    out_attached: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        super::return_value(out_attached, |result| {
-            op_par::par_launch_core(ldr, what, index, result, err)
-        })
-    }
-}
 pub unsafe extern "C" fn sift_par_enter(concurrent: bool) -> *mut HostParallelLeader {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
@@ -372,4 +312,11 @@ pub unsafe extern "C" fn sift_check_maintain(relid: u32) {
 }
 pub unsafe fn sift_maint_context(cb: *mut u8, indexoid: u32) {
     unsafe { q_rt::maint_ctx_push(cb, i64::from(indexoid)) };
+}
+super::host_fns! { unsafe
+    pub(crate) fn sift_r3_host_worker_register_bgw(kind: i32, job_name: *const c_char, subject: *const c_char, main_arg: usize, slot: i32, claim: u64, out_ok: &'_ mut bool, err: &'_ mut SiftErrBuf) -> SiftStatus => super::return_value(out_ok, |result| { op_par::wrk_reg_bgw( job_name.cast_mut().cast(), subject.cast_mut().cast(), main_arg as u64, claim, i64::from(kind), i64::from(slot), result, err, ) });
+    pub(crate) fn sift_r3_host_par_barrier_arrive_wait(b: *mut u8, wait_event: u32, err: &mut SiftErrBuf) -> SiftStatus => pg::sift_crt_pg_arrive_wait(b.cast(), u64::from(wait_event), err);
+    pub(crate) fn sift_r3_host_par_cv_sleep(b: *mut u8, wait_event: u32, err: &mut SiftErrBuf) -> SiftStatus => pg::sift_crt_pg_sleep_joined(b.cast(), u64::from(wait_event), err);
+    pub(crate) fn sift_r3_host_par_wait_workers_finish(pcxt: *mut u8, err: &mut SiftErrBuf) -> SiftStatus => pg::sift_crt_pg_wait_workers(pcxt.cast(), err);
+    pub(crate) fn sift_r3_host_par_launch_core(ldr: *mut HostParallelLeader, what: *const c_char, index: *mut u8, _nworkers: i32, out_attached: &mut bool, err: &mut SiftErrBuf) -> SiftStatus => super::return_value(out_attached, |result| { op_par::par_launch_core(ldr, what, index, result, err) });
 }

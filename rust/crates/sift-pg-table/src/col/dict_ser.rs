@@ -649,13 +649,11 @@ pub unsafe extern "C" fn sift_cdict_serialize(
         if form == DICT_STRS {
             let _ = si_append(out, &encoded);
         } else {
-            {
-                let off_bytes = core::slice::from_raw_parts(dr.off.cast::<u8>(), (n + 1) * 4);
-                let _ = si_append(out, off_bytes);
-                if dr.nbytes > 0 && !dr.bytes.is_null() {
-                    let b = core::slice::from_raw_parts(dr.bytes, dr.nbytes);
-                    let _ = si_append(out, b);
-                }
+            let off_bytes = core::slice::from_raw_parts(dr.off.cast::<u8>(), (n + 1) * 4);
+            let _ = si_append(out, off_bytes);
+            if dr.nbytes > 0 && !dr.bytes.is_null() {
+                let b = core::slice::from_raw_parts(dr.bytes, dr.nbytes);
+                let _ = si_append(out, b);
             }
         }
     }

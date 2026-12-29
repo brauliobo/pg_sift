@@ -1,7 +1,6 @@
 use crate::common::CSiftTblF2Bulk;
 use crate::host::{sift_f2_gbuf_unhold, sift_shm_register_before_exit};
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 mod ops;

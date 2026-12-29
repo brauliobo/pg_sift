@@ -88,16 +88,13 @@ const SIFT_VAC_L0_FLUSH_ROWS: u64 = 2048;
 const VAC_PROGRESS_STEPS: i32 = 1024;
 use crate::common::SIFT_PART_COMPACT;
 use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK as PG_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM};
-use sift_pg_base::abi::consts_shared::SIFT_PT_L0_SLAB;
-use sift_pg_base::abi::consts_shared::SIFT_PT_PEND_DEL;
+use sift_pg_base::abi::consts_shared::{SIFT_PT_L0_SLAB, SIFT_PT_PEND_DEL};
 const SIFT_PT_DELVEC: u16 = 36;
 use crate::common::{
     SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, SIFT_H_ABORTED, SIFT_PAGE_HDR_SIZE,
 };
 use sift_pg_base::abi::consts::{BUFFER_LOCK_SHARE, MAX_ALLOC_SIZE};
-use sift_pg_base::abi::consts_shared::SIFT_DV_FLAG_ALL_SETTLED;
-use sift_pg_base::abi::consts_shared::SIFT_DV_MAGIC;
-use sift_pg_base::abi::consts_shared::SIFT_PART_ID_ANY;
+use sift_pg_base::abi::consts_shared::{SIFT_DV_FLAG_ALL_SETTLED, SIFT_DV_MAGIC, SIFT_PART_ID_ANY};
 const FIRST_NORMAL_FXID: u64 = 3;
 const PROGRESS_VACUUM_PHASE_VACUUM_HEAP: u32 = 3;
 const PROGRESS_VACUUM_PHASE_FINAL_CLEANUP: u32 = 6;
