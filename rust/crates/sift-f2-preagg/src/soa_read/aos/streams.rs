@@ -5,7 +5,7 @@ use sift_host::SiftError;
 
 use super::{
     AosCellLayout, DecodeScratch, compact_aos, ensure_len, write_dist_at, write_five_bins_le,
-    write_measure_at,
+    write_measure_at, write_measures_into_aos,
 };
 use crate::soa::codec::{
     SIFT_SOA_MEAS_FLOAT_SOA, SIFT_SOA_MEAS_IS_FLOAT, get_bitmap_counted, get_sub_vec, skip_sub_vec,
@@ -14,7 +14,7 @@ use crate::soa::float::{
     bitmap_count_and_select_ranks, get_sub_vec_sparse, peek_sub_vec_const,
     unpack_float_meas_sparse_scratch,
 };
-use crate::soa::pack::{SIFT_SOA_STR_BINS, str_meas};
+use crate::soa::pack::{SIFT_SOA_STR_BINS, SIFT_SOA_STR_ROWS, str_meas};
 use crate::soa::prune::SoaDecodeStats;
 use crate::soa_read::{DecodedStreamEntry, resolve_stream_fast, unpack_meas_stream_scratch};
 use crate::wire::{
@@ -32,6 +32,7 @@ pub(crate) fn decode_five_bins_flat(
     present: Option<&[u8]>,
     elide_b: Option<usize>,
     totals: &[u64],
+    totals_sparse: bool,
     sel: Option<&[u32]>,
     aos_blk: &mut [u8],
     csize: usize,
@@ -45,7 +46,15 @@ pub(crate) fn decode_five_bins_flat(
         assert!(eb < SIFT_PAG_NBINS);
     }
     let out_n = sel.map_or(n, |s| s.len());
-    assert!(aos_blk.len() == out_n * csize && csize >= bins_off + 20 && totals.len() >= n);
+    assert!(
+        aos_blk.len() == out_n * csize
+            && csize >= bins_off + 20
+            && if totals_sparse {
+                sel.is_some() && totals.len() >= out_n
+            } else {
+                totals.len() >= n
+            }
+    );
     #[inline(always)]
     fn write_elided<const EB: usize>(dst: &mut [u8], v: [u64; 4], tot: u64) -> bool {
         let sum = v[0]
@@ -141,7 +150,11 @@ pub(crate) fn decode_five_bins_flat(
         for (ki, &si_u) in sel_si.iter().enumerate() {
             let si = si_u as usize;
             let dst = &mut aos_blk[si * csize + bins_off..si * csize + bins_off + 20];
-            let tot = totals[sel_sl[si] as usize];
+            let tot = if totals_sparse {
+                totals[si]
+            } else {
+                totals[sel_sl[si] as usize]
+            };
             let ok = match elide_b {
                 None => {
                     write_five_bins_le(
@@ -186,10 +199,11 @@ pub(crate) fn decode_five_bins_flat(
                 {
                     let mut $p = 0usize;
                     let mut si = 0usize;
-                    for (i, (&$tot, &flag)) in totals[..n].iter().zip(&pres[..n]).enumerate() {
+                    for (i, &flag) in pres[..n].iter().enumerate() {
                         let is_sel = si < sel_sl.len() && sel_sl[si] as usize == i;
                         if flag != 0 {
                             if is_sel {
+                                let $tot = if totals_sparse { totals[si] } else { totals[i] };
                                 let $dst = &mut aos_blk
                                     [si * csize + bins_off..si * csize + bins_off + 20];
                                 if $p >= np || !$body {
@@ -207,9 +221,9 @@ pub(crate) fn decode_five_bins_flat(
                     }
                 } else {
                     assert!(np == n);
-                    for (cell, &idx_u) in aos_blk.chunks_exact_mut(csize).zip(sel_sl) {
+                    for (si, (cell, &idx_u)) in aos_blk.chunks_exact_mut(csize).zip(sel_sl).enumerate() {
                         let $p = idx_u as usize;
-                        let $tot = totals[$p];
+                        let $tot = if totals_sparse { totals[si] } else { totals[$p] };
                         let $dst = &mut cell[bins_off..bins_off + 20];
                         if !$body {
                             return false;
@@ -278,6 +292,7 @@ fn unpack_bins_stream_flat(
     codec: u8,
     n: usize,
     rows: &[u64],
+    rows_sparse: bool,
     sel: Option<&[u32]>,
     aos_blk: &mut [u8],
     present: &mut Vec<u8>,
@@ -301,6 +316,7 @@ fn unpack_bins_stream_flat(
         Some(&present[..n]),
         elide_b,
         rows,
+        rows_sparse,
         sel,
         aos_blk,
         layout.cell_size,
@@ -322,6 +338,7 @@ pub(crate) fn ensure_aos_bins_flat(
     stats: &mut SoaDecodeStats,
     n: usize,
     rows: &[u64],
+    rows_sparse: bool,
     sel: Option<&[u32]>,
     aos_blk: &mut [u8],
     present: &mut Vec<u8>,
@@ -344,6 +361,7 @@ pub(crate) fn ensure_aos_bins_flat(
         se.codec,
         n,
         rows,
+        rows_sparse,
         sel,
         aos_blk,
         present,
@@ -367,6 +385,7 @@ pub(crate) fn ensure_aos_meas_flat(
     n: usize,
     m: usize,
     rows: &[u64],
+    rows_sparse: bool,
     sel: Option<&[u32]>,
     aos_blk: &mut [u8],
     scratch: &mut DecodeScratch,
@@ -400,41 +419,55 @@ pub(crate) fn ensure_aos_meas_flat(
             data,
             n,
             rows,
+            rows_sparse,
             sel_sl,
             &mut scratch.meas[..k],
             &mut scratch.float_sc,
         ) {
             return Err(corrupt("invalid soa measure stream"));
         }
-        for (cell, pm) in aos_blk.chunks_exact_mut(csize).zip(&scratch.meas[..k]) {
-            write_measure_at(cell, m_off, pm);
-        }
+        write_measures_into_aos(aos_blk, csize, m_off, &scratch.meas[..k], None);
     } else {
         ensure_len(&mut scratch.meas, n);
-        if !unpack_meas_stream_scratch(
+        let dense_rows_owned = if rows_sparse {
+            let mut buf = core::mem::take(&mut scratch.tmp4);
+            ensure_len(&mut buf, n);
+            compact_aos::decode_u64_stream_or_zero(
+                entries,
+                id_to_idx,
+                payload,
+                SIFT_SOA_STR_ROWS,
+                n,
+                verified,
+                stats,
+                &mut buf[..n],
+                true,
+                "invalid soa rows stream",
+            )?;
+            Some(buf)
+        } else {
+            None
+        };
+        let dense_rows = dense_rows_owned.as_deref().map_or(rows, |b| &b[..n]);
+        let ok = unpack_meas_stream_scratch(
             cd,
             data,
             n,
             m,
-            rows,
+            dense_rows,
             &mut scratch.meas[..n],
             &mut scratch.tmp,
             &mut scratch.tmp2,
             &mut scratch.bm,
             &mut scratch.float_sc,
-        ) {
+        );
+        if let Some(buf) = dense_rows_owned {
+            scratch.tmp4 = buf;
+        }
+        if !ok {
             return Err(corrupt("invalid soa measure stream"));
         }
-        if let Some(sel_sl) = sel {
-            let meas_sl = &scratch.meas[..n];
-            for (cell, &idx_u) in aos_blk.chunks_exact_mut(csize).zip(sel_sl) {
-                write_measure_at(cell, m_off, &meas_sl[idx_u as usize]);
-            }
-        } else {
-            for (cell, pm) in aos_blk.chunks_exact_mut(csize).zip(&scratch.meas[..n]) {
-                write_measure_at(cell, m_off, pm);
-            }
-        }
+        write_measures_into_aos(aos_blk, csize, m_off, &scratch.meas[..n], sel);
     }
     *decoded_meas_mask |= 1u32 << m;
     Ok(())

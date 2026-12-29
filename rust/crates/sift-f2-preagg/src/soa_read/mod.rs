@@ -737,7 +737,9 @@ fn decode_block(
                 unpack_fact_columns(
                     FactStreams {
                         cd,
+                        n,
                         rows: &rows,
+                        rows_sparse: false,
                         entries,
                         payload,
                         verified: &mut verified,

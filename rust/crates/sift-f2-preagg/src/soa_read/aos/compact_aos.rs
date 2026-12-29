@@ -10,6 +10,7 @@ use crate::compact::{
 use crate::soa::codec::SIFT_SOA_CODEC_BINS_ELIDE;
 use crate::soa::codec::SIFT_SOA_CODEC_RAW;
 use crate::soa::codec::decode_u64;
+use crate::soa::codec::decode_u64_sparse;
 use crate::soa::codec::get_bitmap_counted;
 use crate::soa::prune::SoaBlockMeta;
 use crate::soa::prune::filter_blocks;
@@ -37,6 +38,7 @@ pub(crate) fn parse_bins_elide_codec(sp: &mut Span<'_>, codec: u8) -> Option<Opt
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn decode_u64_stream_or_zero(
     entries: &[DecodedStreamEntry],
     id_to_idx: &[u8; 256],
@@ -52,6 +54,39 @@ pub(crate) fn decode_u64_stream_or_zero(
     match resolve_stream_fast(entries, id_to_idx, payload, sid, verified, stats)? {
         Some(se) => {
             if !decode_u64(se.codec, &payload[se.off..se.off + se.len], n, false, out) {
+                return Err(corrupt(err_msg));
+            }
+        }
+        None if zero_if_absent => out.fill(0),
+        None => {}
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn decode_u64_stream_sparse_or_zero(
+    entries: &[DecodedStreamEntry],
+    id_to_idx: &[u8; 256],
+    payload: &[u8],
+    sid: u8,
+    n: usize,
+    sel: &[u32],
+    verified: &mut [bool],
+    stats: &mut SoaDecodeStats,
+    out: &mut [u64],
+    zero_if_absent: bool,
+    err_msg: &'static str,
+) -> Result<(), SiftError> {
+    match resolve_stream_fast(entries, id_to_idx, payload, sid, verified, stats)? {
+        Some(se) => {
+            if !decode_u64_sparse(
+                se.codec,
+                &payload[se.off..se.off + se.len],
+                n,
+                false,
+                sel,
+                out,
+            ) {
                 return Err(corrupt(err_msg));
             }
         }

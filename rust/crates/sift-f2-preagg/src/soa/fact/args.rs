@@ -2,7 +2,9 @@ use super::*;
 
 pub(crate) struct FactStreams<'a> {
     pub cd: &'a PreaggCubeDesc,
+    pub n: usize,
     pub rows: &'a [u64],
+    pub rows_sparse: bool,
     pub entries: &'a [DecodedStreamEntry],
     pub payload: &'a [u8],
     pub verified: &'a mut [bool],

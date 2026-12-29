@@ -9,7 +9,9 @@ use super::{
     read_fact_meas_modes, read_mixed_eq_mask_into, with_scratch_eq_mask,
 };
 use crate::soa::codec::{get_sub_vec, skip_sub_vec};
-use crate::soa::float::{skip_float_meas, unpack_float_meas_scratch};
+use crate::soa::float::{
+    get_sub_vec_sparse, skip_float_meas, unpack_float_meas_scratch, unpack_float_meas_sparse_span,
+};
 use crate::soa::pack::{
     SIFT_SOA_FACT_CNT_ALIAS_ROWS, SIFT_SOA_FACT_HAS_BINS, SIFT_SOA_FACT_HAS_ENUM,
     SIFT_SOA_FACT_HAS_MEAS, SIFT_SOA_FACT_MODE_ALIAS_ELEM, SIFT_SOA_FACT_MODE_MIXED,
@@ -17,7 +19,7 @@ use crate::soa::pack::{
 };
 use crate::soa_read::aos::{
     AosCellLayout, DecodeScratch, copy_within_cells, decode_five_bins_flat, put_u32_le, put_u64_le,
-    read_five_bins_at, write_five_bins_le, write_measure_at,
+    read_five_bins_at, write_five_bins_le, write_measure_at, write_measures_into_aos,
 };
 use crate::wire::{
     PreaggBins, PreaggMeasure, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, Span, corrupt,
@@ -84,7 +86,7 @@ pub(crate) fn unpack_fact_columns_flat(
     if data.is_empty() {
         return Ok(());
     }
-    let n = streams.rows.len();
+    let n = streams.n;
     let out_n = streams.sel.map_or(n, |s| s.len());
     let has_enum = layout.has_enum;
     let csize = layout.cell_size;
@@ -93,8 +95,20 @@ pub(crate) fn unpack_fact_columns_flat(
 
     let alias_rows = (fact_flags & SIFT_SOA_FACT_CNT_ALIAS_ROWS) != 0;
     let mut fcnt_owned = core::mem::take(&mut scratch.fcnt);
-    let fcnt: &[u64] = if alias_rows {
-        streams.rows
+    let (fcnt, fcnt_sparse): (&[u64], bool) = if alias_rows {
+        (streams.rows, streams.rows_sparse)
+    } else if let Some(sel_sl) = streams.sel
+        && sel_sl.len() * 2 < n
+    {
+        let k = sel_sl.len();
+        if fcnt_owned.len() < k {
+            fcnt_owned.resize(k, 0);
+        }
+        if !get_sub_vec_sparse(&mut sp, n, false, sel_sl, &mut fcnt_owned[..k]) {
+            scratch.fcnt = fcnt_owned;
+            return Err(corrupt("invalid fact_count subvec"));
+        }
+        (&fcnt_owned[..k], true)
     } else {
         if fcnt_owned.len() < n {
             fcnt_owned.resize(n, 0);
@@ -103,10 +117,14 @@ pub(crate) fn unpack_fact_columns_flat(
             scratch.fcnt = fcnt_owned;
             return Err(corrupt("invalid fact_count subvec"));
         }
-        &fcnt_owned[..n]
+        (&fcnt_owned[..n], false)
     };
     assert!(aos_blk.len() == out_n * csize && csize >= layout.fact_off + 8);
-    if let Some(sel) = streams.sel {
+    if fcnt_sparse {
+        for (cell, &fc) in aos_blk.chunks_exact_mut(csize).zip(fcnt) {
+            put_u64_le(cell, layout.fact_off, fc);
+        }
+    } else if let Some(sel) = streams.sel {
         for (cell, &idx) in aos_blk.chunks_exact_mut(csize).zip(sel) {
             put_u64_le(cell, layout.fact_off, fcnt[idx as usize]);
         }
@@ -117,7 +135,15 @@ pub(crate) fn unpack_fact_columns_flat(
     }
 
     let res = unpack_fact_body_streams_flat(
-        streams, layout, &mut sp, fact_flags, fcnt, id_to_idx, aos_blk, scratch,
+        streams,
+        layout,
+        &mut sp,
+        fact_flags,
+        fcnt,
+        fcnt_sparse,
+        id_to_idx,
+        aos_blk,
+        scratch,
     );
     scratch.fcnt = fcnt_owned;
     res?;
@@ -135,12 +161,13 @@ fn unpack_fact_body_streams_flat(
     sp: &mut Span<'_>,
     fact_flags: u8,
     fcnt: &[u64],
+    fcnt_sparse: bool,
     id_to_idx: &[u8; 256],
     aos_blk: &mut [u8],
     scratch: &mut DecodeScratch,
 ) -> Result<(), SiftError> {
     let cd = streams.cd;
-    let n = streams.rows.len();
+    let n = streams.n;
     let sel = streams.sel;
     let out_n = sel.map_or(n, |s| s.len());
     let has_enum_nn = layout.has_enum_nn;
@@ -235,28 +262,40 @@ fn unpack_fact_body_streams_flat(
                     res?;
                 }
                 _ => {
-                    if scratch.meas.len() < n {
-                        scratch.meas.resize(n, PreaggMeasure::default());
-                    }
-                    if !unpack_float_meas_scratch(
-                        sp,
-                        n,
-                        Some(fcnt),
-                        &mut scratch.meas[..n],
-                        &mut scratch.float_sc,
-                    ) {
-                        return Err(corrupt("invalid full fact float meas"));
-                    }
                     assert!(csize >= dst_off + PreaggMeasure::WIRE_SIZE);
-                    if let Some(sel_sl) = sel {
-                        let meas_sl = &scratch.meas[..n];
-                        for (cell, &idx) in aos_blk.chunks_exact_mut(csize).zip(sel_sl) {
-                            write_measure_at(cell, dst_off, &meas_sl[idx as usize]);
+                    if let Some(sel_sl) = sel
+                        && sel_sl.len() * 2 < n
+                    {
+                        let k = sel_sl.len();
+                        if scratch.meas.len() < k {
+                            scratch.meas.resize(k, PreaggMeasure::default());
                         }
+                        if !unpack_float_meas_sparse_span(
+                            sp,
+                            n,
+                            Some(fcnt),
+                            fcnt_sparse,
+                            sel_sl,
+                            &mut scratch.meas[..k],
+                            &mut scratch.float_sc,
+                        ) {
+                            return Err(corrupt("invalid full fact float meas"));
+                        }
+                        write_measures_into_aos(aos_blk, csize, dst_off, &scratch.meas[..k], None);
                     } else {
-                        for (cell, pm) in aos_blk.chunks_exact_mut(csize).zip(&scratch.meas[..n]) {
-                            write_measure_at(cell, dst_off, pm);
+                        if scratch.meas.len() < n {
+                            scratch.meas.resize(n, PreaggMeasure::default());
                         }
+                        if !unpack_float_meas_scratch(
+                            sp,
+                            n,
+                            Some(fcnt),
+                            &mut scratch.meas[..n],
+                            &mut scratch.float_sc,
+                        ) {
+                            return Err(corrupt("invalid full fact float meas"));
+                        }
+                        write_measures_into_aos(aos_blk, csize, dst_off, &scratch.meas[..n], sel);
                     }
                 }
             }
@@ -360,6 +399,7 @@ fn unpack_fact_body_streams_flat(
                         None,
                         elide_b,
                         fcnt,
+                        fcnt_sparse,
                         sel,
                         aos_blk,
                         csize,

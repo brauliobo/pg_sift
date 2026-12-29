@@ -802,27 +802,43 @@ pub(crate) fn unpack_float_meas_sparse_scratch(
     data: &[u8],
     n: usize,
     rows: &[u64],
+    rows_sparse: bool,
     sel: &[u32],
     dst: &mut [PreaggMeasure],
     sc: &mut FloatDecodeScratch,
 ) -> bool {
-    unpack_float_meas_sparse_inner(data, n, rows, sel, dst, sc).is_some()
+    let mut sp = Span::new(data);
+    unpack_float_meas_sparse_span(&mut sp, n, Some(rows), rows_sparse, sel, dst, sc) && sp.is_empty()
+}
+
+/// Span-advancing variant of [`unpack_float_meas_sparse_scratch`] for embedded float
+/// measures inside `FACT_SOA` streams.
+pub(crate) fn unpack_float_meas_sparse_span(
+    sp: &mut Span<'_>,
+    n: usize,
+    rows: Option<&[u64]>,
+    rows_sparse: bool,
+    sel: &[u32],
+    dst: &mut [PreaggMeasure],
+    sc: &mut FloatDecodeScratch,
+) -> bool {
+    unpack_float_meas_sparse_inner(sp, n, rows, rows_sparse, sel, dst, sc).is_some()
 }
 
 fn unpack_float_meas_sparse_inner(
-    data: &[u8],
+    sp: &mut Span<'_>,
     n: usize,
-    rows: &[u64],
+    rows: Option<&[u64]>,
+    rows_sparse: bool,
     sel: &[u32],
     dst: &mut [PreaggMeasure],
     sc: &mut FloatDecodeScratch,
 ) -> Option<()> {
     let k = sel.len();
-    if dst.len() < k || rows.len() < n {
+    if dst.len() < k {
         return None;
     }
     let dst = &mut dst[..k];
-    let mut sp = Span::new(data);
     let mflags = sp.read_u8()?;
     if (mflags & SIFT_SOA_MEAS_IS_FLOAT) == 0 || (mflags & SIFT_SOA_MEAS_FLOAT_SOA) == 0 {
         return None;
@@ -830,27 +846,30 @@ fn unpack_float_meas_sparse_inner(
     ensure_len(&mut sc.cnt, k);
     ensure_len(&mut sc.flg, k);
     if (mflags & SIFT_SOA_MEAS_CNT_ALIAS_ROWS) != 0 {
-        sc.cnt[..k]
-            .iter_mut()
-            .zip(sel)
-            .for_each(|(s, &idx)| *s = rows[idx as usize]);
-    } else if !get_sub_vec_sparse(&mut sp, n, false, sel, &mut sc.cnt[..k]) {
+        let r = rows?;
+        if rows_sparse {
+            if r.len() < k {
+                return None;
+            }
+            sc.cnt[..k].copy_from_slice(&r[..k]);
+        } else {
+            if r.len() < n {
+                return None;
+            }
+            sc.cnt[..k].iter_mut().zip(sel).for_each(|(s, &idx)| *s = r[idx as usize]);
+        }
+    } else if !get_sub_vec_sparse(sp, n, false, sel, &mut sc.cnt[..k]) {
         return None;
     }
-    if !get_sub_vec_sparse(&mut sp, n, false, sel, &mut sc.flg[..k]) {
+    if !get_sub_vec_sparse(sp, n, false, sel, &mut sc.flg[..k]) {
         return None;
     }
     for ((slot, &c), &f) in dst.iter_mut().zip(&sc.cnt[..k]).zip(&sc.flg[..k]) {
-        *slot = PreaggMeasure {
-            count_nonnull: c,
-            flags: f as u32,
-            scale_or_special: 0,
-            words: [0; 4],
-        };
+        *slot = PreaggMeasure { count_nonnull: c, flags: f as u32, scale_or_special: 0, words: [0; 4] };
     }
     if (mflags & SIFT_SOA_MEAS_SPLIT_EXTREMA) != 0 {
-        if !get_sub_vec_sparse(&mut sp, n, false, sel, &mut sc.cnt[..k])
-            || !get_sub_vec_sparse(&mut sp, n, false, sel, &mut sc.flg[..k])
+        if !get_sub_vec_sparse(sp, n, false, sel, &mut sc.cnt[..k])
+            || !get_sub_vec_sparse(sp, n, false, sel, &mut sc.flg[..k])
         {
             return None;
         }
@@ -866,14 +885,12 @@ fn unpack_float_meas_sparse_inner(
     }
     if (mflags & SIFT_SOA_MEAS_HAS_SPECIAL) != 0 {
         ensure_len(&mut sc.iv, k);
-        if !get_sub_vec_sparse(&mut sp, n, false, sel, &mut sc.iv[..k]) {
+        if !get_sub_vec_sparse(sp, n, false, sel, &mut sc.iv[..k]) {
             return None;
         }
-        dst.iter_mut()
-            .zip(&sc.iv[..k])
-            .for_each(|(slot, &v)| slot.scale_or_special = v as u32);
+        dst.iter_mut().zip(&sc.iv[..k]).for_each(|(slot, &v)| slot.scale_or_special = v as u32);
     }
-    let fflags = validate_float_fflags(&mut sp)?;
+    let fflags = validate_float_fflags(sp)?;
     let all_present = (fflags & SIFT_SOA_FMEAS_ALL_PRESENT) != 0;
     let np = if all_present {
         sc.sel_si.clear();
@@ -884,45 +901,42 @@ fn unpack_float_meas_sparse_inner(
         }
         n
     } else {
-        bitmap_count_and_select_ranks(&mut sp, n, sel, &mut sc.sel_si, &mut sc.sel_p)?
+        bitmap_count_and_select_ranks(sp, n, sel, &mut sc.sel_si, &mut sc.sel_p)?
     };
     if np == 0 {
-        return ((fflags & (SIFT_SOA_FMEAS_HAS_SUM_LO | SIFT_SOA_FMEAS_HAS_EXTREMA)) == 0
-            && sp.is_empty())
-        .then_some(());
+        return ((fflags & (SIFT_SOA_FMEAS_HAS_SUM_LO | SIFT_SOA_FMEAS_HAS_EXTREMA)) == 0).then_some(());
     }
     let has_lo = (fflags & SIFT_SOA_FMEAS_HAS_SUM_LO) != 0;
     let has_ext = (fflags & SIFT_SOA_FMEAS_HAS_EXTREMA) != 0;
     let all_ns = (fflags & SIFT_SOA_FMEAS_ALL_NON_SING) != 0;
     let max_eq_min = (fflags & SIFT_SOA_FMEAS_MIN_IS_MAX) != 0;
     if sc.sel_p.is_empty() {
-        skip_f8_vec(&mut sp, np).then_some(())?;
+        skip_f8_vec(sp, np).then_some(())?;
         if has_lo {
-            let n_lo = count_bitmap_skip(&mut sp, np)?;
-            (n_lo > 0 && skip_f8_vec(&mut sp, n_lo)).then_some(())?;
+            let n_lo = count_bitmap_skip(sp, np)?;
+            (n_lo > 0 && skip_f8_vec(sp, n_lo)).then_some(())?;
         }
         if has_ext {
-            let n_ns = if all_ns { np } else { count_bitmap_skip(&mut sp, np)? };
-            (n_ns > 0 && skip_f8_vec(&mut sp, n_ns)).then_some(())?;
+            let n_ns = if all_ns { np } else { count_bitmap_skip(sp, np)? };
+            (n_ns > 0 && skip_f8_vec(sp, n_ns)).then_some(())?;
             if !max_eq_min {
-                skip_f8_vec(&mut sp, n_ns).then_some(())?;
+                skip_f8_vec(sp, n_ns).then_some(())?;
             }
         }
-        return sp.is_empty().then_some(());
+        return Some(());
     }
 
-    let sum_hi = unpack_f8_vec_sparse(&mut sp, np, &sc.sel_p, &mut sc.sum_hi, &mut sc.iv)?;
+    let sum_hi = unpack_f8_vec_sparse(sp, np, &sc.sel_p, &mut sc.sum_hi, &mut sc.iv)?;
     let lo_vals = if has_lo {
-        let n_lo =
-            bitmap_count_and_select_ranks(&mut sp, np, &sc.sel_p, &mut sc.lo_si, &mut sc.lo_p)?;
+        let n_lo = bitmap_count_and_select_ranks(sp, np, &sc.sel_p, &mut sc.lo_si, &mut sc.lo_p)?;
         if n_lo == 0 {
             return None;
         }
         if sc.lo_p.is_empty() {
-            skip_f8_vec(&mut sp, n_lo).then_some(())?;
+            skip_f8_vec(sp, n_lo).then_some(())?;
             F8Decoded::Const(0.0)
         } else {
-            unpack_f8_vec_sparse(&mut sp, n_lo, &sc.lo_p, &mut sc.lo_vals, &mut sc.iv)?
+            unpack_f8_vec_sparse(sp, n_lo, &sc.lo_p, &mut sc.lo_vals, &mut sc.iv)?
         }
     } else {
         sc.lo_si.clear();
@@ -932,26 +946,19 @@ fn unpack_float_meas_sparse_inner(
         let (n_ns, ns_sel_is_all) = if all_ns {
             (np, true)
         } else {
-            let cnt = bitmap_count_and_select_ranks(
-                &mut sp,
-                np,
-                &sc.sel_p,
-                &mut sc.ns_si,
-                &mut sc.ns_p,
-            )?;
+            let cnt = bitmap_count_and_select_ranks(sp, np, &sc.sel_p, &mut sc.ns_si, &mut sc.ns_p)?;
             (cnt > 0).then_some((cnt, false))?
         };
         let ns_sel: &[u32] = if ns_sel_is_all { &sc.sel_p } else { &sc.ns_p };
         if ns_sel.is_empty() {
-            (skip_f8_vec(&mut sp, n_ns) && (max_eq_min || skip_f8_vec(&mut sp, n_ns)))
-                .then_some(())?;
+            (skip_f8_vec(sp, n_ns) && (max_eq_min || skip_f8_vec(sp, n_ns))).then_some(())?;
             (F8Decoded::Const(0.0), F8Decoded::Const(0.0))
         } else {
-            let mn = unpack_f8_vec_sparse(&mut sp, n_ns, ns_sel, &mut sc.mins, &mut sc.iv)?;
+            let mn = unpack_f8_vec_sparse(sp, n_ns, ns_sel, &mut sc.mins, &mut sc.iv)?;
             let mx = if max_eq_min {
                 mn
             } else {
-                unpack_f8_vec_sparse(&mut sp, n_ns, ns_sel, &mut sc.maxs, &mut sc.iv)?
+                unpack_f8_vec_sparse(sp, n_ns, ns_sel, &mut sc.maxs, &mut sc.iv)?
             };
             (mn, mx)
         }
@@ -959,17 +966,13 @@ fn unpack_float_meas_sparse_inner(
         sc.ns_si.clear();
         (F8Decoded::Const(0.0), F8Decoded::Const(0.0))
     };
-    if !sp.is_empty() {
-        return None;
-    }
 
     let (mut li, mut ni) = (0usize, 0usize);
     for (pi, &si_u) in sc.sel_si.iter().enumerate() {
         let hi = sum_hi.get(pi);
         let lo = if li < sc.lo_si.len() && sc.lo_si[li] as usize == pi {
-            let v = lo_vals.get(li);
             li += 1;
-            v
+            lo_vals.get(li - 1)
         } else {
             0.0
         };
@@ -989,12 +992,7 @@ fn unpack_float_meas_sparse_inner(
     Some(())
 }
 
-pub fn unpack_float_meas(
-    sp: &mut Span<'_>,
-    n: usize,
-    rows: Option<&[u64]>,
-    dst: &mut [PreaggMeasure],
-) -> bool {
+pub fn unpack_float_meas(sp: &mut Span<'_>, n: usize, rows: Option<&[u64]>, dst: &mut [PreaggMeasure]) -> bool {
     let mut sc = FloatDecodeScratch::default();
     unpack_float_meas_scratch(sp, n, rows, dst, &mut sc)
 }

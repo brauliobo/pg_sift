@@ -520,3 +520,243 @@ fn predicate_first_prefilter_matches_post_filter_and_skips_unprojected_fact_stre
     }
     Ok(())
 }
+
+#[test]
+fn chained_sparse_prefilter_and_sparse_aos_decode_matches_full_decode()
+-> Result<(), sift_host::SiftError> {
+    use sift_f2_preagg::soa_read::soa_gran_unpack_projected_into;
+    use sift_f2_preagg::{DimBound, PreaggReadSpec, soa_gran_pack};
+
+    // 6-dim cube with mixed signed/unsigned dims, float + int measures, per_fact, bins, dists.
+    let mut cd = PreaggCubeDesc {
+        ndims: 6,
+        nmeasures: 3,
+        ndistinct: 2,
+        flags: SIFT_PCUBE_ELEMENTS
+            | SIFT_PCUBE_LIST
+            | SIFT_PCUBE_PER_FACT
+            | SIFT_PCUBE_ELEM_ENUM
+            | SIFT_PCUBE_ELEM_ENUM_NN,
+        bin_meas: 1,
+        nsketches: 1,
+        enum_leaf: 10,
+        bin_cut: [5.0, 8.0],
+        ..PreaggCubeDesc::default()
+    };
+    let dim_kinds = [
+        DimKind::Int64,
+        DimKind::TsDay,
+        DimKind::Dict32,
+        DimKind::Int64,
+        DimKind::Dict32,
+        DimKind::Int64,
+    ];
+    for (d, k) in dim_kinds.iter().enumerate() {
+        cd.dim_leaf[d] = d as u16;
+        cd.dim_kind[d] = *k as u8;
+    }
+    cd.meas_leaf[0] = 6;
+    cd.meas_kind[0] = MeasKind::F8 as u8;
+    cd.meas_leaf[1] = 7;
+    cd.meas_kind[1] = MeasKind::F8 as u8;
+    cd.meas_leaf[2] = 8;
+    cd.meas_kind[2] = MeasKind::Int64 as u8;
+    cd.dist_leaf[0] = 9;
+    cd.dist_leaf[1] = 11;
+
+    // 320 cells -> multiple micro-blocks with high cardinality across dims.
+    let n = 320usize;
+    let h_pos = enum_hash(b"pos");
+    let h_neg = enum_hash(b"neg");
+    let mut cells = Vec::with_capacity(n);
+    for i in 0..n {
+        let mut c = PreaggCell::empty_for_cube(&cd);
+        c.hdr.row_count = (i as u64 % 9) + 2;
+        // dim 0: 8 entities (12.5% survival per entity -> triggers sparse on dim 1)
+        c.hdr.keys[0] = ((i % 8) as i64) * 10 - 20;
+        // dim 1: dates spanning 40 days
+        c.hdr.keys[1] = 20_000 + (i as i64 % 40);
+        // dim 2: dict32 unsigned with occasional NULLs
+        if i % 13 == 0 {
+            c.hdr.dim_null_mask |= 1u16 << 2;
+        } else {
+            c.hdr.keys[2] = ((i % 6) + 1) as i64;
+        }
+        // dim 3: unconstrained signed with NULLs
+        if i % 11 == 0 {
+            c.hdr.dim_null_mask |= 1u16 << 3;
+        } else {
+            c.hdr.keys[3] = -500 + (i as i64) * 7;
+        }
+        // dim 4: unconstrained dict32 (large range -> wider bit-width)
+        c.hdr.keys[4] = ((i * 257) % 70_000) as i64;
+        // dim 5: unconstrained monotonic (DELTA_FOR)
+        c.hdr.keys[5] = 100_000 + (i as i64) * 3;
+
+        // Float SoA measures + Int64 measure
+        c.measures[0].add_f8(4.5 + (i % 7) as f64 * 0.5, true);
+        if i % 2 == 0 {
+            c.measures[0].add_f8(9.25, true);
+        }
+        c.measures[1].add_f8(6.0 + (i % 5) as f64 * 0.25, true);
+        c.measures[2].add_i64((i as i64) * 17 - 100);
+
+        let mut bs = PreaggBins::default();
+        bs.n[1] = 1;
+        bs.n[3] = (c.hdr.row_count - 1) as u32;
+        c.bins = Some(bs);
+
+        // per_fact: test both alias_rows=false and FULL/ALIAS fact measures
+        c.fact_count = c.hdr.row_count + 1;
+        c.fact_measures[0].add_f8(3.25 + (i % 9) as f64 * 0.5, true);
+        c.fact_measures[1] = c.measures[1];
+        c.fact_bins = Some(bs);
+        let mut ee = PreaggElemEnum::default();
+        ee.hash[0] = if i % 2 == 0 { h_pos } else { h_neg };
+        ee.cnt[0] = 1;
+        c.fact_enum = Some(ee);
+        c.fact_enum_nn = Some([1, 0, 0, 0]);
+
+        c.sketches[0] = PreaggSketchRef {
+            off: (i * 8) as u32,
+            len: 32,
+        };
+        c.dists[0] = PreaggDistRef {
+            off: (i as u32) + 50,
+            len: 0,
+            mode: SIFT_PDIST_INLINE_U32,
+            count: 1,
+        };
+        cells.push(c);
+    }
+
+    let mut wire = Vec::new();
+    soa_gran_pack(&cd, &cells, true, &mut wire);
+    let csize = cd.cell_size();
+
+    let mut full_aos = Vec::new();
+    let full_res = soa_gran_unpack_projected_into(&cd, &wire, None, |sz| {
+        full_aos.resize(sz, 0);
+        Some(&mut full_aos)
+    })?;
+    assert_eq!(full_res.ncells, n);
+
+    // Case 1: Chain 3 constrained dims (dim0 -> dim1 sparse -> dim2 sparse compacting dim1)
+    // + 3 unconstrained dims (dim3, dim4, dim5) + sparse rows + float-only meas_mask (0b011)
+    // + full meas_mask (0b111, exercising dense rows fallback for Int64 measure).
+    for meas_mask in [0b011u16, 0b111u16] {
+        let mut spec = PreaggReadSpec {
+            dim_mask: 0b11_1111,
+            meas_mask,
+            bound_mask: 0b00_0111,
+            ..PreaggReadSpec::default()
+        };
+        spec.dim_bound[0] = DimBound::range(-10, -10); // 1 of 8 entities (~12.5%)
+        spec.dim_bound[1] = DimBound {
+            has_lo: true,
+            has_hi: true,
+            lo: 20_000,
+            hi: 20_039,
+            require_nonnull: true,
+            spans: vec![(20_001, 20_009), (20_025, 20_033)],
+            ..DimBound::default()
+        };
+        // dim2 allows NULLs (require_nonnull = false) OR keys in {1, 2, 5}
+        spec.dim_bound[2] = DimBound {
+            has_lo: true,
+            has_hi: true,
+            lo: 1,
+            hi: 5,
+            require_nonnull: false,
+            spans: vec![(1, 2), (5, 5)],
+            ..DimBound::default()
+        };
+
+        let mut filt_aos = Vec::new();
+        let filt_res = soa_gran_unpack_projected_into(&cd, &wire, Some(&spec), |sz| {
+            filt_aos.resize(sz, 0xCC);
+            Some(&mut filt_aos)
+        })?;
+        let keep_idx: Vec<usize> = cells
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| {
+                let k0 = c.hdr.keys[0] == -10;
+                let k1 = (20_001..=20_009).contains(&c.hdr.keys[1])
+                    || (20_025..=20_033).contains(&c.hdr.keys[1]);
+                let k2_null = (c.hdr.dim_null_mask & (1 << 2)) != 0;
+                let k2 = k2_null || matches!(c.hdr.keys[2], 1 | 2 | 5);
+                k0 && k1 && k2
+            })
+            .map(|(i, _)| i)
+            .collect();
+        assert!(!keep_idx.is_empty() && keep_idx.len() * 4 < n);
+        assert_eq!(filt_res.ncells, keep_idx.len());
+        if meas_mask == 0b111 {
+            let expected: Vec<u8> = keep_idx
+                .iter()
+                .flat_map(|&i| full_aos[i * csize..(i + 1) * csize].iter().copied())
+                .collect();
+            assert_eq!(&filt_aos[..filt_res.ncells * csize], expected.as_slice());
+        } else {
+            // Check header (rows, flags, all 6 dim keys) + float measures 0..2 + bins + fact.
+            for (out_i, &src_i) in keep_idx.iter().enumerate() {
+                let a = &filt_aos[out_i * csize..(out_i + 1) * csize];
+                let b = &full_aos[src_i * csize..(src_i + 1) * csize];
+                assert_eq!(&a[..144], &b[..144]);
+                assert_eq!(&a[144..144 + 2 * 48], &b[144..144 + 2 * 48]);
+                let bins_off = 144 + 3 * 48;
+                assert_eq!(&a[bins_off..bins_off + 24], &b[bins_off..bins_off + 24]);
+                let fact_off = bins_off + 24;
+                assert_eq!(&a[fact_off..fact_off + 8 + 2 * 48], &b[fact_off..fact_off + 8 + 2 * 48]);
+            }
+        }
+    }
+
+    // Case 2: dim1 constrained & UNPROJECTED (not in dim_mask), followed by require_nonnull on dim3
+    // compacting sparse_dim_mask (which holds dim2).
+    let mut spec2 = PreaggReadSpec {
+        dim_mask: 0b11_1101, // dim1 omitted from projection
+        meas_mask: 0b011,
+        bound_mask: 0b00_1111,
+        ..PreaggReadSpec::default()
+    };
+    spec2.dim_bound[0] = DimBound::range(-10, -10);
+    spec2.dim_bound[1] = DimBound::range(20_000, 20_029);
+    spec2.dim_bound[2] = DimBound::range(1, 5);
+    spec2.dim_bound[3] = DimBound {
+        require_nonnull: true,
+        ..DimBound::default()
+    };
+
+    let mut aos2 = Vec::new();
+    let res2 = soa_gran_unpack_projected_into(&cd, &wire, Some(&spec2), |sz| {
+        aos2.resize(sz, 0xDD);
+        Some(&mut aos2)
+    })?;
+    let keep2: Vec<usize> = cells
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            c.hdr.keys[0] == -10
+                && (20_000..=20_029).contains(&c.hdr.keys[1])
+                && (c.hdr.dim_null_mask & (1 << 2)) == 0
+                && (1..=5).contains(&c.hdr.keys[2])
+                && (c.hdr.dim_null_mask & (1 << 3)) == 0
+        })
+        .map(|(i, _)| i)
+        .collect();
+    assert!(!keep2.is_empty());
+    assert_eq!(res2.ncells, keep2.len());
+    for (out_i, &src_i) in keep2.iter().enumerate() {
+        let a = &aos2[out_i * csize..(out_i + 1) * csize];
+        let b = &full_aos[src_i * csize..(src_i + 1) * csize];
+        // rows + flags + dim0
+        assert_eq!(&a[..24], &b[..24]);
+        // dim1 is unprojected -> zeroed
+        assert_eq!(&a[24..32], &[0u8; 8]);
+        // dim2..dim5 match full decode byte-for-byte
+        assert_eq!(&a[32..64], &b[32..64]);
+    }
+    Ok(())
+}

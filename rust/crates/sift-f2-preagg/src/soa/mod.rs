@@ -1,4 +1,5 @@
 pub mod codec;
+mod codec_sparse;
 pub mod fact;
 pub mod float;
 pub mod pack;
