@@ -315,10 +315,11 @@ pub fn or_jnull_chunk(kinds: &[i64], kvalid: Option<&[u64]>, bits: &mut [u64]) {
     }
 }
 
-/// Evaluates `sift_unnest_any` over 64-aligned relative `offsets[0..=n_parents]` and element
-/// bitmap `keep`, writing `yes` and `known` parent bitmasks.
-pub fn unnest_any_parents(
+/// Evaluates `sift_unnest_any` over 64-aligned `offsets[0..=n_parents]` (relative to `base`)
+/// and element bitmap `keep`, writing `yes` and `known` parent bitmasks.
+pub fn unnest_any_parents_based(
     offsets: &[u32],
+    base: u32,
     n_parents: usize,
     keep: &[u64],
     pmask: &[u64],
@@ -336,8 +337,8 @@ pub fn unnest_any_parents(
             let bit = bits.trailing_zeros() as usize;
             bits &= bits - 1;
             let r = w * 64 + bit;
-            let lo = offsets[r] as usize;
-            let hi = offsets[r + 1] as usize;
+            let lo = (offsets[r] - base) as usize;
+            let hi = (offsets[r + 1] - base) as usize;
             if lo < hi && range_has_any_bit(keep, lo, hi) {
                 yw |= 1u64 << bit;
             }
@@ -347,6 +348,88 @@ pub fn unnest_any_parents(
     for w in pwords..VEC_WORDS {
         yes[w] = 0;
         known[w] = 0;
+    }
+}
+
+/// Evaluates `sift_unnest_any` over 64-aligned relative `offsets[0..=n_parents]` and element
+/// bitmap `keep`, writing `yes` and `known` parent bitmasks.
+pub fn unnest_any_parents(
+    offsets: &[u32],
+    n_parents: usize,
+    keep: &[u64],
+    pmask: &[u64],
+    doc_valid: Option<&[u64]>,
+    yes: &mut [u64; VEC_WORDS],
+    known: &mut [u64; VEC_WORDS],
+) {
+    unnest_any_parents_based(offsets, 0, n_parents, keep, pmask, doc_valid, yes, known);
+}
+
+/// Fused `sift_unnest_any` for a complementary test pair `(keep_a, keep_b)` in a single pass
+/// over active parents.
+#[allow(clippy::too_many_arguments)]
+pub fn unnest_any_parents_pair_based(
+    offsets: &[u32],
+    base: u32,
+    n_parents: usize,
+    keep_a: &[u64],
+    keep_b: &[u64],
+    pmask: &[u64],
+    doc_valid: Option<&[u64]>,
+    yes_a: &mut [u64; VEC_WORDS],
+    yes_b: &mut [u64; VEC_WORDS],
+    known_a: &mut [u64; VEC_WORDS],
+    known_b: &mut [u64; VEC_WORDS],
+) {
+    let pwords = n_parents.div_ceil(64);
+    for w in 0..pwords {
+        let active = pmask[w] & doc_valid.map_or(!0u64, |dv| dv[w]);
+        known_a[w] = active;
+        known_b[w] = active;
+        let mut ya = 0u64;
+        let mut yb = 0u64;
+        let mut bits = active;
+        while bits != 0 {
+            let bit = bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            let r = w * 64 + bit;
+            let lo = (offsets[r] - base) as usize;
+            let hi = (offsets[r + 1] - base) as usize;
+            if lo < hi {
+                if range_has_any_bit(keep_a, lo, hi) {
+                    ya |= 1u64 << bit;
+                }
+                if range_has_any_bit(keep_b, lo, hi) {
+                    yb |= 1u64 << bit;
+                }
+            }
+        }
+        yes_a[w] = ya;
+        yes_b[w] = yb;
+    }
+    for w in pwords..VEC_WORDS {
+        yes_a[w] = 0;
+        yes_b[w] = 0;
+        known_a[w] = 0;
+        known_b[w] = 0;
+    }
+}
+
+/// Computes the element-level boolean complement of `bits_a` over `cnt` elements, masked by
+/// `vvalid` (so SQL NULL / missing elements remain 0 in both `bits_a` and `bits_b`).
+#[inline]
+pub fn complement_chunk_bits(
+    bits_a: &[u64],
+    cnt: usize,
+    vvalid: Option<&[u64]>,
+    bits_b: &mut [u64],
+) {
+    let nwords = cnt.div_ceil(64);
+    for w in 0..nwords {
+        let lim = (cnt - w * 64).min(64);
+        let full = if lim == 64 { !0u64 } else { (1u64 << lim) - 1 };
+        let valid_mask = vvalid.map_or(full, |vv| vv[w] & full);
+        bits_b[w] = (!bits_a[w]) & valid_mask;
     }
 }
 
@@ -375,9 +458,10 @@ fn range_has_any_bit(bm: &[u64], lo: usize, hi: usize) -> bool {
     (bm[w1] & m1) != 0
 }
 
-/// Coalesces 64-aligned element spans `[lo, hi)` needed by active parents in `pmask & doc_valid`.
-pub fn coalesce_active_spans(
+/// Coalesces 64-aligned element spans `[lo, hi)` (relative to `base`) needed by active parents.
+pub fn coalesce_active_spans_based(
     offsets: &[u32],
+    base: u32,
     n_parents: usize,
     hi_total: u32,
     pmask: &[u64],
@@ -392,8 +476,8 @@ pub fn coalesce_active_spans(
         while bits != 0 {
             let r = w * 64 + bits.trailing_zeros() as usize;
             bits &= bits - 1;
-            let rlo = offsets[r];
-            let rhi = offsets[r + 1];
+            let rlo = offsets[r] - base;
+            let rhi = offsets[r + 1] - base;
             if rlo >= rhi {
                 continue;
             }
@@ -414,6 +498,58 @@ pub fn coalesce_active_spans(
     }
 }
 
+/// Coalesces 64-aligned element spans `[lo, hi)` needed by active parents in `pmask & doc_valid`.
+pub fn coalesce_active_spans(
+    offsets: &[u32],
+    n_parents: usize,
+    hi_total: u32,
+    pmask: &[u64],
+    doc_valid: Option<&[u64]>,
+    out_spans: &mut Vec<(u32, u32)>,
+) {
+    coalesce_active_spans_based(offsets, 0, n_parents, hi_total, pmask, doc_valid, out_spans);
+}
+
+/// Returns the complementary comparison operator for non-NULL values, if any.
+pub const fn complement_cmp_op(op: u32) -> Option<u32> {
+    match op as i32 {
+        SCMP_EQ => Some(SCMP_NE as u32),
+        SCMP_NE => Some(SCMP_EQ as u32),
+        SCMP_LT => Some(SCMP_GE as u32),
+        SCMP_GE => Some(SCMP_LT as u32),
+        SCMP_LE => Some(SCMP_GT as u32),
+        SCMP_GT => Some(SCMP_LE as u32),
+        _ => None,
+    }
+}
+
+impl XTestConj {
+    pub fn same_predicate(&self, other: &Self) -> bool {
+        self.vcol == other.vcol
+            && self.kcol == other.kcol
+            && self.op == other.op
+            && self.is_text == other.is_text
+            && self.str_val == other.str_val
+            && self.i64_val == other.i64_val
+    }
+
+    pub fn is_complement_of(&self, other: &Self) -> bool {
+        self.vcol == other.vcol
+            && self.is_text == other.is_text
+            && self.str_val == other.str_val
+            && self.i64_val == other.i64_val
+            && complement_cmp_op(self.op) == Some(other.op)
+    }
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum XTestExecPlan {
+    EvalSolo,
+    CopyFrom(usize),
+    EvalPair(usize),
+    PairedWith(usize),
+}
+
 #[derive(Clone, Debug)]
 pub struct XTestPart {
     pub conj: Vec<XTestConj>,
@@ -424,6 +560,34 @@ pub struct XTestItem {
     pub active: bool,
     pub stream: usize,
     pub parts: Vec<XTestPart>,
+    pub plan: XTestExecPlan,
+}
+
+impl XTestItem {
+    pub fn same_spec(&self, other: &Self) -> bool {
+        self.active
+            && other.active
+            && self.stream == other.stream
+            && self.parts.len() == other.parts.len()
+            && self.parts.iter().zip(&other.parts).all(|(a, b)| {
+                a.conj.len() == b.conj.len()
+                    && a.conj
+                        .iter()
+                        .zip(&b.conj)
+                        .all(|(x, y)| x.same_predicate(y))
+            })
+    }
+
+    pub fn is_complement_pair(&self, other: &Self) -> bool {
+        self.active
+            && other.active
+            && self.stream == other.stream
+            && self.parts.len() == 1
+            && other.parts.len() == 1
+            && self.parts[0].conj.len() == 1
+            && other.parts[0].conj.len() == 1
+            && self.parts[0].conj[0].is_complement_of(&other.parts[0].conj[0])
+    }
 }
 
 /// Rust-owned `UnXTest` engine (`src/col/f2/agg/unnest/xtest.c`).
@@ -432,6 +596,7 @@ pub struct XTestEngine {
     pub items: Vec<XTestItem>,
     pub nactive: usize,
     pub keep: Vec<u64>,
+    pub keep2: Vec<u64>,
     pub spans: Vec<(u32, u32)>,
     pub dict_grans: i64,
     pub str_grans: i64,
@@ -445,10 +610,12 @@ impl XTestEngine {
                     active: false,
                     stream: 0,
                     parts: Vec::new(),
+                    plan: XTestExecPlan::EvalSolo,
                 })
                 .collect(),
             nactive: 0,
             keep: Vec::new(),
+            keep2: Vec::new(),
             spans: Vec::with_capacity(64),
             dict_grans: 0,
             str_grans: 0,
@@ -459,6 +626,51 @@ impl XTestEngine {
         let need = n_elems / 64 + 2;
         if self.keep.len() < need {
             self.keep.resize(need, 0);
+        }
+    }
+
+    pub fn reserve_keep2(&mut self, n_elems: usize) {
+        let need = n_elems / 64 + 2;
+        if self.keep2.len() < need {
+            self.keep2.resize(need, 0);
+        }
+    }
+
+    /// Deduplicates identical tests and pairs complementary single-conjunct tests on the same
+    /// stream so a pair is evaluated in one element scan.
+    pub fn finalize_plans(&mut self) {
+        let n = self.items.len();
+        for item in &mut self.items {
+            item.plan = XTestExecPlan::EvalSolo;
+        }
+        for k in 0..n {
+            if !self.items[k].active {
+                continue;
+            }
+            for prev in 0..k {
+                if self.items[prev].active
+                    && !matches!(self.items[prev].plan, XTestExecPlan::CopyFrom(_))
+                    && self.items[prev].same_spec(&self.items[k])
+                {
+                    self.items[k].plan = XTestExecPlan::CopyFrom(prev);
+                    break;
+                }
+            }
+        }
+        for k in 0..n {
+            if !self.items[k].active || self.items[k].plan != XTestExecPlan::EvalSolo {
+                continue;
+            }
+            for k2 in (k + 1)..n {
+                if self.items[k2].active
+                    && self.items[k2].plan == XTestExecPlan::EvalSolo
+                    && self.items[k].is_complement_pair(&self.items[k2])
+                {
+                    self.items[k].plan = XTestExecPlan::EvalPair(k2);
+                    self.items[k2].plan = XTestExecPlan::PairedWith(k);
+                    break;
+                }
+            }
         }
     }
 }

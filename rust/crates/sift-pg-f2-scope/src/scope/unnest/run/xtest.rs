@@ -1,8 +1,10 @@
 use crate::f2::scope::unnest::core::{
     SiftRsXtestAddConjArgs, sift_rs_unnest_active_elem_range, sift_rs_xtest_add_conj,
-    sift_rs_xtest_drop, sift_rs_xtest_eval_item, sift_rs_xtest_item_begin,
-    sift_rs_xtest_item_commit, sift_rs_xtest_nactive, sift_rs_xtest_new,
+    sift_rs_xtest_drop, sift_rs_xtest_eval_item, sift_rs_xtest_eval_pair, sift_rs_xtest_finalize,
+    sift_rs_xtest_item_begin, sift_rs_xtest_item_commit, sift_rs_xtest_nactive, sift_rs_xtest_new,
+    sift_rs_xtest_plan,
 };
+use sift_f2_agg::unnest::exec::XTestExecPlan;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::path_recheck;
 use crate::f2::scope::unnest::run::{elem_vecs, unnest_materialize_dict_inner};
@@ -294,6 +296,7 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
             drop(xt);
             return;
         }
+        sift_rs_xtest_finalize(xt.rs.cast());
         u.xtest = Box::into_raw(xt).cast();
     }
 }
@@ -325,8 +328,49 @@ pub(crate) fn xtest_eval_inner(
             xt.dict_grans = ps.child_dict_granules;
             xt.str_grans = ps.child_str_granules;
         }
+        let words = (b.n as usize).div_ceil(64);
         let mut handled = 0u32;
         for k in 0..xt.ntests {
+            match sift_rs_xtest_plan(xt.rs.cast(), k as i32) {
+                XTestExecPlan::PairedWith(_) => continue,
+                XTestExecPlan::CopyFrom(prev) => {
+                    if ((handled >> prev) & 1) != 0 {
+                        for w in 0..words {
+                            u.yes[k][w] = u.yes[prev][w];
+                            u.known[k][w] = u.known[prev][w];
+                        }
+                        handled |= 1u32 << k;
+                    }
+                    continue;
+                }
+                XTestExecPlan::EvalPair(k2) => {
+                    let st = &in_arr[xt.stream[k]];
+                    let offs = (*st.lay).offsets;
+                    let yes_ptr = u.yes.as_mut_ptr();
+                    let known_ptr = u.known.as_mut_ptr();
+                    let ok = sift_rs_xtest_eval_pair(
+                        xt.rs.cast(),
+                        k as i32,
+                        k2 as i32,
+                        st.ev,
+                        UN_XELEM_COLS as i32,
+                        offs,
+                        u32::from(b.n),
+                        u.held.as_ptr(),
+                        st.doc_valid,
+                        (*yes_ptr.add(k)).as_mut_ptr(),
+                        (*known_ptr.add(k)).as_mut_ptr(),
+                        (*yes_ptr.add(k2)).as_mut_ptr(),
+                        (*known_ptr.add(k2)).as_mut_ptr(),
+                        &raw mut (*u.stats).xtest_elems_tested,
+                    );
+                    if ok {
+                        handled |= (1u32 << k) | (1u32 << k2);
+                    }
+                    continue;
+                }
+                XTestExecPlan::EvalSolo => {}
+            }
             let st = &in_arr[xt.stream[k]];
             let offs = (*st.lay).offsets;
             let ok = sift_rs_xtest_eval_item(
@@ -472,20 +516,24 @@ pub(crate) unsafe fn decide_tests(
         let x = &*u.x;
         for k in 0..nt {
             if u.flag_used[k] {
-                for r in 0..(b.n as usize) {
-                    *u.flag_data[k].add(r) = ((u.yes[k][r >> 6] >> (r & 63)) & 1) as i64;
-                }
+                let nullable = x.test[k].nullable;
+                let fd = u.flag_data[k];
+                let fv_ptr = u.flag_valid[k];
                 for w in 0..words {
-                    let kv = if x.test[k].nullable {
-                        u.known[k][w]
-                    } else {
-                        !0u64
-                    };
-                    *u.flag_valid[k].add(w) = u.held[w] & kv;
+                    let kv = if nullable { u.known[k][w] } else { !0u64 };
+                    let vm = u.held[w] & kv;
+                    *fv_ptr.add(w) = vm;
+                    let mut bits = vm;
+                    let yw = u.yes[k][w];
+                    while bits != 0 {
+                        let bit = bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        *fd.add(w * 64 + bit) = ((yw >> bit) & 1) as i64;
+                    }
                 }
                 let mut fv = CSiftVec::default();
-                fv.data = u.flag_data[k].cast();
-                fv.valid = u.flag_valid[k];
+                fv.data = fd.cast();
+                fv.valid = fv_ptr;
                 fv.len = b.n;
                 fv.dense = true;
                 fv.r#type = SVEC_I64;

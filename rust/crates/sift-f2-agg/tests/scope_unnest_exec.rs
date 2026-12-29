@@ -19,10 +19,12 @@ use sift_f2_agg::two_scope::{
     window_from_days,
 };
 use sift_f2_agg::unnest::exec::{
-    SCMP_EQ, SCMP_GT, SCMP_NE, SIFT_ELEM_KIND_JNULL, XTestConj, active_elem_range,
-    coalesce_active_spans, count_active_bits, drop_failed_mask, find_map_dict_code, mask_and_any,
-    merge_heap_mask, or_jnull_chunk, split_heap_mask, two_stream_date_bounds,
-    two_stream_trunc_unit_supported, unnest_any_parents,
+    SCMP_EQ, SCMP_GT, SCMP_LE, SCMP_NE, SIFT_ELEM_KIND_JNULL, XTestConj, XTestEngine,
+    XTestExecPlan, XTestPart, active_elem_range, coalesce_active_spans,
+    coalesce_active_spans_based, complement_chunk_bits, count_active_bits, drop_failed_mask,
+    find_map_dict_code, mask_and_any, merge_heap_mask, or_jnull_chunk, split_heap_mask,
+    two_stream_date_bounds, two_stream_trunc_unit_supported, unnest_any_parents,
+    unnest_any_parents_pair_based,
 };
 use sift_f2_agg::unnest::two_stream_exec::{
     BOOLOID, DATEOID, DictResolveTodoArgs, INT4OID, INT8OID, build_rollup_dag, dict_resolve_todo,
@@ -419,4 +421,96 @@ fn unnest_xtest_bitmasks_and_two_stream() {
     fill_dense_mask(&mut dm, 5);
     assert_eq!(dm[0], 0b1_1111);
     assert!(par_arm_cap(1_000_000, 4, 64, 512) == 512);
+}
+
+#[test]
+fn xtest_dedup_and_complement_pair_nulls() {
+    let make_conj = |vcol: usize, kcol: Option<usize>, op: i32, text: Option<&[u8]>, ival: i64| {
+        XTestConj {
+            vcol,
+            kcol,
+            op: op as u32,
+            is_text: text.is_some(),
+            str_val: text.map_or_else(Vec::new, |s| s.to_vec()),
+            i64_val: ival,
+            dict_gen: 0,
+            nmatch: 0,
+            match_code: 0,
+            lut: Vec::new(),
+        }
+    };
+
+    let mut eng = XTestEngine::new(6);
+    let specs = [
+        (0, make_conj(0, Some(1), SCMP_NE, Some(b"beta"), 0)),
+        (0, make_conj(0, None, SCMP_EQ, Some(b"beta"), 0)),
+        (0, make_conj(0, Some(1), SCMP_NE, Some(b"beta"), 0)),
+        (0, make_conj(2, None, SCMP_GT, None, 10)),
+        (0, make_conj(2, None, SCMP_LE, None, 10)),
+        (1, make_conj(0, None, SCMP_EQ, Some(b"beta"), 0)),
+    ];
+    for (k, (stream, cj)) in specs.into_iter().enumerate() {
+        eng.items[k].active = true;
+        eng.items[k].stream = stream;
+        eng.items[k].parts = vec![XTestPart { conj: vec![cj] }];
+    }
+    eng.nactive = 6;
+    eng.finalize_plans();
+    assert_eq!(eng.items[0].plan, XTestExecPlan::EvalPair(1));
+    assert_eq!(eng.items[1].plan, XTestExecPlan::PairedWith(0));
+    assert_eq!(eng.items[2].plan, XTestExecPlan::CopyFrom(0));
+    assert_eq!(eng.items[3].plan, XTestExecPlan::EvalPair(4));
+    assert_eq!(eng.items[4].plan, XTestExecPlan::PairedWith(3));
+    assert_eq!(eng.items[5].plan, XTestExecPlan::EvalSolo);
+
+    // 5 elements across 6 parents (base = 64):
+    //   p0: [e0="beta"]                        -> eq=1, ne=0
+    //   p1: [e1="alpha", e2="beta"]            -> eq=1, ne=1
+    //   p2: [e3=missing (valid=0, kind=0)]     -> eq=0, ne=0
+    //   p3: [e4=jnull   (valid=0, kind=JNULL)] -> eq=0, ne=1
+    //   p4: [] (empty array)                   -> eq=0, ne=0, known=1
+    //   p5: SQL NULL doc (doc_valid=0)         -> eq=0, ne=0, known=0
+    let mut cj_eq = make_conj(0, None, SCMP_EQ, Some(b"beta"), 0);
+    cj_eq.prepare_dict(2, &[0, 5, 9], b"alphabeta", 1);
+    let codes = [1u32, 0, 1, 0, 0];
+    let vvalid = [0b00111u64];
+    let kinds = [0i64, 0, 0, 0, SIFT_ELEM_KIND_JNULL];
+    let mut bits_eq = [0u64; 1];
+    let mut bits_ne = [0u64; 1];
+    cj_eq.eval_dict_chunk(&codes, 2, Some(&vvalid), &mut bits_eq);
+    complement_chunk_bits(&bits_eq, codes.len(), Some(&vvalid), &mut bits_ne);
+    or_jnull_chunk(&kinds, None, &mut bits_ne);
+    assert_eq!(bits_eq[0], 0b00101);
+    assert_eq!(bits_ne[0], 0b10010);
+
+    let offsets = [64u32, 65, 67, 68, 69, 69, 69];
+    let held = [0b11_1111u64];
+    let doc_valid = [0b01_1111u64];
+    let mut spans = Vec::new();
+    coalesce_active_spans_based(&offsets, 64, 6, 5, &held, Some(&doc_valid), &mut spans);
+    assert_eq!(spans, vec![(0, 5)]);
+
+    let (mut yes_eq, mut yes_ne, mut known_eq, mut known_ne) = (
+        [0u64; VEC_WORDS],
+        [0u64; VEC_WORDS],
+        [0u64; VEC_WORDS],
+        [0u64; VEC_WORDS],
+    );
+    unnest_any_parents_pair_based(
+        &offsets,
+        64,
+        6,
+        &bits_eq,
+        &bits_ne,
+        &held,
+        Some(&doc_valid),
+        &mut yes_eq,
+        &mut yes_ne,
+        &mut known_eq,
+        &mut known_ne,
+    );
+    assert_eq!(yes_eq[0], 0b00_0011);
+    assert_eq!(yes_ne[0], 0b00_1010);
+    assert_eq!(known_eq[0], 0b01_1111);
+    assert_eq!(known_ne[0], 0b01_1111);
 }
