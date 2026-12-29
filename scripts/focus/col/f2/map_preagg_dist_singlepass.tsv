@@ -1,0 +1,1 @@
+col/f2/map_preagg_dist_singlepass	rust/crates/sift-pg-f2-agg/src/map/fold/batch.rs:prep_batch_rs rust/crates/sift-pg-f2-agg/src/map/fold/dist_direct.rs:try_fold_dist_cells_direct_rs rust/crates/sift-pg-f2-agg/src/map/fold/jexpr_memo.rs:eval_jexpr_memo_rs

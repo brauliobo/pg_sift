@@ -1,0 +1,710 @@
+use super::dist_plan::{
+    DistGroupPrep, build_dist_vtypes, cell_nn_meas_zero, cell_passes_bin_mask, cell_rows,
+    for_each_cell_row, prepare_dist_group,
+};
+use super::{
+    DIST_SRC_DIM, DIST_SRC_LIST, SIFT_PAG_NBINS, SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SVEC_I32,
+    SVEC_I64, batch_reset_impl, dist_values_buf_rs, prep_batch_rs, sift_pg_map_dist_batch_read,
+};
+use crate::common::err_failed;
+use crate::leaf::pg_context::sift_r3_pg_mcxt_switch;
+use crate::map::abi::{CMapCellPlan, CMapPreagg};
+use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::live::{CLiveDistRef, CLiveGran};
+use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_pg_agg_exec::abi::vec::{CSiftAggSlot64, CSiftBatchSel};
+use sift_pg_agg_exec::group::abi::{CAggSet, CSiftAggGroup, group_dist_tiers};
+use sift_pg_agg_exec::group::cells::sift_rs_group_table_only;
+use sift_pg_agg_exec::group::dist::sift_rs_group_dist_plain;
+use sift_pg_agg_exec::group::dist_fused::{
+    sift_rs_group_dist_fused_group_arms, sift_rs_group_dist_fused_plain_arms,
+};
+use sift_pg_agg_exec::group::dist_ops::sift_rs_group_dist_group_rows;
+use sift_pg_agg_exec::leaf::{
+    sift_r3_cells_enter_pg, sift_r3_cells_grouped_slots, sift_r3_cells_leave_pg,
+};
+use sift_pg_agg_exec::spill::group_ops::group_batch_chunk_cap;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::zero::FromZeros;
+use sift_vec::VEC_LEN;
+
+struct ResolvedCells {
+    cell_off: Vec<u32>,
+    slots: Vec<*mut CSiftAggSlot64>,
+    nk: i32,
+}
+
+#[inline]
+unsafe fn exec_status(
+    res: Result<(), sift_host::SiftError>,
+    err: *mut SiftErrBuf,
+) -> sift_abi::SiftStatus {
+    unsafe { crate::guard::run_ffi(err, || res) }
+}
+
+#[inline]
+unsafe fn collect_fused_arms(g: &CSiftAggGroup, fused_id: i32, aggs: &[i32], pos: usize) -> u64 {
+    let mut mask = 0u64;
+    for (idx, &a) in aggs.iter().enumerate() {
+        let ds = unsafe { *g.dslot.add(a as usize) } as usize;
+        if unsafe { *g.dfused.add(ds) } == fused_id {
+            if idx < pos {
+                return 0;
+            }
+            mask |= 1u64 << (unsafe { *g.dfused_arm.add(ds) } as u32);
+        }
+    }
+    mask
+}
+
+unsafe fn resolve_batch_slots(
+    m: *mut CMapPreagg,
+    g: *mut CSiftAggGroup,
+    set0: *mut CAggSet,
+    n: u32,
+    row_cells: &[u32; VEC_LEN],
+    resolved: &mut Vec<(u32, *mut CSiftAggSlot64, u32)>,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        prep_batch_rs(m, n, true, err);
+        if err_failed(err) {
+            return false;
+        }
+        let bs = (*(*m).u).em.obs;
+        if (*bs).n_active == 0 {
+            return true;
+        }
+        let nw = usize::from((*bs).n_raw).div_ceil(64);
+        if (*set0).nk == 0 {
+            (*set0).plain_row |= (*(*g).spec).constant_groups;
+            let mut last_ci = u32::MAX;
+            for wi in 0..nw {
+                let mut bits = (*bs).mask[wi];
+                let base = wi << 6;
+                while bits != 0 {
+                    let tz = bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    let ci = row_cells[base + tz];
+                    if ci != last_ci {
+                        resolved.push((ci, ptr::null_mut(), 0));
+                        last_ci = ci;
+                    }
+                }
+            }
+            return true;
+        }
+        let mut keyvec = (*m).keyvec.cast_const();
+        let mut old_cx = ptr::null_mut();
+        let st = exec_status(
+            sift_r3_cells_enter_pg(g, bs, &mut keyvec, ptr::null(), 0, false, &mut old_cx),
+            err,
+        );
+        if !st.is_ok() {
+            return false;
+        }
+        (*g).filters_active = false;
+        (*g).codes_in_flight = !(*g).gkeys.is_null();
+        let st = exec_status(sift_rs_group_table_only(g, set0), err);
+        if !st.is_ok() {
+            (*g).codes_in_flight = false;
+            sift_r3_pg_mcxt_switch(old_cx.cast());
+            return false;
+        }
+        let mut active_rows = [0u16; VEC_LEN];
+        let mut n_act = 0usize;
+        for wi in 0..nw {
+            let mut bits = (*bs).mask[wi];
+            let base = wi << 6;
+            while bits != 0 {
+                let tz = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                active_rows[n_act] = (base + tz) as u16;
+                n_act += 1;
+            }
+        }
+        let row_cap = usize::from(group_batch_chunk_cap(g.cast())).max(1);
+        let mut off = 0usize;
+        while off < n_act {
+            let chunk = row_cap.min(n_act - off);
+            ptr::copy_nonoverlapping(
+                active_rows.as_ptr().add(off),
+                (*g).sel.as_mut_ptr(),
+                chunk,
+            );
+            let st = exec_status(
+                sift_r3_cells_grouped_slots(g, set0, chunk as u16, keyvec),
+                err,
+            );
+            if !st.is_ok() {
+                (*g).codes_in_flight = false;
+                sift_r3_pg_mcxt_switch(old_cx.cast());
+                return false;
+            }
+            for k in 0..chunk {
+                let r = usize::from((*g).sel[k]);
+                let slot = (*g).slots[k];
+                resolved.push((row_cells[r], slot, (*slot).ext_idx));
+            }
+            off += chunk;
+        }
+        (*g).codes_in_flight = false;
+        let st = sift_r3_cells_leave_pg(g, old_cx.cast(), err);
+        st.is_ok() && !(*g).spilled
+    }
+}
+
+unsafe fn resolve_cell_targets(
+    m: *mut CMapPreagg,
+    cd: *const CSiftPreaggCubeDesc,
+    gran: *const CLiveGran,
+    pl: &CMapCellPlan,
+    g: *mut CSiftAggGroup,
+    set0: *mut CAggSet,
+    err: *mut SiftErrBuf,
+) -> Option<ResolvedCells> {
+    unsafe {
+        let nc = pl.ncells as usize;
+        let csize = (*cd).cell_size();
+        let nk = (*set0).nk;
+        let ht_slots_initial = if nk > 0 {
+            (*set0).ht.slots
+        } else {
+            ptr::null_mut()
+        };
+        let mut resolved: Vec<(u32, *mut CSiftAggSlot64, u32)> = Vec::with_capacity(nc);
+        let mut row_cells = [0u32; VEC_LEN];
+        let mut n = 0u32;
+        batch_reset_impl(m);
+        for ci in 0..nc {
+            let grp = (*gran)
+                .cells
+                .add((*pl.cells.add(ci) as usize) * csize)
+                .cast::<CSiftPreaggGroupHdr>();
+            let rows = cell_rows(m, pl, (*gran).ncells, ci);
+            let ok = for_each_cell_row(m, rows, |m| {
+                crate::map_helpers::map_cell_dims_rs(m, grp, n, err);
+                if err_failed(err) {
+                    return false;
+                }
+                row_cells[n as usize] = ci as u32;
+                n += 1;
+                if (n as usize) == VEC_LEN {
+                    if !resolve_batch_slots(m, g, set0, n, &row_cells, &mut resolved, err) {
+                        return false;
+                    }
+                    batch_reset_impl(m);
+                    n = 0;
+                }
+                true
+            });
+            if !ok {
+                (*m).has_period_row = false;
+                return None;
+            }
+        }
+        if n > 0 && !resolve_batch_slots(m, g, set0, n, &row_cells, &mut resolved, err) {
+            (*m).has_period_row = false;
+            return None;
+        }
+        (*m).has_period_row = false;
+        if nk > 0 && (*set0).ht.slots != ht_slots_initial {
+            let ht = &(*set0).ht;
+            let mut by_gid = vec![ptr::null_mut::<CSiftAggSlot64>(); ht.ext_used.max(1) as usize];
+            for pos in 0..(ht.capacity as usize) {
+                if (*ht.ctrl.add(pos) & 0x80) != 0 {
+                    let s = ht.slots.add(pos);
+                    by_gid[(*s).ext_idx as usize] = s;
+                }
+            }
+            for entry in &mut resolved {
+                entry.1 = by_gid[entry.2 as usize];
+            }
+        }
+        let mut cell_off = vec![0u32; nc + 1];
+        let mut slots = Vec::with_capacity(resolved.len());
+        let mut ri = 0usize;
+        for ci in 0..nc {
+            cell_off[ci] = slots.len() as u32;
+            let start = slots.len();
+            while ri < resolved.len() && resolved[ri].0 as usize == ci {
+                let s = resolved[ri].1;
+                if nk == 0 {
+                    if slots.len() == start {
+                        slots.push(ptr::null_mut());
+                    }
+                } else if !slots[start..].contains(&s) {
+                    slots.push(s);
+                }
+                ri += 1;
+            }
+        }
+        cell_off[nc] = slots.len() as u32;
+        Some(ResolvedCells {
+            cell_off,
+            slots,
+            nk,
+        })
+    }
+}
+
+unsafe fn flush_direct_batch(
+    mr: &mut CMapPreagg,
+    g: *mut CSiftAggGroup,
+    set0: *mut CAggSet,
+    aggs: &[i32],
+    n: u32,
+    err: *mut SiftErrBuf,
+) -> bool {
+    if n == 0 {
+        return true;
+    }
+    unsafe {
+        mr.dv.len = n as u16;
+        for &agg in aggs {
+            *mr.argvec.add(agg as usize) = ptr::addr_of_mut!(mr.dv);
+        }
+        let g_ref = &*g;
+        let tiers = group_dist_tiers(g_ref);
+        let plain = (*set0).nk == 0;
+        let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
+        if plain {
+            bs.n_raw = n as u16;
+            bs.n_active = n as u16;
+            bs.all_active = true;
+            let full_words = (n as usize) >> 6;
+            for w in 0..full_words {
+                bs.mask[w] = !0u64;
+            }
+            let rem = (n as usize) & 63;
+            if rem != 0 {
+                bs.mask[full_words] = (1u64 << rem) - 1;
+            }
+        }
+        for (i, &agg) in aggs.iter().enumerate() {
+            let f = if tiers {
+                *g_ref.dfused.add(*g_ref.dslot.add(agg as usize) as usize)
+            } else {
+                -1
+            };
+            let st = if f >= 0 {
+                let arms = collect_fused_arms(g_ref, f, aggs, i);
+                if arms == 0 {
+                    continue;
+                }
+                if plain {
+                    exec_status(
+                        sift_rs_group_dist_fused_plain_arms(
+                            g,
+                            set0,
+                            f,
+                            ptr::addr_of!(mr.dv),
+                            arms,
+                            ptr::addr_of!(bs),
+                            ptr::null(),
+                        ),
+                        err,
+                    )
+                } else {
+                    sift_rs_group_dist_fused_group_arms(
+                        g,
+                        set0,
+                        f,
+                        ptr::addr_of!(mr.dv),
+                        arms,
+                        n as u16,
+                        err,
+                    )
+                }
+            } else if plain {
+                sift_rs_group_dist_plain(
+                    g,
+                    set0,
+                    agg,
+                    n as u16,
+                    bs.mask.as_ptr(),
+                    mr.argvec,
+                    err,
+                )
+            } else {
+                sift_rs_group_dist_group_rows(g, set0, agg, mr.argvec, n as u16, err)
+            };
+            if !st.is_ok() || err_failed(err) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+unsafe fn push_direct_vals(
+    mr: &mut CMapPreagg,
+    g: *mut CSiftAggGroup,
+    set0: *mut CAggSet,
+    aggs: &[i32],
+    dict: *const CSiftKeyDict,
+    vals: &[i64],
+    targets: &[*mut CSiftAggSlot64],
+    nk: i32,
+    n: &mut u32,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        let vtype = mr.dv.r#type;
+        for &slot in targets {
+            for &val in vals {
+                let idx = *n as usize;
+                if vtype == SVEC_I64 {
+                    *mr.dv.data.cast::<i64>().add(idx) = val;
+                } else if vtype == SVEC_I32 {
+                    *mr.dv.data.cast::<i32>().add(idx) = val as i32;
+                } else {
+                    crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(
+                        ptr::addr_of_mut!(mr.dv),
+                        dict,
+                        val,
+                        *n,
+                    );
+                }
+                if nk > 0 {
+                    (*g).sel[idx] = idx as u16;
+                    (*g).slots[idx] = slot;
+                }
+                *n += 1;
+                if (*n as usize) == VEC_LEN {
+                    if !flush_direct_batch(mr, g, set0, aggs, *n, err) {
+                        return false;
+                    }
+                    *n = 0;
+                }
+            }
+        }
+        true
+    }
+}
+
+struct DistDirectCtx<'a> {
+    mr: &'a mut CMapPreagg,
+    cd: &'a CSiftPreaggCubeDesc,
+    gran: *const CLiveGran,
+    pl: &'a CMapCellPlan,
+    g: *mut CSiftAggGroup,
+    set0: *mut CAggSet,
+    rc: &'a ResolvedCells,
+    refs: Vec<*const CLiveDistRef>,
+    bufs: Vec<*const u8>,
+    active_cis: Vec<usize>,
+    err: *mut SiftErrBuf,
+}
+
+impl DistDirectCtx<'_> {
+    #[inline]
+    unsafe fn cell_grp(&self, ci: usize) -> *const CSiftPreaggGroupHdr {
+        unsafe {
+            (*self.gran)
+                .cells
+                .add((*self.pl.cells.add(ci) as usize) * self.cd.cell_size())
+                .cast::<CSiftPreaggGroupHdr>()
+        }
+    }
+
+    unsafe fn push_list_bin(
+        &mut self,
+        offset: usize,
+        aggs: &[i32],
+        dict: *const CSiftKeyDict,
+        cap: u32,
+        nn_meas: i32,
+        n: &mut u32,
+    ) -> bool {
+        unsafe {
+            self.refs.clear();
+            self.active_cis.clear();
+            let nc = self.pl.ncells as usize;
+            for ci in 0..nc {
+                if self.rc.cell_off[ci] == self.rc.cell_off[ci + 1] {
+                    continue;
+                }
+                let grp = self.cell_grp(ci);
+                if cell_nn_meas_zero(grp, nn_meas) {
+                    continue;
+                }
+                let rref = grp.cast::<u8>().add(offset).cast::<CLiveDistRef>();
+                if ((*rref).mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY {
+                    continue;
+                }
+                self.refs.push(rref);
+                self.active_cis.push(ci);
+            }
+            if self.refs.is_empty() {
+                return true;
+            }
+            self.bufs.resize(self.refs.len(), ptr::null::<u8>());
+            sift_pg_map_dist_batch_read(
+                self.gran,
+                self.refs.as_ptr(),
+                self.refs.len() as i32,
+                self.bufs.as_mut_ptr(),
+                self.err,
+            );
+            if err_failed(self.err) {
+                return false;
+            }
+            for ri in 0..self.active_cis.len() {
+                let ci = self.active_cis[ri];
+                let nv =
+                    dist_values_buf_rs(self.refs[ri], self.bufs[ri], self.mr.dvals, cap, self.err);
+                if err_failed(self.err) {
+                    return false;
+                }
+                let s0 = self.rc.cell_off[ci] as usize;
+                let s1 = self.rc.cell_off[ci + 1] as usize;
+                let vals = opt_slice(self.mr.dvals, nv as usize);
+                if !push_direct_vals(
+                    self.mr,
+                    self.g,
+                    self.set0,
+                    aggs,
+                    dict,
+                    vals,
+                    &self.rc.slots[s0..s1],
+                    self.rc.nk,
+                    n,
+                    self.err,
+                ) {
+                    return false;
+                }
+            }
+            true
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn push_nonlist_cells(
+        &mut self,
+        mode: u8,
+        d: i32,
+        dim_dict: *const CSiftKeyDict,
+        zval: i64,
+        aggs: &[i32],
+        bm: Option<u8>,
+        nn_meas: i32,
+    ) -> bool {
+        unsafe {
+            let nc = self.pl.ncells as usize;
+            let mut n = 0u32;
+            for ci in 0..nc {
+                let s0 = self.rc.cell_off[ci] as usize;
+                let s1 = self.rc.cell_off[ci + 1] as usize;
+                if s0 == s1 {
+                    continue;
+                }
+                let grp = self.cell_grp(ci);
+                if cell_nn_meas_zero(grp, nn_meas) {
+                    continue;
+                }
+                if mode == DIST_SRC_DIM && (((*grp).dim_null_mask >> (d as u32)) & 1) != 0 {
+                    continue;
+                }
+                if let Some(mask) = bm
+                    && !cell_passes_bin_mask(grp, self.cd.nmeasures, self.mr.pb.where_bin_mask, mask)
+                {
+                    continue;
+                }
+                let val = if mode == DIST_SRC_DIM {
+                    (*grp).keys[d as usize]
+                } else {
+                    zval
+                };
+                if !push_direct_vals(
+                    self.mr,
+                    self.g,
+                    self.set0,
+                    aggs,
+                    dim_dict,
+                    &[val],
+                    &self.rc.slots[s0..s1],
+                    self.rc.nk,
+                    &mut n,
+                    self.err,
+                ) {
+                    return false;
+                }
+            }
+            n == 0 || flush_direct_batch(self.mr, self.g, self.set0, aggs, n, self.err)
+        }
+    }
+}
+
+/// Single-pass `cell -> group_slot` resolution + direct distinct-set insertion.
+/// Returns `true` if handled (or errored); `false` to fall back to the legacy path.
+pub(super) unsafe fn try_fold_dist_cells_direct_rs(
+    m: *mut CMapPreagg,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    gran: *const CLiveGran,
+    pl: &CMapCellPlan,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        let mr = &mut *m;
+        let p = &*(*mr.u).em.pipe;
+        let g = p.group.cast::<CSiftAggGroup>();
+        if g.is_null() || (*g).frozen || (*g).spilled || (*g).nsets != 1 {
+            return false;
+        }
+        if !mr.pb.bin_direct && (mr.pb.bcol >= 0 || (*g).nfilters > 0) {
+            return false;
+        }
+        let set0 = (*g).set;
+        let Some(rc) = resolve_cell_targets(m, cd, gran, pl, g, set0, err) else {
+            return err_failed(err);
+        };
+        if rc.slots.is_empty() {
+            return true;
+        }
+        let cdr = &*cd;
+        let naggs = (*mr.spec).naggs.max(0) as usize;
+        let nb = if cdr.bin_meas != 0 {
+            SIFT_PAG_NBINS + 1
+        } else {
+            1
+        };
+        let vtypes = build_dist_vtypes(mr, naggs);
+        let nn_meas_by_agg = opt_slice(mr.pb.dist_nn_meas, naggs);
+        opt_slice_mut(mr.dist_seen, naggs).fill(false);
+        let old_cx = sift_r3_pg_mcxt_switch((*g).cx.cast());
+        (*g).filters_active = false;
+        (*g).codes_in_flight = false;
+        let mut ctx = DistDirectCtx {
+            mr: &mut *m,
+            cd: cdr,
+            gran,
+            pl,
+            g,
+            set0,
+            rc: &rc,
+            refs: Vec::new(),
+            bufs: Vec::new(),
+            active_cis: Vec::new(),
+            err,
+        };
+        let mut sub_aggs = Vec::with_capacity(naggs);
+        let mut ok = true;
+        'aggs: for j in 0..naggs {
+            let Some(DistGroupPrep {
+                mode,
+                d,
+                is_str,
+                nn_meas,
+                zval,
+                ndist,
+                cap,
+            }) = prepare_dist_group(m, o, j, naggs, &vtypes, nn_meas_by_agg)
+            else {
+                continue;
+            };
+            let group_aggs: Vec<i32> = opt_slice(ctx.mr.dist_aggs, ndist).to_vec();
+            let dim_dict = if mode == DIST_SRC_DIM && is_str {
+                ptr::addr_of!(ctx.mr.pb.dict[d as usize])
+            } else {
+                ptr::null()
+            };
+            let list_dict = if is_str {
+                ptr::addr_of!(ctx.mr.pb.ddict[d as usize])
+            } else {
+                ptr::null()
+            };
+            if ctx.mr.pb.bin_direct {
+                if mode != DIST_SRC_LIST {
+                    let mut handled = 0u64;
+                    for &ga in &group_aggs {
+                        let bm = *ctx.mr.pb.bin_mask.add(ga as usize) & 0x3F;
+                        if bm == 0 || ((handled >> bm) & 1) != 0 {
+                            continue;
+                        }
+                        handled |= 1u64 << bm;
+                        sub_aggs.clear();
+                        for &ga2 in &group_aggs {
+                            if (*ctx.mr.pb.bin_mask.add(ga2 as usize) & 0x3F) == bm {
+                                sub_aggs.push(ga2);
+                            }
+                        }
+                        if !sub_aggs.is_empty()
+                            && !ctx.push_nonlist_cells(mode, d, dim_dict, zval, &sub_aggs, Some(bm), -1)
+                        {
+                            ok = false;
+                            break 'aggs;
+                        }
+                    }
+                    continue;
+                }
+                let mut umask = 0u8;
+                for &ga in &group_aggs {
+                    umask |= *ctx.mr.pb.bin_mask.add(ga as usize);
+                }
+                for b in 0..nb {
+                    if ((umask >> b) & 1) == 0 {
+                        continue;
+                    }
+                    sub_aggs.clear();
+                    for &ga in &group_aggs {
+                        if ((*ctx.mr.pb.bin_mask.add(ga as usize) >> b) & 1) != 0 {
+                            sub_aggs.push(ga);
+                        }
+                    }
+                    if sub_aggs.is_empty() {
+                        continue;
+                    }
+                    let mut n = 0u32;
+                    let offset = cdr.dist_offset(d as usize * nb + b);
+                    if !ctx.push_list_bin(offset, &sub_aggs, list_dict, cap, -1, &mut n)
+                        || (n > 0 && !flush_direct_batch(ctx.mr, g, set0, &sub_aggs, n, err))
+                    {
+                        ok = false;
+                        break 'aggs;
+                    }
+                }
+                continue;
+            }
+            if mode == DIST_SRC_LIST {
+                let mut n = 0u32;
+                for b in 0..nb {
+                    let slot_idx = if cdr.bin_meas != 0 {
+                        (d as usize) * 6 + b
+                    } else {
+                        d as usize
+                    };
+                    if !ctx.push_list_bin(
+                        cdr.dist_offset(slot_idx),
+                        &group_aggs,
+                        list_dict,
+                        cap,
+                        nn_meas,
+                        &mut n,
+                    ) {
+                        ok = false;
+                        break 'aggs;
+                    }
+                }
+                if n > 0 && !flush_direct_batch(ctx.mr, g, set0, &group_aggs, n, err) {
+                    ok = false;
+                    break 'aggs;
+                }
+            } else if !ctx.push_nonlist_cells(mode, d, dim_dict, zval, &group_aggs, None, nn_meas) {
+                ok = false;
+                break 'aggs;
+            }
+        }
+        if ok && !err_failed(err) {
+            let _ = sift_r3_cells_leave_pg(g, old_cx.cast(), err);
+        } else {
+            sift_r3_pg_mcxt_switch(old_cx);
+        }
+        true
+    }
+}

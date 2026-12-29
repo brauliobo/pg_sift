@@ -198,6 +198,7 @@ TESTING_REGRESS += col/f2/maintain_post_snapshot_shrink
 TESTING_REGRESS += col/f2/maintenance_cost
 TESTING_REGRESS += col/f2/map_preagg_coldelta_unqueried
 TESTING_REGRESS += col/f2/map_preagg_cost_prune
+TESTING_REGRESS += col/f2/map_preagg_dist_singlepass
 TESTING_REGRESS += col/f2/map_preagg_edge_day_stitch
 TESTING_REGRESS += col/f2/map_preagg_month_day_interior
 TESTING_REGRESS += col/f2/map_preagg_month_day_two_period

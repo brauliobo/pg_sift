@@ -7,9 +7,7 @@ pub(crate) use crate::leaf::ops::{
     sift_pg_map_un_emit_derive, sift_pg_map_un_emit_derive_all,
 };
 use crate::map::abi::CMapPreagg;
-use crate::map::emit::{
-    map_dim_eval_jexpr_rs, sift_agg_map_dim_build_keys, sift_agg_map_dim_emit_prep,
-};
+use crate::map::emit::{sift_agg_map_dim_build_keys, sift_agg_map_dim_emit_prep};
 use crate::map_helpers::{map_set_corrupt, map_spec_nvec};
 use crate::preagg::live::{CLiveDistRef, CLiveGran};
 use core::ffi::c_int;
@@ -59,21 +57,17 @@ pub(crate) unsafe fn prep_batch_rs(
             );
         }
         sift_agg_map_dim_emit_prep(m, n);
-        for i in 0..(n as usize) {
-            *em.eidx.add(i) = i as u32;
-        }
         let em_nel = em.nel.max(0) as usize;
         let em_ncols = em.ncols.max(0) as usize;
         for c in 0..em_nel {
             if *em.eused.add(c) {
-                sift_pg_agg_exec::gather::sift_vec_gather(
-                    *em.out.add(em_ncols + c),
-                    *em.out_valid.add(em_ncols + c),
-                    *em.out_data.add(em_ncols + c),
-                    &mr.ev[c],
-                    em.eidx,
-                    n,
-                );
+                let mut v = mr.ev[c];
+                v.sel = ptr::null_mut();
+                v.len = n as u16;
+                v.all_valid = false;
+                v.dense = true;
+                v.nan = ptr::null();
+                **em.out.add(em_ncols + c) = v;
             }
         }
         *bs = FromZeros::new_zeroed();
@@ -121,7 +115,7 @@ pub(crate) unsafe fn prep_batch_rs(
         if (*bs).n_active == 0 {
             return;
         }
-        map_dim_eval_jexpr_rs(m, bs, err);
+        super::jexpr_memo::eval_jexpr_memo_rs(m, bs, err);
         if err_failed(err) {
             return;
         }

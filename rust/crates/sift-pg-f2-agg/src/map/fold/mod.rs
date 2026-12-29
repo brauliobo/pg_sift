@@ -1,5 +1,7 @@
 mod batch;
+mod dist_direct;
 mod dist_plan;
+mod jexpr_memo;
 use crate::common::err_failed;
 pub(crate) use crate::consts::{
     DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST, SIFT_PAG_NBINS,
