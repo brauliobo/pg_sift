@@ -79,3 +79,52 @@ fn alprd_estimates_match_sample_histograms() {
         }
     }
 }
+
+#[test]
+fn filter_live_two_parity_across_codecs() {
+    use sift_host::MemHost;
+
+    let assert_two = |vals: &[i64], ranges: &[(i64, i64, i64, i64)], live: Option<&[u64]>| {
+        let host = MemHost::default();
+        let mut blob = Vec::new();
+        encode_chunk(&mut blob, CcKind::Int, vals, None, &CcPolicy::default(), &host).unwrap();
+        let chunk = CcChunk::open(&blob, true, &host).unwrap();
+        let nw = vals.len().div_ceil(64);
+        let (mut got, mut b1, mut b2) = (vec![0u64; nw], vec![0u64; nw], vec![0u64; nw]);
+        for &(lo1, hi1, lo2, hi2) in ranges {
+            chunk.filter_live_two(lo1, hi1, lo2, hi2, live, &mut got).unwrap();
+            chunk.filter_live(lo1, hi1, live, &mut b1).unwrap();
+            chunk.filter_live(lo2, hi2, live, &mut b2).unwrap();
+            for w in 0..nw {
+                let mask = live.map_or(u64::MAX, |l| l[w]);
+                assert_eq!(got[w] & mask, (b1[w] | b2[w]) & mask);
+            }
+        }
+    };
+
+    let cases: &[Vec<i64>] = &[
+        vec![500; 256],
+        (0..2500).map(|i| 9000 + ((i * 7) % 730)).collect(),
+        (0..2500).map(|i| 10000 + i * 3).collect(),
+        (0..2500).map(|i| 100 + (i / 50) * 10).collect(),
+        (0..2500).map(|i| [10, 50, 200, 900, 1500][i % 5]).collect(),
+        (0..2500).map(|i| 1000 + ((i * 13) % 50) * 100).collect(),
+    ];
+    let ranges = [
+        (9100, 9130, 9465, 9495),
+        (100, 200, 900, 1500),
+        (10050, 10200, 16000, 16500),
+        (100, 300, 250, 400),
+        (99999, 100000, -100, -50),
+    ];
+    for vals in cases {
+        assert_two(vals, &ranges, None);
+        let nw = vals.len().div_ceil(64);
+        let mut live = vec![0u64; nw];
+        live[0] = 0x5555_5555_5555_5555;
+        if nw > 16 {
+            live[16] = 0xAAAA_AAAA_AAAA_AAAA;
+        }
+        assert_two(vals, &ranges, Some(&live));
+    }
+}

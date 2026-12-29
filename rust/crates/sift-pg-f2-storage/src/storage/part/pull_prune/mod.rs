@@ -226,5 +226,6 @@ pub unsafe fn sift_rs_f2_pull_prune_part(
 }
 mod open;
 mod rows;
+mod subgran;
 pub use open::*;
 pub use rows::*;

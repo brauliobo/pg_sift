@@ -70,3 +70,81 @@ fn key_encoding_preserves_order_across_types() {
         assert!(pair[0] < pair[1]);
     }
 }
+
+#[test]
+fn sub_frame_mask_filters_keys_and_time_windows() {
+    use sift_f2_wire::key_marks::*;
+
+    let mut spec = SiftKeySpec {
+        ncols: 1,
+        key_bytes: 16,
+        cols: [SiftKeyCol::default(); SIFT_KEY_COLS_MAX],
+    };
+    spec.cols[0] = SiftKeyCol::new(SiftKeyKind::Int8, false, false);
+
+    let enc = |v: i64| -> [u8; 16] {
+        let mut b = [0u8; 16];
+        let _ = encode_key_tuple(&spec, &[SiftKeyVal::Int(v)], &mut b);
+        b
+    };
+    let frames: [(i64, i64, i64, i64); 4] = [
+        (1, 10, 100, 150),
+        (10, 20, 200, 250),
+        (20, 30, i64::MAX, i64::MIN),
+        (30, 40, 500, 550),
+    ];
+    let base_len = key_marks_base_size(1, 16, true) as usize;
+    let off_len = key_marks_sub_off_bytes(1) as usize;
+    let stride = key_marks_sub_stride(16, 2) as usize;
+    let total = base_len + SiftKeySubMarksHdr::WIRE_SIZE + off_len + frames.len() * stride;
+    let mut blob = vec![0u8; total];
+    SiftKeyMarksHdr {
+        magic: SIFT_KEY_MARKS_MAGIC,
+        version: SIFT_KEY_MARKS_VERSION_V2,
+        nkey_cols: 1,
+        key_bytes: 16,
+        ngranules: 1,
+        flags: SIFT_KEY_MARKS_HAS_HI | SIFT_KEY_MARKS_EXACT | SIFT_KEY_MARKS_SUBGRAN,
+    }
+    .encode(&mut blob)
+    .unwrap();
+    blob[16..32].copy_from_slice(&enc(1));
+    blob[32..48].copy_from_slice(&enc(40));
+    SiftKeySubMarksHdr {
+        total_sub: 4,
+        frame_rows: SIFT_KEY_SUBGRAN_ROWS,
+        time_col: 2,
+    }
+    .encode(&mut blob[base_len..])
+    .unwrap();
+    let off_at = base_len + SiftKeySubMarksHdr::WIRE_SIZE;
+    blob[off_at..off_at + 4].copy_from_slice(&0u32.to_le_bytes());
+    blob[off_at + 4..off_at + 8].copy_from_slice(&4u32.to_le_bytes());
+    let sub_at = off_at + off_len;
+    for (i, &(k0, k1, t0, t1)) in frames.iter().enumerate() {
+        let s = sub_at + i * stride;
+        blob[s..s + 16].copy_from_slice(&enc(k0));
+        blob[s + 16..s + 32].copy_from_slice(&enc(k1));
+        blob[s + 32..s + 40].copy_from_slice(&t0.to_le_bytes());
+        blob[s + 40..s + 48].copy_from_slice(&t1.to_le_bytes());
+    }
+
+    let km = KeyMarks::verify(&blob, &spec, 1).unwrap();
+    assert_eq!(km.sub_time_bounds(0, 0), Some((100, 150)));
+    assert_eq!(km.sub_time_bounds(0, 2), Some((i64::MAX, i64::MIN)));
+
+    let mut fmask = [0u64; 4];
+    let wins = [(140, 160), (520, 560)];
+    let (nf, live) = km
+        .sub_frame_mask(0, Some(&wins), |_, _| true, &mut fmask)
+        .unwrap();
+    assert_eq!((nf, live), (4, 2));
+    assert_eq!(fmask[0], 0b1001);
+
+    let k25 = enc(25);
+    let (nf, live) = km
+        .sub_frame_mask(0, Some(&wins), |lo, _| lo <= &k25[..], &mut fmask)
+        .unwrap();
+    assert_eq!((nf, live), (4, 1));
+    assert_eq!(fmask[0], 0b0001);
+}

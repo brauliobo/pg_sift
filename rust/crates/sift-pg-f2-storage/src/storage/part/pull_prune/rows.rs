@@ -1,4 +1,5 @@
 use super::*;
+use crate::f2::storage::abi::granule_gp::{CCfiltPred, FILTER_RANGE};
 unsafe fn prune_rows_zone(
     pr: &CSiftF2PullPrune,
     z: &CSiftColPrune,
@@ -7,6 +8,7 @@ unsafe fn prune_rows_zone(
     g: u32,
     rows: *mut u64,
     nrows: u32,
+    chunk_refs: *const CChunkRef,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let index = pr.index;
@@ -34,10 +36,7 @@ unsafe fn prune_rows_zone(
         let z_nkids = z.nkids;
         let z_kids = z.kids;
         let lg_nchunks = lg.nchunks;
-        let lg_loaded = lg.loaded;
-        let lg_void = ptr::from_mut(lg).cast();
-        let mut cp_buf = CSiftCfiltPred::default();
-        let cp_void = ptr::from_mut(&mut cp_buf).cast();
+        let mut compiled_kids: Vec<Vec<CCfiltPred>> = Vec::with_capacity(z_nkids as usize);
         for kid in sift_pg_base::guard::opt_slice(z_kids, z_nkids as usize) {
             if kid.nkids > 0
                 || kid.npreds == 0
@@ -47,50 +46,95 @@ unsafe fn prune_rows_zone(
             {
                 return Ok(true);
             }
+            let mut fused: Vec<CCfiltPred> = Vec::with_capacity(kid.npreds as usize);
+            let mut sat = true;
             for p in sift_pg_base::guard::opt_slice(kid.preds, kid.npreds as usize) {
                 if p.col < 0
                     || p.col >= sc_ncols
                     || ((p.col + 1) as u32) >= lg_nchunks
                     || pr_has_exc(pr, g, p.col, false)
-                    || !sift_f2d_cfilt_compile(cp_void, sc_cols.add(p.col as usize).cast(), p)
                 {
                     return Ok(true);
                 }
+                let mut cp_buf: CCfiltPred = core::mem::zeroed();
+                if !sift_f2d_cfilt_compile(
+                    ptr::from_mut(&mut cp_buf).cast(),
+                    sc_cols.add(p.col as usize).cast(),
+                    p,
+                ) {
+                    return Ok(true);
+                }
+                if sat && !subgran::push_fused_cfilt(&mut fused, cp_buf) {
+                    fused.clear();
+                    sat = false;
+                }
+            }
+            if sat {
+                compiled_kids.push(fused);
             }
         }
-        let mut chunks = [0i32; 64];
-        let mut nc = 0usize;
-        for kid in sift_pg_base::guard::opt_slice(z_kids, z_nkids as usize) {
-            for k in 0..(kid.npreds as usize) {
-                let ch = (*kid.preds.add(k)).col + 1;
-                if ch < 0 || (ch as u32) >= lg_nchunks || *lg_loaded.add(ch as usize) {
-                    continue;
-                }
-                if nc >= chunks.len() {
-                    sift_f2d_lazy_granule_load_try(index, lg_void, chunks.as_ptr(), nc as i32)?;
-                    nc = 0;
-                }
-                chunks[nc] = ch;
-                nc += 1;
-            }
-        }
-        if nc > 0 {
-            sift_f2d_lazy_granule_load_try(index, lg_void, chunks.as_ptr(), nc as i32)?;
+        if compiled_kids.is_empty() {
+            ptr::write_bytes(rows, 0, SIFT_CFILT_WORDS);
+            return Ok(false);
         }
         let nw = (nrows as usize).div_ceil(64);
         let mut zmask = [0u64; SIFT_CFILT_WORDS + 2];
+        if compiled_kids.len() == 2
+            && compiled_kids[0].len() == 1
+            && compiled_kids[1].len() == 1
+        {
+            let (c0, c1) = (&compiled_kids[0][0], &compiled_kids[1][0]);
+            if c0.numeric
+                && c1.numeric
+                && c0.ct.kind == FILTER_RANGE
+                && c1.ct.kind == FILTER_RANGE
+                && (*c0.pred).col == (*c1.pred).col
+            {
+                let col = (*c0.pred).col;
+                let ch = col + 1;
+                if subgran::load_chunk_for_cfilt(index, lg, ch, rows, nrows, chunk_refs)? {
+                    let store = i32::from((*c0.def).store);
+                    if let Some(has_any) = subgran::eval_two_range_cfilt(
+                        v.cast(),
+                        col,
+                        store,
+                        c0.ct.lo,
+                        c0.ct.hi,
+                        c1.ct.lo,
+                        c1.ct.hi,
+                        rows,
+                        nrows,
+                        zmask.as_mut_ptr(),
+                    )? {
+                        if !has_any {
+                            ptr::write_bytes(rows, 0, SIFT_CFILT_WORDS);
+                            return Ok(false);
+                        }
+                        return Ok(sift_f2d_mask_and_gran(
+                            rows,
+                            rows,
+                            zmask.as_ptr(),
+                            nrows as u16,
+                        ) > 0);
+                    }
+                }
+            }
+        }
+        for kid_preds in &compiled_kids {
+            for cp in kid_preds {
+                let ch = (*cp.pred).col + 1;
+                let _ = subgran::load_chunk_for_cfilt(index, lg, ch, rows, nrows, chunk_refs)?;
+            }
+        }
         let mut kmask = [0u64; SIFT_CFILT_WORDS + 2];
         let mut tmp = [0u64; SIFT_CFILT_WORDS + 2];
-        for kid in sift_pg_base::guard::opt_slice(z_kids, z_nkids as usize) {
+        for kid_preds in &compiled_kids {
             ptr::copy_nonoverlapping(rows, kmask.as_mut_ptr(), nw);
-            for p in sift_pg_base::guard::opt_slice(kid.preds, kid.npreds as usize) {
-                if !sift_f2d_cfilt_compile(cp_void, sc_cols.add(p.col as usize).cast(), p) {
-                    return Ok(true);
-                }
+            for cp in kid_preds {
                 let res: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
                     sift_f2d_granule_filter_live_try(
                         v,
-                        cp_void.cast_const(),
+                        ptr::from_ref(cp).cast(),
                         kmask.as_ptr(),
                         tmp.as_mut_ptr(),
                         output,
@@ -137,6 +181,9 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             &*pr.cast::<CSiftF2PullPrune>(),
             &mut *lg.cast::<CSiftLazyGranule>(),
         );
+        if !subgran::subgran_prune_rows(prr, g, rows, nrows)? {
+            return Ok(());
+        }
         let cf = if !prr.part_cf.is_null() {
             prr.part_cf.cast_const()
         } else {
@@ -149,7 +196,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
         let lg_nchunks = lgr.nchunks;
         let lg_loaded = lgr.loaded;
         let chunk_refs = vhdr.add(1).cast::<CChunkRef>();
-        let mut ord: Vec<(usize, u32)> = Vec::with_capacity(npred.max(0) as usize);
+        let mut fused_preds: Vec<CCfiltPred> = Vec::with_capacity(npred.max(0) as usize);
         for (k, pk) in sift_pg_base::guard::opt_slice(pred, npred.max(0) as usize)
             .iter()
             .enumerate()
@@ -163,29 +210,35 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             if !*cf_ok.add(k) || exc || (ch as u32) >= lg_nchunks || pred_all {
                 continue;
             }
+            let cp = *cf.add(k).cast::<CCfiltPred>();
+            if !subgran::push_fused_cfilt(&mut fused_preds, cp) {
+                ptr::write_bytes(rows, 0, SIFT_CFILT_WORDS);
+                return Ok(());
+            }
+        }
+        let mut ord: Vec<(usize, u32)> = Vec::with_capacity(fused_preds.len());
+        for (idx, cp) in fused_preds.iter().enumerate() {
+            let ch = (*cp.pred).col + 1;
             let len = if *lg_loaded.add(ch as usize) {
                 0
             } else {
                 ptr::read_unaligned(chunk_refs.add(ch as usize)).len
             };
-            ord.push((k, len));
+            ord.push((idx, len));
         }
         sift_host::sort::sort_by_key(&mut ord[..], |&(_, len)| len);
         let mut mask = [0u64; SIFT_CFILT_WORDS + 2];
         let mut alive = true;
-        for (k, _) in ord {
-            let ch = (*pred.add(k)).col + 1;
-            let is_loaded = *lg_loaded.add(ch as usize);
-            if !is_loaded {
-                sift_f2d_lazy_granule_load_try(index, lg.cast(), &ch, 1)?;
-            }
-            if !*lg_loaded.add(ch as usize) {
+        for (idx, _) in ord {
+            let cp = &fused_preds[idx];
+            let ch = (*cp.pred).col + 1;
+            if !subgran::load_chunk_for_cfilt(index, lgr, ch, rows, nrows, chunk_refs)? {
                 continue;
             }
             let res: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
                 sift_f2d_granule_filter_live_try(
                     v.cast(),
-                    cf.add(k).cast(),
+                    ptr::from_ref(cp).cast(),
                     rows,
                     mask.as_mut_ptr(),
                     output,
@@ -208,7 +261,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             let nzt = prr.nzone_tests;
             let zt = prr.zone_tests;
             for z in 0..(nzt.max(0) as usize) {
-                if !prune_rows_zone(prr, &*zt.add(z), lgr, v.cast(), g, rows, nrows)? {
+                if !prune_rows_zone(prr, &*zt.add(z), lgr, v.cast(), g, rows, nrows, chunk_refs)? {
                     break;
                 }
             }

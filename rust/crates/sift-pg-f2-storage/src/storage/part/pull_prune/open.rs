@@ -40,12 +40,12 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         prr.sq = ptr::null_mut();
         prr.daymask = ptr::null();
         prr.dm_use = false;
-        if npred > 0 {
+        if npred > 0 || nzt > 0 {
             let mut dm = ptr::null();
             sift_f2d_pin_daymask_try(index, pin, &mut dm)?;
             let dm_p = dm.cast::<CSiftDaymask>();
             prr.daymask = dm_p;
-            if !dm_p.is_null() {
+            if !dm_p.is_null() && npred > 0 {
                 let dm_col = c_int::from((*dm_p).col);
                 let mut dm_use = false;
                 let mut dm_lo = 0i64;
@@ -64,6 +64,18 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 prr.dm_lo = dm_lo;
                 prr.dm_hi = dm_hi;
             }
+        }
+        let mut km_ptr = ptr::null::<crate::f2::storage::meta::key_marks::SiftKeyMarksC>();
+        if npred > 0 || nzt > 0 {
+            let f = sift_f2d_f2_rel(index);
+            let mut km_void = ptr::null();
+            crate::f2::storage::part::marks::sift_rs_part_key_marks(
+                index,
+                part,
+                f.cast(),
+                &mut km_void,
+            )?;
+            km_ptr = km_void.cast();
         }
         let zones = pg_alloc(
             ptr::null_mut(),
@@ -104,6 +116,28 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         }
         if nzt > 0 {
             sift_f2d_prune_leaves(zt.cast(), nzt, pruned_leaf.as_mut_ptr());
+        }
+        if !prr.daymask.is_null() {
+            let dm_col = usize::from((*prr.daymask).col);
+            if dm_col < pruned_leaf.len() {
+                pruned_leaf[dm_col] = true;
+            }
+        }
+        if !km_ptr.is_null() && (*km_ptr).has_sub {
+            if (*km_ptr).sub_time_col > 0 {
+                let tcol = usize::from((*km_ptr).sub_time_col - 1);
+                if tcol < pruned_leaf.len() {
+                    pruned_leaf[tcol] = true;
+                }
+            }
+            let f = sift_f2d_f2_rel(index);
+            let spec = &(*f).spec;
+            for k in 0..(spec.nsort.max(0) as usize) {
+                let kcol = usize::from(*spec.sort_cols.add(k));
+                if kcol < pruned_leaf.len() {
+                    pruned_leaf[kcol] = true;
+                }
+            }
         }
         let mut npatch: c_int = 0;
         let mut patch = ptr::null();
@@ -412,6 +446,9 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                 {
                     zskip = true;
                 }
+            }
+            if !zskip && nzt > 0 && !dm.is_null() && subgran::daymask_zone_tests_skip(prr, dm, at) {
+                zskip = true;
             }
             if !zskip && nzt > 0 {
                 let schema = sift_f2d_col_rel_schema(index);

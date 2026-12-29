@@ -1,0 +1,1 @@
+col/f2/pull_prune_subgran_daymask_cfilt	src/col/f2/f2d_pg_trampolines.c:sift_f2_pin_daymask src/col/f2/f2d_w4a_pg.c:sift_f2_pull_prune_next src/col/f2/f2d_w4a_pg.c:sift_f2_pull_prune_open src/col/f2/f2d_w4a_pg.c:sift_f2_pull_prune_rows src/col/granule/part/pg.c:sift_lazy_granule_load_framed
