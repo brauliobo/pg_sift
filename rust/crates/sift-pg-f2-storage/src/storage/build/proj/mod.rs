@@ -43,8 +43,9 @@ pub(crate) unsafe fn sift_r3_proj_own_try(
     }
 }
 pub(crate) use crate::f2::storage::root::stor::{
-    sift_r3_proj_cursor_init_pg_try, sift_r3_proj_dv_dead, sift_r3_proj_load_whole_try,
-    sift_r3_proj_load_window_try, sift_r3_proj_open_granule_try, sift_r3_proj_seek_try,
+    sift_r3_proj_cursor_init_pg_try, sift_r3_proj_dv_dead, sift_r3_proj_load_slice_try,
+    sift_r3_proj_load_whole_try, sift_r3_proj_load_window_try, sift_r3_proj_open_granule_try,
+    sift_r3_proj_seek_try,
 };
 use crate::pg::externs::sift_rs_owned_drop;
 #[derive(Debug)]
@@ -58,6 +59,8 @@ pub struct ProjCursor {
     remap: *const c_void,
     one: *mut c_void,
     own_slot: *mut c_void,
+    max_window: u16,
+    win_lo: u16,
     state: ProjCursorState,
 }
 unsafe extern "C" fn drop_proj_cursor_cb(ptr: *mut c_void) {
@@ -96,6 +99,8 @@ fn create_cursor_impl(
             remap: ptr::null(),
             one: ptr::null_mut(),
             own_slot: ptr::null_mut(),
+            max_window: 0,
+            win_lo: 0,
             state: ProjCursorState::new(ng, dead_only),
         });
         let raw = Box::into_raw(cur);
@@ -112,6 +117,37 @@ fn create_cursor_impl(
 fn load_next_impl(c: &mut ProjCursor) -> Result<bool, SiftError> {
     unsafe {
         host_result!(sift_r3_proj_check_interrupts_try())?;
+        if c.max_window > 0 && !c.state.progressive && !c.state.keyed {
+            if c.win_lo >= c.state.gn {
+                let Some(g) = c.state.spans.next_granule() else {
+                    return Ok(false);
+                };
+                let mut gn = 0u16;
+                sift_r3_proj_open_granule_try(c.read, c.gcx, c.io, c.want, g, &mut gn)?;
+                c.state.note_granule_opened(g, gn);
+                c.win_lo = 0;
+            }
+            let lo = c.win_lo;
+            let hi = lo.saturating_add(c.max_window).min(c.state.gn);
+            let mut rb = ptr::null_mut();
+            let mut one_n = 0;
+            sift_r3_proj_load_slice_try(
+                c.gcx,
+                c.io.cast(),
+                c.spec.cast(),
+                c.remap.cast(),
+                c.want,
+                lo,
+                hi,
+                hi >= c.state.gn,
+                &mut rb,
+                &mut one_n,
+            )?;
+            c.one = rb.cast();
+            c.win_lo = hi;
+            c.state.note_whole_loaded(c_int::from(lo), one_n);
+            return Ok(true);
+        }
         if c.state.needs_new_granule() {
             let Some(g) = c.state.next_granule_to_open() else {
                 return Ok(false);
@@ -311,6 +347,39 @@ pub unsafe fn sift_proj_cursor_columns(c: *mut ProjCursor, want: *const bool) {
 pub unsafe fn sift_proj_cursor_remap(c: *mut ProjCursor, remap: *const c_void) {
     if let Some(cur) = unsafe { c.as_mut() } {
         cur.remap = remap;
+    }
+}
+pub(crate) unsafe fn sift_proj_cursor_max_window(c: *mut ProjCursor, max_window: u16) {
+    if let Some(cur) = unsafe { c.as_mut() } {
+        cur.max_window = max_window;
+        cur.win_lo = cur.state.gn;
+    }
+}
+pub(crate) unsafe fn sift_proj_cursor_at_granule_end(c: *const ProjCursor) -> bool {
+    let Some(cur) = (unsafe { c.as_ref() }) else {
+        return true;
+    };
+    cur.one.is_null()
+        || cur.state.one_n <= 0
+        || cur.state.r < 0
+        || cur.state.r >= cur.state.one_n
+}
+pub(crate) unsafe fn sift_proj_cursor_release_buf(c: *mut ProjCursor) {
+    let Some(cur) = (unsafe { c.as_mut() }) else {
+        return;
+    };
+    if !cur.one.is_null() {
+        unsafe { sift_r3_proj_rowbuf_free(cur.one) };
+        cur.one = ptr::null_mut();
+        cur.state.clear_buf();
+    }
+    let done_granule = if cur.max_window > 0 {
+        cur.win_lo >= cur.state.gn
+    } else {
+        cur.state.needs_new_granule()
+    };
+    if done_granule && !cur.gcx.is_null() {
+        unsafe { crate::f2::storage::build::du::reset_mcxt(cur.gcx) };
     }
 }
 pub unsafe extern "C" fn sift_proj_cursor_close(c: *mut ProjCursor) {

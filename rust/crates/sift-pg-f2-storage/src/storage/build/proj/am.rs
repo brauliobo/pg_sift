@@ -1,5 +1,7 @@
 use super::{
-    ProjCursor, sift_proj_cursor_close, sift_r3_proj_rowbuf_free, sift_rs_proj_cursor_next,
+    ProjCursor, sift_proj_cursor_at_granule_end, sift_proj_cursor_close,
+    sift_proj_cursor_max_window, sift_proj_cursor_release_buf, sift_r3_proj_rowbuf_free,
+    sift_rs_proj_cursor_next,
 };
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use crate::f2::storage::common::{raw_slice, scope_free, write_opt};
@@ -329,6 +331,10 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
             &mut budget,
         )?;
         let kinds: Vec<c_int> = raw_slice(kinds_ptr, ncols.max(0) as usize).to_vec();
+        let tight_mem = budget <= 2 * 1024 * 1024;
+        if tight_mem {
+            sift_proj_cursor_max_window(cursor.cast::<ProjCursor>(), 1024);
+        }
         let mut rows = sift_pg_base::guard::host_out(ptr::null_mut(), |rows, eb| {
             sift_r3_pa_rowbuf_new_try(layout, rows, eb)
         })?;
@@ -376,8 +382,14 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 let mut cur_n = 0;
                 let mut cur_mem = 0u64;
                 sift_r3_pa_rowbuf_info(rows.cast(), &mut cur_n, &mut cur_mem);
-                let run_mem = (runs.len() as u64).saturating_mul(16384);
-                let scan_budget = budget.saturating_sub(run_mem).max(budget / 2);
+                let run_mem = (runs.len() as u64).saturating_mul(8192);
+                let base_scan = if tight_mem { budget / 2 } else { budget };
+                let min_scan = if tight_mem {
+                    (budget * 3) / 8
+                } else {
+                    budget / 2
+                };
+                let scan_budget = base_scan.saturating_sub(run_mem).max(min_scan);
                 if cur_n > 0 && cur_mem >= scan_budget {
                     spill_run_impl(&mut rows, layout, &kinds, budget, &mut runs)?;
                 }
@@ -388,9 +400,18 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                     key.as_ptr(),
                     cells.as_ptr(),
                 )?;
+                if sift_proj_cursor_at_granule_end(cursor.cast::<ProjCursor>()) {
+                    sift_r3_pa_rowbuf_info(rows.cast(), &mut cur_n, &mut cur_mem);
+                    if cur_n > 0 && cur_mem >= (scan_budget * 3) / 4 {
+                        sift_proj_cursor_release_buf(cursor.cast::<ProjCursor>());
+                        sift_r3_pa_mem_release(budget);
+                        spill_run_impl(&mut rows, layout, &kinds, budget, &mut runs)?;
+                    }
+                }
             }
             sift_proj_cursor_close(cursor.cast::<ProjCursor>());
             cursor = ptr::null_mut();
+            sift_r3_pa_mem_release(budget);
             if !runs.is_empty() {
                 let mut cur_n = 0;
                 let mut _cur_mem = 0u64;
@@ -411,8 +432,9 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                     }
                 }
                 heap_m.build();
-                let run_mem = (runs.len() as u64).saturating_mul(16384);
-                let merge_budget = budget.saturating_sub(run_mem).max(budget / 4);
+                let run_mem = (runs.len() as u64).saturating_mul(8192);
+                let base_merge = if tight_mem { budget / 3 } else { budget };
+                let merge_budget = base_merge.saturating_sub(run_mem).max(budget / 4);
                 while let Some(idx) = heap_m.peek_min() {
                     let mut cur_n = 0;
                     let mut cur_mem = 0u64;
@@ -444,6 +466,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                     }
                 }
                 runs.clear();
+                sift_r3_pa_mem_release(budget);
             }
             let mut cur_n = 0;
             let mut _cur_mem = 0u64;

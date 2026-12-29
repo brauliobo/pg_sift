@@ -78,6 +78,7 @@ use crate::f2::storage::build::metadata_hooks::CDvCursor;
 struct ProjIo {
     view: CGranuleView,
     dgc: CDvCursor,
+    rec: *mut u8,
 }
 unsafe fn rowbuf_new_in_cx(
     gcx: *mut sift_abi::HostMemCtx,
@@ -598,6 +599,7 @@ pub unsafe fn sift_r3_proj_open_granule_try(
             let io = &mut *io_ptr.cast::<ProjIo>();
             let gd = &*read.dir.add(g as usize);
             reset_mcxt(gcx);
+            io.rec = ptr::null_mut();
             let old = sift_r3_mcxt_current();
             sift_r3_mcxt_switch(gcx);
             let r = (|| -> Result<(), SiftError> {
@@ -609,6 +611,7 @@ pub unsafe fn sift_r3_proj_open_granule_try(
                         &eb,
                     ));
                 }
+                io.rec = rec.cast();
                 { sift_r3_part_read_granule_into(read.rel, read.part, g, want, gd, rec.cast()) }?;
                 {
                     sift_rs_granule_open_part(
@@ -763,6 +766,41 @@ unsafe fn proj_add_window(
         res
     }
 }
+pub unsafe fn sift_r3_proj_load_slice_try(
+    gcx: *mut sift_abi::HostMemCtx,
+    io_ptr: *mut u8,
+    spec_ptr: *const CPartSpec,
+    remap: *const u8,
+    want: *const bool,
+    lo: u16,
+    hi: u16,
+    release_rec: bool,
+    rb_out: &mut *mut CRowBuf,
+    n_out: &mut c_int,
+) -> Result<(), SiftError> {
+    unsafe {
+        let (io, spec) = (&mut *io_ptr.cast::<ProjIo>(), &*spec_ptr);
+        let rb = rowbuf_new_in_cx(gcx, spec)?;
+        sift_r3_rowbuf_add_granule_ex(
+            rb,
+            &io.view,
+            ptr::null(),
+            spec,
+            ptr::null(),
+            remap.cast(),
+            c_int::from(lo),
+            c_int::from(hi),
+            want,
+        )?;
+        if release_rec && !io.rec.is_null() {
+            sift_host_free(io.rec);
+            io.rec = ptr::null_mut();
+        }
+        *rb_out = rb;
+        *n_out = (*rb).n;
+        Ok(())
+    }
+}
 pub unsafe fn sift_r3_proj_load_whole_try(
     gcx: *mut sift_abi::HostMemCtx,
     io_ptr: *mut c_void,
@@ -779,7 +817,7 @@ pub unsafe fn sift_r3_proj_load_whole_try(
 ) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
-            let (io, spec) = (&*io_ptr.cast::<ProjIo>(), &*spec_ptr.cast::<CPartSpec>());
+            let (io, spec) = (&mut *io_ptr.cast::<ProjIo>(), &*spec_ptr.cast::<CPartSpec>());
             let mut r0: c_int = 0;
             let mut r1: c_int = c_int::from(gn);
             if keyed {
@@ -822,6 +860,10 @@ pub unsafe fn sift_r3_proj_load_whole_try(
                     want,
                 )
             }?;
+            if !io.rec.is_null() {
+                sift_host_free(io.rec);
+                io.rec = ptr::null_mut();
+            }
             {
                 *rb_out = rb.cast();
                 *r0_out = r0;
