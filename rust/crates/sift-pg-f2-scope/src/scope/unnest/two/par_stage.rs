@@ -498,7 +498,8 @@ impl StreamParState {
                         let dr = base + i;
                         if vec_valid_at(av, sr) {
                             if ((self.info.averages >> j) & 1) != 0 {
-                                b.arg_data[j][dr] = *av.data.cast::<f64>().add(usize::from(sr));
+                                b.arg_data[j][dr] =
+                                    av.data.cast::<f64>().add(usize::from(sr)).read_unaligned();
                             }
                             b.arg_valid[j][dr >> 6] |= 1u64 << (dr & 63);
                         }

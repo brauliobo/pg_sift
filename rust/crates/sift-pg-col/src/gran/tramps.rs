@@ -115,7 +115,7 @@ pub unsafe extern "C" fn sift_granule_exc_payload(
     l: *mut u32,
 ) -> *const c_char {
     unsafe {
-        let mut er = core::mem::zeroed::<CExcReader>();
+        let mut er = CExcReader::default();
         let p = gran_result_out(ptr::null_mut(), ptr::null(), |go| {
             sift_rs_granule_exc_payload_in(v, c, i, &mut er, l, go)
         });

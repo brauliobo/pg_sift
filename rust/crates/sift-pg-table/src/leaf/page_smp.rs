@@ -77,7 +77,10 @@ fn payload_pages(len: u32) -> u64 {
     (u64::from(len) + SIFT_PAGE_PAYLOAD as u64 - 1) / (SIFT_PAGE_PAYLOAD as u64)
 }
 unsafe extern "C" fn blob_cnt_cb(_rb: *const c_void, _c: c_int, _r: c_int, a: *mut c_void) {
-    unsafe { *a.cast::<u32>() += 1 };
+    unsafe {
+        let p = a.cast::<u32>();
+        p.write_unaligned(p.read_unaligned() + 1);
+    }
 }
 unsafe extern "C" fn blob_col_cb(rb_p: *const c_void, c: c_int, r: c_int, a: *mut c_void) {
     unsafe {

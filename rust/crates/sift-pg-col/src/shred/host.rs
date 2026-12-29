@@ -271,19 +271,19 @@ pub unsafe fn sift_r3_jb_root_info(
     cont_out: &mut *const c_void,
     cont_len_out: &mut c_int,
 ) {
-    let vl_hdr = unsafe { *jb.cast::<u32>() };
+    let vl_hdr = unsafe { jb.cast::<u32>().read_unaligned() };
     let varsize = (vl_hdr >> 2) as i32;
     let cont = unsafe { jb.cast::<u8>().add(4) };
-    let jc_hdr = unsafe { *cont.cast::<u32>() };
+    let jc_hdr = unsafe { cont.cast::<u32>().read_unaligned() };
     *is_scalar = (jc_hdr & JB_FSCALAR) != 0;
     *cont_out = cont.cast();
     *cont_len_out = varsize - 4;
 }
 pub unsafe fn sift_r3_jb_container_size(cont: *const c_void) -> u32 {
-    unsafe { *cont.cast::<u32>() & JB_CMASK }
+    unsafe { cont.cast::<u32>().read_unaligned() & JB_CMASK }
 }
 pub unsafe fn sift_r3_jb_container_is_array(cont: *const c_void) -> bool {
-    unsafe { (*cont.cast::<u32>() & JB_FARRAY) != 0 }
+    unsafe { (cont.cast::<u32>().read_unaligned() & JB_FARRAY) != 0 }
 }
 pub unsafe fn sift_r3_jb_init_binary_val(jbv_buf: *mut c_void, cont: *const c_void, len: c_int) {
     unsafe { write_jbv(jbv_buf, JBV_BINARY, cont as usize, len as usize, 0) };
@@ -296,7 +296,7 @@ pub unsafe fn sift_r3_jb_get_key(
     out: *mut CR3JsonbVal,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let hdr = *cont.cast::<u32>();
+        let hdr = cont.cast::<u32>().read_unaligned();
         if (hdr & JB_FOBJECT) != 0 {
             let n = hdr & JB_CMASK;
             if n == 0 {
@@ -351,7 +351,7 @@ pub unsafe fn sift_r3_jb_get_key(
 }
 pub unsafe fn sift_r3_jb_iter_init(cont: *const c_void) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let hdr = *cont.cast::<u32>();
+        let hdr = cont.cast::<u32>().read_unaligned();
         let is_obj = (hdr & JB_FOBJECT) != 0;
         let is_arr = (hdr & JB_FARRAY) != 0;
         if is_obj || is_arr {

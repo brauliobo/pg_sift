@@ -291,7 +291,7 @@ pub unsafe extern "C" fn sift_ts_open(
         let raw = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe {
             bm25a_palloc_try(mcxt, core::mem::size_of::<u32>(), false, false, output, eb)
         })?;
-        unsafe { *raw.cast::<u32>() = oid };
+        unsafe { raw.cast::<u32>().write_unaligned(oid) };
         Ok(raw)
     })
     .cast()
@@ -323,7 +323,7 @@ pub unsafe extern "C" fn sift_ts_begin(ts: *mut SiftTsStem) {
         return;
     }
     ensure_memo_init();
-    let cfg = unsafe { *ts.cast::<u32>() };
+    let cfg = unsafe { ts.cast::<u32>().read_unaligned() };
     let cur_gen = MEMO_GEN.load(Ordering::Relaxed);
     let tick = bm25a_ts_cache_tick();
     let mut cache = lock_unpoison(&TS_CACHE);
@@ -332,7 +332,7 @@ pub unsafe extern "C" fn sift_ts_begin(ts: *mut SiftTsStem) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ts_stem(ts: *mut SiftTsStem, w: *mut c_char, n: c_int) -> c_int {
     pg_call(core::ptr::null_mut(), || {
-        let cfg = unsafe { *ts.cast::<u32>() };
+        let cfg = unsafe { ts.cast::<u32>().read_unaligned() };
         ts_stem_impl(cfg, w, n)
     })
 }

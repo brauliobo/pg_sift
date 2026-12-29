@@ -426,7 +426,7 @@ pub unsafe fn mx_read_try(m_p: *mut CSiftMxMembers, mx: u32) -> Result<(), SiftE
         }
         m.running = raw.cast();
         for i in 0..m.n as usize {
-            let xid = unsafe { *m.members.cast::<u32>().add(i * 2) };
+            let xid = unsafe { m.members.cast::<u32>().add(i * 2).read_unaligned() };
             unsafe { *m.running.add(i) = (sift_f2_pg_xid_flags(xid) & 2) != 0 };
         }
     }

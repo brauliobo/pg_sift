@@ -143,7 +143,7 @@ pub(crate) unsafe fn u_pg_heap_next(
                     } else {
                         it.value0 as i64
                     };
-                    unsafe { *ev0.data.cast::<i64>().add(n as usize) = v };
+                    unsafe { ev0.data.cast::<i64>().add(n as usize).write_unaligned(v) };
                 }
             }
             n += 1;

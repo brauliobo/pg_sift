@@ -182,9 +182,9 @@ pub(crate) fn two_stream_word(v: &CSiftVec, typid: u32, r: u16) -> i64 {
     unsafe {
         let ru = r as usize;
         let val = if v.r#type == SVEC_I64 {
-            *v.data.cast::<i64>().add(ru)
+            v.data.cast::<i64>().add(ru).read_unaligned()
         } else if v.r#type == SVEC_I32 {
-            i64::from(*v.data.cast::<i32>().add(ru))
+            i64::from(v.data.cast::<i32>().add(ru).read_unaligned())
         } else {
             i64::from(*v.data.cast::<u8>().add(ru))
         };

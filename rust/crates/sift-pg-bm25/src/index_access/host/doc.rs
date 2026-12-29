@@ -265,7 +265,7 @@ pub(crate) unsafe fn bm25a_doctext_window_set_key(dt: *mut c_void, idx: u32, key
         ..Default::default()
     };
     let r = unsafe { a.invoke_infallible() };
-    unsafe { *r.keys.cast::<u64>().add(idx as usize) = key };
+    unsafe { r.keys.cast::<u64>().add(idx as usize).write_unaligned(key) };
 }
 pub(crate) unsafe fn bm25a_doctext_window_get_key(dt: *const c_void, idx: u32) -> u64 {
     let a = requests::TextState {
@@ -273,7 +273,7 @@ pub(crate) unsafe fn bm25a_doctext_window_get_key(dt: *const c_void, idx: u32) -
         ..Default::default()
     };
     let r = unsafe { a.invoke_infallible() };
-    unsafe { *r.keys.cast::<u64>().add(idx as usize) }
+    unsafe { r.keys.cast::<u64>().add(idx as usize).read_unaligned() }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_doctext_window_store_try(
@@ -321,7 +321,7 @@ pub(crate) unsafe fn bm25a_doctext_window_take(
         let ur = t == r.order.cast();
         *unread_out = ur;
         *text_out = if ur { ptr::null_mut() } else { t };
-        *ukey_out = *r.unique_keys.cast::<u64>().add(i);
+        *ukey_out = r.unique_keys.cast::<u64>().add(i).read_unaligned();
         *has_ukey_out = *r.has_keys.cast::<bool>().add(i);
         *an_out = core::ptr::with_exposed_provenance_mut(r.value as usize);
     }

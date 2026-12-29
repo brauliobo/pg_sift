@@ -99,7 +99,7 @@ fn star_pay_null(d: &CSiftStarDim, p: usize, i: usize) -> bool {
 fn star_pay_bits(d: &CSiftStarDim, p: usize, i: usize) -> u64 {
     unsafe {
         if d.dense {
-            *d.dpay[p].cast::<u64>().add(i)
+            d.dpay[p].cast::<u64>().add(i).read_unaligned()
         } else {
             *d.col[d.shape.nkeys as usize + p].add(i)
         }

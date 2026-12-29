@@ -121,7 +121,7 @@ unsafe extern "C" fn pop_mutate_cb(val: *mut c_void, _created: bool, arg: *mut c
     }
 }
 unsafe extern "C" fn confirm_mutate_cb(val: *mut c_void, _created: bool, arg: *mut c_void) {
-    unsafe { sift_rs_vm_recycle_pool_confirm(val.cast(), *arg.cast::<u64>()) };
+    unsafe { sift_rs_vm_recycle_pool_confirm(val.cast(), arg.cast::<u64>().read_unaligned()) };
 }
 unsafe extern "C" fn drain_mutate_cb(val: *mut c_void, _created: bool, _arg: *mut c_void) {
     unsafe { (*val.cast::<CSiftVblkRelPool>()).nruns = 0 };

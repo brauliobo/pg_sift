@@ -323,7 +323,7 @@ unsafe fn bounded_shift(
                 continue;
             }
             let off = if dr.dense {
-                *dr.dpay[pay].cast::<u64>().add(i)
+                dr.dpay[pay].cast::<u64>().add(i).read_unaligned()
             } else {
                 *dr.col[dr.shape.nkeys as usize + pay].add(i)
             } as usize;

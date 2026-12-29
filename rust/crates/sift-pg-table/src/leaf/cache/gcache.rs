@@ -95,7 +95,8 @@ unsafe extern "C" fn cc_cnt_rows_cb(arg: *mut c_void, page: *const c_char, _d: c
         if sift_rs_col_delta_page_summary(page.cast(), ptr::from_mut(&mut b), &mut eb)
             == SiftStatus::Ok
         {
-            *arg.cast::<u64>() += u64::from(b.nentries);
+            let p = arg.cast::<u64>();
+            p.write_unaligned(p.read_unaligned() + u64::from(b.nentries));
         }
     }
 }

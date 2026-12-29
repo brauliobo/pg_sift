@@ -335,15 +335,11 @@ unsafe extern "C" fn vc_dir_old_cb(ctx: *mut c_void, _b: u32, pg: *const c_char)
     let p = pg.cast::<u8>();
     let pt = sift_f2_wire::page::SiftPageOpaque::decode(unsafe { &*p.cast() }).page_type;
     let data = unsafe { p.add(SIFT_PAGE_HDR_SIZE) };
-    let (flags, lo) = unsafe {
-        (
-            data.add(4).cast::<u16>().read_unaligned(),
-            &mut *ctx.cast::<u64>(),
-        )
-    };
+    let flags = unsafe { data.add(4).cast::<u16>().read_unaligned() };
     if (pt == SIFT_PT_L0_SLAB && (flags & (1 << 1)) == 0) || pt == SIFT_PT_PEND_DEL {
         let min_x = unsafe { chain_min_xid(data, pt) };
-        *lo = fx_older(*lo, min_x);
+        let lo = ctx.cast::<u64>();
+        unsafe { lo.write_unaligned(fx_older(lo.read_unaligned(), min_x)) };
     }
 }
 fn vc_slab_old(rel: *mut HostRel, pid: u64, hd: u32, mut lo: u64) -> Result<u64, SiftError> {

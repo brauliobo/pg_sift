@@ -147,13 +147,13 @@ pub(super) unsafe fn copy_cell(
             }
             *da.add(di) = sv;
         } else if t == SVEC_DATUM && !typbyval {
-            let src_d = *sa.cast::<usize>().add(si);
+            let src_d = sa.cast::<usize>().add(si).read_unaligned();
             let mut dst_d = 0usize;
             crate::try_status!(crate::status_of(
                 err,
                 u_pg_datum_copy(cx, src_d, false, typlen, &mut dst_d)
             ));
-            *da.cast::<usize>().add(di) = dst_d;
+            da.cast::<usize>().add(di).write_unaligned(dst_d);
         } else {
             let w = sift_gather_width(t);
             ptr::copy_nonoverlapping(sa.cast::<u8>().add(si * w), da.cast::<u8>().add(di * w), w);

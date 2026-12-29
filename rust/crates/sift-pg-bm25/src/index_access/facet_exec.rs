@@ -49,13 +49,14 @@ pub(crate) struct FctSeg {
 }
 unsafe extern "C" fn fct_next_range(arg: *mut c_void, lo: *mut u32, hi: *mut u32) -> bool {
     unsafe {
-        let f = &mut *arg.cast::<u32>();
-        if *f == u32::MAX {
+        let p = arg.cast::<u32>();
+        let cur = p.read_unaligned();
+        if cur == u32::MAX {
             return false;
         }
-        *lo = *f;
+        *lo = cur;
         *hi = u32::MAX;
-        *f = u32::MAX;
+        p.write_unaligned(u32::MAX);
         true
     }
 }

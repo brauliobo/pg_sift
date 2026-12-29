@@ -189,9 +189,9 @@ fn spec_nvec(s: &CSiftAggSpec) -> usize {
 fn put_int_vec(v: &mut CSiftVec, val: i64) {
     unsafe {
         match v.r#type {
-            SVEC_I32 => *v.data.cast::<i32>() = val as i32,
+            SVEC_I32 => v.data.cast::<i32>().write_unaligned(val as i32),
             SVEC_BOOL => *v.data.cast::<u8>() = u8::from(val != 0),
-            _ => *v.data.cast::<i64>() = val,
+            _ => v.data.cast::<i64>().write_unaligned(val),
         }
         *v.valid |= 1;
     }
@@ -207,16 +207,16 @@ fn put_datum_vec(v: &mut CSiftVec, typid: Oid, d: Datum) {
                 } else {
                     d as i32
                 };
-                *v.data.cast::<i32>() = x;
+                v.data.cast::<i32>().write_unaligned(x);
             }
-            SVEC_I64 => *v.data.cast::<i64>() = d as i64,
+            SVEC_I64 => v.data.cast::<i64>().write_unaligned(d as i64),
             SVEC_F64 => {
                 let f = if typid == FLOAT4OID {
                     f64::from(f32::from_bits(d as u32))
                 } else {
                     f64::from_bits(d as u64)
                 };
-                *v.data.cast::<f64>() = f;
+                v.data.cast::<f64>().write_unaligned(f);
             }
             SVEC_BOOL => *v.data.cast::<u8>() = u8::from(d != 0),
             SVEC_STRVIEW => {
@@ -300,10 +300,10 @@ unsafe fn put_rdim_payload_vec(rdim: *const CSiftStarDim, dr: u32, pay_idx: i32,
             }
             StarPayVal::Bits(val) => {
                 match v.r#type {
-                    SVEC_I32 => *v.data.cast::<i32>() = val as i32,
+                    SVEC_I32 => v.data.cast::<i32>().write_unaligned(val as i32),
                     SVEC_BOOL => *v.data.cast::<u8>() = u8::from(val != 0),
-                    SVEC_F64 => *v.data.cast::<f64>() = f64::from_bits(val),
-                    _ => *v.data.cast::<i64>() = val as i64,
+                    SVEC_F64 => v.data.cast::<f64>().write_unaligned(f64::from_bits(val)),
+                    _ => v.data.cast::<i64>().write_unaligned(val as i64),
                 }
                 *v.valid |= 1;
             }
@@ -413,7 +413,10 @@ unsafe fn emit_one_target(
                 } else if kp.kind == STWO_KEY_RDIM_PAY {
                     put_rdim_payload_vec(tp.rdim, g.period_row + 1, kp.idx, &mut kv_buf[i]);
                 } else if kp.kind == STWO_KEY_MONTH {
-                    *kv_buf[i].data.cast::<i32>() = month_first_day(g.month_bucket);
+                    kv_buf[i]
+                        .data
+                        .cast::<i32>()
+                        .write_unaligned(month_first_day(g.month_bucket));
                     *kv_buf[i].valid = 1;
                 } else if kp.kind == STWO_KEY_ATTR {
                     let d = tp.kbind[i].dim;
@@ -470,9 +473,9 @@ unsafe fn emit_one_target(
                 dv.len = bn as u16;
                 for (idx, &id) in ids.iter().enumerate().take(bn) {
                     if dv.r#type == SVEC_I32 {
-                        *dv.data.cast::<i32>().add(idx) = id as i32;
+                        dv.data.cast::<i32>().add(idx).write_unaligned(id as i32);
                     } else {
-                        *dv.data.cast::<i64>().add(idx) = id;
+                        dv.data.cast::<i64>().add(idx).write_unaligned(id);
                     }
                 }
                 let res = fold_distinct_batch(

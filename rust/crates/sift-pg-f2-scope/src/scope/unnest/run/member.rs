@@ -101,7 +101,7 @@ pub(crate) unsafe fn json_column(
                 if held_i && !pay.is_null() {
                     let mut hval = 0i64;
                     if sift_shred_held_int(pay, plen, &mut hval) {
-                        *jdata.cast::<i64>().add(r as usize) = hval;
+                        jdata.cast::<i64>().add(r as usize).write_unaligned(hval);
                         *jvalid.add((r >> 6) as usize) |= 1u64 << (r & 63);
                     }
                 }
@@ -109,12 +109,12 @@ pub(crate) unsafe fn json_column(
                     continue;
                 }
                 if col_cls == UN_CLS_F64 {
-                    *jdata.cast::<f64>().add(r as usize) = fval;
+                    jdata.cast::<f64>().add(r as usize).write_unaligned(fval);
                 } else if col_cls == UN_CLS_TEXT {
                     *jdata.cast::<CSiftStrView>().add(r as usize) =
                         make_str_view(tptr.cast::<u8>(), tlen);
                 } else {
-                    *jdata.cast::<i64>().add(r as usize) = ival;
+                    jdata.cast::<i64>().add(r as usize).write_unaligned(ival);
                 }
                 *jvalid.add((r >> 6) as usize) |= 1u64 << (r & 63);
             }
@@ -547,7 +547,10 @@ pub(crate) unsafe fn member_column(
                     } else if at != UN_GATHER_NONE {
                         let v1 = (*es.child_valid[1].add((at >> 6) as usize) >> (at & 63)) & 1;
                         if v1 != 0 {
-                            let f = *es.child_data[1].cast::<f64>().add(at as usize);
+                            let f = es.child_data[1]
+                                .cast::<f64>()
+                                .add(at as usize)
+                                .read_unaligned();
                             number_member(u, i, tid, r, f)?;
                         } else if !c_copy.numeric_match.is_null() {
                             put_match(u, i, r, false);
@@ -557,11 +560,15 @@ pub(crate) unsafe fn member_column(
                     let is_valid =
                         leaf.all_valid || (*leaf.valid.add((r >> 6) as usize) >> (r & 63)) & 1 != 0;
                     if (c_copy.length || c_copy.ileaf) && is_valid {
-                        *(*u.jdata.add(i)).cast::<i64>().add(r as usize) =
-                            *leaf.data.cast::<i64>().add(r as usize);
+                        (*u.jdata.add(i))
+                            .cast::<i64>()
+                            .add(r as usize)
+                            .write_unaligned(
+                                leaf.data.cast::<i64>().add(r as usize).read_unaligned(),
+                            );
                         *(*u.jvalid.add(i)).add((r >> 6) as usize) |= 1u64 << (r & 63);
                     } else if is_valid {
-                        let f = *leaf.data.cast::<f64>().add(r as usize);
+                        let f = leaf.data.cast::<f64>().add(r as usize).read_unaligned();
                         number_member(u, i, tid, r, f)?;
                     } else if c_copy.length && !u.pull.is_null() {
                         let mut tag = SIFT_COLTAG_UNSURE;

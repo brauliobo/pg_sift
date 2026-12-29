@@ -170,7 +170,7 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
             if sb < hdr.sb_lo || sb > hdr.sb_hi {
                 continue;
             }
-            let mut dc = core::mem::zeroed::<CSiftDocChunk>();
+            let mut dc: CSiftDocChunk = sift_pg_base::zero::FromZeros::new_zeroed();
             if !sift_seg_docs(seg, sb, &mut dc) {
                 sift_sr_release((&raw mut (*seg).sr).cast());
                 continue;

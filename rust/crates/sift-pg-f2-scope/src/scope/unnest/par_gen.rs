@@ -324,7 +324,7 @@ fn dim_pay_read(dim: &CSiftStarDim, pay: usize, row: usize) -> (bool, i64, f64, 
         );
     }
     let bits = if dim.dense {
-        unsafe { *dim.dpay[pay].cast::<u64>().add(row) }
+        unsafe { dim.dpay[pay].cast::<u64>().add(row).read_unaligned() }
     } else {
         unsafe { *dim.col[dim.shape.nkeys as usize + pay].add(row) }
     };
@@ -399,10 +399,25 @@ fn read_src_cell(
                         0.0,
                         str_view_ref(&*data.cast::<CSiftStrView>().add(code)),
                     ),
-                    SVEC_F64 => (true, 0, *data.cast::<f64>().add(code), empty),
-                    SVEC_I32 => (true, i64::from(*data.cast::<i32>().add(code)), 0.0, empty),
+                    SVEC_F64 => (
+                        true,
+                        0,
+                        data.cast::<f64>().add(code).read_unaligned(),
+                        empty,
+                    ),
+                    SVEC_I32 => (
+                        true,
+                        i64::from(data.cast::<i32>().add(code).read_unaligned()),
+                        0.0,
+                        empty,
+                    ),
                     SVEC_BOOL => (true, i64::from(*data.cast::<u8>().add(code)), 0.0, empty),
-                    _ => (true, *data.cast::<i64>().add(code), 0.0, empty),
+                    _ => (
+                        true,
+                        data.cast::<i64>().add(code).read_unaligned(),
+                        0.0,
+                        empty,
+                    ),
                 };
             }
             UPS_DIM => {
@@ -429,7 +444,7 @@ fn read_src_cell(
             ),
             SVEC_DICT32 => {
                 let d = &*v.dict.cast::<CSiftGranuleDict>();
-                let code = (*v.data.cast::<u32>().add(idx)) as usize;
+                let code = v.data.cast::<u32>().add(idx).read_unaligned() as usize;
                 let off0 = (*d.off.add(code)) as usize;
                 let off1 = (*d.off.add(code + 1)) as usize;
                 let ptr = d.bytes.cast::<u8>().add(off0);
@@ -443,10 +458,25 @@ fn read_src_cell(
                     },
                 )
             }
-            SVEC_F64 => (true, 0, *v.data.cast::<f64>().add(idx), empty),
-            SVEC_I32 => (true, i64::from(*v.data.cast::<i32>().add(idx)), 0.0, empty),
+            SVEC_F64 => (
+                true,
+                0,
+                v.data.cast::<f64>().add(idx).read_unaligned(),
+                empty,
+            ),
+            SVEC_I32 => (
+                true,
+                i64::from(v.data.cast::<i32>().add(idx).read_unaligned()),
+                0.0,
+                empty,
+            ),
             SVEC_BOOL => (true, i64::from(*v.data.cast::<u8>().add(idx)), 0.0, empty),
-            _ => (true, *v.data.cast::<i64>().add(idx), 0.0, empty),
+            _ => (
+                true,
+                v.data.cast::<i64>().add(idx).read_unaligned(),
+                0.0,
+                empty,
+            ),
         }
     }
 }
@@ -512,7 +542,8 @@ fn build_probe_vec(
                     if is_str {
                         w.dkey_s[k][i] = *ke.data.cast::<CSiftStrView>().add(code);
                     } else if ke.r#type == SVEC_I32 {
-                        w.dkey_i[k][i] = i64::from(*ke.data.cast::<i32>().add(code));
+                        w.dkey_i[k][i] =
+                            i64::from(ke.data.cast::<i32>().add(code).read_unaligned());
                     } else if ke.r#type == SVEC_BOOL {
                         w.dkey_i[k][i] = i64::from(*ke.data.cast::<u8>().add(code));
                     } else {

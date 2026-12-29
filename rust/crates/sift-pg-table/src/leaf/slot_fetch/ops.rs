@@ -296,7 +296,7 @@ pub unsafe fn sl_getattr_single_try(
             ss.decoded_any = true;
         }
         *isn = *si.cp0.cast::<bool>().add(au);
-        *o = *si.p4.cast::<usize>().add(au);
+        *o = si.p4.cast::<usize>().add(au).read_unaligned();
         Ok(())
     }
 }

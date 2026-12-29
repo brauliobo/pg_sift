@@ -401,7 +401,7 @@ pub(crate) unsafe fn u_pg_doc_payload(
         let mut found = false;
         let mut st = SiftStatus::Ok;
         if !jb.is_null() {
-            let vsz = (*jb.cast::<u32>()) >> 2;
+            let vsz = jb.cast::<u32>().read_unaligned() >> 2;
             let mut pm = leaf::custom_scan::AggJsonPayloadMember::new(
                 vsz,
                 jb.cast(),

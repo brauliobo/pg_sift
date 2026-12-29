@@ -346,7 +346,7 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
                 return SiftStatus::ErrOom;
             }
             unsafe {
-                *b.cast::<u32>() = ((4 + plen) as u32) << 2;
+                b.cast::<u32>().write_unaligned(((4 + plen) as u32) << 2);
                 if plen > 0 {
                     ptr::copy_nonoverlapping(*pay_io, b.cast::<u8>().add(4), plen);
                 }

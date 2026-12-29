@@ -596,7 +596,7 @@ pub unsafe extern "C" fn sift_test_par_count_rows(
             let slot = if !k.all_valid && ((*k.valid.add(r >> 6) >> (r & 63)) & 1) == 0 {
                 63
             } else {
-                *k.data.cast::<i64>().add(r) as usize
+                k.data.cast::<i64>().add(r).read_unaligned() as usize
             };
             if let Some(cnt) = p.n.get_mut(slot) {
                 *cnt += 1;
@@ -605,7 +605,7 @@ pub unsafe extern "C" fn sift_test_par_count_rows(
                 let v1 = &*a1;
                 if v1.all_valid || ((*v1.valid.add(r >> 6) >> (r & 63)) & 1) != 0 {
                     if let Some(sum) = p.sum.get_mut(slot) {
-                        *sum += *v1.data.cast::<i64>().add(r);
+                        *sum += v1.data.cast::<i64>().add(r).read_unaligned();
                     }
                 }
             }

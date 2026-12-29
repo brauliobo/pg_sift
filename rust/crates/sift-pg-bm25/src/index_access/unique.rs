@@ -30,7 +30,12 @@ use sift_bm25::mig_heavy::unique::{Probe, UniqueHost, probe_locked};
 use sift_host::SiftError;
 use std::collections::HashSet;
 unsafe extern "C" fn unique_bloom_cb(arg: *mut c_void, bloom: *const u64, nwords: c_int) -> bool {
-    let (words, h) = unsafe { (opt_slice(bloom, nwords.max(0) as usize), *arg.cast::<u32>()) };
+    let (words, h) = unsafe {
+        (
+            opt_slice(bloom, nwords.max(0) as usize),
+            arg.cast::<u32>().read_unaligned(),
+        )
+    };
     sift_bm25::wbuf_codec::wbuf_bloom_has(words, h)
 }
 fn scan_seg_candidates(

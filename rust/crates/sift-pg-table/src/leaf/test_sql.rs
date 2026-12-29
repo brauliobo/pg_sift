@@ -391,7 +391,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_probe_page(
     }
     for i in 0..page.nrefs as usize {
         let rp = unsafe { page.refs.cast::<u8>().add(i * page.ref_bytes) };
-        let ng = unsafe { *rp.cast::<u32>() };
+        let ng = unsafe { rp.cast::<u32>().read_unaligned() };
         p.refs += 1;
         p.granules += ng;
         if !p.index.is_null() {

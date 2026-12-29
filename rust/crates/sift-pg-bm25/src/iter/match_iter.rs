@@ -89,7 +89,10 @@ unsafe fn mask_or(
 ) {
     unsafe {
         let bit = 1u64 << (page & 63);
-        let (word, dst) = (pages.get_unchecked_mut(page / 64), om.add(page));
+        let Some(word) = pages.get_mut(page / 64) else {
+            return;
+        };
+        let dst = om.add(page);
         if *word & bit == 0 {
             dst.write(*mask);
             *word |= bit;

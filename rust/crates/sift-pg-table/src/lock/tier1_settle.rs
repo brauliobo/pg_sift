@@ -315,7 +315,7 @@ pub unsafe extern "C" fn in_relation_cb(e: *mut RowLockEntry, arg: *mut c_void) 
     entry.key.locator == *loc
 }
 pub unsafe extern "C" fn in_database_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
-    unsafe { (*e).key.locator.db_oid == *arg.cast::<u32>() }
+    unsafe { (*e).key.locator.db_oid == arg.cast::<u32>().read_unaligned() }
 }
 pub unsafe extern "C" fn last_locker_in_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
     unsafe {

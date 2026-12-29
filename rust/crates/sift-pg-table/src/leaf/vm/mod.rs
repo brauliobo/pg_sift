@@ -449,7 +449,7 @@ unsafe extern "C" fn vmr_match_db_cb(
     _val: *const c_void,
     arg: *mut c_void,
 ) -> bool {
-    unsafe { (*key.cast::<RelFileLocator>()).db_oid == *arg.cast::<u32>() }
+    unsafe { (*key.cast::<RelFileLocator>()).db_oid == arg.cast::<u32>().read_unaligned() }
 }
 pub unsafe fn vmr_delete_db(mut db: u32) {
     RECYCLE_SHM.with(|cell| {

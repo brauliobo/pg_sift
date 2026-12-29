@@ -237,7 +237,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     if (sift_pacer_fg_ops & 15) != 0 {
                         io.b0 = false;
                     } else {
-                        *io.p1.cast::<i64>() = sift_r3_host_now_us();
+                        io.p1.cast::<i64>().write_unaligned(sift_r3_host_now_us());
                         io.b0 = true;
                     }
                 } else {

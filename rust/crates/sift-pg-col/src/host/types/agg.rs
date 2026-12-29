@@ -66,9 +66,9 @@ impl CSiftVec {
     pub unsafe fn int_at(&self, r: usize) -> i64 {
         unsafe {
             match self.r#type {
-                SVEC_I32 => i64::from(*self.data.cast::<i32>().add(r)),
+                SVEC_I32 => i64::from(self.data.cast::<i32>().add(r).read_unaligned()),
                 SVEC_BOOL => i64::from(*self.data.cast::<u8>().add(r)),
-                _ => *self.data.cast::<i64>().add(r),
+                _ => self.data.cast::<i64>().add(r).read_unaligned(),
             }
         }
     }

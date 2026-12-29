@@ -331,33 +331,35 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
             out_parts: &mut parts_copy,
             out_pe: &mut pre_entry,
         });
-        let mut gvec = crate::guard::opt_slice(gens, ng.max(0) as usize).to_vec();
-        gvec.sort_unstable();
-        let f_ptr = Box::into_raw(Box::new(FoldState {
-            rel,
-            store: store.cast(),
-            hc,
-            hz: c_hz,
-            gens: gvec,
-            parts: parts_copy,
-            nparts: np,
-            cx,
-            trail: Trail::default(),
-            nrecords: 0,
-            delta_cut: 0,
-            idx: ptr::null_mut(),
-            folded_leaf: vec![false; ncols.max(1) as usize],
-            has_folds: false,
-            remap_gen: 0,
-            remap: ptr::null(),
-            pre_entry,
-            pre: Trail::default(),
-            pre_live: ptr::null_mut(),
-            pre_nlive: 0,
-            out: ptr::null_mut(),
-            new_anchor: crate::cd::xlog::CSiftColDeltaAnchor::default(),
-            stripped: 0,
-        }));
+        let f_ptr = (|| {
+            let mut gvec = crate::guard::opt_slice(gens, ng.max(0) as usize).to_vec();
+            gvec.sort_unstable();
+            Box::into_raw(Box::new(FoldState {
+                rel,
+                store: store.cast(),
+                hc,
+                hz: c_hz,
+                gens: gvec,
+                parts: parts_copy,
+                nparts: np,
+                cx,
+                trail: Trail::default(),
+                nrecords: 0,
+                delta_cut: 0,
+                idx: ptr::null_mut(),
+                folded_leaf: vec![false; ncols.max(1) as usize],
+                has_folds: false,
+                remap_gen: 0,
+                remap: ptr::null(),
+                pre_entry,
+                pre: Trail::default(),
+                pre_live: ptr::null_mut(),
+                pre_nlive: 0,
+                out: ptr::null_mut(),
+                new_anchor: crate::cd::xlog::CSiftColDeltaAnchor::default(),
+                stripped: 0,
+            }))
+        })();
         // Register the MemoryContext drop callback before any diverging PG call
         // so `FoldState` (and its owned `Vec`s / `Trail`s) cannot leak on `ereport`.
         sift_pg_cd_own(f_ptr.cast(), fold_state_drop);

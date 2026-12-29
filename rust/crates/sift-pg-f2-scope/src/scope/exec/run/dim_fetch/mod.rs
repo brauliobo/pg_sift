@@ -466,7 +466,7 @@ pub unsafe fn collect_active_fks(
                     let cnt = core::ptr::read_unaligned(
                         rec.add((nk as usize) * size_of::<i64>()).cast::<u64>(),
                     );
-                    let kval = *rec.cast::<i64>().add(slot as usize);
+                    let kval = rec.cast::<i64>().add(slot as usize).read_unaligned();
                     if cnt == 0 || kval == SIFT_SCOPE_DIM_NULL {
                         continue;
                     }

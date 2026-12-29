@@ -364,7 +364,7 @@ unsafe fn save_dead_count(
     count: u32,
     _err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    unsafe { *arg.cast::<u32>().add(slot as usize) = count };
+    unsafe { arg.cast::<u32>().add(slot as usize).write_unaligned(count) };
     Ok(())
 }
 pub unsafe fn sift_rs_r3_count_dead(

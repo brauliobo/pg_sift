@@ -73,7 +73,7 @@ pub unsafe fn sift_rs_r3_segw_end_term(
                 err,
             );
         }
-        let mut info = core::mem::zeroed::<SiftTermInfo>();
+        let mut info: SiftTermInfo = sift_pg_base::zero::FromZeros::new_zeroed();
         crate::try_status!(crate::postw_api::postw_end_term_status(
             w.pw.cast(),
             &raw mut info,
@@ -289,7 +289,7 @@ pub unsafe fn sift_rs_r3_segw_adopt_range(
         crate::try_status!(pg_spool_rewind(ent, err));
         let mut pos_buf: Vec<u8> = Vec::new();
         for _ in 0..nterms {
-            let mut info = core::mem::zeroed::<SiftTermInfo>();
+            let mut info: SiftTermInfo = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut term = [0u8; SIFT_MAX_TERM_BYTES];
             let mut tlen = 0;
             crate::try_status!(sift_rs_r3_segw_range_entry(

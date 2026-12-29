@@ -617,7 +617,7 @@ fn path_span(
             let ii = pi.child;
             let idx = crate::planner_maintenance::plan::ast::idx_info(ii.cast());
             let key0 = if idx.columns > 0 {
-                unsafe { *idx.keys.cast::<i32>() }
+                unsafe { idx.keys.cast::<i32>().read_unaligned() }
             } else {
                 0
             };
@@ -668,7 +668,7 @@ fn saop_saving_calc(
         return Ok(0.0);
     }
     let key0 = if idx.columns > 0 {
-        unsafe { *idx.keys.cast::<i32>() }
+        unsafe { idx.keys.cast::<i32>().read_unaligned() }
     } else {
         0
     };
