@@ -309,7 +309,7 @@ unsafe fn end_month(
     cube: *mut SiftScopeCubeAccC,
     days: *mut SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (cr, dr) = (&*cube, &*days);
         if cr.row_count > 0 {
             let year = sift_scope_year_of(month);
@@ -319,65 +319,54 @@ unsafe fn end_month(
                 &mut (*out.root).nmonths
             };
             if *n_ptr == u16::MAX {
-                return set_err_hint(
-                    err,
+                return Err(crate::err_of_hint(
                     SiftStatus::ErrLimit,
                     "scope summary month count exceeds 65535 limit",
                     "Narrow the timestamp range per scope key.",
-                );
+                ));
             }
             *n_ptr += 1;
             if out.have_year && year != out.year.year {
-                crate::try_status!(crate::status_of(err, end_year(out, excl)));
+                end_year(out, excl)?;
             }
             if !out.have_year {
                 out.year.year = year;
-                crate::try_status!(crate::status_of(
-                    err,
-                    scube_init_inner(&mut out.year.cube, cr.shape)
-                ));
+                scube_init_inner(&mut out.year.cube, cr.shape)?;
                 out.have_year = true;
             }
-            crate::try_status!(crate::status_of(
-                err,
-                scube_merge_inner(&mut out.year.cube, cube, ptr::null())
-            ));
+            scube_merge_inner(&mut out.year.cube, cube, ptr::null())?;
             if excl {
                 let cube_off = sift_f2a_write_len(out.st.excl_wr);
                 let mut cube_len = 0u32;
-                crate::try_status!(write_cube(out.st.excl_wr, cube, &mut cube_len, err));
+                crate::call_host_ptr(|err| write_cube(out.st.excl_wr, cube, &mut cube_len, err))?;
                 let cell = SiftScopeExclMonthCellC {
                     month_id: month,
                     cube_len,
                     cube_off,
                 };
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scpool_append(
-                        out.st.excl_month_pool,
-                        ptr::from_ref(&cell).cast(),
-                        size_of::<SiftScopeExclMonthCellC>() as u64
-                    )
-                ));
+                sift_f2a_scpool_append(
+                    out.st.excl_month_pool,
+                    ptr::from_ref(&cell).cast(),
+                    size_of::<SiftScopeExclMonthCellC>() as u64,
+                )?;
                 *out.st.nexcl_months += 1;
             } else {
                 let block_wr_ptr = out.block_wr.as_mut_ptr().cast::<u8>();
                 let cube_off = sift_f2a_write_len(block_wr_ptr.cast()) as u32;
                 let mut cube_len = 0u32;
-                crate::try_status!(write_cube(block_wr_ptr.cast(), cube, &mut cube_len, err));
+                crate::call_host_ptr(|err| {
+                    write_cube(block_wr_ptr.cast(), cube, &mut cube_len, err)
+                })?;
                 let cell = SiftScopeMonthCellC {
                     month_id: month,
                     cube_off,
                     cube_len,
                 };
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scpool_append(
-                        out.directory,
-                        ptr::from_ref(&cell).cast(),
-                        size_of::<SiftScopeMonthCellC>() as u64
-                    )
-                ));
+                sift_f2a_scpool_append(
+                    out.directory,
+                    ptr::from_ref(&cell).cast(),
+                    size_of::<SiftScopeMonthCellC>() as u64,
+                )?;
             }
         }
         if dr.n > 0 {
@@ -385,31 +374,25 @@ unsafe fn end_month(
             sift_sday_sort(days);
             let key_ord = *out.st.nkeys;
             let wr = if excl { out.st.excl_wr } else { out.st.day_wr };
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_dayblock_pack_month(key_ord, month, days, 0, dr.n, wr, 0, &mut entry)
-            ));
+            sift_rs_f2a_dayblock_pack_month(key_ord, month, days, 0, dr.n, wr, 0, &mut entry)?;
             let pool = if excl {
                 out.st.excl_db_pool
             } else {
                 out.st.day_desc_pool
             };
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_scpool_append(
-                    pool.cast(),
-                    ptr::from_ref(&entry).cast(),
-                    size_of::<SiftScopeDayBlockEntryC>() as u64
-                )
-            ));
+            sift_f2a_scpool_append(
+                pool.cast(),
+                ptr::from_ref(&entry).cast(),
+                size_of::<SiftScopeDayBlockEntryC>() as u64,
+            )?;
             if excl {
                 *out.st.nexcl_dbs += 1;
             } else {
                 *out.st.ndays += 1;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn merge_time(
     out: &mut TimeOutput,

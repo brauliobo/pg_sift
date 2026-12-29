@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR, SEC_SCOPE_MONTHMAP,
     SEC_SCOPE_TOPK, SIFT_ENT_MONTH_MAGIC, SIFT_L1_HAS_BLOOM, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL,
@@ -265,14 +264,11 @@ unsafe fn em_collect_affected_ents(
     out: &mut Vec<i64>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *ok_out = false;
         let (oldr, freshr) = (&*snap.old, &*fresh);
         if added_grans > 0 && freshr.entity_month.len > 0 {
-            crate::try_status!(crate::status_of(
-                err,
-                em_collect_section_ents(&freshr.entity_month, out)
-            ));
+            em_collect_section_ents(&freshr.entity_month, out)?;
         }
         if snap.nchanged > 0 && !snap.changed.is_null() {
             out.extend_from_slice(core::slice::from_raw_parts(
@@ -281,18 +277,12 @@ unsafe fn em_collect_affected_ents(
             ));
         }
         let mut old_ents = Vec::new();
-        crate::try_status!(crate::status_of(
-            err,
-            em_collect_section_ents(&oldr.entity_month, &mut old_ents)
-        ));
+        em_collect_section_ents(&oldr.entity_month, &mut old_ents)?;
         let mut tmp_keys = Vec::new();
         for &eid in &old_ents {
             tmp_keys.clear();
             let mut added = 0u32;
-            crate::try_status!(crate::status_of(
-                err,
-                em_old_keys(snap, eid, &mut tmp_keys, &mut added)
-            ));
+            em_old_keys(snap, eid, &mut tmp_keys, &mut added)?;
             if added == 0 {
                 out.push(eid);
             }
@@ -308,17 +298,11 @@ unsafe fn em_collect_affected_ents(
                     continue;
                 }
                 let mut nd = SiftScopeL1NodeC::default();
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_node_at(snap.old, l1_first + i, &mut nd)
-                ));
+                sift_f2a_scope_node_at(snap.old, l1_first + i, &mut nd)?;
                 if (nd.flags & SIFT_L1_HAS_BLOOM) == 0 && nd.bloom_len > 0 {
                     let boff = if (nd.flags & SIFT_L1_REL_OFF) != 0 {
                         let mut b = 0u64;
-                        crate::try_status!(crate::status_of(
-                            err,
-                            sift_rs_f2a_scope_l1_base(snap.old, &nd, &mut b)
-                        ));
+                        sift_rs_f2a_scope_l1_base(snap.old, &nd, &mut b)?;
                         b + u64::from(nd.bloom_off)
                     } else {
                         u64::from(nd.bloom_off)
@@ -326,47 +310,41 @@ unsafe fn em_collect_affected_ents(
                     let nm = (nd.bloom_len as usize) / 8;
                     let mut buf = vec![0i64; nm];
                     if nm > 0 {
-                        crate::try_status!(crate::status_of(
-                            err,
-                            sift_f2a_bytes_read(
-                                ptr::from_ref(&oldr.l1),
-                                boff,
-                                (nm * 8) as u64,
-                                buf.as_mut_ptr().cast()
-                            )
-                        ));
+                        sift_f2a_bytes_read(
+                            ptr::from_ref(&oldr.l1),
+                            boff,
+                            (nm * 8) as u64,
+                            buf.as_mut_ptr().cast(),
+                        )?;
                         out.extend_from_slice(&buf);
                     }
                 } else if nd.member_count > 0 {
                     if snap.sub.is_null() {
                         out.clear();
-                        return SiftStatus::Ok;
+                        return Ok(());
                     }
                     let (mut pg_ents, mut pg_n, mut pg_cap) = (ptr::null_mut(), 0u32, 0u32);
-                    let st = crate::status_of(
-                        err,
-                        sift_rs_f2a_pck2_collect_node_ents(
-                            snap.old,
-                            &nd,
-                            snap.sub,
-                            &mut pg_ents,
-                            &mut pg_n,
-                            &mut pg_cap,
-                        ),
+                    let st = sift_rs_f2a_pck2_collect_node_ents(
+                        snap.old,
+                        &nd,
+                        snap.sub,
+                        &mut pg_ents,
+                        &mut pg_n,
+                        &mut pg_cap,
                     );
                     if st.is_ok() && pg_n > 0 && !pg_ents.is_null() {
                         out.extend_from_slice(core::slice::from_raw_parts(pg_ents, pg_n as usize));
                     }
                     pfree(pg_ents);
-                    crate::try_status!(st);
+                    st?;
                 }
             }
         }
         out.sort_unstable();
         out.dedup();
         *ok_out = true;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn em_mark_affected_granules(
     snap: &SiftRefreshJobSnapC,
@@ -485,22 +463,19 @@ unsafe fn em_fold_whole(
     has_rows: bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *ok_out = false;
         if has_rows {
             let mut _used = false;
-            let st = crate::status_of(
-                err,
-                sift_rs_f2a_em_fold_granule(
-                    acc,
-                    src,
-                    g,
-                    h,
-                    ptr::null(),
-                    has_time,
-                    is_excl,
-                    &mut _used,
-                ),
+            let st = sift_rs_f2a_em_fold_granule(
+                acc,
+                src,
+                g,
+                h,
+                ptr::null(),
+                has_time,
+                is_excl,
+                &mut _used,
             );
             if st.is_ok() {
                 *ok_out = true;
@@ -508,30 +483,24 @@ unsafe fn em_fold_whole(
             return st;
         }
         if has_time && h.time.nnull > 0 && h.time.nnull < h.nrows {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut gc: SiftScopeGranCubeC = FromZeros::new_zeroed();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_gran_source_cube_direct(src, g, &raw mut gc)
-        ));
+        sift_f2a_gran_source_cube_direct(src, g, &raw mut gc)?;
         let gcr = &gc;
         if has_time && h.time.nnull == 0 {
             let no_mo = gcr.months.is_null() || (*gcr.months).n == 0;
             if no_mo {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         let mut _used = false;
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_em_fold_granule(acc, src, g, h, gcr, has_time, is_excl, &mut _used),
-        );
+        let st = sift_rs_f2a_em_fold_granule(acc, src, g, h, gcr, has_time, is_excl, &mut _used);
         if st.is_ok() {
             *ok_out = true;
         }
         st
-    })
+    }
 }
 pub(crate) mod patch_sec;
 pub(crate) mod rebuild;

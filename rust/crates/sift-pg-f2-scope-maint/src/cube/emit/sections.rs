@@ -109,70 +109,49 @@ pub(crate) unsafe fn sift_rs_f2a_emit_block(
     nmonths: u32,
     delta: i64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        if p.is_null() && (nmonths == 0 || delta == 0) {
-            return unsafe {
-                crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_stream_range(out, section, lo, u64::from(len)),
-                )
-            };
-        }
-        let mut owned = ptr::null_mut();
-        let bytes = if !p.is_null() {
-            p
-        } else {
-            let mut raw = ptr::null();
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    err,
-                    sift_f2a_bytes_view(section, lo, u64::from(len), &mut owned, &mut raw),
-                )
-            });
-            raw
-        };
-        let status = if nmonths != 0 && delta != 0 {
-            unsafe {
-                let at = (cells - base_off) as usize;
-                let size = (nmonths as usize) * size_of::<SiftScopeMonthCellC>();
-                let mut rebased = vec![0u8; size];
-                ptr::copy_nonoverlapping(bytes.add(at).cast::<u8>(), rebased.as_mut_ptr(), size);
-                let st = crate::status_of(err, rebase_cells(&mut rebased, nmonths, delta));
-                if st.is_ok() {
-                    let s1 =
-                        crate::status_of(err, sift_f2a_scope_write(out, bytes.cast(), at as u64));
-                    if s1.is_ok() {
-                        let s2 = crate::status_of(
-                            err,
-                            sift_f2a_scope_write(out, rebased.as_ptr().cast(), size as u64),
-                        );
-                        if s2.is_ok() {
-                            crate::status_of(
-                                err,
-                                sift_f2a_scope_write(
-                                    out,
-                                    bytes.add(at + size).cast(),
-                                    ((len as usize) - at - size) as u64,
-                                ),
-                            )
-                        } else {
-                            s2
-                        }
+    if p.is_null() && (nmonths == 0 || delta == 0) {
+        return unsafe { sift_rs_f2a_scope_stream_range(out, section, lo, u64::from(len)) };
+    }
+    let mut owned = ptr::null_mut();
+    let bytes = if !p.is_null() {
+        p
+    } else {
+        let mut raw = ptr::null();
+        unsafe { sift_f2a_bytes_view(section, lo, u64::from(len), &mut owned, &mut raw) }?;
+        raw
+    };
+    let status = if nmonths != 0 && delta != 0 {
+        unsafe {
+            let at = (cells - base_off) as usize;
+            let size = (nmonths as usize) * size_of::<SiftScopeMonthCellC>();
+            let mut rebased = vec![0u8; size];
+            ptr::copy_nonoverlapping(bytes.add(at).cast::<u8>(), rebased.as_mut_ptr(), size);
+            let st = rebase_cells(&mut rebased, nmonths, delta);
+            if st.is_ok() {
+                let s1 = sift_f2a_scope_write(out, bytes.cast(), at as u64);
+                if s1.is_ok() {
+                    let s2 = sift_f2a_scope_write(out, rebased.as_ptr().cast(), size as u64);
+                    if s2.is_ok() {
+                        sift_f2a_scope_write(
+                            out,
+                            bytes.add(at + size).cast(),
+                            ((len as usize) - at - size) as u64,
+                        )
                     } else {
-                        s1
+                        s2
                     }
                 } else {
-                    st
+                    s1
                 }
+            } else {
+                st
             }
-        } else {
-            unsafe {
-                crate::status_of(err, sift_f2a_scope_write(out, bytes.cast(), u64::from(len)))
-            }
-        };
-        unsafe { pfree(owned) };
-        status
-    })
+        }
+    } else {
+        unsafe { sift_f2a_scope_write(out, bytes.cast(), u64::from(len)) }
+    };
+    unsafe { pfree(owned) };
+    status
 }
 pub(super) unsafe fn emit_aligned_block(
     out: *mut SiftScopeWriteC,
@@ -185,27 +164,21 @@ pub(super) unsafe fn emit_aligned_block(
     nmonths: u32,
     delta: i64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let aligned = align8_u64(u64::from(len));
         let or = &mut *out;
         if p.is_null() && delta == 0 && !or.borrow.is_null() && !sec.is_null() {
             if bytes_fit(&*sec, off, aligned) {
                 let mut borrowed = false;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_write_borrow(out, sec, off, aligned, &mut borrowed)
-                ));
+                sift_f2a_scope_write_borrow(out, sec, off, aligned, &mut borrowed)?;
                 if borrowed {
                     or.len += aligned;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
             }
         }
-        crate::status_of(
-            err,
-            sift_rs_f2a_emit_block(out, p, sec, off, len, base, cells, nmonths, delta),
-        )
-    })
+        sift_rs_f2a_emit_block(out, p, sec, off, len, base, cells, nmonths, delta)
+    }
 }
 pub fn sift_emit_relocate_l1_node(d: &mut SiftScopeL1NodeC, old_base: u32, at: u64) {
     let dr = &mut *d;
@@ -232,8 +205,8 @@ pub unsafe fn sift_rs_f2a_emit_begin_section(
     tag: u16,
     start_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        crate::try_status!(crate::status_of(err, sift_f2a_scope_write_pad(out)));
+    unsafe {
+        sift_f2a_scope_write_pad(out)?;
         {
             let off = (*out).len;
             *dir.add(*nsec as usize) = SiftScopeSecEntryC {
@@ -245,8 +218,8 @@ pub unsafe fn sift_rs_f2a_emit_begin_section(
             };
             *start_out = off;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe extern "C" fn sift_emit_end_section(
     out: *mut SiftScopeWriteC,
@@ -316,7 +289,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
     em: *const SiftEmitC,
     off64: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (or, emr) = (&mut *out, &*em);
         let use64 = emr.l0.len > u64::from(u32::MAX);
         *dir.add(*nsec as usize) = SiftScopeSecEntryC {
@@ -327,18 +300,14 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
             len: 0,
         };
         if or.len == 0 {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scope_stream_range(out, &emr.l0, 0, emr.l0.len)
-            ));
+            sift_rs_f2a_scope_stream_range(out, &emr.l0, 0, emr.l0.len)?;
         } else if !emr.l0.p.is_null() || !emr.l0.read.is_null() || or.len != emr.l0.len {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope object: unexpected bytes before slice directory",
-            );
+            ));
         }
-        crate::try_status!(crate::status_of(err, sift_f2a_scope_write_pad(out)));
+        sift_f2a_scope_write_pad(out)?;
         let mut cur = 0u64;
         let mut entry_hash = 0u64;
         let mut memberships = 0u64;
@@ -347,7 +316,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
         while pos < emr.l0_nentries {
             let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
             let take =
-                sift_pg_base::try_status!(value, l0_read_checked_batch(emr, pos, &mut batch, err));
+                crate::call_host_val(|err| l0_read_checked_batch(emr, pos, &mut batch, err))?;
             for i in 0..take {
                 let entry = l0_expand_entry(emr, &mut batch, take, i);
                 if entry.cube_len == 0 {
@@ -359,11 +328,10 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
                     u64::from(entry.cube_off)
                 };
                 if !bytes_fit(&emr.l0, off, u64::from(entry.cube_len)) {
-                    return set_err(
-                        err,
+                    return Err(crate::err_of(
                         SiftStatus::ErrInvariant,
                         "scope object: level-0 slice outside pool",
-                    );
+                    ));
                 }
                 cur = off + u64::from(entry.cube_len);
                 if cfg!(feature = "testing") {
@@ -376,14 +344,11 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
                     visited += 1;
                 }
             }
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_scope_write(
-                    out,
-                    batch.as_ptr().cast(),
-                    u64::from(take) * (size_of::<SiftScopeL0SliceEntryC>() as u64)
-                )
-            ));
+            sift_f2a_scope_write(
+                out,
+                batch.as_ptr().cast(),
+                u64::from(take) * (size_of::<SiftScopeL0SliceEntryC>() as u64),
+            )?;
             pos += take;
         }
         if cfg!(feature = "testing") && emr.l0_entries.is_null() && emr.l0_nentries != 0 {
@@ -395,10 +360,8 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
             while pos < emr.l0_nentries {
                 let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
                 let mut hi = [0u32; L0_EMIT_BATCH];
-                let take = sift_pg_base::try_status!(
-                    value,
-                    l0_read_checked_batch(emr, pos, &mut batch, err)
-                );
+                let take =
+                    crate::call_host_val(|err| l0_read_checked_batch(emr, pos, &mut batch, err))?;
                 for i in 0..take {
                     let entry = l0_expand_entry(emr, &mut batch, take, i);
                     let off = if entry.cube_len > 0 {
@@ -409,10 +372,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
                     hi[i as usize] = (off >> 32) as u32;
                     cur = off + u64::from(entry.cube_len);
                 }
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_write(out, hi.as_ptr().cast(), u64::from(take) * 4)
-                ));
+                sift_f2a_scope_write(out, hi.as_ptr().cast(), u64::from(take) * 4)?;
                 pos += take;
             }
             *off64 = true;
@@ -421,17 +381,11 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
             emr.l0_nentries,
             if use64 { SIFT_SEC_FOOTER_OFF64 } else { 0 },
         ];
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_scope_write(out, f.as_ptr().cast(), 8)
-        ));
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_scope_write(out, ptr::from_ref(&emr.l0.len).cast(), 8)
-        ));
+        sift_f2a_scope_write(out, f.as_ptr().cast(), 8)?;
+        sift_f2a_scope_write(out, ptr::from_ref(&emr.l0.len).cast(), 8)?;
         sift_emit_end_section(out, dir, nsec, 0);
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_emit_parts(
     em: &mut SiftEmitC,

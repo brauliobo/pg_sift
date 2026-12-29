@@ -302,12 +302,10 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
             w: map_slot_mask_c.w,
         };
         let (mut oids, mut n_oids) = (ptr::null_mut::<u32>(), 0i32);
-        pg_rs_call(base.cast(), |eb| {
-            crate::status_of(
-                eb,
-                sift_pg_w4_preagg_candidates(heap, &mut oids, &mut n_oids),
-            )
-        });
+        crate::pg_try_rs(
+            base.cast(),
+            sift_pg_w4_preagg_candidates(heap, &mut oids, &mut n_oids),
+        );
         if n_oids <= 0 || oids.is_null() {
             return ptr::null_mut();
         }

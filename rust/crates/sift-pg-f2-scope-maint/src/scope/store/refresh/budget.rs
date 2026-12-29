@@ -326,20 +326,15 @@ pub(crate) unsafe fn sift_rs_f2b_input_slice_budget(
         if cap == 0 {
             return Ok(());
         }
-        sift_pg_base::guard::call_host(|__err| {
-            crate::status_of(
-                __err,
-                sift_f2b_hook_input_slice_budget_run(
-                    rel,
-                    full.cast(),
-                    mr.cast(),
-                    cap,
-                    partial_out,
-                    total_out,
-                    out_ptr,
-                ),
-            )
-        })
+        sift_f2b_hook_input_slice_budget_run(
+            rel,
+            full.cast(),
+            mr.cast(),
+            cap,
+            partial_out,
+            total_out,
+            out_ptr,
+        )
     }
 }
 pub(crate) use crate::scope::store::refresh::rt::sift_f2b_hook_request_refresh_run as sift_rs_f2b_request_refresh;

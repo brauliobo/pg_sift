@@ -321,15 +321,15 @@ pub(crate) unsafe fn pg_merge_scube_distinct(
     n_out: &mut u32,
     ids_out: &mut *const i64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|_err| unsafe {
+    unsafe {
         let n = scube_distinct(cube, d);
         {
             *n_out = n;
             let ds = (*cube).dset[d as usize];
             *ids_out = if ds.is_null() { ptr::null() } else { (*ds).ids };
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn pg_merge_scube_init(
     dst: &mut SiftScopeCubeAccC,

@@ -81,9 +81,19 @@ pub(crate) unsafe fn sift_pg_w6a_md5_hex(
     len: usize,
     hex_out: *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        sift_pg_scope_test_pg_md5_hash(data.cast_mut().cast(), hex_out.cast(), len as u64, err)
-    })
+    let ok = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let mut merr: *const c_char = ptr::null();
+            pg_md5_hash(data, len, hex_out, &raw mut merr)
+        })
+    }?;
+    if !ok {
+        return Err(crate::err_of(
+            SiftStatus::ErrInvariant,
+            "could not compute the digest of the summary",
+        ));
+    }
+    Ok(())
 }
 pub unsafe extern "C" fn sift_rs_f2b_scope_note(mode: *const c_char, built: bool) {
     let (mut df, mut dp, mut dc) = (0i32, 0i32, 0i32);
@@ -231,22 +241,20 @@ pub(super) unsafe fn text_with_length(data: *const u8, length: i64) -> usize {
 }
 pub(super) unsafe fn float_array(data: *const u8, length: i64) -> usize {
     unsafe {
-        sql_output(ptr::null_mut(), |out, err| {
-            sift_pg_scope_test_construct_float8_array(data.cast_mut().cast(), length, out, err)
-        }) as usize
+        sql_try(ptr::null_mut(), || {
+            sift_construct_float8_array(data.cast_mut().cast(), length as core::ffi::c_int) as usize
+        })
     }
 }
 pub(super) unsafe fn array_datum(data: *const u8, length: i64, oid: u64) -> usize {
     unsafe {
-        sql_output(ptr::null_mut(), |out, err| {
-            sift_pg_scope_test_construct_array_builtin(
+        sql_try(ptr::null_mut(), || {
+            construct_array_builtin(
                 data.cast_mut().cast(),
-                length,
-                oid,
-                out,
-                err,
-            )
-        }) as usize
+                length as core::ffi::c_int,
+                oid as u32,
+            ) as usize
+        })
     }
 }
 pub(super) unsafe fn result_row(
@@ -270,15 +278,9 @@ pub(super) unsafe fn record_result(
     nulls: *const c_void,
 ) -> usize {
     unsafe {
-        sql_output(ptr::null_mut(), |out, err| {
-            sift_pg_scope_test_f2t_record_result(
-                fcinfo.cast(),
-                values.cast_mut(),
-                nulls.cast_mut().cast(),
-                out,
-                err,
-            )
-        }) as usize
+        sql_try(ptr::null_mut(), || {
+            f2t_record_result(fcinfo, values.cast_mut().cast(), nulls.cast_mut().cast())
+        })
     }
 }
 pub(super) unsafe fn composite_result(
@@ -346,12 +348,11 @@ pub(crate) unsafe fn return_i64_row(fcinfo: *mut sift_abi::HostCallInfo, vals: &
     unsafe { composite_result(fcinfo, v.as_ptr().cast(), n.as_ptr().cast()) }
 }
 pub(super) fn rel_must_exist(oid: u32) -> u32 {
-    let result = unsafe {
+    unsafe {
         sql_output(ptr::null_mut(), |out, eb| {
             sift_pg_scope_test_rel_must_exist(u64::from(oid), out, eb)
-        })
-    };
-    result as u32
+        }) as u32
+    }
 }
 pub(super) fn active_snap() -> *mut sift_abi::HostSnap {
     unsafe {
@@ -432,11 +433,12 @@ pub(super) fn test_scope_refresh_do(relid: u32, force: bool) -> i32 {
         let heap = index_heap(ptr::null_mut(), relid, true);
         let heapoid = heap as u32;
         if heapoid != 0 {
-            {
-                pg_rs_call(ptr::null_mut(), |eb| {
-                    sift_pg_scope_test_f2s_test_lock_sue(u64::from(heapoid), eb)
-                })
-            };
+            sql_try(ptr::null_mut(), || {
+                LockRelationOid(
+                    heapoid,
+                    sift_pg_base::abi::consts::SHARE_UPDATE_EXCLUSIVE_LOCK,
+                )
+            });
         }
         let rel = sql_try(ptr::null_mut(), || {
             sift_pg_base::pg::server::relation_open(

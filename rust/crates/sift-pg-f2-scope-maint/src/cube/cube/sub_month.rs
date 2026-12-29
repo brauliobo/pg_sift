@@ -11,7 +11,7 @@ pub(crate) unsafe fn scube_group_sub_inner(
     ext_loss: &mut SiftMeasMaskC,
     flt_loss: &mut SiftMeasMaskC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let ((dm, de, db), (sm, se, sb)) = (
             ops::rec_agg_ptrs(&a.shape, drec, nk),
             ops::rec_agg_ptrs(&a.shape, srec.cast_mut(), nk),
@@ -49,18 +49,17 @@ pub(crate) unsafe fn scube_group_sub_inner(
                 let (dbin, sbin) = (&mut *db.add(bi), &*sb.add(bi));
                 for b in 0..5 {
                     if dbin.bin_n[b] < sbin.bin_n[b] {
-                        return set_err(
-                            err,
+                        return Err(crate::err_of(
                             SiftStatus::ErrInvariant,
                             "scope dim bin subtract underflow",
-                        );
+                        ));
                     }
                     dbin.bin_n[b] -= sbin.bin_n[b];
                 }
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_scube_sub_tracked(
     dst: *mut SiftScopeCubeAccC,
@@ -384,17 +383,14 @@ pub unsafe fn sift_rs_f2a_smonth_merge(
     src: *const SiftScopeMonthTableC,
     map: *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let sr = &*src;
         for i in 0..sr.n {
             let ent = &*sr.e.add(i as usize);
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_smonth_merge_cube(dst, shape, ent.month_id, &ent.cube, map)
-            ));
+            sift_rs_f2a_smonth_merge_cube(dst, shape, ent.month_id, &ent.cube, map)?;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub fn sift_smonth_bytes(t: &SiftScopeMonthTableC) -> usize {
     let tr = &*t;

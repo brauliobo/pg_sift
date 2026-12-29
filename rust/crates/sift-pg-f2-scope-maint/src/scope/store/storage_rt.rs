@@ -167,20 +167,17 @@ unsafe fn release_made_inner(
     refs: &mut [CSiftManifestScopeRef],
     _nr: i32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let sl = refs;
-        let made = sift_pg_base::try_status!(value, refs_extents(rel, sl, None, err));
+        let made = crate::call_host_val(|err| refs_extents(rel, sl, None, &mut *err))?;
         for r in sl.iter_mut() {
             r.flags = 0;
         }
         if !made.is_empty() {
-            return crate::status_of(
-                err,
-                sift_pg_fsm_release(rel, made.as_ptr(), made.len() as i32, 0),
-            );
+            return sift_pg_fsm_release(rel, made.as_ptr(), made.len() as i32, 0);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_release_made_quiet(
     rel: *mut HostRel,
@@ -276,13 +273,10 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_cas_run(
     nrefs: i32,
     app_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let (mut applied, mut committed) = (false, false);
-        let st = crate::status_of(
-            err,
-            commit_scopes_cas_inner(rel, refs, expect, nrefs, &mut applied, &mut committed),
-        );
-        if st != SiftStatus::Ok {
+        let st = commit_scopes_cas_inner(rel, refs, expect, nrefs, &mut applied, &mut committed);
+        if st.is_err() {
             sift_pg_hold_interrupts(true);
             if !(committed && applied) {
                 sift_f2b_hook_release_made_quiet(rel, refs, nrefs);
@@ -293,8 +287,8 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_cas_run(
         }
         sift_f2s_unnamed_named(rel);
         *app_out = applied;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn commit_scopes_cas_inner(
     rel: *mut HostRel,

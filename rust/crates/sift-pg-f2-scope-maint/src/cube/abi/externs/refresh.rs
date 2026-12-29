@@ -289,9 +289,7 @@ pub unsafe fn sift_f2a_bld_alloc_build(
             c"scope summary build".as_ptr(),
             &mut cx,
         )?;
-        let mut pa_ptr1 = core::ptr::null_mut();
-        cube_reads::sift_pg_cube_read_memory_context_get_parent(cx.cast(), &raw mut pa_ptr1);
-        let out_cx = pa_ptr1.cast::<HostMemCtx>();
+        let out_cx = crate::host::pg_mcxt_parent(cx);
         let old = sift_f2a_mcxt_switch(cx);
         let b = palloc(core::mem::size_of::<RustScopeBuild>(), true).cast::<RustScopeBuild>();
         sift_f2a_mcxt_switch(old);
@@ -368,28 +366,19 @@ pub unsafe fn sift_f2a_bld_register_key_cb(
 pub unsafe fn sift_f2a_bld_run_init_pg(
     vb: *mut RustScopeBuild,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        let b = &mut *vb;
-        let st = b.key_index.init(b.acc_cx, 128, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let mut a_ptr2: *mut u8 = core::ptr::null_mut();
-        let st2 = cube::sift_pg_cube_slab_context_create(
-            b.acc_cx.cast(),
-            c"scope summary build excluded rows"
-                .as_ptr()
-                .cast_mut()
-                .cast(),
-            (&raw mut a_ptr2).cast(),
-            core::mem::size_of::<KeyExclAccC>() as u64,
-            err,
-        );
-        if st2 == SiftStatus::Ok {
-            b.excl_cx = a_ptr2.cast();
-        }
-        st2
-    })
+    let b = unsafe { &mut *vb };
+    crate::call_host_ptr(|err| unsafe { b.key_index.init(b.acc_cx, 128, err) })?;
+    b.excl_cx = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            SlabContextCreate(
+                b.acc_cx,
+                c"scope summary build excluded rows".as_ptr(),
+                sift_pg_base::abi::consts::SIFT_MEM_EXACT_BLOCK,
+                core::mem::size_of::<KeyExclAccC>(),
+            )
+        })
+    }?;
+    Ok(())
 }
 
 #[inline]

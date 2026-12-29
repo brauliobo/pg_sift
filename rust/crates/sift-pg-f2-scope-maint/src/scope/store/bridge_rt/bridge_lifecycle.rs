@@ -196,9 +196,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
         let desc = &*desc_ptr;
         let mut slen = 0u32;
         if desc.dv_blk != INVALID_BLOCK_NUMBER {
-            pg_rs_call(rel, |eb| {
-                crate::status_of(eb, sift_pg_w6a_dv_stream_len(rel, desc.dv_blk, &mut slen))
-            });
+            crate::pg_try_rs(rel, sift_pg_w6a_dv_stream_len(rel, desc.dv_blk, &mut slen));
         }
         if part_dv_sig(desc, slen) == expected_sig || desc.dv_blk == INVALID_BLOCK_NUMBER {
             return true;

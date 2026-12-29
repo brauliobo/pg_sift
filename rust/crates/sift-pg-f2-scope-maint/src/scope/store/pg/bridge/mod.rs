@@ -25,12 +25,12 @@ pub(crate) unsafe fn sift_pg_slot_dv_gran(
     g: u32,
     out: &mut *const CScopeDvGran,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *out = ptr::null();
-        host_try_copy(err, || {
+        crate::scope::store::pg::pg_try_copy(|| {
             *out = crate::scope::store::slot_meta_rt::sift_f2s_slot_dv(p, s.cast(), g)
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_decode_rows_abs(
     p: *mut crate::scope::store::structs::CScopeParts,
@@ -40,11 +40,11 @@ pub(crate) unsafe fn sift_pg_decode_rows_abs(
     n: u32,
     r: *mut CScopeRowsFull,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::ent_rt::sift_f2s_decode_rows(p, s.cast(), g, rows, n, true, r);
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_over_decode_rows<R>(
     p: *mut crate::scope::store::structs::CScopeParts,
@@ -54,8 +54,8 @@ pub(crate) unsafe fn sift_pg_over_decode_rows<R>(
     n: u32,
     r: *mut R,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::ent_rt::sift_f2s_decode_rows(
                 p,
                 s.cast(),
@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_pg_over_decode_rows<R>(
                 r.cast(),
             );
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_decode_cols(
     p: *mut c_void,
@@ -77,8 +77,8 @@ pub(crate) unsafe fn sift_pg_decode_cols(
     need: u32,
     r: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::ent_rt::sift_f2s_decode_cols(
                 p.cast(),
                 s.cast(),
@@ -89,7 +89,7 @@ pub(crate) unsafe fn sift_pg_decode_cols(
                 r.cast(),
             );
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_storage_cfg_build(
     st: *const CSiftScopeStorage,
@@ -97,8 +97,8 @@ pub(crate) unsafe fn sift_pg_storage_cfg_build(
     ord: i32,
     cfg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::scope_open_rt::sift_f2s_storage_cfg(
                 st,
                 store.cast(),
@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_pg_storage_cfg_build(
                 cfg.cast(),
             );
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_scope_object_open(
     rel: *mut HostRel,
@@ -115,12 +115,12 @@ pub(crate) unsafe fn sift_pg_scope_object_open(
     flags: u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *ok_out = false;
-        host_try_copy(err, || {
+        crate::scope::store::pg::pg_try_copy(|| {
             *ok_out = crate::scope::store::cur_rt::sift_f2s_object(rel, ord, m.cast(), flags)
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_slot_phys_direct(
     p: *mut crate::scope::store::structs::CScopeParts,
@@ -162,12 +162,12 @@ pub(crate) unsafe fn sift_pg_slot_leaf_exact(
     phys: i32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *ok_out = false;
-        host_try_copy(err, || {
+        crate::scope::store::pg::pg_try_copy(|| {
             *ok_out = crate::scope::store::slot_rt::sift_f2s_slot_leaf_exact(p, s.cast(), phys)
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_view_open_project(
     gv: *mut CF2sGranView,
@@ -178,8 +178,8 @@ pub(crate) unsafe fn sift_pg_view_open_project(
     mp: i32,
     ep: i32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::slot_rt::sift_f2s_view_open(
                 gv.cast(),
                 p,
@@ -193,18 +193,18 @@ pub(crate) unsafe fn sift_pg_view_open_project(
             );
             crate::scope::store::slot_rt::sift_f2s_view_project_all(gv.cast());
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_dims_reset(
     cfg: *mut c_void,
     spec: *mut sift_abi::handles::SiftAggSpec,
     plan: *mut CSiftScopeDimPlan,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::dims::rt::sift_f2s_dims_reset(cfg.cast(), spec.cast(), plan);
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_dims_finalize(
     raw: *mut CSiftDimCand,
@@ -214,14 +214,14 @@ pub(crate) unsafe fn sift_pg_dims_finalize(
     plan: *mut CSiftScopeDimPlan,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *ok_out = false;
-        host_try_copy(err, || {
+        crate::scope::store::pg::pg_try_copy(|| {
             *ok_out = crate::scope::store::lineage::api::sift_f2s_dims_finalize(
                 raw, nraw, cfg, spec, plan,
             )
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_dims_hold_leaf(
     p: *mut c_void,
@@ -229,9 +229,9 @@ pub(crate) unsafe fn sift_pg_dims_hold_leaf(
     kind: i32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *ok_out = false;
-        host_try_copy(err, || {
+        crate::scope::store::pg::pg_try_copy(|| {
             *ok_out = if kind == 0 {
                 crate::scope::store::ent_rt::sift_f2s_leaf_direct(p.cast(), leaf)
             } else if kind == 1 {
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_pg_dims_hold_leaf(
                 crate::scope::store::dims::rt::sift_f2s_dim_key_exists_selective(p.cast(), leaf)
             };
         })
-    })
+    }
 }
 /* ---- Overlay (`sift_pg_over_*`) Bridges ---- */
 pub(crate) unsafe fn sift_pg_over_pairs_array(
@@ -248,11 +248,11 @@ pub(crate) unsafe fn sift_pg_over_pairs_array(
     width: usize,
     ptr_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *ptr_out = crate::scope::store::twohop_rt::sift_f2s_pairs_array(n, width)
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_over_key_runs(
     p: *mut crate::scope::store::structs::CScopeParts,
@@ -261,22 +261,22 @@ pub(crate) unsafe fn sift_pg_over_key_runs(
     nruns_out: *mut u32,
     runs_out: *mut *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *runs_out =
                 crate::scope::store::over::rt::sift_f2s_key_runs(p, a.cast(), key, nruns_out)
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_over_pairs_get(
     p: *mut c_void,
     out: &mut *mut SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *out = crate::scope::store::ent_rt::sift_f2s_pairs(p.cast())
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_over_read_mask(
     p: *mut CScopeParts,
@@ -307,13 +307,13 @@ pub(crate) unsafe fn sift_pg_w5a_read_mask(
     span: *const CSiftScopeSpan,
     mask: *mut SiftScopeReadMaskC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::route_rt::sift_f2s_read_mask(
                 p, m, keys, nkeys, changed, nchanged, span, mask,
             );
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_over_slot_part(
     p: *mut crate::scope::store::structs::CScopeParts,
@@ -348,33 +348,33 @@ pub(crate) unsafe fn sift_pg_over_slot_of(
     slot_out: &mut *mut c_void,
     g_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *slot_out = crate::scope::store::slot_rt::sift_f2s_slot_of(p, gidx, g_out).cast()
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_over_slot_excl(
     p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *out = crate::scope::store::slot_meta_rt::sift_f2s_slot_excl(p, s.cast())
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_over_slot_gdir(
     p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     out: &mut *const CSiftGranuleDesc,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *out = crate::scope::store::slot_meta_rt::sift_f2s_slot_gdir(p, s.cast())
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_over_slot_dv(
     p: *mut crate::scope::store::structs::CScopeParts,
@@ -436,11 +436,11 @@ pub(crate) unsafe fn sift_pg_over_granule_gone(
     rows: &mut *const u16,
     n: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *n = crate::scope::store::slot_meta_rt::sift_f2s_granule_gone(p, s.cast(), g, rows)
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_over_prime_slots(
     p: *mut crate::scope::store::structs::CScopeParts,
@@ -448,23 +448,23 @@ pub(crate) unsafe fn sift_pg_over_prime_slots(
     b: i32,
     m: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::over::rt::sift_f2s_prime_slots(p, a, b, m.cast(), true);
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_over_owns_any_fkeys(
     p: *mut CScopeParts,
     m: i64,
     owns: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             let pp = &*p;
             *owns = crate::scope::store::ent_rt::sift_f2s_owns_any(p, m, pp.fkeys, pp.nfkeys);
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_over_dv_delta_sink(
     p: *mut crate::scope::store::structs::CScopeParts,
@@ -473,11 +473,11 @@ pub(crate) unsafe fn sift_pg_over_dv_delta_sink(
     sk: *mut CSiftF2sSink,
     ok: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *ok = crate::scope::store::over::delta_rt::sift_f2s_dv_delta_sink(p, k, sp, sk.cast())
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_over_live_cube_lookup(
     p: *mut crate::scope::store::structs::CScopeParts,
@@ -489,8 +489,8 @@ pub(crate) unsafe fn sift_pg_over_live_cube_lookup(
     have: &mut bool,
     hit: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *hit = crate::scope::store::over::delta_rt::sift_f2s_live_cube_lookup(
                 p,
                 key,
@@ -501,7 +501,7 @@ pub(crate) unsafe fn sift_pg_over_live_cube_lookup(
                 have,
             )
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_over_live_cube_store(
     p: *mut crate::scope::store::structs::CScopeParts,
@@ -511,8 +511,8 @@ pub(crate) unsafe fn sift_pg_over_live_cube_store(
     dist: bool,
     cube: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::over::delta_rt::sift_f2s_live_cube_store(
                 p,
                 key,
@@ -522,20 +522,20 @@ pub(crate) unsafe fn sift_pg_over_live_cube_store(
                 cube.cast(),
             );
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_over_rowset_new_room(
     p: *mut crate::scope::store::structs::CScopeParts,
     total: u32,
     rowset_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             let a = crate::scope::store::over::rt::sift_f2s_rowset_new(p, false);
             crate::scope::store::over::rt::sift_f2s_rowset_room(a, total);
             *rowset_out = a.cast();
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_over_rowset_append_rows<R>(
     rowset: *mut c_void,
@@ -568,11 +568,11 @@ pub(crate) unsafe fn sift_pg_over_rowset_finish(
     p: *mut crate::scope::store::structs::CScopeParts,
     rowset: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::over::rt::sift_f2s_rowset_finish(p, rowset.cast());
         })
-    })
+    }
 }
 pub(crate) use crate::scope::store::pg::bridge::scan::*;
 pub(crate) use crate::scope::store::pg::bridge::v3::*;

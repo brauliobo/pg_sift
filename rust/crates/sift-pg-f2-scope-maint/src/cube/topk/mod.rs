@@ -155,54 +155,44 @@ pub unsafe fn sift_rs_f2a_rings_write(
     out: *mut c_void,
     rr: &mut SiftScopeL2RootC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        if !(1..=SIFT_SCOPE_TOPK_RINGS_CAP as u32).contains(&nrings) {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "scope ring: invalid ring count",
-            );
+    if !(1..=SIFT_SCOPE_TOPK_RINGS_CAP as u32).contains(&nrings) {
+        return Err(crate::err_of(
+            SiftStatus::ErrInvariant,
+            "scope ring: invalid ring count",
+        ));
+    }
+    for r in 0..nrings {
+        if unsafe { sift_topk_truncated(rings.add(r as usize)) } {
+            partial |= 1u32 << r;
         }
-        for r in 0..nrings {
-            if unsafe { sift_topk_truncated(rings.add(r as usize)) } {
-                partial |= 1u32 << r;
-            }
+    }
+    let mut wn0 = 0u32;
+    unsafe { sift_rs_f2a_topk_write(rings, wide, out, &mut wn0) }?;
+    rr.topk_count = wn0 as u16;
+    let mut x = SiftScopeL2ExtraTopKC::default();
+    for r in 1..nrings {
+        let mut wn = 0u32;
+        unsafe { sift_rs_f2a_topk_write(rings.add(r as usize), wide, out, &mut wn) }?;
+        x.extra_count[(r - 1) as usize] = wn as u16;
+        x.extra_flags |= l2x_present(r);
+        if ((partial >> r) & 1) != 0 {
+            x.extra_flags |= l2x_partial(r);
         }
-        let mut wn0 = 0u32;
-        crate::try_status!(unsafe {
-            crate::status_of(err, sift_rs_f2a_topk_write(rings, wide, out, &mut wn0))
-        });
-        rr.topk_count = wn0 as u16;
-        let mut x = SiftScopeL2ExtraTopKC::default();
-        for r in 1..nrings {
-            let mut wn = 0u32;
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    err,
-                    sift_rs_f2a_topk_write(rings.add(r as usize), wide, out, &mut wn),
-                )
-            });
-            x.extra_count[(r - 1) as usize] = wn as u16;
-            x.extra_flags |= l2x_present(r);
-            if ((partial >> r) & 1) != 0 {
-                x.extra_flags |= l2x_partial(r);
-            }
-        }
-        unsafe {
-            ptr::copy_nonoverlapping(
-                ptr::from_ref(&x).cast::<u8>(),
-                ptr::from_mut(&mut rr.reserved1[0]).cast::<u8>(),
-                size_of::<SiftScopeL2ExtraTopKC>(),
-            );
-        }
-        rr.flags |= SIFT_L2_HAS_TOPK
-            | if (partial & 1) != 0 {
-                SIFT_L2_TOPK_PARTIAL
-            } else {
-                0
-            };
-        SiftStatus::Ok
-    })
+    }
+    unsafe {
+        ptr::copy_nonoverlapping(
+            ptr::from_ref(&x).cast::<u8>(),
+            ptr::from_mut(&mut rr.reserved1[0]).cast::<u8>(),
+            size_of::<SiftScopeL2ExtraTopKC>(),
+        );
+    }
+    rr.flags |= SIFT_L2_HAS_TOPK
+        | if (partial & 1) != 0 {
+            SIFT_L2_TOPK_PARTIAL
+        } else {
+            0
+        };
+    Ok(())
 }
 pub unsafe fn sift_rings_excl_masks(rings: *const SiftTopKHeapC, nrings: u32, masks: *mut u64) {
     for r in 0..SIFT_SCOPE_TOPK_RINGS_CAP as u32 {
@@ -370,20 +360,13 @@ unsafe fn idix_after_insert(
     n: u32,
     lo: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        if unsorted && n * 2 > *ht_cap {
-            return unsafe {
-                crate::status_of(
-                    err,
-                    sift_rs_f2a_idix_rebuild(ht, ht_cap, entries.cast(), stride, n),
-                )
-            };
-        }
-        if unsorted {
-            unsafe { sift_idix_note(*ht, *ht_cap, entries.cast(), stride, lo) };
-        }
-        SiftStatus::Ok
-    })
+    if unsorted && n * 2 > *ht_cap {
+        return unsafe { sift_rs_f2a_idix_rebuild(ht, ht_cap, entries.cast(), stride, n) };
+    }
+    if unsorted {
+        unsafe { sift_idix_note(*ht, *ht_cap, entries.cast(), stride, lo) };
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_scope_ring_present(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -409,19 +392,18 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
     out: *mut SiftScopeNewestC,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let info = meta_topk_info(m);
         if info.topk_packed {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope rings are read before sift_scope_meta_ensure_topk unpacked them",
-            );
+            ));
         }
         ptr::write_bytes(out, 0, SIFT_SCOPE_TOPK_CAP);
         if !sift_scope_ring_present(m, &*r, ring) {
             *n_out = 0;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let wide = (info.hdr_flags & SIFT_SMETA_TOPK_WIDE) != 0;
         let esize = topk_entry_size(wide);
@@ -430,26 +412,23 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
         let tsec = &*info.topk_sec;
         if at + u64::from(n) * u64::from(esize) > tsec.len {
             *n_out = 0;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if !tsec.p.is_null() {
             sift_topk_read(tsec.p.add(at as usize), n, wide, out);
         } else {
             let mut bytes = [0u8; SIFT_SCOPE_TOPK_CAP * size_of::<SiftScopeTopKEntryWideC>()];
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_bytes_read(
-                    info.topk_sec,
-                    at,
-                    u64::from(n) * u64::from(esize),
-                    bytes.as_mut_ptr().cast::<c_void>().cast()
-                )
-            ));
+            sift_f2a_bytes_read(
+                info.topk_sec,
+                at,
+                u64::from(n) * u64::from(esize),
+                bytes.as_mut_ptr().cast::<c_void>().cast(),
+            )?;
             sift_topk_read(bytes.as_ptr().cast::<c_char>(), n, wide, out);
         }
         *n_out = n;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_topk_get_ring(
     m: *const crate::cube::abi::SiftScopeMetaC,

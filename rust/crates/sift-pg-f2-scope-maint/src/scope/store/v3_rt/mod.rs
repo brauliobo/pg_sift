@@ -398,29 +398,25 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
     g: &mut u32,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let p = &mut *p_ptr;
         let (m, mut sp, mut fnd) = (&*p.lazy_old, CScopePartitionV3::default(), false);
         for pi in 0..m.root_v3.npartitions {
             if fnd {
                 break;
             }
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2b_hook_bytes_read(
-                    (&raw const m.part_dir).cast(),
-                    m.root_v3.directory_off + pi * (size_of::<CScopePartitionV3>() as u64),
-                    size_of::<CScopePartitionV3>() as u64,
-                    (&raw mut sp).cast()
-                )
-            ));
+            sift_f2b_hook_bytes_read(
+                (&raw const m.part_dir).cast(),
+                m.root_v3.directory_off + pi * (size_of::<CScopePartitionV3>() as u64),
+                size_of::<CScopePartitionV3>() as u64,
+                (&raw mut sp).cast(),
+            )?;
             let (mut lo, mut hi) = (0u64, sp.generation_runs_count);
             while lo < hi {
                 let mid = lo + (hi - lo) / 2;
-                let rn = sift_pg_base::try_status!(
-                    value,
-                    read_v3_run_at(m, sp.generation_runs_off, mid, err)
-                );
+                let rn = crate::call_host_val(|err| {
+                    read_v3_run_at(m, sp.generation_runs_off, mid, &mut *err)
+                })?;
                 if rn.local_base + u64::from(rn.granule_count) <= u64::from(gidx) {
                     lo = mid + 1;
                 } else {
@@ -428,10 +424,9 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
                 }
             }
             if lo < sp.generation_runs_count {
-                let rn = sift_pg_base::try_status!(
-                    value,
-                    read_v3_run_at(m, sp.generation_runs_off, lo, err)
-                );
+                let rn = crate::call_host_val(|err| {
+                    read_v3_run_at(m, sp.generation_runs_off, lo, &mut *err)
+                })?;
                 if u64::from(gidx) >= rn.local_base
                     && u64::from(gidx) < rn.local_base + u64::from(rn.granule_count)
                 {
@@ -452,16 +447,10 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
                 &mut mri,
             )
         {
-            return crate::status_of(
-                err,
-                sift_pg_invariant_fail(c"lazy v3 scope slot partition missing".as_ptr()),
-            );
+            return sift_pg_invariant_fail(c"lazy v3 scope slot partition missing".as_ptr());
         }
         if *p.lazy_loaded.add(mri as usize) {
-            return crate::status_of(
-                err,
-                sift_pg_invariant_fail(c"lazy v3 scope partition already loaded".as_ptr()),
-            );
+            return sift_pg_invariant_fail(c"lazy v3 scope partition already loaded".as_ptr());
         }
         *p.lazy_loaded.add(mri as usize) = true;
         let (mut pts, mut np) = (ptr::null_mut(), 0i32);
@@ -469,20 +458,14 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
             .mr_entries
             .cast::<crate::shared::CSiftPartitionEntry>()
             .add(mri as usize);
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_manifest_read_parts(p.rel, entry, &mut pts, &mut np)
-        ));
+        sift_pg_manifest_read_parts(p.rel, entry, &mut pts, &mut np)?;
         let mut pdm = CGenMap {
             gen_arr: ptr::null_mut(),
             val_arr: ptr::null_mut(),
             mask: 0,
             _pad: 0,
         };
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_gen_map_init(&mut pdm, (np.max(1)) as u32)
-        ));
+        sift_pg_gen_map_init(&mut pdm, (np.max(1)) as u32)?;
         for j in 0..np.max(0) as usize {
             let pg = (*pts.add(j)).part_gen;
             if pg != 0 {
@@ -490,16 +473,13 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
             }
         }
         let mut rns = vec![<CScopeGenerationRunV3 as FromZeros>::new_zeroed(); rcnt as usize];
-        let rs = crate::status_of(
-            err,
-            sift_f2b_hook_bytes_read(
-                (&raw const m.part_dir).cast(),
-                sp.generation_runs_off,
-                u64::from(rcnt) * (size_of::<CScopeGenerationRunV3>() as u64),
-                rns.as_mut_ptr().cast(),
-            ),
+        let rs = sift_f2b_hook_bytes_read(
+            (&raw const m.part_dir).cast(),
+            sp.generation_runs_off,
+            u64::from(rcnt) * (size_of::<CScopeGenerationRunV3>() as u64),
+            rns.as_mut_ptr().cast(),
         );
-        if rs == SiftStatus::Ok {
+        if rs.is_ok() {
             for rn in &rns {
                 let mut pj = 0u32;
                 if rn.part_gen == 0
@@ -509,17 +489,14 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
                 }
                 let idx = p.n;
                 let (mut pos, mut sl_ptr) = (idx as usize, ptr::null_mut());
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_pg_scan_parts_add(
-                        p_ptr,
-                        pts.add(pj as usize),
-                        sp.partition_id,
-                        rn.local_base as u32,
-                        rn.granule_count,
-                        &mut sl_ptr
-                    )
-                ));
+                sift_pg_scan_parts_add(
+                    p_ptr,
+                    pts.add(pj as usize),
+                    sp.partition_id,
+                    rn.local_base as u32,
+                    rn.granule_count,
+                    &mut sl_ptr,
+                )?;
                 let sl = &mut *sl_ptr.cast::<CScopeSlot>();
                 sl.phys_first = rn.physical_first;
                 while pos > 0 && (*p.s.add(*p.slot_order.add(pos - 1) as usize)).base > sl.base {
@@ -536,7 +513,7 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
             sift_host_free(pdm.val_arr);
         }
         sift_pg_base::guard::free_opt(pts);
-        sift_pg_base::try_status!(rs);
-        crate::status_of(err, sift_pg_over_slot_of(p_ptr, gidx, out, g))
-    })
+        rs?;
+        sift_pg_over_slot_of(p_ptr, gidx, out, g)
+    }
 }

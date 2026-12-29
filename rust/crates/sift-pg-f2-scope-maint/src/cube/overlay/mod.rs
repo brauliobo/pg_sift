@@ -27,20 +27,20 @@ pub(super) unsafe fn merge_and_free_cubes(
     cubes: *mut SiftScopeCubeAccC,
     has: &[bool],
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let mut mst = SiftStatus::Ok;
+    unsafe {
+        let mut mst: Result<(), sift_host::SiftError> = Ok(());
         for (i, &h) in has.iter().enumerate() {
             if h {
                 let cptr = cubes.add(i);
                 if mst.is_ok() {
-                    mst = crate::status_of(err, scube_merge_inner(dst, cptr, ptr::null()));
+                    mst = scube_merge_inner(dst, cptr, ptr::null());
                 }
                 sift_scube_free(cptr);
             }
         }
         pfree(cubes);
         mst
-    })
+    }
 }
 pub(crate) mod apply;
 pub use apply::{sift_rs_f2a_scope_overlay_key_cube, sift_rs_f2a_scope_overlay_slice};
@@ -138,7 +138,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_classify(
     n: u32,
     out: *mut SiftScopeEditC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let alloc_bytes = (n.max(1) as usize) * size_of::<i64>();
         let (ch_p, own_p, add_p, rem_p) = (
             palloc(alloc_bytes, false).cast::<i64>(),
@@ -172,11 +172,8 @@ pub unsafe fn sift_rs_f2a_scope_overlay_classify(
             }
             let mem = *changed.add(i as usize);
             let mut own = false;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_ent_owns(e, mem, key, &mut own)
-            ));
-            let was = sift_pg_base::try_status!(value, old_member(m, r, e, key, mem, err));
+            sift_f2a_ent_owns(e, mem, key, &mut own)?;
+            let was = crate::call_host_val(|err| old_member(m, r, e, key, mem, err))?;
             *or.changed.add(or.nchanged as usize) = mem;
             or.nchanged += 1;
             if own {
@@ -193,8 +190,8 @@ pub unsafe fn sift_rs_f2a_scope_overlay_classify(
                 or.nremoved += 1;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_scope_edit_free(ed: *mut SiftScopeEditC) {
     if ed.is_null() {

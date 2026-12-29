@@ -18,7 +18,6 @@ use crate::f2::cube::{palloc, pfree};
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::zero::FromZeros;
 const SIFT_EXT_TOP2_KEY_ROWS: u64 = 4096;
@@ -248,7 +247,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_l1_to_l2(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let SbldL1Info {
             shape,
             l1_meas_only,
@@ -257,67 +256,49 @@ pub unsafe fn sift_rs_f2a_sbld_fold_l1_to_l2(
         let kr = &mut *k;
         let excl = !kr.l1_excl.is_null() && { (*kr.l1_excl).all.row_count > 0 };
         if excl {
-            crate::try_status!(crate::status_of(err, sift_f2a_sbld_ensure_excl(b, k)));
+            sift_f2a_sbld_ensure_excl(b, k)?;
         }
         if !l1_meas_only {
-            crate::try_status!(crate::status_of(
-                err,
-                scube_merge_inner(&mut kr.l2_all, &kr.l1_all, ptr::null())
-            ));
+            scube_merge_inner(&mut kr.l2_all, &kr.l1_all, ptr::null())?;
             if excl {
-                crate::try_status!(crate::status_of(
-                    err,
-                    scube_merge_inner(&mut (*kr.excl).all, &(*kr.l1_excl).all, ptr::null())
-                ));
+                scube_merge_inner(&mut (*kr.excl).all, &(*kr.l1_excl).all, ptr::null())?;
             }
         }
         if kr.l2_from_l1 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if !l1_meas_only {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_smonth_merge(&mut kr.l2_months, shape, &kr.l1_months, ptr::null())
-            ));
+            sift_rs_f2a_smonth_merge(&mut kr.l2_months, shape, &kr.l1_months, ptr::null())?;
         }
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_sday_merge(&mut kr.l2_days, shape, &kr.l1_days, ptr::null())
-        ));
+        sift_rs_f2a_sday_merge(&mut kr.l2_days, shape, &kr.l1_days, ptr::null())?;
         if excl {
             if !l1_meas_only {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_smonth_merge(
-                        &mut (*kr.excl).months,
-                        shape,
-                        &(*kr.l1_excl).months,
-                        ptr::null()
-                    )
-                ));
-            }
-            return crate::status_of(
-                err,
-                sift_rs_f2a_sday_merge(
-                    &mut (*kr.excl).days,
+                sift_rs_f2a_smonth_merge(
+                    &mut (*kr.excl).months,
                     shape,
-                    &(*kr.l1_excl).days,
+                    &(*kr.l1_excl).months,
                     ptr::null(),
-                ),
+                )?;
+            }
+            return sift_rs_f2a_sday_merge(
+                &mut (*kr.excl).days,
+                shape,
+                &(*kr.l1_excl).days,
+                ptr::null(),
             );
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_sbld_flush_l1(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     release: bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let kr = &mut *k;
         if kr.nrefs == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let SbldL1Info {
             shape,
@@ -343,33 +324,27 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
             part_gen: 0,
         };
         let mut blk = StringInfoDataC::default();
-        let st = crate::status_of(err, sift_rs_f2a_sbld_encode_l1_node(b, k, &mut n, &mut blk));
+        let st = sift_rs_f2a_sbld_encode_l1_node(b, k, &mut n, &mut blk);
         if !st.is_ok() {
             pfree(blk.data);
             return st;
         }
-        let st = crate::status_of(err, sift_rs_f2a_sbld_fold_l1_to_l2(b, k));
+        let st = sift_rs_f2a_sbld_fold_l1_to_l2(b, k);
         if !st.is_ok() {
             pfree(blk.data);
             return st;
         }
         let allocd = sift_f2a_mcxt_mem_allocated(acc_cx, true);
-        let st = crate::status_of(
-            err,
-            open_node_reset(kr, l1_shape, release || allocd > acc_limit / 2),
-        );
+        let st = open_node_reset(kr, l1_shape, release || allocd > acc_limit / 2);
         if !st.is_ok() {
             pfree(blk.data);
             return st;
         }
         n.block_off = sift_f2a_scpool_len(l1pool);
-        let st = crate::status_of(
-            err,
-            sift_f2a_scpool_append(l1pool, blk.data.cast(), blk.len as u64),
-        );
+        let st = sift_f2a_scpool_append(l1pool, blk.data.cast(), blk.len as u64);
         pfree(blk.data);
-        crate::try_status!(st);
+        st?;
         let _ = size_of::<NodeRecC>();
-        crate::status_of(err, sift_f2a_sbld_append_node(&mut *b, &n))
-    })
+        sift_f2a_sbld_append_node(&mut *b, &n)
+    }
 }

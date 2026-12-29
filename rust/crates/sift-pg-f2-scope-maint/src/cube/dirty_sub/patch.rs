@@ -65,7 +65,7 @@ unsafe fn repair_node_from_days(
     loss_all: &mut SiftScopeSubLossC,
     loss_mo: &mut SiftScopeSubLossC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let dnm = usize::from(dr.shape.nmeas);
         let days = opt_slice(dr.e, dr.n as usize);
         let months = opt_slice_mut(mr.e, mr.n as usize);
@@ -76,10 +76,7 @@ unsafe fn repair_node_from_days(
                 let mc = &mut me.cube;
                 let mut matched_rows = 0u64;
                 let mut rep: SiftScopeCubeAccC = FromZeros::new_zeroed();
-                crate::try_status!(crate::status_of(
-                    err,
-                    scube_init_inner(&raw mut rep, mc.shape)
-                ));
+                scube_init_inner(&raw mut rep, mc.shape)?;
                 let rep = &mut rep;
                 let mut seen = mm_zero();
                 let n = usize::from(mc.shape.nmeas);
@@ -160,8 +157,8 @@ unsafe fn repair_node_from_days(
             loss_all.leaves = mm_andnot(loss_all.leaves, seen);
             loss_all.float_leaves = mm_zero();
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 type TimeTablePair<'a, T> = (&'a mut T, &'a T, &'a mut SiftScopeSubLossC);
 unsafe fn sub_time_tables(

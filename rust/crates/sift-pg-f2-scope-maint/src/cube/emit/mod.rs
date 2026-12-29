@@ -184,32 +184,23 @@ pub unsafe fn sift_rs_f2a_sdict_write_stream(
     d: *const SiftScopeDictC,
     wide: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (dr, mut total) = (&*d, 0u64);
         for i in 0..dr.n {
             total += u64::from(*dr.len.add(i as usize));
         }
         let is_wide = total > u64::from(u32::MAX);
         *wide = is_wide;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_scope_write(out, ptr::from_ref(&dr.n).cast(), 4)
-        ));
+        sift_f2a_scope_write(out, ptr::from_ref(&dr.n).cast(), 4)?;
         let mut off = 0u64;
         for i in 0..=dr.n {
             let st = if is_wide {
-                crate::status_of(
-                    err,
-                    sift_f2a_scope_write(out, ptr::from_ref(&off).cast(), 8),
-                )
+                sift_f2a_scope_write(out, ptr::from_ref(&off).cast(), 8)
             } else {
                 let o32 = off as u32;
-                crate::status_of(
-                    err,
-                    sift_f2a_scope_write(out, ptr::from_ref(&o32).cast(), 4),
-                )
+                sift_f2a_scope_write(out, ptr::from_ref(&o32).cast(), 4)
             };
-            crate::try_status!(st);
+            st?;
             if i < dr.n {
                 off += u64::from(*dr.len.add(i as usize));
             }
@@ -220,14 +211,11 @@ pub unsafe fn sift_rs_f2a_sdict_write_stream(
                 u64::from(*dr.len.add(i as usize)),
             );
             if sl > 0 {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_write(out, sp.cast(), sl)
-                ));
+                sift_f2a_scope_write(out, sp.cast(), sl)?;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 fn rebase_cells(cells: &mut [u8], nmonths: u32, delta: i64) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| unsafe {
@@ -336,11 +324,11 @@ unsafe fn same_cube_inline(
     b: *const SiftScopeCubeAccC,
     eq_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         *eq_out = false;
         let (ar, br) = (&*a, &*b);
         if ar.row_count != br.row_count || ar.has_time != br.has_time {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let sa_d = palloc(1024, false).cast::<c_char>();
         let sb_d = palloc(1024, false).cast::<c_char>();
@@ -356,15 +344,9 @@ unsafe fn same_cube_inline(
             maxlen: 1024,
             cursor: 0,
         };
-        let mut st = crate::status_of(
-            err,
-            sift_rs_f2a_scube_write(ptr::from_mut(&mut sa).cast(), a),
-        );
+        let mut st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sa).cast(), a);
         if st.is_ok() {
-            st = crate::status_of(
-                err,
-                sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast(), b),
-            );
+            st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast(), b);
         }
         if st.is_ok() && sa.len == sb.len {
             *eq_out = core::slice::from_raw_parts(sa.data.cast::<u8>(), sa.len as usize)
@@ -373,7 +355,7 @@ unsafe fn same_cube_inline(
         pfree(sa.data);
         pfree(sb.data);
         st
-    })
+    }
 }
 pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
     blk: *mut StringInfoDataC,

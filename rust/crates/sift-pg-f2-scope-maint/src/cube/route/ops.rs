@@ -11,19 +11,18 @@ pub unsafe fn sift_rs_f2a_route_ordinal(
     pos: u64,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let v = &*(arg);
-        let k = sift_pg_base::try_status!(value, get_u32(v.s, pos * 4, 0, err));
+        let k = crate::call_host_val(|err| get_u32(v.s, pos * 4, 0, err))?;
         if k >= v.h.nhome_keys {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope route: a home that is not among the keys",
-            );
+            ));
         }
         *out = k;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_route_key(
     arg: *mut SiftRouteViewC,
@@ -144,13 +143,10 @@ pub unsafe fn sift_rs_f2a_scope_ent_route(
     nhomes: &mut u32,
     kind_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let (ent_route, _, _, _) = meta_route_info(m);
         let mut n = 0u32;
-        let st = crate::status_of(
-            err,
-            ent_route_lookup_inner(ent_route, entity_id, homes, max, &mut n),
-        );
+        let st = ent_route_lookup_inner(ent_route, entity_id, homes, max, &mut n);
         if st.is_ok() {
             *nhomes = n;
             *kind_out = if n == 0 {
@@ -162,7 +158,7 @@ pub unsafe fn sift_rs_f2a_scope_ent_route(
             };
         }
         st
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_member_keys(
     m: *const c_void,
@@ -171,25 +167,19 @@ pub unsafe fn sift_rs_f2a_scope_member_keys(
     max: u32,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let (_, member_keys, pair_ckpt_v2, _) = meta_route_info(m);
         if (*pair_ckpt_v2).len > 0 {
-            return crate::status_of(
-                err,
-                crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_lookup(
-                    (pair_ckpt_v2.cast::<c_void>()).cast(),
-                    member,
-                    keys,
-                    max,
-                    out,
-                ),
+            return crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_lookup(
+                (pair_ckpt_v2.cast::<c_void>()).cast(),
+                member,
+                keys,
+                max,
+                out,
             );
         }
-        crate::status_of(
-            err,
-            ent_route_lookup_inner(member_keys, member, keys, max, &mut *out),
-        )
-    })
+        ent_route_lookup_inner(member_keys, member, keys, max, &mut *out)
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
     m: *const c_void,

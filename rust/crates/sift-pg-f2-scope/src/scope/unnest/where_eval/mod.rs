@@ -701,29 +701,24 @@ pub(crate) unsafe fn sift_rs_unnest_parse_quals(
     npred_out: &mut i32,
     state_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut st_val = UN_QUALS_PARTIAL;
-        let st = unsafe {
-            crate::status_of(
-                err,
-                parse_quals_ctx(
-                    host,
-                    None,
-                    ptr::null_mut(),
-                    r,
-                    where_list.cast(),
-                    ptr::null(),
-                    0,
-                    star.cast(),
-                    nstar,
-                    preds_out.cast(),
-                    &mut *(npred_out),
-                    None,
-                    &mut st_val,
-                ),
-            )
-        };
-        *state_out = st_val;
-        st
-    })
+    let mut st_val = UN_QUALS_PARTIAL;
+    let st = unsafe {
+        parse_quals_ctx(
+            host,
+            None,
+            ptr::null_mut(),
+            r,
+            where_list.cast(),
+            ptr::null(),
+            0,
+            star.cast(),
+            nstar,
+            preds_out.cast(),
+            &mut *(npred_out),
+            None,
+            &mut st_val,
+        )
+    };
+    *state_out = st_val;
+    st
 }

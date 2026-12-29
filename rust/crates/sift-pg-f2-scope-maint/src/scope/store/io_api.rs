@@ -23,7 +23,6 @@ use core::mem::MaybeUninit;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_rs_call;
 /// Prefix of `SiftPartDesc` for reading `part_gen` (first `u64` field).
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 #[repr(C)]
@@ -278,23 +277,21 @@ pub unsafe extern "C" fn sift_f2s_key_members(
     out: *mut CScopeMemberArrays,
 ) {
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_key_members(
-                    heap,
-                    index,
-                    summary.cast(),
-                    ord,
-                    snap,
-                    km,
-                    keys,
-                    nkeys,
-                    member_type,
-                    by_key,
-                    out,
-                ),
-            )
-        });
+        crate::pg_try_rs(
+            index,
+            sift_rs_f2b_key_members(
+                heap,
+                index,
+                summary.cast(),
+                ord,
+                snap,
+                km,
+                keys,
+                nkeys,
+                member_type,
+                by_key,
+                out,
+            ),
+        );
     }
 }

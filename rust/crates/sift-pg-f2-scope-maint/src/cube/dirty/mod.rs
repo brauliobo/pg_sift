@@ -18,9 +18,9 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_bytes;
 use crate::f2::cube::dayblock::{
-    sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_read,
-    sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_merge, sift_rs_f2a_smonth_from_days,
-    sift_sday_free, sift_sday_init, sift_syear_free,
+    sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_read, sift_rs_f2a_scube_merge_leaves,
+    sift_rs_f2a_sday_merge, sift_rs_f2a_smonth_from_days, sift_sday_free, sift_sday_init,
+    sift_syear_free,
 };
 use crate::f2::cube::delta::need_all_mask;
 use crate::f2::cube::dim::{sift_sdim_group_for, sift_sdim_search, sift_sdim_sort};
@@ -28,7 +28,7 @@ use crate::f2::cube::object::{sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_node_
 use crate::f2::cube::pairmap::{spm_key_of_res, spm_next_res, spm_owners_res};
 use crate::f2::cube::part_contrib_codec::load_cold;
 use crate::f2::cube::route::{sift_rs_f2a_scope_member_keys, sift_rs_f2a_scope_member_keys_exact};
-use crate::f2::cube::{palloc, pfree, set_err_hint};
+use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -161,19 +161,16 @@ fn note_push(
     key: i64,
     member: i64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let max_entries = PG_MAX_ALLOC_SIZE / size_of::<SiftScopeMemberKeyC>();
-        if v.len() >= max_entries {
-            return set_err_hint(
-                err,
-                SiftStatus::ErrLimit,
-                "too many edited scope memberships",
-                "Reduce the number of scope keys per member.",
-            );
-        }
-        v.push(SiftScopeMemberKeyC { member, key });
-        SiftStatus::Ok
-    })
+    let max_entries = PG_MAX_ALLOC_SIZE / size_of::<SiftScopeMemberKeyC>();
+    if v.len() >= max_entries {
+        return Err(crate::err_of_hint(
+            SiftStatus::ErrLimit,
+            "too many edited scope memberships",
+            "Reduce the number of scope keys per member.",
+        ));
+    }
+    v.push(SiftScopeMemberKeyC { member, key });
+    Ok(())
 }
 unsafe fn note_pair_changes(
     old: *const SiftScopeMetaC,
@@ -182,48 +179,39 @@ unsafe fn note_pair_changes(
     exact_mult: bool,
     c: &mut Vec<SiftScopeMemberKeyC>,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let oldr = &*old;
-        let keys = sift_pg_base::try_status!(value, load_member_keys_vec(old, member, err));
+        let keys = crate::call_host_val(|err| load_member_keys_vec(old, member, &mut *err))?;
         let keys: &[i64] = &keys;
         let mut it = crate::f2::cube::empty_owners();
-        crate::try_status!(crate::status_of(err, spm_owners_res(pm, member, &mut it)));
+        spm_owners_res(pm, member, &mut it)?;
         let (mut ord, mut more) = (0u32, false);
-        crate::try_status!(crate::status_of(
-            err,
-            spm_next_res(&mut it, &mut ord, &mut more)
-        ));
+        spm_next_res(&mut it, &mut ord, &mut more)?;
         let (pmr, mut i) = (&*pm, 0usize);
         while i < keys.len() || more {
             let now = if more {
                 let mut kv = 0i64;
-                crate::try_status!(crate::status_of(err, spm_key_of_res(pmr, ord, &mut kv)));
+                spm_key_of_res(pmr, ord, &mut kv)?;
                 kv
             } else {
                 0
             };
             if i == keys.len() || (more && now < keys[i]) {
-                crate::try_status!(crate::status_of(err, note_push(c, now, member)));
-                crate::try_status!(crate::status_of(
-                    err,
-                    spm_next_res(&mut it, &mut ord, &mut more)
-                ));
+                note_push(c, now, member)?;
+                spm_next_res(&mut it, &mut ord, &mut more)?;
             } else if !more || keys[i] < now {
-                crate::try_status!(crate::status_of(err, note_push(c, keys[i], member)));
+                note_push(c, keys[i], member)?;
                 i += 1;
             } else {
                 if !exact_mult && (oldr.hdr.flags & SIFT_SMETA_MULTISET) != 0 {
-                    crate::try_status!(crate::status_of(err, note_push(c, now, member)));
+                    note_push(c, now, member)?;
                 }
                 i += 1;
-                crate::try_status!(crate::status_of(
-                    err,
-                    spm_next_res(&mut it, &mut ord, &mut more)
-                ));
+                spm_next_res(&mut it, &mut ord, &mut more)?;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn view_l1_node_span(
     old: *const SiftScopeMetaC,

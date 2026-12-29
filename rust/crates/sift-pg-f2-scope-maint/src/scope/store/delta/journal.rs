@@ -309,22 +309,17 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
         );
         buf.extend_from_slice(hdr_bytes);
         buf.extend_from_slice(payload);
-        sift_pg_base::guard::call_host(|__err| {
-            crate::status_of(
-                __err,
-                sift_f2b_hook_dj_write_commit(
-                    storage.cast(),
-                    ord,
-                    buf.as_ptr(),
-                    sec_len,
-                    part_gen,
-                    total_nkeys,
-                    ref_out.cast(),
-                    summary.cast(),
-                    started,
-                ),
-            )
-        })?;
+        sift_f2b_hook_dj_write_commit(
+            storage.cast(),
+            ord,
+            buf.as_ptr(),
+            sec_len,
+            part_gen,
+            total_nkeys,
+            ref_out.cast(),
+            summary.cast(),
+            started,
+        )?;
         *wrote_out = true;
         Ok(())
     }

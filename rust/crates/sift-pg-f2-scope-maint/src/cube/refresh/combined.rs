@@ -690,7 +690,7 @@ unsafe fn complete_swap(
     out: *mut StringInfoDataC,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    crate::call_host_ptr(|err| unsafe {
         if status.is_ok() {
             status = crate::status_of(
                 err,

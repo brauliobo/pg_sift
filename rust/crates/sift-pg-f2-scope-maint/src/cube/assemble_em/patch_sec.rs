@@ -15,18 +15,8 @@ pub(super) unsafe fn read_sec_footer(
     }
     let mut f = [0u32; 2];
     let mut pool = 0u64;
-    crate::call_host_ptr(|err| unsafe {
-        crate::status_of(
-            err,
-            sift_f2a_bytes_read(sec, slen - 16, 8, f.as_mut_ptr().cast()),
-        )
-    })?;
-    crate::call_host_ptr(|err| unsafe {
-        crate::status_of(
-            err,
-            sift_f2a_bytes_read(sec, slen - 8, 8, ptr::from_mut(&mut pool).cast()),
-        )
-    })?;
+    unsafe { sift_f2a_bytes_read(sec, slen - 16, 8, f.as_mut_ptr().cast()) }?;
+    unsafe { sift_f2a_bytes_read(sec, slen - 8, 8, ptr::from_mut(&mut pool).cast()) }?;
     let is_off64 = (f[1] & SIFT_SEC_FOOTER_OFF64) != 0;
     let extra = if is_off64 { u64::from(f[0]) * 4 } else { 0 };
     let rbytes = u64::from(f[0]) * u64::from(rec_size);

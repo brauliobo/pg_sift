@@ -31,7 +31,7 @@ macro_rules! pg_read_fn {
         }
     };
 }
-mod pg_access;
+pub(crate) mod pg_access;
 mod pg_derived;
 mod pg_lookup;
 use crate::preagg::pdl::pg_access::*;

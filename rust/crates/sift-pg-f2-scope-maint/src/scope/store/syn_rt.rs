@@ -419,20 +419,17 @@ pub(crate) unsafe fn syn_apply(
     crc_off: usize,
     crc_from: usize,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         if !has_syn {
             return {
-                crate::status_of(
-                    err,
-                    sift_pg_col_meta_tail_apply(
-                        page,
-                        SIFT_F25_SCOPE_SYNOPSIS,
-                        SIFT_META_TAIL_SYNOPSIS_MASK,
-                        ptr::null_mut(),
-                        0,
-                        0,
-                        0,
-                    ),
+                sift_pg_col_meta_tail_apply(
+                    page,
+                    SIFT_F25_SCOPE_SYNOPSIS,
+                    SIFT_META_TAIL_SYNOPSIS_MASK,
+                    ptr::null_mut(),
+                    0,
+                    0,
+                    0,
                 )
             };
         }
@@ -442,20 +439,17 @@ pub(crate) unsafe fn syn_apply(
         out.hdr.nderived_links = m.nderived_links;
         out.hdr.covered_base_rows = m.total_rows;
         {
-            crate::status_of(
-                err,
-                sift_pg_col_meta_tail_apply(
-                    page,
-                    SIFT_F25_SCOPE_SYNOPSIS,
-                    SIFT_META_TAIL_SYNOPSIS_MASK,
-                    (&raw mut out).cast(),
-                    syn_bytes,
-                    crc_off,
-                    crc_from,
-                ),
+            sift_pg_col_meta_tail_apply(
+                page,
+                SIFT_F25_SCOPE_SYNOPSIS,
+                SIFT_META_TAIL_SYNOPSIS_MASK,
+                (&raw mut out).cast(),
+                syn_bytes,
+                crc_off,
+                crc_from,
             )
         }
-    })
+    }
 }
 pub(crate) unsafe fn syn_links_match(
     meta: *const SiftColMetaPageData,

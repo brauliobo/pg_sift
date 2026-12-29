@@ -160,23 +160,20 @@ fn end_node_section(
     nd: &NodeRecC,
     out: &mut SiftScopeSectionC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        if nd.block_off > l1_sec.len || u64::from(nd.block_len) > l1_sec.len - nd.block_off {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "scope build: L1 block outside pool",
-            );
-        }
-        let mut block = *l1_sec;
-        if !block.p.is_null() {
-            block.p = unsafe { block.p.add(nd.block_off as usize) };
-        }
-        block.len = u64::from(nd.block_len);
-        block.off += nd.block_off;
-        *out = block;
-        SiftStatus::Ok
-    })
+    if nd.block_off > l1_sec.len || u64::from(nd.block_len) > l1_sec.len - nd.block_off {
+        return Err(crate::err_of(
+            SiftStatus::ErrInvariant,
+            "scope build: L1 block outside pool",
+        ));
+    }
+    let mut block = *l1_sec;
+    if !block.p.is_null() {
+        block.p = unsafe { block.p.add(nd.block_off as usize) };
+    }
+    block.len = u64::from(nd.block_len);
+    block.off += nd.block_off;
+    *out = block;
+    Ok(())
 }
 unsafe fn raw_node_at(
     ev_nodes: *const SiftScopeSectionC,
@@ -185,13 +182,13 @@ unsafe fn raw_node_at(
     idx: u32,
     out: &mut NodeRecC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if idx == ev_n {
             *out = *final_node;
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        crate::status_of(err, sbld_node_at(ev_nodes, idx, out))
-    })
+        sbld_node_at(ev_nodes, idx, out)
+    }
 }
 unsafe fn load_end_node_at(
     end: &mut EndNode,

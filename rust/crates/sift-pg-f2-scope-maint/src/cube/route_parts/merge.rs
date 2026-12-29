@@ -383,57 +383,35 @@ unsafe fn flush_entity_homes(
     ehomes: &[u32],
     overflow: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let en = ehomes.len() as u32;
-        let r = if en == 1 {
-            ehomes[0]
-        } else {
-            *overflow | SIFT_ENT_ROUTE_MULTI
-        };
-        crate::try_status!(unsafe {
-            crate::status_of(
-                err,
-                sift_f2a_scpool_append(refs_p, ptr::from_ref(&r).cast(), 4),
-            )
-        });
-        if en > 1 {
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    err,
-                    sift_f2a_scpool_append(over_p, ptr::from_ref(&en).cast(), 4),
-                )
-            });
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    err,
-                    sift_f2a_scpool_append(over_p, ehomes.as_ptr().cast(), u64::from(en) * 4),
-                )
-            });
-            *overflow += 1 + en;
-        }
-        SiftStatus::Ok
-    })
+    let en = ehomes.len() as u32;
+    let r = if en == 1 {
+        ehomes[0]
+    } else {
+        *overflow | SIFT_ENT_ROUTE_MULTI
+    };
+    unsafe { sift_f2a_scpool_append(refs_p, ptr::from_ref(&r).cast(), 4) }?;
+    if en > 1 {
+        unsafe { sift_f2a_scpool_append(over_p, ptr::from_ref(&en).cast(), 4) }?;
+        unsafe { sift_f2a_scpool_append(over_p, ehomes.as_ptr().cast(), u64::from(en) * 4) }?;
+        *overflow += 1 + en;
+    }
+    Ok(())
 }
 unsafe fn stream_and_close_one_pool(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     pool: *mut crate::cube::abi::SiftScopePoolC,
     pad: bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut sec = crate::f2::cube::empty_section();
-        unsafe {
-            sift_f2a_scpool_section(pool, &mut sec);
-            let mut st = crate::status_of(
-                err,
-                sift_f2a_scope_stream_range(out, ptr::from_ref(&sec), 0, sec.len),
-            );
-            let _ = crate::status_of(err, sift_f2a_scpool_close(pool, false));
-            if st.is_ok() && pad {
-                st = crate::status_of(err, sift_f2a_scope_write_pad(out));
-            }
-            st
+    let mut sec = crate::f2::cube::empty_section();
+    unsafe {
+        sift_f2a_scpool_section(pool, &mut sec);
+        let mut st = sift_f2a_scope_stream_range(out, ptr::from_ref(&sec), 0, sec.len);
+        let _ = sift_f2a_scpool_close(pool, false);
+        if st.is_ok() && pad {
+            st = sift_f2a_scope_write_pad(out);
         }
-    })
+        st
+    }
 }
 pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -472,19 +450,15 @@ pub unsafe fn sift_rs_f2a_ent_route_write_parts(
     parts: *const SiftScopeSectionC,
     max_part_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let plen = (*parts).len;
         if plen / (size_of::<SiftEntRoutePartRecC>() as u64) > u64::from(u32::MAX) {
-            return set_err_hint(
-                err,
+            return Err(crate::err_of_hint(
                 SiftStatus::ErrLimit,
                 "scope entity route entry count exceeds limit",
                 "Split the scope or reduce the number of parts per summary.",
-            );
+            ));
         }
-        crate::status_of(
-            err,
-            route_merge_parts(out, parts, 1, true, ptr::null(), 0, max_part_gen),
-        )
-    })
+        route_merge_parts(out, parts, 1, true, ptr::null(), 0, max_part_gen)
+    }
 }

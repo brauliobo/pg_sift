@@ -205,7 +205,7 @@ pub(crate) unsafe fn ts_finalize_cell(
     agg_valid: *mut u32,
     key_d: *mut Datum,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let spec = (*plan_raw).base_spec();
         let naggs = spec.naggs.max(0) as usize;
         if for_outer {
@@ -229,7 +229,7 @@ pub(crate) unsafe fn ts_finalize_cell(
                 if avg {
                     let mut sum = 0.0f64;
                     if n > 0 {
-                        crate::try_status!(crate::status_of(err, fsum_value_acc(acc, &mut sum)));
+                        fsum_value_acc(acc, &mut sum)?;
                     }
                     ro.agg[j] = CStreamParValue {
                         avg: if n > 0 { (sum + 0.0) / (n as f64) } else { 0.0 },
@@ -247,7 +247,7 @@ pub(crate) unsafe fn ts_finalize_cell(
                 let n = if avg { fsum_count_acc(acc) } else { acc.n };
                 let d = if avg && n > 0 {
                     let mut sum = 0.0f64;
-                    crate::try_status!(crate::status_of(err, fsum_value_acc(acc, &mut sum)));
+                    fsum_value_acc(acc, &mut sum)?;
                     ((sum + 0.0) / (n as f64)).to_bits() as usize
                 } else {
                     n as usize
@@ -269,8 +269,8 @@ pub(crate) unsafe fn ts_finalize_cell(
                 *key_d.add(k) = kd;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn ts_serial_rows(
     plan_raw: *const StreamPlan,
@@ -371,24 +371,21 @@ pub(crate) unsafe fn ts_genkeys_prep(
     keys_out: &mut *const *mut CSiftVec,
     rej: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let bytes = sift_agg_genkeys_bytes(codes);
         *rej = false;
         *keys_out = keys;
         if bytes >= budget {
             *rej = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut ok = false;
-        crate::try_status!(crate::status_of(
-            err,
-            t_pg_genkeys_slice_apply(codes, budget - bytes, bs.cast(), keys, keys_out, &mut ok)
-        ));
+        t_pg_genkeys_slice_apply(codes, budget - bytes, bs.cast(), keys, keys_out, &mut ok)?;
         if !ok || { sift_agg_genkeys_bytes(codes) } > budget {
             *rej = true;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn ts_first_row_id(
     plan_raw: *const StreamPlan,

@@ -195,33 +195,28 @@ pub unsafe fn sift_rs_f2b_granule_cells(
             } else {
                 sv.resize(n.max(1), CSiftStrCell::default());
             }
-            sift_pg_base::guard::call_host(|__err| {
-                crate::status_of(
-                    __err,
-                    sift_f2b_hook_granule_decode_col(
-                        v_buf.as_ptr() as *const c_void,
-                        leaf,
-                        kind,
-                        if is_int {
-                            iv.as_mut_ptr()
-                        } else {
-                            ptr::null_mut()
-                        },
-                        if is_flt {
-                            fv.as_mut_ptr()
-                        } else {
-                            ptr::null_mut()
-                        },
-                        if is_str {
-                            sv.as_mut_ptr()
-                        } else {
-                            ptr::null_mut()
-                        },
-                        nl.as_mut_ptr(),
-                        tag.as_mut_ptr(),
-                    ),
-                )
-            })?;
+            sift_f2b_hook_granule_decode_col(
+                v_buf.as_ptr() as *const c_void,
+                leaf,
+                kind,
+                if is_int {
+                    iv.as_mut_ptr()
+                } else {
+                    ptr::null_mut()
+                },
+                if is_flt {
+                    fv.as_mut_ptr()
+                } else {
+                    ptr::null_mut()
+                },
+                if is_str {
+                    sv.as_mut_ptr()
+                } else {
+                    ptr::null_mut()
+                },
+                nl.as_mut_ptr(),
+                tag.as_mut_ptr(),
+            )?;
             for &row_ptr in sift_pg_base::guard::opt_slice(rows, nrows.max(0) as usize) {
                 let r = (*row_ptr).row_ord as usize;
                 let row_idx = row_ptr.offset_from(base) as usize;
@@ -285,22 +280,17 @@ pub unsafe fn sift_rs_f2b_scope_cells(
                 }
                 e += 1;
             }
-            let r2 = sift_pg_base::guard::call_host(|__err| {
-                crate::status_of(
-                    __err,
-                    sift_f2b_hook_scope_cells_run_group(
-                        sc.cast(),
-                        cx,
-                        out_cx,
-                        order.as_ptr().add(k),
-                        (e - k) as i32,
-                        rows,
-                        leaves,
-                        nleaves,
-                        cells,
-                    ),
-                )
-            });
+            let r2 = sift_f2b_hook_scope_cells_run_group(
+                sc.cast(),
+                cx,
+                out_cx,
+                order.as_ptr().add(k),
+                (e - k) as i32,
+                rows,
+                leaves,
+                nleaves,
+                cells,
+            );
             if r2.is_err() {
                 res = r2;
                 break;

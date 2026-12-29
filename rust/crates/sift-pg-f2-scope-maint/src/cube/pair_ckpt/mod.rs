@@ -108,7 +108,7 @@ pub(crate) fn pck2_decode_key_mult(
     if has_mult { cur.get_var() + 1 } else { 1 }
 }
 pub(crate) unsafe fn pck2_finish_and_cleanup(
-    mut status: SiftStatus,
+    mut status: Result<(), sift_host::SiftError>,
     out: *mut crate::cube::abi::SiftScopeWriteC,
     total_members: u64,
     total_pairs: u64,
@@ -119,28 +119,24 @@ pub(crate) unsafe fn pck2_finish_and_cleanup(
     stage_mults: *mut u64,
     pool: *mut crate::cube::abi::SiftScopePoolC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if status.is_ok() {
-            status = crate::status_of(
-                err,
-                sift_rs_f2a_pck2_write_assembled(
-                    out,
-                    total_members,
-                    total_pairs,
-                    any_mult,
-                    blocks,
-                    nblocks,
-                    pool,
-                ),
+            status = sift_rs_f2a_pck2_write_assembled(
+                out,
+                total_members,
+                total_pairs,
+                any_mult,
+                blocks,
+                nblocks,
+                pool,
             );
         }
         pfree(blocks);
         pfree(stage_keys);
         pfree(stage_mults);
-        let mut eb_c = SiftErrBuf::default();
-        let _ = crate::status_of(&mut eb_c, sift_f2a_scpool_close(pool, false));
+        let _ = sift_f2a_scpool_close(pool, false);
         status
-    })
+    }
 }
 pub(crate) mod iter;
 pub(crate) mod view;
@@ -202,14 +198,14 @@ pub unsafe fn sift_rs_f2a_pck2_check(
     s: *const SiftScopeSectionC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let sr = {
             sift_f2a_phase_visit_pck2(0);
             *ok_out = false;
             &*s
         };
         let (mut h, mut hok) = (SiftPairCkptV2HdrC::default(), false);
-        let st = crate::status_of(err, sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut hok));
+        let st = sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut hok);
         if !st.is_ok() || !hok {
             return st;
         }
@@ -217,24 +213,24 @@ pub unsafe fn sift_rs_f2a_pck2_check(
         let (mut sum_mem, mut prev_first) = (0u64, 0i64);
         for i in 0..h.nblocks {
             let mut blk = SiftPairBlockV2C::default();
-            crate::try_status!(crate::status_of(err, pck2_read_block(s, &h, i, &mut blk)));
+            pck2_read_block(s, &h, i, &mut blk)?;
             if blk.nmembers == 0
                 || u32::from(blk.nmembers) > SIFT_PAIR_CKPT_V2_BLOCK
                 || (blk.flags & !(SIFT_PCK2_BLK_SINGLETON | SIFT_PCK2_BLK_HAS_MULT)) != 0
                 || blk.data_off > data_cap
                 || u64::from(blk.data_len) > data_cap - blk.data_off
             {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             if i > 0 && blk.first_member <= prev_first {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             prev_first = blk.first_member;
             sum_mem += u64::from(blk.nmembers);
         }
         *ok_out = sum_mem == h.nmembers;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_pck2_exact(
     s: *const SiftScopeSectionC,
@@ -358,27 +354,15 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_assembled(
         blocks_off: hsz,
         data_off: hsz + nblocks * bsz,
     };
-    crate::call_host_ptr(|err| unsafe {
-        crate::status_of(
-            err,
-            sift_f2a_scope_write(out, ptr::from_ref(&hdr).cast(), hsz),
-        )
-    })?;
+    unsafe { sift_f2a_scope_write(out, ptr::from_ref(&hdr).cast(), hsz) }?;
     if nblocks > 0 {
-        crate::call_host_ptr(|err| unsafe {
-            crate::status_of(err, sift_f2a_scope_write(out, blocks.cast(), nblocks * bsz))
-        })?;
+        unsafe { sift_f2a_scope_write(out, blocks.cast(), nblocks * bsz) }?;
     }
     let plen = unsafe { sift_f2a_scpool_len(pool) };
     if plen > 0 {
         let mut dsec = crate::f2::cube::empty_section();
         unsafe { sift_f2a_scpool_section(pool, &mut dsec) };
-        crate::call_host_ptr(|err| unsafe {
-            crate::status_of(
-                err,
-                sift_f2a_scope_stream_range(out, ptr::from_ref(&dsec), 0, dsec.len),
-            )
-        })?;
+        unsafe { sift_f2a_scope_stream_range(out, ptr::from_ref(&dsec), 0, dsec.len) }?;
     }
     unsafe { sift_f2a_scope_write_pad(out) }
 }
@@ -504,7 +488,11 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
         crate::status_of(
             err,
             pck2_finish_and_cleanup(
-                status,
+                if status.is_ok() {
+                    Ok(())
+                } else {
+                    Err(sift_pg_base::pg::err_from_buf(status, &*err))
+                },
                 out,
                 total_members,
                 total_pairs,
@@ -522,26 +510,20 @@ pub unsafe fn sift_rs_f2a_pck2_write_pairs(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     pm: *const SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut handled = false;
-        let st = crate::status_of(err, sift_f2a_pck2_probe_write(pm, out, &mut handled));
+        let st = sift_f2a_pck2_probe_write(pm, out, &mut handled);
         if !st.is_ok() || handled {
             return st;
         }
         let mut it = ptr::null_mut();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_spm_iter_open(pm, &mut it)
-        ));
+        sift_rs_f2a_spm_iter_open(pm, &mut it)?;
         let mcxt = sift_host_current_mcxt();
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_pck2_write_iter(out, it, mcxt, SIFT_SCOPE_POOL_INLINE),
-        );
+        let st = sift_rs_f2a_pck2_write_iter(out, it, mcxt, SIFT_SCOPE_POOL_INLINE);
         let mut eb_c = SiftErrBuf::default();
         let _ = crate::status_of(&mut eb_c, sift_f2a_pair_iter_close(it));
         st
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_pck2_find_block(
     s: *const SiftScopeSectionC,

@@ -399,11 +399,8 @@ fn emit_spilled(
     arg: *mut sift_abi::PgCustomScanState,
     nkeys_out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::try_status!(crate::status_of(
-            err,
-            pg_merge_sort_perform(m.pg_ctx.cast())
-        ));
+    unsafe {
+        pg_merge_sort_perform(m.pg_ctx.cast())?;
         let nmeas = usize::from(m.shape.nmeas);
         let lbytes = nmeas * size_of::<SiftScopeLeafAggC>();
         let mut cur_key: Datum = 0;
@@ -417,19 +414,16 @@ fn emit_spilled(
             let mut pay_ptr = ptr::null();
             let mut pay_len: usize = 0;
             let mut got = false;
-            let st = crate::status_of(
-                err,
-                pg_merge_sort_next(
-                    m.pg_ctx.cast(),
-                    m.has_key,
-                    &mut k,
-                    &mut mo,
-                    &mut pay_ptr,
-                    &mut pay_len,
-                    &mut got,
-                ),
+            let st = pg_merge_sort_next(
+                m.pg_ctx.cast(),
+                m.has_key,
+                &mut k,
+                &mut mo,
+                &mut pay_ptr,
+                &mut pay_len,
+                &mut got,
             );
-            if st != SiftStatus::Ok {
+            if st.is_err() {
                 if have {
                     crate::f2::scope::exec::run::pg::scube_free(&mut cube);
                 }
@@ -446,8 +440,8 @@ fn emit_spilled(
                 size_of::<ScopeCubePayHdr>(),
             );
             let mut row_cube = SiftScopeCubeAccC::default();
-            let st = crate::status_of(err, pg_merge_scube_init(&mut row_cube, m.shape));
-            if st != SiftStatus::Ok {
+            let st = pg_merge_scube_init(&mut row_cube, m.shape);
+            if st.is_err() {
                 if have {
                     crate::f2::scope::exec::run::pg::scube_free(&mut cube);
                 }
@@ -466,11 +460,8 @@ fn emit_spilled(
                 let dlen = hdr.ndset[d] as usize;
                 let dbytes = dlen * size_of::<i64>();
                 if hdr.dset_overflow[d] {
-                    let st = crate::status_of(
-                        err,
-                        pg_merge_scube_dset_append(&mut row_cube, d as u32, ptr::null(), 1),
-                    );
-                    if st != SiftStatus::Ok {
+                    let st = pg_merge_scube_dset_append(&mut row_cube, d as u32, ptr::null(), 1);
+                    if st.is_err() {
                         crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                         if have {
                             crate::f2::scope::exec::run::pg::scube_free(&mut cube);
@@ -484,16 +475,13 @@ fn emit_spilled(
                         tmp.as_mut_ptr().cast::<u8>(),
                         dbytes,
                     );
-                    let st = crate::status_of(
-                        err,
-                        pg_merge_scube_dset_append(
-                            &mut row_cube,
-                            d as u32,
-                            tmp.as_ptr(),
-                            hdr.ndset[d],
-                        ),
+                    let st = pg_merge_scube_dset_append(
+                        &mut row_cube,
+                        d as u32,
+                        tmp.as_ptr(),
+                        hdr.ndset[d],
                     );
-                    if st != SiftStatus::Ok {
+                    if st.is_err() {
                         crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                         if have {
                             crate::f2::scope::exec::run::pg::scube_free(&mut cube);
@@ -508,11 +496,8 @@ fn emit_spilled(
                     true
                 } else {
                     let mut cmp = 0i32;
-                    let st = crate::status_of(
-                        err,
-                        pg_merge_cmp_key(m.pg_ctx.cast(), cur_key, k, &mut cmp),
-                    );
-                    if st != SiftStatus::Ok {
+                    let st = pg_merge_cmp_key(m.pg_ctx.cast(), cur_key, k, &mut cmp);
+                    if st.is_err() {
                         crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                         crate::f2::scope::exec::run::pg::scube_free(&mut cube);
                         return st;
@@ -524,47 +509,41 @@ fn emit_spilled(
             };
             if same {
                 cur_nkeys += hdr.nkeys;
-                let st = crate::status_of(err, pg_merge_scube_merge(&mut cube, &row_cube));
+                let st = pg_merge_scube_merge(&mut cube, &row_cube);
                 crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
-                if st != SiftStatus::Ok {
+                if st.is_err() {
                     crate::f2::scope::exec::run::pg::scube_free(&mut cube);
                     return st;
                 }
                 continue;
             }
             if have {
-                let st = crate::status_of(
-                    err,
-                    pg_merge_emit_cb(
-                        emit_fn.cast(),
-                        arg,
-                        cur_key,
-                        cur_month,
-                        &mut cube,
-                        nkeys_out,
-                        cur_nkeys,
-                    ),
+                let st = pg_merge_emit_cb(
+                    emit_fn.cast(),
+                    arg,
+                    cur_key,
+                    cur_month,
+                    &mut cube,
+                    nkeys_out,
+                    cur_nkeys,
                 );
                 pg_merge_reset_grp(m.pg_ctx.cast());
-                if st != SiftStatus::Ok {
+                if st.is_err() {
                     crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                     return st;
                 }
             }
             if m.has_key && !m.key_byval {
                 let mut dummy = 0usize;
-                let st = crate::status_of(
-                    err,
-                    pg_merge_copy_key(
-                        m.pg_ctx.cast(),
-                        true,
-                        k,
-                        m.key_len,
-                        &mut cur_key,
-                        &mut dummy,
-                    ),
+                let st = pg_merge_copy_key(
+                    m.pg_ctx.cast(),
+                    true,
+                    k,
+                    m.key_len,
+                    &mut cur_key,
+                    &mut dummy,
                 );
-                if st != SiftStatus::Ok {
+                if st.is_err() {
                     crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                     return st;
                 }
@@ -577,22 +556,19 @@ fn emit_spilled(
             have = true;
         }
         if have {
-            let st = crate::status_of(
-                err,
-                pg_merge_emit_cb(
-                    emit_fn.cast(),
-                    arg,
-                    cur_key,
-                    cur_month,
-                    &mut cube,
-                    nkeys_out,
-                    cur_nkeys,
-                ),
+            let st = pg_merge_emit_cb(
+                emit_fn.cast(),
+                arg,
+                cur_key,
+                cur_month,
+                &mut cube,
+                nkeys_out,
+                cur_nkeys,
             );
-            crate::try_status!(st);
+            st?;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 fn build_row_cube(
     shape: SiftScopeShapeC,

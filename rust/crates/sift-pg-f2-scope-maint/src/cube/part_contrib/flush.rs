@@ -513,7 +513,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let super::fold::SbldPcontribInfo {
             track,
             shape,
@@ -529,10 +529,10 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
         let kr = &mut *k;
         let has_excl = !kr.excl.is_null() && { (*kr.excl).all.row_count > 0 };
         if !track || kr.open_part_id == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if kr.l2_all.row_count == 0 && !has_excl {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if !(*pcw).inited {
             let plim = if sift_f2a_temp_file_limit() == 0 {
@@ -540,10 +540,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
             } else {
                 l1pool_limit.min(u64::from(SIFT_SCOPE_SPILL_BLK))
             };
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_pcw_init_budget(pcw, run_cx, plim, pool_budget)
-            ));
+            sift_rs_f2a_pcw_init_budget(pcw, run_cx, plim, pool_budget)?;
         }
         sift_smonth_sort(&kr.l2_months);
         if has_excl {
@@ -556,39 +553,30 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
         } else {
             (ptr::null(), ptr::null())
         };
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_pcontrib_encode(
-                &kr.l2_all,
-                &kr.l2_months,
-                ptr::null(),
-                ex_all,
-                ex_mo,
-                ptr::null(),
-                ptr::from_mut(&mut buf).cast::<c_void>(),
-            ),
+        let st = sift_rs_f2a_pcontrib_encode(
+            &kr.l2_all,
+            &kr.l2_months,
+            ptr::null(),
+            ex_all,
+            ex_mo,
+            ptr::null(),
+            ptr::from_mut(&mut buf).cast::<c_void>(),
         );
         if !st.is_ok() {
             pfree(buf.data);
             return st;
         }
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_pcw_add_bytes(pcw, kr.ord, kr.open_part_id, buf.data, buf.len as u32),
-        );
+        let st = sift_rs_f2a_pcw_add_bytes(pcw, kr.ord, kr.open_part_id, buf.data, buf.len as u32);
         pfree(buf.data);
-        crate::try_status!(st);
+        st?;
         sift_scube_free(&mut kr.l2_all);
-        crate::try_status!(crate::status_of(
-            err,
-            scube_init_inner(&mut kr.l2_all, shape)
-        ));
+        scube_init_inner(&mut kr.l2_all, shape)?;
         sift_smonth_free(&mut kr.l2_months);
         sift_smonth_init(&mut kr.l2_months);
         if !kr.excl.is_null() {
             let ex = &mut *kr.excl;
             sift_scube_free(&mut ex.all);
-            crate::try_status!(crate::status_of(err, scube_init_inner(&mut ex.all, shape)));
+            scube_init_inner(&mut ex.all, shape)?;
             sift_smonth_free(&mut ex.months);
             sift_smonth_init(&mut ex.months);
             if ex.days.n == 0 && kr.spill_file < 0 {
@@ -600,6 +588,6 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
             }
         }
         kr.pcontrib_flushed = true;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

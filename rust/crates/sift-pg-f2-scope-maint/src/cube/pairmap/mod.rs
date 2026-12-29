@@ -212,18 +212,16 @@ pub(crate) unsafe fn spm_member_at_res(
     pos: u32,
     out: &mut SiftScopeMemberSpanC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        if !pm.probe.is_null() {
-            return unsafe { crate::status_of(err, sift_f2a_probe_member_at(pm.probe, pos, out)) };
-        }
-        let sp = csr_view(pm).member_at(pos);
-        *out = SiftScopeMemberSpanC {
-            id: sp.id,
-            first: sp.first,
-            end: sp.end,
-        };
-        SiftStatus::Ok
-    })
+    if !pm.probe.is_null() {
+        return unsafe { sift_f2a_probe_member_at(pm.probe, pos, out) };
+    }
+    let sp = csr_view(pm).member_at(pos);
+    *out = SiftScopeMemberSpanC {
+        id: sp.id,
+        first: sp.first,
+        end: sp.end,
+    };
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_spm_member_at(
     pm: &SiftScopePairMapC,
@@ -292,20 +290,20 @@ pub(crate) unsafe fn spm_key_of_res(
     ord: u32,
     out: &mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if !pm.base.is_null() {
             if ord < pm.base_nkeys {
-                return crate::status_of(err, spm_key_of_res(&*pm.base, ord, out));
+                return spm_key_of_res(&*pm.base, ord, out);
             }
             *out = *pm.extra_keys.add((ord - pm.base_nkeys) as usize);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if !pm.scope_keys.is_null() {
             *out = *pm.scope_keys.add(ord as usize);
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        crate::status_of(err, sift_f2a_probe_key_at(pm.probe, ord, out))
-    })
+        sift_f2a_probe_key_at(pm.probe, ord, out)
+    }
 }
 pub unsafe fn sift_rs_f2a_spm_key_of(
     pm: *const SiftScopePairMapC,
@@ -429,35 +427,33 @@ pub unsafe fn sift_rs_f2a_spm_patched(
     }
 }
 pub unsafe fn sift_rs_f2a_spm_free(pm: *mut SiftScopePairMapC) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        if pm.is_null() {
-            return SiftStatus::Ok;
-        }
-        unsafe {
-            let pmr = &mut *pm;
-            if !pmr.probe.is_null() {
-                let mut st = SiftStatus::Ok;
-                if pmr.scope_keys.is_null() {
-                    st = crate::status_of(err, sift_f2a_probe_close(pmr.probe));
-                } else {
-                    pfree(pmr.scope_keys);
-                }
-                pfree(pm);
-                return st;
-            }
-            pfree(pmr.member_ids);
-            pfree(pmr.offsets);
-            pfree(pmr.key_ordinals);
-            if !pmr.base.is_null() {
-                pfree(pmr.tomb_members);
-                pfree(pmr.extra_keys);
+    if pm.is_null() {
+        return Ok(());
+    }
+    unsafe {
+        let pmr = &mut *pm;
+        if !pmr.probe.is_null() {
+            let mut st: Result<(), sift_host::SiftError> = Ok(());
+            if pmr.scope_keys.is_null() {
+                st = sift_f2a_probe_close(pmr.probe);
             } else {
                 pfree(pmr.scope_keys);
             }
             pfree(pm);
+            return st;
         }
-        SiftStatus::Ok
-    })
+        pfree(pmr.member_ids);
+        pfree(pmr.offsets);
+        pfree(pmr.key_ordinals);
+        if !pmr.base.is_null() {
+            pfree(pmr.tomb_members);
+            pfree(pmr.extra_keys);
+        } else {
+            pfree(pmr.scope_keys);
+        }
+        pfree(pm);
+    }
+    Ok(())
 }
 pub(crate) unsafe fn spm_owners_res(
     pm: *const SiftScopePairMapC,

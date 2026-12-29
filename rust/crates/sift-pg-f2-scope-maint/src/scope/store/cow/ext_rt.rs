@@ -122,7 +122,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_publish_borrowed_run(
     started: u64,
     wr: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let old = &*old_ptr;
         let cr = old.chunk_reader.cast::<CScopeChunkReader>();
         let cd_vec = if !cr.is_null() && ab {
@@ -134,31 +134,28 @@ pub(crate) unsafe fn sift_f2b_hook_cow_publish_borrowed_run(
             sift_scpool_close(&mut (*out.cast::<CScopeObjectOutput>()).pool);
             *sref = CSiftManifestScopeRef::default();
             *wr = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let cd_ptr = cd_vec.as_ref().map_or(ptr::null(), Vec::as_ptr);
-        let st = crate::status_of(
-            err,
-            sift_rs_f2b_write_object(
-                st_ptr.cast(),
-                ord,
-                out.cast(),
-                0,
-                old.hdr.nkeys,
-                fl,
-                old.chunk_reader.cast(),
-                cd_ptr,
-                false,
-                sm.cast(),
-                started,
-                sref,
-            ),
+        let st = sift_rs_f2b_write_object(
+            st_ptr.cast(),
+            ord,
+            out.cast(),
+            0,
+            old.hdr.nkeys,
+            fl,
+            old.chunk_reader.cast(),
+            cd_ptr,
+            false,
+            sm.cast(),
+            started,
+            sref,
         );
-        if st == SiftStatus::Ok {
+        if st.is_ok() {
             *wr = true;
         }
         st
-    })
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_cow_root_read_run(
     rel: *mut HostRel,
@@ -203,36 +200,40 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
     len: u64,
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let r = &mut *r_ptr;
         let sl = ((off & !SIFT_SCOPE_EXTENT_BIT) >> 32) as u32;
         let (lc, part_gen) = (off as u32, (*r.part).hdr.part_gen);
         if sl >= r.nextents {
-            return crate::status_of(
-                err,
-                sift_pg_seg_corrupt(r.rel, part_gen, c"Scope extent read out of range.".as_ptr()),
+            return sift_pg_seg_corrupt(
+                r.rel,
+                part_gen,
+                c"Scope extent read out of range.".as_ptr(),
             );
         }
         let ext = *r.extents.add(sl as usize);
         if ext.len == 0 || u64::from(lc) > ext.len || len > ext.len - u64::from(lc) {
-            return crate::status_of(
-                err,
-                sift_pg_seg_corrupt(r.rel, part_gen, c"Scope extent read out of range.".as_ptr()),
+            return sift_pg_seg_corrupt(
+                r.rel,
+                part_gen,
+                c"Scope extent read out of range.".as_ptr(),
             );
         }
         let rd = &mut r.extent_readers[(sl as usize) % r.extent_readers.len()];
         if rd.part.is_null() || rd.slot != sl {
             if rd.cx.is_null() {
-                crate::try_status!(sift_pg_mcxt_create(
-                    r.cx,
-                    c"sift scope extent reader".as_ptr(),
-                    false,
-                    &mut rd.cx,
-                    err,
-                ));
+                crate::call_host_ptr(|err| {
+                    sift_pg_mcxt_create(
+                        r.cx,
+                        c"sift scope extent reader".as_ptr(),
+                        false,
+                        &mut rd.cx,
+                        err,
+                    )
+                })?;
             } else {
                 rd.part = ptr::null_mut();
-                crate::try_status!(sift_host_pg_mcxt_reset(rd.cx, err));
+                crate::call_host_ptr(|err| sift_host_pg_mcxt_reset(rd.cx, err))?;
             }
             let old = sift_pg_mcxt_switch(rd.cx);
             let ex_c = CScopeChunkExtent {
@@ -241,21 +242,15 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
                 header_blk: ext.header_blk,
                 extent_count: ext.extent_count,
             };
-            let st = crate::status_of(
-                err,
-                sift_rs_f2b_scope_extent_open(r.rel, &ex_c, &mut rd.part),
-            );
+            let st = sift_rs_f2b_scope_extent_open(r.rel, &ex_c, &mut rd.part);
             let _ = sift_pg_mcxt_switch(old);
-            sift_pg_base::try_status!(st);
+            st?;
             rd.slot = sl;
         }
         (*rd.part).read_uncached = r.verify;
         let sec = sift_pg_part_section(rd.part, SEC_SCOPE_CHUNK);
-        crate::status_of(
-            err,
-            sift_pg_part_read_sec_bytes(r.rel, rd.part, sec, u64::from(lc), len, dst),
-        )
-    })
+        sift_pg_part_read_sec_bytes(r.rel, rd.part, sec, u64::from(lc), len, dst)
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
     rel: *mut HostRel,

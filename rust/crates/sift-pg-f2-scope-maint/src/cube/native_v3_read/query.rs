@@ -285,7 +285,7 @@ pub unsafe fn sift_rs_f2a_v3_contrib_span(
     lo: &mut u32,
     hi: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         *lo = 0;
         *hi = 0;
         let info = query_v3_info(m);
@@ -293,31 +293,24 @@ pub unsafe fn sift_rs_f2a_v3_contrib_span(
         if info.is_v3 {
             *blob_sec = info.part_cubes;
             let mut rhdr = ScopeKeyPartRouteHdrC::default();
-            let ok = sift_pg_base::try_status!(value, v3_route_read_hdr_inner(m, &mut rhdr, err));
+            let ok = crate::call_host_val(|err| v3_route_read_hdr_inner(m, &mut rhdr, err))?;
             if ok {
                 *dir_off = rhdr.entries_off;
-                return crate::status_of(
-                    err,
-                    v3_route_key_range_inner(m, &rhdr, ord, &mut *lo, &mut *hi),
-                );
+                return v3_route_key_range_inner(m, &rhdr, ord, &mut *lo, &mut *hi);
             }
         } else {
             *blob_sec = info.part_contrib;
             let mut hdr = SiftScopePartContribHdrC::default();
-            let ok = sift_pg_base::try_status!(
-                value,
+            let ok = crate::call_host_val(|err| {
                 pcontrib_read_hdr_inner(info.part_contrib, &mut hdr, err)
-            );
+            })?;
             if ok {
                 *dir_off = hdr.dir_off;
-                return crate::status_of(
-                    err,
-                    pcontrib_key_range_inner(info.part_contrib, &hdr, ord, &mut *lo, &mut *hi),
-                );
+                return pcontrib_key_range_inner(info.part_contrib, &hdr, ord, &mut *lo, &mut *hi);
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) use self::sift_rs_f2a_v3_contrib_span as v3_contrib_span_inner;
 pub unsafe fn sift_rs_f2a_v3_contrib_entry_at(

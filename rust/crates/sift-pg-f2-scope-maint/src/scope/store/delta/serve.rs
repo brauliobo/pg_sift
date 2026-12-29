@@ -174,40 +174,30 @@ pub(crate) fn key_cube_impl(
         *exact_out = true;
         let mut have = false;
         if nchanged == 0 {
-            sift_pg_base::guard::call_host(|__err| {
-                crate::status_of(
-                    __err,
-                    sift_f2b_hook_delta_key_cube_unchanged(
-                        sc.cast(),
-                        root_buf.as_ptr().cast(),
-                        has_root,
-                        key,
-                        &qq,
-                        out,
-                        exact_out,
-                        &mut have,
-                    ),
-                )
-            })?;
+            sift_f2b_hook_delta_key_cube_unchanged(
+                sc.cast(),
+                root_buf.as_ptr().cast(),
+                has_root,
+                key,
+                &qq,
+                out,
+                exact_out,
+                &mut have,
+            )?;
             return Ok(have);
         }
-        sift_pg_base::guard::call_host(|__err| {
-            crate::status_of(
-                __err,
-                sift_f2b_hook_delta_key_cube_changed(
-                    sc.cast(),
-                    root_buf.as_ptr().cast(),
-                    has_root,
-                    key,
-                    &qq,
-                    changed,
-                    nchanged,
-                    out.cast(),
-                    exact_out,
-                    &mut have,
-                ),
-            )
-        })?;
+        sift_f2b_hook_delta_key_cube_changed(
+            sc.cast(),
+            root_buf.as_ptr().cast(),
+            has_root,
+            key,
+            &qq,
+            changed,
+            nchanged,
+            out.cast(),
+            exact_out,
+            &mut have,
+        )?;
         Ok(have)
     }
 }

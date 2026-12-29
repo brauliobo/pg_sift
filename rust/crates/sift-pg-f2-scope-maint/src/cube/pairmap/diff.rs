@@ -100,16 +100,14 @@ pub unsafe fn sift_rs_f2a_spm_find(
     hi: &mut u64,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut it = crate::f2::cube::empty_owners();
-        unsafe {
-            crate::try_status!(crate::status_of(err, spm_owners_res(pm, member, &mut it)));
-            *lo = it.pos;
-            *hi = it.end;
-            *found_out = it.pos != it.end;
-        }
-        SiftStatus::Ok
-    })
+    let mut it = crate::f2::cube::empty_owners();
+    unsafe {
+        spm_owners_res(pm, member, &mut it)?;
+        *lo = it.pos;
+        *hi = it.end;
+        *found_out = it.pos != it.end;
+    }
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_spm_owns_key(
     pm: *const SiftScopePairMapC,
@@ -163,34 +161,26 @@ pub unsafe fn sift_rs_f2a_spm_range_hits(
     hi: i64,
     hit_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        unsafe {
-            let pmr = &*pm;
-            if pmr.probe.is_null() {
-                *hit_out = csr_view(pmr).range_hits(lo, hi);
-                return SiftStatus::Ok;
-            }
-            if probe_meta(pmr.probe).has_range_hits {
-                return crate::status_of(
-                    err,
-                    sift_f2a_probe_range_hits(pmr.probe, lo, hi, hit_out),
-                );
-            }
-            let mut at = 0u32;
-            crate::try_status!(crate::status_of(
-                err,
-                spm_member_lower_bound_res(pmr, lo, &mut at)
-            ));
-            if at < pmr.nmembers {
-                let mut sp = SiftScopeMemberSpanC::default();
-                crate::try_status!(crate::status_of(err, spm_member_at_res(pmr, at, &mut sp)));
-                *hit_out = sp.id <= hi;
-            } else {
-                *hit_out = false;
-            }
+    unsafe {
+        let pmr = &*pm;
+        if pmr.probe.is_null() {
+            *hit_out = csr_view(pmr).range_hits(lo, hi);
+            return Ok(());
         }
-        SiftStatus::Ok
-    })
+        if probe_meta(pmr.probe).has_range_hits {
+            return sift_f2a_probe_range_hits(pmr.probe, lo, hi, hit_out);
+        }
+        let mut at = 0u32;
+        spm_member_lower_bound_res(pmr, lo, &mut at)?;
+        if at < pmr.nmembers {
+            let mut sp = SiftScopeMemberSpanC::default();
+            spm_member_at_res(pmr, at, &mut sp)?;
+            *hit_out = sp.id <= hi;
+        } else {
+            *hit_out = false;
+        }
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_spm_first_multi(pm: *const SiftScopePairMapC, member: &mut i64) -> bool {
     unsafe {
@@ -287,8 +277,8 @@ pub unsafe fn sift_rs_f2a_spm_diff(
     dirty_out: &mut *mut SiftScopeDirtyC,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let pairs = sift_pg_base::try_status!(value, diff_ffi_pairmaps(a, &*b, err));
+    unsafe {
+        let pairs = crate::call_host_val(|err| diff_ffi_pairmaps(a, &*b, err))?;
         let groups = group_pairs_by_key(&pairs);
         {
             let members = palloc(pairs.len().max(1) * size_of::<i64>(), false).cast::<i64>();
@@ -312,6 +302,6 @@ pub unsafe fn sift_rs_f2a_spm_diff(
             *dirty_out = dirty;
             *n_out = groups.len() as u32;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

@@ -521,14 +521,11 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let (mr, nr) = (&*m, &*n);
         let mut l1b = 0u64;
         if (nr.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scope_l1_base(m, n, &mut l1b)
-            ));
+            sift_rs_f2a_scope_l1_base(m, n, &mut l1b)?;
         }
         let base = if (nr.flags & SIFT_L1_REL_OFF) != 0 {
             l1b
@@ -541,17 +538,14 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
             0
         };
         if month == SIFT_SCOPE_NO_MONTH {
-            return crate::status_of(
-                err,
-                sift_rs_f2a_scube_read_ext(
-                    m,
-                    ptr::from_ref(&mr.l1),
-                    base + u64::from(nr.all_cube_off),
-                    nr.all_cube_len,
-                    legacy_need(distinct, dim_bins),
-                    out,
-                    ok_out,
-                ),
+            return sift_rs_f2a_scube_read_ext(
+                m,
+                ptr::from_ref(&mr.l1),
+                base + u64::from(nr.all_cube_off),
+                nr.all_cube_len,
+                legacy_need(distinct, dim_bins),
+                out,
+                ok_out,
             );
         }
         if (nr.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0 {
@@ -559,43 +553,34 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
                 || !bytes_fit(&mr.l1, base + u64::from(nr.day_off), u64::from(nr.day_len))
             {
                 *ok_out = false;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
             sift_sday_init(&raw mut days);
             let (mut owned, mut dbytes) = (ptr::null_mut(), ptr::null());
-            let st = crate::status_of(
-                err,
-                sift_f2a_bytes_view(
-                    ptr::from_ref(&mr.l1),
-                    base + u64::from(nr.day_off),
-                    u64::from(nr.day_len),
-                    &mut owned,
-                    &mut dbytes,
-                ),
+            let st = sift_f2a_bytes_view(
+                ptr::from_ref(&mr.l1),
+                base + u64::from(nr.day_off),
+                u64::from(nr.day_len),
+                &mut owned,
+                &mut dbytes,
             );
             if !st.is_ok() {
                 sift_sday_free(&mut days);
                 return st;
             }
             let mut ok = false;
-            let st = crate::status_of(
-                err,
-                sift_rs_f2a_l1_days_read(dbytes, nr.day_len, &mut days, &mut ok),
-            );
+            let st = sift_rs_f2a_l1_days_read(dbytes, nr.day_len, &mut days, &mut ok);
             pfree(owned);
             if !st.is_ok() || !ok {
                 sift_sday_free(&mut days);
-                crate::try_status!(st);
+                st?;
                 *ok_out = false;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
             sift_smonth_init(&raw mut months);
-            let st = crate::status_of(
-                err,
-                sift_rs_f2a_smonth_from_days(&mut months, days.shape, &days),
-            );
+            let st = sift_rs_f2a_smonth_from_days(&mut months, days.shape, &days);
             sift_sday_free(&mut days);
             if !st.is_ok() {
                 sift_smonth_free(&mut months);
@@ -613,21 +598,18 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
             }
             sift_smonth_free(&mut months);
             *ok_out = found;
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        crate::status_of(
-            err,
-            read_month_cube_from(
-                m,
-                &mr.l1,
-                base + u64::from(nr.month_dir_off),
-                u32::from(nr.nmonths),
-                cbase,
-                month,
-                legacy_need(distinct, dim_bins),
-                out,
-                ok_out,
-            ),
+        read_month_cube_from(
+            m,
+            &mr.l1,
+            base + u64::from(nr.month_dir_off),
+            u32::from(nr.nmonths),
+            cbase,
+            month,
+            legacy_need(distinct, dim_bins),
+            out,
+            ok_out,
         )
-    })
+    }
 }

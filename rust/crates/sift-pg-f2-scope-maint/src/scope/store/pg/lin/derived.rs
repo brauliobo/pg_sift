@@ -72,12 +72,10 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<LinVisitCtx>();
         let mut ix = ptr::null_mut();
-        sift_pg_base::pg::frame::pg_rs_call(c.base.cast(), |eb| {
-            crate::status_of(
-                eb,
-                crate::scope::store::pg::part_manifest::sift_pg_w4_try_index_open(c.oid, &mut ix),
-            )
-        });
+        crate::pg_try_rs(
+            c.base.cast(),
+            crate::scope::store::pg::part_manifest::sift_pg_w4_try_index_open(c.oid, &mut ix),
+        );
         if ix.is_null() {
             return;
         }
@@ -85,12 +83,10 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
             crate::scope::store::pg::phase_stats::sift_pg_w6b_index_close_share(ix);
             return;
         }
-        sift_pg_base::pg::frame::pg_rs_call(ix, |eb| {
-            crate::status_of(
-                eb,
-                crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(ix),
-            )
-        });
+        crate::pg_try_rs(
+            ix,
+            crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(ix),
+        );
         let mut eb = SiftErrBuf::default();
         let st = host_try_copy(&mut eb, || {
             let stg = CScopeStorageFull {
@@ -392,10 +388,10 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
     delta_only_out: &mut bool,
     bloom_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *delta_only_out = false;
         *bloom_out = 0;
-        host_try_copy(err, || {
+        crate::scope::store::pg::pg_try_copy(|| {
             let d_only = crate::scope::store::cur_rt::sift_f2s_delta_only(
                 base,
                 index,
@@ -427,7 +423,7 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
                 );
             }
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
     base: *mut sift_abi::HostRel,

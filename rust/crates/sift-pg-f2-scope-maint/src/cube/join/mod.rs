@@ -308,14 +308,13 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
     ref_fn: *const c_void,
     ref_arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (mr, rr) = (&*m, &*root);
         if mr.topk_packed {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope join: the rings of the summary were not unpacked",
-            );
+            ));
         }
         let l2_base = if (rr.flags & SIFT_L2_REL_OFF) != 0 {
             0
@@ -329,23 +328,16 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
             u64::from(l2_base) + u64::from(rr.all_cube_len)
         };
         if l2_end < u64::from(l2_base) || l2_end - u64::from(l2_base) > u64::from(u32::MAX) {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope join: level-2 block length overflows",
-            );
-        }
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_emit_stream_key_begin(&mut *st)
-        ));
-        for i in 0..rr.l1_count {
-            crate::try_status!(sift_host_check_interrupts(err));
-            let mut nd = SiftScopeL1NodeC::default();
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd)
             ));
+        }
+        sift_rs_f2a_emit_stream_key_begin(&mut *st)?;
+        for i in 0..rr.l1_count {
+            sift_pg_base::pg::check_interrupts()?;
+            let mut nd = SiftScopeL1NodeC::default();
+            sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd)?;
             let old_base = if (nd.flags & SIFT_L1_REL_OFF) != 0 {
                 0
             } else {
@@ -353,17 +345,13 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
             };
             let bend = sift_block_end(&nd);
             if bend < u64::from(old_base) || bend - u64::from(old_base) > u64::from(u32::MAX) {
-                return set_err(
-                    err,
+                return Err(crate::err_of(
                     SiftStatus::ErrInvariant,
                     "scope join: level-1 block length overflows",
-                );
+                ));
             }
             let mut blk_off = 0u64;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scope_l1_base(m, &nd, &mut blk_off)
-            ));
+            sift_rs_f2a_scope_l1_base(m, &nd, &mut blk_off)?;
             let mut nr = SiftKeyNodeRecC {
                 node: nd,
                 block: ptr::null(),
@@ -376,14 +364,11 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
                 sec: ptr::null(),
             };
             if !ref_fn.is_null() && (nr.node.flags & SIFT_L1_HAS_IMPURE) != 0 {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_join_node_refs(&mut nr, ref_fn, ref_arg)
-                ));
+                sift_rs_f2a_join_node_refs(&mut nr, ref_fn, ref_arg)?;
             }
-            let res = crate::status_of(err, sift_rs_f2a_emit_stream_l1_node(st, &nr));
+            let res = sift_rs_f2a_emit_stream_l1_node(st, &nr);
             pfree(nr.block.cast_mut());
-            crate::try_status!(res);
+            res?;
         }
         let mut rec: SiftKeyRecC = FromZeros::new_zeroed();
         let rec = {
@@ -396,8 +381,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
             (*p).l2block_off = rr.all_cube_off;
             &mut rec
         };
-        crate::status_of(err, sift_rs_f2a_emit_stream_key_finish(st, rec))
-    })
+        sift_rs_f2a_emit_stream_key_finish(st, rec)
+    }
 }
 /* ---- Multi-source streaming key join ---- */
 #[derive(Copy, Clone)]
@@ -437,50 +422,39 @@ unsafe fn ensure_refs(
     ref_fn: *const c_void,
     ref_arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        if nl.refs_decoded {
-            return SiftStatus::Ok;
-        }
-        if ns.nd.ref_len > nl.blk_len {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "scope join: level-1 ref range outside block",
-            );
-        }
-        crate::try_status!(crate::status_of(
-            err,
-            decode_refs_buf(nl.blk, ns.nd.ref_len, u32::from(ns.nd.nrefs), &mut nl.refs)
+    if nl.refs_decoded {
+        return Ok(());
+    }
+    if ns.nd.ref_len > nl.blk_len {
+        return Err(crate::err_of(
+            SiftStatus::ErrInvariant,
+            "scope join: level-1 ref range outside block",
         ));
-        nl.nrefs = u32::from(ns.nd.nrefs);
-        for q in 0..(nl.nrefs as usize) {
-            let mut rf = nl.refs[q];
-            rf.global_granule_idx = unsafe {
-                sift_f2a_src_map_gidx(
-                    s.part_gidx_map.cast::<u32>(),
-                    s.npart_gidx_map,
-                    s.gidx_shift,
-                    rf.global_granule_idx,
-                )
-            };
-            if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
-                rf.slice_id += s.slice_base;
-            }
-            if !ref_fn.is_null() {
-                let mut mapped = rf;
-                crate::try_status!(unsafe {
-                    crate::status_of(
-                        err,
-                        sift_f2a_join_call_ref_fn(ref_fn, ref_arg, rf, &mut mapped),
-                    )
-                });
-                rf = mapped;
-            }
-            nl.refs[q] = rf;
+    }
+    decode_refs_buf(nl.blk, ns.nd.ref_len, u32::from(ns.nd.nrefs), &mut nl.refs)?;
+    nl.nrefs = u32::from(ns.nd.nrefs);
+    for q in 0..(nl.nrefs as usize) {
+        let mut rf = nl.refs[q];
+        rf.global_granule_idx = unsafe {
+            sift_f2a_src_map_gidx(
+                s.part_gidx_map.cast::<u32>(),
+                s.npart_gidx_map,
+                s.gidx_shift,
+                rf.global_granule_idx,
+            )
+        };
+        if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
+            rf.slice_id += s.slice_base;
         }
-        nl.refs_decoded = true;
-        SiftStatus::Ok
-    })
+        if !ref_fn.is_null() {
+            let mut mapped = rf;
+            unsafe { sift_f2a_join_call_ref_fn(ref_fn, ref_arg, rf, &mut mapped) }?;
+            rf = mapped;
+        }
+        nl.refs[q] = rf;
+    }
+    nl.refs_decoded = true;
+    Ok(())
 }
 unsafe fn load_node(
     nl: &mut NodeLoaded,

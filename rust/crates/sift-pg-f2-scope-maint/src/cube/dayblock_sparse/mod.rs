@@ -15,11 +15,11 @@ use crate::f2::cube::dayblock::{
 use crate::f2::cube::extrema::{
     i128_from_a8, i128_to_a8, leaf_add_f, mm_andnot, mm_any, mm_low_bits, mm_or, mm_test,
 };
+use crate::f2::cube::palloc;
 use crate::f2::cube::wire::{
     WireCurC, lz4_decompress_exact, lz4_try_compress, put_mm, put_u8, put_var, require_lz4,
     scope_inner_lz4, si_append, wire_unzig, wire_zig,
 };
-use crate::f2::cube::{palloc, set_err};
 use core::ffi::c_char;
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -172,22 +172,21 @@ pub(crate) fn sparse_write_day_vec(
     idx: u32,
     vf: u8,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (mut toff, mut an) = (0u64, true);
         if !day_is_singleton(dt, idx, Some(&mut toff), Some(&mut an)) {
             if (vf & SP_ALL_SINGLETON) != 0 {
-                return set_err(
-                    err,
+                return Err(crate::err_of(
                     SiftStatus::ErrInvariant,
                     "dayblock sparse: non-singleton in all-singleton block",
-                );
+                ));
             }
             put_u8(out, 1);
             let mut cb = Vec::new();
-            crate::try_status!(crate::status_of(err, sday_write_cube_vec(dt, idx, &mut cb)));
+            sday_write_cube_vec(dt, idx, &mut cb)?;
             put_var(out, cb.len() as u64);
             out.extend_from_slice(&cb);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if (vf & SP_ALL_SINGLETON) == 0 {
             put_u8(out, 0);
@@ -235,8 +234,8 @@ pub(crate) fn sparse_write_day_vec(
                 put_u8(out, bi);
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) fn sparse_read_header_inner(
     c: &mut WireCurC,

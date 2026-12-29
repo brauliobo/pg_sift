@@ -105,43 +105,41 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
     ms: *const c_void,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|_err| {
-        *ok_out = true;
-        let cfg = c;
-        let n = p_list_len(ms.cast_mut().cast());
-        for i in 0..n {
-            let b = p_list_nth(ms.cast_mut().cast(), i);
-            let p0 = p_list_nth(b.cast(), 0) as usize as *mut c_void;
-            let sl = unsafe { reads::sift_f2s_pg_int_val(p0.cast()) as i32 };
-            if sl < base_meas
-                || sl >= cfg.shape.nmeas as i32
-                || cfg.map_meas.is_null()
-                || (sl - base_meas) >= i32::from(unsafe { (*cfg.map_meas).n })
-            {
-                *ok_out = false;
-                break;
-            }
-            let m = unsafe { &(*cfg.map_meas).entry[(sl - base_meas) as usize] };
-            let p1 = p_list_nth(b.cast(), 1) as usize as *mut c_void;
-            let p2 = p_list_nth(b.cast(), 2) as usize as *mut c_void;
-            let val_leaf_1 = unsafe { reads::sift_f2s_pg_int_val(p1.cast()) as i32 };
-            let mut q2_p1 = ptr::null_mut();
-            let key_str = unsafe {
-                reads::sift_f2s_pg_str_val(p2.cast(), &raw mut q2_p1) as usize as *const c_char
-            };
-            if m.key[0] == 0
-                || i32::from(m.val_leaf) + 1 != val_leaf_1
-                || unsafe {
-                    CStr::from_ptr(m.key.as_ptr().cast()).to_bytes()
-                        != CStr::from_ptr(key_str).to_bytes()
-                }
-            {
-                *ok_out = false;
-                break;
-            }
+    *ok_out = true;
+    let cfg = c;
+    let n = p_list_len(ms.cast_mut().cast());
+    for i in 0..n {
+        let b = p_list_nth(ms.cast_mut().cast(), i);
+        let p0 = p_list_nth(b.cast(), 0) as usize as *mut c_void;
+        let sl = unsafe { reads::sift_f2s_pg_int_val(p0.cast()) as i32 };
+        if sl < base_meas
+            || sl >= cfg.shape.nmeas as i32
+            || cfg.map_meas.is_null()
+            || (sl - base_meas) >= i32::from(unsafe { (*cfg.map_meas).n })
+        {
+            *ok_out = false;
+            break;
         }
-        SiftStatus::Ok
-    })
+        let m = unsafe { &(*cfg.map_meas).entry[(sl - base_meas) as usize] };
+        let p1 = p_list_nth(b.cast(), 1) as usize as *mut c_void;
+        let p2 = p_list_nth(b.cast(), 2) as usize as *mut c_void;
+        let val_leaf_1 = unsafe { reads::sift_f2s_pg_int_val(p1.cast()) as i32 };
+        let mut q2_p1 = ptr::null_mut();
+        let key_str = unsafe {
+            reads::sift_f2s_pg_str_val(p2.cast(), &raw mut q2_p1) as usize as *const c_char
+        };
+        if m.key[0] == 0
+            || i32::from(m.val_leaf) + 1 != val_leaf_1
+            || unsafe {
+                CStr::from_ptr(m.key.as_ptr().cast()).to_bytes()
+                    != CStr::from_ptr(key_str).to_bytes()
+            }
+        {
+            *ok_out = false;
+            break;
+        }
+    }
+    Ok(())
 }
 /* ---- Predicate Executor Orchestration ---- */
 unsafe fn pred_lf(
@@ -394,26 +392,22 @@ pub(crate) unsafe fn sift_pg_pred_want(
     s_in: *mut CScopeSlot,
     want: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let p = p_in;
-        let s = s_in;
-        let pr = unsafe { &*(*p).predicate.cast::<ScopePredicate>() };
-        let cols = unsafe { (*(*(*p).store.cast::<CF2Store>()).schema).cols };
-        let n = p_list_len(pr.atts.cast());
-        for idx in 0..n {
-            let att = crate::host::p_list_nth_int(pr.atts.cast(), idx);
-            let lf = unsafe { *pr.leaves.add(att as usize) };
-            let ln = unsafe { sift_pg_col_value_lanes(cols.add(lf as usize)) };
-            for k in 0..ln {
-                let mut ph = -1i32;
-                crate::try_status!(unsafe {
-                    crate::status_of(err, pred_lf(p, s, lf + k, &mut ph))
-                });
-                unsafe { *want.add(ph as usize) = true };
-            }
+    let p = p_in;
+    let s = s_in;
+    let pr = unsafe { &*(*p).predicate.cast::<ScopePredicate>() };
+    let cols = unsafe { (*(*(*p).store.cast::<CF2Store>()).schema).cols };
+    let n = p_list_len(pr.atts.cast());
+    for idx in 0..n {
+        let att = crate::host::p_list_nth_int(pr.atts.cast(), idx);
+        let lf = unsafe { *pr.leaves.add(att as usize) };
+        let ln = unsafe { sift_pg_col_value_lanes(cols.add(lf as usize)) };
+        for k in 0..ln {
+            let mut ph = -1i32;
+            unsafe { pred_lf(p, s, lf + k, &mut ph) }?;
+            unsafe { *want.add(ph as usize) = true };
         }
-        SiftStatus::Ok
-    })
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_pg_pred_slab(
     p_in: *mut CScopeParts,
@@ -421,25 +415,27 @@ pub(crate) unsafe fn sift_pg_pred_slab(
     row: i32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let p = p_in;
         let pr_ptr = (*p).predicate.cast::<ScopePredicate>();
         if pr_ptr.is_null() {
             *ok_out = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let pr = &*pr_ptr;
         if pr.null_leaf >= 0 {
             let mut cv: CColView = FromZeros::new_zeroed();
             let nl_lf = pr.null_leaf;
-            crate::try_status!(host_try_copy(err, || {
-                let v = crate::host::sift_f2_rowbuf_view(rb.cast(), nl_lf);
-                ptr::copy_nonoverlapping(
-                    (&raw const v).cast::<u8>(),
-                    (&raw mut cv).cast::<u8>(),
-                    size_of::<CColView>(),
-                );
-            }));
+            crate::call_host_ptr(|err| {
+                host_try_copy(err, || {
+                    let v = crate::host::sift_f2_rowbuf_view(rb.cast(), nl_lf);
+                    ptr::copy_nonoverlapping(
+                        (&raw const v).cast::<u8>(),
+                        (&raw mut cv).cast::<u8>(),
+                        size_of::<CColView>(),
+                    );
+                })
+            })?;
             let nl = *cv.isnull.add(row as usize);
             let tg = if cv.tag.is_null() {
                 0
@@ -447,30 +443,27 @@ pub(crate) unsafe fn sift_pg_pred_slab(
                 *cv.tag.add(row as usize)
             };
             let mut ok = false;
-            let st2 = crate::status_of(err, pred_null_match(&*(p), nl, tg, &mut ok));
-            if st2 == SiftStatus::Ok {
+            let st2 = pred_null_match(&*(p), nl, tg, &mut ok);
+            if st2.is_ok() {
                 *ok_out = ok;
             }
             return st2;
         }
         let mut mt = false;
-        let st = crate::status_of(
-            err,
-            pred_match(
-                p,
-                ptr::null(),
-                ptr::null_mut(),
-                ptr::null(),
-                rb,
-                row,
-                &mut mt,
-            ),
+        let st = pred_match(
+            p,
+            ptr::null(),
+            ptr::null_mut(),
+            ptr::null(),
+            rb,
+            row,
+            &mut mt,
         );
-        if st == SiftStatus::Ok {
+        if st.is_ok() {
             *ok_out = mt;
         }
         st
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_pred_filter(
     p_in: *mut CScopeParts,

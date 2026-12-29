@@ -43,48 +43,44 @@ pub unsafe extern "C" fn sift_f2s_read_members(
         };
         if !ix.is_null() {
             let mut vis = 0u64;
-            pg_rs_call(index, |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w5b_probe_keys(
-                        rel.cast(),
-                        ix,
-                        member,
-                        key,
-                        r.map,
-                        km,
-                        snap,
-                        r.keys,
-                        r.nkeys,
-                        pairs,
-                        ptr::null(),
-                        0,
-                        false,
-                        r.mem.as_mut_ptr().cast(),
-                        false,
-                        &mut vis,
-                    ),
-                )
-            });
+            crate::pg_try_rs(
+                index,
+                sift_pg_w5b_probe_keys(
+                    rel.cast(),
+                    ix,
+                    member,
+                    key,
+                    r.map,
+                    km,
+                    snap,
+                    r.keys,
+                    r.nkeys,
+                    pairs,
+                    ptr::null(),
+                    0,
+                    false,
+                    r.mem.as_mut_ptr().cast(),
+                    false,
+                    &mut vis,
+                ),
+            );
             sift_pg_w4_index_close_nolock(ix.cast());
         } else {
-            pg_rs_call(index, |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w5b_scan_pairs(
-                        btree,
-                        rel.cast(),
-                        member,
-                        r.map,
-                        key,
-                        km,
-                        snap,
-                        pairs,
-                        r_ptr,
-                        &mut pairs,
-                    ),
-                )
-            });
+            crate::pg_try_rs(
+                index,
+                sift_pg_w5b_scan_pairs(
+                    btree,
+                    rel.cast(),
+                    member,
+                    r.map,
+                    key,
+                    km,
+                    snap,
+                    pairs,
+                    r_ptr,
+                    &mut pairs,
+                ),
+            );
         }
         sift_pg_w4_table_close_nolock(rel.cast());
         if !spec_r.joined.is_null()

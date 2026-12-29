@@ -56,124 +56,100 @@ pub(crate) unsafe fn member_mask_probe_rust(
     n: u32,
     keep: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let p = p_ptr;
-        let (sc, store) = unsafe { (&*p.sc.cast::<CScopeCfgFull>(), &*p.store.cast::<CF2Store>()) };
-        let def = unsafe { (*store.schema).cols.add(sc.member_leaf as usize) }.cast();
-        let mem = sc.mem;
-        let cx = sift_host_current_mcxt().cast::<u8>();
-        let mut batch = ptr::null_mut();
-        crate::try_status!(unsafe {
-            sift_pg_mcxt_create(
-                cx.cast(),
-                c"sift scope filter batch".as_ptr(),
-                false,
-                &mut batch,
-                err,
-            )
-        });
-        let rs = crate::status_of(err, sift_rs_f2b_mem_hold(mem.cast()));
-        if rs != SiftStatus::Ok {
-            let mut eb2 = SiftErrBuf::default();
-            let _ = unsafe { sift_host_pg_mcxt_delete(batch, &mut eb2) };
-            return rs;
-        }
-        let mut status = SiftStatus::Ok;
-        let mut at = 0usize;
-        let total = n as usize;
-        while at < total && status == SiftStatus::Ok {
-            let chunk = (total - at).min(SIFT_SCOPE_MEMBERS_BATCH);
-            let _ = unsafe { sift_pg_mcxt_switch(batch) };
-            let mut values = [CColVal {
-                v: 0,
-                len: 0,
-                ..FromZeros::new_zeroed()
-            }; SIFT_SCOPE_MEMBERS_BATCH];
-            for i in 0..chunk {
-                let mut ptr_s = ptr::null();
-                let mut slen = 0u32;
-                status = unsafe {
-                    crate::status_of(
-                        err,
-                        sift_rs_f2b_mem_bytes(
-                            mem.cast(),
-                            *members.add(at + i),
-                            &mut slen,
-                            &mut ptr_s,
-                        ),
-                    )
-                };
-                if status != SiftStatus::Ok {
-                    break;
-                }
-                values[i].v = ptr_s as usize as u64;
-                values[i].len = slen;
+    let p = p_ptr;
+    let (sc, store) = unsafe { (&*p.sc.cast::<CScopeCfgFull>(), &*p.store.cast::<CF2Store>()) };
+    let def = unsafe { (*store.schema).cols.add(sc.member_leaf as usize) }.cast();
+    let mem = sc.mem;
+    let cx = sift_host_current_mcxt().cast::<u8>();
+    let mut batch = ptr::null_mut();
+    crate::call_host_ptr(|err| unsafe {
+        sift_pg_mcxt_create(
+            cx.cast(),
+            c"sift scope filter batch".as_ptr(),
+            false,
+            &mut batch,
+            err,
+        )
+    })?;
+    let rs = sift_rs_f2b_mem_hold(mem.cast());
+    if rs.is_err() {
+        let mut eb2 = SiftErrBuf::default();
+        let _ = unsafe { sift_host_pg_mcxt_delete(batch, &mut eb2) };
+        return rs;
+    }
+    let mut status: Result<(), sift_host::SiftError> = Ok(());
+    let mut at = 0usize;
+    let total = n as usize;
+    while at < total && status.is_ok() {
+        let chunk = (total - at).min(SIFT_SCOPE_MEMBERS_BATCH);
+        let _ = unsafe { sift_pg_mcxt_switch(batch) };
+        let mut values = [CColVal {
+            v: 0,
+            len: 0,
+            ..FromZeros::new_zeroed()
+        }; SIFT_SCOPE_MEMBERS_BATCH];
+        for i in 0..chunk {
+            let mut ptr_s = ptr::null();
+            let mut slen = 0u32;
+            status = unsafe {
+                sift_rs_f2b_mem_bytes(mem.cast(), *members.add(at + i), &mut slen, &mut ptr_s)
+            };
+            if status.is_err() {
+                break;
             }
-            if status == SiftStatus::Ok {
-                let (mut sk, mut q, mut skip_all) = (ptr::null_mut(), ptr::null_mut(), false);
-                status = unsafe {
-                    crate::status_of(
-                        err,
-                        sift_pg_mc_skip_open(
-                            p.rel,
-                            part,
-                            def,
-                            true,
-                            leaf,
-                            values.as_ptr(),
-                            chunk as u32,
-                            batch,
-                            &mut sk,
-                            &mut q,
-                            &mut skip_all,
-                        ),
-                    )
-                };
-                if status == SiftStatus::Ok && !skip_all {
-                    for g in 0..ng {
-                        if unsafe { *keep.add(g as usize) } {
-                            continue;
+            values[i].v = ptr_s as usize as u64;
+            values[i].len = slen;
+        }
+        if status.is_ok() {
+            let (mut sk, mut q, mut skip_all) = (ptr::null_mut(), ptr::null_mut(), false);
+            status = unsafe {
+                sift_pg_mc_skip_open(
+                    p.rel,
+                    part,
+                    def,
+                    true,
+                    leaf,
+                    values.as_ptr(),
+                    chunk as u32,
+                    batch,
+                    &mut sk,
+                    &mut q,
+                    &mut skip_all,
+                )
+            };
+            if status.is_ok() && !skip_all {
+                for g in 0..ng {
+                    if unsafe { *keep.add(g as usize) } {
+                        continue;
+                    }
+                    if q.is_null() {
+                        unsafe { *keep.add(g as usize) = true };
+                    } else {
+                        let mut pruned = false;
+                        status = unsafe {
+                            sift_pg_mc_skip_probe(p.rel, part, sk, q, local + g, &mut pruned)
+                        };
+                        if status.is_err() {
+                            break;
                         }
-                        if q.is_null() {
+                        if !pruned {
                             unsafe { *keep.add(g as usize) = true };
-                        } else {
-                            let mut pruned = false;
-                            status = unsafe {
-                                crate::status_of(
-                                    err,
-                                    sift_pg_mc_skip_probe(
-                                        p.rel,
-                                        part,
-                                        sk,
-                                        q,
-                                        local + g,
-                                        &mut pruned,
-                                    ),
-                                )
-                            };
-                            if status != SiftStatus::Ok {
-                                break;
-                            }
-                            if !pruned {
-                                unsafe { *keep.add(g as usize) = true };
-                            }
                         }
                     }
                 }
             }
-            let _ = unsafe { sift_pg_mcxt_switch(cx.cast()) };
-            let mut eb_r = SiftErrBuf::default();
-            let _ = unsafe {
-                crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(batch, &mut eb_r)
-            };
-            at += chunk;
         }
-        let mut eb_rel = SiftErrBuf::default();
-        let _ = crate::status_of(&mut eb_rel, sift_rs_f2b_mem_release(mem.cast()));
-        let mut eb_del = SiftErrBuf::default();
-        let _ = unsafe { sift_host_pg_mcxt_delete(batch, &mut eb_del) };
-        status
-    })
+        let _ = unsafe { sift_pg_mcxt_switch(cx.cast()) };
+        let mut eb_r = SiftErrBuf::default();
+        let _ =
+            unsafe { crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(batch, &mut eb_r) };
+        at += chunk;
+    }
+    let mut eb_rel = SiftErrBuf::default();
+    let _ = crate::status_of(&mut eb_rel, sift_rs_f2b_mem_release(mem.cast()));
+    let mut eb_del = SiftErrBuf::default();
+    let _ = unsafe { sift_host_pg_mcxt_delete(batch, &mut eb_del) };
+    status
 }
 pub(crate) unsafe fn members_cubes_scan_rust(
     p_ptr: *mut CScopeParts,
@@ -283,43 +259,39 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                     let mut used_spans = false;
                     if s.map.is_null() {
                         used_spans = true;
-                        pg_rs_call(p.rel, |eb| {
-                            crate::status_of(
-                                eb,
-                                sift_pg_mc_gran_spans(
-                                    p.rel,
-                                    part,
-                                    f_buf.as_ptr().cast(),
-                                    keys_buf.as_ptr().cast(),
-                                    plan_buf.as_ptr().cast(),
-                                    sp_buf.as_mut_ptr().cast(),
-                                    &mut items,
-                                    &mut ns,
-                                ),
-                            )
-                        });
+                        crate::pg_try_rs(
+                            p.rel,
+                            sift_pg_mc_gran_spans(
+                                p.rel,
+                                part,
+                                f_buf.as_ptr().cast(),
+                                keys_buf.as_ptr().cast(),
+                                plan_buf.as_ptr().cast(),
+                                sp_buf.as_mut_ptr().cast(),
+                                &mut items,
+                                &mut ns,
+                            ),
+                        );
                     }
                     if ns > 0 {
                         let (mut sk, mut q, mut skip_all) =
                             (ptr::null_mut(), ptr::null_mut(), false);
-                        pg_rs_call(p.rel, |eb| {
-                            crate::status_of(
-                                eb,
-                                sift_pg_mc_skip_open(
-                                    p.rel,
-                                    part,
-                                    def,
-                                    !mem.is_null(),
-                                    lf,
-                                    vals.as_ptr(),
-                                    n,
-                                    out_cx.cast(),
-                                    &mut sk,
-                                    &mut q,
-                                    &mut skip_all,
-                                ),
-                            )
-                        });
+                        crate::pg_try_rs(
+                            p.rel,
+                            sift_pg_mc_skip_open(
+                                p.rel,
+                                part,
+                                def,
+                                !mem.is_null(),
+                                lf,
+                                vals.as_ptr(),
+                                n,
+                                out_cx.cast(),
+                                &mut sk,
+                                &mut q,
+                                &mut skip_all,
+                            ),
+                        );
                         if !skip_all {
                             let gdir = if mem.is_null() {
                                 sift_f2s_slot_gdir(p_ptr, s_ptr)
@@ -348,40 +320,36 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                             sift_f2s_slot_zone(p_ptr, s_ptr, sc.member_leaf, g);
                                         let nrows = (*gdir.add(g as usize)).nrows;
                                         let mut is_none = false;
-                                        pg_rs_call(p.rel, |eb| {
-                                            crate::status_of(
-                                                eb,
-                                                sift_pg_mc_zone_verdict(
-                                                    def,
-                                                    lf,
-                                                    vals.as_ptr(),
-                                                    n,
-                                                    &mz,
-                                                    nrows,
-                                                    out_cx.cast(),
-                                                    &mut is_none,
-                                                ),
-                                            )
-                                        });
+                                        crate::pg_try_rs(
+                                            p.rel,
+                                            sift_pg_mc_zone_verdict(
+                                                def,
+                                                lf,
+                                                vals.as_ptr(),
+                                                n,
+                                                &mz,
+                                                nrows,
+                                                out_cx.cast(),
+                                                &mut is_none,
+                                            ),
+                                        );
                                         if is_none {
                                             continue;
                                         }
                                     }
                                     if !q.is_null() {
                                         let mut pruned = false;
-                                        pg_rs_call(p.rel, |eb| {
-                                            crate::status_of(
-                                                eb,
-                                                sift_pg_mc_skip_probe(
-                                                    p.rel,
-                                                    part,
-                                                    sk,
-                                                    q,
-                                                    g,
-                                                    &mut pruned,
-                                                ),
-                                            )
-                                        });
+                                        crate::pg_try_rs(
+                                            p.rel,
+                                            sift_pg_mc_skip_probe(
+                                                p.rel,
+                                                part,
+                                                sk,
+                                                q,
+                                                g,
+                                                &mut pruned,
+                                            ),
+                                        );
                                         if pruned {
                                             continue;
                                         }
@@ -494,22 +462,20 @@ pub(crate) unsafe extern "C" fn sift_f2s_members_cubes(
             let mut has_ws = false;
             {
                 let rel = (*p_ptr).rel;
-                pg_rs_call(rel, |eb| {
-                    crate::status_of(
-                        eb,
-                        super::maps_rt::members_cubes_try_em_or_route(
-                            arg,
-                            members.add(first),
-                            chunk as u32,
-                            span,
-                            out.add(first),
-                            has.add(first),
-                            &mut handled,
-                            &mut ws_buf,
-                            &mut has_ws,
-                        ),
-                    )
-                });
+                crate::pg_try_rs(
+                    rel,
+                    super::maps_rt::members_cubes_try_em_or_route(
+                        arg,
+                        members.add(first),
+                        chunk as u32,
+                        span,
+                        out.add(first),
+                        has.add(first),
+                        &mut handled,
+                        &mut ws_buf,
+                        &mut has_ws,
+                    ),
+                );
             }
             if !handled {
                 let ws_ptr = if has_ws { ws_buf.as_ptr() } else { ptr::null() };

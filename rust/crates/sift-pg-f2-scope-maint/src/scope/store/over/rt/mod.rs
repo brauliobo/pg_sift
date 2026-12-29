@@ -632,12 +632,10 @@ pub(crate) unsafe fn sift_f2s_prime_slots(
             n += 1;
         }
         if n > 1 {
-            pg_rs_call(p.rel, |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w5a_tier_host_prime(p.rel, parts.as_ptr(), n as i32),
-                )
-            });
+            crate::pg_try_rs(
+                p.rel,
+                sift_pg_w5a_tier_host_prime(p.rel, parts.as_ptr(), n as i32),
+            );
         }
     }
 }

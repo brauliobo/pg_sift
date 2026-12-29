@@ -88,7 +88,7 @@ unsafe fn fold_member_cube(
     excl: bool,
     thin: *mut SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mfr = &mut *mf;
         let gc = SiftScopeGranCubeC {
             all: if excl { &mfr.excl_all } else { &mfr.all },
@@ -117,13 +117,10 @@ unsafe fn fold_member_cube(
             map: ptr::null(),
         };
         if !thin.is_null() {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scube_merge(thin, &mfr.all, ptr::null())
-            ));
+            sift_rs_f2a_scube_merge(thin, &mfr.all, ptr::null())?;
         }
-        crate::status_of(err, sift_rs_f2a_sbld_fold_gran_cube(b, k, &gc, excl))
-    })
+        sift_rs_f2a_sbld_fold_gran_cube(b, k, &gc, excl)
+    }
 }
 unsafe fn cut_apply_excl_run(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -139,45 +136,33 @@ unsafe fn cut_apply_excl_run(
     pgen: u32,
     dual: bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let keep_dual = dual && (sp.flags & SIFT_SMETA_NULL_FILTERED) == 0;
         if !folds.is_null() {
             let uid = usize::from(rn.uid);
             if *seen.add(uid) != pgen {
                 *seen.add(uid) = pgen;
                 let mf = folds.add(uid);
-                crate::try_status!(crate::status_of(
-                    err,
-                    fold_member_cube(b, k, mf, true, ptr::null_mut())
-                ));
+                fold_member_cube(b, k, mf, true, ptr::null_mut())?;
                 if keep_dual {
                     let coded = !(*k).members_unknown;
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_rs_f2a_sbld_member_note(k, (*mf).member, coded)
-                    ));
+                    sift_rs_f2a_sbld_member_note(k, (*mf).member, coded)?;
                 }
             }
             if keep_dual {
                 offer_run_topk(v, sp, &mut *(k), &*rows, gidx, rn, true);
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_sbld_cut_excl_rows(b, k, rows, map, u32::from(rn.start), u32::from(rn.len))
-        ));
+        sift_rs_f2a_sbld_cut_excl_rows(b, k, rows, map, u32::from(rn.start), u32::from(rn.len))?;
         if keep_dual {
             let mem = *(*rows).member.add(usize::from(rn.start));
             let coded = !(*k).members_unknown;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_sbld_member_note(k, mem, coded)
-            ));
+            sift_rs_f2a_sbld_member_note(k, mem, coded)?;
             offer_run_topk(v, sp, &mut *(k), &*rows, gidx, rn, true);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(super) unsafe fn granule_cut(
     b: *mut crate::cube::abi::RustScopeBuild,

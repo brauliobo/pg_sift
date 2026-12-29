@@ -86,28 +86,24 @@ unsafe fn wire_days_merge_range(
     hi_day: i32,
     meas_mask: SiftMeasMaskC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let n = c.get_var();
-        for _ in 0..n {
-            if c.bad {
+    let n = c.get_var();
+    for _ in 0..n {
+        if c.bad {
+            break;
+        }
+        let day = wire_unzig(c.get_var()) as i32;
+        if day < lo_day || day > hi_day {
+            let clen = c.get_var();
+            if c.bad || clen > c.avail() as u64 {
+                c.bad = true;
                 break;
             }
-            let day = wire_unzig(c.get_var()) as i32;
-            if day < lo_day || day > hi_day {
-                let clen = c.get_var();
-                if c.bad || clen > c.avail() as u64 {
-                    c.bad = true;
-                    break;
-                }
-                c.p = unsafe { c.p.add(clen as usize) };
-            } else {
-                crate::try_status!(unsafe {
-                    crate::status_of(err, wire_day_merge_mask(c, dst, day, meas_mask))
-                });
-            }
+            c.p = unsafe { c.p.add(clen as usize) };
+        } else {
+            unsafe { wire_day_merge_mask(c, dst, day, meas_mask) }?;
         }
-        SiftStatus::Ok
-    })
+    }
+    Ok(())
 }
 unsafe fn day_walk_inner(
     bytes: *const c_char,
@@ -328,18 +324,16 @@ unsafe fn write_dense_days_vec(
     raw: &mut Vec<u8>,
     cb: &mut Vec<u8>,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        put_var(raw, u64::from(dr.n));
-        for i in 0..dr.n {
-            cb.clear();
-            crate::try_status!(crate::status_of(err, sday_write_cube_vec(dr, i, cb)));
-            let did = unsafe { (*dr.e.add(i as usize)).day_id };
-            put_var(raw, wire_zig(i64::from(did)));
-            put_var(raw, cb.len() as u64);
-            raw.extend_from_slice(cb);
-        }
-        SiftStatus::Ok
-    })
+    put_var(raw, u64::from(dr.n));
+    for i in 0..dr.n {
+        cb.clear();
+        sday_write_cube_vec(dr, i, cb)?;
+        let did = unsafe { (*dr.e.add(i as usize)).day_id };
+        put_var(raw, wire_zig(i64::from(did)));
+        put_var(raw, cb.len() as u64);
+        raw.extend_from_slice(cb);
+    }
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_l1_days_read_range(
     bytes: *const c_char,
@@ -457,9 +451,7 @@ pub unsafe fn sift_rs_f2a_l1_days_read(
     dst: *mut SiftScopeDayTableC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_rs_f2a_l1_days_read_range(bytes, len, i32::MIN, i32::MAX, mm_all(), dst, ok_out)
-    }
+    unsafe { sift_rs_f2a_l1_days_read_range(bytes, len, i32::MIN, i32::MAX, mm_all(), dst, ok_out) }
 }
 pub unsafe fn sift_rs_f2a_l1_excl_write(
     all: *const SiftScopeCubeAccC,
@@ -767,7 +759,7 @@ pub unsafe fn sift_rs_f2a_scube_merge_leaves(
     dst: *mut SiftScopeCubeAccC,
     src_in: *const SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut wide = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
         let mut tmp = SiftScopeCubeAccC::default();
         let src = sift_scube_align_leaves(dst, src_in, &raw mut tmp, wide.as_mut_ptr());
@@ -777,13 +769,12 @@ pub unsafe fn sift_rs_f2a_scube_merge_leaves(
             || !mm_eq(s.float_meas, sr.shape.float_meas)
             || !mm_eq(s.bin_meas, sr.shape.bin_meas)
         {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope cube leaf merge: measure shapes differ",
-            );
+            ));
         }
         crate::f2::cube::cube::ops::scube_fold_leaves_and_time(dst, src);
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

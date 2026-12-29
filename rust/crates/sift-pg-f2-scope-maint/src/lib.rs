@@ -50,10 +50,34 @@ pub fn check_status(status: sift_abi::SiftStatus) -> Result<(), sift_abi::SiftSt
 }
 #[cfg(feature = "host-pg")]
 #[inline]
+pub unsafe fn pg_try_rs(rel: *mut sift_abi::HostRel, res: Result<(), sift_host::SiftError>) {
+    if let Err(e) = res {
+        unsafe {
+            sift_pg_base::pg::frame::pg_rs_call(rel, |eb| crate::guard::write_error(eb, &e));
+        }
+    }
+}
+#[cfg(feature = "host-pg")]
+#[inline]
 pub fn call_host_ptr(
     f: impl FnOnce(*mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
 ) -> Result<(), sift_host::SiftError> {
     guard::call_host(|eb| f(eb))
+}
+#[cfg(feature = "host-pg")]
+#[inline]
+pub fn call_host_val<T>(
+    f: impl FnOnce(*mut sift_abi::SiftErrBuf) -> Result<T, sift_abi::SiftStatus>,
+) -> Result<T, sift_host::SiftError> {
+    let mut out = core::mem::MaybeUninit::uninit();
+    guard::call_host(|eb| match f(eb) {
+        Ok(v) => {
+            out.write(v);
+            sift_abi::SiftStatus::Ok
+        }
+        Err(st) => st,
+    })?;
+    Ok(unsafe { out.assume_init() })
 }
 #[cfg(feature = "host-pg")]
 #[inline]

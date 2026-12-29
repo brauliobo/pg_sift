@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     SIFT_PAIR_CKPT_V2_BLOCK, SIFT_PAIR_CKPT_V2_MAGIC, SIFT_PAIR_CKPT_V2_VER,
     SIFT_PCK2_BLK_HAS_MULT, SIFT_PCK2_BLK_SINGLETON, SIFT_PCK2_EXACT, SIFT_PCK2_MULT,
@@ -101,21 +100,18 @@ unsafe fn cow_decode_block(
     raw_buf: &mut Vec<u8>,
     out: &mut CowBlockBuf,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut blk = SiftPairBlockV2C::default();
-        crate::try_status!(crate::status_of(err, pck2_read_block(s, h, bidx, &mut blk)));
+        pck2_read_block(s, h, bidx, &mut blk)?;
         let dlen = blk.data_len as usize;
         raw_buf.resize(dlen, 0);
         if dlen > 0 {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_bytes_read(
-                    s,
-                    h.data_off + blk.data_off,
-                    dlen as u64,
-                    raw_buf.as_mut_ptr().cast()
-                )
-            ));
+            sift_f2a_bytes_read(
+                s,
+                h.data_off + blk.data_off,
+                dlen as u64,
+                raw_buf.as_mut_ptr().cast(),
+            )?;
         }
         let mut cur = WireCurC::from_raw(raw_buf.as_ptr().cast::<core::ffi::c_char>(), dlen);
         let mut cur_mem = blk.first_member;
@@ -151,14 +147,13 @@ unsafe fn cow_decode_block(
             out.run_off[i + 1] = out.keys.len() as u32;
         }
         if cur.bad || cur.rem() != 0 {
-            return crate::f2::cube::set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "invalid pair checkpoint block",
-            );
+            ));
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 impl CowOverlayState {
     unsafe fn ensure_cached_blk(&mut self, bidx: u64, err: &mut SiftErrBuf) -> SiftStatus {
@@ -376,26 +371,23 @@ unsafe fn cow_stage_emit_member(
     new_members: &mut u64,
     new_pairs: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let nr = keys.len() as u32;
         if nr == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK
             || (st.nmembers > 0 && st.nruns + nr > COW_STAGE_RUNS)
         {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_pck2_stage_flush(
-                    st,
-                    pool,
-                    ptr::null_mut(),
-                    blocks,
-                    nblocks,
-                    bcap,
-                    any_mult
-                )
-            ));
+            sift_rs_f2a_pck2_stage_flush(
+                st,
+                pool,
+                ptr::null_mut(),
+                blocks,
+                nblocks,
+                bcap,
+                any_mult,
+            )?;
         }
         let start = st.nruns;
         if st.nruns + nr > st.rcap {
@@ -421,21 +413,18 @@ unsafe fn cow_stage_emit_member(
         }
         *new_members += 1;
         if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || st.nruns >= COW_STAGE_RUNS {
-            return crate::status_of(
-                err,
-                sift_rs_f2a_pck2_stage_flush(
-                    st,
-                    pool,
-                    ptr::null_mut(),
-                    blocks,
-                    nblocks,
-                    bcap,
-                    any_mult,
-                ),
+            return sift_rs_f2a_pck2_stage_flush(
+                st,
+                pool,
+                ptr::null_mut(),
+                blocks,
+                nblocks,
+                bcap,
+                any_mult,
             );
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn cow_emit_edited_member(
     p: &CowOverlayState,

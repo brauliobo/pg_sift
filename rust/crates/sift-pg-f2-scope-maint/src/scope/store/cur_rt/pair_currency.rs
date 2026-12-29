@@ -247,12 +247,10 @@ pub(super) unsafe fn refresh_edits_read(
         if !ed.is_null() && (*changed).n == 0 && mg != 0 && !sift_pg_w5a_in_xact_xid() {
             let mut st = [0u8; 48];
             let mut tw = 0i32;
-            pg_rs_call(rel, |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w5b_scope_take(rel, ord, snap, st.as_mut_ptr(), &mut tw),
-                )
-            });
+            crate::pg_try_rs(
+                rel,
+                sift_pg_w5b_scope_take(rel, ord, snap, st.as_mut_ptr(), &mut tw),
+            );
             if tw == SIFT_CONN_OK {
                 let mut loc = CRelFileLocator::default();
                 sift_pg_rel_locator_copy(rel, &mut loc);
@@ -490,12 +488,10 @@ pub(crate) unsafe fn sift_f2s_range_resume_record(
         let mut st = [0u8; 48];
         let mut why = -1i32;
         let ok = part_gen != 0 && after_member < i64::MAX && {
-            pg_rs_call(owner.cast(), |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w5b_scope_take(owner.cast(), ord, snap, st.as_mut_ptr(), &mut why),
-                )
-            });
+            crate::pg_try_rs(
+                owner.cast(),
+                sift_pg_w5b_scope_take(owner.cast(), ord, snap, st.as_mut_ptr(), &mut why),
+            );
             why == SIFT_CONN_OK
         };
         let mut loc = CRelFileLocator::default();
@@ -532,23 +528,21 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
         let mut probe = CConnKeysFull::default();
         let mut why = 0i32;
         {
-            pg_rs_call(owner.cast(), |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w5b_scope_changed(
-                        owner.cast(),
-                        ord,
-                        st.as_ptr(),
-                        snap,
-                        1,
-                        ptr::null(),
-                        0,
-                        ptr::null_mut(),
-                        &mut probe,
-                        &mut why,
-                    ),
-                )
-            });
+            crate::pg_try_rs(
+                owner.cast(),
+                sift_pg_w5b_scope_changed(
+                    owner.cast(),
+                    ord,
+                    st.as_ptr(),
+                    snap,
+                    1,
+                    ptr::null(),
+                    0,
+                    ptr::null_mut(),
+                    &mut probe,
+                    &mut why,
+                ),
+            );
             let unchanged = why == SIFT_CONN_OK && probe.n == 0;
             sift_pg_w5b_conn_keys_free(&mut probe);
             if !unchanged {
@@ -573,9 +567,7 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
             return false;
         }
         let mut store_raw = ptr::null_mut();
-        pg_rs_call(rel, |eb| {
-            crate::status_of(eb, sift_pg_f2_store_open(rel, &mut store_raw))
-        });
+        crate::pg_try_rs(rel, sift_pg_f2_store_open(rel, &mut store_raw));
         let store = store_raw.cast::<CF2Store>();
         let mut ok = false;
         pg_rs_call(rel, |eb| {
@@ -629,12 +621,10 @@ pub(crate) unsafe fn sift_f2s_scope_tables_lock_nowait(
 ) -> bool {
     let mut locked = false;
     unsafe {
-        pg_rs_call(rel, |eb| {
-            crate::status_of(
-                eb,
-                sift_pg_w5b_scope_tables_lock_nowait(rel, ord, locks, &mut locked),
-            )
-        })
+        crate::pg_try_rs(
+            rel,
+            sift_pg_w5b_scope_tables_lock_nowait(rel, ord, locks, &mut locked),
+        )
     };
     locked
 }
@@ -645,12 +635,10 @@ pub(crate) unsafe fn sift_derived_lock_inputs(
 ) -> bool {
     let mut locked = false;
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::status_of(
-                eb,
-                sift_pg_w5b_derived_lock_inputs(heap, index, locks, &mut locked),
-            )
-        })
+        crate::pg_try_rs(
+            index,
+            sift_pg_w5b_derived_lock_inputs(heap, index, locks, &mut locked),
+        )
     };
     locked
 }

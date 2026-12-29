@@ -302,17 +302,14 @@ pub(crate) unsafe fn sift_f2b_hook_delta_added_cube_span(
     out: *mut c_void,
     has: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let sc = &*sc_ptr;
         if sc.entity.added_cube.is_null() {
             *has = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        crate::status_of(
-            err,
-            sift_pg_call_added_cube(sc.entity.added_cube, sc.entity.arg, k, sp, out, has),
-        )
-    })
+        sift_pg_call_added_cube(sc.entity.added_cube, sc.entity.arg, k, sp, out, has)
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_dv_gran_id(dv: *const CScopeDv, idx: i32) -> u32 {
     unsafe { (*(*dv).gran.add(idx as usize)).granule_id }
@@ -326,29 +323,25 @@ pub(crate) unsafe fn sift_f2b_hook_rowset_index_prep(
     mem: &mut *const i64,
     pm_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let a = unsafe { &*a_ptr };
-        *nr = a.nruns;
-        *rf = a.run_first;
-        *mem = a.member;
-        *pm_out = ptr::null_mut();
-        if a.nruns == 0 {
-            return SiftStatus::Ok;
-        }
-        let mut x = ptr::null_mut();
-        crate::try_status!(unsafe {
-            crate::status_of(err, sift_pg_over_pairs_get(p_ptr.cast(), &mut x))
-        });
-        let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
-        unsafe {
-            *pm_out = if !(*x).base.is_null() {
-                p.pm_object
-            } else {
-                x.cast()
-            };
-        }
-        SiftStatus::Ok
-    })
+    let a = unsafe { &*a_ptr };
+    *nr = a.nruns;
+    *rf = a.run_first;
+    *mem = a.member;
+    *pm_out = ptr::null_mut();
+    if a.nruns == 0 {
+        return Ok(());
+    }
+    let mut x = ptr::null_mut();
+    unsafe { sift_pg_over_pairs_get(p_ptr.cast(), &mut x) }?;
+    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    unsafe {
+        *pm_out = if !(*x).base.is_null() {
+            p.pm_object
+        } else {
+            x.cast()
+        };
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_f2b_hook_rowset_run_info(
     a_ptr: *const CScopeRowSet,
@@ -466,7 +459,7 @@ pub(crate) unsafe fn sift_f2b_hook_keys_mask_fill(
     sp: *const CSiftScopeSpan,
     out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let p = &mut *p_ptr;
         let k = &mut p.keys_mask[slot as usize];
         if !k.mask.want.is_null() {
@@ -480,13 +473,13 @@ pub(crate) unsafe fn sift_f2b_hook_keys_mask_fill(
         k.span = *sp;
         let pcx = sift_pg_mcxt_of(p_ptr);
         let old = sift_pg_mcxt_switch(pcx);
-        let st = crate::status_of(err, sift_pg_over_read_mask(p_ptr, sp, &mut k.mask));
+        let st = sift_pg_over_read_mask(p_ptr, sp, &mut k.mask);
         let _ = sift_pg_mcxt_switch(old);
-        if st == SiftStatus::Ok {
+        if st.is_ok() {
             *out = (&raw const k.mask).cast();
         }
         st
-    })
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_map_strings_get_or_init(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
@@ -495,21 +488,21 @@ pub(crate) unsafe fn sift_f2b_hook_map_strings_get_or_init(
     ent: &mut *const CSiftScopeMapMeasure,
     al: &mut *mut CMapDispatch,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let p = &mut *p_ptr;
         *ex = p.map_strings.cast();
         *al = ptr::null_mut();
         if !p.map_strings.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let ptr_md = sift_pg_base::try_status!(value, alloc_map_dispatch(p_ptr, err));
+        let ptr_md = crate::call_host_val(|err| alloc_map_dispatch(p_ptr, &mut *err))?;
         p.map_strings = ptr_md;
         let mm = &*(*p.sc).map_meas.cast::<MapMeasuresPrefix>();
         *n = i32::from(mm.n);
         *ent = &raw const mm.first_entry;
         *al = ptr_md.cast();
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_map_part_code_get(
     s_ptr: *const CScopeSlot,
@@ -635,21 +628,18 @@ pub(crate) unsafe fn sift_f2b_hook_scope_cells_run_group(
     nl: i32,
     cells: *mut CSiftF2ScopeCell,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let p_ptr = (*sc_ptr).entity.arg;
         let (mut slot, mut g) = (ptr::null_mut(), 0u32);
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_over_slot_of(p_ptr, (**ord).gidx, &mut slot, &mut g)
-        ));
-        crate::try_status!(sift_host_pg_mcxt_reset(cx, err));
+        sift_pg_over_slot_of(p_ptr, (**ord).gidx, &mut slot, &mut g)?;
+        crate::call_host_ptr(|err| sift_host_pg_mcxt_reset(cx, err))?;
         let old = sift_pg_mcxt_switch(cx);
-        let st = crate::guard::run_ffi(err, || {
+        let st = {
             sift_rs_f2b_granule_cells(p_ptr, slot, g, ord, cnt, rows, leaves, nl, cells, out_cx)
-        });
+        };
         let _ = sift_pg_mcxt_switch(old);
         st
-    })
+    }
 }
 pub(crate) use super::dv_rt::*;
 unsafe fn alloc_map_dispatch(

@@ -39,10 +39,10 @@ pub(super) unsafe fn coalesce_carried_runs(
         let ncols = (*spec).plan.ncols as usize;
         let base_dicts = host_alloc_bytes(ncols.max(1) * size_of::<*mut SiftDictEnc>(), true)
             .cast::<*mut SiftDictEnc>();
-        let inputs = host_alloc_bytes(n * size_of::<PreaggMergeInput>(), false)
-            .cast::<PreaggMergeInput>();
-        let mps = host_alloc_bytes(n * size_of::<CPreaggMergePart>(), false)
-            .cast::<CPreaggMergePart>();
+        let inputs =
+            host_alloc_bytes(n * size_of::<PreaggMergeInput>(), false).cast::<PreaggMergeInput>();
+        let mps =
+            host_alloc_bytes(n * size_of::<CPreaggMergePart>(), false).cast::<CPreaggMergePart>();
         let src_parts = host_alloc_bytes(
             n * size_of::<*const sift_pg_col::host::types::CSiftPart>(),
             false,
@@ -61,8 +61,8 @@ pub(super) unsafe fn coalesce_carried_runs(
             {
                 return false;
             }
-            let codes = host_alloc_bytes(ncols.max(1) * size_of::<*const u32>(), true)
-                .cast::<*const u32>();
+            let codes =
+                host_alloc_bytes(ncols.max(1) * size_of::<*const u32>(), true).cast::<*const u32>();
             *src_parts.add(i) = sp.cast();
             inputs.add(i).write(PreaggMergeInput {
                 part: sp,
@@ -111,8 +111,8 @@ pub(super) unsafe fn coalesce_carried_runs(
                     *(*inputs.add(i)).codes.add(ul) = cm;
                 }
             } else {
-                let part_codes = host_alloc_bytes(n * size_of::<*const u32>(), true)
-                    .cast::<*const u32>();
+                let part_codes =
+                    host_alloc_bytes(n * size_of::<*const u32>(), true).cast::<*const u32>();
                 if !sift_preagg_union_part_dicts(
                     index,
                     leaf,

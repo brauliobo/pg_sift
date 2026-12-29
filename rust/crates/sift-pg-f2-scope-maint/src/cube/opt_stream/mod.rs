@@ -362,11 +362,11 @@ pub unsafe fn sift_rs_f2a_opt_writers_close(
     wr: &mut SiftOptWritersC,
     unwind: bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let s1 = crate::status_of(err, writer_close_one(&mut wr.dset, unwind));
-        let s2 = crate::status_of(err, writer_close_one(&mut wr.group, unwind));
+    unsafe {
+        let s1 = writer_close_one(&mut wr.dset, unwind);
+        let s2 = writer_close_one(&mut wr.group, unwind);
         if !s1.is_ok() { s1 } else { s2 }
-    })
+    }
 }
 pub(crate) unsafe fn opt_stream_append_inner(
     w: &mut SiftOptStreamWriterC,

@@ -5,9 +5,9 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::cube::scope_month_of;
 use crate::f2::cube::dirty::{mm_set, mm_test, mm_zero};
+use crate::f2::cube::palloc;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::wire::{put_pod, put_var, si_append, wire_zig};
-use crate::f2::cube::{palloc, set_err};
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -21,7 +21,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
     nsel: u32,
     map: *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (mut sh, mut time_leaf) = (SiftScopeShapeC::default(), -1i16);
         sift_f2a_sbld_evict_l1_info(&*b, &mut sh, &mut time_leaf);
         let ht = time_leaf >= 0;
@@ -111,10 +111,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                 let t = *rr.time.add(ri);
                 put_pod(&mut tmp, &t);
                 if ht {
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_rs_f2a_mmap_add(&mut kr.mmap, scope_month_of(t), kr.narrivals)
-                    ));
+                    sift_rs_f2a_mmap_add(&mut kr.mmap, scope_month_of(t), kr.narrivals)?;
                 }
             }
             for d in 0..u32::from(sh.ndims) {
@@ -125,11 +122,10 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                         let mr = &*map;
                         if !mr.map[di].is_null() && v >= 0 {
                             if (v as u64) >= u64::from(mr.nmap[di]) {
-                                return set_err(
-                                    err,
+                                return Err(crate::err_of(
                                     SiftStatus::ErrInvariant,
                                     "scope cube: dictionary code outside its part dictionary",
-                                );
+                                ));
                             }
                             v = i64::from(*mr.map[di].add(v as usize));
                         }
@@ -150,7 +146,9 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             }
         }
         if !tmp.is_empty() {
-            crate::try_status!(si_append(ptr::from_mut(&mut kr.l1_rows).cast(), &tmp, err));
+            crate::call_host_ptr(|err| {
+                si_append(ptr::from_mut(&mut kr.l1_rows).cast(), &tmp, err)
+            })?;
         }
         let fold_at = if kr.nrefs + 1 < SIFT_SCOPE_L1_MIN {
             SIFT_L1_ROWBUF_FOLD_SMALL
@@ -158,8 +156,8 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             SIFT_L1_ROWBUF_FOLD
         };
         if (kr.l1_rows.len as usize) >= fold_at {
-            return crate::status_of(err, sift_f2a_sbld_l1_materialize(b, &mut *k));
+            return sift_f2a_sbld_l1_materialize(b, &mut *k);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

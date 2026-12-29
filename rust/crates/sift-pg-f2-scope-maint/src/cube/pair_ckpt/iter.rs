@@ -382,7 +382,7 @@ pub unsafe fn sift_rs_f2a_spm_iter_open(
     pm: *const SiftScopePairMapC,
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         sift_f2a_phase_visit_pck2(11);
         let st_box = Box::new(SpmIterState {
             pm,
@@ -391,25 +391,22 @@ pub unsafe fn sift_rs_f2a_spm_iter_open(
             pos: 0,
         });
         let raw = Box::into_raw(st_box).cast::<c_void>();
-        let st = crate::status_of(err, sift_f2a_pck2_make_spm_iter(raw, out));
+        let st = sift_f2a_pck2_make_spm_iter(raw, out);
         if !st.is_ok() {
             drop(Box::from_raw(raw.cast::<SpmIterState>()));
         }
         st
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_spm_iter_open_from(
     pm: *const SiftScopePairMapC,
     start_member: i64,
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         sift_f2a_phase_visit_pck2(11);
         let mut lb = 0u32;
-        crate::try_status!(crate::status_of(
-            err,
-            spm_member_lower_bound_res(&*pm, start_member, &mut lb)
-        ));
+        spm_member_lower_bound_res(&*pm, start_member, &mut lb)?;
         let st_box = Box::new(SpmIterState {
             pm,
             m_idx: lb,
@@ -417,12 +414,12 @@ pub unsafe fn sift_rs_f2a_spm_iter_open_from(
             pos: 0,
         });
         let raw = Box::into_raw(st_box).cast::<c_void>();
-        let st = crate::status_of(err, sift_f2a_pck2_make_spm_iter(raw, out));
+        let st = sift_f2a_pck2_make_spm_iter(raw, out);
         if !st.is_ok() {
             drop(Box::from_raw(raw.cast::<SpmIterState>()));
         }
         st
-    })
+    }
 }
 pub(super) struct RouteIterState {
     pub(super) v: SiftRouteViewC,

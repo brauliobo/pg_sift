@@ -5,7 +5,7 @@ use super::{
     SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePoolC, SiftScopeRollupDefC, SiftScopeSectionC,
     SiftScopeSortC, SiftScopeWriteC,
 };
-use crate::f2::cube::route_api::{rs_out, rs_void};
+use crate::f2::cube::route_api::rs_void;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -105,17 +105,12 @@ pub(crate) fn sift_f2a_meta_v3_set_root(meta: &mut SiftScopeMetaC, root_v3: &Sco
 }
 unsafe extern "C" fn merge_entries_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(|eb| {
-            crate::status_of(
-                eb,
-                crate::f2::cube::merge::sift_rs_f2a_merge_entries_read(
-                    arg.cast(),
-                    off,
-                    len,
-                    dst.cast(),
-                ),
-            )
-        });
+        rs_void(crate::f2::cube::merge::sift_rs_f2a_merge_entries_read(
+            arg.cast(),
+            off,
+            len,
+            dst.cast(),
+        ));
     }
 }
 unsafe extern "C" fn merge_sliced_tr(arg: *mut c_void, rf: SiftScopeGranRefC) -> SiftScopeGranRefC {
@@ -123,47 +118,32 @@ unsafe extern "C" fn merge_sliced_tr(arg: *mut c_void, rf: SiftScopeGranRefC) ->
 }
 unsafe extern "C" fn merge_sec_win_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(|eb| {
-            crate::status_of(
-                eb,
-                crate::f2::cube::merge::sift_rs_f2a_merge_sec_win_read(
-                    arg.cast(),
-                    off,
-                    len,
-                    dst.cast(),
-                ),
-            )
-        });
+        rs_void(crate::f2::cube::merge::sift_rs_f2a_merge_sec_win_read(
+            arg.cast(),
+            off,
+            len,
+            dst.cast(),
+        ));
     }
 }
 unsafe extern "C" fn merge_win_l1_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(|eb| {
-            crate::status_of(
-                eb,
-                crate::f2::cube::merge::sift_rs_f2a_merge_win_l1_read(
-                    arg.cast(),
-                    off,
-                    len,
-                    dst.cast(),
-                ),
-            )
-        });
+        rs_void(crate::f2::cube::merge::sift_rs_f2a_merge_win_l1_read(
+            arg.cast(),
+            off,
+            len,
+            dst.cast(),
+        ));
     }
 }
 unsafe extern "C" fn merge_win_excl_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(|eb| {
-            crate::status_of(
-                eb,
-                crate::f2::cube::merge::sift_rs_f2a_merge_win_excl_read(
-                    arg.cast(),
-                    off,
-                    len,
-                    dst.cast(),
-                ),
-            )
-        });
+        rs_void(crate::f2::cube::merge::sift_rs_f2a_merge_win_excl_read(
+            arg.cast(),
+            off,
+            len,
+            dst.cast(),
+        ));
     }
 }
 unsafe extern "C" fn par_stitch_shards_tr(
@@ -175,44 +155,33 @@ unsafe extern "C" fn par_stitch_shards_tr(
     arg: *mut c_void,
 ) {
     unsafe {
-        rs_void(|eb| {
-            crate::status_of(
-                eb,
-                crate::f2::cube::merge_par::finish::sift_rs_f2a_par_stitch_shards(
-                    job,
-                    sb,
-                    wide,
-                    st.cast(),
-                    rcx,
-                    arg.cast(),
-                ),
-            )
-        });
+        rs_void(
+            crate::f2::cube::merge_par::finish::sift_rs_f2a_par_stitch_shards(
+                job,
+                sb,
+                wide,
+                st.cast(),
+                rcx,
+                arg.cast(),
+            ),
+        );
     }
 }
 unsafe extern "C" fn par_stitch_members_tr(out: *mut SiftScopeWriteC, arg: *mut c_void) {
     unsafe {
-        rs_void(|eb| {
-            crate::status_of(
-                eb,
-                crate::f2::cube::merge_par::finish::sift_rs_f2a_par_stitch_members(out, arg.cast()),
-            )
-        });
+        rs_void(
+            crate::f2::cube::merge_par::finish::sift_rs_f2a_par_stitch_members(out, arg.cast()),
+        );
     }
 }
 unsafe extern "C" fn sec_cursor_read_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(|eb| {
-            crate::status_of(
-                eb,
-                crate::f2::cube::assemble::sift_rs_f2a_sec_cursor_read(
-                    arg.cast(),
-                    off,
-                    len,
-                    dst.cast(),
-                ),
-            )
-        });
+        rs_void(crate::f2::cube::assemble::sift_rs_f2a_sec_cursor_read(
+            arg.cast(),
+            off,
+            len,
+            dst.cast(),
+        ));
     }
 }
 unsafe extern "C" fn ranked_ref_tr(arg: *mut c_void, rf: SiftScopeGranRefC) -> SiftScopeGranRefC {
@@ -220,17 +189,14 @@ unsafe extern "C" fn ranked_ref_tr(arg: *mut c_void, rf: SiftScopeGranRefC) -> S
 }
 unsafe extern "C" fn topk_read_blocks_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(|eb| {
-            crate::status_of(
-                eb,
-                crate::f2::cube::ring_io::blocks::sift_rs_f2a_scope_topk_read_blocks(
-                    arg.cast(),
-                    off,
-                    len,
-                    dst.cast(),
-                ),
-            )
-        });
+        rs_void(
+            crate::f2::cube::ring_io::blocks::sift_rs_f2a_scope_topk_read_blocks(
+                arg.cast(),
+                off,
+                len,
+                dst.cast(),
+            ),
+        );
     }
 }
 #[inline]
@@ -453,7 +419,11 @@ unsafe fn iter_box_next(
     ) -> SiftStatus,
 ) -> bool {
     let b = arg;
-    unsafe { rs_out(false, |h, eb| f((*b).rs_state, out, h, eb)) }
+    let mut has = false;
+    unsafe {
+        sift_pg_base::pg::frame::global::call(|eb| f((*b).rs_state, out, &mut has, eb));
+    }
+    has
 }
 #[inline]
 unsafe fn iter_box_close(arg: *mut F2aIterBox, close: unsafe fn(*mut c_void)) {
@@ -520,10 +490,10 @@ unsafe fn iter_box_alloc(
     close_fn: unsafe extern "C" fn(*mut c_void),
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let p = crate::f2::cube::palloc(core::mem::size_of::<F2aIterBox>(), true);
         if p.is_null() {
-            return crate::f2::cube::set_err(err, SiftStatus::ErrOom, "palloc failed");
+            return Err(crate::err_of(SiftStatus::ErrOom, "palloc failed"));
         }
         let b = p.cast::<F2aIterBox>();
         {
@@ -533,8 +503,8 @@ unsafe fn iter_box_alloc(
             (*b).rs_state = state;
             *out = ptr::addr_of_mut!((*b).base);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_pck2_make_iter(

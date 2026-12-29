@@ -371,46 +371,39 @@ unsafe fn sub_cube_dsets_exact(
     part_id: u64,
     loss: &mut SiftScopeSubLossC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        if loss.dsets == 0 {
-            return SiftStatus::Ok;
+    if loss.dsets == 0 {
+        return Ok(());
+    }
+    for d in 0..u32::from(dr.shape.ndsets) {
+        if ((loss.dsets >> d) & 1) == 0 {
+            continue;
         }
-        for d in 0..u32::from(dr.shape.ndsets) {
-            if ((loss.dsets >> d) & 1) == 0 {
-                continue;
-            }
-            let ds = dr.dset[d as usize];
-            if ds.is_null() {
-                loss.dsets &= !(1u32 << d);
-                continue;
-            }
-            let dsr = unsafe { &mut *ds };
-            if dsr.overflow {
-                continue;
-            }
-            let mut w = 0u32;
-            for i in 0..dsr.n {
-                let id = unsafe { *dsr.ids.add(i as usize) };
-                let mut is_gone = false;
-                crate::try_status!(unsafe {
-                    crate::status_of(
-                        err,
-                        sift_f2a_call_dset_gone(gone, d, id, month, part_id, &mut is_gone),
-                    )
-                });
-                if !is_gone {
-                    unsafe { *dsr.ids.add(w as usize) = id };
-                    w += 1;
-                }
-            }
-            dsr.sorted = if dsr.sorted == dsr.n {
-                w
-            } else {
-                dsr.sorted.min(w)
-            };
-            dsr.n = w;
+        let ds = dr.dset[d as usize];
+        if ds.is_null() {
             loss.dsets &= !(1u32 << d);
+            continue;
         }
-        SiftStatus::Ok
-    })
+        let dsr = unsafe { &mut *ds };
+        if dsr.overflow {
+            continue;
+        }
+        let mut w = 0u32;
+        for i in 0..dsr.n {
+            let id = unsafe { *dsr.ids.add(i as usize) };
+            let mut is_gone = false;
+            unsafe { sift_f2a_call_dset_gone(gone, d, id, month, part_id, &mut is_gone) }?;
+            if !is_gone {
+                unsafe { *dsr.ids.add(w as usize) = id };
+                w += 1;
+            }
+        }
+        dsr.sorted = if dsr.sorted == dsr.n {
+            w
+        } else {
+            dsr.sorted.min(w)
+        };
+        dsr.n = w;
+        loss.dsets &= !(1u32 << d);
+    }
+    Ok(())
 }

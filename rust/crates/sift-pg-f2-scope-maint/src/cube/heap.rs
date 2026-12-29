@@ -1,6 +1,6 @@
 use crate::c::sift_host_stringinfo_append;
 use crate::f2::cube::abi::{SiftMaxHeapC, SiftScopeNewestC, SiftTopKHeapC, SiftTopKOrderC};
-use crate::f2::cube::{palloc, pfree, regrow_in, repalloc_or_alloc, set_err};
+use crate::f2::cube::{palloc, pfree, regrow_in, repalloc_or_alloc};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
@@ -136,29 +136,26 @@ pub unsafe fn sift_rs_f2a_topk_order_add(
     base: u32,
     rank: u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        unsafe {
-            let or = &mut *o;
-            if or.nparts > 0 && *or.base.add(or.nparts as usize - 1) >= base {
-                return set_err(
-                    err,
-                    SiftStatus::ErrInvariant,
-                    "scope ring: part at granule below the last",
-                );
-            }
-            if or.nparts == or.cap {
-                or.cap = (or.cap * 2).max(16);
-                let bytes = (or.cap as usize) * size_of::<u32>();
-                or.base = regrow_in(cx, or.base.cast::<u8>(), bytes).cast::<u32>();
-                or.rank = regrow_in(cx, or.rank.cast::<u8>(), bytes).cast::<u32>();
-            }
-            let idx = or.nparts as usize;
-            *or.base.add(idx) = base;
-            *or.rank.add(idx) = rank;
-            or.nparts += 1;
+    unsafe {
+        let or = &mut *o;
+        if or.nparts > 0 && *or.base.add(or.nparts as usize - 1) >= base {
+            return Err(crate::err_of(
+                SiftStatus::ErrInvariant,
+                "scope ring: part at granule below the last",
+            ));
         }
-        SiftStatus::Ok
-    })
+        if or.nparts == or.cap {
+            or.cap = (or.cap * 2).max(16);
+            let bytes = (or.cap as usize) * size_of::<u32>();
+            or.base = regrow_in(cx, or.base.cast::<u8>(), bytes).cast::<u32>();
+            or.rank = regrow_in(cx, or.rank.cast::<u8>(), bytes).cast::<u32>();
+        }
+        let idx = or.nparts as usize;
+        *or.base.add(idx) = base;
+        *or.rank.add(idx) = rank;
+        or.nparts += 1;
+    }
+    Ok(())
 }
 pub unsafe fn sift_topk_truncated(h: *const SiftTopKHeapC) -> bool {
     let hr = unsafe { &*h };

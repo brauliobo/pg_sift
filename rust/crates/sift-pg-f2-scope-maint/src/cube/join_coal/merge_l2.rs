@@ -82,44 +82,35 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_unpack_key(
     key_ord: u32,
     dst: *mut SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mr = &*m;
         if mr.dayblocks.len < 16 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut f = [0u32; 2];
         let mut pool = 0u64;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_bytes_read(
-                ptr::from_ref(&mr.dayblocks),
-                mr.dayblocks.len - 16,
-                8,
-                f.as_mut_ptr().cast()
-            )
-        ));
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_bytes_read(
-                ptr::from_ref(&mr.dayblocks),
-                mr.dayblocks.len - 8,
-                8,
-                ptr::from_mut(&mut pool).cast()
-            )
-        ));
+        sift_f2a_bytes_read(
+            ptr::from_ref(&mr.dayblocks),
+            mr.dayblocks.len - 16,
+            8,
+            f.as_mut_ptr().cast(),
+        )?;
+        sift_f2a_bytes_read(
+            ptr::from_ref(&mr.dayblocks),
+            mr.dayblocks.len - 8,
+            8,
+            ptr::from_mut(&mut pool).cast(),
+        )?;
         let esz = size_of::<SiftScopeDayBlockEntryC>() as u64;
         if f[0] == 0 || u64::from(f[0]) * esz + 16 > mr.dayblocks.len || pool > mr.dayblocks.len {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let off = mr.dayblocks.len - 16 - u64::from(f[0]) * esz;
         if off < pool {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        crate::status_of(
-            err,
-            dayblocks_unpack_sec(&mr.dayblocks, off, f[0], key_ord, dst),
-        )
-    })
+        dayblocks_unpack_sec(&mr.dayblocks, off, f[0], key_ord, dst)
+    }
 }
 unsafe fn excl_ensure(
     dstp: *mut *mut SiftKeyExclC,
@@ -333,15 +324,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                         "scope join L2 merge: damaged native v3 partition cubes",
                     );
                 }
-                let tables = match load_cold_opts(
-                    m,
-                    sr.root,
-                    ord,
-                    &[],
-                    shape,
-                    !days.is_null(),
-                    err,
-                ) {
+                let tables = match load_cold_opts(m, sr.root, ord, &[], shape, !days.is_null(), err)
+                {
                     Ok(Some(tables)) => tables,
                     Ok(None) => {
                         return set_err(

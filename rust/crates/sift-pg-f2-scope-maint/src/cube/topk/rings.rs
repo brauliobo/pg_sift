@@ -296,31 +296,27 @@ unsafe fn ring_walk(
     bound: Option<&SiftScopeNewestC>,
     set: &mut NewestSet<'_>,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let g = sift_pg_base::try_status!(
-            value,
-            ring_granules(m, r, ring, e, i64::MIN, i64::MAX, bound, err)
-        );
+    unsafe {
+        let g = crate::call_host_val(|err| {
+            ring_granules(m, r, ring, e, i64::MIN, i64::MAX, bound, &mut *err)
+        })?;
         let mut rows = vec![SiftScopeNewestC::default(); 1usize << SIFT_GRANULE_ROW_BITS];
         for rg in g {
             if set.n == set.e.len() && rg.zmax < set.e[0].time {
                 break;
             }
             let mut nr = 0u32;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_ent_scan_ring(
-                    e,
-                    rg.gr.global_granule_idx,
-                    ring,
-                    rg.gr.slice_id != SIFT_SCOPE_PURE_GRANULE,
-                    r.scope_key,
-                    i64::MIN,
-                    i64::MAX,
-                    rows.as_mut_ptr(),
-                    &mut nr
-                )
-            ));
+            sift_f2a_ent_scan_ring(
+                e,
+                rg.gr.global_granule_idx,
+                ring,
+                rg.gr.slice_id != SIFT_SCOPE_PURE_GRANULE,
+                r.scope_key,
+                i64::MIN,
+                i64::MAX,
+                rows.as_mut_ptr(),
+                &mut nr,
+            )?;
             for &row in &rows[..nr as usize] {
                 if bound.is_none_or(|b| NewestSet::cmp_item(&row, b) < 0) {
                     set.offer(row);
@@ -328,8 +324,8 @@ unsafe fn ring_walk(
             }
         }
         set.finish();
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn latest_ring_raw(
     m: *const crate::cube::abi::SiftScopeMetaC,

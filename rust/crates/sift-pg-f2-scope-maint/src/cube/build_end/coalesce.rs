@@ -236,7 +236,7 @@ pub(crate) unsafe fn encode_coalesced_l1(
     ),
     top2_min: Option<u32>,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         sift_smonth_sort(c_months);
         if mode == SIFT_COAL_MEM_EXACT && !cmembers.is_null() && ncmembers > 1 {
             ncmembers = crate::f2::cube::sort_dedup_i64(
@@ -256,22 +256,15 @@ pub(crate) unsafe fn encode_coalesced_l1(
             (ptr::null(), 0)
         };
         match top2_min {
-            Some(t2) => crate::status_of(
-                err,
-                sift_rs_f2a_l1_encode_full_ex(
-                    blk, d, refs, nrefs, m_ptr, m_n, b_ptr, b_len, c_all, c_months, c_days, ea, em,
-                    ed, t2,
-                ),
+            Some(t2) => sift_rs_f2a_l1_encode_full_ex(
+                blk, d, refs, nrefs, m_ptr, m_n, b_ptr, b_len, c_all, c_months, c_days, ea, em, ed,
+                t2,
             ),
-            None => crate::status_of(
-                err,
-                crate::f2::cube::join_coal::sift_rs_f2a_l1_encode_full(
-                    blk, d, refs, nrefs, m_ptr, m_n, b_ptr, b_len, c_all, c_months, c_days, ea, em,
-                    ed,
-                ),
+            None => crate::f2::cube::join_coal::sift_rs_f2a_l1_encode_full(
+                blk, d, refs, nrefs, m_ptr, m_n, b_ptr, b_len, c_all, c_months, c_days, ea, em, ed,
             ),
         }
-    })
+    }
 }
 unsafe fn raw_node_val(
     ev_nodes: *const SiftScopeSectionC,
@@ -562,7 +555,7 @@ pub(super) unsafe fn emit_node_direct(
     remap: *mut SiftScopeSortC,
     final_g: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut nr = SiftKeyNodeRecC::default();
         nr.node = nd.d;
         nr.block_len = nd.block_len;
@@ -575,23 +568,17 @@ pub(super) unsafe fn emit_node_direct(
             nr.sec = l1_sec;
             nr.block_off = nd.block_off;
         }
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_emit_stream_l1_node(st, &nr)
-        ));
+        sift_rs_f2a_emit_stream_l1_node(st, &nr)?;
         let ar = SiftArrivalRangeC {
             first: nd.first_arrival,
             final_ord: *final_g,
         };
-        let s = crate::status_of(
-            err,
-            sift_rs_f2a_scsort_put(remap, ptr::from_ref(&ar).cast::<c_void>()),
-        );
+        let s = sift_rs_f2a_scsort_put(remap, ptr::from_ref(&ar).cast::<c_void>());
         if s.is_ok() {
             *final_g += u32::from(nd.d.nrefs);
         }
         s
-    })
+    }
 }
 unsafe fn settle_tables(
     c: &mut SiftScopeCubeAccC,
@@ -599,62 +586,48 @@ unsafe fn settle_tables(
     d: &mut SiftScopeDayTableC,
     sh: SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        unsafe {
-            if (*c).row_count > 0 {
-                sift_scube_sort(c);
-            } else {
-                sift_scube_free(c);
-                crate::try_status!(crate::status_of(err, scube_init_inner(c, sh)));
-            }
-            if (*m).n > 0 {
-                sift_smonth_sort(m);
-            } else if !(*m).e.is_null() || !(*m).ht.is_null() {
-                sift_smonth_free(m);
-            }
-            if (*d).n > 0 {
-                sift_sday_sort(d);
-            } else if !(*d).e.is_null() || !(*d).meas.is_null() || !(*d).ht.is_null() {
-                sift_sday_free(d);
-            }
+    unsafe {
+        if (*c).row_count > 0 {
+            sift_scube_sort(c);
+        } else {
+            sift_scube_free(c);
+            scube_init_inner(c, sh)?;
         }
-        SiftStatus::Ok
-    })
+        if (*m).n > 0 {
+            sift_smonth_sort(m);
+        } else if !(*m).e.is_null() || !(*m).ht.is_null() {
+            sift_smonth_free(m);
+        }
+        if (*d).n > 0 {
+            sift_sday_sort(d);
+        } else if !(*d).e.is_null() || !(*d).meas.is_null() || !(*d).ht.is_null() {
+            sift_sday_free(d);
+        }
+    }
+    Ok(())
 }
 pub(super) unsafe fn settle_key(
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let sh = sp.shape;
         let l1_sh = sbld_l1_shape(sp);
         let kr = &mut *k;
         if kr.nrefs > 0 {
-            crate::try_status!(crate::status_of(
-                err,
-                settle_tables(&mut kr.l1_all, &mut kr.l1_months, &mut kr.l1_days, l1_sh)
-            ));
+            settle_tables(&mut kr.l1_all, &mut kr.l1_months, &mut kr.l1_days, l1_sh)?;
             if !kr.l1_excl.is_null() {
                 let e = &mut *kr.l1_excl;
-                crate::try_status!(crate::status_of(
-                    err,
-                    settle_tables(&mut e.all, &mut e.months, &mut e.days, l1_sh)
-                ));
+                settle_tables(&mut e.all, &mut e.months, &mut e.days, l1_sh)?;
             }
         }
-        crate::try_status!(crate::status_of(
-            err,
-            settle_tables(&mut kr.l2_all, &mut kr.l2_months, &mut kr.l2_days, sh)
-        ));
+        settle_tables(&mut kr.l2_all, &mut kr.l2_months, &mut kr.l2_days, sh)?;
         if !kr.excl.is_null() {
             let e = &mut *kr.excl;
-            return crate::status_of(
-                err,
-                settle_tables(&mut e.all, &mut e.months, &mut e.days, sh),
-            );
+            return settle_tables(&mut e.all, &mut e.months, &mut e.days, sh);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(super) unsafe fn release_key_acc(k: *mut KeyAccC) {
     unsafe {

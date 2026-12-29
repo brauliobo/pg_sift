@@ -156,30 +156,25 @@ pub(crate) unsafe fn sift_f2s_pair_share(
     }
 }
 unsafe fn pwb(p: &mut PPages, col: &mut PCol, d: &PBlk) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let _ = &p;
-        Phase::WriteBlock.visit();
-        let rs = unsafe {
-            crate::status_of(
-                err,
-                sift_pg_file_rw(
-                    col.file,
-                    d.raw.as_ptr().cast_mut().cast(),
-                    F2B_BLK_BYTES,
-                    (col.block * (F2B_BLK_BYTES as u64)) as i64,
-                    true,
-                ),
-            )
-        };
-        if rs == SiftStatus::Ok {
-            col.block += 1;
-            #[cfg(feature = "testing")]
-            {
-                p.wrs += 1;
-            }
+    let _ = &p;
+    Phase::WriteBlock.visit();
+    let rs = unsafe {
+        sift_pg_file_rw(
+            col.file,
+            d.raw.as_ptr().cast_mut().cast(),
+            F2B_BLK_BYTES,
+            (col.block * (F2B_BLK_BYTES as u64)) as i64,
+            true,
+        )
+    };
+    if rs.is_ok() {
+        col.block += 1;
+        #[cfg(feature = "testing")]
+        {
+            p.wrs += 1;
         }
-        rs
-    })
+    }
+    rs
 }
 unsafe fn prb(
     p: &mut PPages,
@@ -769,49 +764,35 @@ pub(crate) unsafe fn sift_f2b_hook_build_pairs_run(
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
+    #[cfg(feature = "testing")]
+    let io = || {
+        use sift_pg_f2_storage::storage::root::tail::prims::{CTailIoSnap, sift_f2s3_tail_io_snap};
+        let mut snap = CTailIoSnap::default();
+        unsafe { sift_f2s3_tail_io_snap(&mut snap) };
+        snap
+    };
+    #[cfg(feature = "testing")]
+    let before = io();
+    let (mut leads, mut _rt) = (false, 0.0f64);
+    unsafe { sift_pg_build_pairs_leads(heap, ix.cast(), sc.cast(), &mut leads, &mut _rt) }?;
+    let mut pm = ptr::null_mut();
+    unsafe { sift_pg_v3_load_pairs(heap, ix, sc, snap, km, true, &mut pm) }?;
+    unsafe {
+        (*pm).from_btree = leads;
         #[cfg(feature = "testing")]
-        let io = || {
-            use sift_pg_f2_storage::storage::root::tail::prims::{
-                CTailIoSnap, sift_f2s3_tail_io_snap,
-            };
-            let mut snap = CTailIoSnap::default();
-            unsafe { sift_f2s3_tail_io_snap(&mut snap) };
-            snap
-        };
+        let after = io();
         #[cfg(feature = "testing")]
-        let before = io();
-        let (mut leads, mut _rt) = (false, 0.0f64);
-        crate::try_status!(unsafe {
-            crate::status_of(
-                err,
-                sift_pg_build_pairs_leads(heap, ix.cast(), sc.cast(), &mut leads, &mut _rt),
-            )
-        });
-        let mut pm = ptr::null_mut();
-        crate::try_status!(unsafe {
-            crate::status_of(
-                err,
-                sift_pg_v3_load_pairs(heap, ix, sc, snap, km, true, &mut pm),
-            )
-        });
-        unsafe {
-            (*pm).from_btree = leads;
-            #[cfg(feature = "testing")]
-            let after = io();
-            #[cfg(feature = "testing")]
-            super::pg_leaf::debug1_str(&format!(
-                "scope pair build: pid={} probe={} stats={_rt:.0} members={} keys={} rows={} btree={leads} temp_read={} temp_written={}",
-                { sift_pg_base::pg::externs::MyProcPid },
-                u8::from(!(*pm).probe.is_null()),
-                (*pm).nmembers,
-                (*pm).nkeys,
-                (*pm).npairs,
-                after.temp_read - before.temp_read,
-                after.temp_written - before.temp_written
-            ));
-            *out = pm.cast();
-        }
-        SiftStatus::Ok
-    })
+        super::pg_leaf::debug1_str(&format!(
+            "scope pair build: pid={} probe={} stats={_rt:.0} members={} keys={} rows={} btree={leads} temp_read={} temp_written={}",
+            { sift_pg_base::pg::externs::MyProcPid },
+            u8::from(!(*pm).probe.is_null()),
+            (*pm).nmembers,
+            (*pm).nkeys,
+            (*pm).npairs,
+            after.temp_read - before.temp_read,
+            after.temp_written - before.temp_written
+        ));
+        *out = pm.cast();
+    }
+    Ok(())
 }

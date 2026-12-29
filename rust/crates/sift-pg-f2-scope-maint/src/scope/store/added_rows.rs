@@ -142,23 +142,18 @@ pub unsafe fn sift_rs_f2b_added_keyset(
             }
             let mut any = false;
             if own_n > 0 {
-                sift_pg_base::guard::call_host(|__err| {
-                    crate::status_of(
-                        __err,
-                        sift_f2b_hook_added_keyset_member_apply(
-                            p.cast(),
-                            f.cast(),
-                            member_leaf,
-                            own_n <= SIFT_F2S_OWN_IN_MAX,
-                            vals.as_ptr(),
-                            vals.len() as u32,
-                            lo,
-                            hi,
-                            ks.cast(),
-                            &mut any,
-                        ),
-                    )
-                })?;
+                sift_f2b_hook_added_keyset_member_apply(
+                    p.cast(),
+                    f.cast(),
+                    member_leaf,
+                    own_n <= SIFT_F2S_OWN_IN_MAX,
+                    vals.as_ptr(),
+                    vals.len() as u32,
+                    lo,
+                    hi,
+                    ks.cast(),
+                    &mut any,
+                )?;
             }
             *empty = !any;
             *ok_out = any;

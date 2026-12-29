@@ -284,7 +284,7 @@ pub unsafe fn sift_rs_f2a_sbld_account(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|_err| unsafe {
+    unsafe {
         let (v, kr) = (bld_view(b), &mut *k);
         let (base, open, l2m) = {
             let base = size_of::<KeyAccC>() + ring_bytes(&v, kr) + sift_scube_bytes(&kr.l2_all)
@@ -330,8 +330,8 @@ pub unsafe fn sift_rs_f2a_sbld_account(
         } else {
             sift_mheap_remove(v.l2m_heap, kr.idx);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 /* ---- Spill & Unspill ---- */
 #[derive(Copy, Clone, Default)]
@@ -377,45 +377,31 @@ unsafe fn spill_head_read(
     h: &mut SpillHead,
     next_pos: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut len = 0u8;
-        crate::try_status!(unsafe {
-            crate::status_of(
-                err,
-                sift_rs_f2a_scpool_read(pool, pos, 1, ptr::from_mut(&mut len).cast()),
-            )
-        });
-        if usize::from(len) > SPILL_HEAD_BYTES {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "scope summary: invalid spill header length",
-            );
-        }
-        let mut buf = [0u8; SPILL_HEAD_BYTES];
-        crate::try_status!(unsafe {
-            crate::status_of(
-                err,
-                sift_rs_f2a_scpool_read(pool, pos + 1, u64::from(len), buf.as_mut_ptr().cast()),
-            )
-        });
-        let mut c = WireSlice::new(&buf[..usize::from(len)]);
-        h.prev_file = (c.get_var() as i64 - 1) as i32;
-        h.prev_off = c.get_var() as i64;
-        h.nmonths = c.get_var() as u32;
-        h.nexcl_months = c.get_var() as u32;
-        h.raw_bytes = c.get_var() as u32;
-        h.comp_bytes = c.get_var() as u32;
-        if c.bad || c.pos != c.data.len() {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "scope summary: damaged spill header",
-            );
-        }
-        *next_pos = pos + 1 + u64::from(len);
-        SiftStatus::Ok
-    })
+    let mut len = 0u8;
+    unsafe { sift_rs_f2a_scpool_read(pool, pos, 1, ptr::from_mut(&mut len).cast()) }?;
+    if usize::from(len) > SPILL_HEAD_BYTES {
+        return Err(crate::err_of(
+            SiftStatus::ErrInvariant,
+            "scope summary: invalid spill header length",
+        ));
+    }
+    let mut buf = [0u8; SPILL_HEAD_BYTES];
+    unsafe { sift_rs_f2a_scpool_read(pool, pos + 1, u64::from(len), buf.as_mut_ptr().cast()) }?;
+    let mut c = WireSlice::new(&buf[..usize::from(len)]);
+    h.prev_file = (c.get_var() as i64 - 1) as i32;
+    h.prev_off = c.get_var() as i64;
+    h.nmonths = c.get_var() as u32;
+    h.nexcl_months = c.get_var() as u32;
+    h.raw_bytes = c.get_var() as u32;
+    h.comp_bytes = c.get_var() as u32;
+    if c.bad || c.pos != c.data.len() {
+        return Err(crate::err_of(
+            SiftStatus::ErrInvariant,
+            "scope summary: damaged spill header",
+        ));
+    }
+    *next_pos = pos + 1 + u64::from(len);
+    Ok(())
 }
 unsafe fn unspill_months(
     v: &SiftBuildViewC,

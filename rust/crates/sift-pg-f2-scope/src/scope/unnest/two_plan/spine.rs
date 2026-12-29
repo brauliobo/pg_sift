@@ -160,14 +160,12 @@ pub(crate) unsafe fn fsum_value_acc(
     a: &CAggAcc,
     val_out: &mut f64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let sum = fsum_value_unchecked_acc(a);
-        if sum.is_infinite() && (fsum_flags_acc(a) & (FSUM_PINF | FSUM_NINF)) == 0 {
-            return unsafe { crate::status_of(err, u_pg_float_overflow()) };
-        }
-        *val_out = sum;
-        SiftStatus::Ok
-    })
+    let sum = fsum_value_unchecked_acc(a);
+    if sum.is_infinite() && (fsum_flags_acc(a) & (FSUM_PINF | FSUM_NINF)) == 0 {
+        return unsafe { u_pg_float_overflow() };
+    }
+    *val_out = sum;
+    Ok(())
 }
 #[inline]
 pub(crate) fn outer_datum_word(t: u32, d: usize) -> i64 {
@@ -659,9 +657,7 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
                 if is_outer_fixed_type(t) {
                     w = outer_datum_word(t, ci.val);
                 } else {
-                    crate::call_host_ptr(|err| unsafe {
-                        crate::status_of(err, outer_add_lit(&mut out, t, ci.val, &mut w))
-                    })?;
+                    unsafe { outer_add_lit(&mut out, t, ci.val, &mut w) }?;
                 }
             }
             for a in 0..plan.arms.len() {
@@ -698,9 +694,7 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
                     out.const_word[a][k] = outer_datum_word(ci.oid, ci.val);
                 } else {
                     let mut cw = 0i64;
-                    crate::call_host_ptr(|err| unsafe {
-                        crate::status_of(err, outer_add_lit(&mut out, t, ci.val, &mut cw))
-                    })?;
+                    unsafe { outer_add_lit(&mut out, t, ci.val, &mut cw) }?;
                     out.const_word[a][k] = cw;
                 }
                 has_const = true;
@@ -725,14 +719,11 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
     }
     if !spine.is_null() {
         let mut sp_ok = false;
-        crate::call_host_ptr(|err| unsafe {
-            crate::status_of(
-                err,
-                spine_build(
-                    &mut out, plan, inputs, fold, spine, spine_keys, codes, coded, &mut sp_ok,
-                ),
+        unsafe {
+            spine_build(
+                &mut out, plan, inputs, fold, spine, spine_keys, codes, coded, &mut sp_ok,
             )
-        })?;
+        }?;
         if !sp_ok {
             return Ok(());
         }

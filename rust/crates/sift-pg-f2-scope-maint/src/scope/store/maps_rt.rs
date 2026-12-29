@@ -265,13 +265,13 @@ pub(crate) unsafe fn sift_f2b_hook_map_decode_val_col(
     vals: *mut i64,
     nl: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         if flt {
-            crate::status_of(err, sift_pg_granule_f8(v.cast(), vc, vals.cast(), nl))
+            sift_pg_granule_f8(v.cast(), vc, vals.cast(), nl)
         } else {
-            crate::status_of(err, sift_pg_granule_ints(v.cast(), vc, vals, nl))
+            sift_pg_granule_ints(v.cast(), vc, vals, nl)
         }
-    })
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_map_slab_check_exact(
     p_ptr: *const CScopeParts,
@@ -746,27 +746,22 @@ pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_rest(
     time: *mut i64,
     time_null: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let r = unsafe { &mut *r_ptr };
-        r.n = 0;
-        if n > 0 {
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    err,
-                    sift_pg_decode_cols(
-                        p_ptr,
-                        s_ptr,
-                        g,
-                        at,
-                        n,
-                        SIFT_F2S_NEED_ALL & !SIFT_F2S_NEED_TIME,
-                        r_ptr.cast(),
-                    ),
-                )
-            });
-            r.time = time;
-            r.time_null = time_null;
-        }
-        SiftStatus::Ok
-    })
+    let r = unsafe { &mut *r_ptr };
+    r.n = 0;
+    if n > 0 {
+        unsafe {
+            sift_pg_decode_cols(
+                p_ptr,
+                s_ptr,
+                g,
+                at,
+                n,
+                SIFT_F2S_NEED_ALL & !SIFT_F2S_NEED_TIME,
+                r_ptr.cast(),
+            )
+        }?;
+        r.time = time;
+        r.time_null = time_null;
+    }
+    Ok(())
 }

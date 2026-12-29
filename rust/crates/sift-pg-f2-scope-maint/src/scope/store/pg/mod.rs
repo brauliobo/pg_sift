@@ -32,24 +32,18 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 unsafe extern "C" {
-    #[link_name = "sift_pg_try_call"]
-    pub(crate) fn sift_f2s_host_try(
-        f: unsafe extern "C" fn(*mut c_void),
-        arg: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(crate) fn sift_f2s_phase_visit(id: u32);
 }
 pub(crate) use crate::host::sift_col_meta_read;
 #[inline]
 pub(crate) unsafe fn host_try_copy<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> SiftStatus {
     const { assert!(!core::mem::needs_drop::<F>()) };
-    unsafe extern "C" fn tramp<F: FnOnce()>(arg: *mut c_void) {
-        let f = unsafe { ptr::read(arg.cast::<F>()) };
-        f();
-    }
-    let f = core::mem::ManuallyDrop::new(f);
-    unsafe { sift_f2s_host_try(tramp::<F>, (&raw const f).cast_mut().cast(), err) }
+    unsafe { sift_pg_base::pg::pg_try_eb(err, f) }
+}
+#[inline]
+pub(crate) unsafe fn pg_try_copy<F: FnOnce()>(f: F) -> Result<(), sift_host::SiftError> {
+    const { assert!(!core::mem::needs_drop::<F>()) };
+    unsafe { sift_pg_base::pg::pg_try_call(f) }
 }
 #[inline]
 pub(crate) fn pg_cur_mcxt() -> *mut HostMemCtx {
@@ -121,11 +115,11 @@ pub(crate) unsafe fn pg_cd_iter_init(
     it: &mut [u64; 9],
     gm: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::host::sift_col_delta_patches_all(it.as_mut_ptr().cast(), gm.cast());
         })
-    })
+    }
 }
 #[inline]
 pub(crate) unsafe fn pg_open_keymap_rel(
@@ -203,15 +197,15 @@ pub(crate) unsafe fn pg_copy_slice_out<T: Copy>(
     ptr_out: *mut *mut T,
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if src.is_empty() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let out = sift_pg_base::try_status!(value, pg_alloc_copy(src, err));
+        let out = crate::call_host_val(|err| pg_alloc_copy(src, err))?;
         *ptr_out = out;
         *n_out = src.len() as u32;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 #[inline]
 pub(crate) unsafe fn pg_mcxt_enter(

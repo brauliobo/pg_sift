@@ -71,27 +71,21 @@ unsafe fn plan_base_impact(
     meta: &SiftScopeMetaC,
     out: *mut CSiftScopeImpactPlan,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let (mut delta_only, mut bloom) = (false, 0u64);
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_cur_delta_and_bloom(
-                base.cast(),
-                index,
-                core::ptr::from_ref(meta).cast(),
-                plan_ptr.cast(),
-                &mut delta_only,
-                &mut bloom
-            )
-        ));
+        sift_pg_cur_delta_and_bloom(
+            base.cast(),
+            index,
+            core::ptr::from_ref(meta).cast(),
+            plan_ptr.cast(),
+            &mut delta_only,
+            &mut bloom,
+        )?;
         if delta_only {
             (*out).delta_only_exempt = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_plan_ensure_inputs(base.cast(), &mut plan_ptr)
-        ));
+        sift_pg_plan_ensure_inputs(base.cast(), &mut plan_ptr)?;
         let plan = &*plan_ptr.cast::<PlanSnapshotPrefixC>();
         let mr = ManifestReadC {
             entries: plan.partitions,
@@ -100,31 +94,25 @@ unsafe fn plan_base_impact(
             version: plan.manifest_version,
         };
         let mut diff = CSiftF2PartDiff::default();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2b_diff_parts_with_mode(
-                base.cast(),
-                core::ptr::from_ref(meta),
-                (&raw const mr).cast(),
-                true,
-                &mut diff
-            )
-        ));
+        sift_rs_f2b_diff_parts_with_mode(
+            base.cast(),
+            core::ptr::from_ref(meta),
+            (&raw const mr).cast(),
+            true,
+            &mut diff,
+        )?;
         let (mut have_handoff, mut extra_gens, mut nextra) = (false, ptr::null_mut(), 0u32);
         if diff.nretired > 0 {
-            let st = crate::status_of(
-                err,
-                sift_pg_cur_lineage_handoff_extra(
-                    base.cast(),
-                    core::ptr::from_ref(meta).cast(),
-                    &diff,
-                    bloom,
-                    &mut have_handoff,
-                    &mut extra_gens,
-                    &mut nextra,
-                ),
+            let st = sift_pg_cur_lineage_handoff_extra(
+                base.cast(),
+                core::ptr::from_ref(meta).cast(),
+                &diff,
+                bloom,
+                &mut have_handoff,
+                &mut extra_gens,
+                &mut nextra,
             );
-            if st != SiftStatus::Ok {
+            if st.is_err() {
                 if !diff.retired.is_null() {
                     sift_host_free(diff.retired);
                 }
@@ -176,11 +164,8 @@ unsafe fn plan_base_impact(
                     continue;
                 }
                 let mut dg = 0u32;
-                let st = crate::status_of(
-                    err,
-                    sift_pg_dv_refresh_dirty(base.cast(), &mut pd, ng, &mut dg),
-                );
-                if st != SiftStatus::Ok {
+                let st = sift_pg_dv_refresh_dirty(base.cast(), &mut pd, ng, &mut dg);
+                if st.is_err() {
                     if !diff.retired.is_null() {
                         sift_host_free(diff.retired);
                     }
@@ -224,8 +209,8 @@ unsafe fn plan_base_impact(
         if !diff.added.is_null() {
             sift_host_free(diff.added);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
     _heap: *mut HostRel,

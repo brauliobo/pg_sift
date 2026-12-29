@@ -240,12 +240,7 @@ unsafe fn resolve_off64(
             table_off + u64::from(count) * rec_sz + u64::from(id) * 4,
             0u32,
         );
-        crate::call_host_ptr(|err| unsafe {
-            crate::status_of(
-                err,
-                crate::f2::cube::read_pod_into(ptr::from_ref(sec), hi_off, &mut hi),
-            )
-        })?;
+        unsafe { crate::f2::cube::read_pod_into(ptr::from_ref(sec), hi_off, &mut hi) }?;
         (u64::from(hi) << 32) | u64::from(lo)
     } else {
         u64::from(lo)

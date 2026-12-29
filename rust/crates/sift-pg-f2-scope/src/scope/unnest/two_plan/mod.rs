@@ -727,19 +727,19 @@ pub(crate) unsafe fn two_stream_arm_inner(
     nout: i32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         u_pg_phase_visit(4);
         *ok_out = false;
         if id_attno <= 0 || id_attno > nout || t_pg_node_natts(node.cast(), ptr::null_mut()) != nout
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut ast_p = ptr::null_mut();
         let mut sub_tl = ptr::null_mut();
         let mut node_tl = ptr::null_mut();
         let mut is_unnest = false;
         if !t_pg_arm_unwrap(node, &mut ast_p, &mut sub_tl, &mut node_tl, &mut is_unnest) {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         arm.state = ast_p;
         arm.sub_tlist = sub_tl.cast();
@@ -748,11 +748,11 @@ pub(crate) unsafe fn two_stream_arm_inner(
         let mut started = false;
         t_pg_ast_meta(ast_p, ptr::null_mut(), &mut started, ptr::null_mut());
         if ast.ran || started || !stream_spec_ok(spec) || ast.nsources != 1 || !is_unnest {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let src = &*ast.sources;
         if src.nrt != 0 || src.spec != ast.spec {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         arm.out = vec![StreamOutput::default(); nout as usize];
         for i in 0..(nout as usize) {
@@ -768,7 +768,7 @@ pub(crate) unsafe fn two_stream_arm_inner(
                 }
             }
             if expr.is_null() {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let mut ni = CUNodeInfo::default();
             u_pg_node_unpack(expr, false, &mut ni);
@@ -787,17 +787,17 @@ pub(crate) unsafe fn two_stream_arm_inner(
                     constant: ptr::null(),
                 };
             } else {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         arm.id = arm.out[(id_attno - 1) as usize].slot;
         if arm.id < 0 || arm.id >= spec.nkeys {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let id = &*spec.key.add(arm.id as usize);
         for ag in opt_slice(spec.agg, spec.naggs as usize) {
             if ag.kind == sift_abi::agg::SAGG_COUNT && !agg_col_same(&ag.arg, id) {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         if id.src != UN_SRC_ATTR
@@ -806,10 +806,10 @@ pub(crate) unsafe fn two_stream_arm_inner(
             || id.attno <= 0
             || (id.typid != UN_OID_INT2 && id.typid != UN_OID_INT4 && id.typid != UN_OID_INT8)
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        crate::status_of(err, t_pg_unique_id(&*src, id.attno, id.typid, ok_out))
-    })
+        t_pg_unique_id(&*src, id.attno, id.typid, ok_out)
+    }
 }
 pub(crate) fn two_stream_match_inner(plan: &mut StreamPlan) -> bool {
     unsafe {

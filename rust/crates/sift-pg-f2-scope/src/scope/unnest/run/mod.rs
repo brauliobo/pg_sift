@@ -289,7 +289,7 @@ pub(super) unsafe fn expand_unnest_loop(
                 return st;
             }
             if m > 0 {
-                crate::try_status!(emit_pairs_inner(u, fact, elems, m, err));
+                crate::try_status!(crate::status_of(err, emit_pairs_inner(u, fact, elems, m)));
             }
             if check_reject && !u.stream_rejected.is_null() && *u.stream_rejected {
                 return SiftStatus::Ok;
@@ -500,13 +500,19 @@ pub(crate) unsafe fn unnest_batch_inner(
                     *u.eidx.add(m as usize) = UN_GATHER_NONE;
                     m += 1;
                     if m == UN_BATCH_LIMIT {
-                        crate::try_status!(emit_pairs_inner(u, u.fv, ptr::null(), m, err));
+                        crate::try_status!(crate::status_of(
+                            err,
+                            emit_pairs_inner(u, u.fv, ptr::null(), m)
+                        ));
                         m = 0;
                     }
                 }
             }
             if m > 0 {
-                crate::try_status!(emit_pairs_inner(u, u.fv, ptr::null(), m, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    emit_pairs_inner(u, u.fv, ptr::null(), m)
+                ));
             }
         } else {
             let mut keep = ptr::null();

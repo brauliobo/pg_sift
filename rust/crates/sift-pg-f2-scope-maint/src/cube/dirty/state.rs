@@ -180,40 +180,37 @@ pub unsafe fn sift_scope_sub_state_free(st: *mut SiftKeySubStateC) {
 pub unsafe fn sift_rs_f2a_scope_sub_state_ensure_excl(
     st: *mut SiftKeySubStateC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let s = &mut *st;
         if s.excl.is_null() {
             let ex = palloc(size_of::<SiftKeyExclC>(), true).cast::<SiftKeyExclC>();
             s.excl = ex;
-            crate::try_status!(crate::status_of(
-                err,
-                scube_init_inner(&mut (*ex).all, s.shape)
-            ));
+            scube_init_inner(&mut (*ex).all, s.shape)?;
             sift_smonth_init(&mut (*ex).months);
             sift_sday_init(&mut (*ex).days);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(super) unsafe fn project_cube_to_shape(
     c: *mut SiftScopeCubeAccC,
     want: SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if shape_equal_ref(&(*c).shape, &want) {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut proj = SiftScopeCubeAccC::default();
-        crate::try_status!(crate::status_of(err, scube_init_inner(&raw mut proj, want)));
-        let st = crate::status_of(err, sift_rs_f2a_scube_merge_leaves(&raw mut proj, c));
+        scube_init_inner(&raw mut proj, want)?;
+        let st = sift_rs_f2a_scube_merge_leaves(&raw mut proj, c);
         if !st.is_ok() {
             sift_scube_free(&raw mut proj);
             return st;
         }
         sift_scube_free(c);
         *c = proj;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(super) unsafe fn load_node_months(
     blk: *const c_char,

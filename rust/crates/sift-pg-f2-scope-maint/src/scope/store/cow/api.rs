@@ -29,7 +29,6 @@ use core::ptr;
 use sift_abi::handles::SiftScopeMeta;
 use sift_abi::{HostBufFile, HostRel, HostSnap};
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_rs_call;
 /* ---- chunk_part_pack / chunk_cow / pack_open / chunk_tree ---- */
 pub(crate) unsafe fn sift_scope_cow_open(
     rel: *mut HostRel,
@@ -37,11 +36,7 @@ pub(crate) unsafe fn sift_scope_cow_open(
     data: *const u8,
 ) -> *const CScopeCowDir {
     let mut d = ptr::null();
-    unsafe {
-        pg_rs_call(rel, |eb| {
-            crate::status_of(eb, sift_rs_f2b_cow_open(rel, root, data.cast(), &mut d))
-        })
-    };
+    unsafe { crate::pg_try_rs(rel, sift_rs_f2b_cow_open(rel, root, data.cast(), &mut d)) };
     d
 }
 pub(crate) unsafe fn sift_scope_cow_needs_repack(

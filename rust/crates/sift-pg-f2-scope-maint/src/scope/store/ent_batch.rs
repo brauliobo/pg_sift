@@ -45,21 +45,16 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
             }
         }
         if at.is_empty() {
-            return sift_pg_base::guard::call_host(|__err| {
-                crate::status_of(
-                    __err,
-                    sift_f2b_hook_span_rows_decode_rest(
-                        p,
-                        s,
-                        g,
-                        r.cast(),
-                        ptr::null(),
-                        0,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                    ),
-                )
-            });
+            return sift_f2b_hook_span_rows_decode_rest(
+                p,
+                s,
+                g,
+                r.cast(),
+                ptr::null(),
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            );
         }
         let n = at.len();
         let time = host_palloc(n * size_of::<i64>(), false)? as *mut i64;
@@ -81,21 +76,16 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
                 *flags.add(i) = 1;
             }
         }
-        sift_pg_base::guard::call_host(|__err| {
-            crate::status_of(
-                __err,
-                sift_f2b_hook_span_rows_decode_rest(
-                    p,
-                    s,
-                    g,
-                    r.cast(),
-                    at.as_ptr(),
-                    n as u32,
-                    time,
-                    time_null,
-                ),
-            )
-        })?;
+        sift_f2b_hook_span_rows_decode_rest(
+            p,
+            s,
+            g,
+            r.cast(),
+            at.as_ptr(),
+            n as u32,
+            time,
+            time_null,
+        )?;
         {
             *dead = flags as *const u8
         };

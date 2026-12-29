@@ -53,11 +53,11 @@ pub(crate) unsafe fn sift_pg_w5a_cdi_read_tids(
     gm: *const c_void,
     out: &mut *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *out = crate::host::sift_cdi_read_tids(rel, part, dir.cast(), g, gm.cast())
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_replace_delta_open(
     p: *mut CScopeParts,
@@ -107,8 +107,8 @@ pub(crate) unsafe fn sift_pg_w5a_l0_slab_stamp(
     head: u32,
     out: *mut CChainStamp,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             let st = crate::host::sift_l0_slab_stamp(rel, part_id, head);
             ptr::copy_nonoverlapping(
                 (&raw const st).cast::<u8>(),
@@ -116,7 +116,7 @@ pub(crate) unsafe fn sift_pg_w5a_l0_slab_stamp(
                 core::mem::size_of::<CChainStamp>(),
             );
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w5a_l0_slab_read(
     rel: *mut HostRel,
@@ -127,8 +127,8 @@ pub(crate) unsafe fn sift_pg_w5a_l0_slab_read(
     snap: *mut sift_abi::HostSnap,
     href_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *href_out = crate::host::sift_l0_slab_read(
                 rel,
                 part_id,
@@ -140,17 +140,17 @@ pub(crate) unsafe fn sift_pg_w5a_l0_slab_read(
                 ptr::null_mut(),
             )
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w5a_rowbuf_new(
     store: *const CF2Store,
     out: &mut *mut CRowBuf,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *out = crate::host::sift_rowbuf_new((&raw const (*store).spec))
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_keystore_open_refresh(
     oid: u32,
@@ -207,11 +207,11 @@ pub(crate) unsafe fn sift_pg_keymap_bytes(
     len: &mut u32,
     ptr_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *ptr_out = crate::host::sift_keymap_bytes(map.cast_mut(), code, len)
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_mem_code_lookup_raw(
     map: *mut sift_pg_base::abi::engine::CSiftKeyMap,
@@ -286,29 +286,29 @@ pub(crate) unsafe fn sift_pg_mem_open_rel(
 pub(crate) unsafe fn sift_pg_w5b_keymap_collect_begin(
     km: &mut sift_pg_base::abi::engine::CSiftKeyMap,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::host::sift_keymap_collect_begin(km);
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w5b_keymap_collect_end(
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     codes_out: &mut *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *codes_out = crate::host::sift_keymap_collect_end(km, true)
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w4_cdict_create(
     cx: *mut sift_abi::HostMemCtx,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || *out = crate::host::sift_cdict_create(cx).cast())
-    })
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| *out = crate::host::sift_cdict_create(cx).cast())
+    }
 }
 pub(crate) unsafe fn sift_pg_cdict_intern(
     seen: *mut c_void,
@@ -338,21 +338,17 @@ pub(crate) unsafe fn sift_pg_part_dict_code(
     key: *const c_char,
     code_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut dict = ptr::null();
-        *code_out = -1;
-        let st = unsafe {
-            crate::status_of(err, sift_pg_part_dict_load(rel, part, key_leaf, &mut dict))
-        };
-        if st == SiftStatus::Ok && !dict.is_null() {
-            unsafe {
-                let d = &*dict;
-                *code_out =
-                    crate::scope::store::map_rows::sift_scope_dict_code(d.n, d.off, d.bytes, key);
-            }
+    let mut dict = ptr::null();
+    *code_out = -1;
+    let st = unsafe { sift_pg_part_dict_load(rel, part, key_leaf, &mut dict) };
+    if st.is_ok() && !dict.is_null() {
+        unsafe {
+            let d = &*dict;
+            *code_out =
+                crate::scope::store::map_rows::sift_scope_dict_code(d.n, d.off, d.bytes, key);
         }
-        st
-    })
+    }
+    st
 }
 pub(crate) unsafe fn sift_pg_scope_key_datum(
     typ: u32,
@@ -380,12 +376,12 @@ pub(crate) unsafe fn sift_pg_w6a_ext_vec_add(
     start: u32,
     nblocks: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             let e = CSiftExtent { start, nblocks };
             sift_pg_core::sys::root::extent::sift_ext_vec_add(vec.cast(), (&raw const e).cast());
         })
-    })
+    }
 }
 /* ---- Par / DSA / Barrier / LZ4 / Mpost ---- */
 pub(crate) unsafe fn sift_pg_par_pool_run(
@@ -533,32 +529,32 @@ pub(crate) unsafe fn sift_pg_w6b_lz4w_init(
     f: *mut sift_abi::HostBufFile,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::cow::api::sift_lz4w_init(w, f, cx);
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w6b_lz4w_finish(
     w: *mut c_void,
     len_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *len_out = crate::scope::store::cow::api::sift_lz4w_finish(w)
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w6b_lz4r_open(
     r: *mut c_void,
     f: *mut c_void,
     disk_len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::cow::api::sift_lz4r_open(r, f.cast(), disk_len);
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_mpost_build_layout(
     part_id: u64,
@@ -569,8 +565,8 @@ pub(crate) unsafe fn sift_pg_mpost_build_layout(
     base_out: &mut u32,
     ngran_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             let mut pl: crate::f2::cube::abi::SiftMpostLayoutC = core::mem::zeroed();
             crate::f2::cube::mpost::sift_mpost_build_layout(
                 part_id,
@@ -590,7 +586,7 @@ pub(crate) unsafe fn sift_pg_mpost_build_layout(
                 crate::c::sift_host_free(pl.spans);
             }
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_fuse_par_merge_plan<J>(
     job: *const J,
@@ -598,16 +594,16 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_plan<J>(
     plan_out: *mut c_void,
     active_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *active_out = false;
-        host_try_copy(err, || {
+        crate::scope::store::pg::pg_try_copy(|| {
             *active_out = crate::f2::cube::api_build::sift_scope_par_merge_plan(
                 job.cast(),
                 npart,
                 plan_out.cast(),
             )
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
     job: *const J,

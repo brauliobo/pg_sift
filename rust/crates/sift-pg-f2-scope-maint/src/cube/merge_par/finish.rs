@@ -38,45 +38,32 @@ unsafe fn copy_and_stitch_descs<T>(
     key_ord_base: u32,
     t: StitchTarget,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        crate::try_status!(unsafe {
-            crate::status_of(
-                err,
-                shard_copy_to_write(hr, t.pay.0, t.pay.1, t.dst_wr, io_buf),
-            )
-        });
-        unsafe {
-            crate::status_of(
-                err,
-                stitch_descs::<T>(
-                    hr,
-                    t.desc.0,
-                    t.desc.1,
-                    t.desc.2,
-                    t.dst_pool.cast::<SiftScopePoolC>(),
-                    t.dst_count,
-                    key_ord_base,
-                    t.byte_base,
-                ),
-            )
-        }
-    })
+    unsafe { shard_copy_to_write(hr, t.pay.0, t.pay.1, t.dst_wr, io_buf) }?;
+    unsafe {
+        stitch_descs::<T>(
+            hr,
+            t.desc.0,
+            t.desc.1,
+            t.desc.2,
+            t.dst_pool.cast::<SiftScopePoolC>(),
+            t.dst_count,
+            key_ord_base,
+            t.byte_base,
+        )
+    }
 }
 unsafe fn append_pod_and_inc<T>(
     pool: *mut SiftScopePoolC,
     val: &T,
     count: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let res = crate::status_of(
-            err,
-            sift_rs_f2a_scpool_append(pool, ptr::from_ref(val).cast(), size_of::<T>() as u64),
-        );
+    unsafe {
+        let res = sift_rs_f2a_scpool_append(pool, ptr::from_ref(val).cast(), size_of::<T>() as u64);
         if res.is_ok() {
             *count += 1;
         }
         res
-    })
+    }
 }
 unsafe fn stitch_opt_shard(
     hr: *mut c_void,

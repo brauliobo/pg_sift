@@ -46,7 +46,6 @@ use crate::scope::store::types::{
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
-use sift_abi::SiftStatus;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
@@ -162,60 +161,42 @@ unsafe fn copy_stream_bytes(
     mut off: u64,
     mut len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut buf = vec![0u8; 32768];
-        while len > 0 {
-            let tk = len.min(buf.len() as u64);
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    err,
-                    sift_f2b_hook_bytes_read(src, off, tk, buf.as_mut_ptr().cast()),
-                )
-            });
-            crate::try_status!(unsafe {
-                crate::status_of(err, sift_f2b_hook_scope_write(out, buf.as_ptr().cast(), tk))
-            });
-            off += tk;
-            len -= tk;
-        }
-        SiftStatus::Ok
-    })
+    let mut buf = vec![0u8; 32768];
+    while len > 0 {
+        let tk = len.min(buf.len() as u64);
+        unsafe { sift_f2b_hook_bytes_read(src, off, tk, buf.as_mut_ptr().cast()) }?;
+        unsafe { sift_f2b_hook_scope_write(out, buf.as_ptr().cast(), tk) }?;
+        off += tk;
+        len -= tk;
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_f2b_hook_handoff_rewrite_mpost_run(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     old_ptr: *const SiftScopeMetaC,
     plan_ptr: *const CScopeHandoffPlan,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let old = &*old_ptr.cast::<SiftScopeMetaC>();
         let plan = &*plan_ptr.cast::<CScopeHandoffPlan>();
         let mp_sec = (&raw const old.member_postings).cast::<CSiftScopeSection>();
         if old.member_postings.len < size_of::<CMemberPostHdr>() as u64 || plan.any_remapped {
-            return crate::status_of(
-                err,
-                copy_stream_bytes(out, mp_sec, 0, old.member_postings.len),
-            );
+            return copy_stream_bytes(out, mp_sec, 0, old.member_postings.len);
         }
         let mut h = CMemberPostHdr::default();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2b_hook_bytes_read(
-                mp_sec,
-                0,
-                size_of::<CMemberPostHdr>() as u64,
-                (&raw mut h).cast()
-            )
-        ));
+        sift_f2b_hook_bytes_read(
+            mp_sec,
+            0,
+            size_of::<CMemberPostHdr>() as u64,
+            (&raw mut h).cast(),
+        )?;
         if h.magic != SIFT_MPOST_MAGIC
             || h.version != SIFT_MPOST_VER
             || h.nparts == 0
             || h.parts_off != size_of::<CMemberPostHdr>() as u64
             || h.blocks_off > old.member_postings.len
         {
-            return crate::status_of(
-                err,
-                copy_stream_bytes(out, mp_sec, 0, old.member_postings.len),
-            );
+            return copy_stream_bytes(out, mp_sec, 0, old.member_postings.len);
         }
         let mut np_vec = Vec::new();
         let mut pids_vec = Vec::new();
@@ -243,54 +224,39 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_rewrite_mpost_run(
         };
         let mut pdirs = vec![CMemberPostPart::default(); h.nparts as usize];
         let pdirs_bytes = (pdirs.len() * size_of::<CMemberPostPart>()) as u64;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2b_hook_bytes_read(mp_sec, h.parts_off, pdirs_bytes, pdirs.as_mut_ptr().cast())
-        ));
+        sift_f2b_hook_bytes_read(mp_sec, h.parts_off, pdirs_bytes, pdirs.as_mut_ptr().cast())?;
         for pd in &mut pdirs {
             let (mut gh, mut bg, mut ng) = (0u64, 0u32, 0u32);
-            crate::try_status!(crate::status_of(
-                err,
-                sift_pg_mpost_build_layout(
-                    pd.part_id,
-                    np_ptr.cast(),
-                    pids_ptr,
-                    plan.new_nparts,
-                    &mut gh,
-                    &mut bg,
-                    &mut ng
-                )
-            ));
+            sift_pg_mpost_build_layout(
+                pd.part_id,
+                np_ptr.cast(),
+                pids_ptr,
+                plan.new_nparts,
+                &mut gh,
+                &mut bg,
+                &mut ng,
+            )?;
             if ng == pd.ngranules {
                 pd.part_gen_hash = gh;
                 pd.base_granule = bg;
             }
         }
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2b_hook_scope_write(
-                out,
-                (&raw const h).cast(),
-                size_of::<CMemberPostHdr>() as u64
-            )
-        ));
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2b_hook_scope_write(out, pdirs.as_ptr().cast(), pdirs_bytes)
-        ));
+        sift_f2b_hook_scope_write(
+            out,
+            (&raw const h).cast(),
+            size_of::<CMemberPostHdr>() as u64,
+        )?;
+        sift_f2b_hook_scope_write(out, pdirs.as_ptr().cast(), pdirs_bytes)?;
         if old.member_postings.len > h.blocks_off {
-            return crate::status_of(
-                err,
-                copy_stream_bytes(
-                    out,
-                    mp_sec,
-                    h.blocks_off,
-                    old.member_postings.len - h.blocks_off,
-                ),
+            return copy_stream_bytes(
+                out,
+                mp_sec,
+                h.blocks_off,
+                old.member_postings.len - h.blocks_off,
             );
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn gen_stays_cb(arg: *mut c_void, gen_id: u64) -> bool {
     let p = unsafe { &*arg.cast::<CScopeHandoffPlan>() };
@@ -304,7 +270,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
     nh_out: *mut SiftScopeMetaHeaderC,
     nr_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let old = &*old_ptr.cast::<SiftScopeMetaC>();
         let plan = &*plan_ptr.cast::<CScopeHandoffPlan>();
         let mut whole: CSiftScopeSection = ptr::read((&raw const old.l0).cast());
@@ -316,26 +282,20 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
         whole.off = 0;
         whole.len = old.len;
         let mut tr = CScopeTrailer::default();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2b_hook_bytes_read(
-                &whole,
-                whole.len - size_of::<CScopeTrailer>() as u64,
-                size_of::<CScopeTrailer>() as u64,
-                (&raw mut tr).cast()
-            )
-        ));
+        sift_f2b_hook_bytes_read(
+            &whole,
+            whole.len - size_of::<CScopeTrailer>() as u64,
+            size_of::<CScopeTrailer>() as u64,
+            (&raw mut tr).cast(),
+        )?;
         let mut idir = [CScopeSecEntry::default(); SIFT_SCOPE_SECTIONS_CAP];
         let mut odir = [CScopeSecEntry::default(); SIFT_SCOPE_SECTIONS_CAP];
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2b_hook_bytes_read(
-                &whole,
-                tr.dir_off,
-                u64::from(tr.nsec) * (size_of::<CScopeSecEntry>() as u64),
-                idir.as_mut_ptr().cast()
-            )
-        ));
+        sift_f2b_hook_bytes_read(
+            &whole,
+            tr.dir_off,
+            u64::from(tr.nsec) * (size_of::<CScopeSecEntry>() as u64),
+            idir.as_mut_ptr().cast(),
+        )?;
         let mut nh = old.hdr;
         nh.nparts = plan.new_nparts;
         nh.total_granules = plan.new_total_g;
@@ -360,19 +320,16 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
         let mut roots: Vec<SiftScopeL2RootC> = Vec::new();
         if nr && old.hdr.nkeys > 0 {
             roots.resize(old.hdr.nkeys as usize, core::mem::zeroed());
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2b_hook_bytes_read(
-                    (&raw const old.l2).cast(),
-                    old.roots_off,
-                    (roots.len() * size_of::<SiftScopeL2RootC>()) as u64,
-                    roots.as_mut_ptr().cast()
-                )
-            ));
+            sift_f2b_hook_bytes_read(
+                (&raw const old.l2).cast(),
+                old.roots_off,
+                (roots.len() * size_of::<SiftScopeL2RootC>()) as u64,
+                roots.as_mut_ptr().cast(),
+            )?;
         }
         let mut onsec = 0usize;
         for se in idir.iter().take(tr.nsec as usize) {
-            crate::try_status!(crate::status_of(err, sift_f2b_hook_scope_write_pad(sw)));
+            sift_f2b_hook_scope_write_pad(sw)?;
             let s = (*sw.cast::<CScopeWrite>()).len;
             odir[onsec] = CScopeSecEntry {
                 tag: se.tag,
@@ -388,73 +345,51 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
                     } else {
                         nh.flags &= !SIFT_SMETA_L1_OFF64;
                     }
-                    let r1 = crate::status_of(
-                        err,
+                    let r1 = sift_f2b_hook_scope_write(
+                        sw,
+                        (&raw const nh).cast(),
+                        size_of::<SiftScopeMetaHeaderC>() as u64,
+                    );
+                    if r1.is_ok() && !plan.is_v3 && plan.new_nparts > 0 {
                         sift_f2b_hook_scope_write(
                             sw,
-                            (&raw const nh).cast(),
-                            size_of::<SiftScopeMetaHeaderC>() as u64,
-                        ),
-                    );
-                    if r1 == SiftStatus::Ok && !plan.is_v3 && plan.new_nparts > 0 {
-                        crate::status_of(
-                            err,
-                            sift_f2b_hook_scope_write(
-                                sw,
-                                plan.new_parts.cast(),
-                                u64::from(plan.new_nparts)
-                                    * (size_of::<CScopePartMapEntry>() as u64),
-                            ),
+                            plan.new_parts.cast(),
+                            u64::from(plan.new_nparts) * (size_of::<CScopePartMapEntry>() as u64),
                         )
                     } else {
                         r1
                     }
                 }
-                SEC_SCOPE_PART_DIR if plan.is_v3 => crate::status_of(
-                    err,
-                    sift_f2b_hook_scope_write(
-                        sw,
-                        plan.v3_part_dir.data.cast(),
-                        plan.v3_part_dir.len as u64,
-                    ),
+                SEC_SCOPE_PART_DIR if plan.is_v3 => sift_f2b_hook_scope_write(
+                    sw,
+                    plan.v3_part_dir.data.cast(),
+                    plan.v3_part_dir.len as u64,
                 ),
-                SEC_SCOPE_PART_OWNER => crate::status_of(
-                    err,
-                    sift_f2b_hook_scope_write(
-                        sw,
-                        plan.owners.cast(),
-                        u64::from(plan.new_nparts) * 8,
-                    ),
+                SEC_SCOPE_PART_OWNER => sift_f2b_hook_scope_write(
+                    sw,
+                    plan.owners.cast(),
+                    u64::from(plan.new_nparts) * 8,
                 ),
-                SEC_SCOPE_ENT_ROUTE => crate::guard::run_ffi(err, || {
-                    sift_rs_f2b_handoff_rewrite_ent_route(
-                        sw,
-                        (&raw const old.ent_route).cast(),
-                        plan_ptr.cast(),
-                    )
-                }),
-                SEC_SCOPE_MEMBER_POSTINGS => crate::status_of(
-                    err,
-                    sift_rs_f2b_handoff_rewrite_mpost(sw, old_ptr, plan_ptr),
+                SEC_SCOPE_ENT_ROUTE => sift_rs_f2b_handoff_rewrite_ent_route(
+                    sw,
+                    (&raw const old.ent_route).cast(),
+                    plan_ptr.cast(),
                 ),
+                SEC_SCOPE_MEMBER_POSTINGS => {
+                    sift_rs_f2b_handoff_rewrite_mpost(sw, old_ptr, plan_ptr)
+                }
                 SEC_SCOPE_ABSORBED => {
                     let mut a = SiftScopeAbsorbedC::default();
-                    let mut r1 = crate::status_of(
-                        err,
-                        sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), &mut a),
-                    );
-                    if r1 == SiftStatus::Ok {
-                        r1 = crate::status_of(
-                            err,
-                            sift_rs_f2a_scope_absorbed_keep(
-                                &mut a,
-                                gen_stays_cb,
-                                plan_ptr.cast_mut().cast(),
-                            ),
+                    let mut r1 = sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), &mut a);
+                    if r1.is_ok() {
+                        r1 = sift_rs_f2a_scope_absorbed_keep(
+                            &mut a,
+                            gen_stays_cb,
+                            plan_ptr.cast_mut().cast(),
                         );
                     }
-                    if r1 == SiftStatus::Ok && (a.nentries > 0 || a.seen != 0) {
-                        crate::status_of(err, sift_rs_f2a_scope_absorbed_write(sw, &a))
+                    if r1.is_ok() && (a.nentries > 0 || a.seen != 0) {
+                        sift_rs_f2a_scope_absorbed_write(sw, &a)
                     } else {
                         r1
                     }
@@ -464,100 +399,82 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
                     let nb = u64::from(old.hdr.nl0_slices) * 32;
                     let to = old.slices_off + nb;
                     let mut r1 = if old.slices_off > 0 {
-                        crate::status_of(err, copy_stream_bytes(sw, l0_sec, 0, old.slices_off))
+                        copy_stream_bytes(sw, l0_sec, 0, old.slices_off)
                     } else {
-                        SiftStatus::Ok
+                        Ok(())
                     };
-                    if r1 == SiftStatus::Ok && old.hdr.nl0_slices > 0 {
+                    if r1.is_ok() && old.hdr.nl0_slices > 0 {
                         let mut sb = vec![0u8; nb as usize];
-                        r1 = crate::status_of(
-                            err,
-                            sift_f2b_hook_bytes_read(
-                                l0_sec,
-                                old.slices_off,
-                                nb,
-                                sb.as_mut_ptr().cast(),
-                            ),
+                        r1 = sift_f2b_hook_bytes_read(
+                            l0_sec,
+                            old.slices_off,
+                            nb,
+                            sb.as_mut_ptr().cast(),
                         );
-                        if r1 == SiftStatus::Ok {
+                        if r1.is_ok() {
                             sift_rs_f2b_handoff_remap_l0_slices(
                                 opt_slice_mut(sb.as_mut_ptr(), (old.hdr.nl0_slices as usize) * 32),
                                 opt_slice(plan.remap, (old.hdr.total_granules as u32) as usize),
                             );
-                            r1 = crate::status_of(
-                                err,
-                                sift_f2b_hook_scope_write(sw, sb.as_ptr().cast(), nb),
-                            );
+                            r1 = sift_f2b_hook_scope_write(sw, sb.as_ptr().cast(), nb);
                         }
                     }
-                    if r1 == SiftStatus::Ok && to < old.l0.len {
-                        crate::status_of(err, copy_stream_bytes(sw, l0_sec, to, old.l0.len - to))
+                    if r1.is_ok() && to < old.l0.len {
+                        copy_stream_bytes(sw, l0_sec, to, old.l0.len - to)
                     } else {
                         r1
                     }
                 }
-                SEC_SCOPE_L1 if nr => {
-                    crate::status_of(err, rewrite_l1_section(old, plan, sw, s, &mut l1_64))
+                SEC_SCOPE_L1 if nr => rewrite_l1_section(old, plan, sw, s, &mut l1_64),
+                SEC_SCOPE_TOPK if nr => {
+                    rewrite_topk_section(old, plan, sw, &mut roots, wn, &mut odir[onsec].flags)
                 }
-                SEC_SCOPE_TOPK if nr => crate::status_of(
-                    err,
-                    rewrite_topk_section(old, plan, sw, &mut roots, wn, &mut odir[onsec].flags),
-                ),
                 SEC_SCOPE_L2 if nr => {
                     let l2_sec = (&raw const old.l2).cast::<CSiftScopeSection>();
                     let rbytes = u64::from(old.hdr.nkeys) * (size_of::<SiftScopeL2RootC>() as u64);
                     let to = old.roots_off + rbytes;
                     let mut r1 = if old.roots_off > 0 {
-                        crate::status_of(err, copy_stream_bytes(sw, l2_sec, 0, old.roots_off))
+                        copy_stream_bytes(sw, l2_sec, 0, old.roots_off)
                     } else {
-                        SiftStatus::Ok
+                        Ok(())
                     };
-                    if r1 == SiftStatus::Ok && !roots.is_empty() {
-                        r1 = crate::status_of(
-                            err,
-                            sift_f2b_hook_scope_write(sw, roots.as_ptr().cast(), rbytes),
-                        );
+                    if r1.is_ok() && !roots.is_empty() {
+                        r1 = sift_f2b_hook_scope_write(sw, roots.as_ptr().cast(), rbytes);
                     }
-                    if r1 == SiftStatus::Ok && to < old.l2.len {
-                        crate::status_of(err, copy_stream_bytes(sw, l2_sec, to, old.l2.len - to))
+                    if r1.is_ok() && to < old.l2.len {
+                        copy_stream_bytes(sw, l2_sec, to, old.l2.len - to)
                     } else {
                         r1
                     }
                 }
-                _ => crate::status_of(err, copy_stream_bytes(sw, &whole, se.off, se.len)),
+                _ => copy_stream_bytes(sw, &whole, se.off, se.len),
             };
-            sift_pg_base::try_status!(rs);
+            rs?;
             odir[onsec].len = (*sw.cast::<CScopeWrite>()).len - s;
             onsec += 1;
         }
-        crate::try_status!(crate::status_of(err, sift_f2b_hook_scope_write_pad(sw)));
+        sift_f2b_hook_scope_write_pad(sw)?;
         let otr = CScopeTrailer {
             magic: SIFT_SCOPE_META_MAGIC,
             nsec: onsec as u32,
             dir_off: (*sw.cast::<CScopeWrite>()).len,
         };
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2b_hook_scope_write(
-                sw,
-                odir.as_ptr().cast(),
-                (onsec * size_of::<CScopeSecEntry>()) as u64
-            )
-        ));
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2b_hook_scope_write(
-                sw,
-                (&raw const otr).cast(),
-                size_of::<CScopeTrailer>() as u64
-            )
-        ));
+        sift_f2b_hook_scope_write(
+            sw,
+            odir.as_ptr().cast(),
+            (onsec * size_of::<CScopeSecEntry>()) as u64,
+        )?;
+        sift_f2b_hook_scope_write(
+            sw,
+            (&raw const otr).cast(),
+            size_of::<CScopeTrailer>() as u64,
+        )?;
         if !nh_out.is_null() {
             ptr::write(nh_out.cast::<SiftScopeMetaHeaderC>(), nh);
         }
         sift_pg_base::guard::write_opt(nr_out, nr);
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn rewrite_l1_section(
     old: &SiftScopeMetaC,
@@ -566,31 +483,25 @@ unsafe fn rewrite_l1_section(
     sec_start: u64,
     l1_64: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let nn = old.hdr.nl1_nodes as usize;
         let mut ds: Vec<SiftScopeL1NodeC> = Vec::with_capacity(nn);
         let mut hi: Vec<u32> = vec![0u32; nn];
         *l1_64 = false;
         let mut blk: StringInfoDataC = core::mem::zeroed();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_stringinfo_init((&raw mut blk).cast())
-        ));
+        sift_pg_stringinfo_init((&raw mut blk).cast())?;
         let l1_sec = (&raw const old.l1).cast::<CSiftScopeSection>();
         let mut refs = [core::mem::zeroed::<SiftScopeGranRefC>(); SIFT_SCOPE_L1_CAP];
-        let mut status = SiftStatus::Ok;
+        let mut status: Result<(), sift_host::SiftError> = Ok(());
         for k in 0..nn {
             let mut nd = SiftScopeL1NodeC::default();
-            status = crate::status_of(
-                err,
-                sift_f2a_scope_node_at(core::ptr::from_ref(old), k as u32, &mut nd),
-            );
-            if status != SiftStatus::Ok {
+            status = sift_f2a_scope_node_at(core::ptr::from_ref(old), k as u32, &mut nd);
+            if status.is_err() {
                 break;
             }
             let mut slo = 0u64;
-            status = crate::status_of(err, sift_rs_f2a_scope_l1_base(old, &nd, &mut slo));
-            if status != SiftStatus::Ok {
+            status = sift_rs_f2a_scope_l1_base(old, &nd, &mut slo);
+            if status.is_err() {
                 break;
             }
             let ob = if (nd.flags & SIFT_L1_REL_OFF) != 0 {
@@ -601,22 +512,16 @@ unsafe fn rewrite_l1_section(
             let slen = (sift_block_end(&nd) - u64::from(ob)) as u32;
             let orl = nd.ref_len;
             let mut nref = 0u32;
-            status = crate::status_of(
-                err,
-                sift_rs_f2a_scope_node_refs(old, &nd, refs.as_mut_ptr(), &mut nref),
-            );
-            if status != SiftStatus::Ok {
+            status = sift_rs_f2a_scope_node_refs(old, &nd, refs.as_mut_ptr(), &mut nref);
+            if status.is_err() {
                 break;
             }
             for rf in refs.iter_mut().take(nd.nrefs as usize) {
                 rf.global_granule_idx = *plan.remap.add(rf.global_granule_idx as usize);
             }
             blk.len = 0;
-            status = crate::status_of(
-                err,
-                sift_rs_f2a_put_refs(&mut blk, refs.as_ptr(), u32::from(nd.nrefs)),
-            );
-            if status != SiftStatus::Ok {
+            status = sift_rs_f2a_put_refs(&mut blk, refs.as_ptr(), u32::from(nd.nrefs));
+            if status.is_err() {
                 break;
             }
             let cur_len = blk.len as usize;
@@ -627,26 +532,23 @@ unsafe fn rewrite_l1_section(
             }
             if tail_n > 0 {
                 merged.resize(cur_len + tail_n, 0);
-                status = crate::status_of(
-                    err,
-                    sift_f2b_hook_bytes_read(
-                        l1_sec,
-                        slo + u64::from(orl),
-                        tail_n as u64,
-                        merged.as_mut_ptr().add(cur_len).cast(),
-                    ),
+                status = sift_f2b_hook_bytes_read(
+                    l1_sec,
+                    slo + u64::from(orl),
+                    tail_n as u64,
+                    merged.as_mut_ptr().add(cur_len).cast(),
                 );
-                if status != SiftStatus::Ok {
+                if status.is_err() {
                     break;
                 }
             }
-            status = crate::status_of(err, sift_f2b_hook_scope_write_pad(sw));
-            if status != SiftStatus::Ok {
+            status = sift_f2b_hook_scope_write_pad(sw);
+            if status.is_err() {
                 break;
             }
             let sw_off = (*sw.cast::<CScopeWrite>()).len - sec_start;
             let mut is64 = false;
-            status = crate::guard::run_ffi(err, || {
+            status = {
                 sift_rs_f2b_handoff_patch_l1_node(
                     &mut nd,
                     &mut merged,
@@ -656,15 +558,12 @@ unsafe fn rewrite_l1_section(
                     &mut hi[k],
                     &mut is64,
                 )
-            });
-            if status != SiftStatus::Ok {
+            };
+            if status.is_err() {
                 break;
             }
-            status = crate::status_of(
-                err,
-                sift_f2b_hook_scope_write(sw, merged.as_ptr().cast(), merged.len() as u64),
-            );
-            if status != SiftStatus::Ok {
+            status = sift_f2b_hook_scope_write(sw, merged.as_ptr().cast(), merged.len() as u64);
+            if status.is_err() {
                 break;
             }
             *l1_64 |= is64;
@@ -673,35 +572,23 @@ unsafe fn rewrite_l1_section(
         if !blk.data.is_null() {
             sift_host_free(blk.data);
         }
-        sift_pg_base::try_status!(status);
+        status?;
         let pl = (*sw.cast::<CScopeWrite>()).len - sec_start;
-        crate::try_status!(crate::status_of(err, sift_f2b_hook_scope_write_pad(sw)));
+        sift_f2b_hook_scope_write_pad(sw)?;
         if !ds.is_empty() {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2b_hook_scope_write(
-                    sw,
-                    ds.as_ptr().cast(),
-                    (ds.len() * size_of::<SiftScopeL1NodeC>()) as u64
-                )
-            ));
+            sift_f2b_hook_scope_write(
+                sw,
+                ds.as_ptr().cast(),
+                (ds.len() * size_of::<SiftScopeL1NodeC>()) as u64,
+            )?;
         }
         if *l1_64 && !hi.is_empty() {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2b_hook_scope_write(sw, hi.as_ptr().cast(), (hi.len() * 4) as u64)
-            ));
+            sift_f2b_hook_scope_write(sw, hi.as_ptr().cast(), (hi.len() * 4) as u64)?;
         }
         let f = [nn as u32, if *l1_64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }];
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2b_hook_scope_write(sw, f.as_ptr().cast(), 8)
-        ));
-        crate::status_of(
-            err,
-            sift_f2b_hook_scope_write(sw, (&raw const pl).cast(), 8),
-        )
-    })
+        sift_f2b_hook_scope_write(sw, f.as_ptr().cast(), 8)?;
+        sift_f2b_hook_scope_write(sw, (&raw const pl).cast(), 8)
+    }
 }
 unsafe fn rewrite_topk_section(
     old: &SiftScopeMetaC,
@@ -711,17 +598,14 @@ unsafe fn rewrite_topk_section(
     wn: bool,
     flags_out: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let nk = old.hdr.nkeys as usize;
         let nrg = sift_hdr_rings(&old.hdr);
         let mut recs: Vec<SiftKeyRecC> = vec![core::mem::zeroed(); nk.max(1)];
         let mut rb: StringInfoDataC = core::mem::zeroed();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_stringinfo_init((&raw mut rb).cast())
-        ));
+        sift_pg_stringinfo_init((&raw mut rb).cast())?;
         let mut owned_bufs: Vec<Vec<u8>> = Vec::with_capacity(nk);
-        let mut status = SiftStatus::Ok;
+        let mut status: Result<(), sift_host::SiftError> = Ok(());
         for k in 0..nk {
             recs[k].root = roots[k];
             recs[k].topk_wide = wn;
@@ -733,17 +617,14 @@ unsafe fn rewrite_topk_section(
             for r in 0..nrg {
                 let mut e = [core::mem::zeroed::<SiftScopeNewestC>(); SIFT_SCOPE_TOPK_CAP];
                 let mut ne = 0u32;
-                status = crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_topk_get_ring(
-                        core::ptr::from_ref(old),
-                        &roots[k],
-                        r,
-                        e.as_mut_ptr(),
-                        &mut ne,
-                    ),
+                status = sift_rs_f2a_scope_topk_get_ring(
+                    core::ptr::from_ref(old),
+                    &roots[k],
+                    r,
+                    e.as_mut_ptr(),
+                    &mut ne,
                 );
-                if status != SiftStatus::Ok {
+                if status.is_err() {
                     break;
                 }
                 for item in e.iter_mut().take(ne as usize) {
@@ -753,15 +634,12 @@ unsafe fn rewrite_topk_section(
                 h.n = ne;
                 h.e = e.as_mut_ptr();
                 let mut written = 0u32;
-                status = crate::status_of(
-                    err,
-                    sift_rs_f2a_topk_write(&h, wn, (&raw mut rb).cast(), &mut written),
-                );
-                if status != SiftStatus::Ok {
+                status = sift_rs_f2a_topk_write(&h, wn, (&raw mut rb).cast(), &mut written);
+                if status.is_err() {
                     break;
                 }
             }
-            if status != SiftStatus::Ok {
+            if status.is_err() {
                 break;
             }
             let mut copy = Vec::new();
@@ -777,20 +655,17 @@ unsafe fn rewrite_topk_section(
         if !rb.data.is_null() {
             sift_host_free(rb.data);
         }
-        sift_pg_base::try_status!(status);
+        status?;
         let mut sec_flags = 0u32;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_scope_topk_write(sw, recs.as_mut_ptr(), nk as u32, nrg, wn, &mut sec_flags)
-        ));
+        sift_rs_f2a_scope_topk_write(sw, recs.as_mut_ptr(), nk as u32, nrg, wn, &mut sec_flags)?;
         *flags_out = sec_flags as u16;
         for k in 0..nk {
             roots[k].topk_off = recs[k].root.topk_off;
             roots[k].reserved0 = recs[k].root.reserved0;
         }
         drop(owned_bufs);
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 /* ---- 2. build_fused_par helper hooks (from bottom of f2_scope_pg_dims_h.c) ---- */
 pub(crate) unsafe fn sift_f2b_hook_gen_map_init_put(
@@ -798,17 +673,15 @@ pub(crate) unsafe fn sift_f2b_hook_gen_map_init_put(
     pts_ptr: *const CSiftScopePartMapEntry,
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        crate::try_status!(unsafe { crate::status_of(err, sift_pg_gen_map_init(gm, n.max(1))) });
-        let pts = pts_ptr.cast::<CScopePartMapEntry>();
-        for i in 0..n {
-            let g = unsafe { (*pts.add(i as usize)).part_gen };
-            if g != 0 {
-                unsafe { sift_pg_gen_map_put(gm, g, i) };
-            }
+    unsafe { sift_pg_gen_map_init(gm, n.max(1)) }?;
+    let pts = pts_ptr.cast::<CScopePartMapEntry>();
+    for i in 0..n {
+        let g = unsafe { (*pts.add(i as usize)).part_gen };
+        if g != 0 {
+            unsafe { sift_pg_gen_map_put(gm, g, i) };
         }
-        SiftStatus::Ok
-    })
+    }
+    Ok(())
 }
 pub(crate) fn sift_f2b_hook_meta_nparts_part_at(m: &SiftScopeMetaC, np: &mut u32) {
     *np = m.hdr.nparts;

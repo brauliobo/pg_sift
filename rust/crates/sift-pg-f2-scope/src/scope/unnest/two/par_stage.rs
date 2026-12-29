@@ -1,4 +1,3 @@
-use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::unnest::two::outer::STREAM_MAX_AGGS;
 use crate::f2::scope::unnest::two::par_fold::{
     ContKind, SIFT_VEC_WORDS, STREAM_PAR_OVERFLOW, SlotState, StreamParState, fold_batch,
@@ -7,7 +6,7 @@ use crate::f2::scope::unnest::two::par_fold::{
 use crate::shared::CSiftVec;
 use core::ffi::c_void;
 use core::{ptr, slice};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub(crate) unsafe extern "C" fn stream_stop_cb(arg: *mut c_void) {
     let p = unsafe { &*arg.cast::<StreamParState>() };
     {
@@ -40,131 +39,114 @@ pub(crate) unsafe extern "C" fn stream_work_cb(worker: i32, arg: *mut c_void) {
     }
 }
 impl StreamParState {
-    fn emit_batch(&mut self, slot_idx: usize, err: *mut SiftErrBuf) -> SiftStatus {
+    fn emit_batch(&mut self, slot_idx: usize) -> Result<(), SiftError> {
         unsafe {
             let b = &self.pool[slot_idx];
             if b.cont_kind == ContKind::First || b.cont_kind == ContKind::Mid {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             if b.cont_kind == ContKind::Last {
                 if !b.outer.is_null() {
                     let mut ok = false;
-                    crate::try_status!(crate::status_of(
-                        err,
-                        crate::f2::scope::unnest::two::outer::sift_rs_two_stream_outer_emit(
-                            &mut self.outer_scratch,
-                            self.fold,
-                            b.outer.cast(),
-                            self.codes,
-                            &mut ok
-                        )
-                    ));
-                    if ok {
-                        return SiftStatus::Ok;
-                    }
-                }
-                for r in &b.cont_result {
-                    crate::try_status!(crate::status_of(
-                        err,
-                        pg_two_par_emit_result(
-                            self.emit_cb,
-                            self.emit_words_cb,
-                            self.arg,
-                            self.info.naggs,
-                            self.info.averages,
-                            true,
-                            i32::from(r.arm),
-                            0,
-                            ptr::null(),
-                            r.key.as_ptr(),
-                            r.key_valid,
-                            r.agg.as_ptr(),
-                            r.agg_valid
-                        )
-                    ));
-                }
-                return SiftStatus::Ok;
-            }
-            let mut outer_emitted = false;
-            if !b.outer.is_null() {
-                crate::try_status!(crate::status_of(
-                    err,
                     crate::f2::scope::unnest::two::outer::sift_rs_two_stream_outer_emit(
                         &mut self.outer_scratch,
                         self.fold,
                         b.outer.cast(),
                         self.codes,
-                        &mut outer_emitted
-                    )
-                ));
+                        &mut ok,
+                    )?;
+                    if ok {
+                        return Ok(());
+                    }
+                }
+                for r in &b.cont_result {
+                    pg_two_par_emit_result(
+                        self.emit_cb,
+                        self.emit_words_cb,
+                        self.arg,
+                        self.info.naggs,
+                        self.info.averages,
+                        true,
+                        i32::from(r.arm),
+                        0,
+                        ptr::null(),
+                        r.key.as_ptr(),
+                        r.key_valid,
+                        r.agg.as_ptr(),
+                        r.agg_valid,
+                    )?;
+                }
+                return Ok(());
+            }
+            let mut outer_emitted = false;
+            if !b.outer.is_null() {
+                crate::f2::scope::unnest::two::outer::sift_rs_two_stream_outer_emit(
+                    &mut self.outer_scratch,
+                    self.fold,
+                    b.outer.cast(),
+                    self.codes,
+                    &mut outer_emitted,
+                )?;
             }
             if !outer_emitted || b.has_overflow {
                 let narms = self.info.narms as usize;
                 for f in 0..usize::from(b.nfacts) {
                     if b.nresult[f] == STREAM_PAR_OVERFLOW {
-                        crate::try_status!(crate::status_of(
-                            err,
-                            pg_two_par_call_serial(
-                                self.serial_cb,
-                                self.finish_fact_cb,
-                                self.arg,
-                                b.nraw,
-                                b.rows.as_ptr(),
-                                b.fact[f],
-                                b.fact[f + 1],
-                                b.keys.as_ptr(),
-                                b.args.as_ptr(),
-                                b.keep.as_ptr().cast::<u64>(),
-                                true,
-                                self.rejected_ptr
-                            )
-                        ));
+                        pg_two_par_call_serial(
+                            self.serial_cb,
+                            self.finish_fact_cb,
+                            self.arg,
+                            b.nraw,
+                            b.rows.as_ptr(),
+                            b.fact[f],
+                            b.fact[f + 1],
+                            b.keys.as_ptr(),
+                            b.args.as_ptr(),
+                            b.keep.as_ptr().cast::<u64>(),
+                            true,
+                            self.rejected_ptr,
+                        )?;
                         if *self.rejected_ptr {
-                            return SiftStatus::Ok;
+                            return Ok(());
                         }
                     } else if !outer_emitted {
                         let base = usize::from(b.fact[f]) * narms;
                         for i in 0..(b.nresult[f] as usize) {
                             let r = &b.result[base + i];
-                            crate::try_status!(crate::status_of(
-                                err,
-                                pg_two_par_emit_result(
-                                    self.emit_cb,
-                                    self.emit_words_cb,
-                                    self.arg,
-                                    self.info.naggs,
-                                    self.info.averages,
-                                    false,
-                                    i32::from(r.arm),
-                                    r.row,
-                                    b.keys.as_ptr(),
-                                    ptr::null(),
-                                    r.key_valid,
-                                    r.agg.as_ptr(),
-                                    r.agg_valid
-                                )
-                            ));
+                            pg_two_par_emit_result(
+                                self.emit_cb,
+                                self.emit_words_cb,
+                                self.arg,
+                                self.info.naggs,
+                                self.info.averages,
+                                false,
+                                i32::from(r.arm),
+                                r.row,
+                                b.keys.as_ptr(),
+                                ptr::null(),
+                                r.key_valid,
+                                r.agg.as_ptr(),
+                                r.agg_valid,
+                            )?;
                         }
                     }
                 }
             }
-            SiftStatus::Ok
+            Ok(())
         }
     }
-    fn retire_slot(&mut self, slot_idx: usize, err: *mut SiftErrBuf) -> SiftStatus {
+    fn retire_slot(&mut self, slot_idx: usize) -> Result<(), SiftError> {
         unsafe {
-            if let Err(st) = check_interrupts(err) {
-                return st;
-            }
+            sift_pg_base::pg::check_interrupts()?;
             let b_rej = self.pool[slot_idx].rejected;
-            let mut st = SiftStatus::Ok;
+            let mut st = Ok(());
             if b_rej {
                 *self.rejected_ptr = true;
             } else {
                 let rejected = *self.rejected_ptr;
                 if !rejected {
                     self.batches += 1;
-                    st = self.emit_batch(slot_idx, err);
+                    st = self.emit_batch(slot_idx);
                 }
             }
             let mut q = self.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
@@ -173,7 +155,7 @@ impl StreamParState {
             st
         }
     }
-    pub(crate) fn retire_ready(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+    pub(crate) fn retire_ready(&mut self) -> Result<(), SiftError> {
         loop {
             let done_idx = {
                 let mut q = self.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
@@ -184,20 +166,18 @@ impl StreamParState {
                 found
             };
             let Some(idx) = done_idx else {
-                return SiftStatus::Ok;
+                return Ok(());
             };
-            crate::try_status!(self.retire_slot(idx, err));
+            self.retire_slot(idx)?;
         }
     }
-    pub(crate) fn reclaim(&mut self, keep: usize, err: *mut SiftErrBuf) -> SiftStatus {
+    pub(crate) fn reclaim(&mut self, keep: usize) -> Result<(), SiftError> {
         loop {
-            if let Err(st) = check_interrupts(err) {
-                return st;
-            }
+            sift_pg_base::pg::check_interrupts()?;
             let done_idx = {
                 let mut q = self.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
                 if q.inflight <= keep {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 loop {
                     if let Some(i) = q.slot_states.iter().position(|&s| s == SlotState::Done) {
@@ -218,15 +198,11 @@ impl StreamParState {
                     }
                 }
             };
-            crate::try_status!(self.retire_slot(done_idx, err));
+            self.retire_slot(done_idx)?;
         }
     }
-    fn acquire_next_slot(
-        &mut self,
-        exclude: usize,
-        err: *mut SiftErrBuf,
-    ) -> Result<Option<usize>, SiftStatus> {
-        crate::check_status(self.retire_ready(err))?;
+    fn acquire_next_slot(&mut self, exclude: usize) -> Result<Option<usize>, SiftError> {
+        self.retire_ready()?;
         if unsafe { *self.rejected_ptr } {
             return Ok(None);
         }
@@ -236,7 +212,7 @@ impl StreamParState {
             .unwrap_or_else(|e| e.into_inner())
             .inflight;
         if inflight >= self.nslots {
-            crate::check_status(self.reclaim(self.nslots - 1, err))?;
+            self.reclaim(self.nslots - 1)?;
         }
         if unsafe { *self.rejected_ptr } {
             return Ok(None);
@@ -249,12 +225,7 @@ impl StreamParState {
         }
         Ok(None)
     }
-    fn enqueue_batch(
-        &mut self,
-        slot_idx: usize,
-        next_idx: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    fn enqueue_batch(&mut self, slot_idx: usize, next_idx: usize) -> Result<(), SiftError> {
         {
             let b = &mut self.pool[slot_idx];
             b.rejected = false;
@@ -263,17 +234,14 @@ impl StreamParState {
         self.stage_idx = next_idx;
         if !self.started {
             let self_ptr = (&raw mut *self).cast();
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    err,
-                    pg_two_par_pool_start(
-                        self.threads as i32,
-                        stream_work_cb,
-                        stream_stop_cb,
-                        self_ptr,
-                    ),
+            unsafe {
+                pg_two_par_pool_start(
+                    self.threads as i32,
+                    stream_work_cb,
+                    stream_stop_cb,
+                    self_ptr,
                 )
-            });
+            }?;
             self.started = true;
         }
         {
@@ -283,7 +251,7 @@ impl StreamParState {
             q.inflight += 1;
             self.work_cv.notify_one();
         }
-        self.retire_ready(err)
+        self.retire_ready()
     }
     fn copy_stage_tail(&mut self, src_idx: usize, tail_start: u16, dst_idx: usize) {
         unsafe {
@@ -352,7 +320,7 @@ impl StreamParState {
             }
         }
     }
-    pub(crate) fn publish_stage(&mut self, keep_tail: bool, err: *mut SiftErrBuf) -> SiftStatus {
+    pub(crate) fn publish_stage(&mut self, keep_tail: bool) -> Result<(), SiftError> {
         let cur = self.stage_idx;
         let ncomplete = if keep_tail {
             self.pool[cur].nfacts - 1
@@ -365,12 +333,10 @@ impl StreamParState {
             self.pool[cur].nrows
         };
         if ncomplete == 0 || tail_start == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let next = match self.acquire_next_slot(cur, err) {
-            Ok(Some(idx)) => idx,
-            Ok(None) => return SiftStatus::Ok,
-            Err(st) => return st,
+        let Some(next) = self.acquire_next_slot(cur)? else {
+            return Ok(());
         };
         self.copy_stage_tail(cur, tail_start, next);
         {
@@ -390,18 +356,12 @@ impl StreamParState {
                 }
             }
         }
-        self.enqueue_batch(cur, next, err)
+        self.enqueue_batch(cur, next)
     }
-    pub(crate) fn publish_cont_stage(
-        &mut self,
-        kind: ContKind,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    pub(crate) fn publish_cont_stage(&mut self, kind: ContKind) -> Result<(), SiftError> {
         let cur = self.stage_idx;
-        let next = match self.acquire_next_slot(cur, err) {
-            Ok(Some(idx)) => idx,
-            Ok(None) => return SiftStatus::Ok,
-            Err(st) => return st,
+        let Some(next) = self.acquire_next_slot(cur)? else {
+            return Ok(());
         };
         let nkeys = self.info.nkeys as usize;
         let naggs = self.info.naggs as usize;
@@ -416,7 +376,7 @@ impl StreamParState {
             b.fact[0] = 0;
             b.fact[1] = b.nrows;
         }
-        self.enqueue_batch(cur, next, err)
+        self.enqueue_batch(cur, next)
     }
     pub(crate) fn bulk_load_stage(
         &mut self,

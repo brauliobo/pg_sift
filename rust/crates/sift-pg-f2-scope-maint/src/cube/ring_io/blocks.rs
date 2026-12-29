@@ -222,7 +222,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_can_append(
     add_len: u64,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let MetaTopkGet {
             topk,
             raw: topk_raw,
@@ -231,32 +231,32 @@ pub unsafe fn sift_rs_f2a_scope_topk_can_append(
         } = meta_topk_get(old);
         if !topk_raw.is_null() {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let read_fn = sift_f2a_topk_read_blocks_fn();
         if topk.read != read_fn {
             *ok_out = !topk_packed;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let b = &mut *(topk.arg.cast::<TopKBlocks>());
         if !b.loaded {
-            let ok = sift_pg_base::try_status!(value, topk_ensure_loaded(b, err));
+            let ok = crate::call_host_val(|err| topk_ensure_loaded(b, err))?;
             if !ok {
                 *ok_out = false;
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         if b.count == 0 {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (prev, last) = (
             (*b.fences.add((b.count - 1) as usize)).raw_off,
             (*b.fences.add(b.count as usize)).raw_off,
         );
         *ok_out = (last - prev) + add_len <= u64::from(b.cap);
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn topk_copy_all(
     sec: *const SiftScopeSectionC,
@@ -322,19 +322,16 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
     flags_out: &mut u16,
     delta_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let MetaTopkGet { topk: old_topk, .. } = meta_topk_get(old);
         let read_fn = sift_f2a_topk_read_blocks_fn();
         if old_topk.read != read_fn {
             *delta_out = old_topk.len;
             *flags_out = 0;
             if old_topk.len > 0 {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_stream_range(out, ptr::from_ref(&old_topk), 0, old_topk.len)
-                ));
+                sift_f2a_scope_stream_range(out, ptr::from_ref(&old_topk), 0, old_topk.len)?;
             }
-            return crate::status_of(err, topk_copy_all(pat_topk, out, ptr::null_mut()));
+            return topk_copy_all(pat_topk, out, ptr::null_mut());
         }
         let (b, pat) = (&mut *(old_topk.arg.cast::<TopKBlocks>()), &*pat_topk);
         let n = b.count;
@@ -343,10 +340,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
         let new_raw = last_raw + pat.len;
         *delta_out = lz.raw_off;
         if pat.len == 0 {
-            let st = crate::status_of(
-                err,
-                sift_f2a_scope_stream_range(out, ptr::from_ref(&b.disk), 0, b.disk.len),
-            );
+            let st = sift_f2a_scope_stream_range(out, ptr::from_ref(&b.disk), 0, b.disk.len);
             if st.is_ok() {
                 *flags_out = if b.wide {
                     SIFT_SEC_TOPK_BLOCKS64 as u16
@@ -357,39 +351,29 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
             return st;
         }
         if la.stored_off > 0 {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_scope_stream_range(out, ptr::from_ref(&b.disk), 0, la.stored_off)
-            ));
+            sift_f2a_scope_stream_range(out, ptr::from_ref(&b.disk), 0, la.stored_off)?;
         }
         let mut raw = vec![0u8; new_raw as usize];
         if last_raw > 0 {
             if last_stored == last_raw {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_bytes_read(
-                        ptr::from_ref(&b.disk),
-                        la.stored_off,
-                        last_raw,
-                        raw.as_mut_ptr().cast()
-                    )
-                ));
+                sift_f2a_bytes_read(
+                    ptr::from_ref(&b.disk),
+                    la.stored_off,
+                    last_raw,
+                    raw.as_mut_ptr().cast(),
+                )?;
             } else {
-                let p = sift_pg_base::try_status!(
-                    value,
+                let p = crate::call_host_val(|err| {
                     unpack_block(b, n - 1, last_stored as u32, last_raw as u32, err)
-                );
+                })?;
                 ptr::copy_nonoverlapping(p, raw.as_mut_ptr(), last_raw as usize);
             }
         }
-        crate::try_status!(crate::status_of(
-            err,
-            topk_copy_all(
-                pat_topk,
-                ptr::null_mut(),
-                raw.as_mut_ptr().add(last_raw as usize)
-            )
-        ));
+        topk_copy_all(
+            pat_topk,
+            ptr::null_mut(),
+            raw.as_mut_ptr().add(last_raw as usize),
+        )?;
         let have_lz4 = sift_host_colz_available(SIFT_CC_ALG_LZ4);
         let comp = if last_stored < last_raw && new_raw > 0 && have_lz4 {
             lz4_try_compress(&raw).filter(|c| new_raw <= (c.len() as u64).saturating_mul(255))
@@ -400,10 +384,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
             Some(c) => (c.as_slice(), c.len() as u64),
             None => (raw.as_slice(), new_raw),
         };
-        crate::try_status!(crate::status_of(
-            err,
-            crate::f2::cube::write_bytes_st(out, write_bytes)
-        ));
+        crate::f2::cube::write_bytes_st(out, write_bytes)?;
         let mut fences = vec![SiftScopeTopKBlock64C::default(); n as usize + 1];
         ptr::copy_nonoverlapping(b.fences, fences.as_mut_ptr(), n as usize);
         fences[n as usize] = SiftScopeTopKBlock64C {
@@ -411,19 +392,19 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
             stored_off: la.stored_off + new_stored,
         };
         let mut flags_u32 = 0u32;
-        let st = crate::status_of(err, write_topk_fences_dir(out, &fences, &mut flags_u32));
+        let st = write_topk_fences_dir(out, &fences, &mut flags_u32);
         if st.is_ok() {
             *flags_out = flags_u32 as u16;
         }
         st
-    })
+    }
 }
 pub(super) unsafe fn write_topk_fences_dir(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     fences: &[SiftScopeTopKBlock64C],
     flags_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let end_f = fences.last().copied().unwrap_or_default();
         let (st, flag) =
             if end_f.raw_off <= u64::from(u32::MAX) && end_f.stored_off <= u64::from(u32::MAX) {
@@ -434,23 +415,17 @@ pub(super) unsafe fn write_topk_fences_dir(
                         stored_off: f.stored_off as u32,
                     })
                     .collect();
-                let st = crate::status_of(
-                    err,
-                    sift_f2a_scope_write(
-                        out,
-                        small.as_ptr().cast(),
-                        (small.len() * size_of::<SiftScopeTopKBlockC>()) as u64,
-                    ),
+                let st = sift_f2a_scope_write(
+                    out,
+                    small.as_ptr().cast(),
+                    (small.len() * size_of::<SiftScopeTopKBlockC>()) as u64,
                 );
                 (st, SIFT_SEC_TOPK_BLOCKS)
             } else {
-                let st = crate::status_of(
-                    err,
-                    sift_f2a_scope_write(
-                        out,
-                        fences.as_ptr().cast(),
-                        core::mem::size_of_val(fences) as u64,
-                    ),
+                let st = sift_f2a_scope_write(
+                    out,
+                    fences.as_ptr().cast(),
+                    core::mem::size_of_val(fences) as u64,
                 );
                 (st, SIFT_SEC_TOPK_BLOCKS64)
             };
@@ -458,5 +433,5 @@ pub(super) unsafe fn write_topk_fences_dir(
             *flags_out = flag;
         }
         st
-    })
+    }
 }

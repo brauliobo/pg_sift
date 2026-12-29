@@ -7,9 +7,9 @@ pub(crate) unsafe fn sift_pg_scope_am_ref_header(
     found_out: &mut bool,
     has_ref_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *has_ref_out = false;
-        crate::scope::store::pg::host_try_copy(err, || {
+        crate::scope::store::pg::pg_try_copy(|| {
             *has_ref_out = crate::scope::store::am_rt::sift_scope_am_ref_header(
                 st.cast(),
                 sref,
@@ -17,5 +17,5 @@ pub(crate) unsafe fn sift_pg_scope_am_ref_header(
                 found_out,
             )
         })
-    })
+    }
 }

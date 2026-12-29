@@ -209,12 +209,12 @@ pub(crate) unsafe fn ensure_key_excl(
     ex: *mut *mut abi::SiftKeyExclC,
     shape: abi::SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if !(*ex).is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let p = palloc(core::mem::size_of::<abi::SiftKeyExclC>(), true).cast::<abi::SiftKeyExclC>();
-        let st = crate::status_of(err, cube::scube_init_inner(&mut (*p).all, shape));
+        let st = cube::scube_init_inner(&mut (*p).all, shape);
         if !st.is_ok() {
             pfree(p);
             return st;
@@ -222,8 +222,8 @@ pub(crate) unsafe fn ensure_key_excl(
         cube::sift_smonth_init(&mut (*p).months);
         dayblock::sift_sday_init(&mut (*p).days);
         *ex = p;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 #[inline]
 pub(crate) unsafe fn free_excl_tables(
@@ -339,27 +339,25 @@ pub(crate) fn decode_gran_refs(
     out: &mut [abi::SiftScopeGranRefC],
     err_msg: &str,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut c = wire::WireCurC::from_raw(p, len as usize);
-        let mut prev = 0i64;
-        for (idx, slot) in out.iter_mut().take(nrefs as usize).enumerate() {
-            let g = c.get_var();
-            let slice = (c.get_var() as u32).wrapping_sub(1);
-            prev = if idx == 0 {
-                wire::wire_unzig(g)
-            } else {
-                prev + wire::wire_unzig(g)
-            };
-            *slot = abi::SiftScopeGranRefC {
-                global_granule_idx: prev as u32,
-                slice_id: slice,
-            };
-        }
-        if c.bad {
-            return set_err(err, SiftStatus::ErrInvariant, err_msg);
-        }
-        SiftStatus::Ok
-    })
+    let mut c = wire::WireCurC::from_raw(p, len as usize);
+    let mut prev = 0i64;
+    for (idx, slot) in out.iter_mut().take(nrefs as usize).enumerate() {
+        let g = c.get_var();
+        let slice = (c.get_var() as u32).wrapping_sub(1);
+        prev = if idx == 0 {
+            wire::wire_unzig(g)
+        } else {
+            prev + wire::wire_unzig(g)
+        };
+        *slot = abi::SiftScopeGranRefC {
+            global_granule_idx: prev as u32,
+            slice_id: slice,
+        };
+    }
+    if c.bad {
+        return Err(crate::err_of(SiftStatus::ErrInvariant, err_msg));
+    }
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn read_pod_at<T: Default>(

@@ -75,16 +75,16 @@ pub unsafe fn sift_rs_f2a_mpost_init(
     }
 }
 pub unsafe fn sift_rs_f2a_mpost_close(a: *mut SiftMpostAccC) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let ar = &mut *a;
         if !ar.active {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let st = crate::status_of(err, sift_f2a_scsort_close(ar.recs.as_mut_ptr().cast()));
+        let st = sift_f2a_scsort_close(ar.recs.as_mut_ptr().cast());
         pfree(ar.coarse);
         ptr::write_bytes(a, 0, 1);
         st
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_mpost_note(
     a: *mut SiftMpostAccC,
@@ -259,10 +259,10 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
     n: u32,
     h: *const SiftScopeGranHeadC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let hr = &*h;
         if !mpost_begin_granule(&mut *a, part_id, hr, n > 0 && !members.is_null()) {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut uniq = Vec::with_capacity(n as usize);
         for i in 0..(n as usize) {
@@ -272,7 +272,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
             }
         }
         if uniq.is_empty() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         uniq.sort_unstable();
         uniq.dedup();
@@ -282,16 +282,13 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
             } else {
                 sift_mpost_note_coarse(&mut *a, part_id, uniq[0], uniq[uniq.len() - 1]);
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
         for &mem in &uniq {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_mpost_note(a, part_id, mem, gidx)
-            ));
+            sift_rs_f2a_mpost_note(a, part_id, mem, gidx)?;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_mpost_build_layout(
     part_id: u64,
@@ -372,7 +369,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_init(
     pool_limit: u64,
     budget: *mut SiftScopePoolBudgetC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let wr = {
             ptr::write_bytes(w, 0, 1);
             &mut *w
@@ -383,15 +380,12 @@ pub unsafe fn sift_rs_f2a_mpost_mw_init(
         } else {
             SIFT_SCOPE_POOL_INLINE
         };
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_scpool_init(wr.data.as_mut_ptr().cast(), mcxt, lim)
-        ));
+        sift_f2a_scpool_init(wr.data.as_mut_ptr().cast(), mcxt, lim)?;
         if !budget.is_null() {
             sift_f2a_scpool_attach_budget(wr.data.as_mut_ptr().cast(), budget.cast());
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn mw_push_block_inner(
     w: &mut SiftMpostWriterC,

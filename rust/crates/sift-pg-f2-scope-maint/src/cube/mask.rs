@@ -9,7 +9,6 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::palloc;
 use core::mem::size_of;
 use core::slice;
-use sift_abi::SiftStatus;
 use sift_f2_cube::read_mask::{
     ScopeTimeSpan, rmask_count_ones, rmask_set_bit, rmask_want_span, rmask_words,
     sorted_members_hit,
@@ -31,18 +30,12 @@ unsafe fn mark_months(
     refs: &[SiftScopeGranRefC],
     words: &mut [u64],
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut cap = 0u32;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_monthmap_ngranules(m, r, &mut cap)
-        ));
+        sift_f2a_monthmap_ngranules(m, r, &mut cap)?;
         let mut buckets = vec![SiftScopeMonthBucketC::default(); nmonths as usize];
         let mut ords = vec![0u32; cap as usize];
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_monthmap_buckets(m, r, buckets.as_mut_ptr(), nmonths)
-        ));
+        sift_f2a_monthmap_buckets(m, r, buckets.as_mut_ptr(), nmonths)?;
         let (lo, hi) = span.month_bounds(
             buckets[0].month_id,
             buckets[(nmonths - 1) as usize].month_id,
@@ -53,17 +46,14 @@ unsafe fn mark_months(
             }
             if b.month_id <= hi {
                 let mut n = 0u32;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_monthmap_bucket_granules(m, r, &*b, ords.as_mut_ptr(), cap, &mut n)
-                ));
+                sift_f2a_monthmap_bucket_granules(m, r, &*b, ords.as_mut_ptr(), cap, &mut n)?;
                 for &ord in &ords[..n as usize] {
                     rmask_set_bit(words, refs[ord as usize].global_granule_idx);
                 }
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn mark_key(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -71,58 +61,43 @@ unsafe fn mark_key(
     span: ScopeTimeSpan,
     words: &mut [u64],
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut nmonths = 0u32;
         if !span.all {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_monthmap_nmonths(m, r, &mut nmonths)
-            ));
+            sift_f2a_monthmap_nmonths(m, r, &mut nmonths)?;
         }
         if nmonths == 0 {
             let mut buf: Vec<SiftScopeGranRefC> = Vec::with_capacity(128);
             for i in 0..r.l1_count {
                 let mut nd = SiftScopeL1NodeC::default();
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_node_at(m, r.l1_first + i, &mut nd)
-                ));
+                sift_f2a_scope_node_at(m, r.l1_first + i, &mut nd)?;
                 let nr = usize::from(nd.nrefs);
                 if buf.len() < nr {
                     buf.resize(nr, SiftScopeGranRefC::default());
                 }
                 let mut got = 0u32;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_node_refs(m, &nd, buf.as_mut_ptr(), &mut got)
-                ));
+                sift_f2a_scope_node_refs(m, &nd, buf.as_mut_ptr(), &mut got)?;
                 for gr in &buf[..nr] {
                     rmask_set_bit(words, gr.global_granule_idx);
                 }
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if !span.is_empty() {
             let mut refs: Vec<SiftScopeGranRefC> =
                 Vec::with_capacity((r.l1_count as usize * 64).max(64));
             for i in 0..r.l1_count {
                 let mut nd = SiftScopeL1NodeC::default();
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_node_at(m, r.l1_first + i, &mut nd)
-                ));
+                sift_f2a_scope_node_at(m, r.l1_first + i, &mut nd)?;
                 let (nr, old_len) = (usize::from(nd.nrefs), refs.len());
                 refs.resize(old_len + nr, SiftScopeGranRefC::default());
                 let mut got = 0u32;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_node_refs(m, &nd, refs.as_mut_ptr().add(old_len), &mut got)
-                ));
+                sift_f2a_scope_node_refs(m, &nd, refs.as_mut_ptr().add(old_len), &mut got)?;
             }
-            return crate::status_of(err, mark_months(m, r, span, nmonths, &refs, words));
+            return mark_months(m, r, span, nmonths, &refs, words);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn mark_changed(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -132,22 +107,16 @@ unsafe fn mark_changed(
     span: ScopeTimeSpan,
     words: &mut [u64],
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         for e in 0..nparts {
             let mut part = SiftScopePartMapEntryC::default();
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_scope_part_at(m, e, &mut part)
-            ));
+            sift_f2a_scope_part_at(m, e, &mut part)?;
             if part.part_gen == 0 {
                 continue;
             }
             for g in part.base_granule_idx..(part.base_granule_idx + part.ngranules) {
                 let mut h = SiftScopeGranHeadC::default();
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_gran_source_head(src, g, &mut h)
-                ));
+                sift_f2a_gran_source_head(src, g, &mut h)?;
                 if !span.all && (!h.time.has_min_max || !span.meets(h.time.min, h.time.max)) {
                     continue;
                 }
@@ -157,8 +126,8 @@ unsafe fn mark_changed(
                 }
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 fn alloc_mask<'a>(total_granules: u64, out: &mut SiftScopeReadMaskC) -> &'a mut [u64] {
     let nw = rmask_words(total_granules);
@@ -178,19 +147,16 @@ unsafe fn mark_keys(
     span: ScopeTimeSpan,
     words: &mut [u64],
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         for &key in keys {
             let (mut scratch, mut found) = (SiftScopeL2RootC::default(), false);
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_scope_l2_find(&*m, key, &mut scratch, &mut found)
-            ));
+            sift_f2a_scope_l2_find(&*m, key, &mut scratch, &mut found)?;
             if found {
-                crate::try_status!(crate::status_of(err, mark_key(m, &scratch, span, words)));
+                mark_key(m, &scratch, span, words)?;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 #[inline]
 unsafe fn opt_i64_slice<'a>(p: *const i64, n: u32) -> &'a [i64] {

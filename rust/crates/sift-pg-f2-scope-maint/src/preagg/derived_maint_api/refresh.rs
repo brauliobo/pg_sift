@@ -136,10 +136,10 @@ pub(super) use crate::f2::preagg::common::{SIFT_LOOKUP_BUSY, SIFT_LOOKUP_SNAPSHO
 pub(super) static LAST_REFRESH_PAYLOAD_UNCHANGED: AtomicBool = AtomicBool::new(false);
 pub(super) use crate::f2::preagg::api::delta_merge::sift_mem_allocset_create;
 pub(super) use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
+use sift_maint::step_policy::derived_step_amortized;
 pub(super) use sift_pg_core::sys::runtime::spool::{
     sift_spool_budget, sift_spool_close, sift_spool_rewind,
 };
-use sift_maint::step_policy::derived_step_amortized;
 
 unsafe fn source_record(
     ledger: *const SiftDerivedLedger,

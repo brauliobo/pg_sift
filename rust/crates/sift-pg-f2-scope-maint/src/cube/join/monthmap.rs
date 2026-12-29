@@ -6,17 +6,17 @@ pub(crate) unsafe fn merge_and_free_days(
     months: *mut SiftScopeMonthTableC,
     days: *mut SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        let mut st = SiftStatus::Ok;
+    unsafe {
+        let mut st: Result<(), sift_host::SiftError> = Ok(());
         if !months.is_null() {
-            st = crate::status_of(err, sift_rs_f2a_smonth_from_days(months, shape, td));
+            st = sift_rs_f2a_smonth_from_days(months, shape, td);
         }
         if st.is_ok() && !days.is_null() {
-            st = crate::status_of(err, sift_rs_f2a_sday_merge(days, shape, td, ptr::null()));
+            st = sift_rs_f2a_sday_merge(days, shape, td, ptr::null());
         }
         sift_sday_free(td);
         st
-    })
+    }
 }
 unsafe fn merge_excl_into(
     shape: SiftScopeShapeC,
@@ -408,7 +408,7 @@ pub(super) unsafe fn join_rings(
     wide: bool,
     rec: &mut SiftKeyRecC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut h = [SiftTopKHeapC {
             n: 0,
             cap: 0,
@@ -420,7 +420,7 @@ pub(super) unsafe fn join_rings(
             order: ptr::null(),
         }; SIFT_SCOPE_TOPK_RINGS_CAP];
         let (mut partial, mut any) = (0u32, false);
-        let mut status = SiftStatus::Ok;
+        let mut status: Result<(), sift_host::SiftError> = Ok(());
         for r in 0..nrings {
             let d = if !depth.is_null() {
                 *depth.add(r as usize)
@@ -428,7 +428,7 @@ pub(super) unsafe fn join_rings(
                 0
             };
             let mut part = false;
-            status = crate::status_of(err, join_ring(src, r, d, &mut h[r as usize], &mut part));
+            status = join_ring(src, r, d, &mut h[r as usize], &mut part);
             if !status.is_ok() {
                 break;
             }
@@ -447,16 +447,13 @@ pub(super) unsafe fn join_rings(
                 maxlen: 256,
                 cursor: 0,
             };
-            status = crate::status_of(
-                err,
-                sift_rs_f2a_rings_write(
-                    h.as_ptr(),
-                    nrings,
-                    partial,
-                    wide,
-                    ptr::from_mut(&mut slot).cast(),
-                    &mut rec.root,
-                ),
+            status = sift_rs_f2a_rings_write(
+                h.as_ptr(),
+                nrings,
+                partial,
+                wide,
+                ptr::from_mut(&mut slot).cast(),
+                &mut rec.root,
             );
             if status.is_ok() {
                 if !rec.excl.is_null() {
@@ -476,7 +473,7 @@ pub(super) unsafe fn join_rings(
             sift_topk_release(hr);
         }
         status
-    })
+    }
 }
 unsafe fn map_months(
     m: *const SiftScopeMetaC,
@@ -484,54 +481,42 @@ unsafe fn map_months(
     map: &[u32],
     acc: &mut SiftMonthMapAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if r.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut ngrans = 0u32;
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_scope_monthmap_ngranules(m, &*r, &mut ngrans),
-        );
+        let st = sift_rs_f2a_scope_monthmap_ngranules(m, &*r, &mut ngrans);
         if !st.is_ok() || ngrans == 0 {
             return st;
         }
         let mut nb = 0u32;
-        let st = crate::status_of(err, sift_rs_f2a_scope_monthmap_nmonths(m, &*r, &mut nb));
+        let st = sift_rs_f2a_scope_monthmap_nmonths(m, &*r, &mut nb);
         if !st.is_ok() || nb == 0 {
             return st;
         }
         let mut bk = vec![SiftScopeMonthBucketC::default(); nb as usize];
         let mut ords = vec![0u32; map.len().max(1)];
         let mut got_nb = 0u32;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_scope_monthmap_buckets(m, &*r, bk.as_mut_ptr(), nb, &mut got_nb)
-        ));
+        sift_rs_f2a_scope_monthmap_buckets(m, &*r, bk.as_mut_ptr(), nb, &mut got_nb)?;
         for b in bk.iter().take(got_nb as usize) {
             let mut ng = 0u32;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scope_monthmap_bucket_granules(
-                    m,
-                    &*r,
-                    &*b,
-                    ords.as_mut_ptr(),
-                    map.len() as u32,
-                    &mut ng
-                )
-            ));
+            sift_rs_f2a_scope_monthmap_bucket_granules(
+                m,
+                &*r,
+                &*b,
+                ords.as_mut_ptr(),
+                map.len() as u32,
+                &mut ng,
+            )?;
             for &o in ords.iter().take(ng as usize) {
                 if (o as usize) < map.len() && map[o as usize] != NO_ORD {
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_rs_f2a_mmap_add(acc, b.month_id, map[o as usize])
-                    ));
+                    sift_rs_f2a_mmap_add(acc, b.month_id, map[o as usize])?;
                 }
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(super) unsafe fn join_monthmap(
     src: &[SiftJoinSrcC],
@@ -539,7 +524,7 @@ pub(super) unsafe fn join_monthmap(
     nl2_months: u32,
     rec: &mut SiftKeyRecC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut maps: Vec<Vec<u32>> = Vec::with_capacity(src.len());
         let mut bases: Vec<Vec<u32>> = Vec::with_capacity(src.len());
         for s in src {
@@ -554,10 +539,7 @@ pub(super) unsafe fn join_monthmap(
             for i in 0..rr.l1_count {
                 base.push(at);
                 let mut nd = SiftScopeL1NodeC::default();
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_node_at(s.meta, rr.l1_first + i, &mut nd)
-                ));
+                sift_f2a_scope_node_at(s.meta, rr.l1_first + i, &mut nd)?;
                 at += u32::from(nd.nrefs);
             }
             maps.push(vec![NO_ORD; at as usize]);
@@ -571,10 +553,7 @@ pub(super) unsafe fn join_monthmap(
             if has_dirty {
                 let rr = &*src[si].root;
                 let mut old_nd = SiftScopeL1NodeC::default();
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_node_at(src[si].meta, rr.l1_first + (ni as u32), &mut old_nd)
-                ));
+                sift_f2a_scope_node_at(src[si].meta, rr.l1_first + (ni as u32), &mut old_nd)?;
                 let mask = *src[si].dirty_refs.add(ni);
                 for q in 0..(old_nd.nrefs as usize) {
                     if (mask & (1u64 << q)) == 0 {
@@ -591,10 +570,10 @@ pub(super) unsafe fn join_monthmap(
         }
         let mut acc: SiftMonthMapAccC = FromZeros::new_zeroed();
         let acc = &mut acc;
-        let mut status = SiftStatus::Ok;
+        let mut status: Result<(), sift_host::SiftError> = Ok(());
         for (si, s) in src.iter().enumerate() {
             if !s.root.is_null() {
-                status = crate::status_of(err, map_months(s.meta, s.root, &maps[si], acc));
+                status = map_months(s.meta, s.root, &maps[si], acc);
                 if !status.is_ok() {
                     break;
                 }
@@ -614,10 +593,7 @@ pub(super) unsafe fn join_monthmap(
                 maxlen: 256,
                 cursor: 0,
             };
-            status = crate::status_of(
-                err,
-                sift_rs_f2a_mmap_write(acc, total, ptr::null(), ptr::from_mut(&mut mm).cast()),
-            );
+            status = sift_rs_f2a_mmap_write(acc, total, ptr::null(), ptr::from_mut(&mut mm).cast());
             if status.is_ok() {
                 rec.monthmap = mm.data;
                 rec.root.monthmap_len = mm.len as u32;
@@ -628,5 +604,5 @@ pub(super) unsafe fn join_monthmap(
         }
         sift_mmap_free(acc);
         status
-    })
+    }
 }

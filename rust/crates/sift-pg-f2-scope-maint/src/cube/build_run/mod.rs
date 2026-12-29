@@ -18,6 +18,7 @@ use crate::f2::cube::build_l1::{
     sift_rs_f2a_sbld_encode_l1_node, sift_rs_f2a_sbld_fold_l1_to_l2, sift_sbld_release_open_l1,
 };
 use crate::f2::cube::build_time::sift_rs_f2a_sbld_time_cut;
+use crate::f2::cube::common::SIFT_ENT_MONTH_MAP_MIN_ROWS;
 use crate::f2::cube::cube::{
     scube_init_group_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge_cube,
     sift_scube_free, sift_smonth_init,
@@ -26,7 +27,6 @@ use crate::f2::cube::cubewire::{sift_rs_f2a_scube_dump, sift_rs_f2a_scube_undump
 use crate::f2::cube::dayblock::{
     sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_days_write, sift_sday_init,
 };
-use crate::f2::cube::common::SIFT_ENT_MONTH_MAP_MIN_ROWS;
 use crate::f2::cube::ent_month::{sift_em_set_shard, sift_em_share, sift_rs_f2a_em_begin};
 use crate::f2::cube::ent_month_part::sift_em_live;
 use crate::f2::cube::evict::{
@@ -127,18 +127,15 @@ unsafe fn raw_pool_init(
     sp: &SiftBuildSpecSnapC,
     p: *mut SiftScopePoolC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let pool_limit = sbld_pool_limit(v, sp);
         let fan = merge_fan_in(v, sp);
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_scpool_init_blk(p, v.run_cx, pool_limit, RUN_POOL_BLK, fan),
-        );
+        let st = sift_rs_f2a_scpool_init_blk(p, v.run_cx, pool_limit, RUN_POOL_BLK, fan);
         if st.is_ok() {
             sift_scpool_attach_budget(p, *v.pool_budget_ptr);
         }
         st
-    })
+    }
 }
 #[inline]
 fn raw_pool_at(v: &SiftBuildViewC, idx: u32) -> *mut SiftScopePoolC {
@@ -243,10 +240,10 @@ pub unsafe fn sift_rs_f2a_scope_build_em_live(b: *const crate::cube::abi::RustSc
 pub unsafe fn sift_rs_f2a_sbld_run_begin(
     b: *mut crate::cube::abi::RustScopeBuild,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let v = bld_view(&mut *b);
         let old = sift_f2a_mcxt_switch(v.acc_cx);
-        let st = crate::status_of(err, sift_f2a_bld_run_init_pg(b));
+        let st = sift_f2a_bld_run_init_pg(b);
         if st.is_ok() {
             *v.nactive = 0;
             *v.capkeys = KEYS_INIT;
@@ -267,7 +264,7 @@ pub unsafe fn sift_rs_f2a_sbld_run_begin(
         }
         sift_f2a_mcxt_switch(old);
         st
-    })
+    }
 }
 fn keys_grow(v: &SiftBuildViewC) {
     unsafe {
@@ -440,14 +437,14 @@ pub unsafe fn sift_rs_f2a_scope_build_reports_granule(
 pub unsafe fn sift_rs_f2a_sbld_cut_if_full(
     b: *mut crate::cube::abi::RustScopeBuild,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (v, sp) = {
             let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
             (v, sp)
         };
         if *v.nactive == 0 || !sift_rs_f2a_sbld_runs_allowed(&*b) {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let need = {
             let peak = v.stats_core.add(ST_PEAK_LIVE);
@@ -455,22 +452,19 @@ pub unsafe fn sift_rs_f2a_sbld_cut_if_full(
             *v.live >= *v.acc_room || sift_rs_f2a_sbld_over_budget(b)
         };
         if !need {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut over = false;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_sbld_evict_if_over(b, &mut over)
-        ));
+        sift_rs_f2a_sbld_evict_if_over(b, &mut over)?;
         let hard = sbld_hard_cap(b, &v, &sp);
         let cut = over
             || (sift_f2a_mcxt_mem_allocated(v.mcxt, true) > hard
                 && sift_f2a_mcxt_mem_allocated(v.acc_cx, true) >= (hard / 2).min(512 * 1024));
         if cut {
-            return crate::status_of(err, sift_rs_f2a_sbld_run_cut(b));
+            return sift_rs_f2a_sbld_run_cut(b);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_sbld_runs_allowed(_b: &crate::cube::abi::RustScopeBuild) -> bool {
     unsafe { sift_f2a_temp_file_limit() != 0 }

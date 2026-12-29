@@ -40,7 +40,7 @@ pub unsafe extern "C" fn sift_f2_scope_close(sc: *mut CScopeHandle) {
         let (heap, rel) = ((*sc).heap, (*sc).rel);
         let own_heap = heap != rel;
         {
-            pg_rs_call(rel, |eb| crate::status_of(eb, sift_pg_w4_close_reader(sc)));
+            crate::pg_try_rs(rel, sift_pg_w4_close_reader(sc));
             let summary = (*sc).summary;
             if !summary.is_null() {
                 sift_pg_w4_horizon_end(summary.cast());
@@ -129,15 +129,14 @@ pub unsafe fn sift_f2_scope_layout_storage(
         };
         if !have_meta {
             let (mut plan, mut owner_plan) = (ptr::null::<u8>(), ptr::null::<u8>());
-            pg_rs_call(rel.cast(), |eb| {
-                crate::status_of(eb, sift_pg_w4_plan_cache_get(rel.cast(), &mut plan))
-            });
+            crate::pg_try_rs(rel.cast(), sift_pg_w4_plan_cache_get(rel.cast(), &mut plan));
             if owner == rel.cast() {
                 owner_plan = plan;
             } else {
-                pg_rs_call(owner.cast(), |eb| {
-                    crate::status_of(eb, sift_pg_w4_plan_cache_get(owner.cast(), &mut owner_plan))
-                });
+                crate::pg_try_rs(
+                    owner.cast(),
+                    sift_pg_w4_plan_cache_get(owner.cast(), &mut owner_plan),
+                );
             }
             let sref = sift_scope_storage_ref(storage_ptr, plan.cast(), ord);
             if !sref.is_null() {
@@ -392,9 +391,7 @@ pub unsafe extern "C" fn sift_f2_scope_plan_keymap(
     unsafe {
         let mut summary = rel;
         if summary_oid != INVALID_OID {
-            pg_rs_call(rel, |eb| {
-                crate::status_of(eb, sift_pg_w4_try_index_open(summary_oid, &mut summary))
-            });
+            crate::pg_try_rs(rel, sift_pg_w4_try_index_open(summary_oid, &mut summary));
         }
         if summary.is_null() {
             return ptr::null_mut();
@@ -428,9 +425,7 @@ pub unsafe extern "C" fn sift_f2_scope_open_plan(
     unsafe {
         let mut summary = rel;
         if summary_oid != INVALID_OID {
-            pg_rs_call(rel, |eb| {
-                crate::status_of(eb, sift_pg_w4_try_index_open(summary_oid, &mut summary))
-            });
+            crate::pg_try_rs(rel, sift_pg_w4_try_index_open(summary_oid, &mut summary));
         }
         if summary.is_null() {
             sift_pg_w4_xs_fallback(c"summary index is missing".as_ptr());

@@ -173,27 +173,22 @@ pub unsafe fn sift_rs_f2a_scope_dict_count(
     m: *const c_void,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut sec = ptr::null();
-        let mut wide = false;
-        unsafe {
-            sift_f2a_meta_dict_info(m.cast(), &mut sec, &mut wide);
-            let slen = sift_f2a_section_len(sec);
-            if slen < 4 {
-                *out = 0;
-                return SiftStatus::Ok;
-            }
-            let mut n = 0u32;
-            let st = crate::status_of(
-                err,
-                sift_f2a_bytes_read(sec, 0, 4, ptr::from_mut(&mut n).cast()),
-            );
-            if st.is_ok() {
-                *out = n;
-            }
-            st
+    let mut sec = ptr::null();
+    let mut wide = false;
+    unsafe {
+        sift_f2a_meta_dict_info(m.cast(), &mut sec, &mut wide);
+        let slen = sift_f2a_section_len(sec);
+        if slen < 4 {
+            *out = 0;
+            return Ok(());
         }
-    })
+        let mut n = 0u32;
+        let st = sift_f2a_bytes_read(sec, 0, 4, ptr::from_mut(&mut n).cast());
+        if st.is_ok() {
+            *out = n;
+        }
+        st
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_dict_find(
     m: *const c_void,
@@ -201,46 +196,38 @@ pub unsafe fn sift_rs_f2a_scope_dict_find(
     len: u32,
     out: &mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut n = 0u32;
-        let target = unsafe {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scope_dict_count(m, &mut n)
-            ));
-            if len == 0 {
-                &[][..]
-            } else {
-                slice::from_raw_parts(s.cast::<u8>(), len as usize)
-            }
-        };
-        for code in 0..n {
-            let mut owned = ptr::null_mut();
-            let mut clen = 0u32;
-            let mut p = ptr::null();
-            let matched = unsafe {
-                let st2 = crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_dict_get(m, code, &mut clen, &mut owned, &mut p),
-                );
-                if !st2.is_ok() {
-                    pfree(owned);
-                    return st2;
-                }
-                let eq = !p.is_null()
-                    && clen == len
-                    && (len == 0 || slice::from_raw_parts(p.cast::<u8>(), len as usize) == target);
-                if !owned.is_null() {
-                    pfree(owned);
-                }
-                eq
-            };
-            if matched {
-                *out = i64::from(code);
-                return SiftStatus::Ok;
-            }
+    let mut n = 0u32;
+    let target = unsafe {
+        sift_rs_f2a_scope_dict_count(m, &mut n)?;
+        if len == 0 {
+            &[][..]
+        } else {
+            slice::from_raw_parts(s.cast::<u8>(), len as usize)
         }
-        *out = -1;
-        SiftStatus::Ok
-    })
+    };
+    for code in 0..n {
+        let mut owned = ptr::null_mut();
+        let mut clen = 0u32;
+        let mut p = ptr::null();
+        let matched = unsafe {
+            let st2 = sift_rs_f2a_scope_dict_get(m, code, &mut clen, &mut owned, &mut p);
+            if !st2.is_ok() {
+                pfree(owned);
+                return st2;
+            }
+            let eq = !p.is_null()
+                && clen == len
+                && (len == 0 || slice::from_raw_parts(p.cast::<u8>(), len as usize) == target);
+            if !owned.is_null() {
+                pfree(owned);
+            }
+            eq
+        };
+        if matched {
+            *out = i64::from(code);
+            return Ok(());
+        }
+    }
+    *out = -1;
+    Ok(())
 }

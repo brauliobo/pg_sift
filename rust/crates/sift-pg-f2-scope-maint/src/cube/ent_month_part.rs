@@ -234,7 +234,7 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
     row: u32,
     map: *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (ar, rr) = (&mut *a, &*r);
         let used = em_mem_used(ar);
         let mut key = *k;
@@ -245,7 +245,7 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
             let slot = em_cache_hit(ar, &key);
             if !slot.is_null() {
                 sift_f2a_em_test_note_slot_cache_hit();
-                return crate::status_of(err, sift_f2a_em_slot_add_row(a, slot, r, row, map));
+                return sift_f2a_em_slot_add_row(a, slot, r, row, map);
             }
         }
         if ar.n > 0 && used > ar.budget {
@@ -253,35 +253,29 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
                 true
             } else {
                 let mut opened = false;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_em_part_open(a, &mut opened)
-                ));
+                sift_rs_f2a_em_part_open(a, &mut opened)?;
                 !opened
             };
             if must_spill {
-                crate::try_status!(crate::status_of(err, sift_f2a_em_spill(a)));
+                sift_f2a_em_spill(a)?;
             }
         }
         if ar.drop_part_id {
             key.part_id = 0;
         }
         let mut slot = ptr::null_mut();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_em_get(a, key, true, &mut slot)
-        ));
+        sift_f2a_em_get(a, key, true, &mut slot)?;
         if !slot.is_null() {
-            return crate::status_of(err, sift_f2a_em_slot_add_row(a, slot, r, row, map));
+            return sift_f2a_em_slot_add_row(a, slot, r, row, map);
         }
         if ar.parted {
             if ar.drop_part_id {
                 key.part_id = 0;
             }
-            return crate::status_of(err, em_part_row(ar, &key, rr, row, map));
+            return em_part_row(ar, &key, rr, row, map);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_em_hll_estimate(hll: *const u8) -> f64 {
     let m = EM_HLL_M as f64;
@@ -405,7 +399,7 @@ unsafe fn em_replay_row(
     a: *mut SiftEntityMonthAccC,
     in_f: &mut EmFrameInC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let ar = &*a;
         let mut c = WireCurC::from_raw(
             in_f.buf.wrapping_add(in_f.pos as usize),
@@ -428,11 +422,10 @@ unsafe fn em_replay_row(
             ts = i64::from_ne_bytes(tbuf);
         }
         if c.bad {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "entity_month: truncated partition header",
-            );
+            ));
         }
         let nvals = (if (flags & 4) != 0 { 1usize } else { 0usize })
             + (mm_popcount(valid) as usize)
@@ -443,11 +436,10 @@ unsafe fn em_replay_row(
             c.get_bytes(dst);
         }
         if c.bad {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "entity_month: truncated partition row",
-            );
+            ));
         }
         in_f.pos = ((c.p as usize) - (in_f.buf as usize)) as u32;
         let mut n = 0usize;
@@ -490,8 +482,8 @@ unsafe fn em_replay_row(
             }
             p.as_rows()
         };
-        crate::status_of(err, sift_rs_f2a_em_add_row_key(a, &k, rb, 0, ptr::null()))
-    })
+        sift_rs_f2a_em_add_row_key(a, &k, rb, 0, ptr::null())
+    }
 }
 pub unsafe fn sift_rs_f2a_em_drain_parts(
     a: *mut SiftEntityMonthAccC,

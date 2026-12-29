@@ -6,19 +6,17 @@ unsafe fn advance_secheap(
     cur: &mut [EmSecCur],
     idx: usize,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        crate::try_status!(unsafe { cur[idx].next(err) });
-        if cur[idx].valid {
+    crate::call_host_ptr(|err| unsafe { cur[idx].next(err) })?;
+    if cur[idx].valid {
+        em_secheap_sift_down(heap, 0, cur);
+    } else {
+        let last = heap.pop().unwrap_or(0);
+        if !heap.is_empty() {
+            heap[0] = last;
             em_secheap_sift_down(heap, 0, cur);
-        } else {
-            let last = heap.pop().unwrap_or(0);
-            if !heap.is_empty() {
-                heap[0] = last;
-                em_secheap_sift_down(heap, 0, cur);
-            }
         }
-        SiftStatus::Ok
-    })
+    }
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_em_split(
     job: *const c_void,
@@ -468,7 +466,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
     nextras: u32,
     out: *mut crate::cube::abi::SiftScopeWriteC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut all = Vec::with_capacity((nextras as usize) + 1);
         {
             all.push(*old_sec);
@@ -476,23 +474,20 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
         for i in 0..(nextras as usize) {
             all.push(*extras.add(i));
         }
-        crate::status_of(
-            err,
-            em_merge_sections_impl(
-                all.as_ptr(),
-                nextras + 1,
-                drop_ents,
-                ndrop,
-                drop_parts,
-                ndrop_parts,
-                ptr::null(),
-                ptr::null(),
-                out,
-                0,
-                ptr::null_mut(),
-            ),
+        em_merge_sections_impl(
+            all.as_ptr(),
+            nextras + 1,
+            drop_ents,
+            ndrop,
+            drop_parts,
+            ndrop_parts,
+            ptr::null(),
+            ptr::null(),
+            out,
+            0,
+            ptr::null_mut(),
         )
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_em_merge_filtered(
     old_sec: &SiftScopeSectionC,

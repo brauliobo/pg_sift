@@ -641,11 +641,8 @@ unsafe fn relink_granules(
             let candidates: Vec<CarriedRunCandidate> = run_slice
                 .iter()
                 .map(|r| {
-                    let est_bytes = carried_run_est_bytes(
-                        r.rec.part.nbytes,
-                        r.rec.part.ngranules,
-                        r.span,
-                    );
+                    let est_bytes =
+                        carried_run_est_bytes(r.rec.part.nbytes, r.rec.part.ngranules, r.span);
                     let eligible = !r.dirty
                         && !r.needs_rewrite
                         && r.rec.link.derived_gen != 0

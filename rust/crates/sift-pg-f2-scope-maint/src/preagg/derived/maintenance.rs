@@ -80,8 +80,8 @@ const _: () = assert!(core::mem::offset_of!(CPlanSnapshotPrefix, npartitions) ==
 const _: () = assert!(core::mem::offset_of!(CPlanSnapshotPrefix, partitions) == 88);
 use crate::host::sift_derived_proj_spec;
 unsafe extern "C" {
-    fn ConditionalLockRelation(rel: *mut sift_abi::HostRel, lockmode: c_int) -> bool;
-    fn ConditionalLockRelationOid(relid: u32, lockmode: c_int) -> bool;
+    pub(crate) fn ConditionalLockRelation(rel: *mut sift_abi::HostRel, lockmode: c_int) -> bool;
+    pub(crate) fn ConditionalLockRelationOid(relid: u32, lockmode: c_int) -> bool;
 }
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 use crate::f2::preagg::common::{UnlockRelationOid, index_close};

@@ -18,20 +18,3 @@ pub(super) unsafe fn host_out<T: Default>(
         st
     })
 }
-#[inline]
-pub(super) unsafe fn host_out_or<T: Default>(
-    out: &mut T,
-    fallback: T,
-    f: impl FnOnce(&mut T, *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut val = T::default();
-        let st = f(&mut val, err);
-        *out = if st == sift_abi::SiftStatus::Ok {
-            val
-        } else {
-            fallback
-        };
-        st
-    })
-}

@@ -433,32 +433,26 @@ unsafe fn resolve_old_key(
     from_ov: *mut bool,
     meta_out: &mut *const SiftScopeMetaC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *meta_out = ptr::null();
         let ov = (*old).delta_overlay;
         if !ov.is_null() {
             let mut found_p = ptr::null();
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scope_l2_find_ord(&*ov, key, buf, ord, &mut found_p)
-            ));
+            sift_rs_f2a_scope_l2_find_ord(&*ov, key, buf, ord, &mut found_p)?;
             if !found_p.is_null() {
                 *from_ov = true;
                 *meta_out = ov;
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         *from_ov = false;
         let mut found_p = ptr::null();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_scope_l2_find_ord(&*old, key, buf, ord, &mut found_p)
-        ));
+        sift_rs_f2a_scope_l2_find_ord(&*old, key, buf, ord, &mut found_p)?;
         if !found_p.is_null() {
             *meta_out = old;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn plan_dirty_key(
     old: *const SiftScopeMetaC,

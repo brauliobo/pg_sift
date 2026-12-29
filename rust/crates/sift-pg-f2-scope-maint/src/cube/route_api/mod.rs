@@ -14,32 +14,30 @@ use super::topk::{
     sift_rs_f2a_scope_topk_get_ring,
 };
 use core::ptr;
-use sift_abi::{HostScopeEntity, SiftErrBuf, SiftStatus};
+use sift_abi::HostScopeEntity;
 #[inline]
-pub(super) unsafe fn rs_void(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
-    unsafe { pg_global::call(f) };
+pub(super) unsafe fn rs_void(res: Result<(), sift_host::SiftError>) {
+    if let Err(e) = res {
+        unsafe { pg_global::call(|eb| crate::guard::write_error(eb, &e)) };
+    }
 }
 #[inline]
 pub(super) unsafe fn rs_out<T: Copy>(
     init: T,
-    f: impl FnOnce(*mut T, &mut SiftErrBuf) -> SiftStatus,
+    f: impl FnOnce(*mut T) -> Result<(), sift_host::SiftError>,
 ) -> T {
     let mut out = init;
-    unsafe { pg_global::call(|eb| f(&mut out, eb)) };
+    unsafe { rs_void(f(&mut out)) };
     out
 }
 pub(crate) unsafe fn sift_scope_member_keys_exact(m: *const SiftScopeMetaC) -> bool {
-    unsafe {
-        rs_out(false, |o, eb| {
-            crate::status_of(eb, sift_rs_f2a_scope_member_keys_exact(m.cast(), o))
-        })
-    }
+    unsafe { rs_out(false, |o| sift_rs_f2a_scope_member_keys_exact(m.cast(), o)) }
 }
 pub(crate) unsafe fn sift_scope_member_pairmap(m: *const SiftScopeMetaC) -> *mut SiftScopePairMapC {
     unsafe {
         sift_f2a_phase_visit_pairmap();
-        rs_out(ptr::null_mut(), |o, eb| {
-            crate::status_of(eb, sift_rs_f2a_scope_member_pairmap(m.cast(), o))
+        rs_out(ptr::null_mut(), |o| {
+            sift_rs_f2a_scope_member_pairmap(m.cast(), o)
         })
     }
 }
@@ -54,12 +52,9 @@ pub(crate) unsafe fn sift_scope_overlay_classify(
     out: &mut SiftScopeEditC,
 ) {
     unsafe {
-        rs_void(|eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2a_scope_overlay_classify(m, r, key, e, changed, kept, n, out),
-            )
-        });
+        rs_void(sift_rs_f2a_scope_overlay_classify(
+            m, r, key, e, changed, kept, n, out,
+        ));
     }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -70,8 +65,8 @@ pub(crate) unsafe fn sift_scope_topk_get_ring(
     out: *mut SiftScopeNewestC,
 ) -> u32 {
     unsafe {
-        rs_out(0u32, |o, eb| {
-            crate::status_of(eb, sift_rs_f2a_scope_topk_get_ring(m, r, ring, out, o))
+        rs_out(0u32, |o| {
+            sift_rs_f2a_scope_topk_get_ring(m, r, ring, out, o)
         })
     }
 }
@@ -88,22 +83,14 @@ pub(crate) unsafe fn sift_scope_monthmap_nmonths(
     m: *const SiftScopeMetaC,
     r: &SiftScopeL2RootC,
 ) -> u32 {
-    unsafe {
-        rs_out(0u32, |o, eb| {
-            crate::status_of(eb, sift_rs_f2a_scope_monthmap_nmonths(m, r, o))
-        })
-    }
+    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_nmonths(m, r, o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_monthmap_ngranules(
     m: *const SiftScopeMetaC,
     r: &SiftScopeL2RootC,
 ) -> u32 {
-    unsafe {
-        rs_out(0u32, |o, eb| {
-            crate::status_of(eb, sift_rs_f2a_scope_monthmap_ngranules(m, r, o))
-        })
-    }
+    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_ngranules(m, r, o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_monthmap_buckets(
@@ -113,8 +100,8 @@ pub(crate) unsafe fn sift_scope_monthmap_buckets(
     max: u32,
 ) -> u32 {
     unsafe {
-        rs_out(0u32, |o, eb| {
-            crate::status_of(eb, sift_rs_f2a_scope_monthmap_buckets(m, r, out, max, o))
+        rs_out(0u32, |o| {
+            sift_rs_f2a_scope_monthmap_buckets(m, r, out, max, o)
         })
     }
 }
@@ -127,11 +114,8 @@ pub(crate) unsafe fn sift_scope_monthmap_bucket_granules(
     max: u32,
 ) -> u32 {
     unsafe {
-        rs_out(0u32, |o, eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2a_scope_monthmap_bucket_granules(m, r, b, out, max, o),
-            )
+        rs_out(0u32, |o| {
+            sift_rs_f2a_scope_monthmap_bucket_granules(m, r, b, out, max, o)
         })
     }
 }
@@ -146,11 +130,8 @@ pub(crate) unsafe fn sift_scope_latest(
     from_ring: &mut u32,
 ) -> u32 {
     unsafe {
-        rs_out(0u32, |o, eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2a_scope_latest(m, r, n, filtered, e, out, from_ring, o),
-            )
+        rs_out(0u32, |o| {
+            sift_rs_f2a_scope_latest(m, r, n, filtered, e, out, from_ring, o)
         })
     }
 }
@@ -167,13 +148,8 @@ pub(crate) unsafe fn sift_scope_latest_ring(
     tie_at_cut: *mut bool,
 ) -> u32 {
     unsafe {
-        rs_out(0u32, |o, eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2a_scope_latest_ring(
-                    m, r, ring, n, filtered, e, out, from_ring, tie_at_cut, o,
-                ),
-            )
+        rs_out(0u32, |o| {
+            sift_rs_f2a_scope_latest_ring(m, r, ring, n, filtered, e, out, from_ring, tie_at_cut, o)
         })
     }
 }

@@ -872,26 +872,24 @@ pub(crate) unsafe fn pg_two_par_eval_filters(
     n_out: &mut u16,
     nf_out: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|_err| {
-        unsafe {
-            crate::f2::scope::unnest::two_plan::helpers::two_par_eval_filters(
-                plan.cast(),
-                bs.cast(),
-                args,
-                keep_out,
-                &mut *nraw_out,
-                rows_out,
-                fstart_out,
-                fid_out,
-                fvalid_out,
-                coded,
-                keys,
-                &mut *n_out,
-                &mut *nf_out,
-            );
-        }
-        SiftStatus::Ok
-    })
+    unsafe {
+        crate::f2::scope::unnest::two_plan::helpers::two_par_eval_filters(
+            plan.cast(),
+            bs.cast(),
+            args,
+            keep_out,
+            &mut *nraw_out,
+            rows_out,
+            fstart_out,
+            fid_out,
+            fvalid_out,
+            coded,
+            keys,
+            &mut *n_out,
+            &mut *nf_out,
+        );
+    }
+    Ok(())
 }
 pub(crate) fn pg_two_par_finalize(
     acc: &[CAggAcc],
@@ -932,22 +930,20 @@ pub(crate) unsafe fn pg_two_par_emit_result(
     agg_vals: *const CStreamParValue,
     agg_valid: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|_err| {
-        let mut agg = [0usize; crate::f2::scope::unnest::two_plan::STREAM_MAX_AGGS];
-        for j in 0..(naggs.max(0) as usize) {
-            agg[j] = if ((averages >> j) & 1) != 0 {
-                unsafe { (*agg_vals.add(j)).avg.to_bits() as usize }
-            } else {
-                unsafe { (*agg_vals.add(j)).count as usize }
-            };
-        }
-        if is_words {
-            unsafe { emit_words_cb(arg, arm, words, key_valid, agg.as_ptr(), agg_valid) };
+    let mut agg = [0usize; crate::f2::scope::unnest::two_plan::STREAM_MAX_AGGS];
+    for j in 0..(naggs.max(0) as usize) {
+        agg[j] = if ((averages >> j) & 1) != 0 {
+            unsafe { (*agg_vals.add(j)).avg.to_bits() as usize }
         } else {
-            unsafe { emit_cb(arg, arm, row, keys_vecs, key_valid, agg.as_ptr(), agg_valid) };
-        }
-        SiftStatus::Ok
-    })
+            unsafe { (*agg_vals.add(j)).count as usize }
+        };
+    }
+    if is_words {
+        unsafe { emit_words_cb(arg, arm, words, key_valid, agg.as_ptr(), agg_valid) };
+    } else {
+        unsafe { emit_cb(arg, arm, row, keys_vecs, key_valid, agg.as_ptr(), agg_valid) };
+    }
+    Ok(())
 }
 pub(crate) unsafe fn pg_two_par_call_serial(
     serial_cb: unsafe fn(
@@ -969,20 +965,18 @@ pub(crate) unsafe fn pg_two_par_call_serial(
     do_finish: bool,
     rejected: *const bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|_err| {
-        let mut fs: crate::shared::CSiftBatchSel = FromZeros::new_zeroed();
-        fs.n_raw = nraw;
-        fs.n_active = end - first;
-        fs.has_sel = true;
-        for i in first..end {
-            let r = unsafe { *rows.add(usize::from(i)) };
-            fs.sel[usize::from(i - first)] = r;
-            fs.mask[usize::from(r >> 6)] |= 1u64 << (r & 63);
-        }
-        unsafe { serial_cb(arg, (&raw const fs).cast(), keys, args, keep.cast()) };
-        if do_finish && !unsafe { *rejected } {
-            unsafe { finish_fact_cb(arg) };
-        }
-        SiftStatus::Ok
-    })
+    let mut fs: crate::shared::CSiftBatchSel = FromZeros::new_zeroed();
+    fs.n_raw = nraw;
+    fs.n_active = end - first;
+    fs.has_sel = true;
+    for i in first..end {
+        let r = unsafe { *rows.add(usize::from(i)) };
+        fs.sel[usize::from(i - first)] = r;
+        fs.mask[usize::from(r >> 6)] |= 1u64 << (r & 63);
+    }
+    unsafe { serial_cb(arg, (&raw const fs).cast(), keys, args, keep.cast()) };
+    if do_finish && !unsafe { *rejected } {
+        unsafe { finish_fact_cb(arg) };
+    }
+    Ok(())
 }

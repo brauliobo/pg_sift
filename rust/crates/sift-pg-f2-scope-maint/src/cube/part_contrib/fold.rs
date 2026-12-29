@@ -241,7 +241,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
     out_pcw: *mut SiftPartContribWriterC,
     pool_limit: u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         ptr::write_bytes(out_pcw, 0, 1);
         let SbldPcontribInfo {
             shape,
@@ -259,42 +259,36 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
             ..
         } = sbld_pcontrib_info(b);
         if !(*pcw).inited {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         sift_f2a_phase_visit_pcontrib(10);
         if nruns == 0 {
             let old_cx = sift_f2a_mcxt_switch(acc_cx);
-            let mut status = SiftStatus::Ok;
+            let mut status: Result<(), sift_host::SiftError> = Ok(());
             for &k in sift_pg_base::guard::opt_slice(keys, nactive as usize) {
                 let kr = &*k;
                 if !kr.pcontrib_flushed {
                     continue;
                 }
                 if kr.nrefs > 0 {
-                    status = crate::status_of(err, sift_rs_f2a_sbld_flush_l1(b, k, true));
+                    status = sift_rs_f2a_sbld_flush_l1(b, k, true);
                     if !status.is_ok() {
                         break;
                     }
                 }
-                status = crate::status_of(err, sift_rs_f2a_sbld_pcontrib_flush_key(b, k));
+                status = sift_rs_f2a_sbld_pcontrib_flush_key(b, k);
                 if !status.is_ok() {
                     break;
                 }
             }
             sift_f2a_mcxt_switch(old_cx);
-            crate::try_status!(status);
+            status?;
         }
         let has_time = time_leaf >= 0;
         let dual = (flags & SIFT_SMETA_DUAL_EXCL) != 0;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_pcw_finish(pcw, shape, has_time, dual, false, pcw_sec)
-        ));
+        sift_rs_f2a_pcw_finish(pcw, shape, has_time, dual, false, pcw_sec)?;
         let mut ready = false;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_pcontrib_read_hdr(pcw_sec, pcw_hdr, &mut ready)
-        ));
+        sift_rs_f2a_pcontrib_read_hdr(pcw_sec, pcw_hdr, &mut ready)?;
         sift_f2a_sbld_pcontrib_set_ready(&mut *b, false, true, ready);
         if ready {
             let plim = if sift_f2a_temp_file_limit() == 0 {
@@ -302,13 +296,10 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
             } else {
                 pool_limit.min(u64::from(SIFT_SCOPE_SPILL_BLK))
             };
-            return crate::status_of(
-                err,
-                sift_rs_f2a_pcw_init_budget(out_pcw, run_cx, plim, pool_budget),
-            );
+            return sift_rs_f2a_pcw_init_budget(out_pcw, run_cx, plim, pool_budget);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
     job: *const c_void,

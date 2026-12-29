@@ -35,7 +35,7 @@ pub unsafe fn sift_rs_f2a_smonth_from_days(
     shape: SiftScopeShapeC,
     days: *const SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let cshape = SiftScopeShapeC {
             nmeas: shape.nmeas,
             float_meas: shape.float_meas,
@@ -48,20 +48,17 @@ pub unsafe fn sift_rs_f2a_smonth_from_days(
             let mut leaf = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
             let acc = day_entry_as_cube(dr, de, cshape, &mut leaf);
             let mid = scope_month_of(sift_scope_day_start(de.day_id));
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_smonth_merge_cube(months, cshape, mid, &acc, ptr::null())
-            ));
+            sift_rs_f2a_smonth_merge_cube(months, cshape, mid, &acc, ptr::null())?;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_syear_from_months(
     y: *mut SiftScopeYearTableC,
     shape: SiftScopeShapeC,
     months: *const SiftScopeMonthTableC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         ptr::write_bytes(y, 0, 1);
         sift_smonth_sort(months);
         let (yr_tbl, mr) = (&mut *y, &*months);
@@ -79,20 +76,14 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
                 }
                 let ent = &mut *yr_tbl.e.add(yr_tbl.n as usize);
                 ent.year = yr;
-                crate::try_status!(crate::status_of(
-                    err,
-                    scube_init_inner(&mut ent.cube, shape)
-                ));
+                scube_init_inner(&mut ent.cube, shape)?;
                 yr_tbl.n += 1;
             }
             let dst_cube = ptr::addr_of_mut!((*yr_tbl.e.add((yr_tbl.n - 1) as usize)).cube);
-            crate::try_status!(crate::status_of(
-                err,
-                scube_merge_inner(dst_cube, &me.cube, ptr::null())
-            ));
+            scube_merge_inner(dst_cube, &me.cube, ptr::null())?;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_syear_free(y: *mut SiftScopeYearTableC) {
     unsafe {

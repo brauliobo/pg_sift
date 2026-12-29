@@ -6,25 +6,14 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
     out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let (mr, nr, qr) = (&*m, &*n, &*q);
         let mut have = false;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_scope_node_cube_needs(
-                m,
-                n,
-                qr.month,
-                qr.distinct,
-                qr.dim_bins,
-                out,
-                &mut have
-            )
-        ));
+        sift_f2a_scope_node_cube_needs(m, n, qr.month, qr.distinct, qr.dim_bins, out, &mut have)?;
         if qr.unfiltered_excl && (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && nr.excl_len > 0 {
             let eoff = if (nr.flags & SIFT_L1_REL_OFF) != 0 {
                 let mut base = 0u64;
-                let st = crate::status_of(err, sift_rs_f2a_scope_l1_base(m, n, &mut base));
+                let st = sift_rs_f2a_scope_l1_base(m, n, &mut base);
                 if !st.is_ok() {
                     if have {
                         sift_scube_free(out);
@@ -37,15 +26,12 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
             };
             if eoff <= mr.l1.len && u64::from(nr.excl_len) <= mr.l1.len - eoff {
                 let (mut owned, mut bytes) = (ptr::null_mut(), ptr::null());
-                let st = crate::status_of(
-                    err,
-                    sift_f2a_bytes_view(
-                        ptr::from_ref(&mr.l1),
-                        eoff,
-                        u64::from(nr.excl_len),
-                        &mut owned,
-                        &mut bytes,
-                    ),
+                let st = sift_f2a_bytes_view(
+                    ptr::from_ref(&mr.l1),
+                    eoff,
+                    u64::from(nr.excl_len),
+                    &mut owned,
+                    &mut bytes,
                 );
                 if !st.is_ok() {
                     if have {
@@ -57,16 +43,13 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                 let mut em = SiftScopeMonthTableC::default();
                 let mut ed = SiftScopeDayTableC::default();
                 let mut ok = false;
-                let st = crate::status_of(
-                    err,
-                    sift_rs_f2a_l1_excl_read(
-                        bytes,
-                        nr.excl_len,
-                        &raw mut ea,
-                        &raw mut em,
-                        &raw mut ed,
-                        &mut ok,
-                    ),
+                let st = sift_rs_f2a_l1_excl_read(
+                    bytes,
+                    nr.excl_len,
+                    &raw mut ea,
+                    &raw mut em,
+                    &raw mut ed,
+                    &mut ok,
                 );
                 pfree(owned);
                 if !st.is_ok() {
@@ -81,12 +64,11 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                     } else {
                         sift_smonth_find(&raw const em, qr.month)
                     };
-                    let mut mst = SiftStatus::Ok;
+                    let mut mst: Result<(), sift_host::SiftError> = Ok(());
                     if !ex.is_null() {
                         if (*ex).row_count > 0 {
                             if have {
-                                mst =
-                                    crate::status_of(err, scube_merge_inner(out, ex, ptr::null()));
+                                mst = scube_merge_inner(out, ex, ptr::null());
                             } else {
                                 sift_scube_copy(out, ex);
                                 have = true;
@@ -106,8 +88,8 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
             }
         }
         *ok_out = have;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
     m: *const SiftScopeMetaC,
@@ -116,17 +98,14 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
     out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (mr, qr) = (&*m, &*q);
         let need = query_need_mask(qr);
         let mut have = false;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_scope_key_cube_mask(m, r, qr.month, need, out, &mut have)
-        ));
+        sift_f2a_scope_key_cube_mask(m, r, qr.month, need, out, &mut have)?;
         if qr.unfiltered_excl && (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len > 0 {
             let mut ord = u32::MAX;
-            let st = crate::status_of(err, sift_rs_f2a_scope_root_ordinal(&*m, r, &mut ord));
+            let st = sift_rs_f2a_scope_root_ordinal(&*m, r, &mut ord);
             if !st.is_ok() {
                 if have {
                     sift_scube_free(out);
@@ -136,10 +115,8 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
             if ord != u32::MAX {
                 let mut ex = SiftScopeCubeAccC::default();
                 let mut ex_ok = false;
-                let st = crate::status_of(
-                    err,
-                    sift_f2a_scope_excl_cube_mask(m, ord, qr.month, need, &raw mut ex, &mut ex_ok),
-                );
+                let st =
+                    sift_f2a_scope_excl_cube_mask(m, ord, qr.month, need, &raw mut ex, &mut ex_ok);
                 if !st.is_ok() {
                     if have {
                         sift_scube_free(out);
@@ -148,10 +125,7 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
                 }
                 if ex_ok {
                     if have {
-                        let st = crate::status_of(
-                            err,
-                            scube_merge_inner(out, &raw const ex, ptr::null()),
-                        );
+                        let st = scube_merge_inner(out, &raw const ex, ptr::null());
                         sift_scube_free(&raw mut ex);
                         if !st.is_ok() {
                             sift_scube_free(out);
@@ -165,8 +139,8 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
             }
         }
         *ok_out = have;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn node_live(
     m: *const SiftScopeMetaC,

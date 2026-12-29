@@ -192,10 +192,10 @@ pub(super) unsafe fn emit_year_table_cells(
     dir_mcxt: *mut HostMemCtx,
     opt: *mut SiftOptWritersC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         for ye in sift_pg_base::guard::opt_slice(yt.e, yt.n.max(0) as usize) {
             let (at, clen) =
-                sift_pg_base::try_status!(value, stream_cube_at(out, base, &ye.cube, opt, err));
+                crate::call_host_val(|err| stream_cube_at(out, base, &ye.cube, opt, err))?;
             let cell = SiftScopeYearCellC {
                 key_ord,
                 year: ye.year,
@@ -203,13 +203,10 @@ pub(super) unsafe fn emit_year_table_cells(
                 cube_len: clen,
                 pad: 0,
             };
-            crate::try_status!(crate::status_of(
-                err,
-                dir_push(dir_mcxt, cells, nc, cap, init_cap, cell)
-            ));
+            dir_push(dir_mcxt, cells, nc, cap, init_cap, cell)?;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn stream_cube_at(
     out: *mut crate::cube::abi::SiftScopeWriteC,

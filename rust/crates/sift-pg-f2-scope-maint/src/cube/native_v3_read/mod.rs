@@ -114,13 +114,13 @@ unsafe fn v3_merge_cube_acc(
     have: &mut bool,
     src: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if !*have {
-            crate::try_status!(crate::status_of(err, scube_init_inner(dst, src.shape)));
+            scube_init_inner(dst, src.shape)?;
             *have = true;
         }
-        crate::status_of(err, scube_merge_inner(dst, src, ptr::null()))
-    })
+        scube_merge_inner(dst, src, ptr::null())
+    }
 }
 unsafe fn v3_foreach_key_blob_bounds<F>(
     m: *const crate::cube::abi::SiftScopeMetaC,

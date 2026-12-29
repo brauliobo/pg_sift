@@ -5,24 +5,18 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
     dst_slot: *mut c_char,
     src_slot: *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let ar = &mut *a;
         let mut cube = SiftScopeCubeAccC::default();
         let mut leaf = [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed());
             SIFT_SCOPE_MEAS_CAP as usize];
-        crate::try_status!(crate::status_of(
-            err,
-            em_slot_to_cube(
-                ar,
-                src_slot,
-                &raw mut cube,
-                leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>()
-            )
-        ));
-        crate::try_status!(crate::status_of(
-            err,
-            em_slot_add_cube(ar, dst_slot, &cube, ptr::null(), false)
-        ));
+        em_slot_to_cube(
+            ar,
+            src_slot,
+            &raw mut cube,
+            leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>(),
+        )?;
+        em_slot_add_cube(ar, dst_slot, &cube, ptr::null(), false)?;
         sift_em_dm_merge_slot(
             &mut *dst_slot.cast::<EmSlotHdrC>(),
             em_slot_dmasks(ar, dst_slot),
@@ -36,14 +30,14 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
                 sift_sdim_release(ds.add(i));
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_em_rehash(
     a: *mut SiftEntityMonthAccC,
     cap: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|_err| unsafe {
+    unsafe {
         let ar = &mut *a;
         let sz = (cap as usize) * size_of::<u32>();
         {
@@ -66,8 +60,8 @@ pub unsafe fn sift_rs_f2a_em_rehash(
                 *ar.ht.add(at as usize) = i + 1;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 fn em_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
     SiftScopeShapeC {

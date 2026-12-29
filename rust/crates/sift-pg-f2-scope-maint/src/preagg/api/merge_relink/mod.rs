@@ -73,38 +73,8 @@ use crate::f2::preagg::api::build_idx::sift_uncommitted_guard_track_part;
 use crate::f2::preagg::common::{
     MemoryContextReset, bms_is_member, bms_next_member, sift_f2c_phase_visit, sift_manifest_new_gen,
 };
-use crate::pg::externs::sift_host_try_thunk;
-/* ---- 1. Thin `SIFT_HOST_TRY` thunks for `sift_rs_preagg_build_gran_runs` ---- */
-struct FindRecCall {
-    c: *const RunBuildCbCtx,
-    src_gen: u64,
-    sg: u32,
-    out: *mut SiftDerivedRecMetaC,
-    found: bool,
-}
-unsafe extern "C" fn find_rec_thunk(raw: *mut c_void) {
-    unsafe {
-        let call = &mut *raw.cast::<FindRecCall>();
-        let r = sift_derived_granule_record((*call.c).previous, call.src_gen, call.sg);
-        if !r.is_null() {
-            let range = record_payload_range(&*r);
-            *call.out = SiftDerivedRecMetaC {
-                rec_ptr: r.cast(),
-                payload_id: range.payload_id,
-                src_dv_gen: (*r).link.src_dv_gen,
-                flags: (*r).link.flags,
-                src_ndead: (*r).link.src_ndead,
-                part_ngranules: (*r).part.ngranules,
-                logical_start: range.logical_start,
-                physical_start: range.physical_start,
-                range_len: range.len,
-                is_slice: record_is_slice(&*r),
-                _pad: [0; 7],
-            };
-            call.found = true;
-        }
-    }
-}
+use sift_pg_base::pg::pg_try_eb;
+/* ---- 1. Thin `PG_TRY` thunks for `sift_rs_preagg_build_gran_runs` ---- */
 pub(super) unsafe fn run_find_rec_try(
     arg: *mut c_void,
     src_gen: u64,
@@ -115,32 +85,27 @@ pub(super) unsafe fn run_find_rec_try(
 ) -> SiftStatus {
     unsafe {
         *found = false;
-        let mut call = FindRecCall {
-            c: arg.cast(),
-            src_gen,
-            sg,
-            out,
-            found: false,
-        };
-        let st = sift_host_try_thunk(find_rec_thunk, (&raw mut call).cast(), err);
-        *found = call.found;
-        st
-    }
-}
-struct DvAlignCall {
-    c: *const RunBuildCbCtx,
-    si: u32,
-    ok: bool,
-}
-unsafe extern "C" fn dv_align_thunk(raw: *mut c_void) {
-    unsafe {
-        let call = &mut *raw.cast::<DvAlignCall>();
-        let c = &*call.c;
-        call.ok = sift_preagg_dv_source_aligned(
-            c.index,
-            c.previous,
-            (*c.lin).sources.add(call.si as usize).cast(),
-        );
+        pg_try_eb(err, || {
+            let r =
+                sift_derived_granule_record((*arg.cast::<RunBuildCbCtx>()).previous, src_gen, sg);
+            if !r.is_null() {
+                let range = record_payload_range(&*r);
+                *out = SiftDerivedRecMetaC {
+                    rec_ptr: r.cast(),
+                    payload_id: range.payload_id,
+                    src_dv_gen: (*r).link.src_dv_gen,
+                    flags: (*r).link.flags,
+                    src_ndead: (*r).link.src_ndead,
+                    part_ngranules: (*r).part.ngranules,
+                    logical_start: range.logical_start,
+                    physical_start: range.physical_start,
+                    range_len: range.len,
+                    is_slice: record_is_slice(&*r),
+                    _pad: [0; 7],
+                };
+                *found = true;
+            }
+        })
     }
 }
 pub(super) unsafe fn run_dv_align_try(
@@ -151,26 +116,14 @@ pub(super) unsafe fn run_dv_align_try(
 ) -> SiftStatus {
     unsafe {
         *ok = false;
-        let mut call = DvAlignCall {
-            c: arg.cast(),
-            si,
-            ok: false,
-        };
-        let st = sift_host_try_thunk(dv_align_thunk, (&raw mut call).cast(), err);
-        *ok = call.ok;
-        st
-    }
-}
-struct LookupSlotCall {
-    c: *const RunBuildCbCtx,
-    rec: *const c_void,
-    phys_off: u32,
-    st_out: c_int,
-}
-unsafe extern "C" fn lookup_slot_thunk(raw: *mut c_void) {
-    unsafe {
-        let call = &mut *raw.cast::<LookupSlotCall>();
-        call.st_out = sift_merge_lookup_check_slot((*call.c).lplan, call.rec.cast(), call.phys_off);
+        pg_try_eb(err, || {
+            let c = &*arg.cast::<RunBuildCbCtx>();
+            *ok = sift_preagg_dv_source_aligned(
+                c.index,
+                c.previous,
+                (*c.lin).sources.add(si as usize).cast(),
+            );
+        })
     }
 }
 pub(super) unsafe fn run_lookup_slot_try(
@@ -182,44 +135,13 @@ pub(super) unsafe fn run_lookup_slot_try(
 ) -> SiftStatus {
     unsafe {
         *st_out = SIFT_MLU_UNUSABLE;
-        let mut call = LookupSlotCall {
-            c: arg.cast(),
-            rec,
-            phys_off,
-            st_out: SIFT_MLU_UNUSABLE,
-        };
-        let st = sift_host_try_thunk(lookup_slot_thunk, (&raw mut call).cast(), err);
-        *st_out = call.st_out;
-        st
-    }
-}
-struct CdFoldedCall {
-    c: *const RunBuildCbCtx,
-    rec: *const c_void,
-    si: u32,
-    src_base: u32,
-    sg: u32,
-    span: u32,
-    dv_aligned: bool,
-    ok: bool,
-}
-unsafe extern "C" fn cd_folded_thunk(raw: *mut c_void) {
-    unsafe {
-        let call = &mut *raw.cast::<CdFoldedCall>();
-        let c = &*call.c;
-        let spec = c.spec.cast::<CPreaggIndexSpec>();
-        call.ok = sift_preagg_cd_folded_matches(
-            c.index,
-            call.rec.cast(),
-            (*c.lin).sources.add(call.si as usize).cast(),
-            call.src_base,
-            call.sg,
-            call.span,
-            c.folded_gs,
-            (*spec).att_bloom,
-            c.relevant_fold,
-            call.dv_aligned,
-        );
+        pg_try_eb(err, || {
+            *st_out = sift_merge_lookup_check_slot(
+                (*arg.cast::<RunBuildCbCtx>()).lplan,
+                rec.cast(),
+                phys_off,
+            );
+        })
     }
 }
 pub(super) unsafe fn run_cd_folded_try(
@@ -235,54 +157,22 @@ pub(super) unsafe fn run_cd_folded_try(
 ) -> SiftStatus {
     unsafe {
         *ok = false;
-        let mut call = CdFoldedCall {
-            c: arg.cast(),
-            rec,
-            si,
-            src_base,
-            sg,
-            span,
-            dv_aligned,
-            ok: false,
-        };
-        let st = sift_host_try_thunk(cd_folded_thunk, (&raw mut call).cast(), err);
-        *ok = call.ok;
-        st
-    }
-}
-struct DictRemapCall {
-    c: *const RunBuildCbCtx,
-    si: u32,
-    ok: bool,
-    needs_remap: bool,
-}
-unsafe extern "C" fn dict_remap_thunk(raw: *mut c_void) {
-    unsafe {
-        let call = &mut *raw.cast::<DictRemapCall>();
-        let c = &*call.c;
-        let spec = c.spec.cast::<CPreaggIndexSpec>();
-        let mut leaf = -1;
-        loop {
-            leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
-            if leaf < 0 {
-                break;
-            }
-            let (mut unmapped, mut ncodes) = (false, 0u32);
-            let cm = sift_compact_lineage_dict_map(
-                c.lin,
-                call.si,
-                leaf as u16,
-                &mut unmapped,
-                &mut ncodes,
+        pg_try_eb(err, || {
+            let c = &*arg.cast::<RunBuildCbCtx>();
+            let spec = c.spec.cast::<CPreaggIndexSpec>();
+            *ok = sift_preagg_cd_folded_matches(
+                c.index,
+                rec.cast(),
+                (*c.lin).sources.add(si as usize).cast(),
+                src_base,
+                sg,
+                span,
+                c.folded_gs,
+                (*spec).att_bloom,
+                c.relevant_fold,
+                dv_aligned,
             );
-            if unmapped {
-                call.ok = false;
-                break;
-            }
-            if !cm.is_null() {
-                call.needs_remap = true;
-            }
-        }
+        })
     }
 }
 pub(super) unsafe fn run_dict_remap_try(
@@ -295,16 +185,32 @@ pub(super) unsafe fn run_dict_remap_try(
     unsafe {
         *ok = true;
         *needs_remap = false;
-        let mut call = DictRemapCall {
-            c: arg.cast(),
-            si,
-            ok: true,
-            needs_remap: false,
-        };
-        let st = sift_host_try_thunk(dict_remap_thunk, (&raw mut call).cast(), err);
-        *ok = call.ok;
-        *needs_remap = call.needs_remap;
-        st
+        pg_try_eb(err, || {
+            let c = &*arg.cast::<RunBuildCbCtx>();
+            let spec = c.spec.cast::<CPreaggIndexSpec>();
+            let mut leaf = -1;
+            loop {
+                leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
+                if leaf < 0 {
+                    break;
+                }
+                let (mut unmapped, mut ncodes) = (false, 0u32);
+                let cm = sift_compact_lineage_dict_map(
+                    c.lin,
+                    si,
+                    leaf as u16,
+                    &mut unmapped,
+                    &mut ncodes,
+                );
+                if unmapped {
+                    *ok = false;
+                    break;
+                }
+                if !cm.is_null() {
+                    *needs_remap = true;
+                }
+            }
+        })
     }
 }
 /* ---- 2. Lookup merge & granule relink/rewrite orchestration ---- */

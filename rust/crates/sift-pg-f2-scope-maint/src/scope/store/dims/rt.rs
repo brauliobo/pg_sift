@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_f2b_dim_part(
     is_child: bool,
     out: &mut CDimPart,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *out = CDimPart {
             dict_bytes: ptr::null(),
             dict_off: ptr::null(),
@@ -228,48 +228,33 @@ pub(crate) unsafe fn sift_f2b_dim_part(
         };
         let r = &mut *r_ptr;
         if !r.scan.is_null() {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_pg_w4_cursor_part(r.scan, i, &mut r.p)
-            ));
+            sift_pg_w4_cursor_part(r.scan, i, &mut r.p)?;
             r.s = (*r.p).s;
         } else {
             r.p = r.resident;
             r.s = (*r.p).s.add(i as usize);
             if u64::from((*r.s).base) < (*(*r.resident).meta).hdr.total_granules {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_over_slot_part(r.p, r.s, &mut r.part)
-        ));
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_slot_phys_direct(r.p, r.s.cast(), leaf as i32, false, &mut r.phys)
-        ));
+        sift_pg_over_slot_part(r.p, r.s, &mut r.part)?;
+        sift_pg_slot_phys_direct(r.p, r.s.cast(), leaf as i32, false, &mut r.phys)?;
         if is_child {
             let st = &*(*r.p).store.cast::<CF2Store>();
             let par = i32::from((*(*st.schema).cols.add(leaf as usize)).parent);
-            crate::try_status!(crate::status_of(
-                err,
-                sift_pg_slot_phys_direct(r.p, r.s.cast(), par, false, &mut r.pphys)
-            ));
+            sift_pg_slot_phys_direct(r.p, r.s.cast(), par, false, &mut r.pphys)?;
         } else {
             r.pphys = -1;
         }
         if r.phys < 0 {
             out.state = F2B_DIM_PART_UNREADABLE;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if !r.resident.is_null() {
             Phase::StrDimScan.visit();
         }
         let mut dict = ptr::null();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_part_dict_load((*r.p).rel, r.part, r.phys, &mut dict)
-        ));
+        sift_pg_part_dict_load((*r.p).rel, r.part, r.phys, &mut dict)?;
         if !dict.is_null() && !is_child {
             let d = &*dict;
             *out = CDimPart {
@@ -286,8 +271,8 @@ pub(crate) unsafe fn sift_f2b_dim_part(
                 state: F2B_DIM_PART_GRANULES,
             };
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_dim_granule(
     r_ptr: *mut CDimReader,
@@ -699,9 +684,10 @@ pub(crate) unsafe fn sift_f2s_dims_append(
     }
     let mut nold = 0u32;
     unsafe {
-        pg_rs_call(p.rel, |eb| {
-            crate::status_of(eb, sift_rs_f2a_scope_dict_count(p.meta.cast(), &mut nold))
-        })
+        crate::pg_try_rs(
+            p.rel,
+            sift_rs_f2a_scope_dict_count(p.meta.cast(), &mut nold),
+        )
     };
     let (mut cx, mut seen) = (ptr::null_mut::<sift_abi::HostMemCtx>(), ptr::null_mut());
     unsafe {

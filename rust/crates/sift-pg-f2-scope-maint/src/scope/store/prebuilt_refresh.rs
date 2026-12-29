@@ -46,7 +46,6 @@ use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_rs_call;
 const SIFT_SCOPE_CTREE_MAGIC: u32 = 0x5343_5432;
 const SIFT_SCOPE_CTREE_VER_V4: u16 = 4;
 #[cfg(feature = "testing")]
@@ -151,12 +150,9 @@ pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
     rel: *mut HostRel,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut st_ptr = ptr::null_mut();
-        crate::try_status!(crate::status_of(
-            err,
-            super::absorb_rt::sift_pg_f2_store_open(rel, &mut st_ptr)
-        ));
+        super::absorb_rt::sift_pg_f2_store_open(rel, &mut st_ptr)?;
         let st = &*st_ptr.cast::<CF2Store>();
         let ns = sift_f2b_hook_cfg_nscopes(st_ptr);
         *ok_out = false;
@@ -165,10 +161,7 @@ pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
                 continue;
             }
             let mut cfg = CScopeCfgFull::default();
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2b_hook_cfg_build(rel, st_ptr, s, &raw mut cfg)
-            ));
+            sift_f2b_hook_cfg_build(rel, st_ptr, s, &raw mut cfg)?;
             let col = (*st.schema).cols.add(cfg.member_leaf as usize);
             if !sift_f2b_hook_mem_leaf(col) && !sift_pg_pairs_multiset(rel.cast(), cfg.spec.cast())
             {
@@ -176,8 +169,8 @@ pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
                 break;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe extern "C" fn fill_patch_cb(arg: *mut c_void, off: u64, len: u64, out: *mut c_char) {
     unsafe {
@@ -216,19 +209,17 @@ unsafe extern "C" fn fill_patch_cb(arg: *mut c_void, off: u64, len: u64, out: *m
             } else if op.kind == 2 {
                 ptr::write_bytes(dst, 0, op.len as usize);
             } else {
-                pg_rs_call(r.rel, |eb| {
-                    crate::status_of(
-                        eb,
-                        sift_pg_part_read_sec_bytes(
-                            r.rel,
-                            r.part,
-                            r.sec.cast(),
-                            op.src_off,
-                            op.len,
-                            dst.cast(),
-                        ),
-                    )
-                });
+                crate::pg_try_rs(
+                    r.rel,
+                    sift_pg_part_read_sec_bytes(
+                        r.rel,
+                        r.part,
+                        r.sec.cast(),
+                        op.src_off,
+                        op.len,
+                        dst.cast(),
+                    ),
+                );
             }
         }
     }

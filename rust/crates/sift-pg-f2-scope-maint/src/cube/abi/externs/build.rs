@@ -120,20 +120,18 @@ pub unsafe fn sift_f2a_mpost_rdep_lookup(
     member: i64,
     ctx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|_err| {
-        unsafe {
-            let _ = crate::host::sift_rdep_lookup_i64(
-                raw.cast(),
-                len,
-                sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER,
-                0,
-                member,
-                Some(crate::f2::cube::mpost_read::lookup::sift_f2a_mpost_rdep_part_cb),
-                ctx,
-            );
-        }
-        SiftStatus::Ok
-    })
+    unsafe {
+        let _ = crate::host::sift_rdep_lookup_i64(
+            raw.cast(),
+            len,
+            sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER,
+            0,
+            member,
+            Some(crate::f2::cube::mpost_read::lookup::sift_f2a_mpost_rdep_part_cb),
+            ctx,
+        );
+    }
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2a_mpost_stat_add(postings: u64, slices: u64) {
@@ -270,16 +268,16 @@ pub unsafe fn sift_f2a_pck2_probe_write(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     handled_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a_flag0: bool = Default::default();
-        let st = unsafe {
-            cube::sift_pg_cube_write_pck2((*pm).probe.cast(), out.cast(), &raw mut a_flag0, err)
-        };
-        if st == SiftStatus::Ok {
-            *handled_out = a_flag0;
-        }
-        st
-    })
+    let pr = unsafe { (*pm).probe.cast::<SiftScopePairProbeC>() };
+    if !pr.is_null()
+        && let Some(f) = unsafe { (*pr).write_pck2 }
+    {
+        *handled_out = true;
+        unsafe { sift_pg_base::pg::pg_try_call(|| f((*pr).arg, out)) }?;
+    } else {
+        *handled_out = false;
+    }
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2a_cow_call_scan_cb(

@@ -386,10 +386,10 @@ pub(super) unsafe fn rebind_one_cube(
     opt: *mut SiftOptWritersC,
     len_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *len_out = 0;
         if len == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let data = palloc(1024, false).cast::<c_char>();
         let mut cb = StringInfoDataC {
@@ -398,26 +398,20 @@ pub(super) unsafe fn rebind_one_cube(
             maxlen: 1024,
             cursor: 0,
         };
-        let mut st = crate::status_of(
-            err,
-            sift_rs_f2a_opt_rebind_cube(
-                ptr::from_mut(&mut cb).cast::<c_void>(),
-                ptr::null(),
-                lr_sec,
-                off,
-                len,
-                opt,
-            ),
+        let mut st = sift_rs_f2a_opt_rebind_cube(
+            ptr::from_mut(&mut cb).cast::<c_void>(),
+            ptr::null(),
+            lr_sec,
+            off,
+            len,
+            opt,
         );
         let out_len = cb.len as u32;
         if st.is_ok() && out_len > 0 {
-            st = crate::status_of(
-                err,
-                sift_f2a_scope_write(
-                    dst,
-                    cb.data.cast::<c_void>().cast_const().cast(),
-                    u64::from(out_len),
-                ),
+            st = sift_f2a_scope_write(
+                dst,
+                cb.data.cast::<c_void>().cast_const().cast(),
+                u64::from(out_len),
             );
         }
         pfree(cb.data);
@@ -425,7 +419,7 @@ pub(super) unsafe fn rebind_one_cube(
             *len_out = out_len;
         }
         st
-    })
+    }
 }
 pub(super) unsafe fn rebind_l2_root(
     lr_sec: *const SiftScopeSectionC,
@@ -435,7 +429,7 @@ pub(super) unsafe fn rebind_l2_root(
     opt: *mut SiftOptWritersC,
     need_off64: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let src_lo = l2_sec_off + scope_l2_base(r);
         let base = if (r.flags & SIFT_L2_REL_OFF) != 0 {
             src_lo
@@ -460,52 +454,43 @@ pub(super) unsafe fn rebind_l2_root(
             maxlen: 1024,
             cursor: 0,
         };
-        let mut st = SiftStatus::Ok;
+        let mut st: Result<(), sift_host::SiftError> = Ok(());
         if orig_all_len > 0 {
-            st = crate::status_of(
-                err,
-                sift_rs_f2a_opt_rebind_cube(
-                    ptr::from_mut(&mut blk).cast::<c_void>(),
-                    ptr::null(),
-                    lr_sec,
-                    orig_all_abs,
-                    orig_all_len,
-                    opt,
-                ),
+            st = sift_rs_f2a_opt_rebind_cube(
+                ptr::from_mut(&mut blk).cast::<c_void>(),
+                ptr::null(),
+                lr_sec,
+                orig_all_abs,
+                orig_all_len,
+                opt,
             );
         }
         r.all_cube_len = blk.len as u32;
         let mut mdir_rel = 0u32;
         if st.is_ok() && r.nmonths > 0 {
-            st = crate::status_of(
-                err,
-                sift_rs_f2a_opt_rebind_months(
-                    ptr::null(),
-                    lr_sec,
-                    base + u64::from(r.month_dir_off),
-                    u32::from(r.nmonths),
-                    cbase,
-                    orig_all_abs,
-                    orig_all_len,
-                    0,
-                    r.all_cube_len,
-                    opt,
-                    ptr::from_mut(&mut blk).cast::<c_void>(),
-                    &mut mdir_rel,
-                ),
+            st = sift_rs_f2a_opt_rebind_months(
+                ptr::null(),
+                lr_sec,
+                base + u64::from(r.month_dir_off),
+                u32::from(r.nmonths),
+                cbase,
+                orig_all_abs,
+                orig_all_len,
+                0,
+                r.all_cube_len,
+                opt,
+                ptr::from_mut(&mut blk).cast::<c_void>(),
+                &mut mdir_rel,
             );
         }
         if st.is_ok() {
-            st = crate::status_of(err, sift_f2a_scope_write_pad(l2_wr));
+            st = sift_f2a_scope_write_pad(l2_wr);
             if st.is_ok() {
                 let new_l2 = (*l2_wr).len;
-                st = crate::status_of(
-                    err,
-                    sift_f2a_scope_write(
-                        l2_wr,
-                        blk.data.cast::<c_void>().cast_const().cast(),
-                        blk.len as u64,
-                    ),
+                st = sift_f2a_scope_write(
+                    l2_wr,
+                    blk.data.cast::<c_void>().cast_const().cast(),
+                    blk.len as u64,
                 );
                 if st.is_ok() {
                     if new_l2 + (blk.len as u64) <= u64::from(u32::MAX) {
@@ -529,7 +514,7 @@ pub(super) unsafe fn rebind_l2_root(
         }
         pfree(blk.data);
         st
-    })
+    }
 }
 pub(super) struct OptCellCursor {
     pub(super) hr: *mut c_void,
@@ -550,47 +535,38 @@ pub(super) unsafe fn opt_drain_year_cells(
     end_pos: u32,
     by_key: bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let ysz = size_of::<SiftScopeYearCellC>() as u64;
         while c.pos < c.total && (by_key || c.pos < end_pos) {
             let mut cell = SiftScopeYearCellC::default();
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_handoff_read(
-                    c.hr,
-                    c.desc_off + u64::from(c.pos) * ysz,
-                    ysz,
-                    (ptr::from_mut(&mut cell).cast::<c_void>()).cast()
-                )
-            ));
+            sift_f2a_handoff_read(
+                c.hr,
+                c.desc_off + u64::from(c.pos) * ysz,
+                ysz,
+                (ptr::from_mut(&mut cell).cast::<c_void>()).cast(),
+            )?;
             if by_key && cell.key_ord != want_k {
                 break;
             }
             let orig_off = cell.cube_off;
             cell.key_ord += key_ord_base;
             cell.cube_off = (*c.dst_wr).len;
-            crate::try_status!(crate::status_of(
-                err,
-                rebind_one_cube(
-                    c.hr_sec,
-                    c.data_off + orig_off,
-                    cell.cube_len,
-                    c.dst_wr,
-                    c.opt,
-                    &mut cell.cube_len
-                )
-            ));
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scpool_append(
-                    c.dst_pool,
-                    ptr::from_ref(&cell).cast::<c_void>().cast(),
-                    ysz
-                )
-            ));
+            rebind_one_cube(
+                c.hr_sec,
+                c.data_off + orig_off,
+                cell.cube_len,
+                c.dst_wr,
+                c.opt,
+                &mut cell.cube_len,
+            )?;
+            sift_rs_f2a_scpool_append(
+                c.dst_pool,
+                ptr::from_ref(&cell).cast::<c_void>().cast(),
+                ysz,
+            )?;
             *c.dst_cnt += 1;
             c.pos += 1;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

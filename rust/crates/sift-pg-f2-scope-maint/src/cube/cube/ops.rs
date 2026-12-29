@@ -257,19 +257,15 @@ pub unsafe fn sift_rs_f2a_scube_add_rows(
     map: *const SiftScopeDictMapC,
     bin_cut: *const [f64; 2],
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        for i in 0..nsel {
-            let row = if sel.is_null() {
-                i
-            } else {
-                unsafe { *sel.add(i as usize) }
-            };
-            crate::try_status!(unsafe {
-                crate::status_of(err, scube_add_row_inner(a, r, row, map, bin_cut))
-            });
-        }
-        SiftStatus::Ok
-    })
+    for i in 0..nsel {
+        let row = if sel.is_null() {
+            i
+        } else {
+            unsafe { *sel.add(i as usize) }
+        };
+        unsafe { scube_add_row_inner(a, r, row, map, bin_cut) }?;
+    }
+    Ok(())
 }
 fn dim_remapped(a: &SiftScopeCubeAccC, i: u32, map: *const SiftScopeDictMapC) -> bool {
     if map.is_null() {

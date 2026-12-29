@@ -24,7 +24,148 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub static mut sift_preagg_refresh_stats: [i64; 24];
     pub fn hash_bytes_uint32_extended(k: u32, seed: u64) -> u64;
+    pub fn SlabContextCreate(
+        parent: *mut HostMemCtx,
+        name: *const c_char,
+        block_size: usize,
+        chunk_size: usize,
+    ) -> *mut HostMemCtx;
+    pub fn sift_opt_writers_emit_v2(
+        w: *mut crate::cube::abi::SiftOptWritersC,
+        out: *mut SiftScopeWriteC,
+        dir: *mut crate::cube::abi::SiftScopeSecEntryC,
+        nsec: *mut u32,
+    );
 }
+
+/// C-ABI mirror of `SiftScopePairProbe` (`col/f2/cube/int.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftScopePairProbeC {
+    pub arg: *mut u8,
+    #[cfg(feature = "testing")]
+    pub lookups: u64,
+    #[cfg(feature = "testing")]
+    pub quiet: bool,
+    pub lower_bound: Option<unsafe extern "C" fn(*mut u8, i64) -> u32>,
+    pub member_at:
+        Option<unsafe extern "C" fn(*mut u8, u32) -> crate::cube::abi::SiftScopeMemberSpanC>,
+    pub key_at: Option<unsafe extern "C" fn(*mut u8, u32) -> i64>,
+    pub ordinal_at: Option<unsafe extern "C" fn(*mut u8, u64) -> u32>,
+    pub close: Option<unsafe extern "C" fn(*mut u8)>,
+    pub lookup_member: Option<unsafe extern "C" fn(*mut u8, i64, *mut u64, *mut u64) -> bool>,
+    pub range_hits: Option<unsafe extern "C" fn(*mut u8, i64, i64) -> bool>,
+    pub write_pck2: Option<unsafe extern "C" fn(*mut u8, *mut SiftScopeWriteC)>,
+    pub materialize: Option<unsafe extern "C" fn(*mut u8) -> *mut SiftScopePairMapC>,
+    pub scan_range: Option<
+        unsafe extern "C" fn(*mut u8, i64, i64, unsafe extern "C" fn(*mut u8, i64, i64), *mut u8),
+    >,
+    pub nsingle: u32,
+    pub repeat: bool,
+    pub has_multi: bool,
+    pub lazy_keys: bool,
+    pub first_multi: i64,
+}
+
+/// C-ABI mirror of `SiftScopeEntity` (168 bytes, `col/f2/del/pend.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftScopeEntityC {
+    pub arg: *mut u8,
+    pub live: Option<unsafe extern "C" fn(*mut u8, u32, u32) -> bool>,
+    pub strides: Option<
+        unsafe extern "C" fn(*mut u8, u32, *mut *const crate::cube::abi::SiftTimeStrideC) -> u32,
+    >,
+    pub scan_stride: Option<
+        unsafe extern "C" fn(
+            *mut u8,
+            u32,
+            u32,
+            bool,
+            i64,
+            *mut crate::cube::abi::SiftScopeNewestC,
+        ) -> u32,
+    >,
+    pub member_cube: Option<
+        unsafe extern "C" fn(
+            *mut u8,
+            i64,
+            crate::cube::abi::SiftScopeSpanC,
+            *mut crate::cube::abi::SiftScopeCubeAccC,
+        ) -> bool,
+    >,
+    pub part_dirty: Option<unsafe extern "C" fn(*mut u8, u64) -> bool>,
+    pub dead_count: Option<unsafe extern "C" fn(*mut u8, u32, *mut u32) -> u32>,
+    pub dead_rows: Option<
+        unsafe extern "C" fn(
+            *mut u8,
+            u32,
+            *mut crate::cube::abi::SiftScopeRowsFullC,
+            *mut *const crate::cube::abi::SiftScopeDictMapC,
+        ),
+    >,
+    pub granule_rows: Option<
+        unsafe extern "C" fn(
+            *mut u8,
+            u32,
+            *mut crate::cube::abi::SiftScopeRowsFullC,
+            *mut *const u8,
+            *mut *const crate::cube::abi::SiftScopeDictMapC,
+        ),
+    >,
+    pub granule_cube: Option<
+        unsafe extern "C" fn(
+            *mut u8,
+            u32,
+            i32,
+            *mut crate::cube::abi::SiftScopeCubeAccC,
+            *mut *const crate::cube::abi::SiftScopeDictMapC,
+        ) -> bool,
+    >,
+    pub owns: Option<unsafe extern "C" fn(*mut u8, i64, i64) -> bool>,
+    pub ring_zone: Option<unsafe extern "C" fn(*mut u8, u32, u32, *mut i64, *mut i64) -> bool>,
+    pub scan_ring: Option<
+        unsafe extern "C" fn(
+            *mut u8,
+            u32,
+            u32,
+            bool,
+            i64,
+            i64,
+            i64,
+            *mut crate::cube::abi::SiftScopeNewestC,
+        ) -> u32,
+    >,
+    pub added_cube: Option<
+        unsafe extern "C" fn(
+            *mut u8,
+            i64,
+            crate::cube::abi::SiftScopeSpanC,
+            *mut crate::cube::abi::SiftScopeCubeAccC,
+        ) -> bool,
+    >,
+    pub added_months: Option<unsafe extern "C" fn(*mut u8, i64, *mut *const i32) -> u32>,
+    pub gone_cube: Option<
+        unsafe extern "C" fn(*mut u8, i64, i32, *mut crate::cube::abi::SiftScopeCubeAccC) -> u32,
+    >,
+    pub owns_count: *const u8,
+    pub members_cubes: Option<
+        unsafe extern "C" fn(
+            *mut u8,
+            *const i64,
+            u32,
+            crate::cube::abi::SiftScopeSpanC,
+            *mut crate::cube::abi::SiftScopeCubeAccC,
+            *mut bool,
+        ),
+    >,
+    pub old_owns: Option<unsafe extern "C" fn(*mut u8, i64, i64, *mut bool) -> bool>,
+    pub any_dirty: Option<unsafe extern "C" fn(*mut u8) -> bool>,
+    pub meta_excl_covered: bool,
+}
+const _: () = {
+    assert!(size_of::<SiftScopeEntityC>() == 168);
+};
 #[cfg(feature = "testing")]
 pub use crate::pg::externs::hash_bytes_extended;
 pub use crate::pg::externs::{
@@ -40,15 +181,13 @@ pub(crate) unsafe fn f2a_fit_cube_if_ok(
     meta: *const crate::cube::abi::SiftScopeMetaC,
     out: *mut crate::cube::abi::SiftScopeCubeAccC,
     ok_out: *mut bool,
-    st: SiftStatus,
+    res: Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        if st == SiftStatus::Ok && unsafe { *ok_out } {
-            unsafe { crate::status_of(err, crate::cube::abi::sift_f2a_scope_meta_fit(meta, out)) }
-        } else {
-            st
-        }
-    })
+    res?;
+    if unsafe { *ok_out } {
+        unsafe { crate::cube::abi::sift_f2a_scope_meta_fit(meta, out) }?;
+    }
+    Ok(())
 }
 #[inline]
 pub(crate) fn f2a_lower_bound(len: u32, key: u32, end_at: impl Fn(u32) -> u32) -> u32 {
@@ -668,27 +807,6 @@ pub(crate) fn fill_rjob_snap(j: &RustRefreshJob, out: &mut SiftRefreshJobSnapC) 
         sub_granules: j.sub_granules,
     };
 }
-pub(super) unsafe fn write_on_success<T: Default>(
-    out: *mut T,
-    call: impl FnOnce(*mut T) -> SiftStatus,
-) -> SiftStatus {
-    let mut value = T::default();
-    let status = call(&mut value);
-    if status == SiftStatus::Ok {
-        unsafe { *out = value }
-    }
-    status
-}
-pub(super) unsafe fn write_count(
-    out: *mut u32,
-    call: impl FnOnce(*mut u32) -> SiftStatus,
-) -> SiftStatus {
-    let mut count = 0;
-    let status = call(&mut count);
-    unsafe { *out = if status == SiftStatus::Ok { count } else { 0 } }
-    status
-}
-
 sift_pg_base::from_zeros!(SiftScopeBuildSpecC);
 
 sift_pg_base::from_zeros!(SiftScopeGranSourceC);

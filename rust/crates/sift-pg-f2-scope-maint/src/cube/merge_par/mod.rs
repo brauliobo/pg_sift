@@ -96,25 +96,16 @@ unsafe fn shard_copy_to_write(
     dst: *mut crate::cube::abi::SiftScopeWriteC,
     buf: &mut [u8],
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let cap = buf.len() as u64;
-        while len > 0 {
-            let take = cap.min(len);
-            crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    err,
-                    sift_f2a_handoff_read(hr, off, take, buf.as_mut_ptr().cast()),
-                )
-            });
-            crate::try_status!(unsafe {
-                crate::status_of(err, sift_f2a_scope_write(dst, buf.as_ptr().cast(), take))
-            });
-            off += take;
-            len -= take;
-        }
-        SiftStatus::Ok
-    })
+    let cap = buf.len() as u64;
+    while len > 0 {
+        let take = cap.min(len);
+        sift_pg_base::pg::check_interrupts()?;
+        unsafe { sift_f2a_handoff_read(hr, off, take, buf.as_mut_ptr().cast()) }?;
+        unsafe { sift_f2a_scope_write(dst, buf.as_ptr().cast(), take) }?;
+        off += take;
+        len -= take;
+    }
+    Ok(())
 }
 unsafe fn key_weight(
     job: &SiftScopeMergeJobC,

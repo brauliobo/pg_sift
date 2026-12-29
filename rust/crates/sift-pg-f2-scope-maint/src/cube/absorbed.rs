@@ -81,27 +81,19 @@ unsafe fn alloc_read_pair<A, B>(
     (n_a, n_b): (u64, u64),
     (out_a, out_b): (&mut *mut A, &mut *mut B),
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let a_bytes = n_a * (size_of::<A>() as u64);
-        let b_bytes = n_b * (size_of::<B>() as u64);
-        unsafe {
-            *out_a = palloc((n_a.max(1) as usize) * size_of::<A>(), false).cast::<A>();
-            *out_b = palloc((n_b.max(1) as usize) * size_of::<B>(), false).cast::<B>();
-            if a_bytes > 0 {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_bytes_read(sec, off, a_bytes, (*out_a).cast())
-                ));
-            }
-            if b_bytes > 0 {
-                return crate::status_of(
-                    err,
-                    sift_f2a_bytes_read(sec, off + a_bytes, b_bytes, (*out_b).cast()),
-                );
-            }
+    let a_bytes = n_a * (size_of::<A>() as u64);
+    let b_bytes = n_b * (size_of::<B>() as u64);
+    unsafe {
+        *out_a = palloc((n_a.max(1) as usize) * size_of::<A>(), false).cast::<A>();
+        *out_b = palloc((n_b.max(1) as usize) * size_of::<B>(), false).cast::<B>();
+        if a_bytes > 0 {
+            sift_f2a_bytes_read(sec, off, a_bytes, (*out_a).cast())?;
         }
-        SiftStatus::Ok
-    })
+        if b_bytes > 0 {
+            return sift_f2a_bytes_read(sec, off + a_bytes, b_bytes, (*out_b).cast());
+        }
+    }
+    Ok(())
 }
 unsafe fn read_and_validate_pair<A, B>(
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -296,18 +288,15 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_write(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     a: *const SiftScopeAbsorbedC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let ar = &*a;
         let h = SiftScopeAbsorbedHdrC {
             magic: SIFT_SCOPE_ABSORBED_MAGIC,
             nentries: ar.nentries,
             nrows: ar.nrows,
         };
-        crate::try_status!(crate::status_of(
-            err,
-            write_hdr_and_pair(out, &h, ar.ent, u64::from(ar.nentries), ar.rows, ar.nrows)
-        ));
-        let st = crate::status_of(err, sift_f2a_scope_write_pad(out));
+        write_hdr_and_pair(out, &h, ar.ent, u64::from(ar.nentries), ar.rows, ar.nrows)?;
+        let st = sift_f2a_scope_write_pad(out);
         if !st.is_ok() || ar.seen == 0 {
             return st;
         }
@@ -317,18 +306,15 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_write(
             seen: ar.seen,
             ncells: ar.ncells,
         };
-        crate::status_of(
-            err,
-            write_hdr_and_pair(
-                out,
-                &dh,
-                ar.deltas,
-                u64::from(ar.ndeltas),
-                ar.cells,
-                ar.ncells,
-            ),
+        write_hdr_and_pair(
+            out,
+            &dh,
+            ar.deltas,
+            u64::from(ar.ndeltas),
+            ar.cells,
+            ar.ncells,
         )
-    })
+    }
 }
 pub(crate) unsafe fn sift_scope_absorbed_rows(
     a: *const SiftScopeAbsorbedC,

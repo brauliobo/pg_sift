@@ -28,7 +28,6 @@ use crate::f2::cube::absorbed::{
     sift_scope_absorbed_delta, sift_scope_absorbed_rows, sift_scope_absorbed_span_rows,
 };
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::INVALID_BLOCK_NUMBER;
 use super::absorb::{
@@ -225,9 +224,10 @@ pub(crate) unsafe fn sift_f2b_hook_exclude_absorbed_info(
 fn in_view_src(va: &ViewArgC) -> GranSourceFnC {
     let mut src: GranSourceFnC = unsafe { core::mem::zeroed() };
     unsafe {
-        pg_rs_call((*va.p).rel, |eb| {
-            crate::status_of(eb, sift_pg_scan_source(va.p, (&raw mut src).cast()))
-        });
+        crate::pg_try_rs(
+            (*va.p).rel,
+            sift_pg_scan_source(va.p, (&raw mut src).cast()),
+        );
     }
     src
 }
@@ -630,22 +630,20 @@ unsafe fn decode_and_add_hits(
     n: u32,
     hits: &mut CSiftScopeRowHits,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        // SAFETY: decodes rows for granule `g` via `SIFT_HOST_TRY` and records non-null member hits.
-        let mut r = SiftScopeRowsFullC::default();
-        crate::try_status!(unsafe {
-            crate::status_of(
-                err,
-                sift_pg_decode_rows_abs(p_ptr, s_ptr, g, rows, n, (&raw mut r).cast()),
-            )
-        });
-        for k in 0..(r.n as usize) {
-            if r.member_null.is_null() || unsafe { *r.member_null.add(k) } == 0 {
-                crate::try_status!(unsafe {
-                    add_hit(hits, *r.member.add(k), s.base + (g - s.phys_first), err)
-                });
-            }
+    // SAFETY: decodes rows for granule `g` via `SIFT_HOST_TRY` and records non-null member hits.
+    let mut r = SiftScopeRowsFullC::default();
+    unsafe { sift_pg_decode_rows_abs(p_ptr, s_ptr, g, rows, n, (&raw mut r).cast()) }?;
+    for k in 0..(r.n as usize) {
+        if r.member_null.is_null() || unsafe { *r.member_null.add(k) } == 0 {
+            crate::call_host_ptr(|err| unsafe {
+                add_hit(
+                    hits,
+                    *r.member.add(k),
+                    s.base + (g - s.phys_first),
+                    &mut *err,
+                )
+            })?;
         }
-        SiftStatus::Ok
-    })
+    }
+    Ok(())
 }

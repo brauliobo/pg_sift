@@ -105,19 +105,19 @@ pub unsafe fn sift_rs_f2a_scope_member_iter_open(
     m: &SiftScopeMetaC,
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mr = {
             *out = ptr::null_mut();
             m
         };
         if mr.pair_ckpt_v2.len > 0 {
-            return crate::status_of(err, sift_rs_f2a_pck2_iter_open(&mr.pair_ckpt_v2, out));
+            return sift_rs_f2a_pck2_iter_open(&mr.pair_ckpt_v2, out);
         }
         if mr.member_keys.len > 0 {
-            return crate::status_of(err, sift_rs_f2a_ent_route_iter_open(&mr.member_keys, out));
+            return sift_rs_f2a_ent_route_iter_open(&mr.member_keys, out);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_pair_iter_diff(
     old_it: *mut SiftPairIterC,

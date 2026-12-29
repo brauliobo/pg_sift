@@ -310,7 +310,7 @@ unsafe fn build_pass_common(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: Option<(*const u32, u32)>,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let v = bld_view(&mut *b);
         let total_g = *v.total_granules;
         let count = match gidx {
@@ -325,20 +325,16 @@ unsafe fn build_pass_common(
         };
         let mut total = 0u64;
         for i in 0..count {
-            crate::try_status!(sift_host_check_interrupts(err));
+            sift_pg_base::pg::check_interrupts()?;
             let gi = gran_at(i);
             if gidx.is_some() && (gi >= total_g || (i > 0 && gran_at(i - 1) >= gi)) {
-                return set_err(
-                    err,
+                return Err(crate::err_of(
                     SiftStatus::ErrInvariant,
                     "scope build: a granule list that is not ascending or out of the parts",
-                );
+                ));
             }
             let mut h = SiftScopeGranHeadC::default();
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_gran_source_head(src, gi, &mut h)
-            ));
+            sift_f2a_gran_source_head(src, gi, &mut h)?;
             total += u64::from(h.nrows);
         }
         sift_f2a_bld_progress_phase(c"scan".as_ptr(), total);
@@ -358,23 +354,11 @@ unsafe fn build_pass_common(
                                 && gran_at(i + p.ngranules - 1) == gi + p.ngranules - 1));
                     if spans_part {
                         let mut ok = false;
-                        crate::try_status!(crate::status_of(
-                            err,
-                            sift_rs_f2a_scope_build_try_preagg_part(
-                                b,
-                                src,
-                                gi,
-                                p.ngranules,
-                                &mut ok
-                            )
-                        ));
+                        sift_rs_f2a_scope_build_try_preagg_part(b, src, gi, p.ngranules, &mut ok)?;
                         if ok {
                             for j in 0..p.ngranules {
                                 let mut h = SiftScopeGranHeadC::default();
-                                crate::try_status!(crate::status_of(
-                                    err,
-                                    sift_f2a_gran_source_head(src, gran_at(i + j), &mut h)
-                                ));
+                                sift_f2a_gran_source_head(src, gran_at(i + j), &mut h)?;
                                 sift_f2a_bld_progress_rows(u64::from(h.nrows));
                             }
                             i += p.ngranules;
@@ -384,19 +368,13 @@ unsafe fn build_pass_common(
                 }
             }
             let mut h = SiftScopeGranHeadC::default();
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_gran_source_head(src, gi, &mut h)
-            ));
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scope_build_on_granule(b, src, gi)
-            ));
+            sift_f2a_gran_source_head(src, gi, &mut h)?;
+            sift_rs_f2a_scope_build_on_granule(b, src, gi)?;
             sift_f2a_bld_progress_rows(u64::from(h.nrows));
             i += 1;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_build_pass_list(
     b: *mut crate::cube::abi::RustScopeBuild,

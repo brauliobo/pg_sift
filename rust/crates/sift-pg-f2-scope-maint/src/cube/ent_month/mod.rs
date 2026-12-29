@@ -250,11 +250,8 @@ unsafe fn em_slot_to_cube(
     dst: *mut SiftScopeCubeAccC,
     leaf: *mut SiftScopeLeafAggC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_scube_view(dst, a.shape, leaf)
-        ));
+    unsafe {
+        sift_rs_f2a_scube_view(dst, a.shape, leaf)?;
         let (h, el, dr) = (
             &*slot.cast::<EmSlotHdrC>(),
             slot.add(size_of::<EmSlotHdrC>()).cast::<EmLeafC>(),
@@ -309,8 +306,8 @@ unsafe fn em_slot_to_cube(
                 dr.rollup[r] = *sd.add(usize::from(a.shape.ndims) + r);
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_em_slot_add_row(
     a: *mut SiftEntityMonthAccC,
@@ -319,7 +316,7 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
     row: u32,
     map: *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (ar, h, el, rr) = (
             &mut *a,
             &mut *slot.cast::<EmSlotHdrC>(),
@@ -386,25 +383,22 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
         }
         if !ar.slot_dims.is_null() {
             let old = sift_f2a_mcxt_switch(ar.mcxt);
-            let st = crate::status_of(
-                err,
-                sift_rs_f2a_scube_dim_add_row(
-                    &ar.shape,
-                    em_slot_dims(ar, slot_dim_slot(h)),
-                    r,
-                    row,
-                    valid.as_ptr(),
-                    map,
-                    if ar.has_cut {
-                        ar.bin_cut.as_ptr()
-                    } else {
-                        ptr::null()
-                    },
-                    &mut ar.dim_bytes,
-                ),
+            let st = sift_rs_f2a_scube_dim_add_row(
+                &ar.shape,
+                em_slot_dims(ar, slot_dim_slot(h)),
+                r,
+                row,
+                valid.as_ptr(),
+                map,
+                if ar.has_cut {
+                    ar.bin_cut.as_ptr()
+                } else {
+                    ptr::null()
+                },
+                &mut ar.dim_bytes,
             );
             sift_f2a_mcxt_switch(old);
-            crate::try_status!(st);
+            st?;
         }
         let has_t =
             !rr.time.is_null() && (rr.time_null.is_null() || { *rr.time_null.add(ri) == 0 });
@@ -416,8 +410,8 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
             h.set_day_unknown(true);
         }
         h.row_count += 1;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn add_slot_bins(
     a: &SiftEntityMonthAccC,
@@ -440,7 +434,7 @@ unsafe fn em_slot_add_cube(
     map: *const SiftScopeDictMapC,
     track_day: bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (h, el) = (&mut *slot.cast::<EmSlotHdrC>(), em_slot_leaves(slot));
         let sh = a.shape;
         for m in 0..u32::from(sh.nmeas) {
@@ -495,18 +489,15 @@ unsafe fn em_slot_add_cube(
         }
         if !a.slot_dims.is_null() {
             let old = sift_f2a_mcxt_switch(a.mcxt);
-            let st = crate::status_of(
-                err,
-                sift_rs_f2a_scube_dim_merge_dims(
-                    &a.shape,
-                    em_slot_dims(a, slot_dim_slot(h)),
-                    src,
-                    map,
-                    &mut a.dim_bytes,
-                ),
+            let st = sift_rs_f2a_scube_dim_merge_dims(
+                &a.shape,
+                em_slot_dims(a, slot_dim_slot(h)),
+                src,
+                map,
+                &mut a.dim_bytes,
             );
             sift_f2a_mcxt_switch(old);
-            crate::try_status!(st);
+            st?;
         }
         if src.has_time {
             em_time_add(
@@ -522,6 +513,6 @@ unsafe fn em_slot_add_cube(
             sift_em_dm_add_cube(&mut *h, em_slot_dmasks(a, slot), &sh, src);
         }
         h.row_count += src.row_count;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

@@ -92,24 +92,19 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
             if !missing.is_empty() && xs_on() {
                 (*sift_scope_xs.as_ptr()).dv_rows_decoded += missing.len() as u64;
             }
-            sift_pg_base::guard::call_host(|__err| {
-                crate::status_of(
-                    __err,
-                    sift_f2b_hook_dv_apply_granule(
-                        p,
-                        s,
-                        g,
-                        need,
-                        prefix,
-                        rows_ptr,
-                        ng,
-                        matches.as_ptr(),
-                        missing.as_ptr(),
-                        missing.len() as u32,
-                        out.cast(),
-                    ),
-                )
-            })?;
+            sift_f2b_hook_dv_apply_granule(
+                p,
+                s,
+                g,
+                need,
+                prefix,
+                rows_ptr,
+                ng,
+                matches.as_ptr(),
+                missing.as_ptr(),
+                missing.len() as u32,
+                out.cast(),
+            )?;
         }
         Ok(())
     }
@@ -187,20 +182,15 @@ fn gone_open(
         if ok && !grans.is_empty() {
             sift_f2b_hook_gone_materialize_begin(p, total, &mut rowset, &mut page, &mut old_cx)?;
             for gr in &grans {
-                let r_x = sift_pg_base::guard::call_host(|__err| {
-                    crate::status_of(
-                        __err,
-                        sift_f2b_hook_gone_materialize_gran(
-                            p,
-                            rowset,
-                            page.cast(),
-                            gr.slot_idx,
-                            gr.g,
-                            gr.rows.as_ptr(),
-                            gr.rows.len() as u32,
-                        ),
-                    )
-                });
+                let r_x = sift_f2b_hook_gone_materialize_gran(
+                    p,
+                    rowset,
+                    page.cast(),
+                    gr.slot_idx,
+                    gr.g,
+                    gr.rows.as_ptr(),
+                    gr.rows.len() as u32,
+                );
                 if let Err(e) = r_x {
                     let mut eb = SiftErrBuf::uninit_header();
                     let _ = crate::status_of(

@@ -23,7 +23,7 @@ use crate::f2::cube::wire::{
     SIFT_EXT_TOP2_MIN_ROWS, WireCurC, lz4_decompress_exact, lz4_try_compress, put_var, require_lz4,
     scope_inner_lz4, si_append, wire_unzig, wire_zig,
 };
-use crate::f2::cube::{pfree, repalloc_or_alloc, set_err};
+use crate::f2::cube::{pfree, repalloc_or_alloc};
 use crate::host::{sift_scube_align_leaves, sift_sday_null_leaves, sift_sday_widen};
 use core::ffi::c_char;
 use core::mem::size_of;
@@ -415,7 +415,7 @@ pub unsafe fn sift_rs_f2a_sday_merge(
     src: *const SiftScopeDayTableC,
     _map: *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let sr = &*src;
         let snm = usize::from(sr.shape.nmeas);
         for se in sift_pg_base::guard::opt_slice(sr.e, sr.n.max(0) as usize) {
@@ -424,7 +424,14 @@ pub unsafe fn sift_rs_f2a_sday_merge(
             } else {
                 shape
             };
-            let de = sift_pg_base::try_status!(value, sday_slot(dst, se.day_id, pick_sh, err));
+            let mut de = ptr::null_mut();
+            crate::call_host_ptr(|err| match { sday_slot(dst, se.day_id, pick_sh, err) } {
+                Ok(v) => {
+                    de = v;
+                    SiftStatus::Ok
+                }
+                Err(st) => st,
+            })?;
             let sl = if snm > 0 {
                 sr.meas.add((se.slot as usize) * snm)
             } else {
@@ -445,8 +452,8 @@ pub unsafe fn sift_rs_f2a_sday_merge(
                 mm_all(),
             );
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub fn sift_sday_bytes(t: &SiftScopeDayTableC) -> usize {
     let tr = &*t;
@@ -458,5 +465,5 @@ pub use pack::*;
 pub(crate) use pack::{
     dayblock_pack_month_vec, dayblock_put_inner, dayblock_raw_inner, sday_write_cube_vec,
 };
-pub(crate) use unpack::{l1_excl_fold_days_range_inner, l1_excl_fold_inner};
 pub use unpack::*;
+pub(crate) use unpack::{l1_excl_fold_days_range_inner, l1_excl_fold_inner};

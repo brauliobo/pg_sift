@@ -11,7 +11,8 @@ pub(crate) unsafe fn sparse_merge_day_mask_inner(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
-        let ok = sparse_read_day_mask_inner(c, sh, vf, day_id, true, meas_mask, &raw mut cube, err)?;
+        let ok =
+            sparse_read_day_mask_inner(c, sh, vf, day_id, true, meas_mask, &raw mut cube, err)?;
         if !ok {
             return Ok(false);
         }

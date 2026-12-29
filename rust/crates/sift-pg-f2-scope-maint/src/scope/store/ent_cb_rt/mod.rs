@@ -403,12 +403,10 @@ pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut 
         let z = sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g);
         if (z.flags & SIFT_ZONE_NONE) == 0 && z.nnull == 0 && z.lo_bits == z.hi_bits {
             let (mut key, mut multi) = (0i64, false);
-            pg_rs_call(p.rel, |eb| {
-                crate::status_of(
-                    eb,
-                    sift_rs_f2a_spm_primary_key(pm, z.lo_bits as i64, &mut multi, &mut key),
-                )
-            });
+            crate::pg_try_rs(
+                p.rel,
+                sift_rs_f2a_spm_primary_key(pm, z.lo_bits as i64, &mut multi, &mut key),
+            );
             *out = CEntHome {
                 entity_id: z.lo_bits as i64,
                 home: key,
@@ -504,12 +502,10 @@ unsafe extern "C" fn ent_old_owns(
             return false;
         }
         let mut res = false;
-        pg_rs_call(p.rel, |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2a_spm_owns_key(p.pm_object.cast(), member, key, &mut res),
-            )
-        });
+        crate::pg_try_rs(
+            p.rel,
+            sift_rs_f2a_spm_owns_key(p.pm_object.cast(), member, key, &mut res),
+        );
         *owns = res;
         true
     }

@@ -52,7 +52,7 @@ pub unsafe fn sift_rs_f2a_em_out_init_budget(
     mut pool_limit: u64,
     budget: *mut SiftScopePoolBudgetC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if pool_limit == 0 {
             pool_limit = sift_f2a_em_default_pool_limit();
         }
@@ -63,14 +63,8 @@ pub unsafe fn sift_rs_f2a_em_out_init_budget(
         eor.out = out;
         eor.base = sift_f2a_write_len(out);
         let mcxt = sift_host_current_mcxt();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_scpool_init(eor.entries_pool.as_mut_ptr().cast(), mcxt, pool_limit)
-        ));
-        let st = crate::status_of(
-            err,
-            sift_f2a_scpool_init(eor.fences_pool.as_mut_ptr().cast(), mcxt, pool_limit),
-        );
+        sift_f2a_scpool_init(eor.entries_pool.as_mut_ptr().cast(), mcxt, pool_limit)?;
+        let st = sift_f2a_scpool_init(eor.fences_pool.as_mut_ptr().cast(), mcxt, pool_limit);
         if !st.is_ok() {
             let mut eb_c = SiftErrBuf::default();
             let _ = crate::status_of(
@@ -92,8 +86,8 @@ pub unsafe fn sift_rs_f2a_em_out_init_budget(
             maxlen: 1024,
             cursor: 0,
         };
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_em_out_init(
     eo: *mut EmOutC,
@@ -219,30 +213,23 @@ pub unsafe fn sift_rs_f2a_em_out_emit_cube(
     }
 }
 pub unsafe fn sift_rs_f2a_em_out_finish(eo: *mut EmOutC) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let eor = &mut *eo;
-        crate::try_status!(crate::status_of(err, sift_f2a_scope_write_pad(eor.out)));
-        let stream_and_close = |pool: *mut c_void| -> Result<u64, SiftStatus> {
+        sift_f2a_scope_write_pad(eor.out)?;
+        let stream_and_close = |pool: *mut c_void| -> Result<u64, sift_host::SiftError> {
             let off = sift_f2a_write_len(eor.out) - eor.base;
-            let st = crate::status_of(err, sift_f2a_scpool_stream_and_close(eor.out, pool));
-            if st.is_ok() { Ok(off) } else { Err(st) }
+            sift_f2a_scpool_stream_and_close(eor.out, pool)?;
+            Ok(off)
         };
-        let fences_off =
-            sift_pg_base::try_status!(value, stream_and_close(eor.fences_pool.as_mut_ptr().cast()));
-        let entries_off = sift_pg_base::try_status!(
-            value,
-            stream_and_close(eor.entries_pool.as_mut_ptr().cast())
-        );
+        let fences_off = stream_and_close(eor.fences_pool.as_mut_ptr().cast())?;
+        let entries_off = stream_and_close(eor.entries_pool.as_mut_ptr().cast())?;
         eor.pools_open = false;
         if eor.npart_ids > 0 {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_scope_write(
-                    eor.out,
-                    eor.part_ids.cast(),
-                    u64::from(eor.npart_ids) * (size_of::<u64>() as u64)
-                )
-            ));
+            sift_f2a_scope_write(
+                eor.out,
+                eor.part_ids.cast(),
+                u64::from(eor.npart_ids) * (size_of::<u64>() as u64),
+            )?;
         }
         let hdr = SiftScopeEntityMonthHeaderC {
             magic: SIFT_ENT_MONTH_MAGIC,
@@ -253,8 +240,8 @@ pub unsafe fn sift_rs_f2a_em_out_finish(eo: *mut EmOutC) -> Result<(), sift_host
             entries_off,
             cubes_off: 0,
         };
-        crate::status_of(err, crate::f2::cube::write_pod_st(eor.out, &hdr))
-    })
+        crate::f2::cube::write_pod_st(eor.out, &hdr)
+    }
 }
 pub unsafe fn sift_rs_f2a_em_open_sec_hdr(
     sec: *const SiftScopeSectionC,
@@ -270,9 +257,7 @@ pub unsafe fn sift_rs_f2a_em_open_sec_hdr(
         return Ok(());
     }
     let body_end = sr.len - hsz;
-    crate::call_host_ptr(|err| unsafe {
-        crate::status_of(err, sift_f2a_bytes_read(sec, body_end, hsz, hdr.cast()))
-    })?;
+    unsafe { sift_f2a_bytes_read(sec, body_end, hsz, hdr.cast()) }?;
     let ent_bytes = u64::from(hr.nentries) * (size_of::<SiftScopeEntityMonthEntryC>() as u64);
     let ok = hr.magic == SIFT_ENT_MONTH_MAGIC
         && hr.nfences == hr.nentries.div_ceil(EM_FENCE)
@@ -303,11 +288,11 @@ pub unsafe fn sift_rs_f2a_em_has_unowned(
     sec: *const SiftScopeSectionC,
     has_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         *has_out = false;
         let mut hdr = SiftScopeEntityMonthHeaderC::default();
         let mut ok = false;
-        let st = crate::status_of(err, sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok));
+        let st = sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok);
         if !st.is_ok() || !ok || hdr.npart_ids == 0 {
             return st;
         }
@@ -317,23 +302,20 @@ pub unsafe fn sift_rs_f2a_em_has_unowned(
             let off = (pos as usize) % buf.len();
             if off == 0 {
                 let take = (buf.len() as u32).min(hdr.nentries - pos);
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_bytes_read(
-                        sec,
-                        hdr.entries_off + u64::from(pos) * esz,
-                        u64::from(take) * esz,
-                        buf.as_mut_ptr().cast()
-                    )
-                ));
+                sift_f2a_bytes_read(
+                    sec,
+                    hdr.entries_off + u64::from(pos) * esz,
+                    u64::from(take) * esz,
+                    buf.as_mut_ptr().cast(),
+                )?;
             }
             if buf[off].part_slot == 0 {
                 *has_out = true;
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_em_nentries(
     sec: *const SiftScopeSectionC,
@@ -405,18 +387,17 @@ unsafe fn em_merge_cube(
     acc: *mut SiftScopeCubeAccC,
     c: *mut SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let compat = sift_scope_shape_compatible(&(*acc).shape, &(*c).shape);
         if !compat {
             sift_scube_free(c);
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrCorruptOtherData,
                 "corrupt scope object: the cubes of an entity and month differ in shape",
-            );
+            ));
         }
-        let st = crate::status_of(err, sift_rs_f2a_scube_merge(acc, c, ptr::null()));
+        let st = sift_rs_f2a_scube_merge(acc, c, ptr::null());
         sift_scube_free(c);
         st
-    })
+    }
 }

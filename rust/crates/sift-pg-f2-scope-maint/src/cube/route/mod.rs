@@ -55,7 +55,7 @@ pub unsafe fn sift_rs_f2a_homes_runs(
     h: &SiftScopeGranHeadC,
     caller: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (sr, hr) = (s, &*h);
         if hr.member.has_min_max
             && hr.member.nnull == 0
@@ -69,29 +69,25 @@ pub unsafe fn sift_rs_f2a_homes_runs(
                 home: hr.key.min,
             };
             sr.nruns = 1;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut nruns = 0u32;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_gran_source_runs(src, gidx, sr.runs, caller, &mut nruns)
-        ));
+        sift_f2a_gran_source_runs(src, gidx, sr.runs, caller, &mut nruns)?;
         sr.nruns = nruns;
         if sr.nruns > hr.nrows {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope build: entity runs exceed granule row count",
-            );
+            ));
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_homes_keep_part(
     s: &mut SiftHomeSetC,
     part_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let sr = {
             crate::f2::cube::abi::sift_f2a_bld_phase_visit(8);
             &mut *s
@@ -102,13 +98,10 @@ pub unsafe fn sift_rs_f2a_homes_keep_part(
                 home: r.home,
                 part_gen,
             };
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_scsort_put(sr.parts.as_mut_ptr().cast(), ptr::from_ref(&rec).cast())
-            ));
+            sift_f2a_scsort_put(sr.parts.as_mut_ptr().cast(), ptr::from_ref(&rec).cast())?;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_homes_fit(
     s: &SiftHomeSetC,

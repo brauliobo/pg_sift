@@ -30,7 +30,6 @@ use sift_abi::format::SIFT_PART_FLAG_SCOPE;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) unsafe fn enter_mcxt(
     name: *const c_char,
     small: bool,
@@ -380,9 +379,7 @@ unsafe extern "C" fn cow_read_batch_cb(arg: *mut c_void, off: u64, len: u64, dst
     unsafe {
         let b = &mut *arg.cast::<CowBatchIn>();
         let rel = b.rel;
-        pg_rs_call(rel, |eb| {
-            crate::status_of(eb, read_batch_into(b, off, len, dst.cast::<u8>()))
-        });
+        crate::pg_try_rs(rel, read_batch_into(b, off, len, dst.cast::<u8>()));
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
@@ -397,12 +394,9 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
     nb: u32,
     len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut part_gen = 0u64;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_manifest_new_gen(rel, 1, &mut part_gen)
-        ));
+        sift_pg_manifest_new_gen(rel, 1, &mut part_gen)?;
         let mut input = CowBatchIn {
             packed,
             rel,
@@ -420,33 +414,24 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
             Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)>,
         ) = if maxalign(len) <= room {
             inline_buf.resize(len as usize, 0);
-            crate::try_status!(crate::status_of(
-                err,
-                read_batch_into(&mut input, 0, len, inline_buf.as_mut_ptr())
-            ));
+            read_batch_into(&mut input, 0, len, inline_buf.as_mut_ptr())?;
             (inline_buf.as_ptr().cast(), None)
         } else {
             (ptr::null(), Some(cow_read_batch_cb))
         };
         let mut desc: CSiftPartDesc = core::mem::zeroed();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_part_write_one(
-                rel,
-                part_gen,
-                tag,
-                SIFT_SEC_FLAG_REQUIRED,
-                data_ptr.cast(),
-                len,
-                fill_fn,
-                (&raw mut input).cast(),
-                (&raw mut desc).cast()
-            )
-        ));
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_uncommitted_track_part(build, (&raw const desc).cast(), 0)
-        ));
+        sift_pg_part_write_one(
+            rel,
+            part_gen,
+            tag,
+            SIFT_SEC_FLAG_REQUIRED,
+            data_ptr.cast(),
+            len,
+            fill_fn,
+            (&raw mut input).cast(),
+            (&raw mut desc).cast(),
+        )?;
+        sift_pg_uncommitted_track_part(build, (&raw const desc).cast(), 0)?;
         sift_pg_maint_objects(desc.nbytes);
         count_cow_bytes(desc.nbytes);
         let (mut part_off, first_idx) = (0u64, *idxs);
@@ -463,8 +448,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
             s.part_len = len as u32;
             part_off += s.len;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 struct OldHdrSrc {
     rel: *mut HostRel,
@@ -474,12 +459,10 @@ struct OldHdrSrc {
 unsafe extern "C" fn fill_old_hdr_cb(arg: *mut c_void, off: u64, len: u64, dst: *mut c_char) {
     unsafe {
         let src = &*arg.cast::<OldHdrSrc>();
-        pg_rs_call(src.rel, |eb| {
-            crate::status_of(
-                eb,
-                sift_pg_part_read_sec_bytes(src.rel, src.part, src.sec, off, len, dst.cast()),
-            )
-        });
+        crate::pg_try_rs(
+            src.rel,
+            sift_pg_part_read_sec_bytes(src.rel, src.part, src.sec, off, len, dst.cast()),
+        );
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
@@ -632,115 +615,86 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
     staging: *const c_void,
     build: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut p1 = ptr::null_mut();
-        crate::try_status!(unsafe {
-            crate::status_of(err, sift_pg_part_open_desc(rel, root.cast(), 0, &mut p1))
-        });
-        let mut dj = CScopeDeltaJournalHdr::default();
-        let mut is_dj = false;
-        crate::try_status!(unsafe {
-            crate::guard::run_ffi(err, || {
-                sift_rs_f2b_dj_read_hdr(rel, p1, &mut dj, &mut is_dj)
-            })
-        });
-        let frozen = sift_pg_frozen_fxid();
-        if is_dj {
-            let mut base_rec: SiftDerivedRecord = unsafe { core::mem::zeroed() };
-            base_rec.link.src_gen = dj.base_part_gen + 1;
-            base_rec.link.derived_gen = dj.base_part_gen;
-            base_rec.part.part_gen = dj.base_part_gen;
-            base_rec.part.header_blk = dj.base_header_blk;
-            base_rec.part.nbytes = u64::from(dj.base_nbytes);
-            base_rec.part.flags = SIFT_PART_FLAG_SCOPE as u16;
-            base_rec.part.dv_blk = INVALID_BLOCK_NUMBER;
-            base_rec.part.col_delta_blk = INVALID_BLOCK_NUMBER;
-            base_rec.part.min_xid = frozen;
-            base_rec.part.max_xid = frozen;
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    err,
-                    sift_pg_derived_append(build, (&raw const base_rec).cast()),
-                )
-            });
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    err,
-                    sift_pg_part_open(rel, dj.base_header_blk, dj.base_part_gen, 0, &mut p1),
-                )
-            });
-        }
-        let mut d1 = ptr::null();
-        crate::try_status!(unsafe {
-            crate::status_of(
-                err,
-                sift_rs_f2b_cow_open(
-                    rel,
-                    p1,
-                    sift_pg_part_section(p1, SEC_SCOPE_HDR).cast(),
-                    &mut d1,
-                ),
-            )
-        });
-        let mut d2 = ptr::null();
-        if !staging.is_null() {
-            let mut p2 = ptr::null_mut();
-            crate::try_status!(unsafe {
-                crate::status_of(err, sift_pg_part_open_desc(rel, staging, 0, &mut p2))
-            });
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    err,
-                    sift_rs_f2b_cow_open(
-                        rel,
-                        p2,
-                        sift_pg_part_section(p2, SEC_SCOPE_HDR).cast(),
-                        &mut d2,
-                    ),
-                )
-            });
-        }
-        let mut all_spans: Vec<CScopeCowSpan> = Vec::new();
+    let mut p1 = ptr::null_mut();
+    unsafe { sift_pg_part_open_desc(rel, root.cast(), 0, &mut p1) }?;
+    let mut dj = CScopeDeltaJournalHdr::default();
+    let mut is_dj = false;
+    crate::call_host_ptr(|err| unsafe {
+        crate::guard::run_ffi(err, || {
+            sift_rs_f2b_dj_read_hdr(rel, p1, &mut dj, &mut is_dj)
+        })
+    })?;
+    let frozen = sift_pg_frozen_fxid();
+    if is_dj {
+        let mut base_rec: SiftDerivedRecord = unsafe { core::mem::zeroed() };
+        base_rec.link.src_gen = dj.base_part_gen + 1;
+        base_rec.link.derived_gen = dj.base_part_gen;
+        base_rec.part.part_gen = dj.base_part_gen;
+        base_rec.part.header_blk = dj.base_header_blk;
+        base_rec.part.nbytes = u64::from(dj.base_nbytes);
+        base_rec.part.flags = SIFT_PART_FLAG_SCOPE as u16;
+        base_rec.part.dv_blk = INVALID_BLOCK_NUMBER;
+        base_rec.part.col_delta_blk = INVALID_BLOCK_NUMBER;
+        base_rec.part.min_xid = frozen;
+        base_rec.part.max_xid = frozen;
+        unsafe { sift_pg_derived_append(build, (&raw const base_rec).cast()) }?;
+        unsafe { sift_pg_part_open(rel, dj.base_header_blk, dj.base_part_gen, 0, &mut p1) }?;
+    }
+    let mut d1 = ptr::null();
+    unsafe {
+        sift_rs_f2b_cow_open(
+            rel,
+            p1,
+            sift_pg_part_section(p1, SEC_SCOPE_HDR).cast(),
+            &mut d1,
+        )
+    }?;
+    let mut d2 = ptr::null();
+    if !staging.is_null() {
+        let mut p2 = ptr::null_mut();
+        unsafe { sift_pg_part_open_desc(rel, staging, 0, &mut p2) }?;
         unsafe {
-            if !d1.is_null() {
-                let n1 = (*d1).n as usize;
-                all_spans.extend_from_slice(slice::from_raw_parts(
-                    d1.add(1).cast::<CScopeCowSpan>(),
-                    n1,
-                ));
-            }
-            if !d2.is_null() {
-                let n2 = (*d2).n as usize;
-                all_spans.extend_from_slice(slice::from_raw_parts(
-                    d2.add(1).cast::<CScopeCowSpan>(),
-                    n2,
-                ));
-            }
-            sift_host::sort::sort_unstable_by_key(&mut all_spans[..], |s| s.part_gen);
-            let mut last_gen = 0u64;
-            for s in &all_spans {
-                if s.part_gen == last_gen {
-                    continue;
-                }
-                last_gen = s.part_gen;
-                let mut rec = SiftDerivedRecord::default();
-                rec.link.src_gen = s.part_gen + 1;
-                rec.link.derived_gen = s.part_gen;
-                rec.part.part_gen = s.part_gen;
-                rec.part.header_blk = s.header_blk;
-                rec.part.nbytes = s.part_bytes;
-                rec.part.dv_blk = INVALID_BLOCK_NUMBER;
-                rec.part.col_delta_blk = INVALID_BLOCK_NUMBER;
-                rec.part.min_xid = frozen;
-                rec.part.max_xid = frozen;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_pg_derived_append(build, (&raw const rec).cast())
-                ));
-            }
+            sift_rs_f2b_cow_open(
+                rel,
+                p2,
+                sift_pg_part_section(p2, SEC_SCOPE_HDR).cast(),
+                &mut d2,
+            )
+        }?;
+    }
+    let mut all_spans: Vec<CScopeCowSpan> = Vec::new();
+    unsafe {
+        if !d1.is_null() {
+            let n1 = (*d1).n as usize;
+            all_spans
+                .extend_from_slice(slice::from_raw_parts(d1.add(1).cast::<CScopeCowSpan>(), n1));
         }
-        SiftStatus::Ok
-    })
+        if !d2.is_null() {
+            let n2 = (*d2).n as usize;
+            all_spans
+                .extend_from_slice(slice::from_raw_parts(d2.add(1).cast::<CScopeCowSpan>(), n2));
+        }
+        sift_host::sort::sort_unstable_by_key(&mut all_spans[..], |s| s.part_gen);
+        let mut last_gen = 0u64;
+        for s in &all_spans {
+            if s.part_gen == last_gen {
+                continue;
+            }
+            last_gen = s.part_gen;
+            let mut rec = SiftDerivedRecord::default();
+            rec.link.src_gen = s.part_gen + 1;
+            rec.link.derived_gen = s.part_gen;
+            rec.part.part_gen = s.part_gen;
+            rec.part.header_blk = s.header_blk;
+            rec.part.nbytes = s.part_bytes;
+            rec.part.dv_blk = INVALID_BLOCK_NUMBER;
+            rec.part.col_delta_blk = INVALID_BLOCK_NUMBER;
+            rec.part.min_xid = frozen;
+            rec.part.max_xid = frozen;
+            sift_pg_derived_append(build, (&raw const rec).cast())?;
+        }
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
     rel: *mut HostRel,

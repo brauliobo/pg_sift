@@ -240,9 +240,7 @@ unsafe fn init_pool(
     mcxt: *mut HostMemCtx,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        crate::status_of(err, sift_rs_f2a_scpool_init(p, mcxt, limit))
-    })?;
+    unsafe { sift_rs_f2a_scpool_init(p, mcxt, limit) }?;
     if let Some(w) = wr {
         *w = zero_write();
         w.append = sift_f2a_scpool_write_cb_fn();
@@ -286,16 +284,14 @@ unsafe fn stream_and_close_pool(
     p: *mut SiftScopePoolC,
     flag: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        if !*flag {
-            return SiftStatus::Ok;
-        }
-        let st = unsafe { crate::status_of(err, sift_rs_f2a_scpool_stream_and_close(out, p)) };
-        if st.is_ok() {
-            *flag = false;
-        }
-        st
-    })
+    if !*flag {
+        return Ok(());
+    }
+    let st = unsafe { sift_rs_f2a_scpool_stream_and_close(out, p) };
+    if st.is_ok() {
+        *flag = false;
+    }
+    st
 }
 pub unsafe fn sift_emit_stream_mem_used(st: &SiftEmitStreamState) -> u64 {
     unsafe { sift_f2a_mcxt_mem_allocated(st.mcxt, true) as u64 }

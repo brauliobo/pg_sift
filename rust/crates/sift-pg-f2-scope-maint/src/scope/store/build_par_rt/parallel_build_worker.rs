@@ -59,9 +59,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
             w.heap
         } else {
             let mut b = ptr::null_mut();
-            pg_rs_call(w.index, |eb| {
-                crate::status_of(eb, sift_pg_w6b_index_open_share(base_oid, &mut b))
-            });
+            crate::pg_try_rs(w.index, sift_pg_w6b_index_open_share(base_oid, &mut b));
             b
         };
         let storage = CScopeStorageFull {
@@ -115,16 +113,14 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
                 };
                 let old = sift_host_current_mcxt();
                 let mut mcx = ptr::null_mut();
-                pg_rs_call(w.index, |eb| {
-                    crate::status_of(
-                        eb,
-                        sift_pg_w6b_mcxt_exact_create(
-                            old,
-                            c"sift scope parallel merge worker".as_ptr(),
-                            &mut mcx,
-                        ),
-                    )
-                });
+                crate::pg_try_rs(
+                    w.index,
+                    sift_pg_w6b_mcxt_exact_create(
+                        old,
+                        c"sift scope parallel merge worker".as_ptr(),
+                        &mut mcx,
+                    ),
+                );
                 let mut mem = CMemTracker::default();
                 let mut pb = SiftScopePoolBudgetC {
                     used: 0,
@@ -202,28 +198,27 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
     unsafe {
         let old = sift_pg_mcxt_switch(sift_pg_w6b_top_xact_mcxt());
         let mut ldr_raw = ptr::null_mut();
-        pg_rs_call(par.storage.summaries.cast(), |eb| {
-            crate::status_of(eb, sift_pg_w6b_par_enter(&mut ldr_raw))
-        });
+        crate::pg_try_rs(
+            par.storage.summaries.cast(),
+            sift_pg_w6b_par_enter(&mut ldr_raw),
+        );
         let ldr = ldr_raw.cast::<CParLeader>();
         let mut header: ParShared = ptr::read(hdr);
         let size = layout_par(par, &mut header);
         let _ = sift_pg_mcxt_switch(old);
         let mut setup_ok = false;
         let parts_sz = size_of::<CHandoffLen>() * (par.nworkers + 1) as usize;
-        pg_rs_call(par.storage.summaries.cast(), |eb| {
-            crate::status_of(
-                eb,
-                sift_pg_w6b_par_setup(
-                    ldr.cast(),
-                    par.nworkers,
-                    size,
-                    parts_sz,
-                    par.snap,
-                    &mut setup_ok,
-                ),
-            )
-        });
+        crate::pg_try_rs(
+            par.storage.summaries.cast(),
+            sift_pg_w6b_par_setup(
+                ldr.cast(),
+                par.nworkers,
+                size,
+                parts_sz,
+                par.snap,
+                &mut setup_ok,
+            ),
+        );
         if !setup_ok {
             sift_host_free(ldr);
             return false;
@@ -276,20 +271,18 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
             c"sift_scope".as_ptr()
         };
         let (mut launched, mut launch_ok) = (0i32, false);
-        pg_rs_call(par.storage.summaries.cast(), |e| {
-            crate::status_of(
-                e,
-                sift_pg_w6b_par_launch(
-                    ldr.cast(),
-                    label,
-                    par.storage.summaries.cast(),
-                    par.nworkers,
-                    (*pool).phase.as_mut_ptr().cast(),
-                    &mut launched,
-                    &mut launch_ok,
-                ),
-            )
-        });
+        crate::pg_try_rs(
+            par.storage.summaries.cast(),
+            sift_pg_w6b_par_launch(
+                ldr.cast(),
+                label,
+                par.storage.summaries.cast(),
+                par.nworkers,
+                (*pool).phase.as_mut_ptr().cast(),
+                &mut launched,
+                &mut launch_ok,
+            ),
+        );
         if !launch_ok {
             return false;
         }
@@ -526,16 +519,10 @@ pub(crate) unsafe fn sift_f2s_par_build(
             };
             let cur = sift_host_current_mcxt();
             let mut mcx = ptr::null_mut();
-            pg_rs_call(par.storage.summaries.cast(), |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w6b_mcxt_exact_create(
-                        cur,
-                        c"sift scope parallel merge".as_ptr(),
-                        &mut mcx,
-                    ),
-                )
-            });
+            crate::pg_try_rs(
+                par.storage.summaries.cast(),
+                sift_pg_w6b_mcxt_exact_create(cur, c"sift scope parallel merge".as_ptr(), &mut mcx),
+            );
             let mut mem = CMemTracker::default();
             sift_pg_w6b_mem_init_sub(
                 &mut mem,

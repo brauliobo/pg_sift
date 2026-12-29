@@ -280,13 +280,13 @@ pub(crate) unsafe fn sift_f2b_hook_object_pairs_run(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     pm_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let rdr = sift_pg_mcxt_of(p_ptr);
         let old = sift_pg_mcxt_switch(rdr);
-        let rs = crate::status_of(err, object_pairs_in_rdr(p_ptr, rdr, pm_out));
+        let rs = object_pairs_in_rdr(p_ptr, rdr, pm_out);
         let _ = sift_pg_mcxt_switch(old);
         rs
-    })
+    }
 }
 unsafe fn object_pairs_in_rdr(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,

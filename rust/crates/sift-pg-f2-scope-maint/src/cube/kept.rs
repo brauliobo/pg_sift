@@ -157,9 +157,9 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
     job: *const crate::cube::abi::RustRefreshJob,
     pr: &mut SiftCubeKeyPlanC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if pr.kept_len == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         sift_f2a_phase_visit_kept_load();
         let job = job;
@@ -167,14 +167,11 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         let shape = (*job).spec.shape;
         let klen = pr.kept_len as usize;
         let buf = palloc(klen, false).cast::<c_char>();
-        let st = crate::status_of(
-            err,
-            crate::f2::cube::pool::sort::sift_rs_f2a_scpool_read(
-                kept_pool.cast(),
-                pr.kept_off,
-                u64::from(pr.kept_len),
-                buf.cast(),
-            ),
+        let st = crate::f2::cube::pool::sort::sift_rs_f2a_scpool_read(
+            kept_pool.cast(),
+            pr.kept_off,
+            u64::from(pr.kept_len),
+            buf.cast(),
         );
         if !st.is_ok() {
             pfree(buf);
@@ -182,7 +179,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         }
         let flags = *buf.cast::<u8>();
         pr.kept_cube = palloc(size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
-        let st = crate::status_of(err, scube_init_inner(pr.kept_cube, shape));
+        let st = scube_init_inner(pr.kept_cube, shape);
         if !st.is_ok() {
             pfree(buf);
             return st;
@@ -209,10 +206,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         sift_sday_init(dp);
         let end = buf.add(klen);
         let mut at = ptr::null();
-        let st = crate::status_of(
-            err,
-            sift_f2a_key_tables_fold(buf.add(1), end, shape, pr.kept_cube, mp, dp, &mut at),
-        );
+        let st = sift_f2a_key_tables_fold(buf.add(1), end, shape, pr.kept_cube, mp, dp, &mut at);
         if !st.is_ok() {
             pfree(buf);
             return st;
@@ -221,7 +215,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
             pr.kept_excl = palloc(size_of::<SiftKeyExclC>(), true).cast::<SiftKeyExclC>();
             let st = {
                 let ex = &mut *pr.kept_excl;
-                let st = crate::status_of(err, scube_init_inner(&mut ex.all, shape));
+                let st = scube_init_inner(&mut ex.all, shape);
                 if st.is_ok() {
                     sift_smonth_init(&mut ex.months);
                     sift_sday_init(&mut ex.days);
@@ -235,17 +229,14 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
             let mut at2 = ptr::null();
             let st = {
                 let ex = &mut *pr.kept_excl;
-                crate::status_of(
-                    err,
-                    sift_f2a_key_tables_fold(
-                        at,
-                        end,
-                        shape,
-                        &mut ex.all,
-                        &mut ex.months,
-                        &mut ex.days,
-                        &mut at2,
-                    ),
+                sift_f2a_key_tables_fold(
+                    at,
+                    end,
+                    shape,
+                    &mut ex.all,
+                    &mut ex.months,
+                    &mut ex.days,
+                    &mut at2,
                 )
             };
             if !st.is_ok() {
@@ -256,19 +247,18 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         }
         pfree(buf);
         if at != end {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope refresh: a damaged kept record",
-            );
+            ));
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_refresh_free_plans(
     job: *mut crate::cube::abi::RustRefreshJob,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let job = job;
         let kept_pool = (&raw mut (*job).kept).cast::<u8>();
         let (plans, nplans) = ((*job).plans, (*job).nplans);
@@ -315,6 +305,6 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(
             }
             pfree(plans);
         }
-        crate::status_of(err, sift_f2a_scpool_close(kept_pool.cast(), false))
-    })
+        sift_f2a_scpool_close(kept_pool.cast(), false)
+    }
 }

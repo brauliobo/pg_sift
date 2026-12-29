@@ -15,7 +15,6 @@ use crate::shared::CSiftVec;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_abi::agg::SVEC_F64;
 use sift_f2_agg::unnest::parallel_streams::two_stream_par_budget;
 use std::collections::VecDeque;
@@ -186,7 +185,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
                 }
             }
         }
-        crate::call_host_ptr(|err| p.retire_ready(err))?;
+        p.retire_ready()?;
         if *p.rejected_ptr {
             *handled_out = true;
             return Ok(());
@@ -226,7 +225,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
             p.bulk_load_stage(
                 nraw, keys, args, &in_keep, &rows, &fstart, &fid, &fvalid, 0, nf_u,
             );
-            crate::call_host_ptr(|err| p.publish_stage(true, err))?;
+            p.publish_stage(true)?;
             *handled_out = true;
             return Ok(());
         }
@@ -238,7 +237,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
                 && p.pool[cur].last_valid == fvalid[f]
                 && p.pool[cur].last_id == fid[f];
             if p.pool[cur].cont_kind != ContKind::None && !same_as_stage {
-                crate::call_host_ptr(|err| p.publish_cont_stage(ContKind::Last, err))?;
+                p.publish_cont_stage(ContKind::Last)?;
                 if *p.rejected_ptr {
                     *handled_out = true;
                     return Ok(());
@@ -248,7 +247,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
                 && !same_as_stage
                 && usize::from(p.pool[cur].nrows) + usize::from(rlen) > SIFT_VEC_LEN
             {
-                crate::call_host_ptr(|err| p.publish_stage(false, err))?;
+                p.publish_stage(false)?;
                 if *p.rejected_ptr {
                     *handled_out = true;
                     return Ok(());
@@ -264,13 +263,13 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
                 p.bulk_load_stage(
                     nraw, keys, args, &in_keep, &rows, &fstart, &fid, &fvalid, f, nf_u,
                 );
-                crate::call_host_ptr(|err| p.publish_stage(true, err))?;
+                p.publish_stage(true)?;
                 *handled_out = true;
                 return Ok(());
             }
             if same_as_stage && usize::from(p.pool[cur].nrows) + usize::from(rlen) > SIFT_VEC_LEN {
                 if p.pool[cur].cont_kind == ContKind::None && p.pool[cur].nfacts > 1 {
-                    crate::call_host_ptr(|err| p.publish_stage(true, err))?;
+                    p.publish_stage(true)?;
                     if *p.rejected_ptr {
                         *handled_out = true;
                         return Ok(());
@@ -283,7 +282,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
                     } else {
                         ContKind::Mid
                     };
-                    crate::call_host_ptr(|err| p.publish_cont_stage(ck, err))?;
+                    p.publish_cont_stage(ck)?;
                     if *p.rejected_ptr {
                         *handled_out = true;
                         return Ok(());
@@ -309,7 +308,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
             && p.pool[cur].nfacts >= 2
             && p.pool[cur].fact[usize::from(p.pool[cur].nfacts - 1)] >= STREAM_PAR_TARGET_ROWS
         {
-            crate::call_host_ptr(|err| p.publish_stage(true, err))?;
+            p.publish_stage(true)?;
         }
         *handled_out = true;
         Ok(())
@@ -319,53 +318,50 @@ pub(crate) unsafe fn sift_rs_two_stream_par_flush(
     par: *mut StreamParState,
     finish: bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if par.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let p = &mut *par;
         let (cur, rej) = (p.stage_idx, *p.rejected_ptr);
         if finish && p.pool[cur].nrows > 0 && !rej {
             if p.pool[cur].cont_kind != ContKind::None {
-                crate::try_status!(p.publish_cont_stage(ContKind::Last, err));
-                return p.reclaim(0, err);
+                p.publish_cont_stage(ContKind::Last)?;
+                return p.reclaim(0);
             }
             if p.pool[cur].nrows >= STREAM_PAR_FLUSH_MIN_ROWS || p.started {
-                crate::try_status!(p.publish_stage(false, err));
-                return p.reclaim(0, err);
+                p.publish_stage(false)?;
+                return p.reclaim(0);
             }
         }
         if p.pool[cur].cont_kind != ContKind::None && p.pool[cur].nrows > 0 && !rej {
-            crate::try_status!(p.publish_cont_stage(ContKind::Last, err));
-            return p.reclaim(0, err);
+            p.publish_cont_stage(ContKind::Last)?;
+            return p.reclaim(0);
         }
-        crate::try_status!(p.reclaim(0, err));
+        p.reclaim(0)?;
         let cur = p.stage_idx;
         if p.pool[cur].nrows > 0 && !*p.rejected_ptr {
             let b = &p.pool[cur];
-            let st = crate::status_of(
-                err,
-                pg_two_par_call_serial(
-                    p.serial_cb,
-                    p.finish_fact_cb,
-                    p.arg,
-                    b.nraw,
-                    b.rows.as_ptr(),
-                    0,
-                    b.nrows,
-                    b.keys.as_ptr(),
-                    b.args.as_ptr(),
-                    b.keep.as_ptr().cast::<u64>(),
-                    false,
-                    p.rejected_ptr,
-                ),
+            let st = pg_two_par_call_serial(
+                p.serial_cb,
+                p.finish_fact_cb,
+                p.arg,
+                b.nraw,
+                b.rows.as_ptr(),
+                0,
+                b.nrows,
+                b.keys.as_ptr(),
+                b.args.as_ptr(),
+                b.keep.as_ptr().cast::<u64>(),
+                false,
+                p.rejected_ptr,
             );
             let (nkeys, naggs) = (p.info.nkeys as usize, p.info.naggs as usize);
             p.pool[cur].reset_stage(nkeys, naggs);
             return st;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_two_stream_par_close(par: *mut StreamParState) {
     unsafe {

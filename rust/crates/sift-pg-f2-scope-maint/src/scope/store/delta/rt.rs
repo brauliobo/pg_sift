@@ -387,40 +387,34 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
     nhits_out: &mut u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *ok_out = false;
         *hits_tid_out = ptr::null_mut();
         *hits_gran_out = ptr::null_mut();
         *nhits_out = 0;
         let mut part = ptr::null_mut();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part)
-        ));
+        sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part)?;
         let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlot>());
         if sift_pg_part_section(part, SEC_TID_HASH).is_null()
             || u64::from(nmiss) * 2 >= u64::from(s.ng)
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let st = crate::status_of(
-            err,
-            sift_pg_tid_hash_find_batch(
-                p.rel,
-                part,
-                s.d.nrows,
-                miss,
-                nmiss,
-                hits_tid_out,
-                hits_gran_out,
-                nhits_out,
-            ),
+        let st = sift_pg_tid_hash_find_batch(
+            p.rel,
+            part,
+            s.d.nrows,
+            miss,
+            nmiss,
+            hits_tid_out,
+            hits_gran_out,
+            nhits_out,
         );
-        if st == SiftStatus::Ok {
+        if st.is_ok() {
             *ok_out = true;
         }
         st
-    })
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_gone_parts_key(p_ptr: &CScopeParts, out: &mut CGonePartsKey) {
     let p = p_ptr;

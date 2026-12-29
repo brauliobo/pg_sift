@@ -53,7 +53,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::USECS_PER_DAY;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
 use std::fmt::Write as _;
 #[inline]
@@ -354,12 +353,10 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                 core::mem::zeroed()
             };
             let mut parts: CManifestRead = core::mem::zeroed();
-            pg_rs_call(storage.base.cast(), |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_manifest_read_range(storage.base.cast(), &mut parts),
-                )
-            });
+            crate::pg_try_rs(
+                storage.base.cast(),
+                sift_pg_manifest_read_range(storage.base.cast(), &mut parts),
+            );
             let (store, mut cfg) = open_store_and_cfg(&storage, options_ptr);
             cfg.owner = sift_scope_am_owner(storage_ptr).cast();
             let mut built = sift_scope_storage_build(
@@ -455,18 +452,14 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
             let _store: *mut c_void = ptr::null_mut();
             let mut plan = ptr::null();
             let (store, mut cfg) = open_store_and_cfg(&storage, options_ptr);
-            pg_rs_call(storage.base.cast(), |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w4_plan_cache_get(storage.base.cast(), &mut plan),
-                )
-            });
-            pg_rs_call(storage.base.cast(), |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w6a_plan_ensure_hydrated(storage.base.cast(), &mut plan),
-                )
-            });
+            crate::pg_try_rs(
+                storage.base.cast(),
+                sift_pg_w4_plan_cache_get(storage.base.cast(), &mut plan),
+            );
+            crate::pg_try_rs(
+                storage.base.cast(),
+                sift_pg_w6a_plan_ensure_hydrated(storage.base.cast(), &mut plan),
+            );
             {
                 sift_f2s_cfg_rings_of(&mut cfg, store.cast(), &meta);
                 sift_f2s_dims_of(&mut cfg, store.cast(), &meta);
@@ -704,9 +697,10 @@ unsafe fn open_store_and_cfg(
     let mut store = ptr::null_mut();
     let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
     unsafe {
-        pg_rs_call(storage.base.cast(), |eb| {
-            crate::status_of(eb, sift_pg_f2_store_open(storage.base.cast(), &mut store))
-        });
+        crate::pg_try_rs(
+            storage.base.cast(),
+            sift_pg_f2_store_open(storage.base.cast(), &mut store),
+        );
         let _ = sift_f2s_cfg_options(
             storage.base.cast(),
             store,

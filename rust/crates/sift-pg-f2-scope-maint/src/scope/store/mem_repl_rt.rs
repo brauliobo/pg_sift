@@ -85,27 +85,20 @@ pub(crate) unsafe fn sift_f2b_hook_mem_open_init(
     oid: *mut u32,
     ok: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        unsafe { *ok = false };
-        let sc = unsafe { &*sc_ptr };
-        if !store_ptr.is_null() {
-            let st = unsafe { &*store_ptr };
-            let col = unsafe { (*st.schema).cols.add(sc.member_leaf as usize) };
-            if !unsafe { sift_f2b_hook_mem_leaf(col) } {
-                return SiftStatus::Ok;
-            }
+    unsafe { *ok = false };
+    let sc = unsafe { &*sc_ptr };
+    if !store_ptr.is_null() {
+        let st = unsafe { &*store_ptr };
+        let col = unsafe { (*st.schema).cols.add(sc.member_leaf as usize) };
+        if !unsafe { sift_f2b_hook_mem_leaf(col) } {
+            return Ok(());
         }
-        let rs = unsafe {
-            crate::status_of(
-                err,
-                sift_pg_mem_open_rel(heap, index, sc.spec.cast(), write, map, oid),
-            )
-        };
-        if rs == SiftStatus::Ok {
-            unsafe { *ok = true };
-        }
-        rs
-    })
+    }
+    let rs = unsafe { sift_pg_mem_open_rel(heap, index, sc.spec.cast(), write, map, oid) };
+    if rs.is_ok() {
+        unsafe { *ok = true };
+    }
+    rs
 }
 pub(crate) unsafe fn sift_f2b_hook_mem_slab_cell(
     sc_ptr: *const CScopeCfgFull,
@@ -161,18 +154,16 @@ unsafe fn replace_rows_rust(
         let mut dead = [0u16; sift_abi::format::SIFT_GRANULE_ROWS];
         let mut nd = 0u32;
         if !dv.is_null() {
-            sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-                crate::status_of(
-                    eb,
-                    super::slot_abi::sift_pg_w5a_dv_visible_rows(
-                        dv,
-                        p.snap,
-                        dead.as_mut_ptr(),
-                        dead.len() as u32,
-                        &mut nd,
-                    ),
-                )
-            });
+            crate::pg_try_rs(
+                p.rel,
+                super::slot_abi::sift_pg_w5a_dv_visible_rows(
+                    dv,
+                    p.snap,
+                    dead.as_mut_ptr(),
+                    dead.len() as u32,
+                    &mut nd,
+                ),
+            );
         }
         let mut gd: sift_abi::ffi::CSiftGranuleDesc = FromZeros::new_zeroed();
         let rec = super::slot_rt::sift_f2s_slot_granule_cols(p_ptr, s_ptr, g, want, &mut gd);
@@ -181,20 +172,16 @@ unsafe fn replace_rows_rust(
         let mut vers: *mut [u32; 2] = ptr::null_mut();
         if !super::slot_abi::sift_pg_w5a_vis_granule_inserts_settled(&s.d, &gd, xmin) {
             let gdir = super::slot_meta_rt::sift_f2s_slot_gdir(p_ptr, s_ptr);
-            sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-                crate::status_of(
-                    eb,
-                    super::slot_abi::sift_pg_w5a_part_read_vers(p.rel, s.part, gdir, g, &mut vers),
-                )
-            });
+            crate::pg_try_rs(
+                p.rel,
+                super::slot_abi::sift_pg_w5a_part_read_vers(p.rel, s.part, gdir, g, &mut vers),
+            );
         }
         Phase::ReplaceRows.visit();
-        sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-            crate::status_of(
-                eb,
-                sift_pg_replace_patch_rb(p_ptr, s_ptr, gm, want, rows, n, rec, &gd, &mut rb),
-            )
-        });
+        crate::pg_try_rs(
+            p.rel,
+            sift_pg_replace_patch_rb(p_ptr, s_ptr, gm, want, rows, n, rec, &gd, &mut rb),
+        );
         if !crate::scope::store::over::delta_rt::sift_f2s_rows_exact(p_ptr, rb) {
             record_replace_fallback(
                 c"delta_unsupported_patch".as_ptr(),
@@ -264,9 +251,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
         let mut ok = true;
         let mut read = vec![false; p.mr_n.max(1) as usize];
         Phase::Replacements.visit();
-        sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-            crate::status_of(eb, crate::scope::store::types::gate_scope_deltas())
-        });
+        crate::pg_try_rs(p.rel, crate::scope::store::types::gate_scope_deltas());
         sift_mem_init(
             (&raw mut mt).cast(),
             c"scope column delta".as_ptr(),
@@ -353,19 +338,17 @@ pub(crate) unsafe fn sift_f2s_replacements(
             };
             let mut rdr = [0u64; 3];
             let mut map = ptr::null();
-            sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_replace_delta_open(
-                        p_ptr,
-                        k,
-                        part,
-                        &mut mt,
-                        rdr.as_mut_ptr().cast(),
-                        &mut map,
-                    ),
-                )
-            });
+            crate::pg_try_rs(
+                p.rel,
+                sift_pg_replace_delta_open(
+                    p_ptr,
+                    k,
+                    part,
+                    &mut mt,
+                    rdr.as_mut_ptr().cast(),
+                    &mut map,
+                ),
+            );
             if mt.peak_bytes > mt.budget || mt.admit_denied {
                 ok = false;
             } else if !map.is_null() {
@@ -418,12 +401,10 @@ pub(crate) unsafe fn sift_f2s_replacements(
                     s.replaced = rp.cast();
                     while ok {
                         let mut gm = ptr::null();
-                        sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-                            crate::status_of(
-                                eb,
-                                sift_pg_replace_delta_next(rdr.as_mut_ptr().cast(), &mut gm),
-                            )
-                        });
+                        crate::pg_try_rs(
+                            p.rel,
+                            sift_pg_replace_delta_next(rdr.as_mut_ptr().cast(), &mut gm),
+                        );
                         if gm.is_null() {
                             break;
                         }
@@ -458,26 +439,22 @@ pub(crate) unsafe fn sift_f2s_replacements(
                                 g, gd.nrows
                             ))
                             .unwrap_or_default();
-                            sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-                                crate::status_of(
-                                    eb,
-                                    super::pg_leaf::sift_pg_seg_corrupt(
-                                        p.rel,
-                                        s.part_gen,
-                                        msg.as_ptr(),
-                                    ),
-                                )
-                            });
+                            crate::pg_try_rs(
+                                p.rel,
+                                super::pg_leaf::sift_pg_seg_corrupt(
+                                    p.rel,
+                                    s.part_gen,
+                                    msg.as_ptr(),
+                                ),
+                            );
                         }
                         Phase::SelectedRows.visit();
                         let (mut patts, mut prows, mut npat) =
                             (ptr::null_mut(), ptr::null_mut(), 0u32);
-                        sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-                            crate::status_of(
-                                eb,
-                                sift_pg_replace_gran_patches(gm, &mut patts, &mut prows, &mut npat),
-                            )
-                        });
+                        crate::pg_try_rs(
+                            p.rel,
+                            sift_pg_replace_gran_patches(gm, &mut patts, &mut prows, &mut npat),
+                        );
                         let mut rows = [0u16; sift_abi::format::SIFT_GRANULE_ROWS];
                         let (mut n, mut bad_row) = (0u32, 0u32);
                         let store = &*p.store.cast::<CF2Store>();
@@ -501,12 +478,10 @@ pub(crate) unsafe fn sift_f2s_replacements(
                                 bad_row, g
                             ))
                             .unwrap_or_default();
-                            sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-                                crate::status_of(
-                                    eb,
-                                    super::pg_leaf::sift_pg_corrupt(p.rel, msg.as_ptr()),
-                                )
-                            });
+                            crate::pg_try_rs(
+                                p.rel,
+                                super::pg_leaf::sift_pg_corrupt(p.rel, msg.as_ptr()),
+                            );
                         }
                         if s.px.is_null()
                             && super::ops_api::sift_f2s_gran_counted(p_ptr.cast(), s_ptr.cast(), gm)

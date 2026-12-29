@@ -16,7 +16,7 @@ pub(super) unsafe fn eval_rhs_node(
     isnull: &mut bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         *ok_out = false;
         let mut ni = CUNodeInfo::default();
         u_pg_node_unpack(rhs, true, &mut ni);
@@ -25,13 +25,13 @@ pub(super) unsafe fn eval_rhs_node(
             *val = ni.val;
             *isnull = ni.b1;
             *ok_out = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if ni.kind == UN_NODE_PARAM && !es.is_null() {
-            return crate::status_of(err, u_pg_eval_param(es, rhs, typid, val, isnull, ok_out));
+            return u_pg_eval_param(es, rhs, typid, val, isnull, ok_out);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(super) unsafe fn where_key(
     host: *mut c_void,
@@ -109,12 +109,7 @@ pub(super) unsafe fn where_key(
         if ratt != 0 {
             let mut comm = 0u32;
             let mut ig = 0i32;
-            crate::call_host_ptr(|err| unsafe {
-                crate::status_of(
-                    err,
-                    u_pg_op_strategy(host, store, ratt, opno, false, &mut comm, &mut ig),
-                )
-            })?;
+            unsafe { u_pg_op_strategy(host, store, ratt, opno, false, &mut comm, &mut ig) }?;
             if comm == 0 {
                 return Ok(());
             }
@@ -130,22 +125,12 @@ pub(super) unsafe fn where_key(
     let mut rv = 0usize;
     let mut rn = false;
     let mut rhs_ok = false;
-    crate::call_host_ptr(|err| unsafe {
-        crate::status_of(
-            err,
-            eval_rhs_node(es, rhs, &mut rt, &mut rv, &mut rn, &mut rhs_ok),
-        )
-    })?;
+    unsafe { eval_rhs_node(es, rhs, &mut rt, &mut rv, &mut rn, &mut rhs_ok) }?;
     if !rhs_ok {
         return Ok(());
     }
     let mut strat = 0i32;
-    crate::call_host_ptr(|err| unsafe {
-        crate::status_of(
-            err,
-            u_pg_op_strategy(host, store, att, opno, false, ptr::null_mut(), &mut strat),
-        )
-    })?;
+    unsafe { u_pg_op_strategy(host, store, att, opno, false, ptr::null_mut(), &mut strat) }?;
     if strat == 0 {
         return Ok(());
     }
@@ -159,24 +144,21 @@ pub(super) unsafe fn where_key(
     if bq && (k.sk_flags & UN_SK_SEARCHARRAY) != 0 && (k.sk_flags & UN_SK_ISNULL) == 0 {
         let mut nitems = 0i32;
         let (mut et, mut vp, mut np, mut ao, mut at) = (0, ptr::null_mut(), ptr::null_mut(), 0, 0);
-        crate::call_host_ptr(|err| unsafe {
-            crate::status_of(
-                err,
-                u_pg_where_array_ops(
-                    2,
-                    rv,
-                    0,
-                    ptr::null_mut(),
-                    0,
-                    &mut et,
-                    &mut vp,
-                    &mut np,
-                    &mut nitems,
-                    &mut ao,
-                    &mut at,
-                ),
+        unsafe {
+            u_pg_where_array_ops(
+                2,
+                rv,
+                0,
+                ptr::null_mut(),
+                0,
+                &mut et,
+                &mut vp,
+                &mut np,
+                &mut nitems,
+                &mut ao,
+                &mut at,
             )
-        })?;
+        }?;
         let (mut wm_kb, mut hm, mut ef) = (0, 0, false);
         u_pg_globals(&mut wm_kb, &mut hm, &mut ef);
         let pv_lim = unsafe {

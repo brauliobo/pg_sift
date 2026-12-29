@@ -325,22 +325,18 @@ pub(super) unsafe fn route_meta_acquire(
     }
     let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
     unsafe {
-        pg_rs_call(rel, |eb| {
-            crate::status_of(
-                eb,
-                sift_pg_cache_create_cx(c"sift cache scope reader".as_ptr(), &mut cx),
-            )
-        })
+        crate::pg_try_rs(
+            rel,
+            sift_pg_cache_create_cx(c"sift cache scope reader".as_ptr(), &mut cx),
+        )
     };
     let old = unsafe { sift_pg_mcxt_switch(cx) };
     let mut part = ptr::null_mut();
     unsafe {
-        pg_rs_call(rel, |eb| {
-            crate::status_of(
-                eb,
-                sift_pg_w5b_part_open(rel, sref.header_blk, sref.meta_gen, &mut part),
-            )
-        })
+        crate::pg_try_rs(
+            rel,
+            sift_pg_w5b_part_open(rel, sref.header_blk, sref.meta_gen, &mut part),
+        )
     };
     let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
     let mut reader: *mut c_void = ptr::null_mut();
@@ -390,12 +386,10 @@ pub(super) unsafe fn route_meta_acquire(
         unsafe {
             let mut eb = SiftErrBuf::default();
             let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
-            pg_rs_call(rel, |eb2| {
-                crate::status_of(
-                    eb2,
-                    sift_pg_w5a_corrupt(rel, c"The summary of scope is damaged.".as_ptr()),
-                )
-            });
+            crate::pg_try_rs(
+                rel,
+                sift_pg_w5a_corrupt(rel, c"The summary of scope is damaged.".as_ptr()),
+            );
         }
     }
     unsafe {
@@ -531,9 +525,7 @@ pub(super) unsafe fn named_parts_open(
     unsafe {
         let mut heap = rel;
         if !sift_pg_store_is_table(store.cast()) {
-            pg_rs_call(rel, |eb| {
-                crate::status_of(eb, sift_pg_w4_table_open_fact(rel, &mut heap))
-            });
+            crate::pg_try_rs(rel, sift_pg_w4_table_open_fact(rel, &mut heap));
         }
         *heap_out = heap.cast();
         let p = sift_f2s_parts_new(
@@ -599,9 +591,10 @@ pub(super) unsafe fn with_scope_meta(
     let (rel, summary) = (storage.base, storage.summaries);
     let mut store_raw = ptr::null_mut();
     unsafe {
-        pg_rs_call(rel.cast(), |eb| {
-            crate::status_of(eb, sift_pg_f2_store_open(rel.cast(), &mut store_raw))
-        })
+        crate::pg_try_rs(
+            rel.cast(),
+            sift_pg_f2_store_open(rel.cast(), &mut store_raw),
+        )
     };
     let store = store_raw.cast::<CF2Store>();
     if unsafe { sift_f2s_readiness(rel.cast(), snap) } != 0
@@ -622,12 +615,10 @@ pub(super) unsafe fn with_scope_meta(
     let mut slot: *mut RouteMetaSlot = ptr::null_mut();
     let mut pin = ptr::null_mut();
     unsafe {
-        pg_rs_call(rel.cast(), |eb| {
-            crate::status_of(
-                eb,
-                sift_pg_w5b_plan_get(rel.cast(), scratch, false, &mut plan_raw),
-            )
-        });
+        crate::pg_try_rs(
+            rel.cast(),
+            sift_pg_w5b_plan_get(rel.cast(), scratch, false, &mut plan_raw),
+        );
         let sref = sift_scope_storage_ref(storage_ptr, plan_raw.cast(), ord);
         if !sref.is_null() {
             slot = route_meta_acquire(summary.cast(), &*sref, &mut local_slot, &mut pin);

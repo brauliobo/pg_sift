@@ -303,15 +303,12 @@ unsafe fn stream_put_ring_as(
     wide: bool,
     nrings: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         for r in 0..nrings {
             let mut e = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
             let mut n = sift_ring_count(&rec.root, r);
             if !rec.from.is_null() {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_topk_get_ring(rec.from, &rec.root, r, e.as_mut_ptr(), &mut n)
-                ));
+                sift_rs_f2a_scope_topk_get_ring(rec.from, &rec.root, r, e.as_mut_ptr(), &mut n)?;
             } else {
                 let start = sift_ring_start(&rec.root, r, rec.topk_wide);
                 sift_topk_read(
@@ -332,13 +329,10 @@ unsafe fn stream_put_ring_as(
                 order: ptr::null(),
             };
             let mut _wlen = 0u32;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_topk_write(&h, wide, out.cast(), &mut _wlen)
-            ));
+            sift_rs_f2a_topk_write(&h, wide, out.cast(), &mut _wlen)?;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(super) unsafe fn stream_pack_topk_block(
     out: *mut StringInfoDataC,
@@ -386,7 +380,7 @@ pub(super) unsafe fn stream_pack_topk_block(
 pub(super) unsafe fn stream_topk_flush_block(
     s: &mut SiftEmitStreamState,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let old = sift_f2a_mcxt_switch(s.mcxt);
         s.topk_dir.push(SiftScopeTopKBlock64C {
             raw_off: s.topk_raw,
@@ -394,18 +388,12 @@ pub(super) unsafe fn stream_topk_flush_block(
         });
         s.topk_raw += s.topk_blk.len as u64;
         let mut _packed = false;
-        let mut st = crate::status_of(
-            err,
-            stream_pack_topk_block(&mut s.topk_blk, 0, false, &mut _packed),
-        );
+        let mut st = stream_pack_topk_block(&mut s.topk_blk, 0, false, &mut _packed);
         if st.is_ok() {
-            st = crate::status_of(
-                err,
-                sift_rs_f2a_scpool_append(
-                    &mut s.topk_pool,
-                    s.topk_blk.data.cast(),
-                    s.topk_blk.len as u64,
-                ),
+            st = sift_rs_f2a_scpool_append(
+                &mut s.topk_pool,
+                s.topk_blk.data.cast(),
+                s.topk_blk.len as u64,
             );
         }
         s.topk_blk.len = 0;
@@ -416,7 +404,7 @@ pub(super) unsafe fn stream_topk_flush_block(
         s.topk_blk_keys = 0;
         sift_f2a_mcxt_switch(old);
         st
-    })
+    }
 }
 pub(super) unsafe fn stream_topk_append_raw(
     s: &mut SiftEmitStreamState,

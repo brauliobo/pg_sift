@@ -10,7 +10,7 @@ use crate::f2::cube::extrema::{
     mm_andnot, mm_any, mm_low_bits, mm_or, mm_test, rec_bins_mut, rec_cnt_mut, rec_ext_mut,
     rec_key, rec_m_mut, rec_size, shape_bin_ord, shape_nbins,
 };
-use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err, set_err_hint};
+use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err};
 use core::cmp::Ordering;
 use core::ffi::c_char;
 use core::mem::size_of;

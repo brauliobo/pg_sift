@@ -1,9 +1,7 @@
-use super::status_to_err;
 use crate::scope::store::over::core::CSiftMeasMask;
 use core::ffi::{CStr, c_char};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::SiftMeasMask as MeasMask;
 use sift_f2_scope_store::build_scope_alg::ScopeOpenMasks;
 use sift_f2_scope_store::scope_open::{
@@ -97,27 +95,14 @@ use super::open_rt::{
 };
 struct Host(*mut F2bScopeOpen);
 impl Host {
-    fn call(
-        &self,
-        f: impl FnOnce(*mut F2bScopeOpen, &mut SiftErrBuf) -> SiftStatus,
-    ) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let st = f(self.0, &mut eb);
-        status_to_err(st, &eb)
-    }
-    fn ask<T: Default>(
-        &self,
-        f: unsafe fn(*mut F2bScopeOpen, *mut T, *mut SiftErrBuf) -> SiftStatus,
-    ) -> Result<T, SiftError> {
+    fn ask<T: Default>(&self, f: unsafe fn(*mut F2bScopeOpen, *mut T)) -> Result<T, SiftError> {
         let mut out = T::default();
-        self.call(|o, e| unsafe { f(o, &mut out, e) })?;
+        unsafe { f(self.0, &mut out) };
         Ok(out)
     }
-    fn run(
-        &self,
-        f: unsafe fn(*mut F2bScopeOpen, *mut SiftErrBuf) -> SiftStatus,
-    ) -> Result<(), SiftError> {
-        self.call(|o, e| unsafe { f(o, e) })
+    fn run(&self, f: unsafe fn(*mut F2bScopeOpen)) -> Result<(), SiftError> {
+        unsafe { f(self.0) };
+        Ok(())
     }
 }
 impl ScopeOpenHost for Host {
@@ -183,7 +168,7 @@ impl ScopeOpenHost for Host {
     }
     fn key_bins_base(&mut self, key: u32) -> Result<Option<bool>, SiftError> {
         let (mut has, mut base) = (false, false);
-        self.call(|o, e| unsafe { sift_f2b_open_key_bins(o, key, &mut has, &mut base, e) })?;
+        unsafe { sift_f2b_open_key_bins(self.0, key, &mut has, &mut base) };
         Ok(has.then_some(base))
     }
     fn summary_keys(&mut self) -> u32 {
@@ -206,27 +191,28 @@ impl ScopeOpenHost for Host {
             distinct: n.distinct,
             dim_bins: n.dim_bins,
         };
-        self.call(|o, e| unsafe { sift_f2b_open_parts(&mut *o, &need, e) })
+        unsafe { sift_f2b_open_parts(&mut *self.0, &need) };
+        Ok(())
     }
     fn named_parts(&mut self) -> Result<NamedParts, SiftError> {
         let mut n = NamedParts::default();
-        self.call(|o, e| unsafe {
-            sift_f2b_open_named(o, &mut n.missing, &mut n.skipped, &mut n.bridged, e)
-        })?;
+        unsafe {
+            sift_f2b_open_named(self.0, &mut n.missing, &mut n.skipped, &mut n.bridged);
+        }
         Ok(n)
     }
     fn manifest_moved(&mut self) -> Result<bool, SiftError> {
-        self.ask(sift_f2b_open_manifest_moved)
+        unsafe { sift_f2b_open_manifest_moved(self.0) }
     }
     fn request_refresh(&mut self) -> Result<(), SiftError> {
-        self.run(sift_f2b_open_request_refresh)
+        unsafe { sift_f2b_open_request_refresh(self.0) }
     }
     fn serves_null_filter(&mut self) -> Result<bool, SiftError> {
         self.ask(sift_f2b_open_null_filter)
     }
     fn pair_edits(&mut self) -> Result<Option<u32>, SiftError> {
         let (mut told, mut n) = (false, 0);
-        self.call(|o, e| unsafe { sift_f2b_open_pair_edits(&mut *o, &mut told, &mut n, e) })?;
+        unsafe { sift_f2b_open_pair_edits(&mut *self.0, &mut told, &mut n) };
         Ok(told.then_some(n))
     }
     fn stamp_generation(&mut self) {
@@ -237,14 +223,12 @@ impl ScopeOpenHost for Host {
     }
     fn translate_stored(&mut self) -> Result<Option<(u32, bool)>, SiftError> {
         let (mut fits, mut all, mut n) = (false, false, 0);
-        self.call(|o, e| unsafe {
-            sift_f2b_open_translate_stored(o, &mut fits, &mut all, &mut n, e)
-        })?;
+        unsafe { sift_f2b_open_translate_stored(self.0, &mut fits, &mut all, &mut n) };
         Ok(fits.then_some((n, all)))
     }
     fn translate_transient(&mut self) -> Result<Option<u32>, SiftError> {
         let (mut fits, mut n) = (false, 0);
-        self.call(|o, e| unsafe { sift_f2b_open_translate_transient(o, &mut fits, &mut n, e) })?;
+        unsafe { sift_f2b_open_translate_transient(self.0, &mut fits, &mut n) };
         Ok(fits.then_some(n))
     }
     fn object_pairs(&mut self) -> Result<(), SiftError> {
@@ -255,7 +239,7 @@ impl ScopeOpenHost for Host {
     }
     fn key_unmoved(&mut self, key: u32) -> Result<bool, SiftError> {
         let mut unmoved = false;
-        self.call(|o, e| unsafe { sift_f2b_open_key_unmoved(&mut *o, key, &mut unmoved, e) })?;
+        unsafe { sift_f2b_open_key_unmoved(&mut *self.0, key, &mut unmoved) };
         Ok(unmoved)
     }
     fn drop_edits(&mut self) {

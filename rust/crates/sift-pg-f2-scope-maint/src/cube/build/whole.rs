@@ -5,16 +5,13 @@ pub(super) unsafe fn close_ref(
     v: &SiftBuildViewC,
     k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if usize::from((*k).nrefs) == SIFT_SCOPE_L1_CAP {
             let release = *v.open_live > *v.acc_room / 2;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_sbld_flush_l1(b, k, release)
-            ));
+            sift_rs_f2a_sbld_flush_l1(b, k, release)?;
         }
-        crate::status_of(err, sift_rs_f2a_sbld_account(&mut *b, k))
-    })
+        sift_rs_f2a_sbld_account(&mut *b, k)
+    }
 }
 fn tail_offer(
     sp: &SiftBuildSpecSnapC,
@@ -49,21 +46,18 @@ pub(super) unsafe fn em_fold_granule(
     gc: *const SiftScopeGranCubeC,
     is_excl: u8,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut by_rows = false;
         let prev = sift_f2a_mcxt_switch(*v.caller_ptr);
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_em_fold_granule(
-                *v.em_ptr,
-                src,
-                gidx,
-                h,
-                gc,
-                sp.time_leaf >= 0,
-                is_excl,
-                &mut by_rows,
-            ),
+        let st = sift_rs_f2a_em_fold_granule(
+            *v.em_ptr,
+            src,
+            gidx,
+            h,
+            gc,
+            sp.time_leaf >= 0,
+            is_excl,
+            &mut by_rows,
         );
         sift_f2a_mcxt_switch(prev);
         if st.is_ok() {
@@ -71,7 +65,7 @@ pub(super) unsafe fn em_fold_granule(
             *v.stats_core.add(ST_CUBE_READS) += u64::from(!by_rows && gc.is_null());
         }
         st
-    })
+    }
 }
 pub(super) unsafe fn em_fold_rows(
     v: &SiftBuildViewC,
@@ -79,21 +73,18 @@ pub(super) unsafe fn em_fold_rows(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let dual = (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let filt = (sp.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
         let mut by_rows = false;
         let prev = sift_f2a_mcxt_switch(*v.caller_ptr);
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_em_fold_rows(*v.em_ptr, src, gidx, filt, dual, &mut by_rows),
-        );
+        let st = sift_rs_f2a_em_fold_rows(*v.em_ptr, src, gidx, filt, dual, &mut by_rows);
         sift_f2a_mcxt_switch(prev);
         if st.is_ok() {
             *v.stats_core.add(ST_ROW_DECODES) += u64::from(by_rows);
         }
         st
-    })
+    }
 }
 pub(super) unsafe fn key_ensure_l1_excl(
     v: &SiftBuildViewC,
@@ -191,9 +182,7 @@ pub(super) unsafe fn first_owner(
     first: &mut u32,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        crate::status_of(err, spm_owners_res(pm, member, owners))
-    })?;
+    unsafe { spm_owners_res(pm, member, owners) }?;
     unsafe { spm_next_res(owners, first, found_out) }
 }
 pub(super) unsafe fn granule_whole(

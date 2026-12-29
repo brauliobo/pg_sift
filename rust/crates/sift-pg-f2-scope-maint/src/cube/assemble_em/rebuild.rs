@@ -11,36 +11,27 @@ unsafe fn rebuild_affected_em(
     out_pool: *mut SiftScopePoolC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *ok_out = false;
         let has_time = sinfo.time_leaf >= 0;
         let dual = (sinfo.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let filt = (sinfo.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
         let cur_cx = sift_host_current_mcxt();
         let (mut em_cx, mut gcx) = (ptr::null_mut(), ptr::null_mut());
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_allocset_create(cur_cx, c"scope refresh em".as_ptr(), &mut em_cx)
-        ));
-        let st = crate::status_of(
-            err,
-            sift_f2a_allocset_create(em_cx, c"scope refresh em gran".as_ptr(), &mut gcx),
-        );
+        sift_f2a_allocset_create(cur_cx, c"scope refresh em".as_ptr(), &mut em_cx)?;
+        let st = sift_f2a_allocset_create(em_cx, c"scope refresh em gran".as_ptr(), &mut gcx);
         if !st.is_ok() {
             sift_f2a_mcxt_delete(em_cx);
             return st;
         }
         let mut acc = ptr::null_mut();
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_em_begin(
-                em_cx,
-                sinfo.shape,
-                sinfo.bin_cut_ptr,
-                sinfo.em_budget,
-                0,
-                &mut acc,
-            ),
+        let st = sift_rs_f2a_em_begin(
+            em_cx,
+            sinfo.shape,
+            sinfo.bin_cut_ptr,
+            sinfo.em_budget,
+            0,
+            &mut acc,
         );
         if !st.is_ok() {
             sift_f2a_mcxt_delete(em_cx);
@@ -48,7 +39,7 @@ unsafe fn rebuild_affected_em(
         }
         let (mut has_rows, mut has_cube) = (false, false);
         sift_f2a_gran_source_caps(src, &mut has_rows, &mut has_cube);
-        let mut status = SiftStatus::Ok;
+        let mut status: Result<(), sift_host::SiftError> = Ok(());
         let mut aborted_no_rows = false;
         for (w, &bits_init) in scan_bits.iter().enumerate() {
             let mut bits = bits_init;
@@ -56,7 +47,7 @@ unsafe fn rebuild_affected_em(
                 let g = (w as u32) * 64 + bits.trailing_zeros();
                 bits &= bits - 1;
                 let prev_cx = sift_f2a_mcxt_switch(gcx);
-                status = sift_host_check_interrupts(err);
+                status = sift_pg_base::pg::check_interrupts();
                 if status.is_ok() {
                     if !snap.part_ids.is_null() {
                         let pid = sift_scope_part_id_in(
@@ -69,7 +60,7 @@ unsafe fn rebuild_affected_em(
                         sift_em_set_part(acc, pid);
                     }
                     let mut h: SiftScopeGranHeadC = FromZeros::new_zeroed();
-                    status = crate::status_of(err, sift_f2a_gran_source_head(src, g, &raw mut h));
+                    status = sift_f2a_gran_source_head(src, g, &raw mut h);
                     if status.is_ok() {
                         if h.nrows > 0 {
                             let single_mem = h.member.has_min_max
@@ -88,18 +79,15 @@ unsafe fn rebuild_affected_em(
                                 && has_cube
                                 && (all_live || (dual && all_excl))
                             {
-                                status = crate::status_of(
-                                    err,
-                                    em_fold_whole(
-                                        acc,
-                                        src,
-                                        g,
-                                        &h,
-                                        has_time,
-                                        u8::from(all_excl),
-                                        has_rows,
-                                        &mut handled,
-                                    ),
+                                status = em_fold_whole(
+                                    acc,
+                                    src,
+                                    g,
+                                    &h,
+                                    has_time,
+                                    u8::from(all_excl),
+                                    has_rows,
+                                    &mut handled,
                                 );
                                 if status.is_ok() && handled {
                                     sift_f2a_rjob_add_stats(
@@ -120,10 +108,7 @@ unsafe fn rebuild_affected_em(
                                     &mut rows
                                 };
                                 let mut map = ptr::null();
-                                status = crate::status_of(
-                                    err,
-                                    sift_f2a_gran_source_rows_direct(src, g, rows, &mut map),
-                                );
+                                status = sift_f2a_gran_source_rows_direct(src, g, rows, &mut map);
                                 if status.is_ok() {
                                     let rb = rows.as_rows();
                                     sift_f2a_rjob_add_stats(
@@ -149,16 +134,13 @@ unsafe fn rebuild_affected_em(
                                         {
                                             continue;
                                         }
-                                        status = crate::status_of(
-                                            err,
-                                            sift_rs_f2a_em_add_row_map(
-                                                acc,
-                                                mem,
-                                                rb,
-                                                r,
-                                                map,
-                                                u8::from(excl),
-                                            ),
+                                        status = sift_rs_f2a_em_add_row_map(
+                                            acc,
+                                            mem,
+                                            rb,
+                                            r,
+                                            map,
+                                            u8::from(excl),
                                         );
                                         if !status.is_ok() {
                                             break;
@@ -184,7 +166,7 @@ unsafe fn rebuild_affected_em(
             sift_f2a_mcxt_delete(em_cx);
             return status;
         }
-        let st = crate::status_of(err, sift_rs_f2a_scpool_init(out_pool, cur_cx, pool_inline));
+        let st = sift_rs_f2a_scpool_init(out_pool, cur_cx, pool_inline);
         if !st.is_ok() {
             sift_em_drop(acc);
             sift_f2a_mcxt_delete(em_cx);
@@ -192,10 +174,7 @@ unsafe fn rebuild_affected_em(
         }
         let mut wr = crate::f2::cube::pool_writer(out_pool, false);
         let mut ok = false;
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_em_finish(acc, ptr::from_mut(&mut wr), &mut ok),
-        );
+        let st = sift_rs_f2a_em_finish(acc, ptr::from_mut(&mut wr), &mut ok);
         if !st.is_ok() || !ok {
             sift_scpool_close(out_pool);
         }
@@ -204,7 +183,7 @@ unsafe fn rebuild_affected_em(
             *ok_out = ok;
         }
         st
-    })
+    }
 }
 unsafe fn finish_em_merge_into_pool(
     sinfo: &SiftRefreshSpecInfoC,

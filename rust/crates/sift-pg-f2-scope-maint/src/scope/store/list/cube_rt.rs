@@ -6,9 +6,8 @@ use crate::f2::cube::pairmap::{
 };
 use crate::host::{
     sift_rs_slc_builder_add_fact, sift_rs_slc_builder_drop, sift_rs_slc_builder_finish,
-    sift_rs_slc_builder_invalidate, sift_rs_slc_builder_new,
-    sift_rs_slc_builder_set_day_bucketed, sift_rs_slc_builder_set_group_bins,
-    sift_rs_slc_read_header,
+    sift_rs_slc_builder_invalidate, sift_rs_slc_builder_new, sift_rs_slc_builder_set_day_bucketed,
+    sift_rs_slc_builder_set_group_bins, sift_rs_slc_read_header,
 };
 use crate::scope::store::cfg::rt::{
     sift_f2b_hook_cfg_kept, sift_f2b_hook_cfg_predicate_filter, sift_f2b_hook_cfg_predicate_want,
@@ -72,19 +71,13 @@ unsafe fn mark_want_leaf(
     leaf: u16,
     want: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut phys = -1i32;
-        let rs = unsafe {
-            crate::status_of(
-                err,
-                sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), i32::from(leaf), false, &mut phys),
-            )
-        };
-        if rs == SiftStatus::Ok && phys >= 0 {
-            want[phys as usize] = true;
-        }
-        rs
-    })
+    let mut phys = -1i32;
+    let rs =
+        unsafe { sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), i32::from(leaf), false, &mut phys) };
+    if rs.is_ok() && phys >= 0 {
+        want[phys as usize] = true;
+    }
+    rs
 }
 /* ---- 2. list_cube hooks ---- */
 pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
@@ -679,12 +672,8 @@ pub unsafe fn sift_f2b_hook_list_cube_read_raw(sc_ptr: *const CScopeHandle) -> O
             return None;
         }
         let mut raw = vec![0u8; sc.meta.list_cube.len as usize];
-        crate::scope::store::section_read_bytes(
-            (&raw const sc.meta.list_cube).cast(),
-            0,
-            &mut raw,
-        )
-        .ok()?;
+        crate::scope::store::section_read_bytes((&raw const sc.meta.list_cube).cast(), 0, &mut raw)
+            .ok()?;
         Some(raw)
     }
 }

@@ -10,18 +10,17 @@ pub unsafe fn sift_rs_f2a_idix_rebuild(
     stride: usize,
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut c = u64::from(SDIM_HT_MIN);
         while c < u64::from(n) * 2 {
             c *= 2;
         }
         if c > u64::from(u32::MAX) || c > (PG_MAX_ALLOC_SIZE / size_of::<u32>()) as u64 {
-            return set_err_hint(
-                err,
+            return Err(crate::err_of_hint(
                 SiftStatus::ErrLimit,
                 "scope summary time index exceeds size limit",
                 "Use fewer distinct days or months per scope key.",
-            );
+            ));
         }
         pfree(*ht);
         let new_ht = palloc((c as usize) * size_of::<u32>(), true).cast::<u32>();
@@ -30,8 +29,8 @@ pub unsafe fn sift_rs_f2a_idix_rebuild(
         for i in 0..n {
             sift_idix_note(new_ht, c as u32, base, stride, i);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_idix_note(ht: *mut u32, cap: u32, base: *const u8, stride: usize, slot: u32) {
     unsafe {
@@ -174,37 +173,32 @@ pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     bin_cut: *const [f64; 2],
     bytes_io: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let (sr, _rr) = unsafe { (&*s, &*r) };
-        let ndims = u32::from(sr.ndims);
-        let ndall = ndims + u32::from(sr.nrollups);
-        for i in 0..ndall {
-            let d_ptr = unsafe { dims.add(i as usize) };
-            let before = if !bytes_io.is_null() {
-                dim_bytes_of(sr, unsafe { &*d_ptr })
+    let (sr, _rr) = unsafe { (&*s, &*r) };
+    let ndims = u32::from(sr.ndims);
+    let ndall = ndims + u32::from(sr.nrollups);
+    for i in 0..ndall {
+        let d_ptr = unsafe { dims.add(i as usize) };
+        let before = if !bytes_io.is_null() {
+            dim_bytes_of(sr, unsafe { &*d_ptr })
+        } else {
+            0
+        };
+        unsafe {
+            crate::f2::cube::cube::ops::dim_note_row_checked(
+                s, d_ptr, i, r, row, map, valid, bin_cut,
+            )
+        }?;
+        if !bytes_io.is_null() {
+            let after = dim_bytes_of(sr, unsafe { &*d_ptr });
+            let bio = unsafe { &mut *bytes_io };
+            if after >= before {
+                *bio += after - before;
             } else {
-                0
-            };
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    err,
-                    crate::f2::cube::cube::ops::dim_note_row_checked(
-                        s, d_ptr, i, r, row, map, valid, bin_cut,
-                    ),
-                )
-            });
-            if !bytes_io.is_null() {
-                let after = dim_bytes_of(sr, unsafe { &*d_ptr });
-                let bio = unsafe { &mut *bytes_io };
-                if after >= before {
-                    *bio += after - before;
-                } else {
-                    *bio -= (*bio).min(before - after);
-                }
+                *bio -= (*bio).min(before - after);
             }
         }
-        SiftStatus::Ok
-    })
+    }
+    Ok(())
 }
 pub unsafe fn sift_scube_drop_dim_bins(a: *mut SiftScopeCubeAccC) {
     unsafe {
@@ -279,14 +273,13 @@ pub(crate) unsafe fn scube_widen_inner(
     a: &mut SiftScopeCubeAccC,
     to: &SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let from = a.shape;
         if from.nmeas >= to.nmeas || u32::from(to.nmeas) > SIFT_SCOPE_MEAS_CAP {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope cube widen: invalid measure range",
-            );
+            ));
         }
         let grown = mm_andnot(
             mm_low_bits(u32::from(to.nmeas)),
@@ -336,8 +329,8 @@ pub(crate) unsafe fn scube_widen_inner(
             a.null_leaves = mm_or(a.null_leaves, grown);
         }
         a.shape = wide;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_scube_widen(
     a: &mut SiftScopeCubeAccC,

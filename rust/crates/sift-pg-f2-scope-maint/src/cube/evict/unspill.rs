@@ -7,7 +7,7 @@ pub unsafe fn sift_rs_f2a_sbld_unspill(
     nodes: *const SiftScopeSectionC,
     nnodes: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (v, sp) = {
             sift_f2a_bld_phase_visit(0);
             let v = bld_view(&mut *b);
@@ -18,37 +18,28 @@ pub unsafe fn sift_rs_f2a_sbld_unspill(
             if (*k).spill_file < 0 {
                 break;
             }
-            crate::try_status!(sift_host_check_interrupts(err));
-            crate::try_status!(crate::status_of(err, unspill_months(&v, &sp, k)));
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_sbld_time_cut(b, k, false)
-            ));
+            sift_pg_base::pg::check_interrupts()?;
+            unspill_months(&v, &sp, k)?;
+            sift_rs_f2a_sbld_time_cut(b, k, false)?;
         }
         let spill_arr = (*k).spill_arrival;
         for j in 0..nnodes {
             let mut node: NodeRecC = FromZeros::new_zeroed();
-            crate::try_status!(crate::status_of(err, sbld_node_at(nodes, j, &mut node)));
+            sbld_node_at(nodes, j, &mut node)?;
             if node.first_arrival >= spill_arr {
                 continue;
             }
-            crate::try_status!(sift_host_check_interrupts(err));
+            sift_pg_base::pg::check_interrupts()?;
             let excl_days = if (*k).excl.is_null() {
                 ptr::null_mut()
             } else {
                 &mut (*(*k).excl).days as *mut SiftScopeDayTableC
             };
-            crate::try_status!(crate::status_of(
-                err,
-                read_spill_node_days(sec, &node, &mut (*k).l2_days, excl_days)
-            ));
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_sbld_time_cut(b, k, false)
-            ));
+            read_spill_node_days(sec, &node, &mut (*k).l2_days, excl_days)?;
+            sift_rs_f2a_sbld_time_cut(b, k, false)?;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn spill_l2_months(
     v: &SiftBuildViewC,
@@ -171,18 +162,15 @@ unsafe fn drop_l2(
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let track = sbld_track_pcontrib(v, sp);
         let spill = sbld_l1_meas_only(sp) || track;
         if track && (*k).open_part_id != 0 {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_sbld_pcontrib_flush_key(b, k)
-            ));
+            sift_rs_f2a_sbld_pcontrib_flush_key(b, k)?;
         }
         let spill_bytes = if spill {
             let mut n = 0usize;
-            crate::try_status!(crate::status_of(err, spill_l2_months(v, &mut *k, &mut n)));
+            spill_l2_months(v, &mut *k, &mut n)?;
             n
         } else {
             (*k).est_l2m
@@ -196,14 +184,14 @@ unsafe fn drop_l2(
             sift_smonth_free(&mut (*(*k).excl).months);
             sift_sday_free(&mut (*(*k).excl).days);
         }
-        crate::status_of(err, sift_rs_f2a_sbld_account(&mut *b, k))
-    })
+        sift_rs_f2a_sbld_account(&mut *b, k)
+    }
 }
 pub unsafe fn sift_rs_f2a_sbld_drop_l2_run(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (v, sp) = {
             let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
@@ -214,7 +202,7 @@ pub unsafe fn sift_rs_f2a_sbld_drop_l2_run(
                 && (shape_needs_pcontrib(&sp.shape) || (*k).spill_file >= 0));
         if spill {
             let mut _n = 0usize;
-            crate::try_status!(crate::status_of(err, spill_l2_months(&v, &mut *k, &mut _n)));
+            spill_l2_months(&v, &mut *k, &mut _n)?;
         } else {
             (*k).l2_from_l1 = true;
         }
@@ -224,8 +212,8 @@ pub unsafe fn sift_rs_f2a_sbld_drop_l2_run(
             sift_smonth_free(&mut (*(*k).excl).months);
             sift_sday_free(&mut (*(*k).excl).days);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn take_evict_key(
     v: &SiftBuildViewC,
@@ -306,26 +294,26 @@ unsafe fn fit_l2(
     room: usize,
     dropped_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         *dropped_out = false;
         let (open_live, l2m_live) = (*v.open_live, *v.l2m_live);
         let left = room.saturating_sub(open_live);
         if !l2_can_drop(v, sp) || l2m_live <= left {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         loop {
             if *v.l2m_live <= (left * 3) / 4 {
                 break;
             }
             let mut did = false;
-            crate::try_status!(crate::status_of(err, drop_largest_l2(b, v, sp, &mut did)));
+            drop_largest_l2(b, v, sp, &mut did)?;
             if !did {
                 break;
             }
             *dropped_out = true;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 #[inline]
 const fn evict_slack(limit: usize) -> usize {
@@ -407,15 +395,15 @@ pub unsafe fn sift_rs_f2a_sbld_over_budget(b: *const crate::cube::abi::RustScope
 pub unsafe fn sift_rs_f2a_sbld_enforce_budget(
     b: *mut crate::cube::abi::RustScopeBuild,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         sift_rs_f2a_sbld_measure(b);
         if sift_rs_f2a_sbld_runs_allowed(&*b) {
-            crate::status_of(err, sift_rs_f2a_sbld_cut_if_full(b))
+            sift_rs_f2a_sbld_cut_if_full(b)
         } else {
             let mut _over = false;
-            crate::status_of(err, sift_rs_f2a_sbld_evict_if_over(b, &mut _over))
+            sift_rs_f2a_sbld_evict_if_over(b, &mut _over)
         }
-    })
+    }
 }
 unsafe fn cut_frees(b: &crate::cube::abi::RustScopeBuild, v: &SiftBuildViewC) -> bool {
     unsafe {
@@ -452,7 +440,7 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
     b: *mut crate::cube::abi::RustScopeBuild,
     over_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (v, sp) = {
             let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
@@ -468,39 +456,33 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
             let mut room = evict_room(&v);
             let mut evicted = false;
             let mut dropped = false;
-            crate::try_status!(crate::status_of(
-                err,
-                fit_l2(b, &v, &sp, room, &mut dropped)
-            ));
+            fit_l2(b, &v, &sp, room, &mut dropped)?;
             if dropped {
                 evicted = true;
                 room = evict_room(&v);
             }
             while *v.open_live > room || (!can_drop_l2 && *v.open_live + *v.l2m_live > room) {
                 let mut flushed = false;
-                crate::try_status!(crate::status_of(
-                    err,
-                    flush_largest_open(b, &v, &mut flushed)
-                ));
+                flush_largest_open(b, &v, &mut flushed)?;
                 if !flushed {
                     break;
                 }
                 evicted = true;
                 let r2 = evict_room(&v);
                 let mut d2 = false;
-                crate::try_status!(crate::status_of(err, fit_l2(b, &v, &sp, r2, &mut d2)));
+                fit_l2(b, &v, &sp, r2, &mut d2)?;
                 if sbld_cut_needed(b, &v, &sp, can_cut, cut_cap) {
                     {
                         let peak = v.stats_core.add(ST_PEAK_LIVE);
                         *peak = (*peak).max(*v.live as u64);
                         *over_out = true;
                     }
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 room = evict_room(&v);
             }
             let mut d3 = false;
-            crate::try_status!(crate::status_of(err, fit_l2(b, &v, &sp, room, &mut d3)));
+            fit_l2(b, &v, &sp, room, &mut d3)?;
             if !d3 && !evicted {
                 break;
             }
@@ -511,12 +493,9 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
                     break;
                 }
                 let mut did = false;
-                crate::try_status!(crate::status_of(err, flush_largest_open(b, &v, &mut did)));
+                flush_largest_open(b, &v, &mut did)?;
                 if !did && can_drop_l2 {
-                    crate::try_status!(crate::status_of(
-                        err,
-                        drop_largest_l2(b, &v, &sp, &mut did)
-                    ));
+                    drop_largest_l2(b, &v, &sp, &mut did)?;
                 }
                 if !did {
                     break;
@@ -531,8 +510,8 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
             *peak = (*peak).max(*v.live as u64);
             *over_out = *v.live > *v.acc_room || sbld_cut_needed(b, &v, &sp, can_cut, cut_cap);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 /* ---- Excl, gran cube folding, member folding, and L1 row materialization ---- */
 pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
@@ -563,25 +542,18 @@ pub(super) unsafe fn ensure_l1_excl(
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        if !unsafe { (*k).l1_excl.is_null() } {
-            return SiftStatus::Ok;
-        }
-        let e = unsafe { palloc_in(*v.excl_cx_ptr, size_of::<KeyExclAccC>(), true) }
-            .cast::<KeyExclAccC>();
-        crate::try_status!(unsafe {
-            crate::status_of(
-                err,
-                scube_init_group_inner(&mut (*e).all, sbld_l1_shape(sp)),
-            )
-        });
-        unsafe {
-            sift_smonth_init(&mut (*e).months);
-            sift_sday_init(&mut (*e).days);
-            (*k).l1_excl = e;
-        }
-        SiftStatus::Ok
-    })
+    if !unsafe { (*k).l1_excl.is_null() } {
+        return Ok(());
+    }
+    let e =
+        unsafe { palloc_in(*v.excl_cx_ptr, size_of::<KeyExclAccC>(), true) }.cast::<KeyExclAccC>();
+    unsafe { scube_init_group_inner(&mut (*e).all, sbld_l1_shape(sp)) }?;
+    unsafe {
+        sift_smonth_init(&mut (*e).months);
+        sift_sday_init(&mut (*e).days);
+        (*k).l1_excl = e;
+    }
+    Ok(())
 }
 pub(super) unsafe fn fold_months_leaves(
     dst: *mut SiftScopeMonthTableC,
@@ -589,7 +561,7 @@ pub(super) unsafe fn fold_months_leaves(
     src: *const SiftScopeMonthTableC,
     only_oob: bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let min_mo = sift_scope_month_of(i64::MIN);
         let sr = &*src;
         for entry in sift_pg_base::guard::opt_slice(sr.e, sr.n as usize) {
@@ -601,16 +573,10 @@ pub(super) unsafe fn fold_months_leaves(
             };
             if !only_oob || !sift_day_time_ok(ms) {
                 let mut slot = ptr::null_mut();
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_smonth_get(dst, mo, l1_sh, &mut slot)
-                ));
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_scube_merge_leaves(slot, &entry.cube)
-                ));
+                sift_rs_f2a_smonth_get(dst, mo, l1_sh, &mut slot)?;
+                sift_rs_f2a_scube_merge_leaves(slot, &entry.cube)?;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

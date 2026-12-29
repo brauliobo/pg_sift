@@ -141,9 +141,7 @@ pub(super) unsafe fn prepare_scope(
             let km = sift_f2s_key_map(heap, index, cfg.spec.cast(), true);
             *pm_out =
                 sift_f2s_build_pairs(heap, index, core::ptr::from_ref(cfg).cast(), snap, km).cast();
-            pg_rs_call(index, |eb| {
-                crate::status_of(eb, sift_pg_w6b_manifest_new_gen(index, 1, &mut new_gen))
-            });
+            crate::pg_try_rs(index, sift_pg_w6b_manifest_new_gen(index, 1, &mut new_gen));
             sift_f2s_spec_init(index, store, cfg, snap, new_gen, spec);
         }
         spec.flags |= SIFT_SMETA_L2_ONLY;
@@ -158,16 +156,12 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
 ) -> *mut CF2ScopeFuse {
     unsafe {
         let mut store = ptr::null_mut();
-        pg_rs_call(index, |eb| {
-            crate::status_of(eb, sift_pg_f2_store_open(index, &mut store))
-        });
+        crate::pg_try_rs(index, sift_pg_f2_store_open(index, &mut store));
         if sift_pg_store_is_table(store) || nranges < 2 || sift_pg_w6b_temp_file_limit() == 0 {
             return ptr::null_mut();
         }
         let mut snap = ptr::null_mut();
-        pg_rs_call(index, |eb| {
-            crate::status_of(eb, sift_pg_w6b_latest_snapshot(&mut snap))
-        });
+        crate::pg_try_rs(index, sift_pg_w6b_latest_snapshot(&mut snap));
         let max_p = max_participants.max(1);
         let nscope = sift_f2s_nscopes(store);
         let mut specs: Vec<CScopeBuildSpec> = vec![FromZeros::new_zeroed(); nscope.max(1) as usize];
@@ -230,9 +224,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
             return ptr::null_mut();
         }
         let mut h_raw = ptr::null_mut();
-        pg_rs_call(index, |eb| {
-            crate::status_of(eb, sift_pg_w6b_alloc_huge(size, true, &mut h_raw))
-        });
+        crate::pg_try_rs(index, sift_pg_w6b_alloc_huge(size, true, &mut h_raw));
         let h = h_raw.cast::<CFuseHdr>();
         (*h).nscopes = n as i32;
         (*h).nranges = nranges;
@@ -389,9 +381,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
     unsafe {
         let (fz, codecs) = (&mut *fz_ptr, &*codecs_ptr);
         let mut store = ptr::null_mut();
-        pg_rs_call(fz.index, |eb| {
-            crate::status_of(eb, sift_pg_f2_store_open(fz.index, &mut store))
-        });
+        crate::pg_try_rs(fz.index, sift_pg_f2_store_open(fz.index, &mut store));
         if codecs.non_null.is_null()
             || codecs.scope_cols.is_null()
             || codecs.ncols != (*store.cast::<CF2Store>()).ncols
@@ -469,9 +459,10 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
             } else {
                 if total != fz.size {
                     let mut nh = ptr::null_mut();
-                    pg_rs_call(fz.index, |eb| {
-                        crate::status_of(eb, sift_pg_w6b_repalloc_huge(fz.h.cast(), total, &mut nh))
-                    });
+                    crate::pg_try_rs(
+                        fz.index,
+                        sift_pg_w6b_repalloc_huge(fz.h.cast(), total, &mut nh),
+                    );
                     fz.h = nh.cast();
                     for i in 0..n as usize {
                         let fs = &mut *fuse_scope_ptr(fz.h, i as i32);
@@ -554,9 +545,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_attach(
         .cast::<CF2ScopeFuse>();
     let mut snap = ptr::null_mut();
     unsafe {
-        pg_rs_call(index, |e| {
-            crate::status_of(e, sift_pg_w6b_tx_snapshot(&mut snap))
-        });
+        crate::pg_try_rs(index, sift_pg_w6b_tx_snapshot(&mut snap));
         (*fz).heap = heap;
         (*fz).index = index;
         (*fz).h = at.cast();

@@ -311,53 +311,45 @@ unsafe fn cfg_init(
     tl: i32,
     sc: &mut CScopeCfgFull,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let st = unsafe { &*st_ptr.cast::<CF2Store>() };
-        let m = unsafe { &*(*st.schema).cols.add(ml as usize) };
-        if !unsafe { member_ok(st_ptr, m) } {
-            let kn = if sp.is_null() || unsafe { (*sp).key_name.is_null() } {
-                c"".as_ptr()
-            } else {
-                unsafe { (*sp).key_name }
-            };
-            return unsafe {
-                crate::status_of(
-                    err,
-                    sift_pg_unsupported_member_err(kn, sift_pg_store_is_table(st_ptr), rel),
-                )
-            };
-        }
-        unsafe { ptr::write_bytes(sc as *mut CScopeCfgFull, 0, 1) };
-        sc.ord = ord;
-        unsafe { sift_pg_rel_locator_copy(rel, &mut sc.summary) };
-        sc.spec = sp;
-        sc.member_leaf = i32::from(m.id);
-        sc.time_leaf = tl;
-        sc.time_unit = if tl >= 0
-            && unsafe { (*(*st.schema).cols.add(tl as usize)).r#type == SIFT_COLT_DATE }
-        {
+    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
+    let m = unsafe { &*(*st.schema).cols.add(ml as usize) };
+    if !unsafe { member_ok(st_ptr, m) } {
+        let kn = if sp.is_null() || unsafe { (*sp).key_name.is_null() } {
+            c"".as_ptr()
+        } else {
+            unsafe { (*sp).key_name }
+        };
+        return unsafe { sift_pg_unsupported_member_err(kn, sift_pg_store_is_table(st_ptr), rel) };
+    }
+    unsafe { ptr::write_bytes(sc as *mut CScopeCfgFull, 0, 1) };
+    sc.ord = ord;
+    unsafe { sift_pg_rel_locator_copy(rel, &mut sc.summary) };
+    sc.spec = sp;
+    sc.member_leaf = i32::from(m.id);
+    sc.time_leaf = tl;
+    sc.time_unit =
+        if tl >= 0 && unsafe { (*(*st.schema).cols.add(tl as usize)).r#type == SIFT_COLT_DATE } {
             USECS_PER_DAY
         } else {
             1
         };
-        sc.dset_filter_meas = -1;
-        sc.shape.minmax = true;
-        #[cfg(feature = "testing")]
+    sc.dset_filter_meas = -1;
+    sc.shape.minmax = true;
+    #[cfg(feature = "testing")]
+    {
+        sc.shape.ndsets = if crate::scope::store::cfg::maps::sift_test_scope_no_dsets
+            .load(core::sync::atomic::Ordering::Relaxed)
         {
-            sc.shape.ndsets = if crate::scope::store::cfg::maps::sift_test_scope_no_dsets
-                .load(core::sync::atomic::Ordering::Relaxed)
-            {
-                0
-            } else {
-                1
-            };
-        }
-        #[cfg(not(feature = "testing"))]
-        {
-            sc.shape.ndsets = 1;
-        }
-        SiftStatus::Ok
-    })
+            0
+        } else {
+            1
+        };
+    }
+    #[cfg(not(feature = "testing"))]
+    {
+        sc.shape.ndsets = 1;
+    }
+    Ok(())
 }
 
 unsafe fn cfg_auto(

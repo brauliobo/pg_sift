@@ -426,12 +426,9 @@ unsafe fn put_slice_swap(
     gidx: u32,
     cube: *const SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut sb = crate::f2::cube::stringinfo_new(1024);
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast(), cube),
-        );
+        let st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast(), cube);
         if !st.is_ok() {
             pfree(sb.data);
             return st;
@@ -450,8 +447,8 @@ unsafe fn put_slice_swap(
             },
             bytes: sb.data,
         });
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn swap_slice(
     dl: &mut Delta,

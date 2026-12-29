@@ -338,23 +338,18 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write_from(
         let mut parts_cache: Vec<*mut sift_pg_col::host::types::CSiftPart> =
             vec![ptr::null_mut(); src_spans.len()];
         cow_dir_batches_exec(&src_spans, &write, |tag, idxs, blen| {
-            sift_pg_base::guard::call_host(|__err| {
-                crate::status_of(
-                    __err,
-                    sift_f2b_hook_cow_flush_batch(
-                        rel,
-                        build,
-                        packed,
-                        src_dir,
-                        parts_cache.as_mut_ptr(),
-                        dir,
-                        tag,
-                        idxs.as_ptr(),
-                        idxs.len() as u32,
-                        blen,
-                    ),
-                )
-            })
+            sift_f2b_hook_cow_flush_batch(
+                rel,
+                build,
+                packed,
+                src_dir,
+                parts_cache.as_mut_ptr(),
+                dir,
+                tag,
+                idxs.as_ptr(),
+                idxs.len() as u32,
+                blen,
+            )
         })
     }
 }

@@ -428,9 +428,9 @@ pub(crate) unsafe fn star_parent_left(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if u.bs.n_active == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let nd = (if (*u.x).elem.semi {
             (*u.pipe).ndims
@@ -449,13 +449,20 @@ pub(crate) unsafe fn star_parent_left(
                 continue;
             }
             (*u.stats).dim_probes += u64::from(u.bs.n_active);
-            let dst = sift_pg_base::try_status!(value, ensure_parent_match(u, d, err));
+            let mut dst = ptr::null_mut();
+            crate::call_host_ptr(|err| match ensure_parent_match(u, d, err) {
+                Ok(v) => {
+                    dst = v;
+                    SiftStatus::Ok
+                }
+                Err(st) => st,
+            })?;
             let dim_p = (*u.pipe).dim[d];
             sift_rs_star_probe(&*dim_p, &pr, dst);
             u.parent_match_mask |= 1u32 << d;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn restrict_quals(
     u: &mut CUnRun,

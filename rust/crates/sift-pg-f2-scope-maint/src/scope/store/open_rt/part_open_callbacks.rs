@@ -41,18 +41,11 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::pg_rs_call;
-pub(crate) unsafe fn sift_f2b_open_object_pairs(
-    o_ptr: *mut F2bScopeOpen,
-    _e: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_f2b_open_object_pairs(o_ptr: *mut F2bScopeOpen) {
     let o = unsafe { &mut *o_ptr };
     unsafe { (*o.p).pm = sift_f2s_object_pairs(o.p) };
-    SiftStatus::Ok
 }
-pub(crate) unsafe fn sift_f2b_open_probe_pairs(
-    o_ptr: *mut F2bScopeOpen,
-    _e: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_f2b_open_probe_pairs(o_ptr: *mut F2bScopeOpen) {
     let o = unsafe { &mut *o_ptr };
     let mut pm = unsafe {
         sift_f2s_probe_pairs(o.heap, o.owner.cast(), o.cfg, o.snap, o.km, o.keys, o.nkeys)
@@ -61,14 +54,12 @@ pub(crate) unsafe fn sift_f2b_open_probe_pairs(
         pm = unsafe { sift_f2s_load_pairs(o.heap, o.owner.cast(), o.cfg, o.snap, o.km, false) };
     }
     unsafe { (*o.p).pm = pm.cast() };
-    SiftStatus::Ok
 }
 pub(crate) unsafe fn sift_f2b_open_key_unmoved(
     o_ptr: &mut F2bScopeOpen,
     key: u32,
     unmoved: &mut bool,
-    _e: *mut SiftErrBuf,
-) -> SiftStatus {
+) {
     let o = &mut *o_ptr;
     let e = unsafe { sift_f2s_entity(o.p) };
     let kv = unsafe { *o.keys.add(key as usize) };
@@ -89,7 +80,6 @@ pub(crate) unsafe fn sift_f2b_open_key_unmoved(
         *unmoved = ed.exact && ed.nadded == 0 && ed.nremoved == 0;
         sift_scope_edit_free(&mut ed);
     }
-    SiftStatus::Ok
 }
 pub(crate) unsafe fn sift_f2b_open_drop_edits(o_ptr: *mut F2bScopeOpen) {
     let o = unsafe { &mut *o_ptr };
@@ -98,10 +88,7 @@ pub(crate) unsafe fn sift_f2b_open_drop_edits(o_ptr: *mut F2bScopeOpen) {
         (*o.p).nchanged = 0;
     }
 }
-pub(crate) unsafe fn sift_f2b_open_dirty_keys(
-    o_ptr: *mut F2bScopeOpen,
-    _e: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_f2b_open_dirty_keys(o_ptr: *mut F2bScopeOpen) {
     let o = unsafe { &mut *o_ptr };
     unsafe {
         (*o.p).nkey_edits = sift_scope_dirty_fast(
@@ -112,21 +99,12 @@ pub(crate) unsafe fn sift_f2b_open_dirty_keys(
             &mut (*o.p).key_edits,
         );
     }
-    SiftStatus::Ok
 }
-pub(crate) unsafe fn sift_f2b_open_overlay(
-    o_ptr: *mut F2bScopeOpen,
-    decodes: *mut bool,
-    _e: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_f2b_open_overlay(o_ptr: *mut F2bScopeOpen, decodes: *mut bool) {
     let o = unsafe { &mut *o_ptr };
     unsafe { *decodes = sift_f2s_overlay_open(o.p, o.plan, &(*o.sc).meta) };
-    SiftStatus::Ok
 }
-pub(crate) unsafe fn sift_f2b_open_finish(
-    o_ptr: *mut F2bScopeOpen,
-    _e: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_f2b_open_finish(o_ptr: *mut F2bScopeOpen) {
     let o = unsafe { &mut *o_ptr };
     let p = unsafe { &mut *o.p };
     let m = unsafe { &(*o.sc).meta };
@@ -181,7 +159,6 @@ pub(crate) unsafe fn sift_f2b_open_finish(
     for q in 1..(cfg.nrings.max(0) as usize).min(4) {
         sc.ring_col[q] = i32::from(unsafe { (*cols.add(cfg.ring_leaf[q - 1] as usize)).attno });
     }
-    SiftStatus::Ok
 }
 pub(super) unsafe fn scope_abandon(
     o: &mut F2bScopeOpen,
@@ -219,12 +196,10 @@ pub(crate) unsafe fn sift_f2s_scope_open(
     unsafe {
         let storage = &*storage_ptr;
         let mut store_raw = ptr::null_mut();
-        pg_rs_call(storage.base.cast(), |eb| {
-            crate::status_of(
-                eb,
-                sift_pg_f2_store_open(storage.base.cast(), &mut store_raw),
-            )
-        });
+        crate::pg_try_rs(
+            storage.base.cast(),
+            sift_pg_f2_store_open(storage.base.cast(), &mut store_raw),
+        );
         let mut req = COpenRequest {
             measures,
             dim_mask,
@@ -315,12 +290,10 @@ pub(crate) unsafe fn sift_f2s_scope_open(
                 return scope_abandon(&mut o, res.why);
             }
             if res.state != 2 {
-                pg_rs_call(o.rel, |eb| {
-                    crate::status_of(
-                        eb,
-                        sift_pg_w5b_open_stale_err(o.rel, o.ord, res.state, res.missing),
-                    )
-                });
+                crate::pg_try_rs(
+                    o.rel,
+                    sift_pg_w5b_open_stale_err(o.rel, o.ord, res.state, res.missing),
+                );
             }
             let _ = scope_abandon(&mut o, ptr::null());
             req.retried = true;
@@ -512,32 +485,30 @@ pub(crate) unsafe fn sift_f2b_np_add(
     part_id: u64,
     dead_idx: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|_err| {
-        let meta = meta_ptr;
-        let mut pe = SiftScopePartMapEntryC::default();
-        let e = unsafe { sift_scope_part_at(meta, entry, &mut pe) };
-        let pd = if !rdesc.is_null() {
-            rdesc.cast()
-        } else {
-            unsafe {
-                (*(*plan_ptr).partlists.add(at as usize))
-                    .parts
-                    .add(index as usize)
-            }
-        };
+    let meta = meta_ptr;
+    let mut pe = SiftScopePartMapEntryC::default();
+    let e = unsafe { sift_scope_part_at(meta, entry, &mut pe) };
+    let pd = if !rdesc.is_null() {
+        rdesc.cast()
+    } else {
         unsafe {
-            let sl = sift_f2s_parts_add(
-                p_ptr.cast(),
-                pd,
-                part_id,
-                (*e).base_granule_idx,
-                (*e).ngranules,
-            );
-            (*sl).bridge_dead = dead_idx;
-            (*sl).phys_first = sift_v3_part_phys_first_at(meta, entry);
+            (*(*plan_ptr).partlists.add(at as usize))
+                .parts
+                .add(index as usize)
         }
-        SiftStatus::Ok
-    })
+    };
+    unsafe {
+        let sl = sift_f2s_parts_add(
+            p_ptr.cast(),
+            pd,
+            part_id,
+            (*e).base_granule_idx,
+            (*e).ngranules,
+        );
+        (*sl).bridge_dead = dead_idx;
+        (*sl).phys_first = sift_v3_part_phys_first_at(meta, entry);
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_f2b_np_finish(
     p_ptr: *mut CScopeParts,
@@ -548,24 +519,22 @@ pub(crate) unsafe fn sift_f2b_np_finish(
     mask_want: *mut u64,
     dead: &mut CBridgeDeletes,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let p = unsafe { &mut *p_ptr };
-        if p.n > 1 {
-            let sl = unsafe { slice::from_raw_parts_mut(p.s, p.n as usize) };
-            sift_host::sort::sort_by_key(&mut sl[..], |s| s.base);
+    let p = unsafe { &mut *p_ptr };
+    if p.n > 1 {
+        let sl = unsafe { slice::from_raw_parts_mut(p.s, p.n as usize) };
+        sift_host::sort::sort_by_key(&mut sl[..], |s| s.base);
+    }
+    unsafe {
+        sift_pg_base::guard::free_opt(mask_want);
+        if missing != 0 && pinned {
+            sift_pg_w5b_bridge_unpin(p_ptr)?;
         }
-        unsafe {
-            sift_pg_base::guard::free_opt(mask_want);
-            if missing != 0 && pinned {
-                crate::try_status!(crate::status_of(err, sift_pg_w5b_bridge_unpin(p_ptr)));
-            }
-            *parts_field::<bool>(p_ptr, OFF_PARTS_SKIPPED_MISSING) = skipped;
-            p.bridged = bridged;
-            p.bridge_rows = dead.n;
-            if !dead.tids.is_null() {
-                sift_host_free(dead.tids);
-            }
+        *parts_field::<bool>(p_ptr, OFF_PARTS_SKIPPED_MISSING) = skipped;
+        p.bridged = bridged;
+        p.bridge_rows = dead.n;
+        if !dead.tids.is_null() {
+            sift_host_free(dead.tids);
         }
-        SiftStatus::Ok
-    })
+    }
+    Ok(())
 }

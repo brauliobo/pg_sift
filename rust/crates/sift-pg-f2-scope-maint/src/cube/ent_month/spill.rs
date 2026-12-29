@@ -23,26 +23,23 @@ unsafe fn em_fill_slots(
     a: &mut SiftEntityMonthAccC,
     w: &mut EmRunWriter,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         a.last_valid = false;
         sort_slots_by_key(a);
         let mut leaf = [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed());
             SIFT_SCOPE_MEAS_CAP as usize];
         for i in 0..a.n {
             if (i & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
-                crate::try_status!(sift_host_check_interrupts(err));
+                sift_pg_base::pg::check_interrupts()?;
             }
             let slot = em_slot_at(a, i);
             let mut cube = SiftScopeCubeAccC::default();
-            crate::try_status!(crate::status_of(
-                err,
-                em_slot_to_cube(
-                    a,
-                    slot,
-                    &raw mut cube,
-                    leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>()
-                )
-            ));
+            em_slot_to_cube(
+                a,
+                slot,
+                &raw mut cube,
+                leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>(),
+            )?;
             let mut dm: SiftEmDayMasksC = FromZeros::new_zeroed();
             let (key, dm_ref) = {
                 let hdr = &*slot.cast::<EmSlotHdrC>();
@@ -54,10 +51,10 @@ unsafe fn em_fill_slots(
                 );
                 (hdr.k, &dm)
             };
-            crate::try_status!(w.put(&key, &cube, dm_ref, err));
+            crate::call_host_ptr(|err| w.put(&key, &cube, dm_ref, err))?;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 struct EmCursor {
     acc: *mut SiftEntityMonthAccC,
@@ -449,37 +446,31 @@ pub(super) unsafe fn em_write_run(
 pub unsafe fn sift_rs_f2a_em_spill(
     a: *mut SiftEntityMonthAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let ar = {
             sift_f2a_phase_visit_em(1);
             &mut *a
         };
         if ar.n == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         em_hll_union(ar);
         let tfl = sift_f2a_temp_file_limit();
         let mut aborted = false;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_em_aborted(a, &mut aborted)
-        ));
+        sift_rs_f2a_em_aborted(a, &mut aborted)?;
         let sparse_hit = tfl == 0 || aborted || em_too_sparse(ar) || sift_em_part_local_sparse(&*a);
         if sparse_hit {
             let mut collapsed = false;
             if tfl != 0 && !aborted {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_em_collapse_parts(a, &mut collapsed)
-                ));
+                sift_rs_f2a_em_collapse_parts(a, &mut collapsed)?;
             }
             if collapsed {
                 if em_mem_used(ar) <= ar.budget {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
             } else {
                 sift_em_drop(a);
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         let old = sift_f2a_mcxt_switch(ar.mcxt);
@@ -490,13 +481,13 @@ pub unsafe fn sift_rs_f2a_em_spill(
         } else {
             ar.nruns
         };
-        let mut status = crate::status_of(err, em_write_run(a, first));
+        let mut status = em_write_run(a, first);
         if status.is_ok() {
             em_release_dims(ar, false);
             ar.n = 0;
             ar.last_valid = false;
             while (count % (fan * fan)) == 0 {
-                status = crate::status_of(err, em_write_run(a, ar.nruns - ar.fan_in));
+                status = em_write_run(a, ar.nruns - ar.fan_in);
                 if !status.is_ok() {
                     break;
                 }
@@ -508,5 +499,5 @@ pub unsafe fn sift_rs_f2a_em_spill(
         }
         sift_f2a_mcxt_switch(old);
         status
-    })
+    }
 }

@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
     nmissing: u32,
     out_ptr: *mut CScopeDvDeltaEntry,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut prior = SiftScopeRowsFullC::default();
         if !prefix.is_null() {
             sift_rs_f2b_dv_entry_rows(prefix, (&raw mut prior).cast());
@@ -142,17 +142,11 @@ pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
         r.need = ptr::read((&raw const need).cast::<SiftScopeNeedMaskC>());
         if nmissing > 0 {
             let mut gcx = ptr::null_mut();
-            crate::try_status!(crate::status_of(
-                err,
-                sift_pg_over_gcx_reset(p_ptr, &mut gcx)
-            ));
+            sift_pg_over_gcx_reset(p_ptr, &mut gcx)?;
             let old = sift_pg_mcxt_switch(gcx);
-            let st = crate::status_of(
-                err,
-                sift_pg_over_decode_rows(p_ptr, s_ptr, g, missing, nmissing, &mut r),
-            );
+            let st = sift_pg_over_decode_rows(p_ptr, s_ptr, g, missing, nmissing, &mut r);
             let _ = sift_pg_mcxt_switch(old);
-            sift_pg_base::try_status!(st);
+            st?;
         }
         let out = &mut *out_ptr;
         let mut j = 0usize;
@@ -180,8 +174,8 @@ pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
                     (((u64::from(g) << 16) | u64::from(rv)) << 1) | u64::from(inc);
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_slot_dirty_run(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
@@ -437,34 +431,25 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_gran(
     rows: *const u16,
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let p = &*p_ptr;
         let s_ptr = p.s.add(slot_idx as usize);
         let mut part = ptr::null_mut();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_over_slot_part(p_ptr, s_ptr, &mut part)
-        ));
+        sift_pg_over_slot_part(p_ptr, s_ptr, &mut part)?;
         let mut gcx = ptr::null_mut();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_over_gcx_reset(p_ptr, &mut gcx)
-        ));
+        sift_pg_over_gcx_reset(p_ptr, &mut gcx)?;
         let mut r = SiftScopeRowsFullC::default();
         r.want_filter = p.meta_excl_covered;
         let g_old = sift_pg_mcxt_switch(gcx);
         let (mut saved_rp, mut saved_mask) = (ptr::null_mut(), 0u8);
         sift_pg_part_swap_read_page(part, page.cast(), 0, &mut saved_rp, &mut saved_mask);
-        let st = crate::status_of(
-            err,
-            sift_pg_over_decode_rows(p_ptr, s_ptr.cast(), g, rows, n, &mut r),
-        );
+        let st = sift_pg_over_decode_rows(p_ptr, s_ptr.cast(), g, rows, n, &mut r);
         let (mut dummy_rp, mut dummy_m) = (ptr::null_mut(), 0u8);
         sift_pg_part_swap_read_page(part, saved_rp, saved_mask, &mut dummy_rp, &mut dummy_m);
         let _ = sift_pg_mcxt_switch(g_old);
-        sift_pg_base::try_status!(st);
-        crate::status_of(err, sift_pg_over_rowset_append_rows(rowset, &r, rows, n))
-    })
+        st?;
+        sift_pg_over_rowset_append_rows(rowset, &r, rows, n)
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_gone_materialize_end(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
@@ -474,14 +459,14 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_end(
     ok: bool,
     ngran: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if !page.is_null() {
             sift_host_free(page);
         }
         let p = &mut *p_ptr;
         if !rowset.is_null() && ok {
-            let st = crate::status_of(err, sift_pg_over_rowset_finish(p_ptr, rowset));
-            if st != SiftStatus::Ok {
+            let st = sift_pg_over_rowset_finish(p_ptr, rowset);
+            if st.is_err() {
                 if !old_cx.is_null() {
                     let _ = sift_pg_mcxt_switch(old_cx);
                 }
@@ -503,8 +488,8 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_end(
         sift_pg_xs_add_gone(gone_rows, u64::from(ngran));
         p.gone_loaded = p.gone_span;
         p.gone_read = true;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
     p: &CScopeParts,

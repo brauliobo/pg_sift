@@ -615,11 +615,7 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
         return ptr::null_mut();
     }
     let mut store_raw = ptr::null_mut();
-    unsafe {
-        pg_rs_call(rel, |eb| {
-            crate::status_of(eb, sift_pg_f2_store_open(rel, &mut store_raw))
-        })
-    };
+    unsafe { crate::pg_try_rs(rel, sift_pg_f2_store_open(rel, &mut store_raw)) };
     let nscopes = unsafe { sift_f2s_nscopes(store_raw) };
     let st = CSiftScopeStorage::new(rel.cast(), rel.cast());
     for i in 0..npreds.max(0) as usize {

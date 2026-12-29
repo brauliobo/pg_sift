@@ -24,9 +24,9 @@ pub(crate) unsafe fn dict_begin_batch(
     b: &CSiftF2ExtBatch,
     _ev: &mut [CSiftVec; UN_XELEM_COLS],
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if u.dict_map.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let dm = &mut *u.dict_map.cast::<UnDictMapState>();
         let stream = b.elem.cast::<CSiftF2ElemStream>().as_ref();
@@ -34,22 +34,19 @@ pub(crate) unsafe fn dict_begin_batch(
             stream.filter(|es| es.child_type[0] == SVEC_DICT32 && !es.child_dict[0].is_null())
         else {
             dm.batch_active = false;
-            return SiftStatus::Ok;
+            return Ok(());
         };
         dm.batch_active = true;
         dm.dict = es.child_dict[0];
         dm.codes = es.child_data[0].cast();
         dm.valid0 = es.child_valid[0];
         let mut ok = false;
-        crate::try_status!(crate::status_of(
-            err,
-            use_dict_inner(u, dm, dm.dict, &mut ok)
-        ));
+        use_dict_inner(u, dm, dm.dict, &mut ok)?;
         if !ok {
             dm.batch_active = false;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn dict_elem_keep(
     u: &mut CUnRun,

@@ -519,181 +519,156 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
     end: u32,
     mem: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let scan = unsafe { &mut *scan_ptr };
-        Phase::Scan.visit();
-        crate::try_status!(unsafe {
-            crate::status_of(err, sift_f2b_hook_cursor_begin_pass_run(scan_ptr))
-        });
-        let mut i = 0u32;
-        if first != 0 {
-            crate::try_status!(unsafe {
-                crate::status_of(err, sift_f2b_hook_cursor_find_run(scan_ptr, first, &mut i))
-            });
+    let scan = unsafe { &mut *scan_ptr };
+    Phase::Scan.visit();
+    unsafe { sift_f2b_hook_cursor_begin_pass_run(scan_ptr) }?;
+    let mut i = 0u32;
+    if first != 0 {
+        unsafe { sift_f2b_hook_cursor_find_run(scan_ptr, first, &mut i) }?;
+    }
+    let mut sp = ptr::null_mut();
+    unsafe {
+        sift_pg_scan_sibling_preagg_open(
+            scan.heap, scan.rel, scan.store, scan.cfg, excl_leaf, &mut sp,
+        )
+    }?;
+    #[cfg(feature = "testing")]
+    {
+        scan.granule_visits = 0;
+        unsafe { sift_pg_scan_pair_fold(scan.pm, true) };
+    }
+    let mut status: Result<(), sift_host::SiftError> = Ok(());
+    let mut g = first;
+    while g < end && status.is_ok() {
+        let mut p_ptr = ptr::null_mut();
+        status = unsafe { sift_f2b_hook_cursor_part_run(scan_ptr, i, &mut p_ptr) };
+        if status.is_err() {
+            break;
         }
-        let mut sp = ptr::null_mut();
-        crate::try_status!(unsafe {
-            crate::status_of(
-                err,
-                sift_pg_scan_sibling_preagg_open(
-                    scan.heap, scan.rel, scan.store, scan.cfg, excl_leaf, &mut sp,
-                ),
-            )
-        });
+        let p = unsafe { &mut *p_ptr };
+        let s = unsafe { &mut *p.s };
+        let mut src = CScopeGranSource { raw: [0; 8] };
+        status = unsafe { sift_pg_scan_source(p_ptr, &mut src) };
+        if status.is_err() {
+            break;
+        }
+        let lim = end.min(s.base + s.ng);
+        s.end = lim - s.base;
         #[cfg(feature = "testing")]
-        {
-            scan.granule_visits = 0;
-            unsafe { sift_pg_scan_pair_fold(scan.pm, true) };
+        super::pg_leaf::span(&format!(
+            "claim {} {} {} {}",
+            unsafe { sift_pg_base::pg::externs::MyProcPid },
+            s.part_gen,
+            g - s.base,
+            s.end
+        ));
+        p.batch_mem = mem.cast();
+        p.build = b;
+        p.sibling_preagg = sp;
+        p.dim_plan = dims;
+        p.excl_leaf = excl_leaf;
+        let mut did_preagg = false;
+        if !sp.is_null() && lim > g && !sift_pg_maint_step_lock_waiter() {
+            status = unsafe { sift_pg_scan_build_try_preagg(b, &src, g, lim - g, &mut did_preagg) };
+            if status.is_err() {
+                break;
+            }
         }
-        let mut status = SiftStatus::Ok;
-        let mut g = first;
-        while g < end && status == SiftStatus::Ok {
-            let mut p_ptr = ptr::null_mut();
-            status = unsafe {
-                crate::status_of(err, sift_f2b_hook_cursor_part_run(scan_ptr, i, &mut p_ptr))
-            };
-            if status != SiftStatus::Ok {
-                break;
-            }
-            let p = unsafe { &mut *p_ptr };
-            let s = unsafe { &mut *p.s };
-            let mut src = CScopeGranSource { raw: [0; 8] };
-            status = unsafe { crate::status_of(err, sift_pg_scan_source(p_ptr, &mut src)) };
-            if status != SiftStatus::Ok {
-                break;
-            }
-            let lim = end.min(s.base + s.ng);
-            s.end = lim - s.base;
-            #[cfg(feature = "testing")]
-            super::pg_leaf::span(&format!(
-                "claim {} {} {} {}",
-                unsafe { sift_pg_base::pg::externs::MyProcPid },
-                s.part_gen,
-                g - s.base,
-                s.end
-            ));
-            p.batch_mem = mem.cast();
-            p.build = b;
-            p.sibling_preagg = sp;
-            p.dim_plan = dims;
-            p.excl_leaf = excl_leaf;
-            let mut did_preagg = false;
-            if !sp.is_null() && lim > g && !sift_pg_maint_step_lock_waiter() {
-                status = unsafe {
-                    crate::status_of(
-                        err,
-                        sift_pg_scan_build_try_preagg(b, &src, g, lim - g, &mut did_preagg),
-                    )
-                };
-                if status != SiftStatus::Ok {
-                    break;
-                }
-            }
-            if did_preagg {
-                for gi in (g - s.base)..(lim - s.base) {
-                    #[cfg(feature = "testing")]
-                    {
-                        scan.granule_visits += 1;
-                    }
-                    if unsafe { sift_pg_scan_build_reports(b, s.base + gi) } {
-                        status = unsafe {
-                            crate::status_of(
-                                err,
-                                sift_pg_scan_granule_done(
-                                    p_ptr,
-                                    (s as *mut CScopeSlot as *mut u8).cast(),
-                                    gi,
-                                ),
-                            )
-                        };
-                        if status != SiftStatus::Ok {
-                            break;
-                        }
-                    }
-                }
-                if status != SiftStatus::Ok {
-                    break;
-                }
-                unsafe { sift_pg_mem_used(mem) };
-                #[cfg(feature = "testing")]
-                if g == first && unsafe { (*p.sc).report_progress } {
-                    status = unsafe { crate::status_of(err, gate_scope_lookup()) };
-                    if status != SiftStatus::Ok {
-                        break;
-                    }
-                }
-                g = lim;
-                i += 1;
-                continue;
-            }
-            while g < lim {
-                status = unsafe { sift_host_check_interrupts(err) };
-                if status != SiftStatus::Ok || sift_pg_maint_step_lock_waiter() {
-                    break;
-                }
-                status =
-                    unsafe { crate::status_of(err, sift_pg_scan_build_on_granule(b, &src, g)) };
-                if status != SiftStatus::Ok {
-                    break;
-                }
+        if did_preagg {
+            for gi in (g - s.base)..(lim - s.base) {
                 #[cfg(feature = "testing")]
                 {
                     scan.granule_visits += 1;
                 }
-                if unsafe { sift_pg_scan_build_reports(b, g) } {
+                if unsafe { sift_pg_scan_build_reports(b, s.base + gi) } {
                     status = unsafe {
-                        crate::status_of(
-                            err,
-                            sift_pg_scan_granule_done(
-                                p_ptr,
-                                (s as *mut CScopeSlot as *mut u8).cast(),
-                                g - s.base,
-                            ),
+                        sift_pg_scan_granule_done(
+                            p_ptr,
+                            (s as *mut CScopeSlot as *mut u8).cast(),
+                            gi,
                         )
                     };
-                    if status != SiftStatus::Ok {
+                    if status.is_err() {
                         break;
                     }
                 }
-                unsafe { sift_pg_mem_used(mem) };
-                #[cfg(feature = "testing")]
-                if g == first && unsafe { (*p.sc).report_progress } {
-                    status = unsafe { crate::status_of(err, gate_scope_lookup()) };
-                    if status != SiftStatus::Ok {
-                        break;
-                    }
-                }
-                g += 1;
             }
-            if sift_pg_maint_step_lock_waiter() {
+            if status.is_err() {
                 break;
             }
+            unsafe { sift_pg_mem_used(mem) };
+            #[cfg(feature = "testing")]
+            if g == first && unsafe { (*p.sc).report_progress } {
+                status = unsafe { gate_scope_lookup() };
+                if status.is_err() {
+                    break;
+                }
+            }
+            g = lim;
             i += 1;
+            continue;
         }
-        unsafe { sift_pg_scan_sibling_preagg_close(sp.cast()) };
-        if status != SiftStatus::Ok {
-            return status;
+        while g < lim {
+            status = sift_pg_base::pg::check_interrupts();
+            if status.is_err() || sift_pg_maint_step_lock_waiter() {
+                break;
+            }
+            status = unsafe { sift_pg_scan_build_on_granule(b, &src, g) };
+            if status.is_err() {
+                break;
+            }
+            #[cfg(feature = "testing")]
+            {
+                scan.granule_visits += 1;
+            }
+            if unsafe { sift_pg_scan_build_reports(b, g) } {
+                status = unsafe {
+                    sift_pg_scan_granule_done(
+                        p_ptr,
+                        (s as *mut CScopeSlot as *mut u8).cast(),
+                        g - s.base,
+                    )
+                };
+                if status.is_err() {
+                    break;
+                }
+            }
+            unsafe { sift_pg_mem_used(mem) };
+            #[cfg(feature = "testing")]
+            if g == first && unsafe { (*p.sc).report_progress } {
+                status = unsafe { gate_scope_lookup() };
+                if status.is_err() {
+                    break;
+                }
+            }
+            g += 1;
         }
-        #[cfg(feature = "testing")]
-        unsafe {
-            sift_pg_scan_pair_fold(scan.pm, false);
+        if sift_pg_maint_step_lock_waiter() {
+            break;
         }
-        crate::try_status!(unsafe {
-            crate::status_of(err, sift_f2b_hook_cursor_close_run(scan_ptr))
-        });
-        #[cfg(feature = "testing")]
-        if unsafe { (*scan.cfg.cast::<super::structs::CScopeCfg>()).report_progress } {
-            let pid = unsafe { sift_pg_base::pg::externs::MyProcPid };
-            debug1_str(&format!(
-                "scope summary fold pid={pid} first={first} end={end} spans={} windows={} max={} peak={} dir={} zones={}",
-                scan.opened,
-                scan.windows,
-                scan.max_window,
-                scan.peak,
-                scan.directory_bytes,
-                scan.zone_bytes
-            ));
-        }
-        SiftStatus::Ok
-    })
+        i += 1;
+    }
+    unsafe { sift_pg_scan_sibling_preagg_close(sp.cast()) };
+    if status.is_err() {
+        return status;
+    }
+    #[cfg(feature = "testing")]
+    unsafe {
+        sift_pg_scan_pair_fold(scan.pm, false);
+    }
+    unsafe { sift_f2b_hook_cursor_close_run(scan_ptr) }?;
+    #[cfg(feature = "testing")]
+    if unsafe { (*scan.cfg.cast::<super::structs::CScopeCfg>()).report_progress } {
+        let pid = unsafe { sift_pg_base::pg::externs::MyProcPid };
+        debug1_str(&format!(
+            "scope summary fold pid={pid} first={first} end={end} spans={} windows={} max={} peak={} dir={} zones={}",
+            scan.opened,
+            scan.windows,
+            scan.max_window,
+            scan.peak,
+            scan.directory_bytes,
+            scan.zone_bytes
+        ));
+    }
+    Ok(())
 }

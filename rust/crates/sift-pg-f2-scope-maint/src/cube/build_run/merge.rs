@@ -204,7 +204,7 @@ unsafe fn cursors_open(
     n: u32,
     out: &mut RawCursors,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let pool = raw_pool_at(v, *v.raw_at);
         let sec = sift_scpool_section(pool);
         let nu = n as usize;
@@ -218,10 +218,10 @@ unsafe fn cursors_open(
         for i in 0..nu {
             out.off[i] = run_start(v, first + (i as u32));
             out.end[i] = *(*v.run_end_ptr).add((first as usize) + i);
-            crate::try_status!(cursor_head(out, i, err));
+            crate::call_host_ptr(|err| cursor_head(out, i, err))?;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 fn cursors_min(c: &RawCursors) -> Option<usize> {
     let mut at = None;
@@ -240,20 +240,14 @@ unsafe fn cursor_take(
     owned: &mut *mut c_char,
     ptr_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let hsz = size_of::<RawHead>() as u64;
-        let len = u64::from(c.head[i].len);
-        let st = unsafe {
-            crate::status_of(
-                err,
-                sift_f2a_bytes_view(ptr::from_ref(&c.sec), c.off[i] + hsz, len, owned, ptr_out),
-            )
-        };
-        if st.is_ok() {
-            c.off[i] += hsz + len;
-        }
-        st
-    })
+    let hsz = size_of::<RawHead>() as u64;
+    let len = u64::from(c.head[i].len);
+    let st =
+        unsafe { sift_f2a_bytes_view(ptr::from_ref(&c.sec), c.off[i] + hsz, len, owned, ptr_out) };
+    if st.is_ok() {
+        c.off[i] += hsz + len;
+    }
+    st
 }
 unsafe fn fold_raw_for_merge(
     b: *mut crate::cube::abi::RustScopeBuild,

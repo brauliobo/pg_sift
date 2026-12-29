@@ -58,9 +58,7 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
         let p = &*p_ptr;
         let (a, sref) = (&*p.added.cast::<CScopeRowSetFull>(), sref_ptr);
         let mut rb = ptr::null_mut();
-        pg_rs_call(p.rel, |eb| {
-            crate::status_of(eb, sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb))
-        });
+        crate::pg_try_rs(p.rel, sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb));
         let cnt = count.max(0) as usize;
         let cell_stride = (nleaves as usize) * 32;
         if sref.is_href {
@@ -204,14 +202,12 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     let mut mask = SiftScopeReadMaskC::default();
     if !p.meta.is_null() {
         unsafe {
-            pg_rs_call(p.rel, |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w5a_read_mask(
-                        p_ptr, p.meta, &scope_key, 1, p.changed, p.nchanged, &span, &mut mask,
-                    ),
-                )
-            });
+            crate::pg_try_rs(
+                p.rel,
+                sift_pg_w5a_read_mask(
+                    p_ptr, p.meta, &scope_key, 1, p.changed, p.nchanged, &span, &mut mask,
+                ),
+            );
         }
     }
     let free_mask = |m: &SiftScopeReadMaskC| {
@@ -271,12 +267,10 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
         let mut meta_excl = false;
         unsafe {
-            pg_rs_call(p.rel, |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_over_dv_meta_excludes(p_ptr, s_ptr, &span, &mut meta_excl),
-                )
-            })
+            crate::pg_try_rs(
+                p.rel,
+                sift_pg_over_dv_meta_excludes(p_ptr, s_ptr, &span, &mut meta_excl),
+            )
         };
         if s.part_gen == 0
             || !unsafe { sift_rmask_want_span(&mask, s.base, s.ng) }
@@ -362,12 +356,10 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                 });
                 let part = slot_part_open(p_ptr, s_ptr);
                 let (mut saved_rp, mut saved_mask) = (ptr::null_mut(), 0u8);
-                pg_rs_call(p.rel, |eb| {
-                    crate::status_of(
-                        eb,
-                        sift_pg_w5a_part_set_read_page(part, true, &mut saved_rp, &mut saved_mask),
-                    )
-                });
+                crate::pg_try_rs(
+                    p.rel,
+                    sift_pg_w5a_part_set_read_page(part, true, &mut saved_rp, &mut saved_mask),
+                );
                 sift_f2s_decode_dv_granules(
                     p_ptr,
                     s_ptr.cast(),
@@ -377,12 +369,10 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                     total,
                     (&raw mut built).cast(),
                 );
-                pg_rs_call(p.rel, |eb| {
-                    crate::status_of(
-                        eb,
-                        sift_pg_w5a_part_set_read_page(part, false, &mut saved_rp, &mut saved_mask),
-                    )
-                });
+                crate::pg_try_rs(
+                    p.rel,
+                    sift_pg_w5a_part_set_read_page(part, false, &mut saved_rp, &mut saved_mask),
+                );
             }
         }
         let _ = unsafe { sift_pg_mcxt_switch(old_cx) };

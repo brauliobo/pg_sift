@@ -22,9 +22,7 @@ unsafe fn write_sec_footer(
     pool: u64,
 ) -> Result<(), sift_host::SiftError> {
     let f: [u32; 2] = [cnt, flags];
-    crate::call_host_ptr(|err| unsafe {
-        crate::status_of(err, crate::f2::cube::write_pod_st(out, &f))
-    })?;
+    unsafe { crate::f2::cube::write_pod_st(out, &f) }?;
     unsafe { crate::f2::cube::write_pod_st(out, &pool) }
 }
 unsafe fn stream_pool_and_pad(
@@ -32,9 +30,7 @@ unsafe fn stream_pool_and_pad(
     p: *mut SiftScopePoolC,
     flag: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        crate::status_of(err, stream_and_close_pool(out, p, flag))
-    })?;
+    unsafe { stream_and_close_pool(out, p, flag) }?;
     unsafe { sift_f2a_scope_write_pad(out) }
 }
 unsafe fn finish_excl_section(s: &mut SiftEmitStreamState) -> Result<(), sift_host::SiftError> {
@@ -306,14 +302,14 @@ unsafe fn dump_shard_pool(
     off: &mut u64,
     len: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *off = (*out).len;
-        let res = crate::status_of(err, stream_and_close_pool(out, p, flag));
+        let res = stream_and_close_pool(out, p, flag);
         if res.is_ok() {
             *len = (*out).len - *off;
         }
         res
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
     st: *mut SiftEmitStreamState,

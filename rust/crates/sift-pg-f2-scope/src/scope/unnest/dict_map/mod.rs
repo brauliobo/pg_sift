@@ -616,63 +616,56 @@ pub(crate) unsafe fn eval_expr_on_todo(
     dst_valid: *mut u64,
     out: *mut CSiftVxOutHdr,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut off = 0u32;
-        while off < ntodo {
-            let cnt = (VEC_LEN as u32).min(ntodo - off) as usize;
-            let mut in_sv = [CSiftStrView::empty(); VEC_LEN];
-            let mut in_valid = [0u64; VEC_WORDS];
-            let mut bs: CSiftBatchSel = unsafe { core::mem::zeroed() };
-            bs.n_raw = cnt as u16;
-            bs.n_active = cnt as u16;
-            bs.all_active = true;
-            for i in 0..cnt {
-                let code = unsafe { *todo.add(off as usize + i) };
-                bs.mask[i >> 6] |= 1u64 << (i & 63);
-                if code < dict_n {
-                    in_sv[i] = unsafe { *dict_sv.add(code as usize) };
-                    in_valid[i >> 6] |= 1u64 << (i & 63);
-                }
+    let mut off = 0u32;
+    while off < ntodo {
+        let cnt = (VEC_LEN as u32).min(ntodo - off) as usize;
+        let mut in_sv = [CSiftStrView::empty(); VEC_LEN];
+        let mut in_valid = [0u64; VEC_WORDS];
+        let mut bs: CSiftBatchSel = unsafe { core::mem::zeroed() };
+        bs.n_raw = cnt as u16;
+        bs.n_active = cnt as u16;
+        bs.all_active = true;
+        for i in 0..cnt {
+            let code = unsafe { *todo.add(off as usize + i) };
+            bs.mask[i >> 6] |= 1u64 << (i & 63);
+            if code < dict_n {
+                in_sv[i] = unsafe { *dict_sv.add(code as usize) };
+                in_valid[i >> 6] |= 1u64 << (i & 63);
             }
-            let mut in_v: CSiftVec = unsafe { core::mem::zeroed() };
-            in_v.r#type = SVEC_STRVIEW;
-            in_v.data = in_sv.as_mut_ptr().cast();
-            in_v.valid = in_valid.as_mut_ptr();
-            in_v.len = cnt as u16;
-            in_v.dense = true;
-            let in_p: *const CSiftVec = &in_v;
-            crate::try_status!(unsafe {
-                crate::status_of(err, u_pg_pgexpr_derive(pg, &in_p, &bs, out.cast()))
-            });
-            let ovec = unsafe { &(*out.cast::<CSiftVxOutHdr>()).vec };
-            for i in 0..cnt {
-                let ok = ovec.all_valid
-                    || ovec.valid.is_null()
-                    || (unsafe { (*ovec.valid.add(i >> 6) >> (i & 63)) & 1 }) != 0;
-                if ok {
-                    let code = unsafe { *todo.add(off as usize + i) } as usize;
-                    crate::try_status!(unsafe {
-                        crate::status_of(
-                            err,
-                            copy_cell(
-                                dst_cx,
-                                vtype,
-                                typlen,
-                                typbyval,
-                                dst_data.cast(),
-                                code,
-                                ovec.data.cast(),
-                                i,
-                            ),
-                        )
-                    });
-                    unsafe { *dst_valid.add(code >> 6) |= 1u64 << (code & 63) };
-                }
-            }
-            off += VEC_LEN as u32;
         }
-        SiftStatus::Ok
-    })
+        let mut in_v: CSiftVec = unsafe { core::mem::zeroed() };
+        in_v.r#type = SVEC_STRVIEW;
+        in_v.data = in_sv.as_mut_ptr().cast();
+        in_v.valid = in_valid.as_mut_ptr();
+        in_v.len = cnt as u16;
+        in_v.dense = true;
+        let in_p: *const CSiftVec = &in_v;
+        unsafe { u_pg_pgexpr_derive(pg, &in_p, &bs, out.cast()) }?;
+        let ovec = unsafe { &(*out.cast::<CSiftVxOutHdr>()).vec };
+        for i in 0..cnt {
+            let ok = ovec.all_valid
+                || ovec.valid.is_null()
+                || (unsafe { (*ovec.valid.add(i >> 6) >> (i & 63)) & 1 }) != 0;
+            if ok {
+                let code = unsafe { *todo.add(off as usize + i) } as usize;
+                unsafe {
+                    copy_cell(
+                        dst_cx,
+                        vtype,
+                        typlen,
+                        typbyval,
+                        dst_data.cast(),
+                        code,
+                        ovec.data.cast(),
+                        i,
+                    )
+                }?;
+                unsafe { *dst_valid.add(code >> 6) |= 1u64 << (code & 63) };
+            }
+        }
+        off += VEC_LEN as u32;
+    }
+    Ok(())
 }
 pub(crate) unsafe fn probe_1key_todo(
     u: &mut CUnRun,
@@ -757,29 +750,26 @@ pub(crate) unsafe fn resolve_todo_all(
     dm: &mut UnDictMapState,
     ntodo: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (nd, dn) = ((*u.spec).nderive.max(0) as usize, (*dm.dict).n);
         for k in 0..nd {
             if dm.drv[k].active {
                 let dr = dm.drv[k];
                 let pgout_k = u.em.pgout.byte_add(k * 584);
-                crate::try_status!(crate::status_of(
-                    err,
-                    eval_expr_on_todo(
-                        dm.gcx,
-                        dr.pg,
-                        dr.vtype,
-                        dr.typlen,
-                        dr.typbyval,
-                        dm.dict_sv,
-                        dn,
-                        dm.todo.as_ptr(),
-                        ntodo,
-                        dr.data.cast(),
-                        dr.valid,
-                        pgout_k.cast()
-                    )
-                ));
+                eval_expr_on_todo(
+                    dm.gcx,
+                    dr.pg,
+                    dr.vtype,
+                    dr.typlen,
+                    dr.typbyval,
+                    dm.dict_sv,
+                    dn,
+                    dm.todo.as_ptr(),
+                    ntodo,
+                    dr.data.cast(),
+                    dr.valid,
+                    pgout_k.cast(),
+                )?;
             }
         }
         let mut m = dm.dim_mask;
@@ -796,30 +786,27 @@ pub(crate) unsafe fn resolve_todo_all(
                     dm.dims[d].kexpr_valid,
                 );
                 let kout = dm.dims[d].dim_kout.as_mut_ptr().cast();
-                crate::try_status!(crate::status_of(
-                    err,
-                    eval_expr_on_todo(
-                        dm.gcx,
-                        pg,
-                        kt,
-                        tl,
-                        tbv,
-                        dm.dict_sv,
-                        dn,
-                        dm.todo.as_ptr(),
-                        ntodo,
-                        kd,
-                        kv,
-                        kout
-                    )
-                ));
+                eval_expr_on_todo(
+                    dm.gcx,
+                    pg,
+                    kt,
+                    tl,
+                    tbv,
+                    dm.dict_sv,
+                    dn,
+                    dm.todo.as_ptr(),
+                    ntodo,
+                    kd,
+                    kv,
+                    kout,
+                )?;
             }
             if dm.dims[d].dim_1key {
                 probe_1key_todo(u, dm, d, dm.todo.as_ptr(), ntodo);
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_unnest_dict_open(u: *mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::status_of(err, dict_open_inner(&mut *u.cast::<CUnRun>())) }

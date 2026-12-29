@@ -17,32 +17,27 @@ unsafe fn sub_gran_checked(
     losses: &mut SubLosses,
     exact: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut sok = false;
-        let st = unsafe {
-            crate::status_of(
-                err,
-                sift_rs_f2a_scope_sub_gran_into(
-                    l2,
-                    &*src,
-                    &mut losses.all,
-                    &mut losses.time_all,
-                    &mut losses.mo,
-                    &mut losses.time_mo,
-                    &mut losses.day,
-                    &mut losses.time_day,
-                    &mut losses.ex,
-                    &mut losses.time_ex,
-                    true,
-                    &mut sok,
-                ),
-            )
-        };
-        if st.is_ok() && !sok {
-            *exact = false;
-        }
-        st
-    })
+    let mut sok = false;
+    let st = unsafe {
+        sift_rs_f2a_scope_sub_gran_into(
+            l2,
+            &*src,
+            &mut losses.all,
+            &mut losses.time_all,
+            &mut losses.mo,
+            &mut losses.time_mo,
+            &mut losses.day,
+            &mut losses.time_day,
+            &mut losses.ex,
+            &mut losses.time_ex,
+            true,
+            &mut sok,
+        )
+    };
+    if st.is_ok() && !sok {
+        *exact = false;
+    }
+    st
 }
 unsafe fn repair_l2_from_slices(
     old: *const SiftScopeMetaC,

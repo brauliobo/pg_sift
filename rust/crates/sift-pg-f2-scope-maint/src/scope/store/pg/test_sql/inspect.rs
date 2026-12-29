@@ -27,54 +27,39 @@ unsafe fn emit_cube_row<const N: usize>(
     nulls: &[bool; N],
 ) {
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_pg_scope_test_f2t_srf_put(
+        sql_try(rel, || {
+            f2t_srf_put(
                 rsi.cast(),
-                values.as_ptr().cast_mut().cast(),
-                nulls.as_ptr().cast_mut().cast(),
-                eb,
+                values.as_ptr().cast_mut(),
+                nulls.as_ptr().cast_mut(),
             )
-        })
-    };
+        });
+    }
 }
 pub(super) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
     unsafe {
         let base = open_column_index(fcinfo, 0);
         let soid = rel_must_exist(arg_oid(fcinfo, 1));
         let mut summary = ptr::null_mut();
-        {
-            pg_rs_call(base.cast(), |eb| {
-                crate::status_of(
-                    eb,
-                    crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
-                        soid,
-                        &mut summary,
-                    ),
-                )
-            })
-        };
-        let rsi = {
-            sql_output(base.cast(), |out, eb| {
-                sift_pg_scope_test_f2t_srf_begin(fcinfo.cast(), out, eb)
-            })
-        };
-        {
-            pg_rs_call(base.cast(), |eb| {
-                sift_pg_scope_test_inspect_expect(
-                    c"sift_scope".as_ptr().cast_mut().cast(),
-                    u64::from(sift_pg_rel_oid(summary)),
-                    eb,
-                )
-            })
-        };
-        {
-            pg_rs_call(base.cast(), |eb| {
-                crate::status_of(
-                    eb,
-                    crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(base.cast()),
-                )
-            })
-        };
+        crate::pg_try_rs(
+            base.cast(),
+            crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
+                soid,
+                &mut summary,
+            ),
+        );
+        let rsi = sql_try(base.cast(), || f2t_srf_begin(fcinfo));
+        sql_try(base.cast(), || {
+            sift_inspect_expect(
+                sift_pg_rel_oid(summary),
+                c"sift_scope".as_ptr(),
+                ptr::null(),
+            )
+        });
+        crate::pg_try_rs(
+            base.cast(),
+            crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(base.cast()),
+        );
         let stg = CScopeStorageFull {
             base: base.cast(),
             summaries: summary.cast(),
@@ -134,38 +119,24 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut HostCallInfo) -> usize {
     unsafe {
         let oid = rel_must_exist(arg_oid(fcinfo, 0));
         let mut index = ptr::null_mut();
-        {
-            pg_rs_call(ptr::null_mut(), |eb| {
-                crate::status_of(
-                    eb,
-                    crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
-                        oid, &mut index,
-                    ),
-                )
-            })
-        };
+        crate::pg_try_rs(
+            ptr::null_mut(),
+            crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(oid, &mut index),
+        );
         let mut plan = ptr::null();
-        {
-            pg_rs_call(index, |eb| {
-                crate::status_of(
-                    eb,
-                    crate::scope::store::pg::part_manifest::sift_pg_plan_cache_get(
-                        index, &mut plan,
-                    ),
-                )
-            })
-        };
+        crate::pg_try_rs(
+            index,
+            crate::scope::store::pg::part_manifest::sift_pg_plan_cache_get(index, &mut plan),
+        );
         let sref = crate::scope::store::pack_open::sift_f2_scope_ref(plan, 0);
         if sref.is_null() {
             {
-                pg_rs_call(index, |eb| {
-                    crate::status_of(
-                        eb,
-                        crate::scope::store::pg::phase_stats::sift_pg_invariant_fail(
-                            c"the stale chunk move test needs a published scope".as_ptr(),
-                        ),
-                    )
-                });
+                crate::pg_try_rs(
+                    index,
+                    crate::scope::store::pg::phase_stats::sift_pg_invariant_fail(
+                        c"the stale chunk move test needs a published scope".as_ptr(),
+                    ),
+                );
             }
         }
         let cur_cx = sift_pg_base::pg::mcxt::mcxt_current();
@@ -225,23 +196,19 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
         let doid = rel_must_exist(arg_oid(fcinfo, 1));
         let foid = rel_must_exist(arg_oid(fcinfo, 2));
         {
-            pg_rs_call(base.cast(), |eb| {
-                crate::status_of(
-                    eb,
-                    crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
-                        doid, &mut dest,
-                    ),
-                )
-            });
-            pg_rs_call(base.cast(), |eb| {
-                crate::status_of(
-                    eb,
-                    crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
-                        foid,
-                        &mut filter,
-                    ),
-                )
-            });
+            crate::pg_try_rs(
+                base.cast(),
+                crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
+                    doid, &mut dest,
+                ),
+            );
+            crate::pg_try_rs(
+                base.cast(),
+                crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
+                    foid,
+                    &mut filter,
+                ),
+            );
         }
         let mut pa_p1 = core::ptr::null_mut();
         {
@@ -277,15 +244,11 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
         let mut out: StringInfoDataC = core::mem::zeroed();
         let mut err_msg = ptr::null();
         {
-            pg_rs_call(base.cast(), |eb| {
-                crate::status_of(eb, sift_pg_stringinfo_init((&raw mut out).cast()))
-            });
-            pg_rs_call(base.cast(), |eb| {
-                crate::status_of(
-                    eb,
-                    crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(base.cast()),
-                )
-            });
+            crate::pg_try_rs(base.cast(), sift_pg_stringinfo_init((&raw mut out).cast()));
+            crate::pg_try_rs(
+                base.cast(),
+                crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(base.cast()),
+            );
         }
         let ok = sift_rs_f2b_test_storage(
             &storage,
@@ -321,11 +284,7 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
 pub(super) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
     unsafe {
         let rel = test_open_scoped_rel(fcinfo);
-        let rsi = {
-            sql_output(rel.cast(), |out, eb| {
-                sift_pg_scope_test_f2t_srf_begin(fcinfo.cast(), out, eb)
-            })
-        };
+        let rsi = sql_try(rel.cast(), || f2t_srf_begin(fcinfo));
         let ord = arg_int32(fcinfo, 1);
         let sc = scope_open_rt::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0);
         let month = if arg_is_null(fcinfo, 2) {
@@ -467,9 +426,7 @@ pub(super) unsafe fn test_scope_info(fcinfo: *mut HostCallInfo) -> usize {
         }
         let mut buf: StringInfoDataC = core::mem::zeroed();
         {
-            pg_rs_call(rel.cast(), |eb| {
-                crate::status_of(eb, sift_pg_stringinfo_init((&raw mut buf).cast()))
-            });
+            crate::pg_try_rs(rel.cast(), sift_pg_stringinfo_init((&raw mut buf).cast()));
             sift_rs_f2b_test_info_fmt(sc, &mut buf);
             let t = text_with_length(buf.data.cast(), i64::from(buf.len));
             scope_open_rt::sift_f2_scope_close(sc);

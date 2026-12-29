@@ -187,14 +187,11 @@ pub unsafe fn sift_rs_scope_read_merged(
     inexact: &mut bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut ak_ptr = ptr::null_mut();
         let mut na: u32 = 0;
         if keys.is_null() {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2b_added_keys(sc, &mut ak_ptr, &mut na)
-            ));
+            sift_rs_f2b_added_keys(sc, &mut ak_ptr, &mut na)?;
         }
         let ak = if na > 0 && !ak_ptr.is_null() {
             slice::from_raw_parts(ak_ptr, na as usize)
@@ -218,36 +215,30 @@ pub unsafe fn sift_rs_scope_read_merged(
             let mut r_found = false;
             if keys.is_null() {
                 if i < nkeys {
-                    crate::try_status!(crate::status_of(
-                        err,
-                        lookup_root_checked(
-                            sc,
-                            true,
-                            i64::from(i),
-                            scratch.as_mut_ptr(),
-                            &mut r_key,
-                            &mut r_found,
-                            any,
-                            &mut all,
-                            ak_ptr
-                        )
-                    ));
-                }
-            } else {
-                crate::try_status!(crate::status_of(
-                    err,
                     lookup_root_checked(
                         sc,
-                        false,
-                        key_sl[i as usize],
+                        true,
+                        i64::from(i),
                         scratch.as_mut_ptr(),
                         &mut r_key,
                         &mut r_found,
                         any,
                         &mut all,
-                        ptr::null_mut()
-                    )
-                ));
+                        ak_ptr,
+                    )?;
+                }
+            } else {
+                lookup_root_checked(
+                    sc,
+                    false,
+                    key_sl[i as usize],
+                    scratch.as_mut_ptr(),
+                    &mut r_key,
+                    &mut r_found,
+                    any,
+                    &mut all,
+                    ptr::null_mut(),
+                )?;
             }
             let (key, has_root) = if !keys.is_null() {
                 let k = key_sl[i as usize];
@@ -272,20 +263,17 @@ pub unsafe fn sift_rs_scope_read_merged(
             } else {
                 ptr::null()
             };
-            let st = crate::status_of(
-                err,
-                pg_scope_read_cube_cb(
-                    sc,
-                    root_ptr.cast(),
-                    key,
-                    q.cast(),
-                    w,
-                    &mut c,
-                    inexact,
-                    &mut got,
-                ),
+            let st = pg_scope_read_cube_cb(
+                sc,
+                root_ptr.cast(),
+                key,
+                q.cast(),
+                w,
+                &mut c,
+                inexact,
+                &mut got,
             );
-            if st != SiftStatus::Ok {
+            if st.is_err() {
                 if any {
                     crate::f2::scope::exec::run::pg::scube_free(&mut all);
                 }
@@ -304,12 +292,9 @@ pub unsafe fn sift_rs_scope_read_merged(
                 crate::f2::scope::exec::run::pg::scube_flatten_leaves(&mut c);
             }
             if any {
-                let st = crate::status_of(
-                    err,
-                    crate::f2::scope::exec::merge::pg_merge_scube_merge(&mut all, &c),
-                );
+                let st = crate::f2::scope::exec::merge::pg_merge_scube_merge(&mut all, &c);
                 crate::f2::scope::exec::run::pg::scube_free(&mut c);
-                if st != SiftStatus::Ok {
+                if st.is_err() {
                     crate::f2::scope::exec::run::pg::scube_free(&mut all);
                     if !ak_ptr.is_null() {
                         crate::f2::scope::exec::run::pg::pg_pfree(ak_ptr);
@@ -325,21 +310,18 @@ pub unsafe fn sift_rs_scope_read_merged(
             crate::f2::scope::exec::run::pg::pg_pfree(ak_ptr);
         }
         if any {
-            let st = crate::status_of(err, pg_scope_add_row_cb(add_row, add_arg, &all, 0, 0));
+            let st = pg_scope_add_row_cb(add_row, add_arg, &all, 0, 0);
             crate::f2::scope::exec::run::pg::scube_free(&mut all);
-            crate::try_status!(st);
+            st?;
         } else {
             let is_scalar = crate::f2::scope::exec::run::abi::spec_is_scalar(sp.cast());
             if is_scalar {
-                crate::try_status!(crate::status_of(
-                    err,
-                    pg_scope_add_row_cb(add_row, add_arg, scube_none(), 0, 0)
-                ));
+                pg_scope_add_row_cb(add_row, add_arg, scube_none(), 0, 0)?;
             }
         }
         *ok_out = !*inexact;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 fn lookup_root_checked(
     sc: *mut sift_abi::HostScope,
@@ -352,12 +334,9 @@ fn lookup_root_checked(
     all: &mut SiftScopeCubeAccC,
     ak_ptr: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let st = crate::status_of(
-            err,
-            pg_scope_root_at_or_find(sc, by_ord, arg, scratch, r_key, r_found),
-        );
-        if st != SiftStatus::Ok {
+    unsafe {
+        let st = pg_scope_root_at_or_find(sc, by_ord, arg, scratch, r_key, r_found);
+        if st.is_err() {
             if any {
                 crate::f2::scope::exec::run::pg::scube_free(all);
             }
@@ -366,5 +345,5 @@ fn lookup_root_checked(
             }
         }
         st
-    })
+    }
 }

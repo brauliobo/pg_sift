@@ -184,8 +184,7 @@ pub unsafe fn list_cube_run(
             st.fallback = c"list cube summary has unrefreshed overlay changes".as_ptr();
             return Ok(false);
         }
-        let Some(raw) =
-            crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_read_raw(sc)
+        let Some(raw) = crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_read_raw(sc)
         else {
             st.inexact = true;
             st.fallback = c"list cube section is missing or incomplete".as_ptr();
@@ -205,7 +204,11 @@ pub unsafe fn list_cube_run(
         let is_day = reader.is_day_bucketed();
         let (t_lo, t_hi) = if w.ranged && !w.empty {
             if is_day {
-                let d_lo = if w.has_lo { scope_day_of(w.lo) } else { i32::MIN };
+                let d_lo = if w.has_lo {
+                    scope_day_of(w.lo)
+                } else {
+                    i32::MIN
+                };
                 let d_hi = if !w.hi_max {
                     scope_day_of(w.hi - 1)
                 } else {
@@ -224,8 +227,7 @@ pub unsafe fn list_cube_run(
                     || (!w.hi_max && scope_month_end(w.last) != w.hi)
                 {
                     st.inexact = true;
-                    st.fallback =
-                        c"list cube time window is not calendar-month aligned".as_ptr();
+                    st.fallback = c"list cube time window is not calendar-month aligned".as_ptr();
                     return Ok(false);
                 }
                 (w.first, w.last)
@@ -271,8 +273,7 @@ pub unsafe fn list_cube_run(
                     let vidx = usize::from(lf.str_idx);
                     if vidx >= 2 {
                         st.inexact = true;
-                        st.fallback =
-                            c"list cube per-fact value column contains NULLs".as_ptr();
+                        st.fallback = c"list cube per-fact value column contains NULLs".as_ptr();
                         return Ok(false);
                     }
                     if pfg.val_has_null[vidx] != 0 {

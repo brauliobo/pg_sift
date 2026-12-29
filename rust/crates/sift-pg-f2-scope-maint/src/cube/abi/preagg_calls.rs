@@ -19,7 +19,7 @@ pub(crate) use crate::f2::cube::part_contrib::fold::sift_rs_f2a_sbld_part_switch
 pub(crate) use crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id as sift_f2a_scope_node_part_id;
 pub(crate) use crate::f2::cube::row_delta::patch::sift_scope_free_taken as sift_f2a_scope_free_taken;
 use core::ffi::{c_char, c_void};
-use sift_abi::{HostMemCtx, SiftStatus};
+use sift_abi::HostMemCtx;
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_root_ordinal(
     meta: &crate::cube::abi::SiftScopeMetaC,
@@ -127,12 +127,10 @@ pub(crate) unsafe fn sift_f2a_emit_end_section(
     nsec: &mut u32,
     start: u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|_err| {
-        unsafe {
-            crate::f2::cube::emit::sections::sift_emit_end_section(out, dir.cast(), nsec, start);
-        }
-        SiftStatus::Ok
-    })
+    unsafe {
+        crate::f2::cube::emit::sections::sift_emit_end_section(out, dir.cast(), nsec, start);
+    }
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_monthmap_buckets(
@@ -155,42 +153,37 @@ pub(crate) unsafe fn sift_f2a_scope_l2_find(
     out: *mut SiftScopeL2RootC,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut ptr_out = core::ptr::null();
-        let st = crate::status_of(
-            err,
-            crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
-                meta,
-                key,
-                out,
-                core::ptr::null_mut(),
-                &mut ptr_out,
-            ),
+        let st = crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
+            meta,
+            key,
+            out,
+            core::ptr::null_mut(),
+            &mut ptr_out,
         );
-        if st == SiftStatus::Ok {
+        if st.is_ok() {
             *found_out = !ptr_out.is_null();
             if !ptr_out.is_null() && ptr_out != out.cast_const() {
                 core::ptr::copy_nonoverlapping(ptr_out, out, 1);
             }
         }
         st
-    })
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_close(
     p: *mut crate::cube::abi::SiftScopePoolC,
     unwind: bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|_err| {
-        unsafe {
-            if unwind {
-                crate::f2::cube::pool::sort::sift_scpool_close_unwind(&mut *p);
-            } else {
-                crate::f2::cube::pool::sort::sift_scpool_close(p);
-            }
+    unsafe {
+        if unwind {
+            crate::f2::cube::pool::sort::sift_scpool_close_unwind(&mut *p);
+        } else {
+            crate::f2::cube::pool::sort::sift_scpool_close(p);
         }
-        SiftStatus::Ok
-    })
+    }
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_section(
@@ -211,19 +204,17 @@ pub(crate) unsafe fn sift_f2a_scsort_init_mpost(
     budget: *mut c_void,
     rec_size: usize,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|_err| {
-        unsafe {
-            crate::f2::cube::pool::sort::sift_scsort_init(
-                s.cast(),
-                mcxt,
-                budget.cast(),
-                rec_size as u32,
-                Some(crate::f2::cube::mpost::sift_f2a_mpost_rec_cmp),
-                true,
-            );
-        }
-        SiftStatus::Ok
-    })
+    unsafe {
+        crate::f2::cube::pool::sort::sift_scsort_init(
+            s.cast(),
+            mcxt,
+            budget.cast(),
+            rec_size as u32,
+            Some(crate::f2::cube::mpost::sift_f2a_mpost_rec_cmp),
+            true,
+        );
+    }
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_scsort_init_route(
@@ -231,19 +222,17 @@ pub(crate) unsafe fn sift_f2a_scsort_init_route(
     mcxt: *mut HostMemCtx,
     budget: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|_err| {
-        unsafe {
-            crate::f2::cube::pool::sort::sift_scsort_init(
-                s.cast(),
-                mcxt,
-                budget.cast(),
-                core::mem::size_of::<SiftEntRoutePartRecC>() as u32,
-                Some(crate::f2::cube::route::sift_ent_route_part_rec_cmp),
-                false,
-            );
-        }
-        SiftStatus::Ok
-    })
+    unsafe {
+        crate::f2::cube::pool::sort::sift_scsort_init(
+            s.cast(),
+            mcxt,
+            budget.cast(),
+            core::mem::size_of::<SiftEntRoutePartRecC>() as u32,
+            Some(crate::f2::cube::route::sift_ent_route_part_rec_cmp),
+            false,
+        );
+    }
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_scsort_init_time(
@@ -252,19 +241,17 @@ pub(crate) unsafe fn sift_f2a_scsort_init_time(
     budget: *mut c_void,
     rec_size: usize,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|_err| {
-        unsafe {
-            crate::f2::cube::pool::sort::sift_scsort_init(
-                s.cast(),
-                mcxt,
-                budget.cast(),
-                rec_size as u32,
-                Some(crate::f2::cube::build_time::sift_f2a_time_cell_cmp),
-                false,
-            );
-        }
-        SiftStatus::Ok
-    })
+    unsafe {
+        crate::f2::cube::pool::sort::sift_scsort_init(
+            s.cast(),
+            mcxt,
+            budget.cast(),
+            rec_size as u32,
+            Some(crate::f2::cube::build_time::sift_f2a_time_cell_cmp),
+            false,
+        );
+    }
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_topk_read(

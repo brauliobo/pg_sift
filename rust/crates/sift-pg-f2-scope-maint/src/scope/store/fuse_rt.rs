@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_close_run(
     srcs_ptr: *mut CFuseParSrcs,
     close_file: Option<unsafe extern "C" fn(*mut *mut HostBufFile)>,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let srcs = &mut *srcs_ptr;
         use crate::f2::consts::LZ4R_BYTES;
         for i in 0..srcs.nsrc.max(0) as usize {
@@ -214,12 +214,12 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_close_run(
                 }
             }
             if !srcs.meta_open.is_null() && *srcs.meta_open.add(i) {
-                let _ = crate::status_of(err, sift_rs_f2a_scope_meta_close(srcs.metas.add(i)));
+                let _ = sift_rs_f2a_scope_meta_close(srcs.metas.add(i));
                 *srcs.meta_open.add(i) = false;
             }
             if !srcs.reader_open.is_null() && *srcs.reader_open.add(i) {
                 let rdr_p = srcs.readers.byte_add(i * LZ4R_BYTES).cast();
-                let _ = crate::status_of(err, sift_rs_f2b_lz4r_close(rdr_p));
+                let _ = sift_rs_f2b_lz4r_close(rdr_p);
                 *srcs.reader_open.add(i) = false;
             }
             if srcs.owns_files && !srcs.files.is_null() {
@@ -229,8 +229,8 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_close_run(
             }
         }
         srcs.nsrc = 0;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn fuse_finish_cx(
     srcs: &mut CFuseParSrcs,
@@ -661,70 +661,50 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_worker_run(
     sfs: *mut PgSharedFileSet,
     dsa: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let h = &mut *shm;
         if h.nparticipants < 2 || h.nscopes <= 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut p3 = [0u64; 4];
         let p3_p = p3.as_mut_ptr().cast();
-        let mut status = crate::status_of(
-            err,
-            sift_pg_par_barrier_step(p3_p, 5, 0, h.phase3.as_mut_ptr().cast(), ptr::null_mut()),
-        );
-        if status == SiftStatus::Ok {
+        let mut status =
+            sift_pg_par_barrier_step(p3_p, 5, 0, h.phase3.as_mut_ptr().cast(), ptr::null_mut());
+        if status.is_ok() {
             let (mut ok1, mut ok2) = (false, false);
-            status = crate::status_of(
-                err,
-                sift_pg_par_barrier_step(p3_p, 6, 0, ptr::null_mut(), &mut ok1),
-            );
-            if status == SiftStatus::Ok && ok1 {
-                status = crate::status_of(
-                    err,
-                    sift_pg_par_barrier_step(p3_p, 6, 0, ptr::null_mut(), &mut ok2),
-                );
+            status = sift_pg_par_barrier_step(p3_p, 6, 0, ptr::null_mut(), &mut ok1);
+            if status.is_ok() && ok1 {
+                status = sift_pg_par_barrier_step(p3_p, 6, 0, ptr::null_mut(), &mut ok2);
             }
-            if status == SiftStatus::Ok && ok1 && ok2 {
-                status = crate::status_of(err, fuse_run_scopes(shm, sfs, dsa));
-                if status == SiftStatus::Ok {
+            if status.is_ok() && ok1 && ok2 {
+                status = fuse_run_scopes(shm, sfs, dsa);
+                if status.is_ok() {
                     let mut _ok3 = false;
-                    status = crate::status_of(
-                        err,
-                        sift_pg_par_barrier_step(p3_p, 6, 0, ptr::null_mut(), &mut _ok3),
-                    );
+                    status = sift_pg_par_barrier_step(p3_p, 6, 0, ptr::null_mut(), &mut _ok3);
                 }
             }
-            if status == SiftStatus::Ok {
-                status = crate::status_of(
-                    err,
-                    sift_pg_par_barrier_step(p3_p, 3, 0, ptr::null_mut(), ptr::null_mut()),
-                );
+            if status.is_ok() {
+                status = sift_pg_par_barrier_step(p3_p, 3, 0, ptr::null_mut(), ptr::null_mut());
             }
-            let _ = crate::status_of(
-                err,
-                sift_pg_par_barrier_step(p3_p, 4, 0, ptr::null_mut(), ptr::null_mut()),
-            );
+            let _ = sift_pg_par_barrier_step(p3_p, 4, 0, ptr::null_mut(), ptr::null_mut());
         }
         status
-    })
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_fuse_par_cleanup_run(
     shm: *mut CFuseHdr,
     dsa: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         if shm.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let h = &mut *shm;
         if h.merge_parts_dp != INVALID_DSA_POINTER {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_pg_dsa_free_ptr(dsa.cast(), h.merge_parts_dp)
-            ));
+            sift_pg_dsa_free_ptr(dsa.cast(), h.merge_parts_dp)?;
             h.merge_parts_dp = INVALID_DSA_POINTER;
             h.merge_nparts = 0;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

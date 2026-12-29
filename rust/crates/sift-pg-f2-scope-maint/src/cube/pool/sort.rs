@@ -32,47 +32,30 @@ pub unsafe fn sift_rs_f2a_scpool_append_section(
     off: u64,
     len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        if len == 0 {
-            return SiftStatus::Ok;
+    if len == 0 {
+        return Ok(());
+    }
+    let sr = unsafe { &*s };
+    if !sr.p.is_null() {
+        if off > sr.len || len > sr.len - off {
+            return Err(crate::err_of(
+                SiftStatus::ErrInvariant,
+                "scope pool: byte range outside section",
+            ));
         }
-        let sr = unsafe { &*s };
-        if !sr.p.is_null() {
-            if off > sr.len || len > sr.len - off {
-                return set_err(
-                    err,
-                    SiftStatus::ErrInvariant,
-                    "scope pool: byte range outside section",
-                );
-            }
-            return unsafe {
-                crate::status_of(
-                    err,
-                    sift_rs_f2a_scpool_append(
-                        p,
-                        (sr.p.add(off as usize).cast::<u8>()).cast::<u8>(),
-                        len,
-                    ),
-                )
-            };
-        }
-        let mut buf = [0u8; 8192];
-        let mut at = 0u64;
-        while at < len {
-            let take = (buf.len() as u64).min(len - at);
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    err,
-                    sift_f2a_bytes_read(s, off + at, take, buf.as_mut_ptr().cast()),
-                )
-            });
-            crate::try_status!(unsafe {
-                crate::status_of(err, sift_rs_f2a_scpool_append(p, buf.as_ptr().cast(), take))
-            });
-            at += take;
-        }
-        SiftStatus::Ok
-    })
+        return unsafe {
+            sift_rs_f2a_scpool_append(p, (sr.p.add(off as usize).cast::<u8>()).cast::<u8>(), len)
+        };
+    }
+    let mut buf = [0u8; 8192];
+    let mut at = 0u64;
+    while at < len {
+        let take = (buf.len() as u64).min(len - at);
+        unsafe { sift_f2a_bytes_read(s, off + at, take, buf.as_mut_ptr().cast()) }?;
+        unsafe { sift_rs_f2a_scpool_append(p, buf.as_ptr().cast(), take) }?;
+        at += take;
+    }
+    Ok(())
 }
 unsafe fn pool_read_owned(
     p: &mut SiftScopePoolC,
@@ -296,18 +279,15 @@ pub(crate) unsafe fn sift_scsort_init(
     }
 }
 unsafe fn sort_pool(s: &mut SiftScopeSortC, idx: usize) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let lim = (*s.budget).limit;
         let p = &mut s.pool[idx] as *mut SiftScopePoolC;
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_scpool_init_blk(p, s.cx, lim, BLCKSZ as u32, 2),
-        );
+        let st = sift_rs_f2a_scpool_init_blk(p, s.cx, lim, BLCKSZ as u32, 2);
         if st.is_ok() {
             sift_scpool_attach_budget(p, s.budget);
         }
         st
-    })
+    }
 }
 fn sort_batch(s: &mut SiftScopeSortC) {
     unsafe {
@@ -353,24 +333,21 @@ fn sort_batch(s: &mut SiftScopeSortC) {
     }
 }
 unsafe fn sort_flush(s: &mut SiftScopeSortC) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let len = u64::from(s.n) * u64::from(s.size);
         let was_zero = s.runs == 0;
         s.runs += 1;
         if was_zero {
-            crate::try_status!(crate::status_of(err, sort_pool(s, 0)));
+            sort_pool(s, 0)?;
         }
         let p = &mut s.pool[0] as *mut SiftScopePoolC;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_scpool_append(p, ptr::from_ref(&len).cast(), size_of::<u64>() as u64)
-        ));
-        let st = crate::status_of(err, sift_rs_f2a_scpool_append(p, s.items.cast(), len));
+        sift_rs_f2a_scpool_append(p, ptr::from_ref(&len).cast(), size_of::<u64>() as u64)?;
+        let st = sift_rs_f2a_scpool_append(p, s.items.cast(), len);
         if st.is_ok() {
             s.n = 0;
         }
         st
-    })
+    }
 }
 fn sort_grow(s: &mut SiftScopeSortC) -> bool {
     unsafe {

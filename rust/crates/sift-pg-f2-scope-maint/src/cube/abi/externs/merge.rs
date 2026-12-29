@@ -162,9 +162,7 @@ pub unsafe fn sift_f2a_opt_writers_emit_v2(
     dir: *mut SiftScopeSecEntryC,
     nsec: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        cube::sift_pg_cube_opt_writers_emit_v2(opt.cast(), out.cast(), dir.cast(), nsec.cast(), err)
-    })
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_opt_writers_emit_v2(opt, out, dir, nsec)) }
 }
 pub unsafe fn sift_f2a_spill_stream_to_write(
     out: *mut SiftScopeWriteC,
@@ -522,19 +520,17 @@ pub unsafe fn sift_f2a_handoff_writer_init(
     name: *const c_char,
     wcx: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|_err| {
-        unsafe {
-            crate::f2::scope::store::spill_handoff::sift_handoff_writer_init(
-                hw.cast(),
-                slot_shm.cast(),
-                slot_cap,
-                fs,
-                name,
-                wcx,
-            );
-        }
-        SiftStatus::Ok
-    })
+    unsafe {
+        crate::f2::scope::store::spill_handoff::sift_handoff_writer_init(
+            hw.cast(),
+            slot_shm.cast(),
+            slot_cap,
+            fs,
+            name,
+            wcx,
+        );
+    }
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2a_handoff_finish(

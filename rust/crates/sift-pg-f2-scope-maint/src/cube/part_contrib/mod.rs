@@ -175,27 +175,24 @@ pub unsafe fn sift_rs_f2a_scope_granule_part_id(
     gidx: u32,
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         sift_f2a_phase_visit_pcontrib(1);
         *out = 0;
         if is_native_v3(m) {
-            return crate::status_of(err, sift_rs_f2a_v3_granule_part_id(m, u64::from(gidx), out));
+            return sift_rs_f2a_v3_granule_part_id(m, u64::from(gidx), out);
         }
         if !is_part_aligned(m) {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mr = &*m;
         if mr.hdr.nparts == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (mut lo, mut span) = (0u32, mr.hdr.nparts);
         while span > 0 {
             let half = span >> 1;
             let (mid, mut pe) = (lo + half, SiftScopePartMapEntryC::default());
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_scope_part_at(m, mid, &mut pe)
-            ));
+            sift_f2a_scope_part_at(m, mid, &mut pe)?;
             if pe.base_granule_idx + pe.ngranules <= gidx {
                 lo = mid + 1;
                 span -= half + 1;
@@ -204,43 +201,36 @@ pub unsafe fn sift_rs_f2a_scope_granule_part_id(
             }
         }
         if lo < mr.hdr.nparts {
-            return crate::status_of(err, sift_rs_f2a_scope_part_owner_at(m, lo, out));
+            return sift_rs_f2a_scope_part_owner_at(m, lo, out);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_node_part_id(
     m: *const SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         *out = 0;
         if !is_part_aligned(m) || nd.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let ndr = &*nd;
         if ndr.nrefs == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if (ndr.nrefs as usize) > SIFT_SCOPE_L1_CAP {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope part owner: node exceeds SIFT_SCOPE_L1_CAP refs",
-            );
+            ));
         }
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
         let mut nr = 0u32;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_scope_node_refs(m, nd, refs.as_mut_ptr(), &mut nr)
-        ));
-        crate::status_of(
-            err,
-            sift_rs_f2a_scope_granule_part_id(m, refs[0].global_granule_idx, out),
-        )
-    })
+        sift_rs_f2a_scope_node_refs(m, nd, refs.as_mut_ptr(), &mut nr)?;
+        sift_rs_f2a_scope_granule_part_id(m, refs[0].global_granule_idx, out)
+    }
 }
 pub unsafe fn sift_u64_in_sorted(v: *const u64, n: u32, x: u64) -> bool {
     sift_f2a_phase_visit_pcontrib(2);
@@ -541,13 +531,13 @@ pub unsafe fn sift_rs_f2a_pcontrib_cursor_init(
     cur: *mut SiftPcontribCursorC,
     m: *const SiftScopeMetaC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let cr = {
             ptr::write_bytes(cur, 0, 1);
             &mut *cur
         };
         if m.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mr = &*m;
         cr.is_v3 = is_native_v3(m);
@@ -555,10 +545,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_cursor_init(
             cr.dir_sec = &mr.key_part_route;
             cr.blob_sec = &mr.part_cubes;
             let (mut rhdr, mut ok) = (ScopeKeyPartRouteHdrC::default(), false);
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_v3_route_read_hdr(m, &mut rhdr, &mut ok)
-            ));
+            sift_rs_f2a_v3_route_read_hdr(m, &mut rhdr, &mut ok)?;
             if ok {
                 cr.dir_off = rhdr.entries_off;
                 cr.nentries = rhdr.nentries;
@@ -567,17 +554,14 @@ pub unsafe fn sift_rs_f2a_pcontrib_cursor_init(
             cr.dir_sec = &mr.part_contrib;
             cr.blob_sec = &mr.part_contrib;
             let (mut hdr, mut ok) = (SiftScopePartContribHdrC::default(), false);
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_pcontrib_read_hdr(ptr::from_ref(&mr.part_contrib), &mut hdr, &mut ok)
-            ));
+            sift_rs_f2a_pcontrib_read_hdr(ptr::from_ref(&mr.part_contrib), &mut hdr, &mut ok)?;
             if ok {
                 cr.dir_off = hdr.dir_off;
                 cr.nentries = hdr.nentries;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn pcontrib_cursor_span(
     cur: &mut SiftPcontribCursorC,

@@ -185,9 +185,7 @@ fn readiness_memo_eval(
     let key = ReadinessKey {
         base_oid,
         summary_oid: sum_oid,
-        snap_flags: u8::from(!snap.is_null())
-            | (u8::from(is_ser) << 1)
-            | (u8::from(is_mvcc) << 2),
+        snap_flags: u8::from(!snap.is_null()) | (u8::from(is_ser) << 1) | (u8::from(is_mvcc) << 2),
     };
     if has_memo {
         let hit = READINESS_MEMO.with(|cell| {

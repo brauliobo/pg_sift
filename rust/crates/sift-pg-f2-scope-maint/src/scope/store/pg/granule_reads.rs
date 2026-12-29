@@ -400,11 +400,11 @@ pub(crate) unsafe fn sift_pg_w4_decode_keyp(
     nr: u32,
     out: *mut *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *out = crate::host::sift_f2_decode_keyp(v.cast(), phys, nr as i32)
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w4_path_granule_exact<E>(
     rel: *mut HostRel,
@@ -413,12 +413,12 @@ pub(crate) unsafe fn sift_pg_w4_path_granule_exact<E>(
     exc: *const E,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *ok_out =
                 crate::host::sift_f2_path_granule_exact(rel, part.cast(), gdir.cast(), exc.cast())
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w5a_tstride_build(
     time: *const i64,
@@ -427,25 +427,25 @@ pub(crate) unsafe fn sift_pg_w5a_tstride_build(
     st_out: *mut CTimeStride,
     n_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *n_out =
                 crate::host::sift_tstride_build(opt_slice(time, n as usize), time_null, n, st_out)
                     as i32
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_preagg_part_open(
     rel: *mut HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     out: &mut *const CPreaggCubesPrefix,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *out = ptr::null();
-        host_try_copy(err, || {
+        crate::scope::store::pg::pg_try_copy(|| {
             *out = crate::f2::preagg::api::engine_v2::sift_preagg_part_open(rel, part).cast()
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_open<S>(
     st_p: *mut S,
@@ -456,8 +456,8 @@ pub(crate) unsafe fn sift_pg_w4_preagg_open<S>(
     map_group_leaf: i32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *ok_out = crate::host::sift_preagg_stored_open(
                 st_p.cast(),
                 heap,
@@ -467,28 +467,28 @@ pub(crate) unsafe fn sift_pg_w4_preagg_open<S>(
                 map_group_leaf,
             )
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_ensure_ledger<S>(
     st_p: *mut S,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *ok_out = crate::host::sift_preagg_stored_ensure_ledger(st_p.cast())
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_stored_part<S, R>(
     st_p: *mut S,
     d: *const CSiftPartDesc,
     out: &mut *const R,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *out = crate::host::sift_preagg_stored_part(st_p.cast(), d.cast()).cast()
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_gran_rec<S, R>(
     st_p: *mut S,
@@ -496,8 +496,8 @@ pub(crate) unsafe fn sift_pg_w4_preagg_gran_rec<S, R>(
     g: u32,
     out: &mut *const R,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             let p = st_p.cast::<crate::shared::CSiftPreaggStored>();
             if !crate::host::sift_preagg_stored_ensure_ledger(p) {
                 *out = ptr::null();
@@ -519,7 +519,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_gran_rec<S, R>(
                 .cast();
             }
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_open_part_sec<P>(
     index: *mut HostRel,
@@ -557,8 +557,8 @@ pub(crate) unsafe fn sift_pg_w4_preagg_gran_read<P, G>(
     g: u32,
     out: *mut G,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::f2::preagg::api::engine_v2::sift_preagg_gran_read(
                 index,
                 pp.cast(),
@@ -567,7 +567,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_gran_read<P, G>(
                 out.cast(),
             );
         })
-    })
+    }
 }
 /* ---- DV / Pending Deletes / L0 / KeyStore / KeyMap / CDict / Par ---- */
 pub(crate) unsafe fn sift_pg_w5a_dv_read_stream(
@@ -578,11 +578,11 @@ pub(crate) unsafe fn sift_pg_w5a_dv_read_stream(
     len_out: &mut u32,
     out: &mut *mut CScopeDv,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *out = crate::host::sift_dv_read_stream(rel, d.cast(), part_id, rows, len_out).cast()
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w5a_dv_visible_rows(
     dg: *const CScopeDvGran,
@@ -591,8 +591,8 @@ pub(crate) unsafe fn sift_pg_w5a_dv_visible_rows(
     cap: u32,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *n_out = u32::from(crate::host::sift_dv_visible_rows(
                 dg.cast(),
                 snap,
@@ -600,15 +600,15 @@ pub(crate) unsafe fn sift_pg_w5a_dv_visible_rows(
                 cap as u16,
             ))
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w5a_dv_stamp(
     rel: *mut HostRel,
     blk: u32,
     out: *mut CChainStamp,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             let st = crate::host::sift_dv_stamp(rel, blk);
             ptr::copy_nonoverlapping(
                 (&raw const st).cast::<u8>(),
@@ -616,7 +616,7 @@ pub(crate) unsafe fn sift_pg_w5a_dv_stamp(
                 core::mem::size_of::<CChainStamp>(),
             );
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_dv_refresh_dirty(
     base: *mut sift_abi::HostRel,
@@ -624,9 +624,9 @@ pub(crate) unsafe fn sift_pg_dv_refresh_dirty(
     ng: u32,
     dg_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *dg_out = 0;
-        host_try_copy(err, || {
+        crate::scope::store::pg::pg_try_copy(|| {
             let _ = crate::host::sift_dv_refresh_desc(base, pd.cast());
             if (*pd).dv_blk != crate::scope::store::INVALID_BLOCK_NUMBER {
                 *dg_out = crate::host::sift_dv_dirty_granules(
@@ -638,7 +638,7 @@ pub(crate) unsafe fn sift_pg_dv_refresh_dirty(
                 );
             }
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w6a_dv_stream_len(
     rel: *mut HostRel,
@@ -663,33 +663,33 @@ pub(crate) unsafe fn sift_pg_w5a_pending_dead_head(
     out: &mut *mut u64,
     n_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *out = crate::host::sift_f2_pending_dead_head(rel, part_id, head, snap, n_out)
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w5a_pdel_idx_chain(
     dead: *const u64,
     ndead: i32,
     out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *out = crate::host::sift_pdel_idx_chain(dead, ndead, ptr::null_mut()).cast()
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w5b_pdel_idx_build(
     tids: *const u64,
     n: i32,
     out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             *out = crate::host::sift_pdel_idx_build(tids, n).cast()
         })
-    })
+    }
 }
 pub(crate) unsafe fn sift_pg_w5a_pend_del_stamp(
     rel: *mut HostRel,
@@ -697,8 +697,8 @@ pub(crate) unsafe fn sift_pg_w5a_pend_del_stamp(
     head: u32,
     out: *mut CChainStamp,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             let st = crate::host::sift_pend_del_stamp(rel, part_id, head, 0);
             ptr::copy_nonoverlapping(
                 (&raw const st).cast::<u8>(),
@@ -706,5 +706,5 @@ pub(crate) unsafe fn sift_pg_w5a_pend_del_stamp(
                 core::mem::size_of::<CChainStamp>(),
             );
         })
-    })
+    }
 }

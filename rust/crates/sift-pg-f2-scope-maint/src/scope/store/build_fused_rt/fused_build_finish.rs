@@ -62,15 +62,11 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
             false,
         );
         let (mut store, mut part) = (ptr::null_mut(), ptr::null_mut());
-        pg_rs_call(fz.index, |eb| {
-            crate::status_of(eb, sift_pg_f2_store_open(fz.index, &mut store))
-        });
-        pg_rs_call(fz.index, |eb| {
-            crate::status_of(
-                eb,
-                sift_pg_w5a_part_open_desc(fz.index, d.cast(), part_id as u32, &mut part),
-            )
-        });
+        crate::pg_try_rs(fz.index, sift_pg_f2_store_open(fz.index, &mut store));
+        crate::pg_try_rs(
+            fz.index,
+            sift_pg_w5a_part_open_desc(fz.index, d.cast(), part_id as u32, &mut part),
+        );
         let ngranules = *(part.byte_add(48).cast::<u32>());
         if ngranules > 0 {
             if fz.wb.is_null() {
@@ -164,9 +160,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
             let (mut f, stride) = (ptr::null_mut(), (*fz.h).max_participants);
             if fz.fs.is_null() {
                 let prev = sift_pg_mcxt_switch(fz.cx.cast());
-                pg_rs_call(fz.index, |eb| {
-                    crate::status_of(eb, sift_pg_w6b_buffile_create_temp(&mut f))
-                });
+                crate::pg_try_rs(fz.index, sift_pg_w6b_buffile_create_temp(&mut f));
                 {
                     let _ = sift_pg_mcxt_switch(prev);
                     *fz.local.add((s * stride + fz.who) as usize) = f.cast();
@@ -174,33 +168,27 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
             } else {
                 let ord = (*fuse_scope_ptr(fz.h, s)).ord;
                 let cname = std::ffi::CString::new(format!("fscope.{ord}.{}", fz.who)).unwrap();
-                pg_rs_call(fz.index, |eb| {
-                    crate::status_of(
-                        eb,
-                        sift_pg_w6b_buffile_create_fs(fz.fs.cast(), cname.as_ptr(), &mut f),
-                    )
-                });
+                crate::pg_try_rs(
+                    fz.index,
+                    sift_pg_w6b_buffile_create_fs(fz.fs.cast(), cname.as_ptr(), &mut f),
+                );
             }
             let mut lz4w = [0u64; 172];
             let mut disk_len = 0u64;
-            pg_rs_call(fz.index, |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w6b_lz4w_init(lz4w.as_mut_ptr().cast(), f, fcx.cast()),
-                )
-            });
+            crate::pg_try_rs(
+                fz.index,
+                sift_pg_w6b_lz4w_init(lz4w.as_mut_ptr().cast(), f, fcx.cast()),
+            );
             wb.out = FromZeros::new_zeroed();
             wb.out.append = sift_lz4w_write as *const c_void;
             wb.out.arg = lz4w.as_mut_ptr().cast();
             sift_scope_build_end(wb.b.cast(), ptr::null_mut(), ptr::null_mut());
             wb.b = ptr::null_mut();
             close_probe(&wb.pm);
-            pg_rs_call(fz.index, |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w6b_lz4w_finish(lz4w.as_mut_ptr().cast(), &mut disk_len),
-                )
-            });
+            crate::pg_try_rs(
+                fz.index,
+                sift_pg_w6b_lz4w_finish(lz4w.as_mut_ptr().cast(), &mut disk_len),
+            );
             let _ = sift_pg_mcxt_switch(old);
             if !fz.fs.is_null() {
                 sift_pg_w6b_buffile_close(&mut f, false);
@@ -240,22 +228,18 @@ pub(super) fn parts_covered(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> b
                 let ord = (*fuse_scope_ptr(fz.h, s)).ord;
                 let cname = std::ffi::CString::new(format!("fscope.{ord}.{who}")).unwrap();
                 let mut fh = ptr::null_mut();
-                pg_rs_call(fz.index, |eb| {
-                    crate::status_of(
-                        eb,
-                        sift_pg_w6b_buffile_open_fs(fz.fs.cast(), cname.as_ptr(), &mut fh),
-                    )
-                });
+                crate::pg_try_rs(
+                    fz.index,
+                    sift_pg_w6b_buffile_open_fs(fz.fs.cast(), cname.as_ptr(), &mut fh),
+                );
                 fh
             };
             let mut reader: CLz4Reader = FromZeros::new_zeroed();
             let mut m: SiftScopeMetaC = FromZeros::new_zeroed();
-            pg_rs_call(fz.index, |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w6b_lz4r_open((&raw mut reader).cast(), f.cast(), disk_len),
-                )
-            });
+            crate::pg_try_rs(
+                fz.index,
+                sift_pg_w6b_lz4r_open((&raw mut reader).cast(), f.cast(), disk_len),
+            );
             let sec = SiftScopeSectionC {
                 p: ptr::null(),
                 len: reader.raw_len,
@@ -474,15 +458,11 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
         let (cx, old) = open_temp_mcxt(fz.index, c"sift scope fused summaries".as_ptr());
         let mut store = ptr::null_mut();
         let mut mr: CManifestRead = FromZeros::new_zeroed();
-        pg_rs_call(fz.index, |eb| {
-            crate::status_of(eb, sift_pg_f2_store_open(fz.index, &mut store))
-        });
-        pg_rs_call(fz.index, |eb| {
-            crate::status_of(
-                eb,
-                sift_pg_w6b_settled_manifest(fz.index, store.cast(), &mut mr),
-            )
-        });
+        crate::pg_try_rs(fz.index, sift_pg_f2_store_open(fz.index, &mut store));
+        crate::pg_try_rs(
+            fz.index,
+            sift_pg_w6b_settled_manifest(fz.index, store.cast(), &mut mr),
+        );
         let nscopes = (*fz.h).nscopes;
         let mut held = 0u32;
         for s in 0..nscopes {
@@ -528,9 +508,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
             let mut pm = SiftScopePairMapC::default();
             let p = manifest_parts(fz, store.cast(), &mr, s, flags, &mut cfg, &mut pm);
             if !refs.is_empty() {
-                pg_rs_call(fz.index, |eb| {
-                    crate::status_of(eb, crate::scope::store::types::gate_scope_next())
-                });
+                crate::pg_try_rs(fz.index, crate::scope::store::types::gate_scope_next());
             }
             let (fs, pn) = (&mut *fuse_scope_ptr(fz.h, s), (*p).n.max(0) as usize);
             let mut parts: Vec<SiftScopePartMapEntryC> = Vec::with_capacity(pn.max(1));

@@ -128,25 +128,22 @@ pub unsafe fn sift_rs_f2a_opt_stream_verify(
     expect_magic: u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         if (*sec).len == 0 {
             *ok_out = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut ft = SiftScopeOptStreamFooterC::default();
-        let ok = sift_pg_base::try_status!(value, opt_read_footer(sec, expect_magic, &mut ft, err));
+        let ok = crate::call_host_val(|err| opt_read_footer(sec, expect_magic, &mut ft, err))?;
         if !ok {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (mut off, mut vok) = (0u64, false);
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_opt_stream_verify_ranges(sec.cast(), &ft, ft.restarts_off, &mut off, &mut vok)
-        ));
+        sift_f2a_opt_stream_verify_ranges(sec.cast(), &ft, ft.restarts_off, &mut off, &mut vok)?;
         *ok_out = vok && off <= ft.restarts_off && (ft.restarts_off - off) < MAXIMUM_ALIGNOF;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_opt_dset_present_mask(a: &SiftScopeCubeAccC) -> u8 {
     unsafe {

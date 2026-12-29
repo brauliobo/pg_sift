@@ -342,33 +342,27 @@ unsafe fn write_dir_tail<T>(
     dir: *mut T,
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let f = [n, 0u32];
-        let st = crate::status_of(err, sift_f2a_scope_write_pad(out));
+        let st = sift_f2a_scope_write_pad(out);
         if !st.is_ok() {
             pfree(dir);
             return st;
         }
         let pool = sift_f2a_write_len(out) - base;
-        let mut st = SiftStatus::Ok;
+        let mut st: Result<(), sift_host::SiftError> = Ok(());
         if n > 0 {
-            st = crate::status_of(
-                err,
-                sift_f2a_scope_write(out, dir.cast(), u64::from(n) * (size_of::<T>() as u64)),
-            );
+            st = sift_f2a_scope_write(out, dir.cast(), u64::from(n) * (size_of::<T>() as u64));
         }
         if st.is_ok() {
-            st = crate::status_of(err, sift_f2a_scope_write(out, f.as_ptr().cast(), 8));
+            st = sift_f2a_scope_write(out, f.as_ptr().cast(), 8);
         }
         if st.is_ok() {
-            st = crate::status_of(
-                err,
-                sift_f2a_scope_write(out, ptr::from_ref(&pool).cast(), 8),
-            );
+            st = sift_f2a_scope_write(out, ptr::from_ref(&pool).cast(), 8);
         }
         pfree(dir);
         st
-    })
+    }
 }
 unsafe fn emit_dir_section<T>(
     out: *mut crate::cube::abi::SiftScopeWriteC,

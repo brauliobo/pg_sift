@@ -305,12 +305,10 @@ pub(crate) unsafe fn sift_scope_storage_publish(
     let mut ret_val = false;
     unsafe {
         let rel = super::storage_summaries(storage);
-        pg_rs_call(rel.cast(), |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_storage_publish(&*storage, sref, expected, &mut ret_val),
-            )
-        });
+        crate::pg_try_rs(
+            rel.cast(),
+            sift_rs_f2b_storage_publish(&*storage, sref, expected, &mut ret_val),
+        );
     }
     ret_val
 }
@@ -539,23 +537,21 @@ pub(crate) unsafe fn sift_f2s_publish_borrowed_object(
     let mut ret_val = false;
     unsafe {
         let rel = super::storage_summaries(storage.cast());
-        pg_rs_call(rel.cast(), |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_publish_borrowed_object(
-                    storage,
-                    ord,
-                    old,
-                    out,
-                    smeta_flags,
-                    allow_borrow,
-                    sref,
-                    summary,
-                    started,
-                    &mut ret_val,
-                ),
-            )
-        });
+        crate::pg_try_rs(
+            rel.cast(),
+            sift_rs_f2b_publish_borrowed_object(
+                storage,
+                ord,
+                old,
+                out,
+                smeta_flags,
+                allow_borrow,
+                sref,
+                summary,
+                started,
+                &mut ret_val,
+            ),
+        );
     }
     ret_val
 }
@@ -603,24 +599,22 @@ pub unsafe extern "C" fn sift_f2_scope_move_chunk(
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        pg_rs_call(rel, |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_move_chunk(
-                    rel,
-                    ord,
-                    slot,
-                    gen_id,
-                    header,
-                    cut,
-                    to.cast(),
-                    nto,
-                    root_to.cast(),
-                    nroot_to,
-                    &mut ret_val,
-                ),
-            )
-        });
+        crate::pg_try_rs(
+            rel,
+            sift_rs_f2b_move_chunk(
+                rel,
+                ord,
+                slot,
+                gen_id,
+                header,
+                cut,
+                to.cast(),
+                nto,
+                root_to.cast(),
+                nroot_to,
+                &mut ret_val,
+            ),
+        );
     }
     ret_val
 }

@@ -183,12 +183,10 @@ pub(crate) unsafe fn sift_f2s_spec_init(
             let mut stamp = [[0u8; 16]; 3];
             let mut why = 0i32;
             let nj = sift_pg_scope_njournals(sc.spec.cast()).clamp(0, 3) as usize;
-            pg_rs_call(rel, |eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w6a_scope_take(rel, sc.ord, snap, stamp.as_mut_ptr().cast(), &mut why),
-                )
-            });
+            crate::pg_try_rs(
+                rel,
+                sift_pg_w6a_scope_take(rel, sc.ord, snap, stamp.as_mut_ptr().cast(), &mut why),
+            );
             if why != SIFT_CONN_OK {
                 let xmin = *(snap.byte_add(4).cast::<u32>());
                 for s in &mut stamp[..nj] {
@@ -498,17 +496,11 @@ pub(crate) unsafe fn sift_f2s_prepare_table_build(
             publication_cost: 0,
         };
         let mut cfg = CScopeCfgFull::default();
-        pg_rs_call(heap, |eb| {
-            crate::status_of(eb, sift_pg_f2_store_open(heap, &mut store))
-        });
-        pg_rs_call(heap, |eb| {
-            crate::status_of(eb, sift_pg_w6b_tbl_flush_and_fold(heap, false))
-        });
+        crate::pg_try_rs(heap, sift_pg_f2_store_open(heap, &mut store));
+        crate::pg_try_rs(heap, sift_pg_w6b_tbl_flush_and_fold(heap, false));
         sift_f2s_storage_cfg((&raw const storage).cast(), store.cast(), 0, &mut cfg);
         if !sift_f2s_table_deltas_clear(heap, store.cast(), &cfg) {
-            pg_rs_call(heap, |eb| {
-                crate::status_of(eb, sift_pg_w6b_tbl_flush_and_fold(heap, true))
-            });
+            crate::pg_try_rs(heap, sift_pg_w6b_tbl_flush_and_fold(heap, true));
         }
     }
 }

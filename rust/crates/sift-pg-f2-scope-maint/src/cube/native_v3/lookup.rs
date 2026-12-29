@@ -18,36 +18,33 @@ pub unsafe fn sift_rs_f2a_v3_part_at(
     i: u32,
     out: *mut SiftScopePartMapEntryC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let info = query_v3_info(m);
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_scope_index_check(i, info.nparts)
-        ));
-        let run = sift_pg_base::try_status!(value, read_gen_run(&info, i, err));
+        sift_f2a_scope_index_check(i, info.nparts)?;
+        let run = crate::call_host_val(|err| read_gen_run(&info, i, err))?;
         *out = SiftScopePartMapEntryC {
             part_gen: run.part_gen,
             base_granule_idx: run.local_base as u32,
             ngranules: run.granule_count,
         };
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_v3_part_phys_first_at(
     m: *const crate::cube::abi::SiftScopeMetaC,
     i: u32,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let info = query_v3_info(m);
         if !info.is_v3 || i >= info.nparts {
             *out = 0;
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let run = sift_pg_base::try_status!(value, read_gen_run(&info, i, err));
+        let run = crate::call_host_val(|err| read_gen_run(&info, i, err))?;
         *out = run.physical_first;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_v3_part_owner_at(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -94,53 +91,29 @@ pub unsafe fn sift_rs_f2a_v3_copy_parts(
     owners: *mut u64,
     phys_first: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        crate::f2::cube::abi::sift_f2a_phase_visit_v3(7);
-        let info = unsafe { query_v3_info(m) };
-        if !info.is_v3 {
-            if info.nparts > 0 {
-                let pbytes = u64::from(info.nparts) * (size_of::<SiftScopePartMapEntryC>() as u64);
-                crate::try_status!(unsafe {
-                    crate::status_of(
-                        err,
-                        sift_f2a_bytes_read(info.partmap, 0, pbytes, parts.cast()),
-                    )
-                });
-                let obytes = u64::from(info.nparts) * 8;
-                if !owners.is_null() && unsafe { sift_f2a_section_len(info.part_owner) } == obytes {
-                    crate::try_status!(unsafe {
-                        crate::status_of(
-                            err,
-                            sift_f2a_bytes_read(info.part_owner, 0, obytes, owners.cast()),
-                        )
-                    });
-                }
-            }
-            return SiftStatus::Ok;
-        }
-        for i in 0..info.nparts {
-            crate::try_status!(unsafe {
-                crate::status_of(err, sift_rs_f2a_v3_part_at(m, i, parts.add(i as usize)))
-            });
-            if !owners.is_null() {
-                crate::try_status!(unsafe {
-                    crate::status_of(
-                        err,
-                        sift_rs_f2a_v3_part_owner_at(m, i, owners.add(i as usize)),
-                    )
-                });
-            }
-            if !phys_first.is_null() {
-                crate::try_status!(unsafe {
-                    crate::status_of(
-                        err,
-                        sift_rs_f2a_v3_part_phys_first_at(m, i, phys_first.add(i as usize)),
-                    )
-                });
+    crate::f2::cube::abi::sift_f2a_phase_visit_v3(7);
+    let info = unsafe { query_v3_info(m) };
+    if !info.is_v3 {
+        if info.nparts > 0 {
+            let pbytes = u64::from(info.nparts) * (size_of::<SiftScopePartMapEntryC>() as u64);
+            unsafe { sift_f2a_bytes_read(info.partmap, 0, pbytes, parts.cast()) }?;
+            let obytes = u64::from(info.nparts) * 8;
+            if !owners.is_null() && unsafe { sift_f2a_section_len(info.part_owner) } == obytes {
+                unsafe { sift_f2a_bytes_read(info.part_owner, 0, obytes, owners.cast()) }?;
             }
         }
-        SiftStatus::Ok
-    })
+        return Ok(());
+    }
+    for i in 0..info.nparts {
+        unsafe { sift_rs_f2a_v3_part_at(m, i, parts.add(i as usize)) }?;
+        if !owners.is_null() {
+            unsafe { sift_rs_f2a_v3_part_owner_at(m, i, owners.add(i as usize)) }?;
+        }
+        if !phys_first.is_null() {
+            unsafe { sift_rs_f2a_v3_part_phys_first_at(m, i, phys_first.add(i as usize)) }?;
+        }
+    }
+    Ok(())
 }
 unsafe fn v3_find_run_in_part(
     part_dir: *const crate::cube::abi::SiftScopeSectionC,
@@ -311,17 +284,18 @@ pub unsafe fn sift_rs_f2a_v3_gidx_part(
     physical_granule: *mut u32,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(11);
-        let hit = sift_pg_base::try_status!(value, v3_find_gidx_part_run(m, gidx, err));
-        store_run_hit(
+        let hit = crate::call_host_val(|err| v3_find_gidx_part_run(m, gidx, err))?;
+        let _ = store_run_hit(
             hit.as_ref().map(|(_, r)| r),
             gidx,
             part_gen,
             physical_granule,
             &mut *(ok_out),
-        )
-    })
+        );
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_v3_granule_part_id(
     m: *const crate::cube::abi::SiftScopeMetaC,
