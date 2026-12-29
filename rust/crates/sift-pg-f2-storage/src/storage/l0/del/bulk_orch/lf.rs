@@ -31,20 +31,15 @@ pub(super) unsafe fn lf_attempt(
         let mut eb = SiftErrBuf::default();
         let mut entry: CSiftPartitionEntry = zeroed();
         let mut tv = CPartTailViewBuf([0; 264]);
-        let (mut ver, mut cd_appends, mut snap_ok) = (0u64, 0u64, false);
-        check_st(
-            sift_r3_del_lf_snapshot_try(
-                rel,
-                part_id,
-                key_lo,
-                &mut entry,
-                &mut tv,
-                &mut ver,
-                &mut cd_appends,
-                &mut snap_ok,
-                &mut eb,
-            ),
-            &eb,
+        let (mut ver, mut cd_appends) = (0u64, 0u64);
+        let snap_ok = sift_r3_del_lf_snapshot_try(
+            rel,
+            part_id,
+            key_lo,
+            &mut entry,
+            &mut tv,
+            &mut ver,
+            &mut cd_appends,
         )?;
         if !snap_ok || tv.l0_head() != INVALID_BLOCK_NUMBER {
             return Ok(false);
@@ -99,11 +94,7 @@ pub(super) unsafe fn lf_attempt(
             return Ok(true);
         }
         let comb = combine_recs(pend, npend, recs_in, n_in)?;
-        let mut rm_ptr = ptr::null_mut();
-        check_st(
-            sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, ver, &mut rm_ptr, &mut eb),
-            &eb,
-        )?;
+        let rm_ptr = sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, ver)?;
         let rm_guard = RemapGuard(rm_ptr);
         let (parts, nparts) = mf_read_parts(rel, &entry)?;
         let remapped = build_remapped_set(rm_ptr);
@@ -179,7 +170,7 @@ pub(super) unsafe fn lf_attempt(
         let (waiting, nwaiting) =
             collect_unresolved_waiting(comb.recs, comb.n, &done, comb.running, wait, budgeted)?;
         drop(vac_guard);
-        check_st(sift_r3_del_lock_pair_try(rel, part_id, true, &mut eb), &eb)?;
+        sift_r3_del_lock_pair_try(rel, part_id, true)?;
         let lock_guard = PartLockRelease {
             rel,
             part_id,
@@ -314,10 +305,7 @@ pub(super) unsafe fn lf_attempt(
                 continue;
             }
             let d = parts.add(p);
-            check_st(
-                sift_r3_del_derived_req_try(rel, pd_level(d) > 0, w.marks, &mut eb),
-                &eb,
-            )?;
+            sift_r3_del_derived_req_try(rel, pd_level(d) > 0, w.marks)?;
             if !w.append.is_null() {
                 sift_rs_del_apply_dv_delta(rel, d, w.append, updated.as_mut_ptr(), &mut nupdated)?;
             } else {

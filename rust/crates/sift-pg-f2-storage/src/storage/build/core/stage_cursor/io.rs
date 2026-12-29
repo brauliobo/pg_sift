@@ -252,15 +252,7 @@ pub(crate) unsafe fn stage_cursor_open_impl(
                     &eb,
                 )?;
                 if !owns_file {
-                    check_host(
-                        sift_r3_stage_buffile_tell(
-                            spill_file,
-                            &mut cur.next_fileno,
-                            &mut cur.next_offset,
-                            &mut eb,
-                        ),
-                        &eb,
-                    )?;
+                    (cur.next_fileno, cur.next_offset) = sift_r3_stage_buffile_tell(spill_file)?;
                 }
                 cursor_read_spill(
                     cur,
@@ -302,8 +294,7 @@ pub(crate) unsafe fn stage_cursor_close_impl(
         let ext = &mut *cur_ptr.cast::<CStageSliceCursorExt>();
         let cur = &mut ext.pub_;
         if cur.owns_file && !cur.spill_file.is_null() {
-            let mut eb = SiftErrBuf::default();
-            check_host(sift_r3_st_buffile_close_try(cur.spill_file, &mut eb), &eb)?;
+            sift_r3_st_buffile_close_try(cur.spill_file)?;
         }
         scope_free(cur.io_buf);
         scope_free(cur.comp_buf);

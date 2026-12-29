@@ -265,15 +265,11 @@ pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
         let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
         let mut st = crate::f2::manifest::common::CSiftFsmStats::default();
         { crate::f2::manifest::fsm::check::sift_rs_fsm_stats_fast(rel, &mut st) }?;
-        let hw = sift_pg_base::guard::host_out(0u32, |output, eb| {
-            crate::f2::manifest::fsm::check::sift_rs_fsm_effective_high_water(
-                rel,
-                m.high_water,
-                nb,
-                output,
-                eb,
-            )
-        })?;
+        let hw = crate::f2::manifest::fsm::check::sift_rs_fsm_effective_high_water(
+            rel,
+            m.high_water,
+            nb,
+        )?;
         let mut fb = (st.quarantine_blocks + st.struct_pending_blocks) as i64 + i64::from(nb)
             - i64::from(hw);
         for cb in st.class_blocks {

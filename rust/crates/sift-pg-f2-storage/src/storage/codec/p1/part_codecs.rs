@@ -337,14 +337,13 @@ fn zstd_for(
             scope_free(dict);
             return Ok((ptr::null_mut(), ptr::null_mut(), 0));
         }
-        let mut cb = ptr::null_mut();
-        let mut cdict = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_p1_cdict_in(cx, dict.cast(), zlen, &mut cb, &mut cdict, &mut eb);
-        if st != SiftStatus::Ok {
-            scope_free(dict);
-            return Err(err_from_buf(st, &eb));
-        }
+        let (cb, cdict) = match sift_r3_p1_cdict_in(cx, dict.cast(), zlen) {
+            Ok(v) => v,
+            Err(e) => {
+                scope_free(dict);
+                return Err(e);
+            }
+        };
         if cdict.is_null() {
             scope_free(dict);
             return Ok((ptr::null_mut(), ptr::null_mut(), 0));

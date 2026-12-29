@@ -33,7 +33,7 @@ use crate::f2::storage::codec::p1::{
     CF2Rel, sift_r3_p1_build_shared_codecs, sift_r3_shared_codecs_deserialize,
     sift_r3_shared_codecs_serialize,
 };
-use crate::f2::storage::common::{err_from_buf, maxalign, scope_free};
+use crate::f2::storage::common::{maxalign, scope_free};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -242,7 +242,6 @@ unsafe fn leader_publish_codecs(
                 lens[w] = sl.p1_len;
             }
         }
-        let mut eb = SiftErrBuf::default();
         let mut sc = ptr::null_mut();
         sift_r3_p1_build_shared_codecs(
             &*sift_r3_f2_build_rel(leader).cast::<CF2Rel>(),
@@ -256,18 +255,19 @@ unsafe fn leader_publish_codecs(
         for w in 1..npart as usize {
             let sl = &mut *slots.add(w);
             if sl.p1_dp != INVALID_DSA_POINTER {
-                check_host(sift_r3_bs_dsa_free_try(dsa, sl.p1_dp, &mut eb), &eb)?;
+                sift_r3_bs_dsa_free_try(dsa, sl.p1_dp)?;
                 sl.p1_dp = INVALID_DSA_POINTER;
             }
         }
         let (mut sc_blob, mut sc_len) = (ptr::null_mut(), 0usize);
         sift_r3_shared_codecs_serialize(sc, &mut sc_blob, &mut sc_len)?;
-        let mut sc_dp = INVALID_DSA_POINTER;
-        let ast = sift_r3_bs_dsa_alloc_try(dsa, sc_len, &mut sc_dp, &mut eb);
-        if ast != SiftStatus::Ok {
-            scope_free(sc_blob);
-            return Err(err_from_buf(ast, &eb));
-        }
+        let sc_dp = match sift_r3_bs_dsa_alloc_try(dsa, sc_len) {
+            Ok(dp) => dp,
+            Err(e) => {
+                scope_free(sc_blob);
+                return Err(e);
+            }
+        };
         ptr::copy_nonoverlapping(
             sc_blob.cast::<u8>(),
             sift_r3_bs_dsa_get_address(dsa, sc_dp).cast::<u8>(),
@@ -275,33 +275,21 @@ unsafe fn leader_publish_codecs(
         );
         scope_free(sc_blob);
         sift_r3_f2_build_stage_set_shared_codecs(leader, sc.cast());
-        let mut fz = ptr::null_mut();
-        check_host(
-            sift_r3_f2_build_fuse_decide(leader, sc.cast(), npart, &mut fz, &mut eb),
-            &eb,
-        )?;
+        let fz = sift_r3_f2_build_fuse_decide(leader, sc.cast(), npart)?;
         if !fz.is_null() {
             let fsz = sift_r3_par_fuse_size(fz);
-            let mut fdp = INVALID_DSA_POINTER;
-            check_host(sift_r3_bs_dsa_alloc_try(dsa, fsz, &mut fdp, &mut eb), &eb)?;
+            let fdp = sift_r3_bs_dsa_alloc_try(dsa, fsz)?;
             sh.fuse_dp = fdp;
-            check_host(
-                sift_r3_par_fuse_share_try(
-                    fz,
-                    sift_r3_bs_dsa_get_address(dsa, fdp),
-                    sh.fileset.as_mut_ptr(),
-                    pcxt.cast(),
-                    &mut eb,
-                ),
-                &eb,
+            sift_r3_par_fuse_share_try(
+                fz,
+                sift_r3_bs_dsa_get_address(dsa, fdp),
+                sh.fileset.as_mut_ptr(),
+                pcxt.cast(),
             )?;
         }
         sh.shared_codecs_dp = sc_dp;
         sh.shared_codecs_len = sc_len;
-        check_host(
-            sift_r3_f2_build_stage_plan_claims(leader, (&raw mut sh.claims).cast(), &mut eb),
-            &eb,
-        )?;
+        sift_r3_f2_build_stage_plan_claims(leader, (&raw mut sh.claims).cast())?;
         Ok(fz)
     }
 }
@@ -311,7 +299,6 @@ unsafe fn worker_take_codecs(
     dsa: *mut PgDsaArea,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let mut sc = ptr::null_mut();
         sift_r3_shared_codecs_deserialize(
             &*sift_r3_f2_build_rel(bs).cast::<CF2Rel>(),
@@ -322,15 +309,11 @@ unsafe fn worker_take_codecs(
         sift_r3_f2_build_stage_set_shared_codecs(bs, sc.cast());
         if sh.fuse_dp != INVALID_DSA_POINTER {
             let who = sift_r3_par_worker_number() + 1;
-            check_host(
-                sift_r3_f2_build_fuse_attach(
-                    bs,
-                    sift_r3_bs_dsa_get_address(dsa, sh.fuse_dp),
-                    sh.fileset.as_ptr().cast_mut().cast(),
-                    who,
-                    &mut eb,
-                ),
-                &eb,
+            sift_r3_f2_build_fuse_attach(
+                bs,
+                sift_r3_bs_dsa_get_address(dsa, sh.fuse_dp),
+                sh.fileset.as_ptr().cast_mut().cast(),
+                who,
             )?;
         }
         Ok(())
@@ -351,22 +334,13 @@ unsafe fn compute_layout(
             core::mem::size_of::<CBuildHand>()
         };
         let parts_size = slot_sz * ((nworkers + 1) as usize);
-        let mut eb = SiftErrBuf::default();
-        let mut usort = false;
-        check_host(
-            sift_r3_bs_needs_unique_sort_try(leader, &mut usort, &mut eb),
-            &eb,
-        )?;
+        let usort = sift_r3_bs_needs_unique_sort_try(leader)?;
         let sort_bytes = if usort {
             sift_r3_par_tuplesort_est(nworkers + 1)
         } else {
             0
         };
-        let mut pscan_est = 0usize;
-        check_host(
-            sift_r3_par_scan_est_try(b.heap().cast(), snapshot, &mut pscan_est, &mut eb),
-            &eb,
-        )?;
+        let pscan_est = sift_r3_par_scan_est_try(b.heap().cast(), snapshot)?;
         let scan_end = bufferalign(bufferalign(core::mem::size_of::<CF2BuildShared>()) + pscan_est);
         let range_offset = maxalign(scan_end + sort_bytes);
         let range_parts_offset =
@@ -467,28 +441,18 @@ unsafe fn init_shared(
                 (*rout.add(i)).parts_ref = INVALID_DSA_POINTER;
                 (*rout.add(i)).dels_ref = INVALID_DSA_POINTER;
             }
-            check_host(
-                sift_r3_par_fileset_init_try(sh.fileset.as_mut_ptr(), seg, &mut eb),
-                &eb,
-            )?;
+            sift_r3_par_fileset_init_try(sh.fileset.as_mut_ptr(), seg)?;
             sh.pool_used.store(0, Ordering::Relaxed);
             sh.unique_next.store(0, Ordering::Relaxed);
-            check_host(
-                sift_r3_par_stage_dsa_tranche_try(&mut sh.dsa_tranche, &mut eb),
-                &eb,
-            )?;
+            sh.dsa_tranche = sift_r3_par_stage_dsa_tranche_try()?;
             let dsa_place = sh_ptr.byte_add(lay.dsa_offset).cast();
-            check_host(
-                sift_r3_par_dsa_create_in_place_try(
-                    dsa_place,
-                    lay.dsa_size,
-                    sh.dsa_tranche,
-                    seg,
-                    init_seg,
-                    DSA_MAX_SEGMENT_SIZE,
-                    &mut eb,
-                ),
-                &eb,
+            sift_r3_par_dsa_create_in_place_try(
+                dsa_place,
+                lay.dsa_size,
+                sh.dsa_tranche,
+                seg,
+                init_seg,
+                DSA_MAX_SEGMENT_SIZE,
             )?;
         } else {
             let ngen = (SIFT_F2_BUILD_GENS_PER_PARTICIPANT as i32) * sh.nparticipants;
@@ -497,25 +461,16 @@ unsafe fn init_shared(
                 sift_r3_bld_manifest_new_gen_try(index, ngen, &mut first_gen, &mut eb),
                 &eb,
             )?;
-            check_host(
-                sift_r3_par_commit_tranche_try(&mut sh.commit_tranche, &mut eb),
-                &eb,
-            )?;
+            sh.commit_tranche = sift_r3_par_commit_tranche_try()?;
             sift_r3_par_lwlock_init(sh.commit_lock.as_mut_ptr(), sh.commit_tranche);
             sh.gens.next.store(first_gen, Ordering::Relaxed);
             sh.gens.end = first_gen + (ngen as u64);
         }
-        check_host(
-            sift_r3_par_init_scan_try(heap, scan_of(sh_ptr), ldr.snapshot, &mut eb),
-            &eb,
-        )?;
+        sift_r3_par_init_scan_try(heap, scan_of(sh_ptr), ldr.snapshot)?;
         if lay.sort_bytes > 0 {
             sh.sort_offset = lay.scan_end;
             sort.sharedsort = sh_ptr.byte_add(lay.scan_end).cast();
-            check_host(
-                sift_r3_par_tuplesort_init_try(sort.sharedsort, sh.nparticipants, seg, &mut eb),
-                &eb,
-            )?;
+            sift_r3_par_tuplesort_init_try(sort.sharedsort, sh.nparticipants, seg)?;
         }
         Ok(sh_ptr)
     }

@@ -1,4 +1,3 @@
-use crate::f2::manifest::CSiftTailCoarse;
 use crate::f2::manifest::fsm::check::sift_rs_fsm_tail_coarse;
 use crate::f2::manifest::fsm::tree::{
     drain_meta_pool, high_water_locked, note_shrink_rel, pending_meta_info, sweep_if_due, tail_cut,
@@ -129,9 +128,7 @@ pub unsafe fn sift_rs_fsm_tail_pending_meta_blocks(
 unsafe fn may_shrink(rel: *mut HostRel, relocated: bool) -> Result<bool, SiftError> {
     let hw = high_water_locked(rel)?;
     let nblocks = rel_nblocks(rel)?;
-    let (mut eb, mut c) = (SiftErrBuf::default(), CSiftTailCoarse::default());
-    let st3 = unsafe { sift_rs_fsm_tail_coarse(rel, hw, nblocks, &mut c, &mut eb) };
-    sift_pg_base::pg::error::check_status(st3, &eb)?;
+    let c = sift_rs_fsm_tail_coarse(rel, hw, nblocks)?;
     let tc = TailCoarse {
         reusable: c.reusable,
         quarantine: c.quarantine,

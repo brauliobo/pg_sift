@@ -85,30 +85,7 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2exec_two_fold_direct_inputs(p_0: *mut *mut sift_abi::PgList, s_1: i32);
     pub(super) fn sift_pg_f2exec_two_fold_new(p_0: *mut *mut c_void, p_1: *mut sift_abi::PgList, p_2: *mut sift_abi::PgExprContext, p_3: *mut sift_abi::HostMemCtx, p_4: *mut sift_abi::PgTupleDesc);
 }
-#[inline]
-unsafe fn pg_try_status(err: *mut SiftErrBuf, f: impl FnOnce()) -> SiftStatus {
-    match unsafe { sift_pg_base::pg::pg_try_call(f) } {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => crate::guard::write_err_buf(err, &e),
-    }
-}
-pub(super) unsafe fn sift_pg_f2exec_create_executor_state(
-    p_0: *mut *mut sift_abi::PgExecutorState,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            *p_0 = sift_pg_base::pg::server::CreateExecutorState();
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2exec_free_executor_state(
-    p_0: *mut sift_abi::PgExecutorState,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            sift_pg_base::pg::externs::FreeExecutorState(p_0);
-        })
-    }
+sift_pg_base::pg_try_status_fns! {
+    pub(super) sift_pg_f2exec_create_executor_state(p_0: *mut *mut sift_abi::PgExecutorState) => *p_0 = sift_pg_base::pg::server::CreateExecutorState();
+    pub(super) sift_pg_f2exec_free_executor_state(p_0: *mut sift_abi::PgExecutorState) => sift_pg_base::pg::externs::FreeExecutorState(p_0);
 }

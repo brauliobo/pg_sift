@@ -399,43 +399,9 @@ SiftStatus sift_f2t_insert(F2tInsert *c, SiftErrBuf *err)
 		c->unique = index_insert(rel, vals, isnull, &tid, (Relation) c->heap, UNIQUE_CHECK_PARTIAL, false, BuildIndexInfo(rel));
 	);
 }
-SiftStatus sift_f2t_commit_manifest(F2tCommitManifest *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		Relation rel = c->relation;
-		SiftManifestEdit ed = {.part_id = c->part_id,
-							   .key_lo = (const uint8 *) c->key,
-							   .drop_gens = (const uint64 *) c->drop_gens,
-							   .ndrop = (int) c->drop_count,
-							   .add_parts = (const SiftPartDesc *) c->parts,
-							   .nadd = (int) c->add_count,
-							   .key_sig = (uint32) c->signature,
-							   .release = (const SiftExtent *) c->release,
-							   .nrelease = (int) c->release_count,
-							   .update_scopes = (const SiftManifestScopeRef *) c->scopes,
-							   .nupdate_scopes = (int) c->update_count};
-		c->part_id = sift_manifest_commit(rel, &ed);
-	);
-}
 SiftStatus sift_f2t_find_version(F2tFindVersion *c, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(c->found = sift_manifest_find_entry_ver((Relation) c->relation, c->part_id, c->key ? (const uint8 *) c->key : sift_mf_zero_bound, (SiftPartitionEntry *) c->entry, &c->version));
-}
-SiftStatus sift_f2t_begin_read(F2tBeginRead *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY((c->lock ? sift_struct_read_lock : sift_struct_read_begin)((Relation) c->relation, (SiftStructRead *) (c->reader = palloc0(sizeof(SiftStructRead)))));
-}
-SiftStatus sift_f2t_open_source(F2tOpenSource *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(sift_source_begin((SiftSourceCursor *) (c->cursor = palloc0(sizeof(SiftSourceCursor))), (const SiftPartitionEntry *) c->entry));
-}
-SiftStatus sift_f2t_next_source(F2tNextSource *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		Relation rel = c->relation;
-		c->found = sift_source_next(rel, (const SiftPartitionEntry *) c->entry, (SiftSourceCursor *) c->cursor, (SiftSourcePage *) c->page);
-		c->depth = ((SiftSourceCursor *) c->cursor)->depth;
-	);
 }
 SiftStatus sift_f2t_release_unpublished(F2tReleaseUnpublished *c, SiftErrBuf *err)
 {
@@ -468,10 +434,6 @@ SiftStatus sift_f2t_share_root(F2tShareRoot *c, SiftErrBuf *err)
 		c->holdoff = InterruptHoldoffCount;
 		c->head = FSMM(BufferGetPage(root))->quarantine_head;
 	);
-}
-SiftStatus sift_f2t_catch_release(F2tCatchRelease *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(sift_xlog_catch_release(&(SiftXlog) {0}, (uint32) c->holdoff, (Buffer) c->buffer));
 }
 SiftStatus sift_f2t_maintenance(F2tMaintenance *c, SiftErrBuf *err)
 {
@@ -512,10 +474,6 @@ SiftStatus sift_f2t_try_seal(F2tTrySeal *c, SiftErrBuf *err)
 		sift_xid_horizon_init(&hc, ReadNextFullTransactionId());
 		c->sealed = sift_part_try_seal(rel, (uint32) c->flags, (SiftPartDesc *) c->part, &hc);
 	);
-}
-SiftStatus sift_f2t_open_preagg(F2tOpenPreagg *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY((void) sift_preagg_part_open((Relation) c->relation, (const SiftPart *) c->part));
 }
 SiftStatus sift_f2t_visibility(F2tVisibility *c, SiftErrBuf *err)
 {
@@ -563,22 +521,6 @@ SiftStatus sift_f2t_card_view(F2tCardView *c, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(c->view = (void *) sift_f2_agg_card_view((Oid) c->oid, c->exact));
 }
-SiftStatus sift_f2t_pin_window(F2tPinWindow *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		Relation rel = c->relation;
-		c->window = sift_pin_win_new(rel, (Snapshot) c->snapshot, NULL, 0, 1, NULL, NULL);
-		sift_pin_win_table_preds((SiftPinWin *) c->window, (const SiftColSchema *) c->schema, (const SiftColPred *) c->predicates, (int) c->count);
-	);
-}
-SiftStatus sift_f2t_take_table(F2tTakeTable *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY((void) sift_pin_win_take_table((SiftPinWin *) c->window, (Relation) c->relation, (const SiftColSchema *) c->schema, NULL, (SiftF2PartPin *) c->pin, 0, true, NULL, NULL));
-}
-SiftStatus sift_f2t_window_stats(F2tWindowStats *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(c->stats = ((uint64) sift_pin_win_items((const SiftPinWin *) c->window)) | ((uint64) sift_pin_win_refused((const SiftPinWin *) c->window) << 32));
-}
 SiftStatus sift_f2t_feed_window(F2tFeedWindow *c, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
@@ -588,10 +530,6 @@ SiftStatus sift_f2t_feed_window(F2tFeedWindow *c, SiftErrBuf *err)
 			sift_pin_slot_filter_a(sift_pin_win_slot((SiftPinWin *) c->window, 0), (SiftArena *) c->arena, &se, sift_pin_memo_new((SiftArena *) c->arena), (uint64 *) c->selection, (uint32 *) &c->count);
 	);
 }
-SiftStatus sift_f2t_create_arena(F2tCreateArena *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(c->arena = sift_arena_create((MemoryContext) c->context, (Size) c->bytes));
-}
 SiftStatus sift_f2t_unpack_granule(F2tUnpackGranule *c, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(c->valid = sift_preagg_gran_unpack_into((const SiftPreaggCubeDesc *) c->cube, (const char *) c->data, (uint32) c->size, (SiftPartBuf *) c->buffer, (uint32 *) &c->count));
@@ -599,10 +537,6 @@ SiftStatus sift_f2t_unpack_granule(F2tUnpackGranule *c, SiftErrBuf *err)
 SiftStatus sift_f2t_read_ledger(F2tReadLedger *c, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(sift_derived_ledger_read((Relation) c->relation, (const SiftColMetaPageData *) c->meta, (SiftDerivedLedger *) c->ledger, false));
-}
-SiftStatus sift_f2t_ledger_record(F2tLedgerRecord *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(sift_derived_get((const SiftDerivedLedger *) c->ledger, (int) c->index, (SiftDerivedRecord *) c->record));
 }
 SiftStatus sift_f2t_derived_part(F2tDerivedPart *c, SiftErrBuf *err)
 {

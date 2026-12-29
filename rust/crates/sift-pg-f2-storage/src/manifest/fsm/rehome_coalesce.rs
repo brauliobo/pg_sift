@@ -65,9 +65,7 @@ pub unsafe fn sift_rs_fsm_move_meta_below(
     unsafe {
         let exclusive = sift_fsm_meta_move_active(rel);
         let hrel = rel;
-        let lack = sift_pg_base::guard::host_out(0u32, |output, eb| {
-            sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive, output, eb)
-        })?;
+        let lack = sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive)?;
         if lack == 0 {
             *out_ok = true;
             return Ok(());
@@ -95,9 +93,7 @@ pub unsafe fn sift_rs_fsm_move_meta_below(
             return Ok(());
         }
         adopt_below(rel, ext.as_ptr(), n)?;
-        let rem = sift_pg_base::guard::host_out(0u32, |output, eb| {
-            sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive, output, eb)
-        })?;
+        let rem = sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive)?;
         *out_ok = rem == 0;
         Ok(())
     }
@@ -109,16 +105,11 @@ pub unsafe fn sift_rs_fsm_slab_room_below(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let hrel = rel;
-        let needed = sift_pg_base::guard::host_out(0u32, |output, eb| {
-            sift_rs_fsm_meta_short_below(hrel, from, false, output, eb)
-        })?;
+        let needed = sift_rs_fsm_meta_short_below(hrel, from, false)?;
         let target = if needed != 0 {
             needed
         } else {
-            let m = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                sift_rs_fsm_meta_short_below(hrel, from, true, output, eb)
-            })?;
-            m
+            sift_rs_fsm_meta_short_below(hrel, from, true)?
         };
         let aligned = ((target + SIFT_FSM_SLAB_FIRST - 1) & !(SIFT_FSM_SLAB_FIRST - 1))
             .min(SIFT_FSM_META_SLAB);
@@ -131,9 +122,7 @@ pub unsafe fn sift_rs_fsm_slab_room_below(
         if n > 0 {
             adopt_below(rel, &ext, n)?;
         }
-        let rem = sift_pg_base::guard::host_out(0u32, |output, eb| {
-            sift_rs_fsm_meta_short_below(hrel, from, false, output, eb)
-        })?;
+        let rem = sift_rs_fsm_meta_short_below(hrel, from, false)?;
         *out_ok = rem == 0;
         Ok(())
     }

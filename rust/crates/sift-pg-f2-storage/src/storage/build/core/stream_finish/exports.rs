@@ -599,11 +599,11 @@ pub unsafe fn sift_r3_part_stream_finish(
                     )?;
                 }
                 if !(*w.bulk_run()).is_null() {
-                    crate::guard::call_host(|eb| sift_r3_bs_bulk_run_end_try(*w.bulk_run(), eb))?;
+                    sift_r3_bs_bulk_run_end_try(*w.bulk_run())?;
                     *w.bulk_run() = ptr::null_mut();
                 }
                 if *w.fallback_open() {
-                    crate::guard::call_host(|eb| sift_r3_bs_bulk_end_try(w.fallback_w(), eb))?;
+                    sift_r3_bs_bulk_end_try(w.fallback_w())?;
                     *w.fallback_open() = false;
                 }
                 if *w.nextents() > 0 && *w.cur_ext_blk() < (*w.cur_ext()).nblocks {

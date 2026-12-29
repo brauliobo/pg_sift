@@ -475,7 +475,6 @@ SiftStatus sift_pg_f2exec_ecxt_scantuple(void *p_0, void *p_1, SiftErrBuf *err) 
 SiftStatus sift_pg_f2exec_exec_store_virtual_tuple(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = ExecStoreVirtualTuple((TupleTableSlot *) (*p_0)))); }
 SiftStatus sift_pg_f2exec_exec_store_all_null_tuple(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = ExecStoreAllNullTuple((TupleTableSlot *) (*p_0)))); }
 SiftStatus sift_pg_f2exec_agg_proj_am_explain(void *p_0, void *p_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_proj_am_explain((Relation) p_0, (ExplainState *) p_1, s_1)); }
-SiftStatus sift_pg_f2exec_explain_property_uinteger(void *p_0, void *p_1, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(ExplainPropertyUInteger((const char *) p_1, NULL, u_0, (ExplainState *) p_0)); }
 SiftStatus sift_pg_f2exec_analyze(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = ((ExplainState *) p_0)->analyze)); }
 SiftStatus sift_pg_f2exec_spec(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, void **p_9, uint64 *u_0, uint64 *u_1, int32 *s_0, int32 *s_1, bool *b_0, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(({

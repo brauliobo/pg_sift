@@ -353,15 +353,7 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
                 &mut tail_blks,
             )?;
             sp.tail_blocks = tail_blks as i64;
-            let mut eff_hw = meta.high_water;
-            if meta.high_water > rel_blks {
-                sift_pg_base::host_result!(sift_rs_fsm_effective_high_water(
-                    rel,
-                    meta.high_water,
-                    rel_blks,
-                    &mut eff_hw
-                ))?;
-            }
+            let eff_hw = sift_rs_fsm_effective_high_water(rel, meta.high_water, rel_blks)?;
             sp.high_water = i64::from(eff_hw);
             let mut cow_dead = 0u64;
             if derived {

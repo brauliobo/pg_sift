@@ -370,9 +370,7 @@ pub unsafe extern "C" fn sift_blk_read(
     pg_call_res(rel, || blk_read_inner(rel, blk, lockmode))
 }
 pub fn blk_new_inner(rel: *mut sift_abi::HostRel, blk: u32) -> Result<i32, SiftError> {
-    sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb| unsafe {
-        sift_f2r_pg_blk_new_raw_try(rel, blk, output, eb)
-    })
+    unsafe { sift_f2r_pg_blk_new_raw_try(rel, blk) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_blk_new(rel: *mut sift_abi::HostRel, blk: u32) -> i32 {
@@ -422,11 +420,7 @@ pub fn standby_recycled_inner(
     }
     if snap_manifest_ver != 0 {
         let held = unsafe { sift_struct_read_meta(rel) };
-        let mut now = 0u64;
-        let got = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-            sift_f2r_pg_meta_version_now_try(rel, held, &mut now, output, eb)
-        })?;
-        if got {
+        if let Some(now) = unsafe { sift_f2r_pg_meta_version_now_try(rel, held)? } {
             return Ok(now != snap_manifest_ver);
         }
     }

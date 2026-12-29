@@ -20,12 +20,11 @@ use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 sift_pg_base::pg_backend_local! {
     static BULK_BUILDING_RELID: Cell<u32> = const { Cell::new(0) };
 }
@@ -270,13 +269,8 @@ fn alloc_bulk_extent_inner(
             *run_out = ptr::null_mut();
             return Ok(true);
         }
-        if empty_only {
-            let reusable = sift_pg_base::guard::host_out(0u64, |output, eb| {
-                sift_rs_fsm_reusable_blocks(rel, output, eb)
-            })?;
-            if reusable != 0 {
-                return Ok(false);
-            }
+        if empty_only && sift_rs_fsm_reusable_blocks(rel)? != 0 {
+            return Ok(false);
         }
         struct ExtUnlock(*mut c_void);
         impl Drop for ExtUnlock {
@@ -287,9 +281,7 @@ fn alloc_bulk_extent_inner(
         ctx_exclusive_inner(&mut cg.0)?;
         let hw = sift_fsm_high_water(&mut cg.0);
         let _ext_guard = ExtUnlock(rel.cast());
-        let eof = sift_pg_base::guard::host_out(0u32, |eof, eb| {
-            sift_f2r_pg_ext_lock_zero_try(rel, hw, want_blocks, eof, eb)
-        })?;
+        let eof = sift_f2r_pg_ext_lock_zero_try(rel, hw, want_blocks)?;
         high_water_check_inner(eof, want_blocks)?;
         sift_f2r_pg_test_bulk_extent_fail_try()?;
         let mut x = PgXlog::start(rel, cg.0.buf0)?;
@@ -366,7 +358,7 @@ pub unsafe fn bulk_run_begin_inner(
             MAX_BLOCK_NUMBER,
             &mut max_end,
         ))?;
-        host_result!(sift_f2r_pg_test_disk_full_try(max_end))?;
+        sift_f2r_pg_test_disk_full_try(max_end)?;
         let mut fresh = Vec::with_capacity(sorted.len());
         for e in &sorted {
             let start = e.start;
@@ -374,9 +366,7 @@ pub unsafe fn bulk_run_begin_inner(
             if rel_nblocks(rel)? >= end {
                 continue;
             }
-            let (fs, fn_) = sift_pg_base::guard::host_out((0u32, 0u32), |(fs, fn_), eb| {
-                sift_f2r_pg_smgr_extend_gap_and_run_try(rel, start, end, fs, fn_, eb)
-            })?;
+            let (fs, fn_) = sift_f2r_pg_smgr_extend_gap_and_run_try(rel, start, end)?;
             if fn_ > 0 {
                 fresh.push(CSiftExtent {
                     start: fs,
@@ -419,7 +409,7 @@ pub unsafe fn bulk_run_write_inner(
     page: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
-        (host_result!(sift_f2r_pg_test_disk_full_try(blk + 1)))?;
+        sift_f2r_pg_test_disk_full_try(blk + 1)?;
         (sift_f2r_pg_smgr_bulk_write_try((*run).state.cast(), blk, page))?;
         (*run).written = true;
         Ok(())
@@ -430,10 +420,7 @@ pub unsafe extern "C" fn sift_bulk_run_abort(run: *mut CSiftBulkRun) {
     unsafe {
         let r = &mut *run;
         if r.written {
-            let mut eb = SiftErrBuf::default();
-            {
-                let _ = sift_f2r_pg_smgr_bulk_finish_try(r.state.cast(), true, &mut eb);
-            }
+            let _ = sift_f2r_pg_smgr_bulk_finish_try(r.state.cast(), true);
         }
         sift_r3_pfree(r.fresh);
         sift_r3_pfree(run);
@@ -446,7 +433,7 @@ pub unsafe extern "C" fn sift_bulk_run_end(run: *mut CSiftBulkRun) {
 pub unsafe fn bulk_run_end_inner(run: *mut CSiftBulkRun) -> Result<(), SiftError> {
     unsafe {
         let r = &mut *run;
-        host_result!(sift_f2r_pg_smgr_bulk_finish_try(r.state.cast(), false))?;
+        sift_f2r_pg_smgr_bulk_finish_try(r.state.cast(), false)?;
         sift_r3_pfree(r.fresh);
         sift_r3_pfree(run);
         Ok(())

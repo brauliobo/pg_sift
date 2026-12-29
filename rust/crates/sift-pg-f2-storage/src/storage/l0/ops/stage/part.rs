@@ -37,18 +37,7 @@ fn part_home(mask: u32, part_id: u64) -> usize {
 fn new_rowbuf(
     st: *const HostTransactionStage,
 ) -> Result<*mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf, SiftError> {
-    let mut rb = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let rc = unsafe {
-        sift_r3_l0_rowbuf_new_try(
-            st_spec(st),
-            st_row_source(st) == SIFT_STAGE_HEAP_REFS,
-            &mut rb,
-            &mut eb,
-        )
-    };
-    sift_pg_base::pg::error::check_status(rc, &eb)?;
-    Ok(rb)
+    unsafe { sift_r3_l0_rowbuf_new_try(st_spec(st), st_row_source(st) == SIFT_STAGE_HEAP_REFS) }
 }
 fn part_htab_rebuild(st: *mut HostTransactionStage) -> Result<(), SiftError> {
     unsafe {
@@ -155,18 +144,10 @@ fn take_update(
         if (*q).pos == (*q).n {
             drop_updates(head);
         } else {
-            let mut eb = SiftErrBuf::default();
             if (*q).pos == 1 {
-                let rc = sift_r3_l0_spool_rewind_try((*q).rows.cast(), &mut eb);
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                sift_r3_l0_spool_rewind_try((*q).rows.cast())?;
             }
-            let rc = sift_r3_l0_spool_read_try(
-                (*q).rows.cast(),
-                (&raw mut (*q).first).cast(),
-                8,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_l0_spool_read_try((*q).rows.cast(), (&raw mut (*q).first).cast(), 8)?;
         }
         Ok(true)
     }
@@ -181,17 +162,14 @@ pub unsafe fn sift_r3_stage_part_get(
         let mut part_id = 0u64;
         let mut key_lo = [0u8; SIFT_BOUND_BYTES];
         let mut key_hi = [0u8; SIFT_BOUND_BYTES];
-        let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_l0_manifest_route_try(
+        sift_r3_l0_manifest_route_try(
             rel,
             st_routing_mut(st),
             key,
             &mut part_id,
             key_lo.as_mut_ptr(),
             key_hi.as_mut_ptr(),
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        )?;
         let existing = stage_part_find(st, part_id, &key_lo, &key_hi);
         if !existing.is_null() {
             *out = existing;
@@ -272,10 +250,9 @@ pub unsafe fn sift_r3_stage_part_mark_dropped(
 ) -> Result<(), SiftError> {
     unsafe {
         let old = sift_r3_mcxt_switch(st_cx(st));
-        let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_l0_bms_add_member_try(p.dropped, row_idx as i32, &mut p.dropped, &mut eb);
+        let res = sift_r3_l0_bms_add_member_try(p.dropped, row_idx as i32);
         sift_r3_mcxt_switch(old);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        p.dropped = res?;
         p.ndropped += 1;
         *st_ndropped_mut(st) += 1;
         Ok(())
@@ -401,7 +378,6 @@ pub unsafe fn sift_r3_stage_queue_update(
         }
         let old = sift_r3_mcxt_switch(st_cx(st));
         let res = (|| -> Result<(), SiftError> {
-            let mut eb = SiftErrBuf::default();
             let head = st_updates_slot(st).cast::<*mut UpdateQueue>();
             let mut q = *head;
             if q.is_null() || (*q).by.cid != by.cid || (*q).by.sub != by.sub || (*q).pos != 0 {
@@ -419,16 +395,9 @@ pub unsafe fn sift_r3_stage_queue_update(
                 q = nq;
             } else {
                 if (*q).rows.is_null() {
-                    let rc = sift_r3_l0_spool_pool_try(pool, &mut (*q).rows, &mut eb);
-                    sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    (*q).rows = sift_r3_l0_spool_pool_try(pool)?;
                 }
-                let rc = sift_r3_l0_spool_write_top_try(
-                    (*q).rows.cast(),
-                    (&raw const tid).cast(),
-                    8,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                sift_r3_l0_spool_write_top_try((*q).rows.cast(), (&raw const tid).cast(), 8)?;
             }
             (*q).n += 1;
             Ok(())

@@ -252,8 +252,10 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
             crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(rel, &mut m, err);
         sift_pg_base::try_status!(st);
         let mut reusable = 0u64;
-        let st =
-            crate::f2::manifest::fsm::check::sift_rs_fsm_reusable_blocks(rel, &mut reusable, err);
+        let st = crate::guard::run_ffi(err, || {
+            reusable = crate::f2::manifest::fsm::check::sift_rs_fsm_reusable_blocks(rel)?;
+            Ok(())
+        });
         sift_pg_base::try_status!(st);
         let mut fsm_shrink = crate::f2::manifest::common::CSiftFsmStats::default();
         if need_fsm_stats {
@@ -349,37 +351,35 @@ pub unsafe fn sift_f2s3_tail_fsm_action_try(
                 fsm_rt_release::meta_pool_drain_inner(rel)?;
                 fsm_rt_release::reclaim_rel_inner(rel, true, true).map(|_| ())
             }),
-            6 | 7 | 8 | 9 | 13 => {
-                let mut u = 0u32;
-                let s = match action {
-                    6 => {
-                        fsm_check::sift_rs_fsm_meta_short_below(rel, a as u32, b != 0, &mut u, err)
-                    }
-                    7 => fsm_check::sift_rs_fsm_meta_used_from(rel, a as u32, &mut u, err),
-                    8 => fsm_check::sift_rs_fsm_slab_rehome_start(rel, a as u32, &mut u, err),
+            6 | 7 | 8 | 9 | 13 => crate::guard::run_ffi(err, || {
+                let u = match action {
+                    6 => fsm_check::sift_rs_fsm_meta_short_below(rel, a as u32, b != 0)?,
+                    7 => fsm_check::sift_rs_fsm_meta_used_from(rel, a as u32)?,
+                    8 => fsm_check::sift_rs_fsm_slab_rehome_start(rel, a as u32)?,
                     9 => {
                         sift_f2s3_tail_visit(8);
-                        fsm_check::sift_rs_fsm_rehome_cut(rel, a as u32, b as u32, &mut u, err)
+                        fsm_check::sift_rs_fsm_rehome_cut(rel, a as u32, b as u32)?
                     }
-                    _ => crate::guard::run_ffi(err, || {
-                        fsm_rehome_coalesce::sift_rs_fsm_rehome_lists(rel, a as u32, &mut u)
-                    }),
+                    _ => {
+                        let mut u = 0u32;
+                        fsm_rehome_coalesce::sift_rs_fsm_rehome_lists(rel, a as u32, &mut u)?;
+                        u
+                    }
                 };
                 v = u64::from(u);
-                s
-            }
-            10 | 11 => {
-                let mut ok = false;
-                let s = if action == 10 {
-                    fsm_check::sift_rs_fsm_rehome_ready(rel, a as u32, b as u32, &mut ok, err)
+                Ok(())
+            }),
+            10 | 11 => crate::guard::run_ffi(err, || {
+                let ok = if action == 10 {
+                    fsm_check::sift_rs_fsm_rehome_ready(rel, a as u32, b as u32)?
                 } else {
-                    crate::guard::run_ffi(err, || {
-                        fsm_rehome_coalesce::sift_rs_fsm_slab_room_below(rel, a as u32, &mut ok)
-                    })
+                    let mut ok = false;
+                    fsm_rehome_coalesce::sift_rs_fsm_slab_room_below(rel, a as u32, &mut ok)?;
+                    ok
                 };
                 v = u64::from(ok);
-                s
-            }
+                Ok(())
+            }),
             12 => {
                 let mut blk = 0u64;
                 crate::guard::run_ffi(err, || {

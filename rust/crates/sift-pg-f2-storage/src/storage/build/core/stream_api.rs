@@ -10,7 +10,7 @@ pub unsafe extern "C" fn sift_f2_build_rel(bs: *const sift_abi::HostF2Build) -> 
     unsafe { sift_r3_f2_build_rel(bs) }
 }
 pub unsafe extern "C" fn sift_f2_build_drop(bs: *mut sift_abi::HostF2Build, unwind: bool) {
-    unsafe { pg_global::call(|eb| sift_r3_f2_build_drop(bs, unwind, eb)) };
+    unsafe { pg_global::result(|| sift_r3_f2_build_drop(bs, unwind)) };
 }
 pub unsafe extern "C" fn sift_part_stream_push_cursor_row(
     w: *mut SiftPartStreamWriter,

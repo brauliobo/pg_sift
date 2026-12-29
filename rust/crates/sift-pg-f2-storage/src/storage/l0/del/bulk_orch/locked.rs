@@ -146,18 +146,14 @@ pub(super) unsafe fn del_bulk_locked(
             slab_busy = absorbed == SIFT_DEL_SLAB_BUSY;
             if slab_busy {
                 if let Some(fl) = flush_out {
-                    check_st(
-                        sift_r3_del_pend_release_trimmed_try(
-                            rel,
-                            part_id,
-                            key_lo,
-                            pend_rb.settled,
-                            settled_pages,
-                            nsettled_pages,
-                            false,
-                            &mut eb,
-                        ),
-                        &eb,
+                    sift_r3_del_pend_release_trimmed_try(
+                        rel,
+                        part_id,
+                        key_lo,
+                        pend_rb.settled,
+                        settled_pages,
+                        nsettled_pages,
+                        false,
                     )?;
                     *fl = tv.l0_head();
                     guard.disarm();
@@ -187,11 +183,7 @@ pub(super) unsafe fn del_bulk_locked(
                 )?;
             }
         }
-        let mut rm_ptr = ptr::null_mut();
-        check_st(
-            sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, 0, &mut rm_ptr, &mut eb),
-            &eb,
-        )?;
+        let rm_ptr = sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, 0)?;
         let rm_guard = RemapGuard(rm_ptr);
         let (parts, nparts) = mf_read_parts(rel, &entry)?;
         let mut updated: Vec<CPartDesc> = vec![zeroed(); nparts.max(1) as usize];
@@ -249,10 +241,7 @@ pub(super) unsafe fn del_bulk_locked(
                     push_ext = true;
                 }
                 if hit.nm > 0 {
-                    check_st(
-                        sift_r3_del_derived_req_try(rel, pd_level(d) > 0, hit.nm, &mut eb),
-                        &eb,
-                    )?;
+                    sift_r3_del_derived_req_try(rel, pd_level(d) > 0, hit.nm)?;
                 }
                 resolved += hit.nm;
                 sift_r3_mcxt_switch(pcx.old);

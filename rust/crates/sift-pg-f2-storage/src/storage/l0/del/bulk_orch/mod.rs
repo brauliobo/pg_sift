@@ -378,46 +378,22 @@ unsafe fn stage_fold_pend(
     pend_head_out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let mut blk = INVALID_BLOCK_NUMBER;
-        check_st(
-            sift_r3_del_pend_settle_try(
-                rel,
-                part_id,
-                pend_base,
-                keep.add(nin_recs.max(0) as usize),
-                nsettle - nin_recs,
-                &mut blk,
-                &mut eb,
-            ),
-            &eb,
+        let mut blk = sift_r3_del_pend_settle_try(
+            rel,
+            part_id,
+            pend_base,
+            keep.add(nin_recs.max(0) as usize),
+            nsettle - nin_recs,
         )?;
         ed.new_pend_del_blk = blk;
         *pend_head_out = blk;
         if nwaiting > 0 {
-            check_st(
-                sift_r3_del_pend_chain_try(
-                    rel, part_id, blk, waiting, nwaiting, wait, &mut blk, &mut eb,
-                ),
-                &eb,
-            )?;
+            blk = sift_r3_del_pend_chain_try(rel, part_id, blk, waiting, nwaiting, wait)?;
             ed.new_pend_del_blk = blk;
             *pend_head_out = blk;
         }
         if nsuffix > 0 {
-            check_st(
-                sift_r3_del_pend_chain_try(
-                    rel,
-                    part_id,
-                    blk,
-                    suffix,
-                    nsuffix,
-                    suffix_wait,
-                    &mut blk,
-                    &mut eb,
-                ),
-                &eb,
-            )?;
+            blk = sift_r3_del_pend_chain_try(rel, part_id, blk, suffix, nsuffix, suffix_wait)?;
             ed.new_pend_del_blk = blk;
             *pend_head_out = blk;
         }
@@ -445,14 +421,13 @@ unsafe fn commit_edit_and_disarm(
     guard: &mut UncommittedGuard,
     pend_rb: &mut PendRollbackGuard,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
     let mut committed = false;
-    let cres = unsafe { sift_r3_del_commit_edit_try(rel, entry, tv, ed, &mut committed, &mut eb) };
+    let cres = unsafe { sift_r3_del_commit_edit_try(rel, entry, tv, ed, &mut committed) };
     if committed {
         guard.disarm();
         pend_rb.active = false;
     }
-    check_st(cres, &eb)?;
+    cres?;
     guard.disarm();
     pend_rb.active = false;
     Ok(())
@@ -633,12 +608,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
         }
         let mut eb = SiftErrBuf::default();
         let old = sift_r3_mcxt_current();
-        let mut mem = ptr::null_mut();
-        let mut root_cx = ptr::null_mut();
-        check_st(
-            sift_r3_del_mem_begin_try(c"f2_bulkdelete".as_ptr(), &mut mem, &mut root_cx, &mut eb),
-            &eb,
-        )?;
+        let (mem, root_cx) = sift_r3_del_mem_begin_try(c"f2_bulkdelete".as_ptr())?;
         sift_r3_mcxt_switch(root_cx);
         let _mem_guard = MemGuard { old, mem };
         let mut resolved = 0;

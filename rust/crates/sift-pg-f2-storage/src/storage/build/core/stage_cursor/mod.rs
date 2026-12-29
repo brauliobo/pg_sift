@@ -1,6 +1,5 @@
-mod io;
-use sift_pg_base::host_result;
 pub mod exports;
+mod io;
 use self::io::{cursor_cmp_col, load_chunk};
 pub(crate) use self::io::{
     stage_cursor_close_impl, stage_cursor_emit_impl, stage_cursor_open_impl,
@@ -165,11 +164,8 @@ unsafe fn cursor_read_spill(
                 cursor_seek(cur)?;
                 sift_pg_base::c::buffile_read_exact(cur.spill_file, out, n)?;
                 if !cur.owns_file {
-                    host_result!(sift_r3_stage_buffile_tell(
-                        cur.spill_file,
-                        &mut cur.next_fileno,
-                        &mut cur.next_offset
-                    ))?;
+                    (cur.next_fileno, cur.next_offset) =
+                        sift_r3_stage_buffile_tell(cur.spill_file)?;
                 }
                 return Ok(());
             } else {
@@ -182,11 +178,8 @@ unsafe fn cursor_read_spill(
                     &mut got,
                 )?;
                 if !cur.owns_file {
-                    host_result!(sift_r3_stage_buffile_tell(
-                        cur.spill_file,
-                        &mut cur.next_fileno,
-                        &mut cur.next_offset
-                    ))?;
+                    (cur.next_fileno, cur.next_offset) =
+                        sift_r3_stage_buffile_tell(cur.spill_file)?;
                 }
                 if got == 0 {
                     return Err(corrupt_err("sift: staged build spill truncated"));

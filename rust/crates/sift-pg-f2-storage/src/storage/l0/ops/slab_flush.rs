@@ -170,16 +170,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let (mut skip, mut started, mut active) = (false, 0u64, false);
-        let rc = sift_r3_l0_slab_flush_at_prep_try(
-            rel,
-            part_id,
-            &mut skip,
-            &mut started,
-            &mut active,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        let (skip, started, active) = sift_r3_l0_slab_flush_at_prep_try(rel, part_id)?;
         if skip {
             *out = false;
             return Ok(());
@@ -291,8 +282,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
             *out = false;
             return Ok(());
         }
-        let rc = sift_r3_l0_post_flush_try(rel, entry.as_ptr().cast(), &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_r3_l0_post_flush_try(rel, entry.as_ptr().cast())?;
         *out = true;
         Ok(())
     }

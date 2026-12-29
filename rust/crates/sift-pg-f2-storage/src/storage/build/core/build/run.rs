@@ -1,5 +1,4 @@
 use super::*;
-use sift_pg_base::host_result;
 pub(super) unsafe fn write_part_rb(
     b: CBuildPtr,
     rb: *mut CRowBuf,
@@ -151,7 +150,7 @@ pub(super) fn flush_stage_work(b: CBuildPtr) -> Result<(), SiftError> {
         sift_r3_f2_stage_flush_work((*b.stage()).cast(), rb, *b_ended(b), *b_nended(b))?;
         *b_nended(b) = 0;
         build_rowbuf_reset_impl(&mut *rb);
-        host_result!(sift_r3_bs_shred_reset_keys_try(b.index().cast()))?;
+        sift_r3_bs_shred_reset_keys_try(b.index().cast())?;
         if alloc_bytes > (*rb).mem_bytes as usize {
             sift_r3_p1_mem_release_os(alloc_bytes - (*rb).mem_bytes as usize);
         }
@@ -253,7 +252,6 @@ pub(super) unsafe fn build_ranges(
             return Ok(());
         }
         sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
-        let mut eb = SiftErrBuf::default();
         let sample_cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_bs_allocset_create_try(b.cx(), c"sift f2 build sample".as_ptr(), output, eb)
         })?;
@@ -278,17 +276,11 @@ pub(super) unsafe fn build_ranges(
                 boundary_inversion: false,
                 last: [0u8; SIFT_BOUND_BYTES],
             };
-            let visit_res = sift_r3_bld_sample_visit_try(
-                b.heap().cast(),
-                info,
-                plan,
-                &mut sample,
-                sample_cx,
-                &mut eb,
-            );
-            if visit_res != SiftStatus::Ok {
+            if let Err(e) =
+                sift_r3_bld_sample_visit_try(b.heap().cast(), info, plan, &mut sample, sample_cx)
+            {
                 sift_r3_bs_rowbuf_free(sample.rb);
-                return Err(err_from_buf(visit_res, &eb));
+                return Err(e);
             }
             sift_r3_bld_progress_build_count(sample.n, plan.capacity);
             let (mem_bpr, comp_bpr) = if (*sample.rb).n > 0 && sample.n >= 2 {
@@ -306,7 +298,7 @@ pub(super) unsafe fn build_ranges(
             };
             let freed = (*sample.rb).mem_bytes as usize;
             sift_r3_bs_rowbuf_free(sample.rb);
-            crate::guard::call_host(|eb| sift_r3_bs_shred_reset_keys_try(b.index().cast(), eb))?;
+            sift_r3_bs_shred_reset_keys_try(b.index().cast())?;
             sift_r3_p1_mem_release_os(freed);
             if mem_bpr == 0.0 {
                 return Ok(());
@@ -360,15 +352,11 @@ pub(super) unsafe fn build_ranges(
                 }
             }
             if *b.ranges() > 1 {
-                let mut id = sift_pg_base::guard::host_out(0u64, |output, eb| {
-                    sift_r3_bld_manifest_split_empty_try(
-                        b.index().cast(),
-                        bounds.as_ptr(),
-                        (*b.ranges()) - 1,
-                        output,
-                        eb,
-                    )
-                })?;
+                let mut id = sift_r3_bld_manifest_split_empty_try(
+                    b.index().cast(),
+                    bounds.as_ptr(),
+                    (*b.ranges()) - 1,
+                )?;
                 let old_sz = core::mem::size_of::<CBuildRange>();
                 let new_sz = (*b.ranges() as usize) * old_sz;
                 let mut eb = SiftErrBuf::default();
@@ -406,9 +394,8 @@ pub(super) unsafe fn serial_end(b_raw: *mut u8, outer: u32, unwind: bool) {
             if unwind {
                 sift_r3_bld_derived_view_end(b.derived_ptr().cast_mut());
             }
-            let mut eb = SiftErrBuf::default();
-            let _ = sift_r3_f2_build_abort_ranged(b_raw.cast(), &mut eb);
-            let _ = sift_r3_f2_build_drop(b_raw.cast(), unwind, &mut eb);
+            let _ = sift_r3_f2_build_abort_ranged(b_raw.cast());
+            let _ = sift_r3_f2_build_drop(b_raw.cast(), unwind);
         }
         sift_r3_bld_set_col_building(outer);
     }

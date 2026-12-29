@@ -193,9 +193,6 @@ SIFT_PG_LEAF(sift_cf2_pg_gate, (uint32 arg_n0, SiftErrBuf *err)) {
 SIFT_PG_LEAF(sift_cf2_pg_reuse_log, (void *arg_p0, void *arg_p1, uint32 arg_n0, SiftErrBuf *err)) {
 	sift_fsm_struct_reuse_log(arg_p0, arg_p1, arg_n0);
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_maintenance, (void *arg_p0, bool arg_b0, SiftErrBuf *err)) {
-	(void) sift_f2_maint_request(arg_p0, arg_b0 ? SIFT_MK_DERIVED_REFRESH : SIFT_MK_TAIL_SHRINK, 0, NULL);
-} SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_fence, (uint64 *arg_u1, void *arg_p0, uint32 arg_n0, uint32 arg_n1, uint64 arg_u0, SiftErrBuf *err)) {
 	(*arg_u1) = sift_f2s_bridge_fence(arg_p0, arg_n0, arg_n1, FullTransactionIdFromU64(arg_u0));
 } SIFT_PG_END
@@ -236,17 +233,6 @@ SIFT_PG_LEAF(sift_cf2_pg_invalidate_blocks, (void *arg_p0, uint32 *arg_n0, bool 
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_split_lock, (void *arg_p0, bool arg_b0, SiftErrBuf *err)) {
 	LockPage(arg_p0, SIFT_F2_SPLIT_LOCK_BLKNO, arg_b0 ? ExclusiveLock : ShareLock);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_spool, (void *arg_p0, uint32 arg_n0, void *arg_p1, uint64 arg_u0, SiftErrBuf *err)) {
-	void	  **sp = arg_p0;
-	if (arg_n0 == 0)
-		*sp = sift_spool_budget(256);
-	else if (arg_n0 == 1)
-		sift_spool_write(*sp, arg_p1, (Size) arg_u0);
-	else if (arg_n0 == 2)
-		sift_spool_rewind(*sp);
-	else
-		sift_spool_read(*sp, arg_p1, (Size) arg_u0);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_file, (void *arg_p0, uint32 arg_n0, void *arg_p1, uint64 arg_u0, SiftErrBuf *err)) {
 	void	  **h = arg_p0;
@@ -289,11 +275,6 @@ SIFT_PG_LEAF(sift_cf2_pg_tail_view, (void *arg_p1, void *arg_p0, uint32 arg_n0, 
 		v->ncd_entries = v->col_delta.npages;
 	} else
 		v->cd_mask = sift_col_delta_head_mask(&d, v);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_plan_cache, (void *arg_p0, void *arg_p1, bool *arg_b1, bool arg_b0, void **arg_p3, void *arg_p2, SiftErrBuf *err)) {
-	SiftShmIndexMeta meta = sift_col_meta_shm(arg_p0, arg_p1);
-	if (((*arg_b1) = (!arg_b0 || sift_plan_cache_matches(arg_p0, &meta))))
-		(*arg_p3) = (void *) sift_plan_cache_get_meta(arg_p0, &meta, arg_p2);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_manifest_match, (bool *arg_b0, void *arg_p2, void *arg_p0, void *arg_p1, void *arg_p3, SiftErrBuf *err)) {
 	(*arg_b0) = ((SiftManifestMatch) arg_p2) (arg_p0, arg_p1, arg_p3);

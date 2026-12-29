@@ -218,22 +218,6 @@ typedef struct F2tInsert
 	bool unique;
 } F2tInsert;
 extern SiftStatus sift_f2t_insert(F2tInsert *c, SiftErrBuf *err);
-typedef struct F2tCommitManifest
-{
-	void *relation;
-	void *key;
-	void *drop_gens;
-	void *parts;
-	void *release;
-	void *scopes;
-	int64 drop_count;
-	int64 add_count;
-	int64 release_count;
-	int64 update_count;
-	uint64 part_id;
-	uint64 signature;
-} F2tCommitManifest;
-extern SiftStatus sift_f2t_commit_manifest(F2tCommitManifest *c, SiftErrBuf *err);
 typedef struct F2tFindVersion
 {
 	void *relation;
@@ -244,29 +228,6 @@ typedef struct F2tFindVersion
 	bool found;
 } F2tFindVersion;
 extern SiftStatus sift_f2t_find_version(F2tFindVersion *c, SiftErrBuf *err);
-typedef struct F2tBeginRead
-{
-	void *relation;
-	void *reader;
-	bool lock;
-} F2tBeginRead;
-extern SiftStatus sift_f2t_begin_read(F2tBeginRead *c, SiftErrBuf *err);
-typedef struct F2tOpenSource
-{
-	void *entry;
-	void *cursor;
-} F2tOpenSource;
-extern SiftStatus sift_f2t_open_source(F2tOpenSource *c, SiftErrBuf *err);
-typedef struct F2tNextSource
-{
-	void *relation;
-	void *entry;
-	void *cursor;
-	void *page;
-	int64 depth;
-	bool found;
-} F2tNextSource;
-extern SiftStatus sift_f2t_next_source(F2tNextSource *c, SiftErrBuf *err);
 typedef struct F2tReleaseUnpublished
 {
 	void *relation;
@@ -287,12 +248,6 @@ typedef struct F2tShareRoot
 	uint64 head;
 } F2tShareRoot;
 extern SiftStatus sift_f2t_share_root(F2tShareRoot *c, SiftErrBuf *err);
-typedef struct F2tCatchRelease
-{
-	int64 buffer;
-	uint64 holdoff;
-} F2tCatchRelease;
-extern SiftStatus sift_f2t_catch_release(F2tCatchRelease *c, SiftErrBuf *err);
 typedef struct F2tMaintenance
 {
 	void *relation;
@@ -315,12 +270,6 @@ typedef struct F2tTrySeal
 	bool sealed;
 } F2tTrySeal;
 extern SiftStatus sift_f2t_try_seal(F2tTrySeal *c, SiftErrBuf *err);
-typedef struct F2tOpenPreagg
-{
-	void *relation;
-	void *part;
-} F2tOpenPreagg;
-extern SiftStatus sift_f2t_open_preagg(F2tOpenPreagg *c, SiftErrBuf *err);
 typedef struct F2tVisibility
 {
 	void *relation;
@@ -372,30 +321,6 @@ typedef struct F2tCardView
 	bool exact;
 } F2tCardView;
 extern SiftStatus sift_f2t_card_view(F2tCardView *c, SiftErrBuf *err);
-typedef struct F2tPinWindow
-{
-	void *relation;
-	void *snapshot;
-	void *window;
-	void *schema;
-	void *predicates;
-	int64 count;
-} F2tPinWindow;
-extern SiftStatus sift_f2t_pin_window(F2tPinWindow *c, SiftErrBuf *err);
-typedef struct F2tTakeTable
-{
-	void *window;
-	void *relation;
-	void *schema;
-	void *pin;
-} F2tTakeTable;
-extern SiftStatus sift_f2t_take_table(F2tTakeTable *c, SiftErrBuf *err);
-typedef struct F2tWindowStats
-{
-	void *window;
-	uint64 stats;
-} F2tWindowStats;
-extern SiftStatus sift_f2t_window_stats(F2tWindowStats *c, SiftErrBuf *err);
 typedef struct F2tFeedWindow
 {
 	void *window;
@@ -406,13 +331,6 @@ typedef struct F2tFeedWindow
 	bool found;
 } F2tFeedWindow;
 extern SiftStatus sift_f2t_feed_window(F2tFeedWindow *c, SiftErrBuf *err);
-typedef struct F2tCreateArena
-{
-	void *context;
-	void *arena;
-	uint64 bytes;
-} F2tCreateArena;
-extern SiftStatus sift_f2t_create_arena(F2tCreateArena *c, SiftErrBuf *err);
 typedef struct F2tUnpackGranule
 {
 	void *cube;
@@ -430,13 +348,6 @@ typedef struct F2tReadLedger
 	void *ledger;
 } F2tReadLedger;
 extern SiftStatus sift_f2t_read_ledger(F2tReadLedger *c, SiftErrBuf *err);
-typedef struct F2tLedgerRecord
-{
-	void *ledger;
-	void *record;
-	int64 index;
-} F2tLedgerRecord;
-extern SiftStatus sift_f2t_ledger_record(F2tLedgerRecord *c, SiftErrBuf *err);
 typedef struct F2tDerivedPart
 {
 	void *relation;

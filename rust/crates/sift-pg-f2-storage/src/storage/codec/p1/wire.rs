@@ -270,10 +270,7 @@ fn shared_codecs_deserialize_impl(
                     let rl = rd_u32(&mut p, end)?;
                     let raw = scope_alloc(rl as usize, false)?.cast::<u8>();
                     rd_bytes(&mut p, end, raw, rl as usize)?;
-                    let mut cb = ptr::null_mut();
-                    let cdict = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                        sift_r3_p1_cdict_in(cx, raw.cast(), rl as usize, &mut cb, output, eb)
-                    })?;
+                    let (_cb, cdict) = sift_r3_p1_cdict_in(cx, raw.cast(), rl as usize)?;
                     if !cdict.is_null() {
                         *pc.cdict.add(c) = cdict;
                         *pc.raw.add(c) = raw;

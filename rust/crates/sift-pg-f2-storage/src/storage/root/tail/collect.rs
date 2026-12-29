@@ -38,14 +38,7 @@ pub(super) unsafe fn slab_run_start(rel: *mut HostRel, high_water: u32) -> Resul
     unsafe {
         sift_f2s3_tail_visit(1);
         let mut lo = high_water;
-        let mut eb = SiftErrBuf::default();
-        while lo > 0 {
-            let mut is_meta = false;
-            let st = sift_f2s3_tail_fsm_is_meta_try(rel, lo - 1, &mut is_meta, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
-            if !is_meta {
-                break;
-            }
+        while lo > 0 && sift_f2s3_tail_fsm_is_meta_try(rel, lo - 1)? {
             lo -= 1;
         }
         Ok(lo)
@@ -62,14 +55,10 @@ pub(super) unsafe fn tail_add(
     mut part: CTailPart,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let mut is_meta = Vec::with_capacity(n);
         let exts = opt_slice(ext, n);
         for e in exts {
-            let mut m = false;
-            let st = sift_f2s3_tail_fsm_is_meta_try(rel, e.start, &mut m, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
-            is_meta.push(m);
+            is_meta.push(sift_f2s3_tail_fsm_is_meta_try(rel, e.start)?);
         }
         let span = summarize_extents(kind, t.slab_lo, t.high_water, exts, &is_meta);
         if t.n == t.cap {

@@ -10,10 +10,7 @@ pub(super) unsafe fn begin_preagg_with_plan(
     w: CStreamPtr,
     plan: *const sift_abi::handles::Plan,
 ) -> Result<(), SiftError> {
-    let pa = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_r3_bs_preagg_begin_try(*w.rel(), plan.cast(), *w.pa_cap(), output, eb)
-    })?;
-    unsafe { *w.pa() = pa };
+    unsafe { *w.pa() = sift_r3_bs_preagg_begin_try(*w.rel(), plan.cast(), *w.pa_cap())? };
     Ok(())
 }
 use crate::c::sift_host_realloc;
@@ -400,18 +397,14 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                     )?;
                     *w.pa_cap() = new_cap;
                 }
-                let added = sift_pg_base::guard::host_out(false, |output, eb| {
-                    sift_r3_bs_preagg_add_granule_try(
-                        (*w.pa()).cast(),
-                        g,
-                        *w.gcols(),
-                        cnt,
-                        gi.dicts.cast(),
-                        enc.len,
-                        output,
-                        eb,
-                    )
-                })?;
+                let added = sift_r3_bs_preagg_add_granule_try(
+                    (*w.pa()).cast(),
+                    g,
+                    *w.gcols(),
+                    cnt,
+                    gi.dicts.cast(),
+                    enc.len,
+                )?;
                 (*gdesc).flags |=
                     SIFT_GDESC_HAS_PREAGG | if added { 0 } else { SIFT_GDESC_PREAGG_SKIP };
             }

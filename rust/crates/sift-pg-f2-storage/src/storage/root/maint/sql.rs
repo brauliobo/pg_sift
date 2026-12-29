@@ -534,9 +534,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                 let m = read_meta_inner(g.rel)?;
                 let st = inspect_free_inner(g.rel)?;
                 let nb = g.nblocks;
-                let hw = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                    sift_rs_fsm_effective_high_water(g.rel, m.high_water, nb, output, eb)
-                })?;
+                let hw = sift_rs_fsm_effective_high_water(g.rel, m.high_water, nb)?;
                 let fb = st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks;
                 let used = u64::from(hw.min(nb)).saturating_sub(fb);
                 let fs = [

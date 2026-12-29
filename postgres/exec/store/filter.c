@@ -481,22 +481,11 @@ SiftStatus sift_pg_f2store_agg_card_leaf(void **p_0, void **p_1, void **p_2, uin
 					(void) ((*p_0) = (*p_2) ? (void *) sift_card_col((const SiftCardStatsView *) (*p_2), (*w_1))
 											: NULL)));
 }
-SiftStatus sift_pg_f2store_plan_cache_get(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_plan_cache_get((Relation) (*p_0), (MemoryContext) p_1))); }
-SiftStatus sift_pg_f2store_f2_slab_view(void **p_0, void *p_1, void *p_2, void *p_3, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		(void) ((*p_0) = (void *) sift_f2_slab_view((Relation) (*p_0), (SiftF2Store *) p_1,
-													(const SiftPlanSnapshot *) p_2, (MemoryContext) p_3)));
-}
-SiftStatus sift_pg_f2store_part_section(void **p_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_part_section((const SiftPart *) (*p_0), (uint16) w_1))); }
-SiftStatus sift_pg_f2store_part_read_section_bytes(void *p_0, void *p_1, void *p_2, void *p_3, uint64 u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_part_read_section_bytes((Relation) p_0, (const SiftPart *) p_1,
-											   (const SiftSecDirEntry *) p_2, u_0, u_1, p_3));
-}
-SiftStatus sift_pg_f2store_part_granule_dir(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_part_granule_dir((Relation) (*p_0), (const SiftPart *) p_1))); }
 SiftStatus sift_pg_f2store_part_open_desc(void **p_0, void *p_1, uint32 w_1, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(void) ((*p_0) = (void *) sift_part_open_desc((Relation) (*p_0), (const SiftPartDesc *) p_1,
 													  b_0 ? sift_derived_part_id((Relation) (*p_0)) : w_1)));
 }
 SiftStatus sift_pg_f2store_part_dict_load(void **p_0, void *p_1, uint32 w_1, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_part_dict_load((Relation) (*p_0), (const SiftPart *) p_1, s_0, (SiftDictKind) w_1))); }
-SiftStatus sift_pg_f2store_f2_pin_zones(void **p_0, void *p_1, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_f2_pin_zones((Relation) (*p_0), (SiftF2PartPin *) p_1, s_0))); }
 SiftStatus sift_pg_f2store_f2_pin_range_zone(void **p_0, void **p_1, int64 *i_0, int64 *i_1, int64 *i_2, int64 *i_3, uint32 *w_0, uint32 *w_1, uint32 *w_2, int32 *s_0, bool *b_0, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(const SiftRangeZone *rz = sift_f2_pin_range_zone((Relation) (*p_0), (SiftF2PartPin *) (*p_1),
 																   (*w_1), (*s_0), (Oid) (*w_2));
@@ -529,8 +518,6 @@ SiftStatus sift_pg_f2store_f2_pin_hold(void **p_0, void **p_1, void **p_2, void 
 					  (void) 0;
 				  });
 	); }
-SiftStatus sift_pg_f2store_f2_exc_has(void *p_0, uint32 w_1, int32 s_0, int32 s_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_f2_exc_has((const SiftVariantExcSummary *) p_0, s_0, w_1, s_1))); }
-SiftStatus sift_pg_f2store_l0_slab_rows(void *p_0, uint64 *u_0, uint32 w_1, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*u_0) = sift_l0_slab_rows((Relation) p_0, (int32) s_0, (BlockNumber) w_1))); }
 SiftStatus sift_pg_f2store_lazy_granule_open_desc(void **p_0, void **p_1, void **p_2, uint32 *w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(SiftLazyGranule lg; sift_lazy_granule_open_desc((Relation) (*p_0), (const SiftPart *) (*p_1),
 																  (*w_1), (const SiftGranuleDesc *) (*p_2), &lg),
 									  ({
@@ -555,13 +542,6 @@ SiftStatus sift_pg_f2store_granule_tids(void *p_0, void *p_1, void *p_2, void *p
 SiftStatus sift_pg_f2store_granule_strs(void *p_0, void *p_1, void *p_2, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_granule_strs((const SiftGranuleView *) p_0, s_0, (SiftStrCell *) p_1),
 				  sift_granule_tags((const SiftGranuleView *) p_0, s_0, (uint8 *) p_2));
 }
-SiftStatus sift_pg_f2store_f2_decode_keyp(void **p_0, int32 s_1, int32 s_2, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_f2_decode_keyp((const SiftGranuleView *) (*p_0), s_1, s_2))); }
-SiftStatus sift_pg_f2store_f2_decode_view(void *p_0, void *p_1, void *p_2, void **p_3, int32 s_1, int32 s_2, int32 s_3, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		(void) (*(ColView *) (*p_3) = sift_f2_decode_view((const SiftColDef *) p_0, (const SiftGranuleView *) p_1,
-														  s_1, s_2, b_0, (const uint16 *) p_2, s_3)));
-}
-SiftStatus sift_pg_f2store_f2_decode_payloads(void *p_0, void *p_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_f2_decode_payloads((const SiftGranuleView *) p_0, s_1, (ColView *) p_1)); }
-SiftStatus sift_pg_f2store_col_delta_patches_of(void *p_0, void *p_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_col_delta_patches_of((SiftColDeltaPatchIter *) p_0, (const SiftColDeltaGranMap *) p_1, (int16) s_1)); }
 SiftStatus sift_pg_f2store_col_delta_patch_next(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_col_delta_patch_next((SiftColDeltaPatchIter *) (*p_0)))); }
 SiftStatus sift_pg_f2store_par_part_entry(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, void *p_5, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(const SiftPartitionEntry e = sift_par_part_entry((const SiftParPartRef *) p_1);

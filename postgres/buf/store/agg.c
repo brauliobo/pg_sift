@@ -304,7 +304,6 @@ SiftStatus sift_pg_f2agg_bms_equal(void *p_0, void *p_1, bool *b_0, SiftErrBuf *
 SiftStatus sift_pg_f2agg_pull_varattnos(void **p_0, void *p_1, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(pull_varattnos((Node *) p_1, (Index) w_1, (Bitmapset **) p_0), (void) 0); }
 SiftStatus sift_pg_f2agg_pstrdup(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = pstrdup((const char *) (*p_0)))); }
 SiftStatus sift_pg_f2agg_make_string(void **p_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = makeString(b_0 ? pstrdup((const char *) (*p_0)) : (char *) (*p_0)))); }
-SiftStatus sift_pg_f2agg_equal(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = equal(p_0, p_1))); }
 SiftStatus sift_pg_f2agg_make_bool_const(void **p_0, bool b_0, bool b_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = makeBoolConst(b_0, b_1))); }
 SiftStatus sift_pg_f2agg_make_null_const(void **p_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = makeNullConst((Oid) w_1, -1, InvalidOid))); }
 SiftStatus sift_pg_f2agg_try_index_open_nowait(void **p_0, uint32 w_1, int32 s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_try_index_open_nowait((Oid) w_1, (LOCKMODE) s_0, b_0))); }
@@ -478,10 +477,6 @@ SiftStatus sift_pg_f2agg_f2_rel_has_embedded_preagg(void *p_0, bool *b_0, SiftEr
 		(void) ((*b_0) = sift_f2_rel_has_embedded_preagg(r));
 	); }
 SiftStatus sift_pg_f2agg_f2_store_attr_leaves(void *p_0, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*s_0) = sift_f2_store_attr_leaves((const SiftF2Store *) p_0, (AttrNumber) (*s_0)))); }
-SiftStatus sift_pg_f2agg_f2_store_open_22_3(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Relation	r = (Relation) (*p_0);
-		(void) ((*p_0) = sift_f2_store_open(r));
-	); }
 SiftStatus sift_pg_f2agg_catalog_23_0(uint64 *u_0, uint64 *u_1, uint64 *u_2, uint64 *u_3, uint64 *u_4, uint32 *w_0,
 						   uint32 *w_1, uint32 *w_2, uint32 *w_3, uint32 *w_4, uint32 *w_5, int32 *s_0, bool *b_0,
 						   bool *b_1, bool *b_2, bool *b_3, bool *b_4, bool *b_5, SiftErrBuf *err)

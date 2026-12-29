@@ -264,8 +264,7 @@ fn walk_open_part(
     part_gen: u64,
     part_id: u32,
 ) -> Result<(), SiftError> {
-    let (mut is_packed, mut packed_blk, mut ext) = (false, INVALID_BLOCK_NUMBER, ptr::null_mut());
-    let n = sift_pg_base::guard::host_out(0i32, |output, eb| unsafe {
+    let (is_packed, packed_blk, ext, n) = unsafe {
         sift_f2r_pg_walk_open_part_try(
             run.w.rel,
             run.w.open_cx,
@@ -274,13 +273,8 @@ fn walk_open_part(
             header_blk,
             part_gen,
             part_id,
-            &mut is_packed,
-            &mut packed_blk,
-            &mut ext,
-            output,
-            eb,
-        )
-    })?;
+        )?
+    };
     if is_packed {
         run.packed.push(packed_blk);
         Ok(())

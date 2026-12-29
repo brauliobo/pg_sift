@@ -58,8 +58,7 @@ pub unsafe fn sift_r3_f2_build_begin(
         *b.field::<*mut c_void>(8) = index.cast();
         *b.field::<*mut c_void>(328) = sift_r3_mcxt_current().cast();
         let mut eb = SiftErrBuf::default();
-        let mut f = ptr::null();
-        check_host(sift_r3_bld_f2_rel_try(index, &mut f, &mut eb), &eb)?;
+        let f = sift_r3_bld_f2_rel_try(index);
         *b.field::<*const CF2Rel>(16) = f;
         let spec = &*f2rel_spec(f);
         *b_keys_cover_order(b) =
@@ -92,10 +91,7 @@ pub unsafe fn sift_r3_f2_build_begin(
             &eb,
         )?;
         *b_runcx(b) = runcx.cast();
-        check_host(
-            sift_r3_f2_build_refresh_budget(bs_raw.cast(), nparticipants, &mut eb),
-            &eb,
-        )?;
+        sift_r3_f2_build_refresh_budget(bs_raw.cast(), nparticipants)?;
         *out = bs_raw.cast();
         Ok(())
     })
@@ -128,15 +124,7 @@ pub unsafe fn sift_r3_f2_build_scan(
                 &eb,
             )?;
         }
-        let mut needs_usort = false;
-        check_host(
-            crate::f2::storage::build::core::sift_r3_bs_needs_unique_sort_try(
-                bs,
-                &mut needs_usort,
-                &mut eb,
-            ),
-            &eb,
-        )?;
+        let needs_usort = crate::f2::storage::build::core::sift_r3_bs_needs_unique_sort_try(bs)?;
         if !sort.is_null() || needs_usort {
             let mut u = ptr::null_mut();
             sift_r3_bld_unique_begin_try(
@@ -148,19 +136,13 @@ pub unsafe fn sift_r3_f2_build_scan(
             )?;
             *b_unique(b) = u;
         }
-        let mut reltuples = 0.0f64;
-        check_host(
-            sift_r3_bld_table_index_scan_try(
-                b.heap().cast(),
-                b.index().cast(),
-                info,
-                progress,
-                bs,
-                scan,
-                &mut reltuples,
-                &mut eb,
-            ),
-            &eb,
+        let reltuples = sift_r3_bld_table_index_scan_try(
+            b.heap().cast(),
+            b.index().cast(),
+            info,
+            progress,
+            bs,
+            scan,
         )?;
         if !(*b_unique(b)).is_null() {
             sift_r3_bld_unique_end_try(*b_unique(b), !sort.is_null())?;
@@ -172,10 +154,7 @@ pub unsafe fn sift_r3_f2_build_scan(
             let rb_freed = sift_r3_p1_ctx_mem_allocated((**b_rb(b)).cx.cast());
             sift_r3_bs_rowbuf_free(*b_rb(b));
             *b_rb(b) = ptr::null_mut();
-            check_host(
-                sift_r3_bs_shred_reset_keys_try(b.index().cast(), &mut eb),
-                &eb,
-            )?;
+            sift_r3_bs_shred_reset_keys_try(b.index().cast())?;
             sift_r3_p1_mem_release_os(rb_freed);
             check_host(
                 sift_r3_f2_stage_scan_done((*b.stage()).cast(), &mut eb),
@@ -268,8 +247,7 @@ pub unsafe fn sift_r3_f2_build_end(
         let b = CBuildPtr(bs.cast());
         let mut freed = *b.budget() as usize;
         sift_r3_bld_derived_view_end(b.derived_ptr().cast_mut());
-        let mut eb = SiftErrBuf::default();
-        check_host(sift_r3_f2_build_stage_end(bs, &mut eb), &eb)?;
+        sift_r3_f2_build_stage_end(bs)?;
         if !(*b_rb(b)).is_null() {
             freed += sift_r3_p1_ctx_mem_allocated((**b_rb(b)).cx.cast());
             sift_r3_bs_rowbuf_free(*b_rb(b));
@@ -291,12 +269,7 @@ pub unsafe fn sift_f2_forget_file(p_0: *mut sift_abi::HostRel) {
 pub unsafe fn sift_r3_f2_forget_file(
     rel: *mut sift_abi::HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        run_status(err, || unsafe {
-            let mut eb = SiftErrBuf::default();
-            check_host(sift_r3_bld_forget_file_try(rel, &mut eb), &eb)
-        })
-    })
+    unsafe { sift_r3_bld_forget_file_try(rel) }
 }
 pub unsafe fn sift_r3_f2_ambuild(
     heap: *mut sift_abi::HostRel,
@@ -313,18 +286,7 @@ pub unsafe fn sift_r3_f2_ambuild(
         let mut start = 0i64;
         let mut choices = [0u8; 3];
         let mut eb = SiftErrBuf::default();
-        check_host(
-            sift_r3_bld_ambuild_prelude_try(
-                heap,
-                index,
-                info,
-                &mut outer,
-                &mut start,
-                &mut choices,
-                &mut eb,
-            ),
-            &eb,
-        )?;
+        sift_r3_bld_ambuild_prelude_try(heap, index, info, &mut outer, &mut start, &mut choices)?;
         let mut bs_raw = ptr::null_mut();
         let body_res = (|| -> Result<(), SiftError> {
             let mut is_uniq = false;
@@ -334,61 +296,50 @@ pub unsafe fn sift_r3_f2_ambuild(
             let budget = sift_r3_f2_build_budget(workers + 1, if is_uniq { 2 } else { 1 }) as usize;
             let mut plan = CColSample::default();
             let mut sample_cx = ptr::null_mut();
-            check_host(
-                sift_r3_bld_ambuild_setup_try(
-                    heap,
-                    index,
-                    info,
-                    &choices,
-                    cx,
-                    budget,
-                    &mut plan,
-                    &mut bs_raw,
-                    &mut sample_cx,
-                    &mut eb,
-                ),
-                &eb,
+            sift_r3_bld_ambuild_setup_try(
+                heap,
+                index,
+                info,
+                &choices,
+                cx,
+                budget,
+                &mut plan,
+                &mut bs_raw,
+                &mut sample_cx,
             )?;
             let b = CBuildPtr(bs_raw.cast());
             if plan.rows.is_null() && spec_int_keys(&*f2rel_spec(b.f())) > 0 {
                 plan = build_sample_plan(heap, *b.budget() as usize, is_conc)?;
             }
             build_ranges(b, info, &plan)?;
-            check_host(
-                sift_r3_bld_ambuild_after_ranges_try(index, sample_cx, heap, &mut eb),
-                &eb,
-            )?;
+            sift_r3_bld_ambuild_after_ranges_try(index, sample_cx, heap)?;
             let mut ran_par = false;
             check_host(
                 sift_r3_bld_par_run_try(heap, index, info, bs_raw, res_ptr, &mut ran_par, &mut eb),
                 &eb,
             )?;
             if !ran_par {
-                check_host(sift_r3_f2_build_refresh_budget(bs_raw, 1, &mut eb), &eb)?;
+                sift_r3_f2_build_refresh_budget(bs_raw, 1)?;
                 if *b.ranges() > 1 || is_uniq {
                     let direct_spill = stage_direct_spill_impl(
                         *b_est_comp_bytes(b),
                         stage_pool_cap_impl(*b.budget() as usize),
                     );
-                    check_host(
-                        sift_r3_f2_build_stage_begin(
-                            bs_raw,
-                            false,
-                            direct_spill,
-                            *b_est_comp_bytes(b) as usize,
-                            0,
-                            1,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            b_stage_stats(b).cast(),
-                            &mut eb,
-                        ),
-                        &eb,
+                    sift_r3_f2_build_stage_begin(
+                        bs_raw,
+                        false,
+                        direct_spill,
+                        *b_est_comp_bytes(b) as usize,
+                        0,
+                        1,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        b_stage_stats(b).cast(),
                     )?;
                 }
-                check_host(sift_r3_bld_gate_scan_try(&mut eb), &eb)?;
+                sift_r3_bld_gate_scan_try()?;
                 let mut htups = 0.0f64;
                 check_host(
                     sift_r3_f2_build_scan(
@@ -427,28 +378,14 @@ pub unsafe fn sift_r3_f2_ambuild(
                         &mut sc,
                     )?;
                     sift_r3_f2_build_stage_set_shared_codecs(bs_raw, sc.cast());
-                    check_host(sift_r3_f2_build_fuse_begin(bs_raw, &mut eb), &eb)?;
-                    let mut fz_out = ptr::null_mut();
-                    check_host(
-                        sift_r3_f2_build_fuse_decide(bs_raw, sc.cast(), 1, &mut fz_out, &mut eb),
-                        &eb,
-                    )?;
+                    sift_r3_f2_build_fuse_begin(bs_raw)?;
+                    let _fz = sift_r3_f2_build_fuse_decide(bs_raw, sc.cast(), 1)?;
                     sift_r3_bld_progress_build_phase(c"spill_merge".as_ptr(), *b.ranges());
-                    check_host(
-                        sift_r3_f2_build_stage_merge(bs_raw, ptr::null_mut(), &mut eb),
-                        &eb,
-                    )?;
+                    sift_r3_f2_build_stage_merge(bs_raw, ptr::null_mut())?;
                     sift_r3_bld_progress_build_phase(c"write".as_ptr(), 1);
-                    let mut any = false;
-                    check_host(
-                        sift_r3_f2_build_commit_ranged(bs_raw, &mut any, &mut eb),
-                        &eb,
-                    )?;
+                    let _any = sift_r3_f2_build_commit_ranged(bs_raw)?;
                     crate::f2::storage::build::core::stage_abi::sift_r3_st_progress_build_unit();
-                    check_host(
-                        sift_r3_f2_build_fuse_end(bs_raw, true, is_conc, &mut eb),
-                        &eb,
-                    )?;
+                    sift_r3_f2_build_fuse_end(bs_raw, true, is_conc)?;
                 }
                 sift_r3_bld_stats_set(b_stage_stats(b).cast(), *b.ranges(), *b.parts_written(), 0);
             }
@@ -466,12 +403,7 @@ pub unsafe fn sift_r3_f2_ambuild(
         let tiny = *b_tiny(b);
         let fused = *b.scopes_fused();
         check_host(sift_r3_f2_build_end(bs_raw, &mut eb), &eb)?;
-        check_host(
-            sift_r3_bld_ambuild_epilogue_try(
-                heap, index, info, res_ptr, start, &choices, tiny, fused, &mut eb,
-            ),
-            &eb,
-        )?;
+        sift_r3_bld_ambuild_epilogue_try(heap, index, info, res_ptr, start, &choices, tiny, fused)?;
         *out_res = res_ptr;
         Ok(())
     })
@@ -479,12 +411,7 @@ pub unsafe fn sift_r3_f2_ambuild(
 pub(crate) unsafe fn sift_r3_f2_ambuildempty(
     index: *mut sift_abi::HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        run_status(err, || unsafe {
-            let mut eb = SiftErrBuf::default();
-            check_host(sift_r3_bld_ambuildempty_try(index, &mut eb), &eb)
-        })
-    })
+    unsafe { sift_r3_bld_ambuildempty_try(index) }
 }
 pub unsafe fn sift_f2_ambuild(
     heap: *mut sift_abi::HostRel,

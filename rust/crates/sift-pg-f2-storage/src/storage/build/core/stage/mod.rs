@@ -42,7 +42,6 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 fn work_cap_mode(budget: usize, direct_spill: bool) -> usize {
     if direct_spill {
@@ -119,22 +118,20 @@ fn ensure_spill_bucket(
         if (*slot).is_null() {
             let old = sift_r3_mcxt_current();
             sift_r3_mcxt_switch(st.cx);
-            let mut eb = SiftErrBuf::default();
-            let mut bf = ptr::null_mut();
-            let st_rc = if st.parallel {
+            let res = if st.parallel {
                 let name = format_bucket_name(bucket_id as i32, st.worker_id);
-                sift_r3_st_buffile_create_fileset_try(
-                    st.fileset,
-                    name.as_ptr().cast(),
-                    &mut bf,
-                    &mut eb,
-                )
+                sift_r3_st_buffile_create_fileset_try(st.fileset, name.as_ptr().cast())
             } else {
-                sift_host_buffile_create_temp(false, (&raw mut bf), &mut eb)
+                let mut eb = SiftErrBuf::default();
+                let mut bf = ptr::null_mut();
+                check_host(
+                    sift_host_buffile_create_temp(false, &raw mut bf, &mut eb),
+                    &eb,
+                )
+                .map(|()| bf)
             };
             sift_r3_mcxt_switch(old);
-            check_host(st_rc, &eb)?;
-            *slot = bf;
+            *slot = res?;
             sift_r3_st_stats_add_spill(st, 0, 1, 0, false);
         }
         Ok(*slot)
@@ -156,15 +153,11 @@ unsafe fn write_to_spill(
         s.dp = INVALID_DSA_POINTER;
         s.local_ptr = ptr::null_mut();
         s.in_spill = true;
-        host_result!(sift_r3_stage_buffile_tell(f, &mut s.fileno, &mut s.offset))?;
+        (s.fileno, s.offset) = sift_r3_stage_buffile_tell(f)?;
         sift_r3_stage_progress_spill(true);
         let wres = (|| -> Result<(), SiftError> {
             sift_pg_base::c::buffile_write(f, data, len)?;
-            sift_pg_base::host_result!(sift_r3_stage_buffile_tell(
-                f,
-                &mut head.disk.fileno,
-                &mut head.disk.offset
-            ))?;
+            (head.disk.fileno, head.disk.offset) = sift_r3_stage_buffile_tell(f)?;
             sift_pg_base::c::buffile_write(
                 f,
                 (&raw const prev).cast(),
@@ -236,7 +229,7 @@ pub(crate) fn stage_free_slice_impl(
             + (slice.comp_len as usize)
             + (slice.key_comp_len as usize);
         if st.parallel {
-            host_result!(sift_r3_bs_dsa_free_try(st.dsa, slice.dp))?;
+            sift_r3_bs_dsa_free_try(st.dsa, slice.dp)?;
         } else {
             scope_free(slice.local_ptr);
         }

@@ -21,7 +21,7 @@ use crate::f2::manifest::pg_io::{
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_fsm::quarantine::tail_enough;
 use sift_f2_fsm::wire::{
     INVALID_FULL_XID, SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_ROOT_V2_OFF, SiftFsmExtent, SiftFsmRootV2,

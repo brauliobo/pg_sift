@@ -115,14 +115,8 @@ pub(crate) struct UncommittedGuard {
 }
 impl UncommittedGuard {
     pub(super) unsafe fn new(rel: *mut HostRel) -> Result<Self, SiftError> {
-        let mut p = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        check_st(
-            unsafe { sift_r3_del_guard_new_try(rel, &mut p, &mut eb) },
-            &eb,
-        )?;
         Ok(Self {
-            ptr: p,
+            ptr: unsafe { sift_r3_del_guard_new_try(rel)? },
             committed: false,
         })
     }
@@ -157,9 +151,7 @@ impl Drop for PartLockRelease {
     fn drop(&mut self) {
         if self.active {
             if self.is_pair {
-                let mut eb = SiftErrBuf::default();
-                let _ =
-                    unsafe { sift_r3_del_lock_pair_try(self.rel, self.part_id, false, &mut eb) };
+                let _ = unsafe { sift_r3_del_lock_pair_try(self.rel, self.part_id, false) };
             } else {
                 unsafe { sift_r3_l0_part_lock_release(self.rel, self.part_id, 0) };
             }
@@ -188,7 +180,6 @@ impl Drop for PendRollbackGuard {
                     self.pend_head,
                     self.pend_base,
                 );
-                let mut eb = SiftErrBuf::default();
                 let _ = sift_r3_del_pend_release_trimmed_try(
                     self.rel,
                     self.part_id,
@@ -197,7 +188,6 @@ impl Drop for PendRollbackGuard {
                     self.settled_pages,
                     self.nsettled_pages,
                     true,
-                    &mut eb,
                 );
             }
         }

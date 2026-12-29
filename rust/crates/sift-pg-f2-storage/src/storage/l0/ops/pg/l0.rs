@@ -205,30 +205,25 @@ pub unsafe fn sift_r3_l0_manifest_route_try(
     part_id_out: &mut u64,
     key_lo_out: *mut u8,
     key_hi_out: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut r = StageRows {
         rows: routing.cast(),
         page: key.cast_mut().cast(),
         ..StageRows::new(1, 1, rel.cast())
     };
-    let st = unsafe { r.append(err) };
-    if st == SiftStatus::Ok {
-        let e = unsafe { &*r.page.cast::<sift_f2_manifest::SiftPartitionEntry>() };
-        unsafe {
-            *part_id_out = e.part_id;
-            ptr::copy_nonoverlapping(e.key_lo.as_ptr(), key_lo_out, SIFT_BOUND_BYTES);
-            ptr::copy_nonoverlapping(e.key_hi.as_ptr(), key_hi_out, SIFT_BOUND_BYTES);
-        }
+    unsafe { r.append_result()? };
+    let e = unsafe { &*r.page.cast::<sift_f2_manifest::SiftPartitionEntry>() };
+    unsafe {
+        *part_id_out = e.part_id;
+        ptr::copy_nonoverlapping(e.key_lo.as_ptr(), key_lo_out, SIFT_BOUND_BYTES);
+        ptr::copy_nonoverlapping(e.key_hi.as_ptr(), key_hi_out, SIFT_BOUND_BYTES);
     }
-    st
+    Ok(())
 }
 pub unsafe fn sift_r3_l0_rowbuf_new_try(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     empty_spec: bool,
-    out: &mut *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf, SiftError> {
     unsafe {
         let z = core::mem::zeroed::<CPartSpec>();
         let sp = if empty_spec {
@@ -237,11 +232,10 @@ pub unsafe fn sift_r3_l0_rowbuf_new_try(
             spec.cast::<CPartSpec>()
         };
         let mut rb = ptr::null_mut();
-        let st = sift_r3_rowbuf_new_named(sp, c"sift f2 rowbuf".as_ptr(), &mut rb, err);
-        if st == SiftStatus::Ok {
-            *out = rb.cast();
-        }
-        st
+        crate::guard::call_host(|err| {
+            sift_r3_rowbuf_new_named(sp, c"sift f2 rowbuf".as_ptr(), &mut rb, err)
+        })?;
+        Ok(rb.cast())
     }
 }
 pub unsafe fn sift_r3_l0_bms_is_member(bms: *const sift_abi::PgBitmapset, x: c_int) -> bool {
@@ -266,18 +260,13 @@ pub unsafe fn sift_r3_l0_bms_del_member(bms: *mut sift_abi::PgBitmapset, x: c_in
 pub unsafe fn sift_r3_l0_bms_add_member_try(
     bms: *mut sift_abi::PgBitmapset,
     x: c_int,
-    out: &mut *mut sift_abi::PgBitmapset,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
     let mut r = StageRows {
         result_code: x,
         ..StageRows::new(1, 4, bms.cast())
     };
-    let st = unsafe { r.append(err) };
-    if st == SiftStatus::Ok {
-        *out = r.rows.cast();
-    }
-    st
+    unsafe { r.append_result()? };
+    Ok(r.rows.cast())
 }
 pub unsafe fn sift_r3_l0_bms_free(bms: *mut sift_abi::PgBitmapset) {
     let mut r = BuildRuntime {
@@ -287,50 +276,40 @@ pub unsafe fn sift_r3_l0_bms_free(bms: *mut sift_abi::PgBitmapset) {
     };
     unsafe { r.inspect() };
 }
-pub unsafe fn sift_r3_l0_spool_pool_try(
-    pool: *mut c_void,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_l0_spool_pool_try(pool: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut r = StageRows::new(1, 5, pool.cast());
-    let st = unsafe { r.append(err) };
-    if st == SiftStatus::Ok {
-        *out = r.rows;
-    }
-    st
+    unsafe { r.append_result()? };
+    Ok(r.rows)
 }
 pub unsafe fn sift_r3_l0_spool_write_top_try(
     sp: *mut sift_abi::handles::SiftAggSpec,
     data: *const u8,
     len: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut r = StageRows {
         rows: data.cast_mut().cast(),
         value: len as u64,
         ..StageRows::new(1, 6, sp.cast())
     };
-    unsafe { r.append(err) }
+    unsafe { r.append_result() }
 }
 pub unsafe fn sift_r3_l0_spool_rewind_try(
     sp: *mut sift_abi::handles::SiftAggSpec,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut r = PartitionTier::new(14, 3, sp.cast());
-    unsafe { r.read(err) }
+    crate::guard::call_host(|err| unsafe { r.read(err) })
 }
 pub unsafe fn sift_r3_l0_spool_read_try(
     sp: *mut sift_abi::handles::SiftAggSpec,
     dst: *mut u8,
     len: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut r = PartitionTier {
         partition: dst.cast(),
         value: len as u64,
         ..PartitionTier::new(14, 2, sp.cast())
     };
-    unsafe { r.read(err) }
+    crate::guard::call_host(|err| unsafe { r.read(err) })
 }
 pub unsafe fn sift_r3_l0_spool_close(sp: *mut sift_abi::handles::SiftAggSpec) {
     let mut r = StoreLayout {
@@ -393,23 +372,14 @@ pub unsafe fn sift_r3_l0_part_lock_acquire_try(
 pub unsafe fn sift_r3_l0_slab_flush_at_prep_try(
     rel: *mut HostRel,
     part_id: u64,
-    skip_out: &mut bool,
-    started_out: &mut u64,
-    active_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(bool, u64, bool), SiftError> {
     let mut r = StageRows {
         value: part_id,
         ..StageRows::new(2, 0, rel.cast())
     };
-    let st = unsafe { r.append(err) };
-    if st == SiftStatus::Ok {
-        let skip = r.result_code != 0 || unsafe { bl_dsm_fail(c"l0_slab_flush_skip") };
-        *started_out = r.size;
-        *active_out = r.count != 0;
-        *skip_out = skip;
-    }
-    st
+    unsafe { r.append_result()? };
+    let skip = r.result_code != 0 || unsafe { bl_dsm_fail(c"l0_slab_flush_skip") };
+    Ok((skip, r.size, r.count != 0))
 }
 pub unsafe fn sift_r3_l0_manifest_lock_part_try(
     rel: *mut HostRel,
@@ -454,13 +424,12 @@ pub unsafe fn sift_r3_l0_pace_pay_try(err: *mut SiftErrBuf) -> SiftStatus {
 pub unsafe fn sift_r3_l0_post_flush_try(
     rel: *mut HostRel,
     entry_buf: *const c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut r = StageRows {
         rows: entry_buf.cast_mut().cast(),
         ..StageRows::new(2, 2, rel.cast())
     };
-    unsafe { r.append(err) }
+    unsafe { r.append_result() }
 }
 pub unsafe fn sift_r3_l0_manifest_route_check_try(
     rel: *mut HostRel,

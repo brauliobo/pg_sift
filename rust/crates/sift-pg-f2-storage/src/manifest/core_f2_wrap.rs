@@ -1,8 +1,8 @@
 use crate::guard::write_err_buf;
 use crate::manifest::core_f2::*;
 use crate::manifest::core_f2::{
-    Cf2Blocks, Cf2Fence, Cf2Maintenance, Cf2MetaPage, Cf2Point, Cf2ReuseLog, Cf2TryRelation,
-    Cf2WalFinish, Cf2WalRegister, Cf2WalStart, PeekPage, PeekPhase, PeekReport, PeekRuntime,
+    Cf2Blocks, Cf2Fence, Cf2MetaPage, Cf2Point, Cf2ReuseLog, Cf2TryRelation, Cf2WalFinish,
+    Cf2WalRegister, Cf2WalStart, PeekPage, PeekPhase, PeekReport, PeekRuntime,
 };
 use crate::manifest::core_f2_dsm_rt;
 use crate::manifest::pg_io::{CFsmCtx, CSiftFsmSlabDir, CSiftXlog, SiftF2BlockEmitFn};
@@ -394,11 +394,21 @@ pub(crate) unsafe fn sift_f2_pg_maint_request_try(
     rel: *mut HostRel,
     derived: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = Cf2Maintenance {
-        p0: rel.cast(),
-        b0: derived,
+    let kind = if derived {
+        sift_pg_base::abi::consts::SIFT_MK_DERIVED_REFRESH as i32
+    } else {
+        crate::f2::consts::SIFT_MK_TAIL_SHRINK
     };
-    unsafe { a.try_call() }
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let _ = crate::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request(
+                rel,
+                kind,
+                0,
+                core::ptr::null(),
+            );
+        })
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_bridge_fence_try(

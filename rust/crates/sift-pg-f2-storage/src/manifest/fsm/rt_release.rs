@@ -63,9 +63,7 @@ use crate::f2::manifest::fm::{sift_r3_hold_interrupts, sift_r3_resume_interrupts
 pub unsafe fn sift_fsm_rehome_cut(rel: *mut sift_abi::HostRel, top: u32, end: u32) -> u32 {
     pg_call_res(rel, || {
         sift_f2_pg_phase_visit(11);
-        sift_pg_base::guard::host_out(top, |output, eb| unsafe {
-            sift_rs_fsm_rehome_cut(rel, top, end, output, eb)
-        })
+        sift_rs_fsm_rehome_cut(rel, top, end)
     })
 }
 pub unsafe extern "C" fn sift_fsm_check(rel: *mut sift_abi::HostRel) -> CSiftFsmStats {
@@ -106,17 +104,13 @@ fn quarantine_backpressure_inner(
         })?;
         let horizon_pinned = (h != 0 && h < target) || vac || sift_f2_pg_standby_streams();
         let nblocks = rel_nblocks(rel)?;
-        sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_rs_fsm_quarantine_backpressure_eval(
-                rel,
-                nblocks,
-                min_blocks,
-                extra_blocks,
-                horizon_pinned,
-                output,
-                eb,
-            )
-        })
+        sift_rs_fsm_quarantine_backpressure_eval(
+            rel,
+            nblocks,
+            min_blocks,
+            extra_blocks,
+            horizon_pinned,
+        )
     }
 }
 pub fn sift_fsm_quarantine_backpressure_min(rel: *mut sift_abi::HostRel, min_blocks: u64) -> bool {

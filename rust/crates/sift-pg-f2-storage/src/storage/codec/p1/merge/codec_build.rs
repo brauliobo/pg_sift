@@ -85,15 +85,13 @@ pub(super) fn build_str_codec(
                 sizes.len() as u32,
             );
             if zlen >= SIFT_ZSTD_DICT_MIN_BYTES {
-                let mut cb = ptr::null_mut();
-                let mut cdict = ptr::null_mut();
-                let mut eb = SiftErrBuf::default();
-                let st =
-                    sift_r3_p1_cdict_in(sc.cx, dict.cast(), zlen, &mut cb, &mut cdict, &mut eb);
-                if st != SiftStatus::Ok {
-                    scope_free(dict);
-                    return Err(err_from_buf(st, &eb));
-                }
+                let (cb, cdict) = match sift_r3_p1_cdict_in(sc.cx, dict.cast(), zlen) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        scope_free(dict);
+                        return Err(e);
+                    }
+                };
                 if !cdict.is_null() {
                     let mut raw = Vec::new();
                     for (&sp, &sl) in m.str_p.iter().zip(m.str_len.iter()) {

@@ -100,7 +100,6 @@ unsafe fn open_batch_cursors(
     unsafe {
         let own_fd_budget = stage_own_fds_impl(st.budget, k);
         let mut own_fds: c_int = 0;
-        let mut eb = SiftErrBuf::default();
         for (i, cursor_slot) in cursors.iter_mut().enumerate().take(k as usize) {
             let s = &*batch.add(i);
             let mut mem_base: *const c_void = ptr::null();
@@ -151,7 +150,7 @@ unsafe fn open_batch_cursors(
             }
             if !reduce_out.is_null() && !sf.is_null() && sf == reduce_out {
                 if owns_file {
-                    let _ = sift_r3_st_buffile_close_try(sf, &mut eb);
+                    let _ = sift_r3_st_buffile_close_try(sf);
                 }
                 return Err(corrupt_err("sift: staged reduce input aliases output"));
             }
@@ -169,7 +168,7 @@ unsafe fn open_batch_cursors(
                 Ok(c) => *cursor_slot = c,
                 Err(e) => {
                     if owns_file {
-                        let _ = sift_r3_st_buffile_close_try(sf, &mut eb);
+                        let _ = sift_r3_st_buffile_close_try(sf);
                     }
                     return Err(e);
                 }
@@ -456,7 +455,7 @@ unsafe fn stage_merge_batch(
         }
         for h in handles.iter() {
             if !h.file.is_null() {
-                let _ = sift_r3_st_buffile_close_try(h.file, &mut eb);
+                let _ = sift_r3_st_buffile_close_try(h.file);
             }
         }
         if !dst_rb.is_null() {

@@ -14,8 +14,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2agg_predicate_implied_by(p_0: *mut sift_abi::PgList, p_1: *mut sift_abi::PgList, b_0: *mut bool);
     pub(super) fn sift_pg_f2agg_eval_const_expressions(p_0: *mut *mut sift_abi::PgList, b_0: bool);
     pub(super) fn sift_pg_f2agg_fix_opfuncids(p_0: *mut sift_abi::PgNode);
-    #[link_name = "sift_pg_f2agg_equal"]
-    pub(super) fn sift_pg_f2agg_equal_41_3(p_0: *mut c_void, p_1: *mut c_void, b_0: *mut bool);
     pub(super) fn sift_pg_f2agg_agg_node_quiet(p_0: *mut sift_abi::PgNode, b_0: *mut bool);
     pub(super) fn sift_pg_f2agg_agg_node_may_raise(p_0: *mut sift_abi::PgNode, b_0: *mut bool);
     pub(super) fn sift_pg_f2agg_agg_node_has_exec_param(p_0: *mut sift_abi::PgNode, b_0: *mut bool);
@@ -29,43 +27,9 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2agg_search_sys_cache3(w_1: u32, s_0: i32, f_0: *mut f64);
     pub fn sift_pg_f2agg_tuple_desc_attr_42_1(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostSnap, s_0: i32, b_0: *mut bool);
 }
-#[inline]
-unsafe fn pg_try_status(err: *mut SiftErrBuf, f: impl FnOnce()) -> SiftStatus {
-    match unsafe { sift_pg_base::pg::pg_try_call(f) } {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => crate::guard::write_err_buf(err, &e),
-    }
-}
-pub(super) unsafe fn sift_pg_f2agg_expr_type(
-    p_0: *mut sift_abi::PgNode,
-    w_0: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            *w_0 = sift_pg_base::pg::server::exprType(p_0);
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2agg_contain_subplans(
-    p_0: *mut sift_abi::PgNode,
-    b_0: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            *b_0 = sift_pg_base::pg::server::contain_subplans(p_0);
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2agg_contain_volatile_functions(
-    p_0: *mut sift_abi::PgNode,
-    b_0: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            *b_0 = sift_pg_base::pg::server::contain_volatile_functions(p_0);
-        })
-    }
+sift_pg_base::pg_try_status_fns! {
+    pub(super) sift_pg_f2agg_equal_41_3(p_0: *mut c_void, p_1: *mut c_void, b_0: *mut bool) => *b_0 = sift_pg_base::pg::server::equal(p_0.cast(), p_1.cast());
+    pub(super) sift_pg_f2agg_expr_type(p_0: *mut sift_abi::PgNode, w_0: *mut u32) => *w_0 = sift_pg_base::pg::server::exprType(p_0);
+    pub(super) sift_pg_f2agg_contain_subplans(p_0: *mut sift_abi::PgNode, b_0: *mut bool) => *b_0 = sift_pg_base::pg::server::contain_subplans(p_0);
+    pub(super) sift_pg_f2agg_contain_volatile_functions(p_0: *mut sift_abi::PgNode, b_0: *mut bool) => *b_0 = sift_pg_base::pg::server::contain_volatile_functions(p_0);
 }

@@ -367,11 +367,7 @@ unsafe fn commit_parts(b: CBuildPtr, parts: *const CPartDesc, n: c_int) -> Resul
         e.key_lo = sp.lo.as_ptr();
         e.add_parts = parts;
         e.nadd = n;
-        let mut eb = SiftErrBuf::default();
-        check_host(
-            sift_r3_bld_manifest_commit_try(b.index().cast(), &e, &mut eb),
-            &eb,
-        )
+        sift_r3_bld_manifest_commit_try(b.index().cast(), &e)
     }
 }
 fn commit_written(b: CBuildPtr, ended: bool) -> Result<(), SiftError> {
@@ -429,11 +425,8 @@ fn reset_rowbuf(b: CBuildPtr) -> Result<(), SiftError> {
     unsafe {
         let freed = (**b_rb(b)).mem_bytes as usize;
         sift_r3_bs_rowbuf_free(*b_rb(b));
+        sift_r3_bs_shred_reset_keys_try(b.index().cast())?;
         let mut eb = SiftErrBuf::default();
-        check_host(
-            sift_r3_bs_shred_reset_keys_try(b.index().cast(), &mut eb),
-            &eb,
-        )?;
         sift_r3_p1_mem_release_os(freed);
         let old = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(b.cx());

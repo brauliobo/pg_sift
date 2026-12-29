@@ -40,7 +40,6 @@ pub(crate) unsafe fn stage_reduce_impl(
     rd: &mut CStageReduce,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let mut pass = 0usize;
         while k > fanin {
             let rslot = pass & 1;
@@ -97,15 +96,8 @@ pub(crate) unsafe fn stage_reduce_impl(
                     )?;
                 }
             }
-            check_host(
-                sift_r3_stage_buffile_tell(
-                    rd.files[rslot],
-                    &mut rd.end_fileno[rslot],
-                    &mut rd.end_offset[rslot],
-                    &mut eb,
-                ),
-                &eb,
-            )?;
+            (rd.end_fileno[rslot], rd.end_offset[rslot]) =
+                sift_r3_stage_buffile_tell(rd.files[rslot])?;
             pass += 1;
         }
         Ok(k)
@@ -196,7 +188,6 @@ pub(super) unsafe fn read_runs(
             return Ok(n);
         }
         let mut k: c_int = 0;
-        let mut eb = SiftErrBuf::default();
         while n > 0 {
             let mut inputs = [CStageSlice::default(); SIFT_STAGE_FANIN_CAP];
             let take = (n as u64).min(span) as i32;
@@ -222,15 +213,8 @@ pub(super) unsafe fn read_runs(
                     slot as i32,
                     &mut batch[k as usize],
                 )?;
-                check_host(
-                    sift_r3_stage_buffile_tell(
-                        stream.rd.files[slot],
-                        &mut stream.rd.end_fileno[slot],
-                        &mut stream.rd.end_offset[slot],
-                        &mut eb,
-                    ),
-                    &eb,
-                )?;
+                (stream.rd.end_fileno[slot], stream.rd.end_offset[slot]) =
+                    sift_r3_stage_buffile_tell(stream.rd.files[slot])?;
             }
             k += 1;
             n -= take;

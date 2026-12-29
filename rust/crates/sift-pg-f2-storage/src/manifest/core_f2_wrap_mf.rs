@@ -7,8 +7,8 @@ use crate::f2::manifest::common::{
 use crate::guard::write_err_buf;
 use crate::manifest::core_f2::*;
 use crate::manifest::core_f2::{
-    Cf2Gate, Cf2Lease, Cf2ManifestMatch, Cf2MetaCopy, Cf2PlanCache, Cf2Publish, Cf2SplitLock,
-    Cf2TailView, Cf2TestPoint, Cf2Transaction, PeekLimit, PeekPhase, PeekPhaseLog, PeekRuntime,
+    Cf2Gate, Cf2Lease, Cf2ManifestMatch, Cf2MetaCopy, Cf2Publish, Cf2SplitLock, Cf2TailView,
+    Cf2TestPoint, Cf2Transaction, PeekLimit, PeekPhase, PeekPhaseLog, PeekRuntime,
 };
 use crate::manifest::core_f2_wrap::*;
 use crate::manifest::mf::io::{CSiftManifestPublish, CSiftPlanTailStats};
@@ -177,7 +177,28 @@ pub(crate) unsafe fn sift_mf_pg_spool_op_try(
 ) -> SiftStatus {
     unsafe {
         let st = mf_stream_file_op(
-            |p0, p1, u0, n0, err| crate::manifest::core_f2::Cf2Spool { p0, p1, u0, n0 }.call(err),
+            |p0, p1, u0, n0, err| {
+                sift_pg_base::pg::pg_try_eb(err, || {
+                    let sp = p0.cast::<*mut sift_abi::handles::SiftSpool>();
+                    if n0 == 0 {
+                        *sp = sift_pg_core::sys::runtime::spool::sift_spool_budget(256);
+                    } else if n0 == 1 {
+                        sift_pg_core::sys::runtime::spool::sift_spool_write(
+                            *sp,
+                            p1.cast(),
+                            u0 as usize,
+                        );
+                    } else if n0 == 2 {
+                        sift_pg_core::sys::runtime::spool::sift_spool_rewind(*sp);
+                    } else {
+                        sift_pg_core::sys::runtime::spool::sift_spool_read(
+                            *sp,
+                            p1.cast(),
+                            u0 as usize,
+                        );
+                    }
+                })
+            },
             op,
             sp,
             buf.cast(),
@@ -643,19 +664,18 @@ pub(crate) unsafe fn sift_mf_pg_plan_cache_get_try(
     out_plan: &mut *const CSiftPlanSnapshot,
     out_matched: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut a = pg_leaf!(Cf2PlanCache; b1: false, b0: check_match);
-    a.p0 = rel.cast();
-    a.p1 = m.cast_mut().cast();
-    a.p2 = mcxt.cast();
-    let st = unsafe { a.try_call() };
-    {
-        let hit = st.is_ok() && a.b1;
-        *out_matched = hit;
-        if hit {
-            *out_plan = a.p3;
-        }
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let meta = crate::storage::root::rel::meta_api::sift_col_meta_shm(rel, m);
+            let hit =
+                !check_match || crate::storage::root::cache::sift_plan_cache_matches(rel, &meta);
+            *out_matched = hit;
+            if hit {
+                *out_plan =
+                    crate::storage::root::cache::sift_plan_cache_get_meta(rel, &meta, mcxt).cast();
+            }
+        })
     }
-    st
 }
 use sift_pg_table::types::CSiftPlanSnapshot;
 const _: () = {

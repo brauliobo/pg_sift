@@ -396,7 +396,7 @@ pub unsafe fn sift_r3_part_stream_free(w_raw: *mut c_void, err: &mut SiftErrBuf)
             *w.bulk_run() = ptr::null_mut();
         }
         if *w.fallback_open() {
-            sift_pg_base::host_result!(sift_r3_bs_bulk_end_try(w.fallback_w()))?;
+            sift_r3_bs_bulk_end_try(w.fallback_w())?;
             *w.fallback_open() = false;
         }
         sift_r3_bs_derived_abort(*w.derived());

@@ -26,7 +26,6 @@ use sift_f2_l0::del_route::SIFT_BULK_DEL_MIN;
 use sift_f2_l0::l0_stage_algo::{stage_del_run_extent, stage_dels_lower_bound};
 use sift_f2_l0::pend_del::{SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED};
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
-use sift_pg_base::host_result;
 sift_pg_base::pg_backend_local! {
     static UNCOMMITTED_LAYOUTS: RefCell<Vec<(CRelFileLocator, u32)>> = const { RefCell::new(Vec::new()) };
 }
@@ -110,14 +109,12 @@ pub unsafe fn sift_r3_stage_conflict_in(
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         for i in 0..n as usize {
-            let rc = sift_r3_sf_conflict_in_page_try(rel, *pages.add(i), &mut eb);
-            if rc != SiftStatus::Ok {
+            if let Err(e) = sift_r3_sf_conflict_in_page_try(rel, *pages.add(i)) {
                 if !pages.is_null() {
                     scope_free(pages);
                 }
-                return Err(err_from_buf(rc, &eb));
+                return Err(e);
             }
         }
         if !pages.is_null() {
@@ -167,14 +164,14 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                 let mut key_ptr: *const u8 = (*v.add(i as usize))._head.as_ptr();
                 let (mut part_id, mut r_lo, mut r_hi) =
                     (0u64, [0u8; SIFT_BOUND_BYTES], [0u8; SIFT_BOUND_BYTES]);
-                host_result!(sift_r3_l0_manifest_route_try(
+                sift_r3_l0_manifest_route_try(
                     rel,
                     st_routing_mut(st),
                     key_ptr,
                     &mut part_id,
                     r_lo.as_mut_ptr(),
-                    r_hi.as_mut_ptr()
-                ))?;
+                    r_hi.as_mut_ptr(),
+                )?;
                 let (mut from, mut to, mut nupd) = (i, i, 0);
                 let _ = crate::guard::run_ffi(ptr::null_mut(), || {
                     sift_rs_stage_find_del_run(
@@ -515,7 +512,7 @@ pub(crate) unsafe fn sift_r3_sf_flush_rows_try(
             } else {
                 SIFT_STAGE_FLUSH as i32
             };
-            let rc = sift_r3_stg_host_event_try(rel, st, ev, 0, 0, &mut *err);
+            let rc = crate::guard::run_ffi(err, || sift_r3_stg_host_event_try(rel, st, ev, 0, 0));
             sift_pg_base::try_status!(rc);
             if *st_nparts_mut(st) > 0 {
                 sift_pg_base::try_status!(flush_once(err));

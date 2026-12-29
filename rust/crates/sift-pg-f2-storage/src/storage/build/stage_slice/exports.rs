@@ -2,7 +2,6 @@ use super::*;
 use sift_f2_l0::stage_slice::{
     stage_del_hash_fill, stage_del_hash_probe, stage_del_hash_size, stage_find_split_perm,
 };
-use sift_pg_base::host_result;
 pub unsafe fn sift_stage_del_hash_find(dh: *const CStageDelHash, tid: u64) -> *const CPendDelRec {
     unsafe {
         let Some(dh) = dh.as_ref() else {
@@ -99,7 +98,7 @@ pub unsafe fn sift_r3_stage_stream_begin(
         ndels: 0,
     };
     sift_r3_stage_progress_spill(true);
-    unsafe { host_result!(sift_r3_stage_buffile_tell(out, fileno, offset)) }?;
+    unsafe { (*fileno, *offset) = sift_r3_stage_buffile_tell(out)? };
     let sz = core::mem::size_of::<CStageSliceHdr>();
     buffile_write_raw(out, (&raw const shdr).cast(), sz)?;
     *written_out = sz;

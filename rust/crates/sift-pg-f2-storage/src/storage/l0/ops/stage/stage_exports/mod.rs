@@ -109,15 +109,14 @@ pub unsafe extern "C" fn sift_r3_stage_xact_cb(kind: c_int, err: *mut SiftErrBuf
                 if kind == 1 {
                     let list: Vec<*mut sift_abi::HostTransactionStage> =
                         STAGES.with(|c| c.borrow().clone());
-                    let rc = sift_r3_stg_push_active_snap_try(&mut eb);
-                    sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    sift_r3_stg_push_active_snap_try()?;
                     let res = (|| -> Result<(), SiftError> {
                         for st in list {
-                            let mut rel = ptr::null_mut();
-                            if stage_holds(st) {
-                                let rc = sift_r3_stg_stage_rel_open_try(st, &mut rel, &mut eb);
-                                sift_pg_base::pg::error::check_status(rc, &eb)?;
-                            }
+                            let rel = if stage_holds(st) {
+                                sift_r3_stg_stage_rel_open_try(st)?
+                            } else {
+                                ptr::null_mut()
+                            };
                             let step =
                                 if !rel.is_null() && !sift_r3_stg_quarantine_skips(rel.cast()) {
                                     flush_rows_and_deletes_impl(rel.cast(), st, true, true)
@@ -178,7 +177,6 @@ pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
                 let list: Vec<*mut sift_abi::HostTransactionStage> =
                     STAGES.with(|c| c.borrow().clone());
                 let parent = if is_commit { parent_subid } else { 0 };
-                let mut eb = SiftErrBuf::default();
                 for st in list {
                     if *st_sub_max_mut(st) >= my_subid {
                         sift_r3_stg_note_sub_scan();
@@ -218,15 +216,13 @@ pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
                         } else {
                             SIFT_STAGE_SUB_ABORT
                         };
-                        let rc = sift_r3_stg_host_event_try(
+                        sift_r3_stg_host_event_try(
                             ptr::null_mut(),
                             st,
                             ev,
                             my_subid,
                             parent_subid,
-                            &mut eb,
-                        );
-                        sift_pg_base::pg::error::check_status(rc, &eb)?;
+                        )?;
                     }
                 }
                 Ok(())

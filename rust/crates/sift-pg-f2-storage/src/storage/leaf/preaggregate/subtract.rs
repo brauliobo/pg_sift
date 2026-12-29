@@ -74,14 +74,16 @@ sift_pg_base::pg_status! {
     pub fn sift_pg_f2store_agg_preagg_set_group(p_0: *mut c_void, p_1: *mut c_void);
     pub fn sift_pg_f2store_agg_par_end(p_0: *mut c_void);
     pub fn sift_pg_f2store_agg_pinrun_end(p_0: *mut c_void);
-    pub fn sift_pg_f2store_pin_win_drain(p_0: *mut c_void, p_1: *mut u64, p_2: *mut u64, p_3: *mut u64);
     #[link_name = "sift_pg_index_rescan"]
     pub fn sift_pg_f2store_index_rescan(p_0: *mut c_void, p_1: *mut c_void, s_1: i32);
     pub fn sift_pg_f2store_f2_scan_sink(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut c_void, s_1: i32);
-    pub fn sift_pg_f2store_f2_scan_morsel(p_0: *mut c_void, p_1: *mut c_void, u_0: u64, s_1: i32);
     pub fn sift_pg_f2store_vx_affine_check(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut c_void);
     pub fn sift_pg_f2store_agg_preagg_begin(p_0: *mut *mut c_void, p_1: *mut c_void, p_2: *mut c_void, p_3: *mut c_void, p_4: *mut c_void, p_5: *mut c_void, p_6: *mut c_void);
     pub fn sift_pg_f2store_agg_preagg_index_cover(p_0: *mut *mut c_void, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostRel, p_3: *mut sift_abi::HostSnap, p_4: *mut c_void, p_5: *mut c_void, p_6: *mut *const u64, p_7: *mut c_void, s_1: i32);
     pub fn sift_pg_f2store_agg_par_begin(p_0: *mut *mut c_void, p_1: *mut sift_abi::handles::SiftAggGroup, p_2: *mut sift_abi::handles::SiftAggRows, p_3: *mut sift_abi::handles::SiftAggScanStats, p_4: *const i32, p_5: *mut sift_abi::HostRel, p_6: *mut sift_abi::HostSnap, p_7: *mut c_void, p_8: *mut c_void);
     pub fn sift_pg_f2store_agg_pin_begin(p_0: *mut *mut c_void, p_1: *mut sift_abi::handles::SiftAggGroup, p_2: *mut sift_abi::handles::SiftAggPipe, p_3: *mut sift_abi::handles::SiftAggScanStats, p_4: *const i32, p_5: *mut sift_abi::HostRel, p_6: *mut sift_abi::HostSnap, p_7: *mut c_void, p_8: *mut c_void, p_9: *const sift_abi::handles::SiftAggPinCol, s_1: i32);
+}
+sift_pg_base::pg_try_status_fns! {
+    pub sift_pg_f2store_pin_win_drain(p_0: *mut c_void, p_1: *mut u64, p_2: *mut u64, p_3: *mut u64) => crate::storage::root::scan::pin_slot::sift_pin_win_drain(p_0.cast(), p_1, p_2, p_3);
+    pub sift_pg_f2store_f2_scan_morsel(p_0: *mut c_void, p_1: *mut c_void, u_0: u64, s_1: i32) => crate::storage::root::scan::par::sift_f2_scan_morsel(p_0.cast(), p_1.cast(), u_0 as u32, s_1 as u32);
 }

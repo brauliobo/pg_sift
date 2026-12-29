@@ -348,9 +348,7 @@ fn free_stage(st: *mut HostTransactionStage) -> Result<(), SiftError> {
             sift_r3_stage_drain_updates(ptr::null_mut(), st)
         });
         if !st_host_stage(st).is_null() {
-            let rc =
-                sift_r3_stg_host_event_try(ptr::null_mut(), st, SIFT_STAGE_FREE, 0, 0, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_stg_host_event_try(ptr::null_mut(), st, SIFT_STAGE_FREE, 0, 0)?;
         }
         host_mem_set(st, 0);
         sift_r3_stg_cdi_free(st);
@@ -506,10 +504,7 @@ fn bound_stages(keep: *const HostTransactionStage) -> Result<(), SiftError> {
             if big.is_null() {
                 break;
             }
-            let mut rel = ptr::null_mut();
-            let mut eb = SiftErrBuf::default();
-            let rc = sift_r3_stg_stage_rel_open_try(big, &mut rel, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            let rel = sift_r3_stg_stage_rel_open_try(big)?;
             let res = if !rel.is_null() && !sift_r3_stg_quarantine_skips(rel.cast()) {
                 flush_stage_rows_impl(rel.cast(), big, false)
             } else {

@@ -340,11 +340,8 @@ pub unsafe fn sift_r3_stage_flush_with_deletes(
 pub unsafe fn sift_r3_stage_flush_all() -> Result<(), sift_host::SiftError> {
     unsafe {
         let list: Vec<*mut sift_abi::HostTransactionStage> = STAGES.with(|c| c.borrow().clone());
-        let mut eb = SiftErrBuf::default();
         for st in list {
-            let mut rel = ptr::null_mut();
-            let rc = sift_r3_stg_stage_rel_open_try(st, &mut rel, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            let rel = sift_r3_stg_stage_rel_open_try(st)?;
             if rel.is_null() {
                 continue;
             }

@@ -21,8 +21,8 @@ pub unsafe fn sift_r3_f2_stage_begin(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
-        let mut eb = SiftErrBuf::default();
         sift_r3_st_phase_visit(8);
+        let mut eb = SiftErrBuf::default();
         let cur_cx = sift_r3_mcxt_current();
         let mut cx = ptr::null_mut();
         check_host(
@@ -129,15 +129,9 @@ pub unsafe fn sift_r3_f2_stage_begin(
             }
             st.spill_buckets = scope_alloc((st.nbuckets.max(1) as usize) * 8, true)?.cast();
             if parallel {
-                let mut dp = INVALID_DSA_POINTER;
-                check_host(
-                    sift_r3_st_dsa_alloc0_try(
-                        dsa,
-                        (nparts as usize) * core::mem::size_of::<CStageHead>(),
-                        &mut dp,
-                        &mut eb,
-                    ),
-                    &eb,
+                let dp = sift_r3_st_dsa_alloc0_try(
+                    dsa,
+                    (nparts as usize) * core::mem::size_of::<CStageHead>(),
                 )?;
                 st.heads = sift_r3_bs_dsa_get_address(dsa, dp).cast();
                 (*slots.add(worker_id as usize)).heads_dp = dp;
@@ -187,12 +181,7 @@ pub unsafe fn sift_r3_f2_stage_plan_claims(
     run_status(err, || unsafe {
         let s = &*st;
         let cl = &mut *claims;
-        let mut eb = SiftErrBuf::default();
-        let mut dp = INVALID_DSA_POINTER;
-        check_host(
-            sift_r3_bs_dsa_alloc_try(s.dsa, (s.nparts as usize) * 4, &mut dp, &mut eb),
-            &eb,
-        )?;
+        let dp = sift_r3_bs_dsa_alloc_try(s.dsa, (s.nparts as usize) * 4)?;
         let order = sift_r3_bs_dsa_get_address(s.dsa, dp).cast::<u32>();
         let mut rem = [0u32; SIFT_STAGE_DIRECT_BUCKETS];
         stage_claim_order_impl(s, order, rem.as_mut_ptr());
@@ -337,17 +326,17 @@ pub unsafe fn sift_r3_f2_stage_scan_done(
         if !st.parallel {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::default();
         if !st.p1.is_null() && st.worker_id != 0 {
             let mut p1_blob = ptr::null_mut();
             let mut p1_len = 0usize;
             sift_r3_p1_summary_serialize(st.p1.cast(), &mut p1_blob, &mut p1_len)?;
-            let mut dp = INVALID_DSA_POINTER;
-            let alloc_st = sift_r3_bs_dsa_alloc_try(st.dsa, p1_len, &mut dp, &mut eb);
-            if alloc_st != SiftStatus::Ok {
-                scope_free(p1_blob);
-                return Err(err_from_buf(alloc_st, &eb));
-            }
+            let dp = match sift_r3_bs_dsa_alloc_try(st.dsa, p1_len) {
+                Ok(dp) => dp,
+                Err(e) => {
+                    scope_free(p1_blob);
+                    return Err(e);
+                }
+            };
             ptr::copy_nonoverlapping(
                 p1_blob.cast::<u8>(),
                 sift_r3_bs_dsa_get_address(st.dsa, dp).cast::<u8>(),
@@ -363,7 +352,7 @@ pub unsafe fn sift_r3_f2_stage_scan_done(
         for b in 0..st.nbuckets as usize {
             let bf = *st.spill_buckets.add(b);
             if !bf.is_null() {
-                check_host(sift_r3_st_buffile_export_close_try(bf, &mut eb), &eb)?;
+                sift_r3_st_buffile_export_close_try(bf)?;
                 *st.spill_buckets.add(b) = ptr::null_mut();
                 (*st.slots.add(st.worker_id as usize)).spilled = true;
             }

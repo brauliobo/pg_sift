@@ -4,7 +4,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2agg_f2_rel_has_embedded_preagg(p_0: *mut sift_abi::HostRel, b_0: *mut bool);
     pub(super) fn sift_pg_f2agg_f2_store_attr_leaves(p_0: *mut SiftF2Store, s_0: *mut i32);
-    pub(super) fn sift_pg_f2agg_f2_store_open_22_3(p_0: *mut *mut sift_abi::HostRel);
     pub(super) fn sift_pg_f2agg_catalog_23_0(u_0: *mut u64, u_1: *mut u64, u_2: *mut u64, u_3: *mut u64, u_4: *mut u64, w_0: *mut u32, w_1: *mut u32, w_2: *mut u32, w_3: *mut u32, w_4: *mut u32, w_5: *mut u32, s_0: *mut i32, b_0: *mut bool, b_1: *mut bool, b_2: *mut bool, b_3: *mut bool, b_4: *mut bool, b_5: *mut bool);
     pub(super) fn sift_pg_f2agg_catalog_23_1(w_0: *mut u32, b_0: *mut bool, b_1: *mut bool);
     pub(super) fn sift_pg_f2agg_leaf_a_phase_visit(s_0: i32);
@@ -73,49 +72,13 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2agg_ts_to_tz(i_0: *mut i64, s_0: *mut i32);
     pub(super) fn sift_pg_f2agg_datum_get_date_adt(i_0: *mut i64, s_0: *mut i32);
 }
-#[inline]
-unsafe fn pg_try_status(err: *mut SiftErrBuf, f: impl FnOnce()) -> SiftStatus {
-    match unsafe { sift_pg_base::pg::pg_try_call(f) } {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => crate::guard::write_err_buf(err, &e),
-    }
-}
-pub(super) unsafe fn sift_pg_f2agg_get_element_type(
-    w_0: *mut u32,
-    w_1: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            *w_0 = sift_pg_base::pg::externs::get_element_type(w_1);
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2agg_get_commutator(
-    w_0: *mut u32,
-    w_1: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            *w_0 = sift_pg_base::pg::server::get_commutator(w_1);
-        })
-    }
-}
-pub unsafe fn sift_pg_f2agg_get_typlenbyval(
-    w_1: *mut u32,
-    s_0: *mut i32,
-    s_1: *mut i32,
-    b_0: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            let mut length = 0i16;
-            sift_pg_base::pg::server::get_typlenbyval(*w_1, &mut length, b_0);
-            *s_0 = i32::from(length);
-            *s_1 = 0;
-            *w_1 = 0;
-        })
-    }
+sift_pg_base::pg_try_status_fns! {
+    pub(super) sift_pg_f2agg_f2_store_open_22_3(p_0: *mut *mut sift_abi::HostRel) => *p_0 = crate::storage::store::sift_f2_store_open(*p_0).cast();
+    pub(super) sift_pg_f2agg_get_element_type(w_0: *mut u32, w_1: u32) => *w_0 = sift_pg_base::pg::externs::get_element_type(w_1);
+    pub(super) sift_pg_f2agg_get_commutator(w_0: *mut u32, w_1: u32) => *w_0 = sift_pg_base::pg::server::get_commutator(w_1);
+    pub sift_pg_f2agg_get_typlenbyval(w_1: *mut u32, s_0: *mut i32, s_1: *mut i32, b_0: *mut bool) => {
+        let mut length = 0i16;
+        sift_pg_base::pg::server::get_typlenbyval(*w_1, &mut length, b_0);
+        (*s_0, *s_1, *w_1) = (i32::from(length), 0, 0);
+    };
 }
