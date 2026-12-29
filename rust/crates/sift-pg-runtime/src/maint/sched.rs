@@ -5,8 +5,6 @@ use super::{
     maintenance_reads, my_db_id, pg_call,
 };
 use crate::abi::consts::{PICK_STARVED, PICK_UNSERVED, SIFT_UNCONNECTED_DB_GONE};
-use crate::maint::pg;
-use crate::maint::pg::Request;
 use crate::runtime::maint::pick::sift_rs_maint_pick;
 use crate::runtime::maint::pick_admit::{
     sift_rs_maint_admission, sift_rs_maint_admission_blocker, sift_rs_maint_due_soon_idx,
@@ -238,7 +236,7 @@ pub unsafe extern "C" fn sift_maint_run(
     host: *const CMaintHost,
     db: u32,
     max_steps: c_int,
-    step: *const c_void,
+    step: super::runtime::SiftMaintStepFn,
     arg: *mut c_void,
     yielded: *mut bool,
 ) -> c_int {
@@ -253,20 +251,12 @@ pub unsafe extern "C" fn sift_maint_run(
                 && !*yielded
                 && sift_rs_maint_claim_next(m, host, db, true, true, &mut c)
             {
-                let mut sa = pg::SiftMaintStepFn {
-                    arg0: (step.cast_mut()).cast(),
-                    arg1: (&raw mut c).cast(),
-                    arg2: (arg).cast(),
-                    ..Default::default()
-                };
-                sa.execute()?;
-                let _ = sift_maint_complete(m, host, &c, sa.value1 as u32);
+                // SAFETY: `step` is a valid `SiftMaintStepFn` callback invoked inside `PG_TRY`.
+                let res = sift_pg_base::pg::pg_try_call(|| step(&raw const c, arg))?;
+                let _ = sift_maint_complete(m, host, &c, res);
                 if let Some(pace_fn) = h.pace {
-                    let mut pa = pg::SiftPacerTier {
-                        arg0: ((pace_fn as usize) as *mut c_void).cast(),
-                        number1: i64::from(c.tier),
-                    };
-                    pa.execute()?;
+                    // SAFETY: `pace_fn` is a valid C callback invoked inside `PG_TRY`.
+                    sift_pg_base::pg::pg_try_call(|| pace_fn(c.tier))?;
                 }
                 let now = h.now.map_or(0, |f| f());
                 let y = h.should_yield.is_some_and(|f| f(c.tier, now));

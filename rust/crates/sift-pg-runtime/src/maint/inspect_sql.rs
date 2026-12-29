@@ -186,12 +186,12 @@ pub fn host_now() -> i64 {
 }
 /* ---- Helpers for PG text/row/SRF building ---- */
 fn cstr_datum(p: *const c_char) -> Result<usize, SiftError> {
-    let mut a = pg::CstringToText {
-        arg0: (p.cast_mut()).cast(),
-        ..Default::default()
-    };
-    a.execute()?;
-    Ok(a.value0 as usize)
+    // SAFETY: `p` is a NUL-terminated C string; `cstring_to_text_with_len` allocates in PG context.
+    let len = unsafe { CStr::from_ptr(p).to_bytes().len() } as c_int;
+    let txt = unsafe {
+        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::cstring_to_text_with_len(p, len))
+    }?;
+    Ok(txt as usize)
 }
 fn emit_row(op: i64, fc: *mut c_void, v: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
     let pointers = (fc, v.as_ptr().cast_mut(), nulls.as_ptr().cast_mut());
@@ -262,12 +262,16 @@ pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_cha
     }
     let mut out = ptr::null();
     pg_call(|| {
-        let mut a = pg::Pstrdup {
-            arg0: (buf.as_mut_ptr()).cast(),
-            ..Default::default()
-        };
-        a.execute()?;
-        out = a.value0 as usize as *const c_char;
+        // SAFETY: `buf` is a NUL-terminated C string; duplicates into `CurrentMemoryContext`.
+        let dup = unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_base::pg::externs::MemoryContextStrdup(
+                    sift_pg_base::pg::mcxt_current(),
+                    buf.as_ptr(),
+                )
+            })
+        }?;
+        out = dup.cast_const();
         Ok(())
     });
     out
@@ -293,7 +297,7 @@ pub unsafe extern "C" fn sift_maint_collect_blockers(
             if recovery_in_progress() {
                 push(c"standby".as_ptr())?;
             }
-            if maintenance_reads::relation_persistence(rel.cast()) as u8 == RELPERSISTENCE_TEMP {
+            if maintenance_reads::relation_persistence(rel) as u8 == RELPERSISTENCE_TEMP {
                 push(c"temporary table".as_ptr())?;
             }
             let mwp = maintenance_reads::max_worker_processes() as i64 as i32;

@@ -383,10 +383,12 @@ pub unsafe extern "C" fn sift_mops_sql_promote(
     let mut args = [0u64; 4];
     let _ = unsafe { maintenance_reads::pg_nargs(fcinfo.cast(), args.as_mut_ptr().cast()) };
     pg_call(|| {
-        let mut wa = pg::RequireWritable {
-            arg0: (c"sift.promote()".as_ptr().cast_mut()).cast(),
-        };
-        wa.execute()
+        // SAFETY: `sift_require_writable` runs inside `PG_TRY`.
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::crt::host::sql_inspect::sift_require_writable(c"sift.promote()".as_ptr());
+            })
+        }
     });
     let index = unsafe { sift_mops_open_maintain(ops, args[2] as u32) };
     let mut ctx = ErrCtxScratch([0; 256]);
@@ -398,13 +400,8 @@ pub unsafe extern "C" fn sift_mops_sql_promote(
         sift_maint_unlock(index.cast());
         n
     };
-    pg_call(|| {
-        let mut ca = pg::IndexClose {
-            arg0: (index).cast(),
-            number1: i64::from(ROW_EXCLUSIVE_LOCK),
-        };
-        ca.execute()
-    });
+    // SAFETY: `index` is a valid open index relation held with `ROW_EXCLUSIVE_LOCK`.
+    unsafe { sift_pg_base::pg::externs::index_close(index.cast(), ROW_EXCLUSIVE_LOCK) };
     n as isize as usize
 }
 pub unsafe extern "C" fn sift_mops_sql_merge(
@@ -417,10 +414,10 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
         let _ = maintenance_reads::pg_nargs(fcinfo.cast(), args.as_mut_ptr().cast());
         let force = args[0] > 1 && args[3] != 0;
         pg_call(|| {
-            let mut wa = pg::RequireWritable {
-                arg0: (c"sift.merge()".as_ptr().cast_mut()).cast(),
-            };
-            wa.execute()
+            // SAFETY: `sift_require_writable` runs inside `PG_TRY`.
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::crt::host::sql_inspect::sift_require_writable(c"sift.merge()".as_ptr());
+            })
         });
         let index = sift_mops_open_maintain(ops, args[2] as u32);
         let mut ctx = ErrCtxScratch([0; 256]);
@@ -463,11 +460,9 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
             sift_errctx_pop((&raw mut ctx).cast());
             sift_maint_unlock(index.cast());
             sift_mops_cut_free_end(ops, index.cast());
-            let mut ca = pg::IndexClose {
-                arg0: (index).cast(),
-                number1: i64::from(ROW_EXCLUSIVE_LOCK),
-            };
-            ca.execute()
+            // SAFETY: `index` is a valid open index relation held with `ROW_EXCLUSIVE_LOCK`.
+            sift_pg_base::pg::externs::index_close(index.cast(), ROW_EXCLUSIVE_LOCK);
+            Ok(())
         });
         n as isize as usize
     }
@@ -483,11 +478,8 @@ fn ops_of_oid(indexoid: u32) -> Result<*const sift_abi::HostMaintOps, sift_host:
     if ops.is_null() {
         let rn = unsafe { maintenance_reads::relation_get_relation_name(idx) };
         let rns = unsafe { CStr::from_ptr(rn) }.to_string_lossy().into_owned();
-        let mut ca = pg::RelationClose {
-            arg0: (idx).cast(),
-            number1: i64::from(ACCESS_SHARE_LOCK),
-        };
-        let _ = ca.execute();
+        // SAFETY: `idx` is an open relation held with `ACCESS_SHARE_LOCK`.
+        unsafe { sift_pg_base::pg::externs::relation_close(idx.cast(), ACCESS_SHARE_LOCK) };
         return Err(err_sqlstate(
             b"42809",
             format!("\"{rns}\" is not a sift index"),
@@ -495,11 +487,8 @@ fn ops_of_oid(indexoid: u32) -> Result<*const sift_abi::HostMaintOps, sift_host:
             "",
         ));
     }
-    let mut ca = pg::RelationClose {
-        arg0: (idx).cast(),
-        number1: i64::from(ACCESS_SHARE_LOCK),
-    };
-    ca.execute()?;
+    // SAFETY: `idx` is an open relation held with `ACCESS_SHARE_LOCK`.
+    unsafe { sift_pg_base::pg::externs::relation_close(idx.cast(), ACCESS_SHARE_LOCK) };
     Ok(ops.cast())
 }
 pub(super) fn sql_f2_or_f1_maint(
@@ -514,16 +503,20 @@ pub(super) fn sql_f2_or_f1_maint(
     let mut count = 0i32;
     let mut handled = false;
     pg_call(|| {
-        let mut a = pg::MaintainF2 {
-            arg0: (label.as_ptr().cast_mut()).cast(),
-            value1: 0,
-            value2: u64::from(oid),
-            value3: u64::from(force),
-            ..Default::default()
-        };
-        a.execute()?;
-        handled = a.value1 != 0;
-        count = if is_merge { a.number2 } else { a.number1 } as i32;
+        let (mut promoted, mut merged) = (0i32, 0i32);
+        // SAFETY: `sift_maintain_f2` runs inside `PG_TRY`.
+        handled = unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::crt::host::sql::sift_maintain_f2(
+                    oid,
+                    label.as_ptr(),
+                    force,
+                    &raw mut promoted,
+                    &raw mut merged,
+                )
+            })
+        }?;
+        count = if is_merge { merged } else { promoted };
         Ok(())
     });
     if handled {

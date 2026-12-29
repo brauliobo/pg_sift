@@ -91,17 +91,8 @@ pub(crate) unsafe fn sift_par_host_call_feed(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::crt::host::return_value(out, |result| {
-            pg::sift_crt_pg_par_take(
-                (f as *mut u8).cast(),
-                ctx.cast(),
-                u64::from(item),
-                result,
-                err,
-            )
-        })
-    }
+    // SAFETY: Invokes C callback `f` inside `PG_TRY`.
+    unsafe { pg::try_pg_err(err, || *out = f(ctx.cast(), item)) }
 }
 pub(crate) unsafe fn sift_par_host_call_release(
     f: ReleaseSlotFn,
@@ -109,7 +100,8 @@ pub(crate) unsafe fn sift_par_host_call_release(
     item: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_par_give((f as *mut u8).cast(), ctx.cast(), u64::from(item), err) }
+    // SAFETY: Invokes C callback `f` inside `PG_TRY`.
+    unsafe { pg::try_pg_err(err, || f(ctx.cast(), item)) }
 }
 pub(crate) unsafe fn sift_par_host_call_may_feed(
     f: MayFeedFn,
@@ -117,11 +109,8 @@ pub(crate) unsafe fn sift_par_host_call_may_feed(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::crt::host::return_value(out, |result| {
-            pg::sift_crt_pg_par_done((f as *mut u8).cast(), ctx.cast(), result, err)
-        })
-    }
+    // SAFETY: Invokes C callback `f` inside `PG_TRY`.
+    unsafe { pg::try_pg_err(err, || *out = f(ctx.cast())) }
 }
 pub(crate) unsafe fn sift_par_host_call_fallback(
     f: FallbackItemFn,
@@ -129,7 +118,8 @@ pub(crate) unsafe fn sift_par_host_call_fallback(
     item: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_par_give((f as *mut u8).cast(), ctx.cast(), u64::from(item), err) }
+    // SAFETY: Invokes C callback `f` inside `PG_TRY`.
+    unsafe { pg::try_pg_err(err, || f(ctx.cast(), item)) }
 }
 pub(crate) unsafe fn sift_par_host_call_seal(
     f: SealFn,
@@ -139,25 +129,16 @@ pub(crate) unsafe fn sift_par_host_call_seal(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::crt::host::return_value(out, |result| {
-            pg::sift_crt_pg_par_next(
-                (f as *mut u8).cast(),
-                ctx.cast(),
-                nparts.cast(),
-                serr.cast(),
-                result,
-                err,
-            )
-        })
-    }
+    // SAFETY: Invokes C callback `f` inside `PG_TRY`.
+    unsafe { pg::try_pg_err(err, || *out = f(ctx.cast(), nparts, serr)) }
 }
 pub(crate) unsafe fn sift_par_host_call_finish(
     f: FinishFn,
     ctx: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_par_finish((f as *mut u8).cast(), ctx.cast(), err) }
+    // SAFETY: Invokes C callback `f` inside `PG_TRY`.
+    unsafe { pg::try_pg_err(err, || f(ctx.cast())) }
 }
 pub(crate) unsafe fn sift_par_host_call_overflow_drain(
     f: OverflowDrainFn,
@@ -166,15 +147,8 @@ pub(crate) unsafe fn sift_par_host_call_overflow_drain(
     nleft: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        pg::sift_crt_pg_par_ranges(
-            (f as *mut u8).cast(),
-            ctx.cast(),
-            left.cast_mut().cast(),
-            u64::from(nleft),
-            err,
-        )
-    }
+    // SAFETY: Invokes C callback `f` inside `PG_TRY`.
+    unsafe { pg::try_pg_err(err, || f(ctx.cast(), left, nleft)) }
 }
 pub(crate) unsafe fn sift_crt_par_lease_init(lease: *mut CParLease) {
     unsafe { sift_rs_par_lease_init(lease) };

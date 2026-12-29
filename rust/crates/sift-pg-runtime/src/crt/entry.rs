@@ -779,7 +779,7 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
         for (kind, f) in workers {
             sift_worker_define(kind, Some(f));
         }
-        sift_maint_set_stepper((sift_maint_step as *const ()).cast());
+        sift_maint_set_stepper(Some(sift_maint_step));
         sift_maint_drain_install();
         if preload {
             sift_maint_launcher_register();

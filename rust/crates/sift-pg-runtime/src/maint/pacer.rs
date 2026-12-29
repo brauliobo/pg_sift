@@ -655,7 +655,7 @@ pub unsafe extern "C" fn sift_maint_worker_options(rel: *mut sift_abi::HostRel) 
         let qrel = PACER_LOC.with(|l| l.borrow().queue_rel);
         sift_pacer_set_worker_state(opts.delay, opts.wal_rate, brel, qrel);
         if opts.enabled
-            && sift_am_oid_is_derived(maintenance_reads::relation_access_method(rel.cast()) as u32)
+            && sift_am_oid_is_derived(maintenance_reads::relation_access_method(rel) as u32)
         {
             let wr = sift_pacer_wal_rate_kbps();
             pg_call(|| {

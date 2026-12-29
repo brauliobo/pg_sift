@@ -71,17 +71,8 @@ pub(crate) unsafe fn sift_store_host_call_owns_rel(
     out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::crt::host::return_value(out, |result| {
-            pg::sift_crt_pg_index_predicate(
-                (f as *mut u8).cast(),
-                u64::from(relid),
-                u64::from(is_table),
-                result,
-                err,
-            )
-        })
-    }
+    // SAFETY: Invokes C predicate `f` inside `PG_TRY`.
+    unsafe { pg::try_pg_err(err, || *out = f(relid, is_table)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_qual_host_col_info(

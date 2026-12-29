@@ -421,7 +421,6 @@ SiftStatus sift_pg_maint_dir_update(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 SiftStatus sift_pg_maint_ereport(int64 i_2, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(ereport((int) i_2 == INFO ? INFO : DEBUG1, (errmsg("sift: VACUUM stopped at sift.vacuum_rewrite_limit after rewriting " UINT64_FORMAT " bytes", u_1), errdetail("The parts left wait for the next pass.")))); }
 SiftStatus sift_pg_maint_mem_allocset_create(void *p_0, void **p_1, void *p_2, int64 i_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_1) = i_1 == 0 ? (void *) sift_mem_allocset_create(p_0, p_2) : (void *) MemoryContextSwitchTo(p_0)); }
 SiftStatus sift_pg_maint_mem_init_sub(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_mem_init_sub(p_0, "index_vacuum", p_1, false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1))); }
-SiftStatus sift_pg_maint_mem_assert_within(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_mem_assert_within(p_0)); }
 SiftStatus sift_pg_maint_vacuum_seal(void *p_0, void *p_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const SiftMaintOps *ops = p_0;
 		Relation	idx = p_2;
@@ -486,17 +485,9 @@ SiftStatus sift_pg_maint_vacuum_truncate(void *p_0, void *p_2, uint64 *u_1, Sift
 		Relation	idx = p_2;
 		(*u_1) = ops->vacuum_truncate != NULL && ops->vacuum_truncate(idx);
 	); }
-SiftStatus sift_pg_maint_maint_space_rounds(void *p_2, int64 i_1, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Relation	idx = p_2;
-		sift_maint_space_rounds(idx, NULL, (int) i_1, u_1);
-	); }
 SiftStatus sift_pg_maint_maint_space_budget(void *p_2, int64 i_1, int64 i_2, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Relation	idx = p_2;
 		(*u_1) = i_2 == 0 ? sift_maint_space_budget(idx, NULL, (int) i_1, 0) : sift_maint_cut_released(idx, (int) i_1);
-	); }
-SiftStatus sift_pg_maint_maint_report_fallback(void *p_2, int64 i_1, uint64 u_1, uint64 u_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Relation	idx = p_2;
-		sift_maint_report_fallback(idx, (int) i_1, u_1, (BlockNumber) u_2);
 	); }
 SiftStatus sift_pg_maint_test_wait(SiftErrBuf *err) { SIFT_LEAF_TRY(
 #ifdef SIFT_TESTING
@@ -547,7 +538,6 @@ SiftStatus sift_pg_maint_elog_2_5_2(int64 i_1, uint64 u_1, uint64 u_2, SiftErrBu
 	); }
 SiftStatus sift_pg_maint_dsm_try(void *p_1, uint64 *u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) sift_dsm_try(p_1, (Size) (*u_0), u_1 == 0 ? pacer_tel_init_cb : table_init_cb)); }
 SiftStatus sift_pg_maint_mem_budget_bytes(int64 i_1, int64 i_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, (int) i_1, (int) i_2)); }
-SiftStatus sift_pg_maint_horizon(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = U64FromFullTransactionId(sift_horizon(p_0))); }
 SiftStatus sift_pg_maint_u64from_full_transaction_id(uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = U64FromFullTransactionId(FullTransactionIdFromAllowableAt(
 					  ReadNextFullTransactionId(), GetOldestNonRemovableTransactionId(NULL))));
 }
@@ -668,17 +658,10 @@ SiftStatus sift_pg_maint_set_current_statement_start_timestamp(SiftErrBuf *err) 
 		StartTransactionCommand();
 	); }
 SiftStatus sift_pg_maint_push_active_snapshot(SiftErrBuf *err) { SIFT_LEAF_TRY(PushActiveSnapshot(GetTransactionSnapshot())); }
-SiftStatus sift_pg_maint_maint_storage_failed(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_maint_storage_failed(p_0, p_1)); }
-SiftStatus sift_pg_maint_require_writable(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_require_writable(p_0)); }
 SiftStatus sift_pg_maint_derived_step(uint64 *u_1, uint64 u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_1) = sift_derived_step((Oid) u_2)); }
 SiftStatus sift_pg_maint_derived_reclaim(void *p_0, void *p_1, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_1) = sift_derived_reclaim(p_0, p_1)); }
-SiftStatus sift_pg_maint_maint_storage_step(void *p_0, void *p_1, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_1) = sift_maint_storage_step(p_0, p_1)); }
-SiftStatus sift_pg_maint_try_relation_open(uint64 *u_1, uint64 u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_1) = (uintptr_t) try_relation_open((Oid) u_2, NoLock)); }
 SiftStatus sift_pg_maint_rel_must_exist(uint64 *u_1, uint64 u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_1) = (uintptr_t) relation_open(sift_rel_must_exist((Oid) u_2), AccessShareLock)); }
-SiftStatus sift_pg_maint_maintain_f2(void *p_0, int64 *i_1, int64 *i_2, uint64 *u_1, uint64 u_2, uint64 u_3, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_1) = sift_maintain_f2((Oid) u_2, p_0, u_3 != 0, (int32 *) i_1, (int32 *) i_2)); }
 SiftStatus sift_pg_maint_merge_locked(void *p_0, void *p_1, uint64 *u_1, uint64 u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_1) = (uint64) ((const SiftMaintOps *) p_0)->merge_locked(p_1, u_2 != 0)); }
-SiftStatus sift_pg_maint_meta_peek_format(void *p_0, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_1) = sift_meta_peek_format(p_0).major); }
-SiftStatus sift_pg_maint_sift_maint_step_fn(void *p_0, void *p_1, void *p_2, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_1) = ((SiftMaintStepFn) p_0) (p_1, p_2)); }
 SiftStatus sift_pg_maint_guc_malloc(uint64 *u_1, uint64 u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_1) = (uintptr_t) guc_malloc(LOG, (Size) u_2)); }
 SiftStatus sift_pg_maint_strcmp(uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_1) = (strcmp(GetConfigOptionResetString("sift.async_maintenance"), "off") == 0)); }
 SiftStatus sift_pg_maint_prev_utility(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(

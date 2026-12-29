@@ -473,22 +473,11 @@ SiftStatus sift_pg_maint_result_row(void *p_0, void *p_1, void *p_2, uint64 *u_0
 		FunctionCallInfo fc = p_0;
 		(*u_0) = (uint64) sift_result_row(fc, p_1, p_2);
 	); }
-SiftStatus sift_pg_maint_cstring_to_text(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) PointerGetDatum(cstring_to_text(p_0))); }
 SiftStatus sift_pg_maint_may_inspect_rel(uint64 *u_0, uint64 u_1, uint64 u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (sift_may_inspect_rel((Oid) u_1) && (u_2 == 0 || SearchSysCacheExists1(RELOID, ObjectIdGetDatum((Oid) u_1))))); }
-SiftStatus sift_pg_maint_pstrdup(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) pstrdup(p_0)); }
 SiftStatus sift_pg_maint_unpack_sql_state(int64 i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) unpack_sql_state((int) i_1)); }
-uint64 sift_pg_maint_read_my_database_id(void) { return (uint64) MyDatabaseId; }
-uint64 sift_pg_maint_read_my_proc_pid(void) { return (uint64) (int64) MyProcPid; }
-uint64 sift_pg_maint_read_my_proc_number(void) { return (uint64) (int64) MyProcNumber; }
-uint64 sift_pg_maint_read_my_backend_type(void) { return (uint64) (int64) MyBackendType; }
-uint64 sift_pg_maint_read_is_under_postmaster(void) { return (uint64) IsUnderPostmaster; }
-uint64 sift_pg_maint_read_am_auto_vacuum_worker_process(void) { return (uint64) AmAutoVacuumWorkerProcess(); }
-uint64 sift_pg_maint_read_active_snapshot_set(void) { return (uint64) ActiveSnapshotSet(); }
-uint64 sift_pg_maint_read_max_worker_processes(void) { return (uint64) (int64) max_worker_processes; }
 uint64 sift_pg_maint_read_max_wal_senders(void) { return (uint64) (int64) max_wal_senders; }
 uint64 sift_pg_maint_read_sync_rep_requested(void) { return (uint64) SyncRepRequested(); }
 uint64 sift_pg_maint_read_xlog_standby_info_active(void) { return (uint64) XLogStandbyInfoActive(); }
-uint64 sift_pg_maint_read_pg_wal_usage(void) { return (uint64) pgWalUsage.wal_bytes; }
 const char * sift_pg_maint_read_data_directory(void) { return DataDir; }
 uint64 sift_pg_maint_read_config_reload_pending(void) { return (uint64) ConfigReloadPending; }
 uint64 sift_pg_maint_read_proc_exit_inprogress(void) { return (uint64) proc_exit_inprogress; }
@@ -508,20 +497,8 @@ uint64 sift_pg_maint_read_max_derived_workers(void) { return (uint64) sift_max_d
 const char * sift_pg_maint_read_bgw_extra(void) { return MyBgworkerEntry ? MyBgworkerEntry->bgw_extra : NULL; }
 uint64 sift_pg_maint_read_blcksz(void) { return (uint64) (BLCKSZ + SizeOfXLogRecord + MaxSizeOfXLogRecordBlockHeader); }
 uint64 sift_pg_maint_read_get_xlog_insert_rec_ptr(void) { return (uint64) GetXLogInsertRecPtr(); }
-uint64 sift_pg_maint_read_relation_get_relid(const void *p0) { return (uint64) RelationGetRelid((Relation) p0); }
-uint64 sift_pg_maint_read_index_relation_id(const void *p0) { return (uint64) ((Relation) p0)->rd_index->indrelid; }
-uint64 sift_pg_maint_read_relation_persistence(const void *p0) { return (uint64) ((Relation) p0)->rd_rel->relpersistence; }
-const char * sift_pg_maint_read_relation_get_relation_name(const void *p0) { return RelationGetRelationName((Relation) p0); }
-uint64 sift_pg_maint_read_relation_access_method(const void *p0) { return (uint64) ((Relation) p0)->rd_rel->relam; }
 uint64 sift_pg_maint_read_get_top_transaction_id(void) { return (uint64) GetTopTransactionId(); }
 const char * sift_pg_maint_read_get_background_worker_type_by_pid(int p0) { return GetBackgroundWorkerTypeByPid(p0); }
-uint64 sift_pg_maint_read_transaction_in_progress(uint32 p0) { return (uint64) (TransactionIdIsValid(p0) && TransactionIdIsInProgress(p0)); }
-uint64 sift_pg_maint_read_transaction_aborted(uint32 p0) { return (uint64) (TransactionIdIsValid(p0) && TransactionIdDidAbort(p0)); }
-uint64 sift_pg_maint_read_unlock_page(const void *p0, int p1) {
-	LOCKMODE	lm = (LOCKMODE) p1;
-	UnlockPage((Relation) p0, SIFT_MAINT_LOCK_BLKNO, lm);
-	return 1;
-}
 uint64 sift_pg_maint_read_relation_needs_wal(const void *p0) {
 	Relation	relation = (Relation) p0;
 	return (uint64) RelationNeedsWAL(relation);
@@ -559,10 +536,6 @@ uint64 sift_pg_maint_read_proc_exit(int p0) {
 }
 uint64 sift_pg_maint_read_reset_latch(void) {
 	ResetLatch(MyLatch);
-	return 1;
-}
-uint64 sift_pg_maint_read_kill(int p0) {
-	(void) kill((pid_t) p0, SIGTERM);
 	return 1;
 }
 uint64 sift_pg_maint_read_pgstat_begin_read_activity(int p0, const void *p1) {
@@ -628,11 +601,6 @@ uint64 sift_pg_maint_read_pg_nargs(const void *p0, const void *p1) {
 	memcpy(o, (uint64[4]) {PG_NARGS(), PG_NARGS() > 0 ? PG_ARGISNULL(0) : 1, PG_NARGS() > 0 && !PG_ARGISNULL(0) ? PG_GETARG_OID(0) : 0, PG_NARGS() > 1 && !PG_ARGISNULL(1) ? PG_GETARG_BOOL(1) : 0}, 32);
 	return 1;
 }
-uint64 sift_pg_maint_read_sqlerrcode(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o, (uint64[3]) {(uint32) ((const ErrorData *) p0)->sqlerrcode, (uintptr_t) ((const ErrorData *) p0)->message, (uintptr_t) ((const ErrorData *) p0)->detail}, 24);
-	return 1;
-}
 uint64 sift_pg_maint_read_strstr(const void *p0, const void *p1) {
 #ifdef SIFT_TESTING
 	    uint64 *o = (uint64 *) p1;
@@ -663,7 +631,6 @@ uint64 sift_pg_maint_read_resource_id(int p0) {
 uint64 sift_pg_maint_read_shm_lock(const void *p0) { return (sift_shm_lock(&((SiftMaintShmem *) p0)->lock), 1); }
 uint64 sift_pg_maint_read_shm_lock_shared(const void *p0) { return (sift_shm_lock_shared(&((SiftMaintShmem *) p0)->lock), 1); }
 uint64 sift_pg_maint_read_shm_unlock(const void *p0) { return (sift_shm_unlock(&((SiftMaintShmem *) p0)->lock), 1); }
-uint64 sift_pg_maint_read_shm_my_procno(void) { return (uint64) sift_shm_my_procno(); }
 const SiftMaintOptions * sift_pg_maint_read_maint_options(const void *p0) { return sift_maint_options((Relation) p0); }
 uint64 sift_pg_maint_read_u64set_probe(const void *p0, uint64 p1) {
 	bool		found = false;
@@ -715,17 +682,8 @@ uint64 sift_pg_maint_read_pg_atomic_fetch_add_u64(const void *p0) {
 	return 1;
 }
 uint64 sift_pg_maint_read_merge_locked(const void *p0) { return (((const SiftMaintOps *) p0)->merge_locked != NULL); }
-uint64 sift_pg_maint_read_isnull(const void *p0) {
-	((FunctionCallInfo) p0)->isnull = true;
-	return 1;
-}
 uint64 sift_pg_maint_read_pid(const void *p0) {
 	return (((const WalSnd *) p0)->pid != 0 && ((const WalSnd *) p0)->kind == REPLICATION_KIND_PHYSICAL && (((const WalSnd *) p0)->state == WALSNDSTATE_CATCHUP || ((const WalSnd *) p0)->state == WALSNDSTATE_STREAMING));
-}
-uint64 sift_pg_maint_read_tranche_new(const void *p0) { return (uint64) (int64) sift_tranche_new((const char *) p0); }
-uint64 sift_pg_maint_read_tranche_register(int p0, const void *p1) {
-	sift_tranche_register(p0, (const char *) p1);
-	return 1;
 }
 #define KEYSTORE_LOCK_CLASS 0x5D1C
 typedef struct KsNeed {

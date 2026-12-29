@@ -174,12 +174,10 @@ pub unsafe extern "C" fn sift_standby_safe_horizon(
     let mut raw = 0u64;
     let mut urgent_wrap = false;
     pg_call(|| {
-        let mut ha = pg::Horizon {
-            arg0: (index).cast(),
-            ..Default::default()
-        };
-        ha.execute()?;
-        raw = ha.value0;
+        // SAFETY: `index` is a valid open `Relation`; runs inside `PG_TRY`.
+        raw = unsafe {
+            sift_pg_base::pg::pg_try_call(|| crate::crt::host::runtime::sift_horizon(index).value)
+        }?;
         let mut wa = pg::RelationGetRelid {
             arg0: (index).cast(),
             ..Default::default()

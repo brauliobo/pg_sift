@@ -491,7 +491,6 @@ SiftStatus sift_pg_maint_maint_rescan_database(void *p_0, SiftErrBuf *err) { SIF
 		table_endscan(scan);
 		table_close(pg_db, AccessShareLock);
 	); }
-SiftStatus sift_pg_maint_sift_pacer_tier(void *p_0, int64 i_1, SiftErrBuf *err) { SIFT_LEAF_TRY(((void (*) (SiftPacerTier)) p_0) ((SiftPacerTier) i_1)); }
 SiftStatus sift_pg_maint_cast_node(void *p_0, uint64 *u_1, uint64 *u_2, SiftErrBuf *err) { SIFT_LEAF_TRY( {
 			Node	   *stmt = ((PlannedStmt *) p_0)->utilityStmt;
 			const char *name = NULL;

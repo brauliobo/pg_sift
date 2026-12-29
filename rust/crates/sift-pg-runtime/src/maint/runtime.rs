@@ -40,6 +40,7 @@ use sift_pg_base::zero::FromZeros;
 const SIFT_BGW_SAMPLE_TTL_US: i64 = 1_000_000;
 const SIFT_MK_BUILD: u32 = 14;
 pub(super) const SIFT_PHASE_WAITING_PACE: u32 = 5;
+pub type SiftMaintStepFn = unsafe extern "C" fn(*const CMaintClaim, *mut c_void) -> u32;
 #[derive(Copy, Clone)]
 pub(super) struct RuntimeState {
     pub(super) async_on: bool,
@@ -48,7 +49,7 @@ pub(super) struct RuntimeState {
     pub(super) table: *mut sift_abi::HostMaintTable,
     pub(super) table_tried: bool,
     pub(super) table_made_here: bool,
-    pub(super) stepper: *const c_void,
+    pub(super) stepper: Option<SiftMaintStepFn>,
     pub(super) launcher_registered: bool,
     pub(super) worker_db: u32,
     pub(super) worker_ticket: CMaintTicket,
@@ -63,7 +64,7 @@ sift_pg_base::pg_backend_local! {
         table: ptr::null_mut(),
         table_tried: false,
         table_made_here: false,
-        stepper: ptr::null(),
+        stepper: None,
         launcher_registered: false,
         worker_db: 0,
         worker_ticket: CMaintTicket::default(),
@@ -89,7 +90,7 @@ pub unsafe extern "C" fn sift_rs_maint_table_init_cb(ptr_m: *mut sift_abi::HostM
         (s.async_on, s.max_workers, s.naptime_ms)
     });
     unsafe {
-        let tr = maintenance_reads::tranche_new(c"SiftMaintShmem".as_ptr().cast()) as i64 as i32;
+        let tr = maintenance_reads::tranche_new(c"SiftMaintShmem".as_ptr()) as i64 as i32;
         sift_maint_shmem_init(ptr_m, tr, maxw as u32, nap as u32);
         let p = fetch_shmem_ptrs(ptr_m);
         (*p[72].cast::<AtomicU32>()).store(u32::from(async_on), Ordering::Relaxed);
@@ -134,7 +135,7 @@ pub extern "C" fn sift_maint_table() -> *mut sift_abi::HostMaintTable {
                 st.table_made_here,
                 st.launcher_registered,
             );
-            let _ = maintenance_reads::tranche_register(tranche, c"SiftMaintShmem".as_ptr().cast());
+            let _ = maintenance_reads::tranche_register(tranche, c"SiftMaintShmem".as_ptr());
             sift_maint_set_limits(tbl.cast(), maxw as u32, nap as u32);
             note_dynamic_async(tbl.cast(), async_on, async_guc_source());
             sift_standby_horizon_attach(p[75].cast());
@@ -249,7 +250,7 @@ pub unsafe extern "C" fn sift_maint_assign_naptime(newval: c_int, _extra: *mut c
     });
     configure(a, mw, newval, async_guc_source());
 }
-pub unsafe fn sift_maint_set_stepper(step: *const c_void) {
+pub unsafe fn sift_maint_set_stepper(step: Option<SiftMaintStepFn>) {
     RT.with(|r| r.borrow_mut().stepper = step);
 }
 /* ---- Server host callbacks ---- */

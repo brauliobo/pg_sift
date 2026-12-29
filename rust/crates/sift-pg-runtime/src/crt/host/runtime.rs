@@ -314,11 +314,8 @@ pub(crate) unsafe fn sift_r3_host_call_met(
     out_met: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        super::return_value(out_met, |result| {
-            pg::sift_crt_pg_reads_met((fn_ptr as *mut u8).cast(), index.cast(), result, err)
-        })
-    }
+    // SAFETY: Invokes C callback `fn_ptr` inside `PG_TRY`.
+    unsafe { pg::try_pg_err(err, || *out_met = fn_ptr(index.cast())) }
 }
 pub(crate) unsafe fn sift_r3_host_reads_meta_update(
     index: *mut HostRel,

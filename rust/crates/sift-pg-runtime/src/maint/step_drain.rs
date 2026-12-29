@@ -218,7 +218,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
         let crash_nm = ti[2].cast::<c_char>();
         if !crash_nm.is_null() {
             let cs = CStr::from_ptr(crash_nm).to_bytes();
-            let rn = maintenance_reads::relation_get_relation_name(rel.cast());
+            let rn = maintenance_reads::relation_get_relation_name(rel);
             if !cs.is_empty() && cs == CStr::from_ptr(rn).to_bytes() {
                 std::process::abort();
             }
@@ -243,19 +243,17 @@ pub unsafe extern "C" fn sift_maint_relation_step(
                         "is not an index that is merged in the background",
                     ));
                 }
-                let mut fa = pg::MetaPeekFormat {
-                    arg0: (rel).cast(),
-                    ..Default::default()
-                };
-                fa.execute()?;
-                if fa.value1 as u32 == SIFT_FORMAT_MAJOR {
+                // SAFETY: `rel` is a valid open `Relation`; runs inside `PG_TRY`.
+                let major = sift_pg_base::pg::pg_try_call(|| {
+                    crate::crt::host::io_meta::sift_meta_peek_format(rel).major
+                })?;
+                if u32::from(major) == SIFT_FORMAT_MAJOR {
                     out = sift_mops_f1_step(ops.cast(), rel);
                 }
                 return Ok(());
             }
-            let derived = sift_am_oid_is_derived(maintenance_reads::relation_access_method(
-                rel.cast(),
-            ) as u32);
+            let derived =
+                sift_am_oid_is_derived(maintenance_reads::relation_access_method(rel) as u32);
             out = if c.kind == SIFT_MK_TAIL_SHRINK && derived {
                 let mut reclaim = pg::DerivedReclaim {
                     arg0: (rel).cast(),
@@ -265,13 +263,10 @@ pub unsafe extern "C" fn sift_maint_relation_step(
                 reclaim.execute()?;
                 reclaim.value1 as u32
             } else {
-                let mut step = pg::MaintStorageStep {
-                    arg0: (rel).cast(),
-                    arg1: (claim.cast_mut()).cast(),
-                    ..Default::default()
-                };
-                step.execute()?;
-                step.value1 as u32
+                // SAFETY: `rel` and `claim` are valid; runs inside `PG_TRY`.
+                sift_pg_base::pg::pg_try_call(|| {
+                    crate::crt::host::io_meta::sift_maint_storage_step(rel, claim.cast())
+                })? as u32
             };
             Ok(())
         });
@@ -364,12 +359,10 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
                 step = SIFT_MSTEP_DEFERRED;
                 return Ok(());
             }
-            let mut oa = pg::TryRelationOpen {
-                value1: 0,
-                value2: u64::from(c.rel),
-            };
-            oa.execute()?;
-            let rel = oa.value1 as usize as *mut c_void;
+            // SAFETY: `try_relation_open` may throw on syscache error; wrapped in `pg_try_call`.
+            let rel = sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_base::pg::externs::try_relation_open(c.rel, 0)
+            })?;
             if !rel.is_null() {
                 let pushed = c.kind != SIFT_MK_QUARANTINE_MARK;
                 if pushed {
@@ -387,11 +380,8 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
                     let mut tx = pg::PopActiveSnapshot::default();
                     tx.execute()?;
                 }
-                let mut ca = pg::RelationClose {
-                    arg0: (rel).cast(),
-                    number1: 0,
-                };
-                ca.execute()?;
+                // SAFETY: `rel` was opened above with `NoLock` (0).
+                sift_pg_base::pg::externs::relation_close(rel, 0);
             }
             let mut tx = pg::CommitTransactionCommand::default();
             tx.execute()
@@ -411,15 +401,9 @@ pub unsafe fn sift_maint_classify_error(
         if err.is_null() {
             return false;
         }
-        let mut ei = [0u64; 3];
-        let _ = maintenance_reads::sqlerrcode(err, ei.as_mut_ptr().cast());
+        let (sqlstate, msg, _) = maintenance_reads::sqlerrcode(err);
         let (mut skip, mut step) = (0u32, 0u32);
-        let transient = sift_rs_maint_classify_pg_error(
-            ei[0] as i32,
-            ei[1] as usize as *const c_char,
-            &mut skip,
-            &mut step,
-        );
+        let transient = sift_rs_maint_classify_pg_error(sqlstate as i32, msg, &mut skip, &mut step);
         guard::write_opt(skip_out, skip);
         guard::write_opt(step_out, step);
         transient
@@ -443,18 +427,15 @@ pub unsafe fn sift_maint_handle_step_error(
             return false;
         }
         if was_stepping {
-            let mut ei = [0u64; 3];
-            let _ = maintenance_reads::sqlerrcode(err, ei.as_mut_ptr().cast());
-            let det = ei[2] as usize as *const c_char;
-            let msg = ei[1] as usize as *const c_char;
+            let (sqlstate, msg, det) = maintenance_reads::sqlerrcode(err);
             let detail = if !det.is_null() && *det != 0 {
                 det
             } else {
                 msg
             };
             let c = &*claim;
-            sift_maint_note_skip(m, claim, pid, SIFT_SKIP_ERROR, ei[0] as u32);
-            sift_maint_note_job_err(m, c.db, c.rel, c.kind, ei[0] as u32, detail);
+            sift_maint_note_skip(m, claim, pid, SIFT_SKIP_ERROR, sqlstate);
+            sift_maint_note_job_err(m, c.db, c.rel, c.kind, sqlstate, detail);
         }
         let _ = sift_maint_release_pid(m, host, pid, true);
         was_stepping && !sift_damage_caught(err.cast())
@@ -472,23 +453,21 @@ pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: 
         let mut tx = pg::SetCurrentStatementStartTimestamp::default();
         tx.execute()?;
         if lock_claim_relations(&c)? {
-            let mut oa = pg::TryRelationOpen {
-                value1: 0,
-                value2: u64::from(c.rel),
-            };
-            oa.execute()?;
-            let rel = oa.value1 as usize as *mut c_void;
+            // SAFETY: `try_relation_open` may throw on syscache error; wrapped in `pg_try_call`.
+            let rel = unsafe {
+                sift_pg_base::pg::pg_try_call(|| {
+                    sift_pg_base::pg::externs::try_relation_open(c.rel, 0)
+                })
+            }?;
             if !rel.is_null() {
-                let mut report = pg::MaintStorageFailed {
-                    arg0: (rel).cast(),
-                    arg1: (err.cast_mut()).cast(),
-                };
-                report.execute()?;
-                let mut close = pg::RelationClose {
-                    arg0: (rel).cast(),
-                    ..Default::default()
-                };
-                close.execute()?;
+                // SAFETY: `rel` and `err` are valid; runs inside `PG_TRY`.
+                unsafe {
+                    sift_pg_base::pg::pg_try_call(|| {
+                        crate::crt::host::io_meta::sift_maint_storage_failed(rel, err.cast());
+                    })
+                }?;
+                // SAFETY: `rel` was opened above with `NoLock` (0).
+                unsafe { sift_pg_base::pg::externs::relation_close(rel, 0) };
             }
         }
         let mut tx = pg::CommitTransactionCommand::default();

@@ -105,7 +105,7 @@ pub unsafe fn maint_unlock_mode(index: *mut HostRel, mode: c_int) {
     {
         return;
     }
-    let _ = unsafe { maintenance_reads::unlock_page(index.cast(), mode) };
+    let _ = unsafe { maintenance_reads::unlock_page(index, mode) };
 }
 pub unsafe extern "C" fn sift_maint_lock(index: *mut HostRel, wait: bool) -> bool {
     unsafe { maint_lock_mode(index, wait, EXCLUSIVE_LOCK) }
@@ -349,11 +349,11 @@ pub unsafe fn host_errctx_pop(ctx: *mut c_void) {
     unsafe { sift_errctx_pop(ctx.cast()) };
 }
 pub unsafe fn host_bulk_load_pending(index: *mut HostRel) -> bool {
-    let indrelid = unsafe { maintenance_reads::index_relation_id(index.cast()) } as u32;
+    let indrelid = unsafe { maintenance_reads::index_relation_id(index) } as u32;
     sift_tbl_bulk_load_pending(indrelid)
 }
 pub unsafe fn host_bulk_load_publish(index: *mut HostRel) {
-    let indrelid = unsafe { maintenance_reads::index_relation_id(index.cast()) } as u32;
+    let indrelid = unsafe { maintenance_reads::index_relation_id(index) } as u32;
     sift_tbl_bulk_load_publish(indrelid);
 }
 pub fn host_now_us() -> i64 {

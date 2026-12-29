@@ -378,14 +378,12 @@ pub unsafe extern "C" fn sift_rs_maint_paced_step(
             sift_rs_maint_acct_start_paced(start);
             sift_maint_crash_begin(worker_id, claim);
             sift_maint_stage(u32::from(SIFT_PHASE_SCAN), 0, 0);
-            let mut sa = pg::SiftMaintStepFn {
-                arg0: (stepper.cast_mut()).cast(),
-                arg1: (claim.cast_mut()).cast(),
-                arg2: (arg).cast(),
-                ..Default::default()
+            // SAFETY: `stepper` is a valid `SiftMaintStepFn` callback invoked inside `PG_TRY`.
+            r = if let Some(step_fn) = stepper {
+                sift_pg_base::pg::pg_try_call(|| step_fn(claim, arg))?
+            } else {
+                0
             };
-            sa.execute()?;
-            r = sa.value1 as u32;
             sift_maint_crash_end(worker_id);
             if r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE {
                 sift_maint_crash_count_delete(c.db, c.rel, c.kind as u8);
@@ -463,8 +461,7 @@ pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(
         sift_maint_crash_end(wid);
         sift_maint_step_end();
         sift_f2_pace_reset();
-        let mut ei = [0u64; 3];
-        let _ = maintenance_reads::sqlerrcode(ed, ei.as_mut_ptr().cast());
+        let (sqlstate, _, _) = maintenance_reads::sqlerrcode(ed);
         if was_stepping {
             let wd = wal_bytes_now().saturating_sub(wal_at);
             sift_maint_history_note_step(SiftMaintHistoryNoteStepArgs {
@@ -481,7 +478,7 @@ pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(
                 blocks_before: 0,
                 blocks_after: 0,
                 shrink_blocked: 0,
-                sqlstate: ei[0] as u32,
+                sqlstate,
             });
         }
         if sift_maint_handle_step_error(

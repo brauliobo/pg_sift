@@ -256,18 +256,11 @@ pub(crate) unsafe fn sift_r3_host_verify_call_visit(
     pending: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        pg::sift_crt_pg_visit_extent(
-            visit.map_or(ptr::null_mut(), |f| (f as *mut u8).cast()),
-            arg.cast(),
-            what.cast_mut().cast(),
-            gen_id,
-            u64::from(start),
-            n,
-            u64::from(pending),
-            err,
-        )
-    }
+    // SAFETY: Invokes `visit` callback inside `PG_TRY`.
+    let Some(f) = visit else {
+        return SiftStatus::Ok;
+    };
+    unsafe { pg::try_pg_err(err, || f(arg.cast(), what, gen_id, start, n, pending)) }
 }
 pub(crate) unsafe fn sift_r3_host_bms_add(
     bms: &mut *mut u8,

@@ -454,7 +454,7 @@ pub unsafe extern "C" fn sift_maint_schedule_f1_retry(
     not_before: i64,
 ) {
     unsafe {
-        let pers = maintenance_reads::relation_persistence(index.cast()) as u8;
+        let pers = maintenance_reads::relation_persistence(index) as u8;
         if pers == RELPERSISTENCE_TEMP
             || recovery_in_progress()
             || sift_mops_of(index).is_null()

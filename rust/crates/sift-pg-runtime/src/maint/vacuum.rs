@@ -182,10 +182,11 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
                     out = true;
                     break;
                 }
-                let mut ma = pg::MemAssertWithin {
-                    arg0: (&raw mut mt).cast(),
-                };
-                ma.execute()?;
+                #[cfg(feature = "testing")]
+                // SAFETY: `mt` is a valid initialized `HostMemTracker`; runs inside `PG_TRY`.
+                sift_pg_base::pg::pg_try_call(|| {
+                    crate::crt::test::mem_leak::sift_mem_assert_within((&raw mut mt).cast());
+                })?;
             }
             if !out && !report_prog {
                 for i in 0..nsegs {
@@ -324,10 +325,11 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
             if ti[4] == 0 {
                 sift_rs_maint_vacuum_merge(vc.ops, index, msg_level, &mut limited)?;
             }
-            let mut ma = pg::MemAssertWithin {
-                arg0: (&raw mut mt).cast(),
-            };
-            ma.execute()?;
+            #[cfg(feature = "testing")]
+            // SAFETY: `mt` is a valid initialized `HostMemTracker`; runs inside `PG_TRY`.
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::crt::test::mem_leak::sift_mem_assert_within((&raw mut mt).cast());
+            })?;
             let mut va = pg::SiftTestGate {
                 arg0: vc.ops.cast_mut().cast(),
                 arg2: (index).cast(),
@@ -356,7 +358,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
             sift_progress_end(began);
             sift_errctx_pop((&raw mut ctx).cast());
             sift_maint_unlock(index);
-            let pers = maintenance_reads::relation_persistence(index.cast()) as u8;
+            let pers = maintenance_reads::relation_persistence(index) as u8;
             if limited
                 && worker_kind == SIFT_WK_BM25_READ_PROMOTE
                 && (*maint_opts(index.cast())).enabled
@@ -382,12 +384,11 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
             };
             da.execute()?;
             let (snap, nsegs, segs) = (da.arg1, da.number1 as i32, da.arg2.cast::<CSiftSegEntry>());
-            let mut ba = pg::RelationGetNumberOfBlocks {
-                arg0: (index).cast(),
-                ..Default::default()
-            };
-            ba.execute()?;
-            (*vc.stats).num_pages = ba.value1;
+            // SAFETY: `index` is a valid open `Relation`.
+            let nblocks = sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork(index.cast(), 0)
+            })?;
+            (*vc.stats).num_pages = nblocks;
             (*vc.stats).estimated_count = false;
             if (*vc.stats).num_index_tuples == 0.0 {
                 for i in 0..(nsegs.max(0) as usize) {
@@ -620,13 +621,17 @@ pub unsafe extern "C" fn sift_rs_maint_online_fallback_body(
             ..Default::default()
         };
         budget.execute()?;
-        let mut report = pg::MaintReportFallback {
-            arg2: (index).cast(),
-            number1: i64::from(elevel),
-            value1: moved,
-            value2: budget.value1,
-        };
-        report.execute()
+        // SAFETY: `index` is a valid open `Relation`; runs inside `PG_TRY`.
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_f1::store::entry::sift_maint_report_fallback(
+                    index,
+                    elevel,
+                    moved,
+                    budget.value1 as u32,
+                );
+            })
+        }
     });
 }
 fn online_fallback_impl(
@@ -670,12 +675,13 @@ fn reclaim_space_impl(
         return Ok(());
     }
     let _ = online_shrink_impl(ops, index, elevel)?;
-    let mut sa = pg::MaintSpaceRounds {
-        arg2: (index).cast(),
-        number1: i64::from(elevel),
-        value1: sift_vacuum_rewrite_cap(),
-    };
-    sa.execute()?;
+    // SAFETY: `index` is a valid open `Relation`; runs inside `PG_TRY`.
+    let cap = sift_vacuum_rewrite_cap();
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_f1::store::entry::sift_maint_space_rounds(index, ptr::null(), elevel, cap);
+        })
+    }?;
     online_fallback_impl(ops, index, elevel)
 }
 pub unsafe extern "C" fn sift_mops_reclaim_space(
