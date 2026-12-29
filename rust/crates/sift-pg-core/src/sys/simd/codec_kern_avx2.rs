@@ -7,7 +7,6 @@ use super::codec_kern::{
 };
 use core::arch::x86_64::*;
 use core::ffi::c_void;
-use core::slice;
 use sift_pg_base::guard::opt_slice;
 use sift_simd::bits::{bytes_to_bits_avx2, count_nonzero_u8_avx2};
 use sift_simd::codec::{
@@ -62,9 +61,9 @@ pub(crate) unsafe extern "C" fn cc_sub_base_u32_avx2(
     }
     unsafe {
         sub_base_u32_avx2(
-            slice::from_raw_parts(v, n as usize),
+            sift_pg_base::guard::opt_slice(v, n as usize),
             base,
-            slice::from_raw_parts_mut(dst, n as usize),
+            sift_pg_base::guard::opt_slice_mut(dst, n as usize),
         );
     }
 }
@@ -76,9 +75,9 @@ pub(crate) unsafe extern "C" fn cc_delta_u32_avx2(v: *const i64, n: u32, dmin: i
     }
     unsafe {
         delta_u32_avx2(
-            slice::from_raw_parts(v, n as usize),
+            sift_pg_base::guard::opt_slice(v, n as usize),
             dmin,
-            slice::from_raw_parts_mut(dst, n as usize),
+            sift_pg_base::guard::opt_slice_mut(dst, n as usize),
         );
     }
 }
@@ -133,8 +132,8 @@ pub(crate) unsafe extern "C" fn cc_prefix32_avx2(
     }
     unsafe {
         prefix32_avx2(
-            slice::from_raw_parts(a, n as usize),
-            slice::from_raw_parts_mut(dst, n as usize),
+            sift_pg_base::guard::opt_slice(a, n as usize),
+            sift_pg_base::guard::opt_slice_mut(dst, n as usize),
             first,
             add,
         );
@@ -154,8 +153,8 @@ pub(crate) unsafe extern "C" fn cc_prefix64_avx2(
     }
     unsafe {
         prefix64_avx2(
-            slice::from_raw_parts(a, n as usize),
-            slice::from_raw_parts_mut(dst, n as usize),
+            sift_pg_base::guard::opt_slice(a, n as usize),
+            sift_pg_base::guard::opt_slice_mut(dst, n as usize),
             first,
             add,
         );
@@ -167,7 +166,7 @@ unsafe extern "C" fn cc_max32_avx2(a: *const u32, n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
-    unsafe { max32_avx2(slice::from_raw_parts(a, n as usize)) }
+    unsafe { max32_avx2(sift_pg_base::guard::opt_slice(a, n as usize)) }
 }
 #[inline(always)]
 unsafe fn alp_put_avx2(dst: *mut i64, d: __m256d, keys: bool) {
@@ -470,7 +469,7 @@ pub(crate) unsafe extern "C" fn cc_f8_from_keys_avx2(a: *mut i64, n: u32) {
     if n == 0 {
         return;
     }
-    unsafe { alp_f8_from_keys_avx2(slice::from_raw_parts_mut(a, n as usize)) };
+    unsafe { alp_f8_from_keys_avx2(sift_pg_base::guard::opt_slice_mut(a, n as usize)) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
@@ -486,10 +485,10 @@ pub(crate) unsafe extern "C" fn cc_bss_decode_f8_avx2(
     }
     unsafe {
         bss_decode_f8_avx2(
-            slice::from_raw_parts(planes, 8 * (nvals as usize)),
+            sift_pg_base::guard::opt_slice(planes, 8 * (nvals as usize)),
             nvals as usize,
             k0 as usize,
-            slice::from_raw_parts_mut(out, n as usize),
+            sift_pg_base::guard::opt_slice_mut(out, n as usize),
         );
     }
 }
@@ -501,8 +500,8 @@ pub(crate) unsafe extern "C" fn cc_bss_encode_f8_avx2(vals: *const f64, n: u32, 
     }
     unsafe {
         bss_encode_f8_avx2(
-            slice::from_raw_parts(vals, n as usize),
-            slice::from_raw_parts_mut(planes, 8 * (n as usize)),
+            sift_pg_base::guard::opt_slice(vals, n as usize),
+            sift_pg_base::guard::opt_slice_mut(planes, 8 * (n as usize)),
         );
     }
 }
@@ -514,9 +513,9 @@ unsafe extern "C" fn cc_bytes_to_bits_avx2(flags: *const u8, n: u32, invert: boo
     }
     unsafe {
         bytes_to_bits_avx2(
-            slice::from_raw_parts(flags, n as usize),
+            sift_pg_base::guard::opt_slice(flags, n as usize),
             invert,
-            slice::from_raw_parts_mut(out, (n as usize).div_ceil(8)),
+            sift_pg_base::guard::opt_slice_mut(out, (n as usize).div_ceil(8)),
         );
     }
 }
@@ -526,7 +525,7 @@ unsafe extern "C" fn cc_count_nonzero_u8_avx2(a: *const u8, n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
-    unsafe { count_nonzero_u8_avx2(slice::from_raw_parts(a, n as usize)) }
+    unsafe { count_nonzero_u8_avx2(sift_pg_base::guard::opt_slice(a, n as usize)) }
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]

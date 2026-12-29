@@ -457,8 +457,9 @@ impl HostErrPool {
         let depth = self.depth.get();
         if depth > 0 {
             let prev = depth - 1;
-            // SAFETY: `prev < HOST_ERR_POOL_DEPTH` because `acquire` caps `depth` at `HOST_ERR_POOL_DEPTH`.
-            if core::ptr::eq(eb, unsafe { self.bufs.get_unchecked(prev) }.get()) {
+            if let Some(slot) = self.bufs.get(prev)
+                && core::ptr::eq(eb, slot.get())
+            {
                 self.depth.set(prev);
                 if st.is_ok() {
                     return Ok(());

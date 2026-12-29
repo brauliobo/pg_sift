@@ -4,7 +4,6 @@ use crate::sys::runtime::maint::pick::{
     older, rel_held_raw, slot_free, slot_runnable, stepped,
 };
 use crate::sys::runtime::maint::sched::{CMaintShmemView, CMaintSlot};
-use core::slice;
 use sift_maint::sched::heaps::HeapKind;
 use sift_maint::types::{MAINT_SLOTS, MaintKind, PacerTier, SkipReason};
 pub unsafe fn sift_rs_maint_has_due_p0(v: &CMaintShmemView, db: u32, now: i64) -> bool {
@@ -13,7 +12,7 @@ pub unsafe fn sift_rs_maint_has_due_p0(v: &CMaintShmemView, db: u32, now: i64) -
         if *view.queued_tier == 0 {
             return false;
         }
-        let slots = slice::from_raw_parts(view.slot, MAINT_SLOTS);
+        let slots = sift_pg_base::guard::opt_slice(view.slot, MAINT_SLOTS);
         let p0_due = |s: &CMaintSlot| -> bool {
             s.tier == PacerTier::P0 as u8
                 && slot_runnable(s, db, true, now)
@@ -25,7 +24,7 @@ pub unsafe fn sift_rs_maint_has_due_p0(v: &CMaintShmemView, db: u32, now: i64) -
             if db == 0 && *view.rel_holds_active == 0 && *view.dbstate_active == 0 {
                 return true;
             }
-            let h = slice::from_raw_parts(view.ready_max_hot, nhot);
+            let h = sift_pg_base::guard::opt_slice(view.ready_max_hot, nhot);
             let mut f = HeapFrontier::new(slots, h, HeapKind::ReadyMax);
             while let Some(i) = f.pop() {
                 if slots[i].tier != PacerTier::P0 as u8 {
@@ -39,7 +38,7 @@ pub unsafe fn sift_rs_maint_has_due_p0(v: &CMaintShmemView, db: u32, now: i64) -
         }
         let ndelay = *view.ndelay as usize;
         if ndelay > 0 && slots[*view.delay_heap as usize].not_before <= now {
-            let dh = slice::from_raw_parts(view.delay_heap, ndelay);
+            let dh = sift_pg_base::guard::opt_slice(view.delay_heap, ndelay);
             let mut f = HeapFrontier::new(slots, dh, HeapKind::Delay);
             while let Some(i) = f.pop() {
                 if slots[i].not_before > now {
@@ -90,7 +89,7 @@ pub unsafe fn sift_rs_maint_due_soon_idx(v: &CMaintShmemView, db: u32, horizon: 
             return *view.ndelay > 0
                 && (*view.slot.add(*view.delay_heap as usize)).not_before <= horizon;
         }
-        let slots = slice::from_raw_parts(view.slot, MAINT_SLOTS);
+        let slots = sift_pg_base::guard::opt_slice(view.slot, MAINT_SLOTS);
         let check = |i: usize| -> bool {
             let s = &slots[i];
             (s.kind != MaintKind::DerivedRefresh as u8 || derived_avail > 0)
@@ -129,7 +128,7 @@ pub unsafe fn sift_rs_maint_next_due_us(
         if ndelay == 0 || *view.nqueued == 0 {
             return 0;
         }
-        let slots = slice::from_raw_parts(view.slot, MAINT_SLOTS);
+        let slots = sift_pg_base::guard::opt_slice(view.slot, MAINT_SLOTS);
         let top = slots[*view.delay_heap as usize].not_before;
         if top >= horizon {
             return 0;
@@ -210,9 +209,9 @@ pub unsafe fn sift_rs_maint_needs_worker(
         let mut claims = [0u32; CLAIM_SLOTS];
         let mut derived_avail = 0i32;
         let mask = index_claims(view, Some(&mut claims), &mut derived_avail);
-        let slots = slice::from_raw_parts(view.slot, MAINT_SLOTS);
+        let slots = sift_pg_base::guard::opt_slice(view.slot, MAINT_SLOTS);
         let nclaimed = (*view.nclaimed as usize).min(MAINT_SLOTS);
-        for &c_u16 in slice::from_raw_parts(view.claimed, nclaimed) {
+        for &c_u16 in sift_pg_base::guard::opt_slice(view.claimed, nclaimed) {
             if slots[usize::from(c_u16)].db == db {
                 workers -= 1;
             }
@@ -266,8 +265,8 @@ pub unsafe fn sift_rs_maint_pick_derived_incr(
         }
         let mut dbs = [0u32; DB_SLOTS];
         index_databases(view, &mut dbs, now);
-        let slots = slice::from_raw_parts(view.slot, MAINT_SLOTS);
-        let first_due = slice::from_raw_parts(view.first_due, MAINT_SLOTS);
+        let slots = sift_pg_base::guard::opt_slice(view.slot, MAINT_SLOTS);
+        let first_due = sift_pg_base::guard::opt_slice(view.first_due, MAINT_SLOTS);
         let defer_ref = defer.as_ref();
         let nq = (*view.nqueued as usize).min(MAINT_SLOTS);
         let (mut unserved, mut served) = (-1i32, -1i32);
@@ -314,7 +313,7 @@ pub unsafe fn sift_rs_maint_admission_blocker(
     }
     unsafe {
         let (view, adm) = (&*v, &*a);
-        let slots = slice::from_raw_parts(view.slot, MAINT_SLOTS);
+        let slots = sift_pg_base::guard::opt_slice(view.slot, MAINT_SLOTS);
         let s = &slots[i as usize];
         if s.not_before > adm.now {
             return SkipReason::Debounce as u32;

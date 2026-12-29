@@ -1,6 +1,6 @@
 use crate::c::sift_host_alloc;
 use core::ffi::{CStr, c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_codec::policy::{CcAlg, CcMode, CcPolicy, policy_for_columns, validate_policy_list};
 use sift_host::SiftError;
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn sift_cc_policy_for_columns(
                     ptr::write(def_out, SiftCcPolicy::from(def));
                 }
                 if n > 0 {
-                    let dst = slice::from_raw_parts_mut(policies, n);
+                    let dst = sift_pg_base::guard::opt_slice_mut(policies, n);
                     for (slot, pol) in dst.iter_mut().zip(pols) {
                         *slot = SiftCcPolicy::from(pol);
                     }

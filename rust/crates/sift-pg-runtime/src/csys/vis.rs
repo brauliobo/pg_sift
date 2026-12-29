@@ -126,7 +126,7 @@ pub unsafe fn sift_rs_vis_count(
             let words: &[u64] = if raw_ptr.is_null() {
                 &ZERO_WORDS[..n]
             } else {
-                core::slice::from_raw_parts(raw_ptr as *const u64, n)
+                sift_pg_base::guard::opt_slice(raw_ptr.cast::<u64>(), n)
             };
             gw += n as u64;
             if gw == nw {

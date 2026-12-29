@@ -54,8 +54,8 @@ pub(crate) unsafe fn crash_point_check_cb(
 pub(crate) unsafe fn guc_assign_cb(which: u32, extra: *const c_void) {
     unsafe {
         match which {
-            0 => *sift_core_test_guc_var(120).cast::<i32>() = 0,
-            1 => *sift_core_test_guc_var(121).cast::<i32>() = 0,
+            0 => sift_core_test_guc_var(120).cast::<i32>().write_unaligned(0),
+            1 => sift_core_test_guc_var(121).cast::<i32>().write_unaligned(0),
             2 => {
                 if !extra.is_null() {
                     ARMED_CRASH_POINT.store(

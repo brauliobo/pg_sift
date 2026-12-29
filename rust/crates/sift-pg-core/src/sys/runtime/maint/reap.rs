@@ -2,7 +2,6 @@ use crate::sys::runtime::maint::sched::{
     CMaintRelHold, CMaintSlot, CMaintWorkerSlot, SIFT_MAINT_REL_HOLDS, maint_kind_from_u8,
 };
 use core::cell::Cell;
-use core::slice;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_maint::step_fsm::kind_backoff_us;
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS, SkipReason};
@@ -54,7 +53,7 @@ pub unsafe fn sift_rs_maint_worker_clear_starting(
         return;
     }
     unsafe {
-        for ws in slice::from_raw_parts_mut(workers, MAX_WORKERS) {
+        for ws in sift_pg_base::guard::opt_slice_mut(workers, MAX_WORKERS) {
             if ws.state == 1 {
                 free_worker_slot(ws, active_workers);
             }
@@ -92,7 +91,7 @@ pub unsafe fn sift_rs_maint_worker_started(
         return false;
     }
     unsafe {
-        let arr = slice::from_raw_parts_mut(workers, MAX_WORKERS);
+        let arr = sift_pg_base::guard::opt_slice_mut(workers, MAX_WORKERS);
         let taken = arr.iter().filter(|w| w.state != 0).count() as i32;
         let ws = &mut arr[t.worker as usize];
         let mut ok = !incompatible && ws.generation == t.generation && ws.state != 2;
@@ -128,7 +127,7 @@ pub unsafe fn sift_rs_maint_worker_has_earlier(
         return false;
     }
     let lim = (worker as usize).min(MAX_WORKERS);
-    let arr = unsafe { slice::from_raw_parts(workers, lim) };
+    let arr = unsafe { sift_pg_base::guard::opt_slice(workers, lim) };
     arr.iter().any(|w| w.state != 0 && w.db == db)
 }
 pub unsafe fn sift_rs_maint_worker_retire_throttled(
@@ -171,7 +170,7 @@ pub unsafe fn sift_rs_maint_worker_retire_excess(
         return false;
     }
     unsafe {
-        let arr = slice::from_raw_parts(workers, MAX_WORKERS);
+        let arr = sift_pg_base::guard::opt_slice(workers, MAX_WORKERS);
         let taken = arr.iter().filter(|w| w.state != 0).count() as i32;
         let ws = &arr[worker as usize];
         if ws.state == 2 && ws.pid == pid && taken > maxw {
@@ -214,9 +213,9 @@ pub unsafe fn sift_rs_maint_collect_owner_pids(
         return 0;
     }
     unsafe {
-        let w_arr = slice::from_raw_parts(workers, MAX_WORKERS);
-        let s_arr = slice::from_raw_parts(slots, MAINT_SLOTS);
-        let c_arr = slice::from_raw_parts(claimed, (nclaimed as usize).min(MAINT_SLOTS));
+        let w_arr = sift_pg_base::guard::opt_slice(workers, MAX_WORKERS);
+        let s_arr = sift_pg_base::guard::opt_slice(slots, MAINT_SLOTS);
+        let c_arr = sift_pg_base::guard::opt_slice(claimed, (nclaimed as usize).min(MAINT_SLOTS));
         let mut lapsed = false;
         let mut worker_gen = [-1i32; MAX_WORKERS];
         let mut pids = Vec::with_capacity(MAX_WORKERS + c_arr.len() + SIFT_MAINT_REL_HOLDS);
@@ -236,7 +235,7 @@ pub unsafe fn sift_rs_maint_collect_owner_pids(
             pids.push(s_arr[usize::from(slot_u16)].pid);
         }
         if rel_holds_active > 0 && !rel_holds.is_null() {
-            for h in slice::from_raw_parts(rel_holds, SIFT_MAINT_REL_HOLDS) {
+            for h in sift_pg_base::guard::opt_slice(rel_holds, SIFT_MAINT_REL_HOLDS) {
                 if h.count > 0 {
                     pids.push(h.pid);
                 }
@@ -301,7 +300,7 @@ pub unsafe fn sift_rs_maint_reap_dead(
         let dead = if ndead == 0 || dead_pids.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(dead_pids, ndead)
+            sift_pg_base::guard::opt_slice(dead_pids, ndead)
         };
         let is_dead = |pid: i32| -> bool {
             if dead.len() <= 4 {
@@ -311,7 +310,7 @@ pub unsafe fn sift_rs_maint_reap_dead(
             }
         };
         let o = &*owners;
-        let w_arr = slice::from_raw_parts_mut(workers, MAX_WORKERS);
+        let w_arr = sift_pg_base::guard::opt_slice_mut(workers, MAX_WORKERS);
         for (w, ws) in w_arr.iter_mut().enumerate() {
             if ws.state == 1 && ws.lease_until < now {
                 free_worker_slot(ws, active_workers);
@@ -326,15 +325,15 @@ pub unsafe fn sift_rs_maint_reap_dead(
             }
         }
         if !rel_holds.is_null() && !rel_holds_active.is_null() && *rel_holds_active > 0 {
-            for h in slice::from_raw_parts_mut(rel_holds, SIFT_MAINT_REL_HOLDS) {
+            for h in sift_pg_base::guard::opt_slice_mut(rel_holds, SIFT_MAINT_REL_HOLDS) {
                 if h.count > 0 && is_dead(h.pid) {
                     *h = CMaintRelHold::default();
                     *rel_holds_active = (*rel_holds_active).saturating_sub(1);
                 }
             }
         }
-        let s_arr = slice::from_raw_parts_mut(slots, MAINT_SLOTS);
-        let c_arr = slice::from_raw_parts(claimed, (nclaimed as usize).min(MAINT_SLOTS));
+        let s_arr = sift_pg_base::guard::opt_slice_mut(slots, MAINT_SLOTS);
+        let c_arr = sift_pg_base::guard::opt_slice(claimed, (nclaimed as usize).min(MAINT_SLOTS));
         let mut count = 0usize;
         for &slot_u16 in c_arr.iter().rev() {
             let idx = usize::from(slot_u16);

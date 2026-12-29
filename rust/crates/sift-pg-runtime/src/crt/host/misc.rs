@@ -20,7 +20,7 @@ use crate::crt::small::{
     sift_rs_r3_follow_is_refreshing, sift_rs_r3_follow_set_refreshing, sift_rs_r3_wait,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, PgExplainState, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_crt_explain_print_refusals(
         if n == 0 || notes_ptr.is_null() {
             return SiftStatus::Ok;
         }
-        let notes = slice::from_raw_parts(notes_ptr, n);
+        let notes = sift_pg_base::guard::opt_slice(notes_ptr, n);
         let is_text = sift_r3_host_explain_is_text(es);
         let st = (|| -> SiftStatus {
             if is_text {

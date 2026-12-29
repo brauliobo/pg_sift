@@ -151,7 +151,7 @@ pub unsafe extern "C" fn sift_maint_test_watch_attempt(
     }
 }
 pub unsafe extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {
-    let gate = unsafe { *sift_core_test_guc_var(84).cast::<i32>() };
+    let gate = unsafe { sift_core_test_guc_var(84).cast::<i32>().read_unaligned() };
     if gate == 0 {
         return;
     }

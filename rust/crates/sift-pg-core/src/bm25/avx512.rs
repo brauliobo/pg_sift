@@ -7,7 +7,6 @@ use crate::bm25::simd::{
 };
 use core::arch::x86_64::*;
 use core::ffi::c_int;
-use core::slice;
 #[inline(always)]
 fn bz64(n: u32) -> u64 {
     unsafe { _bzhi_u64(u64::MAX, n) }
@@ -601,7 +600,9 @@ unsafe extern "C" fn bm25_tids_below_avx512(t: *const u64, n: u32, lim: u64) -> 
     if n == 0 || t.is_null() {
         return 0;
     }
-    unsafe { sift_simd::bm25::tids_below_avx512(slice::from_raw_parts(t, n as usize), lim) }
+    unsafe {
+        sift_simd::bm25::tids_below_avx512(sift_pg_base::guard::opt_slice(t, n as usize), lim)
+    }
 }
 #[inline(never)]
 #[target_feature(

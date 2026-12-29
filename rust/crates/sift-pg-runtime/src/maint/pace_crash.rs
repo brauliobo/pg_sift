@@ -609,7 +609,7 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
         }
         pg_call(|| {
             let ptrs = fetch_shmem_ptrs(m);
-            let naptime_ms = *ptrs[6].cast::<u32>();
+            let naptime_ms = ptrs[6].cast::<u32>().read_unaligned();
             let mut evs = [CCrashReapEvent {
                 db: 0,
                 rel: 0,

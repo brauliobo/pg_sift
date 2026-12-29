@@ -71,10 +71,13 @@ pub(crate) unsafe fn sift_rs_r3_limits_parse(
         }
         let set_fail = |msg: &str, hint: Option<&str>| {
             if !err_msg.is_null() && err_msg_cap > 0 {
-                copy_cstr(core::slice::from_raw_parts_mut(err_msg, err_msg_cap), msg);
+                copy_cstr(
+                    sift_pg_base::guard::opt_slice_mut(err_msg, err_msg_cap),
+                    msg,
+                );
             }
             if !err_hint.is_null() && err_hint_cap > 0 {
-                let sl = core::slice::from_raw_parts_mut(err_hint, err_hint_cap);
+                let sl = sift_pg_base::guard::opt_slice_mut(err_hint, err_hint_cap);
                 match hint {
                     Some(h) => {
                         copy_cstr(sl, h);

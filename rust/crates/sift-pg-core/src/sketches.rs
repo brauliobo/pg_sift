@@ -1,6 +1,6 @@
 use core::ffi::c_void;
+use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-use core::{ptr, slice};
 use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_AVX512, SIFT_SIMD_NEON};
 use sift_sketches::bitscatter::{count_valid, scatter_valid};
 #[cfg(not(feature = "simd-none"))]
@@ -19,8 +19,8 @@ pub unsafe extern "C" fn sift_bits_scatter_valid(
             return;
         }
         let nwords = (nrows as usize).div_ceil(64);
-        let row_slice = slice::from_raw_parts_mut(row_bits, nwords);
-        let valid_slice = slice::from_raw_parts(valid_bits, nwords);
+        let row_slice = sift_pg_base::guard::opt_slice_mut(row_bits, nwords);
+        let valid_slice = sift_pg_base::guard::opt_slice(valid_bits, nwords);
         let Ok(total_valid) = count_valid(valid_slice, nrows as usize) else {
             return;
         };
@@ -30,7 +30,7 @@ pub unsafe extern "C" fn sift_bits_scatter_valid(
         } else if dense_bits.is_null() {
             return;
         } else {
-            slice::from_raw_parts(dense_bits, dense_words)
+            sift_pg_base::guard::opt_slice(dense_bits, dense_words)
         };
         if sift_simd::cpu_state().use_avx2_bmi2_fast() {
             sift_simd::bits::bitscatter_valid(row_slice, dense_slice, valid_slice, nrows);
@@ -65,7 +65,7 @@ pub unsafe extern "C" fn sift_sbbf_hash_bytes(p: *const c_void, len: u32) -> u64
     if len == 0 || p.is_null() {
         return hash_bytes(&[]);
     }
-    let bytes = unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) };
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) };
     hash_bytes(bytes)
 }
 pub unsafe extern "C" fn sift_sbbf_insert_scalar(blocks: *mut c_void, nblocks: u32, hash: u64) {

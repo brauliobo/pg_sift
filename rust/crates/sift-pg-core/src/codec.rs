@@ -1,5 +1,5 @@
 use core::ffi::c_char;
-use core::{ptr, slice};
+use core::ptr;
 use sift_codec::fsst::{
     FSST_BUCKETS, FSST_ESCAPE, FSST_MAX_SYMBOLS, FSST_SLACK, FSST_SYMBOL_BYTES, FsstTable,
 };
@@ -157,13 +157,13 @@ pub unsafe extern "C" fn sift_fsst_train(
         }
         let mut strings: Vec<&[u8]> = Vec::with_capacity(n as usize);
         if n > 0 && !p.is_null() && !len.is_null() {
-            let ptrs = slice::from_raw_parts(p, n as usize);
-            let lens = slice::from_raw_parts(len, n as usize);
+            let ptrs = sift_pg_base::guard::opt_slice(p, n as usize);
+            let lens = sift_pg_base::guard::opt_slice(len, n as usize);
             for (&sp, &sl) in ptrs.iter().zip(lens.iter()) {
                 if sl == 0 || sp.is_null() {
                     strings.push(&[]);
                 } else {
-                    strings.push(slice::from_raw_parts(sp.cast::<u8>(), sl as usize));
+                    strings.push(sift_pg_base::guard::opt_slice(sp.cast::<u8>(), sl as usize));
                 }
             }
         }
@@ -198,7 +198,7 @@ pub unsafe extern "C" fn sift_fsst_encode(
             return 0;
         }
         let tbl = &*t;
-        let bytes = slice::from_raw_parts(s.cast::<u8>(), len as usize);
+        let bytes = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
         let (mut i, mut o) = (0usize, 0usize);
         while i < bytes.len() {
             i += put_code(tbl, bytes, i, out, &mut o);
@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_fsst_encode_safe_prefix(
             return 0;
         }
         let tbl = &*t;
-        let bytes = slice::from_raw_parts(prefix.cast::<u8>(), plen as usize);
+        let bytes = sift_pg_base::guard::opt_slice(prefix.cast::<u8>(), plen as usize);
         let n = bytes.len();
         let (mut i, mut o) = (0usize, 0usize);
         while i < n && i + usize::from(tbl.maxlen[usize::from(bytes[i])]) <= n {
@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sift_fsst_read_table(t: *mut SiftFsst, p: *const u8, av
         if t.is_null() || p.is_null() || avail < 4 {
             return 0;
         }
-        let src = slice::from_raw_parts(p, avail as usize);
+        let src = sift_pg_base::guard::opt_slice(p, avail as usize);
         let Ok((table, consumed)) = FsstTable::read_table(src) else {
             return 0;
         };
@@ -394,7 +394,7 @@ pub unsafe extern "C" fn sift_fsst_decode_strs(
             return false;
         }
         let tbl = &*t;
-        let offs = slice::from_raw_parts(off, n as usize + 1);
+        let offs = sift_pg_base::guard::opt_slice(off, n as usize + 1);
         let mut o = out;
         for i in 0..n as usize {
             let s = offs[i];

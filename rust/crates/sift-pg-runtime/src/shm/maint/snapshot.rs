@@ -12,7 +12,6 @@ use crate::shm::maint::types::{
     sift_maint_end, sift_maint_host_lock, sift_maint_host_unlock,
 };
 use core::ffi::{CStr, c_char};
-use core::slice;
 use core::sync::atomic::{Ordering, fence};
 use sift_abi::pg::USECS_PER_SEC;
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS, PacerTier};
@@ -424,7 +423,7 @@ pub unsafe extern "C" fn sift_maint_snapshot(
 }
 fn clear_job_err_locked(v: &CMaintFullView, db: u32, rel: u32, kind: u32) {
     unsafe {
-        let errs = slice::from_raw_parts_mut(v.job_errs, SIFT_MAINT_JOB_ERRS);
+        let errs = sift_pg_base::guard::opt_slice_mut(v.job_errs, SIFT_MAINT_JOB_ERRS);
         for je in errs.iter_mut() {
             if je.sqlstate != 0 && je.db == db && je.rel == rel && je.kind == kind as u8 {
                 core::ptr::write_bytes(je as *mut CMaintJobErr, 0, 1);
@@ -446,7 +445,7 @@ pub unsafe fn sift_maint_note_job_err(
     unsafe {
         let v = fetch_full_view(m);
         sift_maint_begin(m);
-        let errs = slice::from_raw_parts_mut(v.job_errs, SIFT_MAINT_JOB_ERRS);
+        let errs = sift_pg_base::guard::opt_slice_mut(v.job_errs, SIFT_MAINT_JOB_ERRS);
         let mut free_idx: Option<usize> = None;
         let mut idx: Option<usize> = None;
         for (i, je) in errs.iter().enumerate() {
@@ -555,7 +554,7 @@ pub unsafe extern "C" fn sift_maint_rel_state(
         if st.last_sqlstate == 0 {
             st.last_sqlstate = err_sqlstate;
         }
-        let errs = slice::from_raw_parts(v.job_errs, SIFT_MAINT_JOB_ERRS);
+        let errs = sift_pg_base::guard::opt_slice(v.job_errs, SIFT_MAINT_JOB_ERRS);
         for je in errs {
             if je.sqlstate != 0 && je.db == db && je.rel == rel {
                 if st.last_sqlstate == 0 {

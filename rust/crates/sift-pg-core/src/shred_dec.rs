@@ -1,5 +1,5 @@
 use core::ffi::{c_char, c_int, c_long};
-use core::{ptr, slice};
+use core::ptr;
 use sift_shred::dec::ShredDec;
 /// C-ABI mirror of `SiftShredDec` in `src/col/shred/ffi.h`.
 #[repr(C)]
@@ -47,7 +47,7 @@ pub unsafe extern "C" fn sift_shred_dec_parse(
         if s.is_null() || len <= 0 {
             return false;
         }
-        let bytes = slice::from_raw_parts(s.cast::<u8>(), len as usize);
+        let bytes = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
         let Some(parsed) = ShredDec::parse(bytes) else {
             return false;
         };
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn sift_shred_dec_float(
             return false;
         }
         let dec = to_shred_dec(&*d);
-        let bytes = slice::from_raw_parts(text.cast::<u8>(), len as usize);
+        let bytes = sift_pg_base::guard::opt_slice(text.cast::<u8>(), len as usize);
         match dec.to_float(bytes, is4) {
             Some(v) => {
                 *out = v;

@@ -8,7 +8,6 @@ use super::codec_kern::{
     cc_scale32_sc, cc_scale64_sc, cc_sub_base_u32_sc, cc_unpack_range32_sc, cc_unpack32_sc,
 };
 use core::ffi::c_void;
-use core::slice;
 use sift_simd::bits::{bytes_to_bits_neon, count_nonzero_u8_neon};
 use sift_simd::codec::{
     alp_f8_from_keys_neon, for_i64_u32_neon, for_i64_u64_neon, max32_neon, range_u8_neon,
@@ -18,7 +17,7 @@ unsafe extern "C" fn cc_max32_neon(a: *const u32, n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
-    unsafe { max32_neon(slice::from_raw_parts(a, n as usize)) }
+    unsafe { max32_neon(sift_pg_base::guard::opt_slice(a, n as usize)) }
 }
 #[inline(never)]
 pub(crate) unsafe extern "C" fn cc_range_u8_neon(
@@ -46,9 +45,9 @@ pub(crate) unsafe extern "C" fn cc_for_i64_u32_neon(
     }
     unsafe {
         for_i64_u32_neon(
-            slice::from_raw_parts(a.cast::<u32>(), n as usize),
+            sift_pg_base::guard::opt_slice(a.cast::<u32>(), n as usize),
             base,
-            slice::from_raw_parts_mut(dst, n as usize),
+            sift_pg_base::guard::opt_slice_mut(dst, n as usize),
         );
     }
 }
@@ -64,9 +63,9 @@ pub(crate) unsafe extern "C" fn cc_for_i64_u64_neon(
     }
     unsafe {
         for_i64_u64_neon(
-            slice::from_raw_parts(a.cast::<u64>(), n as usize),
+            sift_pg_base::guard::opt_slice(a.cast::<u64>(), n as usize),
             base,
-            slice::from_raw_parts_mut(dst, n as usize),
+            sift_pg_base::guard::opt_slice_mut(dst, n as usize),
         );
     }
 }
@@ -75,7 +74,7 @@ pub(crate) unsafe extern "C" fn cc_f8_from_keys_neon(a: *mut i64, n: u32) {
     if n == 0 {
         return;
     }
-    unsafe { alp_f8_from_keys_neon(slice::from_raw_parts_mut(a, n as usize)) };
+    unsafe { alp_f8_from_keys_neon(sift_pg_base::guard::opt_slice_mut(a, n as usize)) };
 }
 #[inline(never)]
 unsafe extern "C" fn cc_bytes_to_bits_neon(flags: *const u8, n: u32, invert: bool, out: *mut u8) {
@@ -84,9 +83,9 @@ unsafe extern "C" fn cc_bytes_to_bits_neon(flags: *const u8, n: u32, invert: boo
     }
     unsafe {
         bytes_to_bits_neon(
-            slice::from_raw_parts(flags, n as usize),
+            sift_pg_base::guard::opt_slice(flags, n as usize),
             invert,
-            slice::from_raw_parts_mut(out, (n as usize).div_ceil(8)),
+            sift_pg_base::guard::opt_slice_mut(out, (n as usize).div_ceil(8)),
         );
     }
 }
@@ -95,7 +94,7 @@ unsafe extern "C" fn cc_count_nonzero_u8_neon(a: *const u8, n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
-    unsafe { count_nonzero_u8_neon(slice::from_raw_parts(a, n as usize)) }
+    unsafe { count_nonzero_u8_neon(sift_pg_base::guard::opt_slice(a, n as usize)) }
 }
 pub(crate) const CODEC_TABLE_NEON: SiftCcKernels = SiftCcKernels {
     unpack32: cc_unpack32_sc,

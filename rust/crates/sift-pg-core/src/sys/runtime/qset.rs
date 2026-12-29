@@ -1,5 +1,4 @@
 use core::cell::RefCell;
-use core::slice;
 use sift_shm::RelFileLocator;
 use std::collections::HashSet;
 #[inline]
@@ -32,7 +31,7 @@ pub unsafe fn sift_rs_qset_hash_rebuild(rel: &[RelFileLocator], n: u32, at: *mut
     let hcap_u = hcap as usize;
     let mask = hcap_u - 1;
     unsafe {
-        let table = slice::from_raw_parts_mut(at, hcap_u);
+        let table = sift_pg_base::guard::opt_slice_mut(at, hcap_u);
         table.fill(0);
         if n == 0 || rel.is_empty() {
             return;
@@ -75,8 +74,8 @@ pub unsafe fn sift_rs_qset_hash_add(
     }
     unsafe {
         let (n, hcap_u, target) = (*n_ptr as usize, hcap as usize, *loc);
-        let rel_ro = slice::from_raw_parts(rel, n);
-        let at_slice = slice::from_raw_parts_mut(at, hcap_u);
+        let rel_ro = sift_pg_base::guard::opt_slice(rel, n);
+        let at_slice = sift_pg_base::guard::opt_slice_mut(at, hcap_u);
         if qset_hash_find_inner(rel_ro, at_slice, target).is_some() {
             return false;
         }
@@ -108,8 +107,8 @@ pub unsafe fn sift_rs_qset_hash_remove(
         }
         let hcap_u = hcap as usize;
         let (mask, target) = (hcap_u - 1, *loc);
-        let rel_slice = slice::from_raw_parts_mut(rel, n);
-        let at_slice = slice::from_raw_parts_mut(at, hcap_u);
+        let rel_slice = sift_pg_base::guard::opt_slice_mut(rel, n);
+        let at_slice = sift_pg_base::guard::opt_slice_mut(at, hcap_u);
         let Some((pos, idx)) = qset_hash_find_inner(rel_slice, at_slice, target) else {
             return false;
         };

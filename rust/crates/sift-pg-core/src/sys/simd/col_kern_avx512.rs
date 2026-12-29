@@ -7,13 +7,12 @@ use super::codec_kern_avx512::{
     cc_range_u32_avx512, cc_range_u64_avx512,
 };
 use super::col_kern::{
-    SiftColKernels, anc_match_vec, anc_one, anc32_one, call_zone_notnull, call_zone_range,
-    colk_tail, expand_parents_vec, str_contains_vec,
+    SiftColKernels, anc_match_vec, anc_one, anc32_one, call_bits_to_flags, call_zone_notnull,
+    call_zone_range, colk_tail, expand_parents_vec, str_contains_vec,
 };
 use super::col_kern_avx2::colk_int_stats_avx2;
 use core::arch::x86_64::*;
 use core::ffi::{c_char, c_void};
-use core::slice;
 use sift_simd::bits::{
     bits_and_count_avx512, bits_count_avx512, bits_to_flags_avx512, bits_to_idx_avx512,
 };
@@ -170,7 +169,7 @@ unsafe extern "C" fn colk_bits_count_avx512(a: *const u64, nwords: u32) -> u64 {
     if nwords == 0 {
         return 0;
     }
-    unsafe { bits_count_avx512(slice::from_raw_parts(a, nwords as usize)) }
+    unsafe { bits_count_avx512(sift_pg_base::guard::opt_slice(a, nwords as usize)) }
 }
 #[inline(never)]
 #[target_feature(
@@ -182,8 +181,8 @@ unsafe extern "C" fn colk_bits_and_count_avx512(a: *const u64, b: *const u64, nw
     }
     unsafe {
         bits_and_count_avx512(
-            slice::from_raw_parts(a, nwords as usize),
-            slice::from_raw_parts(b, nwords as usize),
+            sift_pg_base::guard::opt_slice(a, nwords as usize),
+            sift_pg_base::guard::opt_slice(b, nwords as usize),
         )
     }
 }
@@ -202,9 +201,9 @@ unsafe extern "C" fn colk_bits_to_idx_avx512(
     }
     unsafe {
         bits_to_idx_avx512(
-            slice::from_raw_parts(bits, nwords as usize),
+            sift_pg_base::guard::opt_slice(bits, nwords as usize),
             base,
-            slice::from_raw_parts_mut(idx, (nwords as usize) * 64 + 16),
+            sift_pg_base::guard::opt_slice_mut(idx, (nwords as usize) * 64 + 16),
         ) as u32
     }
 }
@@ -415,16 +414,7 @@ unsafe extern "C" fn colk_gather_stats_avx512(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
 unsafe extern "C" fn colk_bits_to_flags_avx512(bits: *const u64, n: u32, flags: *mut u8) {
-    if n == 0 {
-        return;
-    }
-    unsafe {
-        bits_to_flags_avx512(
-            slice::from_raw_parts(bits, (n as usize).div_ceil(64)),
-            n as usize,
-            slice::from_raw_parts_mut(flags, (n as usize).div_ceil(64) * 64),
-        );
-    }
+    unsafe { call_bits_to_flags(bits, n, flags, |b, n, fl| bits_to_flags_avx512(b, n, fl)) };
 }
 #[inline(never)]
 #[target_feature(
@@ -502,7 +492,7 @@ unsafe extern "C" fn colk_anc_match_avx512(
         let zero = _mm512_setzero_si512();
         let nw = (n as usize).div_ceil(64);
         if nw > 0 {
-            slice::from_raw_parts_mut(bits, nw).fill(0);
+            sift_pg_base::guard::opt_slice_mut(bits, nw).fill(0);
         }
         let mut i = 0u32;
         while i + 8 <= n {

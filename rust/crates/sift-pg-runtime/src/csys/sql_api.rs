@@ -151,12 +151,12 @@ pub fn format_hundredths(hundredths: i64, buf: &mut [u8]) {
 }
 pub(crate) unsafe fn sift_rs_api_percent_str(part: u64, whole: u64, buf: *mut c_char, cap: usize) {
     let h = (((part as i128) * 10000 + (whole / 2) as i128) / (whole as i128)) as i64;
-    let out = unsafe { core::slice::from_raw_parts_mut(buf as *mut u8, cap) };
+    let out = unsafe { sift_pg_base::guard::opt_slice_mut(buf.cast::<u8>(), cap) };
     format_hundredths(h, out);
 }
 pub(crate) unsafe fn sift_rs_api_ratio_str(num: u64, den: u64, buf: *mut c_char, cap: usize) {
     let h = (((num as i128) * 100 + (den / 2) as i128) / (den as i128)) as i64;
-    let out = unsafe { core::slice::from_raw_parts_mut(buf as *mut u8, cap) };
+    let out = unsafe { sift_pg_base::guard::opt_slice_mut(buf.cast::<u8>(), cap) };
     format_hundredths(h, out);
 }
 pub extern "C" fn sift_api_shrink_blocked_by(shrink_blocked: u16) -> *const c_char {

@@ -1,6 +1,6 @@
 use core::cmp::Ordering;
 use core::ffi::c_char;
-use core::{ptr, slice};
+use core::ptr;
 const SIFT_MAX_TERM_BYTES: usize = 255;
 use crate::abi::consts::MAX_MERGE_FANIN;
 const BLOB_POSTING_BYTES: u64 = 8;
@@ -74,7 +74,7 @@ pub unsafe fn runs_choose_cuts(
                 } else if ncuts > 0 {
                     let prev = &*cuts.add(ncuts - 1);
                     let ps = &prev.term[..(prev.len.max(0) as usize).min(SIFT_MAX_TERM_BYTES)];
-                    let cs = slice::from_raw_parts(s.term, s.len.max(0) as usize);
+                    let cs = sift_pg_base::guard::opt_slice(s.term, s.len.max(0) as usize);
                     cmp_terms(cs, ps) == Ordering::Greater
                 } else {
                     true

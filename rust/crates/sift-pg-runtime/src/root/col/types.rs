@@ -262,7 +262,7 @@ pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr
         let (mut typid, mut typmod) = (0u32, -1i32);
         let attname = sift_flip7_types_att_info(att, &mut typid, &mut typmod);
         ptr::write_bytes(defs, 0, SIFT_COL_MAX_LANES);
-        let slice = core::slice::from_raw_parts_mut(defs, SIFT_COL_MAX_LANES);
+        let slice = sift_pg_base::guard::opt_slice_mut(defs, SIFT_COL_MAX_LANES);
         slice[0].col_type = sift_col_type_of_oid(typid);
         slice[0].store = SIFT_COLS_INT;
         match typid {
@@ -345,7 +345,7 @@ pub unsafe fn sift_col_numeric_key_exact(scale: c_int, value: usize, key: *mut i
         if ptr.is_null() || len < 2 {
             return false;
         }
-        let bytes = core::slice::from_raw_parts(ptr, len as usize);
+        let bytes = sift_pg_base::guard::opt_slice(ptr, len as usize);
         let hdr = u16::from_ne_bytes([bytes[0], bytes[1]]);
         let (neg, weight, digit_bytes): (bool, i32, &[u8]) = if (hdr & 0xC000) == 0x8000 {
             let neg = (hdr & 0x2000) != 0;

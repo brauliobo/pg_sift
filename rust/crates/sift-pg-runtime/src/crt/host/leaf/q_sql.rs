@@ -15,7 +15,7 @@ use crate::crt::host::{par, pg};
 use crate::csys::{par_pool, sql_api, store_qual};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
-use core::{mem, ptr, slice};
+use core::{mem, ptr};
 use sift_abi::PgNode;
 use sift_pg_agg_plan_cold::plan::maint::inspect;
 use sift_pg_col::host::types;
@@ -31,7 +31,7 @@ pub(crate) unsafe fn sql_rel_am(p0: *const u8) -> u64 {
     unsafe {
         let mut raw = [0u8; 80];
         pg::sift_crt_pg_relation_info(p0.cast(), raw.as_mut_ptr().cast());
-        let u = slice::from_raw_parts(raw.as_ptr().cast::<u32>(), 4);
+        let u = sift_pg_base::guard::opt_slice(raw.as_ptr().cast::<u32>(), 4);
         u64::from(u[3])
     }
 }
@@ -43,8 +43,12 @@ pub(crate) unsafe fn sql_rel_close_share(p0: *const u8) -> u64 {
 }
 pub(crate) unsafe fn sql_now_and_wal(p0: *const u8, p1: *const u8) -> u64 {
     unsafe {
-        *p0.cast_mut().cast::<i64>() = crate::crt::host::sift_r3_host_now_us();
-        *p1.cast_mut().cast::<u64>() = pgWalUsage.wal_bytes;
+        p0.cast_mut()
+            .cast::<i64>()
+            .write_unaligned(crate::crt::host::sift_r3_host_now_us());
+        p1.cast_mut()
+            .cast::<u64>()
+            .write_unaligned(pgWalUsage.wal_bytes);
         0
     }
 }
@@ -327,7 +331,11 @@ pub(crate) unsafe fn par_arena_init(p0: *const u8, p1: *const u8, i0: i64) -> u6
 }
 pub(crate) unsafe fn page_init(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
     unsafe {
-        sift_page_init_data(p0.cast_mut().cast(), i0 as u16, *p1.cast::<u64>());
+        sift_page_init_data(
+            p0.cast_mut().cast(),
+            i0 as u16,
+            p1.cast::<u64>().read_unaligned(),
+        );
         0
     }
 }

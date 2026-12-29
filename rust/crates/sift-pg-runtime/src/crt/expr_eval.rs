@@ -240,7 +240,7 @@ impl ExprEvalHost for CExprHost<'_> {
                     let bit = bits.trailing_zeros() as u16;
                     bits &= bits - 1;
                     let r = w * 64 + bit;
-                    let val = (*sv.data.cast::<usize>().add(usize::from(r))) as u64;
+                    let val = sv.data.cast::<usize>().add(usize::from(r)).read_unaligned() as u64;
                     put_const_row(self.x, self.out, val, r)?;
                 }
                 return Ok(());
@@ -371,9 +371,9 @@ impl ExprEvalHost for CExprHost<'_> {
                     return self.eval_one_and_store(r);
                 }
             } else if v0.r#type == SVEC_I32 {
-                ikey = i64::from(*v0.data.cast::<i32>().add(usize::from(r)));
+                ikey = i64::from(v0.data.cast::<i32>().add(usize::from(r)).read_unaligned());
             } else if v0.r#type == SVEC_I64 {
-                ikey = *v0.data.cast::<i64>().add(usize::from(r));
+                ikey = v0.data.cast::<i64>().add(usize::from(r)).read_unaligned();
             } else {
                 let inp = self.x.inputs[0];
                 let d = self.fetch_input0(v0_ptr, r)?.0;

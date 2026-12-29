@@ -137,7 +137,7 @@ fn walk_kinds_rs(
     }
 }
 fn phase_gate_val() -> i32 {
-    unsafe { *sift_core_test_guc_var(84).cast::<i32>() }
+    unsafe { sift_core_test_guc_var(84).cast::<i32>().read_unaligned() }
 }
 fn my_pid(err: *mut SiftErrBuf) -> i32 {
     let mut a = pg_leaf!(TestMaintenance; n0: 6);
@@ -264,7 +264,7 @@ pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut HostMemTracker) {
     if !check_on {
         return;
     }
-    let scale = unsafe { *sift_core_test_guc_var(118).cast::<f64>() };
+    let scale = unsafe { sift_core_test_guc_var(118).cast::<f64>().read_unaligned() };
     unsafe {
         pg_global::call(|eb| {
             let used = sift_mem_used(t_ptr.cast());

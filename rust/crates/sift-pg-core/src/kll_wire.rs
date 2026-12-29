@@ -1,6 +1,6 @@
 use crate::kll::{SiftKll, SiftKllSecIn, SiftKllSpecCol, kll_alloc_in, kll_total_cap};
 use core::ffi::c_char;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_sketches::kll::{
     KLL_MAGIC, KLL_MAX_LEVELS, KLL_VERSION, KLL_WIRE_HDR_LEN, Kll, KllSecInput, KllSpecCol,
@@ -72,7 +72,7 @@ fn kll_encode_slice(s: &SiftKll, out: &mut [u8]) -> u32 {
         if c == 0 {
             continue;
         }
-        let lvl_slice = unsafe { slice::from_raw_parts(s.items.add(lo), c) };
+        let lvl_slice = unsafe { sift_pg_base::guard::opt_slice(s.items.add(lo), c) };
         if h == 0 && !s.l0_sorted && c > 1 {
             let mut sorted = lvl_slice.to_vec();
             sift_host::sort::sort_unstable_by(&mut sorted[..], &mut |a, b| f64::total_cmp(a, b));
@@ -113,7 +113,7 @@ pub unsafe extern "C" fn sift_kll_quantiles(
         let ps_slice = if np == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(ps, np as usize)
+            sift_pg_base::guard::opt_slice(ps, np as usize)
         };
         let Some(kll) = kll_to_rust(&*s) else {
             return false;
@@ -122,7 +122,7 @@ pub unsafe extern "C" fn sift_kll_quantiles(
             return false;
         };
         if np > 0 {
-            slice::from_raw_parts_mut(out, np as usize).copy_from_slice(&res);
+            sift_pg_base::guard::opt_slice_mut(out, np as usize).copy_from_slice(&res);
         }
         true
     }
@@ -139,13 +139,13 @@ pub unsafe extern "C" fn sift_kll_encode(s: *const SiftKll, out: *mut u8, cap: u
     if s.is_null() || out.is_null() {
         return 0;
     }
-    unsafe { kll_encode_slice(&*s, slice::from_raw_parts_mut(out, cap as usize)) }
+    unsafe { kll_encode_slice(&*s, sift_pg_base::guard::opt_slice_mut(out, cap as usize)) }
 }
 pub unsafe extern "C" fn sift_kll_check(blob: *const u8, len: u32) -> bool {
     if blob.is_null() {
         return false;
     }
-    let bytes = unsafe { slice::from_raw_parts(blob, len as usize) };
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(blob, len as usize) };
     Kll::check_blob(bytes).is_ok()
 }
 pub unsafe extern "C" fn sift_kll_decode(
@@ -158,7 +158,7 @@ pub unsafe extern "C" fn sift_kll_decode(
         if s.is_null() || blob.is_null() {
             return false;
         }
-        let bytes = slice::from_raw_parts(blob, len as usize);
+        let bytes = sift_pg_base::guard::opt_slice(blob, len as usize);
         if Kll::check_blob(bytes).is_err() {
             return false;
         }
@@ -259,7 +259,7 @@ pub unsafe fn sift_kll_sec_check(sec: *const u8, len: u32) -> bool {
     if sec.is_null() {
         return false;
     }
-    let bytes = unsafe { slice::from_raw_parts(sec, len as usize) };
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(sec, len as usize) };
     sec_check(bytes).is_ok()
 }
 pub unsafe fn sift_kll_sec_find(
@@ -275,7 +275,7 @@ pub unsafe fn sift_kll_sec_find(
         if sec.is_null() || blob.is_null() {
             return false;
         }
-        let bytes = slice::from_raw_parts(sec, len as usize);
+        let bytes = sift_pg_base::guard::opt_slice(sec, len as usize);
         let Ok(Some(entry)) = sec_find(bytes, col, granule) else {
             return false;
         };
@@ -299,7 +299,7 @@ pub unsafe extern "C" fn sift_kll_spec_col_is(
         } else if col.name.is_null() {
             return false;
         } else {
-            slice::from_raw_parts(col.name.cast::<u8>(), col.len as usize)
+            sift_pg_base::guard::opt_slice(col.name.cast::<u8>(), col.len as usize)
         };
         let target_bytes = core::ffi::CStr::from_ptr(name).to_bytes();
         if let (Ok(raw_str), Ok(target_str)) = (

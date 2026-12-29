@@ -72,7 +72,7 @@ pub unsafe fn sift_rs_vx_ext_str_concat(
                     let dst = sift_host_alloc(bcx, core::ptr::null_mut(), tot, 1, false, &mut eb)
                         .cast::<u8>();
                     if !dst.is_null() {
-                        let dsl = core::slice::from_raw_parts_mut(dst, tot);
+                        let dsl = opt_slice_mut(dst, tot);
                         dsl[..as_sl.len()].copy_from_slice(as_sl);
                         dsl[as_sl.len()..tot].copy_from_slice(bs_sl);
                         out[row] = make_strview(dsl);
@@ -171,7 +171,7 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
                                 sift_host_alloc(bcx, core::ptr::null_mut(), len, 1, false, &mut eb)
                                     .cast::<u8>();
                             if !dst.is_null() {
-                                let dsl = core::slice::from_raw_parts_mut(dst, len);
+                                let dsl = opt_slice_mut(dst, len);
                                 fold_ascii_case(s, dsl, upper);
                                 out[row] = make_strview(dsl);
                             }

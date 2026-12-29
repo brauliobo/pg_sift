@@ -112,7 +112,7 @@ fn sched_view(m: *const sift_abi::HostMaintTable) -> CMaintShmemView {
     let p = fetch_shmem_ptrs(m.cast_mut());
     let (naptime_ms, max_workers) = unsafe {
         (
-            *p[6].cast::<u32>(),
+            p[6].cast::<u32>().read_unaligned(),
             (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed) as i32,
         )
     };
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_maint_set_limits(
     let cap = (host_workers_limit().max(0)) as u32;
     unsafe {
         (*p[4].cast::<AtomicU32>()).store(max_workers.min(cap), Ordering::Relaxed);
-        *p[6].cast::<u32>() = naptime_ms;
+        p[6].cast::<u32>().write_unaligned(naptime_ms);
     }
 }
 pub unsafe extern "C" fn sift_maint_begin(m: *mut sift_abi::HostMaintTable) {
@@ -354,7 +354,7 @@ pub(crate) fn maint_p0_starving(m: *const sift_abi::HostMaintTable, now: i64) ->
     let p = fetch_shmem_ptrs(m.cast_mut());
     unsafe {
         let maxw = (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed) as i32;
-        let nclaimed = *p[8].cast::<u32>();
+        let nclaimed = p[8].cast::<u32>().read_unaligned();
         maxw > 0 && nclaimed >= maxw as u32 && sift_maint_has_due_p0(m, 0, now)
     }
 }
@@ -486,7 +486,7 @@ pub unsafe extern "C" fn sift_maint_worker_exit(
         sift_maint_begin(m);
         let ws = &*p[14].cast::<CMaintWorkerSlot>().add(worker as usize);
         if ws.state == 2 && ws.pid == pid {
-            let mut at = (*p[8].cast::<u32>()) as i32 - 1;
+            let mut at = p[8].cast::<u32>().read_unaligned() as i32 - 1;
             let slots = p[16].cast::<CMaintSlot>();
             let claimed = p[27].cast::<u16>();
             while at >= 0 {
@@ -495,7 +495,8 @@ pub unsafe extern "C" fn sift_maint_worker_exit(
                 if (*s).pid == pid {
                     sift_maint_unclaim(m, s);
                     sift_maint_requeue(m, s, 0);
-                    *p[86].cast::<u64>() += 1;
+                    let reaped_stat = p[86].cast::<u64>();
+                    reaped_stat.write_unaligned(reaped_stat.read_unaligned() + 1);
                     sift_maint_tally_end(m, idx as i32, SIFT_MAINT_REAPED, 0);
                 }
                 at -= 1;
@@ -542,7 +543,7 @@ pub unsafe extern "C" fn sift_maint_request_seq(m: *mut sift_abi::HostMaintTable
     let p = fetch_shmem_ptrs(m);
     unsafe {
         host_lock_shared(m);
-        let seq = *p[12].cast::<u64>();
+        let seq = p[12].cast::<u64>().read_unaligned();
         host_unlock(m);
         seq
     }
@@ -574,10 +575,10 @@ pub unsafe extern "C" fn sift_maint_release_pid(
     let mut n: c_int = 0;
     unsafe {
         sift_maint_begin(m);
-        let nap = *p[6].cast::<u32>();
+        let nap = p[6].cast::<u32>().read_unaligned();
         let slots = p[16].cast::<CMaintSlot>();
         let claimed = p[27].cast::<u16>();
-        let mut at = (*p[8].cast::<u32>()) as i32 - 1;
+        let mut at = p[8].cast::<u32>().read_unaligned() as i32 - 1;
         while at >= 0 {
             let idx = *claimed.add(at as usize) as usize;
             let s = slots.add(idx);
@@ -594,7 +595,8 @@ pub unsafe extern "C" fn sift_maint_release_pid(
                     0
                 };
                 sift_maint_requeue(m, s, nb);
-                *p[86].cast::<u64>() += 1;
+                let reaped_stat = p[86].cast::<u64>();
+                reaped_stat.write_unaligned(reaped_stat.read_unaligned() + 1);
                 sift_maint_tally_end(m, idx as i32, SIFT_MAINT_REAPED, 0);
                 n += 1;
             }
@@ -610,7 +612,7 @@ pub unsafe extern "C" fn sift_maint_reap(
 ) -> c_int {
     unsafe {
         let p = fetch_shmem_ptrs(m);
-        if sift_maint_idle(m) && *p[47].cast::<u32>() == 0 {
+        if sift_maint_idle(m) && p[47].cast::<u32>().read_unaligned() == 0 {
             return 0;
         }
         let now = (*host).now.map_or(0, |f| f());
@@ -630,10 +632,10 @@ pub unsafe extern "C" fn sift_maint_reap(
                     workers: p[14].cast(),
                     slots: p[16].cast(),
                     claimed: p[27].cast(),
-                    nclaimed: *p[8].cast::<u32>(),
+                    nclaimed: p[8].cast::<u32>().read_unaligned(),
                     rel_holds: p[46].cast(),
-                    rel_holds_active: *p[47].cast::<u32>(),
-                    next_gen: *p[11].cast::<u32>(),
+                    rel_holds_active: p[47].cast::<u32>().read_unaligned(),
+                    next_gen: p[11].cast::<u32>().read_unaligned(),
                     now,
                     owners_out: &mut o,
                     pids_out: owners.as_mut_ptr(),
@@ -650,7 +652,7 @@ pub unsafe extern "C" fn sift_maint_reap(
         }
         let mut n: c_int = 0;
         if !dead.is_empty() || o.lapsed {
-            let cap_r = (*p[8].cast::<u32>()).max(1) as usize;
+            let cap_r = p[8].cast::<u32>().read_unaligned().max(1) as usize;
             let mut reaped = vec![
                 CReapClaimOut {
                     slot_idx: 0,
@@ -670,8 +672,8 @@ pub unsafe extern "C" fn sift_maint_reap(
                     rel_holds_active: p[47].cast(),
                     slots: p[16].cast(),
                     claimed: p[27].cast(),
-                    nclaimed: *p[8].cast::<u32>(),
-                    naptime_ms: *p[6].cast::<u32>(),
+                    nclaimed: p[8].cast::<u32>().read_unaligned(),
+                    naptime_ms: p[6].cast::<u32>().read_unaligned(),
                     now,
                     dead_pids: dead.as_ptr(),
                     ndead: dead.len(),
@@ -685,7 +687,8 @@ pub unsafe extern "C" fn sift_maint_reap(
                 let s = slots.add(item.slot_idx as usize);
                 sift_maint_unclaim(m, s);
                 sift_maint_requeue(m, s, now + item.backoff_us);
-                *p[86].cast::<u64>() += 1;
+                let reaped_stat = p[86].cast::<u64>();
+                reaped_stat.write_unaligned(reaped_stat.read_unaligned() + 1);
                 sift_maint_tally_end(m, item.slot_idx, SIFT_MAINT_REAPED, 0);
                 n += 1;
             }
@@ -720,13 +723,20 @@ pub unsafe fn sift_maint_heat(m: *mut sift_abi::HostMaintTable, rel: u32) -> u32
 }
 pub unsafe fn sift_maint_heat_decay_due(m: *mut sift_abi::HostMaintTable, now: i64) {
     let p = fetch_shmem_ptrs(m);
-    unsafe { sift_rs_maint_heat_decay_due(p[76].cast(), p[77].cast(), *p[6].cast::<u32>(), now) };
+    unsafe {
+        sift_rs_maint_heat_decay_due(
+            p[76].cast(),
+            p[77].cast(),
+            p[6].cast::<u32>().read_unaligned(),
+            now,
+        )
+    };
 }
 pub unsafe fn sift_maint_idle(m: *mut sift_abi::HostMaintTable) -> bool {
     let p = fetch_shmem_ptrs(m);
     unsafe {
-        *p[7].cast::<u32>() == 0
-            && *p[8].cast::<u32>() == 0
+        p[7].cast::<u32>().read_unaligned() == 0
+            && p[8].cast::<u32>().read_unaligned() == 0
             && (*p[3].cast::<AtomicU32>()).load(Ordering::Relaxed) == 0
             && !*p[33].cast::<bool>()
     }

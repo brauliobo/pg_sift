@@ -131,7 +131,7 @@ pub fn sift_maint_step_cap_yield() -> bool {
         let w = if interrupted && is_deriv {
             let p = fetch_shmem_ptrs(m);
             let maxw = (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed);
-            let nc = (*p[8].cast::<u32>() as usize).min(MAINT_SLOTS);
+            let nc = (p[8].cast::<u32>().read_unaligned() as usize).min(MAINT_SLOTS);
             let claimed_ptr = p[27].cast::<u16>();
             let slots_ptr = p[16].cast::<CMaintSlot>();
             let mut p0_claimed = 0u32;

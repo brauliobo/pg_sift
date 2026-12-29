@@ -32,8 +32,8 @@ unsafe fn same_xids(a: *const u32, b: *const u32, n: u32) -> bool {
     }
     let (sa, sb) = unsafe {
         (
-            core::slice::from_raw_parts(a, n as usize),
-            core::slice::from_raw_parts(b, n as usize),
+            sift_pg_base::guard::opt_slice(a, n as usize),
+            sift_pg_base::guard::opt_slice(b, n as usize),
         )
     };
     sa == sb

@@ -14,7 +14,7 @@ use crate::csys::shm_dsmreg::sift_rs_dsm_try;
 use crate::shm::combiner;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
-use core::{mem, ptr, slice};
+use core::{mem, ptr};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_fsm::wire;
 use sift_pg_base::zero::FromZeros;
@@ -89,7 +89,7 @@ pub(crate) unsafe fn fsm_reuse_log(
             },
             blocks: [0; 64],
         };
-        let exts = slice::from_raw_parts(a_p1.cast::<wire::SiftFsmExtent>(), n);
+        let exts = sift_pg_base::guard::opt_slice(a_p1.cast::<wire::SiftFsmExtent>(), n);
         for (dst, ext) in rec.blocks.iter_mut().zip(exts.iter()) {
             *dst = ext.start;
         }
@@ -398,7 +398,9 @@ unsafe fn partition_memory(
         aligned = (((raw as usize) + 127) & !127) as *mut u8;
         cache.with(|c| c.set(aligned));
         if register {
-            unsafe { sift_pg_tranche_register(c_int::from(*aligned.cast::<u16>()), name) }
+            unsafe {
+                sift_pg_tranche_register(c_int::from(aligned.cast::<u16>().read_unaligned()), name)
+            }
         }
     }
     *out = (aligned) as usize as u64;

@@ -17,7 +17,6 @@ use crate::shm::maint::types::{
     sift_maint_pick_derived_incr, sift_maint_reap, sift_maint_reap_due, sift_maint_runnable,
     sift_maint_worker_free, sift_maint_worker_starts_blocked,
 };
-use core::slice;
 use core::sync::atomic::Ordering;
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS};
 unsafe fn ticket_free_locked(
@@ -57,7 +56,7 @@ fn reserve_locked(
         {
             return invalid;
         }
-        let workers = slice::from_raw_parts_mut(v.worker, MAX_WORKERS);
+        let workers = sift_pg_base::guard::opt_slice_mut(v.worker, MAX_WORKERS);
         for (w, ws) in workers.iter_mut().enumerate() {
             if ws.state != 0 {
                 continue;
@@ -126,8 +125,8 @@ fn p0_blocked_by_lower(v: &CMaintFullView, now: i64) -> u32 {
             return 0;
         }
         let nc = *v.nclaimed as usize;
-        let claimed = slice::from_raw_parts(v.claimed, MAINT_SLOTS);
-        let slots = slice::from_raw_parts(v.slot, MAINT_SLOTS);
+        let claimed = sift_pg_base::guard::opt_slice(v.claimed, MAINT_SLOTS);
+        let slots = sift_pg_base::guard::opt_slice(v.slot, MAINT_SLOTS);
         for &ci in &claimed[..nc] {
             let c = &slots[usize::from(ci)];
             if u32::from(c.tier) == SIFT_TIER_P0 {

@@ -11,7 +11,7 @@ use super::agg_kern_scalar::{
 };
 use crate::sketches::sift_sbbf_ops_for;
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 pub use sift_abi::agg::SIFT_VEC_LEN;
 use sift_simd::agg::{CmpOp, crc32c_update, hash1};
 use sift_simd::popcount_u64;
@@ -471,11 +471,11 @@ pub(crate) unsafe fn call_in_set(
         let set_s = if nset == 0 || set.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(set, usize::from(nset))
+            sift_pg_base::guard::opt_slice(set, usize::from(nset))
         };
         f(
-            slice::from_raw_parts_mut(out, ak_nw(n)),
-            slice::from_raw_parts(v, n as usize),
+            sift_pg_base::guard::opt_slice_mut(out, ak_nw(n)),
+            sift_pg_base::guard::opt_slice(v, n as usize),
             set_s,
         );
     }
@@ -496,8 +496,8 @@ pub(crate) unsafe fn call_hash_i64_sel(
         }
         if sel.is_null() {
             f(
-                slice::from_raw_parts_mut(h, n as usize),
-                slice::from_raw_parts(v, n as usize),
+                sift_pg_base::guard::opt_slice_mut(h, n as usize),
+                sift_pg_base::guard::opt_slice(v, n as usize),
                 None,
                 mix,
             );
@@ -528,9 +528,9 @@ pub(crate) unsafe fn call_sum_i64(
         let ms = if mask.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(mask, ak_nw(n)))
+            Some(sift_pg_base::guard::opt_slice(mask, ak_nw(n)))
         };
-        let s = f(slice::from_raw_parts(v, n as usize), ms);
+        let s = f(sift_pg_base::guard::opt_slice(v, n as usize), ms);
         sift_i128_of(i128_of(init).wrapping_add(s))
     }
 }
@@ -546,12 +546,12 @@ pub(crate) unsafe fn call_sum_f64(
         let ms = if mask.is_null() || n == 0 {
             None
         } else {
-            Some(slice::from_raw_parts(mask, ak_nw(n)))
+            Some(sift_pg_base::guard::opt_slice(mask, ak_nw(n)))
         };
         let vs = if n == 0 {
             &[]
         } else {
-            slice::from_raw_parts(v, n as usize)
+            sift_pg_base::guard::opt_slice(v, n as usize)
         };
         f(vs, ms, init)
     }
@@ -572,9 +572,9 @@ pub(crate) unsafe fn call_minmax<T: Copy>(
         let ms = if mask.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(mask, ak_nw(n)))
+            Some(sift_pg_base::guard::opt_slice(mask, ak_nw(n)))
         };
-        if let Some((lo, hi)) = f(slice::from_raw_parts(v, n as usize), ms) {
+        if let Some((lo, hi)) = f(sift_pg_base::guard::opt_slice(v, n as usize), ms) {
             *mn = lo;
             *mx = hi;
             true

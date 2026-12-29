@@ -1,4 +1,3 @@
-use core::slice;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_shm::morsel::{MORSEL_LANES, atomic_raise_u64, drain_lane_atomic, morsel_run};
 #[repr(C)]
@@ -76,7 +75,7 @@ pub unsafe fn sift_morsel_set_lanes(q: *mut CMorselQueue, lane_ends: *const u32)
     unsafe {
         let n_lanes = ((*q).n_lanes as usize).min(MORSEL_LANES);
         let total = (*q).total;
-        let ends = slice::from_raw_parts(lane_ends, n_lanes);
+        let ends = sift_pg_base::guard::opt_slice(lane_ends, n_lanes);
         let (mut mask, mut lo) = (0u32, 0u32);
         for (l, &raw_end) in ends.iter().enumerate() {
             let hi = if l + 1 == n_lanes {

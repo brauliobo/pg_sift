@@ -12,7 +12,6 @@ use super::agg_kern_scalar::{
     ak_sum_i32_sc, ak_sum_i128_sc,
 };
 use core::arch::x86_64::*;
-use core::slice;
 use sift_simd::agg::{
     cmp_f64_avx2, cmp_i32_avx2, cmp_i64_avx2, hash_i64_avx2, in_set_i64_avx2, minmax_f64_avx2,
     minmax_i64_avx2, sum_f64_avx2, sum_i64_avx2,
@@ -68,8 +67,8 @@ unsafe extern "C" fn ak_mask_to_sel16_avx2(sel: *mut u16, mask: *const u64, n: u
     }
     unsafe {
         mask_to_sel16_avx2(
-            slice::from_raw_parts_mut(sel, (n as usize) + 8),
-            slice::from_raw_parts(mask, ak_nw(n)),
+            sift_pg_base::guard::opt_slice_mut(sel, (n as usize) + 8),
+            sift_pg_base::guard::opt_slice(mask, ak_nw(n)),
             n,
         )
     }
@@ -99,8 +98,8 @@ unsafe extern "C" fn ak_cmp_i32_avx2(out: *mut u64, v: *const i32, n: u16, op: u
     }
     unsafe {
         cmp_i32_avx2(
-            slice::from_raw_parts_mut(out, ak_nw(n)),
-            slice::from_raw_parts(v, n as usize),
+            sift_pg_base::guard::opt_slice_mut(out, ak_nw(n)),
+            sift_pg_base::guard::opt_slice(v, n as usize),
             cmp_op_of(op),
             c,
         );
@@ -114,8 +113,8 @@ unsafe extern "C" fn ak_cmp_i64_avx2(out: *mut u64, v: *const i64, n: u16, op: u
     }
     unsafe {
         cmp_i64_avx2(
-            slice::from_raw_parts_mut(out, ak_nw(n)),
-            slice::from_raw_parts(v, n as usize),
+            sift_pg_base::guard::opt_slice_mut(out, ak_nw(n)),
+            sift_pg_base::guard::opt_slice(v, n as usize),
             cmp_op_of(op),
             c,
         );
@@ -129,8 +128,8 @@ unsafe extern "C" fn ak_cmp_f64_avx2(out: *mut u64, v: *const f64, n: u16, op: u
     }
     unsafe {
         cmp_f64_avx2(
-            slice::from_raw_parts_mut(out, ak_nw(n)),
-            slice::from_raw_parts(v, n as usize),
+            sift_pg_base::guard::opt_slice_mut(out, ak_nw(n)),
+            sift_pg_base::guard::opt_slice(v, n as usize),
             cmp_op_of(op),
             c,
         );

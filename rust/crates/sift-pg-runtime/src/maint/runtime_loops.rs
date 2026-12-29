@@ -603,7 +603,7 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
                 if !sift_maint_async_enabled() {
                     break;
                 }
-                let nm = i64::from(*p[6].cast::<u32>());
+                let nm = i64::from(p[6].cast::<u32>().read_unaligned());
                 let wait = sift_maint_next_nap_ms(m, host, db, nm);
                 if nap_ms(wait) {
                     sift_f2_pace_reset();
@@ -684,7 +684,11 @@ pub extern "C" fn sift_rs_maint_sched_launcher_main() {
             let (sgen, tail_def, nm) = {
                 let g = (*p[73].cast::<AtomicU32>()).load(Ordering::Acquire);
                 fence(Ordering::Acquire);
-                (g, *p[34].cast::<bool>(), i64::from(*p[6].cast::<u32>()))
+                (
+                    g,
+                    *p[34].cast::<bool>(),
+                    i64::from(p[6].cast::<u32>().read_unaligned()),
+                )
             };
             let idle = sift_maint_idle(m);
             if idle {

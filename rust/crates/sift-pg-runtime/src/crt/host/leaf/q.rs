@@ -18,9 +18,9 @@ use core::cell::Cell;
 #[cfg(feature = "testing")]
 use core::ffi::CStr;
 use core::ffi::{c_char, c_void};
+use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic;
-use core::{ptr, slice};
 use sift_abi::ffi::CRelFileLocator;
 use sift_f1_store::wire;
 #[cfg(feature = "testing")]
@@ -35,7 +35,7 @@ unsafe extern "C" fn progress_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
         ptr::write_bytes(ptr.cast::<u8>(), 0, PROGRESS_TOTAL);
         let now = crate::crt::host::sift_r3_host_now_us();
-        *ptr.cast::<i64>() = now;
+        ptr.cast::<i64>().write_unaligned(now);
         pg::sift_crt_pg_spin_init(ptr.cast::<u8>().add(8).cast());
         for i in 0..256usize {
             pg::sift_crt_pg_spin_init(ptr.cast::<u8>().add(4096 + i * 2048).cast());
@@ -213,7 +213,7 @@ pub(crate) unsafe fn prog_rel_start(p0: *const u8, p1: *const u8) -> u64 {
     unsafe {
         let mut raw = [0u8; 16 + 64];
         pg::sift_crt_pg_relation_info(p0.cast(), raw.as_mut_ptr().cast());
-        let u = slice::from_raw_parts(raw.as_ptr().cast::<u32>(), 4);
+        let u = sift_pg_base::guard::opt_slice(raw.as_ptr().cast::<u32>(), 4);
         let out = &mut *p1.cast_mut().cast::<progress::CRelStartInfo>();
         out.db = MyDatabaseId;
         out.role = GetUserId();
@@ -233,7 +233,7 @@ pub(crate) unsafe fn prog_rel_name_am(p0: *const u8, p1: *const u8, i0: i64) -> 
     unsafe {
         let mut raw = [0u8; 16 + 64];
         pg::sift_crt_pg_relation_info(p0.cast(), raw.as_mut_ptr().cast());
-        let u = slice::from_raw_parts(raw.as_ptr().cast::<u32>(), 4);
+        let u = sift_pg_base::guard::opt_slice(raw.as_ptr().cast::<u32>(), 4);
         if !p1.is_null() {
             ptr::copy_nonoverlapping(raw.as_ptr().add(16), p1.cast_mut().cast(), 64);
         }
@@ -341,7 +341,7 @@ pub(crate) unsafe fn meta_rel_info(p0: *const u8, p1: *const u8) -> u64 {
 }
 pub(crate) unsafe fn meta_ops_ptrs(p0: *const u8) -> u64 {
     unsafe {
-        let ptrs = slice::from_raw_parts_mut(p0.cast_mut().cast::<*const u8>(), 3);
+        let ptrs = sift_pg_base::guard::opt_slice_mut(p0.cast_mut().cast::<*const u8>(), 3);
         ptrs[0] = (&raw const sift_f2_inspect_ops).cast();
         ptrs[1] = (&raw const sift_f1_table_inspect_ops).cast();
         ptrs[2] = (&raw const sift_directory_inspect_ops).cast();
@@ -379,7 +379,7 @@ pub(crate) unsafe fn wt_bm25_f21(p0: *const sift_abi::HostWriteTarget) -> u64 {
         }
         let wt = &*p0.cast::<crate::crt::host::pg_syms::CSiftWriteTarget>();
         if wt.have_meta {
-            let flags = *wt.meta.as_ptr().add(20).cast::<u32>();
+            let flags = wt.meta.as_ptr().add(20).cast::<u32>().read_unaligned();
             return u64::from((flags & 2048) != 0);
         }
         if wt.index.is_null() {

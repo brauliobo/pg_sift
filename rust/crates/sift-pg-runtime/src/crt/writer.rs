@@ -101,7 +101,7 @@ pub(crate) unsafe fn sift_rs_r3_bulk_trim_spare(
         if n == 0 {
             return;
         }
-        let slice = core::slice::from_raw_parts_mut(spare, n);
+        let slice = sift_pg_base::guard::opt_slice_mut(spare, n);
         sift_host::sort::sort_unstable_by_key(&mut slice[..], |e| e.start);
         let (mut len, mut nxt) = (n, *next_blk);
         while len > 0 && slice[len - 1].start + slice[len - 1].nblocks == nxt {

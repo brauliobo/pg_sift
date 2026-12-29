@@ -7,13 +7,12 @@ use super::codec_kern_neon::{
     cc_f8_from_keys_neon, cc_for_i64_u32_neon, cc_for_i64_u64_neon, cc_range_u8_neon,
 };
 use super::col_kern::{
-    SiftColKernels, colk_anc_match_sc, colk_anc_match32_sc, colk_expand_parents_sc,
-    colk_gather_stats_sc, colk_int_stats_sc, colk_lut_u8_sc, colk_lut_u16_sc, colk_lut_u32_sc,
-    colk_str_contains_sc, colk_unpack_sc, colk_zone_notnull_sc, colk_zone_range_sc,
-    colk_zone_set_sc,
+    SiftColKernels, call_bits_to_flags, colk_anc_match_sc, colk_anc_match32_sc,
+    colk_expand_parents_sc, colk_gather_stats_sc, colk_int_stats_sc, colk_lut_u8_sc,
+    colk_lut_u16_sc, colk_lut_u32_sc, colk_str_contains_sc, colk_unpack_sc, colk_zone_notnull_sc,
+    colk_zone_range_sc, colk_zone_set_sc,
 };
 use core::ffi::{c_char, c_void};
-use core::slice;
 use sift_simd::bits::{bits_and_count_neon, bits_count_neon, bits_to_flags_neon, bits_to_idx_neon};
 macro_rules! fwd_neon {
     ($name:ident, $inner:path, ($($arg:ident : $ty:ty),*) -> $ret:ty) => {
@@ -76,7 +75,7 @@ unsafe extern "C" fn colk_bits_count_neon(a: *const u64, nwords: u32) -> u64 {
     if nwords == 0 {
         return 0;
     }
-    unsafe { bits_count_neon(slice::from_raw_parts(a, nwords as usize)) }
+    unsafe { bits_count_neon(sift_pg_base::guard::opt_slice(a, nwords as usize)) }
 }
 #[inline(never)]
 unsafe extern "C" fn colk_bits_and_count_neon(a: *const u64, b: *const u64, nwords: u32) -> u64 {
@@ -85,8 +84,8 @@ unsafe extern "C" fn colk_bits_and_count_neon(a: *const u64, b: *const u64, nwor
     }
     unsafe {
         bits_and_count_neon(
-            slice::from_raw_parts(a, nwords as usize),
-            slice::from_raw_parts(b, nwords as usize),
+            sift_pg_base::guard::opt_slice(a, nwords as usize),
+            sift_pg_base::guard::opt_slice(b, nwords as usize),
         )
     }
 }
@@ -102,24 +101,15 @@ unsafe extern "C" fn colk_bits_to_idx_neon(
     }
     unsafe {
         bits_to_idx_neon(
-            slice::from_raw_parts(bits, nwords as usize),
+            sift_pg_base::guard::opt_slice(bits, nwords as usize),
             base,
-            slice::from_raw_parts_mut(idx, (nwords as usize) * 64 + 16),
+            sift_pg_base::guard::opt_slice_mut(idx, (nwords as usize) * 64 + 16),
         ) as u32
     }
 }
 #[inline(never)]
 unsafe extern "C" fn colk_bits_to_flags_neon(bits: *const u64, n: u32, flags: *mut u8) {
-    if n == 0 {
-        return;
-    }
-    unsafe {
-        bits_to_flags_neon(
-            slice::from_raw_parts(bits, (n as usize).div_ceil(64)),
-            n as usize,
-            slice::from_raw_parts_mut(flags, (n as usize).div_ceil(64) * 64),
-        );
-    }
+    unsafe { call_bits_to_flags(bits, n, flags, |b, n, fl| bits_to_flags_neon(b, n, fl)) };
 }
 pub(crate) const COL_TABLE_NEON: SiftColKernels = SiftColKernels {
     range: [

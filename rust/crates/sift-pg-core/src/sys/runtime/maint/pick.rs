@@ -4,7 +4,6 @@ use crate::sys::runtime::maint::sched::{
     SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_HOLDS, SIFT_REFRESH_BUILDING_FAST,
     SIFT_REFRESH_BUILDING_SCOPE, heap_cmp_slots, sift_maint_rel_bucket, slot_part_parallel,
 };
-use core::slice;
 use sift_maint::sched::heaps::{HeapKind, frontier_sift_down_by};
 use sift_maint::types::{
     MAINT_DEFER_STARVE_US, MAINT_DERIVED_INCR_BYTES, MAINT_SLOTS, MAX_WORKERS, MaintKind,
@@ -132,8 +131,8 @@ pub(crate) fn db_held_raw(v: &CMaintShmemView, db: u32, now: i64) -> bool {
         }
         let mask = SIFT_MAINT_DBSTATE_HASH - 1;
         let mut p = (fmix32(db) as usize) & mask;
-        let hash = slice::from_raw_parts(v.dbstate_hash, SIFT_MAINT_DBSTATE_HASH);
-        let states = slice::from_raw_parts(v.dbstate, SIFT_MAINT_DBSTATE);
+        let hash = sift_pg_base::guard::opt_slice(v.dbstate_hash, SIFT_MAINT_DBSTATE_HASH);
+        let states = sift_pg_base::guard::opt_slice(v.dbstate, SIFT_MAINT_DBSTATE);
         while hash[p] >= 0 {
             let idx = hash[p] as usize;
             if states[idx].db == db {
@@ -149,14 +148,14 @@ pub(crate) fn rel_held_raw(v: &CMaintShmemView, db: u32, rel: u32) -> bool {
         if *v.rel_holds_active == 0 {
             return false;
         }
-        let holds = slice::from_raw_parts(v.rel_holds, SIFT_MAINT_REL_HOLDS);
+        let holds = sift_pg_base::guard::opt_slice(v.rel_holds, SIFT_MAINT_REL_HOLDS);
         holds
             .iter()
             .any(|h| h.count > 0 && h.db == db && h.rel == rel)
     }
 }
 pub(crate) fn db_worker_count_raw(v: &CMaintShmemView, db: u32) -> i32 {
-    let workers = unsafe { slice::from_raw_parts(v.worker, MAX_WORKERS) };
+    let workers = unsafe { sift_pg_base::guard::opt_slice(v.worker, MAX_WORKERS) };
     workers
         .iter()
         .filter(|w| w.state != 0 && w.db == db)
@@ -319,14 +318,14 @@ pub(crate) fn db_index(dbs: &[u32; DB_SLOTS], db: u32) -> usize {
 pub(crate) fn index_databases(v: &CMaintShmemView, dbs: &mut [u32; DB_SLOTS], now: i64) {
     dbs.fill(0);
     unsafe {
-        for w in slice::from_raw_parts(v.worker, MAX_WORKERS) {
+        for w in sift_pg_base::guard::opt_slice(v.worker, MAX_WORKERS) {
             if w.state != 0 {
                 let idx = db_index(dbs, w.db);
                 dbs[idx] = w.db;
             }
         }
         if *v.dbstate_active > 0 {
-            for st in slice::from_raw_parts(v.dbstate, SIFT_MAINT_DBSTATE) {
+            for st in sift_pg_base::guard::opt_slice(v.dbstate, SIFT_MAINT_DBSTATE) {
                 if st.db != 0 && (st.holds > 0 || st.until > now) {
                     let idx = db_index(dbs, st.db);
                     dbs[idx] = st.db;
@@ -391,7 +390,7 @@ fn base_settling(v: &CMaintShmemView, slots: &[CMaintSlot], idx: usize, now: i64
             return false;
         }
         let nclaimed = (*v.nclaimed as usize).min(MAINT_SLOTS);
-        for &c_idx in slice::from_raw_parts(v.claimed, nclaimed) {
+        for &c_idx in sift_pg_base::guard::opt_slice(v.claimed, nclaimed) {
             if is_settle_of(&slots[usize::from(c_idx)], s.db, base) {
                 return true;
             }
@@ -513,7 +512,7 @@ impl PickCtx<'_> {
             if ndelay == 0 || self.slots[*self.v.delay_heap as usize].not_before > self.ready_by {
                 return true;
             }
-            let dh = slice::from_raw_parts(self.v.delay_heap, ndelay);
+            let dh = sift_pg_base::guard::opt_slice(self.v.delay_heap, ndelay);
             let mut f = HeapFrontier::new(self.slots, dh, HeapKind::Delay);
             while let Some(i) = f.pop() {
                 if self.slots[i].not_before > self.ready_by {
@@ -543,7 +542,7 @@ impl PickCtx<'_> {
             } else {
                 self.v.ready_age_cold
             };
-            let h = slice::from_raw_parts(ptr, n);
+            let h = sift_pg_base::guard::opt_slice(ptr, n);
             let mut f = HeapFrontier::new(self.slots, h, HeapKind::ReadyAge);
             while let Some(i) = f.pop() {
                 if !by_rank
@@ -587,7 +586,7 @@ impl PickCtx<'_> {
                 self.v.ready_max_cold
             };
             if n > 0 && self.slots[*ptr as usize].tier == PacerTier::P0 as u8 {
-                let h = slice::from_raw_parts(ptr, n);
+                let h = sift_pg_base::guard::opt_slice(ptr, n);
                 let mut f = HeapFrontier::new(self.slots, h, HeapKind::ReadyMax);
                 while let Some(i) = f.pop() {
                     if self.slots[i].tier != PacerTier::P0 as u8 {
@@ -653,8 +652,8 @@ pub unsafe fn sift_rs_maint_pick(
     }
     unsafe {
         let view = &*v;
-        let slots = slice::from_raw_parts(view.slot, MAINT_SLOTS);
-        let first_due = slice::from_raw_parts(view.first_due, MAINT_SLOTS);
+        let slots = sift_pg_base::guard::opt_slice(view.slot, MAINT_SLOTS);
+        let first_due = sift_pg_base::guard::opt_slice(view.first_due, MAINT_SLOTS);
         let defer_ref = defer.as_ref();
         if db != 0
             && mode != PICK_STARVED

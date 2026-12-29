@@ -1,6 +1,6 @@
 use crate::c::{CAbiHost, sift_host_alloc, sift_host_free};
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_DERIVED, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR,
     SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TEXT,
@@ -63,7 +63,7 @@ fn compact(h: &mut SiftHll) {
         return;
     }
     let len = h.n as usize;
-    let entries = unsafe { slice::from_raw_parts_mut(h.e, len) };
+    let entries = unsafe { sift_pg_base::guard::opt_slice_mut(h.e, len) };
     entries.sort_unstable();
     let mut d = 0usize;
     for i in 0..len {
@@ -84,9 +84,9 @@ fn densify(h: &mut SiftHll) {
         if r.is_null() {
             return;
         }
-        let regs = slice::from_raw_parts_mut(r, HLL_M);
+        let regs = sift_pg_base::guard::opt_slice_mut(r, HLL_M);
         if !h.e.is_null() && h.n > 0 {
-            let entries = slice::from_raw_parts(h.e, h.n as usize);
+            let entries = sift_pg_base::guard::opt_slice(h.e, h.n as usize);
             for &ent in entries {
                 let reg = (ent >> 6) as usize;
                 let rank = (ent & 63) as u8;
@@ -199,12 +199,12 @@ pub unsafe extern "C" fn sift_hll_merge(h: *mut SiftHll, o: *const SiftHll) {
         if !src.r.is_null() {
             densify(dst);
             if !dst.r.is_null() {
-                let dst_regs = slice::from_raw_parts_mut(dst.r, HLL_M);
-                let src_regs = slice::from_raw_parts(src.r, HLL_M);
+                let dst_regs = sift_pg_base::guard::opt_slice_mut(dst.r, HLL_M);
+                let src_regs = sift_pg_base::guard::opt_slice(src.r, HLL_M);
                 hll_merge_max(dst_regs, src_regs);
             }
         } else if !src.e.is_null() && src.n > 0 {
-            let entries = slice::from_raw_parts(src.e, src.n as usize);
+            let entries = sift_pg_base::guard::opt_slice(src.e, src.n as usize);
             for &ent in entries {
                 put(dst, ent >> 6, ent & 63);
             }
@@ -217,10 +217,10 @@ pub unsafe extern "C" fn sift_hll_merge_blob(h: *mut SiftHll, blob: *const u8) {
             return;
         }
         let dst = &mut *h;
-        let hdr = slice::from_raw_parts(blob, HLL_HDR_LEN);
+        let hdr = sift_pg_base::guard::opt_slice(blob, HLL_HDR_LEN);
         let n = u32::from_le_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as usize;
         if hdr[0] == HLL_FORM_LIST {
-            let payload = slice::from_raw_parts(blob.add(HLL_HDR_LEN), n * 3);
+            let payload = sift_pg_base::guard::opt_slice(blob.add(HLL_HDR_LEN), n * 3);
             for i in 0..n {
                 let off = 3 * i;
                 let ent = u32::from(payload[off])
@@ -232,8 +232,9 @@ pub unsafe extern "C" fn sift_hll_merge_blob(h: *mut SiftHll, blob: *const u8) {
         }
         densify(dst);
         if !dst.r.is_null() {
-            let dst_regs = slice::from_raw_parts_mut(dst.r, HLL_M);
-            let payload = slice::from_raw_parts(blob.add(HLL_HDR_LEN), HLL_DENSE_PAYLOAD_LEN);
+            let dst_regs = sift_pg_base::guard::opt_slice_mut(dst.r, HLL_M);
+            let payload =
+                sift_pg_base::guard::opt_slice(blob.add(HLL_HDR_LEN), HLL_DENSE_PAYLOAD_LEN);
             hll_merge_packed6(dst_regs, payload);
         }
     }
@@ -247,7 +248,7 @@ pub unsafe extern "C" fn sift_hll_estimate(h: *mut SiftHll) -> i64 {
         let m_f = HLL_M as f64;
         let mut cnt = [0u32; HLL_MAX_RANK as usize + 1];
         if !h.r.is_null() {
-            let regs = slice::from_raw_parts(h.r, HLL_M);
+            let regs = sift_pg_base::guard::opt_slice(h.r, HLL_M);
             let zeros = hll_count_zeros(regs);
             if zeros as usize == HLL_M {
                 return 0;
@@ -268,7 +269,7 @@ pub unsafe extern "C" fn sift_hll_estimate(h: *mut SiftHll) -> i64 {
             }
             cnt[0] = (HLL_M as u32).saturating_sub(h.n);
             if !h.e.is_null() && h.n > 0 {
-                let entries = slice::from_raw_parts(h.e, h.n as usize);
+                let entries = sift_pg_base::guard::opt_slice(h.e, h.n as usize);
                 for &ent in entries {
                     let rank = ((ent & 63) as usize).min(HLL_MAX_RANK as usize);
                     cnt[rank] += 1;
@@ -293,7 +294,7 @@ pub unsafe extern "C" fn sift_hll_encode_buf(h: *mut SiftHll, out: *mut u8, cap:
             }
         }
         let n = if !h.r.is_null() {
-            let regs = slice::from_raw_parts(h.r, HLL_M);
+            let regs = sift_pg_base::guard::opt_slice(h.r, HLL_M);
             (HLL_M as u32) - hll_count_zeros(regs)
         } else {
             h.n
@@ -310,7 +311,7 @@ pub unsafe extern "C" fn sift_hll_encode_buf(h: *mut SiftHll, out: *mut u8, cap:
         if (cap as usize) < total {
             return 0;
         }
-        let dst = slice::from_raw_parts_mut(out, total);
+        let dst = sift_pg_base::guard::opt_slice_mut(out, total);
         dst[0] = if is_list {
             HLL_FORM_LIST
         } else {
@@ -323,7 +324,7 @@ pub unsafe extern "C" fn sift_hll_encode_buf(h: *mut SiftHll, out: *mut u8, cap:
         if is_list {
             let mut pos = HLL_HDR_LEN;
             if !h.r.is_null() {
-                let regs = slice::from_raw_parts(h.r, HLL_M);
+                let regs = sift_pg_base::guard::opt_slice(h.r, HLL_M);
                 for (reg, &rank) in regs.iter().enumerate() {
                     if rank != 0 {
                         let ent = pack_ent(reg as u32, u32::from(rank));
@@ -334,7 +335,7 @@ pub unsafe extern "C" fn sift_hll_encode_buf(h: *mut SiftHll, out: *mut u8, cap:
                     }
                 }
             } else if !h.e.is_null() {
-                let entries = slice::from_raw_parts(h.e, n as usize);
+                let entries = sift_pg_base::guard::opt_slice(h.e, n as usize);
                 for &ent in entries {
                     dst[pos] = ent as u8;
                     dst[pos + 1] = (ent >> 8) as u8;
@@ -344,7 +345,7 @@ pub unsafe extern "C" fn sift_hll_encode_buf(h: *mut SiftHll, out: *mut u8, cap:
             }
             return total as u32;
         }
-        let regs = slice::from_raw_parts(h.r, HLL_M);
+        let regs = sift_pg_base::guard::opt_slice(h.r, HLL_M);
         hll_pack_6bit(&mut dst[HLL_HDR_LEN..], regs);
         total as u32
     }
@@ -353,7 +354,7 @@ pub unsafe extern "C" fn sift_hll_check(blob: *const u8, len: u32) -> bool {
     if blob.is_null() || (len as usize) < HLL_HDR_LEN {
         return false;
     }
-    let bytes = unsafe { slice::from_raw_parts(blob, len as usize) };
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(blob, len as usize) };
     Hll::check_blob(bytes).is_ok()
 }
 pub fn sift_hll_hash_i32(v: i32) -> u64 {
@@ -366,7 +367,7 @@ pub unsafe fn sift_hll_hash_bytes(p: *const c_void, len: c_int) -> u64 {
     if len <= 0 || p.is_null() {
         return hash_bytes(&CAbiHost, &[]);
     }
-    let bytes = unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) };
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) };
     hash_bytes(&CAbiHost, bytes)
 }
 pub unsafe extern "C" fn sift_hll_leaf_ok(
@@ -404,7 +405,7 @@ unsafe fn bits_any(bits: *const u64, n: u32) -> bool {
         return false;
     }
     let nwords = (n as usize).div_ceil(64);
-    let words = unsafe { slice::from_raw_parts(bits, nwords) };
+    let words = unsafe { sift_pg_base::guard::opt_slice(bits, nwords) };
     words.iter().any(|&w| w != 0)
 }
 #[inline]
@@ -437,7 +438,7 @@ pub unsafe fn sift_hll_build_buf(
         let mut hll = Hll::new();
         let n = col.n as usize;
         if n > 0 && !col.key.is_null() {
-            let keys = slice::from_raw_parts(col.key, n);
+            let keys = sift_pg_base::guard::opt_slice(col.key, n);
             if def_ref.store == SIFT_COLS_STR {
                 if dict.is_null() {
                     return 0;
@@ -453,7 +454,7 @@ pub unsafe fn sift_hll_build_buf(
                     let code = k as usize;
                     let (start, end) = (*d.off.add(code) as usize, *d.off.add(code + 1) as usize);
                     let slen = end.saturating_sub(start);
-                    let s = slice::from_raw_parts(d.bytes.add(start), slen);
+                    let s = sift_pg_base::guard::opt_slice(d.bytes.add(start), slen);
                     hll.add_hash(hash_bytes(&CAbiHost, s));
                 }
             } else {

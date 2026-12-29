@@ -6,7 +6,7 @@ use super::codec_kern::{
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};
 use core::mem::MaybeUninit;
-use core::{ptr, slice};
+use core::ptr;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_simd::bits::{
     bits_and_count_scalar, bits_count_scalar, bits_to_flags_scalar, bits_to_idx_scalar,
@@ -215,9 +215,9 @@ pub(crate) unsafe fn call_zone_notnull(
     }
     unsafe {
         f(
-            slice::from_raw_parts(nnull, n as usize),
-            slice::from_raw_parts(nvals, n as usize),
-            slice::from_raw_parts_mut(keep, (n as usize).div_ceil(64)),
+            sift_pg_base::guard::opt_slice(nnull, n as usize),
+            sift_pg_base::guard::opt_slice(nvals, n as usize),
+            sift_pg_base::guard::opt_slice_mut(keep, (n as usize).div_ceil(64)),
         );
     }
 }
@@ -307,7 +307,7 @@ pub(crate) unsafe fn anc_match_vec<T: Copy, const STEP: usize>(
     unsafe {
         let nw = (n as usize).div_ceil(64);
         if nw > 0 {
-            slice::from_raw_parts_mut(bits, nw).fill(0);
+            sift_pg_base::guard::opt_slice_mut(bits, nw).fill(0);
         }
         let mut i = 0u32;
         while i + (STEP as u32) <= n {
@@ -319,6 +319,25 @@ pub(crate) unsafe fn anc_match_vec<T: Copy, const STEP: usize>(
                 *bits.add((idx >> 6) as usize) |= 1u64 << (idx & 63);
             }
         }
+    }
+}
+#[inline(always)]
+pub(crate) unsafe fn call_bits_to_flags(
+    bits: *const u64,
+    n: u32,
+    flags: *mut u8,
+    f: impl FnOnce(&[u64], usize, &mut [u8]),
+) {
+    if n == 0 {
+        return;
+    }
+    let nw = (n as usize).div_ceil(64);
+    unsafe {
+        f(
+            opt_slice(bits, nw),
+            n as usize,
+            opt_slice_mut(flags, nw * 64),
+        );
     }
 }
 #[inline(always)]
@@ -334,11 +353,11 @@ pub(crate) unsafe fn call_zone_range(
     unsafe {
         if n > 0 {
             f(
-                slice::from_raw_parts(mn, n as usize),
-                slice::from_raw_parts(mx, n as usize),
+                sift_pg_base::guard::opt_slice(mn, n as usize),
+                sift_pg_base::guard::opt_slice(mx, n as usize),
                 lo,
                 hi,
-                slice::from_raw_parts_mut(keep, (n as usize).div_ceil(64)),
+                sift_pg_base::guard::opt_slice_mut(keep, (n as usize).div_ceil(64)),
             );
         }
         zero_pad_bits(keep, n);
@@ -391,7 +410,7 @@ pub(crate) unsafe extern "C" fn colk_bits_count_sc(a: *const u64, nwords: u32) -
     if nwords == 0 {
         return 0;
     }
-    bits_count_scalar(unsafe { slice::from_raw_parts(a, nwords as usize) })
+    bits_count_scalar(unsafe { sift_pg_base::guard::opt_slice(a, nwords as usize) })
 }
 pub(crate) unsafe extern "C" fn colk_bits_and_count_sc(
     a: *const u64,
@@ -403,8 +422,8 @@ pub(crate) unsafe extern "C" fn colk_bits_and_count_sc(
     }
     unsafe {
         bits_and_count_scalar(
-            slice::from_raw_parts(a, nwords as usize),
-            slice::from_raw_parts(b, nwords as usize),
+            sift_pg_base::guard::opt_slice(a, nwords as usize),
+            sift_pg_base::guard::opt_slice(b, nwords as usize),
         )
     }
 }
@@ -419,9 +438,9 @@ pub(crate) unsafe extern "C" fn colk_bits_to_idx_sc(
     }
     unsafe {
         bits_to_idx_scalar(
-            slice::from_raw_parts(bits, nwords as usize),
+            sift_pg_base::guard::opt_slice(bits, nwords as usize),
             base,
-            slice::from_raw_parts_mut(idx, (nwords as usize) * 64),
+            sift_pg_base::guard::opt_slice_mut(idx, (nwords as usize) * 64),
         ) as u32
     }
 }
@@ -538,9 +557,9 @@ pub(crate) unsafe extern "C" fn colk_bits_to_flags_sc(bits: *const u64, n: u32, 
     }
     unsafe {
         bits_to_flags_scalar(
-            slice::from_raw_parts(bits, (n as usize).div_ceil(64)),
+            sift_pg_base::guard::opt_slice(bits, (n as usize).div_ceil(64)),
             n as usize,
-            slice::from_raw_parts_mut(flags, n as usize),
+            sift_pg_base::guard::opt_slice_mut(flags, n as usize),
         );
     }
 }

@@ -1,5 +1,4 @@
 use crate::abi::consts::{SIFT_SHRED_OVERFLOW, SIFT_SHRED_VALUE};
-use core::slice;
 /// C-ABI mirror of `SiftShredKernels` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -25,12 +24,12 @@ unsafe extern "C" fn state_counts_sc(state: *const u8, n: u32, counts: *mut u32)
     unsafe {
         let mut c = [0u32; 4];
         if n > 0 {
-            let s = slice::from_raw_parts(state, n as usize);
+            let s = sift_pg_base::guard::opt_slice(state, n as usize);
             for &b in s {
                 c[usize::from(b & 3)] += 1;
             }
         }
-        slice::from_raw_parts_mut(counts, 4).copy_from_slice(&c);
+        sift_pg_base::guard::opt_slice_mut(counts, 4).copy_from_slice(&c);
     }
 }
 pub unsafe extern "C" fn state_bits_sc(state: *const u8, n: u32, nulls: *mut u64, ovf: *mut u64) {
@@ -39,11 +38,11 @@ pub unsafe extern "C" fn state_bits_sc(state: *const u8, n: u32, nulls: *mut u64
         return;
     }
     unsafe {
-        let ns = slice::from_raw_parts_mut(nulls, nw);
-        let os = slice::from_raw_parts_mut(ovf, nw);
+        let ns = sift_pg_base::guard::opt_slice_mut(nulls, nw);
+        let os = sift_pg_base::guard::opt_slice_mut(ovf, nw);
         ns.fill(0);
         os.fill(0);
-        let st = slice::from_raw_parts(state, n as usize);
+        let st = sift_pg_base::guard::opt_slice(state, n as usize);
         for (i, &b) in st.iter().enumerate() {
             ns[i >> 6] |= u64::from(b != SIFT_SHRED_VALUE) << (i & 63);
             os[i >> 6] |= u64::from(b == SIFT_SHRED_OVERFLOW) << (i & 63);
@@ -62,8 +61,8 @@ pub unsafe fn minmax_sc<T: Copy + PartialOrd>(
     unsafe {
         let (mut found, mut lo, mut hi) = (false, init, init);
         if n > 0 {
-            let st = slice::from_raw_parts(state, n as usize);
-            let vs = slice::from_raw_parts(val, n as usize);
+            let st = sift_pg_base::guard::opt_slice(state, n as usize);
+            let vs = sift_pg_base::guard::opt_slice(val, n as usize);
             for i in 0..(n as usize) {
                 if st[i] != SIFT_SHRED_VALUE {
                     continue;
@@ -107,7 +106,7 @@ unsafe extern "C" fn minmax_f64_sc(
 mod x86 {
     use super::{SIFT_SHRED_OVERFLOW, SIFT_SHRED_VALUE, SiftShredKernels};
     use core::arch::x86_64::*;
-    use core::{ptr, slice};
+    use core::ptr;
     #[inline(always)]
     const fn lowbits(rem: u32) -> u64 {
         if rem >= 64 {
@@ -142,7 +141,7 @@ mod x86 {
                 c3 += u32::from(b == 3);
                 i += 1;
             }
-            slice::from_raw_parts_mut(counts, 4).copy_from_slice(&[c0, c1, c2, c3]);
+            sift_pg_base::guard::opt_slice_mut(counts, 4).copy_from_slice(&[c0, c1, c2, c3]);
         }
     }
     #[inline(never)]

@@ -26,7 +26,6 @@ use crate::shm::maint::types::{
     sift_maint_host_watch_attempt, sift_maint_pick, skip_is_transient, slot_is_building_fast,
 };
 use core::ffi::c_void;
-use core::slice;
 use core::sync::atomic::{Ordering, fence};
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS};
 pub(crate) unsafe fn sift_maint_worker_for(m: *const sift_abi::HostMaintTable, db: u32) -> i32 {
@@ -43,7 +42,7 @@ pub(crate) unsafe fn sift_maint_worker_for(m: *const sift_abi::HostMaintTable, d
 }
 pub(crate) fn pool_counts(v: &CMaintFullView) -> (i32, i32) {
     unsafe {
-        let workers = slice::from_raw_parts(v.worker, MAX_WORKERS);
+        let workers = sift_pg_base::guard::opt_slice(v.worker, MAX_WORKERS);
         let (mut fast, mut heavy) = (0, 0);
         for ws in workers {
             if ws.state == 0 {

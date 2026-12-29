@@ -8,7 +8,6 @@ use crate::bm25::simd::{
 };
 use core::arch::x86_64::*;
 use core::ffi::c_int;
-use core::slice;
 #[inline(always)]
 unsafe fn and_wide_inline_avx2(d: *mut u8, a: *const u8, b: *const u8, w: u32) -> bool {
     unsafe {
@@ -175,7 +174,7 @@ unsafe extern "C" fn bm25_tids_below_avx2(t: *const u64, n: u32, lim: u64) -> u3
     if n == 0 || t.is_null() {
         return 0;
     }
-    unsafe { sift_simd::bm25::tids_below_avx2(slice::from_raw_parts(t, n as usize), lim) }
+    unsafe { sift_simd::bm25::tids_below_avx2(sift_pg_base::guard::opt_slice(t, n as usize), lim) }
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]

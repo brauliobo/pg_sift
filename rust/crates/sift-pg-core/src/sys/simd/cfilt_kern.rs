@@ -1,4 +1,4 @@
-use core::{ptr, slice};
+use core::ptr;
 #[inline(always)]
 unsafe fn vblock_row_store(out: *mut u64, r: u32, rmask: u32) {
     unsafe {
@@ -51,7 +51,7 @@ unsafe fn vblock_scan_sc(
                     (x >> sh) & mask
                 };
                 let hit = if !vals.is_null() {
-                    slice::from_raw_parts(vals, nset as usize).contains(&v)
+                    sift_pg_base::guard::opt_slice(vals, nset as usize).contains(&v)
                 } else {
                     u64::from(v) <= lim && {
                         let bw = *bm.add((v >> 6) as usize);

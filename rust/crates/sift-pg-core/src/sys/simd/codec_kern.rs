@@ -1,5 +1,4 @@
 use core::ffi::c_void;
-use core::slice;
 use sift_pg_base::guard::opt_slice;
 use sift_simd::bits::{bytes_to_bits_scalar, count_nonzero_u8_scalar};
 use sift_simd::codec::{
@@ -104,14 +103,14 @@ pub(crate) unsafe fn call_unpack32(
         let src_s = if slen == 0 {
             &[]
         } else {
-            slice::from_raw_parts(src, slen)
+            sift_pg_base::guard::opt_slice(src, slen)
         };
         f(
             src_s,
             w,
             rows,
             base,
-            slice::from_raw_parts_mut(dst, (rows as usize) * 32),
+            sift_pg_base::guard::opt_slice_mut(dst, (rows as usize) * 32),
         );
     }
 }
@@ -128,10 +127,10 @@ pub(crate) unsafe fn call_pack32(
     }
     unsafe {
         f(
-            slice::from_raw_parts(src, (rows as usize) * 32),
+            sift_pg_base::guard::opt_slice(src, (rows as usize) * 32),
             w,
             rows,
-            slice::from_raw_parts_mut(dst, packed_u32_len(rows, w)),
+            sift_pg_base::guard::opt_slice_mut(dst, packed_u32_len(rows, w)),
         );
     }
 }
@@ -150,7 +149,7 @@ pub(crate) unsafe fn call_stats_delta(
         let s = if n == 0 {
             &[]
         } else {
-            slice::from_raw_parts(v, n as usize)
+            sift_pg_base::guard::opt_slice(v, n as usize)
         };
         let st = f(s);
         *mn = st.min;
@@ -170,8 +169,8 @@ pub(crate) unsafe fn call_range_u<T>(
     unsafe {
         if n > 0 {
             f(
-                slice::from_raw_parts(a.cast::<T>(), n as usize),
-                slice::from_raw_parts_mut(bits, (n as usize).div_ceil(64)),
+                sift_pg_base::guard::opt_slice(a.cast::<T>(), n as usize),
+                sift_pg_base::guard::opt_slice_mut(bits, (n as usize).div_ceil(64)),
             );
         }
         zero_pad_bits(bits, n);
@@ -199,7 +198,7 @@ pub(crate) unsafe fn unpack_range32_rows(
             } else {
                 0
             };
-            slice::from_raw_parts_mut(out, rows as usize).fill(fill);
+            sift_pg_base::guard::opt_slice_mut(out, rows as usize).fill(fill);
             return;
         }
         let mut row = 0u32;
@@ -246,9 +245,9 @@ pub(crate) unsafe fn call_for_i64_u<T>(
     }
     unsafe {
         f(
-            slice::from_raw_parts(a.cast::<T>(), n as usize),
+            sift_pg_base::guard::opt_slice(a.cast::<T>(), n as usize),
             base,
-            slice::from_raw_parts_mut(dst, n as usize),
+            sift_pg_base::guard::opt_slice_mut(dst, n as usize),
         );
     }
 }
@@ -274,7 +273,7 @@ pub(crate) unsafe fn call_alprd_f8(
         let mut d = [0u16; 8];
         let nd_clamped = usize::from(nd).min(8);
         if !dict.is_null() {
-            d[..nd_clamped].copy_from_slice(slice::from_raw_parts(dict, nd_clamped));
+            d[..nd_clamped].copy_from_slice(sift_pg_base::guard::opt_slice(dict, nd_clamped));
         }
         let cs = codes;
         let rs = rights;
@@ -319,9 +318,9 @@ pub unsafe extern "C" fn cc_sub_base_u32_sc(v: *const i64, n: u32, base: i64, ds
     }
     unsafe {
         sub_base_u32_scalar(
-            slice::from_raw_parts(v, n as usize),
+            sift_pg_base::guard::opt_slice(v, n as usize),
             base,
-            slice::from_raw_parts_mut(dst, n as usize),
+            sift_pg_base::guard::opt_slice_mut(dst, n as usize),
         );
     }
 }
@@ -331,9 +330,9 @@ pub unsafe extern "C" fn cc_delta_u32_sc(v: *const i64, n: u32, dmin: i64, dst: 
     }
     unsafe {
         delta_u32_scalar(
-            slice::from_raw_parts(v, n as usize),
+            sift_pg_base::guard::opt_slice(v, n as usize),
             dmin,
-            slice::from_raw_parts_mut(dst, n as usize),
+            sift_pg_base::guard::opt_slice_mut(dst, n as usize),
         );
     }
 }
@@ -349,7 +348,7 @@ pub unsafe extern "C" fn cc_unpack_range32_sc(
         let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
         let nw = (rows as usize).div_ceil(2);
         if nw > 0 {
-            slice::from_raw_parts_mut(bits, nw).fill(0);
+            sift_pg_base::guard::opt_slice_mut(bits, nw).fill(0);
         }
         let mut row = 0u32;
         while row < rows {
@@ -390,8 +389,8 @@ pub unsafe extern "C" fn cc_prefix32_sc(
     }
     unsafe {
         prefix32_scalar(
-            slice::from_raw_parts(a, n as usize),
-            slice::from_raw_parts_mut(dst, n as usize),
+            sift_pg_base::guard::opt_slice(a, n as usize),
+            sift_pg_base::guard::opt_slice_mut(dst, n as usize),
             first,
             add,
         );
@@ -409,8 +408,8 @@ pub unsafe extern "C" fn cc_prefix64_sc(
     }
     unsafe {
         prefix64_scalar(
-            slice::from_raw_parts(a, n as usize),
-            slice::from_raw_parts_mut(dst, n as usize),
+            sift_pg_base::guard::opt_slice(a, n as usize),
+            sift_pg_base::guard::opt_slice_mut(dst, n as usize),
             first,
             add,
         );
@@ -420,7 +419,7 @@ pub unsafe extern "C" fn cc_max32_sc(a: *const u32, n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
-    max32_scalar(unsafe { slice::from_raw_parts(a, n as usize) })
+    max32_scalar(unsafe { sift_pg_base::guard::opt_slice(a, n as usize) })
 }
 pub unsafe extern "C" fn cc_alp_keys_f8_sc(
     dst: *mut i64,
@@ -616,7 +615,7 @@ pub unsafe extern "C" fn cc_f8_from_keys_sc(a: *mut i64, n: u32) {
     if n == 0 {
         return;
     }
-    alp_f8_from_keys_scalar(unsafe { slice::from_raw_parts_mut(a, n as usize) });
+    alp_f8_from_keys_scalar(unsafe { sift_pg_base::guard::opt_slice_mut(a, n as usize) });
 }
 pub unsafe extern "C" fn cc_bss_decode_f8_sc(
     planes: *const u8,
@@ -630,7 +629,7 @@ pub unsafe extern "C" fn cc_bss_decode_f8_sc(
     }
     unsafe {
         bss_decode_f8_scalar(
-            slice::from_raw_parts(planes, 8 * (nvals as usize)),
+            sift_pg_base::guard::opt_slice(planes, 8 * (nvals as usize)),
             nvals as usize,
             k0 as usize,
             sift_pg_base::guard::opt_slice_mut(out, n as usize),
@@ -643,8 +642,8 @@ pub unsafe extern "C" fn cc_bss_encode_f8_sc(vals: *const f64, n: u32, planes: *
     }
     unsafe {
         bss_encode_f8_scalar(
-            slice::from_raw_parts(vals, n as usize),
-            slice::from_raw_parts_mut(planes, 8 * (n as usize)),
+            sift_pg_base::guard::opt_slice(vals, n as usize),
+            sift_pg_base::guard::opt_slice_mut(planes, 8 * (n as usize)),
         );
     }
 }
@@ -654,9 +653,9 @@ pub unsafe extern "C" fn cc_bytes_to_bits_sc(flags: *const u8, n: u32, invert: b
     }
     unsafe {
         bytes_to_bits_scalar(
-            slice::from_raw_parts(flags, n as usize),
+            sift_pg_base::guard::opt_slice(flags, n as usize),
             invert,
-            slice::from_raw_parts_mut(out, (n as usize).div_ceil(8)),
+            sift_pg_base::guard::opt_slice_mut(out, (n as usize).div_ceil(8)),
         );
     }
 }
@@ -664,7 +663,7 @@ pub unsafe extern "C" fn cc_count_nonzero_u8_sc(a: *const u8, n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
-    count_nonzero_u8_scalar(unsafe { slice::from_raw_parts(a, n as usize) })
+    count_nonzero_u8_scalar(unsafe { sift_pg_base::guard::opt_slice(a, n as usize) })
 }
 pub unsafe extern "C" fn cc_alprd_decode_f8_sc(
     codes: *const u8,

@@ -394,7 +394,7 @@ pub(crate) unsafe fn sift_rs_status_run(
     unsafe {
         let (cands_ptr, ncands) = sift_sql_host_status_collect_candidates(has_relid, relid, err)?;
         let mut cands: Vec<CStatusCandidate> = if ncands > 0 && !cands_ptr.is_null() {
-            let s = core::slice::from_raw_parts(cands_ptr, ncands).to_vec();
+            let s = sift_pg_base::guard::opt_slice(cands_ptr, ncands).to_vec();
             sift_sql_host_free_c_buf((cands_ptr as *mut u8).cast());
             s
         } else {
@@ -409,7 +409,7 @@ pub(crate) unsafe fn sift_rs_status_run(
                 if active_builds.is_none() {
                     let (oids_ptr, noids) = sift_sql_host_status_active_indexes(err)?;
                     let vec = if noids > 0 && !oids_ptr.is_null() {
-                        let v = core::slice::from_raw_parts(oids_ptr, noids).to_vec();
+                        let v = sift_pg_base::guard::opt_slice(oids_ptr, noids).to_vec();
                         sift_sql_host_free_c_buf((oids_ptr as *mut u8).cast());
                         v
                     } else {

@@ -391,7 +391,11 @@ pub(crate) unsafe fn wt_finish_layout(
 ) -> SiftStatus {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
-        *wt.meta.as_mut_ptr().add(52).cast::<u32>() = wt.next;
+        wt.meta
+            .as_mut_ptr()
+            .add(52)
+            .cast::<u32>()
+            .write_unaligned(wt.next);
         let mut meta_pg = common::AlignedPage::zero();
         let mut dir_pg = common::AlignedPage::zero();
         wt_fill_layout_pages(wt, meta_pg.0.as_mut_ptr(), dir_pg.0.as_mut_ptr());
@@ -445,10 +449,18 @@ pub(crate) unsafe fn wt_finish_bulk(
                     )
                     .into_result()?;
                 }
-                *wt.meta.as_mut_ptr().add(48).cast::<u32>() = first_fl;
+                wt.meta
+                    .as_mut_ptr()
+                    .add(48)
+                    .cast::<u32>()
+                    .write_unaligned(first_fl);
                 wt.nspare = 0;
             }
-            *wt.meta.as_mut_ptr().add(52).cast::<u32>() = wt.next;
+            wt.meta
+                .as_mut_ptr()
+                .add(52)
+                .cast::<u32>()
+                .write_unaligned(wt.next);
             let mp: *mut u8 = ret_val(|r| pg::sift_crt_pg_bulk_buffer(wt.bulk.cast(), r, err))?;
             let dp: *mut u8 = ret_val(|r| pg::sift_crt_pg_bulk_buffer(wt.bulk.cast(), r, err))?;
             wt_fill_layout_pages(wt, mp, dp);

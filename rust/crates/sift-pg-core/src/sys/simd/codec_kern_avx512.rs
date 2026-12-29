@@ -11,7 +11,6 @@ use super::codec_kern_avx2::{
 };
 use core::arch::x86_64::*;
 use core::ffi::c_void;
-use core::slice;
 use sift_simd::bits::{bytes_to_bits_avx512, count_nonzero_u8_avx512};
 use sift_simd::codec::{
     alp_f8_from_keys_avx512, for_i64_u8_avx512, for_i64_u16_avx512, for_i64_u32_avx512,
@@ -80,7 +79,7 @@ unsafe extern "C" fn cc_max32_avx512(a: *const u32, n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
-    unsafe { max32_avx512(slice::from_raw_parts(a, n as usize)) }
+    unsafe { max32_avx512(sift_pg_base::guard::opt_slice(a, n as usize)) }
 }
 #[inline(always)]
 unsafe fn alp_put_avx512(dst: *mut i64, d: __m512d, keys: bool) {
@@ -365,7 +364,7 @@ pub(crate) unsafe extern "C" fn cc_f8_from_keys_avx512(a: *mut i64, n: u32) {
     if n == 0 {
         return;
     }
-    unsafe { alp_f8_from_keys_avx512(slice::from_raw_parts_mut(a, n as usize)) };
+    unsafe { alp_f8_from_keys_avx512(sift_pg_base::guard::opt_slice_mut(a, n as usize)) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
@@ -375,9 +374,9 @@ unsafe extern "C" fn cc_bytes_to_bits_avx512(flags: *const u8, n: u32, invert: b
     }
     unsafe {
         bytes_to_bits_avx512(
-            slice::from_raw_parts(flags, n as usize),
+            sift_pg_base::guard::opt_slice(flags, n as usize),
             invert,
-            slice::from_raw_parts_mut(out, (n as usize).div_ceil(8)),
+            sift_pg_base::guard::opt_slice_mut(out, (n as usize).div_ceil(8)),
         );
     }
 }
@@ -387,7 +386,7 @@ unsafe extern "C" fn cc_count_nonzero_u8_avx512(a: *const u8, n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
-    unsafe { count_nonzero_u8_avx512(slice::from_raw_parts(a, n as usize)) }
+    unsafe { count_nonzero_u8_avx512(sift_pg_base::guard::opt_slice(a, n as usize)) }
 }
 pub(crate) const CODEC_TABLE_AVX512: SiftCcKernels = SiftCcKernels {
     unpack32: cc_unpack32_avx512,

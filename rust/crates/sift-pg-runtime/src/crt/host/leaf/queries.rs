@@ -478,7 +478,7 @@ pub(crate) unsafe fn shm_dhash_sh_v(p0: *const u8, p1: *const u8, i0: i64) -> u6
 }
 pub(crate) unsafe fn shm_dhash_ctrl_init(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
     unsafe {
-        let packed = *p1.cast::<u64>();
+        let packed = p1.cast::<u64>().read_unaligned();
         init_dhash_ctrl(
             p0.cast_mut(),
             i0 as c_int,
@@ -549,7 +549,7 @@ pub(crate) unsafe fn shm_comb_qinit(p0: *const u8, i0: i64) -> u64 {
         let mut o = [ptr::null_mut::<c_void>(); 6];
         pg::sift_crt_pg_queue_fields(p0.cast(), o.as_mut_ptr().cast());
         LWLockInitialize(o[0].cast(), i0 as c_int);
-        *o[1].cast::<u32>() = u32::MAX;
+        o[1].cast::<u32>().write_unaligned(u32::MAX);
         0
     }
 }
@@ -691,7 +691,7 @@ pub(crate) fn shm_lease_reg() -> *mut u8 {
     })
 }
 pub(crate) unsafe fn shm_lease_nslots(p0: *const u8) -> u64 {
-    unsafe { u64::from(*p0.cast::<u8>().add(4).cast::<u32>()) }
+    unsafe { u64::from(p0.cast::<u8>().add(4).cast::<u32>().read_unaligned()) }
 }
 pub(crate) unsafe fn shm_lease_slot_at(p0: *const u8, i0: i64) -> *mut u8 {
     unsafe {

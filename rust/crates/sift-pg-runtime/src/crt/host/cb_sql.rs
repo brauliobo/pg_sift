@@ -543,7 +543,7 @@ pub(crate) unsafe extern "C" fn sr_stream_cb(
         }
         sr.pf_page = page + 1;
         if !per_buffer_data.is_null() {
-            *per_buffer_data.cast::<u32>() = page;
+            per_buffer_data.cast::<u32>().write_unaligned(page);
         }
         io_stream::sift_crt_sr_page_block(sr.cast_const_sr(), page, &raw mut sr.pf_cur)
     }

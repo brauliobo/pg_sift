@@ -75,7 +75,7 @@ pub(crate) unsafe fn sift_rs_r3_prog_format_reason(
     }
     let text = if s.is_empty() { "none" } else { &s };
     if !out.is_null() && cap > 0 {
-        let slice = unsafe { core::slice::from_raw_parts_mut(out, cap) };
+        let slice = unsafe { sift_pg_base::guard::opt_slice_mut(out, cap) };
         copy_cstr(slice, text);
     }
     u64::from(mask.count_ones())

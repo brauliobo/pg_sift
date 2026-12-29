@@ -4,7 +4,6 @@ use super::agg_kern::{
     sift_i128_of, sv_eq, sv_hash, upd_minmax_f64,
 };
 use core::mem::MaybeUninit;
-use core::slice;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_simd::agg::{
     cmp_f64_scalar, cmp_i32_scalar, cmp_i64_scalar, f8_cmp, in_set_i64_scalar, minmax_f64_scalar,
@@ -32,8 +31,8 @@ pub(crate) unsafe extern "C" fn ak_mask_to_sel16_sc(
     }
     unsafe {
         mask_to_sel16_scalar(
-            slice::from_raw_parts_mut(sel, n as usize),
-            slice::from_raw_parts(mask, ak_nw(n)),
+            sift_pg_base::guard::opt_slice_mut(sel, n as usize),
+            sift_pg_base::guard::opt_slice(mask, ak_nw(n)),
             n,
         )
     }
@@ -60,8 +59,8 @@ pub(crate) unsafe extern "C" fn ak_cmp_i32_sc(
     }
     unsafe {
         cmp_i32_scalar(
-            slice::from_raw_parts_mut(out, ak_nw(n)),
-            slice::from_raw_parts(v, n as usize),
+            sift_pg_base::guard::opt_slice_mut(out, ak_nw(n)),
+            sift_pg_base::guard::opt_slice(v, n as usize),
             cmp_op_of(op),
             c,
         );
@@ -79,8 +78,8 @@ pub(crate) unsafe extern "C" fn ak_cmp_i64_sc(
     }
     unsafe {
         cmp_i64_scalar(
-            slice::from_raw_parts_mut(out, ak_nw(n)),
-            slice::from_raw_parts(v, n as usize),
+            sift_pg_base::guard::opt_slice_mut(out, ak_nw(n)),
+            sift_pg_base::guard::opt_slice(v, n as usize),
             cmp_op_of(op),
             c,
         );
@@ -98,8 +97,8 @@ pub(crate) unsafe extern "C" fn ak_cmp_f64_sc(
     }
     unsafe {
         cmp_f64_scalar(
-            slice::from_raw_parts_mut(out, ak_nw(n)),
-            slice::from_raw_parts(v, n as usize),
+            sift_pg_base::guard::opt_slice_mut(out, ak_nw(n)),
+            sift_pg_base::guard::opt_slice(v, n as usize),
             cmp_op_of(op),
             c,
         );

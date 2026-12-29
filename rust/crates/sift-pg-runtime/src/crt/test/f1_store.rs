@@ -432,7 +432,7 @@ pub(crate) fn read_segment_rs(
                     ));
                 }
                 fill_pattern(seg.seed, k, &mut want[..len]);
-                if unsafe { core::slice::from_raw_parts(got, len) } != &want[..len] {
+                if unsafe { sift_pg_base::guard::opt_slice(got, len) } != &want[..len] {
                     return Err(mismatch_err(index, seg, pos, err));
                 }
                 pos += len as u64;
@@ -466,7 +466,7 @@ pub(crate) fn read_segment_rs(
                 let len = next_piece(&mut rng, 0, seg.size - off) as usize;
                 fill_pattern(seg.seed, off, &mut want[..len]);
                 let got = sr_get(off, len, scr.as_mut_ptr(), err)?;
-                if unsafe { core::slice::from_raw_parts(got, len) } != &want[..len] {
+                if unsafe { sift_pg_base::guard::opt_slice(got, len) } != &want[..len] {
                     return Err(mismatch_err(index, seg, off, err));
                 }
                 total += len as u64;
@@ -506,7 +506,7 @@ pub(crate) fn read_segment_rs(
                 let len = ap.len[i] as usize;
                 fill_pattern(seg.seed, ap.off[i], &mut want[..len]);
                 let got = sr_get(ap.off[i], len, scr.as_mut_ptr(), err)?;
-                if unsafe { core::slice::from_raw_parts(got, len) } != &want[..len] {
+                if unsafe { sift_pg_base::guard::opt_slice(got, len) } != &want[..len] {
                     return Err(mismatch_err(index, seg, ap.off[i], err));
                 }
                 total += len as u64;

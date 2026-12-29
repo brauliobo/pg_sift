@@ -1,7 +1,7 @@
 use crate::c::{sift_host_alloc, sift_host_free};
 use crate::kll_wire::sift_kll_decode;
 use core::ffi::c_char;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_sketches::kll::{KLL_MAX_LEVELS, KLL_MIN_LEVEL_CAP, Kll, dirty_ok};
 /// C-ABI mirror of `SiftKll` in `src/col/kll.h`.
@@ -125,7 +125,7 @@ fn kll_compact_level(s: &mut SiftKll, h: usize) {
         let par = ((s.parity_bits >> h) & 1) as usize;
         s.parity_bits ^= 1u64 << h;
         if h == 0 && !s.l0_sorted && sz > 1 {
-            let l0 = slice::from_raw_parts_mut(s.items.add(lo), sz);
+            let l0 = sift_pg_base::guard::opt_slice_mut(s.items.add(lo), sz);
             sift_host::sort::sort_unstable_by(&mut l0[..], &mut |a, b| f64::total_cmp(a, b));
         }
         if h + 1 == usize::from(s.nlevels) {

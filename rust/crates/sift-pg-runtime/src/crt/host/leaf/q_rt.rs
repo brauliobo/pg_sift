@@ -29,7 +29,7 @@ use crate::crt::host::{memory_transactions, pg};
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
-use core::{mem, ptr, slice};
+use core::{mem, ptr};
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::guard;
 static WORKER_SLOTS_FALLBACK: CWorkerSlotsLocal = CWorkerSlotsLocal {
@@ -264,8 +264,8 @@ pub(crate) unsafe fn part_lock_mode_held(p0: *const u8, p1: *const u8, i0: i64) 
 }
 pub(crate) unsafe fn prng_range(p0: *const u8, p1: *const u8) -> u64 {
     unsafe {
-        let lo = *p0.cast::<u64>();
-        let hi = *p1.cast::<u64>();
+        let lo = p0.cast::<u64>().read_unaligned();
+        let hi = p1.cast::<u64>().read_unaligned();
         pg_prng_uint64_range((&raw mut pg_global_prng_state).cast(), lo, hi)
     }
 }
@@ -559,8 +559,8 @@ pub(crate) unsafe fn par_bar_init(p0: *const u8) -> u64 {
         BarrierInit(p0.cast_mut().cast(), 0);
         let mut ptrs = [ptr::null_mut::<u8>(); 2];
         pg::sift_crt_pg_barrier(p0.cast(), ptrs.as_mut_ptr().cast());
-        *ptrs[0].cast::<u32>() = 0;
-        *ptrs[1].cast::<u32>() = 0;
+        ptrs[0].cast::<u32>().write_unaligned(0);
+        ptrs[1].cast::<u32>().write_unaligned(0);
         let cv = ptrs[1].cast::<u8>().add(4).cast::<u8>();
         ConditionVariableInit(cv.cast());
         0
@@ -627,7 +627,7 @@ pub(crate) unsafe fn rel_is_plain_slow(p0: *const u8, i0: i64) -> u64 {
                 && la_ret > 0
                 && !la_p0.is_null()
             {
-                let oids = slice::from_raw_parts(la_p0.cast::<u32>(), la_ret as usize);
+                let oids = sift_pg_base::guard::opt_slice(la_p0.cast::<u32>(), la_ret as usize);
                 for &id in oids {
                     let am = queries::relid_relam(id);
                     if am == cat.am

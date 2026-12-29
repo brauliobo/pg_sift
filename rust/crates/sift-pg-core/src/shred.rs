@@ -2,7 +2,7 @@
 use crate::shred_simd::{sift_like_find_avx2, sift_like_fold_ascii_avx2, sift_like_has_high_avx2};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use crate::shred_simd::{sift_like_find_neon, sift_like_fold_ascii_neon, sift_like_has_high_neon};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SIFT_CPU_AVX2, SIFT_CPU_NEON, SIFT_SIMD_AVX2, SIFT_SIMD_NEON};
 use sift_shred::like::{LikeNeedle, LikeShape, has_high_byte, parse_like_shape};
 /// C-ABI mirror of `SiftLikeVerdict` in `src/col/like/simd.h`.
@@ -115,7 +115,7 @@ pub unsafe extern "C" fn sift_like_needle_borrow(
         let slice = if len == 0 || folded.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(folded, len as usize)
+            sift_pg_base::guard::opt_slice(folded, len as usize)
         };
         let has_ik = fold && slice.iter().any(|&b| b == b'i' || b == b'k');
         let first = slice.first().copied().unwrap_or(0);
@@ -155,8 +155,8 @@ pub unsafe fn sift_like_verify(nd: *const SiftLikeNeedle, at: *const u8) -> bool
             return true;
         }
         let (a, b) = (
-            slice::from_raw_parts(at.add(1), m - 2),
-            slice::from_raw_parts(n.bytes.add(1), m - 2),
+            sift_pg_base::guard::opt_slice(at.add(1), m - 2),
+            sift_pg_base::guard::opt_slice(n.bytes.add(1), m - 2),
         );
         if !n.fold {
             return a == b;
@@ -178,8 +178,8 @@ pub unsafe fn sift_like_find_twoway(nd: *const SiftLikeNeedle, hay: *const u8, h
             return -1;
         }
         let (x, h) = (
-            slice::from_raw_parts(n.bytes, m),
-            slice::from_raw_parts(hay, hlen),
+            sift_pg_base::guard::opt_slice(n.bytes, m),
+            sift_pg_base::guard::opt_slice(hay, hlen),
         );
         let needle = LikeNeedle::from_folded(x.to_vec(), n.fold);
         needle.find_twoway(h).map_or(-1, |pos| pos as i64)
@@ -224,7 +224,7 @@ pub(crate) unsafe extern "C" fn like_has_high_scalar(p: *const u8, len: usize) -
     if len == 0 || p.is_null() {
         return false;
     }
-    has_high_byte(unsafe { slice::from_raw_parts(p, len) })
+    has_high_byte(unsafe { sift_pg_base::guard::opt_slice(p, len) })
 }
 pub(crate) unsafe extern "C" fn like_fold_ascii_scalar(
     src: *const u8,
@@ -350,7 +350,7 @@ unsafe fn eq_raw_bytes(a: *const u8, b: *const u8, m: usize) -> bool {
     if a.is_null() || b.is_null() {
         return false;
     }
-    unsafe { slice::from_raw_parts(a, m) == slice::from_raw_parts(b, m) }
+    unsafe { sift_pg_base::guard::opt_slice(a, m) == sift_pg_base::guard::opt_slice(b, m) }
 }
 pub unsafe fn sift_like_shape_holds(
     shape: SiftLikeShape,
@@ -386,10 +386,10 @@ pub unsafe extern "C" fn sift_like_dict(
         }
         let count = n as usize;
         let nw = count.div_ceil(64);
-        let matches = slice::from_raw_parts_mut(match_bits, nw);
+        let matches = sift_pg_base::guard::opt_slice_mut(match_bits, nw);
         matches.fill(0);
         if !maybe_bits.is_null() {
-            slice::from_raw_parts_mut(maybe_bits, nw).fill(0);
+            sift_pg_base::guard::opt_slice_mut(maybe_bits, nw).fill(0);
         }
         if count == 0 {
             return 0;
@@ -405,14 +405,14 @@ pub unsafe extern "C" fn sift_like_dict(
         if off.is_null() || bytes.is_null() {
             return 0;
         }
-        let offs = slice::from_raw_parts(off, count + 1);
+        let offs = sift_pg_base::guard::opt_slice(off, count + 1);
         let total = offs[count] as usize;
         let find_fn = like_active_ops().find;
         let mut tw_cached: Option<LikeNeedle> = None;
         let (mut boundary_hits, mut found, mut e, mut start) = (0u32, 0u32, 0usize, 0usize);
         while start + m <= total {
             let at = if let Some(ref tw) = tw_cached {
-                let hay = slice::from_raw_parts(bytes.add(start), total - start);
+                let hay = sift_pg_base::guard::opt_slice(bytes.add(start), total - start);
                 tw.find_twoway(hay).map_or(-1, |p| p as i64)
             } else {
                 find_fn(nd, bytes.add(start), total - start)
@@ -433,7 +433,7 @@ pub unsafe extern "C" fn sift_like_dict(
             } else if tw_cached.is_none() {
                 boundary_hits += 1;
                 if boundary_hits >= 2 && !needle.bytes.is_null() {
-                    let x = slice::from_raw_parts(needle.bytes, m);
+                    let x = sift_pg_base::guard::opt_slice(needle.bytes, m);
                     tw_cached = Some(LikeNeedle::from_folded(x.to_vec(), needle.fold));
                 }
             }
@@ -441,7 +441,7 @@ pub unsafe extern "C" fn sift_like_dict(
             start = offs[e] as usize;
         }
         if needle.has_ik && !maybe_bits.is_null() {
-            let maybe = slice::from_raw_parts_mut(maybe_bits, nw);
+            let maybe = sift_pg_base::guard::opt_slice_mut(maybe_bits, nw);
             for i in 0..count {
                 if ((matches[i >> 6] >> (i & 63)) & 1) == 0 {
                     let lo = offs[i] as usize;
@@ -467,7 +467,7 @@ pub unsafe extern "C" fn sift_like_parse(
         let pat_slice = if len == 0 || pat.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(pat, len as usize)
+            sift_pg_base::guard::opt_slice(pat, len as usize)
         };
         let (shape, best) = parse_like_shape(pat_slice, Some(b'\\'));
         if !lit.is_null() && !best.is_empty() {

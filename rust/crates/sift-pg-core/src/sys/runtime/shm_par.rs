@@ -1,6 +1,6 @@
 use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use core::{ptr, slice};
 use sift_abi::SIFT_SIMD_SCALAR;
 use sift_shm::morsel::atomic_raise_u64;
 const ARENA_ALIGN: usize = 64;
@@ -330,7 +330,7 @@ pub unsafe extern "C" fn sift_par_topk_merge(
     }
     let nw_usize = nw as usize;
     unsafe {
-        let heaps = slice::from_raw_parts(heap, nw_usize);
+        let heaps = sift_pg_base::guard::opt_slice(heap, nw_usize);
         let first = heaps[0];
         if first.is_null() {
             return false;

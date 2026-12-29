@@ -6,12 +6,12 @@ use super::codec_kern_avx2::{
     cc_range_u16_avx2, cc_range_u32_avx2, cc_range_u64_avx2,
 };
 use super::col_kern::{
-    SiftColKernels, anc_match_vec, anc_one, anc32_one, call_zone_notnull, call_zone_range,
-    colk_int_stats_sc, colk_tail, expand_parents_vec, str_contains_vec,
+    SiftColKernels, anc_match_vec, anc_one, anc32_one, call_bits_to_flags, call_zone_notnull,
+    call_zone_range, colk_int_stats_sc, colk_tail, expand_parents_vec, str_contains_vec,
 };
 use core::arch::x86_64::*;
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_simd::bits::{bits_and_count_avx2, bits_count_avx2, bits_to_flags_avx2, bits_to_idx_avx2};
 use sift_simd::codec::{zone_notnull_avx2, zone_range_avx2};
 #[inline(always)]
@@ -181,7 +181,7 @@ unsafe extern "C" fn colk_bits_count_avx2(a: *const u64, nwords: u32) -> u64 {
     if nwords == 0 {
         return 0;
     }
-    unsafe { bits_count_avx2(slice::from_raw_parts(a, nwords as usize)) }
+    unsafe { bits_count_avx2(sift_pg_base::guard::opt_slice(a, nwords as usize)) }
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
@@ -191,8 +191,8 @@ unsafe extern "C" fn colk_bits_and_count_avx2(a: *const u64, b: *const u64, nwor
     }
     unsafe {
         bits_and_count_avx2(
-            slice::from_raw_parts(a, nwords as usize),
-            slice::from_raw_parts(b, nwords as usize),
+            sift_pg_base::guard::opt_slice(a, nwords as usize),
+            sift_pg_base::guard::opt_slice(b, nwords as usize),
         )
     }
 }
@@ -209,9 +209,9 @@ unsafe extern "C" fn colk_bits_to_idx_avx2(
     }
     unsafe {
         bits_to_idx_avx2(
-            slice::from_raw_parts(bits, nwords as usize),
+            sift_pg_base::guard::opt_slice(bits, nwords as usize),
             base,
-            slice::from_raw_parts_mut(idx, (nwords as usize) * 64 + 16),
+            sift_pg_base::guard::opt_slice_mut(idx, (nwords as usize) * 64 + 16),
         ) as u32
     }
 }
@@ -473,16 +473,7 @@ unsafe extern "C" fn colk_gather_stats_avx2(
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn colk_bits_to_flags_avx2(bits: *const u64, n: u32, flags: *mut u8) {
-    if n == 0 {
-        return;
-    }
-    unsafe {
-        bits_to_flags_avx2(
-            slice::from_raw_parts(bits, (n as usize).div_ceil(64)),
-            n as usize,
-            slice::from_raw_parts_mut(flags, (n as usize).div_ceil(64) * 64),
-        );
-    }
+    unsafe { call_bits_to_flags(bits, n, flags, |b, n, fl| bits_to_flags_avx2(b, n, fl)) };
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
@@ -596,7 +587,7 @@ unsafe extern "C" fn colk_anc_match32_avx2(
         let vmax_s = _mm256_set1_epi32((bmax ^ 0x8000_0000) as i32);
         let nw = (n as usize).div_ceil(64);
         if nw > 0 {
-            slice::from_raw_parts_mut(bits, nw).fill(0);
+            sift_pg_base::guard::opt_slice_mut(bits, nw).fill(0);
         }
         let mut i = 0u32;
         while i + 8 <= n {

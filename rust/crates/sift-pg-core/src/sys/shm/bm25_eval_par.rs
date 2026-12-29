@@ -1,4 +1,3 @@
-use core::slice;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 const MORSEL_MAX: i64 = 16;
 const MORSELS_PER_PARTICIPANT: i64 = 4;
@@ -115,7 +114,7 @@ pub unsafe fn sift_rs_eval_leaf_prob(
         for &nt in counts {
             let ntu = nt.max(0) as usize;
             if ntu > 0 && !ldfs.is_null() {
-                let s = slice::from_raw_parts(ldfs.add(off), ntu);
+                let s = sift_pg_base::guard::opt_slice(ldfs.add(off), ntu);
                 for &ldf in s {
                     let df = f64::from(ldf);
                     none *= 1.0 - (df / d).min(1.0);

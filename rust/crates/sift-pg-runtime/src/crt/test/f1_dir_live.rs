@@ -84,7 +84,7 @@ pub(super) fn run_live_repair(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
         let nsb = fc_i32(fc.cast(), 1, err)? as u32;
         let (sb_raw, nsbs) = fc_array_raw(fc.cast(), 2, err)?;
         let sbs: Vec<u32> = (0..nsbs)
-            .map(|i| { *sb_raw.cast::<i32>().add(i) } as u32)
+            .map(|i| sb_raw.cast::<i32>().add(i).read_unaligned() as u32)
             .collect();
         srf_init(fc.cast(), err)?;
         maint_lock(idx.cast(), true, err)?;

@@ -485,7 +485,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         118 => run_test_seghdr(fc, err).map(Some),
         119 => run_test_churn(fc, err).map(Some),
         120 => Ok(Some(
-            unsafe { *sift_core_test_guc_var(120).cast::<i32>() } as u64
+            unsafe { sift_core_test_guc_var(120).cast::<i32>().read_unaligned() } as u64,
         )),
         121 => {
             unsafe { sift_wal_flush_inserted() };
