@@ -1,4 +1,6 @@
-use super::cells::{borrow_cell_span, span_unref, unpack_cells_into};
+use super::cells::{
+    UnpackPlannedSoaArgs, borrow_cell_span, span_unref, unpack_cells_into, unpack_planned_soa_into,
+};
 use super::{
     PREAGG_SPAN_BYTES, SIFT_SEC_BLOCK_SIZE, empty_preagg_gran, ensure_granule_dir_impl,
     sift_f2c_current_mem_ctx, sift_r3_chunk_ctx,
@@ -10,9 +12,8 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
 use crate::f2::storage::preagg::rollup::sift_preagg_rollup_fill;
-use crate::f2::storage::preagg::soa::sift_preagg_soa_try_skip;
 use crate::f2::storage::preagg::types::{
-    SiftPreaggCubeDesc, SiftPreaggGroupHdr, SiftPreaggReadSpec,
+    SiftPreaggCubeDesc, SiftPreaggGroupHdr, SiftPreaggReadSpec, read_spec_to_rust,
 };
 use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, CPreaggSpan, SIFT_PAG_WIRE_SOA, corrupt, gran_wire_range,
@@ -24,8 +25,129 @@ use crate::host::sift_preagg_read_stats;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_f2_preagg::soa::prune::{SoaSkipPlan, soa_plan_blocks};
 use sift_f2_preagg::wire::{DimKind, SIFT_PREAGG_MAX_DIMS};
 use sift_host::SiftError;
+
+const SELECTIVE_COALESCE_GAP: u64 = 8192;
+
+enum BlockBufLoc {
+    InHdr(usize, usize),
+    InCompact(usize, usize, usize),
+}
+
+struct ReadPlannedSoaArgs<'a> {
+    rel: *mut sift_abi::HostRel,
+    pp: &'a CPreaggPart,
+    cd: &'a SiftPreaggCubeDesc,
+    r: &'a mut super::super::v2_wire::CPreaggRead,
+    from: u64,
+    hdr_slice: &'a [u8],
+    plan: &'a SoaSkipPlan,
+    r_spec: &'a sift_f2_preagg::soa::prune::PreaggReadSpec,
+    c_spec: &'a SiftPreaggReadSpec,
+    borrow: bool,
+    out: &'a mut CPreaggGran,
+}
+
+unsafe fn read_planned_soa_blocks(
+    ReadPlannedSoaArgs {
+        rel,
+        pp,
+        cd,
+        r,
+        from,
+        hdr_slice,
+        plan,
+        r_spec,
+        c_spec,
+        borrow,
+        out,
+    }: ReadPlannedSoaArgs<'_>,
+) -> Result<(), SiftError> {
+    let payload_off = u64::from(plan.payload_off);
+    let have_len = hdr_slice.len() as u64;
+    let mut ranges: Vec<(u64, u64, usize)> = Vec::new();
+    let mut locs: Vec<BlockBufLoc> = Vec::with_capacity(plan.kept_blocks.len());
+    for kb in &plan.kept_blocks {
+        let g_start = payload_off + u64::from(kb.block_off);
+        let g_end = g_start + u64::from(kb.block_len);
+        if g_end <= have_len {
+            locs.push(BlockBufLoc::InHdr(g_start as usize, g_end as usize));
+            continue;
+        }
+        if let Some(last) = ranges.last_mut()
+            && g_start >= last.0
+            && g_start <= last.1.saturating_add(SELECTIVE_COALESCE_GAP)
+        {
+            if g_end > last.1 {
+                last.1 = g_end;
+            }
+            let r_idx = ranges.len() - 1;
+            let rel_off = (g_start - ranges[r_idx].0) as usize;
+            locs.push(BlockBufLoc::InCompact(r_idx, rel_off, kb.block_len as usize));
+        } else {
+            let r_idx = ranges.len();
+            ranges.push((g_start, g_end, 0));
+            locs.push(BlockBufLoc::InCompact(r_idx, 0, kb.block_len as usize));
+        }
+    }
+    let mut total_buf = 0usize;
+    for r_ent in &mut ranges {
+        r_ent.2 = total_buf;
+        total_buf += (r_ent.1 - r_ent.0) as usize;
+    }
+    let mut compact = vec![0u8; total_buf];
+    for &(r_start, r_end, buf_off) in &ranges {
+        if r_start < have_len {
+            let copy_len = (have_len - r_start) as usize;
+            compact[buf_off..buf_off + copy_len]
+                .copy_from_slice(&hdr_slice[r_start as usize..have_len as usize]);
+            let rem = r_end - have_len;
+            if rem > 0 {
+                preagg_read_bytes(
+                    rel,
+                    pp,
+                    from + have_len,
+                    rem,
+                    unsafe { compact.as_mut_ptr().add(buf_off + copy_len) },
+                )?;
+            }
+        } else {
+            preagg_read_bytes(
+                rel,
+                pp,
+                from + r_start,
+                r_end - r_start,
+                unsafe { compact.as_mut_ptr().add(buf_off) },
+            )?;
+        }
+    }
+    let mut blk_slices: Vec<&[u8]> = Vec::with_capacity(locs.len());
+    for loc in &locs {
+        match *loc {
+            BlockBufLoc::InHdr(s, e) => blk_slices.push(&hdr_slice[s..e]),
+            BlockBufLoc::InCompact(r_idx, rel_off, len) => {
+                let base = ranges[r_idx].2 + rel_off;
+                blk_slices.push(&compact[base..base + len]);
+            }
+        }
+    }
+    if !unpack_planned_soa_into(UnpackPlannedSoaArgs {
+        pp,
+        cd,
+        r,
+        borrow,
+        plan,
+        blocks: &blk_slices,
+        r_spec,
+        c_spec,
+        out,
+    })? {
+        return Err(corrupt("the cells of a granule"));
+    }
+    Ok(())
+}
 pub(super) fn gran_read_stored(
     rel: *mut sift_abi::HostRel,
     pp: &CPreaggPart,
@@ -81,44 +203,73 @@ pub(super) fn gran_read_stored(
                 let mut peek = [0u8; 2048];
                 let plen = (wlen as usize).min(peek.len());
                 preagg_read_bytes(rel, pp, from, plen as u64, peek.as_mut_ptr())?;
-                let (mut need, mut pruned, mut exceeded) = (0u32, false, false);
-                let ok = sift_preagg_soa_try_skip(
-                    cd,
-                    peek.as_ptr(),
-                    plen,
-                    wlen,
-                    spec.cast(),
-                    &mut need,
-                    &mut pruned,
-                    &mut exceeded,
-                );
-                if !ok {
-                    return Err(corrupt("the cells of a granule"));
+                let r_spec = read_spec_to_rust(s);
+                let mut plan = soa_plan_blocks(cd, &peek[..plen], wlen, &r_spec)
+                    .map_err(|_| corrupt("the cells of a granule"))?;
+                let mut dbuf: Vec<u8> = Vec::new();
+                if plan.verdict.need_bytes > 0 {
+                    let need = plan.verdict.need_bytes as usize;
+                    dbuf.resize(need, 0);
+                    dbuf[..plen].copy_from_slice(&peek[..plen]);
+                    if need > plen {
+                        preagg_read_bytes(
+                            rel,
+                            pp,
+                            from + plen as u64,
+                            (need - plen) as u64,
+                            dbuf.as_mut_ptr().add(plen),
+                        )?;
+                    }
+                    plan = soa_plan_blocks(cd, &dbuf, wlen, &r_spec)
+                        .map_err(|_| corrupt("the cells of a granule"))?;
                 }
-                if need > 0 {
-                    let mut dbuf = vec![0u8; need as usize];
-                    preagg_read_bytes(rel, pp, from, u64::from(need), dbuf.as_mut_ptr())?;
-                    let ok2 = sift_preagg_soa_try_skip(
-                        cd,
-                        dbuf.as_ptr(),
-                        dbuf.len(),
-                        wlen,
-                        spec.cast(),
-                        &mut need,
-                        &mut pruned,
-                        &mut exceeded,
-                    );
-                    if !ok2 {
-                        return Err(corrupt("the cells of a granule"));
+                if plan.verdict.budget_exceeded {
+                    if !s.budget_work.is_null() {
+                        *s.budget_work = plan.verdict.budget_work;
+                    }
+                    if !s.budget_all_blocks.is_null() {
+                        *s.budget_all_blocks = plan.verdict.budget_all_blocks;
                     }
                 }
-                if pruned || exceeded {
-                    out.pruned_all = pruned;
+                if plan.verdict.pruned_all || plan.verdict.budget_exceeded {
+                    out.pruned_all = plan.verdict.pruned_all;
                     out.borrowed = borrow;
-                    if exceeded && !s.budget_exceeded.is_null() {
+                    if plan.verdict.budget_exceeded && !s.budget_exceeded.is_null() {
                         s.budget_exceeded.write(true);
                     }
                     return Ok(());
+                }
+                if !plan.kept_blocks.is_empty() {
+                    let hdr_slice = if dbuf.is_empty() {
+                        &peek[..plen]
+                    } else {
+                        &dbuf[..]
+                    };
+                    let all_in_hdr = plan.kept_blocks.iter().all(|kb| {
+                        u64::from(plan.payload_off)
+                            + u64::from(kb.block_off)
+                            + u64::from(kb.block_len)
+                            <= hdr_slice.len() as u64
+                    });
+                    let has_pruned =
+                        plan.kept_blocks.len() < plan.verdict.blocks_total as usize;
+                    let is_seq_small = wlen <= PREAGG_SPAN_BYTES && r.to > 0 && from == r.to;
+                    if wlen > PREAGG_SPAN_BYTES || all_in_hdr || has_pruned || !is_seq_small {
+                        read_planned_soa_blocks(ReadPlannedSoaArgs {
+                            rel,
+                            pp,
+                            cd,
+                            r,
+                            from,
+                            hdr_slice,
+                            plan: &plan,
+                            r_spec: &r_spec,
+                            c_spec: s,
+                            borrow,
+                            out,
+                        })?;
+                        return Ok(());
+                    }
                 }
                 if plen as u64 == wlen {
                     if !unpack_cells_into(
@@ -189,18 +340,20 @@ pub(super) fn gran_read_stored(
                 });
                 r.span = raw;
             }
-            for j in (g + 2)..=pp.hdr.ngranules {
-                let dir_j = *r.dir.add(j as usize);
-                let next = cd.cells_off
-                    + if !byte_dir {
-                        u64::from(dir_j) * wsize
-                    } else {
-                        u64::from(dir_j)
-                    };
-                if next < end || pp.sec_base + next > span_cap || next > pp.sec_len {
-                    break;
+            if r.to > 0 && from == r.to {
+                for j in (g + 2)..=pp.hdr.ngranules {
+                    let dir_j = *r.dir.add(j as usize);
+                    let next = cd.cells_off
+                        + if !byte_dir {
+                            u64::from(dir_j) * wsize
+                        } else {
+                            u64::from(dir_j)
+                        };
+                    if next < end || pp.sec_base + next > span_cap || next > pp.sec_len {
+                        break;
+                    }
+                    end = next;
                 }
-                end = next;
             }
             let data_ptr = r.span.cast::<u8>().add(size_of::<CPreaggSpan>());
             preagg_read_bytes(rel, pp, from, end - from, data_ptr)?;

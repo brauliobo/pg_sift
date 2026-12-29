@@ -98,7 +98,30 @@ pub struct SoaDecodeStats {
     pub stream_bytes_decoded: u64,
 }
 
-/// Result of [`soa_gran_unpack_projected`].
+/// Compact surviving micro-block descriptor produced by [`soa_plan_blocks`].
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct SoaKeptBlock {
+    pub ncells: u32,
+    pub block_off: u32,
+    pub block_len: u32,
+}
+
+/// Pre-decode block pruning plan produced by [`soa_plan_blocks`].
+///
+/// Reused by [`crate::soa_read::soa_decode_planned_blocks_into`] and
+/// [`crate::soa_read::soa_decode_planned_blocks_into_soa`] so callers read only
+/// surviving micro-block byte ranges and skip re-parsing the block directory.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SoaSkipPlan {
+    pub verdict: SoaSkipVerdict,
+    pub slice_kind: u8,
+    pub payload_off: u32,
+    pub kept_cells: usize,
+    pub max_blk_cells: usize,
+    pub kept_blocks: Vec<SoaKeptBlock>,
+}
+
+/// Result of [`soa_try_skip`].
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct SoaSkipVerdict {
     pub need_bytes: u32,
@@ -550,48 +573,51 @@ pub(crate) fn parse_block_dir(
     Ok(metas)
 }
 
-/// Pre-decode O(1) directory & Bloom/seek pruner (`sift_preagg_soa_try_skip`).
-pub fn soa_try_skip(
+/// Pre-decode O(1) directory & Bloom/seek pruner returning both the skip verdict
+/// and the surviving micro-block byte-range plan for single-pass selective I/O.
+pub fn soa_plan_blocks(
     cd: &PreaggCubeDesc,
     hdr_buf: &[u8],
     wlen: u64,
     spec: &PreaggReadSpec,
-) -> Result<SoaSkipVerdict, SiftError> {
-    let mut out = SoaSkipVerdict::default();
+) -> Result<SoaSkipPlan, SiftError> {
+    let mut plan = SoaSkipPlan::default();
     if wlen == 0 || (spec.max_stored_work <= 0.0 && spec.bound_mask == 0) {
-        return Ok(out);
+        return Ok(plan);
     }
     let mut sp = Span::new(hdr_buf);
     let slice_kind = sp.read_u8().ok_or_else(|| corrupt("soa try_skip kind"))?;
+    plan.slice_kind = slice_kind;
     if slice_kind == SIFT_SOA_SLICE_ROW {
         if spec.max_stored_work > 0.0
             && wlen.saturating_sub(1) >= 4096
             && ((wlen - 1) as f64) / 64.0 >= spec.max_stored_work
         {
-            out.budget_exceeded = true;
-            out.budget_work = ((wlen - 1) as f64) / 64.0;
-            out.budget_all_blocks = true;
+            plan.verdict.budget_exceeded = true;
+            plan.verdict.budget_work = ((wlen - 1) as f64) / 64.0;
+            plan.verdict.budget_all_blocks = true;
         }
-        return Ok(out);
+        return Ok(plan);
     }
     let (nblocks, total_cells, dir_len) = parse_soa_block_hdr(slice_kind, &mut sp, "try_skip")?;
-    out.blocks_total = nblocks;
+    plan.verdict.blocks_total = nblocks;
     let dir_off = sp.pos() as u32;
     if u64::from(dir_off) + u64::from(dir_len) > wlen {
         return Err(corrupt("soa dir past slice end"));
     }
+    plan.payload_off = dir_off + dir_len;
     if spec.bound_mask == 0 {
         let work = f64::from(total_cells) * spec.cell_work;
         if spec.max_stored_work > 0.0 && total_cells >= 64 && work >= spec.max_stored_work {
-            out.budget_exceeded = true;
-            out.budget_work = work;
-            out.budget_all_blocks = true;
+            plan.verdict.budget_exceeded = true;
+            plan.verdict.budget_work = work;
+            plan.verdict.budget_all_blocks = true;
         }
-        return Ok(out);
+        return Ok(plan);
     }
     if (dir_len as usize) > sp.remaining() {
-        out.need_bytes = dir_off + dir_len;
-        return Ok(out);
+        plan.verdict.need_bytes = dir_off + dir_len;
+        return Ok(plan);
     }
     let dir_buf = sp
         .take(dir_len as usize)
@@ -601,24 +627,48 @@ pub fn soa_try_skip(
     let keep = filter_blocks(cd, &metas, Some(dir_buf), Some(spec));
     let mut kept_cells = 0u32;
     let mut kept_blocks = 0u32;
+    let mut max_blk_cells = 0usize;
+    let mut kept = Vec::new();
     for (b, &k) in keep.iter().enumerate() {
         if k {
-            kept_cells += metas[b].ncells;
+            let bm = &metas[b];
+            kept_cells += bm.ncells;
             kept_blocks += 1;
+            max_blk_cells = max_blk_cells.max(bm.ncells as usize);
+            kept.push(SoaKeptBlock {
+                ncells: bm.ncells,
+                block_off: bm.block_off,
+                block_len: bm.block_len,
+            });
         }
     }
-    out.blocks_pruned = nblocks - kept_blocks;
+    plan.verdict.blocks_pruned = nblocks - kept_blocks;
     if kept_cells == 0 {
-        out.pruned_all = true;
+        plan.verdict.pruned_all = true;
     } else if spec.max_stored_work > 0.0 && kept_cells >= 64 {
         let work = f64::from(kept_cells) * spec.cell_work;
         if work >= spec.max_stored_work {
-            out.budget_exceeded = true;
-            out.budget_work = work;
-            out.budget_all_blocks = kept_blocks == nblocks;
+            plan.verdict.budget_exceeded = true;
+            plan.verdict.budget_work = work;
+            plan.verdict.budget_all_blocks = kept_blocks == nblocks;
         }
     }
-    Ok(out)
+    if !plan.verdict.pruned_all && !plan.verdict.budget_exceeded {
+        plan.kept_cells = kept_cells as usize;
+        plan.max_blk_cells = max_blk_cells;
+        plan.kept_blocks = kept;
+    }
+    Ok(plan)
+}
+
+/// Pre-decode O(1) directory & Bloom/seek pruner (`sift_preagg_soa_try_skip`).
+pub fn soa_try_skip(
+    cd: &PreaggCubeDesc,
+    hdr_buf: &[u8],
+    wlen: u64,
+    spec: &PreaggReadSpec,
+) -> Result<SoaSkipVerdict, SiftError> {
+    Ok(soa_plan_blocks(cd, hdr_buf, wlen, spec)?.verdict)
 }
 
 pub(crate) fn parse_soa_block_hdr(

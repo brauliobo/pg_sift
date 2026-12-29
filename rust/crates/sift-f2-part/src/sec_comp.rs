@@ -23,7 +23,7 @@ use crate::{PartHost, corrupt, invalid, le, range_within, unsupported};
 pub const SIFT_SEC_DECOMP_MAX: u64 = 135_266_304;
 
 /// Number of LRU-cached decoded 64 KiB blocks inside [`SecBlockDir`].
-pub const SIFT_SEC_BLK_CACHE_SLOTS: usize = 4;
+pub const SIFT_SEC_BLK_CACHE_SLOTS: usize = 16;
 
 /// Section compression codec identifier (`SIFT_CC_ALG_*` wire values).
 #[repr(u8)]
@@ -110,7 +110,7 @@ struct CachedBlock {
     data: Vec<u8>,
 }
 
-/// Opened `SFBS` v1 blocked section directory with a 4-slot LRU block cache.
+/// Opened `SFBS` v1 blocked section directory with an LRU block cache.
 #[derive(Clone, Debug)]
 pub struct SecBlockDir {
     hdr: SiftSecBlockHdr,
@@ -190,7 +190,7 @@ impl SecBlockDir {
         Ok(Self {
             hdr,
             descs,
-            cache: [None, None, None, None],
+            cache: core::array::from_fn(|_| None),
             tick: 0,
             stats: BlockedSecStats::default(),
         })

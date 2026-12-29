@@ -2,19 +2,25 @@ use super::{PREAGG_SPAN_BYTES, SIZEOF_SOA_GRAN, sift_r3_chunk_ctx};
 use crate::c::sift_host_free;
 use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
 use crate::f2::storage::preagg::types::{
-    SiftPreaggCubeDesc, SiftPreaggReadSpec, read_spec_to_rust,
+    SiftPreaggCubeDesc, SiftPreaggMeasure, SiftPreaggReadSpec, read_spec_to_rust,
 };
 use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, CPreaggRead, CPreaggSpan, SIFT_PAG_WIRE_LEGACY_V2, SIFT_PAG_WIRE_SOA,
     align8, layout_wire_cell_size,
 };
-use crate::host::sift_preagg_soa_gran_unpack_projected;
+use crate::host::{SiftPreaggSoaGran, sift_preagg_soa_gran_unpack_projected};
 #[cfg(feature = "testing")]
 use crate::host::{record_decode_blocks, record_soa_decode_phase, sift_preagg_read_stats};
+use core::cell::RefCell;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_f2_preagg::soa::pack::SIFT_SOA_SLICE_ROW;
-use sift_f2_preagg::soa_read::soa_gran_unpack_projected_into;
+use sift_f2_preagg::soa::prune::{PreaggReadSpec, SoaDecodeStats, SoaSkipPlan};
+use sift_f2_preagg::soa_read::{
+    PreaggSoaGran, soa_decode_planned_blocks_into, soa_decode_planned_blocks_into_soa,
+    soa_gran_unpack_projected_into,
+};
+use sift_pg_base::backend_cell::PgBackendCell;
 use sift_f2_preagg::wire::cube::compact_gran_unpack_into;
 use sift_host::SiftError;
 pub(super) fn span_unref(span: *mut CPreaggSpan) {
@@ -234,6 +240,196 @@ pub(super) fn unpack_cells_into(
     }
     Ok(true)
 }
+pub(super) struct UnpackPlannedSoaArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub(super) pp: &'a0 CPreaggPart,
+    pub(super) cd: &'a1 SiftPreaggCubeDesc,
+    pub(super) r: &'a2 mut CPreaggRead,
+    pub(super) borrow: bool,
+    pub(super) plan: &'a3 SoaSkipPlan,
+    pub(super) blocks: &'a4 [&'a4 [u8]],
+    pub(super) r_spec: &'a5 PreaggReadSpec,
+    pub(super) c_spec: &'a5 SiftPreaggReadSpec,
+    pub(super) out: &'a6 mut CPreaggGran,
+}
+
+fn alloc_copy_cur<T: Copy>(src: &[T]) -> Result<*mut T, SiftError> {
+    if src.is_empty() {
+        return Ok(ptr::null_mut());
+    }
+    let bytes = src.len().saturating_mul(size_of::<T>());
+    let dst = pg_alloc_cur(bytes, false)?.cast::<T>();
+    unsafe { ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len()) };
+    Ok(dst)
+}
+
+static PLANNED_SOA_SCRATCH: PgBackendCell<RefCell<Option<PreaggSoaGran>>> =
+    PgBackendCell::new(RefCell::new(None));
+
+fn finish_planned_decode(
+    cd: &SiftPreaggCubeDesc,
+    slice_kind: u8,
+    c_spec: &SiftPreaggReadSpec,
+    budget_exceeded: bool,
+    pruned_all: bool,
+    ncells: usize,
+    #[cfg_attr(not(feature = "testing"), allow(unused_variables))] stats: &SoaDecodeStats,
+    out: &mut CPreaggGran,
+) {
+    if !c_spec.budget_exceeded.is_null() {
+        unsafe { c_spec.budget_exceeded.write(budget_exceeded) };
+    }
+    out.pruned_all = pruned_all;
+    #[cfg(feature = "testing")]
+    if !budget_exceeded {
+        record_decode_blocks(
+            stats.blocks_decoded,
+            stats.blocks_pruned,
+            stats.stream_bytes_decoded,
+        );
+        if ncells > 0 {
+            record_soa_decode_phase(cd, slice_kind, ncells);
+        }
+    }
+    #[cfg(not(feature = "testing"))]
+    let _ = (cd, slice_kind, ncells);
+}
+
+fn unpack_planned_soa_only(
+    cd: &SiftPreaggCubeDesc,
+    plan: &SoaSkipPlan,
+    blocks: &[&[u8]],
+    r_spec: &PreaggReadSpec,
+    c_spec: &SiftPreaggReadSpec,
+    out: &mut CPreaggGran,
+) -> Result<bool, SiftError> {
+    PLANNED_SOA_SCRATCH.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let soa = slot.get_or_insert_with(PreaggSoaGran::default);
+        let Ok(res) =
+            soa_decode_planned_blocks_into_soa(cd, plan, blocks, Some(r_spec), soa)
+        else {
+            return Ok(false);
+        };
+        finish_planned_decode(
+            cd,
+            plan.slice_kind,
+            c_spec,
+            res.budget_exceeded,
+            res.pruned_all,
+            res.ncells,
+            &res.stats,
+            out,
+        );
+        if res.budget_exceeded || res.ncells == 0 {
+            out.ncells = 0;
+            out.cells = ptr::null_mut();
+            return Ok(true);
+        }
+        let soa_ptr = pg_alloc_cur(SIZEOF_SOA_GRAN, true)?.cast::<SiftPreaggSoaGran>();
+        let out_g = unsafe { &mut *soa_ptr };
+        out_g.ncells = soa.ncells as u32;
+        out_g.dim_mask = soa.dim_mask;
+        out_g.meas_mask = soa.meas_mask;
+        out_g.row_count = alloc_copy_cur(&soa.row_count)?;
+        if let Some(ref nm) = soa.dim_null_mask {
+            out_g.dim_null_mask = alloc_copy_cur(nm)?;
+        }
+        if let Some(ref gf) = soa.grp_flags {
+            out_g.grp_flags = alloc_copy_cur(gf)?;
+        }
+        for d in 0..usize::from(cd.ndims) {
+            if !soa.dim_u32[d].is_empty() {
+                out_g.dim_u32[d] = alloc_copy_cur(&soa.dim_u32[d])?;
+            }
+            if !soa.dim_i64[d].is_empty() {
+                out_g.dim_i64[d] = alloc_copy_cur(&soa.dim_i64[d])?;
+            }
+        }
+        for m in 0..usize::from(cd.nmeasures) {
+            if !soa.meas[m].is_empty() {
+                let n = soa.meas[m].len();
+                let dst = pg_alloc_cur(n.saturating_mul(size_of::<SiftPreaggMeasure>()), false)?
+                    .cast::<SiftPreaggMeasure>();
+                let out_slice = unsafe { slice::from_raw_parts_mut(dst, n) };
+                for (slot, &pm) in out_slice.iter_mut().zip(&soa.meas[m]) {
+                    *slot = SiftPreaggMeasure::from(pm);
+                }
+                out_g.meas[m] = dst;
+            }
+        }
+        out.soa = soa_ptr.cast();
+        out.cells = ptr::null_mut();
+        out.ncells = res.ncells as u32;
+        Ok(true)
+    })
+}
+
+pub(super) fn unpack_planned_soa_into(
+    UnpackPlannedSoaArgs {
+        pp,
+        cd,
+        r,
+        borrow,
+        plan,
+        blocks,
+        r_spec,
+        c_spec,
+        out,
+    }: UnpackPlannedSoaArgs<'_, '_, '_, '_, '_, '_, '_>,
+) -> Result<bool, SiftError> {
+    if c_spec.soa_only && plan.slice_kind != SIFT_SOA_SLICE_ROW {
+        let ok = unpack_planned_soa_only(cd, plan, blocks, r_spec, c_spec, out)?;
+        if ok {
+            out.borrowed = false;
+            #[cfg(feature = "testing")]
+            if !borrow || !out.cells.is_null() {
+                count_cell_dest(borrow);
+            }
+        }
+        return Ok(ok);
+    }
+    let read_cx = unsafe { sift_r3_chunk_ctx(pp.read.cast()) };
+    let mut dst: Result<*mut u8, SiftError> = Ok(ptr::null_mut());
+    let span = &mut out.span;
+    let alloc = |bytes| match cell_dest(r, read_cx.cast(), borrow, bytes, span) {
+        Ok(buf) => {
+            dst = Ok(buf.as_mut_ptr());
+            Some(buf)
+        }
+        Err(e) => {
+            dst = Err(e);
+            None
+        }
+    };
+    let res = soa_decode_planned_blocks_into(cd, plan, blocks, Some(r_spec), alloc).ok();
+    let dst = dst?;
+    let Some(res) = res else {
+        return Ok(false);
+    };
+    finish_planned_decode(
+        cd,
+        plan.slice_kind,
+        c_spec,
+        res.budget_exceeded,
+        res.pruned_all,
+        res.ncells,
+        &res.stats,
+        out,
+    );
+    out.ncells = res.ncells as u32;
+    out.cells = if res.ncells > 0 {
+        dst.cast()
+    } else {
+        ptr::null_mut()
+    };
+    out.borrowed = borrow;
+    #[cfg(feature = "testing")]
+    if !borrow || !out.cells.is_null() {
+        count_cell_dest(borrow);
+    }
+    Ok(true)
+}
+
 #[cfg(feature = "testing")]
 fn count_cell_dest(borrow: bool) {
     unsafe {

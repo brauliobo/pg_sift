@@ -290,3 +290,111 @@ fn cube_layout_matches_pg_cell_offsets() {
         }
     }
 }
+
+#[test]
+fn planned_selective_microblock_io_matches_full_decode() -> Result<(), sift_host::SiftError> {
+    use sift_f2_preagg::{
+        DimBound, PreaggReadSpec, PreaggSoaGran, soa_decode_planned_blocks_into,
+        soa_decode_planned_blocks_into_soa, soa_gran_pack, soa_gran_unpack_projected_into_soa,
+        soa_plan_blocks,
+    };
+    use sift_f2_preagg::soa_read::soa_gran_unpack_projected_into;
+
+    let cd = make_full_featured_cube();
+    let cells = make_rich_cells(&cd, 400, 4, true, false, true);
+    let mut wire = Vec::new();
+    soa_gran_pack(&cd, &cells, true, &mut wire);
+
+    let mut spec = PreaggReadSpec {
+        bound_mask: 1,
+        ..PreaggReadSpec::default()
+    };
+    spec.dim_bound[0] = DimBound {
+        has_lo: true,
+        has_hi: true,
+        lo: 31 * 5 - 500,
+        hi: 31 * 350 - 500,
+        require_nonnull: true,
+        spans: vec![(31 * 5 - 500, 31 * 5 - 500), (31 * 350 - 500, 31 * 350 - 500)],
+        ..DimBound::default()
+    };
+
+    // Short peek requests exact directory size.
+    let short = soa_plan_blocks(&cd, &wire[..16], wire.len() as u64, &spec)?;
+    assert!(short.verdict.need_bytes > 16);
+    assert!((short.verdict.need_bytes as usize) < wire.len());
+
+    // Directory-only parse produces surviving micro-block plan without touching payload.
+    let plan = soa_plan_blocks(
+        &cd,
+        &wire[..short.verdict.need_bytes as usize],
+        wire.len() as u64,
+        &spec,
+    )?;
+    assert!(!plan.verdict.pruned_all && !plan.verdict.budget_exceeded);
+    assert!(plan.kept_blocks.len() > 0 && plan.kept_blocks.len() < plan.verdict.blocks_total as usize);
+
+    // Extract ONLY surviving micro-block byte ranges.
+    let payload_off = plan.payload_off as usize;
+    let blk_slices: Vec<&[u8]> = plan
+        .kept_blocks
+        .iter()
+        .map(|kb| {
+            let s = payload_off + kb.block_off as usize;
+            &wire[s..s + kb.block_len as usize]
+        })
+        .collect();
+    let selective_bytes: usize = blk_slices.iter().map(|b| b.len()).sum();
+    assert!(selective_bytes * 2 < wire.len());
+
+    // AoS planned decode matches full-wire decode byte-for-byte.
+    let mut full_aos = Vec::new();
+    let full_res = soa_gran_unpack_projected_into(&cd, &wire, Some(&spec), |n| {
+        full_aos.resize(n, 0);
+        Some(&mut full_aos)
+    })?;
+    let mut planned_aos = Vec::new();
+    let planned_res =
+        soa_decode_planned_blocks_into(&cd, &plan, &blk_slices, Some(&spec), |n| {
+            planned_aos.resize(n, 0);
+            Some(&mut planned_aos)
+        })?;
+    assert_eq!(planned_res.ncells, full_res.ncells);
+    assert_eq!(planned_res.stats.blocks_decoded, full_res.stats.blocks_decoded);
+    assert_eq!(planned_res.stats.blocks_pruned, full_res.stats.blocks_pruned);
+    assert_eq!(planned_aos, full_aos);
+
+    // SoA planned decode matches full-wire SoA decode identically.
+    let mut soa_spec = spec.clone();
+    soa_spec.soa_only = true;
+    soa_spec.dim_mask = 0b101;
+    soa_spec.meas_mask = 0b011;
+    let mut full_soa = PreaggSoaGran::default();
+    let f_soa = soa_gran_unpack_projected_into_soa(&cd, &wire, Some(&soa_spec), &mut full_soa)?;
+    let mut planned_soa = PreaggSoaGran::default();
+    let p_soa = soa_decode_planned_blocks_into_soa(
+        &cd,
+        &plan,
+        &blk_slices,
+        Some(&soa_spec),
+        &mut planned_soa,
+    )?;
+    assert_eq!(p_soa.ncells, f_soa.ncells);
+    assert_eq!(planned_soa, full_soa);
+
+    // All-pruned case yields empty kept_blocks.
+    let mut miss_spec = PreaggReadSpec {
+        bound_mask: 1,
+        ..PreaggReadSpec::default()
+    };
+    miss_spec.dim_bound[0] = DimBound::range(999_999, 999_999);
+    let miss_plan = soa_plan_blocks(
+        &cd,
+        &wire[..short.verdict.need_bytes as usize],
+        wire.len() as u64,
+        &miss_spec,
+    )?;
+    assert!(miss_plan.verdict.pruned_all);
+    assert!(miss_plan.kept_blocks.is_empty());
+    Ok(())
+}

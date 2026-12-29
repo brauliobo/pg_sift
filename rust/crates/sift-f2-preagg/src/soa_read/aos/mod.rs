@@ -874,23 +874,38 @@ where
 
     let (metas, keep, payload, kept_cells, max_blk_cells, budget_exceeded) =
         compact_aos::block_slice_select(cd, slice_kind, &mut sp, spec, &mut stats)?;
-    if budget_exceeded {
+    if budget_exceeded || kept_cells == 0 {
         return Ok(SoaAosUnpackResult {
             ncells: 0,
-            pruned_all: false,
-            budget_exceeded: true,
+            pruned_all: !budget_exceeded,
+            budget_exceeded,
             stats,
         });
     }
-    if kept_cells == 0 {
-        return Ok(SoaAosUnpackResult {
-            ncells: 0,
-            pruned_all: true,
-            budget_exceeded: false,
-            stats,
-        });
-    }
+    let iter = metas.iter().enumerate().filter_map(|(b, bm)| {
+        keep[b].then(|| {
+            let s = bm.block_off as usize;
+            (bm.ncells as usize, &payload[s..s + bm.block_len as usize])
+        })
+    });
+    decode_aos_blocks_into(cd, &layout, kept_cells, max_blk_cells, iter, spec, stats, alloc_buf)
+}
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn decode_aos_blocks_into<'a, 'b, I, F>(
+    cd: &PreaggCubeDesc,
+    layout: &AosCellLayout,
+    kept_cells: usize,
+    max_blk_cells: usize,
+    blocks: I,
+    spec: Option<&PreaggReadSpec>,
+    mut stats: SoaDecodeStats,
+    alloc_buf: F,
+) -> Result<SoaAosUnpackResult, SiftError>
+where
+    I: Iterator<Item = (usize, &'b [u8])>,
+    F: FnOnce(usize) -> Option<&'a mut [u8]>,
+{
     let total_bytes = kept_cells
         .checked_mul(layout.cell_size)
         .ok_or_else(|| corrupt("aos buffer size overflow"))?;
@@ -898,7 +913,6 @@ where
     if aos_buf.len() < total_bytes {
         return Err(corrupt("aos buffer shorter than requested"));
     }
-
     const MAX_RETAIN_SCRATCH_ELEMS: usize = 16384;
     thread_local! {
         static AOS_SCRATCH: std::cell::RefCell<DecodeScratch> =
@@ -915,20 +929,14 @@ where
     let mut out_pos = 0usize;
     let csize = layout.cell_size;
     let res = (|| -> Result<(), SiftError> {
-        for (b, bm) in metas.iter().enumerate() {
-            if !keep[b] {
-                continue;
-            }
-            let n = bm.ncells as usize;
-            let b_start = bm.block_off as usize;
-            let b_end = b_start + bm.block_len as usize;
+        for (n, blk) in blocks {
             let dst_start = out_pos * csize;
             let dst_end = dst_start + n * csize;
             aos_buf[dst_start..dst_end].fill(0);
             decode_block_aos(
                 cd,
-                &layout,
-                &payload[b_start..b_end],
+                layout,
+                blk,
                 n,
                 spec,
                 &mut aos_buf[dst_start..dst_end],
@@ -953,7 +961,6 @@ where
         });
     }
     res?;
-
     Ok(SoaAosUnpackResult {
         ncells: kept_cells,
         pruned_all: false,

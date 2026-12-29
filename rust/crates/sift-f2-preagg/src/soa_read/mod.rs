@@ -1,8 +1,10 @@
 //! PAG2 v8/v9 SoA block decoder and projected AoS/SoA reader (`src/col/f2/preagg/v2_soa.c`).
 
 pub(crate) mod aos;
+mod planned;
 
 pub use aos::soa_gran_unpack_projected_into;
+pub use planned::{soa_decode_planned_blocks_into, soa_decode_planned_blocks_into_soa};
 
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;

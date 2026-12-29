@@ -49,6 +49,9 @@ pub use crate::soa::pack::soa_gran_pack;
 pub use crate::soa::prune::DimBound;
 pub use crate::soa::prune::PreaggReadSpec;
 pub use crate::soa::prune::SoaBlockMeta;
+pub use crate::soa::prune::SoaKeptBlock;
+pub use crate::soa::prune::SoaSkipPlan;
+pub use crate::soa::prune::soa_plan_blocks;
 pub use crate::soa::prune::soa_try_skip;
 pub use assemble::gran_cell_count;
 pub use cond_stream::{CondOp, CondPred, CondTerm, CondValKind};
@@ -59,7 +62,10 @@ pub use path::{
     PreaggPathSpec, bucket_check, dimension_kind, filter_kind, find_group, validate_paths,
     validate_sketch_path,
 };
-pub use soa_read::{PreaggSoaGran, soa_gran_lead_keys, soa_gran_unpack_projected_into_soa};
+pub use soa_read::{
+    PreaggSoaGran, soa_decode_planned_blocks_into, soa_decode_planned_blocks_into_soa,
+    soa_gran_lead_keys, soa_gran_unpack_projected_into_soa,
+};
 pub use spec::{
     cube_dims_subset, cube_state_caps, date_month, month_first_day, trunc_refines, trunc_stride,
     trunc_value,
