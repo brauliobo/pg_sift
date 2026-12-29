@@ -58,7 +58,7 @@ fn cat_lookup_func(nsp: u32, name: &'static CStr, args: &[u32]) -> u32 {
 pub unsafe extern "C" fn sift_catalog() -> *const CSiftCatalog {
     unsafe {
         if sift_catalog_state != 0 {
-            return CATALOG_CELL.0.get();
+            return CATALOG_CELL.with(|cell| cell.get());
         }
         let mut c = CSiftCatalog::default();
         c.am = cat_lookup_oid(0, c"sift");
@@ -76,13 +76,13 @@ pub unsafe extern "C" fn sift_catalog() -> *const CSiftCatalog {
             c.max_score_func = cat_lookup_func(nsp, c"max_score", &[27]);
             c.json_build_object_func = cat_lookup_func(nsp, c"json_build_object", &[2276]);
         }
-        *CATALOG_CELL.0.get() = c;
+        CATALOG_CELL.with(|cell| *cell.get() = c);
         sift_catalog_state = if c.am != 0 || c.col_am != 0 || c.tbl_am != 0 {
             2
         } else {
             1
         };
-        CATALOG_CELL.0.get()
+        CATALOG_CELL.with(|cell| cell.get())
     }
 }
 fn relopt_first_mention(name: &str) -> bool {
@@ -195,8 +195,10 @@ pub unsafe extern "C" fn sift_index_options(index: *mut HostRel) -> *const CSift
         if !r.p1.is_null() {
             return r.p1.cast();
         }
-        (*DEFAULT_OPTS.0.get()).write_buffer_limit = core_limits()[0] as i32;
-        DEFAULT_OPTS.0.get()
+        DEFAULT_OPTS.with(|cell| {
+            (*cell.get()).write_buffer_limit = core_limits()[0] as i32;
+            cell.get()
+        })
     }
 }
 #[unsafe(no_mangle)]

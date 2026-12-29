@@ -371,6 +371,7 @@ pub(crate) fn checked(status: SiftStatus) -> CtResult<()> {
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftFnTbl15C([*const c_void; 6]);
+// SAFETY: `SiftFnTbl15C` holds only immutable static function pointers.
 unsafe impl Sync for SiftFnTbl15C {}
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_15_mod: SiftFnTbl15C = SiftFnTbl15C([

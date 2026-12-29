@@ -106,14 +106,11 @@ pub unsafe fn sift_rs_names_splice_expr(
         } else {
             CStr::from_ptr(q_ptr).to_bytes()
         };
-        let mut sorted_locs: Vec<usize> = if nlocs > 0 && !locs.is_null() {
-            core::slice::from_raw_parts(locs, nlocs as usize)
+        let mut sorted_locs: Vec<usize> =
+            sift_pg_base::guard::opt_slice(locs, usize::try_from(nlocs).unwrap_or(0))
                 .iter()
                 .filter_map(|&v| usize::try_from(v).ok())
-                .collect()
-        } else {
-            Vec::new()
-        };
+                .collect();
         sorted_locs.sort_unstable();
         let mut out = Vec::with_capacity(sql_bytes.len() + 32);
         let mut at = 0usize;

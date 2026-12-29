@@ -347,11 +347,11 @@ pub(crate) unsafe extern "C" fn object_access(
         let same = if before.is_null() || after.is_null() {
             before == after
         } else {
-            let vb = (*before.cast::<u32>() >> 2) as usize;
-            let va = (*after.cast::<u32>() >> 2) as usize;
+            let vb = (core::ptr::read_unaligned(before.cast::<u32>()) >> 2) as usize;
+            let va = (core::ptr::read_unaligned(after.cast::<u32>()) >> 2) as usize;
             vb == va
-                && core::slice::from_raw_parts(before.cast::<u8>(), vb)
-                    == core::slice::from_raw_parts(after.cast::<u8>(), va)
+                && sift_pg_base::guard::opt_slice(before.cast::<u8>(), vb)
+                    == sift_pg_base::guard::opt_slice(after.cast::<u8>(), va)
         };
         if same {
             return;

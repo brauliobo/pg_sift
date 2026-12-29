@@ -58,7 +58,10 @@ pub(crate) unsafe fn guc_assign_cb(which: u32, extra: *const c_void) {
             1 => *sift_core_test_guc_var(121).cast::<i32>() = 0,
             2 => {
                 if !extra.is_null() {
-                    ARMED_CRASH_POINT.store(*(extra.cast::<i32>()), Ordering::Relaxed);
+                    ARMED_CRASH_POINT.store(
+                        core::ptr::read_unaligned(extra.cast::<i32>()),
+                        Ordering::Relaxed,
+                    );
                 }
             }
             _ => {}

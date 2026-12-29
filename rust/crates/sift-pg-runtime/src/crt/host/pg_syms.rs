@@ -353,10 +353,8 @@ pub(crate) unsafe fn sift_page_init_data(page: *mut u8, ptype: u16, gen_id: u64)
 #[inline]
 pub(crate) unsafe fn sift_page_set_used(page: *mut u8, used: u16) {
     unsafe {
-        page.byte_add(12)
-            .cast::<u16>()
-            .write_unaligned(24u16.wrapping_add(used))
-    };
+        sift_pg_base::sys::pg_set_page_hdr_lower(page.cast(), 24u16.wrapping_add(used));
+    }
 }
 pub(crate) use crate::col::am::tramps::sift_col_is_scope_journal;
 pub use crate::col::am::tramps_b::sift_col_is_index;

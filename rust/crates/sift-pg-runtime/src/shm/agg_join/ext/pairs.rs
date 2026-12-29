@@ -1,6 +1,6 @@
 use crate::shm::agg_join::HOST;
 use core::ffi::c_void;
-use core::{mem, ptr};
+use core::ptr;
 use sift_col_api::agg_join::join_path::{JoinPathCostIn, compute_join_path_costs};
 use sift_col_api::agg_join::{pairs, rels};
 use sift_host::SiftError;
@@ -47,7 +47,7 @@ fn pair_source(p: *mut u8, n: *mut u8, out: &mut CSiftAggCol) -> Result<bool, Si
             *out = CSiftAggCol {
                 attno: i32::from(varattno),
                 typid: OID_BOOL,
-                ..unsafe { mem::zeroed() }
+                ..CSiftAggCol::default()
             };
             let ntests = unsafe { (&*pc_u64::<CSiftAggExt>(p0[3])).ntests };
             return Ok(pair_flag_attno_valid(i32::from(varattno), ntests));

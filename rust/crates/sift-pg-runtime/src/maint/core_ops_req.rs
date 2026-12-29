@@ -534,6 +534,7 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftFnTbl14C([*const c_void; 6]);
+// SAFETY: `SiftFnTbl14C` holds only immutable static function pointers.
 unsafe impl Sync for SiftFnTbl14C {}
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_14_core_ops_req: SiftFnTbl14C = SiftFnTbl14C([

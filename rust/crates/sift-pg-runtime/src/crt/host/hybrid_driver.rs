@@ -83,15 +83,12 @@ fn hybrid_account(r: &mut CSiftHybridRun) {
         if bytes > r.stats.peak_bytes {
             r.stats.peak_bytes = bytes;
         }
-        if br.nsbs > 0 && !br.sbs.is_null() {
-            let sbs = core::slice::from_raw_parts(br.sbs, br.nsbs as usize);
-            for sb in sbs {
-                for w in 0..sb.page_mask.len() {
-                    let lossy = u64::from(sb.lossy_mask[w].count_ones());
-                    let total = u64::from(sb.page_mask[w].count_ones());
-                    r.stats.pages_lossy += lossy;
-                    r.stats.pages_exact += total - lossy;
-                }
+        for sb in sift_pg_base::guard::opt_slice(br.sbs, usize::try_from(br.nsbs).unwrap_or(0)) {
+            for w in 0..sb.page_mask.len() {
+                let lossy = u64::from(sb.lossy_mask[w].count_ones());
+                let total = u64::from(sb.page_mask[w].count_ones());
+                r.stats.pages_lossy += lossy;
+                r.stats.pages_exact += total - lossy;
             }
         }
     }

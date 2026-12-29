@@ -207,15 +207,17 @@ pub(super) unsafe extern "C" fn publish_all_cb(
 ) {
     unsafe {
         let p = &*(arg.cast::<PublishArg>());
-        ptr::write_unaligned(meta.byte_add(24).cast::<u64>(), p.n as u64 + 1);
+        ptr::addr_of_mut!((*meta.cast::<crate::maint::core::CMetaPageHead>()).next_gen)
+            .write_unaligned(p.n as u64 + 1);
+        let dir_head = dir.cast::<crate::maint::core::CDirectoryHead>();
         if p.n > 0 {
             ptr::copy_nonoverlapping(
                 p.entries,
-                dir.byte_add(8).cast::<CSiftSegEntry>(),
+                ptr::addr_of_mut!((*dir_head).segs).cast::<CSiftSegEntry>(),
                 p.n as usize,
             );
         }
-        ptr::write_unaligned(dir.byte_add(4).cast::<u16>(), p.n as u16);
+        ptr::addr_of_mut!((*dir_head).nsegs).write_unaligned(p.n as u16);
     }
 }
 pub(super) fn wt_begin_meta_finish<F>(

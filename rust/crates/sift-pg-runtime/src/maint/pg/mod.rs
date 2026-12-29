@@ -298,7 +298,10 @@ pub(super) fn xact_callback(which: i32) -> Result<(), SiftError> {
 }
 
 unsafe extern "C" fn stamp_req_cb(meta: *mut c_void, arg: *mut c_void) -> bool {
-    unsafe { (*meta.cast::<CMetaPageHead>()).maint_requested_at = *arg.cast::<i64>() };
+    unsafe {
+        (*meta.cast::<CMetaPageHead>()).maint_requested_at =
+            core::ptr::read_unaligned(arg.cast::<i64>());
+    }
     true
 }
 unsafe extern "C" fn switch_segments_tramp(

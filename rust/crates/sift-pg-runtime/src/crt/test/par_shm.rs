@@ -249,7 +249,10 @@ pub(crate) fn par_fill_cb(
 }
 pub(crate) fn par_emit_cb(arg: *mut ParTestState, worker: i32, row: *mut c_void) {
     let t = unsafe { &mut *(arg) };
-    let cnt = unsafe { ptr::read_unaligned(row.byte_add(776).cast::<u64>()) };
+    let cnt = unsafe {
+        ptr::addr_of!((*row.cast::<sift_pg_agg_exec::par::group_key::CSiftParGroupRow>()).count)
+            .read_unaligned()
+    };
     t.tally[worker as usize].groups += 1;
     t.tally[worker as usize].rows += cnt;
 }

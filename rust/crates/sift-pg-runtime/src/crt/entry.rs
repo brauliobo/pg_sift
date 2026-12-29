@@ -84,6 +84,7 @@ pub(super) struct PgReloptEnumEltDef {
     pub(super) string_val: *const c_char,
     pub(super) symbol_val: c_int,
 }
+// SAFETY: `PgReloptEnumEltDef` holds only immutable static C string pointers and integer discriminants.
 unsafe impl Sync for PgReloptEnumEltDef {}
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -108,52 +109,54 @@ pub(super) struct PgTm {
     pub(super) tm_gmtoff: c_long,
     pub(super) tm_zone: *const c_char,
 }
-pub(super) struct BackendCell<T>(pub(super) UnsafeCell<T>);
-unsafe impl<T> Sync for BackendCell<T> {}
-pub(super) static CATALOG_CELL: BackendCell<CSiftCatalog> =
-    BackendCell(UnsafeCell::new(CSiftCatalog {
-        am: 0,
-        col_am: 0,
-        proj_am: 0,
-        preagg_am: 0,
-        scope_am: 0,
-        tbl_am: 0,
-        match_op: 0,
-        match_func: 0,
-        match_idx_func: 0,
-        score_func: 0,
-        max_score_func: 0,
-        json_build_object_func: 0,
-    }));
-pub(super) static DEFAULT_OPTS: BackendCell<CSiftOptions> =
-    BackendCell(UnsafeCell::new(CSiftOptions {
-        maintenance: CSiftMaintOptions {
-            vl_len: 0,
-            enabled: true,
-            delay: -1,
-            wal_rate: -1,
-        },
-        k1: 1.2,
-        b: 0.75,
-        stemmer: 0,
-        case_folding: true,
-        accent_folding: true,
-        accent_folding_set: false,
-        _pad0: 0,
-        write_buffer_limit: 4096,
-        mutable_limit: 0,
-        vacuum_segments: 2,
-        merge_fanin: 4,
-        build_segments: 0,
-        prefix_index: 0,
-        fields: 0,
-        analyzer: 0,
-        positions: true,
-        _pad1: [0; 3],
-        dead_rewrite_pct: 25,
-        vacuum_truncate: true,
-        _pad2: [0; 3],
-    }));
+sift_pg_base::pg_backend_local! {
+    pub(super) static CATALOG_CELL: UnsafeCell<CSiftCatalog> = const {
+        UnsafeCell::new(CSiftCatalog {
+            am: 0,
+            col_am: 0,
+            proj_am: 0,
+            preagg_am: 0,
+            scope_am: 0,
+            tbl_am: 0,
+            match_op: 0,
+            match_func: 0,
+            match_idx_func: 0,
+            score_func: 0,
+            max_score_func: 0,
+            json_build_object_func: 0,
+        })
+    };
+    pub(super) static DEFAULT_OPTS: UnsafeCell<CSiftOptions> = const {
+        UnsafeCell::new(CSiftOptions {
+            maintenance: CSiftMaintOptions {
+                vl_len: 0,
+                enabled: true,
+                delay: -1,
+                wal_rate: -1,
+            },
+            k1: 1.2,
+            b: 0.75,
+            stemmer: 0,
+            case_folding: true,
+            accent_folding: true,
+            accent_folding_set: false,
+            _pad0: 0,
+            write_buffer_limit: 4096,
+            mutable_limit: 0,
+            vacuum_segments: 2,
+            merge_fanin: 4,
+            build_segments: 0,
+            prefix_index: 0,
+            fields: 0,
+            analyzer: 0,
+            positions: true,
+            _pad1: [0; 3],
+            dead_rewrite_pct: 25,
+            vacuum_truncate: true,
+            _pad2: [0; 3],
+        })
+    };
+}
 static FORMAT_VERSION_OPTS: [PgConfigEnumEntry; 7] = [
     PgConfigEnumEntry {
         name: c"2.0".as_ptr(),

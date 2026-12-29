@@ -514,11 +514,7 @@ pub unsafe fn sift_cseg_lens_keep(
         let mut k = DictKey::default();
         let mut seg_mcxt = ptr::null_mut();
         sift_flip7_dc_seg_key(seg.cast(), col, unit, &mut k, &mut seg_mcxt);
-        let slice = if n > 0 && !counts.is_null() {
-            core::slice::from_raw_parts(counts, n as usize)
-        } else {
-            &[]
-        };
+        let slice = sift_pg_base::guard::opt_slice(counts, usize::try_from(n).unwrap_or(0));
         if slice.iter().any(|&c| c > u16::MAX as u32) {
             return;
         }

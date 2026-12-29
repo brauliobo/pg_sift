@@ -32,10 +32,10 @@ use sift_pg_runtime::runtime::maint::sched::{
     CMaintShmemView, CMaintSlot, CMaintTailSlot, CMaintWorkerSlot, CTailCursor,
     SIFT_MAINT_DB_DIR_CAP, SIFT_MAINT_DB_DIR_HASH, SIFT_MAINT_DB_DIR_WORDS, SIFT_MAINT_DBSTATE,
     SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_BUCKETS, SIFT_MAINT_REL_HOLDS,
-    SIFT_REFRESH_BUILDING_FAST, sift_maint_rel_bucket,
-    sift_rs_maint_clean_get, sift_rs_maint_clean_set, sift_rs_maint_evict_victim,
-    sift_rs_maint_idx_init, sift_rs_maint_idx_insert, sift_rs_maint_idx_remove,
-    sift_rs_maint_tail_get, sift_rs_maint_tail_set,
+    SIFT_REFRESH_BUILDING_FAST, sift_maint_rel_bucket, sift_rs_maint_clean_get,
+    sift_rs_maint_clean_set, sift_rs_maint_evict_victim, sift_rs_maint_idx_init,
+    sift_rs_maint_idx_insert, sift_rs_maint_idx_remove, sift_rs_maint_tail_get,
+    sift_rs_maint_tail_set,
 };
 use sift_pg_runtime::runtime::pacer::{
     CPaceLoad, sift_pacer_decide, sift_pacer_delay_ms, sift_rs_pacer_cold_turn,

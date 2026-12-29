@@ -720,6 +720,7 @@ pub extern "C" fn sift_rs_maint_sched_launcher_main() {
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftFnTbl19C([*const c_void; 5]);
+// SAFETY: `SiftFnTbl19C` holds only immutable static function pointers.
 unsafe impl Sync for SiftFnTbl19C {}
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_19_runtime_loops: SiftFnTbl19C = SiftFnTbl19C([

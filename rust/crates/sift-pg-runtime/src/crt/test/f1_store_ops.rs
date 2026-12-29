@@ -28,7 +28,7 @@ pub(super) unsafe extern "C" fn drop_seg_cb(
     arg: *mut c_void,
 ) {
     unsafe {
-        let target = *(arg.cast::<u64>());
+        let target = ptr::read_unaligned(arg.cast::<u64>());
         let dp = dir.cast::<u8>();
         let np = dp.add(4).cast::<u16>();
         let n = ptr::read_unaligned(np) as usize;

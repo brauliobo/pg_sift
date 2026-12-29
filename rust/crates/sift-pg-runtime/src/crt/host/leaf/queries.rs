@@ -188,15 +188,22 @@ unsafe extern "C" fn lease_table_init(ptr: *mut c_void, _arg: *mut c_void) {
         }
     }
 }
+#[repr(C)]
+struct DhashCtrlHead {
+    tranche: c_int,
+    key_size: u32,
+    val_size: u32,
+}
 unsafe fn init_dhash_ctrl(ctrl: *mut u8, tranche: c_int, key_sz: u32, val_sz: u32) {
     unsafe {
         let l = shm_layouts();
         ptr::write_bytes(ctrl.cast::<u8>(), 0, l.dhash_ctrl_sz);
         let mut o = [ptr::null_mut::<c_void>(); 6];
         pg::sift_crt_pg_dhash_fields(ctrl.cast_const().cast(), o.as_mut_ptr().cast());
-        ctrl.cast::<c_int>().write_unaligned(tranche);
-        ctrl.byte_add(4).cast::<u32>().write_unaligned(key_sz);
-        ctrl.byte_add(8).cast::<u32>().write_unaligned(val_sz);
+        let head = ctrl.cast::<DhashCtrlHead>();
+        ptr::addr_of_mut!((*head).tranche).write_unaligned(tranche);
+        ptr::addr_of_mut!((*head).key_size).write_unaligned(key_sz);
+        ptr::addr_of_mut!((*head).val_size).write_unaligned(val_sz);
         LWLockInitialize(o[1].cast(), tranche);
         for s in 0..SIFT_DHASH_SHARDS {
             let sh = ctrl

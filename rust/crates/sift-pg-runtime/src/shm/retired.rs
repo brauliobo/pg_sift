@@ -100,7 +100,9 @@ unsafe extern "C" fn retired_ovf_match_db(
     _val: *const c_void,
     arg: *mut c_void,
 ) -> bool {
-    unsafe { (*key.cast::<RelFileLocator>()).db_oid == *arg.cast::<u32>() }
+    unsafe {
+        (*key.cast::<RelFileLocator>()).db_oid == core::ptr::read_unaligned(arg.cast::<u32>())
+    }
 }
 pub(crate) unsafe fn sift_retired_pool_put(
     pools: *mut c_void,

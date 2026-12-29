@@ -77,7 +77,10 @@ pub(super) use crate::abi::consts::SIFT_WRITE_SHARED;
 pub(super) const SIFT_EDIT_HEAD: usize = 96;
 use crate::maint::vacuum::sift_vacuum_rewrite_cap;
 pub(super) unsafe extern "C" fn put_floor_xmin_cb(meta: *mut c_void, _arg: *mut c_void) -> bool {
-    unsafe { ptr::write_unaligned(meta.byte_add(408).cast::<u32>(), 7u32) };
+    unsafe {
+        ptr::addr_of_mut!((*meta.cast::<crate::maint::core::CMetaPageHead>()).scope_floor[0].xmin)
+            .write_unaligned(7u32);
+    }
     true
 }
 pub(super) fn truncate_tail_rs(

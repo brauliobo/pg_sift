@@ -17,6 +17,7 @@ pub mod zero;
 #[repr(transparent)]
 #[derive(Debug)]
 pub struct FnTable<const N: usize>(pub [*const (); N]);
+// SAFETY: `FnTable` holds only immutable static function pointers exported to C.
 unsafe impl<const N: usize> Sync for FnTable<N> {}
 
 unsafe extern "C" {

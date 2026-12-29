@@ -398,7 +398,6 @@ impl SiftError {
     }
 
     #[cold]
-    #[inline(never)]
     pub fn from_err_buf(status: SiftStatus, eb: &SiftErrBuf) -> Self {
         let msg = eb.msg_str().to_owned();
         let detail = eb.detail_str().to_owned();
