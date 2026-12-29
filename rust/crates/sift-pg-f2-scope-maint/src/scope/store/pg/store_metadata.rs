@@ -172,19 +172,22 @@ sift_pg_base::pg_plain_fns! {
 #[inline]
 pub(crate) unsafe fn sift_pg_w4_table_close_nolock(heap: *mut HostRel) {
     unsafe {
-        sift_pg_base::pg::externs::table_close(heap, 0);
+        sift_pg_base::pg::externs::table_close(heap, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w4_rel_close_nolock(rel: *mut HostRel) {
     unsafe {
-        sift_pg_base::pg::externs::relation_close(rel, 0);
+        sift_pg_base::pg::externs::relation_close(
+            rel,
+            sift_pg_base::pg::LockMode::NO_LOCK.as_raw(),
+        );
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w4_index_close_nolock(rel: *mut HostRel) {
     unsafe {
-        sift_pg_base::pg::externs::index_close(rel, 0);
+        sift_pg_base::pg::externs::index_close(rel, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
     }
 }
 #[inline]
@@ -499,7 +502,10 @@ pub(crate) unsafe fn sift_pg_lineage_unlock(rel: *mut HostRel) {
 pub(crate) unsafe fn sift_pg_w6a_unlock_heap(heap_oid: u32, heap: *mut HostRel, locked: bool) {
     unsafe {
         if !heap.is_null() {
-            sift_pg_base::pg::externs::relation_close(heap, 0);
+            sift_pg_base::pg::externs::relation_close(
+                heap,
+                sift_pg_base::pg::LockMode::NO_LOCK.as_raw(),
+            );
         }
         if locked {
             sift_pg_base::pg::externs::UnlockRelationOid(

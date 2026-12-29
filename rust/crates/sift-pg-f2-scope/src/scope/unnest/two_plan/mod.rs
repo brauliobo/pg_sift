@@ -24,7 +24,7 @@ use crate::shared::{
     CSiftStrView,
 };
 use core::ffi::{CStr, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 const MONTH_BIN_FIRST_DAY: i64 =
@@ -870,7 +870,7 @@ pub unsafe extern "C" fn sift_rs_two_stream_specs(
         if n < 2 || n > 32 || exact_f {
             return SiftStatus::Ok;
         }
-        let sl = slice::from_raw_parts(specs.cast::<*const CSiftAggSpec>(), n as usize);
+        let sl = sift_pg_base::guard::opt_slice(specs.cast::<*const CSiftAggSpec>(), n as usize);
         let mut base: *const CSiftAggSpec = ptr::null();
         for &sp in sl {
             let s = &*sp;

@@ -65,8 +65,10 @@ fn encode_payload(
         let d0bytes = core::mem::size_of_val(dset_ids[0]);
         let d1bytes = core::mem::size_of_val(dset_ids[1]);
         buf.reserve(size_of::<ScopeCubePayHdr>() + lbytes + d0bytes + d1bytes);
-        let hdr_bytes =
-            slice::from_raw_parts((&raw const hdr).cast::<u8>(), size_of::<ScopeCubePayHdr>());
+        let hdr_bytes = sift_pg_base::guard::opt_slice(
+            (&raw const hdr).cast::<u8>(),
+            size_of::<ScopeCubePayHdr>(),
+        );
         buf.extend_from_slice(hdr_bytes);
         if lbytes > 0 {
             let lb = slice::from_raw_parts(leaf.as_ptr().cast::<u8>(), lbytes);
@@ -425,7 +427,7 @@ fn emit_spilled(
             if !got {
                 break;
             }
-            let pay = slice::from_raw_parts(pay_ptr, pay_len);
+            let pay = sift_pg_base::guard::opt_slice(pay_ptr, pay_len);
             let mut hdr = ScopeCubePayHdr::default();
             ptr::copy_nonoverlapping(
                 pay.as_ptr(),

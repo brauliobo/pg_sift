@@ -481,7 +481,9 @@ pub unsafe fn collect_active_fks(
                 for i in 0..(sdr.ngroups as usize) {
                     check_interrupts(err)?;
                     let rec = sdr.groups.cast::<u8>().add(i * rsz);
-                    let cnt = *rec.add((nk as usize) * size_of::<i64>()).cast::<u64>();
+                    let cnt = core::ptr::read_unaligned(
+                        rec.add((nk as usize) * size_of::<i64>()).cast::<u64>(),
+                    );
                     let kval = *rec.cast::<i64>().add(slot as usize);
                     if cnt == 0 || kval == SIFT_SCOPE_DIM_NULL {
                         continue;

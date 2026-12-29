@@ -153,7 +153,7 @@ pub(crate) unsafe fn sort_lazy_table<T, K: Ord>(
     }
     if n > 1 {
         sift_host::sort::sort_unstable_by_key(
-            unsafe { core::slice::from_raw_parts_mut(ptr, n as usize) },
+            unsafe { sift_pg_base::guard::opt_slice_mut(ptr, n as usize) },
             key,
         );
     }

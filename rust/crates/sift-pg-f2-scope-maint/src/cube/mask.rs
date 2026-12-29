@@ -138,7 +138,7 @@ fn alloc_mask<'a>(total_granules: u64, out: &mut SiftScopeReadMaskC) -> &'a mut 
             want,
             kept: 0,
         };
-        slice::from_raw_parts_mut(want, nw)
+        sift_pg_base::guard::opt_slice_mut(want, nw)
     }
 }
 unsafe fn mark_keys(
@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_rmask_want_span(
     let (words, total) = unsafe {
         let kr = &*k;
         (
-            slice::from_raw_parts(kr.want, rmask_words(u64::from(kr.n))),
+            sift_pg_base::guard::opt_slice(kr.want, rmask_words(u64::from(kr.n))),
             kr.n,
         )
     };

@@ -641,7 +641,7 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
             }
             let mut new_gen = 0u64;
             crate::pg_result(rel, || sift_pg_w6b_manifest_new_gen(rel, 1, &mut new_gen));
-            let nrows = (*(part.byte_add(32).cast::<u64>())) as u32;
+            let nrows = core::ptr::read_unaligned(part.byte_add(32).cast::<u64>()) as u32;
             moved_ref = sift_f2s_write_summary(
                 rel,
                 ord,

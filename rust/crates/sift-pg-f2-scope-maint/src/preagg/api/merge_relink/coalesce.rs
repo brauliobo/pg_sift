@@ -144,8 +144,8 @@ pub(super) unsafe fn coalesce_carried_runs(
             )
             .cast::<*const sift_pg_col::host::types::CSiftPart>();
             for (i, r) in slice.iter().enumerate() {
-                let sp = sift_part_open_desc(index, &r.rec.part, SIFT_DERIVED_PART_ID)
-                    .cast::<CPart>();
+                let sp =
+                    sift_part_open_desc(index, &r.rec.part, SIFT_DERIVED_PART_ID).cast::<CPart>();
                 let pp: *const CPreaggPart = if has_lookup {
                     let dlp = sift_derived_list_open(index, sp.cast());
                     dlps[i] = dlp;
@@ -219,8 +219,8 @@ pub(super) unsafe fn coalesce_carried_runs(
                         *(*inputs.add(i)).codes.add(ul) = cm;
                     }
                 } else {
-                    let part_codes = host_alloc_bytes(n * size_of::<*const u32>(), true)
-                        .cast::<*const u32>();
+                    let part_codes =
+                        host_alloc_bytes(n * size_of::<*const u32>(), true).cast::<*const u32>();
                     if !sift_preagg_union_part_dicts(
                         index,
                         leaf,

@@ -66,7 +66,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
         crate::pg_result(fz.index, || {
             sift_pg_w5a_part_open_desc(fz.index, d.cast(), part_id as u32, &mut part)
         });
-        let ngranules = *(part.byte_add(48).cast::<u32>());
+        let ngranules = core::ptr::read_unaligned(part.byte_add(48).cast::<u32>());
         if ngranules > 0 {
             if fz.wb.is_null() {
                 worker_builders_init(fz, store.cast());

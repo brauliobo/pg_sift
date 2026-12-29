@@ -190,11 +190,11 @@ unsafe fn build_end_emit(
             let nnodes = (*v.nnodes) as usize;
             let evictions = *v.evictions;
             if nactive > 1 {
-                let ks = core::slice::from_raw_parts_mut(*v.keys_ptr, nactive);
+                let ks = sift_pg_base::guard::opt_slice_mut(*v.keys_ptr, nactive);
                 sift_host::sort::sort_unstable_by_key(&mut ks[..], |kp| (**kp).ord);
             }
             if nnodes > 1 {
-                let ns = core::slice::from_raw_parts_mut(*v.nodes_ptr, nnodes);
+                let ns = sift_pg_base::guard::opt_slice_mut(*v.nodes_ptr, nnodes);
                 if evictions > 0 {
                     sift_host::sort::sort_unstable_by(&mut ns[..], &mut |x, y| {
                         x.pm_ord

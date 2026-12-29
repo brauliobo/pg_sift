@@ -391,7 +391,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
                     tail.l0_bounds.time_max[1],
                 );
             *read_slab.add(k) = sl_ok;
-            let cd_flags = *(p.tails.add(k).byte_add(76).cast::<u16>());
+            let cd_flags = core::ptr::read_unaligned(p.tails.add(k).byte_add(76).cast::<u16>());
             wanted[k] = keys_ok
                 && (wanted[k] || tail.has_col_delta)
                 && sift_rs_f2b_entry_meets_span(

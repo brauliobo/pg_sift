@@ -258,7 +258,8 @@ pub(crate) unsafe fn sift_derived_schedule(
                     pw as i32
                 };
                 let walk_rel = *(walk_buf.as_ptr().cast::<*mut c_void>());
-                let walk_ver = *(walk_buf.as_ptr().cast::<u8>().add(32).cast::<u64>());
+                let walk_ver =
+                    core::ptr::read_unaligned(walk_buf.as_ptr().cast::<u8>().add(32).cast::<u64>());
                 let meta_ok = sift_pdl_pg_buffer_is_valid(walk_rel)?;
                 let mut rp = SiftScheduleRunPlanC::default();
                 sift_derived_schedule_plan_run(

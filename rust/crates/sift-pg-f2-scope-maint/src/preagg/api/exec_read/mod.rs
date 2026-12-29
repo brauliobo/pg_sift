@@ -571,7 +571,7 @@ pub(super) unsafe fn cd_apply_rowbuf_exec(
             if ctx.elem_span_set && ctx.elem_new_cnt != ctx.elem_old_cnt {
                 let delta = i64::from(ctx.elem_new_cnt) - i64::from(ctx.elem_old_cnt);
                 let es = *(*rb).estart.add(ctx.elem_pcol as usize);
-                let offsets = slice::from_raw_parts_mut(es, nrows as usize + 1);
+                let offsets = sift_pg_base::guard::opt_slice_mut(es, nrows as usize + 1);
                 for offset in &mut offsets[ctx.row as usize + 1..] {
                     *offset = (i64::from(*offset) + delta) as u32;
                 }
@@ -802,9 +802,9 @@ unsafe fn encode_dictionaries(
                 sift_granule_strs_range(view, phys, 0, n, sv);
                 let strings =
                     slice::from_raw_parts_mut(sp.cast::<MaybeUninit<*const c_char>>(), nu);
-                let lengths = slice::from_raw_parts_mut(sl.cast::<MaybeUninit<u32>>(), nu);
-                let nulls = slice::from_raw_parts_mut(nv.cast::<MaybeUninit<bool>>(), nu);
-                for (r, sc) in slice::from_raw_parts(sv, nu).iter().enumerate() {
+                let lengths = sift_pg_base::guard::opt_slice_mut(sl.cast::<MaybeUninit<u32>>(), nu);
+                let nulls = sift_pg_base::guard::opt_slice_mut(nv.cast::<MaybeUninit<bool>>(), nu);
+                for (r, sc) in sift_pg_base::guard::opt_slice(sv, nu).iter().enumerate() {
                     strings[r].write(sc.p);
                     lengths[r].write(sc.len);
                     nulls[r].write(sc.isnull);

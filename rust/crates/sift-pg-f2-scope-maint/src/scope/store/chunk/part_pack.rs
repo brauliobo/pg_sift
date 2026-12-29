@@ -285,7 +285,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_prepare_sub(
             rlen as u64,
             (*buf_ref).cast::<c_void>().cast(),
         )?;
-        let raw_slice = slice::from_raw_parts(*buf_ref, rlen);
+        let raw_slice = sift_pg_base::guard::opt_slice(*buf_ref, rlen);
         let crc = crc32c(raw_slice);
         let mut out_len = 0u64;
         let (mut hm, mut hmr, mut rr) = (false, false, false);

@@ -421,7 +421,7 @@ pub unsafe fn sift_preagg_distinct_remap(
             let mapped = *d.row_codes.add(r.off as usize);
             sift_preagg_distinct_add(&mut remapped, i64::from(mapped), dict, 1);
         } else if r.mode == SIFT_PDIST_DICT_BM {
-            let bslice = slice::from_raw_parts(bytes, usize::from(r.len));
+            let bslice = sift_pg_base::guard::opt_slice(bytes, usize::from(r.len));
             for (i, &b) in bslice.iter().enumerate() {
                 let mut bits = u32::from(b);
                 while bits != 0 {

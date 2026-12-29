@@ -168,7 +168,7 @@ unsafe fn plan_meas_only_repair(
     sift_pg_base::guard::call_host(|err| unsafe {
         let pr = &mut *p;
         let n = (*pr.old).l1_count as usize;
-        let saved_node = core::slice::from_raw_parts(pr.dirty_node, n).to_vec();
+        let saved_node = sift_pg_base::guard::opt_slice(pr.dirty_node, n).to_vec();
         let saved_refs = if !pr.dirty_refs.is_null() {
             Some(core::slice::from_raw_parts(pr.dirty_refs, n).to_vec())
         } else {

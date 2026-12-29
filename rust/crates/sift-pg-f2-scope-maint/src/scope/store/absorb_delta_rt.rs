@@ -36,7 +36,7 @@ use crate::scope::store::types::{CGenMap, CManifestRead, sift_pg_meta_map};
 use crate::shared::CSiftPartitionEntry;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
@@ -445,7 +445,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_deltas_run(
             }
         }
         if d.nabsorbing > 1 {
-            let sl = slice::from_raw_parts_mut(d.absorbing, d.nabsorbing as usize);
+            let sl = sift_pg_base::guard::opt_slice_mut(d.absorbing, d.nabsorbing as usize);
             sl.sort_unstable();
             let mut w = 0usize;
             for r in 0..sl.len() {

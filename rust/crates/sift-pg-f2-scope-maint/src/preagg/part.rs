@@ -151,7 +151,7 @@ pub(crate) unsafe fn preagg_cube_desc_unpack(
             );
             return;
         }
-        let bytes = core::slice::from_raw_parts(src.cast::<u8>(), 88);
+        let bytes = sift_pg_base::guard::opt_slice(src.cast::<u8>(), 88);
         if let Ok(cd) = PreaggCubeDesc::decode(WireLayout::LegacyV2, bytes) {
             *dst = cd;
         }

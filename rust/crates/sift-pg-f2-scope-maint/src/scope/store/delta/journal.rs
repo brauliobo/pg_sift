@@ -136,7 +136,7 @@ fn decode_dj_payload_palloc(
                 return Err(e);
             }
         }
-        let raw_slice = slice::from_raw_parts(raw_ptr, raw_len);
+        let raw_slice = sift_pg_base::guard::opt_slice(raw_ptr, raw_len);
         if crc32c(raw_slice) != hdr.crc32c {
             host_pfree(raw_ptr);
             return Ok(ptr::null_mut());
@@ -303,7 +303,7 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
             reserved: [0; 2],
         };
         let mut buf = Vec::with_capacity(sec_len as usize);
-        let hdr_bytes = slice::from_raw_parts(
+        let hdr_bytes = sift_pg_base::guard::opt_slice(
             (&raw const hdr).cast::<u8>(),
             size_of::<CScopeDeltaJournalHdr>(),
         );

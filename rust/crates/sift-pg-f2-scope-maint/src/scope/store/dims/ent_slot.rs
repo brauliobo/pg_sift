@@ -343,9 +343,9 @@ pub(crate) unsafe fn sift_rs_f2b_slot_bisect(
         let found = bisect_slot_range(n as usize, gidx, |mid| {
             let idx = ord.map_or(mid, |o| o[mid] as usize);
             let p = slots_base.add(idx * slot_stride);
-            let base = p.add(base_off).cast::<u32>().read();
-            let ng = p.add(ng_off).cast::<u32>().read();
-            let pf = p.add(phys_first_off).cast::<u32>().read();
+            let base = p.add(base_off).cast::<u32>().read_unaligned();
+            let ng = p.add(ng_off).cast::<u32>().read_unaligned();
+            let pf = p.add(phys_first_off).cast::<u32>().read_unaligned();
             (idx, base, ng, pf)
         });
         match found {

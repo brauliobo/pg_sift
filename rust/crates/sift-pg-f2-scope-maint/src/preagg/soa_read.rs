@@ -383,7 +383,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_into(
             }
             written_bytes = total_bytes;
             let dst = (*cells_buf).data.add((*cells_buf).len as usize);
-            Some(slice::from_raw_parts_mut(dst, total_bytes))
+            Some(sift_pg_base::guard::opt_slice_mut(dst, total_bytes))
         }) else {
             return false;
         };

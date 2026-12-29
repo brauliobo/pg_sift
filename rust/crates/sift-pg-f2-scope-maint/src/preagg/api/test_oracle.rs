@@ -250,11 +250,11 @@ unsafe fn dict_code(pd: &SiftPartDictC, p: *const c_char, len: u32) -> i64 {
             let o0 = *pd.off.add(c);
             let o1 = *pd.off.add(c + 1);
             if o1 - o0 == len {
-                let s = core::slice::from_raw_parts(
+                let s = sift_pg_base::guard::opt_slice(
                     pd.bytes.cast::<u8>().add(o0 as usize),
                     len as usize,
                 );
-                let q = core::slice::from_raw_parts(p.cast::<u8>(), len as usize);
+                let q = sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize);
                 if s == q {
                     return c as i64;
                 }

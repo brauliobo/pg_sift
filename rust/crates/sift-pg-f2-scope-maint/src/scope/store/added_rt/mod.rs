@@ -674,7 +674,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
         let mut need =
             p.nadd > 0 || { super::query_rt::sift_f2b_hook_pend_need_mask(p_ptr.cast(), mr_ptr) };
         if !need {
-            let mr_n = *mr_ptr.cast::<u8>().add(8).cast::<i32>();
+            let mr_n = core::ptr::read_unaligned(mr_ptr.cast::<u8>().add(8).cast::<i32>());
             for tv in sift_pg_base::guard::opt_slice(p.tails, mr_n.max(0) as usize) {
                 if tv.has_col_delta || tv.l0_head != INVALID_BLOCK_NUMBER {
                     need = true;

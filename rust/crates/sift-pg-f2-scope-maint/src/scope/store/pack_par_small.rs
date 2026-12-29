@@ -84,7 +84,7 @@ fn small_pack_one(w: &SmallPackWindow, i: u32) {
             &mut eb,
         );
         if !jb.have_crc {
-            jb.crc = crc32c(slice::from_raw_parts(jb.raw, jb.rlen as usize));
+            jb.crc = crc32c(sift_pg_base::guard::opt_slice(jb.raw, jb.rlen as usize));
         }
         jb.clen = if zst == SiftStatus::Ok && clen > 0 && clen < jb.rlen as usize {
             clen as u32
@@ -109,8 +109,8 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (plan, chunks) = (
-            slice::from_raw_parts_mut(plan_ptr, usize::from(nplan)),
-            slice::from_raw_parts_mut(chunks_ptr, usize::from(nplan)),
+            sift_pg_base::guard::opt_slice_mut(plan_ptr, usize::from(nplan)),
+            sift_pg_base::guard::opt_slice_mut(chunks_ptr, usize::from(nplan)),
         );
         let spans = if nspans == 0 || spans_ptr.is_null() {
             &[]

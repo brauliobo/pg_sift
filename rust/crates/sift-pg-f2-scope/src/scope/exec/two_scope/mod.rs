@@ -237,7 +237,9 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
         for i in 0..(dim.ngroups as usize) {
             let rec_ptr = dim.groups.cast::<u8>().add(i * rec_size);
             let keys = slice::from_raw_parts(rec_ptr.cast::<i64>(), nk as usize);
-            let cnt = *rec_ptr.add((nk as usize) * size_of::<i64>()).cast::<u64>();
+            let cnt = core::ptr::read_unaligned(
+                rec_ptr.add((nk as usize) * size_of::<i64>()).cast::<u64>(),
+            );
             let gm = slice::from_raw_parts(
                 rec_ptr.add(gm_off).cast::<SiftScopeGroupMC>(),
                 usize::from(c.shape.nmeas),
@@ -365,9 +367,11 @@ pub unsafe fn sift_rs_two_scope_ent_month_match(
         let mut nmatched = 0usize;
         for i in 0..(dim.ngroups as usize) {
             let rec_ptr = dim.groups.cast::<u8>().add(i * rec_size);
-            let keys = slice::from_raw_parts(rec_ptr.cast::<i64>(), enk as usize);
-            let cnt = *rec_ptr.add((enk as usize) * size_of::<i64>()).cast::<u64>();
-            let gm = slice::from_raw_parts(
+            let keys = sift_pg_base::guard::opt_slice(rec_ptr.cast::<i64>(), enk as usize);
+            let cnt = core::ptr::read_unaligned(
+                rec_ptr.add((enk as usize) * size_of::<i64>()).cast::<u64>(),
+            );
+            let gm = sift_pg_base::guard::opt_slice(
                 rec_ptr.add(gm_off).cast::<SiftScopeGroupMC>(),
                 usize::from(c.shape.nmeas),
             );
@@ -460,7 +464,7 @@ pub unsafe fn sift_rs_two_scope_replicate_key_row0(vec: &mut CSiftVec, n: u32) {
 }
 #[inline]
 unsafe fn splat_first<T: Copy>(data: *mut u8, count: usize) {
-    let sl = unsafe { slice::from_raw_parts_mut(data.cast::<T>(), count) };
+    let sl = unsafe { sift_pg_base::guard::opt_slice_mut(data.cast::<T>(), count) };
     let v0 = sl[0];
     sl[1..].fill(v0);
 }

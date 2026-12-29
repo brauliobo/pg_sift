@@ -312,7 +312,8 @@ pub(crate) unsafe fn sift_f2s_replacements(
             } else {
                 0
             };
-            let cd_flags = *(p.tails.add(k as usize).byte_add(76).cast::<u16>());
+            let cd_flags =
+                core::ptr::read_unaligned(p.tails.add(k as usize).byte_add(76).cast::<u16>());
             let td = sc.time_leaf >= 0
                 && if !crate::scope::store::cfg::structs::sift_pg_rel_is_index(p.rel) {
                     (cd_flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1)) != 0
@@ -374,7 +375,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
                             want.as_mut_ptr(),
                         );
                     }
-                    let npatches = *(map.byte_add(64).cast::<u32>());
+                    let npatches = core::ptr::read_unaligned(map.byte_add(64).cast::<u32>());
                     let alloc_n =
                         u64::from(npatches).min(rem).max(1) as usize * core::mem::size_of::<u64>();
                     let mut rp: *mut u8 = ptr::null_mut();

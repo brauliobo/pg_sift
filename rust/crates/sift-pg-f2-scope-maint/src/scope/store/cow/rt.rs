@@ -153,7 +153,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reader_read(
         Phase::ScopeCowRead.visit();
         let r = &mut *r_ptr;
         let dir = &*r.cow;
-        let spans = slice::from_raw_parts(r.cow.add(1).cast::<CScopeCowSpan>(), dir.n as usize);
+        let spans =
+            sift_pg_base::guard::opt_slice(r.cow.add(1).cast::<CScopeCowSpan>(), dir.n as usize);
         if !range_within(off, len, dir.len) {
             let part_gen = (*r.part.cast::<PartHdrPrefix>()).part_gen;
             return crate::status_of(

@@ -3,7 +3,7 @@ pub use crate::f2::scope::store::common::{CScopePartitionV3, CSiftScopePartMapEn
 use crate::scope::store::lineage::remap::{CScopeGenerationRunV3, CSiftScopeGenSwap};
 use core::ffi::c_char;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_scope_store::lineage_handoff::{HandoffMapPlanOutput, V3GenRunLike};
 use sift_f2_scope_store::list_meas::compute_elem_offsets;
 use sift_f2_scope_store::slot_dims::{
@@ -126,8 +126,8 @@ pub(crate) unsafe fn sift_rs_f2b_gen_map_put(
     let cap = (mask as usize) + 1;
     let (gs, vs) = unsafe {
         (
-            slice::from_raw_parts_mut(gens, cap),
-            slice::from_raw_parts_mut(vals, cap),
+            sift_pg_base::guard::opt_slice_mut(gens, cap),
+            sift_pg_base::guard::opt_slice_mut(vals, cap),
         )
     };
     gen_map_put(gs, vs, mask, gen_val, val)

@@ -602,7 +602,7 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
                 if !sift_rs_f2b_route_mask_worth(mask.kept, mask.n) {
                     return false;
                 }
-                let nmulti = *(multi.as_ptr().byte_add(24).cast::<u32>());
+                let nmulti = core::ptr::read_unaligned(multi.as_ptr().byte_add(24).cast::<u32>());
                 if nmulti > 0 {
                     sift_scope_member_mask_multi(
                         m,
@@ -647,22 +647,23 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
                 continue;
             }
             let nv = pred.nvals.max(0) as usize;
-            let vals: Vec<i64> = (0..nv)
-                .map(|v| unsafe { (*pred.vals.add(v).cast::<CColVal>()).v as i64 })
-                .collect();
-            let nulls: Vec<bool> = (0..nv)
-                .map(|v| unsafe { (*pred.vals.add(v).cast::<CColVal>()).isnull })
-                .collect();
             let (mut members, mut nm) = (ptr::null_mut::<i64>(), 0u32);
+            let collect_res = {
+                let vals: Vec<i64> = (0..nv)
+                    .map(|v| unsafe { (*pred.vals.add(v).cast::<CColVal>()).v as i64 })
+                    .collect();
+                let nulls: Vec<bool> = (0..nv)
+                    .map(|v| unsafe { (*pred.vals.add(v).cast::<CColVal>()).isnull })
+                    .collect();
+                sift_rs_f2b_route_collect_members(
+                    vals.as_slice(),
+                    nulls.as_slice(),
+                    &mut members,
+                    &mut nm,
+                )
+            };
             unsafe {
-                crate::pg_result(rel, || {
-                    sift_rs_f2b_route_collect_members(
-                        &vals[..nv],
-                        &nulls[..nv],
-                        &mut members,
-                        &mut nm,
-                    )
-                });
+                crate::pg_result(rel, || collect_res);
             }
             let r = unsafe {
                 sift_f2_scope_build_member_router_storage(&st, ord, snap, members, nm, mcxt)

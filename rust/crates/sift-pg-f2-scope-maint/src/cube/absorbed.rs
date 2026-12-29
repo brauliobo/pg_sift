@@ -415,7 +415,7 @@ pub(crate) unsafe fn sift_scope_absorbed_add(
                 },
             );
         }
-        let ent_mut = slice::from_raw_parts_mut(ar.ent, ar.nentries as usize);
+        let ent_mut = sift_pg_base::guard::opt_slice_mut(ar.ent, ar.nentries as usize);
         ent_mut[i].n += n;
         for e in &mut ent_mut[(i + 1)..] {
             e.off += u64::from(n);

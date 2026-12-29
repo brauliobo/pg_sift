@@ -288,7 +288,7 @@ fn eval_conj_base_ffi<'a>(
             }
             let _ = SCMP_NE;
         } else {
-            let vals = slice::from_raw_parts(vvec.data.cast::<i64>().add(abs_at), cnt);
+            let vals = sift_pg_base::guard::opt_slice(vvec.data.cast::<i64>().add(abs_at), cnt);
             cj.eval_i64_chunk(vals, vvalid, &mut bits[..nwords]);
         }
         vvalid
@@ -307,7 +307,7 @@ fn apply_kcol_jnull(
     unsafe {
         let nwords = cnt.div_ceil(64);
         let kvec = &ev[kcol];
-        let kinds = slice::from_raw_parts(kvec.data.cast::<i64>().add(abs_at), cnt);
+        let kinds = sift_pg_base::guard::opt_slice(kvec.data.cast::<i64>().add(abs_at), cnt);
         let kvalid = if kvec.all_valid || kvec.valid.is_null() {
             None
         } else {
@@ -336,9 +336,9 @@ fn xtest_unpack_inputs<'a>(
 ) -> (&'a [CSiftVec], &'a [u32], &'a [u64], Option<&'a [u64]>) {
     unsafe {
         let pwords = np.div_ceil(64);
-        let evs = slice::from_raw_parts(ev, nev as usize);
-        let offs = slice::from_raw_parts(offsets_in, np + 1);
-        let held_sl = slice::from_raw_parts(held, VEC_WORDS);
+        let evs = sift_pg_base::guard::opt_slice(ev, nev as usize);
+        let offs = sift_pg_base::guard::opt_slice(offsets_in, np + 1);
+        let held_sl = sift_pg_base::guard::opt_slice(held, VEC_WORDS);
         let dv_sl = if doc_valid.is_null() {
             None
         } else {
@@ -541,17 +541,7 @@ pub unsafe fn sift_rs_xtest_eval_pair(
             }
         }
         unnest_any_parents_pair_based(
-            offs_in,
-            base,
-            np,
-            &eng.keep,
-            &eng.keep2,
-            held_sl,
-            dv_sl,
-            yes1,
-            yes2,
-            known1,
-            known2,
+            offs_in, base, np, &eng.keep, &eng.keep2, held_sl, dv_sl, yes1, yes2, known1, known2,
         );
         if !elems_tested_out.is_null() {
             *elems_tested_out = (*elems_tested_out).wrapping_add(tested);

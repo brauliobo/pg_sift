@@ -285,7 +285,7 @@ fn raw_take<'a>(c: &mut WireCurC, n: usize) -> Option<&'a [u8]> {
         if c.avail() < n {
             return None;
         }
-        let sl = slice::from_raw_parts(c.p.cast::<u8>(), n);
+        let sl = sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), n);
         c.p = c.p.add(n);
         Some(sl)
     }

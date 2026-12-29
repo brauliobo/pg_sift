@@ -340,7 +340,7 @@ pub(crate) unsafe fn sift_f2s_build_view(
             let pid = sift_pg_base::pg::externs::MyProcPid;
             let generation = s.part_gen;
             let base = (*sift_pg_w5a_part_section(s.part, SEC_GRANULES)).off + gd.data_off;
-            let count = usize::from(*gv.hdr.byte_add(6).cast::<u16>());
+            let count = usize::from(core::ptr::read_unaligned(gv.hdr.byte_add(6).cast::<u16>()));
             let chunks = opt_slice(gv.hdr.add(1).cast::<CChunkRef>(), count);
             super::pg_leaf::span(&format!(
                 "record {pid} {generation} {g} {base} {} {count}",
@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_f2s_project(
             (
                 &*p_ptr,
                 &*s_ptr.cast::<CScopeSlotFull>(),
-                core::slice::from_raw_parts(view.hdr.add(1).cast::<CChunkRef>(), n),
+                sift_pg_base::guard::opt_slice(view.hdr.add(1).cast::<CChunkRef>(), n),
                 opt_slice_mut(want, n.saturating_sub(1)),
             )
         };

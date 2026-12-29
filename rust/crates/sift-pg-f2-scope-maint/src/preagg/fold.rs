@@ -14,9 +14,7 @@ use sift_f2_preagg::fold::{
     StreamFoldStep, is_fact_rollup,
 };
 use sift_f2_preagg::image::{PreaggImageSet, dict_find_sorted, strip_pg_varlena};
-use sift_f2_preagg::wire::{
-    PreaggGroupHdr, PreaggSketchSpec, SIFT_PCUBE_ELEM_ENUM, WireLayout,
-};
+use sift_f2_preagg::wire::{PreaggGroupHdr, PreaggSketchSpec, SIFT_PCUBE_ELEM_ENUM, WireLayout};
 
 struct HoistedGranule {
     cols_ptr: *const SiftColIn,
@@ -321,8 +319,7 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
                     &mut need_str_vals,
                 );
             }
-            let cols_r: Vec<FoldCol<'static>> =
-                borrow_cols_filtered(cols, nc, nr, &need_str_vals);
+            let cols_r: Vec<FoldCol<'static>> = borrow_cols_filtered(cols, nc, nr, &need_str_vals);
             let dict_storage: Vec<Option<BorrowedDict<'static>>> =
                 borrow_dicts_filtered(opt_slice(dicts, nc), nc, &need_dict_entries);
             FOLD_SCRATCH.with(|cell| {
@@ -579,7 +576,9 @@ unsafe fn with_stream_inputs<R>(
     for acc in &st.cubes {
         mark_cube_needs(
             &acc.cd,
-            acc.sketches.iter().map(|sp| (sp.kind, usize::from(sp.leaf))),
+            acc.sketches
+                .iter()
+                .map(|sp| (sp.kind, usize::from(sp.leaf))),
             nc,
             &mut need_dict_entries,
             &mut need_str_vals,
@@ -649,7 +648,9 @@ pub unsafe fn sift_rs_preagg_stream_fold_rows(
             nrows,
             dicts,
             selected,
-            |st, cr, dv, sel, nr| st.fold_granule_rows(&CAbiHost, cr, dv, sr, nr, sel, cap, can_spill),
+            |st, cr, dv, sel, nr| {
+                st.fold_granule_rows(&CAbiHost, cr, dv, sr, nr, sel, cap, can_spill)
+            },
         );
         *probes_out = st.take_probes();
         sift_pg_base::guard::write_opt(rows_out, st.rows);

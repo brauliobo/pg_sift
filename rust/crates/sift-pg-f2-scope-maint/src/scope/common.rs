@@ -122,7 +122,7 @@ pub unsafe fn scope_rec_view(s: &SiftScopeShapeC, rec: *const u8, nk: u32) -> Sc
     });
     let keys = rec.cast::<i64>();
     unsafe {
-        let cnt = *rec.add(lay.cnt_off).cast::<u64>();
+        let cnt = core::ptr::read_unaligned(rec.add(lay.cnt_off).cast::<u64>());
         let gm = rec.add(lay.gm_off).cast::<SiftScopeGroupMC>();
         let ge = lay.ge_off.map_or(core::ptr::null(), |off| {
             rec.add(off).cast::<SiftScopeGroupExtC>()

@@ -206,11 +206,11 @@ pub unsafe fn sift_topk_offer_excl(
                 let bytes = (hr.cap as usize) * size_of::<SiftScopeNewestC>();
                 hr.e = repalloc_or_alloc(hr.e.cast::<u8>(), bytes).cast::<SiftScopeNewestC>();
             }
-            let entries = slice::from_raw_parts_mut(hr.e, hr.n as usize);
+            let entries = sift_pg_base::guard::opt_slice_mut(hr.e, hr.n as usize);
             topk_insert_sift_up(entries, &mut hr.excl_bits, ord, idx, cand, excl);
         } else {
             hr.dropped = true;
-            let entries = slice::from_raw_parts_mut(hr.e, hr.n as usize);
+            let entries = sift_pg_base::guard::opt_slice_mut(hr.e, hr.n as usize);
             topk_offer_full(entries, hr.n as usize, &mut hr.excl_bits, ord, cand, excl);
         }
     }

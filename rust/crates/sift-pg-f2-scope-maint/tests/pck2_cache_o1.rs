@@ -50,7 +50,13 @@ fn pck2_o1_monotonic_random_missing_extremes_and_eviction() {
         let ms: Vec<i64> = (0..64).map(|i| b * 100 + i).collect();
         let ks: Vec<Vec<i64>> = ms
             .iter()
-            .map(|&m| if m % 10 == 0 { vec![785, 900] } else { vec![m % 7] })
+            .map(|&m| {
+                if m % 10 == 0 {
+                    vec![785, 900]
+                } else {
+                    vec![m % 7]
+                }
+            })
             .collect();
         blks.push((ms, ks));
     }
@@ -66,7 +72,10 @@ fn pck2_o1_monotonic_random_missing_extremes_and_eviction() {
     assert_eq!(probe(&mut cache, &[785], &rand_m), exp_rev);
 
     assert_eq!(probe(&mut cache, &[424242], &mono), vec![false; mono.len()]);
-    assert_eq!(probe(&mut cache, &[424242], &rand_m), vec![false; rand_m.len()]);
+    assert_eq!(
+        probe(&mut cache, &[424242], &rand_m),
+        vec![false; rand_m.len()]
+    );
     assert!(cache.has_key_index(424242));
 
     assert_eq!(probe(&mut cache, &[785, 785], &mono), expected_785);
@@ -79,7 +88,17 @@ fn pck2_o1_monotonic_random_missing_extremes_and_eviction() {
     let ext_ms = vec![i64::MIN, -1_000_000, -1, 0, 1, i64::MAX - 1, i64::MAX];
     let ext_ks: Vec<Vec<i64>> = ext_ms.iter().map(|_| vec![11]).collect();
     let mut ext = Pck2Cache::from_decoded_blocks(vec![(ext_ms, ext_ks)], 4 * 1024 * 1024);
-    let mut q = vec![i64::MIN, i64::MIN + 1, -2, -1, 0, 1, 2, i64::MAX - 1, i64::MAX];
+    let mut q = vec![
+        i64::MIN,
+        i64::MIN + 1,
+        -2,
+        -1,
+        0,
+        1,
+        2,
+        i64::MAX - 1,
+        i64::MAX,
+    ];
     for _ in 0..8 {
         assert_eq!(
             probe(&mut ext, &[11], &q),
@@ -239,7 +258,8 @@ fn pck2_o1_20k_members_hash32_sentinel_and_hash64_fallback() {
 
     let sentinel_ms = vec![10, 100, i64::from(u32::MAX)];
     let sentinel_ks = vec![vec![786]; sentinel_ms.len()];
-    let mut sent = Pck2Cache::from_decoded_blocks(vec![(sentinel_ms, sentinel_ks)], 4 * 1024 * 1024);
+    let mut sent =
+        Pck2Cache::from_decoded_blocks(vec![(sentinel_ms, sentinel_ks)], 4 * 1024 * 1024);
     let sq = vec![
         -1,
         0,
@@ -258,7 +278,12 @@ fn pck2_o1_20k_members_hash32_sentinel_and_hash64_fallback() {
     assert_eq!(sent.key_index_kind(786), Some("hash32"));
     assert!(sent.key_index_is_hash_with_sentinel(786));
 
-    let hi64_ms = vec![10, i64::from(u32::MAX) + 1, i64::from(u32::MAX) + 100_000, i64::MAX];
+    let hi64_ms = vec![
+        10,
+        i64::from(u32::MAX) + 1,
+        i64::from(u32::MAX) + 100_000,
+        i64::MAX,
+    ];
     let hi64_ks = vec![vec![787]; hi64_ms.len()];
     let mut h64 = Pck2Cache::from_decoded_blocks(vec![(hi64_ms, hi64_ks)], 4 * 1024 * 1024);
     let hq = vec![
@@ -269,7 +294,10 @@ fn pck2_o1_20k_members_hash32_sentinel_and_hash64_fallback() {
         i64::MAX,
     ];
     for _ in 0..16 {
-        assert_eq!(probe(&mut h64, &[787], &hq), vec![true, false, true, true, true]);
+        assert_eq!(
+            probe(&mut h64, &[787], &hq),
+            vec![true, false, true, true, true]
+        );
     }
     assert_eq!(h64.key_index_kind(787), Some("hash64"));
 

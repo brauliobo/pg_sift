@@ -130,7 +130,7 @@ unsafe fn str_make(
     unsafe {
         let s = MemoryContextAlloc(cx.cast(), str_size(len)).cast::<u8>();
         *s.cast::<u32>() = len;
-        *s.add(4).cast::<u32>() = hash;
+        core::ptr::write_unaligned(s.add(4).cast::<u32>(), hash);
         if len > 0 {
             ptr::copy_nonoverlapping(p.cast::<u8>(), s.add(8), len as usize);
         }
@@ -245,7 +245,7 @@ pub unsafe fn sift_derived_cache_entity(
     unsafe {
         let base = c.cast::<u8>();
         let last_fk_valid = *base.add(OFF_LAST_FK_VALID).cast::<bool>();
-        let last_fk = *base.add(OFF_LAST_FK).cast::<i64>();
+        let last_fk = core::ptr::read_unaligned(base.add(OFF_LAST_FK).cast::<i64>());
         let attr = if last_fk_valid && last_fk == fk {
             *base.add(OFF_LAST_ATTR).cast::<*const c_void>()
         } else {
@@ -264,7 +264,7 @@ pub unsafe fn sift_derived_cache_entity(
             if found.is_null() {
                 found = sift_host_lookup_entity_probe_one(c, fk);
             }
-            *base.add(OFF_LAST_FK).cast::<i64>() = fk;
+            core::ptr::write_unaligned(base.add(OFF_LAST_FK).cast::<i64>(), fk);
             *base.add(OFF_LAST_ATTR).cast::<*const c_void>() = found;
             *base.add(OFF_LAST_FK_VALID).cast::<bool>() = true;
             found

@@ -159,7 +159,7 @@ unsafe extern "C" fn jump_write(arg: *mut c_void, bytes: *const c_void, n: u64) 
     unsafe {
         let j = &mut *arg.cast::<JumpSink>();
         if !j.jumped && n == 8 {
-            let sl = core::slice::from_raw_parts(bytes.cast::<u8>(), 8);
+            let sl = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), 8);
             if sl == j.trigger {
                 j.jumped = true;
                 (*j.out).len += 0x1_0000_0000u64;
@@ -249,15 +249,15 @@ fn scenario_ceilings(t: &mut TCheck) {
         };
         let ords: [u16; 2] = [1, 3];
         let mut mm: Vec<u8> = Vec::new();
-        mm.extend_from_slice(core::slice::from_raw_parts(
+        mm.extend_from_slice(sift_pg_base::guard::opt_slice(
             (&raw const mh).cast::<u8>(),
             core::mem::size_of_val(&mh),
         ));
-        mm.extend_from_slice(core::slice::from_raw_parts(
+        mm.extend_from_slice(sift_pg_base::guard::opt_slice(
             (&raw const bk).cast::<u8>(),
             core::mem::size_of_val(&bk),
         ));
-        mm.extend_from_slice(core::slice::from_raw_parts(
+        mm.extend_from_slice(sift_pg_base::guard::opt_slice(
             ords.as_ptr().cast::<u8>(),
             core::mem::size_of_val(&ords),
         ));

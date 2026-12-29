@@ -284,14 +284,15 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(
         sift_pdl_pg_par_worker_begin(w_buf, toc)?;
         let mut wf = [0u64; 6];
         sift_pdl_worker(w_buf, wf.as_mut_ptr().cast());
-        let w = wf[0] as *mut CClaimWindow;
-        let arena = wf[1] as *mut u8;
-        let index = wf[3] as *mut u8;
-        let snap = wf[4] as *mut u8;
-        let restored = wf[5] != 0;
+        let [w0, w1, w2, w3, w4, w5] = wf;
+        let w = w0 as *mut CClaimWindow;
+        let arena = w1 as *mut u8;
+        let index = w3 as *mut u8;
+        let snap = w4 as *mut u8;
+        let restored = w5 != 0;
         let (heap, rel, base) = worker_open_base(
             w_buf,
-            wf[2] as *mut sift_abi::HostRel,
+            w2 as *mut sift_abi::HostRel,
             index.cast(),
             unsafe { (*w).refresh_heap },
             unsafe { (*w).base },

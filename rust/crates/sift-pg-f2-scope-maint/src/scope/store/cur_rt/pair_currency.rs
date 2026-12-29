@@ -419,7 +419,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_changed(
             cap,
             (&raw mut diff).cast(),
         );
-        let diff_n = *(&raw const diff.raw).byte_add(24).cast::<u32>();
+        let diff_n = core::ptr::read_unaligned((&raw const diff.raw).byte_add(24).cast::<u32>());
         let changed = !exact || diff_n > 0;
         if !d_ptr.is_null() {
             let d = &mut *d_ptr;

@@ -200,7 +200,7 @@ pub(crate) unsafe fn sift_preagg_cell_counts_serialize(
             ngranules: hdr.ngranules,
             flags: 0,
         };
-        out.extend_from_slice(slice::from_raw_parts(
+        out.extend_from_slice(sift_pg_base::guard::opt_slice(
             (&raw const cc_hdr).cast::<u8>(),
             size_of::<SiftPreaggCellCountsHdr>(),
         ));
@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_preagg_cell_counts_serialize(
                     min_block_cells: gc.min_block_cells,
                     prunable_dim_mask: gc.prunable_dim_mask,
                 };
-                out.extend_from_slice(slice::from_raw_parts(
+                out.extend_from_slice(sift_pg_base::guard::opt_slice(
                     (&raw const c_gc).cast::<u8>(),
                     size_of::<SiftPreaggGranCount>(),
                 ));

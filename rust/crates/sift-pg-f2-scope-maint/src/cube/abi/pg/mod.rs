@@ -673,7 +673,7 @@ pub(crate) fn fill_refresh_spec_info(sp: &SiftScopeBuildSpecC, out: &mut SiftRef
     let em_budget = if sp.mem_budget > 0 {
         (sp.mem_budget as usize) / 4
     } else {
-        sift_mem_budget_bytes(2, 4, 1)
+        sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), 4, 1)
     };
     *out = SiftRefreshSpecInfoC {
         shape: sp.shape,

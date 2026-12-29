@@ -34,7 +34,7 @@ pub unsafe fn sift_rs_f2a_idix_rebuild(
 }
 pub unsafe fn sift_idix_note(ht: *mut u32, cap: u32, base: *const u8, stride: usize, slot: u32) {
     unsafe {
-        let id = *base.byte_add((slot as usize) * stride).cast::<i32>();
+        let id = core::ptr::read_unaligned(base.byte_add((slot as usize) * stride).cast::<i32>());
         let mask = cap - 1;
         let mut at = id_hash(id) & mask;
         while *ht.add(at as usize) != 0 {
@@ -57,7 +57,9 @@ pub unsafe fn sift_idix_find(
         if slot == 0 {
             return -1;
         }
-        let cand = unsafe { *base.byte_add(((slot - 1) as usize) * stride).cast::<i32>() };
+        let cand = unsafe {
+            core::ptr::read_unaligned(base.byte_add(((slot - 1) as usize) * stride).cast::<i32>())
+        };
         if cand == id {
             return (slot - 1) as i32;
         }
@@ -76,14 +78,17 @@ pub unsafe fn sift_idix_search(
         let mut hi = n;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let cand = *base.byte_add((mid as usize) * stride).cast::<i32>();
+            let cand =
+                core::ptr::read_unaligned(base.byte_add((mid as usize) * stride).cast::<i32>());
             if cand < id {
                 lo = mid + 1;
             } else {
                 hi = mid;
             }
         }
-        let hit = lo < n && { *base.byte_add((lo as usize) * stride).cast::<i32>() == id };
+        let hit = lo < n && {
+            core::ptr::read_unaligned(base.byte_add((lo as usize) * stride).cast::<i32>()) == id
+        };
         *found = hit;
         lo
     }

@@ -109,7 +109,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                 }
                 if status.is_ok() {
                     mdir_rel = blk.len as u32;
-                    let cbytes = core::slice::from_raw_parts(
+                    let cbytes = sift_pg_base::guard::opt_slice(
                         cells.as_ptr().cast::<u8>(),
                         nm * size_of::<SiftScopeMonthCellC>(),
                     );
@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                     if status.is_ok() {
                         stream_orig =
                             core::slice::from_raw_parts(prev.cast::<u8>(), blk_len as usize)
-                                == core::slice::from_raw_parts(
+                                == sift_pg_base::guard::opt_slice(
                                     blk.data.cast::<u8>(),
                                     blk_len as usize,
                                 );

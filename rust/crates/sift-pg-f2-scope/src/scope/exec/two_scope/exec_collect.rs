@@ -179,7 +179,7 @@ unsafe fn stage_members(
         while !ids.is_empty() {
             let take = ids.len().min(SIFT_VEC_LEN);
             g.neids = take as u32;
-            let hb = slice::from_raw_parts(core::ptr::from_ref(g).cast::<u8>(), hdr_sz);
+            let hb = sift_pg_base::guard::opt_slice(core::ptr::from_ref(g).cast::<u8>(), hdr_sz);
             tp.stage.write_bytes(hb, err)?;
             let ib = slice::from_raw_parts(ids.as_ptr().cast::<u8>(), take * size_of::<i64>());
             tp.stage.write_bytes(ib, err)?;

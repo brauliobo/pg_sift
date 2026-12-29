@@ -17,7 +17,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
         if (len as usize) < hsz_min {
             return Ok(false);
         }
-        let sl = slice::from_raw_parts(bytes.cast::<u8>(), len as usize);
+        let sl = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), len as usize);
         let mut hdr = SiftScopePartContribBlobHdrC::default();
         ptr::copy_nonoverlapping(sl.as_ptr(), ptr::from_mut(&mut hdr).cast::<u8>(), hsz_min);
         let mut pos = pcontrib_hdr_size(&hdr) as usize;

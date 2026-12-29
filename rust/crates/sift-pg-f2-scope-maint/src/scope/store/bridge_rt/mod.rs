@@ -542,8 +542,10 @@ pub(super) unsafe extern "C" fn mark_summary_cb(
 ) {
     unsafe {
         let summary = &*summary_raw;
-        let inputs =
-            core::slice::from_raw_parts_mut(arg.cast::<BridgeInputs>(), SIFT_BRIDGE_STRIPE_SLOTS);
+        let inputs = sift_pg_base::guard::opt_slice_mut(
+            arg.cast::<BridgeInputs>(),
+            SIFT_BRIDGE_STRIPE_SLOTS,
+        );
         let old = sift_pg_mcxt_switch(summary.owner);
         let mut gens = CGenMap {
             gen_arr: ptr::null_mut(),

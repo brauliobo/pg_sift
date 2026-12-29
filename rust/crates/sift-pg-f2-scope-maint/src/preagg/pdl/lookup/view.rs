@@ -59,7 +59,10 @@ pub(crate) fn derived_cache_prepare_view_rs(
         view.probe = derived_lookup_plan_rs(r, snap, cx, &mut view.probe_bytes, &mut view.status)?;
         if !entity.is_null() {
             unsafe {
-                *(view.stamps_raw.as_mut_ptr().add(8).cast::<u32>()) = rel_oid(entity.cast())
+                core::ptr::write_unaligned(
+                    view.stamps_raw.as_mut_ptr().add(8).cast::<u32>(),
+                    rel_oid(entity.cast()),
+                )
             };
             let lk = if !view.probe.is_null() {
                 PDL_NO_LOCK
@@ -182,7 +185,8 @@ pub(crate) fn derived_cache_open_rs(
             }
             unsafe { (*c).entity_idx = eidx.cast() };
         } else {
-            let ent_oid = unsafe { *(view.stamps_raw.as_ptr().add(8).cast::<u32>()) };
+            let ent_oid =
+                unsafe { core::ptr::read_unaligned(view.stamps_raw.as_ptr().add(8).cast::<u32>()) };
             if ent_oid != 0 {
                 unsafe {
                     (*c).entity_idx = sift_pdl_pg_index_open(

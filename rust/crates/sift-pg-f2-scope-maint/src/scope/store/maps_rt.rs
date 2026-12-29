@@ -411,7 +411,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_eval(
             let slen = (*(*rb.slen.add(kl_u)).add(e)) as usize;
             if slen == kbytes.len() {
                 let sp = *(*rb.s.add(kl_u)).add(e);
-                let cur = slice::from_raw_parts(sp.cast::<u8>(), slen);
+                let cur = sift_pg_base::guard::opt_slice(sp.cast::<u8>(), slen);
                 if cur == kbytes {
                     if *(*rb.isnull.add(vl_u)).add(e) {
                         return;

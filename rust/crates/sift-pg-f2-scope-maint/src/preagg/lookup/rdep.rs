@@ -56,7 +56,12 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
         if rdep_data.is_null() {
             return false;
         }
-        let (rdep_len, dv) = (dlp.byte_add(DLP_OFF_RDEP_LEN).cast::<u64>().read(), &*dirty);
+        let (rdep_len, dv) = (
+            dlp.byte_add(DLP_OFF_RDEP_LEN)
+                .cast::<u64>()
+                .read_unaligned(),
+            &*dirty,
+        );
         if !dv.entity_unchanged && (!dv.entity_exact || dv.entity_unkeyed_add) {
             return false;
         }
@@ -132,7 +137,10 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
 }
 unsafe fn view_probe_and_where(base: *const u8) -> (usize, *const core::ffi::c_char, usize) {
     unsafe {
-        let probe_bytes = base.add(VIEW_OFF_PROBE_BYTES).cast::<usize>().read();
+        let probe_bytes = base
+            .add(VIEW_OFF_PROBE_BYTES)
+            .cast::<usize>()
+            .read_unaligned();
         let where_ptr = {
             base.add(VIEW_OFF_WHERE)
                 .cast::<*const core::ffi::c_char>()

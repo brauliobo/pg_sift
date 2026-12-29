@@ -276,11 +276,11 @@ pub unsafe fn sift_rs_f2a_spm_diff(
             let members = palloc(pairs.len().max(1) * size_of::<i64>(), false).cast::<i64>();
             let dirty = palloc(groups.len().max(1) * size_of::<SiftScopeDirtyC>(), false)
                 .cast::<SiftScopeDirtyC>();
-            let mem_sl = slice::from_raw_parts_mut(members, pairs.len());
+            let mem_sl = sift_pg_base::guard::opt_slice_mut(members, pairs.len());
             for (dst, p) in mem_sl.iter_mut().zip(pairs.iter()) {
                 *dst = p.member;
             }
-            let dirty_sl = slice::from_raw_parts_mut(dirty, groups.len());
+            let dirty_sl = sift_pg_base::guard::opt_slice_mut(dirty, groups.len());
             for (dst, &(key, start, count)) in dirty_sl.iter_mut().zip(groups.iter()) {
                 *dst = SiftScopeDirtyC {
                     key,

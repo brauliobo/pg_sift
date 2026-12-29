@@ -295,7 +295,8 @@ pub(crate) unsafe fn sparse_read_day_mask_inner(
                     return Ok(false);
                 }
                 if want {
-                    let slice_bytes = slice::from_raw_parts(c.p.cast::<u8>(), clen as usize);
+                    let slice_bytes =
+                        sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), clen as usize);
                     let ok = scube_read_slice(slice_bytes, true, true, cube_out, err)?;
                     if !ok {
                         c.bad = true;

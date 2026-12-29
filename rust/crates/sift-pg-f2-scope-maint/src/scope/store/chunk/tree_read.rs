@@ -619,7 +619,7 @@ pub(crate) fn read_em_ranges(
 ) -> Result<(), SiftError> {
     unsafe {
         let n = r.nem_spans as usize;
-        let em_spans = slice::from_raw_parts(r.em_spans, n);
+        let em_spans = sift_pg_base::guard::opt_slice(r.em_spans, n);
         let lo = em_spans.partition_point(|s| s.raw_off + u64::from(s.raw_len) <= off);
         let mut i = lo;
         while len > 0 {

@@ -24,7 +24,7 @@ use crate::f2::cube::part_contrib_codec::{
 use crate::f2::cube::{palloc, pfree};
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 pub(crate) fn for_each_month_blob_entry(
@@ -98,7 +98,7 @@ pub(super) unsafe fn with_v3_months_slice<T>(
             u64::from(bh.months_len),
         )
         .map_err(|e| crate::status_of(err, Err(e)))?;
-        let msl = slice::from_raw_parts(mb.cast::<u8>(), bh.months_len as usize);
+        let msl = sift_pg_base::guard::opt_slice(mb.cast::<u8>(), bh.months_len as usize);
         let res = f(msl);
         if !owned.is_null() {
             pfree(owned);
@@ -522,16 +522,7 @@ unsafe fn v3_days_scan(
             sift_f2a_scope_root_at(m, key_ord, &mut r),
         ))?;
         v3_days_scan_with_root(
-            m,
-            &r,
-            excl_mode,
-            lo_day,
-            hi_day,
-            meas_mask,
-            single_out,
-            day_arr,
-            has_arr,
-            err,
+            m, &r, excl_mode, lo_day, hi_day, meas_mask, single_out, day_arr, has_arr, err,
         )
     }
 }

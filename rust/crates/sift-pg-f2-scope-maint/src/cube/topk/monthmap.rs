@@ -15,7 +15,7 @@ pub unsafe fn sift_rs_f2a_mmap_write(
             ));
         }
         if ar.unsorted && ar.n > 1 {
-            let sl = slice::from_raw_parts_mut(ar.e, ar.n as usize);
+            let sl = sift_pg_base::guard::opt_slice_mut(ar.e, ar.n as usize);
             sift_host::sort::sort_unstable_by_key(&mut sl[..], |e| e.month_id);
             ar.unsorted = false;
         }

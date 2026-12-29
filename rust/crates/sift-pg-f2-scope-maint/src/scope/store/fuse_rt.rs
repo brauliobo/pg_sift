@@ -153,7 +153,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
             let rdr_p = out.readers.byte_add(i * LZ4R_BYTES).cast::<c_void>();
             sift_rs_f2b_lz4r_open(rdr_p, *out.files.add(i), dl)?;
             *out.reader_open.add(i) = true;
-            let raw_len = *(rdr_p.byte_add(32).cast::<u64>());
+            let raw_len = core::ptr::read_unaligned(rdr_p.byte_add(32).cast::<u64>());
             let sec = SiftScopeSectionC {
                 p: ptr::null(),
                 len: raw_len,

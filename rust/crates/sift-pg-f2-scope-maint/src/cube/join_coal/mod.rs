@@ -558,8 +558,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
                 };
                 if ndr.bloom_len == cbl && bloom_pop_fits(pop, cbl) {
                     let dst_b =
-                        core::slice::from_raw_parts_mut((*cbloom).cast::<u8>(), cbl as usize);
-                    let src_b = core::slice::from_raw_parts(src_ptr.cast::<u8>(), cbl as usize);
+                        sift_pg_base::guard::opt_slice_mut((*cbloom).cast::<u8>(), cbl as usize);
+                    let src_b = sift_pg_base::guard::opt_slice(src_ptr.cast::<u8>(), cbl as usize);
                     for (db, &sb) in dst_b.iter_mut().zip(src_b.iter()) {
                         *db |= sb;
                     }

@@ -575,7 +575,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
                 sub_granules,
             };
             let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
-            let hits_s = core::slice::from_raw_parts(hits, nhits as usize);
+            let hits_s = sift_pg_base::guard::opt_slice(hits, nhits as usize);
             let gone = sift_dset_gone_dirty(d);
             match run_l1_patch_loop(
                 job,

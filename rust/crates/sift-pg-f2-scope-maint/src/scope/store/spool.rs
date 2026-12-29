@@ -103,7 +103,7 @@ fn write_run(s: &mut ScopeSpool, rows: &mut [CSiftScopeMemberKey]) -> Result<(),
 }
 fn spill(s: &mut ScopeSpool) -> Result<(), SiftError> {
     let n = s.n as usize;
-    let rows = unsafe { slice::from_raw_parts_mut(s.rows, n) };
+    let rows = unsafe { sift_pg_base::guard::opt_slice_mut(s.rows, n) };
     write_run(s, rows)?;
     if let Some(ref mut keys) = s.keys {
         for r in rows.iter_mut() {

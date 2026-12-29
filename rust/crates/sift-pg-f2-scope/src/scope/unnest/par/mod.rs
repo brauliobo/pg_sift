@@ -67,7 +67,7 @@ impl UnParState {
                 return Arc::clone(cur);
             }
         }
-        let off = unsafe { slice::from_raw_parts(s.off, (s.n as usize) + 1) }.to_vec();
+        let off = unsafe { sift_pg_base::guard::opt_slice(s.off, (s.n as usize) + 1) }.to_vec();
         let nbytes = off[s.n as usize] as usize;
         let bytes = if nbytes > 0 {
             unsafe { slice::from_raw_parts(s.bytes.cast::<u8>(), nbytes) }.to_vec()
@@ -279,7 +279,7 @@ impl UnParState {
                     typbyval: false,
                 };
                 let dst_words = (n as usize).div_ceil(64) + 1;
-                let dst_sl = slice::from_raw_parts_mut(sl.base.valid[i], dst_words);
+                let dst_sl = sift_pg_base::guard::opt_slice_mut(sl.base.valid[i], dst_words);
                 let src_sl = if src_col.valid.is_null() {
                     None
                 } else {
@@ -309,7 +309,7 @@ impl UnParState {
                     dict_ptr.cast(),
                 );
                 let dst_words = (nelems as usize).div_ceil(64) + 1;
-                let dst_sl = slice::from_raw_parts_mut(sl.base.evalid[c], dst_words);
+                let dst_sl = sift_pg_base::guard::opt_slice_mut(sl.base.evalid[c], dst_words);
                 let src_sl = if es.child_valid[c].is_null() {
                     None
                 } else {

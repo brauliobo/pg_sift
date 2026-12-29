@@ -41,7 +41,7 @@ unsafe fn member_write(m: &mut SiftMembershipsC, err: *mut SiftErrBuf) -> SiftSt
     unsafe {
         sift_f2a_phase_visit_member(0);
         if !m.sorted && m.n > 1 {
-            let s = core::slice::from_raw_parts_mut(m.items, m.n as usize);
+            let s = sift_pg_base::guard::opt_slice_mut(m.items, m.n as usize);
             sift_host::sort::sort_unstable_by_key(&mut s[..], |&x| membership_key(x));
         }
         if m.file.is_null() {

@@ -17,7 +17,7 @@ use crate::f2::cube::{palloc, pfree};
 use crate::host::{sift_host_alloc_huge, sift_host_current_mcxt, sift_host_realloc_huge};
 use core::ffi::c_char;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 #[inline]
 pub(crate) const fn ext_top2_key_min(row_count: u64) -> u32 {
@@ -92,7 +92,8 @@ unsafe fn copy_or_rebind_cube(
         let out_len = cb.len() as u32;
         if out_len == len {
             let (owned, prev) = crate::f2::cube::bytes_view(sec, off, u64::from(len))?;
-            let same = slice::from_raw_parts(prev.cast::<u8>(), len as usize) == cb.as_slice();
+            let same =
+                sift_pg_base::guard::opt_slice(prev.cast::<u8>(), len as usize) == cb.as_slice();
             if !owned.is_null() {
                 pfree(owned);
             }

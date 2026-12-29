@@ -127,7 +127,7 @@ impl WireCurC {
             return;
         }
         unsafe {
-            dst.copy_from_slice(core::slice::from_raw_parts(self.p.cast(), dst.len()));
+            dst.copy_from_slice(sift_pg_base::guard::opt_slice(self.p.cast(), dst.len()));
             self.p = self.p.add(dst.len());
         }
     }

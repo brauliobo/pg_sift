@@ -4,7 +4,6 @@ use crate::f2::scope::unnest::core::{
     sift_rs_xtest_item_begin, sift_rs_xtest_item_commit, sift_rs_xtest_nactive, sift_rs_xtest_new,
     sift_rs_xtest_plan,
 };
-use sift_f2_agg::unnest::exec::XTestExecPlan;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::path_recheck;
 use crate::f2::scope::unnest::run::{elem_vecs, unnest_materialize_dict_inner};
@@ -15,6 +14,7 @@ use core::ptr;
 use sift_abi::SiftStatus;
 use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
+use sift_f2_agg::unnest::exec::XTestExecPlan;
 use sift_pg_base::zero::FromZeros;
 unsafe fn unpack_elem_var_const(
     q: *const c_void,

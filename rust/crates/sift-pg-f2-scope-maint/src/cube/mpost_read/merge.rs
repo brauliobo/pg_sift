@@ -589,8 +589,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
         if has_old
             && !has_fresh
             && (oh.nparts as usize) == live_pids.len()
-            && (oh.version == SIFT_MPOST_V2_VER)
-                == crate::f2::cube::abi::sift_f2a_mpost_write_v2()
+            && (oh.version == SIFT_MPOST_V2_VER) == crate::f2::cube::abi::sift_f2a_mpost_write_v2()
         {
             let mut exact = true;
             for (i, &pid) in live_pids.iter().enumerate() {

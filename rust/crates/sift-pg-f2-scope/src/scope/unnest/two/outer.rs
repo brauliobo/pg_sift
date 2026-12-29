@@ -736,16 +736,19 @@ pub unsafe fn sift_f2_unnest_apply_two_cov_mask(
             return !view.whole_skip;
         }
         let w = words.max(0) as usize;
-        let (mask, dv) = (slice::from_raw_parts_mut(view.bs_mask, w), &*view.date_vec);
+        let (mask, dv) = (
+            sift_pg_base::guard::opt_slice_mut(view.bs_mask, w),
+            &*view.date_vec,
+        );
         let n = w * 64;
         let is_i32 = dv.r#type == SVEC_I32;
         let d32 = if is_i32 {
-            slice::from_raw_parts(dv.data.cast::<i32>(), n)
+            sift_pg_base::guard::opt_slice(dv.data.cast::<i32>(), n)
         } else {
             &[]
         };
         let d64 = if !is_i32 {
-            slice::from_raw_parts(dv.data.cast::<i64>(), n)
+            sift_pg_base::guard::opt_slice(dv.data.cast::<i64>(), n)
         } else {
             &[]
         };

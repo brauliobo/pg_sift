@@ -75,7 +75,8 @@ pub(super) unsafe fn sift_pg_w5b_conn_keys_free(k: *mut CConnKeysFull) {
 }
 #[inline]
 pub(super) fn sift_pg_w5b_maint_mem_cap() -> u32 {
-    sift_mem_budget_bytes(2, 1, 64).min(super::MAX_ALLOC_SIZE / 64) as u32
+    sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), 1, 64)
+        .min(super::MAX_ALLOC_SIZE / 64) as u32
 }
 #[inline]
 pub(super) unsafe fn sift_pg_w5b_scope_take(

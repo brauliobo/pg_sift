@@ -253,8 +253,9 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
                 break;
             }
             if ht && !rr.time.is_null() {
-                let rids_ptr =
-                    crate::cube::build::cut::IDENTITY_RIDS.as_ptr().add(start as usize);
+                let rids_ptr = crate::cube::build::cut::IDENTITY_RIDS
+                    .as_ptr()
+                    .add(start as usize);
                 if is_excl || l1_meas || !rdm {
                     status = sift_rs_f2a_smonth_add_rows(
                         mo,

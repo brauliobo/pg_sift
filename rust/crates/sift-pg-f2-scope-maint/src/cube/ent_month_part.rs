@@ -282,7 +282,7 @@ pub unsafe fn sift_em_hll_estimate(hll: *const u8) -> f64 {
     let alpha = 0.7213 / (1.0 + 1.079 / m);
     let mut inv = 0.0f64;
     let mut zeros = 0u32;
-    let s = unsafe { core::slice::from_raw_parts(hll, EM_HLL_M) };
+    let s = unsafe { sift_pg_base::guard::opt_slice(hll, EM_HLL_M) };
     for &b in s {
         inv += 2.0f64.powi(-(i32::from(b)));
         if b == 0 {

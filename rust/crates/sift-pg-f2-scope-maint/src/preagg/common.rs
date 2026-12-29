@@ -12,7 +12,7 @@ pub(crate) use crate::f2::consts::{
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 pub(crate) fn host_err_from_buf(
     st: sift_abi::SiftStatus,
     eb: &sift_abi::SiftErrBuf,
@@ -41,7 +41,7 @@ pub(crate) unsafe fn write_pod_and_tail<'a, H, T>(
 ) -> &'a mut [T] {
     unsafe {
         ptr::copy_nonoverlapping(core::ptr::from_ref(hdr).cast::<u8>(), buf, size_of::<H>());
-        slice::from_raw_parts_mut(buf.add(size_of::<H>()).cast::<T>(), count)
+        sift_pg_base::guard::opt_slice_mut(buf.add(size_of::<H>()).cast::<T>(), count)
     }
 }
 #[inline]

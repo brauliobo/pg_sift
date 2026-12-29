@@ -131,7 +131,8 @@ pub(crate) unsafe fn refresh_incremental(
             let mn = (*mr).n.max(0) as usize;
             let mut ebytes = vec![0u64; mn.max(1)];
             for k in 0..mn {
-                ebytes[k] = *((*mr).entries.byte_add(k * 192 + 136).cast::<u64>());
+                ebytes[k] =
+                    core::ptr::read_unaligned((*mr).entries.byte_add(k * 192 + 136).cast::<u64>());
             }
             let rebuild_steps = sift_rs_f2b_refresh_rebuild_steps(
                 opt_slice(ebytes.as_ptr(), (mn as u32) as usize),

@@ -822,7 +822,7 @@ pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(
                 check_interrupts()?;
                 let mk = &mkeys[offs[j] as usize..(offs[j] + cnts[j]) as usize];
                 let tmp = fetch_rmask_one(m, mk[0])?;
-                let tmp_w = slice::from_raw_parts_mut(tmp.want, words);
+                let tmp_w = sift_pg_base::guard::opt_slice_mut(tmp.want, words);
                 for &k in &mk[1..] {
                     let km = match fetch_rmask_one(m, k) {
                         Ok(km) => km,
@@ -831,7 +831,7 @@ pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(
                             return Err(e);
                         }
                     };
-                    let km_w = slice::from_raw_parts(km.want, words);
+                    let km_w = sift_pg_base::guard::opt_slice(km.want, words);
                     for w in 0..words {
                         tmp_w[w] &= km_w[w];
                     }
@@ -849,7 +849,7 @@ pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(
         for (u, &uk) in ukeys.iter().enumerate() {
             check_interrupts()?;
             let km = fetch_rmask_one(m, uk)?;
-            let km_w = slice::from_raw_parts(km.want, words);
+            let km_w = sift_pg_base::guard::opt_slice(km.want, words);
             kmasks[u * words..(u + 1) * words].copy_from_slice(km_w);
             host_pfree(km.want);
         }

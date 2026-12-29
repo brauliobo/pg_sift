@@ -15,7 +15,7 @@ use crate::scope::store::delta::api::{sift_f2s_map_part_code, sift_f2s_map_strin
 use crate::scope::store::over::core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP, span_has};
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::SIFT_COLTAG_JNULL;
 pub(crate) unsafe fn sift_scope_dict_code(
     n: u32,
@@ -30,7 +30,7 @@ pub(crate) unsafe fn sift_scope_dict_code(
             let mid = lo + (hi - lo) / 2;
             let o0 = (*off.add(mid as usize)) as usize;
             let o1 = (*off.add(mid as usize + 1)) as usize;
-            let entry = slice::from_raw_parts((bytes as *const u8).add(o0), o1 - o0);
+            let entry = sift_pg_base::guard::opt_slice((bytes as *const u8).add(o0), o1 - o0);
             match entry.cmp(key_bytes) {
                 core::cmp::Ordering::Equal => return mid as i32,
                 core::cmp::Ordering::Less => lo = mid + 1,
@@ -295,7 +295,7 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                                 false
                             } else {
                                 let mm = &*m.m;
-                                slice::from_raw_parts(kc.p.cast::<u8>(), kc.len as usize)
+                                sift_pg_base::guard::opt_slice(kc.p.cast::<u8>(), kc.len as usize)
                                     == &mm.key[..(kc.len as usize)]
                             }
                         };

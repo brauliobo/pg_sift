@@ -83,15 +83,13 @@ pub unsafe extern "C" fn sift_derived_partition_ddl(stmt: *mut sift_abi::PgNode)
     pg_call(|| {
         let mut out = [0u64; 3];
         let kind = sift_pdl_ddl_stmt(stmt.cast(), out.as_mut_ptr().cast());
+        let [o0, o1, o2] = out;
         if kind == 1 {
-            sync_table_partition(
-                core::ptr::with_exposed_provenance_mut(out[0] as usize),
-                true,
-            )?;
+            sync_table_partition(core::ptr::with_exposed_provenance_mut(o0 as usize), true)?;
         } else if kind == 2 {
-            let cmds = out[0] as *mut u8;
-            let rel_rv = out[1] as *mut u8;
-            let is_idx = out[2] != 0;
+            let cmds = o0 as *mut u8;
+            let rel_rv = o1 as *mut u8;
+            let is_idx = o2 != 0;
             for i in 0..list_len(cmds.cast()) {
                 let cmd = list_nth_ptr(cmds.cast(), i);
                 let mut rv_p = 0u64;

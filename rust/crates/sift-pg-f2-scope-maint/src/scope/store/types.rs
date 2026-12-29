@@ -243,7 +243,11 @@ pub(crate) fn sift_pg_maint_step_can_reserve_since(
 }
 #[inline]
 pub(crate) fn sift_pg_mem_budget_maint(div: i32, min_mb: i32) -> u64 {
-    crate::host::sift_mem_budget_bytes(2, div, min_mb) as u64
+    crate::host::sift_mem_budget_bytes(
+        sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(),
+        div,
+        min_mb,
+    ) as u64
 }
 pub(crate) use crate::host::sift_fsm_meta_move_set as sift_pg_fsm_meta_move_set;
 #[inline]

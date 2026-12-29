@@ -717,7 +717,13 @@ pub(crate) unsafe fn sift_lookup_planner_close(planner: *mut sift_abi::HostPlann
             entity_jrnl = (*p).view.header.entity_jrnl_oid;
             lookup_rel = (*p).view.header.lookup_relid;
             lookup_jrnl = (*p).view.header.lookup_jrnl_oid;
-            entity_idx = (*p).view.stamps_raw.as_ptr().add(8).cast::<u32>().read();
+            entity_idx = (*p)
+                .view
+                .stamps_raw
+                .as_ptr()
+                .add(8)
+                .cast::<u32>()
+                .read_unaligned();
             unlock = true;
         }
         sift_derived_list_view_end(&mut (*p).view);

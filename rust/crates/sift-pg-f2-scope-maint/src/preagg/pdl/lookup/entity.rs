@@ -26,8 +26,12 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
          -> Result<(), SiftError> {
             unsafe { ptr::copy_nonoverlapping(src.as_ptr(), dst, 40) };
             if do_bloom {
-                let (keys_p, keys_n) =
-                    unsafe { (*(dst.cast::<*const i64>()), *(dst.add(24).cast::<u32>())) };
+                let (keys_p, keys_n) = unsafe {
+                    (
+                        *(dst.cast::<*const i64>()),
+                        core::ptr::read_unaligned(dst.add(24).cast::<u32>()),
+                    )
+                };
                 unsafe {
                     crate::host::sift_rs_lookup_bloom_union(
                         opt_slice(keys_p, keys_n as usize),

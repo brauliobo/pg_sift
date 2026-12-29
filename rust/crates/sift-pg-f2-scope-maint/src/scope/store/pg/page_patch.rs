@@ -226,7 +226,7 @@ unsafe fn patch_range(
             } else {
                 unsafe { ptr::write_bytes(dst, 0, tk as usize) };
             }
-            let new_slice = unsafe { core::slice::from_raw_parts(dst, tk as usize) };
+            let new_slice = unsafe { sift_pg_base::guard::opt_slice(dst, tk as usize) };
             nc = crc32c_update(nc, new_slice);
             off += tk;
             done += tk;

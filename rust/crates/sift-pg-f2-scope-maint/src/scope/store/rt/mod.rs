@@ -305,7 +305,7 @@ pub(crate) fn sift_pg_w6a_progress_build_inputs(done: u64, rem: u64) {
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_budget_maint_mem() -> u64 {
-    sift_mem_budget_bytes(2, 1, 1) as u64
+    sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), 1, 1) as u64
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_progress_build(rel: *mut HostRel, phase: *const c_char) {

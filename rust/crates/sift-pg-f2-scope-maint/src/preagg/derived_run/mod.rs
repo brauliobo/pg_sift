@@ -629,7 +629,7 @@ pub(crate) unsafe fn sift_host_derived_u64set_new_retain(
             MemoryContextDelete(tmp.cast());
             d += step;
         }
-        if retain.byte_add(24).cast::<u64>().read() == 0 {
+        if retain.byte_add(24).cast::<u64>().read_unaligned() == 0 {
             sift_u64set_free(retain.cast());
             sift_host_free(retain);
             return ptr::null_mut();

@@ -335,7 +335,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
 ) -> SiftStatus {
     unsafe {
         let n = (*cohort.cast::<CSiftAggFuseCohort>()).narms.max(0) as usize;
-        let arms_sl = slice::from_raw_parts(arms.cast::<CSiftAggScanArm>(), n);
+        let arms_sl = sift_pg_base::guard::opt_slice(arms.cast::<CSiftAggScanArm>(), n);
         let u_raw = u_pg_alloc(
             ptr::null_mut(),
             ptr::null_mut(),

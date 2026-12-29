@@ -27,7 +27,7 @@ pub(super) unsafe extern "C" fn sift_f2s_pg_relation_open(
     }
 }
 sift_pg_base::pg_try_status_fns! {
-    pub(super) sift_f2s_pg_try_relation_open(u1: u64, out_p0: *mut *mut HostRel) => *out_p0 = sift_pg_base::pg::externs::try_relation_open(u1 as u32, 0);
+    pub(super) sift_f2s_pg_try_relation_open(u1: u64, out_p0: *mut *mut HostRel) => *out_p0 = sift_pg_base::pg::externs::try_relation_open(u1 as u32, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
     pub(super) sift_f2s_pg_index_open(u1: u64, out_p0: *mut *mut HostRel) => *out_p0 = sift_pg_base::pg::server::index_open(u1 as u32, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
     pub(super) sift_f2s_pg_pull_var_clause(p0: *mut sift_abi::PgNode, out_p1: *mut *mut sift_abi::PgList) => *out_p1 = sift_pg_base::pg::server::pull_var_clause(p0, 0);
     pub(super) sift_f2s_pg_lappend_int(i0: i64, p0: *mut sift_abi::PgList) => { let slot = p0.cast::<*mut sift_abi::PgList>(); *slot = sift_pg_base::pg::server::lappend_int(*slot, i0 as core::ffi::c_int); };

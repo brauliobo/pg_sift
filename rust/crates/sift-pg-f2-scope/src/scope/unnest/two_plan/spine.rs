@@ -17,7 +17,7 @@ use crate::host::{
 };
 use crate::shared::{CSiftTwoGranCov, CSiftVec};
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftStatus;
 use sift_abi::agg::{SVEC_I32, SVEC_I64};
 use sift_agg_vexpr::group::{Acc, fsum_add, fsum_combine};
@@ -246,7 +246,7 @@ pub(crate) unsafe fn outer_add_lit(
                 err,
                 t_pg_detoast_str(d, &mut ptr, &mut len)
             ));
-            let bytes = slice::from_raw_parts(ptr.cast::<u8>(), len as usize);
+            let bytes = sift_pg_base::guard::opt_slice(ptr.cast::<u8>(), len as usize);
             for (i, existing) in out.lit_sv.iter().enumerate() {
                 if existing.len == len && existing.as_bytes() == bytes {
                     *word_out = -((i as i64) + 1);

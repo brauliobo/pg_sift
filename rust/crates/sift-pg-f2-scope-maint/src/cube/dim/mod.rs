@@ -53,7 +53,7 @@ pub(crate) fn sift_sdim_search(
             let k0 = key[0];
             while lo < hi {
                 let mid = lo + (hi - lo) / 2;
-                let v = *dr.groups.add((mid as usize) * gs).cast::<i64>();
+                let v = core::ptr::read_unaligned(dr.groups.add((mid as usize) * gs).cast::<i64>());
                 match v.cmp(&k0) {
                     Ordering::Equal => return Ok(mid),
                     Ordering::Less => lo = mid + 1,

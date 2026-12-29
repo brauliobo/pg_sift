@@ -542,8 +542,10 @@ pub(crate) unsafe fn member_column(
                         );
                     } else {
                         let keys = es.child_data[0].cast::<CSiftStrView>();
-                        let want =
-                            slice::from_raw_parts(c_copy.key.cast::<u8>(), c_copy.keylen as usize);
+                        let want = sift_pg_base::guard::opt_slice(
+                            c_copy.key.cast::<u8>(),
+                            c_copy.keylen as usize,
+                        );
                         let (lo, hi) = (
                             *es.layout.offsets.add(r as usize),
                             *es.layout.offsets.add(r as usize + 1),

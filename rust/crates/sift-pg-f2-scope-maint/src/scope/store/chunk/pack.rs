@@ -247,7 +247,7 @@ pub(crate) fn pack_single_blob(
         };
         let mut out = Vec::with_capacity(4 + size_of::<CScopeSubChunk>() + take as usize);
         out.extend_from_slice(&nsub.to_le_bytes());
-        out.extend_from_slice(slice::from_raw_parts(
+        out.extend_from_slice(sift_pg_base::guard::opt_slice(
             (&raw const sub).cast::<u8>(),
             size_of::<CScopeSubChunk>(),
         ));

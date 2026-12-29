@@ -199,7 +199,7 @@ unsafe fn read_elem_col(
         let n = rows.len();
         if n <= u16::MAX as usize && last <= u32::from(u16::MAX) {
             let r16 = host_alloc_bytes(n * size_of::<u16>(), false).cast::<u16>();
-            let out = core::slice::from_raw_parts_mut(r16.cast::<MaybeUninit<u16>>(), n);
+            let out = sift_pg_base::guard::opt_slice_mut(r16.cast::<MaybeUninit<u16>>(), n);
             for (dst, &row) in out.iter_mut().zip(rows) {
                 dst.write(row as u16);
             }

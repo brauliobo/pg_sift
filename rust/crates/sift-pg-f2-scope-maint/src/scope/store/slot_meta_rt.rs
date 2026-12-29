@@ -185,7 +185,7 @@ unsafe fn granule_excl_mode(
         let mut xn = union_u16(
             core::slice::from_raw_parts(dead, nd as usize),
             core::slice::from_raw_parts(gone, nn as usize),
-            core::slice::from_raw_parts_mut(out_buf, gr),
+            sift_pg_base::guard::opt_slice_mut(out_buf, gr),
         );
         if xn > gr as u32 {
             crate::pg_result(p.rel, || {

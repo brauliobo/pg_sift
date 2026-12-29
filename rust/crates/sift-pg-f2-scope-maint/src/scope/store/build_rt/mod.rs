@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_f2s_spec_init(
                 sift_pg_w6a_scope_take(rel, sc.ord, snap, stamp.as_mut_ptr().cast(), &mut why)
             });
             if why != SIFT_CONN_OK {
-                let xmin = *(snap.byte_add(4).cast::<u32>());
+                let xmin = core::ptr::read_unaligned(snap.byte_add(4).cast::<u32>());
                 for s in &mut stamp[..nj] {
                     let lineage = u64::from_ne_bytes(s[0..8].try_into().unwrap_or([0; 8]));
                     if lineage == 0 {

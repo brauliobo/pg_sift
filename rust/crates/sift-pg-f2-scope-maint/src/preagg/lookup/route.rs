@@ -4,7 +4,7 @@ use crate::host::{
 };
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 const SIFT_LOOKUP_ROUTE_MAGIC: u32 = 0x5452_4B4C; // "LKRT"
 const SIFT_LOOKUP_ROUTE_VERSION: u16 = 1;
 pub use sift_pg_f2_storage::host::SiftPlanBudget;
@@ -86,14 +86,14 @@ pub unsafe extern "C" fn sift_lookup_route_validate(sec: *const c_void, len: u64
             return err;
         }
         let h: SiftLookupRouteHdr = crate::preagg::read_pod(sec.cast::<u8>());
-        let gens = slice::from_raw_parts(
-            sec.byte_add(h.payloads_off as usize).cast::<u64>(),
-            h.npayloads as usize,
-        );
-        for i in 1..gens.len() {
-            if gens[i] <= gens[i - 1] {
+        let base = sec.byte_add(h.payloads_off as usize).cast::<u64>();
+        let mut prev = 0u64;
+        for i in 0..(h.npayloads as usize) {
+            let cur = ptr::read_unaligned(base.add(i));
+            if i > 0 && cur <= prev {
                 return c"the lookup routing payload table is not strictly sorted".as_ptr();
             }
+            prev = cur;
         }
         if h.rdep_len > 0 {
             return sift_rdep_validate(

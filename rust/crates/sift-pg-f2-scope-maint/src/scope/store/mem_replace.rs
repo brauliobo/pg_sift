@@ -429,7 +429,7 @@ fn translate_stored_st(
             return Ok(false);
         }
         if n > 1 {
-            let sl = slice::from_raw_parts_mut(m, n as usize);
+            let sl = sift_pg_base::guard::opt_slice_mut(m, n as usize);
             sl.sort_unstable();
             let mut u = 0usize;
             for i in 0..sl.len() {

@@ -428,8 +428,9 @@ pub(crate) unsafe fn syn_crc_ok(
     if tail_len < crc_from {
         return false;
     }
-    let bytes =
-        unsafe { slice::from_raw_parts(tail.cast::<u8>().add(crc_from), tail_len - crc_from) };
+    let bytes = unsafe {
+        sift_pg_base::guard::opt_slice(tail.cast::<u8>().add(crc_from), tail_len - crc_from)
+    };
     crc32c(bytes) == crc
 }
 pub(crate) unsafe fn syn_tail_check(

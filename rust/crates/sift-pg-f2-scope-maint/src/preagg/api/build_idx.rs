@@ -327,7 +327,9 @@ pub(super) unsafe fn write_cube(
                 && has_partials;
             let has_rdep = has_deps
                 && if !partials.data.is_null() {
-                    (partials.data.byte_add(6).cast::<u16>().read() & SIFT_LDEP_HDR_HAS_RDEP) != 0
+                    (partials.data.byte_add(6).cast::<u16>().read_unaligned()
+                        & SIFT_LDEP_HDR_HAS_RDEP)
+                        != 0
                 } else {
                     sift_deps_writer_has_rdep(partials.fill_arg.cast())
                 };

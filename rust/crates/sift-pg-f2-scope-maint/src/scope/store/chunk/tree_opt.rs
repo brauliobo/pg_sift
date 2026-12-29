@@ -632,7 +632,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read(
                 )?;
             } else {
                 let nchunks = usize::from(r.hdr.nchunks);
-                let cstarts = slice::from_raw_parts(r.cold_start, nchunks + 1);
+                let cstarts = sift_pg_base::guard::opt_slice(r.cold_start, nchunks + 1);
                 let c = cstarts[1..].partition_point(|&v| v <= off);
                 let c0 = cstarts[c];
                 let c1 = cstarts[c + 1];

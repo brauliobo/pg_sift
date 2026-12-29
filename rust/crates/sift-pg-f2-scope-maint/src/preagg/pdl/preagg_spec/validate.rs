@@ -126,7 +126,10 @@ pub(super) fn preagg_spec(
                         desc.as_mut_ptr(),
                         size_of::<SiftPreaggCondPredC>(),
                     );
-                    *(desc.as_mut_ptr().add(336).cast::<u16>()) = mleaf as u16;
+                    core::ptr::write_unaligned(
+                        desc.as_mut_ptr().add(336).cast::<u16>(),
+                        mleaf as u16,
+                    );
                     desc[338] = mkind;
                     (*s).cond_streams[cur_n as usize] = desc;
                     (*s).ncond_streams += 1;

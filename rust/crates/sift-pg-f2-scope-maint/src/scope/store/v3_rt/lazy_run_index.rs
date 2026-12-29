@@ -14,7 +14,7 @@ use crate::scope::store::types::{
     sift_pg_meta_map, sift_pg_scan_parts_add, sift_pg_scan_parts_new,
 };
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
@@ -281,7 +281,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
         }
         let p = &mut *p_ptr;
         if p.n > 1 {
-            let sl = slice::from_raw_parts_mut(p.s, p.n as usize);
+            let sl = sift_pg_base::guard::opt_slice_mut(p.s, p.n as usize);
             sift_host::sort::sort_by_key(&mut sl[..], |s| s.base);
         }
         if zp > 0 {

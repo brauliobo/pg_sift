@@ -183,7 +183,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
         }
         let idx_bytes = (nsub as usize) * size_of::<CScopeSubChunk>();
         let new_idx_ptr = host_palloc(idx_bytes, true)?.cast::<CScopeSubChunk>();
-        let new_idx = slice::from_raw_parts_mut(new_idx_ptr, nsub as usize);
+        let new_idx = sift_pg_base::guard::opt_slice_mut(new_idx_ptr, nsub as usize);
         let (base_off, _, _, _) = super::scope_write_meta(out);
         super::write_scope_data(out, (&raw const nsub).cast(), 4)?;
         let idx_off = base_off + 4;

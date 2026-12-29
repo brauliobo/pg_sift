@@ -91,7 +91,7 @@ pub(crate) unsafe fn sift_pg_w5a_batch_alloc(
                 access::sift_f2s_pg_mem_used_fuse_par_merge_worker(bm.cast(), &raw mut ma_u1, err)
             });
             let used = ma_u1 as usize;
-            let hard = unsafe { *(bm.byte_add(40).cast::<usize>()) };
+            let hard = unsafe { core::ptr::read_unaligned(bm.byte_add(40).cast::<usize>()) };
             if size > hard || used > hard - size {
                 return unsafe { access::sift_f2s_pg_error_w5a_batch_alloc(size as u64, err) };
             }

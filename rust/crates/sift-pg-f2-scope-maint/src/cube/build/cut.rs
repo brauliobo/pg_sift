@@ -630,12 +630,7 @@ pub(super) unsafe fn granule_cut(
                             status = direct_fold_l1_run(sp, k, rows, rids_ptr, rstart, rlen, map);
                         } else {
                             status = sift_rs_f2a_sbld_l1_push_rows(
-                                &mut *b,
-                                k,
-                                rows,
-                                rids_ptr,
-                                rlen,
-                                map,
+                                &mut *b, k, rows, rids_ptr, rlen, map,
                             );
                         }
                         if !status.is_ok() {

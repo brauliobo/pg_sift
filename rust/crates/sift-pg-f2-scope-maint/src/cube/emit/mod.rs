@@ -341,8 +341,8 @@ unsafe fn same_cube_inline(
             st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast(), b);
         }
         if st.is_ok() && sa.len == sb.len {
-            *eq_out = core::slice::from_raw_parts(sa.data.cast::<u8>(), sa.len as usize)
-                == core::slice::from_raw_parts(sb.data.cast::<u8>(), sb.len as usize);
+            *eq_out = sift_pg_base::guard::opt_slice(sa.data.cast::<u8>(), sa.len as usize)
+                == sift_pg_base::guard::opt_slice(sb.data.cast::<u8>(), sb.len as usize);
         }
         pfree(sa.data);
         pfree(sb.data);

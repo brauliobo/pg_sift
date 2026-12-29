@@ -179,7 +179,7 @@ pub(crate) unsafe fn sift_rs_f2b_telemetry_build_read(
             sift_pg_base::guard::write_slice(base_out, base_vals.as_ref());
             write_cstr_buf(&g.last_mode, mode_buf, mode_cap);
             if reset {
-                let cb = core::slice::from_raw_parts(cur_base, 4);
+                let cb = sift_pg_base::guard::opt_slice(cur_base, 4);
                 g.reset_build(RefreshesBase {
                     full: cb[0],
                     parts: cb[1],

@@ -14,7 +14,7 @@ use crate::scope::exec::run::pg::{
 use crate::scope::exec::run::time_member::{key_months, read_non_month_grain};
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::c_char;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, HostScope, PgCustomScanState, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
@@ -435,7 +435,10 @@ pub(crate) unsafe fn pg_scope_eval_derived_dim(
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| unsafe {
         let mut ds = [-1i32; SIFT_SCOPE_DIMS_CAP];
-        ds.copy_from_slice(slice::from_raw_parts(dim_slot, SIFT_SCOPE_DIMS_CAP));
+        ds.copy_from_slice(sift_pg_base::guard::opt_slice(
+            dim_slot,
+            SIFT_SCOPE_DIMS_CAP,
+        ));
         let mut inex = *inexact;
         let r = eval_derived_dim(sc, ext, slot as usize, keys, &ds, &mut inex, err);
         *inexact |= inex;

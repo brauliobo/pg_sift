@@ -55,7 +55,7 @@ unsafe fn wire_day_merge_mask(
             c.bad = true;
             return SiftStatus::Ok;
         }
-        let bytes = slice::from_raw_parts(c.p.cast::<u8>(), clen as usize);
+        let bytes = sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), clen as usize);
         let mut cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let ok = sift_pg_base::try_status!(value, sday_read_cube(&*dst, bytes, &raw mut cube, err));
         if !ok {

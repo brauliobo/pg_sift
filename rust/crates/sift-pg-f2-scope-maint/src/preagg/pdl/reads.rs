@@ -24,9 +24,9 @@ pg_read_fn!(sift_pdl_is_partition(p0: *const c_void) -> u64 => u64::from(sys::pg
 read!(sift_pdl_owner(p0: *const c_void) -> u64);
 pg_read_fn!(sift_pdl_rel_name(p0: *const c_void) -> *const c_char => pge::sift_r3_host_rel_name(p0.cast_mut().cast()));
 pg_read_fn!(sift_pdl_rel_options(p0: *const c_void) -> *const c_void => sys::pg_relation_options(p0.cast()).cast());
-pg_read_fn!(sift_pdl_rel_number(p0: *const c_void) -> u32 => p0.cast::<u8>().byte_add(sys::pg_layout().relation_number).cast::<u32>().read());
-pg_read_fn!(sift_pdl_tablespace(p0: *const c_void) -> u32 => p0.cast::<u8>().byte_add(sys::pg_layout().relation_spc).cast::<u32>().read());
-pg_read_fn!(sift_pdl_database(p0: *const c_void) -> u32 => p0.cast::<u8>().byte_add(sys::pg_layout().relation_db).cast::<u32>().read());
+pg_read_fn!(sift_pdl_rel_number(p0: *const c_void) -> u32 => p0.cast::<u8>().byte_add(sys::pg_layout().relation_number).cast::<u32>().read_unaligned());
+pg_read_fn!(sift_pdl_tablespace(p0: *const c_void) -> u32 => p0.cast::<u8>().byte_add(sys::pg_layout().relation_spc).cast::<u32>().read_unaligned());
+pg_read_fn!(sift_pdl_database(p0: *const c_void) -> u32 => p0.cast::<u8>().byte_add(sys::pg_layout().relation_db).cast::<u32>().read_unaligned());
 pg_read_fn!(sift_pdl_indrelid(p0: *const c_void) -> u32 => { let i = sys::pg_relation_index(p0.cast()); if i.is_null() { 0 } else { sys::pg_pg_index_indrelid(i) } });
 read!(sift_pdl_index_flags(p0: *const c_void) -> u64);
 pg_read_fn!(sift_pdl_natts(p0: *const c_void) -> i32 => sys::pg_tupdesc_natts(sys::pg_relation_desc(p0.cast())));

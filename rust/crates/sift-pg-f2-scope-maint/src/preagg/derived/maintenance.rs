@@ -372,7 +372,8 @@ pub unsafe fn sift_host_derived_check_scope_part(
                 c"The scope summary of the derived index is damaged.".as_ptr(),
             );
         }
-        let absorbed_len = *scope.byte_add(SCOPE_META_ABSORBED_LEN_OFF).cast::<u64>();
+        let absorbed_len =
+            core::ptr::read_unaligned(scope.byte_add(SCOPE_META_ABSORBED_LEN_OFF).cast::<u64>());
         if absorbed_len > 0 {
             let mut base = sift_derived_bind(heap, index);
             if base.rel.is_null() {
@@ -469,7 +470,8 @@ pub unsafe fn sift_host_derived_scope_snapshot_begin(
         let _ = sift_mem_used(mem.cast());
         let _ = MemoryContextSwitchTo(old);
         if !info.is_null() {
-            let rows = *input.byte_add(SCOPE_INPUT_ROWS_OFF).cast::<i64>();
+            let rows =
+                core::ptr::read_unaligned(input.byte_add(SCOPE_INPUT_ROWS_OFF).cast::<i64>());
             if rows > 0 {
                 sift_f2_progress_parts(index, rows as u64, 0);
             }

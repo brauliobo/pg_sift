@@ -53,7 +53,7 @@ pub(crate) unsafe fn resolve_codes(
             .max()
             .map_or(0, |i| i as usize + 1);
         let (codes, valid, seen) = (
-            slice::from_raw_parts(codes, len),
+            sift_pg_base::guard::opt_slice(codes, len),
             (!valid0.is_null()).then(|| slice::from_raw_parts(valid0, len.div_ceil(64))),
             slice::from_raw_parts_mut(seen, dict_n as usize + 1),
         );

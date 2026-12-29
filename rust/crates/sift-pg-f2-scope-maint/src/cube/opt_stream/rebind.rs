@@ -355,7 +355,8 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
                         h.flags,
                     )
                 {
-                    let body = slice::from_raw_parts(bytes.cast::<u8>(), body_end as usize);
+                    let body =
+                        sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), body_end as usize);
                     out.extend_from_slice(body);
                     put_u8(out, dmask);
                     out.extend_from_slice(&gmask.to_ne_bytes());

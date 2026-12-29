@@ -177,7 +177,7 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_mpost_hit(arg: *mut c_void, member:
             sift_f2a_phase_visit_refresh(2);
             &mut *arg.cast::<MpostHitCtx>()
         };
-        let slice = core::slice::from_raw_parts(c.all, c.nall);
+        let slice = sift_pg_base::guard::opt_slice(c.all, c.nall);
         let mut j = slice.partition_point(|mk| mk.member < member);
         while j < slice.len() && slice[j].member == member {
             c.pairs

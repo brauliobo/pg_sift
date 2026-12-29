@@ -512,8 +512,14 @@ pub(crate) unsafe fn sift_pg_w5b_snap_fields(
         *xmin = sift_pg_sys::pg_snap_xmin(snap.cast());
         *xmax = sift_pg_sys::pg_snap_xmax(snap.cast());
         *curcid = sift_pg_sys::pg_snap_cid(snap.cast());
-        *xcnt = base.byte_add(layout.snap_xcnt).cast::<u32>().read();
-        *subxcnt = base.byte_add(layout.snap_subxcnt).cast::<i32>().read();
+        *xcnt = base
+            .byte_add(layout.snap_xcnt)
+            .cast::<u32>()
+            .read_unaligned();
+        *subxcnt = base
+            .byte_add(layout.snap_subxcnt)
+            .cast::<i32>()
+            .read_unaligned();
         *subovf = base.byte_add(layout.snap_overflow).cast::<bool>().read();
         *xip = base.byte_add(layout.snap_xip).cast::<*const u32>().read();
         *subxip = base
@@ -551,9 +557,10 @@ pub(crate) unsafe fn sift_pg_rel_locator_copy(rel: *mut HostRel, loc_out: *mut C
     let layout = sift_pg_sys::pg_layout();
     let base = rel.cast::<u8>();
     unsafe {
-        (*loc_out).spc_oid = base.byte_add(layout.relation_spc).cast::<u32>().read();
-        (*loc_out).db_oid = base.byte_add(layout.relation_db).cast::<u32>().read();
-        (*loc_out).rel_number = base.byte_add(layout.relation_number).cast::<u32>().read();
+        let rd = |off| base.byte_add(off).cast::<u32>().read_unaligned();
+        (*loc_out).spc_oid = rd(layout.relation_spc);
+        (*loc_out).db_oid = rd(layout.relation_db);
+        (*loc_out).rel_number = rd(layout.relation_number);
     }
 }
 #[inline]

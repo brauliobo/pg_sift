@@ -172,7 +172,7 @@ fn pack_one(w: &PackWindow, thread: i32, i: u32) {
         let off = i * chunk_b;
         let len = chunk_b.min(w.len - off);
         let raw_ptr = w.raw.add(off as usize);
-        let raw_slice = slice::from_raw_parts(raw_ptr, len as usize);
+        let raw_slice = sift_pg_base::guard::opt_slice(raw_ptr, len as usize);
         let crc = crc32c(raw_slice);
         if !w.old_idx.is_null() {
             let g = w.base_sub + i;

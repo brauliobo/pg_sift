@@ -57,11 +57,13 @@ pub unsafe extern "C" fn sift_preagg_v2_begin(
         (*b).ng = ngranules;
         sift_part_buf_reserve(&raw mut (*b).dist, 1024);
         (*b).flags = compute_plan_flags(&*plan);
-        let nc = (*plan).ncubes.max(0) as usize;
-        for k in 0..nc {
-            (*b).first[k] =
+        let nc = ((*plan).ncubes.max(0) as usize)
+            .min((*b).first.len())
+            .min((*b).cells.len());
+        for (first_slot, cell_slot) in (*b).first.iter_mut().zip((*b).cells.iter_mut()).take(nc) {
+            *first_slot =
                 host_alloc_bytes(((ngranules as usize) + 1) * size_of::<u32>(), true).cast::<u32>();
-            sift_part_buf_reserve(&raw mut (*b).cells[k], 1024);
+            sift_part_buf_reserve(ptr::from_mut(cell_slot), 1024);
         }
         b
     }

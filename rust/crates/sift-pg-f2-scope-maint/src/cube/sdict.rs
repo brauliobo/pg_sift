@@ -96,7 +96,7 @@ pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u
         }
         if (dr.n + 1) * 2 > dr.nslot {
             sdict_rehash(dr, dr.nslot * 2);
-            let slots_after = slice::from_raw_parts(dr.slot, dr.nslot as usize);
+            let slots_after = sift_pg_base::guard::opt_slice(dr.slot, dr.nslot as usize);
             slot_idx = sdict_find_empty_slot(slots_after, hash);
         }
         let dst = palloc_in(dr.mcxt, (len as usize) + 1, false).cast::<c_char>();

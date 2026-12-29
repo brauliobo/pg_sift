@@ -428,7 +428,7 @@ pub(super) unsafe fn merge_opened_parts(
         if sec[0].data.is_null() {
             return false;
         }
-        pin.ngranules = sec[0].data.byte_add(8).cast::<u32>().read();
+        pin.ngranules = sec[0].data.byte_add(8).cast::<u32>().read_unaligned();
         if ncorr_filters > 0 && !corrs.is_null() {
             let (mut corr_pa, mut corr_len) = (ptr::null_mut(), 0u64);
             if !sift_preagg_apply_corrections(
@@ -487,7 +487,7 @@ pub(super) unsafe fn merge_opened_parts(
             }
             if ncorr_filters > 0 && !corrs.is_null() {
                 let (mut cr, mut cl) = (ptr::null_mut(), 0u64);
-                let rng = rdata.byte_add(8).cast::<u32>().read();
+                let rng = rdata.byte_add(8).cast::<u32>().read_unaligned();
                 if !sift_preagg_apply_corrections(
                     index.cast(),
                     spec.cast(),
@@ -518,7 +518,7 @@ pub(super) unsafe fn merge_opened_parts(
             pin.nsections += 1;
             (*out).link.flags |= SIFT_DERIVED_PART_PARTIALS;
             if (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
-                pin.ngranules = rdata.byte_add(8).cast::<u32>().read();
+                pin.ngranules = rdata.byte_add(8).cast::<u32>().read_unaligned();
             }
         }
         if (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {

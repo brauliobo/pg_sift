@@ -339,7 +339,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
     unsafe {
         let explicit = sift_f2b_hook_dims_cfg_explicit(cfg.cast());
         if !explicit && nraw > 1 {
-            let sl = slice::from_raw_parts_mut(raw, nraw as usize);
+            let sl = sift_pg_base::guard::opt_slice_mut(raw, nraw as usize);
             sift_host::sort::sort_by_key(&mut sl[..], |c| (c.card, c.desc.kind, c.desc.leaf));
         }
         let mut cands: Vec<CSiftDimCand> = Vec::with_capacity(SIFT_SCOPE_DIMS_CAP);

@@ -36,7 +36,7 @@ use crate::scope::store::rt::scope_part_at as sift_scope_part_at;
 use crate::shared::SiftPartDesc;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) unsafe fn sift_f2b_open_object_pairs(o_ptr: *mut F2bScopeOpen) {
@@ -339,7 +339,8 @@ pub(crate) unsafe fn sift_f2b_np_fill_inputs(
     for k in 0..plan.npartitions.max(0) as usize {
         let has_cd = !plan.tails.is_null() && unsafe { (*plan.tails.add(k)).has_col_delta };
         if !dirty && has_cd {
-            let cd_flags = unsafe { *(plan.tails.add(k).byte_add(76).cast::<u16>()) };
+            let cd_flags =
+                unsafe { core::ptr::read_unaligned(plan.tails.add(k).byte_add(76).cast::<u16>()) };
             let bit = if time_slot == 0 {
                 SIFT_CDLA_DIRTY_TIME0
             } else {
@@ -517,7 +518,7 @@ pub(crate) unsafe fn sift_f2b_np_finish(
 ) -> Result<(), sift_host::SiftError> {
     let p = unsafe { &mut *p_ptr };
     if p.n > 1 {
-        let sl = unsafe { slice::from_raw_parts_mut(p.s, p.n as usize) };
+        let sl = unsafe { sift_pg_base::guard::opt_slice_mut(p.s, p.n as usize) };
         sift_host::sort::sort_by_key(&mut sl[..], |s| s.base);
     }
     unsafe {

@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
         }
         let kl = *kl_ptr;
         let dir = dir_ptr;
-        let segs = slice::from_raw_parts_mut(segs_ptr, SIFT_SCOPE_CTREE_MAX_CHUNKS);
+        let segs = sift_pg_base::guard::opt_slice_mut(segs_ptr, SIFT_SCOPE_CTREE_MAX_CHUNKS);
         let (chunk_b, stream_len) = (SIFT_SCOPE_CHUNK_BYTES as u64, stream_end - stream_start);
         let cap_limit = (u64::from(u32::MAX) - (16u64 << 20)) & !(chunk_b - 1);
         let mut eff_max = if max_raw > 0 {

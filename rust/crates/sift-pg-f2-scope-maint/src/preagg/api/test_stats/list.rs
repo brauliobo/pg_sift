@@ -71,7 +71,8 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
                     } else {
                         (ptr::null(), 0)
                     };
-                    let fact_cnt = *cell.add(fact_off).cast::<u64>() as i64;
+                    let fact_cnt =
+                        core::ptr::read_unaligned(cell.add(fact_off).cast::<u64>()) as i64;
                     let has_bm = cd.bin_meas != 0;
                     let fsum = if has_bm {
                         let pm = &*cell
@@ -126,9 +127,9 @@ pub unsafe fn sift_rs_test_derived_list_report_cubes(
             return;
         }
         let hdr_base = dl.cast::<u8>().add(DLP_OFF_HDR);
-        let fk_leaf = *hdr_base.add(DLH_OFF_FK_LEAF).cast::<u16>();
-        let preagg_off = *hdr_base.add(DLH_OFF_PREAGG_OFF).cast::<u32>();
-        let preagg_len = *hdr_base.add(DLH_OFF_PREAGG_LEN).cast::<u64>();
+        let fk_leaf = core::ptr::read_unaligned(hdr_base.add(DLH_OFF_FK_LEAF).cast::<u16>());
+        let preagg_off = core::ptr::read_unaligned(hdr_base.add(DLH_OFF_PREAGG_OFF).cast::<u32>());
+        let preagg_len = core::ptr::read_unaligned(hdr_base.add(DLH_OFF_PREAGG_LEN).cast::<u64>());
         let pa = *dl.byte_add(DLP_OFF_PREAGG).cast::<*const CPreaggPart>();
         let ng = (*pa).hdr.ngranules;
         let bytes = ((ng as usize) + 1) * size_of::<u32>();

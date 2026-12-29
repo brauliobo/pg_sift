@@ -11,7 +11,7 @@ pub unsafe extern "C" fn sift_test_return_i64_row(
     n: c_int,
 ) -> u64 {
     pg_call_val(|| {
-        let sl = unsafe { core::slice::from_raw_parts(vals, n.max(0) as usize) };
+        let sl = unsafe { sift_pg_base::guard::opt_slice(vals, n.max(0) as usize) };
         return_i64_row_rs(fcinfo, sl)
     })
 }
