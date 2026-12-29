@@ -18,6 +18,7 @@ use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_F64, SVEC_I64};
 use sift_abi::{HostRel, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 struct FactCbArg<'a> {
@@ -305,7 +306,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 index: Some(fact_index_cb),
                 arg: (&raw mut fcb).cast(),
             };
-            u.em = core::mem::zeroed();
+            u.em = FromZeros::new_zeroed();
             u.em.spec = spec_p;
             u.em.rows = rows;
             u.em.obs = &raw mut u.obs;
@@ -354,7 +355,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
         u_pg_vet_begin((&raw mut u.vet).cast(), heap, snap, stats)?;
         sift_agg_vis_open(u.vis.as_mut_ptr().cast(), (&raw mut u.vet).cast(), index);
         {
-            let mut ps: CSiftF2PullSpec = core::mem::zeroed();
+            let mut ps: CSiftF2PullSpec = FromZeros::new_zeroed();
             ps.ncols = u.ncols;
             ps.nmasks = u.nmasks;
             ps.ngroups = u.nst;
@@ -398,7 +399,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
             for s in 0..(u.nst as usize) {
                 let st = &u.st[s];
                 let el = &*st.el;
-                let mut grp: CSiftF2PullGroup = core::mem::zeroed();
+                let mut grp: CSiftF2PullGroup = FromZeros::new_zeroed();
                 grp.leaf = el.group_leaf;
                 grp.image = el.image;
                 grp.absent_empty = el.r#fn != UN_E_PATH;
@@ -420,7 +421,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 *ps.group.add(s) = grp;
             }
             for &mp in sift_pg_base::guard::opt_slice(u.map, u.nmaps as usize) {
-                let mut grp: CSiftF2PullGroup = core::mem::zeroed();
+                let mut grp: CSiftF2PullGroup = FromZeros::new_zeroed();
                 grp.leaf = mp.group;
                 grp.nchild = 2;
                 grp.child[0].leaf = mp.key;

@@ -19,6 +19,7 @@ use sift_abi::agg::{
 use sift_f2_agg::two_scope::exec::fsum_of_double;
 use sift_pg_base::abi::consts_shared::{SSC_F64, SSC_STR};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
 #[inline]
@@ -128,7 +129,7 @@ pub(super) fn build_par_plan(
     {
         return None;
     }
-    *sh = unsafe { core::mem::zeroed() };
+    *sh = FromZeros::new_zeroed();
     sh.nk = sp.nkeys;
     let mut plan = UnParPlan {
         nk: sp.nkeys as usize,
@@ -297,7 +298,7 @@ pub(crate) unsafe fn sift_f2_unnest_par_ok(u_ptr: *const CUnRun) -> bool {
         return false;
     }
     let u = unsafe { &*u_ptr };
-    let mut sh: CSiftParWordShape = unsafe { core::mem::zeroed() };
+    let mut sh: CSiftParWordShape = FromZeros::new_zeroed();
     if unsafe { sift_par_unnest_shape(u.spec, &raw mut sh) } {
         return true;
     }
@@ -559,7 +560,7 @@ unsafe fn star_probe_check_multi(
     out_match: *mut u32,
 ) -> bool {
     unsafe {
-        let mut pr: crate::shared::CSiftStarProbe = core::mem::zeroed();
+        let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
         pr.n = n;
         pr.active = active;
         for k in 0..nkeys {

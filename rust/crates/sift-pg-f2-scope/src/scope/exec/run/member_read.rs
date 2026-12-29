@@ -704,7 +704,9 @@ where
 }
 #[inline]
 fn scube_dims_overflowed(c: &SiftScopeCubeAccC) -> bool {
-    c.dim[..usize::from(c.shape.ndims)].iter().any(|d| d.overflow)
+    c.dim[..usize::from(c.shape.ndims)]
+        .iter()
+        .any(|d| d.overflow)
         || c.rollup[..usize::from(c.shape.nrollups)]
             .iter()
             .any(|r| r.overflow)

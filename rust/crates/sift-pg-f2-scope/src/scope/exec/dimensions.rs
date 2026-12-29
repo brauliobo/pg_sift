@@ -1,7 +1,7 @@
 use crate::shared::{
     SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupMC, SiftScopeShapeC,
 };
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_agg::scope::exec_ext::{
     DistWindowPartsC, ScopeSpanC, SelectDimLevelArgs, check_int_fk_range, dist_window_split,
     select_dim_level, window_to_span,
@@ -82,7 +82,7 @@ pub unsafe fn sift_f2_scope_select_dim(
         if cube.is_null() || sd_out.is_null() || dim_slot.is_null() {
             return false;
         }
-        slice::from_raw_parts_mut(dim_slot, SIFT_SCOPE_DIMS_CAP).fill(-1);
+        crate::guard::opt_slice_mut(dim_slot, SIFT_SCOPE_DIMS_CAP).fill(-1);
         let c = &*cube;
         let mut r_nds = [0u8; SIFT_SCOPE_ROLLUPS_CAP];
         let mut r_dims = [[0u8; SIFT_SCOPE_RDIMS_CAP]; SIFT_SCOPE_ROLLUPS_CAP];

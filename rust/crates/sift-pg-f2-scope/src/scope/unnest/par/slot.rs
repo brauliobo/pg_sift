@@ -7,6 +7,7 @@ use core::{fmt, ptr};
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(super) const SLOT_INLINE_BYTES: usize = 12;
 pub(super) const STRING_BLOCK: usize = 64 << 10;
@@ -93,6 +94,46 @@ impl Default for UnCursor {
             parent: 0,
             elem: 0,
             hit: false,
+        }
+    }
+}
+impl Default for UnParSlotFull {
+    fn default() -> Self {
+        Self {
+            base: CSiftUnSlot {
+                n: 0,
+                nelems: 0,
+                ncols: 0,
+                nel: 0,
+                col: [FromZeros::new_zeroed(); MAX_UNNEST_COLUMNS],
+                elem: [FromZeros::new_zeroed(); MAX_UNNEST_ELEMENTS],
+                emask: ptr::null(),
+                mask: [0; VEC_WORDS],
+                doc_valid: [0; VEC_WORDS],
+                lengths: [0; VEC_LEN],
+                offsets: [0; VEC_LEN + 1],
+                block_off: [0; VEC_LEN / 64 + 1],
+                data: [ptr::null_mut(); MAX_UNNEST_COLUMNS],
+                valid: [ptr::null_mut(); MAX_UNNEST_COLUMNS],
+                edata: [ptr::null_mut(); MAX_UNNEST_ELEMENTS],
+                evalid: [ptr::null_mut(); MAX_UNNEST_ELEMENTS],
+                ebits: ptr::null_mut(),
+                strings: ptr::null_mut(),
+            },
+            serial_only: false,
+            has_dict: false,
+            dict_n: 0,
+            dict_codes: ptr::null_mut(),
+            dict_dim_mask: 0,
+            dim_row: [ptr::null_mut(); UN_STAR_MAX_DIMS],
+            dim_multi: [ptr::null_mut(); UN_STAR_MAX_DIMS],
+            dict_cap: 0,
+            ndrv: 0,
+            drv_data: [ptr::null_mut(); SIFT_AGG_MAX_DERIVE],
+            drv_valid: [ptr::null_mut(); SIFT_AGG_MAX_DERIVE],
+            drv_width: [0; SIFT_AGG_MAX_DERIVE],
+            drv_type: [0; SIFT_AGG_MAX_DERIVE],
+            kexpr: [UnParSlotKexpr::default(); UN_STAR_MAX_DIMS],
         }
     }
 }
@@ -231,7 +272,7 @@ pub(super) unsafe fn alloc_slot(
     err: *mut SiftErrBuf,
 ) -> Result<Box<UnParSlotFull>, SiftStatus> {
     unsafe {
-        let mut sl: Box<UnParSlotFull> = Box::new(core::mem::zeroed());
+        let mut sl: Box<UnParSlotFull> = Box::new(UnParSlotFull::default());
         sl.base.ncols = ncols as c_int;
         sl.base.nel = nel as c_int;
         sl.base.strings =

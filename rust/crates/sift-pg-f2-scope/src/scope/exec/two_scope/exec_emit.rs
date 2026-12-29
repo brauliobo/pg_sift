@@ -37,6 +37,7 @@ use sift_f2_agg::two_scope::{
 use sift_f2_cube::shape::scope_month_first;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::SSC_STR;
+use sift_pg_base::zero::FromZeros;
 
 #[inline]
 unsafe fn strview_from_bytes(p: *const u8, len: u32) -> CSiftStrView {
@@ -423,7 +424,7 @@ unsafe fn emit_one_target(
         })();
         switch_cx(old.cast());
         fill_res?;
-        let mut bs: CSiftBatchSel = core::mem::zeroed();
+        let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
         bs.n_raw = 1;
         bs.n_active = 1;
         bs.all_active = true;
@@ -443,7 +444,7 @@ unsafe fn emit_one_target(
                     continue;
                 }
                 let bn = g.neids as usize;
-                let mut dbs: CSiftBatchSel = core::mem::zeroed();
+                let mut dbs: CSiftBatchSel = FromZeros::new_zeroed();
                 dbs.n_raw = bn as u16;
                 dbs.n_active = bn as u16;
                 dbs.all_active = true;
@@ -521,7 +522,7 @@ pub unsafe fn two_scope_emit_groups(
             });
         }
         let mut acc = vec![AggAccC::default(); naggs.max(1)];
-        let mut kv_buf: Vec<CSiftVec> = vec![core::mem::zeroed(); nkeys.max(1)];
+        let mut kv_buf: Vec<CSiftVec> = vec![FromZeros::new_zeroed(); nkeys.max(1)];
         let mut spine_expr: Vec<*mut c_void> = vec![ptr::null_mut(); nkeys.max(1)];
         let elem_sz = size_of::<CSiftStrView>().max(size_of::<i64>());
         for i in 0..nkeys {
@@ -613,8 +614,8 @@ pub unsafe fn two_scope_emit_groups(
         let loop_res = (|| -> Result<(), SiftError> {
             while left > 0 {
                 check_interrupts_rs()?;
-                let mut g: TwoEmitGroupC = core::mem::zeroed();
-                let g_bytes = core::slice::from_raw_parts_mut((&raw mut g).cast::<u8>(), grp_sz);
+                let mut g: TwoEmitGroupC = FromZeros::new_zeroed();
+                let g_bytes = crate::guard::opt_slice_mut((&raw mut g).cast::<u8>(), grp_sz);
                 tp.stage.read_exact(&mut g_bytes[..keys_sz])?;
                 left -= keys_sz as u64;
                 if g.neids == 0 {
@@ -641,7 +642,7 @@ pub unsafe fn two_scope_emit_groups(
                 } else {
                     let nbytes = (g.neids as usize) * size_of::<i64>();
                     let id_bytes =
-                        core::slice::from_raw_parts_mut(ids.as_mut_ptr().cast::<u8>(), nbytes);
+                        crate::guard::opt_slice_mut(ids.as_mut_ptr().cast::<u8>(), nbytes);
                     tp.stage.read_exact(id_bytes)?;
                     left -= nbytes as u64;
                 }

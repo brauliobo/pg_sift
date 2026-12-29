@@ -1,4 +1,4 @@
-use core::slice;
+use crate::guard::{opt_slice, opt_slice_mut};
 use sift_f2_agg::unnest::two_stream_exec::{
     DictResolveTodoArgs, dict_resolve_todo, dict_scatter_keep, gather_dict_fixed, par_arm_cap,
 };
@@ -19,11 +19,11 @@ pub unsafe fn sift_rs_unnest_dict_scatter_keep(
         let hi = elem_hi as usize;
         let dwords = (dict_n as usize + 1).div_ceil(64);
         let bwords = hi.div_ceil(64);
-        let cs = slice::from_raw_parts(codes, hi);
-        let v0 = (!valid0.is_null()).then(|| slice::from_raw_parts(valid0, bwords));
+        let cs = opt_slice(codes, hi);
+        let v0 = (!valid0.is_null()).then(|| opt_slice(valid0, bwords));
         let (dk, bk) = (
-            slice::from_raw_parts(dict_keep, dwords),
-            slice::from_raw_parts_mut(batch_keep, bwords),
+            opt_slice(dict_keep, dwords),
+            opt_slice_mut(batch_keep, bwords),
         );
         dict_scatter_keep(cs, v0, dict_n, dk, elem_lo as usize, hi, bk);
     }
@@ -43,7 +43,7 @@ pub(crate) unsafe fn resolve_codes(
             return (0, true);
         }
         let (indices, valid_out) = (
-            slice::from_raw_parts(eidx, codes_out.len()),
+            opt_slice(eidx, codes_out.len()),
             e0_valid.cast::<[u64; VEC_WORDS]>().as_mut(),
         );
         let len = indices
@@ -53,9 +53,9 @@ pub(crate) unsafe fn resolve_codes(
             .max()
             .map_or(0, |i| i as usize + 1);
         let (codes, valid, seen) = (
-            sift_pg_base::guard::opt_slice(codes, len),
-            (!valid0.is_null()).then(|| slice::from_raw_parts(valid0, len.div_ceil(64))),
-            slice::from_raw_parts_mut(seen, dict_n as usize + 1),
+            opt_slice(codes, len),
+            (!valid0.is_null()).then(|| opt_slice(valid0, len.div_ceil(64))),
+            opt_slice_mut(seen, dict_n as usize + 1),
         );
         let (count, all_valid) = dict_resolve_todo(DictResolveTodoArgs {
             eidx: indices,
@@ -85,14 +85,14 @@ pub(crate) unsafe fn gather_fixed(
         }
         let dn = dict_n as usize + 1;
         let mu = codes_out.len();
-        let dd = slice::from_raw_parts(dict_data, dn * width);
+        let dd = opt_slice(dict_data, dn * width);
         let dv = if dict_valid.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(dict_valid, dn.div_ceil(64)))
+            Some(opt_slice(dict_valid, dn.div_ceil(64)))
         };
         let (data, valid) = (
-            slice::from_raw_parts_mut(out_data, mu * width),
+            opt_slice_mut(out_data, mu * width),
             &mut *out_valid.cast::<[u64; VEC_WORDS]>(),
         );
         gather_dict_fixed(dd, dv, codes_out, width, data, valid)

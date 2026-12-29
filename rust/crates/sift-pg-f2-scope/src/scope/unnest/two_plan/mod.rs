@@ -27,6 +27,7 @@ use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 const MONTH_BIN_FIRST_DAY: i64 =
     sift_pg_agg_plan::plan::abi::unnest::SIFT_DATEBIN_MONTH_DAY_MIN as i64;
 const MONTH_BIN_LAST_DAY: i64 =
@@ -106,7 +107,7 @@ impl StreamPlan {
             roots: [0; 32],
             children: [0; 32],
             resid: ptr::null_mut(),
-            filter: [unsafe { core::mem::zeroed() }; STREAM_MAX_AGGS],
+            filter: [FromZeros::new_zeroed(); STREAM_MAX_AGGS],
         }
     }
     #[inline]
@@ -600,7 +601,7 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
             if dr.kind != UN_SVD_PG_EXPR {
                 return false;
             }
-            let mut it: Box<CSiftAggPgItem> = Box::new(unsafe { core::mem::zeroed() });
+            let mut it: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
             unsafe { sift_agg_pgexpr_item(spec, dr, &mut *it) };
             if !unsafe { t_pg_node_pred(it.expr.cast(), ptr::null(), 5) } {
                 return false;

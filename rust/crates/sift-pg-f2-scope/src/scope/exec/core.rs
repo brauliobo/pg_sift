@@ -1,7 +1,7 @@
 pub use crate::f2::scope::common::SiftScopeDimSetC;
 use crate::guard::opt_slice;
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_agg::scope::exec::FoldCellsArgs;
 use sift_f2_agg::scope::exec::{
     LcAggAccC, LcAggDescC, LcCellC, LcFilterDescC, LcGroupKeyC, ListCubeExecTable, TopRowC,
@@ -161,16 +161,8 @@ pub unsafe fn sift_rs_scope_lc_table_fold(
             return;
         }
         let (tab, cs) = (&mut *ptr.cast::<ListCubeExecTable>(), cells);
-        let gs = if !group_strs.is_null() && ngroup_strs > 0 {
-            slice::from_raw_parts(group_strs, usize::from(ngroup_strs))
-        } else {
-            &[]
-        };
-        let flts = if !filters.is_null() && nfilters > 0 {
-            slice::from_raw_parts(filters, usize::from(nfilters))
-        } else {
-            &[]
-        };
+        let gs = crate::guard::opt_slice(group_strs, usize::from(ngroup_strs));
+        let flts = crate::guard::opt_slice(filters, usize::from(nfilters));
         let aggs = agg_descs;
         tab.fold_cells(FoldCellsArgs {
             scope_key,
@@ -210,7 +202,7 @@ pub unsafe fn sift_rs_scope_topn_sort(rows: *mut TopRowC, n: i32, tie_desc: bool
     if rows.is_null() || n <= 1 {
         return;
     }
-    let sl = unsafe { slice::from_raw_parts_mut(rows, n as usize) };
+    let sl = unsafe { crate::guard::opt_slice_mut(rows, n as usize) };
     topn_sort_rows(sl, tie_desc);
 }
 pub unsafe fn sift_rs_scope_topn_merge(
@@ -234,8 +226,9 @@ pub unsafe fn sift_rs_scope_topn_merge(
         let (ptrs, lens) = (stream_ptrs, stream_lens);
         let mut slices: Vec<&[TopRowC]> = Vec::with_capacity(nstreams as usize);
         for (&p, &l) in ptrs.iter().zip(lens.iter()) {
-            if !p.is_null() && l > 0 {
-                slices.push(slice::from_raw_parts(p, l as usize));
+            let sl = crate::guard::opt_slice(p, l.max(0) as usize);
+            if !sl.is_empty() {
+                slices.push(sl);
             }
         }
         let merged = topn_merge_kway(&slices, limit as usize, tie_desc, dedup);

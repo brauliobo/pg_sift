@@ -9,13 +9,14 @@ use crate::shared::{
     CSiftColSchema, CSiftF2PullSpec, CSiftStarDim, CSiftStoreQuals, SSC_INT, SiftColPred,
 };
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::merge_lookup::sorted_has_i64;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::SSC_STR;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 
 pub unsafe fn sift_f2_unnest_in_dim_keys(in_pred: *const SiftColPred, dim: *const c_void) -> bool {
@@ -30,7 +31,7 @@ pub unsafe fn sift_f2_unnest_in_dim_keys(in_pred: *const SiftColPred, dim: *cons
     if push.kind != SSP_EXACT || push.nkeys == 0 || push.keys.is_null() {
         return false;
     }
-    let psl = unsafe { slice::from_raw_parts(push.keys, push.nkeys as usize) };
+    let psl = unsafe { crate::guard::opt_slice(push.keys, push.nkeys as usize) };
     for i in 0..(ip.nvals as usize) {
         let v = unsafe { (*ip.vals.add(i)).v.i };
         if !sorted_has_i64(psl, v) {
@@ -87,14 +88,14 @@ unsafe fn parse_quals_ctx(
         let vql = vq_len_all.min(vqp.max(0) as usize);
         let ns = nstar.max(0) as usize;
         let cap = (ns + (wlen + vql) * natts).max(1);
-        let mut keys: Vec<CScanKeyData> = vec![core::mem::zeroed(); cap];
+        let mut keys: Vec<CScanKeyData> = vec![FromZeros::new_zeroed(); cap];
         let mut jpreds: Vec<SiftColPred> = Vec::new();
         let mut vqc: *mut c_void = ptr::null_mut();
         let mut all_ex = true;
         let mut n = 0usize;
         let mut pvg = 0i32;
         if ns > 0 && !star.is_null() {
-            let s_sl = slice::from_raw_parts(star, ns);
+            let s_sl = crate::guard::opt_slice(star, ns);
             keys[..ns].copy_from_slice(s_sl);
             n = ns;
         }
@@ -148,7 +149,7 @@ unsafe fn parse_quals_ctx(
                     if strat == c_int::from(UN_BT_EQUAL_STRAT) {
                         let vp = pg_alloc_slice::<SiftColValue>(ptr::null_mut(), 1, true)?;
                         u_pg_key_value_text(rv, vp)?;
-                        let mut jp: SiftColPred = core::mem::zeroed();
+                        let mut jp: SiftColPred = FromZeros::new_zeroed();
                         jp.col = lf;
                         jp.op = SIFT_COL_CMP_EQ;
                         jp.nvals = 1;
@@ -160,7 +161,7 @@ unsafe fn parse_quals_ctx(
                 }
                 all_ex = false;
             } else if qi.kind == UN_NODE_BOOLEXPR && qi.i1 == UN_BOOL_OR {
-                let mut ok_arr: [CScanKeyData; INDEX_MAX_KEYS] = core::mem::zeroed();
+                let mut ok_arr: [CScanKeyData; INDEX_MAX_KEYS] = FromZeros::new_zeroed();
                 let mut oe = false;
                 let mut ox = false;
                 let mut nor = 0usize;
@@ -224,7 +225,7 @@ unsafe fn parse_quals_ctx(
                 let mut qi = CUNodeInfo::default();
                 u_pg_node_unpack(q, false, &mut qi);
                 if qi.kind == UN_NODE_BOOLEXPR && qi.i1 == UN_BOOL_OR {
-                    let mut ok_arr: [CScanKeyData; INDEX_MAX_KEYS] = core::mem::zeroed();
+                    let mut ok_arr: [CScanKeyData; INDEX_MAX_KEYS] = FromZeros::new_zeroed();
                     let mut on_arr = [false; INDEX_MAX_KEYS];
                     let mut oe = false;
                     let mut ox = false;
@@ -396,7 +397,7 @@ pub(crate) unsafe fn elem_preds_inner(
         let mut elem = [0i32; MAX_P];
         let mut dim: [*const CSiftStarDim; MAX_P] = [ptr::null(); MAX_P];
         let mut key = [0i32; MAX_P];
-        let mut push: [CSiftStarPush; MAX_P] = core::mem::zeroed();
+        let mut push: [CSiftStarPush; MAX_P] = FromZeros::new_zeroed();
         let mut eqs = ptr::null();
         let mut npush = 0i32;
         u_pg_elem_pushes(
@@ -472,7 +473,7 @@ pub(crate) unsafe fn elem_preds_inner(
                         dst.len = *dp.len[ki].add(r_idx);
                     }
                 }
-                let mut pr: SiftColPred = core::mem::zeroed();
+                let mut pr: SiftColPred = FromZeros::new_zeroed();
                 pr.col = lf;
                 pr.op = SIFT_COL_CMP_IN;
                 pr.nvals = push[i].nkeys as c_int;
@@ -482,12 +483,12 @@ pub(crate) unsafe fn elem_preds_inner(
             } else {
                 (*vals).v.i = push[i].lo;
                 (*vals.add(1)).v.i = push[i].hi;
-                let mut p1: SiftColPred = core::mem::zeroed();
+                let mut p1: SiftColPred = FromZeros::new_zeroed();
                 p1.col = lf;
                 p1.op = SIFT_COL_CMP_GE;
                 p1.nvals = 1;
                 p1.vals = vals;
-                let mut p2: SiftColPred = core::mem::zeroed();
+                let mut p2: SiftColPred = FromZeros::new_zeroed();
                 p2.col = lf;
                 p2.op = SIFT_COL_CMP_LE;
                 p2.nvals = 1;
@@ -535,7 +536,7 @@ unsafe fn agg_or_zone_test_impl(
     unsafe {
         let sch = &*schema.cast::<CSiftColSchema>();
         let out_p = out.cast::<CSiftColPrune>();
-        let mut keys: [CScanKeyData; INDEX_MAX_KEYS] = core::mem::zeroed();
+        let mut keys: [CScanKeyData; INDEX_MAX_KEYS] = FromZeros::new_zeroed();
         let mut oe = false;
         let mut n = 0usize;
         where_or_keys(
@@ -585,7 +586,7 @@ unsafe fn agg_or_zone_test_impl(
             *ok_out = false;
             return Ok(());
         }
-        *out_p = core::mem::zeroed();
+        *out_p = FromZeros::new_zeroed();
         (*out_p).preds = preds.cast();
         (*out_p).npreds = kept;
         *ok_out = true;

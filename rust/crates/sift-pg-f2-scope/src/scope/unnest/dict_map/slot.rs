@@ -4,7 +4,7 @@ use crate::f2::scope::unnest::run::abi::*;
 use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::SVEC_DICT32;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::VEC_LEN;
@@ -194,7 +194,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
             u_pg_mcxt_ctx(old_cx, 2);
         }
         let ne = nelems as usize;
-        let scodes = slice::from_raw_parts_mut(sl.dict_codes, ne);
+        let scodes = crate::guard::opt_slice_mut(sl.dict_codes, ne);
         for (e, slot) in scodes.iter_mut().enumerate() {
             let idx = (first as usize) + e;
             let is_v = dm.valid0.is_null() || ((*dm.valid0.add(idx >> 6) >> (idx & 63)) & 1) != 0;

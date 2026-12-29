@@ -12,6 +12,7 @@ use core::ptr;
 use sift_abi::agg::SVEC_STRVIEW;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) use slot::{dict_dim_1key, dict_dim_2key, dict_drv_active, dict_fill_slot_inner};
 pub const UDM_PAIR_HT_CAP: usize = 4096;
@@ -245,7 +246,7 @@ pub(crate) unsafe fn dict_open_inner(u: &mut CUnRun) -> Result<(), sift_host::Si
             if d.kind != UN_SVD_PG_EXPR {
                 continue;
             }
-            let mut it: Box<CSiftAggPgItem> = Box::new(core::mem::zeroed());
+            let mut it: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
             sift_agg_pgexpr_item(u.spec, d, &mut *it);
             if it.nin == 1
                 && it.col[0].src == UN_SRC_ELEM
@@ -328,7 +329,7 @@ pub(crate) unsafe fn dict_open_inner(u: &mut CUnRun) -> Result<(), sift_host::Si
         for k in 0..(spec.nderive.max(0) as usize) {
             if !dm.drv[k].active {
                 if spec.derive[k].kind == UN_SVD_PG_EXPR {
-                    let mut it: Box<CSiftAggPgItem> = Box::new(core::mem::zeroed());
+                    let mut it: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
                     sift_agg_pgexpr_item(u.spec, &spec.derive[k], &mut *it);
                     for c in 0..(it.nin.max(0) as usize) {
                         direct.push(*(*u.em.pgslot.add(k)).add(c));
@@ -621,7 +622,7 @@ pub(crate) unsafe fn eval_expr_on_todo(
         let cnt = (VEC_LEN as u32).min(ntodo - off) as usize;
         let mut in_sv = [CSiftStrView::empty(); VEC_LEN];
         let mut in_valid = [0u64; VEC_WORDS];
-        let mut bs: CSiftBatchSel = unsafe { core::mem::zeroed() };
+        let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
         bs.n_raw = cnt as u16;
         bs.n_active = cnt as u16;
         bs.all_active = true;
@@ -633,7 +634,7 @@ pub(crate) unsafe fn eval_expr_on_todo(
                 in_valid[i >> 6] |= 1u64 << (i & 63);
             }
         }
-        let mut in_v: CSiftVec = unsafe { core::mem::zeroed() };
+        let mut in_v: CSiftVec = FromZeros::new_zeroed();
         in_v.r#type = SVEC_STRVIEW;
         in_v.data = in_sv.as_mut_ptr().cast();
         in_v.valid = in_valid.as_mut_ptr();
@@ -727,7 +728,7 @@ pub(crate) unsafe fn probe_1key_todo(
             kvec.valid = key_valid.as_mut_ptr();
             kvec.len = cnt as u16;
             kvec.dense = true;
-            let mut pr: crate::shared::CSiftStarProbe = core::mem::zeroed();
+            let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
             pr.n = cnt as u16;
             pr.active = active.as_ptr();
             pr.key[0] = &raw const kvec;
@@ -755,7 +756,10 @@ pub(crate) unsafe fn resolve_todo_all(
         for k in 0..nd {
             if dm.drv[k].active {
                 let dr = dm.drv[k];
-                let pgout_k = u.em.pgout.byte_add(k * 584);
+                let pgout_k =
+                    u.em.pgout
+                        .cast::<sift_pg_agg_exec::vexpr::expr_str::CSiftVxOut>()
+                        .add(k);
                 eval_expr_on_todo(
                     dm.gcx,
                     dr.pg,

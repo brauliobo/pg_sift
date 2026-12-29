@@ -15,7 +15,7 @@ use crate::shared::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::parallel_streams::{
@@ -70,7 +70,7 @@ impl UnParState {
         let off = unsafe { sift_pg_base::guard::opt_slice(s.off, (s.n as usize) + 1) }.to_vec();
         let nbytes = off[s.n as usize] as usize;
         let bytes = if nbytes > 0 {
-            unsafe { slice::from_raw_parts(s.bytes.cast::<u8>(), nbytes) }.to_vec()
+            unsafe { crate::guard::opt_slice(s.bytes.cast::<u8>(), nbytes) }.to_vec()
         } else {
             vec![0u8; 1]
         };
@@ -282,7 +282,7 @@ impl UnParState {
                 let src_sl = if src_col.valid.is_null() {
                     None
                 } else {
-                    Some(slice::from_raw_parts(
+                    Some(crate::guard::opt_slice(
                         src_col.valid,
                         (n as usize).div_ceil(64),
                     ))
@@ -313,7 +313,7 @@ impl UnParState {
                     None
                 } else {
                     let total = (first as usize + nelems as usize).div_ceil(64);
-                    Some(slice::from_raw_parts(es.child_valid[c], total))
+                    Some(crate::guard::opt_slice(es.child_valid[c], total))
                 };
                 copy_valid_bits(dst_sl, src_sl, false, first as usize, nelems as usize);
             }
@@ -354,8 +354,8 @@ impl UnParState {
             if !self.cursor.keep.is_null() && nelems > 0 && !sl.base.ebits.is_null() {
                 let dst_words = (nelems as usize).div_ceil(64) + 1;
                 let total = (first as usize + nelems as usize).div_ceil(64);
-                let dst_sl = slice::from_raw_parts_mut(sl.base.ebits, dst_words);
-                let src_sl = slice::from_raw_parts(self.cursor.keep, total);
+                let dst_sl = crate::guard::opt_slice_mut(sl.base.ebits, dst_words);
+                let src_sl = crate::guard::opt_slice(self.cursor.keep, total);
                 copy_bits_shifted(dst_sl, src_sl, first as usize, nelems as usize);
             }
             if self.plan.is_some() {

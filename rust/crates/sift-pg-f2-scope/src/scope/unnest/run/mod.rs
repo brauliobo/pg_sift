@@ -32,12 +32,13 @@ use crate::host::{
 use crate::shared::{CSiftAggSpec, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftUnnestIn, CSiftVec};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 pub(crate) use open::unnest_open_run_inner;
 pub(crate) use par_cb::{par_elem_keep, par_fold_slot, par_next_batch, par_redo};
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::parallel_streams::active_elem_span;
+use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_WORDS;
 unsafe extern "C" {
     fn sift_agg_map_preagg_try_granule(
@@ -392,7 +393,7 @@ pub(crate) unsafe fn unnest_batch_inner(
                 {
                     *u.fv.add(i) = *b.col.add(i);
                 } else {
-                    *u.fv.add(i) = core::mem::zeroed();
+                    *u.fv.add(i) = FromZeros::new_zeroed();
                 }
             }
             decide_tests(u, b)?;
@@ -453,7 +454,7 @@ pub(crate) unsafe fn unnest_batch_inner(
         }
         (*u.stats).rows += u64::from(u.bs.n_active);
         star_parent_left(u, b)?;
-        let mut ev: [CSiftVec; UN_XELEM_COLS] = core::mem::zeroed();
+        let mut ev: [CSiftVec; UN_XELEM_COLS] = FromZeros::new_zeroed();
         elem_vecs(u, 0, es0, &mut ev)?;
         dict_begin_batch(u, b, &mut ev)?;
         let mut fallback = [0u64; VEC_WORDS];
@@ -488,11 +489,11 @@ pub(crate) unsafe fn unnest_batch_inner(
                         amask[w] = u.bs.mask[w] & !u.heap[w];
                     }
                     let np = es0.layout.n_parents as usize;
-                    let offs = slice::from_raw_parts(es0.layout.offsets, np + 1);
+                    let offs = crate::guard::opt_slice(es0.layout.offsets, np + 1);
                     let dv = if es0.doc_valid.is_null() {
                         None
                     } else {
-                        Some(slice::from_raw_parts(es0.doc_valid, np.div_ceil(64)))
+                        Some(crate::guard::opt_slice(es0.doc_valid, np.div_ceil(64)))
                     };
                     let kw = (es0.n_elems as usize).div_ceil(64) + 1;
                     let wkeep = pg_alloc_slice::<u64>(u.bcx, kw, true)?;

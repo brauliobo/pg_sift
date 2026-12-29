@@ -545,7 +545,7 @@ pub(crate) unsafe fn two_outer_emit_table(
                         dv.all_valid = true;
                         dv.dense = true;
                         dv.r#type = dvt;
-                        let gidx_init = core::slice::from_raw_parts(gidx_ptr, n);
+                        let gidx_init = crate::guard::opt_slice(gidx_ptr, n);
                         crate::try_status!(sc.merge_into(
                             p,
                             fold,

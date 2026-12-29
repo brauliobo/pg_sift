@@ -29,7 +29,7 @@ use crate::shared::{
     CSiftAggSpec, CSiftF2Store, CSiftStarDim, SiftColPred, SiftMeasMaskC, SiftScopeCubeAccC,
 };
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::agg::SIFT_VEC_LEN;
 use sift_abi::pg::USECS_PER_DAY;
@@ -191,7 +191,7 @@ unsafe fn stage_members(
             g.neids = take as u32;
             let hb = sift_pg_base::guard::opt_slice(core::ptr::from_ref(g).cast::<u8>(), hdr_sz);
             tp.stage.write_bytes(hb)?;
-            let ib = slice::from_raw_parts(ids.as_ptr().cast::<u8>(), take * size_of::<i64>());
+            let ib = crate::guard::opt_slice(ids.as_ptr().cast::<u8>(), take * size_of::<i64>());
             tp.stage.write_bytes(ib)?;
             ids = &ids[take..];
         }
@@ -304,7 +304,7 @@ unsafe fn collect_dim_groups(
             }
             let ng = ngroups as usize;
             if ng > 0 {
-                let gb = slice::from_raw_parts(
+                let gb = crate::guard::opt_slice(
                     groups.as_ptr().cast::<u8>(),
                     ng * size_of::<TwoEmitGroupC>(),
                 );
@@ -410,7 +410,7 @@ unsafe fn collect_flat_group(
         if rc == 0 {
             return Ok(true);
         }
-        let gb = slice::from_raw_parts((&raw const g).cast::<u8>(), size_of::<TwoEmitGroupC>());
+        let gb = crate::guard::opt_slice((&raw const g).cast::<u8>(), size_of::<TwoEmitGroupC>());
         tp.stage.write_bytes(gb)?;
         if rc == 2 || rc == 3 {
             let mut n = 0u32;

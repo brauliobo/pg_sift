@@ -1,6 +1,6 @@
+use crate::guard::opt_slice;
 use crate::shared::{CSiftStrView, CSiftVec};
 use core::ffi::c_void;
-use core::slice;
 use sift_abi::agg::SVEC_DICT32;
 use sift_f2_agg::two_scope::compute_bin_mask;
 use sift_f2_agg::unnest::exec::{
@@ -69,8 +69,8 @@ pub unsafe fn sift_rs_unnest_find_map_dict(
     let hi_u = hi as usize;
     let (ok, at) = unsafe {
         find_map_dict_code(
-            slice::from_raw_parts(codes, hi_u),
-            slice::from_raw_parts(valid, hi_u.div_ceil(64)),
+            opt_slice(codes, hi_u),
+            opt_slice(valid, hi_u.div_ceil(64)),
             lo as usize,
             hi_u,
             target,
@@ -93,13 +93,13 @@ pub unsafe fn sift_rs_unnest_active_elem_range(
         }
         let np = n_parents as usize;
         let pw = np.div_ceil(64);
-        let h = slice::from_raw_parts(held, pw);
+        let h = opt_slice(held, pw);
         let dv = if doc_valid.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(doc_valid, pw))
+            Some(opt_slice(doc_valid, pw))
         };
-        let offs = slice::from_raw_parts(offsets, np + 1);
+        let offs = opt_slice(offsets, np + 1);
         let Some((lo, hi)) = active_elem_range(h, dv, offs, np) else {
             return false;
         };
@@ -166,8 +166,8 @@ pub unsafe fn sift_rs_xtest_add_conj(
         if ku >= eng.items.len() || pu >= eng.items[ku].parts.len() {
             return;
         }
-        let sv = if is_text && !str_val.is_null() && str_len > 0 {
-            (slice::from_raw_parts(str_val, str_len as usize)).to_vec()
+        let sv = if is_text {
+            opt_slice(str_val, str_len as usize).to_vec()
         } else {
             Vec::new()
         };
@@ -230,13 +230,9 @@ fn prepare_conj_dict(cj: &mut XTestConj, evs: &[CSiftVec]) {
             if d.n == 0 {
                 cj.prepare_dict(0, &[0], &[], d.gcx_gen);
             } else if !d.off.is_null() {
-                let d_offs = slice::from_raw_parts(d.off, d.n as usize + 1);
+                let d_offs = opt_slice(d.off, d.n as usize + 1);
                 let blen = d_offs[d.n as usize] as usize;
-                let d_bytes = if !d.bytes.is_null() && blen > 0 {
-                    slice::from_raw_parts(d.bytes.cast::<u8>(), blen)
-                } else {
-                    &[]
-                };
+                let d_bytes = opt_slice(d.bytes.cast::<u8>(), blen);
                 cj.prepare_dict(d.n, d_offs, d_bytes, d.gcx_gen);
             }
         }
@@ -255,7 +251,7 @@ fn eval_conj_base_ffi<'a>(
         let vvalid = if vvec.all_valid || vvec.valid.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(vvec.valid.add(abs_at / 64), nwords))
+            Some(opt_slice(vvec.valid.add(abs_at / 64), nwords))
         };
         let dict = if cj.is_text && vvec.r#type == SVEC_DICT32 && !vvec.dict.is_null() {
             Some(&*vvec.dict.cast::<CSiftGranuleDict>())
@@ -263,10 +259,10 @@ fn eval_conj_base_ffi<'a>(
             None
         };
         if let Some(d) = dict {
-            let codes = slice::from_raw_parts(vvec.data.cast::<u32>().add(abs_at), cnt);
+            let codes = opt_slice(vvec.data.cast::<u32>().add(abs_at), cnt);
             cj.eval_dict_chunk(codes, d.n, vvalid, &mut bits[..nwords]);
         } else if cj.is_text {
-            let svs = slice::from_raw_parts(vvec.data.cast::<CSiftStrView>().add(abs_at), cnt);
+            let svs = opt_slice(vvec.data.cast::<CSiftStrView>().add(abs_at), cnt);
             let target = cj.str_val.as_slice();
             let want_eq = cj.op == (SCMP_EQ as u32);
             for w in 0..nwords {
@@ -311,7 +307,7 @@ fn apply_kcol_jnull(
         let kvalid = if kvec.all_valid || kvec.valid.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(kvec.valid.add(abs_at / 64), nwords))
+            Some(opt_slice(kvec.valid.add(abs_at / 64), nwords))
         };
         or_jnull_chunk(kinds, kvalid, &mut bits[..nwords]);
     }
@@ -342,7 +338,7 @@ fn xtest_unpack_inputs<'a>(
         let dv_sl = if doc_valid.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(doc_valid, pwords))
+            Some(opt_slice(doc_valid, pwords))
         };
         (evs, offs, held_sl, dv_sl)
     }

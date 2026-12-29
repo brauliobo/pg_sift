@@ -4,7 +4,7 @@ use crate::f2::scope::common::{
 pub(crate) use crate::f2::scope::exec::run::execution::*;
 use crate::shared::SiftScopeCubeAccC;
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftStatus;
 use sift_abi::pg::DATEOID;
 use sift_f2_agg::scope::exec::{GRAIN_DAY, GRAIN_MONTH};
@@ -78,11 +78,7 @@ pub unsafe fn sift_rs_scope_read_months(
             *ok_out = false;
             return SiftStatus::Ok;
         }
-        let months = if nm > 0 && !months_ptr.is_null() {
-            slice::from_raw_parts(months_ptr, nm as usize)
-        } else {
-            &[]
-        };
+        let months = crate::guard::opt_slice(months_ptr, nm as usize);
         let mut in_months = 0u64;
         for &mo in months {
             if let Err(st) = check_interrupts(err) {
@@ -193,16 +189,8 @@ pub unsafe fn sift_rs_scope_read_merged(
         if keys.is_null() {
             sift_rs_f2b_added_keys(sc, &mut ak_ptr, &mut na)?;
         }
-        let ak = if na > 0 && !ak_ptr.is_null() {
-            slice::from_raw_parts(ak_ptr, na as usize)
-        } else {
-            &[]
-        };
-        let key_sl = if !keys.is_null() && nkeys > 0 {
-            slice::from_raw_parts(keys, nkeys as usize)
-        } else {
-            &[]
-        };
+        let ak = crate::guard::opt_slice(ak_ptr, na as usize);
+        let key_sl = crate::guard::opt_slice(keys, nkeys as usize);
         *merged_keys = 0;
         let flat = flat_need(q.cast());
         let mut all = SiftScopeCubeAccC::default();

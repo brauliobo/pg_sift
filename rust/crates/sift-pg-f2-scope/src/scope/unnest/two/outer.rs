@@ -11,12 +11,13 @@ use crate::f2::scope::unnest::two_plan::{StreamOuterPlan, StreamPlan};
 use crate::shared::{CSiftStrView, CSiftVec};
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::SVEC_I32;
 use sift_f2_agg::unnest::parallel_streams::{
     ApplyTwoCovDatesArgs, apply_two_cov_dates, outer_distinct_hash, outer_key_hash_words,
 };
 use sift_pg_base::abi::sift_types::CAggAcc;
+use sift_pg_base::zero::FromZeros;
 pub const STREAM_GROUPS: usize = 2048;
 pub const STREAM_VALUES: usize = 4096;
 const GROUP_AT_MASK: usize = 2 * STREAM_GROUPS - 1;
@@ -235,21 +236,17 @@ impl StreamOuterBatchState {
                 at = (hash as usize) & GROUP_AT_MASK;
             }
             let i = self.groups.len();
-            // `groups` and `acc` are pre-initialized to `STREAM_GROUPS` / `STREAM_GROUPS * naggs`
-            // zeroed slots in `sift_two_stream_outer_new`, so unused tail words remain valid zeros.
             debug_assert!(self.groups.capacity() >= STREAM_GROUPS);
             debug_assert!(self.acc.capacity() >= STREAM_GROUPS * naggs);
-            let slot = self.groups.as_mut_ptr().add(i);
-            ptr::copy_nonoverlapping(vptr, (*slot).key.as_mut_ptr(), nkeys);
-            (*slot).key_valid = valid;
-            (*slot).hash = hash;
-            if (self.meta.disjoint | self.meta.distinct) != 0 {
-                ptr::write_bytes((*slot).last.as_mut_ptr(), 0, naggs);
-            }
-            self.groups.set_len(i + 1);
+            let mut g = StreamOuterGroup {
+                key_valid: valid,
+                hash,
+                ..StreamOuterGroup::default()
+            };
+            g.key[..nkeys].copy_from_slice(&vals[..nkeys]);
+            self.groups.push(g);
             let old_acc = self.acc.len();
-            ptr::write_bytes(self.acc.as_mut_ptr().add(old_acc), 0, naggs);
-            self.acc.set_len(old_acc + naggs);
+            self.acc.resize(old_acc + naggs, FromZeros::new_zeroed());
             *self.group_at.as_mut_ptr().add(at) = tag | (i as u16);
             Some(i)
         }
@@ -298,15 +295,11 @@ impl StreamOuterBatchState {
                 return false;
             }
             debug_assert!(cur_len < self.values.capacity());
-            self.values
-                .as_mut_ptr()
-                .add(cur_len)
-                .write(StreamOuterDistinct {
-                    value,
-                    group: group as u16,
-                    agg: agg as u8,
-                });
-            self.values.set_len(cur_len + 1);
+            self.values.push(StreamOuterDistinct {
+                value,
+                group: group as u16,
+                agg: agg as u8,
+            });
             *last = (cur_len + 1) as u16;
             *vat_ptr.add(at) = tag | (cur_len as u16);
             true
@@ -346,10 +339,7 @@ impl StreamOuterBatchState {
             let nkeys = self.meta.outer_nkeys as usize;
             let naggs = self.meta.outer_naggs as usize;
             let a = usize::from(arm_idx);
-            let mut okey_buf = [core::mem::MaybeUninit::<i64>::uninit(); SIFT_AGG_MAX_KEYS];
-            let okey_ptr = okey_buf.as_mut_ptr().cast::<i64>();
-            ptr::copy_nonoverlapping(self.const_word.get_unchecked(a).as_ptr(), okey_ptr, nkeys);
-            let okey = core::slice::from_raw_parts_mut(okey_ptr, nkeys);
+            let mut okey = *self.const_word.get_unchecked(a);
             let mut ovalid = *self.const_valid.get_unchecked(a);
             let mut dynamic = *self.dynamic_keys.get_unchecked(a);
             let kmap = self.key_map.get_unchecked(a);
@@ -357,7 +347,7 @@ impl StreamOuterBatchState {
                 let k = dynamic.trailing_zeros() as usize;
                 dynamic &= dynamic - 1;
                 let src = *kmap.get_unchecked(k);
-                let okey_slot = okey_ptr.add(k);
+                let okey_slot = okey.get_unchecked_mut(k);
                 if src == STREAM_OUTER_KEY_SPINE {
                     let ps = *self.meta.spine_proj_slot.get_unchecked(k) as usize;
                     let sr = srow as usize;
@@ -379,7 +369,7 @@ impl StreamOuterBatchState {
                     ovalid |= 1u32 << k;
                 }
             }
-            let Some(mut group) = self.group_index(okey, ovalid) else {
+            let Some(mut group) = self.group_index(&okey[..nkeys], ovalid) else {
                 self.full = true;
                 return;
             };
@@ -418,7 +408,7 @@ impl StreamOuterBatchState {
                     self.full = true;
                     return;
                 }
-                let Some(ng) = self.group_index(okey, ovalid) else {
+                let Some(ng) = self.group_index(&okey[..nkeys], ovalid) else {
                     self.full = true;
                     return;
                 };
@@ -755,12 +745,12 @@ pub unsafe fn sift_f2_unnest_apply_two_cov_mask(
         let dvalid = if dv.all_valid || dv.valid.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(dv.valid, w))
+            Some(sift_pg_base::guard::opt_slice(dv.valid, w))
         };
         let nm = view.nmonths as usize;
         let (lo, hi) = (
-            slice::from_raw_parts(view.day_lo, nm),
-            slice::from_raw_parts(view.day_hi, nm),
+            sift_pg_base::guard::opt_slice(view.day_lo, nm),
+            sift_pg_base::guard::opt_slice(view.day_hi, nm),
         );
         apply_two_cov_dates(ApplyTwoCovDatesArgs {
             mask,

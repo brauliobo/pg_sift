@@ -9,7 +9,7 @@ use crate::host::{
 use crate::shared::{CSiftVec, SIFT_AGG_MAX_DERIVE};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_F64, SVEC_I64};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
@@ -31,14 +31,14 @@ pub(crate) unsafe fn emit_pairs_inner(
         let pm_mask = u.parent_match_mask;
         if pm_mask != 0 {
             let m_u = m as usize;
-            let (pidx, pipe) = (slice::from_raw_parts(u.pidx, m_u), &mut *u.pipe);
+            let (pidx, pipe) = (crate::guard::opt_slice(u.pidx, m_u), &mut *u.pipe);
             pipe.pre_mask = pm_mask;
             let mut pm = pm_mask;
             while pm != 0 {
                 let d = pm.trailing_zeros() as usize;
                 pm &= pm - 1;
                 let src = u.parent_match[d];
-                let dst = slice::from_raw_parts_mut(u.parent_match_out[d], m_u);
+                let dst = crate::guard::opt_slice_mut(u.parent_match_out[d], m_u);
                 for (slot, &pi) in dst.iter_mut().zip(pidx.iter()) {
                     *slot = *src.add(pi as usize);
                 }

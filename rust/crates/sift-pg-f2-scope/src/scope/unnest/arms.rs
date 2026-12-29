@@ -17,13 +17,14 @@ use crate::shared::{
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_ARR_CONTAINS, SIFT_COL_CMP_ARR_OVERLAP, SIFT_COL_CMP_JSON_TYPE,
     SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_SHAPE,
 };
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::parallel_streams::{ArmGranSet, intersect_skip_gens, sorted_u64_contains};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 struct SharedSpec {
     ps: CSiftF2PullSpec,
@@ -117,7 +118,7 @@ fn union_group(
     let k = match sh.groups.iter().position(|sg| same_group(sg, g)) {
         Some(idx) => idx,
         None => {
-            let mut ng: CSiftF2PullGroup = unsafe { core::mem::zeroed() };
+            let mut ng: CSiftF2PullGroup = FromZeros::new_zeroed();
             ng.leaf = g.leaf;
             ng.image = g.image;
             ng.absent_empty = g.absent_empty;
@@ -150,8 +151,8 @@ fn same_pred_val(t: u8, op: u32, a: &SiftColValue, b: &SiftColValue) -> bool {
         if a.len == 0 {
             return true;
         }
-        let sa = unsafe { slice::from_raw_parts(a.v.s.cast::<u8>(), a.len as usize) };
-        let sb = unsafe { slice::from_raw_parts(b.v.s.cast::<u8>(), b.len as usize) };
+        let sa = unsafe { crate::guard::opt_slice(a.v.s.cast::<u8>(), a.len as usize) };
+        let sb = unsafe { crate::guard::opt_slice(b.v.s.cast::<u8>(), b.len as usize) };
         return sa == sb;
     }
     if t == UN_COLT_FLOAT4 || t == UN_COLT_FLOAT8 {
@@ -205,8 +206,8 @@ unsafe fn same_prune(sch: *const CSiftColSchema, a: &CSiftColPrune, b: &CSiftCol
             if a.set.is_null() || b.set.is_null() {
                 return false;
             }
-            let sa = slice::from_raw_parts(a.set, a.nset as usize);
-            let sb = slice::from_raw_parts(b.set, b.nset as usize);
+            let sa = crate::guard::opt_slice(a.set, a.nset as usize);
+            let sb = crate::guard::opt_slice(b.set, b.nset as usize);
             if sa != sb {
                 return false;
             }
@@ -237,12 +238,12 @@ unsafe fn union_arm(
         let nc = u.ps.ncols.max(0) as usize;
         let nm = u.ps.nmasks.max(0) as usize;
         let ng = u.ps.ngroups.max(0) as usize;
-        m.col = vec![core::mem::zeroed(); nc];
+        m.col = vec![FromZeros::new_zeroed(); nc];
         m.mask = vec![0usize; nm];
-        m.masks = vec![core::mem::zeroed(); nm];
+        m.masks = vec![FromZeros::new_zeroed(); nm];
         m.group = vec![0usize; ng];
         m.child = vec![[0usize; SIFT_F2_PULL_MAX_CHILD]; ng];
-        m.elem = vec![core::mem::zeroed(); ng];
+        m.elem = vec![FromZeros::new_zeroed(); ng];
         for i in 0..nc {
             let idx = union_col(sh, &*u.ps.col.add(i));
             *u.pcol.add(i) = idx as c_int;
@@ -255,18 +256,11 @@ unsafe fn union_arm(
             m.group[g] = gi;
             m.child[g] = ch;
         }
-        let upreds = if u.ps.npred > 0 && !u.ps.pred.is_null() {
-            slice::from_raw_parts(u.ps.pred.cast::<SiftColPred>(), u.ps.npred as usize)
-        } else {
-            &[]
-        };
+        let upreds =
+            crate::guard::opt_slice(u.ps.pred.cast::<SiftColPred>(), u.ps.npred.max(0) as usize);
         sh.preds
             .retain(|sp| upreds.iter().any(|up| same_pred(sch, sp, up)));
-        let uzones = if u.ps.nzones > 0 && !u.ps.zones.is_null() {
-            slice::from_raw_parts(u.ps.zones, u.ps.nzones as usize)
-        } else {
-            &[]
-        };
+        let uzones = crate::guard::opt_slice(u.ps.zones, u.ps.nzones.max(0) as usize);
         sh.zones
             .retain(|sz| uzones.iter().any(|uz| same_prune(sch, sz, uz)));
         true
@@ -352,7 +346,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
         let mut m_arr: Vec<ArmMap> = (0..n).map(|_| ArmMap::default()).collect();
         let mut maps: Vec<*mut c_void> = vec![ptr::null_mut(); n];
         let mut sh = SharedSpec {
-            ps: core::mem::zeroed(),
+            ps: FromZeros::new_zeroed(),
             cols: Vec::new(),
             masks: Vec::new(),
             groups: Vec::new(),
@@ -414,11 +408,11 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
             crate::try_status!(crate::status_of(err, u_pg_map_begin(ui, &mut maps[i])));
             if first_shared < 0 && ui.ps.npred > 0 && !ui.ps.pred.is_null() {
                 sh.preds =
-                    slice::from_raw_parts(ui.ps.pred.cast::<SiftColPred>(), ui.ps.npred as usize)
+                    crate::guard::opt_slice(ui.ps.pred.cast::<SiftColPred>(), ui.ps.npred as usize)
                         .to_vec();
             }
             if first_shared < 0 && ui.ps.nzones > 0 && !ui.ps.zones.is_null() {
-                sh.zones = slice::from_raw_parts(ui.ps.zones, ui.ps.nzones as usize).to_vec();
+                sh.zones = crate::guard::opt_slice(ui.ps.zones, ui.ps.nzones as usize).to_vec();
             }
             let ok = union_arm(&mut sh, ui, &mut m_arr[i], sch);
             *alone.add(i) = !ok;
@@ -448,7 +442,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
                     shared_plan = plan_ptr;
                 }
                 if ngens > 0 && !gens_ptr.is_null() {
-                    skip_gens[i] = slice::from_raw_parts(gens_ptr, ngens as usize).to_vec();
+                    skip_gens[i] = crate::guard::opt_slice(gens_ptr, ngens as usize).to_vec();
                 } else {
                     all_skip = false;
                 }

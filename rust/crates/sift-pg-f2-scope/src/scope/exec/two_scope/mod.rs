@@ -10,7 +10,6 @@ use crate::shared::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::slice;
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
 use sift_f2_agg::two_scope::{
     AggAccC, BuildOneGroupAccArgs, DaySpan, DimGroupRecord, DimSetSpec, SIFT_SCOPE_LIST_ENUM_MAX,
@@ -134,7 +133,7 @@ unsafe fn convert_filters<'a>(
         if raw.is_null() || n <= 0 {
             return Vec::new();
         }
-        let slice_in = slice::from_raw_parts(raw, n as usize);
+        let slice_in = opt_slice(raw, n as usize);
         let mut out = Vec::with_capacity(slice_in.len());
         for f in slice_in {
             let vals = opt_slice(f.set_vals, f.set_n as usize);
@@ -214,7 +213,7 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
         }
         let (c, dim) = (&*cube, &*sd);
         let mut dslot = [-1i32; SIFT_SCOPE_DIMS_CAP];
-        let dslot_in = slice::from_raw_parts(dim_slot, SIFT_SCOPE_DIMS_CAP);
+        let dslot_in = opt_slice(dim_slot, SIFT_SCOPE_DIMS_CAP);
         dslot.copy_from_slice(dslot_in);
         if d.avg_slot < 0 || (d.avg_slot as u32) >= u32::from(c.shape.nmeas) {
             return false;
@@ -236,11 +235,11 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
             && ((d.list_need_mask >> (d.cnt_slot as u32)) & 1) != 0;
         for i in 0..(dim.ngroups as usize) {
             let rec_ptr = dim.groups.cast::<u8>().add(i * rec_size);
-            let keys = slice::from_raw_parts(rec_ptr.cast::<i64>(), nk as usize);
+            let keys = opt_slice(rec_ptr.cast::<i64>(), nk as usize);
             let cnt = core::ptr::read_unaligned(
                 rec_ptr.add((nk as usize) * size_of::<i64>()).cast::<u64>(),
             );
-            let gm = slice::from_raw_parts(
+            let gm = opt_slice(
                 rec_ptr.add(gm_off).cast::<SiftScopeGroupMC>(),
                 usize::from(c.shape.nmeas),
             );
@@ -358,7 +357,7 @@ pub unsafe fn sift_rs_two_scope_ent_month_match(
         }
         let (st, dim) = (&mut *handle, &*esd);
         let mut dslot = [-1i32; SIFT_SCOPE_DIMS_CAP];
-        dslot.copy_from_slice(slice::from_raw_parts(edim_slot, SIFT_SCOPE_DIMS_CAP));
+        dslot.copy_from_slice(opt_slice(edim_slot, SIFT_SCOPE_DIMS_CAP));
         if avg_slot < 0 || (avg_slot as u32) >= u32::from(c.shape.nmeas) {
             return false;
         }
@@ -434,7 +433,7 @@ pub unsafe fn sift_rs_two_scope_replicate_key_row0(vec: &mut CSiftVec, n: u32) {
         if vec.valid.is_null() {
             return;
         }
-        let valid = slice::from_raw_parts_mut(vec.valid, nwords);
+        let valid = sift_pg_base::guard::opt_slice_mut(vec.valid, nwords);
         if (valid[0] & 1) == 0 {
             valid.fill(0);
             return;
@@ -476,7 +475,7 @@ pub unsafe fn sift_rs_two_scope_cube_slots_exact(
     if c.leaf.is_null() || d.avg_slot < 0 || (d.avg_slot as u32) >= nmeas {
         return false;
     }
-    let leaves = unsafe { slice::from_raw_parts(c.leaf, nmeas as usize) };
+    let leaves = unsafe { opt_slice(c.leaf, nmeas as usize) };
     use sift_f2_cube::shape::SIFT_SLA_SKIP;
     if (leaves[d.avg_slot as usize].zflags & SIFT_SLA_SKIP) != 0 {
         return false;
@@ -515,7 +514,7 @@ pub unsafe fn sift_rs_two_scope_build_flat_group(
         if c.leaf.is_null() || d.avg_slot < 0 || (d.avg_slot as u32) >= nmeas {
             return -1;
         }
-        let leaves = slice::from_raw_parts(c.leaf, nmeas as usize);
+        let leaves = opt_slice(c.leaf, nmeas as usize);
         let avg_leaf = leaves[d.avg_slot as usize];
         let nn = c.row_count.saturating_sub(avg_leaf.nnull);
         if nn == 0 {

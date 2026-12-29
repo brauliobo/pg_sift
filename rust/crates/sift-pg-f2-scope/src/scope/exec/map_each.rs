@@ -10,7 +10,7 @@ use crate::shared::{
     SiftScopeGroupMC, SiftScopeLeafAggC, SiftScopeShapeC,
 };
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::{map_dim_dist_days, map_dim_dist_months};
 use sift_f2_agg::scope::merge_lookup::{
@@ -349,12 +349,7 @@ pub unsafe fn sift_rs_scope_can_ent_month_dist(
         };
         let w_ref = w.as_ref();
         let range = map_dim_dist_months(info.by_month, w_ref, grain, bucket);
-        if !em.has_entity
-            || !em.has_em
-            || em.need_summary_excl
-            || !dset0_ok
-            || range.is_none()
-        {
+        if !em.has_entity || !em.has_em || em.need_summary_excl || !dset0_ok || range.is_none() {
             *ok_out = false;
             return Ok(());
         }
@@ -473,11 +468,7 @@ fn compute_map_each_dist(
                 &mut *err,
                 pg_scope_dset_ids(c, 0, &mut nent, &mut ids_ptr),
             ))?;
-            let ids = if nent > 0 && !ids_ptr.is_null() {
-                slice::from_raw_parts(ids_ptr, nent as usize)
-            } else {
-                &[]
-            };
+            let ids = crate::guard::opt_slice(ids_ptr, nent as usize);
             return accumulate_presence_dist(
                 ids,
                 need_mask,
@@ -554,11 +545,7 @@ fn compute_map_each_dist(
                 },
             );
         }
-        let ids = if prep.nent > 0 && !prep.ids_ptr.is_null() {
-            slice::from_raw_parts(prep.ids_ptr, prep.nent as usize)
-        } else {
-            &[]
-        };
+        let ids = crate::guard::opt_slice(prep.ids_ptr, prep.nent as usize);
         accumulate_presence_dist(
             ids,
             need_mask,

@@ -2,7 +2,6 @@ use crate::f2::scope::common::check_interrupts_rs;
 use crate::f2::scope::store::list::cube::ListCubeDeltaOverlay;
 use crate::shared::SCOPE_LAYOUT_LC_STR;
 use sift_abi::agg::{SAGG_MAX, SAGG_MIN};
-use sift_host::SiftError;
 use sift_f2_agg::scope::exec::{
     LC_ATT_ELEM_VAL_NN_BASE, LC_ATT_PF_BIN_BASE, LC_ATT_PF_DISTINCT_MEMBER, LC_ATT_PF_FACT_COUNT,
     LC_ATT_PF_VAL_BASE, LcAggAccC, LcAggDescC, LcFilterDescC, LcGroupKeyC, SLC_FLT_EQ, SLC_FLT_NE,
@@ -10,6 +9,7 @@ use sift_f2_agg::scope::exec::{
 };
 use sift_f2_cube::list_cube::{ListCubeReader, SiftScopeListCubeCell};
 use sift_f2_cube::list_cube_pf::{SIFT_SLC_PF_BINS, SiftScopeListCubePfCell};
+use sift_host::SiftError;
 use sift_pg_f2_storage::storage::cube::list::{slc_read_key_cells, slc_read_pf_key};
 use std::collections::{HashMap, HashSet};
 
@@ -210,7 +210,9 @@ impl OverlayLcTable {
         if subtract && need_minmax {
             return Err(());
         }
-        let row_idx = self.slot_for(sk, time_b, &sid, by_key, by_month, grain, is_day, group_strs);
+        let row_idx = self.slot_for(
+            sk, time_b, &sid, by_key, by_month, grain, is_day, group_strs,
+        );
         if let Some(d) = live_delta
             && !apply_count(&mut self.live_rows[row_idx], d, subtract)
         {

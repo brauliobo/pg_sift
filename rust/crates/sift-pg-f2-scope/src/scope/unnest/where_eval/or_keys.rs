@@ -6,6 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COL_CMP_IN;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 pub(super) unsafe fn eval_rhs_node(
     es: *mut sift_abi::PgExplainState,
@@ -60,7 +61,7 @@ pub(super) unsafe fn where_key(
         if att == 0 {
             return Ok(());
         }
-        *k = unsafe { core::mem::zeroed() };
+        *k = FromZeros::new_zeroed();
         k.sk_attno = att;
         k.sk_flags = UN_SK_ISNULL
             | if qi.i1 == UN_NT_IS_NULL {
@@ -133,7 +134,7 @@ pub(super) unsafe fn where_key(
     if strat == 0 {
         return Ok(());
     }
-    *k = unsafe { core::mem::zeroed() };
+    *k = FromZeros::new_zeroed();
     k.sk_attno = att;
     k.sk_strategy = strat as i16;
     k.sk_subtype = rt;
@@ -277,7 +278,7 @@ pub(super) unsafe fn where_or_keys(
                         }
                         continue;
                     }
-                    let mut k: CScanKeyData = core::mem::zeroed();
+                    let mut k: CScanKeyData = FromZeros::new_zeroed();
                     let mut wk_ok = false;
                     where_key(host, store, es, t, bq, &mut k, &mut wk_ok)?;
                     if !wk_ok {
@@ -425,7 +426,7 @@ pub(super) unsafe fn where_or_keys(
                 if let Some(an) = allow_null.as_deref_mut() {
                     an[nout] = false;
                 }
-                let mut k: CScanKeyData = core::mem::zeroed();
+                let mut k: CScanKeyData = FromZeros::new_zeroed();
                 k.sk_attno = (i + 1) as i16;
                 k.sk_flags = UN_SK_ISNULL | UN_SK_SEARCHNULL;
                 out[nout] = k;
@@ -439,7 +440,7 @@ pub(super) unsafe fn where_or_keys(
                 if let Some(an) = allow_null.as_deref_mut() {
                     an[nout] = c.allow_null;
                 }
-                let mut k: CScanKeyData = core::mem::zeroed();
+                let mut k: CScanKeyData = FromZeros::new_zeroed();
                 k.sk_attno = (i + 1) as i16;
                 k.sk_strategy = UN_BT_EQUAL_STRAT;
                 k.sk_subtype = c.elemtype;
@@ -470,7 +471,7 @@ pub(super) unsafe fn where_or_keys(
                 if let Some(an) = allow_null.as_deref_mut() {
                     an[nout] = c.allow_null;
                 }
-                let mut k: CScanKeyData = core::mem::zeroed();
+                let mut k: CScanKeyData = FromZeros::new_zeroed();
                 k.sk_attno = (i + 1) as i16;
                 k.sk_strategy = UN_BT_EQUAL_STRAT;
                 k.sk_subtype = at;
@@ -503,7 +504,7 @@ pub(super) unsafe fn or_empty_zone(
             unsafe {
                 (*p).col = i as c_int;
                 (*p).op = SIFT_COL_CMP_IN;
-                *out = core::mem::zeroed();
+                *out = FromZeros::new_zeroed();
                 (*out).preds = p.cast();
                 (*out).npreds = 1;
             }

@@ -4,7 +4,7 @@ use crate::f2::scope::exec::run::abi::{CSiftScopeDerivedDim, CSiftScopeDerivedIn
 use crate::host::{pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch, sift_host_pg_mcxt_delete};
 use crate::shared::SIFT_MEM_GEN_BLOCK;
 use core::ffi::c_int;
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INT4OID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -205,7 +205,12 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| {
-        let mut iv: F2sVarFind = unsafe { zeroed() };
+        let mut iv = F2sVarFind {
+            ninputs: 0,
+            max_dim: 0,
+            inputs: [CSiftScopeDerivedInput::default(); 32],
+            bad: false,
+        };
         let mut w = leaf::custom_scan::F2SFindVarWalk::new(de.cast(), (&raw mut iv).cast());
         crate::try_status!(unsafe { w.call(err) });
         let ok = !iv.bad && iv.ninputs > 0;
@@ -325,10 +330,38 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                     mb.call(err);
                     let share = ((mb.value0 as usize) / 4).max(SIFT_MEM_GEN_BLOCK);
                     let mut sm = [0u64; 16];
-                    let mut r: CSiftF2MemberRead = zeroed();
-                    r.out = sm.as_mut_ptr().cast();
-                    r.keys = &raw const key;
-                    r.nkeys = 1;
+                    let mut r = CSiftF2MemberRead {
+                        mem: crate::shared::CSiftMemTracker {
+                            name: ptr::null(),
+                            root_cx: ptr::null_mut(),
+                            cls: 0,
+                            budget: 0,
+                            soft_limit: 0,
+                            hard_limit: 0,
+                            peak_bytes: 0,
+                            checks: 0,
+                            sample_mask: 0,
+                            sample_cnt: 0,
+                            last_used: 0,
+                            admitted_bytes: 0,
+                            admit_denied: false,
+                            owns_cx: false,
+                            parent: ptr::null_mut(),
+                            base: 0,
+                        },
+                        out: sm.as_mut_ptr().cast(),
+                        keys: &raw const key,
+                        nkeys: 1,
+                        _pad132: [0; 4],
+                        rows: ptr::null_mut(),
+                        last: Default::default(),
+                        total: 0,
+                        limit: 0,
+                        map: ptr::null_mut(),
+                        by_key: false,
+                        _pad177: [0; 7],
+                        key: 0,
+                    };
                     let mut ms = leaf::primitives::MemInitSub::new(
                         (&raw mut r.mem).cast(),
                         (c"agg_scope_dedup".as_ptr().cast_mut()).cast(),

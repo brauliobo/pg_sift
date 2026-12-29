@@ -374,20 +374,32 @@ pub fn spec_has_member_lookup(sp: &CScopeSpec) -> bool {
     false
 }
 #[inline]
+unsafe fn spec_item<'a, T>(
+    sp_p: *const CScopeSpec,
+    idx: i32,
+    field: impl FnOnce(&CScopeSpec) -> (*const T, i32),
+) -> Option<(&'a CScopeSpec, &'a T)> {
+    let sp = unsafe { sp_p.as_ref()? };
+    let idx_u = usize::try_from(idx).ok()?;
+    let (ptr, len) = field(sp);
+    let item = unsafe { crate::guard::opt_slice(ptr, len.max(0) as usize).get(idx_u)? };
+    Some((sp, item))
+}
+#[inline]
 pub unsafe fn read_agg_desc(sp_p: *const CScopeSpec, j: i32, out: &mut ScopeAggDesc) {
-    unsafe {
-        let sp = &*sp_p;
-        let a = &*sp.agg.add(j as usize);
-        *out = ScopeAggDesc {
-            kind: a.kind,
-            fclause: a.fclause,
-            attno: a.arg.attno,
-            restype: a.restype,
-            arg_typid: a.arg.typid,
-            arg_scale: a.arg.scale,
-            is_map: sp.map_each && j < 32 && ((sp.map_agg_mask >> (j as u32)) & 1) != 0,
-        };
-    }
+    *out = ScopeAggDesc::default();
+    let Some((sp, a)) = (unsafe { spec_item(sp_p, j, |sp| (sp.agg, sp.naggs)) }) else {
+        return;
+    };
+    *out = ScopeAggDesc {
+        kind: a.kind,
+        fclause: a.fclause,
+        attno: a.arg.attno,
+        restype: a.restype,
+        arg_typid: a.arg.typid,
+        arg_scale: a.arg.scale,
+        is_map: sp.map_each && j < 32 && ((sp.map_agg_mask >> (j as u32)) & 1) != 0,
+    };
 }
 pub unsafe fn read_dim_filter_desc(
     sp_p: *const CScopeSpec,
@@ -398,25 +410,38 @@ pub unsafe fn read_dim_filter_desc(
 ) {
     unsafe {
         const SDFLT_JOIN_KEYS: u8 = 4;
-        let (sp, dx) = (&*sp_p, &*dx_p);
+        let (Some((sp, flt)), Some(dx)) = (
+            spec_item(sp_p, f, |sp| (sp.dim_filters, sp.ndim_filters)),
+            dx_p.as_ref(),
+        ) else {
+            return;
+        };
+        if sc_p.is_null() {
+            return;
+        }
         let sv = crate::scope::exec::run::pg::scope_view(sc_p);
-        let (flt, fe, m) = (
-            &*sp.dim_filters.add(f as usize),
-            &*dx.filters.add(f as usize),
-            &*sv.meta,
-        );
-        let (jkeys, jnkeys) = if flt.op == SDFLT_JOIN_KEYS {
+        let (Some(fe), Some(m)) = (
+            crate::guard::opt_slice(dx.filters, sp.ndim_filters as usize).get(f as usize),
+            sv.meta.as_ref(),
+        ) else {
+            return;
+        };
+        let (jkeys, jnkeys) = if flt.op == SDFLT_JOIN_KEYS && !dx.joins.is_null() && flt.ival >= 0 {
             let jk = &*dx.joins.add(flt.ival as usize);
             (jk.keys.cast_const(), jk.nkeys)
         } else {
             (ptr::null(), 0)
         };
+        let kind = m
+            .dim_desc
+            .get(flt.dim as usize)
+            .map_or(0, |d| u32::from(d.kind));
         *out = ScopeDimFilterDesc {
             dim: flt.dim,
             op: flt.op,
             neg: flt.neg != 0,
             ival: flt.ival,
-            kind: u32::from(m.dim_desc[flt.dim as usize].kind),
+            kind,
             str_code: fe.str_code,
             str_missing: fe.str_missing,
             join_keys: jkeys,
@@ -426,38 +451,41 @@ pub unsafe fn read_dim_filter_desc(
     }
 }
 pub unsafe fn read_lookup_join_spec(sp_p: *const CScopeSpec, k: i32, out: &mut LookupJoinSpec) {
-    unsafe {
-        let sp = &*sp_p;
-        let lk = &*sp.lookups.add(k as usize);
-        *out = LookupJoinSpec {
-            nkeys: lk.nkeys,
-            nout: lk.nout,
-            left: lk.left,
-            ..LookupJoinSpec::default()
-        };
-        for j in 0..(lk.nkeys.max(0) as usize).min(SCOPE_LOOKUP_MAX_KEYS) {
-            out.key_kind[j] = lk.keys[j].kind;
-            out.key_dim[j] = lk.keys[j].dim;
-            out.key_coll[j] = lk.keys[j].coll;
-        }
+    *out = LookupJoinSpec::default();
+    let Some((_, lk)) = (unsafe { spec_item(sp_p, k, |sp| (sp.lookups, sp.nlookups)) }) else {
+        return;
+    };
+    *out = LookupJoinSpec {
+        nkeys: lk.nkeys,
+        nout: lk.nout,
+        left: lk.left,
+        ..LookupJoinSpec::default()
+    };
+    for j in 0..(lk.nkeys.max(0) as usize).min(SCOPE_LOOKUP_MAX_KEYS) {
+        out.key_kind[j] = lk.keys[j].kind;
+        out.key_dim[j] = lk.keys[j].dim;
+        out.key_coll[j] = lk.keys[j].coll;
     }
 }
 pub unsafe fn read_lookup_group_spec(sp_p: *const CScopeSpec, s: i32, out: &mut LookupGroupSpec) {
-    unsafe {
-        let sp = &*sp_p;
-        let lg = &*sp.lookup_groups.add(s as usize);
-        *out = LookupGroupSpec {
-            lookup: lg.lookup,
-            attr: lg.attr,
-            is_key: lg.is_key,
-            has_map_key: lg.has_map_key,
-            typid: lg.r#type,
-            coll: lg.coll,
-        };
-    }
+    let Some((_, lg)) = (unsafe { spec_item(sp_p, s, |sp| (sp.lookup_groups, sp.nlookup_groups)) })
+    else {
+        return;
+    };
+    *out = LookupGroupSpec {
+        lookup: lg.lookup,
+        attr: lg.attr,
+        is_key: lg.is_key,
+        has_map_key: lg.has_map_key,
+        typid: lg.r#type,
+        coll: lg.coll,
+    };
 }
 pub unsafe fn spec_has_agg_kind(sp_p: *const CScopeSpec, distinct: bool) -> bool {
     unsafe {
+        if sp_p.is_null() {
+            return false;
+        }
         let sp = &*sp_p;
         for a in sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) {
             let hit = if distinct {
@@ -474,6 +502,9 @@ pub unsafe fn spec_has_agg_kind(sp_p: *const CScopeSpec, distinct: bool) -> bool
 }
 #[inline]
 pub unsafe fn spec_is_scalar(sp_p: *const CScopeSpec) -> bool {
+    if sp_p.is_null() {
+        return false;
+    }
     let sp = unsafe { &*sp_p };
     !sp.topk
         && !sp.by_key
@@ -490,6 +521,9 @@ pub unsafe fn spec_is_scalar(sp_p: *const CScopeSpec) -> bool {
 pub unsafe fn flat_need(
     q_p: *const crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds,
 ) -> bool {
+    if q_p.is_null() {
+        return false;
+    }
     let q = unsafe { &*q_p };
     q.has_need && q.need.dim_mask == 0 && !q.distinct
 }

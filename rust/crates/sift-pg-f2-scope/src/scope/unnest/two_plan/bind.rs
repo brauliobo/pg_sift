@@ -6,10 +6,11 @@ use crate::f2::scope::unnest::two_plan::{
 use crate::host::{agg_col_same, sift_star_dense_next, sift_star_probe_key};
 use crate::shared::{CSiftAggExt, CSiftAggPipe, CSiftAggSpec, CSiftStarDim};
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftStatus;
 use sift_f2_agg::unnest::two_stream_exec::build_rollup_dag;
 use sift_pg_base::abi::consts_shared::SSC_STR;
+use sift_pg_base::zero::FromZeros;
 struct SameColCtx<'a> {
     arm: &'a StreamArm,
     base: &'a CSiftAggSpec,
@@ -67,8 +68,8 @@ fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggC
     if da.kind != UN_SVD_PG_EXPR || db.kind != UN_SVD_PG_EXPR {
         return false;
     }
-    let mut ix: Box<CSiftAggPgItem> = Box::new(unsafe { core::mem::zeroed() });
-    let mut iy: Box<CSiftAggPgItem> = Box::new(unsafe { core::mem::zeroed() });
+    let mut ix: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
+    let mut iy: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
     unsafe {
         sift_agg_pgexpr_item(spec, da, &mut *ix);
         sift_agg_pgexpr_item(base, db, &mut *iy);
@@ -166,11 +167,11 @@ fn same_pay(a: &CSiftStarDim, ap: usize, b: &CSiftStarDim, bp: usize) -> bool {
                         return false;
                     }
                     if l > 0 {
-                        let sa = slice::from_raw_parts(
+                        let sa = crate::guard::opt_slice(
                             a.arena.cast::<u8>().add(av as usize),
                             l as usize,
                         );
-                        let sb = slice::from_raw_parts(
+                        let sb = crate::guard::opt_slice(
                             b.arena.cast::<u8>().add(bv as usize),
                             l as usize,
                         );
@@ -248,8 +249,8 @@ fn same_dim_keys(a: &CSiftStarDim, b: &CSiftStarDim) -> bool {
                     if l > 0 {
                         let oa = (*a.col[k].add(i)) as usize;
                         let ob = (*b.col[k].add(i)) as usize;
-                        let sa = slice::from_raw_parts(a.arena.cast::<u8>().add(oa), l as usize);
-                        let sb = slice::from_raw_parts(b.arena.cast::<u8>().add(ob), l as usize);
+                        let sa = crate::guard::opt_slice(a.arena.cast::<u8>().add(oa), l as usize);
+                        let sb = crate::guard::opt_slice(b.arena.cast::<u8>().add(ob), l as usize);
                         if sa != sb {
                             return false;
                         }
@@ -364,8 +365,8 @@ unsafe fn bind_arm(
         let arm_state = plan.arms[arm_idx].state;
         let spec = &*(*arm_state).spec;
         let x = &*spec.ext;
-        let mut ap: CSiftAggPipe = core::mem::zeroed();
-        let mut bp: CSiftAggPipe = core::mem::zeroed();
+        let mut ap: CSiftAggPipe = FromZeros::new_zeroed();
+        let mut bp: CSiftAggPipe = FromZeros::new_zeroed();
         let (a_star, b_star) = ((*arm_state).star, (*base_state).star);
         if !a_star.is_null() {
             crate::try_status!(crate::status_of(

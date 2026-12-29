@@ -1,10 +1,11 @@
 use crate::f2::scope::common::Datum;
 use crate::host::{pg_list_len, pg_list_nth, pg_mcxt_alloc, pg_pfree};
 use core::ffi::c_void;
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 #[repr(i32)]
@@ -435,7 +436,7 @@ pub(crate) unsafe fn bind_index_quals(
         set_i(i64::from(npo));
         let mut ok = qstate == crate::f2::scope::unnest::run::abi::UN_QUALS_EXACT;
         let vq = if ok && !ispec.vqual.is_null() {
-            let mut offer: crate::shared::CSiftF2GranOffer = unsafe { zeroed() };
+            let mut offer: crate::shared::CSiftF2GranOffer = FromZeros::new_zeroed();
             offer.rel = a0.cast();
             offer.schema = sm.arg1.cast();
             unsafe { crate::host::vqual_compile_inner(d0.cast(), &raw const offer, err) }

@@ -17,7 +17,7 @@ use crate::shared::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_f2_agg::scope::merge_lookup::{
@@ -202,11 +202,7 @@ pub(super) fn for_each_ent_month_cube(
     mut body: impl FnMut(usize, &SiftScopeCubeAccC, &mut bool) -> Result<(), SiftStatus>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let ids = if prep.nent > 0 && !prep.ids_ptr.is_null() {
-            slice::from_raw_parts(prep.ids_ptr, prep.nent as usize)
-        } else {
-            &[]
-        };
+        let ids = crate::guard::opt_slice(prep.ids_ptr, prep.nent as usize);
         let mut scratch_cx = ptr::null_mut();
         let mut old_cx = ptr::null_mut();
         let st = crate::status_of(

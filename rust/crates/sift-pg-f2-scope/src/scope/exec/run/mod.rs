@@ -46,6 +46,7 @@ use sift_f2_agg::scope::exec::GRAIN_MONTH;
 use sift_f2_agg::scope::exec_ext::{ScopeSpanC, union_window_spans};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use topk::topk_run;
 
 #[derive(Copy, Clone)]
@@ -132,7 +133,7 @@ unsafe fn open_nth_source(
         os.km = st.km;
         st.kr_vals = ptr::null_mut();
         st.kr_nulls = ptr::null_mut();
-        let mut ctx: sift_pg_base::abi::engine::CErrCtx = ::core::mem::zeroed();
+        let mut ctx: sift_pg_base::abi::engine::CErrCtx = FromZeros::new_zeroed();
         let rid = rel_info(st.rel).1;
         crate::host::sift_errctx_push(&mut ctx, rid);
         let res = (|| -> Result<bool, SiftError> {
@@ -215,7 +216,7 @@ unsafe fn read_one_source(
         let st = state_tail(st_ptr);
         let sc = os.sc;
         let saved_keys = st.keys_read;
-        let mut ctx: sift_pg_base::abi::engine::CErrCtx = ::core::mem::zeroed();
+        let mut ctx: sift_pg_base::abi::engine::CErrCtx = FromZeros::new_zeroed();
         let rid = rel_info(os.rel).1;
         crate::host::sift_errctx_push(&mut ctx, rid);
         let res = (|| -> Result<bool, SiftError> {

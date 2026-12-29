@@ -5,7 +5,7 @@ use crate::host::{sift_gather_width, sift_r3_rs_pull_payload, sift_r3_rs_pull_ta
 use crate::shared::{CSiftBatchSel, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftStrView, CSiftVec};
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_F64, SVEC_I64};
 use sift_abi::col::{SIFT_COLTAG_NONE, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE};
 use sift_host::SiftError;
@@ -237,7 +237,7 @@ pub(crate) unsafe fn member_col(
         } else {
             c.jleaf - 1
         };
-        let key_bytes = slice::from_raw_parts(key.cast::<u8>(), klen as usize);
+        let key_bytes = crate::guard::opt_slice(key.cast::<u8>(), klen as usize);
         for (i, uc) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize)
             .iter()
             .enumerate()
@@ -248,7 +248,7 @@ pub(crate) unsafe fn member_col(
                 && uc.typid == c.typid
                 && t_pg_node_pred(uc.numeric_match.cast(), nm, 0)
                 && uc.keylen == klen
-                && slice::from_raw_parts(uc.key.cast::<u8>(), uc.keylen as usize) == key_bytes
+                && crate::guard::opt_slice(uc.key.cast::<u8>(), uc.keylen as usize) == key_bytes
             {
                 return Ok(i as i32);
             }

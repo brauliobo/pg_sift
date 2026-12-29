@@ -1,13 +1,3 @@
-use core::ffi::c_void;
-use core::{ptr, slice};
-use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::merge_lookup::{
-    SAGG_COUNT_DISTINCT, SCOPE_COL_DIM, SCOPE_COL_KEY, SCOPE_COL_KEY_REL_GROUP, SCOPE_COL_MEMBER,
-    SCOPE_COL_MONTH, SCOPE_COL_PERIOD, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL,
-    SIFT_SDIM_DICT, ScopeAggAccState, ScopeAggregate, ScopeDimMeasure, eval_dim_fclause_cell,
-    eval_dim_filter_cell, fmix64, scope_col_decode,
-};
-use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 use crate::f2::scope::common::{
     Datum, ScopeAggAccC, ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo, check_interrupts,
     pg_scope_fclause_info, pg_scope_join_filter_match, read_dim_filter_desc, read_spec_info,
@@ -17,6 +7,16 @@ use crate::f2::scope::exec::core::sift_f2_scope_dim_set_match;
 use crate::shared::{
     SiftScopeCubeAccC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeShapeC,
 };
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
+use sift_f2_agg::scope::merge_lookup::{
+    SAGG_COUNT_DISTINCT, SCOPE_COL_DIM, SCOPE_COL_KEY, SCOPE_COL_KEY_REL_GROUP, SCOPE_COL_MEMBER,
+    SCOPE_COL_MONTH, SCOPE_COL_PERIOD, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL,
+    SIFT_SDIM_DICT, ScopeAggAccState, ScopeAggregate, ScopeDimMeasure, eval_dim_fclause_cell,
+    eval_dim_filter_cell, fmix64, scope_col_decode,
+};
+use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 #[derive(Copy, Clone, Debug, Default)]
 pub struct PkTableView {
     pub n_out: i32,
@@ -134,13 +134,20 @@ unsafe fn pk_lookup_view(
     null_out: &mut bool,
 ) -> bool {
     unsafe {
-        if v.pk_used.is_null() || v.pk_keys.is_null() {
+        if v.pk_used.is_null()
+            || v.pk_keys.is_null()
+            || v.pk_vals.is_null()
+            || v.pk_nulls.is_null()
+            || v.n_out <= 0
+            || attr_idx < 0
+            || attr_idx >= v.n_out
+        {
             return false;
         }
         let cap = (v.pk_mask as usize) + 1;
         let (used, keys) = (
-            slice::from_raw_parts(v.pk_used, cap),
-            slice::from_raw_parts(v.pk_keys, cap),
+            crate::guard::opt_slice(v.pk_used, cap),
+            crate::guard::opt_slice(v.pk_keys, cap),
         );
         let mut h = (c_sift_fmix64(pk as u64) as u32) & v.pk_mask;
         while used[h as usize] != 0 {
@@ -179,13 +186,20 @@ unsafe fn eval_one_dim_filter(
     inexact: &mut bool,
 ) -> bool {
     unsafe {
-        let slot = (*dim_slot.add(flt.dim as usize)) as usize;
+        if dim_slot.is_null()
+            || keys.is_null()
+            || flt.dim < 0
+            || (flt.dim as usize) >= SIFT_SCOPE_DIMS_CAP
+        {
+            return false;
+        }
+        let slot_i = *dim_slot.add(flt.dim as usize);
+        if slot_i < 0 {
+            return false;
+        }
+        let slot = slot_i as usize;
         let v = *keys.add(slot);
-        let jkeys = if !flt.join_keys.is_null() && flt.join_nkeys > 0 {
-            slice::from_raw_parts(flt.join_keys, flt.join_nkeys as usize)
-        } else {
-            &[]
-        };
+        let jkeys = crate::guard::opt_slice(flt.join_keys, flt.join_nkeys.max(0) as usize);
         match eval_dim_filter_cell(
             flt.op,
             flt.neg,
@@ -309,10 +323,13 @@ pub unsafe fn sift_f2_scope_ext_filter_matches(
     inexact: &mut bool,
 ) -> bool {
     unsafe {
+        if dim_slot.is_null() {
+            return false;
+        }
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp.cast(), sc, &mut info);
         let mut ds = [-1i32; SIFT_SCOPE_DIMS_CAP];
-        ptr::copy_nonoverlapping(dim_slot, ds.as_mut_ptr(), SIFT_SCOPE_DIMS_CAP);
+        ds.copy_from_slice(crate::guard::opt_slice(dim_slot, SIFT_SCOPE_DIMS_CAP));
         let max_slot = ds.iter().copied().filter(|&s| s >= 0).max().unwrap_or(0) as usize;
         let (mut fc_code, mut fc_missing) = (0i64, false);
         if !ext.is_null() {
@@ -347,11 +364,28 @@ unsafe fn resolve_one_dim_group(
     inexact: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let slot = (*dim_slot.add(gm.dim as usize)) as usize;
+        if dim_slot.is_null()
+            || keys.is_null()
+            || rvals.is_null()
+            || rnulls.is_null()
+            || s < 0
+            || gm.dim < 0
+            || (gm.dim as usize) >= SIFT_SCOPE_DIMS_CAP
+        {
+            return Ok(false);
+        }
+        let slot_i = *dim_slot.add(gm.dim as usize);
+        if slot_i < 0 {
+            return Ok(false);
+        }
+        let slot = slot_i as usize;
         let dv = *keys.add(slot);
         let mut val: Datum = 0;
         let mut isnull = false;
         if gm.join == -2 {
+            if ext.is_null() {
+                return Ok(false);
+            }
             pg_scope_eval_derived_dim(
                 sc,
                 &*ext,
@@ -480,9 +514,8 @@ fn ext_accumulate_aggs_prepared(
     *has_rows = true;
     for (j, a) in aggs_desc.iter().enumerate() {
         if a.fclause != 0 {
-            let matched = unsafe {
-                filter_matches_prepared(sp, dx, ext, prep, j, a.fclause, keys, inexact)
-            };
+            let matched =
+                unsafe { filter_matches_prepared(sp, dx, ext, prep, j, a.fclause, keys, inexact) };
             if *inexact {
                 return;
             }
@@ -621,6 +654,9 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 ),
             );
         }
+        if cube.is_null() {
+            return SiftStatus::Ok;
+        }
         let c = &*cube;
         let naggs = info.naggs.max(0) as usize;
         let is_scalar_no_dim = !info.by_key
@@ -662,6 +698,10 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
         let aggs_desc = crate::f2::scope::exec::map_dim::read_aggs_desc(sp, naggs);
         let prep = PreparedDimEmit::new(sp, sc, dx.cast(), ext, &info, &aggs_desc, dim_slot);
         let sd = &*sd_ptr;
+        if sd.ngroups > 0 && sd.groups.is_null() {
+            *inexact = true;
+            return SiftStatus::Ok;
+        }
         let rsz = scope_rec_size(&c.shape, nk);
         let mut inex = false;
         if info.ngroup_dims == 0 {
@@ -747,8 +787,15 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
             }
             for gm in &prep.gmetas {
                 if gm.join < 0 && gm.is_dict {
-                    let dslot = dim_slot[gm.dim as usize] as usize;
-                    if *rv.keys.add(dslot) == SIFT_SCOPE_DIM_DICT_UNSEEN {
+                    let Some(&dslot_i) = dim_slot.get(gm.dim as usize) else {
+                        *inexact = true;
+                        return SiftStatus::Ok;
+                    };
+                    if dslot_i < 0 {
+                        *inexact = true;
+                        return SiftStatus::Ok;
+                    }
+                    if *rv.keys.add(dslot_i as usize) == SIFT_SCOPE_DIM_DICT_UNSEEN {
                         *inexact = true;
                         return SiftStatus::Ok;
                     }
@@ -763,8 +810,19 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 if !matched {
                     continue;
                 }
-                let dslot = dim_slot[prep.gmetas[0].dim as usize] as usize;
-                let gkey = *rv.keys.add(dslot);
+                let Some(g0) = prep.gmetas.first() else {
+                    *inexact = true;
+                    return SiftStatus::Ok;
+                };
+                let Some(&dslot_i) = dim_slot.get(g0.dim as usize) else {
+                    *inexact = true;
+                    return SiftStatus::Ok;
+                };
+                if dslot_i < 0 {
+                    *inexact = true;
+                    return SiftStatus::Ok;
+                }
+                let gkey = *rv.keys.add(dslot_i as usize);
                 find_or_insert_i64(&mut buckets, &mut ht, gkey, naggs)
             } else {
                 let matched = cell_matches_prepared(&prep, rv.keys, &mut inex);

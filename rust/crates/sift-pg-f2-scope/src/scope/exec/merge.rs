@@ -6,7 +6,7 @@ use crate::shared::{SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC};
 use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::merge_lookup::{ScopeAggPlanItem, plan_scope_merge_shape};
@@ -71,13 +71,13 @@ fn encode_payload(
         );
         buf.extend_from_slice(hdr_bytes);
         if lbytes > 0 {
-            let lb = slice::from_raw_parts(leaf.as_ptr().cast::<u8>(), lbytes);
+            let lb = crate::guard::opt_slice(leaf.as_ptr().cast::<u8>(), lbytes);
             buf.extend_from_slice(lb);
         }
         for ids in dset_ids {
             if !ids.is_empty() {
                 let ib =
-                    slice::from_raw_parts(ids.as_ptr().cast::<u8>(), core::mem::size_of_val(ids));
+                    crate::guard::opt_slice(ids.as_ptr().cast::<u8>(), core::mem::size_of_val(ids));
                 buf.extend_from_slice(ib);
             }
         }
@@ -113,7 +113,7 @@ fn take_dset(
         if n == 0 || ids_ptr.is_null() {
             return Ok((false, Vec::new()));
         }
-        let ids = (slice::from_raw_parts(ids_ptr, n as usize)).to_vec();
+        let ids = crate::guard::opt_slice(ids_ptr, n as usize).to_vec();
         Ok((false, ids))
     }
 }

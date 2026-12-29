@@ -5,7 +5,7 @@ use crate::f2::scope::unnest::two::par_fold::{
 };
 use crate::shared::CSiftVec;
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_host::SiftError;
 pub(crate) unsafe extern "C" fn stream_stop_cb(arg: *mut c_void) {
     let p = unsafe { &*arg.cast::<StreamParState>() };
@@ -419,7 +419,7 @@ impl StreamParState {
                     usize::from(nraw) * w,
                 );
                 if !kv.all_valid && !kv.valid.is_null() {
-                    let vsrc = slice::from_raw_parts(kv.valid, vwords);
+                    let vsrc = crate::guard::opt_slice(kv.valid, vwords);
                     b.key_valid[k][..vwords].copy_from_slice(vsrc);
                 }
             }
@@ -431,11 +431,12 @@ impl StreamParState {
                     b.argvec[j].all_valid = av.all_valid;
                     b.argvec[j].len = nraw;
                     if ((self.info.averages >> j) & 1) != 0 {
-                        let dsrc = slice::from_raw_parts(av.data.cast::<f64>(), usize::from(nraw));
+                        let dsrc =
+                            crate::guard::opt_slice(av.data.cast::<f64>(), usize::from(nraw));
                         b.arg_data[j][..usize::from(nraw)].copy_from_slice(dsrc);
                     }
                     if !av.all_valid && !av.valid.is_null() {
-                        let vsrc = slice::from_raw_parts(av.valid, vwords);
+                        let vsrc = crate::guard::opt_slice(av.valid, vwords);
                         b.arg_valid[j][..vwords].copy_from_slice(vsrc);
                     }
                 } else {

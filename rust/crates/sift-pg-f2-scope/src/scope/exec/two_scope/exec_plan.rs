@@ -39,6 +39,7 @@ use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 
 unsafe fn eligible_impl(inner_spec: *const CSiftAggSpec) -> Result<bool, SiftError> {
     unsafe {
@@ -90,7 +91,7 @@ unsafe fn eligible_impl(inner_spec: *const CSiftAggSpec) -> Result<bool, SiftErr
                 if store_p.is_null() {
                     return Ok(false);
                 }
-                let mut cfg: CSiftF2ScopeCfg = core::mem::zeroed();
+                let mut cfg: CSiftF2ScopeCfg = FromZeros::new_zeroed();
                 load_scope_config(
                     index.cast(),
                     summary.cast(),
@@ -232,8 +233,8 @@ unsafe fn level_impl(
                 build: ptr::null_mut(),
                 publication_cost: 0,
             };
-            let mut cfg: CSiftF2ScopeCfg = core::mem::zeroed();
-            let mut list_copy: CSiftScopeListMeasures = core::mem::zeroed();
+            let mut cfg: CSiftF2ScopeCfg = FromZeros::new_zeroed();
+            let mut list_copy: CSiftScopeListMeasures = FromZeros::new_zeroed();
             storage_read_step(
                 summary.cast(),
                 ptr::null_mut(),
@@ -243,7 +244,7 @@ unsafe fn level_impl(
                 ptr::null_mut(),
             )?;
             let open_meta_res = (|| -> Result<bool, SiftError> {
-                let mut meta: SiftScopeMetaC = core::mem::zeroed();
+                let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
                 let mut opened = false;
                 storage_read_step(
                     (&raw mut storage).cast(),
