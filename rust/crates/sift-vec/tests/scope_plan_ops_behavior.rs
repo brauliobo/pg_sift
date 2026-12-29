@@ -381,3 +381,54 @@ fn mock_host_outer_join_and_stmt_has() {
     assert!(run_outer_join(&host, 2).unwrap());
     assert!(run_stmt_has(&host, 999, 0).unwrap());
 }
+
+#[test]
+fn read_price_partial_month_distinct_costing() {
+    use sift_vec::scope_plan::path_engine::{ReadPriceIn, read_price_compute};
+
+    let base = ReadPriceIn {
+        cold: 0.0,
+        parts: 0.0,
+        sum_pages: 16_256.0,
+        fact_pages: 25_000.0,
+        nkeys: 1.0,
+        nperiods: 0,
+        cpu_operator_cost: 0.0025,
+        cpu_tuple_cost: 0.01,
+        random_page_cost: 4.0,
+        has_key_state: true,
+        published: true,
+        dirty_members: 0,
+        dirty_lookup_pages: 0.0,
+        member_ndv: 200.0,
+        topk: false,
+        want_dist_days: false,
+        dist_day_members: 0.0,
+    };
+    let (st, cal_tot) = read_price_compute(base);
+    assert_eq!(st, 0.0);
+    assert!((cal_tot - 1.0).abs() < 1e-9);
+
+    let mut large = base;
+    large.want_dist_days = true;
+    large.dist_day_members = 19_141.0;
+    let (_, warm_tot) = read_price_compute(large);
+    assert!(warm_tot > 2_000.0 && warm_tot < 10_000.0, "warm_tot={warm_tot}");
+
+    large.cold = 1.0;
+    let (_, cold_tot) = read_price_compute(large);
+    assert!(cold_tot > warm_tot && cold_tot < 10_000.0, "cold_tot={cold_tot}");
+
+    let mut small = base;
+    small.want_dist_days = true;
+    small.dist_day_members = 5.0;
+    let (_, small_tot) = read_price_compute(small);
+    assert!(small_tot < 100.0, "small_tot={small_tot}");
+
+    let mut tiny_sum = base;
+    tiny_sum.sum_pages = 8.0;
+    tiny_sum.want_dist_days = true;
+    tiny_sum.dist_day_members = 500.0;
+    let (_, tiny_tot) = read_price_compute(tiny_sum);
+    assert!(tiny_tot < 1_300.0, "tiny_tot={tiny_tot}");
+}

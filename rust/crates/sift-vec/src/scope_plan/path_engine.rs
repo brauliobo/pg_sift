@@ -14,6 +14,9 @@ pub(crate) const SCOPE_OPEN_PART_OPS: f64 = 7_000.0;
 pub(crate) const SCOPE_OPEN_F2_PART_OPS: f64 = 1_000.0;
 pub(crate) const SCOPE_PAGE_OPS: f64 = 200.0;
 pub(crate) const SCOPE_PART_META_PAGES: f64 = 1.0;
+pub(crate) const SCOPE_DIST_DAY_MAX_CANDS: f64 = 512.0;
+pub(crate) const SCOPE_DIST_DAY_PAGES_PER_ENT: f64 = 3.5;
+pub(crate) const SCOPE_DIST_DAY_CPU_OPS_PER_ENT: f64 = 1_000.0;
 
 pub(crate) const PA_PATH_INFO: u32 = 105;
 pub(crate) const PA_COPY_PATH: u32 = 106;
@@ -138,6 +141,8 @@ pub struct ReadPriceIn {
     pub dirty_lookup_pages: f64,
     pub member_ndv: f64,
     pub topk: bool,
+    pub want_dist_days: bool,
+    pub dist_day_members: f64,
 }
 
 /// Pure safe-Rust summary read costing matching `sift_agg_scope_read_price`.
@@ -148,6 +153,16 @@ pub fn read_price_compute(i: ReadPriceIn) -> (f64, f64) {
         .min((i.nkeys / 32.0).ceil().max(2.0) * f64::from(i.nperiods.max(1)));
     let startup = i.parts * (i.cpu_tuple_cost + page);
     let mut total = startup + read_pages * page;
+    if i.want_dist_days {
+        // Partial-month COUNT(DISTINCT member) runs `range_fill_dsets`, probing
+        // `entity_month` day-presence per candidate member (capped at 512).
+        let cands = i.dist_day_members.clamp(1.0, SCOPE_DIST_DAY_MAX_CANDS);
+        let periods = f64::from(i.nperiods.max(1));
+        let probe_pages = (cands * SCOPE_DIST_DAY_PAGES_PER_ENT).min(i.sum_pages.max(1.0)) * periods;
+        let probe_page_cost = page.max(i.random_page_cost * 0.25);
+        let probe_cpu = cands * SCOPE_DIST_DAY_CPU_OPS_PER_ENT * i.cpu_operator_cost * periods;
+        total += probe_pages * probe_page_cost + probe_cpu;
+    }
     if i.has_key_state {
         if (!i.published && i.dirty_members == 0) || i.dirty_members < 0 {
             total += i.fact_pages.max(i.sum_pages).max(256.0) * i.random_page_cost;

@@ -637,6 +637,18 @@ pub fn read_price(p: &CScopePlan) -> Result<(f64, f64), SiftError> {
     } else {
         0.0
     };
+    let want_dist_days = p.has_distinct_agg
+        && p.spec.ranged
+        && !unsafe { crate::plan::scope::window::sift_agg_scope_windows_whole_units(p) };
+    let dist_day_members = if want_dist_days {
+        if !p.pairs.is_null() {
+            f64::from_bits(scope_pg::relation_size(p.pairs.cast())?[0]).max(1.0) / nkeys.max(1.0)
+        } else {
+            member_ndv
+        }
+    } else {
+        0.0
+    };
     let (cpu_op, cpu_tup, _, _, rand_pg, _) = cost_snapshot()?;
     Ok(read_price_compute(ReadPriceIn {
         cold,
@@ -654,5 +666,7 @@ pub fn read_price(p: &CScopePlan) -> Result<(f64, f64), SiftError> {
         dirty_lookup_pages,
         member_ndv,
         topk: p.spec.topk,
+        want_dist_days,
+        dist_day_members,
     }))
 }

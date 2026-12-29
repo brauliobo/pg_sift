@@ -1,5 +1,6 @@
-use crate::scope::store::added_rt::sift_f2b_hook_delta_em_scope_key;
-use crate::scope::store::caches::CSiftScopeSpan;
+use crate::pg::externs::sift_f2_invalidator_register;
+use crate::scope::store::added_rt::{EmDayMemoKey, sift_f2b_hook_delta_em_scope_key};
+use crate::scope::store::caches::{CSiftScopeSpan, sift_cache_limit_bytes};
 use crate::scope::store::delta::rt::{
     sift_f2b_hook_delta_dset_cand_ids, sift_f2b_hook_delta_em_day_presence,
     sift_f2b_hook_delta_find_root_ord, sift_f2b_hook_delta_range_meta_info,
@@ -27,8 +28,125 @@ use sift_f2_cube::em_memo::{EmDayPresenceMemo, EmDayPresenceVal};
 use sift_f2_scope_store::delta_plan::{
     RangeDayBounds, RangePeriodStep, decompose_range_periods, distinct_candidate_months,
 };
+const EM_DAY_MEMO_SLOTS: usize = 4;
+
+struct EmDayMemoSlot {
+    key: Option<EmDayMemoKey>,
+    relhash: u32,
+    last_use: u64,
+    memo: EmDayPresenceMemo,
+}
+
+impl EmDayMemoSlot {
+    const fn new() -> Self {
+        Self {
+            key: None,
+            relhash: 0,
+            last_use: 0,
+            memo: EmDayPresenceMemo::new(),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.memo.clear();
+        self.key = None;
+        self.relhash = 0;
+        self.last_use = 0;
+    }
+}
+
+struct EmDayMemoCache {
+    registered: bool,
+    tick: u64,
+    slots: [EmDayMemoSlot; EM_DAY_MEMO_SLOTS],
+}
+
+impl EmDayMemoCache {
+    const fn new() -> Self {
+        Self {
+            registered: false,
+            tick: 0,
+            slots: [
+                EmDayMemoSlot::new(),
+                EmDayMemoSlot::new(),
+                EmDayMemoSlot::new(),
+                EmDayMemoSlot::new(),
+            ],
+        }
+    }
+
+    fn select_slot(&mut self, key: EmDayMemoKey, relhash: u32) -> usize {
+        self.tick = self.tick.wrapping_add(1);
+        for (i, slot) in self.slots.iter_mut().enumerate() {
+            if slot.key == Some(key) {
+                slot.last_use = self.tick;
+                return i;
+            }
+        }
+        let mut victim = 0usize;
+        let mut best_use = u64::MAX;
+        for (i, slot) in self.slots.iter().enumerate() {
+            if slot.key.is_none() {
+                victim = i;
+                break;
+            }
+            if slot.last_use < best_use {
+                best_use = slot.last_use;
+                victim = i;
+            }
+        }
+        let slot = &mut self.slots[victim];
+        slot.memo.clear();
+        slot.key = Some(key);
+        slot.relhash = relhash;
+        slot.last_use = self.tick;
+        victim
+    }
+
+    fn invalidate(&mut self, hashvalue: u32) {
+        for slot in &mut self.slots {
+            if slot.key.is_some()
+                && (hashvalue == 0 || slot.relhash == 0 || slot.relhash == hashvalue)
+            {
+                slot.clear();
+            }
+        }
+    }
+
+    fn clear_all(&mut self) {
+        for slot in &mut self.slots {
+            if slot.key.is_some() {
+                slot.clear();
+            }
+        }
+    }
+}
+
 sift_pg_base::pg_backend_local! {
-    static EM_DAY_MEMO: RefCell<EmDayPresenceMemo> = const { RefCell::new(EmDayPresenceMemo::new()) };
+    static EM_DAY_MEMO: RefCell<EmDayMemoCache> = const { RefCell::new(EmDayMemoCache::new()) };
+}
+
+unsafe extern "C" fn em_day_memo_invalidate_cb(hashvalue: u32) {
+    crate::ffi_catch_or!((), {
+        EM_DAY_MEMO.with(|cache| {
+            cache.borrow_mut().invalidate(hashvalue);
+        });
+    });
+}
+
+fn ensure_em_day_memo_registered() {
+    let need = EM_DAY_MEMO.with(|cache| {
+        let mut c = cache.borrow_mut();
+        if c.registered {
+            false
+        } else {
+            c.registered = true;
+            true
+        }
+    });
+    if need {
+        unsafe { sift_f2_invalidator_register(em_day_memo_invalidate_cb) };
+    }
 }
 fn range_fill_dsets(
     sc: *mut HostScope,
@@ -122,11 +240,23 @@ fn range_fill_dsets(
         } else {
             CSiftMeasMask::ZERO
         };
-        let memo_scope =
-            sift_f2b_hook_delta_em_scope_key(sc.cast(), w_dlo, w_dhi, unfiltered_excl, meas_mask);
-        EM_DAY_MEMO.with(|memo| {
-            memo.borrow_mut().ensure_scope(memo_scope);
-        });
+        let use_memo = sift_cache_limit_bytes() > 0;
+        let memo_ctx = if use_memo {
+            ensure_em_day_memo_registered();
+            let (memo_key, relhash) = sift_f2b_hook_delta_em_scope_key(
+                sc.cast(),
+                w_dlo,
+                w_dhi,
+                unfiltered_excl,
+                meas_mask,
+            );
+            let slot_idx =
+                EM_DAY_MEMO.with(|cache| cache.borrow_mut().select_slot(memo_key, relhash));
+            Some((slot_idx, memo_key))
+        } else {
+            EM_DAY_MEMO.with(|cache| cache.borrow_mut().clear_all());
+            None
+        };
         for ei in 0..(nent as usize) {
             let ci = crate::c::sift_host_check_interrupts(&mut eb);
             if ci != SiftStatus::Ok {
@@ -136,7 +266,17 @@ fn range_fill_dsets(
             let ent_id = *ids.add(ei);
             let (mut any_row, mut unknown) = (false, false);
             let (mut present, mut skip) = (CSiftMeasMask::ZERO, CSiftMeasMask::ZERO);
-            let cached = EM_DAY_MEMO.with(|memo| memo.borrow_mut().get(ent_id));
+            let cached = memo_ctx.and_then(|(slot_idx, memo_key)| {
+                EM_DAY_MEMO.with(|cache| {
+                    let mut c = cache.borrow_mut();
+                    let slot = &mut c.slots[slot_idx];
+                    if slot.key == Some(memo_key) {
+                        slot.memo.get(ent_id)
+                    } else {
+                        None
+                    }
+                })
+            });
             if let Some(v) = cached {
                 any_row = v.any_row;
                 unknown = v.unknown;
@@ -162,15 +302,21 @@ fn range_fill_dsets(
                     sift_f2b_hook_scube_free(cand.as_mut_ptr());
                     status_to_err(stp, &eb)?;
                 }
-                let val = EmDayPresenceVal {
-                    any_row,
-                    unknown,
-                    present: present.w,
-                    skip: skip.w,
-                };
-                EM_DAY_MEMO.with(|memo| {
-                    memo.borrow_mut().insert(ent_id, val);
-                });
+                if let Some((slot_idx, memo_key)) = memo_ctx {
+                    let val = EmDayPresenceVal {
+                        any_row,
+                        unknown,
+                        present: present.w,
+                        skip: skip.w,
+                    };
+                    EM_DAY_MEMO.with(|cache| {
+                        let mut c = cache.borrow_mut();
+                        let slot = &mut c.slots[slot_idx];
+                        if slot.key == Some(memo_key) {
+                            slot.memo.insert(ent_id, val);
+                        }
+                    });
+                }
             }
             if unknown || skip.and(meas_mask).any() {
                 sift_f2b_hook_scube_free(cand.as_mut_ptr());

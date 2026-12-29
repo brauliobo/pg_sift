@@ -405,6 +405,15 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                         month_share = (full_days / span_days).min(1.0);
                         range_share = (window_days / span_days).min(1.0);
                     }
+                    let route_share = if !(*s0).route.is_null() {
+                        (*(*s0).route.cast::<
+                            sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute,
+                        >())
+                        .share
+                    } else {
+                        0.0
+                    };
+                    let stream_star_sel = cohort_star_sel_with_route_share(star_sel, route_share);
                     let (mut pages, mut decode_work, mut n_unserved) = (0.0, 0.0, 0);
                     let mut n_month_only = 0;
                     let target_base = if !index.is_null() { index } else { heap };
@@ -418,7 +427,7 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                             heap,
                             target_base.cast(),
                             &**specs.add(i),
-                            star_sel,
+                            stream_star_sel,
                             month_share,
                             range_share,
                             &mut arm_work,
@@ -438,8 +447,16 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                         }
                     }
                     if !err_failed(err) {
+                        // When a selective scope route is active, the base table is
+                        // clustered by entity_id with date secondary, so a narrow date
+                        // range cannot prune below the scope-kept granule share.
+                        let block_share = if route_share > 0.0 && route_share < 1.0 {
+                            range_share.max(route_share)
+                        } else {
+                            range_share
+                        };
                         let mut stream_blocks = (sift_f2pg_two_rel_nblocks(target_base, &mut *err)
-                            * range_share)
+                            * block_share)
                             .max(1.0);
                         if !err_failed(err) && !index.is_null() {
                             let mut meta = [0u8; 432];
@@ -457,19 +474,10 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                             );
                             if !err_failed(err) {
                                 let bfixed = slab_end.min(btotal);
-                                stream_blocks = (bfixed + (btotal - bfixed) * range_share).max(1.0);
+                                stream_blocks = (bfixed + (btotal - bfixed) * block_share).max(1.0);
                             }
                         }
                         if !err_failed(err) {
-                            let stream_star_sel = if !(*s0).route.is_null() {
-                                let route_share = (*(*s0).route.cast::<
-                                    sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute,
-                                >())
-                                .share;
-                                cohort_star_sel_with_route_share(star_sel, route_share)
-                            } else {
-                                star_sel
-                            };
                             worth = cohort_worth_stored_decision(
                                 base_rows,
                                 stream_blocks,

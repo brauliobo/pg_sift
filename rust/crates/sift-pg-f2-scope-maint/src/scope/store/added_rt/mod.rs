@@ -2,8 +2,9 @@ use super::INVALID_BLOCK_NUMBER;
 use super::added_rows::CSiftF2ScopeAdded;
 use super::caches::CSiftScopeSpan;
 use super::map_cells::sift_rs_f2b_granule_cells;
-use super::pg_leaf::sift_pg_mcxt_switch;
+use super::pg_leaf::{sift_pg_mcxt_switch, sift_pg_rel_locator_hash};
 use super::structs::{CScopeHandle, CScopeParts, CScopeRowSet};
+use sift_abi::ffi::CRelFileLocator;
 use crate::f2::cube::abi::{
     SIFT_L2_PART_LOCAL, SIFT_SCOPE_META_VER_V3, SIFT_SMETA_NATIVE_V3, SiftMeasMaskC,
     SiftScopeCubeAccC, SiftScopeDeltaStatsC, SiftScopeDirtyC, SiftScopeEditC, SiftScopeL2RootC,
@@ -501,31 +502,83 @@ pub(crate) unsafe fn sift_f2b_hook_delta_dset_cand_ids(
         };
     }
 }
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct EmDayMemoKey {
+    pub rel_locator: CRelFileLocator,
+    pub summary_locator: CRelFileLocator,
+    pub ord: i32,
+    pub meta_epoch: u64,
+    pub max_part_gen: u64,
+    pub sc_max_part_gen: u64,
+    pub em_off: u64,
+    pub em_len: u64,
+    pub delta_base_gen: u64,
+    pub has_delta_overlay: bool,
+    pub ov_meta_epoch: u64,
+    pub ov_max_part_gen: u64,
+    pub ov_em_off: u64,
+    pub ov_em_len: u64,
+    pub w_dlo: i32,
+    pub w_dhi: i32,
+    pub ue: bool,
+    pub meas_mask: [u64; 2],
+}
 pub(crate) unsafe fn sift_f2b_hook_delta_em_scope_key(
     sc_ptr: *const CScopeHandle,
     d0: i32,
     d1: i32,
     ue: bool,
     mm: CSiftMeasMask,
-) -> sift_f2_cube::em_memo::EmDayPresenceScope {
+) -> (EmDayMemoKey, u32) {
     unsafe {
         let sc = &*sc_ptr;
         let m = &sc.meta;
-        sift_f2_cube::em_memo::EmDayPresenceScope {
-            meta_ptr: (&raw const sc.meta) as usize,
-            meta_epoch: m.hdr.meta_epoch,
-            max_part_gen: m.hdr.max_part_gen,
-            em_ptr: m.entity_month.p as usize,
-            em_arg: m.entity_month.arg as usize,
-            em_off: m.entity_month.off,
-            em_len: m.entity_month.len,
-            delta_overlay: m.delta_overlay as usize,
-            delta_base_gen: m.delta_base_gen,
-            w_dlo: d0,
-            w_dhi: d1,
-            ue,
-            meas_mask: mm.w,
+        let mut rel_locator = CRelFileLocator::default();
+        let mut relhash = 0u32;
+        if !sc.rel.is_null() {
+            sift_pg_rel_locator_hash(sc.rel, &mut rel_locator, &mut relhash);
         }
+        let summary_locator = if !sc.entity.arg.is_null() && !(*sc.entity.arg).sc.is_null() {
+            (*(*sc.entity.arg).sc).summary
+        } else {
+            CRelFileLocator::default()
+        };
+        let (has_delta_overlay, ov_meta_epoch, ov_max_part_gen, ov_em_off, ov_em_len) =
+            if !m.delta_overlay.is_null() {
+                let ov = &*m.delta_overlay;
+                (
+                    true,
+                    ov.hdr.meta_epoch,
+                    ov.hdr.max_part_gen,
+                    ov.entity_month.off,
+                    ov.entity_month.len,
+                )
+            } else {
+                (false, 0, 0, 0, 0)
+            };
+        (
+            EmDayMemoKey {
+                rel_locator,
+                summary_locator,
+                ord: sc.ord,
+                meta_epoch: m.hdr.meta_epoch,
+                max_part_gen: m.hdr.max_part_gen,
+                sc_max_part_gen: sc.max_part_gen,
+                em_off: m.entity_month.off,
+                em_len: m.entity_month.len,
+                delta_base_gen: m.delta_base_gen,
+                has_delta_overlay,
+                ov_meta_epoch,
+                ov_max_part_gen,
+                ov_em_off,
+                ov_em_len,
+                w_dlo: d0,
+                w_dhi: d1,
+                ue,
+                meas_mask: mm.w,
+            },
+            relhash,
+        )
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_delta_em_day_presence(
