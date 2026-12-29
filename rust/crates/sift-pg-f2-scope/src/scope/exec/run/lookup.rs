@@ -241,15 +241,11 @@ pub(crate) unsafe fn pg_lookup_next_row(
 }
 pub(crate) unsafe fn pg_lookup_init_groups(
     ptr: *mut LookupPgCtx,
-    css: *mut sift_abi::PgCustomScanState,
     sp_p: *const CScopeSpec,
-    nv_out: *mut Datum,
-    nn_out: *mut bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| {
         let (ctx, sp) = unsafe { (&mut *ptr, &*sp_p) };
-        let cm = unsafe { css_meta(css) };
         let old = unsafe { switch_cx(ctx.lcx) };
         let res = (|| -> Result<bool, SiftStatus> {
             let ng = sp.nlookup_groups.max(0) as usize;
@@ -267,26 +263,6 @@ pub(crate) unsafe fn pg_lookup_init_groups(
                     hash,
                 });
             }
-            for (s, lg) in unsafe { sift_pg_base::guard::opt_slice(sp.lookup_groups, ng) }
-                .iter()
-                .enumerate()
-            {
-                if !unsafe { (*sp.lookups.add(lg.lookup as usize)).left } || lg.has_map_key {
-                    continue;
-                }
-                let ne = unsafe { list_nth(cm.expr_list.cast(), ctx.expr_at) };
-                ctx.expr_at += 1;
-                let (val, isnull, _) =
-                    unsafe { init_and_eval_expr(cm.ps.cast(), ne.cast(), cm.ec, err)? };
-                unsafe {
-                    *nn_out.add(s) = isnull;
-                    *nv_out.add(s) = if isnull {
-                        0
-                    } else {
-                        datum_copy(val, ctx.groups[s].typbyval, ctx.groups[s].typlen, err)?.0
-                    };
-                }
-            }
             Ok(true)
         })();
         unsafe { switch_cx(old.cast()) };
@@ -299,12 +275,10 @@ pub(crate) unsafe fn pg_lookup_init_groups(
         }
     })
 }
-pub(crate) unsafe fn pg_lookup_eval_map_null(
+pub(crate) unsafe fn pg_lookup_eval_null(
     ptr: *mut LookupPgCtx,
     css: *mut sift_abi::PgCustomScanState,
-    _sp: *const c_void,
     s: i32,
-    _ms: i32,
     v_out: &mut Datum,
     n_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {

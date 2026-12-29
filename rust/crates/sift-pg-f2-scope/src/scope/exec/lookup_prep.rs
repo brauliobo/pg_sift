@@ -415,14 +415,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         let mut grp_ok = false;
         let st = crate::status_of(
             err,
-            pg_lookup_init_groups(
-                pg_ctx.cast(),
-                css,
-                sp.cast(),
-                crate::nullable_mut(&mut group_null_val),
-                crate::nullable_mut(&mut group_null_isnull),
-                &mut grp_ok,
-            ),
+            pg_lookup_init_groups(pg_ctx.cast(), sp.cast(), &mut grp_ok),
         );
         if st != SiftStatus::Ok {
             pg_lookup_ctx_free(pg_ctx.cast());
@@ -435,34 +428,38 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         }
         let mut map_null_vals = vec![Vec::new(); nlg];
         let mut map_null_nulls = vec![Vec::new(); nlg];
+        let mut eval_null = |s: usize, v: &mut Datum, n: &mut bool| -> SiftStatus {
+            crate::status_of(err, pg_lookup_eval_null(pg_ctx.cast(), css, s as i32, v, n))
+        };
+        // Consume expr_list in lookup_groups order to match lookup_append_nulls.
         for (s, gs) in group_specs.iter().enumerate() {
             let mut lspec = LookupJoinSpec::default();
             super::run::abi::read_lookup_join_spec(sp.cast(), gs.lookup, &mut lspec);
-            if !lspec.left || !gs.has_map_key || nmap == 0 {
+            if !lspec.left {
                 continue;
             }
-            let mut mv = vec![0usize; nmap];
-            let mut mn = vec![false; nmap];
-            for ms in 0..nmap {
-                let st = crate::status_of(
-                    err,
-                    pg_lookup_eval_map_null(
-                        pg_ctx.cast(),
-                        css,
-                        sp.cast(),
-                        s as i32,
-                        ms as i32,
-                        &mut mv[ms],
-                        &mut mn[ms],
-                    ),
-                );
+            if gs.has_map_key {
+                if nmap == 0 {
+                    continue;
+                }
+                let mut mv = vec![0usize; nmap];
+                let mut mn = vec![false; nmap];
+                for ms in 0..nmap {
+                    let st = eval_null(s, &mut mv[ms], &mut mn[ms]);
+                    if st != SiftStatus::Ok {
+                        pg_lookup_ctx_free(pg_ctx.cast());
+                        return st;
+                    }
+                }
+                map_null_vals[s] = mv;
+                map_null_nulls[s] = mn;
+            } else {
+                let st = eval_null(s, &mut group_null_val[s], &mut group_null_isnull[s]);
                 if st != SiftStatus::Ok {
                     pg_lookup_ctx_free(pg_ctx.cast());
                     return st;
                 }
             }
-            map_null_vals[s] = mv;
-            map_null_nulls[s] = mn;
         }
         let state = Box::new(LookupState {
             pg_ctx,
