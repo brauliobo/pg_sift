@@ -4,6 +4,7 @@
 pub(crate) use crate::map_preagg::emit_cost::DIST_SRC_LIST;
 use std::collections::HashSet;
 
+use crate::preagg::live_engine::pag_bin_f8;
 use crate::preagg::plan_live::comp_index_hash;
 
 pub(crate) const TWO_GRAN_WHOLE_PART: u32 = u32::MAX;
@@ -480,6 +481,145 @@ pub fn verify_null_sub_bin_action(
     }
 
     NullSubBinAction::Ambiguous
+}
+
+/// Sparse per-`(cell, agg)` exact `|A \ B|` bin-count override for Arm 0's
+/// `subrating IS NULL` cell when `verify_null_sub_bin_action` returns `Ambiguous`.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct NullSubBinOverride {
+    pub cell: u32,
+    pub agg: u8,
+    pub _pad: [u8; 3],
+    pub exact_count: u64,
+}
+
+/// Disposition for an ambiguous `(cell, agg)` pair after exact review-level resolution.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum NullSubOverrideDisposition {
+    /// `|A \ B| == 0`: set the cell's zero-mask bit (no sparse override needed).
+    ZeroArm0,
+    /// `|A \ B| == |A|`: leave zero-mask clear (no sparse override needed).
+    KeepArm0,
+    /// `0 < |A \ B| < |A|`: leave zero-mask clear and override Arm 0's bin count.
+    Override(u64),
+}
+
+#[inline]
+pub fn classify_null_sub_exact_count(exact_count: u64, a: u64) -> NullSubOverrideDisposition {
+    if exact_count == 0 {
+        NullSubOverrideDisposition::ZeroArm0
+    } else if exact_count == a {
+        NullSubOverrideDisposition::KeepArm0
+    } else {
+        NullSubOverrideDisposition::Override(exact_count)
+    }
+}
+
+/// Looks up a sparse `(cell, agg)` exact bin-count override.
+#[inline]
+pub fn lookup_null_sub_bin_override(
+    overrides: &[NullSubBinOverride],
+    cell: u32,
+    agg: u8,
+) -> Option<u64> {
+    overrides
+        .iter()
+        .find(|o| o.cell == cell && o.agg == agg)
+        .map(|o| o.exact_count)
+}
+
+/// Per-review score average accumulator matching `pag_fact_add_f8_rs` / `sift_r3_pg_live_elem_finish_facts`
+/// (Neumaier compensated float sum with NaN/Inf/overflow handling, or `i128` integer sum).
+#[derive(Copy, Clone, Debug, Default)]
+pub struct NullSubFactAvg {
+    pub count: u32,
+    has_nan: bool,
+    has_pinf: bool,
+    has_ninf: bool,
+    sum_overflow: bool,
+    sum: f64,
+    comp: f64,
+    int_sum: i128,
+}
+
+impl NullSubFactAvg {
+    #[inline]
+    pub fn add_f8(&mut self, v: f64) {
+        self.count += 1;
+        if v.is_nan() {
+            self.has_nan = true;
+        } else if self.has_nan {
+            return;
+        } else if v.is_infinite() {
+            if v > 0.0 {
+                self.has_pinf = true;
+            } else {
+                self.has_ninf = true;
+            }
+        } else if self.sum_overflow {
+            self.sum += v / f64::from(self.count) - self.sum / f64::from(self.count);
+        } else {
+            let t = self.sum + v;
+            if t.is_finite() {
+                self.comp += if self.sum.abs() >= v.abs() {
+                    (self.sum - t) + v
+                } else {
+                    (v - t) + self.sum
+                };
+                self.sum = t;
+            } else {
+                let n1 = f64::from(self.count - 1);
+                let mean = self.sum / n1 + self.comp / n1;
+                self.sum = mean + (v / f64::from(self.count) - mean / f64::from(self.count));
+                self.comp = 0.0;
+                self.sum_overflow = true;
+            }
+        }
+    }
+
+    #[inline]
+    pub fn add_i64(&mut self, v: i64) {
+        self.count += 1;
+        self.int_sum = self.int_sum.wrapping_add(i128::from(v));
+    }
+
+    /// Returns the 6-way bin index (`0..=4` via `pag_bin_f8`, or `5` for NULL / no non-null scores).
+    #[inline]
+    pub fn finish_bin(&self, bin_cut: [f64; 2], is_float: bool) -> usize {
+        if self.count == 0 {
+            return 5;
+        }
+        let favg = if is_float {
+            if self.has_nan || (self.has_pinf && self.has_ninf) {
+                f64::NAN
+            } else if self.has_pinf {
+                f64::INFINITY
+            } else if self.has_ninf {
+                f64::NEG_INFINITY
+            } else if self.sum_overflow {
+                self.sum
+            } else {
+                self.sum / f64::from(self.count) + self.comp / f64::from(self.count)
+            }
+        } else {
+            self.int_sum as f64 / f64::from(self.count)
+        };
+        pag_bin_f8(bin_cut, favg)
+    }
+}
+
+/// Returns true iff a review with Arm 0 bin `bin0` and Arm 1 bin `bin1` belongs to `A \ B`.
+#[inline]
+pub fn null_sub_review_in_a_minus_b(
+    bin0: usize,
+    bin1: usize,
+    mask: u8,
+    require_nonnull: bool,
+) -> bool {
+    let in_a = (!require_nonnull || bin0 < 5) && ((mask >> bin0) & 1) != 0;
+    let in_b = (!require_nonnull || bin1 < 5) && ((mask >> bin1) & 1) != 0;
+    in_a && !in_b
 }
 
 #[derive(Debug)]

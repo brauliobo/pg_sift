@@ -18,7 +18,8 @@ use sift_f2_agg::two_preagg::cohort::{
     match_pair_rollup_dims, stream_cov_prefer_lazy_star,
 };
 use sift_f2_agg::two_preagg::comp_exec::{
-    NullSubBinAction, NullSubBinVerifyArgs, two_bin_count_sum, verify_null_sub_bin_action,
+    NullSubBinAction, NullSubBinVerifyArgs, null_sub_review_in_a_minus_b, two_bin_count_sum,
+    verify_null_sub_bin_action,
 };
 use sift_f2_agg::two_preagg::shared_coord::{
     DecideWholePartStepArgs, SharedStepAction, decide_whole_part_step,
@@ -860,7 +861,17 @@ fn null_sub_bin_verify_cases_and_randomized_soundness() {
                     proven_keep += 1;
                     assert_eq!(a + b, truth);
                 }
-                NullSubBinAction::Ambiguous => {}
+                NullSubBinAction::Ambiguous => {
+                    let mut exact_a_minus_b = 0u64;
+                    for r in 0..n_reviews {
+                        if let Some(b0) = r_bin0[r]
+                            && null_sub_review_in_a_minus_b(b0, r_bin1[r], mask, false)
+                        {
+                            exact_a_minus_b += 1;
+                        }
+                    }
+                    assert_eq!(exact_a_minus_b + b, truth);
+                }
             }
         }
     }

@@ -243,7 +243,8 @@ fn preagg_pred_cost_and_plan_live() {
             mem_nkeys: 10,
             has_mem_zone: true,
             mz_min: 0,
-            mz_max: 99
+            mz_max: 99,
+            in_zone_keys: None,
         }) > 0.0
     );
     assert!(cube_dims_superset(2, &[1, 2], &[1, 2], 2, &[1], &[1]));
@@ -290,6 +291,7 @@ fn preagg_pred_cost_and_plan_live() {
             dist: &[],
             bin_mask: &[],
             bin_direct: false,
+            enum_direct: false,
             cd_bin_meas: 0,
             cd_flags: 0,
             cd_ndims: 2,

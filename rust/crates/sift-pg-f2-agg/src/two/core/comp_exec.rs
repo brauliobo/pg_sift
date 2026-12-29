@@ -236,6 +236,8 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
 ) -> bool {
     ctx.shared_comp = ptr::null_mut();
     ctx.null_sub_zero_mask = ptr::null_mut();
+    ctx.null_sub_overrides = ptr::null();
+    ctx.null_sub_noverrides = 0;
     if ctx.ext.is_null() {
         return true;
     }

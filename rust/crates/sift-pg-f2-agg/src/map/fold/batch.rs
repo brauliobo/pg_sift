@@ -35,6 +35,7 @@ pub(crate) unsafe fn prep_batch_rs(
         if !mr.eev.is_null()
             && !(mr.pb.bin_direct && mr.pb.where_bin_mask != 0x3F)
             && !mr.pb.enum_where
+            && !mr.pb.key_eq_exact
         {
             sift_pg_map_elem_eval(mr.eev, mr.ev.as_ptr(), n, mr.keep.as_mut_ptr(), err);
             if err_failed(err) {

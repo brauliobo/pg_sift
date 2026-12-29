@@ -7,11 +7,11 @@ use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
     CInterval, CMemoryContextCallback, CSiftTwoExtPlan, CTwoCompIndex, CTwoKeyValue, CTwoPartBind,
-    CTwoPreaggCtx, TWO_DIST_BINS, TWO_KEY_ATTR, TWO_KEY_CONST, TWO_KEY_DIM, TWO_KEY_MONTH,
-    TWO_KEY_SHIFTED_MONTH, TWO_MAX_AGGS, TWO_MAX_DIST, TWO_MAX_KEYS, TWO_MUNIT_MONTH,
-    TWO_PDIM_DATE_DAY, TWO_PG_DATEOID, TWO_STAR_MAX_DIMS, TWO_SVEC_BOOL, TWO_SVEC_I32,
-    TWO_SVEC_STRVIEW, agg_class, cell_day, pag_bins, pag_dist_ref, pag_fact_bins, pag_fact_meas,
-    pag_group, pag_measure, two_preagg_cell_fcnt, vstr_make,
+    CTwoPreaggCtx, NullSubBinOverride, TWO_DIST_BINS, TWO_KEY_ATTR, TWO_KEY_CONST, TWO_KEY_DIM,
+    TWO_KEY_MONTH, TWO_KEY_SHIFTED_MONTH, TWO_MAX_AGGS, TWO_MAX_DIST, TWO_MAX_KEYS,
+    TWO_MUNIT_MONTH, TWO_PDIM_DATE_DAY, TWO_PG_DATEOID, TWO_STAR_MAX_DIMS, TWO_SVEC_BOOL,
+    TWO_SVEC_I32, TWO_SVEC_STRVIEW, agg_class, cell_day, pag_bins, pag_dist_ref, pag_fact_bins,
+    pag_fact_meas, pag_group, pag_measure, two_preagg_cell_fcnt, vstr_make,
 };
 use crate::two::core::comp::{two_preagg_comp_count, two_preagg_lookup_rows};
 use crate::two::core::pg::{
@@ -31,7 +31,7 @@ use sift_f2_agg::scan::sink_pull::{SVEC_BOOL, SVEC_I32, SVEC_STRVIEW};
 use sift_f2_agg::two_preagg::comp_exec::{
     STWO_AGG_BIN_COUNT, STWO_AGG_DIM_COUNT, STWO_AGG_ELEM_CNT_COL, STWO_AGG_ELEM_CNT_STAR,
     STWO_AGG_ELEM_MINMAX, STWO_AGG_ELEM_SUM, STWO_AGG_ELEM_SUM_AVG, STWO_AGG_FACT_AVG,
-    STWO_AGG_FACT_COUNT, STWO_AGG_FACT_NONNULL, two_bin_count_sum,
+    STWO_AGG_FACT_COUNT, STWO_AGG_FACT_NONNULL, lookup_null_sub_bin_override, two_bin_count_sum,
 };
 use sift_f2_agg::two_preagg::fold_engine::{
     SAGG_C_F64, SAGG_SUM, SIFT_AGG_FSUM_COUNT_MASK, TwoAcc, TwoAggDesc, finalize_two_cell_acc,
@@ -78,6 +78,8 @@ pub(crate) struct TwoFoldGran {
     pub sel: *mut u32,
     pub nsel: u32,
     pub null_sub_zero_mask: *mut u64,
+    pub null_sub_overrides: *const NullSubBinOverride,
+    pub null_sub_noverrides: u32,
     pub reduced: bool,
     pub dist_off: u64,
     pub dist_bytes: *const u8,
@@ -154,13 +156,15 @@ pub(crate) unsafe fn two_agg_desc_at(
         }
     }
 }
-pub(crate) struct TwoPreaggCellAccsArgs<'a0, 'a1, 'a2, 'a3> {
+pub(crate) struct TwoPreaggCellAccsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub(crate) ctx: &'a0 CTwoPreaggCtx,
     pub(crate) pb: &'a1 CTwoPartBind,
     pub(crate) comp: &'a2 CTwoCompIndex,
     pub(crate) cd: *const CSiftPreaggCubeDesc,
     pub(crate) grp: *const CSiftPreaggGroupHdr,
+    pub(crate) cell: u32,
     pub(crate) zero_mask: u64,
+    pub(crate) null_sub_overrides: &'a4 [NullSubBinOverride],
     pub(crate) exact_float: bool,
     pub(crate) descs: &'a3 [TwoAggDesc],
     pub(crate) out: *mut CAggAcc,
@@ -172,11 +176,13 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
         comp,
         cd,
         grp,
+        cell,
         zero_mask,
+        null_sub_overrides,
         exact_float,
         descs,
         out,
-    }: TwoPreaggCellAccsArgs<'_, '_, '_, '_>,
+    }: TwoPreaggCellAccsArgs<'_, '_, '_, '_, '_>,
 ) -> bool {
     if cd.is_null() || grp.is_null() || out.is_null() {
         return false;
@@ -254,12 +260,19 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
                     acc.v1 = 0;
                 }
                 STWO_AGG_BIN_COUNT => {
-                    let bins = if pb.is_list {
-                        &*pag_fact_bins(cdr, grp)
+                    let sum = if !null_sub_overrides.is_empty()
+                        && let Some(exact) =
+                            lookup_null_sub_bin_override(null_sub_overrides, cell, j as u8)
+                    {
+                        exact
                     } else {
-                        &*pag_bins(cdr, grp)
+                        let bins = if pb.is_list {
+                            &*pag_fact_bins(cdr, grp)
+                        } else {
+                            &*pag_bins(cdr, grp)
+                        };
+                        two_bin_count_sum(bins, desc.bin_mask, fcnt)
                     };
-                    let sum = two_bin_count_sum(bins, desc.bin_mask, fcnt);
                     acc.n = if desc.outer_kind == SAGG_SUM {
                         fcnt as i64
                     } else {
@@ -702,13 +715,16 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
             } else {
                 *f.null_sub_zero_mask.add(c as usize)
             };
+            let overrides = opt_slice(f.null_sub_overrides, f.null_sub_noverrides as usize);
             *f.acc_ok.add(c as usize) = two_preagg_cell_accs_with_descs(TwoPreaggCellAccsArgs {
                 ctx,
                 pb: &f.bind,
                 comp: &f.comp,
                 cd: cd_ptr,
                 grp: grp_p,
+                cell: c,
                 zero_mask: zmask,
+                null_sub_overrides: overrides,
                 exact_float,
                 descs,
                 out: f.acc.add((c as usize) * naggs),

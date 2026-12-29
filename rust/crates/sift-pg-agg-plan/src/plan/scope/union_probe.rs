@@ -269,3 +269,16 @@ pub unsafe fn sift_agg_scope_union_probe_has_member(
         })
     }
 }
+pub unsafe fn sift_agg_scope_union_probe_covers_sorted(
+    pr: *const CSiftScopeUnionProbe,
+    live: *const i64,
+    nlive: i32,
+    econtext: *mut sift_abi::PgExprContext,
+    snap: *mut sift_abi::HostSnap,
+) -> bool {
+    unsafe {
+        scope_pg_call(false, || {
+            crate::plan::scope::union::exec::probe_covers_sorted(pr, live, nlive, econtext, snap)
+        })
+    }
+}

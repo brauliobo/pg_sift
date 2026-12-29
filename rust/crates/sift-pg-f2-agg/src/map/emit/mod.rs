@@ -22,7 +22,6 @@ use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::map_preagg::contract_emit::{
     SIFT_PDIM_DICT32, SIFT_PDIM_INT64, elem_cube_per_cell_masked, elem_raw_budget,
-    map_key_eq_dict_bound,
 };
 use sift_f2_agg::map_preagg::emit_cost::{
     MapMatchFractionArgs, MapReadSpecAggMasksArgs, map_match_fraction, map_read_spec_agg_masks,
@@ -361,6 +360,22 @@ pub(crate) unsafe fn map_match_frac_impl(
             false
         };
         return_on_error!(err, 1.0);
+        let in_zone_keys = if has_mz {
+            let mut nexact = 0u32;
+            let exact = sift_agg_map_mem_exact_keys(m, &mut nexact);
+            if !exact.is_null() && nexact > 0 {
+                let (_, cnt) = sift_f2_agg::map_preagg::kmap::i64_zone_slice(
+                    opt_slice(exact, nexact as usize),
+                    z.min_bits as i64,
+                    z.max_bits as i64,
+                );
+                Some(cnt)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         map_match_fraction(MapMatchFractionArgs {
             time_frac: tf,
             has_mem_bounds: dc.has_mem_filter && dc.mem_has_bounds,
@@ -370,6 +385,7 @@ pub(crate) unsafe fn map_match_frac_impl(
             has_mem_zone: has_mz,
             mz_min: z.min_bits as i64,
             mz_max: z.max_bits as i64,
+            in_zone_keys,
         })
     }
 }
@@ -595,36 +611,39 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                     }
                 }
                 let kd = mr.pb.key_dim;
-                if (0..16).contains(&kd)
+                if mr.pb.key_eq_exact && (0..16).contains(&kd) {
+                    let (lo, hi) = if mr.pb.key_eq_code >= 0 {
+                        let code = i64::from(mr.pb.key_eq_code);
+                        (code, code)
+                    } else {
+                        (1, 0)
+                    };
+                    sift_agg_preagg_tighten_bound(SiftAggPreaggTightenBoundArgs {
+                        spec,
+                        d: kd,
+                        uns: true,
+                        require_nonnull: true,
+                        set_lo: true,
+                        lo,
+                        set_hi: true,
+                        hi,
+                    });
+                } else if (0..16).contains(&kd)
                     && cdr.dim_kind[kd as usize] == SIFT_PDIM_DICT32
                     && !mr.eev.is_null()
                 {
                     let eq_str = map_where_eq_str(mr.eev, err);
                     return_on_error!(err, Ok(()));
                     if let Some((sp_bytes, slen)) = eq_str {
-                        let dict = &mr.pb.dict[kd as usize].d;
-                        let nd = dict.n as usize;
-                        let (offs, bytes, loaded) = if nd > 0 {
-                            let offs = opt_slice(dict.off, nd + 1);
-                            let blen = offs.get(nd).copied().unwrap_or(0) as usize;
-                            let bytes = opt_slice(dict.bytes.cast::<u8>(), blen);
-                            if offs.len() == nd + 1 && bytes.len() == blen {
-                                (offs, bytes, true)
-                            } else {
-                                (&[][..], &[][..], false)
-                            }
-                        } else {
-                            (&[][..], &[][..], dict.part)
-                        };
-                        let needle = opt_slice(sp_bytes, slen as usize);
-                        if let Some((lo, hi)) = map_key_eq_dict_bound(
-                            kd,
-                            &cdr.dim_kind,
-                            loaded,
-                            offs,
-                            bytes,
-                            needle,
-                        ) {
+                        if let Some((lo, hi)) =
+                            crate::map::bind::payload::map_key_eq_dict_bound_for_dim(
+                                mr,
+                                &cdr.dim_kind,
+                                kd,
+                                sp_bytes,
+                                slen,
+                            )
+                        {
                             sift_agg_preagg_tighten_bound(SiftAggPreaggTightenBoundArgs {
                                 spec,
                                 d: kd,
@@ -645,6 +664,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                     dist: opt_slice(mr.pb.dist, na),
                     bin_mask: opt_slice(mr.pb.bin_mask, na),
                     bin_direct: mr.pb.bin_direct,
+                    enum_direct: mr.pb.enum_direct,
                     cd_bin_meas: cdr.bin_meas,
                     cd_flags: cdr.flags,
                     cd_ndims: cdr.ndims,
@@ -669,11 +689,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                 }
                 if !sift_pg_map_force_agg() && (mr.dim_ctx.has_mem_filter || sp.bound_mask != 0) {
                     let base_rows = or.nrows();
-                    let mf = if mr.dim_ctx.has_mem_filter {
-                        map_match_frac_impl(m, &mr.pb, or, err)
-                    } else {
-                        0.0
-                    };
+                    let mf = map_match_frac_impl(m, &mr.pb, or, err);
                     return_on_error!(err, Ok(()));
                     let row_elems = crate::map::contract::map_row_elems_rs(&*m, err);
                     return_on_error!(err, Ok(()));
@@ -682,7 +698,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                         cdr.ndims as usize,
                         &cdr.dim_kind,
                         sp.dim_mask | sp.bound_mask,
-                        mr.pb.has_dist,
+                        sp.dist_mask != 0,
                     ) * if sp.bound_mask != 0 {
                         SIFT_PREAGG_FILTERED_CELL_SHARE
                     } else {

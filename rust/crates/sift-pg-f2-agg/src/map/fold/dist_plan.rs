@@ -17,7 +17,9 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
-use sift_f2_agg::map_preagg::fold_cover::{MapGroupDistAggsArgs, map_group_dist_aggs};
+use sift_f2_agg::map_preagg::fold_cover::{
+    MapGroupDistAggsArgs, map_bin_direct_counts, map_bin_mask_sum, map_group_dist_aggs,
+};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::VEC_LEN;
 pub(crate) unsafe fn map_build_cell_plan_rs(
@@ -89,13 +91,21 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
             }
             return true;
         };
+        let key_eq_exact = mr.pb.key_eq_exact;
+        let key_eq_dim = mr.pb.key_dim as usize;
+        let key_eq_code = i64::from(mr.pb.key_eq_code);
         let mut kept = 0usize;
         for c in 0..gr.ncells {
             let grp = gr
                 .cells
                 .add((c as usize) * csize)
                 .cast::<CSiftPreaggGroupHdr>();
-            if (*grp).row_count == 0 || !ranges.passes(&*grp) {
+            if (*grp).row_count == 0
+                || (key_eq_exact
+                    && ((((*grp).dim_null_mask >> key_eq_dim) & 1) != 0
+                        || (*grp).keys[key_eq_dim] != key_eq_code))
+                || !ranges.passes(&*grp)
+            {
                 continue;
             }
             let w = map_cell_weight(m, o, cd, grp, ranges.remaining);
@@ -394,8 +404,83 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
                     cap,
                 );
             }
+            let cell_grp = |ci: usize| {
+                (*gran)
+                    .cells
+                    .add((*pl.cells.add(ci) as usize) * csize)
+                    .cast::<CSiftPreaggGroupHdr>()
+            };
+            let dim_dict_and_val = |grp: *const CSiftPreaggGroupHdr| {
+                let dict = if mode == DIST_SRC_DIM && is_str {
+                    ptr::addr_of!((*m).pb.dict[d as usize])
+                } else {
+                    ptr::null()
+                };
+                let val = if mode == DIST_SRC_DIM {
+                    (*grp).keys[d as usize]
+                } else {
+                    zval
+                };
+                (dict, val)
+            };
             if mr.pb.bin_direct {
                 let group_aggs: Vec<i32> = opt_slice(mr.dist_aggs, ndist).to_vec();
+                if mode != DIST_SRC_LIST {
+                    let mut handled = 0u64;
+                    for &ga in &group_aggs {
+                        let bm = *mr.pb.bin_mask.add(ga as usize) & 0x3F;
+                        if bm == 0 || ((handled >> bm) & 1) != 0 {
+                            continue;
+                        }
+                        handled |= 1u64 << bm;
+                        let mut sub_ndist = 0usize;
+                        for &ga2 in &group_aggs {
+                            if (*mr.pb.bin_mask.add(ga2 as usize) & 0x3F) == bm {
+                                *mr.dist_aggs.add(sub_ndist) = ga2;
+                                sub_ndist += 1;
+                            }
+                        }
+                        if sub_ndist == 0 {
+                            continue;
+                        }
+                        batch_reset_impl(m);
+                        let mut n = 0u32;
+                        for ci in 0..(pl.ncells as usize) {
+                            let grp = cell_grp(ci);
+                            if mode == DIST_SRC_DIM
+                                && (((*grp).dim_null_mask >> (d as u32)) & 1) != 0
+                            {
+                                continue;
+                            }
+                            let bins = &*grp
+                                .cast::<u8>()
+                                .add(144 + (cdr.nmeasures as usize) * 48)
+                                .cast::<[u32; 5]>();
+                            let Some((bcnt, _)) = map_bin_direct_counts(
+                                bins,
+                                (*grp).row_count,
+                                (*m).pb.where_bin_mask,
+                            ) else {
+                                continue;
+                            };
+                            if map_bin_mask_sum(&bcnt, bm) > 0 {
+                                let cm = cell_rows(m, pl, (*gran).ncells, ci);
+                                let (dict, val) = dim_dict_and_val(grp);
+                                n = push_bin(grp, dict, &[val], -1, sub_ndist as i32, cm, n);
+                                if err_failed(err) {
+                                    return;
+                                }
+                            }
+                        }
+                        if n > 0 {
+                            emit_cells_impl(m, sub_ndist as i32, n, err);
+                            if err_failed(err) {
+                                return;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 let mut umask = 0u8;
                 for &ga in &group_aggs {
                     umask |= *mr.pb.bin_mask.add(ga as usize);
@@ -416,101 +501,57 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
                     }
                     batch_reset_impl(m);
                     let mut n = 0u32;
-                    if mode == DIST_SRC_LIST {
-                        let nc = pl.ncells as usize;
-                        refs.resize(nc, ptr::null::<CLiveDistRef>());
-                        bufs.resize(nc, ptr::null::<u8>());
-                        let slot = d as usize * nb + b;
-                        let offset = cdr.dist_offset(slot);
-                        for (ci, rslot) in refs.iter_mut().enumerate() {
-                            let grp = (*gran).cells.add((*pl.cells.add(ci) as usize) * csize);
-                            *rslot = grp.add(offset).cast::<CLiveDistRef>();
+                    let nc = pl.ncells as usize;
+                    refs.resize(nc, ptr::null::<CLiveDistRef>());
+                    bufs.resize(nc, ptr::null::<u8>());
+                    let slot = d as usize * nb + b;
+                    let offset = cdr.dist_offset(slot);
+                    for (ci, rslot) in refs.iter_mut().enumerate() {
+                        let grp = (*gran).cells.add((*pl.cells.add(ci) as usize) * csize);
+                        *rslot = grp.add(offset).cast::<CLiveDistRef>();
+                    }
+                    sift_pg_map_dist_batch_read(
+                        gran,
+                        refs.as_ptr(),
+                        nc as i32,
+                        bufs.as_mut_ptr(),
+                        err,
+                    );
+                    if err_failed(err) {
+                        return;
+                    }
+                    for ci in 0..nc {
+                        let grp = (*gran)
+                            .cells
+                            .add((*pl.cells.add(ci) as usize) * csize)
+                            .cast::<CSiftPreaggGroupHdr>();
+                        if ((*refs[ci]).mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY {
+                            continue;
                         }
-                        sift_pg_map_dist_batch_read(
-                            gran,
-                            refs.as_ptr(),
-                            nc as i32,
-                            bufs.as_mut_ptr(),
-                            err,
-                        );
+                        let cm = cell_rows(m, pl, (*gran).ncells, ci);
+                        let nv = dist_values_buf_rs(refs[ci], bufs[ci], (*m).dvals, cap, err);
                         if err_failed(err) {
                             return;
                         }
-                        for ci in 0..nc {
-                            let grp = (*gran)
-                                .cells
-                                .add((*pl.cells.add(ci) as usize) * csize)
-                                .cast::<CSiftPreaggGroupHdr>();
-                            if ((*refs[ci]).mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY {
-                                continue;
-                            }
-                            let cm = cell_rows(m, pl, (*gran).ncells, ci);
-                            let nv = dist_values_buf_rs(refs[ci], bufs[ci], (*m).dvals, cap, err);
-                            if err_failed(err) {
-                                return;
-                            }
-                            let dict = if is_str {
-                                ptr::addr_of!((*m).pb.ddict[d as usize])
-                            } else {
-                                ptr::null()
-                            };
-                            n = push_dist_bin(PushDistBinArgs {
-                                m,
-                                cd,
-                                grp,
-                                dict,
-                                values: opt_slice((*m).dvals, nv as usize),
-                                bin: -1,
-                                ndist: sub_ndist as i32,
-                                rows: cm,
-                                n,
-                                err,
-                            });
-                            if err_failed(err) {
-                                return;
-                            }
-                        }
-                    } else {
-                        for ci in 0..(pl.ncells as usize) {
-                            let grp = (*gran)
-                                .cells
-                                .add((*pl.cells.add(ci) as usize) * csize)
-                                .cast::<CSiftPreaggGroupHdr>();
-                            let cm = cell_rows(m, pl, (*gran).ncells, ci);
-                            if mode == DIST_SRC_DIM
-                                && (((*grp).dim_null_mask >> (d as u32)) & 1) != 0
-                            {
-                                continue;
-                            }
-                            let bins = &*grp
-                                .cast::<u8>()
-                                .add(144 + (cdr.nmeasures as usize) * 48)
-                                .cast::<[u32; 5]>();
-                            let cnt = if b < SIFT_PAG_NBINS {
-                                u64::from(bins[b])
-                            } else {
-                                let mut left = (*grp).row_count;
-                                for &bc in bins {
-                                    left = left.wrapping_sub(u64::from(bc));
-                                }
-                                left
-                            };
-                            if cnt > 0 {
-                                let dict = if mode == DIST_SRC_DIM && is_str {
-                                    ptr::addr_of!((*m).pb.dict[d as usize])
-                                } else {
-                                    ptr::null()
-                                };
-                                let val = if mode == DIST_SRC_DIM {
-                                    (*grp).keys[d as usize]
-                                } else {
-                                    zval
-                                };
-                                n = push_bin(grp, dict, &[val], -1, sub_ndist as i32, cm, n);
-                                if err_failed(err) {
-                                    return;
-                                }
-                            }
+                        let dict = if is_str {
+                            ptr::addr_of!((*m).pb.ddict[d as usize])
+                        } else {
+                            ptr::null()
+                        };
+                        n = push_dist_bin(PushDistBinArgs {
+                            m,
+                            cd,
+                            grp,
+                            dict,
+                            values: opt_slice((*m).dvals, nv as usize),
+                            bin: -1,
+                            ndist: sub_ndist as i32,
+                            rows: cm,
+                            n,
+                            err,
+                        });
+                        if err_failed(err) {
+                            return;
                         }
                     }
                     if n > 0 {
@@ -525,10 +566,7 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
             batch_reset_impl(m);
             let mut n = 0u32;
             for ci in 0..(pl.ncells as usize) {
-                let grp = (*gran)
-                    .cells
-                    .add((*pl.cells.add(ci) as usize) * csize)
-                    .cast::<CSiftPreaggGroupHdr>();
+                let grp = cell_grp(ci);
                 let cm = cell_rows(m, pl, (*gran).ncells, ci);
                 if nn_meas >= 0 {
                     let pm = grp
@@ -543,16 +581,7 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
                     if mode == DIST_SRC_DIM && (((*grp).dim_null_mask >> (d as u32)) & 1) != 0 {
                         continue;
                     }
-                    let dict = if mode == DIST_SRC_DIM && is_str {
-                        ptr::addr_of!((*m).pb.dict[d as usize])
-                    } else {
-                        ptr::null()
-                    };
-                    let val = if mode == DIST_SRC_DIM {
-                        (*grp).keys[d as usize]
-                    } else {
-                        zval
-                    };
+                    let (dict, val) = dim_dict_and_val(grp);
                     if (*m).pb.bcol < 0 {
                         n = push_bin(grp, dict, &[val], -1, ndist as i32, cm, n);
                     } else {

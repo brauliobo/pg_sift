@@ -1,3 +1,6 @@
+mod ambig;
+mod decode;
+
 use crate::common::err_failed;
 use crate::preagg::core::CSiftPreaggReads;
 use crate::preagg::dist::sift_agg_preagg_cell_month;
@@ -17,6 +20,7 @@ use crate::two::core::pg::{
 use crate::two::fill::derived::two_preagg_read_rel;
 use crate::two::shared::cache::{TwoPreaggSharedReadGranArgs, two_preagg_shared_read_gran};
 use crate::two::star_read::{CSiftPreaggReadSpec, spec_key};
+use ambig::{AmbigCell, MAX_AMBIG_CELLS, ResolveAmbiguousArgs, resolve_ambiguous_null_sub_cells};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::SiftErrBuf;
@@ -33,6 +37,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
+
 #[inline]
 unsafe fn alloc_zmask(ncells: u32, err: &mut SiftErrBuf) -> Option<*mut u64> {
     let zmask = unsafe {
@@ -50,6 +55,7 @@ unsafe fn alloc_zmask(ncells: u32, err: &mut SiftErrBuf) -> Option<*mut u64> {
         Some(zmask)
     }
 }
+
 fn find_pair_rollup_cube(
     pb: &CTwoPartBind,
     cd: &CSiftPreaggCubeDesc,
@@ -100,6 +106,7 @@ fn find_pair_rollup_cube(
         -1
     }
 }
+
 struct VerifyNullSubWithBinsArgs<'a0> {
     ctx: &'a0 mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
@@ -112,6 +119,7 @@ struct VerifyNullSubWithBinsArgs<'a0> {
     star: *const CSiftPreaggReadSpec,
     err: *mut SiftErrBuf,
 }
+
 unsafe fn verify_null_sub_with_bins(
     VerifyNullSubWithBinsArgs {
         ctx,
@@ -293,6 +301,7 @@ unsafe fn verify_null_sub_with_bins(
         }
         let sel_s = opt_slice(sel, nsel as usize);
         let mut ok = true;
+        let mut ambig: Vec<AmbigCell> = Vec::new();
         for &c in sel_s {
             let grp_p = pag_group(cdr, gr.cells, c);
             let grp = &*grp_p;
@@ -321,7 +330,7 @@ unsafe fn verify_null_sub_with_bins(
             let bins0 = *pag_fact_bins(cdr, grp_p);
             let bins1 = *pag_fact_bins(rcd, rgrp_p);
             let nn_bins = nonnull_bins[rcu];
-            let (mut cell_zm, mut m) = (0u64, (*ctx.plan).rewrite_dist_id);
+            let (mut cell_zm, mut cell_ambig, mut m) = (0u64, 0u64, (*ctx.plan).rewrite_dist_id);
             while m != 0 {
                 let j = m.trailing_zeros() as usize;
                 m &= m - 1;
@@ -341,8 +350,7 @@ unsafe fn verify_null_sub_with_bins(
                         NullSubBinAction::ZeroArm0 => cell_zm |= 1u64 << (j as u32),
                         NullSubBinAction::KeepArm0 => {}
                         NullSubBinAction::Ambiguous => {
-                            ok = false;
-                            break;
+                            cell_ambig |= 1u64 << (j as u32);
                         }
                     }
                 } else {
@@ -353,7 +361,34 @@ unsafe fn verify_null_sub_with_bins(
             if !ok {
                 break;
             }
+            if cell_ambig != 0 {
+                if ambig.len() >= MAX_AMBIG_CELLS {
+                    ok = false;
+                    break;
+                }
+                ambig.push(AmbigCell {
+                    cell: c,
+                    fcnt0,
+                    bins0,
+                    n1,
+                    bins1,
+                    agg_mask: cell_ambig,
+                });
+            }
             *zmask.add(c as usize) = cell_zm;
+        }
+        if ok && !ambig.is_empty() {
+            ok = resolve_ambiguous_null_sub_cells(ResolveAmbiguousArgs {
+                ctx,
+                o,
+                cd,
+                gran,
+                sub_dim: sub_dim as usize,
+                subtract,
+                ambig: &ambig,
+                zmask,
+                err,
+            });
         }
         if !ok {
             ctx.gran_data_rejected = true;
@@ -363,6 +398,7 @@ unsafe fn verify_null_sub_with_bins(
         true
     }
 }
+
 pub(crate) struct TwoPreaggPairVerifyNullSubArgs<'a0, 'a1> {
     pub(crate) ctx: &'a0 mut CTwoPreaggCtx,
     pub(crate) o: *const CSiftF2GranOffer,
@@ -375,6 +411,7 @@ pub(crate) struct TwoPreaggPairVerifyNullSubArgs<'a0, 'a1> {
     pub(crate) star: *const CSiftPreaggReadSpec,
     pub(crate) err: &'a1 mut SiftErrBuf,
 }
+
 pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
     TwoPreaggPairVerifyNullSubArgs {
         ctx,
@@ -439,6 +476,7 @@ pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
         true
     }
 }
+
 unsafe fn two_preagg_cell_passes(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
@@ -508,6 +546,7 @@ unsafe fn two_preagg_cell_passes(
             )
     }
 }
+
 pub(crate) unsafe fn two_preagg_filter_cells(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,

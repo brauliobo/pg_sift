@@ -128,6 +128,7 @@ pub const TWO_SAGG_MIN: u32 = 4;
 pub const TWO_SAGG_MAX: u32 = 5;
 pub const TWO_SAGG_BOOL_OR: u32 = 14;
 pub const TWO_SAGG_BOOL_AND: u32 = 15;
+pub use sift_f2_agg::two_preagg::comp_exec::NullSubBinOverride;
 pub use sift_pg_agg_exec::abi::par::CMemoryContextCallback;
 pub use sift_pg_f2_scope::shared::CInterval;
 #[repr(C)]
@@ -394,7 +395,9 @@ pub struct CTwoPreaggCtx {
     pub comp_ix: CTwoCompIndex,
     pub shared_comp: *mut c_void,
     pub null_sub_zero_mask: *mut u64,
-    pub _pad13: [u8; 8],
+    pub null_sub_overrides: *const NullSubBinOverride,
+    pub null_sub_noverrides: u32,
+    pub _pad13: [u8; 4],
     pub sp: CTwoSpineState,
 }
 sift_pg_base::from_zeros!(CTwoPreaggCtx);

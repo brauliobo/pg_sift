@@ -405,8 +405,9 @@ pub use sift_pg_agg_plan::plan::scope::route_plan::{
 };
 pub use sift_pg_agg_plan::plan::scope::scan_shell::sift_keymap_transient_n;
 pub use sift_pg_agg_plan::plan::scope::union_probe::{
-    sift_agg_scope_union_probe_close, sift_agg_scope_union_probe_has_member,
-    sift_agg_scope_union_probe_has_via_key, sift_agg_scope_union_probe_open,
+    sift_agg_scope_union_probe_close, sift_agg_scope_union_probe_covers_sorted,
+    sift_agg_scope_union_probe_has_member, sift_agg_scope_union_probe_has_via_key,
+    sift_agg_scope_union_probe_open,
 };
 pub use sift_pg_agg_plan::plan::star::dense::sift_star_dense_next;
 pub use sift_pg_agg_plan::plan::star::host::key_filters::sift_agg_star_add_key_filters;

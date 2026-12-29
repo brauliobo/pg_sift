@@ -18,7 +18,7 @@ use crate::preagg::elem_month::{
 };
 use crate::two::core::abi::{
     CTwoPreaggCtx, TWO_DERIVED_BATCH_CD, TWO_GDESC_HAS_PREAGG, TWO_MAX_AGGS, TWO_PAG_WIRE_SOA,
-    TWO_PPASS_FULL, TWO_PPASS_NONE, TWO_PREAGG_DEAD_MAX, TWO_PREAGG_GRANULE, TWO_SEC_DERIVED_LIST,
+    TWO_PPASS_FULL, TWO_PPASS_NONE, TWO_PREAGG_DEAD_MAX, TWO_SEC_DERIVED_LIST,
     dead_baked, gran_nulls_all_have, gran_nulls_none_have_mask, reads_for_aggs, stored_slot,
 };
 use crate::two::core::comp::{
@@ -147,8 +147,10 @@ unsafe fn two_preagg_try_cube(
         }
         let mut dead = [0u16; TWO_PREAGG_DEAD_MAX];
         if (ctx.pb.stored.is_null()
-            || ((*ctx.pb.stored).granularity != TWO_PREAGG_GRANULE
-                && !dead_baked(ctx.pb.stored, ctx.pb.record, offer)))
+            || (!sift_f2_agg::preagg::is_per_granule(
+                (*ctx.pb.stored).granularity,
+                (*ctx.pb.stored).has_lookup,
+            ) && !dead_baked(ctx.pb.stored, ctx.pb.record, offer)))
             && sift_preagg_dead_rows(o.cast(), dead.as_mut_ptr()) != 0
         {
             return false;
@@ -223,7 +225,10 @@ unsafe fn two_preagg_try_cube(
         let read_slot = stored_slot(ctx.pb.record, offer.g);
         let subtract = !ctx.pb.stored.is_null()
             && (*ctx.pb.stored).live
-            && (*ctx.pb.stored).granularity == TWO_PREAGG_GRANULE
+            && sift_f2_agg::preagg::is_per_granule(
+                (*ctx.pb.stored).granularity,
+                (*ctx.pb.stored).has_lookup,
+            )
             && (!offer.dead.is_null()
                 || offer.pend_hit
                 || !offer.patch.is_null()

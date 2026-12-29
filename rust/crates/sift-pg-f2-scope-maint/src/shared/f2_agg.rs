@@ -187,6 +187,8 @@ pub struct CMapBind {
     pub usable: bool,
     pub has_dist: bool,
     pub is_per_fact: bool,
+    pub key_eq_exact: bool,
+    pub key_eq_code: i32,
     pub pp: *const u8,
     pub derived: *mut c_void,
     pub stored: *mut c_void,

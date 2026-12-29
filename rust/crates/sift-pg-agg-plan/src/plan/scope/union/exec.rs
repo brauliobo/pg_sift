@@ -335,43 +335,53 @@ pub fn copy_members(cx: *mut PgNode, members: *const i64, n: u32) -> Result<*mut
     }
     Ok(dst)
 }
-pub fn members_recall(st: &mut UnionSemiProbeRt, snap: *mut PgNode) -> Result<(), SiftError> {
-    let m = memo_find(&st.probe)?;
+const COVER_MEMO_MIN_LIVE: i32 = 32;
+pub(crate) fn probe_members_recall(
+    probe: &CSiftScopeUnionProbe,
+    scope_ix: *mut PgNode,
+    snap: *mut PgNode,
+    changed: &mut CSiftConnKeys,
+) -> Result<Option<(*mut i64, u32)>, SiftError> {
+    let m = memo_find(probe)?;
     if m.is_null() {
-        return Ok(());
+        return Ok(None);
     }
     let ok = exec::union_memo_changed(
         m.cast::<c_void>().cast(),
-        st.scope_ix,
-        st.probe.scope_ord as u64,
+        scope_ix as usize as u64,
+        probe.scope_ord as u64,
         snap,
-        (&raw const st.probe.target_key)
+        (&raw const probe.target_key)
             .cast_mut()
             .cast::<c_void>()
             .cast(),
-        (&raw mut st.changed).cast::<c_void>().cast(),
+        (changed as *mut CSiftConnKeys).cast::<c_void>().cast(),
     )? != 0;
     if ok {
         let cur_cx = exec::current_context()?;
         let mr = unsafe { &*m };
-        st.members = copy_members(cur_cx, mr.members, mr.n)?;
-        st.nmembers = mr.n;
+        let members = copy_members(cur_cx, mr.members, mr.n)?;
+        return Ok(Some((members, mr.n)));
     }
-    Ok(())
+    Ok(None)
 }
-pub fn members_load(st: &mut UnionSemiProbeRt, snap: u64) -> Result<(), SiftError> {
-    let ix = st.scope_ix;
-    let fact_oid = summary::scope_fact_oid(ix as usize as *mut PgNode)?;
+pub(crate) fn probe_members_load(
+    probe: &CSiftScopeUnionProbe,
+    scope_ix: *mut PgNode,
+    snap: *mut PgNode,
+) -> Result<(*mut i64, u32), SiftError> {
+    let fact_oid = summary::scope_fact_oid(scope_ix)?;
     let heap = cat::table_open(fact_oid)?;
-    let key_name = summary::spec_key_name(ix as usize as *mut PgNode, st.probe.scope_ord as u64)?;
+    let key_name = summary::spec_key_name(scope_ix, probe.scope_ord as u64)?;
     let mut stamp = [CSiftConnStamp::default(); SIFT_SCOPE_JOURNALS];
     let ci = cat::tail::catalog_state()?;
     let in_tx = ((ci.3 >> 33) & 1) != 0;
+    let snap_u = snap as usize as u64;
     let keep = !in_tx
         && exec::release_union_memo(
-            ix as usize as *mut PgNode,
-            st.probe.scope_ord as u64,
-            snap,
+            scope_ix,
+            probe.scope_ord as u64,
+            snap_u,
             (stamp.as_mut_ptr()).cast(),
         )? != 0;
     let cx = exec::current_context()?;
@@ -386,35 +396,123 @@ pub fn members_load(st: &mut UnionSemiProbeRt, snap: u64) -> Result<(), SiftErro
     let _ = exec::switch_context(scratch)?;
     let mr = exec::publish_union_memo(
         heap,
-        ix,
+        scope_ix as usize as u64,
         key_name,
-        snap,
-        (&raw const st.probe.target_key)
+        snap_u,
+        (&raw const probe.target_key)
             .cast_mut()
             .cast::<c_void>()
             .cast(),
     )?;
     let _ = exec::switch_context(cx)?;
-    st.nmembers = mr.1 as u32;
-    st.members = copy_members(cx, u2p(mr.0), st.nmembers)?;
+    let nmembers = mr.1 as u32;
+    let members = copy_members(cx, u2p(mr.0), nmembers)?;
     let _ = exec::delete_context(scratch)?;
     if keep {
-        let slot = memo_find(&st.probe)?;
+        let slot = memo_find(probe)?;
         let pr = exec::open_union_memo(slot.cast::<c_void>().cast())?;
         if !pr.0.is_null() {
             let m = unsafe { &mut *pr.0.cast::<CUnionMemberMemo>() };
-            let kept = copy_members(pr.1, st.members, st.nmembers)?;
-            m.index = st.probe.scope_ix;
-            m.ord = st.probe.scope_ord;
-            m.key = st.probe.target_key;
-            m.legs = st.probe.legs;
+            let kept = copy_members(pr.1, members, nmembers)?;
+            m.index = probe.scope_ix;
+            m.ord = probe.scope_ord;
+            m.key = probe.target_key;
+            m.legs = probe.legs;
             m.stamp = stamp;
             m.members = kept;
-            m.n = st.nmembers;
+            m.n = nmembers;
         }
     }
     let _ = cat::table_close(heap, PG_LOCK_ACCESS_SHARE)?;
+    Ok((members, nmembers))
+}
+pub fn members_recall(st: &mut UnionSemiProbeRt, snap: *mut PgNode) -> Result<(), SiftError> {
+    if let Some((members, n)) =
+        probe_members_recall(&st.probe, st.scope_ix, snap, &mut st.changed)?
+    {
+        st.members = members;
+        st.nmembers = n;
+    }
     Ok(())
+}
+pub fn members_load(st: &mut UnionSemiProbeRt, snap: *mut PgNode) -> Result<(), SiftError> {
+    let (members, n) = probe_members_load(&st.probe, st.scope_ix, snap)?;
+    st.members = members;
+    st.nmembers = n;
+    Ok(())
+}
+pub(crate) fn probe_covers_sorted(
+    pr: *const CSiftScopeUnionProbe,
+    live: *const i64,
+    nlive: i32,
+    econtext: *mut sift_abi::PgExprContext,
+    snap: *mut sift_abi::HostSnap,
+) -> Result<bool, SiftError> {
+    if nlive <= 0 {
+        return Ok(true);
+    }
+    let Some(p) = (unsafe { pr.as_ref() }) else {
+        return Ok(false);
+    };
+    if live.is_null() {
+        return Ok(false);
+    }
+    let live_sl = unsafe { core::slice::from_raw_parts(live, nlive as usize) };
+    let ci = cat::tail::catalog_state()?;
+    let serializable = ((ci.3 >> 34) & 1) != 0;
+    let is_mvcc = cat::tail::snapshot_is_mvcc(snap.cast())? != 0;
+    let use_memo =
+        nlive > COVER_MEMO_MIN_LIVE && p.leg0_ok && p.scope_ix != 0 && is_mvcc && !serializable;
+    if use_memo {
+        let scope_ix = union_open_scope_ix(p.scope_ix)?;
+        if !scope_ix.is_null() {
+            let cur_cx = exec::current_context()?;
+            let scratch = exec::create_context(
+                cur_cx,
+                c"sift scope union cover read"
+                    .as_ptr()
+                    .cast_mut()
+                    .cast::<c_void>()
+                    .cast(),
+            )?;
+            let mut changed: CSiftConnKeys = FromZeros::new_zeroed();
+            let loaded = (|| -> Result<(*mut i64, u32), SiftError> {
+                let _ = exec::switch_context(scratch)?;
+                if let Some(recalled) =
+                    probe_members_recall(p, scope_ix, snap.cast(), &mut changed)?
+                {
+                    return Ok(recalled);
+                }
+                probe_members_load(p, scope_ix, snap.cast())
+            })();
+            let _ = exec::switch_context(cur_cx);
+            let _ = cat::index_close(scope_ix, PG_LOCK_ACCESS_SHARE);
+            let res = match loaded {
+                Ok((members, nmembers)) => {
+                    let cover_sl = unsafe { guard::opt_slice(members, nmembers as usize) };
+                    let changed_sl =
+                        unsafe { guard::opt_slice(changed.keys, changed.n as usize) };
+                    Ok(sift_scope_plan::union_probe::sorted_subset_with_dirty(
+                        live_sl,
+                        cover_sl,
+                        changed_sl,
+                        |m| unsafe {
+                            sift_agg_scope_union_probe_has_member(pr, m, econtext, snap)
+                        },
+                    ))
+                }
+                Err(e) => Err(e),
+            };
+            let _ = exec::delete_context(scratch);
+            return res;
+        }
+    }
+    for &mv in live_sl {
+        if !unsafe { sift_agg_scope_union_probe_has_member(pr, mv, econtext, snap) } {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 pub fn union_has_member(
     st: &mut UnionSemiProbeRt,
@@ -427,7 +525,7 @@ pub fn union_has_member(
         let ci = cat::tail::catalog_state()?;
         let serializable = ((ci.3 >> 34) & 1) != 0;
         let is_mvcc = cat::tail::snapshot_is_mvcc(snap.cast())? != 0;
-        let sets = st.scope_ix != 0 && is_mvcc && !serializable;
+        let sets = !st.scope_ix.is_null() && is_mvcc && !serializable;
         if sets && st.members.is_null() {
             let old = exec::switch_context(qcx)?;
             if !st.recalled {
@@ -438,7 +536,7 @@ pub fn union_has_member(
                 let p = st.probed;
                 st.probed += 1;
                 if p == st.load_after {
-                    members_load(st, snap as usize as u64)?;
+                    members_load(st, snap.cast())?;
                 }
             }
             let _ = exec::switch_context(old)?;
@@ -512,10 +610,10 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                     let cscan = ps0.3;
                     let priv_l = nodes::plan_initplan_fields(cscan)?.3;
                     let outer_plan = nodes::plan_lefttree_fields(cscan)?.0 as usize as *mut PgNode;
-                    let outer_ps = exec::init_node(outer_plan, b.cast(), g as u64)?;
-                    let _ = exec::set_child_state(nd.cast(), outer_ps)?;
-                    let outer_natts =
-                        exec::result_count(ps1.0, outer_ps as usize as *mut PgNode)? as usize;
+                    let outer_ps_u = exec::init_node(outer_plan, b.cast(), g as u64)?;
+                    let _ = exec::set_child_state(nd.cast(), outer_ps_u)?;
+                    let outer_ps = outer_ps_u as usize as *mut PgNode;
+                    let outer_natts = exec::result_count(ps1.0, outer_ps)? as usize;
                     let scan_natts = exec::slot_cells(ps1.0)?.1 as usize;
                     let outer_expr =
                         list_nth(nodes::scan_flags(cscan)?.1, 0)? as usize as *mut PgNode;
@@ -549,7 +647,7 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                         outer_ps,
                         outer_expr_state,
                         probe,
-                        scope_ix: (scope_ix) as usize as u64,
+                        scope_ix,
                         outer_natts,
                         has_inner_col: scan_natts == outer_natts + 1,
                         members: ptr::null_mut(),
@@ -581,7 +679,7 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                     let (scan_slot, proj_info) = (ps1.0, ps1.2);
                     let mut res_slot = core::ptr::null_mut();
                     loop {
-                        let slot = exec::next_slot(st.outer_ps as usize as *mut PgNode)?;
+                        let slot = exec::next_slot(st.outer_ps)?;
                         let sl = exec::slot_cells(slot)?;
                         if sl.0 != 0 {
                             break;
@@ -590,10 +688,11 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                             let _ = exec::deform_slot(slot)?;
                             let _ = exec::clear_tuple(scan_slot)?;
                             let sc_sl = exec::slot_cells(scan_slot)?;
+                            let dst_vals = u2p::<u64>(sc_sl.2);
                             if st.outer_natts > 0 {
                                 ptr::copy_nonoverlapping(
                                     u2p::<u64>(sl.2),
-                                    u2p::<u64>(sc_sl.2),
+                                    dst_vals,
                                     st.outer_natts,
                                 );
                                 ptr::copy_nonoverlapping(
@@ -602,7 +701,7 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                                     st.outer_natts,
                                 );
                             }
-                            *u2p::<u64>(sc_sl.2).add(st.outer_natts) = 0;
+                            *dst_vals.add(st.outer_natts) = 0;
                             *u2p::<bool>(sc_sl.3).add(st.outer_natts) = true;
                             let _ = exec::store_virtual(scan_slot)?;
                         } else {
@@ -649,16 +748,13 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                     let nd = a;
                     let st = &mut *exec::shared_shell(nd.cast(), 0, core::ptr::null_mut())?
                         .cast::<UnionSemiProbeRt>();
-                    if st.outer_ps != 0 {
-                        let _ = exec::end_node(st.outer_ps as usize as *mut PgNode)?;
+                    if !st.outer_ps.is_null() {
+                        let _ = exec::end_node(st.outer_ps)?;
                     }
                     sift_agg_scope_union_probe_close(&mut st.probe);
-                    if st.scope_ix != 0 {
-                        let _ = cat::index_close(
-                            st.scope_ix as usize as *mut PgNode,
-                            PG_LOCK_ACCESS_SHARE,
-                        )?;
-                        st.scope_ix = 0;
+                    if !st.scope_ix.is_null() {
+                        let _ = cat::index_close(st.scope_ix, PG_LOCK_ACCESS_SHARE)?;
+                        st.scope_ix = ptr::null_mut();
                     }
                 }
                 Some(UnionProbeStep::Rescan) => {
@@ -666,8 +762,8 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                     let st = &mut *exec::shared_shell(nd.cast(), 0, core::ptr::null_mut())?
                         .cast::<UnionSemiProbeRt>();
                     st.last_valid = false;
-                    if st.outer_ps != 0 {
-                        let _ = exec::rescan(st.outer_ps as usize as *mut PgNode)?;
+                    if !st.outer_ps.is_null() {
+                        let _ = exec::rescan(st.outer_ps)?;
                     }
                 }
                 _ => {}

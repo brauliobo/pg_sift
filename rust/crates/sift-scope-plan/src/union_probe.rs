@@ -248,6 +248,44 @@ pub fn member_lookup(members: &[i64], changed: &[i64], member: i64) -> Membershi
     }
 }
 
+/// Verifies in O(live.len() + cover.len() + changed.len()) that every member `m`
+/// in sorted `live` is covered by sorted `cover` given sorted `changed` members:
+/// - if `m` is in `changed`, `check_dirty(m)` must return `true`;
+/// - otherwise, `m` must be present in `cover` (if absent, returns `false` immediately).
+pub fn sorted_subset_with_dirty(
+    live: &[i64],
+    cover: &[i64],
+    changed: &[i64],
+    mut check_dirty: impl FnMut(i64) -> bool,
+) -> bool {
+    let mut ci = 0usize;
+    let mut di = 0usize;
+    let mut prev: Option<i64> = None;
+    for &m in live {
+        if prev == Some(m) {
+            continue;
+        }
+        prev = Some(m);
+        while di < changed.len() && changed[di] < m {
+            di += 1;
+        }
+        if di < changed.len() && changed[di] == m {
+            if !check_dirty(m) {
+                return false;
+            }
+            continue;
+        }
+        while ci < cover.len() && cover[ci] < m {
+            ci += 1;
+        }
+        if ci < cover.len() && cover[ci] == m {
+            continue;
+        }
+        return false;
+    }
+    true
+}
+
 /// Per-backend cache of `sift_scope` index OIDs (`union_semi_probe.c::ScopeIndexCache`).
 #[derive(Clone, Debug, Default)]
 pub struct ScopeIndexOidCache {

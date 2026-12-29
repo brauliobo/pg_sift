@@ -434,6 +434,8 @@ pub(crate) unsafe fn two_preagg_batch_add(
             sel,
             nsel,
             null_sub_zero_mask: ctx.null_sub_zero_mask,
+            null_sub_overrides: ctx.null_sub_overrides,
+            null_sub_noverrides: ctx.null_sub_noverrides,
             reduced: false,
             dist_off: 0,
             dist_bytes: ptr::null(),

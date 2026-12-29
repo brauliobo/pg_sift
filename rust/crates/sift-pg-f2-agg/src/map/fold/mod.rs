@@ -85,7 +85,20 @@ pub(crate) unsafe fn sift_agg_map_cell_passes(
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
 ) -> bool {
-    unsafe { !m.is_null() && map_cell_weight(m, o, cd, grp, (*(*m).u).ps.npred) != 0 }
+    unsafe {
+        if m.is_null() {
+            return false;
+        }
+        let pb = &(*m).pb;
+        if pb.key_eq_exact {
+            let kd = pb.key_dim as usize;
+            if (((*grp).dim_null_mask >> kd) & 1) != 0 || (*grp).keys[kd] != i64::from(pb.key_eq_code)
+            {
+                return false;
+            }
+        }
+        map_cell_weight(m, o, cd, grp, (*(*m).u).ps.npred) != 0
+    }
 }
 #[inline(always)]
 unsafe fn map_cell_weight(

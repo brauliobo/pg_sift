@@ -1,7 +1,7 @@
 use super::abi::{
     CPgNodeView, CSiftColMetaPageData, CSiftDerivedBase, CSiftF2StoreView, CSiftPreaggCubeStats,
     CSiftPreaggIndexSpec, CSiftPreaggStored, CSiftStoreQuals, SIFT_DERIVED_READY,
-    SIFT_F24_CUBE_FAMILY_META, SIFT_F24_SOA_PAG2, SIFT_PREAGG_GLOBAL, SIFT_PREAGG_GRANULE,
+    SIFT_F24_CUBE_FAMILY_META, SIFT_F24_SOA_PAG2, SIFT_PREAGG_GLOBAL,
 };
 use super::host::{
     SiftPgPpExprLeafArgs, has_err, pg_alloc_cur, pg_bms_free, pg_bms_next, pg_env,
@@ -439,7 +439,10 @@ pub(super) unsafe fn bindable_quals(
             family_meta,
             preds,
             npreds,
-            hybrid_range: (*definition).granularity == SIFT_PREAGG_GRANULE,
+            hybrid_range: sift_f2_agg::preagg::is_per_granule(
+                (*definition).granularity,
+                !(*definition).lookup_decl.is_null(),
+            ),
             hybrid_used,
             matched_cube,
             residual_frac,

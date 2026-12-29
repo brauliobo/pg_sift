@@ -142,7 +142,10 @@ pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |err| {
             let has_src_dead = !record.is_null() && (*record).link.src_ndead > 0;
-            if stored.is_null() || !(*stored).live || (*stored).granularity != SIFT_PREAGG_GRANULE {
+            if stored.is_null()
+                || !(*stored).live
+                || !sift_f2_agg::preagg::is_per_granule((*stored).granularity, (*stored).has_lookup)
+            {
                 return false;
             }
             let or = &*o;
@@ -415,7 +418,7 @@ pub unsafe extern "C" fn sift_preagg_elem_granule(
                 pruned: false,
                 has_derived: true,
                 live_enabled: sr.live
-                    && sr.granularity == SIFT_PREAGG_GRANULE
+                    && sift_f2_agg::preagg::is_per_granule(sr.granularity, sr.has_lookup)
                     && !pg_env().serializable
                     && pg_snapshot_is_mvcc(or.snap),
                 has_prior_cd: false,

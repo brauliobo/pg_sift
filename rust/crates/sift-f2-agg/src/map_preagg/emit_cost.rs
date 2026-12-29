@@ -75,6 +75,7 @@ pub struct MapMatchFractionArgs {
     pub has_mem_zone: bool,
     pub mz_min: i64,
     pub mz_max: i64,
+    pub in_zone_keys: Option<u32>,
 }
 /// Combines time fraction and member-filter key fraction, clamping to `[0.01, 1.0]`
 /// (`map_preagg_emit.c:map_match_frac`).
@@ -89,20 +90,30 @@ pub fn map_match_fraction(
         has_mem_zone,
         mz_min,
         mz_max,
+        in_zone_keys,
     }: MapMatchFractionArgs,
 ) -> f64 {
     let mut frac = time_frac;
     if has_mem_bounds {
-        let span = ((mem_max - mem_min) as f64) + 1.0;
-        let mut key_frac = if span > 0.0 {
-            ((mem_nkeys as f64) / span).min(1.0)
-        } else {
-            1.0
-        };
-        if has_mem_zone && mz_max >= mz_min {
+        let key_frac = if let Some(cnt) = in_zone_keys
+            && has_mem_zone
+            && mz_max >= mz_min
+        {
             let zspan = ((mz_max - mz_min) as f64) + 1.0;
-            key_frac = key_frac.max(1.0 / zspan);
-        }
+            (f64::from(cnt) / zspan).min(1.0)
+        } else {
+            let span = ((mem_max - mem_min) as f64) + 1.0;
+            let mut kf = if span > 0.0 {
+                ((mem_nkeys as f64) / span).min(1.0)
+            } else {
+                1.0
+            };
+            if has_mem_zone && mz_max >= mz_min {
+                let zspan = ((mz_max - mz_min) as f64) + 1.0;
+                kf = kf.max(1.0 / zspan);
+            }
+            kf
+        };
         frac *= key_frac;
     }
     frac.clamp(0.01, 1.0)
@@ -329,6 +340,7 @@ pub struct MapReadSpecAggMasksArgs<'a0, 'a1, 'a2, 'a3> {
     pub dist: &'a2 [i32],
     pub bin_mask: &'a3 [u8],
     pub bin_direct: bool,
+    pub enum_direct: bool,
     pub cd_bin_meas: u8,
     pub cd_flags: u8,
     pub cd_ndims: u8,
@@ -346,6 +358,7 @@ pub fn map_read_spec_agg_masks(
         dist,
         bin_mask,
         bin_direct,
+        enum_direct,
         cd_bin_meas,
         cd_flags,
         cd_ndims,
@@ -397,7 +410,7 @@ pub fn map_read_spec_agg_masks(
         meas_mask |= 1u16 << (nn_meas as u32);
     }
     let need_bins = (bcol >= 0 || bin_direct) && cd_bin_meas != 0;
-    let need_fact = is_per_fact || (cd_flags & SIFT_PCUBE_PER_FACT) != 0;
+    let need_fact = (cd_flags & SIFT_PCUBE_PER_FACT) != 0 && (is_per_fact || enum_direct);
     if has_count_rows_kdim {
         dim_mask = ((1u32 << u32::from(cd_ndims)) - 1) as u16;
     }

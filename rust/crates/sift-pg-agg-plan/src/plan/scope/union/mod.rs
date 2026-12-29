@@ -54,10 +54,10 @@ pub struct CUnionMemberMemo {
 }
 #[derive(Debug)]
 pub struct UnionSemiProbeRt {
-    outer_ps: u64,
+    outer_ps: *mut sift_abi::PgNode,
     outer_expr_state: u64,
     probe: CSiftScopeUnionProbe,
-    scope_ix: u64,
+    scope_ix: *mut sift_abi::PgNode,
     outer_natts: usize,
     has_inner_col: bool,
     members: *mut i64,

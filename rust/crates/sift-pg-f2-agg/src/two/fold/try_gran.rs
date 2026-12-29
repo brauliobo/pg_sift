@@ -445,13 +445,17 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 } else {
                     *f.null_sub_zero_mask.add(c as usize)
                 };
+                let overrides =
+                    sift_pg_base::guard::opt_slice(f.null_sub_overrides, f.null_sub_noverrides as usize);
                 two_preagg_cell_accs_with_descs(TwoPreaggCellAccsArgs {
                     ctx: self.ctx,
                     pb: &self.ctx.pb,
                     comp: &self.ctx.comp_ix,
                     cd: self.cd,
                     grp: grp_p,
+                    cell: c,
                     zero_mask: zm,
+                    null_sub_overrides: overrides,
                     exact_float: self.exact_float,
                     descs: &self.agg_descs[..self.naggs],
                     out: dst,

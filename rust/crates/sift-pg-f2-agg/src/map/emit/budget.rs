@@ -151,7 +151,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                     return_on_error!(err, Ok(()));
                     let match_frac = map_match_frac_impl(m, vpb, or, err);
                     return_on_error!(err, Ok(()));
-                    let row_elems = crate::map::contract::map_row_elems_rs(&*m, err);
+                    let row_elems = crate::map::contract::map_row_elems_for_cache_rs(m, ce, -1, err);
                     return_on_error!(err, Ok(()));
                     let budget = elem_raw_budget(base_rows, match_frac, row_elems);
                     if budget <= 0.0 {
@@ -490,34 +490,59 @@ pub(crate) unsafe fn map_budget_rec_rejects_rs(
                     return Ok(());
                 }
                 {
-                    let (mr, cer, or, rr) = (&*m, &*ce, &*o, &*rec);
-                    if !cer.has_budget_rej
-                        || cer.rej_part_nbytes == 0
+                    let (mr, or, rr) = (&*m, &*o, &*rec);
+                    let (
+                        has_rej,
+                        rej_part_nbytes,
+                        rej_work,
+                        rej_all_blocks,
+                        rej_time_frac,
+                        rej_cube,
+                        derived_gen,
+                    ) = {
+                        let cer = &*ce;
+                        (
+                            cer.has_budget_rej,
+                            cer.rej_part_nbytes,
+                            cer.rej_work,
+                            cer.rej_all_blocks,
+                            cer.rej_time_frac,
+                            cer.rej_cube,
+                            cer.derived_gen,
+                        )
+                    };
+                    if !has_rej
+                        || rej_part_nbytes == 0
                         || rr.part.nbytes == 0
                         || !mr.dim_ctx.has_mem_filter
                         || sift_pg_map_force_agg()
-                        || rr.link.derived_gen == cer.derived_gen
+                        || rr.link.derived_gen == derived_gen
                     {
                         return Ok(());
                     }
-                    let cur_tf = if cer.rej_all_blocks {
+                    let cur_tf = if rej_all_blocks {
                         1.0
                     } else {
                         map_time_frac_impl(m.cast_mut(), ptr::null(), or, true, err).0
                     };
                     return_on_error!(err, Ok(()));
                     let base_rows = or.nrows();
-                    let mf = map_match_frac_impl(m.cast_mut(), &cer.pb, or, err);
+                    let mf = map_match_frac_impl(m.cast_mut(), ptr::addr_of!((*ce).pb), or, err);
                     return_on_error!(err, Ok(()));
-                    let row_elems = crate::map::contract::map_row_elems_rs(&*m, err);
+                    let row_elems = crate::map::contract::map_row_elems_for_cache_rs(
+                        m,
+                        ce.cast_mut(),
+                        rej_cube,
+                        err,
+                    );
                     return_on_error!(err, Ok(()));
                     let budget = elem_raw_budget(base_rows, mf, row_elems);
                     rej = map_budget_rec_rejects(MapBudgetRecRejectsArgs {
-                        has_rej: cer.has_budget_rej,
-                        rej_part_nbytes: cer.rej_part_nbytes,
-                        rej_work: cer.rej_work,
-                        rej_all_blocks: cer.rej_all_blocks,
-                        rej_time_frac: cer.rej_time_frac,
+                        has_rej,
+                        rej_part_nbytes,
+                        rej_work,
+                        rej_all_blocks,
+                        rej_time_frac,
                         cur_time_frac: cur_tf,
                         rec_nbytes: rr.part.nbytes,
                         budget,

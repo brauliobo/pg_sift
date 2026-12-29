@@ -11,7 +11,7 @@ use crate::consts::SIFT_CDCOL_GROUP_REPLACE;
 use crate::preagg::cells::CSiftPreaggMeasure;
 use crate::preagg::core::abi::{
     CSiftDerivedLeafInput, CSiftPreaggStored, SIFT_COV_CORRECT, SIFT_DERIVED_BATCH_CD,
-    SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_UNSETTLED_DV, SIFT_PREAGG_GRANULE,
+    SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_UNSETTLED_DV,
 };
 use crate::preagg::core::host::{
     has_err, run_pg_ret, sift_derived_classify_leaf, sift_f2e_pg_bms_is_member,
@@ -148,7 +148,7 @@ unsafe fn elem_cd_check(
             }
         }
         if ok && !has_err(err) && !record.is_null() && (*record).link.src_ndead > 0 {
-            if sr.granularity != SIFT_PREAGG_GRANULE
+            if !sift_f2_agg::preagg::is_per_granule(sr.granularity, sr.has_lookup)
                 || ((*record).link.flags
                     & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_UNSETTLED_DV))
                     != 0

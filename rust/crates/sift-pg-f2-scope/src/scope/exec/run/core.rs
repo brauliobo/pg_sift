@@ -563,24 +563,13 @@ pub unsafe fn verify_member_cover(
                     c"live scope member set exceeds memory budget for coverage proof".as_ptr();
                 return Ok(false);
             }
-            let mut ok = true;
-            for i in 0..(nlive as usize) {
-                if let Err(ist) = check_interrupts(err) {
-                    pg_pfree(live);
-                    crate::host::sift_agg_scope_union_probe_close(&mut pr);
-                    return Err(ist);
-                }
-                let mv = *live.add(i);
-                if !crate::host::sift_agg_scope_union_probe_has_member(
-                    &mut pr,
-                    mv,
-                    cm.ec.cast(),
-                    snap,
-                ) {
-                    ok = false;
-                    break;
-                }
-            }
+            let ok = crate::host::sift_agg_scope_union_probe_covers_sorted(
+                &mut pr,
+                live,
+                nlive,
+                cm.ec.cast(),
+                snap,
+            );
             pg_pfree(live);
             crate::host::sift_agg_scope_union_probe_close(&mut pr);
             if !ok {

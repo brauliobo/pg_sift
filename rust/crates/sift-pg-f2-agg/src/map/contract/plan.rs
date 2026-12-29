@@ -13,7 +13,7 @@ pub(crate) use crate::leaf::ops::{
 };
 use crate::map::abi::{
     CMapBind, CMapBindLayout, CMapFamilyMeta, CMapPreagg, CMapPreaggCubeStats, CMapPreaggIndexSpec,
-    CMapPreaggStored, SIFT_PREAGG_MAX_CUBES,
+    CMapPreaggStored, CMapStoredPartCache, SIFT_PREAGG_MAX_CUBES,
 };
 use crate::map::dim::init::{
     SiftPgMapMonthExprJexprArgs, map_notnull_col_rs, sift_pg_map_cells_attr_input_ok,
@@ -903,19 +903,18 @@ pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
     };
     unsafe { finish_out(out, err, ok) }
 }
-pub(crate) unsafe fn map_row_elems_rs(m: *const CMapPreagg, err: *mut SiftErrBuf) -> f64 {
+pub(crate) unsafe fn map_row_elems_for_cache_rs(
+    m: *const CMapPreagg,
+    ce: *mut CMapStoredPartCache,
+    cube: c_int,
+    err: *mut SiftErrBuf,
+) -> f64 {
     unsafe {
         let mr = &*m;
         if mr.member_rows_read > 0 {
             return (mr.members_read as f64) / (mr.member_rows_read as f64);
         }
-        let ce = mr.cur_cache;
-        if !ce.is_null()
-            && !(*ce).stored.is_null()
-            && !(*ce).part.is_null()
-            && mr.pb.cube >= 0
-            && (mr.pb.cube as usize) < SIFT_PREAGG_MAX_CUBES
-        {
+        if !ce.is_null() && !(*ce).stored.is_null() && !(*ce).part.is_null() {
             if (*ce).row_elems_gen != (*ce).part_gen_cached || (*ce).part_gen_cached == 0 {
                 let mut fm: CMapFamilyMeta = core::mem::zeroed();
                 (*ce).row_elems_gen = (*ce).part_gen_cached;
@@ -923,13 +922,17 @@ pub(crate) unsafe fn map_row_elems_rs(m: *const CMapPreagg, err: *mut SiftErrBuf
                 let st = &*(*ce).stored.cast::<CMapPreaggStored>();
                 if sift_pg_map_family_meta_read(st.index, (*ce).part.cast(), &mut fm, err)
                     && !err_failed(err)
-                    && (mr.pb.cube as u16) < fm.ncubes
                 {
-                    let cm = &fm.cube[mr.pb.cube as usize];
-                    let elem_count = u64::from_ne_bytes(cm[56..64].try_into().unwrap_or([0; 8]));
-                    let row_count = u64::from_ne_bytes(cm[64..72].try_into().unwrap_or([0; 8]));
-                    if elem_count > 0 && row_count > 0 {
-                        (*ce).row_elems = (elem_count as f64) / (row_count as f64);
+                    let read_cube = |idx: usize| -> Option<f64> {
+                        let cm = &fm.cube[idx];
+                        let ec = u64::from_ne_bytes(cm[56..64].try_into().unwrap_or([0; 8]));
+                        let rc = u64::from_ne_bytes(cm[64..72].try_into().unwrap_or([0; 8]));
+                        (ec > 0 && rc > 0).then_some((ec as f64) / (rc as f64))
+                    };
+                    let nc = usize::from(fm.ncubes).min(SIFT_PREAGG_MAX_CUBES);
+                    let pref = (cube >= 0 && (cube as usize) < nc).then(|| cube as usize);
+                    if let Some(v) = pref.and_then(read_cube).or_else(|| (0..nc).find_map(read_cube)) {
+                        (*ce).row_elems = v;
                     }
                 }
             }
@@ -939,6 +942,9 @@ pub(crate) unsafe fn map_row_elems_rs(m: *const CMapPreagg, err: *mut SiftErrBuf
         }
         SIFT_PREAGG_RAW_ROW_ELEMS
     }
+}
+pub(crate) unsafe fn map_row_elems_rs(m: *const CMapPreagg, err: *mut SiftErrBuf) -> f64 {
+    unsafe { map_row_elems_for_cache_rs(m, (*m).cur_cache, (*m).pb.cube, err) }
 }
 pub(crate) unsafe fn map_enum_bind_dispatch_rs(
     mode: u8,

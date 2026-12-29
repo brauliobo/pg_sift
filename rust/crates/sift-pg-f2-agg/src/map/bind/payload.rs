@@ -31,6 +31,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
 use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_f2_agg::map_preagg::contract_emit::{SIFT_PDIM_DICT32, map_key_eq_dict_bound};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -279,6 +280,72 @@ unsafe fn bind_cubes_rs(
             return_on_error!(err, false);
         }
         schema_ok
+    }
+}
+pub(crate) unsafe fn map_key_eq_dict_bound_for_dim(
+    mr: &CMapPreagg,
+    dim_kind: &[u8],
+    kd: i32,
+    sp_bytes: *const u8,
+    slen: u32,
+) -> Option<(i64, i64)> {
+    unsafe {
+        let dict = &mr.pb.dict[kd as usize].d;
+        let nd = dict.n as usize;
+        let (offs, bytes, loaded) = if nd > 0 {
+            let offs = opt_slice(dict.off, nd + 1);
+            let blen = offs.get(nd).copied().unwrap_or(0) as usize;
+            let bytes = opt_slice(dict.bytes.cast::<u8>(), blen);
+            if offs.len() == nd + 1 && bytes.len() == blen {
+                (offs, bytes, true)
+            } else {
+                (&[][..], &[][..], false)
+            }
+        } else {
+            (&[][..], &[][..], dict.part)
+        };
+        let needle = opt_slice(sp_bytes, slen as usize);
+        map_key_eq_dict_bound(kd, dim_kind, loaded, offs, bytes, needle)
+    }
+}
+unsafe fn resolve_key_eq_rs(
+    mr: &mut CMapPreagg,
+    pp: *const CMapPreaggPart,
+    err: *mut SiftErrBuf,
+) {
+    mr.pb.key_eq_exact = false;
+    mr.pb.key_eq_code = -1;
+    if !mr.pb.usable || pp.is_null() || mr.eev.is_null() {
+        return;
+    }
+    let kd = mr.pb.key_dim;
+    if !(0..16).contains(&kd) {
+        return;
+    }
+    unsafe {
+        let cd = &(*pp).cube[mr.pb.cube as usize];
+        if cd.dim_kind[kd as usize] != SIFT_PDIM_DICT32 {
+            return;
+        }
+        let (mut sp_bytes, mut slen) = (ptr::null(), 0u32);
+        let has_eq =
+            crate::map::contract::sift_pg_map_where_eq_str(mr.eev, 0, &mut sp_bytes, &mut slen, err);
+        if err_failed(err) || !has_eq {
+            return;
+        }
+        if let Some((lo, hi)) =
+            map_key_eq_dict_bound_for_dim(mr, &cd.dim_kind, kd, sp_bytes, slen)
+        {
+            if lo == hi {
+                if let Ok(code) = i32::try_from(lo) {
+                    mr.pb.key_eq_exact = true;
+                    mr.pb.key_eq_code = code;
+                }
+            } else {
+                mr.pb.key_eq_exact = true;
+                mr.pb.key_eq_code = -1;
+            }
+        }
     }
 }
 pub(crate) unsafe fn map_bind_payload_rs(
@@ -546,6 +613,10 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 mr.pb.dict.as_mut_ptr(),
                 derived.cast(),
             );
+        }
+        if mr.pb.usable && !pp.is_null() {
+            resolve_key_eq_rs(mr, pp, err);
+            return_on_error!(err, false);
         }
         if !mr.pb.usable && !derived.is_null() {
             let mut dptr = derived.cast();

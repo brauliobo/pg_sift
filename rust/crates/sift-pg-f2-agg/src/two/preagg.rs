@@ -4,7 +4,7 @@ use crate::common::{
     two_preagg_open_stored, two_preagg_try_granule,
 };
 use crate::consts::{
-    SAGG_J_RANGE_SMALL, SIFT_GVIS_SETTLED, SIFT_MUNIT_MONTH, SIFT_PART_ID_ANY, SIFT_PREAGG_GRANULE,
+    SAGG_J_RANGE_SMALL, SIFT_GVIS_SETTLED, SIFT_MUNIT_MONTH, SIFT_PART_ID_ANY,
     SIFT_PREAGG_PART, SIFT_PREAGG_UNIT_SINGLE_GRAN, SIFT_PREAGG_UNIT_WHOLE_PART, STWO_KEY_CONST,
     STWO_KEY_DERIVE, STWO_KEY_DIM, STWO_KEY_ELEM, STWO_KEY_JEXPR, STWO_KEY_NONE, STWO_KEY_RDIM_PAY,
     STWO_KEY_SPINE,
@@ -774,8 +774,8 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                     return false;
                 }
                 out_list = ar_ptr0.cast();
-                let gran: c_int = (*s.cast::<CSiftPreaggStored>()).granularity as c_int;
-                sgran |= gran == SIFT_PREAGG_GRANULE as i32;
+                let sr = &*s.cast::<CSiftPreaggStored>();
+                sgran |= sift_f2_agg::preagg::is_per_granule(sr.granularity, sr.has_lookup);
                 let att: bool = (*s.cast::<CSiftPreaggStored>()).attached;
                 if att {
                     #[cfg(feature = "testing")]
