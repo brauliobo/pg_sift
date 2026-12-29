@@ -161,13 +161,13 @@ FROM checks c;
  base_wide | pg     |  74 |      |        0 |           0 |     |        |   1593 |         0 |              
  base_wide | sift   |  74 |    3 |        3 |           0 |   6 |      0 |    245 |         0 |            -1
  indexed   | pg     |  32 |      |        0 |           0 |     |        |    522 |         0 |              
- indexed   | sift   |  32 |    3 |        3 |           0 |   6 |      0 |     84 |         0 |            -1
+ indexed   | sift   |  32 |    3 |        3 |           0 |   6 |      0 |      0 |         0 |            -1
  extra     | pg     | 132 |      |        0 |           0 |     |        |   1593 |         0 |              
- extra     | sift   | 132 |    3 |        3 |           0 |   6 |      0 |    245 |         0 |            -1
+ extra     | sift   | 132 |    3 |        3 |           0 |   6 |      0 |      0 |         0 |            -1
  wide      | pg     |  74 |      |        0 |           0 |     |        |   1593 |         0 |              
  wide      | sift   |  74 |    3 |        0 |           3 |   0 |     18 |      0 |         0 |            -1
  patched   | pg     |  32 |      |        0 |           0 |     |        |    513 |         0 |              
- patched   | sift   |  32 |    3 |        3 |           0 |   6 |      0 |     83 |         0 |            -1
+ patched   | sift   |  32 |    3 |        3 |           0 |   6 |      0 |      0 |         0 |            -1
 (12 rows)
 
 SELECT * FROM coverage ORDER BY stage,relation::text;

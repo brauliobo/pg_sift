@@ -194,7 +194,8 @@ postgres/exec/sort/bsort.c	loop*2	sift_keyed_start bsort_tuple_cmp_inner
 postgres/exec/agg/window.c	allocate	sift_pg_rw_init_slot sift_pg_rw_sort_begin
 postgres/exec/agg/window.c	allocate loop*3	sift_two_pg_compatible
 postgres/exec/agg/window.c	allocate*2	sift_two_pg_begin
-postgres/exec/agg/window.c	loop	sift_fused_drain sift_two_pg_pair_source tgv_same_dim_plan
+postgres/exec/agg/window.c	loop	sift_fused_drain sift_two_pg_pair_source
+postgres/exec/agg/window.c	loop*2	tgv_same_dim_plan_ex
 postgres/exec/agg/window.c	loop*4	sift_pg_rw_fifo
 postgres/exec/scan/explain.c	allocate	sift_ca_sources
 postgres/exec/scan/explain.c	allocate loop*2	sift_ca_runtime

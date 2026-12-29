@@ -15,7 +15,7 @@ use crate::plan::s1::exec::star_leaves;
 use crate::plan::star::lazy_probe;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
+use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{PgList, PgNode};
 use sift_cost::star::lazy::LazyTryEligibleArgs;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -28,7 +28,7 @@ unsafe fn lazy_persist_bind(
     lz_att: &[i16],
     lz_cls: &[u8],
     budget: u64,
-) -> Result<Option<(u64, bool, [i8; STAR_MAX_PAY], u32)>, SiftError> {
+) -> Result<Option<(*mut CLazyShared, bool, [i8; STAR_MAX_PAY], u32)>, SiftError> {
     unsafe {
         let limit = sift_cache_limit_bytes();
         if heap.is_null() || limit == 0 || !pg_gucs()?.flag1 {
@@ -42,22 +42,7 @@ unsafe fn lazy_persist_bind(
         if cache_cx.is_null() {
             return Ok(None);
         }
-        let mut t = SiftDimTry {
-            mcx: ptr::null_mut(),
-            rcx: ptr::null_mut(),
-            snap: lz_snap,
-            heap: ptr::null_mut(),
-            index: 0,
-            index_loc: CRelFileLocator::default(),
-            stamp: CSiftConnStamp::default(),
-            stamps: Vec::new(),
-            key: String::new(),
-            expr_epoch: 0,
-            type_epoch: 0,
-            type_sensitive: false,
-            stamped: false,
-            _owned: ptr::null_mut(),
-        };
+        let mut t = SiftDimTry::new(ptr::null_mut(), lz_snap);
         if !dimcache_journal_try(&mut t, heap.cast(), lz_snap)? {
             return Ok(None);
         }
@@ -68,7 +53,7 @@ unsafe fn lazy_persist_bind(
         let cur_type = type_epoch();
         let npay = lz_att.len();
         let mut stale_cxs: Vec<*mut sift_abi::HostMemCtx> = Vec::new();
-        let mut hit_res: Option<(u64, bool, [i8; STAR_MAX_PAY], u32)> = None;
+        let mut hit_res: Option<(*mut CLazyShared, bool, [i8; STAR_MAX_PAY], u32)> = None;
         let mut idx = 0usize;
         loop {
             let cand_sh = LAZY_PERSIST_REGS.with(|cell| {
@@ -136,7 +121,7 @@ unsafe fn lazy_persist_bind(
                 c.snapshot = lz_snap;
                 let mut pay_map = [0i8; STAR_MAX_PAY];
                 pay_map[..npay].copy_from_slice(&m.pay_map[..npay]);
-                hit_res = Some((sh as u64, true, pay_map, m.pay_mask));
+                hit_res = Some((sh, true, pay_map, m.pay_mask));
                 break;
             }
             idx += 1;
@@ -207,7 +192,33 @@ unsafe fn lazy_persist_bind(
                 stale: false,
             });
         });
-        Ok(Some((sh_u64 as usize as u64, false, pay_map, mask)))
+        Ok(Some((sh_u64.cast(), false, pay_map, mask)))
+    }
+}
+#[allow(clippy::too_many_arguments)]
+unsafe fn finish_lazy_shared_bind(
+    lz: *mut sift_abi::PgNode,
+    lz_spec: *const SiftRsLazySpecPrefix,
+    pay_map_dst: u64,
+    npay: usize,
+    pay_map: &[i8; STAR_MAX_PAY],
+    chosen: u64,
+    hit: bool,
+    pay_mask: u32,
+) -> Result<(), SiftError> {
+    unsafe {
+        opt_slice_mut(pay_map_dst as usize as *mut i8, npay).copy_from_slice(&pay_map[..npay]);
+        let qn = (*lz_spec).qual_nodes;
+        let qst = star_lazy::lazy_slot_state(lz)?[3];
+        let _ = star_lazy::set_starlazy_spec_qual_nodes_fields(
+            lz,
+            qn.cast(),
+            qst,
+            chosen,
+            u64::from(hit),
+            u64::from(pay_mask),
+        )?;
+        Ok(())
     }
 }
 pub fn lazy_shared_bind(
@@ -239,18 +250,16 @@ pub fn lazy_shared_bind(
         if let Some((chosen, hit, pay_map, pay_mask)) =
             lazy_persist_bind(heap, lz_snap, lz_spec, &lz_att[..npay], &lz_cls[..npay], budget)?
         {
-            opt_slice_mut(m8.2 as usize as *mut i8, npay).copy_from_slice(&pay_map[..npay]);
-            let qn = (*lz_spec).qual_nodes;
-            let qst = star_lazy::lazy_slot_state(lz)?[3];
-            let _ = star_lazy::set_starlazy_spec_qual_nodes_fields(
+            return finish_lazy_shared_bind(
                 lz,
-                qn.cast(),
-                qst,
-                chosen,
-                u64::from(hit),
-                u64::from(pay_mask),
-            )?;
-            return Ok(());
+                lz_spec,
+                m8.2,
+                npay,
+                &pay_map,
+                chosen.addr() as u64,
+                hit,
+                pay_mask,
+            );
         }
         let (key, mut ptrs, mut found) = ((estate as usize as u64) as usize, Vec::new(), false);
         LAZY_SHARED_REGS.with(|cell| {
@@ -330,18 +339,7 @@ pub fn lazy_shared_bind(
                 }
             });
         }
-        opt_slice_mut(m8.2 as usize as *mut i8, npay).copy_from_slice(&pay_map[..npay]);
-        let qn = (*lz_spec).qual_nodes;
-        let qst = star_lazy::lazy_slot_state(lz)?[3];
-        let _ = star_lazy::set_starlazy_spec_qual_nodes_fields(
-            lz,
-            qn.cast(),
-            qst,
-            chosen,
-            u64::from(hit),
-            u64::from(pay_mask),
-        )?;
-        Ok(())
+        finish_lazy_shared_bind(lz, lz_spec, m8.2, npay, &pay_map, chosen, hit, pay_mask)
     }
 }
 #[inline]

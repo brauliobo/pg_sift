@@ -235,22 +235,7 @@ pub unsafe extern "C" fn sift_dimcache_try(
             return Ok(ptr::null_mut());
         }
         let snap = a.snapshot;
-        let mut t = Box::new(SiftDimTry {
-            mcx,
-            rcx: ptr::null_mut(),
-            snap: snap.cast(),
-            heap: ptr::null_mut(),
-            index: 0,
-            index_loc: CRelFileLocator::default(),
-            stamp: CSiftConnStamp::default(),
-            stamps: Vec::new(),
-            key: String::new(),
-            expr_epoch: 0,
-            type_epoch: 0,
-            type_sensitive: false,
-            stamped: false,
-            _owned: ptr::null_mut(),
-        });
+        let mut t = Box::new(SiftDimTry::new(mcx, snap.cast()));
         let sid = shape_id(sh);
         let nk = sh.nkeys.max(0) as usize;
         let np = sh.npay.max(0) as usize;

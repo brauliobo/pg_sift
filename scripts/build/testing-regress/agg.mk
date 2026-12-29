@@ -353,6 +353,7 @@ TESTING_REGRESS += agg/point_keys
 TESTING_REGRESS += agg/point_keys_f2
 TESTING_REGRESS += agg/pooler_params
 TESTING_REGRESS += agg/preagg/bool_and_or_expr
+TESTING_REGRESS += agg/preagg/cohort_functionscan_and_union_probe
 TESTING_REGRESS += agg/preagg/list_lookup_forced_coverage
 TESTING_REGRESS += agg/preagg/minmax
 TESTING_REGRESS += agg/preagg/plan_lookup_rel_cache

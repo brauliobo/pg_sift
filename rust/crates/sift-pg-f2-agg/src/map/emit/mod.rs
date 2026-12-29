@@ -38,6 +38,20 @@ pub(crate) use crate::consts::SIFT_GVIS_PER_ROW;
 use crate::consts::{
     MJ_SRC_ATTR, MJ_SRC_KDIM, MJ_SRC_LDIM, SAGG_SRC_DIM, SIFT_AGG_JOINED_DIM, SIFT_PSCOPE_NONE,
 };
+pub(super) unsafe fn map_where_eq_str(
+    eev: *const sift_abi::handles::SiftAggElemEval,
+    err: *mut SiftErrBuf,
+) -> Option<(*const u8, u32)> {
+    let (mut sp_bytes, mut slen) = (ptr::null(), 0u32);
+    let has_eq = unsafe {
+        crate::map::contract::sift_pg_map_where_eq_str(eev, 0, &mut sp_bytes, &mut slen, err)
+    };
+    if !err_failed(err) && has_eq {
+        Some((sp_bytes, slen))
+    } else {
+        None
+    }
+}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggGranCount {
@@ -585,16 +599,9 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                     && cdr.dim_kind[kd as usize] == SIFT_PDIM_DICT32
                     && !mr.eev.is_null()
                 {
-                    let (mut sp_bytes, mut slen) = (ptr::null(), 0u32);
-                    let has_eq = crate::map::contract::sift_pg_map_where_eq_str(
-                        mr.eev,
-                        0,
-                        &mut sp_bytes,
-                        &mut slen,
-                        err,
-                    );
+                    let eq_str = map_where_eq_str(mr.eev, err);
                     return_on_error!(err, Ok(()));
-                    if has_eq {
+                    if let Some((sp_bytes, slen)) = eq_str {
                         let dict = &mr.pb.dict[kd as usize].d;
                         let nd = dict.n as usize;
                         let (offs, bytes, loaded) = if nd > 0 {

@@ -26,6 +26,28 @@ use sift_f2_agg::preagg::source_rank::{
     preagg_base_scan_rows, preagg_cand_beats_best, preagg_cand_matches_query,
 };
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
+unsafe fn rel_schema_only(
+    heap: *mut sift_abi::HostRel,
+    base: *mut sift_abi::HostRel,
+    err: *mut SiftErrBuf,
+) -> *const sift_pg_agg_abi::f1_core_wide::SiftColSchema {
+    let mut sc = ptr::null();
+    unsafe {
+        sift_pg_pp_rel_schema(
+            heap.cast(),
+            base.cast(),
+            &mut sc,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            crate::preagg::core::host::SiftPgPpRelSchemaArgs {
+                stale_out: ptr::null_mut(),
+                err,
+            },
+        );
+    }
+    sc
+}
 pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -266,19 +288,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
             let old_cx = sift_host_current_mcxt();
             let mut scratch: *mut sift_abi::HostMemCtx = ptr::null_mut();
             let single_key_gl = if !elem_unnest {
-                let mut sc = ptr::null();
-                sift_pg_pp_rel_schema(
-                    heap.cast(),
-                    base.cast(),
-                    &mut sc,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    crate::preagg::core::host::SiftPgPpRelSchemaArgs {
-                        stale_out: ptr::null_mut(),
-                        err,
-                    },
-                );
+                let sc = rel_schema_only(heap.cast(), base.cast(), err);
                 if !has_err(err) && !sc.is_null() {
                     crate::map::contract::plan::detect_single_key_map_spec(spec, sc.cast(), err)
                         .map_or(-1, |sk| sk.group_leaf)
@@ -428,21 +438,11 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                                         pc.lookup_relid[1],
                                         err,
                                     ));
-                            let mut sc = ptr::null();
-                            if rels_ok && !has_err(err) {
-                                sift_pg_pp_rel_schema(
-                                    heap.cast(),
-                                    base.cast(),
-                                    &mut sc,
-                                    ptr::null_mut(),
-                                    ptr::null_mut(),
-                                    ptr::null_mut(),
-                                    crate::preagg::core::host::SiftPgPpRelSchemaArgs {
-                                        stale_out: ptr::null_mut(),
-                                        err,
-                                    },
-                                );
-                            }
+                            let sc = if rels_ok && !has_err(err) {
+                                rel_schema_only(heap.cast(), base.cast(), err)
+                            } else {
+                                ptr::null()
+                            };
                             if rels_ok
                                 && !has_err(err)
                                 && lookup_dims_cover(sr, &pc, sc, err)

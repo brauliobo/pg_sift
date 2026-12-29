@@ -11,6 +11,8 @@ SET work_mem = '64MB';
 SET jit = off;
 SET timezone = 'UTC';
 SET sift.async_maintenance = off;
+-- Compare cold stream vs stored summary buffers without cross-query lazy dim cache warming.
+SET sift.backend_cache_kb = 0;
 
 CREATE SCHEMA two_month_rollup_cost;
 SET search_path = two_month_rollup_cost, public;

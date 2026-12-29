@@ -20,7 +20,8 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::cohort::{
-    cohort_worth_stored_decision, eval_stored_arm_cubes, plan_kinds_month_only, whole_month_days,
+    cohort_star_sel_with_route_share, cohort_worth_stored_decision, eval_stored_arm_cubes,
+    plan_kinds_month_only, whole_month_days,
 };
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
@@ -488,11 +489,20 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                             }
                         }
                         if !err_failed(err) {
+                            let stream_star_sel = if !(*s0).route.is_null() {
+                                let route_share = (*(*s0).route.cast::<
+                                    sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute,
+                                >())
+                                .share;
+                                cohort_star_sel_with_route_share(star_sel, route_share)
+                            } else {
+                                star_sel
+                            };
                             worth = cohort_worth_stored_decision(
                                 sift_f2_agg::two_preagg::cohort::CohortWorthStoredDecisionArgs {
                                     base_rows,
                                     stream_blocks,
-                                    star_sel,
+                                    star_sel: stream_star_sel,
                                     range_share,
                                     dead_probe_cost,
                                     pages,

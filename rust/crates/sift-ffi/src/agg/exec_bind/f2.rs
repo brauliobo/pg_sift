@@ -3,6 +3,8 @@ pub const F2: F2Hooks = F2Hooks {
     #[cfg(feature = "host-pg")]
     sift_agg_pgexpr_item: crate::f2::agg::map::kmap::sift_agg_pgexpr_item,
     #[cfg(feature = "host-pg")]
+    sift_pg_map_single_key_bridge_spec: crate::f2::agg::map::contract::sift_pg_map_single_key_bridge_spec,
+    #[cfg(feature = "host-pg")]
     two_plan_sift_agg_genkeys_is: crate::f2::scope::unnest::two_plan::sift_agg_genkeys_is,
     #[cfg(feature = "host-pg")]
     sift_two_stream_explain: crate::f2::scope::unnest::two::stream_cb::sift_two_stream_explain,

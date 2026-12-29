@@ -114,6 +114,26 @@ pub struct SiftDimTry {
     pub stamped: bool,
     pub _owned: *mut OwnedSlot,
 }
+impl SiftDimTry {
+    pub(crate) fn new(mcx: *mut HostMemCtx, snap: *mut sift_abi::HostSnap) -> Self {
+        Self {
+            mcx,
+            rcx: ptr::null_mut(),
+            snap,
+            heap: ptr::null_mut(),
+            index: 0,
+            index_loc: CRelFileLocator::default(),
+            stamp: CSiftConnStamp::default(),
+            stamps: Vec::new(),
+            key: String::new(),
+            expr_epoch: 0,
+            type_epoch: 0,
+            type_sensitive: false,
+            stamped: false,
+            _owned: ptr::null_mut(),
+        }
+    }
+}
 impl core::fmt::Debug for SiftDimTry {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SiftDimTry")

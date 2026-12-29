@@ -4,6 +4,7 @@ pub(crate) use crate::leaf::ops::{
 };
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod plan;
+pub(crate) mod single_key;
 use crate::common::{err_failed, host_alloc_in};
 use crate::map::abi::{CMapBind, CMapPreagg, CMapPreaggPart, CMapPreaggStored, cube_info};
 use crate::map::dim::sift_agg_map_budget_note_reject;
@@ -673,10 +674,10 @@ unsafe fn single_key_member_bytes(
 
 unsafe extern "C" fn single_key_filter_mut_cb(
     n: *mut sift_abi::PgNode,
-    ctx: *mut c_void,
+    ctx: *mut SingleKeyFilterMutCtx,
     st: *mut sift_abi::SiftStatus,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut sift_abi::PgNode {
     use sift_pg_agg_plan::plan::unnest::host::{
         UNNEST_TAG_VAR, cb_finish, make_var, mutator_recurse, node_inspect,
     };
@@ -687,7 +688,7 @@ unsafe extern "C" fn single_key_filter_mut_cb(
             }
             let ni = node_inspect(n.cast())?;
             if ni.tag == UNNEST_TAG_VAR {
-                let mc = &*ctx.cast::<SingleKeyFilterMutCtx>();
+                let mc = &*ctx;
                 let col = sift_pg_f2_scope::scope::unnest::run::host::sift_agg_spec_vatt_col(
                     mc.orig_spec,
                     ni.i32s[1],
@@ -712,7 +713,7 @@ unsafe extern "C" fn single_key_filter_mut_cb(
                 ctx.cast(),
             )
         })();
-        cb_finish(res.map(|p| p.cast()), n.cast(), st, err)
+        cb_finish(res, n.cast(), st, err)
     }
 }
 
@@ -721,8 +722,7 @@ unsafe extern "C" fn single_key_filter_mut_cb(
 /// `reviews_ratings_day_preagg`). Synthesizes an equivalent `SAGG_E_EACH_TEXT` spec with
 /// `elem_where` (`key = '<member>'`) in the current per-source memory context so `unnest_run`
 /// routes through `sift_rs_map_preagg_try_granule` while preserving exact raw-fallback parity.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pg_map_single_key_bridge_spec(
+pub unsafe fn sift_pg_map_single_key_bridge_spec(
     spec: *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec,
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -968,7 +968,7 @@ pub unsafe extern "C" fn sift_pg_map_single_key_bridge_spec(
             if mst != sift_abi::SiftStatus::Ok || err_failed(&merr) || new_filter.is_null() {
                 return ptr::null();
             }
-            (*new_spec).filter = new_filter;
+            (*new_spec).filter = new_filter.cast();
         }
 
         let eev = sift_pg_map_elem_eval_open((*new_ext).elem_where.cast(), &mut err);

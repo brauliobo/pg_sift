@@ -49,22 +49,18 @@ use sift_pg_base::abi::consts::SIFT_AGG_BQ_RELID;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 unsafe extern "C" {
     fn pull_varattnos(node: *const sift_abi::PgNode, varno: u32, varattnos: *mut *mut c_void);
-    #[cfg(feature = "host-pg")]
-    fn sift_pg_map_single_key_bridge_spec(
-        spec: *const CSiftAggSpec,
-        heap: *mut c_void,
-        index: *mut c_void,
-    ) -> *const CSiftAggSpec;
 }
 #[cfg(not(feature = "host-pg"))]
 #[inline]
 unsafe fn sift_pg_map_single_key_bridge_spec(
     _spec: *const CSiftAggSpec,
-    _heap: *mut c_void,
-    _index: *mut c_void,
+    _heap: *mut sift_abi::HostRel,
+    _index: *mut sift_abi::HostRel,
 ) -> *const CSiftAggSpec {
     ptr::null()
 }
+#[cfg(feature = "host-pg")]
+use crate::host::sift_pg_map_single_key_bridge_spec;
 struct ScanOutput {
     group: *mut CSiftAggGroup,
     stats: *mut CSiftAggScanStats,

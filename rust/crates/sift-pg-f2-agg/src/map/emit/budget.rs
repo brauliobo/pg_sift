@@ -185,16 +185,9 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                         && !mr.eev.is_null()
                         && (*(*mr.spec).ext).elem.ncols > 0
                     {
-                        let (mut sp_bytes, mut slen) = (ptr::null(), 0u32);
-                        let has_eq = crate::map::contract::sift_pg_map_where_eq_str(
-                            mr.eev,
-                            0,
-                            &mut sp_bytes,
-                            &mut slen,
-                            err,
-                        );
+                        let eq_str = super::map_where_eq_str(mr.eev, err);
                         return_on_error!(err, Ok(()));
-                        if has_eq {
+                        if eq_str.is_some() {
                             key_eq_leaf = (*(*mr.spec).ext).elem.col_leaf[0];
                         }
                     }
