@@ -504,6 +504,7 @@ pub(crate) unsafe fn part_repack_payloads(
         let mut seen_pid = [0u64; 64];
         let mut seen_total = [0u64; 64];
         let mut seen_live = [0u64; 64];
+        let mut seen_bytes = [0u64; 64];
         let (mut nseen, mut nrecs) = (0usize, 0usize);
         let mut pos = super::super::derived_ledger_api::sift_derived_lower(previous, part_gen);
         let mut rec = SiftDerivedRecord::default();
@@ -518,11 +519,16 @@ pub(crate) unsafe fn part_repack_payloads(
             }
             nrecs += 1;
             let mut found = false;
-            for i in 0..nseen {
-                if seen_pid[i] == pid {
-                    seen_live[i] += rec_live;
-                    found = true;
-                    break;
+            if nseen > 0 && seen_pid[nseen - 1] == pid {
+                seen_live[nseen - 1] += rec_live;
+                found = true;
+            } else {
+                for i in 0..nseen {
+                    if seen_pid[i] == pid {
+                        seen_live[i] += rec_live;
+                        found = true;
+                        break;
+                    }
                 }
             }
             if !found {
@@ -533,19 +539,29 @@ pub(crate) unsafe fn part_repack_payloads(
                 seen_pid[nseen] = pid;
                 seen_total[nseen] = rec_total;
                 seen_live[nseen] = rec_live;
+                seen_bytes[nseen] = rec.part.nbytes;
                 nseen += 1;
             }
         }
-        let (mut total, mut live) = (0u64, 0u64);
+        let (mut total, mut live, mut total_bytes) = (0u64, 0u64, 0u64);
         for i in 0..nseen {
             total += seen_total[i];
             live += seen_live[i].min(seen_total[i]);
+            total_bytes = total_bytes.saturating_add(seen_bytes[i]);
             if seen_live[i] < seen_total[i] && out.n < 64 {
                 out.pids[out.n] = seen_pid[i];
                 out.n += 1;
             }
         }
-        if live == 0 || (total - live) * 100 < live * 15 {
+        if live == 0 {
+            out.n = 0;
+            return false;
+        }
+        if sift_f2_preagg::merge_plan::is_small_payload_fragmented(nseen, total_bytes) {
+            out.all = true;
+            return true;
+        }
+        if (total - live) * 100 < live * 15 {
             out.n = 0;
             return false;
         }

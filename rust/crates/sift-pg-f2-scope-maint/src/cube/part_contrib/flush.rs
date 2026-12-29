@@ -308,6 +308,47 @@ unsafe fn pcw_merge_group(
         SiftStatus::Ok
     }
 }
+unsafe fn pcw_append_dir_and_seal(
+    blob: *mut SiftScopePoolC,
+    dir: *mut SiftScopePoolC,
+    nentries: u32,
+    out_sec: *mut SiftScopeSectionC,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let dir_off = sift_f2a_scpool_len(blob.cast());
+        let hdr = SiftScopePartContribHdrC {
+            magic: SIFT_PART_CONTRIB_MAGIC,
+            nentries,
+            dir_off,
+        };
+        let mut dir_sec = crate::f2::cube::empty_section();
+        sift_f2a_scpool_section(dir.cast(), &mut dir_sec);
+        let mut st = sift_f2a_scpool_append_section(
+            blob.cast(),
+            ptr::from_ref(&dir_sec).cast(),
+            0,
+            dir_sec.len,
+            err,
+        );
+        if st.is_ok() {
+            st = sift_f2a_scpool_append(
+                blob.cast(),
+                ptr::from_ref(&hdr).cast(),
+                size_of::<SiftScopePartContribHdrC>() as u64,
+                err,
+            );
+        }
+        if st.is_ok() {
+            st = sift_f2a_scpool_seal(blob.cast(), err);
+        }
+        if st.is_ok() {
+            sift_f2a_scpool_section(blob.cast(), out_sec);
+        }
+        st
+    }
+}
+
 pub unsafe fn sift_rs_f2a_pcw_finish(
     w: *mut SiftPartContribWriterC,
     shape: SiftScopeShapeC,
@@ -328,8 +369,32 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
         sift_f2a_phase_visit_pcontrib(8);
         let (old_cx, old_p) = (wr.own_cx, wr.p);
         let (old_blob, old_dir, old_sort, sort_budget) = pcw_pools_fields(old_p);
+        let mut ost = sift_f2_cube::pcontrib_order::PcontribOrderState::from_pad(wr.pad);
+        let plan = ost.finish_plan(wr.nentries, drop_single_part);
+        if plan == sift_f2_cube::pcontrib_order::PcontribFinishPlan::ZeroCopyInPlace {
+            crate::try_status!(sift_f2a_scpool_seal(old_dir.cast(), err));
+            let st = pcw_append_dir_and_seal(
+                old_blob.cast(),
+                old_dir.cast(),
+                wr.nentries,
+                out_sec,
+                err,
+            );
+            let st_close = sift_f2a_scpool_close(old_dir.cast(), false, err);
+            ost.set_dir_inited(false);
+            wr.pad = ost.to_pad();
+            crate::try_status!(st);
+            return st_close;
+        }
         let mut sorted = crate::f2::cube::empty_section();
-        crate::try_status!(sift_f2a_scsort_finish(old_sort, &mut sorted, err));
+        let used_sorted_dir =
+            plan == sift_f2_cube::pcontrib_order::PcontribFinishPlan::SortedCompact;
+        if used_sorted_dir {
+            crate::try_status!(sift_f2a_scpool_seal(old_dir.cast(), err));
+            sift_f2a_scpool_section(old_dir.cast(), &mut sorted);
+        } else {
+            crate::try_status!(sift_f2a_scsort_finish(old_sort, &mut sorted, err));
+        }
         let n = (sorted.len / (size_of::<SiftScopePartContribEntryC>() as u64)) as u32;
         let mut pool_sec = crate::f2::cube::empty_section();
         sift_f2a_scpool_section(old_blob.cast(), &mut pool_sec);
@@ -342,9 +407,18 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
             &mut dst_p,
             err,
         ));
-        let (dst_blob, _dst_dir, _dst_sort, _dst_budget) = pcw_pools_fields(dst_p);
-        crate::try_status!(sift_f2a_scpool_init(old_dir, old_cx, wr.pool_inline, err));
-        sift_f2a_scpool_attach_budget(old_dir.cast(), sort_budget);
+        let (dst_blob, dst_dir, _dst_sort, _dst_budget) = pcw_pools_fields(dst_p);
+        (*dst_blob.cast::<SiftScopePoolC>()).borrow_source =
+            (*old_blob.cast::<SiftScopePoolC>()).borrow_source;
+        let out_dir = if used_sorted_dir { dst_dir } else { old_dir };
+        let out_dir_cx = if used_sorted_dir { dst_cx } else { old_cx };
+        crate::try_status!(sift_f2a_scpool_init(
+            out_dir,
+            out_dir_cx,
+            wr.pool_inline,
+            err
+        ));
+        sift_f2a_scpool_attach_budget(out_dir.cast(), sort_budget);
         let mut merge_cx = ptr::null_mut();
         crate::try_status!(sift_f2a_allocset_exact_create(
             old_cx,
@@ -372,13 +446,24 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
                 }
                 if next == i + 1 {
                     let off = sift_f2a_scpool_len(dst_blob.cast());
-                    crate::try_status!(sift_f2a_scpool_append_section(
+                    let mut borrowed = false;
+                    crate::try_status!(sift_rs_f2a_scpool_borrow(
                         dst_blob.cast(),
-                        ptr::from_ref(&pool_sec).cast::<c_void>(),
+                        &pool_sec,
                         e.cube_off,
                         u64::from(e.cube_len),
+                        &mut borrowed,
                         err,
                     ));
+                    if !borrowed {
+                        crate::try_status!(sift_f2a_scpool_append_section(
+                            dst_blob.cast(),
+                            ptr::from_ref(&pool_sec).cast(),
+                            e.cube_off,
+                            u64::from(e.cube_len),
+                            err,
+                        ));
+                    }
                     e.cube_off = off;
                 } else {
                     crate::try_status!(pcw_merge_group(PcwMergeGroupArgs {
@@ -396,7 +481,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
                     }));
                 }
                 crate::try_status!(sift_f2a_scpool_append(
-                    old_dir.cast(),
+                    out_dir.cast(),
                     ptr::from_ref(&e).cast::<c_void>().cast(),
                     size_of::<SiftScopePartContribEntryC>() as u64,
                     err,
@@ -406,45 +491,23 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
             }
         }
         crate::try_status!(sift_f2a_scpool_close(old_blob.cast(), false, err));
+        if used_sorted_dir {
+            crate::try_status!(sift_f2a_scpool_close(old_dir.cast(), false, err));
+        }
         crate::try_status!(sift_f2a_scsort_close(old_sort, err));
         wr.p = dst_p;
         wr.own_cx = dst_cx;
+        wr.pad = [0; 3];
         if out_n > 0 {
-            let dir_off = sift_f2a_scpool_len(dst_blob.cast());
-            let hdr = SiftScopePartContribHdrC {
-                magic: SIFT_PART_CONTRIB_MAGIC,
-                nentries: out_n,
-                dir_off,
-            };
-            let mut dir_sec = crate::f2::cube::empty_section();
-            sift_f2a_scpool_section(old_dir.cast(), &mut dir_sec);
-            let st = {
-                let mut st = sift_f2a_scpool_append_section(
-                    dst_blob.cast(),
-                    ptr::from_ref(&dir_sec).cast::<c_void>(),
-                    0,
-                    dir_sec.len,
-                    err,
-                );
-                if st.is_ok() {
-                    st = sift_f2a_scpool_append(
-                        dst_blob.cast(),
-                        ptr::from_ref(&hdr).cast::<c_void>().cast(),
-                        size_of::<SiftScopePartContribHdrC>() as u64,
-                        err,
-                    );
-                }
-                if st.is_ok() {
-                    st = sift_f2a_scpool_seal(dst_blob.cast(), err);
-                }
-                if st.is_ok() {
-                    sift_f2a_scpool_section(dst_blob.cast(), out_sec);
-                }
-                st
-            };
-            crate::try_status!(st);
+            crate::try_status!(pcw_append_dir_and_seal(
+                dst_blob.cast(),
+                out_dir.cast(),
+                out_n,
+                out_sec,
+                err
+            ));
         }
-        let st = sift_f2a_scpool_close(old_dir.cast(), false, err);
+        let st = sift_f2a_scpool_close(out_dir.cast(), false, err);
         sift_f2a_mcxt_delete(old_cx);
         st
     }

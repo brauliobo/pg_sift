@@ -6,7 +6,8 @@ use crate::f2::cube::abi::{
     SiftPartContribWriterC, SiftPcontribCursorC, SiftScopeCubeAccC, SiftScopeGranRefC,
     SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthTableC,
     SiftScopePartContribEntryC, SiftScopePartContribHdrC, SiftScopePartMapEntryC,
-    SiftScopePoolBudgetC, SiftScopeSectionC, SiftScopeShapeC, sift_f2a_allocset_exact_create,
+    SiftScopePoolBudgetC, SiftScopePoolC, SiftScopeSectionC, SiftScopeShapeC,
+    sift_f2a_allocset_exact_create,
     sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset,
     sift_f2a_mcxt_switch, sift_f2a_merge_job_pcontrib_info, sift_f2a_pcw_pools_abort,
     sift_f2a_pcw_pools_close, sift_f2a_pcw_pools_create, sift_f2a_pcw_pools_fields,
@@ -37,12 +38,14 @@ use crate::f2::cube::part_contrib_codec::{
     sift_rs_f2a_pcontrib_fold_blob, sift_rs_f2a_pcontrib_key_range, sift_rs_f2a_pcontrib_read_hdr,
     sift_rs_f2a_pcontrib_single_part_id,
 };
+use crate::f2::cube::pool::sift_rs_f2a_scpool_borrow;
 use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_f2_cube::pcontrib_order::{PcontribOrderState, PcontribPushAction};
 pub(crate) mod flush;
 pub(crate) mod fold;
 pub(crate) use flush::{
@@ -316,6 +319,26 @@ pub unsafe fn sift_rs_f2a_pcw_init_budget(
         SiftStatus::Ok
     }
 }
+pub(crate) unsafe fn sift_rs_f2a_pcw_set_borrow_source(
+    w: *mut SiftPartContribWriterC,
+    out: *const crate::f2::cube::abi::SiftScopeWriteC,
+) {
+    unsafe {
+        if w.is_null() || out.is_null() {
+            return;
+        }
+        let borrow_source = (*out).borrow_source;
+        if borrow_source.is_null() {
+            return;
+        }
+        let wr = &mut *w;
+        if !wr.inited || wr.p.is_null() {
+            return;
+        }
+        let (blob_pool, _, _, _) = flush::pcw_pools_fields(wr.p);
+        (*blob_pool.cast::<SiftScopePoolC>()).borrow_source = borrow_source;
+    }
+}
 pub unsafe fn sift_rs_f2a_pcw_close(
     w: *mut SiftPartContribWriterC,
     err: &mut SiftErrBuf,
@@ -326,6 +349,11 @@ pub unsafe fn sift_rs_f2a_pcw_close(
             return SiftStatus::Ok;
         }
         if !wr.p.is_null() {
+            let ost = PcontribOrderState::from_pad(wr.pad);
+            if ost.dir_inited() {
+                let (_, dir_pool, _, _) = flush::pcw_pools_fields(wr.p);
+                let _ = sift_f2a_scpool_close(dir_pool.cast(), false, err);
+            }
             crate::try_status!(sift_f2a_pcw_pools_close(wr.p, err));
         }
         if !wr.own_cx.is_null() {
@@ -369,11 +397,75 @@ unsafe fn pcw_push_entry(
             &mut entry_sort,
             &mut sort_budget,
         );
-        crate::try_status!(sift_f2a_scsort_put(
-            entry_sort,
-            ptr::from_ref(&e).cast(),
-            err
-        ));
+        let esz = size_of::<SiftScopePartContribEntryC>() as u64;
+        let mut ost = PcontribOrderState::from_pad(wr.pad);
+        let prev = if ost.mode == sift_f2_cube::pcontrib_order::PCW_MODE_ORDERED && wr.nentries > 0
+        {
+            let mut dir_sec = crate::f2::cube::empty_section();
+            sift_f2a_scpool_section(dir_pool.cast(), &mut dir_sec);
+            let last: SiftScopePartContribEntryC =
+                match crate::f2::cube::read_pod(&dir_sec, dir_sec.len - esz, err) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
+            Some((last.key_ord, last.part_id))
+        } else {
+            None
+        };
+        match ost.observe_push(prev, key_ord, part_id) {
+            PcontribPushAction::AppendOrdered => {
+                if !ost.dir_inited() {
+                    crate::try_status!(sift_f2a_scpool_init(
+                        dir_pool,
+                        wr.own_cx,
+                        wr.pool_inline,
+                        err
+                    ));
+                    sift_f2a_scpool_attach_budget(dir_pool.cast(), sort_budget);
+                    ost.set_dir_inited(true);
+                }
+                crate::try_status!(sift_f2a_scpool_append(
+                    dir_pool.cast(),
+                    ptr::from_ref(&e).cast(),
+                    esz,
+                    err,
+                ));
+            }
+            PcontribPushAction::SpillToSort => {
+                if ost.dir_inited() {
+                    crate::try_status!(sift_f2a_scpool_seal(dir_pool.cast(), err));
+                    let mut dir_sec = crate::f2::cube::empty_section();
+                    sift_f2a_scpool_section(dir_pool.cast(), &mut dir_sec);
+                    for i in 0..wr.nentries {
+                        let old_e: SiftScopePartContribEntryC =
+                            match crate::f2::cube::read_pod(&dir_sec, u64::from(i) * esz, err) {
+                                Ok(v) => v,
+                                Err(st) => return st,
+                            };
+                        crate::try_status!(sift_f2a_scsort_put(
+                            entry_sort,
+                            ptr::from_ref(&old_e).cast(),
+                            err,
+                        ));
+                    }
+                    crate::try_status!(sift_f2a_scpool_close(dir_pool.cast(), false, err));
+                    ost.set_dir_inited(false);
+                }
+                crate::try_status!(sift_f2a_scsort_put(
+                    entry_sort,
+                    ptr::from_ref(&e).cast(),
+                    err,
+                ));
+            }
+            PcontribPushAction::PushToSort => {
+                crate::try_status!(sift_f2a_scsort_put(
+                    entry_sort,
+                    ptr::from_ref(&e).cast(),
+                    err,
+                ));
+            }
+        }
+        wr.pad = ost.to_pad();
         wr.nentries += 1;
         SiftStatus::Ok
     }
@@ -423,7 +515,20 @@ pub unsafe fn sift_rs_f2a_pcw_copy_section(
 ) -> SiftStatus {
     unsafe {
         append_contribution(w, key_ord, part_id, len, err, |pool, len| {
-            sift_f2a_scpool_append_section(pool, sec.cast(), off, len, err)
+            let mut borrowed = false;
+            crate::try_status!(sift_rs_f2a_scpool_borrow(
+                pool,
+                sec,
+                off,
+                len,
+                &mut borrowed,
+                err,
+            ));
+            if borrowed {
+                SiftStatus::Ok
+            } else {
+                sift_f2a_scpool_append_section(pool, sec.cast(), off, len, err)
+            }
         })
     }
 }

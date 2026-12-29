@@ -188,6 +188,17 @@ pub(crate) unsafe fn sift_derived_scope_root(
         true
     }
 }
+#[inline]
+const fn derived_ledger_should_spool(nrecords: u64, record_bytes: u64, budget_bytes: u64) -> bool {
+    if nrecords == 0 || record_bytes == 0 {
+        return false;
+    }
+    match nrecords.checked_mul(record_bytes) {
+        Some(total) => total > budget_bytes,
+        None => true,
+    }
+}
+
 unsafe fn read_ledger(
     index: *mut sift_abi::HostRel,
     meta: *const c_void,
@@ -210,8 +221,16 @@ unsafe fn read_ledger(
                 sift_derived_ledger_first(index, meta, &raw mut (*ledger).header, ptr::null_mut());
             return;
         }
-        if stream {
-            (*ledger).input = sift_spool_budget(sift_host_derived_maint_budget_div(2)).cast();
+        let spool_budget = sift_host_derived_maint_budget_div(2);
+        let use_spool = stream
+            && !header_only
+            && derived_ledger_should_spool(
+                u64::from(mi.derived_links),
+                size_of::<SiftDerivedRecord>() as u64,
+                spool_budget as u64,
+            );
+        if use_spool {
+            (*ledger).input = sift_spool_budget(spool_budget).cast();
         }
         if !header_only && mi.is_preagg {
             (*ledger).verdict = sift_host_derived_preagg_verdict(index);
@@ -227,7 +246,7 @@ unsafe fn read_ledger(
             }
             return;
         }
-        sift_host_derived_chain_read_full(index, meta.cast(), ledger, stream);
+        sift_host_derived_chain_read_full(index, meta.cast(), ledger, use_spool);
     }
 }
 pub unsafe extern "C" fn sift_derived_ledger_read(
@@ -282,6 +301,7 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
         if previous.is_null()
             || (*previous).n == 0
             || (!(*ledger).input.is_null() && (*ledger).input == (*previous).input)
+            || (!(*ledger).records.is_null() && (*ledger).records == (*previous).records)
         {
             return ptr::null_mut();
         }
@@ -640,6 +660,15 @@ pub(crate) unsafe fn sift_derived_dir_write(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LAYOUT);
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_FILL_NODE);
     unsafe {
+        let mut ledger_adj = *ledger;
+        let orig_out_p = ledger_adj.output.cast::<CDerivedOutput>();
+        if !orig_out_p.is_null() && (*orig_out_p).records.is_null() && (*orig_out_p).sort.is_null()
+        {
+            // Fast-current watermark updates attach CDerivedOutput only for flag metadata;
+            // when previous records are in RAM, clear output so writers read `records` directly.
+            ledger_adj.output = ptr::null_mut();
+        }
+        let ledger = &raw const ledger_adj;
         let want_v4 = sift_derived_dir_wants_v4(ledger, previous);
         #[cfg(feature = "testing")]
         let (v4, v3, legacy_21) = {
@@ -681,12 +710,13 @@ pub(crate) unsafe fn sift_derived_dir_write(
         } else {
             <DirShape as FromZeros>::new_zeroed()
         };
+        let same_backing = !previous.is_null()
+            && ((!(*ledger).input.is_null() && (*ledger).input == (*previous).input)
+                || (!(*ledger).records.is_null() && (*ledger).records == (*previous).records));
         let validate = below == INVALID_BLOCK_NUMBER
             && old.levels != 0
             && old.v3 == v3
-            && !(*ledger).input.is_null()
-            && !previous.is_null()
-            && (*ledger).input == (*previous).input
+            && same_backing
             && (v3
                 || (((*ledger).lookup_certified == (*previous).lookup_certified
                     || (*previous).nleaves <= (CERT_BRANCH_CAP as i32))

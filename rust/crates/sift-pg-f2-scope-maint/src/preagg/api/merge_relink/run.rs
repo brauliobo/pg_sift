@@ -1,4 +1,13 @@
+use super::coalesce::{CoalesceCarriedRunsArgs, coalesce_carried_runs};
 use super::*;
+use crate::f2::preagg::common::MemoryContextDelete;
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
+use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
+use sift_f2_preagg::merge_plan::{
+    COALESCE_MIN_GROUP_RUNS, COALESCE_RUN_MAX_BYTES, CarriedRunCandidate, carried_run_est_bytes,
+    plan_carried_run_coalesce,
+};
 use sift_pg_base::zero::FromZeros;
 struct RewriteGranuleRunArgs<'a0, 'a1, 'a2> {
     index: *mut sift_abi::HostRel,
@@ -540,11 +549,16 @@ unsafe extern "C" fn rewrite_stage_cb(
 ) -> bool {
     unsafe {
         let ctx = &mut *arg.cast::<RewriteStageCtx>();
+        let outer = sift_f2c_current_mem_ctx();
+        let scratch = sift_mem_allocset_create(outer.cast(), c"sift preagg relink rewrite".as_ptr());
+        let mut ok = true;
         for i in 0..(ctx.nruns as usize) {
             let r = ctx.runs.add(i);
             if !(*r).dirty && (*r).needs_rewrite {
+                sift_host_preagg_check_interrupts();
+                MemoryContextSwitchTo(scratch.cast());
                 let mut out_rec = (*r).out_rec;
-                if !rewrite_granule_run(RewriteGranuleRunArgs {
+                let rw_ok = rewrite_granule_run(RewriteGranuleRunArgs {
                     index: ctx.index,
                     base: &*(ctx.base),
                     spec: ctx.spec,
@@ -558,9 +572,13 @@ unsafe extern "C" fn rewrite_stage_cb(
                     build: ctx.build,
                     guard: stage_guard,
                     out_rec: &mut out_rec,
-                }) {
+                });
+                MemoryContextSwitchTo(outer.cast());
+                MemoryContextReset(scratch.cast());
+                if !rw_ok {
                     if !(*r).needs_corr {
-                        return false;
+                        ok = false;
+                        break;
                     }
                     (*r).dirty = true;
                 } else {
@@ -568,7 +586,8 @@ unsafe extern "C" fn rewrite_stage_cb(
                 }
             }
         }
-        true
+        MemoryContextDelete(scratch.cast());
+        ok
     }
 }
 struct RelinkGranulesArgs {
@@ -661,7 +680,80 @@ unsafe fn relink_granules(
                 return false;
             }
         }
-        for r in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
+        let run_slice = sift_pg_base::guard::opt_slice(runs, nruns as usize);
+        let coalesce_groups = if (*spec).ncond_streams == 0
+            && (*spec).lookup.decl.is_null()
+            && run_slice.len() >= COALESCE_MIN_GROUP_RUNS
+        {
+            let candidates: Vec<CarriedRunCandidate> = run_slice
+                .iter()
+                .map(|r| CarriedRunCandidate {
+                    eligible: !r.dirty
+                        && !r.needs_rewrite
+                        && r.rec.link.derived_gen != 0
+                        && (r.rec.link.flags
+                            & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_HAS_WHERE_EXC))
+                            == 0,
+                    base_dict_ref: (r.rec.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0,
+                    span: r.span,
+                    est_bytes: carried_run_est_bytes(
+                        r.rec.part.nbytes,
+                        r.rec.part.ngranules,
+                        r.span,
+                    ),
+                })
+                .collect();
+            plan_carried_run_coalesce(
+                &candidates,
+                preagg_batch_target((*build).budget),
+                COALESCE_MIN_GROUP_RUNS,
+                COALESCE_RUN_MAX_BYTES,
+            )
+        } else {
+            Vec::new()
+        };
+        let outer = sift_f2c_current_mem_ctx();
+        let coalesce_cx = if !coalesce_groups.is_empty() {
+            if dir.is_null() {
+                dir = sift_part_granule_dir((*base).rel, base_part.cast());
+            }
+            sift_mem_allocset_create(outer.cast(), c"sift preagg relink coalesce".as_ptr())
+        } else {
+            ptr::null_mut()
+        };
+        let mut next_group = 0usize;
+        let mut idx = 0usize;
+        while idx < run_slice.len() {
+            if let Some(&grp) = coalesce_groups.get(next_group)
+                && idx == grp.start
+            {
+                next_group += 1;
+                sift_host_preagg_check_interrupts();
+                let mut out_rec = SiftDerivedRecord::default();
+                MemoryContextSwitchTo(coalesce_cx.cast());
+                let coalesced = coalesce_carried_runs(CoalesceCarriedRunsArgs {
+                    index,
+                    base: &*base,
+                    spec,
+                    desc,
+                    base_part,
+                    dir,
+                    lin,
+                    runs: run_slice,
+                    group: grp,
+                    guard: derived_build_guard_ptr(build),
+                    out_rec: &mut out_rec,
+                });
+                MemoryContextSwitchTo(outer.cast());
+                MemoryContextReset(coalesce_cx.cast());
+                if coalesced {
+                    sift_derived_append(build.cast(), &out_rec);
+                    sift_derived_progress_copied(build, out_rec.part.nrows);
+                    idx = grp.end;
+                    continue;
+                }
+            }
+            let r = &run_slice[idx];
             if r.dirty {
                 let (saved_cap, saved_no_yield) = ((*build).scan_cap, (*build).no_yield);
                 (*build).scan_cap = 0;
@@ -711,6 +803,10 @@ unsafe fn relink_granules(
                     build,
                 );
             }
+            idx += 1;
+        }
+        if !coalesce_cx.is_null() {
+            MemoryContextDelete(coalesce_cx.cast());
         }
         true
     }

@@ -348,6 +348,164 @@ pub(super) unsafe fn begin_concat_sec(
         })
     }
 }
+pub(super) unsafe fn build_patched_pcontrib_pool(
+    old: *const SiftScopeMetaC,
+    pat_sec: *const SiftScopeSectionC,
+    snap: &SiftRefreshJobSnapC,
+    pc_pool: *mut SiftScopePoolC,
+    out_sec: &mut SiftScopeSectionC,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        *out_sec = crate::f2::cube::empty_section();
+        let oldr = &*old;
+        let (mut old_blob_len, mut old_dir_off, mut old_nentries) = (0u64, 0u64, 0u32);
+        if oldr.key_part_route.len > 0 {
+            let (mut rhdr, mut rok) = (ScopeKeyPartRouteHdrC::default(), false);
+            crate::try_status!(sift_rs_f2a_v3_route_read_hdr(old, &mut rhdr, &mut rok, err));
+            if rok && rhdr.nentries > 0 {
+                old_blob_len = rhdr.payload_bytes;
+                old_dir_off = rhdr.entries_off;
+                old_nentries = rhdr.nentries;
+            }
+        }
+        let (mut pat_blob_len, mut pat_dir_off, mut pat_nentries) = (0u64, 0u64, 0u32);
+        if !pat_sec.is_null() && (*pat_sec).len > 0 {
+            let (mut phdr, mut pok) = (SiftScopePartContribHdrC::default(), false);
+            crate::try_status!(sift_rs_f2a_pcontrib_read_hdr(
+                pat_sec, &mut phdr, &mut pok, err
+            ));
+            if pok && phdr.nentries > 0 {
+                pat_blob_len = phdr.dir_off;
+                pat_dir_off = phdr.dir_off;
+                pat_nentries = phdr.nentries;
+            }
+        }
+        if old_nentries == 0 && pat_nentries == 0 {
+            return SiftStatus::Ok;
+        }
+        let append_or_borrow = |sec: *const SiftScopeSectionC, off: u64, len: u64| -> SiftStatus {
+            if len == 0 {
+                return SiftStatus::Ok;
+            }
+            let mut borrowed = false;
+            crate::try_status!(sift_rs_f2a_scpool_borrow(
+                pc_pool,
+                sec,
+                off,
+                len,
+                &mut borrowed,
+                err,
+            ));
+            if borrowed {
+                SiftStatus::Ok
+            } else {
+                sift_rs_f2a_scpool_append_section(pc_pool, sec, off, len, err)
+            }
+        };
+        crate::try_status!(append_or_borrow(&oldr.part_cubes, 0, old_blob_len));
+        let pc_delta = (*pc_pool).len;
+        crate::try_status!(append_or_borrow(pat_sec, 0, pat_blob_len));
+        let dir_off = (*pc_pool).len;
+        let esz = size_of::<SiftScopePartContribEntryC>() as u64;
+        let (mut out_n, mut cur, mut pi) = (0u32, 0u32, 0u32);
+        let append_old_entries = |from: u32, count: u32, out_n: &mut u32| -> SiftStatus {
+            if count == 0 {
+                return SiftStatus::Ok;
+            }
+            let st = append_or_borrow(
+                &oldr.key_part_route,
+                old_dir_off + u64::from(from) * esz,
+                u64::from(count) * esz,
+            );
+            if st.is_ok() {
+                *out_n += count;
+            }
+            st
+        };
+        for ip in 0..snap.nplans {
+            let ord = (*snap.plans.add(ip as usize)).old_ord;
+            if old_nentries > 0 {
+                let (mut lo, mut hi) = (0u32, 0u32);
+                crate::try_status!(sec_key_bound(SecKeyBoundArgs {
+                    sec: &oldr.key_part_route,
+                    recs_off: old_dir_off,
+                    lo: cur,
+                    nrec: old_nentries,
+                    rec_size: esz as u32,
+                    key_ord: ord,
+                    upper: false,
+                    pos_out: &mut lo,
+                    err,
+                }));
+                crate::try_status!(sec_key_bound(SecKeyBoundArgs {
+                    sec: &oldr.key_part_route,
+                    recs_off: old_dir_off,
+                    lo,
+                    nrec: old_nentries,
+                    rec_size: esz as u32,
+                    key_ord: ord,
+                    upper: true,
+                    pos_out: &mut hi,
+                    err,
+                }));
+                crate::try_status!(append_old_entries(
+                    cur,
+                    lo.saturating_sub(cur),
+                    &mut out_n
+                ));
+                cur = hi;
+            }
+            while pi < pat_nentries {
+                let mut pe: SiftScopePartContribEntryC = match crate::f2::cube::read_pod(
+                    pat_sec,
+                    pat_dir_off + u64::from(pi) * esz,
+                    err,
+                ) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
+                if pe.key_ord < ord {
+                    pi += 1;
+                    continue;
+                }
+                if pe.key_ord > ord {
+                    break;
+                }
+                pe.cube_off += pc_delta;
+                crate::try_status!(sift_rs_f2a_scpool_append(
+                    pc_pool,
+                    ptr::from_ref(&pe).cast(),
+                    esz,
+                    err,
+                ));
+                out_n += 1;
+                pi += 1;
+            }
+        }
+        crate::try_status!(append_old_entries(
+            cur,
+            old_nentries.saturating_sub(cur),
+            &mut out_n
+        ));
+        if out_n > 0 {
+            let hdr = SiftScopePartContribHdrC {
+                magic: SIFT_PART_CONTRIB_MAGIC,
+                nentries: out_n,
+                dir_off,
+            };
+            crate::try_status!(sift_rs_f2a_scpool_append(
+                pc_pool,
+                ptr::from_ref(&hdr).cast(),
+                size_of::<SiftScopePartContribHdrC>() as u64,
+                err,
+            ));
+            crate::try_status!(sift_rs_f2a_scpool_seal(pc_pool, err));
+            *out_sec = sift_scpool_section(pc_pool);
+        }
+        SiftStatus::Ok
+    }
+}
 pub(super) struct EmitConcatPoolArgs<'a0, 'a1> {
     pub(super) out: *mut SiftScopeWriteC,
     pub(super) sec_start: u64,

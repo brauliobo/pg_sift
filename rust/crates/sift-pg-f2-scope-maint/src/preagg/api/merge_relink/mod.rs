@@ -9,10 +9,10 @@ use super::super::merge::{SiftDerivedRecMetaC, SiftPreaggMergeDictsC};
 use super::CPreaggMergePart;
 use super::abi::{
     CDerivedBase, CMergeLookupSources, CPart, CPreaggIndexSpec, CTransformPreaggCorrs,
-    apply_lookup_cert, derived_build_guard_ptr, record_payload_range, record_payload_slot,
-    record_range_contains,
+    apply_lookup_cert, derived_build_guard_ptr, preagg_batch_target, record_payload_range,
+    record_payload_slot, record_range_contains,
 };
-use super::build_idx::{SiftPreaggBuildRangeArgs, sift_preagg_build_range};
+use super::build_idx::{SiftPreaggBuildRangeArgs, sift_dicts_section, sift_preagg_build_range};
 use super::build_read::sift_preagg_index_dictionary;
 use super::cd_stamp::{
     SiftPreaggCdFoldedMatchesArgs, sift_preagg_cd_folded_matches, sift_preagg_dv_source_aligned,
@@ -21,7 +21,7 @@ use super::engine_v2::sift_preagg_part_open_section;
 use super::merge_exec::{
     MergeLookupPartBuildExecArgs, PreaggMergeInput, merge_lookup_part_build_exec, merge_remap_code,
 };
-use super::merge_parts::sift_preagg_merge_parts;
+use super::merge_parts::{sift_preagg_merge_parts, sift_preagg_union_part_dicts};
 use super::merge_runs::{
     CMergeGranRun, CMergeLookupPlan, RunBuildCbCtx, SiftMergeBuildGranRunsArgs,
     SiftMergeGranCleanArgs, sift_merge_build_gran_runs, sift_merge_emit_carried_run,
@@ -578,5 +578,6 @@ unsafe fn merge_lookup_parts(
         ok
     }
 }
+mod coalesce;
 mod run;
 pub(super) use run::*;

@@ -383,7 +383,7 @@ pub(crate) unsafe fn derived_part_needs_repack(
         return false;
     }
     unsafe {
-        let mut seen = [(0u64, 0u64, 0u64); 64];
+        let mut seen = [(0u64, 0u64, 0u64, 0u64); 64];
         let (mut nseen, mut nrecs) = (0usize, 0usize);
         let mut pos = sift_derived_lower(previous, part_gen);
         let mut rec = SiftDerivedRecord::default();
@@ -396,31 +396,38 @@ pub(crate) unsafe fn derived_part_needs_repack(
             }
             nrecs += 1;
             let mut found = false;
-            for entry in seen.iter_mut().take(nseen) {
-                if entry.0 == pid {
-                    entry.2 += rec_live;
-                    found = true;
-                    break;
+            if nseen > 0 && seen[nseen - 1].0 == pid {
+                seen[nseen - 1].2 += rec_live;
+                found = true;
+            } else {
+                for entry in seen.iter_mut().take(nseen) {
+                    if entry.0 == pid {
+                        entry.2 += rec_live;
+                        found = true;
+                        break;
+                    }
                 }
             }
             if !found {
                 if nseen == 64 {
                     return true;
                 }
-                seen[nseen] = (pid, rec_total, rec_live);
+                seen[nseen] = (pid, rec_total, rec_live, r.part.nbytes);
                 nseen += 1;
             }
         }
         if nrecs == 0 {
             return false;
         }
-        for &(pid, total, live) in seen.iter().take(nseen) {
+        let mut total_bytes = 0u64;
+        for &(pid, total, live, nbytes) in seen.iter().take(nseen) {
             let _ = pid;
+            total_bytes = total_bytes.saturating_add(nbytes);
             if total > live && (total - live) * 100 >= total * SIFT_PREAGG_DEAD_PCT {
                 return true;
             }
         }
-        false
+        sift_f2_preagg::merge_plan::is_small_payload_fragmented(nseen, total_bytes)
     }
 }
 pub(crate) struct SiftDerivedDirtyPlanBuildArgs {

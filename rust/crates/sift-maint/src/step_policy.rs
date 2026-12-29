@@ -471,3 +471,114 @@ pub const fn maint_pool_name(pid: i32, live_pool: u8, tier: u32) -> &'static str
     };
     if is_fast { "fast" } else { "heavy" }
 }
+
+/// Minimum byte floor for amortizing derived checkpoint overhead (256 KiB).
+pub const DERIVED_STEP_MIN_BYTES: u64 = 256 * 1024;
+/// Maximum byte floor for amortizing derived checkpoint overhead (8 MiB).
+pub const DERIVED_STEP_MAX_BYTES: u64 = 8 * 1024 * 1024;
+/// Maximum part-count floor for amortizing derived checkpoint overhead.
+pub const DERIVED_STEP_MAX_PARTS: u64 = 64;
+/// Maximum byte floor for runtime cooperative yield amortization (4 MiB).
+pub const DERIVED_RUNTIME_MAX_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Returns whether a derived-refresh worker should cap-yield to due P0 work.
+///
+/// When non-derived worker capacity is already running P0 work (`p0_claimed > 0`)
+/// and derived workers are within their configured allowance, yielding the
+/// derived worker does not relieve P0 starvation and only causes checkpoint
+/// thrashing on large derived ledgers.
+pub const fn derived_should_cap_yield_for_p0(
+    max_workers: u32,
+    max_derived_workers: u32,
+    p0_claimed: u32,
+    derived_claimed: u32,
+) -> bool {
+    if max_workers >= 2
+        && max_derived_workers > 0
+        && p0_claimed > 0
+        && derived_claimed <= max_derived_workers
+    {
+        return false;
+    }
+    true
+}
+
+/// Computes `(min_parts, min_bytes)` that a derived refresh step should process
+/// before honoring a soft cooperative yield, amortizing fixed ledger load/publish cost.
+pub const fn derived_step_work_floor(prev_records: u64, scan_cap: u64) -> (u64, u64) {
+    let scaled_parts = prev_records / 512;
+    let min_parts = if scaled_parts < 1 {
+        1
+    } else if scaled_parts > DERIVED_STEP_MAX_PARTS {
+        DERIVED_STEP_MAX_PARTS
+    } else {
+        scaled_parts
+    };
+
+    let ledger_quarter = prev_records.saturating_mul(384) / 4;
+    let raw_bytes = if ledger_quarter < DERIVED_STEP_MIN_BYTES {
+        DERIVED_STEP_MIN_BYTES
+    } else if ledger_quarter > DERIVED_STEP_MAX_BYTES {
+        DERIVED_STEP_MAX_BYTES
+    } else {
+        ledger_quarter
+    };
+    let min_bytes = if scan_cap > 0 {
+        let half_cap = scan_cap / 2;
+        if half_cap < raw_bytes {
+            half_cap
+        } else {
+            raw_bytes
+        }
+    } else {
+        raw_bytes
+    };
+    (min_parts, min_bytes)
+}
+
+/// Returns whether a derived refresh step has processed enough work to amortize
+/// fixed checkpoint overhead before honoring a soft cooperative yield.
+pub const fn derived_step_amortized(
+    prev_records: u64,
+    parts_done: u64,
+    scanned_bytes: u64,
+    written_bytes: u64,
+    scan_cap: u64,
+) -> bool {
+    let (min_parts, min_bytes) = derived_step_work_floor(prev_records, scan_cap);
+    parts_done >= min_parts || scanned_bytes >= min_bytes || written_bytes >= min_bytes
+}
+
+/// Returns whether a derived refresh step has accumulated enough WAL/written bytes
+/// in the runtime step accounting to honor a soft cooperative yield.
+pub const fn derived_runtime_yield_amortized(step_bytes: u64, budget: u64) -> bool {
+    if budget == 0 {
+        return true;
+    }
+    let eighth = budget / 8;
+    let clamped = if eighth < DERIVED_STEP_MIN_BYTES {
+        DERIVED_STEP_MIN_BYTES
+    } else if eighth > DERIVED_RUNTIME_MAX_BYTES {
+        DERIVED_RUNTIME_MAX_BYTES
+    } else {
+        eighth
+    };
+    let floor = if clamped < budget { clamped } else { budget };
+    step_bytes >= floor
+}
+
+/// Returns whether reading a derived ledger of `nrecords` records (each `record_bytes`
+/// wide) should spill into a temp spool instead of loading directly into RAM.
+pub const fn derived_ledger_should_spool(
+    nrecords: u64,
+    record_bytes: u64,
+    budget_bytes: u64,
+) -> bool {
+    if nrecords == 0 || record_bytes == 0 {
+        return false;
+    }
+    match nrecords.checked_mul(record_bytes) {
+        Some(total) => total > budget_bytes,
+        None => true,
+    }
+}

@@ -2,18 +2,21 @@ use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR, SEC_SCOPE_MONTHMAP,
     SEC_SCOPE_TOPK, SIFT_ENT_MONTH_MAGIC, SIFT_L1_HAS_BLOOM, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL,
-    SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF, SIFT_SCOPE_L1_CAP,
-    SIFT_SCOPE_SECTIONS_CAP, SIFT_SCOPE_UNASSIGNED_KEY, SIFT_SEC_FOOTER_OFF64, SIFT_SMETA_DSETS,
-    SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64, SIFT_SMETA_NULL_FILTERED,
-    SIFT_SMETA_OFF64, SIFT_SMETA_TOPK_DELTA, SIFT_SMETA_TOPK_WIDE, SIFT_SMETA_VAR_TOPK, SiftEmitC,
-    SiftOptWritersC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC, SiftScopeDayBlockEntryC,
-    SiftScopeDirtyC, SiftScopeEntityMonthEntryC, SiftScopeEntityMonthHeaderC, SiftScopeGranCubeC,
-    SiftScopeGranHeadC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC,
-    SiftScopePoolC, SiftScopeRowsFullC, SiftScopeSecEntryC, SiftScopeSectionC, SiftScopeWriteC,
-    SiftScopeYearCellC, sift_f2a_allocset_create, sift_f2a_bytes_read, sift_f2a_gran_source_caps,
-    sift_f2a_gran_source_cube_direct, sift_f2a_gran_source_head, sift_f2a_gran_source_rows_direct,
-    sift_f2a_mcxt_delete, sift_f2a_mcxt_reset, sift_f2a_mcxt_switch, sift_f2a_rjob_add_stats,
-    sift_f2a_rjob_get, sift_f2a_rjob_set_changed, sift_f2a_rjob_spec_info, sift_f2a_scope_node_at,
+    SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF, SIFT_PART_CONTRIB_MAGIC,
+    SIFT_SCOPE_L1_CAP, SIFT_SCOPE_SECTIONS_CAP, SIFT_SCOPE_UNASSIGNED_KEY, SIFT_SEC_FOOTER_OFF64,
+    SIFT_SMETA_DSETS, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64,
+    SIFT_SMETA_NULL_FILTERED, SIFT_SMETA_OFF64, SIFT_SMETA_TOPK_DELTA, SIFT_SMETA_TOPK_WIDE,
+    SIFT_SMETA_VAR_TOPK, ScopeKeyPartRouteHdrC, SiftEmitC, SiftOptWritersC,
+    SiftPartContribWriterC, SiftPcontribCursorC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC,
+    SiftScopeDayBlockEntryC, SiftScopeDirtyC, SiftScopeEntityMonthEntryC,
+    SiftScopeEntityMonthHeaderC, SiftScopeGranCubeC, SiftScopeGranHeadC, SiftScopeGranRefC,
+    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopePartContribEntryC,
+    SiftScopePartContribHdrC, SiftScopePoolC, SiftScopeRowsFullC, SiftScopeSecEntryC,
+    SiftScopeSectionC, SiftScopeWriteC, SiftScopeYearCellC, sift_f2a_allocset_create,
+    sift_f2a_bytes_read, sift_f2a_gran_source_caps, sift_f2a_gran_source_cube_direct,
+    sift_f2a_gran_source_head, sift_f2a_gran_source_rows_direct, sift_f2a_mcxt_delete,
+    sift_f2a_mcxt_reset, sift_f2a_mcxt_switch, sift_f2a_rjob_add_stats, sift_f2a_rjob_get,
+    sift_f2a_rjob_set_changed, sift_f2a_rjob_spec_info, sift_f2a_scope_node_at,
     sift_f2a_scope_write_pad,
 };
 use crate::f2::cube::emit::{
@@ -34,17 +37,27 @@ use crate::f2::cube::ent_month_read::{
 };
 use crate::f2::cube::join::sift_rs_f2a_join_rec_copy_stream;
 use crate::f2::cube::kept::sift_rs_f2a_refresh_kept_load;
+use crate::f2::cube::native_v3::sift_rs_f2a_v3_route_read_hdr;
 use crate::f2::cube::object::{
     sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_l2_find_ord, sift_rs_f2a_scope_meta_close,
     sift_rs_f2a_scope_meta_open_range, sift_rs_f2a_scope_node_hits_any,
-    sift_rs_f2a_scope_node_refs,
+    sift_rs_f2a_scope_node_refs, sift_rs_f2a_scope_root_ordinal,
 };
 use crate::f2::cube::opt_stream::{
     sift_opt_writers_init, sift_rs_f2a_opt_writers_close, sift_rs_f2a_opt_writers_seed,
 };
 use crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_pck2_collect_node_ents;
-use crate::f2::cube::part_contrib::{sift_scope_part_id_in, sift_u64_in_sorted};
-use crate::f2::cube::pool::{sift_rs_f2a_scpool_init, sift_scpool_close, sift_scpool_section};
+use crate::f2::cube::part_contrib::{
+    SiftRsF2aPcwCopyKeyFilteredArgs, sift_rs_f2a_pcontrib_cursor_init, sift_rs_f2a_pcw_add_bytes,
+    sift_rs_f2a_pcw_close, sift_rs_f2a_pcw_copy_key_filtered, sift_rs_f2a_pcw_finish,
+    sift_rs_f2a_pcw_init_budget, sift_rs_f2a_pcw_set_borrow_source, sift_scope_part_id_in,
+    sift_u64_in_sorted,
+};
+use crate::f2::cube::part_contrib_codec::sift_rs_f2a_pcontrib_read_hdr;
+use crate::f2::cube::pool::{
+    sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_borrow,
+    sift_rs_f2a_scpool_init, sift_rs_f2a_scpool_seal, sift_scpool_close, sift_scpool_section,
+};
 use crate::f2::cube::ring_io::{
     sift_rs_f2a_scope_topk_append_blocks, sift_rs_f2a_scope_topk_can_append,
 };

@@ -82,6 +82,12 @@ pub(super) fn refresh_run_stream_assembly(
         crate::try_status!(unsafe {
             sift_rs_f2a_pcw_init_budget(&raw mut pcw, cur_cx, pool_inline, ptr::null_mut(), err)
         });
+        unsafe {
+            crate::f2::cube::part_contrib::sift_rs_f2a_pcw_set_borrow_source(
+                &raw mut pcw,
+                sinfo.output,
+            );
+        }
         crate::try_status!(unsafe {
             sift_rs_f2a_pcontrib_cursor_init(&raw mut old_pcur, old, err)
         });

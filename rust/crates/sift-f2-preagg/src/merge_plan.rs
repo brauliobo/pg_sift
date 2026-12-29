@@ -499,3 +499,118 @@ pub fn filter_selected_rows(selected: Option<&[bool]>, diff_rows: &[u16]) -> Vec
             .collect(),
     }
 }
+
+/// Minimum distinct physical payloads in a single base part before small-payload
+/// fragmentation repack triggers.
+pub const SMALL_PAYLOAD_REPACK_MIN_COUNT: usize = 8;
+
+/// Average physical payload byte threshold below which a base part with at least
+/// `SMALL_PAYLOAD_REPACK_MIN_COUNT` payloads is considered fragmented (page overhead
+/// exceeds or rivals data).
+pub const SMALL_PAYLOAD_REPACK_AVG_BYTES: u64 = 32 * 1024;
+
+/// Maximum estimated byte size of a single carried run eligible for coalescing
+/// during `relink_granules`. Runs at or above this size stay zero-copy carries.
+pub const COALESCE_RUN_MAX_BYTES: u64 = 32 * 1024;
+
+/// Minimum number of adjacent small carried runs required to form a coalesced write.
+pub const COALESCE_MIN_GROUP_RUNS: usize = 2;
+
+/// Cap on the number of source runs merged into a single coalesced derived part so
+/// descriptor/memory usage stays bounded.
+pub const COALESCE_MAX_GROUP_RUNS: usize = 256;
+
+/// Summary of one planned granule run for carried-run coalescing in `relink_granules`.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct CarriedRunCandidate {
+    pub eligible: bool,
+    pub base_dict_ref: bool,
+    pub span: u32,
+    pub est_bytes: u64,
+}
+
+/// Contiguous slice `runs[start..end]` of small carried runs to coalesce into one
+/// combined multi-granule derived part.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct CoalesceGroup {
+    pub start: usize,
+    pub end: usize,
+    pub total_span: u32,
+    pub est_bytes: u64,
+    pub base_dict_ref: bool,
+}
+
+/// Estimates the proportional payload bytes of a run covering `span` granules of a
+/// physical derived part with `part_ngranules` granules and `part_nbytes` bytes.
+#[inline]
+pub const fn carried_run_est_bytes(part_nbytes: u64, part_ngranules: u32, span: u32) -> u64 {
+    if part_ngranules == 0 || span >= part_ngranules {
+        return part_nbytes;
+    }
+    part_nbytes.saturating_mul(span as u64) / (part_ngranules as u64)
+}
+
+/// Returns true iff a base part's distinct physical derived payloads exhibit
+/// small-payload fragmentation (many tiny physical parts wasting page metadata).
+#[inline]
+pub const fn is_small_payload_fragmented(payload_count: usize, total_bytes: u64) -> bool {
+    payload_count >= SMALL_PAYLOAD_REPACK_MIN_COUNT
+        && total_bytes < (payload_count as u64).saturating_mul(SMALL_PAYLOAD_REPACK_AVG_BYTES)
+}
+
+/// Plans contiguous groups of small carried runs to coalesce during `relink_granules`
+/// while leaving already-large multi-granule runs as zero-copy carries.
+pub fn plan_carried_run_coalesce(
+    runs: &[CarriedRunCandidate],
+    target_bytes: u64,
+    min_group_runs: usize,
+    max_run_bytes: u64,
+) -> Vec<CoalesceGroup> {
+    let min_runs = min_group_runs.max(2);
+    let max_span = u32::from(u16::MAX);
+    let mut groups = Vec::new();
+    let mut i = 0usize;
+    while i < runs.len() {
+        let r0 = runs[i];
+        if !r0.eligible || r0.span == 0 || r0.span > max_span || r0.est_bytes >= max_run_bytes {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let base_dict_ref = r0.base_dict_ref;
+        let mut total_span = r0.span;
+        let mut est_bytes = r0.est_bytes;
+        let mut end = i + 1;
+        while end < runs.len() && (end - start) < COALESCE_MAX_GROUP_RUNS {
+            let nxt = runs[end];
+            if !nxt.eligible
+                || nxt.span == 0
+                || nxt.est_bytes >= max_run_bytes
+                || nxt.base_dict_ref != base_dict_ref
+            {
+                break;
+            }
+            let next_span = total_span.saturating_add(nxt.span);
+            let next_bytes = est_bytes.saturating_add(nxt.est_bytes);
+            if next_span > max_span || (target_bytes > 0 && next_bytes > target_bytes) {
+                break;
+            }
+            total_span = next_span;
+            est_bytes = next_bytes;
+            end += 1;
+        }
+        if end - start >= min_runs {
+            groups.push(CoalesceGroup {
+                start,
+                end,
+                total_span,
+                est_bytes,
+                base_dict_ref,
+            });
+            i = end;
+        } else {
+            i = start + 1;
+        }
+    }
+    groups
+}

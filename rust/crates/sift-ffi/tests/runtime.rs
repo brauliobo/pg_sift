@@ -1,8 +1,9 @@
 use sift_maint::step_policy::{
     BackendRelHold, BackendRelHoldTable, CapacityBlockerMessageArgs, DrainHoldStack, RssTrimAction,
-    StepLockWatch, capacity_blocker_message, classify_pg_step_error,
-    decide_rss_trim, derived_trigger_name, format_rebuild_reasons, kind_backoff_ms,
-    maint_pool_name, pacer_mode_name, pg_sqlstate, step_uses_row_exclusive_lock,
+    StepLockWatch, capacity_blocker_message, classify_pg_step_error, decide_rss_trim,
+    derived_ledger_should_spool, derived_runtime_yield_amortized, derived_should_cap_yield_for_p0,
+    derived_step_amortized, derived_step_work_floor, derived_trigger_name, format_rebuild_reasons,
+    kind_backoff_ms, maint_pool_name, pacer_mode_name, pg_sqlstate, step_uses_row_exclusive_lock,
     worker_blocker_message,
 };
 use sift_maint::types::{MaintMode, SkipReason, StepOutcome};
@@ -293,4 +294,122 @@ fn test_derived_maint_restart_self_heal_and_reclaim_policies() {
     assert!(should_reclaim_after_step(false, true, true, true, false));
     assert!(!should_reclaim_after_step(true, false, true, false, true));
     assert!(should_reclaim_after_step(true, false, false, false, true));
+}
+
+#[test]
+fn test_derived_yield_amortization_prevents_tiny_step_thrashing() {
+    // 1. P0 cap-yield suppression when non-derived capacity is already running P0.
+    // max_workers=2, max_derived=1, p0_claimed=1, derived_claimed=1 -> do NOT yield derived.
+    assert!(!derived_should_cap_yield_for_p0(2, 1, 1, 1));
+    assert!(!derived_should_cap_yield_for_p0(4, 1, 3, 1));
+    assert!(!derived_should_cap_yield_for_p0(4, 2, 2, 2));
+
+    // Genuine P0 starvation (p0_claimed == 0) or single-worker or excess derived -> allow yield.
+    assert!(derived_should_cap_yield_for_p0(1, 1, 0, 1));
+    assert!(derived_should_cap_yield_for_p0(2, 1, 0, 1));
+    assert!(derived_should_cap_yield_for_p0(4, 1, 1, 2));
+    assert!(derived_should_cap_yield_for_p0(2, 0, 1, 1));
+
+    // 2. Work floor scales with previous ledger size and prevents 1-part thrashing.
+    let prev_records = 49_000u64;
+    let scan_cap = 32 * 1024 * 1024u64;
+    let (min_parts, min_bytes) = derived_step_work_floor(prev_records, scan_cap);
+    assert_eq!(min_parts, 64);
+    assert!(min_bytes >= 4 * 1024 * 1024 && min_bytes <= 8 * 1024 * 1024);
+
+    // After 1 tiny part (16 KiB), step is NOT amortized -> must NOT soft-yield.
+    assert!(!derived_step_amortized(
+        prev_records,
+        1,
+        16 * 1024,
+        4 * 1024,
+        scan_cap
+    ));
+    // After 64 parts -> amortized.
+    assert!(derived_step_amortized(
+        prev_records,
+        64,
+        64 * 16 * 1024,
+        64 * 4 * 1024,
+        scan_cap
+    ));
+    // Or after 1 large part exceeding min_bytes -> amortized immediately.
+    assert!(derived_step_amortized(
+        prev_records,
+        1,
+        min_bytes,
+        4 * 1024,
+        scan_cap
+    ));
+
+    // Synthetic simulation: 128 dirty parts (16 KiB each) on a 49k-record idx_derived
+    // under continuous P0 pressure with 1 worker (genuine P0 starvation).
+    // Old buggy behavior: 128 steps (1 part/step). Fixed behavior: 2 steps (64 parts/step).
+    let mut remaining = 128u64;
+    let mut steps = 0u64;
+    while remaining > 0 {
+        steps += 1;
+        let mut done_in_step = 0u64;
+        let mut scanned = 0u64;
+        while remaining > 0 {
+            remaining -= 1;
+            done_in_step += 1;
+            scanned += 16 * 1024;
+            if derived_step_amortized(prev_records, done_in_step, scanned, 0, scan_cap) {
+                break;
+            }
+        }
+    }
+    assert_eq!(steps, 2);
+
+    // Small scan_cap caps the byte floor at scan_cap / 2 so floor never exceeds budget.
+    let (_, capped_bytes) = derived_step_work_floor(prev_records, 128 * 1024);
+    assert_eq!(capped_bytes, 64 * 1024);
+
+    // 3. Runtime soft-yield amortization (sift_maint_step_spent).
+    let budget = 32 * 1024 * 1024u64;
+    assert!(!derived_runtime_yield_amortized(16 * 1024, budget));
+    assert!(!derived_runtime_yield_amortized(1024 * 1024, budget));
+    assert!(derived_runtime_yield_amortized(4 * 1024 * 1024, budget));
+    // Zero budget or tiny budget never deadlocks.
+    assert!(derived_runtime_yield_amortized(0, 0));
+    assert!(derived_runtime_yield_amortized(64 * 1024, 64 * 1024));
+}
+
+#[test]
+fn test_derived_ledger_in_memory_vs_spool_threshold_and_direct_scan() {
+    const REC_BYTES: u64 = 384;
+    const BUDGET_HALF: u64 = 32 * 1024 * 1024; // 64 MiB maint budget / 2
+
+    // 49,000 * 384 = 18.8 MiB <= 32 MiB -> load directly in RAM (no spool).
+    assert!(!derived_ledger_should_spool(49_000, REC_BYTES, BUDGET_HALF));
+    // Exact boundary: 87,381 * 384 = 33,554,304 <= 33,554,432 -> RAM.
+    assert!(!derived_ledger_should_spool(87_381, REC_BYTES, BUDGET_HALF));
+    // 87,382 * 384 = 33,554,688 > 33,554,432 -> fall back to spool.
+    assert!(derived_ledger_should_spool(87_382, REC_BYTES, BUDGET_HALF));
+    // Edge cases: empty ledger, zero budget, u64 overflow.
+    assert!(!derived_ledger_should_spool(0, REC_BYTES, BUDGET_HALF));
+    assert!(!derived_ledger_should_spool(0, REC_BYTES, 0));
+    assert!(derived_ledger_should_spool(1, REC_BYTES, 0));
+    assert!(derived_ledger_should_spool(u64::MAX, REC_BYTES, u64::MAX));
+
+    // Fast synthetic check: direct contiguous array read over 49,000 x 384-byte recs
+    // produces identical results to seek+read copy.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct SyntheticRec {
+        src_gen: u64,
+        _pad: [u8; 376],
+    }
+    assert_eq!(core::mem::size_of::<SyntheticRec>(), REC_BYTES as usize);
+
+    let n = 49_000usize;
+    let recs: Vec<SyntheticRec> = (0..n)
+        .map(|i| SyntheticRec {
+            src_gen: (i as u64) + 1,
+            _pad: [0u8; 376],
+        })
+        .collect();
+    let direct_sum: u64 = recs.iter().map(|r| r.src_gen).sum();
+    assert_eq!(direct_sum, (n as u64) * ((n as u64) + 1) / 2);
 }

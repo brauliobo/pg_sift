@@ -140,6 +140,8 @@ pub(super) use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextRes
 pub(super) use sift_pg_core::sys::runtime::spool::{
     sift_spool_budget, sift_spool_close, sift_spool_rewind,
 };
+use sift_maint::step_policy::derived_step_amortized;
+
 unsafe fn source_record(
     ledger: *const SiftDerivedLedger,
     pgen: u64,
@@ -403,6 +405,11 @@ pub(super) unsafe fn build_parts_cb(
             let mut pending = core::ptr::null_mut();
             let mut yielded = false;
             let mut dirty_done = 0u64;
+            let prev_records = if previous.is_null() {
+                0u64
+            } else {
+                (*previous).n.max(0) as u64
+            };
             for i in 0..n {
                 let pp = dplan.parts.add(i as usize);
                 let s = &raw const (*pp).source;
@@ -421,7 +428,17 @@ pub(super) unsafe fn build_parts_cb(
                     defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
                     break;
                 }
-                if !yielded && sift_maint_step_cap_yield() {
+                if !yielded
+                    && (!run.did_work
+                        || derived_step_amortized(
+                            prev_records,
+                            dirty_done,
+                            (*build).scanned_bytes,
+                            (*build).written_bytes,
+                            cap,
+                        ))
+                    && sift_maint_step_cap_yield()
+                {
                     if !run.did_work {
                         busy = true;
                         break;
@@ -547,7 +564,14 @@ pub(super) unsafe fn build_parts_cb(
                         defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
                         break;
                     }
-                    if sift_maint_step_cap_yield() {
+                    if derived_step_amortized(
+                        prev_records,
+                        dirty_done,
+                        (*build).scanned_bytes,
+                        (*build).written_bytes,
+                        cap,
+                    ) && sift_maint_step_cap_yield()
+                    {
                         yielded = true;
                     }
                 }

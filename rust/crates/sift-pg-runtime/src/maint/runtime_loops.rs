@@ -191,11 +191,23 @@ pub extern "C" fn sift_maint_step_spent(budget: u64) -> bool {
     if !sift_rs_maint_acct_active() {
         return false;
     }
-    if sift_rs_maint_acct_budget_spent(budget, wal_bytes_now()) {
+    let cur_wal = wal_bytes_now();
+    if sift_rs_maint_acct_budget_spent(budget, cur_wal) {
         return true;
     }
-    sift_maint_step_lock_waiter()
-        || sift_maint_step_cap_yield()
+    if sift_maint_step_lock_waiter() {
+        return true;
+    }
+    let is_deriv = RT.with(|r| r.borrow().step_claim.kind == SIFT_MK_DERIVED_REFRESH);
+    if is_deriv
+        && !sift_maint::step_policy::derived_runtime_yield_amortized(
+            sift_rs_maint_acct_step_bytes(cur_wal),
+            budget,
+        )
+    {
+        return false;
+    }
+    sift_maint_step_cap_yield()
         || (sift_rs_maint_acct_progressed() && sift_worker_should_yield(my_db_id()))
 }
 pub extern "C" fn sift_maint_step_can_write_est(

@@ -1,3 +1,4 @@
+use super::patch_sec::build_patched_pcontrib_pool;
 use super::*;
 use sift_pg_base::zero::FromZeros;
 struct ConcatSecValsArgs<'a2> {
@@ -130,29 +131,34 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         };
         let out = sinfo.output;
         let (oldr, freshr, emr) = (&*old, &*fresh, &mut *em);
-        if out.is_null()
-            || (*out).borrow.is_null()
-            || (*out).borrow_source.is_null()
-            || sinfo.legacy_f2
-            || renumber
-            || snap.nretired_gens != 0
-            || snap.nchanged != 0
-            || track_pcontrib
-            || oldr.hdr.nkeys == 0
-            || snap.nplans == 0
-            || snap.nplans * 16 >= oldr.hdr.nkeys
-            || oldr.part_contrib.len != 0
-            || oldr.excl.len != 0
-            || freshr.excl.len != 0
-            || oldr.entity_month.len != 0
-            || freshr.entity_month.len != 0
-            || (oldr.hdr.flags & (SIFT_SMETA_L1_OFF64 | SIFT_SMETA_OFF64)) != 0
-        {
+        let eligible = !out.is_null()
+            && sift_f2_cube::pcontrib_order::try_patch_eligible(
+                sift_f2_cube::pcontrib_order::TryPatchEligibility {
+                    has_borrow: !(*out).borrow.is_null() && !(*out).borrow_source.is_null(),
+                    legacy_f2: sinfo.legacy_f2,
+                    renumber,
+                    nretired_gens: snap.nretired_gens,
+                    nchanged: snap.nchanged,
+                    track_pcontrib,
+                    has_delta_overlay: !oldr.delta_overlay.is_null(),
+                    old_nkeys: oldr.hdr.nkeys,
+                    nplans: snap.nplans,
+                    old_pcontrib_len: oldr.part_contrib.len,
+                    old_part_cubes_len: oldr.part_cubes.len,
+                    old_key_part_route_len: oldr.key_part_route.len,
+                    old_excl_len: oldr.excl.len,
+                    fresh_excl_len: freshr.excl.len,
+                    old_em_len: oldr.entity_month.len,
+                    fresh_em_len: freshr.entity_month.len,
+                    off64: (oldr.hdr.flags & (SIFT_SMETA_L1_OFF64 | SIFT_SMETA_OFF64)) != 0,
+                },
+            );
+        if !eligible {
             return SiftStatus::Ok;
         }
         for ip in 0..snap.nplans {
             let pl = &*snap.plans.add(ip as usize);
-            if pl.old.is_null() || pl.old_ord >= oldr.hdr.nkeys {
+            if pl.old.is_null() || pl.from_overlay || pl.old_ord >= oldr.hdr.nkeys {
                 return SiftStatus::Ok;
             }
             if ip > 0 {
@@ -209,6 +215,29 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         if use_opt {
             sift_emit_stream_set_opt(pst, &raw mut opt_wr);
         }
+        let mut pat_pcw = SiftPartContribWriterC::default();
+        let mut old_pcur: SiftPcontribCursorC = FromZeros::new_zeroed();
+        let mut fresh_pcur: SiftPcontribCursorC = FromZeros::new_zeroed();
+        if track_pcontrib {
+            crate::try_status!(sift_rs_f2a_pcw_init_budget(
+                &raw mut pat_pcw,
+                cur_cx,
+                pool_inline,
+                ptr::null_mut(),
+                err,
+            ));
+            sift_rs_f2a_pcw_set_borrow_source(&raw mut pat_pcw, out);
+            crate::try_status!(sift_rs_f2a_pcontrib_cursor_init(
+                &raw mut old_pcur,
+                old,
+                err
+            ));
+            crate::try_status!(sift_rs_f2a_pcontrib_cursor_init(
+                &raw mut fresh_pcur,
+                fresh,
+                err
+            ));
+        }
         let mut key_cx = ptr::null_mut();
         crate::try_status!(sift_f2a_allocset_create(
             cur_cx,
@@ -249,8 +278,24 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                         ptr::null_mut(),
                         err,
                     );
+                    if status.is_ok() && track_pcontrib {
+                        status = sift_rs_f2a_pcw_copy_key_filtered(
+                            SiftRsF2aPcwCopyKeyFilteredArgs {
+                                w: &raw mut pat_pcw,
+                                dst_ord: pl.old_ord,
+                                src: old,
+                                src_root: pl.old,
+                                src_ord: pl.old_ord,
+                                skip_parts: ptr::null(),
+                                nskip: 0,
+                                cur: &raw mut old_pcur,
+                                skip_single_part: true,
+                                err,
+                            },
+                        );
+                    }
                 } else {
-                    let mut _emitted = false;
+                    let mut emitted = false;
                     status = crate::f2::cube::assemble::join_key_plain(
                         crate::f2::cube::assemble::JoinKeyPlainArgs {
                             dst: pst,
@@ -261,10 +306,65 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                             fbuf: has_f.then_some(&fbuf),
                             wide,
                             allow_part_local: track_pcontrib,
-                            emitted: &mut _emitted,
+                            emitted: &mut emitted,
                             err,
                         },
                     );
+                    if status.is_ok() && emitted && track_pcontrib {
+                        status = sift_rs_f2a_pcw_copy_key_filtered(
+                            SiftRsF2aPcwCopyKeyFilteredArgs {
+                                w: &raw mut pat_pcw,
+                                dst_ord: pl.old_ord,
+                                src: old,
+                                src_root: pl.old,
+                                src_ord: pl.old_ord,
+                                skip_parts: pl.rebuilt_parts,
+                                nskip: pl.nrebuilt_parts,
+                                cur: &raw mut old_pcur,
+                                skip_single_part: !has_f && pl.npatched_pcontrib == 0,
+                                err,
+                            },
+                        );
+                        if status.is_ok() {
+                            for pc in sift_pg_base::guard::opt_slice(
+                                pl.patched_pcontrib,
+                                pl.npatched_pcontrib as usize,
+                            ) {
+                                status = sift_rs_f2a_pcw_add_bytes(
+                                    &raw mut pat_pcw,
+                                    pl.old_ord,
+                                    pc.part_id,
+                                    pc.bytes,
+                                    pc.len,
+                                    err,
+                                );
+                                if !status.is_ok() {
+                                    break;
+                                }
+                            }
+                        }
+                        if status.is_ok() && has_f {
+                            let mut ford = 0u32;
+                            status =
+                                sift_rs_f2a_scope_root_ordinal(&*fresh, &fbuf, &mut ford, err);
+                            if status.is_ok() {
+                                status = sift_rs_f2a_pcw_copy_key_filtered(
+                                    SiftRsF2aPcwCopyKeyFilteredArgs {
+                                        w: &raw mut pat_pcw,
+                                        dst_ord: pl.old_ord,
+                                        src: fresh,
+                                        src_root: &fbuf,
+                                        src_ord: ford,
+                                        skip_parts: ptr::null(),
+                                        nskip: 0,
+                                        cur: &raw mut fresh_pcur,
+                                        skip_single_part: false,
+                                        err,
+                                    },
+                                );
+                            }
+                        }
+                    }
                 }
             }
             sift_f2a_mcxt_switch(prev_cx);
@@ -277,7 +377,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         if use_opt {
             sift_emit_stream_set_opt(pst, ptr::null_mut());
         }
-        crate::try_status!(status);
+        if !status.is_ok() {
+            if track_pcontrib {
+                let mut eb_c = SiftErrBuf::default();
+                let _ = sift_rs_f2a_pcw_close(&raw mut pat_pcw, &mut eb_c);
+            }
+            return status;
+        }
         crate::try_status!(sift_rs_f2a_emit_stream_finish(pst, &mut pat_em, err));
         let pat_sec = sift_scpool_section(&raw const pat_pool);
         let mut patched: SiftScopeMetaC = FromZeros::new_zeroed();
@@ -381,6 +487,9 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         {
             let mut eb_c = SiftErrBuf::default();
             {
+                if track_pcontrib {
+                    let _ = sift_rs_f2a_pcw_close(&raw mut pat_pcw, &mut eb_c);
+                }
                 if use_opt {
                     let _ = sift_rs_f2a_opt_writers_close(&mut *&raw mut opt_wr, false, &mut eb_c);
                 }
@@ -640,6 +749,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             pool_inline,
             err
         ));
+        let mut pc_pool: SiftScopePoolC = FromZeros::new_zeroed();
+        let mut pc_pool_inited = false;
         let mut status = crate::f2::cube::assemble::merge_mpost_checked(
             old,
             fresh,
@@ -648,6 +759,33 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             &mut emr.member_postings,
             err,
         );
+        if status.is_ok() && track_pcontrib {
+            let mut pat_pcontrib = crate::f2::cube::empty_section();
+            status = sift_rs_f2a_pcw_finish(
+                &raw mut pat_pcw,
+                sinfo.shape,
+                sinfo.time_leaf >= 0,
+                (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
+                true,
+                &mut pat_pcontrib,
+                err,
+            );
+            if status.is_ok() {
+                status = sift_rs_f2a_scpool_init(&raw mut pc_pool, cur_cx, pool_inline, err);
+                if status.is_ok() {
+                    pc_pool_inited = true;
+                    pc_pool.borrow_source = (*out).borrow_source;
+                    status = build_patched_pcontrib_pool(
+                        old,
+                        &pat_pcontrib,
+                        &snap,
+                        &raw mut pc_pool,
+                        &mut emr.part_contrib,
+                        err,
+                    );
+                }
+            }
+        }
         if status.is_ok() {
             status = sift_rs_f2a_emit_tail_sections(SiftRsF2aEmitTailSectionsArgs {
                 out,
@@ -667,8 +805,15 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 err,
             });
         }
+        emr.part_contrib = zero_sec;
         let mut eb_c = SiftErrBuf::default();
         {
+            if pc_pool_inited {
+                sift_scpool_close(&raw mut pc_pool);
+            }
+            if track_pcontrib {
+                let _ = sift_rs_f2a_pcw_close(&raw mut pat_pcw, &mut eb_c);
+            }
             sift_scpool_close(&raw mut mp_pool);
             let _ = sift_rs_f2a_scope_meta_close(patched, &mut eb_c);
             sift_scpool_close(&raw mut pat_pool);

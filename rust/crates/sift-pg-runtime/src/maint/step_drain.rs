@@ -7,17 +7,18 @@ use super::pacer::{
     sift_pacer_note_lock_yield,
 };
 use super::runtime::{
-    sift_maint_note_tail_deferred, sift_maint_skip, sift_maint_step_active, sift_maint_table,
+    RT, sift_maint_note_tail_deferred, sift_maint_skip, sift_maint_step_active, sift_maint_table,
 };
 use super::sched::{
-    host_lock_shared, host_unlock, sift_maint_release_pid, sift_maint_step_interrupted,
+    host_lock_shared, host_max_derived_workers, host_unlock, sift_maint_release_pid,
+    sift_maint_step_interrupted,
 };
 use super::{
     B_BG_WORKER, ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR,
     SIFT_SKIP_CAP_REACHED, SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_PACER_OLTP,
     SIFT_SKIP_PAUSED, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM,
-    SIFT_STANDBY_DEFER_LAG, maintenance_reads, my_db_id, now_ts, pg_call, sift_am_oid_is_derived,
-    sift_damage_caught, wal_bytes_now,
+    SIFT_STANDBY_DEFER_LAG, fetch_shmem_ptrs, maintenance_reads, my_db_id, now_ts, pg_call,
+    sift_am_oid_is_derived, sift_damage_caught, wal_bytes_now,
 };
 pub(super) use crate::abi::consts::SIFT_GOAL_ANY;
 use crate::crt::worker::{sift_worker_in_queue, sift_worker_tier};
@@ -27,13 +28,15 @@ use crate::shm::maint::claim::sift_maint_complete;
 use crate::shm::maint::db::sift_maint_rel_held_locked;
 use crate::shm::maint::snapshot::{sift_maint_note_job_err, sift_maint_note_skip};
 use crate::shm::maint::types::{
-    CMaintClaim, CMaintHost, SIFT_MK_BM25_MERGE, SIFT_MK_DERIVED_REFRESH, SIFT_MK_QUARANTINE_MARK,
-    SIFT_MK_TAIL_SHRINK, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_GONE,
-    SIFT_MSTEP_MORE, SIFT_TIER_P2,
+    CMaintClaim, CMaintHost, CMaintSlot, SIFT_MK_BM25_MERGE, SIFT_MK_DERIVED_REFRESH,
+    SIFT_MK_QUARANTINE_MARK, SIFT_MK_TAIL_SHRINK, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED,
+    SIFT_MSTEP_DONE, SIFT_MSTEP_GONE, SIFT_MSTEP_MORE, SIFT_TIER_P0, SIFT_TIER_P2,
 };
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use core::sync::atomic::{AtomicU32, Ordering};
+use sift_maint::types::MAINT_SLOTS;
 use sift_pg_agg_plan_cold::plan::maint::entry::{
     sift_index_quarantined, sift_mops_f1_step, sift_mops_of, sift_quarantine_for_crash,
     sift_quarantine_mark,
@@ -120,14 +123,46 @@ pub fn sift_maint_step_cap_yield() -> bool {
     if m.is_null() {
         return false;
     }
+    let is_deriv = RT.with(|r| r.borrow().step_claim.kind == SIFT_MK_DERIVED_REFRESH);
     let waits = unsafe {
         host_lock_shared(m);
-        let w = sift_maint_step_interrupted(
+        let interrupted = sift_maint_step_interrupted(
             m,
             sift_worker_tier() as u32,
             sift_pg_agg_plan_cold::plan::maint::step::sift_rs_maint_acct_progressed(),
             now_ts(),
         );
+        let w = if interrupted && is_deriv {
+            let p = fetch_shmem_ptrs(m);
+            let maxw = (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed);
+            let nc = (*p[8].cast::<u32>() as usize).min(MAINT_SLOTS);
+            let claimed_ptr = p[27].cast::<u16>();
+            let slots_ptr = p[16].cast::<CMaintSlot>();
+            let mut p0_claimed = 0u32;
+            let mut derived_claimed = 0u32;
+            if !claimed_ptr.is_null() && !slots_ptr.is_null() {
+                for i in 0..nc {
+                    let idx = usize::from(*claimed_ptr.add(i));
+                    if idx < MAINT_SLOTS {
+                        let sl = &*slots_ptr.add(idx);
+                        if u32::from(sl.tier) == SIFT_TIER_P0 {
+                            p0_claimed += 1;
+                        }
+                        if u32::from(sl.kind) == SIFT_MK_DERIVED_REFRESH {
+                            derived_claimed += 1;
+                        }
+                    }
+                }
+            }
+            sift_maint::step_policy::derived_should_cap_yield_for_p0(
+                maxw,
+                host_max_derived_workers().max(0) as u32,
+                p0_claimed,
+                derived_claimed,
+            )
+        } else {
+            interrupted
+        };
         host_unlock(m);
         w
     };

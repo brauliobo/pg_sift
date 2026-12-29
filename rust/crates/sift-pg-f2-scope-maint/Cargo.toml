@@ -36,6 +36,7 @@ host-pg = [
     "dep:sift-f2-manifest",
     "dep:sift-f2-preagg",
     "dep:sift-f2-derived",
+    "dep:sift-maint",
     "dep:sift-f2-scope-store",
     "dep:sift-granule",
     "dep:sift-f2-part",
@@ -88,6 +89,7 @@ sift-f2-cube = { workspace = true, optional = true }
 sift-f2-manifest = { workspace = true, optional = true }
 sift-f2-preagg = { workspace = true, optional = true }
 sift-f2-derived = { workspace = true, optional = true }
+sift-maint = { workspace = true, optional = true }
 sift-f2-scope-store = { workspace = true, optional = true }
 sift-granule = { workspace = true, optional = true }
 sift-f2-part = { workspace = true, optional = true }

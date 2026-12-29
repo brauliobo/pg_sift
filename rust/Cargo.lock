@@ -653,6 +653,7 @@ dependencies = [
  "sift-f2-wire",
  "sift-granule",
  "sift-host",
+ "sift-maint",
  "sift-pg-agg-abi",
  "sift-pg-agg-exec",
  "sift-pg-agg-plan",
