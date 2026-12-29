@@ -1,4 +1,4 @@
-use crate::common::{err_failed, err_status};
+use crate::common::err_failed;
 use crate::consts::SIFT_PF_WINDOW_GRANULES;
 use crate::leaf::pg::{
     sift_f2as_pg_prefetch_cols, sift_f2as_pg_proj_sort_offered,
@@ -11,7 +11,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_INLINE_STREAM;
 use sift_abi::handles::{SiftAggInput, SiftParPlan};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_agg::scan::PrefetchSpans;
 pub use sift_pg_agg_exec::shared::f2::prefetch::CSiftGpuOps;
 use sift_pg_col::f2::gpu_plan_ops::{
@@ -281,9 +281,9 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(
     p: *mut c_void,
     cur_g: u32,
     err: *mut SiftErrBuf,
-) -> SiftStatus {
+) {
     let store_part = p.cast::<CSiftStorePart>();
-    (|| unsafe {
+    unsafe {
         if p.is_null() {
             return;
         }
@@ -349,17 +349,16 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(
         (*r).pf_span = pf_span;
         (*r).pf_g = pf_g;
         emit_prefetch_spans(p, &spans.spans[..spans.len], &mut *err);
-    })();
-    err_status(err)
+    }
 }
 pub(crate) unsafe fn sift_r3_rs_store_prefetch_morsel(
     p: *mut c_void,
     g_lo: u32,
     g_hi: u32,
     err: *mut SiftErrBuf,
-) -> SiftStatus {
+) {
     let store_part = p.cast::<CSiftStorePart>();
-    (|| unsafe {
+    unsafe {
         if p.is_null() || g_lo >= g_hi {
             return;
         }
@@ -390,33 +389,27 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_morsel(
             taken += 1;
         }
         emit_prefetch_spans(p, &spans.spans[..spans.len], &mut *err);
-    })();
-    err_status(err)
+    }
 }
 pub(crate) unsafe fn sift_r3_rs_store_prefetch_advance(
     p: *mut c_void,
     cur_g: u32,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     let store_part = p.cast::<CSiftStorePart>();
     unsafe {
         if !p.is_null() && !(*store_part).remote_pf.is_null() && !(*store_part).pin.is_null() {
             sift_f2as_pg_store_pf_remote_op(p, cur_g, false, err);
         }
     }
-    err_status(err)
 }
-pub(crate) unsafe fn sift_r3_rs_store_prefetch_close(
-    p: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_rs_store_prefetch_close(p: *mut c_void, err: &mut SiftErrBuf) {
     let store_part = p.cast::<CSiftStorePart>();
     unsafe {
         if !p.is_null() && !(*store_part).remote_pf.is_null() {
             sift_f2as_pg_store_pf_remote_op(p, 0, true, err);
         }
     }
-    err_status(err)
 }
 pub unsafe fn sift_agg_proj_sort_offered(rel: *const sift_abi::HostRel) -> bool {
     if rel.is_null() {

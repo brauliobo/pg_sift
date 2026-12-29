@@ -189,9 +189,7 @@ unsafe fn group_close(se: &mut CSiftStreamExec) -> Result<(), sift_host::SiftErr
     if se.emitted >= se.offset_count
         && let Some(emit_fn) = se.emit_group
     {
-        crate::guard::call_host(|__eb| unsafe {
-            sift_r3_stream_call_emit_group(emit_fn, se.arg.cast(), &se.cur_group, __eb)
-        })?;
+        unsafe { sift_r3_stream_call_emit_group(emit_fn, se.arg.cast(), &se.cur_group)? };
     }
     finish_one(se);
     Ok(())
@@ -290,67 +288,53 @@ unsafe fn feed(
     b: &CSiftStreamBatch,
     br: usize,
     r: &CSiftStreamRow,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if se.rows_mode {
             if se.emitted >= se.offset_count
                 && let Some(emit_fn) = se.emit_row
             {
-                crate::try_status!(sift_r3_stream_call_emit_row(
-                    emit_fn,
-                    se.arg.cast(),
-                    r,
-                    &mut *err
-                ));
+                sift_r3_stream_call_emit_row(emit_fn, se.arg.cast(), r)?;
             }
             finish_one(se);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if se.has_cur_group && !group_is(se, r) {
-            crate::try_status!(crate::common::status(group_close(se), &mut *err));
+            group_close(se)?;
         }
         if se.done {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if !se.has_cur_group {
             group_open(se, r);
         }
         se.cur_group.rows += 1;
         fold_slots(&mut se.cur_group, b, br);
-        SiftStatus::Ok
+        Ok(())
     }
 }
 unsafe fn cursor_head(
     se_nkeys: usize,
     c: &mut CSiftPartCursor,
     head: &mut CSiftStreamRow,
-    found_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     while c.live {
         while c.pos < c.batch.n && !row_active(&c.batch, usize::from(c.pos)) {
             c.pos += 1;
         }
         if c.pos < c.batch.n {
             batch_row(&c.batch, se_nkeys, usize::from(c.pos), head);
-            *found_out = true;
-            return SiftStatus::Ok;
+            return Ok(true);
         }
         c.pos = 0;
         c.batch.n = 0;
-        if let Some(next_fn) = c.next {
-            let mut got = false;
-            crate::try_status!(unsafe {
-                sift_r3_stream_call_next(next_fn, c.src.cast(), &mut c.batch, &mut got, err)
-            });
-            c.live = got;
+        c.live = if let Some(next_fn) = c.next {
+            unsafe { sift_r3_stream_call_next(next_fn, c.src.cast(), &mut c.batch)? }
         } else {
-            c.live = false;
-        }
+            false
+        };
     }
-    *found_out = false;
-    SiftStatus::Ok
+    Ok(false)
 }
 unsafe fn cursor_consume(
     se: &mut CSiftStreamExec,
@@ -381,7 +365,7 @@ unsafe fn cursor_consume(
                     return Ok(());
                 }
             }
-            crate::guard::call_host(|__eb| feed(se, &batch, usize::from(pos), row, __eb))?;
+            feed(se, &batch, usize::from(pos), row)?;
             (*se.cursors.add(c_idx)).pos += 1;
         }
     }
@@ -504,15 +488,10 @@ pub unsafe extern "C" fn sift_stream_free(se: *mut CSiftStreamExec) {
         s.n_parts = 0;
     }
 }
-pub unsafe fn sift_rs_stream_step(
-    s: &mut CSiftStreamExec,
-    more_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_stream_step(s: &mut CSiftStreamExec) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if s.done {
-            *more_out = false;
-            return SiftStatus::Ok;
+            return Ok(false);
         }
         let mut head = s.scratch[0];
         let mut best = s.scratch[1];
@@ -520,15 +499,7 @@ pub unsafe fn sift_rs_stream_step(
         let mut first_idx: Option<usize> = None;
         let (mut have_second, nkeys, nparts) = (false, s.nkeys as usize, s.n_parts as usize);
         for i in 0..nparts {
-            let mut found = false;
-            crate::try_status!(cursor_head(
-                nkeys,
-                &mut *s.cursors.add(i),
-                &mut head,
-                &mut found,
-                err
-            ));
-            if !found {
+            if !cursor_head(nkeys, &mut *s.cursors.add(i), &mut head)? {
                 continue;
             }
             let lt_best = first_idx.is_none() || row_cmp(s, &head, &best) == Ordering::Less;
@@ -548,18 +519,12 @@ pub unsafe fn sift_rs_stream_step(
             }
         }
         let Some(fidx) = first_idx else {
-            let st = crate::common::status(group_close(s), err);
-            sift_pg_base::try_status!(st);
+            group_close(s)?;
             s.done = true;
-            *more_out = false;
-            return SiftStatus::Ok;
+            return Ok(false);
         };
         let bound = if have_second { Some(&second) } else { None };
-        crate::try_status!(crate::common::status(
-            cursor_consume(s, fidx, bound, &mut head),
-            err
-        ));
-        *more_out = true;
-        SiftStatus::Ok
+        cursor_consume(s, fidx, bound, &mut head)?;
+        Ok(true)
     }
 }

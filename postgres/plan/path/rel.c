@@ -189,31 +189,18 @@ PGDLLEXPORT Datum sift_test_star_dict_hash_bytes(PG_FUNCTION_ARGS) { PG_RETURN_I
 SiftStatus sift_pg_plan_hybrid_b_chunk(void *p_0, void *p_1, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_hybrid_b_chunk(p_0, (SiftHybridHitFn) p_1, p_2, (*u_0) != 0)); }
 SiftStatus sift_pg_plan_hybrid_b_chunk_pages(void *p_0, void *p_1, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_hybrid_b_chunk_pages(p_0, (SiftHybridPageFn) p_1, p_2)); }
 SiftStatus sift_pg_plan_sift_asof_next(void *p_0, void *p_1, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = ((SiftAsofNext) p_0) (p_1, p_2)); }
-SiftStatus sift_pg_plan_star_lazy_probe(void *p_0, void *p_1, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_star_lazy_probe(p_0, p_1, p_2)); }
 SiftStatus sift_pg_plan_agg_star_fit_raw_push(void *p_0, void *p_1, void *p_2, void *p_3, int64 i_1, uint64 *u_0, SiftErrBuf *err) {
 	SIFT_LEAF_TRY((*u_0) = sift_agg_star_fit_raw_push(p_0, p_1, (int) i_1, *(const SiftStarPush *) p_2, p_3));
 }
 SiftStatus sift_pg_plan_agg_star_fit_push(void *p_0, void *p_1, void *p_2, int64 i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_agg_star_fit_push(p_0, p_1, (int) i_1, p_2)); }
 SiftStatus sift_pg_plan_spill_get(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_spill_get(p_0, (uint32) (*u_0), p_1, p_2, p_3, p_4)); }
-SiftStatus sift_pg_plan_gj_bits_get(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_gj_bits_get(p_0, (*u_0))); }
 SiftStatus sift_pg_plan_sift_join_match_fn(void *p_0, void *p_1, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = ((SiftJoinMatchFn) p_0) (p_1, p_2)); }
-SiftStatus sift_pg_plan_spill_create(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (uintptr_t) ((void *) sift_spill_create(p_0, (uint32) (*u_0)))); }
-SiftStatus sift_pg_plan_gj_bits_open(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (uintptr_t) ((void *) sift_gj_bits_open(p_0))); }
 SiftStatus sift_pg_plan_rs_own(void *p_0, void *p_1, void *p_3, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (uintptr_t) ((void *) sift_rs_own(p_0, p_1, (void (*) (void *)) p_3))); }
-SiftStatus sift_pg_plan_mem_allocset_create(void *p_0, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (uintptr_t) ((void *) sift_mem_allocset_create(p_0, p_2))); }
-SiftStatus sift_pg_plan_list_make1(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (uintptr_t) ((void *) list_make1(makeString(pstrdup(p_0))))); }
 SiftStatus sift_pg_plan_expression_tree_mutator(void *p_0, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (uintptr_t) ((void *) expression_tree_mutator(p_0, plan_length_vars_cb, p_2))); }
-SiftStatus sift_pg_plan_lappend(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (uintptr_t) ((void *) lappend(p_0, makeString(pstrdup(p_1))))); }
 SiftStatus sift_pg_plan_make_var(int64 i_1, uint64 *u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (uintptr_t) ((void *) makeVar((Index) (*u_0), (AttrNumber) i_1, (Oid) u_1, -1, InvalidOid, 0))); }
 SiftStatus sift_pg_plan_hybrid_b_emit(void *p_0, void *p_1, void *p_2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_hybrid_b_emit(p_0, (SiftHybridSink) p_1, p_2)); }
 SiftStatus sift_pg_plan_sift_asof_retain(void *p_0, void *p_1, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(((SiftAsofRetain) p_0) (p_1, u_0)); }
-SiftStatus sift_pg_plan_star_lazy_close(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_star_lazy_close(p_0)); }
 SiftStatus sift_pg_plan_spill_put(void *p_0, void *p_1, uint64 u_0, uint64 u_1, uint64 u_2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_spill_put(p_0, (uint32) u_0, u_1, p_1, (uint32) u_2)); }
-SiftStatus sift_pg_plan_spill_rewind(void *p_0, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_spill_rewind(p_0, (uint32) u_0)); }
-SiftStatus sift_pg_plan_spill_drop(void *p_0, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_spill_drop(p_0, (uint32) u_0)); }
-SiftStatus sift_pg_plan_spill_free(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_spill_free(p_0)); }
-SiftStatus sift_pg_plan_gj_bits_set(void *p_0, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_gj_bits_set(p_0, u_0)); }
-SiftStatus sift_pg_plan_gj_bits_close(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_gj_bits_close(p_0)); }
 SiftStatus sift_pg_plan_sift_star_unmatched_fn(void *p_0, void *p_1, void *p_2, int64 i_1, SiftErrBuf *err) { SIFT_LEAF_TRY(((SiftStarUnmatchedFn) p_0) (p_1, (int) i_1, p_2)); }
 SiftStatus sift_pg_plan_agg_unnest_array_rte(void *p_0, void *p_1, void *p_2, int64 *i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		sift_agg_unnest_array_rte(p_0, p_1);
@@ -260,13 +247,10 @@ SiftStatus sift_pg_plan_datum_get_timestamp(int64 *i_0, int64 *i_1, int64 i_2, i
 																   TimestampTzGetDatum((*i_0)),
 																   IntervalPGetDatum(&step), (Datum) u_1));
 	); }
-SiftStatus sift_pg_plan_get_opcode(uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = get_opcode((Oid) (*u_0))); }
 SiftStatus sift_pg_plan_get_negator(uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = get_negator((Oid) (*u_0))); }
 SiftStatus sift_pg_plan_lookup_type_cache(uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = lookup_type_cache((Oid) (*u_0), TYPECACHE_BTREE_OPFAMILY)->btree_opf); }
 SiftStatus sift_pg_plan_lookup_type_cache_6_6(uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (uintptr_t) lookup_type_cache((Oid) (*u_0), TYPECACHE_RANGE_INFO)); }
 SiftStatus sift_pg_plan_limit(uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) sift_limit(star_join_parts, STAR_MAX_PARTS)); }
-SiftStatus sift_pg_plan_oid_is_valid(uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (OidIsValid((Oid) (*u_0)) && get_collation_isdeterministic((Oid) (*u_0)))); }
-SiftStatus sift_pg_plan_func_volatile(uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (func_volatile((Oid) (*u_0)) == PROVOLATILE_IMMUTABLE && func_strict((Oid) (*u_0)))); }
 SiftStatus sift_pg_plan_contain_volatile_functions(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(*u_0) = (uint64) (uintptr_t) ((contain_volatile_functions(p_0) || contain_subplans(p_0) ||
 										agg_node_may_raise(p_0) || exprType(p_0) != BOOLOID)
@@ -410,8 +394,6 @@ SiftStatus sift_pg_plan_scan_key_entry_initialize(void *p_0, int64 i_1, uint64 u
 	SIFT_LEAF_TRY(ScanKeyEntryInitialize(p_0, 0, (AttrNumber) i_1, BTEqualStrategyNumber, InvalidOid, (Oid) u_0,
 										 (RegProcedure) u_1, (Datum) u_2));
 }
-SiftStatus sift_pg_plan_keystore_open(int64 i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) sift_keystore_open((Oid) (*u_0), (LOCKMODE) i_1)); }
-SiftStatus sift_pg_plan_keystore_close(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_keystore_close(p_0)); }
 SiftStatus sift_pg_plan_keystore_find(void *p_0, void **p_1, void **p_2, int64 i_1, uint64 *u_0, uint64 *u_1, uint64 *u_2, uint64 u_3, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Relation	rel = p_0;
 		Form_pg_attribute att = TupleDescAttr(RelationGetDescr(rel), (int) i_1 - 1);
@@ -420,14 +402,6 @@ SiftStatus sift_pg_plan_keystore_find(void *p_0, void **p_1, void **p_2, int64 i
 		(*p_1) = NameStr(att->attname);
 		(*p_2) = RelationGetRelationName(rel);
 		(*u_0) = u_3 != 0 ? sift_keystore_find(rel, (AttrNumber) i_1) : InvalidOid;
-	); }
-SiftStatus sift_pg_plan_keystore_refresh(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_keystore_refresh(p_0)); }
-SiftStatus sift_pg_plan_keystore_intern(void *p_0, void *p_1, void *p_2, void *p_3, SiftErrBuf *err) { SIFT_LEAF_TRY((void) sift_keystore_intern(p_0, p_1, p_2, p_3)); }
-SiftStatus sift_pg_plan_keystore_find_code(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) sift_keystore_find_code(p_0, p_1, (uint32) (*u_0))); }
-SiftStatus sift_pg_plan_keystore_string(void *p_0, void **p_1, uint64 u_0, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		uint32		len = 0;
-		(*p_1) = (void *) sift_keystore_string(p_0, (uint32) u_0, &len);
-		(*u_1) = len;
 	); }
 SiftStatus sift_pg_plan_sift_damage_other_data(void *p_0, int64 i_1, uint64 u_0, uint64 u_1, uint64 *u_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		if ((Oid) u_0 == UUIDOID) {
@@ -439,8 +413,6 @@ SiftStatus sift_pg_plan_sift_damage_other_data(void *p_0, int64 i_1, uint64 u_0,
 		} else
 			(*u_2) = (uint64) PointerGetDatum(cstring_to_text_with_len(p_0, (int) u_1));
 	); }
-SiftStatus sift_pg_plan_keystore_need(void *p_0, void *p_1, int64 i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) sift_keystore_need(p_0, p_1, (AttrNumber) i_1)); }
-SiftStatus sift_pg_plan_scope_specs(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) sift_scope_specs(p_0)); }
 SiftStatus sift_pg_plan_scope_relation(void *p_0, void *p_1, void *p_2, void **p_3, int64 i_1, int64 *i_2, int64 *i_3, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Relation	r = NULL;
 		AttrNumber	m = 0, k = 0;
@@ -449,7 +421,6 @@ SiftStatus sift_pg_plan_scope_relation(void *p_0, void *p_1, void *p_2, void **p
 		(*i_2) = m;
 		(*i_3) = k;
 	); }
-SiftStatus sift_pg_plan_keystore_ensure_all(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_keystore_ensure_all(p_0, p_1)); }
 SiftStatus sift_pg_plan_cte_plan_root(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) cte_plan_query(SIFT_PLANNER_REPLAY((PlanHookCtx *) p_0, (Query *) p_1))); }
 SiftStatus sift_pg_plan_cte_plan_dimension_alternative(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, void *p_5, void *p_7, void *p_8, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(*u_0) = (uintptr_t) cte_plan_dimension_alternative(SIFT_PLANNER_REPLAY((PlanHookCtx *) p_0, (Query *) p_1),
@@ -472,14 +443,8 @@ SiftStatus sift_pg_plan_cte_plan_lateral_share_alternative(void *p_0, void *p_1,
 					  (const PlannedStmt *) (uintptr_t) (*u_0)));
 }
 SiftStatus sift_pg_plan_cte_scan_memo_table(uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) sift_cte_scan_memo_table("sift scannable relations", sizeof(Oid), sizeof(RelRead))); }
-SiftStatus sift_pg_plan_cte_mark_join_origins(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) sift_cte_mark_join_origins(p_0)); }
-SiftStatus sift_pg_plan_agg_prune_grouping_sets(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_agg_prune_grouping_sets(p_0)); }
-SiftStatus sift_pg_plan_agg_normalize_or_membership(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_normalize_or_membership(p_0)); }
 SiftStatus sift_pg_plan_json_build_object_swap(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_json_build_object_swap(p_0)); }
 SiftStatus sift_pg_plan_cte_discover_scans(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_cte_discover_scans(p_0, p_1)); }
-SiftStatus sift_pg_plan_agg_drop_unused_laterals(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_drop_unused_laterals(p_0)); }
-SiftStatus sift_pg_plan_agg_plain_grouping_sets(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_plain_grouping_sets(p_0)); }
-SiftStatus sift_pg_plan_cte_restore_join_origins(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_cte_restore_join_origins(p_0, p_1)); }
 SiftStatus sift_pg_plan_sift_plan_count(SiftErrBuf *err) { SIFT_LEAF_TRY(SIFT_PLAN_COUNT(lateral_copies)); }
 SiftStatus sift_pg_plan_agg_top_attno_of(void *p_0, void *p_1, int64 *i_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const AggPlan *p = p_0;
@@ -617,12 +582,6 @@ SiftStatus sift_pg_plan_expression_tree_walker(void *p_0, void *p_1, uint64 *u_0
 SiftStatus sift_pg_plan_expression_tree_walker_23_1(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = expression_tree_walker(p_0, plan_distinct_walker_cb, p_1)); }
 SiftStatus sift_pg_plan_query_tree_walker(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = query_tree_walker(p_0, plan_distinct_walker_cb, p_1, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES)); }
 SiftStatus sift_pg_plan_check_stack_depth(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (check_stack_depth(), planstate_tree_walker(p_0, plan_fuse_deps_cb, p_1))); }
-SiftStatus sift_pg_plan_datum_get_uint64(uint64 *u_0, uint64 u_3, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = DatumGetUInt64(hash_any_extended((const unsigned char *) u_0, 2 * sizeof(uint64), u_3))); }
-SiftStatus sift_pg_plan_agg_group_exprs_of(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) sift_agg_group_exprs_of(((AggPlan *) p_0)->root)); }
-SiftStatus sift_pg_plan_agg_plan_table(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_agg_plan_table(p_0, ((AggPlan *) p_0)->relid)); }
-SiftStatus sift_pg_plan_agg_compile_on(void *p_0, void *p_1, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_agg_compile_on(p_0, p_1, p_2)); }
-SiftStatus sift_pg_plan_agg_plan_shape(void *p_0, void *p_1, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_agg_plan_shape(p_0, p_1, p_2)); }
-SiftStatus sift_pg_plan_agg_plan_index(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_plan_index(p_0, p_1)); }
 SiftStatus sift_pg_plan_agg_source_open(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, void **p_5, void **p_6, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		PlannerInfo *root = p_0;
 		RelOptInfo *fact = p_1;
@@ -635,10 +594,6 @@ SiftStatus sift_pg_plan_agg_source_open(void *p_0, void *p_1, void *p_2, void *p
 		*(SiftAggSpec *) (*p_5) = p.spec;
 		*(List **) (*p_6) = p.scan_tlist;
 	); }
-SiftStatus sift_pg_plan_agg_stage_target(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_stage_target(p_0, UPPERREL_DISTINCT, p_1)); }
-SiftStatus sift_pg_plan_agg_lookup_paths(void *p_0, void *p_1, void *p_2, void *p_3, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_lookup_paths(p_0, p_1, p_2, NULL, p_3)); }
-SiftStatus sift_pg_plan_agg_partition_paths(void *p_0, void *p_1, void *p_2, void *p_3, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_partition_paths(p_0, p_1, p_2, NULL, p_3)); }
-SiftStatus sift_pg_plan_agg_scan_paths(void *p_0, void *p_1, void *p_2, void *p_3, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_scan_paths(p_0, p_1, p_2, NULL, p_3)); }
 SiftStatus sift_pg_plan_memory_context_alloc_zero(void *p_0, void **p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		EState	   *es = p_0;
 		FuseRegSlot *sl = MemoryContextAllocZero(es->es_query_cxt, sizeof(FuseRegSlot));
@@ -654,7 +609,6 @@ SiftStatus sift_pg_plan_memory_context_switch_to_24_1(void *p_0, void *p_1, void
 	);
 }
 SiftStatus sift_pg_plan_may_union(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (((const SiftAggFuseArm *) p_0)->may_union == NULL || ((const SiftAggFuseArm *) p_0)->may_union(p_0, p_1))); }
-SiftStatus sift_pg_plan_agg_fuse_gates_fit(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_agg_fuse_gates_fit(p_0)); }
 SiftStatus sift_pg_plan_arm_mask(void *p_0, void *p_1, void *p_2, void *p_3, int64 i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = ((const SiftAggFuseOps *) p_0)->arm_mask(p_1, (int) i_1, p_2, p_3)); }
 SiftStatus sift_pg_plan_psprintf(void *p_0, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) psprintf("%s (%s)", RelationGetRelationName((Relation) p_0), (const char *) p_2)); }
 SiftStatus sift_pg_plan_deparse_expression(void *p_0, void *p_1, void *p_2, void *p_4, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) deparse_expression(
@@ -663,7 +617,6 @@ SiftStatus sift_pg_plan_deparse_expression(void *p_0, void *p_1, void *p_2, void
 					  ((ExplainState *) p_1)->verbose, false));
 }
 SiftStatus sift_pg_plan_consume(void *p_0, void *p_1, void *p_2, int64 i_1, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(((const SiftAggFuseOps *) p_0)->consume(p_1, (int) i_1, p_2, (uint16) u_0)); }
-SiftStatus sift_pg_plan_explain_property_uinteger(void *p_0, void *p_2, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(ExplainPropertyUInteger(p_0, NULL, u_0, p_2)); }
 SiftStatus sift_pg_plan_agg_explain_heap_checks(void *p_0, void *p_1, uint64 u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_explain_heap_checks(p_0, u_0, u_1, p_1)); }
 SiftStatus sift_pg_plan_agg_scope_runtime_stable_expr(void *p_0, void *p_1, int64 *i_1, uint64 u_0, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(*i_1) = agg_op_strategy((Oid) u_0, exprType(p_0));

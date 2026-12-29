@@ -319,19 +319,19 @@ pub(super) fn step_runs_rs(
     heads: *mut sift_abi::PgNode,
     head_of: *mut u16,
 ) -> Result<(), SiftError> {
-    let mut qa = backend::jstar_fuse::fuse::PrepareBatch::default();
-    qa.state = st.cast_mut();
-    qa.batch = v.cast_mut();
-    qa.slot = bs.cast_mut().cast();
-    qa.values = heads;
-    qa.execute()?;
-    let n_raw = qa.ready as u16;
-    let us = qa.count;
-    let data = qa.state.cast::<i64>();
-    let valid = qa.batch.cast::<u64>();
-    let in_mask = qa.slot.cast::<u64>();
-    let offsets = qa.values.cast::<i64>();
-    let heads_mask = qa.context.cast::<u64>();
+    let batch = crate::plan::host::exec::bridge::prepare_batch(
+        st.cast_mut(),
+        v.cast_mut(),
+        bs.cast_mut().cast(),
+        heads,
+    )?;
+    let n_raw = batch.rows as u16;
+    let us = batch.micros;
+    let data = batch.data.cast::<i64>();
+    let valid = batch.valid.cast::<u64>();
+    let in_mask = batch.mask.cast::<u64>();
+    let offsets = batch.offsets.cast::<i64>();
+    let heads_mask = batch.active.cast::<u64>();
     let nwords = ((n_raw as usize) + 63) / 64;
     let data_s = unsafe { slice::from_raw_parts(data, n_raw as usize) };
     let valid_opt = if valid.is_null() {
@@ -357,11 +357,7 @@ pub(super) fn step_runs_rs(
         heads_mask: hm,
         head_of: ho,
     });
-    let mut fin = backend::jstar_fuse::fuse::FinishBatch::default();
-    fin.state = heads;
-    fin.rows = n_active as u64;
-    fin.flags = n_raw as u64;
-    fin.execute()
+    crate::plan::host::exec::bridge::finish_batch(heads, n_active as u64, n_raw as u64)
 }
 pub(super) fn step_text_rs(us: i64) -> Result<*const c_char, SiftError> {
     match us {
@@ -407,9 +403,7 @@ pub(super) fn json_float_int_rs(typid: u32, f: f64, out: *mut u64) -> Result<u32
 pub(super) fn export_resolve_tz(
     nm: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut qa = backend::jstar_fuse::fuse::TimeZone { name: nm.cast() };
-    qa.execute()?;
-    Ok(qa.name.cast())
+    crate::plan::host::pg::timezone(nm.cast())
 }
 pub(super) fn export_step_open(
     cx: *mut sift_abi::HostMemCtx,
@@ -437,21 +431,14 @@ pub(super) fn export_json_exc_raise(
     jc: bool,
     ln: u32,
 ) -> Result<(), SiftError> {
-    backend::jstar_fuse::fuse::JsonCast {
-        type_id: u64::from(ty),
-        column: u64::from(jc),
-        flags: u64::from(ln),
-        source: pl,
-        output: cx.cast(),
-    }
-    .execute()
-    .map(|_| ())
+    crate::plan::host::exec::bridge::check_json_cast(
+        pl,
+        cx.cast(),
+        u64::from(ty),
+        u64::from(jc),
+        u64::from(ln),
+    )
 }
 pub(super) fn export_json_float_int_raise(ty: u32, f: f64) -> Result<(), SiftError> {
-    backend::jstar_fuse::fuse::NumericCast {
-        type_id: u64::from(ty),
-        value: f,
-    }
-    .execute()
-    .map(|_| ())
+    crate::plan::host::exec::bridge::check_numeric_cast(u64::from(ty), f)
 }

@@ -190,12 +190,12 @@ pub fn fuse_describe_rs(
             lo_v[i] = l;
             hi_v[i] = h;
         }
-        let mut wr = backend::jstar_fuse::fuse::KeySpans::default();
-        wr.arm = arm;
-        wr.keys = lo_v.as_ptr().cast_mut().cast();
-        wr.spans = hi_v.as_ptr().cast_mut().cast();
-        wr.count = n as i64;
-        wr.execute()?;
+        crate::plan::host::exec::bridge::tail::set_key_spans(
+            arm,
+            lo_v.as_ptr().cast_mut().cast(),
+            hi_v.as_ptr().cast_mut().cast(),
+            n as i64,
+        )?;
     }
     Ok(())
 }
@@ -258,9 +258,7 @@ pub fn fuse_gates_fit_rs(c: *const sift_abi::PgNode) -> Result<bool, SiftError> 
         let shared = QualSet::build(common.cast())?;
         for i in 0..narms {
             let own = own_quals_from_sets(&qsets[i], &shared)?;
-            let mut cm = sift_pg_base::req!(backend::jstar_fuse::fuse::GateClause; root: cx.cast(), arm: own, clause: specs[i].cast());
-            cm.execute()?;
-            if cm.accepted == 0 {
+            if crate::plan::host::exec::bridge::make_clause(cx.cast(), own, specs[i].cast())? == 0 {
                 return Ok(false);
             }
         }
@@ -309,16 +307,14 @@ pub fn fuse_prep_pass_rs(
             quals = common.cast();
         }
     }
-    let mut ks = backend::jstar_fuse::fuse::ScanKeys {
-        same_keys: u64::from(same_keys),
-        root: ps.cast(),
-        relation: cx.cast(),
-        spec: src.cast_mut().cast(),
-        keys: quals,
-        quals: nkeys_out.cast(),
-    };
-    ks.execute()?;
-    let keys = ks.root;
+    let keys = crate::plan::host::exec::bridge::scan_keys(
+        ps.cast(),
+        cx.cast(),
+        src.cast_mut().cast(),
+        quals,
+        nkeys_out.cast(),
+        u64::from(same_keys),
+    )?;
     let shared = if !same_keys {
         Some(QualSet::build(common.cast())?)
     } else {
@@ -330,13 +326,7 @@ pub fn fuse_prep_pass_rs(
         } else {
             ptr::null_mut()
         };
-        backend::jstar_fuse::fuse::ArmGate {
-            cohort: cx.cast(),
-            arm: arms,
-            gate: own,
-            index: i as i64,
-        }
-        .execute()?;
+        crate::plan::host::exec::bridge::set_arm_gate(cx.cast(), arms, own, i as i64)?;
     }
     Ok(keys.cast())
 }
@@ -352,14 +342,14 @@ pub fn json_exc_read_rs(
     let res = (|| -> Result<u32, SiftError> {
         let cls_a = backend::sift_range::type_features(None, typid as u64)?;
         let cls = cls_a.class as u32;
-        let mut ja = backend::jstar_fuse::fuse::ExtractJson::default();
-        ja.type_id = typid as u64;
-        ja.column = (cls as u64) | (u64::from(jsonb_cast) << 8);
-        ja.flags = len as u64;
-        ja.source = payload.cast_mut().cast();
-        ja.output = out;
-        ja.execute()?;
-        Ok(ja.value as u32)
+        let v = crate::plan::host::exec::bridge::extract_json(
+            payload.cast_mut().cast(),
+            out,
+            typid as u64,
+            (cls as u64) | (u64::from(jsonb_cast) << 8),
+            len as u64,
+        )?;
+        Ok(v as u32)
     })();
     let _ = pg_mcxt_switch(old);
     res

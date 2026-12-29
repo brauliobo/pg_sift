@@ -300,17 +300,7 @@ fn wide_row_bytes_at(
     argvec: *const *mut CSiftVec,
     row: u16,
 ) -> Result<u64, SiftError> {
-    sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
-        sift_rs_group_wide_row_bytes(
-            g.cast(),
-            set.cast(),
-            keyvec.cast(),
-            argvec.cast(),
-            row,
-            output,
-            eb,
-        )
-    })
+    unsafe { sift_rs_group_wide_row_bytes(g.cast(), set.cast(), keyvec.cast(), argvec.cast(), row) }
 }
 unsafe fn grouped_batch_inner(
     g: *mut CSiftAggGroup,
@@ -395,7 +385,7 @@ unsafe fn grouped_batch_inner(
                 && unfrozen
                 && u64::from(st.ht.count) + (chunk as u64) > u64::from(st.ht.grow_at)
             {
-                host_result!(sift_rs_group_rows_if_over(g.cast(), arena_cap))?;
+                sift_rs_group_rows_if_over(g.cast(), arena_cap)?;
             }
             grp.sel[..chunk].copy_from_slice(&saved[off..off + chunk]);
             grouped_slice_inner(g, set, chunk as u16, keyvec, raw_keyvec, argvec)?;
@@ -405,7 +395,7 @@ unsafe fn grouped_batch_inner(
                     || grp.tx.cap != arena_cap
                     || set_needs_check(grp, st, ht_bytes, was_near, row_cap))
             {
-                host_result!(sift_rs_group_rows_if_over(g.cast(), arena_cap))?;
+                sift_rs_group_rows_if_over(g.cast(), arena_cap)?;
             }
         }
         Ok(())
@@ -465,7 +455,7 @@ pub unsafe fn update_slice_inner(
                         && (grp.tx.cap != tx_before
                             || set_needs_check(grp, st, ht_bytes, was_near, chunk_cap))
                     {
-                        host_result!(sift_rs_group_rows_if_over(g.cast(), arena_cap))?;
+                        sift_rs_group_rows_if_over(g.cast(), arena_cap)?;
                     }
                 }
             }
@@ -477,7 +467,7 @@ pub unsafe fn update_slice_inner(
                 host_gen_reset_tmp(&mut ra)?;
             }
             grp.codes_in_flight = false;
-            host_result!(sift_rs_group_rows_if_over(g.cast(), arena_cap))
+            sift_rs_group_rows_if_over(g.cast(), arena_cap)
         })();
         sift_r3_mcxt_switch(old_cx);
         res

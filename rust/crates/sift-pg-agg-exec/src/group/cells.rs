@@ -39,7 +39,12 @@ unsafe fn group_batch_chunk_cap(g: *const CSiftAggGroup) -> u16 {
 #[inline]
 unsafe fn sift_r3_cells_spill_if_over(g: *mut CSiftAggGroup, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: caller guarantees `g` and `err` are valid.
-    unsafe { crate::spill::group_ops::sift_rs_group_spill_if_over(g.cast(), err) }
+    unsafe {
+        crate::common::status(
+            crate::spill::group_ops::sift_rs_group_spill_if_over(g.cast()),
+            err,
+        )
+    }
 }
 
 use crate::group::cells_dist::{cells_dist_grouped, cells_dist_plain};

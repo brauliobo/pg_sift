@@ -112,60 +112,54 @@ pub(crate) unsafe fn sift_r3_rs_ops_leaf_holds(
     is_table: bool,
     att: c_int,
     cls: c_int,
-    out: &mut bool,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> bool {
     unsafe {
         let mut trusted = true;
         let st = sift_f2as_pg_store_from_oid(relid, is_table, false, &mut trusted, err);
         if err_failed(err) || st.is_null() {
-            return finish_out(out, err, false);
+            return false;
         }
         let st = &*st.cast::<CSiftF2Store>();
         let clsu = cls as u32;
         if clsu == SAGG_C_DATUM {
-            return finish_out(out, err, datum_leaf(st, att));
+            return datum_leaf(st, att);
         }
         let host_kind = (*st.host).host_kind as u32;
         if host_kind != SIFT_F2_HOST_INDEX as u32 && clsu == SAGG_C_TEXT {
             if !datum_leaf(st, att) {
-                return finish_out(out, err, false);
+                return false;
             }
             let d = first_column(st, att);
-            return finish_out(out, err, (d.flags & SIFT_COLD_LOSSY) == 0);
+            return (d.flags & SIFT_COLD_LOSSY) == 0;
         }
         let Some(d) = scalar_leaf(st, att) else {
-            return finish_out(out, err, false);
+            return false;
         };
-        finish_out(
-            out,
-            err,
-            match clsu {
-                SAGG_C_I32 | SAGG_C_I64 | SAGG_C_BOOL => d.store == SIFT_COLS_INT,
-                SAGG_C_F64 => d.store == SIFT_COLS_F4 || d.store == SIFT_COLS_F8,
-                SAGG_C_TEXT => d.store == SIFT_COLS_STR,
-                _ => false,
-            },
-        )
+        match clsu {
+            SAGG_C_I32 | SAGG_C_I64 | SAGG_C_BOOL => d.store == SIFT_COLS_INT,
+            SAGG_C_F64 => d.store == SIFT_COLS_F4 || d.store == SIFT_COLS_F8,
+            SAGG_C_TEXT => d.store == SIFT_COLS_STR,
+            _ => false,
+        }
     }
 }
 pub(crate) unsafe fn sift_r3_rs_ops_sorted_by(
     relid: u32,
     is_table: bool,
     atts: &[c_int],
-    out: &mut bool,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> bool {
     unsafe {
         let mut trusted = true;
         let st = sift_f2as_pg_store_from_oid(relid, is_table, is_table, &mut trusted, err);
         if err_failed(err) || st.is_null() {
-            return finish_out(out, err, false);
+            return false;
         }
         let st = &*st.cast::<CSiftF2Store>();
         let nkey = st.nkey;
         if atts.len() > nkey.max(0) as usize || !trusted {
-            return finish_out(out, err, false);
+            return false;
         }
         let att_first: *const c_int = st.att_first;
         for (i, &a) in atts.iter().enumerate() {
@@ -173,10 +167,10 @@ pub(crate) unsafe fn sift_r3_rs_ops_sorted_by(
                 || *att_first.add(a as usize) != c_int::from(st.key_cols[i] as i16)
                 || st.spec.sort_flags[i] != 0
             {
-                return finish_out(out, err, false);
+                return false;
             }
         }
-        finish_out(out, err, true)
+        true
     }
 }
 use crate::proj::qual_store::{

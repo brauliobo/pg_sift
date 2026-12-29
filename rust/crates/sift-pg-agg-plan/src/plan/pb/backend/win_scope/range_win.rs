@@ -9,79 +9,6 @@ use crate::plan::host::inlines::new_node;
 use crate::plan::host::{invoke, pg};
 use core::ffi::c_void;
 #[derive(Default)]
-pub(crate) struct CombineValues {
-    pub(crate) left: f64,
-    pub(crate) right: f64,
-    pub(crate) state: *mut sift_abi::PgNode,
-    pub(crate) function: *mut sift_abi::PgNode,
-}
-impl CombineValues {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        a.left = bridge::combine_values(a.state, a.function, a.left, a.right)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct SetFrame {
-    pub(crate) start: i64,
-    pub(crate) end: i64,
-    pub(crate) offset: i64,
-    pub(crate) spec: *mut sift_abi::PgNode,
-    pub(crate) flags: u64,
-}
-impl SetFrame {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        bridge::set_frame(a.spec, a.start, a.end, a.offset, a.flags)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct AllocateWindow {
-    pub(crate) partitions: i64,
-    pub(crate) ordering: i64,
-    pub(crate) functions: i64,
-    pub(crate) spec: *mut sift_abi::PgNode,
-}
-impl AllocateWindow {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        bridge::allocate_window(a.spec, a.partitions, a.ordering, a.functions)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct ScaledNumeric {
-    pub(crate) scale: i64,
-    pub(crate) precision: i64,
-    pub(crate) value: u64,
-    pub(crate) datum: u64,
-}
-impl ScaledNumeric {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        a.value = bridge::scaled_numeric(a.datum, a.scale, a.precision)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct RunWindow {
-    pub(crate) context: *mut sift_abi::PgNode,
-    pub(crate) spec: *mut sift_abi::PgNode,
-    pub(crate) source: *mut sift_abi::PgNode,
-    pub(crate) cycle: *mut sift_abi::PgNode,
-    pub(crate) emit: *mut sift_abi::PgNode,
-    pub(crate) argument: *mut sift_abi::PgNode,
-}
-impl RunWindow {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        a.context = pg::window_run(a.context, a.spec, a.source, a.cycle, a.emit, a.argument)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
 pub(crate) struct Periods {
     pub(crate) spec: *mut sift_abi::PgNode,
     pub(crate) keys: *mut sift_abi::PgNode,
@@ -232,61 +159,6 @@ impl FindIndexes {
     }
 }
 #[derive(Default)]
-pub(crate) struct WindowStep {
-    pub(crate) state: *mut sift_abi::PgNode,
-    pub(crate) ready: u64,
-}
-impl WindowStep {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        a.ready = bridge::window_step(a.state)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct CheckDateBin {
-    pub(crate) stride: u64,
-}
-impl CheckDateBin {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        pg::datebin_check(a.stride)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct AverageNumeric {
-    pub(crate) aggregate: *mut sift_abi::PgNode,
-    pub(crate) datum: u64,
-}
-impl AverageNumeric {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        a.datum = bridge::average_numeric(a.aggregate)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct DateRange {
-    pub(crate) low: f64,
-    pub(crate) high: f64,
-    pub(crate) expression: *mut sift_abi::PgNode,
-    pub(crate) valid: u64,
-}
-impl DateRange {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let ap = pg::range_dates(a.expression)?;
-        *a = Self {
-            valid: ap.valid,
-            low: ap.lo,
-            high: ap.hi,
-            ..Default::default()
-        };
-        Ok(())
-    }
-}
-#[derive(Default)]
 pub(crate) struct CompareType {
     pub(crate) strategy: i64,
     pub(crate) operator: u64,
@@ -421,16 +293,6 @@ impl WindowExpr {
     }
 }
 #[derive(Default)]
-pub(crate) struct Overflow {}
-impl Overflow {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let _ = a;
-        pg::bigint_overflow()?;
-        Ok(())
-    }
-}
-#[derive(Default)]
 pub(crate) struct DatumLayout {
     pub(crate) layout: u64,
     pub(crate) datum: u64,
@@ -447,25 +309,6 @@ impl DatumLayout {
         }
         let ap = pg::copy_datum(a.datum, bv, ln)?;
         a.layout = ap;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct IntDatum {
-    pub(crate) value: i64,
-    pub(crate) datum: u64,
-    pub(crate) type_id: u64,
-}
-impl IntDatum {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        a.datum = if a.type_id == 21 {
-            a.value as i16 as u16 as u64
-        } else if a.type_id == 23 || a.type_id == 1082 {
-            a.value as i32 as u32 as u64
-        } else {
-            a.value as u64
-        };
         Ok(())
     }
 }

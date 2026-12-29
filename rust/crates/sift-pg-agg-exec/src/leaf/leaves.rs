@@ -44,16 +44,8 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_mcxt_create(num0: i64, num1: *mut i64, ptr0: *mut sift_abi::HostMemCtx, ptr1: *mut *mut sift_abi::PgTupleDesc, ptr2: *mut *mut sift_abi::HostMemCtx);
     pub(super) fn sift_pg_exec_proc_node(ptr0: *mut sift_abi::handles::PlanState, ptr1: *mut *mut sift_abi::HostSlot);
     pub(super) fn sift_pg_fused_create(ptr0: *mut sift_abi::HostMemCtx, ptr1: *mut *mut sift_abi::handles::SiftFusedDistinct, value1: u64);
-    pub(super) fn sift_pg_fused_add(ptr0: *mut sift_abi::handles::SiftFusedDistinct, ptr1: *mut u32, ptr2: *mut u64, ptr3: *mut u64, value1: u64, value2: *mut u64);
     pub(super) fn sift_pg_fused_each(ptr0: *mut sift_abi::handles::SiftFusedDistinct, ptr1: *mut c_void, ptr2: *mut c_void, value1: u64);
     pub(super) fn sift_pg_fused_drain(ptr0: *mut sift_abi::handles::SiftFusedDistinct, ptr1: *mut c_void, ptr2: *mut c_void);
-    pub(super) fn sift_pg_hbytes_init(ptr0: *mut sift_abi::handles::SiftHugeBytes);
-    pub(super) fn sift_pg_hbytes_init_context(ptr0: *mut sift_abi::handles::SiftHugeBytes, ptr1: *mut sift_abi::HostMemCtx);
-    pub(super) fn sift_pg_hbytes_free(ptr0: *mut sift_abi::handles::SiftHugeBytes);
-    pub(super) fn sift_pg_hbytes_put(ptr0: *mut sift_abi::handles::SiftHugeBytes, ptr1: *mut c_void, value1: u64);
-    pub(super) fn sift_pg_hbytes_byte(ptr0: *mut sift_abi::handles::SiftHugeBytes, value1: u64);
-    pub(super) fn sift_pg_hbytes_zero(ptr0: *mut sift_abi::handles::SiftHugeBytes, value1: u64);
-    pub(super) fn sift_pg_hbytes_align(ptr0: *mut sift_abi::handles::SiftHugeBytes);
     pub(super) fn sift_pg_cells_enter(ptr0: *mut sift_abi::handles::SiftAggGroup, ptr1: *mut sift_abi::handles::SiftBatchSel, ptr2: *mut *mut c_void, ptr3: *mut sift_abi::handles::SiftVec, ptr4: *mut *mut sift_abi::HostMemCtx, value0: u64, value1: u64);
     pub(super) fn sift_pg_rw_init_slot(ptr0: *mut sift_abi::HostMemCtx, ptr1: *mut sift_abi::handles::SiftHugeBytes, ptr2: *mut *mut c_void, value0: u64);
     pub(super) fn sift_pg_rw_sort_begin(num0: i64, ptr0: *mut sift_abi::HostMemCtx, ptr1: *mut *mut sift_abi::handles::Tuplesortstate);

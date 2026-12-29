@@ -409,11 +409,12 @@ pub unsafe extern "C" fn sift_stream_add_source(
     }
 }
 pub unsafe fn sift_stream_step(se: *mut CSiftStreamExec) -> bool {
-    let mut more = false;
     unsafe {
-        pg_global::call(|eb| sift_rs_stream_step(&mut *se, &raw mut more, eb));
+        pg_global::result_out(false, |more| {
+            *more = sift_rs_stream_step(&mut *se)?;
+            Ok(())
+        })
     }
-    more
 }
 pub unsafe extern "C" fn sift_agg_vet_mask(
     v: *mut CSiftAggVet,

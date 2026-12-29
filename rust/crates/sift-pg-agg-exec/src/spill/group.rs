@@ -606,7 +606,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                 }
             }
         }
-        sift_rs_group_mem_check(owner.cast(), false, &mut *err)
+        crate::common::status(sift_rs_group_mem_check(owner.cast(), false), err)
     }
 }
 pub(crate) unsafe fn recycle_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {

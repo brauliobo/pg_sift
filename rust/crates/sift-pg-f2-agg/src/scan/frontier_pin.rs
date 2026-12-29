@@ -1,9 +1,9 @@
 use super::layout::ScanState;
-use crate::common::{err_failed, err_status};
+use crate::common::err_failed;
 use crate::leaf::pg::{sift_f2as_pg_frontier_scan_span, sift_f2as_pg_pin_aux};
 use crate::scan::frontier::{frontier_bound, frontier_note_pruned, zone_ordered_range};
 use core::ffi::{c_int, c_void};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::scan::{FrontierGran, sort_frontier_grans};
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema as SiftColSchema, CSiftF2PartPin};
 use sift_pg_f2_storage::storage::build::scan::types::CPartPreds;
@@ -20,7 +20,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
     px: *const sift_abi::HostPendingIndex,
     snap: *mut sift_abi::HostSnap,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     let f2_part_pin = pin.cast::<CSiftF2PartPin>();
     unsafe {
         let state = s.cast::<ScanState>();
@@ -28,7 +28,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
         let bound_zones =
             { sift_f2as_pg_pin_aux(rel, f2_part_pin, 3, bleaf as u32, err) }.cast::<SiftZone>();
         if err_failed(err) || b_ptr.is_null() {
-            return err_status(err);
+            return;
         }
         let predicates = &*pp.cast::<CPartPreds>();
         let sp_items: *const [u32; 2] =
@@ -56,10 +56,10 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
                     );
                 }
                 if err_failed(err) {
-                    return err_status(err);
+                    return;
                 }
             }
-            return err_status(err);
+            return;
         }
         let part = (*f2_part_pin).part;
         let ng = (*part).hdr.ngranules;
@@ -122,9 +122,8 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
                 );
             }
             if err_failed(err) {
-                return err_status(err);
+                return;
             }
         }
-        err_status(err)
     }
 }

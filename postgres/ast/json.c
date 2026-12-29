@@ -86,9 +86,6 @@ static int jvatt_read_c(const AggPlan *p, int att) {
 		   : sift_agg_vatt_raises(att) ? (sift_agg_json_check_vatt_safe(p, att) ? -1 : sift_agg_vatt_leaf(att))
 									   : -1;
 }
-uint64 sift_json_order_spec(const AggPlan *p) { return SIFT_U64_PTR(&p->spec); }
-uint64 sift_json_order_seed(const AggPlan *p) { return SIFT_U64_PTR(p->xseed); }
-uint64 sift_json_order_restrictions(const AggPlan *p) { return SIFT_U64_PTR(p->rel->baserestrictinfo); }
 uint64 sift_json_order_flags(const AggPlan *p) {
 	const SiftJsonbOps *j = p->ops ? p->ops->jsonb : NULL;
 	return (p->text ? 1 : 0) |
@@ -99,7 +96,6 @@ uint64 sift_json_order_flags(const AggPlan *p) {
 	    (j && j->tests_raise_in_groups ? 32 : 0) |
 	    (j && j->unnest_raise_rows ? 64 : 0);
 }
-SiftStatus sift_json_order_safe(const AggPlan *p, const SiftAggCol *col, bool *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = sift_agg_json_check_safe(p, col)); }
 SiftStatus sift_json_order_reads(const AggPlan *p, int att, uint64 *out, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
@@ -125,15 +121,8 @@ int sift_json_order_member(const AggPlan *p, int att) {
 	SiftAggCol col = sift_agg_member_col(&p->spec, att);
 	return SIFT_AGG_JVIRT_SPAN + (col.jsonb_cast ? (int) col.typid : 0);
 }
-bool sift_json_order_true(const Node *node) { return node && IsA(node, Const) && DatumGetBool(((const Const *) node)->constvalue); }
-uint64 sift_json_order_coalesce(const CoalesceExpr *node) { return node->args ? SIFT_U64_PTR(linitial(node->args)) : 0; }
-void sift_json_order_row(const RowCompareExpr *node, uint64 *left, uint64 *right) {
-	*left = node->largs ? SIFT_U64_PTR(linitial(node->largs)) : 0;
-	*right = node->rargs ? SIFT_U64_PTR(linitial(node->rargs)) : 0;
-}
 uint64 sift_json_order_formatted(const JsonExpr *node) { return SIFT_U64_PTR(node->formatted_expr); }
 SiftStatus sift_json_order_leaked(Node *node, bool *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = contain_leaked_vars(node)); }
-SiftStatus sift_json_order_has_jsonb(Node *node, bool *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = sift_agg_expr_has_jsonb(node)); }
 SiftStatus sift_json_order_cost(const AggPlan *p, const RestrictInfo *ri, double *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		QualCost qc;
 		cost_qual_eval_node(&qc, (Node *) ri->clause, p->root);
@@ -146,7 +135,6 @@ SiftStatus sift_json_order_qual(const AggPlan *p, const RestrictInfo *ri, bool *
 		*batch = list_member_ptr(p->batch_quals, ri);
 		*unnest = sift_agg_unnest_test_ri(p, ri);
 	); }
-SiftStatus sift_json_order_vars(AggPlan *mp, const Expr *node, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = SIFT_U64_PTR(sift_agg_plan_json_vars(mp, node, true))); }
 SiftStatus sift_json_order_rows(AggPlan *mp, bool casts, bool *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const Query *q = mp->root->parse;
 		bool		ok = true;

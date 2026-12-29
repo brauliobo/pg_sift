@@ -107,32 +107,6 @@ impl ArmKeys {
     }
 }
 #[derive(Default)]
-pub(crate) struct KeySpans {
-    pub(crate) count: i64,
-    pub(crate) arm: *mut sift_abi::PgNode,
-    pub(crate) keys: *mut sift_abi::PgNode,
-    pub(crate) spans: *mut sift_abi::PgNode,
-}
-impl KeySpans {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        bridge::tail::set_key_spans(a.arm, a.keys, a.spans, a.count)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct TimeZone {
-    pub(crate) name: *mut sift_abi::PgNode,
-}
-impl TimeZone {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let ap = pg::timezone(a.name)?;
-        a.name = ap;
-        Ok(())
-    }
-}
-#[derive(Default)]
 pub(crate) struct ZoneText {
     pub(crate) constant: *mut sift_abi::PgNode,
     pub(crate) valid: u64,
@@ -165,88 +139,6 @@ impl CalendarStep {
             core::ptr::null_mut::<sift_abi::PgNode>().cast()
         };
         fd_set_ptr(a.step, FD_SIFTAGGSTEP_ZONE, z);
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct PrepareBatch {
-    pub(crate) count: i64,
-    pub(crate) state: *mut sift_abi::PgNode,
-    pub(crate) batch: *mut sift_abi::PgNode,
-    pub(crate) slot: *mut sift_abi::PgNode,
-    pub(crate) values: *mut sift_abi::PgNode,
-    pub(crate) context: *mut sift_abi::PgNode,
-    pub(crate) ready: u64,
-}
-impl PrepareBatch {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let batch = bridge::prepare_batch(a.state, a.batch, a.slot, a.values)?;
-        *a = Self {
-            state: batch.data,
-            batch: batch.valid,
-            slot: batch.mask,
-            values: batch.offsets,
-            context: batch.active,
-            ready: batch.rows,
-            count: batch.micros,
-        };
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct FinishBatch {
-    pub(crate) state: *mut sift_abi::PgNode,
-    pub(crate) rows: u64,
-    pub(crate) flags: u64,
-}
-impl FinishBatch {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        bridge::finish_batch(a.state, a.rows, a.flags)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct ExtractJson {
-    pub(crate) source: *mut sift_abi::PgNode,
-    pub(crate) output: *mut sift_abi::PgNode,
-    pub(crate) value: u64,
-    pub(crate) type_id: u64,
-    pub(crate) column: u64,
-    pub(crate) flags: u64,
-}
-impl ExtractJson {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        a.value = bridge::extract_json(a.source, a.output, a.type_id, a.column, a.flags)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct JsonCast {
-    pub(crate) source: *mut sift_abi::PgNode,
-    pub(crate) output: *mut sift_abi::PgNode,
-    pub(crate) type_id: u64,
-    pub(crate) column: u64,
-    pub(crate) flags: u64,
-}
-impl JsonCast {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        bridge::check_json_cast(a.source, a.output, a.type_id, a.column, a.flags)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct NumericCast {
-    pub(crate) value: f64,
-    pub(crate) type_id: u64,
-}
-impl NumericCast {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        bridge::check_numeric_cast(a.type_id, a.value)?;
         Ok(())
     }
 }
@@ -303,20 +195,6 @@ impl CohortArm {
             flags: pp,
             ..Default::default()
         };
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct GateClause {
-    pub(crate) root: *mut sift_abi::PgNode,
-    pub(crate) arm: *mut sift_abi::PgNode,
-    pub(crate) clause: *mut sift_abi::PgNode,
-    pub(crate) accepted: u64,
-}
-impl GateClause {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        a.accepted = bridge::make_clause(a.root.cast(), a.arm, a.clause)?;
         Ok(())
     }
 }
@@ -448,36 +326,6 @@ impl ArmQuals {
         fd_set(sa, FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64);
         let cp = pg::copy_list(base_q)?;
         a.cohort = pg::append(cp, sa)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct ScanKeys {
-    pub(crate) root: *mut sift_abi::PgNode,
-    pub(crate) relation: *mut sift_abi::PgNode,
-    pub(crate) spec: *mut sift_abi::PgNode,
-    pub(crate) keys: *mut PgList,
-    pub(crate) quals: *mut sift_abi::PgNode,
-    pub(crate) same_keys: u64,
-}
-impl ScanKeys {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        a.root = bridge::scan_keys(a.root, a.relation, a.spec, a.keys, a.quals, a.same_keys)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct ArmGate {
-    pub(crate) index: i64,
-    pub(crate) cohort: *mut sift_abi::PgNode,
-    pub(crate) arm: *mut sift_abi::PgNode,
-    pub(crate) gate: *mut sift_abi::PgNode,
-}
-impl ArmGate {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        bridge::set_arm_gate(a.cohort, a.arm, a.gate, a.index)?;
         Ok(())
     }
 }

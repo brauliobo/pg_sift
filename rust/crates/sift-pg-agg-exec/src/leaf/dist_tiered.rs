@@ -594,22 +594,10 @@ pub(crate) unsafe fn dt_fused_add_batch(
     n: u32,
     done_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut value = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_fused_add(
-                fd.cast(),
-                gids.cast_mut().cast(),
-                vals.cast_mut().cast(),
-                masks.cast_mut().cast(),
-                n.into(),
-                &mut value,
-                eb,
-            )
-        })?;
-        *done_out = value as u32;
-    }
-    Ok(())
+    super::direct::try_out(
+        || unsafe { crate::hash::fused::sift_fused_add_batch(fd.cast(), gids, vals, masks, n) },
+        |v| *done_out = v,
+    )
 }
 pub unsafe fn sift_r3_dt_fused_emit_mask_to_dist(
     g: *mut CSiftAggGroup,

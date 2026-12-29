@@ -433,7 +433,7 @@ pub unsafe fn sift_rs_group_rows_spill_if_grown(
         let tx_cap = (*g).tx.cap;
         if (*g).own_recs && tx_cap > (*rs).frozen_text_cap {
             rows_unlock(g);
-            return sift_rs_group_spill_all(g.cast(), err);
+            return crate::common::status(sift_rs_group_spill_all(g.cast()), err);
         }
         SiftStatus::Ok
     }

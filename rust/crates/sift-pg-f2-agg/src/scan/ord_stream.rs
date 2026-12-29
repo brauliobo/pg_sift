@@ -1,5 +1,5 @@
 use super::layout::{OrderedCursor, OrderedScan, ScanState};
-use crate::common::{err_failed, err_status, finish_out, host_alloc_in, host_realloc_ptr};
+use crate::common::{err_failed, err_status, host_alloc_in, host_realloc_ptr};
 use crate::leaf::pg::{
     sift_f2as_pg_err_raise, sift_f2as_pg_ord_check_interrupts,
     sift_f2as_pg_ord_native_order_matches, sift_f2as_pg_ord_sort_begin, sift_f2as_pg_phase,
@@ -260,9 +260,8 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_gettuple(
     scan: *mut HostF2Scan,
     s: *mut c_void,
     dir: c_int,
-    out: &mut bool,
     err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> bool {
     let state = s.cast::<ScanState>();
     unsafe {
         let mut os = (*state).ord;
@@ -270,13 +269,13 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_gettuple(
         if os.is_null() && !ord_off {
             let matches = sift_f2as_pg_ord_native_order_matches(scan.cast(), &mut *err);
             if err_failed(err) {
-                return finish_out(out, err, false);
+                return false;
             }
             ord_off = !matches;
             (*state).ord_off = ord_off;
         }
         if ord_off || dir == 0 {
-            return finish_out(out, err, scan_amgettuple_impl(scan, dir, err));
+            return scan_amgettuple_impl(scan, dir, err) && !err_failed(err);
         }
         let mut errctx = [0u64; 32];
         sift_f2as_pg_scan_errctx(scan.cast(), errctx.as_mut_ptr().cast(), true);
@@ -311,10 +310,10 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_gettuple(
             }
         };
         sift_f2as_pg_scan_errctx(ptr::null_mut(), errctx.as_mut_ptr().cast(), false);
-        finish_out(out, err, found)
+        found && !err_failed(err)
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2_ord_markpos(s: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_rs_f2_ord_markpos(s: *mut c_void, err: &mut SiftErrBuf) {
     let state = s.cast::<ScanState>();
     unsafe {
         let os = (*state).ord;
@@ -328,12 +327,12 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_markpos(s: *mut c_void, err: &mut SiftErr
                 c"".as_ptr(),
                 err,
             );
-            return err_status(err);
+            return;
         }
         let sort_ptr = (*state).sort;
         if !sort_ptr.is_null() {
             sift_f2as_pg_tuplesort_op(sort_ptr, 2, err);
-            return err_status(err);
+            return;
         }
         let ncur: c_int = (*ordered).ncur;
         let need = (ncur.max(1) as usize) * size_of::<COrdPos>();
@@ -362,7 +361,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_markpos(s: *mut c_void, err: &mut SiftErr
             if marked && slab_cursor >= 0 {
                 sift_f2as_pg_tuplesort_op(slab_sort, 2, err);
                 if err_failed(err) {
-                    return err_status(err);
+                    return;
                 }
             }
             let slot = COrdPos {
@@ -376,13 +375,12 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_markpos(s: *mut c_void, err: &mut SiftErr
             ptr::write(pos_ptr.add(i as usize), slot);
         }
     }
-    err_status(err)
 }
 pub(crate) unsafe fn sift_r3_rs_f2_ord_restrpos(
     scan: *mut HostF2Scan,
     s: *mut c_void,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     let state = s.cast::<ScanState>();
     unsafe {
         let os = (*state).ord;
@@ -390,7 +388,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_restrpos(
         let sort_ptr = (*state).sort;
         if !os.is_null() && !sort_ptr.is_null() {
             sift_f2as_pg_tuplesort_op(sort_ptr, 3, err);
-            return err_status(err);
+            return;
         }
         let valid = !os.is_null() && (*ordered).mark.valid;
         if !valid {
@@ -402,7 +400,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_restrpos(
                 ptr::null(),
                 err,
             );
-            return err_status(err);
+            return;
         }
         let mark: COrdMark = (*ordered).mark;
         let plo: c_int = (*ordered).plo;
@@ -413,7 +411,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_restrpos(
             (*ordered).part = mark.part;
             (*ordered).nheap = 0i32;
             (*ordered).last = -1i32;
-            return err_status(err);
+            return;
         }
         let mut errctx = [0u64; 32];
         sift_f2as_pg_scan_errctx(scan.cast(), errctx.as_mut_ptr().cast(), true);
@@ -453,7 +451,6 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_restrpos(
         }
         sift_f2as_pg_scan_errctx(ptr::null_mut(), errctx.as_mut_ptr().cast(), false);
     }
-    err_status(err)
 }
 pub(crate) unsafe fn sift_r3_rs_f2_scan_sort_put(
     s: *mut c_void,
@@ -463,9 +460,8 @@ pub(crate) unsafe fn sift_r3_rs_f2_scan_sort_put(
     views: *const c_void,
     r: c_int,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe { scan_sort_put_impl(s, schema, tid, maybe, views, r, err) };
-    err_status(err)
 }
 use crate::proj::ord::sift_r3_pg_scan_col_keys;
 pub unsafe fn sift_r3_rs_f2_scan_col_keys(

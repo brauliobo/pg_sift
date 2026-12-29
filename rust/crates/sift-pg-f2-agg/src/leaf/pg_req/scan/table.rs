@@ -7,8 +7,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_f2_agg_batch_begin(p_0: *mut sift_abi::handles::SiftAggScan, p_1: *mut sift_abi::handles::SiftF2Batch);
     pub(crate) fn sift_pg_f2scan_f2_agg_fold_prepare(p_0: *mut sift_abi::handles::SiftAggScan, p_1: *mut sift_abi::handles::ColView, p_2: *mut u64, u64_0: u64, i32_1: i32, i32_2: i32);
     pub(crate) fn sift_pg_f2scan_value_11_13(p_0: *mut sift_abi::PgExecutorState, p_1: *mut sift_abi::handles::SiftAggInput, p_2: *mut sift_abi::handles::SiftAggVexpr, p_3: *mut *mut sift_abi::handles::SiftAggSource, b_0: bool, b_1: bool);
-    pub(crate) fn sift_pg_f2scan_agg_star_scan_end(p_0: *mut sift_abi::handles::SiftAggStarRun, p_1: *mut sift_abi::handles::SiftAggPipe);
-    pub(crate) fn sift_pg_f2scan_agg_preagg_attach(p_0: *mut sift_abi::handles::SiftAggPreagg, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostRel);
     pub(crate) fn sift_pg_f2scan_preagg_record_unit(p_0: *mut sift_abi::handles::SiftPreaggStored, p_1: *mut sift_pg_base::abi::CSiftPartDesc, i32_1: *mut i32);
     pub(crate) fn sift_pg_f2scan_agg_fuse_dispatch(p_0: *mut sift_abi::handles::SiftAggFuseCohort, p_1: *mut c_void, p_2: *mut u64, u32_0: u32);
     pub(crate) fn sift_pg_f2scan_f2_scope_member_router(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostSnap, p_2: *mut sift_abi::handles::SiftColPred, p_3: *mut sift_abi::HostMemCtx, p_4: *mut *mut sift_abi::handles::SiftScopeRouter, i32_1: i32);
@@ -18,10 +16,7 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_derived_list_mvcc_ok(p_0: *mut sift_abi::handles::SiftDerivedListPart, p_1: *mut sift_abi::HostSnap, b_0: *mut bool);
     pub(crate) fn sift_pg_f2scan_derived_list_unlock(p_0: *mut sift_abi::handles::SiftDerivedListPart);
     pub(crate) fn sift_pg_f2scan_agg_map_dim_open_rcol_expr(p_0: *mut sift_abi::handles::SiftAggMapPreagg, p_1: *mut sift_abi::handles::Expr, p_2: *mut sift_abi::PgList, p_3: *mut u8, p_4: *mut i32, p_5: *mut *mut sift_abi::handles::SiftAggPgExpr, p_6: *mut bool, p_7: *mut c_void, b_0: *mut bool, i32_1: *mut i32, i32_2: i32, i32_3: i32);
-    pub(crate) fn sift_pg_f2scan_agg_pgexpr_item(p_0: *mut sift_abi::handles::SiftAggSpec, p_1: *mut sift_abi::handles::SiftAggDerive, p_2: *mut sift_abi::handles::SiftAggPgItem);
     pub(crate) fn sift_pg_f2scan_agg_elem_eval(p_0: *mut sift_abi::handles::SiftAggElemEval, p_1: *mut sift_abi::handles::SiftVec, p_2: *mut u64, u32_0: u32);
-    pub(crate) fn sift_pg_f2scan_un_emit_pg_pairs(p_0: *mut sift_abi::handles::SiftUnEmit, i32_2: i32);
-    pub(crate) fn sift_pg_f2scan_un_emit_arith_pairs(p_0: *mut sift_abi::handles::SiftUnEmit, u32_0: u32, i32_2: i32);
     pub(crate) fn sift_pg_f2scan_mem_init(p_0: *mut sift_abi::HostMemTracker);
     #[link_name = "sift_pg_f2agg_mem_end"]
     pub(crate) fn sift_pg_f2scan_mem_end(p_0: *mut sift_abi::HostMemTracker);
@@ -42,4 +37,9 @@ pg_try_status_fns! {
     };
     pub(crate) sift_pg_f2scan_agg_pgexpr_vars(p_0: *mut sift_abi::handles::Expr, p_1: *mut sift_abi::PgList, b_0: *mut bool) => *b_0 = sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_vars(p_0.cast(), 1, 0, p_1.cast());
     pub(crate) sift_pg_f2scan_agg_pgexpr_eval(p_0: *mut sift_abi::handles::SiftAggPgExpr, p_1: *mut sift_abi::handles::SiftVec, p_2: *mut sift_abi::handles::SiftBatchSel) => sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_eval(p_0.cast(), p_1.cast(), p_2.cast());
+    pub(crate) sift_pg_f2scan_agg_star_scan_end(p_0: *mut sift_abi::handles::SiftAggStarRun, p_1: *mut sift_abi::handles::SiftAggPipe) => sift_pg_agg_plan::plan::star::run_exports::sift_agg_star_scan_end(p_0.cast(), p_1.cast());
+    pub(crate) sift_pg_f2scan_agg_preagg_attach(p_0: *mut sift_abi::handles::SiftAggPreagg, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostRel) => crate::preagg::core::stored::sift_agg_preagg_attach(p_0.cast(), p_1, p_2);
+    pub(crate) sift_pg_f2scan_agg_pgexpr_item(p_0: *mut sift_abi::handles::SiftAggSpec, p_1: *mut sift_abi::handles::SiftAggDerive, p_2: *mut sift_abi::handles::SiftAggPgItem) => sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_item(p_0.cast(), p_1.cast(), p_2.cast());
+    pub(crate) sift_pg_f2scan_un_emit_pg_pairs(p_0: *mut sift_abi::handles::SiftUnEmit, i32_2: i32) => sift_pg_agg_plan::plan::unnest::pairs_emit::sift_un_emit_pg_pairs(p_0.cast(), i32_2);
+    pub(crate) sift_pg_f2scan_un_emit_arith_pairs(p_0: *mut sift_abi::handles::SiftUnEmit, u32_0: u32, i32_2: i32) => sift_pg_agg_plan::plan::unnest::pairs_emit::sift_un_emit_arith_pairs(p_0.cast(), i32_2, u32_0);
 }

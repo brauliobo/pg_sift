@@ -6,7 +6,6 @@ use crate::spill::rows_abi::*;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
-use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe fn head_read(mut p: *const u8, h: &mut RowHead) -> *const u8 {
     unsafe {
         let header = *p;
@@ -396,79 +395,62 @@ unsafe fn out_seal(rs: *mut AggRows) -> Result<(), sift_host::SiftError> {
         Ok(())
     }
 }
-pub unsafe fn sift_rs_group_rows_drain(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_group_rows_drain(g: *mut c_void) -> Result<(), sift_host::SiftError> {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        crate::common::status(
-            (|| -> Result<(), sift_host::SiftError> {
-                let rs: *mut AggRows = (*g).rows.cast();
-                if !(*g).spilled || rs.is_null() {
-                    return Ok(());
-                }
-                out_seal(rs)?;
-                while (*rs).npending > 0 {
-                    (*rs).npending -= 1;
-                    let f = (*(*rs).pending.add((*rs).npending as usize)).file;
-                    file_replay(g, rs, f.cast())?;
-                    sift_host_buffile_close(f.cast());
-                }
-                Ok(())
-            })(),
-            err,
-        )
+        let rs: *mut AggRows = (*g).rows.cast();
+        if !(*g).spilled || rs.is_null() {
+            return Ok(());
+        }
+        out_seal(rs)?;
+        while (*rs).npending > 0 {
+            (*rs).npending -= 1;
+            let f = (*(*rs).pending.add((*rs).npending as usize)).file;
+            file_replay(g, rs, f.cast())?;
+            sift_host_buffile_close(f.cast());
+        }
+        Ok(())
     }
 }
-pub unsafe fn sift_rs_group_rows_replay(
-    g: *mut c_void,
-    out_more: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_group_rows_replay(g: *mut c_void) -> Result<bool, sift_host::SiftError> {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        crate::common::status(
-            (|| -> Result<(), sift_host::SiftError> {
-                let rs: *mut AggRows = (*g).rows.cast();
-                if rs.is_null() {
-                    *out_more = false;
-                    return Ok(());
+        let rs: *mut AggRows = (*g).rows.cast();
+        if rs.is_null() {
+            return Ok(false);
+        }
+        out_seal(rs)?;
+        if !(*rs).sort.is_null() && (*rs).next_sorted.is_null() {
+            sift_r3_rw_sort_end((*rs).sort.cast())?;
+            (*rs).sort = ptr::null_mut();
+        }
+        if (*rs).sort.is_null() && (*rs).npending == 0 {
+            return Ok(false);
+        }
+        let old = crate::shared::externs::sift_cpg_mcxt_switch((*g).cx);
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            sift_rs_group_reset_state(g.cast(), AGG_RESET_RECYCLE as i32)?;
+            rows_unlock(g);
+            if (*rs).sort.is_null() {
+                (*rs).npending -= 1;
+                let next = *(*rs).pending.add((*rs).npending as usize);
+                (*rs).level = next.level;
+                (*rs).input_rows = next.rows;
+                if next.sort {
+                    row_sort_begin(&mut *g, rs, next.file.cast())?;
+                } else {
+                    file_replay(g, rs, next.file.cast())?;
                 }
-                out_seal(rs)?;
-                if !(*rs).sort.is_null() && (*rs).next_sorted.is_null() {
-                    sift_r3_rw_sort_end((*rs).sort.cast())?;
-                    (*rs).sort = ptr::null_mut();
-                }
-                if (*rs).sort.is_null() && (*rs).npending == 0 {
-                    *out_more = false;
-                    return Ok(());
-                }
-                let old = crate::shared::externs::sift_cpg_mcxt_switch((*g).cx);
-                let res = (|| -> Result<(), sift_host::SiftError> {
-                    sift_rs_group_reset_state(g.cast(), AGG_RESET_RECYCLE as i32)?;
-                    rows_unlock(g);
-                    if (*rs).sort.is_null() {
-                        (*rs).npending -= 1;
-                        let next = *(*rs).pending.add((*rs).npending as usize);
-                        (*rs).level = next.level;
-                        (*rs).input_rows = next.rows;
-                        if next.sort {
-                            row_sort_begin(&mut *g, rs, next.file.cast())?;
-                        } else {
-                            file_replay(g, rs, next.file.cast())?;
-                        }
-                        sift_host_buffile_close(next.file.cast());
-                    }
-                    if !(*rs).sort.is_null() {
-                        row_sort_replay(g, rs)?;
-                    }
-                    sift_r3_rw_group_finish(g.cast())
-                })();
-                crate::shared::externs::sift_cpg_mcxt_switch(old);
-                res?;
-                *out_more = true;
-                Ok(())
-            })(),
-            err,
-        )
+                sift_host_buffile_close(next.file.cast());
+            }
+            if !(*rs).sort.is_null() {
+                row_sort_replay(g, rs)?;
+            }
+            sift_r3_rw_group_finish(g.cast())
+        })();
+        crate::shared::externs::sift_cpg_mcxt_switch(old);
+        res?;
+        Ok(true)
     }
 }
 fn rows_deferred(rs: &AggRows) -> bool {
@@ -485,45 +467,36 @@ pub unsafe fn sift_rs_group_rows_hold(
     g: *mut c_void,
     values: *mut usize,
     isnull: *mut bool,
-    out_held: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
         let rs: *mut AggRows = (*g).rows.cast();
         if rs.is_null() {
-            *out_held = false;
-            return SiftStatus::Ok;
+            return Ok(false);
         }
         if (*rs).hold == 0 {
             let may_raise = (*g).may_overflow || (*g).merge_raises;
             let need = (!(*g).r#gen.is_null() || may_raise) && rows_deferred(&*(rs));
             (*rs).hold = if need { 1 } else { -1 };
             if (*rs).hold > 0 {
-                let mut slot = ptr::null_mut();
-                crate::try_status!(sift_r3_rw_hold_groups(
+                let slot = sift_r3_rw_hold_groups(
                     g.cast(),
                     (*rs).cx.cast(),
                     (&raw mut (*rs).held).cast(),
-                    &mut slot,
                     values,
                     isnull,
-                    err,
-                ));
+                )?;
                 (*rs).held_slot = slot.cast();
             }
         }
-        *out_held = (*rs).hold > 0;
-        SiftStatus::Ok
+        Ok((*rs).hold > 0)
     }
 }
 pub unsafe fn sift_rs_group_rows_held_next(
     g: *mut c_void,
     values: *mut usize,
     isnull: *mut bool,
-    out_got: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
         let rs: *mut AggRows = (*g).rows.cast();
@@ -532,17 +505,15 @@ pub unsafe fn sift_rs_group_rows_held_next(
             (*rs).held_slot.cast(),
             values,
             isnull,
-            out_got,
-            err,
         )
     }
 }
-pub unsafe fn sift_rs_group_rows_free(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_group_rows_free(g: *mut c_void) -> Result<(), sift_host::SiftError> {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
         let rs: *mut AggRows = (*g).rows.cast();
         if rs.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         for p in 0..(*rs).nparts as usize {
             if !(*rs).out[p].file.is_null() {
@@ -553,20 +524,14 @@ pub unsafe fn sift_rs_group_rows_free(g: *mut c_void, err: &mut SiftErrBuf) -> S
             sift_host_buffile_close((*(*rs).pending.add(i)).file.cast());
         }
         if !(*rs).sort.is_null() {
-            crate::try_status!(crate::common::status(
-                sift_r3_rw_sort_end((*rs).sort.cast()),
-                err
-            ));
+            sift_r3_rw_sort_end((*rs).sort.cast())?;
         }
-        crate::try_status!(crate::common::status(
-            sift_r3_rw_free_resources(
-                (*rs).held_slot.cast(),
-                (&raw mut (*rs).held).cast(),
-                (*rs).cx.cast()
-            ),
-            err
-        ));
+        sift_r3_rw_free_resources(
+            (*rs).held_slot.cast(),
+            (&raw mut (*rs).held).cast(),
+            (*rs).cx.cast(),
+        )?;
         (*g).rows = ptr::null_mut();
-        SiftStatus::Ok
+        Ok(())
     }
 }

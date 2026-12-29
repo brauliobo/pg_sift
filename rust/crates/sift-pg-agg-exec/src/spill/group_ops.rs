@@ -7,7 +7,7 @@ use core::ptr;
 pub use group_batch_chunk_cap as sift_rs_group_batch_chunk_cap;
 pub use group_presize_room as sift_rs_group_presize_room;
 pub use group_spill_own as sift_rs_group_spill_own;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub unsafe fn group_states_spill(g: *const c_void) -> bool {
     unsafe { states_spill_impl(g.cast()) }
 }
@@ -41,20 +41,11 @@ pub unsafe fn group_presize_room(g: *const c_void, set: *const c_void, max_presi
         max_cap * SIFT_HT_MAX_LOAD_NUM / SIFT_HT_MAX_LOAD_DEN
     }
 }
-pub unsafe fn sift_rs_group_mem_begin(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        crate::common::status(
-            sift_r3_sp_mem_begin(g.cast(), states_spill_impl(g.cast())),
-            err,
-        )
-    }
+pub unsafe fn sift_rs_group_mem_begin(g: *mut c_void) -> Result<(), SiftError> {
+    unsafe { sift_r3_sp_mem_begin(g.cast(), states_spill_impl(g.cast())) }
 }
-pub unsafe fn sift_rs_group_mem_check(
-    g: *mut c_void,
-    exact: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::common::status(native_group_mem_check(g.cast(), exact), err) }
+pub unsafe fn sift_rs_group_mem_check(g: *mut c_void, exact: bool) -> Result<(), SiftError> {
+    unsafe { native_group_mem_check(g.cast(), exact) }
 }
 pub(crate) unsafe fn native_group_mem_check(
     g: *mut CSiftAggGroup,
@@ -276,8 +267,8 @@ pub(crate) unsafe fn native_group_spill_sets(
         }
     }
 }
-pub unsafe fn sift_rs_group_spill_all(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::common::status(native_group_spill_all(g.cast()), err) }
+pub unsafe fn sift_rs_group_spill_all(g: *mut c_void) -> Result<(), SiftError> {
+    unsafe { native_group_spill_all(g.cast()) }
 }
 pub(crate) unsafe fn native_group_spill_all(
     g: *mut CSiftAggGroup,
@@ -347,8 +338,8 @@ unsafe fn in_local_tables(g: *const CSiftAggGroup) -> bool {
         group_payload(g) <= spill_cache_budget(&*g) && !arena_full(g)
     }
 }
-pub unsafe fn sift_rs_group_spill_if_over(g: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::common::status(native_group_spill_if_over(g.cast()), err) }
+pub unsafe fn sift_rs_group_spill_if_over(g: *mut c_void) -> Result<(), SiftError> {
+    unsafe { native_group_spill_if_over(g.cast()) }
 }
 pub(crate) unsafe fn native_group_spill_if_over(
     g: *mut CSiftAggGroup,
@@ -394,74 +385,60 @@ pub(crate) unsafe fn native_group_spill_if_over(
         }
     }
 }
-pub unsafe fn sift_rs_group_rows_if_over(
-    g: *mut c_void,
-    arena_cap: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_group_rows_if_over(g: *mut c_void, arena_cap: u64) -> Result<(), SiftError> {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        crate::common::status(
-            (|| -> Result<(), sift_host::SiftError> {
-                let lim = (*g).budget.wrapping_sub((*g).dist_budget);
-                if (*g).dist_put.is_some() {
-                    return Ok(());
-                }
-                if (*g).frozen {
-                    crate::guard::call_host(|eb| sift_r3_sp_rows_spill_if_grown(g.cast(), eb))?;
-                    return native_group_mem_check(g, false);
-                }
-                if (*g).nsets == 1 && !group_rows_sorting(g) {
-                    group_try_twolevel(g, set_at_mut(g, 0))?;
-                }
-                group_note_peak(g.cast());
-                let bytes = group_group_bytes(g.cast());
-                let tx_cap = (*g).tx.cap;
-                let growth = tx_cap - tx_cap.min(arena_cap);
-                let set0 = set_at(g, 0);
-                if !group_rows_sorting(g)
-                    && (*set0).tlht.is_null()
-                    && bytes.wrapping_sub(growth) > lim
-                    && bytes <= lim.saturating_add(lim / 2)
-                    && !arena_full(g)
-                    && group_rows_cheaper(g)
-                {
-                    sift_r3_sp_group_freeze(g.cast())
-                } else {
-                    native_group_spill_if_over(g)
-                }
-            })(),
-            err,
-        )
+        let lim = (*g).budget.wrapping_sub((*g).dist_budget);
+        if (*g).dist_put.is_some() {
+            return Ok(());
+        }
+        if (*g).frozen {
+            crate::guard::call_host(|eb| sift_r3_sp_rows_spill_if_grown(g.cast(), eb))?;
+            return native_group_mem_check(g, false);
+        }
+        if (*g).nsets == 1 && !group_rows_sorting(g) {
+            group_try_twolevel(g, set_at_mut(g, 0))?;
+        }
+        group_note_peak(g.cast());
+        let bytes = group_group_bytes(g.cast());
+        let tx_cap = (*g).tx.cap;
+        let growth = tx_cap - tx_cap.min(arena_cap);
+        let set0 = set_at(g, 0);
+        if !group_rows_sorting(g)
+            && (*set0).tlht.is_null()
+            && bytes.wrapping_sub(growth) > lim
+            && bytes <= lim.saturating_add(lim / 2)
+            && !arena_full(g)
+            && group_rows_cheaper(g)
+        {
+            sift_r3_sp_group_freeze(g.cast())
+        } else {
+            native_group_spill_if_over(g)
+        }
     }
 }
-pub unsafe fn sift_rs_group_spill_open(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_group_spill_open(g: *mut c_void) -> Result<(), SiftError> {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        crate::common::status(
-            (|| -> Result<(), sift_host::SiftError> {
-                group_note_peak(g.cast());
-                let (nsets, iter_budget) = ((*g).nsets, (*g).budget / 4 * 3);
-                for s in 0..nsets {
-                    let set = set_at_mut(g, s);
-                    if (*set).nk > 0 {
-                        if !(*set).tlht.is_null() {
-                            sift_r3_sp_tlht_free(set.cast())?;
-                        } else {
-                            sift_r3_sp_ht_destroy((&raw mut (*set).ht).cast())?;
-                        }
-                        let spill = (*set).spill;
-                        if !spill.is_null() {
-                            let mut it = ptr::null_mut();
-                            sift_r3_sp_gspill_iter_begin(spill.cast(), iter_budget, &mut it)?;
-                            (*set).it = it.cast();
-                        }
-                    }
+        group_note_peak(g.cast());
+        let (nsets, iter_budget) = ((*g).nsets, (*g).budget / 4 * 3);
+        for s in 0..nsets {
+            let set = set_at_mut(g, s);
+            if (*set).nk > 0 {
+                if !(*set).tlht.is_null() {
+                    sift_r3_sp_tlht_free(set.cast())?;
+                } else {
+                    sift_r3_sp_ht_destroy((&raw mut (*set).ht).cast())?;
                 }
-                Ok(())
-            })(),
-            err,
-        )
+                let spill = (*set).spill;
+                if !spill.is_null() {
+                    let mut it = ptr::null_mut();
+                    sift_r3_sp_gspill_iter_begin(spill.cast(), iter_budget, &mut it)?;
+                    (*set).it = it.cast();
+                }
+            }
+        }
+        Ok(())
     }
 }
 unsafe fn vec_row_bytes(
@@ -514,49 +491,37 @@ pub unsafe fn sift_rs_group_wide_row_bytes(
     keyvec: *const *const c_void,
     argvec: *const *const c_void,
     r: u16,
-    out_bytes: *mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<u64, SiftError> {
     let set = set.cast::<CAggSet>();
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        crate::common::status(
-            (|| -> Result<(), sift_host::SiftError> {
-                let mut bytes: u64 = 0;
-                if (*set).wide {
-                    let kidx = (*set).kidx.as_ptr();
-                    for i in 0..(*set).nk {
-                        let mut b = 0u64;
-                        vec_row_bytes(
-                            (*keyvec.add(*kidx.add(i as usize) as usize)).cast(),
-                            r,
-                            &mut b,
-                        )?;
-                        bytes += b;
-                    }
+        let mut bytes: u64 = 0;
+        if (*set).wide {
+            let kidx = (*set).kidx.as_ptr();
+            for i in 0..(*set).nk {
+                let mut b = 0u64;
+                vec_row_bytes(
+                    (*keyvec.add(*kidx.add(i as usize) as usize)).cast(),
+                    r,
+                    &mut b,
+                )?;
+                bytes += b;
+            }
+        }
+        if (*g).own_recs {
+            for (j, call) in calls(&*(*g).spec).iter().enumerate() {
+                if is_text_slot(call) || is_gen_call(call) {
+                    let mut b = 0u64;
+                    vec_row_bytes((*argvec.add(j)).cast(), r, &mut b)?;
+                    bytes += b;
                 }
-                if (*g).own_recs {
-                    for (j, call) in calls(&*(*g).spec).iter().enumerate() {
-                        if is_text_slot(call) || is_gen_call(call) {
-                            let mut b = 0u64;
-                            vec_row_bytes((*argvec.add(j)).cast(), r, &mut b)?;
-                            bytes += b;
-                        }
-                    }
-                }
-                *out_bytes = bytes;
-                Ok(())
-            })(),
-            err,
-        )
+            }
+        }
+        Ok(bytes)
     }
 }
-pub unsafe fn sift_rs_group_spill_next(
-    set: *mut c_void,
-    out_ht: *mut *const c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::common::status(spill_next(set.cast()).map(|ht| *out_ht = ht.cast()), err) }
+pub unsafe fn sift_rs_group_spill_next(set: *mut c_void) -> Result<*const c_void, SiftError> {
+    unsafe { spill_next(set.cast()).map(|ht| ht.cast()) }
 }
 pub(crate) unsafe fn spill_next(
     set: *mut CAggSet,

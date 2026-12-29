@@ -654,25 +654,10 @@ static inline void sift_hbytes_init(SiftHugeBytes *b, MemoryContext cx) {
 	memset(b, 0, sizeof(*b));
 	b->cx = cx;
 }
-static inline void sift_hbytes_free(SiftHugeBytes *b) {
-	if (b->buf != NULL)
-		pfree(b->buf);
-	memset(b, 0, sizeof(*b));
-}
 static inline void sift_hbytes_put(SiftHugeBytes *b, const void *p, Size n) {
 	if (n > 0)
 		memcpy(sift_hbytes_room(b, n), p, n);
 	b->len += n;
-}
-static inline void sift_hbytes_align(SiftHugeBytes *b) {
-	const Size	pad = MAXALIGN(b->len) - b->len;
-	if (pad > 0)
-		memset(sift_hbytes_room(b, pad), 0, pad);
-	b->len += pad;
-}
-static inline void sift_hbytes_put1(SiftHugeBytes *b, uint8 c) {
-	*sift_hbytes_room(b, 1) = c;
-	b->len++;
 }
 SiftStatus sift_pg_put_datum_byref(int64 num0, void *ptr0, uint64 value0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Datum d = (Datum)value0;
@@ -805,19 +790,11 @@ SiftStatus sift_pg_exec_proc_node(void *ptr0, void **ptr1, SiftErrBuf *err) { SI
 		(*ptr1) = TupIsNull(ts) ? NULL : ts;
 	); }
 SiftStatus sift_pg_fused_create(void *ptr0, void **ptr1, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY((*ptr1) = sift_fused_create(ptr0, value1)); }
-SiftStatus sift_pg_fused_add(void *ptr0, void *ptr1, void *ptr2, void *ptr3, uint64 value1, uint64 *value2, SiftErrBuf *err) { SIFT_LEAF_TRY((*value2) = sift_fused_add_batch(ptr0, ptr1, ptr2, ptr3, (uint32)value1)); }
 SiftStatus sift_pg_fused_each(void *ptr0, void *ptr1, void *ptr2, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		sift_fused_set_budget(ptr0, value1);
 		sift_fused_each(ptr0, (SiftFusedVisitFn)ptr1, ptr2);
 	); }
 SiftStatus sift_pg_fused_drain(void *ptr0, void *ptr1, void *ptr2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_fused_drain(ptr0, (SiftFusedVisitFn)ptr1, ptr2)); }
-SiftStatus sift_pg_hbytes_init(void *ptr0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_hbytes_init(ptr0, CurrentMemoryContext)); }
-SiftStatus sift_pg_hbytes_init_context(void *ptr0, void *ptr1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_hbytes_init(ptr0, ptr1)); }
-SiftStatus sift_pg_hbytes_free(void *ptr0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_hbytes_free(ptr0)); }
-SiftStatus sift_pg_hbytes_put(void *ptr0, void *ptr1, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_hbytes_put(ptr0, ptr1, (size_t)value1)); }
-SiftStatus sift_pg_hbytes_byte(void *ptr0, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_hbytes_put1(ptr0, (uint8)value1)); }
-SiftStatus sift_pg_hbytes_zero(void *ptr0, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY(memset(sift_hbytes_room(ptr0, (size_t)value1), 0, (size_t)value1)); }
-SiftStatus sift_pg_hbytes_align(void *ptr0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_hbytes_align(ptr0)); }
 SiftStatus sift_pg_cells_enter(void *ptr0, void *ptr1, void **ptr2, void *ptr3, void **ptr4, uint64 value0, uint64 value1, SiftErrBuf *err) {
 	SiftStatus st;
 	MemoryContext volatile saved_cx = CurrentMemoryContext;

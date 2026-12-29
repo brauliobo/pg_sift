@@ -1,4 +1,4 @@
-use crate::common::{err_failed, err_status, finish_out, host_alloc_in, host_free_ptr};
+use crate::common::{err_failed, host_alloc_in, host_free_ptr};
 use crate::proj::sort::{
     sift_r3_pg_drop_slot, sift_r3_pg_sort_bound_fixed, sift_r3_pg_sort_exec_limit_vals,
     sift_r3_pg_sort_ios_answers, sift_r3_pg_sort_ios_fill_slot, sift_r3_pg_sort_plan_limit_vals,
@@ -8,7 +8,7 @@ use crate::proj::sort::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_agg::proj::{SIFT_PROJ_VET_CACHE_SZ, limit_rows, sort_ios_type_ok, vet_cache_idx};
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 
@@ -51,17 +51,15 @@ pub(crate) unsafe fn sift_r3_rs_sort_ios_fill(
     store: *const sift_pg_table::types::CSiftF2Store,
     row: *const CSiftCell,
     cx: *mut HostMemCtx,
-    out: *mut bool,
     err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> bool {
     unsafe {
-        let ok = !slot.is_null()
+        !slot.is_null()
             && !cols.is_null()
             && !row.is_null()
-            && (0..(*cols).n.max(0) as usize)
-                .all(|i| (*row.add((*cols).leaf[i] as usize)).tag == 0)
-            && sift_r3_pg_sort_ios_fill_slot(slot.cast(), cols, store, row, cx, &mut *err);
-        finish_out(out, err, ok)
+            && (0..(*cols).n.max(0) as usize).all(|i| (*row.add((*cols).leaf[i] as usize)).tag == 0)
+            && sift_r3_pg_sort_ios_fill_slot(slot.cast(), cols, store, row, cx, &mut *err)
+            && !err_failed(err)
     }
 }
 
@@ -71,16 +69,15 @@ pub(crate) unsafe fn sift_r3_rs_sort_ios_answers(
     rel: *mut HostRel,
     addr: u64,
     vmbuf: *mut c_int,
-    out: *mut bool,
     err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> bool {
     unsafe {
-        let ok = !guard.is_null()
+        !guard.is_null()
             && !snap.is_null()
             && !rel.is_null()
             && !vmbuf.is_null()
-            && sift_r3_pg_sort_ios_answers(guard, snap, rel, addr, vmbuf, &mut *err);
-        finish_out(out, err, ok)
+            && sift_r3_pg_sort_ios_answers(guard, snap, rel, addr, vmbuf, &mut *err)
+            && !err_failed(err)
     }
 }
 
@@ -127,34 +124,27 @@ pub(crate) unsafe fn sift_r3_rs_vet_cache_take(
     c: *mut CSiftProjVetCache,
     tid: u64,
     dst: *mut u8,
-    out: *mut bool,
     err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> bool {
     unsafe {
-        let ok = if c.is_null() || dst.is_null() || (*c).ents.is_null() {
-            false
-        } else {
-            let cache = &mut *c;
-            let ent = &mut *cache.ents.add(vet_cache_idx(tid));
-            if !ent.valid || ent.tid != tid {
-                false
-            } else {
-                let tup = ent.tup;
-                ent.tup = ptr::null_mut();
-                ent.valid = false;
-                sift_r3_pg_vet_cache_copy_out(cache.slot, tup.cast(), dst, &mut *err);
-                host_free_ptr(tup);
-                !err_failed(err)
-            }
-        };
-        finish_out(out, err, ok)
+        if c.is_null() || dst.is_null() || (*c).ents.is_null() {
+            return false;
+        }
+        let cache = &mut *c;
+        let ent = &mut *cache.ents.add(vet_cache_idx(tid));
+        if !ent.valid || ent.tid != tid {
+            return false;
+        }
+        let tup = ent.tup;
+        ent.tup = ptr::null_mut();
+        ent.valid = false;
+        sift_r3_pg_vet_cache_copy_out(cache.slot, tup.cast(), dst, &mut *err);
+        host_free_ptr(tup);
+        !err_failed(err)
     }
 }
 
-pub(crate) unsafe fn sift_r3_rs_vet_cache_end(
-    c: *mut CSiftProjVetCache,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_rs_vet_cache_end(c: *mut CSiftProjVetCache, err: *mut SiftErrBuf) {
     unsafe {
         if !c.is_null() {
             let cache = &mut *c;
@@ -164,19 +154,11 @@ pub(crate) unsafe fn sift_r3_rs_vet_cache_end(
             cache.slot = ptr::null_mut();
             cache.ents = ptr::null_mut();
         }
-        err_status(err)
     }
 }
 
-pub(crate) unsafe fn sift_r3_rs_sort_bound_fixed(
-    e: *const c_void,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let ok = e.is_null() || sift_r3_pg_sort_bound_fixed(e, &mut *err);
-        finish_out(out, err, ok)
-    }
+pub(crate) unsafe fn sift_r3_rs_sort_bound_fixed(e: *const c_void, err: *mut SiftErrBuf) -> bool {
+    unsafe { (e.is_null() || sift_r3_pg_sort_bound_fixed(e, &mut *err)) && !err_failed(err) }
 }
 
 pub(crate) unsafe fn sift_r3_rs_sort_plan_limit(
@@ -202,29 +184,26 @@ pub(crate) unsafe fn sift_r3_rs_sort_exec_limit(
     limit_expr: *mut c_void,
     offset_expr: *mut c_void,
     econtext: *mut sift_abi::PgExprContext,
-    out: *mut c_int,
     err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> c_int {
+    if limit_expr.is_null() {
+        return -1;
+    }
     unsafe {
-        let res = if limit_expr.is_null() {
+        let (mut has_limit, mut n, mut off) = (false, 0i64, 0i64);
+        sift_r3_pg_sort_exec_limit_vals(
+            limit_expr,
+            offset_expr,
+            econtext,
+            &mut has_limit,
+            &mut n,
+            &mut off,
+            &mut *err,
+        );
+        if err_failed(err) || !has_limit {
             -1
         } else {
-            let (mut has_limit, mut n, mut off) = (false, 0i64, 0i64);
-            sift_r3_pg_sort_exec_limit_vals(
-                limit_expr,
-                offset_expr,
-                econtext,
-                &mut has_limit,
-                &mut n,
-                &mut off,
-                &mut *err,
-            );
-            if err_failed(err) || !has_limit {
-                -1
-            } else {
-                limit_rows(n, off)
-            }
-        };
-        finish_out(out, err, res)
+            limit_rows(n, off)
+        }
     }
 }

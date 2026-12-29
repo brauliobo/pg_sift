@@ -322,13 +322,14 @@ pub unsafe fn sift_agg_win_compatible_order(
     })) != 0
 }
 pub unsafe fn sift_agg_window_alloc(sp: *mut sift_abi::PgNode, np: c_int, no: c_int, nf: c_int) {
-    let mut request = crate::plan::pb::backend::win_scope::range_win::AllocateWindow {
-        spec: sp,
-        partitions: i64::from(np),
-        ordering: i64::from(no),
-        functions: i64::from(nf),
-    };
-    planner_entry(|| request.execute());
+    planner_entry(|| {
+        crate::plan::host::exec::bridge::allocate_window(
+            sp,
+            i64::from(np),
+            i64::from(no),
+            i64::from(nf),
+        )
+    });
 }
 pub unsafe fn sift_agg_window_datum(
     s: *mut sift_abi::PgNode,
@@ -345,24 +346,10 @@ pub unsafe fn sift_agg_window_open(
     em: *mut sift_abi::PgNode,
     ea: *mut sift_abi::PgNode,
 ) -> *mut sift_abi::PgNode {
-    let mut request = crate::plan::pb::backend::win_scope::range_win::RunWindow {
-        context: cx.cast(),
-        spec: sp,
-        source: sr.cast(),
-        cycle: cy,
-        emit: em,
-        argument: ea,
-    };
-    planner_entry(|| request.execute());
-    request.context.cast()
+    planner_entry(|| crate::plan::host::pg::window_run(cx.cast(), sp, sr.cast(), cy, em, ea))
 }
 pub unsafe fn sift_agg_window_step(r: *mut sift_abi::PgNode) -> bool {
-    let mut request = crate::plan::pb::backend::win_scope::range_win::WindowStep {
-        state: r,
-        ..Default::default()
-    };
-    planner_entry(|| request.execute());
-    request.ready != 0
+    planner_entry(|| crate::plan::host::exec::bridge::window_step(r)) != 0
 }
 pub unsafe extern "C" fn sift_agg_scope_spec_pack(
     s: *mut sift_abi::handles::ScopeSpec,

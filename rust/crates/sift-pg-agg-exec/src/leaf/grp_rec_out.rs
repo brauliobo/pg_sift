@@ -352,7 +352,7 @@ pub unsafe fn sift_rs_group_bulk_settle(g: *mut CSiftAggGroup, err: &mut SiftErr
             if !res.is_ok() {
                 break;
             }
-            let st = sift_rs_group_spill_if_over(g.cast(), err);
+            let st = crate::common::status(sift_rs_group_spill_if_over(g.cast()), err);
             if !st.is_ok() {
                 res = st;
                 break;
@@ -513,7 +513,7 @@ pub unsafe fn sift_rs_group_fold_rec(
                 }
             }
         }
-        let st = sift_rs_group_spill_if_over(g.cast(), err);
+        let st = crate::common::status(sift_rs_group_spill_if_over(g.cast()), err);
         sift_r3_mcxt_switch(old);
         st
     }

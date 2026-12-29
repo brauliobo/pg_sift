@@ -1,19 +1,15 @@
 use super::layout::ScanState;
-use crate::common::{err_failed, err_status, finish_out};
+use crate::common::err_failed;
 use crate::leaf::pg::{
     pdel_may_hit, sift_f2_pred_nleaves, sift_f2as_pg_pa_call_zone_sink, sift_f2as_pg_pin_aux,
 };
-use crate::scan::am_exec::{
-    pa_deferred_leaf_zone_impl, pa_deferred_load_elems_impl, pa_part_dicts_answer_impl,
-    pa_prefetch_window_impl, pa_zones_check_impl, scan_amendscan_impl, scan_amgetbitmap_impl,
-    scan_amrescan_impl, scan_sink_run_impl,
-};
+use crate::scan::am_exec::pa_zones_check_impl;
 use crate::scan::bridge::CSiftTidIndexEntry;
 use crate::scan::frontier::CSiftF2Bound;
 use crate::scan::layout::IndexScanPrefix;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, SiftErrBuf};
 use sift_f2_part::prune::SIFT_ZONE_NONE;
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin;
@@ -221,164 +217,33 @@ pub unsafe fn sift_f2_scan_used_cols(
     }
 }
 /* ---- Guarded Rust workers for `am.c`, `fetch.c`, `part_answer.c` ---- */
-pub(crate) unsafe fn sift_r3_rs_ambeginscan(
-    index: *mut HostRel,
-    nkeys: c_int,
-    norderbys: c_int,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _res = crate::leaf::pg::sift_f2as_pg_am_beginscan(index, nkeys, norderbys, err);
-        finish_out(out, err, _res)
-    }
-}
-pub(crate) unsafe fn sift_r3_rs_amrescan(
-    scan: *mut sift_abi::HostIndexScan,
-    scankey: *mut c_void,
-    nscankeys: c_int,
-    orderbys: *mut c_void,
-    norderbys: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { scan_amrescan_impl(scan, scankey, nscankeys, orderbys, norderbys, err) };
-    err_status(err)
-}
-pub(crate) unsafe fn sift_r3_rs_scan_sink_run(
-    scan: *mut HostF2Scan,
-    sink: *const c_void,
-    arg: *mut c_void,
-    leaves: *const c_int,
-    nleaves: c_int,
-    maybe: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { scan_sink_run_impl(scan, sink, arg, leaves, nleaves, maybe, err) };
-    err_status(err)
-}
-pub(crate) unsafe fn sift_r3_rs_amgetbitmap(
-    scan: *mut HostF2Scan,
-    tbm: *mut c_void,
-    out: &mut i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _res = scan_amgetbitmap_impl(scan, tbm, err);
-        finish_out(out, err, _res)
-    }
-}
-pub(crate) unsafe fn sift_r3_rs_amendscan(
-    scan: *mut sift_abi::HostIndexScan,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { scan_amendscan_impl(scan, err) };
-    err_status(err)
-}
-pub(crate) unsafe fn sift_r3_rs_pa_deferred_leaf_zone(
-    ctx: *mut c_void,
-    leaf: c_int,
-    zone_out: *mut SiftZone,
-    nrows_out: *mut u32,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _res = pa_deferred_leaf_zone_impl(ctx, leaf, zone_out, nrows_out, err);
-        finish_out(out, err, _res)
-    }
-}
-pub(crate) unsafe fn sift_r3_rs_pa_deferred_load_elems(
-    ctx: *mut c_void,
-    leaf: c_int,
-    elems: *const u16,
-    nelems: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pa_deferred_load_elems_impl(ctx, leaf, elems, nelems, err) };
-    err_status(err)
-}
-pub(crate) unsafe fn sift_r3_rs_pa_prefetch_window(
-    rel: *mut HostRel,
-    s: *mut HostF2Scan,
-    pin: *mut c_void,
-    pp: *const c_void,
-    schema: *const SiftColSchema,
-    dir: *const c_void,
-    zones: *const *const SiftZone,
-    bound_zones: *const SiftZone,
-    g0: u32,
-    w: *mut c_void,
-    tix: *const CSiftTidIndexEntry,
-    snap: *mut sift_abi::HostSnap,
-    offer_zones: *mut *const SiftZone,
-    offer_exc: *mut bool,
-    px: *const HostPendingIndex,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pa_prefetch_window_impl(
-            rel,
-            s,
-            pin,
-            pp,
-            schema,
-            dir,
-            zones,
-            bound_zones,
-            g0,
-            w,
-            tix,
-            snap,
-            offer_zones,
-            offer_exc,
-            px,
-            err,
-        );
-    }
-    err_status(err)
-}
-pub(crate) unsafe fn sift_r3_rs_pa_part_dicts_answer(
-    rel: *mut HostRel,
-    s: *mut HostF2Scan,
-    has_col_delta: bool,
-    pin: *mut c_void,
-    px: *const HostPendingIndex,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _res = pa_part_dicts_answer_impl(rel, s, has_col_delta, pin, px, err);
-        finish_out(out, err, _res)
-    }
-}
-pub(crate) unsafe fn sift_r3_rs_pa_zones_answer(
+pub(crate) unsafe fn pa_zones_answer_impl(
     rel: *mut HostRel,
     s: *mut HostF2Scan,
     pin: *mut c_void,
     has_col_delta: bool,
     d: *const CSiftPartDesc,
     px: *const HostPendingIndex,
-    out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    err: &mut SiftErrBuf,
+) -> bool {
     unsafe {
         let mut ng = 0u32;
         if !pa_zones_check_impl(rel, s, pin, has_col_delta, d, px, &mut ng, err)
             || err_failed(err)
             || ng == 0
         {
-            return finish_out(out, err, false);
+            return false;
         }
         let base = s.cast::<ScanState>();
         let nsink = (*base).nsink_leaves;
         let sink_leaves = (*base).sink_leaves;
         if nsink <= 0 || sink_leaves.is_null() {
-            return finish_out(out, err, false);
+            return false;
         }
         let zbuf: *mut CSiftF2PartZone =
             crate::proj::sort_open::alloc_host_array(ptr::null_mut(), nsink as usize, 8, false);
         if zbuf.is_null() {
-            return finish_out(out, err, false);
+            return false;
         }
         for (j, &leaf) in sift_pg_base::guard::opt_slice(sink_leaves, nsink as usize)
             .iter()
@@ -387,23 +252,19 @@ pub(crate) unsafe fn sift_r3_rs_pa_zones_answer(
             let z = sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 3, leaf as u32, err)
                 .cast::<SiftZone>();
             if err_failed(err) || z.is_null() {
-                return finish_out(out, err, false);
+                return false;
             }
             let mut mn = i64::MAX;
             let mut mx = i64::MIN;
             for zg in sift_pg_base::guard::opt_slice(z, ng as usize) {
                 if (zg.flags & SIFT_ZONE_NONE) != 0 {
-                    return finish_out(out, err, false);
+                    return false;
                 }
                 mn = mn.min(zg.min_bits as i64);
                 mx = mx.max(zg.max_bits as i64);
             }
             *zbuf.add(j) = CSiftF2PartZone { min: mn, max: mx };
         }
-        finish_out(
-            out,
-            err,
-            sift_f2as_pg_pa_call_zone_sink(s, d.cast(), zbuf.cast(), &mut *err),
-        )
+        sift_f2as_pg_pa_call_zone_sink(s, d.cast(), zbuf.cast(), &mut *err) && !err_failed(err)
     }
 }

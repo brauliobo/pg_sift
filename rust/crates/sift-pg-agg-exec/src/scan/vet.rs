@@ -55,23 +55,15 @@ pub unsafe fn sift_agg_vet_fence(
         (*v).vm_arg = arg;
     }
 }
-unsafe fn row_visible(
-    v: &mut CSiftAggVet,
-    addr: u64,
-    vis_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn row_visible(v: &mut CSiftAggVet, addr: u64) -> Result<bool, sift_host::SiftError> {
     let blk = (addr >> 16) as u32;
     if blk != v.vm_blk {
         v.vm_blk = blk;
         let mut vis = false;
-        crate::try_status!(unsafe {
-            crate::common::status(sift_r3_vet_vm_all_visible(v, blk, &mut vis), err)
-        });
+        unsafe { sift_r3_vet_vm_all_visible(v, blk, &mut vis)? };
         v.vm_visible = vis;
     }
-    *vis_out = v.vm_visible;
-    SiftStatus::Ok
+    Ok(v.vm_visible)
 }
 unsafe fn collect_dirty(
     v: &mut CSiftAggVet,
@@ -95,7 +87,7 @@ unsafe fn collect_dirty(
                 let addr = *tid.add(off + r);
                 let mut skip = false;
                 if vm {
-                    crate::guard::call_host(|__eb| row_visible(v, addr, &mut skip, __eb))?;
+                    skip = row_visible(v, addr)?;
                     if skip {
                         *vm_used = true;
                     }
@@ -190,10 +182,8 @@ pub unsafe fn sift_rs_agg_vet_mask(
         }
         if vm_used && let Some(trust_fn) = v_ref.vm_trusted {
             let mut trusted = false;
-            crate::try_status!(sift_r3_vet_vm_trusted(
-                trust_fn,
-                v_ref.vm_arg.cast(),
-                &mut trusted,
+            crate::try_status!(crate::common::status(
+                sift_r3_vet_vm_trusted(trust_fn, v_ref.vm_arg.cast()).map(|v| trusted = v),
                 err
             ));
             if !trusted {
@@ -241,8 +231,9 @@ pub unsafe fn sift_rs_agg_vet_mask(
                 }
             }
             let mut found = false;
-            crate::try_status!(sift_r3_vet_fetch_blkoff(
-                v_ref, r.blk, r.off, &mut found, err
+            crate::try_status!(crate::common::status(
+                sift_r3_vet_fetch_blkoff(v_ref, r.blk, r.off).map(|v| found = v),
+                err
             ));
             if !found {
                 let row = usize::from(r.row);

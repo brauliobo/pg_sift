@@ -230,13 +230,10 @@ unsafe fn limit_ok(
         return false;
     }
     unsafe {
-        let (mut f1, mut f2) = (false, false);
-        sift_r3_rs_sort_bound_fixed(sh.limit_count, &mut f1, &mut *err);
-        if has_err(err) || !f1 {
+        if !sift_r3_rs_sort_bound_fixed(sh.limit_count, &mut *err) || has_err(err) {
             return false;
         }
-        sift_r3_rs_sort_bound_fixed(sh.limit_offset, &mut f2, &mut *err);
-        if has_err(err) || !f2 {
+        if !sift_r3_rs_sort_bound_fixed(sh.limit_offset, &mut *err) || has_err(err) {
             return false;
         }
         let mut lim: c_int = 0;

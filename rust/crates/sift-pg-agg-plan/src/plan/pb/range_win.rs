@@ -61,13 +61,7 @@ fn invoke_period_cb(
     lo: f64,
     hi: f64,
 ) -> Result<f64, SiftError> {
-    let mut ca = backend::win_scope::range_win::CombineValues::default();
-    ca.state = cb;
-    ca.function = ctx;
-    ca.left = lo;
-    ca.right = hi;
-    ca.execute()?;
-    Ok(ca.left)
+    crate::plan::host::exec::bridge::combine_values(cb, ctx, lo, hi)
 }
 pub(super) fn range_join_periods_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -123,14 +117,10 @@ pub(super) fn range_join_periods_rs(
                     if let Some(ranges) = range_join_dim_range_consts(root, other)? {
                         let cvi = query::var_info(col.cast_mut());
                         for k in 0..list_len(ranges) {
-                            let mut dv = backend::win_scope::range_win::DateRange {
-                                expression: list_nth(ranges, k),
-                                ..Default::default()
-                            };
-                            dv.execute()?;
-                            if dv.valid != 0 && dv.high >= dv.low {
-                                window_days += dv.high - dv.low + 1.0;
-                                cb_sum += invoke_period_cb(cb, ctx, dv.low, dv.high)?;
+                            let dv = crate::plan::host::pg::range_dates(list_nth(ranges, k))?;
+                            if dv.valid != 0 && dv.hi >= dv.lo {
+                                window_days += dv.hi - dv.lo + 1.0;
+                                cb_sum += invoke_period_cb(cb, ctx, dv.lo, dv.hi)?;
                                 found_att = cvi.attno as i16;
                             }
                         }
@@ -270,11 +260,13 @@ pub(super) fn win_rolling_frame_rs(
             return Ok(false);
         }
     }
-    let mut wr = backend::win_scope::range_win::SetFrame::default();
-    wr.flags = u64::from(custom);
-    wr.spec = out;
-    [wr.start, wr.end, wr.offset] = [i64::from(range), i64::from(fstart), i64::from(fend)];
-    wr.execute()?;
+    crate::plan::host::exec::bridge::set_frame(
+        out,
+        i64::from(range),
+        i64::from(fstart),
+        i64::from(fend),
+        u64::from(custom),
+    )?;
     Ok(true)
 }
 fn win_clause_prefix_of(
@@ -639,17 +631,11 @@ pub(super) fn win_datum_rs(
                 let lo = v.raw[0];
                 let hi = v.raw[1] as i64;
                 if res_ty == NUMERICOID {
-                    let mut da = backend::win_scope::range_win::ScaledNumeric::default();
-                    da.datum = lo;
-                    da.scale = hi;
-                    da.precision = 0;
-                    da.execute()?;
-                    return Ok(da.value);
+                    return crate::plan::host::exec::bridge::scaled_numeric(lo, hi, 0);
                 }
                 let sign_ext = if (lo as i64) < 0 { -1i64 } else { 0i64 };
                 if hi != sign_ext {
-                    let mut da = backend::win_scope::range_win::Overflow::default();
-                    da.execute()?;
+                    crate::plan::host::pg::bigint_overflow()?;
                 }
                 Ok(lo)
             }
@@ -661,12 +647,7 @@ pub(super) fn win_datum_rs(
                 let hi_w = v.raw[1];
                 let coef_hi = (hi_w as u32 as i32) as i64;
                 let scale = ((hi_w >> 32) as u32 as i32) as i64;
-                let mut da = backend::win_scope::range_win::ScaledNumeric::default();
-                da.datum = lo;
-                da.scale = coef_hi;
-                da.precision = scale;
-                da.execute()?;
-                Ok(da.value)
+                crate::plan::host::exec::bridge::scaled_numeric(lo, coef_hi, scale)
             }
             SWIN_MIN | SWIN_MAX | SWIN_LAG | SWIN_LEAD | SWIN_FIRST_VALUE | SWIN_LAST_VALUE
             | SWIN_NTH_VALUE => {
@@ -690,12 +671,7 @@ pub(super) fn win_datum_rs(
                     } else {
                         v.raw[1] as i64
                     };
-                    let mut da = backend::win_scope::range_win::ScaledNumeric::default();
-                    da.datum = lo;
-                    da.scale = hi;
-                    da.precision = arg_sc;
-                    da.execute()?;
-                    return Ok(da.value);
+                    return crate::plan::host::exec::bridge::scaled_numeric(lo, hi, arg_sc);
                 }
                 if arg_ty == FLOAT8OID {
                     return Ok(v.raw[0]);
@@ -703,26 +679,22 @@ pub(super) fn win_datum_rs(
                 if arg_ty == FLOAT4OID {
                     return Ok((v.as_f64() as f32).to_bits() as u64);
                 }
-                let mut da = backend::win_scope::range_win::IntDatum::default();
-                da.type_id = arg_ty as u64;
-                da.value = v.as_i64();
-                da.execute()?;
-                Ok(da.datum)
+                let iv = v.as_i64();
+                Ok(if arg_ty == 21 {
+                    iv as i16 as u16 as u64
+                } else if arg_ty == 23 || arg_ty == 1082 {
+                    iv as i32 as u32 as u64
+                } else {
+                    iv as u64
+                })
             }
             _ => Ok(v.raw[0]),
         }
     }
 }
 pub(super) fn export_datebin_raise(s: u32) -> Result<(), SiftError> {
-    let mut da = backend::win_scope::range_win::CheckDateBin::default();
-    da.stride = u64::from(s);
-    da.execute()
+    crate::plan::host::pg::datebin_check(u64::from(s))
 }
 pub(super) fn export_numavg_datum(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let mut da = backend::win_scope::range_win::AverageNumeric {
-        aggregate: a,
-        ..Default::default()
-    };
-    da.execute()?;
-    Ok(da.datum)
+    crate::plan::host::exec::bridge::average_numeric(a)
 }

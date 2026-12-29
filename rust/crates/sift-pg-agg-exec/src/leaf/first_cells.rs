@@ -351,7 +351,7 @@ pub unsafe fn sift_r3_cells_leave_pg(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let st = sift_rs_group_spill_if_over(g.cast(), err);
+        let st = crate::common::status(sift_rs_group_spill_if_over(g.cast()), err);
         sift_r3_mcxt_switch(old_cx);
         st
     }

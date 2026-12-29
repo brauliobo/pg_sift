@@ -75,12 +75,10 @@ unsafe fn sort_begin_scan(
         if s.null_arg {
             s.limit = 0;
         } else {
-            let mut lim = 0;
-            sift_r3_rs_sort_exec_limit(
+            let lim = sift_r3_rs_sort_exec_limit(
                 s.limit_expr.cast(),
                 s.offset_expr.cast(),
                 econtext.cast(),
-                &mut lim,
                 &mut *err,
             );
             if has_err(err) {
@@ -212,14 +210,12 @@ pub(crate) unsafe extern "C" fn sift_rs_projsort_vet_row(
             let snap = info[1];
             let cur_rel = info[2];
             if !quals && !br.index.is_null() {
-                let mut ans = false;
-                sift_r3_rs_sort_ios_answers(
+                let ans = sift_r3_rs_sort_ios_answers(
                     guard,
                     snap.cast(),
                     cur_rel.cast(),
                     tid,
                     &mut br.vmbuf,
-                    &mut ans,
                     err,
                 );
                 return_on_error!(err, false);
@@ -284,28 +280,24 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut ScanState) -> *mut sift_
                     let vis_ok = if br.index.is_null() {
                         true
                     } else {
-                        let mut ans = false;
-                        sift_r3_rs_sort_ios_answers(
+                        let ans = sift_r3_rs_sort_ios_answers(
                             sift_agg_proj_sort_guard(br.scan),
                             snap.cast(),
                             cur_rel.cast(),
                             tid,
                             &mut br.vmbuf,
-                            &mut ans,
                             err,
                         );
                         return_on_error!(err, ptr::null_mut());
                         ans
                     };
                     if vis_ok {
-                        let mut filled = false;
-                        sift_r3_rs_sort_ios_fill(
+                        let filled = sift_r3_rs_sort_ios_fill(
                             slot.cast(),
                             &s.iosc,
                             br.store,
                             row,
                             per_tup_cx.cast(),
-                            &mut filled,
                             err,
                         );
                         return_on_error!(err, ptr::null_mut());
@@ -314,8 +306,7 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut ScanState) -> *mut sift_
                         }
                     }
                 }
-                let mut hit = false;
-                sift_r3_rs_vet_cache_take(&mut br.vet_cache, tid, slot.cast(), &mut hit, err);
+                let hit = sift_r3_rs_vet_cache_take(&mut br.vet_cache, tid, slot.cast(), err);
                 return_on_error!(err, ptr::null_mut());
                 if hit {
                     br.nfetch += i64::from(s.ios);

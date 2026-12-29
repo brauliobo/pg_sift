@@ -25,11 +25,3 @@ pub(crate) fn try_out<T>(
 pub(super) unsafe fn try_pg_err<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> SiftStatus {
     unsafe { crate::common::status(try_pg(f), err) }
 }
-#[inline]
-pub(super) unsafe fn pg_out<T: Copy>(
-    err: *mut SiftErrBuf,
-    call: impl FnOnce() -> T,
-    write: impl FnOnce(T),
-) -> SiftStatus {
-    unsafe { crate::common::status(try_out(call, write), err) }
-}

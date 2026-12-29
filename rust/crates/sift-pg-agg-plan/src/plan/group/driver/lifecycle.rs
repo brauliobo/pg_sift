@@ -109,7 +109,7 @@ pub unsafe fn group_new_run(
             };
             host_new_tail(&mut fin)?;
             sift_rs_group_spill_own(g.cast());
-            host_result!(sift_rs_group_mem_begin(g.cast()))?;
+            sift_rs_group_mem_begin(g.cast())?;
             for s in 0..(grp.nsets.max(0) as usize) {
                 let set_ptr = grp.set.add(s);
                 if !group_compact_eligible(g.cast(), set_ptr.cast()) {
@@ -128,7 +128,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
         let grp = &mut *g;
         let old_cx = sift_r3_mcxt_switch(grp.cx);
         let res = (|| -> Result<(), SiftError> {
-            host_result!(sift_rs_group_rows_drain(g.cast()))?;
+            sift_rs_group_rows_drain(g.cast())?;
             host_result!(sift_rs_group_dist_finish(g))?;
             let mut fa = CGrpArgs {
                 g,
@@ -136,8 +136,8 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
                 ..CGrpArgs::default()
             };
             host_finish_cparts(&mut fa)?;
-            host_result!(sift_rs_group_spill_if_over(g.cast()))?;
-            host_result!(sift_rs_group_mem_check(g.cast(), true))?;
+            sift_rs_group_spill_if_over(g.cast())?;
+            sift_rs_group_mem_check(g.cast(), true)?;
             if !grp.r#gen.is_null() {
                 let mut ga = CGrpArgs {
                     g,
@@ -145,7 +145,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
                     ..CGrpArgs::default()
                 };
                 host_finish_cparts(&mut ga)?;
-                host_result!(sift_rs_group_mem_check(g.cast(), true))?;
+                sift_rs_group_mem_check(g.cast(), true)?;
             }
             grp.cur = 0;
             for s in 0..(grp.nsets.max(0) as usize) {
@@ -155,7 +155,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
                 st.emitted = false;
             }
             if grp.spilled {
-                host_result!(sift_rs_group_spill_all(g.cast()))?;
+                sift_rs_group_spill_all(g.cast())?;
             }
             let mut ra = CGrpArgs {
                 g,
@@ -164,7 +164,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
             host_raise_overflow(&mut ra)?;
             group_note_peak(g.cast());
             if grp.spilled {
-                host_result!(sift_rs_group_spill_open(g.cast()))?;
+                sift_rs_group_spill_open(g.cast())?;
             }
             Ok(())
         })();
@@ -254,9 +254,7 @@ pub(crate) unsafe fn tables_next_inner(
                             ht_ptr = ptr::null();
                             break;
                         }
-                        let next_ht = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                            sift_rs_group_spill_next(set_ptr.cast(), output, eb)
-                        })?;
+                        let next_ht = sift_rs_group_spill_next(set_ptr.cast())?;
                         ht_ptr = next_ht.cast::<CSiftSaltedHT>();
                         if ht_ptr.is_null() {
                             break;
@@ -298,10 +296,7 @@ pub(crate) unsafe fn tables_next_inner(
                 host_tables_next_step(&mut da)?;
                 return Ok(true);
             }
-            let more = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_rs_group_rows_replay(g.cast(), output, eb)
-            })?;
-            if !more {
+            if !sift_rs_group_rows_replay(g.cast())? {
                 return Ok(false);
             }
         }
@@ -324,13 +319,8 @@ pub unsafe fn group_next_run(
             host_bulk_next(&mut ha)?;
             Ok(ha.flag_b)
         } else {
-            let held = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_rs_group_rows_hold(g.cast(), values, isnull, output, eb)
-            })?;
-            if held {
-                sift_pg_base::guard::host_out(false, |output, eb| {
-                    sift_rs_group_rows_held_next(g.cast(), values, isnull, output, eb)
-                })
+            if sift_rs_group_rows_hold(g.cast(), values, isnull)? {
+                sift_rs_group_rows_held_next(g.cast(), values, isnull)
             } else {
                 tables_next_inner(g, values.cast::<u64>(), isnull)
             }
@@ -340,7 +330,7 @@ pub unsafe fn group_next_run(
 pub unsafe fn group_free_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
         let grp = &mut *g;
-        host_result!(sift_rs_group_rows_free(g.cast()))?;
+        sift_rs_group_rows_free(g.cast())?;
         for s in 0..(grp.nsets.max(0) as usize) {
             group_compact_free(grp.set.add(s).cast());
         }

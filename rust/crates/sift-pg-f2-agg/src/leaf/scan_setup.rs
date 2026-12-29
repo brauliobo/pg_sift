@@ -721,7 +721,7 @@ pub unsafe fn sift_f2as_pg_agg_arms_scan_run(
         {
             return;
         }
-        let st = crate::scan::fetch_part::sift_r3_rs_scan_sink_run(
+        crate::scan::am_exec::scan_sink_run_impl(
             scan.cast(),
             cbs1[1], // f2as_arms_sink_cb
             arms_ctx,
@@ -730,7 +730,7 @@ pub unsafe fn sift_f2as_pg_agg_arms_scan_run(
             false,
             &mut *err,
         );
-        if st != SiftStatus::Ok {
+        if crate::common::err_failed(err) {
             return;
         }
         crate::source::datum_sink::sift_f2_agg_flush_grans(lead.cast());

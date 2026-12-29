@@ -19,9 +19,7 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_index_rescan(p_0: *mut sift_abi::HostIndexScan, p_1: *mut sift_abi::handles::ScanKeyData, i32_1: i32);
     #[link_name = "sift_pg_index_endscan"]
     pub(crate) fn sift_pg_f2scan_index_endscan(p_0: *mut sift_abi::HostIndexScan);
-    pub(crate) fn sift_pg_f2scan_f2_store_scan_close(p_0: *mut sift_abi::handles::SiftStoreScan);
     pub(crate) fn sift_pg_f2scan_agg_vet_begin(p_0: *mut sift_abi::handles::SiftAggVet, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostSnap, p_3: *mut sift_abi::handles::SiftAggScanStats);
-    pub(crate) fn sift_pg_f2scan_agg_vet_end(p_0: *mut sift_abi::handles::SiftAggVet);
     pub(crate) fn sift_pg_f2scan_agg_vet_mask(p_0: *mut sift_abi::handles::SiftAggVet, p_1: *mut u64, p_2: *mut c_void, u32_0: *mut u32, i32_1: i32, i32_2: i32);
     pub(crate) fn sift_pg_f2scan_agg_vet_fetch(p_0: *mut sift_abi::handles::SiftAggVet, b_0: *mut bool, u64_0: u64);
 }
@@ -67,6 +65,8 @@ pg_try_status_fns! {
     pub(crate) sift_pg_f2scan_f2_store_scan_morsel_begin(p_0: *mut sift_abi::handles::SiftStoreScan, p_1: *mut u64) => sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_morsel_begin(p_0.cast(), p_1);
     pub(crate) sift_pg_f2scan_f2_store_morsel_stream(p_0: *mut sift_abi::handles::SiftStoreScan, p_1: *mut c_void, p_2: *mut c_void) => sift_pg_f2_storage::storage::store::scan::sift_f2_store_morsel_stream(p_0.cast(), p_1, p_2);
     pub(crate) sift_pg_f2scan_vis_f2_current(p_0: *mut sift_abi::handles::SiftVisF2Guard, b_0: *mut bool) => *b_0 = sift_pg_f2_storage::manifest::fm_entry::sift_vis_f2_current(p_0.cast());
+    pub(crate) sift_pg_f2scan_f2_store_scan_close(p_0: *mut sift_abi::handles::SiftStoreScan) => sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_close(p_0.cast());
+    pub(crate) sift_pg_f2scan_agg_vet_end(p_0: *mut sift_abi::handles::SiftAggVet) => sift_pg_f2_scope::scope::unnest::run::host::sift_agg_vet_end(p_0);
 }
 
 #[inline]
