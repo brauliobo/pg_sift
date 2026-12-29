@@ -17,40 +17,101 @@ const PCK2_DECODED_CACHE_MAX: usize = 16 * 1024 * 1024;
 const PCK2_DIR_CACHE_MAX: u64 = 16 * 1024 * 1024;
 const PCK2_KEY_INDEX_CACHE_MAX: usize = 4 * 1024 * 1024;
 const PCK2_KEY_INDEX_MAX_ENTRIES: usize = 64;
-const PCK2_KEY_INDEX_MAX_MEMBERS: usize = 16_384;
-const PCK2_KEY_INDEX_MAX_SPAN: u64 = 2_097_152;
+const PCK2_KEY_INDEX_MAX_MEMBERS: usize = 131_072;
+const PCK2_KEY_INDEX_MAX_SPAN: u64 = 8_388_608;
 const PCK2_KEY_INDEX_BITSET_L1_BYTES: usize = 16 * 1024;
 const PCK2_KEY_INDEX_MAX_SCAN_MEMBERS: u64 = 2_000_000;
-const PCK2_KEY_INDEX_EMPTY_SLOT: u64 = u64::MAX;
 const PCK2_KEY_PROBE_TRACK_SLOTS: usize = 16;
 
-#[inline]
-fn pck2_check_interrupts() -> Result<(), SiftError> {
-    check_interrupts()
+trait HashSlot: Copy + Eq {
+    const EMPTY: Self;
+    fn from_member(m: i64) -> Option<Self>;
+    fn hash(self) -> usize;
+}
+
+impl HashSlot for u32 {
+    const EMPTY: Self = u32::MAX;
+    #[inline(always)]
+    fn from_member(m: i64) -> Option<Self> {
+        ((m as u64) <= u64::from(u32::MAX)).then_some(m as u32)
+    }
+    #[inline(always)]
+    fn hash(self) -> usize {
+        let mut x = self ^ (self >> 16);
+        x = x.wrapping_mul(0x45D9_F3B);
+        (x ^ (x >> 16)) as usize
+    }
+}
+
+impl HashSlot for u64 {
+    const EMPTY: Self = u64::MAX;
+    #[inline(always)]
+    fn from_member(m: i64) -> Option<Self> {
+        Some(m as u64)
+    }
+    #[inline(always)]
+    fn hash(self) -> usize {
+        let mut x = self ^ (self >> 30);
+        x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        (x ^ (x >> 27)) as usize
+    }
+}
+
+fn build_hash_table<T: HashSlot>(members: &[i64], cap: usize) -> (Box<[T]>, bool) {
+    let mut table = vec![T::EMPTY; cap].into_boxed_slice();
+    let (mask, mut has_sentinel) = (cap - 1, false);
+    for &m in members {
+        let Some(v) = T::from_member(m) else { continue };
+        if v == T::EMPTY {
+            has_sentinel = true;
+            continue;
+        }
+        let mut slot = v.hash() & mask;
+        while table[slot] != T::EMPTY && table[slot] != v {
+            slot = (slot + 1) & mask;
+        }
+        table[slot] = v;
+    }
+    (table, has_sentinel)
 }
 
 #[inline(always)]
-fn hash_member_bits(bits: u64) -> usize {
-    let mut x = bits;
-    x ^= x >> 30;
-    x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    (x ^ (x >> 27)) as usize
+fn probe_bitset_chunk(lo: i64, span: u64, words: &[u64], members: &[i64], keep: &mut [bool]) {
+    for (dst, &mem) in keep.iter_mut().zip(members) {
+        let off = (mem as u64).wrapping_sub(lo as u64);
+        *dst = off <= span && ((words[(off >> 6) as usize] >> (off & 63)) & 1) != 0;
+    }
+}
+
+#[inline(always)]
+fn probe_hash_chunk<T: HashSlot>(table: &[T], hs: bool, members: &[i64], keep: &mut [bool]) {
+    let Some(mask) = table.len().checked_sub(1) else { return };
+    for (dst, &mem) in keep.iter_mut().zip(members) {
+        let Some(v) = T::from_member(mem) else {
+            *dst = false;
+            continue;
+        };
+        *dst = if v == T::EMPTY {
+            hs
+        } else {
+            let mut slot = v.hash() & mask;
+            loop {
+                let cur = table[slot];
+                if cur == v { break true; }
+                if cur == T::EMPTY { break false; }
+                slot = (slot + 1) & mask;
+            }
+        };
+    }
 }
 
 #[derive(Debug)]
 enum KeyMemberSet {
     Empty,
     Single(i64),
-    Bitset {
-        min: i64,
-        max: i64,
-        words: Box<[u64]>,
-    },
-    Hash {
-        slots: Box<[u64]>,
-        mask: usize,
-        has_sentinel: bool,
-    },
+    Bitset { min: i64, span: u64, words: Box<[u64]> },
+    Hash32 { table: Box<[u32]>, has_sentinel: bool },
+    Hash64 { slots: Box<[u64]>, has_sentinel: bool },
     TooLarge,
 }
 
@@ -70,6 +131,7 @@ impl KeyMemberSet {
         if !can_bitset && !can_hash {
             return Self::TooLarge;
         }
+        let fits_u32 = min >= 0 && max <= i64::from(u32::MAX);
         let bitset_words = if can_bitset { (span as usize) / 64 + 1 } else { usize::MAX };
         let bitset_bytes = bitset_words.saturating_mul(size_of::<u64>());
         let hash_cap = if can_hash {
@@ -77,7 +139,8 @@ impl KeyMemberSet {
         } else {
             usize::MAX
         };
-        let hash_bytes = hash_cap.saturating_mul(size_of::<u64>());
+        let slot_size = if fits_u32 { size_of::<u32>() } else { size_of::<u64>() };
+        let hash_bytes = hash_cap.saturating_mul(slot_size);
         if can_bitset
             && (!can_hash
                 || bitset_bytes <= hash_bytes
@@ -88,23 +151,14 @@ impl KeyMemberSet {
                 let off = (m as u64).wrapping_sub(min as u64) as usize;
                 words[off >> 6] |= 1u64 << (off & 63);
             }
-            return Self::Bitset { min, max, words };
+            return Self::Bitset { min, span, words };
         }
-        let mut slots = vec![PCK2_KEY_INDEX_EMPTY_SLOT; hash_cap].into_boxed_slice();
-        let (mask, mut has_sentinel) = (hash_cap - 1, false);
-        for &m in members {
-            let bits = m as u64;
-            if bits == PCK2_KEY_INDEX_EMPTY_SLOT {
-                has_sentinel = true;
-                continue;
-            }
-            let mut slot = hash_member_bits(bits) & mask;
-            while slots[slot] != PCK2_KEY_INDEX_EMPTY_SLOT {
-                slot = (slot + 1) & mask;
-            }
-            slots[slot] = bits;
+        if fits_u32 {
+            let (table, has_sentinel) = build_hash_table::<u32>(members, hash_cap);
+            return Self::Hash32 { table, has_sentinel };
         }
-        Self::Hash { slots, mask, has_sentinel }
+        let (slots, has_sentinel) = build_hash_table::<u64>(members, hash_cap);
+        Self::Hash64 { slots, has_sentinel }
     }
 
     #[inline]
@@ -112,68 +166,37 @@ impl KeyMemberSet {
         match self {
             Self::Empty | Self::Single(_) | Self::TooLarge => 0,
             Self::Bitset { words, .. } => words.len() * size_of::<u64>(),
-            Self::Hash { slots, .. } => slots.len() * size_of::<u64>(),
+            Self::Hash32 { table, .. } => table.len() * size_of::<u32>(),
+            Self::Hash64 { slots, .. } => slots.len() * size_of::<u64>(),
         }
     }
 
     fn probe_slice(&self, members: &[i64], keep: &mut [bool]) -> Result<(), SiftError> {
-        match self {
-            Self::Empty => {
-                keep.fill(false);
-            }
-            Self::Single(m0) => {
-                let target = *m0;
-                for (i, (dst, &mem)) in keep.iter_mut().zip(members).enumerate() {
-                    if (i & 4095) == 0 {
-                        pck2_check_interrupts()?;
+        if matches!(self, Self::Empty) {
+            keep.fill(false);
+            return Ok(());
+        }
+        if matches!(self, Self::TooLarge) {
+            return Ok(());
+        }
+        for (mc, kc) in members.chunks(4096).zip(keep.chunks_mut(4096)) {
+            check_interrupts()?;
+            match self {
+                Self::Single(m0) => {
+                    let target = *m0;
+                    for (dst, &mem) in kc.iter_mut().zip(mc) {
+                        *dst = mem == target;
                     }
-                    *dst = mem == target;
                 }
-            }
-            Self::Bitset { min, max, words } => {
-                let (lo, hi) = (*min, *max);
-                for (i, (dst, &mem)) in keep.iter_mut().zip(members).enumerate() {
-                    if (i & 4095) == 0 {
-                        pck2_check_interrupts()?;
-                    }
-                    *dst = if mem < lo || mem > hi {
-                        false
-                    } else {
-                        let off = (mem as u64).wrapping_sub(lo as u64) as usize;
-                        (words[off >> 6] >> (off & 63)) & 1 != 0
-                    };
+                Self::Bitset { min, span, words } => probe_bitset_chunk(*min, *span, words, mc, kc),
+                Self::Hash32 { table, has_sentinel } => {
+                    probe_hash_chunk(table, *has_sentinel, mc, kc);
                 }
-            }
-            Self::Hash {
-                slots,
-                mask,
-                has_sentinel,
-            } => {
-                let m = *mask;
-                let hs = *has_sentinel;
-                for (i, (dst, &mem)) in keep.iter_mut().zip(members).enumerate() {
-                    if (i & 4095) == 0 {
-                        pck2_check_interrupts()?;
-                    }
-                    let bits = mem as u64;
-                    *dst = if bits == PCK2_KEY_INDEX_EMPTY_SLOT {
-                        hs
-                    } else {
-                        let mut slot = hash_member_bits(bits) & m;
-                        loop {
-                            let cur = slots[slot];
-                            if cur == bits {
-                                break true;
-                            }
-                            if cur == PCK2_KEY_INDEX_EMPTY_SLOT {
-                                break false;
-                            }
-                            slot = (slot + 1) & m;
-                        }
-                    };
+                Self::Hash64 { slots, has_sentinel } => {
+                    probe_hash_chunk(slots, *has_sentinel, mc, kc);
                 }
+                Self::Empty | Self::TooLarge => {}
             }
-            Self::TooLarge => {}
         }
         Ok(())
     }
@@ -636,7 +659,7 @@ impl Pck2Cache {
         let mut matched: Vec<i64> = Vec::new();
         for bidx in 0..self.blocks.len() {
             if (bidx & 63) == 0 {
-                pck2_check_interrupts()?;
+                check_interrupts()?;
             }
             if let Some(ref blk) = self.decoded[bidx] {
                 blk.collect_key_members(key, &mut matched);
@@ -710,9 +733,7 @@ impl Pck2Cache {
         } else if self.key_index_budget > 0 && self.hdr.nmembers <= PCK2_KEY_INDEX_MAX_SCAN_MEMBERS
         {
             let (calls, probed) = self.record_key_probe(k0, members.len());
-            let should_build = (calls >= 2 && probed >= 64)
-                || (members.len() >= 256
-                    && (members.len() as u64).saturating_mul(8) >= self.hdr.nmembers);
+            let should_build = (calls >= 2 && probed >= 64) || members.len() >= 256;
             if should_build {
                 let set = self.build_key_index(s, k0)?;
                 let usable = !matches!(set, KeyMemberSet::TooLarge);
@@ -729,7 +750,7 @@ impl Pck2Cache {
         let mut idx = self.last_member_idx;
         for (i, &mem) in members.iter().enumerate() {
             if (i & 1023) == 0 {
-                pck2_check_interrupts()?;
+                check_interrupts()?;
             }
             let hit = self
                 .with_member_keys(s, mem, &mut bidx, &mut idx, |mk| {
@@ -759,7 +780,15 @@ impl Pck2Cache {
             return Ok(());
         }
         if keys.len() == 1 {
-            return self.probe_single_key(s, keys[0], members, keep);
+            let k0 = keys[0];
+            if let Some(first) = self.key_indexes.first_mut() {
+                if first.key == k0 && !matches!(first.set, KeyMemberSet::TooLarge) {
+                    self.key_index_clock = self.key_index_clock.wrapping_add(1);
+                    first.last_used = self.key_index_clock;
+                    return first.set.probe_slice(members, keep);
+                }
+            }
+            return self.probe_single_key(s, k0, members, keep);
         }
         let mut skeys = keys.to_vec();
         skeys.sort_unstable();
@@ -772,7 +801,7 @@ impl Pck2Cache {
         let small = skeys.len() <= 8;
         for (i, &mem) in members.iter().enumerate() {
             if (i & 1023) == 0 {
-                pck2_check_interrupts()?;
+                check_interrupts()?;
             }
             let hit = self
                 .with_member_keys(s, mem, &mut bidx, &mut idx, |mk| {
@@ -828,7 +857,7 @@ impl Pck2Cache {
             let mut idx = self.last_member_idx;
             for (i, &mem) in members.iter().enumerate() {
                 if (i & 1023) == 0 {
-                    pck2_check_interrupts()?;
+                    check_interrupts()?;
                 }
                 let found = self.with_member_keys(s, mem, &mut bidx, &mut idx, |mk| {
                     if mk.len() == 1 {
@@ -922,15 +951,24 @@ impl Pck2Cache {
         self.key_indexes.iter().any(|e| e.key == key)
     }
 
+    pub fn key_index_kind(&self, key: i64) -> Option<&'static str> {
+        self.key_indexes.iter().find(|e| e.key == key).map(|e| match e.set {
+            KeyMemberSet::Empty => "empty",
+            KeyMemberSet::Single(_) => "single",
+            KeyMemberSet::Bitset { .. } => "bitset",
+            KeyMemberSet::Hash32 { .. } => "hash32",
+            KeyMemberSet::Hash64 { .. } => "hash64",
+            KeyMemberSet::TooLarge => "too_large",
+        })
+    }
+
     pub fn key_index_is_hash_with_sentinel(&self, key: i64) -> bool {
         self.key_indexes.iter().any(|e| {
             e.key == key
                 && matches!(
                     e.set,
-                    KeyMemberSet::Hash {
-                        has_sentinel: true,
-                        ..
-                    }
+                    KeyMemberSet::Hash32 { has_sentinel: true, .. }
+                        | KeyMemberSet::Hash64 { has_sentinel: true, .. }
                 )
         })
     }

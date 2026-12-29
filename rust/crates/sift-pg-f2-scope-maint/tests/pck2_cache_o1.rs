@@ -156,3 +156,131 @@ fn pck2_o1_microbench_comparison() {
         d_before.as_secs_f64() / d_after.as_secs_f64().max(1e-9)
     );
 }
+
+#[test]
+fn pck2_o1_20k_members_hash32_sentinel_and_hash64_fallback() {
+    let mut blks = Vec::new();
+    let mut members_785 = Vec::with_capacity(20_000);
+    for i in 0..20_000i64 {
+        members_785.push(1_411 + i * 383);
+    }
+    assert!(*members_785.last().unwrap() - members_785[0] > 7_600_000);
+    for chunk in members_785.chunks(100) {
+        let ms = chunk.to_vec();
+        let ks = vec![vec![785i64]; ms.len()];
+        blks.push((ms, ks));
+    }
+    let mut no_idx = Pck2Cache::from_decoded_blocks(blks.clone(), 0);
+    let mut with_idx = Pck2Cache::from_decoded_blocks(blks, 4 * 1024 * 1024);
+
+    let first_batch: Vec<i64> = (0..512).map(|i| 1_411 + i * 383).collect();
+    let got_first = probe(&mut with_idx, &[785], &first_batch);
+    assert!(got_first.iter().all(|&b| b));
+    assert_eq!(with_idx.key_index_kind(785), Some("hash32"));
+    assert_eq!(with_idx.key_index_bytes(), 65_536 * 4);
+
+    let edge_q = vec![
+        i64::MIN,
+        -1,
+        0,
+        1_410,
+        1_411,
+        1_411 + 383,
+        *members_785.last().unwrap(),
+        *members_785.last().unwrap() + 1,
+        i64::from(u32::MAX),
+        i64::from(u32::MAX) + 1,
+        i64::MAX,
+    ];
+    assert_eq!(
+        probe(&mut with_idx, &[785], &edge_q),
+        probe(&mut no_idx, &[785], &edge_q)
+    );
+
+    let mut q_members = Vec::with_capacity(100_000);
+    let mut x = 0x9E37_79B9_7F4A_7C15u64;
+    for i in 0..100_000usize {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        if (i & 1) == 0 {
+            q_members.push(members_785[(x as usize) % members_785.len()]);
+        } else {
+            q_members.push((x % 8_000_000) as i64);
+        }
+    }
+    let mut keep_a = vec![false; q_members.len()];
+    let mut keep_b = vec![false; q_members.len()];
+    let t0 = Instant::now();
+    for _ in 0..5 {
+        no_idx
+            .probe_members_clean(ptr::null(), &[785], &q_members, &mut keep_a)
+            .unwrap();
+    }
+    let d_before = t0.elapsed();
+    let t1 = Instant::now();
+    for _ in 0..5 {
+        with_idx
+            .probe_members_clean(ptr::null(), &[785], &q_members, &mut keep_b)
+            .unwrap();
+    }
+    let d_after = t1.elapsed();
+    assert_eq!(keep_a, keep_b);
+    let ns_before = d_before.as_secs_f64() * 1e9 / 500_000.0;
+    let ns_after = d_after.as_secs_f64() * 1e9 / 500_000.0;
+    eprintln!(
+        "pck2_o1 20k-member span>7.6M 5x100k probes: fallback={:?} ({:.2} ns/probe) vs hash32={:?} ({:.2} ns/probe, {:.2}x faster)",
+        d_before,
+        ns_before,
+        d_after,
+        ns_after,
+        d_before.as_secs_f64() / d_after.as_secs_f64().max(1e-9)
+    );
+
+    let sentinel_ms = vec![10, 100, i64::from(u32::MAX)];
+    let sentinel_ks = vec![vec![786]; sentinel_ms.len()];
+    let mut sent = Pck2Cache::from_decoded_blocks(vec![(sentinel_ms, sentinel_ks)], 4 * 1024 * 1024);
+    let sq = vec![
+        -1,
+        0,
+        10,
+        100,
+        i64::from(u32::MAX) - 1,
+        i64::from(u32::MAX),
+        i64::from(u32::MAX) + 1,
+    ];
+    for _ in 0..10 {
+        assert_eq!(
+            probe(&mut sent, &[786], &sq),
+            vec![false, false, true, true, false, true, false]
+        );
+    }
+    assert_eq!(sent.key_index_kind(786), Some("hash32"));
+    assert!(sent.key_index_is_hash_with_sentinel(786));
+
+    let hi64_ms = vec![10, i64::from(u32::MAX) + 1, i64::from(u32::MAX) + 100_000, i64::MAX];
+    let hi64_ks = vec![vec![787]; hi64_ms.len()];
+    let mut h64 = Pck2Cache::from_decoded_blocks(vec![(hi64_ms, hi64_ks)], 4 * 1024 * 1024);
+    let hq = vec![
+        10,
+        i64::from(u32::MAX),
+        i64::from(u32::MAX) + 1,
+        i64::from(u32::MAX) + 100_000,
+        i64::MAX,
+    ];
+    for _ in 0..16 {
+        assert_eq!(probe(&mut h64, &[787], &hq), vec![true, false, true, true, true]);
+    }
+    assert_eq!(h64.key_index_kind(787), Some("hash64"));
+
+    let mut dense_blks = Vec::new();
+    let dense_ms: Vec<i64> = (0..70_000i64).map(|i| i * 100).collect();
+    for chunk in dense_ms.chunks(100) {
+        dense_blks.push((chunk.to_vec(), vec![vec![788i64]; chunk.len()]));
+    }
+    let mut dense = Pck2Cache::from_decoded_blocks(dense_blks, 4 * 1024 * 1024);
+    let dq: Vec<i64> = (0..512).map(|i| i * 50).collect();
+    let dgot = probe(&mut dense, &[788], &dq);
+    assert_eq!(dgot, dq.iter().map(|&m| m % 100 == 0).collect::<Vec<_>>());
+    assert_eq!(dense.key_index_kind(788), Some("bitset"));
+}
