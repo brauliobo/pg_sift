@@ -62,8 +62,8 @@ pub(crate) unsafe fn quote_ident(s: *const c_char) -> Result<*const c_char, Sift
 }
 #[inline]
 pub(crate) unsafe fn opt_connect(rel: *mut HostRel) -> Result<*const c_char, SiftError> {
-    let mut r = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: rel);
-    unsafe { r.try_call()? };
+    let r =
+        unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: rel).try_run()? };
     Ok(r.p1.cast())
 }
 pub(crate) unsafe fn conn_rel_info(index: *mut HostRel) -> Result<ParallelBuild, SiftError> {
@@ -155,8 +155,7 @@ unsafe fn journal_row(
         let r = conn_rel_info(index)?;
         let tagatt = r.i32s_3;
         if tagatt != 0 && !tagnull {
-            let mut rtd = pg_leaf!(RootDescriptor; i32s_0: tagatt, p0: heap);
-            rtd.try_call()?;
+            let rtd = pg_leaf!(RootDescriptor; i32s_0: tagatt, p0: heap).try_run()?;
             if let Some(tagval) = journal_word(rtd.u32s_0, tagkey, true) {
                 flags |= conn_key_tag(tagval) << SIFT_TOMB_TAG_SHIFT;
             }
@@ -203,9 +202,8 @@ pub(crate) unsafe fn journal_make(
             return Ok(log.keys.lineage);
         }
         if !log.keys_cover {
-            let mut rrw =
-                pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 2, p0: index, p1: log_p);
-            rrw.try_call()?;
+            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 2, p0: index, p1: log_p)
+                .try_run()?;
             log_p = col_log_impl(index, true)?;
         }
         let mut lineage = 0u64;
@@ -439,9 +437,10 @@ pub(crate) unsafe fn conn_relation_oid_impl(
             pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 3, u32s_0: index_table)
                 .try_run()?
         };
-        let mut rnm =
-            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, u32s_0: rns.u32s_1, b0: true);
-        unsafe { rnm.try_call()? };
+        let rnm = unsafe {
+            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, u32s_0: rns.u32s_1, b0: true)
+                .try_run()?
+        };
         rnm.p1
     } else {
         ptr::null_mut()
@@ -467,9 +466,10 @@ pub(crate) unsafe fn conn_relation_oid_impl(
         }
     };
     if relid == 0 && try_anc {
-        let mut ranc =
-            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, u32s_0: index_table, b1: true);
-        unsafe { ranc.try_call()? };
+        let ranc = unsafe {
+            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, u32s_0: index_table, b1: true)
+                .try_run()?
+        };
         let ancs = ranc.p1;
         let nanc = unsafe { list_len(ancs.cast()) };
         for i in 0..nanc {
@@ -685,9 +685,8 @@ pub unsafe extern "C" fn sift_conn_parent_key(
                         true,
                     )? == parent
                     {
-                        let mut r =
-                            pg_leaf!(RootFormat; i32s_0: 10, u32s_0: parent, p0: s.parent_key);
-                        r.try_call()?;
+                        let r = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: parent, p0: s.parent_key)
+                            .try_run()?;
                         out = r.i32s_2 as i16;
                         break;
                     }

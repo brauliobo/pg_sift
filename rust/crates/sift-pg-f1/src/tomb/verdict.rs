@@ -259,39 +259,37 @@ pub(crate) unsafe fn sift_rs_f1_tomb_deleted_blocks(
     memo: *mut CSiftTombMemo,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    {
-        let log = unsafe { t.cast_mut().as_mut() }.ok_or_else(|| invariant_err("null tomb log"))?;
-        let lo = u64::from(first) << 16;
-        let hi = (u64::from(first) + u64::from(nblocks))
-            .saturating_mul(65536)
-            .saturating_sub(1);
-        let slices = collect_range_slices(log, lo, hi)?;
-        let nwords = (nblocks as usize).div_ceil(64);
-        let mut run = unsafe { VerdictRunState::new(snap) };
-        let mut any = false;
-        for slice in slices {
-            let m_opt = if mask.is_null() {
-                None
-            } else {
-                Some(unsafe { opt_slice_mut(mask, nwords) })
-            };
-            if mark_deleted_blocks(as_tomb_slice(slice), first, m_opt, |e| unsafe {
-                run.next(snap, &e.0, memo)
-            }) {
-                any = true;
-            }
-            if let Some(e) = run.err.take() {
-                return Err(e);
-            }
-            if any && mask.is_null() {
-                break;
-            }
+    let log = unsafe { t.cast_mut().as_mut() }.ok_or_else(|| invariant_err("null tomb log"))?;
+    let lo = u64::from(first) << 16;
+    let hi = (u64::from(first) + u64::from(nblocks))
+        .saturating_mul(65536)
+        .saturating_sub(1);
+    let slices = collect_range_slices(log, lo, hi)?;
+    let nwords = (nblocks as usize).div_ceil(64);
+    let mut run = unsafe { VerdictRunState::new(snap) };
+    let mut any = false;
+    for slice in slices {
+        let m_opt = if mask.is_null() {
+            None
+        } else {
+            Some(unsafe { opt_slice_mut(mask, nwords) })
+        };
+        if mark_deleted_blocks(as_tomb_slice(slice), first, m_opt, |e| unsafe {
+            run.next(snap, &e.0, memo)
+        }) {
+            any = true;
         }
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = any;
+        if let Some(e) = run.err.take() {
+            return Err(e);
         }
-        Ok(())
+        if any && mask.is_null() {
+            break;
+        }
     }
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = any;
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_rs_f1_tomb_deleted_in(
     t: *const CSiftTombLog,
@@ -302,33 +300,31 @@ pub(crate) unsafe fn sift_rs_f1_tomb_deleted_in(
     memo: *mut CSiftTombMemo,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    {
-        let log = unsafe { t.cast_mut().as_mut() }.ok_or_else(|| invariant_err("null tomb log"))?;
-        let lo = u64::from(first) << 16;
-        let hi = (u64::from(first) + u64::from(nblocks))
-            .saturating_mul(65536)
-            .saturating_sub(1);
-        let slices = collect_range_slices(log, lo, hi)?;
-        let nwords = (nblocks as usize).div_ceil(64);
-        let pages_sl = unsafe { opt_slice(pages, nwords) };
-        let mut run = unsafe { VerdictRunState::new(snap) };
-        let mut hit = false;
-        for slice in slices {
-            hit = has_deleted_in(as_tomb_slice(slice), first, pages_sl, |e| unsafe {
-                run.next(snap, &e.0, memo)
-            });
-            if let Some(e) = run.err.take() {
-                return Err(e);
-            }
-            if hit {
-                break;
-            }
+    let log = unsafe { t.cast_mut().as_mut() }.ok_or_else(|| invariant_err("null tomb log"))?;
+    let lo = u64::from(first) << 16;
+    let hi = (u64::from(first) + u64::from(nblocks))
+        .saturating_mul(65536)
+        .saturating_sub(1);
+    let slices = collect_range_slices(log, lo, hi)?;
+    let nwords = (nblocks as usize).div_ceil(64);
+    let pages_sl = unsafe { opt_slice(pages, nwords) };
+    let mut run = unsafe { VerdictRunState::new(snap) };
+    let mut hit = false;
+    for slice in slices {
+        hit = has_deleted_in(as_tomb_slice(slice), first, pages_sl, |e| unsafe {
+            run.next(snap, &e.0, memo)
+        });
+        if let Some(e) = run.err.take() {
+            return Err(e);
         }
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = hit;
+        if hit {
+            break;
         }
-        Ok(())
     }
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = hit;
+    }
+    Ok(())
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_tomb_deleted_offsets(
@@ -342,49 +338,47 @@ pub(crate) unsafe fn sift_rs_f1_tomb_deleted_offsets(
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        {
-            let log = t
-                .cast_mut()
-                .as_mut()
-                .ok_or_else(|| invariant_err("null tomb log"))?;
-            let lo = u64::from(block) << 16;
-            let hi = lo | 0xFFFF;
-            let slices = collect_range_slices(log, lo, hi)?;
-            let total = slices[0].len() + slices[1].len() + slices[2].len();
-            if total > (budget as usize) {
-                if let Some(o) = out.as_mut() {
-                    *o = false;
-                }
-                return Ok(());
-            }
-            let mask_sl = opt_slice_mut(mask, SIFT_OFFMASK_WORDS);
-            let mut run = VerdictRunState::new(snap);
-            let mut ok = true;
-            for slice in slices {
-                let step = mark_deleted_offsets(as_tomb_slice(slice), mask_sl, |e| {
-                    run.next(snap, &e.0, memo)
-                });
-                if let Some(e) = run.err.take() {
-                    return Err(e);
-                }
-                match step {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        ok = false;
-                        break;
-                    }
-                    Err((off, blk)) => {
-                        return Err(tomb_corrupt(
-                            rel,
-                            &format!("The log names the heap offset {off} of block {blk}."),
-                        ));
-                    }
-                }
-            }
+        let log = t
+            .cast_mut()
+            .as_mut()
+            .ok_or_else(|| invariant_err("null tomb log"))?;
+        let lo = u64::from(block) << 16;
+        let hi = lo | 0xFFFF;
+        let slices = collect_range_slices(log, lo, hi)?;
+        let total = slices[0].len() + slices[1].len() + slices[2].len();
+        if total > (budget as usize) {
             if let Some(o) = out.as_mut() {
-                *o = ok;
+                *o = false;
             }
-            Ok(())
+            return Ok(());
         }
+        let mask_sl = opt_slice_mut(mask, SIFT_OFFMASK_WORDS);
+        let mut run = VerdictRunState::new(snap);
+        let mut ok = true;
+        for slice in slices {
+            let step = mark_deleted_offsets(as_tomb_slice(slice), mask_sl, |e| {
+                run.next(snap, &e.0, memo)
+            });
+            if let Some(e) = run.err.take() {
+                return Err(e);
+            }
+            match step {
+                Ok(true) => {}
+                Ok(false) => {
+                    ok = false;
+                    break;
+                }
+                Err((off, blk)) => {
+                    return Err(tomb_corrupt(
+                        rel,
+                        &format!("The log names the heap offset {off} of block {blk}."),
+                    ));
+                }
+            }
+        }
+        if let Some(o) = out.as_mut() {
+            *o = ok;
+        }
+        Ok(())
     }
 }

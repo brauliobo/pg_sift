@@ -327,12 +327,8 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_bridge(
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        sift_pg_base::host_result!(col_unit_bridge_may_try(
-            &(*(impl_ptr as *const SiftF1IdxC)).unit,
-            bridge,
-            out
-        ))
-    }?;
+        *out = col_unit_bridge_may_try(&(*(impl_ptr as *const SiftF1IdxC)).unit, bridge);
+    }
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_f1_idx_seg_count(

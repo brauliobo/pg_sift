@@ -320,14 +320,12 @@ pub(crate) unsafe fn f1_member_put_impl(
         if !m.numeric_match.is_null() {
             let dst = data as *mut i64;
             if el >= 0 {
-                {
-                    let fv = *(val.data as *const f64).add(el as usize);
-                    let wanted = const_val(m.numeric_match.cast()) as i64;
-                    if !sift_f1_num_match(fv, wanted, dst.add(n as usize)) {
-                        m.poison[nw] |= bit;
-                    }
-                    *valid.add(nw) |= bit;
+                let fv = *(val.data as *const f64).add(el as usize);
+                let wanted = const_val(m.numeric_match.cast()) as i64;
+                if !sift_f1_num_match(fv, wanted, dst.add(n as usize)) {
+                    m.poison[nw] |= bit;
                 }
+                *valid.add(nw) |= bit;
             } else if el == -2 {
                 *dst.add(n as usize) = 0;
                 *valid.add(nw) |= bit;

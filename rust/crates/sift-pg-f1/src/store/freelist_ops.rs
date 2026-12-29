@@ -111,27 +111,23 @@ pub(crate) unsafe fn sift_rs_f1_alloc_page(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let buf = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
-                    let mut got = 0u32;
-                    let first = reuse_blocks(index, metabuf, 1, 1, &mut got)?;
-                    if first != INVALID_BLOCK_NUMBER {
-                        host_out(INVALID_BUFFER, |output, eb2| {
-                            sift_f1c_init_new_pages_try(
-                                index, first, 1, ptype, generation, output, eb2,
-                            )
-                        })
-                    } else {
-                        let (_first, buf) = extend_rel(index, metabuf, 1, ptype, generation)?;
-                        Ok(buf)
-                    }
-                })?;
-                *buf_out = buf;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || {
+            let buf = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
+                let mut got = 0u32;
+                let first = reuse_blocks(index, metabuf, 1, 1, &mut got)?;
+                if first != INVALID_BLOCK_NUMBER {
+                    host_out(INVALID_BUFFER, |output, eb2| {
+                        sift_f1c_init_new_pages_try(index, first, 1, ptype, generation, output, eb2)
+                    })
+                } else {
+                    let (_first, buf) = extend_rel(index, metabuf, 1, ptype, generation)?;
+                    Ok(buf)
+                }
+            })?;
+            *buf_out = buf;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub(crate) unsafe fn sift_rs_f1_prepare_free(

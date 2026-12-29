@@ -288,37 +288,35 @@ pub unsafe fn sift_rs_f1_live_repair(
     a_out: *mut CSiftLiveAudit,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        {
-            let (lv, us) = (&*l, units);
-            let mut w = run_live_walk(lv, us)?;
-            let s = live_start(lv.nsb) as u64;
-            for i in 0..lv.npages {
-                let nbytes = page_bytes(lv, i);
-                let p0 = i as u64 * (SIFT_PAGE_PAYLOAD as u64);
-                let (h_ptr, h_len) = if p0 < s {
-                    let len = u64::from(nbytes).min(s - p0) as usize;
-                    (w.head.as_ptr().add(p0 as usize), len)
-                } else {
-                    (core::ptr::null(), 0)
-                };
-                let written = host_out(false, |output, err| {
-                    sift_f1c_live_rewrite_page_try(
-                        lv.index,
-                        lv.first + i,
-                        lv.seg_gen,
-                        nbytes,
-                        h_ptr,
-                        h_len,
-                        output,
-                        err,
-                    )
-                })?;
-                if written {
-                    w.audit.pages_written += 1;
-                }
+        let (lv, us) = (&*l, units);
+        let mut w = run_live_walk(lv, us)?;
+        let s = live_start(lv.nsb) as u64;
+        for i in 0..lv.npages {
+            let nbytes = page_bytes(lv, i);
+            let p0 = i as u64 * (SIFT_PAGE_PAYLOAD as u64);
+            let (h_ptr, h_len) = if p0 < s {
+                let len = u64::from(nbytes).min(s - p0) as usize;
+                (w.head.as_ptr().add(p0 as usize), len)
+            } else {
+                (core::ptr::null(), 0)
+            };
+            let written = host_out(false, |output, err| {
+                sift_f1c_live_rewrite_page_try(
+                    lv.index,
+                    lv.first + i,
+                    lv.seg_gen,
+                    nbytes,
+                    h_ptr,
+                    h_len,
+                    output,
+                    err,
+                )
+            })?;
+            if written {
+                w.audit.pages_written += 1;
             }
-            *a_out = w.audit;
-            Ok(())
         }
+        *a_out = w.audit;
+        Ok(())
     }
 }

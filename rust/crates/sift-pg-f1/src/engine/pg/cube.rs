@@ -116,9 +116,9 @@ unsafe fn cube_extract_body(
     }
     unsafe {
         let rd = sift_f1_reader_of(a.is_table);
-        let mut rlay =
-            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table);
-        rlay.try_call()?;
+        let rlay =
+            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table)
+                .try_run()?;
         let lay = rlay.p3.cast::<SiftSrcLayoutC>();
         let mut pa: SiftSrcPreaggC = FromZeros::new_zeroed();
         let rcaps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut())

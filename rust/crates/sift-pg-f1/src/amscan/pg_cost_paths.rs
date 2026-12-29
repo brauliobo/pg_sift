@@ -95,8 +95,7 @@ pub(super) fn scope_journal_managed(oid: u32) -> Result<bool, SiftError> {
     Ok(out)
 }
 pub(super) unsafe fn bms_next(bms: *mut sift_abi::PgBitmapset, prev: i32) -> i32 {
-    let r = unsafe { pg::bms_next_member(bms.cast(), prev) };
-    r
+    unsafe { pg::bms_next_member(bms.cast(), prev) }
 }
 pub(super) unsafe fn pull_varattnos(
     bm: *mut sift_abi::PgNode,
@@ -107,8 +106,7 @@ pub(super) unsafe fn pull_varattnos(
     Ok(r.cast())
 }
 pub(super) unsafe fn node_inspect(node: *mut sift_abi::PgNode) -> pg::NodeInfo {
-    let r = unsafe { pg::inspect_node(node.cast()) }.unwrap_or_default();
-    r
+    unsafe { pg::inspect_node(node.cast()) }.unwrap_or_default()
 }
 fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError> {
     unsafe {
@@ -525,8 +523,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                     q.sel = rcs;
                     q.arr_len = if q.is_sao {
                         let snd = list_nth_ptr(ci.3.cast(), 1);
-                        let ral = pg::array_length(root, snd.cast())?;
-                        ral
+                        pg::array_length(root, snd.cast())?
                     } else {
                         1.0
                     };

@@ -150,12 +150,10 @@ fn leaf_add(lf: &mut WbufLeafC, h: u64, tid: CItemPointerData) -> Result<(), Sif
             lf.nbuckets = grown;
             let mask = grown - 1;
             for i in 0..lf.n {
-                {
-                    let ent = &mut *lf.ent.add(i as usize);
-                    let b = (ent.h as u32) & mask;
-                    ent.next = *lf.bucket.add(b as usize);
-                    *lf.bucket.add(b as usize) = i + 1;
-                }
+                let ent = &mut *lf.ent.add(i as usize);
+                let b = (ent.h as u32) & mask;
+                ent.next = *lf.bucket.add(b as usize);
+                *lf.bucket.add(b as usize) = i + 1;
             }
         }
         let b = ((h as u32) & (lf.nbuckets - 1)) as usize;

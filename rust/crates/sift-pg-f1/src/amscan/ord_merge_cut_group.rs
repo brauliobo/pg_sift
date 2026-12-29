@@ -2,7 +2,7 @@ use crate::amscan::ord_merge::{cur_addr_ok, cur_at_impl, gbuf_read};
 use crate::amscan::{
     GBUF_OFF_ADDR, GBUF_OFF_AT, GBUF_OFF_COMPACT, GBUF_OFF_KEY, OrdMergeCurC, SIFT_CGORD_STR_MAX,
     SIFT_GORD_CHECK, SIFT_GORD_EXACT, SIFT_GORD_UNKNOWN, SiftOrdMergeC, SiftOrdPendC,
-    cgord_str_order_try, gdead_stat_add, noskip_enabled,
+    gdead_stat_add, noskip_enabled,
 };
 use crate::c::sift_host_limit_get;
 use core::ffi::{c_char, c_int, c_void};
@@ -535,16 +535,13 @@ unsafe fn text_skip(
                     while j > 0 {
                         let x = *ord.add(j - 1) as usize;
                         let y = *ord.add(j) as usize;
-                        let mut cmp = 0;
-                        check_status(cgord_str_order_try(
+                        let cmp = crate::table::col::gorder::meta::sift_cgord_str_order(
                             cand.add(x * SIFT_CGORD_STR_MAX) as *const c_char,
                             *clen.add(x),
                             cand.add(y * SIFT_CGORD_STR_MAX) as *const c_char,
                             *clen.add(y),
                             (*g).collid,
-                            &mut cmp,
-                            err,
-                        ))?;
+                        );
                         if if (*g).desc { cmp <= 0 } else { cmp >= 0 } {
                             break;
                         }

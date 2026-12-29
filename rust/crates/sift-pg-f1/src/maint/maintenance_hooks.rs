@@ -613,9 +613,8 @@ pub(super) unsafe fn rebaseline_step_rs(
                 if !index.is_null() {
                     let qc = pg::index_state(index);
                     let (_, dup) = pg::raw::memory_context_strdup(cx.cast(), qc.3, eb);
-                    {
-                        *name = dup as *const c_char
-                    };
+
+                    *name = dup as *const c_char;
                     let ready = qc.1
                         && pg::index_ready(index) != 0
                         && pg::indisvalid(index) != 0

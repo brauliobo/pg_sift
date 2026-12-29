@@ -202,9 +202,9 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
                 } else {
                     trim
                 };
-                let mut r_sk =
-                    pg_leaf!(RootCache; i32s_0: 3, p0: index, p1: log, u32s_0: new_trim, b0: true);
-                r_sk.try_call()?;
+
+                pg_leaf!(RootCache; i32s_0: 3, p0: index, p1: log, u32s_0: new_trim, b0: true)
+                    .try_run()?;
             }
         }
         let _r_df = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 0, p0: index, p1: log, p2: stats, u32s_0: frozen).try_run()?;
@@ -272,9 +272,9 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
                     Ok(())
                 })();
                 let mut r_we = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 8, p0: wbuf.as_mut_ptr());
-                {
-                    let _ = r_we.try_call();
-                };
+
+                let _ = r_we.try_call();
+
                 walk_res?;
             }
             if d.changed != 0 {
@@ -284,9 +284,8 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         })();
         if !settle.is_null() {
             let mut r_se = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 3, p0: settle);
-            {
-                let _ = r_se.try_call();
-            };
+
+            let _ = r_se.try_call();
         }
         body_res?;
         let r_l2 = pg_leaf!(RootCache; i32s_0: 2, p0: log).try_run()?;
@@ -468,9 +467,8 @@ pub(crate) unsafe fn sup_probe_rs(
                                 cur_xid,
                             )?
                         } else {
-                            let mut r_fh =
-                                pg_leaf!(RootPage; i32s_0: 1, p0: scan, p1: slot, b2: true);
-                            r_fh.try_call()?;
+                            let r_fh = pg_leaf!(RootPage; i32s_0: 1, p0: scan, p1: slot, b2: true)
+                                .try_run()?;
                             r_fh.b0
                         };
                         if hit
@@ -495,19 +493,18 @@ pub(crate) unsafe fn sup_probe_rs(
                     Ok(())
                 })();
                 let mut r_es = pg_leaf!(RootPage; i32s_0: 7, p0: scan);
-                {
-                    let _ = r_es.try_call();
-                };
+
+                let _ = r_es.try_call();
+
                 let mut r_ds = pg_leaf!(RootPage; i32s_0: 7, p0: slot, b1: true);
-                {
-                    let _ = r_ds.try_call();
-                };
+
+                let _ = r_ds.try_call();
+
                 let _ = super::pg_callbacks::index_close(uidx.cast(), NO_LOCK);
                 scan_res?;
             } else {
-                let mut r_bs =
-                    pg_leaf!(RootPage; i32s_0: 4, p0: heap, p1: index, p2: snap, i32s_2: 1);
-                r_bs.try_call()?;
+                let r_bs = pg_leaf!(RootPage; i32s_0: 4, p0: heap, p1: index, p2: snap, i32s_2: 1)
+                    .try_run()?;
                 let scan = r_bs.p3;
                 let mut cands: Vec<(u32, u16)> = Vec::new();
                 let sres = (|| -> Result<(), SiftError> {
@@ -522,9 +519,9 @@ pub(crate) unsafe fn sup_probe_rs(
                     Ok(())
                 })();
                 let mut r_es = pg_leaf!(RootPage; i32s_0: 7, p0: scan);
-                {
-                    let _ = r_es.try_call();
-                };
+
+                let _ = r_es.try_call();
+
                 sres?;
                 if !cands.is_empty() {
                     let r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: heap, b1: true).try_run()?;
@@ -558,13 +555,13 @@ pub(crate) unsafe fn sup_probe_rs(
                         Ok(())
                     })();
                     let mut r_fe = pg_leaf!(RootPage; i32s_0: 7, p0: fetch, b0: true);
-                    {
-                        let _ = r_fe.try_call();
-                    };
+
+                    let _ = r_fe.try_call();
+
                     let mut r_ds = pg_leaf!(RootPage; i32s_0: 7, p0: slot, b1: true);
-                    {
-                        let _ = r_ds.try_call();
-                    };
+
+                    let _ = r_ds.try_call();
+
                     fres?;
                 }
             }
@@ -572,9 +569,8 @@ pub(crate) unsafe fn sup_probe_rs(
         })();
         if reg_snap {
             let mut r_un = pg_leaf!(RootPage; i32s_0: 3, p0: snap, b1: true);
-            {
-                let _ = r_un.try_call();
-            };
+
+            let _ = r_un.try_call();
         }
         res?;
         Ok((found, old_blk, old_off))

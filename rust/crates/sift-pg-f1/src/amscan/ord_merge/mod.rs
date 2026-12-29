@@ -3,8 +3,7 @@ use crate::amscan::{
     GBUF_OFF_ADDR, GBUF_OFF_AFROM, GBUF_OFF_AN, GBUF_OFF_AT, GBUF_OFF_CM, GBUF_OFF_COMPACT,
     GBUF_OFF_DESC, GBUF_OFF_KEY, GBUF_OFF_KFROM, GBUF_OFF_KN, GBUF_OFF_ROWS, GBUF_OFF_STORED,
     GBUF_SIZE, GORD_TREE_MIN, OrdMergeCurC, SIFT_GORD_EXACT, SIFT_GORD_UNKNOWN, SiftOrdBoundC,
-    SiftOrdMergeC, cgord_str_order_try, gbuf_register, key_to_tid_d, ordm_register_release_try,
-    tid_to_key_d,
+    SiftOrdMergeC, gbuf_register, key_to_tid_d, tid_to_key_d,
 };
 use crate::scan::gorder::{
     sift_col_gorder_compact, sift_col_gorder_cuts, sift_col_gorder_groups,
@@ -517,7 +516,7 @@ pub(crate) unsafe fn ordm_open_from_impl(
         }
         (*g).cur =
             crate::common::alloc_in_typed::<*mut OrdMergeCurC>(cxt, n.max(1) as usize, &mut *err)?;
-        check_status(ordm_register_release_try(cxt, g, &mut *err))?;
+        crate::leaf::pg::memory_context_register_reset_callback(g.cast(), cxt.cast());
         for i in 0..n {
             let c = crate::common::alloc_in_typed::<OrdMergeCurC>(cxt, 1, &mut *err)?;
             ptr::write_bytes(c as *mut u8, 0, offset_of!(OrdMergeCurC, str_buf));

@@ -58,21 +58,22 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
     bits: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let chr = &*ch;
-        let cr = unsafe { &*c };
-        let nw = chr.n.div_ceil(64) as usize;
-        let cur = unsafe { sift_cpg_mcxt_current() };
-        let mut off = ptr::null_mut();
-        let bytes: *mut c_char = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_rs_cchunk_strs(ch, cur, &mut off, output, err)
-        })?;
-        let mut nd: SiftLikeNeedle = FromZeros::new_zeroed();
-        unsafe { sift_like_needle_borrow(&raw mut nd, cr.v as *const u8, cr.len, false) };
-        let nd = nd;
-        if op == SIFT_COL_CMP_CONTAINS as i32 {
-            let mut matched = vec![0u64; nw.max(1)];
-            unsafe {
+    unsafe {
+        let _f = || {
+            let chr = &*ch;
+            let cr = &*c;
+            let nw = chr.n.div_ceil(64) as usize;
+            let cur = sift_cpg_mcxt_current();
+            let mut off = ptr::null_mut();
+            let bytes: *mut c_char = host_out(ptr::null_mut(), |output, err| {
+                sift_rs_cchunk_strs(ch, cur, &mut off, output, err)
+            })?;
+            let mut nd: SiftLikeNeedle = FromZeros::new_zeroed();
+            sift_like_needle_borrow(&raw mut nd, cr.v as *const u8, cr.len, false);
+            let nd = nd;
+            if op == SIFT_COL_CMP_CONTAINS as i32 {
+                let mut matched = vec![0u64; nw.max(1)];
+
                 sift_like_dict(
                     &nd,
                     chr.n,
@@ -81,66 +82,65 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
                     matched.as_mut_ptr(),
                     ptr::null_mut(),
                 );
-            }
-            for w in 0..nw {
-                let m = if negate { !matched[w] } else { matched[w] };
-                let nul = if chr.nulls.is_null() {
-                    0
-                } else {
-                    unsafe { *chr.nulls.add(w) }
-                };
-                let ovf = if chr.ovf.is_null() {
-                    0
-                } else {
-                    unsafe { *chr.ovf.add(w) }
-                };
-                unsafe { *bits.add(w) &= (m & !nul) | ovf };
-            }
-        } else {
-            let shape = if op == SIFT_COL_CMP_PREFIX as i32 {
-                SiftLikeShape::Prefix
-            } else if op == SIFT_COL_CMP_SUFFIX as i32 {
-                SiftLikeShape::Suffix
-            } else {
-                SiftLikeShape::Equal
-            };
-            for w in 0..nw {
-                let mut m = unsafe { *bits.add(w) };
-                while m != 0 {
-                    let b = m.trailing_zeros();
-                    m &= m - 1;
-                    let r = (w as u32) * 64 + b;
-                    if unsafe { bit_test(chr.ovf, r) } {
-                        continue;
-                    }
-                    let is_nul = unsafe { bit_test(chr.nulls, r) };
-                    let drop_row = if is_nul {
-                        true
+
+                for w in 0..nw {
+                    let m = if negate { !matched[w] } else { matched[w] };
+                    let nul = if chr.nulls.is_null() {
+                        0
                     } else {
-                        let (o0, o1) = unsafe { (*off.add(r as usize), *off.add(r as usize + 1)) };
-                        let holds = unsafe {
-                            sift_like_shape_holds(
+                        *chr.nulls.add(w)
+                    };
+                    let ovf = if chr.ovf.is_null() {
+                        0
+                    } else {
+                        *chr.ovf.add(w)
+                    };
+                    *bits.add(w) &= (m & !nul) | ovf;
+                }
+            } else {
+                let shape = if op == SIFT_COL_CMP_PREFIX as i32 {
+                    SiftLikeShape::Prefix
+                } else if op == SIFT_COL_CMP_SUFFIX as i32 {
+                    SiftLikeShape::Suffix
+                } else {
+                    SiftLikeShape::Equal
+                };
+                for w in 0..nw {
+                    let mut m = *bits.add(w);
+                    while m != 0 {
+                        let b = m.trailing_zeros();
+                        m &= m - 1;
+                        let r = (w as u32) * 64 + b;
+                        if bit_test(chr.ovf, r) {
+                            continue;
+                        }
+                        let is_nul = bit_test(chr.nulls, r);
+                        let drop_row = if is_nul {
+                            true
+                        } else {
+                            let (o0, o1) = (*off.add(r as usize), *off.add(r as usize + 1));
+                            let holds = sift_like_shape_holds(
                                 shape,
                                 &nd,
                                 bytes.cast::<u8>().add(o0 as usize),
                                 o1 - o0,
-                            )
+                            );
+                            holds == negate
                         };
-                        holds == negate
-                    };
-                    if drop_row {
-                        unsafe { *bits.add(w) &= !(1u64 << b) };
+                        if drop_row {
+                            *bits.add(w) &= !(1u64 << b);
+                        }
                     }
                 }
             }
-        }
-        unsafe {
+
             sift_cpg_pfree(off.cast());
             sift_cpg_pfree(bytes.cast());
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 struct RunProbe<'a> {
     c: &'a SiftCChunkC,

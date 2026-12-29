@@ -479,54 +479,52 @@ pub(crate) fn new_wbuf_seg_rs(
         let mut i = 0usize;
         let mut final_st = SiftStatus::Ok;
         while i <= SIFT_LANES {
-            {
-                let n = MAX_GENERIC_XLOG_PAGES.min(SIFT_LANES + 1 - i);
-                let mut xs = CSiftXlog::default();
-                let st = xlog_start(index, &mut xs, err);
-                if !st.is_ok() {
-                    final_st = st;
-                    break;
-                }
-                for j in 0..n {
-                    let mut p = ptr::null_mut();
-                    let st = xlog_register(&mut xs, bufs[i + j], 0, &mut p, err);
-                    if !st.is_ok() {
-                        final_st = st;
-                        break;
-                    }
-                    if i + j == 0 {
-                        sift_lane_init_header(p, generation, first, SIFT_LANES as i32);
-                        if flags == 0 {
-                            let sum = CSiftWbufSummaryData {
-                                magic: SIFT_WBUF_SUMMARY_MAGIC,
-                                flags: 0,
-                                ndocs: 0,
-                                sum_dl: 0,
-                            };
-                            ptr::copy_nonoverlapping(
-                                ptr::from_ref(&sum).cast::<u8>(),
-                                p.add(SIFT_PAGE_DATA_OFFSET + SIFT_WBUF_SUMMARY_OFF),
-                                size_of::<CSiftWbufSummaryData>(),
-                            );
-                            page_set_used(
-                                p,
-                                (SIFT_WBUF_SUMMARY_OFF + size_of::<CSiftWbufSummaryData>()) as u32,
-                            );
-                        }
-                    } else {
-                        sift_lane_init_page(p, hdrsize);
-                    }
-                }
-                if !final_st.is_ok() {
-                    break;
-                }
-                let st = xlog_finish(&mut xs, err);
-                if !st.is_ok() {
-                    final_st = st;
-                    break;
-                }
-                i += MAX_GENERIC_XLOG_PAGES;
+            let n = MAX_GENERIC_XLOG_PAGES.min(SIFT_LANES + 1 - i);
+            let mut xs = CSiftXlog::default();
+            let st = xlog_start(index, &mut xs, err);
+            if !st.is_ok() {
+                final_st = st;
+                break;
             }
+            for j in 0..n {
+                let mut p = ptr::null_mut();
+                let st = xlog_register(&mut xs, bufs[i + j], 0, &mut p, err);
+                if !st.is_ok() {
+                    final_st = st;
+                    break;
+                }
+                if i + j == 0 {
+                    sift_lane_init_header(p, generation, first, SIFT_LANES as i32);
+                    if flags == 0 {
+                        let sum = CSiftWbufSummaryData {
+                            magic: SIFT_WBUF_SUMMARY_MAGIC,
+                            flags: 0,
+                            ndocs: 0,
+                            sum_dl: 0,
+                        };
+                        ptr::copy_nonoverlapping(
+                            ptr::from_ref(&sum).cast::<u8>(),
+                            p.add(SIFT_PAGE_DATA_OFFSET + SIFT_WBUF_SUMMARY_OFF),
+                            size_of::<CSiftWbufSummaryData>(),
+                        );
+                        page_set_used(
+                            p,
+                            (SIFT_WBUF_SUMMARY_OFF + size_of::<CSiftWbufSummaryData>()) as u32,
+                        );
+                    }
+                } else {
+                    sift_lane_init_page(p, hdrsize);
+                }
+            }
+            if !final_st.is_ok() {
+                break;
+            }
+            let st = xlog_finish(&mut xs, err);
+            if !st.is_ok() {
+                final_st = st;
+                break;
+            }
+            i += MAX_GENERIC_XLOG_PAGES;
         }
         for &b in &bufs {
             if b != INVALID_BUFFER {

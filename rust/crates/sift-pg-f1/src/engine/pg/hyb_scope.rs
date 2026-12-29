@@ -66,9 +66,10 @@ pub(crate) unsafe fn sift_cpg_hyb_setup(
         pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 2, p0: rp, u32s_0: hm.oid, b0: true, b1: is_table).try_run()?
     };
     let rel_ptr = unsafe { (*rp).rel };
-    let mut rlay =
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel_ptr, b0: is_table);
-    unsafe { rlay.try_call()? };
+    let rlay = unsafe {
+        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel_ptr, b0: is_table)
+            .try_run()?
+    };
     let lay = rlay.p3.cast::<SiftSrcLayoutC>();
     let in_p = unsafe { palloc_cur(size_of::<SiftAggInputC>(), true)? }.cast::<SiftAggInputC>();
     let quals_p: *mut u8 = unsafe { palloc_cur(crate::consts::SIFT_AGG_VEXPR_BYTES, true)? }.cast();
@@ -78,17 +79,19 @@ pub(crate) unsafe fn sift_cpg_hyb_setup(
     out.rel_handle = rp.cast();
     out.bridge = s.bridge.cast();
     out.hot = if is_table {
-        let mut rch =
-            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 22, p0: rel_ptr, b0: true);
-        unsafe { rch.try_call()? };
+        let rch = unsafe {
+            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 22, p0: rel_ptr, b0: true)
+                .try_run()?
+        };
         rch.p2
     } else {
         ptr::null()
     };
     out.heap_decides = s.n_ext_preds > 0;
-    let mut rops =
-        pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 0, u32s_0: hm.oid, b0: is_table);
-    unsafe { rops.try_call()? };
+    let rops = unsafe {
+        pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 0, u32s_0: hm.oid, b0: is_table)
+            .try_run()?
+    };
     let ops = rops.p2;
     let inp = unsafe { &mut *in_p };
     for &leaf in unsafe { sift_pg_base::guard::opt_slice(s.leaves, s.nleaves as usize) } {
@@ -164,8 +167,9 @@ pub(crate) unsafe fn sift_cpg_hyb_teardown(
     rel_handle: *mut c_void,
 ) -> Result<(), SiftError> {
     if !src.is_null() {
-        let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, b1: true);
-        unsafe { r.try_call()? };
+        unsafe {
+            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, b1: true).try_run()?
+        };
     }
     if !rel_handle.is_null() {
         let _r = unsafe {

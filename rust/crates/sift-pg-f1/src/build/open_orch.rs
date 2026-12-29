@@ -645,57 +645,56 @@ pub(crate) unsafe fn open_take_inner(
     o: &mut ColOpenRs,
     row: *const SiftColRowC,
 ) -> Result<(), SiftError> {
-    let mut i = unsafe { sift_rs_colb_range_of_val(&o.g, (*row).val.add(o.g.leaf as usize)) }.max(0)
-        as usize;
-    if open_mut(1) && (o.rows & 1) != 0 {
-        i = 0;
-        while !unsafe { *o.g.single.add(i) } {
-            i += 1;
+    unsafe {
+        let mut i =
+            sift_rs_colb_range_of_val(&o.g, (*row).val.add(o.g.leaf as usize)).max(0) as usize;
+        if open_mut(1) && (o.rows & 1) != 0 {
+            i = 0;
+            while !(*o.g.single.add(i)) {
+                i += 1;
+            }
         }
-    }
-    let b1 = unsafe { sift_rs_colb_budget(1) };
-    if o.cx[i].is_null() {
-        let cxi = unsafe { create_context(o.pcx, c"sift_col build open unit", true) }?;
-        o.cx[i] = cxi;
-        o.nrows[i] = 0;
-        let old = unsafe { sift_cpg_mcxt_switch(cxi) };
-        let mut rf = ptr::null_mut();
-        let cr = unsafe {
-            sift_rs_rowfile_create(
+        let b1 = sift_rs_colb_budget(1);
+        if o.cx[i].is_null() {
+            let cxi = create_context(o.pcx, c"sift_col build open unit", true)?;
+            o.cx[i] = cxi;
+            o.nrows[i] = 0;
+            let old = sift_cpg_mcxt_switch(cxi);
+            let mut rf = ptr::null_mut();
+            let cr = sift_rs_rowfile_create(
                 env.schema,
                 &mut o.scratch,
                 SIFT_ROWS_MEMORY,
                 o.block,
                 false,
                 &mut rf,
-            )
-        };
-        unsafe { sift_cpg_mcxt_switch(old) };
-        cr?;
-        o.pk[i] = rf;
+            );
+            sift_cpg_mcxt_switch(old);
+            cr?;
+            o.pk[i] = rf;
+        }
+        let old = sift_cpg_mcxt_switch(o.cx[i]);
+        let pr = sift_rs_rowfile_put(o.pk[i].cast(), row, 0, 0);
+        sift_cpg_mcxt_switch(old);
+        pr?;
+        o.nrows[i] += 1;
+        let now = sift_cpg_mcxt_mem_alloc(o.cx[i]);
+        o.total = o.total.wrapping_add(now).wrapping_sub(o.bytes[i]);
+        o.bytes[i] = now;
+        o.peak = o.peak.max(o.total);
+        o.rows += 1;
+        if o.nrows[i] >= o.unit_rows {
+            open_append(env, o, i)?;
+        }
+        let lim = if open_mut(4) { 8 * o.cap } else { o.cap };
+        while o.total > lim {
+            o.evictions += 1;
+            let vic = sift_rs_colb_open_victim(o.cx.as_ptr().cast(), &o.bytes, o.g.n) as usize;
+            open_append(env, o, vic)?;
+        }
+        (host_result!(sift_cpg_mem_assert(c"col_build_open".as_ptr(), o.pcx, b1)))?;
+        Ok(())
     }
-    let old = unsafe { sift_cpg_mcxt_switch(o.cx[i]) };
-    let pr = unsafe { sift_rs_rowfile_put(o.pk[i].cast(), row, 0, 0) };
-    unsafe { sift_cpg_mcxt_switch(old) };
-    pr?;
-    o.nrows[i] += 1;
-    let now = unsafe { sift_cpg_mcxt_mem_alloc(o.cx[i]) };
-    o.total = o.total.wrapping_add(now).wrapping_sub(o.bytes[i]);
-    o.bytes[i] = now;
-    o.peak = o.peak.max(o.total);
-    o.rows += 1;
-    if o.nrows[i] >= o.unit_rows {
-        open_append(env, o, i)?;
-    }
-    let lim = if open_mut(4) { 8 * o.cap } else { o.cap };
-    while o.total > lim {
-        o.evictions += 1;
-        let vic =
-            unsafe { sift_rs_colb_open_victim(o.cx.as_ptr().cast(), &o.bytes, o.g.n) } as usize;
-        open_append(env, o, vic)?;
-    }
-    unsafe { host_result!(sift_cpg_mem_assert(c"col_build_open".as_ptr(), o.pcx, b1)) }?;
-    Ok(())
 }
 pub(crate) unsafe fn sift_rs_colb_open_take_held(
     env: &BuildWriterEnvC,

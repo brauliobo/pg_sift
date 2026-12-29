@@ -4,8 +4,8 @@ use crate::abi::consts::{
 };
 use crate::abi::engine::CErrCtx;
 use crate::abi::pg_req::{
-    ERRCODE_FEATURE_NOT_SUPPORTED, ParallelBuild, RootArgument, RootDescriptor, RootDirectory,
-    RootFormat, RootOptions,
+    ERRCODE_FEATURE_NOT_SUPPORTED, ParallelBuild, RootArgument, RootDescriptor, RootFormat,
+    RootOptions,
 };
 use crate::bm25::SiftSegEntry;
 use crate::build::pg::choices_par::col_final_name_impl;
@@ -143,9 +143,10 @@ pub(crate) unsafe fn drop_parents(
     let _ = unsafe { re.try_call() };
     scan_res?;
     for old in stale {
-        let mut ru =
-            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 4, u32s_0: child, u32s_1: old);
-        unsafe { ru.try_call()? };
+        unsafe {
+            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 4, u32s_0: child, u32s_1: old)
+                .try_run()?
+        };
     }
     Ok(())
 }
@@ -190,8 +191,9 @@ pub(crate) unsafe fn connection_keys(
     {
         return Ok(None);
     }
-    let mut rap = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: parent_relid, p0: s.parent_key);
-    unsafe { rap.try_call()? };
+    let rap = unsafe {
+        pg_leaf!(RootFormat; i32s_0: 10, u32s_0: parent_relid, p0: s.parent_key).try_run()?
+    };
     if rap.i32s_2 != i32::from(parent_key) {
         return Ok(None);
     }
@@ -488,12 +490,14 @@ pub(crate) unsafe fn directory_snapshot(
     unsafe { sift_errctx_push(&mut ctx, im.oid) };
     let r = (|| -> Result<(*mut c_void, *const SiftSegEntry, usize, u32), SiftError> {
         flush_held_impl()?;
-        let rsnap = unsafe { pg_leaf!(RootDirectory; i32s_0: 0, p0: index).try_run()? };
+        let snap =
+            unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::abi::sift_dir_read(index))? };
+        let s = unsafe { &*snap };
         Ok((
-            rsnap.p1.cast(),
-            rsnap.p2.cast(),
-            rsnap.i32s_2.max(0) as usize,
-            rsnap.u64s_1 as u32,
+            snap.cast(),
+            unsafe { s.segs_ptr().cast() },
+            s.nsegs.max(0) as usize,
+            s.meta_u32(700),
         ))
     })();
     unsafe { sift_errctx_pop(&mut ctx) };

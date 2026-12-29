@@ -207,7 +207,7 @@ pub unsafe extern "C" fn sift_col_scan_note(
     index: *mut HostRel,
     src: *const crate::abi::src::SiftColSourceC,
 ) {
-    unsafe { pg_rs_call(index, |eb| col_scan_note_try(index, src.cast_mut(), eb)) };
+    unsafe { sift_pg_base::pg::frame::global::result(|| col_scan_note_try(index, src.cast_mut())) };
 }
 pub unsafe extern "C" fn sift_col_reads_flush(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| pg::raw::reads_flush(index.cast(), eb).0) };

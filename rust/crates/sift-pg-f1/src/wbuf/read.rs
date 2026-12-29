@@ -434,12 +434,10 @@ pub(crate) fn wbuf_decode_row_impl(
         let (ncols, mut p) = (s.ncols as usize, rec.payload);
         let end = rec.payload.add(rec.len);
         for id in 0..ncols {
-            {
-                *r.elem.add(id) = ptr::null_mut();
-                let def = &*s.cols.add(id);
-                if def.parent < 0 {
-                    p = wbuf_get_value_impl(r, def, p, end, &mut *r.val.add(id))?;
-                }
+            *r.elem.add(id) = ptr::null_mut();
+            let def = &*s.cols.add(id);
+            if def.parent < 0 {
+                p = wbuf_get_value_impl(r, def, p, end, &mut *r.val.add(id))?;
             }
         }
         let (rem, mut total) = ((end as usize) - (p as usize), 0u64);
@@ -507,15 +505,13 @@ pub(crate) fn cwbuf_next_impl(
     row: &mut SiftColRowC,
     deleted: &mut bool,
 ) -> Result<bool, SiftError> {
-    {
-        let mut rec = RawRecC::default();
-        if !next_rec(r, &mut rec)? {
-            return Ok(false);
-        }
-        wbuf_decode_row_impl(r, &rec, row)?;
-        *deleted = rec.deleted;
-        Ok(true)
+    let mut rec = RawRecC::default();
+    if !next_rec(r, &mut rec)? {
+        return Ok(false);
     }
+    wbuf_decode_row_impl(r, &rec, row)?;
+    *deleted = rec.deleted;
+    Ok(true)
 }
 #[cfg(feature = "testing")]
 pub(crate) fn sift_rs_cwbuf_next(
@@ -537,55 +533,53 @@ pub(crate) fn wbuf_read_lane_impl<F>(
 where
     F: FnMut(&mut SiftCWbufReaderC, &RawRecC) -> Result<(), SiftError>,
 {
-    {
-        let startblk = if l.blk != INVALID_BLOCK_NUMBER {
-            l.blk
-        } else {
-            head
-        };
-        let startpos = if l.blk != INVALID_BLOCK_NUMBER {
-            l.pos
-        } else {
-            0
-        };
-        let wblk;
-        let wpos;
-        let mut first = true;
-        r.it.lane = SIFT_LANES as i32;
-        r.it.nextblk = startblk;
-        r.prev_spans = false;
-        loop {
-            if first || r.cur.pos >= r.cur.used {
-                if !advance_page(r)? {
-                    wblk = r.it.blk;
-                    wpos = r.cur.pos;
-                    break;
-                }
-                if first {
-                    r.cur.pos = startpos;
-                }
-                first = false;
-                continue;
-            }
-            let (rowblk, rowpos) = (r.it.blk, r.cur.pos);
-            r.torn = false;
-            let mut rec = RawRecC::default();
-            if !next_rec(r, &mut rec)? {
-                if r.torn {
-                    wblk = rowblk;
-                    wpos = rowpos;
-                } else {
-                    wblk = r.it.blk;
-                    wpos = r.cur.pos;
-                }
+    let startblk = if l.blk != INVALID_BLOCK_NUMBER {
+        l.blk
+    } else {
+        head
+    };
+    let startpos = if l.blk != INVALID_BLOCK_NUMBER {
+        l.pos
+    } else {
+        0
+    };
+    let wblk;
+    let wpos;
+    let mut first = true;
+    r.it.lane = SIFT_LANES as i32;
+    r.it.nextblk = startblk;
+    r.prev_spans = false;
+    loop {
+        if first || r.cur.pos >= r.cur.used {
+            if !advance_page(r)? {
+                wblk = r.it.blk;
+                wpos = r.cur.pos;
                 break;
             }
-            if !rec.deleted {
-                on_rec(r, &rec)?;
+            if first {
+                r.cur.pos = startpos;
             }
+            first = false;
+            continue;
         }
-        l.blk = wblk;
-        l.pos = wpos;
-        Ok(())
+        let (rowblk, rowpos) = (r.it.blk, r.cur.pos);
+        r.torn = false;
+        let mut rec = RawRecC::default();
+        if !next_rec(r, &mut rec)? {
+            if r.torn {
+                wblk = rowblk;
+                wpos = rowpos;
+            } else {
+                wblk = r.it.blk;
+                wpos = r.cur.pos;
+            }
+            break;
+        }
+        if !rec.deleted {
+            on_rec(r, &rec)?;
+        }
     }
+    l.blk = wblk;
+    l.pos = wpos;
+    Ok(())
 }

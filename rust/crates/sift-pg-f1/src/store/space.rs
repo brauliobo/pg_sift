@@ -81,10 +81,8 @@ fn cut_what(rel: *mut HostRel) -> *const c_char {
     }
 }
 pub(crate) fn online_cut_wanted(rel: *mut HostRel) -> bool {
-    {
-        sift_f1s_online_fallback_possible(rel)
-            && (CUT_FALLBACK.with(Cell::get) || sift_f1s_standby_streams())
-    }
+    sift_f1s_online_fallback_possible(rel)
+        && (CUT_FALLBACK.with(Cell::get) || sift_f1s_standby_streams())
 }
 pub(crate) fn cut_skipped(
     rel: *mut HostRel,

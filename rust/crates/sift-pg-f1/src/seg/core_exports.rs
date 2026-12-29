@@ -41,14 +41,12 @@ pub unsafe extern "C" fn sift_rs_cseg_open(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let p = cseg_open_impl(index, entry, mcxt)?;
-                *out = p;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || {
+            let p = cseg_open_impl(index, entry, mcxt)?;
+            *out = p;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe extern "C" fn sift_rs_cseg_close(
@@ -56,10 +54,8 @@ pub unsafe extern "C" fn sift_rs_cseg_close(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || cseg_close_impl(seg);
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || cseg_close_impl(seg);
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub(crate) unsafe fn sift_rs_cseg_unit(
@@ -70,14 +66,12 @@ pub(crate) unsafe fn sift_rs_cseg_unit(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let p = cseg_unit_impl(seg, u, len)?;
-                *out = p;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || {
+            let p = cseg_unit_impl(seg, u, len)?;
+            *out = p;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub(crate) unsafe fn sift_rs_cseg_unit_head(
@@ -101,10 +95,8 @@ pub unsafe fn sift_rs_cseg_unit_fill(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || cseg_unit_fill_impl(seg, u, off, len);
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || cseg_unit_fill_impl(seg, u, off, len);
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub(crate) unsafe fn sift_rs_cseg_unit_plan(
@@ -151,14 +143,12 @@ pub unsafe extern "C" fn sift_rs_cseg_unit_view(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let ok = cseg_unit_view_impl(seg, u, v)?;
-                *out = ok;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || {
+            let ok = cseg_unit_view_impl(seg, u, v)?;
+            *out = ok;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe extern "C" fn sift_cseg_dir_units(dir: *const SiftDirSnapshot) -> u64 {
@@ -207,18 +197,16 @@ pub unsafe fn sift_rs_col_dir_read(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let snap = sift_r3_dir_read(index, kind, keys)?;
-                if kind != 2 {
-                    sift_cdict_retire(index.cast(), snap.cast());
-                }
-                sift_col_dir_family(snap.cast(), scope);
-                *out = snap;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || {
+            let snap = sift_r3_dir_read(index, kind, keys)?;
+            if kind != 2 {
+                sift_cdict_retire(index.cast(), snap.cast());
+            }
+            sift_col_dir_family(snap.cast(), scope);
+            *out = snap;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_col_dir_read_families(
@@ -256,32 +244,30 @@ pub unsafe fn sift_rs_cseg_dirty_any(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let s = &*seg;
-                if u64::from(first) + u64::from(n) > u64::from(s.nsb) {
+        let _f = || {
+            let s = &*seg;
+            if u64::from(first) + u64::from(n) > u64::from(s.nsb) {
+                return Err(seg_corrupt(format!(
+                    "Units {first} to {} of {} are not units of this segment.",
+                    first + n,
+                    s.nsb
+                )));
+            }
+            let sb_lo = (*s.hdr).sb_lo;
+            for u in first..(first + n) {
+                if (*s.sbdir.add(u as usize)).id < sb_lo {
                     return Err(seg_corrupt(format!(
-                        "Units {first} to {} of {} are not units of this segment.",
-                        first + n,
-                        s.nsb
+                        "Unit {u} of {} (SB {}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
+                        s.nsb,
+                        (*s.sbdir.add(u as usize)).id
                     )));
                 }
-                let sb_lo = (*s.hdr).sb_lo;
-                for u in first..(first + n) {
-                    if (*s.sbdir.add(u as usize)).id < sb_lo {
-                        return Err(seg_corrupt(format!(
-                            "Unit {u} of {} (SB {}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
-                            s.nsb,
-                            (*s.sbdir.add(u as usize)).id
-                        )));
-                    }
-                }
-                let any = sift_r3_live_dirty_scan(seg, first, n, ptr::null_mut())?;
-                *out = any;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+            }
+            let any = sift_r3_live_dirty_scan(seg, first, n, ptr::null_mut())?;
+            *out = any;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_cseg_dirty_units(

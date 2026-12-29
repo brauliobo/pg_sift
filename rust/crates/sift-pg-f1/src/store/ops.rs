@@ -357,54 +357,50 @@ pub fn dir_read_rs(
         };
         let mut partial = false;
         if root != 0 && !keys.is_null() {
-            {
-                let mut segs = ptr::null_mut();
-                let mut chain = CSiftDirChain::default();
-                let mut n = 0i32;
-                let st = crate::guard::run_ffi(err, || {
-                    sift_rs_f1_dirchain_read(SiftRsF1DirchainReadArgs {
-                        index,
-                        root,
-                        version: u64::from(version),
-                        room: 0,
-                        keys,
-                        segs_out: &mut segs,
-                        chain_out: &mut chain,
-                        n_out: &mut n,
-                    })
-                });
-                if !st.is_ok() {
-                    UnlockReleaseBuffer(db);
-                    UnlockReleaseBuffer(mb);
-                    return promote_corrupt_index(index, st, &mut *err);
-                }
-                if !chain.leaf.is_null() {
-                    sift_host_free(chain.leaf);
-                }
-                if !chain.inner.is_null() {
-                    sift_host_free(chain.inner);
-                }
-                partial = (n as u32) < chain.nall;
-                ents = CSiftDirEntries {
-                    segs,
-                    nsegs: n,
-                    _pad0: 0,
-                    blocks: chain.blocks,
-                    nblocks: chain.nblocks,
-                    kept: false,
-                    _pad1: [0; 3],
-                };
+            let mut segs = ptr::null_mut();
+            let mut chain = CSiftDirChain::default();
+            let mut n = 0i32;
+            let st = crate::guard::run_ffi(err, || {
+                sift_rs_f1_dirchain_read(SiftRsF1DirchainReadArgs {
+                    index,
+                    root,
+                    version: u64::from(version),
+                    room: 0,
+                    keys,
+                    segs_out: &mut segs,
+                    chain_out: &mut chain,
+                    n_out: &mut n,
+                })
+            });
+            if !st.is_ok() {
+                UnlockReleaseBuffer(db);
+                UnlockReleaseBuffer(mb);
+                return promote_corrupt_index(index, st, &mut *err);
             }
+            if !chain.leaf.is_null() {
+                sift_host_free(chain.leaf);
+            }
+            if !chain.inner.is_null() {
+                sift_host_free(chain.inner);
+            }
+            partial = (n as u32) < chain.nall;
+            ents = CSiftDirEntries {
+                segs,
+                nsegs: n,
+                _pad0: 0,
+                blocks: chain.blocks,
+                nblocks: chain.nblocks,
+                kept: false,
+                _pad1: [0; 3],
+            };
         } else if root != 0 {
-            {
-                let st = crate::guard::run_ffi(err, || {
-                    sift_rs_f1_dirchain_entries(index, root, u64::from(version), &mut ents)
-                });
-                if !st.is_ok() {
-                    UnlockReleaseBuffer(db);
-                    UnlockReleaseBuffer(mb);
-                    return promote_corrupt_index(index, st, &mut *err);
-                }
+            let st = crate::guard::run_ffi(err, || {
+                sift_rs_f1_dirchain_entries(index, root, u64::from(version), &mut ents)
+            });
+            if !st.is_ok() {
+                UnlockReleaseBuffer(db);
+                UnlockReleaseBuffer(mb);
+                return promote_corrupt_index(index, st, &mut *err);
             }
         }
         let sz = size_of::<CSiftDirSnapshot>()

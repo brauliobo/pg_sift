@@ -1,8 +1,6 @@
 use crate::abi::bm::{SIFT_COL_MAX_COLS, SIFT_SCOPE_MAX};
 use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::abi::pg_req::{
-    RootArgument, RootDirectory, RootOptions, RootOwner, RootStats, RootVerify,
-};
+use crate::abi::pg_req::{RootArgument, RootOptions, RootOwner, RootStats, RootVerify};
 use crate::bm25::SiftSegEntry;
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
@@ -88,21 +86,24 @@ unsafe fn read_shell(sh: *mut c_void) -> Result<ShellInfo, SiftError> {
 unsafe fn snap_details(
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(*const SiftSegEntry, c_int, u32, u32, u64, c_int, u32), SiftError> {
-    let mut r = pg_leaf!(RootDirectory; i32s_0: 5, p0: snap);
-    unsafe { r.try_call()? };
+    let s = unsafe { &*snap.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>() };
+    let chain0 = if s.nchain > 0 {
+        unsafe { *s.chain }
+    } else {
+        sift_abi::pg::INVALID_BLOCK_NUMBER
+    };
     Ok((
-        r.p2.cast(),
-        r.i32s_2,
-        r.u32s_0,
-        r.u32s_1,
-        r.u64s_0,
-        r.i32s_3,
-        r.u32s_2,
+        unsafe { s.segs_ptr().cast() },
+        s.nsegs,
+        s.version,
+        s.meta_u32(crate::consts::SIFT_META_OFF_FLAGS),
+        s.meta_u64(32),
+        s.nchain,
+        chain0,
     ))
 }
 fn keys_begin(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(RootOwner; i32s_0: 0, p0: cv.owner);
-    unsafe { r.try_call()? };
+    let r = unsafe { pg_leaf!(RootOwner; i32s_0: 0, p0: cv.owner).try_run()? };
     cv.keys = r.p1.cast();
     Ok(())
 }
@@ -126,8 +127,7 @@ fn rows_begin(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
 }
 fn sort_rows(cv: &mut ColVerifyRs) -> Result<(), SiftError> {
     if !cv.sorted {
-        let mut r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.rows);
-        unsafe { r.try_call()? };
+        unsafe { pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner, p1: cv.rows).try_run()? };
         cv.sorted = true;
     }
     Ok(())
@@ -330,9 +330,8 @@ pub(super) unsafe fn vfy_step_store(sh: *mut c_void) -> Result<(), SiftError> {
             );
         }
         if nchain > 0 {
-            let mut r_dc =
-                pg_leaf!(RootStats; i32s_0: 4, p0: cv.index, u32s_0: chain0, u32s_1: ver);
-            r_dc.try_call()?;
+            let r_dc = pg_leaf!(RootStats; i32s_0: 4, p0: cv.index, u32s_0: chain0, u32s_1: ver)
+                .try_run()?;
             cv.parts = r_dc.p1.cast();
             cv.nparts = r_dc.i32s_2;
         }

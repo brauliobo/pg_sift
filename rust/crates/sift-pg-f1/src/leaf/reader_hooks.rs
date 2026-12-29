@@ -12,6 +12,7 @@ use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgList, PgTupleDesc, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const B3_COLS_STR: u8 = 4;
 const B3_COLT_BYTEA: u8 = 9;
 const B3_COLT_UUID: u8 = 13;
@@ -289,24 +290,15 @@ pub(crate) unsafe fn list_append_ptr_try(
 }
 pub(crate) unsafe fn index_meta_copy_try(
     index: *mut HostRel,
-    heapoid: &mut u32,
-    natts: &mut c_int,
-    ncols: &mut c_int,
-    cols: &mut *const SiftColDef,
-    tupdesc: *mut *const PgTupleDesc,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let (st, c) = pg::raw::col_index_defs(index.cast(), err);
-        if st == SiftStatus::Ok {
-            *heapoid = c.0 as u32;
-            *natts = c.1 as c_int;
-            *ncols = c.2 as c_int;
-            *cols = c.3.cast();
-            *tupdesc = c.4.cast();
-        }
-        st
-    }
+) -> Result<(u32, c_int, c_int, *const SiftColDef, *const PgTupleDesc), SiftError> {
+    let c = pg::run(|err| unsafe { pg::raw::col_index_defs(index.cast(), err) })?;
+    Ok((
+        c.0 as u32,
+        c.1 as c_int,
+        c.2 as c_int,
+        c.3.cast(),
+        c.4.cast(),
+    ))
 }
 pub(crate) unsafe fn col_att_expr_try(
     index: *mut HostRel,
@@ -322,31 +314,22 @@ pub(crate) fn inval_counter() -> u64 {
 pub(crate) unsafe fn col_index_meta_try(
     index: *mut HostRel,
     memo: *mut SiftColLeafMemoC,
-    ncols_out: &mut c_int,
-    cols_out: &mut *const SiftColDef,
     stats_out: *mut [u8; 80],
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let (st, c) =
-        unsafe { pg::raw::col_index_meta(index.cast(), memo.cast(), stats_out.cast(), err) };
-    if st == SiftStatus::Ok {
-        *ncols_out = c.0 as c_int;
-        *cols_out = c.1.cast();
-    }
-    st
+) -> Result<(c_int, *const SiftColDef), SiftError> {
+    let c = pg::run(|err| unsafe {
+        pg::raw::col_index_meta(index.cast(), memo.cast(), stats_out.cast(), err)
+    })?;
+    Ok((c.0 as c_int, c.1.cast()))
 }
 pub(crate) unsafe fn col_scan_note_try(
     index: *mut HostRel,
     cs: *mut crate::abi::src::SiftColSourceC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let settings = pg::maintenance_settings(index.cast(), 0, 0);
-        if settings.8 && settings.9 {
-            return pg::raw::scans_note(index.cast(), cs, err).0;
-        }
-        SiftStatus::Ok
+) -> Result<(), SiftError> {
+    let settings = unsafe { pg::maintenance_settings(index.cast(), 0, 0) };
+    if settings.8 && settings.9 {
+        pg::run(|err| unsafe { pg::raw::scans_note(index.cast(), cs, err) })?;
     }
+    Ok(())
 }
 pub(crate) unsafe fn col_view_export_try(cs: *const crate::abi::src::SiftColSourceC, buf: *mut u8) {
     unsafe { sift_col_view_export(cs, buf.cast()) };
@@ -384,13 +367,8 @@ pub(crate) unsafe fn col_unit_split_try(
 pub(crate) unsafe fn col_unit_bridge_may_try(
     unit: *const SiftColUnitC,
     bridge: *const c_void,
-    out: *mut bool,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let call = (sift_abi::SiftStatus::Ok, unsafe {
-        pg::col_unit_bridge_may(unit.cast_mut().cast(), bridge.cast_mut().cast())
-    });
-    unsafe { cpg_out(call, out, |c| c != 0) }
+) -> bool {
+    unsafe { pg::col_unit_bridge_may(unit.cast_mut().cast(), bridge.cast_mut().cast()) != 0 }
 }
 pub(crate) unsafe fn srcfold_bounds_try(
     quals: *const sift_abi::PgList,

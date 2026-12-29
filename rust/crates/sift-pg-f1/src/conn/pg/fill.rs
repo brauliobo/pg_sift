@@ -116,7 +116,7 @@ pub(crate) unsafe fn conn_fill_end_rs(hook: *mut SiftColFillC, err: *mut SiftErr
         let snap = f.snap;
         f.snap = ptr::null_mut();
         if !snap.is_null() {
-            return sift_r3_scope_snap_end(snap, &mut *err);
+            return crate::guard::run_ffi(err, || sift_r3_scope_snap_end(snap));
         }
         SiftStatus::Ok
     }
@@ -276,8 +276,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
     } else if probing && out_st == SiftStatus::Ok {
         unsafe { (*f).snap = snap.cast() };
     } else {
-        let mut eb2 = SiftErrBuf::default();
-        let _ = unsafe { sift_r3_scope_snap_end(snap.cast(), &mut eb2) };
+        let _ = unsafe { sift_r3_scope_snap_end(snap.cast()) };
     }
     unsafe { crate::leaf::helpers::b1_close_heap(heap.cast()) };
     if out_st == SiftStatus::Ok {
@@ -490,8 +489,9 @@ pub unsafe fn sift_conn_probe_batch(
 }
 pub unsafe extern "C" fn sift_conn_rows_of(rel: *mut HostRel) -> f64 {
     unsafe {
-        pg_rs_call_out(rel, 0.0f64, |out, eb| {
-            sift_r3_scope_parent_rows(rel, out, eb)
+        sift_pg_base::pg::frame::global::result_out(0.0f64, |out| {
+            *out = sift_r3_scope_parent_rows(rel)?;
+            Ok(())
         })
     }
 }

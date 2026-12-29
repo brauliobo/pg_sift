@@ -104,10 +104,7 @@ pub unsafe fn sift_rs_scope_floor_lower(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let mut dir = ptr::null_mut();
-            let meta: *const c_void = host_out(ptr::null(), |output, err| {
-                sift_r3_dir_read_full(index, &mut dir, output, &mut *err)
-            })?;
+            let (dir, meta) = sift_r3_dir_read_full(index)?;
             let mut nsegs: c_int = 0;
             let segs_ptr = sift_r3_dir_segs(dir.cast(), &mut nsegs);
             let segs = if nsegs <= 0 {
@@ -193,16 +190,9 @@ pub(crate) fn with_switched_mcxt<T>(
 pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
         with_switched_mcxt(c"sift_col scope floor", |cx| {
-            let mut dir = ptr::null_mut();
-            host_out(ptr::null(), |output, err| {
-                sift_r3_dir_read_full(index, &mut dir, output, err)
-            })?;
+            let (dir, _) = sift_r3_dir_read_full(index)?;
             let mut fs = SiftScopeStampsC::default();
-            sift_pg_base::host_result!(sift_r3_scope_carry_info(
-                index,
-                &mut fs.n,
-                fs.nj.as_mut_ptr()
-            ))?;
+            fs.n = sift_r3_scope_carry_info(index, fs.nj.as_mut_ptr())?;
             let mut nsegs: c_int = 0;
             let segs_ptr = sift_r3_dir_segs(dir.cast(), &mut nsegs);
             let segs = if nsegs <= 0 {
@@ -252,9 +242,7 @@ pub unsafe fn sift_rs_scope_precheck(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let (nscopes, nblocks): (c_int, _) = host_out((0, 0u32), |(nscopes, nblocks), eb| {
-            sift_r3_scope_precheck_info(heap, index, nscopes, nblocks, eb)
-        })?;
+        let (nscopes, nblocks) = sift_r3_scope_precheck_info(heap, index)?;
         if nscopes == 0 {
             return Ok(());
         }
@@ -281,11 +269,7 @@ pub unsafe fn sift_rs_scope_precheck(
             let mut fill = ptr::null_mut();
             let sample_rows = (SCOPE_SAMPLE_RUNS as u64) * u64::from(SCOPE_SAMPLE_RUN_BLOCKS) * 200;
             { sift_rs_scope_fill_begin(index, cx, sample_rows, &mut fill) }?;
-            let mut snap = ptr::null_mut();
-            let slot: *mut c_void = host_out(ptr::null_mut(), |output, err| {
-                sift_r3_scope_sample_open(heap, &mut snap, output, err)
-            })?
-            .cast();
+            let (snap, slot) = sift_r3_scope_sample_open(heap)?;
             let mut fk: *mut i64 = ptr::null_mut();
             let mut nulls: *mut u64 = ptr::null_mut();
             let mut row: *mut u32 = ptr::null_mut();
@@ -303,23 +287,19 @@ pub unsafe fn sift_rs_scope_precheck(
                             0,
                             u64::from(nblocks - SCOPE_SAMPLE_RUN_BLOCKS),
                         ) as u32;
-                        let nrows = host_out(0u32, |output, err| {
-                            sift_r3_scope_sample_run(
-                                fill,
-                                s as c_int,
-                                heap,
-                                index,
-                                snap,
-                                slot.cast(),
-                                start,
-                                SCOPE_SAMPLE_RUN_BLOCKS,
-                                &mut fk,
-                                &mut nulls,
-                                &mut fkcap,
-                                output,
-                                err,
-                            )
-                        })?;
+                        let nrows = sift_r3_scope_sample_run(
+                            fill,
+                            s as c_int,
+                            heap,
+                            index,
+                            snap,
+                            slot.cast(),
+                            start,
+                            SCOPE_SAMPLE_RUN_BLOCKS,
+                            &mut fk,
+                            &mut nulls,
+                            &mut fkcap,
+                        )?;
                         crate::pg::error::check_interrupts()?;
                         if nrows == 0 {
                             continue;
@@ -366,7 +346,7 @@ pub unsafe fn sift_rs_scope_precheck(
                 }
                 Ok(())
             })();
-            let _ = sift_r3_scope_sample_close(snap, slot.cast(), &mut eb);
+            let _ = sift_r3_scope_sample_close(snap, slot.cast());
             let _ = crate::guard::run_ffi(&mut eb, || sift_rs_scope_fill_end(fill));
             run_res
         })();

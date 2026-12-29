@@ -428,9 +428,7 @@ unsafe fn am_heap_str(
             v = rc as usize;
         }
         {
-            {
-                let _ = pg::exec_clear_tuple((*so).slot.cast());
-            }
+            let _ = pg::exec_clear_tuple((*so).slot.cast());
         };
         Ok((v, isn))
     }
@@ -466,8 +464,7 @@ unsafe fn am_fast_put(dst: *mut u8, def: &SiftColDef, v: &SiftColVecC, k: usize)
 }
 #[inline]
 unsafe fn bms_member(bms: *mut sift_abi::PgBitmapset, x: i32) -> bool {
-    let r = unsafe { pg::bms_is_member(x, bms.cast()) };
-    r
+    unsafe { pg::bms_is_member(x, bms.cast()) }
 }
 unsafe fn am_can_return_bool(index: *mut HostRel, attno: c_int) -> Result<bool, SiftError> {
     let mut ans = false;
@@ -709,14 +706,9 @@ pub unsafe extern "C" fn sift_col_ambeginscan(
     norderbys: c_int,
 ) -> *mut HostIndexScan {
     unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
-            crate::amscan::ambeginscan_pg_try(
-                index,
-                nkeys,
-                norderbys,
-                core::ptr::from_mut(out).cast(),
-                eb,
-            )
+        pg_global::result_out(ptr::null_mut(), |out| {
+            *out = pg::scan_begin(index.cast(), nkeys, norderbys)?;
+            Ok(())
         })
     }
 }

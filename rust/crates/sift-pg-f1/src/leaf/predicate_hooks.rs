@@ -5,7 +5,6 @@ use crate::abi::ws::{
 };
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
-use crate::leaf::helpers::cpg_out;
 use crate::leaf::pg;
 use crate::leaf::reader_vtables::SiftF1ReaderOpsC;
 use core::ffi::{c_char, c_int, c_void};
@@ -15,7 +14,8 @@ pub(crate) use sift_abi::col::{
     SIFT_COL_CMP_LT,
 };
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
 #[repr(C)]
 pub(crate) struct SrcKeysC {
     pub(crate) s: *const SiftF1SrcC,
@@ -210,11 +210,9 @@ pub(crate) unsafe fn rd_open_try(
     snap: *mut sift_abi::HostSnap,
     cx: *mut HostMemCtx,
     view: *const c_void,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let call = pg::raw::reader_open(
+) -> Result<*mut c_void, SiftError> {
+    pg::run(|err| unsafe {
+        pg::raw::reader_open(
             rd.cast_mut().cast(),
             heap,
             index.cast(),
@@ -222,11 +220,8 @@ pub(crate) unsafe fn rd_open_try(
             cx.cast(),
             view.cast_mut(),
             err,
-        );
-        cpg_out(call, out, |c| {
-            core::ptr::with_exposed_provenance_mut(c as usize)
-        })
-    }
+        )
+    })
 }
 #[inline]
 pub(crate) unsafe fn rd_view_size(rd: *const SiftF1ReaderOpsC, src: *mut u8) -> usize {
@@ -258,9 +253,8 @@ pub(crate) unsafe fn rd_zone_try(
     unit: *const SiftSrcUnitC,
     leaf: c_int,
     z: *mut SiftSrcZoneC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), SiftError> {
+    pg::run(|err| unsafe {
         pg::raw::reader_zone(
             rd.cast_mut().cast(),
             src.cast(),
@@ -269,8 +263,7 @@ pub(crate) unsafe fn rd_zone_try(
             z.cast(),
             err,
         )
-    }
-    .0
+    })
 }
 pub(crate) unsafe fn rd_layout_try(
     rd: *const c_void,
@@ -315,9 +308,8 @@ pub(crate) unsafe fn rd_read_try(
     unit: *const SiftSrcUnitC,
     leaf: c_int,
     vec: *mut SiftSrcVecC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), SiftError> {
+    pg::run(|err| unsafe {
         pg::raw::reader_read(
             rd.cast_mut().cast(),
             src.cast(),
@@ -326,8 +318,7 @@ pub(crate) unsafe fn rd_read_try(
             vec.cast(),
             err,
         )
-    }
-    .0
+    })
 }
 pub(crate) unsafe fn rd_tids_try(
     rd: *const c_void,
@@ -372,38 +363,35 @@ pub(crate) unsafe fn par_morsel_begin_try(
     s: *mut c_void,
     view: *const u64,
     nview: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::raw::fold_begin(s.cast(), u64::from(nview), view.cast_mut().cast(), err) }.0
+) -> Result<(), SiftError> {
+    pg::run(|err| unsafe {
+        pg::raw::fold_begin(s.cast(), u64::from(nview), view.cast_mut().cast(), err)
+    })
 }
 pub(crate) unsafe fn par_morsel_try(
     s: *mut c_void,
     into: *mut c_void,
     first: u32,
     n: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::raw::fold_range(s.cast(), u64::from(first), u64::from(n), into.cast(), err) }.0
+) -> Result<(), SiftError> {
+    pg::run(|err| unsafe {
+        pg::raw::fold_range(s.cast(), u64::from(first), u64::from(n), into.cast(), err)
+    })
 }
-pub(crate) unsafe fn par_unmatched_try(s: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::raw::fold_unmatched(s.cast(), err) }.0
+pub(crate) unsafe fn par_unmatched_try(s: *mut c_void) -> Result<(), SiftError> {
+    pg::run(|err| unsafe { pg::raw::fold_unmatched(s.cast(), err) })
 }
-pub(crate) unsafe fn par_end_try(s: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::raw::fold_close(s.cast(), err) }.0
+pub(crate) unsafe fn par_end_try(s: *mut c_void) -> Result<(), SiftError> {
+    pg::run(|err| unsafe { pg::raw::fold_close(s.cast(), err) })
 }
 pub(crate) unsafe fn zone_compile_quals_try(
     heap: *mut HostRel,
     indexqual: *mut c_void,
     cx: *mut HostMemCtx,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let call = unsafe { pg::raw::parallel_open(cx.cast(), heap, indexqual.cast(), err) };
-    unsafe {
-        cpg_out(call, out, |c| {
-            core::ptr::with_exposed_provenance_mut(c as usize)
-        })
-    }
+) -> Result<*mut c_void, SiftError> {
+    let c =
+        pg::run(|err| unsafe { pg::raw::parallel_open(cx.cast(), heap, indexqual.cast(), err) })?;
+    Ok(core::ptr::with_exposed_provenance_mut(c as usize))
 }
 #[inline]
 pub(crate) unsafe fn zone_bind_quals(q: *mut c_void, econtext: *mut sift_abi::PgExprContext) {
@@ -423,8 +411,7 @@ pub(crate) unsafe fn zone_fold_run_try(
     keys: *const SiftF1ScanC,
     next_chunk: *const c_void,
     chunk_arg: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut args: [*mut c_void; 11] = [
         spec.cast_mut().cast(),
         g,
@@ -438,7 +425,7 @@ pub(crate) unsafe fn zone_fold_run_try(
         next_chunk.cast_mut(),
         chunk_arg,
     ];
-    unsafe { pg::raw::parallel_context(args.as_mut_ptr().cast(), is_table, err) }.0
+    pg::run(|err| unsafe { pg::raw::parallel_context(args.as_mut_ptr().cast(), is_table, err) })
 }
 pub(crate) unsafe fn zone_scankey_quals_try(
     index: *mut HostRel,
@@ -494,20 +481,9 @@ pub(crate) unsafe fn deconstruct_text_array_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::deconstruct_array_builtin(arg as u64, vals.cast(), nulls.cast(), n.cast()) }
 }
-pub(crate) unsafe fn text_datum_slice_try(
-    d: usize,
-    ptr_out: &mut *const c_char,
-    len_out: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let (st, c) = pg::raw::datum_get_text_pp(d as u64, err);
-        if st == SiftStatus::Ok {
-            *ptr_out = c.0.cast();
-            *len_out = c.1 as u32;
-        }
-        st
-    }
+pub(crate) unsafe fn text_datum_slice_try(d: usize) -> Result<(*const c_char, u32), SiftError> {
+    let c = pg::run(|err| unsafe { pg::raw::datum_get_text_pp(d as u64, err) })?;
+    Ok((c.0.cast(), c.1 as u32))
 }
 pub(crate) fn text_datum_cstring_try(d: usize) -> Result<*mut c_char, sift_host::SiftError> {
     let c = unsafe { pg::text_datum_get_cstring(d as u64) }?;

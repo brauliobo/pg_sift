@@ -115,9 +115,8 @@ pub unsafe fn sift_rs_scan_view_load(
     out: &mut bool,
 ) -> Result<(), SiftError> {
     let ends = unsafe { scan_view_load_impl(src.cast(), heap, view.cast(), keys)? };
-    {
-        *out = ends
-    };
+
+    *out = ends;
     Ok(())
 }
 pub unsafe fn sift_col_view_size(src: *const crate::abi::src::SiftColSourceC) -> usize {
@@ -466,12 +465,10 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
             tomb_deleted_offsets_try(index, hflog, snap, blk, 4096, gone, memo, output)
         })?;
         if !b.is_null() {
-            {
-                let br = &mut *b;
-                br.have |= HF_GONE;
-                br.ok = ok;
-                ptr::copy_nonoverlapping(gone, br.gone.as_mut_ptr(), SIFT_OFFMASK_WORDS);
-            }
+            let br = &mut *b;
+            br.have |= HF_GONE;
+            br.ok = ok;
+            ptr::copy_nonoverlapping(gone, br.gone.as_mut_ptr(), SIFT_OFFMASK_WORDS);
         }
         Ok(ok)
     }

@@ -165,9 +165,8 @@ pub unsafe extern "C" fn sift_rs_f1_ord_rows_end(keep: *mut SiftRowsKeepC) {
         pg_global::result(|| {
             let k = &*(*keep).state.cast::<SiftF1GOrdKeepC>();
             if !k.reader.is_null() {
-                let mut rcl =
-                    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: k.reader);
-                rcl.try_call()?;
+                pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: k.reader)
+                    .try_run()?;
             }
             mcxt_delete(k.cx);
             Ok(())

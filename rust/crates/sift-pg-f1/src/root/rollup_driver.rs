@@ -103,13 +103,13 @@ pub unsafe fn sift_rs_col_f1_refresh(
     done_out: &mut i32,
     left_out: &mut i32,
 ) -> Result<(), SiftError> {
-    let (index, _, hash, relid) =
-        unsafe { open_index_for_rollup(c"sift.col_refresh()", index_oid, Some(limit))? };
-    let s = unsafe { read_snapshot(index, false, false)? };
-    let mut gens = vec![0u64; s.nsegs.max(1) as usize];
-    let mut n: c_int = 0;
-    let st_res = unsafe {
-        sift_rs_col_rollup_stale_segs(
+    unsafe {
+        let (index, _, hash, relid) =
+            open_index_for_rollup(c"sift.col_refresh()", index_oid, Some(limit))?;
+        let s = read_snapshot(index, false, false)?;
+        let mut gens = vec![0u64; s.nsegs.max(1) as usize];
+        let mut n: c_int = 0;
+        let st_res = sift_rs_col_rollup_stale_segs(
             index,
             s.pagg,
             s.segs,
@@ -119,26 +119,24 @@ pub unsafe fn sift_rs_col_f1_refresh(
             is_done_fn,
             gens.as_mut_ptr(),
             &mut n,
-        )
-    };
-    unsafe { crate::col::pg_prim::sift_cpg_dir_free(s.snap) };
-    st_res?;
-    let (mut visited, mut done) = (0i32, 0i32);
-    while visited < n && done < limit {
-        unsafe {
-            crate::leaf::pg::run(|eb| crate::leaf::pg::raw::reader_check_for_interrupts(eb))?
-        };
-        let seg_gen = refresh_segment(index, gens[visited as usize])?;
-        if seg_gen != 0 {
-            unsafe { remember_done_req(relid, seg_gen, hash)? };
-            done += 1;
+        );
+        crate::col::pg_prim::sift_cpg_dir_free(s.snap);
+        st_res?;
+        let (mut visited, mut done) = (0i32, 0i32);
+        while visited < n && done < limit {
+            crate::leaf::pg::run(|eb| crate::leaf::pg::raw::reader_check_for_interrupts(eb))?;
+            let seg_gen = refresh_segment(index, gens[visited as usize])?;
+            if seg_gen != 0 {
+                remember_done_req(relid, seg_gen, hash)?;
+                done += 1;
+            }
+            visited += 1;
         }
-        visited += 1;
+        close_index_for_rollup(index, true)?;
+        *done_out = done;
+        *left_out = n - visited;
+        Ok(())
     }
-    unsafe { close_index_for_rollup(index, true)? };
-    *done_out = done;
-    *left_out = n - visited;
-    Ok(())
 }
 pub unsafe fn sift_rs_col_caps_entry(
     index: *mut HostRel,
@@ -146,12 +144,12 @@ pub unsafe fn sift_rs_col_caps_entry(
     add_fn: ChoiceFn,
     ctx: *mut c_void,
 ) -> Result<(), SiftError> {
-    let s = unsafe { read_snapshot(index, true, false)? };
-    let res = unsafe {
-        sift_rs_col_caps_run(
+    unsafe {
+        let s = read_snapshot(index, true, false)?;
+        let res = sift_rs_col_caps_run(
             index, s.schema, s.pagg, s.segs, s.nsegs, s.minor, label_fn, add_fn, ctx,
-        )
-    };
-    unsafe { crate::col::pg_prim::sift_cpg_dir_free(s.snap) };
-    res
+        );
+        crate::col::pg_prim::sift_cpg_dir_free(s.snap);
+        res
+    }
 }

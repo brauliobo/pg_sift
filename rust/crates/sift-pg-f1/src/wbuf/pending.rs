@@ -1,4 +1,3 @@
-use crate::common::host_out;
 use crate::core::batch::SiftColRowC;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::core_wbuf::{
@@ -198,10 +197,8 @@ unsafe fn parse_pend_rec(
 }
 unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, SiftError> {
     unsafe {
-        let mut schema = ptr::null();
-        let mut h: SiftCWbufHintC = host_out(FromZeros::new_zeroed(), |output, eb| {
-            rel_schema_and_hint(index, &mut schema, output, eb)
-        })?;
+        let mut h: SiftCWbufHintC = FromZeros::new_zeroed();
+        let schema = rel_schema_and_hint(index, &mut h)?;
         let keyleaf = sift_cwbuf_key_leaf(index);
         let (rows, ovf, jnull, has_ref) = PEND.with(|cell| {
             let mut st = cell.borrow_mut();
@@ -469,9 +466,7 @@ pub unsafe fn sift_rs_cwbuf_pend(
             rel_set_hint(index, href);
             let c = pend_flush_slot(index, slot_idx)?;
             *crossed = c;
-            let _ = host_out(ptr::null(), |output, eb| {
-                rel_schema_and_hint(index, output, href, eb)
-            })?;
+            let _ = rel_schema_and_hint(index, href)?;
         }
         *out = true;
         Ok(())

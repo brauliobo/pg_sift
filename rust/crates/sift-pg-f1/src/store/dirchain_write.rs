@@ -96,13 +96,12 @@ impl ChainOut {
         };
         let slot = self.npending;
         self.pending_blks[slot] = blk;
-        {
-            sift_f1c_init_page_image(
-                self.pending_imgs[slot].as_mut_ptr(),
-                ptype as u16,
-                self.version,
-            )
-        };
+
+        sift_f1c_init_page_image(
+            self.pending_imgs[slot].as_mut_ptr(),
+            ptype as u16,
+            self.version,
+        );
         self.npending += 1;
         Ok((blk, slot))
     }
@@ -641,25 +640,23 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
         )?;
         o.flush()?;
         if let Some(oc) = old_ref {
-            {
-                let push = |blk: u32| {
-                    let idx = *nrelease as usize;
-                    *release.add(idx) = CSiftExtent {
-                        start: blk,
-                        nblocks: 1,
-                    };
-                    *nrelease = (idx + 1) as i32;
+            let push = |blk: u32| {
+                let idx = *nrelease as usize;
+                *release.add(idx) = CSiftExtent {
+                    start: blk,
+                    nblocks: 1,
                 };
-                push(oc.root);
-                for (k, oi) in old_inner.iter().enumerate() {
-                    if !kept_inner[k] {
-                        push(oi.r.blk);
-                    }
+                *nrelease = (idx + 1) as i32;
+            };
+            push(oc.root);
+            for (k, oi) in old_inner.iter().enumerate() {
+                if !kept_inner[k] {
+                    push(oi.r.blk);
                 }
-                for (k, ol) in old_leaves.iter().enumerate() {
-                    if !kept[k] && (k == 0 || ol.blk != old_leaves[k - 1].blk) {
-                        push(ol.blk);
-                    }
+            }
+            for (k, ol) in old_leaves.iter().enumerate() {
+                if !kept[k] && (k == 0 || ol.blk != old_leaves[k - 1].blk) {
+                    push(ol.blk);
                 }
             }
         }

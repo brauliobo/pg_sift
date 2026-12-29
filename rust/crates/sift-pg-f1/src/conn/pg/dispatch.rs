@@ -2,9 +2,7 @@ use crate::abi::bm::{
     SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_JOURNALS, SiftColFillC, SiftConnStampC,
 };
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::sift_cpg_palloc;
 use crate::core::SiftColBatchC;
-use crate::leaf::helpers::cpg_out;
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{maintenance_work_mem, pg_prng_seed, pg_prng_uint64_range};
 use crate::scope::SiftScopeStampsC;
@@ -13,7 +11,8 @@ use crate::store::ops::dir_read_rs;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap};
+use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) type SiftConnKeyFn = unsafe extern "C" fn(*mut c_void, i64, i64);
 #[repr(C)]
@@ -91,29 +90,17 @@ pub(crate) unsafe fn sift_r3_scope_register_drop(
     mcxt: *mut HostMemCtx,
     state: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::execution_kernels::sift_host_mcxt_register_cb(mcxt, drop_fn, state, err) }
+) -> Result<(), SiftError> {
+    crate::common::host_out((), |_, err| unsafe {
+        crate::execution_kernels::sift_host_mcxt_register_cb(mcxt, drop_fn, state, err)
+    })
 }
-pub(crate) unsafe fn sift_r3_scope_snap_begin(
-    snap_out: *mut *mut HostSnap,
-    is_par_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let (st, c) = pg::raw::latest_snapshot(err);
-        if st == SiftStatus::Ok {
-            *snap_out = c.0 as usize as *mut HostSnap;
-            *is_par_out = c.1;
-        }
-        st
-    }
+pub(crate) unsafe fn sift_r3_scope_snap_begin() -> Result<(*mut HostSnap, bool), SiftError> {
+    let c = pg::run(|err| unsafe { pg::raw::latest_snapshot(err) })?;
+    Ok((c.0 as usize as *mut HostSnap, c.1))
 }
-pub(crate) unsafe fn sift_r3_scope_snap_end(
-    snap: *mut HostSnap,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::raw::unregister_snapshot(snap, err) }.0
+pub(crate) unsafe fn sift_r3_scope_snap_end(snap: *mut HostSnap) -> Result<(), SiftError> {
+    pg::run(|err| unsafe { pg::raw::unregister_snapshot(snap, err) })
 }
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_r3_scope_snap_xmin(snap: *mut HostSnap) -> u32 {
@@ -129,104 +116,79 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
     srcs_out: *mut ScopeSrcC,
     stamps_out: *mut SiftConnStampC,
     fk_leaves_out: *mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         *n_out = 0;
-        let (st, c) = pg::raw::scope_info(index.cast(), mcxt, err);
-        if st != SiftStatus::Ok || c.0 == 0 {
-            return st;
+        let c = pg::run(|err| pg::raw::scope_info(index.cast(), mcxt, err))?;
+        if c.0 == 0 {
+            return Ok(());
         }
-        let n = c.1 as usize;
-        let specs = c.2;
-        let rel_p = c.3;
-        let indrelid = c.4 as u32;
-        let hc = crate::pg_value!(pg::raw::table_open(u64::from(indrelid), err));
-        let heap = hc;
+        let (n, specs, rel_p, indrelid) = (c.1 as usize, c.2, c.3, c.4 as u32);
+        let heap = pg::run(|err| pg::raw::table_open(u64::from(indrelid), err))?;
         let snap_xmin = pg::xmin(snap) as u32;
-        let mut out_st = SiftStatus::Ok;
         *n_out = n as c_int;
-        for i in 0..n {
-            let (src0, stamp0) = (srcs_out.add(i * 3), stamps_out.add(i * SIFT_SCOPE_JOURNALS));
-            let (st, s0) = pg::raw::scope_relation(
-                index,
-                specs,
-                i as i64,
-                src0.cast(),
-                0,
-                rel_p,
-                heap.cast(),
-                mcxt,
-                err,
-            );
-            if st != SiftStatus::Ok {
-                out_st = st;
-                break;
-            }
-            let nsrc = s0.0 as usize;
-            *nsrc_out.add(i) = nsrc as c_int;
-            *fk_leaves_out.add(i) = s0.1 as c_int;
-            for h in 1..nsrc {
-                let srch = src0.add(h);
-                let (st, _) = pg::raw::scope_relation(
-                    index,
-                    specs,
-                    i as i64,
-                    srch.cast(),
-                    h as i64,
-                    core::ptr::null_mut(),
-                    heap.cast(),
-                    core::ptr::null_mut(),
-                    err,
-                );
-                if st != SiftStatus::Ok {
-                    out_st = st;
-                    break;
+        let res = (|| -> Result<(), SiftError> {
+            for i in 0..n {
+                let (src0, stamp0) = (srcs_out.add(i * 3), stamps_out.add(i * SIFT_SCOPE_JOURNALS));
+                let s0 = pg::run(|err| {
+                    pg::raw::scope_relation(
+                        index,
+                        specs,
+                        i as i64,
+                        src0.cast(),
+                        0,
+                        rel_p,
+                        heap.cast(),
+                        mcxt,
+                        err,
+                    )
+                })?;
+                let nsrc = s0.0 as usize;
+                *nsrc_out.add(i) = nsrc as c_int;
+                *fk_leaves_out.add(i) = s0.1 as c_int;
+                for h in 1..nsrc {
+                    let srch = src0.add(h);
+                    pg::run(|err| {
+                        pg::raw::scope_relation(
+                            index,
+                            specs,
+                            i as i64,
+                            srch.cast(),
+                            h as i64,
+                            ptr::null_mut(),
+                            heap.cast(),
+                            ptr::null_mut(),
+                            err,
+                        )
+                    })?;
+                    (*srch).km = if h == 1 { (*src0).km } else { (*src0).kma };
+                    (*srch).kma = ptr::null_mut();
                 }
-                (*srch).km = if h == 1 { (*src0).km } else { (*src0).kma };
-                (*srch).kma = ptr::null_mut();
-            }
-            if out_st != SiftStatus::Ok {
-                break;
-            }
-            let (st, tc) = pg::raw::scope_take(index.cast(), i as i64, snap, stamp0.cast(), err);
-            if st != SiftStatus::Ok {
-                out_st = st;
-                break;
-            }
-            if (tc as i64) != 0 {
-                for j in 0..nsrc {
-                    (*stamp0.add(j)).xmin = snap_xmin;
+                let tc = pg::run(|err| {
+                    pg::raw::scope_take(index.cast(), i as i64, snap, stamp0.cast(), err)
+                })?;
+                if (tc as i64) != 0 {
+                    for j in 0..nsrc {
+                        (*stamp0.add(j)).xmin = snap_xmin;
+                    }
                 }
             }
-        }
-        let mut eb2 = SiftErrBuf::default();
-        let _ = pg::raw::table_close(heap.cast(), &mut eb2).0;
-        out_st
+            Ok(())
+        })();
+        let _ = pg::run(|err| pg::raw::table_close(heap.cast(), err));
+        res
     }
 }
 pub(crate) use pg::table_close as sift_r3_scope_close_rel;
 pub(crate) unsafe fn sift_r3_scope_carry_info(
     index: *mut HostRel,
-    n_out: &mut c_int,
     nj_out: *mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let (st, c) = unsafe { pg::raw::scope_config(index.cast(), nj_out.cast(), err) };
-    if st == SiftStatus::Ok {
-        *n_out = c as c_int;
-    }
-    st
+) -> Result<c_int, SiftError> {
+    let c = pg::run(|err| unsafe { pg::raw::scope_config(index.cast(), nj_out.cast(), err) })?;
+    Ok(c as c_int)
 }
-pub(crate) unsafe fn sift_r3_scope_parent_rows(
-    rel: *mut HostRel,
-    out: *mut f64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let call = pg::raw::table_relation_estimate_size(rel.cast(), true, err);
-        cpg_out(call, out, |c| c.2)
-    }
+pub(crate) unsafe fn sift_r3_scope_parent_rows(rel: *mut HostRel) -> Result<f64, SiftError> {
+    Ok(pg::run(|err| unsafe { pg::raw::table_relation_estimate_size(rel.cast(), true, err) })?.2)
 }
 #[inline]
 pub(crate) fn sift_r3_scope_maint_work_mem_kb() -> usize {
@@ -241,21 +203,17 @@ pub(crate) unsafe fn sift_r3_scope_scan_pairs(
     cb: SiftConnKeyFn,
     arg: *mut c_void,
     collect_km: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let s = &*src;
         if collect_km && !s.km.is_null() {
-            crate::pg_value!(pg::raw::keymap_collect_begin(s.km, err));
+            pg::run(|err| pg::raw::keymap_collect_begin(s.km, err))?;
         }
-        let st = crate::guard::run_ffi(err, || {
-            conn_scan_pairs_rs(s.rel, s.btree, s.a, s.kma, s.b, s.km, snap, cb, arg)
-        });
-        sift_pg_base::try_status!(st);
+        conn_scan_pairs_rs(s.rel, s.btree, s.a, s.kma, s.b, s.km, snap, cb, arg)?;
         if collect_km && !s.km.is_null() {
-            return pg::raw::keymap_collect_end(s.km, err).0;
+            pg::run(|err| pg::raw::keymap_collect_end(s.km, err))?;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(crate) unsafe fn sift_r3_scope_probe_begin(
@@ -264,50 +222,32 @@ pub(crate) unsafe fn sift_r3_scope_probe_begin(
     by: i16,
     out_att: i16,
     snap: *mut HostSnap,
-    probe_out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut c_void, SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let s = &*src;
-            let p = conn_probe_begin_on_rs(cx, s.rel.cast(), s.btree, by, snap)?;
-            conn_probe_reads_rs(&mut *p, out_att, 0);
-            if by == s.b && !s.km.is_null() {
-                conn_probe_codec_rs(p, s.km);
-            }
-            if by == s.a && !s.kma.is_null() {
-                conn_probe_codec_rs(p, s.kma);
-            }
-            *probe_out = p.cast();
-            Ok(())
-        })
+        let s = &*src;
+        let p = conn_probe_begin_on_rs(cx, s.rel.cast(), s.btree, by, snap)?;
+        conn_probe_reads_rs(&mut *p, out_att, 0);
+        if by == s.b && !s.km.is_null() {
+            conn_probe_codec_rs(p, s.km);
+        }
+        if by == s.a && !s.kma.is_null() {
+            conn_probe_codec_rs(p, s.kma);
+        }
+        Ok(p.cast())
     }
 }
 pub(crate) unsafe fn sift_r3_scope_probe_open_run(
     probe: *mut c_void,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    run_out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut raw = ptr::null_mut();
-        crate::try_status!(sift_cpg_palloc(
-            ptr::null_mut(),
-            size_of::<SiftConnProbeScanC>(),
-            true,
-            &mut raw,
-            err,
-        ));
-        let s = raw.cast::<SiftConnProbeScanC>();
-        crate::try_status!(crate::guard::run_ffi(err, || conn_probe_open_rs(
-            probe.cast(),
-            s
-        )));
+        let s = crate::root::pg_callbacks::palloc_cur(size_of::<SiftConnProbeScanC>(), true)?
+            .cast::<SiftConnProbeScanC>();
+        conn_probe_open_rs(probe.cast(), s)?;
         if !km.is_null() {
-            crate::pg_value!(pg::raw::keymap_hold(km, err));
+            pg::run(|err| pg::raw::keymap_hold(km, err))?;
         }
-        *run_out = s.cast();
-        SiftStatus::Ok
+        Ok(s.cast())
     }
 }
 struct ProbeCollectCtx<'a> {
@@ -351,17 +291,14 @@ pub(crate) unsafe fn sift_r3_scope_probe_key(
 pub(crate) unsafe fn sift_r3_scope_probe_close_run(
     run: *mut c_void,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         if !km.is_null() {
-            crate::pg_value!(pg::raw::keymap_release(km, err));
+            pg::run(|err| pg::raw::keymap_release(km, err))?;
         }
-        let st = crate::guard::run_ffi(err, || conn_probe_close_rs(run.cast()));
-        if st == SiftStatus::Ok {
-            crate::table::host_helpers::host_free(run);
-        }
-        st
+        conn_probe_close_rs(run.cast())?;
+        crate::table::host_helpers::host_free(run);
+        Ok(())
     }
 }
 pub(crate) unsafe fn sift_r3_scope_fill_member_pg(
@@ -369,19 +306,14 @@ pub(crate) unsafe fn sift_r3_scope_fill_member_pg(
     ty: u32,
     datum: usize,
     out: &mut i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     if !kma.is_null() {
-        let (st, kc) = unsafe { pg::raw::keymap_code(kma, datum as u64, err) };
-        if st == SiftStatus::Ok {
-            *out = if kc.0 != 0 { kc.1 } else { 0 }
-        }
-        return st;
+        let kc = pg::run(|err| unsafe { pg::raw::keymap_code(kma, datum as u64, err) })?;
+        *out = if kc.0 != 0 { kc.1 } else { 0 };
+    } else {
+        *out = unsafe { pg::datum_get_int16(u64::from(ty), datum as u64) as i64 };
     }
-    let call = (sift_abi::SiftStatus::Ok, unsafe {
-        pg::datum_get_int16(u64::from(ty), datum as u64)
-    });
-    unsafe { cpg_out(call, out, |c| c as i64) }
+    Ok(())
 }
 pub(crate) unsafe fn sift_r3_scope_keymap_batch_codes(
     kma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
@@ -407,19 +339,11 @@ pub(crate) unsafe fn sift_r3_meta_floor_put(
 }
 pub(crate) unsafe fn sift_r3_dir_read_full(
     index: *mut HostRel,
-    dir_out: &mut *mut c_void,
-    meta_out: *mut *const c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut snap = ptr::null_mut();
-    let st = dir_read_rs(index, true, ptr::null(), &mut snap, err);
-    if st == SiftStatus::Ok {
-        unsafe {
-            *dir_out = snap.cast();
-            *meta_out = snap.cast();
-        }
-    }
-    st
+) -> Result<(*mut c_void, *const c_void), SiftError> {
+    let snap = crate::common::host_out(ptr::null_mut(), |snap, err| {
+        dir_read_rs(index, true, ptr::null(), snap, err)
+    })?;
+    Ok((snap.cast(), snap.cast()))
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_dir_segs_raw(
@@ -441,38 +365,21 @@ pub(crate) unsafe fn sift_r3_scope_dir_update_put(
 pub(crate) unsafe fn sift_r3_scope_precheck_info(
     heap: *mut HostRel,
     index: *mut HostRel,
-    n_out: &mut c_int,
-    nblocks_out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let (st, c) = unsafe { pg::raw::scope_count(index.cast(), heap, err) };
-    if st == SiftStatus::Ok {
-        *n_out = c.1 as c_int;
-        *nblocks_out = c.0 as u32;
-    }
-    st
+) -> Result<(c_int, u32), SiftError> {
+    let c = pg::run(|err| unsafe { pg::raw::scope_count(index.cast(), heap, err) })?;
+    Ok((c.1 as c_int, c.0 as u32))
 }
 pub(crate) unsafe fn sift_r3_scope_sample_open(
     heap: *mut HostRel,
-    snap_out: &mut *mut HostSnap,
-    slot_out: *mut *mut HostSlot,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let (st, c) = pg::raw::snapshot_slot_create(heap, err);
-        if st == SiftStatus::Ok {
-            *snap_out = c.0 as usize as *mut HostSnap;
-            *slot_out = c.1.cast();
-        }
-        st
-    }
+) -> Result<(*mut HostSnap, *mut HostSlot), SiftError> {
+    let c = pg::run(|err| unsafe { pg::raw::snapshot_slot_create(heap, err) })?;
+    Ok((c.0 as usize as *mut HostSnap, c.1.cast()))
 }
 pub(crate) unsafe fn sift_r3_scope_sample_close(
     snap: *mut HostSnap,
     slot: *mut HostSlot,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::raw::snapshot_slot_drop(slot.cast(), snap.cast(), err) }.0
+) -> Result<(), SiftError> {
+    pg::run(|err| unsafe { pg::raw::snapshot_slot_drop(slot.cast(), snap.cast(), err) })
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_scope_sample_run(
@@ -487,90 +394,67 @@ pub(crate) unsafe fn sift_r3_scope_sample_run(
     fk: &mut *mut i64,
     nulls: &mut *mut u64,
     cap: &mut u32,
-    nrows_out: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<u32, SiftError> {
     unsafe {
-        let ac = crate::pg_value!(pg::raw::scope_attribute(
-            index.cast(),
-            heap,
-            i64::from(scope),
-            err
-        ));
+        let ac =
+            pg::run(|err| pg::raw::scope_attribute(index.cast(), heap, i64::from(scope), err))?;
         let (attno, typid) = (ac.1 as i16, ac.0 as u32);
-        let sc = crate::pg_value!(pg::raw::heap_scan_begin(
-            heap,
-            snap,
-            u64::from(start),
-            u64::from(nblocks),
-            false,
-            err
-        ));
-        let (scan, mut n) = (sc.0, 0u32);
-        let mut out_st = SiftStatus::Ok;
-        loop {
-            let (st, nc) = pg::raw::heap_scan_next(scan, slot.cast(), err);
-            if st != SiftStatus::Ok {
-                out_st = st;
-                break;
-            }
-            if nc == 0 {
-                break;
-            }
-            let (st, dc) = pg::raw::slot_getattr(slot.cast(), i64::from(attno), err);
-            if st != SiftStatus::Ok {
-                out_st = st;
-                break;
-            }
-            let (isnull, datum) = (dc.2, dc.1 as usize);
-            if n >= *cap {
-                let ncap = (*cap * 2).max(1024);
-                let fk_bytes = (ncap as usize) * size_of::<i64>();
-                let nl_bytes = ((ncap as usize).div_ceil(64)) * size_of::<u64>();
-                let new_fk = match crate::leaf::helpers::cpg_grow_huge((*fk).cast(), fk_bytes, err)
-                {
-                    Ok(p) => p,
-                    Err(st) => {
-                        out_st = st;
-                        break;
-                    }
-                };
-                let new_nl =
-                    match crate::leaf::helpers::cpg_grow_huge((*nulls).cast(), nl_bytes, err) {
-                        Ok(p) => p,
-                        Err(st) => {
-                            out_st = st;
-                            break;
-                        }
-                    };
-                *cap = ncap;
-                *fk = new_fk.cast();
-                *nulls = new_nl.cast();
-            }
-            if n % 64 == 0 {
-                *(*nulls).add((n / 64) as usize) = 0;
-            }
-            if isnull {
-                *(*nulls).add((n / 64) as usize) |= 1u64 << (n % 64);
-            } else {
-                let mut m = 0i64;
-                let st = crate::guard::run_ffi(err, || {
-                    crate::scope::fill::sift_rs_scope_fill_member(fill, scope, typid, datum, &mut m)
-                });
-                if st != SiftStatus::Ok {
-                    out_st = st;
+        let scan = pg::run(|err| {
+            pg::raw::heap_scan_begin(heap, snap, u64::from(start), u64::from(nblocks), false, err)
+        })?
+        .0;
+        let res = (|| -> Result<u32, SiftError> {
+            let mut n = 0u32;
+            loop {
+                if pg::run(|err| pg::raw::heap_scan_next(scan, slot.cast(), err))? == 0 {
                     break;
                 }
-                *(*fk).add(n as usize) = m;
+                let dc = pg::run(|err| pg::raw::slot_getattr(slot.cast(), i64::from(attno), err))?;
+                let (isnull, datum) = (dc.2, dc.1 as usize);
+                if n >= *cap {
+                    let ncap = (*cap * 2).max(1024);
+                    let fk_bytes = (ncap as usize) * size_of::<i64>();
+                    let nl_bytes = ((ncap as usize).div_ceil(64)) * size_of::<u64>();
+                    let new_fk = crate::common::host_out(ptr::null_mut(), |p, err| {
+                        match crate::leaf::helpers::cpg_grow_huge((*fk).cast(), fk_bytes, err) {
+                            Ok(v) => {
+                                *p = v;
+                                sift_abi::SiftStatus::Ok
+                            }
+                            Err(st) => st,
+                        }
+                    })?;
+                    let new_nl = crate::common::host_out(ptr::null_mut(), |p, err| {
+                        match crate::leaf::helpers::cpg_grow_huge((*nulls).cast(), nl_bytes, err) {
+                            Ok(v) => {
+                                *p = v;
+                                sift_abi::SiftStatus::Ok
+                            }
+                            Err(st) => st,
+                        }
+                    })?;
+                    *cap = ncap;
+                    *fk = new_fk.cast();
+                    *nulls = new_nl.cast();
+                }
+                if n % 64 == 0 {
+                    *(*nulls).add((n / 64) as usize) = 0;
+                }
+                if isnull {
+                    *(*nulls).add((n / 64) as usize) |= 1u64 << (n % 64);
+                } else {
+                    let mut m = 0i64;
+                    crate::scope::fill::sift_rs_scope_fill_member(
+                        fill, scope, typid, datum, &mut m,
+                    )?;
+                    *(*fk).add(n as usize) = m;
+                }
+                n += 1;
             }
-            n += 1;
-        }
-        let mut eb2 = SiftErrBuf::default();
-        let _ = pg::raw::heap_scan_end(core::ptr::null_mut(), scan, &mut eb2).0;
-        if out_st == SiftStatus::Ok {
-            *nrows_out = n;
-        }
-        out_st
+            Ok(n)
+        })();
+        let _ = pg::run(|err| pg::raw::heap_scan_end(ptr::null_mut(), scan, err));
+        res
     }
 }
 #[allow(clippy::too_many_arguments)]

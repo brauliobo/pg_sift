@@ -284,66 +284,62 @@ fn cut_at(
     slack: usize,
     split: &mut bool,
 ) -> usize {
-    {
-        let avail = refs.len();
-        let mut end = avail.min(unit_rows);
-        let second = ctx.nleaf > 1 && unit_rows >= 2 * (SIFT_COLK_SECOND_ROWS as usize);
-        if second {
-            let lim = avail.min(2 * (SIFT_COLK_SECOND_ROWS as usize));
-            let run = key_run(ctx, &refs[..lim]);
-            let more = run == 2 * (SIFT_COLK_SECOND_ROWS as usize);
-            if more || *split {
-                *split = more;
-                return if more {
-                    SIFT_COLK_SECOND_ROWS as usize
-                } else {
-                    run
-                };
-            }
+    let avail = refs.len();
+    let mut end = avail.min(unit_rows);
+    let second = ctx.nleaf > 1 && unit_rows >= 2 * (SIFT_COLK_SECOND_ROWS as usize);
+    if second {
+        let lim = avail.min(2 * (SIFT_COLK_SECOND_ROWS as usize));
+        let run = key_run(ctx, &refs[..lim]);
+        let more = run == 2 * (SIFT_COLK_SECOND_ROWS as usize);
+        if more || *split {
+            *split = more;
+            return if more {
+                SIFT_COLK_SECOND_ROWS as usize
+            } else {
+                run
+            };
         }
-        *split = false;
-        if scope_order(ctx) {
-            return scope_cut(ctx, refs, end, unit_rows + slack + 1);
-        }
-        if end < avail && ctx.nleaf > 0 {
-            let mut best = 0usize;
-            for d in 0..=slack {
-                if best != 0 {
-                    break;
-                }
-                if end > d
-                    && key_cmp_from(&refs[end - d - 1], &refs[end - d], ctx, 0, 1)
-                        != Ordering::Equal
-                {
-                    best = end - d;
-                }
-                if best == 0
-                    && d > 0
-                    && end + d < avail
-                    && key_cmp_from(&refs[end + d - 1], &refs[end + d], ctx, 0, 1)
-                        != Ordering::Equal
-                {
-                    best = end + d;
-                }
-            }
-            if best > 0 {
-                end = best;
-            }
-        }
-        if second
-            && end < avail
-            && key_cmp_from(&refs[end - 1], &refs[end], ctx, 0, 1) == Ordering::Equal
-        {
-            let start = key_start(ctx, refs, end);
-            let lim = (avail - start).min(2 * (SIFT_COLK_SECOND_ROWS as usize));
-            if start > 0
-                && key_run(ctx, &refs[start..start + lim]) == 2 * (SIFT_COLK_SECOND_ROWS as usize)
-            {
-                end = start;
-            }
-        }
-        end
     }
+    *split = false;
+    if scope_order(ctx) {
+        return scope_cut(ctx, refs, end, unit_rows + slack + 1);
+    }
+    if end < avail && ctx.nleaf > 0 {
+        let mut best = 0usize;
+        for d in 0..=slack {
+            if best != 0 {
+                break;
+            }
+            if end > d
+                && key_cmp_from(&refs[end - d - 1], &refs[end - d], ctx, 0, 1) != Ordering::Equal
+            {
+                best = end - d;
+            }
+            if best == 0
+                && d > 0
+                && end + d < avail
+                && key_cmp_from(&refs[end + d - 1], &refs[end + d], ctx, 0, 1) != Ordering::Equal
+            {
+                best = end + d;
+            }
+        }
+        if best > 0 {
+            end = best;
+        }
+    }
+    if second
+        && end < avail
+        && key_cmp_from(&refs[end - 1], &refs[end], ctx, 0, 1) == Ordering::Equal
+    {
+        let start = key_start(ctx, refs, end);
+        let lim = (avail - start).min(2 * (SIFT_COLK_SECOND_ROWS as usize));
+        if start > 0
+            && key_run(ctx, &refs[start..start + lim]) == 2 * (SIFT_COLK_SECOND_ROWS as usize)
+        {
+            end = start;
+        }
+    }
+    end
 }
 pub(crate) type ColCutFnRs =
     fn(*mut c_void, *mut SiftColSegWriterC, bool) -> Result<*mut SiftColSegWriterC, SiftError>;

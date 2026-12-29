@@ -102,32 +102,30 @@ pub unsafe fn sift_rs_col_group_reason(
     out: &mut *const c_char,
 ) -> Result<(), SiftError> {
     unsafe {
-        {
-            let target = cstr_to_str(name);
-            let rel = crate::leaf::pg::keycols_info(index)?;
-            let ncols = (*rel.schema).ncols as usize;
-            let mut result = String::from("hint");
-            for c in 0..ncols {
-                let d = &*(*rel.schema).cols.add(c);
-                let hatt = sift_r3_kc_heap_attno(index, d);
-                if hatt == 0 || cstr_to_str(sift_r3_kc_leaf_name(index, d.attno)) != target {
-                    continue;
-                }
-                let (bt_oid, bt_name) = sift_r3_kc_group_btree(heap, index, hatt)?;
-                if bt_oid != 0 {
-                    result = format!("b-tree {}", cstr_to_str(bt_name));
-                } else if is_entity_impl(heap, hatt, target)? {
-                    result = String::from("entity");
-                }
-                break;
+        let target = cstr_to_str(name);
+        let rel = crate::leaf::pg::keycols_info(index)?;
+        let ncols = (*rel.schema).ncols as usize;
+        let mut result = String::from("hint");
+        for c in 0..ncols {
+            let d = &*(*rel.schema).cols.add(c);
+            let hatt = sift_r3_kc_heap_attno(index, d);
+            if hatt == 0 || cstr_to_str(sift_r3_kc_leaf_name(index, d.attno)) != target {
+                continue;
             }
-            let cx = sift_r3_mcxt_current();
-            let bytes = result.as_bytes();
-            let dst: *mut u8 = host_alloc(cx, bytes.len() + 1, 1, false).cast();
-            sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
-            *out = dst.cast();
-            Ok(())
+            let (bt_oid, bt_name) = sift_r3_kc_group_btree(heap, index, hatt)?;
+            if bt_oid != 0 {
+                result = format!("b-tree {}", cstr_to_str(bt_name));
+            } else if is_entity_impl(heap, hatt, target)? {
+                result = String::from("entity");
+            }
+            break;
         }
+        let cx = sift_r3_mcxt_current();
+        let bytes = result.as_bytes();
+        let dst: *mut u8 = host_alloc(cx, bytes.len() + 1, 1, false).cast();
+        sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
+        *out = dst.cast();
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_col_auto_gorder(

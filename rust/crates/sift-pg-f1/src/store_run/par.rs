@@ -4,15 +4,14 @@ use crate::abi::ws::{
     par_unmatched_try, rd_begin_try, rd_close_try, rd_has_zone, rd_next_try, rd_nsb_try,
     rd_open_try, rd_view_size, rd_zone_try,
 };
+use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
-use crate::common::{host_out, invariant_err};
 use crate::store_run::zone::{f1_key_scan_impl, f1_star_prunes_impl};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::par::CSiftParPartHdr;
-use sift_pg_base::host_result;
 /// Layout-matched C-ABI mirror of `F1ParScan` used by thin C fold helpers.
 #[repr(C)]
 #[derive(Debug)]
@@ -102,9 +101,7 @@ pub(crate) unsafe fn f1_par_plan_impl(
         } else {
             f1_idx_reader_ptr()
         };
-        let src: *mut c_void = host_out(ptr::null_mut(), |output, err| {
-            rd_open_try(rd, heap, index, snap, cx, ptr::null(), output, err)
-        })?;
+        let src = rd_open_try(rd, heap, index, snap, cx, ptr::null())?;
         let nsb = rd_nsb_try(rd, src.cast())?;
         let bytes = rd_view_size(rd.cast(), src.cast());
         let rref = pg_alloc(ptr::null_mut(), size_of::<CSiftParPartHdr>(), 8, true)?
@@ -156,9 +153,7 @@ pub(crate) unsafe fn sift_rs_f1_par_morsel_begin(
     nview: u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::guard::run_host_try(err, |eb| par_morsel_begin_try(scan.cast(), view, nview, eb))
-    }
+    unsafe { crate::guard::run_ffi(err, || par_morsel_begin_try(scan.cast(), view, nview)) }
 }
 pub(crate) unsafe fn sift_rs_f1_par_morsel(
     scan: *mut sift_abi::handles::SiftAggScan,
@@ -167,7 +162,7 @@ pub(crate) unsafe fn sift_rs_f1_par_morsel(
     n: u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_host_try(err, |eb| par_morsel_try(scan.cast(), into, first, n, eb)) }
+    unsafe { crate::guard::run_ffi(err, || par_morsel_try(scan.cast(), into, first, n)) }
 }
 pub(crate) unsafe fn sift_rs_f1_par_zones(
     scan: *mut F1ParScanC,
@@ -197,9 +192,7 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
         } else {
             ptr::null()
         };
-        let src: *mut c_void = host_out(ptr::null_mut(), |output, err| {
-            rd_open_try(rd, s.heap, s.index, s.snap, s.cx, view, output, err)
-        })?;
+        let src = rd_open_try(rd, s.heap, s.index, s.snap, s.cx, view)?;
         let ngran = if pl.nrefs > 0 {
             (*(pl.refs as *const CSiftParPartHdr)).ngranules
         } else {
@@ -217,7 +210,7 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
                     break;
                 }
                 let mut z: SiftSrcZoneC = core::mem::zeroed();
-                host_result!(rd_zone_try(rd, src.cast(), &unit, leaf, &mut z))?;
+                rd_zone_try(rd, src.cast(), &unit, leaf, &mut z)?;
                 uz.exact &= !z.inexact;
                 if z.nvals > z.nnull {
                     if uz.rows > uz.nnull {
@@ -242,11 +235,11 @@ pub(crate) unsafe fn sift_rs_f1_par_unmatched(
     scan: *mut sift_abi::handles::SiftAggScan,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_host_try(err, |eb| par_unmatched_try(scan.cast(), eb)) }
+    unsafe { crate::guard::run_ffi(err, || par_unmatched_try(scan.cast())) }
 }
 pub(crate) unsafe fn sift_rs_f1_par_end(
     scan: *mut sift_abi::handles::SiftAggScan,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_host_try(err, |eb| par_end_try(scan.cast(), eb)) }
+    unsafe { crate::guard::run_ffi(err, || par_end_try(scan.cast())) }
 }

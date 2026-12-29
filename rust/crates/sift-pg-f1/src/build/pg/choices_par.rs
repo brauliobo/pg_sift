@@ -253,9 +253,9 @@ pub(crate) unsafe fn say_same_layout(
                 );
             }
             let mut rpc = pg_leaf!(RootFormat; i32s_0: 17, p0: o);
-            {
-                let _ = rpc.try_call();
-            };
+
+            let _ = rpc.try_call();
+
             check_res?;
             if found_cols.is_some() {
                 return Ok(());
@@ -714,11 +714,7 @@ pub unsafe fn sift_colb_peak_note() {
                 now.saturating_sub(base) / 1024
             ));
 
-            {
-                {
-                    let _ = unsafe { pg::build_log(true, cm.as_ptr().cast_mut().cast()) };
-                }
-            };
+            let _ = unsafe { pg::build_log(true, cm.as_ptr().cast_mut().cast()) };
         }
     }
 }

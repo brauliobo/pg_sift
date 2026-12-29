@@ -244,11 +244,9 @@ where
             sift_col_sel_count(&mut vs);
             op(cu, &mut vs)?;
             for i in 0..(a.sel.count as usize) {
-                {
-                    let ord = *a.idx.add(i) as usize;
-                    if ((*vs.bits.add(ord >> 6)) >> (ord & 63)) & 1 == 0 {
-                        *bits.add(i >> 6) &= !(1u64 << (i & 63));
-                    }
+                let ord = *a.idx.add(i) as usize;
+                if ((*vs.bits.add(ord >> 6)) >> (ord & 63)) & 1 == 0 {
+                    *bits.add(i >> 6) &= !(1u64 << (i & 63));
                 }
             }
             return Ok(());

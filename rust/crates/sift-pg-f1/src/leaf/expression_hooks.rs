@@ -7,7 +7,6 @@ use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::src_zone::SiftSrcPruneC;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
-use crate::leaf::helpers::cpg_out;
 use crate::leaf::pg;
 use crate::leaf::predicate_hooks::*;
 use crate::leaf::reader_hooks::{colw_alts_try, index_meta_copy_try, shape_test_try};
@@ -15,6 +14,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub(crate) unsafe fn lane_entry_rs(
     p: &SiftColPredC,
     out: &mut SiftSrcPruneC,
@@ -136,18 +136,10 @@ pub(crate) unsafe fn shape_ways_rs(
         if l.is_null() || (*l).shape == 0 {
             return Ok(false);
         }
-        let (mut heapoid, mut natts, mut ncols) = (0u32, 0, 0);
-        let (mut cols_ptr, mut tupdesc) = (ptr::null(), ptr::null());
-        let st = index_meta_copy_try(
-            index,
-            &mut heapoid,
-            &mut natts,
-            &mut ncols,
-            &mut cols_ptr,
-            &mut tupdesc,
-            err,
-        );
-        st.into_result()?;
+        let cols_ptr = match index_meta_copy_try(index) {
+            Ok(v) => v.3,
+            Err(e) => return Err(crate::guard::run_ffi(err, || Err(e))),
+        };
         let def = cols_ptr.add((*l).id as usize);
         let (st, sc) = pg::raw::col_shape_op(
             def.cast_mut().cast(),
@@ -273,20 +265,9 @@ pub(crate) unsafe fn star_attr_pushes_try(
     let c = unsafe { pg::agg_star_attr_pushes(star.cast_mut().cast(), att.cast(), push.cast()) }?;
     Ok(c as i64 as c_int)
 }
-pub(crate) unsafe fn expr_type_try(
-    e: *const c_void,
-    base_out: &mut u32,
-    typmod_out: *mut i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let (st, c) = unsafe { pg::raw::expr_type_info(e.cast_mut().cast(), err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *base_out = c.0 as u32;
-            *typmod_out = c.1 as i32;
-        }
-    }
-    st
+pub(crate) unsafe fn expr_type_try(e: *const c_void) -> Result<(u32, i32), SiftError> {
+    let c = pg::run(|err| unsafe { pg::raw::expr_type_info(e.cast_mut().cast(), err) })?;
+    Ok((c.0 as u32, c.1 as i32))
 }
 #[inline]
 pub(crate) unsafe fn expr_var_attno(e: *const c_void) -> i16 {
@@ -315,26 +296,18 @@ pub(crate) fn att_opfamily_try(typid: u32) -> Result<u32, sift_host::SiftError> 
     let c = unsafe { pg::default_btree_opclass(u64::from(typid)) }?;
     Ok(c as u32)
 }
-pub(crate) unsafe fn f1_owns_rel_try(
-    relid: u32,
-    is_table: bool,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let call = pg::raw::get_rel_relkind(u64::from(relid), is_table, err);
-        cpg_out(call, out, |c| c != 0)
-    }
+pub(crate) unsafe fn f1_owns_rel_try(relid: u32, is_table: bool) -> Result<bool, SiftError> {
+    Ok(pg::run(|err| unsafe { pg::raw::get_rel_relkind(u64::from(relid), is_table, err) })? != 0)
 }
 pub(crate) unsafe fn f1_rel_open_try(
     relid: u32,
     is_table: bool,
     out: *mut SiftF1RelC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe { pg::f1_rel_close(false, out.cast(), u64::from(relid), is_table) }.map(|_| ())
 }
-pub(crate) unsafe fn f1_rel_close_try(r: *const SiftF1RelC, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::raw::f1_rel_close(true, r.cast_mut().cast(), 0, false, err) }.0
+pub(crate) unsafe fn f1_rel_close_try(r: *const SiftF1RelC) -> Result<(), SiftError> {
+    unsafe { pg::f1_rel_close(true, r.cast_mut().cast(), 0, false) }.map(|_| ())
 }
 pub(crate) unsafe fn table_relation_size_try(
     heap: *mut HostRel,
@@ -386,22 +359,18 @@ pub(crate) unsafe fn src_filter_key_try(
     s: *mut c_void,
     t: *const SiftF1TypeTestC,
     bits: *mut u64,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let call =
-        unsafe { pg::raw::f1_src_filter_key(s.cast(), t.cast_mut().cast(), bits.cast(), err) };
-    unsafe { cpg_out(call, out, |c| c != 0) }
+) -> Result<bool, SiftError> {
+    Ok(pg::run(|err| unsafe {
+        pg::raw::f1_src_filter_key(s.cast(), t.cast_mut().cast(), bits.cast(), err)
+    })? != 0)
 }
 pub(crate) unsafe fn src_filter_types_try(
     s: *mut c_void,
     l: *const SiftSrcLeafC,
     types: u32,
     bits: *mut u64,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let call = unsafe {
+) -> Result<bool, SiftError> {
+    Ok(pg::run(|err| unsafe {
         pg::raw::f1_src_filter_types(
             s.cast(),
             l.cast_mut().cast(),
@@ -409,8 +378,7 @@ pub(crate) unsafe fn src_filter_types_try(
             bits.cast(),
             err,
         )
-    };
-    unsafe { cpg_out(call, out, |c| c != 0) }
+    })? != 0)
 }
 pub(crate) unsafe fn src_text_pass_try(s: *mut c_void) -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg::f1_src_text_pass(s.cast()) }?;
@@ -441,9 +409,10 @@ pub(crate) unsafe fn src_put_f8_int_try(
     i: c_int,
     n: c_int,
     f: f64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::raw::f1_src_put_f8_int(s.cast(), i64::from(i), i64::from(n), f, err).0 }
+) -> Result<(), SiftError> {
+    pg::run(|err| unsafe {
+        pg::raw::f1_src_put_f8_int(s.cast(), i64::from(i), i64::from(n), f, err)
+    })
 }
 pub(crate) fn numeric_datum_try(
     scale: c_int,
@@ -510,11 +479,9 @@ pub(crate) unsafe fn src_fetch_row_try(
     n: c_int,
     values: *mut usize,
     isnull: *mut bool,
-    ok: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let call = pg::raw::f1_src_fetch_row(
+) -> Result<bool, SiftError> {
+    Ok(pg::run(|err| unsafe {
+        pg::raw::f1_src_fetch_row(
             s.cast(),
             tag,
             i64::from(n),
@@ -522,9 +489,8 @@ pub(crate) unsafe fn src_fetch_row_try(
             attnos.cast_mut().cast(),
             isnull.cast(),
             err,
-        );
-        cpg_out(call, ok, |c| c != 0)
-    }
+        )
+    })? != 0)
 }
 pub(crate) use pg::source_close as f1_close_pg_try;
 pub(crate) unsafe fn src_open_mid_try(
@@ -545,22 +511,21 @@ pub(crate) unsafe fn open_reader_key_range_try(
     nbound: c_int,
     s: *const c_void,
     keys_out: *mut SiftKeyRangeC,
-    has_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut k = SrcKeysC {
             s: s.cast(),
             bound: bounds,
             nbound,
         };
-        let call = pg::raw::reader_col_key_range_by(
-            index.cast(),
-            (&raw mut k).cast(),
-            keys_out.cast(),
-            err,
-        );
-        cpg_out(call, has_out, |c| c != 0)
+        Ok(pg::run(|err| {
+            pg::raw::reader_col_key_range_by(
+                index.cast(),
+                (&raw mut k).cast(),
+                keys_out.cast(),
+                err,
+            )
+        })? != 0)
     }
 }
 #[inline]

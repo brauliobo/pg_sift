@@ -336,29 +336,27 @@ pub extern "C" fn sift_rs_ks_drop_subxact(event: i32, sub: u32, parent: u32) {
 }
 pub unsafe extern "C" fn sift_rs_ks_layout_xact(event: i32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let is_end = sift_ks_xact_is_end(event);
-                let is_pre_end = sift_ks_xact_is_pre_end(event);
-                if is_end {
-                    REL_STATE.with(|cell| {
-                        let mut st = cell.borrow_mut();
-                        st.drops = None;
-                        st.pending_layout.clear();
-                    });
-                    sift_drop_stats.queued.store(0, Ordering::Relaxed);
-                }
-                if !is_pre_end || sift_ks_recovery_in_progress() {
-                    return Ok(());
-                }
-                let stores: Vec<u32> = REL_STATE.with(|cell| cell.borrow().pending_layout.clone());
-                for store in stores {
-                    host_result!(sift_ks_init_store_if_exists_try(store))?;
-                }
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || {
+            let is_end = sift_ks_xact_is_end(event);
+            let is_pre_end = sift_ks_xact_is_pre_end(event);
+            if is_end {
+                REL_STATE.with(|cell| {
+                    let mut st = cell.borrow_mut();
+                    st.drops = None;
+                    st.pending_layout.clear();
+                });
+                sift_drop_stats.queued.store(0, Ordering::Relaxed);
+            }
+            if !is_pre_end || sift_ks_recovery_in_progress() {
+                return Ok(());
+            }
+            let stores: Vec<u32> = REL_STATE.with(|cell| cell.borrow().pending_layout.clone());
+            for store in stores {
+                host_result!(sift_ks_init_store_if_exists_try(store))?;
+            }
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub fn sift_keystore_init() {
@@ -381,34 +379,32 @@ pub unsafe fn sift_rs_ks_ensure_all(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                if nneeds == 0 || needs.is_null() {
-                    return Ok(());
+        let _f = || {
+            if nneeds == 0 || needs.is_null() {
+                return Ok(());
+            }
+            let mut list: Vec<CKeystoreNeed> = slice::from_raw_parts(needs, nneeds).to_vec();
+            sift_host::sort::sort_by(&mut list[..], &mut |a, b| {
+                a.relid.cmp(&b.relid).then_with(|| a.attno.cmp(&b.attno))
+            });
+            let mut prev: Option<(u32, i16)> = None;
+            for n in list {
+                if prev == Some((n.relid, n.attno)) {
+                    continue;
                 }
-                let mut list: Vec<CKeystoreNeed> = slice::from_raw_parts(needs, nneeds).to_vec();
-                sift_host::sort::sort_by(&mut list[..], &mut |a, b| {
-                    a.relid.cmp(&b.relid).then_with(|| a.attno.cmp(&b.attno))
-                });
-                let mut prev: Option<(u32, i16)> = None;
-                for n in list {
-                    if prev == Some((n.relid, n.attno)) {
-                        continue;
-                    }
-                    let pending_store: u32 = host_out(INVALID_OID, |output, eb| {
-                        sift_ks_ensure_one_try(n.heap, index, n.attno, output, eb)
-                    })?;
-                    if pending_store != INVALID_OID {
-                        REL_STATE.with(|cell| {
-                            cell.borrow_mut().pending_layout.push(pending_store);
-                        });
-                    }
-                    prev = Some((n.relid, n.attno));
+                let pending_store: u32 = host_out(INVALID_OID, |output, eb| {
+                    sift_ks_ensure_one_try(n.heap, index, n.attno, output, eb)
+                })?;
+                if pending_store != INVALID_OID {
+                    REL_STATE.with(|cell| {
+                        cell.borrow_mut().pending_layout.push(pending_store);
+                    });
                 }
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+                prev = Some((n.relid, n.attno));
+            }
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_ks_note_drop(heapoid: u32) -> Result<(), sift_host::SiftError> {
@@ -450,26 +446,24 @@ pub unsafe fn sift_rs_ks_finish_drops(deleted_out: *mut bool) -> Result<(), sift
 }
 pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let mut heaps_ptr = ptr::null_mut();
-                let nheaps: usize = host_out(0, |output, err| {
-                    sift_ks_collect_all_drop_heaps_try(&mut heaps_ptr, output, &mut *err)
-                })?;
-                if nheaps == 0 || heaps_ptr.is_null() {
-                    return Ok(());
-                }
-                let heaps = slice::from_raw_parts(heaps_ptr, nheaps);
-                let mut set = DropSet::new();
-                for &h in heaps {
-                    set.add_drop(h, 0)?;
-                }
-                crate::common::pg_free(heaps_ptr);
-                let _ = clean_heaps(&mut set)?;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || {
+            let mut heaps_ptr = ptr::null_mut();
+            let nheaps: usize = host_out(0, |output, err| {
+                sift_ks_collect_all_drop_heaps_try(&mut heaps_ptr, output, &mut *err)
+            })?;
+            if nheaps == 0 || heaps_ptr.is_null() {
+                return Ok(());
+            }
+            let heaps = slice::from_raw_parts(heaps_ptr, nheaps);
+            let mut set = DropSet::new();
+            for &h in heaps {
+                set.add_drop(h, 0)?;
+            }
+            crate::common::pg_free(heaps_ptr);
+            let _ = clean_heaps(&mut set)?;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_ks_follow_owner(heapoid: u32) -> Result<(), sift_host::SiftError> {

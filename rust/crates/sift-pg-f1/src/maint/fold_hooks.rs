@@ -101,7 +101,7 @@ pub(crate) unsafe fn sift_r3_marks_next(
                 if m.i == m.n {
                     m.i = 0;
                     let c = pg::run(|eb| pg::raw::tomb_each_next((&raw mut m.each).cast(), eb))?;
-                    m.a = c.0 as usize as *const SiftTombC;
+                    m.a = c.0.cast();
                     m.n = c.1 as u32;
                     if m.a.is_null() {
                         m.n = 0;

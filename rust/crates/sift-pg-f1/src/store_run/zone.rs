@@ -62,8 +62,9 @@ pub(crate) unsafe fn sift_rs_f1_zone_compile_quals(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            zone_compile_quals_try(heap, indexqual.cast(), cx, out, eb)
+        crate::guard::run_ffi(err, || {
+            *out = zone_compile_quals_try(heap, indexqual.cast(), cx)?;
+            Ok(())
         })
     }
 }
@@ -123,10 +124,7 @@ unsafe fn str_key(
             if !nulls.is_null() && *nulls.add(i) {
                 continue;
             }
-            let mut sptr = ptr::null();
-            let slen: u32 = host_out(0, |output, err| {
-                text_datum_slice_try(*vals.add(i), &mut sptr, output, err)
-            })?;
+            let (sptr, slen) = text_datum_slice_try(*vals.add(i))?;
             let idx = out.nvals as usize;
             let slot = &mut *strs.add(idx);
             slot.v = sptr as usize;
@@ -318,23 +316,20 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
         let mut clauses = ptr::null_mut();
         let mut estate = ptr::null_mut();
         zone_table_quals(quals.cast(), &mut clauses, &mut estate);
-        sift_pg_base::guard::call_host(|__err| {
-            zone_fold_run_try(
-                spec,
-                g,
-                rel.cast(),
-                true,
-                clauses,
-                estate,
-                stats,
-                star,
-                snap,
-                ptr::null(),
-                next_chunk,
-                chunk_arg,
-                __err,
-            )
-        })?;
+        zone_fold_run_try(
+            spec,
+            g,
+            rel.cast(),
+            true,
+            clauses,
+            estate,
+            stats,
+            star,
+            snap,
+            ptr::null(),
+            next_chunk,
+            chunk_arg,
+        )?;
         Ok(())
     }
 }
@@ -363,23 +358,20 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
         let mut scan = f1_key_scan_impl(index, keys.cast(), nkeys, spec.cast())?;
         f1_star_prunes_impl(index, star, &mut scan)?;
         let quals = zone_scankey_quals_try(index, keys, nkeys)?;
-        sift_pg_base::guard::call_host(|__err| {
-            zone_fold_run_try(
-                spec,
-                g,
-                index.cast(),
-                false,
-                quals,
-                ptr::null_mut(),
-                stats,
-                star,
-                snap,
-                &scan,
-                next_chunk,
-                chunk_arg,
-                __err,
-            )
-        })?;
+        zone_fold_run_try(
+            spec,
+            g,
+            index.cast(),
+            false,
+            quals,
+            ptr::null_mut(),
+            stats,
+            star,
+            snap,
+            &scan,
+            next_chunk,
+            chunk_arg,
+        )?;
         Ok(())
     }
 }

@@ -138,9 +138,9 @@ unsafe fn key_text_impl(
             SIFT_COLT_FLOAT8 => sift_codec::f8_from_key(key).to_bits(),
             _ => key as u64,
         };
-        let mut ro =
-            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 3, u32s_0: typid, u64s_0: d, b0: true);
-        ro.try_call()?;
+        let ro =
+            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 3, u32s_0: typid, u64s_0: d, b0: true)
+                .try_run()?;
         Ok(ro.u64s_1 as usize)
     }
 }
@@ -471,9 +471,8 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
 ) -> Result<(), SiftError> {
     let a = unsafe { &*va.cast::<SiftSrcFoldArgsC>() };
     let cx = vcx.cast::<HostMemCtx>();
-    {
-        *out_sink = vnext
-    };
+
+    *out_sink = vnext;
     let rd = unsafe { count_only_reader_impl(a, vscan.cast()) };
     if rd.is_null() {
         return Ok(());

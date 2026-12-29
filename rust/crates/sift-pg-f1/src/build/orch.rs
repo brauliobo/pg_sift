@@ -150,36 +150,34 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
     out_pr: &mut f64,
 ) -> Result<(), SiftError> {
     unsafe {
-        {
-            let stride = (held_rows / 4096).max(1);
-            let (mut seen, mut taken) = (0u64, 0u64);
-            let f: *mut c_void = sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
-                sift_rs_rowfile_create(sc, scratch, SIFT_ROWS_COUNT, block, false, output)
-            })?;
-            let mut row = SiftColRowC::default();
-            let step = (|| -> Result<(), SiftError> {
-                for &ba in opt_slice(batches, nbatches.max(0) as usize) {
-                    let nrows = (*ba).nrows;
-                    for r in 0..nrows {
-                        let cur = seen;
-                        seen += 1;
-                        if cur % stride == 0 {
-                            sift_cbatch_row(ba, r, &mut row);
-                            (sift_rs_rowfile_put(f.cast(), &row, 0, 0))?;
-                            taken += 1;
-                        }
+        let stride = (held_rows / 4096).max(1);
+        let (mut seen, mut taken) = (0u64, 0u64);
+        let f: *mut c_void = sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
+            sift_rs_rowfile_create(sc, scratch, SIFT_ROWS_COUNT, block, false, output)
+        })?;
+        let mut row = SiftColRowC::default();
+        let step = (|| -> Result<(), SiftError> {
+            for &ba in opt_slice(batches, nbatches.max(0) as usize) {
+                let nrows = (*ba).nrows;
+                for r in 0..nrows {
+                    let cur = seen;
+                    seen += 1;
+                    if cur % stride == 0 {
+                        sift_cbatch_row(ba, r, &mut row);
+                        (sift_rs_rowfile_put(f.cast(), &row, 0, 0))?;
+                        taken += 1;
                     }
                 }
-                sift_rs_rowfile_seal(f.cast())
-            })();
-            sift_cbatch_row_free(&mut row);
-            let bytes = sift_rs_rowfile_bytes(f);
-            let cl = sift_rs_rowfile_close(f.cast());
-            step?;
-            cl?;
-            *out_pr = (bytes as f64) / (taken.max(1) as f64);
-            Ok(())
-        }
+            }
+            sift_rs_rowfile_seal(f.cast())
+        })();
+        sift_cbatch_row_free(&mut row);
+        let bytes = sift_rs_rowfile_bytes(f);
+        let cl = sift_rs_rowfile_close(f.cast());
+        step?;
+        cl?;
+        *out_pr = (bytes as f64) / (taken.max(1) as f64);
+        Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_colb_spill_batch(

@@ -310,9 +310,9 @@ pub(crate) unsafe fn open_core(
         let _rsu = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: ptr::addr_of_mut!(u.em), p1: ptr::from_ref(&layout).cast_mut(), p2: g, p3: star, b0: true).try_run()?;
         u.pipe = u.em.pipe;
         u.row_slot = u.em.row_slot;
-        let mut rlay =
-            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: host, b0: spec.is_table);
-        rlay.try_call()?;
+        let rlay =
+            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: host, b0: spec.is_table)
+                .try_run()?;
         let lay = rlay.p3.cast::<SiftSrcLayoutC>();
         let _rini = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: ptr::addr_of_mut!(u.r#in), p1: host, b0: spec.is_table, b1: !spec.is_table).try_run()?;
         for i in 0..u.ncols as usize {
@@ -618,9 +618,10 @@ pub(in crate::engine) unsafe fn next_batch(
     batch: *mut c_void,
     has_elems: bool,
 ) -> Result<Option<*mut c_void>, SiftError> {
-    let mut rnx =
-        pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, p1: batch, b0: true);
-    unsafe { rnx.try_call()? };
+    let rnx = unsafe {
+        pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, p1: batch, b0: true)
+            .try_run()?
+    };
     if !rnx.b1 {
         return Ok(None);
     }
@@ -657,8 +658,9 @@ pub(in crate::engine) unsafe fn close_source(
 }
 pub(crate) fn close_run(u: &mut UnRun) -> Result<(), SiftError> {
     if !u.star.is_null() {
-        let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 9, p0: u.star, p1: u.pipe, b0: true);
-        unsafe { r.try_call()? };
+        unsafe {
+            pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 9, p0: u.star, p1: u.pipe, b0: true).try_run()?
+        };
     } else {
         let _r = unsafe {
             pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 9, p0: u.pipe, b1: true)
@@ -670,9 +672,9 @@ pub(crate) fn close_run(u: &mut UnRun) -> Result<(), SiftError> {
     unsafe {
         let _ = rsl.try_call();
         let _ = rec.try_call();
-        {
-            let _ = pg::scan_free_executor_state(u.estate);
-        };
+
+        let _ = pg::scan_free_executor_state(u.estate);
+
         mcxt_delete(u.bcx);
     }
     Ok(())

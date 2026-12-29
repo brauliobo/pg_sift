@@ -184,7 +184,6 @@ SiftStatus sift_pg_f1_keycols_info(Relation index, KeycolsRelInfoC *o, SiftErrBu
 		   if (f1)
 			memcpy(o->cut, f1->cut, Min(f1->ncut, 8) * sizeof(int)));
 }
-SiftStatus sift_pg_f1_attr_is_unique(bool flag, void *heap, int64 hatt, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = flag ? sift_attr_is_unique(heap, (AttrNumber) hatt) : sift_attr_is_fk(heap, (AttrNumber) hatt)); }
 SiftStatus sift_pg_f1_attribute_stats(void *ptr, int64 hatt, uint64 *out_result, int64 *out_num, bool *out_flag,
 						   bool *out_flag2, bool *out_flag3, double *out_value, int64 *out_num2, double *out_value2,
 						   uint64 *out_value3, int64 *out_num3, int64 *out_num4, SiftErrBuf *err)
@@ -284,10 +283,6 @@ SiftStatus sift_pg_f1_keycols_error(void *ptr, void *ptr2, SiftErrBuf *err) {
 								 errhint("ALTER INDEX %s SET (point_tid_columns = 'off') keeps a choice off; the "
 										 "other options do the same.",
 										 sift_col_index_ref((Relation) ptr)))));
-}
-SiftStatus sift_pg_f1_col_suggest_spec(void *heap, int64 hatt, void *ptr, int64 num, void *ncols, void *ngroups, void *sample, void **out_result, SiftErrBuf *err) {
-	CF_TRY(err, *out_result = (void *) sift_col_suggest_spec(heap, (AttrNumber) hatt, ptr, (int) num, ncols,
-															 ngroups, sample));
 }
 SiftStatus sift_pg_f1_relation_get_index_list(void *heap, void *oids, int64 num, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, List	   *l = RelationGetIndexList((Relation) heap);
@@ -561,10 +556,6 @@ SiftStatus sift_pg_f1_scope_relation(void *ptr, void *specs, int64 num, void *sr
 	}
 	*out_result = 0;
 	done: );
-}
-SiftStatus sift_pg_f1_scope_take(void *ptr, int64 num, void *snap, void *stamp0, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, Relation	index = ptr;
-	*out_result = (uint64) (int64) sift_scope_take(index, (int) num, snap, stamp0));
 }
 SiftStatus sift_pg_f1_scope_config(void *ptr, void *nj_out, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, Relation	index = ptr;

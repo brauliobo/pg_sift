@@ -82,13 +82,15 @@ pub(crate) struct ProbeFeed {
     next: usize,
 }
 pub(super) unsafe fn btree_probe_next_cb(data: *mut ProbeFeed, _pb: *mut c_void) -> u32 {
-    let f = unsafe { &mut *data.cast::<ProbeFeed>() };
-    if f.next < f.n {
-        let b = unsafe { *f.blk.add(f.next) };
-        f.next += 1;
-        b
-    } else {
-        INVALID_BLOCK_NUMBER
+    unsafe {
+        let f = &mut *data.cast::<ProbeFeed>();
+        if f.next < f.n {
+            let b = *f.blk.add(f.next);
+            f.next += 1;
+            b
+        } else {
+            INVALID_BLOCK_NUMBER
+        }
     }
 }
 unsafe fn probe_read_us(rel: *mut HostRel, blk: &[u32]) -> Result<f64, SiftError> {
@@ -120,11 +122,9 @@ unsafe fn probe_read_us(rel: *mut HostRel, blk: &[u32]) -> Result<f64, SiftError
             Ok(())
         })();
         let rt1 = pg::instr_time_set_current(0, false, 0);
-        {
-            {
-                let _ = pg::read_stream_end(false, false, 0, st, strat);
-            }
-        };
+
+        let _ = pg::read_stream_end(false, false, 0, st, strat);
+
         loop_res?;
         let reads = rt1.0.saturating_sub(bef_reads);
         let dt = (rt1.1 - t0).max(0.0);
@@ -312,15 +312,13 @@ pub(crate) unsafe fn colb_btree_best(
                                     }
                                 }
                                 {
-                                    {
-                                        let _ = pg::read_stream_end(
-                                            false,
-                                            true,
-                                            cur_buf,
-                                            core::ptr::null_mut(),
-                                            core::ptr::null_mut(),
-                                        );
-                                    }
+                                    let _ = pg::read_stream_end(
+                                        false,
+                                        true,
+                                        cur_buf,
+                                        core::ptr::null_mut(),
+                                        core::ptr::null_mut(),
+                                    );
                                 };
                                 if next_blk == 0 {
                                     break;
@@ -447,58 +445,58 @@ pub(crate) unsafe fn colb_btree_candidates(
     heap: *mut HostRel,
     info: *mut sift_abi::PgIndexInfo,
 ) -> Result<Vec<u32>, SiftError> {
-    let cr = unsafe { col_rel_info(index, ptr::null_mut())? };
-    let leaf = unsafe { sift_rs_colb_key_leaf(cr.schema, cr.cut, cr.ncut) };
-    let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
-    if leaf < 0 || rii.1 {
-        return Ok(Vec::new());
-    }
-    let def = unsafe { &*(*cr.schema).cols.add(leaf as usize) };
-    let im = unsafe { rel_meta_info(index)? };
-    let attno = unsafe { *im.indkey.add((def.attno - 1) as usize) };
-    let plain =
-        (def.path.is_null() || unsafe { *def.path == 0 }) && (def.flags & SIFT_COLD_DERIVED) == 0;
-    let typid = if attno > 0 {
-        let rtd =
-            unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: heap).try_run()? };
-        let rbt = unsafe { pg::scan_get_base_type(core::ptr::null_mut(), rtd.u32s_0, true) }?;
-        rbt.0
-    } else {
-        0
-    };
-    if !plain || !sift_rs_bld_key_type_ordered(typid) {
-        return Ok(Vec::new());
-    }
-    let ropc = unsafe { pg::scan_get_base_type(core::ptr::null_mut(), typid, true) }?;
-    let opc = ropc.1;
-    let opc_fam = if opc != 0 {
-        let rf = unsafe { pg::get_opclass_family(opc) }?;
-        rf
-    } else {
-        0
-    };
-    let ril = unsafe { pg_leaf!(RootFormat; i32s_0: 7, p0: heap).try_run()? };
-    let ilist = ril.p1;
-    let nidx = unsafe { list_len(ilist.cast()) };
-    let mut found = Vec::new();
-    for i in 0..nidx {
-        let oid = unsafe { list_nth_oid(ilist.cast(), i) };
-        let bt = unsafe { index_open(oid, ACCESS_SHARE_LOCK)? };
-        let rbt = unsafe { pg::scan_get_base_type(bt.cast(), 0, false) }?;
-        #[cfg(feature = "testing")]
-        let gate_open = crate::build::sift_test_col_btree_gate_open.load(Ordering::Relaxed);
-        #[cfg(not(feature = "testing"))]
-        let gate_open = false;
-        let ord = rbt.2
-            && (gate_open
-                || (rbt.3 == i32::from(attno) && rbt.4 == 0 && opc != 0 && opc_fam == rbt.5));
-        let keep = ord && rbt.6;
-        if keep {
-            found.push(oid);
+    unsafe {
+        let cr = col_rel_info(index, ptr::null_mut())?;
+        let leaf = sift_rs_colb_key_leaf(cr.schema, cr.cut, cr.ncut);
+        let rii = pg::ii_broken_hot_chain(info, false, false);
+        if leaf < 0 || rii.1 {
+            return Ok(Vec::new());
         }
-        let _ = unsafe { index_close(bt, if keep { NO_LOCK } else { ACCESS_SHARE_LOCK }) };
+        let def = &*(*cr.schema).cols.add(leaf as usize);
+        let im = rel_meta_info(index)?;
+        let attno = *im.indkey.add((def.attno - 1) as usize);
+        let plain =
+            (def.path.is_null() || (*def.path == 0)) && (def.flags & SIFT_COLD_DERIVED) == 0;
+        let typid = if attno > 0 {
+            let rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: heap).try_run()?;
+            let rbt = pg::scan_get_base_type(core::ptr::null_mut(), rtd.u32s_0, true)?;
+            rbt.0
+        } else {
+            0
+        };
+        if !plain || !sift_rs_bld_key_type_ordered(typid) {
+            return Ok(Vec::new());
+        }
+        let ropc = pg::scan_get_base_type(core::ptr::null_mut(), typid, true)?;
+        let opc = ropc.1;
+        let opc_fam = if opc != 0 {
+            pg::get_opclass_family(opc)?
+        } else {
+            0
+        };
+        let ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap).try_run()?;
+        let ilist = ril.p1;
+        let nidx = list_len(ilist.cast());
+        let mut found = Vec::new();
+        for i in 0..nidx {
+            let oid = list_nth_oid(ilist.cast(), i);
+            let bt = index_open(oid, ACCESS_SHARE_LOCK)?;
+            let rbt = pg::scan_get_base_type(bt.cast(), 0, false)?;
+            #[cfg(feature = "testing")]
+            let gate_open = crate::build::sift_test_col_btree_gate_open.load(Ordering::Relaxed);
+            #[cfg(not(feature = "testing"))]
+            let gate_open = false;
+            let ord = rbt.2
+                && (gate_open
+                    || (rbt.3 == i32::from(attno) && rbt.4 == 0 && opc != 0 && opc_fam == rbt.5));
+            let keep = ord && rbt.6;
+            if keep {
+                found.push(oid);
+            }
+            let _ = index_close(bt, if keep { NO_LOCK } else { ACCESS_SHARE_LOCK });
+        }
+        Ok(found)
     }
-    Ok(found)
 }
 #[repr(C)]
 pub(crate) struct BtRunHdr {
@@ -536,21 +534,23 @@ pub(super) unsafe fn btree_feed_next_cb(
     arg: *mut BtFeed,
     pb: *mut BtRunHdr,
 ) -> Result<u32, SiftError> {
-    let f = unsafe { &mut *arg.cast::<BtFeed>() };
-    if !feed_peek(f)? {
-        return Ok(INVALID_BLOCK_NUMBER);
+    unsafe {
+        let f = &mut *arg.cast::<BtFeed>();
+        if !feed_peek(f)? {
+            return Ok(INVALID_BLOCK_NUMBER);
+        }
+        let blk = f.next_blk;
+        let run = pb.cast::<BtRunHdr>();
+        let offs = ptr::addr_of_mut!((*run).off).cast::<u16>();
+        let mut n = 0usize;
+        while feed_peek(f)? && f.next_blk == blk && n < f.max_per_page {
+            *offs.add(n) = f.next_off;
+            n += 1;
+            f.have = false;
+        }
+        (*run).n = n as u16;
+        Ok(blk)
     }
-    let blk = f.next_blk;
-    let run = pb.cast::<BtRunHdr>();
-    let offs = unsafe { ptr::addr_of_mut!((*run).off).cast::<u16>() };
-    let mut n = 0usize;
-    while feed_peek(f)? && f.next_blk == blk && n < f.max_per_page {
-        unsafe { *offs.add(n) = f.next_off };
-        n += 1;
-        f.have = false;
-    }
-    unsafe { (*run).n = n as u16 };
-    Ok(blk)
 }
 pub(crate) unsafe fn colb_btree_scan(
     b: &mut ColBuild,
@@ -687,9 +687,9 @@ pub(crate) unsafe fn colb_btree_scan(
                         kval = kv;
                         pg_cbatch_add(b.batch, &row)?;
                         mcxt_reset(b.tmpcxt);
-                        {
-                            let _ = pg::reset_expr_context(ec);
-                        };
+
+                        let _ = pg::reset_expr_context(ec);
+
                         b.indexed += 1.0;
                         if b.indexed - b.reported >= 1024.0 {
                             colb_report_rows(b);
@@ -697,18 +697,15 @@ pub(crate) unsafe fn colb_btree_scan(
                         tuples += 1.0;
                     }
                     {
-                        {
-                            let _ = pg::exec_clear_tuple(slot.cast());
-                        };
-                        {
-                            let _ = pg::read_stream_end(
-                                true,
-                                false,
-                                buf,
-                                core::ptr::null_mut(),
-                                core::ptr::null_mut(),
-                            );
-                        };
+                        let _ = pg::exec_clear_tuple(slot.cast());
+
+                        let _ = pg::read_stream_end(
+                            true,
+                            false,
+                            buf,
+                            core::ptr::null_mut(),
+                            core::ptr::null_mut(),
+                        );
                     }
                     if let Some(r) = rg {
                         if r.unit_limit > 0 && b.unit_base > r.unit_limit {
@@ -732,14 +729,12 @@ pub(crate) unsafe fn colb_btree_scan(
             let mut rend_sc = pg_leaf!(RootPage; i32s_0: 7, p0: feed.scan);
             let mut rdrp_sl = pg_leaf!(RootPage; i32s_0: 7, p0: slot, b1: true);
             {
-                {
-                    let _ = pg::read_stream_end(false, false, 0, stream, core::ptr::null_mut());
-                };
+                let _ = pg::read_stream_end(false, false, 0, stream, core::ptr::null_mut());
+
                 let _ = rend_sc.try_call();
                 let _ = rdrp_sl.try_call();
-                {
-                    let _ = pg::scan_free_executor_state(estate.cast());
-                };
+
+                let _ = pg::scan_free_executor_state(estate.cast());
             }
             loop_res?;
             if let Some(r) = rg {
@@ -779,11 +774,7 @@ pub(crate) unsafe fn colb_btree_scan(
     }
 }
 pub unsafe extern "C" fn sift_col_build_define_gucs() {
-    {
-        {
-            let _ = unsafe { pg::define_custom_enum_variable() };
-        }
-    };
+    let _ = unsafe { pg::define_custom_enum_variable() };
 }
 pub unsafe extern "C" fn sift_rs_f1a2_col_btree_worker(
     seg: *mut sift_abi::handles::DsmSegment,

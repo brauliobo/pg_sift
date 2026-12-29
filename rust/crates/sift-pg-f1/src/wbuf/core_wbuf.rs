@@ -27,7 +27,6 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::varint::{put_varint, zigzag};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 #[inline]
 pub(crate) fn corrupt_index(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_index(msg)
@@ -283,7 +282,7 @@ pub unsafe fn sift_cwbuf_jnull(dir: *const c_void) -> u32 {
     unsafe { wbuf_mask(dir, |e| e.sum_dl as u32) }
 }
 pub unsafe fn sift_rs_cwbuf_invalidate_plans(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::guard::run_host_try(err, |eb| invalidate_plans_try(heapoid, eb)) }
+    unsafe { crate::guard::run_ffi(err, || invalidate_plans_try(heapoid)) }
 }
 pub(crate) unsafe fn wbuf_flag_overflow_impl(
     index: *mut HostRel,
@@ -300,14 +299,14 @@ pub(crate) unsafe fn wbuf_flag_overflow_impl(
         return Ok(());
     }
     unsafe {
-        host_result!(flag_overflow_try(
+        flag_overflow_try(
             index,
             h.seg_gen,
             mask,
             jmask,
             &mut h.ovf_known,
-            &mut h.jnull_known
-        ))
+            &mut h.jnull_known,
+        )
     }?;
     Ok(())
 }
@@ -318,7 +317,7 @@ pub(crate) unsafe fn wbuf_flag_ref_impl(
     if h.ref_gen == h.seg_gen {
         return Ok(());
     }
-    unsafe { host_result!(flag_ref_try(index, h.seg_gen)) }?;
+    unsafe { flag_ref_try(index, h.seg_gen)? };
     h.ref_gen = h.seg_gen;
     Ok(())
 }
@@ -446,13 +445,9 @@ pub(super) unsafe fn lock_lane_tail_ref(
         if has_ref {
             wbuf_flag_ref_impl(index, href)?;
         }
-        sift_pg_base::host_result!(lane_lock_tail_try(
-            index,
-            href.seg_gen,
-            href.tail.as_ptr(),
-            lane,
-            tailbuf
-        ))?;
+        let (l, b) = lane_lock_tail_try(index, href.seg_gen, href.tail.as_ptr())?;
+        *lane = l;
+        *tailbuf = b;
         if *tailbuf != 0 {
             return Ok(true);
         }

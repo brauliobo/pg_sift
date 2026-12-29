@@ -222,78 +222,76 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
     written_out: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        {
-            debug_assert!(is_space_exclusive());
-            let (entry, old) = (&*entry_ptr, crate::guard::opt_slice(old_ptr, n as usize));
-            let blocks: u64 = old.iter().map(|e| u64::from(e.nblocks)).sum();
-            if blocks > budget / (SIFT_BLCKSZ as u64) {
-                *written_out = 0;
-                return Ok(());
-            }
-            let Some(plan) = relocation_plan(rel, entry, old, blocks, limit)? else {
-                *written_out = 0;
-                return Ok(());
-            };
-            let generation = host_out(0u64, |output, err| sift_f1s_new_gen_try(rel, output, err))?;
-            set_space_limit(limit);
-            let reserve_res: Result<(), SiftError> = (|| {
-                for i in 0..plan.source.len() {
-                    let mut got_blk = INVALID_BLOCK_NUMBER;
-                    sift_f1s_wt_reserve_try(wt, plan.source[i].nblocks, &mut got_blk)?;
-                    if got_blk != plan.fresh[i].start {
-                        return Err(invariant_err(
-                            "sift: relocation allocation differs from its plan",
-                        ));
-                    }
-                }
-                Ok(())
-            })();
-            set_space_limit(INVALID_BLOCK_NUMBER);
-            reserve_res?;
-            let mut page = [0u8; SIFT_BLCKSZ];
-            let data_ext = &plan.fresh[plan.data_at..];
-            let call_cb = !relocate_page.is_null() && (entry.flags & SIFT_TBL_SEG_WBUF) != 0;
-            for i in 0..plan.source.len() {
-                for j in 0..plan.source[i].nblocks {
-                    let blk = plan.source[i].start + j;
-                    let ptype = relocation_page_type(entry, blk, i >= plan.data_at);
-                    host_result!(sift_f1s_read_checked_page_try(
-                        rel,
-                        blk,
-                        ptype,
-                        entry.generation,
-                        page.as_mut_ptr()
-                    ))?;
-                    sift_pg_base::guard::call_host(|__err| {
-                        sift_f1s_remap_page_try(
-                            page.as_mut_ptr(),
-                            ptype,
-                            generation,
-                            if data_ext.is_empty() {
-                                ptr::null()
-                            } else {
-                                data_ext.as_ptr()
-                            },
-                            data_ext.len() as i32,
-                            (&raw const plan.map).cast::<c_void>(),
-                            relocate_page,
-                            call_cb,
-                            __err,
-                        )
-                    })?;
-                    { sift_f1s_wt_put_page_try(wt, plan.fresh[i].start + j, page.as_ptr()) }?;
-                    host_result!(sift_f1s_check_interrupts_try())?;
-                }
-            }
-            sift_f1s_wt_finish_try(wt)?;
-            let mut fresh_entry = *entry;
-            fresh_entry.generation = generation;
-            fresh_entry.header_blk = plan.map.remap(entry.header_blk)?;
-            add_space_written(blocks);
-            *entry_new_out = fresh_entry;
-            *written_out = blocks * (SIFT_BLCKSZ as u64);
-            Ok(())
+        debug_assert!(is_space_exclusive());
+        let (entry, old) = (&*entry_ptr, crate::guard::opt_slice(old_ptr, n as usize));
+        let blocks: u64 = old.iter().map(|e| u64::from(e.nblocks)).sum();
+        if blocks > budget / (SIFT_BLCKSZ as u64) {
+            *written_out = 0;
+            return Ok(());
         }
+        let Some(plan) = relocation_plan(rel, entry, old, blocks, limit)? else {
+            *written_out = 0;
+            return Ok(());
+        };
+        let generation = host_out(0u64, |output, err| sift_f1s_new_gen_try(rel, output, err))?;
+        set_space_limit(limit);
+        let reserve_res: Result<(), SiftError> = (|| {
+            for i in 0..plan.source.len() {
+                let mut got_blk = INVALID_BLOCK_NUMBER;
+                sift_f1s_wt_reserve_try(wt, plan.source[i].nblocks, &mut got_blk)?;
+                if got_blk != plan.fresh[i].start {
+                    return Err(invariant_err(
+                        "sift: relocation allocation differs from its plan",
+                    ));
+                }
+            }
+            Ok(())
+        })();
+        set_space_limit(INVALID_BLOCK_NUMBER);
+        reserve_res?;
+        let mut page = [0u8; SIFT_BLCKSZ];
+        let data_ext = &plan.fresh[plan.data_at..];
+        let call_cb = !relocate_page.is_null() && (entry.flags & SIFT_TBL_SEG_WBUF) != 0;
+        for i in 0..plan.source.len() {
+            for j in 0..plan.source[i].nblocks {
+                let blk = plan.source[i].start + j;
+                let ptype = relocation_page_type(entry, blk, i >= plan.data_at);
+                host_result!(sift_f1s_read_checked_page_try(
+                    rel,
+                    blk,
+                    ptype,
+                    entry.generation,
+                    page.as_mut_ptr()
+                ))?;
+                sift_pg_base::guard::call_host(|__err| {
+                    sift_f1s_remap_page_try(
+                        page.as_mut_ptr(),
+                        ptype,
+                        generation,
+                        if data_ext.is_empty() {
+                            ptr::null()
+                        } else {
+                            data_ext.as_ptr()
+                        },
+                        data_ext.len() as i32,
+                        (&raw const plan.map).cast::<c_void>(),
+                        relocate_page,
+                        call_cb,
+                        __err,
+                    )
+                })?;
+                { sift_f1s_wt_put_page_try(wt, plan.fresh[i].start + j, page.as_ptr()) }?;
+                host_result!(sift_f1s_check_interrupts_try())?;
+            }
+        }
+        sift_f1s_wt_finish_try(wt)?;
+        let mut fresh_entry = *entry;
+        fresh_entry.generation = generation;
+        fresh_entry.header_blk = plan.map.remap(entry.header_blk)?;
+        add_space_written(blocks);
+        *entry_new_out = fresh_entry;
+        *written_out = blocks * (SIFT_BLCKSZ as u64);
+        Ok(())
     }
 }
 #[derive(Copy, Clone)]

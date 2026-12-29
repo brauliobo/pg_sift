@@ -257,17 +257,17 @@ unsafe fn aminsert_impl(
     heap_tid: *mut c_void,
     heap: *mut sift_abi::HostRel,
 ) -> Result<(), SiftError> {
-    let (seen, stmts, updates, blind, blind_copy) = {
-        let b = unsafe { &*BATCH.0.get() };
-        (b.seen, b.stmts, b.updates, b.blind, b.blind_copy)
-    };
-    {
-        let b = unsafe { &mut *BATCH.0.get() };
-        b.inserting = true;
-        b.blind_wrote |= b.blind;
-    }
-    let did = unsafe {
-        aminsert_exec_rs(
+    unsafe {
+        let (seen, stmts, updates, blind, blind_copy) = {
+            let b = &*BATCH.0.get();
+            (b.seen, b.stmts, b.updates, b.blind, b.blind_copy)
+        };
+        {
+            let b = &mut *BATCH.0.get();
+            b.inserting = true;
+            b.blind_wrote |= b.blind;
+        }
+        let did = aminsert_exec_rs(
             index,
             values,
             isnull,
@@ -278,14 +278,14 @@ unsafe fn aminsert_impl(
             updates,
             blind,
             blind_copy,
-        )?
-    };
-    let b = unsafe { &mut *BATCH.0.get() };
-    if did {
-        b.seen = true;
+        )?;
+        let b = &mut *BATCH.0.get();
+        if did {
+            b.seen = true;
+        }
+        b.inserting = false;
+        Ok(())
     }
-    b.inserting = false;
-    Ok(())
 }
 pub unsafe extern "C" fn sift_col_f1_flush_held() {
     unsafe { pg_global::result(|| flush_held_impl()) };
@@ -334,13 +334,11 @@ pub(crate) unsafe fn sift_rs_col_ends_rows(
     eb: &mut sift_abi::SiftErrBuf,
 ) -> sift_abi::SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                *out = ends_rows_impl(heapoid)?;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(eb, _f)
-        }
+        let _f = || {
+            *out = ends_rows_impl(heapoid)?;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(eb, _f)
     }
 }
 pub unsafe fn sift_col_ends_rows(heapoid: u32) -> bool {

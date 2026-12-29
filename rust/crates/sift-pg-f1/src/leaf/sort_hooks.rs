@@ -12,9 +12,10 @@ use crate::table::col::dict::SiftColValueC;
 use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::col::{SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub(crate) unsafe fn sift_r3_dir_segs_raw_ptr(
     dir: *mut c_void,
     nsegs_out: &mut c_int,
@@ -37,9 +38,8 @@ pub(crate) use pg::sort_start as sift_r3_sort_pg_ts_begin;
 pub(crate) unsafe fn sift_r3_sort_pg_ts_end(
     pg_ts: *mut c_void,
     count_stats: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::raw::sort_end(pg_ts.cast(), count_stats, err).0 }
+) -> Result<(), SiftError> {
+    pg::run(|err| unsafe { pg::raw::sort_end(pg_ts.cast(), count_stats, err) })
 }
 unsafe fn pack_sort_row(
     schema: *const SiftColSchema,
@@ -65,11 +65,10 @@ pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
     row: &SiftColRowC,
     k: *const SortKeysC,
     buf: &mut StringInfoDataC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         pack_sort_row(schema, row, &*(k), buf);
-        pg::raw::sort_put(pg_ts.cast(), k.cast_mut().cast(), (*buf).data.cast(), err).0
+        pg::run(|err| pg::raw::sort_put(pg_ts.cast(), k.cast_mut().cast(), (*buf).data.cast(), err))
     }
 }
 pub(crate) unsafe fn sift_r3_sort_pg_pack_len(
@@ -77,14 +76,11 @@ pub(crate) unsafe fn sift_r3_sort_pg_pack_len(
     row: &SiftColRowC,
     k: &SortKeysC,
     buf: &mut StringInfoDataC,
-    len_out: &mut u32,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> u32 {
     unsafe {
         pack_sort_row(schema, row, &*(k), buf);
-        *len_out = (*buf).len as u32;
+        (*buf).len as u32
     }
-    SiftStatus::Ok
 }
 pub(crate) use pg::sort_perform as sift_r3_sort_pg_perform;
 pub(crate) unsafe fn sift_r3_sort_pg_next(
@@ -93,28 +89,26 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
     rcx: *mut HostMemCtx,
     in_row: &mut SiftColRowC,
     b: *mut SiftColBatchC,
-    got_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let c = crate::pg_value!(unsafe { pg::raw::sort_next(pg_ts.cast(), err) });
+) -> Result<bool, SiftError> {
+    let c = pg::run(|err| unsafe { pg::raw::sort_next(pg_ts.cast(), err) })?;
     let q = c as usize as *const u8;
     if q.is_null() {
-        unsafe { *got_out = false };
-        return SiftStatus::Ok;
+        return Ok(false);
     }
     unsafe {
         let ver = ptr::read_unaligned(q.cast::<[u32; 2]>());
         let old = crate::abi::bm::sift_r3_mcxt_switch(rcx);
         let _ = sift_colrow_unpack(q.add(8).cast(), schema, in_row);
         crate::abi::bm::sift_r3_mcxt_switch(old);
-        crate::try_status!(sift_rs_cbatch_add_ver(b, in_row, ver[0], ver[1], err));
-        crate::try_status!(crate::abi::bm::sift_r3_mcxt_reset(rcx, err));
-        *got_out = true;
+        crate::common::host_out((), |_, err| {
+            sift_rs_cbatch_add_ver(b, in_row, ver[0], ver[1], err)
+        })?;
+        crate::common::host_out((), |_, err| crate::abi::bm::sift_r3_mcxt_reset(rcx, err))?;
     }
-    SiftStatus::Ok
+    Ok(true)
 }
-pub(crate) unsafe fn sift_r3_sort_pg_drop(pg_ts: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::raw::sort_drop(pg_ts.cast(), err).0 }
+pub(crate) unsafe fn sift_r3_sort_pg_drop(pg_ts: *mut c_void) -> Result<(), SiftError> {
+    pg::run(|err| unsafe { pg::raw::sort_drop(pg_ts.cast(), err) })
 }
 pub(crate) fn sift_r3_sort_spill_gate(
     rows: u64,
@@ -149,24 +143,21 @@ pub(crate) unsafe fn sift_r3_sort_row_init(
     cx: *mut HostMemCtx,
     ncols: c_int,
     row: &mut SiftColRowC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let n = ncols.max(0) as usize;
     let val_sz = n.max(1) * core::mem::size_of::<SiftColValueC>();
     let elem_sz = (n + 1) * core::mem::size_of::<*mut SiftColValueC>();
     unsafe {
-        let mut v = ptr::null_mut();
-        crate::try_status!(crate::col::pg_prim::sift_cpg_palloc(
-            cx, val_sz, true, &mut v, err
-        ));
-        let mut e = ptr::null_mut();
-        crate::try_status!(crate::col::pg_prim::sift_cpg_palloc(
-            cx, elem_sz, true, &mut e, err
-        ));
-        row.val = v.cast();
-        row.elem = e.cast();
+        row.val = crate::common::host_out(ptr::null_mut(), |p, err| {
+            crate::col::pg_prim::sift_cpg_palloc(cx, val_sz, true, p, err)
+        })?
+        .cast();
+        row.elem = crate::common::host_out(ptr::null_mut(), |p, err| {
+            crate::col::pg_prim::sift_cpg_palloc(cx, elem_sz, true, p, err)
+        })?
+        .cast();
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub(crate) unsafe fn sift_r3_sort_row_scope_patch(
     schema: &SiftColSchema,

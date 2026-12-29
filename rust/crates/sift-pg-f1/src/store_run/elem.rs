@@ -342,13 +342,11 @@ unsafe fn put_value(
                 if e.spec.child_int_bits[c] == 0 {
                     *(data as *mut f64).add(dst as usize) = fv;
                 } else {
-                    {
-                        let _ = crate::host::sift_unnest_float_int(
-                            c_int::from(e.spec.child_int_bits[c]),
-                            fv,
-                            (data as *mut i64).add(dst as usize),
-                        );
-                    }
+                    let _ = crate::host::sift_unnest_float_int(
+                        c_int::from(e.spec.child_int_bits[c]),
+                        fv,
+                        (data as *mut i64).add(dst as usize),
+                    );
                 }
             }
             SVEC_STRVIEW => {

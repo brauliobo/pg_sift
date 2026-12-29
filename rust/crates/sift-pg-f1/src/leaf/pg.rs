@@ -1,8 +1,6 @@
 pub(crate) use super::pg_direct::*;
 use core::ffi::{c_char, c_void};
-use sift_abi::ffi::{
-    CRelFileLocator, CSiftColDef, CSiftConnStamp, CSiftExtent, CSiftTomb, CStringInfoData,
-};
+use sift_abi::ffi::{CRelFileLocator, CSiftColDef, CSiftConnStamp, CSiftExtent, CStringInfoData};
 #[cfg(feature = "testing")]
 use sift_abi::handles::ColUnit;
 use sift_abi::handles::{
@@ -11,16 +9,15 @@ use sift_abi::handles::{
     IndexBuildResult, IndexBulkDeleteResult, IndexFetchTableData, IndexPath, IndexTupleData,
     IndexVacuumInfo, OrphanShm, Path, RestrictInfo, ScanKeyData, ScopeSrcC, SiftAggBatch,
     SiftAggFuseCohort, SiftAggGroup, SiftAggJsonValue, SiftAggScanArm, SiftAggStarRun,
-    SiftAggVexpr, SiftBound, SiftCDict, SiftCPaggSpec, SiftCUnitView, SiftCWbufHint, SiftCcPolicy,
+    SiftAggVexpr, SiftCDict, SiftCPaggSpec, SiftCUnitView, SiftCWbufHint, SiftCcPolicy,
     SiftColBatch, SiftColDict, SiftColFill, SiftColLeafMemo, SiftColPred, SiftColRel, SiftColRow,
     SiftColSample, SiftColSchema, SiftColSegment, SiftColSel, SiftColSource, SiftColUnit,
     SiftColValue, SiftColVisibility, SiftColWTest, SiftConnPred, SiftConnSpecs, SiftDirSnapshot,
-    SiftF1ReaderOps, SiftF1Rel, SiftF1Scan, SiftF1Src, SiftF1UnitSink, SiftIxScan, SiftKeyMap,
-    SiftKeyRange, SiftMergePolicy, SiftMetaPageData, SiftOrdMerge, SiftRsOwned, SiftScopeFillHead,
-    SiftScopeSpec, SiftScopeSpecs, SiftSegEntry, SiftSegHeaderData, SiftSrcBound, SiftSrcDict,
-    SiftSrcUnit, SiftStarPush, SiftStoreQuals, SiftStreamWriter, SiftTombChan, SiftTombEach,
-    SiftTombWalk, SortKeys, SortPgBundle, TIDBitmap, TableScanDescData, TrackTriggerC,
-    Tuplesortstate, WbufKey,
+    SiftF1ReaderOps, SiftF1Scan, SiftF1Src, SiftF1UnitSink, SiftIxScan, SiftKeyMap, SiftKeyRange,
+    SiftMergePolicy, SiftMetaPageData, SiftOrdMerge, SiftRsOwned, SiftScopeFillHead, SiftScopeSpec,
+    SiftScopeSpecs, SiftSegEntry, SiftSegHeaderData, SiftSrcBound, SiftSrcDict, SiftSrcUnit,
+    SiftStarPush, SiftStoreQuals, SiftStreamWriter, SiftTombChan, SortKeys, SortPgBundle,
+    TableScanDescData, TrackTriggerC, Tuplesortstate, WbufKey,
 };
 use sift_abi::{
     HostBufFile, HostIndexOptInfo, HostMemTracker, HostRelOptInfo, HostSlot, HostWriteTarget,
@@ -75,7 +72,7 @@ macro_rules! leaves {
         pub(crate) mod raw {
         use super::*;
         pub(crate) use super::super::pg_direct::raw_direct::*;
-        pub(crate) use super::super::pg_direct::raw_direct::index_get_relation;
+        pub(crate) use super::super::pg_direct::raw_direct::{index_get_relation, recycle, register_snapshot};
         $(
         $(#[$attr])*
         #[inline]
@@ -153,7 +150,6 @@ leaves! {
     status buffer_schema = sift_pg_f1_buffer_schema(index: *mut HostRel) -> (schema: *mut SiftColSchema);
     result scan_preds = sift_pg_f1_scan_preds(ptr: *mut CSiftColDef, ncols: i32, ptr2: *mut i32, idx: *mut HostRel, scan: *mut HostIndexScan, ptr3: *mut SiftColPred) -> (out_flag: bool, out_flag2: bool);
     result keycols_info = sift_pg_f1_keycols_info(index: *mut HostRel) -> (info: crate::keycols::KeycolsRelInfoC);
-    result attr_is_unique = sift_pg_f1_attr_is_unique(flag: bool, heap: *mut HostRel, hatt: i64) -> (out_result: u64);
     result attribute_stats = sift_pg_f1_attribute_stats(ptr: *mut HostRel, hatt: i64) -> (out_result: u64, out_num: i64, out_flag: bool, out_flag2: bool, out_flag3: bool, out_value: f64, out_num2: i64, out_value2: f64, out_value3: u64, out_num3: i64, out_num4: i64);
     status count_page_rows = sift_pg_f1_count_page_rows(heap: *mut HostRel, blkno: u64, strat: *mut BufferAccessStrategyData) -> (out_result: u64);
     result table_relation_estimate_size = sift_pg_f1_table_relation_estimate_size(ptr: *mut HostRel, flag2: bool) -> (out_result: u64, out_flag: bool, out_value: f64);
@@ -165,7 +161,6 @@ leaves! {
     status sample_open = sift_pg_f1_sample_open(ptr: *mut c_void, push_snap: bool) -> (out_ptr: *mut HostRel, out_push_snap: bool);
     status sample_close = sift_pg_f1_sample_close(pop_snap: bool, heap: *mut HostRel) -> ();
     result keycols_error = sift_pg_f1_keycols_error(ptr: *mut HostRel, ptr2: *mut c_char) -> ();
-    status col_suggest_spec = sift_pg_f1_col_suggest_spec(heap: *mut HostRel, hatt: i64, ptr: *mut c_char, num: i64, ncols: *mut i32, ngroups: *mut i32, sample: *mut SiftColSample) -> (out_result: *mut c_char);
     status relation_get_index_list = sift_pg_f1_relation_get_index_list(heap: *mut HostRel, oids: *mut u32, num: i64) -> (out_result: u64);
     status search_sys_cache1 = sift_pg_f1_search_sys_cache1(oid: u64) -> (out_result: u64, out_num: i64, out_num2: i64, out_ptr: *mut c_char);
     result varstr_cmp = sift_pg_f1_varstr_cmp(ptr: *mut HostRel, attno: i64) -> (out_result: u64);
@@ -209,7 +204,6 @@ leaves! {
     status transaction_snapshot = sift_pg_f1_transaction_snapshot() -> (out_result: *mut sift_abi::HostSnap);
     status scope_info = sift_pg_f1_scope_info(ptr: *mut HostRel, mcxt: *mut HostMemCtx) -> (out_result: u64, out_num: i64, out_ptr2: *mut SiftScopeSpecs, out_ptr3: *mut SiftColRel, out_value: u64);
     status scope_relation = sift_pg_f1_scope_relation(ptr: *mut HostRel, specs: *mut SiftScopeSpecs, num: i64, src0: *mut ScopeSrcC, num2: i64, rel_p: *mut SiftColRel, heap: *mut HostRel, mcxt: *mut HostMemCtx) -> (out_result: u64, out_num: i64);
-    status scope_take = sift_pg_f1_scope_take(ptr: *mut HostRel, num: i64, snap: *mut HostSnap, stamp0: *mut CSiftConnStamp) -> (out_result: u64);
     status scope_config = sift_pg_f1_scope_config(ptr: *mut HostRel, nj_out: *mut i32) -> (out_result: u64);
     status scope_count = sift_pg_f1_scope_count(ptr: *mut HostRel, heap: *mut HostRel) -> (out_result: u64, out_num: i64);
     status scope_attribute = sift_pg_f1_scope_attribute(ptr: *mut HostRel, heap: *mut HostRel, scope: i64) -> (out_result: u64, out_num: i64);
@@ -261,14 +255,6 @@ leaves! {
     result call_found_cb = sift_pg_f1_call_found_cb(fn_ptr: *mut c_void, value: u64, rows: *mut u32, at: *mut u64, nl: u64, arg: *mut c_void) -> ();
     status dir_parts_read = sift_pg_f1_dir_parts_read(ptr: *mut c_void, snap: *mut CSiftDirSnapshot) -> (out_result: u64, out_ptr: *mut c_void, out_snap: *mut c_void);
     status directory_change = sift_pg_f1_directory_change(ptr: *mut HostRel, ma: *mut c_void, ic: *mut CSiftExtent, num: i64, num2: i64, flag: bool) -> ();
-    status col_log_header = sift_pg_f1_col_log_header(flag: bool, ptr: *mut HostRel) -> (out_result: *mut HostF1Log);
-    status tomb_walk_next_rec = sift_pg_f1_tomb_walk_next_rec(ws: *mut SiftTombWalk, ptr: *mut CSiftTomb) -> (out_result: u64, out_value: u64);
-    status tomb_walk_end = sift_pg_f1_tomb_walk_end(ptr: *mut SiftTombWalk) -> ();
-    status tomb_each_next = sift_pg_f1_tomb_each_next(ptr: *mut SiftTombEach) -> (out_result: u64, out_value: u64);
-    status tomb_each_end = sift_pg_f1_tomb_each_end(ptr: *mut SiftTombEach) -> ();
-    result tomb_append_many = sift_pg_f1_tomb_append_many(ws: *mut HostRel, ptr: *mut HostF1Log, ents: *mut CSiftTomb, num: i64) -> ();
-    status tomb_find_seg = sift_pg_f1_tomb_find_seg(snap: *mut CSiftDirSnapshot, ptr: *mut HostRel) -> (out_result: u64);
-    status tomb_set_format = sift_pg_f1_tomb_set_format(ptr: *mut HostRel, fmt: u64) -> ();
     status col_marks_paid = sift_pg_f1_col_marks_paid(ptr: *mut HostRel, snap: *mut HostSnap, value: u64) -> (out_result: u64);
     status maint_bulkdelete_tomb = sift_pg_f1_maint_bulkdelete_tomb(ptr: *mut HostRel, ptr2: *mut SiftSegEntry, ptr3: *mut c_void, ptr4: *mut IndexBulkDeleteResult) -> ();
     status conditional_lock_relation_oid = sift_pg_f1_conditional_lock_relation_oid(heapoid: u64, num: i64) -> (out_result: u64);
@@ -277,7 +263,6 @@ leaves! {
     status wal_snapshot_conflict = sift_pg_f1_wal_snapshot_conflict(ptr: *mut HostRel, newest: u64) -> (out_result: u64);
     status get_oldest_non_removable_transaction_id = sift_pg_f1_get_oldest_non_removable_transaction_id() -> (out_result: u64);
     result get_top_transaction_id = sift_pg_f1_get_top_transaction_id() -> (out_result: u64);
-    status col_stmt_cid = sift_pg_f1_col_stmt_cid() -> (out_result: u64);
     status maint_promote_n = sift_pg_f1_maint_promote_n(ps: *mut HostRel, value: u64, value2: u64, ptr: *mut SiftSegEntry, num: i64, pages: *mut CSiftExtent, npages: i64, num2: i64, value3: u64) -> ();
     status maint_inputs = sift_pg_f1_maint_inputs(ptr: *mut HostRel, ptr2: *mut SiftSegEntry, num: i64, ptr3: *mut SiftSegEntry, num2: i64, num3: i64, value: u64, num4: i64, num5: i64, ptr4: *mut c_void) -> ();
     status maint_inputs_read = sift_pg_f1_maint_inputs_read(ptr: *mut c_void, ptr2: *mut c_void, num: i64) -> (out_result: u64, out_ptr: *mut c_void, out_ptr2: *mut c_void, out_num2: i64);
@@ -286,11 +271,7 @@ leaves! {
     status maint_worker_connect = sift_pg_f1_maint_worker_connect(value: u64, errctx: *mut ErrorContextCallback) -> (out_result: u64);
     status maint_stay_begin = sift_pg_f1_maint_stay_begin(indexoid: u64, num: i64) -> (out_result: u64);
     status maint_worker_stay = sift_pg_f1_maint_worker_stay(indexoid: u64, start: i64) -> ();
-    status maint_orphan_sweep = sift_pg_f1_maint_orphan_sweep(ptr: *mut HostRel) -> (out_result: u64);
     status col_options = sift_pg_f1_col_options(ptr: *mut HostRel) -> (out_result: u64);
-    status maint_shrink_target = sift_pg_f1_maint_shrink_target(ptr: *mut HostRel) -> (out_result: u64, out_num: i64);
-    status maintenance_busy = sift_pg_f1_maintenance_busy(ptr: *mut HostRel) -> (out_result: u64);
-    status recycle = sift_pg_f1_recycle(ptr: *mut HostRel) -> (out_result: u64);
     status worker_ok = sift_pg_f1_worker_ok(ptr: *mut HostRel, num: i64, start: i64) -> ();
     status maint_enqueue_here = sift_pg_f1_maint_enqueue_here(ptr: *mut HostRel) -> ();
     status mops_open = sift_pg_f1_mops_open(indexoid: u64, lock: i64) -> (out_result: *mut HostRel);
@@ -312,13 +293,8 @@ leaves! {
     status prevent_command_if_read_only = sift_pg_f1_prevent_command_if_read_only(ptr: *mut c_char) -> ();
     status worker_transaction = sift_pg_f1_worker_transaction(indexoid: u64, ptr: *mut HostMemCtx, name: *mut c_char, ws: *mut c_void, kind: i64) -> (out_result: u64);
     status try_open_index = sift_pg_f1_try_open_index(oid: u64, lockmode: i64) -> (out_result: *mut HostRel);
-    result col_open_heap_briefly = sift_pg_f1_col_open_heap_briefly(ptr: *mut HostRel, lockmode: i64, what: *mut c_char) -> (out_result: *mut HostRel);
     status wt_publish = sift_pg_f1_wt_publish(ptr: *mut u64, fresh: *mut SiftSegEntry, wt: *mut HostWriteTarget, rel_p: *mut CSiftExtent, nrel: i64) -> ();
     status wt_pace_worker = sift_pg_f1_wt_pace_worker(ptr: *mut HostWriteTarget) -> ();
-    status colk_segment_bound = sift_pg_f1_colk_segment_bound(seg: *mut SiftColSegment, hi: bool, ptr: *mut SiftBound) -> (out_result: u64);
-    status colk_aim_rows = sift_pg_f1_colk_aim_rows(ptr: *mut HostRel) -> (out_result: u64);
-    status colk_heap_sbs = sift_pg_f1_colk_heap_sbs(idx: *mut HostRel) -> (out_result: u64);
-    status scope_report = sift_pg_f1_scope_report(ptr: *mut HostRel, ptr2: *mut SiftColRel, num: i64, value: u64, value2: u64, value3: u64, value4: u64) -> ();
     status store_free_stats = sift_pg_f1_store_free_stats(ptr: *mut HostRel) -> (out_result: u64, out_num: i64, out_num2: i64, out_num3: i64, out_num4: i64);
     status store_extent_map = sift_pg_f1_store_extent_map(ptr: *mut HostRel, flag: bool, rs: *mut c_void) -> ();
     status col_leaf_path = sift_pg_f1_col_leaf_path(ptr2: *mut HostRel, ptr3: *mut CSiftColDef) -> (out_ptr: *mut c_char, out_ptr4: *mut c_char);
@@ -330,12 +306,10 @@ leaves! {
     status merge_pick = sift_pg_f1_merge_pick(ptr: *mut HostRel, ptr2: *mut SiftDirSnapshot, flag: bool, ptr3: *mut SiftSegEntry) -> (out_result: u64);
     status merge_pick_dead = sift_pg_f1_merge_pick_dead(ptr: *mut HostRel, ptr2: *mut SiftDirSnapshot, ptr3: *mut SiftSegEntry) -> (out_result: u64);
     status merge_policy = sift_pg_f1_merge_policy(ptr: *mut HostRel) -> (out_result: *mut SiftMergePolicy);
-    status cschema_same_leaves = sift_pg_f1_cschema_same_leaves(ptr: *mut SiftColSchema, ptr2: *mut SiftColSchema, idx: *mut HostRel) -> (out_result: u64);
     status cwbuf_decoded = sift_pg_f1_cwbuf_decoded(idx: *mut HostRel, meta: *mut SiftMetaPageData, seg_gen: u64) -> (out_result: u64);
     status scans_paid = sift_pg_f1_scans_paid(ptr: *mut HostRel, ptr2: *mut SiftMetaPageData) -> (out_result: u64);
     status scans_note = sift_pg_f1_scans_note(ptr: *mut HostRel, src: *mut crate::abi::src::SiftColSourceC) -> ();
     status reads_flush = sift_pg_f1_reads_flush(ptr: *mut HostRel) -> ();
-    status colp_merge = sift_pg_f1_colp_merge(ptr: *mut HostRel, ptr2: *mut SiftSegEntry, num: i64, num2: i64, num3: i64, flag: bool) -> (out_result: u64);
     status maint_segment_cx = sift_pg_f1_maint_segment_cx() -> (out_result: *mut HostMemCtx);
     status buffer_get_block_number = sift_pg_f1_buffer_get_block_number(num: i64, value: u64, value2: u64, ptr: *mut HostRel) -> (out_result: u64, out_num: i64);
     status run_in_subxact = sift_pg_f1_run_in_subxact(ptr: *mut HostRel, heap: *mut HostRel) -> (out_result: u64);
@@ -400,10 +374,8 @@ leaves! {
     status col_shape_test = sift_pg_f1_col_shape_test(def: *mut CSiftColDef, typid: u64, op: i64, value: u64, mcxt: *mut HostMemCtx, ptr: *mut SiftColWTest) -> ();
     result col_shape_apply = sift_pg_f1_col_shape_apply(unit: *mut SiftColUnit, ptr: *mut SiftColWTest, sel: *mut SiftColSel) -> (out_result: u64);
     result lappend = sift_pg_f1_lappend(list: *mut PgList, flag: bool, ptr: *mut c_char, len: u64) -> (out_result: *mut PgList);
-    status col_index_defs = sift_pg_f1_col_index_defs(ptr: *mut HostRel) -> (out_value: u64, out_num: i64, out_num2: i64, out_ptr2: *mut CSiftColDef, out_ptr3: *mut PgTupleDesc);
     status col_index_meta = sift_pg_f1_col_index_meta(ptr: *mut HostRel, memo: *mut SiftColLeafMemo, stats_out: *mut c_void) -> (out_num: i64, out_ptr2: *mut CSiftColDef);
     status get_rel_relkind = sift_pg_f1_get_rel_relkind(value: u64, is_table: bool) -> (out_result: u64);
-    result f1_rel_close = sift_pg_f1_f1_rel_close(flag: bool, ptr: *mut c_void, relid: u64, is_table: bool) -> (out_result: u64, out_ptr: *mut SiftF1Rel);
     result table_relation_size = sift_pg_f1_table_relation_size(heap: *mut HostRel) -> (out_result: u64);
     result offer = sift_pg_f1_offer(cube: *mut SiftF1UnitSink, rd: *mut SiftF1ReaderOps, src: *mut c_void, unit: *mut SiftSrcUnit) -> (out_result: u64);
     result agg_vexpr_cover = sift_pg_f1_agg_vexpr_cover(ptr: *mut SiftF1Src, ptr2: *mut SiftAggBatch) -> (out_result: u64);
@@ -429,9 +401,7 @@ leaves! {
     result key_leaf = sift_pg_f1_key_leaf(indexoid: u64, attno: i64, name: *mut c_char) -> (out_result: u64);
     result agg_star_attr_pushes = sift_pg_f1_agg_star_attr_pushes(star: *mut SiftAggStarRun, att: *mut i32, push: *mut SiftStarPush) -> (out_result: u64);
     status expr_type_info = sift_pg_f1_expr_type_info(ptr: *mut sift_abi::PgNode) -> (out_value: u64, out_num: i64);
-    result get_base_type = sift_pg_f1_get_base_type(typid: u64) -> (out_result: u64);
     result get_typtype = sift_pg_f1_get_typtype(typid: u64) -> (out_result: u64);
-    result get_attname = sift_pg_f1_get_attname(relid: u64, attno: i64) -> (out_result: *mut c_char);
     result default_btree_opclass = sift_pg_f1_default_btree_opclass(typid: u64) -> (out_result: u64);
     result delta_open = sift_pg_f1_delta_open(ptr: *mut SiftF1Src, range: *mut c_void) -> ();
     result delta_next = sift_pg_f1_delta_next(ptr: *mut SiftF1Src) -> (out_result: u64);
@@ -467,7 +437,6 @@ leaves! {
     status keymap_transient = sift_pg_f1_keymap_transient(ps: *mut HostRel, num: i64) -> (out_result: *mut SiftKeyMap);
     status reader_keymap_release = sift_pg_f1_reader_keymap_release(flag: bool, ps: *mut CSiftKeyMap) -> ();
     status scope_specs = sift_pg_f1_scope_specs(ptr: *mut HostRel) -> (out_result: *mut SiftScopeSpecs);
-    status register_snapshot = sift_pg_f1_register_snapshot(snapshot: *mut HostSnap) -> (out_result: *mut HostSnap);
     status quarantine_net = sift_pg_f1_quarantine_net(ptr: *mut HostRel, meta_flags: u64) -> ();
     result cache_create_context = sift_pg_f1_cache_create_context(name: *mut c_char) -> (out_result: *mut HostMemCtx);
     result reader_search_sys_cache_exists1 = sift_pg_f1_reader_search_sys_cache_exists1(db: u64) -> (out_result: u64);
@@ -479,7 +448,6 @@ leaves! {
     status cache_invalidate_relcache_by_relid = sift_pg_f1_cache_invalidate_relcache_by_relid(value: u64) -> ();
     status lane_update = sift_pg_f1_lane_update(ptr: *mut HostRel, ptr2: *mut c_void) -> ();
     status lane_publish = sift_pg_f1_lane_publish(ptr: *mut HostRel, ptr2: *mut c_void) -> ();
-    status lane_lock_tail = sift_pg_f1_lane_lock_tail(ptr: *mut HostRel, seg_gen: u64, tails: *mut u32) -> (out_result: u64, out_num: i64);
     result page_edit_begin = sift_pg_f1_page_edit_begin(cur_buf: i64, hs: u64, flag: bool, ptr: *mut c_void, ptr2: *mut u16, payloads: *mut c_char, ptr3: *mut u64, ptr4: *mut WbufKey, num: i64, has_keys: bool, ptr5: *mut HostRel) -> (out_value: u64);
     status lane_grow = sift_pg_f1_lane_grow(ptr: *mut HostRel, hr: u64, value: u64, lane: i64, cur_buf: i64, hs: u64, limit: u64, place: bool, pa: *mut c_void) -> (out_result: u64, out_flag: bool);
     result lane_seal = sift_pg_f1_lane_seal(ptr: *mut HostRel, force: bool, hs: u64, format: u64, limit: u64, quarter: bool) -> (out_result: u64);
@@ -515,7 +483,6 @@ leaves! {
     result wait_phase = sift_pg_f1_wait_phase(phase: i32) -> (out_flag: bool);
     result scan_begin = sift_pg_f1_scan_begin(ptr: *mut c_void, nkeys: i32, norderbys: i32) -> (out_ptr2: *mut sift_abi::HostIndexScan);
     result index_form_tuple = sift_pg_f1_index_form_tuple(desc: *mut PgTupleDesc, vals: *mut u64, nulls: *mut bool) -> (out_ptr: *mut IndexTupleData, out_value: u64, out_value2: u64);
-    result tbm_add_tuples = sift_pg_f1_tbm_add_tuples(tbm: *mut TIDBitmap, tids: *mut sift_abi::ffi::CItemPointerData, ntids: i32, recheck: bool) -> ();
     result pgstat_count_index_scan = sift_pg_f1_pgstat_count_index_scan(idx: *mut HostRel, ptr: *mut crate::abi::src::SiftColSourceC, scan: *mut HostIndexScan) -> ();
     result int_key = sift_pg_f1_int_key(ki: u32, rg: u64) -> (out_num: i64);
     result f4_datum = sift_pg_f1_f4_datum(rg: u64, flag: bool, value: f64, flag2: bool, rt: *mut c_char, slen: u32, byval: bool, attlen: i32) -> (out_rg: u64);
@@ -620,7 +587,6 @@ queries! {
     look = sift_pg_f1_look(ptr: *mut DictLook, kind: i64) -> ();
     dict_count = sift_pg_f1_dict_count(view: *mut c_void, ptr: *mut DictLook) -> (out_result: u64, out_view: *mut SiftColDict);
     pg_prng_seed = sift_pg_f1_pg_prng_seed(state: *mut c_void, seed: u64) -> ();
-    shrink_block_name = sift_pg_f1_shrink_block_name(sb_blk: i64) -> (out_result: *mut c_char);
     index_ready = sift_pg_f1_index_ready(ptr: *mut HostRel) -> (out_result: u64);
     trk_naptime_ms = sift_pg_f1_trk_naptime_ms() -> (out_result: u64);
     is_parallel_worker = sift_pg_f1_is_parallel_worker(ptr: *mut HostRel) -> (out_result: u64);

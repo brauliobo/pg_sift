@@ -667,22 +667,20 @@ pub(crate) unsafe fn serial_build(
         pg_mem_init_sub(&mut mt, c"col_build", b.cxt, pg_mem_budget(1))?;
         let env = build_env_info();
         let run_res = (|| -> Result<(f64, c_int), SiftError> {
-            {
-                colb_scan_watch(acc.cast());
-                pg_build_heap_total(heap)?;
-                pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN);
-                pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_SCAN)?;
-                let heap_tuples = if env.journal_empty {
-                    0.0
-                } else {
-                    colb_scan(&mut b, heap, info)?
-                };
-                pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_WRITE);
-                let nsegs = colb_end(&mut b)?;
-                pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_WRITE)?;
-                pg_mem_assert_within(&mut mt)?;
-                Ok((heap_tuples, nsegs))
-            }
+            colb_scan_watch(acc.cast());
+            pg_build_heap_total(heap)?;
+            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN);
+            pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_SCAN)?;
+            let heap_tuples = if env.journal_empty {
+                0.0
+            } else {
+                colb_scan(&mut b, heap, info)?
+            };
+            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_WRITE);
+            let nsegs = colb_end(&mut b)?;
+            pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_WRITE)?;
+            pg_mem_assert_within(&mut mt)?;
+            Ok((heap_tuples, nsegs))
         })();
         colb_scan_watch(ptr::null_mut());
         let (heap_tuples, nsegs) = run_res?;

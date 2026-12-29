@@ -14,7 +14,6 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_exec::sift_host_current_mcxt;
-use sift_pg_base::host_result;
 fn ref_collect(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
     unsafe {
         let mut c = PageCursorC {
@@ -101,14 +100,14 @@ fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
             let state = wbuf_arena_rebuild_enter_impl(index, r.entry.r#gen, &mut slot)?;
             let mut rebuilt: u64 = ord.len() as u64;
             let res = (|| -> Result<(), SiftError> {
-                host_result!(ref_rebuild_gate_try())?;
+                ref_rebuild_gate_try()?;
                 if state != ARENA_REBUILD_NO_SLOT {
                     wbuf_arena_read_impl(index, r.entry.r#gen, r.ref_rows, r.nref, &mut r.refpay)?;
                     ord = ref_missing(r);
                     rebuilt = ord.len() as u64;
                 }
                 if !ord.is_empty() {
-                    host_result!(ref_fetch_try(r, ord.as_ptr(), ord.len() as i32))?;
+                    ref_fetch_try(r, ord.as_ptr(), ord.len() as i32)?;
                 }
                 Ok(())
             })();

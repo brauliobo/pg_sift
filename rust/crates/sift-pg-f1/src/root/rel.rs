@@ -68,9 +68,9 @@ pub unsafe extern "C" fn sift_f1_derived_leaves(
     let mut out = 0;
     unsafe {
         pg_global::result(|| {
-            let mut req =
-                pg_leaf!(RootColumn; i32s_0: 0, p0: index, p1: r, p2: defs, i32s_3: n, i32s_4: max);
-            req.try_call()?;
+            let req =
+                pg_leaf!(RootColumn; i32s_0: 0, p0: index, p1: r, p2: defs, i32s_3: n, i32s_4: max)
+                    .try_run()?;
             out = req.i32s_2;
             Ok(())
         });
@@ -293,43 +293,43 @@ unsafe fn f1_rekey_layout_impl(
     schema: *const SiftColSchema,
     cur_mcxt: *mut HostMemCtx,
 ) -> Result<bool, SiftError> {
-    let (snap, entries_ptr, nentries, _, _, _, _, _, _) =
-        unsafe { dir_read_snap(index, 0, false, false)? };
-    let same_res: Result<bool, SiftError> = (|| {
-        let entries = unsafe { crate::guard::opt_slice(entries_ptr, nentries as usize) };
-        let mut same = true;
-        for e in entries {
-            if !same {
-                break;
-            }
-            if e.kind == SIFT_SEG_IMMUTABLE {
-                let seg = unsafe { cseg_open_impl(index, e as *const SiftSegEntry, cur_mcxt)? };
-                let sl_res = unsafe {
-                    crate::pg::pg_try_call(|| {
+    unsafe {
+        let (snap, entries_ptr, nentries, _, _, _, _, _, _) =
+            dir_read_snap(index, 0, false, false)?;
+        let same_res: Result<bool, SiftError> = (|| {
+            let entries = crate::guard::opt_slice(entries_ptr, nentries as usize);
+            let mut same = true;
+            for e in entries {
+                if !same {
+                    break;
+                }
+                if e.kind == SIFT_SEG_IMMUTABLE {
+                    let seg = cseg_open_impl(index, e as *const SiftSegEntry, cur_mcxt)?;
+                    let sl_res = crate::pg::pg_try_call(|| {
                         let desc = sift_pg_base::sys::pg_relation_desc(index.cast());
                         sift_pg_table::col_am::rel::sift_cschema_same_leaves(
                             (*seg).schema.cast(),
                             schema.cast(),
                             desc.cast(),
                         )
-                    })
-                };
-                let close_r = unsafe { cseg_close_impl(seg) };
-                same = sl_res?;
-                close_r?;
+                    });
+                    let close_r = cseg_close_impl(seg);
+                    same = sl_res?;
+                    close_r?;
+                }
             }
+            Ok(same)
+        })();
+        if !snap.is_null() {
+            crate::execution_kernels::sift_dir_free(snap.cast());
         }
-        Ok(same)
-    })();
-    if !snap.is_null() {
-        unsafe { crate::execution_kernels::sift_dir_free(snap.cast()) };
+        if !same_res? {
+            return Ok(false);
+        }
+        let hash = (*schema).hash;
+        let _r_rk = pg_leaf!(RootStats; i32s_0: 2, p0: index, u32s_0: hash).try_run()?;
+        Ok(true)
     }
-    if !same_res? {
-        return Ok(false);
-    }
-    let hash = unsafe { (*schema).hash };
-    let _r_rk = unsafe { pg_leaf!(RootStats; i32s_0: 2, p0: index, u32s_0: hash).try_run()? };
-    Ok(true)
 }
 pub unsafe extern "C" fn sift_f1_rekey_layout(
     index: *mut HostRel,

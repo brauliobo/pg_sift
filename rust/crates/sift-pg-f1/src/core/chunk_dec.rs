@@ -15,17 +15,15 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                if c.is_null() || dst.is_null() {
-                    return Ok(());
-                }
-                let cr = &*c;
-                let out = slice::from_raw_parts_mut(dst, cr.n as usize);
-                decode_chunk_i64_inner(cr, out)
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || {
+            if c.is_null() || dst.is_null() {
+                return Ok(());
+            }
+            let cr = &*c;
+            let out = slice::from_raw_parts_mut(dst, cr.n as usize);
+            decode_chunk_i64_inner(cr, out)
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_cchunk_decode_u32(
@@ -118,55 +116,53 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_sel(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                if c.is_null() || m == 0 || idx.is_null() || dst.is_null() {
-                    return Ok(());
-                }
-                let (cr, islice, out) = (
-                    &*c,
-                    slice::from_raw_parts(idx, m as usize),
-                    slice::from_raw_parts_mut(dst, m as usize),
-                );
-                match cr.enc {
-                    SIFT_COLENC_STRS | SIFT_COLENC_ISTR => {
-                        let (off, _) = decode_strs_inner(cr)?;
-                        for (k, &pos) in islice.iter().enumerate() {
-                            let p = pos as usize;
-                            out[k] = i64::from(off[p + 1] - off[p]);
-                        }
-                    }
-                    SIFT_COLENC_CC => {
-                        let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
-                        let cc = CcChunk::open_rows(pl, false, cr.n, &CAbiHost)?;
-                        cc.decode_sel(islice, out)?;
-                    }
-                    SIFT_COLENC_CONST => {
-                        out.fill(cr.base);
-                    }
-                    SIFT_COLENC_FOR => {
-                        let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
-                        decode_for_sel_i64(pl, cr.bits, cr.base, islice, out);
-                    }
-                    _ => {
-                        let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
-                        let bits = u32::from(cr.bits);
-                        for (k, &pos) in islice.iter().enumerate() {
-                            let u = unpack_lsb_at(pl, bits, pos as usize);
-                            out[k] = cr.base.wrapping_add(i64::from(u));
-                        }
-                    }
-                }
-                if !cr.nulls.is_null() {
+        let _f = || {
+            if c.is_null() || m == 0 || idx.is_null() || dst.is_null() {
+                return Ok(());
+            }
+            let (cr, islice, out) = (
+                &*c,
+                slice::from_raw_parts(idx, m as usize),
+                slice::from_raw_parts_mut(dst, m as usize),
+            );
+            match cr.enc {
+                SIFT_COLENC_STRS | SIFT_COLENC_ISTR => {
+                    let (off, _) = decode_strs_inner(cr)?;
                     for (k, &pos) in islice.iter().enumerate() {
-                        if bit_test(cr.nulls, pos) {
-                            out[k] = 0;
-                        }
+                        let p = pos as usize;
+                        out[k] = i64::from(off[p + 1] - off[p]);
                     }
                 }
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+                SIFT_COLENC_CC => {
+                    let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+                    let cc = CcChunk::open_rows(pl, false, cr.n, &CAbiHost)?;
+                    cc.decode_sel(islice, out)?;
+                }
+                SIFT_COLENC_CONST => {
+                    out.fill(cr.base);
+                }
+                SIFT_COLENC_FOR => {
+                    let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+                    decode_for_sel_i64(pl, cr.bits, cr.base, islice, out);
+                }
+                _ => {
+                    let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+                    let bits = u32::from(cr.bits);
+                    for (k, &pos) in islice.iter().enumerate() {
+                        let u = unpack_lsb_at(pl, bits, pos as usize);
+                        out[k] = cr.base.wrapping_add(i64::from(u));
+                    }
+                }
+            }
+            if !cr.nulls.is_null() {
+                for (k, &pos) in islice.iter().enumerate() {
+                    if bit_test(cr.nulls, pos) {
+                        out[k] = 0;
+                    }
+                }
+            }
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }

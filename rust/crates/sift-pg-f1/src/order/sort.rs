@@ -2,7 +2,7 @@ use crate::abi::bm::{
     SIFT_COL_CUT_MAX, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
     sift_r3_mcxt_switch, sift_r3_si_init,
 };
-use crate::common::{check_host_st, host_out, zero_si};
+use crate::common::{host_out, zero_si};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::core::batch_copy::{sift_cbatch_row, sift_cbatch_row_free};
@@ -12,7 +12,7 @@ use crate::table::col::api::{SIFT_COLK_GROUP, SIFT_COLS_VAR, SiftColSchema};
 use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
@@ -172,9 +172,8 @@ pub(crate) unsafe fn colsort_begin_impl(
             pg_ts = sift_r3_sort_pg_begin(cx, nleaf, work_kb)?;
             let mut buf = zero_si();
             sift_r3_si_init(cx, &mut buf)?;
-            let in_row: SiftColRowC = host_out(FromZeros::new_zeroed(), |output, eb| {
-                sift_r3_sort_row_init(cx, (*schema).ncols, output, eb)
-            })?;
+            let mut in_row: SiftColRowC = FromZeros::new_zeroed();
+            sift_r3_sort_row_init(cx, (*schema).ncols, &mut in_row)?;
             let mut leaves = [0; SIFT_COL_CUT_MAX];
             for (i, slot) in leaves.iter_mut().enumerate().take(nleaf as usize) {
                 *slot = *leaf.add(i);
@@ -221,9 +220,7 @@ unsafe fn put_row(
             rg.rows[i] += 1;
             result
         } else {
-            sift_pg_base::host_result!(sift_r3_sort_pg_put_tuple(
-                s.pg_ts, s.schema, &s.row, &k, &mut s.buf
-            ))
+            sift_r3_sort_pg_put_tuple(s.pg_ts, s.schema, &s.row, &k, &mut s.buf)
         };
         sift_cbatch_row_free(&mut s.row);
         res?;
@@ -289,9 +286,7 @@ fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
                 ));
             }
             sift_r3_sort_read_keys(s.schema, s.leaf.as_ptr(), s.nleaf as i32, &s.in_row, &mut k);
-            sift_pg_base::host_result!(sift_r3_sort_pg_put_tuple(
-                s.pg_ts, s.schema, &s.in_row, &k, &mut s.buf
-            ))?;
+            sift_r3_sort_pg_put_tuple(s.pg_ts, s.schema, &s.in_row, &k, &mut s.buf)?;
             host_mcxt_reset(s.rcx)?;
         }
         sift_r3_rowfile_close(rf.cast())?;
@@ -312,17 +307,14 @@ pub(crate) unsafe fn colsort_next_impl(
     unsafe {
         let s = &mut *ptr.cast::<SiftColSorterRust>();
         loop {
-            let got = host_out(false, |output, err| {
-                sift_r3_sort_pg_next(s.pg_ts, s.schema, s.rcx, &mut s.in_row, b, output, err)
-            })?;
-            if got {
+            if sift_r3_sort_pg_next(s.pg_ts, s.schema, s.rcx, &mut s.in_row, b)? {
                 return Ok(true);
             }
             let has_next = s.ranges.as_ref().is_some_and(|rg| rg.next < rg.files.len());
             if !has_next {
                 return Ok(false);
             }
-            host_result!(sift_r3_sort_pg_ts_end(s.pg_ts, true))?;
+            sift_r3_sort_pg_ts_end(s.pg_ts, true)?;
             load_range(s)?;
         }
     }
@@ -333,8 +325,7 @@ pub unsafe fn colsort_end_impl(ptr: *mut SiftColSorterRust) -> Result<(), SiftEr
             return Ok(());
         }
         let mut s = Box::from_raw(ptr.cast::<SiftColSorterRust>());
-        let mut eb = SiftErrBuf::default();
-        let _ = sift_r3_sort_pg_ts_end(s.pg_ts, false, &mut eb);
+        let _ = sift_r3_sort_pg_ts_end(s.pg_ts, false);
         if let Some(ref mut rg) = s.ranges {
             for rf in &mut rg.files {
                 if !rf.is_null() {
@@ -343,7 +334,7 @@ pub unsafe fn colsort_end_impl(ptr: *mut SiftColSorterRust) -> Result<(), SiftEr
                 }
             }
         }
-        let _ = sift_r3_sort_pg_drop(s.pg_ts, &mut eb);
+        let _ = sift_r3_sort_pg_drop(s.pg_ts);
         host_mcxt_delete(s.cx)
     }
 }
@@ -393,11 +384,8 @@ pub unsafe fn sift_rs_colsort_sample_put_scoped(
     unsafe {
         let s = &mut *ptr.cast::<SiftColSorterRust>();
         let k = build_row(s, b, r, scope_leaf, key, kept);
-        let mut blen = 0u32;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_sort_pg_pack_len(s.schema, &s.row, &k, &mut s.buf, &mut blen, &mut eb);
+        let blen = sift_r3_sort_pg_pack_len(s.schema, &s.row, &k, &mut s.buf);
         sift_cbatch_row_free(&mut s.row);
-        check_host_st(st, &eb)?;
         s.sample_bytes += next_pow2_u64(u64::from(blen) + TUPLE_OVERHEAD) + SORT_ENTRY;
         if s.sample.len() < RANGE_SAMPLE_KEYS && !k.isnull[0] {
             s.sample.push(k.key[0]);
@@ -449,7 +437,7 @@ pub unsafe fn sift_rs_colsort_sample_end(
                         })();
                         sift_r3_mcxt_switch(old);
                         mk_res?;
-                        host_result!(sift_r3_sort_pg_ts_end(s.pg_ts, false))?;
+                        sift_r3_sort_pg_ts_end(s.pg_ts, false)?;
                         s.ranges = Some(SortRanges {
                             bounds,
                             files,

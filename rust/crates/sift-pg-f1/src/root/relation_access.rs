@@ -744,8 +744,7 @@ pub(crate) unsafe fn aminsert_exec_rs(
     unsafe {
         let imeta = rel_meta_info(index)?;
         if imeta.known_out {
-            let mut r_st = pg_leaf!(RootWriteBuffer; i32s_0: 2, p0: index, b0: true);
-            r_st.try_call()?;
+            pg_leaf!(RootWriteBuffer; i32s_0: 2, p0: index, b0: true).try_run()?;
             return Ok(false);
         }
         let r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: index).try_run()?;

@@ -263,11 +263,8 @@ unsafe fn rs_ob_set_xstamp(e: *mut SiftSegEntry, xw: *const c_void) {
 unsafe fn colb_old_close(o: *mut ColOld) {
     if !o.is_null() {
         let b = unsafe { Box::from_raw(o) };
-        {
-            {
-                let _ = unsafe { pg::col_rel_file_view_close(b.view.cast()) };
-            }
-        };
+
+        let _ = unsafe { pg::col_rel_file_view_close(b.view.cast()) };
     }
 }
 unsafe fn colb_old_build(

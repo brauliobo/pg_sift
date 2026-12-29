@@ -332,61 +332,59 @@ pub(crate) unsafe fn sift_rs_f1_store_check_page(
     generation: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        {
-            let mut blkno = 0u32;
-            let mut page = [0u8; SIFT_BLCKSZ];
-            let mut layout_ok = false;
-            sift_f1c_buf_page_info(buf, &mut blkno, page.as_mut_ptr(), &mut layout_ok);
-            let (f_type, f_flags, f_part, f_gen) = if layout_ok {
-                let sp = &page[SIFT_BLCKSZ - SIFT_PAGE_SPECIAL_SIZE..];
-                (u16_at(sp, 0), u16_at(sp, 2), u32_at(sp, 4), u64_at(sp, 8))
-            } else {
-                (0, 0, 0, 0)
-            };
-            if layout_ok && f_type == ptype && f_gen == generation {
-                if f_flags == 0 && f_part == 0 {
-                    return Ok(());
-                }
-                return Err(page_corrupt(
-                    index,
-                    ptype,
-                    format!(
-                        "Block {blkno}: the page flags ({f_flags}) or partition word ({f_part}) of the special space are not zero."
-                    ),
-                ));
+        let mut blkno = 0u32;
+        let mut page = [0u8; SIFT_BLCKSZ];
+        let mut layout_ok = false;
+        sift_f1c_buf_page_info(buf, &mut blkno, page.as_mut_ptr(), &mut layout_ok);
+        let (f_type, f_flags, f_part, f_gen) = if layout_ok {
+            let sp = &page[SIFT_BLCKSZ - SIFT_PAGE_SPECIAL_SIZE..];
+            (u16_at(sp, 0), u16_at(sp, 2), u32_at(sp, 4), u64_at(sp, 8))
+        } else {
+            (0, 0, 0, 0)
+        };
+        if layout_ok && f_type == ptype && f_gen == generation {
+            if f_flags == 0 && f_part == 0 {
+                return Ok(());
             }
-            if sift_f1c_recovery_in_progress() && generation != 0 {
-                let found = with_buffer_unlocked(buf, || {
-                    host_out(false, |output, err| {
-                        sift_f1c_dir_has_page_try(index, generation, ptype, blkno, output, err)
-                    })
-                })?;
-                if !found {
-                    return Err(SiftError::new(sift_host::SiftErrorKind::Serialization {
-                        msg: "sift segment recycled during scan, retry".to_owned(),
-                    }));
-                }
-            }
-            if !layout_ok {
-                let pd_lower = u16_at(&page, 12);
-                let pd_upper = u16_at(&page, 14);
-                let pd_special = u16_at(&page, 16);
-                return Err(page_corrupt(
-                    index,
-                    ptype,
-                    format!(
-                        "Block {blkno} has an invalid page layout (lower {pd_lower}, upper {pd_upper}, special {pd_special})."
-                    ),
-                ));
-            }
-            Err(page_corrupt(
+            return Err(page_corrupt(
                 index,
                 ptype,
                 format!(
-                    "Block {blkno}: expected page type {ptype} generation {generation}, found type {f_type} generation {f_gen}."
+                    "Block {blkno}: the page flags ({f_flags}) or partition word ({f_part}) of the special space are not zero."
                 ),
-            ))
+            ));
         }
+        if sift_f1c_recovery_in_progress() && generation != 0 {
+            let found = with_buffer_unlocked(buf, || {
+                host_out(false, |output, err| {
+                    sift_f1c_dir_has_page_try(index, generation, ptype, blkno, output, err)
+                })
+            })?;
+            if !found {
+                return Err(SiftError::new(sift_host::SiftErrorKind::Serialization {
+                    msg: "sift segment recycled during scan, retry".to_owned(),
+                }));
+            }
+        }
+        if !layout_ok {
+            let pd_lower = u16_at(&page, 12);
+            let pd_upper = u16_at(&page, 14);
+            let pd_special = u16_at(&page, 16);
+            return Err(page_corrupt(
+                index,
+                ptype,
+                format!(
+                    "Block {blkno} has an invalid page layout (lower {pd_lower}, upper {pd_upper}, special {pd_special})."
+                ),
+            ));
+        }
+        Err(page_corrupt(
+            index,
+            ptype,
+            format!(
+                "Block {blkno}: expected page type {ptype} generation {generation}, found type {f_type} generation {f_gen}."
+            ),
+        ))
     }
 }
 pub unsafe fn sift_rs_f1_check_meta_payload(

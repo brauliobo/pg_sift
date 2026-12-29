@@ -77,8 +77,7 @@ fn src_fetch_row_impl(s: &mut SiftF1SrcC, tag: u64) -> Result<bool, SiftError> {
         let blk = (tag >> 16) as u32;
         let off = (tag & 0xFFFF) as u32;
         if !s.index_fetch.is_null() {
-            let mut r = pg_leaf!(RootPage; i32s_0: 9, p0: s.index_fetch, p1: s.snap, p2: s.fslot, u32s_0: blk, u32s_1: off);
-            r.try_call()?;
+            let r = pg_leaf!(RootPage; i32s_0: 9, p0: s.index_fetch, p1: s.snap, p2: s.fslot, u32s_0: blk, u32s_1: off).try_run()?;
             Ok(r.b0)
         } else {
             let r =
@@ -139,9 +138,10 @@ pub(crate) fn src_fetch_doc_impl(
     }
     let idx = (att - 1) as usize;
     if unsafe { (*s.doc_expr.add(idx)).is_null() } {
-        let mut res_es =
-            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate);
-        unsafe { res_es.try_call()? };
+        let res_es = unsafe {
+            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate)
+                .try_run()?
+        };
         let old = unsafe { mcxt_switch(res_es.p1.cast()) };
         let expr = unsafe { sift_f1_att_expr(s.lay, att) };
         let mut rpe =
@@ -155,11 +155,9 @@ pub(crate) fn src_fetch_doc_impl(
         pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate).try_run()?
     };
     let ec = res_es.p3;
-    {
-        {
-            let _ = unsafe { pg::reset_expr_context(ec.cast()) };
-        }
-    };
+
+    let _ = unsafe { pg::reset_expr_context(ec.cast()) };
+
     let rev = unsafe {
         pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 4, p0:  *s.doc_expr.add(idx) , p1: ec, p2: s.fslot).try_run()?
     };
@@ -350,8 +348,7 @@ fn exception_member(s: &mut SiftF1SrcC, i: usize, tag: u64) -> Result<*const c_v
             return Ok(ptr::null());
         }
         if list_len(l.path.cast()) == 1 {
-            let mut rm = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 2, u64s_0: doc as u64, p0: l.path);
-            rm.try_call()?;
+            let rm = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 2, u64s_0: doc as u64, p0: l.path).try_run()?;
             return Ok(rm.p1);
         }
         let rp =
@@ -424,26 +421,27 @@ pub unsafe extern "C" fn sift_f1_src_put_num_match(
     r: u32,
     n: c_int,
 ) {
-    let s = unsafe { &mut *s_p };
-    let idx = i as usize;
-    let nu = n as usize;
-    let ru = r as usize;
-    let v = &s.read_vec[s.col_read[idx] as usize];
-    let ovf = !v.ovf.is_null() && unsafe { src_bit(v.ovf, ru) };
-    if !ovf && !v.isnull.is_null() && unsafe { *v.isnull.add(ru) != 0 } {
-        return;
-    }
-    let ci = unsafe { pg::inspect_node(s.r#in.col[idx].numeric_match.cast_mut().cast()) }
-        .unwrap_or_default();
-    let wanted = ci.6 as i64;
-    let mut out_v = 0i64;
-    let f = unsafe { *v.data.cast::<f64>().add(ru) };
-    if ovf || !unsafe { sift_f1_num_match(f, wanted, &mut out_v) } {
-        unsafe { *s.unheld[idx].add(nu >> 6) |= 1u64 << (nu & 63) };
-        s.has_unheld[idx] = true;
-        return;
-    }
     unsafe {
+        let s = &mut *s_p;
+        let idx = i as usize;
+        let nu = n as usize;
+        let ru = r as usize;
+        let v = &s.read_vec[s.col_read[idx] as usize];
+        let ovf = !v.ovf.is_null() && src_bit(v.ovf, ru);
+        if !ovf && !v.isnull.is_null() && (*v.isnull.add(ru) != 0) {
+            return;
+        }
+        let ci =
+            pg::inspect_node(s.r#in.col[idx].numeric_match.cast_mut().cast()).unwrap_or_default();
+        let wanted = ci.6 as i64;
+        let mut out_v = 0i64;
+        let f = *v.data.cast::<f64>().add(ru);
+        if ovf || !sift_f1_num_match(f, wanted, &mut out_v) {
+            *s.unheld[idx].add(nu >> 6) |= 1u64 << (nu & 63);
+            s.has_unheld[idx] = true;
+            return;
+        }
+
         *s.data[idx].cast::<i64>().add(nu) = out_v;
         *s.valid[idx].add(nu >> 6) |= 1u64 << (nu & 63);
     }

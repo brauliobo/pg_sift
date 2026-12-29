@@ -289,7 +289,6 @@ SiftStatus sift_pg_f1_scan_preds(void *ptr, int32 ncols, void *ptr2, void *idx, 
 	*out_flag = scan_preds(scan, &ck, ptr3);
 	*out_flag2 = ck.recheck);
 }
-SiftStatus sift_pg_f1_tbm_add_tuples(void *tbm, void *tids, int32 ntids, bool recheck, SiftErrBuf *err) { CF_TRY(err, (tbm_add_tuples(tbm, tids, ntids, recheck))); }
 SiftStatus sift_pg_f1_pgstat_count_index_scan(void *idx, void *ptr, void *scan, SiftErrBuf *err) {
 	CF_TRY(err, pgstat_count_index_scan((Relation) idx);
 	sift_col_scan_note(idx, ptr);

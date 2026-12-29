@@ -199,26 +199,24 @@ pub unsafe fn sift_rs_ks_open_epoch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let mut rel = ptr::null_mut();
-                let view_cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
-                    sift_ks_open_rel_try(store, lock, &mut rel, output, err)
-                })?;
-                let ks = Box::into_raw(Box::new(RsKeyStore::new(rel, view_cx, epoch))).cast();
-                let mut eb2 = SiftErrBuf::default();
-                let st2 = sift_ks_own_view(view_cx, ks, sift_rs_ks_view_drop, &mut eb2);
-                if st2 != SiftStatus::Ok {
-                    sift_rs_ks_view_drop(ks);
-                    let mut eb3 = SiftErrBuf::default();
-                    let _ = sift_ks_close_rel_try(rel, view_cx, &mut eb3);
-                    return Err(err_from_buf(st2, &eb2));
-                }
-                *out = ks;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || {
+            let mut rel = ptr::null_mut();
+            let view_cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
+                sift_ks_open_rel_try(store, lock, &mut rel, output, err)
+            })?;
+            let ks = Box::into_raw(Box::new(RsKeyStore::new(rel, view_cx, epoch))).cast();
+            let mut eb2 = SiftErrBuf::default();
+            let st2 = sift_ks_own_view(view_cx, ks, sift_rs_ks_view_drop, &mut eb2);
+            if st2 != SiftStatus::Ok {
+                sift_rs_ks_view_drop(ks);
+                let mut eb3 = SiftErrBuf::default();
+                let _ = sift_ks_close_rel_try(rel, view_cx, &mut eb3);
+                return Err(err_from_buf(st2, &eb2));
+            }
+            *out = ks;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_ks_close(ks_ptr: *mut c_void) -> Result<(), sift_host::SiftError> {
@@ -310,109 +308,105 @@ pub unsafe fn sift_rs_ks_word_codes(
     }: SiftRsKsWordCodesArgs,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let ks = &mut *ks_ptr.cast::<RsKeyStore>();
-                let nw = nwords as usize;
-                let word_slice = opt_slice(words, nw);
-                let mut matched = vec![false; nw];
-                let mut hits = 0u32;
-                let bits = sift_ks_member_hash_bits();
-                let mut room = true;
-                sift_ks_visit(KS_VISIT_WORD_CODES);
-                if !ks.has_runs {
-                    let snap = refresh_view(ks)?;
-                    sift_ks_dir_free(snap.snap);
+        let _f = || {
+            let ks = &mut *ks_ptr.cast::<RsKeyStore>();
+            let nw = nwords as usize;
+            let word_slice = opt_slice(words, nw);
+            let mut matched = vec![false; nw];
+            let mut hits = 0u32;
+            let bits = sift_ks_member_hash_bits();
+            let mut room = true;
+            sift_ks_visit(KS_VISIT_WORD_CODES);
+            if !ks.has_runs {
+                let snap = refresh_view(ks)?;
+                sift_ks_dir_free(snap.snap);
+            }
+            let nruns = ks.runs.len();
+            for i in 0..nruns {
+                if !room || nw == 0 {
+                    break;
                 }
-                let nruns = ks.runs.len();
-                for i in 0..nruns {
-                    if !room || nw == 0 {
-                        break;
+                let e = ks.runs[i];
+                let d = load_run(ks, &e)?;
+                let mut info = CDictInfo {
+                    mcxt: ptr::null_mut(),
+                    n: 0,
+                    stored_order: false,
+                    nbytes: 0,
+                };
+                sift_ks_cdict_info(d.cast(), &mut info);
+                let cap_slots = word_slot_capacity(info.n);
+                let bytes = cap_slots * size_of::<u32>();
+                let pinned = ks.pinned_words();
+                let (mut slots, cached_bits) = pinned.unwrap_or((ptr::null_mut(), 0));
+                let mut kept_in_pin = pinned.is_some() && !slots.is_null() && cached_bits == bits;
+                let dict_hash = |c: u32| -> u64 {
+                    let mut slen = 0u32;
+                    let s = sift_cdict_str(d.cast(), c, &mut slen);
+                    sift_member_hash_bytes(s, slen)
+                };
+                if !kept_in_pin {
+                    let keep = pinned.is_some() && (!slots.is_null() || sift_cache_room(bytes));
+                    if !slots.is_null() {
+                        opt_slice_mut(slots, cap_slots).fill(0);
+                    } else {
+                        let target_cx = if keep { info.mcxt } else { ptr::null_mut() };
+                        slots = pg_alloc(target_cx, bytes, true)?.cast::<u32>();
                     }
-                    let e = ks.runs[i];
-                    let d = load_run(ks, &e)?;
-                    let mut info = CDictInfo {
-                        mcxt: ptr::null_mut(),
-                        n: 0,
-                        stored_order: false,
-                        nbytes: 0,
-                    };
-                    sift_ks_cdict_info(d.cast(), &mut info);
-                    let cap_slots = word_slot_capacity(info.n);
-                    let bytes = cap_slots * size_of::<u32>();
-                    let pinned = ks.pinned_words();
-                    let (mut slots, cached_bits) = pinned.unwrap_or((ptr::null_mut(), 0));
-                    let mut kept_in_pin =
-                        pinned.is_some() && !slots.is_null() && cached_bits == bits;
-                    let dict_hash = |c: u32| -> u64 {
-                        let mut slen = 0u32;
-                        let s = sift_cdict_str(d.cast(), c, &mut slen);
-                        sift_member_hash_bytes(s, slen)
-                    };
-                    if !kept_in_pin {
-                        let keep = pinned.is_some() && (!slots.is_null() || sift_cache_room(bytes));
-                        if !slots.is_null() {
-                            opt_slice_mut(slots, cap_slots).fill(0);
+                    build_word_slots(opt_slice_mut(slots, cap_slots), info.n, dict_hash);
+                    if keep {
+                        if sift_ks_cache_resync_commit(info.mcxt) {
+                            ks.set_pinned_words(slots, bits);
+                            kept_in_pin = true;
                         } else {
-                            let target_cx = if keep { info.mcxt } else { ptr::null_mut() };
-                            slots = pg_alloc(target_cx, bytes, true)?.cast::<u32>();
+                            ks.set_pinned_words(ptr::null_mut(), 0);
                         }
-                        build_word_slots(opt_slice_mut(slots, cap_slots), info.n, dict_hash);
-                        if keep {
-                            if sift_ks_cache_resync_commit(info.mcxt) {
-                                ks.set_pinned_words(slots, bits);
-                                kept_in_pin = true;
-                            } else {
-                                ks.set_pinned_words(ptr::null_mut(), 0);
-                            }
-                        }
-                    }
-                    let slots_sl = opt_slice(slots, cap_slots);
-                    let probe_res = probe_word_slots(
-                        slots_sl,
-                        e.sum_dl,
-                        word_slice,
-                        &mut matched,
-                        &mut hits,
-                        dict_hash,
-                        |global_code| -> Result<bool, sift_host::SiftError> {
-                            let nout = *nout_ptr;
-                            if nout >= limit {
-                                return Ok(false);
-                            }
-                            let cap = *cap_ptr;
-                            if nout == cap {
-                                let new_cap = cap * 2;
-                                let new_buf: *mut c_void =
-                                    host_out(ptr::null_mut(), |output, err| {
-                                        sift_ks_repalloc_try(
-                                            (*out_ptr).cast(),
-                                            (new_cap as usize) * size_of::<i64>(),
-                                            output,
-                                            err,
-                                        )
-                                    })?;
-                                *out_ptr = new_buf.cast::<i64>();
-                                *cap_ptr = new_cap;
-                            }
-                            *(*out_ptr).add(nout as usize) = global_code;
-                            *nout_ptr = nout + 1;
-                            Ok(true)
-                        },
-                    );
-                    if !kept_in_pin {
-                        pg_free(slots);
-                    }
-                    if !probe_res? {
-                        room = false;
                     }
                 }
-                *all_matched_out = hits == nwords;
-                *room_out = room;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+                let slots_sl = opt_slice(slots, cap_slots);
+                let probe_res = probe_word_slots(
+                    slots_sl,
+                    e.sum_dl,
+                    word_slice,
+                    &mut matched,
+                    &mut hits,
+                    dict_hash,
+                    |global_code| -> Result<bool, sift_host::SiftError> {
+                        let nout = *nout_ptr;
+                        if nout >= limit {
+                            return Ok(false);
+                        }
+                        let cap = *cap_ptr;
+                        if nout == cap {
+                            let new_cap = cap * 2;
+                            let new_buf: *mut c_void = host_out(ptr::null_mut(), |output, err| {
+                                sift_ks_repalloc_try(
+                                    (*out_ptr).cast(),
+                                    (new_cap as usize) * size_of::<i64>(),
+                                    output,
+                                    err,
+                                )
+                            })?;
+                            *out_ptr = new_buf.cast::<i64>();
+                            *cap_ptr = new_cap;
+                        }
+                        *(*out_ptr).add(nout as usize) = global_code;
+                        *nout_ptr = nout + 1;
+                        Ok(true)
+                    },
+                );
+                if !kept_in_pin {
+                    pg_free(slots);
+                }
+                if !probe_res? {
+                    room = false;
+                }
+            }
+            *all_matched_out = hits == nwords;
+            *room_out = room;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub extern "C" fn sift_rs_ks_run_cache_bytes(

@@ -1,5 +1,5 @@
 use crate::c::sift_host_limit_get;
-use crate::common::{check_host_st, regrow_huge_in};
+use crate::common::regrow_huge_in;
 use crate::scope::SiftScopePairC;
 use crate::scope::fill::{
     ScopeFillState, SiftScopeFillHeadC, pairs_distinct, run_answer, run_trim,
@@ -7,9 +7,7 @@ use crate::scope::fill::{
 };
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 #[derive(Debug)]
 pub struct SiftRsScopeFillExpandArgs {
     pub f: *mut SiftScopeFillHeadC,
@@ -40,7 +38,6 @@ pub unsafe fn sift_rs_scope_fill_expand(
         let m = &mut st.maps[scope as usize];
         let max_entries = sift_host_limit_get(c"scope_batch_entries".as_ptr(), 1i64 << 31) as u32;
         let mut n = 0u32;
-        let mut eb = SiftErrBuf::default();
         let mut push_pair = |r: u32, k: i64| -> Result<(), SiftError> {
             let mut cap = *cap_io;
             if n == cap {
@@ -81,15 +78,13 @@ pub unsafe fn sift_rs_scope_fill_expand(
         let Some(pd) = m.d.as_mut() else {
             return Err(SiftError::invalid("scope direct probe missing"));
         };
-        let run_d = sift_pg_base::guard::host_out(ptr::null_mut(), |run_d, eb| {
-            sift_r3_scope_probe_open_run(pd.probe, pd.km, run_d, eb)
-        })?;
+        let run_d = sift_r3_scope_probe_open_run(pd.probe, pd.km)?;
         let (mut pv_opt, mut pg_opt) = if hops {
             let (Some(pv), Some(pg)) = (m.v.as_mut(), m.g.as_mut()) else {
                 return Err(SiftError::invalid("scope hop probes missing"));
             };
-            host_result!(sift_r3_scope_probe_open_run(pv.probe, pv.km, &mut run_v))?;
-            host_result!(sift_r3_scope_probe_open_run(pg.probe, pg.km, &mut run_g))?;
+            run_v = sift_r3_scope_probe_open_run(pv.probe, pv.km)?;
+            run_g = sift_r3_scope_probe_open_run(pg.probe, pg.km)?;
             (Some(pv), Some(pg))
         } else {
             (None, None)
@@ -135,12 +130,12 @@ pub unsafe fn sift_rs_scope_fill_expand(
             Ok(())
         })();
         if let (Some(pv), Some(pg)) = (pv_opt, pg_opt) {
-            let _ = sift_r3_scope_probe_close_run(run_g, pg.km, &mut eb);
-            let _ = sift_r3_scope_probe_close_run(run_v, pv.km, &mut eb);
+            let _ = sift_r3_scope_probe_close_run(run_g, pg.km);
+            let _ = sift_r3_scope_probe_close_run(run_v, pv.km);
         }
-        let close_st = sift_r3_scope_probe_close_run(run_d, pd.km, &mut eb);
+        let close_res = sift_r3_scope_probe_close_run(run_d, pd.km);
         res?;
-        check_host_st(close_st, &eb)?;
+        close_res?;
         *out_n = n;
         Ok(())
     }

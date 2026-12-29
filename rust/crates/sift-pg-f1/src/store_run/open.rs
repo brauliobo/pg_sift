@@ -1,7 +1,6 @@
 use crate::common::host_out;
 use crate::store_run::*;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 pub(crate) unsafe fn sift_rs_f1_close(base: *mut u8) -> Result<(), SiftError> {
     unsafe { delta_close_try(base.cast()) }?;
     unsafe { f1_close_pg_try(base.cast()) }
@@ -27,9 +26,7 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
             (*range).view
         };
         if is_table {
-            sift_pg_base::guard::call_host(|__err| {
-                rd_open_try(rd, rels.heap, ptr::null_mut(), snap, cx, view, out, __err)
-            })?;
+            *out = rd_open_try(rd, rels.heap, ptr::null_mut(), snap, cx, view)?;
             return Ok(());
         }
         let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = core::mem::zeroed();
@@ -38,17 +35,8 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
             nbound = srcfold_bounds_try(quals.cast(), bounds.as_mut_ptr())?;
         }
         let mut keys: SiftKeyRangeC = core::mem::zeroed();
-        let mut has_keys = false;
-        if nbound > 0 {
-            host_result!(open_reader_key_range_try(
-                rels.rel,
-                bounds.as_ptr(),
-                nbound,
-                s.cast(),
-                &mut keys,
-                &mut has_keys
-            ))?;
-        }
+        let has_keys = nbound > 0
+            && open_reader_key_range_try(rels.rel, bounds.as_ptr(), nbound, s.cast(), &mut keys)?;
         let keys_ptr = if has_keys {
             &keys as *const SiftKeyRangeC
         } else {
@@ -60,17 +48,15 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
     }
 }
 fn read_slot(sp: &mut SiftF1SrcC, l: &SiftSrcLeafC) -> c_int {
-    {
-        let nread = sp.nread;
-        for k in 0..nread {
-            if sp.read_leaf[k as usize] == l.id {
-                return k;
-            }
+    let nread = sp.nread;
+    for k in 0..nread {
+        if sp.read_leaf[k as usize] == l.id {
+            return k;
         }
-        sp.read_leaf[nread as usize] = l.id;
-        sp.nread = nread + 1;
-        nread
     }
+    sp.read_leaf[nread as usize] = l.id;
+    sp.nread = nread + 1;
+    nread
 }
 fn alloc_column(sp: &mut SiftF1SrcC, i: usize, width: usize) -> Result<(), SiftError> {
     unsafe {

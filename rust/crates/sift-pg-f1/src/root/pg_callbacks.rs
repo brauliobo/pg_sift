@@ -4,9 +4,7 @@ pub use crate::abi::pg_req::{
     ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, ERRCODE_WRONG_OBJECT_TYPE,
 };
 pub(crate) use crate::abi::pg_req::{ERRCODE_OBJ_NOT_IN_PREREQ, ERRCODE_UNDEFINED_COLUMN};
-use crate::abi::pg_req::{
-    RootCommand, RootDirectory, RootFormat, RootLimit, RootOptions, RootPage, RootRelation,
-};
+use crate::abi::pg_req::{RootCommand, RootFormat, RootLimit, RootOptions, RootPage, RootRelation};
 use crate::bm25::SiftSegEntry;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -135,31 +133,46 @@ pub(crate) unsafe fn dir_read_snap(
     ),
     SiftError,
 > {
-    let mut r = pg_leaf!(RootDirectory; i32s_0: kind, p0: rel, b0: scope, b1: plain_segs);
-    unsafe { r.try_call()? };
+    let snap = unsafe {
+        sift_pg_base::pg::pg_try_call(|| match kind {
+            0 => crate::store::abi::sift_dir_read(rel),
+            1 => crate::leaf::segment_exports::sift_col_dir_read(rel, scope).cast(),
+            3 => {
+                if plain_segs {
+                    crate::store::abi::sift_dir_read_segs(rel)
+                } else {
+                    crate::leaf::segment_exports::sift_col_dir_read_segs(rel, scope).cast()
+                }
+            }
+            _ => ptr::null_mut(),
+        })?
+    };
+    if snap.is_null() {
+        return Ok((ptr::null_mut(), ptr::null(), 0, 0, 0, 0, 0, 0, ptr::null()));
+    }
+    let s = unsafe { &*snap };
+    let chain0 = if s.nchain > 0 {
+        unsafe { *s.chain }
+    } else {
+        sift_abi::pg::INVALID_BLOCK_NUMBER
+    };
     Ok((
-        r.p1.cast(),
-        r.p2.cast(),
-        r.i32s_2,
-        r.u32s_0,
-        r.u32s_1,
-        r.u64s_0,
-        r.i32s_3,
-        r.u32s_2,
-        r.p5.cast(),
+        snap.cast(),
+        unsafe { s.segs_ptr().cast() },
+        s.nsegs,
+        s.version,
+        s.meta_u32(crate::consts::SIFT_META_OFF_FLAGS),
+        s.meta_u64(32),
+        s.nchain,
+        chain0,
+        s.meta.as_ptr().cast(),
     ))
 }
 pub(crate) unsafe fn dir_version(index: *mut HostRel) -> Result<u32, SiftError> {
-    let mut r = pg_leaf!(RootDirectory; i32s_0: 4, p0: index, b0: false);
-    unsafe { r.try_call()? };
-    Ok(r.u32s_0)
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::abi::sift_dir_version(index)) }
 }
 pub(crate) unsafe fn snap_version(snap: *const sift_abi::HostSnap) -> u32 {
-    let mut r = pg_leaf!(RootDirectory; i32s_0: 4, p0: snap.cast_mut(), b0: true);
-    unsafe {
-        let _ = r.try_call();
-    };
-    r.u32s_0
+    unsafe { (*snap.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).version }
 }
 pub(crate) unsafe fn f1_limit_get(name: *const c_char, def: i64) -> i64 {
     let mut r = pg_leaf!(RootLimit; i32s_0: 0, p0: name.cast_mut(), i64s_0: def);
@@ -249,8 +262,7 @@ pub(crate) unsafe fn mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> i64 {
     unsafe { crate::pg::externs::MemoryContextMemAllocated(cx, recurse) as i64 }
 }
 pub(crate) fn xid_op(which: i32) -> Result<u32, SiftError> {
-    let mut r = pg_leaf!(RootCommand; i32s_0: which);
-    unsafe { r.try_call()? };
+    let r = unsafe { pg_leaf!(RootCommand; i32s_0: which).try_run()? };
     Ok(r.u32s_0)
 }
 pub(crate) fn xid_is_current(xid: u32) -> bool {

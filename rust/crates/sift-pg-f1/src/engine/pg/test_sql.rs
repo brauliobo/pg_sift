@@ -50,9 +50,9 @@ fn active_snap() -> Result<*mut c_void, SiftError> {
 }
 fn test_ops_of(relid: u32, is_table: bool) -> Result<*const c_void, SiftError> {
     unsafe {
-        let mut r =
-            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 8, u32s_0: relid, b0: is_table);
-        r.try_call()?;
+        let r =
+            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 8, u32s_0: relid, b0: is_table)
+                .try_run()?;
         let ops = r.p1;
         let ok = !ops.is_null() && {
             let nm = *ops.cast::<*const core::ffi::c_char>();
@@ -238,9 +238,9 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
             let mut rank = 0i32;
             let loop_res = (|| -> Result<(), SiftError> {
                 loop {
-                    let mut rnx =
-                        pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 2, p0: rows, b3: true);
-                    rnx.try_call()?;
+                    let rnx =
+                        pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 2, p0: rows, b3: true)
+                            .try_run()?;
                     if !rnx.b2 {
                         break;
                     }
@@ -306,8 +306,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
             } else {
                 let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(heap_att), p0: heap);
                 rtd.try_call()?;
-                let ret = pg::get_element_type(rtd.u32s_0)?;
-                ret
+                pg::get_element_type(rtd.u32s_0)?
             };
             let gtype = if group_att > 0 {
                 let gha = heap_attribute(rel.cast(), is_table, group_att)?;
@@ -398,9 +397,9 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                 ptr::null_mut(),
             );
             let mut rgf = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 2, p0: g, b1: true);
-            {
-                let _ = pg::scan_free_executor_state(estate.cast());
-            };
+
+            let _ = pg::scan_free_executor_state(estate.cast());
+
             rgf.try_call()?;
             let mut vals = [0usize; 4];
             let mut nulls = [false; 4];
@@ -447,8 +446,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_extract_tids(
 ) -> Result<(), SiftError> {
     unsafe {
         let _ = test_ops_of(relid, is_table)?;
-        let mut rarg = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: fcinfo, b1: true, b2: true);
-        rarg.try_call()?;
+        let rarg = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: fcinfo, b1: true, b2: true).try_run()?;
         let ra = pg::datum_get_array_type_p(rarg.u64s_0, true)?;
         let nt = ra.6.max(0) as usize;
         let el = ra.4.cast::<usize>();

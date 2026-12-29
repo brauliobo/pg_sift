@@ -143,87 +143,85 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
     meas: c_int,
     cbs: &PaggSqlCbs,
 ) -> Result<(), SiftError> {
-    let (cb, dd) = unsafe { (cbs, &*(*sc).cols.add(dim as usize)) };
-    let md = if meas >= 0 {
-        Some(unsafe { &*(*sc).cols.add(meas as usize) })
-    } else {
-        None
-    };
-    let mut unit = SiftColUnitC::default();
-    while next_unit(src, &mut unit)? {
-        let Some((seg, u)) = unit_stored_seg(&unit) else {
-            continue;
-        };
-        let mut hd: SiftCHistDimC = unsafe { MaybeUninit::zeroed().assume_init() };
-        let mut ok = false;
-        unsafe { sift_rs_pagg_seg_hist(seg, u, dim, mcxt, &mut hd, &mut ok) }?;
-        if !ok {
-            continue;
-        }
-        let slot = if meas >= 0 {
-            sift_cpagg_meas_slot(&hd, meas)
+    unsafe {
+        let (cb, dd) = (cbs, &*(*sc).cols.add(dim as usize));
+        let md = if meas >= 0 {
+            Some(&*(*sc).cols.add(meas as usize))
         } else {
-            -1
+            None
         };
-        let mut exact = false;
-        unsafe { sift_rs_pagg_unit_preagg_ok(&unit, &mut exact) }?;
-        let seg_gen = unsafe { (*seg).entry.seg_gen } as usize;
-        let mut dict = ptr::null_mut();
-        if dd.store == SIFT_COLS_STR {
-            unsafe { host_result!(sift_rs_cseg_dict(seg, dim, &mut dict)) }?;
-        }
-        for g in 0..(hd.ngroups as usize) {
-            let mut v = [0usize; 8];
-            let mut nl = [false; 8];
-            let is_null_group = hd.has_null && g + 1 == (hd.ngroups as usize);
-            v[0] = seg_gen;
-            v[1] = unit.sb as usize;
-            v[2] = usize::from(exact);
-            nl[3] = is_null_group;
-            if !is_null_group {
-                let kg = unsafe { *hd.key.add(g) };
-                if dd.store == SIFT_COLS_STR {
-                    let dr = unsafe { &*dict };
-                    let cu = kg as u32 as usize;
-                    let (off0, off1) = unsafe { (*dr.off.add(cu), *dr.off.add(cu + 1)) };
-                    let sp = unsafe { dr.bytes.add(off0 as usize) };
-                    unsafe {
-                        host_result!(sift_cpg_cstr_to_text(
+        let mut unit = SiftColUnitC::default();
+        while next_unit(src, &mut unit)? {
+            let Some((seg, u)) = unit_stored_seg(&unit) else {
+                continue;
+            };
+            let mut hd: SiftCHistDimC = MaybeUninit::zeroed().assume_init();
+            let mut ok = false;
+            sift_rs_pagg_seg_hist(seg, u, dim, mcxt, &mut hd, &mut ok)?;
+            if !ok {
+                continue;
+            }
+            let slot = if meas >= 0 {
+                sift_cpagg_meas_slot(&hd, meas)
+            } else {
+                -1
+            };
+            let mut exact = false;
+            sift_rs_pagg_unit_preagg_ok(&unit, &mut exact)?;
+            let seg_gen = (*seg).entry.seg_gen as usize;
+            let mut dict = ptr::null_mut();
+            if dd.store == SIFT_COLS_STR {
+                (host_result!(sift_rs_cseg_dict(seg, dim, &mut dict)))?;
+            }
+            for g in 0..(hd.ngroups as usize) {
+                let mut v = [0usize; 8];
+                let mut nl = [false; 8];
+                let is_null_group = hd.has_null && g + 1 == (hd.ngroups as usize);
+                v[0] = seg_gen;
+                v[1] = unit.sb as usize;
+                v[2] = usize::from(exact);
+                nl[3] = is_null_group;
+                if !is_null_group {
+                    let kg = *hd.key.add(g);
+                    if dd.store == SIFT_COLS_STR {
+                        let dr = &*dict;
+                        let cu = kg as u32 as usize;
+                        let (off0, off1) = (*dr.off.add(cu), *dr.off.add(cu + 1));
+                        let sp = dr.bytes.add(off0 as usize);
+                        (host_result!(sift_cpg_cstr_to_text(
                             sp.cast::<c_char>(),
                             (off1 - off0) as c_int,
                             &mut v[3]
-                        ))
-                    }?;
-                } else {
-                    unsafe { sift_pg_base::host_result!((cb.key_text)(index, dd, kg, &mut v[3])) }?;
+                        )))?;
+                    } else {
+                        (sift_pg_base::host_result!((cb.key_text)(index, dd, kg, &mut v[3])))?;
+                    }
                 }
-            }
-            v[4] = unsafe { *hd.count.add(g) } as usize;
-            nl[5] = slot < 0;
-            nl[6] = slot < 0;
-            nl[7] = slot < 0;
-            if slot >= 0 {
-                let su = slot as usize;
-                v[5] = unsafe { *hd.nn[su].add(g) } as usize;
-                nl[6] = hd.sum[su].is_null();
-                nl[7] = hd.sumf[su].is_null();
-                if !hd.sum[su].is_null() {
-                    let sv = unsafe { *hd.sum[su].add(g) };
-                    let scale = md.map_or(0, |m| c_int::from(m.scale));
-                    unsafe {
-                        sift_pg_base::host_result!((cb.w128_numeric)(
+                v[4] = (*hd.count.add(g)) as usize;
+                nl[5] = slot < 0;
+                nl[6] = slot < 0;
+                nl[7] = slot < 0;
+                if slot >= 0 {
+                    let su = slot as usize;
+                    v[5] = (*hd.nn[su].add(g)) as usize;
+                    nl[6] = hd.sum[su].is_null();
+                    nl[7] = hd.sumf[su].is_null();
+                    if !hd.sum[su].is_null() {
+                        let sv = *hd.sum[su].add(g);
+                        let scale = md.map_or(0, |m| c_int::from(m.scale));
+                        (sift_pg_base::host_result!((cb.w128_numeric)(
                             sv.lo, sv.hi, scale, &mut v[6]
-                        ))
-                    }?;
+                        )))?;
+                    }
+                    if !hd.sumf[su].is_null() {
+                        v[7] = sift_cpg_f8_datum(*hd.sumf[su].add(g));
+                    }
                 }
-                if !hd.sumf[su].is_null() {
-                    v[7] = unsafe { sift_cpg_f8_datum(*hd.sumf[su].add(g)) };
-                }
+                put_row(rsi, v, nl)?;
             }
-            put_row(rsi, v, nl)?;
         }
+        Ok(())
     }
-    Ok(())
 }
 fn find_leaf_rs(
     index: *mut HostRel,

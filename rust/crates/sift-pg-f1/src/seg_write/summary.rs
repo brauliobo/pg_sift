@@ -560,48 +560,46 @@ pub(crate) fn segw_write_zones(
                 }
             }
             if !w.lst.is_null() {
-                {
-                    let lh = &*w.lst.cast::<LstHeaderC>();
-                    let rec = w.lst.add(size_of::<LstHeaderC>()).cast::<LstLeafC>().add(c);
-                    let (mut any_ovf, mut any_inl) = (false, false);
-                    for &f in opt_slice(flags, nsb) {
-                        any_ovf |= (f & SIFT_COLZ_OVERFLOW) != 0;
-                        any_inl |= (f & SIFT_COLZ_INLINE) != 0;
-                    }
-                    let za = ZoneArraysC {
-                        min: mn.cast(),
-                        max: mx.cast(),
-                        sum: sum.cast(),
-                        nnull,
-                        nvals,
-                        flags,
-                        set: ptr::null(),
-                        wmin: ptr::null(),
-                        wmax: ptr::null(),
-                        wbad: ptr::null(),
-                        any_ovf,
-                        any_inl,
-                    };
-                    let lo: *mut i64 = if sift_lst_sampled(&*def) {
-                        let mut sat = size_of::<LstHeaderC>() + ncols * size_of::<LstLeafC>();
-                        for k in 0..c {
-                            if sift_lst_sampled(&*(*w.schema).cols.add(k)) {
-                                sat += 2 * (lh.nsample as usize) * size_of::<i64>();
-                            }
+                let lh = &*w.lst.cast::<LstHeaderC>();
+                let rec = w.lst.add(size_of::<LstHeaderC>()).cast::<LstLeafC>().add(c);
+                let (mut any_ovf, mut any_inl) = (false, false);
+                for &f in opt_slice(flags, nsb) {
+                    any_ovf |= (f & SIFT_COLZ_OVERFLOW) != 0;
+                    any_inl |= (f & SIFT_COLZ_INLINE) != 0;
+                }
+                let za = ZoneArraysC {
+                    min: mn.cast(),
+                    max: mx.cast(),
+                    sum: sum.cast(),
+                    nnull,
+                    nvals,
+                    flags,
+                    set: ptr::null(),
+                    wmin: ptr::null(),
+                    wmax: ptr::null(),
+                    wbad: ptr::null(),
+                    any_ovf,
+                    any_inl,
+                };
+                let lo: *mut i64 = if sift_lst_sampled(&*def) {
+                    let mut sat = size_of::<LstHeaderC>() + ncols * size_of::<LstLeafC>();
+                    for k in 0..c {
+                        if sift_lst_sampled(&*(*w.schema).cols.add(k)) {
+                            sat += 2 * (lh.nsample as usize) * size_of::<i64>();
                         }
-                        w.lst.add(sat).cast::<i64>()
-                    } else {
-                        ptr::null_mut()
-                    };
-                    let hi = if lo.is_null() {
-                        ptr::null_mut()
-                    } else {
-                        lo.add(lh.nsample as usize)
-                    };
-                    sift_lst_leaf(&*def, c_int::from(w.format), w.nsb, &za, rec, lo, hi);
-                    if !lo.is_null() {
-                        (*rec).sample_off = (lo.cast::<u8>()).offset_from(w.lst) as u64;
                     }
+                    w.lst.add(sat).cast::<i64>()
+                } else {
+                    ptr::null_mut()
+                };
+                let hi = if lo.is_null() {
+                    ptr::null_mut()
+                } else {
+                    lo.add(lh.nsample as usize)
+                };
+                sift_lst_leaf(&*def, c_int::from(w.format), w.nsb, &za, rec, lo, hi);
+                if !lo.is_null() {
+                    (*rec).sample_off = (lo.cast::<u8>()).offset_from(w.lst) as u64;
                 }
             }
             let blk_bytes = core::slice::from_raw_parts(blk_ptr.cast::<u8>(), sz);

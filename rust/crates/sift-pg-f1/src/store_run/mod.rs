@@ -16,7 +16,6 @@ use crate::abi::ws::{
     sift_r3_mcxt_switch, src_open_mid_try, src_open_post_try, srcfold_bounds_try,
     store_ops_register, table_relation_size_try,
 };
-use crate::common::host_out;
 use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::misc_state::SiftKeyRangeC;
@@ -167,11 +166,7 @@ fn att_typid_impl(lay: &SiftSrcLayoutC, att: c_int) -> Result<u32, SiftError> {
         if e.is_null() {
             return Ok(0);
         }
-        let mut base = 0u32;
-        host_out(-1i32, |output, err| {
-            expr_type_try(e.cast(), &mut base, output, err)
-        })?;
-        Ok(base)
+        Ok(expr_type_try(e.cast())?.0)
     }
 }
 pub fn sift_rs_f1_att_typid(
@@ -261,7 +256,12 @@ pub unsafe fn sift_rs_f1_owns_rel(
     out: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_host_try(err, |eb| f1_owns_rel_try(relid, is_table, out, eb)) }
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            *out = f1_owns_rel_try(relid, is_table)?;
+            Ok(())
+        })
+    }
 }
 fn with_f1_rel<T>(
     relid: u32,
@@ -275,10 +275,9 @@ fn with_f1_rel<T>(
         };
         (f1_rel_open_try(relid, is_table, &mut r))?;
         let res = f(&r);
-        let mut eb = SiftErrBuf::default();
-        let close_st = f1_rel_close_try(&r, &mut eb);
+        let close_res = f1_rel_close_try(&r);
         let val = res?;
-        sift_pg_base::pg::error::check_status(close_st, &eb)?;
+        close_res?;
         Ok(val)
     }
 }
@@ -303,12 +302,11 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                 let l = sift_f1_att_leaf(lay, a);
                 let e = sift_f1_att_expr(lay, a);
                 let typid = att_typid_impl(lay, a)?;
-                let mut typmod = -1i32;
-                if !e.is_null() {
-                    host_out(0u32, |output, eb| {
-                        expr_type_try(e.cast(), output, &mut typmod, eb)
-                    })?;
-                }
+                let typmod = if !e.is_null() {
+                    expr_type_try(e.cast())?.1
+                } else {
+                    -1i32
+                };
                 let mut sa = SiftStoreAttC {
                     attno: a as i16,
                     typid,
@@ -465,8 +463,7 @@ pub(crate) unsafe fn sift_rs_f1_stats(
             rd_stats_try(rd, r.rel, &mut st_src)?;
             let reltuples = rel_tuples(r.heap.cast());
             let stored_bytes = if is_table {
-                let sz = table_relation_size_try(r.heap)?;
-                sz
+                table_relation_size_try(r.heap)?
             } else {
                 st_src.bytes as u64
             };

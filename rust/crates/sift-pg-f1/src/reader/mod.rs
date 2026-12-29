@@ -141,7 +141,7 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
                     err: __err,
                 })
             })?;
-            host_result!(col_scan_note_try(index, rref.cs))?;
+            col_scan_note_try(index, rref.cs)?;
             let lay = f1_idx_layout_impl(index)?;
             rref.lay = lay;
             let nleaves = ((*lay).nleaves).max(1) as usize;
@@ -185,10 +185,8 @@ pub unsafe fn sift_rs_f1_idx_view_export(
     impl_ptr: *mut SiftF1IdxC,
     buf: *mut u8,
 ) -> Result<(), SiftError> {
-    {
-        unsafe { col_view_export_try((*(impl_ptr as *mut SiftF1IdxC)).cs, buf) };
-        Ok(())
-    }
+    unsafe { col_view_export_try((*(impl_ptr as *mut SiftF1IdxC)).cs, buf) };
+    Ok(())
 }
 pub unsafe fn sift_rs_f1_idx_close(impl_ptr: *mut SiftF1IdxC) -> Result<(), SiftError> {
     unsafe {

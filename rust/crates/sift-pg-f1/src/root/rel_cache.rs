@@ -1,6 +1,6 @@
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::abi::pg_req::{RootCallbacks, RootDirectory, RootLimit, RootOptions};
+use crate::abi::pg_req::{RootCallbacks, RootLimit, RootOptions};
 use crate::bm25::SiftSegEntry;
 use crate::common::host_out;
 use crate::maint::merge::exec::SIFT_SEG_ROOTS;
@@ -384,25 +384,33 @@ pub(crate) fn leaf_cache_entry(
     }
     unsafe { crate::store::host::sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1) };
     let (own, sdir, dirver, segs0, n0, segs1, n1) = if snap.is_null() {
-        let r_f = unsafe { pg_leaf!(RootDirectory; i32s_0: 2, p0: index).try_run()? };
-        (
-            r_f.p1,
-            r_f.p3.cast(),
-            r_f.u32s_0,
-            r_f.p2.cast::<SiftSegEntry>() as *const SiftSegEntry,
-            r_f.i32s_2,
-            r_f.p4.cast::<SiftSegEntry>() as *const SiftSegEntry,
-            r_f.i32s_4,
-        )
+        let mut p1 = ptr::null_mut();
+        let mut p2 = ptr::null_mut();
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::leaf::segment_exports::sift_col_dir_read_families(index, &mut p1, &mut p2)
+            })?;
+            let s0 = &*p1.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>();
+            let s1 = &*p2.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>();
+            (
+                p1,
+                p2.cast(),
+                s0.version,
+                s0.segs_ptr().cast::<SiftSegEntry>(),
+                s0.nsegs,
+                s1.segs_ptr().cast::<SiftSegEntry>(),
+                s1.nsegs,
+            )
+        }
     } else {
-        let r_sp = unsafe { pg_leaf!(RootDirectory; i32s_0: 5, p0: snap.cast_mut()).try_run()? };
+        let sp = unsafe { &*snap.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>() };
         let (sd, s1, c1, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 3, true, false)? };
         (
             ptr::null_mut(),
             sd,
-            r_sp.u32s_0,
-            r_sp.p2.cast::<SiftSegEntry>() as *const SiftSegEntry,
-            r_sp.i32s_2,
+            sp.version,
+            unsafe { sp.segs_ptr().cast::<SiftSegEntry>() },
+            sp.nsegs,
             s1,
             c1,
         )

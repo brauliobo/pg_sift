@@ -62,9 +62,8 @@ pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC) -> *const S
             } else {
                 (1, 0)
             };
-            let mut rf =
-                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 2, p0: s.cx, u64s_0: lo, u64s_1: hi);
-            rf.try_call()?;
+            let rf = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 2, p0: s.cx, u64s_0: lo, u64s_1: hi)
+                .try_run()?;
             out = rf.p1;
             Ok(())
         });
@@ -388,42 +387,41 @@ unsafe fn jsonb_key_leaf_impl(
     att: c_int,
     path: *const sift_abi::PgList,
 ) -> Result<c_int, SiftError> {
-    if !is_table {
-        let rk = unsafe {
-            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 2, u32s_0: relid).try_run()?
-        };
-        if rk.u32s_1 != RELKIND_INDEX {
-            return Ok(-1);
-        }
-    }
-    let res = with_f1_rel(relid, is_table, |rel| -> Result<c_int, SiftError> {
-        let mut rlay =
-            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_table);
-        unsafe { rlay.try_call()? };
-        let lay = unsafe { &*rlay.p3.cast::<SiftSrcLayoutC>() };
-        if unsafe { list_len(path.cast_mut().cast()) } != 1 {
-            return Ok(-1);
-        }
-        for (i, l) in unsafe { sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) }
-            .iter()
-            .enumerate()
-        {
-            if l.attno == att
-                && l.parent < 0
-                && l.kind == SCL_SCALAR
-                && !l.lossy
-                && l.name[0] != b'#' as c_char
-                && typed_leaf(l.typid)
-            {
-                let req = unsafe { pg::scan_equal(l.path.cast(), path.cast_mut().cast()) }?;
-                if req {
-                    return Ok(i as c_int);
-                }
+    unsafe {
+        if !is_table {
+            let rk = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 2, u32s_0: relid)
+                .try_run()?;
+            if rk.u32s_1 != RELKIND_INDEX {
+                return Ok(-1);
             }
         }
-        Ok(-1)
-    });
-    res
+        let res = with_f1_rel(relid, is_table, |rel| -> Result<c_int, SiftError> {
+            let rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_table).try_run()?;
+            let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();
+            if list_len(path.cast_mut().cast()) != 1 {
+                return Ok(-1);
+            }
+            for (i, l) in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize)
+                .iter()
+                .enumerate()
+            {
+                if l.attno == att
+                    && l.parent < 0
+                    && l.kind == SCL_SCALAR
+                    && !l.lossy
+                    && l.name[0] != b'#' as c_char
+                    && typed_leaf(l.typid)
+                {
+                    let req = pg::scan_equal(l.path.cast(), path.cast_mut().cast())?;
+                    if req {
+                        return Ok(i as c_int);
+                    }
+                }
+            }
+            Ok(-1)
+        });
+        res
+    }
 }
 pub unsafe extern "C" fn sift_rs_f1_jb_key_leaf(
     relid: u32,

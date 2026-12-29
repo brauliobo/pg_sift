@@ -219,14 +219,12 @@ pub unsafe extern "C" fn sift_rs_maint_worker_step(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let r = worker_step_impl(indexoid, last)?;
-                *out_res = r;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(eb, _f)
-        }
+        let _f = || {
+            let r = worker_step_impl(indexoid, last)?;
+            *out_res = r;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(eb, _f)
     }
 }
 pub unsafe extern "C" fn sift_rs_col_maint_sql(
@@ -236,14 +234,12 @@ pub unsafe extern "C" fn sift_rs_col_maint_sql(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let d = maint_sql_impl(which, fcinfo)?;
-                *out_d = d;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(eb, _f)
-        }
+        let _f = || {
+            let d = maint_sql_impl(which, fcinfo)?;
+            *out_d = d;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(eb, _f)
     }
 }
 pub unsafe fn sift_rs_col_dv_rekey(

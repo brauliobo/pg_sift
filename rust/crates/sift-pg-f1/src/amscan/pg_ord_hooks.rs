@@ -35,8 +35,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 fn column_not_null(relid: u32, attno: i32) -> Result<bool, SiftError> {
-    let mut r = pg_leaf!(RootCatalog; i32s_0: attno, u32s_0: relid, b3: true);
-    unsafe { r.try_call()? };
+    let r = unsafe { pg_leaf!(RootCatalog; i32s_0: attno, u32s_0: relid, b3: true).try_run()? };
     Ok(r.b1 && r.b2)
 }
 fn ordered_pair_mode(indexoid: u32, tuples: f64) -> Result<bool, SiftError> {
@@ -137,8 +136,7 @@ unsafe fn add_pair_paths(
         let kfam = pg::get_opclass_family(kcls)?;
         let eq = group_equality(rel_r, gvar, gvtype, gfam)?;
         let clauses = if !eq.is_null() {
-            let ric = pg::create_path(eq.cast())?;
-            ric
+            pg::create_path(eq.cast())?
         } else {
             ptr::null_mut()
         };
@@ -152,8 +150,7 @@ unsafe fn add_pair_paths(
                 continue;
             }
             let mut pk = if !eq.is_null() {
-                let rpk = pg::build_expression_pathkey(root, kvar, kop, rel_r.4.cast())?;
-                rpk
+                pg::build_expression_pathkey(root, kvar, kop, rel_r.4.cast())?
             } else {
                 let rpk = pg::build_expression_pathkey(root, gvar.cast(), gop, rel_r.4.cast())?;
                 let mut p1 = rpk;
@@ -630,9 +627,7 @@ pub(crate) unsafe fn set_rel_pathlist_impl(
 }
 pub(crate) fn scan_init_pg() {
     unsafe {
-        {
-            let _ = pg::col_scan_install();
-        }
+        let _ = pg::col_scan_install();
     };
 }
 pub unsafe extern "C" fn sift_col_amcostestimate(

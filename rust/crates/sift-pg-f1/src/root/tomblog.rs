@@ -388,8 +388,8 @@ pub(crate) fn col_log_impl(index: *mut HostRel, entries: bool) -> Result<*mut c_
         let Some(seg_gen) = check_seg_fmt(index, dir_slot, log_max_read())? else {
             return Ok(ptr::null_mut());
         };
-        let mut r_sy = pg_leaf!(RootCache; i32s_0: 1, p0: index, p1: cxt, p2: log, u64s_0: seg_gen, b0: entries);
-        r_sy.try_call()?;
+        pg_leaf!(RootCache; i32s_0: 1, p0: index, p1: cxt, p2: log, u64s_0: seg_gen, b0: entries)
+            .try_run()?;
         Ok(log)
     }
 }

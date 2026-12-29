@@ -6,7 +6,7 @@ pub(crate) use crate::abi::consts_shared::ERRCODE_UNDEFINED_COLUMN;
 use core::ffi::c_void;
 use sift_abi::handles::{
     IndexFetchTableData, Plan, PlannedStmt, ResourceOwnerData, SiftCcPolicy, SiftColParGate,
-    SiftDirSnapshot, SiftLeafClust, SiftMetaPageData, SiftSegEntry, Tuplesortstate,
+    SiftLeafClust, Tuplesortstate,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_pg_base::pg::frame::pg_rs_call;
@@ -33,7 +33,6 @@ sift_pg_base::pg_leaf!(RootFormat, sift_root_pg_format, call(err: *mut SiftErrBu
 sift_pg_base::pg_leaf!(RootCatalog, sift_root_pg_catalog, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in b0: bool, in u32s_0: u32, in b3: bool, out b1: bool, out i32s_2: i32, out b2: bool, out f64s_0: f64);
 sift_pg_base::pg_leaf!(RootDescriptor, sift_root_pg_descriptor, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in p0: *mut sift_abi::HostRel, out b0: bool, out b1: bool, out i32s_2: i32, out u32s_0: u32, out u32s_1: u32, out i32s_3: i32, out b3: bool, out p1: *mut core::ffi::c_char, in b2: bool);
 sift_pg_base::pg_leaf!(RootOptions, sift_root_pg_options, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in p0: *mut sift_abi::HostRel, out p1: *mut c_void, out p2: *mut c_void, out i32s_2: i32, out i32s_3: i32, out u32s_0: u32, out u32s_1: u32, out u32s_2: u32, out u32s_3: u32, out b0: bool, out b1: bool, out b2: bool, out b3: bool, out p3: *mut c_void, out p4: *mut c_void, out p5: *mut c_void, out p6: *mut i32, out p7: *mut i32, out p8: *mut bool, out p9: *mut i32, out p10: *mut c_void, out p11: *mut SiftCcPolicy, out i32s_4: i32, out i32s_5: i32, out b4: bool, out b5: bool);
-sift_pg_base::pg_leaf!(RootDirectory, sift_root_pg_directory, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in p0: *mut c_void, in b0: bool, in b1: bool, out u32s_0: u32, out p1: *mut SiftDirSnapshot, out p2: *mut SiftSegEntry, out p5: *mut SiftMetaPageData, out i32s_2: i32, out i32s_3: i32, out u32s_1: u32, out u32s_2: u32, out u64s_0: u64, out u64s_1: u64, out p3: *mut SiftDirSnapshot, out p4: *mut SiftSegEntry, out i32s_4: i32);
 sift_pg_base::pg_leaf!(RootStats, sift_root_pg_stats, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, out i64s_0: i64, in p0: *mut c_void, out b0: bool, out u32s_0: u32, out u32s_1: u32, in b1: bool, out p1: *mut c_void, out i32s_2: i32, out u64s_0: u64);
 sift_pg_base::pg_leaf!(RootCallbacks, sift_root_pg_callbacks, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in p0: *mut sift_abi::PgExecutorState, in u64s_0: u64, in u32s_0: u32);
 sift_pg_base::pg_leaf!(RootArgument, sift_root_pg_argument, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in p0: *mut c_void, out b0: bool, out u32s_0: u32, in b1: bool, out i64s_0: i64, in b2: bool, out f64s_0: f64, in b3: bool, out b4: bool, in b5: bool, out p1: *mut c_void, in p2: *mut c_void, in i32s_2: i32, in p3: *mut SiftLeafClust);

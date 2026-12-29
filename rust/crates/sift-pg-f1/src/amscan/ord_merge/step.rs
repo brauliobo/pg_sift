@@ -5,23 +5,20 @@ unsafe fn cand_cmp(
     a: *const OrdMergeCurC,
     b: &OrdMergeCurC,
     text: bool,
-    err: &mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     unsafe {
         if (*a).cls != b.cls {
             return Ok(if (*a).cls < b.cls { -1 } else { 1 });
         }
         if text && (*a).cls == 1 {
-            let mut c = 0;
-            check_status(cgord_str_order_try(
+            let c = crate::table::col::gorder::meta::sift_cgord_str_order(
                 (*a).str_buf.as_ptr() as *const c_char,
                 (*a).slen,
                 b.str_buf.as_ptr() as *const c_char,
                 b.slen,
                 g.collid,
-                &mut c,
-                err,
-            ))?;
+            );
             if c != 0 {
                 return Ok(if (c < 0) != g.desc { -1 } else { 1 });
             }

@@ -6,8 +6,8 @@ use crate::abi::ws::{
     inval_counter, list_append_ptr_try, list_append_str_try, sift_col_plan_memo,
     sift_r3_mcxt_switch, sift_scope_time_leaf, tupdesc_attname,
 };
+use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
-use crate::common::{host_out, invariant_err};
 use crate::core::f1_limit;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::seg::SiftColLeafStatsC;
@@ -162,8 +162,7 @@ pub(crate) unsafe fn src_def_leaf_impl(
         l.typid = if leaf_hidden(def) {
             0
         } else {
-            let t = def_typid_try(desc, def)?;
-            t
+            def_typid_try(desc, def)?
         };
         l.arrhead = def_arrlen_head(def);
         l.noimage = l.arrhead && (def.flags & SIFT_COLD_NOIMAGE) != 0;
@@ -175,8 +174,7 @@ pub(crate) unsafe fn src_def_leaf_impl(
         l.wide = leaf_wide(def);
         l.shape = def_shape(def);
         l.wtypid = if def_lane_tested(def) {
-            let t = def_typid_try(desc, def)?;
-            t
+            def_typid_try(desc, def)?
         } else {
             0
         };
@@ -248,19 +246,7 @@ unsafe fn idx_layout_build(
     index: *mut sift_abi::HostRel,
 ) -> Result<*mut SiftSrcLayoutC, SiftError> {
     unsafe {
-        let (mut heapoid, mut natts, mut ncols): (u32, c_int, c_int) = (0, 0, 0);
-        let mut cols = ptr::null();
-        let tupdesc: *const sift_abi::PgTupleDesc = host_out(ptr::null(), |output, err| {
-            index_meta_copy_try(
-                index,
-                &mut heapoid,
-                &mut natts,
-                &mut ncols,
-                &mut cols,
-                output,
-                err,
-            )
-        })?;
+        let (heapoid, natts, ncols, cols, tupdesc) = index_meta_copy_try(index)?;
         let lay =
             pg_alloc(ptr::null_mut(), size_of::<SiftSrcLayoutC>(), 8, true)? as *mut SiftSrcLayoutC;
         (*lay).heapoid = heapoid;
@@ -354,115 +340,105 @@ pub unsafe fn sift_src_leaf_stats(
         let st = &mut *st;
         let ls_arr = ls_base as *const SiftColLeafStatsC;
         for i in 0..n {
-            {
-                let def = &*cols.add(i);
-                let ls = &*ls_arr.add(i);
-                let nonnull = ls.nvals - ls.nnull;
-                st.ovf[i] = (ls.has_ovf || *wovf.add(i)) && def.col_type != SIFT_COLT_NUMERIC;
-                st.nokinds[i] = ls.nokinds;
-                st.null_frac[i] = if ls.nvals > 0.0 {
-                    (ls.nnull / ls.nvals).min(1.0)
+            let def = &*cols.add(i);
+            let ls = &*ls_arr.add(i);
+            let nonnull = ls.nvals - ls.nnull;
+            st.ovf[i] = (ls.has_ovf || *wovf.add(i)) && def.col_type != SIFT_COLT_NUMERIC;
+            st.nokinds[i] = ls.nokinds;
+            st.null_frac[i] = if ls.nvals > 0.0 {
+                (ls.nnull / ls.nvals).min(1.0)
+            } else {
+                0.0
+            };
+            st.rootless[i] = if ls.nvals > 0.0 {
+                ls.rootless * ls.nnull / ls.nvals
+            } else {
+                ls.rootless
+            };
+            st.jnull[i] = ls.has_jnull || ls.nokinds || *wjnull.add(i);
+            if def.kind == SIFT_COLK_GROUP {
+                st.elems_per_row[i] = if ls.has_sum && ls.nvals > 0.0 {
+                    ls.sum / ls.nvals
                 } else {
                     0.0
                 };
-                st.rootless[i] = if ls.nvals > 0.0 {
-                    ls.rootless * ls.nnull / ls.nvals
-                } else {
-                    ls.rootless
-                };
-                st.jnull[i] = ls.has_jnull || ls.nokinds || *wjnull.add(i);
-                if def.kind == SIFT_COLK_GROUP {
-                    st.elems_per_row[i] = if ls.has_sum && ls.nvals > 0.0 {
-                        ls.sum / ls.nvals
-                    } else {
-                        0.0
-                    };
-                    if ls.has_range && ls.max >= ls.min {
-                        st.min[i] = ls.min as f64;
-                        st.max[i] = ls.max as f64;
-                    } else {
-                        st.min[i] = 0.0;
-                        st.max[i] = 0.0;
-                    }
-                    continue;
-                }
-                if ls.set_units > 0.0 {
-                    st.set_cover[i] = ls.set_units / ls.set_sampled;
-                    st.set_keys[i] = ls.set_keys / ls.set_units;
-                }
-                st.head_cover[i] = if ls.nunits > 0.0 {
-                    (ls.head_units / ls.nunits).min(1.0)
-                } else {
-                    0.0
-                };
-                st.gord_free[i] = if ls.gord_rows + ls.gord_ends_rows > 0.0 {
-                    ls.gord_free_rows
-                } else {
-                    0.0
-                };
-                st.gord_cover[i] = if ls.nvals > 0.0 {
-                    ((ls.gord_rows - ls.gord_grp_rows + ls.gord_ends_rows + st.gord_free[i])
-                        / ls.nvals)
-                        .min(1.0)
-                } else {
-                    0.0
-                };
-                st.gord_coll[i] = ls.gord_coll;
-                st.gord_group[i] = if ls.nvals > 0.0
-                    && ls.gord_grp_rows > 0.0
-                    && ls.gord_grp_rows + ls.gord_free_rows >= 0.9 * ls.nvals
-                {
-                    ls.gord_gcol
-                } else {
-                    -1
-                };
-                if def.store == SIFT_COLS_STR && !ls.inl {
-                    st.ndistinct[i] = nonnull.min(f64::from(ls.dict_n));
-                } else if def.store == SIFT_COLS_INT
-                    && ls.has_range
-                    && nonnull > 0.0
-                    && !leaf_wide(def)
-                {
-                    let span = (ls.max as f64) - (ls.min as f64) + 1.0;
-                    st.ndistinct[i] = if span <= nonnull { span } else { 0.0 };
+                if ls.has_range && ls.max >= ls.min {
                     st.min[i] = ls.min as f64;
                     st.max[i] = ls.max as f64;
+                } else {
+                    st.min[i] = 0.0;
+                    st.max[i] = 0.0;
                 }
+                continue;
+            }
+            if ls.set_units > 0.0 {
+                st.set_cover[i] = ls.set_units / ls.set_sampled;
+                st.set_keys[i] = ls.set_keys / ls.set_units;
+            }
+            st.head_cover[i] = if ls.nunits > 0.0 {
+                (ls.head_units / ls.nunits).min(1.0)
+            } else {
+                0.0
+            };
+            st.gord_free[i] = if ls.gord_rows + ls.gord_ends_rows > 0.0 {
+                ls.gord_free_rows
+            } else {
+                0.0
+            };
+            st.gord_cover[i] = if ls.nvals > 0.0 {
+                ((ls.gord_rows - ls.gord_grp_rows + ls.gord_ends_rows + st.gord_free[i]) / ls.nvals)
+                    .min(1.0)
+            } else {
+                0.0
+            };
+            st.gord_coll[i] = ls.gord_coll;
+            st.gord_group[i] = if ls.nvals > 0.0
+                && ls.gord_grp_rows > 0.0
+                && ls.gord_grp_rows + ls.gord_free_rows >= 0.9 * ls.nvals
+            {
+                ls.gord_gcol
+            } else {
+                -1
+            };
+            if def.store == SIFT_COLS_STR && !ls.inl {
+                st.ndistinct[i] = nonnull.min(f64::from(ls.dict_n));
+            } else if def.store == SIFT_COLS_INT && ls.has_range && nonnull > 0.0 && !leaf_wide(def)
+            {
+                let span = (ls.max as f64) - (ls.min as f64) + 1.0;
+                st.ndistinct[i] = if span <= nonnull { span } else { 0.0 };
+                st.min[i] = ls.min as f64;
+                st.max[i] = ls.max as f64;
             }
         }
         for i in 0..n {
-            {
-                let ls = &*ls_arr.add(i);
-                if st.ovf[i] && ls.novf > 0.0 {
-                    let parent = (*cols.add(i)).parent;
-                    let elems = if parent >= 0 {
-                        st.elems_per_row[parent as usize].max(1.0)
-                    } else {
-                        1.0
-                    };
-                    let share = if ls.ovf_vals > 0.0 {
-                        (ls.ovf_slots / ls.ovf_vals * elems).min(1.0)
-                    } else {
-                        1.0
-                    };
-                    st.unheld_rows[i] = st.nrows * (ls.novf / ls.nunits.max(1.0)) * share;
-                }
+            let ls = &*ls_arr.add(i);
+            if st.ovf[i] && ls.novf > 0.0 {
+                let parent = (*cols.add(i)).parent;
+                let elems = if parent >= 0 {
+                    st.elems_per_row[parent as usize].max(1.0)
+                } else {
+                    1.0
+                };
+                let share = if ls.ovf_vals > 0.0 {
+                    (ls.ovf_slots / ls.ovf_vals * elems).min(1.0)
+                } else {
+                    1.0
+                };
+                st.unheld_rows[i] = st.nrows * (ls.novf / ls.nunits.max(1.0)) * share;
             }
         }
         for j in 0..n {
-            {
-                let ls_j = &*ls_arr.add(j);
-                let gi = ls_j.gord_gcol;
-                if ls_j.gord_grp_rows > 0.0 && gi >= 0 && (gi as usize) < n {
-                    let giu = gi as usize;
-                    let ls_g = &*ls_arr.add(giu);
-                    if ls_g.nnull == 0.0
-                        && ls_j.gord_grp_rows + ls_j.gord_free_rows >= 0.999 * ls_g.nvals
-                    {
-                        st.gord_bygroup[giu] = true;
-                        if ls_j.gord_free_rows > st.gord_free[giu] {
-                            st.gord_free[giu] = ls_j.gord_free_rows;
-                        }
+            let ls_j = &*ls_arr.add(j);
+            let gi = ls_j.gord_gcol;
+            if ls_j.gord_grp_rows > 0.0 && gi >= 0 && (gi as usize) < n {
+                let giu = gi as usize;
+                let ls_g = &*ls_arr.add(giu);
+                if ls_g.nnull == 0.0
+                    && ls_j.gord_grp_rows + ls_j.gord_free_rows >= 0.999 * ls_g.nvals
+                {
+                    st.gord_bygroup[giu] = true;
+                    if ls_j.gord_free_rows > st.gord_free[giu] {
+                        st.gord_free[giu] = ls_j.gord_free_rows;
                     }
                 }
             }
@@ -485,16 +461,8 @@ unsafe fn fetch_col_index_meta(
         scope_leaves: ptr::null(),
     };
     let mut stats = SiftColIndexStatsC::default();
-    let (ncols, cols) = host_out((0, ptr::null()), |(ncols, cols), eb| unsafe {
-        col_index_meta_try(
-            index,
-            &mut memo,
-            ncols,
-            cols,
-            (&raw mut stats).cast::<[u8; 80]>(),
-            eb,
-        )
-    })?;
+    let (ncols, cols) =
+        unsafe { col_index_meta_try(index, &mut memo, (&raw mut stats).cast::<[u8; 80]>())? };
     Ok((memo, ncols, cols, stats))
 }
 pub(crate) unsafe fn f1_idx_stats_impl(

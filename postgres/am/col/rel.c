@@ -340,42 +340,6 @@ SIFT_PG_LEAF(sift_root_pg_options,
 	}
 }
 SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_directory,
-			 (int32 arg_i320, void *arg_p0, bool arg_b0, bool arg_b1, uint32 *arg_u320, void **arg_p1,
-			  void **arg_p2, void **arg_p5, int32 *arg_i322, int32 *arg_i323, uint32 *arg_u321, uint32 *arg_u322,
-			  uint64 *arg_u640, uint64 *arg_u641, void **arg_p3, void **arg_p4, int32 *arg_i324, SiftErrBuf *err))
-{
-	int32 k = arg_i320;
-	SiftDirSnapshot *snap = k == 0	 ? sift_dir_read(arg_p0)
-							: k == 1 ? sift_col_dir_read(arg_p0, arg_b0)
-							: k == 3
-								? (arg_b1 ? sift_dir_read_segs(arg_p0) : sift_col_dir_read_segs(arg_p0, arg_b0))
-							: k == 5 ? (SiftDirSnapshot *) arg_p0
-									 : NULL;
-	SiftDirSnapshot *sdir = NULL;
-	if (k == 2)
-		sift_col_dir_read_families(arg_p0, &snap, &sdir);
-	else if (k == 4)
-		(*arg_u320) = arg_b0 ? ((const SiftDirSnapshot *) arg_p0)->version : sift_dir_version(arg_p0);
-	if (snap != NULL) {
-		(*arg_p1) = snap;
-		(*arg_p2) = snap->segs;
-		(*arg_p5) = &snap->meta;
-		(*arg_i322) = snap->nsegs;
-		(*arg_i323) = snap->nchain;
-		(*arg_u320) = snap->version;
-		(*arg_u321) = snap->meta.flags;
-		(*arg_u322) = snap->nchain > 0 ? snap->chain[0] : InvalidBlockNumber;
-		(*arg_u640) = snap->meta.ndocs;
-		(*arg_u641) = snap->meta.inserted;
-	}
-	if (sdir != NULL) {
-		(*arg_p3) = sdir;
-		(*arg_p4) = sdir->segs;
-		(*arg_i324) = sdir->nsegs;
-	}
-}
-SIFT_PG_END
 SIFT_PG_LEAF(sift_root_pg_stats, (int32 arg_i320, int64 *arg_i640, void *arg_p0, bool *arg_b0, uint32 *arg_u320, uint32 *arg_u321, bool arg_b1, void **arg_p1, int32 *arg_i322, uint64 *arg_u640, SiftErrBuf *err)) {
 	int32 k = arg_i320;
 	if (k == 0)

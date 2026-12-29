@@ -562,9 +562,10 @@ pub(crate) unsafe fn finish_order(
             && spec.topk > 0
             && spec.topk <= SIFT_CRUN_HEAD_MAX
         {
-            let mut rlay =
-                pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: host, b0: is_table);
-            unsafe { rlay.try_call()? };
+            let rlay = unsafe {
+                pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: host, b0: is_table)
+                    .try_run()?
+            };
             let lay = rlay.p3.cast::<SiftSrcLayoutC>();
             let lp = unsafe { sift_f1_att_leaf(lay, k0.attno) };
             if !lp.is_null() {

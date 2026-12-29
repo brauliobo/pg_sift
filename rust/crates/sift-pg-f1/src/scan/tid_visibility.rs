@@ -102,187 +102,187 @@ pub(crate) unsafe fn filter_tids_pg_try(
     out_b: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let (cur, sr) = unsafe { (&mut *cu, &mut *sel) };
-        let filter = filter_p.cast::<SiftFilter>();
-        let mut fs = if cur.v.keyed {
-            ptr::null()
-        } else {
-            unsafe { sift_filter_sb(filter, cur.sb) }
-        };
-        let arena = unsafe { *cs_ptr::<*mut HostMemCtx>(cur.src, CS_OFF_ARENA) };
-        let nw = sr.nwords as usize;
-        let out_raw = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_cpg_palloc(arena, nw.max(1) * size_of::<u64>(), true, output, err)
-        })?;
-        let out = out_raw.cast::<u64>();
-        let mut offs = [[0u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
-        let mut curblk = -1i32;
-        let select_page = |cur: &ColUnitC,
-                           fs: *const SiftFilterSB,
-                           pg: usize,
-                           p: u32,
-                           soff: u32,
-                           offs: &mut [[u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES],
-                           curblk: &mut i32|
-         -> Result<(), SiftError> {
-            let lo = unsafe { *cur.v.rowstart.add(p as usize) };
-            let hi = unsafe { *cur.v.rowstart.add(p as usize + 1) };
-            let lossy = unsafe { ((*fs).lossy[pg / 64] >> (pg & 63)) & 1 } != 0;
-            let mut um = [0u64; SIFT_OFFMASK_WORDS];
-            if !lossy {
-                let b = (pg / SIFT_BLK_PAGES) as i32;
-                if *curblk != b {
-                    *curblk = b;
-                    unsafe { sift_filter_block(filter, fs, b, offs.as_mut_ptr()) };
-                }
-                unsafe { sift_rs_cunit_page_offmask_at(&cur.v, p, soff, um.as_mut_ptr()) }?;
-            }
-            let po = &offs[pg % SIFT_BLK_PAGES];
-            if lossy {
-                for r in lo..hi {
-                    if unsafe { bit_test(sr.bits, r) } {
-                        unsafe { bit_set(out, r) };
-                    }
-                }
+    unsafe {
+        let _f = || {
+            let (cur, sr) = (&mut *cu, &mut *sel);
+            let filter = filter_p.cast::<SiftFilter>();
+            let mut fs = if cur.v.keyed {
+                ptr::null()
             } else {
-                let mut pos = 0u32;
-                for w in 0..SIFT_OFFMASK_WORDS {
-                    let mut m = um[w];
-                    let pm = po[w];
-                    while m != 0 {
-                        let b = m.trailing_zeros();
-                        m &= m - 1;
-                        let r = lo + pos;
-                        pos += 1;
-                        if r < hi && ((pm >> b) & 1) != 0 && unsafe { bit_test(sr.bits, r) } {
-                            unsafe { bit_set(out, r) };
+                sift_filter_sb(filter, cur.sb)
+            };
+            let arena = *cs_ptr::<*mut HostMemCtx>(cur.src, CS_OFF_ARENA);
+            let nw = sr.nwords as usize;
+            let out_raw = host_out(ptr::null_mut(), |output, err| {
+                sift_cpg_palloc(arena, nw.max(1) * size_of::<u64>(), true, output, err)
+            })?;
+            let out = out_raw.cast::<u64>();
+            let mut offs = [[0u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
+            let mut curblk = -1i32;
+            let select_page = |cur: &ColUnitC,
+                               fs: *const SiftFilterSB,
+                               pg: usize,
+                               p: u32,
+                               soff: u32,
+                               offs: &mut [[u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES],
+                               curblk: &mut i32|
+             -> Result<(), SiftError> {
+                let lo = *cur.v.rowstart.add(p as usize);
+                let hi = *cur.v.rowstart.add(p as usize + 1);
+                let lossy = (((*fs).lossy[pg / 64] >> (pg & 63)) & 1) != 0;
+                let mut um = [0u64; SIFT_OFFMASK_WORDS];
+                if !lossy {
+                    let b = (pg / SIFT_BLK_PAGES) as i32;
+                    if *curblk != b {
+                        *curblk = b;
+                        sift_filter_block(filter, fs, b, offs.as_mut_ptr());
+                    }
+                    sift_rs_cunit_page_offmask_at(&cur.v, p, soff, um.as_mut_ptr())?;
+                }
+                let po = &offs[pg % SIFT_BLK_PAGES];
+                if lossy {
+                    for r in lo..hi {
+                        if bit_test(sr.bits, r) {
+                            bit_set(out, r);
                         }
                     }
-                }
-            }
-            Ok(())
-        };
-        if cur.v.keyed {
-            let mut w: SiftCKeyedWalkC = FromZeros::new_zeroed();
-            unsafe { host_result!(sift_rs_cunit_keyed_walk_begin(&cur.v, &raw mut w)) }?;
-            let mut w = w;
-            let mut blks = [0u32; SIFT_CKEYED_BATCH as usize];
-            let mut rows = [0u32; SIFT_CKEYED_BATCH as usize];
-            let mut cnts = [0u32; SIFT_CKEYED_BATCH as usize];
-            let mut sbcur = u32::MAX;
-            let mut koff = [0u16; MAX_HEAP_TUPLES_PER_PAGE as usize];
-            loop {
-                let nb = host_out(0u32, |output, err| unsafe {
-                    sift_rs_cunit_keyed_walk_batch(
-                        &mut w,
-                        blks.as_mut_ptr(),
-                        rows.as_mut_ptr(),
-                        cnts.as_mut_ptr(),
-                        output,
-                        err,
-                    )
-                })?;
-                if nb == 0 {
-                    break;
-                }
-                for i in 0..(nb as usize) {
-                    let blk = blks[i];
-                    let row = rows[i];
-                    let n = cnts[i];
-                    let pg = (blk as usize) % SIFT_SB_PAGES;
-                    let sb = blk / (SIFT_SB_PAGES as u32);
-                    if sb != sbcur {
-                        sbcur = sb;
-                        fs = unsafe { sift_filter_sb(filter, sb) };
-                        curblk = -1;
-                    }
-                    if fs.is_null() || unsafe { ((*fs).pages[pg / 64] >> (pg & 63)) & 1 } == 0 {
-                        continue;
-                    }
-                    if unsafe { ((*fs).lossy[pg / 64] >> (pg & 63)) & 1 } != 0 {
-                        for r in row..(row + n) {
-                            if unsafe { bit_test(sr.bits, r) } {
-                                unsafe { bit_set(out, r) };
+                } else {
+                    let mut pos = 0u32;
+                    for w in 0..SIFT_OFFMASK_WORDS {
+                        let mut m = um[w];
+                        let pm = po[w];
+                        while m != 0 {
+                            let b = m.trailing_zeros();
+                            m &= m - 1;
+                            let r = lo + pos;
+                            pos += 1;
+                            if r < hi && ((pm >> b) & 1) != 0 && bit_test(sr.bits, r) {
+                                bit_set(out, r);
                             }
                         }
-                        continue;
                     }
-                    let b = (pg / SIFT_BLK_PAGES) as i32;
-                    if curblk != b {
-                        curblk = b;
-                        unsafe { sift_filter_block(filter, fs, b, offs.as_mut_ptr()) };
+                }
+                Ok(())
+            };
+            if cur.v.keyed {
+                let mut w: SiftCKeyedWalkC = FromZeros::new_zeroed();
+                (host_result!(sift_rs_cunit_keyed_walk_begin(&cur.v, &raw mut w)))?;
+                let mut w = w;
+                let mut blks = [0u32; SIFT_CKEYED_BATCH as usize];
+                let mut rows = [0u32; SIFT_CKEYED_BATCH as usize];
+                let mut cnts = [0u32; SIFT_CKEYED_BATCH as usize];
+                let mut sbcur = u32::MAX;
+                let mut koff = [0u16; MAX_HEAP_TUPLES_PER_PAGE as usize];
+                loop {
+                    let nb = host_out(0u32, |output, err| {
+                        sift_rs_cunit_keyed_walk_batch(
+                            &mut w,
+                            blks.as_mut_ptr(),
+                            rows.as_mut_ptr(),
+                            cnts.as_mut_ptr(),
+                            output,
+                            err,
+                        )
+                    })?;
+                    if nb == 0 {
+                        break;
                     }
-                    keyed_walk_offs(&w, row, n, &mut koff)?;
-                    let po = &offs[pg % SIFT_BLK_PAGES];
-                    for k in 0..n {
-                        let o = usize::from(koff[k as usize] - 1);
-                        if ((po[o / 64] >> (o & 63)) & 1) != 0
-                            && unsafe { bit_test(sr.bits, row + k) }
-                        {
-                            unsafe { bit_set(out, row + k) };
+                    for i in 0..(nb as usize) {
+                        let blk = blks[i];
+                        let row = rows[i];
+                        let n = cnts[i];
+                        let pg = (blk as usize) % SIFT_SB_PAGES;
+                        let sb = blk / (SIFT_SB_PAGES as u32);
+                        if sb != sbcur {
+                            sbcur = sb;
+                            fs = sift_filter_sb(filter, sb);
+                            curblk = -1;
+                        }
+                        if fs.is_null() || (((*fs).pages[pg / 64] >> (pg & 63)) & 1) == 0 {
+                            continue;
+                        }
+                        if (((*fs).lossy[pg / 64] >> (pg & 63)) & 1) != 0 {
+                            for r in row..(row + n) {
+                                if bit_test(sr.bits, r) {
+                                    bit_set(out, r);
+                                }
+                            }
+                            continue;
+                        }
+                        let b = (pg / SIFT_BLK_PAGES) as i32;
+                        if curblk != b {
+                            curblk = b;
+                            sift_filter_block(filter, fs, b, offs.as_mut_ptr());
+                        }
+                        keyed_walk_offs(&w, row, n, &mut koff)?;
+                        let po = &offs[pg % SIFT_BLK_PAGES];
+                        for k in 0..n {
+                            let o = usize::from(koff[k as usize] - 1);
+                            if ((po[o / 64] >> (o & 63)) & 1) != 0 && bit_test(sr.bits, row + k) {
+                                bit_set(out, row + k);
+                            }
                         }
                     }
                 }
-            }
-            unsafe { host_result!(sift_rs_cunit_keyed_walk_end(&w)) }?;
-        } else if !fs.is_null() {
-            if cur.sparse == 0 {
-                cur.sparse = 1;
-                for p in 0..cur.v.npages {
-                    if sift_cunit_page_sparse_len(&cur.v, p) > 0 {
-                        cur.sparse = 2;
-                        break;
+                (host_result!(sift_rs_cunit_keyed_walk_end(&w)))?;
+            } else if !fs.is_null() {
+                if cur.sparse == 0 {
+                    cur.sparse = 1;
+                    for p in 0..cur.v.npages {
+                        if sift_cunit_page_sparse_len(&cur.v, p) > 0 {
+                            cur.sparse = 2;
+                            break;
+                        }
+                    }
+                }
+                if cur.sparse != 2 {
+                    let mut before = 0u32;
+                    for wd in 0..SIFT_PAGEMASK_WORDS {
+                        let pm = cur.v.pagemask[wd];
+                        let mut m = pm & (*fs).pages[wd];
+                        while m != 0 {
+                            let bit = m.trailing_zeros();
+                            m &= m - 1;
+                            let p = before + (pm & ((1u64 << bit) - 1)).count_ones();
+                            select_page(
+                                cur,
+                                fs,
+                                wd * 64 + bit as usize,
+                                p,
+                                0,
+                                &mut offs,
+                                &mut curblk,
+                            )?;
+                        }
+                        before += pm.count_ones();
+                    }
+                } else {
+                    let mut wd = 0usize;
+                    let mut left = cur.v.pagemask[0];
+                    let mut soff = 0u32;
+                    for p in 0..cur.v.npages {
+                        while left == 0 {
+                            wd += 1;
+                            left = cur.v.pagemask[wd];
+                        }
+                        let bit = left.trailing_zeros();
+                        left &= left - 1;
+                        let pg = wd * 64 + bit as usize;
+                        if (((*fs).pages[pg / 64] >> (pg & 63)) & 1) != 0 {
+                            select_page(cur, fs, pg, p, soff, &mut offs, &mut curblk)?;
+                        }
+                        soff += sift_cunit_page_sparse_len(&cur.v, p);
                     }
                 }
             }
-            if cur.sparse != 2 {
-                let mut before = 0u32;
-                for wd in 0..SIFT_PAGEMASK_WORDS {
-                    let pm = cur.v.pagemask[wd];
-                    let mut m = pm & unsafe { (*fs).pages[wd] };
-                    while m != 0 {
-                        let bit = m.trailing_zeros();
-                        m &= m - 1;
-                        let p = before + (pm & ((1u64 << bit) - 1)).count_ones();
-                        select_page(
-                            cur,
-                            fs,
-                            wd * 64 + bit as usize,
-                            p,
-                            0,
-                            &mut offs,
-                            &mut curblk,
-                        )?;
-                    }
-                    before += pm.count_ones();
-                }
-            } else {
-                let mut wd = 0usize;
-                let mut left = cur.v.pagemask[0];
-                let mut soff = 0u32;
-                for p in 0..cur.v.npages {
-                    while left == 0 {
-                        wd += 1;
-                        left = cur.v.pagemask[wd];
-                    }
-                    let bit = left.trailing_zeros();
-                    left &= left - 1;
-                    let pg = wd * 64 + bit as usize;
-                    if unsafe { ((*fs).pages[pg / 64] >> (pg & 63)) & 1 } != 0 {
-                        select_page(cur, fs, pg, p, soff, &mut offs, &mut curblk)?;
-                    }
-                    soff += sift_cunit_page_sparse_len(&cur.v, p);
-                }
-            }
-        }
-        unsafe {
+
             ptr::copy_nonoverlapping(out, sr.bits, nw);
             *out_b = sift_col_sel_count(sel) > 0;
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
 struct VetCursor {
     cu: *const ColUnitC,

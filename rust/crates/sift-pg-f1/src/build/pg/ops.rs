@@ -148,18 +148,10 @@ pub(crate) fn pg_test_phase_wait(phase: i32) -> Result<(), SiftError> {
     }
 }
 pub(crate) fn pg_progress_update(param: i32, val: i64) {
-    {
-        {
-            let _ = unsafe { pg::progress_update(param, val) };
-        }
-    };
+    let _ = unsafe { pg::progress_update(param, val) };
 }
 pub(crate) fn pg_progress_incr(param: i32, delta: i64) {
-    {
-        {
-            let _ = unsafe { pg::progress_increment(param, delta) };
-        }
-    };
+    let _ = unsafe { pg::progress_increment(param, delta) };
 }
 pub(crate) use pg::build_heap_total as pg_build_heap_total;
 pub(crate) unsafe fn pg_wt_begin(index: *mut HostRel, mode: i32) -> Result<*mut c_void, SiftError> {
@@ -343,20 +335,20 @@ pub(crate) unsafe fn sift_r3_bld_init_meta(
     index: *mut HostRel,
     is_empty: bool,
 ) -> Result<(), SiftError> {
-    let wt = unsafe {
-        pg_wt_begin(
+    unsafe {
+        let wt = pg_wt_begin(
             index,
             if is_empty {
                 SIFT_WRITE_INIT
             } else {
                 SIFT_WRITE_BULK
             },
-        )?
-    };
-    let cr = unsafe { col_rel_info(index, ptr::null_mut())? };
-    let hash = unsafe { (*cr.schema).hash };
-    unsafe { pg::store_init_meta_ex(wt.cast(), hash) }?;
-    unsafe { pg_wt_finish(wt.cast()) }
+        )?;
+        let cr = col_rel_info(index, ptr::null_mut())?;
+        let hash = (*cr.schema).hash;
+        pg::store_init_meta_ex(wt.cast(), hash)?;
+        pg_wt_finish(wt.cast())
+    }
 }
 pub(crate) unsafe fn sift_r3_bld_segs_bound(index: *mut HostRel, nsbs: u32) -> c_int {
     let Ok(cr) = (unsafe { col_rel_info(index, ptr::null_mut()) }) else {
@@ -372,9 +364,7 @@ pub(crate) unsafe fn sift_r3_bld_segs_bound(index: *mut HostRel, nsbs: u32) -> c
 }
 pub(crate) unsafe fn colb_scan_watch(acc: *mut c_void) {
     unsafe {
-        {
-            let _ = pg::colb_scan_watch(acc.cast());
-        }
+        let _ = pg::colb_scan_watch(acc.cast());
     };
 }
 pub(crate) unsafe fn colb_scan_report(
@@ -448,11 +438,9 @@ pub(crate) unsafe fn colb_scan_report(
             "sift_col index \"{inm}\": compression = 'auto' takes lz4 for {nlz4} and keeps zstd for {nkept} of the {tot} text column{pl}: {det}"
         );
         let cm = crate::root::pg_callbacks::cstr_of(&msg);
-        {
-            {
-                let _ = pg::build_log(false, cm.as_ptr().cast_mut().cast());
-            }
-        };
+
+        let _ = pg::build_log(false, cm.as_ptr().cast_mut().cast());
+
         Ok(())
     }
 }
@@ -551,14 +539,14 @@ pub unsafe extern "C" fn sift_col_ambuild(
         let outer = build_env_info().col_building;
         let mut rmeta = pg_leaf!(RootRelation; p0: index);
         let _ = rmeta.try_call();
-        {
-            let _ = pg::col_ambuild(rmeta.u32s_0);
-        };
+
+        let _ = pg::col_ambuild(rmeta.u32s_0);
+
         pg_global::call(|eb| {
             let st = crate::guard::run_ffi(eb, || sift_rs_col_ambuild(heap, index, info, &mut out));
-            {
-                let _ = pg::col_ambuild(outer);
-            };
+
+            let _ = pg::col_ambuild(outer);
+
             st
         });
     }
