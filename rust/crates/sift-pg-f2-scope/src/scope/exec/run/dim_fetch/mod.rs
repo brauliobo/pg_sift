@@ -109,7 +109,7 @@ unsafe fn prepare_one_dim_join(
             if (natts as usize) < 1 + n_out + n_flt {
                 return Ok(0);
             }
-            if retry_active {
+            if retry_active || sp.nperiods > 0 {
                 child_rescan(dps, err)?;
             }
         }

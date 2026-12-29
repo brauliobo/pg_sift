@@ -10,7 +10,7 @@ use crate::plan::consts::{
 };
 use crate::plan::scope::dim_map::{sift_agg_scope_add_dim_group, sift_agg_scope_find_layout_dim};
 use crate::plan::scope::matching::pairs::plain_table;
-use crate::plan::scope::periods::is_int_type;
+use crate::plan::scope::periods::{is_int_type, period_rel_rows};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
@@ -709,6 +709,7 @@ pub fn add_dim_rel(
 pub fn dim_compose_setup(
     root: *mut sift_abi::HostPlannerInfo,
     in_rel: *mut sift_abi::PgNode,
+    period_rel_out: &mut *mut sift_abi::PgNode,
     rtis_out: &mut *mut c_int,
     nr_out: &mut c_int,
 ) -> Result<bool, SiftError> {
@@ -718,16 +719,34 @@ pub fn dim_compose_setup(
     )?;
     let nrels = bms_count(rels)?;
     let jlen = scope_pg::join_summary(root.cast())?[0] as i32;
-    let ok = nrels >= 3 && jlen < nrels;
-    if ok {
-        let v = collect_rtis(rels)?;
-        let arr = pg_alloc_typed::<c_int>(v.len(), false)?;
-        unsafe {
-            guard::opt_slice_mut(arr, v.len()).copy_from_slice(&v);
-            *rtis_out = arr;
-            *nr_out = v.len() as i32;
-        }
+    if nrels < 3 || jlen >= nrels {
+        return Ok(false);
     }
-    Ok(ok)
+    let mut period_rel: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut v = Vec::new();
+    let mut r = bms_next(rels, -1)?;
+    while r >= 0 {
+        let rel = rel_at(root.cast(), r)?;
+        if !rel.is_null() && period_rel_rows(root, rel)? != 0 {
+            if !period_rel.is_null() {
+                return Ok(false);
+            }
+            period_rel = rel;
+        } else {
+            v.push(r);
+        }
+        r = bms_next(rels, r)?;
+    }
+    if v.len() < 3 {
+        return Ok(false);
+    }
+    let arr = pg_alloc_typed::<c_int>(v.len(), false)?;
+    unsafe {
+        guard::opt_slice_mut(arr, v.len()).copy_from_slice(&v);
+        *period_rel_out = period_rel;
+        *rtis_out = arr;
+        *nr_out = v.len() as i32;
+    }
+    Ok(true)
 }
 pub use crate::plan::scope::dim_compose::dimension_groups::*;

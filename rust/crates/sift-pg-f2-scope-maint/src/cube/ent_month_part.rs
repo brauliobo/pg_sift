@@ -8,7 +8,7 @@ use crate::f2::cube::abi::{
     sift_f2a_em_slot_add_row, sift_f2a_em_spill, sift_f2a_em_test_note_slot_cache_hit,
     sift_f2a_gran_source_caps, sift_f2a_gran_source_rows_direct, sift_f2a_mcxt_switch,
 };
-use crate::f2::cube::common::{EM_HLL_M, SIFT_ENT_MONTH_MIN_ROWS};
+use crate::f2::cube::common::{EM_HLL_M, SIFT_ENT_MONTH_MAP_MIN_ROWS, SIFT_ENT_MONTH_MIN_ROWS};
 use crate::f2::cube::dirty::{mm_any, mm_set, mm_test, mm_zero};
 use crate::f2::cube::extrema::{dim_key_checked, mm_popcount};
 use crate::f2::cube::wire::{WireCurC, put_mm, put_u8, put_var, si_append, wire_unzig, wire_zig};
@@ -611,7 +611,12 @@ pub unsafe fn sift_em_part_local_sparse(ar: &SiftEntityMonthAccC) -> bool {
             ents += 1;
         }
     }
-    ents >= 16 && rows < ents * (SIFT_ENT_MONTH_MIN_ROWS / 2)
+    let min_rows = if ar.map_sparse {
+        SIFT_ENT_MONTH_MAP_MIN_ROWS
+    } else {
+        SIFT_ENT_MONTH_MIN_ROWS
+    };
+    ents >= 16 && rows < ents * (min_rows / 2)
 }
 pub unsafe fn sift_rs_f2a_em_fold_rows(
     a: *mut SiftEntityMonthAccC,

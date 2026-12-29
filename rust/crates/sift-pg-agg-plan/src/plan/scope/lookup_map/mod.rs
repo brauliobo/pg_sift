@@ -411,7 +411,10 @@ fn add_lookup_rel(
             }
         }
     }
-    if lr.nkeys == 0 || !lookup_unique_covered(lrel, &lr)? {
+    if lr.nkeys == 0
+        || (!lookup_unique_covered(lrel, &lr)?
+            && f64::from_bits(scope_pg::relation_size(lrel)?[0]) > 4096.0)
+    {
         return Ok(false);
     }
     unsafe {
@@ -501,7 +504,7 @@ fn lookup_map_isolated(
     }
     finish(true)
 }
-fn period_rel_ok_lookup(
+pub(crate) fn period_rel_ok_lookup(
     root: *mut PgNode,
     period_rel: *mut PgNode,
     fact_relid: u32,

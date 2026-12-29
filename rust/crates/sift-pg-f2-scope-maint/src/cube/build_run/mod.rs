@@ -26,6 +26,7 @@ use crate::f2::cube::cubewire::{sift_rs_f2a_scube_dump, sift_rs_f2a_scube_undump
 use crate::f2::cube::dayblock::{
     sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_days_write, sift_sday_init,
 };
+use crate::f2::cube::common::SIFT_ENT_MONTH_MAP_MIN_ROWS;
 use crate::f2::cube::ent_month::{sift_em_set_shard, sift_em_share, sift_rs_f2a_em_begin};
 use crate::f2::cube::ent_month_part::sift_em_live;
 use crate::f2::cube::evict::{
@@ -211,6 +212,13 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
                 &mut em,
             )?;
             *v.em_ptr = em;
+            if !sp.map_meas.is_null() && *sp.map_meas.cast::<u16>() > 0 {
+                (*em).map_sparse = true;
+                if sp.nrows > 0 {
+                    (*em).max_entries =
+                        (sp.nrows / SIFT_ENT_MONTH_MAP_MIN_ROWS).min(u64::from(u32::MAX)) as u32;
+                }
+            }
             if !sp.em_dropped.is_null() {
                 sift_em_share(&mut *em, sp.em_dropped, sp.em_hll);
             }

@@ -198,7 +198,7 @@ pub fn map_each_setup(
         let nm = bms_count(no_mp)?;
         let jlen = scope_pg::join_summary(root.cast())?[0] as i32;
         if nm < 2
-            || (!period_rel.is_null() && (nm != 2 || outer_join(root)?))
+            || (!period_rel.is_null() && outer_join(root)?)
             || jlen >= nm + i32::from(folded != 0)
         {
             return Ok(false);

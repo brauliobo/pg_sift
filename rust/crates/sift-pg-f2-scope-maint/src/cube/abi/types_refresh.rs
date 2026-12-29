@@ -179,6 +179,7 @@ pub struct SiftEntityMonthAccC {
     pub nbins: u8,
     pub max_entries: u32,
     pub sparse: bool,
+    pub map_sparse: bool,
     pub abort_flag: *mut u32,
     pub shard_id: u32,
     pub shard_n: u32,

@@ -603,6 +603,7 @@ pub const SIFT_COAL_MEM_RANGE: u32 = 2;
 pub use crate::f2::consts::SIFT_COV_DIRECT;
 pub const SIFT_EMIT_STREAM_POOL_CAP: u64 = 2 * 1024 * 1024;
 pub const SIFT_ENT_MONTH_MIN_ROWS: u64 = 64;
+pub const SIFT_ENT_MONTH_MAP_MIN_ROWS: u64 = 16;
 pub const SIFT_EXT_TOP2_MIN_ROWS: u32 = 128;
 pub const SIFT_L1_ROWBUF_FOLD_SMALL: usize = 512 * 1024;
 pub const SIFT_PATCH_OK: u32 = 0;

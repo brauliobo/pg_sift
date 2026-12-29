@@ -3,7 +3,9 @@ use crate::plan::abi::scope::{
     CScopeDimRel, CScopeLookupRel, CScopePlan, CSiftScopeSemi, plain_agg_col,
 };
 use crate::plan::scope::dim_compose::dimension_groups::scope_facts_joininfo_ok;
-use crate::plan::scope::dim_compose::{add_dim_rel, dim_compose_setup, dim_match_arr_filter};
+use crate::plan::scope::dim_compose::{
+    add_dim_rel, dim_compose_setup, dim_match_arr_filter, pack_special_joins,
+};
 use crate::plan::scope::dim_map::sift_agg_scope_compile_dim_filter;
 use crate::plan::scope::keys_cube::keys::{case_count, distinct_count};
 use crate::plan::scope::lookup_graph::sift_agg_scope_lookup_out_col;
@@ -11,15 +13,15 @@ use crate::plan::scope::lookup_map::map_each::{
     map_agg_inspect, map_each_setup, map_fact_ji_check,
 };
 use crate::plan::scope::lookup_map::{
-    lookup_find_and_reg_group, lookup_setup, lookup_try_pair_rels,
+    lookup_find_and_reg_group, lookup_setup, lookup_try_pair_rels, period_rel_ok_lookup,
 };
 use crate::plan::scope::map_summary::sift_agg_scope_map_bin_filter;
 use crate::plan::scope::match_driver::{sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok};
 use crate::plan::scope::periods::cover::outer_join;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
-    bms_free, bms_is_member, guc_snapshot, lappend, list_free, pg_alloc_typed, pg_free, rel_at,
-    scope_pg_call,
+    bms_add, bms_free, bms_is_member, guc_snapshot, lappend, list_free, pg_alloc_typed, pg_free,
+    rel_at, scope_pg_call,
 };
 use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
 use crate::plan::scope::plan_path::emit::add_path_parts;
@@ -76,6 +78,7 @@ fn attach_dim_rels_and_check_ji(
     p: *mut CScopePlan,
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut sift_abi::PgNode,
+    period_rel: *mut sift_abi::PgNode,
     out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
     rs: &[i32],
@@ -87,6 +90,13 @@ fn attach_dim_rels_and_check_ji(
         let n = rs.len().saturating_sub(2);
         (*p).dim_rels = pg_alloc_typed::<CScopeDimRel>(n, true)?;
         let (mut dim_relids, mut dims_ok) = (ptr::null_mut(), true);
+        if !period_rel.is_null() {
+            let f_id = scope_pg::relation_base(fact)?.0 as u32;
+            let (pool, sjs) = pack_special_joins(scope_pg::planner_join_info(root.cast())?.1)?;
+            if !period_rel_ok_lookup(root.cast(), period_rel, f_id, &pool, &sjs)? {
+                return Ok(false);
+            }
+        }
         for (di, &rti) in rs.iter().enumerate() {
             if (di as i32) != fi && (di as i32) != pi {
                 let dr = rel_at(root.cast(), rti)?;
@@ -96,11 +106,17 @@ fn attach_dim_rels_and_check_ji(
                 }
             }
         }
+        let ji_relids = if dims_ok && !period_rel.is_null() {
+            let p_id = scope_pg::relation_base(period_rel)?.0 as i32;
+            bms_add(dim_relids as usize as u64, p_id)?
+        } else {
+            dim_relids as usize as u64
+        };
         let ndims = (*p).ndim_rels;
         let ok = dims_ok
             && (!require_nonzero || ndims > 0)
-            && scope_facts_joininfo_ok(root.cast(), fact, (dim_relids) as usize as u64)?;
-        bms_free((dim_relids) as usize as u64)?;
+            && scope_facts_joininfo_ok(root.cast(), fact, ji_relids)?;
+        bms_free(ji_relids)?;
         Ok(ok)
     }
 }
@@ -254,8 +270,8 @@ pub unsafe fn sift_agg_scope_try_dim_compose(
 ) -> bool {
     unsafe {
         scope_pg_call(false, || {
-            let (mut rtis, mut nr) = (ptr::null_mut(), 0);
-            if !dim_compose_setup(root, input_rel.cast(), &mut rtis, &mut nr)? {
+            let (mut period_rel, mut rtis, mut nr) = (ptr::null_mut(), ptr::null_mut(), 0);
+            if !dim_compose_setup(root, input_rel.cast(), &mut period_rel, &mut rtis, &mut nr)? {
                 return Ok(false);
             }
             let rs = opt_slice(rtis, nr.max(0) as usize);
@@ -270,11 +286,12 @@ pub unsafe fn sift_agg_scope_try_dim_compose(
                     else {
                         return Ok(false);
                     };
+                    (*p).period_rel = period_rel.cast();
                     let joined =
                         sift_agg_scope_pairs_ok(p) && sift_agg_scope_pairs_joined(p) && !(*p).outer;
                     if !joined
                         || !attach_dim_rels_and_check_ji(
-                            p, root, fact, out, extra, rs, fi, pi, true,
+                            p, root, fact, period_rel, out, extra, rs, fi, pi, true,
                         )?
                     {
                         return Ok(false);
@@ -346,9 +363,9 @@ pub unsafe fn sift_agg_scope_try_map_each(
                     else {
                         return Ok(false);
                     };
-                    if period_rel.is_null() && rtis.len() > 2 {
+                    if rtis.len() > 2 {
                         if !attach_dim_rels_and_check_ji(
-                            p, root, fact, out, extra, &rtis, fi, pi, false,
+                            p, root, fact, period_rel, out, extra, &rtis, fi, pi, false,
                         )? {
                             return Ok(false);
                         }

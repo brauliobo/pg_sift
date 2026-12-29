@@ -564,7 +564,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
                     crate::status_of(err, sift_rs_f2a_em_nentries(&em.entity_month, &mut nent))
                 };
                 if status.is_ok() {
-                    kept = u64::from(nent) <= spec_nrows / SIFT_ENT_MONTH_MIN_ROWS;
+                    let min_rows = if !em.map_meas.is_null()
+                        && unsafe { *em.map_meas.cast::<u16>() } > 0
+                    {
+                        SIFT_ENT_MONTH_MAP_MIN_ROWS
+                    } else {
+                        SIFT_ENT_MONTH_MIN_ROWS
+                    };
+                    kept = u64::from(nent) <= spec_nrows / min_rows;
                 }
             }
             if status.is_ok() {

@@ -144,9 +144,7 @@ pub fn validate_summary_target(
     if by_month && !(key_given && !key_array) && !by_key && nkey_rel_groups == 0 {
         return None;
     }
-    if nperiods > 0 && ndim_joins > 0 {
-        return None;
-    }
+    let _ = (nperiods, ndim_joins);
     if by_member
         && (!has_entity_month
             || !has_dsets
