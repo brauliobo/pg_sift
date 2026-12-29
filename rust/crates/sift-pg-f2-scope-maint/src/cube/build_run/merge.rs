@@ -212,6 +212,7 @@ unsafe fn cursors_open(
         out.off.clear();
         out.end.clear();
         out.head.clear();
+        out.heap.clear();
         out.off.resize(nu, 0);
         out.end.resize(nu, 0);
         out.head.resize(nu, RawHead::default());
@@ -219,20 +220,10 @@ unsafe fn cursors_open(
             out.off[i] = run_start(v, first + (i as u32));
             out.end[i] = *(*v.run_end_ptr).add((first as usize) + i);
             crate::call_host_ptr(|err| cursor_head(out, i, err))?;
+            out.heap.push(out.head[i].ord, i);
         }
         Ok(())
     }
-}
-fn cursors_min(c: &RawCursors) -> Option<usize> {
-    let mut at = None;
-    let mut ord = u32::MAX;
-    for (i, h) in c.head.iter().enumerate() {
-        if h.ord < ord {
-            ord = h.ord;
-            at = Some(i);
-        }
-    }
-    at
 }
 unsafe fn cursor_take(
     c: &mut RawCursors,
@@ -341,6 +332,7 @@ unsafe fn runs_merge_level(
             off: Vec::new(),
             end: Vec::new(),
             head: Vec::new(),
+            heap: sift_f2_cube::run_merge::RunMergeHeap::with_capacity(fan as usize),
         };
         let mut status = SiftStatus::Ok;
         let mut first = 0u32;
@@ -348,10 +340,10 @@ unsafe fn runs_merge_level(
             let batch = fan.min(total_runs - first);
             status = crate::status_of(err, cursors_open(v, first, batch, &mut c));
             while status.is_ok() {
-                let Some(i) = cursors_min(&c) else { break };
-                let ord = c.head[i].ord;
-                let cnt = c.head[i..].iter().filter(|h| h.ord == ord).count();
-                if cnt == 1 {
+                let Some((ord, i)) = c.heap.peek_min() else {
+                    break;
+                };
+                if !c.heap.has_tie_at_root() {
                     let h = c.head[i];
                     let rlen = (size_of::<RawHead>() as u64) + u64::from(h.len);
                     status = sift_host_check_interrupts(err);
@@ -365,11 +357,20 @@ unsafe fn runs_merge_level(
                         c.off[i] += rlen;
                         status = cursor_head(&mut c, i, err);
                     }
+                    if status.is_ok() {
+                        c.heap.replace_root(c.head[i].ord, i);
+                    }
                 } else {
                     let old_cx = sift_f2a_mcxt_switch(merge_cx);
                     let mut k: *mut KeyAccC = ptr::null_mut();
                     let mut nodes: Vec<NodeRecC> = Vec::new();
-                    for j in i..c.head.len() {
+                    while status.is_ok() {
+                        let Some((top_ord, j)) = c.heap.peek_min() else {
+                            break;
+                        };
+                        if top_ord != ord {
+                            break;
+                        }
                         while status.is_ok() && c.head[j].ord == ord {
                             let h = c.head[j];
                             let off = c.off[j];
@@ -428,6 +429,9 @@ unsafe fn runs_merge_level(
                             if status.is_ok() {
                                 status = cursor_head(&mut c, j, err);
                             }
+                        }
+                        if status.is_ok() {
+                            c.heap.replace_root(c.head[j].ord, j);
                         }
                     }
                     if status.is_ok() && !k.is_null() && ((*k).narrivals > 0 || !nodes.is_empty()) {
@@ -505,6 +509,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_open(
                 off: Vec::new(),
                 end: Vec::new(),
                 head: Vec::new(),
+                heap: sift_f2_cube::run_merge::RunMergeHeap::with_capacity(nruns as usize),
             },
         });
         cursors_open(&v, 0, nruns, &mut state.c)?;
@@ -528,7 +533,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
             *out = ptr::null_mut();
             (v, sp, &mut *it)
         };
-        let Some(first_i) = cursors_min(&itr.c) else {
+        let Some((ord, _first_i)) = itr.c.heap.peek_min() else {
             return SiftStatus::Ok;
         };
         let pool = v.end_nodes;
@@ -541,13 +546,15 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
             (*pool).limit = *v.budget as u64;
         }
         sift_scpool_attach_budget(pool, *v.pool_budget_ptr);
-        let ord = itr.c.head[first_i].ord;
         let mut k = ptr::null_mut();
         crate::try_status!(crate::status_of(
             err,
             sift_rs_f2a_sbld_key_new(b, ord, &mut k)
         ));
-        for i in first_i..itr.c.head.len() {
+        while let Some((top_ord, i)) = itr.c.heap.peek_min() {
+            if top_ord != ord {
+                break;
+            }
             while itr.c.head[i].ord == ord {
                 let len = itr.c.head[i].len;
                 let (mut owned, mut p) = (ptr::null_mut(), ptr::null());
@@ -571,6 +578,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
                 crate::try_status!(st2);
                 crate::try_status!(cursor_head(&mut itr.c, i, err));
             }
+            itr.c.heap.replace_root(itr.c.head[i].ord, i);
         }
         *nodes = sift_scpool_section(pool);
         *nnodes = ((*pool).len / (size_of::<NodeRecC>() as u64)) as u32;

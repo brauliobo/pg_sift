@@ -1,11 +1,11 @@
 use crate::lock::ovf_hash::{
-    COvfRoot, CStripeView, IsTransactionState, OVF_AREA, OVF_EMPTIED, OVF_OWNER, OVF_SPARE,
-    dsa_addr, dsa_free, ensure_area, find_tagged_slice, in_table_ptr, is_root, ovf_hash_delete_key,
-    ovf_hash_find, ovf_hash_insert, ovf_hash_rebuild, push_emptied, read_stripe_view, reset_tagged,
-    root_chunk, root_chunk_dp, root_chunk_set, sift_r3_ovf_chunks_out_add,
-    sift_r3_ovf_chunks_out_read, sift_r3_ovf_dsa_alloc_chunk, sift_r3_ovf_handle_of,
-    sift_r3_ovf_kept_read, sift_r3_ovf_kept_write, sift_r3_ovf_point_spare_taken,
-    sift_r3_ovf_stripe_lwlock, sift_r3_ovf_total_n_add, take_spare,
+    COvfHashPage, COvfRoot, CStripeView, IsTransactionState, OVF_AREA, OVF_EMPTIED, OVF_OWNER,
+    OVF_SPARE, dsa_addr, dsa_free, ensure_area, find_tagged_slice, in_table_ptr, is_root,
+    ovf_hash_delete_key, ovf_hash_find, ovf_hash_insert, ovf_hash_rebuild, push_emptied,
+    read_stripe_view, reset_tagged, root_chunk, root_chunk_dp, root_chunk_set,
+    sift_r3_ovf_chunks_out_add, sift_r3_ovf_chunks_out_read, sift_r3_ovf_dsa_alloc_chunk,
+    sift_r3_ovf_handle_of, sift_r3_ovf_kept_read, sift_r3_ovf_kept_write,
+    sift_r3_ovf_point_spare_taken, sift_r3_ovf_stripe_lwlock, sift_r3_ovf_total_n_add, take_spare,
 };
 pub use crate::lock::ovf_hash::{
     CSiftRowLockChunk, CSiftRowLockCount, SIFT_ROWLOCK_BUCKETS, SIFT_ROWLOCK_CHUNK_ENTRIES,
@@ -14,9 +14,9 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_table_am::lock_ovf::{
-    OVF_ROOT_DIR_PAGES, OVF_ROOT_HASH_PAGES, OVF_ROOT_MAGIC, root_can_drop_dir, root_chunk_cap,
-    root_max_entries, root_needs_dir_spare, root_needs_hash_spare, root_needs_rehash,
-    root_should_shrink_hash,
+    OVF_HPAGE_MASK, OVF_HPAGE_SHIFT, OVF_ROOT_DIR_PAGES, OVF_ROOT_HASH_PAGES, OVF_ROOT_MAGIC,
+    root_can_drop_dir, root_chunk_cap, root_max_entries, root_needs_dir_spare,
+    root_needs_hash_spare, root_needs_rehash, root_should_shrink_hash, slot_pack,
 };
 use sift_table_f2::lock::{RowLockEntry, RowLockKey, SIFT_ROWLOCK_COMMITTED_UPD};
 pub unsafe fn sift_rowlock_area_map(t: *mut crate::leaf::lock::CSiftRowLockTable) {
@@ -391,6 +391,23 @@ pub unsafe fn sift_rowlock_add(
         e
     }
 }
+unsafe fn finish_root_rehash(area: *mut sift_abi::PgDsaArea, r: &mut COvfRoot) {
+    unsafe {
+        if root_should_shrink_hash(r.nhash_pages, r.nalloc_hash, r.nentries) {
+            let mut target = r.nhash_pages / 2;
+            while root_should_shrink_hash(target, target, r.nentries) {
+                target /= 2;
+            }
+            for i in target..r.nalloc_hash {
+                push_emptied(area, r.hash_pages[i as usize]);
+            }
+            r.nalloc_hash = target;
+            ovf_hash_rebuild(area, r, target);
+        } else if root_needs_rehash(r.nhash_pages, r.nused, r.ntomb) {
+            ovf_hash_rebuild(area, r, r.nhash_pages);
+        }
+    }
+}
 unsafe fn remove_from_root(
     t: *mut crate::leaf::lock::CSiftRowLockTable,
     si: c_int,
@@ -399,6 +416,7 @@ unsafe fn remove_from_root(
     r: &mut COvfRoot,
     e: *mut RowLockEntry,
     tag: &mut u8,
+    defer_rehash: bool,
 ) {
     let e_in_tbl = in_table_ptr(v, e);
     let last_cid = r.nchunks - 1;
@@ -413,12 +431,25 @@ unsafe fn remove_from_root(
         let mut e_cid = 0u32;
         let mut e_idx = 0u32;
         let mut have_e_loc = false;
+        let mut last_pos = 0u32;
+        let mut have_last_pos = false;
         if r.nhash_pages > 0 {
             if !e_in_tbl {
                 have_e_loc =
                     ovf_hash_delete_key(area, r, &(*e).key, Some(&mut e_cid), Some(&mut e_idx));
-            }
-            if e != last {
+                if e != last {
+                    have_last_pos = !ovf_hash_find(
+                        area,
+                        r,
+                        &(*last).key,
+                        Some(&mut last_pos),
+                        None,
+                        None,
+                        ptr::null_mut(),
+                    )
+                    .is_null();
+                }
+            } else if e != last {
                 let _ = ovf_hash_delete_key(area, r, &(*last).key, None, None);
             }
         }
@@ -432,7 +463,16 @@ unsafe fn remove_from_root(
                     e_cid = cid;
                     e_idx = idx;
                 }
-                ovf_hash_insert(area, r, &(*e).key, e_cid, e_idx, *tag);
+                if have_last_pos {
+                    let hp = dsa_addr::<COvfHashPage>(
+                        area,
+                        r.hash_pages[(last_pos >> OVF_HPAGE_SHIFT) as usize],
+                    );
+                    (*hp).slots[(last_pos & OVF_HPAGE_MASK) as usize] =
+                        slot_pack(e_cid, *tag, e_idx);
+                } else {
+                    ovf_hash_insert(area, r, &(*e).key, e_cid, e_idx, *tag);
+                }
             }
         }
         sift_r3_ovf_total_n_add(t, si, -1);
@@ -457,23 +497,22 @@ unsafe fn remove_from_root(
             r.ndir_pages -= 1;
             push_emptied(area, r.chunk_dirs[r.ndir_pages as usize]);
         }
-        if root_should_shrink_hash(r.nhash_pages, r.nalloc_hash, r.nentries) {
-            let half = r.nhash_pages / 2;
-            for i in half..r.nalloc_hash {
-                push_emptied(area, r.hash_pages[i as usize]);
+        if defer_rehash {
+            let cap = r.nhash_pages << OVF_HPAGE_SHIFT;
+            if r.nhash_pages > 0 && r.nused + r.ntomb + 1 >= cap {
+                ovf_hash_rebuild(area, r, r.nhash_pages);
             }
-            r.nalloc_hash = half;
-            ovf_hash_rebuild(area, r, half);
-        } else if root_needs_rehash(r.nhash_pages, r.nused, r.ntomb) {
-            ovf_hash_rebuild(area, r, r.nhash_pages);
+        } else {
+            finish_root_rehash(area, r);
         }
     }
 }
-pub unsafe fn sift_rowlock_remove_tagged(
+unsafe fn remove_tagged_inner(
     t: *mut crate::leaf::lock::CSiftRowLockTable,
     si: c_int,
     e: *mut RowLockEntry,
     tag: *mut u8,
+    defer_rehash: bool,
 ) {
     let area = OVF_AREA.get();
     unsafe {
@@ -482,7 +521,7 @@ pub unsafe fn sift_rowlock_remove_tagged(
         let c: *mut CSiftRowLockChunk = if head != 0 {
             let p = dsa_addr::<COvfRoot>(area, head);
             if is_root(p) {
-                remove_from_root(t, si, &v, area, &mut *p, e, &mut *(tag));
+                remove_from_root(t, si, &v, area, &mut *p, e, &mut *(tag), defer_rehash);
                 return;
             }
             p.cast::<CSiftRowLockChunk>()
@@ -508,6 +547,41 @@ pub unsafe fn sift_rowlock_remove_tagged(
         if !c.is_null() && (*c).n == 0 {
             *v.overflow = (*c).next;
             push_emptied(area, head);
+        }
+    }
+}
+pub unsafe fn sift_rowlock_remove_tagged(
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
+    si: c_int,
+    e: *mut RowLockEntry,
+    tag: *mut u8,
+) {
+    unsafe { remove_tagged_inner(t, si, e, tag, false) };
+}
+pub unsafe fn sift_rowlock_remove_tagged_deferred(
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
+    si: c_int,
+    e: *mut RowLockEntry,
+    tag: *mut u8,
+) {
+    unsafe { remove_tagged_inner(t, si, e, tag, true) };
+}
+pub unsafe fn sift_rowlock_finish_deferred(
+    t: *mut crate::leaf::lock::CSiftRowLockTable,
+    si: c_int,
+) {
+    let area = OVF_AREA.get();
+    if area.is_null() {
+        return;
+    }
+    unsafe {
+        let v = read_stripe_view(t, si);
+        let head = *v.overflow;
+        if head != 0 {
+            let p = dsa_addr::<COvfRoot>(area, head);
+            if is_root(p) {
+                finish_root_rehash(area, &mut *p);
+            }
         }
     }
 }
@@ -557,13 +631,15 @@ pub unsafe fn sift_rowlock_sweep(
 ) {
     let area = OVF_AREA.get();
     let mut oldest = 0u64;
+    let mut dropped = false;
     unsafe {
         let v = read_stripe_view(t, si);
         let mut i = 0usize;
         while i < usize::from(*v.table_n) {
             let e = v.entries.add(i);
             if drop_fn(e, arg) {
-                sift_rowlock_remove_tagged(t, si, e, v.tags.add(i));
+                dropped = true;
+                sift_rowlock_remove_tagged_deferred(t, si, e, v.tags.add(i));
             } else {
                 note_kept(&*e, &mut oldest);
                 i += 1;
@@ -600,7 +676,8 @@ pub unsafe fn sift_rowlock_sweep(
                     }
                     let e = (*c).entries.as_mut_ptr().add(j as usize);
                     if drop_fn(e, arg) {
-                        sift_rowlock_remove_tagged(
+                        dropped = true;
+                        sift_rowlock_remove_tagged_deferred(
                             t,
                             si,
                             e,
@@ -613,6 +690,9 @@ pub unsafe fn sift_rowlock_sweep(
                 }
                 cid += 1;
             }
+        }
+        if dropped {
+            sift_rowlock_finish_deferred(t, si);
         }
         if !area.is_null() || *v.overflow == 0 {
             sift_r3_ovf_kept_write(t, si, if *v.overflow == 0 { 0 } else { oldest });

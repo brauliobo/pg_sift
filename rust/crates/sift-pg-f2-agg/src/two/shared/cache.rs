@@ -148,6 +148,10 @@ pub(crate) struct TwoSharedScanState {
     pub span_cx: *mut HostMemCtx,
     pub part_mem: CSiftMemTracker,
     pub part_cx: *mut HostMemCtx,
+    pub pok_scratch: Vec<usize>,
+    pub pchk_scratch: Vec<usize>,
+    pub data_rej_scratch: Vec<bool>,
+    pub whole_done_scratch: Vec<bool>,
 }
 #[inline]
 pub(crate) fn two_preagg_dist_cap(pb: &CTwoPartBind, j: usize) -> u32 {

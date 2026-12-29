@@ -224,6 +224,22 @@ impl CandSet {
         }
     }
     #[inline]
+    pub fn range(&self, lo: u64, hi: u64) -> (usize, usize) {
+        self.order.range(lo, hi)
+    }
+    pub unsafe fn may_hold(&self, done: *const bool, tid_min: u64, tid_max: u64) -> bool {
+        if tid_max == 0 {
+            return true;
+        }
+        let (from, to) = self.order.range(tid_min, tid_max);
+        for &idx in &self.order.ord[from..to] {
+            if unsafe { !*done.add(idx as usize) } {
+                return true;
+            }
+        }
+        false
+    }
+    #[inline]
     fn first_for(&self, tid: u64) -> u32 {
         let mut h = (fmix64(tid) as usize) & self.mask;
         while self.slots[h] != 0
@@ -317,6 +333,8 @@ fn locate_via_tid_hash(
     part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     cs: &CandSet,
+    tid_min: u64,
+    tid_max: u64,
     done: *mut bool,
     remaining: usize,
     mk: &mut Vec<CDvMark>,
@@ -324,8 +342,32 @@ fn locate_via_tid_hash(
     rm: *const c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
+        let o = &cs.order;
+        let use_range = tid_max != 0 && rm.is_null();
+        let (from, to) = if use_range {
+            o.range(tid_min, tid_max)
+        } else {
+            (0, o.ord.len())
+        };
+        if use_range && from == to {
+            return Ok(true);
+        }
+        let range_rem = if use_range {
+            let mut c = 0usize;
+            for &idx in &o.ord[from..to] {
+                if !*done.add(idx as usize) {
+                    c += 1;
+                }
+            }
+            if c == 0 {
+                return Ok(true);
+            }
+            c
+        } else {
+            remaining
+        };
         let nrows = part_nrows_of(part);
-        if remaining == 0 || nrows < SIFT_TID_HASH_MIN_ROWS || (remaining as u64) * 32 >= nrows {
+        if range_rem == 0 || nrows < SIFT_TID_HASH_MIN_ROWS || (range_rem as u64) * 32 >= nrows {
             return Ok(false);
         }
         let se = sift_r3_del_part_section(part, SEC_TID_HASH);
@@ -353,13 +395,12 @@ fn locate_via_tid_hash(
         {
             return Ok(false);
         }
-        let o = &cs.order;
-        let mut targets: Vec<(u32, usize)> = Vec::with_capacity(remaining);
-        let mut k = 0usize;
-        while k < o.ord.len() {
+        let mut targets: Vec<(u32, usize)> = Vec::with_capacity(range_rem);
+        let mut k = from;
+        while k < to {
             let tid = (*o.recs.add(o.ord[k] as usize)).tid;
             let mut first_unres: Option<usize> = None;
-            while k < o.ord.len() && (*o.recs.add(o.ord[k] as usize)).tid == tid {
+            while k < to && (*o.recs.add(o.ord[k] as usize)).tid == tid {
                 if !*done.add(o.ord[k] as usize) && first_unres.is_none() {
                     first_unres = Some(k);
                 }
@@ -388,8 +429,8 @@ fn locate_via_tid_hash(
             done,
             cur_ord: 0,
             cur_tid: 0,
-            hits: Vec::with_capacity(remaining),
-            cap: remaining,
+            hits: Vec::with_capacity(range_rem),
+            cap: range_rem,
         };
         let mut res = Ok(());
         for &(_, ord_idx) in &targets {
@@ -492,6 +533,8 @@ pub(crate) fn locate_ordered_impl(
     part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     cs: &CandSet,
+    tid_min: u64,
+    tid_max: u64,
     done: *mut bool,
     remaining: usize,
     mk: &mut Vec<CDvMark>,
@@ -508,6 +551,8 @@ pub(crate) fn locate_ordered_impl(
             part,
             dir,
             cs,
+            tid_min,
+            tid_max,
             done,
             remaining.saturating_sub(mk.len()),
             mk,
@@ -570,12 +615,13 @@ pub unsafe fn sift_del_locate(
     }
 }
 
-pub unsafe fn sift_r3_del_locate(
+pub(crate) unsafe fn sift_r3_del_locate_with_cs(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
-    recs: *const CPendDelRec,
-    n: c_int,
+    cs: &CandSet,
+    tid_min: u64,
+    tid_max: u64,
     done: *mut bool,
     marks_out: &mut *mut CDvMark,
     base: *const CDvImage,
@@ -583,15 +629,25 @@ pub unsafe fn sift_r3_del_locate(
     out_n: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let cs = CandSet::build(recs, n);
         let mut remaining = 0usize;
-        for i in 0..n.max(0) as usize {
-            if !*done.add(i) {
-                remaining += 1;
+        if tid_max != 0 && rm.is_null() {
+            let (from, to) = cs.range(tid_min, tid_max);
+            for &idx in &cs.order.ord[from..to] {
+                if !*done.add(idx as usize) {
+                    remaining += 1;
+                }
+            }
+        } else {
+            for i in 0..cs.order.ord.len() {
+                if !*done.add(i) {
+                    remaining += 1;
+                }
             }
         }
         let mut mk: Vec<CDvMark> = Vec::new();
-        locate_ordered_impl(rel, part, dir, &cs, done, remaining, &mut mk, base, rm)?;
+        locate_ordered_impl(
+            rel, part, dir, cs, tid_min, tid_max, done, remaining, &mut mk, base, rm,
+        )?;
         if mk.is_empty() {
             *marks_out = ptr::null_mut();
             *out_n = 0;
@@ -608,6 +664,26 @@ pub unsafe fn sift_r3_del_locate(
             *out_n = mk.len() as i32;
         }
         Ok(())
+    }
+}
+
+pub unsafe fn sift_r3_del_locate(
+    rel: *mut HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    dir: *const CGranuleDesc,
+    recs: *const CPendDelRec,
+    n: c_int,
+    done: *mut bool,
+    marks_out: &mut *mut CDvMark,
+    base: *const CDvImage,
+    rm: *const c_void,
+    out_n: *mut c_int,
+) -> Result<(), SiftError> {
+    unsafe {
+        let cs = CandSet::build(recs, n);
+        sift_r3_del_locate_with_cs(
+            rel, part, dir, &cs, 0, 0, done, marks_out, base, rm, out_n,
+        )
     }
 }
 

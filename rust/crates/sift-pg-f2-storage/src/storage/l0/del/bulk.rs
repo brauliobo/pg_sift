@@ -4,7 +4,7 @@ use crate::f2::storage::common::{
 };
 use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
 use crate::f2::storage::l0::del::delete::{
-    sift_r3_del_drop_aborted, sift_r3_del_locate, sift_r3_del_unresolved_waiting,
+    CandSet, sift_r3_del_drop_aborted, sift_r3_del_locate_with_cs, sift_r3_del_unresolved_waiting,
 };
 use crate::f2::storage::l0::del::{
     INVALID_BLOCK_NUMBER, SIFT_PEND_DEL_WAIT_INDEX, SIFT_PEND_DEL_WAIT_SLAB,
@@ -121,12 +121,13 @@ pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
     }
 }
 
-pub unsafe fn sift_rs_del_locate_part(
+pub(crate) unsafe fn sift_rs_del_locate_part_with_cs(
     rel: *mut HostRel,
     d: *const CPartDesc,
     part_id: u64,
-    recs: *const CPendDelRec,
-    n: c_int,
+    cs: &CandSet,
+    tid_min: u64,
+    tid_max: u64,
     done: *mut bool,
     mk_out: &mut *mut CDvMark,
     dead_out: *mut *const CDvImage,
@@ -158,12 +159,13 @@ pub unsafe fn sift_rs_del_locate_part(
             sift_r3_dv_image_read(rel, d, grows, unaborted_out, &mut dead)?;
         }
         let mut nm = 0;
-        sift_r3_del_locate(
+        sift_r3_del_locate_with_cs(
             rel,
             part,
             dir,
-            recs,
-            n,
+            cs,
+            tid_min,
+            tid_max,
             done,
             mk_out,
             dead.cast_const(),
@@ -175,6 +177,42 @@ pub unsafe fn sift_rs_del_locate_part(
         *dead_out = dead.cast_const();
         *nm_out = nm;
         Ok(())
+    }
+}
+
+pub unsafe fn sift_rs_del_locate_part(
+    rel: *mut HostRel,
+    d: *const CPartDesc,
+    part_id: u64,
+    recs: *const CPendDelRec,
+    n: c_int,
+    done: *mut bool,
+    mk_out: &mut *mut CDvMark,
+    dead_out: *mut *const CDvImage,
+    rm: *const c_void,
+    ngranules_out: &mut u32,
+    grows_out: &mut *mut u16,
+    unaborted_out: &mut bool,
+    nm_out: &mut c_int,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let cs = CandSet::build(recs, n);
+        sift_rs_del_locate_part_with_cs(
+            rel,
+            d,
+            part_id,
+            &cs,
+            0,
+            0,
+            done,
+            mk_out,
+            dead_out,
+            rm,
+            ngranules_out,
+            grows_out,
+            unaborted_out,
+            nm_out,
+        )
     }
 }
 pub unsafe fn sift_rs_del_apply_dv_delta(

@@ -52,6 +52,7 @@ pub struct DecodedWbufDoc {
 #[derive(Debug, Default)]
 pub struct WbufReaderDriver {
     pub seg_gen: u64,
+    pub need_pos: bool,
     pub pos: usize,
     pub used: usize,
     pub pflags: u16,
@@ -72,8 +73,13 @@ pub struct WbufReaderDriver {
 
 impl WbufReaderDriver {
     pub fn new(seg_gen: u64) -> Self {
+        Self::with_need_pos(seg_gen, true)
+    }
+
+    pub fn with_need_pos(seg_gen: u64, need_pos: bool) -> Self {
         Self {
             seg_gen,
+            need_pos,
             ..Self::default()
         }
     }
@@ -98,7 +104,12 @@ impl WbufReaderDriver {
         }
     }
 
-    fn append_piece(&mut self, rec: &[u8], has_pos: &mut bool) -> Result<(), SiftError> {
+    fn append_piece(
+        &mut self,
+        rec: &[u8],
+        has_pos: &mut bool,
+        decode_pos: bool,
+    ) -> Result<(), SiftError> {
         let flags = u16_at(rec, 6);
         let nterms = usize::from(u16_at(rec, 8));
         let termbytes = usize::from(u16_at(rec, 12));
@@ -121,7 +132,7 @@ impl WbufReaderDriver {
         self.aterms
             .extend_from_slice(&rec[terms_off..terms_off + termbytes]);
 
-        if (flags & SIFT_WBUF_POS) != 0 {
+        if decode_pos && (flags & SIFT_WBUF_POS) != 0 {
             let base = wbuf_rec_raw_size(nterms, termbytes, nfields);
             let hdr = u16_at(rec, base);
             let has_empty = (hdr & WBUF_POS_HAS_EMPTY) != 0;
@@ -196,7 +207,9 @@ impl WbufReaderDriver {
                 let len_off = tf_off + nterms;
                 let terms_off = len_off + nterms;
                 let mut pos_off = 0usize;
-                if has_pos {
+                let decode_pos = has_pos && self.need_pos && !deleted;
+                has_pos = decode_pos;
+                if decode_pos {
                     self.aposlen.resize(nterms, 0);
                     wbuf_decode_pos_lens(
                         rec,
@@ -240,8 +253,9 @@ impl WbufReaderDriver {
                     self.afdl[f] = u16_at(rec, WBUF_DOC_HDR_SIZE + f * 2);
                 }
             }
+            let decode_pos = self.need_pos && !deleted;
             let first_rec = rec.to_vec();
-            self.append_piece(&first_rec, &mut has_pos)?;
+            self.append_piece(&first_rec, &mut has_pos, decode_pos)?;
             loop {
                 if self.pos < self.used || (self.pflags & SIFT_WBUFPAGE_SPANS) == 0 {
                     break;
@@ -265,7 +279,7 @@ impl WbufReaderDriver {
                 }
                 self.pos += np.size;
                 let piece_copy = nrec.to_vec();
-                self.append_piece(&piece_copy, &mut has_pos)?;
+                self.append_piece(&piece_copy, &mut has_pos, decode_pos)?;
             }
             return Ok(Some(DecodedWbufDoc {
                 tid_bytes,

@@ -461,22 +461,21 @@ pub(super) fn shared_disable_deferred(sh: &mut TwoSharedScanState, any_partial: 
     }
     true
 }
-pub(super) fn collect_pair_ptrs(sh: &TwoSharedScanState) -> (Vec<usize>, Vec<usize>) {
-    let mut pok = Vec::with_capacity(sh.narms);
-    let mut pchk = Vec::with_capacity(sh.narms);
+pub(super) fn fill_pair_ptrs(sh: &mut TwoSharedScanState) {
+    sh.pok_scratch.resize(sh.narms, 0);
+    sh.pchk_scratch.resize(sh.narms, 0);
     unsafe {
         for i in 0..sh.narms {
             let ext = (*sh.ctxs.add(i)).ext;
             if ext.is_null() {
-                pok.push(0);
-                pchk.push(0);
+                sh.pok_scratch[i] = 0;
+                sh.pchk_scratch[i] = 0;
             } else {
-                pok.push((*ext).pair_ok_grans as usize);
-                pchk.push((*ext).pair_check_grans as usize);
+                sh.pok_scratch[i] = (*ext).pair_ok_grans as usize;
+                sh.pchk_scratch[i] = (*ext).pair_check_grans as usize;
             }
         }
     }
-    (pok, pchk)
 }
 pub(super) unsafe fn shared_record_cov(
     sh: &mut TwoSharedScanState,
@@ -536,8 +535,10 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
                 let mut any_data_rej = false;
                 let mut first_ok = -1i32;
                 let mut ok_mask = 0u64;
-                let mut data_rej = vec![false; sh.narms];
-                let mut whole_done = vec![false; sh.narms];
+                sh.data_rej_scratch.resize(sh.narms, false);
+                sh.data_rej_scratch.fill(false);
+                sh.whole_done_scratch.resize(sh.narms, false);
+                sh.whole_done_scratch.fill(false);
                 for i in 0..sh.narms {
                     if !sh.active[i] {
                         continue;
@@ -557,14 +558,14 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
                         }
                         any_partial |= ci.gran_partial;
                         sh.whole_sets[i].insert(part_gen);
-                        whole_done[i] = true;
+                        sh.whole_done_scratch[i] = true;
                     } else {
                         all_ok = false;
-                        data_rej[i] = ci.gran_data_rejected;
-                        any_data_rej |= data_rej[i];
+                        sh.data_rej_scratch[i] = ci.gran_data_rejected;
+                        any_data_rej |= sh.data_rej_scratch[i];
                     }
                 }
-                let (pok, pchk) = collect_pair_ptrs(sh);
+                fill_pair_ptrs(sh);
                 let step = decide_whole_part_step(
                     sh.deferred_stream,
                     !sh.cov.is_null(),
@@ -579,10 +580,10 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
                     sh.lead_idx,
                     &mut sh.active,
                     &mut sh.arm_bailed,
-                    &data_rej,
-                    &whole_done,
-                    &pok,
-                    &pchk,
+                    &sh.data_rej_scratch,
+                    &sh.whole_done_scratch,
+                    &sh.pok_scratch,
+                    &sh.pchk_scratch,
                 );
                 sh.lead_idx = step.new_lead_idx;
                 if step.action == SharedStepAction::BailAllReturnFalse {

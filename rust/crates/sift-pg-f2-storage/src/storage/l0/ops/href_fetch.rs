@@ -123,6 +123,57 @@ pub unsafe fn sift_href_unique_blocks(refs: *const CL0HeapRef, n: u32, out: *mut
         k as u32
     }
 }
+pub(crate) fn href_prefilter_direct<Fx, Fp>(
+    refs: &mut [CL0HeapRef],
+    drop_unseen: bool,
+    mut xid_status: Fx,
+    mut pend_deleted: Fp,
+) -> Result<u32, SiftError>
+where
+    Fx: FnMut(u32) -> Result<c_int, SiftError>,
+    Fp: FnMut(&CL0HeapRef) -> Result<bool, SiftError>,
+{
+    let mut k = 0usize;
+    for i in 0..refs.len() {
+        let r = refs[i];
+        let mut keep = true;
+        if xid_is_normal(r.xmin) {
+            let st = xid_status(r.xmin)?;
+            keep = st != XACT_ABORTED && !(drop_unseen && st == SIFT_XSTAT_NOT_SEEN);
+        }
+        if keep && pend_deleted(&r)? {
+            keep = false;
+        }
+        if keep {
+            refs[k] = r;
+            k += 1;
+        }
+    }
+    Ok(k as u32)
+}
+pub(crate) fn href_resolve_direct<Ff, Fc, Fh>(
+    refs: &[CL0HeapRef],
+    mut fetch: Ff,
+    mut is_current: Fc,
+    mut hit: Fh,
+) -> Result<u32, SiftError>
+where
+    Ff: FnMut(&CL0HeapRef) -> Result<Option<CHrefTuple>, SiftError>,
+    Fc: FnMut(u32) -> bool,
+    Fh: FnMut(&CL0HeapRef, u32, u32) -> Result<(), SiftError>,
+{
+    let mut hits = 0u32;
+    for r in refs {
+        let Some(t) = fetch(r)? else {
+            continue;
+        };
+        let xmin = r.xmin;
+        let cmin = if is_current(xmin) { t.cmin } else { 0 };
+        hit(r, if t.frozen { FROZEN_XID } else { xmin }, cmin)?;
+        hits += 1;
+    }
+    Ok(hits)
+}
 pub unsafe fn sift_href_prefilter(
     p_0: *mut CL0HeapRef,
     p_1: u32,
@@ -139,29 +190,26 @@ pub unsafe fn sift_r3_href_prefilter(
     out: *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (v, mut k) = (&*vis, 0usize);
-        let _eb = SiftErrBuf::default();
-        for i in 0..n as usize {
-            let r = *refs.add(i);
-            let mut keep = true;
-            if xid_is_normal(r.xmin) {
+        let v = &*vis;
+        let slice = sift_pg_base::guard::opt_slice_mut(refs, n as usize);
+        let k = href_prefilter_direct(
+            slice,
+            drop_unseen,
+            |xmin| {
                 let mut st = 0;
-                sift_r3_l0h_vis_xid_status_try(vis, r.xmin, &mut st)?;
-                keep = st != XACT_ABORTED && !(drop_unseen && st == SIFT_XSTAT_NOT_SEEN);
-            }
-            if keep && v.pend_deleted.is_some() {
-                let mut del = false;
-                sift_r3_l0h_vis_pend_del_try(vis, &r, &mut del)?;
-                if del {
-                    keep = false;
+                sift_r3_l0h_vis_xid_status_try(vis, xmin, &mut st)?;
+                Ok(st)
+            },
+            |r| {
+                if v.pend_deleted.is_none() {
+                    return Ok(false);
                 }
-            }
-            if keep {
-                *refs.add(k) = r;
-                k += 1;
-            }
-        }
-        *out = k as u32;
+                let mut del = false;
+                sift_r3_l0h_vis_pend_del_try(vis, r, &mut del)?;
+                Ok(del)
+            },
+        )?;
+        *out = k;
         Ok(())
     }
 }
@@ -172,25 +220,21 @@ pub unsafe fn sift_r3_href_resolve(
     out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (h, mut hits) = (&*heap, 0u32);
-        let _eb = SiftErrBuf::default();
-        for i in 0..n as usize {
-            let r = refs.add(i);
-            let (mut t, mut ok) = (CHrefTuple::default(), false);
-            sift_r3_l0h_heap_fetch_try(heap, r, &mut t, &mut ok)?;
-            if !ok {
-                continue;
-            }
-            let xmin = (*r).xmin;
-            let cmin = if (h.is_current)(h.ctx, xmin) {
-                t.cmin
-            } else {
-                0
-            };
-            sift_r3_l0h_heap_hit_try(heap, r, if t.frozen { FROZEN_XID } else { xmin }, cmin)?;
-            hits += 1;
-        }
-        *out = hits;
+        let slice = if n == 0 || refs.is_null() {
+            &[]
+        } else {
+            core::slice::from_raw_parts(refs, n as usize)
+        };
+        *out = href_resolve_direct(
+            slice,
+            |r| {
+                let (mut t, mut ok) = (CHrefTuple::default(), false);
+                sift_r3_l0h_heap_fetch_try(heap, r, &mut t, &mut ok)?;
+                Ok(if ok { Some(t) } else { None })
+            },
+            |xmin| (heap.is_current)(heap.ctx, xmin),
+            |r, xmin, cmin| sift_r3_l0h_heap_hit_try(heap, r, xmin, cmin),
+        )?;
         Ok(())
     }
 }

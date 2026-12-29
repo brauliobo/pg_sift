@@ -347,6 +347,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                 p.mcxt,
                 if use_filter { Some(filter_cb) } else { None },
                 core::ptr::from_mut(p).cast(),
+                p.nphr > 0,
                 &raw mut reader,
                 err,
             ))?;
@@ -388,7 +389,9 @@ pub(crate) unsafe fn bind_wbuf_rs(
                         touched.clear();
                         let (mut tptr, mut pptr) = (doc.terms, doc.pos);
                         for j in 0..(doc.nterms as usize) {
-                            check_interrupts(err)?;
+                            if (j & 1023) == 1023 {
+                                check_interrupts(err)?;
+                            }
                             let tlen = usize::from(*doc.len.add(j));
                             let tslice = slice::from_raw_parts(tptr, tlen);
                             let tf = *doc.tf.add(j);

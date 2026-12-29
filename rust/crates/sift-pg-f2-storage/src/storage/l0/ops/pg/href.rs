@@ -8,8 +8,8 @@ use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::build::metadata_hooks::sift_f2d_pdel_idx_has;
 use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::l0::ops::href_fetch::{
-    CHrefHeap, CHrefTuple, CHrefVis, sift_href_prefilter, sift_href_sort_dedup,
-    sift_href_unique_blocks, sift_r3_href_resolve,
+    CHrefTuple, href_prefilter_direct, href_resolve_direct, sift_href_sort_dedup,
+    sift_href_unique_blocks,
 };
 use crate::f2::storage::l0::rowbuf::{CCell, CRowBuf, sift_r3_rowbuf_add};
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
@@ -259,81 +259,6 @@ pub unsafe fn sift_r3_l0h_href_stage_values_try(
         unit_to_status(res, err)
     }
 }
-struct RsVisCtx {
-    xc: CXidCache,
-    hc: crate::host::CXidHorizonCache,
-    snapshot: bool,
-    px: *const c_void,
-}
-unsafe extern "C" fn rs_vis_status_cb(ctx: *mut c_void, xid: u32) -> c_int {
-    unsafe {
-        let v = &mut *ctx.cast::<RsVisCtx>();
-        if v.snapshot {
-            sift_xid_cache_status(&mut v.xc, xid)
-        } else if { crate::host::sift_xid_horizon_status(&mut v.hc, xid) } == SIFT_H_ABORTED {
-            XACT_ABORTED
-        } else {
-            SIFT_XSTAT_COMMITTED
-        }
-    }
-}
-unsafe extern "C" fn rs_vis_pend_del_cb(ctx: *mut c_void, r: *const CL0HeapRef) -> bool {
-    unsafe {
-        let v = &*ctx.cast::<RsVisCtx>();
-        if v.px.is_null() {
-            return false;
-        }
-        let tid = &(*r).ctid;
-        let t64 =
-            ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16 | u64::from(tid.ip_posid);
-        sift_f2d_pdel_idx_has(v.px.cast(), t64)
-    }
-}
-unsafe extern "C" fn rs_cur_fetch_cb(
-    ctx: *mut c_void,
-    href: *const CL0HeapRef,
-    out: *mut CHrefTuple,
-) -> bool {
-    unsafe {
-        let st = &*ctx.cast::<RsCurState>();
-        let mut fr = StageRows::new(0, 2, st.cur.cast());
-        let tid = (*href).ctid;
-        fr.rows = (&raw const tid).cast_mut().cast();
-        let res = fr.flush_result();
-        if let Err(e) = res {
-            sift_pg_base::pg::frame::pg_result(st.index, move || Err(e));
-            return false;
-        }
-        if fr.count != 0 {
-            {
-                (*out).frozen = fr.detail != 0;
-                (*out).cmin = fr.oid;
-            }
-            true
-        } else {
-            false
-        }
-    }
-}
-unsafe extern "C" fn rs_cur_is_current_cb(_ctx: *mut c_void, xid: u32) -> bool {
-    let mut r = sift_pg_base::req!(StorageMetadata; kind: 5, oid: xid);
-    unsafe { r.inspect() };
-    r.mode != 0
-}
-unsafe extern "C" fn rs_cur_hit_cb(
-    ctx: *mut c_void,
-    href: *const CL0HeapRef,
-    xmin: u32,
-    cmin: u32,
-) {
-    unsafe {
-        let (st, tid) = (&mut *ctx.cast::<RsCurState>(), (*href).ctid);
-        if let Err(e) = { rs_cur_project(st, &tid, xmin, cmin, 0, ptr::null()) } {
-            sift_pg_base::pg::frame::pg_result(st.index, move || Err(e));
-        }
-    }
-}
-
 pub unsafe fn sift_r3_l0h_href_rows_try(
     index: *mut HostRel,
     snap: *mut HostSnap,
@@ -355,32 +280,38 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
                 };
                 sr.mode == SNAPSHOT_MVCC
             };
-            let mut vc = RsVisCtx {
-                xc: core::mem::zeroed(),
-                hc: core::mem::zeroed(),
-                snapshot: mvcc,
-                px,
-            };
+            let mut xc: CXidCache = core::mem::zeroed();
+            let mut hc: crate::host::CXidHorizonCache = core::mem::zeroed();
             if mvcc {
-                {
-                    sift_xid_cache_init(&mut vc.xc, snap)
-                };
+                sift_xid_cache_init(&mut xc, snap);
             } else {
-                {
-                    crate::host::sift_xid_horizon_init(&mut vc.hc, CFullTransactionId { value: 0 });
-                };
+                crate::host::sift_xid_horizon_init(&mut hc, CFullTransactionId { value: 0 });
             }
             if snap.is_null() && !px.is_null() {
-                {
-                    (*rb.cast::<CRowBuf>()).dropped_refs = true
-                };
+                (*rb.cast::<CRowBuf>()).dropped_refs = true;
             }
-            let vis = CHrefVis {
-                ctx: (&raw mut vc).cast(),
-                xid_status: rs_vis_status_cb,
-                pend_deleted: Some(rs_vis_pend_del_cb),
-            };
-            let n1 = sift_href_prefilter(refs, n_in, &vis, mvcc);
+            let n1 = href_prefilter_direct(
+                opt_slice_mut(refs, n_in as usize),
+                mvcc,
+                |xid| {
+                    Ok(if mvcc {
+                        sift_xid_cache_status(&mut xc, xid)
+                    } else if crate::host::sift_xid_horizon_status(&mut hc, xid) == SIFT_H_ABORTED {
+                        XACT_ABORTED
+                    } else {
+                        SIFT_XSTAT_COMMITTED
+                    })
+                },
+                |r| {
+                    if px.is_null() {
+                        return Ok(false);
+                    }
+                    let tid = &r.ctid;
+                    let t64 = ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16
+                        | u64::from(tid.ip_posid);
+                    Ok(sift_f2d_pdel_idx_has(px.cast(), t64))
+                },
+            )?;
             let n = sift_href_sort_dedup(opt_slice_mut(refs, n1 as usize));
             if n > 0 {
                 let mut sr = sift_pg_base::req!(BuildRuntime; kind: 2, mode: 5);
@@ -398,22 +329,38 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
                 let nblks = sift_href_unique_blocks(refs, n, blks.as_mut_ptr());
                 let mut st =
                     open_cur_state(index, snap, false, rb, want_cols, blks.as_mut_ptr(), nblks)?;
-                let heap = CHrefHeap {
-                    ctx: (&raw mut st).cast(),
-                    fetch: rs_cur_fetch_cb,
-                    is_current: rs_cur_is_current_cb,
-                    hit: rs_cur_hit_cb,
-                };
-                let mut resolved: u32 = 0;
-                { sift_r3_href_resolve(refs, n, &heap, &mut resolved) }?;
+                let cur = st.cur;
+                let resolved = href_resolve_direct(
+                    opt_slice_mut(refs, n as usize),
+                    |href| {
+                        let mut fr = StageRows::new(0, 2, cur.cast());
+                        let tid = href.ctid;
+                        fr.rows = (&raw const tid).cast_mut().cast();
+                        fr.flush_result()?;
+                        if fr.count != 0 {
+                            Ok(Some(CHrefTuple {
+                                frozen: fr.detail != 0,
+                                _pad: [0; 3],
+                                cmin: fr.oid,
+                            }))
+                        } else {
+                            Ok(None)
+                        }
+                    },
+                    |xid| {
+                        let mut r = sift_pg_base::req!(StorageMetadata; kind: 5, oid: xid);
+                        r.inspect();
+                        r.mode != 0
+                    },
+                    |href, xmin, cmin| {
+                        let tid = href.ctid;
+                        rs_cur_project(&mut st, &tid, xmin, cmin, 0, ptr::null())
+                    },
+                )?;
                 if resolved < n && snap.is_null() {
-                    {
-                        (*rb.cast::<CRowBuf>()).dropped_refs = true
-                    };
+                    (*rb.cast::<CRowBuf>()).dropped_refs = true;
                 }
-                {
-                    close_cur_state(&st)
-                };
+                close_cur_state(&st);
                 if pushed {
                     let mut pr = sift_pg_base::req!(BuildRuntime; kind: 1, mode: 13);
                     {

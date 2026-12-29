@@ -1,5 +1,6 @@
 use super::par::{two_preagg_batch_add, two_preagg_batch_is_sync, two_preagg_batch_sel_scratch};
-use crate::common::{err_failed, finish_out, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use super::par_batch::{two_preagg_batch_acquire_cx, two_preagg_batch_return_cx};
+use crate::common::{err_failed, finish_out, sift_host_pg_mcxt_reset};
 use crate::map::cohort_kmap::two_preagg_filter_cells;
 use crate::preagg::dist::{
     sift_agg_preagg_dist3_cells_ok, sift_agg_preagg_elem_cal_ok, sift_agg_preagg_elem_post_vis_ok,
@@ -19,9 +20,9 @@ use crate::two::core::comp::{
     two_preagg_verify_ext_gran, two_preagg_verify_month_unit,
 };
 use crate::two::core::pg::{
-    sift_agg_preagg_rows_known, sift_f2agg_mcxt_create, sift_f2pg_two_gran_nulls_read,
-    sift_f2pg_two_gran_read, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_switch,
-    sift_f2pg_two_note_elem_hit, sift_f2pg_two_rel_has_emb_preagg,
+    sift_agg_preagg_rows_known, sift_f2pg_two_gran_nulls_read, sift_f2pg_two_gran_read,
+    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_switch, sift_f2pg_two_note_elem_hit,
+    sift_f2pg_two_rel_has_emb_preagg,
 };
 use crate::two::core::spine::two_preagg_verify_jexpr_gran;
 use crate::two::fill::derived::{
@@ -286,7 +287,7 @@ unsafe fn two_preagg_try_cube(
             let _ = sift_host_pg_mcxt_reset(ctx.gran_scratch_cx, err);
             ctx.gran_scratch_cx
         } else {
-            sift_f2agg_mcxt_create(ctx.gcx, c"sift agg two preagg granule".as_ptr(), err)
+            two_preagg_batch_acquire_cx(ctx, err)
         };
         return_on_error!(err, false);
         let old = sift_f2pg_two_mcxt_switch(gran_cx);
@@ -496,7 +497,7 @@ unsafe fn two_preagg_try_cube(
         }
         if !sync && !queued {
             let mut cl_eb = SiftErrBuf::uninit_header();
-            let _ = sift_host_pg_mcxt_delete(gran_cx, cl_eb.as_mut_ptr());
+            two_preagg_batch_return_cx(ctx, gran_cx, cl_eb.as_mut_ptr());
         }
         done && !err_failed(err)
     }

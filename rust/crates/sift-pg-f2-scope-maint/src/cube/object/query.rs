@@ -54,45 +54,52 @@ pub unsafe fn sift_rs_f2a_scope_slice_cube(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2a_scope_slice_cube_needs(m, slice_id, true, true, out, ok_out) }
 }
-unsafe fn find_overlay_ord(
+enum KeyDispatch {
+    Overlay(u32),
+    PartLocal(SiftScopeL2RootC),
+    Stored(Option<SiftScopeL2RootC>),
+}
+unsafe fn classify_key_read(
     mr: &SiftScopeMetaC,
     key_ord: u32,
+    prefetched_root: Option<&SiftScopeL2RootC>,
     err: &mut SiftErrBuf,
-) -> Result<Option<u32>, SiftStatus> {
+) -> Result<KeyDispatch, SiftStatus> {
     unsafe {
-        if mr.delta_overlay.is_null() {
-            return Ok(None);
+        let has_overlay = !mr.delta_overlay.is_null();
+        let check_v3 = is_native_v3(mr) && key_ord < mr.hdr.nkeys;
+        if !has_overlay && !check_v3 {
+            return Ok(KeyDispatch::Stored(prefetched_root.copied()));
         }
-        let mut br = SiftScopeL2RootC::default();
-        let base_r = &*root_at(mr, key_ord, &mut br, err)?;
-        let mut dord = u32::MAX;
-        let mut ov = ptr::null();
-        crate::check_status(crate::status_of(
-            err,
-            sift_rs_f2a_scope_l2_find_ord(
-                &*mr.delta_overlay,
-                base_r.scope_key,
-                ptr::null_mut(),
-                &mut dord,
-                &mut ov,
-            ),
-        ))?;
-        Ok((!ov.is_null()).then_some(dord))
+        let r = match prefetched_root {
+            Some(r) => *r,
+            None => {
+                let mut scratch = SiftScopeL2RootC::default();
+                *root_at(mr, key_ord, &mut scratch, err)?
+            }
+        };
+        if has_overlay {
+            let mut dord = u32::MAX;
+            let mut ov = ptr::null();
+            crate::check_status(crate::status_of(
+                err,
+                sift_rs_f2a_scope_l2_find_ord(
+                    &*mr.delta_overlay,
+                    r.scope_key,
+                    ptr::null_mut(),
+                    &mut dord,
+                    &mut ov,
+                ),
+            ))?;
+            if !ov.is_null() {
+                return Ok(KeyDispatch::Overlay(dord));
+            }
+        }
+        if check_v3 && (r.flags & SIFT_L2_PART_LOCAL) != 0 {
+            return Ok(KeyDispatch::PartLocal(r));
+        }
+        Ok(KeyDispatch::Stored(Some(r)))
     }
-}
-unsafe fn key_is_part_local(
-    m: *const SiftScopeMetaC,
-    key_ord: u32,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
-    let mut part_local = false;
-    let st = unsafe {
-        crate::status_of(
-            err,
-            sift_f2a_v3_key_is_part_local(m, key_ord, &mut part_local),
-        )
-    };
-    if st.is_ok() { Ok(part_local) } else { Err(st) }
 }
 unsafe fn footer_count_off(
     sec: &SiftScopeSectionC,
@@ -125,42 +132,6 @@ unsafe fn with_dayblock_view(
         Ok(ok)
     }
 }
-enum KeyDispatch {
-    Overlay(u32),
-    PartLocal,
-    Stored,
-}
-unsafe fn classify_key_read(
-    m: *const SiftScopeMetaC,
-    mr: &SiftScopeMetaC,
-    key_ord: u32,
-    err: &mut SiftErrBuf,
-) -> Result<KeyDispatch, SiftStatus> {
-    unsafe {
-        if let Some(dord) = find_overlay_ord(mr, key_ord, err)? {
-            return Ok(KeyDispatch::Overlay(dord));
-        }
-        if key_is_part_local(m, key_ord, err)? {
-            return Ok(KeyDispatch::PartLocal);
-        }
-        Ok(KeyDispatch::Stored)
-    }
-}
-unsafe fn dispatch_key_read(
-    m: *const SiftScopeMetaC,
-    mr: &SiftScopeMetaC,
-    key_ord: u32,
-    err: *mut SiftErrBuf,
-    on_overlay: impl FnOnce(*const SiftScopeMetaC, u32) -> SiftStatus,
-    on_part_local: impl FnOnce() -> SiftStatus,
-) -> Option<SiftStatus> {
-    match unsafe { classify_key_read(m, mr, key_ord, &mut *err) } {
-        Ok(KeyDispatch::Overlay(dord)) => Some(on_overlay(mr.delta_overlay, dord)),
-        Ok(KeyDispatch::PartLocal) => Some(on_part_local()),
-        Ok(KeyDispatch::Stored) => None,
-        Err(st) => Some(st),
-    }
-}
 unsafe fn footer_nonempty_or_false<T>(
     sec: &SiftScopeSectionC,
     ok_out: *mut bool,
@@ -180,8 +151,9 @@ unsafe fn footer_nonempty_or_false<T>(
         }
     }
 }
-pub unsafe fn sift_rs_f2a_scope_key_year_cube_mask_stored(
+pub(crate) unsafe fn sift_rs_f2a_scope_key_year_cube_mask_with_root(
     m: *const SiftScopeMetaC,
+    prefetched_root: *const SiftScopeL2RootC,
     key_ord: u32,
     year: i32,
     need: SiftScopeNeedMaskC,
@@ -190,31 +162,38 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube_mask_stored(
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| unsafe {
         let mr = &*m;
-        if let Some(st) = dispatch_key_read(
-            m,
-            mr,
-            key_ord,
-            err,
-            |ov, dord| {
-                crate::status_of(
+        let pre = prefetched_root.as_ref();
+        let cached_root = match classify_key_read(mr, key_ord, pre, &mut *err) {
+            Ok(KeyDispatch::Overlay(dord)) => {
+                return crate::status_of(
                     err,
-                    sift_rs_f2a_scope_key_year_cube_mask_stored(ov, dord, year, need, out, ok_out),
-                )
-            },
-            || {
-                crate::status_of(
-                    &mut *err,
+                    sift_rs_f2a_scope_key_year_cube_mask_stored(
+                        mr.delta_overlay,
+                        dord,
+                        year,
+                        need,
+                        out,
+                        ok_out,
+                    ),
+                );
+            }
+            Ok(KeyDispatch::PartLocal(_)) => {
+                return crate::status_of(
+                    err,
                     sift_f2a_v3_key_year_cube(m, key_ord, year, need.distinct, out, ok_out),
-                )
-            },
-        ) {
-            return st;
-        }
+                );
+            }
+            Ok(KeyDispatch::Stored(r_opt)) => r_opt,
+            Err(st) => return st,
+        };
         if mr.l2.len > 0 {
             let mut scratch = SiftScopeL2RootC::default();
-            let r = match root_at(mr, key_ord, &mut scratch, err) {
-                Ok(p) => &*p,
-                Err(st) => return st,
+            let r = match cached_root {
+                Some(ref r) => r,
+                None => match root_at(mr, key_ord, &mut scratch, err) {
+                    Ok(p) => &*p,
+                    Err(st) => return st,
+                },
             };
             if r.nmonths == 1 {
                 let mut cell = SiftScopeMonthCellC::default();
@@ -274,6 +253,26 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube_mask_stored(
         *ok_out = false;
         SiftStatus::Ok
     })
+}
+pub unsafe fn sift_rs_f2a_scope_key_year_cube_mask_stored(
+    m: *const SiftScopeMetaC,
+    key_ord: u32,
+    year: i32,
+    need: SiftScopeNeedMaskC,
+    out: *mut SiftScopeCubeAccC,
+    ok_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        sift_rs_f2a_scope_key_year_cube_mask_with_root(
+            m,
+            ptr::null(),
+            key_ord,
+            year,
+            need,
+            out,
+            ok_out,
+        )
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_key_year_cube(
     m: *const SiftScopeMetaC,
@@ -406,8 +405,9 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
         SiftStatus::Ok
     })
 }
-pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
+pub(crate) unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(
     m: *const SiftScopeMetaC,
+    prefetched_root: *const SiftScopeL2RootC,
     key_ord: u32,
     lo_day: i32,
     hi_day: i32,
@@ -417,27 +417,38 @@ pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| unsafe {
         let mr = &*m;
-        if let Some(st) = dispatch_key_read(
-            m,
-            mr,
-            key_ord,
-            err,
-            |ov, dord| {
-                let r = sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
-                    ov, dord, lo_day, hi_day, need, out, ok_out,
-                );
-                crate::status_of(err, r)
-            },
-            || {
-                crate::status_of(
+        match classify_key_read(mr, key_ord, prefetched_root.as_ref(), &mut *err) {
+            Ok(KeyDispatch::Overlay(dord)) => {
+                return crate::status_of(
                     err,
-                    crate::f2::cube::abi::sift_f2a_v3_key_dayrange_cube_mask(
-                        m, key_ord, lo_day, hi_day, need, out, ok_out,
+                    sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
+                        mr.delta_overlay,
+                        dord,
+                        lo_day,
+                        hi_day,
+                        need,
+                        out,
+                        ok_out,
                     ),
-                )
-            },
-        ) {
-            return st;
+                );
+            }
+            Ok(KeyDispatch::PartLocal(r)) => {
+                return crate::status_of(
+                    err,
+                    crate::f2::cube::native_v3_read::sift_rs_f2a_v3_dayrange_cube_with_root(
+                        m,
+                        &r,
+                        false,
+                        lo_day,
+                        hi_day,
+                        crate::f2::cube::extrema::mm_or(need.meas_mask, need.map_mask),
+                        out,
+                        ok_out,
+                    ),
+                );
+            }
+            Ok(KeyDispatch::Stored(_)) => {}
+            Err(st) => return st,
         }
         if lo_day > hi_day {
             *ok_out = false;
@@ -472,6 +483,28 @@ pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
         SiftStatus::Ok
     })
 }
+pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
+    m: *const SiftScopeMetaC,
+    key_ord: u32,
+    lo_day: i32,
+    hi_day: i32,
+    need: SiftScopeNeedMaskC,
+    out: *mut SiftScopeCubeAccC,
+    ok_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(
+            m,
+            ptr::null(),
+            key_ord,
+            lo_day,
+            hi_day,
+            need,
+            out,
+            ok_out,
+        )
+    }
+}
 pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_stored(
     m: *const SiftScopeMetaC,
     key_ord: u32,
@@ -503,7 +536,7 @@ pub unsafe fn sift_rs_f2a_scope_key_days_cubes_stored(
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         let mr = &*m;
-        match classify_key_read(m, mr, key_ord, err) {
+        match classify_key_read(mr, key_ord, None, err) {
             Ok(KeyDispatch::Overlay(dord)) => {
                 return crate::status_of(
                     err,
@@ -518,13 +551,15 @@ pub unsafe fn sift_rs_f2a_scope_key_days_cubes_stored(
                     ),
                 );
             }
-            Ok(KeyDispatch::PartLocal) => {
+            Ok(KeyDispatch::PartLocal(r)) => {
                 return crate::status_of(
                     err,
-                    sift_f2a_v3_key_days_cubes(m, key_ord, lo_day, hi_day, day, has, ok_out),
+                    crate::f2::cube::native_v3_read::sift_rs_f2a_v3_days_cubes_with_root(
+                        m, &r, false, lo_day, hi_day, day, has, ok_out,
+                    ),
                 );
             }
-            Ok(KeyDispatch::Stored) => {}
+            Ok(KeyDispatch::Stored(_)) => {}
             Err(st) => return st,
         }
         if lo_day > hi_day || mr.dayblocks.len == 0 {

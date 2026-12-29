@@ -69,7 +69,8 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
                 let mut n_ok = 0usize;
                 let mut first_ok = -1i32;
                 let mut ok_mask = 0u64;
-                let mut data_rej = vec![false; sh.narms];
+                sh.data_rej_scratch.resize(sh.narms, false);
+                sh.data_rej_scratch.fill(false);
                 for i in 0..sh.narms {
                     if !sh.active[i] {
                         continue;
@@ -97,8 +98,8 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
                         }
                         any_partial |= ci.gran_partial;
                     } else {
-                        data_rej[i] = ci.gran_data_rejected;
-                        any_data_rej |= data_rej[i];
+                        sh.data_rej_scratch[i] = ci.gran_data_rejected;
+                        any_data_rej |= sh.data_rej_scratch[i];
                     }
                     if (i as i32) == sh.lead_idx {
                         lead_ok = ok;
@@ -108,7 +109,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
                         sh.missed[i] = true;
                     }
                 }
-                let (pok, pchk) = collect_pair_ptrs(sh);
+                fill_pair_ptrs(sh);
                 let inp = GranuleStepInput {
                     deferred_stream: sh.deferred_stream,
                     has_cov: !sh.cov.is_null(),
@@ -129,9 +130,9 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
                     &mut sh.active,
                     &mut sh.arm_bailed,
                     &mut sh.missed,
-                    &data_rej,
-                    &pok,
-                    &pchk,
+                    &sh.data_rej_scratch,
+                    &sh.pok_scratch,
+                    &sh.pchk_scratch,
                 );
                 sh.lead_idx = step.new_lead_idx;
                 res = match step.action {
@@ -241,9 +242,14 @@ pub unsafe extern "C" fn sift_rs_two_shared_probe_cb(
                             sh.active[i] = !ctx.permanent_no_cube;
                         }
                     }
-                    let (pok, pchk) = collect_pair_ptrs(sh);
+                    fill_pair_ptrs(sh);
                     let mut bailed: Vec<_> = sh.active.iter().map(|active| !active).collect();
-                    bail_paired_arms(&mut bailed, &mut sh.active, &pok, &pchk);
+                    bail_paired_arms(
+                        &mut bailed,
+                        &mut sh.active,
+                        &sh.pok_scratch,
+                        &sh.pchk_scratch,
+                    );
                     sh.lead_idx = -1;
                     for (i, bail) in bailed.into_iter().enumerate() {
                         (*arms.add(i)).bailed = bail;
@@ -373,6 +379,10 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     span_cx,
                     part_mem,
                     part_cx: part_mem.root_cx,
+                    pok_scratch: vec![0; n],
+                    pchk_scratch: vec![0; n],
+                    data_rej_scratch: vec![false; n],
+                    whole_done_scratch: vec![false; n],
                 });
                 let mut n_init = 0usize;
                 let cohort_stored: *mut c_void;

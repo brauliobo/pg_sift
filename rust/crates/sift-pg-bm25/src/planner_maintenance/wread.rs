@@ -216,6 +216,16 @@ pub(crate) fn wbuf_open(
     filter: Option<SiftWbufPageFilter>,
     filter_arg: *mut c_void,
 ) -> Result<*mut RsPgWbufReader, SiftError> {
+    wbuf_open_ex(index, entry, mcxt, filter, filter_arg, true)
+}
+pub(crate) fn wbuf_open_ex(
+    index: *mut HostRel,
+    entry: &SiftSegEntry,
+    mcxt: *mut sift_abi::HostMemCtx,
+    filter: Option<SiftWbufPageFilter>,
+    filter_arg: *mut c_void,
+    need_pos: bool,
+) -> Result<*mut RsPgWbufReader, SiftError> {
     unsafe {
         let mut page_raw = ptr::null_mut();
         host_status!(pg_alloc, mcxt, BLCKSZ, false, false, &mut page_raw)?;
@@ -233,7 +243,7 @@ pub(crate) fn wbuf_open(
                 used: 0,
                 noted: Vec::new(),
             },
-            drv: WbufReaderDriver::new(entry.seg_gen),
+            drv: WbufReaderDriver::with_need_pos(entry.seg_gen, need_pos),
             drop_handle: ptr::null_mut(),
         });
         let r_ptr = Box::into_raw(r_box);
@@ -372,7 +382,7 @@ pub(crate) unsafe fn wbuf_skipped_fields(r: &RsPgWbufReader, ndocs_io: *mut u64,
 pub(crate) fn wbuf_has_docs(index: *mut HostRel, entry: &SiftSegEntry) -> Result<bool, SiftError> {
     unsafe {
         let mcxt = pg_mcxt_current();
-        let r = wbuf_open(index, entry, mcxt, None, ptr::null_mut())?;
+        let r = wbuf_open_ex(index, entry, mcxt, None, ptr::null_mut(), false)?;
         let mut doc = CSiftWbufDoc::zero();
         let res = wbuf_next(&mut *r, &mut doc);
         wbuf_close(r);
@@ -472,7 +482,14 @@ pub(crate) fn wbuf_walk_totals(
         #[cfg(feature = "testing")]
         TEST_WBUF_WALKS.with(|c| c.set(c.get() + 1));
         let mcxt = pg_mcxt_current();
-        let r = wbuf_open(index, entry, mcxt, Some(no_page_filter), ptr::null_mut())?;
+        let r = wbuf_open_ex(
+            index,
+            entry,
+            mcxt,
+            Some(no_page_filter),
+            ptr::null_mut(),
+            false,
+        )?;
         let mut doc = CSiftWbufDoc::zero();
         let res = (|| -> Result<(u64, u64), SiftError> {
             let rr = &mut *r;
@@ -505,10 +522,11 @@ pub(crate) unsafe fn wbuf_open_st(
     mcxt: *mut sift_abi::HostMemCtx,
     filter: Option<SiftWbufPageFilter>,
     arg: *mut c_void,
+    need_pos: bool,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let r = wbuf_open(index, &*entry, mcxt, filter, arg)?;
+        let r = wbuf_open_ex(index, &*entry, mcxt, filter, arg, need_pos)?;
         *out = r.cast();
         Ok(())
     }

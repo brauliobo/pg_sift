@@ -448,7 +448,6 @@ pub(super) unsafe fn rank_unit_stg(
             let slack = crate::eval_abi::sum_ub_slack(p.nleaves);
             let total: f64 = r.seg[s].lmax.iter().map(|&v| f64::from(v)).sum();
             let epoch = r.seg[s].epoch;
-            let mut kids_scratch = Vec::new();
             for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, nl)
                 .iter()
                 .enumerate()
@@ -457,7 +456,7 @@ pub(super) unsafe fn rank_unit_stg(
                 let nt = *l.nterms.add(s) as usize;
                 let other = total - f64::from(r.seg[s].lmax[i]);
                 let first = r.seg[s].first[i];
-                kids_scratch.clear();
+                r.kids_scratch.clear();
                 for j in 0..nt {
                     if !l.scoring {
                         break;
@@ -473,23 +472,24 @@ pub(super) unsafe fn rank_unit_stg(
                             crate::posting_tf_api::sift_post_rewind(t.pc.cast());
                             t.pce = epoch;
                         }
-                        kids_scratch.push(crate::posting_api::sift_post_cursor(t.pc.cast()).cast());
+                        r.kids_scratch
+                            .push(crate::posting_api::sift_post_cursor(t.pc.cast()).cast());
                     }
                 }
                 if !orc.is_null() {
-                    if kids_scratch.is_empty() && nt > 0 {
+                    if r.kids_scratch.is_empty() && nt > 0 {
                         let t0 = &mut r.seg[s].term[first];
                         if t0.pce != epoch {
                             crate::posting_tf_api::sift_post_rewind(t0.pc.cast());
                             t0.pce = epoch;
                         }
-                        kids_scratch
+                        r.kids_scratch
                             .push(crate::posting_api::sift_post_cursor(t0.pc.cast()).cast());
                     }
                     rank_cur_set_or_kids(
                         orc.cast(),
-                        kids_scratch.as_ptr(),
-                        kids_scratch.len() as i32,
+                        r.kids_scratch.as_ptr(),
+                        r.kids_scratch.len() as i32,
                     );
                 }
             }

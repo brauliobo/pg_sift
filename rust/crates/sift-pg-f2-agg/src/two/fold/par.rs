@@ -125,6 +125,7 @@ pub(crate) struct TwoPreaggBatchBox {
     pub key_type: [u8; TWO_MAX_KEYS],
     pub workers: Vec<TwoParWorkerState>,
     pub nworkers_prepared: i32,
+    pub cx_pool: Vec<*mut HostMemCtx>,
 }
 pub(super) unsafe extern "C" fn two_batch_gone(arg: *mut c_void) {
     if !arg.is_null() {

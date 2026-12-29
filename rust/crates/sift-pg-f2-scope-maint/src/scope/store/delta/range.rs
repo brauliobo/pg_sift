@@ -1,3 +1,4 @@
+use crate::scope::store::added_rt::sift_f2b_hook_delta_em_scope_key;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::delta::rt::{
     sift_f2b_hook_delta_dset_cand_ids, sift_f2b_hook_delta_em_day_presence,
@@ -18,12 +19,17 @@ use crate::scope::store::over::dv::{
 use crate::scope::store::query_rt::sift_f2b_hook_scube_dset_append;
 use crate::scope::store::status_to_err;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
+use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
+use sift_f2_cube::em_memo::{EmDayPresenceMemo, EmDayPresenceVal};
 use sift_f2_scope_store::delta_plan::{
     RangeDayBounds, RangePeriodStep, decompose_range_periods, distinct_candidate_months,
 };
+thread_local! {
+    static EM_DAY_MEMO: RefCell<EmDayPresenceMemo> = const { RefCell::new(EmDayPresenceMemo::new()) };
+}
 fn range_fill_dsets(
     sc: *mut HostScope,
     root_buf: *const c_void,
@@ -116,6 +122,11 @@ fn range_fill_dsets(
         } else {
             CSiftMeasMask::ZERO
         };
+        let memo_scope =
+            sift_f2b_hook_delta_em_scope_key(sc.cast(), w_dlo, w_dhi, unfiltered_excl, meas_mask);
+        EM_DAY_MEMO.with(|memo| {
+            memo.borrow_mut().ensure_scope(memo_scope);
+        });
         for ei in 0..(nent as usize) {
             let ci = crate::c::sift_host_check_interrupts(&mut eb);
             if ci != SiftStatus::Ok {
@@ -125,24 +136,41 @@ fn range_fill_dsets(
             let ent_id = *ids.add(ei);
             let (mut any_row, mut unknown) = (false, false);
             let (mut present, mut skip) = (CSiftMeasMask::ZERO, CSiftMeasMask::ZERO);
-            let stp = crate::status_of(
-                &mut eb,
-                sift_f2b_hook_delta_em_day_presence(
-                    sc.cast(),
-                    ent_id,
-                    w_dlo,
-                    w_dhi,
-                    unfiltered_excl,
-                    meas_mask,
-                    &mut any_row,
-                    &mut present,
-                    &mut skip,
-                    &mut unknown,
-                ),
-            );
-            if stp != SiftStatus::Ok {
-                sift_f2b_hook_scube_free(cand.as_mut_ptr());
-                status_to_err(stp, &eb)?;
+            let cached = EM_DAY_MEMO.with(|memo| memo.borrow_mut().get(ent_id));
+            if let Some(v) = cached {
+                any_row = v.any_row;
+                unknown = v.unknown;
+                present.w = v.present;
+                skip.w = v.skip;
+            } else {
+                let stp = crate::status_of(
+                    &mut eb,
+                    sift_f2b_hook_delta_em_day_presence(
+                        sc.cast(),
+                        ent_id,
+                        w_dlo,
+                        w_dhi,
+                        unfiltered_excl,
+                        meas_mask,
+                        &mut any_row,
+                        &mut present,
+                        &mut skip,
+                        &mut unknown,
+                    ),
+                );
+                if stp != SiftStatus::Ok {
+                    sift_f2b_hook_scube_free(cand.as_mut_ptr());
+                    status_to_err(stp, &eb)?;
+                }
+                let val = EmDayPresenceVal {
+                    any_row,
+                    unknown,
+                    present: present.w,
+                    skip: skip.w,
+                };
+                EM_DAY_MEMO.with(|memo| {
+                    memo.borrow_mut().insert(ent_id, val);
+                });
             }
             if unknown || skip.and(meas_mask).any() {
                 sift_f2b_hook_scube_free(cand.as_mut_ptr());

@@ -179,11 +179,23 @@ pub unsafe fn sift_rs_ib_add(
     let na = d.nattrs();
     // SAFETY: `attrs` has `na` elements when non-null.
     let attr_s = unsafe { opt_slice(attrs, na) };
+    if resolve_first {
+        let mut inputs = build_inputs(terms);
+        d.resolve_only(&mut inputs);
+        return d.add_attrs(
+            host,
+            key,
+            &mut inputs,
+            dl,
+            attr_s,
+            nulls,
+            pool_max,
+            run_docs_limit,
+            dict_max,
+        );
+    }
     let (full, refs) = {
         let mut inputs = build_inputs(terms);
-        if resolve_first {
-            d.resolve_only(&mut inputs);
-        }
         let full = d.add_attrs(
             host,
             key,

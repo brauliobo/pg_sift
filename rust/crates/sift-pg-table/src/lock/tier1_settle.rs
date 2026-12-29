@@ -10,7 +10,8 @@ pub use crate::lock::mxid::{sift_ask_committed, sift_ask_gone, sift_ask_must, si
 use crate::lock::ovf::{
     SIFT_ROWLOCK_BUCKETS, sift_rowlock_add, sift_rowlock_area_map, sift_rowlock_find_tagged,
     sift_rowlock_free_emptied, sift_rowlock_has_room, sift_rowlock_has_spare, sift_rowlock_keep,
-    sift_rowlock_remove_tagged, sift_rowlock_reset, sift_rowlock_spare_take,
+    sift_rowlock_finish_deferred, sift_rowlock_remove_tagged,
+    sift_rowlock_remove_tagged_deferred, sift_rowlock_reset, sift_rowlock_spare_take,
     sift_rowlock_stripe_acquire, sift_rowlock_stripe_at_cap, sift_rowlock_sweep,
 };
 pub use crate::lock::spec::{
@@ -440,11 +441,19 @@ unsafe fn settle_locked(
     si: c_int,
     commit: bool,
     keep_staged: bool,
+    defer_rehash: bool,
     overflow_out: &mut u32,
     idle_floor: &mut u32,
 ) -> bool {
     let mut tag = ptr::null_mut();
     unsafe {
+        let remove = |rows, si, e, tag| {
+            if defer_rehash {
+                sift_rowlock_remove_tagged_deferred(rows, si, e, tag);
+            } else {
+                sift_rowlock_remove_tagged(rows, si, e, tag);
+            }
+        };
         let e = sift_rowlock_find_tagged(rows, si, &t.key, &mut tag);
         let settled =
             e.is_null() || !keep_staged || ((*e).flags & SIFT_ROWLOCK_PROTECT_ON_ESC) == 0;
@@ -474,7 +483,7 @@ unsafe fn settle_locked(
                     let (k, mut tn) = (t.key, 0u16);
                     let _ = sift_r3_t1_stripe_entries(rows, si, &mut tn);
                     if usize::from(tn) < SIFT_ROWLOCK_BUCKETS {
-                        sift_rowlock_remove_tagged(rows, si, e, tag);
+                        remove(rows, si, e, tag);
                         dst = sift_rowlock_add(rows, si, &k);
                     } else if commit {
                         let cand = if *idle_floor == t.xid {
@@ -493,12 +502,12 @@ unsafe fn settle_locked(
                         } else {
                             dst = cand;
                         }
-                        sift_rowlock_remove_tagged(rows, si, e, tag);
+                        remove(rows, si, e, tag);
                         if !dst.is_null() {
                             sift_rowlock_reset(rows, si, dst, &k);
                         }
                     } else {
-                        sift_rowlock_remove_tagged(rows, si, e, tag);
+                        remove(rows, si, e, tag);
                     }
                 }
                 if !dst.is_null() {
@@ -506,7 +515,7 @@ unsafe fn settle_locked(
                     (*dst).updater_fxid = u64::from(t.xid);
                 }
             } else if is_idle(&*e) {
-                sift_rowlock_remove_tagged(rows, si, e, tag);
+                remove(rows, si, e, tag);
             } else if ((*e).flags & !SIFT_ROWLOCK_LAST_LOCKER) == 0 && (*e).nholders == 0 {
                 *overflow_out = (*e).overflow_mxid;
             }
@@ -531,6 +540,7 @@ pub fn settle_one(
                 si,
                 commit,
                 keep_staged,
+                false,
                 &mut overflow,
                 &mut idle_floor,
             );
@@ -563,62 +573,74 @@ pub unsafe fn settle_batch(
         if n == 0 {
             return;
         }
-        let mut first = [0u16; SIFT_ROWLOCK_PARTITIONS + 1];
-        let mut order = vec![0u16; n];
-        let mut stripe = vec![0i16; n];
-        let mut overflow = vec![0u32; n];
-        for r in recs {
-            let si = sift_r3_t1_stripe_of(&r.key) as usize;
-            first[si + 1] += 1;
-        }
-        for si in 0..SIFT_ROWLOCK_PARTITIONS {
-            first[si + 1] += first[si];
-        }
+        let mut stripe_of = vec![0u8; n];
+        let mut starts = [0usize; SIFT_ROWLOCK_PARTITIONS + 1];
         for (i, r) in recs.iter().enumerate() {
             let si = sift_r3_t1_stripe_of(&r.key) as usize;
-            let pos = usize::from(first[si]);
-            first[si] += 1;
-            order[pos] = i as u16;
+            stripe_of[i] = si as u8;
+            starts[si + 1] += 1;
         }
-        for j in 0..n {
-            stripe[j] = sift_r3_t1_stripe_of(&recs[usize::from(order[j])].key) as i16;
+        for si in 0..SIFT_ROWLOCK_PARTITIONS {
+            starts[si + 1] += starts[si];
         }
-        let mut lo = 0usize;
-        while lo < n {
-            let si = c_int::from(stripe[lo]);
+        let mut cursors = [0usize; SIFT_ROWLOCK_PARTITIONS];
+        cursors.copy_from_slice(&starts[..SIFT_ROWLOCK_PARTITIONS]);
+        let mut order = vec![0u32; n];
+        for (i, &si) in stripe_of.iter().enumerate() {
+            let pos = cursors[usize::from(si)];
+            cursors[usize::from(si)] = pos + 1;
+            order[pos] = i as u32;
+        }
+        let mut overflow = vec![0u32; n];
+        let mut rel_counts: Vec<(u64, u32)> = Vec::new();
+        for si in 0..SIFT_ROWLOCK_PARTITIONS {
+            let (lo, hi) = (starts[si], starts[si + 1]);
+            if lo == hi {
+                continue;
+            }
+            let si_i32 = si as c_int;
             let mut idle_floor = 0u32;
-            sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
-            let mut hi = lo;
-            while hi < n && c_int::from(stripe[hi]) == si {
-                let idx = usize::from(order[hi]);
+            rel_counts.clear();
+            sift_rowlock_stripe_acquire(rows, si_i32, LW_EXCLUSIVE);
+            for j in lo..hi {
+                let idx = order[j] as usize;
                 let t = &recs[idx];
-                overflow[hi] = 0;
+                overflow[j] = 0;
                 let done = settle_locked(
                     rows,
                     t,
-                    si,
+                    si_i32,
                     commit,
                     keep_staged,
-                    &mut overflow[hi],
+                    true,
+                    &mut overflow[j],
                     &mut idle_floor,
                 );
                 if let Some(ref mut s) = settled {
                     s[idx] = done;
                 }
                 if done && !esc_loc.is_null() {
-                    sift_esc_note_tier1_release(esc_loc, t.part_id, 1);
-                }
-                hi += 1;
-            }
-            stripe_unlock(rows, si);
-            if commit {
-                for j in lo..hi {
-                    if overflow[j] != 0 {
-                        retire_overflow(&recs[usize::from(order[j])].key, overflow[j]);
+                    if let Some((_, cnt)) = rel_counts.iter_mut().find(|(p, _)| *p == t.part_id) {
+                        *cnt += 1;
+                    } else {
+                        rel_counts.push((t.part_id, 1));
                     }
                 }
             }
-            lo = hi;
+            sift_rowlock_finish_deferred(rows, si_i32);
+            stripe_unlock(rows, si_i32);
+            if !esc_loc.is_null() {
+                for &(part_id, cnt) in &rel_counts {
+                    sift_esc_note_tier1_release(esc_loc, part_id, cnt);
+                }
+            }
+            if commit {
+                for j in lo..hi {
+                    if overflow[j] != 0 {
+                        retire_overflow(&recs[order[j] as usize].key, overflow[j]);
+                    }
+                }
+            }
         }
     }
 }

@@ -448,6 +448,7 @@ pub(crate) unsafe fn eval_wbuf_open(
     mcxt: *mut HostMemCtx,
     filter: Option<unsafe extern "C" fn(*mut c_void, *const u64, c_int) -> bool>,
     arg: *mut c_void,
+    need_pos: bool,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -456,13 +457,13 @@ pub(crate) unsafe fn eval_wbuf_open(
         {
             crate::guard::run_ffi(err, || {
                 crate::planner_maintenance::wread::wbuf_open_st(
-                    index, entry, mcxt, filter, arg, out,
+                    index, entry, mcxt, filter, arg, need_pos, out,
                 )
             })
         }
         #[cfg(not(feature = "host-pg"))]
         {
-            let _ = (index, entry, mcxt, filter, arg, err);
+            let _ = (index, entry, mcxt, filter, arg, need_pos, err);
             *out = ptr::null_mut();
             SiftStatus::Ok
         }

@@ -150,7 +150,7 @@ fn pool_alloc_step(nblocks: &mut u64, pool_next: &mut u64, size: u32) -> u64 {
 
 #[inline]
 fn slice_put_byte(
-    blocks: &mut [&mut [u8]],
+    blocks: &mut [Vec<u8>],
     nblocks: &mut u64,
     pool_next: &mut u64,
     t: &mut InvTerm,
@@ -170,6 +170,35 @@ fn slice_put_byte(
     let off = (t.cur as usize) & (INV_POOL_BLOCK - 1);
     blocks[blk][off] = v;
     t.cur += 1;
+}
+
+#[inline]
+fn slice_put_bytes(
+    blocks: &mut [Vec<u8>],
+    nblocks: &mut u64,
+    pool_next: &mut u64,
+    t: &mut InvTerm,
+    mut data: &[u8],
+) {
+    while !data.is_empty() {
+        if t.cur == t.end {
+            let lvl = (usize::from(t.level) + 1).min(INV_NLEVELS - 1);
+            let a = pool_alloc_step(nblocks, pool_next, INV_SLICE_SIZE[lvl]);
+            let end_blk = (t.end >> INV_POOL_SHIFT) as usize;
+            let end_off = (t.end as usize) & (INV_POOL_BLOCK - 1);
+            blocks[end_blk][end_off..end_off + 8].copy_from_slice(&a.to_le_bytes());
+            t.cur = a;
+            t.end = a + u64::from(INV_SLICE_SIZE[lvl]) - 8;
+            t.level = lvl as u8;
+        }
+        let room = (t.end - t.cur) as usize;
+        let take = data.len().min(room);
+        let blk = (t.cur >> INV_POOL_SHIFT) as usize;
+        let off = (t.cur as usize) & (INV_POOL_BLOCK - 1);
+        blocks[blk][off..off + take].copy_from_slice(&data[..take]);
+        t.cur += take as u64;
+        data = &data[take..];
+    }
 }
 
 #[inline]
@@ -443,6 +472,15 @@ pub struct InvPlanState {
     pub positions: bool,
 }
 
+/// Reusable per-term simulation scratch entry for `plan_add_doc`.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct SimTerm {
+    pub cur: u64,
+    pub end: u64,
+    pub last: u32,
+    pub lvl: u8,
+}
+
 /// Pre-computes exact buffer capacities needed before `add_doc` runs so C can
 /// perform all `MemoryContext` allocations + `inv_reserve` checks upfront.
 #[must_use]
@@ -450,6 +488,7 @@ pub fn plan_add_doc(
     s: &InvPlanState,
     inv_terms: &[InvTerm],
     terms: &[InvTermInput<'_>],
+    scratch: &mut Vec<SimTerm>,
 ) -> InvGrowPlan {
     let mut out = InvGrowPlan {
         need_maxdocs: s.maxdocs,
@@ -495,29 +534,31 @@ pub fn plan_add_doc(
     // Simulate exact pool_alloc sequence: first term_new slices, then posting slices.
     let mut sim_blocks = s.nblocks;
     let mut sim_next = s.pool_next;
-    let mut sim_cur = Vec::with_capacity(terms.len());
-    let mut sim_end = Vec::with_capacity(terms.len());
-    let mut sim_lvl = Vec::with_capacity(terms.len());
-    let mut sim_last = Vec::with_capacity(terms.len());
+    scratch.clear();
+    scratch.reserve(terms.len());
 
     for tf in terms {
         if (tf.r#ref & INV_NEW_TERM) != 0 {
             let head = pool_alloc_step(&mut sim_blocks, &mut sim_next, INV_SLICE_SIZE[0]);
-            sim_cur.push(head);
-            sim_end.push(head + u64::from(INV_SLICE_SIZE[0]) - 8);
-            sim_lvl.push(0usize);
-            sim_last.push(0u32);
+            scratch.push(SimTerm {
+                cur: head,
+                end: head + u64::from(INV_SLICE_SIZE[0]) - 8,
+                last: 0,
+                lvl: 0,
+            });
         } else {
             let it = &inv_terms[tf.r#ref as usize];
-            sim_cur.push(it.cur);
-            sim_end.push(it.end);
-            sim_lvl.push(usize::from(it.level));
-            sim_last.push(it.last);
+            scratch.push(SimTerm {
+                cur: it.cur,
+                end: it.end,
+                last: it.last,
+                lvl: it.level,
+            });
         }
     }
 
-    for (i, tf) in terms.iter().enumerate() {
-        let mut bytes = varint_len(u64::from(s.ndocs - sim_last[i]) << 1) + usize::from(tf.tf > 1);
+    for (sim, tf) in scratch.iter().zip(terms.iter()) {
+        let mut bytes = varint_len(u64::from(s.ndocs - sim.last) << 1) + usize::from(tf.tf > 1);
         let haspos = s.positions && tf.pos.is_some();
         if (tf.r#ref & INV_NEW_TERM) == 0 {
             let it = &inv_terms[tf.r#ref as usize];
@@ -529,8 +570,8 @@ pub fn plan_add_doc(
         if haspos {
             bytes += tf.pos.map_or(0, <[u8]>::len);
         }
-        let mut room = (sim_end[i] - sim_cur[i]) as usize;
-        let mut lvl = sim_lvl[i];
+        let mut room = (sim.end - sim.cur) as usize;
+        let mut lvl = usize::from(sim.lvl);
         while bytes > room {
             bytes -= room;
             lvl = (lvl + 1).min(INV_NLEVELS - 1);
@@ -563,7 +604,7 @@ pub struct InvExecState<'a> {
     pub mask: u32,
     pub tbytes: &'a mut [u8],
     pub tlen: &'a mut usize,
-    pub blocks: &'a mut [&'a mut [u8]],
+    pub blocks: &'a mut [Vec<u8>],
     pub used_blocks: &'a mut u64,
     pub pool_next: &'a mut u64,
     pub term_full: &'a mut bool,
@@ -642,9 +683,7 @@ pub fn add_doc_exec(
             && let Some(pb) = tf.pos
         {
             *st.pos_bytes += pb.len() as u64;
-            for &b in pb {
-                slice_put_byte(st.blocks, st.used_blocks, st.pool_next, t, b);
-            }
+            slice_put_bytes(st.blocks, st.used_blocks, st.pool_next, t, pb);
         }
         t.last = ord;
         t.df += 1;

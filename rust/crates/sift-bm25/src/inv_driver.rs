@@ -8,8 +8,8 @@ use crate::doc_sort::accum_doc_field_dl;
 use crate::inv_buf::{
     INV_BLCKSZ, INV_BLOB_POSTING_BYTES, INV_CHUNK, INV_DICT_ENTRY_BYTES, INV_ERR_INVARIANT_ORDER,
     INV_ERR_INVARIANT_POS, INV_ERR_POOL_EXHAUSTED, INV_ERR_TERM_ADDR_OVERFLOW, INV_POOL_BLOCK,
-    InvAdmitParams, InvExecState, InvPlanState, InvTerm, InvTermCursor, InvTermInput, SortTerm,
-    add_doc_exec, admit_doc, doc_bytes, encode_spill_docs_chunk, encode_spill_term_chunk,
+    InvAdmitParams, InvExecState, InvPlanState, InvTerm, InvTermCursor, InvTermInput, SimTerm,
+    SortTerm, add_doc_exec, admit_doc, doc_bytes, encode_spill_docs_chunk, encode_spill_term_chunk,
     encode_spill_term_header, is_full, maxdf_full, plan_add_doc, read_term_chunk, rehash_slots,
     resolve_terms, sort_terms, spill_space, write_fits,
 };
@@ -106,6 +106,7 @@ pub struct InvDriver {
     pub pool_next: u64,
     pub term_full: bool,
     pub parked: bool,
+    plan_scratch: Vec<SimTerm>,
 }
 
 impl InvDriver {
@@ -151,6 +152,7 @@ impl InvDriver {
             pool_next: 0,
             term_full: false,
             parked: false,
+            plan_scratch: Vec::new(),
         };
         d.reset();
         d
@@ -197,6 +199,7 @@ impl InvDriver {
         self.pool_next = 0;
         self.term_full = false;
         self.parked = true;
+        self.plan_scratch = Vec::new();
     }
 
     pub fn reset(&mut self) {
@@ -238,6 +241,7 @@ impl InvDriver {
         self.used_blocks = 0;
         self.pool_next = 0;
         self.term_full = false;
+        self.plan_scratch.clear();
     }
 
     pub fn set_f21(&mut self, f21: bool, seg_postings: u64, blob_max: u64) {
@@ -399,7 +403,12 @@ impl InvDriver {
             0
         };
         let ps = self.plan_state(key, last_dk, dl, pool_max);
-        let plan = plan_add_doc(&ps, &self.terms[..self.nterms as usize], incoming);
+        let plan = plan_add_doc(
+            &ps,
+            &self.terms[..self.nterms as usize],
+            incoming,
+            &mut self.plan_scratch,
+        );
         if plan.status == INV_ERR_INVARIANT_ORDER {
             return Err(SiftError::invariant(
                 "sift: inverted buffer docs must have ascending keys and dl > 0 iff terms"
@@ -489,8 +498,6 @@ impl InvDriver {
             }
         }
 
-        let mut blk_slices: Vec<&mut [u8]> =
-            self.blocks.iter_mut().map(Vec::as_mut_slice).collect();
         let rc = {
             let mut exec_st = InvExecState {
                 docs: &mut self.docs,
@@ -503,7 +510,7 @@ impl InvDriver {
                 mask: self.mask,
                 tbytes: &mut self.tbytes,
                 tlen: &mut self.tlen,
-                blocks: &mut blk_slices,
+                blocks: &mut self.blocks,
                 used_blocks: &mut self.used_blocks,
                 pool_next: &mut self.pool_next,
                 term_full: &mut self.term_full,

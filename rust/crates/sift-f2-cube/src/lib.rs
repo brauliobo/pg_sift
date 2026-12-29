@@ -31,6 +31,7 @@
 //!   summary object assembly / refresh patching.
 
 pub mod absorbed_alg;
+pub mod em_memo;
 pub mod ent_month;
 pub mod heap_alg;
 pub mod list_cube;
@@ -42,6 +43,7 @@ pub mod part_local;
 pub mod pcontrib_order;
 pub mod pool;
 pub mod read_mask;
+pub mod run_merge;
 pub mod shape;
 pub mod wire;
 mod wire_cur;

@@ -571,8 +571,9 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
             let kid_ptr = crate::bitmap_api::sift_cur_or_kids(rs.root.cast(), &raw mut nk)
                 .cast::<*mut core::ffi::c_void>();
             let (nl, mut all_kid) = (p.nleaves as usize, true);
-            let mut leaf_has = vec![false; nl];
-            for (i, has) in leaf_has.iter_mut().enumerate() {
+            r.leaf_has.resize(nl, false);
+            r.leaf_has.fill(false);
+            for (i, has) in r.leaf_has.iter_mut().enumerate() {
                 r.leafub[i] = 0.0;
                 let l = &*p.leaves.add(i);
                 if !l.scoring {
@@ -621,7 +622,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
             );
             for i in 0..(nk as usize) {
                 let leaf = rs.kidleaf[i];
-                if leaf >= 0 && (!leaf_has[leaf as usize] || rs.kidskip[i]) {
+                if leaf >= 0 && (!r.leaf_has[leaf as usize] || rs.kidskip[i]) {
                     rs.ug[i] = ptr::null();
                     rank_stat_inc(STAT_BMW_KID_SKIPS, 1);
                     continue;

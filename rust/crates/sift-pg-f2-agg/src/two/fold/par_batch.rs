@@ -1,6 +1,8 @@
 use super::par::*;
 use super::try_gran::{two_preagg_emit_reduced, two_preagg_fold_dist};
-use crate::common::{err_failed, err_status, sift_host_pg_mcxt_delete};
+use crate::common::{
+    err_failed, err_status, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
@@ -9,10 +11,10 @@ use crate::two::core::abi::{
     TWO_PG_DEFAULT_COLL, TWO_STAR_MAX_DIMS, preagg_span_ref, preagg_span_unref, stored_slot,
 };
 use crate::two::core::pg::{
-    sift_f2pg_two_agg_par_meta, sift_f2pg_two_err_op, sift_f2pg_two_exact_float,
-    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_mcxt_reg_cb,
-    sift_f2pg_two_mcxt_switch, sift_f2pg_two_par_pool_wait, sift_f2pg_two_pfree,
-    sift_f2pg_two_rstat_inc, sift_f2pg_two_work_mem_budget,
+    sift_f2agg_mcxt_create, sift_f2pg_two_agg_par_meta, sift_f2pg_two_err_op,
+    sift_f2pg_two_exact_float, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current,
+    sift_f2pg_two_mcxt_reg_cb, sift_f2pg_two_mcxt_switch, sift_f2pg_two_par_pool_wait,
+    sift_f2pg_two_pfree, sift_f2pg_two_rstat_inc, sift_f2pg_two_work_mem_budget,
 };
 use crate::two::shared::cache::{
     TwoSharedComp, TwoSharedSel, two_preagg_init_dist, two_preagg_read_dist,
@@ -25,7 +27,7 @@ use core::mem::{align_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::par_reduce::{can_worker_reduce_keys, two_preagg_gran_bytes};
 use sift_f2_agg::two_preagg::worker_pool::TwoParWorkerState;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
@@ -139,6 +141,7 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
                 key_type,
                 workers: Vec::new(),
                 nworkers_prepared: 0,
+                cx_pool: Vec::with_capacity(TWO_FOLD_GRANULES + 1),
             });
             let raw = (&mut *bx) as *mut TwoPreaggBatchBox;
             bx.cb.arg = raw.cast();
@@ -187,7 +190,45 @@ pub(crate) unsafe fn two_preagg_batch_sel_scratch(
         *sel_out = batch.sel_buf;
     }
 }
-unsafe fn release_gran(f_ptr: *mut TwoFoldGran, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn two_preagg_batch_acquire_cx(
+    ctx: &mut CTwoPreaggCtx,
+    err: *mut SiftErrBuf,
+) -> *mut HostMemCtx {
+    unsafe {
+        if !ctx.batch.is_null() {
+            let batch = &mut *ctx.batch.cast::<TwoPreaggBatchBox>();
+            if let Some(cx) = batch.cx_pool.pop() {
+                let _ = sift_host_pg_mcxt_reset(cx, err);
+                return cx;
+            }
+        }
+        sift_f2agg_mcxt_create(ctx.gcx, c"sift agg two preagg granule".as_ptr(), err)
+    }
+}
+pub(crate) unsafe fn two_preagg_batch_return_cx(
+    ctx: &mut CTwoPreaggCtx,
+    cx: *mut HostMemCtx,
+    err: *mut SiftErrBuf,
+) {
+    if cx.is_null() {
+        return;
+    }
+    unsafe {
+        if !ctx.batch.is_null() {
+            let batch = &mut *ctx.batch.cast::<TwoPreaggBatchBox>();
+            if batch.cx_pool.len() < TWO_FOLD_GRANULES + 1 {
+                batch.cx_pool.push(cx);
+                return;
+            }
+        }
+        let _ = sift_host_pg_mcxt_delete(cx, err);
+    }
+}
+unsafe fn release_gran(
+    batch: &mut TwoPreaggBatchBox,
+    f_ptr: *mut TwoFoldGran,
+    err: *mut SiftErrBuf,
+) {
     if f_ptr.is_null() {
         return;
     }
@@ -207,11 +248,20 @@ unsafe fn release_gran(f_ptr: *mut TwoFoldGran, err: *mut SiftErrBuf) {
             two_shared_dist_unref(f.shared_dist[k]);
         }
         if !f.cx.is_null() {
-            let _ = sift_host_pg_mcxt_delete(f.cx, err);
+            if batch.cx_pool.len() < TWO_FOLD_GRANULES + 1 {
+                batch.cx_pool.push(f.cx);
+            } else {
+                let _ = sift_host_pg_mcxt_delete(f.cx, err);
+            }
         }
     }
 }
-unsafe fn merge_gran(ctx: &mut CTwoPreaggCtx, f_ptr: *mut TwoFoldGran, err: *mut SiftErrBuf) {
+unsafe fn merge_gran(
+    batch: &mut TwoPreaggBatchBox,
+    ctx: &mut CTwoPreaggCtx,
+    f_ptr: *mut TwoFoldGran,
+    err: *mut SiftErrBuf,
+) {
     unsafe {
         let old = sift_f2pg_two_mcxt_switch((*f_ptr).cx);
         sift_f2pg_two_err_op(0, ptr::null(), err);
@@ -219,7 +269,7 @@ unsafe fn merge_gran(ctx: &mut CTwoPreaggCtx, f_ptr: *mut TwoFoldGran, err: *mut
             fold_gran(ctx, &*f_ptr, err);
         }
         sift_f2pg_two_mcxt_switch(old);
-        release_gran(f_ptr, err);
+        release_gran(batch, f_ptr, err);
     }
 }
 unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
@@ -271,7 +321,7 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
                 let f = batch.gran[i];
                 batch.gran[i] = ptr::null_mut();
                 if !(*f).reduced {
-                    merge_gran(ctx, f, err);
+                    merge_gran(batch, ctx, f, err);
                     return_on_error!(err);
                 } else {
                     if (*f).bind.has_dist {
@@ -290,11 +340,11 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
                         }
                         sift_f2pg_two_mcxt_switch(old);
                         if err_failed(err) {
-                            release_gran(f, err);
+                            release_gran(batch, f, err);
                             return;
                         }
                     }
-                    release_gran(f, err);
+                    release_gran(batch, f, err);
                 }
             }
             return;
@@ -314,7 +364,7 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
             }
             let f = batch.gran[i];
             batch.gran[i] = ptr::null_mut();
-            merge_gran(ctx, f, err);
+            merge_gran(batch, ctx, f, err);
             return_on_error!(err);
         }
         if (crate::host().sift_par_pool_busy)() {
@@ -349,7 +399,7 @@ pub(crate) unsafe fn two_preagg_batch_flush_rs(ctx: &mut CTwoPreaggCtx, err: *mu
             if !batch.gran[i].is_null() {
                 let f = batch.gran[i];
                 batch.gran[i] = ptr::null_mut();
-                release_gran(f, cleanup_eb.as_mut_ptr());
+                release_gran(batch, f, cleanup_eb.as_mut_ptr());
             }
         }
         ctx.pb = bind;
@@ -637,7 +687,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             f.values = batch_alloc::<i64>(nvalues.max(1) as usize, &mut *err);
         }
         if err_failed(err) {
-            release_gran(Box::into_raw(f), err);
+            release_gran(&mut *batch_ptr, Box::into_raw(f), err);
             return false;
         }
         let batch = &mut *batch_ptr;

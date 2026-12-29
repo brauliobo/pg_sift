@@ -87,6 +87,7 @@ pub struct RawCursors {
     off: Vec<u64>,
     end: Vec<u64>,
     head: Vec<RawHead>,
+    heap: sift_f2_cube::run_merge::RunMergeHeap,
 }
 #[derive(Debug)]
 pub struct SiftSbldRawIterState {

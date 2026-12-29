@@ -435,9 +435,107 @@ unsafe fn v3_fold_excl_blobs(
         )
     }
 }
+pub(crate) unsafe fn sift_rs_f2a_v3_dayrange_cube_with_root(
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    r: *const SiftScopeL2RootC,
+    excl_mode: bool,
+    lo_day: i32,
+    hi_day: i32,
+    meas_mask: SiftMeasMaskC,
+    out: *mut SiftScopeCubeAccC,
+    ok_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
+        match v3_days_scan_with_root(
+            m,
+            &*r,
+            excl_mode,
+            lo_day,
+            hi_day,
+            meas_mask,
+            out,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            err,
+        ) {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
+        }
+    })
+}
+pub(crate) unsafe fn sift_rs_f2a_v3_days_cubes_with_root(
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    r: *const SiftScopeL2RootC,
+    excl_mode: bool,
+    lo_day: i32,
+    hi_day: i32,
+    day: *mut SiftScopeCubeAccC,
+    has: *mut bool,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
+        match v3_days_scan_with_root(
+            m,
+            &*r,
+            excl_mode,
+            lo_day,
+            hi_day,
+            crate::f2::cube::extrema::mm_all(),
+            ptr::null_mut(),
+            day,
+            has,
+            err,
+        ) {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
+        }
+    })
+}
 unsafe fn v3_days_scan(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
+    excl_mode: bool,
+    lo_day: i32,
+    hi_day: i32,
+    meas_mask: SiftMeasMaskC,
+    single_out: *mut SiftScopeCubeAccC,
+    day_arr: *mut SiftScopeCubeAccC,
+    has_arr: *mut bool,
+    err: &mut SiftErrBuf,
+) -> Result<bool, SiftStatus> {
+    unsafe {
+        if lo_day > hi_day {
+            crate::f2::cube::abi::sift_f2a_phase_visit_v3(18);
+            return Ok(!day_arr.is_null());
+        }
+        let mut r = SiftScopeL2RootC::default();
+        crate::check_status(crate::status_of(
+            err,
+            sift_f2a_scope_root_at(m, key_ord, &mut r),
+        ))?;
+        v3_days_scan_with_root(
+            m,
+            &r,
+            excl_mode,
+            lo_day,
+            hi_day,
+            meas_mask,
+            single_out,
+            day_arr,
+            has_arr,
+            err,
+        )
+    }
+}
+unsafe fn v3_days_scan_with_root(
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    r: &SiftScopeL2RootC,
     excl_mode: bool,
     lo_day: i32,
     hi_day: i32,
@@ -452,11 +550,6 @@ unsafe fn v3_days_scan(
         if lo_day > hi_day {
             return Ok(!day_arr.is_null());
         }
-        let mut r = SiftScopeL2RootC::default();
-        crate::check_status(crate::status_of(
-            err,
-            sift_f2a_scope_root_at(m, key_ord, &mut r),
-        ))?;
         let has_time = (*m).hdr.time_leaf >= 0;
         if !excl_mode
             && has_time

@@ -8,9 +8,10 @@ use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_swi
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try;
 use crate::f2::storage::l0::del::bulk::{
-    sift_rs_del_combine_recs, sift_rs_del_locate_part, sift_rs_del_part_may_hold,
+    sift_rs_del_combine_recs, sift_rs_del_locate_part_with_cs,
     sift_rs_del_unresolved_waiting_alloc,
 };
+use crate::f2::storage::l0::del::delete::CandSet;
 use crate::f2::storage::l0::del::pend::{
     CPendDelSnap, SiftR3PendDelReadChainArgs, sift_r3_pend_del_read_chain,
     sift_r3_pend_del_settleable, sift_r3_pend_del_stamp, sift_r3_pend_del_trim_settled,
@@ -161,8 +162,7 @@ pub(super) unsafe fn locate_part_if_candidate(
     rel: *mut HostRel,
     d: *const CPartDesc,
     part_id: u64,
-    recs: *const CPendDelRec,
-    n: c_int,
+    cs: &CandSet,
     done: &mut [bool],
     remapped: &HashSet<u64>,
     rm_ptr: *const CSiftCdRemapMap,
@@ -171,20 +171,16 @@ pub(super) unsafe fn locate_part_if_candidate(
     unsafe {
         let mut eb = SiftErrBuf::default();
         check_st(sift_f2_pg_check_interrupts_try(&mut eb), &eb)?;
-        if !remapped.contains(&((*d).part_gen)) {
-            let mut may = true;
-            (sift_rs_del_part_may_hold(
-                recs,
-                n,
-                done.as_ptr(),
-                pd_full(d).tid_min,
-                pd_full(d).tid_max,
-                &mut may,
-            ))?;
-            if !may {
-                return Ok(None);
-            }
+        let full = pd_full(d);
+        let is_remapped = remapped.contains(&((*d).part_gen));
+        if !is_remapped && !cs.may_hold(done.as_ptr(), full.tid_min, full.tid_max) {
+            return Ok(None);
         }
+        let (eff_tid_min, eff_tid_max) = if is_remapped {
+            (0, 0)
+        } else {
+            (full.tid_min, full.tid_max)
+        };
         sift_r3_mcxt_switch(part_cx);
         let mut hit = PartLocateHit {
             nm: 0,
@@ -194,12 +190,13 @@ pub(super) unsafe fn locate_part_if_candidate(
             grows: ptr::null_mut(),
             unaborted: false,
         };
-        (sift_rs_del_locate_part(
+        (sift_rs_del_locate_part_with_cs(
             rel,
             d,
             part_id,
-            recs,
-            n,
+            cs,
+            eff_tid_min,
+            eff_tid_max,
             done.as_mut_ptr(),
             &mut hit.mk,
             (&raw mut hit.dead_rows),
@@ -556,6 +553,7 @@ where
 {
     unsafe {
         let pcx = CxScopeGuard::create_inactive(cx_name)?;
+        let cs = CandSet::build(args.comb.recs, args.comb.n);
         for p in 0..args.nparts.max(0) as usize {
             if args.remaining <= 0 || (args.budgeted && sift_f2_pg_maint_step_budget_spent()) {
                 break;
@@ -565,8 +563,7 @@ where
                 args.rel,
                 d,
                 args.part_id,
-                args.comb.recs,
-                args.comb.n,
+                &cs,
                 args.done,
                 args.remapped,
                 args.rm_ptr,
