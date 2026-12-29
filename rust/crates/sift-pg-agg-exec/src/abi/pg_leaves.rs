@@ -212,10 +212,72 @@ pub fn fast_parent(p0: *mut u8) -> u64 {
     unsafe { sift_fast_parent(p0.cast()) }
 }
 pub fn fast_tag(p0: *mut u8) -> u64 {
-    unsafe { sift_fast_tag(p0.cast()) }
+    if p0.is_null() {
+        return 0;
+    }
+    let tag = unsafe { pg::pg_node_tag(p0.cast()) };
+    let l = pg::pg_layout();
+    if tag == l.t_var {
+        1
+    } else if tag == l.t_const {
+        2
+    } else if tag == l.t_param {
+        3
+    } else if tag == l.t_opexpr {
+        4
+    } else if tag == l.t_funcexpr {
+        5
+    } else if tag == l.t_nulltest {
+        6
+    } else if tag == l.t_scalararrayopexpr {
+        7
+    } else if tag == l.t_caseexpr {
+        8
+    } else if tag == l.t_relabeltype {
+        9
+    } else if tag == l.t_coerceviaio {
+        10
+    } else if tag == l.t_placeholdervar {
+        11
+    } else if tag == l.t_targetentry {
+        12
+    } else if tag == l.t_windowfunc {
+        13
+    } else if tag == l.t_aggref {
+        14
+    } else if tag == l.t_custompath {
+        15
+    } else if tag == l.t_subqueryscanpath {
+        16
+    } else if tag == l.t_projectionpath {
+        17
+    } else if tag == l.t_memoizepath {
+        18
+    } else if tag == l.t_limitpath {
+        19
+    } else if tag == l.t_sortpath {
+        20
+    } else if tag == l.t_incrementalsortpath {
+        21
+    } else if tag == l.t_gatherpath {
+        22
+    } else if tag == l.t_gathermergepath {
+        23
+    } else if tag == l.t_nestpath {
+        24
+    } else if tag == l.t_indexpath {
+        25
+    } else {
+        255
+    }
 }
 pub fn fast_window_tag(a0: u64) -> u64 {
-    unsafe { sift_fast_window_tag(a0) }
+    let l = pg::pg_layout();
+    if a0 != 0 {
+        l.t_windowfunc as u64
+    } else {
+        l.t_invalid as u64
+    }
 }
 pub fn fast_mvcc(p0: *mut u8) -> u64 {
     unsafe { sift_fast_mvcc(p0.cast()) }
@@ -227,13 +289,13 @@ pub fn fast_size(p0: *mut u8) -> u64 {
     unsafe { sift_fast_size(p0.cast()) }
 }
 pub fn fast_string(p0: *mut u8) -> u64 {
-    unsafe { sift_fast_string(p0.cast()) }
+    p_u64(unsafe { pg::pg_str_value(p0.cast()) })
 }
 pub fn fast_natts(p0: *mut u8) -> u64 {
-    unsafe { sift_fast_natts(p0.cast()) }
+    unsafe { pg::pg_tupdesc_natts(pg::pg_relation_desc(p0.cast())) as i64 as u64 }
 }
 pub fn fast_plan_state(p1: *mut u8) -> u64 {
-    unsafe { sift_fast_plan_state(p1.cast()) }
+    p_u64(p1)
 }
 pub fn fast_state(p0: *mut u8) -> u64 {
     unsafe { sift_fast_state(p0.cast()) }
@@ -242,7 +304,15 @@ pub fn fast_set_state(p0: *mut u8, p2: *mut u8) -> u64 {
     unsafe { sift_fast_set_state(p0.cast(), p2.cast()) }
 }
 pub fn fast_tuple(p0: *mut u8, p1: *mut u8) -> u64 {
-    unsafe { sift_fast_tuple(p0.cast(), p1.cast()) }
+    unsafe {
+        let desc = pg::pg_slot_desc(p0.cast());
+        let out = p1.cast::<u64>();
+        *out = p_u64(pg::pg_slot_values(p0.cast()));
+        *out.add(1) = p_u64(pg::pg_slot_isnull(p0.cast()));
+        *out.add(2) = p_u64(desc);
+        *out.add(3) = i64::from(pg::pg_tupdesc_natts(desc)) as u64;
+    }
+    0
 }
 pub fn fast_scan(p0: *mut u8, p1: *mut u8) -> u64 {
     unsafe { sift_fast_scan(p0.cast(), p1.cast()) }
@@ -251,7 +321,7 @@ pub fn fast_flags(p0: *mut u8) -> u64 {
     unsafe { sift_fast_flags(p0.cast()) }
 }
 pub fn fast_owner(p0: *mut u8) -> u64 {
-    unsafe { sift_fast_owner(p0.cast()) }
+    p_u64(unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(p0) })
 }
 pub fn fast_grant(p0: *mut u8) -> u64 {
     unsafe { sift_fast_grant(p0.cast()) }
@@ -275,19 +345,28 @@ pub fn fast_worker(p0: *mut u8, a1: u64) -> u64 {
     unsafe { sift_fast_worker(p0.cast(), a1) }
 }
 pub fn fast_estate(p0: *mut u8, p1: *mut u8) -> u64 {
-    unsafe { sift_fast_estate(p0.cast(), p1.cast()) }
+    unsafe {
+        let out = p1.cast::<u64>();
+        *out = p_u64(pg::pg_estate_snapshot(p0.cast()));
+        *out.add(1) = p_u64(pg::pg_estate_param_list_info(p0.cast()));
+    }
+    0
 }
 pub fn fast_lock_init(p1: *mut u8) -> u64 {
-    unsafe { sift_fast_lock_init(p1.cast()) }
+    unsafe { sift_pg_base::pg::externs::sift_cf2_rt_spin_init(p1) };
+    0
 }
 pub fn fast_lock_acquire(p1: *mut u8) -> u64 {
-    unsafe { sift_fast_lock_acquire(p1.cast()) }
+    unsafe { sift_pg_base::pg::externs::sift_shm_host_spin_lock(p1) };
+    0
 }
 pub fn fast_lock_release(p1: *mut u8) -> u64 {
-    unsafe { sift_fast_lock_release(p1.cast()) }
+    unsafe { sift_pg_base::pg::externs::sift_shm_host_spin_unlock(p1) };
+    0
 }
 pub fn fast_barrier() -> u64 {
-    unsafe { sift_fast_barrier() }
+    core::sync::atomic::fence(core::sync::atomic::Ordering::Acquire);
+    0
 }
 pub fn fast_phase(a0: u64) -> u64 {
     unsafe { sift_fast_phase(a0) }
@@ -302,7 +381,7 @@ pub fn fast_length(p0: *mut u8) -> u64 {
     unsafe { sift_fast_length(p0.cast()) }
 }
 pub fn fast_item(p0: *mut u8, a1: u64) -> u64 {
-    unsafe { sift_fast_item(p0.cast(), a1) }
+    unsafe { pg::pg_list_nth_ptr::<u8>(p0.cast(), a1 as usize).map_or(0, |p| p_u64(p)) }
 }
 
 /* ---- High-level safe-ish PG leaf helpers ---- */

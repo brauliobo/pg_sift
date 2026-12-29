@@ -360,19 +360,11 @@ unsafe fn input_col(
 }
 pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
     unsafe {
-        let mut sets = false;
-        let mut has_sort = false;
-        let mut has_group = false;
-        let mut pgc = core::ptr::null_mut();
-        {
-            super::abi::check(pg::sift_two_pg_grouping(
-                &mut sets,
-                &mut has_sort,
-                &mut has_group,
-                t.root.cast(),
-                &mut pgc,
-            ))
-        }?;
+        let parse = sift_pg_base::sys::pg_planner_parse(t.root.cast());
+        let sets = !sift_pg_base::sys::pg_query_grouping_sets(parse).is_null();
+        let has_sort = !sift_pg_base::sys::pg_query_sort_clause(parse).is_null();
+        let has_group = !sift_pg_base::sys::pg_query_group_clause(parse).is_null();
+        let pgc = sift_pg_base::sys::pg_planner_groups(t.root.cast());
         let nge = list_len(t.group_exprs);
         let key_raw = {
             sift_host_alloc(
@@ -394,8 +386,9 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
         let npgc = list_len(pgc.cast());
         for idx in 0..nge {
             let e = list_nth_ptr(t.group_exprs, idx);
-            let mut non_null_constant = false;
-            { super::abi::check(pg::sift_two_pg_constant(&mut non_null_constant, e.cast())) }?;
+            let non_null_constant = sift_pg_base::sys::pg_node_tag(e.cast())
+                == sift_pg_base::sys::pg_layout().t_const
+                && !sift_pg_base::sys::pg_const_isnull(e.cast());
             if non_null_constant && !sets {
                 continue;
             }
@@ -435,16 +428,8 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
             }?;
             if idx < npgc {
                 let sgc = list_nth_ptr(pgc.cast(), idx);
-                let mut nf = false;
-                let mut sort_operator = 0;
-                {
-                    super::abi::check(pg::sift_two_pg_sort(
-                        &mut nf,
-                        sgc.cast(),
-                        &mut sort_operator,
-                    ))
-                }?;
-                let sortop = sort_operator as u32;
+                let nf = sift_pg_base::sys::pg_sgc_nulls_first(sgc.cast());
+                let sortop = sift_pg_base::sys::pg_sgc_sortop(sgc.cast());
                 t.sorted &= sortop != 0;
                 let (_, _, _, coll) = { pg_expr_type_info(e, eb) }?;
                 let mut item = { pg_lappend_int(ptr::null_mut(), (*t.spec).nkeys, eb) }?;
@@ -469,8 +454,9 @@ unsafe fn key_index_of(t: &CTwoPlan, sref: u32, eb: *mut SiftErrBuf) -> Result<c
 }
 pub unsafe fn compile_sets(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
     unsafe {
-        let mut sets = core::ptr::null_mut();
-        { super::abi::check(pg::sift_two_pg_grouping_sets(t.root.cast(), &mut sets)) }?;
+        let sets = sift_pg_base::sys::pg_query_grouping_sets(sift_pg_base::sys::pg_planner_parse(
+            t.root.cast(),
+        ));
         let nsets = list_len(sets.cast());
         let raw = {
             sift_host_alloc(
@@ -663,11 +649,14 @@ pub unsafe fn compile_aggs(
         let all = { pg_pull_vars(exprs.cast(), true, eb) }?;
         let nall = list_len(all);
         let mut aggs: *mut c_void = ptr::null_mut();
+        let (t_aggref, t_gfunc) = (
+            sift_pg_base::sys::pg_layout().t_aggref,
+            sift_pg_base::sys::pg_layout().t_groupingfunc,
+        );
         for i in 0..nall {
             let n = list_nth_ptr(all, i);
-            let mut tag = 0;
-            { super::abi::check(pg::sift_two_pg_kind(&mut tag, n.cast())) }?;
-            if (tag == 1 || tag == 2) && !{ pg_list_member(aggs.cast(), n, eb) }? {
+            let nt = sift_pg_base::sys::pg_node_tag(n.cast());
+            if (nt == t_aggref || nt == t_gfunc) && !{ pg_list_member(aggs.cast(), n, eb) }? {
                 aggs = { pg_lappend(aggs.cast(), n, eb) }?.cast();
             }
         }
@@ -706,9 +695,8 @@ pub unsafe fn compile_aggs(
             let ntl = list_len(t.scan_tlist);
             for k in 0..ntl {
                 let te = list_nth_ptr(t.scan_tlist, k);
-                let mut target_expr = core::ptr::null_mut();
-                { super::abi::check(pg::sift_two_pg_target(te.cast(), &mut target_expr)) }?;
-                if { pg_equal(target_expr.cast_const().cast(), n, eb) }? {
+                let target_expr = sift_pg_base::sys::pg_tle_expr(te.cast());
+                if { pg_equal(target_expr.cast(), n, eb) }? {
                     in_tl = true;
                     break;
                 }
@@ -716,9 +704,7 @@ pub unsafe fn compile_aggs(
             if in_tl {
                 continue;
             }
-            let mut node_kind = 0;
-            { super::abi::check(pg::sift_two_pg_kind(&mut node_kind, n.cast())) }?;
-            let ok = if node_kind == 1 {
+            let ok = if sift_pg_base::sys::pg_node_tag(n.cast()) == t_aggref {
                 { compile_agg(t, n.cast(), eb) }?
             } else {
                 let compiled = {

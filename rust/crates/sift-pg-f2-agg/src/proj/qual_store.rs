@@ -559,7 +559,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
                 f2_palloc_in(ptr::null_mut(), ncols.max(1) as usize * 4, false, eb).cast::<c_int>();
             let hints =
                 f2_palloc_in(ptr::null_mut(), ncols.max(1) as usize, false, eb).cast::<u8>();
-            let _ = scan::sift_pg_f2scan_i32(rel.cast(), 0, 0, eb);
+            let _ = f2_rel_close(0, rel.cast(), 0, eb);
             if crate::common::err_failed(eb) {
                 return crate::common::err_status(eb);
             }
@@ -717,17 +717,14 @@ pub unsafe extern "C" fn sift_r3_rs_f2_stats(
             if rel.is_null() {
                 return crate::common::err_status(eb);
             }
-            let mut synr_flag0: bool = Default::default();
-            let mut synr_value0: u64 = Default::default();
-            if scan::sift_pg_f2scan_col_plan_synopsis_stats(
-                rel.cast(),
-                &raw mut synr_flag0,
-                &raw mut synr_value0,
-                eb,
-            ) != SiftStatus::Ok
-            {
+            let mut synr_value0: u64 = 0;
+            let (st, syn_out) = crate::leaf::pg_req::try_pg_err(eb, || {
+                crate::stats::synopsis::sift_col_plan_synopsis_stats(rel, &raw mut synr_value0)
+            });
+            if st != SiftStatus::Ok {
                 return crate::common::err_status(eb);
             }
+            let synr_flag0 = syn_out.assume_init();
             let mut af = 0.0f64;
             let live = if synr_flag0 {
                 synr_value0 as f64
@@ -765,23 +762,15 @@ pub unsafe extern "C" fn sift_r3_rs_f2_stats(
             let (_, rfr_fields) = crate::leaf::pg_req::f2_rel_fields(rel.cast(), true, eb);
             let mut av = 1.0f64;
             if !is_table {
-                let mut hor_ptr0: *mut u8 = core::ptr::null_mut();
-                if scan::sift_pg_f2scan_relation_open(
-                    (&raw mut hor_ptr0).cast(),
-                    rfr_fields.heap_oid,
-                    1,
-                    0,
-                    eb,
-                ) == SiftStatus::Ok
-                {
-                    let hr_rel = hor_ptr0;
-                    let (_, hrf) = f2_rel_fields(hr_rel.cast(), false, eb);
+                let hr_rel = crate::leaf::pg_req::f2_rel_open(0, rfr_fields.heap_oid, 1, eb);
+                if !hr_rel.is_null() {
+                    let (_, hrf) = f2_rel_fields(hr_rel, false, eb);
                     av = if hrf.pages > 0 {
                         (f64::from(hrf.visible_pages) / f64::from(hrf.pages)).min(1.0)
                     } else {
                         0.0
                     };
-                    let _ = f2_rel_close(0, hr_rel.cast(), 1, eb);
+                    let _ = f2_rel_close(0, hr_rel, 1, eb);
                 }
             }
             let stats = StoreStats {

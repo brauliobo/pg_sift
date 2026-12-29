@@ -84,7 +84,6 @@ unsafe extern "C" {
         deterministic: *mut bool,
     );
     fn sift_sql_pg_text(value: u64, bytes: *mut *mut c_void, size: *mut u64);
-    fn sift_sql_pg_uuid(value: u64, bytes: *mut *mut c_void);
     fn sift_sql_pg_encode(fcinfo: *mut sift_abi::HostCallInfo, value: *mut u64);
     fn sift_sql_pg_decode(
         fcinfo: *mut sift_abi::HostCallInfo,
@@ -100,14 +99,6 @@ unsafe extern "C" {
         value: *mut u64,
     );
     fn sift_sql_pg_owned(rel: *mut c_void, owned: *mut bool);
-    fn sift_sql_pg_sort(
-        root: *mut c_void,
-        key: *mut c_void,
-        expr: *mut *mut c_void,
-        eq: *mut u64,
-        desc: *mut bool,
-        nulls: *mut bool,
-    );
     fn sift_sql_pg_groups(root: *mut c_void, groups: *mut *mut c_void, enabled: *mut bool);
     fn sift_sql_pg_bin(
         input: *mut c_void,
@@ -182,12 +173,6 @@ unsafe extern "C" {
         plan: *mut *mut c_void,
     );
     fn sift_sql_pg_state(state: *mut c_void, rs: *mut *mut c_void);
-    fn sift_sql_pg_private(
-        cs: *mut c_void,
-        estate: *mut sift_abi::PgExecutorState,
-        ctx: *mut *mut c_void,
-        list: *mut *mut c_void,
-    );
     fn sift_sql_pg_fifo(cs: *mut c_void, rs: *mut c_void, fifo: *mut c_void, ctx: *mut c_void);
     fn sift_sql_pg_open(
         cx: *mut c_void,
@@ -199,7 +184,6 @@ unsafe extern "C" {
         source: *mut *mut c_void,
         filters: *mut *mut c_void,
     );
-    fn sift_sql_pg_target(entry: *mut c_void, expr: *mut *mut c_void, agg: *mut bool);
     fn sift_sql_pg_init(
         stream: *mut c_void,
         emit: *mut c_void,
@@ -300,10 +284,8 @@ pub fn approx_text_bytes(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_sql_pg_text(a.u0, &mut a.p0, &mut a.u0)) }
 }
 pub fn approx_uuid_bytes(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    unsafe {
-        sift_sql_pg_uuid(a.u0, &mut a.p0);
-        Ok(())
-    }
+    a.p0 = a.u0 as usize as *mut c_void;
+    Ok(())
 }
 pub fn approx_serialize(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_sql_pg_encode(a.p0.cast(), &mut a.u0)) }
@@ -355,7 +337,23 @@ pub fn stats_read_counter(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     }
 }
 pub fn stream_sort_expression(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    unsafe { c_try(|| sift_sql_pg_sort(a.p0, a.p1, &mut a.p0, &mut a.u0, &mut a.b0, &mut a.b1)) }
+    unsafe {
+        let parse = sift_pg_base::sys::pg_planner_parse(a.p0.cast());
+        let tlist = sift_pg_base::sys::pg_query_target_list(parse);
+        let sortop = sift_pg_base::sys::pg_sgc_sortop(a.p1.cast());
+        let nulls = sift_pg_base::sys::pg_sgc_nulls_first(a.p1.cast());
+        let mut desc = false;
+        let (expr, eq) = c_try(|| {
+            let e = sift_pg_base::pg::server::get_sortgroupclause_expr(a.p1.cast(), tlist.cast());
+            let eq_op = crate::abi::pg_sys::get_equality_op_for_ordering_op(sortop, &raw mut desc);
+            (e, eq_op)
+        })?;
+        a.p0 = expr.cast();
+        a.u0 = u64::from(eq);
+        a.b0 = desc;
+        a.b1 = nulls;
+        Ok(())
+    }
 }
 pub fn stream_group_clauses(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
@@ -515,7 +513,11 @@ pub fn stream_state(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
 }
 pub fn stream_private_list(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
-        sift_sql_pg_private(a.p0, a.p1.cast(), &mut a.p0, &mut a.p1);
+        let plan = sift_pg_base::sys::pg_planstate_plan(a.p0.cast());
+        let ctx = sift_pg_base::sys::pg_estate_query_cxt(a.p1.cast());
+        let list = sift_pg_base::sys::pg_cscan_custom_private(plan.cast());
+        a.p0 = ctx.cast();
+        a.p1 = list.cast();
         Ok(())
     }
 }
@@ -559,7 +561,11 @@ pub fn stream_open_source(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
 }
 pub fn stream_target_entry(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
-        sift_sql_pg_target(a.p0, &mut a.p0, &mut a.b0);
+        let expr = sift_pg_base::sys::pg_tle_expr(a.p0.cast());
+        a.b0 = !expr.is_null()
+            && sift_pg_base::sys::pg_node_tag(expr.cast())
+                == sift_pg_base::sys::pg_layout().t_aggref;
+        a.p0 = expr.cast();
         Ok(())
     }
 }

@@ -111,18 +111,15 @@ unsafe fn f2as_excl_part_vis(
             vin.inserts_settled = true;
         }
         if vin.inserts_settled && vin.heap_host && !sort_kind && !heard && vin.has_envelope {
-            let mut vr_flag0: bool = Default::default();
-            if {
-                scan::sift_pg_f2scan_agg_vis_part_all_visible(
+            let (st, vr_out) = crate::leaf::pg_req::try_pg_err(err, || {
+                crate::stats::colstat::sift_agg_vis_part_all_visible(
                     vis.cast(),
-                    h.heap.cast(),
-                    ((&raw const *d).cast_mut()).cast(),
-                    &raw mut vr_flag0,
-                    err,
+                    h.heap,
+                    (&raw const *d).cast(),
                 )
-            } == SiftStatus::Ok
-            {
-                vin.dirty_vm = !vr_flag0;
+            });
+            if st == SiftStatus::Ok {
+                vin.dirty_vm = !vr_out.assume_init();
             }
             let all_dirty: bool = (*projection_visibility).dirty.all_dirty;
             let nheap_blks: u32 = (*projection_visibility).dirty.nheap_blocks;
@@ -291,15 +288,15 @@ pub unsafe fn sift_r3_pg_host_base_build(
                 }
             }
             if !h.heap.is_null() {
-                if {
-                    scan::sift_pg_f2scan_agg_vis_fence(
-                        (vm.as_mut_ptr()).cast(),
-                        h.rel.cast(),
-                        h.snap.cast(),
+                if crate::leaf::pg_req::try_pg_err(err, || {
+                    crate::stats::colstat::sift_agg_vis_fence(
+                        vm.as_mut_ptr().cast(),
+                        h.rel,
+                        h.snap,
                         mver,
-                        err,
-                    )
-                } != SiftStatus::Ok
+                    );
+                })
+                .0 != SiftStatus::Ok
                 {
                     return;
                 }
@@ -656,24 +653,16 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut F2AsRestScan, b_p: *mut CF
                 continue;
             }
             let tid = *b.tid.add(r);
-            if !h.heap.is_null() {
-                let mut vr_flag0: bool = Default::default();
-                {
-                    pg_rs_call(ptr::null_mut(), |eb| {
-                        scan::sift_pg_f2scan_agg_vet_f2_row(
-                            (s.vet.as_mut_ptr()).cast(),
-                            (&raw mut s.guard).cast(),
-                            (&raw mut s.vm_blk).cast(),
-                            (&raw mut s.vm_visible).cast(),
-                            &raw mut vr_flag0,
-                            tid,
-                            eb,
-                        )
-                    })
-                };
-                if !vr_flag0 {
-                    continue;
-                }
+            if !h.heap.is_null()
+                && !crate::stats::colstat::sift_agg_vet_f2_row(
+                    s.vet.as_mut_ptr().cast(),
+                    (&raw mut s.guard).cast(),
+                    &raw mut s.vm_blk,
+                    &raw mut s.vm_visible,
+                    tid,
+                )
+            {
+                continue;
             }
             for i in 0..s.nleaves.max(0) as usize {
                 let lf = { *s.leaves.add(i) } as usize;

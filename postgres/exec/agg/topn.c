@@ -185,15 +185,6 @@ static bool tgv_expr_nn(PlannerInfo *sub, Node *e)
 	return false;
 }
 SiftStatus sift_two_pg_strip(Node *arg0, void **arg1, SiftErrBuf *err) { SIFT_LEAF_TRY((*arg1) = two_strip_nulling_m((Node *)arg0, NULL)); }
-SiftStatus sift_two_pg_var(bool *flag0, int64 *index1, int64 *index2, const Var *arg0, void **arg1, uint64 *value0) {
-	(*flag0) = arg0 && IsA(arg0, Var);
-	if ((*flag0)) {
-		(*index1) = ((const Var *)arg0)->varlevelsup, (*index2) = ((const Var *)arg0)->varattno;
-		(*value0) = ((const Var *)arg0)->varno;
-		(*arg1) = ((const Var *)arg0)->varnullingrels;
-	}
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_two_pg_placeholder(bool *flag0, bool *flag1, Node *arg0, SiftErrBuf *err) {
 	SiftStatus st;
 	SIFT_HOST_TRY(err, st) {
@@ -211,18 +202,6 @@ SiftStatus sift_two_pg_independent(bool *flag0, Node *arg0, SiftErrBuf *err) { S
 		(*flag0) = !two_has_phv_w((Node *)arg0, NULL) && agg_node_alone((Node *)arg0) &&
 				   !contain_agg_clause((Node *)arg0) && !contain_window_function((Node *)arg0);
 	); }
-SiftStatus sift_two_pg_constant(bool *flag0, const Const *arg0) {
-	(*flag0) = IsA(arg0, Const) && !((const Const *)arg0)->constisnull;
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_two_pg_kind(int64 *index1, void *arg0) {
-	(*index1) = IsA(arg0, Aggref) ? 1 : IsA(arg0, GroupingFunc) ? 2 : 0;
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_two_pg_target(const TargetEntry *arg0, void **arg1) {
-	(*arg1) = ((const TargetEntry *)arg0)->expr;
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_two_pg_hashable(bool *flag0, uint64 value0, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Oid rhs_eq = InvalidOid;
 		(*flag0) = get_compatible_hash_operators((Oid)value0, NULL, &rhs_eq) &&
@@ -529,11 +508,6 @@ SiftStatus sift_two_pg_base_rel(bool *flag0, int64 index1, PlannerInfo *arg0, vo
 					   (rte->inh || rte->subquery->hasAggs || rte->subquery->groupClause != NIL);
 		}
 	); }
-SiftStatus sift_two_pg_restriction(bool *flag0, const RestrictInfo *arg0, void **arg1) {
-	(*flag0) = ((const RestrictInfo *)arg0)->is_pushed_down;
-	(*arg1) = ((const RestrictInfo *)arg0)->clause;
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_two_pg_relkind(bool *flag0, int64 *index1, PlannerInfo *arg0, RelOptInfo *arg1, void **arg2) {
 	(*index1) = ((RelOptInfo *)arg1)->reloptkind == RELOPT_BASEREL	 ? 1
 				: ((RelOptInfo *)arg1)->reloptkind == RELOPT_JOINREL ? 2
@@ -547,20 +521,6 @@ SiftStatus sift_two_pg_relkind(bool *flag0, int64 *index1, PlannerInfo *arg0, Re
 			(*arg2) = sift_agg_plan_base_relids((PlannerInfo *)arg0, (RelOptInfo *)arg1);
 		}
 	}
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_two_pg_relid(bool *flag0, const RelOptInfo *arg0, const RelOptInfo *arg1, void **arg2, uint64 *value0) {
-	(*value0) = ((const RelOptInfo *)arg0)->relid;
-	(*flag0) = ((const RelOptInfo *)arg1)->reloptkind == RELOPT_BASEREL;
-	(*arg2) = ((const RelOptInfo *)arg1)->pathlist;
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_two_pg_cost(double *cost0, const Path *arg0) {
-	(*cost0) = ((const Path *)arg0)->total_cost;
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_two_pg_targets(const Plan *arg0, void **arg1) {
-	(*arg1) = ((const Plan *)arg0)->targetlist;
 	return SIFT_STATUS_OK;
 }
 SiftStatus sift_two_pg_parallel(bool *flag0, PlannerInfo *arg0, Node *arg1, Node *arg2, RelOptInfo *arg3, Node *arg4, SiftErrBuf *err) { SIFT_LEAF_TRY(
@@ -583,35 +543,10 @@ SiftStatus sift_two_pg_append_list(PlannerInfo *arg0, void **arg1) {
 	(*arg1) = ((PlannerInfo *)arg0)->append_rel_list;
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_two_pg_grouping(bool *flag0, bool *flag1, bool *flag2, PlannerInfo *arg0, void **arg1) { {
-		(*flag0) = ((PlannerInfo *)arg0)->parse->groupingSets != NIL;
-		(*flag1) = ((PlannerInfo *)arg0)->parse->sortClause != NIL;
-		(*flag2) = ((PlannerInfo *)arg0)->parse->groupClause != NIL;
-		(*arg1) = ((PlannerInfo *)arg0)->processed_groupClause;
-	}
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_two_pg_sort(bool *flag0, const SortGroupClause *arg0, uint64 *value0) {
-	(*value0) = ((const SortGroupClause *)arg0)->sortop;
-	(*flag0) = ((const SortGroupClause *)arg0)->nulls_first;
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_two_pg_grouping_sets(PlannerInfo *arg0, void **arg1) {
-	(*arg1) = ((PlannerInfo *)arg0)->parse->groupingSets;
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_two_pg_dim(int64 index1, void **arg0, void *arg1, void *arg2, void *arg3, void *arg4, void *arg5, uint64 value0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(*arg0) = list_make5(makeInteger((int)index1), (*arg0), arg1, arg2,
 							 list_make4(arg3, arg4, arg5, (void *)(uintptr_t)value0));
 	); }
-SiftStatus sift_two_pg_rows(bool *flag0, bool *flag1, double *cost0, double *cost1, const Path *arg0, const RelOptInfo *arg1, const CustomPath *arg2) { {
-		(*cost0) = ((const Path *)arg0)->rows;
-		(*cost1) = ((const RelOptInfo *)arg1)->rows;
-		(*flag0) = ((const Path *)arg0)->parallel_safe;
-		(*flag1) = arg2 && ((const CustomPath *)arg2)->path.parallel_aware;
-	}
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_two_pg_costs(bool *flag0, double *cost0, double *cost1, const Path *arg0) { {
 		(*cost0) = sift_strip_disable_cost(((const Path *)arg0)->total_cost);
 		(*cost1) = ((const Path *)arg0)->rows;

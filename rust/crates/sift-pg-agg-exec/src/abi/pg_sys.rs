@@ -8,7 +8,7 @@ use sift_abi::handles::{
     IndexFetchTableData, IndexPath, IndexRuntimeKeyInfo, LimitPath, MinimalTupleData, NullTest,
     OpExpr, ParallelContext, Param, ParamListInfoData, Path, PwtScopeUsage, Query, RestrictInfo,
     ScalarArrayOpExpr, ScanKeyData, SiftAggRelSource, SiftParMemBudget, SiftRsScanState,
-    SortGroupClause, String, TargetEntry, Var, WindowClause, WindowFunc, WindowFuncRunCondition,
+    SortGroupClause, TargetEntry, Var, WindowClause, WindowFunc, WindowFuncRunCondition,
 };
 use sift_abi::{
     HostCallInfo, HostPlannerInfo, HostSlot, HostSnap, PgList, PgNode, SiftErrBuf, SiftStatus,
@@ -66,39 +66,25 @@ unsafe extern "C" {
 }
 sift_pg_base::pg_extern! {
     pub fn sift_fast_parent(ctx: *mut sift_abi::HostMemCtx) -> u64;
-    pub fn sift_fast_owner(chunk: *mut c_void) -> u64;
-    pub fn sift_fast_lock_init(lock: *mut u8) -> u64;
-    pub fn sift_fast_lock_acquire(lock: *mut u8) -> u64;
-    pub fn sift_fast_lock_release(lock: *mut u8) -> u64;
-    pub fn sift_fast_barrier() -> u64;
     pub fn sift_fast_phase(index: u64) -> u64;
     pub fn sift_fast_clear(slot: *mut sift_abi::HostSlot) -> u64;
     pub fn sift_fast_store(slot: *mut HostSlot) -> u64;
     #[link_name = "sift_pg_list_length"]
     pub fn sift_fast_length(list: *mut sift_abi::PgList) -> u64;
-    pub fn sift_fast_item(list: *mut sift_abi::PgList, index: u64) -> u64;
-    pub fn sift_fast_integer(list: *mut sift_abi::PgList, index: u64) -> u64;
-    pub fn sift_fast_window_tag(window: u64) -> u64;
-    pub fn sift_fast_tag(node: *mut sift_abi::PgNode) -> u64;
     pub fn sift_fast_mvcc(snap: *mut HostSnap) -> u64;
     pub fn sift_fast_disabled(path: *mut Path) -> u64;
     pub fn sift_fast_size(datum: *mut c_void) -> u64;
-    pub fn sift_fast_string(node: *mut String) -> u64;
-    pub fn sift_fast_natts(rel: *mut sift_abi::HostRel) -> u64;
     pub fn sift_fast_window_path() -> u64;
     pub fn sift_fast_window_plan() -> u64;
     pub fn sift_fast_topn_path() -> u64;
     pub fn sift_fast_topn_plan() -> u64;
-    pub fn sift_fast_plan_state(node: *mut sift_abi::PgCustomScanState) -> u64;
     pub fn sift_fast_state(node: *mut SiftRsScanState) -> u64;
     pub fn sift_fast_set_state(node: *mut SiftRsScanState, state: *mut c_void) -> u64;
-    pub fn sift_fast_tuple(node: *mut sift_abi::HostSlot, out: *mut u64) -> u64;
     pub fn sift_fast_scan(node: *mut sift_abi::PgCustomScanState, out: *mut u64) -> u64;
     pub fn sift_fast_flags(node: *mut sift_abi::PgExplainState) -> u64;
     pub fn sift_fast_relation(node: *mut sift_abi::HostRel, out: *mut u64) -> u64;
     pub fn sift_fast_workers(node: *mut ParallelContext, out: *mut u64) -> u64;
     pub fn sift_fast_worker(node: *mut ParallelContext, index: u64) -> u64;
-    pub fn sift_fast_estate(node: *mut sift_abi::PgExecutorState, out: *mut u64) -> u64;
     pub fn sift_fast_budget_join(budget: *mut SiftParMemBudget, slot: u64) -> u64;
     pub fn sift_fast_budget_leave(budget: *mut SiftParMemBudget, slot: u64) -> u64;
     pub fn sift_fast_budget_close(budget: *mut SiftParMemBudget, slot: u64) -> u64;

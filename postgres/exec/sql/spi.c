@@ -183,7 +183,6 @@ void sift_sql_pg_text(Datum value, char **bytes, uint64 *size) {
 	*bytes = VARDATA_ANY(v);
 	*size = VARSIZE_ANY_EXHDR(v);
 }
-void sift_sql_pg_uuid(Datum value, uint8 **bytes) { *bytes = DatumGetUUIDP(value)->data; }
 void sift_sql_pg_encode(FunctionCallInfo fcinfo, Datum *value) {
 	StringInfoData out;
 	initStringInfo(&out);
@@ -227,11 +226,6 @@ void sift_sql_pg_owned(RelOptInfo *rel, bool *owned) {
 	*owned = false;
 	foreach_node(IndexOptInfo, ix, rel->indexlist)
 		*owned |= sift_agg_rel_owned(ix->indexoid, false);
-}
-void sift_sql_pg_sort(PlannerInfo *root, SortGroupClause *key, Node **expr, uint64 *eq, bool *desc, bool *nulls) {
-	*expr = get_sortgroupclause_expr(key, root->parse->targetList);
-	*eq = get_equality_op_for_ordering_op(key->sortop, desc);
-	*nulls = key->nulls_first;
 }
 void sift_sql_pg_groups(PlannerInfo *root, List **groups, bool *enabled) {
 	*groups = root->processed_groupClause;
@@ -362,10 +356,6 @@ void sift_sql_pg_plan(PlannerInfo *root, CustomPath *best, List *target, Plan **
 	(*plan)->qual = list_nth(list, 4);
 }
 void sift_sql_pg_state(FirstWrapState *state, void **rs) { *rs = state->rs; }
-void sift_sql_pg_private(FirstWrapState *cs, EState *estate, MemoryContext *ctx, List **list) {
-	*ctx = estate->es_query_cxt;
-	*list = ((const CustomScan *)cs->css.ss.ps.plan)->custom_private;
-}
 void sift_sql_pg_fifo(FirstWrapState *cs, void *rs, SiftAggFifo *fifo, MemoryContext ctx) {
 	cs->rs = rs;
 	sift_agg_fifo_open(fifo, ctx);
@@ -383,10 +373,6 @@ void sift_sql_pg_open(MemoryContext cx, EState *estate, SiftAggStreamSpec *sp, S
 	*source = sift_agg_rel_open(estate, input, quals ? &ql : NULL, true);
 	*filters = fl;
 	MemoryContextSwitchTo(cx);
-}
-void sift_sql_pg_target(TargetEntry *entry, Expr **expr, bool *agg) {
-	*expr = entry->expr;
-	*agg = IsA(*expr, Aggref);
 }
 void sift_sql_pg_init(SiftStreamExec *stream, void *emit, void *next, void *arg, void *source, int64 keys, int64 values, MemoryContext ctx) {
 	sift_stream_init(stream, keys, values, false, false, 0, SIFT_STREAM_NO_LIMIT,

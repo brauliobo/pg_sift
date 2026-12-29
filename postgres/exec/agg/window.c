@@ -614,17 +614,6 @@ SiftStatus sift_two_pg_exec(TwoState *arg0, void **arg1, SiftErrBuf *err) { SIFT
 			MemoryContextSwitchTo(old);
 		}
 	); }
-SiftStatus sift_two_pg_slots(TwoState *arg0, void **arg1, void **arg2) {
-	TwoState *st_p = (TwoState *)arg0;
-	(*arg1) = st_p->css.custom_ps;
-	(*arg2) = st_p->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_two_pg_estate(TwoState *arg0, void **arg1) {
-	TwoState *st_p = (TwoState *)arg0;
-	(*arg1) = st_p->css.ss.ps.state;
-	return SIFT_STATUS_OK;
-}
 #ifdef SIFT_TESTING
 #include "core/span.h"
 #endif

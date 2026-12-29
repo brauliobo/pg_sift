@@ -48,7 +48,6 @@ unsafe extern "C" {
         uses_array: *mut bool,
         initial: *mut bool,
     ) -> *mut sift_abi::PgList;
-    fn sift_prune_literal(node: *mut sift_abi::PgNode) -> bool;
     fn sift_prune_begin(
         pr: *mut sift_abi::handles::PartitionPruneInfo,
         array: *mut sift_abi::handles::Expr,
@@ -239,7 +238,9 @@ unsafe fn part_prune_keep_unit(
             return Ok(None);
         }
         if (eflags & EXEC_FLAG_EXPLAIN_ONLY) != 0 && !prune_array.is_null() {
-            if !sift_prune_literal(prune_array.cast()) {
+            let tag = sift_pg_base::sys::pg_node_tag(prune_array.cast());
+            let l = sift_pg_base::sys::pg_layout();
+            if tag != l.t_const && tag != l.t_param {
                 return Ok(None);
             }
         }

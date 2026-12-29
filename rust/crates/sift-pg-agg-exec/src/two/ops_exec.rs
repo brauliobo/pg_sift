@@ -12,7 +12,6 @@ use crate::group::abi::CSiftAggGroup;
 use crate::host::{
     sift_agg_group_free, sift_agg_group_next, sift_agg_star_scan_keys, sift_mem_allocset_create,
 };
-use crate::shared::externs as pg;
 use crate::shared::externs::{
     ExecEndNode, tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot,
     tuplesort_performsort, tuplesort_puttupleslot,
@@ -54,14 +53,7 @@ pub(super) unsafe fn find_arm_agg_st(mut p: *mut u8) -> Result<*mut u8, SiftErro
     Ok(ptr::null_mut())
 }
 unsafe fn two_custom_ps(st_ptr: *mut sift_abi::PgCustomScanState) -> Result<*mut u8, SiftError> {
-    let mut custom_plans = core::ptr::null_mut();
-    let mut slots_pointer2 = core::ptr::null_mut();
-    unsafe {
-        crate::guard::call_host(|_| {
-            pg::sift_two_pg_slots(st_ptr.cast(), &mut custom_plans, &mut slots_pointer2)
-        })?
-    };
-    Ok(custom_plans.cast())
+    Ok(unsafe { sift_pg_base::sys::pg_css_custom_ps(st_ptr.cast()) }.cast())
 }
 pub(super) unsafe fn store_dimension(
     slot: *mut sift_abi::HostSlot,

@@ -51,7 +51,6 @@ SiftStatus sift_check_arg(FunctionCallInfo fc, int index, int *count, bool *isnu
 	return SIFT_STATUS_OK;
 }
 SiftStatus sift_check_cstring(Datum value, char **result, SiftErrBuf *err) { SIFT_LEAF_TRY(*result = text_to_cstring(DatumGetTextPP(value))); }
-SiftStatus sift_check_text(const char *str, Datum *result, SiftErrBuf *err) { SIFT_LEAF_TRY(*result = PointerGetDatum(cstring_to_text(str))); }
 SiftStatus sift_check_unpack(Datum value, int element, Datum **values, bool **nulls, int *count, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Oid oid = (Oid)element;
 		int16 len = (oid == INT4OID || oid == DATEOID)						   ? 4
@@ -93,7 +92,6 @@ SiftStatus sift_check_timestamptz(Datum value, char **result, SiftErrBuf *err) {
 SiftStatus sift_check_float(double value, char **result, SiftErrBuf *err) { SIFT_LEAF_TRY(*result = float8out_internal(value)); }
 SiftStatus sift_check_output(int oid, Datum value, char **result, SiftErrBuf *err) { SIFT_LEAF_TRY(*result = OidOutputFunctionCall(oid, value)); }
 SiftStatus sift_check_exists(Datum value, const char *str, bool *result, SiftErrBuf *err) { SIFT_LEAF_TRY(*result = DatumGetBool(DirectFunctionCall2(jsonb_exists, value, CStringGetTextDatum(str)))); }
-SiftStatus sift_check_nan(Datum value, bool *result, SiftErrBuf *err) { SIFT_LEAF_TRY(*result = numeric_is_nan(DatumGetNumeric(value))); }
 SiftStatus sift_check_divide(int64 value, int scale, Datum *result, SiftErrBuf *err) { SIFT_LEAF_TRY(*result = NumericGetDatum(int64_div_fast_to_numeric(value, scale))); }
 
 SiftStatus
@@ -115,29 +113,9 @@ SiftStatus sift_check_output_info(int oid, uint64 *result, SiftErrBuf *err) { SI
 		*result = output;
 	); }
 
-SiftStatus sift_check_float4(double value, Datum *result) {
-	*result = sift_f4_datum(value);
-	return SIFT_STATUS_OK;
-}
-
 SiftStatus sift_check_error(int code, const char *message, SiftErrBuf *err) { SIFT_LEAF_TRY(ereport(ERROR, (errcode(code ? code : ERRCODE_INTERNAL_ERROR), errmsg("%s", message)))); }
 
-SiftStatus
-sift_check_alloc(uint64 size, uint64 alignment, bool zero, void **result, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(*result = palloc_aligned(size, alignment ? alignment : 8, zero ? MCXT_ALLOC_ZERO : 0));
-}
-SiftStatus sift_check_context(MemoryContext *result, SiftErrBuf *err) { SIFT_LEAF_TRY(*result = AllocSetContextCreate(CurrentMemoryContext, "sift test ctx", ALLOCSET_SMALL_SIZES)); }
-SiftStatus sift_check_delete(MemoryContext ctx, SiftErrBuf *err) { SIFT_LEAF_TRY(MemoryContextDelete(ctx)); }
-SiftStatus sift_check_memory(int64 *size) {
-	*size = work_mem;
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_check_zone(void **result, SiftErrBuf *err) { SIFT_LEAF_TRY(*result = zone_open(CurrentMemoryContext, session_timezone)); }
-SiftStatus sift_check_current(MemoryContext *ctx) {
-	*ctx = CurrentMemoryContext;
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_check_explain(bool verbose, bool json, const SiftAggExplainStats *stats, int count, char **result, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		ExplainState *es = NewExplainState();
 		es->analyze = true;

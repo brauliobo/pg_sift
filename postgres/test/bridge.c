@@ -454,10 +454,6 @@ SiftStatus sift_check_estate(EState **result, MemoryContext *old, SiftErrBuf *er
 		*result = es;
 		*old = MemoryContextSwitchTo(es->es_query_cxt);
 	); }
-SiftStatus sift_check_close(EState *es, MemoryContext old, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		MemoryContextSwitchTo(old);
-		FreeExecutorState(es);
-	); }
 SiftStatus sift_check_qual(uint64 oid, int64 value, int att, SiftAggInput *input, SiftAggVexpr *expr, bool *result, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const Oid typid = (Oid)oid;
 		Datum d = typid == INT2OID	 ? Int16GetDatum((int16)value)
@@ -577,8 +573,6 @@ SiftStatus sift_check_metadata(TupleDesc desc, int att, uint64 *oid, int64 *typm
 	*byval = at->attbyval;
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_check_name(uint64 oid, char **result, SiftErrBuf *err) { SIFT_LEAF_TRY(*result = get_rel_name(oid)); }
-SiftStatus sift_check_type(uint64 oid, int att, uint64 *result, SiftErrBuf *err) { SIFT_LEAF_TRY(*result = get_atttype(oid, att)); }
 SiftStatus sift_check_upper(int mask, PlannerInfo *root, int64 stage, RelOptInfo *input, RelOptInfo *output, void *extra, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		if (mask & 1)
 			sift_agg_topn_upper_paths(root, (UpperRelationKind)stage, input, output, extra);

@@ -285,15 +285,8 @@ unsafe fn dim_join(
         let dkind = (*t.dim.add(dim_idx as usize)).kind;
         for i in 0..n {
             let ri = list_nth_ptr(restrictlist, i);
-            let mut pushed_down = false;
-            let mut clause = core::ptr::null_mut();
-            {
-                super::abi::check(pg::sift_two_pg_restriction(
-                    &mut pushed_down,
-                    ri.cast(),
-                    &mut clause,
-                ))
-            }?;
+            let pushed_down = sift_pg_base::sys::pg_rinfo_is_pushed_down(ri.cast());
+            let clause = sift_pg_base::sys::pg_rinfo_clause(ri.cast()).cast();
             let post = dkind != TWO_DIM_INNER && dkind != TWO_DIM_SEMI && pushed_down;
             if !post && { dim_pair(t, dim_idx, ri.cast_const().cast(), eb) }? {
                 continue;
@@ -430,20 +423,12 @@ pub unsafe fn two_from(
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let mut base_relation = false;
-        let mut pathlist = core::ptr::null_mut();
-        let mut relation_id = 0;
-        {
-            super::abi::check(pg::sift_two_pg_relid(
-                &mut base_relation,
-                cand.cast(),
-                t.input.cast(),
-                &mut pathlist,
-                &mut relation_id,
-            ))
-        }?;
+        let relation_id = sift_pg_base::sys::pg_relopt_relid(cand.cast());
+        let base_relation = sift_pg_base::sys::pg_relopt_reloptkind(t.input.cast())
+            == sift_pg_base::sys::pg_layout().relopt_baserel;
+        let pathlist = sift_pg_base::sys::pg_relopt_pathlist(t.input.cast());
         t.rel = cand.cast();
-        t.srti = relation_id as u32;
+        t.srti = relation_id;
         if base_relation {
             return Ok(true);
         }
@@ -456,14 +441,8 @@ pub unsafe fn two_from(
             if { try_join_path(&mut trial, p.cast_const().cast(), eb) }? {
                 let mut dcost = 0.0f64;
                 for d in 0..trial.ndims {
-                    let mut cost_cost0 = 0.0;
-                    {
-                        super::abi::check(pg::sift_two_pg_cost(
-                            &mut cost_cost0,
-                            ((*trial.dim.add(d as usize)).path).cast(),
-                        ))
-                    }?;
-                    dcost += cost_cost0;
+                    dcost +=
+                        sift_pg_base::sys::pg_path_total((*trial.dim.add(d as usize)).path.cast());
                 }
                 if best_cost < 0.0 || dcost < best_cost {
                     best = trial;
@@ -506,8 +485,7 @@ pub unsafe fn two_pack_dims(
                 r = { pg_bms_add_member(r, m, eb) }?;
             }
             let dp = list_nth_ptr(custom_plans, narms + d);
-            let mut tl = core::ptr::null_mut();
-            { super::abi::check(pg::sift_two_pg_targets(dp.cast(), &mut tl)) }?;
+            let tl = sift_pg_base::sys::pg_plan_targetlist(dp.cast()).cast::<c_void>();
             rels_v.push(r);
             tlists_v.push(tl);
             offs_v.push(offset);

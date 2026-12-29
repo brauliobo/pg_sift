@@ -125,21 +125,10 @@ unsafe fn build_two_path(
                 }?;
                 stored_arms = { pg_lappend_int(stored_arms, i, eb) }?;
             }
-            let mut arm_parallel_safe = false;
-            let mut has_grouping = false;
-            let mut rows_cost0 = 0.0;
-            let mut rows_cost1 = 0.0;
-            {
-                super::abi::check(pg::sift_two_pg_rows(
-                    &mut arm_parallel_safe,
-                    &mut has_grouping,
-                    &mut rows_cost0,
-                    &mut rows_cost1,
-                    arm.path.cast(),
-                    arm.rel.cast(),
-                    (group.cast_mut()).cast(),
-                ))
-            }?;
+            let arm_parallel_safe = sift_pg_base::sys::pg_path_safe(arm.path.cast());
+            let has_grouping = !group.is_null() && sift_pg_base::sys::pg_path_aware(group.cast());
+            let rows_cost0 = sift_pg_base::sys::pg_path_rows(arm.path.cast());
+            let rows_cost1 = sift_pg_base::sys::pg_relopt_rows(arm.rel.cast());
             arm_entries.push(TwoArmCostEntry {
                 path_rows: rows_cost0,
                 rel_rows: rows_cost1,
@@ -417,11 +406,7 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
                     }
                     continue;
                 }
-                let mut cost_cost0 = 0.0;
-                if let Err(st) = super::abi::check(pg::sift_two_pg_cost(&mut cost_cost0, cp.cast()))
-                {
-                    return st;
-                }
+                let cost_cost0 = sift_pg_base::sys::pg_path_total(cp.cast());
                 if best.is_null() || cost_cost0 < best_cost {
                     best = cp;
                     best_cost = cost_cost0;

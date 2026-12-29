@@ -364,23 +364,6 @@ static const SiftResourceId pwt_phase_res[18] = {
 	sift_resource_id(agg_topn_execute, topn_run_visits, count),
 	SIFT_RESOURCE_agg_topn_f2_expand_frontier_tokens};
 uint64 sift_fast_parent(MemoryContext ctx) { return U(MemoryContextGetParent(ctx)); }
-uint64 sift_fast_owner(void *chunk) { return U(GetMemoryChunkContext(chunk)); }
-uint64 sift_fast_lock_init(slock_t *lock) {
-	SpinLockInit(lock);
-	return 0;
-}
-uint64 sift_fast_lock_acquire(slock_t *lock) {
-	SpinLockAcquire(lock);
-	return 0;
-}
-uint64 sift_fast_lock_release(slock_t *lock) {
-	SpinLockRelease(lock);
-	return 0;
-}
-uint64 sift_fast_barrier(void) {
-	pg_read_barrier();
-	return 0;
-}
 uint64 sift_fast_phase(uint64 index) {
 	if (index < 17)
 		sift_phase_visit(pwt_phase_res[index]);
@@ -394,85 +377,16 @@ uint64 sift_fast_store(TupleTableSlot *slot) {
 	ExecStoreVirtualTuple(slot);
 	return 0;
 }
-uint64 sift_fast_item(const List *list, uint64 index) { return U(list_nth(list, index)); }
-uint64 sift_fast_integer(const List *list, uint64 index) { return (uint64)(int64)list_nth_int(list, index); }
-uint64 sift_fast_window_tag(uint64 window) { return window ? T_WindowFunc : T_Invalid; }
-uint64 sift_fast_tag(const Node *node) {
-	if (!node)
-		return 0;
-	switch (nodeTag(node)) {
-	case T_Var:
-		return 1;
-	case T_Const:
-		return 2;
-	case T_Param:
-		return 3;
-	case T_OpExpr:
-		return 4;
-	case T_FuncExpr:
-		return 5;
-	case T_NullTest:
-		return 6;
-	case T_ScalarArrayOpExpr:
-		return 7;
-	case T_CaseExpr:
-		return 8;
-	case T_RelabelType:
-		return 9;
-	case T_CoerceViaIO:
-		return 10;
-	case T_PlaceHolderVar:
-		return 11;
-	case T_TargetEntry:
-		return 12;
-	case T_WindowFunc:
-		return 13;
-	case T_Aggref:
-		return 14;
-	case T_CustomPath:
-		return 15;
-	case T_SubqueryScanPath:
-		return 16;
-	case T_ProjectionPath:
-		return 17;
-	case T_MemoizePath:
-		return 18;
-	case T_LimitPath:
-		return 19;
-	case T_SortPath:
-		return 20;
-	case T_IncrementalSortPath:
-		return 21;
-	case T_GatherPath:
-		return 22;
-	case T_GatherMergePath:
-		return 23;
-	case T_NestPath:
-		return 24;
-	case T_IndexPath:
-		return 25;
-	default:
-		return 255;
-	}
-}
 uint64 sift_fast_mvcc(Snapshot snap) { return IsMVCCSnapshot(snap); }
 uint64 sift_fast_disabled(const Path *path) { return sift_path_disabled(path); }
 uint64 sift_fast_size(const void *datum) { return VARSIZE(datum); }
-uint64 sift_fast_string(void *node) { return U(strVal(node)); }
-uint64 sift_fast_natts(Relation rel) { return RelationGetNumberOfAttributes(rel); }
 uint64 sift_fast_window_path(void) { return U(&sift_agg_window_path_methods); }
 uint64 sift_fast_window_plan(void) { return U(&sift_agg_window_plan_methods); }
 uint64 sift_fast_topn_path(void) { return U(&sift_agg_topn_path_methods); }
 uint64 sift_fast_topn_plan(void) { return U(&sift_agg_topn_plan_methods); }
-uint64 sift_fast_plan_state(CustomScanState *node) { return U(&node->ss.ps); }
 uint64 sift_fast_state(const SiftRsScanState *node) { return U(node->rs); }
 uint64 sift_fast_set_state(SiftRsScanState *node, void *state) {
 	node->rs = state;
-	return 0;
-}
-uint64 sift_fast_tuple(const TupleTableSlot *node, uint64 *out) {
-	p4(out, U(node->tts_values), U(node->tts_isnull), U(node->tts_tupleDescriptor),
-	   (uint64)(int64)node->tts_tupleDescriptor->natts);
 	return 0;
 }
 uint64 sift_fast_scan(const CustomScanState *node, uint64 *out) {
@@ -497,10 +411,6 @@ uint64 sift_fast_workers(const ParallelContext *node, uint64 *out) {
 	return 0;
 }
 uint64 sift_fast_worker(const ParallelContext *node, uint64 index) { return U(node->worker[(int)index].bgwhandle); }
-uint64 sift_fast_estate(const EState *node, uint64 *out) {
-	p2(out, U(node->es_snapshot), U(node->es_param_list_info));
-	return 0;
-}
 uint64 sift_fast_budget_join(SiftParMemBudget *budget, uint64 slot) { return sift_par_budget_join(budget, slot); }
 uint64 sift_fast_budget_leave(SiftParMemBudget *budget, uint64 slot) { return sift_par_budget_leave(budget, slot); }
 uint64 sift_fast_budget_close(SiftParMemBudget *budget, uint64 slot) { return sift_par_budget_close(budget, slot); }

@@ -3,30 +3,12 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_tbl_f2_vis_begin(p_0: *mut sift_abi::handles::SiftTblVis, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostSnap);
     pub(crate) fn sift_pg_f2scan_f2_deletes_heard(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostSnap, b_0: *mut bool);
-    pub(crate) fn sift_pg_f2scan_f2_agg_scan_setup(p_0: *mut sift_abi::handles::SiftAggScan, p_1: *mut sift_abi::ffi::CSiftColDef, p_2: *mut i32, p_3: *mut sift_abi::handles::SiftAggStarRun);
-    pub(crate) fn sift_pg_f2scan_f2_agg_scan_end(p_0: *mut sift_abi::handles::SiftAggScan);
-    pub(crate) fn sift_pg_f2scan_f2_agg_dict_leaves(p_0: *mut sift_abi::handles::SiftAggScan, p_1: *mut *mut bool);
-    pub(crate) fn sift_pg_f2scan_f2_agg_ext_preds(p_0: *mut sift_abi::handles::SiftAggSpec, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::handles::SiftColSchema, p_3: *mut i32, p_4: *mut sift_abi::handles::SiftColPred, p_5: *mut i32);
-    pub(crate) fn sift_pg_f2scan_f2_agg_zone_tests(p_0: *mut sift_abi::handles::SiftAggSpec, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::handles::SiftAggStarRun, p_3: *mut sift_abi::handles::SiftAggScanStats, p_4: *mut *mut sift_abi::handles::SiftColPrune, i32_1: *mut i32);
     pub(crate) fn sift_pg_f2scan_f2_agg_batch_begin(p_0: *mut sift_abi::handles::SiftAggScan, p_1: *mut sift_abi::handles::SiftF2Batch);
-    pub(crate) fn sift_pg_f2scan_f2_agg_batch_visible(p_0: *mut sift_abi::handles::SiftAggScan, p_1: *mut sift_abi::handles::SiftF2Batch, b_0: *mut bool);
-    pub(crate) fn sift_pg_f2scan_f2_agg_vet_batch(p_0: *mut sift_abi::handles::SiftAggScan, p_1: *mut sift_pg_base::abi::CSiftPartDesc, p_2: *mut u64, p_3: *mut u64, u32_0: *mut u32, i32_1: i32, i32_2: i32, i32_3: i32);
-    pub(crate) fn sift_pg_f2scan_f2_agg_fold_batch(p_0: *mut sift_abi::handles::SiftAggScan, p_1: *mut sift_abi::handles::ColView, p_2: *mut f32, p_3: *mut u64, u64_0: u64, i32_1: i32, i32_2: i32);
-    pub(crate) fn sift_pg_f2scan_f2_agg_ensure_col_leaves(p_0: *mut sift_abi::handles::SiftAggScan, p_1: *mut sift_abi::handles::ColView, p_2: *mut u64, p_4: *mut u64, p_5: *mut c_void, u32_0: u32, u64_0: u64, i32_1: i32, i32_2: i32, i32_3: i32);
     pub(crate) fn sift_pg_f2scan_f2_agg_fold_prepare(p_0: *mut sift_abi::handles::SiftAggScan, p_1: *mut sift_abi::handles::ColView, p_2: *mut u64, u64_0: u64, i32_1: i32, i32_2: i32);
-    pub(crate) fn sift_pg_f2scan_f2_agg_configure_scan(p_0: *mut sift_abi::handles::SiftAggScan, p_1: *mut sift_abi::HostIndexScan, p_2: *mut sift_abi::HostRel, p_3: *mut sift_abi::handles::SiftColPrune, p_4: *mut bool, p_5: *mut c_void, i32_1: i32);
-    pub(crate) fn sift_pg_f2scan_f2_agg_flush_grans(p_0: *mut sift_abi::handles::SiftAggScan);
     pub(crate) fn sift_pg_f2scan_value_11_13(p_0: *mut sift_abi::PgExecutorState, p_1: *mut sift_abi::handles::SiftAggInput, p_2: *mut sift_abi::handles::SiftAggVexpr, p_3: *mut *mut sift_abi::handles::SiftAggSource, b_0: bool, b_1: bool);
     pub(crate) fn sift_pg_f2scan_agg_star_scan_end(p_0: *mut sift_abi::handles::SiftAggStarRun, p_1: *mut sift_abi::handles::SiftAggPipe);
-    pub(crate) fn sift_pg_f2scan_agg_preagg_begin(p_0: *mut sift_abi::handles::SiftAggSpec, p_1: *mut sift_abi::handles::SiftAggGroup, p_2: *mut i32, p_3: *mut sift_abi::handles::SiftAggScanStats, p_4: *mut *mut sift_abi::handles::SiftAggPreagg);
-    pub(crate) fn sift_pg_f2scan_agg_preagg_end(p_0: *mut sift_abi::handles::SiftAggPreagg);
-    pub(crate) fn sift_pg_f2scan_agg_preagg_set_star(p_0: *mut sift_abi::handles::SiftAggPreagg, p_1: *mut sift_abi::handles::SiftAggStarRun);
     pub(crate) fn sift_pg_f2scan_agg_preagg_attach(p_0: *mut sift_abi::handles::SiftAggPreagg, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostRel);
-    pub(crate) fn sift_pg_f2scan_agg_preagg_cover(p_0: *mut sift_abi::handles::SiftAggPreagg, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostRel, p_3: *mut sift_abi::HostSnap, p_4: *mut sift_abi::handles::SiftScopeRouter, p_5: *mut sift_abi::handles::SiftColPred, p_6: *mut u64, p_7: *mut *mut sift_abi::handles::SiftPlanSnapshot, i32_1: i32, i32_2: *mut i32);
-    pub(crate) fn sift_pg_f2scan_agg_preagg_visible_parts(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostSnap, p_3: *mut sift_abi::handles::SiftPlanSnapshot, p_4: *mut *mut sift_abi::handles::SiftPreaggVisibleParts);
     pub(crate) fn sift_pg_f2scan_preagg_record_unit(p_0: *mut sift_abi::handles::SiftPreaggStored, p_1: *mut sift_pg_base::abi::CSiftPartDesc, i32_1: *mut i32);
-    pub(crate) fn sift_pg_f2scan_agg_preagg_dict_str_vec(p_0: *mut sift_abi::handles::SiftVec, p_1: *mut sift_pg_base::abi::SiftKeyDict, u32_0: u32, i64_0: i64);
-    pub(crate) fn sift_pg_f2scan_preagg_stored_note_open(p_0: *mut sift_abi::handles::SiftPreaggStored);
     pub(crate) fn sift_pg_f2scan_agg_par_begin(p_0: *mut sift_abi::handles::SiftAggSpec, p_1: *mut sift_abi::handles::SiftAggGroup, p_2: *mut sift_abi::handles::SiftAggRows, p_3: *mut sift_abi::handles::SiftAggScanStats, p_4: *mut i32, p_5: *mut sift_abi::HostRel, p_6: *mut sift_abi::HostSnap, p_7: *mut *mut sift_abi::handles::SiftAggParScan);
     pub(crate) fn sift_pg_f2scan_agg_fuse_dispatch(p_0: *mut sift_abi::handles::SiftAggFuseCohort, p_1: *mut c_void, p_2: *mut u64, u32_0: u32);
     pub(crate) fn sift_pg_f2scan_clause_eval(p_0: *mut sift_abi::handles::SiftClause, p_1: *mut sift_abi::handles::SiftVec, p_2: *mut u64, i32_1: i32);
@@ -38,7 +20,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_f2_unnest_batch(p_0: *mut sift_abi::handles::UnRun, p_1: *mut sift_abi::handles::SiftF2ExtBatch);
     pub(crate) fn sift_pg_f2scan_derived_list_mvcc_ok(p_0: *mut sift_abi::handles::SiftDerivedListPart, p_1: *mut sift_abi::HostSnap, b_0: *mut bool);
     pub(crate) fn sift_pg_f2scan_derived_list_unlock(p_0: *mut sift_abi::handles::SiftDerivedListPart);
-    pub(crate) fn sift_pg_f2scan_agg_map_month_start_of_cell(p_0: *mut sift_abi::handles::SiftAggMapPreagg, p_1: *mut sift_abi::handles::SiftPreaggCubeDesc, p_2: *mut sift_abi::handles::SiftPreaggGroupHdr, b_0: *mut bool, b_1: *mut bool, i32_1: *mut i32);
     pub(crate) fn sift_pg_f2scan_agg_rdim_shift_interval(p_0: *mut sift_abi::handles::SiftStarDim, p_1: *mut sift_abi::handles::Interval, b_0: *mut bool, u32_0: u32, i32_1: i32);
     pub(crate) fn sift_pg_f2scan_agg_shift_date(p_0: *mut sift_abi::handles::Interval, b_0: *mut bool, i32_1: i32, i32_2: *mut i32);
     pub(crate) fn sift_pg_f2scan_agg_map_dim_open_rcol_expr(p_0: *mut sift_abi::handles::SiftAggMapPreagg, p_1: *mut sift_abi::handles::Expr, p_2: *mut sift_abi::PgList, p_3: *mut u8, p_4: *mut i32, p_5: *mut *mut sift_abi::handles::SiftAggPgExpr, p_6: *mut bool, p_7: *mut c_void, b_0: *mut bool, i32_1: *mut i32, i32_2: i32, i32_3: i32);
@@ -49,7 +30,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_agg_elem_eval(p_0: *mut sift_abi::handles::SiftAggElemEval, p_1: *mut sift_abi::handles::SiftVec, p_2: *mut u64, u32_0: u32);
     pub(crate) fn sift_pg_f2scan_un_emit_pg_pairs(p_0: *mut sift_abi::handles::SiftUnEmit, i32_2: i32);
     pub(crate) fn sift_pg_f2scan_un_emit_arith_pairs(p_0: *mut sift_abi::handles::SiftUnEmit, u32_0: u32, i32_2: i32);
-    pub(crate) fn sift_pg_f2scan_f2_pred_sets_new(p_1: *mut *mut sift_abi::handles::SiftPredSet, i32_2: i32);
     pub(crate) fn sift_pg_f2scan_mem_init(p_0: *mut sift_abi::HostMemTracker);
     #[link_name = "sift_pg_f2agg_mem_end"]
     pub(crate) fn sift_pg_f2scan_mem_end(p_0: *mut sift_abi::HostMemTracker);

@@ -132,15 +132,15 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                         (*grp_h).keys[d as usize]
                     };
                 }
-                if {
-                    scan::sift_pg_f2scan_agg_preagg_dict_str_vec(
+                if crate::leaf::pg_req::try_pg_err(err, || {
+                    crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(
                         *em_out.add(slot).cast(),
                         dict.cast(),
-                        n,
                         key,
-                        err,
-                    )
-                } != SiftStatus::Ok
+                        n,
+                    );
+                })
+                .0 != SiftStatus::Ok
                 {
                     return;
                 }
@@ -156,23 +156,21 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
         }
         let mshifted: bool = (*dc).month_shifted;
         if mshifted {
-            let mut mr_flag0: bool = Default::default();
             let mut mr_flag1: bool = true;
-            let mut mr_index1: i32 = Default::default();
-            if {
-                scan::sift_pg_f2scan_agg_map_month_start_of_cell(
+            let mut mr_index1: i32 = 0;
+            let (st, mr_out) = crate::leaf::pg_req::try_pg_err(err, || {
+                crate::map::dim::sift_agg_map_month_start_of_cell(
                     m.cast(),
-                    (cd.cast_mut()).cast(),
-                    (grp.cast_mut()).cast(),
-                    &raw mut mr_flag0,
-                    &raw mut mr_flag1,
+                    cd.cast(),
+                    grp.cast(),
                     &raw mut mr_index1,
-                    err,
+                    &raw mut mr_flag1,
                 )
-            } != SiftStatus::Ok
-            {
+            });
+            if st != SiftStatus::Ok {
                 return;
             }
+            let mr_flag0 = mr_out.assume_init();
             if mr_flag0 {
                 let d0 = mr_index1;
                 let in_jexpr: bool = (*dc).month_in_jexpr;

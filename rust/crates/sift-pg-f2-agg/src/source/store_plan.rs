@@ -131,17 +131,16 @@ unsafe fn f2as_excl_add_part_units(
             let need = nrefs + nspans.max(0) as u32;
             if need > u.cap {
                 u.cap = (u.cap * 2).max(need);
-                let mut rr_ptr1 = core::ptr::null_mut();
-                if scan::sift_pg_f2scan_repalloc(
-                    (*u.out).refs.cast(),
-                    &raw mut rr_ptr1,
-                    u64::from(u.cap) * size_of::<CSiftParPartRef>() as u64,
-                    err,
-                ) != SiftStatus::Ok
-                {
+                let (st, new_ptr) = crate::leaf::pg_req::try_pg_err(err, || {
+                    sift_pg_agg_exec::abi::pg_sys::repalloc(
+                        (*u.out).refs.cast(),
+                        u.cap as usize * size_of::<CSiftParPartRef>(),
+                    )
+                });
+                if st != SiftStatus::Ok {
                     return;
                 }
-                (*u.out).refs = rr_ptr1.cast();
+                (*u.out).refs = new_ptr.assume_init().cast();
             }
         }
         let items = spans.items;
@@ -329,26 +328,21 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
         };
         let count = nstaged as u64;
         let mut shared = MaybeUninit::<StringInfoDataC>::zeroed();
-        if scan::sift_pg_f2scan_init_string_info(
-            shared.as_mut_ptr().cast(),
-            core::ptr::null_mut(),
-            true,
-            0,
-            err,
-        ) != SiftStatus::Ok
+        let buffer = shared.as_mut_ptr().cast();
+        if crate::leaf::pg_req::try_pg_err(err, || {
+            sift_pg_base::pg::externs::initStringInfo(buffer);
+            sift_pg_base::pg::externs::appendBinaryStringInfo(buffer, (&raw const count).cast(), 8);
+            if nstaged > 0 {
+                sift_pg_base::pg::externs::appendBinaryStringInfo(
+                    buffer,
+                    staged.cast(),
+                    nstaged * 8,
+                );
+            }
+        })
+        .0 != SiftStatus::Ok
         {
             return;
-        }
-        let buffer = shared.as_mut_ptr().cast();
-        let _ = scan::sift_pg_f2scan_init_string_info(
-            buffer,
-            (&raw const count).cast_mut().cast(),
-            false,
-            8,
-            err,
-        );
-        if nstaged > 0 {
-            let _ = scan::sift_pg_f2scan_init_string_info(buffer, staged, false, nstaged * 8, err);
         }
         if !staged.is_null() {
             {

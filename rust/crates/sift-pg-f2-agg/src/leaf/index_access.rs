@@ -493,9 +493,9 @@ pub unsafe fn sift_f2as_pg_ord_reg_release(
     if crate::common::err_failed(err) {
         return;
     }
-    unsafe { super::pg_context::init_scan_callback(cb, cbs_main()[7], os) };
-    let _ = unsafe {
-        scan::sift_pg_f2scan_memory_context_register_reset_callback(pcx.cast(), cb.cast(), err)
+    unsafe {
+        super::pg_context::init_scan_callback(cb, cbs_main()[7], os);
+        sift_pg_base::pg::externs::MemoryContextRegisterResetCallback(pcx, cb.cast());
     };
 }
 pub unsafe fn sift_f2as_pg_slab_wanted(

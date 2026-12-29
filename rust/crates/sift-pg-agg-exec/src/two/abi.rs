@@ -492,21 +492,23 @@ pub(super) struct Variable {
 }
 pub(super) unsafe fn variable(node: *const sift_abi::PgNode) -> Result<Variable, SiftStatus> {
     let mut var = Variable::default();
-    check(unsafe {
-        pg::sift_two_pg_var(
-            &mut var.is_variable,
-            &mut var.level,
-            &mut var.attribute,
-            node.cast_mut().cast(),
-            (&raw mut var.nulling_relations).cast(),
-            &mut var.relation,
-        )
-    })?;
+    if !node.is_null()
+        && unsafe { sift_pg_base::sys::pg_node_tag(node.cast()) }
+            == sift_pg_base::sys::pg_layout().t_var
+    {
+        let v = node.cast::<sift_pg_base::sys::Var>();
+        var.is_variable = true;
+        var.level = i64::from(unsafe { sift_pg_base::sys::pg_var_levelsup(v) });
+        var.attribute = i64::from(unsafe { sift_pg_base::sys::pg_var_attno(v) });
+        var.relation = u64::from(unsafe { sift_pg_base::sys::pg_var_no(v) } as u32);
+        var.nulling_relations = unsafe { sift_pg_base::sys::pg_var_nulling(v) }.cast();
+    }
     Ok(var)
 }
 pub(super) unsafe fn scan_slots(state: *mut u8) -> Result<(*mut u8, *mut u8), SiftStatus> {
-    let mut plans = ptr::null_mut();
-    let mut descriptor = ptr::null_mut();
-    check(unsafe { pg::sift_two_pg_slots(state.cast(), &mut plans, &mut descriptor) })?;
+    let plans = unsafe { sift_pg_base::sys::pg_css_custom_ps(state.cast()) };
+    let descriptor = unsafe {
+        sift_pg_base::sys::pg_slot_desc(sift_pg_base::sys::pg_scanstate_slot(state.cast()))
+    };
     Ok((plans.cast(), descriptor.cast()))
 }

@@ -74,18 +74,11 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
                     return crate::common::err_status(eb);
                 }
                 if rfr_fields.kind as core::ffi::c_char == RELKIND_INDEX as core::ffi::c_char {
-                    let mut hor_ptr0: *mut u8 = core::ptr::null_mut();
-                    if scan::sift_pg_f2scan_relation_open(
-                        (&raw mut hor_ptr0).cast(),
-                        rfr_fields.heap_oid,
-                        0,
-                        2,
-                        eb,
-                    ) != SiftStatus::Ok
-                    {
+                    let heap = crate::leaf::pg_req::f2_rel_open(2, rfr_fields.heap_oid, 0, eb);
+                    if heap.is_null() {
                         return crate::common::err_status(eb);
                     }
-                    (*hp).heap = hor_ptr0.cast();
+                    (*hp).heap = heap.cast();
                 }
                 let mut gr1 = sift_pg_base::req!(expr::F2AsHorizonGuard; release: false, relation: (base_rel).cast());
                 let _ = sift_f2as_horizon_guard(&mut gr1, eb);
@@ -167,19 +160,13 @@ pub unsafe fn sift_r3_pg_proj_am_indexes(
                 continue;
             }
             if ir.predicate_ok {
-                let mut ar_ptr0: *mut core::ffi::c_void = (idxs).cast();
-                if {
-                    scan::sift_pg_f2scan_memory_context_switch_to_1_0(
-                        (&raw mut ar_ptr0).cast(),
-                        ix.cast(),
-                        Default::default(),
-                        err,
-                    )
-                } != SiftStatus::Ok
-                {
+                let (st, out) = crate::leaf::pg_req::try_pg_err(err, || {
+                    sift_pg_base::pg::server::lappend(idxs.cast(), ix.cast())
+                });
+                if st != SiftStatus::Ok {
                     return ptr::null_mut();
                 }
-                idxs = ar_ptr0;
+                idxs = out.assume_init().cast();
             } else if sift_agg_arms_noted() {
                 let mut cand = crate::preagg::core::abi::CSiftRefusalCandidate {
                     indexoid: ir.oid,
@@ -622,14 +609,13 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
                 if sr_st == 0 {
                     continue;
                 }
-                let mut sgl_ptr0: *mut u8 = core::ptr::null_mut();
-                let _ = {
-                    scan::sift_pg_f2scan_memory_context_switch_to_1_4(
-                        (&raw mut sgl_ptr0).cast(),
-                        Default::default(),
-                        vr.attribute,
-                        err,
-                    )
+                let (st, out) = crate::leaf::pg_req::try_pg_err(err, || {
+                    sift_pg_base::pg::externs::bms_make_singleton(vr.attribute)
+                });
+                let sgl_ptr0 = if st == SiftStatus::Ok {
+                    out.assume_init()
+                } else {
+                    ptr::null_mut()
                 };
                 if !{ f2as_cov_proj_base(rel, sgl_ptr0.cast(), err) }.is_null() || {
                     get_rel_relam(table) == (*(crate::host().sift_catalog)()).tbl_am

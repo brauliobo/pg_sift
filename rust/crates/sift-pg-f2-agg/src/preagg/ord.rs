@@ -341,13 +341,7 @@ pub(crate) unsafe fn f2as_hybrid_sink_rs(arg: *mut c_void, batch: *const CF2Batc
             return;
         }
         {
-            pg_rs_call(ptr::null_mut(), |e| {
-                scan::sift_pg_f2scan_agg_vis_part(
-                    (a.vis.as_mut_ptr()).cast(),
-                    (b.part.cast_mut()).cast(),
-                    e,
-                )
-            });
+            crate::stats::colstat::sift_agg_vis_part(a.vis.as_mut_ptr().cast(), b.part.cast());
             for w in 0..words {
                 *any.add(w) = *b.live.add(w) | *b.maybe.add(w);
             }
@@ -455,15 +449,12 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
         pg_rs_call(ptr::null_mut(), |eb| {
             scan::sift_pg_f2scan_f2_manifest_meta(index.cast(), false, &raw mut mr_value0, eb)
         });
-        pg_rs_call(ptr::null_mut(), |eb| {
-            scan::sift_pg_f2scan_agg_vis_fence(
-                (a.vis.as_mut_ptr()).cast(),
-                index.cast(),
-                snap.cast(),
-                mr_value0,
-                eb,
-            )
-        });
+        crate::stats::colstat::sift_agg_vis_fence(
+            a.vis.as_mut_ptr().cast(),
+            index,
+            snap,
+            mr_value0,
+        );
         let scan = begin_index_scan(heap, index, snap, keys, nkeys);
         if n_ext_preds > 0 || !bridge.is_null() {
             sift_f2_scan_set_ext_preds(scan, ext_preds.cast(), n_ext_preds, parts_skipped);
@@ -478,9 +469,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
         pg_rs_call(ptr::null_mut(), |eb| {
             scan::sift_pg_f2scan_index_endscan(scan.cast(), eb)
         });
-        pg_rs_call(ptr::null_mut(), |eb| {
-            scan::sift_pg_f2scan_agg_vis_free((a.vis.as_mut_ptr()).cast(), eb)
-        });
+        crate::stats::colstat::sift_agg_vis_free(a.vis.as_mut_ptr().cast());
     }
 }
 pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_survey(s: *const CSiftHybridScan) -> u64 {

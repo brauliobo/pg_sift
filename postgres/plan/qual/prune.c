@@ -149,7 +149,6 @@ List * sift_prune_relations(PlannerInfo *root, PartitionPruneInfo *pr, int idx, 
 	}
 	return rels;
 }
-bool sift_prune_literal(Node *node) { return IsA(node, Const) || IsA(node, Param); }
 PruneKeepCx * sift_prune_begin(PartitionPruneInfo *pr, Expr *array, PlanState *ps, int *groups, int *length)
 {
 	MemoryContext pcxt = sift_mem_allocset_create(CurrentMemoryContext, "sift part prune"),

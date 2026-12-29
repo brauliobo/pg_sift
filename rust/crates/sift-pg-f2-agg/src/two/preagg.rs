@@ -4,10 +4,9 @@ use crate::common::{
     two_preagg_open_stored, two_preagg_try_granule,
 };
 use crate::consts::{
-    SAGG_J_RANGE_SMALL, SIFT_GVIS_SETTLED, SIFT_MUNIT_MONTH, SIFT_PART_ID_ANY,
-    SIFT_PREAGG_PART, SIFT_PREAGG_UNIT_SINGLE_GRAN, SIFT_PREAGG_UNIT_WHOLE_PART, STWO_KEY_CONST,
-    STWO_KEY_DERIVE, STWO_KEY_DIM, STWO_KEY_ELEM, STWO_KEY_JEXPR, STWO_KEY_NONE, STWO_KEY_RDIM_PAY,
-    STWO_KEY_SPINE,
+    SAGG_J_RANGE_SMALL, SIFT_GVIS_SETTLED, SIFT_MUNIT_MONTH, SIFT_PART_ID_ANY, SIFT_PREAGG_PART,
+    SIFT_PREAGG_UNIT_SINGLE_GRAN, SIFT_PREAGG_UNIT_WHOLE_PART, STWO_KEY_CONST, STWO_KEY_DERIVE,
+    STWO_KEY_DIM, STWO_KEY_ELEM, STWO_KEY_JEXPR, STWO_KEY_NONE, STWO_KEY_RDIM_PAY, STWO_KEY_SPINE,
 };
 use crate::leaf::pg_context::{sift_f2as_pg_mcxt_delete, sift_r3_pg_list_len, sift_r3_pg_list_nth};
 use crate::leaf::pg_req::{
@@ -37,7 +36,6 @@ use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::sift_agg_month
 use sift_pg_agg_exec::gather::sift_gather_width;
 use sift_pg_agg_plan::plan::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_f2_scope::shared::CSiftPreaggVisibleParts;
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaGranMap;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 
@@ -145,21 +143,19 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             }
             plan = svr_ptr3;
         }
-        let mut vp: CSiftPreaggVisibleParts = core::mem::zeroed();
-        let mut vpr_ptr4: *mut core::ffi::c_void = (&raw mut vp).cast();
-        if {
-            scan::sift_pg_f2scan_agg_preagg_visible_parts(
-                heap.cast(),
+        let (st, vp_out) = crate::leaf::pg_req::try_pg_err(err, || {
+            crate::preagg::core::source::sift_agg_preagg_visible_parts(
+                heap,
                 base.cast(),
-                snap.cast(),
+                snap,
                 (&raw mut plan).cast(),
-                (&raw mut vpr_ptr4).cast(),
-                err,
+                0,
             )
-        } != SiftStatus::Ok
-        {
+        });
+        if st != SiftStatus::Ok {
             return ptr::null();
         }
+        let vp = vp_out.assume_init();
         let nclean: c_int = vp.nclean;
         if nclean <= 0 || plan.is_null() {
             return ptr::null();
@@ -577,13 +573,16 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         }
         let npred: c_int = (*run).ps.npred;
         if npred > 0 {
-            let mut psr_ptr1 = core::ptr::null_mut();
-            if { scan::sift_pg_f2scan_f2_pred_sets_new(&raw mut psr_ptr1, npred, err) }
-                != SiftStatus::Ok
-            {
+            let (st, ps_out) = crate::leaf::pg_req::try_pg_err(err, || {
+                crate::source::pred::set::sift_f2_pred_sets_new(
+                    sift_pg_base::pg::mcxt_current(),
+                    npred,
+                )
+            });
+            if st != SiftStatus::Ok {
                 return false;
             }
-            (*state).psets = psr_ptr1.cast();
+            (*state).psets = ps_out.assume_init().cast();
         }
         let nel: c_int = (*run).nel;
         for c in 0..nel.max(0) as usize {
@@ -722,19 +721,13 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 if vetoed {
                     continue;
                 }
-                let mut ar_ptr0: *mut core::ffi::c_void = (out_list).cast();
-                if {
-                    scan::sift_pg_f2scan_memory_context_switch_to_1_0(
-                        (&raw mut ar_ptr0).cast(),
-                        s.cast(),
-                        Default::default(),
-                        err,
-                    )
-                } != SiftStatus::Ok
-                {
+                let (st, out) = crate::leaf::pg_req::try_pg_err(err, || {
+                    sift_pg_base::pg::server::lappend(out_list.cast(), s.cast())
+                });
+                if st != SiftStatus::Ok {
                     return false;
                 }
-                out_list = ar_ptr0.cast();
+                out_list = out.assume_init().cast();
                 let sr = &*s.cast::<CSiftPreaggStored>();
                 sgran |= sift_f2_agg::preagg::is_per_granule(sr.granularity, sr.has_lookup);
                 let att: bool = (*s.cast::<CSiftPreaggStored>()).attached;
@@ -744,7 +737,9 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                         sift_preagg_read_stats[10] += 1; // stored_reuses at offset 80 = idx 10
                     }
                 } else if !noted {
-                    let _ = scan::sift_pg_f2scan_preagg_stored_note_open(s.cast(), err);
+                    let _ = crate::leaf::pg_req::try_pg_err(err, || {
+                        crate::preagg::core::source_ledger::sift_preagg_stored_note_open(s.cast());
+                    });
                     noted = true;
                 }
                 (*s.cast::<CSiftPreaggStored>()).attached = true;

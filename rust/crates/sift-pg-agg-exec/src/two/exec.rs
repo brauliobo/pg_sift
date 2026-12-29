@@ -61,15 +61,8 @@ pub unsafe fn two_open_fold_inner(
 ) -> Result<*mut TwoFold, SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
-        let mut slots_pointer1 = core::ptr::null_mut();
-        let mut descriptor = core::ptr::null_mut();
-        {
-            super::abi::check(pg::sift_two_pg_slots(
-                st_ptr.cast(),
-                &mut slots_pointer1,
-                &mut descriptor,
-            ))
-        }?;
+        let descriptor =
+            sift_pg_base::sys::pg_slot_desc(sift_pg_base::sys::pg_scanstate_slot(st_ptr.cast()));
         let new_fold = {
             super::direct::new_fold(st.spec, st.inputs, st.fold_cx, st.gcx, descriptor.cast())
                 .map_err(|e| crate::guard::write_error(eb, &e))
@@ -308,8 +301,7 @@ pub unsafe extern "C" fn sift_tgv_two_next(ss: *mut PgCustomScanState) -> *mut s
         two_pg_ptr_call(|eb| {
             let st = state_tail(ss);
             if !st.ran {
-                let mut estate = core::ptr::null_mut();
-                super::abi::check(pg::sift_two_pg_estate(ss.cast(), &mut estate))?;
+                let estate = sift_pg_base::sys::pg_planstate_state(ss.cast());
                 two_run(ss, estate.cast(), &mut *eb)?;
             }
             let next_slot =

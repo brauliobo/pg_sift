@@ -1,22 +1,10 @@
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_extern! {
-    pub(crate) fn sift_two_pg_var(flag0: *mut bool, index1: *mut i64, index2: *mut i64, arg0: *mut sift_abi::handles::Var, arg1: *mut *mut c_void, value0: *mut u64) -> SiftStatus;
-    pub(crate) fn sift_two_pg_constant(flag0: *mut bool, arg0: *mut sift_abi::handles::Const) -> SiftStatus;
-    pub(crate) fn sift_two_pg_kind(index1: *mut i64, arg0: *mut c_void) -> SiftStatus;
-    pub(crate) fn sift_two_pg_target(arg0: *mut sift_abi::handles::TargetEntry, arg1: *mut *mut c_void) -> SiftStatus;
     pub(crate) fn sift_two_pg_path(flag0: *mut bool, flag1: *mut bool, index1: *mut i64, arg0: *mut sift_abi::handles::Path, arg1: *mut sift_abi::HostRelOptInfo, arg2: *mut *mut c_void, arg3: *mut *mut c_void, arg4: *mut *mut c_void, value0: *mut u64) -> SiftStatus;
     pub(crate) fn sift_two_pg_unique(flag0: *mut bool, flag1: *mut bool, arg0: *mut sift_abi::handles::Path, arg1: *mut sift_abi::handles::Path, arg2: *mut sift_abi::HostRelOptInfo, arg3: *mut *mut c_void) -> SiftStatus;
-    pub(crate) fn sift_two_pg_restriction(flag0: *mut bool, arg0: *mut sift_abi::handles::RestrictInfo, arg1: *mut *mut c_void) -> SiftStatus;
     pub(crate) fn sift_two_pg_relkind(flag0: *mut bool, index1: *mut i64, arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut sift_abi::HostRelOptInfo, arg2: *mut *mut c_void) -> SiftStatus;
-    pub(crate) fn sift_two_pg_relid(flag0: *mut bool, arg0: *mut sift_abi::HostRelOptInfo, arg1: *mut sift_abi::HostRelOptInfo, arg2: *mut *mut c_void, value0: *mut u64) -> SiftStatus;
-    pub(crate) fn sift_two_pg_cost(cost0: *mut f64, arg0: *mut sift_abi::handles::Path) -> SiftStatus;
-    pub(crate) fn sift_two_pg_targets(arg0: *mut sift_abi::handles::Plan, arg1: *mut *mut c_void) -> SiftStatus;
     pub(crate) fn sift_two_pg_append_list(arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut *mut c_void) -> SiftStatus;
-    pub(crate) fn sift_two_pg_grouping(flag0: *mut bool, flag1: *mut bool, flag2: *mut bool, arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut *mut c_void) -> SiftStatus;
-    pub(crate) fn sift_two_pg_sort(flag0: *mut bool, arg0: *mut sift_abi::handles::SortGroupClause, value0: *mut u64) -> SiftStatus;
-    pub(crate) fn sift_two_pg_grouping_sets(arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut *mut c_void) -> SiftStatus;
-    pub(crate) fn sift_two_pg_rows(flag0: *mut bool, flag1: *mut bool, cost0: *mut f64, cost1: *mut f64, arg0: *mut sift_abi::handles::Path, arg1: *mut sift_abi::HostRelOptInfo, arg2: *mut sift_abi::handles::CustomPath) -> SiftStatus;
     pub(crate) fn sift_two_pg_costs(flag0: *mut bool, cost0: *mut f64, cost1: *mut f64, arg0: *mut sift_abi::handles::Path) -> SiftStatus;
     pub(crate) fn sift_two_pg_eligible(flag0: *mut bool, arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut sift_abi::HostRelOptInfo, arg3: *mut c_void, arg4: *mut *mut c_void) -> SiftStatus;
     pub(crate) fn sift_two_pg_pair_source(flag0: *mut bool, flag1: *mut bool, index1: *mut i64, index2: *mut i64, index3: *mut i64, index4: *mut i64, index5: *mut i64, arg0: *mut sift_abi::handles::SiftAggState, arg1: *mut sift_abi::handles::SiftAggState, arg2: *mut *mut c_void, arg3: *mut *mut c_void, arg4: *mut *mut c_void, arg5: *mut *mut c_void, value0: *mut u64, value1: *mut u64, value2: *mut u64, value3: *mut u64, value4: *mut u64, value5: *mut u64) -> SiftStatus;
@@ -28,8 +16,6 @@ sift_pg_base::pg_extern! {
     pub(crate) fn sift_two_pg_dist_id(arg0: *mut sift_abi::handles::SiftTwoExtPlan, value0: *mut u64) -> SiftStatus;
     pub(crate) fn sift_two_pg_disjoint(flag0: bool, index1: i64, arg0: *mut sift_abi::handles::SiftAggState, arg1: *mut sift_abi::handles::SiftTwoExtPlan, arg2: *mut sift_abi::handles::SiftTwoExtPlan, arg3: *mut sift_abi::HostMemCtx) -> SiftStatus;
     pub(crate) fn sift_two_pg_bind_star(flag0: bool, arg0: *mut sift_abi::handles::SiftTwoExtPlan) -> SiftStatus;
-    pub(crate) fn sift_two_pg_slots(arg0: *mut sift_abi::handles::TwoState, arg1: *mut *mut c_void, arg2: *mut *mut c_void) -> SiftStatus;
-    pub(crate) fn sift_two_pg_estate(arg0: *mut sift_abi::handles::TwoState, arg1: *mut *mut c_void) -> SiftStatus;
 }
 sift_pg_base::pg_status! {
     pub(crate) fn sift_two_pg_strip(arg0: *mut sift_abi::PgNode, arg1: *mut *mut sift_abi::PgNode);
