@@ -428,7 +428,7 @@ pg_try_res_fns! {
         sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(fc.cast(), vals.cast(), nulls) as u64;
     pub(super) may_inspect_rel(oid: u32, check_exists: bool) -> bool => {
         crate::crt::host::sql_inspect::sift_may_inspect_rel(oid) && (!check_exists || {
-            let t = externs::SearchSysCache1(crate::table::leaf::dispatch::pg_off::SC_RELOID as c_int, usize::try_from(oid).unwrap_or(0));
+            let t = externs::SearchSysCache1(sys::pg_layout().reloid as c_int, usize::try_from(oid).unwrap_or(0));
             let ok = !t.is_null();
             if ok { bm25_pg::ReleaseSysCache(t.cast()); }
             ok
