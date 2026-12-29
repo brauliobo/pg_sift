@@ -11,7 +11,7 @@ use sift_f2_wire::epoch_wire::{
     DERIVED_DIR_V3_MAGIC, DERIVED_DIR_V4_MAGIC, DIR_HEADER, DerivedBranchEntry, GRANULE_DIR_LEVELS,
     GRANULE_DIR_MAGIC, KEYED_DIR_MAGIC, LEAF_CAP, LOOKUP_CERT_BYTES, SiftConnStamp,
     SiftDerivedEpoch, SiftDerivedResumeCursor, SiftDerivedWatermark, V3_BRANCH_CAP, V4_BRANCH_CAP,
-    V4_LEAF_LZ4_CAP,
+    V4_BRANCH_CAP_V2, V4_BRANCH_ENTRY_V2_BYTES, V4_FLAG_LEAF_HASH, V4_LEAF_LZ4_CAP,
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_PAYLOAD};
 use sift_host::SiftError;
@@ -54,7 +54,15 @@ pub struct DecodedDirRoot {
     pub fields: DecodedRootFields,
     pub epoch_digest: u64,
     pub epoch_levels: u16,
+    pub v4_flags: u16,
     pub epoch_pages: u32,
+}
+
+impl DecodedDirRoot {
+    #[inline]
+    pub const fn v4_has_leaf_hash(&self) -> bool {
+        self.v4 && (self.v4_flags & V4_FLAG_LEAF_HASH) != 0
+    }
 }
 
 impl Default for DecodedDirRoot {
@@ -75,6 +83,7 @@ impl Default for DecodedDirRoot {
             fields: DecodedRootFields::default(),
             epoch_digest: 0,
             epoch_levels: 0,
+            v4_flags: 0,
             epoch_pages: 0,
         }
     }
@@ -118,18 +127,35 @@ fn decode_raw_root_v3(b: &[u8]) -> Result<RawRootV3, SiftError> {
     })
 }
 
-pub(super) fn decode_branch_entries(raw: &[u8], n: usize) -> Vec<DerivedBranchEntry> {
+pub(super) fn decode_branch_entries_stride(
+    raw: &[u8],
+    n: usize,
+    has_leaf_hash: bool,
+) -> (Vec<DerivedBranchEntry>, Vec<u64>) {
+    let stride = if has_leaf_hash {
+        V4_BRANCH_ENTRY_V2_BYTES
+    } else {
+        24
+    };
     let mut out = Vec::with_capacity(n);
+    let mut hashes = if has_leaf_hash {
+        Vec::with_capacity(n)
+    } else {
+        Vec::new()
+    };
     for i in 0..n {
-        let b = &raw[i * 24..(i + 1) * 24];
+        let b = &raw[i * stride..(i + 1) * stride];
         out.push(DerivedBranchEntry {
             max_src_gen: u64::from_le_bytes(b[0..8].try_into().unwrap_or([0; 8])),
             max_subkey: u64::from_le_bytes(b[8..16].try_into().unwrap_or([0; 8])),
             child_blk: u32::from_le_bytes(b[16..20].try_into().unwrap_or([0; 4])),
             subtree_records: u32::from_le_bytes(b[20..24].try_into().unwrap_or([0; 4])),
         });
+        if has_leaf_hash {
+            hashes.push(u64::from_le_bytes(b[24..32].try_into().unwrap_or([0; 8])));
+        }
     }
-    out
+    (out, hashes)
 }
 
 pub(super) fn decode_root_header(
@@ -156,7 +182,7 @@ pub(super) fn decode_root_header(
     let raw_link_mode = lh[17];
     let synced_ver = u64::from_le_bytes(lh[24..32].try_into().unwrap_or([0; 8]));
 
-    let (fields, nleaves, link_mode, ep_digest, ep_levels, ep_pages, extra) = if v4 {
+    let (fields, nleaves, link_mode, ep_digest, ep_levels, v4_flags, ep_pages, extra) = if v4 {
         if payload.len() < DIR_HEADER + 112 {
             return Err(corrupt_blk(blk, "Format 2.5 derived directory root"));
         }
@@ -168,6 +194,9 @@ pub(super) fn decode_root_header(
         let el = u16::from_le_bytes([v4t[8], v4t[9]]);
         let v4f = u16::from_le_bytes([v4t[10], v4t[11]]);
         let ep = u32::from_le_bytes([v4t[12], v4t[13], v4t[14], v4t[15]]);
+        if (v4f & !V4_FLAG_LEAF_HASH) != 0 {
+            return Err(corrupt_blk(blk, "Format 2.5 derived root extension"));
+        }
         let f = validate_v3_root_fields(&r3, derived_state, synced_ver, nrecords as i32)
             .map_err(|what| corrupt_blk(blk, what))?;
         validate_v4_root(
@@ -176,13 +205,13 @@ pub(super) fn decode_root_header(
             ordinal,
             nrecords as i32,
             r3.flags,
-            v4f,
+            0,
             el,
             ep,
             &f.validated,
         )
         .map_err(|what| corrupt_blk(blk, what))?;
-        (f, ordinal as usize, raw_link_mode, d, el, ep, 112usize)
+        (f, ordinal as usize, raw_link_mode, d, el, v4f, ep, 112usize)
     } else if v3 {
         if payload.len() < DIR_HEADER + 96 {
             return Err(corrupt_blk(blk, "Format 2.3 derived directory root"));
@@ -198,7 +227,7 @@ pub(super) fn decode_root_header(
         .map_err(|what| corrupt_blk(blk, what))?;
         let f = validate_v3_root_fields(&r3, derived_state, synced_ver, nrecords as i32)
             .map_err(|what| corrupt_blk(blk, what))?;
-        (f, ordinal as usize, raw_link_mode, 0, 0, 0, 96usize)
+        (f, ordinal as usize, raw_link_mode, 0, 0, 0, 0, 96usize)
     } else {
         let mode = if keyed {
             raw_link_mode
@@ -269,11 +298,15 @@ pub(super) fn decode_root_header(
             }
         }
         lh[17] = mode;
-        (f, leaves, mode, 0, 0, 0, extra)
+        (f, leaves, mode, 0, 0, 0, 0, extra)
     };
 
     let fan = if v4 {
-        V4_BRANCH_CAP
+        if (v4_flags & V4_FLAG_LEAF_HASH) != 0 {
+            V4_BRANCH_CAP_V2
+        } else {
+            V4_BRANCH_CAP
+        }
     } else if v3 {
         V3_BRANCH_CAP
     } else if fields.lookup_certified {
@@ -307,6 +340,7 @@ pub(super) fn decode_root_header(
             fields,
             epoch_digest: ep_digest,
             epoch_levels: ep_levels,
+            v4_flags,
             epoch_pages: ep_pages,
         },
         extra,
@@ -366,6 +400,7 @@ pub struct DirReadOut {
     pub first_record: Option<[u8; 384]>,
     pub blocks: Vec<u32>,
     pub leaf_ends: Vec<i32>,
+    pub leaf_hashes: Option<Vec<u64>>,
     pub epochs: Vec<SiftDerivedEpoch>,
     pub epoch_leaf_ends: Vec<i32>,
     pub epochs_rev: bool,
@@ -391,6 +426,7 @@ struct DirWalker<'a, H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> {
     first_record: Option<[u8; 384]>,
     blocks: Vec<u32>,
     leaf_ends: Vec<i32>,
+    leaf_hashes: Vec<u64>,
     inline_epochs: Vec<SiftDerivedEpoch>,
     nread: usize,
     prev_rec: Option<DerivedRecord>,
@@ -437,6 +473,9 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
             if !self.header_only {
                 self.blocks = vec![INVALID_BLOCK_NUMBER; dr.npages];
                 self.leaf_ends = vec![0i32; dr.nleaves];
+                if dr.v4_has_leaf_hash() && dr.levels > 1 {
+                    self.leaf_hashes = vec![0u64; dr.nleaves];
+                }
             }
             self.root = dr;
             (top, ex)
@@ -456,6 +495,13 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
             LEAF_CAP
         };
         self.v4_recs.clear();
+        let branch_stride = if self.root.v4_has_leaf_hash() {
+            V4_BRANCH_ENTRY_V2_BYTES
+        } else if self.root.v3 {
+            24
+        } else {
+            4
+        };
         let bytes = if self.root.v4 && level == 0 {
             if payload.len() < DIR_HEADER + extra + stamps || payload.len() > SIFT_PAGE_PAYLOAD {
                 return Err(corrupt_blk(blk, "Format 2.5 derived directory page"));
@@ -481,13 +527,7 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
                 res.used_bytes
             }
         } else {
-            let esz = if level == 0 {
-                384
-            } else if self.root.v3 {
-                24
-            } else {
-                4
-            };
+            let esz = if level == 0 { 384 } else { branch_stride };
             n * esz
         };
 
@@ -509,10 +549,15 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
 
         let entries = &payload[DIR_HEADER + extra..DIR_HEADER + extra + bytes];
         if level > 0 && self.root.v3 {
-            let bents = decode_branch_entries(entries, n);
+            let (bents, hashes) =
+                decode_branch_entries_stride(entries, n, self.root.v4_has_leaf_hash());
             self.host.note_v3_check_branch();
             check_v3_branch(&bents, is_root, self.nrecords_expected as i32)
                 .map_err(|msg| SiftError::corrupt_index(format!("Block {blk}: {msg}")))?;
+            if level == 1 && !self.header_only && self.root.v4_has_leaf_hash() {
+                let base = at * self.root.fan;
+                self.leaf_hashes[base..base + n].copy_from_slice(&hashes);
+            }
         }
         if level == 0 && self.root.keyed && !is_root {
             let first_gen = if self.root.v4 {
@@ -577,7 +622,7 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
             let mut children = Vec::with_capacity(limit);
             if self.root.v3 {
                 for i in 0..limit {
-                    let o = i * 24 + 16;
+                    let o = i * branch_stride + 16;
                     children.push(u32::from_le_bytes(
                         entries[o..o + 4].try_into().unwrap_or([0; 4]),
                     ));
@@ -663,6 +708,7 @@ pub fn read_dir_io<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink>(
         first_record: None,
         blocks: Vec::new(),
         leaf_ends: Vec::new(),
+        leaf_hashes: Vec::new(),
         inline_epochs: Vec::new(),
         nread: 0,
         prev_rec: None,
@@ -687,6 +733,7 @@ pub fn read_dir_io<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink>(
             first_record: w.first_record,
             blocks: Vec::new(),
             leaf_ends: Vec::new(),
+            leaf_hashes: None,
             epochs: w.inline_epochs,
             epoch_leaf_ends: Vec::new(),
             epochs_rev: false,
@@ -737,6 +784,7 @@ pub fn read_dir_io<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink>(
         first_record: w.first_record,
         blocks: w.blocks,
         leaf_ends: w.leaf_ends,
+        leaf_hashes: (!w.leaf_hashes.is_empty()).then_some(w.leaf_hashes),
         epochs,
         epoch_leaf_ends,
         epochs_rev,

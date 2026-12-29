@@ -8,9 +8,10 @@ mod plan;
 use sift_f2_wire::epoch_wire::{
     DERIVED_DIR_V4_MAGIC, DIR_HEADER, DerivedBranchEntry, DerivedRootV4, GRANULE_DIR_LEVELS,
     SiftDerivedEpoch, SiftDerivedResumeCursor, SiftDerivedWatermark, V4_BRANCH_CAP,
-    V4_LEAF_LZ4_CAP, V4_LEAF_PAYLOAD, V4_ROOT_LEAF_PAYLOAD,
+    V4_BRANCH_CAP_V2, V4_BRANCH_ENTRY_V2_BYTES, V4_FLAG_LEAF_HASH, V4_LEAF_LZ4_CAP,
+    V4_LEAF_PAYLOAD, V4_ROOT_LEAF_PAYLOAD, v4_leaf_content_hash,
 };
-use sift_f2_wire::page::{MAX_GENERIC_XLOG_PAGES, SIFT_PAGE_PAYLOAD};
+use sift_f2_wire::page::{BLCKSZ, MAX_GENERIC_XLOG_PAGES, SIFT_PAGE_PAYLOAD};
 use sift_host::SiftError;
 
 use crate::dir_codec::compute_tree_shape_levels;
@@ -23,7 +24,8 @@ use plan::{OldLayoutCtx, PlannedV4Leaf, pack_raw_records_scratch, plan_v4_layout
 use super::epochs::{OldEpochTree, write_epoch_tree_io};
 use super::{
     DerivedPageHost, DerivedRecReader, DerivedRecStream, append_inline_epochs_bytes,
-    encode_v3_root_wire, flush_batch, make_leaf_sep, rec_key_fields, seal_derived_page,
+    encode_v3_root_wire, flush_batch, make_leaf_sep, open_derived_page, rec_key_fields,
+    seal_derived_page,
 };
 
 const DERIVED_ROOT_V4_BYTES: usize = 112;
@@ -75,6 +77,7 @@ fn encode_v4_root(
     meta: &V4RootMeta<'_>,
     validated: SiftDerivedWatermark,
     ep_levels: u16,
+    v4_flags: u16,
     ep_pages: u32,
 ) -> [u8; DERIVED_ROOT_V4_BYTES] {
     let v3 = encode_v3_root_wire(meta, validated);
@@ -82,7 +85,7 @@ fn encode_v4_root(
     out[0..96].copy_from_slice(&v3);
     out[96..104].copy_from_slice(&meta.epoch_digest.to_le_bytes());
     out[104..106].copy_from_slice(&ep_levels.to_le_bytes());
-    out[106..108].copy_from_slice(&0u16.to_le_bytes());
+    out[106..108].copy_from_slice(&v4_flags.to_le_bytes());
     out[108..112].copy_from_slice(&ep_pages.to_le_bytes());
     let _ = core::mem::size_of::<DerivedRootV4>();
     out
@@ -98,7 +101,7 @@ fn build_v4_leaf_page(
     ep_levels: u16,
     ep_pages: u32,
     generation: u64,
-) -> Result<[u8; sift_f2_wire::page::BLCKSZ], SiftError> {
+) -> Result<[u8; BLCKSZ], SiftError> {
     let extra = if is_root { DERIVED_ROOT_V4_BYTES } else { 0 };
     let stamps = if is_root {
         inline_epoch_bytes(&validated)
@@ -114,7 +117,7 @@ fn build_v4_leaf_page(
     payload.extend_from_slice(&ordinal.to_le_bytes());
     if is_root {
         payload.extend_from_slice(&meta.link_header_bytes);
-        payload.extend_from_slice(&encode_v4_root(meta, validated, ep_levels, ep_pages));
+        payload.extend_from_slice(&encode_v4_root(meta, validated, ep_levels, 0, ep_pages));
     } else {
         payload.extend_from_slice(&[0u8; 48]);
     }
@@ -132,13 +135,21 @@ fn build_v4_branch_page(
     nleaves: usize,
     is_root: bool,
     entries: &[DerivedBranchEntry],
+    child_hashes: Option<&[u64]>,
+    v4_flags: u16,
     validated: SiftDerivedWatermark,
     ep_levels: u16,
     ep_pages: u32,
     generation: u64,
-) -> Result<[u8; sift_f2_wire::page::BLCKSZ], SiftError> {
+) -> Result<[u8; BLCKSZ], SiftError> {
+    let use_v2 = (v4_flags & V4_FLAG_LEAF_HASH) != 0;
+    let stride = if use_v2 {
+        V4_BRANCH_ENTRY_V2_BYTES
+    } else {
+        BRANCH_ENTRY_BYTES
+    };
     let extra = if is_root { DERIVED_ROOT_V4_BYTES } else { 0 };
-    let mut payload = Vec::with_capacity(DIR_HEADER + extra + entries.len() * BRANCH_ENTRY_BYTES);
+    let mut payload = Vec::with_capacity(DIR_HEADER + extra + entries.len() * stride);
     payload.extend_from_slice(&DERIVED_DIR_V4_MAGIC.to_le_bytes());
     payload.extend_from_slice(&(level as u16).to_le_bytes());
     payload.extend_from_slice(&(entries.len() as u16).to_le_bytes());
@@ -147,30 +158,153 @@ fn build_v4_branch_page(
     payload.extend_from_slice(&ordinal.to_le_bytes());
     if is_root {
         payload.extend_from_slice(&meta.link_header_bytes);
-        payload.extend_from_slice(&encode_v4_root(meta, validated, ep_levels, ep_pages));
+        payload.extend_from_slice(&encode_v4_root(
+            meta, validated, ep_levels, v4_flags, ep_pages,
+        ));
     } else {
         payload.extend_from_slice(&[0u8; 48]);
     }
-    for e in entries {
+    for (i, e) in entries.iter().enumerate() {
         payload.extend_from_slice(&e.max_src_gen.to_le_bytes());
         payload.extend_from_slice(&e.max_subkey.to_le_bytes());
         payload.extend_from_slice(&e.child_blk.to_le_bytes());
         payload.extend_from_slice(&e.subtree_records.to_le_bytes());
+        if use_v2 {
+            let h = child_hashes.map_or(0u64, |hs| hs[i]);
+            payload.extend_from_slice(&h.to_le_bytes());
+        }
     }
     seal_derived_page(generation, &payload)
 }
 
-type OldBranchShape<'a> = (&'a [i32], &'a [i32], usize, &'a [u32]);
+struct OldV4BranchMeta {
+    v4_flags: u16,
+    fan: usize,
+    count: Vec<i32>,
+    offset: Vec<i32>,
+    levels: usize,
+    leaf_hashes: Option<Vec<u64>>,
+    leaf_seps: Option<Vec<(u64, u64)>>,
+}
+
+fn parse_v2_branch_hashes(
+    payload: &[u8],
+    extra: usize,
+    hashes: &mut Vec<u64>,
+    seps: &mut Vec<(u64, u64)>,
+) -> bool {
+    if payload.len() < DIR_HEADER + extra {
+        return false;
+    }
+    let n = u16::from_le_bytes([payload[6], payload[7]]) as usize;
+    let start = DIR_HEADER + extra;
+    let end = start + n * V4_BRANCH_ENTRY_V2_BYTES;
+    if payload.len() < end {
+        return false;
+    }
+    for i in 0..n {
+        let b = &payload[start + i * V4_BRANCH_ENTRY_V2_BYTES..];
+        let sg = u64::from_le_bytes(b[0..8].try_into().unwrap_or([0; 8]));
+        let sub = u64::from_le_bytes(b[8..16].try_into().unwrap_or([0; 8]));
+        let h = u64::from_le_bytes(b[24..32].try_into().unwrap_or([0; 8]));
+        seps.push((sg, sub));
+        hashes.push(h);
+    }
+    true
+}
+
+fn load_old_v4_meta<H: DerivedPageHost>(
+    host: &mut H,
+    o: &OldV4Dir<'_>,
+) -> Result<OldV4BranchMeta, SiftError> {
+    let mut old_flags = 0u16;
+    let mut root_raw = [0u8; BLCKSZ];
+    let mut has_root = false;
+    if o.root_blk != INVALID_BLOCK_NUMBER && host.read_page(o.root_blk, &mut root_raw).is_ok() {
+        if let Ok(payload) = open_derived_page(&root_raw, o.root_blk, 0, "old V4 directory root")
+            && payload.len() >= DIR_HEADER + DERIVED_ROOT_V4_BYTES
+            && u32::from_le_bytes(payload[0..4].try_into().unwrap_or([0; 4]))
+                == DERIVED_DIR_V4_MAGIC
+        {
+            old_flags = u16::from_le_bytes([payload[DIR_HEADER + 106], payload[DIR_HEADER + 107]]);
+            has_root = true;
+        }
+    }
+    let has_leaf_hash = (old_flags & V4_FLAG_LEAF_HASH) != 0;
+    let fan = if has_leaf_hash {
+        V4_BRANCH_CAP_V2
+    } else {
+        V4_BRANCH_CAP
+    };
+    let (oc, oo, ol, _on) =
+        compute_tree_shape_levels(fan as i32, GRANULE_DIR_LEVELS, o.leaf_ends.len() as i32)?;
+    let levels = ol as usize;
+
+    let mut leaf_hashes = None;
+    let mut leaf_seps = None;
+    if has_root && has_leaf_hash && levels >= 2 {
+        let nleaves = o.leaf_ends.len();
+        let mut hashes = Vec::with_capacity(nleaves);
+        let mut seps = Vec::with_capacity(nleaves);
+        let mut ok = true;
+        if levels == 2 {
+            let payload = open_derived_page(&root_raw, o.root_blk, 0, "old V4 directory root")?;
+            ok = parse_v2_branch_hashes(payload, DERIVED_ROOT_V4_BYTES, &mut hashes, &mut seps);
+        } else {
+            let l1_off = oo[1] as usize;
+            let l1_cnt = oc[1] as usize;
+            let mut blk_raw = [0u8; BLCKSZ];
+            for at in 0..l1_cnt {
+                if l1_off + at >= o.blocks.len() {
+                    ok = false;
+                    break;
+                }
+                let blk = o.blocks[l1_off + at];
+                if host.read_page(blk, &mut blk_raw).is_err() {
+                    ok = false;
+                    break;
+                }
+                let Ok(payload) = open_derived_page(&blk_raw, blk, 0, "old V4 branch") else {
+                    ok = false;
+                    break;
+                };
+                if !parse_v2_branch_hashes(payload, 0, &mut hashes, &mut seps) {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if ok && hashes.len() == nleaves {
+            leaf_hashes = Some(hashes);
+            leaf_seps = Some(seps);
+        }
+    }
+
+    Ok(OldV4BranchMeta {
+        v4_flags: old_flags,
+        fan,
+        count: oc,
+        offset: oo,
+        levels,
+        leaf_hashes,
+        leaf_seps,
+    })
+}
+
+type OldBranchShape<'a> = (&'a [i32], &'a [i32], usize, usize, &'a [u32]);
 
 fn write_v4_branches<H: DerivedPageHost>(
     host: &mut H,
     meta: &V4RootMeta<'_>,
+    fan: usize,
+    v4_flags: u16,
     count: &[i32],
     offset: &[i32],
     levels: usize,
     old_shape: Option<OldBranchShape<'_>>,
     pages: &mut [u32],
     seps: &mut [DerivedBranchEntry],
+    hashes: &[u64],
     start_level: usize,
     validated: SiftDerivedWatermark,
     ep_levels: u16,
@@ -187,14 +321,14 @@ fn write_v4_branches<H: DerivedPageHost>(
         let lvl_off = offset[level] as usize;
         let is_root = level == levels - 1;
         for at in 0..lvl_cnt {
-            let child_base = offset[level - 1] as usize + at * V4_BRANCH_CAP;
-            let n = V4_BRANCH_CAP.min(count[level - 1] as usize - at * V4_BRANCH_CAP);
+            let child_base = offset[level - 1] as usize + at * fan;
+            let n = fan.min(count[level - 1] as usize - at * fan);
             let old_view = old_shape
                 .as_ref()
-                .map(|(oc, oo, ol, ob)| super::OldBranchView {
+                .map(|(oc, oo, ol, ofan, ob)| super::OldBranchView {
                     v3: true,
                     levels: *ol,
-                    fan: V4_BRANCH_CAP,
+                    fan: *ofan,
                     count: oc,
                     offset: oo,
                     blocks: ob,
@@ -202,7 +336,7 @@ fn write_v4_branches<H: DerivedPageHost>(
             let Some(blk) = super::place_v3_branch_at(
                 host,
                 levels,
-                V4_BRANCH_CAP,
+                fan,
                 offset[level - 1],
                 level,
                 at,
@@ -218,6 +352,7 @@ fn write_v4_branches<H: DerivedPageHost>(
             else {
                 continue;
             };
+            let child_hashes = (level == 1).then_some(&hashes[child_base..child_base + n]);
             blks.push(blk);
             imgs.push(build_v4_branch_page(
                 meta,
@@ -226,6 +361,8 @@ fn write_v4_branches<H: DerivedPageHost>(
                 nleaves,
                 is_root,
                 &seps[child_base..child_base + n],
+                child_hashes,
+                v4_flags,
                 validated,
                 ep_levels,
                 ep_pages,
@@ -291,6 +428,7 @@ pub fn write_v4_dir_stream_io<H: DerivedPageHost, S: DerivedRecStream, C: Lz4Cod
 ) -> Result<V4DirWriteOut, SiftError> {
     let mut leaf_blks: Vec<u32> = Vec::new();
     let mut leaf_seps: Vec<DerivedBranchEntry> = Vec::new();
+    let mut leaf_hashes: Vec<u64> = Vec::new();
     let mut pending_blks: Vec<u32> = Vec::with_capacity(MAX_GENERIC_XLOG_PAGES);
     let mut pending_imgs = Vec::with_capacity(MAX_GENERIC_XLOG_PAGES);
     let mut window: Vec<[u8; 384]> = Vec::with_capacity(V4_LEAF_LZ4_CAP);
@@ -318,13 +456,18 @@ pub fn write_v4_dir_stream_io<H: DerivedPageHost, S: DerivedRecStream, C: Lz4Cod
             pack_raw_records_scratch(&mut scratch, &window, leaf_lim, allow_lz4, lz4)?;
         let first_gen = rec_key_fields(&window[0]).0 as u32;
         let last = window[packed - 1];
+        let is_single_root = leaf_blks.is_empty()
+            && pending_blks.is_empty()
+            && packed == window.len()
+            && read_n == meta.nrecords;
+        let leaf_hash = if is_single_root {
+            0
+        } else {
+            v4_leaf_content_hash(&window[..packed])
+        };
         window.drain(0..packed);
 
-        if leaf_blks.is_empty()
-            && pending_blks.is_empty()
-            && window.is_empty()
-            && read_n == meta.nrecords
-        {
+        if is_single_root {
             return write_single_v4_root_leaf(
                 host,
                 lz4,
@@ -345,6 +488,7 @@ pub fn write_v4_dir_stream_io<H: DerivedPageHost, S: DerivedRecStream, C: Lz4Cod
         )?);
         leaf_blks.push(blk);
         leaf_seps.push(make_leaf_sep(meta.link_mode, &last, blk, packed));
+        leaf_hashes.push(leaf_hash);
         if pending_blks.len() == MAX_GENERIC_XLOG_PAGES {
             flush_batch(host, &mut pending_blks, &mut pending_imgs)?;
         }
@@ -353,13 +497,15 @@ pub fn write_v4_dir_stream_io<H: DerivedPageHost, S: DerivedRecStream, C: Lz4Cod
 
     let nleaves = leaf_blks.len();
     let (count, offset, levels_i, npages_i) =
-        compute_tree_shape_levels(V4_BRANCH_CAP as i32, GRANULE_DIR_LEVELS, nleaves as i32)?;
+        compute_tree_shape_levels(V4_BRANCH_CAP_V2 as i32, GRANULE_DIR_LEVELS, nleaves as i32)?;
     let levels = levels_i as usize;
     let npages = npages_i as usize;
     let mut pages = vec![INVALID_BLOCK_NUMBER; npages];
     let mut seps = vec![DerivedBranchEntry::default(); npages];
+    let mut hashes = vec![0u64; npages];
     pages[..nleaves].copy_from_slice(&leaf_blks);
     seps[..nleaves].copy_from_slice(&leaf_seps);
+    hashes[..nleaves].copy_from_slice(&leaf_hashes);
 
     let mut ep_blocks = Vec::new();
     let mut ep_levels = 0u16;
@@ -383,12 +529,15 @@ pub fn write_v4_dir_stream_io<H: DerivedPageHost, S: DerivedRecStream, C: Lz4Cod
     write_v4_branches(
         host,
         meta,
+        V4_BRANCH_CAP_V2,
+        V4_FLAG_LEAF_HASH,
         &count,
         &offset,
         levels,
         None,
         &mut pages,
         &mut seps,
+        &hashes,
         1,
         validated,
         ep_levels,
@@ -424,13 +573,8 @@ pub fn write_v4_dir_io<
     below: u32,
     allow_lz4: bool,
 ) -> Result<V4DirWriteOut, SiftError> {
-    let old_shape = if let Some(o) = old {
-        let (oc, oo, ol, _on) = compute_tree_shape_levels(
-            V4_BRANCH_CAP as i32,
-            GRANULE_DIR_LEVELS,
-            o.leaf_ends.len() as i32,
-        )?;
-        Some((o, oc, oo, ol as usize))
+    let old_meta = if let Some(o) = old {
+        Some((o, load_old_v4_meta(host, &o)?))
     } else {
         None
     };
@@ -447,18 +591,21 @@ pub fn write_v4_dir_io<
                 reused: false,
                 first_gen: 0,
                 last_raw: [0u8; 384],
+                content_hash: 0,
                 packed: None,
             })
             .collect()
     } else {
-        let prev_arg = match (prev_rec.as_deref_mut(), &old_shape) {
-            (Some(pr), Some((o, oc, oo, ol))) if o.nrecords > 0 => Some(OldLayoutCtx {
+        let prev_arg = match (prev_rec.as_deref_mut(), &old_meta) {
+            (Some(pr), Some((o, om))) if o.nrecords > 0 => Some(OldLayoutCtx {
                 pr,
                 leaf_ends: o.leaf_ends,
                 blocks: o.blocks,
-                leaf_off: oo[0] as usize,
-                leaf_cnt: oc[0] as usize,
-                levels: *ol,
+                leaf_hashes: om.leaf_hashes.as_deref(),
+                leaf_seps: om.leaf_seps.as_deref(),
+                leaf_off: om.offset[0] as usize,
+                leaf_cnt: om.count[0] as usize,
+                levels: om.levels,
                 below,
             }),
             _ => None,
@@ -474,13 +621,21 @@ pub fn write_v4_dir_io<
         )?
     };
 
+    let (out_v4_flags, out_fan) = if validate
+        && let Some((_, om)) = &old_meta
+    {
+        (om.v4_flags, om.fan)
+    } else {
+        (V4_FLAG_LEAF_HASH, V4_BRANCH_CAP_V2)
+    };
     let nleaves = planned.len();
     let (count, offset, levels_i, npages_i) =
-        compute_tree_shape_levels(V4_BRANCH_CAP as i32, GRANULE_DIR_LEVELS, nleaves as i32)?;
+        compute_tree_shape_levels(out_fan as i32, GRANULE_DIR_LEVELS, nleaves as i32)?;
     let levels = levels_i as usize;
     let npages = npages_i as usize;
     let mut pages = vec![INVALID_BLOCK_NUMBER; npages];
     let mut seps = vec![DerivedBranchEntry::default(); npages];
+    let mut hashes = vec![0u64; npages];
     let mut validated = meta.validated;
     validated.head = INVALID_BLOCK_NUMBER;
     let old_ep = old.and_then(|o| o.old_epoch_tree);
@@ -522,13 +677,18 @@ pub fn write_v4_dir_io<
     }
 
     let mut reused = 0u64;
-    if let Some(o) = old
+    if let Some((o, om)) = &old_meta
         && validate
     {
         pages[..npages - 1].copy_from_slice(&o.blocks[..npages - 1]);
         let root_off = offset[levels - 2] as usize;
         let nroot = o.root_branches.len();
         seps[root_off..root_off + nroot].copy_from_slice(o.root_branches);
+        if levels == 2
+            && let Some(lh) = om.leaf_hashes.as_deref()
+        {
+            hashes[offset[0] as usize..offset[0] as usize + lh.len()].copy_from_slice(lh);
+        }
     } else {
         let mut pending_blks = Vec::with_capacity(MAX_GENERIC_XLOG_PAGES);
         let mut pending_imgs = Vec::with_capacity(MAX_GENERIC_XLOG_PAGES);
@@ -539,11 +699,12 @@ pub fn write_v4_dir_io<
                 planned[at - 1].end as usize
             };
             let n = leaf.end as usize - start;
+            hashes[offset[0] as usize + at] = leaf.content_hash;
             if leaf.reused
-                && let Some((o, _, oo, _)) = &old_shape
+                && let Some((o, om)) = &old_meta
             {
                 let wu = leaf.prior as usize;
-                let ob = o.blocks[oo[0] as usize + wu];
+                let ob = o.blocks[om.offset[0] as usize + wu];
                 reused += 1;
                 pages[offset[0] as usize + at] = ob;
                 seps[offset[0] as usize + at] =
@@ -578,18 +739,21 @@ pub fn write_v4_dir_io<
         flush_batch(host, &mut pending_blks, &mut pending_imgs)?;
     }
 
-    let old_branch_arg = old_shape
+    let old_branch_arg = old_meta
         .as_ref()
-        .map(|(o, oc, oo, ol)| (oc.as_slice(), oo.as_slice(), *ol, o.blocks));
+        .map(|(o, om)| (om.count.as_slice(), om.offset.as_slice(), om.levels, om.fan, o.blocks));
     write_v4_branches(
         host,
         meta,
+        out_fan,
+        out_v4_flags,
         &count,
         &offset,
         levels,
         old_branch_arg,
         &mut pages,
         &mut seps,
+        &hashes,
         if validate { levels - 1 } else { 1 },
         validated,
         ep_levels,

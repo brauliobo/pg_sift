@@ -548,6 +548,37 @@ unsafe fn v3_days_scan(
         )
     }
 }
+unsafe fn open_l1_dayindex(
+    m: &crate::cube::abi::SiftScopeMetaC,
+) -> Result<Option<crate::cube::abi::SiftScopeSectionC>, sift_host::SiftError> {
+    // SAFETY: `m` is an open scope metadata handle.
+    let Some(sec) = (unsafe {
+        crate::f2::cube::object::meta::probe_optional_section(
+            m,
+            crate::f2::consts::SEC_SCOPE_L1_DAYINDEX,
+        )?
+    }) else {
+        return Ok(None);
+    };
+    let hdr_len = sift_f2_cube::l1_dayindex::L1_DAYINDEX_HDR_LEN as u64;
+    if sec.len < hdr_len {
+        return Ok(None);
+    }
+    let mut raw_hdr = [0u8; sift_f2_cube::l1_dayindex::L1_DAYINDEX_HDR_LEN];
+    // SAFETY: `raw_hdr` is valid for `hdr_len` bytes and `sec.len >= hdr_len`.
+    unsafe {
+        crate::f2::cube::read_bytes(&sec, 0, hdr_len, raw_hdr.as_mut_ptr().cast())?;
+    }
+    let Ok(dh) = sift_f2_cube::l1_dayindex::decode_l1_dayindex_hdr(&raw_hdr) else {
+        return Ok(None);
+    };
+    if dh.nnodes != m.hdr.nl1_nodes
+        || sec.len != sift_f2_cube::l1_dayindex::l1_dayindex_byte_len(dh.nnodes)
+    {
+        return Ok(None);
+    }
+    Ok(Some(sec))
+}
 unsafe fn v3_days_scan_with_root(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -574,6 +605,10 @@ unsafe fn v3_days_scan_with_root(
         {
             return Ok(!day_arr.is_null());
         }
+        let dayindex_sec = match open_l1_dayindex(&*m) {
+            Ok(opt) => opt,
+            Err(e) => return Err(crate::status_of(err, Err(e))),
+        };
         let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
         sift_sday_init(&raw mut days);
         let days = &mut days;
@@ -595,6 +630,42 @@ unsafe fn v3_days_scan_with_root(
                     || sift_scope_day_of(node.time_min) > hi_day)
             {
                 continue;
+            }
+            if let Some(ref di_sec) = dayindex_sec {
+                let entry_off = (sift_f2_cube::l1_dayindex::L1_DAYINDEX_HDR_LEN as u64)
+                    + u64::from(r.l1_first + i)
+                        * (sift_f2_cube::l1_dayindex::L1_DAYINDEX_ENTRY_LEN as u64);
+                let mut raw = [0u8; sift_f2_cube::l1_dayindex::L1_DAYINDEX_ENTRY_LEN];
+                let st = crate::status_of(
+                    err,
+                    crate::f2::cube::read_bytes(
+                        di_sec,
+                        entry_off,
+                        raw.len() as u64,
+                        raw.as_mut_ptr().cast(),
+                    ),
+                );
+                if !st.is_ok() {
+                    sift_sday_free(days);
+                    return Err(st);
+                }
+                if let Ok(entry) = sift_f2_cube::l1_dayindex::decode_l1_dayindex_entry_raw(&raw) {
+                    if excl_mode {
+                        if !sift_f2_cube::l1_dayindex::l1_excl_may_overlap(&entry, lo_day, hi_day) {
+                            continue;
+                        }
+                    } else if has_time && node.row_count > 0 && node.time_min <= node.time_max {
+                        let node_min_day = sift_scope_day_of(node.time_min);
+                        if !sift_f2_cube::l1_dayindex::l1_live_daymask_may_overlap(
+                            node_min_day,
+                            &entry,
+                            lo_day,
+                            hi_day,
+                        ) {
+                            continue;
+                        }
+                    }
+                }
             }
             let mut ok = false;
             let st = crate::status_of(

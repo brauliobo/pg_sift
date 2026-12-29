@@ -35,6 +35,7 @@ pub mod day_pack_policy;
 pub mod em_memo;
 pub mod ent_month;
 pub mod heap_alg;
+pub mod l1_dayindex;
 pub mod list_cube;
 pub mod list_cube_pf;
 pub mod map_meas;

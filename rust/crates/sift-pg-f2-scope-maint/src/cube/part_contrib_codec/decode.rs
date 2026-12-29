@@ -316,7 +316,18 @@ pub(crate) unsafe fn load_cold_opts(
                     pfree(buf_data);
                     return Err(st);
                 }
+                let mut blob_has_days = false;
                 if ok {
+                    let bh_sz = size_of::<SiftScopePartContribBlobHdrC>();
+                    if (si.len as usize) >= bh_sz {
+                        let mut bhdr = SiftScopePartContribBlobHdrC::default();
+                        ptr::copy_nonoverlapping(
+                            buf_data.cast::<u8>(),
+                            ptr::from_mut(&mut bhdr).cast::<u8>(),
+                            bh_sz,
+                        );
+                        blob_has_days = bhdr.days_len > 0;
+                    }
                     let st = tables.ensure_opts(shape, has_time, need_days, err);
                     if !st.is_ok() {
                         pfree(buf_data);
@@ -339,7 +350,7 @@ pub(crate) unsafe fn load_cold_opts(
                 } else {
                     pfree(buf_data);
                 }
-                if ok && has_time && (need_days || dual) {
+                if ok && has_time && (need_days || dual) && !blob_has_days {
                     ok = source.fold(&mut tables, false, err)?;
                 }
                 if !ok {
@@ -347,7 +358,8 @@ pub(crate) unsafe fn load_cold_opts(
                 }
             }
         } else {
-            let mut any_blob_days = false;
+            let mut folded_blobs = 0u32;
+            let mut missing_blob_days = false;
             let bsec_len = sift_f2a_section_len(blob_sec);
             let bh_sz = size_of::<SiftScopePartContribBlobHdrC>();
             for i in lo..hi {
@@ -374,6 +386,7 @@ pub(crate) unsafe fn load_cold_opts(
                 let (owned, bytes) =
                     crate::f2::cube::bytes_view(blob_sec, cube_off, u64::from(cube_len))
                         .map_err(|e| crate::status_of(err, Err(e)))?;
+                folded_blobs += 1;
                 if (cube_len as usize) >= bh_sz {
                     let mut bhdr = SiftScopePartContribBlobHdrC::default();
                     ptr::copy_nonoverlapping(
@@ -381,9 +394,11 @@ pub(crate) unsafe fn load_cold_opts(
                         ptr::from_mut(&mut bhdr).cast::<u8>(),
                         bh_sz,
                     );
-                    if bhdr.days_len > 0 {
-                        any_blob_days = true;
+                    if bhdr.days_len == 0 {
+                        missing_blob_days = true;
                     }
+                } else {
+                    missing_blob_days = true;
                 }
                 let fres = pcontrib_fold_blob_inner(
                     bytes,
@@ -404,7 +419,17 @@ pub(crate) unsafe fn load_cold_opts(
                     return Ok(None);
                 }
             }
-            if has_time && (need_days || dual) && !any_blob_days && !tables.all.is_null() {
+            if has_time
+                && (need_days || dual)
+                && (folded_blobs == 0 || missing_blob_days)
+                && !tables.all.is_null()
+            {
+                if !tables.days.is_null() {
+                    crate::f2::cube::dayblock::sift_sday_clear(tables.days);
+                }
+                if !tables.excl.is_null() {
+                    crate::f2::cube::dayblock::sift_sday_clear(&mut (*tables.excl).days);
+                }
                 if !source.fold(&mut tables, false, err)? {
                     return Ok(None);
                 }

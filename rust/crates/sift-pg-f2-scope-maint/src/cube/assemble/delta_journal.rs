@@ -1,4 +1,5 @@
 use super::*;
+use sift_f2_scope_store::delta_journal::dj_should_compact;
 use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn refresh_try_delta_journal(
     job: *mut crate::cube::abi::RustRefreshJob,
@@ -32,12 +33,11 @@ pub(super) unsafe fn refresh_try_delta_journal(
             || ov_nkeys + snap.nplans > max_keys
             || oldr.excl.len != 0
             || freshr.excl.len != 0
-            || (oldr.hdr.flags & (SIFT_SMETA_L1_OFF64 | SIFT_SMETA_OFF64)) != 0
         {
             return Ok(());
         }
         if oldr.delta_base_nbytes > 0
-            && oldr.delta_journal_bytes * 100 >= u64::from(oldr.delta_base_nbytes) * 15
+            && dj_should_compact(oldr.delta_journal_bytes, u64::from(oldr.delta_base_nbytes))
         {
             return Ok(());
         }

@@ -2,14 +2,17 @@
 
 //! Leaf-packing and CoW layout planner for Format 2.5 V4 derived directories.
 
-use sift_f2_wire::epoch_wire::{V4_LEAF_LZ4_CAP, V4_LEAF_PAYLOAD, V4_ROOT_LEAF_PAYLOAD};
+use sift_f2_wire::epoch_wire::{
+    V4_LEAF_LZ4_CAP, V4_LEAF_PAYLOAD, V4_ROOT_LEAF_PAYLOAD, V4LeafContentHasher,
+    v4_leaf_content_hash,
+};
 use sift_host::SiftError;
 
 use crate::ledger_ops::compare_ledger_records;
 use crate::record::INVALID_BLOCK_NUMBER;
 use crate::v4::{Lz4Codec, V4LeafPack, V4PackScratch};
 
-use super::super::{DerivedRecReader, rec_key_fields};
+use super::super::{DerivedRecReader, rec_key_fields, rec_max_subkey};
 
 pub(super) fn pack_raw_records_scratch<C: Lz4Codec>(
     scratch: &mut V4PackScratch,
@@ -57,6 +60,8 @@ pub(super) struct OldLayoutCtx<'a, P> {
     pub(super) pr: &'a mut P,
     pub(super) leaf_ends: &'a [i32],
     pub(super) blocks: &'a [u32],
+    pub(super) leaf_hashes: Option<&'a [u64]>,
+    pub(super) leaf_seps: Option<&'a [(u64, u64)]>,
     pub(super) leaf_off: usize,
     pub(super) leaf_cnt: usize,
     pub(super) levels: usize,
@@ -163,6 +168,7 @@ pub(super) struct PlannedV4Leaf {
     pub(super) reused: bool,
     pub(super) first_gen: u32,
     pub(super) last_raw: [u8; 384],
+    pub(super) content_hash: u64,
     pub(super) packed: Option<Vec<u8>>,
 }
 
@@ -182,6 +188,7 @@ pub(super) fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Cod
             reused: false,
             first_gen: 0,
             last_raw: [0u8; 384],
+            content_hash: 0,
             packed: None,
         }]);
     }
@@ -204,6 +211,7 @@ pub(super) fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Cod
                 reused: false,
                 first_gen: rec_key_fields(&slice[0]).0 as u32,
                 last_raw: slice[n - 1],
+                content_hash: 0,
                 packed: Some(bytes),
             }]);
         }
@@ -231,13 +239,16 @@ pub(super) fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Cod
             None => -1,
         };
 
-        // CoW fast path: if `start` aligns with an eligible old leaf, compare
-        // records against `prev` BEFORE doing any LZ4 packing.
+        // CoW fast path: if `start` aligns with an eligible old leaf, check
+        // O(1) 64-bit content hash (when available) or compare records against
+        // `prev` BEFORE doing any LZ4 packing.
         let mut cur_reused = false;
         let mut reused_len = 0usize;
         let mut reused_last = first_item;
+        let mut reused_hash = 0u64;
         let mut mismatch_item: Option<(usize, [u8; 384])> = None;
         let mut buf_seeded = false;
+        let mut hash_hit_fence = false;
         if match_idx >= 0
             && let Some(ref mut fc) = fence_cache
         {
@@ -245,11 +256,64 @@ pub(super) fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Cod
             let (ostart, oend) = fc.leaf_range(wu);
             let old_len = oend - ostart;
             if fc.can_cow_leaf(wu) && old_len > 0 && start + old_len <= n {
-                if let (Some(cs), Some(ps)) = (cur.raw_slice(), fc.ctx.pr.raw_slice()) {
+                if let Some(old_hashes) = fc.ctx.leaf_hashes {
+                    let expected_hash = old_hashes[wu];
+                    let expected_sep = fc.ctx.leaf_seps.map(|s| s[wu]);
+                    if let Some(cs) = cur.raw_slice() {
+                        let cand = &cs[start..start + old_len];
+                        let last_raw = cand[old_len - 1];
+                        let sep_ok = expected_sep.is_none_or(|(sg, sub)| {
+                            rec_key_fields(&last_raw).0 == sg
+                                && rec_max_subkey(link_mode, &last_raw) == sub
+                        });
+                        if sep_ok && v4_leaf_content_hash(cand) == expected_hash {
+                            cur_reused = true;
+                            reused_len = old_len;
+                            reused_last = last_raw;
+                            reused_hash = expected_hash;
+                        }
+                    } else {
+                        buf.clear();
+                        buf.push(first_item);
+                        let mut hasher = V4LeafContentHasher::new();
+                        hasher.push_record(&first_item);
+                        for k in 1..old_len {
+                            let c = cur.get_raw(start + k)?;
+                            hasher.push_record(&c);
+                            buf.push(c);
+                        }
+                        let last_raw = buf[old_len - 1];
+                        let sep_ok = expected_sep.is_none_or(|(sg, sub)| {
+                            rec_key_fields(&last_raw).0 == sg
+                                && rec_max_subkey(link_mode, &last_raw) == sub
+                        });
+                        if sep_ok && hasher.finish() == expected_hash {
+                            cur_reused = true;
+                            reused_len = old_len;
+                            reused_last = last_raw;
+                            reused_hash = expected_hash;
+                        } else {
+                            buf_seeded = true;
+                            for k in 1..buf.len() {
+                                if let Some(eq) = fc.advance_to_key(
+                                    link_mode,
+                                    rec_key_tuple(&buf[k]),
+                                    &mut next_old,
+                                )? {
+                                    buf.truncate(k);
+                                    next_old = eq;
+                                    hash_hit_fence = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                } else if let (Some(cs), Some(ps)) = (cur.raw_slice(), fc.ctx.pr.raw_slice()) {
                     if cs[start..start + old_len] == ps[ostart..ostart + old_len] {
                         cur_reused = true;
                         reused_len = old_len;
                         reused_last = cs[start + old_len - 1];
+                        reused_hash = v4_leaf_content_hash(&cs[start..start + old_len]);
                     } else if cs[start] == ps[ostart] {
                         if let Some(k) = (1..old_len).find(|&k| cs[start + k] != ps[ostart + k]) {
                             buf.clear();
@@ -276,20 +340,27 @@ pub(super) fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Cod
                         cur_reused = true;
                         reused_len = buf.len();
                         reused_last = buf[reused_len - 1];
+                        reused_hash = v4_leaf_content_hash(&buf);
                     }
                 }
             }
         }
 
-        let (packed, first_gen, last_raw, packed_bytes) = if cur_reused {
-            (reused_len, first_key.0 as u32, reused_last, None)
+        let (packed, first_gen, last_raw, content_hash, packed_bytes) = if cur_reused {
+            (
+                reused_len,
+                first_key.0 as u32,
+                reused_last,
+                reused_hash,
+                None,
+            )
         } else {
             if !buf_seeded {
                 buf.clear();
                 buf.push(first_item);
             }
             let mut next_chunk = buf.len();
-            let mut hit_fence = false;
+            let mut hit_fence = hash_hit_fence;
             if let Some((k, item)) = mismatch_item {
                 let equal = match fence_cache.as_mut() {
                     Some(fc) => {
@@ -334,7 +405,13 @@ pub(super) fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Cod
                 let resume_key = rec_key_tuple(&buf[packed]);
                 next_old = fc.lower_bound(link_mode, resume_key)?;
             }
-            (packed, first_key.0 as u32, buf[packed - 1], Some(bytes))
+            (
+                packed,
+                first_key.0 as u32,
+                buf[packed - 1],
+                v4_leaf_content_hash(&buf[..packed]),
+                Some(bytes),
+            )
         };
 
         start += packed;
@@ -364,6 +441,7 @@ pub(super) fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Cod
                     prev_leaf.prior = -1;
                     prev_leaf.reused = false;
                     prev_leaf.last_raw = slice[slice.len() - 1];
+                    prev_leaf.content_hash = v4_leaf_content_hash(slice);
                     prev_leaf.packed = Some(bytes2);
                     coalesced = true;
                 }
@@ -376,6 +454,7 @@ pub(super) fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Cod
                 reused: cur_reused,
                 first_gen,
                 last_raw,
+                content_hash,
                 packed: packed_bytes,
             });
         }
@@ -420,6 +499,7 @@ pub(super) fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Cod
                     reused: false,
                     first_gen: rec_key_fields(&slice[0]).0 as u32,
                     last_raw: slice[mid - 1],
+                    content_hash: v4_leaf_content_hash(&slice[..mid]),
                     packed: Some(left_bytes),
                 },
                 PlannedV4Leaf {
@@ -428,6 +508,7 @@ pub(super) fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Cod
                     reused: false,
                     first_gen: rec_key_fields(&slice[mid]).0 as u32,
                     last_raw: slice[n - 1],
+                    content_hash: v4_leaf_content_hash(&slice[mid..]),
                     packed: Some(right_bytes),
                 },
             ];

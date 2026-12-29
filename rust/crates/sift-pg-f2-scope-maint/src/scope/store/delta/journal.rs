@@ -18,8 +18,8 @@ use core::{ptr, slice};
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::delta_journal::{
-    SIFT_SCOPE_DELTA_MAGIC, SIFT_SCOPE_DELTA_VER, SIFT_SCOPE_DJ_INLINE_CAP, SIFT_SCOPE_DJ_LZ4,
-    SIFT_SCOPE_DJ_ZSTD,
+    SIFT_SCOPE_DELTA_MAGIC, SIFT_SCOPE_DELTA_VER, SIFT_SCOPE_DJ_KNOWN_FLAGS, SIFT_SCOPE_DJ_LZ4,
+    SIFT_SCOPE_DJ_OUT_OF_LINE, SIFT_SCOPE_DJ_ZSTD, dj_needs_out_of_line, dj_write_exceeds_budget,
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
@@ -43,7 +43,7 @@ fn read_dj_hdr_inner(
         )?;
         let valid = out.magic == SIFT_SCOPE_DELTA_MAGIC
             && out.version == SIFT_SCOPE_DELTA_VER
-            && (out.flags & !(SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD)) == 0
+            && (out.flags & !SIFT_SCOPE_DJ_KNOWN_FLAGS) == 0
             && out.base_header_blk != INVALID_BLOCK_NUMBER
             && out.base_part_gen != 0
             && out.raw_len != 0
@@ -224,13 +224,13 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
             *wrote_out = false;
             return Ok(());
         }
-        let (mut base_gen, mut base_blk, mut base_nbytes) = (0u64, INVALID_BLOCK_NUMBER, 0u32);
+        let (mut base_gen, mut base_blk, mut base_nbytes64) = (0u64, INVALID_BLOCK_NUMBER, 0u64);
         let mut ok = false;
         sift_f2b_hook_dj_write_base_info(
             old.cast(),
             &mut base_gen,
             &mut base_blk,
-            &mut base_nbytes,
+            &mut base_nbytes64,
             &mut ok,
         );
         if !ok || base_blk == INVALID_BLOCK_NUMBER || base_gen == 0 {
@@ -282,25 +282,24 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
         let payload: &[u8] = if comp_flag != 0 { &comp_vec } else { raw_slice };
         let pay_len = payload.len() as u32;
         let sec_len = (size_of::<CScopeDeltaJournalHdr>() as u64) + u64::from(pay_len);
-        if sec_len > (SIFT_SCOPE_DJ_INLINE_CAP as u64)
-            || (base_nbytes > 0 && sec_len * 100 > u64::from(base_nbytes) * 15 && sec_len > 2048)
-        {
+        if dj_write_exceeds_budget(sec_len, base_nbytes64) {
             *wrote_out = false;
             return Ok(());
         }
+        let out_of_line = dj_needs_out_of_line(sec_len, base_nbytes64);
         let hdr = CScopeDeltaJournalHdr {
             magic: SIFT_SCOPE_DELTA_MAGIC,
             version: SIFT_SCOPE_DELTA_VER,
-            flags: comp_flag,
+            flags: comp_flag | if out_of_line { SIFT_SCOPE_DJ_OUT_OF_LINE } else { 0 },
             base_part_gen: base_gen,
             base_header_blk: base_blk,
-            base_nbytes,
+            base_nbytes: base_nbytes64.min(u64::from(u32::MAX)) as u32,
             nkeys,
             raw_len,
             comp_len: pay_len,
             crc32c: crc32c(raw_slice),
             total_delta_bytes: sec_len,
-            reserved: [0; 2],
+            reserved: [if out_of_line { base_nbytes64 } else { 0 }, 0],
         };
         let mut buf = Vec::with_capacity(sec_len as usize);
         let hdr_bytes = sift_pg_base::guard::opt_slice(

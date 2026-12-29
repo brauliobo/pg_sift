@@ -562,12 +562,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             hdr.flags & !SIFT_SMETA_TOPK_WIDE
         }) | SIFT_SMETA_VAR_TOPK
             | SIFT_SMETA_TOPK_DELTA;
+        let any_off64 = l0_off64
+            || (oldr.hdr.flags & SIFT_SMETA_OFF64) != 0
+            || oldr.monthmap.len.saturating_add(patched.monthmap.len) > u64::from(u32::MAX)
+            || topk_delta.saturating_add(patched.topk.len) > u64::from(u32::MAX);
         hdr.flags = (hdr.flags & !(SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64))
-            | if l0_off64 {
-                SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64
-            } else {
-                0
-            };
+            | if any_off64 { SIFT_SMETA_OFF64 } else { 0 }
+            | if l0_off64 { SIFT_SMETA_L0_OFF64 } else { 0 };
         let nkeydir = (oldr.keydir.len / 8) as u32;
         let mut keydir = vec![0i64; (nkeydir as usize).max(1)];
         if nkeydir > 0 {

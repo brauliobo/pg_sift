@@ -37,6 +37,7 @@ pub const DERIVED_ROOT_V3_KNOWN_FLAGS: u32 = DERIVED_ROOT_V3_HAS_VALIDATED
     | DERIVED_ROOT_V3_HAS_CORR_ACK
     | DERIVED_ROOT_V3_HAS_DIAG;
 
+pub const V4_FLAG_LEAF_HASH: u16 = 1u16 << 0;
 pub const V4_LEAF_FLAG_LZ4: u16 = 1u16 << 0;
 pub const EPOCH_TREE_FLAG_LZ4: u16 = 1u16 << 0;
 
@@ -65,6 +66,9 @@ pub const V3_BRANCH_CAP: usize =
     (SIFT_PAGE_PAYLOAD - DIR_HEADER - DerivedRootV3::WIRE_SIZE) / DerivedBranchEntry::WIRE_SIZE;
 pub const V4_BRANCH_CAP: usize =
     (SIFT_PAGE_PAYLOAD - DIR_HEADER - DerivedRootV4::WIRE_SIZE) / DerivedBranchEntry::WIRE_SIZE;
+pub const V4_BRANCH_ENTRY_V2_BYTES: usize = DerivedBranchEntryV2::WIRE_SIZE;
+pub const V4_BRANCH_CAP_V2: usize =
+    (SIFT_PAGE_PAYLOAD - DIR_HEADER - DerivedRootV4::WIRE_SIZE) / V4_BRANCH_ENTRY_V2_BYTES;
 
 pub const EPOCH_CAP: usize =
     (SIFT_PAGE_PAYLOAD - EpochPageHdr::WIRE_SIZE) / SiftDerivedEpoch::WIRE_SIZE;
@@ -77,6 +81,9 @@ pub const EPOCH_TREE_LEVELS: usize = 3;
 
 const _: () = assert!(V4_LEAF_CAP >= 168);
 const _: () = assert!(V4_BRANCH_CAP <= V3_BRANCH_CAP);
+const _: () = assert!(V4_BRANCH_ENTRY_V2_BYTES == 32);
+const _: () = assert!(V4_BRANCH_CAP_V2 == 249);
+const _: () = assert!(V4_BRANCH_CAP_V2 <= V4_BRANCH_CAP);
 const _: () = assert!(EPOCH_TREE_LEAF_CAP == 254);
 
 // ---------------------------------------------------------------------------

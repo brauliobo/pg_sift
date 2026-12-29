@@ -5,7 +5,8 @@
 
 use sift_f2_wire::caps::SiftDerivedLinkMode;
 use sift_f2_wire::epoch_wire::{
-    DIR_HEADER, DerivedBranchEntry, GRANULE_DIR_LEVELS, LEAF_CAP, V4_LEAF_LZ4_CAP,
+    DIR_HEADER, DerivedBranchEntry, GRANULE_DIR_LEVELS, LEAF_CAP, V4_BRANCH_CAP_V2,
+    V4_BRANCH_ENTRY_V2_BYTES, V4_LEAF_LZ4_CAP,
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_PAYLOAD};
 use sift_host::SiftError;
@@ -18,7 +19,7 @@ use crate::v4::V4LeafReadMode;
 use crate::v4::decode_v4_leaf;
 
 use super::dir_read::{
-    DecodedDirRoot, check_non_root_magic, decode_branch_entries, decode_root_header,
+    DecodedDirRoot, check_non_root_magic, decode_branch_entries_stride, decode_root_header,
     parse_dir_page_prefix,
 };
 use super::epochs::{read_epoch_chain_io, read_epoch_tree_io};
@@ -103,6 +104,9 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
     } else {
         0
     };
+    let v4_leaf_hash = eff_v4
+        && (root_out.as_ref().is_some_and(DecodedDirRoot::v4_has_leaf_hash)
+            || eff_fan == V4_BRANCH_CAP_V2);
     let leaf_cap = if eff_v4 { V4_LEAF_LZ4_CAP } else { LEAF_CAP };
     let mut v4_recs: Vec<DerivedRecord> = Vec::new();
     let bytes = if eff_v4 && level == 0 {
@@ -121,6 +125,8 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
     } else {
         let esz = if level == 0 {
             384
+        } else if v4_leaf_hash {
+            V4_BRANCH_ENTRY_V2_BYTES
         } else if eff_v3 {
             24
         } else {
@@ -175,7 +181,7 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
 
     if level > 0 {
         let (v3_branches, v2_branches) = if eff_v3 {
-            let bents = decode_branch_entries(entries, n);
+            let (bents, _) = decode_branch_entries_stride(entries, n, v4_leaf_hash);
             host.note_v3_check_branch();
             check_v3_branch(&bents, is_root, nrecords as i32)
                 .map_err(|msg| SiftError::corrupt_index(format!("Block {blk}: {msg}")))?;

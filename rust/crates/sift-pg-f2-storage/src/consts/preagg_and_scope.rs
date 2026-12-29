@@ -1,3 +1,4 @@
+pub const SEC_SCOPE_L1_DAYINDEX: u16 = 0x0427;
 pub const SIFT_PAG_BUDGET_SLACK: u64 = 0x10000;
 pub const SIFT_PAG_COND_MAGIC: u32 = 0x53434150;
 pub const SIFT_PAG_ENUM_SLOTS: u32 = 4;

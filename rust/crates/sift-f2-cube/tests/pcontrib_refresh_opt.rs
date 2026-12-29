@@ -295,14 +295,45 @@ fn try_patch_enabled_with_entity_month() {
         "try_patch must be enabled when fresh_em_len > 0"
     );
 
-    // Must still decline when excl sections are present or off64 is active.
+    // Must still decline when excl sections are present.
     let mut with_excl = e;
     with_excl.old_excl_len = 64;
     assert!(!try_patch_eligible(with_excl));
 
+    // Must allow off64 (4-9 GB scopes) once off64 gate is removed.
     let mut with_off64 = e;
     with_off64.off64 = true;
-    assert!(!try_patch_eligible(with_off64));
+    assert!(
+        try_patch_eligible(with_off64),
+        "try_patch must be enabled for off64 scopes"
+    );
+}
+
+#[test]
+fn try_patch_enabled_with_off64_large_scope() {
+    let mut e = base_eligibility();
+    e.off64 = true;
+    e.old_nkeys = 100_000;
+    e.nplans = 1_000; // 1% dirty (< 6.25%)
+    e.old_part_cubes_len = 5_000_000_000; // ~5 GB scope
+    e.old_key_part_route_len = 64_000_000;
+    e.old_em_len = 128_000_000;
+    assert!(
+        try_patch_eligible(e),
+        "try_patch must be enabled for 4-9 GB off64 scopes"
+    );
+
+    let mut with_excl = e;
+    with_excl.fresh_excl_len = 64;
+    assert!(!try_patch_eligible(with_excl));
+
+    let mut with_ov = e;
+    with_ov.has_delta_overlay = true;
+    assert!(!try_patch_eligible(with_ov));
+
+    let mut with_retired = e;
+    with_retired.nretired_gens = 1;
+    assert!(!try_patch_eligible(with_retired));
 }
 
 #[test]

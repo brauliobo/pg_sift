@@ -165,7 +165,6 @@ pub const fn try_patch_eligible(e: TryPatchEligibility) -> bool {
         && e.nplans.saturating_mul(16) < e.old_nkeys
         && e.old_excl_len == 0
         && e.fresh_excl_len == 0
-        && !e.off64
 }
 
 /// Pure-Rust representation of a 24-byte `SiftScopePartContribEntryC` / `ScopeKeyPartEntryC`.

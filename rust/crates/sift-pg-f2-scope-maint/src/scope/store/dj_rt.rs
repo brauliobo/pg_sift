@@ -37,6 +37,8 @@ use core::ptr;
 use sift_abi::ffi::{CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_scope_store::delta_journal::{SIFT_SCOPE_DJ_INLINE_CAP, dj_effective_base_nbytes};
+use sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
@@ -141,7 +143,8 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
         m.delta_buf = raw.cast::<c_char>();
         m.delta_base_gen = hdr.base_part_gen;
         m.delta_base_blk = hdr.base_header_blk;
-        m.delta_base_nbytes = hdr.base_nbytes;
+        let eff_base = dj_effective_base_nbytes(hdr.base_nbytes, hdr.reserved[0], hdr.flags);
+        m.delta_base_nbytes = eff_base.min(u64::from(u32::MAX)) as u32;
         m.delta_journal_bytes =
             (size_of::<CScopeDeltaJournalHdr>() as u64) + u64::from(hdr.comp_len);
         m.hdr.nparts = dmr.hdr.nparts;
@@ -226,7 +229,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_base_info(
     old_ptr: *const SiftScopeMetaC,
     base_gen: &mut u64,
     base_blk: &mut u32,
-    base_nbytes: &mut u32,
+    base_nbytes64: &mut u64,
     ok_out: &mut bool,
 ) {
     unsafe {
@@ -237,21 +240,25 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_base_info(
             return;
         }
         let ocr = &*ocr_ptr;
+        let raw_b = if !ocr.cow.is_null() {
+            (*ocr.cow).len
+        } else if !ocr.sec.is_null() {
+            (*ocr.sec.cast::<CSiftSecDirEntry>()).len
+        } else {
+            ocr.hdr.raw_total_len
+        };
         if old.delta_base_gen != 0 {
             *base_gen = old.delta_base_gen;
             *base_blk = old.delta_base_blk;
-            *base_nbytes = old.delta_base_nbytes;
+            *base_nbytes64 = if raw_b > 0 {
+                raw_b
+            } else {
+                u64::from(old.delta_base_nbytes)
+            };
         } else {
             *base_gen = (*ocr.part.cast::<PartHdrPrefix>()).part_gen;
             *base_blk = sift_pg_part_header_blk(ocr.part);
-            let raw_b = if !ocr.cow.is_null() {
-                (*ocr.cow).len
-            } else if !ocr.sec.is_null() {
-                (*ocr.sec.cast::<CSiftSecDirEntry>()).len
-            } else {
-                ocr.hdr.raw_total_len
-            };
-            *base_nbytes = raw_b.min(u64::from(u32::MAX)) as u32;
+            *base_nbytes64 = raw_b;
         }
         *ok_out = true;
     }
@@ -270,7 +277,12 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
     sift_pg_base::guard::call_host(|err| unsafe {
         let storage = &*storage_ptr;
         let (rel, pub_cost) = (storage.summaries, storage.publication_cost);
-        let cost = sift_pg_part_write_cost(rel.cast(), 0, 1) + pub_cost;
+        let (pages, ninline) = if sec_len > SIFT_SCOPE_DJ_INLINE_CAP as u64 {
+            (sec_len.div_ceil(SIFT_PAGE_PAYLOAD as u64), 0u32)
+        } else {
+            (0u64, 1u32)
+        };
+        let cost = sift_pg_part_write_cost(rel.cast(), pages, ninline) + pub_cost;
         if !sift_pg_maint_can_write_since(cost, true, started) {
             ptr::write_bytes(ref_out, 0, 1);
             return SiftStatus::Ok;

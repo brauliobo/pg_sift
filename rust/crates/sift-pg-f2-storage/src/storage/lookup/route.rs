@@ -26,8 +26,10 @@ use sift_f2_derived::record::{
 };
 use sift_f2_part::lookup::compute_route_view_hash;
 use sift_f2_part::lookup::route_engine::{
-    RouteHdrIdentity, RouteLeafData, RouteViewEngine, build_route_leaf_section,
-    collect_unique_live_payloads, plan_route_finish,
+    RouteHdrIdentity, RouteLeafData, RouteViewEngine, SIFT_LOOKUP_ROUTE_V2_AUTO_THRESHOLD,
+    SIFT_LOOKUP_ROUTE_V2_DEFAULT_SHARDS, SIFT_LOOKUP_ROUTE_VERSION, SIFT_LOOKUP_ROUTE_VERSION_V2,
+    build_route_leaf_section_with_version, collect_unique_live_payloads, plan_route_finish,
+    validate_route_leaf_header,
 };
 /// C-ABI mirror of `SiftDerivedListBuildView` (`src/col/f2/journal.h`, 280 bytes).
 #[repr(C)]
@@ -140,7 +142,14 @@ unsafe fn open_route_sec(
         }
         let len = sift_part_section_length(index, part, sec);
         let data = sift_part_view_section(index, part, sec);
-        if !sift_lookup_route_validate_header(data, len).is_null() {
+        let bytes = opt_slice(data.cast::<u8>(), len as usize);
+        let is_v2 = bytes.len() >= 6
+            && u16::from_le_bytes([bytes[4], bytes[5]]) == SIFT_LOOKUP_ROUTE_VERSION_V2;
+        if is_v2 {
+            if validate_route_leaf_header(bytes).is_err() {
+                return None;
+            }
+        } else if !sift_lookup_route_validate_header(data, len).is_null() {
             return None;
         }
         Some((data.cast::<u8>(), len))
@@ -586,8 +595,25 @@ pub unsafe fn lookup_route_finish(
                         (f.ordinal, s)
                     })
                     .collect();
-                build_route_leaf_section(id, &plan, &prior_leaves, &fresh_rdeps, rdep_budget).map(
-                    |sec| {
+                let (ver, nshards) = if plan.new_leaf_gens.len() > SIFT_LOOKUP_ROUTE_V2_AUTO_THRESHOLD
+                {
+                    (
+                        SIFT_LOOKUP_ROUTE_VERSION_V2,
+                        SIFT_LOOKUP_ROUTE_V2_DEFAULT_SHARDS,
+                    )
+                } else {
+                    (SIFT_LOOKUP_ROUTE_VERSION, 1)
+                };
+                build_route_leaf_section_with_version(
+                    id,
+                    &plan,
+                    &prior_leaves,
+                    &fresh_rdeps,
+                    rdep_budget,
+                    ver,
+                    nshards,
+                )
+                .map(|sec| {
                         let len = sec.len() as u64;
                         let raw = crate::f2::storage::common::host_alloc_bytes(sec.len(), false);
                         if !raw.is_null() {

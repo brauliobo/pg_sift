@@ -6,7 +6,7 @@ use crate::caps::SiftDerivedLinkHeader;
 use crate::epoch_wire::{
     DERIVED_ROOT_V3_DIAG_VERSION, DERIVED_ROOT_V3_HAS_DIAG, DERIVED_ROOT_V3_KNOWN_FLAGS,
     LOOKUP_CERT_BYTES, SIFT_PART_DESC_WIRE_SIZE, SiftConnStamp, SiftDerivedResumeCursor,
-    SiftDerivedWatermark, V4_LEAF_FLAG_LZ4,
+    SiftDerivedWatermark, V4_FLAG_LEAF_HASH, V4_LEAF_FLAG_LZ4,
 };
 
 // ---------------------------------------------------------------------------
@@ -58,6 +58,107 @@ crate::impl_wire_codec!(
         subtree_records: u32 => 20,
     ]
 );
+
+/// 32-byte V4 branch separator entry with 64-bit leaf content hash (`V4_FLAG_LEAF_HASH`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct DerivedBranchEntryV2 {
+    pub max_src_gen: u64,
+    pub max_subkey: u64,
+    pub child_blk: u32,
+    pub subtree_records: u32,
+    pub content_hash: u64,
+}
+
+crate::impl_wire_codec!(
+    DerivedBranchEntryV2,
+    size = 32,
+    fields = [
+        max_src_gen: u64 => 0,
+        max_subkey: u64 => 8,
+        child_blk: u32 => 16,
+        subtree_records: u32 => 20,
+        content_hash: u64 => 24,
+    ]
+);
+
+impl DerivedBranchEntryV2 {
+    #[inline]
+    pub const fn from_base(base: DerivedBranchEntry, content_hash: u64) -> Self {
+        Self {
+            max_src_gen: base.max_src_gen,
+            max_subkey: base.max_subkey,
+            child_blk: base.child_blk,
+            subtree_records: base.subtree_records,
+            content_hash,
+        }
+    }
+
+    #[inline]
+    pub const fn to_base(self) -> DerivedBranchEntry {
+        DerivedBranchEntry {
+            max_src_gen: self.max_src_gen,
+            max_subkey: self.max_subkey,
+            child_blk: self.child_blk,
+            subtree_records: self.subtree_records,
+        }
+    }
+}
+
+/// Deterministic, platform-independent 64-bit content hasher over raw 384-byte records
+/// in a V4 directory leaf (`V4_FLAG_LEAF_HASH`).
+#[derive(Copy, Clone, Debug)]
+pub struct V4LeafContentHasher {
+    state: u64,
+    count: u64,
+}
+
+impl Default for V4LeafContentHasher {
+    #[inline]
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl V4LeafContentHasher {
+    const SEED: u64 = 0x5634_4C48_4153_4831;
+
+    #[inline]
+    pub const fn new() -> Self {
+        Self {
+            state: Self::SEED,
+            count: 0,
+        }
+    }
+
+    #[inline]
+    pub fn push_record(&mut self, raw: &[u8; 384]) {
+        let mut h = self.state;
+        for chunk in raw.chunks_exact(8) {
+            let w = u64::from_le_bytes([
+                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
+            ]);
+            h = sift_abi::hash::fold64(h, w);
+        }
+        self.state = h;
+        self.count += 1;
+    }
+
+    #[inline]
+    pub const fn finish(self) -> u64 {
+        sift_abi::hash::fmix64(sift_abi::hash::fold64(self.state, self.count))
+    }
+}
+
+/// Computes the deterministic 64-bit content hash over a slice of raw 384-byte records.
+#[inline]
+pub fn v4_leaf_content_hash(raws: &[[u8; 384]]) -> u64 {
+    let mut h = V4LeafContentHasher::new();
+    for r in raws {
+        h.push_record(r);
+    }
+    h.finish()
+}
 
 /// 96-byte Format 2.3/2.4 derived directory root extension (`DerivedRootV3`).
 #[repr(C)]
@@ -122,7 +223,7 @@ crate::impl_wire_codec!(
         epoch_pages: u32 => 108,
     ],
     validate = |v| {
-        if v.v4_flags != 0 {
+        if (v.v4_flags & !V4_FLAG_LEAF_HASH) != 0 {
             return Err(SiftError::corrupt_index("DerivedRootV4 has unknown v4_flags").with_detail(format!("v4_flags=0x{:x}", v.v4_flags)));
         }
     }

@@ -309,7 +309,9 @@ pub fn validate_v4_root(
     {
         return Err("Format 2.5 derived directory root");
     }
-    if (v3_flags & !DERIVED_ROOT_V3_KNOWN_FLAGS) != 0 || v4_flags != 0 {
+    if (v3_flags & !DERIVED_ROOT_V3_KNOWN_FLAGS) != 0
+        || (v4_flags & !sift_f2_wire::epoch_wire::V4_FLAG_LEAF_HASH) != 0
+    {
         return Err("Format 2.5 derived root extension");
     }
     if validated.count > 0 && validated.head != INVALID_BLOCK_NUMBER {
