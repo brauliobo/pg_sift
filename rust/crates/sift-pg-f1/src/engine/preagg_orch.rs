@@ -80,6 +80,7 @@ fn i128_from_words(w: [u64; 2]) -> i128 {
     ((w[1] as i128) << 64) | (w[0] as u128 as i128)
 }
 pub use crate::abi::ws::{SiftSrcHistC, SiftSrcRollupC};
+#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct PredHostCbs {
     pub cal_passes: unsafe fn(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> bool,

@@ -169,6 +169,7 @@ pub fn sift_rs_colb_open_forced() -> bool {
         false
     }
 }
+#[repr(C)]
 #[derive(Debug)]
 pub struct BuildWriterEnvC {
     pub index: *mut HostRel,

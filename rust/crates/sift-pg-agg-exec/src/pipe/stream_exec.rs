@@ -85,6 +85,7 @@ struct StreamRunRs {
     fd: *mut FeedRs,
     se: CSiftStreamExec,
 }
+#[repr(C)]
 struct StreamStateRs {
     node: *mut c_void,
     priv_list: *mut c_void,

@@ -6,6 +6,7 @@ use sift_f1_col::engine::preagg_eval::{
     leaf_pred_passes_int, leaf_pred_passes_str_eq, leaf_pred_verdict, rollup_collect_dims,
     rollup_map_dims,
 };
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCubeAggMetaC {
     pub kind: c_int,

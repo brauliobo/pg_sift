@@ -34,6 +34,7 @@ pub type SiftDictSkipFn = Option<
 >;
 pub type SiftDictSampleFn =
     Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u64, u64)>;
+#[repr(C)]
 #[derive(Debug)]
 pub struct CSiftDictWriter {
     pub sw: *mut sift_pg_base::abi::engine::CStreamWriter,
@@ -47,6 +48,7 @@ pub struct CSiftDictWriter {
     pub rs: *mut RsDictWriter,
     pub drop_handle: *mut c_void,
 }
+#[repr(C)]
 #[derive(Debug)]
 pub struct CSiftDict {
     pub sr: *mut CSiftStreamReader,
@@ -54,12 +56,14 @@ pub struct CSiftDict {
     pub fst: *mut SiftFst,
     pub rs: *mut RsDictReader,
 }
+#[repr(C)]
 #[derive(Debug)]
 pub struct CSiftDictIter {
     pub d: *mut CSiftDict,
     pub rs: *mut RsDictIter,
     pub drop_handle: *mut c_void,
 }
+#[repr(C)]
 #[derive(Debug)]
 pub struct CSiftTermMatcher {
     pub leaf: *const SiftQNode,

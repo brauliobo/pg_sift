@@ -21,14 +21,6 @@ use sift_pg_base::host_result;
 const FRAME_HDR_BYTES: u32 = 8;
 pub type CFramePutFn =
     unsafe fn(out: *mut CStringInfoData, start: c_int, cnt: c_int, arg: *mut c_void);
-pub type CFrameCcFn = unsafe fn(
-    cc: *mut c_void,
-    cnt: u32,
-    live: *const u64,
-    live_nn: u32,
-    dense: *mut u64,
-    arg: *mut c_void,
-) -> c_int;
 pub unsafe extern "C" fn sift_chunk_framed(c: *const CChunk) -> bool {
     if c.is_null() {
         return false;
@@ -529,8 +521,7 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
     c: *const CChunk,
     live: *const u64,
     dense: *mut u64,
-    fn_cb: CFrameCcFn,
-    arg: *mut c_void,
+    mut fn_cb: impl FnMut(*mut c_void, u32, *const u64, u32, *mut u64) -> c_int,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -570,7 +561,7 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
                 } else {
                     live.add(w0)
                 };
-                let fres = fn_cb(cc, cntu, live_ptr, flive_nn, fdense.as_mut_ptr(), arg);
+                let fres = fn_cb(cc, cntu, live_ptr, flive_nn, fdense.as_mut_ptr());
                 sift_cc_close(cc.cast());
                 if fres == SIFT_CFILT_UNSUPPORTED {
                     ok = false;

@@ -22,6 +22,7 @@ const SLAB_BLOOM_WORDS: usize = 8;
 const SLAB_BLOOM_PROBES: usize = 6;
 const SLAB_BLOOM_BLOCKS_MAX: u32 = 2048;
 const SLAB_BLOOM_BLOCKS_MIN: u32 = 256;
+#[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct SlabTail {
     blk: u32,

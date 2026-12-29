@@ -726,15 +726,3 @@ fn float_dense(
         Ok(dense_result_live(dense, live, nn, live_nn))
     }
 }
-unsafe fn framed_cc_cb(
-    cc: *mut c_void,
-    cnt: u32,
-    live: *const u64,
-    live_nn: u32,
-    fdense: *mut u64,
-    arg: *mut c_void,
-) -> c_int {
-    let rs = unsafe { sift_cc_rs_handle(cc) };
-    let t = unsafe { &*arg.cast::<CCTest>() };
-    cascade_test(rs, t, cnt, live, live_nn, fdense).unwrap_or(SIFT_CFILT_UNSUPPORTED)
-}

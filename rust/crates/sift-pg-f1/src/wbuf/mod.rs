@@ -249,6 +249,7 @@ pub struct SiftCWbufReaderC {
     pub evals: *mut SiftColValueC,
     pub evalcap: usize,
 }
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct RawRecC {
     pub tid: CItemPointerData,
@@ -257,6 +258,7 @@ pub struct RawRecC {
     pub payload: *const u8,
     pub len: usize,
 }
+#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct WbufLaneC {
     pub blk: u32,

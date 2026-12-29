@@ -40,6 +40,7 @@ pub struct SiftConnProbeScanC {
     pub idx: *mut HostRel,
     pub ix: [u64; 10],
 }
+#[repr(C)]
 pub(crate) struct FillConnC {
     pub(crate) found: c_int,
     pub(crate) fk_leaf: c_int,

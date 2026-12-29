@@ -26,6 +26,7 @@ use sift_maint::tomb::{
 };
 use sift_pg_base::host_result;
 const JPAGES_SLOTS: usize = 512;
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CJournalPageSlot {
     pub generation: u64,

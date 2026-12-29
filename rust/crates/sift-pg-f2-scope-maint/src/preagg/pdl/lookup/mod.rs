@@ -83,6 +83,7 @@ pub(super) struct EntityFullEntry {
     key: i64,
     attr: *const c_void,
 }
+#[repr(C)]
 pub(crate) struct OldLookupDeps {
     table: [u32; 2],
     fact: u32,

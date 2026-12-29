@@ -95,6 +95,7 @@ pub(crate) struct TransformPart {
     pub(crate) ngranules: u32,
     pub(crate) flags: u32,
 }
+#[repr(C)]
 pub(crate) struct TransformEventView {
     pub(crate) hdr: TransformEventHdr,
     pub(crate) srcs: *const TransformPart,

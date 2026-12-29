@@ -122,6 +122,7 @@ pub(crate) struct HotHead {
     pub(crate) relhash: u32,
     pub(crate) has_relhash: bool,
 }
+#[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct HotVis {
     pub(crate) settled: bool,

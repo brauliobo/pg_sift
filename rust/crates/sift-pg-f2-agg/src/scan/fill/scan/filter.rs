@@ -308,6 +308,7 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
         });
     }
 }
+#[repr(C)]
 struct LateRow {
     s: *mut CAggScan,
     views: *const CColView,
@@ -494,6 +495,7 @@ unsafe extern "C" fn raise_late_jexpr_cb(
         });
     }
 }
+#[repr(C)]
 struct ScanRaiseCtx {
     s: *const CAggScan,
     r: *const CAggRaises,

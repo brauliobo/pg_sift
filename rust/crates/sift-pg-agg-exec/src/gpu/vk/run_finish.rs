@@ -16,6 +16,7 @@ const J_TK_K: usize = 93;
 const J_TK_COVER: usize = 94;
 const TK_STATE_WORD: u64 = 8;
 const TK_BINS: u64 = 256;
+#[repr(C)]
 #[derive(Copy, Clone)]
 struct GpuCandidate {
     key: i64,

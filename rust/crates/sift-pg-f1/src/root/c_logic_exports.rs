@@ -265,6 +265,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_subtract(
         true
     }
 }
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct RollupDoneC {
     pub index: u32,

@@ -47,6 +47,7 @@ const POOL_MAX_BLOCKS: u32 = 60_000;
 #[cfg(feature = "host-pg")]
 const ALLOCSET_SMALL_MAXSIZE: usize = 8 * 1024;
 
+#[repr(C)]
 #[derive(Debug)]
 pub struct CSiftInvBuf {
     pub parent: *mut HostMemCtx,

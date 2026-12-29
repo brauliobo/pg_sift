@@ -25,6 +25,7 @@ pub use blocks::{
     sift_rs_f2a_scope_topk_open_blocks,
 };
 const TOPK_CACHE_SLOTS: usize = 8;
+#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct TopKCache {
     block: u32,

@@ -43,6 +43,7 @@ pub(super) const SIFT_BRIDGE_STRIPE_BUILDS: usize = 8;
 pub(super) const SIFT_BRIDGE_CONSUMER_SLOTS: usize = 16;
 pub(super) const SIFT_BRIDGE_WAIT_ITERS: i32 = 50;
 pub(super) const SIFT_BRIDGE_WAIT_MS: i32 = 10;
+#[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct BridgeBuild {
     in_use: bool,
@@ -61,6 +62,7 @@ pub(super) struct BridgeConsumer {
     index_oid: u32,
     snap_version: u64,
 }
+#[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct BridgeEntry {
     in_use: bool,
@@ -79,6 +81,7 @@ pub(super) struct BridgeEntry {
     new_gens: [u64; SIFT_BRIDGE_MAX_NEW],
     new_dv_sigs: [u64; SIFT_BRIDGE_MAX_NEW],
 }
+#[repr(C)]
 pub(super) struct BridgeStripeState {
     serial: u64,
     entries: [BridgeEntry; SIFT_BRIDGE_STRIPE_SLOTS],

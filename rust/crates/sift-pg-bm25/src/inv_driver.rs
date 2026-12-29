@@ -6,6 +6,7 @@ use sift_bm25::inv_buf::InvTermInput;
 use sift_bm25::inv_driver::{InvDriver, InvHost};
 use sift_host::SiftError;
 
+#[repr(C)]
 #[derive(Debug)]
 pub struct RsInvBuf(pub(crate) InvDriver);
 

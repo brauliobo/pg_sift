@@ -108,6 +108,7 @@ pub struct SiftCRollupC {
 }
 sift_pg_base::from_zeros!(SiftCRollupC);
 /// C-ABI mirror of `SiftCRollupNeed` measure slot.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCRollupNeedMeasC {
     pub leaf: i16,

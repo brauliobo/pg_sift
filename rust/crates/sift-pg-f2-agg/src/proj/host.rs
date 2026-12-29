@@ -1,4 +1,5 @@
 use sift_pg_f2_storage::manifest::core_ext_vis::CSiftVisF2Guard;
+#[repr(C)]
 struct ProjectionVisibility {
     dirty: sift_pg_f2_storage::storage::compact::vacuum_vm::CVmDirtySet,
     _state: [u64; 2],

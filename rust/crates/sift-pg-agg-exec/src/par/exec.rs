@@ -425,6 +425,7 @@ pub unsafe extern "C" fn put_slot_cb(arg: *mut c_void, rec: *const u8, len: u32)
         });
     }
 }
+#[repr(C)]
 struct MergeArg {
     eng: *const CSiftAggParEngine,
     into: *mut c_void,

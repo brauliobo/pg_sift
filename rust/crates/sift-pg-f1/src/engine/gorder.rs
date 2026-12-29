@@ -22,6 +22,7 @@ use sift_pg_base::host_result;
 const GORD_SKIP_MIN: u64 = 2048;
 const GORD_VALUES_MIN: usize = 64;
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_KEYS;
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct GWalkRunSpec {
     pub cx: *mut HostMemCtx,
@@ -47,6 +48,7 @@ pub struct GWalkRunSpec {
     pub vis: f64,
     pub corr: f64,
 }
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct GWalkWinnersOut {
     pub n: u32,
@@ -58,6 +60,7 @@ pub struct GWalkWinnersOut {
     pub examined: u64,
     pub fetched: u64,
 }
+#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct GWalkHostCbs {
     pub prepare_quals: unsafe fn(

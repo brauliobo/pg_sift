@@ -53,6 +53,7 @@ struct UnitsHdr {
     zone_ordered: bool,
     _pad1: [u8; 7],
 }
+#[repr(C)]
 struct UWriter {
     units: *mut UnitsHdr,
     refs: *mut c_void,

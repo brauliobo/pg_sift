@@ -35,6 +35,7 @@ use crate::consts::ROLL_PIECES;
 use crate::dml::scan::reader::SIFT_COL_UNIT_MAX_ROWS;
 static PASS_ALL: AtomicBool = AtomicBool::new(false);
 /// C-ABI mirror of `OverlayEv` (`src/col/f1/maint/int.h`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct OverlayEvC {
     pub n: c_int,
@@ -69,6 +70,7 @@ pub struct RewriteViewC {
     pub lo: *mut SiftBound,
 }
 /// C-ABI mirror of `SiftColWindow` (`src/col/f1/ffi.h`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColWindowFullC {
     pub has_lo: bool,

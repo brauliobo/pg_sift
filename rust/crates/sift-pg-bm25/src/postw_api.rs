@@ -31,6 +31,7 @@ use sift_pg_base::abi::engine::CStreamWriter;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 
+#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPostingWriter {
     pub sw: *mut CStreamWriter,
@@ -50,6 +51,7 @@ unsafe extern "C" {
 
 const POSTW_NSLOTS: usize = 15;
 
+#[repr(C)]
 #[derive(Debug)]
 pub struct TermSpoolHost {
     pool: CSiftSpoolPool,

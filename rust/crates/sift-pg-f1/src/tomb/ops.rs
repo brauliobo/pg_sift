@@ -125,6 +125,7 @@ pub(crate) struct CSiftPairJrnlDirPage {
     pub(crate) version: u16,
     pub(crate) reserved: u16,
 }
+#[repr(C)]
 pub(crate) struct JournalPageSlot {
     pub(crate) generation: u64,
     pub(crate) sum: CPairJournalPageSummaryV1,

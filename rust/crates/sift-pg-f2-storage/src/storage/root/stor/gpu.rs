@@ -68,6 +68,7 @@ struct KeyPrune {
     ks: CF2KeySet,
     plan: [u8; 1368],
 }
+#[repr(C)]
 struct HeapVm {
     heap: *mut HostRel,
     vmbuf: c_int,

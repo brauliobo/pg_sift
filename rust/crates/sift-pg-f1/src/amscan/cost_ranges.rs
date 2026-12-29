@@ -47,6 +47,7 @@ pub struct CostQualC {
     pub arr_len: f64,
     pub ri_ptr: *mut c_void,
 }
+#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CostPlanInC {
     pub skip_stale: bool,

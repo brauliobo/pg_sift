@@ -55,6 +55,7 @@ sift_pg_base::from_zeros!(SiftColStatsC);
 pub struct SiftNdvSketch {
     pub reg: [u8; SIFT_NDV_REGISTERS],
 }
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct EncBytes {
     enc: u16,

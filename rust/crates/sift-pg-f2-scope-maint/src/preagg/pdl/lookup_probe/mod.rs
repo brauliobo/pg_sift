@@ -34,6 +34,7 @@ pub(crate) struct LookupProbeHdr {
     keys: [LookupProbeKey; DERIVED_LOOKUP_MAX_KEYS],
 }
 const _: () = assert!(size_of::<LookupProbeHdr>() == 140);
+#[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct BtreeCand {
     idx: *mut sift_abi::HostRel,

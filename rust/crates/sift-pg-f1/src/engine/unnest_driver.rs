@@ -42,6 +42,7 @@ pub struct UnCubeBindInC {
     pub offer_tramp:
         unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void, *const SiftSrcUnitC) -> bool,
 }
+#[repr(C)]
 #[derive(Debug)]
 pub struct UnCountBindInC {
     pub pipe: *const CSiftAggPipe,

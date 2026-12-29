@@ -368,41 +368,6 @@ pub(super) fn push_fused_cfilt(out: &mut Vec<CCfiltPred>, cp: CCfiltPred) -> boo
     true
 }
 
-#[repr(C)]
-struct TwoRangeBounds {
-    lo1: i64,
-    hi1: i64,
-    lo2: i64,
-    hi2: i64,
-}
-
-unsafe fn framed_two_range_cb(
-    cc: *mut c_void,
-    cnt: u32,
-    live: *const u64,
-    _live_nn: u32,
-    fdense: *mut u64,
-    arg: *mut c_void,
-) -> c_int {
-    let rs = unsafe { sift_cc_rs_handle(cc) };
-    if rs.is_null() {
-        return SIFT_CFILT_UNSUPPORTED;
-    }
-    let handle = unsafe { &*rs.cast::<RsCcHandle>() };
-    let b = unsafe { &*arg.cast::<TwoRangeBounds>() };
-    let nw = (cnt as usize).div_ceil(64);
-    let out = unsafe { sift_pg_base::guard::opt_slice_mut(fdense, nw) };
-    let live_s = (!live.is_null()).then(|| unsafe { sift_pg_base::guard::opt_slice(live, nw) });
-    if handle
-        .chunk
-        .filter_live_two(b.lo1, b.hi1, b.lo2, b.hi2, live_s, out)
-        .is_err()
-    {
-        return SIFT_CFILT_UNSUPPORTED;
-    }
-    SIFT_CFILT_BITS
-}
-
 /// Evaluates `(col in [lo1, hi1]) OR (col in [lo2, hi2])` in a single pass over
 /// a non-null integer chunk via `CcChunk::filter_live_two`.
 /// Returns `Ok(None)` when the chunk cannot use the fast path (caller falls back).
@@ -459,15 +424,31 @@ pub(super) unsafe fn eval_two_range_cfilt(
             }
             SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE => {
                 if chunk_framed(&c) {
-                    let mut bounds = TwoRangeBounds { lo1, hi1, lo2, hi2 };
                     let mut ok = false;
                     unsafe {
                         sift_rs_frames_int_filter(
                             &c,
                             rows,
                             zmask,
-                            framed_two_range_cb,
-                            ptr::from_mut(&mut bounds).cast(),
+                            |cc, cnt, flive, _flive_nn, fdense| {
+                                let rs = sift_cc_rs_handle(cc);
+                                if rs.is_null() {
+                                    return SIFT_CFILT_UNSUPPORTED;
+                                }
+                                let handle = &*rs.cast::<RsCcHandle>();
+                                let nw = (cnt as usize).div_ceil(64);
+                                let out = sift_pg_base::guard::opt_slice_mut(fdense, nw);
+                                let live_s = (!flive.is_null())
+                                    .then(|| sift_pg_base::guard::opt_slice(flive, nw));
+                                if handle
+                                    .chunk
+                                    .filter_live_two(lo1, hi1, lo2, hi2, live_s, out)
+                                    .is_err()
+                                {
+                                    return SIFT_CFILT_UNSUPPORTED;
+                                }
+                                SIFT_CFILT_BITS
+                            },
                             &mut ok,
                         )?;
                     }

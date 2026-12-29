@@ -1,4 +1,5 @@
 use sift_pg_base::pg::frame::global as pg_global;
+#[repr(C)]
 struct UnionRanges {
     n: i32,
     bounds: [[i64; 2]; 0],

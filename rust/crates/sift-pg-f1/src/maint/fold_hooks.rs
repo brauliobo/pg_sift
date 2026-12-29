@@ -37,6 +37,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::frame::{pg_result, pg_rs_call_out};
 const SIFT_TOMB_DVEC: u16 = 6;
 const B2_SEG_TOMB: u8 = 4;
+#[repr(C)]
 struct FoldMarks {
     ordered: bool,
     walk: [u64; 32],

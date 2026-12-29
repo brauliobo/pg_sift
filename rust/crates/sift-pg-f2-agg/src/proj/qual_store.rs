@@ -1,3 +1,4 @@
+#[repr(C)]
 struct ScopeSpecs {
     n: i32,
     items: [*const ScopeHead; 0],

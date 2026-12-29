@@ -27,6 +27,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::engine::CStreamWriter;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
+#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftKeySpool {
     pub sp: *mut c_void,
@@ -35,6 +36,7 @@ pub struct CSiftKeySpool {
     pub n: u32,
 }
 
+#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftKeyRead {
     pub sp: *mut c_void,
@@ -50,6 +52,7 @@ pub struct CSiftPosReader {
     pub rs: *mut RsPosReader,
 }
 
+#[repr(C)]
 struct KsCtx {
     sp: *mut c_void,
     sw: *mut CStreamWriter,

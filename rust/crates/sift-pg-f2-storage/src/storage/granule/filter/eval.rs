@@ -164,8 +164,11 @@ pub(super) fn numeric_dense(
                         c,
                         live,
                         dense,
-                        framed_cc_cb,
-                        (&raw const cp.ct).cast_mut().cast(),
+                        |cc, cnt, flive, flive_nn, fdense| {
+                            let rs = sift_cc_rs_handle(cc);
+                            cascade_test(rs, &cp.ct, cnt, flive, flive_nn, fdense)
+                                .unwrap_or(SIFT_CFILT_UNSUPPORTED)
+                        },
                         &mut ok,
                     )?;
                     return Ok(if ok {

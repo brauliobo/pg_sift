@@ -34,6 +34,7 @@ pub(super) unsafe fn du_drop_fetch_slot(fetch: *mut c_void, slot: *mut sift_abi:
     let mut er = sift_pg_base::req!(UniqueIndex; kind: 2, index: fetch.cast(), heap: slot.cast());
     let _ = unsafe { er.publish_result() };
 }
+#[repr(C)]
 pub(super) struct UniqueKey {
     pub(super) n: c_int,
     pub(super) nulls_not_distinct: bool,

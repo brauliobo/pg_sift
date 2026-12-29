@@ -80,6 +80,7 @@ pub struct CMergeGranRun {
     pub dirty: bool,
     pub _pad0: [u8; 2],
 }
+#[repr(C)]
 pub(super) struct RunBuildCbCtx {
     pub index: *mut sift_abi::HostRel,
     pub spec: *const c_void,

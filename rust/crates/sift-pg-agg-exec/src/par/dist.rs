@@ -155,6 +155,7 @@ unsafe extern "C" fn row_sink(
         });
     }
 }
+#[repr(C)]
 struct PlainSink {
     put: SiftAggRecPutFn,
     arg: *mut c_void,
@@ -358,6 +359,7 @@ unsafe fn add_gen(
         group_dist_add_dkey(g, set, sl, &raw const (*d).key)
     }
 }
+#[repr(C)]
 struct MvCtx {
     d: *mut CSiftAggParDist,
     sl: u32,

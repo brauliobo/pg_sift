@@ -406,6 +406,7 @@ pub unsafe extern "C" fn exec_agg_explain(
     });
 }
 const OPEN_SCAN_MAX_COLS: usize = 256;
+#[repr(C)]
 struct OpenScanRunCtx {
     ncols: c_int,
     indexoid: u32,

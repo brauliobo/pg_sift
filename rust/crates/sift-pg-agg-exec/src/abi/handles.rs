@@ -334,6 +334,7 @@ pub unsafe fn sift_agg_gsink_records(k: *const CSiftAggGSink) -> u64 {
     }
 }
 type GSinkFoldFn = unsafe extern "C" fn(*mut c_void, *const CSiftParGroupRow);
+#[repr(C)]
 struct GSinkDrain {
     gs: *const CSiftParGroupSpec,
     fold: Option<GSinkFoldFn>,

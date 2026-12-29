@@ -60,6 +60,7 @@ pub(super) struct PreaggMergeInput {
     pub codes: *mut *const u32,
     pub derived_codes: [*const u32; 2],
 }
+#[repr(C)]
 struct CorrDictExtendCtx {
     spec: *const CPreaggIndexSpec,
     dicts: *mut *mut SiftDictEnc,
