@@ -111,9 +111,8 @@ pub unsafe fn sift_rs_f2_prune_new(
     }
 }
 #[inline]
-fn pr_kp(p: &PruneStateRs, hc: bool, d: &CSiftPartDesc) -> bool {
+fn pr_kp(p: &PruneStateRs, d: &CSiftPartDesc) -> bool {
     (p.plan.state == SIFT_KEY_PLAN_RANGES || p.keys.n_in_vals > 0)
-        && !hc
         && (d.ext_flags & SIFT_PART_EXT_SLAB) == 0
 }
 #[inline]
@@ -132,7 +131,7 @@ fn cmap_direct(map: *const CSiftF2ColMapPrefix, lf: usize) -> c_int {
 }
 pub(crate) unsafe fn pr_part(
     p_raw: *const PruneStateRs,
-    hc: bool,
+    _hc: bool,
     d_raw: *const CSiftPartDesc,
 ) -> bool {
     if p_raw.is_null() {
@@ -140,7 +139,7 @@ pub(crate) unsafe fn pr_part(
     }
     let p = unsafe { &*p_raw };
     let d = unsafe { &*d_raw };
-    pr_kp(p, hc, d) && !unsafe { sift_f2_part_overlaps(d_raw.cast(), ptr::from_ref(&p.keys)) }
+    pr_kp(p, d) && !unsafe { sift_f2_part_overlaps(d_raw.cast(), ptr::from_ref(&p.keys)) }
 }
 pub(crate) unsafe fn pr_slab(p_raw: *const PruneStateRs, tv: *const c_void) -> bool {
     let p = unsafe { &*p_raw };
@@ -157,13 +156,13 @@ pub(crate) unsafe fn pr_spans_try(
     rel: *mut HostRel,
     st: *mut crate::types::CSiftF2Store,
     e_raw: *const CSiftPartitionEntry,
-    hc: bool,
+    _hc: bool,
     d_raw: *const CSiftPartDesc,
     sp_raw: *mut CSiftF2Spans,
 ) -> Result<c_int, sift_host::SiftError> {
     let d = unsafe { &*d_raw };
     let e = unsafe { &*e_raw };
-    let pr = !p_raw.is_null() && pr_kp(unsafe { &*p_raw }, hc, d);
+    let pr = !p_raw.is_null() && pr_kp(unsafe { &*p_raw }, d);
     let mut ng = d.ngranules;
     let mut ns = -1i32;
     if pr || ng == 0 {

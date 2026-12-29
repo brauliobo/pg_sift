@@ -180,23 +180,6 @@ fn lead_bound(s: &TopSrc, key: usize, lo: &[u8; 40], hi: &[u8; 40]) -> CSiftTour
         UNKNOWN_BOUND
     }
 }
-unsafe fn patched(s: &TopSrc, pi: usize, err: *mut SiftErrBuf) -> bool {
-    unsafe {
-        let plan = &*(*s.c).plan;
-        if !plan.tails.is_null() {
-            (*plan.tails.add(pi)).has_col_delta
-        } else {
-            sift_pg_topn_op(
-                1,
-                (*s.c).index.cast(),
-                plan.partitions.add(pi).cast(),
-                ptr::null_mut(),
-                0,
-                &mut *err,
-            )
-        }
-    }
-}
 pub(super) unsafe fn pending(
     s: &TopSrc,
     pi: usize,
@@ -542,14 +525,8 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                         flags &= u32::from((*list.parts.add(j)).flags);
                     }
                 }
-                let is_p = patched(&*s, i, eb);
-                sift_pg_base::try_status!(err_status(eb));
                 let er = &*e;
-                let mut k0 = if is_p {
-                    UNKNOWN_BOUND
-                } else {
-                    lead_bound(&*s, 0, &er.key_lo, &er.key_hi)
-                };
+                let mut k0 = lead_bound(&*s, 0, &er.key_lo, &er.key_hi);
                 if !k0.known {
                     k0 = time_bound(&*s, 0, flags, &er.time_min, &er.time_max);
                 }
@@ -579,12 +556,8 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
     }
 }
 #[inline]
-fn part_k0(s: &TopSrc, d: &CSiftPartDesc, clean: u32, has_patches: bool) -> CSiftTournBound {
-    let mut k0 = if has_patches {
-        UNKNOWN_BOUND
-    } else {
-        lead_bound(s, 0, &d.key_lo, &d.key_hi)
-    };
+fn part_k0(s: &TopSrc, d: &CSiftPartDesc, clean: u32) -> CSiftTournBound {
+    let mut k0 = lead_bound(s, 0, &d.key_lo, &d.key_hi);
     if !k0.known {
         k0 = time_bound(s, 0, clean & u32::from(d.flags), &d.time_min, &d.time_max);
     }
@@ -602,11 +575,9 @@ pub(super) unsafe fn expand_partition(
         let list = &*plan.partlists.add(pi as usize);
         let e = plan.partitions.add(pi as usize);
         let clean = time_flags(&*s, e, &mut *err);
-        let has_patches = patched(&*s, pi as usize, err);
         return_on_error!(err);
         let nparts = list.nparts.max(0) as u32;
-        let order_parts =
-            nparts > (*s).part_page && ((!has_patches && (*s).lead_key) || (*s).time_slot[0] >= 0);
+        let order_parts = nparts > (*s).part_page && ((*s).lead_key || (*s).time_slot[0] >= 0);
         let mut ord = Vec::with_capacity(nparts as usize);
         let o0 = (*s).spec.order[0];
         let old = mcxt_switch((*s).pcx);
@@ -632,7 +603,7 @@ pub(super) unsafe fn expand_partition(
                 continue;
             }
             let (best_val, null_prio) = if order_parts {
-                let k0 = part_k0(&*s, &*d, clean, has_patches);
+                let k0 = part_k0(&*s, &*d, clean);
                 part_ord_key(
                     k0.known,
                     k0.all_null,
@@ -661,7 +632,7 @@ pub(super) unsafe fn expand_partition(
             while p < end {
                 let j = ord[p].idx;
                 let d = &*list.parts.add(j as usize);
-                let k0 = part_k0(&*s, d, clean, has_patches);
+                let k0 = part_k0(&*s, d, clean);
                 let k1 = if (*s).spec.nkeys > 1 {
                     time_bound(&*s, 1, clean & u32::from(d.flags), &d.time_min, &d.time_max)
                 } else {

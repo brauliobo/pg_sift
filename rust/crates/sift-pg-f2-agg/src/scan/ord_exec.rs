@@ -421,7 +421,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
             return;
         }
         let cd_flags = if (*tv).has_col_delta {
-            (*tv).col_delta.magic as u16
+            (*tv).col_delta.flags
         } else {
             0
         };
@@ -503,7 +503,17 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 let cached = nspans > 0
                     && win_rows >= u64::from((*d).nrows)
                     && !rc.is_null()
-                    && rescan_part_ok_impl(rel.cast(), e.cast(), tv.cast(), mver, pin.cast(), err);
+                    && rescan_part_ok_impl(
+                        rel.cast(),
+                        e.cast(),
+                        tv.cast(),
+                        mver,
+                        pin.cast(),
+                        rc,
+                        (*ordered).schema.cast(),
+                        snap,
+                        err,
+                    );
                 if err_failed(err) {
                     break;
                 }

@@ -291,6 +291,7 @@ pub(crate) fn store_filter_compile(s: *mut CSiftStoreScan) -> Result<(), SiftErr
 }
 struct StorePartHost {
     p: *mut CSiftStorePart,
+    part_att_bloom: u64,
 }
 impl StorePartHost {
     fn load_pred_dict(
@@ -451,6 +452,17 @@ impl PartFilter for StorePartHost {
             )
         }
     }
+    fn pred_patched(&self, pred: usize) -> bool {
+        if self.part_att_bloom == 0 {
+            return false;
+        }
+        unsafe {
+            let s = &*(*self.p).s;
+            let col = (*(*s.o).preds.add(pred)).col as usize;
+            let attno = *(*s.store).leaf_attno.add(col);
+            attno <= 0 || (self.part_att_bloom & cd_att_bit(attno)) != 0
+        }
+    }
 }
 pub(crate) fn store_filter_part_init(p: *mut CSiftStorePart) -> Result<bool, SiftError> {
     unsafe {
@@ -470,7 +482,27 @@ pub(crate) fn store_filter_part_init(p: *mut CSiftStorePart) -> Result<bool, Sif
             r.leaves = pg_alloc(pcx, np * size_of::<SiftPruneLeaf>())?.cast();
             let (exc_p, nexc_v) = pg_pin_exc(o.rel, (*p).pin)?;
             let exc = crate::guard::opt_slice(exc_p, nexc_v.max(0) as usize);
-            let mut host = StorePartHost { p };
+            let part_att_bloom = if (*p).has_col_delta {
+                let mut pred_bloom = 0u64;
+                let mut all_mapped = true;
+                for k in 0..np {
+                    let col = (*o.preds.add(k)).col as usize;
+                    let attno = *(*s.store).leaf_attno.add(col);
+                    if attno > 0 {
+                        pred_bloom |= cd_att_bit(attno);
+                    } else {
+                        all_mapped = false;
+                    }
+                }
+                if all_mapped {
+                    super::scan_part::store_part_att_bloom(p, pred_bloom)?
+                } else {
+                    u64::MAX
+                }
+            } else {
+                0
+            };
+            let mut host = StorePartHost { p, part_att_bloom };
             let shape = PartShape {
                 npreds: np,
                 exceptions: exc,

@@ -178,9 +178,9 @@ pub(crate) unsafe fn scan_run_granule_impl(
             };
             pg_op(44, &mut sop)?;
         }
-        let need_tids = !(info.flag(FLG_TIDS_UNNEEDED) && !pend_hit);
         let gm = sift_cdi_map_granule(ppr.cd_map.cast(), g);
         let has_cdi = !gm.is_null();
+        let need_tids = !(info.flag(FLG_TIDS_UNNEEDED) && !pend_hit && !has_cdi);
         let mut bp = CScanOp {
             rel,
             s,

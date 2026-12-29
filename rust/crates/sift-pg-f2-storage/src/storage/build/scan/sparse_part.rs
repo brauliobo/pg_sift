@@ -593,7 +593,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
             pg_op(22, &mut psop)?;
         }
         let info2 = CScanPgInfo::load(s);
-        sift_scan_pg_set(s, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED) && !patched));
+        sift_scan_pg_set(s, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED)));
         let mut stride_pred: c_int = -1;
         if info.npreds > 0 && !sift_part_section(part, SEC_GRANULE_TSTRIDE).is_null() {
             let stride_leaf = (*f).spec.time_cols[0] - 1;

@@ -757,7 +757,7 @@ pub(crate) unsafe fn part_open_slot_impl(
             pg_op(22, &mut psop)?;
         }
         let info2 = CScanPgInfo::load(s);
-        sift_scan_pg_set(s, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED) && !patched));
+        sift_scan_pg_set(s, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED)));
         let mut ptop = CScanOp {
             rel,
             s,

@@ -245,7 +245,7 @@ unsafe fn time_window_impl(
             });
         } else {
             let flags = if (*tv).has_col_delta {
-                (*tv).col_delta.magic as u16
+                (*tv).col_delta.flags
             } else {
                 0
             };

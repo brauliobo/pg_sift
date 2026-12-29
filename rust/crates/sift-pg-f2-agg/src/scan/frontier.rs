@@ -460,7 +460,7 @@ fn part_desc_bound(
     b: FrontierBound,
 ) -> Option<i64> {
     let d = unsafe { &*info.desc };
-    if lead_key && !info.has_col_delta {
+    if lead_key {
         if let (Some(lo), Some(hi)) = (
             bound_lead_int(d.key_lo.as_ptr(), sort_flag0),
             bound_lead_int(d.key_hi.as_ptr(), sort_flag0),
@@ -604,13 +604,45 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                             .plan_hydrated
                             .cast::<sift_pg_table::types::CPlanSnapshot>();
                         let tv_arr = (*pl).tails;
-                        if (*tv_arr.add(cand.pi as usize)).has_col_delta {
-                            return false;
-                        }
                         let e_arr = (*pl).partitions;
                         let l_arr = (*pl).partlists.cast::<CSiftPlanPartList>();
                         let e = e_arr.add(cand.pi as usize);
+                        let tv = tv_arr.add(cand.pi as usize);
                         let d = (*l_arr.add(cand.pi as usize)).parts.add(cand.pj as usize);
+                        if (*tv).has_col_delta {
+                            if wv.bleaf < 0 || snap.is_null() {
+                                return false;
+                            }
+                            let att_bit = 1u64 << (((wv.bleaf + 1) as u32) & 63);
+                            let mut vis: sift_pg_table::types::CSiftTblVis = core::mem::zeroed();
+                            if crate::leaf::pg_req::scan::sift_pg_f2scan_tbl_f2_vis_begin(
+                                (&raw mut vis).cast(),
+                                rel,
+                                snap.cast(),
+                                err,
+                            ) != SiftStatus::Ok
+                            {
+                                return false;
+                            }
+                            let mut bloom = att_bit;
+                            if crate::leaf::pg_req::scan::sift_pg_f2scan_col_delta_part_att_bloom(
+                                rel,
+                                e.cast_mut().cast(),
+                                tv.cast_mut().cast(),
+                                d.cast(),
+                                (&raw mut vis).cast(),
+                                false,
+                                wv.manifest_ver,
+                                &raw mut bloom,
+                                err,
+                            ) != SiftStatus::Ok
+                            {
+                                return false;
+                            }
+                            if (bloom & att_bit) != 0 {
+                                return false;
+                            }
+                        }
                         let pin =
                             sift_f2as_pg_pin_open(rel, d, (*e).part_id as u32, true, true, err);
                         if err_failed(err) || pin.is_null() {

@@ -12,6 +12,7 @@ use super::types::{
     StoreMcxtGuard, cd_att_bit, pg_alloc, pg_alloc0, pg_check_interrupts, pg_free, pin_gdir,
     run_store, scan_mask_empty,
 };
+use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
 use crate::f2::storage::abi::structs::{
     CColView, CSiftF2PartPin, CSiftF2Store, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
@@ -50,6 +51,48 @@ unsafe extern "C" fn table_row_vis(p: *mut CSiftStorePart, r: u16) -> bool {
         !sift_pdel_idx_has(s.staged_px, *pr.tids.add(usize::from(r)))
     }
 }
+#[inline]
+unsafe fn gran_remaps_tids(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
+    if !p.has_col_delta {
+        return Ok(false);
+    }
+    let s = unsafe { &*p.s };
+    if s.delta.is_null() {
+        return Ok(true);
+    }
+    let gm = pg_col_delta_granule(s.delta, p.e, p.pin, g)?;
+    Ok(!gm.is_null() && (unsafe { (*gm).attnum_bloom } & cd_att_bit(SIFT_CD_ATT_TID_REMAP)) != 0)
+}
+pub(crate) fn store_part_att_bloom(
+    p: *mut CSiftStorePart,
+    want_bloom: u64,
+) -> Result<u64, SiftError> {
+    unsafe {
+        if !(*p).has_col_delta || want_bloom == 0 {
+            return Ok(0);
+        }
+        let s = &*(*p).s;
+        let o = &*s.o;
+        let (tv, ver) = if !s.view.is_null() {
+            (
+                crate::host::sift_col_delta_view_tail(s.view.cast(), (*p).e.cast()).cast(),
+                (*s.view).manifest_version,
+            )
+        } else {
+            (ptr::null(), 0)
+        };
+        let mut tvis = s.tvis;
+        sift_pg_table::cd::io::sift_rs_col_delta_part_att_bloom(
+            o.rel,
+            (*p).e.cast(),
+            tv,
+            (*p).d.cast(),
+            (&raw mut tvis).cast(),
+            ver,
+            want_bloom,
+        )
+    }
+}
 unsafe extern "C" fn index_granule_vis(p: *mut CSiftStorePart) {
     unsafe {
         let s = &*(*p).s;
@@ -62,6 +105,8 @@ unsafe extern "C" fn index_granule_vis(p: *mut CSiftStorePart) {
                 !dead.is_null() && sift_dv_mask64(dead.cast(), o.snap, pr.dead.as_mut_ptr()) > 0;
             pr.pend_hit = if (*p).px.is_null() {
                 false
+            } else if gran_remaps_tids(&*p, gb.granule_id)? {
+                true
             } else {
                 let tids = pg_pin_tidx(o.rel, gb.pin)?;
                 let entry = tids.add(gb.granule_id as usize * SIFT_TID_INDEX_ENTRY_BYTES);
@@ -246,7 +291,15 @@ pub(crate) fn store_granule_answered_impl(
         if o.gran_sink.is_null() || !is_table_scan(s) || !o.bridge.is_null() {
             return Ok(false);
         }
+        let patch_p = pg_col_delta_granule(s.delta, (*p).e, pin, g)?;
+        let remapped = (*p).has_col_delta
+            && (s.delta.is_null()
+                || (!patch_p.is_null()
+                    && ((*patch_p).attnum_bloom & cd_att_bit(SIFT_CD_ATT_TID_REMAP)) != 0));
         if !s.staged_px.is_null() {
+            if remapped {
+                return Ok(false);
+            }
             let tidx_p = pg_pin_tidx(rel, pin)?;
             let te = tidx_p.add(g as usize * SIFT_TID_INDEX_ENTRY_BYTES);
             if sift_pdel_idx_may_hit_granule(s.staged_px, te) {
@@ -285,13 +338,16 @@ pub(crate) fn store_granule_answered_impl(
         }
         let dv_p = pg_pin_dv_granule(rel, pin, g)?;
         let pend_hit = if !(*(&*p)).px.is_null() {
-            let tidx_p = pg_pin_tidx(rel, pin)?;
-            let te = tidx_p.add(g as usize * SIFT_TID_INDEX_ENTRY_BYTES);
-            sift_pdel_idx_may_hit_granule((*p).px, te)
+            if remapped {
+                true
+            } else {
+                let tidx_p = pg_pin_tidx(rel, pin)?;
+                let te = tidx_p.add(g as usize * SIFT_TID_INDEX_ENTRY_BYTES);
+                sift_pdel_idx_may_hit_granule((*p).px, te)
+            }
         } else {
             false
         };
-        let patch_p = pg_col_delta_granule(s.delta, (*p).e, pin, g)?;
         let settled = !s.tvis.serializable
             && pg_snap_is_mvcc(o.snap)
             && sift_vis_granule_inserts_settled(
@@ -414,12 +470,13 @@ fn part_next_granule_id(p: &mut CSiftStorePart) -> Result<Option<u32>, SiftError
 }
 fn granule_wanted(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
     unsafe {
-        let (s, o, pin, has_cd) = {
+        let (s, o, pin) = {
             let s = &*p.s;
-            (s, &*s.o, p.pin, p.has_col_delta)
+            (s, &*s.o, p.pin)
         };
         let gd = &*pin_gdir(pin, g);
-        let wanted = if o.bridge.is_null() {
+        let remapped = gran_remaps_tids(p, g)?;
+        let wanted = if o.bridge.is_null() || remapped {
             true
         } else {
             let tidx_p = pg_pin_tidx(o.rel, pin)?;
@@ -451,7 +508,7 @@ fn granule_wanted(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
                 return Ok(false);
             }
         }
-        Ok(wanted && !tid_excludes(s, has_cd, gd.tid_min, gd.tid_max))
+        Ok(wanted && !tid_excludes(s, remapped, gd.tid_min, gd.tid_max))
     }
 }
 unsafe extern "C" fn part_replay_cb(
@@ -500,7 +557,10 @@ fn part_handed_over(p: &mut CSiftStorePart, g: u32) -> Result<bool, SiftError> {
             return Ok(false);
         }
         let mut eligible =
-            o.bridge.is_null() && !s.tvis.serializable && !has_cd && pg_snap_is_mvcc(s.tvis.snap);
+            o.bridge.is_null() && !s.tvis.serializable && pg_snap_is_mvcc(s.tvis.snap);
+        if eligible && has_cd {
+            eligible = !s.delta.is_null() && pg_col_delta_granule(s.delta, p.e, pin, g)?.is_null();
+        }
         if eligible && (!px.is_null() || !s.staged_px.is_null()) {
             let tidx_p = pg_pin_tidx(rel, pin)?;
             let te = tidx_p.add(g as usize * SIFT_TID_INDEX_ENTRY_BYTES);

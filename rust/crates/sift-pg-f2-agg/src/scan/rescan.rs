@@ -423,6 +423,9 @@ pub(crate) unsafe fn rescan_part_ok_impl(
     tv: *const c_void,
     snap_manifest_ver: u64,
     pin: *mut c_void,
+    sc: *const SiftRescanScan,
+    schema: *const SiftColSchema,
+    snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) -> bool {
     let f2_part_pin = pin.cast::<CSiftF2PartPin>();
@@ -446,8 +449,54 @@ pub(crate) unsafe fn rescan_part_ok_impl(
             &*tv.cast::<CSiftPartTailView>()
         };
         if use_tv.has_col_delta {
-            rescan_part_drop(pin, &mut *err);
-            return false;
+            let mut touched = true;
+            if !sc.is_null() && !schema.is_null() && !snap.is_null() {
+                let mut want_bloom = 1u64 << ((crate::consts::SIFT_CD_ATT_TID_REMAP as u32) & 63);
+                let mut ok_leaves = true;
+                let nleaf = (*sc).nleaf.max(0) as usize;
+                let cols = (*schema).cols;
+                for i in 0..nleaf {
+                    let mut root = *(*sc).leaf.add(i);
+                    while root >= 0 && (*cols.add(root as usize)).parent >= 0 {
+                        root = i32::from((*cols.add(root as usize)).parent);
+                    }
+                    if root < 0 {
+                        ok_leaves = false;
+                        break;
+                    }
+                    want_bloom |= 1u64 << (((root + 1) as u32) & 63);
+                }
+                if ok_leaves {
+                    let mut vis: sift_pg_table::types::CSiftTblVis = core::mem::zeroed();
+                    if crate::leaf::pg_req::scan::sift_pg_f2scan_tbl_f2_vis_begin(
+                        (&raw mut vis).cast(),
+                        rel,
+                        snap.cast(),
+                        err,
+                    ) == sift_abi::SiftStatus::Ok
+                    {
+                        let mut bloom = want_bloom;
+                        if crate::leaf::pg_req::scan::sift_pg_f2scan_col_delta_part_att_bloom(
+                            rel,
+                            e.cast_mut().cast(),
+                            core::ptr::from_ref(use_tv).cast_mut().cast(),
+                            core::ptr::addr_of!((*f2_part_pin).desc).cast_mut().cast(),
+                            (&raw mut vis).cast(),
+                            false,
+                            snap_manifest_ver,
+                            &raw mut bloom,
+                            err,
+                        ) == sift_abi::SiftStatus::Ok
+                        {
+                            touched = (bloom & want_bloom) != 0;
+                        }
+                    }
+                }
+            }
+            if touched {
+                rescan_part_drop(pin, &mut *err);
+                return false;
+            }
         }
         let uncached = (*f2_part_pin).uncached;
         let col_map = (*f2_part_pin).col_map;

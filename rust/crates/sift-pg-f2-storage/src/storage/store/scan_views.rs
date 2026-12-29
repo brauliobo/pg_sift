@@ -776,7 +776,6 @@ pub(crate) fn store_part_dicts_answer(p: *mut CSiftStorePart) -> Result<bool, Si
         let d = (*p).d;
         if s.tvis.serializable
             || !is_mvcc
-            || (*p).has_col_delta
             || (*d).ndead != 0
             || sift_vis_part_class(
                 d.cast(),
@@ -786,9 +785,27 @@ pub(crate) fn store_part_dicts_answer(p: *mut CSiftStorePart) -> Result<bool, Si
         {
             return Ok(false);
         }
+        let nl = o.nleaves.max(0) as usize;
+        if (*p).has_col_delta {
+            let mut want_bloom = 0u64;
+            for &leaf in sift_pg_base::guard::opt_slice(o.leaves, nl) {
+                if leaf < 0 {
+                    return Ok(false);
+                }
+                let attno = *(*s.store).leaf_attno.add(leaf as usize);
+                if attno <= 0 {
+                    return Ok(false);
+                }
+                want_bloom |= super::types::cd_att_bit(attno);
+            }
+            if want_bloom != 0
+                && (super::scan_part::store_part_att_bloom(p, want_bloom)? & want_bloom) != 0
+            {
+                return Ok(false);
+            }
+        }
         let (exc_p, nexc_v) = pg_pin_exc(o.rel, pin)?;
         let exc = crate::guard::opt_slice(exc_p, nexc_v.max(0) as usize);
-        let nl = o.nleaves.max(0) as usize;
         let mut dicts: Vec<CSiftGranuleDict> = vec![FromZeros::new_zeroed(); nl.max(1)];
         for (j, &leaf) in sift_pg_base::guard::opt_slice(o.leaves, nl)
             .iter()

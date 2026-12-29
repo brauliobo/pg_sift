@@ -267,6 +267,11 @@ pub trait PartFilter {
     fn skip_query(&mut self, pred: usize) -> Result<(), SiftError>;
     fn point_candidates(&mut self) -> Result<(), SiftError>;
     fn seed_order(&mut self) -> Result<(), SiftError>;
+    /// Whether `col_delta` modified predicate `pred`'s column in this part.
+    /// Defaults to `true` (conservative) when a host does not track per-part blooms.
+    fn pred_patched(&self, _pred: usize) -> bool {
+        true
+    }
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -303,16 +308,22 @@ fn attach_dict(
 
 /// `sift_store_filter_part_init`: false when the dictionaries rule out every row.
 pub fn prepare_part(host: &mut impl PartFilter, shape: &PartShape<'_>) -> Result<bool, SiftError> {
-    let mut meets = true;
+    let mut impossible = false;
+    let mut any_pred_patched = false;
     let mut bound = Vec::with_capacity(shape.npreds);
     for k in 0..shape.npreds {
         let b = host.bind(k)?;
+        let patched_k = shape.has_col_delta && host.pred_patched(k);
+        any_pred_patched |= patched_k;
         if let Some(b) = b {
-            meets &= attach_dict(host, shape, k, b)?;
+            let ok = attach_dict(host, shape, k, b)?;
+            if !ok && !patched_k {
+                impossible = true;
+            }
         }
         bound.push(b.is_some());
     }
-    if !meets && !shape.has_col_delta && !shape.remapped {
+    if impossible && !shape.remapped {
         return Ok(false);
     }
     if host.open_skip()? {
@@ -320,7 +331,7 @@ pub fn prepare_part(host: &mut impl PartFilter, shape: &PartShape<'_>) -> Result
             host.skip_query(k)?;
         }
     }
-    if !shape.remapped && !shape.has_col_delta && !shape.replaying {
+    if !shape.remapped && !any_pred_patched && !shape.replaying {
         host.point_candidates()?;
     }
     if shape.unseeded && !shape.remapped {

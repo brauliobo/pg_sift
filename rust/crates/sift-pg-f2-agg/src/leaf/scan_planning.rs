@@ -268,7 +268,7 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(
             return false;
         }
         let bridge = (*o).bridge;
-        if !bridge.is_null() {
+        if !bridge.is_null() && !hcd {
             let tix = sift_f2as_pg_pin_aux((*o).rel, pin, 2, 0, err);
             if crate::common::err_failed(err) {
                 return false;
@@ -276,14 +276,12 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(
             let te = &*tix
                 .cast::<sift_abi::ffi::CSiftTidIndexEntry>()
                 .add(g as usize);
-            if !{
-                sift_tidbridge_granule_may_match(
-                    bridge.cast(),
-                    te.tid_min,
-                    te.tid_max,
-                    te.blk_bloom,
-                )
-            } {
+            if !sift_tidbridge_granule_may_match(
+                bridge.cast(),
+                te.tid_min,
+                te.tid_max,
+                te.blk_bloom,
+            ) {
                 return false;
             }
         }

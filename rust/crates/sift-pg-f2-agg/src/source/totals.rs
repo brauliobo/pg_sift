@@ -448,8 +448,32 @@ pub unsafe fn sift_agg_totals_try_granule(
         {
             return false;
         }
-        if !or.dead.is_null() || or.pend_hit || !or.patch.is_null() {
+        if !or.dead.is_null() || or.pend_hit {
             return false;
+        }
+        if !or.patch.is_null() && tr.nleaf > 0 {
+            if or.patch_attno.is_null() {
+                return false;
+            }
+            let patch_bloom = (*or
+                .patch
+                .cast::<sift_pg_f2_storage::storage::col_delta::delta_reader::CSiftColDeltaGranMap>(
+                ))
+            .attnum_bloom;
+            let mut agg_bloom = 0u64;
+            for &lf in sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf as usize) {
+                if lf < 0 {
+                    return false;
+                }
+                let attno = *or.patch_attno.add(lf as usize);
+                if attno <= 0 {
+                    return false;
+                }
+                agg_bloom |= 1u64 << ((attno as u32) & 63);
+            }
+            if (patch_bloom & agg_bloom) != 0 {
+                return false;
+            }
         }
         for k in 0..or.npreds.max(0) as usize {
             if or.decided.is_null() || !*or.decided.add(k) {
