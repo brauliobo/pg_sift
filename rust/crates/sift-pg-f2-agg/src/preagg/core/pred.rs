@@ -11,6 +11,7 @@ pub(crate) use super::pred_vqual::{
     sift_agg_preagg_vqual_zone,
 };
 use super::{sift_agg_preagg_path_count, sift_agg_preagg_row_dim};
+pub(super) use crate::consts::PQ_OR;
 use crate::consts::PREAGG_QUAL_MAX_LEAVES;
 pub(super) use crate::consts::{PQ_AND, PQ_PRED};
 use crate::preagg::elem::preds::{sift_agg_preagg_dim_passes, sift_agg_preagg_pred_on_dim};
@@ -31,12 +32,11 @@ use sift_abi::pg::{
 use sift_f2_agg::map_preagg::contract_emit::{SAGG_C_TEXT, agg_class_for_oid};
 use sift_f2_agg::preagg_pred::{zone_all_float, zone_all_int};
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
+pub(super) use sift_pg_base::abi::consts::{BTEQUAL_STRAT, COL_STRAT_NE};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
 };
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
-pub(super) use crate::consts::PQ_OR;
-pub(super) use sift_pg_base::abi::consts::{BTEQUAL_STRAT, COL_STRAT_NE};
 #[inline]
 const fn int_pair(a: u32, b: u32) -> bool {
     matches!(a, INT2OID | INT4OID | INT8OID) && matches!(b, INT2OID | INT4OID | INT8OID)

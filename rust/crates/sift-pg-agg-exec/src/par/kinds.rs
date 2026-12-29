@@ -73,22 +73,16 @@ impl CSiftAggParScan {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CParKind {
-    pub shape:
-        Option<unsafe extern "C" fn(*const CSiftAggSpec, *const c_int, *mut CParShape) -> bool>,
-    pub sizes: Option<unsafe extern "C" fn(*const CParShape, u32, u64, c_int, *mut CParSizes)>,
+    pub shape: Option<unsafe fn(*const CSiftAggSpec, *const c_int, *mut CParShape) -> bool>,
+    pub sizes: Option<unsafe fn(*const CParShape, u32, u64, c_int, *mut CParSizes)>,
     pub create: Option<
-        unsafe extern "C" fn(
-            *mut CSiftAggParScan,
-            *mut CSiftParArenas,
-            u64,
-            *mut CSiftErr,
-        ) -> *mut c_void,
+        unsafe fn(*mut CSiftAggParScan, *mut CSiftParArenas, u64, *mut CSiftErr) -> *mut c_void,
     >,
     pub ops: *const CSiftParOps,
-    pub setup: Option<unsafe extern "C" fn(*mut CSiftAggParScan)>,
-    pub skip: Option<unsafe extern "C" fn(*mut CSiftAggParScan, u32) -> bool>,
-    pub done: Option<unsafe extern "C" fn(*mut CSiftAggParScan)>,
-    pub partial: Option<unsafe extern "C" fn(*mut CSiftAggParScan)>,
+    pub setup: Option<unsafe fn(*mut CSiftAggParScan)>,
+    pub skip: Option<unsafe fn(*mut CSiftAggParScan, u32) -> bool>,
+    pub done: Option<unsafe fn(*mut CSiftAggParScan)>,
+    pub partial: Option<unsafe fn(*mut CSiftAggParScan)>,
     pub drains: bool,
     pub merges: bool,
 }
@@ -131,20 +125,10 @@ unsafe fn par_leaf_of(first: *const c_int, c: &CSiftAggCol) -> c_int {
     }
 }
 /* ---- 3. PAR_KIND_DISTINCT ---- */
-unsafe extern "C" fn dist_shape(
-    sp: *const CSiftAggSpec,
-    first: *const c_int,
-    sh: *mut CParShape,
-) -> bool {
+unsafe fn dist_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CParShape) -> bool {
     unsafe { sift_rs_par_dist_shape(sp, first, sh) }
 }
-unsafe extern "C" fn dist_sizes(
-    sh: *const CParShape,
-    ge: u32,
-    rows: u64,
-    nt: c_int,
-    sz: *mut CParSizes,
-) {
+unsafe fn dist_sizes(sh: *const CParShape, ge: u32, rows: u64, nt: c_int, sz: *mut CParSizes) {
     unsafe {
         let ds = &(*sh).ds;
         sift_rs_par_distinct_sizes(
@@ -160,7 +144,7 @@ unsafe extern "C" fn dist_sizes(
         );
     }
 }
-unsafe extern "C" fn dist_fill(
+unsafe fn dist_fill(
     arg: *mut c_void,
     worker: c_int,
     lo: u32,
@@ -183,7 +167,7 @@ unsafe extern "C" fn dist_fill(
         )
     }
 }
-unsafe extern "C" fn dist_setup(p: *mut CSiftAggParScan) {
+unsafe fn dist_setup(p: *mut CSiftAggParScan) {
     unsafe {
         let p = &*p;
         if p.sh.ds.kw == 1 && !p.sh.ds.kstr && p.sh.key_src[0].d.is_null() {
@@ -192,7 +176,7 @@ unsafe extern "C" fn dist_setup(p: *mut CSiftAggParScan) {
         }
     }
 }
-unsafe extern "C" fn dist_create(
+unsafe fn dist_create(
     p: *mut CSiftAggParScan,
     ar: *mut CSiftParArenas,
     _rows: u64,
@@ -280,7 +264,7 @@ unsafe extern "C" fn dist_emit(arg: *mut c_void, row: *const CSiftParDistinctRow
         sift_agg_group_fold_rec(p.g, key.as_ptr(), str_in.as_ptr(), nl, p.acc);
     }
 }
-unsafe extern "C" fn dist_done(p: *mut CSiftAggParScan) {
+unsafe fn dist_done(p: *mut CSiftAggParScan) {
     unsafe { sift_par_distinct_each((*p).op.cast(), dist_emit, p.cast()) };
 }
 unsafe fn dist_val(arg: *mut c_void, ks: *const u64, ks_s: CSiftStrRef, v: u64, vs: CSiftStrRef) {
@@ -327,7 +311,7 @@ unsafe fn dist_val(arg: *mut c_void, ks: *const u64, ks_s: CSiftStrRef, v: u64, 
         });
     }
 }
-unsafe extern "C" fn dist_partial(p: *mut CSiftAggParScan) {
+unsafe fn dist_partial(p: *mut CSiftAggParScan) {
     unsafe { sift_par_distinct_each_input((*p).op.cast(), dist_emit, dist_val, p.cast()) };
 }
 pub static PAR_KIND_DISTINCT: CParKind = CParKind {
@@ -343,11 +327,7 @@ pub static PAR_KIND_DISTINCT: CParKind = CParKind {
     merges: false,
 };
 /* ---- 4. PAR_KIND_ROWS ---- */
-unsafe extern "C" fn rows_shape(
-    sp: *const CSiftAggSpec,
-    first: *const c_int,
-    sh: *mut CParShape,
-) -> bool {
+unsafe fn rows_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CParShape) -> bool {
     unsafe {
         let spec = &*sp;
         let shape = &mut *sh;
@@ -399,16 +379,10 @@ unsafe extern "C" fn rows_shape(
         true
     }
 }
-unsafe extern "C" fn rows_sizes(
-    sh: *const CParShape,
-    _ge: u32,
-    _rows: u64,
-    nt: c_int,
-    sz: *mut CParSizes,
-) {
+unsafe fn rows_sizes(sh: *const CParShape, _ge: u32, _rows: u64, nt: c_int, sz: *mut CParSizes) {
     unsafe { sift_rs_par_rows_sizes(u32::from((*sh).rs.k), work_mem as u64, nt, sz) };
 }
-unsafe extern "C" fn rows_setup(p: *mut CSiftAggParScan) {
+unsafe fn rows_setup(p: *mut CSiftAggParScan) {
     unsafe {
         let p = &*p;
         sift_pin_win_serial_head(p.win, 2);
@@ -418,7 +392,7 @@ unsafe extern "C" fn rows_setup(p: *mut CSiftAggParScan) {
         }
     }
 }
-unsafe extern "C" fn rows_skip(p: *mut CSiftAggParScan, job: u32) -> bool {
+unsafe fn rows_skip(p: *mut CSiftAggParScan, job: u32) -> bool {
     unsafe {
         let p = &*p;
         let (mut mn, mut mx, mut hn) = (0i64, 0i64, false);
@@ -427,7 +401,7 @@ unsafe extern "C" fn rows_skip(p: *mut CSiftAggParScan, job: u32) -> bool {
             && sift_par_rows_excludes(p.op.cast(), mn, mx, hn)
     }
 }
-unsafe extern "C" fn rows_fill(
+unsafe fn rows_fill(
     arg: *mut c_void,
     worker: c_int,
     lo: u32,
@@ -449,7 +423,7 @@ unsafe extern "C" fn rows_fill(
         )
     }
 }
-unsafe extern "C" fn rows_emit(arg: *mut c_void, row: *const CSiftParRowsRow) {
+unsafe fn rows_emit(arg: *mut c_void, row: *const CSiftParRowsRow) {
     unsafe {
         let p = &*arg.cast::<CSiftAggParScan>();
         let row = &*row;
@@ -476,7 +450,7 @@ unsafe extern "C" fn rows_emit(arg: *mut c_void, row: *const CSiftParRowsRow) {
         );
     }
 }
-unsafe extern "C" fn rows_create(
+unsafe fn rows_create(
     p: *mut CSiftAggParScan,
     ar: *mut CSiftParArenas,
     _rows: u64,

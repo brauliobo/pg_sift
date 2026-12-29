@@ -6,7 +6,7 @@ pub use crate::win::frame::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx};
 use sift_agg_exec::numavg_exact_pg;
 use sift_vec::VEC_WORDS;
 pub const SIFT_WIN_MAX_OFFSET: i64 = 4096;
@@ -265,8 +265,7 @@ pub unsafe fn win_f8_add(
     fn_spec: &CSiftWinFuncSpec,
     a: f64,
     b: f64,
-    err: *mut SiftErrBuf,
-) -> Result<f64, SiftStatus> {
+) -> Result<f64, sift_host::SiftError> {
     if !a.is_nan() && !b.is_nan() {
         let sum = a + b;
         if !(sum.is_infinite() && !a.is_infinite() && !b.is_infinite()) {
@@ -274,19 +273,16 @@ pub unsafe fn win_f8_add(
         }
     }
     let mut out = 0.0f64;
-    let st = unsafe {
-        crate::common::status(
-            sift_r3_win_f8_add_slow(
-                fn_spec.kind == SWIN_AVG,
-                fn_spec.arg_typid == FLOAT4OID,
-                a,
-                b,
-                &mut out,
-            ),
-            err,
-        )
-    };
-    if st.is_ok() { Ok(out) } else { Err(st) }
+    unsafe {
+        sift_r3_win_f8_add_slow(
+            fn_spec.kind == SWIN_AVG,
+            fn_spec.arg_typid == FLOAT4OID,
+            a,
+            b,
+            &mut out,
+        )?;
+    }
+    Ok(out)
 }
 pub unsafe fn sift_win_avg_integer(sum: CWinI128, count: u64, out: *mut CSiftWinNum) -> bool {
     let s = ((sum.hi as i128) << 64) | i128::from(sum.lo);

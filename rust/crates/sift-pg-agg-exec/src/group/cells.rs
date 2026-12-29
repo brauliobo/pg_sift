@@ -579,15 +579,9 @@ unsafe fn cells_update_inner(
                 }
                 st
             } else if do_merge {
-                crate::common::status(
-                    cells_for_chunks(g, set, &*bs, keyvec, &merge_kind),
-                    err,
-                )
+                crate::common::status(cells_for_chunks(g, set, &*bs, keyvec, &merge_kind), err)
             } else {
-                crate::common::status(
-                    cells_for_chunks(g, set, &*bs, keyvec, &dist_only_kind),
-                    err,
-                )
+                crate::common::status(cells_for_chunks(g, set, &*bs, keyvec, &dist_only_kind), err)
             };
             if !st.is_ok() {
                 (*g).codes_in_flight = false;
@@ -598,7 +592,8 @@ unsafe fn cells_update_inner(
                 && s + 1 < nsets
                 && nk > 0
                 && ((!dist_aggs.is_empty() && only >= 0)
-                    || (only < 0 && sift_r3_group_set_needs_check(g, set, ht_b, was_near, chunk_cap)))
+                    || (only < 0
+                        && sift_r3_group_set_needs_check(g, set, ht_b, was_near, chunk_cap)))
             {
                 let st = sift_r3_cells_spill_if_over(g, err);
                 if !st.is_ok() {

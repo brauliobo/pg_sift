@@ -268,20 +268,14 @@ pub unsafe fn two_fold_arms(
         let (custom_ps, scan_desc) = { super::abi::scan_slots(st_ptr.cast()) }?;
         let dk0 = *st.dim_kind;
         if st.ndims == 1 && (dk0 == TWO_DIM_INNER || dk0 == TWO_DIM_SPINE_LEFT) {
-            let new_hash = {
-                super::abi::output(|out| {
-                    super::hash::sift_rs_two_hash_new(
-                        list_nth_ptr(st.dims, 0).cast(),
-                        list_nth_ptr(custom_ps.cast(), 0).cast(),
-                        st.hash_cx,
-                        st.gcx,
-                        true,
-                        out,
-                        &mut *eb,
-                    )
-                })
-            }?;
-            let hash = new_hash;
+            let hash = super::hash::two_hash_new(
+                list_nth_ptr(st.dims, 0).cast(),
+                list_nth_ptr(custom_ps.cast(), 0).cast(),
+                st.hash_cx,
+                st.gcx,
+                true,
+            )
+            .map_err(|e| crate::guard::write_error(eb, &e))?;
             let res = two_fold_hashed(st_ptr, fold, hash, eb);
             sift_two_hash_close(hash);
             return res;
@@ -291,20 +285,14 @@ pub unsafe fn two_fold_arms(
         let mut none: *mut c_void = ptr::null_mut();
         let res = (|| -> Result<(), SiftStatus> {
             for (d, slot) in hashes.iter_mut().enumerate() {
-                let new_hash = {
-                    super::abi::output(|out| {
-                        super::hash::sift_rs_two_hash_new(
-                            (list_nth_ptr(st.dims, d as c_int)).cast(),
-                            (list_nth_ptr(custom_ps.cast(), d as c_int)).cast(),
-                            st.hash_cx,
-                            st.gcx,
-                            false,
-                            out,
-                            &mut *eb,
-                        )
-                    })
-                }?;
-                *slot = new_hash;
+                *slot = super::hash::two_hash_new(
+                    list_nth_ptr(st.dims, d as c_int).cast(),
+                    list_nth_ptr(custom_ps.cast(), d as c_int).cast(),
+                    st.hash_cx,
+                    st.gcx,
+                    false,
+                )
+                .map_err(|e| crate::guard::write_error(eb, &e))?;
             }
             // Empty INNER or SEMI dimension short-circuits before executing arms (matches PG HashJoin).
             for (d, &h) in hashes.iter().enumerate() {

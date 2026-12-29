@@ -1,8 +1,6 @@
 use crate::abi::vec::{SVEC_F64, SVEC_I32};
-use crate::c::{
-    sift_host_buffile_close, sift_host_check_interrupts, sift_host_free, sift_host_limit_get,
-};
-use crate::common::{aggk, alloc_pg_bytes};
+use crate::c::{sift_host_buffile_close, sift_host_free, sift_host_limit_get};
+use crate::common::{aggk, pg_alloc_bytes};
 use crate::group::abi::SIFT_SEL_SLACK;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
@@ -24,7 +22,9 @@ use crate::win::stream_abi::{
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
+use sift_host::SiftError;
+use sift_pg_base::pg::check_interrupts;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 fn norm_col(w: &mut CSiftWindowExec, c: usize, v: &CSiftVec) {
     let d = col_ptr(w, c);
@@ -147,12 +147,7 @@ fn topk_value(w: &CSiftWindowExec, peer_start: bool) -> i64 {
         }
     }
 }
-unsafe fn take_row(
-    w: &mut CSiftWindowExec,
-    i: usize,
-    peer_start: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+unsafe fn take_row(w: &mut CSiftWindowExec, i: usize, peer_start: bool) -> Result<(), SiftError> {
     unsafe {
         if !w.fb.is_null() {
             let (orig_r, tag) = {
@@ -168,21 +163,19 @@ unsafe fn take_row(
                 };
                 (r, t)
             };
-            let st = crate::win::frame::sift_rs_win_frame_push(
+            crate::win::frame::sift_rs_win_frame_push(
                 w.fb.cast(),
                 &w.batch,
                 orig_r,
                 tag,
                 peer_start,
-                err,
-            );
-            sift_pg_base::try_status!(st);
+            )?;
             w.n_recv += 1;
             w.st.max_pending = w.st.max_pending.max(w.n_recv);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if w.n_recv - w.pend_first >= u64::from(w.cap) {
-            crate::try_status!(grow_ring(w, err));
+            grow_ring(w)?;
         }
         let row = slot_of(w, w.n_recv);
         ptr::write_bytes(row, 0, w.row_size);
@@ -203,17 +196,13 @@ unsafe fn take_row(
                 rolling_push_input(&mut (*w.fs.add(f)).roll, w.n_recv, arg, is_null);
                 if w.n_recv >= lead {
                     let (target, mut v) = (w.n_recv - lead, CSiftWinVal::default());
-                    let ok = match rolling_eval(
+                    let ok = rolling_eval(
                         &fn_spec,
                         &mut (*w.fs.add(f)).roll,
                         target,
                         w.n_recv + 1,
                         &mut v,
-                        err,
-                    ) {
-                        Ok(b) => b,
-                        Err(st) => return st,
-                    };
+                    )?;
                     set_res(w, slot_of(w, target), f, v, !ok);
                 }
                 continue;
@@ -249,21 +238,17 @@ unsafe fn take_row(
                         set_res(w, row, f, arg, is_null);
                     } else {
                         let at = (w.n_recv % u64::from(fn_spec.offset)) as usize;
-                        {
-                            let s = &mut *w.fs.add(f);
-                            if w.n_recv >= u64::from(fn_spec.offset) {
-                                set_res(w, row, f, *s.hist.add(at), *s.hist_null.add(at) != 0);
-                            } else {
-                                default_of(w, &fn_spec, row, f);
-                            }
-                            *s.hist.add(at) = arg;
-                            *s.hist_null.add(at) = u8::from(is_null);
+                        let s = &mut *w.fs.add(f);
+                        if w.n_recv >= u64::from(fn_spec.offset) {
+                            set_res(w, row, f, *s.hist.add(at), *s.hist_null.add(at) != 0);
+                        } else {
+                            default_of(w, &fn_spec, row, f);
                         }
+                        *s.hist.add(at) = arg;
+                        *s.hist_null.add(at) = u8::from(is_null);
                     }
                 }
-                SWIN_LEAD => {
-                    set_res(w, row, f, arg, is_null);
-                }
+                SWIN_LEAD => set_res(w, row, f, arg, is_null),
                 SWIN_FIRST_VALUE => {
                     let (fv, fnul) = {
                         let s = &mut *w.fs.add(f);
@@ -276,13 +261,10 @@ unsafe fn take_row(
                     set_res(w, row, f, fv, fnul);
                 }
                 _ => {
-                    let st = accumulate(w, f, arg, is_null, err);
-                    if !st.is_ok() {
-                        return st;
-                    }
+                    accumulate(w, f, arg, is_null)?;
                     if !fn_spec.range_frame {
                         let mut v = CSiftWinVal::default();
-                        let ok = sift_pg_base::try_status!(value, snapshot(w, f, &mut v, err));
+                        let ok = snapshot(w, f, &mut v)?;
                         set_res(w, row, f, v, !ok);
                     }
                 }
@@ -290,7 +272,7 @@ unsafe fn take_row(
         }
         w.n_recv += 1;
         w.st.max_pending = w.st.max_pending.max(w.n_recv - w.pend_first);
-        SiftStatus::Ok
+        Ok(())
     }
 }
 fn reset_partition(w: &mut CSiftWindowExec, i: usize) {
@@ -317,41 +299,33 @@ fn reset_partition(w: &mut CSiftWindowExec, i: usize) {
         }
     }
 }
-unsafe fn skip_partition(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn skip_partition(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
     w.skipping = true;
     w.st.skips += 1;
     if let Some(skip_fn) = w.skip {
-        return unsafe {
-            crate::common::status(
-                sift_r3_win_call_skip(skip_fn, w.src, w.cur_part, w.cur_pnull),
-                err,
-            )
-        };
+        return unsafe { sift_r3_win_call_skip(skip_fn, w.src, w.cur_part, w.cur_pnull) };
     }
-    SiftStatus::Ok
+    Ok(())
 }
 unsafe fn row_step(
     w: &mut CSiftWindowExec,
     i: usize,
     pstart: bool,
     ostart: bool,
-    advanced_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     unsafe {
         let peer_start = pstart || ostart;
         if pstart {
-            crate::guard::call_host(|__eb| close_partition(w, __eb))?;
+            close_partition(w)?;
             if !wants_row(w) {
-                *advanced_out = false;
-                return Ok(());
+                return Ok(false);
             }
             reset_partition(w, i);
         } else if ostart && w.has_range {
-            crate::guard::call_host(|__eb| finish_peer(w, __eb))?;
-            crate::guard::call_host(|__eb| drain(w, false, __eb))?;
+            finish_peer(w)?;
+            drain(w, false)?;
             if !wants_row(w) {
-                *advanced_out = false;
-                return Ok(());
+                return Ok(false);
             }
         }
         if peer_start {
@@ -364,38 +338,35 @@ unsafe fn row_step(
         w.st.rows_looked += 1;
         if w.spec.mode != SWIN_MODE_WINDOW {
             let nf = w.spec.n_funcs as usize;
-            {
-                fill_row(w, i, w.distinct_row);
-                let flags = w
-                    .distinct_row
-                    .add(16)
-                    .cast::<CSiftWinVal>()
-                    .add(nf)
-                    .cast::<bool>();
-                for f in 0..nf {
-                    *flags.add(f) = true;
-                }
+            fill_row(w, i, w.distinct_row);
+            let flags = w
+                .distinct_row
+                .add(16)
+                .cast::<CSiftWinVal>()
+                .add(nf)
+                .cast::<bool>();
+            for f in 0..nf {
+                *flags.add(f) = true;
             }
             if w.spec.mode == SWIN_MODE_DISTINCT_FIRST {
-                crate::guard::call_host(|__eb| emit_row(w, w.distinct_row, __eb))?;
-                crate::guard::call_host(|__eb| skip_partition(w, __eb))?;
+                emit_row(w, w.distinct_row)?;
+                skip_partition(w)?;
             } else {
                 w.has_cand = true;
                 w.n_recv += 1;
             }
         } else if w.spec.topk.active && topk_value(w, peer_start) > w.spec.topk.k {
-            crate::guard::call_host(|__eb| skip_partition(w, __eb))?;
+            skip_partition(w)?;
         } else {
-            crate::guard::call_host(|__eb| take_row(w, i, peer_start, __eb))?;
+            take_row(w, i, peer_start)?;
             if w.spec.topk.active {
                 let tk_kind = (*w.spec.funcs.add(w.spec.topk.func as usize)).kind;
                 if tk_kind == SWIN_ROW_NUMBER && (w.n_recv as i64) >= w.spec.topk.k {
-                    crate::guard::call_host(|__eb| skip_partition(w, __eb))?;
+                    skip_partition(w)?;
                 }
             }
         }
-        *advanced_out = true;
-        Ok(())
+        Ok(true)
     }
 }
 fn prepare_batch(w: &mut CSiftWindowExec) {
@@ -452,42 +423,28 @@ pub unsafe fn sift_rs_window_create(
     src: *mut u8,
     emit: Option<WinEmitFn>,
     emit_arg: *mut c_void,
-    out: *mut *mut CSiftWindowExec,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut CSiftWindowExec, SiftError> {
     unsafe {
         let sp = &*spec;
-        let w_ptr = alloc_pg_bytes(cxt, size_of::<CSiftWindowExec>(), 16, true, err)
-            .cast::<CSiftWindowExec>();
-        if w_ptr.is_null() {
-            return SiftStatus::ErrOom;
-        }
+        let alloc = |bytes: usize, align, zero| pg_alloc_bytes(cxt, bytes, align, zero);
+        let w_ptr = alloc(size_of::<CSiftWindowExec>(), 16, true)?.cast::<CSiftWindowExec>();
         let w = &mut *w_ptr;
         w.spec = *sp;
         let np = sp.n_part.max(0) as usize;
         let no = sp.n_ord.max(0) as usize;
         let nf = sp.n_funcs.max(0) as usize;
         let ncols = np + no + nf;
-        macro_rules! alloc_or_oom {
-            ($bytes:expr, $align:expr, $zero:expr) => {{
-                let p = alloc_pg_bytes(cxt, $bytes, $align, $zero, err);
-                if p.is_null() {
-                    return SiftStatus::ErrOom;
-                }
-                p
-            }};
-        }
-        w.cur_part = alloc_or_oom!(np * size_of::<i64>(), 8, false).cast();
-        w.cur_ord = alloc_or_oom!(no * size_of::<i64>(), 8, true).cast();
-        w.cur_pnull = alloc_or_oom!(np * size_of::<bool>(), 1, false).cast();
-        w.cur_onull = alloc_or_oom!(no * size_of::<bool>(), 1, true).cast();
-        w.range_val = alloc_or_oom!(nf * size_of::<CSiftWinVal>(), 16, true).cast();
-        w.range_nulls = alloc_or_oom!(nf * size_of::<bool>(), 1, false).cast();
-        w.fs = alloc_or_oom!(nf * size_of::<FuncState>(), 16, true).cast();
-        w.batch.part = alloc_or_oom!(np * size_of::<*const CSiftVec>(), 8, false).cast();
-        w.batch.ord = alloc_or_oom!(no * size_of::<*const CSiftVec>(), 8, false).cast();
-        w.batch.arg = alloc_or_oom!(nf * size_of::<*const CSiftVec>(), 8, true).cast();
-        w.batch.arg2 = alloc_or_oom!(nf * size_of::<*const CSiftVec>(), 8, true).cast();
+        w.cur_part = alloc(np * size_of::<i64>(), 8, false)?.cast();
+        w.cur_ord = alloc(no * size_of::<i64>(), 8, true)?.cast();
+        w.cur_pnull = alloc(np * size_of::<bool>(), 1, false)?.cast();
+        w.cur_onull = alloc(no * size_of::<bool>(), 1, true)?.cast();
+        w.range_val = alloc(nf * size_of::<CSiftWinVal>(), 16, true)?.cast();
+        w.range_nulls = alloc(nf * size_of::<bool>(), 1, false)?.cast();
+        w.fs = alloc(nf * size_of::<FuncState>(), 16, true)?.cast();
+        w.batch.part = alloc(np * size_of::<*const CSiftVec>(), 8, false)?.cast();
+        w.batch.ord = alloc(no * size_of::<*const CSiftVec>(), 8, false)?.cast();
+        w.batch.arg = alloc(nf * size_of::<*const CSiftVec>(), 8, true)?.cast();
+        w.batch.arg2 = alloc(nf * size_of::<*const CSiftVec>(), 8, true)?.cast();
         let mut fbytes = (ncols as u64) * ((VEC_LEN * 8 + VEC_WORDS * 8) as u64)
             + ((VEC_LEN + SIFT_SEL_SLACK) * 2) as u64;
         for fn_spec in sift_pg_base::guard::opt_slice(sp.funcs, nf) {
@@ -506,32 +463,21 @@ pub unsafe fn sift_rs_window_create(
         w.src = src;
         w.emit = emit;
         w.emit_arg = emit_arg;
-        w.col = alloc_or_oom!(ncols * VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true).cast();
-        w.colv = alloc_or_oom!(ncols * VEC_WORDS * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true).cast();
-        w.sel = alloc_or_oom!((VEC_LEN + SIFT_SEL_SLACK) * 2, SIFT_VEC_ALIGN, true).cast();
+        w.col = alloc(ncols * VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?.cast();
+        w.colv = alloc(ncols * VEC_WORDS * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?.cast();
+        w.sel = alloc((VEC_LEN + SIFT_SEL_SLACK) * 2, SIFT_VEC_ALIGN, true)?.cast();
         w.row_size = win_row_size(sp.n_funcs);
         if sift_win_needs_frame_buf(spec) {
             if sp.topk.active {
-                crate::abi::vec::write_err_buf(
-                    err,
-                    SiftStatus::ErrUnsupported,
+                return Err(SiftError::unsupported(
                     "a top-K of each partition cannot go with a general frame or ranking value function",
-                    None,
-                    Some("Run the window function in PostgreSQL."),
-                );
-                return SiftStatus::ErrUnsupported;
+                    "Run the window function in PostgreSQL.",
+                ));
             }
             w.max_bytes = max_bytes.max(w.fixed_bytes + 128 * (w.row_size as u64));
-            crate::try_status!(sift_r3_win_frame_create(
-                cxt,
-                spec,
-                w.max_bytes,
-                (&raw mut w.fb).cast(),
-                err
-            ));
-            w.frame_row = alloc_or_oom!(w.row_size, 16, true).cast();
-            *out = w_ptr;
-            return SiftStatus::Ok;
+            w.fb = sift_r3_win_frame_create(cxt, spec, w.max_bytes)?.cast();
+            w.frame_row = alloc(w.row_size, 16, true)?.cast();
+            return Ok(w_ptr);
         }
         let max_off = sift_host_limit_get(c"win_offset".as_ptr(), SIFT_WIN_MAX_OFFSET) as u32;
         for (f, fn_spec) in sift_pg_base::guard::opt_slice(sp.funcs, nf)
@@ -549,69 +495,56 @@ pub unsafe fn sift_rs_window_create(
                 let rs = &mut (*w.fs.add(f)).roll;
                 rs.rb_cap = rolling_needed_cap(fn_spec);
                 rs.rb_val =
-                    alloc_or_oom!((rs.rb_cap as usize) * size_of::<CSiftWinVal>(), 16, true).cast();
-                rs.rb_null = alloc_or_oom!(rs.rb_cap as usize, 1, true).cast();
+                    alloc((rs.rb_cap as usize) * size_of::<CSiftWinVal>(), 16, true)?.cast();
+                rs.rb_null = alloc(rs.rb_cap as usize, 1, true)?.cast();
                 if fn_spec.kind == SWIN_MIN || fn_spec.kind == SWIN_MAX {
-                    rs.dq_idx = alloc_or_oom!((rs.rb_cap as usize) * 8, 8, true).cast();
+                    rs.dq_idx = alloc((rs.rb_cap as usize) * 8, 8, true)?.cast();
                 }
             }
             w.has_range |= is_range_func(fn_spec);
             if (fn_spec.kind == SWIN_LAG || fn_spec.kind == SWIN_LEAD) && fn_spec.offset > max_off {
-                crate::abi::vec::write_err_buf(
-                    err,
-                    SiftStatus::ErrLimit,
-                    &format!(
+                return Err(SiftError::limit(
+                    format!(
                         "window offset {} is above the limit {}",
                         fn_spec.offset, max_off
                     ),
-                    None,
-                    Some(&format!("Use an offset of at most {}.", max_off)),
-                );
-                return SiftStatus::ErrLimit;
+                    format!("Use an offset of at most {}.", max_off),
+                ));
             }
             if fn_spec.kind == SWIN_LAG && fn_spec.offset > 0 {
                 let s = &mut *w.fs.add(f);
-                s.hist = alloc_or_oom!(
+                s.hist = alloc(
                     (fn_spec.offset as usize) * size_of::<CSiftWinVal>(),
                     16,
-                    true
-                )
+                    true,
+                )?
                 .cast();
-                s.hist_null = alloc_or_oom!(fn_spec.offset as usize, 1, true).cast();
+                s.hist_null = alloc(fn_spec.offset as usize, 1, true)?.cast();
             }
         }
         if sp.topk.active && sp.mode != SWIN_MODE_WINDOW {
-            crate::abi::vec::write_err_buf(
-                err,
-                SiftStatus::ErrUnsupported,
+            return Err(SiftError::unsupported(
                 "a top-K of each partition is of a window, not of DISTINCT ON",
-                None,
-                Some("Run the DISTINCT ON without a top-K."),
-            );
-            return SiftStatus::ErrUnsupported;
+                "Run the DISTINCT ON without a top-K.",
+            ));
         }
         if sp.topk.active && (w.max_lead > 0 || w.has_range) {
-            crate::abi::vec::write_err_buf(
-                err,
-                SiftStatus::ErrUnsupported,
+            return Err(SiftError::unsupported(
                 "a top-K of each partition cannot go with a LEAD or a RANGE frame",
-                None,
-                Some("Use ROWS frames and no LEAD, or take the rows after the window."),
-            );
-            return SiftStatus::ErrUnsupported;
+                "Use ROWS frames and no LEAD, or take the rows after the window.",
+            ));
         }
         w.cap = 64;
         while w.cap < w.max_lead + 2 {
             w.cap *= 2;
         }
         w.max_bytes = max_bytes.max(w.fixed_bytes + u64::from(w.cap) * (w.row_size as u64));
-        w.ring = alloc_or_oom!((w.cap as usize) * w.row_size, 16, true).cast();
+        w.ring = alloc((w.cap as usize) * w.row_size, 16, true)?.cast();
         if sp.mode != SWIN_MODE_WINDOW {
-            w.distinct_row = alloc_or_oom!(w.row_size, 16, true).cast();
+            w.distinct_row = alloc(w.row_size, 16, true)?.cast();
         }
-        *out = w_ptr;
+        Ok(w_ptr)
     }
-    SiftStatus::Ok
 }
 pub unsafe fn sift_window_free(w_ptr: *mut CSiftWindowExec) {
     unsafe {
@@ -668,15 +601,12 @@ pub unsafe fn sift_window_free(w_ptr: *mut CSiftWindowExec) {
 pub unsafe fn sift_window_stats(w: *const CSiftWindowExec) -> *const CSiftWinStats {
     unsafe { &(*w).st }
 }
-pub unsafe fn sift_rs_window_step(
-    w: &mut CSiftWindowExec,
-    emitted_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_window_step(w: &mut CSiftWindowExec) -> Result<bool, SiftError> {
     unsafe {
         w.yield_at = w.st.rows_out + 1;
         while wants_row(w) {
             if w.frame_draining {
-                crate::guard::call_host(|__eb| drain(w, true, __eb))?;
+                drain(w, true)?;
                 if !sift_win_frame_draining(w.fb.cast()) {
                     sift_win_frame_reset(w.fb.cast());
                     w.frame_draining = false;
@@ -690,10 +620,10 @@ pub unsafe fn sift_rs_window_step(
                 }
             }
             if w.spill_rewound {
-                (replay_spill(w))?;
+                replay_spill(w)?;
             }
             if w.spec.mode == SWIN_MODE_WINDOW {
-                crate::guard::call_host(|__eb| drain(w, false, __eb))?;
+                drain(w, false)?;
             }
             if !wants_row(w) {
                 break;
@@ -717,23 +647,19 @@ pub unsafe fn sift_rs_window_step(
                 };
                 if w.skipping && !pstart {
                     w.pos = next_set(&w.pchg, w.pos + 1, w.cn);
-                } else {
-                    let mut advanced = false;
-                    (row_step(w, i, pstart, ostart, &mut advanced))?;
-                    if advanced {
-                        w.pos += 1;
-                    }
+                } else if row_step(w, i, pstart, ostart)? {
+                    w.pos += 1;
                 }
             } else if w.eof {
-                crate::guard::call_host(|__eb| close_partition(w, __eb))?;
+                close_partition(w)?;
                 break;
             } else {
-                crate::guard::call_host(|__eb| sift_host_check_interrupts(__eb))?;
+                check_interrupts()?;
                 w.batch.n = 0;
                 w.pos = 0;
                 let mut got = false;
                 if let Some(next_fn) = w.next {
-                    (sift_r3_win_call_next(next_fn, w.src, &mut w.batch, &mut got))?;
+                    sift_r3_win_call_next(next_fn, w.src, &mut w.batch, &mut got)?;
                 }
                 w.eof = !got;
                 prepare_batch(w);
@@ -742,7 +668,6 @@ pub unsafe fn sift_rs_window_step(
         if !w.fb.is_null() {
             sift_win_frame_dict_stats(w.fb.cast(), &mut w.st.dict_hits, &mut w.st.dict_entries);
         }
-        *emitted_out = w.st.rows_out == w.yield_at;
-        Ok(())
+        Ok(w.st.rows_out == w.yield_at)
     }
 }

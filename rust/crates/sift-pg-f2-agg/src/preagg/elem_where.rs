@@ -47,7 +47,9 @@ impl ElemWhereCache {
         eev_cols: u64,
     ) -> bool {
         if self.single_dim < 0 || grp.is_null() {
-            return unsafe { sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols) };
+            return unsafe {
+                sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols)
+            };
         }
         unsafe {
             let gr = &*grp;

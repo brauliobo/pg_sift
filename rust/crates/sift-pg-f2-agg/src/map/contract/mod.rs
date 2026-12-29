@@ -805,11 +805,20 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
             return ptr::null();
         }
 
-        let new_ext = host_alloc_in(ptr::null_mut::<HostMemCtx>(), size_of::<CSiftAggExt>(), 8, true)
-            .cast::<CSiftAggExt>();
-        let new_spec =
-            host_alloc_in(ptr::null_mut::<HostMemCtx>(), size_of::<CSiftAggSpec>(), 8, true)
-                .cast::<CSiftAggSpec>();
+        let new_ext = host_alloc_in(
+            ptr::null_mut::<HostMemCtx>(),
+            size_of::<CSiftAggExt>(),
+            8,
+            true,
+        )
+        .cast::<CSiftAggExt>();
+        let new_spec = host_alloc_in(
+            ptr::null_mut::<HostMemCtx>(),
+            size_of::<CSiftAggSpec>(),
+            8,
+            true,
+        )
+        .cast::<CSiftAggSpec>();
         if new_ext.is_null() || new_spec.is_null() {
             return ptr::null();
         }

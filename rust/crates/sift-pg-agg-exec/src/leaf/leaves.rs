@@ -33,9 +33,7 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_gtopk_sort_get(ptr0: *mut sift_abi::handles::Tuplesortstate, ptr1: *mut sift_abi::HostSlot, ptr2: *mut *mut u64, ptr3: *mut *mut bool);
     pub(super) fn sift_pg_topk_having(num0: i64, ptr0: *mut sift_abi::handles::ExprState, ptr1: *mut sift_abi::PgExprContext, ptr2: *mut sift_abi::HostSlot, ptr3: *mut c_void, ptr4: *mut c_void, value0: *mut u64);
     pub(super) fn sift_pg_rows_bsort_put(num0: i64, ptr0: *mut sift_abi::handles::SiftBlockSort, ptr1: *mut sift_abi::HostSlot, ptr2: *mut c_void, ptr3: *mut c_void);
-    pub(super) fn sift_pg_rows_bsort_finish(ptr0: *mut sift_abi::handles::SiftBlockSort);
     pub(super) fn sift_pg_rows_bsort_get(num0: i64, ptr0: *mut sift_abi::handles::SiftBlockSort, ptr1: *mut sift_abi::HostSlot, ptr2: *mut c_void, ptr3: *mut c_void, value1: *mut u64);
-    pub(super) fn sift_pg_rows_bsort_skip(num0: i64, ptr0: *mut sift_abi::handles::SiftBlockSort);
     pub(super) fn sift_pg_rows_datum_text(ptr0: *mut u8, ptr1: *mut core::ffi::c_char, value1: u64, value2: *mut u64);
     pub(super) fn sift_pg_rows_datum_key(num0: i64, ptr0: *mut sift_abi::handles::SiftAggSpec, ptr1: *mut sift_abi::handles::SiftVec, ptr2: *mut core::ffi::c_char, value1: u64, value2: u64, value3: *mut u64, value4: *mut u64);
     pub(super) fn sift_pg_th_eq_spine(ptr0: *mut sift_abi::handles::R3TwoHash, ptr1: *mut sift_abi::handles::R3HashRow, ptr2: *mut sift_abi::handles::R3HashRow, value1: *mut u64);

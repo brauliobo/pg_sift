@@ -387,20 +387,14 @@ pub unsafe fn two_run_preagg(
         let (custom_ps, scan_desc) = { super::abi::scan_slots(st_ptr.cast()) }?;
         let run_res = (|| -> Result<(), SiftStatus> {
             if st.ndims == 1 {
-                let new_hash = {
-                    super::abi::output(|out| {
-                        super::hash::sift_rs_two_hash_new(
-                            dm0.cast(),
-                            list_nth_ptr(custom_ps.cast(), 0).cast(),
-                            st.hash_cx,
-                            st.gcx,
-                            true,
-                            out,
-                            &mut *eb,
-                        )
-                    })
-                }?;
-                hash = new_hash;
+                hash = super::hash::two_hash_new(
+                    dm0.cast(),
+                    list_nth_ptr(custom_ps.cast(), 0).cast(),
+                    st.hash_cx,
+                    st.gcx,
+                    true,
+                )
+                .map_err(|e| crate::guard::write_error(eb, &e))?;
                 if sift_two_hash_spilled(hash) {
                     eligible = ptr::null_mut();
                     has_pair = false;

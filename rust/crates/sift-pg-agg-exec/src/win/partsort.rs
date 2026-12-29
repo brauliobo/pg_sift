@@ -5,13 +5,12 @@ use crate::abi::vec::{
     SVEC_STRVIEW,
 };
 use crate::c::sift_host_free;
-use crate::common::{alloc_pg_bytes, realloc_pg_bytes, set_err};
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_void;
 use core::mem::{align_of, size_of};
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::float::f8_cmp;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const SIFT_CELL_STATE_NULL: u8 = 0;
 pub const SIFT_CELL_STATE_VALUE: u8 = 1;
@@ -174,23 +173,18 @@ pub unsafe fn sv_cmp(
     a: &CSiftStrView,
     b: &CSiftStrView,
     collid: u32,
-    err: *mut SiftErrBuf,
-) -> Result<i32, SiftStatus> {
+) -> Result<i32, sift_host::SiftError> {
     unsafe {
         if collid != 0 && !sift_r3_ps_collate_is_c(collid) {
             let mut c = 0i32;
-            let st = crate::common::status(
-                sift_r3_ps_varstr_cmp(
-                    a.as_ptr(),
-                    a.len as i32,
-                    b.as_ptr(),
-                    b.len as i32,
-                    collid,
-                    &mut c,
-                ),
-                err,
-            );
-            st.into_result()?;
+            sift_r3_ps_varstr_cmp(
+                a.as_ptr(),
+                a.len as i32,
+                b.as_ptr(),
+                b.len as i32,
+                collid,
+                &mut c,
+            )?;
             return Ok(i32::from(c > 0) - i32::from(c < 0));
         }
         Ok(a.as_bytes().cmp(b.as_bytes()) as i32)
@@ -201,8 +195,7 @@ pub unsafe fn cell_cmp(
     i: usize,
     j: usize,
     collid: u32,
-    err: *mut SiftErrBuf,
-) -> Result<i32, SiftStatus> {
+) -> Result<i32, sift_host::SiftError> {
     unsafe {
         match c.r#type {
             SVEC_BOOL => {
@@ -229,16 +222,12 @@ pub unsafe fn cell_cmp(
             }
             SVEC_STRVIEW => {
                 let p = c.data.cast::<CSiftStrView>();
-                sv_cmp(&*p.add(i), &*p.add(j), collid, err)
+                sv_cmp(&*p.add(i), &*p.add(j), collid)
             }
             SVEC_DATUM => {
                 let p = c.data.cast::<u64>();
                 let mut r = 0i32;
-                let st = crate::common::status(
-                    sift_r3_ps_datum_cmp(c.cmp_fn.cast(), collid, *p.add(i), *p.add(j), &mut r),
-                    err,
-                );
-                st.into_result()?;
+                sift_r3_ps_datum_cmp(c.cmp_fn.cast(), collid, *p.add(i), *p.add(j), &mut r)?;
                 Ok(i32::from(r > 0) - i32::from(r < 0))
             }
             _ => {
@@ -254,8 +243,7 @@ pub unsafe fn key_cmp(
     k: &CSiftWinPsKey,
     i: usize,
     j: usize,
-    err: *mut SiftErrBuf,
-) -> Result<i32, SiftStatus> {
+) -> Result<i32, sift_host::SiftError> {
     unsafe {
         let c = &ps.col[k.slot as usize];
         let (si, sj) = (*c.valid.add(i), *c.valid.add(j));
@@ -273,83 +261,45 @@ pub unsafe fn key_cmp(
         } else if si == SIFT_CELL_STATE_NAN {
             0
         } else {
-            cell_cmp(c, i, j, k.collid, err)?
+            cell_cmp(c, i, j, k.collid)?
         };
         Ok(if k.desc { -r } else { r })
     }
 }
-pub unsafe fn resize(ps: &mut CPartSort, cap: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn resize(ps: &mut CPartSort, cap: u32) -> Result<(), sift_host::SiftError> {
     let cap_u = cap as usize;
     let fresh = ps.cap == 0;
+    let grow =
+        |old: *mut u8, bytes: usize, align: usize| -> Result<*mut u8, sift_host::SiftError> {
+            unsafe {
+                if fresh {
+                    crate::common::pg_alloc_bytes(ps.cx, bytes, align, false)
+                } else {
+                    crate::common::pg_realloc_bytes(old, bytes)
+                }
+            }
+        };
     unsafe {
         for c in 0..(ps.spec.ncols as usize) {
             let pc = &mut ps.col[c];
-            let d = if fresh {
-                alloc_pg_bytes(
-                    ps.cx,
-                    pc.esz * cap_u,
-                    align_of::<CSiftStrView>(),
-                    false,
-                    err,
-                )
-            } else {
-                realloc_pg_bytes(pc.data.cast(), pc.esz * cap_u, err)
-            };
-            if d.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            pc.data = d.cast();
-            let v = if fresh {
-                alloc_pg_bytes(ps.cx, cap_u, 1, false, err)
-            } else {
-                realloc_pg_bytes(pc.valid.cast(), cap_u, err)
-            };
-            if v.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            pc.valid = v.cast();
+            pc.data = grow(pc.data.cast(), pc.esz * cap_u, align_of::<CSiftStrView>())?.cast();
+            pc.valid = grow(pc.valid.cast(), cap_u, 1)?.cast();
         }
-        let t = if fresh {
-            alloc_pg_bytes(ps.cx, cap_u * size_of::<u64>(), 8, false, err)
-        } else {
-            realloc_pg_bytes(ps.tag.cast(), cap_u * size_of::<u64>(), err)
-        };
-        if t.is_null() {
-            return SiftStatus::ErrOom;
-        }
-        ps.tag = t.cast();
-        let pm = if fresh {
-            alloc_pg_bytes(ps.cx, cap_u * size_of::<u32>(), 4, false, err)
-        } else {
-            realloc_pg_bytes(ps.perm.cast(), cap_u * size_of::<u32>(), err)
-        };
-        if pm.is_null() {
-            return SiftStatus::ErrOom;
-        }
-        ps.perm = pm.cast();
+        ps.tag = grow(ps.tag.cast(), cap_u * size_of::<u64>(), 8)?.cast();
+        ps.perm = grow(ps.perm.cast(), cap_u * size_of::<u32>(), 4)?.cast();
         for k in 0..(ps.spec.n_ord as usize) {
             let pp = ps.peer.add(k);
-            let p = if fresh {
-                alloc_pg_bytes(ps.cx, cap_u * size_of::<i64>(), 8, false, err)
-            } else {
-                realloc_pg_bytes((*pp).cast(), cap_u * size_of::<i64>(), err)
-            };
-            if p.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            *pp = p.cast();
+            *pp = grow((*pp).cast(), cap_u * size_of::<i64>(), 8)?.cast();
         }
         ps.cap = cap;
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub unsafe fn arena_copy(
     ps: &mut CPartSort,
     p: *const u8,
     len: u32,
-    out: &mut *const u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*const u8, sift_host::SiftError> {
     let len_u = len as usize;
     unsafe {
         let mut ch = ps.chunks;
@@ -357,17 +307,12 @@ pub unsafe fn arena_copy(
             let hdr = size_of::<PsChunk>();
             let need = (hdr + PS_CHUNK).max(hdr + len_u);
             if need > PG_MAX_ALLOC_SIZE {
-                set_err(
-                    err,
-                    SiftStatus::ErrLimit,
+                return Err(sift_host::SiftError::limit(
                     "a value of a row of a window exceeds 1 GB",
-                );
-                return SiftStatus::ErrLimit;
+                    "",
+                ));
             }
-            ch = alloc_pg_bytes(ps.cx, need, 8, false, err).cast::<PsChunk>();
-            if ch.is_null() {
-                return SiftStatus::ErrOom;
-            }
+            ch = crate::common::pg_alloc_bytes(ps.cx, need, 8, false)?.cast::<PsChunk>();
             (*ch).next = ps.chunks;
             (*ch).used = 0;
             ps.chunks = ch;
@@ -375,9 +320,8 @@ pub unsafe fn arena_copy(
         let dst = ch.cast::<u8>().add(size_of::<PsChunk>() + (*ch).used);
         ptr::copy_nonoverlapping(p, dst, len_u);
         (*ch).used += len_u;
-        *out = dst;
+        Ok(dst)
     }
-    SiftStatus::Ok
 }
 pub unsafe fn free_chunks(mut ch: *mut PsChunk) {
     unsafe {

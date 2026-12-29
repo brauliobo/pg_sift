@@ -471,8 +471,7 @@ pub fn run_window(
         });
         let cx = pg_cur_mcxt(err)?;
         let max_bytes = (pg_work_mem_kb(err)?.max(64) as u64) * 1024;
-        let mut w_ptr = ptr::null_mut();
-        let st = sift_rs_window_create(
+        let w_ptr = match sift_rs_window_create(
             cx,
             &spec,
             max_bytes,
@@ -481,19 +480,21 @@ pub fn run_window(
             (&mut *src as *mut WinSrcState).cast(),
             Some(win_sink_cb),
             (&mut *emit_ctx as *mut WinEmitCtx).cast(),
-            &mut w_ptr,
-            err,
-        );
-        st.into_result()?;
+        ) {
+            Ok(p) => p,
+            Err(e) => return Err(crate::guard::write_error(err, &e)),
+        };
         loop {
-            let mut more = false;
-            let step_st = crate::common::status(sift_rs_window_step(&mut *w_ptr, &mut more), err);
-            if !step_st.is_ok() {
-                sift_window_free(w_ptr);
-                return Err(step_st);
-            }
-            if !more || emit_ctx.failed {
-                break;
+            match sift_rs_window_step(&mut *w_ptr) {
+                Ok(more) => {
+                    if !more || emit_ctx.failed {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    sift_window_free(w_ptr);
+                    return Err(crate::guard::write_error(err, &e));
+                }
             }
         }
         let ws: CSiftWinStats = *sift_window_stats(w_ptr);

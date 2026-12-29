@@ -148,12 +148,8 @@ unsafe fn refuse_month_only_cand(
 ) {
     unsafe {
         if elem_unnest {
-            sr.derived_list_veto = veto_append(
-                sr.derived_list_veto,
-                ix_oid,
-                c"derived_shape".as_ptr(),
-                err,
-            );
+            sr.derived_list_veto =
+                veto_append(sr.derived_list_veto, ix_oid, c"derived_shape".as_ptr(), err);
         }
         refuse_plan_cand(
             cand,

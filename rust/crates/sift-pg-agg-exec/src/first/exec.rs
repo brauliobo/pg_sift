@@ -1,15 +1,27 @@
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
-use crate::c::{sift_host_check_interrupts, sift_host_free};
-use crate::common::{alloc_pg_bytes, realloc_pg_bytes};
+use crate::c::sift_host_free;
+use crate::common::{pg_alloc_bytes, pg_realloc_bytes};
+use crate::leaf::{
+    sift_r3_first_copy_min_tup, sift_r3_first_free_pg, sift_r3_first_init_pg,
+    sift_r3_first_over_budget, sift_r3_first_pass_free_pg, sift_r3_first_pass_new_pg,
+    sift_r3_first_row_cx_reset, sift_r3_first_row_hash, sift_r3_first_same_group_held,
+    sift_r3_first_sort_next, sift_r3_first_sort_offer, sift_r3_first_sorts_before_held,
+    sift_r3_first_spill_put, sift_r3_first_store_tup, sift_r3_first_tstore_end,
+    sift_r3_first_tstore_get,
+};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
+use sift_host::SiftError;
+use sift_pg_base::pg::check_interrupts;
+
 const FIRST_PARTS: usize = 16;
 const FIRST_MAX_LEVEL: i32 = 4;
 const FIRST_MIN_CAP: u32 = 64;
 const FIRST_PART_KB: u64 = 8;
 const SIFT_AGG_FIRST_MAX_COLS: usize = 32;
+
 /// C-ABI mirror of `SiftAggFirstKeys` (size 1196).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -36,6 +48,7 @@ impl Default for CSiftAggFirstKeys {
         unsafe { core::mem::zeroed() }
     }
 }
+
 /// C-ABI mirror of `SiftAggFirstStats` (size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -45,12 +58,14 @@ pub struct CSiftAggFirstStats {
     pub spilled_rows: u64,
     pub passes: u32,
 }
+
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct FirstEntry {
     hash: u32,
     tup: *mut sift_abi::handles::MinimalTupleData,
 }
+
 #[repr(C)]
 struct FirstPass {
     cx: *mut HostMemCtx,
@@ -65,12 +80,14 @@ struct FirstPass {
     seq: i64,
     last: *mut sift_abi::handles::MinimalTupleData,
 }
+
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct FirstSpill {
     rows: *mut sift_abi::handles::Tuplestorestate,
     level: i32,
 }
+
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggFirst {
@@ -86,54 +103,36 @@ pub struct CSiftAggFirst {
     started: bool,
     st: CSiftAggFirstStats,
 }
-use crate::leaf::{
-    sift_r3_first_copy_min_tup, sift_r3_first_free_pg, sift_r3_first_init_pg,
-    sift_r3_first_over_budget, sift_r3_first_pass_free_pg, sift_r3_first_pass_new_pg,
-    sift_r3_first_row_cx_reset, sift_r3_first_row_hash, sift_r3_first_same_group_held,
-    sift_r3_first_sort_next, sift_r3_first_sort_offer, sift_r3_first_sorts_before_held,
-    sift_r3_first_spill_put, sift_r3_first_store_tup, sift_r3_first_tstore_end,
-    sift_r3_first_tstore_get,
-};
-unsafe fn pass_new(
-    f: &mut CSiftAggFirst,
-    level: i32,
-    out: &mut *mut FirstPass,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+
+unsafe fn pass_new(f: &mut CSiftAggFirst, level: i32) -> Result<*mut FirstPass, SiftError> {
     unsafe {
-        let p_ptr = alloc_pg_bytes(f.cx, size_of::<FirstPass>(), 8, true, err).cast::<FirstPass>();
-        if p_ptr.is_null() {
-            return SiftStatus::ErrOom;
-        }
+        let p_ptr = pg_alloc_bytes(f.cx, size_of::<FirstPass>(), 8, true)?.cast::<FirstPass>();
         let p = &mut *p_ptr;
         p.level = level;
-        let st = crate::common::status(
-            sift_r3_first_pass_new_pg(
-                f.cx,
-                f.pg_state.cast(),
-                &f.k,
-                f.budget,
-                level == FIRST_MAX_LEVEL,
-                &mut p.cx,
-                &mut *(&raw mut p.sort).cast(),
-            ),
-            err,
-        );
-        if !st.is_ok() {
+        if let Err(e) = sift_r3_first_pass_new_pg(
+            f.cx,
+            f.pg_state.cast(),
+            &f.k,
+            f.budget,
+            level == FIRST_MAX_LEVEL,
+            &mut p.cx,
+            &mut *(&raw mut p.sort).cast(),
+        ) {
             sift_host_free(p_ptr);
-            return st;
+            return Err(e);
         }
         f.st.passes += 1;
-        *out = p_ptr;
+        Ok(p_ptr)
     }
-    SiftStatus::Ok
 }
+
 unsafe fn pass_free(p: *mut FirstPass) {
     unsafe {
         sift_r3_first_pass_free_pg((*p).cx, (*p).sort.cast());
         sift_host_free(p);
     }
 }
+
 #[inline]
 unsafe fn tab_insert(tab: *mut FirstEntry, cap: u32, e: FirstEntry) {
     let mask = cap - 1;
@@ -145,20 +144,12 @@ unsafe fn tab_insert(tab: *mut FirstEntry, cap: u32, e: FirstEntry) {
         *tab.add(i as usize) = e;
     }
 }
-unsafe fn tab_grow(p: &mut FirstPass, err: &mut SiftErrBuf) -> SiftStatus {
+
+unsafe fn tab_grow(p: &mut FirstPass) -> Result<(), SiftError> {
     let ncap = (p.cap * 2).max(FIRST_MIN_CAP);
     unsafe {
-        let n = alloc_pg_bytes(
-            p.cx,
-            (ncap as usize) * size_of::<FirstEntry>(),
-            8,
-            true,
-            err,
-        )
-        .cast::<FirstEntry>();
-        if n.is_null() {
-            return SiftStatus::ErrOom;
-        }
+        let n = pg_alloc_bytes(p.cx, (ncap as usize) * size_of::<FirstEntry>(), 8, true)?
+            .cast::<FirstEntry>();
         for &e in sift_pg_base::guard::opt_slice(p.tab, p.cap as usize) {
             if !e.tup.is_null() {
                 tab_insert(n, ncap, e);
@@ -170,24 +161,16 @@ unsafe fn tab_grow(p: &mut FirstPass, err: &mut SiftErrBuf) -> SiftStatus {
         p.tab = n;
         p.cap = ncap;
     }
-    SiftStatus::Ok
+    Ok(())
 }
+
 unsafe fn hash_offer(
     f: &mut CSiftAggFirst,
     p: &mut FirstPass,
     slot: *mut sift_abi::HostSlot,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        let mut hash = 0u32;
-        crate::try_status!(sift_r3_first_row_hash(
-            f.pg_state.cast(),
-            &f.k,
-            slot,
-            p.level,
-            &mut hash,
-            err
-        ));
+        let hash = sift_r3_first_row_hash(f.pg_state.cast(), &f.k, slot, p.level)?;
         let mut found_idx: Option<usize> = None;
         if p.cap > 0 {
             let mask = p.cap - 1;
@@ -199,16 +182,7 @@ unsafe fn hash_offer(
                 }
                 if e.hash == hash {
                     let mut same = false;
-                    crate::try_status!(crate::common::status(
-                        sift_r3_first_same_group_held(
-                            f.pg_state.cast(),
-                            &f.k,
-                            slot,
-                            e.tup,
-                            &mut same
-                        ),
-                        err
-                    ));
+                    sift_r3_first_same_group_held(f.pg_state.cast(), &f.k, slot, e.tup, &mut same)?;
                     if same {
                         found_idx = Some(i as usize);
                         break;
@@ -219,21 +193,15 @@ unsafe fn hash_offer(
         }
         if let Some(idx) = found_idx {
             let mut before = false;
-            let st = crate::common::status(
-                sift_r3_first_sorts_before_held(f.pg_state.cast(), &f.k, slot, &mut before),
-                err,
-            );
-            if !st.is_ok() || !before {
-                return st;
+            sift_r3_first_sorts_before_held(f.pg_state.cast(), &f.k, slot, &mut before)?;
+            if !before {
+                return Ok(());
             }
-            let mut new_tup = ptr::null_mut();
-            crate::try_status!(sift_r3_first_copy_min_tup(p.cx, slot, &mut new_tup, err));
-            {
-                let e = &mut *p.tab.add(idx);
-                sift_host_free(e.tup);
-                e.tup = new_tup;
-            }
-            return SiftStatus::Ok;
+            let new_tup = sift_r3_first_copy_min_tup(p.cx, slot)?;
+            let e = &mut *p.tab.add(idx);
+            sift_host_free(e.tup);
+            e.tup = new_tup;
+            return Ok(());
         }
         let over = p.n > 0
             && (sift_r3_first_over_budget(p.cx, slot, p.cap, f.budget)
@@ -242,51 +210,39 @@ unsafe fn hash_offer(
         if p.full {
             let part = ((hash >> 24) as usize) % FIRST_PARTS;
             let kb = (f.budget / (1024 * FIRST_PARTS as u64)).clamp(1, FIRST_PART_KB) as i32;
-            let st = crate::common::status(
-                sift_r3_first_spill_put(f.cx, &mut *(&raw mut p.part[part]).cast(), slot, kb),
-                err,
-            );
-            if st.is_ok() {
-                f.st.spilled_rows += 1;
-            }
-            return st;
+            sift_r3_first_spill_put(f.cx, &mut *(&raw mut p.part[part]).cast(), slot, kb)?;
+            f.st.spilled_rows += 1;
+            return Ok(());
         }
         if p.cap == 0 || (u64::from(p.n) + 1) * 10 > u64::from(p.cap) * 7 {
-            crate::try_status!(tab_grow(p, err));
+            tab_grow(p)?;
         }
-        let mut tup = ptr::null_mut();
-        crate::try_status!(sift_r3_first_copy_min_tup(p.cx, slot, &mut tup, err));
+        let tup = sift_r3_first_copy_min_tup(p.cx, slot)?;
         tab_insert(p.tab, p.cap, FirstEntry { hash, tup });
         p.n += 1;
-        SiftStatus::Ok
+        Ok(())
     }
 }
+
 unsafe fn pass_offer(
     f: &mut CSiftAggFirst,
     p: &mut FirstPass,
     slot: *mut sift_abi::HostSlot,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        let st = if !p.sort.is_null() {
+        let res = if !p.sort.is_null() {
             let seq = p.seq;
             p.seq += 1;
-            crate::common::status(
-                sift_r3_first_sort_offer(f.pg_state.cast(), p.sort.cast(), slot, seq),
-                err,
-            )
+            sift_r3_first_sort_offer(f.pg_state.cast(), p.sort.cast(), slot, seq)
         } else {
-            hash_offer(f, p, slot, err)
+            hash_offer(f, p, slot)
         };
         sift_r3_first_row_cx_reset(f.pg_state.cast());
-        st
+        res
     }
 }
-unsafe fn pass_park_partitions(
-    f: &mut CSiftAggFirst,
-    p: &mut FirstPass,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+
+unsafe fn pass_park_partitions(f: &mut CSiftAggFirst, p: &mut FirstPass) -> Result<(), SiftError> {
     unsafe {
         for i in 0..FIRST_PARTS {
             if p.part[i].is_null() {
@@ -295,13 +251,10 @@ unsafe fn pass_park_partitions(
             if f.npending == f.pending_cap {
                 let ncap = (f.pending_cap * 2).max(16);
                 let ptr = if f.pending.is_null() {
-                    alloc_pg_bytes(f.cx, ncap * size_of::<FirstSpill>(), 8, false, err)
+                    pg_alloc_bytes(f.cx, ncap * size_of::<FirstSpill>(), 8, false)?
                 } else {
-                    realloc_pg_bytes(f.pending.cast(), ncap * size_of::<FirstSpill>(), err)
+                    pg_realloc_bytes(f.pending.cast(), ncap * size_of::<FirstSpill>())?
                 };
-                if ptr.is_null() {
-                    return SiftStatus::ErrOom;
-                }
                 f.pending = ptr.cast();
                 f.pending_cap = ncap;
             }
@@ -312,69 +265,57 @@ unsafe fn pass_park_partitions(
             f.npending += 1;
             p.part[i] = ptr::null_mut();
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
+
 pub unsafe fn sift_rs_agg_first_new(
     cx: *mut HostMemCtx,
     tupdesc: *mut sift_abi::PgTupleDesc,
     keys: *const CSiftAggFirstKeys,
     budget: u64,
-    out: *mut *mut CSiftAggFirst,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut CSiftAggFirst, SiftError> {
     unsafe {
         let f_ptr =
-            alloc_pg_bytes(cx, size_of::<CSiftAggFirst>(), 8, true, err).cast::<CSiftAggFirst>();
-        if f_ptr.is_null() {
-            return SiftStatus::ErrOom;
-        }
+            pg_alloc_bytes(cx, size_of::<CSiftAggFirst>(), 8, true)?.cast::<CSiftAggFirst>();
         let f = &mut *f_ptr;
         f.cx = cx;
         f.desc = tupdesc.cast();
         f.k = *keys;
         f.budget = budget;
-        crate::try_status!(crate::common::status(
-            sift_r3_first_init_pg(cx, tupdesc.cast(), keys, (&raw mut f.pg_state).cast()),
-            err
-        ));
-        *out = f_ptr;
+        sift_r3_first_init_pg(cx, tupdesc.cast(), keys, (&raw mut f.pg_state).cast())?;
+        Ok(f_ptr)
     }
-    SiftStatus::Ok
 }
+
 pub unsafe fn sift_rs_agg_first_offer(
     f_ptr: *mut CSiftAggFirst,
     slot: *mut sift_abi::HostSlot,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let f = &mut *f_ptr;
         if f.cur.is_null() {
-            let mut p = ptr::null_mut();
-            crate::try_status!(pass_new(f, 0, &mut p, err));
-            f.cur = p;
+            f.cur = pass_new(f, 0)?;
         }
         f.st.rows += 1;
         let cur = f.cur;
-        pass_offer(f, &mut *cur, slot, err)
+        pass_offer(f, &mut *cur, slot)
     }
 }
+
 pub unsafe fn sift_rs_agg_first_next(
     f_ptr: *mut CSiftAggFirst,
     slot: *mut sift_abi::HostSlot,
-    got_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
         let f = &mut *f_ptr;
         if !f.started {
             f.started = true;
             if f.cur.is_null() {
-                *got_out = false;
-                return SiftStatus::Ok;
+                return Ok(false);
             }
             let cur = f.cur;
-            crate::try_status!(pass_park_partitions(f, &mut *cur, err));
+            pass_park_partitions(f, &mut *cur)?;
         }
         while !f.cur.is_null() {
             let cur_ptr = f.cur;
@@ -383,24 +324,19 @@ pub unsafe fn sift_rs_agg_first_next(
                 let first_call = p.emit_at == 0;
                 p.emit_at = p.emit_at.wrapping_add(1);
                 let mut got = false;
-                let st = crate::common::status(
-                    sift_r3_first_sort_next(
-                        f.pg_state.cast(),
-                        &f.k,
-                        p.cx,
-                        p.sort.cast(),
-                        first_call,
-                        &mut p.last,
-                        slot,
-                        &mut got,
-                    ),
-                    err,
-                );
-                sift_pg_base::try_status!(st);
+                sift_r3_first_sort_next(
+                    f.pg_state.cast(),
+                    &f.k,
+                    p.cx,
+                    p.sort.cast(),
+                    first_call,
+                    &mut p.last,
+                    slot,
+                    &mut got,
+                )?;
                 if got {
                     f.st.groups += 1;
-                    *got_out = true;
-                    return SiftStatus::Ok;
+                    return Ok(true);
                 }
             } else {
                 while p.emit_at < p.cap {
@@ -410,8 +346,7 @@ pub unsafe fn sift_rs_agg_first_next(
                     if !tup.is_null() {
                         sift_r3_first_store_tup(tup, slot.cast());
                         f.st.groups += 1;
-                        *got_out = true;
-                        return SiftStatus::Ok;
+                        return Ok(true);
                     }
                 }
             }
@@ -420,60 +355,46 @@ pub unsafe fn sift_rs_agg_first_next(
             if f.npending > 0 {
                 f.npending -= 1;
                 let sp = *f.pending.add(f.npending);
-                let mut next_p = ptr::null_mut();
-                let st = pass_new(f, sp.level, &mut next_p, err);
-                if !st.is_ok() {
-                    sift_r3_first_tstore_end(sp.rows);
-                    return st;
-                }
-                loop {
-                    let (mut sp_slot, mut got) = (ptr::null_mut(), false);
-                    let st = crate::common::status(
+                let next_p = match pass_new(f, sp.level) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        sift_r3_first_tstore_end(sp.rows);
+                        return Err(e);
+                    }
+                };
+                let replay = (|| -> Result<(), SiftError> {
+                    loop {
+                        let (mut sp_slot, mut got) = (ptr::null_mut(), false);
                         sift_r3_first_tstore_get(
                             f.pg_state.cast(),
                             sp.rows,
                             &mut sp_slot,
                             &mut got,
-                        ),
-                        err,
-                    );
-                    if !st.is_ok() {
-                        sift_r3_first_tstore_end(sp.rows);
-                        pass_free(next_p);
-                        return st;
+                        )?;
+                        if !got {
+                            break;
+                        }
+                        check_interrupts()?;
+                        pass_offer(f, &mut *next_p, sp_slot.cast())?;
                     }
-                    if !got {
-                        break;
-                    }
-                    let st = sift_host_check_interrupts(err);
-                    if !st.is_ok() {
-                        sift_r3_first_tstore_end(sp.rows);
-                        pass_free(next_p);
-                        return st;
-                    }
-                    let st = pass_offer(f, &mut *next_p, sp_slot.cast(), err);
-                    if !st.is_ok() {
-                        sift_r3_first_tstore_end(sp.rows);
-                        pass_free(next_p);
-                        return st;
-                    }
-                }
+                    Ok(())
+                })();
                 sift_r3_first_tstore_end(sp.rows);
-                let st = pass_park_partitions(f, &mut *next_p, err);
-                if !st.is_ok() {
+                if let Err(e) = replay.and_then(|()| pass_park_partitions(f, &mut *next_p)) {
                     pass_free(next_p);
-                    return st;
+                    return Err(e);
                 }
                 f.cur = next_p;
             }
         }
-        *got_out = false;
+        Ok(false)
     }
-    SiftStatus::Ok
 }
+
 pub unsafe fn sift_agg_first_stats(f: *const CSiftAggFirst) -> *const CSiftAggFirstStats {
     unsafe { &(*f).st }
 }
+
 pub unsafe fn sift_agg_first_free(f_ptr: *mut CSiftAggFirst) {
     unsafe {
         let f = &mut *f_ptr;

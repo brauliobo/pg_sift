@@ -3,7 +3,7 @@ use crate::abi::pg_leaves::{c_try, check_interrupts};
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::{CSiftAggSlot64, allocate};
 use crate::c::sift_host_free;
-use crate::common::{acc_count, ht_next_occupied, status};
+use crate::common::{acc_count, ht_next_occupied};
 use crate::consts::{SAGG_COUNT, SAGG_COUNT_STAR};
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::compact_emit::{
@@ -18,7 +18,7 @@ use crate::leaf::grp_rec_out::agg_datum;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 const INT8_LT_OPERATOR: u32 = 412;
 const INT8_GT_OPERATOR: u32 = 413;
@@ -366,29 +366,23 @@ pub unsafe fn sift_rs_topk_run_next(
 }
 fn run_wants_with(
     r: &mut CSiftAggTopKRun,
-    wants_out: &mut bool,
-    check: impl FnOnce(*mut CSiftGTopK, *mut bool) -> SiftStatus,
-) -> SiftStatus {
-    {
-        let mut wants = false;
-        crate::try_status!(check(r.heap, &mut wants));
-        if !wants {
-            r.refused += 1;
-        }
-        *wants_out = wants;
+    check: impl FnOnce(*mut CSiftGTopK, *mut bool) -> Result<(), SiftError>,
+) -> Result<bool, SiftError> {
+    let mut wants = false;
+    check(r.heap, &mut wants)?;
+    if !wants {
+        r.refused += 1;
     }
-    SiftStatus::Ok
+    Ok(wants)
 }
 pub unsafe fn sift_rs_topk_run_wants(
     r_ptr: &mut CSiftAggTopKRun,
     value: TopKValueFn,
     ctx: *mut c_void,
-    wants_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
-        run_wants_with(&mut *r_ptr, wants_out, |h, w| {
-            sift_rs_gtopk_wants(h, value, ctx, w, err)
+        run_wants_with(r_ptr, |h, w| {
+            crate::guard::call_host(|eb| sift_rs_gtopk_wants(h, value, ctx, w, eb))
         })
     }
 }
@@ -396,12 +390,10 @@ pub unsafe fn sift_rs_topk_run_wants_compare(
     r_ptr: &mut CSiftAggTopKRun,
     compare: TopKCompareFn,
     ctx: *mut c_void,
-    wants_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
-        run_wants_with(&mut *r_ptr, wants_out, |h, w| {
-            sift_rs_gtopk_wants_compare(h, compare, ctx, w, err)
+        run_wants_with(r_ptr, |h, w| {
+            crate::guard::call_host(|eb| sift_rs_gtopk_wants_compare(h, compare, ctx, w, eb))
         })
     }
 }
@@ -409,15 +401,10 @@ pub unsafe fn sift_rs_topk_run_put(
     r: &mut CSiftAggTopKRun,
     values: *const u64,
     isnull: *const bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let st = status(sift_rs_gtopk_put(&mut *r.heap, values, isnull), err);
-        if st.is_ok() {
-            r.put += 1;
-        }
-        st
-    }
+) -> Result<(), SiftError> {
+    unsafe { sift_rs_gtopk_put(&mut *r.heap, values, isnull)? };
+    r.put += 1;
+    Ok(())
 }
 pub unsafe fn sift_agg_topk_run_dropped(r: *const CSiftAggTopKRun) -> u64 {
     unsafe {

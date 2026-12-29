@@ -90,8 +90,11 @@ impl FusedDistGroup {
                 } else {
                     &*pag_bins(cdr, grp_p)
                 };
-                if two_bin_count_sum(bins, self.bin_mask, two_preagg_cell_fcnt(cdr, &ctx.pb, grp_p))
-                    == 0
+                if two_bin_count_sum(
+                    bins,
+                    self.bin_mask,
+                    two_preagg_cell_fcnt(cdr, &ctx.pb, grp_p),
+                ) == 0
                 {
                     self.cur_valid = false;
                     return;
@@ -183,15 +186,7 @@ pub(super) unsafe fn build_fused_dist_groups(
                     ptr::null()
                 };
                 groups.push(FusedDistGroup::new(
-                    mode,
-                    d,
-                    is_str,
-                    vtype,
-                    has_bin,
-                    bin_mask,
-                    zval,
-                    dict,
-                    j as i32,
+                    mode, d, is_str, vtype, has_bin, bin_mask, zval, dict, j as i32,
                 ));
             }
         }

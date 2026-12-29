@@ -401,69 +401,67 @@ pub unsafe fn sift_rs_group_rows_if_over(
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        let lim = (*g).budget.wrapping_sub((*g).dist_budget);
-        if (*g).dist_put.is_some() {
-            return SiftStatus::Ok;
-        }
-        if (*g).frozen {
-            crate::try_status!(sift_r3_sp_rows_spill_if_grown(g.cast(), err));
-            return sift_rs_group_mem_check(g.cast(), false, err);
-        }
-        if (*g).nsets == 1 && !group_rows_sorting(g) {
-            crate::try_status!(crate::common::status(
-                group_try_twolevel(g, set_at_mut(g, 0)),
-                err
-            ));
-        }
-        group_note_peak(g.cast());
-        let bytes = group_group_bytes(g.cast());
-        let tx_cap = (*g).tx.cap;
-        let growth = tx_cap - tx_cap.min(arena_cap);
-        let set0 = set_at(g, 0);
-        if !group_rows_sorting(g)
-            && (*set0).tlht.is_null()
-            && bytes.wrapping_sub(growth) > lim
-            && bytes <= lim.saturating_add(lim / 2)
-            && !arena_full(g)
-            && group_rows_cheaper(g)
-        {
-            crate::common::status(sift_r3_sp_group_freeze(g.cast()), err)
-        } else {
-            sift_rs_group_spill_if_over(g.cast(), err)
-        }
+        crate::common::status(
+            (|| -> Result<(), sift_host::SiftError> {
+                let lim = (*g).budget.wrapping_sub((*g).dist_budget);
+                if (*g).dist_put.is_some() {
+                    return Ok(());
+                }
+                if (*g).frozen {
+                    crate::guard::call_host(|eb| sift_r3_sp_rows_spill_if_grown(g.cast(), eb))?;
+                    return native_group_mem_check(g, false);
+                }
+                if (*g).nsets == 1 && !group_rows_sorting(g) {
+                    group_try_twolevel(g, set_at_mut(g, 0))?;
+                }
+                group_note_peak(g.cast());
+                let bytes = group_group_bytes(g.cast());
+                let tx_cap = (*g).tx.cap;
+                let growth = tx_cap - tx_cap.min(arena_cap);
+                let set0 = set_at(g, 0);
+                if !group_rows_sorting(g)
+                    && (*set0).tlht.is_null()
+                    && bytes.wrapping_sub(growth) > lim
+                    && bytes <= lim.saturating_add(lim / 2)
+                    && !arena_full(g)
+                    && group_rows_cheaper(g)
+                {
+                    sift_r3_sp_group_freeze(g.cast())
+                } else {
+                    native_group_spill_if_over(g)
+                }
+            })(),
+            err,
+        )
     }
 }
 pub unsafe fn sift_rs_group_spill_open(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        group_note_peak(g.cast());
-        let (nsets, iter_budget) = ((*g).nsets, (*g).budget / 4 * 3);
-        for s in 0..nsets {
-            let set = set_at_mut(g, s);
-            if (*set).nk > 0 {
-                if !(*set).tlht.is_null() {
-                    crate::try_status!(crate::common::status(
-                        sift_r3_sp_tlht_free(set.cast()),
-                        err
-                    ));
-                } else {
-                    crate::try_status!(crate::common::status(
-                        sift_r3_sp_ht_destroy((&raw mut (*set).ht).cast()),
-                        err
-                    ));
+        crate::common::status(
+            (|| -> Result<(), sift_host::SiftError> {
+                group_note_peak(g.cast());
+                let (nsets, iter_budget) = ((*g).nsets, (*g).budget / 4 * 3);
+                for s in 0..nsets {
+                    let set = set_at_mut(g, s);
+                    if (*set).nk > 0 {
+                        if !(*set).tlht.is_null() {
+                            sift_r3_sp_tlht_free(set.cast())?;
+                        } else {
+                            sift_r3_sp_ht_destroy((&raw mut (*set).ht).cast())?;
+                        }
+                        let spill = (*set).spill;
+                        if !spill.is_null() {
+                            let mut it = ptr::null_mut();
+                            sift_r3_sp_gspill_iter_begin(spill.cast(), iter_budget, &mut it)?;
+                            (*set).it = it.cast();
+                        }
+                    }
                 }
-                let spill = (*set).spill;
-                if !spill.is_null() {
-                    let mut it = ptr::null_mut();
-                    crate::try_status!(crate::common::status(
-                        sift_r3_sp_gspill_iter_begin(spill.cast(), iter_budget, &mut it),
-                        err
-                    ));
-                    (*set).it = it.cast();
-                }
-            }
-        }
-        SiftStatus::Ok
+                Ok(())
+            })(),
+            err,
+        )
     }
 }
 unsafe fn vec_row_bytes(
@@ -522,38 +520,35 @@ pub unsafe fn sift_rs_group_wide_row_bytes(
     let set = set.cast::<CAggSet>();
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        let mut bytes: u64 = 0;
-        if (*set).wide {
-            let nk = (*set).nk;
-            let kidx = (*set).kidx.as_ptr();
-            for i in 0..nk {
-                let mut b: u64 = 0;
-                crate::try_status!(crate::common::status(
-                    vec_row_bytes(
-                        (*keyvec.add(*kidx.add(i as usize) as usize)).cast(),
-                        r,
-                        &mut b
-                    ),
-                    err
-                ));
-                bytes += b;
-            }
-        }
-        if (*g).own_recs {
-            let spec = (*g).spec;
-            for (j, call) in calls(&*spec).iter().enumerate() {
-                if is_text_slot(call) || is_gen_call(call) {
-                    let mut b: u64 = 0;
-                    crate::try_status!(crate::common::status(
-                        vec_row_bytes((*argvec.add(j)).cast(), r, &mut b),
-                        err
-                    ));
-                    bytes += b;
+        crate::common::status(
+            (|| -> Result<(), sift_host::SiftError> {
+                let mut bytes: u64 = 0;
+                if (*set).wide {
+                    let kidx = (*set).kidx.as_ptr();
+                    for i in 0..(*set).nk {
+                        let mut b = 0u64;
+                        vec_row_bytes(
+                            (*keyvec.add(*kidx.add(i as usize) as usize)).cast(),
+                            r,
+                            &mut b,
+                        )?;
+                        bytes += b;
+                    }
                 }
-            }
-        }
-        *out_bytes = bytes;
-        SiftStatus::Ok
+                if (*g).own_recs {
+                    for (j, call) in calls(&*(*g).spec).iter().enumerate() {
+                        if is_text_slot(call) || is_gen_call(call) {
+                            let mut b = 0u64;
+                            vec_row_bytes((*argvec.add(j)).cast(), r, &mut b)?;
+                            bytes += b;
+                        }
+                    }
+                }
+                *out_bytes = bytes;
+                Ok(())
+            })(),
+            err,
+        )
     }
 }
 pub unsafe fn sift_rs_group_spill_next(

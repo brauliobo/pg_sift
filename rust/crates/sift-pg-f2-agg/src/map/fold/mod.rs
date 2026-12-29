@@ -94,7 +94,8 @@ pub(crate) unsafe fn sift_agg_map_cell_passes(
         let pb = &(*m).pb;
         if pb.key_eq_exact {
             let kd = pb.key_dim as usize;
-            if (((*grp).dim_null_mask >> kd) & 1) != 0 || (*grp).keys[kd] != i64::from(pb.key_eq_code)
+            if (((*grp).dim_null_mask >> kd) & 1) != 0
+                || (*grp).keys[kd] != i64::from(pb.key_eq_code)
             {
                 return false;
             }

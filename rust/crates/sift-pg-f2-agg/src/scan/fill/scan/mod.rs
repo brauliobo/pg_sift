@@ -415,14 +415,14 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
                     cx: cur_cx,
                 };
                 if !(*s).rows.is_null() {
-                    let _ = sift_rs_agg_rows_update(
+                    if let Err(e) = sift_rs_agg_rows_update(
                         (*s).rows.cast(),
                         ptr::addr_of!((*s).bs),
                         (*s).keyvec,
                         tid.add(off as usize),
-                        eb,
-                    );
-                    sift_pg_base::try_status!(err_status(eb));
+                    ) {
+                        return sift_pg_base::guard::write_error(eb, &e);
+                    }
                 }
                 let has_elide = (*s).batch_filter_all_true != 0 && !(*s).group.is_null();
                 if has_elide {

@@ -93,16 +93,16 @@ fn aux_part_c(p: &CSiftAuxPart) -> F2RsAuxPartC {
         compact_vers: p.compact_vers,
     }
 }
-unsafe extern "C" fn hook_vers_v2(sec: *const u8, len: u64, rows: u64) -> *const c_char {
+unsafe fn hook_vers_v2(sec: *const u8, len: u64, rows: u64) -> *const c_char {
     unsafe { sift_vers_v2_validate(sec.cast(), len, rows) }
 }
-unsafe extern "C" fn hook_dist_packed(ref_bytes: *const u8, set: *const u8, _len: u32) -> bool {
+unsafe fn hook_dist_packed(ref_bytes: *const u8, set: *const u8, _len: u32) -> bool {
     unsafe {
         sift_preagg_distinct_unpack(ref_bytes.cast(), set, ptr::null_mut(), ptr::null_mut(), 0)
             != u32::MAX
     }
 }
-unsafe extern "C" fn hook_sketch_spec(spec_bytes: *const u8, ncols: u16) -> bool {
+unsafe fn hook_sketch_spec(spec_bytes: *const u8, ncols: u16) -> bool {
     let b = unsafe { core::slice::from_raw_parts(spec_bytes, 8) };
     let leaf = u16::from_ne_bytes([b[0], b[1]]);
     let kind = u16::from_ne_bytes([b[2], b[3]]);
@@ -117,7 +117,7 @@ unsafe extern "C" fn hook_sketch_spec(spec_bytes: *const u8, ncols: u16) -> bool
         (SIFT_KLL_K_MIN..=SIFT_KLL_K_MAX).contains(&k)
     }
 }
-unsafe extern "C" fn hook_preagg_compat(
+unsafe fn hook_preagg_compat(
     version: u16,
     ngranules: u32,
     cd_raw: *const u8,
@@ -134,7 +134,7 @@ unsafe extern "C" fn hook_preagg_compat(
             || version >= SIFT_PREAGG_SKETCH_VERSION
     }
 }
-unsafe extern "C" fn hook_unpack_group_hdr(
+unsafe fn hook_unpack_group_hdr(
     version: u16,
     raw: *const u8,
     null_mask_out: *mut u16,
@@ -158,7 +158,7 @@ unsafe extern "C" fn hook_unpack_group_hdr(
         }
     }
 }
-unsafe extern "C" fn hook_sketch_blob(is_hll: bool, blob: *const u8, len: u32) -> bool {
+unsafe fn hook_sketch_blob(is_hll: bool, blob: *const u8, len: u32) -> bool {
     unsafe {
         if is_hll {
             sift_hll_check(blob, len)
@@ -167,13 +167,13 @@ unsafe extern "C" fn hook_sketch_blob(is_hll: bool, blob: *const u8, len: u32) -
         }
     }
 }
-unsafe extern "C" fn hook_unpack_gran(
+unsafe fn hook_unpack_gran(
     is_soa: bool,
     cd_raw: *const u8,
     raw: *const u8,
     raw_len: u32,
     push_ctx: *mut c_void,
-    push_fn: unsafe extern "C" fn(*mut c_void, *const u8, u32),
+    push_fn: unsafe fn(*mut c_void, *const u8, u32),
     gc_out: *mut u32,
 ) -> bool {
     unsafe {

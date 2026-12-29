@@ -177,7 +177,7 @@ pub unsafe fn sift_two_fold_direct_const(
         }
     }
 }
-unsafe fn put_val(inp: &TwoIn, r: u16, d: usize, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn put_val(inp: &TwoIn, r: u16, d: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
         match inp.vtype as u32 {
             SVEC_I32 => {
@@ -187,7 +187,6 @@ unsafe fn put_val(inp: &TwoIn, r: u16, d: usize, err: *mut SiftErrBuf) -> SiftSt
                     d as i32
                 };
                 *inp.data.cast::<i32>().add(r as usize) = v;
-                SiftStatus::Ok
             }
             SVEC_F64 => {
                 let v = if inp.typid == FLOAT4OID {
@@ -196,30 +195,23 @@ unsafe fn put_val(inp: &TwoIn, r: u16, d: usize, err: *mut SiftErrBuf) -> SiftSt
                     f64::from_bits(d as u64)
                 };
                 *inp.data.cast::<f64>().add(r as usize) = v;
-                SiftStatus::Ok
             }
             SVEC_BOOL => {
                 *inp.data.cast::<u8>().add(r as usize) = u8::from((d & 0xff) != 0);
-                SiftStatus::Ok
             }
-            SVEC_STRVIEW => crate::common::status(sift_r3_tf_put_strview(inp.data, r, d), err),
+            SVEC_STRVIEW => return sift_r3_tf_put_strview(inp.data, r, d),
             SVEC_DATUM => {
                 let mut copied = 0usize;
-                crate::try_status!(sift_r3_tf_datum_copy(
-                    d,
-                    inp.typbyval,
-                    inp.typlen,
-                    &mut copied,
-                    err
-                ));
+                crate::guard::call_host(|eb| {
+                    sift_r3_tf_datum_copy(d, inp.typbyval, inp.typlen, &mut copied, eb)
+                })?;
                 *inp.data.cast::<usize>().add(r as usize) = copied;
-                SiftStatus::Ok
             }
             _ => {
                 *inp.data.cast::<i64>().add(r as usize) = d as i64;
-                SiftStatus::Ok
             }
         }
+        Ok(())
     }
 }
 unsafe fn put_input(
@@ -227,18 +219,17 @@ unsafe fn put_input(
     row: u16,
     d: usize,
     isnull: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     if row == 0 {
         inp.valid = [0; SIFT_VEC_WORDS];
         inp.all_valid = true;
     }
     inp.all_valid &= !isnull;
     if isnull {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     inp.valid[(row >> 6) as usize] |= 1u64 << (row & 63);
-    unsafe { put_val(inp, row, d, err) }
+    unsafe { put_val(inp, row, d) }
 }
 unsafe fn flush_fold(f: &mut TwoFold) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -334,19 +325,14 @@ unsafe fn eval_spine_slot(
     idx: usize,
     spine: *mut c_void,
     reset_ecxt: bool,
-    d_out: *mut usize,
-    nonnull_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(usize, bool), sift_host::SiftError> {
     unsafe {
-        *d_out = 0;
         if spine.is_null() {
-            *nonnull_out = false;
-            return SiftStatus::Ok;
+            return Ok((0, false));
         }
-        let mut isnull = true;
+        let (mut d, mut isnull) = (0usize, true);
         if inp.spine_expr {
-            (*d_out, isnull) = match eval_fold_expr(
+            (d, isnull) = eval_fold_expr(
                 f.econtext,
                 ptr::null_mut(),
                 if reset_ecxt {
@@ -356,18 +342,11 @@ unsafe fn eval_spine_slot(
                 },
                 (*f.inp.add(idx)).expr,
                 reset_ecxt,
-            ) {
-                Ok(pair) => pair,
-                Err(e) => return crate::guard::write_error(err, &e),
-            };
+            )?;
         } else if inp.has_var && inp.varno == pg_layout().outer_var {
-            crate::try_status!(crate::common::status(
-                sift_r3_tf_slot_getattr(spine.cast(), inp.varattno, d_out, &mut isnull),
-                err
-            ));
+            sift_r3_tf_slot_getattr(spine.cast(), inp.varattno, &mut d, &mut isnull)?;
         }
-        *nonnull_out = !isnull;
-        SiftStatus::Ok
+        Ok((d, !isnull))
     }
 }
 pub unsafe fn sift_rs_two_fold_eval_spine(
@@ -380,24 +359,21 @@ pub unsafe fn sift_rs_two_fold_eval_spine(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let inp = &*inputs.add(input as usize);
-        let mut nonnull = false;
-        crate::try_status!(eval_spine_slot(
-            &mut *(f),
-            inp,
-            input as usize,
-            spine,
-            true,
-            out,
-            &mut nonnull,
-            err
-        ));
-        if !nonnull && !inp.otherwise_node.is_null() {
-            *out = inp.otherwise_val;
-            nonnull = !inp.otherwise_null;
-        }
-        *out_nonnull = nonnull;
-        SiftStatus::Ok
+        crate::common::status(
+            (|| -> Result<(), sift_host::SiftError> {
+                let inp = &*inputs.add(input as usize);
+                let (mut d, mut nonnull) =
+                    eval_spine_slot(&mut *f, inp, input as usize, spine, true)?;
+                if !nonnull && !inp.otherwise_node.is_null() {
+                    d = inp.otherwise_val;
+                    nonnull = !inp.otherwise_null;
+                }
+                *out = d;
+                *out_nonnull = nonnull;
+                Ok(())
+            })(),
+            err,
+        )
     }
 }
 #[derive(Debug)]
@@ -446,29 +422,25 @@ pub unsafe fn sift_rs_two_fold_merge_vecs(
 }
 unsafe fn fold_row_in_bcx(
     f: *mut TwoFold,
-    err: *mut SiftErrBuf,
-    eval_input: impl Fn(usize, &mut usize, &mut bool) -> SiftStatus,
-) -> SiftStatus {
+    eval_input: impl Fn(usize) -> Result<(usize, bool), sift_host::SiftError>,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let old = crate::shared::externs::sift_cpg_mcxt_switch((*f).bcx.cast());
-        let st = (|| {
+        let res = (|| -> Result<(), sift_host::SiftError> {
             for i in 0..(*f).ninputs as usize {
-                let (mut d, mut isnull) = (0usize, false);
-                let st = eval_input(i, &mut d, &mut isnull);
-                sift_pg_base::try_status!(st);
-                let st = put_input(&mut *(*f).inp.add(i), (*f).n, d, isnull, err);
-                sift_pg_base::try_status!(st);
+                let (d, isnull) = eval_input(i)?;
+                put_input(&mut *(*f).inp.add(i), (*f).n, d, isnull)?;
             }
-            SiftStatus::Ok
+            Ok(())
         })();
         crate::shared::externs::sift_cpg_mcxt_switch(old);
-        sift_pg_base::try_status!(st);
+        res?;
         (*f).cells += 1;
         (*f).n += 1;
         if (*f).n as usize == SIFT_VEC_LEN {
-            return crate::common::status(flush_fold(&mut *(f)), err);
+            return flush_fold(&mut *f);
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_two_fold_values(
@@ -481,39 +453,48 @@ pub unsafe fn sift_rs_two_fold_values(
 ) -> SiftStatus {
     unsafe {
         sift_r3_tf_set_outer_tuple((*f).econtext, spine.cast());
-        fold_row_in_bcx(f, err, |i, d_out, isnull_out| {
-            let inp = &*inputs.add(i);
-            let mut nonnull = false;
-            crate::try_status!(eval_spine_slot(
-                &mut *(f),
-                inp,
-                i,
-                spine,
+        crate::common::status(
+            fold_row_in_bcx(f, |i| {
+                let inp = &*inputs.add(i);
+                let (mut d, nonnull) = eval_spine_slot(&mut *f, inp, i, spine, false)?;
+                let mut isnull = !nonnull;
+                if isnull
+                    && inp.has_var
+                    && inp.varno != pg_layout().outer_var
+                    && !values.is_null()
+                    && direct_keeps(inp, values, nulls)
+                {
+                    let k = (inp.varattno - 1) as usize;
+                    d = *values.add(k);
+                    isnull = *nulls.add(k);
+                }
+                if isnull
+                    && !inp.otherwise_node.is_null()
+                    && (inp.has_var || direct_keeps(inp, values, nulls))
+                {
+                    d = inp.otherwise_val;
+                    isnull = inp.otherwise_null;
+                }
+                Ok((d, isnull))
+            }),
+            err,
+        )
+    }
+}
+pub(crate) unsafe fn two_fold_cell(
+    f: *mut TwoFold,
+    cell: *mut u8,
+    spine: *mut u8,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        fold_row_in_bcx(f, |i| {
+            eval_fold_expr(
+                (*f).econtext,
+                cell.cast(),
+                spine.cast(),
+                (*(*f).inp.add(i)).expr,
                 false,
-                d_out,
-                &mut nonnull,
-                err
-            ));
-            let mut isnull = !nonnull;
-            if isnull
-                && inp.has_var
-                && inp.varno != pg_layout().outer_var
-                && !values.is_null()
-                && direct_keeps(inp, values, nulls)
-            {
-                let k = (inp.varattno - 1) as usize;
-                *d_out = *values.add(k);
-                isnull = *nulls.add(k);
-            }
-            if isnull
-                && !inp.otherwise_node.is_null()
-                && (inp.has_var || direct_keeps(inp, values, nulls))
-            {
-                *d_out = inp.otherwise_val;
-                isnull = inp.otherwise_null;
-            }
-            *isnull_out = isnull;
-            SiftStatus::Ok
+            )
         })
     }
 }
@@ -523,21 +504,7 @@ pub unsafe fn sift_rs_two_fold_cell(
     spine: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        fold_row_in_bcx(f, err, |i, d_out, isnull_out| {
-            crate::common::status(
-                eval_fold_expr(
-                    (*f).econtext,
-                    cell.cast(),
-                    spine.cast(),
-                    (*(*f).inp.add(i)).expr,
-                    false,
-                )
-                .map(|pair| (*d_out, *isnull_out) = pair),
-                err,
-            )
-        })
-    }
+    unsafe { crate::common::status(two_fold_cell(f, cell.cast(), spine.cast()), err) }
 }
 pub unsafe fn sift_rs_two_fold_finish(
     f: *mut TwoFold,

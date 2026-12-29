@@ -387,7 +387,12 @@ pub(super) struct CellRows {
     pub(super) kdim: u32,
     pub(super) periods: u32,
 }
-pub(super) unsafe fn cell_rows(m: *mut CMapPreagg, pl: &CMapCellPlan, ncells: u32, ci: usize) -> CellRows {
+pub(super) unsafe fn cell_rows(
+    m: *mut CMapPreagg,
+    pl: &CMapCellPlan,
+    ncells: u32,
+    ci: usize,
+) -> CellRows {
     unsafe {
         let ldim = if pl.ldim_first.is_null() {
             0
@@ -723,12 +728,8 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
                             {
                                 continue;
                             }
-                            if cell_passes_bin_mask(
-                                grp,
-                                cdr.nmeasures,
-                                (*m).pb.where_bin_mask,
-                                bm,
-                            ) {
+                            if cell_passes_bin_mask(grp, cdr.nmeasures, (*m).pb.where_bin_mask, bm)
+                            {
                                 let cm = cell_rows(m, pl, (*gran).ncells, ci);
                                 let (dict, val) = dim_dict_and_val(grp);
                                 n = push_bin(grp, dict, &[val], -1, sub_ndist as i32, cm, n);

@@ -24,7 +24,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::{sift_err_fill, sift_radix_init, sift_radix_publish};
 pub const SIFT_PAR_DISTINCT_MM_MAX: usize = 4;
 pub use sift_pg_base::abi::consts::SIFT_ERR_WORK_MEM;
-type DistFillFn = unsafe extern "C" fn(
+type DistFillFn = unsafe fn(
     *mut c_void,
     c_int,
     u32,

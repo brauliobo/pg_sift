@@ -51,17 +51,14 @@ pub(super) unsafe fn cells_dist_grouped(
             if f >= 0 {
                 let arms = dist_cell_arms(g_ref, f, aggs, i);
                 if arms != 0 {
-                    crate::guard::call_host(|__eb| {
-                        sift_r3_cells_dist_fused_group_arms(
-                            g,
-                            set,
-                            f,
-                            *argvec.add(agg as usize),
-                            arms,
-                            chunk,
-                            __eb,
-                        )
-                    })?;
+                    sift_r3_cells_dist_fused_group_arms(
+                        g,
+                        set,
+                        f,
+                        *argvec.add(agg as usize),
+                        arms,
+                        chunk,
+                    )?;
                 }
             } else {
                 dist_nan(

@@ -306,15 +306,7 @@ pub unsafe fn flat_add(
     unsafe {
         let (cx, nd) = ((*g).cx, (*g).ndist as usize);
         let ds = &mut (*set).dstate;
-        crate::guard::call_host(|__eb| {
-            crate::group::dist_ops::ensure_dist_slot_pair(
-                cx,
-                &mut ds.flat,
-                &mut ds.flat_moved,
-                nd,
-                __eb,
-            )
-        })?;
+        crate::group::dist_ops::ensure_dist_slot_pair(cx, &mut ds.flat, &mut ds.flat_moved, nd)?;
         let (flat_arr, moved_arr) = ((*set).dstate.flat, (*set).dstate.flat_moved);
         let mut done = 0u32;
         if !*moved_arr.add(slot as usize) {
@@ -498,12 +490,12 @@ pub unsafe fn sift_rs_group_dist_plain(
         if !has_put && (*set).nk == 0 && !row_key {
             let mut vals = [0u64; VEC_LEN];
             let mut n = 0usize;
-            crate::group::dist_ops::for_each_mask_bit(take, usize::from(n_raw), |r| {
+            let _ = crate::group::dist_ops::for_each_mask_bit(take, usize::from(n_raw), |r| {
                 if vec_is_valid(v, r) {
                     vals[n] = vec_int_at(v, r) as u64;
                     n += 1;
                 }
-                SiftStatus::Ok
+                Ok(())
             });
             if n > 0 {
                 return crate::common::status(flat_add(g, set, slot, vals.as_ptr(), n as u32), err);
@@ -549,24 +541,17 @@ pub unsafe fn sift_rs_group_dist_plain(
         let mut ds = ptr::null_mut();
         crate::try_status!(dict_slot_of(g, set, slot, &mut ds, err));
         (*ds).mixed = true;
-        crate::try_status!(crate::group::dist_ops::for_each_mask_bit(
-            take,
-            usize::from(n_raw),
-            |r| {
+        crate::try_status!(crate::common::status(
+            crate::group::dist_ops::for_each_mask_bit(take, usize::from(n_raw), |r| {
                 if nxcols == 0 && !vec_is_valid(v, r) {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 if !has_put && !row_key {
-                    return crate::common::status(
-                        sift_r3_dist_add_u64(d.cast(), slot, vec_int_at(v, r) as u64),
-                        err,
-                    );
+                    return sift_r3_dist_add_u64(d.cast(), slot, vec_int_at(v, r) as u64);
                 }
-                crate::common::status(
-                    sift_r3_dist_plain_row(g, set, j, slot, row_key, argvec, r as u16),
-                    err,
-                )
-            }
+                sift_r3_dist_plain_row(g, set, j, slot, row_key, argvec, r as u16)
+            }),
+            err,
         ));
     }
     SiftStatus::Ok

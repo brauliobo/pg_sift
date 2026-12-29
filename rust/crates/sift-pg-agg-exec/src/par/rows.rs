@@ -16,7 +16,7 @@ use sift_pg_core::sys::runtime::shm_par::{
 pub const SIFT_PAR_ROWS_MAX_KEYS: usize = 12;
 use crate::consts::SIFT_PAR_ROWS_K_MAX;
 const STR_BYTES_MAX: usize = 64 << 10;
-type FillFn = unsafe extern "C" fn(
+type FillFn = unsafe fn(
     arg: *mut c_void,
     t: c_int,
     lo: u32,
@@ -25,7 +25,7 @@ type FillFn = unsafe extern "C" fn(
     batch: *mut CSiftParRowsBatch,
     err: *mut CSiftErr,
 ) -> bool;
-type EmitFn = unsafe extern "C" fn(arg: *mut c_void, row: *const CSiftParRowsRow);
+type EmitFn = unsafe fn(arg: *mut c_void, row: *const CSiftParRowsRow);
 type TopKBetterFn = unsafe extern "C" fn(*const c_void, *const c_void, *const c_void) -> bool;
 type TopKStoreFn = unsafe extern "C" fn(*mut c_void, *const c_void, *mut CSiftParTopK) -> bool;
 /// C-ABI mirror of `SiftParTopK` (`src/core/sift.h`, size 80).

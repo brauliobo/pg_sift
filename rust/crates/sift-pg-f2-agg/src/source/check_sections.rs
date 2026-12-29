@@ -19,27 +19,19 @@ pub struct F2RsAuxPartC {
     pub dict_n: *const u32,
     pub compact_vers: bool,
 }
-type PushBytesFn = unsafe extern "C" fn(*mut c_void, *const u8, u32);
+type PushBytesFn = unsafe fn(*mut c_void, *const u8, u32);
 #[repr(C)]
 #[derive(Debug)]
 pub struct F2RsAuxHooksC {
-    pub check_vers_v2: Option<unsafe extern "C" fn(*const u8, u64, u64) -> *const c_char>,
-    pub check_dist_packed: Option<unsafe extern "C" fn(*const u8, *const u8, u32) -> bool>,
-    pub check_sketch_spec: Option<unsafe extern "C" fn(*const u8, u16) -> bool>,
-    pub check_sketch_blob: Option<unsafe extern "C" fn(bool, *const u8, u32) -> bool>,
+    pub check_vers_v2: Option<unsafe fn(*const u8, u64, u64) -> *const c_char>,
+    pub check_dist_packed: Option<unsafe fn(*const u8, *const u8, u32) -> bool>,
+    pub check_sketch_spec: Option<unsafe fn(*const u8, u16) -> bool>,
+    pub check_sketch_blob: Option<unsafe fn(bool, *const u8, u32) -> bool>,
     pub unpack_byte_dir_gran: Option<
-        unsafe extern "C" fn(
-            bool,
-            *const u8,
-            *const u8,
-            u32,
-            *mut c_void,
-            PushBytesFn,
-            *mut u32,
-        ) -> bool,
+        unsafe fn(bool, *const u8, *const u8, u32, *mut c_void, PushBytesFn, *mut u32) -> bool,
     >,
-    pub preagg_compat: Option<unsafe extern "C" fn(u16, u32, *const u8, *mut u64) -> bool>,
-    pub unpack_group_hdr: Option<unsafe extern "C" fn(u16, *const u8, *mut u16, *mut i64)>,
+    pub preagg_compat: Option<unsafe fn(u16, u32, *const u8, *mut u64) -> bool>,
+    pub unpack_group_hdr: Option<unsafe fn(u16, *const u8, *mut u16, *mut i64)>,
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -51,7 +43,7 @@ pub struct F2RsAuxSchemaOutC {
     pub has_ids: bool,
     pub ids_off: u64,
 }
-unsafe extern "C" fn push_vec_bytes(ctx: *mut c_void, ptr_in: *const u8, len: u32) {
+unsafe fn push_vec_bytes(ctx: *mut c_void, ptr_in: *const u8, len: u32) {
     if ctx.is_null() || ptr_in.is_null() || len == 0 {
         return;
     }

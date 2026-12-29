@@ -6,46 +6,16 @@ sift_pg_base::pg_status! {
     fn sift_explain_open_group(es: *mut PgExplainState, grp: *const c_char, label: *const c_char, labeled: bool);
     fn sift_explain_close_group(es: *mut PgExplainState, grp: *const c_char, label: *const c_char, labeled: bool);
 }
-#[inline]
-pub unsafe fn explain_text(
-    es: *mut PgExplainState,
-    label: *const c_char,
-    val: *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_pg_base::pg::pg_try_eb(err, || {
-            sift_pg_base::pg::server::ExplainPropertyText(label, val, es)
-        })
-    }
-}
-#[inline]
-pub unsafe fn explain_int(
-    es: *mut PgExplainState,
-    label: *const c_char,
-    unit: *const c_char,
-    val: i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_pg_base::pg::pg_try_eb(err, || {
-            sift_pg_base::pg::server::ExplainPropertyInteger(label, unit, val, es)
-        })
-    }
-}
-#[inline]
-pub unsafe fn explain_uint(
-    es: *mut PgExplainState,
-    label: *const c_char,
-    unit: *const c_char,
-    val: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_pg_base::pg::pg_try_eb(err, || {
-            sift_pg_base::pg::server::ExplainPropertyUInteger(label, unit, val, es)
-        })
-    }
+sift_pg_base::pg_try_status_fns! {
+    pub explain_text(es: *mut PgExplainState, label: *const c_char, val: *const c_char) => {
+        sift_pg_base::pg::server::ExplainPropertyText(label, val, es)
+    };
+    pub explain_int(es: *mut PgExplainState, label: *const c_char, unit: *const c_char, val: i64) => {
+        sift_pg_base::pg::server::ExplainPropertyInteger(label, unit, val, es)
+    };
+    pub explain_uint(es: *mut PgExplainState, label: *const c_char, unit: *const c_char, val: u64) => {
+        sift_pg_base::pg::server::ExplainPropertyUInteger(label, unit, val, es)
+    };
 }
 #[inline]
 pub unsafe fn mcxt_alloc(

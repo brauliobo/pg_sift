@@ -6,18 +6,7 @@ use sift_abi::handles::{
     SiftStoreOps, SiftVexprCtx, SiftVexprIn, SiftVexprOut, SiftVexprProg, ZoneOff,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
-#[inline]
-unsafe fn try_test<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> SiftStatus {
-    struct TestTryState<F>(Option<F>);
-    unsafe extern "C" fn tramp<F: FnOnce()>(arg: *mut c_void) {
-        let st = unsafe { &mut *arg.cast::<TestTryState<F>>() };
-        if let Some(func) = st.0.take() {
-            func();
-        }
-    }
-    let mut st = TestTryState(Some(f));
-    unsafe { sift_pg_base::pg::externs::sift_host_try_thunk(tramp::<F>, (&raw mut st).cast(), err) }
-}
+use sift_pg_base::pg::pg_try_eb as try_test;
 sift_pg_base::pg_extern! {
     fn sift_check_arg(fc: *mut sift_abi::HostCallInfo, index: i32, count: *mut i32, isnull: *mut bool, value: *mut u64) -> SiftStatus;
     fn sift_check_rows_scanned(coord: *mut SiftParCoord, count: u64) -> SiftStatus;

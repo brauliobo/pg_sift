@@ -17,9 +17,7 @@ use crate::two::core::comp::two_preagg_entity_present;
 use crate::two::core::pg::{sift_f2pg_two_gran_read, sift_f2pg_two_rstat_inc};
 use crate::two::fill::derived::two_preagg_read_rel;
 use crate::two::shared::cache::two_preagg_shared_read_gran;
-use crate::two::star_read::{
-    CSiftPreaggReadSpec, ProjMasks, merge_shared_proj_masks, spec_key,
-};
+use crate::two::star_read::{CSiftPreaggReadSpec, ProjMasks, merge_shared_proj_masks, spec_key};
 use ambig::{AmbigCell, MAX_AMBIG_CELLS, ResolveAmbiguousArgs, resolve_ambiguous_null_sub_cells};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -194,13 +192,12 @@ unsafe fn verify_null_sub_with_bins(
         rmasks.dim_mask |= rspec.bound_mask;
         rmasks.apply_to(&mut rspec);
         let rspec_key = spec_key(rcd, &rspec);
-        let rspec_ptr: *const CSiftPreaggReadSpec = if !subtract
-            && (*ctx.pb.pp).wire_layout == crate::two::core::abi::TWO_PAG_WIRE_SOA
-        {
-            &rspec
-        } else {
-            ptr::null()
-        };
+        let rspec_ptr: *const CSiftPreaggReadSpec =
+            if !subtract && (*ctx.pb.pp).wire_layout == crate::two::core::abi::TWO_PAG_WIRE_SOA {
+                &rspec
+            } else {
+                ptr::null()
+            };
         let mut rgran = CPreaggGran::default();
         if !ctx.shared.is_null() && !subtract {
             two_preagg_shared_read_gran(

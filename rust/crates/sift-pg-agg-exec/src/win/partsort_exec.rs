@@ -3,8 +3,8 @@ use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use crate::abi::vec::{
     CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM128, SVEC_STRVIEW,
 };
-use crate::c::{sift_host_check_interrupts, sift_host_free};
-use crate::common::alloc_pg_bytes;
+use crate::c::sift_host_free;
+use crate::common::pg_alloc_bytes;
 use crate::leaf::{create_allocset, datum_column};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
@@ -17,14 +17,16 @@ use crate::win::partsort::{
     sift_r3_ps_src_close, sift_r3_ps_src_next, sift_r3_ps_vtable, sift_win_ps_elem_size,
     sift_win_ps_type_ok, sv_cmp,
 };
-use core::cell::Cell;
+use core::cell::RefCell;
 use core::cmp::Ordering;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::float::f8_cmp;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::check_interrupts;
 use sift_vec::{VEC_LEN, VEC_WORDS};
+
 #[inline]
 unsafe fn vec_state_at(v: &CSiftVec, r: usize) -> u8 {
     unsafe {
@@ -37,6 +39,7 @@ unsafe fn vec_state_at(v: &CSiftVec, r: usize) -> u8 {
         }
     }
 }
+
 #[inline]
 fn batch_active(b: &CSiftAggBatch, r: usize) -> bool {
     if b.mask.is_null() {
@@ -45,6 +48,7 @@ fn batch_active(b: &CSiftAggBatch, r: usize) -> bool {
         ((unsafe { *b.mask.add(r >> 6) } >> (r & 63)) & 1) != 0
     }
 }
+
 #[inline]
 fn arrays_full(ps: &CPartSort) -> bool {
     if ps.n < ps.cap {
@@ -56,15 +60,13 @@ fn arrays_full(ps: &CPartSort) -> bool {
     }
     u64::from(ps.cap) * 2 * esz > PG_MAX_ALLOC_SIZE as u64
 }
+
 #[inline]
 fn over_budget(ps: &CPartSort) -> bool {
     ps.bytes > ps.spec.max_bytes || arrays_full(ps)
 }
-unsafe fn same_partition(
-    ps: &CPartSort,
-    r: usize,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+
+unsafe fn same_partition(ps: &CPartSort, r: usize) -> Result<bool, SiftError> {
     let np = ps.spec.n_part as usize;
     unsafe {
         for k in 0..np {
@@ -102,7 +104,7 @@ unsafe fn same_partition(
                 SVEC_STRVIEW => {
                     let a = &*v.data.cast::<CSiftStrView>().add(r);
                     let b = &*c.data.cast::<CSiftStrView>();
-                    if sv_cmp(a, b, c.collid, err)? != 0 {
+                    if sv_cmp(a, b, c.collid)? != 0 {
                         return Ok(false);
                     }
                 }
@@ -110,11 +112,7 @@ unsafe fn same_partition(
                     let a = *v.data.cast::<u64>().add(r);
                     let b = *c.data.cast::<u64>();
                     let mut cmp = 0i32;
-                    let res = crate::common::status(
-                        sift_r3_ps_datum_cmp(c.cmp_fn.cast(), c.collid, a, b, &mut cmp),
-                        err,
-                    );
-                    res.into_result()?;
+                    sift_r3_ps_datum_cmp(c.cmp_fn.cast(), c.collid, a, b, &mut cmp)?;
                     if cmp != 0 {
                         return Ok(false);
                     }
@@ -129,7 +127,8 @@ unsafe fn same_partition(
     }
     Ok(true)
 }
-unsafe fn put_batch_row(ps: &mut CPartSort, r: usize) -> Result<(), sift_host::SiftError> {
+
+unsafe fn put_batch_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
     let mut state = [0u8; SIFT_AGG_MAX_COLS];
     let mut cell = [ptr::null::<u8>(); SIFT_AGG_MAX_COLS];
     let nc = ps.spec.ncols as usize;
@@ -149,7 +148,8 @@ unsafe fn put_batch_row(ps: &mut CPartSort, r: usize) -> Result<(), sift_host::S
         sift_r3_ps_spill_put(ps.sp.cast(), tag, state.as_ptr(), cell.as_ptr())
     }
 }
-unsafe fn put_held_row(ps: &mut CPartSort, i: usize) -> Result<(), sift_host::SiftError> {
+
+unsafe fn put_held_row(ps: &mut CPartSort, i: usize) -> Result<(), SiftError> {
     let mut state = [0u8; SIFT_AGG_MAX_COLS];
     let mut cell = [ptr::null::<u8>(); SIFT_AGG_MAX_COLS];
     let nc = ps.spec.ncols as usize;
@@ -161,102 +161,82 @@ unsafe fn put_held_row(ps: &mut CPartSort, i: usize) -> Result<(), sift_host::Si
         sift_r3_ps_spill_put(ps.sp.cast(), *ps.tag.add(i), state.as_ptr(), cell.as_ptr())
     }
 }
-unsafe fn retain(ps: &mut CPartSort, take: &[u8], err: &mut SiftErrBuf) -> SiftStatus {
+
+unsafe fn retain(ps: &mut CPartSort, take: &[u8]) -> Result<(), SiftError> {
     let (old, nc) = (ps.chunks, ps.spec.ncols as usize);
     let (mut o, mut strings) = (0usize, 0u64);
     ps.chunks = ptr::null_mut();
-    unsafe {
-        for (i, &keep) in take.iter().enumerate() {
-            if keep == 0 {
-                continue;
-            }
-            for c in 0..nc {
-                let (ct, esz, byval, typlen, data, valid) = {
-                    let pc = &ps.col[c];
-                    (pc.r#type, pc.esz, pc.typbyval, pc.typlen, pc.data, pc.valid)
-                };
-                ptr::copy(data.add(i * esz), data.add(o * esz), esz);
-                let vstate = *valid.add(i);
-                *valid.add(o) = vstate;
-                if ct == SVEC_STRVIEW && vstate == SIFT_CELL_STATE_VALUE {
-                    let sv = &mut *data.cast::<CSiftStrView>().add(o);
-                    if sv.len > 12 {
-                        let mut copied = ptr::null();
-                        let st = arena_copy(ps, sv.u.ptr.cast(), sv.len, &mut copied, err);
-                        if !st.is_ok() {
-                            free_chunks(old);
-                            return st;
-                        }
-                        sv.u.ptr = copied.cast();
-                        strings += u64::from(sv.len);
-                    }
-                } else if ct == SVEC_DATUM && !byval && vstate == SIFT_CELL_STATE_VALUE {
-                    let d = *data.cast::<u64>().add(o);
-                    let mut sz = 0usize;
-                    let st =
-                        crate::common::status(sift_r3_datum_size(d, byval, typlen, &mut sz), err);
-                    if !st.is_ok() {
-                        free_chunks(old);
-                        return st;
-                    }
-                    strings += sz as u64;
+    let res = unsafe {
+        (|| -> Result<(), SiftError> {
+            for (i, &keep) in take.iter().enumerate() {
+                if keep == 0 {
+                    continue;
                 }
+                for c in 0..nc {
+                    let (ct, esz, byval, typlen, data, valid) = {
+                        let pc = &ps.col[c];
+                        (pc.r#type, pc.esz, pc.typbyval, pc.typlen, pc.data, pc.valid)
+                    };
+                    ptr::copy(data.add(i * esz), data.add(o * esz), esz);
+                    let vstate = *valid.add(i);
+                    *valid.add(o) = vstate;
+                    if ct == SVEC_STRVIEW && vstate == SIFT_CELL_STATE_VALUE {
+                        let sv = &mut *data.cast::<CSiftStrView>().add(o);
+                        if sv.len > 12 {
+                            sv.u.ptr = arena_copy(ps, sv.u.ptr.cast(), sv.len)?.cast();
+                            strings += u64::from(sv.len);
+                        }
+                    } else if ct == SVEC_DATUM && !byval && vstate == SIFT_CELL_STATE_VALUE {
+                        let d = *data.cast::<u64>().add(o);
+                        let mut sz = 0usize;
+                        sift_r3_datum_size(d, byval, typlen, &mut sz)?;
+                        strings += sz as u64;
+                    }
+                }
+                *ps.tag.add(o) = *ps.tag.add(i);
+                o += 1;
             }
-            *ps.tag.add(o) = *ps.tag.add(i);
-            o += 1;
-        }
-        free_chunks(old);
-        ps.bytes = ps.row_bytes * (o as u64) + strings;
-        ps.n = o as u32;
-    }
-    SiftStatus::Ok
+            Ok(())
+        })()
+    };
+    unsafe { free_chunks(old) };
+    res?;
+    ps.bytes = ps.row_bytes * (o as u64) + strings;
+    ps.n = o as u32;
+    Ok(())
 }
-unsafe fn start_spill(ps: &mut CPartSort, err: &mut SiftErrBuf) -> SiftStatus {
+
+unsafe fn start_spill(ps: &mut CPartSort) -> Result<(), SiftError> {
     unsafe {
-        let take = alloc_pg_bytes(ps.cx, ps.n as usize, 1, true, err).cast::<u8>();
-        if take.is_null() {
-            return SiftStatus::ErrOom;
-        }
-        let st = crate::common::status(
+        let take = pg_alloc_bytes(ps.cx, ps.n as usize, 1, true)?;
+        let res = (|| -> Result<(), SiftError> {
             sift_r3_ps_spill_begin(
                 ps.cx,
                 &ps.spec,
                 ps.spec.max_bytes,
                 &mut *(&raw mut ps.sp).cast(),
-            ),
-            err,
-        );
-        if !st.is_ok() {
-            sift_host_free(take);
-            return st;
-        }
-        for i in 0..(ps.n as usize) {
-            let st = sift_host_check_interrupts(err);
-            if !st.is_ok() {
-                sift_host_free(take);
-                return st;
+            )?;
+            for i in 0..(ps.n as usize) {
+                check_interrupts()?;
+                put_held_row(ps, i)?;
             }
-            let st = crate::common::status(put_held_row(ps, i), err);
-            if !st.is_ok() {
-                sift_host_free(take);
-                return st;
-            }
-        }
-        let selected = slice::from_raw_parts_mut(take, ps.n as usize);
-        selected[0] = 1;
-        let st = retain(ps, selected, err);
+            let selected = slice::from_raw_parts_mut(take, ps.n as usize);
+            selected[0] = 1;
+            retain(ps, selected)
+        })();
         sift_host_free(take);
-        sift_pg_base::try_status!(st);
+        res?;
         if ps.cap > PS_MIN_CAP {
-            return resize(ps, PS_MIN_CAP, err);
+            resize(ps, PS_MIN_CAP)?;
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
-unsafe fn add_row(ps: &mut CPartSort, r: usize, err: &mut SiftErrBuf) -> SiftStatus {
+
+unsafe fn add_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
     unsafe {
         if !ps.sp.is_null() {
-            return crate::common::status(put_batch_row(ps, r), err);
+            return put_batch_row(ps, r);
         }
         let i = ps.n;
         if i + 1 > ps.cap {
@@ -264,7 +244,7 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize, err: &mut SiftErrBuf) -> SiftSta
             while cap < i + 1 {
                 cap *= 2;
             }
-            crate::try_status!(resize(ps, cap, err));
+            resize(ps, cap)?;
         }
         let (idx, nc) = (i as usize, ps.spec.ncols as usize);
         for (c, v) in sift_pg_base::guard::opt_slice(ps.ib.col, nc)
@@ -284,16 +264,10 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize, err: &mut SiftErrBuf) -> SiftSta
             if ct == SVEC_DATUM && !byval {
                 let d_in = *v.data.cast::<u64>().add(r);
                 let mut copied = 0u64;
-                crate::try_status!(crate::common::status(
-                    sift_r3_datum_copy_in(ps.part_mem, d_in, byval, typlen, &mut copied),
-                    err
-                ));
+                sift_r3_datum_copy_in(ps.part_mem, d_in, byval, typlen, &mut copied)?;
                 *data.cast::<u64>().add(idx) = copied;
                 let mut sz = 0usize;
-                crate::try_status!(crate::common::status(
-                    sift_r3_datum_size(copied, byval, typlen, &mut sz),
-                    err
-                ));
+                sift_r3_datum_size(copied, byval, typlen, &mut sz)?;
                 ps.bytes += sz as u64;
                 continue;
             }
@@ -301,9 +275,7 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize, err: &mut SiftErrBuf) -> SiftSta
             if ct == SVEC_STRVIEW {
                 let sv = &mut *data.cast::<CSiftStrView>().add(idx);
                 if sv.len > 12 {
-                    let mut copied = ptr::null();
-                    crate::try_status!(arena_copy(ps, sv.u.ptr.cast(), sv.len, &mut copied, err));
-                    sv.u.ptr = copied.cast();
+                    sv.u.ptr = arena_copy(ps, sv.u.ptr.cast(), sv.len)?.cast();
                     ps.bytes += u64::from(sv.len);
                 }
             }
@@ -315,10 +287,11 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize, err: &mut SiftErrBuf) -> SiftSta
         };
         ps.bytes += ps.row_bytes;
         ps.n += 1;
-        SiftStatus::Ok
+        Ok(())
     }
 }
-unsafe fn sort_rows(ps: &mut CPartSort, err: &mut SiftErrBuf) -> SiftStatus {
+
+unsafe fn sort_rows(ps: &mut CPartSort) -> Result<(), SiftError> {
     let n = ps.n as usize;
     unsafe {
         let perm = core::slice::from_raw_parts_mut(ps.perm, n);
@@ -326,15 +299,15 @@ unsafe fn sort_rows(ps: &mut CPartSort, err: &mut SiftErrBuf) -> SiftStatus {
             *slot = i as u32;
         }
         if ps.spec.n_ord > 0 && n > 1 {
-            let err_st = Cell::new(SiftStatus::Ok);
+            let err_slot = RefCell::new(None);
             let ps_ref: &CPartSort = &*(ps as *const CPartSort);
             let n_ord = ps_ref.spec.n_ord as usize;
             perm.sort_by(|&a, &b| {
-                if !err_st.get().is_ok() {
+                if err_slot.borrow().is_some() {
                     return Ordering::Equal;
                 }
                 for key in sift_pg_base::guard::opt_slice(ps_ref.spec.ord, n_ord) {
-                    match key_cmp(ps_ref, key, a as usize, b as usize, err) {
+                    match key_cmp(ps_ref, key, a as usize, b as usize) {
                         Ok(0) => {}
                         Ok(c) => {
                             return if c < 0 {
@@ -343,43 +316,42 @@ unsafe fn sort_rows(ps: &mut CPartSort, err: &mut SiftErrBuf) -> SiftStatus {
                                 Ordering::Greater
                             };
                         }
-                        Err(st) => {
-                            err_st.set(st);
+                        Err(e) => {
+                            *err_slot.borrow_mut() = Some(e);
                             return Ordering::Equal;
                         }
                     }
                 }
                 a.cmp(&b)
             });
-            crate::try_status!(err_st.get());
+            if let Some(e) = err_slot.into_inner() {
+                return Err(e);
+            }
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
-unsafe fn compact(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
+
+unsafe fn compact(ps: &mut CPartSort) -> Result<(), SiftError> {
     unsafe {
-        let take = alloc_pg_bytes(ps.cx, ps.n as usize, 1, true, err).cast::<u8>();
-        if take.is_null() {
-            return SiftStatus::ErrOom;
-        }
-        let st = sort_rows(ps, &mut *err);
-        if !st.is_ok() {
-            sift_host_free(take);
-            return st;
-        }
-        let selected = slice::from_raw_parts_mut(take, ps.n as usize);
-        for &row in slice::from_raw_parts(ps.perm, ps.spec.keep as usize) {
-            selected[row as usize] = 1;
-        }
-        let st = retain(ps, selected, &mut *err);
+        let take = pg_alloc_bytes(ps.cx, ps.n as usize, 1, true)?;
+        let res = (|| -> Result<(), SiftError> {
+            sort_rows(ps)?;
+            let selected = slice::from_raw_parts_mut(take, ps.n as usize);
+            for &row in slice::from_raw_parts(ps.perm, ps.spec.keep as usize) {
+                selected[row as usize] = 1;
+            }
+            retain(ps, selected)
+        })();
         sift_host_free(take);
-        st
+        res
     }
 }
-unsafe fn limit_partition(ps: &mut CPartSort, err: &mut SiftErrBuf) -> SiftStatus {
+
+unsafe fn limit_partition(ps: &mut CPartSort) -> Result<(), SiftError> {
     unsafe {
         if !ps.sp.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let keep = ps.spec.keep;
         let pressure = over_budget(ps);
@@ -387,37 +359,31 @@ unsafe fn limit_partition(ps: &mut CPartSort, err: &mut SiftErrBuf) -> SiftStatu
             && u64::from(ps.n) > keep
             && ((ps.n >= 4096 && u64::from(ps.n / 2) >= keep) || pressure)
         {
-            crate::try_status!(compact(ps, err));
+            compact(ps)?;
             if !pressure
                 || (ps.bytes <= ps.spec.max_bytes / 2 && !arrays_full(ps) && ps.n <= ps.cap / 2)
             {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         if pressure {
-            return start_spill(ps, err);
+            return start_spill(ps);
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
-unsafe fn fill_partition(
-    ps: &mut CPartSort,
-    got_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+
+unsafe fn fill_partition(ps: &mut CPartSort) -> Result<bool, SiftError> {
     unsafe {
         ps.n = 0;
         ps.bytes = 0;
         release_chunks(ps);
         loop {
-            crate::try_status!(sift_host_check_interrupts(err));
+            check_interrupts()?;
             if !ps.ib_live || ps.ipos >= ps.ib.n {
                 let mut got = false;
                 if !ps.eof {
-                    crate::try_status!(crate::common::status(
-                        sift_r3_ps_src_next(ps.in_src, &mut ps.ib, &mut got),
-                        err
-                    ));
+                    sift_r3_ps_src_next(ps.in_src, &mut ps.ib, &mut got)?;
                 }
                 ps.ib_live = got;
                 ps.ipos = 0;
@@ -432,26 +398,19 @@ unsafe fn fill_partition(
                     ps.ipos += 1;
                     continue;
                 }
-                if ps.n > 0 {
-                    match same_partition(ps, r, err) {
-                        Ok(true) => {}
-                        Ok(false) => {
-                            *got_out = true;
-                            return SiftStatus::Ok;
-                        }
-                        Err(st) => return st,
-                    }
+                if ps.n > 0 && !same_partition(ps, r)? {
+                    return Ok(true);
                 }
-                crate::try_status!(add_row(ps, r, err));
+                add_row(ps, r)?;
                 ps.ipos += 1;
-                crate::try_status!(limit_partition(ps, err));
+                limit_partition(ps)?;
             }
         }
-        *got_out = ps.n > 0;
-        SiftStatus::Ok
+        Ok(ps.n > 0)
     }
 }
-unsafe fn peers_of(ps: &mut CPartSort, err: &mut SiftErrBuf) -> SiftStatus {
+
+unsafe fn peers_of(ps: &mut CPartSort) -> Result<(), SiftError> {
     let (n_ord, n) = (ps.spec.n_ord as usize, ps.n as usize);
     unsafe {
         for k in 0..n_ord {
@@ -460,21 +419,16 @@ unsafe fn peers_of(ps: &mut CPartSort, err: &mut SiftErrBuf) -> SiftStatus {
             let slot = key.slot as usize;
             let peer_k = *ps.peer.add(k);
             for i in 0..n {
-                let st = sift_host_check_interrupts(err);
-                sift_pg_base::try_status!(st);
+                check_interrupts()?;
                 if i > 0 {
                     let a = *ps.perm.add(i - 1) as usize;
                     let b = *ps.perm.add(i) as usize;
                     let c = &ps.col[slot];
-                    let sa = *c.valid.add(a);
-                    let sb = *c.valid.add(b);
+                    let (sa, sb) = (*c.valid.add(a), *c.valid.add(b));
                     let differs = if sa != sb {
                         true
                     } else if sa == SIFT_CELL_STATE_VALUE {
-                        match cell_cmp(c, a, b, key.collid, err) {
-                            Ok(cmp) => cmp != 0,
-                            Err(st) => return st,
-                        }
+                        cell_cmp(c, a, b, key.collid)? != 0
                     } else {
                         false
                     };
@@ -486,8 +440,9 @@ unsafe fn peers_of(ps: &mut CPartSort, err: &mut SiftErrBuf) -> SiftStatus {
             }
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
+
 fn seal_column(ps: &mut CPartSort, c: usize, m: u16) {
     unsafe {
         let valid = (&mut *ps
@@ -526,6 +481,7 @@ fn seal_column(ps: &mut CPartSort, c: usize, m: u16) {
         *ps.ovec.add(c) = v;
     }
 }
+
 unsafe fn synthetic_column(ps: &mut CPartSort, slot: usize, m: u16, peers: *const i64) {
     unsafe {
         let out = (*ps.obuf.add(slot)).cast::<i64>();
@@ -546,6 +502,7 @@ unsafe fn synthetic_column(ps: &mut CPartSort, slot: usize, m: u16, peers: *cons
         *ps.ovec.add(slot) = v;
     }
 }
+
 fn memory_batch(ps: &mut CPartSort) -> u16 {
     let m = (ps.n - ps.opos).min(VEC_LEN as u32) as u16;
     let (nc, no, opos) = (
@@ -578,7 +535,8 @@ fn memory_batch(ps: &mut CPartSort) -> u16 {
     }
     m
 }
-unsafe fn spill_batch(ps: &mut CPartSort, m_out: &mut u16, err: &mut SiftErrBuf) -> SiftStatus {
+
+unsafe fn spill_batch(ps: &mut CPartSort) -> Result<u16, SiftError> {
     let (nc, no) = (ps.spec.ncols as usize, ps.spec.n_ord as usize);
     unsafe {
         sift_r3_mcxt_reset(ps.bcx);
@@ -597,33 +555,22 @@ unsafe fn spill_batch(ps: &mut CPartSort, m_out: &mut u16, err: &mut SiftErrBuf)
             *o.peer.add(k) = (*ps.speer.add(k)).as_mut_ptr();
         }
         let mut m = 0u16;
-        crate::try_status!(crate::common::status(
-            sift_r3_ps_spill_read(ps.sp.cast(), VEC_LEN as u16, &mut o, &mut m),
-            err
-        ));
+        sift_r3_ps_spill_read(ps.sp.cast(), VEC_LEN as u16, &mut o, &mut m)?;
         for c in 0..nc {
             seal_column(ps, c, m);
         }
         for k in 0..no {
             synthetic_column(ps, nc + 1 + k, m, (*ps.speer.add(k)).as_ptr());
         }
-        *m_out = m;
+        Ok(m)
     }
-    SiftStatus::Ok
 }
-pub unsafe extern "C" fn sift_rs_ps_next(
-    ps_ptr: *mut CPartSort,
-    out: *mut CSiftAggBatch,
-    got_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+
+unsafe fn ps_next_inner(ps: &mut CPartSort, out: *mut CSiftAggBatch) -> Result<bool, SiftError> {
     unsafe {
-        let ps = &mut *ps_ptr;
         let m = loop {
             if !ps.sp.is_null() {
-                let mut m = 0u16;
-                let st = spill_batch(ps, &mut m, &mut *err);
-                sift_pg_base::try_status!(st);
+                let m = spill_batch(ps)?;
                 if m > 0 {
                     break m;
                 }
@@ -634,21 +581,14 @@ pub unsafe extern "C" fn sift_rs_ps_next(
             } else if ps.opos < ps.n {
                 break memory_batch(ps);
             }
-            let mut has_part = false;
-            let st = fill_partition(ps, &mut has_part, &mut *err);
-            sift_pg_base::try_status!(st);
-            if !has_part {
-                *got_out = false;
-                return SiftStatus::Ok;
+            if !fill_partition(ps)? {
+                return Ok(false);
             }
             if !ps.sp.is_null() {
-                let st = crate::common::status(sift_r3_ps_spill_sort(ps.sp.cast()), &mut *err);
-                sift_pg_base::try_status!(st);
+                sift_r3_ps_spill_sort(ps.sp.cast())?;
             } else {
-                let st = sort_rows(ps, &mut *err);
-                sift_pg_base::try_status!(st);
-                let st = peers_of(ps, &mut *err);
-                sift_pg_base::try_status!(st);
+                sort_rows(ps)?;
+                peers_of(ps)?;
             }
             ps.part_no += 1;
             ps.opos = 0;
@@ -663,10 +603,24 @@ pub unsafe extern "C" fn sift_rs_ps_next(
             tag: ps.otag.as_ptr(),
             raises: ptr::null(),
         };
-        *got_out = true;
-        SiftStatus::Ok
+        Ok(true)
     }
 }
+
+pub unsafe extern "C" fn sift_rs_ps_next(
+    ps_ptr: *mut CPartSort,
+    out: *mut CSiftAggBatch,
+    got_out: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        crate::common::status(
+            ps_next_inner(&mut *ps_ptr, out).map(|got| *got_out = got),
+            err,
+        )
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ps_close(ps_ptr: *mut CPartSort) {
     unsafe {
@@ -706,6 +660,7 @@ pub unsafe extern "C" fn sift_rs_ps_close(ps_ptr: *mut CPartSort) {
         sift_host_free(ps_ptr);
     }
 }
+
 pub(crate) unsafe fn sift_win_partsort_open(
     cx: *mut HostMemCtx,
     in_src: *mut CSiftAggSource,

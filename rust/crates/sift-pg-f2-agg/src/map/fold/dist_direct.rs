@@ -130,11 +130,7 @@ unsafe fn resolve_batch_slots(
         let mut off = 0usize;
         while off < n_act {
             let chunk = row_cap.min(n_act - off);
-            ptr::copy_nonoverlapping(
-                active_rows.as_ptr().add(off),
-                (*g).sel.as_mut_ptr(),
-                chunk,
-            );
+            ptr::copy_nonoverlapping(active_rows.as_ptr().add(off), (*g).sel.as_mut_ptr(), chunk);
             let st = exec_status(
                 sift_r3_cells_grouped_slots(g, set0, chunk as u16, keyvec),
                 err,
@@ -309,26 +305,20 @@ unsafe fn flush_direct_batch(
                         err,
                     )
                 } else {
-                    sift_rs_group_dist_fused_group_arms(
-                        g,
-                        set0,
-                        f,
-                        ptr::addr_of!(mr.dv),
-                        arms,
-                        n as u16,
+                    exec_status(
+                        sift_rs_group_dist_fused_group_arms(
+                            g,
+                            set0,
+                            f,
+                            ptr::addr_of!(mr.dv),
+                            arms,
+                            n as u16,
+                        ),
                         err,
                     )
                 }
             } else if plain {
-                sift_rs_group_dist_plain(
-                    g,
-                    set0,
-                    agg,
-                    n as u16,
-                    bs.mask.as_ptr(),
-                    mr.argvec,
-                    err,
-                )
+                sift_rs_group_dist_plain(g, set0, agg, n as u16, bs.mask.as_ptr(), mr.argvec, err)
             } else {
                 sift_rs_group_dist_group_rows(g, set0, agg, mr.argvec, n as u16, err)
             };
@@ -429,15 +419,17 @@ impl DirectFusedBuf {
             return true;
         }
         let st = unsafe {
-            sift_rs_group_dist_fused_direct_slice(
-                g,
-                set0,
-                f,
-                self.gids.as_ptr(),
-                self.vals.as_ptr(),
-                self.masks.as_ptr(),
-                self.slots.as_ptr(),
-                n as u32,
+            exec_status(
+                sift_rs_group_dist_fused_direct_slice(
+                    g,
+                    set0,
+                    f,
+                    self.gids.as_ptr(),
+                    self.vals.as_ptr(),
+                    self.masks.as_ptr(),
+                    self.slots.as_ptr(),
+                    n as u32,
+                ),
                 err,
             )
         };
@@ -647,7 +639,12 @@ impl DistDirectCtx<'_> {
                     continue;
                 }
                 if let Some(mask) = bm
-                    && !cell_passes_bin_mask(grp, self.cd.nmeasures, self.mr.pb.where_bin_mask, mask)
+                    && !cell_passes_bin_mask(
+                        grp,
+                        self.cd.nmeasures,
+                        self.mr.pb.where_bin_mask,
+                        mask,
+                    )
                 {
                     continue;
                 }
@@ -772,7 +769,15 @@ pub(super) unsafe fn try_fold_dist_cells_direct_rs(
                             }
                         }
                         if !sub_aggs.is_empty()
-                            && !ctx.push_nonlist_cells(mode, d, dim_dict, zval, &sub_aggs, Some(bm), -1)
+                            && !ctx.push_nonlist_cells(
+                                mode,
+                                d,
+                                dim_dict,
+                                zval,
+                                &sub_aggs,
+                                Some(bm),
+                                -1,
+                            )
                         {
                             ok = false;
                             break 'aggs;

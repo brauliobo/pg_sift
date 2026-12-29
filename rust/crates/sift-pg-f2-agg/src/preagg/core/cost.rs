@@ -181,7 +181,10 @@ unsafe fn price_matched_cube(
                 selectivity,
                 groups,
                 uncovered_rows: pb.uncovered + pb.boundary,
-                granule_grain: sift_f2_agg::preagg::is_per_granule(def.granularity, !def.lookup_decl.is_null()),
+                granule_grain: sift_f2_agg::preagg::is_per_granule(
+                    def.granularity,
+                    !def.lookup_decl.is_null(),
+                ),
                 has_scope: !spec.scope_weights.is_null(),
                 has_lookup: !spec.ext.is_null(),
                 uncovered_preds: 0,
@@ -299,12 +302,10 @@ unsafe fn load_ready_scaled(
             return None;
         }
         let def = &*(facts.definition as *const CSiftPreaggIndexSpec);
-        w.can_prune = sift_f2_agg::preagg::is_per_granule(
-            def.granularity,
-            !def.lookup_decl.is_null(),
-        )
-            || facts.soa_pag2
-            || (route_part && def.granularity == SIFT_PREAGG_PART);
+        w.can_prune =
+            sift_f2_agg::preagg::is_per_granule(def.granularity, !def.lookup_decl.is_null())
+                || facts.soa_pag2
+                || (route_part && def.granularity == SIFT_PREAGG_PART);
         scale_cube_stats(&facts, def, selectivity, w.can_prune, &mut w.scaled);
         Some(facts)
     }

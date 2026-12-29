@@ -471,7 +471,7 @@ pub(crate) unsafe fn f2_cat_name(
 #[inline]
 pub(crate) unsafe fn f2_open_relation_with<T>(
     oid: u32,
-    open: unsafe extern "C" fn(*mut sift_abi::HostRel, *mut *mut T, *mut SiftErrBuf) -> SiftStatus,
+    open: unsafe fn(*mut sift_abi::HostRel, *mut *mut T, *mut SiftErrBuf) -> SiftStatus,
     err: *mut SiftErrBuf,
 ) -> Option<(*mut c_void, *mut c_void)> {
     let rel = unsafe { f2_rel_open(0, oid, 1, err) };

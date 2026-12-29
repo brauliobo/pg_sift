@@ -1,8 +1,7 @@
 use crate::abi::vec::SVEC_F64;
-use crate::common::set_err;
 use crate::win::frame::{
-    CSiftWinFrameBuf, FRAME_ERR_NTH_VALUE, FRAME_ERR_NTILE, frame_row_cell_ptr, frame_row_peer_grp,
-    frame_row_tag, load_row, load_row_meta, sift_r3_mcxt_reset,
+    CSiftWinFrameBuf, frame_row_cell_ptr, frame_row_peer_grp, frame_row_tag, load_row,
+    load_row_meta, sift_r3_mcxt_reset,
 };
 use crate::win::stream_abi::{
     CSiftWinFrame, CSiftWinFuncSpec, CSiftWinNum, CSiftWinVal, CSiftWindowSpec, CWinI128, SWIN_AVG,
@@ -11,14 +10,15 @@ use crate::win::stream_abi::{
     SWIN_RANK, SWIN_ROW_NUMBER, SWIN_SUM, sift_win_avg_integer, win_f8_add,
 };
 use core::{ptr, slice};
+use sift_abi::HostMemCtx;
 use sift_abi::float::f8_cmp;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_exec::win::frame_math::{
     EXCL_NONE, FrameDesc, PeerRange, cume_dist, effective_frame as safe_effective_frame,
     frame_bounds as safe_frame_bounds, is_full_partition_agg as safe_is_full_partition_agg,
     kth_included as safe_kth_included, last_included as safe_last_included, ntile_bucket,
     percent_rank, row_excluded as safe_row_excluded,
 };
+use sift_host::SiftError;
 #[inline]
 const fn to_frame_desc(fr: CSiftWinFrame) -> FrameDesc {
     FrameDesc {
@@ -132,8 +132,7 @@ unsafe fn eval_agg_range(
     scratch: *mut u8,
     out: &mut CSiftWinVal,
     isnull: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let (mut cnt, mut sum_i, mut sum_f) = (0u64, 0i128, 0.0f64);
         let mut mm = CSiftWinVal::default();
@@ -148,22 +147,18 @@ unsafe fn eval_agg_range(
                 cnt += 1;
                 continue;
             }
-            let st = load_row_meta(fb, j, scratch, err);
-            sift_pg_base::try_status!(st);
+            load_row_meta(fb, j, scratch)?;
             let cell = *frame_row_cell_ptr(scratch, f);
             if cell.null {
                 continue;
             }
             if fn_spec.kind == SWIN_SUM || fn_spec.kind == SWIN_AVG {
                 if flt {
-                    if cnt > 0 {
-                        match win_f8_add(fn_spec, sum_f, cell.arg.as_f64(), err) {
-                            Ok(v) => sum_f = v,
-                            Err(st) => return st,
-                        }
+                    sum_f = if cnt > 0 {
+                        win_f8_add(fn_spec, sum_f, cell.arg.as_f64())?
                     } else {
-                        sum_f = cell.arg.as_f64();
-                    }
+                        cell.arg.as_f64()
+                    };
                 } else {
                     sum_i = sum_i.wrapping_add(i128::from(cell.arg.as_i64()));
                 }
@@ -189,11 +184,11 @@ unsafe fn eval_agg_range(
         if fn_spec.kind == SWIN_COUNT_STAR || fn_spec.kind == SWIN_COUNT {
             *isnull = false;
             *out = CSiftWinVal::from_i64(cnt as i64);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if cnt == 0 {
             *isnull = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         *isnull = false;
         if fn_spec.kind == SWIN_SUM {
@@ -212,19 +207,16 @@ unsafe fn eval_agg_range(
                     hi: (sum_i >> 64) as i64,
                 };
                 if !sift_win_avg_integer(sum128, cnt, &mut num) {
-                    set_err(
-                        err,
-                        SiftStatus::ErrInvariant,
+                    return Err(SiftError::invariant(
                         "window: the average of integers does not fit",
-                    );
-                    return SiftStatus::ErrInvariant;
+                    ));
                 }
                 *out = CSiftWinVal::from_num(num);
             }
         } else {
             *out = mm;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 #[inline]
@@ -236,8 +228,7 @@ unsafe fn init_ntile(
     f: usize,
     fn_spec: &CSiftWinFuncSpec,
     row0: *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         if fn_spec.nth_const {
             let ff = &mut *fb.func.add(f);
@@ -250,7 +241,7 @@ unsafe fn init_ntile(
             while pos < fb.nrows && (*frame_row_cell_ptr(cur, f)).null {
                 pos += 1;
                 if pos < fb.nrows {
-                    crate::try_status!(load_row_meta(fb, pos, cur, err));
+                    load_row_meta(fb, pos, cur)?;
                 }
             }
             let ff = &mut *fb.func.add(f);
@@ -264,22 +255,14 @@ unsafe fn init_ntile(
         }
         let ff = &*fb.func.add(f);
         if !ff.ntile_null && ff.ntile_n <= 0 {
-            set_err(
-                err,
-                SiftStatus::ErrInvalidParam,
-                "argument of ntile must be greater than zero",
-            );
-            if !err.is_null() {
-                (*err).arg0 = FRAME_ERR_NTILE;
-            }
-            return SiftStatus::ErrInvalidParam;
+            return Err(SiftError::new(sift_host::SiftErrorKind::InvalidParam {
+                msg: "argument of ntile must be greater than zero".into(),
+            }));
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
-pub unsafe fn sift_rs_win_frame_finish(
-    fb_ptr: *mut CSiftWinFrameBuf,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_win_frame_finish(fb_ptr: *mut CSiftWinFrameBuf) -> Result<(), SiftError> {
     unsafe {
         let fb = &mut *fb_ptr;
         if fb.finished {
@@ -290,7 +273,7 @@ pub unsafe fn sift_rs_win_frame_finish(
             return Ok(());
         }
         let (row0, scratch, part_cx) = (fb.cur, fb.scratch, fb.part_cx);
-        (load_row(fb, 0, row0, part_cx))?;
+        load_row(fb, 0, row0, part_cx)?;
         let nf = fb.spec.n_funcs as usize;
         for (f, &fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf)
             .iter()
@@ -298,27 +281,24 @@ pub unsafe fn sift_rs_win_frame_finish(
         {
             let fr = effective_frame(&fb.spec, &fn_spec);
             if fn_spec.kind == SWIN_NTILE {
-                crate::guard::call_host(|__eb| init_ntile(fb, f, &fn_spec, row0, __eb))?;
+                init_ntile(fb, f, &fn_spec, row0)?;
             }
             if is_full_partition_agg(fr, &fn_spec) {
                 let (mut val, mut isnull) = (CSiftWinVal::default(), false);
                 let nrows = fb.nrows;
-                crate::guard::call_host(|__eb| {
-                    eval_agg_range(
-                        fb,
-                        f,
-                        &fn_spec,
-                        EXCL_NONE,
-                        0,
-                        (nrows as i64) - 1,
-                        0,
-                        0,
-                        scratch,
-                        &mut val,
-                        &mut isnull,
-                        __eb,
-                    )
-                })?;
+                eval_agg_range(
+                    fb,
+                    f,
+                    &fn_spec,
+                    EXCL_NONE,
+                    0,
+                    (nrows as i64) - 1,
+                    0,
+                    0,
+                    scratch,
+                    &mut val,
+                    &mut isnull,
+                )?;
                 let ff = &mut *fb.func.add(f);
                 ff.full_val = val;
                 ff.full_null = isnull;
@@ -330,18 +310,15 @@ pub unsafe fn sift_rs_win_frame_finish(
 pub unsafe fn sift_rs_win_frame_next(
     fb_ptr: *mut CSiftWinFrameBuf,
     out_row: *mut u8,
-    got_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
         let fb = &mut *fb_ptr;
         if !fb.finished {
-            crate::try_status!(crate::common::status(sift_rs_win_frame_finish(fb_ptr), err));
+            sift_rs_win_frame_finish(fb_ptr)?;
         }
         let p = fb.nrows;
         if fb.emit_pos >= p {
-            *got_out = false;
-            return SiftStatus::Ok;
+            return Ok(false);
         }
         if fb.spilled {
             sift_r3_mcxt_reset(fb.emit_cx);
@@ -350,7 +327,7 @@ pub unsafe fn sift_rs_win_frame_next(
         fb.emit_pos += 1;
         let (cur, scratch) = (fb.cur, fb.scratch);
         let rcx = if fb.spilled { fb.emit_cx } else { fb.part_cx };
-        crate::try_status!(crate::common::status(load_row(fb, r, cur, rcx), err));
+        load_row(fb, r, cur, rcx)?;
         let g = frame_row_peer_grp(cur);
         *out_row.cast::<u64>() = frame_row_tag(cur);
         *out_row.add(8).cast::<u64>() = r;
@@ -368,12 +345,8 @@ pub unsafe fn sift_rs_win_frame_next(
                 SWIN_ROW_NUMBER => val = CSiftWinVal::from_i64((r as i64) + 1),
                 SWIN_RANK => val = CSiftWinVal::from_i64((peer.start as i64) + 1),
                 SWIN_DENSE_RANK => val = CSiftWinVal::from_i64((g as i64) + 1),
-                SWIN_PERCENT_RANK => {
-                    val = CSiftWinVal::from_f64(percent_rank(p, peer.start));
-                }
-                SWIN_CUME_DIST => {
-                    val = CSiftWinVal::from_f64(cume_dist(p, peer.end));
-                }
+                SWIN_PERCENT_RANK => val = CSiftWinVal::from_f64(percent_rank(p, peer.start)),
+                SWIN_CUME_DIST => val = CSiftWinVal::from_f64(cume_dist(p, peer.end)),
                 SWIN_NTILE => {
                     let ff = &*fb.func.add(f);
                     if ff.ntile_null || r < ff.ntile_start {
@@ -394,19 +367,16 @@ pub unsafe fn sift_rs_win_frame_next(
                             val = fn_spec.default_val;
                         }
                     } else {
-                        crate::try_status!(crate::common::status(
-                            eval_nav(
-                                fb,
-                                f,
-                                (r - off) as i64,
-                                scratch,
-                                rcx,
-                                &mut val,
-                                &mut isnull,
-                                &mut isnan_res
-                            ),
-                            err
-                        ));
+                        eval_nav(
+                            fb,
+                            f,
+                            (r - off) as i64,
+                            scratch,
+                            rcx,
+                            &mut val,
+                            &mut isnull,
+                            &mut isnan_res,
+                        )?;
                     }
                 }
                 SWIN_LEAD => {
@@ -417,56 +387,47 @@ pub unsafe fn sift_rs_win_frame_next(
                             val = fn_spec.default_val;
                         }
                     } else {
-                        crate::try_status!(crate::common::status(
-                            eval_nav(
-                                fb,
-                                f,
-                                (r + off) as i64,
-                                scratch,
-                                rcx,
-                                &mut val,
-                                &mut isnull,
-                                &mut isnan_res
-                            ),
-                            err
-                        ));
+                        eval_nav(
+                            fb,
+                            f,
+                            (r + off) as i64,
+                            scratch,
+                            rcx,
+                            &mut val,
+                            &mut isnull,
+                            &mut isnan_res,
+                        )?;
                     }
                 }
                 SWIN_FIRST_VALUE => {
                     let fr = effective_frame(&fb.spec, &fn_spec);
                     let (lo, hi) = frame_bounds(fb, fr, r, g);
                     let target = kth_included(fb, fr.exclude, lo, hi, r, g, 0);
-                    crate::try_status!(crate::common::status(
-                        eval_nav(
-                            fb,
-                            f,
-                            target,
-                            scratch,
-                            rcx,
-                            &mut val,
-                            &mut isnull,
-                            &mut isnan_res
-                        ),
-                        err
-                    ));
+                    eval_nav(
+                        fb,
+                        f,
+                        target,
+                        scratch,
+                        rcx,
+                        &mut val,
+                        &mut isnull,
+                        &mut isnan_res,
+                    )?;
                 }
                 SWIN_LAST_VALUE => {
                     let fr = effective_frame(&fb.spec, &fn_spec);
                     let (lo, hi) = frame_bounds(fb, fr, r, g);
                     let target = last_included(fb, fr.exclude, lo, hi, r, g);
-                    crate::try_status!(crate::common::status(
-                        eval_nav(
-                            fb,
-                            f,
-                            target,
-                            scratch,
-                            rcx,
-                            &mut val,
-                            &mut isnull,
-                            &mut isnan_res
-                        ),
-                        err
-                    ));
+                    eval_nav(
+                        fb,
+                        f,
+                        target,
+                        scratch,
+                        rcx,
+                        &mut val,
+                        &mut isnull,
+                        &mut isnan_res,
+                    )?;
                 }
                 SWIN_NTH_VALUE => {
                     let cell = *frame_row_cell_ptr(cur, f);
@@ -483,32 +444,23 @@ pub unsafe fn sift_rs_win_frame_next(
                     if n_null {
                         isnull = true;
                     } else if n_val <= 0 {
-                        set_err(
-                            err,
-                            SiftStatus::ErrInvalidParam,
-                            "argument of nth_value must be greater than zero",
-                        );
-                        if !err.is_null() {
-                            (*err).arg0 = FRAME_ERR_NTH_VALUE;
-                        }
-                        return SiftStatus::ErrInvalidParam;
+                        return Err(SiftError::new(sift_host::SiftErrorKind::InvalidParam {
+                            msg: "argument of nth_value must be greater than zero".into(),
+                        }));
                     } else {
                         let fr = effective_frame(&fb.spec, &fn_spec);
                         let (lo, hi) = frame_bounds(fb, fr, r, g);
                         let target = kth_included(fb, fr.exclude, lo, hi, r, g, (n_val - 1) as u64);
-                        crate::try_status!(crate::common::status(
-                            eval_nav(
-                                fb,
-                                f,
-                                target,
-                                scratch,
-                                rcx,
-                                &mut val,
-                                &mut isnull,
-                                &mut isnan_res
-                            ),
-                            err
-                        ));
+                        eval_nav(
+                            fb,
+                            f,
+                            target,
+                            scratch,
+                            rcx,
+                            &mut val,
+                            &mut isnull,
+                            &mut isnan_res,
+                        )?;
                     }
                 }
                 _ => {
@@ -519,7 +471,7 @@ pub unsafe fn sift_rs_win_frame_next(
                         isnull = ff.full_null;
                     } else {
                         let (lo, hi) = frame_bounds(fb, fr, r, g);
-                        crate::try_status!(eval_agg_range(
+                        eval_agg_range(
                             fb,
                             f,
                             &fn_spec,
@@ -531,8 +483,7 @@ pub unsafe fn sift_rs_win_frame_next(
                             scratch,
                             &mut val,
                             &mut isnull,
-                            err
-                        ));
+                        )?;
                     }
                 }
             }
@@ -540,7 +491,6 @@ pub unsafe fn sift_rs_win_frame_next(
             *flags.add(f) = isnull;
             *flags.add(nf + f) = isnan_res;
         }
-        *got_out = true;
+        Ok(true)
     }
-    SiftStatus::Ok
 }

@@ -1,9 +1,9 @@
 use crate::abi::vec::{PG_MAX_ALLOC_SIZE, SVEC_F64};
 use crate::c::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
-    sift_host_buffile_seek, sift_host_buffile_write, sift_host_check_interrupts, sift_host_free,
+    sift_host_buffile_seek, sift_host_buffile_write, sift_host_free,
 };
-use crate::common::{alloc_pg_bytes, set_err};
+use crate::common::pg_alloc_bytes;
 use crate::win::rolling::rolling_eval;
 use crate::win::stream_abi::{
     CSiftWinFuncSpec, CSiftWinNum, CSiftWinVal, CSiftWindowExec, CWinI128, SIFT_WIN_NO_LIMIT,
@@ -14,8 +14,10 @@ use crate::win::stream_abi::{
 };
 use core::ptr;
 use sift_abi::float::f8_cmp;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::pg::check_interrupts;
 use sift_vec::{VEC_LEN, VEC_WORDS};
+
 #[inline]
 pub fn col_ptr(w: &CSiftWindowExec, c: usize) -> *mut i64 {
     unsafe { w.col.add(c * VEC_LEN) }
@@ -85,66 +87,53 @@ unsafe fn resolve_lead(w: &CSiftWindowExec, row: *mut u8, idx: u64) {
 pub fn wants_row(w: &CSiftWindowExec) -> bool {
     !w.done && w.st.rows_out < w.yield_at
 }
-pub unsafe fn emit_row(
-    w: &mut CSiftWindowExec,
-    row: *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn emit_row(w: &mut CSiftWindowExec, row: *const u8) -> Result<(), SiftError> {
     let cur_seen = w.seen;
     w.seen += 1;
     if cur_seen < w.spec.offset {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     if let Some(emit_fn) = w.emit {
-        crate::try_status!(unsafe {
-            crate::common::status(sift_r3_win_call_emit(emit_fn, w.emit_arg.cast(), row), err)
-        });
+        unsafe { sift_r3_win_call_emit(emit_fn, w.emit_arg.cast(), row)? };
     }
     w.st.rows_out += 1;
     if w.spec.limit != SIFT_WIN_NO_LIMIT && w.seen - w.spec.offset >= w.spec.limit {
         w.done = true;
     }
-    SiftStatus::Ok
+    Ok(())
 }
-unsafe fn spill_ring(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn spill_ring(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
     unsafe {
         let upto = w.n_recv - u64::from(w.max_lead);
         if w.spill.is_null() {
             let mut bf = ptr::null_mut();
-            crate::try_status!(sift_host_buffile_create_temp(false, &mut bf, err));
+            crate::guard::call_host(|eb| sift_host_buffile_create_temp(false, &mut bf, eb))?;
             w.spill = bf;
             if w.replay.is_null() {
-                let r = alloc_pg_bytes(w.cxt, w.row_size, 16, true, err).cast::<u8>();
-                if r.is_null() {
-                    return SiftStatus::ErrOom;
-                }
-                w.replay = r;
+                w.replay = pg_alloc_bytes(w.cxt, w.row_size, 16, true)?;
             }
         }
         for i in w.pend_first..upto {
             let r = slot_of(w, i);
             resolve_lead(w, r, i);
-            crate::try_status!(sift_host_buffile_write(w.spill, r, w.row_size, err));
+            crate::guard::call_host(|eb| sift_host_buffile_write(w.spill, r, w.row_size, eb))?;
             if (i & 1023) == 0 {
-                crate::try_status!(sift_host_check_interrupts(err));
+                check_interrupts()?;
             }
         }
         w.n_spilled += upto - w.pend_first;
         w.pend_first = upto;
-        SiftStatus::Ok
+        Ok(())
     }
 }
-pub unsafe fn grow_ring(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn grow_ring(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
     unsafe {
         let ncap = u64::from(w.cap) * 2;
         let nbytes = ncap * (w.row_size as u64);
         if w.fixed_bytes + nbytes > w.max_bytes || nbytes > PG_MAX_ALLOC_SIZE as u64 {
-            return spill_ring(w, err);
+            return spill_ring(w);
         }
-        let nr = alloc_pg_bytes(w.cxt, nbytes as usize, 16, true, err).cast::<u8>();
-        if nr.is_null() {
-            return SiftStatus::ErrOom;
-        }
+        let nr = pg_alloc_bytes(w.cxt, nbytes as usize, 16, true)?;
         for i in w.pend_first..w.n_recv {
             let dst = ((i & (ncap - 1)) as usize) * w.row_size;
             ptr::copy_nonoverlapping(slot_of(w, i), nr.add(dst), w.row_size);
@@ -152,15 +141,14 @@ pub unsafe fn grow_ring(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftSt
         sift_host_free(w.ring);
         w.ring = nr;
         w.cap = ncap as u32;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn snapshot(
     w: &CSiftWindowExec,
     f: usize,
     v: &mut CSiftWinVal,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         let (fn_spec, s) = (&*w.spec.funcs.add(f), &*w.fs.add(f));
         let flt = fn_spec.arg_type == SVEC_F64;
@@ -185,7 +173,7 @@ pub unsafe fn snapshot(
                 if s.count == 0 {
                     return Ok(false);
                 }
-                win_avg_snapshot(flt, s.sum_f, s.sum_i, s.count, v, err)
+                win_avg_snapshot(flt, s.sum_f, s.sum_i, s.count, v)
             }
             _ => {
                 if s.count == 0 {
@@ -203,8 +191,7 @@ pub unsafe fn win_avg_snapshot(
     sum_i: i128,
     count: u64,
     out: &mut CSiftWinVal,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     if flt {
         *out = CSiftWinVal::from_f64(sum_f / (count as f64));
         return Ok(true);
@@ -215,12 +202,9 @@ pub unsafe fn win_avg_snapshot(
         hi: (sum_i >> 64) as i64,
     };
     if !unsafe { sift_win_avg_integer(sum128, count, &mut num) } {
-        set_err(
-            err,
-            SiftStatus::ErrInvariant,
+        return Err(SiftError::invariant(
             "window: the average of integers does not fit",
-        );
-        return Err(SiftStatus::ErrInvariant);
+        ));
     }
     *out = CSiftWinVal::from_num(num);
     Ok(true)
@@ -261,28 +245,24 @@ pub unsafe fn accumulate(
     f: usize,
     arg: CSiftWinVal,
     is_null: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let (fn_spec, s) = (&*w.spec.funcs.add(f), &mut *w.fs.add(f));
         let flt = fn_spec.arg_type == SVEC_F64;
         if fn_spec.kind == SWIN_COUNT_STAR {
             s.count += 1;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if is_null {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if fn_spec.kind == SWIN_SUM || fn_spec.kind == SWIN_AVG {
             if flt {
-                if s.count > 0 {
-                    match win_f8_add(fn_spec, s.sum_f, arg.as_f64(), err) {
-                        Ok(v) => s.sum_f = v,
-                        Err(st) => return st,
-                    }
+                s.sum_f = if s.count > 0 {
+                    win_f8_add(fn_spec, s.sum_f, arg.as_f64())?
                 } else {
-                    s.sum_f = arg.as_f64();
-                }
+                    arg.as_f64()
+                };
             } else {
                 s.sum_i = s.sum_i.wrapping_add(i128::from(arg.as_i64()));
             }
@@ -290,16 +270,16 @@ pub unsafe fn accumulate(
             win_minmax_update(&mut s.mm, s.count, arg, flt, fn_spec.kind == SWIN_MIN);
         }
         s.count += 1;
-        SiftStatus::Ok
+        Ok(())
     }
 }
-pub unsafe fn replay_spill(w: &mut CSiftWindowExec) -> Result<(), sift_host::SiftError> {
+pub unsafe fn replay_spill(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
     unsafe {
         let nfuncs = w.spec.n_funcs as usize;
         while w.n_spilled > 0 && wants_row(w) {
-            crate::guard::call_host(|__eb| sift_host_check_interrupts(__eb))?;
-            crate::guard::call_host(|__eb| {
-                sift_host_buffile_read_exact(w.spill, w.replay, w.row_size, __eb)
+            check_interrupts()?;
+            crate::guard::call_host(|eb| {
+                sift_host_buffile_read_exact(w.spill, w.replay, w.row_size, eb)
             })?;
             for (f, fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
                 .iter()
@@ -310,7 +290,7 @@ pub unsafe fn replay_spill(w: &mut CSiftWindowExec) -> Result<(), sift_host::Sif
                 }
             }
             w.n_spilled -= 1;
-            crate::guard::call_host(|__eb| emit_row(w, w.replay, __eb))?;
+            emit_row(w, w.replay)?;
         }
         if w.n_spilled == 0 {
             sift_host_buffile_close(w.spill);
@@ -320,10 +300,10 @@ pub unsafe fn replay_spill(w: &mut CSiftWindowExec) -> Result<(), sift_host::Sif
         Ok(())
     }
 }
-pub unsafe fn finish_peer(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn finish_peer(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
     unsafe {
         if w.group_first == w.n_recv {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let nfuncs = w.spec.n_funcs as usize;
         for (f, fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
@@ -332,8 +312,7 @@ pub unsafe fn finish_peer(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> Sift
         {
             if is_range_func(fn_spec) {
                 let mut val = CSiftWinVal::default();
-                let ok = sift_pg_base::try_status!(value, snapshot(w, f, &mut val, err));
-                let is_null = !ok;
+                let is_null = !snapshot(w, f, &mut val)?;
                 *w.range_val.add(f) = val;
                 *w.range_nulls.add(f) = is_null;
                 let start = w.group_first.max(w.pend_first);
@@ -344,42 +323,32 @@ pub unsafe fn finish_peer(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> Sift
         }
         w.group_first = w.n_recv;
         if !w.spill.is_null() {
-            crate::try_status!(sift_host_buffile_seek(w.spill, 0, 0, 0, err));
+            crate::guard::call_host(|eb| sift_host_buffile_seek(w.spill, 0, 0, 0, eb))?;
             w.spill_rewound = true;
-            return crate::common::status(replay_spill(w), err);
+            return replay_spill(w);
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
-pub unsafe fn drain(w: &mut CSiftWindowExec, closing: bool, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn drain(w: &mut CSiftWindowExec, closing: bool) -> Result<(), SiftError> {
     unsafe {
         if !w.fb.is_null() {
             if !closing {
-                return SiftStatus::Ok;
+                return Ok(());
             }
-            crate::try_status!(crate::common::status(
-                sift_r3_win_frame_finish(w.fb.cast()),
-                err
-            ));
+            sift_r3_win_frame_finish(w.fb.cast())?;
             while wants_row(w) {
-                let mut got = false;
-                crate::try_status!(sift_r3_win_frame_next(
-                    w.fb.cast(),
-                    w.frame_row,
-                    &mut got,
-                    err
-                ));
-                if !got {
+                if !sift_r3_win_frame_next(w.fb.cast(), w.frame_row)? {
                     break;
                 }
-                crate::try_status!(emit_row(w, w.frame_row, err));
+                emit_row(w, w.frame_row)?;
                 let pf = w.pend_first;
                 w.pend_first += 1;
                 if (pf & 1023) == 0 {
-                    crate::try_status!(sift_host_check_interrupts(err));
+                    check_interrupts()?;
                 }
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut upto = w.n_recv;
         if !closing {
@@ -392,30 +361,30 @@ pub unsafe fn drain(w: &mut CSiftWindowExec, closing: bool, err: *mut SiftErrBuf
             let idx = w.pend_first;
             let r = slot_of(w, idx);
             resolve_lead(w, r, idx);
-            crate::try_status!(emit_row(w, r, err));
+            emit_row(w, r)?;
             w.pend_first += 1;
             if (idx & 1023) == 0 {
-                crate::try_status!(sift_host_check_interrupts(err));
+                check_interrupts()?;
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
-pub unsafe fn close_partition(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn close_partition(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
     unsafe {
         if !w.has_cur {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if w.spec.mode == SWIN_MODE_DISTINCT_LAST && w.has_cand {
             w.has_cand = false;
-            crate::try_status!(emit_row(w, w.distinct_row, err));
+            emit_row(w, w.distinct_row)?;
         }
         if w.spec.mode == SWIN_MODE_WINDOW {
             if !w.fb.is_null() {
                 w.frame_draining = true;
-                crate::try_status!(drain(w, true, err));
+                drain(w, true)?;
                 if sift_win_frame_draining(w.fb.cast()) {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 sift_win_frame_reset(w.fb.cast());
                 w.frame_draining = false;
@@ -423,7 +392,7 @@ pub unsafe fn close_partition(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> 
                 w.n_recv = 0;
                 w.pend_first = 0;
                 w.group_first = 0;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             if !w.part_finalized {
                 if w.has_rows_frame {
@@ -436,30 +405,26 @@ pub unsafe fn close_partition(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> 
                             let from = w.n_recv.saturating_sub(fn_spec.frame_end as u64);
                             for t in from..w.n_recv {
                                 let mut v = CSiftWinVal::default();
-                                let ok = match rolling_eval(
+                                let ok = rolling_eval(
                                     &fn_spec,
                                     &mut (*w.fs.add(f)).roll,
                                     t,
                                     w.n_recv,
                                     &mut v,
-                                    err,
-                                ) {
-                                    Ok(b) => b,
-                                    Err(st) => return st,
-                                };
+                                )?;
                                 set_res(w, slot_of(w, t), f, v, !ok);
                             }
                         }
                     }
                 }
                 if w.has_range {
-                    crate::try_status!(finish_peer(w, err));
+                    finish_peer(w)?;
                 }
                 w.part_finalized = true;
             }
-            crate::try_status!(drain(w, true, err));
+            drain(w, true)?;
             if w.pend_first < w.n_recv {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         w.has_cur = false;
@@ -467,6 +432,6 @@ pub unsafe fn close_partition(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> 
         w.n_recv = 0;
         w.pend_first = 0;
         w.group_first = 0;
-        SiftStatus::Ok
+        Ok(())
     }
 }

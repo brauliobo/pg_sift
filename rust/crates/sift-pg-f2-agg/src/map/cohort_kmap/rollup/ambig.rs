@@ -129,8 +129,18 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             || group_leaf >= sch.ncols
             || meas_leaf < 0
             || meas_leaf >= sch.ncols
-            || sift_f2_exc_has(ctx.pb.pbind.exc.cast(), ctx.pb.pbind.nexc, offer.g, group_leaf)
-            || sift_f2_exc_has(ctx.pb.pbind.exc.cast(), ctx.pb.pbind.nexc, offer.g, meas_leaf)
+            || sift_f2_exc_has(
+                ctx.pb.pbind.exc.cast(),
+                ctx.pb.pbind.nexc,
+                offer.g,
+                group_leaf,
+            )
+            || sift_f2_exc_has(
+                ctx.pb.pbind.exc.cast(),
+                ctx.pb.pbind.nexc,
+                offer.g,
+                meas_leaf,
+            )
         {
             return false;
         }
@@ -278,7 +288,10 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                     {
                         continue;
                     }
-                    if !null_pred_plans.iter().any(|&(l, _, w)| l == leaf && w == want_null) {
+                    if !null_pred_plans
+                        .iter()
+                        .any(|&(l, _, w)| l == leaf && w == want_null)
+                    {
                         null_pred_plans.push((leaf, col_def.store, want_null));
                     }
                 }
@@ -287,7 +300,8 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
 
         let list_bind = ctx.list_bind;
         let bin_masks = ctx.pb.bin_mask;
-        let tmp_cx = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift null sub resolve".as_ptr(), err);
+        let tmp_cx =
+            sift_f2agg_mcxt_create(ptr::null_mut(), c"sift null sub resolve".as_ptr(), err);
         if tmp_cx.is_null() || err_failed(err) {
             return false;
         }
@@ -590,11 +604,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                                     }
                                 }
                                 let lkey = CPdlLookupKey {
-                                    p: [
-                                        attr_p,
-                                        r0.p,
-                                        if r1.isnull { ptr::null() } else { r1.p },
-                                    ],
+                                    p: [attr_p, r0.p, if r1.isnull { ptr::null() } else { r1.p }],
                                     len: [attr_len, r0.len, if r1.isnull { 0 } else { r1.len }],
                                     _pad: 0,
                                 };
@@ -623,7 +633,8 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                                         let op = (*entry).out[oi];
                                         if !op.is_null() {
                                             let olen = *op.cast::<u32>() as usize;
-                                            *slot = Some(opt_slice(op.byte_add(8).cast::<u8>(), olen));
+                                            *slot =
+                                                Some(opt_slice(op.byte_add(8).cast::<u8>(), olen));
                                         }
                                     }
                                 }
@@ -700,12 +711,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                         while am != 0 {
                             let j = am.trailing_zeros() as usize;
                             am &= am - 1;
-                            if null_sub_review_in_a_minus_b(
-                                b0,
-                                b1,
-                                bin_masks[j],
-                                require_nonnull,
-                            ) {
+                            if null_sub_review_in_a_minus_b(b0, b1, bin_masks[j], require_nonnull) {
                                 exact_counts[j] += 1;
                             }
                         }

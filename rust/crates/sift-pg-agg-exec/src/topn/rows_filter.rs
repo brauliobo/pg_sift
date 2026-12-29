@@ -46,16 +46,14 @@ unsafe fn dict_search(d: &CSiftGranuleDict, p: &[u8], len: u32, strict: bool) ->
 pub unsafe fn code_range(
     r: &CSiftAggRows,
     k0: &CSiftVec,
-    err: &mut sift_abi::SiftErrBuf,
-) -> Result<(u32, u32), sift_abi::SiftStatus> {
+) -> Result<(u32, u32), sift_host::SiftError> {
     let (mut worst, mut worst_null) = (0u64, false);
     unsafe {
         if !rows_worst(r, 0, &mut worst, &mut worst_null) || worst_null {
             return Ok((0, u32::MAX));
         }
         let (mut p, mut len) = (ptr::null(), 0u32);
-        let st = sift_r3_rows_text_worst_bytes(worst, &mut p, &mut len, err);
-        st.into_result()?;
+        crate::guard::call_host(|eb| sift_r3_rows_text_worst_bytes(worst, &mut p, &mut len, eb))?;
         let d = &*k0.dict.cast::<CSiftGranuleDict>();
         let single = one_key(&*r.spec);
         Ok(if r.desc {

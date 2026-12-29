@@ -41,7 +41,7 @@ use crate::topn::topk_run::{
     sift_rs_topk_run_offer_groups,
 };
 use crate::two::fold::{TwoFold, sift_rs_two_fold_finish, sift_rs_two_fold_outer_spec};
-use crate::two::hash::{CTwoHash, sift_rs_two_hash_next, sift_rs_two_hash_probe};
+use crate::two::hash::{CTwoHash, two_hash_next, two_hash_probe};
 use crate::win::stream_abi::{CSiftWindowExec, CSiftWindowSpec, WinEmitFn, WinNextFn, WinSkipFn};
 use crate::win::stream_step::{sift_rs_window_create, sift_rs_window_step};
 use core::ffi::{c_char, c_int, c_void};
@@ -58,21 +58,15 @@ pub unsafe fn sift_agg_first_new(
     keys: *const CSiftAggFirstKeys,
     budget: u64,
 ) -> *mut CSiftAggFirst {
-    let mut out = ptr::null_mut();
-    unsafe {
-        pg_global::call(|eb| sift_rs_agg_first_new(cx, td.cast(), keys, budget, &raw mut out, eb));
-    }
-    out
+    crate::common::pg_run(ptr::null_mut(), || unsafe {
+        sift_rs_agg_first_new(cx, td.cast(), keys, budget)
+    })
 }
 pub unsafe fn sift_agg_first_offer(f: *mut CSiftAggFirst, sl: *mut c_void) {
-    unsafe { pg_global::call(|eb| sift_rs_agg_first_offer(f, sl.cast(), eb)) };
+    crate::common::pg_run_void(|| unsafe { sift_rs_agg_first_offer(f, sl.cast()) });
 }
 pub unsafe fn sift_agg_first_next(f: *mut CSiftAggFirst, sl: *mut c_void) -> bool {
-    let mut got = false;
-    unsafe {
-        pg_global::call(|eb| sift_rs_agg_first_next(f, sl.cast(), &raw mut got, eb));
-    }
-    got
+    crate::common::pg_run(false, || unsafe { sift_rs_agg_first_next(f, sl.cast()) })
 }
 pub unsafe extern "C" fn sift_agg_group_merge_cells(
     g: *mut CSiftAggGroup,
@@ -213,33 +207,12 @@ pub unsafe extern "C" fn sift_window_create(
     emit: Option<WinEmitFn>,
     emit_arg: *mut c_void,
 ) -> *mut CSiftWindowExec {
-    let mut out = ptr::null_mut();
-    unsafe {
-        pg_global::call(|eb| {
-            sift_rs_window_create(
-                cx,
-                spec,
-                max_bytes,
-                next,
-                skip,
-                src.cast(),
-                emit,
-                emit_arg,
-                &raw mut out,
-                eb,
-            )
-        });
-    }
-    out
+    crate::common::pg_run(ptr::null_mut(), || unsafe {
+        sift_rs_window_create(cx, spec, max_bytes, next, skip, src.cast(), emit, emit_arg)
+    })
 }
 pub unsafe extern "C" fn sift_window_step(w: *mut CSiftWindowExec) -> bool {
-    let mut emitted = false;
-    unsafe {
-        pg_global::call(|eb| {
-            crate::common::status(sift_rs_window_step(&mut *w, &raw mut emitted), eb)
-        });
-    }
-    emitted
+    crate::common::pg_run(false, || unsafe { sift_rs_window_step(&mut *w) })
 }
 pub unsafe extern "C" fn sift_gtopk_new(
     cx: *mut HostMemCtx,
@@ -309,11 +282,7 @@ pub unsafe extern "C" fn sift_agg_rows_new(
     cx: *mut HostMemCtx,
     sp: *const CSiftAggSpec,
 ) -> *mut CSiftAggRows {
-    let mut out = ptr::null_mut();
-    unsafe {
-        pg_global::call(|eb| sift_rs_agg_rows_new(cx, sp, &raw mut out, eb));
-    }
-    out
+    crate::common::pg_run(ptr::null_mut(), || unsafe { sift_rs_agg_rows_new(cx, sp) })
 }
 pub unsafe extern "C" fn sift_agg_rows_put(
     r: *mut CSiftAggRows,
@@ -321,7 +290,7 @@ pub unsafe extern "C" fn sift_agg_rows_put(
     n: *const bool,
     tid: u64,
 ) {
-    unsafe { pg_global::call(|eb| sift_rs_agg_rows_put(r, v, n, tid, eb)) };
+    crate::common::pg_run_void(|| unsafe { sift_rs_agg_rows_put(r, v, n, tid) });
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_update(
@@ -330,9 +299,7 @@ pub unsafe extern "C" fn sift_agg_rows_update(
     kv: *const *mut CSiftVec,
     tid: *const u64,
 ) {
-    unsafe {
-        pg_global::call(|eb| sift_rs_agg_rows_update(r, bs, kv, tid, eb));
-    }
+    crate::common::pg_run_void(|| unsafe { sift_rs_agg_rows_update(r, bs, kv, tid) });
 }
 pub unsafe extern "C" fn sift_agg_rows_put_raw(
     r: *mut CSiftAggRows,
@@ -342,36 +309,26 @@ pub unsafe extern "C" fn sift_agg_rows_put_raw(
     n: *const bool,
     tid: u64,
 ) {
-    unsafe {
-        pg_global::call(|eb| sift_rs_agg_rows_put_raw(r, iv, s.cast(), sl, n, tid, eb));
-    }
+    crate::common::pg_run_void(|| unsafe { sift_rs_agg_rows_put_raw(r, iv, s.cast(), sl, n, tid) });
 }
 pub unsafe extern "C" fn sift_agg_rows_finish(r: *mut CSiftAggRows) {
-    unsafe { pg_global::call(|eb| crate::common::status(sift_rs_agg_rows_finish(&mut *r), eb)) };
+    crate::common::pg_run_void(|| unsafe { sift_rs_agg_rows_finish(&mut *r) });
 }
 pub unsafe extern "C" fn sift_agg_rows_next(
     r: *mut CSiftAggRows,
     sr: *mut u32,
     tid: *mut u64,
 ) -> bool {
-    let mut got = false;
-    unsafe {
-        pg_global::call(|eb| sift_rs_agg_rows_next(&mut *r, sr, tid, &raw mut got, eb));
-    }
-    got
+    crate::common::pg_run(false, || unsafe { sift_rs_agg_rows_next(&mut *r, sr, tid) })
 }
 pub unsafe fn sift_agg_rows_skip(r: *mut CSiftAggRows, n: i64) {
-    unsafe { pg_global::call(|eb| sift_rs_agg_rows_skip(&mut *r, n, eb)) };
+    crate::common::pg_run_void(|| unsafe { sift_rs_agg_rows_skip(&mut *r, n) });
 }
 pub unsafe extern "C" fn sift_two_hash_probe(h: *mut CTwoHash, cell: *mut sift_abi::HostSlot) {
-    unsafe { pg_global::call(|eb| sift_rs_two_hash_probe(h, cell.cast(), eb)) };
+    crate::common::pg_run_void(|| unsafe { two_hash_probe(h, cell.cast()) });
 }
 pub unsafe extern "C" fn sift_two_hash_next(h: *mut CTwoHash) -> *mut sift_abi::HostSlot {
-    let mut out = ptr::null_mut();
-    unsafe {
-        pg_global::call(|eb| sift_rs_two_hash_next(h, &raw mut out, eb));
-    }
-    out.cast()
+    crate::common::pg_run(ptr::null_mut(), || unsafe { two_hash_next(h) })
 }
 pub unsafe fn sift_two_fold_finish(f: *mut TwoFold) -> *mut c_void {
     let mut out = ptr::null_mut();

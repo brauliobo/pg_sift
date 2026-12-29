@@ -285,7 +285,18 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
         tmp_vec.all_valid = false;
         let mut isnull = false;
         let gcx = ctx.gcx;
-        let _ = eval_two_jexpr(ctx, o, grp, jidx, gcx, &raw mut tmp_vec, 0, typid, &mut isnull, err);
+        let _ = eval_two_jexpr(
+            ctx,
+            o,
+            grp,
+            jidx,
+            gcx,
+            &raw mut tmp_vec,
+            0,
+            typid,
+            &mut isnull,
+            err,
+        );
         if err_failed(err) {
             return;
         }

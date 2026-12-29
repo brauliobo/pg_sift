@@ -544,11 +544,7 @@ fn grp_agg_words(a: &CSiftAggCall) -> i32 {
         )
     }
 }
-unsafe extern "C" fn grp_shape(
-    sp: *const CSiftAggSpec,
-    first: *const c_int,
-    sh: *mut CParShape,
-) -> bool {
+unsafe fn grp_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CParShape) -> bool {
     unsafe {
         pwt_pg_entry(|| {
             let mut has_ovf = false;
@@ -624,13 +620,7 @@ unsafe extern "C" fn grp_shape(
         })
     }
 }
-unsafe extern "C" fn grp_sizes(
-    sh: *const CParShape,
-    ge: u32,
-    rows: u64,
-    nt: c_int,
-    sz: *mut CParSizes,
-) {
+unsafe fn grp_sizes(sh: *const CParShape, ge: u32, rows: u64, nt: c_int, sz: *mut CParSizes) {
     unsafe {
         let gs = &(*sh).gs;
         let rec_sz = pgk_word_rec_size(&*gs, false) as u64;
@@ -751,7 +741,7 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
         sift_agg_group_fold_rec(p.g, key.as_ptr(), str_in.as_ptr(), nl, p.acc);
     }
 }
-unsafe extern "C" fn grp_create(
+unsafe fn grp_create(
     p: *mut CSiftAggParScan,
     ar: *mut CSiftParArenas,
     rows: u64,

@@ -322,8 +322,31 @@ pub unsafe fn alloc_pg_bytes(
     unsafe { crate::abi::vec::sift_host_alloc_huge(cx, bytes.max(1), align, zero, err) }
 }
 #[inline]
+pub unsafe fn pg_alloc_bytes(
+    cx: *mut HostMemCtx,
+    bytes: usize,
+    align: usize,
+    zero: bool,
+) -> Result<*mut u8, SiftError> {
+    let mut eb = SiftErrBuf::default();
+    let p = unsafe { alloc_pg_bytes(cx, bytes, align, zero, &mut eb) };
+    if p.is_null() {
+        return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+    }
+    Ok(p)
+}
+#[inline]
 pub unsafe fn realloc_pg_bytes(ptr: *mut u8, new_bytes: usize, err: *mut SiftErrBuf) -> *mut u8 {
     unsafe { crate::abi::vec::sift_host_realloc_huge(ptr, new_bytes.max(1), err) }
+}
+#[inline]
+pub unsafe fn pg_realloc_bytes(ptr: *mut u8, new_bytes: usize) -> Result<*mut u8, SiftError> {
+    let mut eb = SiftErrBuf::default();
+    let p = unsafe { realloc_pg_bytes(ptr, new_bytes, &mut eb) };
+    if p.is_null() {
+        return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+    }
+    Ok(p)
 }
 #[inline]
 pub const fn ht_bytes(ht: &crate::abi::vec::CSiftSaltedHT) -> u64 {

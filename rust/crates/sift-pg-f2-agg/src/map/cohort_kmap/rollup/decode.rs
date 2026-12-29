@@ -169,8 +169,15 @@ pub(super) unsafe fn read_col_nulls(
                     };
                     n.max(1)
                 ];
-                if sift_rs_granule_strs_range(gv.cast(), leaf, 0, 0, true, cells.as_mut_ptr().cast())
-                    .is_err()
+                if sift_rs_granule_strs_range(
+                    gv.cast(),
+                    leaf,
+                    0,
+                    0,
+                    true,
+                    cells.as_mut_ptr().cast(),
+                )
+                .is_err()
                 {
                     return false;
                 }
@@ -231,8 +238,15 @@ pub(super) unsafe fn decode_col(
                     };
                     n
                 ];
-                if sift_rs_granule_strs_range(gv.cast(), leaf, 0, 0, true, cells.as_mut_ptr().cast())
-                    .is_err()
+                if sift_rs_granule_strs_range(
+                    gv.cast(),
+                    leaf,
+                    0,
+                    0,
+                    true,
+                    cells.as_mut_ptr().cast(),
+                )
+                .is_err()
                 {
                     return None;
                 }
@@ -251,9 +265,9 @@ pub(super) unsafe fn col_matches(col: &DecodedCol, idx: usize, target: &TargetVa
         (DecodedCol::NullFlag(isnull), TargetVal::Int(want)) => {
             Some(i64::from(!isnull[idx])) == *want
         }
-        (DecodedCol::Str(cells), TargetVal::Str(want)) => {
-            unsafe { str_cell_bytes(cells[idx]) == *want }
-        }
+        (DecodedCol::Str(cells), TargetVal::Str(want)) => unsafe {
+            str_cell_bytes(cells[idx]) == *want
+        },
         _ => false,
     }
 }

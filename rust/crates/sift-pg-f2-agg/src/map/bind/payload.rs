@@ -295,11 +295,7 @@ pub(crate) unsafe fn map_key_eq_dict_bound_for_dim(
         map_key_eq_dict_bound(kd, dim_kind, loaded, offs, bytes, needle)
     }
 }
-unsafe fn resolve_key_eq_rs(
-    mr: &mut CMapPreagg,
-    pp: *const CMapPreaggPart,
-    err: *mut SiftErrBuf,
-) {
+unsafe fn resolve_key_eq_rs(mr: &mut CMapPreagg, pp: *const CMapPreaggPart, err: *mut SiftErrBuf) {
     mr.pb.key_eq_exact = false;
     mr.pb.key_eq_code = -1;
     if !mr.pb.usable || pp.is_null() || mr.eev.is_null() {
@@ -315,13 +311,17 @@ unsafe fn resolve_key_eq_rs(
             return;
         }
         let (mut sp_bytes, mut slen) = (ptr::null(), 0u32);
-        let has_eq =
-            crate::map::contract::sift_pg_map_where_eq_str(mr.eev, 0, &mut sp_bytes, &mut slen, err);
+        let has_eq = crate::map::contract::sift_pg_map_where_eq_str(
+            mr.eev,
+            0,
+            &mut sp_bytes,
+            &mut slen,
+            err,
+        );
         if err_failed(err) || !has_eq {
             return;
         }
-        if let Some((lo, hi)) =
-            map_key_eq_dict_bound_for_dim(mr, &cd.dim_kind, kd, sp_bytes, slen)
+        if let Some((lo, hi)) = map_key_eq_dict_bound_for_dim(mr, &cd.dim_kind, kd, sp_bytes, slen)
         {
             if lo == hi {
                 if let Ok(code) = i32::try_from(lo) {

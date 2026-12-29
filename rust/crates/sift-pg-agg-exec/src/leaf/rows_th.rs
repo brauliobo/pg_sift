@@ -93,9 +93,7 @@ pub unsafe fn sift_r3_rows_sort_put(
     }
 }
 pub unsafe fn sift_r3_rows_sort_finish(sort: *mut u8) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::guard::call_host(|eb| super::leaves::sift_pg_rows_bsort_finish(sort.cast(), eb))
-    }
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::host::sift_bsort_finish(sort.cast())) }
 }
 pub unsafe fn sift_r3_rows_sort_next(
     sort: *mut u8,
@@ -124,7 +122,9 @@ pub unsafe fn sift_r3_rows_sort_next(
 }
 pub unsafe fn sift_r3_rows_sort_skip(sort: *mut u8, n: i64) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::call_host(|eb| super::leaves::sift_pg_rows_bsort_skip(n, sort.cast(), eb))
+        sift_pg_base::pg::pg_try_call(|| {
+            let _ = crate::host::sift_bsort_skip(sort.cast(), n);
+        })
     }
 }
 pub unsafe fn sift_r3_rows_sort_end(sort: *mut u8, in_slot: *mut u8, out_slot: *mut HostSlot) {
@@ -492,10 +492,9 @@ pub unsafe fn sift_r3_th_call_emit(
     arg: *mut u8,
     cell_slot: *mut u8,
     spine_slot: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        super::direct::try_pg_err(err, || {
+        super::direct::try_pg(|| {
             emit(arg.cast(), cell_slot.cast(), spine_slot.cast());
         })
     }

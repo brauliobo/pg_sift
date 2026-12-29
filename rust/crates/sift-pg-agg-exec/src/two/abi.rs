@@ -443,7 +443,10 @@ pub unsafe fn pg_hash_next(
     hash: *mut crate::two::hash::CTwoHash,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut sift_abi::HostSlot, SiftStatus> {
-    output(|out| unsafe { super::hash::sift_rs_two_hash_next(hash, out, eb) })
+    match unsafe { super::hash::two_hash_next(hash) } {
+        Ok(s) => Ok(s),
+        Err(e) => Err(unsafe { crate::guard::write_error(eb, &e) }),
+    }
 }
 pub unsafe fn pg_hash_probe_each<F>(
     hash: *mut crate::two::hash::CTwoHash,
@@ -455,7 +458,10 @@ where
     F: FnMut(*mut u8) -> Result<(), SiftStatus>,
 {
     unsafe {
-        check(super::hash::sift_rs_two_hash_probe(hash, cell.cast(), eb))?;
+        check(crate::common::status(
+            super::hash::two_hash_probe(hash, cell.cast()),
+            eb,
+        ))?;
         loop {
             let sp = pg_hash_next(hash, eb)?;
             if sp.is_null() {

@@ -34,9 +34,7 @@ use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
 };
 use sift_pg_agg_exec::ht::sift_hash_bytes;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
-use sift_pg_agg_plan::plan::star::probe::{
-    sift_star_gather_datum,
-};
+use sift_pg_agg_plan::plan::star::probe::sift_star_gather_datum;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
@@ -766,16 +764,20 @@ pub(crate) unsafe fn two_preagg_probe_spine_cached(
         }
         two_preagg_probe_spine(ctx, o, grp, err);
         return_on_error!(err, false);
-        let (off, mut cnt) = (ctx.sp.probe_rows_n, 0u32);
-        let _ = sift_rs_two_hash_collect(
+        let off = ctx.sp.probe_rows_n;
+        let cnt = match sift_rs_two_hash_collect(
             ctx.sp.hash.cast::<CTwoHash>(),
             &mut ctx.sp.probe_rows,
             &mut ctx.sp.probe_rows_n,
             &mut ctx.sp.probe_rows_cap,
             ctx.sp.probe_cache_cx,
-            &mut cnt,
-            err,
-        );
+        ) {
+            Ok(n) => n,
+            Err(e) => {
+                sift_pg_base::guard::write_error(err, &e);
+                0
+            }
+        };
         return_on_error!(err, false);
         let em = &mut *ctx.sp.probe_cache.add(slot_idx);
         em.used = true;

@@ -75,26 +75,21 @@ pub unsafe fn sift_r3_first_row_hash(
     keys: *const CSiftAggFirstKeys,
     slot: *mut sift_abi::HostSlot,
     level: i32,
-    hash_out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<u32, sift_host::SiftError> {
     let mut row_hash = 0;
     unsafe {
-        let status = super::leaves::sift_pg_first_row_hash(
-            i64::from(level),
-            pg_state.cast(),
-            keys.cast_mut().cast(),
-            slot.cast(),
-            &mut row_hash,
-            err,
-        );
-        if status.is_ok() {
-            {
-                *hash_out = row_hash as u32;
-            }
-        }
-        status
+        crate::guard::call_host(|eb| {
+            super::leaves::sift_pg_first_row_hash(
+                i64::from(level),
+                pg_state.cast(),
+                keys.cast_mut().cast(),
+                slot.cast(),
+                &mut row_hash,
+                eb,
+            )
+        })?;
     }
+    Ok(row_hash as u32)
 }
 pub unsafe fn sift_r3_first_same_group_held(
     pg_state: *mut u8,
@@ -143,21 +138,11 @@ pub unsafe fn sift_r3_first_sorts_before_held(
 pub unsafe fn sift_r3_first_copy_min_tup(
     cx: *mut HostMemCtx,
     slot: *mut sift_abi::HostSlot,
-    tup_out: *mut *mut sift_abi::handles::MinimalTupleData,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let old = crate::abi::pg_leaves::mcxt_switch(cx);
-        let res = crate::abi::pg_leaves::pg_op(6, &[1, crate::abi::pg_leaves::p_u64(slot)]);
-        crate::abi::pg_leaves::mcxt_switch(old);
-        match res {
-            Ok(r) => {
-                *tup_out = crate::abi::pg_leaves::u64_p(r[0]);
-                SiftStatus::Ok
-            }
-            Err(e) => crate::guard::write_error(err, &e),
-        }
-    }
+) -> Result<*mut sift_abi::handles::MinimalTupleData, sift_host::SiftError> {
+    let old = crate::abi::pg_leaves::mcxt_switch(cx);
+    let res = crate::abi::pg_leaves::pg_op(6, &[1, crate::abi::pg_leaves::p_u64(slot)]);
+    crate::abi::pg_leaves::mcxt_switch(old);
+    res.map(|r| crate::abi::pg_leaves::u64_p(r[0]))
 }
 pub unsafe fn sift_r3_first_over_budget(
     pass_cx: *mut HostMemCtx,
@@ -406,17 +391,8 @@ pub unsafe fn sift_r3_win_frame_create(
     cxt: *mut HostMemCtx,
     spec: *const CSiftWindowSpec,
     max_bytes: u64,
-    out: *mut *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut fb = ptr::null_mut();
-        let st = sift_rs_win_frame_create(cxt, spec, max_bytes, &mut fb, err);
-        if st.is_ok() {
-            *out = fb.cast();
-        }
-        st
-    }
+) -> Result<*mut u8, sift_host::SiftError> {
+    unsafe { sift_rs_win_frame_create(cxt, spec, max_bytes).map(<*mut _>::cast) }
 }
 pub unsafe fn sift_r3_win_frame_finish(fb: *mut u8) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_win_frame_finish(fb.cast()) }
@@ -424,10 +400,8 @@ pub unsafe fn sift_r3_win_frame_finish(fb: *mut u8) -> Result<(), sift_host::Sif
 pub unsafe fn sift_r3_win_frame_next(
     fb: *mut u8,
     row: *mut u8,
-    got_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_win_frame_next(fb.cast(), row, got_out, err) }
+) -> Result<bool, sift_host::SiftError> {
+    unsafe { sift_rs_win_frame_next(fb.cast(), row) }
 }
 pub unsafe fn sift_r3_win_call_next(
     next_fn: WinNextFn,

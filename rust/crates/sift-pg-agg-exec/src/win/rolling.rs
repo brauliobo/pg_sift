@@ -5,7 +5,6 @@ use crate::win::stream_abi::{
 };
 use core::slice;
 use sift_abi::float::f8_cmp;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::win::frame_math::{rolling_ring_bytes, rolling_ring_cap};
 #[inline]
 pub const fn rolling_needed_cap(fn_spec: &CSiftWinFuncSpec) -> u32 {
@@ -61,8 +60,7 @@ pub unsafe fn rolling_eval(
     target: u64,
     n_recv: u64,
     out: &mut CSiftWinVal,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let flt = fn_spec.arg_type == SVEC_F64;
         let mask = u64::from(rs.rb_cap - 1);
@@ -116,7 +114,7 @@ pub unsafe fn rolling_eval(
                 if rb_null[sl] == 0 {
                     let val = rb_val[sl];
                     sum = if cnt > 0 {
-                        win_f8_add(fn_spec, sum, val.as_f64(), err)?
+                        win_f8_add(fn_spec, sum, val.as_f64())?
                     } else {
                         val.as_f64()
                     };
@@ -138,8 +136,7 @@ pub unsafe fn rolling_eval(
             rs.win_lo = lo;
             rs.win_hi = lo;
         }
-        let dq = dq_idx;
-        let mut dq_slice = dq;
+        let mut dq_slice = dq_idx;
         while rs.win_hi <= hi {
             let k = rs.win_hi;
             rs.win_hi += 1;
@@ -148,31 +145,33 @@ pub unsafe fn rolling_eval(
                 continue;
             }
             let cur = rb_val[sl];
-            if fn_spec.kind == SWIN_SUM || fn_spec.kind == SWIN_AVG {
-                if flt {
+            match fn_spec.kind {
+                SWIN_SUM | SWIN_AVG if flt => {
                     rs.sum_f = if rs.count > 0 {
-                        win_f8_add(fn_spec, rs.sum_f, cur.as_f64(), err)?
+                        win_f8_add(fn_spec, rs.sum_f, cur.as_f64())?
                     } else {
                         cur.as_f64()
                     };
-                } else {
+                }
+                SWIN_SUM | SWIN_AVG => {
                     rs.sum_i = rs.sum_i.wrapping_add(i128::from(cur.as_i64()));
                 }
-            } else if (fn_spec.kind == SWIN_MIN || fn_spec.kind == SWIN_MAX)
-                && let Some(ref mut dq_arr) = dq_slice
-            {
-                while rs.dq_tail > rs.dq_head {
-                    let bpos = ((rs.dq_tail - 1) as u64 & mask) as usize;
-                    let prev = rb_val[(dq_arr[bpos] & mask) as usize];
-                    if rolling_beats(fn_spec, prev, cur) {
-                        rs.dq_tail -= 1;
-                    } else {
-                        break;
+                SWIN_MIN | SWIN_MAX => {
+                    if let Some(ref mut dq_arr) = dq_slice {
+                        while rs.dq_tail > rs.dq_head {
+                            let bpos = ((rs.dq_tail - 1) as u64 & mask) as usize;
+                            let prev = rb_val[(dq_arr[bpos] & mask) as usize];
+                            if rolling_beats(fn_spec, prev, cur) {
+                                rs.dq_tail -= 1;
+                            } else {
+                                break;
+                            }
+                        }
+                        dq_arr[(rs.dq_tail as u64 & mask) as usize] = k;
+                        rs.dq_tail += 1;
                     }
                 }
-                let tpos = (rs.dq_tail as u64 & mask) as usize;
-                dq_arr[tpos] = k;
-                rs.dq_tail += 1;
+                _ => {}
             }
             rs.count += 1;
         }
@@ -213,9 +212,7 @@ pub unsafe fn rolling_eval(
             return Ok(true);
         }
         if fn_spec.kind == SWIN_AVG {
-            return crate::win::stream::win_avg_snapshot(
-                flt, rs.sum_f, rs.sum_i, rs.count, out, err,
-            );
+            return crate::win::stream::win_avg_snapshot(flt, rs.sum_f, rs.sum_i, rs.count, out);
         }
         if let Some(ref dq_arr) = dq_slice {
             let hpos = (rs.dq_head as u64 & mask) as usize;

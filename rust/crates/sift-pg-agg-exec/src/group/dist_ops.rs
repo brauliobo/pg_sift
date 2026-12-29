@@ -118,9 +118,7 @@ unsafe fn gflat_of(
         }
         let (cx, nd) = (g.cx, g.ndist as usize);
         let ds = &mut (*set).dstate;
-        crate::guard::call_host(|__eb| {
-            ensure_dist_slot_pair(cx, &mut ds.gflat, &mut ds.tier, nd, __eb)
-        })?;
+        ensure_dist_slot_pair(cx, &mut ds.gflat, &mut ds.tier, nd)?;
         let gslot = (*set).dstate.gflat.add(slot as usize);
         if (*gslot).is_null() {
             let (db, nsets) = (g.dist_budget, g.nsets as u64);
@@ -149,7 +147,10 @@ pub unsafe fn sift_rs_group_dist_group_rows(
         let slot = *(*g).dslot.add(j as usize) as u32;
         if flat && group_dist_tiers(&*g) {
             if *(*g).dfused.add(slot as usize) >= 0 {
-                return sift_rs_group_dist_fused_single(g, set, j, argvec, n, err);
+                return crate::common::status(
+                    sift_rs_group_dist_fused_single(g, set, j, argvec, n),
+                    err,
+                );
             }
             return crate::common::status(
                 sift_rs_group_dist_tiered_rows(g, set, j, argvec, n),
@@ -330,26 +331,22 @@ pub unsafe fn ensure_dist_slot_pair<T>(
     ptr_field: &mut *mut *mut c_void,
     aux_field: &mut *mut T,
     nd: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if ptr_field.is_null() {
-            let p1 = alloc_pg_bytes(cx, nd * size_of::<*mut c_void>(), 8, true, err);
-            let p2 = alloc_pg_bytes(cx, nd * size_of::<T>(), align_of::<T>(), true, err);
-            if p1.is_null() || p2.is_null() {
-                return SiftStatus::ErrOom;
-            }
+            let p1 = crate::common::pg_alloc_bytes(cx, nd * size_of::<*mut c_void>(), 8, true)?;
+            let p2 = crate::common::pg_alloc_bytes(cx, nd * size_of::<T>(), align_of::<T>(), true)?;
             *ptr_field = p1.cast();
             *aux_field = p2.cast();
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub unsafe fn for_each_mask_bit(
     mask: *const u64,
     n_raw: usize,
-    mut on_row: impl FnMut(usize) -> SiftStatus,
-) -> SiftStatus {
+    mut on_row: impl FnMut(usize) -> Result<(), sift_host::SiftError>,
+) -> Result<(), sift_host::SiftError> {
     let nw = n_raw.div_ceil(64);
     for w in 0..nw {
         let rest = n_raw - (w << 6);
@@ -362,10 +359,10 @@ pub unsafe fn for_each_mask_bit(
         while bits != 0 {
             let r = (w << 6) + bits.trailing_zeros() as usize;
             bits &= bits - 1;
-            crate::try_status!(on_row(r));
+            on_row(r)?;
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub unsafe fn free_ptr_table(table: *mut *mut c_void, n: usize, free_elem: unsafe fn(*mut c_void)) {
     if table.is_null() {
