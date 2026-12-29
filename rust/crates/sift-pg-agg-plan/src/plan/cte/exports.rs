@@ -570,12 +570,6 @@ pub unsafe extern "C" fn sift_rs_cte_resolve_datum(
         })
     }
 }
-pub fn sift_cte_plan_has_repeated_lateral_work(
-    s: *mut sift_abi::PgNode,
-    m: *mut sift_abi::PgNode,
-) -> bool {
-    planner_entry(|| plan_has_repeated_lateral_work_rs(s, m))
-}
 pub fn sift_cte_probe_once_begin() -> bool {
     planner_entry(|| probe_once_begin_rs())
 }
@@ -620,12 +614,6 @@ pub unsafe fn sift_cte_hit_deferred_fences(
 }
 pub unsafe fn sift_cte_move_readers(q: *mut sift_abi::PgNode) {
     planner_entry(|| run_move_readers(&mut PgCteHost, from_ptr(q)))
-}
-pub unsafe fn sift_cte_planner_replaces(
-    n: *mut sift_abi::PgNode,
-    _cx: *mut sift_abi::PgNode,
-) -> Result<bool, sift_host::SiftError> {
-    planner_replaces(n)
 }
 pub unsafe fn sift_cte_quiet_dimension(
     c: *mut sift_abi::PgNode,

@@ -842,15 +842,6 @@ pub(crate) fn query_has_extern_param_impl(n: *const sift_abi::PgNode) -> Result<
         },
     )
 }
-pub(crate) fn node_has_exec_param_impl(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    contains_seek(
-        n,
-        Seek::ParamOfKind {
-            kind: PARAM_EXEC,
-            into_queries: false,
-        },
-    )
-}
 pub fn has_any_param_impl(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     contains_seek(n, Seek::AnyParam)
 }

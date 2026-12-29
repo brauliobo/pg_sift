@@ -205,12 +205,6 @@ pub(crate) fn query_raises_except(
 pub(crate) fn transition_raises(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(unsafe { agg_aggref_trans_raises((node).cast_const().cast()) }.map(u64::from)?)
 }
-pub(crate) fn node_quiet(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        agg_node_quiet as *mut sift_abi::PgNode,
-        node,
-    )?)
-}
 pub(crate) fn unplanned_raises(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr(
         agg_unplanned_node_may_raise as *mut sift_abi::PgNode,

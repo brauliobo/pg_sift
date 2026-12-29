@@ -461,7 +461,9 @@ pub(crate) unsafe fn tbm_add_tuples(
     ntids: i32,
     recheck: bool,
 ) -> Result<(), SiftError> {
-    crate::common::host_out((), |_, err| unsafe {
-        crate::amscan::pg_scan_itup::tbm_add_tuples_try(tbm.cast(), tids, ntids, recheck, err)
-    })
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            pg_externs::tbm_add_tuples(tbm, tids, ntids as c_int, recheck);
+        })
+    }
 }

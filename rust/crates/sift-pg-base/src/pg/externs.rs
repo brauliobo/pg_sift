@@ -589,4 +589,10 @@ unsafe extern "C" {
     pub fn find_inheritance_children(parentrelid: u32, lockmode: c_int) -> *mut sift_abi::PgList;
     pub fn get_relname_relid(relname: *const c_char, relnamespace: u32) -> u32;
     pub fn try_table_open(relid: u32, lockmode: c_int) -> *mut sift_abi::HostRel;
+    pub fn tbm_add_tuples(
+        tbm: *mut sift_abi::handles::TIDBitmap,
+        tids: *const sift_abi::ffi::CItemPointerData,
+        ntids: c_int,
+        recheck: bool,
+    );
 }

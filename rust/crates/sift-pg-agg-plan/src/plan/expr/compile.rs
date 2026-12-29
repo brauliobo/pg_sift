@@ -977,7 +977,3 @@ pub fn pgexpr_open_entry(r: &mut S1Io) -> Result<(), SiftError> {
     )?) as usize as u64;
     Ok(())
 }
-pub fn sift_vn_rewrite_aggs_opts_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = (vn_rewrite_aggs(r.subject as usize as *mut PgNode, r.mode != 0)?) as usize as u64;
-    Ok(())
-}

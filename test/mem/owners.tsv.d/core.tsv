@@ -110,7 +110,6 @@ postgres/buf/store/access.c	write	sift_cf2_pg_wal_register
 postgres/buf/derived/pack.c		sift_f2s3_pack_visit
 postgres/buf/derived/pack.c	allocate	f2e_pack_begin
 postgres/buf/scope/cube.c		f2a_phase_visit
-postgres/buf/scope/cube.c	allocate	sift_scope_bytes_view
 postgres/buf/scope/cube.c	loop	f2a_cow_touched_fallback_cb f2a_remap_mmask
 postgres/buf/scope/cube.c	sql	sift_scope_section_sizes sift_scope_stats
 postgres/buf/tier/compact.c		sift_f2st_phase_visit
@@ -120,8 +119,7 @@ postgres/buf/tier/compact.c	loop	sift_f2c_par_finish_workers
 postgres/buf/tier/compact.c	loop read	sift_f2v_vm_read_page
 postgres/buf/tier/compact.c	sql	sift_drop_parts_before sift_set_tier_policy sift_set_ttl
 postgres/buf/tier/compact.c	write	sift_f2c_par_write_wide sift_tier_pg_op_try
-postgres/buf/store/agg.c	allocate	sift_f2agg_context_huge sift_f2agg_resize sift_f2agg_resize_zero
-postgres/buf/store/agg.c	allocate*3	sift_f2agg_context_alloc
+postgres/buf/store/agg.c	allocate	sift_f2agg_context_huge sift_f2agg_resize
 postgres/buf/store/agg.c	loop	leaf_a_phase_visit leaf_a_strip_relabel
 postgres/buf/derived/rel.c	callback	pdl_aminsert
 postgres/buf/derived/vacuum.c	callback	pg_map_peak_cb pg_pred_free
@@ -275,7 +273,7 @@ postgres/plan/qual/prune.c	allocate loop	sift_prune_levels
 postgres/plan/qual/prune.c	allocate*2	sift_prune_init
 postgres/plan/qual/prune.c	loop	init_step_exprs match_level sift_prune_prepare
 postgres/plan/qual/prune.c	loop*2	part_key_eq
-postgres/rt/session.c	allocate	sift_crt_pg_alloc_local sift_crt_pg_index_list sift_crt_pg_resize sift_crt_pg_take_refusals
+postgres/rt/session.c	allocate	sift_crt_pg_alloc_local sift_crt_pg_index_list sift_crt_pg_take_refusals
 postgres/rt/session.c	callback	crt_entry_rel_info crt_entry_simple_rel
 postgres/rt/session.c	loop	sift_crt_pg_depend_next
 postgres/rt/session.c	loop*3 write*2	sift_crt_pg_log_pages

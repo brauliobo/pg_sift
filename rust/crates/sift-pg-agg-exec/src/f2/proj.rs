@@ -13,7 +13,8 @@ use core::ffi::{c_char, c_int};
 use core::slice;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 #[cfg(feature = "host-pg")]
-pub use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_KEY_DESC, SIFT_KEY_ORDER_MAX};
+pub use sift_abi::format::SIFT_KEY_DESC;
+pub use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_KEY_ORDER_MAX};
 
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_agg::proj::ProjPredOp;

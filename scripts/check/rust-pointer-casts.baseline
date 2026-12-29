@@ -97,7 +97,7 @@ rust/crates/sift-pg-agg-plan/src/plan/host/join/structs/tail.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/catalog.rs	11
 rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/mod.rs	12
 rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/planner.rs	16
-rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/set.rs	11
+rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/set.rs	6
 rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/throwing.rs	12
 rust/crates/sift-pg-agg-plan/src/plan/host/scope/compose.rs	6
 rust/crates/sift-pg-agg-plan/src/plan/host/scope/mod.rs	2

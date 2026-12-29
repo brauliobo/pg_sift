@@ -121,19 +121,13 @@ unsafe extern "C" {
     static work_mem: c_int;
     fn GetDatabaseEncoding() -> c_int;
     fn tbm_add_page(tbm: *mut sift_abi::handles::TIDBitmap, pageno: u32);
-    fn tbm_add_tuples(
-        tbm: *mut sift_abi::handles::TIDBitmap,
-        tids: *const [u16; 3],
-        ntids: c_int,
-        recheck: bool,
-    );
     fn RelationGetIndexScan(
         index: *mut HostRel,
         nkeys: c_int,
         norderbys: c_int,
     ) -> *mut sift_pg_base::sys::IndexScanDescData;
 }
-use crate::pg::externs::{get_rel_name, index_close, table_close};
+use crate::pg::externs::{get_rel_name, index_close, table_close, tbm_add_tuples};
 use crate::pg::server::cstring_to_text_with_len;
 pub use crate::pg::server::sift_vis_nblocks;
 use crate::planner_maintenance::pg_syms::RelationGetNumberOfBlocksInFork;
@@ -524,7 +518,7 @@ pub(crate) unsafe fn bm25a_am_tbm_add_tuples_try(
         *tid = [hi, lo, unsafe { *offs.add(i) }];
     }
     // SAFETY: `tbm` is a live `TIDBitmap`; `tbm_add_tuples` runs inside `guarded_call`.
-    guarded_call(|| unsafe { tbm_add_tuples(tbm, tids.as_ptr(), count as c_int, recheck) })
+    guarded_call(|| unsafe { tbm_add_tuples(tbm, tids.as_ptr().cast(), count as c_int, recheck) })
 }
 pub(crate) unsafe fn bm25a_am_tbm_add_page_try(
     tbm: *mut sift_abi::handles::TIDBitmap,

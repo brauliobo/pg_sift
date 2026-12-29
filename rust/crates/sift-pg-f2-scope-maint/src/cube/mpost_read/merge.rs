@@ -298,10 +298,9 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                 let op: SiftMemberPostPartC = match crate::f2::cube::read_pod(
                     ptr::from_ref(&oldr.member_postings),
                     oh.parts_off + (i as u64) * psz,
-                    err,
                 ) {
                     Ok(v) => v,
-                    Err(st) => return st,
+                    Err(e) => return crate::status_of(err, Err(e)),
                 };
                 if op.part_id != pid {
                     exact = false;

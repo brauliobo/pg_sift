@@ -633,43 +633,6 @@ pub(crate) fn has_score(
 ) -> Result<bool, SiftError> {
     Ok(!invoke::ptr_ptr_ptr(score_exprs as *mut sift_abi::PgNode, root, rel.cast())?.is_null())
 }
-pub(crate) fn outer_ref(node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    crate::ile::safety_pred::outer_refs_node_impl(node, 0)
-}
-pub(crate) fn planner_replaces(node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(
-        unsafe { sift_cte_planner_replaces((node).cast(), core::ptr::null_mut()) }
-            .map(u64::from)?
-            != 0,
-    )
-}
-pub(crate) use pg::sort_expression;
-pub(crate) fn window_vars(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pull_vars(
-        node,
-        PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS,
-    )?)
-}
-pub(crate) fn safe_quals(quals: *mut sift_abi::PgNode, flags: u8) -> Result<bool, SiftError> {
-    Ok(unsafe { sift_cte_quals_ec_safe((quals).cast(), flags) }.map(u64::from)? != 0)
-}
-pub(crate) use pg::ast_ands_implicit as and_clauses;
-pub(crate) fn contains_window(node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(pg::ast_window(node)? != 0)
-}
-pub(crate) fn inlined(cte: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(invoke::bool_ptr(sift_cte_inlined as *mut sift_abi::PgNode, cte)? != 0)
-}
-pub(crate) fn folded_query(
-    cache: *mut sift_abi::PgNode,
-    query: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr(
-        sift_cte_folded_query_cached as *mut sift_abi::PgNode,
-        cache,
-        query,
-    )?)
-}
 pub(crate) fn in_date_range(
     value: *mut sift_abi::PgNode,
     bounds: &[i32],
