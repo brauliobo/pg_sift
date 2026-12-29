@@ -43,11 +43,27 @@ use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::mem::size_of;
 use core::ptr;
+use sift_f2_agg::map_preagg::contract_emit::single_key_map_bridge_eligible;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_AGG_BQ_RELID;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 unsafe extern "C" {
     fn pull_varattnos(node: *const sift_abi::PgNode, varno: u32, varattnos: *mut *mut c_void);
+    #[cfg(feature = "host-pg")]
+    fn sift_pg_map_single_key_bridge_spec(
+        spec: *const CSiftAggSpec,
+        heap: *mut c_void,
+        index: *mut c_void,
+    ) -> *const CSiftAggSpec;
+}
+#[cfg(not(feature = "host-pg"))]
+#[inline]
+unsafe fn sift_pg_map_single_key_bridge_spec(
+    _spec: *const CSiftAggSpec,
+    _heap: *mut c_void,
+    _index: *mut c_void,
+) -> *const CSiftAggSpec {
+    ptr::null()
 }
 struct ScanOutput {
     group: *mut CSiftAggGroup,
@@ -196,9 +212,35 @@ pub fn scan_source(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
             let st = agg_state_tail(a.p0);
             let mut pass = *st.sources.add(a.i0 as usize);
             pass.spec = a.p1.cast();
+            let mut bridged_single_key = false;
+            if !pass.spec.is_null()
+                && single_key_map_bridge_eligible(
+                    a.b0,
+                    (*pass.spec).derived_preagg,
+                    !(*pass.spec).jmembers.is_null(),
+                    (*pass.spec).text_indexoid != 0,
+                    st.gpu.nskip != 0,
+                    !pass.index.is_null(),
+                    !(*pass.ops).jsonb.is_null() && !(*(*pass.ops).jsonb).unnest_run.is_null(),
+                    !(*pass.spec).cpu_rows.is_null(),
+                )
+            {
+                let bridged = c_try(|| {
+                    sift_pg_map_single_key_bridge_spec(
+                        pass.spec,
+                        pass.heap.cast(),
+                        pass.index.cast(),
+                    )
+                })?;
+                if !bridged.is_null() {
+                    pass.spec = bridged;
+                    bridged_single_key = true;
+                }
+            }
+            let use_unnest = a.b0 || bridged_single_key;
             if !st.star.is_null() && !pass.index.is_null() {
                 let in_max = (*(*pass.ops).zone).in_keys_max;
-                let nk_in = if a.b0 { 0 } else { pass.nkeys };
+                let nk_in = if use_unnest { 0 } else { pass.nkeys };
                 pass.keys = c_try(|| {
                     sift_agg_star_scan_keys(
                         st.star.cast(),
@@ -209,10 +251,10 @@ pub fn scan_source(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                         (&raw mut pass.nkeys).cast(),
                     )
                 })?;
-            } else if a.b0 {
+            } else if use_unnest {
                 pass.nkeys = 0;
             }
-            if a.b0 {
+            if use_unnest {
                 let f: unsafe extern "C" fn(
                     *const CSiftAggSpec,
                     *mut CSiftAggGroup,

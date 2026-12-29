@@ -56,7 +56,7 @@ pub struct CTwoStarReadView {
 const _: () = {
     assert!(size_of::<CSiftPreaggDimBound>() == 48);
 };
-fn spec_key(cd: &CSiftPreaggCubeDesc, spec: &CSiftPreaggReadSpec) -> u64 {
+pub(crate) fn spec_key(cd: &CSiftPreaggCubeDesc, spec: &CSiftPreaggReadSpec) -> u64 {
     unsafe {
         let mut h = u64::from(spec.bound_mask);
         for d in 0..usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS) {

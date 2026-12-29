@@ -239,6 +239,38 @@ unsafe fn cached_map_preagg_spec_rs(
         true
     }
 }
+pub(crate) unsafe fn map_preagg_oid_matches_group_leaf(
+    heap: *mut HostRel,
+    base: *mut sift_abi::HostRel,
+    oid: u32,
+    fact_quals: *const c_void,
+    schema: *const CSiftColSchema,
+    want_group_leaf: c_int,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        let mut cand_group_leaf = -1;
+        let mut gran = SIFT_PREAGG_PART;
+        let mut layout: CMapBindLayout = core::mem::zeroed();
+        let mut implied = ptr::null_mut();
+        let ok = cached_map_preagg_spec_rs(CachedMapPreaggSpecRsArgs {
+            heap,
+            base,
+            oid,
+            fact_quals,
+            schema,
+            preds: ptr::null(),
+            npred: 0,
+            group_leaf_out: &mut cand_group_leaf,
+            gran_out: &mut gran,
+            layout_out: &mut layout,
+            implied_out: &mut implied,
+            err,
+        });
+        sift_pg_map_bms_free(implied);
+        ok && !err_failed(err) && cand_group_leaf == want_group_leaf
+    }
+}
 pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) {
     unsafe {
         let mr = &mut *m;

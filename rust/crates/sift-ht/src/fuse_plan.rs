@@ -53,6 +53,7 @@ pub(crate) const FPF_KEYS_BAD: u32 = 1 << 18;
 pub(crate) const FPF_NEST_PARAMS_BAD: u32 = 1 << 19;
 pub(crate) const FPF_INNER_PARAMS_COVERED: u32 = 1 << 20;
 pub(crate) const FPF_IS_SORT_SIMPLE: u32 = 1 << 21;
+pub const FPF_IS_QUIET_CUSTOM: u32 = 1 << 22;
 
 /// Inspected view of a single PG `Plan` node.
 #[derive(Copy, Clone, Debug, Default)]
@@ -359,6 +360,8 @@ impl FusePlanWalker {
                         h.custom_spec_raises(plan, target_mask)?
                     } else if (n.flags & FPF_IS_TWO_LEVEL) != 0 {
                         (h.two_level_raises(plan, target_mask, -1)?, false)
+                    } else if (n.flags & FPF_IS_QUIET_CUSTOM) != 0 {
+                        (false, false)
                     } else {
                         return Ok(true);
                     };
@@ -652,5 +655,119 @@ impl FusePlanWalker {
             return Ok(true);
         }
         h.probe_spec_raises(nl.left)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct MockHost {
+        nodes: BTreeMap<u64, PlanNodeView>,
+        lists: BTreeMap<u64, Vec<PlanId>>,
+    }
+
+    impl FusePlanHost for MockHost {
+        fn inspect_plan(
+            &mut self,
+            plan: PlanId,
+            _reject_volatile: bool,
+            _allow_cte_subplan: bool,
+        ) -> Result<PlanNodeView, SiftError> {
+            Ok(self.nodes.get(&plan.0).copied().unwrap_or_default())
+        }
+        fn inspect_init(&mut self, _list: PlanId, _idx: usize) -> Result<InitPlanView, SiftError> {
+            Ok(InitPlanView::default())
+        }
+        fn list_plan(&mut self, list: PlanId, idx: usize) -> Result<PlanId, SiftError> {
+            Ok(self.lists[&list.0][idx])
+        }
+        fn cte_subplan(&mut self, _cte_id: i32) -> Result<PlanId, SiftError> {
+            Ok(PlanId(0))
+        }
+        fn custom_spec_raises(
+            &mut self,
+            _plan: PlanId,
+            _target_mask: u8,
+        ) -> Result<(bool, bool), SiftError> {
+            Ok((false, false))
+        }
+        fn two_level_raises(
+            &mut self,
+            _plan: PlanId,
+            _target_mask: u8,
+            _dim_idx: i32,
+        ) -> Result<bool, SiftError> {
+            Ok(false)
+        }
+        fn agg_chain_sort_cols_bad(&mut self, _agg: PlanId, _ch: PlanId) -> Result<bool, SiftError> {
+            Ok(false)
+        }
+        fn probe_spec_raises(&mut self, _keys_cs: PlanId) -> Result<bool, SiftError> {
+            Ok(false)
+        }
+    }
+
+    #[test]
+    fn quiet_custom_scan_walks_child_plans_for_raise_check() {
+        let mut host = MockHost {
+            nodes: BTreeMap::new(),
+            lists: BTreeMap::new(),
+        };
+        // Quiet child scan (id=2) under quiet custom scan (id=1, e.g. Sift Scope Union Semi-Probe)
+        host.nodes.insert(
+            2,
+            PlanNodeView {
+                kind: FPK_SCAN_BASIC,
+                ..Default::default()
+            },
+        );
+        host.lists.insert(10, vec![PlanId(2)]);
+        host.nodes.insert(
+            1,
+            PlanNodeView {
+                kind: FPK_CUSTOM_SCAN,
+                flags: FPF_IS_QUIET_CUSTOM,
+                list: PlanId(10),
+                list_len: 1,
+                ..Default::default()
+            },
+        );
+        let mut w = FusePlanWalker::new(0, true, false);
+        assert!(!w.plan_may_raise(&mut host, PlanId(1), 0).unwrap());
+
+        // Raising child scan (id=3) under quiet custom scan (id=4) must still report may_raise=true.
+        host.nodes.insert(
+            3,
+            PlanNodeView {
+                kind: FPK_SCAN_BASIC,
+                flags: FPF_SELF_UNSAFE,
+                ..Default::default()
+            },
+        );
+        host.lists.insert(11, vec![PlanId(3)]);
+        host.nodes.insert(
+            4,
+            PlanNodeView {
+                kind: FPK_CUSTOM_SCAN,
+                flags: FPF_IS_QUIET_CUSTOM,
+                list: PlanId(11),
+                list_len: 1,
+                ..Default::default()
+            },
+        );
+        assert!(w.plan_may_raise(&mut host, PlanId(4), 0).unwrap());
+
+        // Unknown custom scan without FPF_IS_QUIET_CUSTOM still conservatively reports may_raise=true.
+        host.nodes.insert(
+            5,
+            PlanNodeView {
+                kind: FPK_CUSTOM_SCAN,
+                list: PlanId(10),
+                list_len: 1,
+                ..Default::default()
+            },
+        );
+        assert!(w.plan_may_raise(&mut host, PlanId(5), 0).unwrap());
     }
 }

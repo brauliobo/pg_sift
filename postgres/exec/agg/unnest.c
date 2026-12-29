@@ -269,9 +269,9 @@ SiftStatus sift_pg_f2exec_batch_iter_init(void **p_0, void *p_1, void *p_2, void
 																			(SiftVec *const *) p_2, true)
 										  : NULL));
 }
-SiftStatus sift_pg_f2exec_agg_star_open(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_pg_f2exec_agg_star_open(void *p_0, bool *b_0, bool b_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(*b_0) =
-			sift_agg_star_open(((SiftAggState *) p_0)->star, 0, ((SiftAggState *) p_0)->nsources) == SSO_SCAN &&
+			sift_agg_star_open(((SiftAggState *) p_0)->star, b_1 ? (1u << 31) : 0u, ((SiftAggState *) p_0)->nsources) == SSO_SCAN &&
 			sift_agg_star_one_pass(((SiftAggState *) p_0)->star),
 		(*b_0) ? sift_agg_scope_route_bind_star(((SiftAggState *) p_0)->spec, ((SiftAggState *) p_0)->sources,
 												((SiftAggState *) p_0)->nsources, ((SiftAggState *) p_0)->star,

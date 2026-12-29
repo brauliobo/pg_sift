@@ -300,7 +300,7 @@ impl PreaggCubeDesc {
     }
 
     #[inline]
-    pub(crate) const fn dim_kind_at(&self, d: usize) -> Option<DimKind> {
+    pub const fn dim_kind_at(&self, d: usize) -> Option<DimKind> {
         if d < self.ndims as usize {
             DimKind::from_u8(self.dim_kind[d])
         } else {

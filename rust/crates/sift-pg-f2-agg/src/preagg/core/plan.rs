@@ -265,10 +265,33 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
             let mut best_lookup_cost = f64::MAX;
             let old_cx = sift_host_current_mcxt();
             let mut scratch: *mut sift_abi::HostMemCtx = ptr::null_mut();
+            let single_key_gl = if !elem_unnest {
+                let mut sc = ptr::null();
+                sift_pg_pp_rel_schema(
+                    heap.cast(),
+                    base.cast(),
+                    &mut sc,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    crate::preagg::core::host::SiftPgPpRelSchemaArgs {
+                        stale_out: ptr::null_mut(),
+                        err,
+                    },
+                );
+                if !has_err(err) && !sc.is_null() {
+                    crate::map::contract::plan::detect_single_key_map_spec(spec, sc.cast(), err)
+                        .map_or(-1, |sk| sk.group_leaf)
+                } else {
+                    -1
+                }
+            } else {
+                -1
+            };
             let query_gl = if elem_unnest {
                 (*sr.ext).elem.group_leaf
             } else {
-                -1
+                single_key_gl
             };
             for &(_, ix_oid, has_pred, pred_ok) in &ix_vec {
                 if has_err(err) {
@@ -280,7 +303,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     base.cast(),
                     ix_oid,
                     has_pred,
-                    elem_unnest,
+                    elem_unnest || single_key_gl >= 0,
                     err,
                 );
                 if has_err(err) || !pc.base_resolved {
@@ -588,9 +611,10 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 } else {
                     1.0
                 };
+                let use_map_cost = elem_unnest || (pc.has_unnest && single_key_gl >= 0);
                 let mut cost = if has_err(err) {
                     CSiftDerivedPreaggCost::default()
-                } else if elem_unnest {
+                } else if use_map_cost {
                     derived_map_preagg_cost_inner(DerivedMapPreaggCostInnerArgs {
                         heap: heap.cast(),
                         index: index.cast(),

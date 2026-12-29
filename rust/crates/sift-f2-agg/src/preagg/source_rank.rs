@@ -524,6 +524,78 @@ pub fn find_lookup_raw_leaf(
     -1
 }
 
+/// Reference to a single JSONB map member extraction (e.g. `ratings ->> 'overall'`)
+/// in a non-unnest aggregate query.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct SingleKeyMapRef<'a> {
+    pub parent_group_leaf: i32,
+    pub value_leaf: i32,
+    pub member_key: &'a [u8],
+}
+
+/// Summary of one aggregate call for single-key map-unnest soundness checking.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct SingleKeyMapAgg {
+    pub kind: u32,
+    pub uses_extracted_val: bool,
+    pub filter_implies_val_notnull: bool,
+}
+
+/// Validated single-key JSONB map extraction target for implicit `key = <member_key>` filtering.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct SingleKeyMapResult<'a> {
+    pub group_leaf: i32,
+    pub value_leaf: i32,
+    pub member_key: &'a [u8],
+}
+
+/// Verifies that a non-unnest query extracts exactly one JSONB map member key and that every
+/// aggregate is sound under missing-key / NULL-value exclusion on a map-unnest preagg.
+pub fn classify_single_key_map_query<'a>(
+    refs: &[SingleKeyMapRef<'a>],
+    aggs: &[SingleKeyMapAgg],
+    has_where_val_notnull: bool,
+) -> Option<SingleKeyMapResult<'a>> {
+    use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM};
+
+    let first = *refs.first()?;
+    if aggs.is_empty()
+        || first.parent_group_leaf < 0
+        || first.value_leaf < 0
+        || first.member_key.is_empty()
+    {
+        return None;
+    }
+    for r in &refs[1..] {
+        if r.parent_group_leaf != first.parent_group_leaf
+            || r.value_leaf != first.value_leaf
+            || r.member_key != first.member_key
+        {
+            return None;
+        }
+    }
+    if !has_where_val_notnull {
+        for a in aggs {
+            if a.kind == SAGG_GROUPING || a.filter_implies_val_notnull {
+                continue;
+            }
+            let null_ignoring_val_agg = a.uses_extracted_val
+                && matches!(
+                    a.kind,
+                    SAGG_AVG | SAGG_SUM | SAGG_MIN | SAGG_MAX | SAGG_COUNT
+                );
+            if !null_ignoring_val_agg {
+                return None;
+            }
+        }
+    }
+    Some(SingleKeyMapResult {
+        group_leaf: first.parent_group_leaf,
+        value_leaf: first.value_leaf,
+        member_key: first.member_key,
+    })
+}
+
 /// Checks whether a candidate preagg matches the query's unnest/group-leaf shape
 /// (`preagg_plan.c:preagg_cand_matches_query`).
 #[inline]
@@ -535,7 +607,13 @@ pub const fn preagg_cand_matches_query(
     query_group_leaf: i32,
 ) -> bool {
     if !elem_unnest {
-        return !is_list_lookup && !has_unnest;
+        if is_list_lookup {
+            return false;
+        }
+        if has_unnest {
+            return query_group_leaf >= 0 && cand_group_leaf == query_group_leaf;
+        }
+        return true;
     }
     if is_list_lookup || has_unnest {
         return cand_group_leaf == query_group_leaf;
@@ -655,5 +733,241 @@ pub const fn stored_try_precheck_reason(
         16 // SIFT_PREAGG_FB_GRANULE_NOT_VISIBLE
     } else {
         0 // SIFT_PREAGG_FB_NONE
+    }
+}
+
+#[cfg(test)]
+mod single_key_map_tests {
+    use super::*;
+    use sift_abi::agg::{
+        SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_MAX,
+        SAGG_MIN, SAGG_SUM,
+    };
+
+    #[test]
+    fn q09_single_key_ratings_overall_matches_map_unnest_preagg() {
+        let refs = [
+            SingleKeyMapRef {
+                parent_group_leaf: 10,
+                value_leaf: 12,
+                member_key: b"overall",
+            },
+            SingleKeyMapRef {
+                parent_group_leaf: 10,
+                value_leaf: 12,
+                member_key: b"overall",
+            },
+        ];
+        // Exact Q09 P_panel_overall_total aggregates:
+        // avg(val), count(val), count(distinct property_id) FILTER (WHERE val IS NOT NULL),
+        // count(id) FILTER (WHERE val >= 8 / < 6 / > 6 AND < 8 / <= 6).
+        let aggs = [
+            SingleKeyMapAgg {
+                kind: SAGG_AVG,
+                uses_extracted_val: true,
+                filter_implies_val_notnull: false,
+            },
+            SingleKeyMapAgg {
+                kind: SAGG_COUNT,
+                uses_extracted_val: true,
+                filter_implies_val_notnull: false,
+            },
+            SingleKeyMapAgg {
+                kind: SAGG_COUNT_DISTINCT,
+                uses_extracted_val: false,
+                filter_implies_val_notnull: true,
+            },
+            SingleKeyMapAgg {
+                kind: SAGG_COUNT,
+                uses_extracted_val: false,
+                filter_implies_val_notnull: true,
+            },
+            SingleKeyMapAgg {
+                kind: SAGG_COUNT,
+                uses_extracted_val: false,
+                filter_implies_val_notnull: true,
+            },
+            SingleKeyMapAgg {
+                kind: SAGG_COUNT,
+                uses_extracted_val: false,
+                filter_implies_val_notnull: true,
+            },
+            SingleKeyMapAgg {
+                kind: SAGG_COUNT,
+                uses_extracted_val: false,
+                filter_implies_val_notnull: true,
+            },
+        ];
+        let matched = classify_single_key_map_query(&refs, &aggs, false)
+            .expect("Q09 single-key ratings->>'overall' should be eligible");
+        assert_eq!(matched.group_leaf, 10);
+        assert_eq!(matched.value_leaf, 12);
+        assert_eq!(matched.member_key, b"overall");
+
+        // Matching map-unnest preagg (unnest='ratings.*', group_leaf=10) must match even when !elem_unnest.
+        assert!(preagg_cand_matches_query(
+            false,
+            true,
+            10,
+            false,
+            matched.group_leaf
+        ));
+        // Mismatched group_leaf (e.g. unnest='sentiment.opinions[]', group_leaf=20) must NOT match.
+        assert!(!preagg_cand_matches_query(
+            false,
+            true,
+            20,
+            false,
+            matched.group_leaf
+        ));
+        // List-lookup preagg must NEVER match non-unnest single-key query.
+        assert!(!preagg_cand_matches_query(
+            true,
+            true,
+            10,
+            false,
+            matched.group_leaf
+        ));
+        // Plain non-unnest preagg remains eligible to compete on cost.
+        assert!(preagg_cand_matches_query(
+            false,
+            false,
+            -1,
+            false,
+            matched.group_leaf
+        ));
+        // Legacy non-unnest query without single-key extraction (query_group_leaf = -1) rejects unnest preagg.
+        assert!(!preagg_cand_matches_query(false, true, 10, false, -1));
+    }
+
+    #[test]
+    fn unguarded_count_star_and_fact_aggs_rejected_without_notnull_where() {
+        let refs = [SingleKeyMapRef {
+            parent_group_leaf: 10,
+            value_leaf: 12,
+            member_key: b"overall",
+        }];
+        let unsafe_cases: &[(&str, SingleKeyMapAgg)] = &[
+            (
+                "count(*) without WHERE IS NOT NULL",
+                SingleKeyMapAgg {
+                    kind: SAGG_COUNT_STAR,
+                    uses_extracted_val: false,
+                    filter_implies_val_notnull: false,
+                },
+            ),
+            (
+                "count(id) without FILTER or WHERE IS NOT NULL",
+                SingleKeyMapAgg {
+                    kind: SAGG_COUNT,
+                    uses_extracted_val: false,
+                    filter_implies_val_notnull: false,
+                },
+            ),
+            (
+                "count(distinct property_id) without FILTER or WHERE IS NOT NULL",
+                SingleKeyMapAgg {
+                    kind: SAGG_COUNT_DISTINCT,
+                    uses_extracted_val: false,
+                    filter_implies_val_notnull: false,
+                },
+            ),
+        ];
+        for &(label, bad_agg) in unsafe_cases {
+            let aggs = [
+                SingleKeyMapAgg {
+                    kind: SAGG_AVG,
+                    uses_extracted_val: true,
+                    filter_implies_val_notnull: false,
+                },
+                bad_agg,
+            ];
+            assert!(
+                classify_single_key_map_query(&refs, &aggs, false).is_none(),
+                "expected rejection for {label}"
+            );
+            // With explicit WHERE (ratings->>'overall') IS NOT NULL, rows lacking 'overall'
+            // are already filtered out, so count(*) / count(id) / count(distinct) are sound.
+            assert!(
+                classify_single_key_map_query(&refs, &aggs, true).is_some(),
+                "expected acceptance with WHERE IS NOT NULL for {label}"
+            );
+        }
+    }
+
+    #[test]
+    fn multiple_distinct_keys_and_invalid_refs_rejected() {
+        let aggs = [
+            SingleKeyMapAgg {
+                kind: SAGG_AVG,
+                uses_extracted_val: true,
+                filter_implies_val_notnull: false,
+            },
+            SingleKeyMapAgg {
+                kind: SAGG_SUM,
+                uses_extracted_val: true,
+                filter_implies_val_notnull: false,
+            },
+            SingleKeyMapAgg {
+                kind: SAGG_MIN,
+                uses_extracted_val: true,
+                filter_implies_val_notnull: false,
+            },
+            SingleKeyMapAgg {
+                kind: SAGG_MAX,
+                uses_extracted_val: true,
+                filter_implies_val_notnull: false,
+            },
+            SingleKeyMapAgg {
+                kind: SAGG_GROUPING,
+                uses_extracted_val: false,
+                filter_implies_val_notnull: false,
+            },
+        ];
+
+        // Multiple distinct keys ratings->>'a' and ratings->>'b' must be rejected.
+        let multi_key_refs = [
+            SingleKeyMapRef {
+                parent_group_leaf: 10,
+                value_leaf: 12,
+                member_key: b"a",
+            },
+            SingleKeyMapRef {
+                parent_group_leaf: 10,
+                value_leaf: 12,
+                member_key: b"b",
+            },
+        ];
+        assert!(classify_single_key_map_query(&multi_key_refs, &aggs, true).is_none());
+
+        // Different parent group leaves must be rejected.
+        let diff_group_refs = [
+            SingleKeyMapRef {
+                parent_group_leaf: 10,
+                value_leaf: 12,
+                member_key: b"overall",
+            },
+            SingleKeyMapRef {
+                parent_group_leaf: 20,
+                value_leaf: 22,
+                member_key: b"overall",
+            },
+        ];
+        assert!(classify_single_key_map_query(&diff_group_refs, &aggs, true).is_none());
+
+        // Empty key or no refs or no aggs must be rejected.
+        assert!(classify_single_key_map_query(&[], &aggs, true).is_none());
+        let empty_key = [SingleKeyMapRef {
+            parent_group_leaf: 10,
+            value_leaf: 12,
+            member_key: b"",
+        }];
+        assert!(classify_single_key_map_query(&empty_key, &aggs, true).is_none());
+        let valid_ref = [SingleKeyMapRef {
+            parent_group_leaf: 10,
+            value_leaf: 12,
+            member_key: b"overall",
+        }];
+        assert!(classify_single_key_map_query(&valid_ref, &[], true).is_none());
     }
 }

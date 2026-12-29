@@ -15,9 +15,9 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::map_preagg::contract_emit::{
     ElemWorkEstArgs, PlanCubeInfo, PreopenEstimateCubePrunedArgs, PreopenMemZoneEvalArgs,
-    SAGG_COUNT_DISTINCT, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_INT64,
-    budget_dominated_eval, elem_cube_per_cell, elem_live_probe_work, elem_raw_budget,
-    elem_work_est, preopen_estimate_cube_pruned, preopen_mem_zone_eval,
+    SAGG_COUNT_DISTINCT, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
+    budget_dominated_eval, elem_cube_per_cell_masked, elem_live_probe_work, elem_raw_budget,
+    elem_work_est_masked, preopen_estimate_cube_pruned, preopen_mem_zone_eval,
 };
 use sift_f2_agg::map_preagg::emit_cost::{
     MapBudgetDirRejectsArgs, MapBudgetRecRejectsArgs, map_budget_dir_rejects,
@@ -180,6 +180,24 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                     } else {
                         None
                     };
+                    let mut key_eq_leaf = -1i32;
+                    if want_kind == SIFT_PCUBE_ELEMENTS
+                        && !mr.eev.is_null()
+                        && (*(*mr.spec).ext).elem.ncols > 0
+                    {
+                        let (mut sp_bytes, mut slen) = (ptr::null(), 0u32);
+                        let has_eq = crate::map::contract::sift_pg_map_where_eq_str(
+                            mr.eev,
+                            0,
+                            &mut sp_bytes,
+                            &mut slen,
+                            err,
+                        );
+                        return_on_error!(err, Ok(()));
+                        if has_eq {
+                            key_eq_leaf = (*(*mr.spec).ext).elem.col_leaf[0];
+                        }
+                    }
                     let cubes = opt_slice(cubes_ptr, ncubes as usize);
                     let (mut any_viable, mut clean_all_over) = (false, true);
                     let (mut best_all_blocks, mut best_cube) = (true, -1i32);
@@ -216,6 +234,14 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                                 if (0..16).contains(&d) {
                                     bmask |= 1u16 << (d as u32);
                                 }
+                            }
+                        }
+                        if key_eq_leaf >= 0 {
+                            let kd = info.find_dim(or.offer_leaf(key_eq_leaf));
+                            if (0..16).contains(&kd)
+                                && cd.dim_kind[kd as usize] == SIFT_PDIM_DICT32
+                            {
+                                bmask |= 1u16 << (kd as u32);
                             }
                         }
                         let mut rd = -1i32;
@@ -361,25 +387,62 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                                 d0_ov,
                                 dim_ov: &dim_ov,
                             });
-                        let filtered = bmask != 0 && ld >= 0 && ((zall >> (ld as u32)) & 1) == 0;
-                        let (work, exceeds_raw) = elem_work_est(ElemWorkEstArgs {
-                            ndims: cd.ndims as usize,
-                            dim_kind: &cd.dim_kind,
-                            base_rows,
-                            match_frac,
-                            row_elems,
-                            kept_cells: est_cells,
-                            matched_cells: if filtered {
-                                Some(f64::from(gc.ncells) * match_frac)
-                            } else {
-                                None
+                        let mut proj_mask = bmask;
+                        let nel = (*mr.u).nel.max(0) as usize;
+                        let el = &(*(*mr.spec).ext).elem;
+                        for c in 0..nel.min(el.col_leaf.len()) {
+                            if ((mr.dims >> c) & 1) != 0 {
+                                let leaf = el.col_leaf[c];
+                                if leaf >= 0 {
+                                    let d = info.find_dim(or.offer_leaf(leaf));
+                                    if (0..16).contains(&d) {
+                                        proj_mask |= 1u16 << (d as u32);
+                                    }
+                                }
+                            }
+                        }
+                        for i in 0..(mr.dim_ctx.nreq.max(0) as usize).min(mr.dim_ctx.req.len()) {
+                            let raw = mr.dim_ctx.req[i].raw_leaf;
+                            if raw >= 0 {
+                                let d = info.find_dim(or.offer_leaf(raw));
+                                if (0..16).contains(&d) {
+                                    proj_mask |= 1u16 << (d as u32);
+                                }
+                            }
+                        }
+                        if mr.month_leaf >= 0 {
+                            let d = info.find_dim(or.offer_leaf(mr.month_leaf));
+                            if (0..16).contains(&d) {
+                                proj_mask |= 1u16 << (d as u32);
+                            }
+                        }
+                        let filtered = (bmask & !zall) != 0;
+                        let (work, exceeds_raw) = elem_work_est_masked(
+                            ElemWorkEstArgs {
+                                ndims: cd.ndims as usize,
+                                dim_kind: &cd.dim_kind,
+                                base_rows,
+                                match_frac,
+                                row_elems,
+                                kept_cells: est_cells,
+                                matched_cells: if filtered {
+                                    Some(f64::from(gc.ncells) * match_frac)
+                                } else {
+                                    None
+                                },
+                                has_dist,
                             },
-                            has_dist,
-                        });
+                            proj_mask,
+                        );
                         let mut over = exceeds_raw;
                         if !over && need_live && gc.ncells >= 64 {
                             let live_work = f64::from(gc.ncells)
-                                * elem_cube_per_cell(cd.ndims as usize, &cd.dim_kind, has_dist)
+                                * elem_cube_per_cell_masked(
+                                    cd.ndims as usize,
+                                    &cd.dim_kind,
+                                    proj_mask,
+                                    has_dist,
+                                )
                                 + live_probe;
                             over = live_work >= budget;
                         }

@@ -48,6 +48,7 @@ pub unsafe extern "C" fn dimcache_inval_cb(_arg: usize, _cacheid: i32, hash: u32
             unsafe { (*ptr.cast::<DimEnt>()).stale = true };
         }
     }
+    crate::plan::star::lazy::lazy_persist_inval(hash);
 }
 pub unsafe extern "C" fn keyed_expr_inval_cb(_arg: usize, _cacheid: i32, _hash: u32) {
     let _ = bump_expr_epoch();

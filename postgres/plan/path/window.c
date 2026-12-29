@@ -212,7 +212,11 @@ SiftStatus sift_ca_join(bool *flag0, bool *flag1, bool *flag2, bool *flag3, bool
 				   : IsA(p, Sort)	   ? 3U
 				   : IsA(p, Memoize)   ? 4U
 									   : 0U,
-		 (*index0) = 0,
+		 (*index0) = IsA(p, CustomScan) && ((const CustomScan *)p)->methods &&
+					 ((const CustomScan *)p)->methods->CustomName &&
+					 strcmp(((const CustomScan *)p)->methods->CustomName, "Sift Scope Union Semi-Probe") == 0
+						 ? 1
+						 : 0,
 		 (*index1) = (IsA(p, HashJoin) || IsA(p, MergeJoin) || IsA(p, NestLoop))
 						 ? (int32)((const Join *)p)->jointype
 					 : IsA(p, Limit)   ? (int32)((const Limit *)p)->limitOption

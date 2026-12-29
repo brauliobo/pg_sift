@@ -314,6 +314,8 @@ SiftStatus sift_pg_f2exec_outer_plan_state(void **p_0, void **p_1, void **p_2, v
 				*w_3 = ((Scan *) plan)->scanrelid;
 				break;
 			case T_CustomScanState:
+				*p_5 = list_length(((CustomScanState *) state)->custom_ps) == 1
+					? linitial(((CustomScanState *) state)->custom_ps) : NULL;
 				*p_6 = ((CustomScan *) plan)->custom_scan_tlist;
 				*p_8 = ((CustomScan *) plan)->custom_plans;
 				*w_0 = 3;

@@ -1,18 +1,219 @@
 use super::*;
-use crate::hooks::pg_fields;
+use crate::hooks::{
+    caches_sift_cache_delete_context as sift_cache_delete_context,
+    caches_sift_cache_limit_bytes as sift_cache_limit_bytes, pg_fields,
+};
+use crate::plan::dim::cache::{
+    CACHE_CX, SiftDimTry, dimcache_init, dimcache_journal_stamp, dimcache_journal_try,
+    dimcache_readable, dimcache_unstable, index_loc_and_hash, rel_meta,
+};
+use crate::plan::dim::registry::{expr_epoch, type_epoch};
+use crate::plan::node::{pg_gucs, pg_mcxt_create};
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::star_lazy;
 use crate::plan::s1::exec::star_leaves;
 use crate::plan::star::lazy_probe;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
+use sift_abi::{PgList, PgNode};
 use sift_cost::star::lazy::LazyTryEligibleArgs;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+const LAZY_PERSIST_MAX: usize = 8;
+#[allow(clippy::too_many_arguments)]
+unsafe fn lazy_persist_bind(
+    heap: *mut sift_abi::PgNode,
+    lz_snap: *mut sift_abi::HostSnap,
+    lz_spec: *const SiftRsLazySpecPrefix,
+    lz_att: &[i16],
+    lz_cls: &[u8],
+    budget: u64,
+) -> Result<Option<(u64, bool, [i8; STAR_MAX_PAY], u32)>, SiftError> {
+    unsafe {
+        let limit = sift_cache_limit_bytes();
+        if heap.is_null() || limit == 0 || !pg_gucs()?.flag1 {
+            return Ok(None);
+        }
+        if dimcache_unstable((*lz_spec).qual_nodes.cast())? {
+            return Ok(None);
+        }
+        dimcache_init()?;
+        let cache_cx = CACHE_CX.get();
+        if cache_cx.is_null() {
+            return Ok(None);
+        }
+        let mut t = SiftDimTry {
+            mcx: ptr::null_mut(),
+            rcx: ptr::null_mut(),
+            snap: lz_snap,
+            heap: ptr::null_mut(),
+            index: 0,
+            index_loc: CRelFileLocator::default(),
+            stamp: CSiftConnStamp::default(),
+            stamps: Vec::new(),
+            key: String::new(),
+            expr_epoch: 0,
+            type_epoch: 0,
+            type_sensitive: false,
+            stamped: false,
+            _owned: ptr::null_mut(),
+        };
+        if !dimcache_journal_try(&mut t, heap.cast(), lz_snap)? {
+            return Ok(None);
+        }
+        let mut heap_loc = CRelFileLocator::default();
+        let (_, rel_hash, userid, _, _) = rel_meta(heap.cast(), &mut heap_loc, ptr::null_mut())?;
+        let (btree_loc, index_hash) = index_loc_and_hash((*lz_spec).index_relid)?;
+        let cur_expr = expr_epoch();
+        let cur_type = type_epoch();
+        let npay = lz_att.len();
+        let mut stale_cxs: Vec<*mut sift_abi::HostMemCtx> = Vec::new();
+        let mut hit_res: Option<(u64, bool, [i8; STAR_MAX_PAY], u32)> = None;
+        let mut idx = 0usize;
+        loop {
+            let cand_sh = LAZY_PERSIST_REGS.with(|cell| {
+                let regs = cell.borrow();
+                regs.get(idx).map(|e| {
+                    (
+                        e.sh,
+                        e.userid,
+                        e.heap_loc,
+                        e.btree_loc,
+                        e.journal_index,
+                        e.journal_loc,
+                        e.stamp,
+                        e.expr_epoch,
+                        e.type_epoch,
+                        e.stale,
+                    )
+                })
+            });
+            let Some((
+                sh,
+                e_uid,
+                e_hloc,
+                e_bloc,
+                e_jidx,
+                e_jloc,
+                e_stamp,
+                e_expr,
+                e_type,
+                e_stale,
+            )) = cand_sh
+            else {
+                break;
+            };
+            let matches = e_uid == userid
+                && lazy_loc_eq(&e_hloc, &heap_loc)
+                && lazy_loc_eq(&e_bloc, &btree_loc)
+                && e_jidx == t.index
+                && lazy_loc_eq(&e_jloc, &t.index_loc)
+                && lazy_spec_eq(&(*sh).spec, lz_spec, true)?;
+            if !matches {
+                idx += 1;
+                continue;
+            }
+            let valid = !e_stale
+                && e_expr == cur_expr
+                && e_type == cur_type
+                && dimcache_readable(&t, &e_stamp)?;
+            if !valid {
+                let removed = LAZY_PERSIST_REGS.with(|cell| cell.borrow_mut().remove(idx));
+                stale_cxs.push(removed.cx);
+                continue;
+            }
+            let c = &mut *sh;
+            let cur = c.npay as usize;
+            if let Some(m) = lazy_shared_merge_pay(
+                &c.pay_attnum[..cur],
+                &c.pay_cls[..cur],
+                lz_att,
+                lz_cls,
+            ) {
+                c.pay_attnum[cur..(cur + m.nadd)].copy_from_slice(&m.add_att[..m.nadd]);
+                c.pay_cls[cur..(cur + m.nadd)].copy_from_slice(&m.add_cls[..m.nadd]);
+                c.npay = m.new_npay as c_int;
+                c.snapshot = lz_snap;
+                let mut pay_map = [0i8; STAR_MAX_PAY];
+                pay_map[..npay].copy_from_slice(&m.pay_map[..npay]);
+                hit_res = Some((sh as u64, true, pay_map, m.pay_mask));
+                break;
+            }
+            idx += 1;
+        }
+        for cx in stale_cxs {
+            sift_cache_delete_context(cx);
+        }
+        if hit_res.is_some() {
+            return Ok(hit_res);
+        }
+        if !dimcache_journal_stamp(&mut t)? {
+            return Ok(None);
+        }
+        let evicted = LAZY_PERSIST_REGS.with(|cell| {
+            let mut regs = cell.borrow_mut();
+            if regs.len() >= LAZY_PERSIST_MAX {
+                Some(regs.remove(0).cx)
+            } else {
+                None
+            }
+        });
+        if let Some(cx) = evicted {
+            sift_cache_delete_context(cx);
+        }
+        let pcx = pg_mcxt_create(5, cache_cx.cast(), c"sift lazy persist")?;
+        let (mask, eff0) = lazy_shared_init_meta(npay, budget);
+        let eff = eff0.min((limit as u64 / 4).max(65_536));
+        let old = crate::plan::host::pg::switch(pcx.cast());
+        let sh_u64 = crate::plan::host::pg::context_zero(pcx.cast(), size_of::<CLazyShared>() as u64)?;
+        let sh = &mut *sh_u64.cast::<CLazyShared>();
+        sh.cx = pcx.cast();
+        sh.snapshot = lz_snap;
+        sh.spec = *lz_spec;
+        sh.spec.qual_nodes = (native_ast::copy(sh.spec.qual_nodes as *const _)? as usize
+            as *mut sift_abi::PgNode)
+            .cast();
+        sh.npay = npay as c_int;
+        sh.pay_attnum[..npay].copy_from_slice(lz_att);
+        sh.pay_cls[..npay].copy_from_slice(lz_cls);
+        sh.cap = 64;
+        sh.ht = (crate::plan::host::pg::context_zero(
+            pcx.cast(),
+            (64 * size_of::<lazy_probe::CLazySharedEnt>()) as u64,
+        )?)
+        .cast();
+        sh.arena_cap = 1024;
+        sh.arena = crate::plan::host::pg::context_alloc(pcx.cast(), 1024)?.cast();
+        sh.budget = eff;
+        let _ = crate::plan::host::pg::switch(old);
+        let mut pay_map = [0i8; STAR_MAX_PAY];
+        for (p, slot) in pay_map.iter_mut().take(npay).enumerate() {
+            *slot = p as i8;
+        }
+        LAZY_PERSIST_REGS.with(|cell| {
+            cell.borrow_mut().push(PersistLazyEnt {
+                cx: pcx,
+                sh: sh_u64.cast(),
+                userid,
+                rel_hash,
+                index_hash,
+                heap_loc,
+                btree_loc,
+                journal_index: t.index,
+                journal_loc: t.index_loc,
+                stamp: t.stamp,
+                expr_epoch: cur_expr,
+                type_epoch: cur_type,
+                stale: false,
+            });
+        });
+        Ok(Some((sh_u64 as usize as u64, false, pay_map, mask)))
+    }
+}
 pub fn lazy_shared_bind(
     lz: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgNode,
+    heap: *mut sift_abi::PgNode,
     budget: u64,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -29,6 +230,28 @@ pub fn lazy_shared_bind(
         let npay = (m8.0 & 0xffff_ffff) as usize;
         let pay_att_p = star_lazy::starlazy_idx_col_fields(lz)?[0].cast::<i16>();
         let lz_snap = star_lazy::lazy_probe_state(lz)?[1].cast::<sift_abi::HostSnap>();
+        let mut lz_att = [0i16; STAR_MAX_PAY];
+        let mut lz_cls = [0u8; STAR_MAX_PAY];
+        lz_att[..npay].copy_from_slice(opt_slice(pay_att_p, npay));
+        for p in 0..npay {
+            lz_cls[p] = ((star_lazy::cell_flags(lz, p as u64)? >> 16) & 0xff) as u8;
+        }
+        if let Some((chosen, hit, pay_map, pay_mask)) =
+            lazy_persist_bind(heap, lz_snap, lz_spec, &lz_att[..npay], &lz_cls[..npay], budget)?
+        {
+            opt_slice_mut(m8.2 as usize as *mut i8, npay).copy_from_slice(&pay_map[..npay]);
+            let qn = (*lz_spec).qual_nodes;
+            let qst = star_lazy::lazy_slot_state(lz)?[3];
+            let _ = star_lazy::set_starlazy_spec_qual_nodes_fields(
+                lz,
+                qn.cast(),
+                qst,
+                chosen,
+                u64::from(hit),
+                u64::from(pay_mask),
+            )?;
+            return Ok(());
+        }
         let (key, mut ptrs, mut found) = ((estate as usize as u64) as usize, Vec::new(), false);
         LAZY_SHARED_REGS.with(|cell| {
             if let Some((_, list)) = cell.borrow().iter().find(|(k, _)| *k == key) {
@@ -42,12 +265,6 @@ pub fn lazy_shared_bind(
                 estate,
                 (lazy_shared_reg_gone as *const ()).cast_mut().cast(),
             )?;
-        }
-        let mut lz_att = [0i16; STAR_MAX_PAY];
-        let mut lz_cls = [0u8; STAR_MAX_PAY];
-        lz_att[..npay].copy_from_slice(opt_slice(pay_att_p, npay));
-        for p in 0..npay {
-            lz_cls[p] = ((star_lazy::cell_flags(lz, p as u64)? >> 16) & 0xff) as u8;
         }
         let (mut chosen, mut hit, mut pay_mask) = (0u64, false, 0u32);
         let mut pay_map = [0i8; STAR_MAX_PAY];
@@ -165,6 +382,7 @@ pub struct StarLazyTryArgs {
     pub fact: *mut sift_abi::PgNode,
     pub cx: *mut sift_abi::PgNode,
     pub dim_u64: *mut sift_abi::PgNode,
+    pub allow_cube_outer: bool,
 }
 pub fn star_lazy_try(
     StarLazyTryArgs {
@@ -176,6 +394,7 @@ pub fn star_lazy_try(
         fact,
         cx,
         dim_u64,
+        allow_cube_outer,
     }: StarLazyTryArgs,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -244,7 +463,9 @@ pub fn star_lazy_try(
                 let inner = pss[ch.scan_idx];
                 let outer_j =
                     star_lazy::planstate_plan_fields(join)?.1 as usize as *mut sift_abi::PgNode;
-                let veto = !outer_j.is_null() && star_lazy::outer_keeps_cubes(outer_j)? != 0;
+                let veto = !allow_cube_outer
+                    && !outer_j.is_null()
+                    && star_lazy::outer_keeps_cubes(outer_j)? != 0;
                 if !veto {
                     let sc2 = star_lazy::star_lazy_planstate_plan_fields(inner)?;
                     let srel = sc2.0 as u32;
@@ -585,7 +806,7 @@ pub fn star_lazy_try(
                 let _ = star_lazy::set_starlazy_can_range_fields(lz, ge, le)?;
             }
         }
-        lazy_shared_bind(lz, estate, budget)?;
+        lazy_shared_bind(lz, estate, heap, budget)?;
         let sh_ptr = star_lazy::initialize(lz, ps, u64::from(xd.probed))?;
         let _ = crate::plan::host::pg::switch(cx);
         {

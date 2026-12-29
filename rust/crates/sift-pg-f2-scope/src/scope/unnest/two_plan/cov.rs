@@ -230,12 +230,16 @@ pub(crate) unsafe fn ts_cov_inner(
         {
             st = t_pg_fold_direct_inputs(inputs, natts, &mut d_inputs, err);
             if st == SiftStatus::Ok && !d_inputs.is_null() {
+                let prefer_lazy = sift_f2_agg::two_preagg::cohort::stream_cov_prefer_lazy_star(
+                    !cov.is_null(),
+                    !cov.is_null() && (*cov.cast::<CUnnestCoverage>()).any_covered,
+                );
                 let bi = plan.base_idx;
                 let b_ast = plan.arms[bi].state;
                 if !(*b_ast).star.is_null() {
                     opened[bi] = (*b_ast).star;
                     let mut rok = false;
-                    st = t_pg_star_open_route(b_ast, &mut rok, err);
+                    st = t_pg_star_open_route(b_ast, prefer_lazy, &mut rok, err);
                     if st == SiftStatus::Ok && !rok {
                         plan.arms.clear();
                     }
@@ -247,7 +251,7 @@ pub(crate) unsafe fn ts_cov_inner(
                         if a != bi && !(*ast).star.is_null() {
                             opened[a] = (*ast).star;
                             let mut rok = false;
-                            st = t_pg_star_open_route(ast, &mut rok, err);
+                            st = t_pg_star_open_route(ast, prefer_lazy, &mut rok, err);
                             if st != SiftStatus::Ok {
                                 break;
                             }

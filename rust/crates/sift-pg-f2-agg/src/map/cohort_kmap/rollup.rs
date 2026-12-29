@@ -16,7 +16,7 @@ use crate::two::core::pg::{
 };
 use crate::two::fill::derived::two_preagg_read_rel;
 use crate::two::shared::cache::{TwoPreaggSharedReadGranArgs, two_preagg_shared_read_gran};
-use crate::two::star_read::CSiftPreaggReadSpec;
+use crate::two::star_read::{CSiftPreaggReadSpec, spec_key};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::SiftErrBuf;
@@ -25,7 +25,8 @@ use sift_f2_agg::two_preagg::cohort::{
     MatchPairRollupDimsArgs, RollupCellIndex, match_pair_rollup_dims,
 };
 use sift_f2_agg::two_preagg::comp_exec::{
-    STWO_AGG_BIN_COUNT, STWO_AGG_FACT_COUNT, two_bin_count_sum,
+    NullSubBinAction, NullSubBinVerifyArgs, STWO_AGG_BIN_COUNT, STWO_AGG_FACT_COUNT,
+    verify_null_sub_bin_action,
 };
 use sift_f2_agg::two_preagg::par_reduce::month_in_plan;
 use sift_pg_base::guard::opt_slice;
@@ -156,6 +157,34 @@ unsafe fn verify_null_sub_with_bins(
             (*offer.desc.cast::<CSiftPartDesc>()).part_gen
         };
         let read_slot = stored_slot(ctx.pb.record, offer.g);
+        let mut rspec = <CSiftPreaggReadSpec as FromZeros>::new_zeroed();
+        let mut rspec_ptr: *const CSiftPreaggReadSpec = ptr::null();
+        let mut rspec_key = 0u64;
+        if !star.is_null() {
+            let sr = &*star;
+            let cnd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
+            for d in 0..cnd {
+                if (sr.bound_mask & (1u16 << d)) == 0 {
+                    continue;
+                }
+                let rd = dim_map[d];
+                if rd >= 0 && (rd as usize) < SIFT_PREAGG_MAX_DIMS {
+                    let rdu = rd as usize;
+                    rspec.bound_mask |= 1u16 << rdu;
+                    rspec.dim_bound[rdu] = sr.dim_bound[d];
+                }
+            }
+            if rspec.bound_mask != 0 {
+                rspec.dim_mask = u16::MAX;
+                rspec.meas_mask = u16::MAX;
+                rspec.sketch_mask = u16::MAX;
+                rspec.dist_mask = u64::MAX;
+                rspec.need_bins = true;
+                rspec.need_fact = true;
+                rspec_key = spec_key(rcd, &rspec);
+                rspec_ptr = &rspec;
+            }
+        }
         let mut rgran = CPreaggGran::default();
         if !ctx.shared.is_null() && !subtract {
             two_preagg_shared_read_gran(TwoPreaggSharedReadGranArgs {
@@ -165,8 +194,8 @@ unsafe fn verify_null_sub_with_bins(
                 pp: ctx.pb.pp,
                 cube: rcube,
                 slot: read_slot,
-                spec: ptr::null(),
-                spec_key: 0,
+                spec: rspec_ptr,
+                spec_key: rspec_key,
                 out: &mut rgran,
                 err: &mut *err,
             });
@@ -177,7 +206,7 @@ unsafe fn verify_null_sub_with_bins(
                 c: rcube,
                 s: read_slot,
                 b: true,
-                sp: ptr::null(),
+                sp: rspec_ptr,
                 o: &mut rgran,
                 err: &mut *err,
             });
@@ -226,6 +255,8 @@ unsafe fn verify_null_sub_with_bins(
         let rnd = usize::from(rcd.ndims).min(SIFT_PREAGG_MAX_DIMS);
         let cnd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
         let mut ridx = RollupCellIndex::new(rnd, rgran.ncells as usize);
+        let mut sum_fcnt = vec![0u64; rgran.ncells as usize];
+        let mut nonnull_bins = vec![[0u64; 6]; rgran.ncells as usize];
         for rc in 0..rgran.ncells {
             let rgrp = &*pag_group(rcd, rgran.cells, rc);
             if rgrp.row_count != 0 {
@@ -235,16 +266,29 @@ unsafe fn verify_null_sub_with_bins(
         for c in 0..gr.ncells {
             let cgrp_p = pag_group(cdr, gr.cells, c);
             let cgrp = &*cgrp_p;
-            if cgrp.row_count != 0 {
-                let fcnt = two_preagg_cell_fcnt(cdr, &ctx.pb, cgrp_p);
-                ridx.add_fcnt(
+            if cgrp.row_count != 0
+                && let Some(rc) = ridx.project_and_lookup(
                     cnd,
                     cgrp.dim_null_mask,
                     &cgrp.keys[..cnd],
                     sub_dim as usize,
                     &dim_map[..cnd],
-                    fcnt,
-                );
+                )
+            {
+                let fcnt = two_preagg_cell_fcnt(cdr, &ctx.pb, cgrp_p);
+                let rcu = rc as usize;
+                sum_fcnt[rcu] = sum_fcnt[rcu].wrapping_add(fcnt);
+                if ((cgrp.dim_null_mask >> (sub_dim as u32)) & 1) == 0 {
+                    let cb = &*pag_fact_bins(cdr, cgrp_p);
+                    let mut cb_sum = 0u64;
+                    for b in 0..5 {
+                        let v = u64::from(cb[b]);
+                        nonnull_bins[rcu][b] = nonnull_bins[rcu][b].saturating_add(v);
+                        cb_sum = cb_sum.saturating_add(v);
+                    }
+                    let c_null = if fcnt >= cb_sum { fcnt - cb_sum } else { fcnt };
+                    nonnull_bins[rcu][5] = nonnull_bins[rcu][5].saturating_add(c_null);
+                }
             }
         }
         let sel_s = opt_slice(sel, nsel as usize);
@@ -265,17 +309,18 @@ unsafe fn verify_null_sub_with_bins(
                 ok = false;
                 break;
             };
-            let s_fcnt = ridx.sum_fcnt_of(rc);
+            let rcu = rc as usize;
+            let s_fcnt = sum_fcnt[rcu];
             let rgrp_p = pag_group(rcd, rgran.cells, rc);
             let n1 = if rnn_meas >= 0 {
                 (*pag_fact_meas(rcd, rgrp_p, rnn_meas)).count_nonnull
             } else {
                 pag_fact_count(rcd, rgrp_p)
             };
-            let no_multi_k2 = s_fcnt == n1;
             let fcnt0 = two_preagg_cell_fcnt(cdr, &ctx.pb, grp_p);
-            let bins0 = &*pag_fact_bins(cdr, grp_p);
-            let bins1 = &*pag_fact_bins(rcd, rgrp_p);
+            let bins0 = *pag_fact_bins(cdr, grp_p);
+            let bins1 = *pag_fact_bins(rcd, rgrp_p);
+            let nn_bins = nonnull_bins[rcu];
             let (mut cell_zm, mut m) = (0u64, (*ctx.plan).rewrite_dist_id);
             while m != 0 {
                 let j = m.trailing_zeros() as usize;
@@ -284,13 +329,21 @@ unsafe fn verify_null_sub_with_bins(
                 if src == STWO_AGG_FACT_COUNT {
                     cell_zm |= 1u64 << (j as u32);
                 } else if src == STWO_AGG_BIN_COUNT {
-                    let a = two_bin_count_sum(bins0, ctx.pb.bin_mask[j], fcnt0);
-                    let b = two_bin_count_sum(bins1, ctx.pb.bin_mask[j], n1);
-                    if a == 0 || no_multi_k2 || b == n1 {
-                        cell_zm |= 1u64 << (j as u32);
-                    } else if b != 0 {
-                        ok = false;
-                        break;
+                    match verify_null_sub_bin_action(NullSubBinVerifyArgs {
+                        fcnt0,
+                        bins0,
+                        n1,
+                        bins1,
+                        s_fcnt,
+                        nonnull_bins: nn_bins,
+                        mask: ctx.pb.bin_mask[j],
+                    }) {
+                        NullSubBinAction::ZeroArm0 => cell_zm |= 1u64 << (j as u32),
+                        NullSubBinAction::KeepArm0 => {}
+                        NullSubBinAction::Ambiguous => {
+                            ok = false;
+                            break;
+                        }
                     }
                 } else {
                     ok = false;

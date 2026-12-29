@@ -10,17 +10,61 @@ typedef struct TgvPairElemMap {
 } TgvPairElemMap;
 #define sift_tgv_two_next ((TupleTableSlot *(*)(ScanState *ss)) sift_vtbl_agg_exec_host_pg[182])
 void * sift_tgv_two_state_tail(void *st) { return (void *)&((TwoState *)st)->spec; }
-static bool tgv_same_pe(const Node *a, Index ra, const Node *b, Index rb) {
+typedef struct TgvParamMap {
+	int n, from[16], to[16];
+} TgvParamMap;
+static Node * tgv_remap_params_m(Node *n, const TgvParamMap *pmap) {
+	if (!n)
+		return NULL;
+	if (IsA(n, Param)) {
+		Param *p = (Param *)copyObject(n);
+		if (p->paramkind == PARAM_EXEC) {
+			for (int i = pmap->n - 1; i >= 0; i--) {
+				if (p->paramid == pmap->from[i]) {
+					p->paramid = pmap->to[i];
+					break;
+				}
+			}
+		}
+		return (Node *)p;
+	}
+	if (IsA(n, RangeTblFunction)) {
+		RangeTblFunction *rt = (RangeTblFunction *)copyObject(n);
+		rt->funcexpr = tgv_remap_params_m(rt->funcexpr, pmap);
+		if (rt->funcparams) {
+			Bitmapset *remapped = NULL;
+			int x = -1;
+			while ((x = bms_next_member(rt->funcparams, x)) >= 0) {
+				int mapped = x;
+				for (int i = pmap->n - 1; i >= 0; i--) {
+					if (x == pmap->from[i]) {
+						mapped = pmap->to[i];
+						break;
+					}
+				}
+				remapped = bms_add_member(remapped, mapped);
+			}
+			rt->funcparams = remapped;
+		}
+		return (Node *)rt;
+	}
+	return expression_tree_mutator(n, tgv_remap_params_m, (void *)pmap);
+}
+static bool tgv_same_pe(const Node *a, Index ra, const Node *b, Index rb, const TgvParamMap *pmap) {
 	Node *m;
 	if (a == b)
 		return true;
 	if (!a || !b)
 		return false;
-	if (ra == rb)
+	if (ra == rb && (!pmap || pmap->n == 0))
 		return equal(a, b);
-	return (m = copyObject(unconstify(Node *, a))), ChangeVarNodes(m, ra, rb, 0), equal(m, b);
+	m = (pmap && pmap->n > 0) ? tgv_remap_params_m(unconstify(Node *, a), pmap)
+							  : copyObject(unconstify(Node *, a));
+	if (ra != rb)
+		ChangeVarNodes(m, ra, rb, 0);
+	return equal(m, b);
 }
-static bool tgv_same_dim_plan(EState *es, const Plan *a, const Plan *b)
+static bool tgv_same_dim_plan_ex(EState *es, const Plan *a, const Plan *b, const TgvParamMap *pmap)
 {
 	if (a == b)
 		return true;
@@ -29,20 +73,20 @@ static bool tgv_same_dim_plan(EState *es, const Plan *a, const Plan *b)
 	if (IsA(a, CteScan))
 		return ((const CteScan *)a)->ctePlanId == ((const CteScan *)b)->ctePlanId &&
 			   tgv_same_pe((const Node *)a->qual, ((const Scan *)a)->scanrelid, (const Node *)b->qual,
-						   ((const Scan *)b)->scanrelid);
+						   ((const Scan *)b)->scanrelid, pmap);
 	if (IsA(a, SeqScan) || IsA(a, IndexScan) || IsA(a, IndexOnlyScan) || IsA(a, BitmapHeapScan) || IsA(a, BitmapIndexScan)) {
 		const Scan *sa = (const Scan *)a, *sb = (const Scan *)b;
 		if (rt_fetch(sa->scanrelid, es->es_range_table)->relid != rt_fetch(sb->scanrelid, es->es_range_table)->relid)
 			return false;
-		if (!IsA(a, BitmapIndexScan) && !tgv_same_pe((const Node *)a->qual, sa->scanrelid, (const Node *)b->qual, sb->scanrelid))
+		if (!IsA(a, BitmapIndexScan) && !tgv_same_pe((const Node *)a->qual, sa->scanrelid, (const Node *)b->qual, sb->scanrelid, pmap))
 			return false;
 		if (IsA(a, BitmapHeapScan))
-			return tgv_same_pe((const Node *)((const BitmapHeapScan *)a)->bitmapqualorig, sa->scanrelid, (const Node *)((const BitmapHeapScan *)b)->bitmapqualorig, sb->scanrelid) &&
-				   tgv_same_dim_plan(es, a->lefttree, b->lefttree);
+			return tgv_same_pe((const Node *)((const BitmapHeapScan *)a)->bitmapqualorig, sa->scanrelid, (const Node *)((const BitmapHeapScan *)b)->bitmapqualorig, sb->scanrelid, pmap) &&
+				   tgv_same_dim_plan_ex(es, a->lefttree, b->lefttree, pmap);
 #define SAME_INDEX(T)                                                                                        \
 	(((const T *)a)->indexid == ((const T *)b)->indexid &&                                                   \
 	 tgv_same_pe((const Node *)((const T *)a)->indexqual, sa->scanrelid,                                     \
-				 (const Node *)((const T *)b)->indexqual, sb->scanrelid))
+				 (const Node *)((const T *)b)->indexqual, sb->scanrelid, pmap))
 		if (IsA(a, IndexScan))
 			return SAME_INDEX(IndexScan);
 		if (IsA(a, IndexOnlyScan))
@@ -53,31 +97,60 @@ static bool tgv_same_dim_plan(EState *es, const Plan *a, const Plan *b)
 		return true;
 	}
 	if (IsA(a, SubqueryScan))
-		return tgv_same_pe((const Node *)a->qual, ((const Scan *)a)->scanrelid, (const Node *)b->qual, ((const Scan *)b)->scanrelid) &&
-			   tgv_same_dim_plan(es, ((const SubqueryScan *)a)->subplan, ((const SubqueryScan *)b)->subplan);
+		return tgv_same_pe((const Node *)a->qual, ((const Scan *)a)->scanrelid, (const Node *)b->qual, ((const Scan *)b)->scanrelid, pmap) &&
+			   tgv_same_dim_plan_ex(es, ((const SubqueryScan *)a)->subplan, ((const SubqueryScan *)b)->subplan, pmap);
 	if (IsA(a, ValuesScan))
-		return tgv_same_pe((const Node *)((const ValuesScan *)a)->values_lists, ((const Scan *)a)->scanrelid, (const Node *)((const ValuesScan *)b)->values_lists, ((const Scan *)b)->scanrelid) &&
+		return tgv_same_pe((const Node *)((const ValuesScan *)a)->values_lists, ((const Scan *)a)->scanrelid, (const Node *)((const ValuesScan *)b)->values_lists, ((const Scan *)b)->scanrelid, pmap) &&
 			   tgv_same_pe((const Node *)a->qual, ((const Scan *)a)->scanrelid, (const Node *)b->qual,
-						   ((const Scan *)b)->scanrelid);
+						   ((const Scan *)b)->scanrelid, pmap);
+	if (IsA(a, FunctionScan)) {
+		const FunctionScan *fa = (const FunctionScan *)a, *fb = (const FunctionScan *)b;
+		return fa->funcordinality == fb->funcordinality &&
+			   tgv_same_pe((const Node *)fa->functions, fa->scan.scanrelid, (const Node *)fb->functions,
+						   fb->scan.scanrelid, pmap) &&
+			   tgv_same_pe((const Node *)a->qual, fa->scan.scanrelid, (const Node *)b->qual, fb->scan.scanrelid, pmap);
+	}
 	if (IsA(a, Result))
 		return !a->qual && !b->qual &&
-			   equal(((const Result *)a)->resconstantqual, ((const Result *)b)->resconstantqual) &&
-			   tgv_same_dim_plan(es, a->lefttree, b->lefttree);
+			   tgv_same_pe(((const Result *)a)->resconstantqual, 0, ((const Result *)b)->resconstantqual, 0, pmap) &&
+			   tgv_same_dim_plan_ex(es, a->lefttree, b->lefttree, pmap);
 	if (IsA(a, Agg) || IsA(a, Sort) || IsA(a, Unique) || IsA(a, Material) || IsA(a, Limit) || IsA(a, Hash))
-		return !a->qual && !b->qual && tgv_same_dim_plan(es, a->lefttree, b->lefttree);
-	if (IsA(a, HashJoin) || IsA(a, NestLoop) || IsA(a, MergeJoin))
-		return !a->qual && !b->qual && tgv_same_dim_plan(es, a->lefttree, b->lefttree) &&
-			   tgv_same_dim_plan(es, a->righttree, b->righttree);
+		return !a->qual && !b->qual && tgv_same_dim_plan_ex(es, a->lefttree, b->lefttree, pmap);
+	if (IsA(a, NestLoop)) {
+		const NestLoop *na = (const NestLoop *)a, *nb = (const NestLoop *)b;
+		TgvParamMap rmap = pmap ? *pmap : (TgvParamMap){0};
+		if (a->qual || b->qual || na->join.jointype != nb->join.jointype ||
+			!tgv_same_pe((const Node *)na->join.joinqual, 0, (const Node *)nb->join.joinqual, 0, pmap) ||
+			list_length(na->nestParams) != list_length(nb->nestParams) ||
+			!tgv_same_dim_plan_ex(es, a->lefttree, b->lefttree, pmap))
+			return false;
+		for (int i = 0; i < list_length(na->nestParams); i++) {
+			const NestLoopParam *pa = list_nth_node(NestLoopParam, na->nestParams, i);
+			const NestLoopParam *pb = list_nth_node(NestLoopParam, nb->nestParams, i);
+			if (!equal(pa->paramval, pb->paramval) || rmap.n >= 16)
+				return false;
+			rmap.from[rmap.n] = pa->paramno;
+			rmap.to[rmap.n++] = pb->paramno;
+		}
+		return tgv_same_dim_plan_ex(es, a->righttree, b->righttree, rmap.n > 0 ? &rmap : NULL);
+	}
+	if (IsA(a, HashJoin) || IsA(a, MergeJoin))
+		return !a->qual && !b->qual && tgv_same_dim_plan_ex(es, a->lefttree, b->lefttree, pmap) &&
+			   tgv_same_dim_plan_ex(es, a->righttree, b->righttree, pmap);
 	if (IsA(a, Append)) {
 		const Append *aa = (const Append *)a, *ab = (const Append *)b;
 		if (a->qual || b->qual || list_length(aa->appendplans) != list_length(ab->appendplans))
 			return false;
 		for (int i = 0; i < list_length(aa->appendplans); i++)
-			if (!tgv_same_dim_plan(es, list_nth(aa->appendplans, i), list_nth(ab->appendplans, i)))
+			if (!tgv_same_dim_plan_ex(es, list_nth(aa->appendplans, i), list_nth(ab->appendplans, i), pmap))
 				return false;
 		return true;
 	}
 	return false;
+}
+static bool tgv_same_dim_plan(EState *es, const Plan *a, const Plan *b)
+{
+	return tgv_same_dim_plan_ex(es, a, b, NULL);
 }
 static Node * tgv_remap_elem_m(Node *n, TgvPairElemMap *m) {
 	if (!n)

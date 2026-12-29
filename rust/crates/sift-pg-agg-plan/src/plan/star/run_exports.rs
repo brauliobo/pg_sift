@@ -141,11 +141,19 @@ pub unsafe fn sift_agg_star_found_stats(r: *const CSiftAggStarRun) -> *const CSi
 pub unsafe extern "C" fn sift_agg_star_joins_none(r: *const CSiftAggStarRun) -> bool {
     unsafe { s1_pg_call(false, || star_joins_none_impl(&*r)) }
 }
+pub(crate) const SIFT_STAR_OPEN_PREFER_LAZY: u32 = 1u32 << 31;
+pub(crate) const STAR_DEFERRED_PREFER_LAZY: c_int = -2;
 pub unsafe extern "C" fn sift_agg_star_open(r: *mut CSiftAggStarRun, pass: u32, scans: u32) -> u32 {
     unsafe {
         s1_pg_call(0u32, || {
-            (*r).deferred = -1;
-            Ok(star_open_impl(r.cast(), pass, scans)? as u32)
+            let prefer_lazy = (pass & SIFT_STAR_OPEN_PREFER_LAZY) != 0;
+            let real_pass = pass & !SIFT_STAR_OPEN_PREFER_LAZY;
+            (*r).deferred = if prefer_lazy {
+                STAR_DEFERRED_PREFER_LAZY
+            } else {
+                -1
+            };
+            Ok(star_open_impl(r.cast(), real_pass, scans)? as u32)
         })
     }
 }

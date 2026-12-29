@@ -549,7 +549,14 @@ pub fn decide_whole_part_step(
     let mut ok_mask = ok_mask_in;
     let mut lead_idx = lead_idx_in;
 
-    if (any_data_rej || (first_ok >= 0 && !all_ok)) && has_cov && allow_bail_all && !cov_any_covered
+    let can_partial_cov =
+        deferred_stream && has_cov && !_any_partial && active.len() <= 32 && any_data_rej;
+
+    if !can_partial_cov
+        && (any_data_rej || (first_ok >= 0 && !all_ok))
+        && has_cov
+        && allow_bail_all
+        && !cov_any_covered
     {
         if first_ok < 0 {
             return GranuleStepOutput {

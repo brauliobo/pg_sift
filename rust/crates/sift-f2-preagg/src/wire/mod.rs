@@ -332,7 +332,7 @@ impl DimKind {
     }
 
     #[inline]
-    pub(crate) const fn is_unsigned(self) -> bool {
+    pub const fn is_unsigned(self) -> bool {
         matches!(self, Self::Dict32 | Self::Image32 | Self::NullFlag)
     }
 

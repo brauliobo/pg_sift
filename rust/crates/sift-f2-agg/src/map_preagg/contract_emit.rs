@@ -609,6 +609,33 @@ pub(crate) const SIFT_PREAGG_CELL_DECODE_SCALE: f64 = 3.75;
 pub(crate) const SIFT_PREAGG_FILTERED_CELL_SHARE: f64 = 0.28;
 pub(crate) const SIFT_PREAGG_RAW_ROW_WORK: f64 = 2.45;
 
+/// Matches `sift_preagg_elem_cube_per_cell` in `preagg_lattice.h`, counting only
+/// projected/bound dimensions selected in `dim_mask`.
+pub fn elem_cube_per_cell_masked(
+    ndims: usize,
+    dim_kind: &[u8],
+    dim_mask: u16,
+    has_dist: bool,
+) -> f64 {
+    let n = ndims.min(dim_kind.len()).min(16);
+    let mut active = 0usize;
+    let mut per_cell = 0.75;
+    if has_dist {
+        per_cell += 0.10;
+    }
+    for (d, &dk) in dim_kind[..n].iter().enumerate() {
+        if ((dim_mask >> d) & 1) == 0 {
+            continue;
+        }
+        active += 1;
+        if dk == SIFT_PDIM_DICT32 || dk == SIFT_PDIM_IMAGE32 {
+            per_cell += 0.05;
+        }
+    }
+    per_cell += 0.10 * (active.max(1) as f64);
+    per_cell * SIFT_PREAGG_CELL_DECODE_SCALE
+}
+
 /// Matches `sift_preagg_elem_cube_per_cell` in `preagg_lattice.h`.
 pub fn elem_cube_per_cell(ndims: usize, dim_kind: &[u8], has_dist: bool) -> f64 {
     let mut per_cell = 0.75 + 0.10 * (ndims.max(1) as f64);
@@ -651,6 +678,53 @@ pub struct ElemWorkEstArgs<'a0> {
     pub matched_cells: Option<f64>,
     pub has_dist: bool,
 }
+
+fn elem_work_est_with_per_cell(
+    per_cell: f64,
+    base_rows: u64,
+    match_frac: f64,
+    row_elems: f64,
+    kept_cells: f64,
+    matched_cells: Option<f64>,
+) -> (f64, bool) {
+    let raw_budget = elem_raw_budget(base_rows, match_frac, row_elems);
+    let cell_work = match matched_cells {
+        Some(mc) => {
+            let matched = kept_cells.min(mc);
+            matched * per_cell + (kept_cells - matched) * per_cell * SIFT_PREAGG_FILTERED_CELL_SHARE
+        }
+        None => kept_cells * per_cell,
+    };
+    let exceeds_raw = kept_cells >= 64.0 && raw_budget > 0.0 && cell_work >= raw_budget;
+    (cell_work, exceeds_raw)
+}
+
+/// Matches `sift_preagg_elem_work_est` / `sift_preagg_elem_filtered_work_est`,
+/// costing only dimensions selected in `dim_mask`.
+pub fn elem_work_est_masked(
+    ElemWorkEstArgs {
+        ndims,
+        dim_kind,
+        base_rows,
+        match_frac,
+        row_elems,
+        kept_cells,
+        matched_cells,
+        has_dist,
+    }: ElemWorkEstArgs<'_>,
+    dim_mask: u16,
+) -> (f64, bool) {
+    let per_cell = elem_cube_per_cell_masked(ndims, dim_kind, dim_mask, has_dist);
+    elem_work_est_with_per_cell(
+        per_cell,
+        base_rows,
+        match_frac,
+        row_elems,
+        kept_cells,
+        matched_cells,
+    )
+}
+
 /// Matches `sift_preagg_elem_work_est` / `sift_preagg_elem_filtered_work_est`.
 pub fn elem_work_est(
     ElemWorkEstArgs {
@@ -665,16 +739,37 @@ pub fn elem_work_est(
     }: ElemWorkEstArgs<'_>,
 ) -> (f64, bool) {
     let per_cell = elem_cube_per_cell(ndims, dim_kind, has_dist);
-    let raw_budget = elem_raw_budget(base_rows, match_frac, row_elems);
-    let cell_work = match matched_cells {
-        Some(mc) => {
-            let matched = kept_cells.min(mc);
-            matched * per_cell + (kept_cells - matched) * per_cell * SIFT_PREAGG_FILTERED_CELL_SHARE
-        }
-        None => kept_cells * per_cell,
-    };
-    let exceeds_raw = kept_cells >= 64.0 && raw_budget > 0.0 && cell_work >= raw_budget;
-    (cell_work, exceeds_raw)
+    elem_work_est_with_per_cell(
+        per_cell,
+        base_rows,
+        match_frac,
+        row_elems,
+        kept_cells,
+        matched_cells,
+    )
+}
+
+/// Matches `sift_preagg_elem_cube_beats_raw` in `preagg_lattice.h`, costing only
+/// dimensions selected in `dim_mask`.
+pub fn elem_cube_beats_raw_masked(
+    ndims: usize,
+    dim_kind: &[u8],
+    dim_mask: u16,
+    ncells: u32,
+    total_elems: u64,
+    base_rows: u64,
+    has_dist: bool,
+) -> bool {
+    let elems = (if total_elems > 0 {
+        total_elems
+    } else {
+        base_rows
+    }) as f64;
+    if ncells < 64 || elems <= 0.0 {
+        return true;
+    }
+    f64::from(ncells) * elem_cube_per_cell_masked(ndims, dim_kind, dim_mask, has_dist)
+        < elems * SIFT_PREAGG_RAW_ELEM_WORK
 }
 
 /// Matches `sift_preagg_elem_cube_beats_raw` in `preagg_lattice.h`.
@@ -696,4 +791,438 @@ pub fn elem_cube_beats_raw(
     }
     f64::from(ncells) * elem_cube_per_cell(ndims, dim_kind, has_dist)
         < elems * SIFT_PREAGG_RAW_ELEM_WORK
+}
+
+/// Resolves the unified element value type OID for a `SingleKeyMapSpec` execution bridge.
+/// Allows mixing `TEXTOID` (e.g., `FILTER (WHERE (ratings ->> 'overall') IS NOT NULL)`)
+/// with a single non-text cast target (e.g., `FLOAT8OID` for `AVG((ratings ->> 'overall')::float8)`).
+pub fn single_key_map_resolve_val_type(ref_typids: &[u32], text_oid: u32) -> Option<u32> {
+    if ref_typids.is_empty() {
+        return None;
+    }
+    let mut non_text: Option<u32> = None;
+    for &t in ref_typids {
+        if t == 0 {
+            return None;
+        }
+        if t == text_oid {
+            continue;
+        }
+        match non_text {
+            None => non_text = Some(t),
+            Some(prev) if prev == t => {}
+            Some(_) => return None,
+        }
+    }
+    Some(non_text.unwrap_or(text_oid))
+}
+
+/// Selects `SAGG_V_RAW` vs `SAGG_V_TEXT` for a synthesized `SAGG_E_EACH_TEXT` single-key bridge.
+#[inline]
+pub const fn single_key_map_vread_for_typid(
+    val_typid: u32,
+    text_oid: u32,
+    vread_raw: u32,
+    vread_text: u32,
+) -> u32 {
+    if val_typid == text_oid {
+        vread_raw
+    } else {
+        vread_text
+    }
+}
+
+/// Pre-check in `scan_source` before invoking the single-key map preagg execution bridge.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub const fn single_key_map_bridge_eligible(
+    is_unnest: bool,
+    derived_preagg: u32,
+    has_jmembers: bool,
+    has_text_index: bool,
+    has_gpu_skip: bool,
+    has_index: bool,
+    has_unnest_run: bool,
+    has_cpu_rows: bool,
+) -> bool {
+    !is_unnest
+        && derived_preagg != 0
+        && has_jmembers
+        && !has_text_index
+        && !has_gpu_skip
+        && has_index
+        && has_unnest_run
+        && !has_cpu_rows
+}
+
+/// Decides whether a non-unnest `SingleKeyMapSpec` query's `spec.indexqual` can be promoted
+/// into `ext.where` (clearing `spec.indexqual`, matching `unnest/plan.rs`) for `unnest_run`.
+/// Returns `Ok(true)` when `indexqual` should be moved to `ext.where`, `Ok(false)` when there
+/// is no `indexqual`, and `Err(())` when bridging must be refused.
+pub fn single_key_map_indexqual_to_where(
+    has_indexqual: bool,
+    has_existing_where: bool,
+    clause_bound: bool,
+    pred_fcol_srcs: &[u32],
+    attr_src: u32,
+) -> Result<bool, ()> {
+    if !has_indexqual {
+        return Ok(false);
+    }
+    if has_existing_where || !clause_bound {
+        return Err(());
+    }
+    if pred_fcol_srcs.iter().any(|&src| src != attr_src) {
+        return Err(());
+    }
+    Ok(true)
+}
+
+/// Resolves an `elem_where` key equality (`key = '<needle>'`) against the part's
+/// `SIFT_PDIM_DICT32` dictionary for `key_dim`, returning the unsigned `[lo, hi]`
+/// dictionary-code bound to tighten onto `spec.dim_bound[key_dim]`.
+///
+/// Returns `Some((code, code))` when `needle` is present, `Some((1, 0))` (unsatisfiable
+/// unsigned range `lo > hi`, enabling `pruned_all = true`) when the part dict is loaded
+/// and does not contain `needle`, or `None` if `key_dim` is not a loaded `DICT32` dim.
+pub fn map_key_eq_dict_bound(
+    key_dim: i32,
+    dim_kind: &[u8],
+    dict_loaded: bool,
+    dict_offs: &[u32],
+    dict_bytes: &[u8],
+    needle: &[u8],
+) -> Option<(i64, i64)> {
+    let kd = usize::try_from(key_dim).ok()?;
+    if kd >= 16 || dim_kind.get(kd).copied() != Some(SIFT_PDIM_DICT32) {
+        return None;
+    }
+    let n = dict_offs.len().saturating_sub(1);
+    if n == 0 {
+        return dict_loaded.then_some((1, 0));
+    }
+    for code in 0..n {
+        let start = dict_offs[code] as usize;
+        let end = dict_offs[code + 1] as usize;
+        if end >= start && end <= dict_bytes.len() && &dict_bytes[start..end] == needle {
+            return Some((i64::from(code as u32), i64::from(code as u32)));
+        }
+    }
+    Some((1, 0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn elem_cube_per_cell_masked_8dim_day_attrs_drops_to_5_0625() {
+        // 8-dim reviews_ratings_day_attrs_preagg:
+        // [property_id(INT64), review_date(DATE), rating_key(DICT32), 5x attr(DICT32)]
+        // With has_dist=true:
+        // Full 8-dim: (0.75 + 0.10*8 + 0.10 + 6*0.05) * 3.75 = 1.95 * 3.75 = 7.3125
+        // Full 8-dim without has_dist, 7 dict dims: (0.75 + 0.80 + 0.35) * 3.75 = 7.125
+        // Projected 4-dim [property_id, review_date, rating_key, 1 attr] (2 dict dims, has_dist=true):
+        //   (0.75 + 0.10*4 + 0.10 + 2*0.05) * 3.75 = 1.35 * 3.75 = 5.0625
+        let dim_kind = [
+            SIFT_PDIM_INT64,
+            SIFT_PDIM_INT64,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+        ];
+        // 8 dims, 6 dict dims, has_dist=false -> (0.75 + 0.80 + 0.30)*3.75 = 6.9375;
+        // 8 dims, 7 dict dims (e.g. 1 int64 + 7 dict), has_dist=false -> 1.90*3.75 = 7.125.
+        let dim_kind_7dict = [
+            SIFT_PDIM_INT64,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+        ];
+        assert!(
+            (elem_cube_per_cell(8, &dim_kind_7dict, false) - 7.125).abs() < 1e-12
+        );
+        assert!(
+            (elem_cube_per_cell_masked(8, &dim_kind_7dict, 0x00FF, false) - 7.125).abs() < 1e-12
+        );
+        // Projecting 4 dims (property_id + review_date + rating_key + 1 attr) with has_dist=true:
+        let mask_4dim: u16 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3);
+        assert!(
+            (elem_cube_per_cell_masked(8, &dim_kind, mask_4dim, true) - 5.0625).abs() < 1e-12
+        );
+        // Empty mask still floors active dims to 1: (0.75 + 0.10) * 3.75 = 3.1875.
+        assert!(
+            (elem_cube_per_cell_masked(8, &dim_kind, 0, false) - 3.1875).abs() < 1e-12
+        );
+    }
+
+    #[test]
+    fn elem_work_est_masked_accepts_8dim_attrs_cube_when_unmasked_rejects() {
+        let dim_kind = [
+            SIFT_PDIM_INT64,
+            SIFT_PDIM_INT64,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+            SIFT_PDIM_DICT32,
+        ];
+        let mask_4dim: u16 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3);
+        // base_rows = 10_000, match_frac = 0.5, row_elems = 5.0 -> raw_budget = 52_250
+        // kept_cells = 10_000 (filtered to 5_000 matched):
+        //   unmasked per_cell = 7.3125 -> work = 5000*7.3125 + 5000*7.3125*0.28 = 46_800
+        //   with kept_cells = 12_000, matched = 6_000:
+        //     unmasked: 6000*7.3125 + 6000*7.3125*0.28 = 56_160 >= 52_250 (exceeds_raw = true)
+        //     masked:   6000*5.0625 + 6000*5.0625*0.28 = 38_880 <  52_250 (exceeds_raw = false)
+        let (unmasked_work, unmasked_over) = elem_work_est(ElemWorkEstArgs {
+            ndims: 8,
+            dim_kind: &dim_kind,
+            base_rows: 10_000,
+            match_frac: 0.5,
+            row_elems: 5.0,
+            kept_cells: 12_000.0,
+            matched_cells: Some(6_000.0),
+            has_dist: true,
+        });
+        let (masked_work, masked_over) = elem_work_est_masked(
+            ElemWorkEstArgs {
+                ndims: 8,
+                dim_kind: &dim_kind,
+                base_rows: 10_000,
+                match_frac: 0.5,
+                row_elems: 5.0,
+                kept_cells: 12_000.0,
+                matched_cells: Some(6_000.0),
+                has_dist: true,
+            },
+            mask_4dim,
+        );
+        assert!(unmasked_over, "unmasked 8-dim work {unmasked_work} should exceed raw budget");
+        assert!(!masked_over, "masked 4-dim work {masked_work} should stay under raw budget");
+        assert!(masked_work < unmasked_work);
+    }
+
+    #[test]
+    fn single_key_map_bridge_helpers_handle_q09_mixed_notnull_and_float8() {
+        const TEXTOID: u32 = 25;
+        const FLOAT8OID: u32 = 701;
+        const INT8OID: u32 = 20;
+        // Q09 mixes FLOAT8OID (AVG, COUNT, FILTER >= 8) with TEXTOID (FILTER IS NOT NULL).
+        assert_eq!(
+            single_key_map_resolve_val_type(&[FLOAT8OID, FLOAT8OID, TEXTOID, FLOAT8OID], TEXTOID),
+            Some(FLOAT8OID)
+        );
+        assert_eq!(
+            single_key_map_resolve_val_type(&[TEXTOID, TEXTOID], TEXTOID),
+            Some(TEXTOID)
+        );
+        // Conflicting non-text types must refuse bridging.
+        assert_eq!(
+            single_key_map_resolve_val_type(&[FLOAT8OID, INT8OID], TEXTOID),
+            None
+        );
+        assert_eq!(single_key_map_resolve_val_type(&[], TEXTOID), None);
+
+        assert_eq!(single_key_map_vread_for_typid(TEXTOID, TEXTOID, 2, 4), 2);
+        assert_eq!(single_key_map_vread_for_typid(FLOAT8OID, TEXTOID, 2, 4), 4);
+
+        assert!(single_key_map_bridge_eligible(
+            false, 12345, true, false, false, true, true, false
+        ));
+        assert!(!single_key_map_bridge_eligible(
+            true, 12345, true, false, false, true, true, false
+        ));
+        assert!(!single_key_map_bridge_eligible(
+            false, 0, true, false, false, true, true, false
+        ));
+        assert!(!single_key_map_bridge_eligible(
+            false, 12345, true, true, false, true, true, false
+        ));
+    }
+
+    #[test]
+    fn single_key_map_indexqual_to_where_handles_q09_deleted_at_and_guards_elem_refs() {
+        const SAGG_SRC_ATTR: u32 = 0;
+        // No indexqual: nothing to promote.
+        assert_eq!(
+            single_key_map_indexqual_to_where(false, false, false, &[], SAGG_SRC_ATTR),
+            Ok(false)
+        );
+        // Q09: indexqual = (deleted_at IS NULL), bound to attr fcol, no pre-existing ext.where.
+        assert_eq!(
+            single_key_map_indexqual_to_where(true, false, true, &[SAGG_SRC_ATTR], SAGG_SRC_ATTR),
+            Ok(true)
+        );
+        // Existing ext.where + indexqual -> refuse rather than dropping either predicate.
+        assert_eq!(
+            single_key_map_indexqual_to_where(true, true, true, &[SAGG_SRC_ATTR], SAGG_SRC_ATTR),
+            Err(())
+        );
+        // Unbindable indexqual -> refuse.
+        assert_eq!(
+            single_key_map_indexqual_to_where(true, false, false, &[], SAGG_SRC_ATTR),
+            Err(())
+        );
+        // indexqual reading a rewritten SAGG_SRC_ELEM fcol -> refuse (unnest_run wcol only binds ATTR).
+        assert_eq!(
+            single_key_map_indexqual_to_where(
+                true,
+                false,
+                true,
+                &[SAGG_SRC_ATTR, SAGG_SRC_ELEM],
+                SAGG_SRC_ATTR
+            ),
+            Err(())
+        );
+    }
+
+    fn build_test_dict(keys: &[&str]) -> (Vec<u32>, Vec<u8>) {
+        let mut offs = Vec::with_capacity(keys.len() + 1);
+        let mut bytes = Vec::new();
+        offs.push(0);
+        for k in keys {
+            bytes.extend_from_slice(k.as_bytes());
+            offs.push(bytes.len() as u32);
+        }
+        (offs, bytes)
+    }
+
+    #[test]
+    fn map_key_eq_dict_bound_populates_key_dim_and_prunes_absent_granule() {
+        use sift_f2_preagg::soa::pack::soa_gran_pack;
+        use sift_f2_preagg::soa::prune::{DimBound, PreaggReadSpec, soa_try_skip};
+        use sift_f2_preagg::wire::{DimKind, PreaggCell, PreaggCubeDesc, PreaggMeasure};
+
+        let dim_kind = [SIFT_PDIM_INT64, SIFT_PDIM_INT64, SIFT_PDIM_DICT32];
+        let key_dim: i32 = 2;
+
+        // Present in part dict: "overall" is at code 2.
+        let (offs_present, bytes_present) =
+            build_test_dict(&["cleanliness", "location", "overall", "service", "value"]);
+        assert_eq!(
+            map_key_eq_dict_bound(
+                key_dim,
+                &dim_kind,
+                true,
+                &offs_present,
+                &bytes_present,
+                b"overall"
+            ),
+            Some((2, 2))
+        );
+
+        // Absent from part dict: returns unsatisfiable (1, 0) bound.
+        let (offs_absent, bytes_absent) =
+            build_test_dict(&["cleanliness", "location", "service", "value"]);
+        assert_eq!(
+            map_key_eq_dict_bound(
+                key_dim,
+                &dim_kind,
+                true,
+                &offs_absent,
+                &bytes_absent,
+                b"overall"
+            ),
+            Some((1, 0))
+        );
+
+        // Edge cases: unloaded dict, loaded empty dict, non-dict dim, out-of-range key_dim.
+        assert_eq!(
+            map_key_eq_dict_bound(key_dim, &dim_kind, false, &[], &[], b"overall"),
+            None
+        );
+        assert_eq!(
+            map_key_eq_dict_bound(key_dim, &dim_kind, true, &[], &[], b"overall"),
+            Some((1, 0))
+        );
+        assert_eq!(
+            map_key_eq_dict_bound(0, &dim_kind, true, &offs_present, &bytes_present, b"overall"),
+            None
+        );
+        assert_eq!(
+            map_key_eq_dict_bound(-1, &dim_kind, true, &offs_present, &bytes_present, b"overall"),
+            None
+        );
+
+        // Verify end-to-end with a packed multi-block SoA granule:
+        // cube dims = [property_id(INT64), review_date(INT64), rating_key(DICT32)].
+        let mut cd = PreaggCubeDesc::default();
+        cd.ndims = 3;
+        cd.nmeasures = 1;
+        cd.dim_leaf[0] = 1;
+        cd.dim_leaf[1] = 2;
+        cd.dim_leaf[2] = 3;
+        cd.dim_kind[0] = DimKind::Int64 as u8;
+        cd.dim_kind[1] = DimKind::Int64 as u8;
+        cd.dim_kind[2] = DimKind::Dict32 as u8;
+
+        // Pack 400 cells sorted by (property_id, review_date, key_code) spanning codes 0..5.
+        let mut cells = Vec::new();
+        for prop in 1..=20i64 {
+            for day in 1..=4i64 {
+                for code in 0..5i64 {
+                    let mut c = PreaggCell::default();
+                    c.hdr.keys[0] = prop;
+                    c.hdr.keys[1] = day;
+                    c.hdr.keys[2] = code;
+                    c.hdr.row_count = 1;
+                    c.measures.push(PreaggMeasure {
+                        count_nonnull: 1,
+                        ..PreaggMeasure::default()
+                    });
+                    cells.push(c);
+                }
+            }
+        }
+        let mut wire = Vec::new();
+        soa_gran_pack(&cd, &cells, true, &mut wire);
+
+        // 1) When "overall" is present at code 2, dim_bound[key_dim] = [2, 2] does NOT prune all.
+        let (lo, hi) = map_key_eq_dict_bound(
+            key_dim,
+            &dim_kind,
+            true,
+            &offs_present,
+            &bytes_present,
+            b"overall",
+        )
+        .expect("bound for present key");
+        let mut spec_present = PreaggReadSpec::default();
+        spec_present.bound_mask = 1u16 << (key_dim as u32);
+        spec_present.dim_bound[key_dim as usize] = DimBound::range(lo, hi);
+        let verdict_present =
+            soa_try_skip(&cd, &wire, wire.len() as u64, &spec_present).expect("soa_try_skip");
+        assert!(!verdict_present.pruned_all);
+        assert!(verdict_present.blocks_total >= 1);
+
+        // 2) When "overall" is absent from the part dict, dim_bound[key_dim] = [1, 0] prunes
+        //    the entire granule with pruned_all = true.
+        let (lo_abs, hi_abs) = map_key_eq_dict_bound(
+            key_dim,
+            &dim_kind,
+            true,
+            &offs_absent,
+            &bytes_absent,
+            b"overall",
+        )
+        .expect("empty bound for absent key");
+        let mut spec_absent = PreaggReadSpec::default();
+        spec_absent.bound_mask = 1u16 << (key_dim as u32);
+        spec_absent.dim_bound[key_dim as usize] = DimBound::range(lo_abs, hi_abs);
+        let verdict_absent =
+            soa_try_skip(&cd, &wire, wire.len() as u64, &spec_absent).expect("soa_try_skip");
+        assert!(
+            verdict_absent.pruned_all,
+            "absent key_dim equality bound must prune entire granule"
+        );
+        assert_eq!(verdict_absent.blocks_pruned, verdict_absent.blocks_total);
+    }
 }

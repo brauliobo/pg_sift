@@ -335,6 +335,13 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             ov.next_p = p.attno;
             return;
         }
+        if !sub_ps.is_null() && pv.varno == outer_var && (pk_mode || kv.varno == outer_var) {
+            ov.kind = 2;
+            ov.child = sub_ps.cast();
+            ov.next_k = kv.attno;
+            ov.next_p = pv.attno;
+            return;
+        }
         k = kv;
         p = pv;
     }

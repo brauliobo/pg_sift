@@ -627,7 +627,7 @@ impl FusePlanHost for RsFusePlanHost {
                     if node_bad(p1.keys, m)? {
                         fl |= 1 << 11;
                     }
-                    if !allow_cte
+                    if (!allow_cte && p1.index0 == 0)
                         || (p1.scan_rel > 0 && scan_relation_unsafe(self.planned, rv, p1.scan_rel)?)
                         || node_bad(p1.expressions, m)?
                         || p1.volatile
@@ -648,6 +648,9 @@ impl FusePlanHost for RsFusePlanHost {
                                 two_ndims = pg_list_len(pg_list_nth(dp.cast(), 0)?.cast())? as i32;
                             }
                         }
+                    }
+                    if p1.index0 != 0 {
+                        fl |= 1 << 22;
                     }
                 }
             }

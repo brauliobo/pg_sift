@@ -11,7 +11,9 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
 use crate::f2::storage::preagg::rollup::sift_preagg_rollup_fill;
 use crate::f2::storage::preagg::soa::{SiftPreaggSoaTrySkipArgs, sift_preagg_soa_try_skip};
-use crate::f2::storage::preagg::types::SiftPreaggReadSpec;
+use crate::f2::storage::preagg::types::{
+    SiftPreaggCubeDesc, SiftPreaggGroupHdr, SiftPreaggReadSpec,
+};
 use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, CPreaggSpan, SIFT_PAG_WIRE_SOA, corrupt, gran_wire_range,
     is_byte_dir, layout_wire_cell_size, preagg_read_bytes, sec_within,
@@ -22,6 +24,7 @@ use crate::host::sift_preagg_read_stats;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_f2_preagg::wire::{DimKind, SIFT_PREAGG_MAX_DIMS};
 use sift_host::SiftError;
 pub(super) fn gran_read_stored(
     rel: *mut sift_abi::HostRel,
@@ -227,6 +230,99 @@ pub(super) fn gran_read_stored(
         Ok(())
     }
 }
+unsafe fn cell_matches_fill_spec(
+    cd: &SiftPreaggCubeDesc,
+    hdr: &SiftPreaggGroupHdr,
+    spec: &SiftPreaggReadSpec,
+) -> bool {
+    unsafe {
+        let nd = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
+        for d in 0..nd {
+            if (spec.bound_mask & (1u16 << d)) == 0 {
+                continue;
+            }
+            let b = &spec.dim_bound[d];
+            let is_null = ((hdr.dim_null_mask >> d) & 1) != 0;
+            if b.require_null {
+                if !is_null {
+                    return false;
+                }
+                continue;
+            }
+            if is_null {
+                if b.require_nonnull {
+                    return false;
+                }
+                continue;
+            }
+            let k = hdr.keys[d];
+            let uns = cd.dim_kind_at(d).is_some_and(DimKind::is_unsigned);
+            if b.has_lo
+                && if uns {
+                    (k as u64) < (b.lo as u64)
+                } else {
+                    k < b.lo
+                }
+            {
+                return false;
+            }
+            if b.has_hi
+                && if uns {
+                    (k as u64) > (b.hi as u64)
+                } else {
+                    k > b.hi
+                }
+            {
+                return false;
+            }
+            if b.nspans > 0 && !b.span_lo.is_null() && !b.span_hi.is_null() {
+                let mut hit = false;
+                for i in 0..usize::from(b.nspans) {
+                    let slo = *b.span_lo.add(i);
+                    let shi = *b.span_hi.add(i);
+                    let ok = if uns {
+                        (k as u64) >= (slo as u64) && (k as u64) <= (shi as u64)
+                    } else {
+                        k >= slo && k <= shi
+                    };
+                    if ok {
+                        hit = true;
+                        break;
+                    }
+                }
+                if !hit {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}
+unsafe fn filter_cells_in_place(
+    cd: &SiftPreaggCubeDesc,
+    cells: *mut u8,
+    ncells: u32,
+    csize: usize,
+    spec: &SiftPreaggReadSpec,
+) -> u32 {
+    if ncells == 0 || cells.is_null() || spec.bound_mask == 0 {
+        return ncells;
+    }
+    unsafe {
+        let mut w = 0usize;
+        for i in 0..(ncells as usize) {
+            let src = cells.add(i * csize);
+            let hdr = &*src.cast::<SiftPreaggGroupHdr>();
+            if cell_matches_fill_spec(cd, hdr, spec) {
+                if w != i {
+                    ptr::copy(src, cells.add(w * csize), csize);
+                }
+                w += 1;
+            }
+        }
+        w as u32
+    }
+}
 pub(super) fn gran_read_filled(
     rel: *mut sift_abi::HostRel,
     pp: &CPreaggPart,
@@ -240,34 +336,83 @@ pub(super) fn gran_read_filled(
         f2c_phase_visit(F2C_PV_READ_FILLED);
         let cd = &pp.cube[cube as usize];
         let csize = cd.cell_size();
+        let rspec = spec.cast::<SiftPreaggReadSpec>().as_ref();
+        let nd = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
+        let dim_limit_mask: u16 = if nd >= 16 { u16::MAX } else { (1u16 << nd) - 1 };
+        let fill_bound_mask = rspec.map_or(0, |s| s.bound_mask & dim_limit_mask);
+        let fill_spec = rspec
+            .filter(|_| fill_bound_mask != 0)
+            .map(|s| SiftPreaggReadSpec {
+                dim_mask: u16::MAX,
+                meas_mask: u16::MAX,
+                dist_mask: u64::MAX,
+                sketch_mask: u16::MAX,
+                need_bins: true,
+                need_fact: true,
+                soa_only: false,
+                bound_mask: fill_bound_mask,
+                dim_bound: s.dim_bound,
+                max_stored_work: 0.0,
+                cell_work: 0.0,
+                budget_exceeded: ptr::null_mut(),
+                slice_wlen: ptr::null_mut(),
+                budget_work: ptr::null_mut(),
+                budget_all_blocks: ptr::null_mut(),
+            });
+        let fill_spec_ptr = fill_spec
+            .as_ref()
+            .map_or(ptr::null(), |s| s as *const SiftPreaggReadSpec);
+
         let mut stored = *out;
-        gran_read_stored(rel, pp, cube, g, false, ptr::null(), &mut stored)?;
+        gran_read_stored(rel, pp, cube, g, false, fill_spec_ptr, &mut stored)?;
         *out = stored;
-        if stored.ncells == 0 {
+        if fill_spec_ptr.is_null() && stored.ncells == 0 {
             return Ok(());
         }
         let mut full = *out;
-        gran_read_stored(rel, pp, 0, g, false, ptr::null(), &mut full)?;
-        let rspec = spec.cast::<SiftPreaggReadSpec>().as_ref();
+        gran_read_stored(rel, pp, 0, g, false, fill_spec_ptr, &mut full)?;
         if let Some(sw) = rspec.map(|s| s.slice_wlen).filter(|p| !p.is_null()) {
             let (mut wl1, mut wl0) = (0u64, 0u64);
             if g < pp.hdr.ngranules {
-                {
-                    let r1 = &mut *pp.read.add(cube as usize);
-                    ensure_granule_dir_impl(rel, pp, &pp.cube[cube as usize], r1)?;
-                    let (a1, b1) =
-                        gran_wire_range(&pp.cube[cube as usize], pp.wire_layout, r1.dir, g);
-                    wl1 = b1.saturating_sub(a1);
-                    let r0 = &mut *pp.read;
-                    ensure_granule_dir_impl(rel, pp, &pp.cube[0], r0)?;
-                    let (a0, b0) = gran_wire_range(&pp.cube[0], pp.wire_layout, r0.dir, g);
-                    wl0 = b0.saturating_sub(a0);
-                }
+                let r1 = &mut *pp.read.add(cube as usize);
+                ensure_granule_dir_impl(rel, pp, &pp.cube[cube as usize], r1)?;
+                let (a1, b1) =
+                    gran_wire_range(&pp.cube[cube as usize], pp.wire_layout, r1.dir, g);
+                wl1 = b1.saturating_sub(a1);
+                let r0 = &mut *pp.read;
+                ensure_granule_dir_impl(rel, pp, &pp.cube[0], r0)?;
+                let (a0, b0) = gran_wire_range(&pp.cube[0], pp.wire_layout, r0.dir, g);
+                wl0 = b0.saturating_sub(a0);
             }
             sw.write(wl1 + wl0);
         }
+        // SoA pruning is block-level, and cube 0 / cube k have independent block
+        // boundaries. Filter both halves in-place against `fill_spec` so every
+        // remaining multi-child group in `full` is guaranteed to exist in `stored`.
+        if let Some(fs) = fill_spec.as_ref() {
+            stored.ncells =
+                filter_cells_in_place(cd, stored.cells.cast(), stored.ncells, csize, fs);
+            full.ncells = filter_cells_in_place(cd, full.cells.cast(), full.ncells, csize, fs);
+            out.ncells = stored.ncells;
+        }
+        if stored.ncells == 0 && full.ncells == 0 {
+            if !full.cells.is_null() {
+                sift_host_free(full.cells);
+            }
+            if !stored.cells.is_null() {
+                sift_host_free(stored.cells);
+            }
+            out.ncells = 0;
+            out.cells = ptr::null_mut();
+            out.pruned_all = stored.pruned_all && full.pruned_all;
+            out.borrowed = borrow;
+            return Ok(());
+        }
         if full.ncells == 0 {
-            sift_host_free(full.cells);
+            if !full.cells.is_null() {
+                sift_host_free(full.cells);
+            }
+            out.pruned_all = false;
             return Ok(());
         }
         let total_bytes = ((full.ncells + stored.ncells) as usize) * csize;
@@ -289,14 +434,19 @@ pub(super) fn gran_read_filled(
             stored.ncells,
             cells,
         );
-        sift_host_free(full.cells);
-        sift_host_free(stored.cells);
+        if !full.cells.is_null() {
+            sift_host_free(full.cells);
+        }
+        if !stored.cells.is_null() {
+            sift_host_free(stored.cells);
+        }
         if merged == u32::MAX {
             return Err(corrupt("the cells of a granule of a rollup"));
         }
         out.ncells = merged;
         out.cells = cells.cast();
         out.borrowed = borrow;
+        out.pruned_all = false;
         Ok(())
     }
 }

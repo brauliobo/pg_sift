@@ -251,6 +251,15 @@ unsafe fn two_arm_star_sel(
         }
         let _ = c_try(|| relation_close(base, 1));
         res?;
+        if !(*spec).route.is_null() {
+            let route_share =
+                (*(*spec).route.cast::<crate::shared::plan::scope_route_cache::CSiftAggScopeRoute>())
+                    .share;
+            star_sel = sift_f2_agg::two_preagg::cohort::cohort_star_sel_with_route_share(
+                star_sel,
+                route_share,
+            );
+        }
         Ok(star_sel)
     }
 }

@@ -59,7 +59,8 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
         let _ = pg::switch(old);
         return Ok(());
     }
-    if pass == 0 && r.leaves[d].is_null() {
+    let prefer_lazy = r.deferred == crate::plan::star::run_exports::STAR_DEFERRED_PREFER_LAZY;
+    if pass == 0 && !prefer_lazy && r.leaves[d].is_null() {
         r.keyed_read = star_leaves::dimcache_keyed_open(r.ps[d].cast(), r.qcx.cast())?.cast();
     }
     if pass == 0
@@ -74,6 +75,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
             fact: r.fact_src.cast_mut().cast(),
             cx: r.cx.cast(),
             dim_u64: (&raw mut r.dim[d]).cast(),
+            allow_cube_outer: prefer_lazy,
         })?
     {
         if !r.dim[d].lazy.is_null()

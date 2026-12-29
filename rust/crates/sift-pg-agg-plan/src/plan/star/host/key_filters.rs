@@ -116,6 +116,7 @@ pub fn star_map_impl(r_u64: *mut sift_abi::PgNode, src: u64) -> Result<(), SiftE
                         fact: r.fact_src.cast_mut().cast(),
                         cx: r.cx.cast(),
                         dim_u64: (&raw mut r.dim[d]).cast(),
+                        allow_cube_outer: false,
                     })? {
                         return Err(SiftError::invalid(
                             "parallel lazy lookup initialization failed",

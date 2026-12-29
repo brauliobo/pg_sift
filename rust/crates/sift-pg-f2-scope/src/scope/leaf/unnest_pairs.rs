@@ -404,10 +404,11 @@ pub(crate) unsafe fn t_pg_genkeys_slice_apply(
 }
 pub(crate) unsafe fn t_pg_star_open_route(
     ast: *mut CSiftAggState,
+    prefer_lazy: bool,
     ok_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan::AggStarOpen::new(ast.cast());
+    let mut a = leaf::custom_scan::AggStarOpen::new(ast.cast(), prefer_lazy);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
         *ok_out = a.flag0;

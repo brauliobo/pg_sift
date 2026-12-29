@@ -366,6 +366,122 @@ pub fn two_bin_count_sum(bins: &[u32; 5], mask: u8, fcnt: u64) -> u64 {
     sum
 }
 
+/// Exact disposition for Arm 0's `(category, NULL)` cell on a `STWO_AGG_BIN_COUNT`
+/// aggregate when paired with Arm 1's `(category)` rollup cell.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum NullSubBinAction {
+    /// `A ⊆ B` is proven: zero Arm 0's cell so total = `0 + b = |A ∪ B|`.
+    ZeroArm0,
+    /// `A ∩ B = ∅` is proven: keep Arm 0's cell so total = `a + b = |A ∪ B|`.
+    KeepArm0,
+    /// Neither `A ⊆ B` nor `A ∩ B = ∅` can be proven from cell bin summaries alone.
+    Ambiguous,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub struct NullSubBinVerifyArgs {
+    pub fcnt0: u64,
+    pub bins0: [u32; 5],
+    pub n1: u64,
+    pub bins1: [u32; 5],
+    pub s_fcnt: u64,
+    pub nonnull_bins: [u64; 6],
+    pub mask: u8,
+}
+
+/// Proves whether Arm 0's `subrating IS NULL` cell can be zeroed (`A ⊆ B`) or
+/// kept (`A ∩ B = ∅`) for a `STWO_AGG_BIN_COUNT` aggregate with 6-bit `mask`
+/// (`0..5` = value bins, bit `5` = NULL bin).
+pub fn verify_null_sub_bin_action(
+    NullSubBinVerifyArgs {
+        fcnt0,
+        bins0,
+        n1,
+        bins1,
+        s_fcnt,
+        nonnull_bins,
+        mask,
+    }: NullSubBinVerifyArgs,
+) -> NullSubBinAction {
+    let a = two_bin_count_sum(&bins0, mask, fcnt0);
+    let b = two_bin_count_sum(&bins1, mask, n1);
+    if a == 0 || s_fcnt == n1 || b == n1 {
+        return NullSubBinAction::ZeroArm0;
+    }
+    if b == 0 {
+        return NullSubBinAction::KeepArm0;
+    }
+    if s_fcnt < n1 {
+        return NullSubBinAction::Ambiguous;
+    }
+
+    let m5 = mask & 0x1F;
+    let has_null = (mask & 32) != 0;
+
+    if m5 == 0 {
+        // NULL-only mask: a review in A (NULL favg_0) stays NULL in favg_1 unless a
+        // non-null subrating has a non-null score and lands in a non-null rollup bin.
+        // Also every review in B \ A must come from a non-null subrating with NULL score.
+        let u_nonnull: u64 = nonnull_bins[..5].iter().sum();
+        let b1_nonnull: u64 = bins1.iter().map(|&x| u64::from(x)).sum();
+        if u_nonnull == 0 || b1_nonnull == 0 || b >= a.saturating_add(nonnull_bins[5]) {
+            return NullSubBinAction::ZeroArm0;
+        }
+        return NullSubBinAction::Ambiguous;
+    }
+
+    let shifted = m5 >> m5.trailing_zeros();
+    if (shifted & (shifted + 1)) != 0 {
+        // Non-contiguous value-bin mask: convex combinations can escape into the gap.
+        return NullSubBinAction::Ambiguous;
+    }
+
+    let lo = m5.trailing_zeros() as usize;
+    let hi = (7 - m5.leading_zeros()) as usize;
+    let (mut u_below, mut u_in, mut u_above) = (0u64, 0u64, 0u64);
+    let (mut a_below, mut a_above) = (0u64, 0u64);
+    let (mut b1_below, mut b1_above) = (0u64, 0u64);
+    for k in 0..5usize {
+        if k < lo {
+            u_below = u_below.saturating_add(nonnull_bins[k]);
+            a_below = a_below.saturating_add(u64::from(bins0[k]));
+            b1_below = b1_below.saturating_add(u64::from(bins1[k]));
+        } else if k > hi {
+            u_above = u_above.saturating_add(nonnull_bins[k]);
+            a_above = a_above.saturating_add(u64::from(bins0[k]));
+            b1_above = b1_above.saturating_add(u64::from(bins1[k]));
+        } else {
+            u_in = u_in.saturating_add(nonnull_bins[k]);
+        }
+    }
+
+    // Convexity / no-escape: a review in A can drop below `lo` only if both
+    // `u_below > 0` and `b1_below > 0`, and rise above `hi` only if both
+    // `u_above > 0` and `b1_above > 0`. Holds with or without bit 5 (NULL).
+    if (u_below == 0 || b1_below == 0) && (u_above == 0 || b1_above == 0) {
+        return NullSubBinAction::ZeroArm0;
+    }
+
+    // Generalized support pigeonhole for contiguous non-null masks:
+    // Every review in B \ A either has a non-null subrating in [lo, hi] (<= u_in),
+    // or has no subrating in [lo, hi] and averages across (< lo) and (> hi),
+    // which requires at least one (< lo) pair, one (> hi) pair, one non-null outside
+    // pair, and >= 2 subratings (<= s_fcnt - n1).
+    if !has_null {
+        let cross_cap = a_below
+            .saturating_add(u_below)
+            .min(a_above.saturating_add(u_above))
+            .min(u_below.saturating_add(u_above))
+            .min(s_fcnt - n1);
+        let max_b_minus_a = u_in.saturating_add(cross_cap);
+        if b >= a.saturating_add(max_b_minus_a) {
+            return NullSubBinAction::ZeroArm0;
+        }
+    }
+
+    NullSubBinAction::Ambiguous
+}
+
 #[derive(Debug)]
 pub struct TwoInitDistSlotsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
     pub naggs: usize,
@@ -506,5 +622,318 @@ pub fn two_join_zero_key_ok(mode: u32, has_on: bool, nrows: u32, npay: i32) -> b
         nrows == 1
     } else {
         nrows != 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CUT: [f64; 2] = [6.0, 8.0];
+    const MASK_NEG: u8 = 0b00_0001; // < 6
+    const MASK_NEU: u8 = 0b00_0110; // [6, 8)
+    const MASK_POS: u8 = 0b01_1000; // >= 8
+    const MASK_NULL: u8 = 0b10_0000; // IS NULL
+
+    fn bin_of(v: Option<f64>) -> usize {
+        match v {
+            None => 5,
+            Some(x) if x.is_nan() || x > CUT[1] => 4,
+            Some(x) if x == CUT[1] => 3,
+            Some(x) if x > CUT[0] => 2,
+            Some(x) if x == CUT[0] => 1,
+            Some(_) => 0,
+        }
+    }
+
+    #[test]
+    fn mixed_bucket_separate_reviews_upper_and_lower_tails_zero_arm0() {
+        // R1: (NULL, 9.0); R2: ('a', 4.0) + ('b', 5.0) => s_fcnt=3 != n1=2, 0 < b < n1.
+        let args = NullSubBinVerifyArgs {
+            fcnt0: 1,
+            bins0: [0, 0, 0, 0, 1],
+            n1: 2,
+            bins1: [1, 0, 0, 0, 1],
+            s_fcnt: 3,
+            nonnull_bins: [2, 0, 0, 0, 0, 0],
+            mask: MASK_POS,
+        };
+        assert_eq!(verify_null_sub_bin_action(args), NullSubBinAction::ZeroArm0);
+
+        // Symmetric lower-tail: R1: (NULL, 4.0); R2: ('a', 9.0) + ('b', 9.5).
+        let args_low = NullSubBinVerifyArgs {
+            fcnt0: 1,
+            bins0: [1, 0, 0, 0, 0],
+            n1: 2,
+            bins1: [1, 0, 0, 0, 1],
+            s_fcnt: 3,
+            nonnull_bins: [0, 0, 0, 0, 2, 0],
+            mask: MASK_NEG,
+        };
+        assert_eq!(
+            verify_null_sub_bin_action(args_low),
+            NullSubBinAction::ZeroArm0
+        );
+    }
+
+    #[test]
+    fn mixed_bucket_separate_reviews_middle_interval_zero_arm0() {
+        // R1: (NULL, 7.0); R2: ('a', 9.0) + ('b', 9.5) => middle bucket [6, 8).
+        let args = NullSubBinVerifyArgs {
+            fcnt0: 1,
+            bins0: [0, 0, 1, 0, 0],
+            n1: 2,
+            bins1: [0, 0, 1, 0, 1],
+            s_fcnt: 3,
+            nonnull_bins: [0, 0, 0, 0, 2, 0],
+            mask: MASK_NEU,
+        };
+        assert_eq!(verify_null_sub_bin_action(args), NullSubBinAction::ZeroArm0);
+    }
+
+    #[test]
+    fn mixed_bucket_convexity_and_asymmetric_no_escape_zero_arm0() {
+        // R1: (NULL, 9.0) + ('a', 8.5); R2: (NULL, 4.0) => nonnull all in >=8.
+        let pos_args = NullSubBinVerifyArgs {
+            fcnt0: 2,
+            bins0: [1, 0, 0, 0, 1],
+            n1: 2,
+            bins1: [1, 0, 0, 0, 1],
+            s_fcnt: 3,
+            nonnull_bins: [0, 0, 0, 0, 1, 0],
+            mask: MASK_POS,
+        };
+        assert_eq!(
+            verify_null_sub_bin_action(pos_args),
+            NullSubBinAction::ZeroArm0
+        );
+        let neg_args = NullSubBinVerifyArgs {
+            mask: MASK_NEG,
+            ..pos_args
+        };
+        assert_eq!(
+            verify_null_sub_bin_action(neg_args),
+            NullSubBinAction::ZeroArm0
+        );
+
+        // Asymmetric no-escape for [6, 8): u_below=1 but b1_below=0; u_above=0 and b1_above=1.
+        // R1: (NULL, 7.0) + ('a', 5.0) [2 ops at 7, 1 op at 5 -> avg 6.33]; R2: (NULL, 9.0).
+        let asym_args = NullSubBinVerifyArgs {
+            fcnt0: 2,
+            bins0: [0, 0, 1, 0, 1],
+            n1: 2,
+            bins1: [0, 0, 1, 0, 1],
+            s_fcnt: 3,
+            nonnull_bins: [1, 0, 0, 0, 0, 0],
+            mask: MASK_NEU,
+        };
+        assert_eq!(
+            verify_null_sub_bin_action(asym_args),
+            NullSubBinAction::ZeroArm0
+        );
+    }
+
+    #[test]
+    fn mixed_bucket_null_only_mask_zero_arm0() {
+        // R1: (NULL, score=NULL); R2: ('a', 9.0) + ('b', 9.0) => u_null=0, b=1, a=1.
+        let args = NullSubBinVerifyArgs {
+            fcnt0: 1,
+            bins0: [0, 0, 0, 0, 0],
+            n1: 2,
+            bins1: [0, 0, 0, 0, 1],
+            s_fcnt: 3,
+            nonnull_bins: [0, 0, 0, 0, 2, 0],
+            mask: MASK_NULL,
+        };
+        assert_eq!(verify_null_sub_bin_action(args), NullSubBinAction::ZeroArm0);
+    }
+
+    #[test]
+    fn genuinely_ambiguous_mixed_cells_must_reject() {
+        // World 1: R1=(NULL,9)+('a',4)[avg 6.5], R2=('b',9) -> |A u B| = 2.
+        // World 2: R1=(NULL,9), R2=('a',4)+('b',9)[avg 6.5] -> |A u B| = 1.
+        let world_1_or_2 = NullSubBinVerifyArgs {
+            fcnt0: 1,
+            bins0: [0, 0, 0, 0, 1],
+            n1: 2,
+            bins1: [0, 0, 1, 0, 1],
+            s_fcnt: 3,
+            nonnull_bins: [1, 0, 0, 0, 1, 0],
+            mask: MASK_POS,
+        };
+        assert_eq!(
+            verify_null_sub_bin_action(world_1_or_2),
+            NullSubBinAction::Ambiguous
+        );
+
+        // Weighted-average counterexample:
+        // R1=(NULL,9)[1 op]+('a',1)[2 ops] (avg 3.67), R2=('b',9) -> |A u B| = 2.
+        // vs R1=(NULL,9)+('a',9), R2=('b',1) -> |A u B| = 1.
+        let weighted_ambig = NullSubBinVerifyArgs {
+            fcnt0: 1,
+            bins0: [0, 0, 0, 0, 1],
+            n1: 2,
+            bins1: [1, 0, 0, 0, 1],
+            s_fcnt: 3,
+            nonnull_bins: [1, 0, 0, 0, 1, 0],
+            mask: MASK_POS,
+        };
+        assert_eq!(
+            verify_null_sub_bin_action(weighted_ambig),
+            NullSubBinAction::Ambiguous
+        );
+
+        // Non-contiguous mask (< 6 OR > 8): NOT convex!
+        // R1=(NULL,9)+('a',4)[avg 6.5 leaves mask!], R2=('b',9) -> |A u B| = 2.
+        let non_contig = NullSubBinVerifyArgs {
+            fcnt0: 1,
+            bins0: [0, 0, 0, 0, 1],
+            n1: 2,
+            bins1: [0, 0, 1, 0, 1],
+            s_fcnt: 3,
+            nonnull_bins: [1, 0, 0, 0, 1, 0],
+            mask: 0b01_0001,
+        };
+        assert_eq!(
+            verify_null_sub_bin_action(non_contig),
+            NullSubBinAction::Ambiguous
+        );
+    }
+
+    #[test]
+    fn disjoint_b_zero_keeps_arm0() {
+        let args = NullSubBinVerifyArgs {
+            fcnt0: 1,
+            bins0: [0, 0, 0, 0, 1],
+            n1: 1,
+            bins1: [0, 0, 1, 0, 0],
+            s_fcnt: 2,
+            nonnull_bins: [1, 0, 0, 0, 0, 0],
+            mask: MASK_POS,
+        };
+        assert_eq!(verify_null_sub_bin_action(args), NullSubBinAction::KeepArm0);
+    }
+
+    #[test]
+    fn randomized_soundness_across_all_64_masks() {
+        // Deterministic xorshift64 over 5,000 multi-review, multi-subrating,
+        // variable-weight, nullable-score scenarios x all 64 masks = 320,000 checks.
+        let mut seed: u64 = 0x51F7_B1AC_2026_0001;
+        let mut next_u64 = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let score_choices: [Option<f64>; 8] = [
+            Some(1.0),
+            Some(4.5),
+            Some(6.0),
+            Some(7.0),
+            Some(8.0),
+            Some(9.5),
+            Some(10.0),
+            None,
+        ];
+        let mut proven_zero = 0u64;
+        let mut proven_keep = 0u64;
+
+        for _ in 0..5_000 {
+            let n_reviews = (next_u64() % 5) as usize + 1;
+            let mut fcnt0 = 0u64;
+            let mut bins0 = [0u32; 5];
+            let mut bins1 = [0u32; 5];
+            let mut nonnull_bins = [0u64; 6];
+            let mut s_fcnt = 0u64;
+            let mut r_bin0: Vec<Option<usize>> = vec![None; n_reviews];
+            let mut r_bin1: Vec<usize> = vec![5; n_reviews];
+
+            for r in 0..n_reviews {
+                // Choose which of 4 subratings (0 = NULL, 1..4 = non-null) this review has.
+                let mut smask = (next_u64() % 15) as u8 + 1;
+                if r == 0 {
+                    // Ensure at least one review has NULL subrating so the cell exists.
+                    smask |= 1;
+                }
+                let mut tot_sum = 0.0f64;
+                let mut tot_cnt = 0u32;
+                for s in 0..4usize {
+                    if ((smask >> s) & 1) == 0 {
+                        continue;
+                    }
+                    s_fcnt += 1;
+                    let n_ops = (next_u64() % 3) as usize + 1;
+                    let mut sub_sum = 0.0f64;
+                    let mut sub_cnt = 0u32;
+                    for _ in 0..n_ops {
+                        let sc = score_choices[(next_u64() as usize) % score_choices.len()];
+                        if let Some(v) = sc {
+                            sub_sum += v;
+                            sub_cnt += 1;
+                            tot_sum += v;
+                            tot_cnt += 1;
+                        }
+                    }
+                    let sub_avg = (sub_cnt > 0).then(|| sub_sum / f64::from(sub_cnt));
+                    let sb = bin_of(sub_avg);
+                    if s == 0 {
+                        fcnt0 += 1;
+                        if sb < 5 {
+                            bins0[sb] += 1;
+                        }
+                        r_bin0[r] = Some(sb);
+                    } else {
+                        nonnull_bins[sb] += 1;
+                    }
+                }
+                let tot_avg = (tot_cnt > 0).then(|| tot_sum / f64::from(tot_cnt));
+                let tb = bin_of(tot_avg);
+                if tb < 5 {
+                    bins1[tb] += 1;
+                }
+                r_bin1[r] = tb;
+            }
+
+            let n1 = n_reviews as u64;
+            for mask in 0u8..64u8 {
+                let mut truth = 0u64;
+                for r in 0..n_reviews {
+                    let in_a = r_bin0[r].is_some_and(|b| ((mask >> b) & 1) != 0);
+                    let in_b = ((mask >> r_bin1[r]) & 1) != 0;
+                    if in_a || in_b {
+                        truth += 1;
+                    }
+                }
+                let a = two_bin_count_sum(&bins0, mask, fcnt0);
+                let b = two_bin_count_sum(&bins1, mask, n1);
+                match verify_null_sub_bin_action(NullSubBinVerifyArgs {
+                    fcnt0,
+                    bins0,
+                    n1,
+                    bins1,
+                    s_fcnt,
+                    nonnull_bins,
+                    mask,
+                }) {
+                    NullSubBinAction::ZeroArm0 => {
+                        proven_zero += 1;
+                        assert_eq!(
+                            b, truth,
+                            "UNSOUND ZeroArm0: mask={mask:#08b} fcnt0={fcnt0} n1={n1} s_fcnt={s_fcnt} bins0={bins0:?} nonnull={nonnull_bins:?} bins1={bins1:?} b={b} truth={truth}"
+                        );
+                    }
+                    NullSubBinAction::KeepArm0 => {
+                        proven_keep += 1;
+                        assert_eq!(
+                            a + b,
+                            truth,
+                            "UNSOUND KeepArm0: mask={mask:#08b} fcnt0={fcnt0} n1={n1} s_fcnt={s_fcnt} bins0={bins0:?} nonnull={nonnull_bins:?} bins1={bins1:?} a={a} b={b} truth={truth}"
+                        );
+                    }
+                    NullSubBinAction::Ambiguous => {}
+                }
+            }
+        }
+        assert!(proven_zero > 0 && proven_keep > 0);
     }
 }

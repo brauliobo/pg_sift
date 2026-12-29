@@ -168,6 +168,11 @@ pub fn eval_stored_arm_cubes(
         return false;
     }
     let fixed_blocks = meta_slab_end.min(total_blocks);
+    // Reading a narrow time slice touches the root metadata page plus a small
+    // directory head and per-part metadata proportional to `cov_share`, not the
+    // entire `meta_slab_end`.
+    let meta_read_blocks =
+        (fixed_blocks.min(2.0) + fixed_blocks * cov_share.clamp(0.0, 1.0)).min(fixed_blocks);
     let data_blocks = live_data_blocks(
         total_derived_bytes,
         sample_part_bytes,
@@ -182,7 +187,7 @@ pub fn eval_stored_arm_cubes(
         let cells = cube_cells[k] * parts * cov_share;
         let read_cells = cube_read_cells(cells, soa_blocks[k], lead_keys[k], star_sel);
         let block_share = if cells > 0.0 { read_cells / cells } else { 1.0 };
-        let nblocks = fixed_blocks + data_blocks * cov_share * block_share;
+        let nblocks = meta_read_blocks + data_blocks * cov_share * block_share;
         let w = read_cells * (0.85 * PREAGG_CELL_DECODE_SCALE);
         let total = stored_read_work(nblocks, w);
         if *arm_best < 0.0 || total < *arm_best {
@@ -193,6 +198,18 @@ pub fn eval_stored_arm_cubes(
         }
     }
     improved
+}
+
+/// Floors `star_sel` against a conservative fraction of an active scope route's
+/// granule share so underestimated star CTEs do not collapse streaming cost.
+#[inline]
+pub fn cohort_star_sel_with_route_share(star_sel: f64, route_share: f64) -> f64 {
+    let sel = star_sel.clamp(0.0, 1.0);
+    if route_share > 0.0 && route_share < 1.0 {
+        sel.max((route_share * 0.25).clamp(0.0, 1.0))
+    } else {
+        sel
+    }
 }
 
 #[derive(Debug)]
@@ -545,5 +562,329 @@ impl WholeGenSet {
     #[inline]
     pub fn slice(&self) -> &[u64] {
         &self.ordered
+    }
+}
+
+/// Whether `sift_two_stream_cov` should prefer lazy B-tree dimension probing
+/// over eager keyed-dimension materialization (and bypass the `outer_keeps_cubes`
+/// veto).
+///
+/// When stored preagg already covered granules (`has_cov && any_covered`), the
+/// stream only scans the uncovered tail granules; eagerly opening a keyed
+/// dimension runs its outer subplan across the full query range for all
+/// granules, paying ~900+ buffer hits and ~17-25 ms to serve a handful of
+/// uncovered granules.
+#[inline]
+pub const fn stream_cov_prefer_lazy_star(has_cov: bool, any_covered: bool) -> bool {
+    has_cov && any_covered
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_day_small_star_sel_granule_preagg_keeps_stored_arms() {
+        let range_share = 2.0 / 730.0;
+        let star_sel = 14.0 / 3000.0;
+        let (mut arm_best, mut arm_work, mut arm_pages) = (-1.0, 0.0, 0.0);
+        assert!(eval_stored_arm_cubes(EvalStoredArmCubesArgs {
+            total_derived_bytes: 64_000_000.0,
+            sample_part_bytes: 6_400_000.0,
+            total_blocks: 10_000.0,
+            meta_slab_end: 300.0,
+            blcksz: 8192.0,
+            star_sel,
+            cov_share: range_share,
+            cube_cells: &[1_000_000.0],
+            soa_blocks: &[500],
+            lead_keys: &[3000],
+            arm_best: &mut arm_best,
+            arm_work: &mut arm_work,
+            arm_pages: &mut arm_pages,
+        }));
+
+        let stream_blocks = 500.0 + (100_000.0 - 500.0) * range_share;
+        assert!(
+            cohort_worth_stored_decision(CohortWorthStoredDecisionArgs {
+                base_rows: 3_000_000.0,
+                stream_blocks,
+                star_sel,
+                range_share,
+                dead_probe_cost: 0.0,
+                pages: arm_pages,
+                decode_work: arm_work * 3.0,
+                window_days: 2.0,
+                full_days: 0.0,
+                n_unserved: 0,
+                n_month_only: 0,
+            }),
+            "2-day granule preagg cohort with underestimated star_sel should keep stored arms (arm_pages={arm_pages}, arm_work={arm_work})"
+        );
+    }
+
+    #[test]
+    fn two_day_month_only_or_unserved_arm_still_streams() {
+        let range_share = 2.0 / 730.0;
+        let star_sel = 14.0 / 3000.0;
+        let stream_blocks = 500.0 + (100_000.0 - 500.0) * range_share;
+        assert!(!cohort_worth_stored_decision(
+            CohortWorthStoredDecisionArgs {
+                base_rows: 3_000_000.0,
+                stream_blocks,
+                star_sel,
+                range_share,
+                dead_probe_cost: 0.0,
+                pages: 10.0,
+                decode_work: 5_000.0,
+                window_days: 2.0,
+                full_days: 0.0,
+                n_unserved: 0,
+                n_month_only: 1,
+            }
+        ));
+        assert!(!cohort_worth_stored_decision(
+            CohortWorthStoredDecisionArgs {
+                base_rows: 3_000_000.0,
+                stream_blocks,
+                star_sel,
+                range_share,
+                dead_probe_cost: 0.0,
+                pages: 10.0,
+                decode_work: 5_000.0,
+                window_days: 2.0,
+                full_days: 0.0,
+                n_unserved: 1,
+                n_month_only: 0,
+            }
+        ));
+    }
+
+    #[test]
+    fn full_range_meta_slab_accounting_unchanged() {
+        let (mut arm_best, mut arm_work, mut arm_pages) = (-1.0, 0.0, 0.0);
+        assert!(eval_stored_arm_cubes(EvalStoredArmCubesArgs {
+            total_derived_bytes: 16_384.0,
+            sample_part_bytes: 8_192.0,
+            total_blocks: 100.0,
+            meta_slab_end: 40.0,
+            blcksz: 8192.0,
+            star_sel: 1.0,
+            cov_share: 1.0,
+            cube_cells: &[100.0],
+            soa_blocks: &[4],
+            lead_keys: &[20],
+            arm_best: &mut arm_best,
+            arm_work: &mut arm_work,
+            arm_pages: &mut arm_pages,
+        }));
+        assert!((arm_pages - 42.0).abs() < 1e-9, "expected 40 fixed + 2 data blocks, got {arm_pages}");
+    }
+
+    #[test]
+    fn route_share_floors_underestimated_star_sel() {
+        let raw = 14.0 / 3000.0;
+        let floored = cohort_star_sel_with_route_share(raw, 0.20);
+        assert!((floored - 0.05).abs() < 1e-12);
+        // Unpruned / unknown route share (1.0) or zero does not distort star_sel.
+        assert!((cohort_star_sel_with_route_share(raw, 1.0) - raw).abs() < 1e-12);
+        assert!((cohort_star_sel_with_route_share(raw, 0.0) - raw).abs() < 1e-12);
+        // Larger star_sel is preserved.
+        assert!((cohort_star_sel_with_route_share(0.30, 0.20) - 0.30).abs() < 1e-12);
+    }
+
+    #[test]
+    fn two_day_wide_span_narrow_slice_keeps_stored_arms() {
+        // Reproduces Q11/Q74: 4-day window over an 8572-day span (range_share ~ 0.000467),
+        // small stream_blocks (~16.4), route_share-floored star_sel (~0.0116), granule preagg.
+        let range_share = 4.0 / 8572.0;
+        let star_sel = cohort_star_sel_with_route_share(0.004, 0.046515);
+        let (mut arm_best, mut arm_work, mut arm_pages) = (-1.0, 0.0, 0.0);
+        assert!(eval_stored_arm_cubes(EvalStoredArmCubesArgs {
+            total_derived_bytes: 64_000_000.0,
+            sample_part_bytes: 6_400_000.0,
+            total_blocks: 10_000.0,
+            meta_slab_end: 200.0,
+            blcksz: 8192.0,
+            star_sel,
+            cov_share: range_share,
+            cube_cells: &[100_000.0],
+            soa_blocks: &[500],
+            lead_keys: &[3000],
+            arm_best: &mut arm_best,
+            arm_work: &mut arm_work,
+            arm_pages: &mut arm_pages,
+        }));
+        assert!(
+            cohort_worth_stored_decision(CohortWorthStoredDecisionArgs {
+                base_rows: 6_325_547.0,
+                stream_blocks: 16.4,
+                star_sel,
+                range_share,
+                dead_probe_cost: 0.0,
+                pages: arm_pages,
+                decode_work: arm_work * 3.0,
+                window_days: 4.0,
+                full_days: 0.0,
+                n_unserved: 0,
+                n_month_only: 0,
+            }),
+            "narrow 2-day granule preagg slice should keep stored arms (arm_pages={arm_pages}, arm_work={arm_work})"
+        );
+    }
+
+    #[test]
+    fn projected_rollup_star_spec_matches_arm1_spec_key() {
+        // Synthetic mirror of `star_read.rs:spec_key` hashing (bound_mask + per-dim bounds)
+        // to prove projecting Arm 0's `star` through `dim_map` produces the exact same
+        // bound_mask, per-dim bounds, and spec_key as Arm 1's directly-built `star` spec.
+        #[derive(Clone, Debug, Default, Eq, PartialEq)]
+        struct TestBound {
+            has_lo: bool,
+            lo: i64,
+            has_hi: bool,
+            hi: i64,
+            require_nonnull: bool,
+            require_null: bool,
+            spans: Vec<i64>,
+        }
+
+        fn hash_spec(ndims: usize, bound_mask: u16, bounds: &[TestBound; 16]) -> u64 {
+            let mut h: u64 = u64::from(bound_mask);
+            for (d, b) in bounds.iter().enumerate().take(ndims) {
+                if (bound_mask & (1u16 << d)) == 0 {
+                    continue;
+                }
+                let head: [i64; 7] = [
+                    i64::from(b.has_lo),
+                    b.lo,
+                    i64::from(b.has_hi),
+                    b.hi,
+                    i64::from(b.require_nonnull),
+                    i64::from(b.require_null),
+                    b.spans.len() as i64,
+                ];
+                for &w in &head {
+                    h = h.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (w as u64);
+                }
+                for &v in &b.spans {
+                    h = h.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (v as u64);
+                }
+            }
+            h | 1
+        }
+
+        let b_loc = TestBound {
+            has_lo: true,
+            lo: 10,
+            has_hi: true,
+            hi: 30,
+            require_nonnull: true,
+            require_null: false,
+            spans: vec![10, 20, 30],
+        };
+        let b_day = TestBound {
+            has_lo: true,
+            lo: 9500,
+            has_hi: true,
+            hi: 9530,
+            require_nonnull: true,
+            require_null: false,
+            spans: Vec::new(),
+        };
+
+        // Test all sub_dim positions: end (2), middle (1), start (0).
+        let cases: [(&[u16], usize); 3] = [
+            (&[100, 200, 300], 2),
+            (&[100, 300, 200], 1),
+            (&[300, 100, 200], 0),
+        ];
+        let rcd_leaves = [100u16, 200u16];
+        let rcd_kinds = [1u8, 12u8];
+        let cd_kinds_for = |sub_dim: usize| match sub_dim {
+            2 => [1u8, 12u8, 1u8],
+            1 => [1u8, 1u8, 12u8],
+            _ => [1u8, 1u8, 12u8],
+        };
+
+        // Arm 1's direct spec on rcd ([100, 200]): dim 0 = b_loc, dim 1 = b_day.
+        let mut arm1_bounds: [TestBound; 16] = core::array::from_fn(|_| TestBound::default());
+        arm1_bounds[0] = b_loc.clone();
+        arm1_bounds[1] = b_day.clone();
+        let arm1_mask = (1u16 << 0) | (1u16 << 1);
+        let arm1_key = hash_spec(2, arm1_mask, &arm1_bounds);
+
+        for (cd_leaves, sub_dim) in cases {
+            let cd_kinds = cd_kinds_for(sub_dim);
+            let mut dim_map = [-1i32; 3];
+            let mut parent_dim = [-1i32; 2];
+            assert!(match_pair_rollup_dims(
+                0,
+                0,
+                [0, 0],
+                cd_leaves,
+                &cd_kinds,
+                0,
+                MatchPairRollupDimsArgs {
+                    rcd_bin_meas: 0,
+                    rcd_bin_cut: [0, 0],
+                    rcd_leaves: &rcd_leaves,
+                    rcd_kinds: &rcd_kinds,
+                    kind_mask: 0,
+                    sub_dim,
+                    dim_map_out: &mut dim_map,
+                    parent_dim_out: &mut parent_dim,
+                },
+            ));
+
+            // Arm 0's star spec has bounds on leaves 100 and 200, NOT on sub_dim (300).
+            let mut star_bounds: [TestBound; 16] = core::array::from_fn(|_| TestBound::default());
+            let mut star_mask = 0u16;
+            for (d, &leaf) in cd_leaves.iter().enumerate() {
+                if leaf == 100 {
+                    star_mask |= 1u16 << d;
+                    star_bounds[d] = b_loc.clone();
+                } else if leaf == 200 {
+                    star_mask |= 1u16 << d;
+                    star_bounds[d] = b_day.clone();
+                }
+            }
+            assert_eq!((star_mask >> sub_dim) & 1, 0);
+
+            // Project Arm 0's star spec through dim_map onto rcd.
+            let mut rspec_bounds: [TestBound; 16] = core::array::from_fn(|_| TestBound::default());
+            let mut rspec_mask = 0u16;
+            for d in 0..cd_leaves.len() {
+                if (star_mask & (1u16 << d)) == 0 {
+                    continue;
+                }
+                let rd = dim_map[d];
+                assert!(rd >= 0);
+                let rdu = rd as usize;
+                rspec_mask |= 1u16 << rdu;
+                rspec_bounds[rdu] = star_bounds[d].clone();
+            }
+
+            assert_eq!(rspec_mask, arm1_mask);
+            assert_eq!(rspec_bounds[0], arm1_bounds[0]);
+            assert_eq!(rspec_bounds[1], arm1_bounds[1]);
+            assert_eq!(hash_spec(2, rspec_mask, &rspec_bounds), arm1_key);
+        }
+    }
+
+    #[test]
+    fn stream_cov_prefer_lazy_star_only_when_preagg_covered_granules() {
+        for (has_cov, any_covered, expect) in [
+            (false, false, false),
+            (false, true, false),
+            (true, false, false),
+            (true, true, true),
+        ] {
+            assert_eq!(
+                stream_cov_prefer_lazy_star(has_cov, any_covered),
+                expect,
+                "has_cov={has_cov} any_covered={any_covered}"
+            );
+        }
     }
 }

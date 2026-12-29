@@ -92,6 +92,38 @@ pub struct CLazyShared {
 }
 sift_pg_base::pg_backend_local! {
     static LAZY_SHARED_REGS: RefCell<Vec<(usize, Vec<usize>)>> = const { RefCell::new(Vec::new()) };
+    static LAZY_PERSIST_REGS: RefCell<Vec<PersistLazyEnt>> = const { RefCell::new(Vec::new()) };
+}
+pub(super) struct PersistLazyEnt {
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub sh: *mut CLazyShared,
+    pub userid: u32,
+    pub rel_hash: u32,
+    pub index_hash: u32,
+    pub heap_loc: sift_abi::ffi::CRelFileLocator,
+    pub btree_loc: sift_abi::ffi::CRelFileLocator,
+    pub journal_index: u32,
+    pub journal_loc: sift_abi::ffi::CRelFileLocator,
+    pub stamp: sift_abi::ffi::CSiftConnStamp,
+    pub expr_epoch: u64,
+    pub type_epoch: u64,
+    pub stale: bool,
+}
+pub(crate) fn lazy_persist_inval(hash: u32) {
+    LAZY_PERSIST_REGS.with(|cell| {
+        for ent in cell.borrow_mut().iter_mut() {
+            if hash == 0 || ent.rel_hash == hash || ent.index_hash == hash {
+                ent.stale = true;
+            }
+        }
+    });
+}
+#[inline]
+pub(super) fn lazy_loc_eq(
+    a: &sift_abi::ffi::CRelFileLocator,
+    b: &sift_abi::ffi::CRelFileLocator,
+) -> bool {
+    a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
 }
 unsafe extern "C" fn lazy_shared_reg_gone(arg: *mut c_void) {
     let key = arg as usize;

@@ -21,7 +21,8 @@ pub(crate) use part::*;
 use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::map_preagg::contract_emit::{
-    SIFT_PDIM_INT64, elem_cube_per_cell, elem_raw_budget,
+    SIFT_PDIM_DICT32, SIFT_PDIM_INT64, elem_cube_per_cell_masked, elem_raw_budget,
+    map_key_eq_dict_bound,
 };
 use sift_f2_agg::map_preagg::emit_cost::{
     MapMatchFractionArgs, MapReadSpecAggMasksArgs, map_match_fraction, map_read_spec_agg_masks,
@@ -579,6 +580,57 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                         }
                     }
                 }
+                let kd = mr.pb.key_dim;
+                if (0..16).contains(&kd)
+                    && cdr.dim_kind[kd as usize] == SIFT_PDIM_DICT32
+                    && !mr.eev.is_null()
+                {
+                    let (mut sp_bytes, mut slen) = (ptr::null(), 0u32);
+                    let has_eq = crate::map::contract::sift_pg_map_where_eq_str(
+                        mr.eev,
+                        0,
+                        &mut sp_bytes,
+                        &mut slen,
+                        err,
+                    );
+                    return_on_error!(err, Ok(()));
+                    if has_eq {
+                        let dict = &mr.pb.dict[kd as usize].d;
+                        let nd = dict.n as usize;
+                        let (offs, bytes, loaded) = if nd > 0 {
+                            let offs = opt_slice(dict.off, nd + 1);
+                            let blen = offs.get(nd).copied().unwrap_or(0) as usize;
+                            let bytes = opt_slice(dict.bytes.cast::<u8>(), blen);
+                            if offs.len() == nd + 1 && bytes.len() == blen {
+                                (offs, bytes, true)
+                            } else {
+                                (&[][..], &[][..], false)
+                            }
+                        } else {
+                            (&[][..], &[][..], dict.part)
+                        };
+                        let needle = opt_slice(sp_bytes, slen as usize);
+                        if let Some((lo, hi)) = map_key_eq_dict_bound(
+                            kd,
+                            &cdr.dim_kind,
+                            loaded,
+                            offs,
+                            bytes,
+                            needle,
+                        ) {
+                            sift_agg_preagg_tighten_bound(SiftAggPreaggTightenBoundArgs {
+                                spec,
+                                d: kd,
+                                uns: true,
+                                require_nonnull: true,
+                                set_lo: true,
+                                lo,
+                                set_hi: true,
+                                hi,
+                            });
+                        }
+                    }
+                }
                 let na = (*mr.spec).naggs.max(0) as usize;
                 let (dm, mm, dsm, nb, nf) = map_read_spec_agg_masks(MapReadSpecAggMasksArgs {
                     meas: opt_slice(mr.pb.meas, na),
@@ -619,13 +671,16 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                     let row_elems = crate::map::contract::map_row_elems_rs(&*m, err);
                     return_on_error!(err, Ok(()));
                     sp.max_stored_work = elem_raw_budget(base_rows, mf, row_elems);
-                    sp.cell_work =
-                        elem_cube_per_cell(cdr.ndims as usize, &cdr.dim_kind, mr.pb.has_dist)
-                            * if sp.bound_mask != 0 {
-                                SIFT_PREAGG_FILTERED_CELL_SHARE
-                            } else {
-                                1.0
-                            };
+                    sp.cell_work = elem_cube_per_cell_masked(
+                        cdr.ndims as usize,
+                        &cdr.dim_kind,
+                        sp.dim_mask | sp.bound_mask,
+                        mr.pb.has_dist,
+                    ) * if sp.bound_mask != 0 {
+                        SIFT_PREAGG_FILTERED_CELL_SHARE
+                    } else {
+                        1.0
+                    };
                 }
             }
             Ok(())
