@@ -48,27 +48,16 @@ unsafe fn hot_flush_commit_clear(rel: *mut HostRel, hf: &mut HotFlushCtx) -> Res
     edit.committed = &mut hf.committed;
     manifest_commit_inner(rel, &edit).map(|_| ())
 }
-struct HotFlushReadWritePartArgs<'a0, 'a1> {
+
+unsafe fn hot_flush_read_write_part(
     rel: *mut HostRel,
     part_id: u64,
     anchor: u32,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
-    rb: &'a0 mut *mut CRowBuf,
-    part: &'a1 mut CPartDesc,
+    rb: &mut *mut CRowBuf,
+    part: &mut CPartDesc,
     adm_ptr: *const c_void,
     budgeted_gate: bool,
-}
-unsafe fn hot_flush_read_write_part(
-    HotFlushReadWritePartArgs {
-        rel,
-        part_id,
-        anchor,
-        spec,
-        rb,
-        part,
-        adm_ptr,
-        budgeted_gate,
-    }: HotFlushReadWritePartArgs<'_, '_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         sift_pg_base::host_result!(sift_r3_rowbuf_new_named(
@@ -110,35 +99,6 @@ unsafe fn hot_flush_read_write_part(
         Ok(adm)
     }
 }
-#[derive(Debug)]
-pub struct SiftR3L0HotFlushBodyTryArgs<'a0, 'a1, 'a2, 'a3> {
-    pub anchor: u32,
-    pub started: *const u64,
-    pub admitted_out: &'a0 mut bool,
-    pub has_part_out: &'a1 mut bool,
-    pub part_out: &'a2 mut CPartDesc,
-    pub err: &'a3 mut SiftErrBuf,
-}
-impl<'a0, 'a1, 'a2, 'a3> SiftR3L0HotFlushBodyTryArgs<'a0, 'a1, 'a2, 'a3> {
-    #[inline(always)]
-    pub fn new(
-        anchor: u32,
-        started: *const u64,
-        admitted_out: &'a0 mut bool,
-        has_part_out: &'a1 mut bool,
-        part_out: &'a2 mut CPartDesc,
-        err: &'a3 mut SiftErrBuf,
-    ) -> Self {
-        Self {
-            anchor,
-            started,
-            admitted_out,
-            has_part_out,
-            part_out,
-            err,
-        }
-    }
-}
 
 pub unsafe fn sift_r3_l0_hot_flush_body_try(
     t: *mut c_void,
@@ -147,14 +107,12 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
     part_id: u64,
     key_lo: *const u8,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
-    SiftR3L0HotFlushBodyTryArgs {
-        anchor,
-        started,
-        admitted_out,
-        has_part_out,
-        part_out,
-        err,
-    }: SiftR3L0HotFlushBodyTryArgs<'_, '_, '_, '_>,
+    anchor: u32,
+    started: *const u64,
+    admitted_out: &mut bool,
+    has_part_out: &mut bool,
+    part_out: &mut CPartDesc,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *admitted_out = false;
@@ -184,16 +142,16 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
             let mut rb = ptr::null_mut();
             if shm.is_null() && !budgeted {
                 let run = (|| -> Result<(), SiftError> {
-                    let adm = hot_flush_read_write_part(HotFlushReadWritePartArgs {
+                    let adm = hot_flush_read_write_part(
                         rel,
                         part_id,
                         anchor,
                         spec,
-                        rb: &mut rb,
-                        part: &mut hf.part,
-                        adm_ptr: ptr::null(),
-                        budgeted_gate: false,
-                    })?;
+                        &mut rb,
+                        &mut hf.part,
+                        ptr::null(),
+                        false,
+                    )?;
                     *admitted_out = adm;
                     if adm {
                         hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
@@ -267,20 +225,20 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                     if !budgeted {
                         hot_gate(0)?;
                     }
-                    let adm = hot_flush_read_write_part(HotFlushReadWritePartArgs {
+                    let adm = hot_flush_read_write_part(
                         rel,
                         part_id,
                         anchor,
                         spec,
-                        rb: &mut rb,
-                        part: &mut hf.part,
-                        adm_ptr: if budgeted {
+                        &mut rb,
+                        &mut hf.part,
+                        if budgeted {
                             (&raw const adm_cfg).cast()
                         } else {
                             ptr::null()
                         },
-                        budgeted_gate: budgeted,
-                    })?;
+                        budgeted,
+                    )?;
                     *admitted_out = adm;
                     if adm {
                         hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;

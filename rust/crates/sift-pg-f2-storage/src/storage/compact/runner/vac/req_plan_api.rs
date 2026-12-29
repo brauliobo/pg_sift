@@ -7,8 +7,8 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::compact::core::{sift_compact_group_l0, sift_compact_pressure_target};
 use crate::f2::storage::compact::runner::{sift_compact_ranges_begin, sift_compact_ranges_end};
 use crate::f2::storage::compact::vac_req_seal::{
-    SiftRsVacFilterSettledL0Args, sift_rs_vac_drop_hopeless_light, sift_rs_vac_filter_settled_l0,
-    sift_rs_vac_req_drain, sift_rs_vac_req_push,
+    sift_rs_vac_drop_hopeless_light, sift_rs_vac_filter_settled_l0, sift_rs_vac_req_drain,
+    sift_rs_vac_req_push,
 };
 use crate::f2::storage::l0::delvec::api::sift_dv_refresh_desc;
 use crate::f2::storage::tier::vac::sift_rs_vac_defer_l2_tiered;
@@ -222,11 +222,7 @@ unsafe fn init_maint_req(
         req
     }
 }
-#[derive(Debug)]
-pub struct SiftF2VacRequestPartsArgs {
-    pub wake_backoff: bool,
-    pub horizon: u64,
-}
+
 pub unsafe fn sift_f2_vac_request_parts(
     rel: *mut HostRel,
     kind: c_int,
@@ -234,10 +230,8 @@ pub unsafe fn sift_f2_vac_request_parts(
     urgency: u32,
     part_id: u64,
     key_lo: *const u8,
-    SiftF2VacRequestPartsArgs {
-        wake_backoff,
-        horizon,
-    }: SiftF2VacRequestPartsArgs,
+    wake_backoff: bool,
+    horizon: u64,
 ) -> bool {
     unsafe {
         let mut req = init_maint_req(
@@ -317,20 +311,7 @@ pub unsafe fn sift_f2_maint_request_tier(
     part_id: u64,
     key_lo: *const u8,
 ) -> bool {
-    unsafe {
-        sift_f2_vac_request_parts(
-            rel,
-            kind,
-            tier,
-            0,
-            part_id,
-            key_lo,
-            SiftF2VacRequestPartsArgs {
-                wake_backoff: false,
-                horizon: 0,
-            },
-        )
-    }
+    unsafe { sift_f2_vac_request_parts(rel, kind, tier, 0, part_id, key_lo, false, 0) }
 }
 pub unsafe extern "C" fn sift_f2_maint_request(
     rel: *mut HostRel,
@@ -346,10 +327,8 @@ pub unsafe extern "C" fn sift_f2_maint_request(
             0,
             part_id,
             key_lo,
-            SiftF2VacRequestPartsArgs {
-                wake_backoff: false,
-                horizon: 0,
-            },
+            false,
+            0,
         )
     }
 }
@@ -367,10 +346,8 @@ pub unsafe extern "C" fn sift_f2_maint_wake(
             1000,
             part_id,
             key_lo,
-            SiftF2VacRequestPartsArgs {
-                wake_backoff: true,
-                horizon: 0,
-            },
+            true,
+            0,
         )
     }
 }
@@ -427,29 +404,17 @@ unsafe fn part_settled(rel: *mut HostRel, part: &CSiftPartDesc, horizon: u64) ->
             }
     }
 }
-struct PlanWithRangesArgs<'a0, 'a1> {
+
+unsafe fn plan_with_ranges(
     rel: *mut HostRel,
     part_id: u64,
     spec: *const CSiftPartSpec,
     parts: *const CSiftPartDesc,
     np: c_int,
     budget: u64,
-    cut: &'a0 CSiftCompactCut,
-    chain: &'a1 mut CSiftCompactChain,
+    cut: &CSiftCompactCut,
+    chain: &mut CSiftCompactChain,
     ngroups: *mut c_int,
-}
-unsafe fn plan_with_ranges(
-    PlanWithRangesArgs {
-        rel,
-        part_id,
-        spec,
-        parts,
-        np,
-        budget,
-        cut,
-        chain,
-        ngroups,
-    }: PlanWithRangesArgs<'_, '_>,
 ) -> *mut CSiftCompactGroup {
     unsafe {
         (*chain).rel = rel;
@@ -460,40 +425,22 @@ unsafe fn plan_with_ranges(
         groups
     }
 }
-#[derive(Debug)]
-pub struct SiftF2VacPlanPartitionArgs<'a0, 'a1> {
-    pub rel: *mut HostRel,
-    pub spec: *const CSiftPartSpec,
-    pub e: *const CSiftPartitionEntry,
-    pub parts: *const CSiftPartDesc,
-    pub np: c_int,
-    pub horizon: u64,
-    pub cut: CSiftCompactCut,
-    pub keep_dead: bool,
-    pub mode: c_int,
-    pub compact: u8,
-    pub budget: u64,
-    pub ngroups: &'a0 mut c_int,
-    pub settle_deltas: &'a1 mut bool,
-    pub selected: bool,
-}
+
 pub unsafe fn sift_f2_vac_plan_partition(
-    SiftF2VacPlanPartitionArgs {
-        rel,
-        spec,
-        e,
-        parts,
-        np,
-        horizon,
-        cut,
-        keep_dead,
-        mode,
-        compact,
-        budget,
-        ngroups,
-        settle_deltas,
-        selected,
-    }: SiftF2VacPlanPartitionArgs<'_, '_>,
+    rel: *mut HostRel,
+    spec: *const CSiftPartSpec,
+    e: *const CSiftPartitionEntry,
+    parts: *const CSiftPartDesc,
+    np: c_int,
+    horizon: u64,
+    cut: CSiftCompactCut,
+    keep_dead: bool,
+    mode: c_int,
+    compact: u8,
+    budget: u64,
+    ngroups: &mut c_int,
+    settle_deltas: &mut bool,
+    selected: bool,
 ) -> *mut CSiftCompactGroup {
     unsafe {
         let np_u = np.max(1) as usize;
@@ -540,16 +487,14 @@ pub unsafe fn sift_f2_vac_plan_partition(
                 && !sift_f2_fold_due_raw(rel, npages, aflags, (*e).total_bytes);
             if !*settle_deltas {
                 chain.nfold = crate::storage::compact::runner::pg_try::sift_col_delta_fold_gens(
-                    crate::storage::compact::runner::pg_try::PgTryFoldGensArgs {
-                        rel,
-                        e,
-                        parts,
-                        np,
-                        horizon,
-                        all: fold != 0 || (compact & SIFT_COMPACT_FOLD_DELTA) != 0,
-                        out: folds,
-                        limit: 0,
-                    },
+                    rel,
+                    e,
+                    parts,
+                    np,
+                    horizon,
+                    fold != 0 || (compact & SIFT_COMPACT_FOLD_DELTA) != 0,
+                    folds,
+                    0,
                 );
             }
             chain.dirty_time = aflags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1);
@@ -565,60 +510,60 @@ pub unsafe fn sift_f2_vac_plan_partition(
         let mut applied = false;
         let l0_max = sift_f2c_l0_max() as u32;
         pg_result(rel, || {
-            sift_rs_vac_filter_settled_l0(SiftRsVacFilterSettledL0Args {
+            sift_rs_vac_filter_settled_l0(
                 parts,
                 settled,
                 np,
                 l0_max,
-                filtered_out: &mut filtered,
-                nfiltered_out: &mut nfiltered,
-                crowded_out: &mut settled_crowded,
-                applied_out: &mut applied,
-            })
+                &mut filtered,
+                &mut nfiltered,
+                &mut settled_crowded,
+                &mut applied,
+            )
         });
         let groups = if applied {
             chain.l0_crowded |= settled_crowded;
-            let g1 = plan_with_ranges(PlanWithRangesArgs {
+            let g1 = plan_with_ranges(
                 rel,
-                part_id: (*e).part_id,
+                (*e).part_id,
                 spec,
-                parts: filtered,
-                np: nfiltered,
+                filtered,
+                nfiltered,
                 budget,
-                cut: &cut,
-                chain: &mut chain,
+                &cut,
+                &mut chain,
                 ngroups,
-            });
+            );
             pg_free(filtered);
             if *ngroups == 0 {
                 pg_free(g1);
                 chain.l0_crowded = orig_crowded;
-                plan_with_ranges(PlanWithRangesArgs {
+                plan_with_ranges(
                     rel,
-                    part_id: (*e).part_id,
+                    (*e).part_id,
                     spec,
                     parts,
                     np,
                     budget,
-                    cut: &cut,
-                    chain: &mut chain,
+                    &cut,
+                    &mut chain,
                     ngroups,
-                })
+                )
             } else {
                 g1
             }
         } else {
-            plan_with_ranges(PlanWithRangesArgs {
+            plan_with_ranges(
                 rel,
-                part_id: (*e).part_id,
+                (*e).part_id,
                 spec,
                 parts,
                 np,
                 budget,
-                cut: &cut,
-                chain: &mut chain,
+                &cut,
+                &mut chain,
                 ngroups,
-            })
+            )
         };
         if mode == SIFT_COMPACT_LIGHT && (compact & SIFT_COMPACT_REWRITE_DEAD) == 0 && *ngroups > 0
         {
@@ -656,39 +601,25 @@ pub unsafe fn sift_f2_vac_mode_runs_group(
             || sift_compact_group_l0(parts.cast(), np, group.cast(), false, 0.0)
     }
 }
-#[derive(Debug)]
-pub struct SiftF2VacPlannedGroupsArgs {
-    pub rel: *mut HostRel,
-    pub spec: *const CSiftPartSpec,
-    pub e: *const CSiftPartitionEntry,
-    pub horizon: u64,
-    pub cut: CSiftCompactCut,
-    pub keep_dead: bool,
-    pub mode: c_int,
-    pub compact: u8,
-    pub settle: *mut bool,
-    pub l2_groups: *mut c_int,
-}
+
 pub unsafe fn sift_f2_vac_planned_groups(
-    SiftF2VacPlannedGroupsArgs {
-        rel,
-        spec,
-        e,
-        horizon,
-        cut,
-        keep_dead,
-        mode,
-        compact,
-        settle,
-        l2_groups,
-    }: SiftF2VacPlannedGroupsArgs,
+    rel: *mut HostRel,
+    spec: *const CSiftPartSpec,
+    e: *const CSiftPartitionEntry,
+    horizon: u64,
+    cut: CSiftCompactCut,
+    keep_dead: bool,
+    mode: c_int,
+    compact: u8,
+    settle: *mut bool,
+    l2_groups: *mut c_int,
 ) -> c_int {
     unsafe {
         let mut np: c_int = 0;
         let mut ngroups: c_int = 0;
         let mut settle_deltas = false;
         let parts = sift_manifest_read_parts(rel, e, &mut np);
-        let groups = sift_f2_vac_plan_partition(SiftF2VacPlanPartitionArgs {
+        let groups = sift_f2_vac_plan_partition(
             rel,
             spec,
             e,
@@ -699,11 +630,11 @@ pub unsafe fn sift_f2_vac_planned_groups(
             keep_dead,
             mode,
             compact,
-            budget: sift_f2_vac_plan_budget(u64::MAX),
-            ngroups: &mut ngroups,
-            settle_deltas: &mut settle_deltas,
-            selected: false,
-        });
+            sift_f2_vac_plan_budget(u64::MAX),
+            &mut ngroups,
+            &mut settle_deltas,
+            false,
+        );
         let mut runs: c_int = 0;
         for k in 0..ngroups.max(0) as usize {
             let g = groups.add(k);

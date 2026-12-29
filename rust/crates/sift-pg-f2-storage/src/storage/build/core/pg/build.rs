@@ -161,32 +161,18 @@ pub unsafe fn sift_r3_bld_read_ended_try(
     *held_out = r.result_code != 0;
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftR3BldF2RowTryArgs<'a0> {
-    pub index: *mut HostRel,
-    pub f: *const CF2Rel,
-    pub rowcxt: *mut sift_abi::HostMemCtx,
-    pub tid: *const c_void,
-    pub values: *const c_void,
-    pub isnull: *const bool,
-    pub cells: *mut CCell,
-    pub elem: *mut *mut CCell,
-    pub key: *mut u8,
-    pub tid64_out: &'a0 mut u64,
-}
+
 pub unsafe fn sift_r3_bld_f2_row_try(
-    SiftR3BldF2RowTryArgs {
-        index,
-        f,
-        rowcxt,
-        tid,
-        values,
-        isnull,
-        cells,
-        elem,
-        key,
-        tid64_out,
-    }: SiftR3BldF2RowTryArgs<'_>,
+    index: *mut HostRel,
+    f: *const CF2Rel,
+    rowcxt: *mut sift_abi::HostMemCtx,
+    tid: *const c_void,
+    values: *const c_void,
+    isnull: *const bool,
+    cells: *mut CCell,
+    elem: *mut *mut CCell,
+    key: *mut u8,
+    tid64_out: &mut u64,
 ) -> Result<(), SiftError> {
     let mut r = BuildIndex {
         index: f.cast_mut().cast(),
@@ -223,28 +209,16 @@ pub unsafe fn sift_r3_bld_f2_key_of_try(
     r.context = key.cast();
     unsafe { r.build_result() }
 }
-#[derive(Debug)]
-pub struct SiftR3BldTableIndexScanTryArgs<'a0, 'a1> {
-    pub heap: *mut HostRel,
-    pub index: *mut HostRel,
-    pub info: *mut sift_abi::PgIndexInfo,
-    pub progress: bool,
-    pub bs: *mut sift_abi::HostF2Build,
-    pub scan: *mut sift_abi::HostIndexScan,
-    pub out: &'a0 mut f64,
-    pub err: &'a1 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_r3_bld_table_index_scan_try(
-    SiftR3BldTableIndexScanTryArgs {
-        heap,
-        index,
-        info,
-        progress,
-        bs,
-        scan,
-        out,
-        err,
-    }: SiftR3BldTableIndexScanTryArgs<'_, '_>,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    info: *mut sift_abi::PgIndexInfo,
+    progress: bool,
+    bs: *mut sift_abi::HostF2Build,
+    scan: *mut sift_abi::HostIndexScan,
+    out: &mut f64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = BuildIndex {
         index: index.cast(),
@@ -389,32 +363,18 @@ pub unsafe fn sift_r3_bld_ambuild_prelude_try(
     })();
     unsafe { unit_to_status(res, err) }
 }
-#[derive(Debug)]
-pub struct SiftR3BldAmbuildSetupTryArgs<'a0, 'a1, 'a2, 'a3> {
-    pub heap: *mut HostRel,
-    pub index: *mut HostRel,
-    pub info: *mut sift_abi::PgIndexInfo,
-    pub choices: &'a0 [u8; 3],
-    pub cx: *mut sift_abi::HostMemCtx,
-    pub budget: usize,
-    pub plan: *mut CColSample,
-    pub bs_out: &'a1 mut *mut sift_abi::HostF2Build,
-    pub sample_cx_out: &'a2 mut *mut sift_abi::HostMemCtx,
-    pub err: &'a3 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_r3_bld_ambuild_setup_try(
-    SiftR3BldAmbuildSetupTryArgs {
-        heap,
-        index,
-        info,
-        choices,
-        cx,
-        budget,
-        plan,
-        bs_out,
-        sample_cx_out,
-        err,
-    }: SiftR3BldAmbuildSetupTryArgs<'_, '_, '_, '_>,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    info: *mut sift_abi::PgIndexInfo,
+    choices: &[u8; 3],
+    cx: *mut sift_abi::HostMemCtx,
+    budget: usize,
+    plan: *mut CColSample,
+    bs_out: &mut *mut sift_abi::HostF2Build,
+    sample_cx_out: &mut *mut sift_abi::HostMemCtx,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let sample_cx = unsafe { stor_mcxt_create(cx, c"sift f2 auto sample".as_ptr(), 0)? };
@@ -528,30 +488,17 @@ pub unsafe fn sift_r3_bld_ambuild_after_ranges_try(
     };
     unsafe { r.build(err) }
 }
-#[derive(Debug)]
-pub struct SiftR3BldAmbuildEpilogueTryArgs<'a0> {
-    pub heap: *mut HostRel,
-    pub index: *mut HostRel,
-    pub info: *mut sift_abi::PgIndexInfo,
-    pub res_in: *mut CIndexBuildResult,
-    pub start: i64,
-    pub choices: *const [u8; 3],
-    pub tiny: bool,
-    pub fused: u32,
-    pub err: &'a0 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
-    SiftR3BldAmbuildEpilogueTryArgs {
-        heap,
-        index,
-        info,
-        res_in,
-        start,
-        choices,
-        tiny,
-        fused,
-        err,
-    }: SiftR3BldAmbuildEpilogueTryArgs<'_>,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    info: *mut sift_abi::PgIndexInfo,
+    res_in: *mut CIndexBuildResult,
+    start: i64,
+    choices: *const [u8; 3],
+    tiny: bool,
+    fused: u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let mut r = BuildIndex {

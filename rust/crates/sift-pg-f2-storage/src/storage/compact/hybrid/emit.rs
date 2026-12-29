@@ -29,9 +29,7 @@ use sift_f2_compact::hybrid_emit::{
     EmitInPartMeta, EmitOutGranMeta, ExcRaw, RangeZoneRaw, RowVerRaw, TStrideRaw, ZoneRaw,
     assemble_emit_granule_meta,
 };
-use sift_f2_compact::skip_splice::{
-    SkipInPart, SkipOutGran, SpliceSkipIndexSectionArgs, splice_skip_index_section,
-};
+use sift_f2_compact::skip_splice::{SkipInPart, SkipOutGran, splice_skip_index_section};
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_pg_base::zero::FromZeros;
 unsafe fn push_sec(
@@ -121,35 +119,20 @@ pub struct CSiftHybridIn {
 }
 const _: () = assert!(core::mem::size_of::<CSiftKeyMarks>() == 48);
 const _: () = assert!(core::mem::size_of::<CSiftHybridIn>() == 632);
-pub(crate) struct SiftRsHybEmitAssembleMetaArgs<'a0, 'a1> {
-    pub(crate) in_parts: *const CSiftHybridIn,
-    pub(crate) ngens: c_int,
-    pub(crate) grans: *const CSiftHybridOutGran,
-    pub(crate) ng: u32,
-    pub(crate) ncols: c_int,
-    pub(crate) has_tstride: bool,
-    pub(crate) zones_out: &'a0 mut *mut c_void,
-    pub(crate) excs_buf: *mut CPartBuf,
-    pub(crate) rz_buf: *mut CPartBuf,
-    pub(crate) tstride_off_out: &'a1 mut *mut u32,
-    pub(crate) tstrides_buf: *mut CPartBuf,
-    pub(crate) vers_buf: *mut CPartBuf,
-}
+
 pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
-    SiftRsHybEmitAssembleMetaArgs {
-        in_parts,
-        ngens,
-        grans,
-        ng,
-        ncols,
-        has_tstride,
-        zones_out,
-        excs_buf,
-        rz_buf,
-        tstride_off_out,
-        tstrides_buf,
-        vers_buf,
-    }: SiftRsHybEmitAssembleMetaArgs<'_, '_>,
+    in_parts: *const CSiftHybridIn,
+    ngens: c_int,
+    grans: *const CSiftHybridOutGran,
+    ng: u32,
+    ncols: c_int,
+    has_tstride: bool,
+    zones_out: &mut *mut c_void,
+    excs_buf: *mut CPartBuf,
+    rz_buf: *mut CPartBuf,
+    tstride_off_out: &mut *mut u32,
+    tstrides_buf: *mut CPartBuf,
+    vers_buf: *mut CPartBuf,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let null_out =
@@ -314,44 +297,24 @@ fn splice_marks(
     }
     splice_key_marks_bytes(nkey_cols, key_bytes, &key_los, &key_his, exact)
 }
-#[derive(Debug)]
-pub struct SiftRsHybSpliceSkipFullArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
-    pub in_parts: &'a0 [CSiftHybridIn],
-    pub nparts: c_int,
-    pub dominant: c_int,
-    pub grans: &'a1 [CSiftHybridOutGran],
-    pub ncols: c_int,
-    pub dicts: &'a2 [*const CDictEnc],
-    pub code_maps: &'a3 [*const u32],
-    pub map_ns: &'a4 [u32],
-    pub skip_decl: *const u8,
-    pub off_max: u64,
-    pub auto_cap: u64,
-    pub exp_cap: u64,
-    pub out_ptr: &'a5 mut *mut u8,
-    pub out_len: &'a6 mut u64,
-    pub status_out: &'a7 mut c_int,
-    pub bad_part_out: &'a8 mut c_int,
-}
+
 pub unsafe fn sift_rs_hyb_splice_skip_full(
-    SiftRsHybSpliceSkipFullArgs {
-        in_parts,
-        nparts,
-        dominant,
-        grans,
-        ncols,
-        dicts,
-        code_maps,
-        map_ns,
-        skip_decl,
-        off_max,
-        auto_cap,
-        exp_cap,
-        out_ptr,
-        out_len,
-        status_out,
-        bad_part_out,
-    }: SiftRsHybSpliceSkipFullArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    in_parts: &[CSiftHybridIn],
+    nparts: c_int,
+    dominant: c_int,
+    grans: &[CSiftHybridOutGran],
+    ncols: c_int,
+    dicts: &[*const CDictEnc],
+    code_maps: &[*const u32],
+    map_ns: &[u32],
+    skip_decl: *const u8,
+    off_max: u64,
+    auto_cap: u64,
+    exp_cap: u64,
+    out_ptr: &mut *mut u8,
+    out_len: &mut u64,
+    status_out: &mut c_int,
+    bad_part_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let np = nparts.max(0) as usize;
@@ -400,18 +363,18 @@ pub unsafe fn sift_rs_hyb_splice_skip_full(
                 }
             })
             .collect();
-        match splice_skip_index_section(SpliceSkipIndexSectionArgs {
-            in_parts: &ips,
-            dominant: dominant as usize,
-            grans: &ogs,
-            ncols: nc,
-            dict_lens: &dict_lens,
-            code_maps: &maps,
-            skip_decl: decl,
+        match splice_skip_index_section(
+            &ips,
+            dominant as usize,
+            &ogs,
+            nc,
+            &dict_lens,
+            &maps,
+            decl,
             off_max,
             auto_cap,
             exp_cap,
-        }) {
+        ) {
             Ok(Some(wire)) => {
                 *out_ptr = pg_dup_slice(&wire)?;
                 *out_len = wire.len() as u64;
@@ -534,59 +497,32 @@ unsafe fn splice_col_stats(
         Ok((ptr, wire.len() as u64))
     }
 }
-pub(crate) struct SiftRsHybEmitAuxSecsArgs<'a0, 'a1> {
-    pub(crate) in_parts: *const CSiftHybridIn,
-    pub(crate) ngens: c_int,
-    pub(crate) dominant: c_int,
-    pub(crate) grans: *const CSiftHybridOutGran,
-    pub(crate) ng: u32,
-    pub(crate) nrows: u64,
-    pub(crate) ncols: u16,
-    pub(crate) km_spec: *const c_void,
-    pub(crate) nkey_cols: u8,
-    pub(crate) key_bytes: u8,
-    pub(crate) dicts: *const *const CDictEnc,
-    pub(crate) code_maps: *const *const u32,
-    pub(crate) map_ns: *const u32,
-    pub(crate) skip_decl: *const u8,
-    pub(crate) off_max: u64,
-    pub(crate) gtotal_plus_dict: u64,
-    pub(crate) fixed_inline: u64,
-    pub(crate) has_fold: bool,
-    pub(crate) all_concat: bool,
-    pub(crate) secs: *mut CCrcSecInput,
-    pub(crate) nsec_inout: *mut c_int,
-    pub(crate) ext_flags_inout: *mut u8,
-    pub(crate) skip_status_out: &'a0 mut c_int,
-    pub(crate) skip_bad_part_out: &'a1 mut c_int,
-}
+
 pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
-    SiftRsHybEmitAuxSecsArgs {
-        in_parts,
-        ngens,
-        dominant,
-        grans,
-        ng,
-        nrows,
-        ncols,
-        km_spec,
-        nkey_cols,
-        key_bytes,
-        dicts,
-        code_maps,
-        map_ns,
-        skip_decl,
-        off_max,
-        gtotal_plus_dict,
-        fixed_inline,
-        has_fold,
-        all_concat,
-        secs,
-        nsec_inout,
-        ext_flags_inout,
-        skip_status_out,
-        skip_bad_part_out,
-    }: SiftRsHybEmitAuxSecsArgs<'_, '_>,
+    in_parts: *const CSiftHybridIn,
+    ngens: c_int,
+    dominant: c_int,
+    grans: *const CSiftHybridOutGran,
+    ng: u32,
+    nrows: u64,
+    ncols: u16,
+    km_spec: *const c_void,
+    nkey_cols: u8,
+    key_bytes: u8,
+    dicts: *const *const CDictEnc,
+    code_maps: *const *const u32,
+    map_ns: *const u32,
+    skip_decl: *const u8,
+    off_max: u64,
+    gtotal_plus_dict: u64,
+    fixed_inline: u64,
+    has_fold: bool,
+    all_concat: bool,
+    secs: *mut CCrcSecInput,
+    nsec_inout: *mut c_int,
+    ext_flags_inout: *mut u8,
+    skip_status_out: &mut c_int,
+    skip_bad_part_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if secs.is_null() || nsec_inout.is_null() || ext_flags_inout.is_null() {
@@ -666,18 +602,18 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
         let auto_cap = sbudget.min(agg_cap);
         let exp_cap = sbudget.max(16 << 20).min(agg_cap).max(auto_cap);
         let (mut swire, mut swlen) = (ptr::null_mut(), 0u64);
-        sift_rs_hyb_splice_skip_full(SiftRsHybSpliceSkipFullArgs {
-            in_parts: opt_slice(in_parts, ngens.max(0) as usize),
-            nparts: ngens,
+        sift_rs_hyb_splice_skip_full(
+            opt_slice(in_parts, ngens.max(0) as usize),
+            ngens,
             dominant,
-            grans: opt_slice(grans, ng as usize),
-            ncols: c_int::from(ncols),
-            dicts: opt_slice(dicts, c_int::from(ncols).max(0) as usize),
-            code_maps: opt_slice(
+            opt_slice(grans, ng as usize),
+            c_int::from(ncols),
+            opt_slice(dicts, c_int::from(ncols).max(0) as usize),
+            opt_slice(
                 code_maps,
                 (ngens.max(0) as usize) * (c_int::from(ncols).max(0) as usize),
             ),
-            map_ns: opt_slice(
+            opt_slice(
                 map_ns,
                 (ngens.max(0) as usize) * (c_int::from(ncols).max(0) as usize),
             ),
@@ -685,11 +621,11 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
             off_max,
             auto_cap,
             exp_cap,
-            out_ptr: &mut swire,
-            out_len: &mut swlen,
-            status_out: skip_status_out,
-            bad_part_out: skip_bad_part_out,
-        })?;
+            &mut swire,
+            &mut swlen,
+            skip_status_out,
+            skip_bad_part_out,
+        )?;
         if *skip_status_out == 1 && !swire.is_null() {
             let _ = sift_aux_charge(&mut aux, swlen);
             push_sec(

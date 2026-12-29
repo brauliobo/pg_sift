@@ -169,9 +169,8 @@ pub(super) unsafe fn cost_gather_rust(
     inp: *mut CAmCostPgInput,
     sin: *mut CScatteredInArg,
     rel_out: &mut *mut HostRel,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *rel_out = ptr::null_mut();
         let mut c0 = leaf::RootCostInputs::default();
         sift_pg_base::try_status!(leaf::f2r_cost_inputs(root, path, &mut c0, err));
@@ -436,5 +435,5 @@ pub(super) unsafe fn cost_gather_rust(
             }
         }
         SiftStatus::Ok
-    }
+    })
 }

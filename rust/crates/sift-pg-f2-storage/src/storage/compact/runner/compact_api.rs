@@ -8,9 +8,7 @@ use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::runner::part_io::{
     sift_compact_release_outputs, sift_compact_release_outputs_quiet,
 };
-use crate::f2::storage::compact::runner::{
-    SiftCompactReadInputsArgs, sift_compact_read_inputs, sift_rs_compact_bits_of,
-};
+use crate::f2::storage::compact::runner::{sift_compact_read_inputs, sift_rs_compact_bits_of};
 use crate::f2::storage::compact::sink::{
     CompactJobState, CompactOnlineState, PgCompact, sift_f2c_fold_finish,
 };
@@ -21,9 +19,7 @@ use crate::host::{CSiftLineageFoldBuf, sift_col_plan_synopsis_refresh, sift_part
 use crate::host::{CXidHorizonCache, sift_xid_horizon_init};
 use crate::host::{sift_derived_request_for_base, sift_maint_worker_budget_bytes};
 use crate::host::{sift_mem_end, sift_mem_init_sub, sift_mem_used};
-use crate::storage::compact::runner::batch_api::{
-    SiftCompactBatchRecordXformArgs, sift_compact_batch_record_xform,
-};
+use crate::storage::compact::runner::batch_api::sift_compact_batch_record_xform;
 use crate::storage::compact::runner::pg_try::{
     CSiftCompactBatch, CSiftCompactChunk, CSiftCompactIn, CSiftCompactSlice, PG_EXCLUSIVE_LOCK,
     SIFT_F2_LINEAGE_LOCK_BLKNO, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE, SIFT_PART_COMPACT,
@@ -90,40 +86,22 @@ impl Drop for MemTrackerGuard {
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftCompactWriteSliceArgs {
-    pub rel: *mut HostRel,
-    pub part_id: u64,
-    pub spec: *const CSiftPartSpec,
-    pub in_slices: *const CSiftCompactSlice,
-    pub nin: c_int,
-    pub cut: *const CSiftCompactCut,
-    pub bounds_hold: bool,
-    pub horizon: u64,
-    pub nparticipants: c_int,
-    pub res: *mut CSiftCompactResult,
-    pub wide: *mut SiftExtVec,
-    pub out: *mut CSiftPartDesc,
-    pub out_cap: c_int,
-    pub nout: *mut c_int,
-}
+
 pub unsafe fn sift_compact_write_slice(
-    SiftCompactWriteSliceArgs {
-        rel,
-        part_id,
-        spec,
-        in_slices,
-        nin,
-        cut,
-        bounds_hold,
-        horizon,
-        nparticipants,
-        res,
-        wide,
-        out,
-        out_cap,
-        nout,
-    }: SiftCompactWriteSliceArgs,
+    rel: *mut HostRel,
+    part_id: u64,
+    spec: *const CSiftPartSpec,
+    in_slices: *const CSiftCompactSlice,
+    nin: c_int,
+    cut: *const CSiftCompactCut,
+    bounds_hold: bool,
+    horizon: u64,
+    nparticipants: c_int,
+    res: *mut CSiftCompactResult,
+    wide: *mut SiftExtVec,
+    out: *mut CSiftPartDesc,
+    out_cap: c_int,
+    nout: *mut c_int,
 ) -> c_int {
     unsafe {
         run_pg_call_out(rel, SIFT_COMPACT_PAR_OFF, || {
@@ -263,16 +241,16 @@ pub unsafe fn sift_compact_batch_write(
                 sift_xid_horizon_init(hc_ptr, CFullTransactionId { value: horizon });
                 let nb = sift_f2s_bridge_needed(rel);
                 let nx = nb || sift_transform_has_preagg(rel);
-                let ins = sift_compact_read_inputs(SiftCompactReadInputsArgs {
-                    p_0: rel,
-                    p_1: id,
-                    p_2: ptr::null(),
-                    p_3: 0,
-                    p_4: ptr::null(),
-                    p_5: n,
-                    p_6: hc_ptr.cast(),
-                    p_7: source,
-                })
+                let ins = sift_compact_read_inputs(
+                    rel,
+                    id,
+                    ptr::null(),
+                    0,
+                    ptr::null(),
+                    n,
+                    hc_ptr.cast(),
+                    source,
+                )
                 .cast::<CSiftCompactIn>();
                 let iok = nx
                     && sift_transform_inline_ok(
@@ -348,19 +326,19 @@ pub unsafe fn sift_compact_batch_write(
                     && !(*draft_ptr).embedded
                     && (need_bridge || (*draft_ptr).populated)
                 {
-                    sift_compact_batch_record_xform(SiftCompactBatchRecordXformArgs {
+                    sift_compact_batch_record_xform(
                         b,
-                        draft: draft_ptr,
-                        inputs: (&raw const (*in_ptr).d).cast(),
-                        stride: size_of::<CSiftCompactIn>(),
-                        nold: n,
-                        outputs: (*run).out,
-                        nnew: (*run).nout,
-                        pure_granule_order: gp,
-                        dead_dropped: (*res).dead_dropped,
-                        aborted_dropped: (*res).aborted_dropped,
-                        fold_buf: if need_bridge { fbuf_ptr } else { ptr::null() },
-                    });
+                        draft_ptr,
+                        (&raw const (*in_ptr).d).cast(),
+                        size_of::<CSiftCompactIn>(),
+                        n,
+                        (*run).out,
+                        (*run).nout,
+                        gp,
+                        (*res).dead_dropped,
+                        (*res).aborted_dropped,
+                        if need_bridge { fbuf_ptr } else { ptr::null() },
+                    );
                 }
                 for ci in sift_pg_base::guard::opt_slice(in_ptr, n.max(0) as usize) {
                     if !done {

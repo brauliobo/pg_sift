@@ -7,10 +7,10 @@ use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use sift_f2_tier::cache::parse_hex_shard;
 use sift_f2_tier::fc_shm::{
-    FC_DIR_CAP, FC_DIR_COUNT, FcDirState, FcLoc, FcShardInsertLocArgs, FcShardRemoveArgs,
-    FcSlotState, fc_dir_ready_op, fc_dir_recover_advance_op, fc_dir_recover_begin_op,
-    fc_dir_recover_end_op, fc_dir_register, fc_dir_seg_op, fc_route, fc_shard_insert_loc,
-    fc_shard_pin_loc, fc_shard_remove, fc_shard_remove_seg, fc_shard_unpin,
+    FC_DIR_CAP, FC_DIR_COUNT, FcDirState, FcLoc, FcSlotState, fc_dir_ready_op,
+    fc_dir_recover_advance_op, fc_dir_recover_begin_op, fc_dir_recover_end_op, fc_dir_register,
+    fc_dir_seg_op, fc_route, fc_shard_insert_loc, fc_shard_pin_loc, fc_shard_remove,
+    fc_shard_remove_seg, fc_shard_unpin,
 };
 use sift_f2_tier::nvmeseg::parse_tmp_pid;
 use std::fs::{self, File};
@@ -137,31 +137,18 @@ fn write_dir_state(dst: &mut CFcDirEntry, st: &FcDirState) {
         *d = s as c_char;
     }
 }
-pub(crate) struct SiftRsFcDirOpArgs {
-    pub(crate) dirs: *mut CFcDirEntry,
-    pub(crate) op: c_int,
-    pub(crate) dir_hash: u64,
-    pub(crate) path: *const c_char,
-    pub(crate) flag: bool,
-    pub(crate) a: u32,
-    pub(crate) b: u32,
-    pub(crate) my_pid: i32,
-    pub(crate) bool_out: *mut bool,
-    pub(crate) u32_out: *mut u32,
-}
+
 pub(crate) unsafe fn sift_rs_fc_dir_op(
-    SiftRsFcDirOpArgs {
-        dirs,
-        op,
-        dir_hash,
-        path,
-        flag,
-        a,
-        b,
-        my_pid,
-        bool_out,
-        u32_out,
-    }: SiftRsFcDirOpArgs,
+    dirs: *mut CFcDirEntry,
+    op: c_int,
+    dir_hash: u64,
+    path: *const c_char,
+    flag: bool,
+    a: u32,
+    b: u32,
+    my_pid: i32,
+    bool_out: *mut bool,
+    u32_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cdirs = opt_slice_mut(dirs, FC_DIR_COUNT);
@@ -205,29 +192,17 @@ pub(crate) unsafe fn sift_rs_fc_dir_op(
         Ok(())
     }
 }
-pub(crate) struct SiftRsFcShmPinLockedArgs {
-    pub(crate) slots: *mut CFcSlot,
-    pub(crate) nslots: u32,
-    pub(crate) clock: *mut u64,
-    pub(crate) dir_hash: u64,
-    pub(crate) hi: u64,
-    pub(crate) lo: u64,
-    pub(crate) idx: u32,
-    pub(crate) loc_out: *mut CFcLoc,
-    pub(crate) found_out: *mut bool,
-}
+
 pub(crate) unsafe fn sift_rs_fc_shm_pin_locked(
-    SiftRsFcShmPinLockedArgs {
-        slots,
-        nslots,
-        clock,
-        dir_hash,
-        hi,
-        lo,
-        idx,
-        loc_out,
-        found_out,
-    }: SiftRsFcShmPinLockedArgs,
+    slots: *mut CFcSlot,
+    nslots: u32,
+    clock: *mut u64,
+    dir_hash: u64,
+    hi: u64,
+    lo: u64,
+    idx: u32,
+    loc_out: *mut CFcLoc,
+    found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cslots = opt_slice_mut(slots, nslots as usize);
@@ -255,29 +230,17 @@ pub(crate) unsafe fn sift_rs_fc_shm_pin_locked(
         Ok(())
     }
 }
-pub(crate) struct SiftRsFcShmUnpinLockedArgs {
-    pub(crate) slots: *mut CFcSlot,
-    pub(crate) nslots: u32,
-    pub(crate) dirs: *const CFcDirEntry,
-    pub(crate) dir_hash: u64,
-    pub(crate) hi: u64,
-    pub(crate) lo: u64,
-    pub(crate) idx: u32,
-    pub(crate) unlink_out: *mut CFcEvicted,
-    pub(crate) do_unlink_out: *mut bool,
-}
+
 pub(crate) unsafe fn sift_rs_fc_shm_unpin_locked(
-    SiftRsFcShmUnpinLockedArgs {
-        slots,
-        nslots,
-        dirs,
-        dir_hash,
-        hi,
-        lo,
-        idx,
-        unlink_out,
-        do_unlink_out,
-    }: SiftRsFcShmUnpinLockedArgs,
+    slots: *mut CFcSlot,
+    nslots: u32,
+    dirs: *const CFcDirEntry,
+    dir_hash: u64,
+    hi: u64,
+    lo: u64,
+    idx: u32,
+    unlink_out: *mut CFcEvicted,
+    do_unlink_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (cslots, cdirs) = (
@@ -303,45 +266,25 @@ pub(crate) unsafe fn sift_rs_fc_shm_unpin_locked(
         Ok(())
     }
 }
-pub(crate) struct SiftRsFcShmInsertLockedArgs<'a0> {
-    pub(crate) slots: *mut CFcSlot,
-    pub(crate) nslots: u32,
-    pub(crate) dirs: *const CFcDirEntry,
-    pub(crate) clock: *mut u64,
-    pub(crate) total_entries: *mut u32,
-    pub(crate) total_bytes: *mut u64,
-    pub(crate) dir_hash: u64,
-    pub(crate) dir_id: u8,
-    pub(crate) hi: u64,
-    pub(crate) lo: u64,
-    pub(crate) idx: u32,
-    pub(crate) loc: &'a0 CFcLoc,
-    pub(crate) budget_bytes: u64,
-    pub(crate) evicted_out: *mut CFcEvicted,
-    pub(crate) max_evicted: c_int,
-    pub(crate) nev_out: *mut c_int,
-    pub(crate) gen_delta_out: *mut u64,
-}
+
 pub(crate) unsafe fn sift_rs_fc_shm_insert_locked(
-    SiftRsFcShmInsertLockedArgs {
-        slots,
-        nslots,
-        dirs,
-        clock,
-        total_entries,
-        total_bytes,
-        dir_hash,
-        dir_id,
-        hi,
-        lo,
-        idx,
-        loc,
-        budget_bytes,
-        evicted_out,
-        max_evicted,
-        nev_out,
-        gen_delta_out,
-    }: SiftRsFcShmInsertLockedArgs<'_>,
+    slots: *mut CFcSlot,
+    nslots: u32,
+    dirs: *const CFcDirEntry,
+    clock: *mut u64,
+    total_entries: *mut u32,
+    total_bytes: *mut u64,
+    dir_hash: u64,
+    dir_id: u8,
+    hi: u64,
+    lo: u64,
+    idx: u32,
+    loc: &CFcLoc,
+    budget_bytes: u64,
+    evicted_out: *mut CFcEvicted,
+    max_evicted: c_int,
+    nev_out: *mut c_int,
+    gen_delta_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (cslots, cdirs, l) = (
@@ -353,26 +296,26 @@ pub(crate) unsafe fn sift_rs_fc_shm_insert_locked(
         let (_, home) = fc_route(dir_hash, hi, lo, idx);
         let (mut clk, mut te, mut tb) = (*clock, *total_entries, *total_bytes);
         let max_ev = max_evicted.max(0) as usize;
-        let (evs, delta) = fc_shard_insert_loc(FcShardInsertLocArgs {
-            slots: &mut st,
-            clock: &mut clk,
-            total_entries: &mut te,
-            total_bytes: &mut tb,
+        let (evs, delta) = fc_shard_insert_loc(
+            &mut st,
+            &mut clk,
+            &mut te,
+            &mut tb,
             home,
             dir_hash,
             dir_id,
             hi,
             lo,
             idx,
-            loc: FcLoc {
+            FcLoc {
                 bytes: l.bytes,
                 seg_id: l.seg_id,
                 seg_off: l.seg_off,
                 payload_crc: l.payload_crc,
             },
             budget_bytes,
-            max_evicted: max_ev,
-        });
+            max_ev,
+        );
         clock.write(clk);
         total_entries.write(te);
         total_bytes.write(tb);
@@ -392,47 +335,26 @@ pub(crate) unsafe fn sift_rs_fc_shm_insert_locked(
         Ok(())
     }
 }
-pub(crate) struct SiftRsFcShmRemoveLockedArgs {
-    pub(crate) slots: *mut CFcSlot,
-    pub(crate) nslots: u32,
-    pub(crate) total_entries: *mut u32,
-    pub(crate) total_bytes: *mut u64,
-    pub(crate) dir_hash: u64,
-    pub(crate) hi: u64,
-    pub(crate) lo: u64,
-    pub(crate) idx: u32,
-    pub(crate) unlink_now_out: *mut bool,
-    pub(crate) gen_delta_out: *mut u64,
-}
+
 pub(crate) unsafe fn sift_rs_fc_shm_remove_locked(
-    SiftRsFcShmRemoveLockedArgs {
-        slots,
-        nslots,
-        total_entries,
-        total_bytes,
-        dir_hash,
-        hi,
-        lo,
-        idx,
-        unlink_now_out,
-        gen_delta_out,
-    }: SiftRsFcShmRemoveLockedArgs,
+    slots: *mut CFcSlot,
+    nslots: u32,
+    total_entries: *mut u32,
+    total_bytes: *mut u64,
+    dir_hash: u64,
+    hi: u64,
+    lo: u64,
+    idx: u32,
+    unlink_now_out: *mut bool,
+    gen_delta_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cslots = opt_slice_mut(slots, nslots as usize);
         let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
         let (_, home) = fc_route(dir_hash, hi, lo, idx);
         let (mut te, mut tb) = (*total_entries, *total_bytes);
-        let (unlink_now, delta) = fc_shard_remove(FcShardRemoveArgs {
-            slots: &mut st,
-            total_entries: &mut te,
-            total_bytes: &mut tb,
-            home,
-            dir_hash,
-            hi,
-            lo,
-            idx,
-        });
+        let (unlink_now, delta) =
+            fc_shard_remove(&mut st, &mut te, &mut tb, home, dir_hash, hi, lo, idx);
         total_entries.write(te);
         total_bytes.write(tb);
         for (dst, src) in cslots.iter_mut().zip(st.iter()) {

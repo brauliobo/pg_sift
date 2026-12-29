@@ -16,9 +16,7 @@ use crate::f2::storage::compact::runner::xform_log_api::{
 use crate::f2::storage::compact::xform::batch::{
     sift_rs_xform_read_event_full, sift_transform_event_free,
 };
-use crate::f2::storage::compact::xform::log::{
-    CSiftU64SetPrefix, WriteRootMergedInnerArgs, write_root_merged_inner,
-};
+use crate::f2::storage::compact::xform::log::{CSiftU64SetPrefix, write_root_merged_inner};
 use crate::f2::storage::compact::xform::ops::{
     c_dir_to_rust, c_out_to_rust, pg_dup_slice, read_xform_event_via_c, rust_dir_to_c,
     rust_out_to_c,
@@ -293,16 +291,16 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
                 let kout: Vec<CSiftTransformOutEntry> =
                     plan.kept_out_idx.iter().map(rust_out_to_c).collect();
                 let (new_ref, new_raw, new_raw_len) = if !kdir.is_empty() {
-                    write_root_merged_inner(WriteRootMergedInnerArgs {
+                    write_root_merged_inner(
                         rel,
-                        next_seq: rv.root.next_seq,
-                        retired_seq: plan.retired_seq,
-                        prev_dir: &kdir,
-                        new_dir: &[],
-                        prev_out: &kout,
-                        new_out: &[],
-                        keep_raw: true,
-                    })?
+                        rv.root.next_seq,
+                        plan.retired_seq,
+                        &kdir,
+                        &[],
+                        &kout,
+                        &[],
+                        true,
+                    )?
                 } else {
                     (
                         CSiftManifestScopeRef {
@@ -350,27 +348,16 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
         res
     }
 }
-pub(crate) struct SiftRsXformMoveEventFullArgs {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) slot: u32,
-    pub(crate) gen_val: u64,
-    pub(crate) header: u32,
-    pub(crate) cut: u32,
-    pub(crate) to: *const CExtent,
-    pub(crate) nto: c_int,
-    pub(crate) applied_out: *mut bool,
-}
+
 pub(crate) unsafe fn sift_rs_xform_move_event_full(
-    SiftRsXformMoveEventFullArgs {
-        rel,
-        slot,
-        gen_val,
-        header,
-        cut,
-        to,
-        nto,
-        applied_out,
-    }: SiftRsXformMoveEventFullArgs,
+    rel: *mut HostRel,
+    slot: u32,
+    gen_val: u64,
+    header: u32,
+    cut: u32,
+    to: *const CExtent,
+    nto: c_int,
+    applied_out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         if applied_out.is_null() {
@@ -407,17 +394,16 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
                                     mv =
                                         pg_try(move || sift_part_move_tail(rel, ep, cut, to, nto))?;
                                     dc[slot as usize].header_blk = mv.header_blk;
-                                    let (nr, nraw, nlen) =
-                                        write_root_merged_inner(WriteRootMergedInnerArgs {
-                                            rel,
-                                            next_seq: rv.root.next_seq,
-                                            retired_seq: rv.dir_hdr.retired_seq,
-                                            prev_dir: &dc,
-                                            new_dir: &[],
-                                            prev_out: rout,
-                                            new_out: &[],
-                                            keep_raw: true,
-                                        })?;
+                                    let (nr, nraw, nlen) = write_root_merged_inner(
+                                        rel,
+                                        rv.root.next_seq,
+                                        rv.dir_hdr.retired_seq,
+                                        &dc,
+                                        &[],
+                                        rout,
+                                        &[],
+                                        true,
+                                    )?;
                                     new_ref = nr;
                                     new_raw = nraw;
                                     new_raw_len = nlen;

@@ -132,11 +132,10 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                 let mut dp = ptr::null();
                 { sift_rs_f2_pin_dyn(rel.raw(), pin.cast(), &mut dp) }?;
                 if !dp.is_null() {
-                    let dp = { crate::f2::storage::root::api::handle_rs(dp.cast()) };
-                    let st_dyn = { sift_rs_dyn_part_stats(dp.cast()) };
-                    let sc = {
-                        sift_rs_dyn_find_subcol(dp.cast(), key.as_ptr().cast(), key.len() as u32)
-                    };
+                    let dp = crate::f2::storage::root::api::handle_rs(dp.cast());
+                    let st_dyn = sift_rs_dyn_part_stats(dp.cast());
+                    let sc =
+                        sift_rs_dyn_find_subcol(dp.cast(), key.as_ptr().cast(), key.len() as u32);
                     n_dyn_parts += 1;
                     total_rows += st_dyn.nrows as i32;
                     max_subcols = max_subcols.max(st_dyn.n_subcols as i32);
@@ -147,7 +146,7 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                     residual_bytes += st_dyn.residual_bytes as i64;
                     if sc >= 0 {
                         for g in 0..st_dyn.ngranules {
-                            let z = { sift_rs_dyn_subcol_zone(dp.cast(), sc, g) };
+                            let z = sift_rs_dyn_subcol_zone(dp.cast(), sc, g);
                             {
                                 if !sift_dyn_zone_may_match_i64(z, probe_lo, probe_hi) {
                                     zone_pruned += 1;
@@ -255,7 +254,7 @@ fn wide_target_phys(rel: *mut HostRel, p: *const CSiftPart, mode: &str) -> Resul
                 + u64::from(m.nstreams) * size_of::<CWideStreamLoc>() as u64,
             &mut loc_buf,
         )?;
-        let loc = { ptr::read_unaligned(loc_buf.as_ptr().cast::<CWideStreamLoc>()) };
+        let loc = ptr::read_unaligned(loc_buf.as_ptr().cast::<CWideStreamLoc>());
         if mode == "wide_dir" {
             return Ok(loc.phys_off
                 + size_of::<CWideStreamHdr>() as u64
@@ -268,7 +267,7 @@ fn wide_target_phys(rel: *mut HostRel, p: *const CSiftPart, mode: &str) -> Resul
             loc.phys_off + size_of::<CWideStreamHdr>() as u64,
             &mut bd_buf,
         )?;
-        let bd = { ptr::read_unaligned(bd_buf.as_ptr().cast::<CWideBlockDesc>()) };
+        let bd = ptr::read_unaligned(bd_buf.as_ptr().cast::<CWideBlockDesc>());
         Ok(loc.phys_off + bd.file_off + u64::from(bd.comp_len / 2))
     }
 }
@@ -350,7 +349,7 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     continue;
                 }
                 let p = part_open_desc_rs(rel.raw(), pd, e.part_id as u32)?;
-                let has_wide = { !(*p).wide.is_null() };
+                let has_wide = !(*p).wide.is_null();
                 if is_blocked {
                     let Some(bsec) = find_blocked_sec(p) else {
                         continue;
@@ -385,7 +384,7 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         let mut rhb = [0u8; size_of::<SiftRowPackHdr>()];
                         let mut ev2b = [0u8; size_of::<SiftRowPackBlockEntryV2>()];
                         part_read_sec_bytes_rs(rel.raw(), p, &rsec, 0, &mut rhb)?;
-                        let rh = { ptr::read_unaligned(rhb.as_ptr().cast::<SiftRowPackHdr>()) };
+                        let rh = ptr::read_unaligned(rhb.as_ptr().cast::<SiftRowPackHdr>());
                         part_read_sec_bytes_rs(
                             rel.raw(),
                             p,
@@ -393,9 +392,8 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                             u64::from(rh.dir_off),
                             &mut ev2b,
                         )?;
-                        let ev2 = {
-                            ptr::read_unaligned(ev2b.as_ptr().cast::<SiftRowPackBlockEntryV2>())
-                        };
+                        let ev2 =
+                            ptr::read_unaligned(ev2b.as_ptr().cast::<SiftRowPackBlockEntryV2>());
                         u64::from(rh.data_off)
                             + u64::from(ev2.base.off_qwords) * 8
                             + u64::from(ev2.base.comp_len / 2)
@@ -425,7 +423,7 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 };
                 let page_no = phys / (SIFT_PAGE_PAYLOAD as u64);
                 let page_off = (phys % (SIFT_PAGE_PAYLOAD as u64)) as usize;
-                let blk = { sift_part_page_block(p, page_no) };
+                let blk = sift_part_page_block(p, page_no);
                 corrupt_wal_byte(rel.raw(), blk, page_off)?;
                 return Ok(SqlRet::i64(pd.part_gen as i64));
             }

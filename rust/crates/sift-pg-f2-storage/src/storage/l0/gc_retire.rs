@@ -218,9 +218,8 @@ pub unsafe fn sift_rs_uniq_filter_begin(
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_f2d_uniq_filter_begin_try(rel, est_rows, cx, out_ptr, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    let _eb = SiftErrBuf::default();
+    unsafe { sift_f2d_uniq_filter_begin_try(rel, est_rows, cx, out_ptr) }?;
     Ok(())
 }
 pub unsafe fn sift_rs_uniq_filter_add_cols(
@@ -232,12 +231,8 @@ pub unsafe fn sift_rs_uniq_filter_add_cols(
     if b.is_null() || nrows == 0 {
         return Ok(());
     }
-    let mut eb = SiftErrBuf::default();
-    let st =
-        unsafe { sift_f2d_uniq_filter_add_cols_try(b.cast(), cols.cast(), ncols, nrows, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(crate::storage::common::err_from_buf(st, &eb));
-    }
+    let _eb = SiftErrBuf::default();
+    unsafe { sift_f2d_uniq_filter_add_cols_try(b.cast(), cols.cast(), ncols, nrows) }?;
     Ok(())
 }
 #[unsafe(no_mangle)]

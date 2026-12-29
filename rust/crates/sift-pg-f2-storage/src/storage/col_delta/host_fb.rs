@@ -2,10 +2,10 @@ use crate::f2::manifest::col_delta::sift_col_delta_decode_col;
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaPatch, CSiftColDeltaStage};
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartSpec};
 use crate::f2::storage::col_delta::{
-    CD_ATT_TID_REMAP, CD_COMPAT_NATIVE_MVCC, CMetaCommon, SiftCdPgHostLoadInfoTryArgs,
-    check_interrupts, run_pg, sift_cd_pg_col_info, sift_cd_pg_host_load_info_try,
-    sift_cd_pg_part_spec_clone_try, sift_cd_pg_restore_close_try, sift_cd_pg_restore_open_try,
-    sift_cd_pg_restore_step_try, sift_cd_pg_vis_filter,
+    CD_ATT_TID_REMAP, CD_COMPAT_NATIVE_MVCC, CMetaCommon, check_interrupts, run_pg,
+    sift_cd_pg_col_info, sift_cd_pg_host_load_info_try, sift_cd_pg_part_spec_clone_try,
+    sift_cd_pg_restore_close_try, sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try,
+    sift_cd_pg_vis_filter,
 };
 use crate::f2::storage::common::pg_alloc_in;
 use crate::f2::storage::l0::ops::CStageBy;
@@ -64,18 +64,16 @@ unsafe fn host_load_options_impl(
         let (mut r_raw, mut f_raw, mut skip_s, mut tslice_s) =
             (ptr::null(), ptr::null(), ptr::null(), ptr::null());
         let mut track = false;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_cd_pg_host_load_info_try(SiftCdPgHostLoadInfoTryArgs {
+        let _eb = SiftErrBuf::default();
+        sift_cd_pg_host_load_info_try(
             rel,
             cx,
-            r_out: &mut r_raw,
-            f_out: &mut f_raw,
-            skip_out: &mut skip_s,
-            tslice_out: &mut tslice_s,
-            track_out: &mut track,
-            err: &mut eb,
-        });
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+            &mut r_raw,
+            &mut f_raw,
+            &mut skip_s,
+            &mut tslice_s,
+            &mut track,
+        )?;
         let mut schema = ptr::null();
         sift_cd_pg_col_info(
             ptr::null_mut(),
@@ -157,9 +155,8 @@ unsafe fn host_load_options_impl(
         st_ref.has_keys = f.has_keys;
         st_ref.nkey = f.nkey;
         st_ref.key_cols = f.key_cols;
-        let mut eb2 = SiftErrBuf::default();
-        let st2 = sift_cd_pg_part_spec_clone_try(&f.spec, cx, &mut st_ref.spec, &mut eb2);
-        sift_pg_base::pg::error::check_status(st2, &eb2)?;
+        let _eb2 = SiftErrBuf::default();
+        sift_cd_pg_part_spec_clone_try(&f.spec, cx, &mut st_ref.spec)?;
         st_ref.spec.kinds = st_ref.kinds;
         st_ref.spec.hints = st_ref.hints;
         st_ref.spec.scales = st_ref.scales;

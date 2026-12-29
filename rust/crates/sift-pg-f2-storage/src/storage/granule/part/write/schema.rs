@@ -1,36 +1,20 @@
 use super::*;
 use sift_pg_base::guard::opt_slice;
-pub(crate) struct PartEncodeSchemaImplArgs {
-    pub(crate) out: *mut CStringInfoData,
-    pub(crate) nc: c_int,
-    pub(crate) cols: *const CColIn,
-    pub(crate) kinds: *const c_int,
-    pub(crate) sort_cols: *const u16,
-    pub(crate) sort_flags: *const u8,
-    pub(crate) nsort: c_int,
-    pub(crate) promos: *const CColPromo,
-    pub(crate) npromo: c_int,
-    pub(crate) col_ids: *const CPartColIdentity,
-    pub(crate) ncol_ids: c_int,
-    pub(crate) has_defaults: bool,
-    pub(crate) defaults_stamp: u32,
-}
+
 pub(crate) fn part_encode_schema_impl(
-    PartEncodeSchemaImplArgs {
-        out,
-        nc,
-        cols,
-        kinds,
-        sort_cols,
-        sort_flags,
-        nsort,
-        promos,
-        npromo,
-        col_ids,
-        ncol_ids,
-        has_defaults,
-        defaults_stamp,
-    }: PartEncodeSchemaImplArgs,
+    out: *mut CStringInfoData,
+    nc: c_int,
+    cols: *const CColIn,
+    kinds: *const c_int,
+    sort_cols: *const u16,
+    sort_flags: *const u8,
+    nsort: c_int,
+    promos: *const CColPromo,
+    npromo: c_int,
+    col_ids: *const CPartColIdentity,
+    ncol_ids: c_int,
+    has_defaults: bool,
+    defaults_stamp: u32,
 ) -> Result<(), SiftError> {
     unsafe {
         if ncol_ids != 0 && ncol_ids != nc {
@@ -291,16 +275,14 @@ pub(super) fn write_rows_impl(
                 let mut npromo = 0;
                 let promos = part_promos(input, dicts, &mut npromo)?;
                 let mut codecs = ptr::null_mut();
-                let rc = sift_r3_gpw_codecs_train_try(
+                sift_r3_gpw_codecs_train_try(
                     rows,
                     tier,
                     dicts,
                     promos,
                     input.adopt_dicts.cast::<CPartDicts>(),
                     &mut codecs,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                )?;
                 (*w).dicts = dicts;
                 (*w).promos = promos;
                 (*w).npromo = npromo;
@@ -437,49 +419,28 @@ pub unsafe fn sift_r3_rows_granule_len(
         Ok(())
     }
 }
-pub(crate) struct SiftR3GranuleSummarizeArgs {
-    pub(crate) g: u32,
-    pub(crate) cnt: c_int,
-    pub(crate) nc: c_int,
-    pub(crate) gi: *const CGranuleIn,
-    pub(crate) gcols: *const CColIn,
-    pub(crate) rec: *const c_char,
-    pub(crate) gd: *mut CGranuleDesc,
-    pub(crate) tix: *mut CTidIndexEntry,
-    pub(crate) tid_end: *mut u32,
-    pub(crate) zones_out: *mut CZone,
-    pub(crate) zone_stride: usize,
-    pub(crate) range_types: *const u32,
-    pub(crate) time_col: c_int,
-    pub(crate) tstride_off: *mut u32,
-    pub(crate) xmin: *const u32,
-    pub(crate) cmin: *const u32,
-    pub(crate) dicts: *const *const c_void,
-    pub(crate) st: *mut CGranuleSummaryState,
-}
+
 pub(crate) fn sift_r3_granule_summarize(
-    SiftR3GranuleSummarizeArgs {
-        g,
-        cnt,
-        nc,
-        gi,
-        gcols,
-        rec,
-        gd,
-        tix,
-        tid_end,
-        zones_out,
-        zone_stride,
-        range_types,
-        time_col,
-        tstride_off,
-        xmin,
-        cmin,
-        dicts,
-        st,
-    }: SiftR3GranuleSummarizeArgs,
+    g: u32,
+    cnt: c_int,
+    nc: c_int,
+    gi: *const CGranuleIn,
+    gcols: *const CColIn,
+    rec: *const c_char,
+    gd: *mut CGranuleDesc,
+    tix: *mut CTidIndexEntry,
+    tid_end: *mut u32,
+    zones_out: *mut CZone,
+    zone_stride: usize,
+    range_types: *const u32,
+    time_col: c_int,
+    tstride_off: *mut u32,
+    xmin: *const u32,
+    cmin: *const u32,
+    dicts: *const *const c_void,
+    st: *mut CGranuleSummaryState,
 ) -> Result<(), sift_host::SiftError> {
-    granule_summarize_impl(GranuleSummarizeImplArgs {
+    granule_summarize_impl(
         g,
         cnt,
         nc,
@@ -498,7 +459,7 @@ pub(crate) fn sift_r3_granule_summarize(
         cmin,
         dicts,
         st,
-    })
+    )
 }
 pub use self::part_add_tstride_section_impl as sift_r3_part_add_tstride_section;
 pub(crate) use self::part_encode_schema_impl as sift_r3_part_encode_schema;

@@ -1,7 +1,6 @@
 use super::{
-    CPlanCardPart, CSiftPlanSnapshot, SiftF2s3CachePreaggGetArgs, SiftF2s3CachePreaggPutTryArgs,
-    SiftF2s3CacheScopeMapReadArgs, SiftF2s3CacheScopeMapWriteArgs, sift_f2s3_cache_preagg_get,
-    sift_f2s3_cache_preagg_put_try, sift_f2s3_cache_preagg_set_cov, sift_f2s3_cache_scope_map_read,
+    CPlanCardPart, CSiftPlanSnapshot, sift_f2s3_cache_preagg_get, sift_f2s3_cache_preagg_put_try,
+    sift_f2s3_cache_preagg_set_cov, sift_f2s3_cache_scope_map_read,
     sift_f2s3_cache_scope_map_sizeof, sift_f2s3_cache_scope_map_write, sift_plan_card_replace,
     sift_plan_snapshot_account,
 };
@@ -87,16 +86,16 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
         }
         let elem_sz = sift_f2s3_cache_scope_map_sizeof();
         let m = s.scope_maps.byte_add((i as usize) * elem_sz);
-        sift_f2s3_cache_scope_map_read(SiftF2s3CacheScopeMapReadArgs {
+        sift_f2s3_cache_scope_map_read(
             m,
             ord,
             meta_gen,
             schema_hash,
-            out: out.cast(),
-            dims_out: dims_out.cast(),
-            has_bb: has_base_bins_out,
-            bb_out: base_bins_out.cast(),
-        })
+            out.cast(),
+            dims_out.cast(),
+            has_base_bins_out,
+            base_bins_out.cast(),
+        )
     }
 }
 #[derive(Debug)]
@@ -157,49 +156,35 @@ pub unsafe fn sift_plan_scope_map_put(
         let i = scope_position(sr, ord);
         if i >= 0 {
             let dst = sr.scope_maps.byte_add((i as usize) * elem_sz);
-            sift_f2s3_cache_scope_map_write(SiftF2s3CacheScopeMapWriteArgs {
-                dst: dst.cast(),
+            sift_f2s3_cache_scope_map_write(
+                dst.cast(),
                 ord,
                 meta_gen,
                 schema_hash,
                 maps,
                 dims,
-                has_bb: has_base_bins,
-                bb: base_bins,
-            });
+                has_base_bins,
+                base_bins,
+            );
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftPlanPreaggGetArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub snap: *const CSiftPlanSnapshot,
-    pub part_gen: u64,
-    pub header_blk: u32,
-    pub schema_hash: u32,
-    pub nphys: c_int,
-    pub ncubes: &'a0 mut c_int,
-    pub cubes: &'a1 mut *const c_void,
-    pub phys: &'a2 mut *const i16,
-    pub cov_loaded: &'a3 mut u64,
-    pub cov: &'a4 mut *const f64,
-}
+
 pub unsafe fn sift_plan_preagg_get(
-    SiftPlanPreaggGetArgs {
-        snap,
-        part_gen,
-        header_blk,
-        schema_hash,
-        nphys,
-        ncubes,
-        cubes,
-        phys,
-        cov_loaded,
-        cov,
-    }: SiftPlanPreaggGetArgs<'_, '_, '_, '_, '_>,
+    snap: *const CSiftPlanSnapshot,
+    part_gen: u64,
+    header_blk: u32,
+    schema_hash: u32,
+    nphys: c_int,
+    ncubes: &mut c_int,
+    cubes: &mut *const c_void,
+    phys: &mut *const i16,
+    cov_loaded: &mut u64,
+    cov: &mut *const f64,
 ) -> bool {
     unsafe {
-        sift_f2s3_cache_preagg_get(SiftF2s3CachePreaggGetArgs {
-            pa: (*snap).preagg.cast(),
+        sift_f2s3_cache_preagg_get(
+            (*snap).preagg.cast(),
             part_gen,
             header_blk,
             schema_hash,
@@ -209,40 +194,26 @@ pub unsafe fn sift_plan_preagg_get(
             phys,
             cov_loaded,
             cov,
-        })
+        )
     }
 }
-#[derive(Debug)]
-pub struct SiftPlanPreaggPutArgs {
-    pub snap: *const CSiftPlanSnapshot,
-    pub part_gen: u64,
-    pub header_blk: u32,
-    pub schema_hash: u32,
-    pub ncubes: c_int,
-    pub cubes: *const c_void,
-    pub phys: *const i16,
-    pub nphys: c_int,
-    pub cov_loaded: u64,
-    pub cov: *const f64,
-}
+
 pub unsafe fn sift_plan_preagg_put(
-    SiftPlanPreaggPutArgs {
-        snap,
-        part_gen,
-        header_blk,
-        schema_hash,
-        ncubes,
-        cubes,
-        phys,
-        nphys,
-        cov_loaded,
-        cov,
-    }: SiftPlanPreaggPutArgs,
+    snap: *const CSiftPlanSnapshot,
+    part_gen: u64,
+    header_blk: u32,
+    schema_hash: u32,
+    ncubes: c_int,
+    cubes: *const c_void,
+    phys: *const i16,
+    nphys: c_int,
+    cov_loaded: u64,
+    cov: *const f64,
 ) {
     let s = snap.cast_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_f2s3_cache_preagg_put_try(SiftF2s3CachePreaggPutTryArgs {
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_f2s3_cache_preagg_put_try(
                 s,
                 part_gen,
                 header_blk,
@@ -253,8 +224,7 @@ pub unsafe fn sift_plan_preagg_put(
                 nphys,
                 cov_loaded,
                 cov,
-                err: eb,
-            })
+            )
         });
         sift_plan_snapshot_account(s);
     }

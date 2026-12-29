@@ -260,9 +260,8 @@ pub(crate) fn p1_build_shared_codecs_impl(
             sc.promos = scope_alloc(nc * core::mem::size_of::<CColPromo>(), true)?.cast();
             sc.codecs = scope_alloc(core::mem::size_of::<CPartCodecs>(), true)?.cast();
             (*sc.codecs).ncols = f.ncols;
-            (*sc.codecs).fsst = scope_alloc(nc * core::mem::size_of::<*mut c_void>(), true)?.cast();
-            (*sc.codecs).cdict =
-                scope_alloc(nc * core::mem::size_of::<*mut c_void>(), true)?.cast();
+            (*sc.codecs).fsst = scope_alloc(nc * core::mem::size_of::<usize>(), true)?.cast();
+            (*sc.codecs).cdict = scope_alloc(nc * core::mem::size_of::<usize>(), true)?.cast();
             (*sc.codecs).raw = scope_alloc(nc * core::mem::size_of::<*mut u8>(), true)?.cast();
             (*sc.codecs).rawlen = scope_alloc(nc * 4, true)?.cast();
             sc.int_card = scope_alloc(nc, true)?.cast();

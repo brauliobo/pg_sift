@@ -23,9 +23,9 @@ use crate::f2::storage::part::vis::{
 };
 use crate::host::sift_f2_tid_range_excludes;
 use crate::storage::store::pg::{
-    PgExcBlocksPredArgs, pg_col_delta_granule, pg_exc_blocks_pred, pg_invoke_sink,
-    pg_pin_dv_granule, pg_pin_ensure_read_page, pg_pin_exc, pg_pin_open_and_attach, pg_pin_release,
-    pg_pin_tidx, pg_pin_zones, pg_pin_zones_for_phys, pg_snap_is_mvcc,
+    pg_col_delta_granule, pg_exc_blocks_pred, pg_invoke_sink, pg_pin_dv_granule,
+    pg_pin_ensure_read_page, pg_pin_exc, pg_pin_open_and_attach, pg_pin_release, pg_pin_tidx,
+    pg_pin_zones, pg_pin_zones_for_phys, pg_snap_is_mvcc,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -268,16 +268,16 @@ pub(crate) fn store_granule_answered_impl(
             let exc_blk = if leaf < 0 {
                 true
             } else {
-                pg_exc_blocks_pred(PgExcBlocksPredArgs {
+                pg_exc_blocks_pred(
                     rel,
                     pin,
-                    cdef: (*(*s.store).schema).cols.add(col as usize).cast(),
-                    pred: pr,
+                    (*(*s.store).schema).cols.add(col as usize).cast(),
+                    pr,
                     exc,
                     nexc,
                     g,
                     leaf,
-                })?
+                )?
             };
             s.offer_zones.add(k).write(zptr.cast());
             s.offer_exceptions.add(k).write(exc_blk);
@@ -515,17 +515,17 @@ fn part_handed_over(p: &mut CSiftStorePart, g: u32) -> Result<bool, SiftError> {
                 && sift_vis_part_inserts_settled((&raw const (*pin).desc), s.tvis.snap_xmin);
             eligible = frozen || settled;
         }
-        super::op_dispatch_scan::take_pin(super::op_dispatch_scan::TakePinArgs {
-            window: o.pinwin,
+        super::op_dispatch_scan::take_pin(
+            o.pinwin,
             rel,
-            schema: (*s.store).schema.cast(),
-            entry: p.e.cast_mut().cast(),
-            pin: pin.cast(),
-            replay: (part_replay_cb as *const ()).cast_mut().cast(),
-            granule: u64::from(g),
+            (*s.store).schema.cast(),
+            p.e.cast_mut().cast(),
+            pin.cast(),
+            (part_replay_cb as *const ()).cast_mut().cast(),
+            u64::from(g),
             eligible,
-            scan_arg: p.s.cast(),
-        })
+            p.s.cast(),
+        )
     }
 }
 fn bound_excludes(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {

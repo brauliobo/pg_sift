@@ -373,30 +373,17 @@ impl ResolveHost for PgResolveHost {
         Ok(has)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsXformResolvePreaggArgs {
-    pub base_rel: *mut sift_abi::HostRel,
-    pub part_gen: u64,
-    pub header_blk: u32,
-    pub ngranules: u32,
-    pub nrows: u64,
-    pub part: *const sift_abi::handles::SiftPart,
-    pub previous: *const c_void,
-    pub out_view: *mut CSiftCompactLineageView,
-    pub ok_out: *mut bool,
-}
+
 pub unsafe fn sift_rs_xform_resolve_preagg(
-    SiftRsXformResolvePreaggArgs {
-        base_rel,
-        part_gen,
-        header_blk,
-        ngranules,
-        nrows,
-        part,
-        previous,
-        out_view,
-        ok_out,
-    }: SiftRsXformResolvePreaggArgs,
+    base_rel: *mut sift_abi::HostRel,
+    part_gen: u64,
+    header_blk: u32,
+    ngranules: u32,
+    nrows: u64,
+    part: *const sift_abi::handles::SiftPart,
+    previous: *const c_void,
+    out_view: *mut CSiftCompactLineageView,
+    ok_out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         if out_view.is_null() || ok_out.is_null() {

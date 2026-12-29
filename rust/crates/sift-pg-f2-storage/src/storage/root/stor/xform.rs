@@ -210,11 +210,11 @@ pub(crate) unsafe fn sift_f2d_l0_gc_submit_try(
     res_out: *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let req = { &*req_ptr };
+        let req = &*req_ptr;
         let dels_bytes = usize::from(req.ndels) * 16;
         let total = SIFT_L0_GC_PAYLOAD_OFF + (req.rec_bytes as usize) + dels_bytes;
         let mut buf = vec![0u8; total.max(SIFT_L0_GC_PAYLOAD_OFF)];
-        let hdr = { &mut *buf.as_mut_ptr().cast::<CL0GcSlotHdr>() };
+        let hdr = &mut *buf.as_mut_ptr().cast::<CL0GcSlotHdr>();
         hdr.procno = crate::f2::storage::root::stor::stor_sift_globals().xid as i32;
         hdr.slab_bytes = req.rec_bytes;
         hdr.ndels = req.ndels;
@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_f2d_l0_gc_submit_try(
         r.oid = stripe;
         r.value = total as u64;
         { r.open_result() }?;
-        let out_hdr = { &*buf.as_ptr().cast::<CL0GcSlotHdr>() };
+        let out_hdr = &*buf.as_ptr().cast::<CL0GcSlotHdr>();
         {
             *res_out = out_hdr.result
         };
@@ -356,7 +356,7 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
     unsafe {
         *ok_out = false;
         let res = (|| -> Result<bool, SiftError> {
-            let ri = { stor_rel_info(rel, ptr::null_mut()) };
+            let ri = stor_rel_info(rel, ptr::null_mut());
             if ri.ordinal == 0 || ri.result_code != RELKIND_INDEX {
                 return Ok(false);
             }
@@ -365,18 +365,18 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
                 return Ok(false);
             }
             let schema_ptr =
-                { crate::f2::storage::root::stor::compact_prune::sift_f2d_col_rel_schema(rel) };
+                crate::f2::storage::root::stor::compact_prune::sift_f2d_col_rel_schema(rel);
             if schema_ptr.is_null() {
                 return Ok(false);
             }
-            let schema = { &*schema_ptr };
+            let schema = &*schema_ptr;
             let pgc = { stor_mcxt_alloc_zero(cx, size_of::<UniqFilterPgCtx>())? }
                 .cast::<UniqFilterPgCtx>();
-            let fm = { stor_mcxt_alloc_zero(cx, (nkeys as usize) * 128)? };
+            let fm = stor_mcxt_alloc_zero(cx, (nkeys as usize) * 128)?;
             {
                 (*pgc).fmgr_buf = fm
             };
-            let info = { &mut *out_info };
+            let info = &mut *out_info;
             {
                 ptr::write_bytes(info, 0, 1)
             };
@@ -385,15 +385,15 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
             let colls = ri.snapshot.cast::<u32>();
             let mut ok = true;
             for k in 0..nkeys as usize {
-                let ai = { stor_rel_att(rel, k as i32) };
+                let ai = stor_rel_att(rel, k as i32);
                 let typid = ai.oid;
-                let coll = { *colls.add(k) };
+                let coll = *colls.add(k);
                 let c = find_key_leaf(schema, (k as i16) + 1);
                 if c < 0 || !{ sift_f2_unique_key_exact(typid, coll) } {
                     ok = false;
                     break;
                 }
-                let d = { &*schema.cols.add(c as usize) };
+                let d = &*schema.cols.add(c as usize);
                 let nlanes = if d.lanes > 1 { i32::from(d.lanes) } else { 1 };
                 if nlanes > 2 || c + nlanes > schema.ncols {
                     ok = false;
@@ -432,7 +432,7 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
                 Ok(false)
             }
         })();
-        let (v, st) = { res_to_status(res, err) };
+        let (v, st) = res_to_status(res, err);
         if let Some(ok) = v {
             *ok_out = ok;
         }

@@ -79,9 +79,8 @@ unsafe fn try_lock_truncate_inner(
                 standby_skipped: false,
             });
         }
-        let (mut out, mut eb) = (CSiftTailShrinkResult::default(), SiftErrBuf::default());
-        let st = sift_r3_fsm_try_lock_truncate_try(rel, foreground, attempts, &mut out, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let (mut out, _eb) = (CSiftTailShrinkResult::default(), SiftErrBuf::default());
+        sift_r3_fsm_try_lock_truncate_try(rel, foreground, attempts, &mut out)?;
         Ok(out)
     }
 }
@@ -174,7 +173,7 @@ unsafe fn tail_shrink_pass(
     relocated: bool,
 ) -> Result<CSiftTailShrinkResult, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
+        let _eb = SiftErrBuf::default();
         sweep_if_due(rel)?;
         if !may_shrink(rel, relocated)? {
             return Ok(CSiftTailShrinkResult::default());
@@ -235,8 +234,7 @@ unsafe fn tail_shrink_pass(
         let cur_nblocks = rel_nblocks(rel)?;
         if cur_nblocks > new_hw {
             let mut trunc_ok = false;
-            let st11 = sift_r3_fsm_truncate_main_try(rel, new_hw, &mut trunc_ok, &mut eb);
-            sift_pg_base::pg::error::check_status(st11, &eb)?;
+            sift_r3_fsm_truncate_main_try(rel, new_hw, &mut trunc_ok)?;
             res.standby_skipped = !trunc_ok;
             if trunc_ok {
                 res.pages_freed = u64::from(cur_nblocks - new_hw);

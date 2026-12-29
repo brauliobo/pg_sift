@@ -95,9 +95,8 @@ unsafe fn cost_part_count(
         if !sift_plan_cache_nparts(rel, version, &mut ps) {
             let mut ents = ptr::null_mut();
             let mut nents: c_int = 0;
-            let mut eb = SiftErrBuf::default();
-            let st = sift_f2s3_cost_count_parts_try(rel, &mut ents, &mut nents, &mut ps, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            let _eb = SiftErrBuf::default();
+            sift_f2s3_cost_count_parts_try(rel, &mut ents, &mut nents, &mut ps)?;
             if nents > 0 && !ents.is_null() {
                 for e in opt_slice(ents, nents as usize) {
                     let l1 = if (e.flags & SIFT_PARTENTRY_L1_COUNT_BIT) != 0 {
@@ -147,19 +146,17 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
     unsafe {
         pg_global::call(|eb| {
             run_ffi(eb, || {
-                let mut ceb = SiftErrBuf::default();
+                let _ceb = SiftErrBuf::default();
                 let mut inp = CAmCostPgInput::default();
                 let mut in_arg: CScatteredInArg = FromZeros::new_zeroed();
                 let mut rel = ptr::null_mut();
-                let st = crate::f2::storage::root::plan::cost_host::cost_gather_rust(
+                crate::f2::storage::root::plan::cost_host::cost_gather_rust(
                     root,
                     path.cast(),
                     &mut inp,
                     &mut in_arg,
                     &mut rel,
-                    &mut ceb,
-                );
-                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                )?;
                 let cres = (|| -> Result<(), sift_host::SiftError> {
                     let rows = ((inp.total_rows as f64) - (inp.total_dead as f64)).max(1.0);
                     let ps = cost_part_count(rel, inp.locator, inp.manifest_version)?;
@@ -307,15 +304,8 @@ pub unsafe extern "C" fn sift_f2_native_order_matches(index: *mut HostRel) -> bo
                 let mut cols: [NativeOrderCol; 3] = [FromZeros::new_zeroed(); 3];
                 let mut nk: c_int = 0;
                 let mut elig = false;
-                let mut ceb = SiftErrBuf::default();
-                let st = sift_f2s3_cost_native_order_cols_try(
-                    index,
-                    cols.as_mut_ptr(),
-                    &mut nk,
-                    &mut elig,
-                    &mut ceb,
-                );
-                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                let _ceb = SiftErrBuf::default();
+                sift_f2s3_cost_native_order_cols_try(index, cols.as_mut_ptr(), &mut nk, &mut elig)?;
                 let n = usize::try_from(nk).unwrap_or(0).min(cols.len());
                 *out = elig && native_order_cols_match(&cols[..n]);
                 Ok(())

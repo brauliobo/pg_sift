@@ -2,15 +2,13 @@ use crate::c::sift_host_limit_get;
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::consts::WALK_MAX;
 use crate::f2::storage::common::corrupt_err;
-use crate::f2::storage::l0::del::slab_flush::{
-    DelSlabFlushImplArgs, del_slab_flush_impl, l0_slab_due_impl,
-};
+use crate::f2::storage::l0::del::slab_flush::{del_slab_flush_impl, l0_slab_due_impl};
 use crate::f2::storage::l0::del::{
     CPartTailViewBuf, CPartitionEntryBuf, CPendDelPageData, CSlabDue, INVALID_BLOCK_NUMBER,
     SIFT_BOUND_BYTES, SIFT_BULK_DEL_MIN, SIFT_DEL_FINISH_TRIES, SIFT_L0_GRACE_PAGES,
     SIFT_PD_TID_SUCC, SIFT_PEND_DEL_CAP, SIFT_PEND_DEL_FOLD_PAGES, SIFT_PEND_DEL_PLAIN,
     SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_INDEX, SIFT_PEND_DEL_WAIT_MASK,
-    SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING, SiftR3DelPdAppendTryArgs, sift_r3_del_bulk_try,
+    SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING, sift_r3_del_bulk_try,
     sift_r3_del_gate_finish_try, sift_r3_del_global_vis_removable_fxid,
     sift_r3_del_l0_slab_flush_at_try, sift_r3_del_maint_here_available,
     sift_r3_del_maint_note_parts_try, sift_r3_del_maint_request_fold_try,
@@ -50,7 +48,8 @@ fn xid_resolved(page: *const u8) -> bool {
         false
     }
 }
-struct ChainReadyImplArgs {
+
+fn chain_ready_impl(
     rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
     tv_in: *const CPartTailViewBuf,
@@ -60,19 +59,6 @@ struct ChainReadyImplArgs {
     may_flush_slab: bool,
     urgent: bool,
     blocked_slab: *mut u32,
-}
-fn chain_ready_impl(
-    ChainReadyImplArgs {
-        rel,
-        e,
-        tv_in,
-        head_page,
-        min_normal,
-        growing,
-        may_flush_slab,
-        urgent,
-        blocked_slab,
-    }: ChainReadyImplArgs,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut local_tv = CPartTailViewBuf([0; 264]);
@@ -240,17 +226,17 @@ fn pend_del_foldable_impl(
     if !find_entry(rel, part_id, key_lo, &mut e)? {
         return Ok(false);
     }
-    chain_ready_impl(ChainReadyImplArgs {
+    chain_ready_impl(
         rel,
-        e: &e,
-        tv_in: ptr::null(),
-        head_page: ptr::null(),
-        min_normal: SIFT_PEND_DEL_FOLD_PAGES,
+        &e,
+        ptr::null(),
+        ptr::null(),
+        SIFT_PEND_DEL_FOLD_PAGES,
         growing,
         may_flush_slab,
-        urgent: false,
+        false,
         blocked_slab,
-    })
+    )
 }
 fn route_finish_impl(
     rel: *mut HostRel,
@@ -281,17 +267,17 @@ fn route_finish_impl(
                 ))?;
             }
             let mut resolved = 0;
-            sift_r3_del_bulk_try(crate::storage::l0::del::delete::SiftR3DelBulkRangeArgs {
+            sift_r3_del_bulk_try(
                 rel,
                 part_id,
-                key_lo: cur_key.as_ptr(),
-                key_hi: ptr::null(),
-                recs_in: ptr::null(),
-                n_in: 0,
-                fold: true,
+                cur_key.as_ptr(),
+                ptr::null(),
+                ptr::null(),
+                0,
+                true,
                 spec,
-                out_resolved: &mut resolved,
-            })?;
+                &mut resolved,
+            )?;
             sift_r3_del_gate_finish_try()?;
             host_result!(sift_r3_del_next_forced_blocker_try(
                 rel,
@@ -322,13 +308,7 @@ pub(crate) fn sift_l0_grace_due(rows: u32, pages: u32, inserters_settled: bool) 
     let lim = unsafe { sift_host_limit_get(c"l0_slab_flush_rows".as_ptr(), 4096) } as u32;
     rows >= lim / 2 || pages >= SIFT_L0_GRACE_PAGES || inserters_settled
 }
-#[derive(Debug)]
-pub struct SiftR3PendDelChainReadyAtArgs {
-    pub may_flush_slab: bool,
-    pub urgent: bool,
-    pub blocked_slab: *mut u32,
-    pub out: *mut bool,
-}
+
 pub unsafe fn sift_r3_pend_del_chain_ready_at(
     rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
@@ -336,24 +316,22 @@ pub unsafe fn sift_r3_pend_del_chain_ready_at(
     head_page: *const u8,
     min_normal: c_int,
     growing: c_int,
-    SiftR3PendDelChainReadyAtArgs {
-        may_flush_slab,
-        urgent,
-        blocked_slab,
-        out,
-    }: SiftR3PendDelChainReadyAtArgs,
+    may_flush_slab: bool,
+    urgent: bool,
+    blocked_slab: *mut u32,
+    out: *mut bool,
 ) -> Result<(), SiftError> {
-    let r = chain_ready_impl(ChainReadyImplArgs {
+    let r = chain_ready_impl(
         rel,
         e,
-        tv_in: tv,
+        tv,
         head_page,
         min_normal,
         growing,
         may_flush_slab,
         urgent,
         blocked_slab,
-    })?;
+    )?;
     unsafe { *out = r };
     Ok(())
 }
@@ -404,17 +382,17 @@ fn request_fold_if_chain_ready(
 ) -> Result<(), SiftError> {
     let mut e = CPartitionEntryBuf([0; 192]);
     if find_entry(rel, part_id, key_lo, &mut e)?
-        && chain_ready_impl(ChainReadyImplArgs {
+        && chain_ready_impl(
             rel,
-            e: &e,
-            tv_in: ptr::null(),
-            head_page: ptr::null(),
-            min_normal: SIFT_PEND_DEL_FOLD_PAGES,
-            growing: 0,
-            may_flush_slab: true,
-            urgent: true,
-            blocked_slab: ptr::null_mut(),
-        })?
+            &e,
+            ptr::null(),
+            ptr::null(),
+            SIFT_PEND_DEL_FOLD_PAGES,
+            0,
+            true,
+            true,
+            ptr::null_mut(),
+        )?
     {
         let mut ok = false;
         unsafe { sift_r3_del_maint_request_fold_try(rel, part_id, key_lo, false, &mut ok) }?;
@@ -443,17 +421,17 @@ pub unsafe fn sift_r3_pend_del_request_ready_at(
         return Ok(());
     }
     let do_req = head_ready
-        || chain_ready_impl(ChainReadyImplArgs {
+        || chain_ready_impl(
             rel,
             e,
-            tv_in: tv,
-            head_page: ptr::null(),
-            min_normal: SIFT_PEND_DEL_FOLD_PAGES,
-            growing: 0,
-            may_flush_slab: true,
-            urgent: true,
-            blocked_slab: ptr::null_mut(),
-        })?;
+            tv,
+            ptr::null(),
+            SIFT_PEND_DEL_FOLD_PAGES,
+            0,
+            true,
+            true,
+            ptr::null_mut(),
+        )?;
     if do_req {
         let mut ok = false;
         unsafe {
@@ -502,32 +480,23 @@ pub unsafe fn sift_r3_del_route(
                 )?);
         if bulk_now {
             let mut resolved = 0;
-            sift_r3_del_bulk_try(crate::storage::l0::del::delete::SiftR3DelBulkRangeArgs {
+            sift_r3_del_bulk_try(
                 rel,
                 part_id,
                 key_lo,
-                key_hi: ptr::null(),
-                recs_in: recs,
-                n_in: n,
-                fold: true,
+                ptr::null(),
+                recs,
+                n,
+                true,
                 spec,
-                out_resolved: &mut resolved,
-            })?;
+                &mut resolved,
+            )?;
             if !may_flush_slab {
                 blocked_slab = blocked_forced_slab(rel, part_id, key_lo)?;
             }
         } else {
             let pages = sift_pg_base::guard::host_out(0, |output, eb| {
-                sift_r3_del_pd_append_try(SiftR3DelPdAppendTryArgs {
-                    rel,
-                    part_id,
-                    key_lo,
-                    recs,
-                    n,
-                    waiting: 0,
-                    out_pages: output,
-                    err: eb,
-                })
+                sift_r3_del_pd_append_try(rel, part_id, key_lo, recs, n, 0, output, eb)
             })?;
             let forced = pages >= 4 * SIFT_PEND_DEL_FOLD_PAGES;
             let watchdog = pages >= 2 * SIFT_PEND_DEL_FOLD_PAGES;
@@ -560,17 +529,15 @@ pub unsafe fn sift_r3_del_route(
                     if forced || !requested {
                         let mut resolved = 0;
                         sift_r3_del_bulk_try(
-                            crate::storage::l0::del::delete::SiftR3DelBulkRangeArgs {
-                                rel,
-                                part_id,
-                                key_lo,
-                                key_hi: ptr::null(),
-                                recs_in: ptr::null(),
-                                n_in: 0,
-                                fold: true,
-                                spec,
-                                out_resolved: &mut resolved,
-                            },
+                            rel,
+                            part_id,
+                            key_lo,
+                            ptr::null(),
+                            ptr::null(),
+                            0,
+                            true,
+                            spec,
+                            &mut resolved,
                         )?;
                         if forced && !may_flush_slab {
                             blocked_slab = blocked_forced_slab(rel, part_id, key_lo)?;
@@ -584,45 +551,32 @@ pub unsafe fn sift_r3_del_route(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftR3DelRouteRangeArgs<'a0, 'a1> {
-    pub rel: *mut HostRel,
-    pub part_id: u64,
-    pub key_lo: *const u8,
-    pub key_hi: *const u8,
-    pub recs: *const CPendDelRec,
-    pub n: c_int,
-    pub spec: *const sift_pg_base::abi::CSiftPartSpec,
-    pub out_ok: &'a0 mut bool,
-    pub err: &'a1 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_r3_del_route_range(
-    SiftR3DelRouteRangeArgs {
-        rel,
-        part_id,
-        key_lo,
-        key_hi,
-        recs,
-        n,
-        spec,
-        out_ok,
-        err,
-    }: SiftR3DelRouteRangeArgs<'_, '_>,
+    rel: *mut HostRel,
+    part_id: u64,
+    key_lo: *const u8,
+    key_hi: *const u8,
+    recs: *const CPendDelRec,
+    n: c_int,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    out_ok: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
             let mut resolved = 0;
-            (sift_r3_del_bulk_try(crate::storage::l0::del::delete::SiftR3DelBulkRangeArgs {
+            (sift_r3_del_bulk_try(
                 rel,
                 part_id,
                 key_lo,
                 key_hi,
-                recs_in: recs,
-                n_in: n,
-                fold: true,
+                recs,
+                n,
+                true,
                 spec,
-                out_resolved: &mut resolved,
-            }))?;
+                &mut resolved,
+            ))?;
             if resolved < 0 {
                 *out_ok = false;
                 return Ok(());
@@ -654,46 +608,33 @@ pub fn sift_r3_del_route_finish(
 ) -> Result<(), SiftError> {
     route_finish_impl(rel, part_id, key_lo, spec, blocked_slab)
 }
-#[derive(Debug)]
-pub struct SiftR3DelSlabFlushArgs<'a0> {
-    pub rel: *mut HostRel,
-    pub part_id: u64,
-    pub key_lo: *const u8,
-    pub spec: *const sift_pg_base::abi::CSiftPartSpec,
-    pub tail: u32,
-    pub recs: *const CPendDelRec,
-    pub n: c_int,
-    pub done: *mut bool,
-    pub out: &'a0 mut c_int,
-}
+
 pub unsafe fn sift_r3_del_slab_flush(
-    SiftR3DelSlabFlushArgs {
-        rel,
-        part_id,
-        key_lo,
-        spec,
-        tail,
-        recs,
-        n,
-        done,
-        out,
-    }: SiftR3DelSlabFlushArgs<'_>,
+    rel: *mut HostRel,
+    part_id: u64,
+    key_lo: *const u8,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    tail: u32,
+    recs: *const CPendDelRec,
+    n: c_int,
+    done: *mut bool,
+    out: &mut c_int,
 ) -> Result<(), SiftError> {
     if n == 0 {
         *out = -1;
         return Ok(());
     }
     let r = unsafe {
-        del_slab_flush_impl(DelSlabFlushImplArgs {
+        del_slab_flush_impl(
             rel,
             part_id,
             key_lo,
             spec,
             tail,
-            recs_ptr: opt_slice(recs, n.max(0) as usize),
+            opt_slice(recs, n.max(0) as usize),
             n,
-            done_ptr: opt_slice_mut(done, n.max(0) as usize),
-        })?
+            opt_slice_mut(done, n.max(0) as usize),
+        )?
     };
     *out = r;
     Ok(())

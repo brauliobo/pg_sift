@@ -169,39 +169,28 @@ pub(crate) fn pg_col_delta_granule(
     )?;
     Ok(op_map.cast())
 }
-pub(crate) struct PgExcBlocksPredArgs {
-    pub(crate) rel: *mut sift_abi::HostRel,
-    pub(crate) pin: *mut CSiftF2PartPin,
-    pub(crate) cdef: *const c_void,
-    pub(crate) pred: *const CColPred,
-    pub(crate) exc: *const SiftVariantExcSummary,
-    pub(crate) nexc: c_int,
-    pub(crate) g: u32,
-    pub(crate) leaf: c_int,
-}
+
 pub(crate) fn pg_exc_blocks_pred(
-    PgExcBlocksPredArgs {
-        rel,
-        pin,
-        cdef,
-        pred,
-        exc,
-        nexc,
-        g,
-        leaf,
-    }: PgExcBlocksPredArgs,
+    rel: *mut sift_abi::HostRel,
+    pin: *mut CSiftF2PartPin,
+    cdef: *const c_void,
+    pred: *const CColPred,
+    exc: *const SiftVariantExcSummary,
+    nexc: c_int,
+    g: u32,
+    leaf: c_int,
 ) -> Result<bool, SiftError> {
-    crate::storage::store::filter::blocks_pred(crate::storage::store::filter::BlocksPredArgs {
+    crate::storage::store::filter::blocks_pred(
         rel,
-        pin: pin.cast(),
-        part: unsafe { (*pin).part },
-        def: cdef.cast_mut(),
-        pred: pred.cast_mut().cast(),
-        exc: exc.cast_mut().cast(),
+        pin.cast(),
+        unsafe { (*pin).part },
+        cdef.cast(),
+        pred.cast_mut().cast(),
+        exc.cast_mut().cast(),
         nexc,
-        granule: u64::from(g),
+        u64::from(g),
         leaf,
-    })
+    )
 }
 pub(crate) fn pg_part_dict_load(
     rel: *mut sift_abi::HostRel,

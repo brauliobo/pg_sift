@@ -397,11 +397,11 @@ pub fn sql_f2_leaf_zones(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         let lit = arg_bytes(fcinfo, 5)?;
         let mut rc = sift_pg_base::req!(requests::Storage; relation: (rel.raw()).cast(), kind: 0);
         rc.call()?;
-        let col_def = { &*(*rc.schema.cast::<CF2tColSchema>()).cols.add(leaf as usize) };
-        let mut val: CColValue = { zeroed() };
+        let col_def = &*(*rc.schema.cast::<CF2tColSchema>()).cols.add(leaf as usize);
+        let mut val: CColValue = zeroed();
         val.v_bits = lit.as_ptr() as usize as u64;
         val.len = lit.len() as u32;
-        let mut pred: CColPred = { zeroed() };
+        let mut pred: CColPred = zeroed();
         pred.col = leaf;
         pred.op = op;
         pred.nvals = 1;
@@ -415,13 +415,13 @@ pub fn sql_f2_leaf_zones(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
             let Some(zs) = part_section_rs(part, SEC_ZONES) else {
                 continue;
             };
-            let ng = { (*part).hdr.ngranules };
+            let ng = (*part).hdr.ngranules;
             for g in 0..ng {
                 let mut zb = [0u8; size_of::<CZone>()];
                 let off =
                     ((leaf as u64) * u64::from(ng) + u64::from(g)) * (size_of::<CZone>() as u64);
                 part_read_sec_bytes_rs(rel.raw(), part, &zs, off, &mut zb)?;
-                let z = { ptr::read_unaligned(zb.as_ptr().cast::<CZone>()) };
+                let z = ptr::read_unaligned(zb.as_ptr().cast::<CZone>());
                 flags |= z.flags;
                 let v = {
                     sift_f2_zone_verdict(
@@ -454,7 +454,7 @@ pub fn sql_f2_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let mode = arg_i32(fcinfo, 6)?;
         let p = part_open_rs(rel.raw(), d.header_blk, d.part_gen, entry.part_id as u32)?;
         let dir = part_granule_dir_rs(rel.raw(), p)?;
-        let ng = { (*p).hdr.ngranules };
+        let ng = (*p).hdr.ngranules;
         let mut bad = 0u64;
         let mut rows = 0u64;
         let mut encs = String::new();
@@ -477,7 +477,7 @@ pub fn sql_f2_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
                 sift_rs_granule_ints(&v, 2, m.as_mut_ptr(), mn.as_mut_ptr())?;
                 sift_rs_granule_ints(&v, 3, dm.as_mut_ptr(), dn.as_mut_ptr())?;
             }
-            let tids = { slice::from_raw_parts(tids_ptr, nr) };
+            let tids = slice::from_raw_parts(tids_ptr, nr);
             for r in 0..nr {
                 let idx = k[r] - base;
                 let (em, emn, ed, _edn, es, esn) = gen_row(mode, k[r]);

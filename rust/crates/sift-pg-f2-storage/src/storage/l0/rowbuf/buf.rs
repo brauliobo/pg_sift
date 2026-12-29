@@ -152,7 +152,7 @@ pub(super) fn rowbuf_new_named_impl(
                 |n: usize, elem_sz: usize, zero: bool| -> Result<*mut c_void, SiftError> {
                     rb_alloc(cx, n * elem_sz, zero, false)
                 };
-            let ptr_sz = core::mem::size_of::<*mut c_void>();
+            let ptr_sz = core::mem::size_of::<usize>();
             rb.kinds = alloc_arr(nc, 4, false)?.cast::<c_int>();
             ptr::copy_nonoverlapping(spec.kinds, rb.kinds, nc);
             rb.i = alloc_arr(nc, ptr_sz, true)?.cast();

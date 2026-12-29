@@ -1,4 +1,4 @@
-use crate::f2::manifest::fsm::alloc::{SiftRsFsmSlabPickArgs, sift_rs_fsm_slab_pick};
+use crate::f2::manifest::fsm::alloc::sift_rs_fsm_slab_pick;
 use crate::f2::manifest::fsm::core::sift_fsm_class_floor;
 use crate::f2::manifest::fsm::ops::{sift_rs_fsm_list_insert_sorted, sift_rs_fsm_table_find};
 use crate::f2::manifest::fsm::page::{sift_fsm_root_seal, sift_rs_fsm_init_list_page};
@@ -286,17 +286,17 @@ pub(crate) unsafe fn slab_pick_inner(
         let (mut idx, mut new_hint) = (-1i32, 0u32);
         *page = root;
         let prefer_partial = !sift_fsm_meta_move_active(rel);
-        sift_rs_fsm_slab_pick(SiftRsFsmSlabPickArgs {
-            root_page: root.cast_const(),
+        sift_rs_fsm_slab_pick(
+            root.cast_const(),
             prefer_partial,
-            skip_hint: skip,
-            read_chain_cb: Some(pick_read_chain_cb),
-            read_ctx: (&raw mut pc).cast::<c_void>(),
-            out_found: &mut found,
-            out_owner_blk: &mut owner,
-            out_slab_idx: &mut idx,
-            out_new_hint: &mut new_hint,
-        })?;
+            skip,
+            Some(pick_read_chain_cb),
+            (&raw mut pc).cast(),
+            &mut found,
+            &mut owner,
+            &mut idx,
+            &mut new_hint,
+        )?;
         if !found {
             return Ok(ptr::null_mut());
         }
@@ -421,10 +421,10 @@ pub(crate) unsafe fn slab_mark_inner(
     }
 }
 pub(crate) unsafe fn sift_fsm_recycle_empty_slabs(c: *mut CFsmCtx, limit: u32) -> u32 {
-    unsafe { sift_fsm_recycle_slabs_batch(c.cast::<c_void>(), limit, false) }
+    unsafe { sift_fsm_recycle_slabs_batch(c.cast(), limit, false) }
 }
 pub(crate) unsafe fn sift_fsm_recycle_tail_slabs(c: *mut CFsmCtx) {
     unsafe {
-        let _ = sift_fsm_recycle_slabs_batch(c.cast::<c_void>(), u32::MAX, true);
+        let _ = sift_fsm_recycle_slabs_batch(c.cast(), u32::MAX, true);
     }
 }

@@ -529,7 +529,7 @@ pub unsafe fn sift_r3_l0_hot_scan_dir_try(
             ctx,
             ..Default::default()
         };
-        let ho = { stor_globals().part_id };
+        let ho = stor_globals().part_id;
         let r = l0_scan_impl(&h.io, anchor, &v, true);
         if r.is_err() {
             let mut cr = BuildRuntime::default();
@@ -592,9 +592,8 @@ pub unsafe fn sift_r3_l0s_io_alloc_pooled_try(
     out_blks: *mut u32,
     n: c_int,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         {
             let mut request = StageRows {
                 result_code: n,
@@ -607,7 +606,7 @@ pub unsafe fn sift_r3_l0s_io_alloc_pooled_try(
             }
             status
         }
-    }
+    })
 }
 pub unsafe fn sift_r3_l0s_io_rec_abort_try(
     io: *const CL0PageIO,
@@ -616,8 +615,8 @@ pub unsafe fn sift_r3_l0s_io_rec_abort_try(
     let mut r = StageRows::new(4, 11, io.cast_mut().cast());
     unsafe { r.append(err) }
 }
-pub unsafe fn sift_r3_l0s_test_rotate_fail_try(err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
+pub unsafe fn sift_r3_l0s_test_rotate_fail_try() -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         if bl_dsm_fail(c"l0_shard_rotate") {
             return unit_to_status(
                 Err(SiftError::limit(
@@ -628,23 +627,25 @@ pub unsafe fn sift_r3_l0s_test_rotate_fail_try(err: &mut SiftErrBuf) -> SiftStat
             );
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_r3_l0s_call_anchor_try(
     cb: unsafe extern "C" fn(*mut c_void, u32, CL0Totals),
     ctx: *mut c_void,
     anchor: u32,
     totals: CL0Totals,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = StageRows {
-        rows: ctx.cast(),
-        oid: anchor,
-        block: totals.pages,
-        value: totals.rows,
-        ..StageRows::new(4, 5, (cb as *mut u8).cast())
-    };
-    unsafe { r.append(err) }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|__eb| {
+        let err: *mut sift_abi::SiftErrBuf = __eb;
+        let mut r = StageRows {
+            rows: ctx.cast(),
+            oid: anchor,
+            block: totals.pages,
+            value: totals.rows,
+            ..StageRows::new(4, 5, (cb as *mut u8).cast())
+        };
+        unsafe { r.append(err) }
+    })
 }
 pub unsafe fn sift_r3_l0s_visit_page_try(
     v: *const CL0ScanVisitor,
@@ -672,13 +673,14 @@ pub unsafe fn sift_r3_l0s_visit_after_try(
 pub unsafe fn sift_r3_l0s_visit_slab_try(
     v: *const CL0ScanVisitor,
     blk: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = StageRows {
-        oid: blk,
-        ..StageRows::new(4, 15, v.cast_mut().cast())
-    };
-    unsafe { r.append(err) }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut r = StageRows {
+            oid: blk,
+            ..StageRows::new(4, 15, v.cast_mut().cast())
+        };
+        unsafe { r.append(err) }
+    })
 }
 pub unsafe fn sift_r3_l0s_visit_refs_try(
     v: *const CL0ScanVisitor,
@@ -696,13 +698,14 @@ pub unsafe fn sift_r3_l0s_visit_refs_try(
 pub unsafe fn sift_r3_l0s_visit_batch_try(
     v: *const CL0ScanVisitor,
     rec: *const c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = StageRows {
-        rows: rec.cast_mut().cast(),
-        ..StageRows::new(4, 17, v.cast_mut().cast())
-    };
-    unsafe { r.append(err) }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut r = StageRows {
+            rows: rec.cast_mut().cast(),
+            ..StageRows::new(4, 17, v.cast_mut().cast())
+        };
+        unsafe { r.append(err) }
+    })
 }
 pub unsafe fn sift_r3_l0s_visit_dels_try(
     v: *const CL0ScanVisitor,

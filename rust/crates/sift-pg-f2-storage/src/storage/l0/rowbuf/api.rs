@@ -1,10 +1,10 @@
 use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::l0::rowbuf::buf_granule::{
-    SiftR3RowbufAddArgs, SiftR3RowbufAddGranuleExArgs, sift_r3_row_key, sift_r3_rowbuf_add,
-    sift_r3_rowbuf_add_granule_ex, sift_r3_rowbuf_copy_row, sift_r3_rowbuf_new_named,
+    sift_r3_row_key, sift_r3_rowbuf_add, sift_r3_rowbuf_add_granule_ex, sift_r3_rowbuf_copy_row,
+    sift_r3_rowbuf_new_named,
 };
 use crate::f2::storage::l0::rowbuf::cluster_run::{
-    SiftR3RowbufClusterExArgs, sift_r3_granule_key_range, sift_r3_rowbuf_cluster_ex,
+    sift_r3_granule_key_range, sift_r3_rowbuf_cluster_ex,
 };
 use crate::f2::storage::l0::rowbuf::{
     CCell, CCodeMap, CColRemap, CGranuleKeyRange, CPartSpec, CRowBuf, CRowVer,
@@ -34,18 +34,7 @@ pub unsafe extern "C" fn sift_rowbuf_add(
     elem: *const *const CCell,
 ) {
     unsafe {
-        pg_global::result(|| {
-            sift_r3_rowbuf_add(SiftR3RowbufAddArgs {
-                rb,
-                tid,
-                xmin,
-                cmin,
-                subxid,
-                key,
-                cells,
-                elem,
-            })
-        });
+        pg_global::result(|| sift_r3_rowbuf_add(rb, tid, xmin, cmin, subxid, key, cells, elem));
     }
 }
 pub unsafe fn sift_rowbuf_copy_row(
@@ -81,56 +70,34 @@ pub unsafe fn sift_rowbuf_add_granule(
     unsafe {
         let nrows = i32::from((*(*v).hdr).nrows);
         pg_global::result(|| {
-            sift_r3_rowbuf_add_granule_ex(SiftR3RowbufAddGranuleExArgs {
+            sift_r3_rowbuf_add_granule_ex(
                 rb,
                 v,
                 vers,
                 spec,
                 code_map,
-                remap: ptr::null(),
-                r0: 0,
-                r1: nrows,
-                want: ptr::null(),
-            })
+                ptr::null(),
+                0,
+                nrows,
+                ptr::null(),
+            )
         });
     }
 }
-#[derive(Debug)]
-pub struct SiftRowbufAddGranuleMappedArgs {
-    pub rb: *mut CRowBuf,
-    pub v: *const CGranuleView,
-    pub vers: *const CRowVer,
-    pub spec: *const CPartSpec,
-    pub code_map: *const CCodeMap,
-    pub remap: *const CColRemap,
-    pub r0: c_int,
-    pub r1: c_int,
-}
+
 pub unsafe fn sift_rowbuf_add_granule_mapped(
-    SiftRowbufAddGranuleMappedArgs {
-        rb,
-        v,
-        vers,
-        spec,
-        code_map,
-        remap,
-        r0,
-        r1,
-    }: SiftRowbufAddGranuleMappedArgs,
+    rb: *mut CRowBuf,
+    v: *const CGranuleView,
+    vers: *const CRowVer,
+    spec: *const CPartSpec,
+    code_map: *const CCodeMap,
+    remap: *const CColRemap,
+    r0: c_int,
+    r1: c_int,
 ) {
     unsafe {
         pg_global::result(|| {
-            sift_r3_rowbuf_add_granule_ex(SiftR3RowbufAddGranuleExArgs {
-                rb,
-                v,
-                vers,
-                spec,
-                code_map,
-                remap,
-                r0,
-                r1,
-                want: ptr::null(),
-            })
+            sift_r3_rowbuf_add_granule_ex(rb, v, vers, spec, code_map, remap, r0, r1, ptr::null())
         });
     }
 }
@@ -144,17 +111,17 @@ pub unsafe fn sift_rowbuf_add_granule_rows(
 ) {
     unsafe {
         pg_global::result(|| {
-            sift_r3_rowbuf_add_granule_ex(SiftR3RowbufAddGranuleExArgs {
+            sift_r3_rowbuf_add_granule_ex(
                 rb,
                 v,
-                vers: ptr::null(),
+                ptr::null(),
                 spec,
-                code_map: ptr::null(),
-                remap: ptr::null(),
+                ptr::null(),
+                ptr::null(),
                 r0,
                 r1,
                 want,
-            })
+            )
         });
     }
 }
@@ -169,17 +136,17 @@ pub unsafe fn sift_rowbuf_add_granule_cols(
 ) {
     unsafe {
         pg_global::result(|| {
-            sift_r3_rowbuf_add_granule_ex(SiftR3RowbufAddGranuleExArgs {
+            sift_r3_rowbuf_add_granule_ex(
                 rb,
                 v,
-                vers: ptr::null(),
+                ptr::null(),
                 spec,
-                code_map: ptr::null(),
+                ptr::null(),
                 remap,
                 r0,
                 r1,
                 want,
-            })
+            )
         });
     }
 }
@@ -192,16 +159,16 @@ pub unsafe fn sift_rowbuf_cluster_compact(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |m| {
-            sift_r3_rowbuf_cluster_ex(SiftR3RowbufClusterExArgs {
+            sift_r3_rowbuf_cluster_ex(
                 rb,
                 spec,
                 tier,
-                gate: ptr::null_mut(),
+                ptr::null_mut(),
                 orig_kinds,
-                allow_morton: true,
-                cross_out: cross_granule_out,
-                moved_out: m,
-            })
+                true,
+                cross_granule_out,
+                m,
+            )
         })
     }
 }

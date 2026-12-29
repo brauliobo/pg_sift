@@ -1,37 +1,20 @@
 use super::*;
 use sift_pg_base::zero::FromZeros;
-#[derive(Debug)]
-pub struct SiftR3PartWriteJoinedArgs<'a0, 'a1> {
-    pub rel: *mut sift_abi::HostRel,
-    pub part_id: u32,
-    pub part_gen: u64,
-    pub level: u16,
-    pub src: *const *mut sift_pg_col::host::types::CSiftPart,
-    pub sdesc: *const CPartDesc,
-    pub n: c_int,
-    pub freeze: bool,
-    pub preagg_decl: *const c_void,
-    pub kll: *mut c_void,
-    pub granules_out: &'a0 mut u64,
-    pub writer_bytes_out: &'a1 mut u64,
-    pub out: *mut CPartDesc,
-}
+
 pub unsafe fn sift_r3_part_write_joined(
-    SiftR3PartWriteJoinedArgs {
-        rel,
-        part_id,
-        part_gen,
-        level,
-        src,
-        sdesc,
-        n,
-        freeze,
-        preagg_decl,
-        kll,
-        granules_out,
-        writer_bytes_out,
-        out,
-    }: SiftR3PartWriteJoinedArgs<'_, '_>,
+    rel: *mut sift_abi::HostRel,
+    part_id: u32,
+    part_gen: u64,
+    level: u16,
+    src: *const *mut sift_pg_col::host::types::CSiftPart,
+    sdesc: *const CPartDesc,
+    n: c_int,
+    freeze: bool,
+    preagg_decl: *const c_void,
+    kll: *mut c_void,
+    granules_out: &mut u64,
+    writer_bytes_out: &mut u64,
+    out: *mut CPartDesc,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -136,8 +119,7 @@ pub unsafe fn sift_r3_part_write_joined(
                 ptr::null()
             };
             let mut pdir = ptr::null_mut();
-            let rc = sift_r3_gpw_part_granule_dir_try(rel, p, &mut pdir, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_gpw_part_granule_dir_try(rel, p, &mut pdir)?;
             let rc = sift_r3_gpw_range_zone_join_try(&mut range_zones, rel, p, goff, &mut eb);
             sift_pg_base::pg::error::check_status(rc, &eb)?;
             *first.add(i) = goff;
@@ -355,16 +337,7 @@ pub unsafe fn sift_r3_part_write_joined(
         let mut ext_flags = 0u8;
         if nrows <= u32::MAX as u64 && any_tid_hash(src, n) {
             let mut hlen = 0u64;
-            let hash = join_tid_hash(crate::storage::granule::part::join::JoinTidHashArgs {
-                rel,
-                src,
-                n,
-                first,
-                dir,
-                ng,
-                nrows,
-                len: &mut hlen,
-            })?;
+            let hash = join_tid_hash(rel, src, n, first, dir, ng, nrows, &mut hlen)?;
             ext_flags |= SIFT_PART_EXT_TID_HASH;
             sift_part_add_section(
                 secs.as_mut_ptr(),
@@ -423,16 +396,7 @@ pub unsafe fn sift_r3_part_write_joined(
             level as u32,
         );
         let before = nsec;
-        let rc = sift_r3_gpw_marks_join_try(
-            rel,
-            src,
-            n,
-            secs.as_mut_ptr(),
-            &mut nsec,
-            &mut ext_flags,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_r3_gpw_marks_join_try(rel, src, n, secs.as_mut_ptr(), &mut nsec, &mut ext_flags)?;
         for sec in &secs[before as usize..nsec as usize] {
             if sec.tag == SEC_KEY_MARKS {
                 sift_aux_marks(

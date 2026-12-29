@@ -6,9 +6,9 @@ use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_REQUIRED;
 use crate::f2::storage::common::{compact_visit, invalid_err};
 use crate::f2::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::f2::storage::compact::runner::xform_log_api::{
-    RcacheInstallTryArgs, RcacheLookupTryArgs, note_full_sort, note_root_read, note_root_write,
-    open_part_try, part_blocks_raw_try, rcache_install_try, rcache_lookup_try, read_meta_dir_try,
-    read_sec_raw_try, sift_transform_root_free,
+    note_full_sort, note_root_read, note_root_write, open_part_try, part_blocks_raw_try,
+    rcache_install_try, rcache_lookup_try, read_meta_dir_try, read_sec_raw_try,
+    sift_transform_root_free,
 };
 use crate::f2::storage::compact::xform::batch::sift_transform_draft_free;
 use crate::f2::storage::compact::xform::draft::{
@@ -33,8 +33,7 @@ use sift_f2_compact::xform_draft::{
     draft_from_legacy_slng, encode_corr_section_wire, should_skip_noop_drafts,
 };
 use sift_f2_compact::xform_wire::{
-    BuildRootPartWireArgs, EncodeEventWireBytesArgs, OutIdxEntry, build_root_part_wire,
-    encode_event_wire_bytes, sort_out_idx_entries,
+    OutIdxEntry, build_root_part_wire, encode_event_wire_bytes, sort_out_idx_entries,
 };
 use sift_f2_wire::transform_log::{
     SIFT_XFORM_F_COL_LINEAGE, SIFT_XFORM_F_COMPLETE_CORR, SiftTransformColDigest,
@@ -138,23 +137,23 @@ fn encode_draft_wire(d: &CSiftTransformDraft, seq: u64, m_before: u64, m_after: 
             raw_wire_slice::<u32>(d.codes.cast(), d.ncodes),
         ];
         let col_digs = raw_wire_slice::<SiftTransformColDigest>(d.col_digests, d.ncol_digests);
-        encode_event_wire_bytes(EncodeEventWireBytesArgs {
-            flags: d.flags,
+        encode_event_wire_bytes(
+            d.flags,
             seq,
-            manifest_before: m_before,
-            manifest_after: m_after,
-            part_id: d.part_id,
-            nsrc: d.nsrc,
-            nout: d.nout,
-            nruns: d.nruns,
-            nstates: d.nstates,
-            ndicts: d.ndicts,
-            ncodes: d.ncodes,
-            ncorrections: d.ncorrections,
-            ncol_digests: d.ncol_digests,
+            m_before,
+            m_after,
+            d.part_id,
+            d.nsrc,
+            d.nout,
+            d.nruns,
+            d.nstates,
+            d.ndicts,
+            d.ncodes,
+            d.ncorrections,
+            d.ncol_digests,
             chunks,
-            col_digests: col_digs,
-        })
+            col_digs,
+        )
     }
 }
 fn make_sec_in(tag: u16, flags: u16, data: *const u8, len: u64) -> CCrcSecInput {
@@ -214,27 +213,16 @@ fn write_one_event_part(
     };
     write_lineage_sections(rel, &secs[..nsec], gen_val, d.nout)
 }
-pub(crate) struct WriteRootMergedInnerArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) next_seq: u64,
-    pub(crate) retired_seq: u64,
-    pub(crate) prev_dir: &'a0 [CSiftTransformDirEntry],
-    pub(crate) new_dir: &'a1 [CSiftTransformDirEntry],
-    pub(crate) prev_out: &'a2 [CSiftTransformOutEntry],
-    pub(crate) new_out: &'a3 [CSiftTransformOutEntry],
-    pub(crate) keep_raw: bool,
-}
+
 pub(crate) fn write_root_merged_inner(
-    WriteRootMergedInnerArgs {
-        rel,
-        next_seq,
-        retired_seq,
-        prev_dir,
-        new_dir,
-        prev_out,
-        new_out,
-        keep_raw,
-    }: WriteRootMergedInnerArgs<'_, '_, '_, '_>,
+    rel: *mut HostRel,
+    next_seq: u64,
+    retired_seq: u64,
+    prev_dir: &[CSiftTransformDirEntry],
+    new_dir: &[CSiftTransformDirEntry],
+    prev_out: &[CSiftTransformOutEntry],
+    new_out: &[CSiftTransformOutEntry],
+    keep_raw: bool,
 ) -> Result<(CSiftManifestScopeRef, *mut u8, u64), SiftError> {
     compact_visit(CompactVisit::WriteRootPartMerged);
     compact_visit(CompactVisit::MergeOutIdx);
@@ -261,17 +249,17 @@ pub(crate) fn write_root_merged_inner(
     };
     let pdir_b = to_dir_bytes(prev_dir);
     let ndir_b = to_dir_bytes(new_dir);
-    let wire = build_root_part_wire(BuildRootPartWireArgs {
+    let wire = build_root_part_wire(
         gen_val,
         next_seq,
         retired_seq,
-        prev_dir_bytes: &pdir_b,
-        prev_ndir: prev_dir.len() as u32,
-        new_dir_bytes: &ndir_b,
-        nnew_dir: new_dir.len() as u32,
-        prev_out: &to_rout(prev_out),
-        new_out: &to_rout(new_out),
-    });
+        &pdir_b,
+        prev_dir.len() as u32,
+        &ndir_b,
+        new_dir.len() as u32,
+        &to_rout(prev_out),
+        &to_rout(new_out),
+    );
     let sec = make_sec_in(
         SEC_TRANSFORM_EVENT,
         SIFT_SEC_FLAG_REQUIRED,
@@ -352,18 +340,18 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
         let (mut old_ref, mut old_ext) = (CSiftManifestScopeRef::default(), ptr::null_mut());
         let mut nold_ext: c_int = 0;
         let mut found_ref = false;
-        let mut have_prev = rcache_lookup_try(RcacheLookupTryArgs {
+        let mut have_prev = rcache_lookup_try(
             rel,
-            meta_buf: meta_buf.as_ptr(),
+            meta_buf.as_ptr(),
             nscopes,
-            dir_blk: scope_dir_blk,
-            dir_gen: scope_dir_gen,
-            ref_out: &mut old_ref,
-            out: &mut prev,
-            ext_out: &mut old_ext,
-            next_out: &mut nold_ext,
-            found_ref_out: &mut found_ref,
-        })?;
+            scope_dir_blk,
+            scope_dir_gen,
+            &mut old_ref,
+            &mut prev,
+            &mut old_ext,
+            &mut nold_ext,
+            &mut found_ref,
+        )?;
         let (mut next_seq, mut retired_seq) = (1u64, 0u64);
         let mut legacy_dir: Vec<CSiftTransformDirEntry> = Vec::new();
         let mut legacy_out: Vec<CSiftTransformOutEntry> = Vec::new();
@@ -384,17 +372,17 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
             let (raw, len) = read_sec_raw_try(rel, old_part, SEC_TRANSFORM_EVENT)?;
             note_root_read();
             if !raw.is_null() {
-                let res = rcache_install_try(RcacheInstallTryArgs {
+                let res = rcache_install_try(
                     rel,
                     scope_dir_gen,
                     scope_dir_blk,
-                    sref: &old_ref,
-                    raw: raw.cast(),
-                    raw_len: len,
-                    root_ext: old_ext,
-                    nroot_ext: nold_ext,
-                    pin_out: &mut prev,
-                });
+                    &old_ref,
+                    raw.cast(),
+                    len,
+                    old_ext,
+                    nold_ext,
+                    &mut prev,
+                );
                 pg_free(raw);
                 have_prev = res?;
             }
@@ -545,16 +533,16 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                     dst_idx: o.dst_idx,
                 })
                 .collect();
-            write_root_merged_inner(WriteRootMergedInnerArgs {
+            write_root_merged_inner(
                 rel,
                 next_seq,
                 retired_seq,
-                prev_dir: prev_dir_sl,
-                new_dir: &new_dir,
-                prev_out: prev_out_sl,
-                new_out: &new_out_c,
-                keep_raw: true,
-            })
+                prev_dir_sl,
+                &new_dir,
+                prev_out_sl,
+                &new_out_c,
+                true,
+            )
         })();
         sift_transform_root_free(&mut prev);
         let (root_ref, root_raw, root_raw_len) = build_res?;
@@ -602,17 +590,17 @@ pub(crate) unsafe fn sift_rs_xform_finish_prepared(
                 sift_f2s_unnamed_named(rel);
             })?;
             if commit && !p.root_raw.is_null() {
-                let _ = rcache_install_try(RcacheInstallTryArgs {
+                let _ = rcache_install_try(
                     rel,
-                    scope_dir_gen: 0,
-                    scope_dir_blk: INVALID_BLOCK_NUMBER,
-                    sref: &p.sref,
-                    raw: p.root_raw.cast(),
-                    raw_len: p.root_raw_len,
-                    root_ext: ptr::null(),
-                    nroot_ext: 0,
-                    pin_out: ptr::null_mut(),
-                });
+                    0,
+                    INVALID_BLOCK_NUMBER,
+                    &p.sref,
+                    p.root_raw.cast(),
+                    p.root_raw_len,
+                    ptr::null(),
+                    0,
+                    ptr::null_mut(),
+                );
             }
             p.active = false;
         }

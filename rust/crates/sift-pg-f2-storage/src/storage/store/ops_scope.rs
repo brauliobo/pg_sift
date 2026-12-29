@@ -13,7 +13,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::handles::SiftScopeLayout;
-use sift_f2_part::store::ops::StoreStateArgs;
 use sift_f2_part::store::ops::{
     ScopeMemoKey, ScopePlanMemo, merge_scope_time_windows, twohop_dirty_lookup_pages_cost,
 };
@@ -58,17 +57,16 @@ fn scope_time_span(
         let cap = nquals.max(1) as usize;
         let mut los = vec![0i64; cap];
         let mut his = vec![0i64; cap];
-        let (op_valid, op_windows) =
-            super::op_dispatch_meta::windows(super::op_dispatch_meta::WindowsArgs {
-                rel,
-                store: s,
-                quals: quals.cast_mut(),
-                att: attno,
-                count: nquals,
-                leaf: leaf as u64,
-                los: los.as_mut_ptr().cast(),
-                his: his.as_mut_ptr().cast(),
-            })?;
+        let (op_valid, op_windows) = super::op_dispatch_meta::windows(
+            rel,
+            s,
+            quals.cast_mut(),
+            attno,
+            nquals,
+            leaf as u64,
+            los.as_mut_ptr().cast(),
+            his.as_mut_ptr().cast(),
+        )?;
         if !op_valid {
             return Ok(CSiftScopeSpan::default());
         }
@@ -257,18 +255,18 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
                     u64::from(key_type),
                 )?;
                 let (km, codes, n) = (kc_map, kc_values.cast::<i64>(), kc_distinct as u32);
-                super::op_dispatch_meta::key_members(super::op_dispatch_meta::KeyMembersArgs {
+                super::op_dispatch_meta::key_members(
                     heap,
                     rel,
                     snap,
-                    map: km,
-                    codes: codes.cast(),
-                    out: out.cast(),
+                    km,
+                    codes.cast(),
+                    out.cast(),
                     ord,
-                    count: u64::from(n),
-                    member_type: u64::from(member_type),
+                    u64::from(n),
+                    u64::from(member_type),
                     by_key,
-                })?;
+                )?;
                 let count = if by_key { n as usize } else { 1 };
                 for i in 0..count {
                     router.add(i).write(ptr::null());
@@ -276,16 +274,14 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
                     if on > 0 && !om.is_null() {
                         let span = scope_time_span(rel, quals, nquals)?;
                         let br_router = super::op_dispatch_meta::build_router(
-                            super::op_dispatch_meta::BuildRouterArgs {
-                                rel: rel,
-                                snap: snap,
-                                codes: codes.add(i).cast(),
-                                map: km,
-                                span: (&raw const span).cast_mut().cast(),
-                                ord: ord,
-                                count: if by_key { 1 } else { u64::from(n) },
-                                context: cx.cast(),
-                            },
+                            rel,
+                            snap,
+                            codes.add(i).cast(),
+                            km,
+                            (&raw const span).cast_mut().cast(),
+                            ord,
+                            if by_key { 1 } else { u64::from(n) },
+                            cx.cast(),
                         )?;
                         router.add(i).write(br_router.cast_const().cast());
                     }
@@ -333,17 +329,17 @@ pub unsafe extern "C" fn sift_rs_scope_route_key(
     summary: *mut u32,
 ) -> bool {
     run_store(ptr::null_mut(), false, || {
-        super::op_dispatch_meta::route_key(super::op_dispatch_meta::RouteKeyArgs {
+        super::op_dispatch_meta::route_key(
             root,
-            fact: fact.cast(),
-            pairs: pairs.cast(),
-            index: ix.cast(),
-            ord: ord.cast(),
-            keys: keys.cast(),
-            fact_att: fact_att.into(),
-            pairs_att: pairs_att.into(),
-            summary_out: summary,
-        })
+            fact.cast(),
+            pairs.cast(),
+            ix.cast(),
+            ord.cast(),
+            keys.cast(),
+            fact_att.into(),
+            pairs_att.into(),
+            summary,
+        )
     })
 }
 pub unsafe extern "C" fn sift_rs_scope_route_member(
@@ -572,16 +568,8 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
             if let Some((epoch, inval, cid)) = stamp {
                 let mk = memo_key(base_oid, summary_oid, ord, ks);
                 SCOPE_MEMO.with(|m| {
-                    m.borrow_mut().store_state(StoreStateArgs {
-                        epoch,
-                        key: mk,
-                        inval,
-                        cid,
-                        ok,
-                        published: pub_v,
-                        dirty_members: dm_v,
-                        dirty_lookup_pages: pages_v,
-                    });
+                    m.borrow_mut()
+                        .store_state(epoch, mk, inval, cid, ok, pub_v, dm_v, pages_v);
                 });
             }
             Ok(ok)
@@ -626,7 +614,8 @@ pub unsafe extern "C" fn sift_rs_scope_route_share_est(
         })
     }
 }
-struct BuildRouterCommonArgs {
+
+fn build_router_common(
     index: *mut sift_abi::HostRel,
     summary: *mut c_void,
     ord: c_int,
@@ -635,32 +624,18 @@ struct BuildRouterCommonArgs {
     nkeys: c_int,
     cx: *mut sift_abi::HostMemCtx,
     member: bool,
-}
-fn build_router_common(
-    BuildRouterCommonArgs {
-        index,
-        summary,
-        ord,
-        snap,
-        keys,
-        nkeys,
-        cx,
-        member,
-    }: BuildRouterCommonArgs,
 ) -> Result<*const c_void, SiftError> {
     let mut errctx = [0u8; super::types::SIFT_ERRCTX_BYTES];
     pg_errctx_push(&mut errctx, index)?;
     let r = super::op_dispatch_meta::build_storage_router(
-        super::op_dispatch_meta::BuildStorageRouterArgs {
-            index,
-            summary,
-            snap,
-            keys: keys.cast_mut().cast(),
-            ord,
-            count: nkeys,
-            context: cx.cast(),
-            member,
-        },
+        index,
+        summary,
+        snap,
+        keys.cast_mut().cast(),
+        ord,
+        nkeys,
+        cx.cast(),
+        member,
     );
     pg_errctx_pop(&mut errctx);
     let op_router = r?;
@@ -676,16 +651,7 @@ pub unsafe extern "C" fn sift_rs_scope_build_router(
     cx: *mut sift_abi::HostMemCtx,
 ) -> *const c_void {
     run_store(index, ptr::null(), || {
-        build_router_common(BuildRouterCommonArgs {
-            index,
-            summary: summary.cast(),
-            ord,
-            snap,
-            keys,
-            nkeys,
-            cx,
-            member: false,
-        })
+        build_router_common(index, summary.cast(), ord, snap, keys, nkeys, cx, false)
     })
 }
 pub unsafe extern "C" fn sift_rs_scope_build_member_router(
@@ -698,16 +664,16 @@ pub unsafe extern "C" fn sift_rs_scope_build_member_router(
     cx: *mut sift_abi::HostMemCtx,
 ) -> *const c_void {
     run_store(index, ptr::null(), || {
-        build_router_common(BuildRouterCommonArgs {
+        build_router_common(
             index,
-            summary: summary.cast(),
+            summary.cast(),
             ord,
             snap,
-            keys: members,
-            nkeys: nmembers,
+            members,
+            nmembers,
             cx,
-            member: true,
-        })
+            true,
+        )
     })
 }
 pub unsafe extern "C" fn sift_rs_scope_probe_members(
@@ -722,18 +688,17 @@ pub unsafe extern "C" fn sift_rs_scope_probe_members(
     keep: *mut bool,
 ) -> bool {
     run_store(index, false, || {
-        let op_found =
-            super::op_dispatch_meta::probe_members(super::op_dispatch_meta::ProbeMembersArgs {
-                index,
-                summary: summary.cast(),
-                snap,
-                keys: keys.cast_mut().cast(),
-                members: members.cast_mut().cast(),
-                keep: keep.cast(),
-                ord,
-                nkeys: nkeys.max(0) as u64,
-                nmembers: nmembers.max(0) as u64,
-            })?;
+        let op_found = super::op_dispatch_meta::probe_members(
+            index,
+            summary.cast(),
+            snap,
+            keys.cast_mut().cast(),
+            members.cast_mut().cast(),
+            keep.cast(),
+            ord,
+            nkeys.max(0) as u64,
+            nmembers.max(0) as u64,
+        )?;
         Ok(op_found)
     })
 }

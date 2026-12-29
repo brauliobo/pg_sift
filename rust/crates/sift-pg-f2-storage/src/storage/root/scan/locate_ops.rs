@@ -40,16 +40,16 @@ struct PinMeta {
 unsafe fn read_pin_meta(pin: *const CSiftF2PartPin) -> PinMeta {
     unsafe {
         let mut m: PinMeta = core::mem::zeroed();
-        sift_f2s3_loc_pin_meta(SiftF2s3LocPinMetaArgs {
+        sift_f2s3_loc_pin_meta(
             pin,
-            ng_out: &mut m.ng,
-            gdir_out: &mut m.gdir,
-            tid_min_out: &mut m.tid_min,
-            tid_max_out: &mut m.tid_max,
-            nrows_out: &mut m.nrows,
-            ext_flags_out: &mut m.ext_flags,
-            part_out: &mut m.part,
-        });
+            &mut m.ng,
+            &mut m.gdir,
+            &mut m.tid_min,
+            &mut m.tid_max,
+            &mut m.nrows,
+            &mut m.ext_flags,
+            &mut m.part,
+        );
         m
     }
 }
@@ -65,16 +65,9 @@ unsafe fn try_tid_dir_grans(
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
         crate::f2::storage::common::check_eb(
-            sift_f2s3_loc_tid_dir_grans_try(SiftF2s3LocTidDirGransTryArgs {
-                rel,
-                pin,
-                tid,
-                build,
-                gids_out: &mut gptr,
-                n_out: &mut ng,
-                ok_out: &mut ok,
-                err: &mut eb,
-            }),
+            sift_f2s3_loc_tid_dir_grans_try(
+                rel, pin, tid, build, &mut gptr, &mut ng, &mut ok, &mut eb,
+            ),
             &eb,
         )?;
         if !ok {
@@ -161,37 +154,21 @@ unsafe fn part_granules(
         Ok(out)
     }
 }
-struct VisitDescArgs<'a0, 'a1, 'a2> {
+
+unsafe fn visit_desc(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
-    entry: &'a0 CSiftPartitionEntry,
-    desc: &'a1 CSiftPartDesc,
+    entry: &CSiftPartitionEntry,
+    desc: &CSiftPartDesc,
     tail: *const c_void,
     lo: u64,
     hi: u64,
     one_block: bool,
     load_fn: *const c_void,
-    visitor: GranuleVisitor<'a2>,
+    visitor: GranuleVisitor<'_>,
     range: *const c_void,
     packed_fn: *const c_void,
     packed_arg: *mut c_void,
-}
-unsafe fn visit_desc(
-    VisitDescArgs {
-        rel,
-        store,
-        entry,
-        desc,
-        tail,
-        lo,
-        hi,
-        one_block,
-        load_fn,
-        visitor,
-        range,
-        packed_fn,
-        packed_arg,
-    }: VisitDescArgs<'_, '_, '_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         #[cfg(feature = "testing")]
@@ -232,47 +209,37 @@ unsafe fn visit_desc(
             let possible = in_part && candidate != -1;
             let (mut stop, mut cached_hit) = (false, false);
             if candidate >= 0 && hashed {
-                let st = sift_f2s3_loc_gcache_has_try(
+                sift_f2s3_loc_gcache_has_try(
                     rel,
                     store,
                     pin,
                     candidate as u32,
                     load_fn,
                     &mut cached_hit,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                )?;
             }
             if candidate >= 0 && (!hashed || cached_hit) {
-                (sift_f2s3_loc_visit_gran_try(SiftF2s3LocVisitGranTryArgs {
+                (sift_f2s3_loc_visit_gran_try(
                     rel,
                     store,
                     pin,
                     entry,
                     tail,
-                    g: candidate as u32,
+                    candidate as u32,
                     lo,
                     hi,
                     one_block,
                     load_fn,
                     visitor,
-                    stop_out: &mut stop,
-                }))?;
+                    &mut stop,
+                ))?;
                 return Ok(stop);
             }
             if possible && (hashed || (!load_fn.is_null() && ng > GRAN_INDEX_MIN_GRANULES)) {
                 let gids = if hashed {
                     let mut hits_ptr = ptr::null_mut();
                     let mut nhits: c_int = 0;
-                    let st = sift_f2s3_loc_hash_find_try(
-                        rel,
-                        pin,
-                        lo,
-                        &mut hits_ptr,
-                        &mut nhits,
-                        &mut eb,
-                    );
-                    sift_pg_base::pg::error::check_status(st, &eb)?;
+                    sift_f2s3_loc_hash_find_try(rel, pin, lo, &mut hits_ptr, &mut nhits)?;
                     let nh = usize::try_from(nhits).unwrap_or(0);
                     let hits = opt_slice(hits_ptr, nh);
                     let gd = opt_slice(gdir.cast::<GranuleDescC>(), ng as usize);
@@ -314,40 +281,20 @@ unsafe fn visit_desc(
                     part_granules(rel, pin, lo, hi, range)?
                 };
                 for g in gids {
-                    (sift_f2s3_loc_visit_gran_try(SiftF2s3LocVisitGranTryArgs {
-                        rel,
-                        store,
-                        pin,
-                        entry,
-                        tail,
-                        g,
-                        lo,
-                        hi,
-                        one_block,
-                        load_fn,
-                        visitor,
-                        stop_out: &mut stop,
-                    }))?;
+                    (sift_f2s3_loc_visit_gran_try(
+                        rel, store, pin, entry, tail, g, lo, hi, one_block, load_fn, visitor,
+                        &mut stop,
+                    ))?;
                     if stop {
                         break;
                     }
                 }
             } else if possible {
                 for g in 0..ng {
-                    (sift_f2s3_loc_visit_gran_try(SiftF2s3LocVisitGranTryArgs {
-                        rel,
-                        store,
-                        pin,
-                        entry,
-                        tail,
-                        g,
-                        lo,
-                        hi,
-                        one_block,
-                        load_fn,
-                        visitor,
-                        stop_out: &mut stop,
-                    }))?;
+                    (sift_f2s3_loc_visit_gran_try(
+                        rel, store, pin, entry, tail, g, lo, hi, one_block, load_fn, visitor,
+                        &mut stop,
+                    ))?;
                     if stop {
                         break;
                     }
@@ -427,21 +374,21 @@ pub unsafe fn tid_scan_visit_res(
                     &*(*view.partlists.add(pi)).parts.add(pj),
                     sift_f2s3_loc_tail_at(sc.view, slot.partition),
                 );
-                match visit_desc(VisitDescArgs {
-                    rel: sc.rel,
-                    store: sc.store.cast(),
-                    entry: entry,
-                    desc: desc,
-                    tail: tail,
-                    lo: lo,
-                    hi: hi,
-                    one_block: one_block,
-                    load_fn: load,
-                    visitor: GranuleVisitor::Scan { callback: cb, arg },
-                    range: ptr::null(),
-                    packed_fn: ptr::null(),
-                    packed_arg: ptr::null_mut(),
-                }) {
+                match visit_desc(
+                    sc.rel,
+                    sc.store.cast(),
+                    entry,
+                    desc,
+                    tail,
+                    lo,
+                    hi,
+                    one_block,
+                    load,
+                    GranuleVisitor::Scan { callback: cb, arg },
+                    ptr::null(),
+                    ptr::null(),
+                    ptr::null_mut(),
+                ) {
                     Ok(stop) => stop,
                     Err(e) => {
                         err_res = Err(e);
@@ -493,16 +440,7 @@ pub unsafe fn sift_f2_locate_ordinal(
 ) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, false, |out| {
-            sift_f2s3_loc_ordinal_try(SiftF2s3LocOrdinalTryArgs {
-                rel,
-                store,
-                entry,
-                desc,
-                granule,
-                row,
-                loc,
-                found_out: out,
-            })
+            sift_f2s3_loc_ordinal_try(rel, store, entry, desc, granule, row, loc, out)
         })
     }
 }
@@ -546,16 +484,16 @@ pub unsafe fn sift_f2_locate_order(
                         let (mut ng, mut gdir, mut tmin, mut tmax) =
                             (0u32, ptr::null(), 0u64, 0u64);
                         let (mut nrows, mut eflags, mut part_p) = (0u64, 0u8, ptr::null());
-                        sift_f2s3_loc_pin_meta(SiftF2s3LocPinMetaArgs {
+                        sift_f2s3_loc_pin_meta(
                             pin,
-                            ng_out: &mut ng,
-                            gdir_out: &mut gdir,
-                            tid_min_out: &mut tmin,
-                            tid_max_out: &mut tmax,
-                            nrows_out: &mut nrows,
-                            ext_flags_out: &mut eflags,
-                            part_out: &mut part_p,
-                        });
+                            &mut ng,
+                            &mut gdir,
+                            &mut tmin,
+                            &mut tmax,
+                            &mut nrows,
+                            &mut eflags,
+                            &mut part_p,
+                        );
                         let in_part = tmax >= tid && tmin <= tid;
                         let indexed = ng > GRAN_INDEX_MIN_GRANULES;
                         let found = if in_part && indexed {
@@ -592,37 +530,21 @@ pub unsafe fn sift_f2_locate_order(
         })
     }
 }
-pub(super) struct SiftF2s3LocIndexedProbeRsArgs<'a0, 'a1> {
-    pub(super) rel: *mut HostRel,
-    pub(super) store: *mut sift_pg_table::types::CSiftF2Store,
-    pub(super) v: *const CSiftPlanSnapshot,
-    pub(super) ix: &'a0 mut TidIndex,
-    pub(super) tid: u64,
-    pub(super) load_fn: *const c_void,
-    pub(super) visitor: GranuleVisitor<'a1>,
-    pub(super) packed_fn: *const c_void,
-    pub(super) packed_arg: *mut c_void,
-    pub(super) stable: bool,
-    pub(super) try_slabs: bool,
-    pub(super) loc: *mut CSiftF2Loc,
-    pub(super) found_out: &'a1 mut bool,
-}
+
 pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
-    SiftF2s3LocIndexedProbeRsArgs {
-        rel,
-        store,
-        v,
-        ix,
-        tid,
-        load_fn,
-        visitor,
-        packed_fn,
-        packed_arg,
-        stable,
-        try_slabs,
-        loc,
-        found_out,
-    }: SiftF2s3LocIndexedProbeRsArgs<'_, '_>,
+    rel: *mut HostRel,
+    store: *mut sift_pg_table::types::CSiftF2Store,
+    v: *const CSiftPlanSnapshot,
+    ix: &mut TidIndex,
+    tid: u64,
+    load_fn: *const c_void,
+    visitor: GranuleVisitor<'_>,
+    packed_fn: *const c_void,
+    packed_arg: *mut c_void,
+    stable: bool,
+    try_slabs: bool,
+    loc: *mut CSiftF2Loc,
+    found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (view, mut found) = (&*v, false);
@@ -642,21 +564,21 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                             hint = Some((hpi, hpj));
                             let entry = &*view.partitions.add(pi);
                             let tail = sift_f2s3_loc_tail_at(v, hpi);
-                            found = visit_desc(VisitDescArgs {
+                            found = visit_desc(
                                 rel,
                                 store,
                                 entry,
                                 desc,
                                 tail,
-                                lo: tid,
-                                hi: tid,
-                                one_block: true,
+                                tid,
+                                tid,
+                                true,
                                 load_fn,
                                 visitor,
-                                range: ptr::null(),
+                                ptr::null(),
                                 packed_fn,
                                 packed_arg,
-                            })?;
+                            )?;
                         }
                     }
                 }
@@ -670,21 +592,21 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                     let entry = &*view.partitions.add(pi);
                     let desc = &*(*view.partlists.add(pi)).parts.add(pj);
                     let tail = sift_f2s3_loc_tail_at(v, slot.partition);
-                    match visit_desc(VisitDescArgs {
+                    match visit_desc(
                         rel,
                         store,
                         entry,
                         desc,
                         tail,
-                        lo: tid,
-                        hi: tid,
-                        one_block: true,
+                        tid,
+                        tid,
+                        true,
                         load_fn,
                         visitor,
-                        range: ptr::null(),
+                        ptr::null(),
                         packed_fn,
                         packed_arg,
-                    }) {
+                    ) {
                         Ok(true) => {
                             hit_slot = Some((slot.partition, slot.part));
                             true
@@ -712,21 +634,21 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                 for j in 0..usize::try_from(list.nparts).unwrap_or(0) {
                     let d = &*list.parts.add(j);
                     if d.tid_max == 0 || (d.tid_min <= tid && d.tid_max >= tid) {
-                        if visit_desc(VisitDescArgs {
+                        if visit_desc(
                             rel,
                             store,
                             entry,
-                            desc: d,
-                            tail: ptr::null(),
-                            lo: tid,
-                            hi: tid,
-                            one_block: true,
+                            d,
+                            ptr::null(),
+                            tid,
+                            tid,
+                            true,
                             load_fn,
                             visitor,
-                            range: ptr::null(),
+                            ptr::null(),
                             packed_fn,
                             packed_arg,
-                        })? {
+                        )? {
                             found = true;
                             break 'cand;
                         }
@@ -765,24 +687,24 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                         &mut fresh
                     };
                     let mut in_range = false;
-                    let st = sift_f2s3_loc_slab_env_try(SiftF2s3LocSlabEnvTryArgs {
+                    let st = sift_f2s3_loc_slab_env_try(
                         rel,
                         store,
-                        snap_ver: view.manifest_version,
+                        view.manifest_version,
                         entry,
-                        l0_head_inout: &mut env.l0_head,
-                        appends_inout: &mut env.appends,
-                        l0_known_inout: &mut env.l0_known,
-                        head_inout: &mut env.head,
-                        stamp_inout: &mut env.stamp,
-                        tid_min_inout: &mut env.tid_min,
-                        tid_max_inout: &mut env.tid_max,
-                        known_inout: &mut env.known,
+                        &mut env.l0_head,
+                        &mut env.appends,
+                        &mut env.l0_known,
+                        &mut env.head,
+                        &mut env.stamp,
+                        &mut env.tid_min,
+                        &mut env.tid_max,
+                        &mut env.known,
                         tid,
-                        refresh: pass == 1,
-                        in_range_out: &mut in_range,
-                        err: &mut ceb,
-                    });
+                        pass == 1,
+                        &mut in_range,
+                        &mut ceb,
+                    );
                     sift_pg_base::pg::error::check_status(st, &ceb)?;
                     if env.l0_head == INVALID_BLOCK_NUMBER {
                         continue;
@@ -886,75 +808,59 @@ unsafe fn locate_published_in_pins(
     unsafe {
         let mut found = false;
         let st = crate::storage::root::scan::loc::loc_point_rs(
-            crate::storage::root::scan::loc::LocPointRsArgs {
-                pins: pins.cast(),
-                rel,
-                store,
-                tid,
-                live_only,
-                published: true,
-                range,
-                xc: ptr::null_mut(),
-                accept,
-                remap,
-                check: ptr::null(),
-                packed: ptr::null_mut(),
-                arg,
-                loc,
-                version: ptr::null_mut(),
-                found_out: &mut found,
-                err: ceb,
-            },
+            pins.cast(),
+            rel,
+            store,
+            tid,
+            live_only,
+            true,
+            range,
+            ptr::null_mut(),
+            accept,
+            remap,
+            ptr::null(),
+            ptr::null_mut(),
+            arg,
+            loc,
+            ptr::null_mut(),
+            &mut found,
+            ceb,
         );
         crate::f2::storage::common::check_eb(st, ceb)?;
         Ok(found)
     }
 }
-#[derive(Debug)]
-pub struct SiftF2LocateReadInArgs {
-    pub pins: *mut sift_abi::HostMemCtx,
-    pub rel: *mut HostRel,
-    pub store: *mut sift_pg_table::types::CSiftF2Store,
-    pub tid: u64,
-    pub live: *mut c_void,
-    pub remap: *const c_void,
-    pub arg: *mut c_void,
-    pub loc: *mut CSiftF2Loc,
-}
+
 pub unsafe fn sift_f2_locate_read_in(
-    SiftF2LocateReadInArgs {
-        pins,
-        rel,
-        store,
-        tid,
-        live,
-        remap,
-        arg,
-        loc,
-    }: SiftF2LocateReadInArgs,
+    pins: *mut sift_abi::HostMemCtx,
+    rel: *mut HostRel,
+    store: *mut sift_pg_table::types::CSiftF2Store,
+    tid: u64,
+    live: *mut c_void,
+    remap: *const c_void,
+    arg: *mut c_void,
+    loc: *mut CSiftF2Loc,
 ) -> bool {
     unsafe {
         pg_rs_call_out(rel, false, |out, eb| {
             crate::storage::root::scan::loc::loc_point_rs(
-                crate::storage::root::scan::loc::LocPointRsArgs {
-                    pins: pins.cast(),
-                    rel,
-                    store,
-                    tid,
-                    live_only: true,
-                    published: false,
-                    range: ptr::null(),
-                    xc: live,
-                    accept: ptr::null(),
-                    remap,
-                    check: ptr::null(),
-                    packed: ptr::null_mut(),
-                    arg,
-                    loc,
-                    version: ptr::null_mut(),
-                    found_out: out,
-                    err: eb,
-                },
+                pins.cast(),
+                rel,
+                store,
+                tid,
+                true,
+                false,
+                ptr::null(),
+                live,
+                ptr::null(),
+                remap,
+                ptr::null(),
+                ptr::null_mut(),
+                arg,
+                loc,
+                ptr::null_mut(),
+                out,
+                eb,
             )
         })
     }

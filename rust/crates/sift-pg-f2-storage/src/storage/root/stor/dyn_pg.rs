@@ -92,9 +92,8 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
     secs: *const CSecInput,
     nsec: c_int,
     out: &mut CDynProbe,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *out = CDynProbe::default();
         let res = (|| -> Result<(), SiftError> {
             let ri = stor_rel_info(rel, ptr::null_mut());
@@ -276,7 +275,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
             Ok(())
         })();
         unit_to_status(res, err)
-    }
+    })
 }
 pub unsafe fn sift_r3_dyn_builder_create_try(
     jsonb_att: i16,
@@ -284,23 +283,24 @@ pub unsafe fn sift_r3_dyn_builder_create_try(
     gran_ends: *const u32,
     ng: u32,
     out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let cfg = CSiftDynConfig {
-        max_subcols: SIFT_DYN_SUBCOL_DEFAULT,
-        min_rows_promote: 2,
-        granule_rows,
-        blob_threshold: SIFT_DYN_BLOB_THRESHOLD,
-        jsonb_att,
-        granule_ends: gran_ends,
-        ngranule_ends: ng,
-    };
-    let mut r = PartitionTier::new(12, 2, ((&raw const cfg).cast_mut()).cast());
-    let st = unsafe { r.read(err) };
-    if st == SiftStatus::Ok {
-        *out = r.partition;
-    }
-    st
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let cfg = CSiftDynConfig {
+            max_subcols: SIFT_DYN_SUBCOL_DEFAULT,
+            min_rows_promote: 2,
+            granule_rows,
+            blob_threshold: SIFT_DYN_BLOB_THRESHOLD,
+            jsonb_att,
+            granule_ends: gran_ends,
+            ngranule_ends: ng,
+        };
+        let mut r = PartitionTier::new(12, 2, ((&raw const cfg).cast_mut()).cast());
+        let st = unsafe { r.read(err) };
+        if st == SiftStatus::Ok {
+            *out = r.partition;
+        }
+        st
+    })
 }
 pub unsafe fn sift_r3_dyn_builder_free(b: *mut c_void) {
     if b.is_null() {
@@ -316,19 +316,20 @@ pub unsafe fn sift_r3_dyn_builder_finish_serialize_try(
     out_cx: *mut sift_abi::HostMemCtx,
     wire_out: &mut *mut c_void,
     len_out: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = PartitionTier {
-        partition: out_cx.cast(),
-        ..PartitionTier::new(12, 4, b.cast())
-    };
-    r.result_code = i32::from(is_index);
-    let st = unsafe { r.read(err) };
-    if st == SiftStatus::Ok {
-        *wire_out = r.data.cast();
-        *len_out = r.value;
-    }
-    st
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut r = PartitionTier {
+            partition: out_cx.cast(),
+            ..PartitionTier::new(12, 4, b.cast())
+        };
+        r.result_code = i32::from(is_index);
+        let st = unsafe { r.read(err) };
+        if st == SiftStatus::Ok {
+            *wire_out = r.data.cast();
+            *len_out = r.value;
+        }
+        st
+    })
 }
 unsafe fn dyn_read_exc_jsonb(
     v: &CGranuleView,
@@ -348,40 +349,22 @@ unsafe fn dyn_read_exc_jsonb(
         res
     }
 }
-#[derive(Debug)]
-pub struct SiftR3DynProcessGranuleTryArgs<'a0, 'a1, 'a2, 'a3> {
-    pub rel: *mut HostRel,
-    pub probe: &'a0 CDynProbe,
-    pub tmp_part: *const c_void,
-    pub has_dicts: bool,
-    pub rec: *const c_char,
-    pub data_len: u32,
-    pub gd_ptr: *const CGranuleDesc,
-    pub b: *mut c_void,
-    pub row_cx: *mut sift_abi::HostMemCtx,
-    pub scratch: *mut sift_abi::HostMemCtx,
-    pub non_empty: &'a1 mut u64,
-    pub incomplete: &'a2 mut bool,
-    pub err: &'a3 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_r3_dyn_process_granule_try(
-    SiftR3DynProcessGranuleTryArgs {
-        rel,
-        probe,
-        tmp_part,
-        has_dicts,
-        rec,
-        data_len,
-        gd_ptr,
-        b,
-        row_cx,
-        scratch,
-        non_empty,
-        incomplete,
-        err,
-    }: SiftR3DynProcessGranuleTryArgs<'_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    rel: *mut HostRel,
+    probe: &CDynProbe,
+    tmp_part: *const c_void,
+    has_dicts: bool,
+    rec: *const c_char,
+    data_len: u32,
+    gd_ptr: *const CGranuleDesc,
+    b: *mut c_void,
+    row_cx: *mut sift_abi::HostMemCtx,
+    scratch: *mut sift_abi::HostMemCtx,
+    non_empty: &mut u64,
+    incomplete: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let res = (|| -> Result<(), SiftError> {
             let (gd, b_rs) = (&*gd_ptr, *(b.cast::<*mut c_void>()));
             let mut tags = vec![0u8; SIFT_GRANULE_ROWS];
@@ -693,5 +676,5 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
             Ok(())
         })();
         unit_to_status(res, err)
-    }
+    })
 }

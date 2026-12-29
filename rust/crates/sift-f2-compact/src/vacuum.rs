@@ -120,29 +120,16 @@ pub enum VacCompactReqClass {
     L2P2,
 }
 
-#[derive(Debug)]
-pub struct VacClassifyCompactRequestArgs {
-    pub l0_count: u32,
-    pub l0_threshold: u32,
-    pub keep_dead: bool,
-    pub single_dead_l0: bool,
-    pub partition_dead_due: bool,
-    pub cdpages: u32,
-    pub cd_fold_max_pages: u32,
-    pub planned: bool,
-}
 /// Classifies a partition compaction maintenance request (`sift_f2_vac_request_compact`).
 pub const fn vac_classify_compact_request(
-    VacClassifyCompactRequestArgs {
-        l0_count,
-        l0_threshold,
-        keep_dead,
-        single_dead_l0,
-        partition_dead_due,
-        cdpages,
-        cd_fold_max_pages,
-        planned,
-    }: VacClassifyCompactRequestArgs,
+    l0_count: u32,
+    l0_threshold: u32,
+    keep_dead: bool,
+    single_dead_l0: bool,
+    partition_dead_due: bool,
+    cdpages: u32,
+    cd_fold_max_pages: u32,
+    planned: bool,
 ) -> VacCompactReqClass {
     if l0_count >= SIFT_COMPACT_L0_MAX {
         return VacCompactReqClass::L0UrgentP0 { urgency: l0_count };

@@ -9,8 +9,7 @@ pub(crate) use crate::f2::storage::tier::obj::{
     sift_tier_obj_free,
 };
 pub(crate) use crate::f2::storage::tier::obj_parse::{
-    SiftTierObjParseV2RootArgs, sift_tier_obj_parse_header, sift_tier_obj_parse_tail,
-    sift_tier_obj_parse_v2_root,
+    sift_tier_obj_parse_header, sift_tier_obj_parse_tail, sift_tier_obj_parse_v2_root,
 };
 use crate::f2::storage::tier::prefetch::{CRemoteRange, RustTierPrefetch};
 use core::ffi::{c_char, c_int, c_void};
@@ -112,8 +111,8 @@ pub struct CTierObj {
 const _: () = assert!(size_of::<CTierObj>() == 168);
 pub(crate) use crate::f2::storage::store::jsonb::cstr_str;
 use crate::f2::storage::tier::policy::op_dispatch::{
-    SiftR3BeGetTryArgs, SiftR3BeUploadTryArgs, sift_r3_be_get_try, sift_r3_be_head_try,
-    sift_r3_be_upload_try, sift_r3_tier_obj_digest_try, sift_r3_tier_src_read_try,
+    sift_r3_be_get_try, sift_r3_be_head_try, sift_r3_be_upload_try, sift_r3_tier_obj_digest_try,
+    sift_r3_tier_src_read_try,
 };
 #[inline]
 pub(crate) fn stream_base(r: &CTierRemote) -> u64 {
@@ -171,16 +170,16 @@ fn same_bytes(
             want.as_mut_ptr().cast()
         ))?;
         let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-            sift_r3_be_get_try(SiftR3BeGetTryArgs {
+            sift_r3_be_get_try(
                 be,
                 key,
                 off,
-                len: n,
-                dst: got.as_mut_ptr().cast(),
+                n,
+                got.as_mut_ptr().cast(),
                 tier_err,
-                rc_out: output,
-                err: eb,
-            })
+                output,
+                eb,
+            )
         })?;
         if rc == SIFT_TIER_OK && want != got {
             rc = write_tier_err(
@@ -211,16 +210,16 @@ fn digest_stored(
             let ist = sift_host_check_interrupts(&mut eb);
             sift_pg_base::pg::error::check_status(ist, &eb)?;
             sift_pg_base::guard::call_host(|__err| {
-                sift_r3_be_get_try(SiftR3BeGetTryArgs {
+                sift_r3_be_get_try(
                     be,
                     key,
                     off,
-                    len: n,
-                    dst: buf.as_mut_ptr().cast(),
+                    n,
+                    buf.as_mut_ptr().cast(),
                     tier_err,
-                    rc_out: &mut rc,
-                    err: __err,
-                })
+                    &mut rc,
+                    __err,
+                )
             })?;
             if rc != SIFT_TIER_OK {
                 break;
@@ -385,30 +384,17 @@ fn verify_object(
         Ok(SIFT_TIER_OK)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsTierUploadOptsArgs {
-    pub be: *mut CTierBackend,
-    pub key: *const c_char,
-    pub part: *const sift_pg_col::host::types::CSiftPart,
-    pub policy_id: u32,
-    pub now: i64,
-    pub v2: bool,
-    pub rref: *mut SiftTierPartRefC,
-    pub tier_err: *mut SiftTierErrC,
-    pub rc_out: *mut c_int,
-}
+
 pub unsafe fn sift_rs_tier_upload_opts(
-    SiftRsTierUploadOptsArgs {
-        be,
-        key,
-        part,
-        policy_id,
-        now,
-        v2,
-        rref,
-        tier_err,
-        rc_out,
-    }: SiftRsTierUploadOptsArgs,
+    be: *mut CTierBackend,
+    key: *const c_char,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    policy_id: u32,
+    now: i64,
+    v2: bool,
+    rref: *mut SiftTierPartRefC,
+    tier_err: *mut SiftTierErrC,
+    rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         if !sift_tier_key_ok(key) {
@@ -448,28 +434,24 @@ pub unsafe fn sift_rs_tier_upload_opts(
         let use_multipart = obj.src_len > single_max && has_multipart;
         let mut hex_buf = [0u8; 65];
         if !use_multipart {
-            sift_pg_base::host_result!(sift_r3_tier_obj_digest_try(
-                &mut obj,
-                &mut crc,
-                sha.as_mut_ptr()
-            ))?;
+            sift_r3_tier_obj_digest_try(&mut obj, &mut crc, sha.as_mut_ptr())?;
             let hex = hex_encode(&sha);
             hex_buf[..64].copy_from_slice(hex.as_bytes());
         }
         let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-            sift_r3_be_upload_try(SiftR3BeUploadTryArgs {
+            sift_r3_be_upload_try(
                 be,
                 key,
-                obj: &mut obj,
+                &mut obj,
                 use_multipart,
-                sha_hex: hex_buf.as_ptr().cast(),
-                crc: &mut crc,
-                sha: sha.as_mut_ptr(),
-                info: &mut info,
+                hex_buf.as_ptr().cast(),
+                &mut crc,
+                sha.as_mut_ptr(),
+                &mut info,
                 tier_err,
-                rc_out: output,
-                err: eb,
-            })
+                output,
+                eb,
+            )
         })?;
         if rc == SIFT_TIER_OK {
             rc = check_stored(be, key, &obj, &info, crc, &sha, tier_err)?;
@@ -551,32 +533,32 @@ pub unsafe fn sift_rs_tier_check_object(
             }
             let mut root = vec![0u8; root_len as usize];
             sift_pg_base::guard::call_host(|__err| {
-                sift_r3_be_get_try(SiftR3BeGetTryArgs {
+                sift_r3_be_get_try(
                     be,
                     key,
-                    off: root_off,
-                    len: u64::from(root_len),
-                    dst: root.as_mut_ptr().cast(),
+                    root_off,
+                    u64::from(root_len),
+                    root.as_mut_ptr().cast(),
                     tier_err,
-                    rc_out: &mut rc,
-                    err: __err,
-                })
+                    &mut rc,
+                    __err,
+                )
             })?;
             let (mut image, mut rmeta) = (ptr::null_mut(), CRemoteRootMeta::default());
             let mut iranges: *mut CRemoteRange = ptr::null_mut();
             let mut rentries: *mut CRemoteIdxEntry = ptr::null_mut();
             if rc == SIFT_TIER_OK {
-                rc = sift_tier_obj_parse_v2_root(SiftTierObjParseV2RootArgs {
-                    buf: root.as_ptr().cast(),
-                    len: root_len,
-                    ref_p: r as *const SiftTierPartRefC,
-                    hdr: &mut hdr,
-                    image: &mut image,
-                    rmeta: (&raw mut rmeta).cast(),
-                    inline_ranges: (&raw mut iranges).cast(),
-                    root_entries: (&raw mut rentries).cast(),
-                    err: tier_err,
-                });
+                rc = sift_tier_obj_parse_v2_root(
+                    root.as_ptr().cast(),
+                    root_len,
+                    r as *const SiftTierPartRefC,
+                    &mut hdr,
+                    &mut image,
+                    (&raw mut rmeta).cast(),
+                    (&raw mut iranges).cast(),
+                    (&raw mut rentries).cast(),
+                    tier_err,
+                );
             }
             if rc == SIFT_TIER_OK {
                 rc = header_names_ref(&hdr, r, ks, tier_err);
@@ -606,16 +588,16 @@ pub unsafe fn sift_rs_tier_check_object(
             }
             let mut first = [0u8; size_of::<SiftRemotePartHeaderC>()];
             sift_pg_base::guard::call_host(|__err| {
-                sift_r3_be_get_try(SiftR3BeGetTryArgs {
+                sift_r3_be_get_try(
                     be,
                     key,
-                    off: 0,
-                    len: hdr_sz,
-                    dst: first.as_mut_ptr().cast(),
+                    0,
+                    hdr_sz,
+                    first.as_mut_ptr().cast(),
                     tier_err,
-                    rc_out: &mut rc,
-                    err: __err,
-                })
+                    &mut rc,
+                    __err,
+                )
             })?;
             if rc == SIFT_TIER_OK {
                 rc = sift_tier_obj_parse_header(first.as_ptr().cast(), &mut hdr, tier_err);

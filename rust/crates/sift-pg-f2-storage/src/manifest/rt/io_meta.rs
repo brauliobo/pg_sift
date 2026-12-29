@@ -1,8 +1,8 @@
 use crate::abi::consts::{SIFT_FORMAT2_MAJOR, SIFT_PART_ID_ANY};
 use crate::manifest::CSiftExtent;
 use crate::manifest::core_io::{
-    SiftRsIosNextRangeArgs, sift_rs_f2_max_block_no, sift_rs_f2_meta_seal, sift_rs_ios_next_range,
-    sift_rs_ios_next_req, sift_rs_ios_seek_range,
+    sift_rs_f2_max_block_no, sift_rs_f2_meta_seal, sift_rs_ios_next_range, sift_rs_ios_next_req,
+    sift_rs_ios_seek_range,
 };
 use crate::manifest::core_walk_meta::{
     sift_rs_f2_check_page_expect, sift_rs_f2_validate_store_meta, sift_rs_ios_mode_policy,
@@ -105,16 +105,16 @@ pub unsafe extern "C" fn sift_rs_ios_next_block_cb(
                 &mut m.blkno,
             )
         } else {
-            sift_rs_ios_next_range(SiftRsIosNextRangeArgs {
-                extents: ios.extents,
-                pagestart: ios.pagestart,
-                nextents: ios.nextents,
-                ext_cursor: &mut ios.ext_cursor,
-                cur_lpage: &mut ios.cur_lpage,
-                end_lpage: ios.end_lpage,
-                out_req_idx: &mut m.req_idx,
-                out_blkno: &mut m.blkno,
-            })
+            sift_rs_ios_next_range(
+                ios.extents,
+                ios.pagestart,
+                ios.nextents,
+                &mut ios.ext_cursor,
+                &mut ios.cur_lpage,
+                ios.end_lpage,
+                &mut m.req_idx,
+                &mut m.blkno,
+            )
         };
         if ok { m.blkno } else { INVALID_BLOCK_NUMBER }
     }
@@ -174,27 +174,16 @@ pub unsafe extern "C" fn sift_ios_begin_range(
         ios_begin_stream(s, mode, end_lpage.saturating_sub(first_lpage))
     });
 }
-pub(crate) struct SiftIosBeginReqsArgs {
-    pub(crate) ios: *mut CSiftExtentReadStream,
-    pub(crate) rel: *mut sift_abi::HostRel,
-    pub(crate) reqs: *const CSiftBlockReq,
-    pub(crate) nreqs: u32,
-    pub(crate) expect_type: u32,
-    pub(crate) expect_gen: u64,
-    pub(crate) expect_part_id: u32,
-    pub(crate) mode: u32,
-}
+
 pub(crate) unsafe fn sift_ios_begin_reqs(
-    SiftIosBeginReqsArgs {
-        ios,
-        rel,
-        reqs,
-        nreqs,
-        expect_type,
-        expect_gen,
-        expect_part_id,
-        mode,
-    }: SiftIosBeginReqsArgs,
+    ios: *mut CSiftExtentReadStream,
+    rel: *mut sift_abi::HostRel,
+    reqs: *const CSiftBlockReq,
+    nreqs: u32,
+    expect_type: u32,
+    expect_gen: u64,
+    expect_part_id: u32,
+    mode: u32,
 ) {
     pg_call_res(rel, || {
         let s = unsafe { &mut *ios };

@@ -219,34 +219,19 @@ pub unsafe fn sift_rdep_add_i64(
 ) {
     unsafe { sift_rdep_add_hash(b, domain, binding_id, rdep_i64_key(key), slice_id) };
 }
-#[derive(Debug)]
-pub struct SiftRdepAddCompositeArgs {
-    pub b: *mut SiftRdepBuilder,
-    pub domain: u8,
-    pub binding_id: u64,
-    pub key_hash: u64,
-    pub p0: *const c_char,
-    pub len0: u32,
-    pub p1: *const c_char,
-    pub len1: u32,
-    pub p2: *const c_char,
-    pub len2: u32,
-    pub slice_id: u32,
-}
+
 pub unsafe fn sift_rdep_add_composite(
-    SiftRdepAddCompositeArgs {
-        b,
-        domain,
-        binding_id,
-        key_hash,
-        p0,
-        len0,
-        p1,
-        len1,
-        p2,
-        len2,
-        slice_id,
-    }: SiftRdepAddCompositeArgs,
+    b: *mut SiftRdepBuilder,
+    domain: u8,
+    binding_id: u64,
+    key_hash: u64,
+    p0: *const c_char,
+    len0: u32,
+    p1: *const c_char,
+    len1: u32,
+    p2: *const c_char,
+    len2: u32,
+    slice_id: u32,
 ) {
     unsafe {
         if b.is_null() {
@@ -419,7 +404,7 @@ pub unsafe fn sift_rdep_builder_finish(
             return ptr::null_mut();
         }
         let keys_slice: &[u8] =
-            { crate::guard::opt_slice(builder.keys.cast::<u8>(), builder.keys_len as usize) };
+            crate::guard::opt_slice(builder.keys.cast::<u8>(), builder.keys_len as usize);
         let recs = slice::from_raw_parts_mut(builder.recs, builder.nrecs as usize);
         if recs.len() > 1 {
             sift_host::sort::sort_unstable_by(&mut recs[..], &mut |x, y| {

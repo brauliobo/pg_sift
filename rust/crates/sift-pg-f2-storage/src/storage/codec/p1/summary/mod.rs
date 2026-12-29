@@ -27,8 +27,8 @@ use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::p1_observe::{
-    ObserveF8ReservoirArgs, P1_FAST_SLOTS, fast_str_slot, hll_add, hll_estimate,
-    observe_f8_reservoir, observe_int_col, scan_key_presence, tags_have_exc, xorshift64,
+    P1_FAST_SLOTS, fast_str_slot, hll_add, hll_estimate, observe_f8_reservoir, observe_int_col,
+    scan_key_presence, tags_have_exc, xorshift64,
 };
 use sift_host::SiftError;
 pub(crate) fn p1_hll_estimate_impl(hll: *const u64) -> u64 {

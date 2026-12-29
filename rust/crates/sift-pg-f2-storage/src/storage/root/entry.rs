@@ -15,7 +15,6 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::Crc32cHasher;
 use sift_f2_wire::tags::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_NO_CRC};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result_out;
 const SIFT_BATCH_STAGED_SMALL: c_int = 1;
 const SIFT_BATCH_STAGED_PUBLISHED: c_int = 2;
@@ -386,9 +385,8 @@ pub unsafe fn sift_rs_f2_key_trusted_gen(
             return Ok(());
         }
         let (mut active_hash, mut change_gen) = (0u32, 0u64);
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2d_key_trusted_gen_read(rel, &mut active_hash, &mut change_gen, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let _eb = SiftErrBuf::default();
+        sift_f2d_key_trusted_gen_read(rel, &mut active_hash, &mut change_gen)?;
         let out = if active_hash == 0 {
             0
         } else if active_hash == sig {
@@ -545,7 +543,7 @@ pub unsafe fn sift_rs_f2_check_section_sums(
                 continue;
             }
             if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-                host_result!(sift_f2d_part_sec_len_try(rel, part, s))?;
+                sift_f2d_part_sec_len_try(rel, part, s)?;
                 continue;
             }
             if (s.flags & SIFT_SEC_FLAG_NO_CRC) != 0 {
@@ -587,14 +585,15 @@ pub unsafe fn sift_rs_f2_check_l0(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     entry: *const c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::guard::run_host_try(err, |eb| sift_f2d_check_l0_try(rel, spec, entry.cast(), eb))
-    }
+    })
 }
-pub unsafe fn sift_rs_f2_check_objects(rel: *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::guard::run_host_try(err, |eb| sift_f2d_check_objects_try(rel, eb)) }
+pub unsafe fn sift_rs_f2_check_objects(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
+        crate::guard::run_host_try(err, |eb| sift_f2d_check_objects_try(rel, eb))
+    })
 }
 /* ---- 6. core/f2/walk.c + core/f2/manifest/pages.c ---- */
 use crate::f2::consts::SIFT_WALK_EAGER;
@@ -620,19 +619,14 @@ pub unsafe fn sift_rs_walk_grow(wr: &mut CWalk, blk: u32) -> Result<(), sift_hos
     }
 }
 pub unsafe extern "C" fn sift_mf_write_image(rel: *mut HostRel, blk: u32, image: *const c_char) {
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(rel, |eb| {
-            sift_rs_mf_write_image(rel, blk, image, eb)
-        })
-    };
+    unsafe { sift_pg_base::pg::frame::pg_result(rel, || sift_rs_mf_write_image(rel, blk, image)) };
 }
 pub unsafe fn sift_rs_mf_write_image(
     rel: *mut HostRel,
     blk: u32,
     image: *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::guard::run_host_try(err, |eb| sift_f2d_mf_write_image_try(rel, blk, image, eb))
-    }
+    })
 }

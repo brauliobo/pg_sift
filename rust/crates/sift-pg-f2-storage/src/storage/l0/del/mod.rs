@@ -21,7 +21,7 @@ pub use crate::storage::l0::del::delete::*;
 pub use crate::storage::l0::del::pend::*;
 pub use crate::storage::l0::del::pend_xlog::*;
 pub use crate::storage::l0::del::pg::{
-    SiftR3DelPdAppendTryArgs, sift_r3_del_gate_finish_try, sift_r3_del_global_vis_removable_fxid,
+    sift_r3_del_gate_finish_try, sift_r3_del_global_vis_removable_fxid,
     sift_r3_del_maint_here_available, sift_r3_del_maint_note_parts_try,
     sift_r3_del_maint_request_fold_try, sift_r3_del_manifest_find_entry_try,
     sift_r3_del_manifest_find_key_try, sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try,
@@ -147,30 +147,17 @@ pub unsafe extern "C" fn sift_pd_apply(
         pg_global::result(|| crate::storage::l0::del::pend_xlog::sift_r3_pd_apply(page, rec, enc));
     }
 }
-#[derive(Debug)]
-pub struct SiftPendDelChainReadyAtArgs {
-    pub rel: *mut HostRel,
-    pub e: *const CPartitionEntryBuf,
-    pub tv: *const CPartTailViewBuf,
-    pub head_page: *const u8,
-    pub min_normal: c_int,
-    pub growing: c_int,
-    pub may_flush_slab: bool,
-    pub urgent: bool,
-    pub blocked_slab: *mut u32,
-}
+
 pub unsafe fn sift_pend_del_chain_ready_at(
-    SiftPendDelChainReadyAtArgs {
-        rel,
-        e,
-        tv,
-        head_page,
-        min_normal,
-        growing,
-        may_flush_slab,
-        urgent,
-        blocked_slab,
-    }: SiftPendDelChainReadyAtArgs,
+    rel: *mut HostRel,
+    e: *const CPartitionEntryBuf,
+    tv: *const CPartTailViewBuf,
+    head_page: *const u8,
+    min_normal: c_int,
+    growing: c_int,
+    may_flush_slab: bool,
+    urgent: bool,
+    blocked_slab: *mut u32,
 ) -> bool {
     unsafe {
         pg_result_out(rel, false, |r| {
@@ -181,12 +168,10 @@ pub unsafe fn sift_pend_del_chain_ready_at(
                 head_page,
                 min_normal,
                 growing,
-                crate::storage::l0::del::route_slab::SiftR3PendDelChainReadyAtArgs {
-                    may_flush_slab,
-                    urgent,
-                    blocked_slab,
-                    out: r,
-                },
+                may_flush_slab,
+                urgent,
+                blocked_slab,
+                r,
             )
         })
     }
@@ -197,17 +182,17 @@ pub unsafe fn sift_pend_del_worker_ready(
     urgent: bool,
 ) -> bool {
     unsafe {
-        sift_pend_del_chain_ready_at(SiftPendDelChainReadyAtArgs {
+        sift_pend_del_chain_ready_at(
             rel,
             e,
-            tv: core::ptr::null(),
-            head_page: core::ptr::null(),
-            min_normal: SIFT_PEND_DEL_FOLD_PAGES,
-            growing: 0,
-            may_flush_slab: true,
+            core::ptr::null(),
+            core::ptr::null(),
+            SIFT_PEND_DEL_FOLD_PAGES,
+            0,
+            true,
             urgent,
-            blocked_slab: core::ptr::null_mut(),
-        })
+            core::ptr::null_mut(),
+        )
     }
 }
 pub(crate) unsafe fn sift_l0_slab_due(
@@ -273,16 +258,14 @@ pub unsafe fn sift_del_bulk(
 ) -> c_int {
     unsafe {
         crate::storage::l0::del::delete::sift_del_bulk_range(
-            crate::storage::l0::del::delete::SiftDelBulkRangeArgs {
-                p_0: rel,
-                p_1: part_id,
-                p_2: key_lo,
-                p_3: core::ptr::null(),
-                p_4: recs_in,
-                p_5: n_in,
-                p_6: fold,
-                p_7: spec,
-            },
+            rel,
+            part_id,
+            key_lo,
+            core::ptr::null(),
+            recs_in,
+            n_in,
+            fold,
+            spec,
         )
     }
 }

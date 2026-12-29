@@ -2,8 +2,7 @@ use crate::f2::manifest::tierdir::build_tier_inner;
 use crate::guard::opt_slice;
 use crate::manifest::CSiftPartTailView;
 use crate::manifest::aux::{
-    SiftRsScopedirMergeArgs, sift_rs_scopedir_format_page, sift_rs_scopedir_merge,
-    sift_rs_scopedir_read,
+    sift_rs_scopedir_format_page, sift_rs_scopedir_merge, sift_rs_scopedir_read,
 };
 use crate::manifest::core::sift_rs_partlist_format_page;
 use crate::manifest::mf::io::{
@@ -18,9 +17,8 @@ use crate::manifest::mf::rt_parts::{
 use crate::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::manifest::mf::rt_write::{find_entry_idx, find_leaf, read_leaves, run_change_inner};
 use crate::manifest::ops::{
-    SiftRsMfFormatDeltaPageArgs, SiftRsMfSplitEntryArgs, sift_mf_fold_entry,
-    sift_mf_refresh_hot_active, sift_rs_mf_format_delta_page, sift_rs_mf_merge_bounds,
-    sift_rs_mf_split_entry,
+    sift_mf_fold_entry, sift_mf_refresh_hot_active, sift_rs_mf_format_delta_page,
+    sift_rs_mf_merge_bounds, sift_rs_mf_split_entry,
 };
 use crate::manifest::owners_batch::sift_rs_mf_split_empty;
 use crate::manifest::pg_io::{pg_call_res, sift_f2_pg_rel_is_index, sift_f2_pg_rel_name};
@@ -28,12 +26,8 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::bounds::BoundBytes;
-use sift_f2_manifest::edit::{
-    ApplyFullPartlistEditArgs, apply_fast_add_fold, apply_full_partlist_edit,
-};
-use sift_f2_manifest::tree_tail::{
-    EvalFastAddPathArgs, PlanTailEditArgs, eval_fast_add_path, plan_tail_edit,
-};
+use sift_f2_manifest::edit::{apply_fast_add_fold, apply_full_partlist_edit};
+use sift_f2_manifest::tree_tail::{eval_fast_add_path, plan_tail_edit};
 use sift_f2_manifest::wire::{
     SIFT_PARTLIST_CAP, SIFT_SCOPEDIR_CAP, SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry,
 };
@@ -86,53 +80,39 @@ fn write_partlist_inner(
     write_pages_inner(rel, &blks, &imgs)?;
     Ok(blks[0])
 }
-struct WriteDeltaInnerArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+
+fn write_delta_inner(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     generation: u64,
     prev_blk: u32,
     prev_gen: u64,
     depth: u16,
-    drop_gens: &'a0 [u64],
-    add_parts: &'a1 [SiftPartDesc],
-    upd_parts: &'a2 [SiftPartDesc],
-    created: &'a3 mut MfCreated,
-    anchor: Option<&'a4 SiftColDeltaAnchor>,
-}
-fn write_delta_inner(
-    WriteDeltaInnerArgs {
-        rel,
-        part_id,
-        generation,
-        prev_blk,
-        prev_gen,
-        depth,
-        drop_gens,
-        add_parts,
-        upd_parts,
-        created,
-        anchor,
-    }: WriteDeltaInnerArgs<'_, '_, '_, '_, '_>,
+    drop_gens: &[u64],
+    add_parts: &[SiftPartDesc],
+    upd_parts: &[SiftPartDesc],
+    created: &mut MfCreated,
+    anchor: Option<&SiftColDeltaAnchor>,
 ) -> Result<u32, SiftError> {
     let blk = created.alloc_page(rel)?;
     let mut img = [0u8; BLCKSZ];
     let anc_ptr = anchor.map_or(ptr::null(), |a| a as *const _);
     unsafe {
-        sift_rs_mf_format_delta_page(SiftRsMfFormatDeltaPageArgs {
-            img: img.as_mut_ptr(),
+        sift_rs_mf_format_delta_page(
+            img.as_mut_ptr(),
             part_id,
             generation,
             prev_blk,
             prev_gen,
             depth,
-            drop_gens: drop_gens.as_ptr(),
-            ndrop: drop_gens.len() as i32,
-            add_parts: add_parts.as_ptr(),
-            nadd: add_parts.len() as i32,
-            upd_parts: upd_parts.as_ptr(),
-            nupdate: upd_parts.len() as i32,
-            anchor: anc_ptr,
-        })
+            drop_gens.as_ptr(),
+            drop_gens.len() as i32,
+            add_parts.as_ptr(),
+            add_parts.len() as i32,
+            upd_parts.as_ptr(),
+            upd_parts.len() as i32,
+            anc_ptr,
+        )
     }?;
     write_image_inner(rel, blk, &img)?;
     Ok(blk)
@@ -180,17 +160,17 @@ pub(crate) fn build_scopes_inner(
         }
         let (mut applied, mut changed, mut merged) = (false, false, ptr::null_mut());
         let mut nmerged = 0i32;
-        let merge_res = sift_rs_scopedir_merge(SiftRsScopedirMergeArgs {
-            existing: cur,
-            nexisting: ncur,
-            updates: e.update_scopes,
-            nupdates: e.nupdate_scopes,
-            expect: e.expect_scopes,
-            out_applied: &mut applied,
-            out_changed: &mut changed,
-            out_merged: &mut merged,
-            out_nmerged: &mut nmerged,
-        });
+        let merge_res = sift_rs_scopedir_merge(
+            cur,
+            ncur,
+            e.update_scopes,
+            e.nupdate_scopes,
+            e.expect_scopes,
+            &mut applied,
+            &mut changed,
+            &mut merged,
+            &mut nmerged,
+        );
         free_opt(cur);
         merge_res?;
         if !e.expect_scopes.is_null() && !e.scope_applied.is_null() {
@@ -292,25 +272,25 @@ fn apply_tail_edit(
         v.has_col_delta
     });
     let tail_gen = if will_need { new_gen_inner(rel, 1)? } else { 0 };
-    let plan = plan_tail_edit(PlanTailEditArgs {
+    let plan = plan_tail_edit(
         ent,
-        view: v.to_core(),
-        meta_format_minor: t.meta.common.format_minor,
-        meta_compat_flags: t.meta.common.compat_flags,
-        set_l0_slab: e.set_l0_slab,
-        new_l0_blk: e.new_l0_slab_blk,
-        new_l0_pages: e.new_l0_pages,
-        new_l0_rows: e.new_l0_rows,
-        set_l0_bounds: e.set_l0_bounds,
-        new_l0_bounds: e.new_l0_bounds,
-        set_pend_del: e.set_pend_del,
-        new_pd_blk: e.new_pend_del_blk,
-        new_pd_pages: e.new_pend_del_pages,
-        new_pd_recs: e.new_pend_del_recs,
-        set_col_delta: e.set_col_delta,
-        new_col_delta: e.new_col_delta,
+        v.to_core(),
+        t.meta.common.format_minor,
+        t.meta.common.compat_flags,
+        e.set_l0_slab,
+        e.new_l0_slab_blk,
+        e.new_l0_pages,
+        e.new_l0_rows,
+        e.set_l0_bounds,
+        e.new_l0_bounds,
+        e.set_pend_del,
+        e.new_pend_del_blk,
+        e.new_pend_del_pages,
+        e.new_pend_del_recs,
+        e.set_col_delta,
+        e.new_col_delta,
         tail_gen,
-    })?;
+    )?;
     let mut new_tail = INVALID_BLOCK_NUMBER;
     if plan.need_new_tail {
         new_tail = created.alloc_page(rel)?;
@@ -374,17 +354,17 @@ pub(crate) fn apply_edit_inner(
                 let (pd, anc, peek_pages) = peek_head_inner(rel, &ent)?;
                 prev_depth = pd;
                 cur_anchor = anc;
-                if let Some(fast_min_xid) = eval_fast_add_path(EvalFastAddPathArgs {
+                if let Some(fast_min_xid) = eval_fast_add_path(
                     f21,
-                    ent: &ent,
-                    relist: e.relist,
-                    ndrop: e.ndrop.max(0) as usize,
-                    nupdate: e.nupdate.max(0) as usize,
-                    add_parts: add_s,
-                    key_order_change_gen: t.meta.key_order_change_gen,
+                    &ent,
+                    e.relist,
+                    e.ndrop.max(0) as usize,
+                    e.nupdate.max(0) as usize,
+                    add_s,
+                    t.meta.key_order_change_gen,
                     has_new_anchor,
                     prev_depth,
-                })? {
+                )? {
                     t.state.pages_read += peek_pages;
                     note_key_edit(rel, ch, e)?;
                     ch.new_min_xid = older_active(ch.new_min_xid, fast_min_xid);
@@ -394,19 +374,19 @@ pub(crate) fn apply_edit_inner(
                     build_tier_inner(rel, t, ch, e, &[], created)?;
                     apply_fast_add_fold(&mut ent, add_s, has_new_anchor);
                     ent.manifest_gen = new_gen_inner(rel, 1)?;
-                    ent.manifest_blk = write_delta_inner(WriteDeltaInnerArgs {
+                    ent.manifest_blk = write_delta_inner(
                         rel,
-                        part_id: ent.part_id,
-                        generation: ent.manifest_gen,
+                        ent.part_id,
+                        ent.manifest_gen,
                         prev_blk,
                         prev_gen,
-                        depth: prev_depth + 1,
-                        drop_gens: &[],
-                        add_parts: add_s,
-                        upd_parts: &[],
+                        prev_depth + 1,
+                        &[],
+                        add_s,
+                        &[],
                         created,
-                        anchor: has_new_anchor.then_some(&cur_anchor),
-                    })?;
+                        has_new_anchor.then_some(&cur_anchor),
+                    )?;
                     did_fast = true;
                 }
             }
@@ -425,20 +405,20 @@ pub(crate) fn apply_edit_inner(
                 let updates = opt_slice(e.update_parts, e.nupdate.max(0) as usize);
                 let expects = (!e.expect_parts.is_null())
                     .then(|| opt_slice(e.expect_parts, e.nupdate.max(0) as usize));
-                let res = apply_full_partlist_edit(ApplyFullPartlistEditArgs {
+                let res = apply_full_partlist_edit(
                     f21,
-                    relist: e.relist,
-                    entry: &mut ent,
+                    e.relist,
+                    &mut ent,
                     cur_parts,
-                    drop_gens: drops,
-                    update_parts: updates,
-                    expect_parts: expects,
-                    add_parts: add_s,
-                    set_col_delta: e.set_col_delta,
-                    new_col_delta: e.new_col_delta,
+                    drops,
+                    updates,
+                    expects,
+                    add_s,
+                    e.set_col_delta,
+                    e.new_col_delta,
                     cur_anchor,
                     prev_depth,
-                })?;
+                )?;
                 for d in &res.dropped {
                     if (d.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
                         sift_mf_pg_phase_visit(19);
@@ -467,19 +447,19 @@ pub(crate) fn apply_edit_inner(
                 if res.use_delta {
                     let merged_updates: Vec<SiftPartDesc> =
                         res.applied_updates.iter().map(|u| u.updated).collect();
-                    ent.manifest_blk = write_delta_inner(WriteDeltaInnerArgs {
+                    ent.manifest_blk = write_delta_inner(
                         rel,
-                        part_id: ent.part_id,
-                        generation: ent.manifest_gen,
+                        ent.part_id,
+                        ent.manifest_gen,
                         prev_blk,
                         prev_gen,
-                        depth: prev_depth + 1,
-                        drop_gens: drops,
-                        add_parts: add_s,
-                        upd_parts: &merged_updates,
+                        prev_depth + 1,
+                        drops,
+                        add_s,
+                        &merged_updates,
                         created,
-                        anchor: res.has_anchor.then_some(&res.anchor),
-                    })?;
+                        res.has_anchor.then_some(&res.anchor),
+                    )?;
                 } else {
                     ch.old.extend_from_slice(&old_blks);
                     ent.manifest_blk = write_partlist_inner(
@@ -564,16 +544,16 @@ pub unsafe extern "C" fn sift_manifest_split(
                 let mut neu = SiftPartitionEntry::default();
                 let mut retired_tail = INVALID_BLOCK_NUMBER;
                 let rname = sift_f2_pg_rel_name(rel.cast());
-                (sift_rs_mf_split_entry(SiftRsMfSplitEntryArgs {
-                    rel_name: rname,
-                    ent: &mut ch.ents[idx],
+                (sift_rs_mf_split_entry(
+                    rname,
+                    &mut ch.ents[idx],
                     split_key,
                     new_id,
-                    parts: &parts,
-                    _nparts: parts.len() as i32,
-                    out_new: &mut neu,
-                    out_retired_tail: &mut retired_tail,
-                }))?;
+                    &parts,
+                    parts.len() as i32,
+                    &mut neu,
+                    &mut retired_tail,
+                ))?;
                 if retired_tail != INVALID_BLOCK_NUMBER {
                     ch.struct_release.push(retired_tail);
                     ch.note_tail_bump(ch.ents[idx].part_id);

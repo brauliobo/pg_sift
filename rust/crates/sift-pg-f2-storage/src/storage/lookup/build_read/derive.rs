@@ -5,9 +5,7 @@ use super::{
     sift_derived_cache_probe,
 };
 use crate::f2::storage::common::host_alloc_bytes;
-use crate::f2::storage::l0::rdep::{
-    SiftRdepAddCompositeArgs, sift_rdep_add_composite, sift_rdep_add_i64,
-};
+use crate::f2::storage::l0::rdep::{sift_rdep_add_composite, sift_rdep_add_i64};
 use crate::f2::storage::lookup::codecs::sift_lookup_elem_str;
 use crate::f2::storage::lookup::deps_writer::{
     sift_deps_writer_max_bytes, sift_deps_writer_used_bytes,
@@ -127,47 +125,34 @@ pub(super) unsafe fn remember_ref(
                 key.lengths[1],
             );
             sift_gran_deps_add_map(&raw mut (*refs).deps, mh as i64);
-            sift_rdep_add_composite(SiftRdepAddCompositeArgs {
-                b: &raw mut (*b).rdep,
-                domain: SIFT_RDEP_DOMAIN_LOOKUP_MAP,
-                binding_id: (*b).spec64,
-                key_hash: mh,
-                p0: key.attribute,
-                len0: key.attribute_len,
-                p1: key.keys[0],
-                len1: key.lengths[0],
-                p2: key.keys[1],
-                len2: key.lengths[1],
-                slice_id: g,
-            });
+            sift_rdep_add_composite(
+                &raw mut (*b).rdep,
+                SIFT_RDEP_DOMAIN_LOOKUP_MAP,
+                (*b).spec64,
+                mh,
+                key.attribute,
+                key.attribute_len,
+                key.keys[0],
+                key.lengths[0],
+                key.keys[1],
+                key.lengths[1],
+                g,
+            );
         }
     }
 }
-pub(super) struct DeriveGranuleArgs<'a0, 'a1, 'a2> {
-    pub(super) b: *mut SiftDerivedListBuild,
-    pub(super) meta: &'a0 CLookupCacheMeta,
-    pub(super) g: u32,
-    pub(super) cols: *const SiftColIn,
-    pub(super) dicts: *const *const SiftDictEnc,
-    pub(super) nrows: c_int,
-    pub(super) selected: *const bool,
-    pub(super) out: *mut SiftColIn,
-    pub(super) dependent: &'a1 mut bool,
-    pub(super) refs: &'a2 mut LookupRefs,
-}
+
 pub(super) unsafe fn derive_granule(
-    DeriveGranuleArgs {
-        b,
-        meta,
-        g,
-        cols,
-        dicts,
-        nrows,
-        selected,
-        out,
-        dependent,
-        refs,
-    }: DeriveGranuleArgs<'_, '_, '_>,
+    b: *mut SiftDerivedListBuild,
+    meta: &CLookupCacheMeta,
+    g: u32,
+    cols: *const SiftColIn,
+    dicts: *const *const SiftDictEnc,
+    nrows: c_int,
+    selected: *const bool,
+    out: *mut SiftColIn,
+    dependent: &mut bool,
+    refs: &mut LookupRefs,
 ) -> bool {
     unsafe {
         let c = (*b).cache;

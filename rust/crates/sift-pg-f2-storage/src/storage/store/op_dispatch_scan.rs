@@ -226,29 +226,17 @@ pub(super) fn router_wants(
         })
     }
 }
-pub(super) struct TakePinArgs {
-    pub(super) window: *mut c_void,
-    pub(super) rel: *mut sift_abi::HostRel,
-    pub(super) schema: *mut sift_abi::handles::SiftColSchema,
-    pub(super) entry: *mut c_void,
-    pub(super) pin: *mut c_void,
-    pub(super) replay: *mut c_void,
-    pub(super) granule: u64,
-    pub(super) eligible: bool,
-    pub(super) scan_arg: *mut c_void,
-}
+
 pub(super) fn take_pin(
-    TakePinArgs {
-        window,
-        rel,
-        schema,
-        entry,
-        pin,
-        replay,
-        granule,
-        eligible,
-        scan_arg,
-    }: TakePinArgs,
+    window: *mut c_void,
+    rel: *mut sift_abi::HostRel,
+    schema: *mut sift_abi::handles::SiftColSchema,
+    entry: *mut c_void,
+    pin: *mut c_void,
+    replay: *mut c_void,
+    granule: u64,
+    eligible: bool,
+    scan_arg: *mut c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
@@ -366,45 +354,31 @@ pub(super) fn patch_widened(
         })
     }
 }
-pub(super) struct PatchGranuleArgs {
-    pub(super) patch: *mut c_void,
-    pub(super) parents: *mut c_void,
-    pub(super) attrs: *mut c_void,
-    pub(super) views: *mut c_void,
-    pub(super) cx: *mut sift_abi::HostMemCtx,
-    pub(super) load: *mut c_void,
-    pub(super) ncols: c_int,
-    pub(super) nrows: c_int,
-    pub(super) callback_arg: *mut c_void,
-}
+
 pub(super) fn patch_granule(
-    PatchGranuleArgs {
-        patch,
-        parents,
-        attrs,
-        views,
-        cx,
-        load,
-        ncols,
-        nrows,
-        callback_arg,
-    }: PatchGranuleArgs,
+    patch: *mut c_void,
+    parents: *mut c_void,
+    attrs: *mut c_void,
+    views: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
+    load: *mut c_void,
+    ncols: c_int,
+    nrows: c_int,
+    callback_arg: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
             crate::f2::manifest::fm_entry::sift_cdi_patch_granule_att(
-                crate::f2::manifest::fm_entry::SiftCdiPatchGranuleAttArgs {
-                    gm: patch.cast(),
-                    ncols,
-                    parent: parents.cast(),
-                    leaf_attno: attrs.cast(),
-                    views: views.cast(),
-                    tids: ptr::null_mut(),
-                    n: nrows,
-                    cx,
-                    load_leaves: load,
-                    load_ctx: callback_arg,
-                },
+                patch.cast(),
+                ncols,
+                parents.cast(),
+                attrs.cast(),
+                views.cast(),
+                ptr::null_mut(),
+                nrows,
+                cx,
+                load,
+                callback_arg,
             );
         })
     }

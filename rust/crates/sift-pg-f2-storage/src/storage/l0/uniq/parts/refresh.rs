@@ -1,27 +1,15 @@
 use super::*;
-pub(super) struct RefreshArgs<'a0, 'a1> {
-    pub(super) f: &'a0 mut PartsFilter,
-    pub(super) index: *mut sift_abi::HostRel,
-    pub(super) heap: *mut sift_abi::HostRel,
-    pub(super) plan: *const c_void,
-    pub(super) probe: &'a1 ProbeRange,
-    pub(super) pfp: u64,
-    pub(super) allow_cover: bool,
-    pub(super) key_fp: CUniqSlabKeyFn,
-    pub(super) arg: *mut c_void,
-}
+
 pub(super) fn refresh(
-    RefreshArgs {
-        f,
-        index,
-        heap,
-        plan,
-        probe,
-        pfp,
-        allow_cover,
-        key_fp,
-        arg,
-    }: RefreshArgs<'_, '_>,
+    f: &mut PartsFilter,
+    index: *mut sift_abi::HostRel,
+    heap: *mut sift_abi::HostRel,
+    plan: *const c_void,
+    probe: &ProbeRange,
+    pfp: u64,
+    allow_cover: bool,
+    key_fp: CUniqSlabKeyFn,
+    arg: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         f.torn = true;
@@ -72,18 +60,9 @@ pub(super) fn refresh(
                         && covered_find(f, &id).is_none()
                     {
                         let mut c: Covered = core::mem::zeroed();
-                        if cover(CoverArgs {
-                            f,
-                            index,
-                            heap,
-                            partition_id: part_id,
-                            partition: i,
-                            part_idx: p as c_int,
-                            d,
-                            key_fp,
-                            arg,
-                            out: &mut c,
-                        })? {
+                        if cover(
+                            f, index, heap, part_id, i, p as c_int, d, key_fp, arg, &mut c,
+                        )? {
                             now.push(c);
                         }
                     }
@@ -274,32 +253,18 @@ pub(super) fn candidate_parts(
 pub(crate) unsafe fn sift_uniq_parts_forget(locator: *const CRelFileLocator) {
     unsafe { sift_r3_uniq_parts_lru_forget(locator) };
 }
-#[derive(Debug)]
-pub struct SiftR3UniqPartsPruneArgs<'a0, 'a1> {
-    pub index: *mut sift_abi::HostRel,
-    pub heap: *mut sift_abi::HostRel,
-    pub plan: *const sift_abi::handles::Plan,
-    pub r: &'a0 CF2KeyRange,
-    pub fp64: u64,
-    pub key_fp: CUniqSlabKeyFn,
-    pub arg: *mut c_void,
-    pub allow_cover: bool,
-    pub cx: *mut sift_abi::HostMemCtx,
-    pub out: &'a1 mut *const c_void,
-}
+
 pub unsafe fn sift_r3_uniq_parts_prune(
-    SiftR3UniqPartsPruneArgs {
-        index,
-        heap,
-        plan,
-        r,
-        fp64,
-        key_fp,
-        arg,
-        allow_cover,
-        cx,
-        out,
-    }: SiftR3UniqPartsPruneArgs<'_, '_>,
+    index: *mut sift_abi::HostRel,
+    heap: *mut sift_abi::HostRel,
+    plan: *const sift_abi::handles::Plan,
+    r: &CF2KeyRange,
+    fp64: u64,
+    key_fp: CUniqSlabKeyFn,
+    arg: *mut c_void,
+    allow_cover: bool,
+    cx: *mut sift_abi::HostMemCtx,
+    out: &mut *const c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         let first =
@@ -372,17 +337,17 @@ pub unsafe fn sift_r3_uniq_parts_prune(
             } else {
                 let mut committed = true;
                 if !f.parts_fp_valid || f.parts_fp != pfp {
-                    refresh(RefreshArgs {
+                    refresh(
                         f,
                         index,
                         heap,
-                        plan: plan.cast(),
-                        probe: &probe,
+                        plan.cast(),
+                        &probe,
                         pfp,
                         allow_cover,
                         key_fp,
                         arg,
-                    })?;
+                    )?;
                     if allow_cover && !sift_r3_uniq_cache_commit() {
                         let old_cx = f.cx;
                         let tomb = filter_make()?;

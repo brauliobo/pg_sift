@@ -196,7 +196,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                         sift_pg_base::guard::host_out(CJrnlXactInfo::default(), |output, eb| {
                             sift_f2s3_jrnl_xid_info_try(false, false, false, output, eb)
                         })?;
-                    host_result!(sift_f2s3_jrnl_raise_trim_try(irel.cast(), xc.next_xid))?;
+                    sift_f2s3_jrnl_raise_trim_try(irel.cast(), xc.next_xid)?;
                 }
             }
         }

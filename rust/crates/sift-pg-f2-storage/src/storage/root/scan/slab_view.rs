@@ -127,34 +127,31 @@ pub unsafe extern "C" fn sift_f2_slab_part(
                     sift_pg_base::pg::error::check_status(st, &ceb)?;
                     let mut rb_ptr = ptr::null_mut();
                     let mut nrows: c_int = 0;
-                    let st =
-                        sift_f2s3_slab_read_try(crate::storage::root::scan::slab::SlabReadRsArgs {
-                            rel,
-                            store,
-                            part_id: u64::from(part_id),
-                            head: dr.header_blk,
-                            limit: dr.nrows as i32,
-                            tid: 0,
-                            rb_out: &mut rb_ptr,
-                            nrows_out: &mut nrows,
-                            err: &mut ceb,
-                        });
+                    let st = sift_f2s3_slab_read_try(
+                        rel,
+                        store,
+                        u64::from(part_id),
+                        dr.header_blk,
+                        dr.nrows as i32,
+                        0,
+                        &mut rb_ptr,
+                        &mut nrows,
+                        &mut ceb,
+                    );
                     sift_pg_base::pg::error::check_status(st, &ceb)?;
                     (rb_ptr, false)
                 };
                 let mut made: CSiftPartDesc = FromZeros::new_zeroed();
                 let mut part = ptr::null_mut();
                 let st = sift_f2s3_slab_build_part_try(
-                    crate::storage::root::scan::slab::SlabBuildPartRsArgs {
-                        rel,
-                        store,
-                        part_id: u64::from(part_id),
-                        rb_in: rb,
-                        copy_first,
-                        d_out: &mut made,
-                        part_out: &mut part,
-                        err: &mut ceb,
-                    },
+                    rel,
+                    store,
+                    u64::from(part_id),
+                    rb,
+                    copy_first,
+                    &mut made,
+                    &mut part,
+                    &mut ceb,
                 );
                 sift_pg_base::pg::error::check_status(st, &ceb)?;
                 if part.is_null() {
@@ -181,17 +178,9 @@ unsafe fn slab_desc_read_impl(
         let mut rb = ptr::null_mut();
         let mut nrows: c_int = 0;
         let mut eb = SiftErrBuf::default();
-        let st = sift_f2s3_slab_read_try(crate::storage::root::scan::slab::SlabReadRsArgs {
-            rel,
-            store,
-            part_id: e.part_id,
-            head: l0_head,
-            limit: -1,
-            tid: 0,
-            rb_out: &mut rb,
-            nrows_out: &mut nrows,
-            err: &mut eb,
-        });
+        let st = sift_f2s3_slab_read_try(
+            rel, store, e.part_id, l0_head, -1, 0, &mut rb, &mut nrows, &mut eb,
+        );
         if st != SiftStatus::Ok {
             sift_f2s3_chk_mcxt_switch(caller);
             return Err(err_from_buf(st, &eb));
@@ -209,16 +198,7 @@ unsafe fn slab_desc_read_impl(
         let old = sift_f2s3_chk_mcxt_switch(scratch);
         let mut part = ptr::null_mut();
         let st =
-            sift_f2s3_slab_build_part_try(crate::storage::root::scan::slab::SlabBuildPartRsArgs {
-                rel,
-                store,
-                part_id: e.part_id,
-                rb_in: rb,
-                copy_first: true,
-                d_out: d,
-                part_out: &mut part,
-                err: &mut eb,
-            });
+            sift_f2s3_slab_build_part_try(rel, store, e.part_id, rb, true, d, &mut part, &mut eb);
         sift_f2s3_chk_mcxt_switch(old);
         pg_mcxt_delete(scratch);
         sift_pg_base::pg::error::check_status(st, &eb)?;

@@ -102,26 +102,24 @@ unsafe fn sift_r3_raw_gran_read_try(
     cube: c_int,
     g: u32,
     out: *mut CPreaggGran,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         host_try_unit(err, || {
             sift_preagg_gran_read(rel, pp, cube, g, out);
         })
-    }
+    })
 }
 #[inline]
 unsafe fn sift_r3_raw_prefetch_fks_try(
     cache: *mut HostLookupCache,
     fks: *mut i64,
     nfks: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         host_try_unit(err, || {
             sift_derived_cache_prefetch_fks(cache, fks, nfks, sift_f2c_current_mem_ctx());
         })
-    }
+    })
 }
 #[inline]
 unsafe fn sift_r3_raw_cache_entity_try(
@@ -146,9 +144,8 @@ unsafe fn sift_r3_raw_cache_probe_try(
     invalid_out: *mut bool,
     out0: *mut *const c_void,
     out1: *mut *const c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *invalid_out = false;
         *out0 = ptr::null();
         *out1 = ptr::null();
@@ -161,9 +158,11 @@ unsafe fn sift_r3_raw_cache_probe_try(
                 *out1 = (*entry).out[1].cast();
             }
         })
-    }
+    })
 }
-struct SiftR3RawInternTryArgs<'a0> {
+
+#[inline]
+unsafe fn sift_r3_raw_intern_try(
     cb: RawInternFn,
     arg: *mut c_void,
     oi: c_int,
@@ -172,21 +171,7 @@ struct SiftR3RawInternTryArgs<'a0> {
     hash: u32,
     code_out: *mut u32,
     ok_out: *mut bool,
-    err: &'a0 mut SiftErrBuf,
-}
-#[inline]
-unsafe fn sift_r3_raw_intern_try(
-    SiftR3RawInternTryArgs {
-        cb,
-        arg,
-        oi,
-        p,
-        len,
-        hash,
-        code_out,
-        ok_out,
-        err,
-    }: SiftR3RawInternTryArgs<'_>,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -195,7 +180,9 @@ unsafe fn sift_r3_raw_intern_try(
         })
     }
 }
-struct SiftR3RawNoteRefTryArgs<'a0> {
+
+#[inline]
+unsafe fn sift_r3_raw_note_ref_try(
     cb: RawNoteRefFn,
     arg: *mut c_void,
     slot: u32,
@@ -210,35 +197,14 @@ struct SiftR3RawNoteRefTryArgs<'a0> {
     o0_len: u32,
     o1: *const c_char,
     o1_len: u32,
-    err: &'a0 mut SiftErrBuf,
-}
-#[inline]
-unsafe fn sift_r3_raw_note_ref_try(
-    SiftR3RawNoteRefTryArgs {
-        cb,
-        arg,
-        slot,
-        fk,
-        attr,
-        attr_len,
-        k0,
-        k0_len,
-        k1,
-        k1_len,
-        o0,
-        o0_len,
-        o1,
-        o1_len,
-        err,
-    }: SiftR3RawNoteRefTryArgs<'_>,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         host_try_unit(err, || {
             cb(
                 arg, slot, fk, attr, attr_len, k0, k0_len, k1, k1_len, o0, o0_len, o1, o1_len,
             );
         })
-    }
+    })
 }
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
 struct RemapGroupKey {
@@ -246,35 +212,20 @@ struct RemapGroupKey {
     keys: [i64; SIFT_PREAGG_MAX_DIMS],
 }
 /* ---- Direct C-ABI Entrypoint ---- */
-pub(crate) struct SiftLookupRawRemapGranuleArgs<'a0> {
-    pub(crate) out_pa: *mut CPreaggBuild,
-    pub(crate) dst_raw: *mut c_void,
-    pub(crate) src: *const u8,
-    pub(crate) g: u32,
-    pub(crate) slot: u32,
-    pub(crate) gd: *const CGranuleDesc,
-    pub(crate) cache: *mut HostLookupCache,
-    pub(crate) intern_fn: RawInternFn,
-    pub(crate) intern_arg: *mut c_void,
-    pub(crate) note_ref: Option<RawNoteRefFn>,
-    pub(crate) ref_arg: *mut c_void,
-    pub(crate) dependent_out: &'a0 mut bool,
-}
+
 pub(crate) unsafe fn sift_lookup_raw_remap_granule(
-    SiftLookupRawRemapGranuleArgs {
-        out_pa,
-        dst_raw,
-        src,
-        g,
-        slot,
-        gd,
-        cache,
-        intern_fn,
-        intern_arg,
-        note_ref,
-        ref_arg,
-        dependent_out,
-    }: SiftLookupRawRemapGranuleArgs<'_>,
+    out_pa: *mut CPreaggBuild,
+    dst_raw: *mut c_void,
+    src: *const u8,
+    g: u32,
+    slot: u32,
+    gd: *const CGranuleDesc,
+    cache: *mut HostLookupCache,
+    intern_fn: RawInternFn,
+    intern_arg: *mut c_void,
+    note_ref: Option<RawNoteRefFn>,
+    ref_arg: *mut c_void,
+    dependent_out: &mut bool,
 ) -> bool {
     if out_pa.is_null() || src.is_null() || cache.is_null() {
         return false;
@@ -306,9 +257,9 @@ pub(crate) unsafe fn sift_lookup_raw_remap_granule(
         }
         let mut ok = false;
         pg_global::result(|| {
-            lookup_raw_remap_inner(LookupRawRemapInnerArgs {
+            lookup_raw_remap_inner(
                 out_pa,
-                rcp: rcp.cast(),
+                rcp.cast(),
                 src,
                 g,
                 slot,
@@ -319,15 +270,16 @@ pub(crate) unsafe fn sift_lookup_raw_remap_granule(
                 note_ref,
                 ref_arg,
                 dependent_out,
-                out_ok: &mut ok,
-            })
+                &mut ok,
+            )
         });
         ok
     }
 }
-struct LookupRawRemapInnerArgs {
+
+unsafe fn lookup_raw_remap_inner(
     out_pa: *mut CPreaggBuild,
-    rcp: *const c_void,
+    rcp: *const u8,
     src: *const u8,
     g: u32,
     slot: u32,
@@ -339,30 +291,13 @@ struct LookupRawRemapInnerArgs {
     ref_arg: *mut c_void,
     dependent_out: *mut bool,
     out_ok: *mut bool,
-}
-unsafe fn lookup_raw_remap_inner(
-    LookupRawRemapInnerArgs {
-        out_pa,
-        rcp,
-        src,
-        g,
-        slot,
-        gd,
-        cache,
-        intern_fn,
-        intern_arg,
-        note_ref,
-        ref_arg,
-        dependent_out,
-        out_ok,
-    }: LookupRawRemapInnerArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         {
             out_ok.write(false)
         };
         let (rpa_ptr, pa_sec, n_raw, pa_len) = {
-            let rp = rcp.cast::<u8>();
+            let rp = rcp;
             (
                 rp.add(OFF_RAWPART_PREAGG)
                     .cast::<*const CPreaggPart>()
@@ -376,7 +311,7 @@ unsafe fn lookup_raw_remap_inner(
                     .read(),
             )
         };
-        let (rpa, opa) = { (&*rpa_ptr, &mut *out_pa) };
+        let (rpa, opa) = (&*rpa_ptr, &mut *out_pa);
         let ncubes = opa.plan.ncubes.max(0) as usize;
         let nrcubes = usize::from(rpa.hdr.ncubes);
         let (src_hdr_ptr, n_out, lk_key1, src_source, src_preagg) = {
@@ -446,21 +381,10 @@ unsafe fn lookup_raw_remap_inner(
                     ptr::null_mut(),
                     0,
                 );
-                crate::guard::call_host(|eb| {
-                    {
-                        sift_r3_raw_gran_read_try(
-                            src_source.cast(),
-                            spa,
-                            k as c_int,
-                            g,
-                            &mut gran,
-                            eb,
-                        )
-                    }
-                })?;
+                sift_r3_raw_gran_read_try(src_source.cast(), spa, k as c_int, g, &mut gran)?;
                 let nbytes = (gran.ncells as usize) * csize;
                 if nbytes > 0 && !gran.cells.is_null() {
-                    let cs = { slice::from_raw_parts(gran.cells.cast::<u8>(), nbytes) };
+                    let cs = slice::from_raw_parts(gran.cells.cast::<u8>(), nbytes);
                     out_cells[k] = cs.to_vec();
                 }
                 if !gran.cells.is_null() {
@@ -552,23 +476,14 @@ unsafe fn lookup_raw_remap_inner(
                         fks.push(in_cell.keys[m.fk_dim as usize]);
                     }
                 }
-                crate::guard::call_host(|eb| {
-                    {
-                        sift_r3_raw_prefetch_fks_try(
-                            cache,
-                            fks.as_mut_ptr(),
-                            fks.len() as c_int,
-                            eb,
-                        )
-                    }
-                })?;
+                sift_r3_raw_prefetch_fks_try(cache, fks.as_mut_ptr(), fks.len() as c_int)?;
             }
             let mut ht: HashMap<RemapGroupKey, u32> = HashMap::with_capacity(raw_ncells as usize);
             let mut cells = vec![0u8; (raw_ncells as usize) * csize];
             let mut nc = 0u32;
             for ci in 0..(raw_ncells as usize) {
                 let in_slice = &raw_bytes[ci * rsize..(ci + 1) * rsize];
-                let in_cell = { &*in_slice.as_ptr().cast::<SiftPreaggGroupHdr>() };
+                let in_cell = &*in_slice.as_ptr().cast::<SiftPreaggGroupHdr>();
                 let fk = in_cell.keys[m.fk_dim as usize];
                 let fk_null = (in_cell.dim_null_mask & (1u16 << m.fk_dim)) != 0;
                 let bypass = m.bypass_dim >= 0
@@ -584,7 +499,7 @@ unsafe fn lookup_raw_remap_inner(
                     if rd >= 0 && (in_cell.dim_null_mask & (1u16 << rd)) == 0 {
                         let code = in_cell.keys[rd as usize] as u32;
                         let (dn, doff, dbytes) = {
-                            let dp = rcp.cast::<u8>().add(OFF_RAWPART_DICT + i * SIZEOF_PARTDICT);
+                            let dp = rcp.add(OFF_RAWPART_DICT + i * SIZEOF_PARTDICT);
                             (
                                 dp.add(OFF_PARTDICT_N).cast::<u32>().read(),
                                 dp.add(OFF_PARTDICT_OFF).cast::<*const u32>().read(),
@@ -643,18 +558,13 @@ unsafe fn lookup_raw_remap_inner(
                     let mut invalid = false;
                     let mut entry_out = [ptr::null(); 2];
                     if !lkey.attribute.is_null() && lkey.has_keys(lk_key1 != 0) {
-                        crate::guard::call_host(|eb| {
-                            {
-                                sift_r3_raw_cache_probe_try(
-                                    cache,
-                                    &lkey,
-                                    &mut invalid,
-                                    &mut entry_out[0],
-                                    &mut entry_out[1],
-                                    eb,
-                                )
-                            }
-                        })?;
+                        sift_r3_raw_cache_probe_try(
+                            cache,
+                            &lkey,
+                            &mut invalid,
+                            &mut entry_out[0],
+                            &mut entry_out[1],
+                        )?;
                     }
                     if invalid {
                         ok = false;
@@ -674,27 +584,22 @@ unsafe fn lookup_raw_remap_inner(
                         && !fk_null
                         && lkey.has_keys(lk_key1 != 0)
                     {
-                        crate::guard::call_host(|eb| {
-                            {
-                                sift_r3_raw_note_ref_try(SiftR3RawNoteRefTryArgs {
-                                    cb: nr_cb,
-                                    arg: ref_arg,
-                                    slot,
-                                    fk,
-                                    attr: lkey.attribute,
-                                    attr_len: lkey.attribute_len,
-                                    k0: lkey.keys[0],
-                                    k0_len: lkey.lengths[0],
-                                    k1: lkey.keys[1],
-                                    k1_len: lkey.lengths[1],
-                                    o0: out_p[0],
-                                    o0_len: out_len[0],
-                                    o1: out_p[1],
-                                    o1_len: out_len[1],
-                                    err: eb,
-                                })
-                            }
-                        })?;
+                        sift_r3_raw_note_ref_try(
+                            nr_cb,
+                            ref_arg,
+                            slot,
+                            fk,
+                            lkey.attribute,
+                            lkey.attribute_len,
+                            lkey.keys[0],
+                            lkey.lengths[0],
+                            lkey.keys[1],
+                            lkey.lengths[1],
+                            out_p[0],
+                            out_len[0],
+                            out_p[1],
+                            out_len[1],
+                        )?;
                     }
                 }
                 let mut gkey = RemapGroupKey {
@@ -717,17 +622,17 @@ unsafe fn lookup_raw_remap_inner(
                             let mut code = 0u32;
                             let iok = sift_pg_base::guard::host_out(false, |output, eb| {
                                 {
-                                    sift_r3_raw_intern_try(SiftR3RawInternTryArgs {
-                                        cb: intern_fn,
-                                        arg: intern_arg,
-                                        oi: oi as c_int,
-                                        p: out_p[oi],
-                                        len: out_len[oi],
-                                        hash: out_hash[oi],
-                                        code_out: &mut code,
-                                        ok_out: output,
-                                        err: eb,
-                                    })
+                                    sift_r3_raw_intern_try(
+                                        intern_fn,
+                                        intern_arg,
+                                        oi as c_int,
+                                        out_p[oi],
+                                        out_len[oi],
+                                        out_hash[oi],
+                                        &mut code,
+                                        output,
+                                        eb,
+                                    )
                                 }
                             })?;
                             if !iok {
@@ -766,7 +671,7 @@ unsafe fn lookup_raw_remap_inner(
                 } else {
                     let pos = (nc as usize) * csize;
                     cells[pos..(pos + csize)].copy_from_slice(&in_slice[..csize]);
-                    let dst = { &mut *cells.as_mut_ptr().add(pos).cast::<SiftPreaggGroupHdr>() };
+                    let dst = &mut *cells.as_mut_ptr().add(pos).cast::<SiftPreaggGroupHdr>();
                     dst.dim_null_mask = gkey.null_mask;
                     dst.keys = gkey.keys;
                     ht.insert(gkey, nc);
@@ -787,16 +692,14 @@ unsafe fn lookup_raw_remap_inner(
                 let mut put_ok = false;
                 {
                     crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_put_granule_cells(
-                        crate::f2::storage::preagg::v2_join::SiftRsPreaggV2PutGranuleCellsArgs {
-                            b: out_pa,
-                            cube: k as c_int,
-                            to: slot,
-                            cells: out_cells[k].as_ptr().cast(),
-                            ncells: out_ncells[k],
-                            extra_flags: out_flags[k],
-                            gd,
-                            out_fits: &mut put_ok,
-                        },
+                        out_pa,
+                        k as c_int,
+                        slot,
+                        out_cells[k].as_ptr().cast(),
+                        out_ncells[k],
+                        out_flags[k],
+                        gd,
+                        &mut put_ok,
                     )
                 }?;
                 ok &= put_ok;

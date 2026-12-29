@@ -48,32 +48,19 @@ pub struct SpliceRemapCtx<'a> {
 
 use sift_abi::bytes::{i64_at as read_i64_le, u16_at as read_u16_le, u32_at as read_u32_le};
 
-#[derive(Debug)]
-pub struct SpliceCellsInPlaceArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub cells_slice: &'a0 mut [u8],
-    pub ncells: usize,
-    pub cube: &'a1 SpliceCubeInfo<'a2>,
-    pub src_sec: &'a3 [u8],
-    pub src_dist_off: usize,
-    pub dist_base_len: usize,
-    pub dist_append: &'a4 mut Vec<u8>,
-    pub remap: Option<&'a5 SpliceRemapCtx<'a6>>,
-}
 /// Remaps dictionary-coded dimension keys and copies/remaps distinct-set payloads for `ncells`
 /// freshly appended cells (`cells_slice.len() == ncells * cube.cell_size`).
 ///
 /// Mirrors `sift_hybrid_splice_cells` and `splice_rew_preagg_gran` in `hybrid_splice.c`.
 pub fn splice_cells_in_place(
-    SpliceCellsInPlaceArgs {
-        cells_slice,
-        ncells,
-        cube,
-        src_sec,
-        src_dist_off,
-        dist_base_len,
-        dist_append,
-        remap,
-    }: SpliceCellsInPlaceArgs<'_, '_, '_, '_, '_, '_, '_>,
+    cells_slice: &mut [u8],
+    ncells: usize,
+    cube: &SpliceCubeInfo<'_>,
+    src_sec: &[u8],
+    src_dist_off: usize,
+    dist_base_len: usize,
+    dist_append: &mut Vec<u8>,
+    remap: Option<&SpliceRemapCtx<'_>>,
 ) -> Result<(), SpliceCellErr> {
     let csize = cube.cell_size;
     if csize < 16 || cells_slice.len() < ncells.saturating_mul(csize) {

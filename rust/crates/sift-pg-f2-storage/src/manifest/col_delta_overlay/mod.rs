@@ -320,29 +320,17 @@ pub unsafe fn sift_rs_col_delta_page_cut(
         Ok(())
     }
 }
-pub(super) struct CollectPageInnerArgs<'a0, 'a1, 'a2> {
-    pub(super) c: &'a0 mut CSiftColDeltaCollector,
-    pub(super) buf: &'a1 [u8; BLCKSZ],
-    pub(super) from_used: u32,
-    pub(super) to_used: u32,
-    pub(super) part_gen: u64,
-    pub(super) ngranules: u32,
-    pub(super) granule: u32,
-    pub(super) ops: *const c_void,
-    pub(super) why: &'a2 mut *const c_char,
-}
+
 pub(super) unsafe fn collect_page_inner(
-    CollectPageInnerArgs {
-        c,
-        buf,
-        from_used,
-        to_used,
-        part_gen,
-        ngranules,
-        granule,
-        ops,
-        why,
-    }: CollectPageInnerArgs<'_, '_, '_>,
+    c: &mut CSiftColDeltaCollector,
+    buf: &[u8; BLCKSZ],
+    from_used: u32,
+    to_used: u32,
+    part_gen: u64,
+    ngranules: u32,
+    granule: u32,
+    ops: *const c_void,
+    why: &mut *const c_char,
 ) -> Result<bool, SiftError> {
     if (page_part_gen_bloom(buf) & cd_part_bit(part_gen)) == 0 {
         return Ok(true);
@@ -403,17 +391,9 @@ pub unsafe fn sift_rs_col_delta_collect_page(
     unsafe {
         let buf = &*page.cast::<[u8; BLCKSZ]>();
         let mut w = ptr::null();
-        let ok = collect_page_inner(CollectPageInnerArgs {
-            c: &mut *c,
-            buf,
-            from_used,
-            to_used,
-            part_gen,
-            ngranules,
-            granule,
-            ops,
-            why: &mut w,
-        })?;
+        let ok = collect_page_inner(
+            &mut *c, buf, from_used, to_used, part_gen, ngranules, granule, ops, &mut w,
+        )?;
         if !ok && !why.is_null() {
             *why = w;
         }

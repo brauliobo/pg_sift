@@ -194,31 +194,6 @@ fn sort_mcvs_desc(m: &mut [SiftMStatsMcv]) {
             .then_with(|| a.val_or_hash.cmp(&b.val_or_hash))
     });
 }
-struct AssembleMstatsArgs<'a1, 'a2, 'a3, 'a4, 'a5> {
-    joints: &'a1 [SiftMStatsJoint],
-    col_ndvs: &'a2 [SiftMStatsNdv],
-    col_mcvs: &'a3 [Vec<SiftMStatsMcv>],
-    col_hists: &'a4 [[i64; SIFT_MSTATS_HIST_BINS + 1]],
-    joint_ndvs: &'a5 [SiftMStatsNdv],
-}
-impl<'a1, 'a2, 'a3, 'a4, 'a5> AssembleMstatsArgs<'a1, 'a2, 'a3, 'a4, 'a5> {
-    #[inline(always)]
-    fn new(
-        joints: &'a1 [SiftMStatsJoint],
-        col_ndvs: &'a2 [SiftMStatsNdv],
-        col_mcvs: &'a3 [Vec<SiftMStatsMcv>],
-        col_hists: &'a4 [[i64; SIFT_MSTATS_HIST_BINS + 1]],
-        joint_ndvs: &'a5 [SiftMStatsNdv],
-    ) -> Self {
-        Self {
-            joints,
-            col_ndvs,
-            col_mcvs,
-            col_hists,
-            joint_ndvs,
-        }
-    }
-}
 
 fn assemble_mstats(
     nc: u16,
@@ -227,13 +202,11 @@ fn assemble_mstats(
     total_rows: u64,
     total_bytes: usize,
     cols: &[SiftMStatsCol],
-    AssembleMstatsArgs {
-        joints,
-        col_ndvs,
-        col_mcvs,
-        col_hists,
-        joint_ndvs,
-    }: AssembleMstatsArgs<'_, '_, '_, '_, '_>,
+    joints: &[SiftMStatsJoint],
+    col_ndvs: &[SiftMStatsNdv],
+    col_mcvs: &[Vec<SiftMStatsMcv>],
+    col_hists: &[[i64; SIFT_MSTATS_HIST_BINS + 1]],
+    joint_ndvs: &[SiftMStatsNdv],
 ) -> *mut u8 {
     let out = host_palloc(total_bytes, true);
     if out.is_null() {
@@ -393,7 +366,11 @@ pub unsafe extern "C" fn sift_mstats_finish(
             total_rows,
             off,
             &cols,
-            AssembleMstatsArgs::new(&joints, &col_ndvs, &col_mcvs, &col_hists, &joint_ndvs),
+            &joints,
+            &col_ndvs,
+            &col_mcvs,
+            &col_hists,
+            &joint_ndvs,
         );
         sift_pg_base::guard::write_opt(len, off as u64);
         out.cast()
@@ -578,7 +555,11 @@ pub unsafe extern "C" fn sift_mstats_merge(
             total_rows,
             off,
             &cols,
-            AssembleMstatsArgs::new(&joints, &col_ndvs, &col_mcvs, &col_hists, &joint_ndvs),
+            &joints,
+            &col_ndvs,
+            &col_mcvs,
+            &col_hists,
+            &joint_ndvs,
         );
         sift_pg_base::guard::write_opt(len, off as u64);
         out.cast()

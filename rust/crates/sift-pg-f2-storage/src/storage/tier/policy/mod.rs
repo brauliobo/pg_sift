@@ -7,7 +7,7 @@ use crate::f2::storage::col_delta::run_pg_out;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::root::rel::meta_ops::sift_col_meta_read;
 use crate::f2::storage::tier::misc::{
-    RefsCacheFindArgs, refs_cache_find, refs_cache_forget, refs_cache_get, refs_cache_put,
+    refs_cache_find, refs_cache_forget, refs_cache_get, refs_cache_put,
 };
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -278,17 +278,7 @@ pub unsafe extern "C" fn sift_tier_ref_find(
             }
             let mut r_arr: [SiftTierPartRefC; 1] = [FromZeros::new_zeroed()];
             let mut f_arr = [false];
-            if refs_cache_find(RefsCacheFindArgs {
-                spc,
-                db,
-                rel: rnum,
-                dir_gen: ver,
-                n,
-                part_gens: &[part_gen],
-                refs_out: &mut r_arr,
-                found_out: &mut f_arr,
-            })
-            .is_some()
+            if refs_cache_find(spc, db, rnum, ver, n, &[part_gen], &mut r_arr, &mut f_arr).is_some()
             {
                 if f_arr[0] {
                     *out = r_arr[0];
@@ -331,16 +321,7 @@ pub unsafe fn sift_tier_ref_find_batch(
                 crate::guard::opt_slice_mut(out, nu),
                 crate::guard::opt_slice_mut(found, nu),
             );
-            if let Some(nf) = refs_cache_find(RefsCacheFindArgs {
-                spc,
-                db,
-                rel: rnum,
-                dir_gen: ver,
-                n: cnt,
-                part_gens: gens_sl,
-                refs_out: out_sl,
-                found_out: f_sl,
-            }) {
+            if let Some(nf) = refs_cache_find(spc, db, rnum, ver, cnt, gens_sl, out_sl, f_sl) {
                 return Ok(nf as i32);
             }
             let mut fo = CTierPgOp {

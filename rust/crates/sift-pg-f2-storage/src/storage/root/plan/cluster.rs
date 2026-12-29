@@ -22,8 +22,7 @@ struct ClustPart {
     ngranules: u32,
 }
 use super::prims::{
-    SiftF2s3ClusterPinZonesTryArgs, sift_f2s3_cluster_collect_try, sift_f2s3_cluster_pin_unhold,
-    sift_f2s3_cluster_pin_zones_try,
+    sift_f2s3_cluster_collect_try, sift_f2s3_cluster_pin_unhold, sift_f2s3_cluster_pin_zones_try,
 };
 use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try;
 struct CollectState {
@@ -101,17 +100,17 @@ unsafe fn col_clustering_inner(
                         (ptr::null_mut(), ptr::null(), ptr::null());
                     let mut nexc: c_int = 0;
                     let mut gdir_ptr = ptr::null();
-                    sift_f2s3_cluster_pin_zones_try(SiftF2s3ClusterPinZonesTryArgs {
+                    sift_f2s3_cluster_pin_zones_try(
                         index,
-                        desc: &item.desc,
-                        part_id: item.part_id,
-                        col: c,
-                        pin_out: &mut pin,
-                        zones_out: &mut zones_ptr,
-                        exc_out: &mut exc_ptr,
-                        nexc_out: &mut nexc,
-                        gdir_out: &mut gdir_ptr,
-                    })?;
+                        &item.desc,
+                        item.part_id,
+                        c,
+                        &mut pin,
+                        &mut zones_ptr,
+                        &mut exc_ptr,
+                        &mut nexc,
+                        &mut gdir_ptr,
+                    )?;
                     if zones_ptr.is_null() {
                         nbad += i64::from(item.ngranules);
                     } else {

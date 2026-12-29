@@ -15,7 +15,7 @@ use crate::f2::storage::l0::ops::stage_exports::{
 };
 use crate::f2::storage::l0::rowbuf::CCell;
 use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new;
-use crate::f2::storage::part::vis::{SiftRsPartCountVisibleArgs, sift_rs_part_count_visible};
+use crate::f2::storage::part::vis::sift_rs_part_count_visible;
 use crate::f2::storage::root::pg_prims::mf_read_range;
 use crate::f2::storage::test_sql::common::{
     CPlanSnap, col_meta_read, dir_rows_vec, dv_read_stream_rs, encode_key, find_gen_rs,
@@ -127,7 +127,7 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
             return SqlRet::text("none");
         }
         let spec = slab_spec(rel.raw())?;
-        let rb = { sift_rowbuf_new((&raw const spec).cast()) };
+        let rb = sift_rowbuf_new((&raw const spec).cast());
         let snap = pg_xact_ctx(8)?.snap;
         let mut pages = ptr::null_mut();
         let mut np: c_int = 0;
@@ -152,7 +152,7 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
             ),
             &eb,
         )?;
-        let nrows = { (*rb).n };
+        let nrows = (*rb).n;
         SqlRet::text(&format!("pages={np} rows={nrows}"))
     }
 }
@@ -234,7 +234,7 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let row = arg_i32(fcinfo, 5)? as u32;
         let part = part_open_desc_rs(rel.raw(), &d, entry.part_id as u32)?;
         let rows = dir_rows_vec(rel.raw(), part)?;
-        let ng = { (*part).hdr.ngranules };
+        let ng = (*part).hdr.ngranules;
         if d.dv_blk == INVALID_BLOCK_NUMBER
             || granule >= ng
             || row >= u32::from(rows[granule as usize])
@@ -341,16 +341,16 @@ pub fn sql_f2_visible(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let snap = pg_xact_ctx(8)?.snap;
     let (mut st_vis, mut count) = (CVisStats::default(), 0u64);
     unsafe {
-        sift_rs_part_count_visible(SiftRsPartCountVisibleArgs {
-            rel: rel.raw(),
-            d_in: (&raw const d).cast::<CPartDesc>(),
-            part_id: entry.part_id as u32,
+        sift_rs_part_count_visible(
+            rel.raw(),
+            (&raw const d).cast::<CPartDesc>(),
+            entry.part_id as u32,
             pend,
             npend,
             snap,
-            st: &mut st_vis,
-            out_count: &mut count,
-        })
+            &mut st_vis,
+            &mut count,
+        )
     }?;
     let summary = format!(
         "clean={} settled_dv={} granule_settled={} per_row={} rows_checked={}",
@@ -412,7 +412,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let mut sc = sift_pg_base::req!(requests::Storage; relation: (rel.raw()).cast(), kind: 2);
         sc.call()?;
         let store = sc.store.cast::<CSiftF2Store>();
-        let plan = { &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>() };
+        let plan = &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>();
         let mut cc =
             sift_pg_base::req!(requests::CardView; oid: u64::from(info.relid), exact: false);
         cc.call()?;
@@ -425,14 +425,14 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             (cr, (*cr.cols).flags)
         };
         let first_v = 0u64;
-        let mut cpred: SiftCardPred = { zeroed() };
+        let mut cpred: SiftCardPred = zeroed();
         cpred.kind = CardPredKind::Eq as c_int;
         cpred.vals = &first_v;
         cpred.nvals = 1;
-        let mut cq: SiftCardQuery = { zeroed() };
+        let mut cq: SiftCardQuery = zeroed();
         cq.preds = &cpred;
         cq.npreds = 1;
-        let mut est: SiftCardEst = { zeroed() };
+        let mut est: SiftCardEst = zeroed();
         {
             sift_rs_card_estimate(card, &cq, &mut est)
         };
@@ -444,7 +444,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 "the sampled range or histogram is missing or ruled out an unsampled value",
             ));
         }
-        let mut cpred2: SiftCardPred = { zeroed() };
+        let mut cpred2: SiftCardPred = zeroed();
         cpred2.kind = CardPredKind::Range as c_int;
         cpred2.has_hi = true;
         cpred2.hi = last_val / 2;
@@ -458,9 +458,9 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 est.selectivity
             )));
         }
-        let mut low: CColValue = { zeroed() };
+        let mut low: CColValue = zeroed();
         low.v_bits = i64::MIN as u64;
-        let mut last: CColValue = { zeroed() };
+        let mut last: CColValue = zeroed();
         last.v_bits = last_val as u64;
         let mut preds: [CColPred; 33] = zeroed();
         for (k, p) in preds.iter_mut().enumerate() {
@@ -468,7 +468,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             p.nvals = 1;
             p.vals = if k == 32 { &last } else { &low };
         }
-        let store_schema = { (*store).schema.cast::<u8>() };
+        let store_schema = (*store).schema.cast::<u8>();
         let mut wc = sift_pg_base::req!(requests::PinWindow; relation: (rel.raw()).cast(), snapshot: (xctx.snap).cast());
         wc.schema = store_schema.cast();
         wc.predicates = preds.as_ptr().cast_mut().cast();
@@ -482,9 +482,9 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             let mut nparts = 0u32;
             let mut lazy = true;
             for i in 0..plan.npartitions as usize {
-                let (pid, plist) = { ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i)) };
+                let (pid, plist) = ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i));
                 for j in 0..plist.nparts as usize {
-                    let pd = { plist.parts.add(j) };
+                    let pd = plist.parts.add(j);
                     let pin = pin_part(&rel, store, pd, pid)?;
                     let is_lazy = {
                         (*pin).tidx.is_null()
@@ -537,18 +537,18 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let mut sc = sift_pg_base::req!(requests::Storage; relation: (rel.raw()).cast(), kind: 2);
         sc.call()?;
         let store = sc.store.cast::<CSiftF2Store>();
-        let plan = { &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>() };
+        let plan = &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>();
         let mut tested = false;
         for i in 0..plan.npartitions as usize {
             if tested {
                 break;
             }
-            let (pid, plist) = { ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i)) };
+            let (pid, plist) = ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i));
             for j in 0..plist.nparts as usize {
                 if tested {
                     break;
                 }
-                let pd = { plist.parts.add(j) };
+                let pd = plist.parts.add(j);
                 let pin = pin_part(&rel, store, pd, pid)?;
                 let inner = (|| -> Result<bool, SiftError> {
                     let mut gc = sift_pg_base::req!(requests::HoldBuffer; relation: (rel.raw()).cast(), store: (store).cast(), pin: (pin).cast(), index: 0);
@@ -556,7 +556,7 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     let gb = gc.buffer;
                     let gb_res = (|| -> Result<bool, SiftError> {
                         let gptr = CGbufPtr(gb.cast::<u8>());
-                        let (view, gdesc) = { (gptr.view(), *gptr.gdesc()) };
+                        let (view, gdesc) = (gptr.view(), *gptr.gdesc());
                         let mut vals = vec![0i64; SIFT_GRANULE_ROWS];
                         let mut nulls = vec![false; SIFT_GRANULE_ROWS];
                         { sift_rs_granule_ints(view, 0, vals.as_mut_ptr(), nulls.as_mut_ptr()) }?;
@@ -571,7 +571,7 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         }
                         let dicts = part_dicts_rs(rel.raw(), part_ptr)?;
                         if !dicts.is_null() {
-                            let ds = { slice::from_raw_parts((*dicts).d, (*dicts).n as usize) };
+                            let ds = slice::from_raw_parts((*dicts).d, (*dicts).n as usize);
                             for dc in ds {
                                 if c_int::from(dc.kind) == kind {
                                     let d = part_dict_load_rs(

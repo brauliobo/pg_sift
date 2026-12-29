@@ -1,13 +1,13 @@
 use super::prims::{
     CTail, CTailItem, CTailList, CTailPart, CTailResume, SIFT_FSM_REHOME_SLACK,
     SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT, SIFT_TAIL_LIST_PAGES, SIFT_TAIL_MOVE_HOLDERS,
-    SiftF2s3TailMfStreamPartlistTryArgs, TAIL_PART, partentry_disk_tail_blk,
-    sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_fsm_action_try,
-    sift_f2s3_tail_fsm_is_meta_try, sift_f2s3_tail_fsm_move_meta_below_try,
-    sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_commit_flag_try,
-    sift_f2s3_tail_mf_leaf_from_try, sift_f2s3_tail_mf_parts_bounded_try,
-    sift_f2s3_tail_mf_relist_try, sift_f2s3_tail_mf_scopedir_from_try,
-    sift_f2s3_tail_mf_stream_partlist_try, sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_visit,
+    TAIL_PART, partentry_disk_tail_blk, sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
+    sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_fsm_is_meta_try,
+    sift_f2s3_tail_fsm_move_meta_below_try, sift_f2s3_tail_mcxt_current,
+    sift_f2s3_tail_mf_commit_flag_try, sift_f2s3_tail_mf_leaf_from_try,
+    sift_f2s3_tail_mf_parts_bounded_try, sift_f2s3_tail_mf_relist_try,
+    sift_f2s3_tail_mf_scopedir_from_try, sift_f2s3_tail_mf_stream_partlist_try,
+    sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_visit,
 };
 use crate::f2::storage::abi::base::{CExtent, pg_free};
 use crate::f2::storage::abi::structs::{
@@ -332,16 +332,14 @@ pub(super) unsafe fn tail_collect(
                         let (pages, streamed) = if resuming {
                             let mut reads: c_int = 0;
                             sift_f2s3_tail_mf_stream_partlist_try(
-                                SiftF2s3TailMfStreamPartlistTryArgs {
-                                    rel,
-                                    e,
-                                    offset: start,
-                                    max_parts: holders,
-                                    parts_out: &mut list.parts,
-                                    n_out: &mut list.nparts,
-                                    highest_out: &mut list.highest,
-                                    reads_out: &mut reads,
-                                },
+                                rel,
+                                e,
+                                start,
+                                holders,
+                                &mut list.parts,
+                                &mut list.nparts,
+                                &mut list.highest,
+                                &mut reads,
                             )?;
                             left -= left.min(reads);
                             (reads, true)
@@ -425,7 +423,7 @@ pub(super) unsafe fn tail_collect(
                         holders -= holders.min(list.nparts);
                         let list_nparts = list.nparts;
                         let list_parts = list.parts;
-                        let entry_ptr = { &raw const (*t.lists.add(list_idx)).entry };
+                        let entry_ptr = &raw const (*t.lists.add(list_idx)).entry;
                         for p in 0..list_nparts {
                             let desc = &*list_parts.add(p as usize);
                             if !add_part(rel, &mut t, entry_ptr, desc)? {

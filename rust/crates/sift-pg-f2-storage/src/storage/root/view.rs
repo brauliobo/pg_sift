@@ -346,7 +346,8 @@ unsafe fn sparse_scalar_view<T: Copy>(
         dst.cast_const()
     }
 }
-struct SparseViewArgs<'a0> {
+
+unsafe fn sparse_view(
     memo: *const c_void,
     v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
@@ -355,20 +356,7 @@ struct SparseViewArgs<'a0> {
     rows: *const u16,
     nrows: c_int,
     nl: *mut bool,
-    cv: &'a0 mut CColView,
-}
-unsafe fn sparse_view(
-    SparseViewArgs {
-        memo,
-        v,
-        c,
-        n,
-        codes,
-        rows,
-        nrows,
-        nl,
-        cv,
-    }: SparseViewArgs<'_>,
+    cv: &mut CColView,
 ) {
     let nu = n.max(0) as usize;
     let nru = nrows.max(0) as usize;
@@ -409,27 +397,16 @@ unsafe fn sparse_view(
         }
     }
 }
-struct ViewDecodeViewArgs {
+
+unsafe fn decode_view(
     memo: *const c_void,
     d: *const CSiftColDefView,
     v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
-    n: c_int,
+    mut n: c_int,
     codes: bool,
-    rows: *const u16,
+    mut rows: *const u16,
     nrows: c_int,
-}
-unsafe fn decode_view(
-    ViewDecodeViewArgs {
-        memo,
-        d,
-        v,
-        c,
-        mut n,
-        codes,
-        mut rows,
-        nrows,
-    }: ViewDecodeViewArgs,
 ) -> CColView {
     unsafe {
         let mut cv: CColView = FromZeros::new_zeroed();
@@ -466,17 +443,7 @@ unsafe fn decode_view(
             || (chunk_flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) != 0;
         cv.kind = cell_kind_of(def.store);
         if !rows.is_null() {
-            sparse_view(SparseViewArgs {
-                memo,
-                v,
-                c,
-                n,
-                codes,
-                rows,
-                nrows,
-                nl,
-                cv: &mut cv,
-            });
+            sparse_view(memo, v, c, n, codes, rows, nrows, nl, &mut cv);
         } else if cv.kind == SIFT_CELL_INT {
             let iv = sift_alloc(nu * size_of::<i64>() + SIFT_VEC_PAD).cast::<i64>();
             ptr::write_bytes(iv.add(nu).cast::<u8>(), 0, SIFT_VEC_PAD);
@@ -538,18 +505,7 @@ pub unsafe extern "C" fn sift_f2_decode_view(
     rows: *const u16,
     nrows: c_int,
 ) -> CColView {
-    unsafe {
-        decode_view(ViewDecodeViewArgs {
-            memo: sift_cfstr_memo_active(),
-            d,
-            v,
-            c,
-            n,
-            codes,
-            rows,
-            nrows,
-        })
-    }
+    unsafe { decode_view(sift_cfstr_memo_active(), d, v, c, n, codes, rows, nrows) }
 }
 pub unsafe fn sift_f2_decode_elem_view(
     d: *const CSiftColDefView,
@@ -647,16 +603,7 @@ struct DecodeViewArgs {
 unsafe extern "C" fn decode_view_a_cb(arg: *mut c_void) {
     unsafe {
         let a = &*arg.cast::<DecodeViewArgs>();
-        *a.out = decode_view(ViewDecodeViewArgs {
-            memo: a.memo,
-            d: a.d,
-            v: a.v,
-            c: a.c,
-            n: a.n,
-            codes: a.codes,
-            rows: a.rows,
-            nrows: a.nrows,
-        });
+        *a.out = decode_view(a.memo, a.d, a.v, a.c, a.n, a.codes, a.rows, a.nrows);
     }
 }
 pub unsafe extern "C" fn sift_f2_decode_view_a(

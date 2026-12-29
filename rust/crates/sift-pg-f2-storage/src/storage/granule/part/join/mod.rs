@@ -1,6 +1,6 @@
 use sift_pg_base::zero::FromZeros;
 pub mod exports;
-pub use self::exports::{SiftR3PartWriteJoinedArgs, sift_r3_part_write_joined};
+pub use self::exports::sift_r3_part_write_joined;
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{
@@ -145,27 +145,16 @@ fn any_tid_hash(src: *const *mut sift_pg_col::host::types::CSiftPart, n: c_int) 
     }
     false
 }
-pub(crate) struct JoinTidHashArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) src: *const *mut sift_pg_col::host::types::CSiftPart,
-    pub(crate) n: c_int,
-    pub(crate) first: *const u32,
-    pub(crate) dir: *const CGranuleDesc,
-    pub(crate) ng: u32,
-    pub(crate) nrows: u64,
-    pub(crate) len: &'a0 mut u64,
-}
+
 fn join_tid_hash(
-    JoinTidHashArgs {
-        rel,
-        src,
-        n,
-        first,
-        dir,
-        ng,
-        nrows,
-        len,
-    }: JoinTidHashArgs<'_>,
+    rel: *mut HostRel,
+    src: *const *mut sift_pg_col::host::types::CSiftPart,
+    n: c_int,
+    first: *const u32,
+    dir: *const CGranuleDesc,
+    ng: u32,
+    nrows: u64,
+    len: &mut u64,
 ) -> Result<*mut c_char, SiftError> {
     unsafe {
         let mut b = <CTidHashBuild as FromZeros>::new_zeroed();
@@ -177,8 +166,7 @@ fn join_tid_hash(
             .enumerate()
         {
             let mut pdir = ptr::null_mut();
-            let rc = sift_r3_gpw_part_granule_dir_try(rel, p, &mut pdir, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_gpw_part_granule_dir_try(rel, p, &mut pdir)?;
             let png = part_ngranules(p);
             for g in 0..png {
                 let mut tids = ptr::null_mut();
@@ -298,7 +286,7 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                 f.at = 0;
                 f.part_idx = 0;
             }
-            let mut eb = SiftErrBuf::default();
+            let _eb = SiftErrBuf::default();
             while n > 0 {
                 while f.at + 1 < f.ng {
                     let d_at = f.dir.add(f.at as usize);
@@ -326,15 +314,13 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                         while *f.first.add(f.part_idx as usize + 1) <= f.at {
                             f.part_idx += 1;
                         }
-                        let rc = sift_r3_gpw_part_read_granule_try(
+                        sift_r3_gpw_part_read_granule_try(
                             f.rel,
                             *f.src.add(f.part_idx as usize),
                             f.at - *f.first.add(f.part_idx as usize),
                             &mut gd,
                             &mut f.rec,
-                            &mut eb,
-                        );
-                        sift_pg_base::pg::error::check_status(rc, &eb)?;
+                        )?;
                         f.held_max = f.held_max.max(gd_data_len(&gd) as u64);
                     }
                     ptr::copy_nonoverlapping(

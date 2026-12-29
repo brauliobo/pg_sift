@@ -59,22 +59,22 @@ pub(crate) fn place_v3_branch_at<H: DerivedPageHost>(
     reused: &mut u64,
 ) -> Result<Option<u32>, SiftError> {
     if let Some(o) = old
-        && crate::dir_codec::v3_branch_reusable(crate::dir_codec::V3BranchReusableArgs {
-            shape_levels: levels as i32,
-            shape_fan: fan as i32,
-            shape_offset_prev: child_offset,
-            old_v3: o.v3,
-            old_levels: o.levels as i32,
-            old_fan: o.fan as i32,
-            old_count_level: o.count[level],
-            old_count_prev: o.count[level - 1],
-            old_offset_prev: o.offset[level - 1],
+        && crate::dir_codec::v3_branch_reusable(
+            levels as i32,
+            fan as i32,
+            child_offset,
+            o.v3,
+            o.levels as i32,
+            o.fan as i32,
+            o.count[level],
+            o.count[level - 1],
+            o.offset[level - 1],
             pages,
-            old_blocks: o.blocks,
-            level: level as i32,
-            at: at as i32,
-            n: n as i32,
-        })
+            o.blocks,
+            level as i32,
+            at as i32,
+            n as i32,
+        )
     {
         let ob = o.blocks[o.offset[level] as usize + at];
         if below == crate::record::INVALID_BLOCK_NUMBER || ob < below {
@@ -194,20 +194,20 @@ pub(crate) fn encode_v3_root_wire(
     meta: &v4_write::V4RootMeta<'_>,
     validated: sift_f2_wire::epoch_wire::SiftDerivedWatermark,
 ) -> [u8; 96] {
-    let r = crate::dir_codec::encode_v3_root(crate::dir_codec::EncodeV3RootArgs {
-        validated: &validated,
-        resume: &meta.resume,
-        lookup_certified: meta.lookup_certified,
-        certified_lookup: &meta.certified_lookup,
-        has_dv: meta.has_dv,
-        next_slice_id: meta.next_slice_id,
-        corr_ack_seq: meta.corr_ack_seq,
-        has_diag: meta.has_diag,
-        total_slack_bytes: meta.total_slack_bytes,
-        diag_flags: meta.diag_flags,
-        diag_dirty_granules: meta.diag_dirty_granules,
-        ext_write_allowed: meta.ext_write_allowed,
-    });
+    let r = crate::dir_codec::encode_v3_root(
+        &validated,
+        &meta.resume,
+        meta.lookup_certified,
+        &meta.certified_lookup,
+        meta.has_dv,
+        meta.next_slice_id,
+        meta.corr_ack_seq,
+        meta.has_diag,
+        meta.total_slack_bytes,
+        meta.diag_flags,
+        meta.diag_dirty_granules,
+        meta.ext_write_allowed,
+    );
     let mut out = [0u8; 96];
     out[0..8].copy_from_slice(&r.validated.version.to_le_bytes());
     out[8..12].copy_from_slice(&r.validated.head.to_le_bytes());

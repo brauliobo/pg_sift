@@ -543,16 +543,14 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
             crate::f2::manifest::rt::io_meta::sift_ios_begin_reqs(
-                crate::f2::manifest::rt::io_meta::SiftIosBeginReqsArgs {
-                    ios: ios_p,
-                    rel,
-                    reqs: reqs_p,
-                    nreqs: np as u32,
-                    expect_type: SIFT_PT_DATA_U32,
-                    expect_gen: pgen,
-                    expect_part_id: pid,
-                    mode: SIFT_IOS_SELECTIVE as u32,
-                },
+                ios_p,
+                rel,
+                reqs_p,
+                np as u32,
+                SIFT_PT_DATA_U32,
+                pgen,
+                pid,
+                SIFT_IOS_SELECTIVE as u32,
             );
         })?;
     }

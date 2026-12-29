@@ -12,12 +12,11 @@ use crate::host::sift_horizon_vacuum_read_end;
 use crate::storage::compact::runner::pg_try::{pg_try_void, run_pg_call};
 use crate::storage::compact::runner::vac::maint_api::*;
 use crate::storage::compact::runner::vac::req_plan_api::{
-    SiftF2VacRequestPartsArgs, sift_f2_maint_request, sift_f2_maint_request_settle,
-    sift_f2_maint_request_tier, sift_f2_vac_request_parts,
+    sift_f2_maint_request, sift_f2_maint_request_settle, sift_f2_maint_request_tier,
+    sift_f2_vac_request_parts,
 };
 use crate::storage::compact::runner::vac::run_api::{
-    SiftF2VacCompactPartitionArgs, SiftF2VacFoldHighCdArgs, sift_f2_vac_compact_partition,
-    sift_f2_vac_fold_high_cd, sift_f2_vac_shrink_tail,
+    sift_f2_vac_compact_partition, sift_f2_vac_fold_high_cd, sift_f2_vac_shrink_tail,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -80,17 +79,17 @@ unsafe fn maint_op_inner(c: *mut MaintHostCtx, op: c_int, m: *mut CW14VacOp) {
                 sift_f2d_mcxt_switch(cr.plan);
                 if mr.b0 {
                     let mut cd_w = 0u64;
-                    mr.i0 = sift_f2_vac_fold_high_cd(SiftF2VacFoldHighCdArgs {
-                        rel: cr.rel,
-                        spec: &(*cr.store).spec,
+                    mr.i0 = sift_f2_vac_fold_high_cd(
+                        cr.rel,
+                        &(*cr.store).spec,
                         e,
-                        horizon: cr.horizon,
-                        cut: cr.cut,
-                        cx: cr.cx,
-                        written: &mut cd_w,
-                        keep_dead: cr.keep_dead,
-                        progress: &mut mr.b1,
-                    });
+                        cr.horizon,
+                        cr.cut,
+                        cr.cx,
+                        &mut cd_w,
+                        cr.keep_dead,
+                        &mut mr.b1,
+                    );
                     mr.u1 = cd_w;
                 } else {
                     #[cfg(feature = "testing")]
@@ -108,22 +107,22 @@ unsafe fn maint_op_inner(c: *mut MaintHostCtx, op: c_int, m: *mut CW14VacOp) {
                             &mut fpi_before,
                         );
                     }
-                    mr.i0 = sift_f2_vac_compact_partition(SiftF2VacCompactPartitionArgs {
-                        rel: cr.rel,
-                        spec: &(*cr.store).spec,
+                    mr.i0 = sift_f2_vac_compact_partition(
+                        cr.rel,
+                        &(*cr.store).spec,
                         e,
-                        horizon: cr.horizon,
-                        cut: cr.cut,
-                        cx: cr.cx,
-                        budget: sift_f2_step_budget(),
-                        written: &mut mr.u0,
-                        paced: cr.claim,
-                        all: false,
-                        l0_only: cr.backpressure,
-                        keep_dead: cr.keep_dead,
-                        compact: mr.u8_0,
-                        progress: &mut mr.b1,
-                    });
+                        cr.horizon,
+                        cr.cut,
+                        cr.cx,
+                        sift_f2_step_budget(),
+                        &mut mr.u0,
+                        cr.claim,
+                        false,
+                        cr.backpressure,
+                        cr.keep_dead,
+                        mr.u8_0,
+                        &mut mr.b1,
+                    );
                     #[cfg(feature = "testing")]
                     if settle {
                         sift_f2v_settle_log_after(
@@ -306,10 +305,8 @@ unsafe fn maint_op_inner(c: *mut MaintHostCtx, op: c_int, m: *mut CW14VacOp) {
                         mr.u32_0,
                         fe.part_id,
                         fe.key_lo.as_ptr(),
-                        SiftF2VacRequestPartsArgs {
-                            wake_backoff: true,
-                            horizon: mr.u0,
-                        },
+                        true,
+                        mr.u0,
                     );
                 } else {
                     let _ = sift_f2_maint_request(cr.rel, mr.i1, fe.part_id, fe.key_lo.as_ptr());

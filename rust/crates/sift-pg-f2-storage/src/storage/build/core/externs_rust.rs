@@ -2,7 +2,7 @@ use super::*;
 use crate::f2::storage::abi::base::{CColIn, CExtent, CPartDesc};
 use crate::f2::storage::build::core::build::exports::sift_r3_f2_build_note_tiny;
 use crate::f2::storage::build::core::stage::exports::{
-    SiftR3F2StageBeginArgs, sift_r3_f2_stage_begin, sift_r3_f2_stage_close, sift_r3_f2_stage_dsa,
+    sift_r3_f2_stage_begin, sift_r3_f2_stage_close, sift_r3_f2_stage_dsa,
     sift_r3_f2_stage_set_shared_codecs,
 };
 use crate::f2::storage::build::core::stage_cursor::exports::sift_f2_stage_cursor_emit;
@@ -11,54 +11,34 @@ use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::l0::rowbuf::{CClusterGate, CPartSpec, CRowBuf, CRows};
 use crate::f2::storage::part::base::CSecDirEntry;
 use crate::f2::storage::part::base::format_exports::{
-    SiftPartBuildDescArgs, sift_part_build_desc, sift_part_inline_sections, sift_part_secdir_init,
+    sift_part_build_desc, sift_part_inline_sections, sift_part_secdir_init,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgDsaArea, SiftErrBuf, SiftStatus};
-pub(crate) struct SiftR3BsStageBeginTryArgs<'a0, 'a1> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) f: *const CF2Rel,
-    pub(crate) splits: *const CBuildRange,
-    pub(crate) nparts: c_int,
-    pub(crate) budget: usize,
-    pub(crate) parallel: bool,
-    pub(crate) direct_spill: bool,
-    pub(crate) est_stage_bytes: usize,
-    pub(crate) worker_id: c_int,
-    pub(crate) nparticipants: c_int,
-    pub(crate) dsa: *mut PgDsaArea,
-    pub(crate) fileset: *mut c_void,
-    pub(crate) slots: *mut c_void,
-    pub(crate) shared_pool_used: *mut c_void,
-    pub(crate) stats: *mut sift_abi::handles::SiftAggScanStats,
-    pub(crate) out: &'a0 mut *mut c_void,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn sift_r3_bs_stage_begin_try(
-    SiftR3BsStageBeginTryArgs {
-        index,
-        f,
-        splits,
-        nparts,
-        budget,
-        parallel,
-        direct_spill,
-        est_stage_bytes,
-        worker_id,
-        nparticipants,
-        dsa,
-        fileset,
-        slots,
-        shared_pool_used,
-        stats,
-        out,
-        err,
-    }: SiftR3BsStageBeginTryArgs<'_, '_>,
+    index: *mut HostRel,
+    f: *const CF2Rel,
+    splits: *const CBuildRange,
+    nparts: c_int,
+    budget: usize,
+    parallel: bool,
+    direct_spill: bool,
+    est_stage_bytes: usize,
+    worker_id: c_int,
+    nparticipants: c_int,
+    dsa: *mut PgDsaArea,
+    fileset: *mut c_void,
+    slots: *mut c_void,
+    shared_pool_used: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut st_out = ptr::null_mut();
     let rc = unsafe {
-        sift_r3_f2_stage_begin(SiftR3F2StageBeginArgs {
+        sift_r3_f2_stage_begin(
             index,
             f,
             splits,
@@ -71,12 +51,12 @@ pub(crate) unsafe fn sift_r3_bs_stage_begin_try(
             nparticipants,
             dsa,
             fileset,
-            slots: slots.cast(),
-            shared_pool_used: shared_pool_used.cast(),
+            slots.cast(),
+            shared_pool_used.cast(),
             stats,
-            out: &mut st_out,
+            &mut st_out,
             err,
-        })
+        )
     };
     *out = st_out.cast();
     rc
@@ -173,16 +153,14 @@ pub(crate) unsafe fn sift_r3_bs_rowbuf_cluster_gated_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_cluster_ex(
-                crate::f2::storage::l0::rowbuf::SiftR3RowbufClusterExArgs {
-                    rb,
-                    spec,
-                    tier,
-                    gate,
-                    orig_kinds: ptr::null(),
-                    allow_morton: false,
-                    cross_out: ptr::null_mut(),
-                    moved_out: &mut moved,
-                },
+                rb,
+                spec,
+                tier,
+                gate,
+                ptr::null(),
+                false,
+                ptr::null_mut(),
+                &mut moved,
             )
         })
     }
@@ -532,44 +510,31 @@ pub(crate) unsafe fn sift_r3_bs_part_inline_sections(
 pub(crate) unsafe fn sift_r3_bs_part_secdir_init(de: &mut CSecDirEntry, si: &CSecInput) {
     unsafe { sift_part_secdir_init(de, si) };
 }
-pub(crate) struct SiftR3BsPartBuildDescArgs<'a0> {
-    pub(crate) pin: *const CPartIn,
-    pub(crate) hdr_blk: u32,
-    pub(crate) stream_off: u64,
-    pub(crate) hdr_ver: u16,
-    pub(crate) fmt21_flags: u32,
-    pub(crate) tid_bounds: *const u64,
-    pub(crate) excs_data: *const u8,
-    pub(crate) excs_len: u64,
-    pub(crate) has_excs: bool,
-    pub(crate) out: &'a0 mut CPartDesc,
-}
+
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_part_build_desc(
-    SiftR3BsPartBuildDescArgs {
-        pin,
-        hdr_blk,
-        stream_off,
-        hdr_ver,
-        fmt21_flags,
-        tid_bounds,
-        excs_data,
-        excs_len,
-        has_excs,
-        out,
-    }: SiftR3BsPartBuildDescArgs<'_>,
+    pin: *const CPartIn,
+    hdr_blk: u32,
+    stream_off: u64,
+    hdr_ver: u16,
+    fmt21_flags: u32,
+    tid_bounds: *const u64,
+    excs_data: *const u8,
+    excs_len: u64,
+    has_excs: bool,
+    out: &mut CPartDesc,
 ) {
     unsafe {
-        *out = sift_part_build_desc(SiftPartBuildDescArgs {
+        *out = sift_part_build_desc(
             pin,
-            header_blk: hdr_blk,
-            nbytes: stream_off,
-            hdr_version: hdr_ver,
+            hdr_blk,
+            stream_off,
+            hdr_ver,
             fmt21_flags,
             tid_bounds,
-            exc_data: excs_data.cast(),
-            exc_len: excs_len,
-            has_exc: has_excs,
-        });
+            excs_data.cast(),
+            excs_len,
+            has_excs,
+        );
     }
 }

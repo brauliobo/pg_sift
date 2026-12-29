@@ -491,28 +491,16 @@ impl Drop for DepHintGuard {
         sift_transform_dep_hint_end();
     }
 }
-#[derive(Debug)]
-pub struct PgTryFoldGensArgs {
-    pub rel: *mut HostRel,
-    pub e: *const CSiftPartitionEntry,
-    pub parts: *const crate::f2::storage::abi::structs::CSiftPartDesc,
-    pub np: c_int,
-    pub horizon: u64,
-    pub all: bool,
-    pub out: *mut u64,
-    pub limit: c_int,
-}
+
 pub unsafe fn sift_col_delta_fold_gens(
-    PgTryFoldGensArgs {
-        rel,
-        e,
-        parts,
-        np,
-        horizon,
-        all,
-        out,
-        limit,
-    }: PgTryFoldGensArgs,
+    rel: *mut HostRel,
+    e: *const CSiftPartitionEntry,
+    parts: *const crate::f2::storage::abi::structs::CSiftPartDesc,
+    np: c_int,
+    horizon: u64,
+    all: bool,
+    out: *mut u64,
+    limit: c_int,
 ) -> c_int {
     unsafe {
         crate::host::sift_col_delta_fold_gens(crate::host::SiftColDeltaFoldGensArgs {

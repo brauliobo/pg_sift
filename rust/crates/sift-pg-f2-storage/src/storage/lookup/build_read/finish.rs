@@ -1,4 +1,4 @@
-use super::derive::{DeriveGranuleArgs, derive_granule, derive_granule_ok, refs_init};
+use super::derive::{derive_granule, derive_granule_ok, refs_init};
 use super::{
     ACCESS_SHARE_LOCK, CLookupCacheMeta, DERIVED_ELEMENT_BYTES, DERIVED_ROW_SLACK, LookupRefs,
     MemoryContextDelete, MemoryContextReset, MemoryContextSwitchTo, NO_LOCK, SEC_LOOKUP_RAW_CUBE,
@@ -73,18 +73,18 @@ pub unsafe extern "C" fn sift_derived_list_add(
             refs_init(&mut refs, (*b).granule);
         }
         let mut dependent = false;
-        let derived = derive_granule(DeriveGranuleArgs {
+        let derived = derive_granule(
             b,
-            meta: &meta,
+            &meta,
             g,
             cols,
-            dicts: adict,
+            adict,
             nrows,
             selected,
-            out: all.add(ncols),
-            dependent: &mut dependent,
-            refs: &mut refs,
-        });
+            all.add(ncols),
+            &mut dependent,
+            &mut refs,
+        );
         sift_host_lookup_cache_reset_scratch((*b).cache);
         if derived {
             commit_granule_refs(b, g, &mut refs, &mut dependent);

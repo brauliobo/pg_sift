@@ -1,7 +1,5 @@
 use crate::storage::compact::runner::*;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
 /* ---- 5. compact/outputs.c ---- */
 pub unsafe fn sift_compact_output_row_cap(mem: *const u8) -> c_int {
@@ -68,19 +66,20 @@ pub unsafe fn sift_compact_release_part(
     p_1: *mut *mut CExtent,
     p_2: *mut c_int,
 ) {
-    unsafe { pg_global::call(|eb| sift_rs_compact_release_part(p_0, p_1, p_2, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::global::result(|| sift_rs_compact_release_part(p_0, p_1, p_2))
+    };
 }
 pub unsafe fn sift_rs_compact_release_part(
     part: *const sift_pg_col::host::types::CSiftPart,
     rel_ext: *mut *mut CExtent,
     nrel: *mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::guard::run_host_try(err, |eb| {
             sift_f2d_compact_release_part_try(part, rel_ext, nrel, eb)
         })
-    }
+    })
 }
 pub unsafe fn sift_compact_preagg_slack(
     parts: *const u8,
@@ -109,17 +108,16 @@ pub unsafe fn sift_compact_preagg_slack(
 }
 pub unsafe fn sift_compact_release_outputs_dv(p_0: *mut sift_abi::HostRel, p_1: *const c_void) {
     unsafe {
-        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
-            sift_rs_compact_release_outputs_dv(p_0, p_1, eb)
-        })
+        sift_pg_base::pg::frame::pg_result(p_0, || sift_rs_compact_release_outputs_dv(p_0, p_1))
     };
 }
 pub unsafe fn sift_rs_compact_release_outputs_dv(
     rel: *mut sift_abi::HostRel,
     out: *const c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_host_try(err, |eb| sift_f2d_dv_release_try(rel, out, eb)) }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
+        crate::guard::run_host_try(err, |eb| sift_f2d_dv_release_try(rel, out, eb))
+    })
 }
 pub unsafe fn sift_compact_release_outputs(
     p_0: *mut sift_abi::HostRel,
@@ -128,8 +126,8 @@ pub unsafe fn sift_compact_release_outputs(
     p_3: c_int,
 ) {
     unsafe {
-        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
-            sift_rs_compact_release_outputs(p_0, p_1, p_2, p_3, eb)
+        sift_pg_base::pg::frame::pg_result(p_0, || {
+            sift_rs_compact_release_outputs(p_0, p_1, p_2, p_3)
         })
     };
 }
@@ -138,13 +136,12 @@ pub unsafe fn sift_rs_compact_release_outputs(
     part_id: u64,
     out: *mut u8,
     nout: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::guard::run_host_try(err, |eb| {
             sift_f2d_compact_release_outputs_try(rel, part_id, out, nout, eb)
         })
-    }
+    })
 }
 pub unsafe fn sift_compact_release_outputs_quiet(
     rel: *mut sift_abi::HostRel,
@@ -170,8 +167,8 @@ pub unsafe fn sift_compact_join_outputs(
     res: *mut u8,
 ) {
     unsafe {
-        crate::f2::storage::common::pg_rs_call(rel, |eb| {
-            sift_rs_compact_join_outputs(SiftRsCompactJoinOutputsArgs {
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_rs_compact_join_outputs(
                 rel,
                 part_id,
                 out,
@@ -182,43 +179,26 @@ pub unsafe fn sift_compact_join_outputs(
                 bounds_hold,
                 horizon,
                 res,
-                err: eb,
-            })
+            )
         });
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCompactJoinOutputsArgs<'a0> {
-    pub rel: *mut sift_abi::HostRel,
-    pub part_id: u64,
-    pub out: *mut u8,
-    pub slots: *const c_int,
-    pub n: c_int,
-    pub spec: *const sift_pg_base::abi::CSiftPartSpec,
-    pub cut: *const c_void,
-    pub bounds_hold: bool,
-    pub horizon: u64,
-    pub res: *mut u8,
-    pub err: &'a0 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_rs_compact_join_outputs(
-    SiftRsCompactJoinOutputsArgs {
-        rel,
-        part_id,
-        out,
-        slots,
-        n,
-        spec,
-        cut,
-        bounds_hold,
-        horizon,
-        res,
-        err,
-    }: SiftRsCompactJoinOutputsArgs<'_>,
-) -> SiftStatus {
-    unsafe {
+    rel: *mut sift_abi::HostRel,
+    part_id: u64,
+    out: *mut u8,
+    slots: *const c_int,
+    n: c_int,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    cut: *const c_void,
+    bounds_hold: bool,
+    horizon: u64,
+    res: *mut u8,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::guard::run_host_try(err, |eb| {
-            sift_f2d_compact_join_outputs_try(SiftF2dCompactJoinOutputsTryArgs {
+            sift_f2d_compact_join_outputs_try(
                 rel,
                 part_id,
                 out,
@@ -229,10 +209,10 @@ pub unsafe fn sift_rs_compact_join_outputs(
                 bounds_hold,
                 horizon,
                 res,
-                err: eb,
-            })
+                eb,
+            )
         })
-    }
+    })
 }
 pub unsafe fn sift_compact_drop_dead_outputs(
     out: *mut u8,
@@ -324,7 +304,7 @@ pub unsafe fn sift_rs_compact_merge_due(
         let mut neighbour = [0u8; PART_ENTRY_SIZE];
         let ehi = e.add(48);
         if *ehi != 0 {
-            host_result!(sift_f2d_mf_find_key_try(rel, ehi, neighbour.as_mut_ptr()))?;
+            sift_f2d_mf_find_key_try(rel, ehi, neighbour.as_mut_ptr())?;
             if can_join_entries(e, neighbour.as_ptr()) {
                 *due_out = true;
                 return Ok(());
@@ -343,11 +323,7 @@ pub unsafe fn sift_rs_compact_merge_due(
                 break;
             }
         }
-        sift_pg_base::host_result!(sift_f2d_mf_find_key_try(
-            rel,
-            left.as_ptr(),
-            neighbour.as_mut_ptr()
-        ))?;
+        sift_f2d_mf_find_key_try(rel, left.as_ptr(), neighbour.as_mut_ptr())?;
         *due_out = can_join_entries(neighbour.as_ptr(), e);
         Ok(())
     }
@@ -452,7 +428,7 @@ pub unsafe fn sift_compact_join_parts_at_level(
 ) -> bool {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(rel, false, |j, eb| {
-            sift_rs_compact_join_parts(SiftRsCompactJoinPartsArgs {
+            sift_rs_compact_join_parts(
                 rel,
                 part_id,
                 at,
@@ -462,76 +438,56 @@ pub unsafe fn sift_compact_join_parts_at_level(
                 bounds_hold,
                 horizon,
                 keep_level,
-                allow_micro: false,
+                false,
                 rel_ext,
                 nrel,
                 res,
                 out,
-                joined_out: j,
-                err: eb,
-            })
+                j,
+                eb,
+            )
         })
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCompactJoinPartsArgs<'a0> {
-    pub rel: *mut sift_abi::HostRel,
-    pub part_id: u64,
-    pub at: *const *const c_void,
-    pub n: c_int,
-    pub spec: *const sift_pg_base::abi::CSiftPartSpec,
-    pub cut: *const c_void,
-    pub bounds_hold: bool,
-    pub horizon: u64,
-    pub keep_level: bool,
-    pub allow_micro: bool,
-    pub rel_ext: *mut *mut CExtent,
-    pub nrel: *mut c_int,
-    pub res: *mut u8,
-    pub out: *mut u8,
-    pub joined_out: *mut bool,
-    pub err: &'a0 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_rs_compact_join_parts(
-    SiftRsCompactJoinPartsArgs {
-        rel,
-        part_id,
-        at,
-        n,
-        spec,
-        cut,
-        bounds_hold,
-        horizon,
-        keep_level,
-        allow_micro,
-        rel_ext,
-        nrel,
-        res,
-        out,
-        joined_out,
-        err,
-    }: SiftRsCompactJoinPartsArgs<'_>,
+    rel: *mut sift_abi::HostRel,
+    part_id: u64,
+    at: *const *const c_void,
+    n: c_int,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    cut: *const c_void,
+    bounds_hold: bool,
+    horizon: u64,
+    keep_level: bool,
+    allow_micro: bool,
+    rel_ext: *mut *mut CExtent,
+    nrel: *mut c_int,
+    res: *mut u8,
+    out: *mut u8,
+    joined_out: *mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {
-            sift_f2d_compact_join_scratch_try(SiftF2dCompactJoinScratchTryArgs {
+            sift_f2d_compact_join_scratch_try(
                 rel,
                 part_id,
-                at_in: at,
+                at,
                 n,
-                spec_p: spec,
-                cut_p: cut.cast(),
+                spec,
+                cut.cast(),
                 bounds_hold,
                 horizon,
                 keep_level,
                 allow_micro,
                 rel_ext,
                 nrel,
-                res_p: res,
-                out_p: out,
+                res,
+                out,
                 joined_out,
-                err: eb,
-            })
+                eb,
+            )
         })
     }
 }

@@ -38,19 +38,19 @@ pub unsafe fn sift_r3_stage_add_batch(
                     } else {
                         ptr::null()
                     };
-                    stage_row_impl(crate::storage::l0::ops::stage::StageRowImplArgs {
+                    stage_row_impl(
                         rel,
                         st,
                         p,
                         key,
-                        tid: *tids.add(i),
-                        xmin: by.xid,
-                        cmin: by.cid,
-                        sub: by.sub,
-                        cells: c_ptr,
-                        elem: e_ptr,
-                        row_bounds: ptr::null(),
-                    })?;
+                        *tids.add(i),
+                        by.xid,
+                        by.cid,
+                        by.sub,
+                        c_ptr,
+                        e_ptr,
+                        ptr::null(),
+                    )?;
                 }
                 Ok(())
             };

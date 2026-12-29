@@ -28,18 +28,18 @@ pub unsafe fn sift_r3_part_in_memory(
         let total = (fixed + inline_bytes) as usize;
         let image = scope_alloc(total.max(1), true)?.cast::<c_char>();
         let h = &mut *image.cast::<CPartHeaderData>();
-        init_part_hdr(crate::storage::part::base::format::InitPartHdrArgs {
+        init_part_hdr(
             h,
             pin,
-            version: hdr_ver,
-            nsec: nsec as i32,
-            stream_bytes: 0,
-            ninline: 0,
-            total_extents: 0,
-            extlist: INVALID_BLOCK_NUMBER,
+            hdr_ver,
+            nsec as i32,
+            0,
+            0,
+            0,
+            INVALID_BLOCK_NUMBER,
             inline_bytes,
-            inline_stream: true,
-        });
+            true,
+        );
         if inline_bytes == 0 {
             h.inline_meta_off = 0;
         }
@@ -59,17 +59,17 @@ pub unsafe fn sift_r3_part_in_memory(
                 );
             }
         }
-        *d_out = sift_part_build_desc(SiftPartBuildDescArgs {
+        *d_out = sift_part_build_desc(
             pin,
-            header_blk: INVALID_BLOCK_NUMBER,
-            nbytes: total as u64,
-            hdr_version: hdr_ver,
-            fmt21_flags: pin.fmt21_flags,
-            tid_bounds: ptr::null(),
-            exc_data: ptr::null(),
-            exc_len: 0,
-            has_exc: false,
-        });
+            INVALID_BLOCK_NUMBER,
+            total as u64,
+            hdr_ver,
+            pin.fmt21_flags,
+            ptr::null(),
+            ptr::null(),
+            0,
+            false,
+        );
         *out = parse_part_impl(
             rel,
             image,
@@ -181,16 +181,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         let mut eb = SiftErrBuf::default();
         let mut bw = ptr::null_mut();
         let mut run = ptr::null_mut();
-        let rc = sift_r3_pf_bulk_open_try(SiftR3PfBulkOpenTryArgs {
-            rel,
-            ext: to,
-            next: nto,
-            pre_ext: false,
-            bulk_tail: false,
-            bw_out: &mut bw,
-            run_out: &mut run,
-            err: &mut eb,
-        });
+        let rc = sift_r3_pf_bulk_open_try(rel, to, nto, false, false, &mut bw, &mut run, &mut eb);
         sift_pg_base::pg::error::check_status(rc, &eb)?;
         let copy_res = (|| -> Result<(), SiftError> {
             let mut at: c_int = 0;
@@ -228,16 +219,14 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
                     let t = *to.add(at as usize);
                     let take = (end - from as u64).min((t.nblocks - used) as u64) as u32;
                     for b in 0..take {
-                        let rc = sift_r3_pf_copy_stream_page_try(
+                        sift_r3_pf_copy_stream_page_try(
                             rel,
                             bw,
                             pgen,
                             pid,
                             from + b,
                             t.start + used + b,
-                            &mut eb,
-                        );
-                        sift_pg_base::pg::error::check_status(rc, &eb)?;
+                        )?;
                     }
                     add_piece(ext, &mut next, t.start + used, take);
                     from += take;
@@ -306,17 +295,15 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         );
         let mut extlist = INVALID_BLOCK_NUMBER;
         if (ninline as i32) < next {
-            let rc = sift_r3_pf_extlist_write_try(SiftR3PfExtlistWriteTryArgs {
+            sift_r3_pf_extlist_write_try(
                 rel,
-                part_gen: h.part_gen,
-                part_id: h.part_id,
-                ext: ext.add(ninline as usize),
-                n: next - ninline as i32,
+                h.part_gen,
+                h.part_id,
+                ext.add(ninline as usize),
+                next - ninline as i32,
                 guard,
-                out: &mut extlist,
-                err: &mut eb,
-            });
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+                &mut extlist,
+            )?;
         }
         h.total_extents = next as u32;
         h.ninline_extents = ninline;
@@ -356,18 +343,16 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
             let mut nlist: c_int = 0;
             if extlist != INVALID_BLOCK_NUMBER {
                 let mut dummy = ptr::null_mut();
-                let rc = sift_r3_pf_extlist_read_try(SiftR3PfExtlistReadTryArgs {
+                sift_r3_pf_extlist_read_try(
                     rel,
-                    blk: extlist,
-                    part_gen: part_part_gen(part),
-                    part_id: part_part_id(part),
-                    n: next - ninline as i32,
-                    pages_out: &mut list_pages,
-                    npages_out: &mut nlist,
-                    out: &mut dummy,
-                    err: &mut eb,
-                });
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    extlist,
+                    part_part_gen(part),
+                    part_part_id(part),
+                    next - ninline as i32,
+                    &mut list_pages,
+                    &mut nlist,
+                    &mut dummy,
+                )?;
                 scope_free(dummy);
             }
             let made = scope_alloc(

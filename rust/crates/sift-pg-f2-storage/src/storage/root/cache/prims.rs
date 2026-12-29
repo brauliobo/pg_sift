@@ -8,7 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftManifestScopeRef;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 pub(crate) struct PlanPreaggHdr {
@@ -111,27 +111,16 @@ pub(super) unsafe fn sift_f2s3_cache_scope_map_key(
         *meta_gen = c.meta_gen;
     }
 }
-pub(super) struct SiftF2s3CacheScopeMapReadArgs {
-    pub(super) m: *const c_void,
-    pub(super) ord: c_int,
-    pub(super) meta_gen: u64,
-    pub(super) schema_hash: *mut u32,
-    pub(super) out: *mut c_void,
-    pub(super) dims_out: *mut c_void,
-    pub(super) has_bb: *mut bool,
-    pub(super) bb_out: *mut c_void,
-}
+
 pub(super) unsafe fn sift_f2s3_cache_scope_map_read(
-    SiftF2s3CacheScopeMapReadArgs {
-        m,
-        ord,
-        meta_gen,
-        schema_hash,
-        out,
-        dims_out,
-        has_bb,
-        bb_out,
-    }: SiftF2s3CacheScopeMapReadArgs,
+    m: *const c_void,
+    ord: c_int,
+    meta_gen: u64,
+    schema_hash: *mut u32,
+    out: *mut c_void,
+    dims_out: *mut c_void,
+    has_bb: *mut bool,
+    bb_out: *mut c_void,
 ) -> bool {
     unsafe {
         let mut c = leaf::RootReadScopeMap::default();
@@ -145,27 +134,16 @@ pub(super) unsafe fn sift_f2s3_cache_scope_map_read(
         c.found
     }
 }
-pub(super) struct SiftF2s3CacheScopeMapWriteArgs {
-    pub(super) dst: *mut u8,
-    pub(super) ord: c_int,
-    pub(super) meta_gen: u64,
-    pub(super) schema_hash: u32,
-    pub(super) maps: *const c_void,
-    pub(super) dims: *const c_void,
-    pub(super) has_bb: bool,
-    pub(super) bb: *const c_void,
-}
+
 pub(super) unsafe fn sift_f2s3_cache_scope_map_write(
-    SiftF2s3CacheScopeMapWriteArgs {
-        dst,
-        ord,
-        meta_gen,
-        schema_hash,
-        maps,
-        dims,
-        has_bb,
-        bb,
-    }: SiftF2s3CacheScopeMapWriteArgs,
+    dst: *mut u8,
+    ord: c_int,
+    meta_gen: u64,
+    schema_hash: u32,
+    maps: *const c_void,
+    dims: *const c_void,
+    has_bb: bool,
+    bb: *const c_void,
 ) {
     unsafe {
         leaf::f2r_write_scope_map(
@@ -180,31 +158,18 @@ pub(super) unsafe fn sift_f2s3_cache_scope_map_write(
         )
     };
 }
-pub(super) struct SiftF2s3CachePreaggGetArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(super) pa: *const PlanPreaggHdr,
-    pub(super) part_gen: u64,
-    pub(super) header_blk: u32,
-    pub(super) schema_hash: u32,
-    pub(super) nphys: c_int,
-    pub(super) ncubes: &'a0 mut c_int,
-    pub(super) cubes: &'a1 mut *const c_void,
-    pub(super) phys: &'a2 mut *const i16,
-    pub(super) cov_loaded: &'a3 mut u64,
-    pub(super) cov: &'a4 mut *const f64,
-}
+
 pub(super) unsafe fn sift_f2s3_cache_preagg_get(
-    SiftF2s3CachePreaggGetArgs {
-        pa,
-        part_gen,
-        header_blk,
-        schema_hash,
-        nphys,
-        ncubes,
-        cubes,
-        phys,
-        cov_loaded,
-        cov,
-    }: SiftF2s3CachePreaggGetArgs<'_, '_, '_, '_, '_>,
+    pa: *const PlanPreaggHdr,
+    part_gen: u64,
+    header_blk: u32,
+    schema_hash: u32,
+    nphys: c_int,
+    ncubes: &mut c_int,
+    cubes: &mut *const c_void,
+    phys: &mut *const i16,
+    cov_loaded: &mut u64,
+    cov: &mut *const f64,
 ) -> bool {
     if pa.is_null() {
         return false;
@@ -226,35 +191,20 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_get(
     }
     true
 }
-pub(super) struct SiftF2s3CachePreaggPutTryArgs<'a0> {
-    pub(super) s: *mut CSiftPlanSnapshot,
-    pub(super) part_gen: u64,
-    pub(super) header_blk: u32,
-    pub(super) schema_hash: u32,
-    pub(super) ncubes: c_int,
-    pub(super) cubes: *const c_void,
-    pub(super) phys: *const i16,
-    pub(super) nphys: c_int,
-    pub(super) cov_loaded: u64,
-    pub(super) cov: *const f64,
-    pub(super) err: &'a0 mut SiftErrBuf,
-}
+
 pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
-    SiftF2s3CachePreaggPutTryArgs {
-        s,
-        part_gen,
-        header_blk,
-        schema_hash,
-        ncubes,
-        cubes,
-        phys,
-        nphys,
-        cov_loaded,
-        cov,
-        err,
-    }: SiftF2s3CachePreaggPutTryArgs<'_>,
-) -> SiftStatus {
-    unsafe {
+    s: *mut CSiftPlanSnapshot,
+    part_gen: u64,
+    header_blk: u32,
+    schema_hash: u32,
+    ncubes: c_int,
+    cubes: *const c_void,
+    phys: *const i16,
+    nphys: c_int,
+    cov_loaded: u64,
+    cov: *const f64,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let sc = leaf::f2r_cube_size();
         let cube_sz = sc;
         let old = (*s).preagg.cast::<PlanPreaggHdr>();
@@ -301,7 +251,7 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
             sift_f2s3_cache_preagg_free(old.cast());
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub(super) unsafe fn sift_f2s3_cache_preagg_set_cov(
     pa: *mut PlanPreaggHdr,

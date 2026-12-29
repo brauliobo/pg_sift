@@ -249,8 +249,8 @@ pub unsafe fn l0_write_batch_to_page(
     seal: bool,
 ) {
     unsafe {
-        let b_nrows = { l0_batch_rows(batch) };
-        let used = { sift_r3_pf_page_get_used(page) };
+        let b_nrows = l0_batch_rows(batch);
+        let used = sift_r3_pf_page_get_used(page);
         assert!(
             (used as usize) + (batch_bytes as usize) <= SIFT_PAGE_PAYLOAD,
             "L0 slab batch {batch_bytes} does not fit page (used {used})"

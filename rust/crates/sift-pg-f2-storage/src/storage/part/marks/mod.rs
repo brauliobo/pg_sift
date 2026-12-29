@@ -20,7 +20,7 @@ use sift_abi::col::{
 };
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_PART_EXT_COL_STATS, SIFT_PART_EXT_KEY_MARKS};
 use sift_abi::handles::SiftF2Rel;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 const SIFT_KEYCOL_NULLS_FIRST: u8 = 2;
 use crate::abi::consts::SIFT_KK_INT8;
 const SIFT_KK_FLOAT4: u8 = 5;
@@ -511,9 +511,8 @@ pub unsafe fn sift_rs_part_key_marks(
             *km_out = ptr::null();
             return Ok(());
         }
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2d_part_key_marks_load_try(rel, cpart.cast_mut(), &spec, km_out, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let _eb = SiftErrBuf::default();
+        sift_f2d_part_key_marks_load_try(rel, cpart.cast_mut(), &spec, km_out)?;
         Ok(())
     }
 }

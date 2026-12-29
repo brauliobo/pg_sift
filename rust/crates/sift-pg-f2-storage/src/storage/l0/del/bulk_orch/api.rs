@@ -26,7 +26,6 @@ pub(crate) struct CDelCommitEdit {
     pub new_pend_del_recs: u64,
 }
 pub(super) use crate::f2::storage::l0::del::pg::{
-    SiftR3DelLfSnapshotTryArgs, SiftR3DelPendChainTryArgs, SiftR3DelPendReleaseTrimmedTryArgs,
     sift_r3_del_cdi_remap_free, sift_r3_del_cdi_remap_load_try, sift_r3_del_commit_edit_try,
     sift_r3_del_derived_req_try, sift_r3_del_gate_try, sift_r3_del_guard_finish,
     sift_r3_del_guard_new_try, sift_r3_del_l0_lock_range_try, sift_r3_del_lf_snapshot_try,
@@ -190,16 +189,16 @@ impl Drop for PendRollbackGuard {
                     self.pend_base,
                 );
                 let mut eb = SiftErrBuf::default();
-                let _ = sift_r3_del_pend_release_trimmed_try(SiftR3DelPendReleaseTrimmedTryArgs {
-                    rel: self.rel,
-                    part_id: self.part_id,
-                    key_lo: self.key_lo,
-                    settled: self.settled,
-                    pages: self.settled_pages,
-                    n: self.nsettled_pages,
-                    quiet: true,
-                    err: &mut eb,
-                });
+                let _ = sift_r3_del_pend_release_trimmed_try(
+                    self.rel,
+                    self.part_id,
+                    self.key_lo,
+                    self.settled,
+                    self.settled_pages,
+                    self.nsettled_pages,
+                    true,
+                    &mut eb,
+                );
             }
         }
     }

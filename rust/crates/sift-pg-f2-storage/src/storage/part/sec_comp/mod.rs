@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::consts::SIFT_PREAGG_MAGIC;
 use crate::f2::storage::abi::base::{
     CBlockedSecStats, CCrcSecInput, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_COMPACT_SOURCE_GENS,
@@ -109,15 +108,7 @@ use crate::f2::storage::l0::rdep_read::range_within;
 const fn alloc_size_valid(sz: u64) -> bool {
     sz <= PG_MAX_ALLOC_SIZE as u64
 }
-fn check_interrupts() -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_host_check_interrupts(&mut eb) };
-    if st != SiftStatus::Ok {
-        Err(err_from_buf(st, &eb))
-    } else {
-        Ok(())
-    }
-}
+use crate::f2::storage::common::check_interrupts;
 unsafe fn read_sec_raw(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,

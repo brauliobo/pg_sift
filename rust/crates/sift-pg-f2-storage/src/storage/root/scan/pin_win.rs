@@ -81,7 +81,6 @@ pub struct PinWin {
     pub(super) slots: Box<[CPinSlot; SIFT_PIN_WIN_SLOTS_MAX]>,
 }
 pub(super) use crate::storage::root::scan::prims::{
-    SiftF2s3PinWinCheckGranTryArgs, SiftF2s3PinWinFeedTryArgs, SiftF2s3PinWinTakeTableTryArgs,
     sift_f2s3_pin_slot_decode_view_a, sift_f2s3_pin_slot_err_serial, sift_f2s3_pin_slot_mask_and,
     sift_f2s3_pin_slot_part_preds, sift_f2s3_pin_win_attach_part_try,
     sift_f2s3_pin_win_check_gran_try, sift_f2s3_pin_win_drain_batch_try,
@@ -218,8 +217,9 @@ pub unsafe fn sift_pin_win_zone_range(w: *const c_void, min: *mut i64, max: *mut
         wr.zones_ok && !wr.jobs.is_empty()
     }
 }
-struct ListGranuleArgs<'a0> {
-    w: &'a0 mut PinWin,
+
+unsafe fn list_granule(
+    w: &mut PinWin,
     rel: *mut HostRel,
     schema: *const sift_abi::handles::SiftColSchema,
     pin: *mut CSiftF2PartPin,
@@ -230,21 +230,6 @@ struct ListGranuleArgs<'a0> {
     host: *const c_void,
     g: u32,
     decided: *const bool,
-}
-unsafe fn list_granule(
-    ListGranuleArgs {
-        w,
-        rel,
-        schema,
-        pin,
-        pp,
-        preds,
-        npreds,
-        tids_unneeded,
-        host,
-        g,
-        decided,
-    }: ListGranuleArgs<'_>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut nrows = 0u16;
@@ -258,21 +243,21 @@ unsafe fn list_granule(
             flags: SIFT_ZONE_NONE,
         };
         let mut eb = SiftErrBuf::default();
-        sift_f2s3_pin_win_check_gran_try(SiftF2s3PinWinCheckGranTryArgs {
+        sift_f2s3_pin_win_check_gran_try(
             rel,
             schema,
             pin,
             pp,
             g,
-            want: w.want.as_ptr(),
-            ncols: w.want.len() as c_int,
-            zone_leaf: w.zone_leaf,
-            nrows_out: &mut nrows,
-            data_len_out: &mut data_len,
-            ok_out: &mut ok,
-            has_zone_out: &mut has_zone,
-            z_out: &mut z,
-        })?;
+            w.want.as_ptr(),
+            w.want.len() as c_int,
+            w.zone_leaf,
+            &mut nrows,
+            &mut data_len,
+            &mut ok,
+            &mut has_zone,
+            &mut z,
+        )?;
         if !ok || (data_len as usize) > SIFT_PIN_RECORD_MAX || w.jobs.len() >= SIFT_PIN_ITEMS_MAX {
             return Ok(false);
         }
@@ -396,19 +381,19 @@ pub unsafe extern "C" fn sift_pin_win_take(
                 if !ok {
                     return Ok(());
                 }
-                if !list_granule(ListGranuleArgs {
-                    w: wr,
+                if !list_granule(
+                    wr,
                     rel,
-                    schema: schema.cast(),
+                    schema.cast(),
                     pin,
-                    pp: pp.cast(),
-                    preds: preds.cast(),
+                    pp.cast(),
+                    preds.cast(),
                     npreds,
                     tids_unneeded,
-                    host: ptr::null(),
+                    ptr::null(),
                     g,
                     decided,
-                })? {
+                )? {
                     return Ok(());
                 }
                 wr.scan = s.cast();
@@ -471,37 +456,37 @@ pub unsafe extern "C" fn sift_pin_win_take_table(
                 let (last_same, last_cf) = wr.parts.last().map_or((false, ptr::null()), |p| {
                     (p.host == host && p.pin == pin, p.pp_cf)
                 });
-                sift_f2s3_pin_win_take_table_try(SiftF2s3PinWinTakeTableTryArgs {
-                    cx: wr.cx,
+                sift_f2s3_pin_win_take_table_try(
+                    wr.cx,
                     rel,
-                    schema: schema.cast(),
-                    _host: host,
+                    schema.cast(),
+                    host,
                     pin,
                     g,
-                    tpreds: wr.tpreds,
-                    ntpreds: wr.ntpreds,
-                    tcf: wr.tcf,
-                    tcf_ok: wr.tcf_ok,
+                    wr.tpreds,
+                    wr.ntpreds,
+                    wr.tcf,
+                    wr.tcf_ok,
                     last_same,
                     last_cf,
-                    pp_out: pp_buf.as_mut_ptr().cast(),
-                    ok_out: &mut ok,
-                })?;
+                    pp_buf.as_mut_ptr().cast(),
+                    &mut ok,
+                )?;
                 let (wr_tpreds, wr_ntpreds) = (wr.tpreds, wr.ntpreds);
                 if !ok
-                    || !list_granule(ListGranuleArgs {
-                        w: wr,
+                    || !list_granule(
+                        wr,
                         rel,
-                        schema: schema.cast(),
+                        schema.cast(),
                         pin,
-                        pp: pp_buf.as_ptr().cast(),
-                        preds: wr_tpreds,
-                        npreds: wr_ntpreds,
-                        tids_unneeded: false,
+                        pp_buf.as_ptr().cast(),
+                        wr_tpreds,
+                        wr_ntpreds,
+                        false,
                         host,
                         g,
-                        decided: ptr::null(),
-                    })?
+                        ptr::null(),
+                    )?
                 {
                     return Ok(());
                 }
@@ -540,19 +525,19 @@ pub unsafe extern "C" fn sift_pin_win_feed(w: *mut PinWin, item: u32, jobno: u32
                 } else {
                     job.decided.as_ptr()
                 };
-                sift_f2s3_pin_win_feed_try(SiftF2s3PinWinFeedTryArgs {
-                    cx: wr.cx,
-                    rel: wr.rel,
-                    snap: wr.snap,
-                    c_part: pt.c_part,
-                    g: job.granule,
+                sift_f2s3_pin_win_feed_try(
+                    wr.cx,
+                    wr.rel,
+                    wr.snap,
+                    pt.c_part,
+                    job.granule,
                     jobno,
-                    want: wr.want.as_ptr(),
-                    ncols: wr.want.len() as c_int,
-                    decided: dec_ptr,
-                    slot: &mut wr.slots[sl_idx],
-                    new_slab_cap: new_cap,
-                })?;
+                    wr.want.as_ptr(),
+                    wr.want.len() as c_int,
+                    dec_ptr,
+                    &mut wr.slots[sl_idx],
+                    new_cap,
+                )?;
                 *out = true;
                 Ok(())
             })

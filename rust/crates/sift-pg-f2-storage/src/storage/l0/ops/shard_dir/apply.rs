@@ -283,14 +283,7 @@ pub(crate) unsafe fn shard_apply_impl(
         let mut succ = [0u32; SIFT_L0_FRESH_MAX];
         if nsucc > 0 {
             let mut got = false;
-            let rc = sift_r3_l0s_io_alloc_pooled_try(
-                c.io,
-                succ.as_mut_ptr(),
-                nsucc as i32,
-                &mut got,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_l0s_io_alloc_pooled_try(c.io, succ.as_mut_ptr(), nsucc as i32, &mut got)?;
             if !got {
                 for &it in items {
                     slot_set_result(it.cast(), SIFT_L0_GC_NO_PAGES);
@@ -303,8 +296,7 @@ pub(crate) unsafe fn shard_apply_impl(
         loop {
             let pdb = shm.pd_tail[s].load(Ordering::Relaxed);
             let from = ln.done;
-            let rc_b = sift_r3_l0h_io_rec_begin_try(c.io, &mut eb);
-            sift_pg_base::pg::error::check_status(rc_b, &eb)?;
+            sift_r3_l0h_io_rec_begin_try(c.io)?;
             let mut slab_pg = ptr::null_mut();
             let rc_s = sift_r3_l0h_io_rec_page_try(
                 c.io,
@@ -356,10 +348,8 @@ pub(crate) unsafe fn shard_apply_impl(
                 let nb = succ[used_succ];
                 used_succ += 1;
                 let old_blk = shm.tail[s].load(Ordering::Relaxed);
-                let rc_f = sift_r3_l0s_test_rotate_fail_try(&mut eb);
-                sift_pg_base::pg::error::check_status(rc_f, &eb)?;
-                let rc_rb = sift_r3_l0h_io_rec_begin_try(c.io, &mut eb);
-                sift_pg_base::pg::error::check_status(rc_rb, &eb)?;
+                sift_r3_l0s_test_rotate_fail_try()?;
+                sift_r3_l0h_io_rec_begin_try(c.io)?;
                 let rec_pg = |blk: u32, ptype: u16, full: bool| -> Result<*mut c_char, SiftError> {
                     sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                         sift_r3_l0h_io_rec_page_try(c.io, blk, ptype, full, output, eb)
@@ -415,7 +405,7 @@ pub(crate) unsafe fn shard_apply_impl(
                 let nb = succ[used_succ];
                 used_succ += 1;
                 let old_blk = shm.pd_tail[s].load(Ordering::Relaxed);
-                host_result!(sift_r3_l0h_io_rec_begin_try(c.io))?;
+                sift_r3_l0h_io_rec_begin_try(c.io)?;
                 let rec_pg = |blk: u32, ptype: u16, full: bool| -> Result<*mut c_char, SiftError> {
                     sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                         sift_r3_l0h_io_rec_page_try(c.io, blk, ptype, full, output, eb)

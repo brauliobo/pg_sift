@@ -28,29 +28,17 @@ impl Drop for UniqRowBufGuard {
         }
     }
 }
-pub(crate) struct SiftR3UniqChainStampTryArgs<'a0> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) part_id: u64,
-    pub(crate) tail: u32,
-    pub(crate) href: &'a0 mut bool,
-    pub(crate) rev: *mut bool,
-    pub(crate) dir: *mut CL0ShardDirData,
-    pub(crate) want_dir: bool,
-    pub(crate) dir_sealed: *mut bool,
-    pub(crate) out: *mut CChainStamp,
-}
+
 pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
-    SiftR3UniqChainStampTryArgs {
-        index,
-        part_id,
-        tail,
-        href,
-        rev,
-        dir,
-        want_dir,
-        dir_sealed,
-        out,
-    }: SiftR3UniqChainStampTryArgs<'_>,
+    index: *mut HostRel,
+    part_id: u64,
+    tail: u32,
+    href: &mut bool,
+    rev: *mut bool,
+    dir: *mut CL0ShardDirData,
+    want_dir: bool,
+    dir_sealed: *mut bool,
+    out: *mut CChainStamp,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let bg = BufGuard::read_share(index, tail)?;
@@ -141,51 +129,28 @@ pub(crate) unsafe fn sift_r3_uniq_read_href_page_try(
     }
     Ok(())
 }
-pub(crate) struct SiftR3UniqRefreshBatchesTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) _heap: *mut HostRel,
-    pub(crate) part_id: u64,
-    pub(crate) tail: u32,
-    pub(crate) rev: bool,
-    pub(crate) s_stamped: bool,
-    pub(crate) s_blk: u32,
-    pub(crate) s_pgen: u64,
-    pub(crate) s_nrefs: u32,
-    pub(crate) s_pused: u32,
-    pub(crate) s_stamp: CChainStamp,
-    pub(crate) out_blk: &'a0 mut u32,
-    pub(crate) out_pgen: &'a1 mut u64,
-    pub(crate) out_nrefs: &'a2 mut u32,
-    pub(crate) out_pused: &'a3 mut u32,
-    pub(crate) out_stamp: &'a4 mut CChainStamp,
-    pub(crate) matched_out: &'a5 mut bool,
-    pub(crate) skip_out: &'a6 mut bool,
-    pub(crate) tids_out: &'a7 mut *mut CItemPointerData,
-    pub(crate) ntids_out: &'a8 mut u32,
-}
+
 pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
-    SiftR3UniqRefreshBatchesTryArgs {
-        index,
-        _heap,
-        part_id,
-        tail,
-        rev,
-        s_stamped,
-        s_blk,
-        s_pgen,
-        s_nrefs,
-        s_pused,
-        s_stamp,
-        out_blk,
-        out_pgen,
-        out_nrefs,
-        out_pused,
-        out_stamp,
-        matched_out,
-        skip_out,
-        tids_out,
-        ntids_out,
-    }: SiftR3UniqRefreshBatchesTryArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    index: *mut HostRel,
+    _heap: *mut HostRel,
+    part_id: u64,
+    tail: u32,
+    rev: bool,
+    s_stamped: bool,
+    s_blk: u32,
+    s_pgen: u64,
+    s_nrefs: u32,
+    s_pused: u32,
+    s_stamp: CChainStamp,
+    out_blk: &mut u32,
+    out_pgen: &mut u64,
+    out_nrefs: &mut u32,
+    out_pused: &mut u32,
+    out_stamp: &mut CChainStamp,
+    matched_out: &mut bool,
+    skip_out: &mut bool,
+    tids_out: &mut *mut CItemPointerData,
+    ntids_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         write_opt(tids_out, ptr::null_mut());

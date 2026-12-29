@@ -107,28 +107,16 @@ pub unsafe fn sift_rs_tid_hash_find(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsTidHashProbeArgs {
-    pub rel: *mut sift_abi::HostRel,
-    pub part: *const sift_pg_col::host::types::CSiftPart,
-    pub dir: *const CGranuleDesc,
-    pub nrows: u64,
-    pub tid: u64,
-    pub probe: *mut CTidHashProbe,
-    pub match_fn: CTidHashMatchFn,
-    pub arg: *mut c_void,
-}
+
 pub unsafe fn sift_rs_tid_hash_probe(
-    SiftRsTidHashProbeArgs {
-        rel,
-        part,
-        dir,
-        nrows,
-        tid,
-        probe,
-        match_fn,
-        arg,
-    }: SiftRsTidHashProbeArgs,
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    dir: *const CGranuleDesc,
+    nrows: u64,
+    tid: u64,
+    probe: *mut CTidHashProbe,
+    match_fn: CTidHashMatchFn,
+    arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut hits = ptr::null_mut();

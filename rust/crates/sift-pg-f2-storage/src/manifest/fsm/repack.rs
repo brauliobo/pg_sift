@@ -2,7 +2,7 @@ use crate::c::CAbiHost;
 use crate::f2::manifest::fsm::release_guard::CFsmExtVec;
 use crate::f2::manifest::{sift_r3_current_mcxt, try_alloc, try_realloc};
 use crate::guard::opt_slice_mut;
-use crate::manifest::fsm::rt_reclaim::{RepackCommitRsArgs, repack_commit_rs, repack_op_rs};
+use crate::manifest::fsm::rt_reclaim::{repack_commit_rs, repack_op_rs};
 use crate::manifest::fsm::rt_slab::claim_slab_inner;
 use crate::manifest::fsm::tree::{read_list_page_copy, root_snapshot_copy};
 use crate::manifest::page_ref_and_out;
@@ -135,19 +135,19 @@ impl RepackHost for PgRepackHost {
             None => (false, u32::MAX),
         };
         unsafe {
-            repack_commit_rs(RepackCommitRsArgs {
-                ctx: self.ctx.cast(),
-                take_chain: commit.take_chain.as_ptr(),
-                ntake_chain: commit.take_chain.len() as u32,
-                new_blks: commit.new_blks.as_ptr(),
-                new_imgs: commit.new_imgs.as_ptr(),
-                nnew: commit.new_blks.len() as u32,
-                new_root: commit.new_root.as_ptr(),
+            repack_commit_rs(
+                self.ctx.cast(),
+                commit.take_chain.as_ptr(),
+                commit.take_chain.len() as u32,
+                commit.new_blks.as_ptr(),
+                commit.new_imgs.as_ptr(),
+                commit.new_blks.len() as u32,
+                commit.new_root.as_ptr(),
                 set_hw,
                 cut,
-                put_chain: commit.put_chain.as_ptr(),
-                nput_chain: commit.put_chain.len() as u32,
-            })
+                commit.put_chain.as_ptr(),
+                commit.put_chain.len() as u32,
+            )
         }
     }
     fn phase_visit(&self, visit: RepackVisit) {
@@ -281,32 +281,18 @@ pub unsafe fn sift_rs_fsm_coalesce_lists_should_repack(
     )?;
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsFsmEvalQuarantineHeadArgs<'a0> {
-    pub rel: *mut HostRel,
-    pub page: *const u8,
-    pub exclusive: bool,
-    pub standby_horizon: u64,
-    pub horizon: u64,
-    pub lag: u64,
-    pub vacuum_reading: bool,
-    pub eligible_out: *mut bool,
-    pub eligible_cap: usize,
-    pub out_conflict: &'a0 mut u64,
-}
+
 pub unsafe fn sift_rs_fsm_eval_quarantine_head(
-    SiftRsFsmEvalQuarantineHeadArgs {
-        rel,
-        page,
-        exclusive,
-        standby_horizon,
-        horizon,
-        lag,
-        vacuum_reading,
-        eligible_out,
-        eligible_cap,
-        out_conflict,
-    }: SiftRsFsmEvalQuarantineHeadArgs<'_>,
+    rel: *mut HostRel,
+    page: *const u8,
+    exclusive: bool,
+    standby_horizon: u64,
+    horizon: u64,
+    lag: u64,
+    vacuum_reading: bool,
+    eligible_out: *mut bool,
+    eligible_cap: usize,
+    out_conflict: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (buf, conflict_dst) =

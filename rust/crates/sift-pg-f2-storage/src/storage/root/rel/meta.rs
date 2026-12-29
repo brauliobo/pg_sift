@@ -217,9 +217,8 @@ pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut HostRel) {
         pg_rs_call(rel, |eb| {
             run_ffi(eb, || {
                 let (mut elig, mut minor) = (false, 0u16);
-                let mut ceb = SiftErrBuf::default();
-                let st = sift_f2s3_meta_maybe_24_info_try(rel, &mut elig, &mut minor, &mut ceb);
-                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                let _ceb = SiftErrBuf::default();
+                sift_f2s3_meta_maybe_24_info_try(rel, &mut elig, &mut minor)?;
                 if elig && minor >= SIFT_F2_FMT_2_1 && minor < SIFT_F2_FMT_2_4 {
                     sift_f2s3_meta_upgrade_apply_try(rel, SIFT_F2_FMT_2_4, 0)?;
                 }

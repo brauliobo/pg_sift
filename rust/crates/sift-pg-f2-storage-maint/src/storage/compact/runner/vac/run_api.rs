@@ -53,8 +53,8 @@ use crate::storage::compact::runner::plan_api::sift_compact_plan_all_cut;
 use crate::storage::compact::runner::vac::maint_api::sift_f2_compact_policy;
 use crate::storage::compact::runner::vac::par_api::CSiftMaintWindow;
 use crate::storage::compact::runner::vac::req_plan_api::{
-    SiftF2VacPlanPartitionArgs, SiftF2VacPlannedGroupsArgs, sift_f2_vac_mode_runs_group,
-    sift_f2_vac_plan_budget, sift_f2_vac_plan_partition, sift_f2_vac_planned_groups,
+    sift_f2_vac_mode_runs_group, sift_f2_vac_plan_budget, sift_f2_vac_plan_partition,
+    sift_f2_vac_planned_groups,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
@@ -228,7 +228,7 @@ pub(crate) use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2v_rel_is_index, sift_f2v_sweep_env, sift_f2v_vac_update_costs,
 };
 pub(crate) use crate::storage::compact::runner::pg_try::{
-    PgTryFoldGensArgs, sift_col_delta_fold_gens, sift_col_delta_gc,
+    sift_col_delta_fold_gens, sift_col_delta_gc,
 };
 pub(crate) use crate::storage::compact::runner::rust_deps::sift_compact_pack_tails;
 pub use crate::storage::compact::runner::rust_deps::sift_del_bulk;
@@ -364,43 +364,24 @@ pub unsafe fn sift_f2_vac_compact_group(
 }
 pub(crate) use crate::storage::compact::runner::vac::run::vac_run_op_try;
 pub(crate) use crate::storage::compact::runner::vac::run_clean::{
-    SiftCompactForegroundArgs, SiftF2VacFoldHighCdArgs, sift_compact_foreground,
-    sift_f2_vac_fold_high_cd, sift_f2_vac_shrink_tail,
+    sift_compact_foreground, sift_f2_vac_fold_high_cd, sift_f2_vac_shrink_tail,
 };
-#[derive(Debug)]
-pub struct SiftF2VacCompactPartitionArgs {
-    pub rel: *mut HostRel,
-    pub spec: *const CSiftPartSpec,
-    pub e: *const CSiftPartitionEntry,
-    pub horizon: u64,
-    pub cut: CSiftCompactCut,
-    pub cx: *mut HostMemCtx,
-    pub budget: u64,
-    pub written: *mut u64,
-    pub paced: *const crate::storage::compact::runner::vac::maint_api::CSiftMaintClaim,
-    pub all: bool,
-    pub l0_only: bool,
-    pub keep_dead: bool,
-    pub compact: u8,
-    pub progress: *mut bool,
-}
+
 pub unsafe fn sift_f2_vac_compact_partition(
-    SiftF2VacCompactPartitionArgs {
-        rel,
-        spec,
-        e,
-        horizon,
-        cut,
-        cx,
-        budget,
-        written,
-        paced,
-        all,
-        l0_only,
-        keep_dead,
-        compact,
-        progress,
-    }: SiftF2VacCompactPartitionArgs,
+    rel: *mut HostRel,
+    spec: *const CSiftPartSpec,
+    e: *const CSiftPartitionEntry,
+    horizon: u64,
+    cut: CSiftCompactCut,
+    cx: *mut HostMemCtx,
+    budget: u64,
+    written: *mut u64,
+    paced: *const crate::storage::compact::runner::vac::maint_api::CSiftMaintClaim,
+    all: bool,
+    l0_only: bool,
+    keep_dead: bool,
+    compact: u8,
+    progress: *mut bool,
 ) -> c_int {
     unsafe {
         let mut np: c_int = 0;
@@ -438,7 +419,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
                 &mut ngroups,
             )
         } else {
-            sift_f2_vac_plan_partition(SiftF2VacPlanPartitionArgs {
+            sift_f2_vac_plan_partition(
                 rel,
                 spec,
                 e,
@@ -449,16 +430,16 @@ pub unsafe fn sift_f2_vac_compact_partition(
                 keep_dead,
                 mode,
                 compact,
-                budget: plan_budget,
-                ngroups: &mut ngroups,
-                settle_deltas: &mut settle_deltas,
-                selected: !paced.is_null() && (*paced).part_id != 0,
-            })
+                plan_budget,
+                &mut ngroups,
+                &mut settle_deltas,
+                !paced.is_null() && (*paced).part_id != 0,
+            )
         };
         if !all
             && ngroups == 0
             && plan_budget < full_budget
-            && sift_f2_vac_planned_groups(SiftF2VacPlannedGroupsArgs {
+            && sift_f2_vac_planned_groups(
                 rel,
                 spec,
                 e,
@@ -467,9 +448,9 @@ pub unsafe fn sift_f2_vac_compact_partition(
                 keep_dead,
                 mode,
                 compact,
-                settle: ptr::null_mut(),
-                l2_groups: ptr::null_mut(),
-            }) > 0
+                ptr::null_mut(),
+                ptr::null_mut(),
+            ) > 0
         {
             return SIFT_MSTEP_MORE;
         }

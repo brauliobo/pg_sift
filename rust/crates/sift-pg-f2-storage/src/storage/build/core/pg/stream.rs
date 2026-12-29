@@ -240,28 +240,16 @@ pub unsafe fn sift_r3_bs_preagg_begin_try(
     unsafe { *out = sift_preagg_v2_begin(&p, pa_cap, ptr::null_mut()).cast() };
     SiftStatus::Ok
 }
-#[derive(Debug)]
-pub struct SiftR3BsPreaggAddGranuleTryArgs<'a0> {
-    pub pa: *mut c_void,
-    pub g: u32,
-    pub gcols: *const CColIn,
-    pub cnt: c_int,
-    pub dicts: *const *const c_void,
-    pub enc_len: u64,
-    pub ok_out: &'a0 mut bool,
-    pub err: *mut SiftErrBuf,
-}
+
 pub unsafe fn sift_r3_bs_preagg_add_granule_try(
-    SiftR3BsPreaggAddGranuleTryArgs {
-        pa,
-        g,
-        gcols,
-        cnt,
-        dicts,
-        enc_len,
-        ok_out,
-        err,
-    }: SiftR3BsPreaggAddGranuleTryArgs<'_>,
+    pa: *mut c_void,
+    g: u32,
+    gcols: *const CColIn,
+    cnt: c_int,
+    dicts: *const *const c_void,
+    enc_len: u64,
+    ok_out: &mut bool,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _ = err;
     unsafe {

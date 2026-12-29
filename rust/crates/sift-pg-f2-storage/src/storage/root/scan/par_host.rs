@@ -292,33 +292,19 @@ where
         Ok(stream.peak)
     }
 }
-pub(crate) struct ParStreamPartsRsArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) bytes: usize,
-    pub(crate) min_bytes: usize,
-    pub(crate) emit: *const c_void,
-    pub(crate) arg: *mut c_void,
-    pub(crate) match_fn: *const c_void,
-    pub(crate) visit: *const c_void,
-    pub(crate) state: *mut c_void,
-    pub(crate) peak_out: *mut usize,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+
 pub(super) unsafe fn par_stream_parts_rs(
-    ParStreamPartsRsArgs {
-        rel,
-        snap,
-        bytes,
-        min_bytes,
-        emit,
-        arg,
-        match_fn,
-        visit,
-        state,
-        peak_out,
-        err,
-    }: ParStreamPartsRsArgs<'_>,
+    rel: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
+    bytes: usize,
+    min_bytes: usize,
+    emit: *const c_void,
+    arg: *mut c_void,
+    match_fn: *const c_void,
+    visit: *const c_void,
+    state: *mut c_void,
+    peak_out: *mut usize,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {

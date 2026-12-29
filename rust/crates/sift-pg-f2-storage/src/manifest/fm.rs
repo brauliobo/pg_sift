@@ -19,8 +19,7 @@ use crate::manifest::col_delta::{CSiftColDeltaChain, CSiftColDeltaLast};
 use crate::manifest::col_delta_idx::SiftCdGroupCellFn;
 use crate::manifest::col_delta_overlay::{CSiftColDeltaCollector, CSiftColDeltaPartMap};
 use crate::manifest::core_ext_vis::{
-    CSiftVisF2Guard, SiftRsExtlistDecodePageArgs, sift_rs_extlist_decode_page,
-    sift_rs_extlist_fill_page, sift_rs_vis_f2_part,
+    CSiftVisF2Guard, sift_rs_extlist_decode_page, sift_rs_extlist_fill_page, sift_rs_vis_f2_part,
 };
 use crate::manifest::core_f2::{
     Cf2Alloc, Cf2CacheContext, Cf2Collector, Cf2DeltaApply, Cf2DeltaRead, Cf2DeltaWrite, Cf2Gate,
@@ -240,30 +239,18 @@ pub(crate) unsafe fn sift_r3_cddir_chain_read_try(
     *out_why = a.p4.cast();
     Ok(())
 }
-pub(crate) struct SiftR3CdOpsJudgeTryArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) loc: *const c_void,
-    pub(crate) tid: u64,
-    pub(crate) cid: u32,
-    pub(crate) last: *const CSiftColDeltaLast,
-    pub(crate) ops: *const c_void,
-    pub(crate) out_is_current: &'a0 mut bool,
-    pub(crate) out_in_progress: &'a1 mut bool,
-    pub(crate) out_visible: &'a2 mut bool,
-    pub(crate) out_acked: &'a3 mut bool,
-}
+
 #[inline]
 pub(crate) unsafe fn sift_r3_cd_ops_judge_try(
-    SiftR3CdOpsJudgeTryArgs {
-        loc,
-        tid,
-        cid,
-        last,
-        ops,
-        out_is_current,
-        out_in_progress,
-        out_visible,
-        out_acked,
-    }: SiftR3CdOpsJudgeTryArgs<'_, '_, '_, '_>,
+    loc: *const c_void,
+    tid: u64,
+    cid: u32,
+    last: *const CSiftColDeltaLast,
+    ops: *const c_void,
+    out_is_current: &mut bool,
+    out_in_progress: &mut bool,
+    out_visible: &mut bool,
+    out_acked: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = Cf2DeltaApply::default();
     a.p0 = ops.cast_mut().cast();
@@ -409,28 +396,17 @@ pub(crate) unsafe fn sift_r3_cdi_load_leaves_try(
     };
     unsafe { a.try_call() }
 }
-pub(crate) struct SiftR3CdiGroupCbTryArgs {
-    pub(crate) fn_ptr: SiftCdGroupCellFn,
-    pub(crate) leaf_idx: u16,
-    pub(crate) kind: u32,
-    pub(crate) is_elem: bool,
-    pub(crate) elem_idx: u32,
-    pub(crate) elem_count: u32,
-    pub(crate) cell: *const CSiftCell,
-    pub(crate) ctx: *mut c_void,
-}
+
 #[inline]
 pub(crate) unsafe fn sift_r3_cdi_group_cb_try(
-    SiftR3CdiGroupCbTryArgs {
-        fn_ptr,
-        leaf_idx,
-        kind,
-        is_elem,
-        elem_idx,
-        elem_count,
-        cell,
-        ctx,
-    }: SiftR3CdiGroupCbTryArgs,
+    fn_ptr: SiftCdGroupCellFn,
+    leaf_idx: u16,
+    kind: u32,
+    is_elem: bool,
+    elem_idx: u32,
+    elem_count: u32,
+    cell: *const CSiftCell,
+    ctx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = Cf2GroupCell {
         p2: ctx,
@@ -483,44 +459,24 @@ unsafe extern "C" fn ext_read_cb(
     unsafe {
         let a = &mut *arg.cast::<ExtReadArg>();
         pg_result(rel, || {
-            sift_rs_extlist_decode_page(SiftRsExtlistDecodePageArgs {
-                blk,
-                page,
-                part_gen: a.part_gen,
-                n: a.n,
-                out_ext: a.out,
-                out_pages: a.pages,
-                got: &mut a.got,
-                np: &mut a.np,
-                next_out: &mut next,
-            })
+            sift_rs_extlist_decode_page(
+                blk, page, a.part_gen, a.n, a.out, a.pages, &mut a.got, &mut a.np, &mut next,
+            )
         });
     }
     next
 }
-pub(crate) struct SiftR3ExtlistChainWriteTryArgs<'a0, 'a1> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) n: c_int,
-    pub(crate) cap: c_int,
-    pub(crate) guard: *mut sift_abi::HostBuildGuard,
-    pub(crate) part_gen: u64,
-    pub(crate) part_id: u32,
-    pub(crate) ext: *const CSiftExtent,
-    pub(crate) out_head: &'a0 mut u32,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn sift_r3_extlist_chain_write_try(
-    SiftR3ExtlistChainWriteTryArgs {
-        rel,
-        n,
-        cap,
-        guard,
-        part_gen,
-        part_id,
-        ext,
-        out_head,
-        err,
-    }: SiftR3ExtlistChainWriteTryArgs<'_, '_>,
+    rel: *mut HostRel,
+    n: c_int,
+    cap: c_int,
+    guard: *mut sift_abi::HostBuildGuard,
+    part_gen: u64,
+    part_id: u32,
+    ext: *const CSiftExtent,
+    out_head: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut wa = ExtWriteArg {
         part_gen,
@@ -547,31 +503,18 @@ pub(crate) unsafe fn sift_r3_extlist_chain_write_try(
         Err(e) => write_err_buf(err, &e),
     }
 }
-pub(crate) struct SiftR3ExtlistChainReadTryArgs<'a0, 'a1, 'a2> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) head: u32,
-    pub(crate) part_gen: u64,
-    pub(crate) part_id: u32,
-    pub(crate) n: c_int,
-    pub(crate) out_ext: *mut CSiftExtent,
-    pub(crate) out_pages: *mut u32,
-    pub(crate) out_got: &'a0 mut c_int,
-    pub(crate) out_np: &'a1 mut c_int,
-    pub(crate) err: &'a2 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn sift_r3_extlist_chain_read_try(
-    SiftR3ExtlistChainReadTryArgs {
-        rel,
-        head,
-        part_gen,
-        part_id,
-        n,
-        out_ext,
-        out_pages,
-        out_got,
-        out_np,
-        err,
-    }: SiftR3ExtlistChainReadTryArgs<'_, '_, '_>,
+    rel: *mut HostRel,
+    head: u32,
+    part_gen: u64,
+    part_id: u32,
+    n: c_int,
+    out_ext: *mut CSiftExtent,
+    out_pages: *mut u32,
+    out_got: &mut c_int,
+    out_np: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ra = ExtReadArg {
         part_gen,
@@ -600,35 +543,20 @@ pub(crate) unsafe fn sift_r3_extlist_chain_read_try(
         Err(e) => write_err_buf(err, &e),
     }
 }
-pub(crate) struct SiftR3VisF2PartTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) e: *const SiftPartitionEntry,
-    pub(crate) d: *const SiftPartDesc,
-    pub(crate) out_part_id: &'a0 mut u64,
-    pub(crate) out_key_lo: *mut u8,
-    pub(crate) out_part_gen: &'a1 mut u64,
-    pub(crate) out_dv_gen: &'a2 mut u64,
-    pub(crate) out_dv_blk: &'a3 mut u32,
-    pub(crate) out_dv_len: &'a4 mut u32,
-    pub(crate) out_moved: &'a5 mut bool,
-    pub(crate) err: &'a6 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn sift_r3_vis_f2_part_try(
-    SiftR3VisF2PartTryArgs {
-        index,
-        e,
-        d,
-        out_part_id,
-        out_key_lo,
-        out_part_gen,
-        out_dv_gen,
-        out_dv_blk,
-        out_dv_len,
-        out_moved,
-        err,
-    }: SiftR3VisF2PartTryArgs<'_, '_, '_, '_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    index: *mut HostRel,
+    e: *const SiftPartitionEntry,
+    d: *const SiftPartDesc,
+    out_part_id: &mut u64,
+    out_key_lo: *mut u8,
+    out_part_gen: &mut u64,
+    out_dv_gen: &mut u64,
+    out_dv_blk: &mut u32,
+    out_dv_len: &mut u32,
+    out_moved: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let er = &*e;
         let dr = &*d;
         *out_part_id = er.part_id;
@@ -651,7 +579,7 @@ pub(crate) unsafe fn sift_r3_vis_f2_part_try(
             *out_moved = !a.b0;
         }
         st
-    }
+    })
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_vis_f2_manifest_now_try(
@@ -671,9 +599,8 @@ pub(crate) unsafe fn sift_r3_vis_f2_desc_try(
     scan_ver: u64,
     d: *const SiftPartDesc,
     g: *mut CSiftVisF2Guard,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let dr = &*d;
         let (_ver, e) = match find_key_ver_inner(index, Some(&dr.key_lo), false) {
             Ok(v) => v,
@@ -696,7 +623,7 @@ pub(crate) unsafe fn sift_r3_vis_f2_desc_try(
             }
             Err(er) => write_err_buf(err, &er),
         }
-    }
+    })
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_vis_dv_stream_len_try(
@@ -802,9 +729,8 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
     foreground: bool,
     mut attempts: c_int,
     out: &mut CSiftTailShrinkResult,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *out = CSiftTailShrinkResult::default();
         if sift_fsm_scanned_here(rel) || crate::host::sift_horizon_vacuum_reading(rel) {
             out.lock_skipped = true;
@@ -838,17 +764,18 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
             }
         }
         SiftStatus::Ok
-    }
+    })
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_fsm_truncate_main_try(
     rel: *mut HostRel,
     nblocks: u32,
     out_ok: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = pg_leaf!(Cf2InvalidateBlocks; p0: rel, n0: nblocks);
-    let st = unsafe { a.call(err) };
-    *out_ok = st == SiftStatus::Ok && a.b0;
-    st
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut a = pg_leaf!(Cf2InvalidateBlocks; p0: rel, n0: nblocks);
+        let st = unsafe { a.call(err) };
+        *out_ok = st == SiftStatus::Ok && a.b0;
+        st
+    })
 }

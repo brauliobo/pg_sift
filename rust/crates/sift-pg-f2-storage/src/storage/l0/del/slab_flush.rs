@@ -24,7 +24,7 @@ use crate::f2::storage::l0::ops::href_fetch::{
     sift_r3_href_rows, sift_r3_l0_href_refs, sift_r3_l0_slab_is_href, sift_r3_l0h_href_io_init,
 };
 use crate::f2::storage::l0::ops::shard_dir::CL0PageIO;
-use crate::f2::storage::l0::ops::slab::{SiftR3L0SlabPublishArgs, sift_r3_l0_slab_publish};
+use crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_publish;
 use crate::f2::storage::l0::ops::{
     sift_r3_l0_manifest_lock_part_try, sift_r3_l0_part_lock_acquire_try,
     sift_r3_l0_part_lock_release, sift_r3_l0_rowbuf_free,
@@ -153,27 +153,16 @@ fn build_settled_deletes(
         Ok((px, nsettled))
     }
 }
-pub(crate) struct DelSlabFlushImplArgs<'a0, 'a1> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) part_id: u64,
-    pub(crate) key_lo: *const u8,
-    pub(crate) spec: *const sift_pg_base::abi::CSiftPartSpec,
-    pub(crate) tail: u32,
-    pub(crate) recs_ptr: &'a0 [CPendDelRec],
-    pub(crate) n: c_int,
-    pub(crate) done_ptr: &'a1 mut [bool],
-}
+
 pub(crate) unsafe fn del_slab_flush_impl(
-    DelSlabFlushImplArgs {
-        rel,
-        part_id,
-        key_lo,
-        spec,
-        tail,
-        recs_ptr,
-        n,
-        done_ptr,
-    }: DelSlabFlushImplArgs<'_, '_>,
+    rel: *mut HostRel,
+    part_id: u64,
+    key_lo: *const u8,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    tail: u32,
+    recs_ptr: &[CPendDelRec],
+    n: c_int,
+    done_ptr: &mut [bool],
 ) -> Result<c_int, SiftError> {
     unsafe {
         let nu = n.max(0) as usize;
@@ -267,17 +256,17 @@ pub(crate) unsafe fn del_slab_flush_impl(
             ptr::null(),
         )?;
         let mut pub_ok = false;
-        sift_r3_l0_slab_publish(SiftR3L0SlabPublishArgs {
+        sift_r3_l0_slab_publish(
             rel,
             part_id,
             key_lo,
             spec,
-            rb: rb_ptr.cast(),
-            pages: pages_ptr,
-            npages: npages as i32,
-            started: ptr::null(),
-            out: &mut pub_ok,
-        })?;
+            rb_ptr.cast(),
+            pages_ptr,
+            npages as i32,
+            ptr::null(),
+            &mut pub_ok,
+        )?;
         for i in 0..nu {
             done[i] |= settled[i];
         }
@@ -296,8 +285,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
         drop(px_guard);
         drop(lock_guard);
         if have_entry {
-            let st_nf = sift_r3_del_note_flushes_try(rel, &entry, &mut eb);
-            sift_pg_base::pg::error::check_status(st_nf, &eb)?;
+            sift_r3_del_note_flushes_try(rel, &entry)?;
         }
         Ok(nsettled)
     }

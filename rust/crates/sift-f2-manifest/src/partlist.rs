@@ -225,33 +225,18 @@ pub fn format_partlist_checkpoint_page(
     Ok(())
 }
 
-#[derive(Debug)]
-pub struct FormatPartlistDeltaPageArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub img: &'a0 mut [u8; BLCKSZ],
-    pub part_id: u64,
-    pub generation: u64,
-    pub prev_blk: BlockNo,
-    pub prev_gen: u64,
-    pub delta_depth: u16,
-    pub drop_gens: &'a1 [u64],
-    pub add_parts: &'a2 [SiftPartDesc],
-    pub update_parts: &'a3 [SiftPartDesc],
-    pub anchor: Option<&'a4 SiftColDeltaAnchor>,
-}
 /// Formats one Format 2.1 append-only `PLST` delta page into `img`.
 pub fn format_partlist_delta_page(
-    FormatPartlistDeltaPageArgs {
-        img,
-        part_id,
-        generation,
-        prev_blk,
-        prev_gen,
-        delta_depth,
-        drop_gens,
-        add_parts,
-        update_parts,
-        anchor,
-    }: FormatPartlistDeltaPageArgs<'_, '_, '_, '_, '_>,
+    img: &mut [u8; BLCKSZ],
+    part_id: u64,
+    generation: u64,
+    prev_blk: BlockNo,
+    prev_gen: u64,
+    delta_depth: u16,
+    drop_gens: &[u64],
+    add_parts: &[SiftPartDesc],
+    update_parts: &[SiftPartDesc],
+    anchor: Option<&SiftColDeltaAnchor>,
 ) -> Result<(), SiftError> {
     let has_anchor = anchor.is_some_and(SiftColDeltaAnchor::has_chain);
     if !delta_fits(

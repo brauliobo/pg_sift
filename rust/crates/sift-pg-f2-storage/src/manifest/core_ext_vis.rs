@@ -41,7 +41,6 @@ struct DirtyBlocks {
     i: c_int,
 }
 use crate::manifest::fm::{
-    SiftR3ExtlistChainReadTryArgs, SiftR3ExtlistChainWriteTryArgs, SiftR3VisF2PartTryArgs,
     sift_r3_extlist_chain_read_try, sift_r3_extlist_chain_write_try, sift_r3_vis_dv_stream_len_try,
     sift_r3_vis_f2_desc_try, sift_r3_vis_f2_manifest_now_try, sift_r3_vis_f2_part_try,
     sift_r3_vis_part_unchanged_try,
@@ -67,29 +66,17 @@ pub(crate) unsafe fn sift_rs_extlist_fill_page(
         let _ = format_extlist_page(buf, part_gen, part_id, &pairs, next);
     }
 }
-pub(crate) struct SiftRsExtlistDecodePageArgs<'a0, 'a1, 'a2> {
-    pub(crate) blk: u32,
-    pub(crate) page: *const u8,
-    pub(crate) part_gen: u64,
-    pub(crate) n: c_int,
-    pub(crate) out_ext: *mut CSiftExtent,
-    pub(crate) out_pages: *mut u32,
-    pub(crate) got: &'a0 mut c_int,
-    pub(crate) np: &'a1 mut c_int,
-    pub(crate) next_out: &'a2 mut u32,
-}
+
 pub(crate) unsafe fn sift_rs_extlist_decode_page(
-    SiftRsExtlistDecodePageArgs {
-        blk,
-        page,
-        part_gen,
-        n,
-        out_ext,
-        out_pages,
-        got,
-        np,
-        next_out,
-    }: SiftRsExtlistDecodePageArgs<'_, '_, '_>,
+    blk: u32,
+    page: *const u8,
+    part_gen: u64,
+    n: c_int,
+    out_ext: *mut CSiftExtent,
+    out_pages: *mut u32,
+    got: &mut c_int,
+    np: &mut c_int,
+    next_out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         let (buf, cur_got) = (&*page.cast::<[u8; BLCKSZ]>(), *got);
@@ -122,44 +109,32 @@ pub unsafe fn sift_rs_extlist_write_guarded(
 ) -> Result<(), SiftError> {
     unsafe {
         let head = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
-            sift_r3_extlist_chain_write_try(SiftR3ExtlistChainWriteTryArgs {
+            sift_r3_extlist_chain_write_try(
                 rel,
                 n,
-                cap: SIFT_EXTLIST_CAP as c_int,
+                SIFT_EXTLIST_CAP as c_int,
                 guard,
                 part_gen,
                 part_id,
                 ext,
-                out_head: output,
-                err: eb,
-            })
+                output,
+                eb,
+            )
         })?;
         *out_head = head;
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsExtlistReadArgs {
-    pub rel: *mut HostRel,
-    pub head: u32,
-    pub part_gen: u64,
-    pub part_id: u32,
-    pub n: c_int,
-    pub pages: *mut *mut u32,
-    pub npages: *mut c_int,
-    pub out_ext: *mut *mut CSiftExtent,
-}
+
 pub unsafe fn sift_rs_extlist_read(
-    SiftRsExtlistReadArgs {
-        rel,
-        head,
-        part_gen,
-        part_id,
-        n,
-        pages,
-        npages,
-        out_ext,
-    }: SiftRsExtlistReadArgs,
+    rel: *mut HostRel,
+    head: u32,
+    part_gen: u64,
+    part_id: u32,
+    n: c_int,
+    pages: *mut *mut u32,
+    npages: *mut c_int,
+    out_ext: *mut *mut CSiftExtent,
 ) -> Result<(), SiftError> {
     unsafe {
         let count = n.max(1) as usize;
@@ -180,18 +155,9 @@ pub unsafe fn sift_rs_extlist_read(
         };
         let mut got: c_int = 0;
         let np: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-            sift_r3_extlist_chain_read_try(SiftR3ExtlistChainReadTryArgs {
-                rel,
-                head,
-                part_gen,
-                part_id,
-                n,
-                out_ext: ext_buf,
-                out_pages: pages_buf,
-                out_got: &mut got,
-                out_np: output,
-                err: eb,
-            })
+            sift_r3_extlist_chain_read_try(
+                rel, head, part_gen, part_id, n, ext_buf, pages_buf, &mut got, output, eb,
+            )
         })?;
         if got != n {
             return Err(corrupt_err(format!(
@@ -232,21 +198,18 @@ pub unsafe fn sift_rs_vis_f2_part(
 ) -> Result<(), SiftError> {
     unsafe {
         let guard = &mut *g;
-        sift_pg_base::guard::call_host(|__err| {
-            sift_r3_vis_f2_part_try(SiftR3VisF2PartTryArgs {
-                index: guard.index,
-                e: e.cast(),
-                d: d.cast(),
-                out_part_id: &mut guard.part_id,
-                out_key_lo: guard.key_lo.as_mut_ptr(),
-                out_part_gen: &mut guard.part_gen,
-                out_dv_gen: &mut guard.dv_gen,
-                out_dv_blk: &mut guard.dv_blk,
-                out_dv_len: &mut guard.dv_len,
-                out_moved: &mut guard.moved,
-                err: __err,
-            })
-        })?;
+        sift_r3_vis_f2_part_try(
+            guard.index,
+            e.cast(),
+            d.cast(),
+            &mut guard.part_id,
+            guard.key_lo.as_mut_ptr(),
+            &mut guard.part_gen,
+            &mut guard.dv_gen,
+            &mut guard.dv_blk,
+            &mut guard.dv_len,
+            &mut guard.moved,
+        )?;
         guard.checked_ver = guard.scan_ver;
         guard.remapped = false;
         Ok(())
@@ -274,14 +237,7 @@ pub unsafe fn sift_rs_vis_f2_desc(
         guard.moved = true;
         return Ok(());
     }
-    unsafe {
-        host_result!(sift_r3_vis_f2_desc_try(
-            guard.index,
-            guard.scan_ver,
-            d.cast(),
-            g
-        ))
-    }?;
+    unsafe { sift_r3_vis_f2_desc_try(guard.index, guard.scan_ver, d.cast(), g) }?;
     Ok(())
 }
 fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftError> {
@@ -337,7 +293,7 @@ unsafe extern "C" fn dirty_next(arg: *mut c_void) -> u32 {
     }
 }
 unsafe fn filter_run(
-    v: *mut c_void,
+    v: *mut CSiftVis,
     tids: *const u64,
     cand: &[(u32, u16)],
     sel: *mut u64,
@@ -355,7 +311,7 @@ unsafe fn filter_run(
             offmask[(off - 1) / 64] |= 1u64 << ((off - 1) % 64);
         }
         let _: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-            sift_rs_vis_filter_page(v.cast::<CSiftVis>(), blk, offmask.as_mut_ptr(), output, eb)
+            sift_rs_vis_filter_page(v, blk, offmask.as_mut_ptr(), output, eb)
         })?;
         for &(_, row) in cand {
             let off = ((*tids.add(usize::from(row))) & 0xFFFF) as usize;
@@ -367,28 +323,16 @@ unsafe fn filter_run(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsVisF2GranuleFilterArgs<'a0> {
-    pub v: *mut CSiftVis,
-    pub g: *mut CSiftVisF2Guard,
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub tids: *const u64,
-    pub nrows: u16,
-    pub sel: *mut u64,
-    pub out_left: &'a0 mut u16,
-}
+
 pub unsafe fn sift_rs_vis_f2_granule_filter(
-    SiftRsVisF2GranuleFilterArgs {
-        v,
-        g,
-        tid_min,
-        tid_max,
-        tids,
-        nrows,
-        sel,
-        out_left,
-    }: SiftRsVisF2GranuleFilterArgs<'_>,
+    v: *mut CSiftVis,
+    g: *mut CSiftVisF2Guard,
+    tid_min: u64,
+    tid_max: u64,
+    tids: *const u64,
+    nrows: u16,
+    sel: *mut u64,
+    out_left: &mut u16,
 ) -> Result<(), SiftError> {
     unsafe {
         let vis_ptr = v.cast::<CSiftVis>();

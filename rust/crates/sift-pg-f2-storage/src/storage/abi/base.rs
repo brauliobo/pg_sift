@@ -148,13 +148,12 @@ pub use crate::f2::storage::build::hooks::{
     sift_f2d_xid_horizon_status,
 };
 pub use crate::f2::storage::build::metadata_hooks::{
-    SiftF2dPartClassifyExcTryArgs, sift_f2d_cache_adopt_and_commit,
-    sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store, sift_f2d_col_def_type,
-    sift_f2d_current_mcxt, sift_f2d_daymask_open_into, sift_f2d_dict_code, sift_f2d_dv_cursor_find,
-    sift_f2d_dv_cursor_init, sift_f2d_ensure_gstate_compat_try, sift_f2d_mcxt_switch,
-    sift_f2d_meta_read_f2, sift_f2d_part_classify_exc_try, sift_f2d_pdel_idx_has,
-    sift_f2d_pdel_idx_may_hit, sift_f2d_pin_open_scan_try, sift_f2d_pin_sync_growth,
-    sift_f2d_xid_cache_snap_type, sift_f2d_xid_horizon_value,
+    sift_f2d_cache_adopt_and_commit, sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store,
+    sift_f2d_col_def_type, sift_f2d_current_mcxt, sift_f2d_daymask_open_into, sift_f2d_dict_code,
+    sift_f2d_dv_cursor_find, sift_f2d_dv_cursor_init, sift_f2d_ensure_gstate_compat_try,
+    sift_f2d_mcxt_switch, sift_f2d_meta_read_f2, sift_f2d_part_classify_exc_try,
+    sift_f2d_pdel_idx_has, sift_f2d_pdel_idx_may_hit, sift_f2d_pin_open_scan_try,
+    sift_f2d_pin_sync_growth, sift_f2d_xid_cache_snap_type, sift_f2d_xid_horizon_value,
 };
 pub use crate::f2::storage::root::stor::{
     sift_f2d_alloc_huge, sift_f2d_cache_stats_zone, sift_f2d_dyn_deserialize_in_try,

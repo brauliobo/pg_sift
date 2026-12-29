@@ -3,8 +3,7 @@ use crate::f2::storage::granule::part::write_abi::SIFT_CELL_INT;
 use crate::f2::storage::l0::uniq::shm::{sift_uniq_shm_release, uniq_shm_reserve_impl};
 use crate::f2::storage::l0::uniq::{
     CItemPointerData, CUniqConflict, CUniqKey, CUniqLookup, SIFT_UNIQUE_LOCK_BASE,
-    SIFT_UNIQUE_LOCK_SLOTS, SiftR3UniqFindConflictTryArgs, SiftR3UniqInsertPrepTryArgs,
-    SiftR3UniqWarmProbeTryArgs, UNIQUE_CHECK_EXISTING, UNIQUE_CHECK_PARTIAL,
+    SIFT_UNIQUE_LOCK_SLOTS, UNIQUE_CHECK_EXISTING, UNIQUE_CHECK_PARTIAL,
     sift_r3_uniq_build_add_try, sift_r3_uniq_build_begin_try, sift_r3_uniq_build_end_try,
     sift_r3_uniq_check_live_self_try, sift_r3_uniq_cur_xid_try, sift_r3_uniq_find_conflict_try,
     sift_r3_uniq_index_nkeyatts, sift_r3_uniq_index_nulls_not_distinct,
@@ -115,7 +114,7 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
         let del_at_ptr = cp.add(244).cast::<u32>();
         let del_at = *del_at_ptr;
         if del_at < ndels {
-            let dels = { *cp.add(248).cast::<*const u8>() };
+            let dels = *cp.add(248).cast::<*const u8>();
             let del_row = *dels.add((del_at as usize) * 12).cast::<u32>();
             if del_row == row {
                 *del_at_ptr = del_at + 1;
@@ -126,12 +125,12 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
             *cp.add(232).cast::<*const u8>(),
             *cp.add(8).cast::<*const u8>(),
         );
-        let kinds = { *spec.add(8).cast::<*const c_int>() };
+        let kinds = *spec.add(8).cast::<*const c_int>();
         u.cur_len = 0;
         for k in 0..u.n as usize {
             let v = cols.add(k * 80);
             let all_null = *v != 0;
-            let isnull_p = { *v.add(8).cast::<*const bool>() };
+            let isnull_p = *v.add(8).cast::<*const bool>();
             let isnull = all_null || (!isnull_p.is_null() && *isnull_p.add(row as usize));
             if isnull && !u.nulls_not_distinct {
                 return Ok(());
@@ -142,7 +141,7 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
             } else if integer {
                 8
             } else {
-                let slen_p = { *v.add(48).cast::<*const u32>() };
+                let slen_p = *v.add(48).cast::<*const u32>();
                 *slen_p.add(row as usize)
             };
             buf_push(
@@ -153,7 +152,7 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
             )?;
             if !isnull && len > 0 {
                 if integer {
-                    let ip = { *v.add(24).cast::<*const i64>() };
+                    let ip = *v.add(24).cast::<*const i64>();
                     let iv = *ip.add(row as usize);
                     buf_push(
                         &mut u.cur_ptr,
@@ -162,7 +161,7 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
                         &iv.to_ne_bytes(),
                     )?;
                 } else {
-                    let sp = { *v.add(40).cast::<*const *const u8>() };
+                    let sp = *v.add(40).cast::<*const *const u8>();
                     let sbytes = core::slice::from_raw_parts(*sp.add(row as usize), len as usize);
                     buf_push(&mut u.cur_ptr, &mut u.cur_len, &mut u.cur_cap, sbytes)?;
                 }
@@ -192,28 +191,16 @@ pub(crate) unsafe fn sift_r3_f2_unique_lookup(
     sift_pg_base::pg::error::check_status(rc, &eb)?;
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftR3F2UniqueInsertArgs {
-    pub index: *mut HostRel,
-    pub heap: *mut HostRel,
-    pub values: *const usize,
-    pub isnull: *const bool,
-    pub heap_tid: *const CItemPointerData,
-    pub check: c_int,
-    pub info: *mut sift_abi::PgIndexInfo,
-    pub out: *mut bool,
-}
+
 pub unsafe fn sift_r3_f2_unique_insert(
-    SiftR3F2UniqueInsertArgs {
-        index,
-        heap,
-        values,
-        isnull,
-        heap_tid,
-        check,
-        info,
-        out,
-    }: SiftR3F2UniqueInsertArgs,
+    index: *mut HostRel,
+    heap: *mut HostRel,
+    values: *const usize,
+    isnull: *const bool,
+    heap_tid: *const CItemPointerData,
+    check: c_int,
+    info: *mut sift_abi::PgIndexInfo,
+    out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -223,16 +210,16 @@ pub unsafe fn sift_r3_f2_unique_insert(
         let mut skip_null = false;
         let mut hash = 0u32;
         let mut rk = CUniqKey::default();
-        let rc = sift_r3_uniq_insert_prep_try(SiftR3UniqInsertPrepTryArgs {
-            u_ptr: u,
+        let rc = sift_r3_uniq_insert_prep_try(
+            u,
             index,
             values,
             isnull,
-            skip_null_out: &mut skip_null,
-            hash_out: &mut hash,
-            rk_out: &mut rk,
-            err: &mut eb,
-        });
+            &mut skip_null,
+            &mut hash,
+            &mut rk,
+            &mut eb,
+        );
         sift_pg_base::pg::error::check_status(rc, &eb)?;
         let write = check != UNIQUE_CHECK_EXISTING;
         if skip_null {
@@ -250,31 +237,31 @@ pub unsafe fn sift_r3_f2_unique_insert(
         use crate::f2::storage::root::stor::sift_r3_retry_tries;
         let tries = (sift_r3_retry_tries()).max(0) as usize;
         for _ in 0..tries {
-            let rc = sift_r3_uniq_warm_probe_try(SiftR3UniqWarmProbeTryArgs {
-                u_ptr: u,
+            let rc = sift_r3_uniq_warm_probe_try(
+                u,
                 heap,
-                rk: &rk,
+                &rk,
                 values,
                 isnull,
-                allow_cover: true,
-                warm_buf: warm_buf.as_mut_ptr().cast(),
-                err: &mut eb,
-            });
+                true,
+                warm_buf.as_mut_ptr().cast(),
+                &mut eb,
+            );
             sift_pg_base::pg::error::check_status(rc, &eb)?;
             let rc = sift_r3_uniq_lock_page_try(index, lock, &mut eb);
             sift_pg_base::pg::error::check_status(rc, &eb)?;
             let mut c = CUniqConflict::default();
-            let find_rc = sift_r3_uniq_find_conflict_try(SiftR3UniqFindConflictTryArgs {
-                u_ptr: u,
+            let find_rc = sift_r3_uniq_find_conflict_try(
+                u,
                 heap,
-                rk: &rk,
+                &rk,
                 values,
                 isnull,
-                self_tid: heap_tid,
-                warm_buf: warm_buf.as_mut_ptr().cast(),
-                c_out: &mut c,
-                err: &mut eb,
-            });
+                heap_tid,
+                warm_buf.as_mut_ptr().cast(),
+                &mut c,
+                &mut eb,
+            );
             sift_r3_uniq_reset_probe_cx(u);
             if find_rc != SiftStatus::Ok {
                 sift_r3_uniq_unlock_page(index, lock);
@@ -323,8 +310,7 @@ pub unsafe fn sift_r3_f2_unique_insert(
             }
             if c.found == FOUND_LIVE {
                 let mut skip = false;
-                let rc = sift_r3_uniq_check_live_self_try(heap, info, heap_tid, &mut skip, &mut eb);
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                sift_r3_uniq_check_live_self_try(heap, info, heap_tid, &mut skip)?;
                 if skip {
                     *out = true;
                     return Ok(());
@@ -349,9 +335,8 @@ pub unsafe fn sift_r3_f2_unique_build_begin(
     sort: *mut c_void,
     out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let rc = unsafe { sift_r3_uniq_build_begin_try(heap, index, npart, sort, out, &mut eb) };
-    sift_pg_base::pg::error::check_status(rc, &eb)?;
+    let _eb = SiftErrBuf::default();
+    unsafe { sift_r3_uniq_build_begin_try(heap, index, npart, sort, out) }?;
     Ok(())
 }
 pub unsafe fn sift_r3_f2_unique_build_add(
@@ -359,9 +344,8 @@ pub unsafe fn sift_r3_f2_unique_build_add(
     values: *const usize,
     isnull: *const bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let rc = unsafe { sift_r3_uniq_build_add_try(u, values, isnull, &mut eb) };
-    sift_pg_base::pg::error::check_status(rc, &eb)?;
+    let _eb = SiftErrBuf::default();
+    unsafe { sift_r3_uniq_build_add_try(u, values, isnull) }?;
     Ok(())
 }
 pub unsafe fn sift_r3_f2_unique_build_end(u: *mut c_void, partial: bool) -> Result<(), SiftError> {

@@ -66,9 +66,7 @@ use crate::f2::storage::lookup::deps_writer::{
     sift_deps_writer_copy_slot, sift_deps_writer_mark_candidate,
 };
 use crate::f2::storage::lookup::raw_map::{CDerivedListHdr, sift_derived_list_matches_plan};
-use crate::f2::storage::lookup::raw_remap::{
-    CDerivedLookupKey, SiftLookupRawRemapGranuleArgs, sift_lookup_raw_remap_granule,
-};
+use crate::f2::storage::lookup::raw_remap::{CDerivedLookupKey, sift_lookup_raw_remap_granule};
 use crate::f2::storage::lookup::route::CDerivedListBuildView;
 use crate::f2::storage::preagg::v2_add::sift_rs_preagg_v2_skip_granule;
 use crate::f2::storage::preagg::v2_join::{
@@ -707,24 +705,24 @@ pub unsafe fn sift_derived_list_remap_granule(
         }
         let mut rctx = RemapRefCtx { b, refs: &mut refs };
         let mut dependent = false;
-        let ok = sift_lookup_raw_remap_granule(SiftLookupRawRemapGranuleArgs {
-            out_pa: (*b).pa,
-            dst_raw: (*b).raw_cube.cast(),
-            src: src.cast(),
-            g: g,
-            slot: slot,
-            gd: gd,
-            cache: (*b).cache,
-            intern_fn: remap_intern_cb,
-            intern_arg: b.cast(),
-            note_ref: if !refs.deduper.is_null() {
+        let ok = sift_lookup_raw_remap_granule(
+            (*b).pa,
+            (*b).raw_cube.cast(),
+            src.cast(),
+            g,
+            slot,
+            gd,
+            (*b).cache,
+            remap_intern_cb,
+            b.cast(),
+            if !refs.deduper.is_null() {
                 Some(remap_note_ref_cb)
             } else {
                 None
             },
-            ref_arg: (&raw mut rctx).cast(),
-            dependent_out: &mut dependent,
-        });
+            (&raw mut rctx).cast(),
+            &mut dependent,
+        );
         if ok {
             commit_granule_refs(b, slot, &mut refs, &mut dependent);
             if dependent {

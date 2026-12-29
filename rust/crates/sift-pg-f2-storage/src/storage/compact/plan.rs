@@ -276,29 +276,17 @@ pub(crate) unsafe fn sift_rs_compact_candidates(
         Ok(())
     }
 }
-pub(crate) struct SiftRsCompactPlanGroupsArgs<'a0> {
-    pub(crate) parts: &'a0 [SiftPartDesc],
-    pub(crate) before: *const SiftPartDesc,
-    pub(crate) nbefore: c_int,
-    pub(crate) has_before: bool,
-    pub(crate) budget: u64,
-    pub(crate) cut: *const CCompactCut,
-    pub(crate) chain: *const CCompactChain,
-    pub(crate) ngroups: *mut c_int,
-    pub(crate) out_ptr: *mut *mut CCompactGroup,
-}
+
 pub(crate) unsafe fn sift_rs_compact_plan_groups(
-    SiftRsCompactPlanGroupsArgs {
-        parts,
-        before,
-        nbefore,
-        has_before,
-        budget,
-        cut,
-        chain,
-        ngroups,
-        out_ptr,
-    }: SiftRsCompactPlanGroupsArgs<'_>,
+    parts: &[SiftPartDesc],
+    before: *const SiftPartDesc,
+    nbefore: c_int,
+    has_before: bool,
+    budget: u64,
+    cut: *const CCompactCut,
+    chain: *const CCompactChain,
+    ngroups: *mut c_int,
+    out_ptr: *mut *mut CCompactGroup,
 ) -> Result<(), SiftError> {
     unsafe {
         let parts_s = parts;

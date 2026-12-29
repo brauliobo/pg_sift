@@ -26,9 +26,7 @@ const PG_MAX_BLOCK_NUMBER: u32 = 0xFFFF_FFFE;
 use crate::abi::SIFT_MEM_MIN_MAINT_BYTES;
 use crate::f2::consts::{SIFT_MK_COMPACT_PART, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE};
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-use crate::storage::compact::runner::vac::run_api::{
-    SiftCompactForegroundArgs, sift_compact_foreground,
-};
+use crate::storage::compact::runner::vac::run_api::sift_compact_foreground;
 pub use sift_pg_table::types::CSiftMaintWindow;
 use sift_pg_table::types::SIFT_MAINT_WINDOW;
 /// C-ABI mirror of `MaintQueue` (shared DSM struct for `sift_maint_partition_worker`).
@@ -205,19 +203,19 @@ pub(crate) unsafe fn sift_maint_par_drain(
                         };
                         sift_f2d_mcxt_switch(old);
                     } else {
-                        w.steps[iu] = sift_compact_foreground(SiftCompactForegroundArgs {
+                        w.steps[iu] = sift_compact_foreground(
                             rel,
-                            spec: &(*store).spec,
-                            initial: &w.entries[iu],
-                            horizon: w.horizon,
-                            cut: w.cut,
+                            &(*store).spec,
+                            &w.entries[iu],
+                            w.horizon,
+                            w.cut,
                             cx,
-                            budget: u64::MAX,
-                            written: &mut w.written[iu],
-                            all: false,
-                            l0_only: w.backpressure,
-                            cd_written: ptr::null_mut(),
-                        });
+                            u64::MAX,
+                            &mut w.written[iu],
+                            false,
+                            w.backpressure,
+                            ptr::null_mut(),
+                        );
                     }
                     sift_f2d_mcxt_reset(cx);
                 })?;

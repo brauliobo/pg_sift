@@ -226,30 +226,17 @@ pub unsafe fn sift_r3_dv_image_read(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftR3DvImageMergeArgs<'a0> {
-    pub img: *const CDvImage,
-    pub marks: *const CDvMark,
-    pub n: c_int,
-    pub part_gen: u64,
-    pub dv_gen: u64,
-    pub ngranules: u32,
-    pub granule_rows: *const u16,
-    pub len: &'a0 mut u32,
-    pub out: *mut *mut c_char,
-}
+
 pub unsafe fn sift_r3_dv_image_merge(
-    SiftR3DvImageMergeArgs {
-        img,
-        marks,
-        n,
-        part_gen,
-        dv_gen,
-        ngranules,
-        granule_rows,
-        len,
-        out,
-    }: SiftR3DvImageMergeArgs<'_>,
+    img: *const CDvImage,
+    marks: *const CDvMark,
+    n: c_int,
+    part_gen: u64,
+    dv_gen: u64,
+    ngranules: u32,
+    granule_rows: *const u16,
+    len: &mut u32,
+    out: *mut *mut c_char,
 ) -> Result<(), SiftError> {
     unsafe {
         let nimg = if !img.is_null() { (*img).n } else { 0 };

@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
     CDvXmaxEntry, CGranuleDesc, CPendDelRec, INVALID_BLOCK_NUMBER, pg_free, sift_f2d_alloc_huge,
     sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
@@ -12,10 +11,9 @@ use crate::f2::storage::compact::exec::{CSiftCompactDeletes, CSiftDv, CSiftDvGra
 use crate::f2::storage::compact::runner::part_io::{
     sift_compact_open_input, sift_compact_release_outputs_dv,
 };
-use crate::f2::storage::l0::del::delete::{SiftDelLocateArgs, sift_del_locate};
+use crate::f2::storage::l0::del::delete::sift_del_locate;
 use crate::f2::storage::l0::delvec::api::{
-    SiftDvImageMergeArgs, sift_dv_image_merge, sift_dv_image_read, sift_dv_walk_begin,
-    sift_dv_walk_next,
+    sift_dv_image_merge, sift_dv_image_read, sift_dv_walk_begin, sift_dv_walk_next,
 };
 use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_gran_free, sift_dv_walk_end};
 use crate::f2::storage::l0::delvec::{CDvGran, CDvMark, CDvWalk};
@@ -127,13 +125,7 @@ unsafe fn sift_del_bulk(
         )
     }
 }
-#[inline]
-fn check_interrupts() -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_host_check_interrupts(&mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    Ok(())
-}
+use crate::f2::storage::common::check_interrupts;
 unsafe fn gran_bits_slice<'a>(
     bits_arr: *const *const u64,
     gid: u32,
@@ -343,30 +335,17 @@ pub unsafe fn sift_compact_collect_meanwhile(
         });
     }
 }
-#[derive(Debug)]
-pub struct SiftCompactCollectSettledDeadArgs<'a0> {
-    pub rel: *mut HostRel,
-    pub part_id: u64,
-    pub d: &'a0 CSiftPartDesc,
-    pub ngranules: u32,
-    pub grows: *const u16,
-    pub settled: *const *const u64,
-    pub row_tids: RowTidsFn,
-    pub fold: *mut c_void,
-    pub del: *mut CSiftCompactDeletes,
-}
+
 pub unsafe fn sift_compact_collect_settled_dead(
-    SiftCompactCollectSettledDeadArgs {
-        rel,
-        part_id,
-        d,
-        ngranules,
-        grows,
-        settled,
-        row_tids,
-        fold,
-        del,
-    }: SiftCompactCollectSettledDeadArgs<'_>,
+    rel: *mut HostRel,
+    part_id: u64,
+    d: &CSiftPartDesc,
+    ngranules: u32,
+    grows: *const u16,
+    settled: *const *const u64,
+    row_tids: RowTidsFn,
+    fold: *mut c_void,
+    del: *mut CSiftCompactDeletes,
 ) {
     unsafe {
         run_pg_call(rel, || {
@@ -406,34 +385,19 @@ pub unsafe fn sift_compact_collect_settled_dead(
         });
     }
 }
-#[derive(Debug)]
-pub struct SiftCompactCollectUnsettledDeadArgs {
-    pub rel: *mut HostRel,
-    pub part_id: u64,
-    pub d: *const CSiftPartDesc,
-    pub ngranules: u32,
-    pub grows: *const u16,
-    pub all: *const *const u64,
-    pub settled: *const *const u64,
-    pub hc: *mut c_void,
-    pub row_tids: RowTidsFn,
-    pub fold: *mut c_void,
-    pub del: *mut CSiftCompactDeletes,
-}
+
 pub unsafe fn sift_compact_collect_unsettled_dead(
-    SiftCompactCollectUnsettledDeadArgs {
-        rel,
-        part_id,
-        d,
-        ngranules,
-        grows,
-        all,
-        settled,
-        hc,
-        row_tids,
-        fold,
-        del,
-    }: SiftCompactCollectUnsettledDeadArgs,
+    rel: *mut HostRel,
+    part_id: u64,
+    d: *const CSiftPartDesc,
+    ngranules: u32,
+    grows: *const u16,
+    all: *const *const u64,
+    settled: *const *const u64,
+    hc: *mut c_void,
+    row_tids: RowTidsFn,
+    fold: *mut c_void,
+    del: *mut CSiftCompactDeletes,
 ) {
     unsafe {
         run_pg_call(rel, || {
@@ -579,17 +543,17 @@ pub unsafe fn sift_compact_adopt_deletes(
                             ptr::null_mut()
                         };
                         let mut marks_out = ptr::null_mut();
-                        let nm = sift_del_locate(SiftDelLocateArgs {
-                            p_0: rel,
-                            p_1: part,
-                            p_2: dir,
-                            p_3: twice_ptr,
-                            p_4: nrecs,
-                            p_5: done_ptr,
-                            p_6: &mut marks_out,
-                            p_7: base,
-                            p_8: ptr::null(),
-                        });
+                        let nm = sift_del_locate(
+                            rel,
+                            part,
+                            dir,
+                            twice_ptr,
+                            nrecs,
+                            done_ptr,
+                            &mut marks_out,
+                            base,
+                            ptr::null(),
+                        );
                         (ng, dir, nm, marks_out)
                     })?;
                     let has_marks = nmarks > 0;
@@ -635,16 +599,16 @@ pub unsafe fn sift_compact_adopt_deletes(
                         };
                         let dv_gen = sift_manifest_new_gen(rel, 1);
                         let mut slen = 0u32;
-                        let bytes = sift_dv_image_merge(SiftDvImageMergeArgs {
-                            img: base,
-                            marks: marks_ptr,
-                            n: nmarks,
-                            part_gen: original.part_gen,
+                        let bytes = sift_dv_image_merge(
+                            base,
+                            marks_ptr,
+                            nmarks,
+                            original.part_gen,
                             dv_gen,
-                            ngranules: ng,
-                            granule_rows: grows_ptr,
-                            len: &mut slen,
-                        });
+                            ng,
+                            grows_ptr,
+                            &mut slen,
+                        );
                         let stream = CSiftDvStream {
                             bytes,
                             len: slen,

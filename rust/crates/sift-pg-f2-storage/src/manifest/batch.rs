@@ -256,30 +256,17 @@ pub(crate) unsafe fn sift_manifest_batch_set_scope_ref(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsMfBatchMetaArgs {
-    pub ptr: *const ManifestBatchHandle,
-    pub out_before: *mut SiftPartitionEntry,
-    pub out_after: *mut SiftPartitionEntry,
-    pub out_key_sig: *mut u32,
-    pub out_least: *mut u64,
-    pub out_oldest: *mut u64,
-    pub out_has_scope: *mut bool,
-    pub out_scope: *mut SiftManifestScopeRef,
-    pub out_nvectors: *mut usize,
-}
+
 pub unsafe fn sift_rs_mf_batch_meta(
-    SiftRsMfBatchMetaArgs {
-        ptr,
-        out_before,
-        out_after,
-        out_key_sig,
-        out_least,
-        out_oldest,
-        out_has_scope,
-        out_scope,
-        out_nvectors,
-    }: SiftRsMfBatchMetaArgs,
+    ptr: *const ManifestBatchHandle,
+    out_before: *mut SiftPartitionEntry,
+    out_after: *mut SiftPartitionEntry,
+    out_key_sig: *mut u32,
+    out_least: *mut u64,
+    out_oldest: *mut u64,
+    out_has_scope: *mut bool,
+    out_scope: *mut SiftManifestScopeRef,
+    out_nvectors: *mut usize,
 ) {
     unsafe {
         let Some(h) = ptr.cast::<ManifestBatchHandle>().as_ref() else {

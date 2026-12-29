@@ -11,9 +11,9 @@ use crate::f2::storage::common::{
 };
 use crate::f2::storage::granule::part::join::inline_sec_bytes;
 use crate::f2::storage::granule::part::write::{
-    GranuleSummarizeImplArgs, PartEncodeSchemaImplArgs, granule_summarize_impl,
-    part_add_tstride_section_impl, part_encode_schema_impl, rows_granule_len_impl,
-    sift_granule_xid_bounds, sift_part_add_section, sift_part_compressible_bytes,
+    granule_summarize_impl, part_add_tstride_section_impl, part_encode_schema_impl,
+    rows_granule_len_impl, sift_granule_xid_bounds, sift_part_add_section,
+    sift_part_compressible_bytes,
 };
 use crate::f2::storage::granule::part::write_abi::*;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
@@ -448,26 +448,26 @@ pub(crate) fn part_rows_writer_append_impl(
                     sift_pg_base::pg::error::check_status(rc, &eb)?;
                 }
                 let rec = w.gdata.data.add((*w.dir.add(g as usize)).data_off as usize);
-                granule_summarize_impl(GranuleSummarizeImplArgs {
-                    g: g as u32,
+                granule_summarize_impl(
+                    g as u32,
                     cnt,
-                    nc: w.nc,
-                    gi: &gi,
+                    w.nc,
+                    &gi,
                     gcols,
-                    rec: rec.cast(),
-                    gd: w.dir.add(g as usize),
-                    tix: w.tix.add(g as usize),
-                    tid_end: w.tid_end.add(g as usize),
-                    zones_out: w.zones_rm.add((g as usize) * (w.nc as usize)),
-                    zone_stride: 1,
-                    range_types: w.range_types,
-                    time_col: w.time_col,
-                    tstride_off: w.tstride_off.add(g as usize),
-                    xmin: rows.xmin.add(from as usize),
-                    cmin: rows.cmin.add(from as usize),
-                    dicts: w.dicts.cast(),
-                    st: &mut w.sum,
-                })?;
+                    rec.cast(),
+                    w.dir.add(g as usize),
+                    w.tix.add(g as usize),
+                    w.tid_end.add(g as usize),
+                    w.zones_rm.add((g as usize) * (w.nc as usize)),
+                    1,
+                    w.range_types,
+                    w.time_col,
+                    w.tstride_off.add(g as usize),
+                    rows.xmin.add(from as usize),
+                    rows.cmin.add(from as usize),
+                    w.dicts.cast(),
+                    &mut w.sum,
+                )?;
                 w.ng += 1;
                 w.nrows += cnt;
                 from += cnt;

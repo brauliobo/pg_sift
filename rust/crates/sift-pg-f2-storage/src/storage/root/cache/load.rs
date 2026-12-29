@@ -8,7 +8,7 @@ use crate::f2::storage::root::tail::prims::{
 };
 use crate::guard::opt_slice;
 use crate::host::sift_cache_limit_bytes;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -52,16 +52,16 @@ unsafe fn load_snap(
             let mr_ents = opt_slice(mr.entries, nn);
             leaf::f2r_visit_admit_directory();
             let nper: Vec<u32> = mr_ents.iter().map(|e| e.nparts).collect();
-            let dir_bytes = sift_f2rs_admit_directory_bytes(SiftF2rsAdmitDirectoryBytesArgs {
-                npartitions: mr.n,
+            let dir_bytes = sift_f2rs_admit_directory_bytes(
+                mr.n,
                 nscopes,
-                nparts_per: nper.as_ptr(),
-                snap_sz: size_of::<CSiftPlanSnapshot>(),
-                scope_ref_sz: size_of::<CSiftManifestScopeRef>(),
-                part_list_sz: size_of::<CPlanPartList>(),
-                part_entry_sz: size_of::<CSiftPartitionEntry>(),
-                part_desc_sz: size_of::<CSiftPartDesc>(),
-            });
+                nper.as_ptr(),
+                size_of::<CSiftPlanSnapshot>(),
+                size_of::<CSiftManifestScopeRef>(),
+                size_of::<CPlanPartList>(),
+                size_of::<CSiftPartitionEntry>(),
+                size_of::<CSiftPartDesc>(),
+            );
             let room_ok = leaf::f2r_cache_room(dir_bytes as usize);
             let admitted = (dir_bytes as usize) <= sift_cache_limit_bytes() && room_ok;
             let scx = (*s).cx;
@@ -343,10 +343,10 @@ unsafe fn load_snap(
                 sr.card_nsampled = 0;
             }
             for old_ptr in [
-                sr.partlists.cast::<c_void>(),
-                sr.partitions.cast::<c_void>(),
-                sr.scopes.cast::<c_void>(),
-                sr.part_id_ht.cast::<c_void>(),
+                sr.partlists.cast(),
+                sr.partitions.cast(),
+                sr.scopes.cast(),
+                sr.part_id_ht.cast(),
                 sr.scope_maps,
             ] {
                 if !old_ptr.is_null() {

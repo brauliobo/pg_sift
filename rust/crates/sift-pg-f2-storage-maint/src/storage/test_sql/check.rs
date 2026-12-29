@@ -367,27 +367,16 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
         Ok(SqlRet::Void)
     }
 }
-pub(super) struct WriteRewrittenPartArgs<'a0, 'a1, 'a2> {
-    pub(super) rel: *mut HostRel,
-    pub(super) part_id: u32,
-    pub(super) level: u8,
-    pub(super) hdr: &'a0 crate::f2::storage::abi::base::CPartHeaderData,
-    pub(super) min_xid: u64,
-    pub(super) max_xid: u64,
-    pub(super) secdir: &'a1 [CSecDirEntry],
-    pub(super) sec_bufs: &'a2 [Vec<u8>],
-}
+
 pub(super) fn write_rewritten_part(
-    WriteRewrittenPartArgs {
-        rel,
-        part_id,
-        level,
-        hdr,
-        min_xid,
-        max_xid,
-        secdir,
-        sec_bufs,
-    }: WriteRewrittenPartArgs<'_, '_, '_>,
+    rel: *mut HostRel,
+    part_id: u32,
+    level: u8,
+    hdr: &crate::f2::storage::abi::base::CPartHeaderData,
+    min_xid: u64,
+    max_xid: u64,
+    secdir: &[CSecDirEntry],
+    sec_bufs: &[Vec<u8>],
 ) -> Result<CSiftPartDesc, SiftError> {
     let secs: Vec<CSecInput> = secdir
         .iter()

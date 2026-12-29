@@ -1,13 +1,12 @@
 pub mod schema;
-pub(crate) use self::schema::{
-    PartEncodeSchemaImplArgs, SiftR3GranuleSummarizeArgs, part_add_tstride_section_impl,
-    part_encode_schema_impl, sift_r3_granule_summarize, sift_r3_part_encode_schema,
-    sift_r3_row_elems_fit,
-};
 pub use self::schema::{
     SiftR3PartWriteRowsArgs, sift_exc_classify_col, sift_granule_xid_bounds, sift_part_add_section,
     sift_part_compressible_bytes, sift_r3_part_add_tstride_section, sift_r3_part_write_rows,
     sift_r3_rows_granule_len,
+};
+pub(crate) use self::schema::{
+    part_add_tstride_section_impl, part_encode_schema_impl, sift_r3_granule_summarize,
+    sift_r3_part_encode_schema, sift_r3_row_elems_fit,
 };
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule::{CGranuleIn, CStringInfoData};
@@ -237,11 +236,8 @@ fn adopted_str_dict(adopt: *const CPartDicts, col: c_int) -> *const c_void {
 fn part_dict_encs(rows: &CRows) -> Result<*mut *mut c_void, SiftError> {
     unsafe {
         let nc = rows.ncols;
-        let dicts = scope_alloc(
-            (nc.max(1) as usize) * core::mem::size_of::<*mut c_void>(),
-            true,
-        )?
-        .cast::<*mut c_void>();
+        let dicts = scope_alloc((nc.max(1) as usize) * core::mem::size_of::<usize>(), true)?
+            .cast::<*mut c_void>();
         let (mut nd, cols, adopt_flag) = (0usize, rows.cols, rows.adopt_str_dicts);
         let adopt = rows.adopt_dicts.cast::<CPartDicts>();
         for c in 0..nc as usize {
@@ -403,47 +399,26 @@ fn single_xact(xmin: *const u32, cmin: *const u32, cnt: c_int) -> bool {
         true
     }
 }
-pub(crate) struct GranuleSummarizeImplArgs {
-    pub(crate) g: u32,
-    pub(crate) cnt: c_int,
-    pub(crate) nc: c_int,
-    pub(crate) gi: *const CGranuleIn,
-    pub(crate) gcols: *const CColIn,
-    pub(crate) rec: *const c_char,
-    pub(crate) gd: *mut CGranuleDesc,
-    pub(crate) tix: *mut CTidIndexEntry,
-    pub(crate) tid_end: *mut u32,
-    pub(crate) zones_out: *mut CZone,
-    pub(crate) zone_stride: usize,
-    pub(crate) range_types: *const u32,
-    pub(crate) time_col: c_int,
-    pub(crate) tstride_off: *mut u32,
-    pub(crate) xmin: *const u32,
-    pub(crate) cmin: *const u32,
-    pub(crate) dicts: *const *const c_void,
-    pub(crate) st: *mut CGranuleSummaryState,
-}
+
 pub(crate) fn granule_summarize_impl(
-    GranuleSummarizeImplArgs {
-        g,
-        cnt,
-        nc,
-        gi,
-        gcols,
-        rec,
-        gd,
-        tix,
-        tid_end,
-        zones_out,
-        zone_stride,
-        range_types,
-        time_col,
-        tstride_off,
-        xmin,
-        cmin,
-        dicts,
-        st,
-    }: GranuleSummarizeImplArgs,
+    g: u32,
+    cnt: c_int,
+    nc: c_int,
+    gi: *const CGranuleIn,
+    gcols: *const CColIn,
+    rec: *const c_char,
+    gd: *mut CGranuleDesc,
+    tix: *mut CTidIndexEntry,
+    tid_end: *mut u32,
+    zones_out: *mut CZone,
+    zone_stride: usize,
+    range_types: *const u32,
+    time_col: c_int,
+    tstride_off: *mut u32,
+    xmin: *const u32,
+    cmin: *const u32,
+    dicts: *const *const c_void,
+    st: *mut CGranuleSummaryState,
 ) -> Result<(), SiftError> {
     unsafe {
         let (gi_ref, st_ref) = (&*gi, &mut *st);

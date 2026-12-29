@@ -92,15 +92,14 @@ unsafe fn plan_words(plan: *mut CValidationPlan) -> *mut u64 {
 }
 use crate::f2::storage::abi::base::sift_f2d_rel_nblocks as sift_r3_val_rel_nblocks;
 pub use crate::f2::storage::build::core::pg::par_val::{
-    SiftR3ValFillVmWindowTryArgs, SiftR3ValScanTidrangeTryArgs, sift_r3_val_cands_begin_try,
-    sift_r3_val_cands_collect_try, sift_r3_val_cands_insert_end_try, sift_r3_val_capture_try,
-    sift_r3_val_concurrent_scan_try, sift_r3_val_cv_broadcast, sift_r3_val_cv_init,
-    sift_r3_val_cv_sleep_try, sift_r3_val_debug_query_len, sift_r3_val_est_snap_space,
-    sift_r3_val_file_close, sift_r3_val_file_read_try, sift_r3_val_file_write_try,
-    sift_r3_val_fill_vm_window_try, sift_r3_val_heap_blocks, sift_r3_val_ins_begin_try,
-    sift_r3_val_ins_end, sift_r3_val_launch_workers_try, sift_r3_val_log_done,
-    sift_r3_val_mq_create_receivers_try, sift_r3_val_mq_detach, sift_r3_val_open_temp_try,
-    sift_r3_val_progress_finish_try, sift_r3_val_progress_incr_blocks,
+    sift_r3_val_cands_begin_try, sift_r3_val_cands_collect_try, sift_r3_val_cands_insert_end_try,
+    sift_r3_val_capture_try, sift_r3_val_concurrent_scan_try, sift_r3_val_cv_broadcast,
+    sift_r3_val_cv_init, sift_r3_val_cv_sleep_try, sift_r3_val_debug_query_len,
+    sift_r3_val_est_snap_space, sift_r3_val_file_close, sift_r3_val_file_read_try,
+    sift_r3_val_file_write_try, sift_r3_val_fill_vm_window_try, sift_r3_val_heap_blocks,
+    sift_r3_val_ins_begin_try, sift_r3_val_ins_end, sift_r3_val_launch_workers_try,
+    sift_r3_val_log_done, sift_r3_val_mq_create_receivers_try, sift_r3_val_mq_detach,
+    sift_r3_val_open_temp_try, sift_r3_val_progress_finish_try, sift_r3_val_progress_incr_blocks,
     sift_r3_val_progress_start_try, sift_r3_val_release_vm_buf, sift_r3_val_restore_snap_try,
     sift_r3_val_scan_ctx_begin_try, sift_r3_val_scan_ctx_end, sift_r3_val_scan_tidrange_try,
     sift_r3_val_setup_par_try, sift_r3_val_snapshot_usage, sift_r3_val_worker_mq_attach_try,
@@ -133,16 +132,16 @@ unsafe fn plan_validation(
                 check_host(sift_host_check_interrupts(&mut eb), &eb)?;
                 let mut sel_add = 0u32;
                 check_host(
-                    sift_r3_val_fill_vm_window_try(SiftR3ValFillVmWindowTryArgs {
+                    sift_r3_val_fill_vm_window_try(
                         heap,
-                        vm_buf: &mut vm_buf,
+                        &mut vm_buf,
                         nblocks,
                         start,
                         count,
-                        words: plan_words(plan_ptr),
-                        selected_add: &mut sel_add,
-                        err: &mut eb,
-                    }),
+                        plan_words(plan_ptr),
+                        &mut sel_add,
+                        &mut eb,
+                    ),
                     &eb,
                 )?;
                 plan.selected += sel_add;
@@ -229,7 +228,8 @@ unsafe fn claim_word(
     }
 }
 /* mode: 0 = insert_missing, 1 = send_candidate, 2 = keep_candidate */
-struct ScanCandidatesArgs<'a0> {
+
+unsafe fn scan_candidates(
     heap: *mut HostRel,
     index: *mut HostRel,
     snapshot: *mut HostSnap,
@@ -238,20 +238,7 @@ struct ScanCandidatesArgs<'a0> {
     mode: c_int,
     arg: *mut c_void,
     spill: c_int,
-    total: &'a0 AtomicU64,
-}
-unsafe fn scan_candidates(
-    ScanCandidatesArgs {
-        heap,
-        index,
-        snapshot,
-        plan_ptr,
-        build_snap,
-        mode,
-        arg,
-        spill,
-        total,
-    }: ScanCandidatesArgs<'_>,
+    total: &AtomicU64,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -276,22 +263,22 @@ unsafe fn scan_candidates(
                     };
                     let (end, mut cont) = (first + count, false);
                     check_host(
-                        sift_r3_val_scan_tidrange_try(SiftR3ValScanTidrangeTryArgs {
+                        sift_r3_val_scan_tidrange_try(
                             heap,
                             index,
-                            snap: snapshot,
+                            snapshot,
                             moves,
-                            scan_io: &mut scan,
+                            &mut scan,
                             slot,
                             build_snap,
-                            lo_blk: base + first,
-                            hi_blk: base + end - 1,
+                            base + first,
+                            base + end - 1,
                             mode,
                             arg,
-                            scanned: &mut scanned,
-                            cont_out: &mut cont,
-                            err: &mut eb,
-                        }),
+                            &mut scanned,
+                            &mut cont,
+                            &mut eb,
+                        ),
                         &eb,
                     )?;
                     if !cont {
@@ -345,31 +332,18 @@ fn validation_bytes(
     }
     bytes
 }
-struct ValidateParallelArgs<'a0, 'a1> {
+
+unsafe fn validate_parallel(
     heap: *mut HostRel,
     index: *mut HostRel,
     ins: *mut c_void,
-    state: &'a0 mut CValidateIndexState,
+    state: &mut CValidateIndexState,
     snapshot: *mut HostSnap,
     build: *const CBuildSnapshot,
     plan_ptr: *mut CValidationPlan,
     spill: c_int,
     workers: c_int,
-    worker_blocks: &'a1 mut u64,
-}
-unsafe fn validate_parallel(
-    ValidateParallelArgs {
-        heap,
-        index,
-        ins,
-        state,
-        snapshot,
-        build,
-        plan_ptr,
-        spill,
-        workers,
-        worker_blocks,
-    }: ValidateParallelArgs<'_, '_>,
+    worker_blocks: &mut u64,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -459,17 +433,17 @@ unsafe fn validate_parallel(
                 sift_r3_val_restore_snap_try(build_raw, &mut build_snap, &mut eb),
                 &eb,
             )?;
-            scan_candidates(ScanCandidatesArgs {
+            scan_candidates(
                 heap,
                 index,
                 snapshot,
-                plan_ptr: claims,
+                claims,
                 build_snap,
-                mode: 2,
-                arg: (&raw mut c).cast(),
+                2,
+                (&raw mut c).cast(),
                 spill,
-                total: &(*sh_ptr).scanned,
-            })?;
+                &(*sh_ptr).scanned,
+            )?;
             check_host(sift_r3_val_cands_collect_try(ldr, &mut c, &mut eb), &eb)?;
             check_host(sift_r3_par_wait_try(ldr, &mut eb), &eb)?;
             (*plan_ptr).windows = (*claims).windows;
@@ -523,62 +497,63 @@ pub unsafe extern "C" fn sift_rs_f2_validate_worker(
     p_1: *mut c_void,
 ) {
     unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_r3_f2_validate_worker(p_0.cast(), p_1, eb)
+        sift_pg_base::pg::frame::pg_result(core::ptr::null_mut(), || {
+            sift_r3_f2_validate_worker(p_0.cast(), p_1)
         })
     };
 }
 pub unsafe fn sift_r3_f2_validate_worker(
     seg: *mut c_void,
     toc: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
-        let mut w = CParWorker::default();
-        let mut eb = SiftErrBuf::default();
-        check_host(sift_r3_par_worker_begin_try(&mut w, toc, &mut eb), &eb)?;
-        let sh_ptr = w.shared.cast::<CValidationShared>();
-        let mut handle = ptr::null_mut();
-        check_host(
-            sift_r3_val_worker_mq_attach_try(
-                w.parts,
-                sift_r3_par_worker_number(),
-                seg,
-                &mut handle,
-                &mut eb,
-            ),
-            &eb,
-        )?;
-        let blocks = sift_r3_val_heap_blocks(w.heap);
-        let plan = sh_ptr
-            .byte_add((*sh_ptr).plan_offset)
-            .cast::<CValidationPlan>();
-        let build_raw = sh_ptr
-            .cast::<u8>()
-            .add(core::mem::size_of::<CValidationShared>());
-        let mut build_snap = ptr::null_mut();
-        check_host(
-            sift_r3_val_restore_snap_try(build_raw, &mut build_snap, &mut eb),
-            &eb,
-        )?;
-        let sres = scan_candidates(ScanCandidatesArgs {
-            heap: w.heap,
-            index: w.index,
-            snapshot: w.snapshot,
-            plan_ptr: plan,
-            build_snap,
-            mode: 1,
-            arg: handle,
-            spill: -1,
-            total: &(*sh_ptr).scanned,
-        });
-        let after = sift_r3_val_heap_blocks(w.heap);
-        (*sh_ptr)
-            .blocks
-            .fetch_add(after.saturating_sub(blocks), Ordering::SeqCst);
-        sift_r3_val_mq_detach(handle);
-        sift_r3_par_worker_end(&mut w);
-        sres
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        run_status(err, || unsafe {
+            let mut w = CParWorker::default();
+            let mut eb = SiftErrBuf::default();
+            check_host(sift_r3_par_worker_begin_try(&mut w, toc, &mut eb), &eb)?;
+            let sh_ptr = w.shared.cast::<CValidationShared>();
+            let mut handle = ptr::null_mut();
+            check_host(
+                sift_r3_val_worker_mq_attach_try(
+                    w.parts,
+                    sift_r3_par_worker_number(),
+                    seg,
+                    &mut handle,
+                    &mut eb,
+                ),
+                &eb,
+            )?;
+            let blocks = sift_r3_val_heap_blocks(w.heap);
+            let plan = sh_ptr
+                .byte_add((*sh_ptr).plan_offset)
+                .cast::<CValidationPlan>();
+            let build_raw = sh_ptr
+                .cast::<u8>()
+                .add(core::mem::size_of::<CValidationShared>());
+            let mut build_snap = ptr::null_mut();
+            check_host(
+                sift_r3_val_restore_snap_try(build_raw, &mut build_snap, &mut eb),
+                &eb,
+            )?;
+            let sres = scan_candidates(
+                w.heap,
+                w.index,
+                w.snapshot,
+                plan,
+                build_snap,
+                1,
+                handle,
+                -1,
+                &(*sh_ptr).scanned,
+            );
+            let after = sift_r3_val_heap_blocks(w.heap);
+            (*sh_ptr)
+                .blocks
+                .fetch_add(after.saturating_sub(blocks), Ordering::SeqCst);
+            sift_r3_val_mq_detach(handle);
+            sift_r3_par_worker_end(&mut w);
+            sres
+        })
     })
 }
 #[derive(Debug)]
@@ -655,18 +630,18 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
         }
         let mut worker_blocks = 0u64;
         if workers > 0 {
-            workers = validate_parallel(ValidateParallelArgs {
+            workers = validate_parallel(
                 heap,
                 index,
                 ins,
-                state: &mut *(state),
+                &mut *(state),
                 snapshot,
                 build,
                 plan_ptr,
                 spill,
                 workers,
-                worker_blocks: &mut worker_blocks,
-            })?;
+                &mut worker_blocks,
+            )?;
         }
         if (*plan_ptr).selected != 0 && workers == 0 {
             let scanned = AtomicU64::new(0);
@@ -678,17 +653,9 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
                 sift_r3_val_restore_snap_try(build_raw, &mut build_snap, &mut eb),
                 &eb,
             )?;
-            scan_candidates(ScanCandidatesArgs {
-                heap,
-                index,
-                snapshot,
-                plan_ptr,
-                build_snap,
-                mode: 0,
-                arg: ins,
-                spill,
-                total: &scanned,
-            })?;
+            scan_candidates(
+                heap, index, snapshot, plan_ptr, build_snap, 0, ins, spill, &scanned,
+            )?;
             (*state).htups = scanned.load(Ordering::Relaxed) as f64;
         }
         check_host(

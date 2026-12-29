@@ -48,7 +48,7 @@ pub use crate::hybrid_splice::SpliceCellErr;
 pub use crate::hybrid_splice::SpliceCubeInfo;
 pub use crate::hybrid_splice::SpliceRemapCtx;
 pub use crate::hybrid_splice::assemble_derived_list_wire;
-pub use crate::hybrid_splice::{SpliceCellsInPlaceArgs, splice_cells_in_place};
+pub use crate::hybrid_splice::splice_cells_in_place;
 pub use crate::vac::maint_exec::MaintStepCtx;
 pub use crate::vac::maint_exec::MaintStepHost;
 pub use crate::vac::maint_exec::run_maint_step;
@@ -60,10 +60,10 @@ pub use crate::vac::orch::VacCompactPartHost;
 pub use crate::vac::orch::VacGroupSummary;
 pub use crate::vac::orch::VacMaintCursor;
 pub use crate::vac::orch::VacPartInfo;
+pub use crate::vac::orch::clean_stamp_matches;
 pub use crate::vac::orch::maint_job_of;
 pub use crate::vac::orch::resolve_compact_policy;
 pub use crate::vac::orch::run_vac_compact_partition;
-pub use crate::vac::orch::{CleanStampMatchesArgs, clean_stamp_matches};
 pub use crate::vac::request::AskedKey;
 pub use crate::vac::request::MaintReqQueue;
 pub use crate::vac::request::SealPartSummary;
@@ -97,17 +97,16 @@ pub use crate::xform_draft::DraftDictInput;
 pub use crate::xform_draft::DraftGranFoldInput;
 pub use crate::xform_draft::DraftSrcInput;
 pub use crate::xform_draft::FoldedRowInput;
+pub use crate::xform_draft::build_draft_core;
 pub use crate::xform_draft::build_fold_corrections;
 pub use crate::xform_draft::build_legacy_lineage_fallback;
 pub use crate::xform_draft::draft_from_legacy_slng;
 pub use crate::xform_draft::encode_corr_section_wire;
 pub use crate::xform_draft::should_skip_noop_drafts;
-pub use crate::xform_draft::{BuildDraftCoreArgs, build_draft_core};
 pub use compact_exec::{
-    AdoptDelRec, FilterRowOutcome, PlanParCompactionArgs, PlanWriteOutputsArgs,
-    classify_filter_row, collect_set_bit_rows, compute_granule_ends, group_par_join_buckets,
-    keep_meanwhile_entry, keep_unsettled_entry, plan_par_compaction, plan_write_outputs,
-    run_adopt_deletes,
+    AdoptDelRec, FilterRowOutcome, classify_filter_row, collect_set_bit_rows, compute_granule_ends,
+    group_par_join_buckets, keep_meanwhile_entry, keep_unsettled_entry, plan_par_compaction,
+    plan_write_outputs, run_adopt_deletes,
 };
 pub use dict::is_code_map_identity;
 pub use digest::{
@@ -142,9 +141,9 @@ pub use plan::{
 };
 pub use root_cache::{CacheExtent, PinnedRootRef, RelLocator, RootCache, RootPinId, ScopeRefKey};
 pub use skip_splice::{
-    BuildLineageSectionWireArgs, GenericDraftPartIn, LineageDictInput, LineageGranInput,
-    LineageSrcInput, SkipInPart, SkipOutGran, SpliceSkipIndexSectionArgs,
-    build_lineage_section_wire, capture_generic_draft_parts, splice_skip_index_section,
+    GenericDraftPartIn, LineageDictInput, LineageGranInput, LineageSrcInput, SkipInPart,
+    SkipOutGran, build_lineage_section_wire, capture_generic_draft_parts,
+    splice_skip_index_section,
 };
 pub use strays::{PlanHooks, PlanPhase};
 pub use tiered::{
@@ -152,13 +151,12 @@ pub use tiered::{
     SIFT_COMPACT_L0_SHARE, SIFT_COMPACT_L1_MAX, SIFT_COMPACT_SMALL_MIN, dead_due,
 };
 pub use vacuum::{
-    VacClassifyCompactRequestArgs, VacCompactReqClass, vac_classify_compact_request,
-    vac_defer_l2_tiered, vac_fsm_reusable_total, vac_index_fold_due, vac_rewrite_output_budget,
+    VacCompactReqClass, vac_classify_compact_request, vac_defer_l2_tiered, vac_fsm_reusable_total,
+    vac_index_fold_due, vac_rewrite_output_budget,
 };
 pub use vm::{SIFT_VM_ALL_VISIBLE_BITS, SIFT_VM_BLOCKS_PER_WORD, vm_blk_bit};
 pub use xform_wire::{
-    BuildRootPartWireArgs, CorrParseErr, EncodeEventWireBytesArgs, EventParseErr, OutIdxEntry,
-    RootParseErr, XformEvCache, build_root_part_wire, compact_par_share_slices,
-    encode_event_wire_bytes, find_output_entry, parse_corr_bytes_layout, parse_event_bytes_layout,
-    parse_root_bytes_layout, sort_out_idx_entries,
+    CorrParseErr, EventParseErr, OutIdxEntry, RootParseErr, XformEvCache, build_root_part_wire,
+    compact_par_share_slices, encode_event_wire_bytes, find_output_entry, parse_corr_bytes_layout,
+    parse_event_bytes_layout, parse_root_bytes_layout, sort_out_idx_entries,
 };

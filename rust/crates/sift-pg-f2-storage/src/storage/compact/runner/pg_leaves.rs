@@ -63,7 +63,7 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
             let cnt = n.max(0) as usize;
             if let Ok(buf) = crate::f2::storage::common::pg_alloc_in(
                 scratch.cast(),
-                cnt.max(1) * size_of::<*mut c_void>(),
+                cnt.max(1) * size_of::<usize>(),
                 false,
             ) {
                 let src = buf.cast::<*mut sift_pg_col::host::types::CSiftPart>();
@@ -165,31 +165,18 @@ pub(crate) unsafe fn sift_f2c_fold_prepare(
         }
     }
 }
-pub(crate) struct SiftF2cFoldCommitArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) fold: *mut c_void,
-    pub(crate) e: &'a0 CSiftPartitionEntry,
-    pub(crate) parts: *const CSiftPartDesc,
-    pub(crate) nparts: c_int,
-    pub(crate) out: *const CSiftPartDesc,
-    pub(crate) nout: c_int,
-    pub(crate) edit: *mut c_void,
-    pub(crate) rel_ext: &'a1 mut *mut CExtent,
-    pub(crate) nrel: &'a2 mut c_int,
-    pub(crate) stripped: &'a3 mut u64,
-}
+
 pub(crate) unsafe fn sift_f2c_fold_commit(
-    SiftF2cFoldCommitArgs {
-        fold,
-        e,
-        parts,
-        nparts,
-        out,
-        nout,
-        edit,
-        rel_ext,
-        nrel,
-        stripped,
-    }: SiftF2cFoldCommitArgs<'_, '_, '_, '_>,
+    fold: *mut c_void,
+    e: &CSiftPartitionEntry,
+    parts: *const CSiftPartDesc,
+    nparts: c_int,
+    out: *const CSiftPartDesc,
+    nout: c_int,
+    edit: *mut c_void,
+    rel_ext: &mut *mut CExtent,
+    nrel: &mut c_int,
+    stripped: &mut u64,
 ) -> bool {
     unsafe {
         match (*sift_compact_fold).commit {

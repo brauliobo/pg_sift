@@ -91,27 +91,16 @@ fn cc_encode_strs_to_sb(
         Ok(used_dict)
     }
 }
-pub(crate) struct DictCodesArgs<'a0, 'a1, 'a2> {
-    pub(crate) p: *const *const c_char,
-    pub(crate) len: *const u32,
-    pub(crate) isnull: *const bool,
-    pub(crate) n: c_int,
-    pub(crate) code: &'a0 mut [u32],
-    pub(crate) first: &'a1 mut [c_int],
-    pub(crate) slot: &'a2 mut [c_int],
-    pub(crate) maxnd: c_int,
-}
+
 pub(crate) fn dict_codes(
-    DictCodesArgs {
-        p,
-        len,
-        isnull,
-        n,
-        code,
-        first,
-        slot,
-        maxnd,
-    }: DictCodesArgs<'_, '_, '_>,
+    p: *const *const c_char,
+    len: *const u32,
+    isnull: *const bool,
+    n: c_int,
+    code: &mut [u32],
+    first: &mut [c_int],
+    slot: &mut [c_int],
+    maxnd: c_int,
 ) -> c_int {
     unsafe {
         let cap = slot.len();
@@ -148,27 +137,16 @@ pub(crate) fn dict_codes(
         nd
     }
 }
-pub(crate) struct PutDictArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) s: &'a0 mut CStringInfoData,
-    pub(crate) p: *const *const c_char,
-    pub(crate) len: *const u32,
-    pub(crate) code: &'a1 [u32],
-    pub(crate) first: &'a2 [c_int],
-    pub(crate) nd: c_int,
-    pub(crate) nn: c_int,
-    pub(crate) opt: &'a3 CChunkOpts,
-}
+
 pub(crate) fn put_dict(
-    PutDictArgs {
-        s,
-        p,
-        len,
-        code,
-        first,
-        nd,
-        nn,
-        opt,
-    }: PutDictArgs<'_, '_, '_, '_>,
+    s: &mut CStringInfoData,
+    p: *const *const c_char,
+    len: *const u32,
+    code: &[u32],
+    first: &[c_int],
+    nd: c_int,
+    nn: c_int,
+    opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
     unsafe {
         let ndu = nd as usize;

@@ -15,27 +15,16 @@ pub struct CF2Bound {
     pub value: i64,
 }
 pub use crate::abi::sift_types::CTimeStride;
-pub(crate) struct SiftRsProjWindowRowsArgs {
-    pub(crate) iv: *const i64,
-    pub(crate) nv: *const bool,
-    pub(crate) tv: *const u8,
-    pub(crate) len: c_int,
-    pub(crate) key_lo: i64,
-    pub(crate) key_hi: i64,
-    pub(crate) r0_out: *mut c_int,
-    pub(crate) r1_out: *mut c_int,
-}
+
 pub(crate) unsafe fn sift_rs_proj_window_rows(
-    SiftRsProjWindowRowsArgs {
-        iv,
-        nv,
-        tv,
-        len,
-        key_lo,
-        key_hi,
-        r0_out,
-        r1_out,
-    }: SiftRsProjWindowRowsArgs,
+    iv: *const i64,
+    nv: *const bool,
+    tv: *const u8,
+    len: c_int,
+    key_lo: i64,
+    key_hi: i64,
+    r0_out: *mut c_int,
+    r1_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = len.max(0) as usize;

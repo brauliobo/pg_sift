@@ -24,7 +24,8 @@ struct CompactResultPrefix {
 }
 /// C-ABI mirror of `SiftCompactRowFilter` (`src/col/f2/f2.h`).
 #[repr(C)]
-pub(crate) struct SiftCompactRowFilterC {
+#[derive(Debug)]
+pub struct SiftCompactRowFilterC {
     dead: *const *const u64,
     settled: *mut u64,
     part_gen: u64,
@@ -57,9 +58,13 @@ fn xid_fxid_at(next: u64, xid: u32) -> u64 {
     }
     (epoch << 32) | u64::from(xid)
 }
-pub unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, arg: *mut c_void) -> bool {
+pub unsafe fn sift_compact_filter_row(
+    one: *mut CSiftRowBuf,
+    r: c_int,
+    arg: *mut SiftCompactRowFilterC,
+) -> bool {
     unsafe {
-        let f = &mut *arg.cast::<SiftCompactRowFilterC>();
+        let f = &mut *arg;
         let ru = r as usize;
         let row = f.row0.wrapping_add(r as u32);
         let xmin = *(*one).xmin.add(ru);

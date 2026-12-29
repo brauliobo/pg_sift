@@ -10,7 +10,6 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 pub use sift_abi::ffi::CSiftTimeStride;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::hybrid_ops::{
     EmitGranSummary, HybLineageItem, SIFT_KEY_BYTES_MAX, choose_subrange_splits,
     classify_granule_xids, compute_emit_dir_layout, compute_time_strides, compute_zone_f8,
@@ -97,27 +96,16 @@ pub unsafe fn sift_compact_hybrid_parts_disjoint(
         hybrid_parts_disjoint(&flags, &los, &his)
     }
 }
-pub(crate) struct SiftRsHybFillPlanArgs<'a0, 'a1> {
-    pub(crate) dir: *const CGranuleDesc,
-    pub(crate) ng: u32,
-    pub(crate) cur_at_inout: *mut u32,
-    pub(crate) off: u64,
-    pub(crate) n: u64,
-    pub(crate) reset_out: *mut bool,
-    pub(crate) steps_out: &'a0 mut *mut CHybFillStep,
-    pub(crate) nsteps_out: &'a1 mut u32,
-}
+
 pub(crate) unsafe fn sift_rs_hyb_fill_plan(
-    SiftRsHybFillPlanArgs {
-        dir,
-        ng,
-        cur_at_inout,
-        off,
-        n,
-        reset_out,
-        steps_out,
-        nsteps_out,
-    }: SiftRsHybFillPlanArgs<'_, '_>,
+    dir: *const CGranuleDesc,
+    ng: u32,
+    cur_at_inout: *mut u32,
+    off: u64,
+    n: u64,
+    reset_out: *mut bool,
+    steps_out: &mut *mut CHybFillStep,
+    nsteps_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if cur_at_inout.is_null() || reset_out.is_null() {
@@ -228,33 +216,19 @@ pub(crate) unsafe fn sift_rs_hyb_classify_xids(
         Ok(())
     }
 }
-pub(crate) struct SiftRsHybEncodeZonesAndStridesArgs<'a0, 'a1> {
-    pub(crate) gcols: &'a0 [CColIn],
-    pub(crate) nc: c_int,
-    pub(crate) cnt: c_int,
-    pub(crate) chunk_encs: &'a1 [u16],
-    pub(crate) sort_cols: *const u16,
-    pub(crate) nsort_km: c_int,
-    pub(crate) time_col: c_int,
-    pub(crate) zones_out: *mut *mut CSiftZone,
-    pub(crate) km_broken_out: *mut bool,
-    pub(crate) tstrides_out: *mut *mut CSiftTimeStride,
-    pub(crate) ntstrides_out: *mut u32,
-}
+
 pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
-    SiftRsHybEncodeZonesAndStridesArgs {
-        gcols,
-        nc,
-        cnt,
-        chunk_encs,
-        sort_cols,
-        nsort_km,
-        time_col,
-        zones_out,
-        km_broken_out,
-        tstrides_out,
-        ntstrides_out,
-    }: SiftRsHybEncodeZonesAndStridesArgs<'_, '_>,
+    gcols: &[CColIn],
+    nc: c_int,
+    cnt: c_int,
+    chunk_encs: &[u16],
+    sort_cols: *const u16,
+    nsort_km: c_int,
+    time_col: c_int,
+    zones_out: *mut *mut CSiftZone,
+    km_broken_out: *mut bool,
+    tstrides_out: *mut *mut CSiftTimeStride,
+    ntstrides_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if zones_out.is_null() || km_broken_out.is_null() {
@@ -388,82 +362,67 @@ pub(crate) unsafe fn sift_rs_hyb_pack_str_dict_flat(
         Ok(())
     }
 }
-pub(crate) struct SiftRsHybEmitDirLayoutArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub(crate) grans: *const CSiftHybridOutGran,
-    pub(crate) ng: u32,
-    pub(crate) in_ngranules: *const u32,
-    pub(crate) ngens: c_int,
-    pub(crate) dir_out: *mut CGranuleDesc,
-    pub(crate) tix_out: *mut [u64; 3],
-    pub(crate) tid_end_out: *mut u32,
-    pub(crate) gtotal_out: &'a0 mut u64,
-    pub(crate) nrows_out: &'a1 mut u64,
-    pub(crate) pmin_out: &'a2 mut u64,
-    pub(crate) pmax_out: &'a3 mut u64,
-    pub(crate) unfrozen_out: &'a4 mut bool,
-    pub(crate) all_concat_out: &'a5 mut bool,
-    pub(crate) err: *mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn sift_rs_hyb_emit_dir_layout(
-    SiftRsHybEmitDirLayoutArgs {
-        grans,
-        ng,
-        in_ngranules,
-        ngens,
-        dir_out,
-        tix_out,
-        tid_end_out,
-        gtotal_out,
-        nrows_out,
-        pmin_out,
-        pmax_out,
-        unfrozen_out,
-        all_concat_out,
-        err,
-    }: SiftRsHybEmitDirLayoutArgs<'_, '_, '_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let n = ng as usize;
-            let (gs, ing) = (
-                opt_slice(grans, n),
-                opt_slice(in_ngranules, ngens.max(0) as usize),
-            );
-            let summaries: Vec<EmitGranSummary> = gs
-                .iter()
-                .map(|g| EmitGranSummary {
-                    is_pass: g.is_pass,
-                    src_part: g.src_part,
-                    src_g: g.src_g,
-                    data_len: g.gd.data_len,
-                    nrows: u32::from(g.gd.nrows),
-                    flags: u32::from(g.gd.flags),
-                    min_xid: g.gd.min_xid,
-                    max_xid: g.gd.max_xid,
-                })
-                .collect();
-            let lay = compute_emit_dir_layout(&summaries, ing);
-            let (d_dst, t_dst, e_dst) = (
-                opt_slice_mut(dir_out, n),
-                opt_slice_mut(tix_out, n),
-                opt_slice_mut(tid_end_out, n),
-            );
-            for i in 0..n {
-                let mut gd = gs[i].gd;
-                gd.data_off = lay.data_offs[i];
-                gd.row_base = lay.row_bases[i];
-                d_dst[i] = gd;
-                t_dst[i] = gs[i].tix;
-                e_dst[i] = gs[i].tid_end;
-            }
-            *gtotal_out = lay.gtotal;
-            *nrows_out = lay.nrows;
-            *pmin_out = lay.pmin;
-            *pmax_out = lay.pmax;
-            *unfrozen_out = lay.unfrozen;
-            *all_concat_out = lay.all_concat;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
+    grans: *const CSiftHybridOutGran,
+    ng: u32,
+    in_ngranules: *const u32,
+    ngens: c_int,
+    dir_out: *mut CGranuleDesc,
+    tix_out: *mut [u64; 3],
+    tid_end_out: *mut u32,
+    gtotal_out: &mut u64,
+    nrows_out: &mut u64,
+    pmin_out: &mut u64,
+    pmax_out: &mut u64,
+    unfrozen_out: &mut bool,
+    all_concat_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|__eb| {
+        let err: *mut sift_abi::SiftErrBuf = __eb;
+        unsafe {
+            let _f = || {
+                let n = ng as usize;
+                let (gs, ing) = (
+                    opt_slice(grans, n),
+                    opt_slice(in_ngranules, ngens.max(0) as usize),
+                );
+                let summaries: Vec<EmitGranSummary> = gs
+                    .iter()
+                    .map(|g| EmitGranSummary {
+                        is_pass: g.is_pass,
+                        src_part: g.src_part,
+                        src_g: g.src_g,
+                        data_len: g.gd.data_len,
+                        nrows: u32::from(g.gd.nrows),
+                        flags: u32::from(g.gd.flags),
+                        min_xid: g.gd.min_xid,
+                        max_xid: g.gd.max_xid,
+                    })
+                    .collect();
+                let lay = compute_emit_dir_layout(&summaries, ing);
+                let (d_dst, t_dst, e_dst) = (
+                    opt_slice_mut(dir_out, n),
+                    opt_slice_mut(tix_out, n),
+                    opt_slice_mut(tid_end_out, n),
+                );
+                for i in 0..n {
+                    let mut gd = gs[i].gd;
+                    gd.data_off = lay.data_offs[i];
+                    gd.row_base = lay.row_bases[i];
+                    d_dst[i] = gd;
+                    t_dst[i] = gs[i].tix;
+                    e_dst[i] = gs[i].tid_end;
+                }
+                *gtotal_out = lay.gtotal;
+                *nrows_out = lay.nrows;
+                *pmin_out = lay.pmin;
+                *pmax_out = lay.pmax;
+                *unfrozen_out = lay.unfrozen;
+                *all_concat_out = lay.all_concat;
+                Ok(())
+            };
+            crate::guard::run_ffi(err, _f)
+        }
+    })
 }

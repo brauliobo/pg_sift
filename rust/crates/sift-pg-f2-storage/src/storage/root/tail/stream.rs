@@ -68,28 +68,16 @@ impl Drop for RelistGuard {
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftF2s3TailMfStreamPartlistTryArgs<'a0, 'a1, 'a2, 'a3> {
-    pub rel: *mut HostRel,
-    pub e: *const CSiftPartitionEntry,
-    pub offset: c_int,
-    pub max_parts: c_int,
-    pub parts_out: &'a0 mut *mut CSiftPartDesc,
-    pub n_out: &'a1 mut c_int,
-    pub highest_out: &'a2 mut u32,
-    pub reads_out: &'a3 mut c_int,
-}
+
 pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
-    SiftF2s3TailMfStreamPartlistTryArgs {
-        rel,
-        e,
-        offset,
-        max_parts,
-        parts_out,
-        n_out,
-        highest_out,
-        reads_out,
-    }: SiftF2s3TailMfStreamPartlistTryArgs<'_, '_, '_, '_>,
+    rel: *mut HostRel,
+    e: *const CSiftPartitionEntry,
+    offset: c_int,
+    max_parts: c_int,
+    parts_out: &mut *mut CSiftPartDesc,
+    n_out: &mut c_int,
+    highest_out: &mut u32,
+    reads_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *parts_out = ptr::null_mut();

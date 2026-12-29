@@ -1,8 +1,8 @@
 pub use crate::f2::storage::abi::CTierReadReq;
 use core::ffi::{CStr, c_char, c_int};
 use sift_f2_compact::vacuum::{
-    VacClassifyCompactRequestArgs, VacCompactReqClass, vac_classify_compact_request,
-    vac_defer_l2_tiered, vac_fsm_reusable_total, vac_index_fold_due, vac_rewrite_output_budget,
+    VacCompactReqClass, vac_classify_compact_request, vac_defer_l2_tiered, vac_fsm_reusable_total,
+    vac_index_fold_due, vac_rewrite_output_budget,
 };
 use sift_f2_tier::cache::{fc_key_hash, fc_shard_and_home};
 use sift_f2_tier::policy::validate_tier_cache_dir;
@@ -113,33 +113,20 @@ pub unsafe fn sift_rs_fc_key_route(
     }
     Ok(())
 }
-pub(crate) struct SiftRsVacClassifyCompactReqArgs {
-    pub(crate) l0_count: u32,
-    pub(crate) l0_threshold: u32,
-    pub(crate) keep_dead: bool,
-    pub(crate) single_dead_l0: bool,
-    pub(crate) partition_dead_due: bool,
-    pub(crate) cdpages: u32,
-    pub(crate) cd_fold_max_pages: u32,
-    pub(crate) planned: bool,
-    pub(crate) class_out: *mut c_int,
-    pub(crate) urgency_out: *mut u32,
-}
+
 pub(crate) unsafe fn sift_rs_vac_classify_compact_req(
-    SiftRsVacClassifyCompactReqArgs {
-        l0_count,
-        l0_threshold,
-        keep_dead,
-        single_dead_l0,
-        partition_dead_due,
-        cdpages,
-        cd_fold_max_pages,
-        planned,
-        class_out,
-        urgency_out,
-    }: SiftRsVacClassifyCompactReqArgs,
+    l0_count: u32,
+    l0_threshold: u32,
+    keep_dead: bool,
+    single_dead_l0: bool,
+    partition_dead_due: bool,
+    cdpages: u32,
+    cd_fold_max_pages: u32,
+    planned: bool,
+    class_out: *mut c_int,
+    urgency_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let (cls, urg) = match vac_classify_compact_request(VacClassifyCompactRequestArgs {
+    let (cls, urg) = match vac_classify_compact_request(
         l0_count,
         l0_threshold,
         keep_dead,
@@ -148,7 +135,7 @@ pub(crate) unsafe fn sift_rs_vac_classify_compact_req(
         cdpages,
         cd_fold_max_pages,
         planned,
-    }) {
+    ) {
         VacCompactReqClass::None => (0, 0),
         VacCompactReqClass::L0UrgentP0 { urgency } => (1, urgency),
         VacCompactReqClass::L0ThresholdP1 { urgency } => (2, urgency),

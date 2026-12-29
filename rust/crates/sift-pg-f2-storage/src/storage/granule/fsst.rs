@@ -162,9 +162,9 @@ pub unsafe extern "C" fn sift_fsst_chunk_close(f: *mut CFsstChunk) {
         }
         sift_f2d_scope_free(fr.own);
         fr.own = ptr::null_mut();
-        sift_f2d_scope_free(fr.clen.cast::<c_void>());
+        sift_f2d_scope_free(fr.clen.cast());
         fr.clen = ptr::null_mut();
-        sift_f2d_scope_free(fr.off.cast::<c_void>());
+        sift_f2d_scope_free(fr.off.cast());
         fr.off = ptr::null_mut();
     }
 }

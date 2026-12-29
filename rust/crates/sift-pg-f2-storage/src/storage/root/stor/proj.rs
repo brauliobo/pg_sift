@@ -6,8 +6,8 @@ use crate::f2::storage::abi::consts::{
 };
 use crate::f2::storage::build::du::res_to_status;
 use crate::f2::storage::build::proj::am::{
-    SiftRsProjMergeLineageOkArgs, SiftRsProjWritePartArgs, sift_rs_proj_merge_lineage_ok,
-    sift_rs_proj_merge_part, sift_rs_proj_part_reusable, sift_rs_proj_write_part,
+    sift_rs_proj_merge_lineage_ok, sift_rs_proj_merge_part, sift_rs_proj_part_reusable,
+    sift_rs_proj_write_part,
 };
 use crate::f2::storage::build::proj_scan::{
     sift_rs_proj_leaves_unique, sift_rs_proj_oid_orderable,
@@ -70,10 +70,10 @@ unsafe fn derived_proj_spec_inner(
     creating: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let ri = { stor_rel_info(index, ptr::null_mut()) };
+        let ri = stor_rel_info(index, ptr::null_mut());
         let nkeys = ri.detail;
-        let td_natts = { stor_rel_att(index, -1).mode };
-        let (base, cols, spec) = { (&*base_ptr, &*cols_ptr, &mut *spec_ptr) };
+        let td_natts = stor_rel_att(index, -1).mode;
+        let (base, cols, spec) = (&*base_ptr, &*cols_ptr, &mut *spec_ptr);
         {
             ptr::write_bytes(spec, 0, 1)
         };
@@ -89,9 +89,8 @@ unsafe fn derived_proj_spec_inner(
             pred_r.project_result()?
         };
         let pred_ok = pred_r.result_code != 0;
-        let max_order =
-            { sift_host_limit_get(c"key_order_cols".as_ptr(), SIFT_KEY_ORDER_MAX as i64) };
-        let max_cols = { sift_host_limit_get(c"proj_cols".as_ptr(), SIFT_PROJ_MAX_COLS as i64) };
+        let max_order = sift_host_limit_get(c"key_order_cols".as_ptr(), SIFT_KEY_ORDER_MAX as i64);
+        let max_cols = sift_host_limit_get(c"proj_cols".as_ptr(), SIFT_PROJ_MAX_COLS as i64);
         let mut reason: Option<String> = if has_exprs {
             Some("Sort keys must be columns.".to_owned())
         } else if i64::from(nkeys) > max_order {
@@ -115,7 +114,7 @@ unsafe fn derived_proj_spec_inner(
             if reason.is_some() {
                 break;
             }
-            let att = { *indkey.add(i) };
+            let att = *indkey.add(i);
             let leaf = if att > 0 {
                 *base.leaf.add(att as usize)
             } else {
@@ -128,8 +127,8 @@ unsafe fn derived_proj_spec_inner(
                 spec.include[spec.ninclude as usize] = leaf;
                 spec.ninclude += 1;
             } else {
-                let typid = { stor_rel_att(index, i as i32).oid };
-                let (coll, col_kind) = { (*indcoll.add(i), (*cols.col.add(leaf as usize)).kind) };
+                let typid = stor_rel_att(index, i as i32).oid;
+                let (coll, col_kind) = (*indcoll.add(i), (*cols.col.add(leaf as usize)).kind);
                 if !{ sift_derived_proj_orderable(typid, coll) }
                     || (typid == NUMERICOID && col_kind != SIFT_CELL_INT)
                 {
@@ -137,7 +136,7 @@ unsafe fn derived_proj_spec_inner(
                         "A sort key needs a supported type and bytewise collation.".to_owned(),
                     );
                 } else {
-                    let opt = { *indopt.add(i) };
+                    let opt = *indopt.add(i);
                     spec.key[i] = CSiftProjKey {
                         leaf,
                         desc: (opt & INDOPTION_DESC) != 0,
@@ -182,7 +181,7 @@ unsafe fn derived_proj_spec_inner(
                 if bit < 0 {
                     break;
                 }
-                let leaf = { *base.leaf.add((bit + FIRST_LOW_INVALID_HEAP_ATT) as usize) };
+                let leaf = *base.leaf.add((bit + FIRST_LOW_INVALID_HEAP_ATT) as usize);
                 if leaf < 0 || !{ (*cols.col.add(leaf as usize)).usable } {
                     reason =
                         Some("A projection predicate must use scalar columnar values.".to_owned());
@@ -235,9 +234,9 @@ pub unsafe extern "C" fn sift_rs_proj_validate(
     creating: bool,
 ) -> bool {
     unsafe {
-        let base = { &*base_ptr };
-        let cols = { sift_proj_columns_of_store(base.rel, base.store.cast()) };
-        let mut spec = { core::mem::zeroed::<CSiftProjSpec>() };
+        let base = &*base_ptr;
+        let cols = sift_proj_columns_of_store(base.rel, base.store.cast());
+        let mut spec = core::mem::zeroed::<CSiftProjSpec>();
         {
             sift_derived_proj_spec(
                 index,
@@ -256,8 +255,8 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
     creating: bool,
 ) -> *mut c_void {
     unsafe {
-        let base = { &*base_ptr };
-        let cols = { sift_proj_columns_of_store(base.rel, base.store.cast()) };
+        let base = &*base_ptr;
+        let cols = sift_proj_columns_of_store(base.rel, base.store.cast());
         let Ok(p_raw) = scope_alloc(size_of::<ProjBuildSpec>(), true) else {
             return ptr::null_mut();
         };
@@ -281,7 +280,7 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
                 ptr::addr_of_mut!((*p).layout).cast(),
             );
         }
-        let s0 = { stor_store_info(base.store.cast(), 0) };
+        let s0 = stor_store_info(base.store.cast(), 0);
         let leaf_attno = s0.parent.cast::<i16>();
         let indkey = if base.rel == heap {
             ptr::null()
@@ -330,16 +329,16 @@ pub unsafe extern "C" fn sift_rs_proj_build_part_cb(
     let (p, s) = unsafe { (&*spec.cast::<ProjBuildSpec>(), &*source) };
     unsafe {
         pg_result(index, || {
-            sift_rs_proj_write_part(SiftRsProjWritePartArgs {
+            sift_rs_proj_write_part(
                 heap,
                 index,
-                base: base.cast(),
-                spec: (&raw const p.spec).cast(),
-                layout: (&raw const p.layout).cast(),
-                part: (&raw const s.part).cast(),
-                part_id: s.part_id,
-                build: build.cast(),
-            })
+                base.cast(),
+                (&raw const p.spec).cast(),
+                (&raw const p.layout).cast(),
+                (&raw const s.part).cast(),
+                s.part_id,
+                build.cast(),
+            )
         });
     }
 }
@@ -371,7 +370,7 @@ pub unsafe extern "C" fn sift_rs_proj_reuse_part_cb(
     old_ptr: *const SiftDerivedRecord,
 ) -> bool {
     unsafe {
-        let source = { &*source_ptr };
+        let source = &*source_ptr;
         let part = &source.part;
         let settled = (u32::from(part.flags) & SIFT_PART_FLAG_DV_SETTLED) != 0;
         let sparse = if !old_ptr.is_null() && settled {
@@ -424,9 +423,9 @@ pub unsafe fn sift_proj_host_fill_col(
     out: *mut SiftProjColumnC,
 ) {
     unsafe {
-        let s0 = { stor_store_info(store, 0) };
-        let s1 = { stor_store_info(store, 1) };
-        let td_natts = { stor_rel_att(rel, -1).mode };
+        let s0 = stor_store_info(store, 0);
+        let s1 = stor_store_info(store, 1);
+        let td_natts = stor_rel_att(rel, -1).mode;
         let lu = l as usize;
         let attno = i32::from(*s0.parent.cast::<i16>().add(lu));
         let own = attno >= 1 && attno <= td_natts;
@@ -455,7 +454,7 @@ pub unsafe fn sift_proj_host_fill_col(
             }
             Err(_) => ptr::null(),
         };
-        let o = { &mut *out };
+        let o = &mut *out;
         o.name = name_ptr;
         o.kind = *s0.kinds.cast::<i32>().add(lu);
         o.usable = plain;
@@ -512,33 +511,20 @@ pub unsafe fn sift_r3_pa_spool_close(sp: *mut sift_abi::handles::SiftAggSpec) {
     let mut r = sift_pg_base::req!(StoreLayout; kind: 8, mode: 7, store: sp.cast());
     unsafe { r.inspect() };
 }
-#[derive(Debug)]
-pub struct SiftR3PaMergeSetupTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub base_ptr: *const c_void,
-    pub opaque: *const c_void,
-    pub src_ptr: *const c_void,
-    pub prev_ptr: *const c_void,
-    pub ok_out: &'a0 mut bool,
-    pub gens_out: &'a1 mut *mut u64,
-    pub recs_out: &'a2 mut *mut c_void,
-    pub ncarried_out: &'a3 mut c_int,
-    pub nrows_out: &'a4 mut u64,
-}
+
 pub unsafe fn sift_r3_pa_merge_setup_try(
-    SiftR3PaMergeSetupTryArgs {
-        base_ptr,
-        opaque,
-        src_ptr,
-        prev_ptr,
-        ok_out,
-        gens_out,
-        recs_out,
-        ncarried_out,
-        nrows_out,
-    }: SiftR3PaMergeSetupTryArgs<'_, '_, '_, '_, '_>,
+    base_ptr: *const c_void,
+    opaque: *const c_void,
+    src_ptr: *const c_void,
+    prev_ptr: *const c_void,
+    ok_out: &mut bool,
+    gens_out: &mut *mut u64,
+    recs_out: &mut *mut c_void,
+    ncarried_out: &mut c_int,
+    nrows_out: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let src = { &*src_ptr.cast::<SiftDerivedSourcePart>() };
+        let src = &*src_ptr.cast::<SiftDerivedSourcePart>();
         *ok_out = false;
         *gens_out = ptr::null_mut();
         *recs_out = ptr::null_mut();
@@ -547,7 +533,7 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
         if prev_ptr.is_null() {
             return Ok(());
         }
-        let prev = { &*prev_ptr.cast::<SiftDerivedLedger>() };
+        let prev = &*prev_ptr.cast::<SiftDerivedLedger>();
         if prev.n == 0
             || src.patched
             || src.part.dv_blk != INVALID_BLOCK_NUMBER
@@ -557,7 +543,7 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
             return Ok(());
         }
         (|| -> Result<(), SiftError> {
-            let base = { &*base_ptr.cast::<CDerivedBase>() };
+            let base = &*base_ptr.cast::<CDerivedBase>();
             let mut part = ptr::null_mut();
             call_host(|eb| {
                 sift_r3_part_open_desc(
@@ -568,28 +554,28 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
                     eb,
                 )
             })?;
-            let mut lin = { core::mem::zeroed::<CSiftCompactLineageView>() };
+            let mut lin = core::mem::zeroed::<CSiftCompactLineageView>();
             let mut lin_ok = false;
             if sift_compact_lineage_read_for_ledger(base.rel, part, prev_ptr, (&raw mut lin)) {
-                let pbs = { &*opaque.cast::<ProjBuildSpec>() };
+                let pbs = &*opaque.cast::<ProjBuildSpec>();
                 let _ = {
                     sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
-                        sift_rs_proj_merge_lineage_ok(SiftRsProjMergeLineageOkArgs {
-                            has_prev: true,
-                            prev_n: prev.n,
-                            patched: src.patched,
-                            has_dv: false,
-                            ndead: src.part.ndead,
-                            cd_nblocks: src.part.col_delta_nblocks,
-                            whole_parts: (lin.hdr.flags & SIFT_CLNG_WHOLE_PARTS) != 0,
-                            nsources: lin.hdr.nsources,
-                            out_nrows: lin.hdr.out_nrows,
-                            desc_nrows: src.part.nrows,
-                            delta_folded: (lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0,
-                            proj_bloom: pbs.att_bloom,
-                            folded_att_bloom: lin.hdr.folded_att_bloom,
-                            out: &mut lin_ok,
-                        })
+                        sift_rs_proj_merge_lineage_ok(
+                            true,
+                            prev.n,
+                            src.patched,
+                            false,
+                            src.part.ndead,
+                            src.part.col_delta_nblocks,
+                            (lin.hdr.flags & SIFT_CLNG_WHOLE_PARTS) != 0,
+                            lin.hdr.nsources,
+                            lin.hdr.out_nrows,
+                            src.part.nrows,
+                            (lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0,
+                            pbs.att_bloom,
+                            lin.hdr.folded_att_bloom,
+                            &mut lin_ok,
+                        )
                     })
                 };
             }
@@ -604,9 +590,9 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
                 if !valid {
                     break;
                 }
-                let s = { &*lin.sources.add(i) };
-                let mut pos = { sift_derived_lower(prev_ptr.cast(), s.src_gen) };
-                let mut r = { core::mem::zeroed::<SiftDerivedRecord>() };
+                let s = &*lin.sources.add(i);
+                let mut pos = sift_derived_lower(prev_ptr.cast(), s.src_gen);
+                let mut r = core::mem::zeroed::<SiftDerivedRecord>();
                 let mut found = 0;
                 while valid && {
                     sift_derived_next_record(prev_ptr.cast(), s.src_gen, &mut pos, &mut r)
@@ -674,7 +660,7 @@ pub unsafe fn sift_r3_pa_merge_emit_try(
 ) -> Result<(), SiftError> {
     unsafe {
         if ncarried == 0 {
-            let mut rec = { core::mem::zeroed::<SiftDerivedRecord>() };
+            let mut rec = core::mem::zeroed::<SiftDerivedRecord>();
             rec.link.src_gen = (*src_ptr.cast::<SiftDerivedSourcePart>()).part.part_gen;
             {
                 sift_derived_append_carried(build, &rec)

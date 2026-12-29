@@ -1,8 +1,7 @@
 use super::*;
 use sift_f2_fsm::quarantine::{
-    EvalStructHeadBlockArgs, FsmHorizons, QuarantinePeek, eval_shrink_block,
-    eval_struct_head_block, eval_tail_blocker, quarantine_lag as fsm_quarantine_lag,
-    reclaim_blocker as fsm_reclaim_blocker,
+    FsmHorizons, QuarantinePeek, eval_shrink_block, eval_struct_head_block, eval_tail_blocker,
+    quarantine_lag as fsm_quarantine_lag, reclaim_blocker as fsm_reclaim_blocker,
 };
 use sift_f2_fsm::wire::SiftShrinkBlock;
 #[inline]
@@ -173,19 +172,18 @@ pub(crate) unsafe fn quarantine_peek_inner(
         }
         if p.struct_pending_blocks > 0 && rp.struct_head != INVALID_BLOCK_NUMBER {
             let sh = peek_struct_head(rel, rp.struct_head)?;
-            let (reader_blocked, replay_blocked) =
-                eval_struct_head_block(EvalStructHeadBlockArgs {
-                    floor: sh.floor,
-                    first_epoch: sh.first_epoch,
-                    page_lsn: sh.page_lsn,
-                    pflags: sh.pflags,
-                    needs_wal_live: sh.needs_wal_live,
-                    replayed: sh.replayed,
-                    root_lsn: rp.root_lsn,
-                    has_fence: rp.has_fence,
-                    fence_epoch: rp.fence_epoch,
-                    fence_lsn: rp.fence_lsn,
-                });
+            let (reader_blocked, replay_blocked) = eval_struct_head_block(
+                sh.floor,
+                sh.first_epoch,
+                sh.page_lsn,
+                sh.pflags,
+                sh.needs_wal_live,
+                sh.replayed,
+                rp.root_lsn,
+                rp.has_fence,
+                rp.fence_epoch,
+                rp.fence_lsn,
+            );
             p.struct_reader_blocked = reader_blocked;
             p.struct_replay_blocked = replay_blocked;
         }

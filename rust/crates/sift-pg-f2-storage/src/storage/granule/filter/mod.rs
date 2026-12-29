@@ -551,7 +551,7 @@ fn cascade_set(
         }
         let keys = scope_alloc_t::<i64>(nn as usize + COLUMN_PADDING_BYTES / 8, false)?;
         sift_r3_cfilt_stat_add(SIFT_CFSTAT_FULL_DECODED_ARRAYS, 1);
-        let dec_res = { sift_rs_cc_decode(cc_rs, keys) };
+        let dec_res = sift_rs_cc_decode(cc_rs, keys);
         if let Err(e) = dec_res {
             scope_free(keys);
             return Err(e);

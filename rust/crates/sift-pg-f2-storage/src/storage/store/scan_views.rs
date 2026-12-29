@@ -200,7 +200,7 @@ fn decode_view_op(
 ) -> Result<CColView, SiftError> {
     let mut v: CColView = FromZeros::new_zeroed();
     crate::storage::store::filter::decode_view(
-        cdef.cast_mut(),
+        cdef.cast(),
         gview.cast_mut(),
         if rows.is_empty() {
             ptr::null_mut()
@@ -505,18 +505,17 @@ fn patch_loaded_elems(p: *mut CSiftStorePart) -> Result<(), SiftError> {
             return Ok(());
         }
         let old = pg_mcxt_switch(r.gcx);
-        let res =
-            super::op_dispatch_scan::patch_granule(super::op_dispatch_scan::PatchGranuleArgs {
-                patch: patch_arg,
-                parents: (*s.store).spec.parent.cast_mut().cast(),
-                attrs: (*s.store).leaf_attno.cast(),
-                views: r.views.cast(),
-                cx: r.gcx,
-                load: (load_group_leaves_cb as *const ()).cast_mut().cast(),
-                ncols: (*s.store).ncols,
-                nrows: c_int::from((*r.gb).nrows),
-                callback_arg: p.cast(),
-            });
+        let res = super::op_dispatch_scan::patch_granule(
+            patch_arg,
+            (*s.store).spec.parent.cast_mut().cast(),
+            (*s.store).leaf_attno.cast(),
+            r.views.cast(),
+            r.gcx,
+            (load_group_leaves_cb as *const ()).cast_mut().cast(),
+            (*s.store).ncols,
+            c_int::from((*r.gb).nrows),
+            p.cast(),
+        );
         pg_mcxt_switch(old);
         res
     }

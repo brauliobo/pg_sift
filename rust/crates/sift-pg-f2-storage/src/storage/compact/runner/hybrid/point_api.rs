@@ -6,9 +6,7 @@ use crate::f2::storage::abi::consts::{
     SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_POINT_MAX_COMP, SIFT_POINT_ROW_BITS,
 };
 use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftHybridOutGran, CSiftPart};
-use crate::f2::storage::compact::hybrid::dict::{
-    SiftRsHybRebuildPointDirFullArgs, sift_rs_hyb_rebuild_point_dir_full,
-};
+use crate::f2::storage::compact::hybrid::dict::sift_rs_hyb_rebuild_point_dir_full;
 use crate::f2::storage::compact::hybrid::ops::sift_rs_hyb_pack_str_dict_flat;
 use crate::f2::storage::compact::sink::CSiftGranuleView;
 use crate::f2::storage::granule::dec::exports::{sift_chunk_close, sift_str_own_free};
@@ -195,31 +193,18 @@ unsafe fn build_point_rew_dicts(
         if (*ds).n > 0 { ds } else { ptr::null_mut() }
     }
 }
-pub(crate) struct HybPointColCollectTryArgs<'a0> {
-    pub(crate) hx_p: *const CSiftHybridCtx,
-    pub(crate) grans: *const CSiftHybridOutGran,
-    pub(crate) ng: u32,
-    pub(crate) rew_dicts_p: *mut c_void,
-    pub(crate) pcx_p: *mut sift_abi::HostMemCtx,
-    pub(crate) src: *const CPointCol,
-    pub(crate) want: *mut bool,
-    pub(crate) raw_h: *mut u64,
-    pub(crate) raw_r: *mut u32,
-    pub(crate) nseen_out: &'a0 mut u32,
-}
+
 pub(crate) unsafe fn hyb_point_col_collect_try(
-    HybPointColCollectTryArgs {
-        hx_p,
-        grans,
-        ng,
-        rew_dicts_p,
-        pcx_p,
-        src,
-        want,
-        raw_h,
-        raw_r,
-        nseen_out,
-    }: HybPointColCollectTryArgs<'_>,
+    hx_p: *const CSiftHybridCtx,
+    grans: *const CSiftHybridOutGran,
+    ng: u32,
+    rew_dicts_p: *mut c_void,
+    pcx_p: *mut sift_abi::HostMemCtx,
+    src: *const CPointCol,
+    want: *mut bool,
+    raw_h: *mut u64,
+    raw_r: *mut u32,
+    nseen_out: &mut u32,
 ) -> Result<(), SiftError> {
     let nseen = unsafe {
         pg_try(move || {
@@ -343,29 +328,17 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
     *nseen_out = nseen;
     Ok(())
 }
-pub(crate) struct HybPointColPutTryArgs {
-    pub(crate) raw_h: *const u64,
-    pub(crate) raw_r: *const u32,
-    pub(crate) nseen: u32,
-    pub(crate) part_bytes: u64,
-    pub(crate) spent_inout: *mut u64,
-    pub(crate) body_p: *mut c_void,
-    pub(crate) src: *const CPointCol,
-    pub(crate) col_out: *mut CPointCol,
-    pub(crate) kept_out: *mut bool,
-}
+
 pub(crate) unsafe fn hyb_point_col_put_try(
-    HybPointColPutTryArgs {
-        raw_h,
-        raw_r,
-        nseen,
-        part_bytes,
-        spent_inout,
-        body_p,
-        src,
-        col_out,
-        kept_out,
-    }: HybPointColPutTryArgs,
+    raw_h: *const u64,
+    raw_r: *const u32,
+    nseen: u32,
+    part_bytes: u64,
+    spent_inout: *mut u64,
+    body_p: *mut c_void,
+    src: *const CPointCol,
+    col_out: *mut CPointCol,
+    kept_out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try_void(move || {
@@ -402,24 +375,24 @@ pub unsafe fn sift_hybrid_rebuild_point_dir(
         let mut body: CStringInfoData = zeroed();
         sift_f2c_stringinfo_init(&mut body);
         let ok = pg_result_out(h.rel, false, |ok_out| {
-            sift_rs_hyb_rebuild_point_dir_full(SiftRsHybRebuildPointDirFullArgs {
-                hx_opaque: hx.cast(),
-                in_parts: h.in_parts,
-                ngens: h.ngens,
-                spec: h.spec,
+            sift_rs_hyb_rebuild_point_dir_full(
+                hx.cast(),
+                h.in_parts,
+                h.ngens,
+                h.spec,
                 pd,
                 grans,
                 ng,
                 nrows,
                 part_bytes,
-                rew_dicts: rew_dicts.cast(),
-                pcx: pcx.cast(),
-                body: (&raw mut body).cast(),
-                body_data: (&raw const body.data).cast(),
-                body_len: &body.len,
-                out_buf: out,
+                rew_dicts.cast(),
+                pcx.cast(),
+                (&raw mut body).cast(),
+                (&raw const body.data).cast(),
+                &body.len,
+                out,
                 ok_out,
-            })
+            )
         });
         pg_free(body.data);
         sift_f2d_mcxt_delete(pcx);

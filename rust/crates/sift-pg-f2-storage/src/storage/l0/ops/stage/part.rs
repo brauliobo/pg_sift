@@ -21,7 +21,6 @@ use sift_abi::{HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_stage_algo::{stage_part_htab_cap, stage_part_htab_fill, stage_part_htab_find};
 use sift_host::SiftError;
 const UPDATE_UNCHANGED: u64 = SIFT_BOUND_TID_MAX + 1;
-#[repr(C)]
 struct UpdateQueue {
     next: *mut UpdateQueue,
     by: CStageBy,

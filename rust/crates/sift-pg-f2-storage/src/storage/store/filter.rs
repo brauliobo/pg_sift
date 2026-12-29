@@ -1,4 +1,10 @@
+use crate::f2::storage::abi::base::{CColDef, CColPred, CDictPredCache, CVariantExcSummary};
+use crate::f2::storage::abi::granule::CGranulePartDict;
+use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
+use crate::f2::storage::meta::lazy::{SiftLazyFilter, SiftLfOps};
+use crate::f2::storage::part::point_dir::{CPointCands, CPointDir};
+use crate::f2::storage::part::skip_probe::{CSkipQuery, CSkipReader};
 use crate::f2::storage::root::api::{sift_dyn_find_subcol, sift_dyn_part_attno};
 use crate::storage::store::op_dispatch_scan::skip_kind_is_bloom;
 use crate::storage::store::types_scan::{CSiftDynStats, CSiftPartDict};
@@ -32,8 +38,8 @@ unsafe fn sift_granule_exc_payload(
 use crate::host::sift_granule_str_codes;
 use crate::host::sift_granule_tags;
 pub(super) fn active_filters(
-    filter: *mut c_void,
-    active: *mut c_void,
+    filter: *mut SiftLazyFilter,
+    active: *mut u64,
     granule: u64,
     nrows: u64,
 ) -> Result<u64, SiftError> {
@@ -41,10 +47,10 @@ pub(super) fn active_filters(
         pg_try(move || {
             u64::from(
                 crate::f2::storage::meta::lazy::sift_lf_granule(
-                    filter.cast(),
+                    filter,
                     granule as u32,
                     nrows as u32,
-                    active.cast(),
+                    active,
                 )
                 .n_active,
             )
@@ -52,11 +58,11 @@ pub(super) fn active_filters(
     }
 }
 pub(super) fn filter_compressed(
-    view: *mut c_void,
-    filter: *mut c_void,
-    active: *mut c_void,
-    mask: *mut c_void,
-    recheck: *mut c_void,
+    view: *const SiftGranuleView,
+    filter: *const u8,
+    active: *const u64,
+    mask: *mut u64,
+    recheck: *mut u64,
 ) -> Result<(c_int, bool), SiftError> {
     unsafe {
         pg_try(move || {
@@ -64,9 +70,9 @@ pub(super) fn filter_compressed(
             let status: c_int = sift_granule_filter_compressed_live_ex(
                 view.cast(),
                 filter.cast(),
-                active.cast(),
-                mask.cast(),
-                recheck.cast(),
+                active,
+                mask,
+                recheck,
                 &mut recheck_needed,
             );
             (status, recheck_needed)
@@ -115,29 +121,28 @@ pub(super) fn open_skip(
     }
 }
 pub(super) fn skip_query(
-    skip: *mut c_void,
-    def: *mut c_void,
-    pred: *mut c_void,
-    cache: *mut c_void,
-    set: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    skip: *mut CSkipReader,
+    def: *const CColDef,
+    pred: *const CColPred,
+    cache: *const CDictPredCache,
+    set: *mut u8,
+) -> Result<*mut CSkipQuery, SiftError> {
     unsafe {
         pg_try(move || {
             crate::f2::storage::root::trampolines::sift_skip_query(
-                skip.cast(),
+                skip,
                 def.cast(),
-                pred.cast(),
-                cache.cast(),
+                pred,
+                cache,
                 set.cast(),
             )
-            .cast()
         })
     }
 }
 pub(super) fn probe_skip(
     rel: *mut sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
-    skip: *mut c_void,
+    skip: *mut CSkipReader,
     query: *mut sift_abi::handles::Query,
     granule: u64,
     no_nulls: bool,
@@ -148,7 +153,7 @@ pub(super) fn probe_skip(
             let status: c_int = crate::f2::storage::root::trampolines::sift_skip_probe_kind(
                 rel,
                 part,
-                skip.cast(),
+                skip,
                 query.cast(),
                 granule as u32,
                 no_nulls,
@@ -161,36 +166,26 @@ pub(super) fn probe_skip(
 }
 pub(super) fn point_dir(
     rel: *mut sift_abi::HostRel,
-    pin: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    pin: *mut CSiftF2PartPin,
+) -> Result<*mut CPointDir, SiftError> {
     unsafe {
         pg_try(move || {
-            crate::f2::storage::root::trampolines::sift_f2_pin_point(rel, pin.cast()).cast_mut()
+            crate::f2::storage::root::trampolines::sift_f2_pin_point(rel, pin.cast())
+                .cast_mut()
+                .cast()
         })
-        .map(|ptr| ptr.cast())
     }
 }
-pub(super) struct PointCandidatesArgs {
-    pub(super) rel: *mut sift_abi::HostRel,
-    pub(super) part: *mut sift_pg_col::host::types::CSiftPart,
-    pub(super) dir: *mut c_void,
-    pub(super) schema: *mut sift_abi::handles::SiftColSchema,
-    pub(super) preds: *mut c_void,
-    pub(super) cx: *mut sift_abi::HostMemCtx,
-    pub(super) count: c_int,
-    pub(super) cands_out: *mut c_void,
-}
+
 pub(super) fn point_candidates(
-    PointCandidatesArgs {
-        rel,
-        part,
-        dir,
-        schema,
-        preds,
-        cx,
-        count,
-        cands_out,
-    }: PointCandidatesArgs,
+    rel: *mut sift_abi::HostRel,
+    part: *mut sift_pg_col::host::types::CSiftPart,
+    dir: *const CPointDir,
+    schema: *mut sift_abi::handles::SiftColSchema,
+    preds: *const CColPred,
+    cx: *mut sift_abi::HostMemCtx,
+    count: c_int,
+    cands_out: *mut CPointCands,
 ) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
@@ -199,20 +194,23 @@ pub(super) fn point_candidates(
                 part,
                 dir.cast(),
                 schema.cast(),
-                preds.cast(),
+                preds,
                 count,
                 cx,
-                (cands_out).cast(),
+                cands_out,
             )
         })
     }
 }
-pub(super) fn next_candidate(candidates: *mut c_void, granule: u64) -> Result<u64, SiftError> {
+pub(super) fn next_candidate(
+    candidates: *const CPointCands,
+    granule: u64,
+) -> Result<u64, SiftError> {
     unsafe {
         pg_try(move || {
             u64::from(
                 crate::f2::storage::part::point_dir::candidates::sift_point_cands_next(
-                    candidates.cast(),
+                    candidates,
                     granule as u32,
                 ),
             )
@@ -220,7 +218,7 @@ pub(super) fn next_candidate(candidates: *mut c_void, granule: u64) -> Result<u6
     }
 }
 pub(super) fn candidate_rows(
-    candidates: *mut c_void,
+    candidates: *const CPointCands,
     dst: *mut u8,
     granule: u64,
     limit: c_int,
@@ -228,7 +226,7 @@ pub(super) fn candidate_rows(
     unsafe {
         pg_try(move || {
             crate::f2::storage::part::point_dir::candidates::sift_point_cands_rows(
-                candidates.cast(),
+                candidates,
                 granule as u32,
                 dst.cast(),
                 limit,
@@ -237,17 +235,17 @@ pub(super) fn candidate_rows(
     }
 }
 pub(super) fn verify_rows(
-    candidates: *mut c_void,
-    view: *mut c_void,
-    rows: *mut c_void,
+    candidates: *const CPointCands,
+    view: *const SiftGranuleView,
+    rows: *mut u16,
     count: c_int,
 ) -> Result<c_int, SiftError> {
     unsafe {
         pg_try(move || {
             crate::f2::storage::part::point_dir::candidates::sift_point_cands_verify(
-                candidates.cast(),
-                view,
-                rows.cast(),
+                candidates,
+                view.cast(),
+                rows,
                 count,
             )
         })
@@ -311,29 +309,17 @@ pub(super) fn subcol_zone(
             .map(|ptr| ptr.cast())
     }
 }
-pub(super) struct FilterZoneAdmitsArgs {
-    pub(super) rel: *mut sift_abi::HostRel,
-    pub(super) schema: *mut sift_abi::handles::SiftColSchema,
-    pub(super) pin: *mut c_void,
-    pub(super) zone: *mut c_void,
-    pub(super) exc: *mut c_void,
-    pub(super) phys: *mut c_void,
-    pub(super) nexc: c_int,
-    pub(super) granule: u64,
-    pub(super) nrows: u64,
-}
+
 pub(super) fn zone_admits(
-    FilterZoneAdmitsArgs {
-        rel,
-        schema,
-        pin,
-        zone,
-        exc,
-        phys,
-        nexc,
-        granule,
-        nrows,
-    }: FilterZoneAdmitsArgs,
+    rel: *mut sift_abi::HostRel,
+    schema: *mut sift_abi::handles::SiftColSchema,
+    pin: *mut c_void,
+    zone: *mut c_void,
+    exc: *mut c_void,
+    phys: *mut c_void,
+    nexc: c_int,
+    granule: u64,
+    nrows: u64,
 ) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
@@ -351,29 +337,17 @@ pub(super) fn zone_admits(
         })
     }
 }
-pub(super) struct BlocksPredArgs {
-    pub(super) rel: *mut sift_abi::HostRel,
-    pub(super) pin: *mut c_void,
-    pub(super) part: *mut sift_pg_col::host::types::CSiftPart,
-    pub(super) def: *mut c_void,
-    pub(super) pred: *mut c_void,
-    pub(super) exc: *mut c_void,
-    pub(super) nexc: c_int,
-    pub(super) granule: u64,
-    pub(super) leaf: c_int,
-}
+
 pub(super) fn blocks_pred(
-    BlocksPredArgs {
-        rel,
-        pin,
-        part,
-        def,
-        pred,
-        exc,
-        nexc,
-        granule,
-        leaf,
-    }: BlocksPredArgs,
+    rel: *mut sift_abi::HostRel,
+    pin: *mut CSiftF2PartPin,
+    part: *mut sift_pg_col::host::types::CSiftPart,
+    def: *const CColDef,
+    pred: *const CColPred,
+    exc: *const CVariantExcSummary,
+    nexc: c_int,
+    granule: u64,
+    leaf: c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
@@ -382,9 +356,9 @@ pub(super) fn blocks_pred(
                     rel,
                     pin: pin.cast(),
                     part,
-                    def: def.cast(),
-                    pred: pred.cast(),
-                    ex: exc.cast(),
+                    def,
+                    pred,
+                    ex: exc,
                     nex: nexc,
                     g: granule as u32,
                     col: leaf,
@@ -394,10 +368,10 @@ pub(super) fn blocks_pred(
     }
 }
 pub(super) fn pred_row(
-    def: *mut c_void,
-    pred: *mut c_void,
-    set: *mut c_void,
-    view: *mut c_void,
+    def: *const CColDef,
+    pred: *const CColPred,
+    set: *mut u8,
+    view: *const SiftGranuleView,
     row: c_int,
 ) -> Result<c_int, SiftError> {
     unsafe {
@@ -408,35 +382,27 @@ pub(super) fn pred_row(
     }
 }
 pub(super) fn refuse_int(
-    def: *mut c_void,
-    pred: *mut c_void,
-    view: *mut c_void,
-    rows: *mut c_void,
+    def: *const CColDef,
+    pred: *const CColPred,
+    view: *const SiftGranuleView,
+    rows: *mut u64,
     count: c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
-            crate::host::sift_f2_pred_int_refuse(
-                def.cast(),
-                pred.cast(),
-                view.cast(),
-                count,
-                rows.cast(),
-            )
+            crate::host::sift_f2_pred_int_refuse(def.cast(), pred.cast(), view.cast(), count, rows)
         })
     }
 }
 pub(super) fn exc_payload(
-    view: *mut c_void,
+    view: *const SiftGranuleView,
     phys: c_int,
     row: c_int,
-) -> Result<(*mut c_void, u64), SiftError> {
+) -> Result<(*mut c_char, u64), SiftError> {
     unsafe {
         pg_try(move || {
             let mut len: u32 = 0;
-            let payload = sift_granule_exc_payload(view.cast(), phys, row, &mut len)
-                .cast_mut()
-                .cast();
+            let payload = sift_granule_exc_payload(view, phys, row, &mut len).cast_mut();
             let length: u64 = u64::from(len);
             (payload, length)
         })
@@ -444,14 +410,12 @@ pub(super) fn exc_payload(
 }
 pub(super) fn string_codes(
     view: *mut sift_pg_col::host::types::CGranuleView,
-    codes: *mut c_void,
-    nulls: *mut c_void,
-    dict: *mut c_void,
+    codes: *mut u32,
+    nulls: *mut bool,
+    dict: *mut *const CGranulePartDict,
     phys: c_int,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        pg_try(move || sift_granule_str_codes(view, phys, codes.cast(), nulls.cast(), dict.cast()))
-    }
+    unsafe { pg_try(move || sift_granule_str_codes(view, phys, codes, nulls, dict.cast())) }
 }
 pub(super) fn tags(
     view: *mut sift_pg_col::host::types::CGranuleView,
@@ -465,9 +429,9 @@ pub(super) fn tags(
     }
 }
 pub(super) fn decode_view(
-    def: *mut c_void,
+    def: *const CColDef,
     view: *mut sift_pg_col::host::types::CGranuleView,
-    rows: *mut c_void,
+    rows: *const u16,
     dst: *mut crate::f2::storage::abi::structs::CColView,
     phys: c_int,
     nsparse: c_int,
@@ -482,7 +446,7 @@ pub(super) fn decode_view(
                 phys,
                 nrows as c_int,
                 want_codes,
-                rows.cast(),
+                rows,
                 nsparse,
             );
         })
@@ -500,9 +464,9 @@ pub(super) fn decode_payloads(
     }
 }
 pub(super) fn decode_elems(
-    def: *mut c_void,
+    def: *const CColDef,
     view: *mut sift_pg_col::host::types::CGranuleView,
-    elems: *mut c_void,
+    elems: *const u8,
     dst: *mut u8,
     phys: c_int,
     nelems: c_int,
@@ -521,24 +485,24 @@ pub(super) fn decode_elems(
     }
 }
 pub(super) fn compile_filter(
-    filter: *mut c_void,
-    def: *mut c_void,
-    pred: *mut c_void,
+    filter: *mut u8,
+    def: *const CColDef,
+    pred: *const CColPred,
 ) -> Result<bool, SiftError> {
     unsafe { pg_try(move || sift_cfilt_compile(filter.cast(), def.cast(), pred.cast())) }
 }
 pub(super) fn init_filter(
-    filter: *mut c_void,
-    ops: *mut c_void,
+    filter: *mut SiftLazyFilter,
+    ops: *const SiftLfOps,
     arg: *mut c_void,
-    init: *mut c_void,
+    init: *const u8,
     count: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
             crate::f2::storage::meta::lazy::sift_lf_init(
-                filter.cast(),
-                ops.cast(),
+                filter,
+                ops,
                 arg,
                 init.cast(),
                 count,

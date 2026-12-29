@@ -128,27 +128,16 @@ pub(crate) fn refs_cache_put(
 ) -> *const SiftTierPartRefC {
     TIER_REFS_CACHE.with(|c| c.borrow_mut().store(spc, db, rel, dir_gen, refs.to_vec()))
 }
-pub(crate) struct RefsCacheFindArgs<'a0, 'a1, 'a2> {
-    pub(crate) spc: u32,
-    pub(crate) db: u32,
-    pub(crate) rel: u32,
-    pub(crate) dir_gen: u64,
-    pub(crate) n: usize,
-    pub(crate) part_gens: &'a0 [u64],
-    pub(crate) refs_out: &'a1 mut [SiftTierPartRefC],
-    pub(crate) found_out: &'a2 mut [bool],
-}
+
 pub(crate) fn refs_cache_find(
-    RefsCacheFindArgs {
-        spc,
-        db,
-        rel,
-        dir_gen,
-        n,
-        part_gens,
-        refs_out,
-        found_out,
-    }: RefsCacheFindArgs<'_, '_, '_>,
+    spc: u32,
+    db: u32,
+    rel: u32,
+    dir_gen: u64,
+    n: usize,
+    part_gens: &[u64],
+    refs_out: &mut [SiftTierPartRefC],
+    found_out: &mut [bool],
 ) -> Option<usize> {
     TIER_REFS_CACHE.with(|c| {
         let mut cache = c.borrow_mut();

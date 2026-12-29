@@ -35,7 +35,6 @@ struct EntryMeta {
     off: *mut u32,
     flags: *mut u8,
 }
-#[repr(C)]
 #[derive(Debug)]
 struct SkipSpan {
     from: u64,

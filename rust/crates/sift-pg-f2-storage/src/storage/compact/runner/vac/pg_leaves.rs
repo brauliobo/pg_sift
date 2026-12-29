@@ -72,30 +72,16 @@ pub unsafe fn sift_f2v_drop_read_anchor(
     }
 }
 
-#[derive(Debug)]
-pub struct SiftF2vDropCommitManifestArgs {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) part_id: u64,
-    pub(crate) key_lo: *const u8,
-    pub(crate) drop_gens: *const u64,
-    pub(crate) ndrop: c_int,
-    pub(crate) upd: *const CSiftPartDesc,
-    pub(crate) nupd: c_int,
-    pub(crate) rel_ext: *const CExtent,
-    pub(crate) nrel: c_int,
-}
 pub unsafe fn sift_f2v_drop_commit_manifest(
-    SiftF2vDropCommitManifestArgs {
-        rel,
-        part_id,
-        key_lo,
-        drop_gens,
-        ndrop,
-        upd,
-        nupd,
-        rel_ext,
-        nrel,
-    }: SiftF2vDropCommitManifestArgs,
+    rel: *mut HostRel,
+    part_id: u64,
+    key_lo: *const u8,
+    drop_gens: *const u64,
+    ndrop: c_int,
+    upd: *const CSiftPartDesc,
+    nupd: c_int,
+    rel_ext: *const CExtent,
+    nrel: c_int,
 ) {
     let ed = CSiftManifestEdit {
         part_id,

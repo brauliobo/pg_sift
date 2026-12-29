@@ -5,10 +5,7 @@ use sift_f2_tier::nvmeseg::{
     NVME_SEG_MAGIC, NVME_SEG_MIN_BYTES, NVME_SEG_UNIT, NVME_SEG_VERSION, NvmeSegCache,
     NvmeSegEntry, NvmeSegHeader, encode_entries, parse_tmp_pid,
 };
-use sift_f2_tier::s3::{
-    S3Config, S3RequestBuilder, ValidateRangeFieldsArgs, parse_content_range_full,
-    validate_range_fields,
-};
+use sift_f2_tier::s3::{S3Config, S3RangeResponse, S3RequestBuilder, parse_content_range_full};
 
 #[test]
 fn nvme_segment_helpers_and_finalize() {
@@ -65,7 +62,7 @@ fn content_range_and_s3_range_validation() {
     assert_eq!(parse_content_range_full("items 0-5/10"), None);
 
     assert!(
-        validate_range_fields(ValidateRangeFieldsArgs {
+        S3RangeResponse {
             status: 206,
             has_content_range: true,
             bad_content_range: false,
@@ -76,11 +73,12 @@ fn content_range_and_s3_range_validation() {
             key: "k",
             off: 10,
             len: 10
-        })
+        }
+        .validate()
         .is_ok()
     );
     assert!(
-        validate_range_fields(ValidateRangeFieldsArgs {
+        S3RangeResponse {
             status: 416,
             has_content_range: false,
             bad_content_range: false,
@@ -91,11 +89,12 @@ fn content_range_and_s3_range_validation() {
             key: "k",
             off: 10,
             len: 10
-        })
+        }
+        .validate()
         .is_err()
     );
     assert!(
-        validate_range_fields(ValidateRangeFieldsArgs {
+        S3RangeResponse {
             status: 206,
             has_content_range: false,
             bad_content_range: false,
@@ -106,11 +105,12 @@ fn content_range_and_s3_range_validation() {
             key: "k",
             off: 10,
             len: 10
-        })
+        }
+        .validate()
         .is_err()
     );
     assert!(
-        validate_range_fields(ValidateRangeFieldsArgs {
+        S3RangeResponse {
             status: 206,
             has_content_range: true,
             bad_content_range: false,
@@ -121,11 +121,12 @@ fn content_range_and_s3_range_validation() {
             key: "k",
             off: 10,
             len: 10
-        })
+        }
+        .validate()
         .is_err()
     );
     assert!(
-        validate_range_fields(ValidateRangeFieldsArgs {
+        S3RangeResponse {
             status: 206,
             has_content_range: true,
             bad_content_range: false,
@@ -136,11 +137,12 @@ fn content_range_and_s3_range_validation() {
             key: "k",
             off: 10,
             len: 10
-        })
+        }
+        .validate()
         .is_err()
     );
     assert!(
-        validate_range_fields(ValidateRangeFieldsArgs {
+        S3RangeResponse {
             status: 206,
             has_content_range: true,
             bad_content_range: false,
@@ -151,7 +153,8 @@ fn content_range_and_s3_range_validation() {
             key: "k",
             off: 10,
             len: 10
-        })
+        }
+        .validate()
         .is_err()
     );
 

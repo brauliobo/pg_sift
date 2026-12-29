@@ -5,12 +5,12 @@ use crate::f2::storage::build::core::build::{check_host, run_status};
 use crate::f2::storage::build::core::stream_finish::part_stream_release_parts_impl;
 use crate::f2::storage::build::core::{
     CBuildPtr, CBuildRange, CBuildRangeOut, CManifestEdit, INVALID_DSA_POINTER,
-    SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_PREBUILT, SiftR3BsStageBeginTryArgs, f2rel_spec,
-    sift_r3_bs_alloc_grow_try, sift_r3_bs_count_stream_part, sift_r3_bs_del_route_try,
-    sift_r3_bs_dsa_alloc_try, sift_r3_bs_dsa_free_try, sift_r3_bs_dsa_get_address,
-    sift_r3_bs_fuse_attach_try, sift_r3_bs_fuse_begin_try, sift_r3_bs_fuse_can_begin_try,
-    sift_r3_bs_fuse_decide_try, sift_r3_bs_fuse_end_try, sift_r3_bs_fuse_finish_try,
-    sift_r3_bs_fuse_flush_try, sift_r3_bs_fuse_part_try, sift_r3_bs_manifest_commit_many_try,
+    SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_PREBUILT, f2rel_spec, sift_r3_bs_alloc_grow_try,
+    sift_r3_bs_count_stream_part, sift_r3_bs_del_route_try, sift_r3_bs_dsa_alloc_try,
+    sift_r3_bs_dsa_free_try, sift_r3_bs_dsa_get_address, sift_r3_bs_fuse_attach_try,
+    sift_r3_bs_fuse_begin_try, sift_r3_bs_fuse_can_begin_try, sift_r3_bs_fuse_decide_try,
+    sift_r3_bs_fuse_end_try, sift_r3_bs_fuse_finish_try, sift_r3_bs_fuse_flush_try,
+    sift_r3_bs_fuse_part_try, sift_r3_bs_manifest_commit_many_try,
     sift_r3_bs_needs_unique_sort_try, sift_r3_bs_shred_reset_keys_try, sift_r3_bs_stage_begin_try,
     sift_r3_bs_stage_dsa, sift_r3_bs_stage_end_try, sift_r3_bs_stage_merge_try,
     sift_r3_bs_stage_set_shared_codecs,
@@ -164,7 +164,7 @@ pub unsafe extern "C" fn sift_f2_build_stage_begin(
     unsafe {
         crate::f2::storage::build::core::stage_abi::sift_r3_st_phase_visit(7);
         pg_global::call(|eb| {
-            sift_r3_f2_build_stage_begin(SiftR3F2BuildStageBeginArgs {
+            sift_r3_f2_build_stage_begin(
                 bs,
                 parallel,
                 direct_spill,
@@ -175,42 +175,26 @@ pub unsafe extern "C" fn sift_f2_build_stage_begin(
                 fileset,
                 slots,
                 shared_pool_used,
-                stats: stats.cast(),
-                err: eb,
-            })
+                stats.cast(),
+                eb,
+            )
         });
     }
 }
-#[derive(Debug)]
-pub struct SiftR3F2BuildStageBeginArgs<'a0> {
-    pub bs: *mut HostF2Build,
-    pub parallel: bool,
-    pub direct_spill: bool,
-    pub est_stage_bytes: usize,
-    pub worker_id: c_int,
-    pub nparticipants: c_int,
-    pub dsa: *mut PgDsaArea,
-    pub fileset: *mut c_void,
-    pub slots: *mut c_void,
-    pub shared_pool_used: *mut c_void,
-    pub stats: *mut sift_abi::handles::SiftAggScanStats,
-    pub err: &'a0 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_r3_f2_build_stage_begin(
-    SiftR3F2BuildStageBeginArgs {
-        bs,
-        parallel,
-        direct_spill,
-        est_stage_bytes,
-        worker_id,
-        nparticipants,
-        dsa,
-        fileset,
-        slots,
-        shared_pool_used,
-        stats,
-        err,
-    }: SiftR3F2BuildStageBeginArgs<'_>,
+    bs: *mut HostF2Build,
+    parallel: bool,
+    direct_spill: bool,
+    est_stage_bytes: usize,
+    worker_id: c_int,
+    nparticipants: c_int,
+    dsa: *mut PgDsaArea,
+    fileset: *mut c_void,
+    slots: *mut c_void,
+    shared_pool_used: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
@@ -224,12 +208,12 @@ pub unsafe fn sift_r3_f2_build_stage_begin(
             let mut eb = SiftErrBuf::default();
             let mut st = ptr::null_mut();
             check_host(
-                sift_r3_bs_stage_begin_try(SiftR3BsStageBeginTryArgs {
-                    index: b.index().cast(),
-                    f: b.f(),
-                    splits: *b.splits(),
-                    nparts: *b.ranges(),
-                    budget: *b.budget() as usize,
+                sift_r3_bs_stage_begin_try(
+                    b.index().cast(),
+                    b.f(),
+                    *b.splits(),
+                    *b.ranges(),
+                    *b.budget() as usize,
                     parallel,
                     direct_spill,
                     est_stage_bytes,
@@ -240,9 +224,9 @@ pub unsafe fn sift_r3_f2_build_stage_begin(
                     slots,
                     shared_pool_used,
                     stats,
-                    out: &mut st,
-                    err: &mut eb,
-                }),
+                    &mut st,
+                    &mut eb,
+                ),
                 &eb,
             )?;
             *b.stage() = st;
@@ -332,61 +316,62 @@ pub unsafe fn sift_r3_f2_build_record_part(
     desc: &CPartDesc,
     ended: *const CPendDelRec,
     nended: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
-        let b = CBuildPtr(bs.cast());
-        let out = (*b.range_out()).add(range as usize);
-        let dsa = sift_r3_bs_stage_dsa(*b.stage());
-        let mut eb = SiftErrBuf::default();
-        let fuse = *b.fuse();
-        if !fuse.is_null() {
-            let pid = (*(*b.splits()).add(range as usize)).id;
-            check_host(
-                sift_r3_bs_fuse_part_try(fuse, range, pid, desc, &mut eb),
-                &eb,
-            )?;
-        }
-        if nended > 0 {
-            let used = ((*out).ndels as usize) * core::mem::size_of::<CPendDelRec>();
-            let bytes = (nended as usize) * core::mem::size_of::<CPendDelRec>();
-            let dels = range_reserve(
-                b,
-                dsa,
-                &mut (*out).dels_ref,
-                &mut (*out).dels_cap,
-                used,
-                used + bytes,
-            )?
-            .cast::<CPendDelRec>();
-            ptr::copy_nonoverlapping(ended, dels.add((*out).ndels as usize), nended as usize);
-            (*out).ndels += nended;
-        }
-        if (*out).nparts == 0 {
-            (*out).desc = *desc;
-        } else {
-            let sz = core::mem::size_of::<CPartDesc>();
-            let used = ((*out).nparts as usize) * sz;
-            let parts = range_reserve(
-                b,
-                dsa,
-                &mut (*out).parts_ref,
-                &mut (*out).parts_cap,
-                used,
-                used + sz,
-            )?
-            .cast::<CPartDesc>();
-            if (*out).nparts == 1 {
-                *parts = (*out).desc;
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        run_status(err, || unsafe {
+            let b = CBuildPtr(bs.cast());
+            let out = (*b.range_out()).add(range as usize);
+            let dsa = sift_r3_bs_stage_dsa(*b.stage());
+            let mut eb = SiftErrBuf::default();
+            let fuse = *b.fuse();
+            if !fuse.is_null() {
+                let pid = (*(*b.splits()).add(range as usize)).id;
+                check_host(
+                    sift_r3_bs_fuse_part_try(fuse, range, pid, desc, &mut eb),
+                    &eb,
+                )?;
             }
-            *parts.add((*out).nparts as usize) = *desc;
-        }
-        (*out).nparts += 1;
-        fence(Ordering::Release);
-        (*out).has_part = true;
-        sift_r3_bs_count_stream_part();
-        *b.parts_written() += 1;
-        Ok(())
+            if nended > 0 {
+                let used = ((*out).ndels as usize) * core::mem::size_of::<CPendDelRec>();
+                let bytes = (nended as usize) * core::mem::size_of::<CPendDelRec>();
+                let dels = range_reserve(
+                    b,
+                    dsa,
+                    &mut (*out).dels_ref,
+                    &mut (*out).dels_cap,
+                    used,
+                    used + bytes,
+                )?
+                .cast::<CPendDelRec>();
+                ptr::copy_nonoverlapping(ended, dels.add((*out).ndels as usize), nended as usize);
+                (*out).ndels += nended;
+            }
+            if (*out).nparts == 0 {
+                (*out).desc = *desc;
+            } else {
+                let sz = core::mem::size_of::<CPartDesc>();
+                let used = ((*out).nparts as usize) * sz;
+                let parts = range_reserve(
+                    b,
+                    dsa,
+                    &mut (*out).parts_ref,
+                    &mut (*out).parts_cap,
+                    used,
+                    used + sz,
+                )?
+                .cast::<CPartDesc>();
+                if (*out).nparts == 1 {
+                    *parts = (*out).desc;
+                }
+                *parts.add((*out).nparts as usize) = *desc;
+            }
+            (*out).nparts += 1;
+            fence(Ordering::Release);
+            (*out).has_part = true;
+            sift_r3_bs_count_stream_part();
+            *b.parts_written() += 1;
+            Ok(())
+        })
     })
 }
 pub unsafe fn sift_r3_f2_build_fuse_begin(

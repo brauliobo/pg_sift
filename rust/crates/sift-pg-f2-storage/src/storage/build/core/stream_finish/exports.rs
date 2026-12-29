@@ -66,25 +66,25 @@ pub unsafe fn sift_r3_part_stream_finish(
             };
             sb_init(&mut schema)?;
             check_host(
-                sift_r3_bs_part_encode_schema_try(SiftR3BsPartEncodeSchemaTryArgs {
-                    schema: &mut schema,
-                    nc: nc,
-                    kinds: (*f).kinds,
-                    sort_cols: (*spec).sort_cols,
-                    sort_flags: (*spec).sort_flags.as_ptr(),
-                    nsort: (*spec).nsort,
-                    promos: if !sh.is_null() {
+                sift_r3_bs_part_encode_schema_try(
+                    &mut schema,
+                    nc,
+                    (*f).kinds,
+                    (*spec).sort_cols,
+                    (*spec).sort_flags.as_ptr(),
+                    (*spec).nsort,
+                    if !sh.is_null() {
                         shared_promos(sh)
                     } else {
                         ptr::null()
                     },
-                    npromo: npromo,
-                    col_ids: (*spec).col_ids,
-                    ncol_ids: (*spec).ncol_ids,
-                    has_defaults: (*spec).defaults_len > 0,
-                    defaults_stamp: (*spec).defaults_stamp,
-                    err: &mut eb,
-                }),
+                    npromo,
+                    (*spec).col_ids,
+                    (*spec).ncol_ids,
+                    (*spec).defaults_len > 0,
+                    (*spec).defaults_stamp,
+                    &mut eb,
+                ),
                 &eb,
             )?;
             append_section(
@@ -642,21 +642,21 @@ pub unsafe fn sift_r3_part_stream_finish(
                     sift_r3_bs_fsm_alloc_meta_page_try(*w.rel(), output, eb)
                 })?;
                 *w.hdr_blk() = hdr_blk;
-                sift_r3_bs_part_write_header_try(SiftR3BsPartWriteHeaderTryArgs {
-                    rel: *w.rel(),
+                sift_r3_bs_part_write_header_try(
+                    *w.rel(),
                     hdr_blk,
                     hdr_ver,
-                    pin: &pin,
-                    secs: secs.as_ptr(),
-                    dir: dir.as_ptr(),
+                    &pin,
+                    secs.as_ptr(),
+                    dir.as_ptr(),
                     nsec,
-                    stream_off: *w.stream_off(),
-                    exts: *w.extents(),
+                    *w.stream_off(),
+                    *w.extents(),
                     ninline,
-                    nextents: *w.nextents() as u32,
+                    *w.nextents() as u32,
                     extlist,
                     inline_bytes,
-                })?;
+                )?;
                 if !compressed.is_null() {
                     sift_r3_rb_ctx_delete(compressed);
                 }
@@ -668,18 +668,18 @@ pub unsafe fn sift_r3_part_stream_finish(
                 *w.extlist_n() = 0;
                 *w.hdr_blk() = INVALID_BLOCK_NUMBER;
                 let tid_bounds = [*w.tid_min(), *w.tid_max()];
-                sift_r3_bs_part_build_desc(SiftR3BsPartBuildDescArgs {
-                    pin: &pin,
+                sift_r3_bs_part_build_desc(
+                    &pin,
                     hdr_blk,
-                    stream_off: *w.stream_off(),
+                    *w.stream_off(),
                     hdr_ver,
-                    fmt21_flags: pin.fmt21_flags,
-                    tid_bounds: tid_bounds.as_ptr(),
-                    excs_data: (*w.excs()).data,
-                    excs_len: (*w.excs()).len,
-                    has_excs: (*w.excs()).len > 0,
-                    out: &mut d,
-                });
+                    pin.fmt21_flags,
+                    tid_bounds.as_ptr(),
+                    (*w.excs()).data,
+                    (*w.excs()).len,
+                    (*w.excs()).len > 0,
+                    &mut d,
+                );
             }
             let d_bytes = (&raw mut d).cast::<u8>();
             *d_bytes.add(9) = (if !marks.is_null() {
@@ -723,17 +723,17 @@ pub unsafe fn sift_r3_part_stream_abort(w_raw: *mut c_void) {
             || *w.extlist_blk() != INVALID_BLOCK_NUMBER
             || *w.hdr_blk() != INVALID_BLOCK_NUMBER
         {
-            sift_r3_bs_abort_release_quiet(SiftR3BsAbortReleaseQuietArgs {
-                cx: *w.cx(),
-                rel: *w.rel(),
-                part_gen: *w.part_gen(),
-                part_id: *w.part_id(),
-                extents: *w.extents(),
-                nextents: *w.nextents(),
-                extlist_blk: *w.extlist_blk(),
-                extlist_n: *w.extlist_n(),
-                hdr_blk: *w.hdr_blk(),
-            });
+            sift_r3_bs_abort_release_quiet(
+                *w.cx(),
+                *w.rel(),
+                *w.part_gen(),
+                *w.part_id(),
+                *w.extents(),
+                *w.nextents(),
+                *w.extlist_blk(),
+                *w.extlist_n(),
+                *w.hdr_blk(),
+            );
             *w.nextents() = 0;
             *w.extlist_blk() = INVALID_BLOCK_NUMBER;
             *w.extlist_n() = 0;

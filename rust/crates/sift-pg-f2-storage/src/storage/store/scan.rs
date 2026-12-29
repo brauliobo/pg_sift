@@ -32,8 +32,8 @@ use crate::host::{
     sift_col_delta_scan_set_attnums, sift_col_delta_scan_set_tail, sift_col_delta_scan_set_view,
 };
 use crate::storage::store::pg::{
-    PgExcBlocksPredArgs, pg_errctx_pop, pg_errctx_push, pg_exc_blocks_pred, pg_invoke_sink,
-    pg_list_ptrs, pg_pin_ensure_read_page, pg_pin_exc, pg_pin_open_and_attach, pg_pin_zones,
+    pg_errctx_pop, pg_errctx_push, pg_exc_blocks_pred, pg_invoke_sink, pg_list_ptrs,
+    pg_pin_ensure_read_page, pg_pin_exc, pg_pin_open_and_attach, pg_pin_zones,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -201,7 +201,7 @@ fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSiftStoreS
         }
         let np = oref.npreds.max(1) as usize;
         (*s).offer_decided = pg_alloc0(cx, np)?.cast();
-        (*s).offer_zones = pg_alloc0(cx, size_of::<*const c_void>() * np)?.cast();
+        (*s).offer_zones = pg_alloc0(cx, size_of::<usize>() * np)?.cast();
         (*s).offer_exceptions = pg_alloc0(cx, np)?.cast();
         cx_guard.switch_to();
         let init_valid = super::op_dispatch_scan::init_scan(s.cast())?;
@@ -404,16 +404,7 @@ pub unsafe fn sift_f2_store_zones_exclude(
                     continue;
                 }
                 let cdef = (*(*store).schema).cols.add(col as usize);
-                let exc_blk = pg_exc_blocks_pred(PgExcBlocksPredArgs {
-                    rel,
-                    pin,
-                    cdef: cdef.cast(),
-                    pred: pr,
-                    exc,
-                    nexc,
-                    g,
-                    leaf,
-                })?;
+                let exc_blk = pg_exc_blocks_pred(rel, pin, cdef.cast(), pr, exc, nexc, g, leaf)?;
                 let pset = if psets.is_null() {
                     ptr::null_mut()
                 } else {

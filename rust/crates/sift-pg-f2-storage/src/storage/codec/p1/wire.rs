@@ -218,8 +218,8 @@ fn shared_codecs_deserialize_impl(
             sc.codecs = scope_alloc(core::mem::size_of::<CPartCodecs>(), true)?.cast();
             let pc = &mut *sc.codecs;
             pc.ncols = sc.ncols;
-            pc.fsst = scope_alloc(nalloc * core::mem::size_of::<*mut c_void>(), true)?.cast();
-            pc.cdict = scope_alloc(nalloc * core::mem::size_of::<*mut c_void>(), true)?.cast();
+            pc.fsst = scope_alloc(nalloc * core::mem::size_of::<usize>(), true)?.cast();
+            pc.cdict = scope_alloc(nalloc * core::mem::size_of::<usize>(), true)?.cast();
             pc.raw = scope_alloc(nalloc * core::mem::size_of::<*mut u8>(), true)?.cast();
             pc.rawlen = scope_alloc(nalloc * 4, true)?.cast();
             for c in 0..sc.ncols as usize {

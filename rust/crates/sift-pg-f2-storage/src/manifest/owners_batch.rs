@@ -30,30 +30,17 @@ pub struct CRsSourceState {
     pub _pad2: u32,
     pub deltas: [SourceDeltaInfo; SIFT_PARTLIST_DELTA_MAX_DEPTH + 4],
 }
-#[derive(Debug)]
-pub struct SiftRsMfSourceNextArgs<'a0, 'a1, 'a2, 'a3> {
-    pub rel: *mut sift_abi::HostRel,
-    pub entry: *const SiftPartitionEntry,
-    pub max_steps: u64,
-    pub state: &'a0 mut CRsSourceState,
-    pub image_buf: *mut u8,
-    pub out_first: &'a1 mut u32,
-    pub out_n: &'a2 mut u32,
-    pub out_parts: *mut SiftPartDesc,
-    pub out_more: &'a3 mut bool,
-}
+
 pub unsafe fn sift_rs_mf_source_next(
-    SiftRsMfSourceNextArgs {
-        rel,
-        entry,
-        max_steps,
-        state,
-        image_buf,
-        out_first,
-        out_n,
-        out_parts,
-        out_more,
-    }: SiftRsMfSourceNextArgs<'_, '_, '_, '_>,
+    rel: *mut sift_abi::HostRel,
+    entry: *const SiftPartitionEntry,
+    max_steps: u64,
+    state: &mut CRsSourceState,
+    image_buf: *mut u8,
+    out_first: &mut u32,
+    out_n: &mut u32,
+    out_parts: *mut SiftPartDesc,
+    out_more: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (ent, st, first_dst, n_dst, more_dst) = (

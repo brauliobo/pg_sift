@@ -1,38 +1,23 @@
 use crate::f2::storage::l0::del::bulk::sift_rs_del_apply_dv_delta;
-use crate::f2::storage::l0::del::route_slab::{
-    SiftR3DelSlabFlushArgs, sift_pend_del_wait_reason, sift_r3_del_slab_flush,
-};
+use crate::f2::storage::l0::del::route_slab::{sift_pend_del_wait_reason, sift_r3_del_slab_flush};
 use crate::f2::storage::l0::delvec::sift_r3_dv_extents_push;
 use crate::f2::storage::l0::ops::sift_r3_l0_manifest_lock_part_try;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset;
 use crate::f2::storage::root::pg_prims::mf_read_parts;
 use crate::storage::l0::del::bulk_orch::api::*;
 use crate::storage::l0::del::bulk_orch::*;
-pub(super) struct DelBulkLockedArgs<'a0> {
-    pub(super) rel: *mut sift_abi::HostRel,
-    pub(super) part_id: u64,
-    pub(super) key_lo: *const u8,
-    pub(super) key_hi: *const u8,
-    pub(super) recs_in: *const CPendDelRec,
-    pub(super) n_in: c_int,
-    pub(super) fold: bool,
-    pub(super) spec: *const sift_pg_base::abi::CSiftPartSpec,
-    pub(super) mem: *mut u8,
-    pub(super) flush_out: Option<&'a0 mut u32>,
-}
+
 pub(super) unsafe fn del_bulk_locked(
-    DelBulkLockedArgs {
-        rel,
-        mut part_id,
-        mut key_lo,
-        key_hi,
-        recs_in,
-        n_in,
-        mut fold,
-        spec,
-        mem,
-        flush_out,
-    }: DelBulkLockedArgs<'_>,
+    rel: *mut sift_abi::HostRel,
+    mut part_id: u64,
+    mut key_lo: *const u8,
+    key_hi: *const u8,
+    recs_in: *const CPendDelRec,
+    n_in: c_int,
+    mut fold: bool,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    mem: *mut u8,
+    flush_out: Option<&mut u32>,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -93,12 +78,10 @@ pub(super) unsafe fn del_bulk_locked(
                 ptr::null(),
                 0,
                 0,
-                SiftR3PendDelChainReadyAtArgs {
-                    may_flush_slab: flush_out.is_some(),
-                    urgent: false,
-                    blocked_slab: ptr::null_mut(),
-                    out: &mut ready,
-                },
+                flush_out.is_some(),
+                false,
+                ptr::null_mut(),
+                &mut ready,
             )?;
             fold = ready;
         }
@@ -149,31 +132,31 @@ pub(super) unsafe fn del_bulk_locked(
         let (mut resolved, mut slab_busy) = (0, false);
         if tv.l0_head() != INVALID_BLOCK_NUMBER {
             let mut absorbed = 0;
-            sift_r3_del_slab_flush(SiftR3DelSlabFlushArgs {
+            sift_r3_del_slab_flush(
                 rel,
                 part_id,
                 key_lo,
                 spec,
-                tail: tv.l0_head(),
-                recs: comb.recs,
-                n: comb.n,
-                done: done.as_mut_ptr(),
-                out: &mut absorbed,
-            })?;
+                tv.l0_head(),
+                comb.recs,
+                comb.n,
+                done.as_mut_ptr(),
+                &mut absorbed,
+            )?;
             slab_busy = absorbed == SIFT_DEL_SLAB_BUSY;
             if slab_busy {
                 if let Some(fl) = flush_out {
                     check_st(
-                        sift_r3_del_pend_release_trimmed_try(SiftR3DelPendReleaseTrimmedTryArgs {
+                        sift_r3_del_pend_release_trimmed_try(
                             rel,
                             part_id,
                             key_lo,
-                            settled: pend_rb.settled,
-                            pages: settled_pages,
-                            n: nsettled_pages,
-                            quiet: false,
-                            err: &mut eb,
-                        }),
+                            pend_rb.settled,
+                            settled_pages,
+                            nsettled_pages,
+                            false,
+                            &mut eb,
+                        ),
                         &eb,
                     )?;
                     *fl = tv.l0_head();
@@ -254,15 +237,13 @@ pub(super) unsafe fn del_bulk_locked(
                         hit.dead_rows,
                         hit.mk,
                         hit.nm,
-                        WriteMergedDvArgs::new(
-                            hit.ngranules,
-                            hit.grows,
-                            &mut dv_gen_cur,
-                            &mut gen_end,
-                            (nparts as usize - p) as u64,
-                            guard.ptr.cast(),
-                            updated.as_mut_ptr().add(nupdated as usize),
-                        ),
+                        hit.ngranules,
+                        hit.grows,
+                        &mut dv_gen_cur,
+                        &mut gen_end,
+                        (nparts as usize - p) as u64,
+                        guard.ptr.cast(),
+                        updated.as_mut_ptr().add(nupdated as usize),
                     )?;
                     nupdated += 1;
                     push_ext = true;
@@ -285,32 +266,32 @@ pub(super) unsafe fn del_bulk_locked(
         )?;
         drop(rm_guard);
         let wait = sift_pend_del_wait_reason(rel, slab_busy);
-        check_st(sift_r3_del_gate_try(0, &mut eb), &eb)?;
+        sift_r3_del_gate_try(0)?;
         let (waiting, nwaiting) =
             collect_unresolved_waiting(comb.recs, comb.n, &done, comb.running, wait, budgeted)?;
-        build_stage_and_commit(BuildStageAndCommitArgs {
+        build_stage_and_commit(
             rel,
             part_id,
             key_lo,
-            entry: &entry,
-            tv: &tv,
-            updated: &updated,
+            &entry,
+            &tv,
+            &updated,
             nupdated,
             rel_ext,
             nrel,
             fold,
-            keep: comb.keep,
+            comb.keep,
             nsettle,
             nin_recs,
             waiting,
             nwaiting,
             wait,
-            suffix: ptr::null(),
-            nsuffix: 0,
-            tail_wait: 0,
-            guard: &mut guard,
-            pend_rb: &mut pend_rb,
-        })?;
+            ptr::null(),
+            0,
+            0,
+            &mut guard,
+            &mut pend_rb,
+        )?;
         append_pd_recs(
             rel,
             part_id,

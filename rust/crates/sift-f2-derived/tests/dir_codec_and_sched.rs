@@ -3,13 +3,11 @@
 //! idle-tail relocation helpers, refresh resume cursor, and superseded retention.
 
 use sift_f2_derived::dir_codec::{
-    ComputeStepCapArgs, EncodeV3RootArgs,
-    RawRootV3, V3BranchReusableArgs, check_dir_record,
-    check_v3_branch, compute_step_cap,
-    compute_tree_shape_levels, dirty_range_bisect_mid,
-    encode_v3_root, fence_compare, is_budget_hit, range_count_dirty,
-    range_has_dirty, summarize_v3_branch, v3_branch_bsearch, v3_branch_reusable,
-    validate_v3_root_fields, validate_v3_root_header, validate_v4_root, wants_v4_dir,
+    ComputeStepCapArgs, RawRootV3, check_dir_record, check_v3_branch, compute_step_cap,
+    compute_tree_shape_levels, dirty_range_bisect_mid, encode_v3_root, fence_compare,
+    is_budget_hit, range_count_dirty, range_has_dirty, summarize_v3_branch, v3_branch_bsearch,
+    v3_branch_reusable, validate_v3_root_fields, validate_v3_root_header, validate_v4_root,
+    wants_v4_dir,
 };
 use sift_f2_derived::record::{DerivedRecord, INVALID_BLOCK_NUMBER, PartDesc};
 use sift_f2_wire::caps::{
@@ -140,20 +138,9 @@ fn tree_shape_v3_v4_root_and_branch_validation() {
         },
         SiftConnStamp::default(),
     ];
-    let enc = encode_v3_root(EncodeV3RootArgs {
-        validated: &wm,
-        resume: &res,
-        lookup_certified: true,
-        certified_lookup: &stamps,
-        has_dv: true,
-        next_slice_id: 9,
-        corr_ack_seq: 123,
-        has_diag: true,
-        total_slack_bytes: 4096,
-        diag_flags: 1,
-        diag_dirty_granules: 3,
-        ext_write_allowed: true,
-    });
+    let enc = encode_v3_root(
+        &wm, &res, true, &stamps, true, 9, 123, true, 4096, 1, 3, true,
+    );
     assert!(
         validate_v3_root_header(
             SiftDerivedLinkMode::GranuleLinks as u8,
@@ -253,38 +240,38 @@ fn tree_shape_v3_v4_root_and_branch_validation() {
 
     let pages = [5, 6, 9, 100];
     let old_blocks = [5, 6, 9, 88];
-    assert!(v3_branch_reusable(V3BranchReusableArgs {
-        shape_levels: 3,
-        shape_fan: 3,
-        shape_offset_prev: 0,
-        old_v3: true,
-        old_levels: 3,
-        old_fan: 3,
-        old_count_level: 1,
-        old_count_prev: 3,
-        old_offset_prev: 0,
-        pages: &pages,
-        old_blocks: &old_blocks,
-        level: 1,
-        at: 0,
-        n: 3
-    }));
-    assert!(!v3_branch_reusable(V3BranchReusableArgs {
-        shape_levels: 3,
-        shape_fan: 3,
-        shape_offset_prev: 0,
-        old_v3: true,
-        old_levels: 3,
-        old_fan: 3,
-        old_count_level: 1,
-        old_count_prev: 3,
-        old_offset_prev: 0,
-        pages: &[5, 7, 9, 100],
-        old_blocks: &old_blocks,
-        level: 1,
-        at: 0,
-        n: 3
-    }));
+    assert!(v3_branch_reusable(
+        3,
+        3,
+        0,
+        true,
+        3,
+        3,
+        1,
+        3,
+        0,
+        &pages,
+        &old_blocks,
+        1,
+        0,
+        3
+    ));
+    assert!(!v3_branch_reusable(
+        3,
+        3,
+        0,
+        true,
+        3,
+        3,
+        1,
+        3,
+        0,
+        &[5, 7, 9, 100],
+        &old_blocks,
+        1,
+        0,
+        3
+    ));
 }
 
 #[test]

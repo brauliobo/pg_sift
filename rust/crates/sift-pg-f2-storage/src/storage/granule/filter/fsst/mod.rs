@@ -150,8 +150,9 @@ fn dense_and(probe: *mut u64, live: *const u64, nn: u32) {
         }
     }
 }
-struct FsstRowsArgs<'a0> {
-    f: &'a0 CFsstChunk,
+
+fn fsst_rows(
+    f: &CFsstChunk,
     enc: *const u8,
     elen: u32,
     hi: i64,
@@ -160,19 +161,6 @@ struct FsstRowsArgs<'a0> {
     dense: *mut u64,
     tail: *const u8,
     tail_len: u32,
-}
-fn fsst_rows(
-    FsstRowsArgs {
-        f,
-        enc,
-        elen,
-        hi,
-        nn,
-        probe,
-        dense,
-        tail,
-        tail_len,
-    }: FsstRowsArgs<'_>,
 ) -> bool {
     unsafe {
         let mut any = false;
@@ -282,17 +270,17 @@ fn fsst_each_dense(
                 let v = &*p.vals.add(j);
                 let tail = (v.v_bits as usize as *const u8).add(nd.raw as usize);
                 let tail_len = v.len - nd.raw;
-                any |= fsst_rows(FsstRowsArgs {
+                any |= fsst_rows(
                     f,
-                    enc: nd.enc,
-                    elen: nd.elen,
+                    nd.enc,
+                    nd.elen,
                     hi,
                     nn,
-                    probe: probe.as_ptr(),
+                    probe.as_ptr(),
                     dense,
                     tail,
                     tail_len,
-                });
+                );
             }
             if owned {
                 scope_free(nd.enc);

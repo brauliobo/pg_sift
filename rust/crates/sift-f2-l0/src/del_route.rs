@@ -53,50 +53,27 @@ pub fn count_unresolved(done: &[bool]) -> usize {
     done.iter().filter(|&&d| !d).count()
 }
 
-#[derive(Debug)]
-pub struct LfViewRacedArgs {
-    pub now_manifest_blk: u32,
-    pub v_manifest_blk: u32,
-    pub now_manifest_gen: u64,
-    pub v_manifest_gen: u64,
-    pub now_tail_blk: u32,
-    pub v_tail_blk: u32,
-    pub now_l0_head: u32,
-    pub invalid_blk: u32,
-    pub check_pd: bool,
-    pub now_pd_head: u32,
-    pub v_pd_head: u32,
-    pub now_flags: u32,
-    pub v_flags: u32,
-    pub is_index: bool,
-    pub now_tail_seq: u64,
-    pub v_tail_seq: u64,
-    pub now_cd_appends: u64,
-    pub v_cd_appends: u64,
-}
 /// Determines whether a lock-free bulk delete view raced with concurrent partition changes.
 #[inline]
 pub const fn lf_view_raced(
-    LfViewRacedArgs {
-        now_manifest_blk,
-        v_manifest_blk,
-        now_manifest_gen,
-        v_manifest_gen,
-        now_tail_blk,
-        v_tail_blk,
-        now_l0_head,
-        invalid_blk,
-        check_pd,
-        now_pd_head,
-        v_pd_head,
-        now_flags,
-        v_flags,
-        is_index,
-        now_tail_seq,
-        v_tail_seq,
-        now_cd_appends,
-        v_cd_appends,
-    }: LfViewRacedArgs,
+    now_manifest_blk: u32,
+    v_manifest_blk: u32,
+    now_manifest_gen: u64,
+    v_manifest_gen: u64,
+    now_tail_blk: u32,
+    v_tail_blk: u32,
+    now_l0_head: u32,
+    invalid_blk: u32,
+    check_pd: bool,
+    now_pd_head: u32,
+    v_pd_head: u32,
+    now_flags: u32,
+    v_flags: u32,
+    is_index: bool,
+    now_tail_seq: u64,
+    v_tail_seq: u64,
+    now_cd_appends: u64,
+    v_cd_appends: u64,
 ) -> bool {
     now_manifest_blk != v_manifest_blk
         || now_manifest_gen != v_manifest_gen

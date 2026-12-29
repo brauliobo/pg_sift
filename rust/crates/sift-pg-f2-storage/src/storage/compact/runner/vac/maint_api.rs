@@ -7,9 +7,7 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::compact::core::{sift_compact_dead_l0, sift_compact_l0_crowded_count};
 use crate::f2::storage::compact::runner::part_io::sift_compact_neighbours_due;
 use crate::f2::storage::root::pg_prims::VacReadGuard;
-use crate::f2::storage::tier::vac::{
-    SiftRsVacClassifyCompactReqArgs, sift_rs_vac_classify_compact_req,
-};
+use crate::f2::storage::tier::vac::sift_rs_vac_classify_compact_req;
 pub use crate::host::sift_derived_base_has_derived;
 pub use crate::host::sift_horizon_vacuum_read_begin;
 pub use crate::host::{
@@ -24,8 +22,7 @@ use crate::storage::compact::runner::pg_try::{
     CSiftCompactPolicy, part_l0_head, pg_try, run_pg_call_out,
 };
 use crate::storage::compact::runner::vac::req_plan_api::{
-    SiftF2VacPlannedGroupsArgs, SiftF2VacRequestPartsArgs, sift_f2_maint_request,
-    sift_f2_vac_planned_groups, sift_f2_vac_request_parts,
+    sift_f2_maint_request, sift_f2_vac_planned_groups, sift_f2_vac_request_parts,
 };
 use crate::storage::compact::runner::vac::run_types::sift_f2_fold_due_raw;
 use core::ffi::c_int;
@@ -257,18 +254,18 @@ pub unsafe fn sift_f2_vac_request_compact(
         let cdp = sift_f2_fold_pages(rel, e);
         let (mut cls, mut urg) = (0, 0u32);
         pg_result(rel, || {
-            sift_rs_vac_classify_compact_req(SiftRsVacClassifyCompactReqArgs {
-                l0_count: u32::from((*e).l0_count),
-                l0_threshold: l0_thr,
+            sift_rs_vac_classify_compact_req(
+                u32::from((*e).l0_count),
+                l0_thr,
                 keep_dead,
-                single_dead_l0: sdl0,
-                partition_dead_due: pdd,
-                cdpages: cdp,
-                cd_fold_max_pages: SIFT_COL_DELTA_FOLD_MAX_PAGES,
+                sdl0,
+                pdd,
+                cdp,
+                SIFT_COL_DELTA_FOLD_MAX_PAGES,
                 planned,
-                class_out: &mut cls,
-                urgency_out: &mut urg,
-            })
+                &mut cls,
+                &mut urg,
+            )
         });
         match cls {
             1 => sift_f2_vac_request_parts(
@@ -278,10 +275,8 @@ pub unsafe fn sift_f2_vac_request_compact(
                 urg,
                 (*e).part_id,
                 (*e).key_lo.as_ptr(),
-                SiftF2VacRequestPartsArgs {
-                    wake_backoff: true,
-                    horizon: 0,
-                },
+                true,
+                0,
             ),
             2 => sift_f2_vac_request_parts(
                 rel,
@@ -290,10 +285,8 @@ pub unsafe fn sift_f2_vac_request_compact(
                 urg,
                 (*e).part_id,
                 (*e).key_lo.as_ptr(),
-                SiftF2VacRequestPartsArgs {
-                    wake_backoff: true,
-                    horizon: 0,
-                },
+                true,
+                0,
             ),
             3 => sift_f2_vac_request_parts(
                 rel,
@@ -302,10 +295,8 @@ pub unsafe fn sift_f2_vac_request_compact(
                 0,
                 (*e).part_id,
                 (*e).key_lo.as_ptr(),
-                SiftF2VacRequestPartsArgs {
-                    wake_backoff: false,
-                    horizon: 0,
-                },
+                false,
+                0,
             ),
             4 => sift_f2_vac_request_parts(
                 rel,
@@ -314,10 +305,8 @@ pub unsafe fn sift_f2_vac_request_compact(
                 0,
                 (*e).part_id,
                 (*e).key_lo.as_ptr(),
-                SiftF2VacRequestPartsArgs {
-                    wake_backoff: false,
-                    horizon: 0,
-                },
+                false,
+                0,
             ),
             _ => true,
         }
@@ -339,18 +328,18 @@ pub unsafe fn partition_compact_due(
                 let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
                 let mut l2_groups: c_int = 0;
                 if sift_manifest_find_entry(rel, (*e).part_id, (*e).key_lo.as_ptr(), &mut fresh)
-                    && sift_f2_vac_planned_groups(SiftF2VacPlannedGroupsArgs {
+                    && sift_f2_vac_planned_groups(
                         rel,
-                        spec: &(*store).spec,
-                        e: &fresh,
+                        &(*store).spec,
+                        &fresh,
                         horizon,
                         cut,
                         keep_dead,
-                        mode: SIFT_COMPACT_LIGHT,
-                        compact: 0,
-                        settle: ptr::null_mut(),
-                        l2_groups: &mut l2_groups,
-                    }) > 0
+                        SIFT_COMPACT_LIGHT,
+                        0,
+                        ptr::null_mut(),
+                        &mut l2_groups,
+                    ) > 0
                 {
                     *kind = SIFT_MK_COMPACT_PART;
                     return true;
@@ -397,10 +386,8 @@ pub unsafe extern "C" fn sift_f2_request_tail_if_due(rel: *mut HostRel) -> bool 
                 if urgent { 5000 } else { 0 },
                 0,
                 ptr::null(),
-                SiftF2VacRequestPartsArgs {
-                    wake_backoff: urgent,
-                    horizon: 0,
-                },
+                urgent,
+                0,
             )
     }
 }

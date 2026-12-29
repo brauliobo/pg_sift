@@ -7,10 +7,9 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_manifest::block_walk_ops::{
-    ValidateStoreOpenMetaArgs, WalkChainSpec, check_page_expect, default_known_compat,
-    validate_meta_compat, validate_store_open_meta, walk_allocator_blocks,
-    walk_check_and_decode_tail, walk_journal_blocks, walk_linked_chain, walk_partdir_all,
-    walk_partlist_chain_blks,
+    WalkChainSpec, check_page_expect, default_known_compat, validate_meta_compat,
+    validate_store_open_meta, walk_allocator_blocks, walk_check_and_decode_tail,
+    walk_journal_blocks, walk_linked_chain, walk_partdir_all, walk_partlist_chain_blks,
 };
 use sift_f2_manifest::inspect::{
     f2_build_phase_name, f2_codec_class, io_stream_mode_policy, vm_xlog_identify,
@@ -75,38 +74,21 @@ fn finish_walk_blks(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsBwWalkChainArgs<'a0, 'a1> {
-    pub rel: *mut HostRel,
-    pub emit_ctx: *mut c_void,
-    pub kind: u32,
-    pub head: u32,
-    pub nblocks: u32,
-    pub page_type: u16,
-    pub magic: u32,
-    pub verify_sum: bool,
-    pub link_off: u32,
-    pub flags_off: i32,
-    pub unsupported: u16,
-    pub out_ok: &'a0 mut bool,
-    pub out_why: &'a1 mut *const c_char,
-}
+
 pub unsafe fn sift_rs_bw_walk_chain(
-    SiftRsBwWalkChainArgs {
-        rel,
-        emit_ctx,
-        kind,
-        head,
-        nblocks,
-        page_type,
-        magic,
-        verify_sum,
-        link_off,
-        flags_off,
-        unsupported,
-        out_ok,
-        out_why,
-    }: SiftRsBwWalkChainArgs<'_, '_>,
+    rel: *mut HostRel,
+    emit_ctx: *mut c_void,
+    kind: u32,
+    head: u32,
+    nblocks: u32,
+    page_type: u16,
+    magic: u32,
+    verify_sum: bool,
+    link_off: u32,
+    flags_off: i32,
+    unsupported: u16,
+    out_ok: &mut bool,
+    out_why: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     let (ok_dst, why_dst) = unsafe {
         (
@@ -134,32 +116,18 @@ pub unsafe fn sift_rs_bw_walk_chain(
     finish_walk_blks(emit_ctx, kind, blks, res, ok_dst, why_dst);
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsBwWalkPartdirArgs {
-    pub rel: *mut HostRel,
-    pub emit_ctx: *mut c_void,
-    pub dir_kind: u32,
-    pub root_blk: u32,
-    pub root_level: u32,
-    pub nblocks: u32,
-    pub out_entries: *mut *mut SiftPartitionEntry,
-    pub out_n: *mut i32,
-    pub out_ok: *mut bool,
-    pub out_why: *mut *const c_char,
-}
+
 pub unsafe fn sift_rs_bw_walk_partdir(
-    SiftRsBwWalkPartdirArgs {
-        rel,
-        emit_ctx,
-        dir_kind,
-        root_blk,
-        root_level,
-        nblocks,
-        out_entries,
-        out_n,
-        out_ok,
-        out_why,
-    }: SiftRsBwWalkPartdirArgs,
+    rel: *mut HostRel,
+    emit_ctx: *mut c_void,
+    dir_kind: u32,
+    root_blk: u32,
+    root_level: u32,
+    nblocks: u32,
+    out_entries: *mut *mut SiftPartitionEntry,
+    out_n: *mut i32,
+    out_ok: *mut bool,
+    out_why: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     let (Some(e_dst), Some(n_dst), Some(ok_dst), Some(why_dst)) = (
         unsafe { out_entries.as_mut() },
@@ -203,30 +171,17 @@ pub unsafe fn sift_rs_bw_free_entries(ptr: *mut SiftPartitionEntry, n: i32) {
         let _ = unsafe { Vec::from_raw_parts(ptr, len, len) };
     }
 }
-#[derive(Debug)]
-pub struct SiftRsBwWalkPartlistArgs<'a0, 'a1> {
-    pub rel: *mut HostRel,
-    pub emit_ctx: *mut c_void,
-    pub list_kind: u32,
-    pub manifest_blk: u32,
-    pub part_id: u64,
-    pub entry_nparts: u32,
-    pub nblocks: u32,
-    pub out_ok: &'a0 mut bool,
-    pub out_why: &'a1 mut *const c_char,
-}
+
 pub unsafe fn sift_rs_bw_walk_partlist(
-    SiftRsBwWalkPartlistArgs {
-        rel,
-        emit_ctx,
-        list_kind,
-        manifest_blk,
-        part_id,
-        entry_nparts,
-        nblocks,
-        out_ok,
-        out_why,
-    }: SiftRsBwWalkPartlistArgs<'_, '_>,
+    rel: *mut HostRel,
+    emit_ctx: *mut c_void,
+    list_kind: u32,
+    manifest_blk: u32,
+    part_id: u64,
+    entry_nparts: u32,
+    nblocks: u32,
+    out_ok: &mut bool,
+    out_why: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     let (ok_dst, why_dst) = unsafe {
         (
@@ -355,16 +310,16 @@ pub unsafe fn sift_rs_f2_validate_store_meta(
         };
         (buf, rname, ident)
     };
-    validate_store_open_meta(ValidateStoreOpenMetaArgs {
-        page: buf,
+    validate_store_open_meta(
+        buf,
         am_kind,
         min_size,
-        known_compat: default_known_compat(),
+        default_known_compat(),
         for_write,
-        rel_name: rname,
+        rname,
         is_table,
-        index_ident: ident,
-    })
+        ident,
+    )
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_rs_f2_check_meta_compat(
@@ -466,34 +421,19 @@ pub(crate) unsafe fn sift_rs_vm_redo_set(
         Err(bad) => i32::from(bad) + 1,
     }
 }
-#[derive(Debug)]
-pub struct SiftRsBwWalkAllocatorArgs {
-    pub rel: *mut HostRel,
-    pub emit_ctx: *mut c_void,
-    pub root_page: *const u8,
-    pub nblocks: u32,
-    pub walk_free: bool,
-    pub kind_struct: u32,
-    pub kind_list: u32,
-    pub kind_free: u32,
-    pub kind_slab_free: u32,
-    pub out_pool_lo: *mut u32,
-    pub out_pool_mask: *mut u32,
-}
+
 pub unsafe fn sift_rs_bw_walk_allocator(
-    SiftRsBwWalkAllocatorArgs {
-        rel,
-        emit_ctx,
-        root_page,
-        nblocks,
-        walk_free,
-        kind_struct,
-        kind_list,
-        kind_free,
-        kind_slab_free,
-        out_pool_lo,
-        out_pool_mask,
-    }: SiftRsBwWalkAllocatorArgs,
+    rel: *mut HostRel,
+    emit_ctx: *mut c_void,
+    root_page: *const u8,
+    nblocks: u32,
+    walk_free: bool,
+    kind_struct: u32,
+    kind_list: u32,
+    kind_free: u32,
+    kind_slab_free: u32,
+    out_pool_lo: *mut u32,
+    out_pool_mask: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (rbuf, lo_dst, mask_dst) = {

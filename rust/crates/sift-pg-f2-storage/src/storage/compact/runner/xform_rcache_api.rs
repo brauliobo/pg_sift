@@ -5,8 +5,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::common::{corrupt_err, err_from_buf, pg_rs_call_out};
 use crate::f2::storage::compact::xform::root_cache::{
-    CSiftManifestScopeRef, CSiftTransformRoot, CSiftTransformRootView, SiftRsRcacheInstallArgs,
-    SiftRsRcacheLookupFastArgs, SiftRsRcacheLookupRefArgs, sift_rs_rcache_bytes,
+    CSiftManifestScopeRef, CSiftTransformRoot, CSiftTransformRootView, sift_rs_rcache_bytes,
     sift_rs_rcache_est_bytes, sift_rs_rcache_evict_one, sift_rs_rcache_install,
     sift_rs_rcache_lookup_fast, sift_rs_rcache_lookup_ref, sift_rs_rcache_oldest,
     sift_rs_rcache_pin_release, sift_rs_rcache_repoint, sift_transform_root_cache_invalidate,
@@ -184,17 +183,17 @@ pub(crate) fn rcache_install_or_invalidate(
 ) {
     unsafe {
         if !raw.is_null() {
-            let _ = rcache_install_try(RcacheInstallTryArgs {
+            let _ = rcache_install_try(
                 rel,
-                scope_dir_gen: 0,
-                scope_dir_blk: INVALID_BLOCK_NUMBER,
+                0,
+                INVALID_BLOCK_NUMBER,
                 sref,
-                raw: raw.cast(),
+                raw.cast(),
                 raw_len,
-                root_ext: ptr::null(),
-                nroot_ext: 0,
-                pin_out: ptr::null_mut(),
-            });
+                ptr::null(),
+                0,
+                ptr::null_mut(),
+            );
             pg_free(raw);
         } else {
             let mut loc = CRelFileLocator::default();
@@ -272,8 +271,9 @@ fn attach_pin_hit(out: *mut CSiftTransformRootView, pin_id: u64) {
         sift_xform_pg_attach_pin(out, pin_id);
     }
 }
-struct RcacheLookupRefInnerArgs<'a0> {
-    loc: &'a0 CRelFileLocator,
+
+unsafe fn rcache_lookup_ref_inner(
+    loc: &CRelFileLocator,
     header_blk: u32,
     meta_gen: u64,
     update_dir: bool,
@@ -282,36 +282,23 @@ struct RcacheLookupRefInnerArgs<'a0> {
     out: *mut CSiftTransformRootView,
     ext_out: *mut *mut CExtent,
     next_out: *mut c_int,
-}
-unsafe fn rcache_lookup_ref_inner(
-    RcacheLookupRefInnerArgs {
-        loc,
-        header_blk,
-        meta_gen,
-        update_dir,
-        dir_gen,
-        dir_blk,
-        out,
-        ext_out,
-        next_out,
-    }: RcacheLookupRefInnerArgs<'_>,
 ) -> Result<bool, SiftError> {
     let (mut pin_id, mut hit, tick) = (0u64, false, sift_cache_tick());
     unsafe {
-        sift_rs_rcache_lookup_ref(SiftRsRcacheLookupRefArgs {
-            locator: loc,
+        sift_rs_rcache_lookup_ref(
+            loc,
             header_blk,
             meta_gen,
             update_dir,
-            scope_dir_gen: dir_gen,
-            scope_dir_blk: dir_blk,
+            dir_gen,
+            dir_blk,
             tick,
-            view_out: out,
+            out,
             ext_out,
             next_out,
-            pin_id_out: &mut pin_id,
-            hit_out: &mut hit,
-        })
+            &mut pin_id,
+            &mut hit,
+        )
     }?;
     if hit {
         attach_pin_hit(out, pin_id);
@@ -338,31 +325,18 @@ pub(crate) unsafe fn parse_root_bytes_try(
     }
     Ok(true)
 }
-pub(crate) struct RcacheLookupTryArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) meta_buf: *const u8,
-    pub(crate) nscopes: u32,
-    pub(crate) dir_blk: u32,
-    pub(crate) dir_gen: u64,
-    pub(crate) ref_out: *mut CSiftManifestScopeRef,
-    pub(crate) out: *mut CSiftTransformRootView,
-    pub(crate) ext_out: *mut *mut CExtent,
-    pub(crate) next_out: *mut c_int,
-    pub(crate) found_ref_out: &'a0 mut bool,
-}
+
 pub(crate) unsafe fn rcache_lookup_try(
-    RcacheLookupTryArgs {
-        rel,
-        meta_buf,
-        nscopes,
-        dir_blk,
-        dir_gen,
-        ref_out,
-        out,
-        ext_out,
-        next_out,
-        found_ref_out,
-    }: RcacheLookupTryArgs<'_>,
+    rel: *mut HostRel,
+    meta_buf: *const u8,
+    nscopes: u32,
+    dir_blk: u32,
+    dir_gen: u64,
+    ref_out: *mut CSiftManifestScopeRef,
+    out: *mut CSiftTransformRootView,
+    ext_out: *mut *mut CExtent,
+    next_out: *mut c_int,
+    found_ref_out: &mut bool,
 ) -> Result<bool, SiftError> {
     unsafe {
         *found_ref_out = false;
@@ -376,18 +350,18 @@ pub(crate) unsafe fn rcache_lookup_try(
         }
         let (mut pin_id, mut hit) = (0u64, false);
         let tick = sift_cache_tick();
-        sift_rs_rcache_lookup_fast(SiftRsRcacheLookupFastArgs {
-            locator: &loc,
-            scope_dir_gen: dir_gen,
-            scope_dir_blk: dir_blk,
+        sift_rs_rcache_lookup_fast(
+            &loc,
+            dir_gen,
+            dir_blk,
             tick,
             ref_out,
-            view_out: out,
+            out,
             ext_out,
             next_out,
-            pin_id_out: &mut pin_id,
-            hit_out: &mut hit,
-        })?;
+            &mut pin_id,
+            &mut hit,
+        )?;
         if hit {
             *found_ref_out = true;
             attach_pin_hit(out, pin_id);
@@ -399,17 +373,17 @@ pub(crate) unsafe fn rcache_lookup_try(
         };
         *found_ref_out = true;
         sift_pg_base::guard::write_opt(ref_out, sref);
-        if rcache_lookup_ref_inner(RcacheLookupRefInnerArgs {
-            loc: &loc,
-            header_blk: sref.header_blk,
-            meta_gen: sref.meta_gen,
-            update_dir: true,
+        if rcache_lookup_ref_inner(
+            &loc,
+            sref.header_blk,
+            sref.meta_gen,
+            true,
             dir_gen,
             dir_blk,
             out,
             ext_out,
             next_out,
-        })? {
+        )? {
             return Ok(true);
         }
         sift_xform_pg_cache_counted(false);
@@ -425,42 +399,30 @@ pub(crate) unsafe fn rcache_lookup_part_try(
     unsafe {
         let mut loc = CRelFileLocator::default();
         sift_f2d_rel_locator(rel, &mut loc);
-        rcache_lookup_ref_inner(RcacheLookupRefInnerArgs {
-            loc: &loc,
+        rcache_lookup_ref_inner(
+            &loc,
             header_blk,
             meta_gen,
-            update_dir: false,
-            dir_gen: 0,
-            dir_blk: INVALID_BLOCK_NUMBER,
+            false,
+            0,
+            INVALID_BLOCK_NUMBER,
             out,
-            ext_out: ptr::null_mut(),
-            next_out: ptr::null_mut(),
-        })
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )
     }
 }
-pub(crate) struct RcacheInstallTryArgs {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) scope_dir_gen: u64,
-    pub(crate) scope_dir_blk: u32,
-    pub(crate) sref: *const CSiftManifestScopeRef,
-    pub(crate) raw: *const u8,
-    pub(crate) raw_len: u64,
-    pub(crate) root_ext: *const CExtent,
-    pub(crate) nroot_ext: c_int,
-    pub(crate) pin_out: *mut CSiftTransformRootView,
-}
+
 pub(crate) unsafe fn rcache_install_try(
-    RcacheInstallTryArgs {
-        rel,
-        scope_dir_gen,
-        scope_dir_blk,
-        sref,
-        raw,
-        raw_len,
-        root_ext,
-        nroot_ext,
-        pin_out,
-    }: RcacheInstallTryArgs,
+    rel: *mut HostRel,
+    scope_dir_gen: u64,
+    scope_dir_blk: u32,
+    sref: *const CSiftManifestScopeRef,
+    raw: *const u8,
+    raw_len: u64,
+    root_ext: *const CExtent,
+    nroot_ext: c_int,
+    pin_out: *mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
     unsafe {
         sift_xform_pg_visit(26);
@@ -476,23 +438,23 @@ pub(crate) unsafe fn rcache_install_try(
         let limit = sift_cache_limit_bytes();
         let tick = sift_cache_tick();
         let (mut pin_id, mut rc, mut ver) = (0u64, 0, 0u16);
-        sift_rs_rcache_install(SiftRsRcacheInstallArgs {
-            locator: &loc,
+        sift_rs_rcache_install(
+            &loc,
             scope_dir_gen,
             scope_dir_blk,
             sref,
-            raw: raw.cast(),
+            raw.cast(),
             raw_len,
             root_ext,
             nroot_ext,
-            limit_bytes: limit,
+            limit,
             tick,
-            want_pin: !pin_out.is_null(),
-            view_out: pin_out,
-            pin_id_out: &mut pin_id,
-            rc_out: &mut rc,
-            ver_out: &mut ver,
-        })?;
+            !pin_out.is_null(),
+            pin_out,
+            &mut pin_id,
+            &mut rc,
+            &mut ver,
+        )?;
         if rc == 1 {
             return Ok(false);
         }
@@ -514,18 +476,18 @@ pub(crate) unsafe fn read_root_try(
         let mut meta_buf = [0u8; 512];
         let (_, nscopes, dir_blk, dir_gen) = read_meta_dir_try(rel, &mut meta_buf)?;
         let (mut sref, mut found_ref) = (CSiftManifestScopeRef::default(), false);
-        if rcache_lookup_try(RcacheLookupTryArgs {
+        if rcache_lookup_try(
             rel,
-            meta_buf: meta_buf.as_ptr(),
+            meta_buf.as_ptr(),
             nscopes,
             dir_blk,
             dir_gen,
-            ref_out: &mut sref,
+            &mut sref,
             out,
-            ext_out: ptr::null_mut(),
-            next_out: ptr::null_mut(),
-            found_ref_out: &mut found_ref,
-        })? {
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut found_ref,
+        )? {
             return Ok(true);
         }
         if !found_ref {
@@ -537,17 +499,17 @@ pub(crate) unsafe fn read_root_try(
             let (ext, next) = part_blocks_raw_try(part)?;
             sift_f2d_mcxt_switch(caller);
             note_root_read();
-            rcache_install_try(RcacheInstallTryArgs {
+            rcache_install_try(
                 rel,
-                scope_dir_gen: dir_gen,
-                scope_dir_blk: dir_blk,
-                sref: &sref,
-                raw: raw.cast(),
-                raw_len: len,
-                root_ext: ext,
-                nroot_ext: next,
-                pin_out: out,
-            })
+                dir_gen,
+                dir_blk,
+                &sref,
+                raw.cast(),
+                len,
+                ext,
+                next,
+                out,
+            )
         })
     }
 }

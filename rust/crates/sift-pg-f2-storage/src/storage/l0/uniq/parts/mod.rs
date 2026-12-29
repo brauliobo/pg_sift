@@ -1,7 +1,6 @@
 mod refresh;
 pub(crate) use self::refresh::{
-    SiftR3UniqPartsPruneArgs, sift_r3_uniq_parts_prune, sift_uniq_parts_forget,
-    uniq_cache_alloc_ctx,
+    sift_r3_uniq_parts_prune, sift_uniq_parts_forget, uniq_cache_alloc_ctx,
 };
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::common::{err_from_buf, scope_free, status_from_eb};
@@ -12,15 +11,15 @@ use crate::f2::storage::l0::uniq::{
     CUniqSlabKeyFn, SIFT_FIB64, SIFT_FOLD64, SIFT_UNIQ_BLOOM_BLOCK_BYTES,
     SIFT_UNIQ_BLOOM_MAX_BYTES, SIFT_UNIQ_BLOOM_PROBES, SIFT_UNIQ_FILTER_MAGIC,
     SIFT_UNIQ_FILTER_VERSION, SIZEOF_PART_TAIL_VIEW, SIZEOF_PARTITION_ENTRY, SIZEOF_PLAN_SNAPSHOT,
-    SiftR3UniqReadPartTagsTryArgs, pe_part_id, plan_npartitions, plan_npartitions_mut,
-    plan_partitions, plan_partitions_mut, plan_partlists, plan_partlists_mut, plan_parts_fp,
-    plan_tails_mut, plan_vis_fp, sift_r3_uniq_cache_commit, sift_r3_uniq_cache_create_cx_try,
-    sift_r3_uniq_cache_delete_cx, sift_r3_uniq_cache_limit_bytes, sift_r3_uniq_cache_room,
-    sift_r3_uniq_cache_used_in_xact, sift_r3_uniq_first_reaching, sift_r3_uniq_last_overlapping,
-    sift_r3_uniq_part_overlaps, sift_r3_uniq_parts_lru_enter_try, sift_r3_uniq_parts_lru_find,
-    sift_r3_uniq_parts_lru_forget, sift_r3_uniq_parts_lru_set_filter, sift_r3_uniq_phase_visit,
-    sift_r3_uniq_read_part_sec_try, sift_r3_uniq_read_part_tags_try, sift_r3_uniq_rel_locator,
-    uniq_bloom_bytes, uniq_bloom_has, uniq_bloom_nblocks, uniq_bloom_put, uniq_bloom_tag,
+    pe_part_id, plan_npartitions, plan_npartitions_mut, plan_partitions, plan_partitions_mut,
+    plan_partlists, plan_partlists_mut, plan_parts_fp, plan_tails_mut, plan_vis_fp,
+    sift_r3_uniq_cache_commit, sift_r3_uniq_cache_create_cx_try, sift_r3_uniq_cache_delete_cx,
+    sift_r3_uniq_cache_limit_bytes, sift_r3_uniq_cache_room, sift_r3_uniq_cache_used_in_xact,
+    sift_r3_uniq_first_reaching, sift_r3_uniq_last_overlapping, sift_r3_uniq_part_overlaps,
+    sift_r3_uniq_parts_lru_enter_try, sift_r3_uniq_parts_lru_find, sift_r3_uniq_parts_lru_forget,
+    sift_r3_uniq_parts_lru_set_filter, sift_r3_uniq_phase_visit, sift_r3_uniq_read_part_sec_try,
+    sift_r3_uniq_read_part_tags_try, sift_r3_uniq_rel_locator, uniq_bloom_bytes, uniq_bloom_has,
+    uniq_bloom_nblocks, uniq_bloom_put, uniq_bloom_tag,
 };
 use crate::f2::storage::part::base::format_abi::{
     SIFT_PART_DESC_UNIQUE_FILTER, pd_header_blk_mut, pd_min_xid_mut, pd_nrows_mut, pd_part_gen_mut,
@@ -211,31 +210,18 @@ fn parse_filter_sec(
         Some((hdr, words))
     }
 }
-pub(crate) struct CoverArgs<'a0, 'a1> {
-    pub(crate) f: &'a0 mut PartsFilter,
-    pub(crate) index: *mut HostRel,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) partition_id: u64,
-    pub(crate) partition: c_int,
-    pub(crate) part_idx: c_int,
-    pub(crate) d: *const CPartDesc,
-    pub(crate) key_fp: CUniqSlabKeyFn,
-    pub(crate) arg: *mut c_void,
-    pub(crate) out: &'a1 mut Covered,
-}
+
 fn cover(
-    CoverArgs {
-        f,
-        index,
-        heap,
-        partition_id,
-        partition,
-        part_idx,
-        d,
-        key_fp,
-        arg,
-        out,
-    }: CoverArgs<'_, '_>,
+    f: &mut PartsFilter,
+    index: *mut HostRel,
+    heap: *mut HostRel,
+    partition_id: u64,
+    partition: c_int,
+    part_idx: c_int,
+    d: *const CPartDesc,
+    key_fp: CUniqSlabKeyFn,
+    arg: *mut c_void,
+    out: &mut Covered,
 ) -> Result<bool, SiftError> {
     unsafe {
         let id = desc_part_id(d);
@@ -315,19 +301,19 @@ fn cover(
         let cap = nrows.max(1) as u32;
         let mut tags = vec![0u32; cap as usize];
         let (mut ntags, mut ok) = (0u32, false);
-        let rc = sift_r3_uniq_read_part_tags_try(SiftR3UniqReadPartTagsTryArgs {
+        let rc = sift_r3_uniq_read_part_tags_try(
             index,
             heap,
             partition_id,
             d,
             key_fp,
             arg,
-            tags_buf: tags.as_mut_ptr(),
+            tags.as_mut_ptr(),
             cap,
-            n_out: &mut ntags,
-            ok_out: &mut ok,
-            err: &mut eb,
-        });
+            &mut ntags,
+            &mut ok,
+            &mut eb,
+        );
         sift_pg_base::pg::error::check_status(rc, &eb)?;
         let tslice = &tags[..ntags as usize];
         if large {

@@ -552,17 +552,17 @@ pub unsafe fn sift_rs_col_delta_judge(
         let mut in_progress = false;
         let mut visible = false;
         let mut acked = false;
-        sift_r3_cd_ops_judge_try(SiftR3CdOpsJudgeTryArgs {
+        sift_r3_cd_ops_judge_try(
             loc,
             tid,
             cid,
             last,
             ops,
-            out_is_current: &mut is_current,
-            out_in_progress: &mut in_progress,
-            out_visible: &mut visible,
-            out_acked: &mut acked,
-        })?;
+            &mut is_current,
+            &mut in_progress,
+            &mut visible,
+            &mut acked,
+        )?;
         if is_current {
             if l.cid >= cid {
                 v.result = TM_SELF_MODIFIED;

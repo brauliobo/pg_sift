@@ -529,12 +529,9 @@ pub(crate) unsafe fn make_journal_impl(
         };
         h.witness = witness;
         if existing.is_some() {
-            let st =
-                sift_f2s3_jrnl_write_hdr_try(index, &h, h.version == SIFT_KJ_VERSION_V2, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_f2s3_jrnl_write_hdr_try(index, &h, h.version == SIFT_KJ_VERSION_V2)?;
         } else {
-            let st = sift_f2s3_jrnl_create_pages_try(index, &mut h, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_f2s3_jrnl_create_pages_try(index, &mut h)?;
         }
         let st = sift_jrnl_forget_key(index, &mut eb);
         sift_pg_base::pg::error::check_status(st, &eb)?;
@@ -645,14 +642,12 @@ pub unsafe fn sift_f2_journal_trim(index: *mut HostRel) -> bool {
                             let mut j = PgJournal::new(index, &h);
                             if let Some(max_trim) = write::empty_trim(&mut j, h.lineage, h.trim)? {
                                 let mut restored = false;
-                                let st = sift_f2s3_jrnl_restore_empty_try(
+                                sift_f2s3_jrnl_restore_empty_try(
                                     index,
                                     h.lineage,
                                     max_trim,
                                     &mut restored,
-                                    &mut ceb,
-                                );
-                                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                                )?;
                                 return Ok(restored);
                             }
                             Ok(false)

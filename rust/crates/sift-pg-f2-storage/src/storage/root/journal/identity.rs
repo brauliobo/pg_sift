@@ -36,14 +36,12 @@ pub(crate) unsafe fn peek_bound_att(index: *mut HostRel) -> Result<i16, SiftErro
             return Ok(0);
         }
         let mut page = [0u8; BLCKSZ];
-        let st = sift_f2s3_jrnl_peek_pages_try(index, 0, page.as_mut_ptr(), &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_f2s3_jrnl_peek_pages_try(index, 0, page.as_mut_ptr())?;
         let jrnl_blk = peek_meta_jrnl_blk(&page, nblocks);
         if jrnl_blk == INVALID_BLOCK_NUMBER {
             return Ok(0);
         }
-        let st = sift_f2s3_jrnl_peek_pages_try(index, jrnl_blk, page.as_mut_ptr(), &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_f2s3_jrnl_peek_pages_try(index, jrnl_blk, page.as_mut_ptr())?;
         Ok(peek_jrnl_bound_att(&page))
     }
 }

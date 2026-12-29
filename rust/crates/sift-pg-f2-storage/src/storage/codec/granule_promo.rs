@@ -219,27 +219,16 @@ unsafe fn promo_row_slices<'a>(
         )
     }
 }
-pub(crate) struct SiftRsPromoPrefixInferArgs {
-    pub(crate) s: *const *const c_char,
-    pub(crate) slen: *const u32,
-    pub(crate) isnull: *const bool,
-    pub(crate) tag: *const u8,
-    pub(crate) n: c_int,
-    pub(crate) dict_p: *const *const c_char,
-    pub(crate) dict_len: *const u32,
-    pub(crate) dict_n: u32,
-}
+
 pub(crate) unsafe fn sift_rs_promo_prefix_infer(
-    SiftRsPromoPrefixInferArgs {
-        s,
-        slen,
-        isnull,
-        tag,
-        n,
-        dict_p,
-        dict_len,
-        dict_n,
-    }: SiftRsPromoPrefixInferArgs,
+    s: *const *const c_char,
+    slen: *const u32,
+    isnull: *const bool,
+    tag: *const u8,
+    n: c_int,
+    dict_p: *const *const c_char,
+    dict_len: *const u32,
+    dict_n: u32,
 ) -> bool {
     unsafe {
         let mut cx = CSiftPromoPrefix {

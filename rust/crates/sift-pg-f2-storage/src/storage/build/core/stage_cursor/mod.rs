@@ -1,11 +1,10 @@
 mod io;
 use sift_pg_base::host_result;
 pub mod exports;
-pub(crate) use self::io::{
-    StageCursorOpenImplArgs, stage_cursor_close_impl, stage_cursor_emit_impl,
-    stage_cursor_open_impl,
-};
 use self::io::{cursor_cmp_col, load_chunk};
+pub(crate) use self::io::{
+    stage_cursor_close_impl, stage_cursor_emit_impl, stage_cursor_open_impl,
+};
 use crate::c::{sift_host_buffile_seek, sift_host_realloc, sift_host_stringinfo_reset};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{

@@ -123,34 +123,19 @@ unsafe fn batch_push_xform(br: &mut CSiftCompactBatch, dr: CSiftTransformDraft) 
         br.nxforms += 1;
     }
 }
-#[derive(Debug)]
-pub struct SiftCompactBatchRecordXformArgs {
-    pub b: *mut CSiftCompactBatch,
-    pub draft: *mut CSiftTransformDraft,
-    pub inputs: *const c_char,
-    pub stride: usize,
-    pub nold: c_int,
-    pub outputs: *const CSiftPartDesc,
-    pub nnew: c_int,
-    pub pure_granule_order: bool,
-    pub dead_dropped: u64,
-    pub aborted_dropped: u64,
-    pub fold_buf: *const CSiftLineageFoldBuf,
-}
+
 pub unsafe fn sift_compact_batch_record_xform(
-    SiftCompactBatchRecordXformArgs {
-        b,
-        draft,
-        inputs,
-        stride,
-        nold,
-        outputs,
-        nnew,
-        pure_granule_order,
-        dead_dropped,
-        aborted_dropped,
-        fold_buf,
-    }: SiftCompactBatchRecordXformArgs,
+    b: *mut CSiftCompactBatch,
+    draft: *mut CSiftTransformDraft,
+    inputs: *const c_char,
+    stride: usize,
+    nold: c_int,
+    outputs: *const CSiftPartDesc,
+    nnew: c_int,
+    pure_granule_order: bool,
+    dead_dropped: u64,
+    aborted_dropped: u64,
+    fold_buf: *const CSiftLineageFoldBuf,
 ) {
     unsafe {
         sift_f2c_compact_visit(31);

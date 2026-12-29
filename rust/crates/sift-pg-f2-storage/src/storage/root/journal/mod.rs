@@ -303,8 +303,7 @@ pub(crate) unsafe fn append_run(
     unsafe {
         let mut eb = SiftErrBuf::default();
         if (h.flags & SIFT_KJ_HDR_EMPTY) != 0 {
-            let st = sift_f2s3_jrnl_raise_trim_try(index, 0, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_f2s3_jrnl_raise_trim_try(index, 0)?;
         }
         let (mut has, mut rc) = (false, CJrnlColRelCache::default());
         let st = sift_f2s3_jrnl_col_rel_get_try(index, false, &mut has, &mut rc, &mut eb);
@@ -418,31 +417,18 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
         flush_res
     }
 }
-pub(crate) struct HoldEditImplArgs {
-    pub(crate) index: u32,
-    pub(crate) kind: u32,
-    pub(crate) op: u8,
-    pub(crate) domain: u8,
-    pub(crate) edit_flags: u16,
-    pub(crate) spec: u64,
-    pub(crate) before_key: i64,
-    pub(crate) after_key: i64,
-    pub(crate) tid: u64,
-    pub(crate) attrs: u64,
-}
+
 pub(crate) fn hold_edit_impl(
-    HoldEditImplArgs {
-        index,
-        kind,
-        op,
-        domain,
-        edit_flags,
-        spec,
-        before_key,
-        after_key,
-        tid,
-        attrs,
-    }: HoldEditImplArgs,
+    index: u32,
+    kind: u32,
+    op: u8,
+    domain: u8,
+    edit_flags: u16,
+    spec: u64,
+    before_key: i64,
+    after_key: i64,
+    tid: u64,
+    attrs: u64,
 ) -> Result<(), SiftError> {
     unsafe {
         sift_f2s3_jrnl_visit(6, 1);

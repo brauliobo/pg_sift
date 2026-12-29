@@ -7,9 +7,8 @@ use crate::f2::manifest::fsm::core::{sift_fsm_class_floor, sift_rs_fsm_coalesce_
 use crate::f2::manifest::fsm::rt::alloc_below_inner;
 use crate::f2::manifest::fsm::rt_slab::claim_slab_inner;
 use crate::f2::manifest::fsm::tree::{
-    CoalesceCommitArgs, adopt_below, close_ctx_box, coalesce_commit, dir_take_n, format_list_page,
-    list_head, list_next, read_list_page_copy, rehome_list_page, reopen_ctx_box,
-    root_snapshot_copy,
+    adopt_below, close_ctx_box, coalesce_commit, dir_take_n, format_list_page, list_head,
+    list_next, read_list_page_copy, rehome_list_page, reopen_ctx_box, root_snapshot_copy,
 };
 use crate::f2::manifest::pg_io::{CFsmCtx, sift_f2_pg_phase_visit};
 use crate::manifest::{INVALID_BLOCK_NUMBER, err_from_buf, internal_err};
@@ -415,19 +414,19 @@ pub unsafe fn sift_rs_fsm_coalesce_window(
         added_counts[k] = byclass[k].len() as u32;
     }
     {
-        coalesce_commit(CoalesceCommitArgs {
+        coalesce_commit(
             c,
             merge,
             target,
-            first: next_first as c_int,
-            next_prev: &next_prev,
-            swaps: &swaps,
-            new_heads: &heads,
-            added_counts: &added_counts,
-            newpages: &newpages,
-            new_imgs: &new_imgs,
-            oldpages: &pagelist,
-        })?;
+            next_first as c_int,
+            &next_prev,
+            &swaps,
+            &heads,
+            &added_counts,
+            &newpages,
+            &new_imgs,
+            &pagelist,
+        )?;
     }
     *out_merged = merge;
     Ok(())

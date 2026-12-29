@@ -423,14 +423,7 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
                 let sr = (|| -> Result<(), SiftError> {
                     let mut nscopes: c_int = 0;
                     let mut scopes = ptr::null_mut();
-                    let st = sift_f2s3_tail_mf_scopes_try(
-                        rel,
-                        fm.high_water,
-                        &mut nscopes,
-                        &mut scopes,
-                        &mut eb,
-                    );
-                    sift_pg_base::pg::error::check_status(st, &eb)?;
+                    sift_f2s3_tail_mf_scopes_try(rel, fm.high_water, &mut nscopes, &mut scopes)?;
                     for i in 0..usize::try_from(nscopes).unwrap_or(0) {
                         let sc = &*scopes.add(i);
                         if (sc.flags & SIFT_SCOPEREF_HELD) != 0

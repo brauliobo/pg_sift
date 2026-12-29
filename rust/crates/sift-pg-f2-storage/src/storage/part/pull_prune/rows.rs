@@ -1,5 +1,4 @@
 use super::*;
-use sift_pg_base::host_result;
 unsafe fn prune_rows_zone(
     pr: &CSiftF2PullPrune,
     z: &CSiftColPrune,
@@ -68,12 +67,7 @@ unsafe fn prune_rows_zone(
                     continue;
                 }
                 if nc >= chunks.len() {
-                    host_result!(sift_f2d_lazy_granule_load_try(
-                        index,
-                        lg_void,
-                        chunks.as_ptr(),
-                        nc as i32
-                    ))?;
+                    sift_f2d_lazy_granule_load_try(index, lg_void, chunks.as_ptr(), nc as i32)?;
                     nc = 0;
                 }
                 chunks[nc] = ch;
@@ -81,12 +75,7 @@ unsafe fn prune_rows_zone(
             }
         }
         if nc > 0 {
-            sift_pg_base::host_result!(sift_f2d_lazy_granule_load_try(
-                index,
-                lg_void,
-                chunks.as_ptr(),
-                nc as i32
-            ))?;
+            sift_f2d_lazy_granule_load_try(index, lg_void, chunks.as_ptr(), nc as i32)?;
         }
         let nw = (nrows as usize).div_ceil(64);
         let mut zmask = [0u64; SIFT_CFILT_WORDS + 2];
@@ -188,7 +177,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             let ch = (*pred.add(k)).col + 1;
             let is_loaded = *lg_loaded.add(ch as usize);
             if !is_loaded {
-                host_result!(sift_f2d_lazy_granule_load_try(index, lg.cast(), &ch, 1))?;
+                sift_f2d_lazy_granule_load_try(index, lg.cast(), &ch, 1)?;
             }
             if !*lg_loaded.add(ch as usize) {
                 continue;

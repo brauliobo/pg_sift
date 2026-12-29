@@ -11,7 +11,7 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
-use crate::f2::storage::compact::hybrid::ops::{SiftRsHybFillPlanArgs, sift_rs_hyb_fill_plan};
+use crate::f2::storage::compact::hybrid::ops::sift_rs_hyb_fill_plan;
 use crate::f2::storage::compact::sink::CSiftGranuleView;
 use crate::f2::storage::granule::core::sift_xid_to_fxid;
 use crate::f2::storage::l0::rowbuf::api::{
@@ -174,16 +174,16 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
         let mut steps = ptr::null_mut();
         let mut nsteps = 0u32;
         pg_result(hx.rel, || {
-            sift_rs_hyb_fill_plan(SiftRsHybFillPlanArgs {
-                dir: fr.dir,
-                ng: fr.ng,
-                cur_at_inout: &mut fr.at,
+            sift_rs_hyb_fill_plan(
+                fr.dir,
+                fr.ng,
+                &mut fr.at,
                 off,
                 n,
-                reset_out: &mut reset,
-                steps_out: &mut steps,
-                nsteps_out: &mut nsteps,
-            })
+                &mut reset,
+                &mut steps,
+                &mut nsteps,
+            )
         });
         if reset {
             hyb_fill_drop_rec(&mut *f);

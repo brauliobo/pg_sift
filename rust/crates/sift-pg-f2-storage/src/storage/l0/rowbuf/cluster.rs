@@ -632,16 +632,8 @@ pub(super) fn measure_cols(
                 *slot = *rb.tid.add(r);
             }
             let mut rf = CChunkRef::default();
-            let mut eb = SiftErrBuf::default();
-            let st = sift_r3_rb_chunk_put_tids_try(
-                &mut s,
-                tid.as_ptr(),
-                n as i32,
-                &mut rf,
-                &opt,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            let _eb = SiftErrBuf::default();
+            sift_r3_rb_chunk_put_tids_try(&mut s, tid.as_ptr(), n as i32, &mut rf, &opt)?;
             let mut iv = vec![0i64; n];
             let mut fv = vec![0.0f64; n];
             let mut sv = vec![ptr::null::<c_char>(); n];

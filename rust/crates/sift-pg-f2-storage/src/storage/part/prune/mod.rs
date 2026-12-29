@@ -375,8 +375,8 @@ pub unsafe fn sift_rs_f2_row_key_range(
 ) -> Result<(), sift_host::SiftError> {
     let mut has_hi = false;
     let mut ok = false;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
+    let _eb = SiftErrBuf::default();
+    unsafe {
         sift_f2d_row_key_prefix_next(
             spec,
             cells,
@@ -384,10 +384,8 @@ pub unsafe fn sift_rs_f2_row_key_range(
             rr.hi.as_mut_ptr(),
             &mut has_hi,
             &mut ok,
-            &mut eb,
         )
-    };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    }?;
     if ok {
         rr.has_lo = true;
         rr.has_hi = has_hi;
@@ -418,12 +416,12 @@ pub unsafe fn sift_f2_key_partitions(
         sift_f2d_mf_leaf_search(entries, n, rr.lo.as_ptr())
     }
 }
-pub unsafe fn sift_f2_key_range_meets(d: *const c_void, k: *const CF2KeyRange) -> bool {
+pub unsafe fn sift_f2_key_range_meets(d: *const u8, k: *const CF2KeyRange) -> bool {
     let (kr, d_lo, d_hi) = unsafe {
         (
             &*k,
-            slice::from_raw_parts(d.cast::<u8>().add(80), SIFT_BOUND_BYTES),
-            slice::from_raw_parts(d.cast::<u8>().add(120), SIFT_BOUND_BYTES),
+            slice::from_raw_parts(d.add(80), SIFT_BOUND_BYTES),
+            slice::from_raw_parts(d.add(120), SIFT_BOUND_BYTES),
         )
     };
     !(kr.has_lo && d_hi < &kr.lo[..]) && !(kr.has_hi && d_lo >= &kr.hi[..])
@@ -433,13 +431,13 @@ fn prefix_before(v: i64, flags: u32, key: &[u8]) -> bool {
     let ok = unsafe { sift_f2d_pack_prefix(v, false, true, flags, hi.as_mut_ptr()) };
     ok && &hi[..] <= key
 }
-unsafe fn part_meets_list(d: *const c_void, ks: &CF2KeySet) -> bool {
+unsafe fn part_meets_list(d: *const u8, ks: &CF2KeySet) -> bool {
     unsafe {
         let (vals, d_lo) = (
             slice::from_raw_parts(ks.extra.in_vals, ks.n_in_vals as usize),
-            slice::from_raw_parts(d.cast::<u8>().add(80), SIFT_BOUND_BYTES),
+            slice::from_raw_parts(d.add(80), SIFT_BOUND_BYTES),
         );
-        let d_hi = slice::from_raw_parts(d.cast::<u8>().add(120), SIFT_BOUND_BYTES);
+        let d_hi = slice::from_raw_parts(d.add(120), SIFT_BOUND_BYTES);
         let lo = vals.partition_point(|&v| prefix_before(v, ks.flags, d_lo));
         if lo == vals.len() {
             return false;

@@ -248,27 +248,16 @@ pub unsafe fn sift_rs_preagg_v2_copy_granule(
         Ok(())
     }
 }
-pub(crate) struct SiftRsPreaggV2PutGranuleCellsArgs {
-    pub(crate) b: *mut CPreaggBuild,
-    pub(crate) cube: c_int,
-    pub(crate) to: u32,
-    pub(crate) cells: *const c_void,
-    pub(crate) ncells: u32,
-    pub(crate) extra_flags: u8,
-    pub(crate) gd: *const CGranuleDesc,
-    pub(crate) out_fits: *mut bool,
-}
+
 pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
-    SiftRsPreaggV2PutGranuleCellsArgs {
-        b,
-        cube,
-        to,
-        cells,
-        ncells,
-        extra_flags,
-        gd,
-        out_fits,
-    }: SiftRsPreaggV2PutGranuleCellsArgs,
+    b: *mut CPreaggBuild,
+    cube: c_int,
+    to: u32,
+    cells: *const c_void,
+    ncells: u32,
+    extra_flags: u8,
+    gd: *const CGranuleDesc,
+    out_fits: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let bld = &mut *b;

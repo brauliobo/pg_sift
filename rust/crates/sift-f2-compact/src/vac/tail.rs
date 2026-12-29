@@ -6,7 +6,7 @@ use sift_host::SiftError;
 use crate::vac::orch::SIFT_F2_VACUUM_MAINTAIN;
 use crate::vac::orch::SIFT_F2_VACUUM_MERGE_ALL;
 use crate::vac::orch::SIFT_MSTEP_DONE;
-use crate::vac::orch::{VacTailRelocDecisionArgs, vac_tail_reloc_decision};
+use crate::vac::orch::vac_tail_reloc_decision;
 
 /// The metapage and the run counters the relocation is decided on.
 #[derive(Copy, Clone, Debug, Default)]
@@ -108,19 +108,19 @@ pub fn run_tail_reloc<H: VacTailHost>(
         *changed = true;
     }
     let i = h.reloc_inputs()?;
-    let (run_reloc, skip_current) = vac_tail_reloc_decision(VacTailRelocDecisionArgs {
+    let (run_reloc, skip_current) = vac_tail_reloc_decision(
         mode,
-        quarantine_released: so_far.quarantine_released,
-        reclaimed_before: so_far.reclaimed_before,
-        reusable: i.reusable,
-        high_water: i.high_water,
-        tuples_removed: i.tuples_removed,
-        meta_before_dead: i.meta_before_dead,
-        cd_written: so_far.cd_written,
-        written: so_far.written,
-        has_l0_count_flag: i.has_l0_count,
-        total_l0: i.total_l0,
-    });
+        so_far.quarantine_released,
+        so_far.reclaimed_before,
+        i.reusable,
+        i.high_water,
+        i.tuples_removed,
+        i.meta_before_dead,
+        so_far.cd_written,
+        so_far.written,
+        i.has_l0_count,
+        i.total_l0,
+    );
     if !run_reloc {
         return Ok(out);
     }

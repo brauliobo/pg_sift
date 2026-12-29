@@ -1,13 +1,11 @@
 use crate::f2::manifest::{sift_r3_current_mcxt, try_alloc};
 use crate::manifest::core_io::{
-    SiftRsBlockWalkLostPoolArgs, sift_rs_block_walk_dedup, sift_rs_block_walk_lost_pool,
-    sift_rs_block_walk_mark_pool,
+    sift_rs_block_walk_dedup, sift_rs_block_walk_lost_pool, sift_rs_block_walk_mark_pool,
 };
 use crate::manifest::core_walk_meta::{
-    SiftRsBwWalkAllocatorArgs, SiftRsBwWalkChainArgs, SiftRsBwWalkPartdirArgs,
-    SiftRsBwWalkPartlistArgs, sift_rs_bw_free_entries, sift_rs_bw_read_tail,
-    sift_rs_bw_walk_allocator, sift_rs_bw_walk_chain, sift_rs_bw_walk_journal,
-    sift_rs_bw_walk_partdir, sift_rs_bw_walk_partlist,
+    sift_rs_bw_free_entries, sift_rs_bw_read_tail, sift_rs_bw_walk_allocator,
+    sift_rs_bw_walk_chain, sift_rs_bw_walk_journal, sift_rs_bw_walk_partdir,
+    sift_rs_bw_walk_partlist,
 };
 use crate::manifest::fsm::rt::read_root_inner;
 use crate::manifest::fsm::rt_chain::{dir_read_inner, sift_fsm_dir_free};
@@ -35,7 +33,6 @@ use sift_f2_manifest::wire::{
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 const SIFT_BLK_META: u32 = 0;
 const SIFT_BLK_DIR: u32 = 1;
 const SIFT_BLK_LIST: u32 = 2;
@@ -115,10 +112,9 @@ impl CSiftF2BlockWalk {
     }
 }
 use crate::manifest::core_f2_wrap_f2r::{
-    SiftF2rPgWalkOpenPartTryArgs, SiftF2rPgWalkSlabTryArgs, sift_f2r_pg_am_is_derived,
-    sift_f2r_pg_emit_try, sift_f2r_pg_vacuum_delay_try, sift_f2r_pg_walk_delta_try,
-    sift_f2r_pg_walk_derived_try, sift_f2r_pg_walk_dv_try, sift_f2r_pg_walk_open_part_try,
-    sift_f2r_pg_walk_part_wide_try, sift_f2r_pg_walk_slab_try,
+    sift_f2r_pg_am_is_derived, sift_f2r_pg_emit_try, sift_f2r_pg_vacuum_delay_try,
+    sift_f2r_pg_walk_delta_try, sift_f2r_pg_walk_derived_try, sift_f2r_pg_walk_dv_try,
+    sift_f2r_pg_walk_open_part_try, sift_f2r_pg_walk_part_wide_try, sift_f2r_pg_walk_slab_try,
 };
 struct WalkRun<'a> {
     w: &'a mut CSiftF2BlockWalk,
@@ -226,8 +222,9 @@ fn fail_walk(w: &mut CSiftF2BlockWalk, why: *const c_char) -> Result<bool, SiftE
     w.why = why;
     Ok(false)
 }
-struct WalkChainArgs<'a0> {
-    w: &'a0 mut CSiftF2BlockWalk,
+
+fn walk_chain(
+    w: &mut CSiftF2BlockWalk,
     kind: u32,
     head: u32,
     ptype: u16,
@@ -236,39 +233,26 @@ struct WalkChainArgs<'a0> {
     link_off: u32,
     flags_off: i32,
     unsupported: u16,
-}
-fn walk_chain(
-    WalkChainArgs {
-        w,
-        kind,
-        head,
-        ptype,
-        magic,
-        verify_sum,
-        link_off,
-        flags_off,
-        unsupported,
-    }: WalkChainArgs<'_>,
 ) -> Result<bool, SiftError> {
     let nb = rel_nblocks(w.rel)?;
     let (mut ok, mut why) = (false, ptr::null());
     let w_ptr = core::ptr::from_mut(w).cast();
     unsafe {
-        sift_rs_bw_walk_chain(SiftRsBwWalkChainArgs {
-            rel: w.rel,
-            emit_ctx: w_ptr,
+        sift_rs_bw_walk_chain(
+            w.rel,
+            w_ptr,
             kind,
             head,
-            nblocks: nb,
-            page_type: ptype,
+            nb,
+            ptype,
             magic,
             verify_sum,
             link_off,
             flags_off,
             unsupported,
-            out_ok: &mut ok,
-            out_why: &mut why,
-        })
+            &mut ok,
+            &mut why,
+        )
     }?;
     if ok { Ok(true) } else { fail_walk(w, why) }
 }
@@ -282,20 +266,20 @@ fn walk_open_part(
 ) -> Result<(), SiftError> {
     let (mut is_packed, mut packed_blk, mut ext) = (false, INVALID_BLOCK_NUMBER, ptr::null_mut());
     let n = sift_pg_base::guard::host_out(0i32, |output, eb| unsafe {
-        sift_f2r_pg_walk_open_part_try(SiftF2rPgWalkOpenPartTryArgs {
-            rel: run.w.rel,
-            open_cx: run.w.open_cx,
+        sift_f2r_pg_walk_open_part_try(
+            run.w.rel,
+            run.w.open_cx,
             kind,
             d,
             header_blk,
             part_gen,
             part_id,
-            out_is_packed: &mut is_packed,
-            out_packed_blk: &mut packed_blk,
-            out_ext: &mut ext,
-            out_n: output,
-            err: eb,
-        })
+            &mut is_packed,
+            &mut packed_blk,
+            &mut ext,
+            output,
+            eb,
+        )
     })?;
     if is_packed {
         run.packed.push(packed_blk);
@@ -391,19 +375,19 @@ fn walk_slab(
         let (is_dir, bad, wext, wn) = sift_pg_base::guard::host_out(
             (false, false, ptr::null_mut(), 0i32),
             |(is_dir, bad, wext, wn), eb| {
-                sift_f2r_pg_walk_slab_try(SiftF2rPgWalkSlabTryArgs {
-                    rel: w.rel,
-                    open_cx: w.open_cx,
-                    part_id: e.part_id,
+                sift_f2r_pg_walk_slab_try(
+                    w.rel,
+                    w.open_cx,
+                    e.part_id,
                     l0_head,
-                    emit_ctx: w_ptr,
-                    on_slab_page: on_slab_page_cb,
-                    out_is_dir: is_dir,
-                    out_bad: bad,
-                    out_wide: wext,
-                    out_nwide: wn,
-                    err: eb,
-                })
+                    w_ptr,
+                    on_slab_page_cb,
+                    is_dir,
+                    bad,
+                    wext,
+                    wn,
+                    eb,
+                )
             },
         )?;
         if bad {
@@ -411,17 +395,17 @@ fn walk_slab(
             return fail_walk(w, c"a page is not what its reference says".as_ptr());
         }
         if !is_dir
-            && !walk_chain(WalkChainArgs {
+            && !walk_chain(
                 w,
-                kind: SIFT_BLK_SLAB,
-                head: l0_head,
-                ptype: SiftPageType::L0Slab as u16,
-                magic: SIFT_L0_SLAB_MAGIC,
-                verify_sum: false,
-                link_off: 12,
-                flags_off: 4,
-                unsupported: SIFT_L0_SLAB_SHARD_DIR,
-            })?
+                SIFT_BLK_SLAB,
+                l0_head,
+                SiftPageType::L0Slab as u16,
+                SIFT_L0_SLAB_MAGIC,
+                false,
+                12,
+                4,
+                SIFT_L0_SLAB_SHARD_DIR,
+            )?
         {
             free_opt(wext);
             return Ok(false);
@@ -435,17 +419,17 @@ fn walk_partition(run: &mut WalkRun<'_>, e: &SiftPartitionEntry) -> Result<bool,
         let nb = rel_nblocks(run.w.rel)?;
         let (mut ok, mut why) = (false, ptr::null());
         let w_ptr = (run.w as *mut CSiftF2BlockWalk).cast();
-        (sift_rs_bw_walk_partlist(SiftRsBwWalkPartlistArgs {
-            rel: run.w.rel,
-            emit_ctx: w_ptr,
-            list_kind: SIFT_BLK_LIST,
-            manifest_blk: e.manifest_blk,
-            part_id: e.part_id,
-            entry_nparts: e.nparts,
-            nblocks: nb,
-            out_ok: &mut ok,
-            out_why: &mut why,
-        }))?;
+        (sift_rs_bw_walk_partlist(
+            run.w.rel,
+            w_ptr,
+            SIFT_BLK_LIST,
+            e.manifest_blk,
+            e.part_id,
+            e.nparts,
+            nb,
+            &mut ok,
+            &mut why,
+        ))?;
         if !ok {
             return fail_walk(run.w, why);
         }
@@ -482,17 +466,17 @@ fn walk_partition(run: &mut WalkRun<'_>, e: &SiftPartitionEntry) -> Result<bool,
         if !walk_slab(run.w, e, tv.l0_head)? {
             return Ok(false);
         }
-        walk_chain(WalkChainArgs {
-            w: run.w,
-            kind: SIFT_BLK_PEND,
-            head: tv.pd_head,
-            ptype: SiftPageType::PendDel as u16,
-            magic: SIFT_PEND_DEL_MAGIC,
-            verify_sum: false,
-            link_off: 12,
-            flags_off: 4,
-            unsupported: SIFT_PEND_DEL_SHARD_DIR,
-        })
+        walk_chain(
+            run.w,
+            SIFT_BLK_PEND,
+            tv.pd_head,
+            SiftPageType::PendDel as u16,
+            SIFT_PEND_DEL_MAGIC,
+            false,
+            12,
+            4,
+            SIFT_PEND_DEL_SHARD_DIR,
+        )
     }
 }
 fn walk_allocator(w: &mut CSiftF2BlockWalk) -> Result<(), SiftError> {
@@ -507,19 +491,19 @@ fn walk_allocator(w: &mut CSiftF2BlockWalk) -> Result<(), SiftError> {
         }
         let nb = rel_nblocks(w.rel)?;
         let w_ptr = core::ptr::from_mut(w).cast();
-        sift_rs_bw_walk_allocator(SiftRsBwWalkAllocatorArgs {
-            rel: w.rel,
-            emit_ctx: w_ptr,
-            root_page: w.root.as_ptr(),
-            nblocks: nb,
-            walk_free: w.walk_free,
-            kind_struct: SIFT_BLK_STRUCT_PENDING,
-            kind_list: SIFT_BLK_FSM_LIST,
-            kind_free: SIFT_BLK_FREE,
-            kind_slab_free: SIFT_BLK_SLAB_FREE,
-            out_pool_lo: &mut w.pool_lo,
-            out_pool_mask: &mut w.pool_mask,
-        })
+        sift_rs_bw_walk_allocator(
+            w.rel,
+            w_ptr,
+            w.root.as_ptr(),
+            nb,
+            w.walk_free,
+            SIFT_BLK_STRUCT_PENDING,
+            SIFT_BLK_FSM_LIST,
+            SIFT_BLK_FREE,
+            SIFT_BLK_SLAB_FREE,
+            &mut w.pool_lo,
+            &mut w.pool_mask,
+        )
     }
 }
 fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
@@ -554,18 +538,18 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
             run.w.meta.partdir_level,
         );
         let w_ptr = (run.w as *mut CSiftF2BlockWalk).cast();
-        sift_rs_bw_walk_partdir(SiftRsBwWalkPartdirArgs {
+        sift_rs_bw_walk_partdir(
             rel,
-            emit_ctx: w_ptr,
-            dir_kind: SIFT_BLK_DIR,
+            w_ptr,
+            SIFT_BLK_DIR,
             root_blk,
-            root_level: root_lvl,
-            nblocks: nb,
-            out_entries: &mut entries,
-            out_n: &mut nentries,
-            out_ok: &mut dir_ok,
-            out_why: &mut why,
-        })?;
+            root_lvl,
+            nb,
+            &mut entries,
+            &mut nentries,
+            &mut dir_ok,
+            &mut why,
+        )?;
         struct EntriesGuard(*mut SiftPartitionEntry, i32);
         impl Drop for EntriesGuard {
             fn drop(&mut self) {
@@ -584,30 +568,30 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
         if ok {
             if sift_f2r_pg_am_is_derived(run.w.meta.common.am_kind) {
                 let run_ptr = (run as *mut WalkRun<'_>).cast();
-                host_result!(sift_f2r_pg_walk_derived_try(
+                sift_f2r_pg_walk_derived_try(
                     run.w.rel,
                     &run.w.meta,
                     run.w.open_cx,
                     run_ptr,
                     on_derived_emit_cb,
-                    on_derived_packed_cb
-                ))?;
+                    on_derived_packed_cb,
+                )?;
             } else {
                 let (mut refs, mut nrefs) = (ptr::null_mut(), 0i32);
                 read_scopes_inner(run.w.rel, &run.w.meta, &mut refs, &mut nrefs)?;
                 let sblk = run.w.meta.scope_dir_blk;
                 if sblk != INVALID_BLOCK_NUMBER
-                    && !walk_chain(WalkChainArgs {
-                        w: run.w,
-                        kind: SIFT_BLK_SCOPE_DIR,
-                        head: sblk,
-                        ptype: SiftPageType::ScopeDir as u16,
-                        magic: SIFT_SCOPEDIR_MAGIC,
-                        verify_sum: true,
-                        link_off: 12,
-                        flags_off: -1,
-                        unsupported: 0,
-                    })?
+                    && !walk_chain(
+                        run.w,
+                        SIFT_BLK_SCOPE_DIR,
+                        sblk,
+                        SiftPageType::ScopeDir as u16,
+                        SIFT_SCOPEDIR_MAGIC,
+                        true,
+                        12,
+                        -1,
+                        0,
+                    )?
                 {
                     free_opt(refs);
                     return Ok(false);
@@ -676,16 +660,16 @@ pub(crate) fn walk_blocks_inner(walk: &mut CSiftF2BlockWalk) -> Result<bool, Sif
             if run.w.emit_pool && run.w.pool_mask != 0 {
                 let mut blks = [0u32; SIFT_FSM_POOL_SPAN as usize];
                 let mut n = 0u32;
-                (sift_rs_block_walk_lost_pool(SiftRsBlockWalkLostPoolArgs {
-                    pool_lo: run.w.pool_lo,
-                    pool_mask: run.w.pool_mask,
-                    pool_seen: run.w.pool_seen,
-                    pool_span: SIFT_FSM_POOL_SPAN,
-                    high_water: run.w.meta.high_water,
-                    out: blks.as_mut_ptr(),
-                    out_cap: blks.len() as u32,
-                    out_n: &mut n,
-                }))?;
+                (sift_rs_block_walk_lost_pool(
+                    run.w.pool_lo,
+                    run.w.pool_mask,
+                    run.w.pool_seen,
+                    SIFT_FSM_POOL_SPAN,
+                    run.w.meta.high_water,
+                    blks.as_mut_ptr(),
+                    blks.len() as u32,
+                    &mut n,
+                ))?;
                 for &blk in &blks[..n as usize] {
                     sift_f2r_pg_emit_try(run.w.emit, run.w.ctx, SIFT_BLK_POOL, 0, blk, 1)?;
                 }

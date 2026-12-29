@@ -1,25 +1,22 @@
 use crate::f2::storage::abi::sift_tier_phase_visit;
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 use crate::f2::storage::tier::curl_policy::{
-    CSiftCurl, CSiftCurlReq, SiftRsCurlMultiPopArgs, SiftRsCurlPerformOnceArgs,
-    sift_curl_c_free_err, sift_curl_c_rethrow, sift_curl_c_wait_nap, sift_rs_curl_multi_cancel,
-    sift_rs_curl_multi_pop, sift_rs_curl_multi_step, sift_rs_curl_multi_submit,
-    sift_rs_curl_perform_batch, sift_rs_curl_perform_once,
+    CSiftCurl, CSiftCurlReq, sift_curl_c_free_err, sift_curl_c_rethrow, sift_curl_c_wait_nap,
+    sift_rs_curl_multi_cancel, sift_rs_curl_multi_pop, sift_rs_curl_multi_step,
+    sift_rs_curl_multi_submit, sift_rs_curl_perform_batch, sift_rs_curl_perform_once,
 };
 use crate::f2::storage::tier::io::{CTierBackend, CTierListing};
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::f2::storage::tier::prefetch::{
-    CTierVia, RustTierPrefetch, SiftRsTierPfTableStepArgs, sift_rs_tier_pf_read,
-    sift_rs_tier_pf_table_step,
+    CTierVia, RustTierPrefetch, sift_rs_tier_pf_read, sift_rs_tier_pf_table_step,
 };
 use crate::f2::storage::tier::remote::{sift_rs_tier_remote_open, sift_rs_tier_remote_read};
 use crate::f2::storage::tier::remote_batch::sift_rs_tier_remote_read_ranges;
 use crate::f2::storage::tier::sweep::{
-    CTierSweepGate, CTierSweepTally, SiftRsTierSweepKeyArgs, sift_rs_tier_mark_exists,
-    sift_rs_tier_sweep_key,
+    CTierSweepGate, CTierSweepTally, sift_rs_tier_mark_exists, sift_rs_tier_sweep_key,
 };
 use crate::f2::storage::tier::upload::{
-    CTierRemote, SiftRsTierUploadOptsArgs, sift_rs_tier_check_object, sift_rs_tier_upload_opts,
+    CTierRemote, sift_rs_tier_check_object, sift_rs_tier_upload_opts,
 };
 use core::ffi::{c_char, c_int, c_long, c_void};
 use core::ptr;
@@ -86,55 +83,26 @@ pub unsafe fn sift_tier_pf_table_step(
 ) {
     unsafe {
         pg_result(rel, || {
-            sift_rs_tier_pf_table_step(SiftRsTierPfTableStepArgs {
-                rel,
-                pin,
-                g,
-                owner_cx,
-                pf_slot,
-                next_g,
-                cb_armed,
-                wanted,
-                wanted_arg,
-            })
+            sift_rs_tier_pf_table_step(
+                rel, pin, g, owner_cx, pf_slot, next_g, cb_armed, wanted, wanted_arg,
+            )
         });
     }
 }
-pub(crate) struct SiftTierUploadOptsArgs<'a0> {
-    pub(crate) be: *mut CTierBackend,
-    pub(crate) key: *const c_char,
-    pub(crate) part: *const sift_pg_col::host::types::CSiftPart,
-    pub(crate) policy_id: u32,
-    pub(crate) now: i64,
-    pub(crate) v2: bool,
-    pub(crate) rref: *mut SiftTierPartRefC,
-    pub(crate) err: &'a0 mut SiftTierErrC,
-}
+
 pub(crate) unsafe fn sift_tier_upload_opts(
-    SiftTierUploadOptsArgs {
-        be,
-        key,
-        part,
-        policy_id,
-        now,
-        v2,
-        rref,
-        err,
-    }: SiftTierUploadOptsArgs<'_>,
+    be: *mut CTierBackend,
+    key: *const c_char,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    policy_id: u32,
+    now: i64,
+    v2: bool,
+    rref: *mut SiftTierPartRefC,
+    err: &mut SiftTierErrC,
 ) -> c_int {
     unsafe {
         pg_global::result_out(SIFT_TIER_OK, |rc| {
-            sift_rs_tier_upload_opts(SiftRsTierUploadOptsArgs {
-                be,
-                key,
-                part,
-                policy_id,
-                now,
-                v2,
-                rref,
-                tier_err: err,
-                rc_out: rc,
-            })
+            sift_rs_tier_upload_opts(be, key, part, policy_id, now, v2, rref, err, rc)
         })
     }
 }
@@ -206,41 +174,20 @@ pub(crate) unsafe fn sift_tier_mark_exists(
         })
     }
 }
-pub(crate) struct SiftTierSweepKeyArgs<'a0, 'a1> {
-    pub(crate) be: *mut CTierBackend,
-    pub(crate) scope: u64,
-    pub(crate) key: *const c_char,
-    pub(crate) refs: *const SiftTierPartRefC,
-    pub(crate) n: c_int,
-    pub(crate) gate: &'a0 CTierSweepGate,
-    pub(crate) tally: &'a1 mut CTierSweepTally,
-    pub(crate) err: *mut SiftTierErrC,
-}
+
 pub(crate) unsafe fn sift_tier_sweep_key(
-    SiftTierSweepKeyArgs {
-        be,
-        scope,
-        key,
-        refs,
-        n,
-        gate,
-        tally,
-        err,
-    }: SiftTierSweepKeyArgs<'_, '_>,
+    be: *mut CTierBackend,
+    scope: u64,
+    key: *const c_char,
+    refs: *const SiftTierPartRefC,
+    n: c_int,
+    gate: &CTierSweepGate,
+    tally: &mut CTierSweepTally,
+    err: *mut SiftTierErrC,
 ) -> c_int {
     unsafe {
         pg_global::result_out(SIFT_TIER_OK, |rc| {
-            sift_rs_tier_sweep_key(SiftRsTierSweepKeyArgs {
-                be,
-                scope,
-                key,
-                refs,
-                n,
-                gate,
-                tally: &mut *tally,
-                tier_err: err,
-                rc_out: rc,
-            })
+            sift_rs_tier_sweep_key(be, scope, key, refs, n, gate, &mut *tally, err, rc)
         })
     }
 }
@@ -283,16 +230,16 @@ pub(crate) unsafe fn sift_curl_multi_pop(
     unsafe {
         let mut held = ptr::null_mut();
         let found = pg_global::result_out(false, |f_out| {
-            sift_rs_curl_multi_pop(SiftRsCurlMultiPopArgs {
-                c: c.cast(),
+            sift_rs_curl_multi_pop(
+                c.cast(),
                 owner,
-                req_out: req_out.cast(),
+                req_out.cast(),
                 ud_out,
                 status_out,
-                held_out: &mut held,
-                found_out: f_out,
-                tier_err: err,
-            })
+                &mut held,
+                f_out,
+                err,
+            )
         });
         if !held.is_null() {
             sift_curl_c_rethrow(held);
@@ -339,16 +286,16 @@ pub(crate) unsafe fn curl_perform_status(
             let mut retry_after_s: c_long = 0;
             let (mut held, mut tier_rc) = (ptr::null_mut(), SIFT_TIER_OK);
             let st = crate::guard::run_ffi(err, || {
-                sift_rs_curl_perform_once(SiftRsCurlPerformOnceArgs {
+                sift_rs_curl_perform_once(
                     c,
                     r,
                     tier_err,
-                    again_out: &mut again,
-                    retry_after_out: &mut retry_after_s,
-                    aborted_out: &mut aborted,
-                    held_out: &mut held,
-                    rc_out: &mut tier_rc,
-                })
+                    &mut again,
+                    &mut retry_after_s,
+                    &mut aborted,
+                    &mut held,
+                    &mut tier_rc,
+                )
             });
             sift_pg_base::try_status!(st);
             if !held.is_null() {
@@ -387,16 +334,16 @@ pub unsafe extern "C" fn sift_curl_perform(
             let mut retry_after_s: c_long = 0;
             let mut held = ptr::null_mut();
             let rc = pg_global::result_out(SIFT_TIER_OK, |st_out| {
-                sift_rs_curl_perform_once(SiftRsCurlPerformOnceArgs {
+                sift_rs_curl_perform_once(
                     c,
                     r,
-                    tier_err: err,
-                    again_out: &mut again,
-                    retry_after_out: &mut retry_after_s,
-                    aborted_out: &mut aborted,
-                    held_out: &mut held,
-                    rc_out: st_out,
-                })
+                    err,
+                    &mut again,
+                    &mut retry_after_s,
+                    &mut aborted,
+                    &mut held,
+                    st_out,
+                )
             });
             if !held.is_null() {
                 sift_curl_c_rethrow(held);

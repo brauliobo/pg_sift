@@ -343,27 +343,16 @@ unsafe fn find_tier_one(
     t.state.pages_read += pages;
     Ok(found)
 }
-struct PrepareTierOpsArgs<'a0, 'a1, 'a2> {
+
+unsafe fn prepare_tier_ops(
     rel: *mut sift_abi::HostRel,
-    t: &'a0 mut MfTree,
-    meta: &'a1 SiftColMetaPageData,
+    t: &mut MfTree,
+    meta: &SiftColMetaPageData,
     set_tier: *const SiftTierPartRef,
     nset_in: c_int,
     drop_tier_gens: *const u64,
     ndrop_in: c_int,
-    expire_gens: &'a2 [u64],
-}
-unsafe fn prepare_tier_ops(
-    PrepareTierOpsArgs {
-        rel,
-        t,
-        meta,
-        set_tier,
-        nset_in,
-        drop_tier_gens,
-        ndrop_in,
-        expire_gens,
-    }: PrepareTierOpsArgs<'_, '_, '_>,
+    expire_gens: &[u64],
 ) -> Result<Vec<TierOp>, SiftError> {
     unsafe {
         if meta.tier_dir_blk == INVALID_BLOCK_NUMBER && meta.ntier_parts != 0 {
@@ -497,16 +486,16 @@ pub(crate) fn build_tier_inner(
             return Ok(());
         }
         let meta = t.meta.clone();
-        let ops = prepare_tier_ops(PrepareTierOpsArgs {
+        let ops = prepare_tier_ops(
             rel,
             t,
-            meta: &meta,
-            set_tier: e.set_tier,
-            nset_in: e.nset_tier,
-            drop_tier_gens: e.drop_tier_gens,
-            ndrop_in: e.ndrop_tier,
+            &meta,
+            e.set_tier,
+            e.nset_tier,
+            e.drop_tier_gens,
+            e.ndrop_tier,
             expire_gens,
-        })?;
+        )?;
         let created_start = created.blks.len();
         let mut ctx = TierEditCtx {
             rel,

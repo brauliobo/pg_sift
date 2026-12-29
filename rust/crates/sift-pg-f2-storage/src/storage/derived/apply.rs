@@ -8,7 +8,6 @@ use crate::host::sift_derived_progress_carried;
 use crate::host::sift_preagg_refresh_stats;
 use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::host_result;
 const SIFT_DPART_CLEAN_CARRY: c_int = 0;
 use crate::f2::consts::SIFT_DPART_UNSETTLED_CARRY;
 const SIFT_DPART_DEFERRED_CARRY: c_int = 2;
@@ -60,13 +59,12 @@ unsafe fn sift_r3_derived_next_record_try(
 unsafe fn sift_r3_derived_append_carried_try(
     build: *mut c_void,
     rec: *const u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         host_try_unit(err, || {
             sift_derived_append_carried(build, rec.cast());
         })
-    }
+    })
 }
 #[inline]
 unsafe fn sift_r3_derived_carry_records_try(
@@ -74,13 +72,12 @@ unsafe fn sift_r3_derived_carry_records_try(
     s: *const c_void,
     pos: *mut c_int,
     build: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         host_try_unit(err, || {
             sift_derived_carry_records(previous.cast(), s.cast(), pos, build);
         })
-    }
+    })
 }
 #[inline]
 unsafe fn sift_r3_derived_spool_write_try(
@@ -88,16 +85,15 @@ unsafe fn sift_r3_derived_spool_write_try(
     budget: u64,
     s: *const c_void,
     len: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         host_try_unit(err, || {
             if (*pending).is_null() {
                 *pending = (sift_spool_budget(budget as usize)).cast();
             }
             sift_spool_write((*pending).cast(), s.cast(), len);
         })
-    }
+    })
 }
 #[derive(Debug)]
 pub struct SiftRsDerivedApplyCarriedDispArgs<'a0> {
@@ -159,7 +155,7 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
                 kp.add(OFF_REC_SRC_NDEAD).cast::<u32>().write(0);
                 let fp = kp.add(OFF_REC_FLAGS).cast::<u32>();
                 fp.write(SIFT_DERIVED_UNSETTLED_DV | (fp.read() & !SIFT_DERIVED_GLOBAL_MEMBER));
-                host_result!(sift_r3_derived_append_carried_try(build, kept.as_ptr()))?;
+                sift_r3_derived_append_carried_try(build, kept.as_ptr())?;
                 if !by_granule {
                     break;
                 }
@@ -201,12 +197,7 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
                     }
                 }
             }
-            sift_pg_base::host_result!(sift_r3_derived_carry_records_try(
-                previous,
-                s.cast(),
-                pos_ptr,
-                build
-            ))?;
+            sift_r3_derived_carry_records_try(previous, s.cast(), pos_ptr, build)?;
             return Ok(());
         }
         if disp == SIFT_DPART_DEFERRED_PENDING && !previous.is_null() {
@@ -219,12 +210,7 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
             );
             if has_merge && prev_n > 0 {
                 let budget = build.byte_add(OFF_BUILD_BUDGET).cast::<u64>().read();
-                sift_pg_base::host_result!(sift_r3_derived_spool_write_try(
-                    pending,
-                    budget / 16,
-                    s.cast(),
-                    SIZEOF_SPART
-                ))?;
+                sift_r3_derived_spool_write_try(pending, budget / 16, s.cast(), SIZEOF_SPART)?;
             }
         }
         let _ = SIFT_AM_PREAGG;

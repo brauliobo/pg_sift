@@ -250,7 +250,7 @@ pub fn find_parts_rs(
                 "partition {part_id} is not in the manifest"
             )));
         }
-        let entry = { *mr.entries };
+        let entry = *mr.entries;
         {
             pg_free(mr.entries)
         };
@@ -656,36 +656,20 @@ pub fn partentry_disk_tail_blk(e: &CSiftPartitionEntry) -> u32 {
         INVALID_BLOCK_NUMBER
     }
 }
-#[derive(Debug)]
-pub struct ManifestCommitRsArgs {
-    pub rel: *mut HostRel,
-    pub part_id: u64,
-    pub key_lo: *const u8,
-    pub drop_gens: *const u64,
-    pub ndrop: i32,
-    pub add_parts: *const CSiftPartDesc,
-    pub nadd: i32,
-    pub key_sig: u32,
-    pub release: *const CExtent,
-    pub nrelease: i32,
-    pub update_scopes: *const c_void,
-    pub nupdate_scopes: i32,
-}
+
 pub fn manifest_commit_rs(
-    ManifestCommitRsArgs {
-        rel,
-        part_id,
-        key_lo,
-        drop_gens,
-        ndrop,
-        add_parts,
-        nadd,
-        key_sig,
-        release,
-        nrelease,
-        update_scopes,
-        nupdate_scopes,
-    }: ManifestCommitRsArgs,
+    rel: *mut HostRel,
+    part_id: u64,
+    key_lo: *const u8,
+    drop_gens: *const u64,
+    ndrop: i32,
+    add_parts: *const CSiftPartDesc,
+    nadd: i32,
+    key_sig: u32,
+    release: *const CExtent,
+    nrelease: i32,
+    update_scopes: *const c_void,
+    nupdate_scopes: i32,
 ) -> Result<u64, SiftError> {
     let mut c = sift_pg_base::req!(requests::CommitManifest; relation: rel.cast(), key: key_lo.cast_mut().cast(), drop_gens: drop_gens.cast_mut().cast(), parts: add_parts.cast_mut().cast(), release: release.cast_mut().cast(), scopes: update_scopes.cast_mut(), part_id: part_id, signature: u64::from(key_sig), drop_count: i64::from(ndrop), add_count: i64::from(nadd), release_count: i64::from(nrelease), update_count: i64::from(nupdate_scopes));
     c.call()?;
@@ -698,7 +682,7 @@ pub fn open_part_granule_rs(
 ) -> Result<(*mut c_char, CGranuleDesc, CGranuleView), SiftError> {
     unsafe {
         let (rec, gd) = part_read_granule_rs(rel, part, g)?;
-        let mut v: CGranuleView = { zeroed() };
+        let mut v: CGranuleView = zeroed();
         let mut eb = SiftErrBuf::default();
         let st = {
             sift_pg_base::guard::run_ffi(&mut eb, || {

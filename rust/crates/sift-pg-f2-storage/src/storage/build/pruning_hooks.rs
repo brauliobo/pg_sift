@@ -53,9 +53,8 @@ pub unsafe fn sift_f2d_pin_zones_try(
     pin: *mut c_void,
     leaf: c_int,
     out_ptr: &mut *mut CZone,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let mut out_c = ptr::null();
         let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(
@@ -67,23 +66,22 @@ pub unsafe fn sift_f2d_pin_zones_try(
         });
         *out_ptr = out_c.cast_mut().cast();
         st
-    }
+    })
 }
 #[inline]
 pub unsafe fn sift_f2d_skip_open_try(
     index: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out_ptr: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let mut r = ptr::null_mut();
         let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::part::skip_probe::sift_rs_skip_open(index, part, &mut r)
         });
         *out_ptr = r.cast();
         st
-    }
+    })
 }
 #[inline]
 pub unsafe fn sift_f2d_skip_query_try(
@@ -111,47 +109,31 @@ pub unsafe fn sift_f2d_skip_query_try(
         st
     }
 }
-#[derive(Debug)]
-pub struct SiftF2dSkipProbeKindTryArgs<'a0, 'a1, 'a2> {
-    pub index: *mut HostRel,
-    pub part: *const sift_pg_col::host::types::CSiftPart,
-    pub skip: *mut c_void,
-    pub sq: *mut c_void,
-    pub g: u32,
-    pub no_nulls: bool,
-    pub kind_out: &'a0 mut c_int,
-    pub out_res: &'a1 mut c_int,
-    pub err: &'a2 mut SiftErrBuf,
-}
+
 #[inline]
 pub unsafe fn sift_f2d_skip_probe_kind_try(
-    SiftF2dSkipProbeKindTryArgs {
-        index,
-        part,
-        skip,
-        sq,
-        g,
-        no_nulls,
-        kind_out,
-        out_res,
-        err,
-    }: SiftF2dSkipProbeKindTryArgs<'_, '_, '_>,
-) -> SiftStatus {
+    index: *mut HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    skip: *mut c_void,
+    sq: *mut c_void,
+    g: u32,
+    no_nulls: bool,
+    kind_out: &mut c_int,
+    out_res: &mut c_int,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
+        {
             crate::f2::storage::part::skip_probe::sift_rs_skip_probe_kind(
-                crate::f2::storage::part::skip_probe::SiftRsSkipProbeKindArgs {
-                    rel: index,
-                    part,
-                    r: skip.cast(),
-                    q: sq.cast(),
-                    g,
-                    no_nulls,
-                    kind_out,
-                    verdict_out: out_res,
-                },
+                index,
+                part,
+                skip.cast(),
+                sq.cast(),
+                g,
+                no_nulls,
+                kind_out,
+                out_res,
             )
-        })
+        }
     }
 }
 #[inline]
@@ -160,20 +142,21 @@ pub unsafe fn sift_f2d_lazy_granule_load_try(
     lg: *mut c_void,
     chunks: *const c_int,
     nc: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut bytes = 0u64;
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::granule::part::sift_r3_lazy_granule_load(
-                rel,
-                lg.cast(),
-                chunks,
-                nc,
-                &mut bytes,
-            )
-        })
-    }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut bytes = 0u64;
+        unsafe {
+            crate::guard::run_ffi(err, || {
+                crate::f2::storage::granule::part::sift_r3_lazy_granule_load(
+                    rel,
+                    lg.cast(),
+                    chunks,
+                    nc,
+                    &mut bytes,
+                )
+            })
+        }
+    })
 }
 #[inline]
 pub fn sift_f2d_part_dict_max(nn: u32) -> u32 {
@@ -260,16 +243,15 @@ pub unsafe fn sift_f2d_mf_find_key_try(
     rel: *mut HostRel,
     key: *const u8,
     out_entry: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(
             rel,
             key,
             out_entry.cast(),
             err,
         )
-    }
+    })
 }
 #[inline]
 pub unsafe fn sift_f2d_limit_defaults_attnum() -> i64 {
@@ -306,15 +288,16 @@ pub unsafe fn sift_f2d_key_trusted_gen_read(
     rel: *mut HostRel,
     hash_out: &mut u32,
     change_gen_out: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
-    let st = unsafe { read_col_meta_page(rel, &mut meta, err) };
-    if st == SiftStatus::Ok {
-        *hash_out = meta.active_key_order_hash;
-        *change_gen_out = meta.key_order_change_gen;
-    }
-    st
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
+        let st = unsafe { read_col_meta_page(rel, &mut meta, err) };
+        if st == SiftStatus::Ok {
+            *hash_out = meta.active_key_order_hash;
+            *change_gen_out = meta.key_order_change_gen;
+        }
+        st
+    })
 }
 pub unsafe fn sift_f2d_part_pd_head_try(
     rel: *mut HostRel,

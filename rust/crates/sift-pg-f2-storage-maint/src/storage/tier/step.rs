@@ -20,7 +20,7 @@ use crate::f2::storage::tier::policy::{
     CSiftTierPolicy, CTierPgOp, PG_DEBUG1, PG_WARNING, pg_ereport, tier_op,
 };
 use crate::f2::storage::tier::prefetch::CRemoteRange;
-use crate::f2::storage::tier::remote_api::{SiftTierUploadOptsArgs, sift_tier_upload_opts};
+use crate::f2::storage::tier::remote_api::sift_tier_upload_opts;
 use crate::f2::storage::tier::sweep::sift_tier_part_eligible;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
@@ -650,16 +650,16 @@ fn move_part(
             use_v2,
         );
         let mut err = SiftTierErrC::default();
-        let st = sift_tier_upload_opts(SiftTierUploadOptsArgs {
-            be: t.be,
-            key: key.as_ptr(),
-            part: (&raw const src).cast(),
-            policy_id: t.pol.policy_id,
-            now: current_ts(),
-            v2: use_v2,
+        let st = sift_tier_upload_opts(
+            t.be,
+            key.as_ptr(),
+            (&raw const src).cast(),
+            t.pol.policy_id,
+            current_ts(),
+            use_v2,
             rref,
-            err: &mut err,
-        });
+            &mut err,
+        );
         if st != SIFT_TIER_OK {
             warn_store("cannot move a part to object storage", &err);
             return Ok(TierMove::StoreFailed);

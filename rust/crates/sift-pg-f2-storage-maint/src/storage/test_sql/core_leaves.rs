@@ -142,29 +142,17 @@ fn fmt_f64_17g(v: f64) -> String {
     }
     format!("{v}")
 }
-struct LeavesOfGranuleArgs<'a0, 'a1, 'a2> {
+
+fn leaves_of_granule(
     rsi: *mut sift_abi::handles::ReturnSetInfo,
     rel: *mut HostRel,
-    f: &'a0 CSiftF2Rel,
-    schema: &'a1 CF2tColSchema,
+    f: &CSiftF2Rel,
+    schema: &CF2tColSchema,
     p: *const crate::f2::storage::abi::structs::CSiftPart,
     g: u32,
     dv: *const CDv,
-    pend: &'a2 [u64],
+    pend: &[u64],
     snap: *mut sift_abi::HostSnap,
-}
-fn leaves_of_granule(
-    LeavesOfGranuleArgs {
-        rsi,
-        rel,
-        f,
-        schema,
-        p,
-        g,
-        dv,
-        pend,
-        snap,
-    }: LeavesOfGranuleArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     let (_rec, gd, v) = open_part_granule_rs(rel, p, g)?;
     let mut eb = SiftErrBuf::default();
@@ -347,10 +335,10 @@ pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         let snap = pg_xact_ctx(8)?.snap;
         let mut fc = sift_pg_base::req!(requests::Storage; relation: (rel.raw()).cast(), kind: 1);
         fc.call()?;
-        let f2rel = { &*fc.store.cast::<CSiftF2Rel>() };
+        let f2rel = &*fc.store.cast::<CSiftF2Rel>();
         fc.kind = 0;
         fc.call()?;
-        let schema = { &*fc.schema.cast::<CF2tColSchema>() };
+        let schema = &*fc.schema.cast::<CF2tColSchema>();
         let (_, entries) = read_all_partitions(rel.raw())?;
         let mut eb = SiftErrBuf::default();
         for e in &entries {
@@ -375,19 +363,9 @@ pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
                         &eb,
                     )?;
                 }
-                let ng = { (*p).hdr.ngranules };
+                let ng = (*p).hdr.ngranules;
                 for g in 0..ng {
-                    leaves_of_granule(LeavesOfGranuleArgs {
-                        rsi: rsi.cast(),
-                        rel: rel.raw(),
-                        f: f2rel,
-                        schema,
-                        p,
-                        g,
-                        dv,
-                        pend: &pend,
-                        snap,
-                    })?;
+                    leaves_of_granule(rsi.cast(), rel.raw(), f2rel, schema, p, g, dv, &pend, snap)?;
                 }
             }
         }
@@ -412,21 +390,21 @@ pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
         let rel = RelGuard::open_col_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_NO)?;
         let mut fc = sift_pg_base::req!(requests::Storage; relation: (rel.raw()).cast(), kind: 1);
         fc.call()?;
-        let f = { &*fc.store.cast::<CSiftF2Rel>() };
+        let f = &*fc.store.cast::<CSiftF2Rel>();
         let ncols = f.ncols as usize;
-        let parents = { slice::from_raw_parts(f.parent, ncols) };
+        let parents = slice::from_raw_parts(f.parent, ncols);
         let mut granules = 0u64;
         let mut lists = 0u64;
         let mut blocks = 0u64;
         for_each_part_rs(rel.raw(), |e, pd| {
             let p = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
-            let ng = { (*p).hdr.ngranules };
+            let ng = (*p).hdr.ngranules;
             for g in 0..ng {
                 let (_rec, _gd, v) = open_part_granule_rs(rel.raw(), p, g)?;
                 for c in 0..ncols {
                     if parents[c] >= 0 && (c == 0 || parents[c - 1] != parents[c]) {
                         let col = i32::from(parents[c]);
-                        let mut lay: CArrayLayout = { zeroed() };
+                        let mut lay: CArrayLayout = zeroed();
                         let mut ok = false;
                         let mut clen: c_int = 0;
                         {
@@ -439,7 +417,7 @@ pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
                             )?;
                             sift_rs_granule_chunk_len(&v, c as c_int, &mut clen)?;
                         }
-                        let v_nrows = { u32::from((*v.hdr).nrows) };
+                        let v_nrows = u32::from((*v.hdr).nrows);
                         if !ok || lay.n_parents != v_nrows || lay.n_elems != clen as u32 {
                             return Err(crate::f2::storage::common::corrupt_err(format!(
                                 "Granule {g}: the lengths of column {col} do not give the elements of column {c}."
@@ -449,7 +427,7 @@ pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
                         for b in 0..=nb {
                             let idx = (b * 64).min(lay.n_parents) as usize;
                             let (bo, oo) =
-                                { (*lay.block_elem_off.add(b as usize), *lay.offsets.add(idx)) };
+                                (*lay.block_elem_off.add(b as usize), *lay.offsets.add(idx));
                             if bo != oo {
                                 return Err(crate::f2::storage::common::corrupt_err(format!(
                                     "Granule {g}: block {b} of column {col} starts at element {bo}, not {oo}."

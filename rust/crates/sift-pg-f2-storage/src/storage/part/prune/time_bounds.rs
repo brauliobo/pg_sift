@@ -31,27 +31,16 @@ fn eval_zone_probe(probe: ZoneProbe, z: &CZone, k: &CF2KeyRange, flags: u32) -> 
         }
     }
 }
-struct FirstTrueArgs<'a0> {
+
+unsafe fn first_true(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     zs: *const CSecDirEntry,
     ng: u32,
     col: c_int,
-    k: &'a0 CF2KeyRange,
+    k: &CF2KeyRange,
     flags: u32,
     probe: ZoneProbe,
-}
-unsafe fn first_true(
-    FirstTrueArgs {
-        rel,
-        part,
-        zs,
-        ng,
-        col,
-        k,
-        flags,
-        probe,
-    }: FirstTrueArgs<'_>,
 ) -> Result<u32, sift_host::SiftError> {
     let mut lo = 0u32;
     let mut hi = ng;
@@ -242,51 +231,51 @@ pub unsafe fn sift_rs_f2_granule_spans(
                 let mut g0 = 0u32;
                 let mut g1 = ng;
                 if kr.null_only && (lead_flags & SIFT_KEY_NULLS_FIRST) != 0 {
-                    g1 = first_true(FirstTrueArgs {
+                    g1 = first_true(
                         rel,
                         part,
                         zs,
                         ng,
-                        col: lead_col,
-                        k: kr,
-                        flags: lead_flags,
-                        probe: ZoneProbe::HoldsNoNulls,
-                    })?;
+                        lead_col,
+                        kr,
+                        lead_flags,
+                        ZoneProbe::HoldsNoNulls,
+                    )?;
                 } else if kr.null_only {
-                    g0 = first_true(FirstTrueArgs {
+                    g0 = first_true(
                         rel,
                         part,
                         zs,
                         ng,
-                        col: lead_col,
-                        k: kr,
-                        flags: lead_flags,
-                        probe: ZoneProbe::HoldsNulls,
-                    })?;
+                        lead_col,
+                        kr,
+                        lead_flags,
+                        ZoneProbe::HoldsNulls,
+                    )?;
                 } else if kr.has_lo || kr.has_hi {
                     if kr.has_lo {
-                        g0 = first_true(FirstTrueArgs {
+                        g0 = first_true(
                             rel,
                             part,
                             zs,
                             ng,
-                            col: lead_col,
-                            k: kr,
-                            flags: lead_flags,
-                            probe: ZoneProbe::ReachesRange,
-                        })?;
+                            lead_col,
+                            kr,
+                            lead_flags,
+                            ZoneProbe::ReachesRange,
+                        )?;
                     }
                     if kr.has_hi {
-                        g1 = first_true(FirstTrueArgs {
+                        g1 = first_true(
                             rel,
                             part,
                             zs,
                             ng,
-                            col: lead_col,
-                            k: kr,
-                            flags: lead_flags,
-                            probe: ZoneProbe::PassesRange,
-                        })?;
+                            lead_col,
+                            kr,
+                            lead_flags,
+                            ZoneProbe::PassesRange,
+                        )?;
                     }
                 }
                 if g0 >= g1 {

@@ -343,30 +343,17 @@ pub fn check_page_expect(
     Ok(())
 }
 
-#[derive(Debug)]
-pub struct ValidateStoreOpenMetaArgs<'a0, 'a1, 'a2> {
-    pub page: &'a0 [u8; BLCKSZ],
-    pub am_kind: u16,
-    pub min_size: usize,
-    pub known_compat: u64,
-    pub for_write: bool,
-    pub rel_name: &'a1 str,
-    pub is_table: bool,
-    pub index_ident: &'a2 str,
-}
 /// Validates Block 0 metapage headers, version, AM kind, CRC32C, struct size, and compat flags
 /// (`sift_store_open_meta` + `sift_meta_check_compat` in `meta.c`).
 pub fn validate_store_open_meta(
-    ValidateStoreOpenMetaArgs {
-        page,
-        am_kind,
-        min_size,
-        known_compat,
-        for_write,
-        rel_name,
-        is_table,
-        index_ident,
-    }: ValidateStoreOpenMetaArgs<'_, '_, '_>,
+    page: &[u8; BLCKSZ],
+    am_kind: u16,
+    min_size: usize,
+    known_compat: u64,
+    for_write: bool,
+    rel_name: &str,
+    is_table: bool,
+    index_ident: &str,
 ) -> Result<(), SiftError> {
     let kind_label = if is_table { "sift_table" } else { "sift index" };
     let rebuild_hint = || {

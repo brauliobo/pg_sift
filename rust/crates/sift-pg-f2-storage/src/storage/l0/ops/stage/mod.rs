@@ -73,7 +73,7 @@ sift_pg_base::pg_backend_local! {
 }
 use crate::f2::manifest::aux::sift_l0_bounds_widen;
 use crate::f2::storage::l0::rowbuf::CPartSpec;
-use crate::f2::storage::l0::rowbuf::buf_granule::{SiftR3RowbufAddArgs, sift_r3_rowbuf_add};
+use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_add;
 #[inline]
 unsafe fn same_bytes_opt(a: *const u8, b: *const u8, n: usize) -> bool {
     if n == 0 || a == b {
@@ -129,13 +129,15 @@ pub unsafe fn sift_r3_stg_rowbuf_drop_sub_try(
     parent: u32,
     ordered: bool,
     out: &mut c_int,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *out =
-            crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_sub(rb, sub, parent, ordered);
-    }
-    SiftStatus::Ok
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|_err| {
+        unsafe {
+            *out = crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_sub(
+                rb, sub, parent, ordered,
+            );
+        }
+        SiftStatus::Ok
+    })
 }
 #[inline]
 pub unsafe fn sift_r3_stg_rowbuf_drops_move_last(
@@ -309,10 +311,9 @@ fn flush_stage_rows_impl(
     at_end: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
+        let _eb = SiftErrBuf::default();
         if *st_total_rows_mut(st) > 0 {
-            let rc = sift_r3_stg_check_ser_conflict_try(rel, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_stg_check_ser_conflict_try(rel)?;
         }
         stage_compact(st)?;
         sift_r3_stage_flush_rows(rel, st, at_end)?;
@@ -522,33 +523,19 @@ fn bound_stages(keep: *const HostTransactionStage) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub(crate) struct StageRowImplArgs {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) st: *mut HostTransactionStage,
-    pub(crate) p: *mut CStagePart,
-    pub(crate) key: *const u8,
-    pub(crate) tid: u64,
-    pub(crate) xmin: u32,
-    pub(crate) cmin: u32,
-    pub(crate) sub: u32,
-    pub(crate) cells: *const u8,
-    pub(crate) elem: *const *const u8,
-    pub(crate) row_bounds: *const CL0Bounds,
-}
+
 fn stage_row_impl(
-    StageRowImplArgs {
-        rel,
-        st,
-        p,
-        key,
-        tid,
-        xmin,
-        cmin,
-        sub,
-        cells,
-        elem,
-        row_bounds,
-    }: StageRowImplArgs,
+    rel: *mut HostRel,
+    st: *mut HostTransactionStage,
+    p: *mut CStagePart,
+    key: *const u8,
+    tid: u64,
+    xmin: u32,
+    cmin: u32,
+    sub: u32,
+    cells: *const u8,
+    elem: *const *const u8,
+    row_bounds: *const CL0Bounds,
 ) -> Result<(), SiftError> {
     unsafe {
         let rb = (*p).rb;
@@ -588,16 +575,16 @@ fn stage_row_impl(
         }
         let mut eb = SiftErrBuf::default();
         let rc = sift_pg_base::guard::run_ffi(&mut eb, || {
-            sift_r3_rowbuf_add(SiftR3RowbufAddArgs {
-                rb: rb.cast(),
+            sift_r3_rowbuf_add(
+                rb.cast(),
                 tid,
                 xmin,
                 cmin,
-                subxid: sub,
+                sub,
                 key,
-                cells: cells.cast(),
-                elem: elem.cast(),
-            })
+                cells.cast(),
+                elem.cast(),
+            )
         });
         sift_r3_mcxt_switch(old);
         sift_pg_base::pg::error::check_status(rc, &eb)?;
@@ -608,8 +595,7 @@ fn stage_row_impl(
             }
         }
         stage_row_added_impl(st, p, tid)?;
-        let rc = sift_r3_stg_bulk_when_loading_try(rel, st, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_r3_stg_bulk_when_loading_try(rel, st)?;
         if *st_bulk_rows_mut(st) > 0 {
             stage_compact(st)?;
             sift_r3_stage_bulk_check(rel, st, p)?;
@@ -672,7 +658,7 @@ fn add_delete_impl(
     unsafe {
         let ndels_p = st_ndels_mut(st);
         let cap_p = st_capdels_mut(st);
-        let mut eb = SiftErrBuf::default();
+        let _eb = SiftErrBuf::default();
         if *ndels_p == *cap_p {
             let ncap = ((*cap_p) * 2).max(64);
             let nd: *mut CStageDel = rb_alloc_typed(st_cx(st), ncap as usize, false)?;
@@ -714,8 +700,7 @@ fn add_delete_impl(
         let flush_cap = (wm / bytes).max(4096).min((MAX_ALLOC_SIZE as u64) / bytes) as u32;
         if ((idx + 1) as u32) >= flush_cap {
             let mut rel = ptr::null_mut();
-            let rc = sift_r3_stg_open_rel_for_del_try(*st_relid_mut(st), &mut rel, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_stg_open_rel_for_del_try(*st_relid_mut(st), &mut rel)?;
             let res = flush_rows_and_deletes_impl(rel.cast(), st, false, false);
             sift_r3_stg_rel_close(rel.cast());
             res?;

@@ -1,5 +1,16 @@
 use super::*;
 use sift_pg_base::zero::FromZeros;
+#[inline]
+unsafe fn add_sec_flagged<T>(
+    secs: &mut [CSecInput; 27],
+    nsec: &mut c_int,
+    tag: u16,
+    flags: u16,
+    data: *const T,
+    len: u64,
+) {
+    unsafe { sift_part_add_section(secs.as_mut_ptr(), nsec, tag, flags, data.cast(), len, false) };
+}
 pub(crate) unsafe fn add_nonnull_sec(
     secs: *mut CSecInput,
     nsec: &mut c_int,
@@ -47,72 +58,67 @@ pub(crate) fn part_rows_writer_finish_impl(
         };
         let rc = unsafe { sift_r3_gpw_encode_schema_init_try(&mut schema, &mut eb) };
         sift_pg_base::pg::error::check_status(rc, &eb)?;
-        part_encode_schema_impl(PartEncodeSchemaImplArgs {
-            out: &mut schema,
-            nc: w.nc,
-            cols: batch.map_or(w.col_tmpl, |r| r.cols),
-            kinds: ptr::null(),
-            sort_cols: w.sort_cols.as_ptr(),
-            sort_flags: w.sort_flags.as_ptr(),
-            nsort: w.nsort,
-            promos: w.promos,
-            npromo: w.npromo,
-            col_ids: batch.map_or(ptr::null(), |r| r.col_ids.cast()),
-            ncol_ids: batch.map_or(0, |r| r.ncol_ids),
-            has_defaults: batch.is_some_and(|r| r.defaults_len > 0),
-            defaults_stamp: batch.map_or(0, |r| r.defaults_stamp),
-        })?;
+        part_encode_schema_impl(
+            &mut schema,
+            w.nc,
+            batch.map_or(w.col_tmpl, |r| r.cols),
+            ptr::null(),
+            w.sort_cols.as_ptr(),
+            w.sort_flags.as_ptr(),
+            w.nsort,
+            w.promos,
+            w.npromo,
+            batch.map_or(ptr::null(), |r| r.col_ids.cast()),
+            batch.map_or(0, |r| r.ncol_ids),
+            batch.is_some_and(|r| r.defaults_len > 0),
+            batch.map_or(0, |r| r.defaults_stamp),
+        )?;
         let mut secs = [CSecInput::default(); 27];
         let mut nsec: c_int = 0;
         let mut pin = CPartIn::default();
         unsafe {
-            sift_part_add_section(
-                secs.as_mut_ptr(),
+            add_sec_flagged(
+                &mut secs,
                 &mut nsec,
                 SEC_SCHEMA,
                 SIFT_SEC_FLAG_REQUIRED,
-                schema.data.cast(),
+                schema.data,
                 schema.len as u64,
-                false,
             );
             if let Some(input) = batch.filter(|r| r.defaults_len > 0) {
-                sift_part_add_section(
-                    secs.as_mut_ptr(),
+                add_sec_flagged(
+                    &mut secs,
                     &mut nsec,
                     SEC_SCHEMA_DEFAULTS,
                     0,
-                    input.defaults.cast(),
+                    input.defaults,
                     input.defaults_len,
-                    false,
                 );
             }
-            sift_part_add_section(
-                secs.as_mut_ptr(),
+            add_sec_flagged(
+                &mut secs,
                 &mut nsec,
                 SEC_GRANULE_DIR,
                 SIFT_SEC_FLAG_REQUIRED,
-                w.dir.cast(),
+                w.dir,
                 (w.ng as u64) * core::mem::size_of::<CGranuleDesc>() as u64,
-                false,
             );
-            sift_part_add_section(
-                secs.as_mut_ptr(),
+            add_sec_flagged(
+                &mut secs,
                 &mut nsec,
                 SEC_GRANULES,
                 SIFT_SEC_FLAG_REQUIRED | SIFT_SEC_FLAG_NO_CRC,
-                w.gdata.data.cast(),
+                w.gdata.data,
                 w.gdata.len,
-                false,
             );
             if w.dictsec.len > 0 {
-                sift_part_add_section(
-                    secs.as_mut_ptr(),
+                add_sec_flagged(
+                    &mut secs,
                     &mut nsec,
                     SEC_DICTS,
                     SIFT_SEC_FLAG_REQUIRED,
-                    w.dictsec.data.cast(),
+                    w.dictsec.data,
                     w.dictsec.len,
-                    false,
                 );
             }
         }
@@ -388,17 +394,17 @@ pub(crate) fn part_rows_writer_finish_impl(
             if w.tier >= SIFT_TIER_WARM_L1 || (w.level > 0 && explicit_skip) {
                 let mut ok = false;
                 let rc = unsafe {
-                    sift_r3_gpw_skip_build_try(SiftR3GpwSkipBuildTryArgs {
+                    sift_r3_gpw_skip_build_try(
                         rows,
-                        gstart: w.gstart,
-                        ng: w.ng,
-                        dicts: w.dicts.cast(),
-                        promos: w.promos,
-                        aux: (&raw mut aux),
-                        out_buf: &mut skipsec,
-                        ok: &mut ok,
-                        err: &mut eb,
-                    })
+                        w.gstart,
+                        w.ng,
+                        w.dicts.cast(),
+                        w.promos,
+                        (&raw mut aux),
+                        &mut skipsec,
+                        &mut ok,
+                        &mut eb,
+                    )
                 };
                 sift_pg_base::pg::error::check_status(rc, &eb)?;
                 if ok {

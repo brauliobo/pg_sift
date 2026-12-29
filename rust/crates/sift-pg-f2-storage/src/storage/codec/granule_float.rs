@@ -43,29 +43,17 @@ pub unsafe fn sift_alp_npatch(vals: *const f64, keys: *const i64, nn: c_int) -> 
     }
     count
 }
-pub(crate) struct SiftRsAlpPutBytesArgs<'a0, 'a1, 'a2> {
-    pub(crate) blob: *const u8,
-    pub(crate) blob_len: usize,
-    pub(crate) vals: *const f64,
-    pub(crate) keys: *const i64,
-    pub(crate) nn: c_int,
-    pub(crate) npatch: u32,
-    pub(crate) out_ptr: &'a0 mut *mut u8,
-    pub(crate) out_len: &'a1 mut usize,
-    pub(crate) out_cap: &'a2 mut usize,
-}
+
 pub(crate) unsafe fn sift_rs_alp_put_bytes(
-    SiftRsAlpPutBytesArgs {
-        blob,
-        blob_len,
-        vals,
-        keys,
-        nn,
-        npatch,
-        out_ptr,
-        out_len,
-        out_cap,
-    }: SiftRsAlpPutBytesArgs<'_, '_, '_>,
+    blob: *const u8,
+    blob_len: usize,
+    vals: *const f64,
+    keys: *const i64,
+    nn: c_int,
+    npatch: u32,
+    out_ptr: &mut *mut u8,
+    out_len: &mut usize,
+    out_cap: &mut usize,
 ) {
     unsafe {
         let mut out = Vec::with_capacity(8 + blob_len + 8 + (npatch as usize) * 12);

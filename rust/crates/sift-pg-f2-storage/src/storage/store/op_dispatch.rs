@@ -453,27 +453,16 @@ pub(super) fn granule_dir(
 ) -> Result<*mut c_void, SiftError> {
     unsafe { pg_try(move || sift_part_granule_dir(rel, part).cast()) }
 }
-pub(super) struct OpenReaderArgs {
-    pub(super) rel: *mut sift_abi::HostRel,
-    pub(super) part: *mut sift_pg_col::host::types::CSiftPart,
-    pub(super) want: *mut c_void,
-    pub(super) desc: *mut CGranuleDesc,
-    pub(super) rec: *mut c_void,
-    pub(super) reader: *mut c_void,
-    pub(super) granule: u64,
-    pub(super) col: u64,
-}
+
 pub(super) fn open_reader(
-    OpenReaderArgs {
-        rel,
-        part,
-        want,
-        desc,
-        rec,
-        reader,
-        granule,
-        col,
-    }: OpenReaderArgs,
+    rel: *mut sift_abi::HostRel,
+    part: *mut sift_pg_col::host::types::CSiftPart,
+    want: *mut c_void,
+    desc: *mut CGranuleDesc,
+    rec: *mut c_void,
+    reader: *mut c_void,
+    granule: u64,
+    col: u64,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {

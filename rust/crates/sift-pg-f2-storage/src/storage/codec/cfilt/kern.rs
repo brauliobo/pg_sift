@@ -147,29 +147,17 @@ unsafe fn offsets_in_range(
         }
     }
 }
-struct HpackTailTestArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    bytes: &'a0 [u8],
+
+fn hpack_tail_test(
+    bytes: &[u8],
     bits: u32,
     n: u32,
     done: u32,
-    live: Option<&'a1 [u64]>,
-    bm: Option<(&'a2 [u64], u64)>,
-    t: Option<&'a3 CfTest<'a4>>,
+    live: Option<&[u64]>,
+    bm: Option<(&[u64], u64)>,
+    t: Option<&CfTest<'_>>,
     base: i64,
-    out: &'a5 mut [u64],
-}
-fn hpack_tail_test(
-    HpackTailTestArgs {
-        bytes,
-        bits,
-        n,
-        done,
-        live,
-        bm,
-        t,
-        base,
-        out,
-    }: HpackTailTestArgs<'_, '_, '_, '_, '_, '_>,
+    out: &mut [u64],
 ) {
     let mut u = [0u64; BLOCK as usize];
     for w in (done / 64) as usize..words_of(n) {
@@ -307,17 +295,17 @@ pub unsafe extern "C" fn sift_cf_for(
     };
     let rt = test_to_rust(test);
     let bm_ref = bm.as_ref().map(|(b, lim)| (b.as_slice(), *lim));
-    hpack_tail_test(HpackTailTestArgs {
+    hpack_tail_test(
         bytes,
         bits,
-        n: cf.n,
+        cf.n,
         done,
         live,
-        bm: bm_ref,
-        t: Some(&rt),
-        base: cf.base,
-        out: out_slice,
-    });
+        bm_ref,
+        Some(&rt),
+        cf.base,
+        out_slice,
+    );
     if bm.is_some() && test.kind == SiftCfKind::NSet {
         invert_bits(out_slice, cf.n);
     }
@@ -381,17 +369,17 @@ pub unsafe extern "C" fn sift_cf_dict(c: *const SiftCfDict, out: *mut u64) -> Si
         } else {
             slice::from_raw_parts(d.packed, total)
         };
-        hpack_tail_test(HpackTailTestArgs {
+        hpack_tail_test(
             bytes,
             bits,
-            n: d.n,
+            d.n,
             done,
             live,
-            bm: Some((match_slice, lim)),
-            t: None,
-            base: 0,
-            out: out_slice,
-        });
+            Some((match_slice, lim)),
+            None,
+            0,
+            out_slice,
+        );
         finish_live(out_slice, live, d.n)
     }
 }

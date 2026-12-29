@@ -336,16 +336,16 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
         }
         let what = what.ok_or_else(|| err_msg(format!("the part has no section 0x{tag1:04x}")))?;
         let old_ext = part_blocks_rs(part)?;
-        let nd = write_rewritten_part(WriteRewrittenPartArgs {
+        let nd = write_rewritten_part(
             rel,
-            part_id: entry.part_id as u32,
-            level: fdesc.level,
-            hdr: &hdr,
-            min_xid: fdesc.min_xid,
-            max_xid: fdesc.max_xid,
-            secdir: &secdir,
-            sec_bufs: &sec_bufs,
-        })?;
+            entry.part_id as u32,
+            fdesc.level,
+            &hdr,
+            fdesc.min_xid,
+            fdesc.max_xid,
+            &secdir,
+            &sec_bufs,
+        )?;
         let mut d = fdesc;
         d.part_gen = nd.part_gen;
         d.header_blk = nd.header_blk;
@@ -362,20 +362,18 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
         };
         let drop_gen = fdesc.part_gen;
         let _ = crate::f2::storage::test_sql::common::manifest_commit_rs(
-            crate::f2::storage::test_sql::common::ManifestCommitRsArgs {
-                rel,
-                part_id: entry.part_id,
-                key_lo: entry.key_lo.as_ptr(),
-                drop_gens: &drop_gen,
-                ndrop: 1,
-                add_parts: &d,
-                nadd: 1,
-                key_sig,
-                release: old_ext.as_ptr(),
-                nrelease: old_ext.len() as i32,
-                update_scopes: ptr::null(),
-                nupdate_scopes: 0,
-            },
+            rel,
+            entry.part_id,
+            entry.key_lo.as_ptr(),
+            &drop_gen,
+            1,
+            &d,
+            1,
+            key_sig,
+            old_ext.as_ptr(),
+            old_ext.len() as i32,
+            ptr::null(),
+            0,
         )?;
         Ok(what)
     }

@@ -1,8 +1,8 @@
 pub mod tail;
 pub use self::tail::{
-    SiftR3DvImageMergeArgs, sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_gran_bits,
-    sift_r3_dv_image_merge, sift_r3_dv_image_read, sift_r3_dv_read_masks, sift_r3_dv_read_stream,
-    sift_r3_dv_release, sift_r3_dv_settle_part, sift_r3_dv_walk_begin, sift_r3_dv_walk_next,
+    sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_gran_bits, sift_r3_dv_image_merge,
+    sift_r3_dv_image_read, sift_r3_dv_read_masks, sift_r3_dv_read_stream, sift_r3_dv_release,
+    sift_r3_dv_settle_part, sift_r3_dv_walk_begin, sift_r3_dv_walk_next,
 };
 use super::*;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};

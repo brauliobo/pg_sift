@@ -182,7 +182,7 @@ pub(crate) fn gbuf_ensure_chunks_impl(
             sift_r3_lazy_granule_load(rel, lazy.cast::<CLazyGranule>(), chunks, nchunks, &mut out)?;
             return Ok(out);
         }
-        let hdr = { *gb.view().byte_add(16).cast::<*const u8>() };
+        let hdr = *gb.view().byte_add(16).cast::<*const u8>();
         let chunks_arr = hdr.add(16).cast::<CChunkRef>();
         let (total_chunks, prefix_len, rec) = (*gb.nchunks(), *gb.prefix_len(), *gb.rec());
         let mut reqs: Vec<SliceReq> = Vec::with_capacity(nchunks as usize);

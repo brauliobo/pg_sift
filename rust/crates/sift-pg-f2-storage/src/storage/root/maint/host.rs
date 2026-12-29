@@ -7,9 +7,7 @@ use crate::f2::manifest::mf::rt_write::manifest_commit_many_inner;
 use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::root::maint::inspect::sift_f2s3_insp_page_cat_rs;
-use crate::f2::storage::root::maint::pack::{
-    PackCand, PackGroupC, SiftF2s3PackMatchSwapRsArgs, sift_f2s3_pack_match_swap_rs,
-};
+use crate::f2::storage::root::maint::pack::{PackCand, PackGroupC, sift_f2s3_pack_match_swap_rs};
 use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -146,16 +144,16 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 let mut si = [0i32; SIFT_PACKED_MAX_SLOTS];
                 let mut li = [0i32; SIFT_PACKED_MAX_SLOTS];
                 let mut rb = [INVALID_BLOCK_NUMBER; SIFT_PACKED_MAX_SLOTS];
-                let k = sift_f2s3_pack_match_swap_rs(SiftF2s3PackMatchSwapRsArgs {
-                    c: cands,
-                    slots: grp.slots.as_ptr(),
-                    n: grp.n,
-                    parts: parts.cast(),
+                let k = sift_f2s3_pack_match_swap_rs(
+                    cands,
+                    grp.slots.as_ptr(),
+                    grp.n,
+                    parts.cast(),
                     np,
-                    out_slot_idx: si.as_mut_ptr(),
-                    out_live_idx: li.as_mut_ptr(),
-                    out_rel_blk: rb.as_mut_ptr(),
-                }) as usize;
+                    si.as_mut_ptr(),
+                    li.as_mut_ptr(),
+                    rb.as_mut_ptr(),
+                ) as usize;
                 let r0 = nrel;
                 for m in 0..k {
                     let pd = *parts.add(li[m] as usize);

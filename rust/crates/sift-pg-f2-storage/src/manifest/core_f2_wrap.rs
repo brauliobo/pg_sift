@@ -506,31 +506,18 @@ pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_leave(
         }
     }
 }
-pub(crate) struct SiftF2PgSweepWalkTryArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) emit: SiftF2BlockEmitFn,
-    pub(crate) ctx: *mut c_void,
-    pub(crate) out_meta_bytes: *mut u8,
-    pub(crate) meta_cap: usize,
-    pub(crate) out_root: *mut u8,
-    pub(crate) out_slabs: &'a0 mut CSiftFsmSlabDir,
-    pub(crate) out_why: &'a1 mut *const c_char,
-    pub(crate) out_ok: &'a2 mut bool,
-    pub(crate) err: &'a3 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn sift_f2_pg_sweep_walk_try(
-    SiftF2PgSweepWalkTryArgs {
-        rel,
-        emit,
-        ctx,
-        out_meta_bytes,
-        meta_cap,
-        out_root,
-        out_slabs,
-        out_why,
-        out_ok,
-        err,
-    }: SiftF2PgSweepWalkTryArgs<'_, '_, '_, '_>,
+    rel: *mut HostRel,
+    emit: SiftF2BlockEmitFn,
+    ctx: *mut c_void,
+    out_meta_bytes: *mut u8,
+    meta_cap: usize,
+    out_root: *mut u8,
+    out_slabs: &mut CSiftFsmSlabDir,
+    out_why: &mut *const c_char,
+    out_ok: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_ok = false;

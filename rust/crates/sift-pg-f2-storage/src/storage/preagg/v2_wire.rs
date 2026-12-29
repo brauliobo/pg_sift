@@ -125,14 +125,13 @@ pub(crate) unsafe fn sift_r3_part_read_sec_bytes_try(
     off: u64,
     len: u64,
     out: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         host_try_unit(err, || {
             let sec = sift_part_section(part, tag);
             sift_part_read_section_bytes(rel, part, sec, off, len, out.cast());
         })
-    }
+    })
 }
 #[inline]
 unsafe fn sift_r3_part_sec_len_try(
@@ -221,14 +220,7 @@ pub(crate) fn preagg_read_raw(
     out: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
-        sift_pg_base::host_result!(sift_r3_part_read_sec_bytes_try(
-            rel,
-            part,
-            sec_tag,
-            sec_base + off,
-            len,
-            out.cast()
-        ))
+        sift_r3_part_read_sec_bytes_try(rel, part, sec_tag, sec_base + off, len, out.cast())
     }?;
     Ok(())
 }

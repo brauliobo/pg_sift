@@ -34,8 +34,8 @@ pub fn cstr_str<'a>(p: *const c_char) -> &'a str {
     unsafe { crate::f2::storage::common::opt_cstr_str(p) }
 }
 use super::jsonb_key::{
-    JpathMakeKeyArgs, extract_bms, jpath_key_bytes, jpath_make_key, jpath_shm_lookup,
-    jpath_shm_store, plan_unhydrated_tail_hash,
+    extract_bms, jpath_key_bytes, jpath_make_key, jpath_shm_lookup, jpath_shm_store,
+    plan_unhydrated_tail_hash,
 };
 fn resolve_jsonb_leaf(
     st: *const CSiftF2Store,
@@ -130,16 +130,16 @@ fn path_granule_exact_impl(
         let data_len = (*gd).data_len as usize;
         let rec = pg_alloc_huge(ptr::null_mut(), data_len)?;
         let mut reader = MaybeUninit::<CExcReader>::zeroed();
-        let st = super::op_dispatch::open_reader(super::op_dispatch::OpenReaderArgs {
+        let st = super::op_dispatch::open_reader(
             rel,
-            part: part.cast_mut(),
-            want: want.as_ptr().cast_mut().cast(),
-            desc: gd.cast_mut().cast(),
+            part.cast_mut(),
+            want.as_ptr().cast_mut().cast(),
+            gd.cast_mut().cast(),
             rec,
-            reader: reader.as_mut_ptr().cast(),
-            granule: u64::from(exc.granule),
-            col: u64::from(exc.col),
-        });
+            reader.as_mut_ptr().cast(),
+            u64::from(exc.granule),
+            u64::from(exc.col),
+        );
         if let Err(e) = st {
             pg_free(rec);
             return Err(e);
@@ -544,16 +544,16 @@ fn sealed_paths(
         let plan = pl_op_plan.cast::<CPlanSnapshot>();
         let pl_ref = &*plan;
         let (leaves, overflow) = extract_bms(paths.cast())?;
-        let key_opt = jpath_make_key(JpathMakeKeyArgs {
+        let key_opt = jpath_make_key(
             rel,
             is_table,
             store,
-            plan: pl_ref,
-            leaves: &leaves,
+            pl_ref,
+            &leaves,
             overflow,
             limit,
             strict_leaf,
-        })?;
+        )?;
         let path_key = match &key_opt {
             None => PathKey::None,
             Some(k) if k.has_l0 => PathKey::Local,

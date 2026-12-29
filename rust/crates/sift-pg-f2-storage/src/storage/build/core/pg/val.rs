@@ -109,28 +109,16 @@ pub unsafe fn sift_r3_val_file_close(fd: c_int) {
     let mut r = sift_pg_base::req!(BuildMetadata; kind: 4, mode: 1, result_code: fd);
     unsafe { r.inspect() };
 }
-#[derive(Debug)]
-pub struct SiftR3ValFillVmWindowTryArgs<'a0, 'a1, 'a2> {
-    pub heap: *mut HostRel,
-    pub vm_buf: &'a0 mut c_int,
-    pub nblocks: u32,
-    pub start: u32,
-    pub count: u32,
-    pub words: *mut u64,
-    pub selected_add: &'a1 mut u32,
-    pub err: &'a2 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_r3_val_fill_vm_window_try(
-    SiftR3ValFillVmWindowTryArgs {
-        heap,
-        vm_buf,
-        nblocks,
-        start,
-        count,
-        words,
-        selected_add,
-        err,
-    }: SiftR3ValFillVmWindowTryArgs<'_, '_, '_>,
+    heap: *mut HostRel,
+    vm_buf: &mut c_int,
+    nblocks: u32,
+    start: u32,
+    count: u32,
+    words: *mut u64,
+    selected_add: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let mut vm = *vm_buf;
@@ -194,40 +182,22 @@ pub unsafe fn sift_r3_val_scan_ctx_end(
     };
     unsafe { r.inspect() };
 }
-#[derive(Debug)]
-pub struct SiftR3ValScanTidrangeTryArgs<'a0, 'a1, 'a2, 'a3> {
-    pub heap: *mut HostRel,
-    pub index: *mut HostRel,
-    pub snap: *mut sift_abi::HostSnap,
-    pub moves: *mut c_void,
-    pub scan_io: &'a0 mut *mut c_void,
-    pub slot: *mut sift_abi::HostSlot,
-    pub build_snap: *mut c_void,
-    pub lo_blk: u32,
-    pub hi_blk: u32,
-    pub mode: c_int,
-    pub arg: *mut c_void,
-    pub scanned: &'a1 mut u64,
-    pub cont_out: &'a2 mut bool,
-    pub err: &'a3 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_r3_val_scan_tidrange_try(
-    SiftR3ValScanTidrangeTryArgs {
-        heap,
-        index,
-        snap,
-        moves,
-        scan_io,
-        slot,
-        build_snap,
-        lo_blk,
-        hi_blk,
-        mode,
-        arg,
-        scanned,
-        cont_out,
-        err,
-    }: SiftR3ValScanTidrangeTryArgs<'_, '_, '_, '_>,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
+    moves: *mut c_void,
+    scan_io: &mut *mut c_void,
+    slot: *mut sift_abi::HostSlot,
+    build_snap: *mut c_void,
+    lo_blk: u32,
+    hi_blk: u32,
+    mode: c_int,
+    arg: *mut c_void,
+    scanned: &mut u64,
+    cont_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *cont_out = true;
     let res = (|| -> Result<(), SiftError> {

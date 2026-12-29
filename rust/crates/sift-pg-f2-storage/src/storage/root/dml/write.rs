@@ -119,27 +119,16 @@ pub(crate) unsafe fn sift_f2s3_write_plan_gran_runs_rs(
     *skipped_out = skipped;
     cnt as c_int
 }
-pub(crate) struct SiftF2s3WriteApplyProbeHitsRsArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) spec: *const sift_pg_base::abi::CSiftPartSpec,
-    pub(crate) stats: *mut sift_abi::handles::SiftAggScanStats,
-    pub(crate) slots: *const CSiftPartitionEntry,
-    pub(crate) nslots: c_int,
-    pub(crate) hits_in: *const ProbeDeadHitC,
-    pub(crate) nhits: c_int,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
-    SiftF2s3WriteApplyProbeHitsRsArgs {
-        rel,
-        spec,
-        stats,
-        slots,
-        nslots,
-        hits_in,
-        nhits,
-        err,
-    }: SiftF2s3WriteApplyProbeHitsRsArgs<'_>,
+    rel: *mut HostRel,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    slots: *const CSiftPartitionEntry,
+    nslots: c_int,
+    hits_in: *const ProbeDeadHitC,
+    nhits: c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
@@ -158,7 +147,7 @@ pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
             ];
             let runs = sort_and_group_probe_hits(&mut hits, &mut recs);
             let nsl = usize::try_from(nslots).unwrap_or(0);
-            let mut ceb = SiftErrBuf::default();
+            let _ceb = SiftErrBuf::default();
             for run in runs {
                 let pslot = usize::from(run.part_slot);
                 if pslot >= nsl {
@@ -168,16 +157,14 @@ pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
                 }
                 let e = &*slots.add(pslot);
                 let start = usize::try_from(run.start).unwrap_or(0);
-                let st = sift_f2s3_wr_apply_del_bulk_try(
+                sift_f2s3_wr_apply_del_bulk_try(
                     rel,
                     spec,
                     stats.cast(),
                     e,
                     recs.as_ptr().add(start),
                     run.count as c_int,
-                    &mut ceb,
-                );
-                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                )?;
             }
             Ok(())
         })
@@ -194,10 +181,9 @@ pub(crate) fn sift_f2s3_write_set_cic_scope_rs(validating: bool, deferred_out: *
     });
 }
 use crate::storage::root::dml::prims::{
-    SiftF2s3WrProbeIndexPartsTryArgs, sift_f2s3_wr_ambulkdelete_try, sift_f2s3_wr_aminsert_try,
-    sift_f2s3_wr_amvacuumcleanup_try, sift_f2s3_wr_apply_del_bulk_try, sift_f2s3_wr_overlay_rows,
-    sift_f2s3_wr_part_heads_try, sift_f2s3_wr_probe_index_parts_try, sift_f2s3_wr_settle_entry_try,
-    sift_f2s3_wr_step_spent,
+    sift_f2s3_wr_ambulkdelete_try, sift_f2s3_wr_aminsert_try, sift_f2s3_wr_amvacuumcleanup_try,
+    sift_f2s3_wr_apply_del_bulk_try, sift_f2s3_wr_overlay_rows, sift_f2s3_wr_part_heads_try,
+    sift_f2s3_wr_probe_index_parts_try, sift_f2s3_wr_settle_entry_try, sift_f2s3_wr_step_spent,
 };
 pub unsafe extern "C" fn sift_f2_aminsert(
     index: *mut HostRel,
@@ -362,16 +348,16 @@ pub(crate) unsafe fn track_probe_heap_try(
             let st = sift_f2_pg_horizon_vac_begin_try(rel, &mut ceb);
             sift_pg_base::pg::error::check_status(st, &ceb)?;
             let mut stats = [0u8; 128];
-            let st = sift_f2s3_wr_probe_index_parts_try(SiftF2s3WrProbeIndexPartsTryArgs {
+            let st = sift_f2s3_wr_probe_index_parts_try(
                 rel,
                 heap,
-                stats: stats.as_mut_ptr().cast(),
-                callback: ptr::null(),
-                callback_state: ptr::null_mut(),
-                validate: false,
-                probe_all: true,
-                err: &mut ceb,
-            });
+                stats.as_mut_ptr().cast(),
+                ptr::null(),
+                ptr::null_mut(),
+                false,
+                true,
+                &mut ceb,
+            );
             sift_horizon_vacuum_read_end(rel);
             sift_pg_base::pg::error::check_status(st, &ceb)?;
             Ok(())

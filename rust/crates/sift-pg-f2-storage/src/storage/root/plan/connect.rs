@@ -10,8 +10,7 @@ unsafe fn connect_resolve_impl(heap: *mut HostRel, index: *mut HostRel) -> Resul
     unsafe {
         let mut eb = SiftErrBuf::default();
         let mut is_ric = false;
-        let st = sift_f2s3_connect_resolve_prelude_try(heap, index, &mut is_ric, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_f2s3_connect_resolve_prelude_try(heap, index, &mut is_ric)?;
         if is_ric {
             sift_f2s3_connect_each_parent_try(heap, index, 1)?;
         } else {

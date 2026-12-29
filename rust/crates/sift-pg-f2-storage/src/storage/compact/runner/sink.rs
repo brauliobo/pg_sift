@@ -22,8 +22,7 @@ use crate::f2::storage::compact::runner::sift_compact_drop_cols_wide;
 use crate::f2::storage::compact::sink::*;
 use crate::f2::storage::compact::walk::{sift_compact_row_bytes_of, sift_compact_rows_stat};
 use crate::f2::storage::l0::rowbuf::api::{
-    SiftRowbufAddGranuleMappedArgs, sift_rowbuf_add_granule_mapped, sift_rowbuf_copy_row,
-    sift_rowbuf_new,
+    sift_rowbuf_add_granule_mapped, sift_rowbuf_copy_row, sift_rowbuf_new,
 };
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free;
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if;
@@ -328,16 +327,16 @@ impl GranuleHost for PgCompact<'_> {
                 let probe = sift_rowbuf_new(mspec_ptr.cast());
                 let nrows = i32::from((*(*view_ptr).hdr).nrows).min(1024);
                 let map = (*dm).map.add(input * ((*dm).ncols as usize));
-                sift_rowbuf_add_granule_mapped(SiftRowbufAddGranuleMappedArgs {
-                    rb: probe,
-                    v: view_ptr,
-                    vers: vers.cast(),
-                    spec: mspec_ptr.cast(),
-                    code_map: map,
-                    remap: (*ins).remap.cast(),
-                    r0: 0,
-                    r1: nrows,
-                });
+                sift_rowbuf_add_granule_mapped(
+                    probe,
+                    view_ptr,
+                    vers.cast(),
+                    mspec_ptr.cast(),
+                    map,
+                    (*ins).remap.cast(),
+                    0,
+                    nrows,
+                );
                 let bytes = sift_compact_row_bytes_of(&*probe.cast::<CSiftRowBuf>());
                 sift_rowbuf_free(probe);
                 bytes
@@ -373,16 +372,16 @@ impl GranuleHost for PgCompact<'_> {
                 let one = sift_rowbuf_new(mspec_ptr.cast());
                 sift_f2d_mcxt_switch(prev);
                 let map = (*dm).map.add(input * ((*dm).ncols as usize));
-                sift_rowbuf_add_granule_mapped(SiftRowbufAddGranuleMappedArgs {
-                    rb: one,
-                    v: view_ptr,
-                    vers: vers.cast(),
-                    spec: mspec_ptr.cast(),
-                    code_map: map,
-                    remap: (*ins).remap.cast(),
+                sift_rowbuf_add_granule_mapped(
+                    one,
+                    view_ptr,
+                    vers.cast(),
+                    mspec_ptr.cast(),
+                    map,
+                    (*ins).remap.cast(),
                     r0,
                     r1,
-                });
+                );
                 if !(*ins).remap.is_null() {
                     sift_compact_drop_cols_wide(
                         rel,

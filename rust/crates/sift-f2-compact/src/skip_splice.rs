@@ -105,34 +105,19 @@ pub struct SkipSpliceCorrupt {
     pub kind: u8, // 1 = entry OOB, 2 = payload OOB, 3 = dict code OOB
 }
 
-#[derive(Debug)]
-pub struct SpliceSkipIndexSectionArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
-    pub in_parts: &'a0 [SkipInPart<'a1>],
-    pub dominant: usize,
-    pub grans: &'a2 [SkipOutGran<'a3>],
-    pub ncols: usize,
-    pub dict_lens: &'a4 [Option<u32>],
-    pub code_maps: &'a5 [&'a6 [u32]],
-    pub skip_decl: Option<&'a7 [u8]>,
-    pub off_max: u64,
-    pub auto_cap: u64,
-    pub exp_cap: u64,
-}
 /// Splices `SEC_SKIP_INDEX` across pass-through and rewritten granules under budget caps
 /// (`sift_hybrid_splice_skip_index` in `hybrid_splice.c`).
 pub fn splice_skip_index_section(
-    SpliceSkipIndexSectionArgs {
-        in_parts,
-        dominant,
-        grans,
-        ncols,
-        dict_lens,
-        code_maps,
-        skip_decl,
-        off_max,
-        auto_cap,
-        exp_cap,
-    }: SpliceSkipIndexSectionArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
+    in_parts: &[SkipInPart<'_>],
+    dominant: usize,
+    grans: &[SkipOutGran<'_>],
+    ncols: usize,
+    dict_lens: &[Option<u32>],
+    code_maps: &[&[u32]],
+    skip_decl: Option<&[u8]>,
+    off_max: u64,
+    auto_cap: u64,
+    exp_cap: u64,
 ) -> Result<Option<Vec<u8>>, SkipSpliceCorrupt> {
     let Some(din) = in_parts.get(dominant) else {
         return Ok(None);
@@ -391,29 +376,16 @@ pub struct LineageGranInput {
     pub is_pass: bool,
 }
 
-#[derive(Debug)]
-pub struct BuildLineageSectionWireArgs<'a0, 'a1, 'a2, 'a3> {
-    pub srcs: &'a0 [LineageSrcInput],
-    pub dicts: &'a1 [LineageDictInput<'a2>],
-    pub grans: Option<&'a3 [LineageGranInput]>,
-    pub whole_ok: bool,
-    pub concat: bool,
-    pub out_nrows: u64,
-    pub folded_att_bloom: u64,
-    pub folded_delta_gen: u64,
-}
 /// Builds a complete `SEC_COMPACT_LINEAGE` wire section (`build_lineage_core` in `lineage.c`).
 pub fn build_lineage_section_wire(
-    BuildLineageSectionWireArgs {
-        srcs,
-        dicts,
-        grans,
-        mut whole_ok,
-        concat,
-        out_nrows,
-        folded_att_bloom,
-        folded_delta_gen,
-    }: BuildLineageSectionWireArgs<'_, '_, '_, '_>,
+    srcs: &[LineageSrcInput],
+    dicts: &[LineageDictInput<'_>],
+    grans: Option<&[LineageGranInput]>,
+    mut whole_ok: bool,
+    concat: bool,
+    out_nrows: u64,
+    folded_att_bloom: u64,
+    folded_delta_gen: u64,
 ) -> Vec<u8> {
     let n = srcs.len();
     let mut expected_live = 0u64;

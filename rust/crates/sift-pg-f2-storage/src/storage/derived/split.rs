@@ -201,9 +201,8 @@ unsafe fn sift_r3_derived_dv_read_try(
     part_id: u32,
     dir: *const CGranuleDesc,
     out_dv: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *out_dv = ptr::null_mut();
         host_try_unit(err, || {
             let ng = (*desc).ngranules as usize;
@@ -214,7 +213,7 @@ unsafe fn sift_r3_derived_dv_read_try(
             *out_dv = sift_dv_read(base_rel, desc, part_id, grows);
             sift_host_free(grows);
         })
-    }
+    })
 }
 #[inline]
 unsafe fn sift_r3_derived_dv_gran_dirty(dv: *const c_void, g: u32) -> bool {
@@ -231,9 +230,8 @@ unsafe fn sift_r3_derived_range_iter_init_try(
     it: *mut u8,
     previous: *const c_void,
     src_gen: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         host_try_unit(err, || {
             let iter = it.cast::<DerivedRangeIterC>();
             ptr::write_bytes(iter, 0, 1);
@@ -245,15 +243,14 @@ unsafe fn sift_r3_derived_range_iter_init_try(
                 0
             };
         })
-    }
+    })
 }
 #[inline]
 unsafe fn sift_r3_derived_range_iter_next_try(
     it: *mut u8,
     ok_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *ok_out = false;
         host_try_unit(err, || {
             let iter = it.cast::<DerivedRangeIterC>();
@@ -270,7 +267,7 @@ unsafe fn sift_r3_derived_range_iter_next_try(
             (*iter).range = sift_r3_derived_payload_range((&raw const (*iter).record).cast());
             *ok_out = true;
         })
-    }
+    })
 }
 unsafe fn push_bytes(
     arr: &mut *mut u8,
@@ -475,13 +472,7 @@ fn split_lineage_part(
         }
         let mut cur_dv = ptr::null_mut();
         if desc.dv_blk != INVALID_BLOCK_NUMBER && dirty_bits.is_null() {
-            sift_pg_base::host_result!(sift_r3_derived_dv_read_try(
-                base_rel,
-                &desc,
-                part_id,
-                dir,
-                &mut cur_dv
-            ))?;
+            sift_r3_derived_dv_read_try(base_rel, &desc, part_id, dir, &mut cur_dv)?;
             if cur_dv.is_null() {
                 return Ok(false);
             }
@@ -603,17 +594,10 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
         let has_dv = desc.dv_blk != INVALID_BLOCK_NUMBER;
         let unsettled = has_dv && (desc.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
         let mut it = [0u8; SIZEOF_RITER];
-        sift_pg_base::host_result!(sift_r3_derived_range_iter_init_try(
-            it.as_mut_ptr(),
-            previous,
-            desc.part_gen
-        ))?;
+        sift_r3_derived_range_iter_init_try(it.as_mut_ptr(), previous, desc.part_gen)?;
         let mut has_next = false;
         if !previous.is_null() && !dirty_bits.is_null() {
-            sift_pg_base::host_result!(sift_r3_derived_range_iter_next_try(
-                it.as_mut_ptr(),
-                &mut has_next
-            ))?;
+            sift_r3_derived_range_iter_next_try(it.as_mut_ptr(), &mut has_next)?;
         }
         if !has_next {
             if split_lineage_part(base_rel, pp, part_idx, previous, att_bloom, out_ref)? {
@@ -780,10 +764,7 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                 )?;
             }
             covered = end;
-            sift_pg_base::host_result!(sift_r3_derived_range_iter_next_try(
-                it.as_mut_ptr(),
-                &mut has_next
-            ))?;
+            sift_r3_derived_range_iter_next_try(it.as_mut_ptr(), &mut has_next)?;
             if !has_next {
                 break;
             }

@@ -253,9 +253,8 @@ unsafe fn check_sketches(
     unsafe {
         let mut sec: CKllSec = FromZeros::new_zeroed();
         let mut ok = false;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2s3_chk_kll_load_try(rel, part, &mut sec, &mut ok, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let _eb = SiftErrBuf::default();
+        sift_f2s3_chk_kll_load_try(rel, part, &mut sec, &mut ok)?;
         if !ok || spec.kll.is_null() {
             return Ok(());
         }

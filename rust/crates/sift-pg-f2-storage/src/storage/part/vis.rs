@@ -283,28 +283,16 @@ unsafe fn open_part_and_gdir(
         Ok((part_ptr.cast(), dir_ptr, ng))
     }
 }
-#[derive(Debug)]
-pub struct SiftRsPartCountVisibleArgs<'a0, 'a1> {
-    pub rel: *mut HostRel,
-    pub d_in: *const CPartDesc,
-    pub part_id: u32,
-    pub pend: *const CPendDelRec,
-    pub npend: c_int,
-    pub snap: *const HostSnap,
-    pub st: &'a0 mut CVisStats,
-    pub out_count: &'a1 mut u64,
-}
+
 pub unsafe fn sift_rs_part_count_visible(
-    SiftRsPartCountVisibleArgs {
-        rel,
-        d_in,
-        part_id,
-        pend,
-        npend,
-        snap,
-        st,
-        out_count,
-    }: SiftRsPartCountVisibleArgs<'_, '_>,
+    rel: *mut HostRel,
+    d_in: *const CPartDesc,
+    part_id: u32,
+    pend: *const CPendDelRec,
+    npend: c_int,
+    snap: *const HostSnap,
+    st: &mut CVisStats,
+    out_count: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let sx = unsafe { sift_vis_snap_xmin(snap) };
     let mut d = unsafe { *d_in };

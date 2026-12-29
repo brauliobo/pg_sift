@@ -159,31 +159,18 @@ unsafe fn granule_epoch_of(h: &CSiftHybridCtx, p: c_int, g: u32, ok: *mut bool) 
         )
     }
 }
-pub(crate) struct HybClassHelperTryArgs {
-    pub(crate) hx_p: *const CSiftHybridCtx,
-    pub(crate) op: c_int,
-    pub(crate) p: c_int,
-    pub(crate) g: u32,
-    pub(crate) c: c_int,
-    pub(crate) key_lo_out: *mut u8,
-    pub(crate) key_hi_out: *mut u8,
-    pub(crate) i64_out: *mut i64,
-    pub(crate) bool_out: *mut bool,
-    pub(crate) u8_out: *mut u8,
-}
+
 pub(crate) unsafe fn hyb_class_helper_try(
-    HybClassHelperTryArgs {
-        hx_p,
-        op,
-        p,
-        g,
-        c,
-        key_lo_out,
-        key_hi_out,
-        i64_out,
-        bool_out,
-        u8_out,
-    }: HybClassHelperTryArgs,
+    hx_p: *const CSiftHybridCtx,
+    op: c_int,
+    p: c_int,
+    g: u32,
+    c: c_int,
+    key_lo_out: *mut u8,
+    key_hi_out: *mut u8,
+    i64_out: *mut i64,
+    bool_out: *mut bool,
+    u8_out: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try_void(move || {

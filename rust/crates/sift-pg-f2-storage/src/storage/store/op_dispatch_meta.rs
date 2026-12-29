@@ -22,18 +22,16 @@ pub(super) fn cached_preagg(
             let (pgen, hblk, sh, nc) = (d.part_gen, d.header_blk, st.schema_hash, st.ncols);
             let (mut cubes, mut phys, mut cov) = (ptr::null(), ptr::null(), ptr::null());
             let found: bool = crate::f2::storage::root::cache::views::sift_plan_preagg_get(
-                crate::f2::storage::root::cache::views::SiftPlanPreaggGetArgs {
-                    snap: plan.cast(),
-                    part_gen: pgen,
-                    header_blk: hblk,
-                    schema_hash: sh,
-                    nphys: nc,
-                    ncubes: &mut count,
-                    cubes: &mut cubes,
-                    phys: &mut phys,
-                    cov_loaded: &mut loaded,
-                    cov: &mut cov,
-                },
+                plan.cast(),
+                pgen,
+                hblk,
+                sh,
+                nc,
+                &mut count,
+                &mut cubes,
+                &mut phys,
+                &mut loaded,
+                &mut cov,
             );
             let descs = cubes.cast_mut();
             let physical: *mut c_void = phys.cast_mut().cast();
@@ -42,27 +40,16 @@ pub(super) fn cached_preagg(
         })
     }
 }
-pub(super) struct CachePreaggArgs {
-    pub(super) plan: *mut sift_abi::handles::Plan,
-    pub(super) store: *mut sift_pg_table::types::CSiftF2Store,
-    pub(super) part: *mut CSiftPartDesc,
-    pub(super) count: c_int,
-    pub(super) descs: *mut c_void,
-    pub(super) physical: *mut c_void,
-    pub(super) coverage: *mut c_void,
-    pub(super) loaded: u64,
-}
+
 pub(super) fn cache_preagg(
-    CachePreaggArgs {
-        plan,
-        store,
-        part,
-        count,
-        descs,
-        physical,
-        coverage,
-        loaded,
-    }: CachePreaggArgs,
+    plan: *mut sift_abi::handles::Plan,
+    store: *mut sift_pg_table::types::CSiftF2Store,
+    part: *mut CSiftPartDesc,
+    count: c_int,
+    descs: *mut c_void,
+    physical: *mut c_void,
+    coverage: *mut c_void,
+    loaded: u64,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
@@ -70,18 +57,16 @@ pub(super) fn cache_preagg(
             let d = &*part;
             let (pgen, hblk, sh, nc) = (d.part_gen, d.header_blk, st.schema_hash, st.ncols);
             crate::f2::storage::root::cache::views::sift_plan_preagg_put(
-                crate::f2::storage::root::cache::views::SiftPlanPreaggPutArgs {
-                    snap: plan.cast(),
-                    part_gen: pgen,
-                    header_blk: hblk,
-                    schema_hash: sh,
-                    ncubes: count,
-                    cubes: descs,
-                    phys: physical.cast(),
-                    nphys: nc,
-                    cov_loaded: loaded,
-                    cov: coverage.cast(),
-                },
+                plan.cast(),
+                pgen,
+                hblk,
+                sh,
+                count,
+                descs,
+                physical.cast(),
+                nc,
+                loaded,
+                coverage.cast(),
             );
         })
     }
@@ -273,31 +258,18 @@ pub(super) fn unregister(snap: *mut sift_abi::HostSnap) -> Result<(), SiftError>
         })
     }
 }
-pub(super) struct KeyMembersArgs {
-    pub(super) heap: *mut sift_abi::HostRel,
-    pub(super) rel: *mut sift_abi::HostRel,
-    pub(super) snap: *mut sift_abi::HostSnap,
-    pub(super) map: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(super) codes: *mut c_void,
-    pub(super) out: *mut c_void,
-    pub(super) ord: c_int,
-    pub(super) count: u64,
-    pub(super) member_type: u64,
-    pub(super) by_key: bool,
-}
+
 pub(super) fn key_members(
-    KeyMembersArgs {
-        heap,
-        rel,
-        snap,
-        map,
-        codes,
-        out,
-        ord,
-        count,
-        member_type,
-        by_key,
-    }: KeyMembersArgs,
+    heap: *mut sift_abi::HostRel,
+    rel: *mut sift_abi::HostRel,
+    snap: *mut sift_abi::HostSnap,
+    map: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    codes: *mut c_void,
+    out: *mut c_void,
+    ord: c_int,
+    count: u64,
+    member_type: u64,
+    by_key: bool,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
@@ -319,27 +291,16 @@ pub(super) fn key_members(
         })
     }
 }
-pub(super) struct BuildRouterArgs {
-    pub(super) rel: *mut sift_abi::HostRel,
-    pub(super) snap: *mut sift_abi::HostSnap,
-    pub(super) codes: *mut c_void,
-    pub(super) map: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(super) span: *mut c_void,
-    pub(super) ord: c_int,
-    pub(super) count: u64,
-    pub(super) context: *mut sift_abi::HostMemCtx,
-}
+
 pub(super) fn build_router(
-    BuildRouterArgs {
-        rel,
-        snap,
-        codes,
-        map,
-        span,
-        ord,
-        count,
-        context,
-    }: BuildRouterArgs,
+    rel: *mut sift_abi::HostRel,
+    snap: *mut sift_abi::HostSnap,
+    codes: *mut c_void,
+    map: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    span: *mut c_void,
+    ord: c_int,
+    count: u64,
+    context: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         pg_try(move || {
@@ -521,27 +482,16 @@ pub(super) fn pair_edits(
         })
     }
 }
-pub(super) struct BuildStorageRouterArgs {
-    pub(super) index: *mut sift_abi::HostRel,
-    pub(super) summary: *mut c_void,
-    pub(super) snap: *mut sift_abi::HostSnap,
-    pub(super) keys: *mut c_void,
-    pub(super) ord: c_int,
-    pub(super) count: c_int,
-    pub(super) context: *mut sift_abi::HostMemCtx,
-    pub(super) member: bool,
-}
+
 pub(super) fn build_storage_router(
-    BuildStorageRouterArgs {
-        index,
-        summary,
-        snap,
-        keys,
-        ord,
-        count,
-        context,
-        member,
-    }: BuildStorageRouterArgs,
+    index: *mut sift_abi::HostRel,
+    summary: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    keys: *mut c_void,
+    ord: c_int,
+    count: c_int,
+    context: *mut sift_abi::HostMemCtx,
+    member: bool,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         pg_try(move || {
@@ -573,29 +523,17 @@ pub(super) fn build_storage_router(
         })
     }
 }
-pub(super) struct ProbeMembersArgs {
-    pub(super) index: *mut sift_abi::HostRel,
-    pub(super) summary: *mut c_void,
-    pub(super) snap: *mut sift_abi::HostSnap,
-    pub(super) keys: *mut c_void,
-    pub(super) members: *mut c_void,
-    pub(super) keep: *mut c_void,
-    pub(super) ord: c_int,
-    pub(super) nkeys: u64,
-    pub(super) nmembers: u64,
-}
+
 pub(super) fn probe_members(
-    ProbeMembersArgs {
-        index,
-        summary,
-        snap,
-        keys,
-        members,
-        keep,
-        ord,
-        nkeys,
-        nmembers,
-    }: ProbeMembersArgs,
+    index: *mut sift_abi::HostRel,
+    summary: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    keys: *mut c_void,
+    members: *mut c_void,
+    keep: *mut c_void,
+    ord: c_int,
+    nkeys: u64,
+    nmembers: u64,
 ) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
@@ -648,29 +586,17 @@ pub(super) fn topk_paths(
         })
     }
 }
-pub(super) struct RouteKeyArgs {
-    pub(super) root: *mut sift_abi::HostPlannerInfo,
-    pub(super) fact: *mut c_void,
-    pub(super) pairs: *mut c_void,
-    pub(super) index: *mut sift_abi::HostRel,
-    pub(super) ord: *mut c_void,
-    pub(super) keys: *mut c_void,
-    pub(super) fact_att: c_int,
-    pub(super) pairs_att: c_int,
-    pub(super) summary_out: *mut u32,
-}
+
 pub(super) fn route_key(
-    RouteKeyArgs {
-        root,
-        fact,
-        pairs,
-        index,
-        ord,
-        keys,
-        fact_att,
-        pairs_att,
-        summary_out,
-    }: RouteKeyArgs,
+    root: *mut sift_abi::HostPlannerInfo,
+    fact: *mut c_void,
+    pairs: *mut c_void,
+    index: *mut sift_abi::HostRel,
+    ord: *mut c_void,
+    keys: *mut c_void,
+    fact_att: c_int,
+    pairs_att: c_int,
+    summary_out: *mut u32,
 ) -> Result<bool, SiftError> {
     unsafe {
         with_scope_ops(move |scope_ops| {
@@ -736,27 +662,16 @@ pub(super) fn blocks(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
 pub(super) fn scoped(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     unsafe { pg_try(move || super::types::sift_store_scoped(rel)) }
 }
-pub(super) struct WindowsArgs {
-    pub(super) rel: *mut sift_abi::HostRel,
-    pub(super) store: *mut sift_pg_table::types::CSiftF2Store,
-    pub(super) quals: *mut sift_abi::handles::ScanKeyData,
-    pub(super) att: c_int,
-    pub(super) count: c_int,
-    pub(super) leaf: u64,
-    pub(super) los: *mut c_void,
-    pub(super) his: *mut c_void,
-}
+
 pub(super) fn windows(
-    WindowsArgs {
-        rel,
-        store,
-        quals,
-        att,
-        count,
-        leaf,
-        los,
-        his,
-    }: WindowsArgs,
+    rel: *mut sift_abi::HostRel,
+    store: *mut sift_pg_table::types::CSiftF2Store,
+    quals: *mut sift_abi::handles::ScanKeyData,
+    att: c_int,
+    count: c_int,
+    leaf: u64,
+    los: *mut c_void,
+    his: *mut c_void,
 ) -> Result<(bool, u64), SiftError> {
     unsafe {
         pg_try(move || {

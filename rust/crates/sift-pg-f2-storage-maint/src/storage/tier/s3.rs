@@ -12,10 +12,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::SiftErrBuf;
 use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
-use sift_f2_tier::s3::{
-    S3Config, S3RequestBuilder, ValidateRangeFieldsArgs, retryable_http_status,
-    validate_range_fields,
-};
+use sift_f2_tier::s3::{S3Config, S3RangeResponse, S3RequestBuilder, retryable_http_status};
 use sift_f2_tier::sigv4::{SigHeader, SigV4Input, sigv4_sign, uri_encode};
 use sift_f2_tier::wire::key_ok;
 use sift_host::SiftError;
@@ -228,27 +225,16 @@ pub(crate) fn parse_endpoint(ep: &str) -> Option<(String, String)> {
 fn amz_now() -> String {
     S3RequestBuilder::current_amz_date()
 }
-pub(crate) struct S3PrepareArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) b: &'a0 CS3Be,
-    pub(crate) method: &'a1 str,
-    pub(crate) key: Option<&'a2 str>,
-    pub(crate) query: &'a3 str,
-    pub(crate) range_off: u64,
-    pub(crate) range_len: u64,
-    pub(crate) payload_hash: &'a4 str,
-    pub(crate) err: *mut SiftTierErrC,
-}
+
 pub(crate) fn s3_prepare(
-    S3PrepareArgs {
-        b,
-        method,
-        key,
-        query,
-        range_off,
-        range_len,
-        payload_hash,
-        err,
-    }: S3PrepareArgs<'_, '_, '_, '_, '_>,
+    b: &CS3Be,
+    method: &str,
+    key: Option<&str>,
+    query: &str,
+    range_off: u64,
+    range_len: u64,
+    payload_hash: &str,
+    err: *mut SiftTierErrC,
 ) -> Result<PreparedReq, c_int> {
     let mut raw = String::new();
     if b.path_style {
@@ -355,40 +341,19 @@ pub(crate) fn reload_credentials(b: &mut CS3Be) -> bool {
         false
     }
 }
-struct S3SendArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    b: &'a0 CS3Be,
-    method: &'a1 str,
-    key: Option<&'a2 str>,
-    query: &'a3 str,
+
+fn s3_send(
+    b: &CS3Be,
+    method: &str,
+    key: Option<&str>,
+    query: &str,
     off: u64,
     len: u64,
-    payload_hash: &'a4 str,
-    r: &'a5 mut CCurlReq,
+    payload_hash: &str,
+    r: &mut CCurlReq,
     tier_err: *mut SiftTierErrC,
-}
-fn s3_send(
-    S3SendArgs {
-        b,
-        method,
-        key,
-        query,
-        off,
-        len,
-        payload_hash,
-        r,
-        tier_err,
-    }: S3SendArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Result<c_int, SiftError> {
-    let prep = match s3_prepare(S3PrepareArgs {
-        b,
-        method,
-        key,
-        query,
-        range_off: off,
-        range_len: len,
-        payload_hash,
-        err: tier_err,
-    }) {
+    let prep = match s3_prepare(b, method, key, query, off, len, payload_hash, tier_err) {
         Ok(p) => p,
         Err(rc) => return Ok(rc),
     };
@@ -410,11 +375,7 @@ fn s3_send(
     sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(rc)
 }
-pub(crate) struct S3RequestArgs<'a4, 'a5> {
-    pub(crate) payload_hash: &'a4 str,
-    pub(crate) r: &'a5 mut CCurlReq,
-    pub(crate) tier_err: *mut SiftTierErrC,
-}
+
 pub(crate) fn s3_request(
     b: &mut CS3Be,
     method: &str,
@@ -422,35 +383,13 @@ pub(crate) fn s3_request(
     query: &str,
     off: u64,
     len: u64,
-    S3RequestArgs {
-        payload_hash,
-        r,
-        tier_err,
-    }: S3RequestArgs<'_, '_>,
+    payload_hash: &str,
+    r: &mut CCurlReq,
+    tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    let rc = s3_send(S3SendArgs {
-        b,
-        method,
-        key,
-        query,
-        off,
-        len,
-        payload_hash,
-        r,
-        tier_err,
-    })?;
+    let rc = s3_send(b, method, key, query, off, len, payload_hash, r, tier_err)?;
     if rc == SIFT_TIER_OK && (r.status == 400 || r.status == 403) && reload_credentials(b) {
-        return s3_send(S3SendArgs {
-            b,
-            method,
-            key,
-            query,
-            off,
-            len,
-            payload_hash,
-            r,
-            tier_err,
-        });
+        return s3_send(b, method, key, query, off, len, payload_hash, r, tier_err);
     }
     Ok(rc)
 }
@@ -478,7 +417,7 @@ pub(crate) fn validate_range_response(
     len: u64,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    match validate_range_fields(ValidateRangeFieldsArgs {
+    match (S3RangeResponse {
         status: r.status,
         has_content_range: r.has_content_range,
         bad_content_range: r.bad_content_range,
@@ -489,7 +428,9 @@ pub(crate) fn validate_range_response(
         key,
         off,
         len,
-    }) {
+    })
+    .validate()
+    {
         Ok(()) => SIFT_TIER_OK,
         Err(e) => unsafe { write_tier_err(err, map_tier_status(e.status), &e.msg) },
     }
@@ -526,11 +467,9 @@ pub(crate) fn s3_get_impl(
         "",
         off,
         len,
-        S3RequestArgs {
-            payload_hash: EMPTY_SHA256_HEX,
-            r: &mut r,
-            tier_err,
-        },
+        EMPTY_SHA256_HEX,
+        &mut r,
+        tier_err,
     )?;
     if rc != SIFT_TIER_OK {
         return Ok(rc);
@@ -575,19 +514,7 @@ pub(crate) unsafe fn sift_rs_s3_put(
             upload: src.cast(),
             ..CCurlReq::default()
         };
-        let mut rc = s3_request(
-            b,
-            "PUT",
-            Some(ks),
-            "",
-            0,
-            0,
-            S3RequestArgs {
-                payload_hash: hs,
-                r: &mut r,
-                tier_err,
-            },
-        )?;
+        let mut rc = s3_request(b, "PUT", Some(ks), "", 0, 0, hs, &mut r, tier_err)?;
         if rc == SIFT_TIER_OK && r.status / 100 != 2 {
             rc = http_fail(&r, tier_err, "the PUT", ks);
         }
@@ -625,11 +552,9 @@ fn s3_simple_key_op<'a>(
             "",
             0,
             0,
-            S3RequestArgs {
-                payload_hash: EMPTY_SHA256_HEX,
-                r: &mut r,
-                tier_err,
-            },
+            EMPTY_SHA256_HEX,
+            &mut r,
+            tier_err,
         )?;
         Ok(Some((rc, r, ks)))
     }
@@ -715,16 +640,16 @@ pub(crate) unsafe fn sift_rs_s3_get_batch(
             }
             reqs[i].dst = g.dst.cast::<c_char>();
             reqs[i].dst_cap = g.len;
-            match s3_prepare(S3PrepareArgs {
+            match s3_prepare(
                 b,
-                method: "GET",
-                key: Some(ks),
-                query: "",
-                range_off: g.off,
-                range_len: g.len,
-                payload_hash: EMPTY_SHA256_HEX,
-                err: tier_err,
-            }) {
+                "GET",
+                Some(ks),
+                "",
+                g.off,
+                g.len,
+                EMPTY_SHA256_HEX,
+                tier_err,
+            ) {
                 Ok(p) => preps.push(p),
                 Err(rc) => {
                     rc_out.write(rc);

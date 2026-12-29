@@ -4,11 +4,11 @@ use crate::f2::manifest::col_delta_types::CSiftColDeltaTarget;
 use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::col_delta::srv_scan::remap_load_ops_impl;
 use crate::f2::storage::col_delta::{
-    CCdOps, CD_LA_INDEXED_DIR, McxtRestoreGuard, SiftCdPgColDeltaPointTryArgs, cd_anchor_of,
-    run_pg_out, sift_cd_pg_col_delta_point_try, sift_cd_pg_mcxt_op,
-    sift_cd_pg_part_tail_read_captured_try, sift_cd_pg_rel_info, sift_cd_pg_remap_init_try,
-    sift_cd_pg_xid_status, sift_col_delta_ops_make, sift_f2_inval_hits, sift_host_mcxt_register_cb,
-    sift_part_cd_appends, sift_r3_host_alloc_exact_cx,
+    CCdOps, CD_LA_INDEXED_DIR, McxtRestoreGuard, cd_anchor_of, run_pg_out,
+    sift_cd_pg_col_delta_point_try, sift_cd_pg_mcxt_op, sift_cd_pg_part_tail_read_captured_try,
+    sift_cd_pg_rel_info, sift_cd_pg_remap_init_try, sift_cd_pg_xid_status, sift_col_delta_ops_make,
+    sift_f2_inval_hits, sift_host_mcxt_register_cb, sift_part_cd_appends,
+    sift_r3_host_alloc_exact_cx,
 };
 use crate::f2::storage::common::{err_from_buf, pg_alloc_in};
 use crate::f2::storage::l0::gbuf::{sift_cache_adopt_in, sift_cache_commit, sift_cache_room};
@@ -142,9 +142,8 @@ fn ensure_remap_inited() -> Result<(), SiftError> {
         return Ok(());
     }
     let mut cx = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_cd_pg_remap_init_try(&mut cx, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    let _eb = SiftErrBuf::default();
+    unsafe { sift_cd_pg_remap_init_try(&mut cx) }?;
     CD_REMAPS_CX.with(|c| c.set(cx as usize));
     CD_REMAPS_INITED.with(|c| c.set(true));
     Ok(())
@@ -210,10 +209,11 @@ fn slot_may_contain(h: &SlotHit, tid: u64) -> bool {
     let bits = tid_bloom_bits(tid);
     (h.tid_bloom & bits) == bits
 }
-struct RemapStoreArgs<'a0, 'a1> {
-    loc: &'a0 CRelFileLocator,
+
+unsafe fn remap_store(
+    loc: &CRelFileLocator,
     relhash: u32,
-    entry: &'a1 CSiftPartitionEntry,
+    entry: &CSiftPartitionEntry,
     cd_appends: u64,
     has_col_delta: bool,
     cd_npages: u16,
@@ -223,22 +223,6 @@ struct RemapStoreArgs<'a0, 'a1> {
     tid_min: u64,
     tid_max: u64,
     tid_bloom: u64,
-}
-unsafe fn remap_store(
-    RemapStoreArgs {
-        loc,
-        relhash,
-        entry,
-        cd_appends,
-        has_col_delta,
-        cd_npages,
-        cx,
-        map,
-        writers,
-        tid_min,
-        tid_max,
-        tid_bloom,
-    }: RemapStoreArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let limit = sift_cache_limit_bytes();
@@ -312,16 +296,7 @@ fn point_lookup_raw(
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
-        sift_cd_pg_col_delta_point_try(SiftCdPgColDeltaPointTryArgs {
-            rel,
-            part_id,
-            tv,
-            ver,
-            target,
-            ops,
-            collector: ptr::null_mut(),
-            err: &mut eb,
-        })
+        sift_cd_pg_col_delta_point_try(rel, part_id, tv, ver, target, ops, ptr::null_mut(), &mut eb)
     };
     sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
@@ -361,20 +336,20 @@ fn store_empty_remap(
     cd_appends: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        remap_store(RemapStoreArgs {
+        remap_store(
             loc,
             relhash,
-            entry: e,
+            e,
             cd_appends,
-            has_col_delta: false,
-            cd_npages: 0,
-            cx: ptr::null_mut(),
-            map: ptr::null_mut(),
-            writers: None,
-            tid_min: 0,
-            tid_max: 0,
-            tid_bloom: 0,
-        })
+            false,
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            None,
+            0,
+            0,
+            0,
+        )
     }
 }
 fn store_built_remap(
@@ -386,20 +361,20 @@ fn store_built_remap(
     b: RemapBuild,
 ) -> Result<(), SiftError> {
     unsafe {
-        remap_store(RemapStoreArgs {
+        remap_store(
             loc,
             relhash,
-            entry: e,
+            e,
             cd_appends,
-            has_col_delta: true,
+            true,
             cd_npages,
-            cx: b.cx,
-            map: b.map,
-            writers: Some(b.writers),
-            tid_min: b.tid_min,
-            tid_max: b.tid_max,
-            tid_bloom: b.tid_bloom,
-        })
+            b.cx,
+            b.map,
+            Some(b.writers),
+            b.tid_min,
+            b.tid_max,
+            b.tid_bloom,
+        )
     }
 }
 unsafe fn indexed_point_lookup(
@@ -586,27 +561,16 @@ pub(crate) unsafe fn remap_lookup_impl(
         Ok(res)
     }
 }
-pub(crate) struct RemapIsCurrentImplArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) entry: *const CSiftPartitionEntry,
-    pub(crate) part_gen: u64,
-    pub(crate) granule_id: u32,
-    pub(crate) row: u16,
-    pub(crate) raw_tid: u64,
-    pub(crate) tail_out: *mut CSiftPartTailView,
-    pub(crate) rebuilt: &'a0 mut bool,
-}
+
 pub(crate) unsafe fn remap_is_current_impl(
-    RemapIsCurrentImplArgs {
-        rel,
-        entry,
-        part_gen,
-        granule_id,
-        row,
-        raw_tid,
-        tail_out,
-        rebuilt,
-    }: RemapIsCurrentImplArgs<'_>,
+    rel: *mut HostRel,
+    entry: *const CSiftPartitionEntry,
+    part_gen: u64,
+    granule_id: u32,
+    row: u16,
+    raw_tid: u64,
+    tail_out: *mut CSiftPartTailView,
+    rebuilt: &mut bool,
 ) -> Result<bool, SiftError> {
     unsafe {
         *rebuilt = false;
@@ -643,16 +607,16 @@ pub(crate) unsafe fn remap_is_current_impl(
             let mut ops: CCdOps = FromZeros::new_zeroed();
             sift_col_delta_ops_make(&mut ops, ptr::null_mut(), committed_or_current_cb);
             let mut peb = SiftErrBuf::default();
-            let pst = sift_cd_pg_col_delta_point_try(SiftCdPgColDeltaPointTryArgs {
+            let pst = sift_cd_pg_col_delta_point_try(
                 rel,
-                part_id: e.part_id,
-                tv: &tv,
-                ver: 0,
-                target: &mut target,
-                ops: &ops,
-                collector: ptr::null_mut(),
-                err: &mut peb,
-            });
+                e.part_id,
+                &tv,
+                0,
+                &mut target,
+                &ops,
+                ptr::null_mut(),
+                &mut peb,
+            );
             sift_pg_base::pg::error::check_status(pst, &peb)?;
             let current = target.tid == 0 || target.tid == raw_tid;
             if current && !tail_out.is_null() {
@@ -669,38 +633,20 @@ pub(crate) unsafe fn remap_is_current_impl(
         Ok(current)
     }
 }
-pub(crate) struct SiftCdiRemapIsCurrentArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) entry: *const CSiftPartitionEntry,
-    pub(crate) part_gen: u64,
-    pub(crate) granule_id: u32,
-    pub(crate) row: u16,
-    pub(crate) raw_tid: u64,
-    pub(crate) tail_out: *mut CSiftPartTailView,
-    pub(crate) rebuilt: &'a0 mut bool,
-}
+
 pub(crate) unsafe fn sift_cdi_remap_is_current(
-    SiftCdiRemapIsCurrentArgs {
-        rel,
-        entry,
-        part_gen,
-        granule_id,
-        row,
-        raw_tid,
-        tail_out,
-        rebuilt,
-    }: SiftCdiRemapIsCurrentArgs<'_>,
+    rel: *mut HostRel,
+    entry: *const CSiftPartitionEntry,
+    part_gen: u64,
+    granule_id: u32,
+    row: u16,
+    raw_tid: u64,
+    tail_out: *mut CSiftPartTailView,
+    rebuilt: &mut bool,
 ) -> bool {
     run_pg_out(rel, false, || unsafe {
-        remap_is_current_impl(RemapIsCurrentImplArgs {
-            rel,
-            entry,
-            part_gen,
-            granule_id,
-            row,
-            raw_tid,
-            tail_out,
-            rebuilt,
-        })
+        remap_is_current_impl(
+            rel, entry, part_gen, granule_id, row, raw_tid, tail_out, rebuilt,
+        )
     })
 }

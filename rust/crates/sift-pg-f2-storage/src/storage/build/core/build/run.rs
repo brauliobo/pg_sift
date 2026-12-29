@@ -13,9 +13,7 @@ pub(super) unsafe fn write_part_rb(
             false,
         )?
         .cast::<CColIn>();
-        crate::guard::call_host(|eb| {
-            sift_r3_bld_rowbuf_cluster_try(rb, spec, SIFT_TIER_COLD_L2, eb)
-        })?;
+        sift_r3_bld_rowbuf_cluster_try(rb, spec, SIFT_TIER_COLD_L2)?;
         let mut rows: CRows = core::mem::zeroed();
         sift_r3_bs_rowbuf_rows_try(rb, cols, spec, &mut rows)?;
         rows.part_flags = flags;
@@ -150,12 +148,7 @@ pub(super) fn flush_stage_work(b: CBuildPtr) -> Result<(), SiftError> {
             return Ok(());
         }
         let alloc_bytes = (*rb).mem_bytes as usize;
-        sift_pg_base::host_result!(sift_r3_f2_stage_flush_work(
-            (*b.stage()).cast(),
-            rb,
-            *b_ended(b),
-            *b_nended(b)
-        ))?;
+        sift_r3_f2_stage_flush_work((*b.stage()).cast(), rb, *b_ended(b), *b_nended(b))?;
         *b_nended(b) = 0;
         build_rowbuf_reset_impl(&mut *rb);
         host_result!(sift_r3_bs_shred_reset_keys_try(b.index().cast()))?;
@@ -487,18 +480,18 @@ unsafe fn shred_f2_row(
 ) -> Result<u64, SiftError> {
     let mut tid64 = 0u64;
     unsafe {
-        sift_r3_bld_f2_row_try(SiftR3BldF2RowTryArgs {
-            index: b.index().cast(),
-            f: b.f(),
-            rowcxt: (*b_rowcxt(b)).cast(),
+        sift_r3_bld_f2_row_try(
+            b.index().cast(),
+            b.f(),
+            (*b_rowcxt(b)).cast(),
             tid,
             values,
             isnull,
-            cells: *b_cells(b),
-            elem: *b_elem(b),
-            key: key.as_mut_ptr(),
-            tid64_out: &mut tid64,
-        })
+            *b_cells(b),
+            *b_elem(b),
+            key.as_mut_ptr(),
+            &mut tid64,
+        )
     }?;
     Ok(tid64)
 }
@@ -512,16 +505,14 @@ unsafe fn push_shredded_row(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_r3_st_rowbuf_add_try(
-            crate::storage::l0::rowbuf::buf_granule::SiftR3RowbufAddArgs {
-                rb,
-                tid: tid64,
-                xmin,
-                cmin,
-                subxid: 0,
-                key: key.as_ptr(),
-                cells: *b_cells(b),
-                elem: (*b_elem(b)).cast(),
-            },
+            rb,
+            tid64,
+            xmin,
+            cmin,
+            0,
+            key.as_ptr(),
+            *b_cells(b),
+            (*b_elem(b)).cast(),
         )
     }
 }

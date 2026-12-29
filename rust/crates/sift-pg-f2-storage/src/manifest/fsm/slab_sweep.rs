@@ -13,11 +13,10 @@ use sift_f2_fsm::pages::FsmRootPage;
 use sift_f2_fsm::slab::SlabDirectory;
 use sift_f2_fsm::slab_ops::{
     MetaPoolDryTable, SlabAddress, SlabMemoCache, SparseCursorCache, SparseRehomeHost,
-    StampDetachedReleasePageArgs, advance_struct_head_page, apply_empty_victim_on_pages,
-    apply_host_move_on_pages, apply_suffix_victim_on_pages, eval_meta_batch_take,
-    expand_pool_window, find_slab_owner_in_addrs, patch_plan_prev_after_unlink,
-    rehome_sparse_lists, slab_set_in_page, sparse_list_head_from_root, stamp_detached_release_page,
-    validate_host_move_target,
+    advance_struct_head_page, apply_empty_victim_on_pages, apply_host_move_on_pages,
+    apply_suffix_victim_on_pages, eval_meta_batch_take, expand_pool_window,
+    find_slab_owner_in_addrs, patch_plan_prev_after_unlink, rehome_sparse_lists, slab_set_in_page,
+    sparse_list_head_from_root, stamp_detached_release_page, validate_host_move_target,
 };
 use sift_f2_fsm::slab_reclaim::{
     EmptySlabVictim, HostMovePlan, SuffixTrimVictim, plan_sparse_repack_floor,
@@ -180,28 +179,16 @@ pub unsafe fn sift_rs_fsm_validate_host_move(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsFsmApplyHostMoveArgs<'a0, 'a1> {
-    pub root_page: *mut u8,
-    pub owner_page: *const u8,
-    pub prev_page: *mut u8,
-    pub new_page: *mut u8,
-    pub plan: &'a0 CRsHostMovePlan,
-    pub target_idx: u32,
-    pub new_blk: u32,
-    pub out_ok: &'a1 mut bool,
-}
+
 pub unsafe fn sift_rs_fsm_apply_host_move(
-    SiftRsFsmApplyHostMoveArgs {
-        root_page,
-        owner_page,
-        prev_page,
-        new_page,
-        plan,
-        target_idx,
-        new_blk,
-        out_ok,
-    }: SiftRsFsmApplyHostMoveArgs<'_, '_>,
+    root_page: *mut u8,
+    owner_page: *const u8,
+    prev_page: *mut u8,
+    new_page: *mut u8,
+    plan: &CRsHostMovePlan,
+    target_idx: u32,
+    new_blk: u32,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (obuf, ok_dst) = page_ref_and_out(owner_page, out_ok, "sift_rs_fsm_apply_host_move")?;
@@ -281,27 +268,16 @@ impl SparseRehomeHost for PgSparseHost {
         unsafe { rehome_list_page(&mut *self.ctx.cast::<CFsmCtx>(), cls, prev, blk) }
     }
 }
-pub(crate) struct SiftRsFsmRehomeSparseListsArgs<'a0, 'a1> {
-    pub(crate) ctx: *mut c_void,
-    pub(crate) rel: *mut HostRel,
-    pub(crate) loc: *const CRsRelLocator,
-    pub(crate) hw: u32,
-    pub(crate) max_pages: u32,
-    pub(crate) scan_max: u32,
-    pub(crate) out_moved: &'a0 mut u32,
-    pub(crate) out_scanned: &'a1 mut bool,
-}
+
 pub(crate) unsafe fn sift_rs_fsm_rehome_sparse_lists(
-    SiftRsFsmRehomeSparseListsArgs {
-        ctx,
-        rel,
-        loc,
-        hw,
-        max_pages,
-        scan_max,
-        out_moved,
-        out_scanned,
-    }: SiftRsFsmRehomeSparseListsArgs<'_, '_>,
+    ctx: *mut c_void,
+    rel: *mut HostRel,
+    loc: *const CRsRelLocator,
+    hw: u32,
+    max_pages: u32,
+    scan_max: u32,
+    out_moved: &mut u32,
+    out_scanned: &mut bool,
 ) -> Result<(), SiftError> {
     let (l, m_dst, s_dst) = unsafe {
         (
@@ -509,32 +485,18 @@ pub unsafe fn sift_rs_fsm_chain_memo_set_free(
         });
     }
 }
-#[derive(Debug)]
-pub struct SiftRsFsmStampDetachedPageArgs {
-    pub page: *mut u8,
-    pub blk: u32,
-    pub cls: u16,
-    pub left: i32,
-    pub batch_tail: u32,
-    pub fence: u64,
-    pub is_queue: bool,
-    pub new_queue_next: u32,
-    pub out_n: *mut u32,
-    pub out_old_next: *mut u32,
-}
+
 pub unsafe fn sift_rs_fsm_stamp_detached_page(
-    SiftRsFsmStampDetachedPageArgs {
-        page,
-        blk,
-        cls,
-        left,
-        batch_tail,
-        fence,
-        is_queue,
-        new_queue_next,
-        out_n,
-        out_old_next,
-    }: SiftRsFsmStampDetachedPageArgs,
+    page: *mut u8,
+    blk: u32,
+    cls: u16,
+    left: i32,
+    batch_tail: u32,
+    fence: u64,
+    is_queue: bool,
+    new_queue_next: u32,
+    out_n: *mut u32,
+    out_old_next: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let (buf, n_dst, next_dst) = unsafe {
         let buf = page_mut(page, "sift_rs_fsm_stamp_detached_page")?;
@@ -545,8 +507,8 @@ pub unsafe fn sift_rs_fsm_stamp_detached_page(
         };
         (buf, n, nx)
     };
-    let (n, old_next) = stamp_detached_release_page(StampDetachedReleasePageArgs {
-        page: buf,
+    let (n, old_next) = stamp_detached_release_page(
+        buf,
         blk,
         cls,
         left,
@@ -554,7 +516,7 @@ pub unsafe fn sift_rs_fsm_stamp_detached_page(
         fence,
         is_queue,
         new_queue_next,
-    })?;
+    )?;
     *n_dst = n;
     *next_dst = old_next;
     Ok(())

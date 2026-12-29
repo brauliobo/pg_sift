@@ -10,11 +10,9 @@ use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftPart};
 use crate::f2::storage::common::{corrupt_err, pg_rs_call_out};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::hybrid::dict::{
-    CSiftHybridDictPlan, SiftRsHybBuildDictPlanFullArgs, sift_rs_hyb_build_dict_plan_full,
+    CSiftHybridDictPlan, sift_rs_hyb_build_dict_plan_full,
 };
-use crate::f2::storage::compact::hybrid::exec::{
-    SiftRsHybRemapPassFullArgs, sift_rs_hyb_remap_pass_full,
-};
+use crate::f2::storage::compact::hybrid::exec::sift_rs_hyb_remap_pass_full;
 use crate::f2::storage::compact::hybrid::ops::CSiftChunkRef;
 use crate::f2::storage::compact::hybrid::splice::sift_rs_hyb_encode_col_dcodes;
 use crate::f2::storage::granule::dec::exports::sift_chunk_close;
@@ -140,8 +138,8 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
             (*pc).cx =
                 sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift hybrid codecs".as_ptr());
             (*pc).ncols = nc;
-            (*pc).fsst = pg_alloc(ptr::null_mut(), nc_u * size_of::<*mut c_void>(), true).cast();
-            (*pc).cdict = pg_alloc(ptr::null_mut(), nc_u * size_of::<*mut c_void>(), true).cast();
+            (*pc).fsst = pg_alloc(ptr::null_mut(), nc_u * size_of::<usize>(), true).cast();
+            (*pc).cdict = pg_alloc(ptr::null_mut(), nc_u * size_of::<usize>(), true).cast();
             (*pc).raw = pg_alloc(ptr::null_mut(), nc_u * size_of::<*mut u8>(), true).cast();
             (*pc).rawlen = pg_alloc(ptr::null_mut(), nc_u * size_of::<u32>(), true).cast();
             let sec = sift_f2d_part_section(dom_part, SEC_DICTS);
@@ -195,27 +193,16 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
         Ok(())
     }
 }
-pub(crate) struct HybRemapChunkTryArgs {
-    pub(crate) hx_p: *const CSiftHybridCtx,
-    pub(crate) p: c_int,
-    pub(crate) g: u32,
-    pub(crate) want: *const bool,
-    pub(crate) raw_rec_out: *mut *mut c_char,
-    pub(crate) nchunks_out: *mut c_int,
-    pub(crate) nrows_out: *mut u32,
-    pub(crate) refs_out: *mut CSiftChunkRef,
-}
+
 pub(crate) unsafe fn hyb_remap_chunk_try(
-    HybRemapChunkTryArgs {
-        hx_p,
-        p,
-        g,
-        want,
-        raw_rec_out,
-        nchunks_out,
-        nrows_out,
-        refs_out,
-    }: HybRemapChunkTryArgs,
+    hx_p: *const CSiftHybridCtx,
+    p: c_int,
+    g: u32,
+    want: *const bool,
+    raw_rec_out: *mut *mut c_char,
+    nchunks_out: *mut c_int,
+    nrows_out: *mut u32,
+    refs_out: *mut CSiftChunkRef,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try_void(move || {
@@ -237,31 +224,18 @@ pub(crate) unsafe fn hyb_remap_chunk_try(
         })
     }
 }
-pub(crate) struct HybRemapEncodeColTryArgs {
-    pub(crate) hx_p: *const CSiftHybridCtx,
-    pub(crate) raw_rec: *const c_char,
-    pub(crate) gd: *const CGranuleDesc,
-    pub(crate) p: c_int,
-    pub(crate) k: c_int,
-    pub(crate) head_out: *mut *const u8,
-    pub(crate) head_len_out: *mut u64,
-    pub(crate) codes_out: *mut *mut u8,
-    pub(crate) codes_len_out: *mut u64,
-    pub(crate) nnonnull_out: *mut u32,
-}
+
 pub(crate) unsafe fn hyb_remap_encode_col_try(
-    HybRemapEncodeColTryArgs {
-        hx_p,
-        raw_rec,
-        gd,
-        p,
-        k,
-        head_out,
-        head_len_out,
-        codes_out,
-        codes_len_out,
-        nnonnull_out,
-    }: HybRemapEncodeColTryArgs,
+    hx_p: *const CSiftHybridCtx,
+    raw_rec: *const c_char,
+    gd: *const CGranuleDesc,
+    p: c_int,
+    k: c_int,
+    head_out: *mut *const u8,
+    head_len_out: *mut u64,
+    codes_out: *mut *mut u8,
+    codes_len_out: *mut u64,
+    nnonnull_out: *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try_void(move || {
@@ -348,25 +322,25 @@ pub unsafe fn sift_hybrid_build_dict_plan(
             );
         }
         pg_rs_call_out(h.rel, false, |ok, eb| {
-            sift_rs_hyb_build_dict_plan_full(SiftRsHybBuildDictPlanFullArgs {
-                rel: h.rel,
-                in_parts: h.in_parts,
-                ngens: h.ngens,
-                spec: h.spec,
-                dp: &mut h.dp,
-                he: he.cast(),
+            sift_rs_hyb_build_dict_plan_full(
+                h.rel,
+                h.in_parts,
+                h.ngens,
+                h.spec,
+                &mut h.dp,
+                he.cast(),
                 dom_has_pass,
                 part_has_pass,
-                has_preagg: h.has_preagg,
-                pa_cubes: h.pa_plan.cube.as_ptr(),
-                pa_sketches: h.pa_plan.sketches.as_ptr(),
-                pa_ncubes: h.pa_plan.ncubes,
-                der_cubes: der_cubes.cast(),
-                der_sketches: der_sketches.cast(),
+                h.has_preagg,
+                h.pa_plan.cube.as_ptr(),
+                h.pa_plan.sketches.as_ptr(),
+                h.pa_plan.ncubes,
+                der_cubes.cast(),
+                der_sketches.cast(),
                 der_ncubes,
-                ok_out: ok,
-                err: eb,
-            })
+                ok,
+                eb,
+            )
         })
     }
 }
@@ -382,19 +356,19 @@ pub unsafe fn sift_hybrid_remap_pass_granule(
     unsafe {
         let h = &*hx;
         pg_result_out(h.rel, false, |remapped| {
-            sift_rs_hyb_remap_pass_full(SiftRsHybRemapPassFullArgs {
-                hx_opaque: hx.cast(),
-                in_part: h.in_parts.add(p as usize),
-                dp: &h.dp,
+            sift_rs_hyb_remap_pass_full(
+                hx.cast(),
+                h.in_parts.add(p as usize),
+                &h.dp,
                 p,
                 g,
-                ncols: (*h.spec).ncols,
+                (*h.spec).ncols,
                 gd_out,
                 tid_end_out,
                 rec_out,
                 res,
-                remapped_out: remapped,
-            })
+                remapped,
+            )
         })
     }
 }

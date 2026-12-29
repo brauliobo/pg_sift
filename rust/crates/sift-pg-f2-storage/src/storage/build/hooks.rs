@@ -352,16 +352,14 @@ pub unsafe fn sift_f2d_rowbuf_add_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(
-            crate::f2::storage::l0::rowbuf::SiftR3RowbufAddArgs {
-                rb: rb.cast(),
-                tid,
-                xmin,
-                cmin,
-                subxid: 0,
-                key,
-                cells: cells.cast(),
-                elem: elem.cast(),
-            },
+            rb.cast(),
+            tid,
+            xmin,
+            cmin,
+            0,
+            key,
+            cells.cast(),
+            elem.cast(),
         )
     }
 }
@@ -441,16 +439,17 @@ pub unsafe fn sift_f2d_part_sec_len_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut len = 0u64;
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::part::base::read::sift_r3_part_section_length(
-                rel, part, sec, &mut len,
-            )
-        })
-    }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut len = 0u64;
+        unsafe {
+            crate::guard::run_ffi(err, || {
+                crate::f2::storage::part::base::read::sift_r3_part_section_length(
+                    rel, part, sec, &mut len,
+                )
+            })
+        }
+    })
 }
 #[inline]
 pub unsafe fn sift_f2d_main_nblocks_try(
@@ -470,9 +469,10 @@ pub unsafe fn sift_f2d_strinfo_append_try(
     out: *mut c_void,
     data: *const u8,
     len: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::c::sift_host_stringinfo_append(out.cast(), data, len.max(0) as usize, err) }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
+        crate::c::sift_host_stringinfo_append(out.cast(), data, len.max(0) as usize, err)
+    })
 }
 pub use crate::f2::storage::common::sift_f2_str_cmp as sift_f2d_str_cmp;
 #[inline]
@@ -533,15 +533,14 @@ pub unsafe fn sift_f2d_stage_cursor_cmp_tail(
 pub unsafe fn sift_f2d_stage_cursor_advance_try(
     cur: *mut c_void,
     has_next: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::f2::storage::build::core::stage_cursor::exports::sift_r3_f2_stage_cursor_advance(
             cur.cast(),
             has_next,
             err,
         )
-    }
+    })
 }
 #[inline]
 pub unsafe fn sift_f2d_tier_refs_find(refs: *const u8, nrefs: c_int, part_gen: u64) -> *const u8 {
@@ -560,18 +559,19 @@ pub unsafe fn sift_f2d_mf_read_parts_try(
     entry: *const c_void,
     np_out: &mut c_int,
     parts_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut out = ptr::null_mut();
-    let st = unsafe {
-        crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_parts_try(
-            rel,
-            entry.cast(),
-            &mut out,
-            np_out,
-            err,
-        )
-    };
-    *parts_out = out.cast();
-    st
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut out = ptr::null_mut();
+        let st = unsafe {
+            crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_parts_try(
+                rel,
+                entry.cast(),
+                &mut out,
+                np_out,
+                err,
+            )
+        };
+        *parts_out = out.cast();
+        st
+    })
 }

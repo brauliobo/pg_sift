@@ -51,7 +51,7 @@ pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut CHrefIo) -> Result<(), Sift
             if { sift_host_check_interrupts(&mut ieb) } != SiftStatus::Ok {
                 return Err(err_from_buf(SiftStatus::ErrCanceled, &ieb));
             }
-            let h = { &mut *h_raw };
+            let h = &mut *h_raw;
             let gen0 = if h.nbare > 0 {
                 new_gen_inner(h.rel, h.nbare as u32)?
             } else {
@@ -75,8 +75,7 @@ pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut CHrefIo) -> Result<(), Sift
                 }
             }
             while (h.nspare as usize) < SIFT_L0_FRESH_MAX {
-                let m =
-                    { crate::f2::storage::l0::del::pg::meta_new_inner(h.rel, ptr::null_mut())? };
+                let m = crate::f2::storage::l0::del::pg::meta_new_inner(h.rel, ptr::null_mut())?;
                 h.spare[h.nspare as usize] = CMetaNew {
                     blk: m.blk,
                     _pad: 0,
@@ -103,7 +102,7 @@ pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut CHrefIo) -> Result<(), Sift
 pub unsafe fn sift_r3_l0h_spare_release_try(h_raw: *mut CHrefIo) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
-            let h = { &mut *h_raw };
+            let h = &mut *h_raw;
             let mut blks = [0u32; SIFT_L0_FRESH_MAX];
             for i in 0..h.nspare as usize {
                 blks[i] = h.spare[i].blk;
@@ -135,7 +134,7 @@ pub unsafe fn sift_r3_l0h_spare_release_try(h_raw: *mut CHrefIo) -> Result<(), S
 }
 pub unsafe fn sift_r3_l0h_spare_abort(h_raw: *mut CHrefIo, holdoff: u32) {
     unsafe {
-        let h = { &mut *h_raw };
+        let h = &mut *h_raw;
         let mut cr = BuildRuntime::default();
         cr.kind = 2;
         cr.mode = 7;
@@ -261,10 +260,10 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
             {
                 br.flush_result()?
             };
-            let sl = { br.rows.cast::<u8>().add(24) };
-            let flags = { *sl.add(4).cast::<u16>() };
-            let cp = u32::from(*sl.add(18).cast::<u16>());
-            let cr = { *sl.add(20).cast::<u32>() };
+            let sl = br.rows.cast::<u8>().add(24);
+            let flags = *sl.add(4).cast::<u16>();
+            let cp = u32::from({ *sl.add(18).cast::<u16>() });
+            let cr = *sl.add(20).cast::<u32>();
             {
                 bl_unlock_rel_buf(br.detail)
             };
@@ -278,9 +277,9 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
                 {
                     br.flush_result()?
                 };
-                let sl2 = { br.rows.cast::<u8>().add(24) };
-                let cp2 = u32::from(*sl2.add(18).cast::<u16>());
-                let cr2 = { *sl2.add(20).cast::<u32>() };
+                let sl2 = br.rows.cast::<u8>().add(24);
+                let cp2 = u32::from({ *sl2.add(18).cast::<u16>() });
+                let cr2 = *sl2.add(20).cast::<u32>();
                 if cr2 >= hard_rows || cp2 >= hard_pages {
                     let mut x = [0u8; 80];
                     let mut xr = StageRows {
@@ -326,37 +325,23 @@ pub unsafe fn sift_r3_l0h_note_cold_href_flush() {
     };
     unsafe { r.inspect() };
 }
-#[derive(Debug)]
-pub struct SiftR3L0hAppendChainTryArgs {
-    pub rel: *mut HostRel,
-    pub entry_raw: *const sift_f2_manifest::SiftPartitionEntry,
-    pub tv_raw: *mut CSiftPartTailView,
-    pub key_lo: *const u8,
-    pub head: u32,
-    pub refs: *const CL0HeapRef,
-    pub n: u32,
-    pub bounds: *const CL0Bounds,
-    pub tail_out: *mut u32,
-    pub err: *mut SiftErrBuf,
-}
+
 pub unsafe fn sift_r3_l0h_append_chain_try(
-    SiftR3L0hAppendChainTryArgs {
-        rel,
-        entry_raw,
-        tv_raw,
-        key_lo,
-        head,
-        refs,
-        n,
-        bounds,
-        tail_out,
-        err,
-    }: SiftR3L0hAppendChainTryArgs,
+    rel: *mut HostRel,
+    entry_raw: *const sift_f2_manifest::SiftPartitionEntry,
+    tv_raw: *mut CSiftPartTailView,
+    key_lo: *const u8,
+    head: u32,
+    refs: *const CL0HeapRef,
+    n: u32,
+    bounds: *const CL0Bounds,
+    tail_out: *mut u32,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
-            let entry = { &*entry_raw };
-            let tv = { &mut *tv_raw };
+            let entry = &*entry_raw;
+            let tv = &mut *tv_raw;
             if head != INVALID_BLOCK_NUMBER && !bounds.is_null() {
                 {
                     crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_part_tail_widen_bounds_try(
@@ -378,7 +363,7 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
             let run = (|| -> Result<u32, SiftError> {
                 let tail = if head == INVALID_BLOCK_NUMBER {
                     let k = n.min(SIFT_L0_HEAPREF_CAP as u32);
-                    { host_result!(sift_r3_l0h_io_rec_begin_try(&h.io)) }?;
+                    { sift_r3_l0h_io_rec_begin_try(&h.io) }?;
                     let mut first_b: u32 = INVALID_BLOCK_NUMBER;
                     { sift_r3_l0_href_first(&h.io, refs, k, &mut first_b) }?;
                     { host_result!(sift_r3_l0h_io_rec_done_try(&h.io)) }?;
@@ -406,12 +391,12 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
                     let mut cs_pages: u32 = 0;
                     let mut cs_count: u64 = 0;
                     if tail != INVALID_BLOCK_NUMBER {
-                        let mut stamp = { core::mem::zeroed::<CChainStamp>() };
+                        let mut stamp = core::mem::zeroed::<CChainStamp>();
                         { sift_r3_l0_slab_stamp(rel, entry.part_id, tail, (&raw mut stamp)) }?;
                         cs_pages = stamp.pages;
                         cs_count = stamp.count;
                     }
-                    let mut edit = { core::mem::zeroed::<CSiftManifestEdit>() };
+                    let mut edit = core::mem::zeroed::<CSiftManifestEdit>();
                     edit.part_id = entry.part_id;
                     edit.key_lo = key_lo;
                     edit.set_l0_slab = true;
@@ -559,7 +544,7 @@ pub(crate) unsafe fn slab_guard_setup(
     let guard = scope_alloc(1400, false)?.cast::<u8>();
     let x = scope_alloc(80, true)?.cast::<u8>();
     unsafe { crate::f2::storage::build::bl::bl_guard_cmd(guard, rel, 0, false) };
-    let ho = { stor_globals().part_id };
+    let ho = stor_globals().part_id;
     Ok((guard, x, ho))
 }
 pub(crate) unsafe fn slab_guard_teardown(
@@ -704,32 +689,18 @@ pub unsafe fn part_change_unlock_l0(rel: *mut HostRel, part_id: u64) {
     r.result_code = 0;
     unsafe { r.inspect() };
 }
-#[derive(Debug)]
-pub struct SiftR3L0hAppendDeletingTryArgs {
-    pub rel: *mut HostRel,
-    pub part_id: u64,
-    pub key_lo: *const u8,
-    pub key_hi: *const u8,
-    pub refs: *const CL0HeapRef,
-    pub n: u32,
-    pub bounds: *const CL0Bounds,
-    pub dels: *const c_void,
-    pub ndel: c_int,
-    pub out: *mut c_int,
-}
+
 pub unsafe fn sift_r3_l0h_append_deleting_try(
-    SiftR3L0hAppendDeletingTryArgs {
-        rel,
-        part_id,
-        key_lo,
-        key_hi,
-        refs,
-        n,
-        bounds,
-        dels,
-        ndel,
-        out,
-    }: SiftR3L0hAppendDeletingTryArgs,
+    rel: *mut HostRel,
+    part_id: u64,
+    key_lo: *const u8,
+    key_hi: *const u8,
+    refs: *const CL0HeapRef,
+    n: u32,
+    bounds: *const CL0Bounds,
+    dels: *const c_void,
+    ndel: c_int,
+    out: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
@@ -740,9 +711,9 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 };
                 return Ok(());
             }
-            let mut tv = { core::mem::zeroed::<CSiftPartTailView>() };
+            let mut tv = core::mem::zeroed::<CSiftPartTailView>();
             part_tail_read_inner(rel, &e, &mut tv)?;
-            let ho = { stor_globals().part_id };
+            let ho = stor_globals().part_id;
             let mut tbr = BuildRuntime {
                 kind: 2,
                 mode: 14,
@@ -814,14 +785,13 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                     {
                         br.flush_result()?
                     };
-                    let r_ok =
-                        { href_page_takes(rel, part_id, tv.l0_head, br.rows.cast(), n, true) };
+                    let r_ok = href_page_takes(rel, part_id, tv.l0_head, br.rows.cast(), n, true);
                     {
                         bl_unlock_rel_buf(br.detail)
                     };
                     room = r_ok?;
                 }
-                let can_pd = { slab_pdel_can_place(rel, &e, &tv, dels, ndel)? };
+                let can_pd = slab_pdel_can_place(rel, &e, &tv, dels, ndel)?;
                 if !room || !can_pd {
                     {
                         part_change_unlock_l0(rel, part_id);
@@ -833,20 +803,20 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                     slab_widen_bounds_if_head(rel, &e, &tv, bounds)?
                 };
             }
-            let (guard, x, _ho2) = { slab_guard_setup(rel)? };
+            let (guard, x, _ho2) = slab_guard_setup(rel)?;
             let mut published = false;
             let mut head_ready = false;
-            let mut edit = { init_slab_edit(part_id, key_lo, &mut published) };
+            let mut edit = init_slab_edit(part_id, key_lo, &mut published);
             let run = (|| -> Result<(), SiftError> {
                 let (slab_page, pend_page) =
-                    { slab_alloc_and_begin(rel, guard, &tv, c"l0_href_append", x)? };
+                    slab_alloc_and_begin(rel, guard, &tv, c"l0_href_append", x)?;
                 let mut pd_pg: *mut c_char = ptr::null_mut();
                 if tv.pd_head != INVALID_BLOCK_NUMBER {
                     let pb = pd_buf;
                     pd_buf = 0;
                     pd_pg = slab_pdel_place(rel, &e, &tv, dels, ndel, pb, x)?;
                 } else {
-                    let pd_blk = { slab_pdel_first(rel, x, pend_page, part_id, dels, ndel)? };
+                    let pd_blk = slab_pdel_first(rel, x, pend_page, part_id, dels, ndel)?;
                     edit.set_pend_del = true;
                     edit.new_pend_del_blk = pd_blk;
                     edit.new_pend_del_pages = 1;
@@ -860,8 +830,8 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                     }
                     crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 1, lb, false)?
                 } else {
-                    let nb = { pin_blk(rel, slab_page.blk, 0)? };
-                    let p = { crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 1, nb, true)? };
+                    let nb = pin_blk(rel, slab_page.blk, 0)?;
+                    let p = crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 1, nb, true)?;
                     {
                         sift_r3_pf_page_init_part(
                             p,
@@ -884,7 +854,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                     sift_l0_href_add(pg, refs, n)
                 };
                 if !pd_pg.is_null() {
-                    let pd = { pd_pg.cast::<u8>().add(24) };
+                    let pd = pd_pg.cast::<u8>().add(24);
                     let (pflags, pnext, pmax) = {
                         (
                             *pd.add(4).cast::<u16>(),

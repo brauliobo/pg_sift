@@ -61,13 +61,6 @@ pub struct RootCache {
     total_bytes: usize,
 }
 
-#[derive(Debug, Copy, Clone)]
-pub struct RootCacheInstallArgs {
-    pub limit_bytes: usize,
-    pub tick: u64,
-    pub pin: bool,
-}
-
 impl RootCache {
     pub fn new() -> Self {
         Self::default()
@@ -217,11 +210,9 @@ impl RootCache {
         scope_ref: ScopeRefKey,
         raw: &[u8],
         extents: &[CacheExtent],
-        RootCacheInstallArgs {
-            limit_bytes,
-            tick,
-            pin,
-        }: RootCacheInstallArgs,
+        limit_bytes: usize,
+        tick: u64,
+        pin: bool,
     ) -> Result<Option<PinnedRootRef<'_>>, crate::xform_wire::RootParseErr> {
         let layout = parse_root_bytes_layout(raw)?;
         let bytes = Self::estimate_entry_bytes(raw.len(), extents.len());

@@ -3,8 +3,7 @@ use crate::f2::manifest::col_delta_idx::CColView;
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftPart};
 use crate::f2::storage::build::proj_scan::CTimeStride;
 use crate::f2::storage::build::scan::sparse_run::{
-    EmitDeferredBatchArgs, EmitRowsMaskArgs, LoadDecodePayloadArgs, emit_deferred_batch,
-    emit_rows_mask, load_decode_payload,
+    emit_deferred_batch, emit_rows_mask, load_decode_payload,
 };
 use crate::f2::storage::build::scan::types::{
     CGranuleView, CPartPreds, CScanOp, CScanPgInfo, CSiftLazyGranule, FLG_HAS_SINK,
@@ -26,7 +25,7 @@ use crate::host::{
     sift_f2_heap_verdict, sift_f2_row_verdict, sift_f2_scan_few_rows, sift_f2_scan_window,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_f2_l0::scan_algo::{
@@ -75,60 +74,30 @@ pub(crate) unsafe fn gran_remaps(gm: *const CSiftColDeltaGranMap) -> bool {
     };
     (bloom & crate::f2::storage::col_delta::cd_att_bit(0)) != 0
 }
-pub(crate) struct ScanRunGranuleImplArgs {
-    pub(crate) rel: *mut sift_abi::HostRel,
-    pub(crate) s: *mut sift_abi::HostF2Scan,
-    pub(crate) schema: *const CSiftColSchema,
-    pub(crate) part: *const CSiftPart,
-    pub(crate) pp: *const CPartPreds,
-    pub(crate) dg: *const c_void,
-    pub(crate) px: *const sift_abi::HostPendingIndex,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) gcx: *mut sift_abi::HostMemCtx,
-    pub(crate) g: u32,
-    pub(crate) lg: *mut CSiftLazyGranule,
-    pub(crate) decided: *mut bool,
-    pub(crate) exceptions: *const bool,
-    pub(crate) mask: *const u64,
-    pub(crate) ncand: c_int,
-    pub(crate) cand: *const u16,
-    pub(crate) pend_hit: bool,
-    pub(crate) stride_zone: *const SiftZone,
-    pub(crate) outer_cx: *mut sift_abi::HostMemCtx,
-}
+
 pub(crate) unsafe fn scan_run_granule_impl(
-    ScanRunGranuleImplArgs {
-        rel,
-        s,
-        schema,
-        part,
-        pp,
-        dg,
-        px,
-        snap,
-        gcx,
-        g,
-        lg,
-        decided,
-        exceptions,
-        mask,
-        mut ncand,
-        cand,
-        mut pend_hit,
-        stride_zone,
-        outer_cx,
-    }: ScanRunGranuleImplArgs,
+    rel: *mut sift_abi::HostRel,
+    s: *mut sift_abi::HostF2Scan,
+    schema: *const CSiftColSchema,
+    part: *const CSiftPart,
+    pp: *const CPartPreds,
+    dg: *const c_void,
+    px: *const sift_abi::HostPendingIndex,
+    snap: *mut sift_abi::HostSnap,
+    gcx: *mut sift_abi::HostMemCtx,
+    g: u32,
+    lg: *mut CSiftLazyGranule,
+    decided: *mut bool,
+    exceptions: *const bool,
+    mask: *const u64,
+    mut ncand: c_int,
+    cand: *const u16,
+    mut pend_hit: bool,
+    stride_zone: *const SiftZone,
+    outer_cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut v: CGranuleView = zeroed();
-        let mut gop = CScanOp {
-            rel,
-            part,
-            lg,
-            gv: &raw mut v,
-            ..Default::default()
-        };
-        pg_op(11, &mut gop)?;
+        let mut v: CGranuleView = super::op_dispatch_ops::scan_granule_open_part(rel, part, lg)?;
         let n = c_int::from((*lg).gd.nrows);
         let nu = n.max(0) as usize;
         let nwords = nu.div_ceil(64);
@@ -139,16 +108,8 @@ pub(crate) unsafe fn scan_run_granule_impl(
         let info = CScanPgInfo::load(s);
         if ncand >= 0 && !info.cands.is_null() {
             let chunk = (*(*info.cands).pred).col + 1;
-            let mut lop = CScanOp {
-                rel,
-                lg,
-                p0: (&raw const chunk).cast_mut().cast(),
-                n: 1,
-                b0: false,
-                ..Default::default()
-            };
-            pg_op(9, &mut lop)?;
-            sift_scan_pg_gran_stat(s, GSTAT_BYTES_COMP, lop.u0);
+            let bytes = super::op_dispatch_ops::scan_lazy_granule_load(rel, lg, &[chunk])?;
+            sift_scan_pg_gran_stat(s, GSTAT_BYTES_COMP, bytes);
             let mut vop = CScanOp {
                 s,
                 gv: &raw mut v,
@@ -284,15 +245,8 @@ pub(crate) unsafe fn scan_run_granule_impl(
         let emit_def =
             |v_ptr: *mut CGranuleView, tids_p: *mut u64, live: *mut u64, maybe: *mut u64| {
                 emit_deferred_batch(
-                    rel,
-                    s,
-                    part,
-                    pp,
-                    schema,
-                    lg,
-                    EmitDeferredBatchArgs::new(
-                        v_ptr, g, views, tids_p, live, maybe, n, has_cdi, gcx, outer_cx,
-                    ),
+                    rel, s, part, pp, schema, lg, v_ptr, g, views, tids_p, live, maybe, n, has_cdi,
+                    gcx, outer_cx,
                 )
             };
         if few {
@@ -340,25 +294,25 @@ pub(crate) unsafe fn scan_run_granule_impl(
                            ar: &mut [u16],
                            want_tids: bool,
                            tids_r: &mut *mut u64| {
-            load_decode_payload(LoadDecodePayloadArgs {
+            load_decode_payload(
                 rel,
                 s,
-                info: &info,
+                &info,
                 schema,
                 lg,
-                v: gv_ref,
-                mask: mask_p,
+                gv_ref,
+                mask_p,
                 nlive,
                 n,
-                arows: ar,
+                ar,
                 views,
-                payload_tids: want_tids,
-                tids_out: tids_r,
-                gm: gm.cast(),
+                want_tids,
+                tids_r,
+                gm.cast(),
                 px,
                 gcx,
                 outer_cx,
-            })
+            )
         };
         if all_decided {
             let payload_tids = need_tids && tids.is_null();
@@ -392,7 +346,9 @@ pub(crate) unsafe fn scan_run_granule_impl(
                 opt_slice(tids, n.max(0) as usize),
                 &active[..nwords],
                 None,
-                EmitRowsMaskArgs::new(n, pend_hit && !dv_done, px),
+                n,
+                pend_hit && !dv_done,
+                px,
             );
         }
         load_pred_chunks_impl(rel, s, schema, lg, decided)?;
@@ -519,7 +475,9 @@ pub(crate) unsafe fn scan_run_granule_impl(
             opt_slice(tids, n.max(0) as usize),
             &res_active[..nwords],
             Some(&sink_live[..nwords]),
-            EmitRowsMaskArgs::new(n, false, ptr::null()),
+            n,
+            false,
+            ptr::null(),
         )
     }
 }

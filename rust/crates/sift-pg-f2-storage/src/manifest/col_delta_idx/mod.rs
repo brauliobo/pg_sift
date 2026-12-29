@@ -75,8 +75,7 @@ pub struct CSiftVariantExcSummary {
     pub pad2: u32,
 }
 pub(super) use crate::manifest::fm::{
-    SiftR3CdiGroupCbTryArgs, sift_r3_cd_ops_visible_try, sift_r3_cdi_group_cb_try,
-    sift_r3_cdi_load_leaves_try,
+    sift_r3_cd_ops_visible_try, sift_r3_cdi_group_cb_try, sift_r3_cdi_load_leaves_try,
 };
 pub use sift_pg_table::types::SiftCdGroupCellFn;
 #[inline]
@@ -136,33 +135,19 @@ pub(crate) unsafe fn sift_cdi_time_flags(
         flags
     }
 }
-pub(crate) struct SiftCdiPrepareArgs<'a0> {
-    pub(crate) cols: *mut CSiftColDeltaCol,
-    pub(crate) flags_out: &'a0 mut u8,
-    pub(crate) subxid: bool,
-    pub(crate) time_flags: u8,
-    pub(crate) new_tid: u64,
-    pub(crate) kinds: *const u32,
-    pub(crate) leaf: *const i16,
-    pub(crate) cell: *const CSiftCell,
-    pub(crate) key_absent: *const bool,
-    pub(crate) group_replace: *const bool,
-    pub(crate) nleaf: c_int,
-}
+
 pub(crate) unsafe fn sift_cdi_prepare(
-    SiftCdiPrepareArgs {
-        cols,
-        flags_out,
-        subxid,
-        time_flags,
-        new_tid,
-        kinds,
-        leaf,
-        cell,
-        key_absent,
-        group_replace,
-        nleaf,
-    }: SiftCdiPrepareArgs<'_>,
+    cols: *mut CSiftColDeltaCol,
+    flags_out: &mut u8,
+    subxid: bool,
+    time_flags: u8,
+    new_tid: u64,
+    kinds: *const u32,
+    leaf: *const i16,
+    cell: *const CSiftCell,
+    key_absent: *const bool,
+    group_replace: *const bool,
+    nleaf: c_int,
 ) -> c_int {
     unsafe {
         if nleaf < 0 || (nleaf as usize) + 1 > SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR {
@@ -353,16 +338,16 @@ pub unsafe fn sift_rs_cdi_walk_group(
     unsafe {
         let payload = group_payload(p);
         walk_group(payload, |leaf, kind, is_elem, j, count, cell| {
-            sift_r3_cdi_group_cb_try(SiftR3CdiGroupCbTryArgs {
+            sift_r3_cdi_group_cb_try(
                 fn_ptr,
-                leaf_idx: leaf,
+                leaf,
                 kind,
                 is_elem,
-                elem_idx: j,
-                elem_count: count,
-                cell: cell.map_or(ptr::null(), ptr::from_ref),
+                j,
+                count,
+                cell.map_or(ptr::null(), ptr::from_ref),
                 ctx,
-            })
+            )
         })
     }
 }

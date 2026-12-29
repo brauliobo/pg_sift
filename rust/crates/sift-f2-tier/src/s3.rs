@@ -110,7 +110,7 @@ pub const fn retryable_http_status(status: u16) -> bool {
 }
 
 #[derive(Debug, Default)]
-pub struct ValidateRangeFieldsArgs<'a> {
+pub struct S3RangeResponse<'a> {
     pub status: i64,
     pub has_content_range: bool,
     pub bad_content_range: bool,
@@ -123,54 +123,56 @@ pub struct ValidateRangeFieldsArgs<'a> {
     pub len: u64,
 }
 
-/// Validates parsed S3 Range GET HTTP response fields (`validate_range_response` in `s3.c`).
-pub fn validate_range_fields(args: ValidateRangeFieldsArgs<'_>) -> TierResult<()> {
-    let status = args.status;
-    let cr_start = args.cr_start;
-    let cr_end = args.cr_end;
-    let content_length = args.content_length;
-    let key = args.key;
-    let off = args.off;
-    let len = args.len;
-    if status == 416 {
-        return Err(TierError::corrupt(format!(
-            "object {key} ends before byte {off}"
-        )));
+impl S3RangeResponse<'_> {
+    /// Validates parsed S3 Range GET HTTP response fields (`validate_range_response` in `s3.c`).
+    pub fn validate(&self) -> TierResult<()> {
+        let status = self.status;
+        let cr_start = self.cr_start;
+        let cr_end = self.cr_end;
+        let content_length = self.content_length;
+        let key = self.key;
+        let off = self.off;
+        let len = self.len;
+        if status == 416 {
+            return Err(TierError::corrupt(format!(
+                "object {key} ends before byte {off}"
+            )));
+        }
+        if status != 206 {
+            let st = if status == 404 {
+                TierStatus::NotFound
+            } else {
+                TierStatus::Io
+            };
+            return Err(TierError::new(
+                st,
+                format!("the GET of object {key}: the store answered HTTP {status}"),
+            ));
+        }
+        if self.bad_content_range || !self.has_content_range {
+            return Err(TierError::corrupt(format!(
+                "the GET of object {key}: missing or invalid Content-Range header"
+            )));
+        }
+        if cr_start != off || cr_end != off + len - 1 {
+            return Err(TierError::corrupt(format!(
+                "the GET of object {key}: Content-Range bytes {cr_start}-{cr_end} does not match requested {off}-{}",
+                off + len - 1
+            )));
+        }
+        if content_length != u64::MAX && content_length != len {
+            return Err(TierError::corrupt(format!(
+                "the GET of object {key}: Content-Length {content_length} does not match requested {len}"
+            )));
+        }
+        if self.received != len {
+            return Err(TierError::corrupt(format!(
+                "object {key} ends before byte {}",
+                off + self.received
+            )));
+        }
+        Ok(())
     }
-    if status != 206 {
-        let st = if status == 404 {
-            TierStatus::NotFound
-        } else {
-            TierStatus::Io
-        };
-        return Err(TierError::new(
-            st,
-            format!("the GET of object {key}: the store answered HTTP {status}"),
-        ));
-    }
-    if args.bad_content_range || !args.has_content_range {
-        return Err(TierError::corrupt(format!(
-            "the GET of object {key}: missing or invalid Content-Range header"
-        )));
-    }
-    if cr_start != off || cr_end != off + len - 1 {
-        return Err(TierError::corrupt(format!(
-            "the GET of object {key}: Content-Range bytes {cr_start}-{cr_end} does not match requested {off}-{}",
-            off + len - 1
-        )));
-    }
-    if content_length != u64::MAX && content_length != len {
-        return Err(TierError::corrupt(format!(
-            "the GET of object {key}: Content-Length {content_length} does not match requested {len}"
-        )));
-    }
-    if args.received != len {
-        return Err(TierError::corrupt(format!(
-            "object {key} ends before byte {}",
-            off + args.received
-        )));
-    }
-    Ok(())
 }
 
 /// Parses an RFC 9110 `Content-Range: bytes start-end/total` (or `*` -> `u64::MAX`).

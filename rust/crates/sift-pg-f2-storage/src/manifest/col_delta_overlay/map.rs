@@ -272,7 +272,8 @@ unsafe fn top_patches(mut m: *const CSiftColDeltaPartMap, mut nlayers: usize) ->
         n
     }
 }
-struct MapOfArgs {
+
+unsafe fn map_of(
     old: *const CSiftColDeltaPartMap,
     nlayers: usize,
     v: *mut Collected,
@@ -282,19 +283,6 @@ struct MapOfArgs {
     tid_bloom: u64,
     in_place: bool,
     strings: bool,
-}
-unsafe fn map_of(
-    MapOfArgs {
-        old,
-        nlayers,
-        v,
-        nv,
-        part_gen,
-        ngranules,
-        tid_bloom,
-        in_place,
-        strings,
-    }: MapOfArgs,
 ) -> Result<*mut CSiftColDeltaPartMap, SiftError> {
     unsafe {
         let (m_ptr, v_slice) = {
@@ -495,17 +483,17 @@ pub unsafe fn sift_rs_col_delta_part_map_merge(
             under = ur.under;
             taken += 1;
         }
-        let m = map_of(MapOfArgs {
+        let m = map_of(
             old,
-            nlayers: taken,
-            v: col.v,
-            nv: n,
+            taken,
+            col.v,
+            n,
             part_gen,
             ngranules,
-            tid_bloom: col.tid_bloom,
-            in_place: false,
+            col.tid_bloom,
+            false,
             strings,
-        })?;
+        )?;
         if !under.is_null() {
             lay_over(&mut *m, under)?;
         }
@@ -524,17 +512,17 @@ fn part_map_take_inner(
         }
         let v_slice = slice::from_raw_parts_mut(col.v, col.n as usize);
         let n = latest_only(v_slice);
-        let m = map_of(MapOfArgs {
-            old: ptr::null(),
-            nlayers: 0,
-            v: col.v,
-            nv: n,
+        let m = map_of(
+            ptr::null(),
+            0,
+            col.v,
+            n,
             part_gen,
             ngranules,
-            tid_bloom: col.tid_bloom,
-            in_place: true,
-            strings: !col.strs.is_null(),
-        })?;
+            col.tid_bloom,
+            true,
+            !col.strs.is_null(),
+        )?;
         col.v = ptr::null_mut();
         col.n = 0;
         col.cap = 0;
@@ -593,17 +581,17 @@ pub unsafe fn sift_rs_col_delta_build_part_map(
             let page_ptr = ch.arena.add((i as usize) * BLCKSZ);
             let buf = &*page_ptr.cast::<[u8; BLCKSZ]>();
             let used = page_get_used(buf);
-            ok = collect_page_inner(CollectPageInnerArgs {
-                c: &mut *c,
+            ok = collect_page_inner(
+                &mut *c,
                 buf,
-                from_used: 0,
-                to_used: used,
+                0,
+                used,
                 part_gen,
                 ngranules,
-                granule: u32::MAX,
+                u32::MAX,
                 ops,
-                why: &mut w,
-            })?;
+                &mut w,
+            )?;
             if !ok {
                 break;
             }
@@ -628,28 +616,16 @@ pub unsafe fn sift_rs_col_delta_build_part_map(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsColDeltaBuildGranMapAtCutArgs<'a0> {
-    pub chain: *mut CSiftColDeltaChain,
-    pub part_gen: u64,
-    pub ngranules: u32,
-    pub granule: u32,
-    pub max_cut: u64,
-    pub ops: *const c_void,
-    pub why: *mut *const c_char,
-    pub out: &'a0 mut *mut CSiftColDeltaPartMap,
-}
+
 pub unsafe fn sift_rs_col_delta_build_gran_map_at_cut(
-    SiftRsColDeltaBuildGranMapAtCutArgs {
-        chain,
-        part_gen,
-        ngranules,
-        granule,
-        max_cut,
-        ops,
-        why,
-        out,
-    }: SiftRsColDeltaBuildGranMapAtCutArgs<'_>,
+    chain: *mut CSiftColDeltaChain,
+    part_gen: u64,
+    ngranules: u32,
+    granule: u32,
+    max_cut: u64,
+    ops: *const c_void,
+    why: *mut *const c_char,
+    out: &mut *mut CSiftColDeltaPartMap,
 ) -> Result<(), SiftError> {
     unsafe {
         let c = alloc_collector_in_current_cx()?;

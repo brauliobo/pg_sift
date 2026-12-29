@@ -92,16 +92,16 @@ pub unsafe fn sift_r3_l0_slab_read_full(
             let href = sift_f2_l0::l0_wire::slab_page_is_href(first.page());
             if href {
                 drop(first);
-                sift_r3_l0_href_read(SiftR3L0HrefReadArgs {
+                sift_r3_l0_href_read(
                     rel,
                     part_id,
-                    tail: head,
-                    rb: rb.cast(),
+                    head,
+                    rb.cast(),
                     snap,
                     want_cols,
                     pages,
                     npages,
-                })?;
+                )?;
             } else if is_dir {
                 drop(first);
                 let start_n = (*rb.cast::<CRowBuf>()).n;
@@ -212,16 +212,16 @@ pub unsafe fn sift_r3_l0_slab_write_part(
             let res: Result<(), SiftError> = (|| {
                 let _ = sift_rowbuf_sort(rb_ptr.cast(), spec.cast());
                 let mut moved = false;
-                sift_r3_rowbuf_cluster_ex(SiftR3RowbufClusterExArgs {
-                    rb: rb_ptr.cast(),
-                    spec: spec.cast(),
+                sift_r3_rowbuf_cluster_ex(
+                    rb_ptr.cast(),
+                    spec.cast(),
                     tier,
-                    gate: ptr::null_mut(),
-                    orig_kinds: ptr::null(),
-                    allow_morton: true,
-                    cross_out: ptr::null_mut(),
-                    moved_out: &mut moved,
-                })?;
+                    ptr::null_mut(),
+                    ptr::null(),
+                    true,
+                    ptr::null_mut(),
+                    &mut moved,
+                )?;
                 let mut rows = sift_rowbuf_rows(rb_ptr.cast(), cols.cast(), spec.cast());
                 rows.admission = admission.cast();
                 let pgen = if admission.is_null() {
@@ -258,8 +258,7 @@ pub unsafe fn sift_r3_l0_slab_write_part(
             res?;
         }
         if ok && rb.dropped_refs {
-            let st = sift_r3_l0c_slab_dropped_refs_conflict_try(rel, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_r3_l0c_slab_dropped_refs_conflict_try(rel)?;
         }
         write_opt(out, ok);
         Ok(())
@@ -282,30 +281,17 @@ impl Drop for EncodedBatchesGuard {
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftR3L0SlabAppendArgs<'a0, 'a1, 'a2> {
-    pub rel: *mut sift_abi::HostRel,
-    pub part_id: u64,
-    pub key_lo: *const u8,
-    pub key_hi: *const u8,
-    pub rows: *const sift_abi::HostRowBuf,
-    pub spec: *const sift_pg_base::abi::CSiftPartSpec,
-    pub bounds: &'a0 CL0Bounds,
-    pub committed: &'a1 mut bool,
-    pub out: &'a2 mut c_int,
-}
+
 pub unsafe fn sift_r3_l0_slab_append(
-    SiftR3L0SlabAppendArgs {
-        rel,
-        part_id,
-        key_lo,
-        key_hi,
-        rows,
-        spec,
-        bounds,
-        committed,
-        out,
-    }: SiftR3L0SlabAppendArgs<'_, '_, '_>,
+    rel: *mut sift_abi::HostRel,
+    part_id: u64,
+    key_lo: *const u8,
+    key_hi: *const u8,
+    rows: *const sift_abi::HostRowBuf,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    bounds: &CL0Bounds,
+    committed: &mut bool,
+    out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut recs: *mut *const c_char = ptr::null_mut();
@@ -313,16 +299,14 @@ pub unsafe fn sift_r3_l0_slab_append(
         let mut nrecs: c_int = 0;
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
-        let st = sift_r3_l0c_encode_batches_try(
+        sift_r3_l0c_encode_batches_try(
             rows.cast(),
             &mut recs,
             &mut lens,
             &mut sbufs,
             &mut nrecs,
             &mut ok,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        )?;
         let _guard = EncodedBatchesGuard {
             sbufs,
             recs,
@@ -356,18 +340,18 @@ pub unsafe fn sift_r3_l0_slab_append(
                     let rem_recs = (nrecs as u32) - done_recs;
                     let hot = if hot_ok {
                         let (mut applied, mut h) = (0u32, SIFT_L0_NOT_HOT);
-                        sift_r3_l0_hot_batches(SiftR3L0HotBatchesArgs {
+                        sift_r3_l0_hot_batches(
                             rel,
                             part_id,
                             key_lo,
                             key_hi,
-                            recs: recs.add(done_recs as usize).cast(),
-                            nrecs: rem_recs,
+                            recs.add(done_recs as usize).cast(),
+                            rem_recs,
                             bounds,
-                            applied: &mut applied,
+                            &mut applied,
                             committed,
-                            out: &mut h,
-                        })?;
+                            &mut h,
+                        )?;
                         done_recs += applied;
                         h
                     } else {
@@ -403,16 +387,16 @@ pub unsafe fn sift_r3_l0_slab_append(
                     }
                     if hot_ok {
                         let mut rt: c_int = 0;
-                        let st_s = sift_r3_l0_settle(SiftR3L0SettleArgs {
+                        let st_s = sift_r3_l0_settle(
                             rel,
                             part_id,
                             key_lo,
-                            e: entry_buf.as_ptr().cast(),
-                            href: false,
+                            entry_buf.as_ptr().cast(),
+                            false,
                             busy,
-                            out: &mut rt,
-                            err: &mut eb,
-                        });
+                            &mut rt,
+                            &mut eb,
+                        );
                         if st_s != SiftStatus::Ok {
                             sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
                             return Err(err_from_buf(st_s, &eb));
@@ -496,25 +480,24 @@ pub unsafe fn sift_r3_l0_slab_append(
                 if !ready {
                     let first = chain.tail == INVALID_BLOCK_NUMBER;
                     let rem_nrecs = nrecs - done_recs as i32;
-                    let st_w =
-                        sift_r3_l0c_slab_commit_batches_try(SiftR3L0cSlabCommitBatchesTryArgs {
-                            rel,
-                            part_id,
-                            key_lo,
-                            entry_raw: entry_buf.as_ptr().cast(),
-                            tv_raw: tv_buf.as_mut_ptr().cast(),
-                            recs: recs.add(done_recs as usize),
-                            lens: lens.add(done_recs as usize),
-                            nrecs: rem_nrecs,
-                            bounds,
-                            tail_io: &mut chain.tail,
-                            pages_io: &mut chain.pages,
-                            rows_io: &mut chain.rows,
-                            sealed_io: &mut chain.sealed,
-                            reverse: chain.reverse,
-                            committed,
-                            err: &mut eb,
-                        });
+                    let st_w = sift_r3_l0c_slab_commit_batches_try(
+                        rel,
+                        part_id,
+                        key_lo,
+                        entry_buf.as_ptr().cast(),
+                        tv_buf.as_mut_ptr().cast(),
+                        recs.add(done_recs as usize),
+                        lens.add(done_recs as usize),
+                        rem_nrecs,
+                        bounds,
+                        &mut chain.tail,
+                        &mut chain.pages,
+                        &mut chain.rows,
+                        &mut chain.sealed,
+                        chain.reverse,
+                        committed,
+                        &mut eb,
+                    );
                     sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
                     sift_pg_base::pg::error::check_status(st_w, &eb)?;
                     let lim = sift_host_limit_get(
@@ -533,87 +516,47 @@ pub unsafe fn sift_r3_l0_slab_append(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftR3L0SlabAppendDeletingArgs<'a0> {
-    pub rel: *mut sift_abi::HostRel,
-    pub part_id: u64,
-    pub key_lo: *const u8,
-    pub key_hi: *const u8,
-    pub rows: *const sift_abi::HostRowBuf,
-    pub bounds: *const CL0Bounds,
-    pub dels: *const c_void,
-    pub ndel: c_int,
-    pub committed: &'a0 mut bool,
-    pub out: *mut c_int,
-}
+
 pub unsafe fn sift_r3_l0_slab_append_deleting(
-    SiftR3L0SlabAppendDeletingArgs {
-        rel,
-        part_id,
-        key_lo,
-        key_hi,
-        rows,
-        bounds,
-        dels,
-        ndel,
-        committed,
-        out,
-    }: SiftR3L0SlabAppendDeletingArgs<'_>,
+    rel: *mut sift_abi::HostRel,
+    part_id: u64,
+    key_lo: *const u8,
+    key_hi: *const u8,
+    rows: *const sift_abi::HostRowBuf,
+    bounds: *const CL0Bounds,
+    dels: *const c_void,
+    ndel: c_int,
+    committed: &mut bool,
+    out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_r3_l0c_slab_append_del_try(SiftR3L0cSlabAppendDelTryArgs {
+        sift_r3_l0c_slab_append_del_try(
             rel,
             part_id,
             key_lo,
             key_hi,
-            rows: rows.cast(),
+            rows.cast(),
             bounds,
             dels,
             ndel,
             committed,
             out,
-        })
+        )
     }
 }
-#[derive(Debug)]
-pub struct SiftR3L0SlabPublishArgs<'a0> {
-    pub rel: *mut sift_abi::HostRel,
-    pub part_id: u64,
-    pub key_lo: *const u8,
-    pub spec: *const sift_pg_base::abi::CSiftPartSpec,
-    pub rb: *mut c_void,
-    pub pages: *const u32,
-    pub npages: c_int,
-    pub started: *const u64,
-    pub out: &'a0 mut bool,
-}
+
 pub unsafe fn sift_r3_l0_slab_publish(
-    SiftR3L0SlabPublishArgs {
-        rel,
-        part_id,
-        key_lo,
-        spec,
-        rb,
-        pages,
-        npages,
-        started,
-        out,
-    }: SiftR3L0SlabPublishArgs<'_>,
+    rel: *mut sift_abi::HostRel,
+    part_id: u64,
+    key_lo: *const u8,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    rb: *mut c_void,
+    pages: *const u32,
+    npages: c_int,
+    started: *const u64,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::guard::call_host(|__err| {
-            sift_r3_l0c_slab_publish_try(SiftR3L0cSlabPublishTryArgs {
-                rel,
-                part_id,
-                key_lo,
-                spec,
-                rb,
-                pages,
-                npages,
-                started,
-                out,
-                err: __err,
-            })
-        })
+        sift_r3_l0c_slab_publish_try(rel, part_id, key_lo, spec, rb, pages, npages, started, out)
     }
 }

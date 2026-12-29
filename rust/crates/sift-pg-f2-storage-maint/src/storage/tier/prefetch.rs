@@ -16,7 +16,6 @@ use sift_f2_tier::prefetch::{
 };
 use sift_f2_tier::wire::{RemotePartHeader, SIFT_TIER_OBJ_V2};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 const OFF_REMOTE_KEY: usize = 0;
 const OFF_REMOTE_REF: usize = 160;
 const OFF_REMOTE_HDR: usize = 256;
@@ -646,29 +645,17 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
         Ok(())
     }
 }
-pub(crate) struct SiftRsTierPfTableStepArgs {
-    pub(crate) rel: *mut sift_abi::HostRel,
-    pub(crate) pin: *mut c_void,
-    pub(crate) g: u32,
-    pub(crate) owner_cx: *mut sift_abi::HostMemCtx,
-    pub(crate) pf_slot: *mut *mut RustTierPrefetch,
-    pub(crate) next_g: *mut u32,
-    pub(crate) cb_armed: *mut bool,
-    pub(crate) wanted: Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
-    pub(crate) wanted_arg: *mut c_void,
-}
+
 pub(crate) unsafe fn sift_rs_tier_pf_table_step(
-    SiftRsTierPfTableStepArgs {
-        rel,
-        pin,
-        g,
-        owner_cx,
-        pf_slot,
-        next_g,
-        cb_armed,
-        wanted,
-        wanted_arg,
-    }: SiftRsTierPfTableStepArgs,
+    rel: *mut sift_abi::HostRel,
+    pin: *mut c_void,
+    g: u32,
+    owner_cx: *mut sift_abi::HostMemCtx,
+    pf_slot: *mut *mut RustTierPrefetch,
+    next_g: *mut u32,
+    cb_armed: *mut bool,
+    wanted: Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
+    wanted_arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if pin.is_null() {
@@ -699,7 +686,7 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
             return Ok(());
         }
         if !*cb_armed {
-            host_result!(sift_r3_tier_pf_register_cb(owner_cx, pf_slot.cast()))?;
+            sift_r3_tier_pf_register_cb(owner_cx, pf_slot.cast())?;
             *cb_armed = true;
         }
         if (*pf_slot).is_null() {

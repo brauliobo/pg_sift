@@ -38,28 +38,16 @@ pub unsafe fn sift_r3_dvd_deserialize(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftR3DvdDeserializePackedArgs {
-    pub bytes: *const c_char,
-    pub len: u64,
-    pub nrows: u64,
-    pub grow: u32,
-    pub dir: *const CGranuleDesc,
-    pub ops: *const CDvOps,
-    pub why: *mut *const c_char,
-    pub out: *mut *mut CDv,
-}
+
 pub unsafe fn sift_r3_dvd_deserialize_packed(
-    SiftR3DvdDeserializePackedArgs {
-        bytes,
-        len,
-        nrows,
-        grow,
-        dir,
-        ops,
-        why,
-        out,
-    }: SiftR3DvdDeserializePackedArgs,
+    bytes: *const c_char,
+    len: u64,
+    nrows: u64,
+    grow: u32,
+    dir: *const CGranuleDesc,
+    ops: *const CDvOps,
+    why: *mut *const c_char,
+    out: *mut *mut CDv,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *why = ERR_PACKED_ROWS.as_ptr();
@@ -302,9 +290,8 @@ pub unsafe fn sift_r3_dv_consolidate(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut total = 0;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_dv_consolidate_try(rel, part_id, key_lo, &mut total, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let _eb = SiftErrBuf::default();
+        sift_r3_dv_consolidate_try(rel, part_id, key_lo, &mut total)?;
         *out_total = total;
         Ok(())
     }

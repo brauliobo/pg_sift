@@ -7,7 +7,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 const CELL_VALUE: u8 = 0;
@@ -470,9 +469,7 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
     unsafe {
         let (compact, nrows, bytes, xmin, cmin) = check_batch_compact(b)?;
         if !compact {
-            sift_pg_base::host_result!(sift_f2d_l0_decode_granule_batch_try(
-                rel, rb, spec, b, want, want_cols
-            ))?;
+            sift_f2d_l0_decode_granule_batch_try(rel, rb, spec, b, want, want_cols)?;
             return Ok(());
         }
         let data = slice::from_raw_parts(
@@ -624,7 +621,7 @@ pub unsafe fn sift_rs_l0_batch_tids(
             )));
         }
         if !compact {
-            host_result!(sift_f2d_l0_granule_batch_tids_try(rel, b, tids))?;
+            sift_f2d_l0_granule_batch_tids_try(rel, b, tids)?;
             return Ok(());
         }
         let data = slice::from_raw_parts(

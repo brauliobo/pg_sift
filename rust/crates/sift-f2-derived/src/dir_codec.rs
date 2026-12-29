@@ -322,37 +322,20 @@ pub fn validate_v4_root(
     Ok(())
 }
 
-#[derive(Debug)]
-pub struct EncodeV3RootArgs<'a0, 'a1, 'a2> {
-    pub validated: &'a0 SiftDerivedWatermark,
-    pub resume: &'a1 SiftDerivedResumeCursor,
-    pub lookup_certified: bool,
-    pub certified_lookup: &'a2 [SiftConnStamp; 2],
-    pub has_dv: bool,
-    pub next_slice_id: u32,
-    pub corr_ack_seq: u64,
-    pub has_diag: bool,
-    pub total_slack_bytes: u64,
-    pub diag_flags: u16,
-    pub diag_dirty_granules: u32,
-    pub ext_write_allowed: bool,
-}
 /// Encodes V3 root extension fields (`sift_derived_v3_encode_root`).
 pub fn encode_v3_root(
-    EncodeV3RootArgs {
-        validated,
-        resume,
-        lookup_certified,
-        certified_lookup,
-        has_dv,
-        next_slice_id,
-        corr_ack_seq,
-        has_diag,
-        total_slack_bytes,
-        diag_flags,
-        diag_dirty_granules,
-        ext_write_allowed,
-    }: EncodeV3RootArgs<'_, '_, '_>,
+    validated: &SiftDerivedWatermark,
+    resume: &SiftDerivedResumeCursor,
+    lookup_certified: bool,
+    certified_lookup: &[SiftConnStamp; 2],
+    has_dv: bool,
+    next_slice_id: u32,
+    corr_ack_seq: u64,
+    has_diag: bool,
+    total_slack_bytes: u64,
+    diag_flags: u16,
+    diag_dirty_granules: u32,
+    ext_write_allowed: bool,
 ) -> RawRootV3 {
     let mut out = RawRootV3::default();
     if validated.version != 0 || validated.count != 0 {
@@ -426,42 +409,23 @@ pub fn summarize_v3_branch(children: &[DerivedBranchEntry], blk: u32) -> Derived
     }
 }
 
-#[derive(Debug)]
-pub struct V3BranchReusableArgs<'a0, 'a1> {
-    pub shape_levels: i32,
-    pub shape_fan: i32,
-    pub shape_offset_prev: i32,
-    pub old_v3: bool,
-    pub old_levels: i32,
-    pub old_fan: i32,
-    pub old_count_level: i32,
-    pub old_count_prev: i32,
-    pub old_offset_prev: i32,
-    pub pages: &'a0 [u32],
-    pub old_blocks: &'a1 [u32],
-    pub level: i32,
-    pub at: i32,
-    pub n: i32,
-}
 /// Checks if a V3/V4 branch page can be reused unchanged across CoW directory writes
 /// (`sift_derived_v3_branch_reusable`).
 pub fn v3_branch_reusable(
-    V3BranchReusableArgs {
-        shape_levels,
-        shape_fan,
-        shape_offset_prev,
-        old_v3,
-        old_levels,
-        old_fan,
-        old_count_level,
-        old_count_prev,
-        old_offset_prev,
-        pages,
-        old_blocks,
-        level,
-        at,
-        n,
-    }: V3BranchReusableArgs<'_, '_>,
+    shape_levels: i32,
+    shape_fan: i32,
+    shape_offset_prev: i32,
+    old_v3: bool,
+    old_levels: i32,
+    old_fan: i32,
+    old_count_level: i32,
+    old_count_prev: i32,
+    old_offset_prev: i32,
+    pages: &[u32],
+    old_blocks: &[u32],
+    level: i32,
+    at: i32,
+    n: i32,
 ) -> bool {
     if !old_v3
         || level <= 0

@@ -5,8 +5,8 @@ use crate::f2::manifest::fsm::alloc::sift_rs_fsm_struct_release_room;
 use crate::f2::manifest::fsm::core::sift_fsm_quarantine_note;
 use crate::f2::manifest::fsm::ops::{
     CRsEmptyVictim, CRsHostMovePlan, CRsStructDrainEval, CRsSuffixVictim,
-    SiftRsFsmEvalStructHeadDrainArgs, sift_rs_fsm_append_queue_entries,
-    sift_rs_fsm_eval_struct_head_drain, sift_rs_fsm_validate_struct_entries,
+    sift_rs_fsm_append_queue_entries, sift_rs_fsm_eval_struct_head_drain,
+    sift_rs_fsm_validate_struct_entries,
 };
 use crate::f2::manifest::fsm::page::sift_fsm_root_seal;
 use crate::f2::manifest::fsm::release_guard::{CFsmExtVec, sift_rs_fsm_release_guard};
@@ -23,10 +23,9 @@ use crate::f2::manifest::fsm::rt_lists::{
 use crate::f2::manifest::fsm::rt_reclaim::release_mvcc_in_inner;
 use crate::f2::manifest::fsm::rt_slab::{claim_slab_inner, grow_meta_inner};
 use crate::f2::manifest::fsm::slab_sweep::{
-    CRsEmptyDropOut, CRsSuffixTrimOut, SiftRsFsmApplyHostMoveArgs, SiftRsFsmStampDetachedPageArgs,
-    sift_rs_fsm_advance_struct_head, sift_rs_fsm_apply_empty_victim, sift_rs_fsm_apply_host_move,
-    sift_rs_fsm_apply_suffix_victim, sift_rs_fsm_stamp_detached_page,
-    sift_rs_fsm_validate_host_move,
+    CRsEmptyDropOut, CRsSuffixTrimOut, sift_rs_fsm_advance_struct_head,
+    sift_rs_fsm_apply_empty_victim, sift_rs_fsm_apply_host_move, sift_rs_fsm_apply_suffix_victim,
+    sift_rs_fsm_stamp_detached_page, sift_rs_fsm_validate_host_move,
 };
 use crate::f2::manifest::fsm_quarantine::{
     CFsmQueueForest, sift_rs_fsm_queue_load, sift_rs_fsm_queue_push,
@@ -278,18 +277,18 @@ fn fence_batch_inner(
             let lbuf = read_list_page_inner(rel, blk, b.cls, BUFFER_LOCK_EXCLUSIVE)?;
             let page = x.register_owned(lbuf, 0)?;
             let (mut n, mut old_next) = (0u32, INVALID_BLOCK_NUMBER);
-            (sift_rs_fsm_stamp_detached_page(SiftRsFsmStampDetachedPageArgs {
+            (sift_rs_fsm_stamp_detached_page(
                 page,
                 blk,
-                cls: b.cls,
+                b.cls,
                 left,
-                batch_tail: b.tail,
+                b.tail,
                 fence,
                 is_queue,
-                new_queue_next: *head,
-                out_n: &mut n,
-                out_old_next: &mut old_next,
-            }))?;
+                *head,
+                &mut n,
+                &mut old_next,
+            ))?;
             left -= n as c_int;
             if is_queue {
                 (sift_rs_fsm_queue_push(&mut forest, blk, page.add(SIFT_PAGE_DATA_OFFSET)))?;
@@ -470,22 +469,22 @@ fn reclaim_struct_head(
             && meta.common.format_minor >= SIFT_F2_FMT_2_4;
         let allow_head = f24_ok && (meta.common.compat_flags & SIFT_F24_FSM_STRUCT_HEAD) != 0;
         let mut ev = CRsStructDrainEval::default();
-        sift_rs_fsm_eval_struct_head_drain(SiftRsFsmEvalStructHeadDrainArgs {
-            root_page: root.cast_const(),
-            head_page: page.cast_const(),
-            head_blk: head,
+        sift_rs_fsm_eval_struct_head_drain(
+            root.cast_const(),
+            page.cast_const(),
+            head,
             limit,
-            oldest_reader_epoch: oldest,
-            replayed_lsn: replayed,
-            root_lsn: *root_lsn,
-            page_lsn: page_lsn(page),
-            drain_tail: drain,
-            f24_ext_write_allowed: sift_f2_pg_f24_write_allowed(),
-            format_version: sift_f2_pg_format_version() as u16,
-            meta_format_minor: meta.common.format_minor,
-            meta_compat_flags: meta.common.compat_flags,
-            out: &mut ev,
-        })?;
+            oldest,
+            replayed,
+            *root_lsn,
+            page_lsn(page),
+            drain,
+            sift_f2_pg_f24_write_allowed(),
+            sift_f2_pg_format_version() as u16,
+            meta.common.format_minor,
+            meta.common.compat_flags,
+            &mut ev,
+        )?;
         if ev.kind == 1 || ev.kind == 2 {
             sift_f2_pg_struct_epoch_bump_stat(c_int::from(ev.kind));
         }
@@ -724,16 +723,16 @@ pub(crate) unsafe fn exec_host_move_rs(
     let new_page = x.register_owned(nbuf, GENERIC_XLOG_FULL_IMAGE)?;
     let mut ok = false;
     unsafe {
-        sift_rs_fsm_apply_host_move(SiftRsFsmApplyHostMoveArgs {
-            root_page: root,
-            owner_page: extra_buf.page.cast_const(),
+        sift_rs_fsm_apply_host_move(
+            root,
+            extra_buf.page.cast_const(),
             prev_page,
             new_page,
-            plan: p,
+            p,
             target_idx,
             new_blk,
-            out_ok: &mut ok,
-        })
+            &mut ok,
+        )
     }?;
     if !ok {
         x.abort();

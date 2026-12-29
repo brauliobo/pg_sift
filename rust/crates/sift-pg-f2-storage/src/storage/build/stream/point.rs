@@ -113,14 +113,7 @@ fn stream_skip_finish_impl(
             sift_r3_saux_part_buf_free(&mut body);
             return Ok(false);
         }
-        host_result!(sift_r3_saux_skip_write_section(
-            out,
-            &h,
-            desc.as_ptr(),
-            nstreams,
-            kept as i32,
-            &mut body
-        ))?;
+        sift_r3_saux_skip_write_section(out, &h, desc.as_ptr(), nstreams, kept as i32, &mut body)?;
         Ok(true)
     }
 }

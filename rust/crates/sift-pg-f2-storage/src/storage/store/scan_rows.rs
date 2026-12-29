@@ -4,8 +4,8 @@ use super::op_dispatch::{
     zone_ordered_range as sift_f2_zone_ordered_range,
 };
 use super::scan_filter::{
-    DynPruneGranuleImplArgs, StoreGranFilter, dyn_prune_granule_impl, store_granule_prune_impl,
-    store_partition_dirty_impl, store_partition_in_window_impl,
+    StoreGranFilter, dyn_prune_granule_impl, store_granule_prune_impl, store_partition_dirty_impl,
+    store_partition_in_window_impl,
 };
 use super::scan_part::is_table_scan;
 use super::scan_views::{
@@ -155,7 +155,7 @@ impl RowEval for StoreRowHost {
             let op_verdict = crate::storage::store::filter::pred_row(
                 cdef,
                 pr.cast_mut().cast(),
-                pset,
+                pset.cast(),
                 view,
                 (word * 64 + bit as usize) as i32,
             )?;
@@ -310,30 +310,19 @@ pub unsafe fn sift_store_partition_in_window(
         store_partition_in_window_impl(s, &*tv, &*e, &d)
     }
 }
-pub(crate) struct SiftF2DynPruneGranuleArgs {
-    pub(crate) rel: *mut sift_abi::HostRel,
-    pub(crate) schema: *const CSiftColSchema,
-    pub(crate) pin: *mut CSiftF2PartPin,
-    pub(crate) dyn_preds: *const CSiftDynPred,
-    pub(crate) ndyn_preds: c_int,
-    pub(crate) g: u32,
-    pub(crate) patches: *const CSiftColDeltaGranMap,
-    pub(crate) all_patched: bool,
-}
+
 pub(crate) fn sift_f2_dyn_prune_granule(
-    SiftF2DynPruneGranuleArgs {
-        rel,
-        schema,
-        pin,
-        dyn_preds,
-        ndyn_preds,
-        g,
-        patches,
-        all_patched,
-    }: SiftF2DynPruneGranuleArgs,
+    rel: *mut sift_abi::HostRel,
+    schema: *const CSiftColSchema,
+    pin: *mut CSiftF2PartPin,
+    dyn_preds: *const CSiftDynPred,
+    ndyn_preds: c_int,
+    g: u32,
+    patches: *const CSiftColDeltaGranMap,
+    all_patched: bool,
 ) -> c_int {
     run_store(rel, 0, || {
-        Ok(dyn_prune_granule_impl(DynPruneGranuleImplArgs {
+        Ok(dyn_prune_granule_impl(
             rel,
             schema,
             pin,
@@ -342,7 +331,7 @@ pub(crate) fn sift_f2_dyn_prune_granule(
             g,
             patches,
             all_patched,
-        })? as i32)
+        )? as i32)
     })
 }
 pub unsafe extern "C" fn sift_store_granule_prune(

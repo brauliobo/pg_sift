@@ -21,11 +21,10 @@ const SIFT_SQL_LEAVES: c_int = 5;
 const SIFT_SQL_SECTIONS: c_int = 6;
 const SIFT_SQL_VERIFY: c_int = 7;
 use super::prims::{
-    SiftF2s3MaintGranMetaTryArgs, sift_f2s3_maint_check_close, sift_f2s3_maint_check_open_try,
-    sift_f2s3_maint_gran_meta_try, sift_f2s3_maint_leaves_begin_try,
-    sift_f2s3_maint_leaves_emit_close_try, sift_f2s3_maint_leaves_part_stats_try,
-    sift_f2s3_maint_read_ranges_try, sift_f2s3_maint_seg_corrupt_try,
-    sift_f2s3_maint_sql_dispatch_try, sift_f2s3_maint_verify_try,
+    sift_f2s3_maint_check_close, sift_f2s3_maint_check_open_try, sift_f2s3_maint_gran_meta_try,
+    sift_f2s3_maint_leaves_begin_try, sift_f2s3_maint_leaves_emit_close_try,
+    sift_f2s3_maint_leaves_part_stats_try, sift_f2s3_maint_read_ranges_try,
+    sift_f2s3_maint_seg_corrupt_try, sift_f2s3_maint_sql_dispatch_try, sift_f2s3_maint_verify_try,
 };
 unsafe extern "C" {
     fn sift_f2_sections(fcinfo: *mut sift_abi::HostCallInfo) -> usize;
@@ -38,19 +37,17 @@ unsafe fn read_granule_hdr_buf(
         let (mut ng, mut ncols, mut part_gen, mut has_sec) = (0u32, 0u32, 0u64, false);
         let (mut sec_off, mut sec_len, mut gdir) = (0u64, 0u64, ptr::null_mut());
         let mut eb = SiftErrBuf::default();
-        let st = sift_f2s3_maint_gran_meta_try(SiftF2s3MaintGranMetaTryArgs {
-            rel: index,
+        sift_f2s3_maint_gran_meta_try(
+            index,
             part,
-            ng_out: &mut ng,
-            ncols_out: &mut ncols,
-            part_gen_out: &mut part_gen,
-            has_sec_out: &mut has_sec,
-            sec_off_out: &mut sec_off,
-            sec_len_out: &mut sec_len,
-            gdir_out: &mut gdir,
-            err: &mut eb,
-        });
-        check_eb(st, &eb)?;
+            &mut ng,
+            &mut ncols,
+            &mut part_gen,
+            &mut has_sec,
+            &mut sec_off,
+            &mut sec_len,
+            &mut gdir,
+        )?;
         let nchunks = ncols + 1;
         let hdrlen = SIFT_GRANULE_HEADER_BASE + nchunks * CHUNK_REF_BYTES;
         if ng == 0 {
@@ -79,15 +76,13 @@ unsafe fn read_granule_hdr_buf(
             })
             .collect();
         let mut buf = vec![0u8; (ng as usize) * (hdrlen as usize)];
-        let st = sift_f2s3_maint_read_ranges_try(
+        sift_f2s3_maint_read_ranges_try(
             index,
             part,
             cranges.as_ptr(),
             ng as i32,
             buf.as_mut_ptr(),
-            &mut eb,
-        );
-        check_eb(st, &eb)?;
+        )?;
         Ok(Some((buf, ng, nchunks, hdrlen, part_gen)))
     }
 }
@@ -148,13 +143,7 @@ pub unsafe extern "C" fn sift_f2_check(ck: *mut c_void, indexoid: u32, heapallin
                 let mut errctx = [0u64; 64];
                 let mut index = ptr::null_mut();
                 let mut ceb = SiftErrBuf::default();
-                let st = sift_f2s3_maint_check_open_try(
-                    indexoid,
-                    errctx.as_mut_ptr().cast(),
-                    &mut index,
-                    &mut ceb,
-                );
-                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                sift_f2s3_maint_check_open_try(indexoid, errctx.as_mut_ptr().cast(), &mut index)?;
                 let res = (|| -> Result<(), SiftError> {
                     check_rel_steps(ck, index)?;
                     let st = f2e_check_journal(ck, index, &mut ceb);

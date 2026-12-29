@@ -356,27 +356,16 @@ pub unsafe fn sift_lookup_plan_ctx_end(lctx: *mut CLookupPlanCtx) {
         ptr::write_bytes(lctx, 0, 1);
     }
 }
-struct BasePartPrunedArgs<'a0, 'a1> {
+
+unsafe fn base_part_pruned(
     base: *const u8,
     spec: *const sift_abi::handles::SiftAggSpec,
     source: *const SiftDerivedSourcePart,
-    ledger: &'a0 SiftDerivedLedger,
+    ledger: &SiftDerivedLedger,
     view: *const CDerivedListBuildView,
     lctx: *const CLookupPlanCtx,
     budget: *mut SiftPlanBudget,
-    any_journal_moved: &'a1 mut bool,
-}
-unsafe fn base_part_pruned(
-    BasePartPrunedArgs {
-        base,
-        spec,
-        source,
-        ledger,
-        view,
-        lctx,
-        budget,
-        any_journal_moved,
-    }: BasePartPrunedArgs<'_, '_>,
+    any_journal_moved: &mut bool,
 ) -> bool {
     *any_journal_moved = false;
     unsafe {
@@ -431,30 +420,18 @@ unsafe fn base_part_pruned(
     }
 }
 mod range;
-use range::{PlanPayloadRangeArgs, plan_payload_range};
-struct RouteRangePrunedArgs<'a0, 'a1, 'a2> {
+use range::plan_payload_range;
+
+unsafe fn route_range_pruned(
     index: *mut sift_abi::HostRel,
     lctx: *mut CLookupPlanCtx,
-    ledger: &'a0 SiftDerivedLedger,
+    ledger: &SiftDerivedLedger,
     rec: *const SiftDerivedRecord,
-    range: &'a1 CDerivedPayloadRange,
+    range: &CDerivedPayloadRange,
     spec: *const sift_abi::handles::SiftAggSpec,
     view: *const CDerivedListBuildView,
     verdict: *mut c_void,
-    stamps_matched: &'a2 mut bool,
-}
-unsafe fn route_range_pruned(
-    RouteRangePrunedArgs {
-        index,
-        lctx,
-        ledger,
-        rec,
-        range,
-        spec,
-        view,
-        verdict,
-        stamps_matched,
-    }: RouteRangePrunedArgs<'_, '_, '_>,
+    stamps_matched: &mut bool,
 ) -> bool {
     *stamps_matched = false;
     unsafe {
@@ -586,16 +563,16 @@ pub unsafe fn sift_lookup_plan_part(
                 any_moved = (*lctx).cert_any_moved;
             }
             if lctx.is_null() || !(*lctx).cert_dirty_ready || !(*lctx).cert_route_exact {
-                pruned = base_part_pruned(BasePartPrunedArgs {
+                pruned = base_part_pruned(
                     base,
                     spec,
                     source,
-                    ledger: &*(ledger),
+                    &*(ledger),
                     view,
                     lctx,
                     budget,
-                    any_journal_moved: &mut any_moved,
-                });
+                    &mut any_moved,
+                );
             }
         }
         let mut covered = 0u32;
@@ -632,17 +609,17 @@ pub unsafe fn sift_lookup_plan_part(
                 continue;
             }
             let mut stamps_matched = false;
-            if route_range_pruned(RouteRangePrunedArgs {
+            if route_range_pruned(
                 index,
                 lctx,
-                ledger: &*(ledger),
-                rec: rec_ref,
-                range: &range,
+                &*(ledger),
+                rec_ref,
+                &range,
                 spec,
                 view,
                 verdict,
-                stamps_matched: &mut stamps_matched,
-            }) {
+                &mut stamps_matched,
+            ) {
                 if !stamps_matched {
                     all_stamps_current = false;
                     #[cfg(feature = "testing")]
@@ -657,16 +634,16 @@ pub unsafe fn sift_lookup_plan_part(
                 return false;
             }
             if !lctx.is_null() && (*lctx).cert_dirty_ready && (*lctx).cert_route_exact && !pruned {
-                pruned = base_part_pruned(BasePartPrunedArgs {
+                pruned = base_part_pruned(
                     base,
                     spec,
                     source,
-                    ledger: &*(ledger),
+                    &*(ledger),
                     view,
                     lctx,
                     budget,
-                    any_journal_moved: &mut any_moved,
-                });
+                    &mut any_moved,
+                );
                 if pruned {
                     #[cfg(feature = "testing")]
                     if note_stats {
@@ -803,20 +780,20 @@ pub unsafe fn sift_lookup_plan_part(
                     mark_range(dirty_bits, covered, span);
                     bail = stop_on_first_dirty;
                 } else {
-                    bail = plan_payload_range(PlanPayloadRangeArgs {
-                        pcache: &mut *pcache,
-                        payload_id: range.payload_id,
+                    bail = plan_payload_range(
+                        &mut *pcache,
+                        range.payload_id,
                         phys_ng,
                         dlp,
-                        range: &range,
+                        &range,
                         span,
                         cache,
                         budget,
                         stop_on_first_dirty,
                         note_stats,
                         dirty_bits,
-                        impact: &mut *impact,
-                    });
+                        &mut *impact,
+                    );
                 }
             }
             MemoryContextSwitchTo(saved);

@@ -168,57 +168,25 @@ fn merge_column(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftDictMergePlanFromArgs {
-    pub p_0: *mut HostRel,
-    pub p_1: u32,
-    pub p_2: *const *const c_void,
-    pub p_3: *const *mut sift_pg_col::host::types::CSiftPart,
-    pub p_4: c_int,
-    pub p_5: *const c_void,
-    pub p_6: *const bool,
-    pub p_7: *const *const c_void,
-    pub p_8: usize,
-}
+
 pub unsafe fn sift_dict_merge_plan_from(
-    SiftDictMergePlanFromArgs {
-        p_0,
-        p_1,
-        p_2,
-        p_3,
-        p_4,
-        p_5,
-        p_6,
-        p_7,
-        p_8,
-    }: SiftDictMergePlanFromArgs,
+    p_0: *mut HostRel,
+    p_1: u32,
+    p_2: *const *const c_void,
+    p_3: *const *mut sift_pg_col::host::types::CSiftPart,
+    p_4: c_int,
+    p_5: *const c_void,
+    p_6: *const bool,
+    p_7: *const *const c_void,
+    p_8: usize,
 ) -> *mut CDictMerge {
     unsafe {
         pg_result_out(p_0, core::ptr::null_mut(), |out| {
-            sift_rs_dict_merge_plan_from(
-                p_0,
-                p_1,
-                p_2,
-                p_3,
-                p_4,
-                p_5.cast(),
-                SiftRsDictMergePlanFromArgs {
-                    keep_strings: p_6,
-                    remaps: p_7,
-                    max_bytes: p_8,
-                    out_ptr: out,
-                },
-            )
+            sift_rs_dict_merge_plan_from(p_0, p_1, p_2, p_3, p_4, p_5.cast(), p_6, p_7, p_8, out)
         })
     }
 }
-#[derive(Debug)]
-pub struct SiftRsDictMergePlanFromArgs {
-    pub keep_strings: *const bool,
-    pub remaps: *const *const c_void,
-    pub max_bytes: usize,
-    pub out_ptr: *mut *mut CDictMerge,
-}
+
 pub unsafe fn sift_rs_dict_merge_plan_from(
     rel: *mut HostRel,
     part_id: u32,
@@ -226,12 +194,10 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
     opened: *const *mut sift_pg_col::host::types::CSiftPart,
     nparts: c_int,
     spec: *const CSiftPartSpec,
-    SiftRsDictMergePlanFromArgs {
-        keep_strings,
-        remaps,
-        max_bytes,
-        out_ptr,
-    }: SiftRsDictMergePlanFromArgs,
+    keep_strings: *const bool,
+    remaps: *const *const c_void,
+    max_bytes: usize,
+    out_ptr: *mut *mut CDictMerge,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sp = &*spec.cast::<CSiftPartSpec>();

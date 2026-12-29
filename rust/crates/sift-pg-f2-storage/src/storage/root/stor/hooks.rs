@@ -1,6 +1,6 @@
 use crate::f2::manifest::col_delta_diff::{
-    CSiftF2AttDesc, CSiftF2DiffResult, SiftRsDiffFinishShredArgs, sift_f2_att_diff,
-    sift_f2_pred_move, sift_rs_diff_finish_shred,
+    CSiftF2AttDesc, CSiftF2DiffResult, sift_f2_att_diff, sift_f2_pred_move,
+    sift_rs_diff_finish_shred,
 };
 use crate::f2::manifest::fsm::rt_release::release_inner;
 use crate::f2::manifest::mf::rt_read::StructReadGuard;
@@ -222,13 +222,13 @@ pub unsafe fn sift_f2d_dyn_deserialize_in_try(
 ) -> Result<(), SiftError> {
     unsafe {
         *out_ptr = ptr::null_mut();
-        let old = { sift_r3_mcxt_current() };
+        let old = sift_r3_mcxt_current();
         {
             sift_r3_mcxt_switch(cx.cast())
         };
         let mut r = PartitionTier::new(12, 1, buf.cast_mut().cast());
         r.value = len;
-        let result = { r.read_result() };
+        let result = r.read_result();
         {
             sift_r3_mcxt_switch(old)
         };
@@ -294,7 +294,7 @@ pub unsafe fn sift_f2d_mf_write_image_try(
     unsafe { r.access(err) }
 }
 pub fn sift_f2d_inval_and_cid(inval_out: &mut u64, cid_out: &mut u32) {
-    let g = { stor_globals() };
+    let g = stor_globals();
     *inval_out = g.value;
     *cid_out = g.oid;
 }
@@ -309,7 +309,7 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
 ) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
         let read = StructReadGuard::lock(rel)?;
-        let (pg, _) = { buf_page_and_blk(read.as_ref().meta) };
+        let (pg, _) = buf_page_and_blk(read.as_ref().meta);
         let meta_ptr = unsafe { pg.add(24) };
         let m = unsafe { &*meta_ptr.cast::<sift_f2_manifest::wire::SiftColMetaPageData>() };
         let base_end = size_of::<sift_f2_manifest::wire::SiftColMetaPageData>()
@@ -409,8 +409,9 @@ pub(crate) struct CDiffEnv {
     pred: *mut c_void,
     cx: *mut sift_abi::HostMemCtx,
 }
-struct DiffShredArgs<'a0> {
-    env: &'a0 CDiffEnv,
+
+unsafe fn diff_shred(
+    env: &CDiffEnv,
     rowcxt: *mut HostMemCtx,
     t: *const c_void,
     v: *const usize,
@@ -418,18 +419,6 @@ struct DiffShredArgs<'a0> {
     changed: u64,
     cells: *mut crate::f2::manifest::col_delta_types::CSiftCell,
     elem: *mut *mut crate::f2::manifest::col_delta_types::CSiftCell,
-}
-unsafe fn diff_shred(
-    DiffShredArgs {
-        env,
-        rowcxt,
-        t,
-        v,
-        isnull,
-        changed,
-        cells,
-        elem,
-    }: DiffShredArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let natts = { stor_rel_info(env.index, ptr::null_mut()).count } as usize;
@@ -438,7 +427,7 @@ unsafe fn diff_shred(
         for a in 0..natts {
             masked[a] = { *isnull.add(a) } || ((changed >> a) & 1) == 0;
         }
-        let tid_ptr = { t.byte_add(4) };
+        let tid_ptr = t.byte_add(4);
         {
             sift_f2_row(
                 env.index,
@@ -452,21 +441,21 @@ unsafe fn diff_shred(
                 key.as_mut_ptr(),
             );
         }
-        let f = { &*env.f };
+        let f = &*env.f;
         for c in 0..f.ncols as usize {
             if { *f.kinds.add(c) } != SIFT_CELL_STR as i32 {
                 continue;
             }
-            let g = { *f.parent.add(c) };
+            let g = *f.parent.add(c);
             let n = if g < 0 || { (*cells.add(g as usize)).isnull } {
                 0i64
             } else {
                 (*cells.add(g as usize)).i
             };
             if g < 0 {
-                let cell = { &mut *cells.add(c) };
+                let cell = &mut *cells.add(c);
                 if !cell.s.is_null() && !cell.isnull && cell.xp.is_null() {
-                    let copy = { stor_mcxt_alloc_zero(rowcxt, (cell.slen as usize).max(1))? };
+                    let copy = stor_mcxt_alloc_zero(rowcxt, (cell.slen as usize).max(1))?;
                     {
                         ptr::copy_nonoverlapping(
                             cell.s.cast::<u8>(),
@@ -478,9 +467,9 @@ unsafe fn diff_shred(
                 }
             }
             for j in 0..n.max(0) as usize {
-                let cell = { &mut *(*elem.add(c)).add(j) };
+                let cell = &mut *(*elem.add(c)).add(j);
                 if !cell.s.is_null() && !cell.isnull && cell.xp.is_null() {
-                    let copy = { stor_mcxt_alloc_zero(rowcxt, (cell.slen as usize).max(1))? };
+                    let copy = stor_mcxt_alloc_zero(rowcxt, (cell.slen as usize).max(1))?;
                     {
                         ptr::copy_nonoverlapping(
                             cell.s.cast::<u8>(),
@@ -502,7 +491,7 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
     res: *mut CSiftF2DiffResult,
 ) -> Result<(), SiftError> {
     unsafe {
-        let env = { &*env_ptr };
+        let env = &*env_ptr;
         {
             ptr::write_bytes(res, 0, 1)
         };
@@ -529,21 +518,21 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
             (*res).pred = pred
         };
         if pred == SIFT_PRED_BOTH {
-            let natts = { stor_rel_info(env.index, ptr::null_mut()).count };
+            let natts = stor_rel_info(env.index, ptr::null_mut()).count;
             let mut atts = [CSiftF2AttDesc {
                 attlen: 0,
                 attbyval: false,
             }; INDEX_MAX_KEYS];
             let mut att_is_jsonb = [false; INDEX_MAX_KEYS];
             for a in 0..natts as usize {
-                let ai = { stor_rel_att(env.index, a as i32) };
+                let ai = stor_rel_att(env.index, a as i32);
                 atts[a] = CSiftF2AttDesc {
                     attlen: ai.result_code as i16,
                     attbyval: ai.count != 0,
                 };
                 att_is_jsonb[a] = ai.oid == JSONBOID;
             }
-            let changed = { sift_f2_att_diff(&atts[..natts as usize], &ov, &on, &nv, &nn) };
+            let changed = sift_f2_att_diff(&atts[..natts as usize], &ov, &on, &nv, &nn);
             {
                 (*res).nchanged_atts = changed.count_ones() as c_int
             };
@@ -553,15 +542,13 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
                     rcr.open_result()?
                 };
                 let rowcxt = rcr.result;
-                let f = { &*env.f };
+                let f = &*env.f;
                 let nc_n = f.ncols as usize;
                 let cell_sz = size_of::<crate::f2::manifest::col_delta_types::CSiftCell>();
                 let oc = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * cell_sz)? }.cast();
                 let nc = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * cell_sz)? }.cast();
-                let oe = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<*mut c_void>())? }
-                    .cast();
-                let ne = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<*mut c_void>())? }
-                    .cast();
+                let oe = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<usize>())? }.cast();
+                let ne = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<usize>())? }.cast();
                 let want = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n)? }.cast::<bool>();
                 let schema = {
                     crate::f2::storage::root::stor::compact_prune::sift_f2d_col_rel_schema(
@@ -569,28 +556,28 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
                     )
                 };
                 {
-                    diff_shred(DiffShredArgs {
+                    diff_shred(
                         env,
-                        rowcxt: rowcxt.cast(),
-                        t: oldt,
-                        v: ov.as_ptr(),
-                        isnull: on.as_ptr(),
+                        rowcxt.cast(),
+                        oldt,
+                        ov.as_ptr(),
+                        on.as_ptr(),
                         changed,
-                        cells: oc,
-                        elem: oe,
-                    })?;
-                    diff_shred(DiffShredArgs {
+                        oc,
+                        oe,
+                    )?;
+                    diff_shred(
                         env,
-                        rowcxt: rowcxt.cast(),
-                        t: newt,
-                        v: nv.as_ptr(),
-                        isnull: nn.as_ptr(),
+                        rowcxt.cast(),
+                        newt,
+                        nv.as_ptr(),
+                        nn.as_ptr(),
                         changed,
-                        cells: nc,
-                        elem: ne,
-                    })?;
+                        nc,
+                        ne,
+                    )?;
                 }
-                let sc = { &*schema };
+                let sc = &*schema;
                 let (cols, want) = {
                     (
                         sift_pg_base::guard::opt_slice(sc.cols, nc_n),
@@ -602,21 +589,21 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
                 }
                 let fin_res = {
                     use sift_pg_base::guard::opt_slice;
-                    sift_rs_diff_finish_shred(SiftRsDiffFinishShredArgs {
+                    sift_rs_diff_finish_shred(
                         schema,
-                        kinds: opt_slice(f.kinds.cast(), nc_n),
-                        parent: opt_slice(f.parent, nc_n),
-                        att_is_jsonb: &att_is_jsonb[..natts as usize],
-                        key_cols: &f.key_cols[..f.nkey as usize],
+                        opt_slice(f.kinds.cast(), nc_n),
+                        opt_slice(f.parent, nc_n),
+                        &att_is_jsonb[..natts as usize],
+                        &f.key_cols[..f.nkey as usize],
                         changed,
                         want,
-                        oc: opt_slice(oc, nc_n),
-                        oe: opt_slice(oe, nc_n),
-                        nc: opt_slice(nc, nc_n),
-                        ne: opt_slice(ne, nc_n),
-                        out_cx: env.cx.cast(),
-                        out: &mut *res,
-                    })
+                        opt_slice(oc, nc_n),
+                        opt_slice(oe, nc_n),
+                        opt_slice(nc, nc_n),
+                        opt_slice(ne, nc_n),
+                        env.cx.cast(),
+                        &mut *res,
+                    )
                 };
                 {
                     reset_mcxt(rowcxt.cast())

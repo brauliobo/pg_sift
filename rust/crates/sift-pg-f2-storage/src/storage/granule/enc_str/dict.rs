@@ -175,16 +175,9 @@ fn dict_enc_build_impl(col: &CColIn, n: c_int) -> Result<*mut CR3DictEnc, SiftEr
         let mut code = vec![0u32; nn as usize];
         let mut first = vec![0i32; maxnd as usize + 1];
         let mut slot = vec![0i32; cap];
-        let nd = dict_codes(DictCodesArgs {
-            p: col.s,
-            len: col.slen,
-            isnull: col.isnull,
-            n,
-            code: &mut code,
-            first: &mut first,
-            slot: &mut slot,
-            maxnd,
-        });
+        let nd = dict_codes(
+            col.s, col.slen, col.isnull, n, &mut code, &mut first, &mut slot, maxnd,
+        );
         drop(slot);
         if nd <= 0 {
             return Ok(ptr::null_mut());
@@ -450,16 +443,9 @@ pub(crate) fn chunk_put_str_impl(
                 let mut first = vec![0i32; maxnd.max(0) as usize + 1];
                 let mut slot = vec![0i32; cap];
                 let nd = if maxnd > 0 {
-                    dict_codes(DictCodesArgs {
-                        p: col.s,
-                        len: col.slen,
-                        isnull: col.isnull,
-                        n,
-                        code: &mut code,
-                        first: &mut first,
-                        slot: &mut slot,
-                        maxnd,
-                    })
+                    dict_codes(
+                        col.s, col.slen, col.isnull, n, &mut code, &mut first, &mut slot, maxnd,
+                    )
                 } else {
                     -1
                 };
@@ -471,16 +457,16 @@ pub(crate) fn chunk_put_str_impl(
                 let nd = if fixed || maxnd == 0 {
                     -1
                 } else {
-                    dict_codes(DictCodesArgs {
-                        p: col.s,
-                        len: col.slen,
-                        isnull: col.isnull,
+                    dict_codes(
+                        col.s,
+                        col.slen,
+                        col.isnull,
                         n,
-                        code: &mut code,
-                        first: &mut first,
-                        slot: &mut slot_hot,
+                        &mut code,
+                        &mut first,
+                        &mut slot_hot,
                         maxnd,
-                    })
+                    )
                 };
                 (nd, first)
             };
@@ -492,16 +478,7 @@ pub(crate) fn chunk_put_str_impl(
                     let r = (|| {
                         sb_init(&mut dict_sb)?;
                         sb_init(&mut block_sb)?;
-                        put_dict(PutDictArgs {
-                            s: &mut dict_sb,
-                            p: col.s,
-                            len: col.slen,
-                            code: &code,
-                            first: &first,
-                            nd,
-                            nn,
-                            opt,
-                        })?;
+                        put_dict(&mut dict_sb, col.s, col.slen, &code, &first, nd, nn, opt)?;
                         mods = put_block(&mut block_sb, col.s, col.slen, col.isnull, n, nn, opt)?;
                         block_wins = (block_sb.len as u64) * 100 < (dict_sb.len as u64) * 95;
                         if block_wins {
@@ -514,16 +491,7 @@ pub(crate) fn chunk_put_str_impl(
                     sb_free(&mut block_sb);
                     r?;
                 } else {
-                    put_dict(PutDictArgs {
-                        s,
-                        p: col.s,
-                        len: col.slen,
-                        code: &code,
-                        first: &first,
-                        nd,
-                        nn,
-                        opt,
-                    })?;
+                    put_dict(s, col.s, col.slen, &code, &first, nd, nn, opt)?;
                 }
                 rf.enc |= if block_wins {
                     SIFT_CENC_STR_BLOCK | mods

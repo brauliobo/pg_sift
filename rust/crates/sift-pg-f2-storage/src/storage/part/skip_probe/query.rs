@@ -109,8 +109,7 @@ pub unsafe fn sift_rs_skip_query(
                 qr.nhashes = nv as u32;
             }
             let tri_ok = if pr.op == (SIFT_COL_CMP_ICONTAINS as i32) {
-                pr.nvals == 1
-                    && !crate::host::sift_f2_collation_undecided((p.cast::<c_void>()).cast())
+                pr.nvals == 1 && !crate::host::sift_f2_collation_undecided(p.cast())
             } else {
                 matches!(
                     pr.op as u32,
@@ -151,28 +150,16 @@ pub unsafe fn sift_rs_skip_query(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsSkipProbeKindArgs {
-    pub rel: *mut sift_abi::HostRel,
-    pub part: *const sift_pg_col::host::types::CSiftPart,
-    pub r: *mut CSkipReader,
-    pub q: *const CSkipQuery,
-    pub g: u32,
-    pub no_nulls: bool,
-    pub kind_out: *mut c_int,
-    pub verdict_out: *mut c_int,
-}
+
 pub unsafe fn sift_rs_skip_probe_kind(
-    SiftRsSkipProbeKindArgs {
-        rel,
-        part,
-        r,
-        q,
-        g,
-        no_nulls,
-        kind_out,
-        verdict_out,
-    }: SiftRsSkipProbeKindArgs,
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    r: *mut CSkipReader,
+    q: *const CSkipQuery,
+    g: u32,
+    no_nulls: bool,
+    kind_out: *mut c_int,
+    verdict_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::guard::write_opt(kind_out, 0);

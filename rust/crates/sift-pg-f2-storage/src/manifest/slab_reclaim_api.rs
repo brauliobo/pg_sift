@@ -3,16 +3,15 @@ use crate::c::sift_host_limit_get;
 use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_active;
 use crate::f2::storage::common::pg_rs_call;
 use crate::manifest::fsm::ops::{
-    CRsEmptyVictim, CRsHostMovePlan, CRsSuffixVictim, SiftRsFsmPlanEmptySlabsArgs,
-    sift_rs_fsm_plan_empty_slabs, sift_rs_fsm_plan_host_move, sift_rs_fsm_plan_suffix_trims,
+    CRsEmptyVictim, CRsHostMovePlan, CRsSuffixVictim, sift_rs_fsm_plan_empty_slabs,
+    sift_rs_fsm_plan_host_move, sift_rs_fsm_plan_suffix_trims,
 };
 use crate::manifest::fsm::rt::{sift_fsm_ctx_exclusive, sift_fsm_high_water};
 use crate::manifest::fsm::rt_struct::{
     exec_empty_victim_rs, exec_host_move_rs, exec_suffix_victim_rs,
 };
 use crate::manifest::fsm::slab_sweep::{
-    CRsRelLocator, SiftRsFsmRehomeSparseListsArgs, sift_rs_fsm_patch_plan_prev,
-    sift_rs_fsm_rehome_sparse_lists,
+    CRsRelLocator, sift_rs_fsm_patch_plan_prev, sift_rs_fsm_rehome_sparse_lists,
 };
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -100,16 +99,16 @@ pub unsafe fn sift_fsm_recycle_slabs_batch(c: *mut c_void, limit: u32, truncatin
             let cap = left.min(SIFT_FSM_RECYCLE_PLAN_MAX as u32);
             let mut batch_got = 0u32;
             let (nplan, _) = run_plan(c, |rel, hw, out_n, out_sc, eb| {
-                sift_rs_fsm_plan_empty_slabs(SiftRsFsmPlanEmptySlabsArgs {
+                sift_rs_fsm_plan_empty_slabs(
                     rel,
                     hw,
                     truncating,
-                    out: plan.as_mut_ptr(),
+                    plan.as_mut_ptr(),
                     cap,
                     out_n,
-                    out_scanned: out_sc,
-                    err: eb,
-                })
+                    out_sc,
+                    eb,
+                )
             });
             if nplan == 0 {
                 if truncating && relocate_empty_chain_host(c) {
@@ -182,16 +181,16 @@ pub(crate) unsafe fn sift_fsm_rehome_sparse_lists(c: *mut c_void, max_pages: u32
             sift_host_limit_get(c"fsm_sparse_scan".as_ptr(), SIFT_FSM_SPARSE_SCAN_MAX) as u32;
         let (rel, loc, hw, _) = ctx_info(c.cast());
         pg_result(rel.cast(), || {
-            sift_rs_fsm_rehome_sparse_lists(SiftRsFsmRehomeSparseListsArgs {
-                ctx: c,
-                rel: rel.cast(),
+            sift_rs_fsm_rehome_sparse_lists(
+                c,
+                rel.cast(),
                 loc,
                 hw,
                 max_pages,
                 scan_max,
-                out_moved: &mut moved,
-                out_scanned: &mut scanned,
-            })
+                &mut moved,
+                &mut scanned,
+            )
         });
         if scanned {
             sift_fsm_recycle_counters

@@ -34,10 +34,9 @@ use crate::f2::storage::root::scan::locate::{
     f2_locate_forget, f2_locate_invalidate, f2_locate_invalidate_hits,
 };
 use crate::f2::storage::root::stor::{
-    SiftR3GbPinBuildTryArgs, SiftR3GbSingleRowInitTryArgs, sift_f2_gbuf_track_xact,
-    sift_f2_pin_track_xact, sift_f2_pin_untrack_xact, sift_r3_gb_pin_build_try,
-    sift_r3_gb_pin_cache_cx_try, sift_r3_gb_rel_key_info, sift_r3_gb_single_row_init_try,
-    sift_r3_gb_stats_pin,
+    sift_f2_gbuf_track_xact, sift_f2_pin_track_xact, sift_f2_pin_untrack_xact,
+    sift_r3_gb_pin_build_try, sift_r3_gb_pin_cache_cx_try, sift_r3_gb_rel_key_info,
+    sift_r3_gb_single_row_init_try, sift_r3_gb_stats_pin,
 };
 #[inline]
 fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool {
@@ -320,18 +319,7 @@ pub unsafe fn sift_r3_pin_open(
             let build_pin = || -> Result<(*mut c_void, u32, u32), SiftError> {
                 let mut pin_p = ptr::null_mut();
                 let (mut rid, mut rhash) = (0u32, 0u32);
-                sift_pg_base::guard::call_host(|__err| {
-                    sift_r3_gb_pin_build_try(SiftR3GbPinBuildTryArgs {
-                        rel,
-                        store,
-                        d,
-                        part_id,
-                        pin_out: &mut pin_p,
-                        relid_out: &mut rid,
-                        relhash_out: &mut rhash,
-                        err: __err,
-                    })
-                })?;
+                sift_r3_gb_pin_build_try(rel, store, d, part_id, &mut pin_p, &mut rid, &mut rhash)?;
                 Ok((pin_p, rid, rhash))
             };
             if force_uncached || cache_off || is_slab {
@@ -341,7 +329,7 @@ pub unsafe fn sift_r3_pin_open(
                 return Ok(());
             }
             let mut pins_cx = ptr::null_mut();
-            crate::guard::call_host(|eb| sift_r3_gb_pin_cache_cx_try(&mut pins_cx, eb))?;
+            sift_r3_gb_pin_cache_cx_try(&mut pins_cx)?;
             let key = pin_key_of(rel, store, d);
             let hit = PIN_CACHE.with(|c| c.borrow().lookup(&key));
             sift_r3_gb_stats_pin(hit.is_some());
@@ -393,18 +381,7 @@ pub unsafe fn sift_r3_gbuf_single_row(
         let ncols = rb.ncols.max(0) as usize;
         let (tid, xmin, cmin) = (*rb.tid.add(row), *rb.xmin.add(row), *rb.cmin.add(row));
         let (mut gb_p, mut old_cx) = (ptr::null_mut(), ptr::null_mut());
-        crate::guard::call_host(|eb| {
-            sift_r3_gb_single_row_init_try(SiftR3GbSingleRowInitTryArgs {
-                rel,
-                e,
-                l0_head,
-                tid,
-                ncols: ncols as u16,
-                gb_out: &mut gb_p,
-                old_cx_out: &mut old_cx,
-                err: eb,
-            })
-        })?;
+        sift_r3_gb_single_row_init_try(rel, e, l0_head, tid, ncols as u16, &mut gb_p, &mut old_cx)?;
         let res: Result<(), SiftError> = (|| {
             let gb = CGbufPtr(gb_p.cast());
             let tids_p = scope_alloc(8, false)?.cast::<u64>();

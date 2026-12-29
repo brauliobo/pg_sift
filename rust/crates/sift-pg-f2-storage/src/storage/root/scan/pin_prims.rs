@@ -8,37 +8,21 @@ use sift_abi::handles::{
     SiftPendDelIndex, SiftPinPart, SiftPinReplayGranule, SiftStrMemo,
 };
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
-pub(super) struct SiftF2s3PinWinCheckGranTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(super) rel: *mut HostRel,
-    pub(super) schema: *const sift_abi::handles::SiftColSchema,
-    pub(super) pin: *mut CSiftF2PartPin,
-    pub(super) pp: *const c_void,
-    pub(super) g: u32,
-    pub(super) want: *const bool,
-    pub(super) ncols: c_int,
-    pub(super) zone_leaf: c_int,
-    pub(super) nrows_out: &'a0 mut u16,
-    pub(super) data_len_out: &'a1 mut u32,
-    pub(super) ok_out: &'a2 mut bool,
-    pub(super) has_zone_out: &'a3 mut bool,
-    pub(super) z_out: &'a4 mut CSiftZone,
-}
+
 pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
-    SiftF2s3PinWinCheckGranTryArgs {
-        rel,
-        schema,
-        pin,
-        pp,
-        g,
-        want,
-        ncols,
-        zone_leaf,
-        nrows_out,
-        data_len_out,
-        ok_out,
-        has_zone_out,
-        z_out,
-    }: SiftF2s3PinWinCheckGranTryArgs<'_, '_, '_, '_, '_>,
+    rel: *mut HostRel,
+    schema: *const sift_abi::handles::SiftColSchema,
+    pin: *mut CSiftF2PartPin,
+    pp: *const c_void,
+    g: u32,
+    want: *const bool,
+    ncols: c_int,
+    zone_leaf: c_int,
+    nrows_out: &mut u16,
+    data_len_out: &mut u32,
+    ok_out: &mut bool,
+    has_zone_out: &mut bool,
+    z_out: &mut CSiftZone,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let gd = &*(*pin).gdir.add(g as usize);
@@ -65,39 +49,22 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
         Ok(())
     }
 }
-pub(super) struct SiftF2s3PinWinTakeTableTryArgs<'a0> {
-    pub(super) cx: *mut HostMemCtx,
-    pub(super) rel: *mut HostRel,
-    pub(super) schema: *const sift_abi::handles::SiftColSchema,
-    pub(super) _host: *const c_void,
-    pub(super) pin: *const CSiftF2PartPin,
-    pub(super) g: u32,
-    pub(super) tpreds: *const c_void,
-    pub(super) ntpreds: c_int,
-    pub(super) tcf: *const c_void,
-    pub(super) tcf_ok: *const bool,
-    pub(super) last_same: bool,
-    pub(super) last_cf: *const c_void,
-    pub(super) pp_out: *mut c_void,
-    pub(super) ok_out: &'a0 mut bool,
-}
+
 pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
-    SiftF2s3PinWinTakeTableTryArgs {
-        cx,
-        rel,
-        schema,
-        _host,
-        pin,
-        g,
-        tpreds,
-        ntpreds,
-        tcf,
-        tcf_ok,
-        last_same,
-        last_cf,
-        pp_out,
-        ok_out,
-    }: SiftF2s3PinWinTakeTableTryArgs<'_>,
+    cx: *mut HostMemCtx,
+    rel: *mut HostRel,
+    schema: *const sift_abi::handles::SiftColSchema,
+    _host: *const c_void,
+    pin: *const CSiftF2PartPin,
+    g: u32,
+    tpreds: *const c_void,
+    ntpreds: c_int,
+    tcf: *const c_void,
+    tcf_ok: *const bool,
+    last_same: bool,
+    last_cf: *const c_void,
+    pp_out: *mut c_void,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut exc = core::ptr::null();
@@ -138,33 +105,19 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
         Ok(())
     }
 }
-pub(super) struct SiftF2s3PinWinFeedTryArgs<'a0> {
-    pub(super) cx: *mut HostMemCtx,
-    pub(super) rel: *mut HostRel,
-    pub(super) snap: *mut HostSnap,
-    pub(super) c_part: *const c_void,
-    pub(super) g: u32,
-    pub(super) jobno: u32,
-    pub(super) want: *const bool,
-    pub(super) ncols: c_int,
-    pub(super) decided: *const bool,
-    pub(super) slot: &'a0 mut CPinSlot,
-    pub(super) new_slab_cap: usize,
-}
+
 pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
-    SiftF2s3PinWinFeedTryArgs {
-        cx,
-        rel,
-        snap,
-        c_part,
-        g,
-        jobno,
-        want,
-        ncols,
-        decided,
-        slot,
-        new_slab_cap,
-    }: SiftF2s3PinWinFeedTryArgs<'_>,
+    cx: *mut HostMemCtx,
+    rel: *mut HostRel,
+    snap: *mut HostSnap,
+    c_part: *const c_void,
+    g: u32,
+    jobno: u32,
+    want: *const bool,
+    ncols: c_int,
+    decided: *const bool,
+    slot: &mut CPinSlot,
+    new_slab_cap: usize,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pin = *c_part.cast::<*mut CSiftF2PartPin>();

@@ -1,6 +1,4 @@
-use crate::f2::manifest::core_ext_vis::{
-    SiftRsVisF2GranuleFilterArgs, sift_rs_vis_f2_granule_filter, sift_rs_vis_f2_part,
-};
+use crate::f2::manifest::core_ext_vis::{sift_rs_vis_f2_granule_filter, sift_rs_vis_f2_part};
 use crate::f2::storage::abi::base::{
     CColDef, CPartDesc, CVariantExcSummary, SEC_TID_INDEX, SEC_VARIANT_EXC, SIFT_GDESC_SINGLE_XACT,
     pg_free,
@@ -480,16 +478,16 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                             (ti.tid_min, ti.tid_max)
                         };
                         let mut out_vis = 0u16;
-                        sift_rs_vis_f2_granule_filter(SiftRsVisF2GranuleFilterArgs {
-                            v: vis_ptr.cast(),
-                            g: guard_ptr.cast(),
+                        sift_rs_vis_f2_granule_filter(
+                            vis_ptr.cast(),
+                            guard_ptr.cast(),
                             tid_min,
                             tid_max,
                             tids,
                             nrows,
-                            sel: sel.as_mut_ptr(),
-                            out_left: &mut out_vis,
-                        })?;
+                            sel.as_mut_ptr(),
+                            &mut out_vis,
+                        )?;
                         visible += u64::from(out_vis);
                     }
                 }

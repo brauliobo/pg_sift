@@ -2,9 +2,7 @@ use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::part::base::dyn_part::dyn_part_build_sec_impl;
 use crate::f2::storage::part::base::format_abi::*;
-use crate::f2::storage::part::base::wide_write::{
-    WideWriteImplArgs, sift_wide_should_write, wide_write_impl,
-};
+use crate::f2::storage::part::base::wide_write::{sift_wide_should_write, wide_write_impl};
 use crate::f2::storage::part::base::{
     CSecDirEntry, CWideMeta, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM,
     SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC,
@@ -103,31 +101,18 @@ fn extent_reserve(secs: &[CSecInput]) -> u64 {
     u64::from(SIFT_INLINE_EXTENT_RESERVE)
         .min(payload_pages(stream) * core::mem::size_of::<CExtent>() as u64)
 }
-pub(crate) struct InitPartHdrArgs<'a0, 'a1> {
-    pub(crate) h: &'a0 mut CPartHeaderData,
-    pub(crate) pin: &'a1 CPartIn,
-    pub(crate) version: u16,
-    pub(crate) nsec: c_int,
-    pub(crate) stream_bytes: u64,
-    pub(crate) ninline: u32,
-    pub(crate) total_extents: u32,
-    pub(crate) extlist: u32,
-    pub(crate) inline_bytes: u32,
-    pub(crate) inline_stream: bool,
-}
+
 fn init_part_hdr(
-    InitPartHdrArgs {
-        h,
-        pin,
-        version,
-        nsec,
-        stream_bytes,
-        ninline,
-        total_extents,
-        extlist,
-        inline_bytes,
-        inline_stream,
-    }: InitPartHdrArgs<'_, '_>,
+    h: &mut CPartHeaderData,
+    pin: &CPartIn,
+    version: u16,
+    nsec: c_int,
+    stream_bytes: u64,
+    ninline: u32,
+    total_extents: u32,
+    extlist: u32,
+    inline_bytes: u32,
+    inline_stream: bool,
 ) {
     let secdir_off = core::mem::size_of::<CPartHeaderData>() as u32;
     let extents_off = secdir_off + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
@@ -183,27 +168,16 @@ fn tid_envelope(pin: &CPartIn, d: &mut CPartDesc) {
         *pd_tid_max_mut(d) = tmax;
     }
 }
-pub(crate) struct WriteStreamImplArgs<'a0, 'a1, 'a2> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) pin: &'a0 CPartIn,
-    pub(crate) secs: &'a1 [CSecInput],
-    pub(crate) dir: &'a2 mut [CSecDirEntry],
-    pub(crate) stream_bytes: u64,
-    pub(crate) ext: *const CExtent,
-    pub(crate) next: c_int,
-    pub(crate) pre_extended: bool,
-}
+
 fn write_stream_impl(
-    WriteStreamImplArgs {
-        rel,
-        pin,
-        secs,
-        dir,
-        stream_bytes,
-        ext,
-        next,
-        pre_extended,
-    }: WriteStreamImplArgs<'_, '_, '_>,
+    rel: *mut HostRel,
+    pin: &CPartIn,
+    secs: &[CSecInput],
+    dir: &mut [CSecDirEntry],
+    stream_bytes: u64,
+    ext: *const CExtent,
+    next: c_int,
+    pre_extended: bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let nsec = secs.len();
@@ -214,16 +188,16 @@ fn write_stream_impl(
         let mut bw = ptr::null_mut();
         let mut run = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_pf_bulk_open_try(SiftR3PfBulkOpenTryArgs {
+        let rc = sift_r3_pf_bulk_open_try(
             rel,
             ext,
             next,
-            pre_ext: pre_extended,
-            bulk_tail: pin.bulk_tail,
-            bw_out: &mut bw,
-            run_out: &mut run,
-            err: &mut eb,
-        });
+            pre_extended,
+            pin.bulk_tail,
+            &mut bw,
+            &mut run,
+            &mut eb,
+        );
         sift_pg_base::pg::error::check_status(rc, &eb)?;
         let res = (|| -> Result<(), SiftError> {
             let mut g = 0u64;
@@ -301,39 +275,22 @@ fn write_stream_impl(
         Ok(())
     }
 }
-pub(crate) struct PartWriteHeaderPageImplArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) hdr_blk: u32,
-    pub(crate) hdr_ver: u16,
-    pub(crate) pin: &'a0 CPartIn,
-    pub(crate) secs: *const CSecInput,
-    pub(crate) dir: *mut CSecDirEntry,
-    pub(crate) nsec: c_int,
-    pub(crate) stream_bytes: u64,
-    pub(crate) ext: *const CExtent,
-    pub(crate) ninline: u32,
-    pub(crate) total_extents: u32,
-    pub(crate) extlist: u32,
-    pub(crate) inline_bytes: u32,
-    pub(crate) inline_stream: bool,
-}
+
 pub(crate) fn part_write_header_page_impl(
-    PartWriteHeaderPageImplArgs {
-        rel,
-        hdr_blk,
-        hdr_ver,
-        pin,
-        secs,
-        dir,
-        nsec,
-        stream_bytes,
-        ext,
-        ninline,
-        total_extents,
-        extlist,
-        inline_bytes,
-        inline_stream,
-    }: PartWriteHeaderPageImplArgs<'_>,
+    rel: *mut HostRel,
+    hdr_blk: u32,
+    hdr_ver: u16,
+    pin: &CPartIn,
+    secs: *const CSecInput,
+    dir: *mut CSecDirEntry,
+    nsec: c_int,
+    stream_bytes: u64,
+    ext: *const CExtent,
+    ninline: u32,
+    total_extents: u32,
+    extlist: u32,
+    inline_bytes: u32,
+    inline_stream: bool,
 ) -> Result<(), SiftError> {
     let mut img = [0u64; BLCKSZ / 8];
     let page = img.as_mut_ptr().cast::<c_char>();
@@ -344,10 +301,10 @@ pub(crate) fn part_write_header_page_impl(
         sift_r3_pf_page_init_part(page, SIFT_PT_PARTHDR as u16, pin.part_gen, pin.part_id);
         let pdata = sift_r3_pf_page_data(page);
         let h = &mut *pdata.cast::<CPartHeaderData>();
-        init_part_hdr(InitPartHdrArgs {
+        init_part_hdr(
             h,
             pin,
-            version: hdr_ver,
+            hdr_ver,
             nsec,
             stream_bytes,
             ninline,
@@ -355,7 +312,7 @@ pub(crate) fn part_write_header_page_impl(
             extlist,
             inline_bytes,
             inline_stream,
-        });
+        );
         if ninline > 0 {
             ptr::copy_nonoverlapping(
                 ext.cast::<u8>(),
@@ -438,8 +395,7 @@ pub(crate) fn part_admit_impl(
         let rc = sift_r3_pf_part_write_cost_try(rel, pages, ninline, &mut cost, &mut eb);
         sift_pg_base::pg::error::check_status(rc, &eb)?;
         let mut ok = false;
-        let rc = sift_r3_pf_admission_accept_try(rel, pin.admission, cost, &mut ok, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_r3_pf_admission_accept_try(rel, pin.admission, cost, &mut ok)?;
         if !ok {
             return Ok(false);
         }
@@ -596,21 +552,19 @@ fn parse_part_impl(
                 (h.ninline_extents as usize) * core::mem::size_of::<CExtent>(),
             );
         }
-        let mut eb = SiftErrBuf::default();
+        let _eb = SiftErrBuf::default();
         if h.total_extents > h.ninline_extents {
             let mut rest = ptr::null_mut();
-            let rc = sift_r3_pf_extlist_read_try(SiftR3PfExtlistReadTryArgs {
+            sift_r3_pf_extlist_read_try(
                 rel,
-                blk: h.extlist_blk,
+                h.extlist_blk,
                 part_gen,
                 part_id,
-                n: (h.total_extents - h.ninline_extents) as i32,
-                pages_out: part_extlist_pages_mut(p),
-                npages_out: part_nextlist_pages_mut(p),
-                out: &mut rest,
-                err: &mut eb,
-            });
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+                (h.total_extents - h.ninline_extents) as i32,
+                part_extlist_pages_mut(p),
+                part_nextlist_pages_mut(p),
+                &mut rest,
+            )?;
             ptr::copy_nonoverlapping(
                 rest,
                 exts.add(h.ninline_extents as usize),
@@ -626,8 +580,7 @@ fn parse_part_impl(
         *part_pagestart_mut(p) = ps;
         if !remote && (h.fmt21_flags & SIFT_PART_F21_WIDE) != 0 {
             let mut wp = ptr::null_mut();
-            let rc = sift_r3_pf_wide_open_try(rel, p.cast(), &mut wp, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_pf_wide_open_try(rel, p.cast(), &mut wp)?;
             *part_wide_mut(p) = wp;
         } else if !remote && payload_bytes(pages) < h.stream_bytes {
             return Err(corrupt_err(format!(
@@ -686,15 +639,13 @@ fn open_packed_impl(
             )));
         }
         let (mut len, mut payload) = (0u32, ptr::null_mut());
-        let rc = sift_r3_pf_pack_read_try(
+        sift_r3_pf_pack_read_try(
             rel.cast(),
             s,
             pdata.add(s.off as usize),
             &mut len,
             &mut payload,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        )?;
         let p = parse_part_impl(rel, payload, len, blk, part_gen, s.part_id, false)?;
         if ((*part_hdr_mut(p.cast())).flags & SIFT_PART_FLAG_INLINE_STREAM) == 0 {
             return Err(corrupt_err(format!(

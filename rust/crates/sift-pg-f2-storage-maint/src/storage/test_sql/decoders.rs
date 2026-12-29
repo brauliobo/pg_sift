@@ -108,20 +108,18 @@ fn write_part_desc(
 fn commit_add_part(rel: *mut HostRel, d: &CSiftPartDesc) -> Result<(), SiftError> {
     let lo = [0u8; SIFT_BOUND_BYTES];
     let _ = crate::f2::storage::test_sql::common::manifest_commit_rs(
-        crate::f2::storage::test_sql::common::ManifestCommitRsArgs {
-            rel,
-            part_id: 1,
-            key_lo: lo.as_ptr(),
-            drop_gens: ptr::null(),
-            ndrop: 0,
-            add_parts: d,
-            nadd: 1,
-            key_sig: 0,
-            release: ptr::null(),
-            nrelease: 0,
-            update_scopes: ptr::null(),
-            nupdate_scopes: 0,
-        },
+        rel,
+        1,
+        lo.as_ptr(),
+        ptr::null(),
+        0,
+        d,
+        1,
+        0,
+        ptr::null(),
+        0,
+        ptr::null(),
+        0,
     )?;
     Ok(())
 }
@@ -205,7 +203,7 @@ fn row_pack_case(rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftEr
             let mut schema = [0u16; 8];
             schema[0] = 1;
             schema[1] = 1;
-            let sb = { slice::from_raw_parts(schema.as_ptr().cast::<u8>(), 16) };
+            let sb = slice::from_raw_parts(schema.as_ptr().cast::<u8>(), 16);
             let secs = [make_sec(SEC_SCHEMA, sb), make_sec(SEC_ROW_PACK, &s)];
             let (d, _) = write_part_desc(rel, 1, 0, 1, &secs)?;
             commit_add_part(rel, &d)?;
@@ -312,7 +310,7 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
     unsafe {
         let mut payload = Vec::new();
         let mut eb = SiftErrBuf::default();
-        let mut ck: CChunk = { zeroed() };
+        let mut ck: CChunk = zeroed();
         match mode {
             0 => {
                 let raw = 100usize << 20;
@@ -592,7 +590,7 @@ pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         let mode = arg_i32(fcinfo, 1)?;
         if mode == 0 {
             let (_, entries) = read_all_partitions(rel.raw())?;
-            let mut anchor: SiftColDeltaAnchor = { zeroed() };
+            let mut anchor: SiftColDeltaAnchor = zeroed();
             let mut cc = sift_pg_base::req!(requests::ReadDelta; relation: (rel.raw()).cast(), entry: ((&raw const entries[0]).cast_mut()).cast(), anchor: (&raw mut anchor).cast());
             cc.call()?;
             let pin = BufPin::read(rel.raw(), 0, anchor.delta_head_blkno, BUF_LOCK_EXCL)?;

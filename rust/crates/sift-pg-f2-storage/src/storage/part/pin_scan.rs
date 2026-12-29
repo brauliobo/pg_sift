@@ -1,11 +1,11 @@
 use crate::f2::storage::abi::base::{
     CColDef, CColPred, CGranuleDesc, CPartDesc, CRangeZone, CVariantExcSummary, SEC_DYN_JSONB,
-    SEC_TIME_DAYMASK, SEC_VARIANT_EXC, SEC_ZONES, SiftF2dPartClassifyExcTryArgs, pg_alloc, pg_free,
-    sift_f2d_cache_stats_zone, sift_f2d_col_def_store, sift_f2d_col_def_type,
-    sift_f2d_daymask_open_into, sift_f2d_dyn_deserialize_in_try, sift_f2d_part_classify_exc_try,
-    sift_f2d_part_granule_dir_try, sift_f2d_part_read_sec_kept_try, sift_f2d_part_read_sec_try,
-    sift_f2d_part_section, sift_f2d_pin_open_scan_try, sift_f2d_pin_sync_growth,
-    sift_f2d_point_dir_open_try, sift_f2d_range_zone_read_try,
+    SEC_TIME_DAYMASK, SEC_VARIANT_EXC, SEC_ZONES, pg_alloc, pg_free, sift_f2d_cache_stats_zone,
+    sift_f2d_col_def_store, sift_f2d_col_def_type, sift_f2d_daymask_open_into,
+    sift_f2d_dyn_deserialize_in_try, sift_f2d_part_classify_exc_try, sift_f2d_part_granule_dir_try,
+    sift_f2d_part_read_sec_kept_try, sift_f2d_part_read_sec_try, sift_f2d_part_section,
+    sift_f2d_pin_open_scan_try, sift_f2d_pin_sync_growth, sift_f2d_point_dir_open_try,
+    sift_f2d_range_zone_read_try,
 };
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
 use core::ffi::{c_int, c_void};
@@ -194,47 +194,22 @@ pub unsafe fn sift_f2_exc_blocks_pred(
 ) -> bool {
     unsafe {
         pg_result_out(rel, false, |b| {
-            sift_rs_f2_exc_blocks_pred(SiftRsF2ExcBlocksPredArgs {
-                rel,
-                pin: pin.cast(),
-                part,
-                def,
-                pred,
-                ex,
-                nex,
-                g,
-                col,
-                out_blocks: b,
-            })
+            sift_rs_f2_exc_blocks_pred(rel, pin.cast(), part, def, pred, ex, nex, g, col, b)
         })
     }
 }
-#[derive(Debug)]
-pub struct SiftRsF2ExcBlocksPredArgs {
-    pub rel: *mut HostRel,
-    pub pin: *mut CSiftF2PartPin,
-    pub part: *const sift_pg_col::host::types::CSiftPart,
-    pub def: *const CColDef,
-    pub pred: *const CColPred,
-    pub ex: *const CVariantExcSummary,
-    pub nex: c_int,
-    pub g: u32,
-    pub col: c_int,
-    pub out_blocks: *mut bool,
-}
+
 pub unsafe fn sift_rs_f2_exc_blocks_pred(
-    SiftRsF2ExcBlocksPredArgs {
-        rel,
-        pin,
-        part,
-        def,
-        pred,
-        ex,
-        nex,
-        g,
-        col,
-        out_blocks,
-    }: SiftRsF2ExcBlocksPredArgs,
+    rel: *mut HostRel,
+    pin: *mut CSiftF2PartPin,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    def: *const CColDef,
+    pred: *const CColPred,
+    ex: *const CVariantExcSummary,
+    nex: c_int,
+    g: u32,
+    col: c_int,
+    out_blocks: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if ex.is_null() || nex <= 0 {
@@ -278,16 +253,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
                     let gdir = pr.gdir.cast_const();
                     let mut tm = 0u16;
                     let fl = sift_pg_base::guard::host_out(0u8, |output, eb| {
-                        sift_f2d_part_classify_exc_try(SiftF2dPartClassifyExcTryArgs {
-                            rel,
-                            part,
-                            gdir,
-                            g,
-                            col,
-                            tag_mask_out: &mut tm,
-                            flags_out: output,
-                            err: eb,
-                        })
+                        sift_f2d_part_classify_exc_try(rel, part, gdir, g, col, &mut tm, output, eb)
                     })?;
                     *ent = ExcClassEntry {
                         tag_mask: tm,
@@ -309,16 +275,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
         let mut tm = 0u16;
         let mut fl = 0u8;
         let mut eb = SiftErrBuf::default();
-        let st = sift_f2d_part_classify_exc_try(SiftF2dPartClassifyExcTryArgs {
-            rel,
-            part,
-            gdir,
-            g,
-            col,
-            tag_mask_out: &mut tm,
-            flags_out: &mut fl,
-            err: &mut eb,
-        });
+        let st = sift_f2d_part_classify_exc_try(rel, part, gdir, g, col, &mut tm, &mut fl, &mut eb);
         if !owned_gdir.is_null() {
             pg_free(owned_gdir.cast::<u8>());
         }
@@ -332,28 +289,16 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsF2ExcBlocksPartPredArgs<'a0> {
-    pub rel: *mut HostRel,
-    pub part: *const sift_pg_col::host::types::CSiftPart,
-    pub def: *const CColDef,
-    pub pred: *const CColPred,
-    pub ex: &'a0 [CVariantExcSummary],
-    pub nex: c_int,
-    pub col: c_int,
-    pub out_blocks: *mut bool,
-}
+
 pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
-    SiftRsF2ExcBlocksPartPredArgs {
-        rel,
-        part,
-        def,
-        pred,
-        ex,
-        nex,
-        col,
-        out_blocks,
-    }: SiftRsF2ExcBlocksPartPredArgs<'_>,
+    rel: *mut HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    def: *const CColDef,
+    pred: *const CColPred,
+    ex: &[CVariantExcSummary],
+    nex: c_int,
+    col: c_int,
+    out_blocks: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out_blocks = false;
@@ -413,16 +358,7 @@ unsafe fn classify_exc_lazy(
         unsafe { host_result!(sift_f2d_part_granule_dir_try(rel, part, gdir)) }?;
     }
     let (tm, fl) = sift_pg_base::guard::host_out((0u16, 0u8), |(tm, fl), eb| unsafe {
-        sift_f2d_part_classify_exc_try(SiftF2dPartClassifyExcTryArgs {
-            rel,
-            part,
-            gdir: *gdir,
-            g: granule,
-            col,
-            tag_mask_out: tm,
-            flags_out: fl,
-            err: eb,
-        })
+        sift_f2d_part_classify_exc_try(rel, part, *gdir, granule, col, tm, fl, eb)
     })?;
     Ok(ExcClassEntry {
         tag_mask: tm,
@@ -582,12 +518,8 @@ pub unsafe fn sift_rs_f2_pin_zones(
             &mut z,
         )?;
         if zones.is_null() {
-            zones = pg_alloc(
-                cx,
-                usize::from(ncols) * core::mem::size_of::<*mut c_void>(),
-                true,
-            )
-            .cast::<*mut c_void>();
+            zones = pg_alloc(cx, usize::from(ncols) * core::mem::size_of::<usize>(), true)
+                .cast::<*mut c_void>();
             (*pin_p).zones = zones;
         }
         *zones.add(leaf as usize) = z;

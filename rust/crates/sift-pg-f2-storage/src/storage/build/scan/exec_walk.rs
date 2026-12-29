@@ -5,10 +5,8 @@ use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPartDesc, CSiftPartTailView,
     CSiftPartitionEntry, CSiftRowBuf,
 };
-use crate::f2::storage::build::scan::exec_gran::{
-    PartOpenSlotImplArgs, ScanSpanImplArgs, part_open_slot_impl, scan_span_impl,
-};
-use crate::f2::storage::build::scan::sparse_part::{SparsePartScanImplArgs, sparse_part_scan_impl};
+use crate::f2::storage::build::scan::exec_gran::{part_open_slot_impl, scan_span_impl};
+use crate::f2::storage::build::scan::sparse_part::sparse_part_scan_impl;
 use crate::f2::storage::build::scan::sparse_run::slab_wanted_impl;
 use crate::f2::storage::build::scan::types::{
     CF2Unit, COL_CMP_KEY_EXISTS, CPartCx, CScanBatchView, CScanOp, CScanPgInfo, CSiftF2Spans,
@@ -40,7 +38,8 @@ use core::ptr;
 use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, HostSnap, SiftErrBuf};
 use sift_f2_l0::scan_algo::{build_keyp_from_rowbuf, filter_slab_live_rows};
 use sift_host::SiftError;
-struct ScanPinnedArgs {
+
+unsafe fn scan_pinned(
     rel: *mut HostRel,
     s: *mut HostF2Scan,
     f: *const CSiftF2Rel,
@@ -51,20 +50,6 @@ struct ScanPinnedArgs {
     pin: *mut CSiftF2PartPin,
     px: *const HostPendingIndex,
     snap: *mut HostSnap,
-}
-unsafe fn scan_pinned(
-    ScanPinnedArgs {
-        rel,
-        s,
-        f,
-        schema,
-        e,
-        tv,
-        ver,
-        pin,
-        px,
-        snap,
-    }: ScanPinnedArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let has_cd = !tv.is_null() && (*tv).has_col_delta;
@@ -126,10 +111,10 @@ unsafe fn scan_pinned(
         };
         if nspans > 0 {
             let mut cx: CPartCx = zeroed();
-            if part_open_slot_impl(PartOpenSlotImplArgs {
+            if part_open_slot_impl(
                 rel,
                 s,
-                slot: ptr::null_mut(),
+                ptr::null_mut(),
                 schema,
                 e,
                 tv,
@@ -137,8 +122,8 @@ unsafe fn scan_pinned(
                 pin,
                 snap,
                 only_g,
-                cx: &raw mut cx,
-            })? {
+                &raw mut cx,
+            )? {
                 if nspans > 1
                     && !info.router.is_null()
                     && !info.flag(FLG_SURVEY)
@@ -171,17 +156,7 @@ unsafe fn scan_pinned(
                     pg_op(26, &mut fop)?;
                 } else {
                     for &sp in sift_pg_base::guard::opt_slice(spans.items, nspans as usize) {
-                        scan_span_impl(ScanSpanImplArgs {
-                            rel,
-                            s,
-                            schema,
-                            pin,
-                            pp: &cx.pp,
-                            lo: sp[0],
-                            hi: sp[1],
-                            px,
-                            snap,
-                        })?;
+                        scan_span_impl(rel, s, schema, pin, &cx.pp, sp[0], sp[1], px, snap)?;
                     }
                 }
             } else {
@@ -196,7 +171,8 @@ unsafe fn scan_pinned(
         Ok(())
     }
 }
-struct ScanPartArgs {
+
+unsafe fn scan_part(
     rel: *mut HostRel,
     s: *mut HostF2Scan,
     f: *const CSiftF2Rel,
@@ -207,34 +183,9 @@ struct ScanPartArgs {
     d: *const CSiftPartDesc,
     px: *const HostPendingIndex,
     snap: *mut HostSnap,
-}
-unsafe fn scan_part(
-    ScanPartArgs {
-        rel,
-        s,
-        f,
-        schema,
-        e,
-        tv,
-        ver,
-        d,
-        px,
-        snap,
-    }: ScanPartArgs,
 ) -> Result<(), SiftError> {
     unsafe {
-        if sparse_part_scan_impl(SparsePartScanImplArgs {
-            rel,
-            s,
-            f,
-            schema,
-            e,
-            tv,
-            ver,
-            d,
-            px,
-            snap,
-        })? {
+        if sparse_part_scan_impl(rel, s, f, schema, e, tv, ver, d, px, snap)? {
             return Ok(());
         }
         let has_cd = !tv.is_null() && (*tv).has_col_delta;
@@ -278,43 +229,21 @@ unsafe fn scan_part(
         };
         pg_op(24, &mut zop)?;
         if !zop.b0 {
-            scan_pinned(ScanPinnedArgs {
-                rel,
-                s,
-                f,
-                schema,
-                e,
-                tv,
-                ver,
-                pin: pop.pin,
-                px,
-                snap,
-            })?;
+            scan_pinned(rel, s, f, schema, e, tv, ver, pop.pin, px, snap)?;
         }
         Ok(())
     }
 }
-pub(crate) struct ScanSlabImplArgs {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) s: *mut HostF2Scan,
-    pub(crate) f: *const CSiftF2Rel,
-    pub(crate) schema: *const CSiftColSchema,
-    pub(crate) e: *const CSiftPartitionEntry,
-    pub(crate) l0_head: u32,
-    pub(crate) px: *const HostPendingIndex,
-    pub(crate) snap: *mut HostSnap,
-}
+
 pub(crate) unsafe fn scan_slab_impl(
-    ScanSlabImplArgs {
-        rel,
-        s,
-        f,
-        schema,
-        e,
-        l0_head,
-        px,
-        snap,
-    }: ScanSlabImplArgs,
+    rel: *mut HostRel,
+    s: *mut HostF2Scan,
+    f: *const CSiftF2Rel,
+    schema: *const CSiftColSchema,
+    e: *const CSiftPartitionEntry,
+    l0_head: u32,
+    px: *const HostPendingIndex,
+    snap: *mut HostSnap,
 ) -> Result<(), SiftError> {
     let cur = cur_mcxt();
     let mut slab_cx = ptr::null_mut();
@@ -431,12 +360,7 @@ pub(crate) unsafe fn scan_slab_impl(
             _pad0: 0,
             _tail: [0; 4],
         };
-        let mut bop = CScanOp {
-            s,
-            p0: (&raw mut batch).cast(),
-            ..Default::default()
-        };
-        pg_op(18, &mut bop)?;
+        super::op_dispatch_ops::scan_call_sink(s, &raw mut batch)?;
     }
     Ok(())
 }
@@ -451,41 +375,20 @@ pub unsafe extern "C" fn scan_slab(
     snap: *mut HostSnap,
 ) {
     run_pg(rel, || unsafe {
-        scan_slab_impl(ScanSlabImplArgs {
-            rel,
-            s,
-            f,
-            schema,
-            e,
-            l0_head,
-            px,
-            snap,
-        })
+        scan_slab_impl(rel, s, f, schema, e, l0_head, px, snap)
     });
 }
-pub(crate) struct WalkUnitsImplArgs {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) s: *mut HostF2Scan,
-    pub(crate) plan: *const CPlanSnapshotPrefix,
-    pub(crate) snap: *mut HostSnap,
-    pub(crate) staged: *const u64,
-    pub(crate) nstaged: c_int,
-    pub(crate) want_px: bool,
-    pub(crate) fn_cb: *const c_void,
-    pub(crate) arg: *mut c_void,
-}
+
 pub(crate) unsafe fn walk_units_impl(
-    WalkUnitsImplArgs {
-        rel,
-        s,
-        mut plan,
-        snap,
-        staged,
-        nstaged,
-        want_px,
-        fn_cb,
-        arg,
-    }: WalkUnitsImplArgs,
+    rel: *mut HostRel,
+    s: *mut HostF2Scan,
+    mut plan: *const CPlanSnapshotPrefix,
+    snap: *mut HostSnap,
+    staged: *const u64,
+    nstaged: c_int,
+    want_px: bool,
+    fn_cb: *const c_void,
+    arg: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         let info = CScanPgInfo::load(s);
@@ -641,17 +544,7 @@ pub unsafe extern "C" fn walk_units(
     arg: *mut c_void,
 ) {
     run_pg(rel, || unsafe {
-        walk_units_impl(WalkUnitsImplArgs {
-            rel,
-            s,
-            plan,
-            snap,
-            staged,
-            nstaged,
-            want_px,
-            fn_cb,
-            arg,
-        })
+        walk_units_impl(rel, s, plan, snap, staged, nstaged, want_px, fn_cb, arg)
     });
 }
 #[repr(C)]
@@ -675,16 +568,7 @@ unsafe extern "C" fn collect_unit_cb(
             } else {
                 (*ur.tv).l0_head
             };
-            return scan_slab_impl(ScanSlabImplArgs {
-                rel,
-                s,
-                f: c.f,
-                schema: c.schema,
-                e: ur.e,
-                l0_head,
-                px: ur.px,
-                snap: c.snap,
-            });
+            return scan_slab_impl(rel, s, c.f, c.schema, ur.e, l0_head, ur.px, c.snap);
         }
         let patched = !ur.tv.is_null() && (*ur.tv).has_col_delta;
         sift_scan_pg_set(s, 2, ur.d as usize);
@@ -708,18 +592,18 @@ unsafe extern "C" fn collect_unit_cb(
         let info2 = CScanPgInfo::load(s);
         sift_scan_pg_set(s, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED) && !patched));
         if !answered {
-            scan_part(ScanPartArgs {
+            scan_part(
                 rel,
                 s,
-                f: c.f,
-                schema: c.schema,
-                e: ur.e,
-                tv: ur.tv,
-                ver: ur.manifest_ver,
-                d: ur.d,
-                px: ur.px,
-                snap: c.snap,
-            })?;
+                c.f,
+                c.schema,
+                ur.e,
+                ur.tv,
+                ur.manifest_ver,
+                ur.d,
+                ur.px,
+                c.snap,
+            )?;
         }
         Ok(())
     });
@@ -827,17 +711,17 @@ pub unsafe extern "C" fn sift_f2_scan_collect(
                 schema: meta.schema,
                 snap: meta.snap,
             };
-            walk_units_impl(WalkUnitsImplArgs {
+            walk_units_impl(
                 rel,
                 s,
                 plan,
-                snap: meta.snap,
+                meta.snap,
                 staged,
                 nstaged,
-                want_px: true,
-                fn_cb: (collect_unit_cb as *const u8).cast(),
-                arg: (&raw mut ctx).cast(),
-            })?;
+                true,
+                (collect_unit_cb as *const u8).cast(),
+                (&raw mut ctx).cast(),
+            )?;
             let mut fin_op = CScanOp {
                 s,
                 ..Default::default()

@@ -244,27 +244,16 @@ unsafe fn export_opt_cube(
         export_vec_buf(buf, out_ptr, out_len, out_cap);
     }
 }
-pub(crate) struct SiftRsSlcMergeArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) secs: *const *const u8,
-    pub(crate) lens: *const u64,
-    pub(crate) nsrc: u32,
-    pub(crate) wrote_out: &'a0 mut bool,
-    pub(crate) out_ptr: &'a1 mut *mut u8,
-    pub(crate) out_len: &'a2 mut usize,
-    pub(crate) out_cap: &'a3 mut usize,
-    pub(crate) err: &'a4 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn sift_rs_slc_merge(
-    SiftRsSlcMergeArgs {
-        secs,
-        lens,
-        nsrc,
-        wrote_out,
-        out_ptr,
-        out_len,
-        out_cap,
-        err,
-    }: SiftRsSlcMergeArgs<'_, '_, '_, '_, '_>,
+    secs: *const *const u8,
+    lens: *const u64,
+    nsrc: u32,
+    wrote_out: &mut bool,
+    out_ptr: &mut *mut u8,
+    out_len: &mut usize,
+    out_cap: &mut usize,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

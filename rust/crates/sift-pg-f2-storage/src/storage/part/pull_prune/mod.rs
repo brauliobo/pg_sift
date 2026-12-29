@@ -14,7 +14,6 @@ use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::col::{SIFT_COL_CMP_IN, SIFT_COL_CMP_KEY_EXISTS};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 pub mod abi;
 use crate::f2::storage::abi::consts::{
@@ -36,15 +35,14 @@ use crate::f2::storage::build::metadata_hooks::{
     sift_f2d_granule_filter_live_try, sift_f2d_skip_kind_is_bloom, sift_f2d_zone_verdict_try,
 };
 use crate::f2::storage::build::pruning_hooks::{
-    SiftF2dSkipProbeKindTryArgs, sift_f2d_key_plan_try, sift_f2d_lazy_granule_load_try,
-    sift_f2d_pin_daymask_try, sift_f2d_pin_exc_try, sift_f2d_pin_zones_try, sift_f2d_pred_sets_new,
-    sift_f2d_prune_leaves, sift_f2d_router_part_ngranules, sift_f2d_skip_open_try,
-    sift_f2d_skip_probe_kind_try, sift_f2d_skip_query_try,
+    sift_f2d_key_plan_try, sift_f2d_lazy_granule_load_try, sift_f2d_pin_daymask_try,
+    sift_f2d_pin_exc_try, sift_f2d_pin_zones_try, sift_f2d_pred_sets_new, sift_f2d_prune_leaves,
+    sift_f2d_router_part_ngranules, sift_f2d_skip_open_try, sift_f2d_skip_probe_kind_try,
+    sift_f2d_skip_query_try,
 };
 use crate::f2::storage::root::stor::{
-    SiftF2dPartCfiltTryArgs, SiftF2dPruneExcludePartTryArgs, sift_f2d_col_rel_schema,
-    sift_f2d_f2_rel, sift_f2d_mask_and_gran, sift_f2d_mf_read_col_delta_flags_try,
-    sift_f2d_part_cfilt_try, sift_f2d_prune_exclude_part_try,
+    sift_f2d_col_rel_schema, sift_f2d_f2_rel, sift_f2d_mask_and_gran,
+    sift_f2d_mf_read_col_delta_flags_try, sift_f2d_part_cfilt_try, sift_f2d_prune_exclude_part_try,
 };
 fn exc_names(exc: *const CVariantExcSummary, n: c_int, g: u32, leaf: c_int) -> bool {
     if exc.is_null() || n <= 0 {
@@ -139,11 +137,7 @@ pub unsafe fn sift_rs_f2_time_window_clean(
         let eflags = (*e.cast::<CSiftPartitionEntry>()).flags;
         let mut dirty = 0u16;
         if (eflags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-            host_result!(sift_f2d_mf_read_col_delta_flags_try(
-                index,
-                e.cast(),
-                &mut dirty
-            ))?;
+            sift_f2d_mf_read_col_delta_flags_try(index, e.cast(), &mut dirty)?;
         }
         *out = sift_f2_time_window_clean_flags(dirty, w);
         Ok(())

@@ -56,30 +56,17 @@ pub unsafe fn sift_part_secdir_init(d: &mut CSecDirEntry, s: &CSecInput) {
         };
     }
 }
-#[derive(Debug)]
-pub struct SiftPartBuildDescArgs {
-    pub pin: *const CPartIn,
-    pub header_blk: u32,
-    pub nbytes: u64,
-    pub hdr_version: u16,
-    pub fmt21_flags: u32,
-    pub tid_bounds: *const u64,
-    pub exc_data: *const c_void,
-    pub exc_len: u64,
-    pub has_exc: bool,
-}
+
 pub unsafe fn sift_part_build_desc(
-    SiftPartBuildDescArgs {
-        pin,
-        header_blk,
-        nbytes,
-        hdr_version,
-        fmt21_flags,
-        tid_bounds,
-        mut exc_data,
-        mut exc_len,
-        mut has_exc,
-    }: SiftPartBuildDescArgs,
+    pin: *const CPartIn,
+    header_blk: u32,
+    nbytes: u64,
+    hdr_version: u16,
+    fmt21_flags: u32,
+    tid_bounds: *const u64,
+    mut exc_data: *const c_void,
+    mut exc_len: u64,
+    mut has_exc: bool,
 ) -> CPartDesc {
     unsafe {
         let r = &*pin;
@@ -119,42 +106,24 @@ pub unsafe fn sift_part_build_desc(
         d
     }
 }
-#[derive(Debug)]
-pub struct SiftR3PartWriteHeaderPageArgs<'a0> {
-    pub rel: *mut sift_abi::HostRel,
-    pub hdr_blk: u32,
-    pub hdr_ver: u16,
-    pub pin: &'a0 CPartIn,
-    pub secs: *const CSecInput,
-    pub dir: *mut CSecDirEntry,
-    pub nsec: c_int,
-    pub stream_bytes: u64,
-    pub ext: *const CExtent,
-    pub ninline: u32,
-    pub total_extents: u32,
-    pub extlist: u32,
-    pub inline_bytes: u32,
-    pub inline_stream: bool,
-}
+
 pub fn sift_r3_part_write_header_page(
-    SiftR3PartWriteHeaderPageArgs {
-        rel,
-        hdr_blk,
-        hdr_ver,
-        pin,
-        secs,
-        dir,
-        nsec,
-        stream_bytes,
-        ext,
-        ninline,
-        total_extents,
-        extlist,
-        inline_bytes,
-        inline_stream,
-    }: SiftR3PartWriteHeaderPageArgs<'_>,
+    rel: *mut sift_abi::HostRel,
+    hdr_blk: u32,
+    hdr_ver: u16,
+    pin: &CPartIn,
+    secs: *const CSecInput,
+    dir: *mut CSecDirEntry,
+    nsec: c_int,
+    stream_bytes: u64,
+    ext: *const CExtent,
+    ninline: u32,
+    total_extents: u32,
+    extlist: u32,
+    inline_bytes: u32,
+    inline_stream: bool,
 ) -> Result<(), sift_host::SiftError> {
-    part_write_header_page_impl(PartWriteHeaderPageImplArgs {
+    part_write_header_page_impl(
         rel,
         hdr_blk,
         hdr_ver,
@@ -169,7 +138,7 @@ pub fn sift_r3_part_write_header_page(
         extlist,
         inline_bytes,
         inline_stream,
-    })
+    )
 }
 pub fn sift_r3_part_write_version(
     rel: *mut sift_abi::HostRel,
@@ -199,9 +168,8 @@ pub unsafe fn sift_r3_part_admission_accept(
     bytes: u64,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let rc = unsafe { sift_r3_pf_admission_accept_try(rel, adm, bytes, out, &mut eb) };
-    sift_pg_base::pg::error::check_status(rc, &eb)?;
+    let _eb = SiftErrBuf::default();
+    unsafe { sift_r3_pf_admission_accept_try(rel, adm, bytes, out) }?;
     Ok(())
 }
 pub unsafe fn sift_r3_part_write(
@@ -231,16 +199,14 @@ pub unsafe fn sift_r3_part_write(
         }
         let mut req_compat = 0u64;
         let mut compressed = ptr::null_mut();
-        let rc = sift_r3_pf_prepare_sections_try(
+        sift_r3_pf_prepare_sections_try(
             secs.as_mut_ptr(),
             nsec,
             hdr_ver,
             &mut fmt21_flags,
             &mut req_compat,
             &mut compressed,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        )?;
         let inline_stream = fits_header_page(&secs[..nsec as usize]);
         if !inline_stream {
             let resv = extent_reserve(&secs[..nsec as usize]);
@@ -337,22 +303,22 @@ pub unsafe fn sift_r3_part_write(
         let cx = sift_r3_mcxt_current();
         let write_res = (|| -> Result<(), SiftError> {
             if wide_mode {
-                admitted = wide_write_impl(WideWriteImplArgs {
+                admitted = wide_write_impl(
                     rel,
-                    pin: &mut pin,
-                    secs: secs.as_mut_ptr(),
-                    dir: dir.as_mut_ptr(),
-                    nsec: &mut nsec,
-                    inline_bytes: &mut inline_bytes,
+                    &mut pin,
+                    secs.as_mut_ptr(),
+                    dir.as_mut_ptr(),
+                    &mut nsec,
+                    &mut inline_bytes,
                     stream_bytes,
                     chunk,
-                    ext_out: &mut ext,
-                    next_out: &mut next,
-                    taken_out: &mut taken,
-                    extlist_out: &mut extlist,
-                    ninline_out: &mut ninline,
-                    meta_out: &mut wmeta,
-                })?;
+                    &mut ext,
+                    &mut next,
+                    &mut taken,
+                    &mut extlist,
+                    &mut ninline,
+                    &mut wmeta,
+                )?;
                 fixed = core::mem::size_of::<CPartHeaderData>() as u32
                     + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
                 if admitted {
@@ -361,66 +327,64 @@ pub unsafe fn sift_r3_part_write(
                     sift_pg_base::pg::error::check_status(rc, &eb)?;
                 }
             } else {
-                let rc = sift_r3_pf_part_alloc_try(SiftR3PfPartAllocTryArgs {
+                let rc = sift_r3_pf_part_alloc_try(
                     rel,
-                    bulk_tail: pin.bulk_tail,
+                    pin.bulk_tail,
                     npages,
                     chunk,
                     ext,
-                    next_out: &mut next,
-                    taken_out: &mut taken,
-                    pre_ext_out: &mut pre_extended,
-                    err: &mut eb,
-                });
+                    &mut next,
+                    &mut taken,
+                    &mut pre_extended,
+                    &mut eb,
+                );
                 sift_pg_base::pg::error::check_status(rc, &eb)?;
                 ninline = ninline.min(next as u32);
                 if (ninline as i32) < next {
-                    let rc = sift_r3_pf_extlist_write_try(SiftR3PfExtlistWriteTryArgs {
+                    sift_r3_pf_extlist_write_try(
                         rel,
-                        part_gen: pin.part_gen,
-                        part_id: pin.part_id,
-                        ext: ext.add(ninline as usize),
-                        n: next - ninline as i32,
-                        guard: ptr::null_mut(),
-                        out: &mut extlist,
-                        err: &mut eb,
-                    });
-                    sift_pg_base::pg::error::check_status(rc, &eb)?;
+                        pin.part_gen,
+                        pin.part_id,
+                        ext.add(ninline as usize),
+                        next - ninline as i32,
+                        ptr::null_mut(),
+                        &mut extlist,
+                    )?;
                 }
                 let rc = sift_r3_pf_fsm_alloc_meta_try(rel, ptr::null_mut(), &mut hdr_blk, &mut eb);
                 sift_pg_base::pg::error::check_status(rc, &eb)?;
                 if npages > 0 {
-                    write_stream_impl(crate::storage::part::base::format::WriteStreamImplArgs {
+                    write_stream_impl(
                         rel,
-                        pin: &pin,
-                        secs: &secs[..nsec as usize],
-                        dir: &mut dir[..nsec as usize],
+                        &pin,
+                        &secs[..nsec as usize],
+                        &mut dir[..nsec as usize],
                         stream_bytes,
                         ext,
                         next,
                         pre_extended,
-                    })?;
+                    )?;
                 }
             }
             if admitted {
                 let mut actual = pin;
                 actual.fmt21_flags = fmt21_flags;
-                part_write_header_page_impl(PartWriteHeaderPageImplArgs {
+                part_write_header_page_impl(
                     rel,
                     hdr_blk,
                     hdr_ver,
-                    pin: &actual,
-                    secs: secs.as_ptr(),
-                    dir: dir.as_mut_ptr(),
+                    &actual,
+                    secs.as_ptr(),
+                    dir.as_mut_ptr(),
                     nsec,
                     stream_bytes,
                     ext,
                     ninline,
-                    total_extents: next as u32,
+                    next as u32,
                     extlist,
                     inline_bytes,
                     inline_stream,
-                })?;
+                )?;
             }
             Ok(())
         })();
@@ -431,17 +395,17 @@ pub unsafe fn sift_r3_part_write(
             } else {
                 ptr::null()
             };
-            sift_r3_pf_abandon_quiet(SiftR3PfAbandonQuietArgs {
+            sift_r3_pf_abandon_quiet(
                 rel,
-                part_gen: pin.part_gen,
-                part_id: pin.part_id,
-                ext: rel_ext,
-                n: next - taken,
+                pin.part_gen,
+                pin.part_id,
+                rel_ext,
+                next - taken,
                 extlist,
-                nlisted: next - ninline as i32,
+                next - ninline as i32,
                 hdr_blk,
-                note_orphans: taken > 0,
-            });
+                taken > 0,
+            );
             return Err(e);
         }
         if !compressed.is_null() {
@@ -461,17 +425,17 @@ pub unsafe fn sift_r3_part_write(
         } else {
             stream_bytes + inline_bytes as u64
         };
-        let result = sift_part_build_desc(SiftPartBuildDescArgs {
-            pin: &pin,
-            header_blk: hdr_blk,
+        let result = sift_part_build_desc(
+            &pin,
+            hdr_blk,
             nbytes,
-            hdr_version: hdr_ver,
+            hdr_ver,
             fmt21_flags,
-            tid_bounds: ptr::null(),
-            exc_data: ptr::null(),
-            exc_len: 0,
-            has_exc: false,
-        });
+            ptr::null(),
+            ptr::null(),
+            0,
+            false,
+        );
         if !pin.write_out.is_null() {
             let listed = (next as u32 - ninline) as u64;
             *pin.write_out.cast::<CPartWriteOut>() = CPartWriteOut {

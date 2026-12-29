@@ -19,8 +19,8 @@ use crate::f2::storage::part::base::api::sift_part_read_section;
 use crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try;
 use crate::f2::storage::root::stor::{sift_f2_gbuf_load, sift_f2_pin_hold, sift_f2_pin_unhold};
 use crate::f2::storage::tier::build_anchor::{
-    SiftTierReleaseExtentsArgs, sift_tier_lock_compaction, sift_tier_lock_part,
-    sift_tier_release_extents, sift_tier_unlock_compaction, sift_tier_unlock_part,
+    sift_tier_lock_compaction, sift_tier_lock_part, sift_tier_release_extents,
+    sift_tier_unlock_compaction, sift_tier_unlock_part,
 };
 pub use crate::host::sift_wal_snapshot_conflict;
 use crate::host::{
@@ -52,8 +52,8 @@ use crate::f2::storage::compact::runner::f2cv_op::{
 pub use crate::host::sift_f2_scope_refresh;
 use crate::pg::externs::sift_tbl_is_table;
 use crate::storage::compact::runner::vac::pg_leaves::{
-    SiftF2vDropCommitManifestArgs, sift_f2v_drop_commit_manifest, sift_f2v_drop_read_anchor,
-    sift_f2v_drop_reclaim_granule, sift_f2v_drop_store_has_reclaim,
+    sift_f2v_drop_commit_manifest, sift_f2v_drop_read_anchor, sift_f2v_drop_reclaim_granule,
+    sift_f2v_drop_store_has_reclaim,
 };
 unsafe fn exception_granules(
     rel: *mut sift_abi::HostRel,
@@ -103,30 +103,17 @@ pub unsafe extern "C" fn sift_part_wide_extents(
         pg_free(g);
     }
 }
-#[derive(Debug)]
-pub struct SiftDropWideExtentsArgs<'a0> {
-    pub rel: *mut sift_abi::HostRel,
-    pub store: *mut CSiftF2Store,
-    pub part_id: u32,
-    pub parts: *const CSiftPartDesc,
-    pub np: c_int,
-    pub gens: *const u64,
-    pub ngens: c_int,
-    pub release: &'a0 mut *mut CExtent,
-    pub nrelease: c_int,
-}
+
 pub unsafe fn sift_drop_wide_extents(
-    SiftDropWideExtentsArgs {
-        rel,
-        store,
-        part_id,
-        parts,
-        np,
-        gens,
-        ngens,
-        release,
-        nrelease,
-    }: SiftDropWideExtentsArgs<'_>,
+    rel: *mut sift_abi::HostRel,
+    store: *mut CSiftF2Store,
+    part_id: u32,
+    parts: *const CSiftPartDesc,
+    np: c_int,
+    gens: *const u64,
+    ngens: c_int,
+    release: &mut *mut CExtent,
+    nrelease: c_int,
 ) -> c_int {
     unsafe {
         let mut v = SiftExtVec {
@@ -225,44 +212,44 @@ unsafe fn commit_partition(
         );
         if (*plan).ndrop + nupd > 0 {
             let mut rel_ext = ptr::null_mut();
-            let mut nrel = sift_tier_release_extents(SiftTierReleaseExtentsArgs {
-                p_0: rel,
-                p_1: (*e).part_id,
-                p_2: parts.cast(),
-                p_3: np,
-                p_4: (*plan).drop_gens,
-                p_5: (*plan).ndrop,
-                p_6: true,
-                p_7: &mut rel_ext,
-            });
-            nrel = sift_drop_wide_extents(SiftDropWideExtentsArgs {
+            let mut nrel = sift_tier_release_extents(
+                rel,
+                (*e).part_id,
+                parts.cast(),
+                np,
+                (*plan).drop_gens,
+                (*plan).ndrop,
+                true,
+                &mut rel_ext,
+            );
+            nrel = sift_drop_wide_extents(
                 rel,
                 store,
-                part_id: (*e).part_id as u32,
+                (*e).part_id as u32,
                 parts,
                 np,
-                gens: (*plan).drop_gens,
-                ngens: (*plan).ndrop,
-                release: &mut rel_ext,
-                nrelease: nrel,
-            });
+                (*plan).drop_gens,
+                (*plan).ndrop,
+                &mut rel_ext,
+                nrel,
+            );
             if (*plan).ndrop > 0 {
                 sift_drop_clear_vm(rel, parts, np, (*plan).drop_gens, (*plan).ndrop);
                 let newest =
                     sift_drop_newest_xid(parts.cast(), np, (*plan).drop_gens, (*plan).ndrop);
                 let _ = sift_wal_snapshot_conflict(rel, INVALID_BLOCK_NUMBER, newest);
             }
-            sift_f2v_drop_commit_manifest(SiftF2vDropCommitManifestArgs {
+            sift_f2v_drop_commit_manifest(
                 rel,
-                part_id: (*e).part_id,
-                key_lo: (*e).key_lo.as_ptr(),
-                drop_gens: (*plan).drop_gens,
-                ndrop: (*plan).ndrop,
+                (*e).part_id,
+                (*e).key_lo.as_ptr(),
+                (*plan).drop_gens,
+                (*plan).ndrop,
                 upd,
                 nupd,
                 rel_ext,
                 nrel,
-            });
+            );
             if !rel_ext.is_null() {
                 pg_free(rel_ext);
             }

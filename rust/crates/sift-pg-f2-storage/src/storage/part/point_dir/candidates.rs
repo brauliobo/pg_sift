@@ -178,44 +178,21 @@ pub unsafe extern "C" fn sift_point_dir_cands(
 ) -> bool {
     unsafe {
         pg_result_out(p_0, false, |out| {
-            sift_rs_point_dir_cands(SiftRsPointDirCandsArgs {
-                rel: p_0,
-                part: p_1,
-                pd: p_2,
-                schema: p_3.cast(),
-                preds: p_4,
-                npreds: p_5,
-                cx: p_6,
-                pc: p_7,
-                found_out: out,
-            })
+            sift_rs_point_dir_cands(p_0, p_1, p_2, p_3.cast(), p_4, p_5, p_6, p_7, out)
         })
     }
 }
-#[derive(Debug)]
-pub struct SiftRsPointDirCandsArgs {
-    pub rel: *mut sift_abi::HostRel,
-    pub part: *const sift_pg_col::host::types::CSiftPart,
-    pub pd: *const CPointDir,
-    pub schema: *const CSiftColSchema,
-    pub preds: *const CColPred,
-    pub npreds: c_int,
-    pub cx: *mut HostMemCtx,
-    pub pc: *mut CPointCands,
-    pub found_out: *mut bool,
-}
+
 pub unsafe fn sift_rs_point_dir_cands(
-    SiftRsPointDirCandsArgs {
-        rel,
-        part,
-        pd,
-        schema,
-        preds,
-        npreds,
-        cx,
-        pc,
-        found_out,
-    }: SiftRsPointDirCandsArgs,
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    pd: *const CPointDir,
+    schema: *const CSiftColSchema,
+    preds: *const CColPred,
+    npreds: c_int,
+    cx: *mut HostMemCtx,
+    pc: *mut CPointCands,
+    found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *found_out = false;

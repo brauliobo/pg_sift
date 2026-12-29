@@ -190,29 +190,17 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
         Ok(true)
     }
 }
-pub(crate) struct StageCursorOpenImplArgs {
-    pub(crate) merge_cx: *mut sift_abi::HostMemCtx,
-    pub(crate) slice_ptr: *const CStageSlice,
-    pub(crate) spec: *const CPartSpec,
-    pub(crate) is_group_parent: *const bool,
-    pub(crate) io_cap: u32,
-    pub(crate) mem_base: *const c_void,
-    pub(crate) spill_file: *mut sift_abi::HostBufFile,
-    pub(crate) owns_file: bool,
-    pub(crate) comp_scratch: *mut CStringInfoData,
-}
+
 pub(crate) unsafe fn stage_cursor_open_impl(
-    StageCursorOpenImplArgs {
-        merge_cx,
-        slice_ptr,
-        spec,
-        is_group_parent,
-        io_cap,
-        mem_base,
-        spill_file,
-        owns_file,
-        comp_scratch,
-    }: StageCursorOpenImplArgs,
+    merge_cx: *mut sift_abi::HostMemCtx,
+    slice_ptr: *const CStageSlice,
+    spec: *const CPartSpec,
+    is_group_parent: *const bool,
+    io_cap: u32,
+    mem_base: *const c_void,
+    spill_file: *mut sift_abi::HostBufFile,
+    owns_file: bool,
+    comp_scratch: *mut CStringInfoData,
 ) -> Result<*mut CStageSliceCursor, SiftError> {
     unsafe {
         let old = sift_r3_mcxt_current();
@@ -516,16 +504,14 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
             *has_del_out = false;
         }
         sift_r3_st_rowbuf_add_try(
-            crate::storage::l0::rowbuf::buf_granule::SiftR3RowbufAddArgs {
-                rb: dst_rb,
-                tid,
-                xmin,
-                cmin,
-                subxid: 0,
-                key: (*cur.keys.add(r)).as_ptr(),
-                cells,
-                elem: elem.cast(),
-            },
+            dst_rb,
+            tid,
+            xmin,
+            cmin,
+            0,
+            (*cur.keys.add(r)).as_ptr(),
+            cells,
+            elem.cast(),
         )
     }
 }

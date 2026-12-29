@@ -122,30 +122,17 @@ pub unsafe fn sift_rs_fsm_apply_promoted(
         apply_promoted_to_root(&mut *meta, &mut *v2, q, &sl, &blks);
     }
 }
-#[derive(Debug)]
-pub struct SiftRsFsmIndexSlabsArgs<'a0, 'a1, 'a2> {
-    pub slabs: *mut *mut SiftFsmSlab,
-    pub on: *mut i32,
-    pub chain_hosts: &'a0 [bool],
-    pub n: u32,
-    pub has_free_bits: *mut u64,
-    pub has_partial_bits: *mut u64,
-    pub words: u32,
-    pub out_lowest_free: &'a1 mut i32,
-    pub out_lowest_partial: &'a2 mut i32,
-}
+
 pub unsafe fn sift_rs_fsm_index_slabs(
-    SiftRsFsmIndexSlabsArgs {
-        slabs,
-        on,
-        chain_hosts,
-        n,
-        has_free_bits,
-        has_partial_bits,
-        words,
-        out_lowest_free,
-        out_lowest_partial,
-    }: SiftRsFsmIndexSlabsArgs<'_, '_, '_>,
+    slabs: *mut *mut SiftFsmSlab,
+    on: *mut i32,
+    chain_hosts: &[bool],
+    n: u32,
+    has_free_bits: *mut u64,
+    has_partial_bits: *mut u64,
+    words: u32,
+    out_lowest_free: &mut i32,
+    out_lowest_partial: &mut i32,
 ) {
     if n == 0 {
         *out_lowest_free = -1;

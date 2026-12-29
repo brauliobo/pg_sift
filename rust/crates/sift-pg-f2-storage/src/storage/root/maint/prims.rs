@@ -8,34 +8,20 @@ use sift_abi::handles::SiftApiRel;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::GranuleDescC;
 use sift_pg_base::zero::FromZeros;
-pub(super) struct SiftF2s3MaintGranMetaTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
-    pub(super) rel: *mut HostRel,
-    pub(super) part: *const CSiftPart,
-    pub(super) ng_out: &'a0 mut u32,
-    pub(super) ncols_out: &'a1 mut u32,
-    pub(super) part_gen_out: &'a2 mut u64,
-    pub(super) has_sec_out: &'a3 mut bool,
-    pub(super) sec_off_out: &'a4 mut u64,
-    pub(super) sec_len_out: &'a5 mut u64,
-    pub(super) gdir_out: &'a6 mut *mut GranuleDescC,
-    pub(super) err: &'a7 mut SiftErrBuf,
-}
+
 pub(super) unsafe fn sift_f2s3_maint_gran_meta_try(
-    SiftF2s3MaintGranMetaTryArgs {
-        rel,
-        part,
-        ng_out,
-        ncols_out,
-        part_gen_out,
-        has_sec_out,
-        sec_off_out,
-        sec_len_out,
-        gdir_out,
-        err,
-    }: SiftF2s3MaintGranMetaTryArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
-) -> SiftStatus {
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+    ng_out: &mut u32,
+    ncols_out: &mut u32,
+    part_gen_out: &mut u64,
+    has_sec_out: &mut bool,
+    sec_off_out: &mut u64,
+    sec_len_out: &mut u64,
+    gdir_out: &mut *mut GranuleDescC,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
+        {
             let ng = (*part).hdr.ngranules;
             let gs = crate::f2::storage::part::base::sift_part_section(
                 part,
@@ -58,7 +44,7 @@ pub(super) unsafe fn sift_f2s3_maint_gran_meta_try(
                 *gdir_out = core::ptr::null_mut();
             }
             Ok(())
-        })
+        }
     }
 }
 pub(super) unsafe fn sift_f2s3_maint_read_ranges_try(
@@ -67,19 +53,20 @@ pub(super) unsafe fn sift_f2s3_maint_read_ranges_try(
     ranges: *const CByteRange,
     n: c_int,
     buf: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::part::base::read::sift_r3_part_read_ranges(
-            rel,
-            part,
-            ranges,
-            n,
-            buf.cast(),
-            1, // SIFT_IOS_SELECTIVE
-            err,
-        )
-    }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        unsafe {
+            crate::f2::storage::part::base::read::sift_r3_part_read_ranges(
+                rel,
+                part,
+                ranges,
+                n,
+                buf.cast(),
+                1, // SIFT_IOS_SELECTIVE
+                err,
+            )
+        }
+    })
 }
 pub(super) unsafe fn sift_f2s3_maint_seg_corrupt_try(
     _rel: *mut c_void,
@@ -108,9 +95,8 @@ pub(super) unsafe fn sift_f2s3_maint_check_open_try(
     indexoid: u32,
     errctx_buf: *mut c_void,
     index_out: &mut *mut HostRel,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         f2e_diagnostic_open(
             core::ptr::null_mut(),
             indexoid,
@@ -119,7 +105,7 @@ pub(super) unsafe fn sift_f2s3_maint_check_open_try(
             &mut false,
             err,
         )
-    }
+    })
 }
 pub(super) unsafe fn sift_f2s3_maint_check_close(index: *mut HostRel, errctx_buf: *mut c_void) {
     unsafe { f2e_close(index, true, errctx_buf.cast()) };
@@ -183,28 +169,34 @@ pub(super) unsafe fn sift_f2s3_pack_item_len_try(
     d: *const CSiftPartDesc,
     part_id: u32,
     len_out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    use crate::f2::consts::SIFT_PACKED_SLOT_MAX_BYTES;
-    use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
-    unsafe {
-        let dr = &*d;
-        let packable = (dr.ext_flags & SIFT_PART_EXT_REMOTE) == 0
-            && ((u32::from(dr.flags) & SIFT_PART_FLAG_PACKED_SLOT) != 0
-                || (dr.level > 0 && dr.nbytes <= SIFT_PACKED_SLOT_MAX_BYTES));
-        if !packable {
-            *len_out = 0;
-            return SiftStatus::Ok;
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        use crate::f2::consts::SIFT_PACKED_SLOT_MAX_BYTES;
+        use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
+        unsafe {
+            let dr = &*d;
+            let packable = (dr.ext_flags & SIFT_PART_EXT_REMOTE) == 0
+                && ((u32::from(dr.flags) & SIFT_PART_FLAG_PACKED_SLOT) != 0
+                    || (dr.level > 0 && dr.nbytes <= SIFT_PACKED_SLOT_MAX_BYTES));
+            if !packable {
+                *len_out = 0;
+                return SiftStatus::Ok;
+            }
+            let mut item: crate::f2::storage::abi::base::CPackItem = FromZeros::new_zeroed();
+            let st = crate::guard::run_ffi(err, || {
+                crate::f2::storage::part::packed::sift_rs_pack_item(
+                    rel,
+                    d.cast(),
+                    part_id,
+                    &mut item,
+                )
+            });
+            if st == SiftStatus::Ok {
+                *len_out = u32::from(item.len);
+            }
+            st
         }
-        let mut item: crate::f2::storage::abi::base::CPackItem = FromZeros::new_zeroed();
-        let st = crate::guard::run_ffi(err, || {
-            crate::f2::storage::part::packed::sift_rs_pack_item(rel, d.cast(), part_id, &mut item)
-        });
-        if st == SiftStatus::Ok {
-            *len_out = u32::from(item.len);
-        }
-        st
-    }
+    })
 }
 pub(super) use crate::storage::root::maint::host::pack_commit_batch_rs as sift_f2s3_pack_commit_batch_try;
 pub(super) fn sift_f2s3_pack_meta_compat_try(

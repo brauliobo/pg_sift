@@ -47,35 +47,20 @@ fn check_rdep_state(
         _ => (0, false, ptr::null()),
     }
 }
-pub(super) struct PlanPayloadRangeArgs<'a0, 'a1, 'a2> {
-    pub(super) pcache: &'a0 mut PlanPayloadCache,
-    pub(super) payload_id: u64,
-    pub(super) phys_ng: u32,
-    pub(super) dlp: *mut SiftDerivedListPart,
-    pub(super) range: &'a1 CDerivedPayloadRange,
-    pub(super) span: u32,
-    pub(super) cache: *mut sift_abi::HostLookupCache,
-    pub(super) budget: *mut SiftPlanBudget,
-    pub(super) stop_on_first_dirty: bool,
-    pub(super) note_stats: bool,
-    pub(super) dirty_bits: *mut u64,
-    pub(super) impact: &'a2 mut CLookupPartImpact,
-}
+
 pub(super) unsafe fn plan_payload_range(
-    PlanPayloadRangeArgs {
-        pcache,
-        payload_id,
-        phys_ng,
-        dlp,
-        range,
-        span,
-        cache,
-        budget,
-        stop_on_first_dirty,
-        note_stats,
-        dirty_bits,
-        impact,
-    }: PlanPayloadRangeArgs<'_, '_, '_>,
+    pcache: &mut PlanPayloadCache,
+    payload_id: u64,
+    phys_ng: u32,
+    dlp: *mut SiftDerivedListPart,
+    range: &CDerivedPayloadRange,
+    span: u32,
+    cache: *mut sift_abi::HostLookupCache,
+    budget: *mut SiftPlanBudget,
+    stop_on_first_dirty: bool,
+    note_stats: bool,
+    dirty_bits: *mut u64,
+    impact: &mut CLookupPartImpact,
 ) -> bool {
     unsafe {
         let check_len = if range.len > 0 { range.len } else { phys_ng };

@@ -297,7 +297,6 @@ pub(crate) unsafe fn combine_submit_try(
 }
 /* ---- Standby recycled DSM ring ---- */
 const RECYCLED_SEEN: usize = 1024;
-#[repr(C)]
 #[derive(Copy, Clone)]
 struct RecycledSeen {
     file: CRelFileLocator,

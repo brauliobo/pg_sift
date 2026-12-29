@@ -176,7 +176,7 @@ pub unsafe fn sift_r3_dv_settle_aux_try(
 ) -> SiftStatus {
     unsafe {
         if op == 0 {
-            let (v, st) = { res_to_status(store_open_impl(rel), err) };
+            let (v, st) = res_to_status(store_open_impl(rel), err);
             if let Some(p) = v {
                 {
                     *out_ptr = p
@@ -191,7 +191,7 @@ pub unsafe fn sift_r3_dv_settle_aux_try(
             value: xid,
             ..Default::default()
         };
-        let st = { r.delete(err) };
+        let st = r.delete(err);
         if st == SiftStatus::Ok && op == 2 && !out_i32.is_null() {
             {
                 *out_i32 = r.mode
@@ -379,7 +379,7 @@ unsafe fn dv_folds_flush(
                 part_change_lock_res(rel, part_id)?
             };
             let _lock = DvPartLockGuard { rel, part_id };
-            let (found, _ver, entry) = { mf_find_entry_inner(rel, part_id, key_lo)? };
+            let (found, _ver, entry) = mf_find_entry_inner(rel, part_id, key_lo)?;
             if !found {
                 return Ok(0);
             }
@@ -406,7 +406,7 @@ unsafe fn dv_folds_flush(
                 if !{ dv_fold_current(rel, f, now)? } {
                     continue;
                 }
-                let mut u = { *now };
+                let mut u = *now;
                 u.dv_blk = INVALID_BLOCK_NUMBER;
                 { sift_r3_dv_extents_push(rel, now, &mut release, &mut nrel) }?;
                 updated.push(u);
@@ -483,7 +483,7 @@ unsafe fn dv_fold_prepare(
     stamp: CChainStamp,
 ) -> Result<DvFold, SiftError> {
     unsafe {
-        let old = { sift_r3_mcxt_current() };
+        let old = sift_r3_mcxt_current();
         {
             sift_r3_mcxt_switch(scratch)
         };
@@ -505,7 +505,7 @@ unsafe fn dv_fold_prepare(
             let hz = dv_horizon_open()?;
             let dv_gen = new_gen_inner(rel, 1)?;
             let mut builder: *mut CDvBuilder = sift_dvb_new(&hz.ops, ngranules, d.part_gen, dv_gen);
-            let mut g = { core::mem::zeroed::<CDvGran>() };
+            let mut g = core::mem::zeroed::<CDvGran>();
             let walk_res: Result<(), SiftError> = (|| {
                 loop {
                     let mut has_next = false;
@@ -539,7 +539,7 @@ unsafe fn dv_fold_prepare(
             };
             let mut len: u32 = 0;
             let mut bytes = ptr::null_mut();
-            let fin_res = { sift_r3_dvb_finish(builder, &mut len, &mut bytes) };
+            let fin_res = sift_r3_dvb_finish(builder, &mut len, &mut bytes);
             builder = ptr::null_mut();
             let _ = builder;
             fin_res?;
@@ -565,9 +565,8 @@ pub unsafe fn sift_r3_dv_consolidate_try(
     part_id: u64,
     key_lo: *const u8,
     out_total: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let res = (|| -> Result<c_int, SiftError> {
             let mut total: c_int = 0;
             let budget = sift_f2_step_budget();
@@ -578,7 +577,7 @@ pub unsafe fn sift_r3_dv_consolidate_try(
             };
             { host_result!(sift_rs_r3_horizon_vac_acquire(rel, false)) }?;
             let _vac = DvVacReadGuard(rel.cast());
-            let (found, _ver, entry) = { mf_find_entry_inner(rel, part_id, key_lo)? };
+            let (found, _ver, entry) = mf_find_entry_inner(rel, part_id, key_lo)?;
             if !found {
                 return Ok(0);
             }
@@ -600,20 +599,19 @@ pub unsafe fn sift_r3_dv_consolidate_try(
                 })?;
             let mut mem = DvMemGuard(mem_t);
             let scratch =
-                { alloc_small_cx(mem.0.root_cx.cast(), c"sift deletion vector fold".as_ptr())? };
+                alloc_small_cx(mem.0.root_cx.cast(), c"sift deletion vector fold".as_ptr())?;
             let mut folds: Vec<DvFold> = Vec::new();
             let mut bytes: u64 = 0;
             for p in &parts {
                 if sift_maint_step_spent(budget) {
                     break;
                 }
-                let d = { &*(p as *const _ as *const CPartDesc) };
+                let d = &*(p as *const _ as *const CPartDesc);
                 let mut stamp = CChainStamp::default();
                 if !{ dv_tail_stamp(rel, d, &mut stamp)? } {
                     continue;
                 }
-                let next =
-                    { dv_fold_prepare(rel, part_id, d, mem.0.root_cx, scratch.cast(), stamp)? };
+                let next = dv_fold_prepare(rel, part_id, d, mem.0.root_cx, scratch.cast(), stamp)?;
                 let size = 2 * (2 + payload_pages(u64::from(next.stream.len))) * (BLCKSZ as u64);
                 {
                     reset_mcxt(scratch.cast())
@@ -649,10 +647,10 @@ pub unsafe fn sift_r3_dv_consolidate_try(
             }
             Ok(total)
         })();
-        let (v, st) = { res_to_status(res, err) };
+        let (v, st) = res_to_status(res, err);
         if let Some(t) = v {
             *out_total = t;
         }
         st
-    }
+    })
 }

@@ -11,9 +11,7 @@ use crate::f2::storage::tier::policy::{
     policy_row_by_relid, sift_tier_backend, sift_tier_cutoff, sift_tier_time_slot,
     tier_backend_try_impl, tier_cache_try_impl, tier_op, tier_raise_err, tier_refs_impl,
 };
-use crate::f2::storage::tier::remote_api::{
-    SiftTierSweepKeyArgs, sift_tier_mark_exists, sift_tier_sweep_key,
-};
+use crate::f2::storage::tier::remote_api::{sift_tier_mark_exists, sift_tier_sweep_key};
 use crate::f2::storage::tier::step::{
     SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1, Step, TierManifestWalk, TierOutRunner,
     TierPartLockGuard, TierRun, TtlRunner, crash_or_gate, current_ts, my_db_oid, unlock_op,
@@ -162,16 +160,16 @@ impl SweepListing for SweepRunner<'_> {
             _pad: [0; 7],
         };
         self.st = unsafe {
-            sift_tier_sweep_key(SiftTierSweepKeyArgs {
-                be: self.t.be,
-                scope: self.t.pol.scope_id,
-                key: self.page.keys[key].as_ptr(),
-                refs: self.refs,
-                n: self.nrefs,
-                gate: &gate,
-                tally: &mut *self.tally,
-                err: self.err,
-            })
+            sift_tier_sweep_key(
+                self.t.be,
+                self.t.pol.scope_id,
+                self.page.keys[key].as_ptr(),
+                self.refs,
+                self.nrefs,
+                &gate,
+                &mut *self.tally,
+                self.err,
+            )
         };
         Ok(self.st == SIFT_TIER_OK)
     }

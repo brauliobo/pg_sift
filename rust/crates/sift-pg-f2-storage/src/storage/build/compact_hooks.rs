@@ -81,30 +81,17 @@ unsafe fn w4b_without_row(mut bits: *mut u64, all: *const u64, rows: u16, row: u
         bits
     }
 }
-#[derive(Debug)]
-pub struct SiftF2dCompactDvWalkBitsTryArgs<'a0> {
-    pub rel: *mut HostRel,
-    pub d: *const c_void,
-    pub _ngranules: u32,
-    pub grows: *const u16,
-    pub hc: *mut c_void,
-    pub sealed: bool,
-    pub dead: *mut CCompactDead,
-    pub err: &'a0 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
-    SiftF2dCompactDvWalkBitsTryArgs {
-        rel,
-        d,
-        _ngranules,
-        grows,
-        hc,
-        sealed,
-        dead,
-        err,
-    }: SiftF2dCompactDvWalkBitsTryArgs<'_>,
-) -> SiftStatus {
-    unsafe {
+    rel: *mut HostRel,
+    d: *const c_void,
+    _ngranules: u32,
+    grows: *const u16,
+    hc: *mut c_void,
+    sealed: bool,
+    dead: *mut CCompactDead,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let caller_cx = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
         let walk = match ScratchCx::enter(c"sift compact dv walk".as_ptr(), err) {
             Ok(w) => w,
@@ -172,7 +159,7 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
         }
         sift_dv_walk_end(&mut w);
         SiftStatus::Ok
-    }
+    })
 }
 /* ---- Compact key ranges ---- */
 struct PartRangeEntry {
@@ -196,9 +183,8 @@ pub unsafe fn sift_f2d_compact_ranges_begin_try(
     parts: *const c_void,
     n: c_int,
     out_ptr: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *out_ptr = ptr::null_mut();
         let mut keys = CKeySpec::default();
         if n < 2 || !(sift_f2_part_key_spec(spec, &mut keys)) {
@@ -231,7 +217,7 @@ pub unsafe fn sift_f2d_compact_ranges_begin_try(
         }));
         *out_ptr = boxed.cast();
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_f2d_compact_ranges_end(ranges: *mut CompactRanges) {
     if ranges.is_null() {
@@ -318,58 +304,60 @@ pub unsafe fn sift_f2d_compact_ranges_overlap_try(
     b: *const CSiftPartDesc,
     pruning: bool,
     out_ov: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *out_ov = !pruning;
-        sift_f2d_phase_compact_marks_overlap();
-    }
-    let (ar, br) = unsafe { (&*a.cast::<CSiftPartDesc>(), &*b.cast::<CSiftPartDesc>()) };
-    if ranges.is_null() || (ar.ext_flags & br.ext_flags & SIFT_PART_EXT_KEY_MARKS) == 0 {
-        return SiftStatus::Ok;
-    }
-    let rr = unsafe { &mut *ranges.cast::<CompactRanges>() };
-    let x_copy = match unsafe { range_part_marks(rr, a.cast(), err) } {
-        Ok(Some(km)) => *km,
-        Ok(None) => return SiftStatus::Ok,
-        Err(st) => return st,
-    };
-    let y_copy = match unsafe { range_part_marks(rr, b.cast(), err) } {
-        Ok(Some(km)) => *km,
-        Ok(None) => return SiftStatus::Ok,
-        Err(st) => return st,
-    };
-    if !x_copy.has_hi || !y_copy.has_hi {
-        return SiftStatus::Ok;
-    }
-    let mut i = 0u32;
-    let mut j = 0u32;
-    let mut found = false;
-    while i < x_copy.ngranules && j < y_copy.ngranules {
-        let (Some(xhi), Some(yhi)) = (unsafe { km_hi(&x_copy, i) }, unsafe { km_hi(&y_copy, j) })
-        else {
-            found = !pruning;
-            break;
-        };
-        let xlo = unsafe { km_lo(&x_copy, i) };
-        let ylo = unsafe { km_lo(&y_copy, j) };
-        if xhi < ylo {
-            i += 1;
-        } else if yhi < xlo {
-            j += 1;
-        } else if !pruning || (xhi > ylo && yhi > xlo) {
-            found = true;
-            break;
-        } else if xhi <= yhi {
-            i += 1;
-        } else {
-            j += 1;
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        unsafe {
+            *out_ov = !pruning;
+            sift_f2d_phase_compact_marks_overlap();
         }
-    }
-    {
-        *out_ov = found
-    };
-    SiftStatus::Ok
+        let (ar, br) = unsafe { (&*a.cast::<CSiftPartDesc>(), &*b.cast::<CSiftPartDesc>()) };
+        if ranges.is_null() || (ar.ext_flags & br.ext_flags & SIFT_PART_EXT_KEY_MARKS) == 0 {
+            return SiftStatus::Ok;
+        }
+        let rr = unsafe { &mut *ranges.cast::<CompactRanges>() };
+        let x_copy = match unsafe { range_part_marks(rr, a.cast(), err) } {
+            Ok(Some(km)) => *km,
+            Ok(None) => return SiftStatus::Ok,
+            Err(st) => return st,
+        };
+        let y_copy = match unsafe { range_part_marks(rr, b.cast(), err) } {
+            Ok(Some(km)) => *km,
+            Ok(None) => return SiftStatus::Ok,
+            Err(st) => return st,
+        };
+        if !x_copy.has_hi || !y_copy.has_hi {
+            return SiftStatus::Ok;
+        }
+        let mut i = 0u32;
+        let mut j = 0u32;
+        let mut found = false;
+        while i < x_copy.ngranules && j < y_copy.ngranules {
+            let (Some(xhi), Some(yhi)) =
+                (unsafe { km_hi(&x_copy, i) }, unsafe { km_hi(&y_copy, j) })
+            else {
+                found = !pruning;
+                break;
+            };
+            let xlo = unsafe { km_lo(&x_copy, i) };
+            let ylo = unsafe { km_lo(&y_copy, j) };
+            if xhi < ylo {
+                i += 1;
+            } else if yhi < xlo {
+                j += 1;
+            } else if !pruning || (xhi > ylo && yhi > xlo) {
+                found = true;
+                break;
+            } else if xhi <= yhi {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+        {
+            *out_ov = found
+        };
+        SiftStatus::Ok
+    })
 }
 /* ---- Output cap / open / adopt / release ---- */
 pub unsafe fn sift_f2d_compact_output_row_cap(mem: *const CMemTrackerPrefix) -> c_int {

@@ -44,38 +44,39 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
     part_id: u64,
     tail: u32,
     out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut buf = sift_abi::HostBuf::INVALID;
-    sift_pg_base::try_status!(unsafe {
-        crate::c::sift_host_buf_read(rel, tail, sift_abi::SIFT_BUF_LOCK_SHARE, &mut buf, err)
-    });
-    let st_exp = unsafe {
-        crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
-            rel,
-            buf.page.cast(),
-            tail,
-            crate::f2::storage::l0::ops::SIFT_PT_L0_SLAB,
-            0,
-            part_id as u32,
-            err,
-        )
-    };
-    if st_exp == SiftStatus::Ok {
-        unsafe {
-            let page = &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
-            let hdr =
-                sift_f2_l0::l0_wire::L0SlabPageHeader::decode(&page[24..]).unwrap_or_default();
-            *out = hdr.chain_rows;
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut buf = sift_abi::HostBuf::INVALID;
+        sift_pg_base::try_status!(unsafe {
+            crate::c::sift_host_buf_read(rel, tail, sift_abi::SIFT_BUF_LOCK_SHARE, &mut buf, err)
+        });
+        let st_exp = unsafe {
+            crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
+                rel,
+                buf.page.cast(),
+                tail,
+                crate::f2::storage::l0::ops::SIFT_PT_L0_SLAB,
+                0,
+                part_id as u32,
+                err,
+            )
+        };
+        if st_exp == SiftStatus::Ok {
+            unsafe {
+                let page = &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
+                let hdr =
+                    sift_f2_l0::l0_wire::L0SlabPageHeader::decode(&page[24..]).unwrap_or_default();
+                *out = hdr.chain_rows;
+            }
         }
-    }
-    unsafe { crate::c::sift_host_buf_release(&mut buf) };
-    st_exp
+        unsafe { crate::c::sift_host_buf_release(&mut buf) };
+        st_exp
+    })
 }
 pub use crate::f2::storage::l0::ops::pg::slab::{
-    SiftR3L0hHrefRowsTryArgs, sift_r3_l0h_heap_fetch_try, sift_r3_l0h_heap_hit_try,
-    sift_r3_l0h_href_io_init, sift_r3_l0h_href_rows_try, sift_r3_l0h_href_stage_values_try,
-    sift_r3_l0h_rel_has_index, sift_r3_l0h_vis_pend_del_try, sift_r3_l0h_vis_xid_status_try,
+    sift_r3_l0h_heap_fetch_try, sift_r3_l0h_heap_hit_try, sift_r3_l0h_href_io_init,
+    sift_r3_l0h_href_rows_try, sift_r3_l0h_href_stage_values_try, sift_r3_l0h_rel_has_index,
+    sift_r3_l0h_vis_pend_del_try, sift_r3_l0h_vis_xid_status_try,
 };
 #[inline]
 fn ref_addr(r: &CL0HeapRef) -> u64 {
@@ -139,20 +140,18 @@ pub unsafe fn sift_r3_href_prefilter(
 ) -> Result<(), SiftError> {
     unsafe {
         let (v, mut k) = (&*vis, 0usize);
-        let mut eb = SiftErrBuf::default();
+        let _eb = SiftErrBuf::default();
         for i in 0..n as usize {
             let r = *refs.add(i);
             let mut keep = true;
             if xid_is_normal(r.xmin) {
                 let mut st = 0;
-                let rc = sift_r3_l0h_vis_xid_status_try(vis, r.xmin, &mut st, &mut eb);
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                sift_r3_l0h_vis_xid_status_try(vis, r.xmin, &mut st)?;
                 keep = st != XACT_ABORTED && !(drop_unseen && st == SIFT_XSTAT_NOT_SEEN);
             }
             if keep && v.pend_deleted.is_some() {
                 let mut del = false;
-                let rc = sift_r3_l0h_vis_pend_del_try(vis, &r, &mut del, &mut eb);
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                sift_r3_l0h_vis_pend_del_try(vis, &r, &mut del)?;
                 if del {
                     keep = false;
                 }
@@ -174,12 +173,11 @@ pub unsafe fn sift_r3_href_resolve(
 ) -> Result<(), SiftError> {
     unsafe {
         let (h, mut hits) = (&*heap, 0u32);
-        let mut eb = SiftErrBuf::default();
+        let _eb = SiftErrBuf::default();
         for i in 0..n as usize {
             let r = refs.add(i);
             let (mut t, mut ok) = (CHrefTuple::default(), false);
-            let rc = sift_r3_l0h_heap_fetch_try(heap, r, &mut t, &mut ok, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_l0h_heap_fetch_try(heap, r, &mut t, &mut ok)?;
             if !ok {
                 continue;
             }
@@ -189,14 +187,7 @@ pub unsafe fn sift_r3_href_resolve(
             } else {
                 0
             };
-            let rc = sift_r3_l0h_heap_hit_try(
-                heap,
-                r,
-                if t.frozen { FROZEN_XID } else { xmin },
-                cmin,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_l0h_heap_hit_try(heap, r, if t.frozen { FROZEN_XID } else { xmin }, cmin)?;
             hits += 1;
         }
         *out = hits;
@@ -214,16 +205,7 @@ pub unsafe fn sift_r3_href_rows(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::guard::call_host(|__err| {
-            sift_r3_l0h_href_rows_try(SiftR3L0hHrefRowsTryArgs {
-                index,
-                snap,
-                px,
-                refs,
-                n_in: n,
-                rb,
-                want_cols,
-                err: __err,
-            })
+            sift_r3_l0h_href_rows_try(index, snap, px, refs, n, rb, want_cols, __err)
         })
     }
 }
@@ -284,7 +266,7 @@ pub unsafe fn sift_r3_l0_href_chain_rows(
     out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
+        let _eb = SiftErrBuf::default();
         let mut is_dir = false;
         sift_r3_l0_hot_is_dir_try(rel, tail, &mut is_dir)?;
         if is_dir {
@@ -293,33 +275,20 @@ pub unsafe fn sift_r3_l0_href_chain_rows(
             *out = rows as u32;
             return Ok(());
         }
-        let rc = sift_r3_l0h_chain_rows_try(rel, part_id, tail, out, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_r3_l0h_chain_rows_try(rel, part_id, tail, out)?;
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftR3L0HrefReadArgs {
-    pub rel: *mut HostRel,
-    pub part_id: u64,
-    pub tail: u32,
-    pub rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    pub snap: *mut HostSnap,
-    pub want_cols: *const bool,
-    pub pages: *mut *mut u32,
-    pub npages: *mut c_int,
-}
+
 pub unsafe fn sift_r3_l0_href_read(
-    SiftR3L0HrefReadArgs {
-        rel,
-        part_id,
-        tail,
-        rb,
-        snap,
-        want_cols,
-        pages,
-        npages,
-    }: SiftR3L0HrefReadArgs,
+    rel: *mut HostRel,
+    part_id: u64,
+    tail: u32,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    snap: *mut HostSnap,
+    want_cols: *const bool,
+    pages: *mut *mut u32,
+    npages: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         if !sift_r3_l0h_rel_has_index(rel) {
@@ -332,16 +301,7 @@ pub unsafe fn sift_r3_l0_href_read(
         let refs = read_chain_impl(rel, part_id, tail, &mut n, pages, &mut np)?;
         sift_pg_base::guard::write_opt(npages, np as i32);
         let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_l0h_href_rows_try(SiftR3L0hHrefRowsTryArgs {
-            index: rel,
-            snap,
-            px: ptr::null(),
-            refs,
-            n_in: n,
-            rb,
-            want_cols,
-            err: &mut eb,
-        });
+        let rc = sift_r3_l0h_href_rows_try(rel, snap, ptr::null(), refs, n, rb, want_cols, &mut eb);
         scope_free(refs);
         sift_pg_base::pg::error::check_status(rc, &eb)?;
         Ok(())

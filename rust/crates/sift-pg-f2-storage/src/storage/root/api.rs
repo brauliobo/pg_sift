@@ -5,7 +5,7 @@ use crate::f2::storage::abi::sift_pg_raise_status;
 use crate::f2::storage::codec::cfilt::cc::sift_rs_cf_cc_filter_live;
 use crate::f2::storage::codec::cfilt::types::SiftCfTest;
 use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
-use crate::f2::storage::codec::granule_float::{SiftRsAlpPutBytesArgs, sift_rs_alp_put_bytes};
+use crate::f2::storage::codec::granule_float::sift_rs_alp_put_bytes;
 use crate::f2::storage::codec::shred_dyn::{
     CSiftDynConfig, CSiftDynStats, CSiftDynValue, CSiftDynZone,
     sift_rs_dyn_builder_add_jsonb_bytes, sift_rs_dyn_builder_begin_row, sift_rs_dyn_builder_create,
@@ -419,17 +419,17 @@ pub unsafe extern "C" fn sift_alp_put(
     let mut len = 0usize;
     let mut cap = 0usize;
     unsafe {
-        sift_rs_alp_put_bytes(SiftRsAlpPutBytesArgs {
-            blob: si.data.cast(),
-            blob_len: si.len.max(0) as usize,
+        sift_rs_alp_put_bytes(
+            si.data.cast(),
+            si.len.max(0) as usize,
             vals,
             keys,
             nn,
             npatch,
-            out_ptr: &mut ptr,
-            out_len: &mut len,
-            out_cap: &mut cap,
-        });
+            &mut ptr,
+            &mut len,
+            &mut cap,
+        );
         append_and_free(append_chunk, s.cast(), ptr, len, cap, true);
     }
 }

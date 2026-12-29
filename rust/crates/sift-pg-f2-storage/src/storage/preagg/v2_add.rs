@@ -31,7 +31,9 @@ const SIFT_PAG_EXPLICIT_SLACK: u64 = 16 << 20;
 use self::mcxt_reset_raw as sift_r3_f2pc_memctx_reset;
 use crate::f2::consts::SIFT_PAG_AGG_CAP;
 use crate::host::{host_try_unit, sift_preagg_v2_finish_ng};
-struct SiftR3PreaggV2CubeGranuleTryArgs<'a0> {
+
+#[inline]
+unsafe fn sift_r3_preagg_v2_cube_granule_try(
     cd: *const SiftPreaggCubeDesc,
     sketches: *const SiftPreaggSketchSpec,
     cols: *const SiftColIn,
@@ -46,27 +48,7 @@ struct SiftR3PreaggV2CubeGranuleTryArgs<'a0> {
     ncells_out: *mut u32,
     cflags_out: *mut u8,
     ok_out: *mut bool,
-    err: &'a0 mut SiftErrBuf,
-}
-#[inline]
-unsafe fn sift_r3_preagg_v2_cube_granule_try(
-    SiftR3PreaggV2CubeGranuleTryArgs {
-        cd,
-        sketches,
-        cols,
-        ncols,
-        nrows,
-        dicts,
-        selected,
-        plan,
-        budget,
-        cells,
-        dist,
-        ncells_out,
-        cflags_out,
-        ok_out,
-        err,
-    }: SiftR3PreaggV2CubeGranuleTryArgs<'_>,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -278,23 +260,23 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                 };
                 if ok {
                     let gran_ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                        sift_r3_preagg_v2_cube_granule_try(SiftR3PreaggV2CubeGranuleTryArgs {
-                            cd: &bld.plan.cube[k],
-                            sketches: bld.plan.sketches[k].as_ptr(),
+                        sift_r3_preagg_v2_cube_granule_try(
+                            &bld.plan.cube[k],
+                            bld.plan.sketches[k].as_ptr(),
                             cols,
-                            ncols: bld.plan.ncols,
+                            bld.plan.ncols,
                             nrows,
                             dicts,
                             selected,
-                            plan: (&raw const bld.plan).cast(),
-                            budget: bld.budget,
-                            cells: &mut cells,
-                            dist: &mut dist,
-                            ncells_out: &mut ncells,
-                            cflags_out: &mut cflags,
-                            ok_out: output,
-                            err: eb,
-                        })
+                            (&raw const bld.plan).cast(),
+                            bld.budget,
+                            &mut cells,
+                            &mut dist,
+                            &mut ncells,
+                            &mut cflags,
+                            output,
+                            eb,
+                        )
                     })?;
                     let b_ref2 = &*bld.budget;
                     ok = gran_ok

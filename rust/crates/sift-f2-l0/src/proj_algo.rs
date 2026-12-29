@@ -477,40 +477,22 @@ pub const fn proj_part_reusable(
     has_old && !patched && (!dv_settled || sort_sparse)
 }
 
-#[derive(Debug)]
-pub struct ProjMergeLineageOkArgs {
-    pub has_prev: bool,
-    pub prev_n: i32,
-    pub patched: bool,
-    pub has_dv: bool,
-    pub ndead: u64,
-    pub cd_nblocks: u32,
-    pub whole_parts: bool,
-    pub nsources: u32,
-    pub out_nrows: u64,
-    pub desc_nrows: u64,
-    pub delta_folded: bool,
-    pub proj_bloom: u64,
-    pub folded_att_bloom: u64,
-}
 /// Checks whether a compacted part's lineage header is eligible for carried-record merge.
 #[inline]
 pub const fn proj_merge_lineage_ok(
-    ProjMergeLineageOkArgs {
-        has_prev,
-        prev_n,
-        patched,
-        has_dv,
-        ndead,
-        cd_nblocks,
-        whole_parts,
-        nsources,
-        out_nrows,
-        desc_nrows,
-        delta_folded,
-        proj_bloom,
-        folded_att_bloom,
-    }: ProjMergeLineageOkArgs,
+    has_prev: bool,
+    prev_n: i32,
+    patched: bool,
+    has_dv: bool,
+    ndead: u64,
+    cd_nblocks: u32,
+    whole_parts: bool,
+    nsources: u32,
+    out_nrows: u64,
+    desc_nrows: u64,
+    delta_folded: bool,
+    proj_bloom: u64,
+    folded_att_bloom: u64,
 ) -> bool {
     if !has_prev || prev_n == 0 || patched || has_dv || ndead != 0 || cd_nblocks != 0 {
         return false;

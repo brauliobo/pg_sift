@@ -22,10 +22,9 @@ use crate::f2::storage::root::tail::prims::{
 };
 use crate::f2::storage::source_root::{
     F2RsCardKeepMetaC, F2RsPartFpEntryC, F2RsPartKeyC, F2RsPlanPartStatInC, F2RsPlanPartStatsOutC,
-    SiftF2rsAdmitDirectoryBytesArgs, sift_f2rs_admit_directory_bytes,
-    sift_f2rs_aggregate_plan_part_stats, sift_f2rs_fingerprint_plan_parts,
-    sift_f2rs_part_id_table_len, sift_f2rs_plan_snap_memo_get, sift_f2rs_plan_snap_memo_put,
-    sift_f2rs_should_keep_card_view,
+    sift_f2rs_admit_directory_bytes, sift_f2rs_aggregate_plan_part_stats,
+    sift_f2rs_fingerprint_plan_parts, sift_f2rs_part_id_table_len, sift_f2rs_plan_snap_memo_get,
+    sift_f2rs_plan_snap_memo_put, sift_f2rs_should_keep_card_view,
 };
 use crate::guard::{opt_slice, run_ffi};
 use crate::host::{
@@ -121,11 +120,10 @@ sift_pg_base::pg_backend_local! {
     pub(crate) static CACHE: RefCell<RootCacheState> = RefCell::new(RootCacheState::new());
 }
 use self::prims::{
-    SiftF2s3CachePreaggGetArgs, SiftF2s3CachePreaggPutTryArgs, SiftF2s3CacheScopeMapReadArgs,
-    SiftF2s3CacheScopeMapWriteArgs, sift_f2s3_cache_counted_note, sift_f2s3_cache_env,
-    sift_f2s3_cache_init_cx_try, sift_f2s3_cache_meta_shm_try, sift_f2s3_cache_preagg_free,
-    sift_f2s3_cache_preagg_get, sift_f2s3_cache_preagg_put_try, sift_f2s3_cache_preagg_set_cov,
-    sift_f2s3_cache_read_dir_try, sift_f2s3_cache_scope_map_key, sift_f2s3_cache_scope_map_read,
+    sift_f2s3_cache_counted_note, sift_f2s3_cache_env, sift_f2s3_cache_init_cx_try,
+    sift_f2s3_cache_meta_shm_try, sift_f2s3_cache_preagg_free, sift_f2s3_cache_preagg_get,
+    sift_f2s3_cache_preagg_put_try, sift_f2s3_cache_preagg_set_cov, sift_f2s3_cache_read_dir_try,
+    sift_f2s3_cache_scope_map_key, sift_f2s3_cache_scope_map_read,
     sift_f2s3_cache_scope_map_sizeof, sift_f2s3_cache_scope_map_write,
 };
 #[inline]

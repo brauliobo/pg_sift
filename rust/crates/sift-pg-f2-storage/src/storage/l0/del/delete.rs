@@ -101,83 +101,41 @@ pub(crate) use crate::f2::storage::part::base::read::sift_r3_part_read_section a
 pub(crate) fn sift_r3_del_tid_hash_bucket(tid: u64, log2_buckets: u32) -> u32 {
     (sift_f2_l0::wire::fmix64(tid) >> (64 - log2_buckets)) as u32
 }
-pub(crate) struct SiftR3DelTidHashProbeTryArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) part: *const sift_pg_col::host::types::CSiftPart,
-    pub(crate) dir: *const CGranuleDesc,
-    pub(crate) nrows: u64,
-    pub(crate) tid: u64,
-    pub(crate) probe: *mut CTidHashProbe,
-    pub(crate) cb: unsafe extern "C" fn(*mut c_void, u32, u16),
-    pub(crate) arg: *mut c_void,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn sift_r3_del_tid_hash_probe_try(
-    SiftR3DelTidHashProbeTryArgs {
-        rel,
-        part,
-        dir,
-        nrows,
-        tid,
-        probe,
-        cb,
-        arg,
-        err,
-    }: SiftR3DelTidHashProbeTryArgs<'_>,
+    rel: *mut HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    dir: *const CGranuleDesc,
+    nrows: u64,
+    tid: u64,
+    probe: *mut CTidHashProbe,
+    cb: unsafe extern "C" fn(*mut c_void, u32, u16),
+    arg: *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             crate::f2::storage::part::tid::sift_rs_tid_hash_probe(
-                crate::f2::storage::part::tid::SiftRsTidHashProbeArgs {
-                    rel,
-                    part,
-                    dir,
-                    nrows,
-                    tid,
-                    probe,
-                    match_fn: cb,
-                    arg,
-                },
+                rel, part, dir, nrows, tid, probe, cb, arg,
             )
         })
     }
 }
-pub(crate) struct SiftR3DelBulkRangeTryArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) part_id: u64,
-    pub(crate) key_lo: *const u8,
-    pub(crate) key_hi: *const u8,
-    pub(crate) recs_in: *const CPendDelRec,
-    pub(crate) n_in: c_int,
-    pub(crate) fold: bool,
-    pub(crate) spec: *const sift_pg_base::abi::CSiftPartSpec,
-    pub(crate) out_resolved: &'a0 mut c_int,
-}
+
 pub(crate) unsafe fn sift_r3_del_bulk_range_try(
-    SiftR3DelBulkRangeTryArgs {
-        rel,
-        part_id,
-        key_lo,
-        key_hi,
-        recs_in,
-        n_in,
-        fold,
-        spec,
-        out_resolved,
-    }: SiftR3DelBulkRangeTryArgs<'_>,
+    rel: *mut HostRel,
+    part_id: u64,
+    key_lo: *const u8,
+    key_hi: *const u8,
+    recs_in: *const CPendDelRec,
+    n_in: c_int,
+    fold: bool,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    out_resolved: &mut c_int,
 ) -> Result<(), SiftError> {
     let res = unsafe {
         crate::storage::l0::del::bulk_orch::del_bulk_range_orch(
-            crate::storage::l0::del::bulk_orch::DelBulkRangeOrchArgs {
-                rel,
-                part_id,
-                key_lo,
-                key_hi,
-                recs_in,
-                n_in,
-                fold,
-                spec,
-            },
+            rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec,
         )?
     };
     *out_resolved = res;
@@ -353,29 +311,17 @@ unsafe extern "C" fn hash_match_cb(arg: *mut c_void, g: u32, row: u16) {
         }
     }
 }
-struct LocateViaTidHashArgs<'a0, 'a1> {
+
+fn locate_via_tid_hash(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
-    cs: &'a0 CandSet,
+    cs: &CandSet,
     done: *mut bool,
     remaining: usize,
-    mk: &'a1 mut Vec<CDvMark>,
+    mk: &mut Vec<CDvMark>,
     dead_rows: *const CDvImage,
     rm: *const c_void,
-}
-fn locate_via_tid_hash(
-    LocateViaTidHashArgs {
-        rel,
-        part,
-        dir,
-        cs,
-        done,
-        remaining,
-        mk,
-        dead_rows,
-        rm,
-    }: LocateViaTidHashArgs<'_, '_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let nrows = part_nrows_of(part);
@@ -455,17 +401,17 @@ fn locate_via_tid_hash(
             }
             ctx.cur_ord = ord_idx;
             ctx.cur_tid = (*o.recs.add(o.ord[ord_idx] as usize)).tid;
-            let st_p = sift_r3_del_tid_hash_probe_try(SiftR3DelTidHashProbeTryArgs {
+            let st_p = sift_r3_del_tid_hash_probe_try(
                 rel,
                 part,
                 dir,
                 nrows,
-                tid: ctx.cur_tid,
-                probe: &mut probe,
-                cb: hash_match_cb,
-                arg: (&mut ctx as *mut HashMatchCtx<'_>).cast(),
-                err: &mut eb2,
-            });
+                ctx.cur_tid,
+                &mut probe,
+                hash_match_cb,
+                (&mut ctx as *mut HashMatchCtx<'_>).cast(),
+                &mut eb2,
+            );
             if st_p != SiftStatus::Ok {
                 res = Err(err_from_buf(st_p, &eb2));
                 break;
@@ -491,31 +437,18 @@ fn locate_via_tid_hash(
         Ok(true)
     }
 }
-struct MarkGranuleArgs<'a0, 'a1, 'a2> {
+
+fn mark_granule(
     part_gen: u64,
     g: u32,
     tids: *const u64,
     nrows: u16,
-    cs: &'a0 CandSet,
+    cs: &CandSet,
     done: *mut bool,
-    mk: &'a1 mut Vec<CDvMark>,
+    mk: &mut Vec<CDvMark>,
     dead_rows: *const CDvImage,
     rm: *const c_void,
-    hits: &'a2 mut Vec<(u32, u16)>,
-}
-fn mark_granule(
-    MarkGranuleArgs {
-        part_gen,
-        g,
-        tids,
-        nrows,
-        cs,
-        done,
-        mk,
-        dead_rows,
-        rm,
-        hits,
-    }: MarkGranuleArgs<'_, '_, '_>,
+    hits: &mut Vec<(u32, u16)>,
 ) {
     unsafe {
         let o = &cs.order;
@@ -553,46 +486,34 @@ fn mark_granule(
         }
     }
 }
-pub(crate) struct LocateOrderedImplArgs<'a0, 'a1> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) part: *const sift_pg_col::host::types::CSiftPart,
-    pub(crate) dir: *const CGranuleDesc,
-    pub(crate) cs: &'a0 CandSet,
-    pub(crate) done: *mut bool,
-    pub(crate) remaining: usize,
-    pub(crate) mk: &'a1 mut Vec<CDvMark>,
-    pub(crate) dead_rows: *const CDvImage,
-    pub(crate) rm: *const c_void,
-}
+
 pub(crate) fn locate_ordered_impl(
-    LocateOrderedImplArgs {
-        rel,
-        part,
-        dir,
-        cs,
-        done,
-        remaining,
-        mk,
-        dead_rows,
-        rm,
-    }: LocateOrderedImplArgs<'_, '_>,
+    rel: *mut HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    dir: *const CGranuleDesc,
+    cs: &CandSet,
+    done: *mut bool,
+    remaining: usize,
+    mk: &mut Vec<CDvMark>,
+    dead_rows: *const CDvImage,
+    rm: *const c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         let o = &cs.order;
         if !rm.is_null() {
             locate_remapped(part, rm, o.recs, o.ord.len(), done, mk, dead_rows)?;
         }
-        if locate_via_tid_hash(LocateViaTidHashArgs {
+        if locate_via_tid_hash(
             rel,
             part,
             dir,
             cs,
             done,
-            remaining: remaining.saturating_sub(mk.len()),
+            remaining.saturating_sub(mk.len()),
             mk,
             dead_rows,
             rm,
-        })? {
+        )? {
             return Ok(());
         }
         let ng = part_ngranules_of(part);
@@ -624,91 +545,42 @@ pub(crate) fn locate_ordered_impl(
             let tids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 sift_r3_del_part_read_tids_try(rel, part, dir, g, output, eb)
             })?;
-            mark_granule(MarkGranuleArgs {
-                part_gen: pgen,
-                g,
-                tids,
-                nrows,
-                cs,
-                done,
-                mk,
-                dead_rows,
-                rm,
-                hits: &mut hits,
-            });
+            mark_granule(pgen, g, tids, nrows, cs, done, mk, dead_rows, rm, &mut hits);
             scope_free(tids);
         }
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftDelLocateArgs<'a0> {
-    pub p_0: *mut HostRel,
-    pub p_1: *const sift_pg_col::host::types::CSiftPart,
-    pub p_2: *const CGranuleDesc,
-    pub p_3: *const CPendDelRec,
-    pub p_4: c_int,
-    pub p_5: *mut bool,
-    pub p_6: &'a0 mut *mut CDvMark,
-    pub p_7: *const CDvImage,
-    pub p_8: *const c_void,
-}
+
 pub unsafe fn sift_del_locate(
-    SiftDelLocateArgs {
-        p_0,
-        p_1,
-        p_2,
-        p_3,
-        p_4,
-        p_5,
-        p_6,
-        p_7,
-        p_8,
-    }: SiftDelLocateArgs<'_>,
+    p_0: *mut HostRel,
+    p_1: *const sift_pg_col::host::types::CSiftPart,
+    p_2: *const CGranuleDesc,
+    p_3: *const CPendDelRec,
+    p_4: c_int,
+    p_5: *mut bool,
+    p_6: &mut *mut CDvMark,
+    p_7: *const CDvImage,
+    p_8: *const c_void,
 ) -> c_int {
     unsafe {
         pg_result_out(p_0, 0, |out| {
-            sift_r3_del_locate(SiftR3DelLocateArgs {
-                rel: p_0,
-                part: p_1,
-                dir: p_2,
-                recs: p_3,
-                n: p_4,
-                done: p_5,
-                marks_out: p_6,
-                base: p_7,
-                rm: p_8,
-                out_n: out,
-            })
+            sift_r3_del_locate(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out)
         })
     }
 }
-#[derive(Debug)]
-pub struct SiftR3DelLocateArgs<'a0> {
-    pub rel: *mut HostRel,
-    pub part: *const sift_pg_col::host::types::CSiftPart,
-    pub dir: *const CGranuleDesc,
-    pub recs: *const CPendDelRec,
-    pub n: c_int,
-    pub done: *mut bool,
-    pub marks_out: &'a0 mut *mut CDvMark,
-    pub base: *const CDvImage,
-    pub rm: *const c_void,
-    pub out_n: *mut c_int,
-}
+
 pub unsafe fn sift_r3_del_locate(
-    SiftR3DelLocateArgs {
-        rel,
-        part,
-        dir,
-        recs,
-        n,
-        done,
-        marks_out,
-        base,
-        rm,
-        out_n,
-    }: SiftR3DelLocateArgs<'_>,
+    rel: *mut HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    dir: *const CGranuleDesc,
+    recs: *const CPendDelRec,
+    n: c_int,
+    done: *mut bool,
+    marks_out: &mut *mut CDvMark,
+    base: *const CDvImage,
+    rm: *const c_void,
+    out_n: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let cs = CandSet::build(recs, n);
@@ -719,17 +591,7 @@ pub unsafe fn sift_r3_del_locate(
             }
         }
         let mut mk: Vec<CDvMark> = Vec::new();
-        locate_ordered_impl(LocateOrderedImplArgs {
-            rel,
-            part,
-            dir,
-            cs: &cs,
-            done,
-            remaining,
-            mk: &mut mk,
-            dead_rows: base,
-            rm,
-        })?;
+        locate_ordered_impl(rel, part, dir, &cs, done, remaining, &mut mk, base, rm)?;
         if mk.is_empty() {
             *marks_out = ptr::null_mut();
             *out_n = 0;
@@ -748,83 +610,40 @@ pub unsafe fn sift_r3_del_locate(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftDelBulkRangeArgs {
-    pub p_0: *mut HostRel,
-    pub p_1: u64,
-    pub p_2: *const u8,
-    pub p_3: *const u8,
-    pub p_4: *const CPendDelRec,
-    pub p_5: c_int,
-    pub p_6: bool,
-    pub p_7: *const sift_pg_base::abi::CSiftPartSpec,
-}
+
 pub unsafe fn sift_del_bulk_range(
-    SiftDelBulkRangeArgs {
-        p_0,
-        p_1,
-        p_2,
-        p_3,
-        p_4,
-        p_5,
-        p_6,
-        p_7,
-    }: SiftDelBulkRangeArgs,
+    p_0: *mut HostRel,
+    p_1: u64,
+    p_2: *const u8,
+    p_3: *const u8,
+    p_4: *const CPendDelRec,
+    p_5: c_int,
+    p_6: bool,
+    p_7: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> c_int {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, 0, |out| {
-            sift_r3_del_bulk_range(SiftR3DelBulkRangeArgs {
-                rel: p_0,
-                part_id: p_1,
-                key_lo: p_2,
-                key_hi: p_3,
-                recs_in: p_4,
-                n_in: p_5,
-                fold: p_6,
-                spec: p_7,
-                out_resolved: out,
-            })
+            sift_r3_del_bulk_range(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out)
         })
     }
 }
-#[derive(Debug)]
-pub struct SiftR3DelBulkRangeArgs {
-    pub rel: *mut HostRel,
-    pub part_id: u64,
-    pub key_lo: *const u8,
-    pub key_hi: *const u8,
-    pub recs_in: *const CPendDelRec,
-    pub n_in: c_int,
-    pub fold: bool,
-    pub spec: *const sift_pg_base::abi::CSiftPartSpec,
-    pub out_resolved: *mut c_int,
-}
+
 pub unsafe fn sift_r3_del_bulk_range(
-    SiftR3DelBulkRangeArgs {
-        rel,
-        part_id,
-        key_lo,
-        key_hi,
-        recs_in,
-        n_in,
-        fold,
-        spec,
-        out_resolved,
-    }: SiftR3DelBulkRangeArgs,
+    rel: *mut HostRel,
+    part_id: u64,
+    key_lo: *const u8,
+    key_hi: *const u8,
+    recs_in: *const CPendDelRec,
+    n_in: c_int,
+    fold: bool,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    out_resolved: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut res = 0;
-        sift_r3_del_bulk_range_try(SiftR3DelBulkRangeTryArgs {
-            rel,
-            part_id,
-            key_lo,
-            key_hi,
-            recs_in,
-            n_in,
-            fold,
-            spec,
-            out_resolved: &mut res,
-        })?;
+        sift_r3_del_bulk_range_try(
+            rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, &mut res,
+        )?;
         *out_resolved = res;
         Ok(())
     }

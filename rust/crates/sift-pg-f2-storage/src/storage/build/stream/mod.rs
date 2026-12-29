@@ -383,38 +383,44 @@ pub unsafe fn sift_r3_saux_skip_write_section(
     nslots: c_int,
     kept: c_int,
     body: &mut CPartBuf,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let shift = ((nslots - kept) as u32) * (core::mem::size_of::<CSkipColDesc>() as u32);
-    unsafe {
-        let dmut = desc.cast_mut();
-        for i in 0..kept.max(0) as usize {
-            (*dmut.add(i)).meta_off -= shift;
-            (*dmut.add(i)).data_off -= shift;
-        }
-        let hmut = h.cast_mut();
-        (*hmut).nentries = kept as u32;
-        let append = |src: *const u8, n: u64| -> SiftStatus {
-            if n == 0 {
-                return SiftStatus::Ok;
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|__eb| {
+        let err: *mut sift_abi::SiftErrBuf = __eb;
+        let shift = ((nslots - kept) as u32) * (core::mem::size_of::<CSkipColDesc>() as u32);
+        unsafe {
+            let dmut = desc.cast_mut();
+            for i in 0..kept.max(0) as usize {
+                (*dmut.add(i)).meta_off -= shift;
+                (*dmut.add(i)).data_off -= shift;
             }
-            sift_pg_base::try_status!(sift_r3_saux_part_buf_reserve(out, n, &mut *err));
-            core::ptr::copy_nonoverlapping(src, (*out).data.add((*out).len as usize), n as usize);
-            (*out).len += n;
-            SiftStatus::Ok
-        };
-        sift_pg_base::try_status!(append(
-            h.cast(),
-            core::mem::size_of::<CSkipIndexHeader>() as u64
-        ));
-        sift_pg_base::try_status!(append(
-            desc.cast(),
-            (kept.max(0) as u64) * (core::mem::size_of::<CSkipColDesc>() as u64),
-        ));
-        let st = append((*body).data, (*body).len);
-        sift_r3_saux_part_buf_free(body);
-        st
-    }
+            let hmut = h.cast_mut();
+            (*hmut).nentries = kept as u32;
+            let append = |src: *const u8, n: u64| -> SiftStatus {
+                if n == 0 {
+                    return SiftStatus::Ok;
+                }
+                sift_pg_base::try_status!(sift_r3_saux_part_buf_reserve(out, n, &mut *err));
+                core::ptr::copy_nonoverlapping(
+                    src,
+                    (*out).data.add((*out).len as usize),
+                    n as usize,
+                );
+                (*out).len += n;
+                SiftStatus::Ok
+            };
+            sift_pg_base::try_status!(append(
+                h.cast(),
+                core::mem::size_of::<CSkipIndexHeader>() as u64
+            ));
+            sift_pg_base::try_status!(append(
+                desc.cast(),
+                (kept.max(0) as u64) * (core::mem::size_of::<CSkipColDesc>() as u64),
+            ));
+            let st = append((*body).data, (*body).len);
+            sift_r3_saux_part_buf_free(body);
+            st
+        }
+    })
 }
 pub use crate::f2::storage::part::point_dir::sift_point_col_bytes as sift_r3_saux_point_col_bytes;
 pub use crate::f2::storage::part::point_dir::sift_point_dir_fits as sift_r3_saux_point_dir_fits;

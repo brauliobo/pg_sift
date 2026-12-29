@@ -15,7 +15,7 @@ use crate::f2::storage::part::base::format_exports::{
     sift_r3_part_in_memory, sift_r3_part_write, sift_r3_part_write_version,
 };
 use crate::f2::storage::part::marks::sift_rs_f2_marks_join;
-use crate::f2::storage::part::skip_build::{SiftRsSkipBuildArgs, sift_rs_skip_build};
+use crate::f2::storage::part::skip_build::sift_rs_skip_build;
 use crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_join;
 pub use crate::host::sift_maint_stage;
 pub use crate::host::{sift_preagg_decl_dim, sift_preagg_decl_distinct};
@@ -64,13 +64,8 @@ pub(crate) unsafe fn sift_r3_gpw_codecs_train_try(
     promos: *const CColPromo,
     adopt: *const CPartDicts,
     out: &mut *mut CPartCodecs,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_r3_part_codecs_train(rows.cast(), tier, dicts.cast(), promos, adopt, out)
-        })
-    }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_r3_part_codecs_train(rows.cast(), tier, dicts.cast(), promos, adopt, out) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_range_zone_join_try(
@@ -102,13 +97,8 @@ pub(crate) unsafe fn sift_r3_gpw_marks_join_try(
     secs: *mut CSecInput,
     nsec: &mut c_int,
     ext_flags: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_rs_f2_marks_join(rel, src, n, secs.cast(), nsec, ext_flags)
-        })
-    }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_f2_marks_join(rel, src, n, secs.cast(), nsec, ext_flags) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_write_version_try(
@@ -118,43 +108,31 @@ pub(crate) unsafe fn sift_r3_gpw_write_version_try(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || sift_r3_part_write_version(rel, 0, out)) }
 }
-pub(crate) struct SiftR3GpwSkipBuildTryArgs<'a0, 'a1> {
-    pub(crate) rows: *const c_void,
-    pub(crate) gstart: *const c_int,
-    pub(crate) ng: c_int,
-    pub(crate) dicts: *const *const c_void,
-    pub(crate) promos: *const CColPromo,
-    pub(crate) aux: *mut CAuxBudget,
-    pub(crate) out_buf: *mut CPartBuf,
-    pub(crate) ok: &'a0 mut bool,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
+
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_skip_build_try(
-    SiftR3GpwSkipBuildTryArgs {
-        rows,
-        gstart,
-        ng,
-        dicts,
-        promos,
-        aux,
-        out_buf,
-        ok,
-        err,
-    }: SiftR3GpwSkipBuildTryArgs<'_, '_>,
+    rows: *const c_void,
+    gstart: *const c_int,
+    ng: c_int,
+    dicts: *const *const c_void,
+    promos: *const CColPromo,
+    aux: *mut CAuxBudget,
+    out_buf: *mut CPartBuf,
+    ok: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            sift_rs_skip_build(SiftRsSkipBuildArgs {
-                rows: rows.cast(),
+            sift_rs_skip_build(
+                rows.cast(),
                 gstart,
-                ng_in: ng,
-                dicts: dicts.cast(),
+                ng,
+                dicts.cast(),
                 promos,
-                aux: aux.cast(),
-                out: out_buf,
-                built_out: ok,
-            })
+                aux.cast(),
+                out_buf,
+                ok,
+            )
         })
     }
 }
@@ -183,9 +161,8 @@ pub(crate) unsafe fn sift_r3_gpw_part_granule_dir_try(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out: &mut *mut CGranuleDesc,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_part_granule_dir(rel, part, out, err) }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe { sift_r3_part_granule_dir(rel, part, out, err) })
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_read_granule_try(
@@ -194,13 +171,8 @@ pub(crate) unsafe fn sift_r3_gpw_part_read_granule_try(
     g: u32,
     gd_out: *mut CGranuleDesc,
     out: *mut *mut c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_r3_part_read_granule_cols(rel, part, g, core::ptr::null(), gd_out, out)
-        })
-    }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_r3_part_read_granule_cols(rel, part, g, core::ptr::null(), gd_out, out) }
 }
 pub use crate::host::{
     sift_r3_gpw_agg_totals_add_try, sift_r3_gpw_agg_totals_begin_try,

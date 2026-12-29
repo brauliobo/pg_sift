@@ -1,11 +1,10 @@
 use crate::f2::storage::tier::cache::{CSiftTierCache, CTierCacheStats, sift_rs_tier_cache_init};
 use crate::f2::storage::tier::cache_batch::{
-    SiftRsTierCacheReadBatchArgs, sift_rs_tier_cache_prime, sift_rs_tier_cache_read_batch,
+    sift_rs_tier_cache_prime, sift_rs_tier_cache_read_batch,
 };
 use crate::f2::storage::tier::cache_io::{
-    SiftRsTierCacheReadArgs, sift_rs_tier_cache_forget, sift_rs_tier_cache_has_range,
-    sift_rs_tier_cache_read, sift_rs_tier_cache_slot_gen, sift_rs_tier_cache_stage_abort,
-    sift_rs_tier_cache_stage_commit,
+    sift_rs_tier_cache_forget, sift_rs_tier_cache_has_range, sift_rs_tier_cache_read,
+    sift_rs_tier_cache_slot_gen, sift_rs_tier_cache_stage_abort, sift_rs_tier_cache_stage_commit,
 };
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 use crate::f2::storage::tier::io::CTierBackend;
@@ -257,18 +256,7 @@ pub unsafe extern "C" fn sift_tier_cache_read_staged(
     let mut rc = SIFT_TIER_OK;
     unsafe {
         pg_global::result(|| {
-            sift_rs_tier_cache_read(SiftRsTierCacheReadArgs {
-                c,
-                be,
-                key,
-                ref_p,
-                off,
-                len,
-                dst,
-                stage,
-                tier_err: err,
-                rc_out: &mut rc,
-            })
+            sift_rs_tier_cache_read(c, be, key, ref_p, off, len, dst, stage, err, &mut rc)
         });
     }
     rc
@@ -300,17 +288,7 @@ pub unsafe extern "C" fn sift_tier_cache_read_batch_staged(
     let mut rc = SIFT_TIER_OK;
     unsafe {
         pg_global::result(|| {
-            sift_rs_tier_cache_read_batch(SiftRsTierCacheReadBatchArgs {
-                c,
-                be,
-                key,
-                ref_p,
-                reqs,
-                nreqs,
-                stage,
-                tier_err: err,
-                rc_out: &mut rc,
-            })
+            sift_rs_tier_cache_read_batch(c, be, key, ref_p, reqs, nreqs, stage, err, &mut rc)
         });
     }
     rc

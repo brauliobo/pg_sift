@@ -13,8 +13,7 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::compact::digest::{sift_col_digest_cols, sift_col_lineage_write_allowed};
 use crate::f2::storage::compact::hybrid::ops::{
-    CHybXidOut, SiftRsHybEncodeZonesAndStridesArgs, sift_rs_hyb_classify_xids,
-    sift_rs_hyb_encode_zones_and_strides,
+    CHybXidOut, sift_rs_hyb_classify_xids, sift_rs_hyb_encode_zones_and_strides,
 };
 use crate::f2::storage::granule::core::{sift_colin_slice, sift_xid_to_fxid};
 use crate::f2::storage::granule::part::sift_exc_classify_col;
@@ -326,19 +325,19 @@ pub unsafe fn sift_hybrid_encode_slice(
         }
         let km_ncols = c_int::from(h.km_spec_ncols);
         pg_result(h.rel, || {
-            sift_rs_hyb_encode_zones_and_strides(SiftRsHybEncodeZonesAndStridesArgs {
-                gcols: opt_slice(gcols, nc.max(0) as usize),
+            sift_rs_hyb_encode_zones_and_strides(
+                opt_slice(gcols, nc.max(0) as usize),
                 nc,
                 cnt,
-                chunk_encs: opt_slice(encs, nc.max(0) as usize),
-                sort_cols: sp.sort_cols,
-                nsort_km: km_ncols,
-                time_col: sp.time_col,
-                zones_out: (&raw mut ogr.zones).cast(),
-                km_broken_out: &mut ogr.km_broken,
-                tstrides_out: (&raw mut ogr.tstrides).cast(),
-                ntstrides_out: &mut ogr.ntstrides,
-            })
+                opt_slice(encs, nc.max(0) as usize),
+                sp.sort_cols,
+                km_ncols,
+                sp.time_col,
+                (&raw mut ogr.zones).cast(),
+                &mut ogr.km_broken,
+                (&raw mut ogr.tstrides).cast(),
+                &mut ogr.ntstrides,
+            )
         });
         pg_free(encs);
         sift_hybrid_row_key_bytes(hx, rb, from, ogr.key_lo.as_mut_ptr(), &mut ogr.key_cut);

@@ -47,9 +47,8 @@ pub use slab_reclaim::{
     plan_suffix_trims, rehome_cut, slab_rehome_start, slabs_idle, split_slabs,
 };
 pub use struct_queue::{
-    EvaluateStructHeadDrainArgs, StructQueueDrainDecision, append_entries_to_page_buf,
-    evaluate_struct_head_drain, record_replay_fence, validate_struct_queue_entries,
-    walk_struct_queue,
+    StructQueueDrainDecision, append_entries_to_page_buf, evaluate_struct_head_drain,
+    record_replay_fence, validate_struct_queue_entries, walk_struct_queue,
 };
 pub use sweep::{
     OrphanHintSnapshot, OrphanHints, RelLocator, SweepAbortReason, SweepPlan, check_orphans_safe,

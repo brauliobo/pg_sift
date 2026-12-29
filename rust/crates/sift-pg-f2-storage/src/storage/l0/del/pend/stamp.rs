@@ -216,17 +216,9 @@ pub unsafe fn sift_r3_pend_del_read_chain(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let recs = read_chain_impl(ReadChainImplArgs {
-                rel,
-                part_id,
-                head,
-                settled,
-                n_out,
-                pages_out,
-                npages_out,
-                snap,
-                single_page: false,
-            })?;
+            let recs = read_chain_impl(
+                rel, part_id, head, settled, n_out, pages_out, npages_out, snap, false,
+            )?;
             if do_trim && !settled.is_null() && *settled != INVALID_BLOCK_NUMBER {
                 let new_s = trim_settled_impl(rel, part_id as u32, *settled, released, nreleased)?;
                 *settled = new_s;
@@ -249,28 +241,16 @@ pub fn sift_r3_pend_del_trim_settled(
     *out_blk = b;
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftR3PendDelTailSuffixArgs<'a0, 'a1, 'a2, 'a3> {
-    pub rel: *mut sift_abi::HostRel,
-    pub part_id: u64,
-    pub s: &'a0 CPendDelSnap,
-    pub prefix: *const CPendDelRec,
-    pub nprefix: c_int,
-    pub suffix: &'a1 mut *mut CPendDelRec,
-    pub nsuffix: &'a2 mut c_int,
-    pub out_ok: &'a3 mut bool,
-}
+
 pub unsafe fn sift_r3_pend_del_tail_suffix(
-    SiftR3PendDelTailSuffixArgs {
-        rel,
-        part_id,
-        s,
-        prefix,
-        nprefix,
-        suffix,
-        nsuffix,
-        out_ok,
-    }: SiftR3PendDelTailSuffixArgs<'_, '_, '_, '_>,
+    rel: *mut sift_abi::HostRel,
+    part_id: u64,
+    s: &CPendDelSnap,
+    prefix: *const CPendDelRec,
+    nprefix: c_int,
+    suffix: &mut *mut CPendDelRec,
+    nsuffix: &mut c_int,
+    out_ok: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         *suffix = ptr::null_mut();
@@ -311,17 +291,17 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
             return Ok(());
         }
         let mut decoded = 0;
-        let tmp = read_chain_impl(ReadChainImplArgs {
+        let tmp = read_chain_impl(
             rel,
             part_id,
-            head: s.tail_blk,
-            settled: ptr::null_mut(),
-            n_out: &mut decoded,
-            pages_out: ptr::null_mut(),
-            npages_out: ptr::null_mut(),
-            snap: ptr::null_mut(),
-            single_page: true,
-        })?;
+            s.tail_blk,
+            ptr::null_mut(),
+            &mut decoded,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            true,
+        )?;
         if decoded != i32::from(nrecs) {
             *out_ok = false;
             return Ok(());

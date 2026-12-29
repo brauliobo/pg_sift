@@ -4,14 +4,11 @@ use crate::f2::storage::tier::cache_api::sift_tier_cache_forget;
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
 };
-use crate::f2::storage::tier::policy::op_dispatch::{
-    SiftR3CacheReadBatchStagedTryArgs, sift_r3_cache_read_batch_staged_try,
-};
+use crate::f2::storage::tier::policy::op_dispatch::sift_r3_cache_read_batch_staged_try;
 use crate::f2::storage::tier::prefetch::CTierVia;
 use crate::f2::storage::tier::remote::{
-    SiftR3PfReadTryArgs, range_verified_resident, remote_read_impl, sift_r3_pf_read_try,
-    sift_tier_cache_slot_gen, sift_tier_cache_stage_abort, sift_tier_cache_stage_commit,
-    sift_tier_ranges_cover,
+    range_verified_resident, remote_read_impl, sift_r3_pf_read_try, sift_tier_cache_slot_gen,
+    sift_tier_cache_stage_abort, sift_tier_cache_stage_commit, sift_tier_ranges_cover,
 };
 use crate::f2::storage::tier::upload::{
     CByteRange, CTierReadReq, CTierReadStage, CTierRemote, cstr_str, stream_base,
@@ -50,18 +47,18 @@ fn verify_batch(
         }
         let mut stage = CTierReadStage::default();
         let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-            sift_r3_cache_read_batch_staged_try(SiftR3CacheReadBatchStagedTryArgs {
-                cache: via.cache.cast(),
-                be: via.be,
-                key: r.key.as_ptr(),
-                rref: &r.ref_data,
-                reqs: reads.as_ptr(),
-                nreqs: spans.len() as i32,
-                stage: &mut stage,
+            sift_r3_cache_read_batch_staged_try(
+                via.cache.cast(),
+                via.be,
+                r.key.as_ptr(),
+                &r.ref_data,
+                reads.as_ptr(),
+                spans.len() as i32,
+                &mut stage,
                 tier_err,
-                rc_out: output,
-                err: eb,
-            })
+                output,
+                eb,
+            )
         })?;
         for (i, &(f, l)) in spans.iter().enumerate() {
             let off = reads[i].off - base;
@@ -181,16 +178,16 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
                 }
                 let mut handled = false;
                 let pst = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-                    sift_r3_pf_read_try(SiftR3PfReadTryArgs {
-                        pf: rem.pf.cast(),
-                        off: q.off,
-                        len: u64::from(q.len),
-                        dst: dst_u8.add(q.dst_off as usize).cast(),
-                        handled: &mut handled,
+                    sift_r3_pf_read_try(
+                        rem.pf.cast(),
+                        q.off,
+                        u64::from(q.len),
+                        dst_u8.add(q.dst_off as usize).cast(),
+                        &mut handled,
                         tier_err,
-                        rc_out: output,
-                        err: eb,
-                    })
+                        output,
+                        eb,
+                    )
                 })?;
                 if handled && pst != SIFT_TIER_OK {
                     rc_out.write(pst);

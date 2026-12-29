@@ -419,16 +419,8 @@ pub(crate) unsafe fn load_chunks_and_stat(
     chunks: &[c_int],
 ) -> Result<(), SiftError> {
     if !chunks.is_empty() {
-        let mut op = CScanOp {
-            rel,
-            lg,
-            p0: chunks.as_ptr().cast_mut().cast(),
-            n: chunks.len() as i32,
-            b0: false,
-            ..Default::default()
-        };
-        pg_op(9, &mut op)?;
-        unsafe { sift_scan_pg_gran_stat(s.cast_mut(), GSTAT_BYTES_COMP, op.u0) };
+        let bytes = super::op_dispatch_ops::scan_lazy_granule_load(rel, lg, chunks)?;
+        unsafe { sift_scan_pg_gran_stat(s.cast_mut(), GSTAT_BYTES_COMP, bytes) };
     }
     Ok(())
 }
@@ -441,19 +433,17 @@ pub(crate) unsafe fn skip_probe_one(
     g: u32,
     no_nulls: bool,
 ) -> Result<c_int, SiftError> {
-    let mut op = CScanOp {
+    let (verdict, kind) = super::op_dispatch_ops::scan_skip_probe_kind(
         rel,
         part,
-        p0: skip,
-        p1: sqk,
+        skip.cast(),
+        sqk.cast(),
         g,
-        b0: no_nulls,
-        ..Default::default()
-    };
-    pg_op(8, &mut op)?;
-    if op.n == SIFT_SKIP_PRUNE {
+        no_nulls,
+    )?;
+    if verdict == SIFT_SKIP_PRUNE {
         let mut mop = CScanOp {
-            k: op.k,
+            k: kind,
             ..Default::default()
         };
         unsafe {
@@ -470,19 +460,8 @@ pub(crate) unsafe fn skip_probe_one(
             );
         }
     }
-    Ok(op.n)
+    Ok(verdict)
 }
-pub(crate) struct ExcBlocksPredOpArgs {
-    pub(crate) nexc: c_int,
-    pub(crate) g: u32,
-}
-impl ExcBlocksPredOpArgs {
-    #[inline(always)]
-    pub(crate) fn new(nexc: c_int, g: u32) -> Self {
-        Self { nexc, g }
-    }
-}
-
 pub(crate) unsafe fn exc_blocks_pred_op(
     rel: *mut HostRel,
     pin: *mut CSiftF2PartPin,
@@ -490,7 +469,8 @@ pub(crate) unsafe fn exc_blocks_pred_op(
     schema: *const CSiftColSchema,
     p: &CColPred,
     exc: *const CVariantExcSummary,
-    ExcBlocksPredOpArgs { nexc, g }: ExcBlocksPredOpArgs,
+    nexc: c_int,
+    g: u32,
 ) -> Result<bool, SiftError> {
     let mut eop = CScanOp {
         rel,
@@ -532,12 +512,5 @@ pub(crate) unsafe fn load_dead_mask(
     if dg.is_null() {
         return Ok(false);
     }
-    let mut op = CScanOp {
-        dg,
-        snap,
-        p0: dead.as_mut_ptr().cast(),
-        ..Default::default()
-    };
-    pg_op(19, &mut op)?;
-    Ok(op.n > 0)
+    super::op_dispatch_ops::scan_dv_mask64(dg, snap, dead)
 }

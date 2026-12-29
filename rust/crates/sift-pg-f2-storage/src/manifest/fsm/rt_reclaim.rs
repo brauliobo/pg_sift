@@ -10,9 +10,8 @@ use crate::f2::manifest::fsm::rehome_coalesce::{
     sift_fsm_meta_move_active, sift_rs_fsm_coalesce_window,
 };
 use crate::f2::manifest::fsm::repack::{
-    CRsRepackEnv, SiftRsFsmEvalQuarantineHeadArgs, sift_rs_fsm_coalesce_lists_should_repack,
-    sift_rs_fsm_eval_quarantine_head, sift_rs_fsm_queue_head_has_room, sift_rs_fsm_repack_lists,
-    sift_rs_fsm_root_is_maint_idle,
+    CRsRepackEnv, sift_rs_fsm_coalesce_lists_should_repack, sift_rs_fsm_eval_quarantine_head,
+    sift_rs_fsm_queue_head_has_room, sift_rs_fsm_repack_lists, sift_rs_fsm_root_is_maint_idle,
 };
 use crate::f2::manifest::fsm::rt::{
     ctx_exclusive_inner, ctx_lock_inner, fsm_meta_mut, fsm_v2_mut, list_page_mut,
@@ -89,33 +88,19 @@ pub(crate) unsafe fn repack_op_rs(
         }
     }
 }
-pub(crate) struct RepackCommitRsArgs {
-    pub(crate) ctx: *mut CFsmCtx,
-    pub(crate) take_chain: *const u32,
-    pub(crate) ntake_chain: u32,
-    pub(crate) new_blks: *const u32,
-    pub(crate) new_imgs: *const u8,
-    pub(crate) nnew: u32,
-    pub(crate) new_root: *const u8,
-    pub(crate) set_hw: bool,
-    pub(crate) cut: u32,
-    pub(crate) put_chain: *const u32,
-    pub(crate) nput_chain: u32,
-}
+
 pub(crate) unsafe fn repack_commit_rs(
-    RepackCommitRsArgs {
-        ctx,
-        take_chain,
-        ntake_chain,
-        new_blks,
-        new_imgs,
-        nnew,
-        new_root,
-        set_hw,
-        cut,
-        put_chain,
-        nput_chain,
-    }: RepackCommitRsArgs,
+    ctx: *mut CFsmCtx,
+    take_chain: *const u32,
+    ntake_chain: u32,
+    new_blks: *const u32,
+    new_imgs: *const u8,
+    nnew: u32,
+    new_root: *const u8,
+    set_hw: bool,
+    cut: u32,
+    put_chain: *const u32,
+    nput_chain: u32,
 ) -> Result<(), SiftError> {
     let c = unsafe { &mut *ctx };
     let rel = c.rel;
@@ -340,18 +325,18 @@ fn reclaim_head_inner(
         }
         let mut eligible = [false; SIFT_FSM_QUEUE_CAP];
         let mut conflict = 0u64;
-        (sift_rs_fsm_eval_quarantine_head(SiftRsFsmEvalQuarantineHeadArgs {
-            rel: c.rel,
-            page: copy.as_ptr(),
-            exclusive: c.exclusive,
-            standby_horizon: c.standby_horizon,
-            horizon: c.horizon,
+        (sift_rs_fsm_eval_quarantine_head(
+            c.rel,
+            copy.as_ptr(),
+            c.exclusive,
+            c.standby_horizon,
+            c.horizon,
             lag,
-            vacuum_reading: c.vacuum_reading,
-            eligible_out: eligible.as_mut_ptr(),
-            eligible_cap: eligible.len(),
-            out_conflict: &mut conflict,
-        }))?;
+            c.vacuum_reading,
+            eligible.as_mut_ptr(),
+            eligible.len(),
+            &mut conflict,
+        ))?;
         loop {
             pg_check_interrupts()?;
             let mut x = PgXlog::start(c.rel, c.buf0)?;

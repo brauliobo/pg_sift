@@ -10,8 +10,8 @@ use crate::f2::storage::tier::io::{
 };
 use crate::f2::storage::tier::prefetch::CTierAsyncDone;
 use crate::f2::storage::tier::s3::{
-    CCurlReq, CS3Be, GetenvFn, PreparedReq, S3PrepareArgs, S3RequestArgs, env_value, http_fail,
-    load_credentials_into, parse_endpoint, reload_credentials, s3_get_impl, s3_prepare, s3_request,
+    CCurlReq, CS3Be, GetenvFn, PreparedReq, env_value, http_fail, load_credentials_into,
+    parse_endpoint, reload_credentials, s3_get_impl, s3_prepare, s3_request,
     validate_range_response,
 };
 use crate::f2::storage::tier::s3_api::sift_r3_s3_ops;
@@ -77,11 +77,9 @@ pub(crate) unsafe fn sift_rs_s3_list(
             &query,
             0,
             0,
-            S3RequestArgs {
-                payload_hash: EMPTY_SHA256_HEX,
-                r: &mut r,
-                tier_err,
-            },
+            EMPTY_SHA256_HEX,
+            &mut r,
+            tier_err,
         )?;
         if rc == SIFT_TIER_OK && r.status != 200 {
             rc = http_fail(&r, tier_err, "the listing", pref_s);
@@ -150,16 +148,7 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_submit(
         if g.len == 0 {
             return write_tier_err(err, SIFT_TIER_E_ARG, &format!("an empty range of {ks}"));
         }
-        let prep = match s3_prepare(S3PrepareArgs {
-            b,
-            method: "GET",
-            key: Some(ks),
-            query: "",
-            range_off: g.off,
-            range_len: g.len,
-            payload_hash: EMPTY_SHA256_HEX,
-            err,
-        }) {
+        let prep = match s3_prepare(b, "GET", Some(ks), "", g.off, g.len, EMPTY_SHA256_HEX, err) {
             Ok(p) => p,
             Err(rc) => return rc,
         };

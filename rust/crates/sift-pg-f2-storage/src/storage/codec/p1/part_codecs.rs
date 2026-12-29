@@ -388,7 +388,7 @@ fn part_codecs_train_impl(
             let pc = &mut *pc_ptr;
             pc.cx = cx.cast();
             pc.ncols = rows.ncols;
-            pc.fsst = scope_alloc(nc * core::mem::size_of::<*mut c_void>(), true)?.cast();
+            pc.fsst = scope_alloc(nc * core::mem::size_of::<usize>(), true)?.cast();
             pc.cdict = scope_alloc(
                 nc * core::mem::size_of::<*mut sift_abi::handles::ZstdCDict>(),
                 true,

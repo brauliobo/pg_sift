@@ -46,40 +46,23 @@ fn older_active(a: u64, b: u64) -> u64 {
     }
 }
 
-#[derive(Debug)]
-pub struct ApplyFullPartlistEditArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub f21: bool,
-    pub relist: bool,
-    pub entry: &'a0 mut SiftPartitionEntry,
-    pub cur_parts: Vec<SiftPartDesc>,
-    pub drop_gens: &'a1 [u64],
-    pub update_parts: &'a2 [SiftPartDesc],
-    pub expect_parts: Option<&'a3 [SiftPartDesc]>,
-    pub add_parts: &'a4 [SiftPartDesc],
-    pub set_col_delta: bool,
-    pub new_col_delta: SiftColDeltaAnchor,
-    pub cur_anchor: SiftColDeltaAnchor,
-    pub prev_depth: u16,
-}
 /// Applies `drop_gens`, `update_parts`/`expect_parts`, `add_parts`, and optional
 /// legacy `col_delta` anchor update to `cur_parts`, updating `entry` summary fields
 /// and deciding whether a Format 2.1 delta page may be emitted (`edit_parts` +
 /// `write_edited_parts` in `part_edit.c`).
 pub fn apply_full_partlist_edit(
-    ApplyFullPartlistEditArgs {
-        f21,
-        relist,
-        entry,
-        mut cur_parts,
-        drop_gens,
-        update_parts,
-        expect_parts,
-        add_parts,
-        set_col_delta,
-        new_col_delta,
-        cur_anchor,
-        prev_depth,
-    }: ApplyFullPartlistEditArgs<'_, '_, '_, '_, '_>,
+    f21: bool,
+    relist: bool,
+    entry: &mut SiftPartitionEntry,
+    mut cur_parts: Vec<SiftPartDesc>,
+    drop_gens: &[u64],
+    update_parts: &[SiftPartDesc],
+    expect_parts: Option<&[SiftPartDesc]>,
+    add_parts: &[SiftPartDesc],
+    set_col_delta: bool,
+    new_col_delta: SiftColDeltaAnchor,
+    cur_anchor: SiftColDeltaAnchor,
+    prev_depth: u16,
 ) -> Result<EditedPartsOutcome, SiftError> {
     for p in add_parts {
         if (p.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
@@ -205,44 +188,24 @@ pub struct CXlPartTailSet {
     pub l0_bounds: SiftL0Bounds,
 }
 
-#[derive(Debug)]
-pub struct BuildInPlaceTailXlogRecArgs<'a0> {
-    pub page: &'a0 [u8; BLCKSZ],
-    pub blk: u32,
-    pub part_id: u32,
-    pub set_l0: bool,
-    pub l0_head: u32,
-    pub l0_pages: u32,
-    pub l0_rows: u64,
-    pub set_pd: bool,
-    pub pd_head: u32,
-    pub pd_pages: u32,
-    pub pd_recs: u64,
-    pub set_cd: bool,
-    pub cd: Option<SiftColDeltaAnchor>,
-    pub set_l0_bounds: bool,
-    pub l0_bounds: Option<SiftL0Bounds>,
-}
 /// Builds a `SiftXlPartTailSet` WAL record from the current `PartTail` page buffer and
 /// selective field updates (`update_in_place` in `tail.c`).
 pub fn build_in_place_tail_xlog_rec(
-    BuildInPlaceTailXlogRecArgs {
-        page,
-        blk,
-        part_id,
-        set_l0,
-        l0_head,
-        l0_pages,
-        l0_rows,
-        set_pd,
-        pd_head,
-        pd_pages,
-        pd_recs,
-        set_cd,
-        cd,
-        set_l0_bounds,
-        l0_bounds,
-    }: BuildInPlaceTailXlogRecArgs<'_>,
+    page: &[u8; BLCKSZ],
+    blk: u32,
+    part_id: u32,
+    set_l0: bool,
+    l0_head: u32,
+    l0_pages: u32,
+    l0_rows: u64,
+    set_pd: bool,
+    pd_head: u32,
+    pd_pages: u32,
+    pd_recs: u64,
+    set_cd: bool,
+    cd: Option<SiftColDeltaAnchor>,
+    set_l0_bounds: bool,
+    l0_bounds: Option<SiftL0Bounds>,
 ) -> Result<CXlPartTailSet, SiftError> {
     let cur: PartTailView =
         crate::part_tail::decode_part_tail_page(page, BlockNo::new(blk), part_id)?;
@@ -340,31 +303,18 @@ pub fn plan_needs_hydration_all(entries: &[SiftPartitionEntry]) -> bool {
     })
 }
 
-#[derive(Debug)]
-pub struct CombineIsEntryOnlyArgs {
-    pub has_owners: bool,
-    pub set_scopes: bool,
-    pub set_tier: bool,
-    pub set_cd_dir: bool,
-    pub set_part_tail: bool,
-    pub set_ptal_v2: bool,
-    pub d_partitions: i32,
-    pub nstruct_release: i32,
-}
 /// Evaluates whether a manifest `Change` affects only one partition entry and its retired
 /// blocks so it may take the commit combiner fast path (`entry_only` in `combine.c`).
 #[inline]
 pub const fn combine_is_entry_only(
-    CombineIsEntryOnlyArgs {
-        has_owners,
-        set_scopes,
-        set_tier,
-        set_cd_dir,
-        set_part_tail,
-        set_ptal_v2,
-        d_partitions,
-        nstruct_release,
-    }: CombineIsEntryOnlyArgs,
+    has_owners: bool,
+    set_scopes: bool,
+    set_tier: bool,
+    set_cd_dir: bool,
+    set_part_tail: bool,
+    set_ptal_v2: bool,
+    d_partitions: i32,
+    nstruct_release: i32,
 ) -> bool {
     !has_owners
         && !set_scopes

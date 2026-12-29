@@ -38,9 +38,7 @@ unsafe fn run_key_units_impl(
                 let st = sift_f2_pg_check_interrupts_try(&mut eb);
                 sift_pg_base::pg::error::check_status(st, &eb)?;
                 if u.l0 {
-                    let st =
-                        sift_rs_f2_check_l0(rel, spec_ptr, (&raw const u.entry).cast(), &mut eb);
-                    sift_pg_base::pg::error::check_status(st, &eb)?;
+                    sift_rs_f2_check_l0(rel, spec_ptr, (&raw const u.entry).cast())?;
                 } else {
                     check_part_impl(
                         rel,
@@ -197,9 +195,8 @@ unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
             pg_free(mr.entries);
         }
         run_res?;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_rs_f2_check_objects(rel, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let _eb = SiftErrBuf::default();
+        sift_rs_f2_check_objects(rel)?;
         sift_mem_trim_os();
         let text = format!(
             "parts={} granules={} rows={} exact\0",

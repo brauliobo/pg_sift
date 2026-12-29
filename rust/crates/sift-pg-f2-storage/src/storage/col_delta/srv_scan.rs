@@ -1,8 +1,7 @@
 use crate::f2::manifest::col_delta::CSiftColDeltaChain;
 use crate::f2::manifest::col_delta::chain::sift_col_delta_chain_free;
 use crate::f2::manifest::col_delta_idx::patch::exports::{
-    SiftRsCdiPatchGranuleAttArgs, sift_rs_cdi_exceptions, sift_rs_cdi_patch_granule_att,
-    sift_rs_cdi_schema_parent,
+    sift_rs_cdi_exceptions, sift_rs_cdi_patch_granule_att, sift_rs_cdi_schema_parent,
 };
 use crate::f2::manifest::col_delta_idx::patch::sift_rs_cdi_remap_tids;
 use crate::f2::manifest::col_delta_idx::remap::sift_rs_cd_remap_build;
@@ -23,8 +22,7 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::col_delta::remap::committed_or_current_cb;
 use crate::f2::storage::col_delta::{
     CCdOps, CCdPrune, CCdScanInfo, CD_ATT_TID_REMAP, CD_PARTENTRY_HAS_COL_DELTA, CXidCache,
-    McxtRestoreGuard, SiftCdPgChainLoadTryArgs, SiftCdPgColDeltaPointTryArgs,
-    SiftCdPgSnapshotMapTryArgs, cd_att_bit, cd_corrupt, cd_serial_err, run_pg, run_pg_out,
+    McxtRestoreGuard, cd_att_bit, cd_corrupt, cd_serial_err, run_pg, run_pg_out,
     sift_cd_pg_chain_load_try, sift_cd_pg_col_delta_point_try, sift_cd_pg_col_info,
     sift_cd_pg_delta_changes, sift_cd_pg_mcxt_op, sift_cd_pg_misc_hook,
     sift_cd_pg_point_row_read_try, sift_cd_pg_rel_info, sift_cd_pg_scan_info,
@@ -63,7 +61,8 @@ struct SiftCdiScan {
 unsafe extern "C" fn snapshot_sees_cb(ctx: *mut c_void, xmin: u32, cid: u32) -> bool {
     unsafe { sift_cd_pg_vis_inserted(ctx.cast(), xmin, cid) }
 }
-struct LoadChainCheckedArgs<'a0> {
+
+unsafe fn load_chain_checked(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
@@ -71,40 +70,24 @@ struct LoadChainCheckedArgs<'a0> {
     ver: u64,
     with_struct_read: bool,
     part_gen: u64,
-    chain: &'a0 mut CSiftColDeltaChain,
-}
-unsafe fn load_chain_checked(
-    LoadChainCheckedArgs {
-        rel,
-        e,
-        tv,
-        prune,
-        ver,
-        with_struct_read,
-        part_gen,
-        chain,
-    }: LoadChainCheckedArgs<'_>,
+    chain: &mut CSiftColDeltaChain,
 ) -> Result<bool, SiftError> {
     unsafe {
         let (mut loaded, mut recycled, mut why) = (false, false, ptr::null());
-        let mut eb = SiftErrBuf::default();
-        let st = sift_cd_pg_chain_load_try(
+        let _eb = SiftErrBuf::default();
+        sift_cd_pg_chain_load_try(
             rel,
             e,
             tv,
             prune,
             ver,
             with_struct_read,
-            SiftCdPgChainLoadTryArgs::new(
-                part_gen,
-                chain,
-                &mut loaded,
-                &mut recycled,
-                &mut why,
-                &mut eb,
-            ),
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+            part_gen,
+            chain,
+            &mut loaded,
+            &mut recycled,
+            &mut why,
+        )?;
         if !loaded {
             return Ok(false);
         }
@@ -127,16 +110,16 @@ pub(crate) unsafe fn remap_load_ops_impl(
 ) -> Result<*mut CSiftCdRemapMap, SiftError> {
     unsafe {
         let mut chain: CSiftColDeltaChain = FromZeros::new_zeroed();
-        if !load_chain_checked(LoadChainCheckedArgs {
+        if !load_chain_checked(
             rel,
-            e: entry,
+            entry,
             tv,
-            prune: ptr::null(),
-            ver: snap_manifest_ver,
-            with_struct_read: false,
-            part_gen: 0,
-            chain: &mut chain,
-        })? {
+            ptr::null(),
+            snap_manifest_ver,
+            false,
+            0,
+            &mut chain,
+        )? {
             return Ok(ptr::null_mut());
         }
         let mut rm = ptr::null_mut();
@@ -201,29 +184,29 @@ pub unsafe fn sift_cdi_part_map(
         };
         let mut chain: CSiftColDeltaChain = FromZeros::new_zeroed();
         let loaded = if !tv.is_null() {
-            load_chain_checked(LoadChainCheckedArgs {
+            load_chain_checked(
                 rel,
                 e,
                 tv,
-                prune: &prune,
-                ver: snap_manifest_ver,
-                with_struct_read: false,
+                &prune,
+                snap_manifest_ver,
+                false,
                 part_gen,
-                chain: &mut chain,
-            })?
+                &mut chain,
+            )?
         } else if ((*e).flags & CD_PARTENTRY_HAS_COL_DELTA) == 0 {
             false
         } else {
-            load_chain_checked(LoadChainCheckedArgs {
+            load_chain_checked(
                 rel,
                 e,
-                tv: ptr::null(),
-                prune: &prune,
-                ver: snap_manifest_ver,
-                with_struct_read: true,
+                ptr::null(),
+                &prune,
+                snap_manifest_ver,
+                true,
                 part_gen,
-                chain: &mut chain,
-            })?
+                &mut chain,
+            )?
         };
         if !loaded {
             return Ok(ptr::null_mut());
@@ -386,7 +369,8 @@ pub(crate) unsafe fn sift_cdi_point_pred(
         ptr::null()
     }
 }
-struct PointMapImplArgs<'a0> {
+
+unsafe fn point_map_impl(
     s: *mut sift_abi::HostF2Scan,
     slot: *mut CSiftCdiMapSlot,
     rel: *mut HostRel,
@@ -397,22 +381,7 @@ struct PointMapImplArgs<'a0> {
     pin: *mut CSiftF2PartPin,
     snap: *mut sift_abi::HostSnap,
     g: u32,
-    map_out: &'a0 mut *const CSiftColDeltaPartMap,
-}
-unsafe fn point_map_impl(
-    PointMapImplArgs {
-        s,
-        slot,
-        rel,
-        schema,
-        e,
-        tv,
-        ver,
-        pin,
-        snap,
-        g,
-        map_out,
-    }: PointMapImplArgs<'_>,
+    map_out: &mut *const CSiftColDeltaPartMap,
 ) -> Result<bool, SiftError> {
     unsafe {
         let p = sift_cdi_point_pred(rel, s);
@@ -447,16 +416,16 @@ unsafe fn point_map_impl(
         let mut ops: CCdOps = FromZeros::new_zeroed();
         sift_col_delta_ops_make(&mut ops, (&raw mut (*cd).xc).cast(), snapshot_sees_cb);
         let mut peb = SiftErrBuf::default();
-        let pst = sift_cd_pg_col_delta_point_try(SiftCdPgColDeltaPointTryArgs {
+        let pst = sift_cd_pg_col_delta_point_try(
             rel,
-            part_id: (*e).part_id,
+            (*e).part_id,
             tv,
             ver,
-            target: &mut target,
-            ops: &ops,
+            &mut target,
+            &ops,
             collector,
-            err: &mut peb,
-        });
+            &mut peb,
+        );
         if pst != SiftStatus::Ok {
             sift_col_delta_collector_free(collector);
             return Err(err_from_buf(pst, &peb));
@@ -473,7 +442,8 @@ unsafe fn point_map_impl(
         Ok(true)
     }
 }
-struct ScanBeginPartImplArgs {
+
+unsafe fn scan_begin_part_impl(
     s: *mut sift_abi::HostF2Scan,
     slot: *mut CSiftCdiMapSlot,
     rel: *mut HostRel,
@@ -483,19 +453,6 @@ struct ScanBeginPartImplArgs {
     ver: u64,
     part: *const CSiftPart,
     snap: *mut sift_abi::HostSnap,
-}
-unsafe fn scan_begin_part_impl(
-    ScanBeginPartImplArgs {
-        s,
-        slot,
-        rel,
-        schema,
-        e,
-        tv,
-        ver,
-        part,
-        snap,
-    }: ScanBeginPartImplArgs,
 ) -> Result<*const CSiftColDeltaPartMap, SiftError> {
     unsafe {
         let has_cd = if !tv.is_null() {
@@ -531,58 +488,36 @@ unsafe fn scan_begin_part_impl(
         let _g = McxtRestoreGuard::switch_to(sl.cx);
         let mut map_out = ptr::null();
         let mut eb = SiftErrBuf::default();
-        let st = sift_cd_pg_snapshot_map_try(SiftCdPgSnapshotMapTryArgs {
+        let st = sift_cd_pg_snapshot_map_try(
             rel,
             e,
             tv,
             ver,
             part,
-            xc: (&raw mut (*cd).xc).cast(),
-            out: &mut map_out,
-            err: &mut eb,
-        });
+            (&raw mut (*cd).xc).cast(),
+            &mut map_out,
+            &mut eb,
+        );
         sift_pg_base::pg::error::check_status(st, &eb)?;
         sl.map = map_out.cast_mut().cast();
         sl.built = true;
         Ok(sl.map)
     }
 }
-pub(crate) struct SiftCdiScanBeginPartArgs {
-    pub(crate) s: *mut sift_abi::HostF2Scan,
-    pub(crate) slot: *mut CSiftCdiMapSlot,
-    pub(crate) rel: *mut HostRel,
-    pub(crate) schema: *const CSiftColSchema,
-    pub(crate) e: *const CSiftPartitionEntry,
-    pub(crate) tv: *const CSiftPartTailView,
-    pub(crate) snap_manifest_ver: u64,
-    pub(crate) part: *const CSiftPart,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-}
+
 pub(crate) unsafe fn sift_cdi_scan_begin_part(
-    SiftCdiScanBeginPartArgs {
-        s,
-        slot,
-        rel,
-        schema,
-        e,
-        tv,
-        snap_manifest_ver,
-        part,
-        snap,
-    }: SiftCdiScanBeginPartArgs,
+    s: *mut sift_abi::HostF2Scan,
+    slot: *mut CSiftCdiMapSlot,
+    rel: *mut HostRel,
+    schema: *const CSiftColSchema,
+    e: *const CSiftPartitionEntry,
+    tv: *const CSiftPartTailView,
+    snap_manifest_ver: u64,
+    part: *const CSiftPart,
+    snap: *mut sift_abi::HostSnap,
 ) -> *const CSiftColDeltaPartMap {
     run_pg_out(rel, ptr::null(), || unsafe {
-        scan_begin_part_impl(ScanBeginPartImplArgs {
-            s,
-            slot,
-            rel,
-            schema,
-            e,
-            tv,
-            ver: snap_manifest_ver,
-            part,
-            snap,
-        })
+        scan_begin_part_impl(s, slot, rel, schema, e, tv, snap_manifest_ver, part, snap)
     })
 }
 unsafe fn map_exceptions_impl(
@@ -623,35 +558,20 @@ pub(crate) unsafe fn sift_cdi_map_exceptions(
         map_exceptions_impl(s, map, schema, exc, nexc)
     })
 }
-pub(crate) struct SiftCdiPinExceptionsArgs<'a0> {
-    pub(crate) s: *mut sift_abi::HostF2Scan,
-    pub(crate) slot: *mut CSiftCdiMapSlot,
-    pub(crate) rel: *mut HostRel,
-    pub(crate) schema: *const CSiftColSchema,
-    pub(crate) e: *const CSiftPartitionEntry,
-    pub(crate) tv: *const CSiftPartTailView,
-    pub(crate) ver: u64,
-    pub(crate) pin: *mut CSiftF2PartPin,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) only_g: u32,
-    pub(crate) nexc: *mut c_int,
-    pub(crate) map_out: &'a0 mut *const CSiftColDeltaPartMap,
-}
+
 pub(crate) unsafe fn sift_cdi_pin_exceptions(
-    SiftCdiPinExceptionsArgs {
-        s,
-        slot,
-        rel,
-        schema,
-        e,
-        tv,
-        ver,
-        pin,
-        snap,
-        only_g,
-        nexc,
-        map_out,
-    }: SiftCdiPinExceptionsArgs<'_>,
+    s: *mut sift_abi::HostF2Scan,
+    slot: *mut CSiftCdiMapSlot,
+    rel: *mut HostRel,
+    schema: *const CSiftColSchema,
+    e: *const CSiftPartitionEntry,
+    tv: *const CSiftPartTailView,
+    ver: u64,
+    pin: *mut CSiftF2PartPin,
+    snap: *mut sift_abi::HostSnap,
+    only_g: u32,
+    nexc: *mut c_int,
+    map_out: &mut *const CSiftColDeltaPartMap,
 ) -> *const CVariantExcSummary {
     unsafe {
         let exc = sift_f2_pin_exc(rel, pin.cast(), nexc);
@@ -661,34 +581,14 @@ pub(crate) unsafe fn sift_cdi_pin_exceptions(
                 && (*tv).has_col_delta
                 && only_g != u32::MAX
                 && *nexc == 0
-                && point_map_impl(PointMapImplArgs {
-                    s,
-                    slot,
-                    rel,
-                    schema,
-                    e,
-                    tv,
-                    ver,
-                    pin,
-                    snap,
-                    g: only_g,
-                    map_out: &mut map,
-                })?
+                && point_map_impl(
+                    s, slot, rel, schema, e, tv, ver, pin, snap, only_g, &mut map,
+                )?
             {
                 *map_out = map;
                 return map_exceptions_impl(s, map, schema, exc, nexc);
             }
-            map = scan_begin_part_impl(ScanBeginPartImplArgs {
-                s,
-                slot,
-                rel,
-                schema,
-                e,
-                tv,
-                ver,
-                part: (*pin).part,
-                snap,
-            })?;
+            map = scan_begin_part_impl(s, slot, rel, schema, e, tv, ver, (*pin).part, snap)?;
             *map_out = map;
             map_exceptions_impl(s, map, schema, exc, nexc)
         })
@@ -754,18 +654,18 @@ pub unsafe extern "C" fn sift_cdi_map_patch(
         }
         let mut parent = ptr::null_mut();
         sift_rs_cdi_schema_parent(&*schema, cx, &mut parent)?;
-        sift_rs_cdi_patch_granule_att(SiftRsCdiPatchGranuleAttArgs {
+        sift_rs_cdi_patch_granule_att(
             gm,
-            ncols: (*schema).ncols,
+            (*schema).ncols,
             parent,
-            leaf_attno: ptr::null(),
+            ptr::null(),
             views,
             tids,
             n,
             cx,
-            load_leaves: ptr::null(),
-            load_ctx: ptr::null_mut(),
-        })?;
+            ptr::null(),
+            ptr::null_mut(),
+        )?;
         Ok(gran_remaps(gm))
     })
 }

@@ -28,27 +28,16 @@ pub(super) unsafe fn check_unique(
         sift_r3_bld_unique_end_try(u, false)
     }
 }
-pub(super) struct LeaderEndArgs<'a0> {
-    pub(super) ldr: *mut CParLeader,
-    pub(super) phase: &'a0 mut CParMember,
-    pub(super) leader: *mut sift_abi::HostF2Build,
-    pub(super) live: bool,
-    pub(super) entered: bool,
-    pub(super) ranged: bool,
-    pub(super) dsa: *mut sift_abi::PgDsaArea,
-    pub(super) unwind: bool,
-}
+
 pub(super) unsafe fn leader_end(
-    LeaderEndArgs {
-        ldr,
-        phase,
-        leader,
-        live,
-        entered,
-        ranged,
-        dsa,
-        unwind,
-    }: LeaderEndArgs<'_>,
+    ldr: *mut CParLeader,
+    phase: &mut CParMember,
+    leader: *mut sift_abi::HostF2Build,
+    live: bool,
+    entered: bool,
+    ranged: bool,
+    dsa: *mut sift_abi::PgDsaArea,
+    unwind: bool,
 ) {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -147,16 +136,9 @@ pub unsafe fn sift_r3_f2_build_par(
             entered = setup_ok;
             let mut sh_ptr: *mut CF2BuildShared = ptr::null_mut();
             if live {
-                sh_ptr = init_shared(InitSharedArgs {
-                    ldr: &*ldr,
-                    lay: &lay,
-                    heap,
-                    index,
-                    concurrent: is_conc,
-                    leader,
-                    nworkers,
-                    sort: &mut sort,
-                })?;
+                sh_ptr = init_shared(
+                    &*ldr, &lay, heap, index, is_conc, leader, nworkers, &mut sort,
+                )?;
                 sift_r3_par_barrier_join(
                     &mut phase,
                     (*sh_ptr).phase.as_mut_ptr(),
@@ -186,20 +168,20 @@ pub unsafe fn sift_r3_f2_build_par(
                     sift_r3_f2_build_share(leader, ptr::null_mut(), &mut sh.gens, ptr::null_mut());
                     sift_r3_f2_build_use_range_out(leader, range_out_of(sh_ptr));
                     crate::guard::call_host(|eb| {
-                        sift_r3_f2_build_stage_begin(SiftR3F2BuildStageBeginArgs {
-                            bs: leader,
-                            parallel: true,
-                            direct_spill: sh.direct_spill,
-                            est_stage_bytes: sh.est_stage_bytes,
-                            worker_id: 0,
-                            nparticipants: sh.nparticipants,
+                        sift_r3_f2_build_stage_begin(
+                            leader,
+                            true,
+                            sh.direct_spill,
+                            sh.est_stage_bytes,
+                            0,
+                            sh.nparticipants,
                             dsa,
-                            fileset: sh.fileset.as_mut_ptr().cast(),
-                            slots: (*ldr).parts,
-                            shared_pool_used: (&raw mut sh.pool_used).cast(),
-                            stats: sh.stage_stats.as_mut_ptr().cast(),
-                            err: eb,
-                        })
+                            sh.fileset.as_mut_ptr().cast(),
+                            (*ldr).parts,
+                            (&raw mut sh.pool_used).cast(),
+                            sh.stage_stats.as_mut_ptr().cast(),
+                            eb,
+                        )
                     })?;
                 } else {
                     let hand = (*ldr)
@@ -311,28 +293,10 @@ pub unsafe fn sift_r3_f2_build_par(
             Ok(())
         })();
         if let Err(e) = body {
-            leader_end(LeaderEndArgs {
-                ldr,
-                phase: &mut phase,
-                leader,
-                live,
-                entered,
-                ranged: staged,
-                dsa,
-                unwind: true,
-            });
+            leader_end(ldr, &mut phase, leader, live, entered, staged, dsa, true);
             return Err(e);
         }
-        leader_end(LeaderEndArgs {
-            ldr,
-            phase: &mut phase,
-            leader,
-            live,
-            entered,
-            ranged: staged,
-            dsa,
-            unwind: false,
-        });
+        leader_end(ldr, &mut phase, leader, live, entered, staged, dsa, false);
         *out_ran = live;
         Ok(())
     })
@@ -421,128 +385,140 @@ pub unsafe extern "C" fn sift_rs_f2_build_worker(
     p_1: *mut c_void,
 ) {
     unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_r3_f2_build_worker(p_0.cast(), p_1, eb)
+        sift_pg_base::pg::frame::pg_result(core::ptr::null_mut(), || {
+            sift_r3_f2_build_worker(p_0.cast(), p_1)
         })
     };
 }
 pub unsafe fn sift_r3_f2_build_worker(
     seg: *mut c_void,
     toc: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
-        let cx = sift_r3_mcxt_current();
-        let mut w: CParWorker =
-            sift_pg_base::guard::host_out(core::mem::zeroed(), |output, eb| {
-                sift_r3_par_worker_begin_try(output, toc, eb)
-            })?;
-        let sh_ptr = w.shared.cast::<CF2BuildShared>();
-        let sh = &mut *sh_ptr;
-        let ranged = sh.staged;
-        let (mut outer_b, mut outer_bulk) = (0u32, 0u32);
-        sift_r3_par_worker_enter_globals(w.index, sh.file_private, &mut outer_b, &mut outer_bulk);
-        let bs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_f2_build_begin(w.heap, w.index, sh.nparticipants, output, eb)
-        })?;
-        sift_r3_par_worker_register_abort(bs);
-        if w.restored {
-            let drv = CBuildPtr(bs.cast()).derived_ptr().cast_mut().cast::<u8>();
-            *drv.add(8).cast::<*mut c_void>() = w.snapshot.cast();
-            ptr::copy_nonoverlapping(sh.derived_stamps.as_ptr(), drv.add(16), 48);
-            if sh.derived_probe_offset > 0 {
-                *drv.add(64).cast::<*const u8>() = sh_ptr.cast::<u8>().add(sh.derived_probe_offset);
-            }
-            *drv.add(256).cast::<*mut c_void>() = cx.cast();
-        }
-        let mut sort = CSortCoordinateData {
-            is_worker: true,
-            _pad: [0; 3],
-            n_participants: -1,
-            sharedsort: ptr::null_mut(),
-        };
-        let (mut dsa, mut phase) = (ptr::null_mut(), EMPTY_MEMBER);
-        let body = (|| -> Result<(), SiftError> {
-            if ranged {
-                let splits = sh_ptr.byte_add(sh.range_offset).cast::<CBuildRange>();
-                sift_r3_f2_build_use_ranges(bs, splits, sh.range_count);
-                sift_r3_f2_build_use_range_out(bs, range_out_of(sh_ptr));
-                sift_r3_f2_build_share(bs, ptr::null_mut(), &mut sh.gens, ptr::null_mut());
-                sift_r3_par_fileset_attach_try(sh.fileset.as_mut_ptr(), seg)?;
-                sift_r3_par_tranche_register(sh.dsa_tranche, true);
-                sift_r3_par_dsa_attach_in_place_try(
-                    sh_ptr.byte_add(sh.dsa_offset).cast(),
-                    seg,
-                    &mut dsa,
-                )?;
-                crate::guard::call_host(|eb| {
-                    sift_r3_f2_build_stage_begin(SiftR3F2BuildStageBeginArgs {
-                        bs,
-                        parallel: true,
-                        direct_spill: sh.direct_spill,
-                        est_stage_bytes: sh.est_stage_bytes,
-                        worker_id: sift_r3_par_worker_number() + 1,
-                        nparticipants: sh.nparticipants,
-                        dsa,
-                        fileset: sh.fileset.as_mut_ptr().cast(),
-                        slots: w.parts,
-                        shared_pool_used: (&raw mut sh.pool_used).cast(),
-                        stats: sh.stage_stats.as_mut_ptr().cast(),
-                        err: eb,
-                    })
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        run_status(err, || unsafe {
+            let cx = sift_r3_mcxt_current();
+            let mut w: CParWorker =
+                sift_pg_base::guard::host_out(core::mem::zeroed(), |output, eb| {
+                    sift_r3_par_worker_begin_try(output, toc, eb)
                 })?;
-            } else {
-                sift_r3_par_tranche_register(sh.commit_tranche, false);
-                let hand = w
-                    .parts
-                    .cast::<CBuildHand>()
-                    .add((sift_r3_par_worker_number() + 1) as usize);
-                sift_r3_f2_build_share(bs, hand, &mut sh.gens, sh.commit_lock.as_mut_ptr().cast());
-            }
-            if sh.sort_offset != 0 {
-                sort.sharedsort = sh_ptr.byte_add(sh.sort_offset).cast();
-                sift_r3_par_tuplesort_attach_try(sort.sharedsort, seg)?;
-            }
-            sift_r3_par_barrier_join(&mut phase, sh.phase.as_mut_ptr(), ptr::null_mut());
-            if !ranged {
-                sift_r3_par_barrier_finish(&mut phase);
-            }
-            crate::guard::call_host(|eb| sift_r3_bld_gate_scan_try(eb))?;
-            let mut pscan = ptr::null_mut();
-            sift_r3_par_beginscan_parallel_try(w.heap, scan_of(sh_ptr), &mut pscan)?;
-            let sort_arg = if !sort.sharedsort.is_null() {
-                (&raw mut sort).cast()
-            } else {
-                ptr::null_mut()
-            };
-            let reltuples = sift_pg_base::guard::host_out(0.0f64, |output, eb| {
-                sift_r3_f2_build_scan(bs, w.info, pscan.cast(), false, sort_arg, output, eb)
-            })?;
-            if ranged && worker_stage_ready(sh, bs, &mut phase)? {
-                sift_r3_par_barrier_finish(&mut phase);
-                worker_take_codecs(sh, bs, dsa)?;
-                stage_merge_and_note_tiny(sh, bs)?;
-                if sh.fuse_dp != INVALID_DSA_POINTER {
-                    sift_r3_par_fuse_par_worker_try(
-                        sift_r3_bs_dsa_get_address(dsa, sh.fuse_dp),
-                        sh.fileset.as_mut_ptr(),
-                        dsa,
-                    )?;
-                }
-            }
-            add_counts(
-                sh,
-                reltuples,
-                sift_r3_f2_build_rows(bs),
-                sift_r3_f2_build_parts_written(bs),
+            let sh_ptr = w.shared.cast::<CF2BuildShared>();
+            let sh = &mut *sh_ptr;
+            let ranged = sh.staged;
+            let (mut outer_b, mut outer_bulk) = (0u32, 0u32);
+            sift_r3_par_worker_enter_globals(
+                w.index,
+                sh.file_private,
+                &mut outer_b,
+                &mut outer_bulk,
             );
+            let bs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_f2_build_begin(w.heap, w.index, sh.nparticipants, output, eb)
+            })?;
+            sift_r3_par_worker_register_abort(bs);
+            if w.restored {
+                let drv = CBuildPtr(bs.cast()).derived_ptr().cast_mut().cast::<u8>();
+                *drv.add(8).cast::<*mut c_void>() = w.snapshot.cast();
+                ptr::copy_nonoverlapping(sh.derived_stamps.as_ptr(), drv.add(16), 48);
+                if sh.derived_probe_offset > 0 {
+                    *drv.add(64).cast::<*const u8>() =
+                        sh_ptr.cast::<u8>().add(sh.derived_probe_offset);
+                }
+                *drv.add(256).cast::<*mut c_void>() = cx.cast();
+            }
+            let mut sort = CSortCoordinateData {
+                is_worker: true,
+                _pad: [0; 3],
+                n_participants: -1,
+                sharedsort: ptr::null_mut(),
+            };
+            let (mut dsa, mut phase) = (ptr::null_mut(), EMPTY_MEMBER);
+            let body = (|| -> Result<(), SiftError> {
+                if ranged {
+                    let splits = sh_ptr.byte_add(sh.range_offset).cast::<CBuildRange>();
+                    sift_r3_f2_build_use_ranges(bs, splits, sh.range_count);
+                    sift_r3_f2_build_use_range_out(bs, range_out_of(sh_ptr));
+                    sift_r3_f2_build_share(bs, ptr::null_mut(), &mut sh.gens, ptr::null_mut());
+                    sift_r3_par_fileset_attach_try(sh.fileset.as_mut_ptr(), seg)?;
+                    sift_r3_par_tranche_register(sh.dsa_tranche, true);
+                    sift_r3_par_dsa_attach_in_place_try(
+                        sh_ptr.byte_add(sh.dsa_offset).cast(),
+                        seg,
+                        &mut dsa,
+                    )?;
+                    crate::guard::call_host(|eb| {
+                        sift_r3_f2_build_stage_begin(
+                            bs,
+                            true,
+                            sh.direct_spill,
+                            sh.est_stage_bytes,
+                            sift_r3_par_worker_number() + 1,
+                            sh.nparticipants,
+                            dsa,
+                            sh.fileset.as_mut_ptr().cast(),
+                            w.parts,
+                            (&raw mut sh.pool_used).cast(),
+                            sh.stage_stats.as_mut_ptr().cast(),
+                            eb,
+                        )
+                    })?;
+                } else {
+                    sift_r3_par_tranche_register(sh.commit_tranche, false);
+                    let hand = w
+                        .parts
+                        .cast::<CBuildHand>()
+                        .add((sift_r3_par_worker_number() + 1) as usize);
+                    sift_r3_f2_build_share(
+                        bs,
+                        hand,
+                        &mut sh.gens,
+                        sh.commit_lock.as_mut_ptr().cast(),
+                    );
+                }
+                if sh.sort_offset != 0 {
+                    sort.sharedsort = sh_ptr.byte_add(sh.sort_offset).cast();
+                    sift_r3_par_tuplesort_attach_try(sort.sharedsort, seg)?;
+                }
+                sift_r3_par_barrier_join(&mut phase, sh.phase.as_mut_ptr(), ptr::null_mut());
+                if !ranged {
+                    sift_r3_par_barrier_finish(&mut phase);
+                }
+                crate::guard::call_host(|eb| sift_r3_bld_gate_scan_try(eb))?;
+                let mut pscan = ptr::null_mut();
+                sift_r3_par_beginscan_parallel_try(w.heap, scan_of(sh_ptr), &mut pscan)?;
+                let sort_arg = if !sort.sharedsort.is_null() {
+                    (&raw mut sort).cast()
+                } else {
+                    ptr::null_mut()
+                };
+                let reltuples = sift_pg_base::guard::host_out(0.0f64, |output, eb| {
+                    sift_r3_f2_build_scan(bs, w.info, pscan.cast(), false, sort_arg, output, eb)
+                })?;
+                if ranged && worker_stage_ready(sh, bs, &mut phase)? {
+                    sift_r3_par_barrier_finish(&mut phase);
+                    worker_take_codecs(sh, bs, dsa)?;
+                    stage_merge_and_note_tiny(sh, bs)?;
+                    if sh.fuse_dp != INVALID_DSA_POINTER {
+                        sift_r3_par_fuse_par_worker_try(
+                            sift_r3_bs_dsa_get_address(dsa, sh.fuse_dp),
+                            sh.fileset.as_mut_ptr(),
+                            dsa,
+                        )?;
+                    }
+                }
+                add_counts(
+                    sh,
+                    reltuples,
+                    sift_r3_f2_build_rows(bs),
+                    sift_r3_f2_build_parts_written(bs),
+                );
+                Ok(())
+            })();
+            if let Err(e) = body {
+                worker_end(&mut w, &mut phase, bs, dsa, outer_b, outer_bulk, true);
+                return Err(e);
+            }
+            worker_end(&mut w, &mut phase, bs, dsa, outer_b, outer_bulk, false);
             Ok(())
-        })();
-        if let Err(e) = body {
-            worker_end(&mut w, &mut phase, bs, dsa, outer_b, outer_bulk, true);
-            return Err(e);
-        }
-        worker_end(&mut w, &mut phase, bs, dsa, outer_b, outer_bulk, false);
-        Ok(())
+        })
     })
 }

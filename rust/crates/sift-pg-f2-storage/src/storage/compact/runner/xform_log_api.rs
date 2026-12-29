@@ -4,8 +4,7 @@ use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::compact::xform::batch::sift_rs_xform_read_part_ev;
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::compact::xform::gc::{
-    SiftRsXformMoveEventFullArgs, sift_rs_xform_move_event_full, sift_rs_xform_part_blocks_full,
-    sift_rs_xform_prune_full,
+    sift_rs_xform_move_event_full, sift_rs_xform_part_blocks_full, sift_rs_xform_prune_full,
 };
 use crate::f2::storage::compact::xform::log::{
     CSiftTransformPrepared, CSiftU64SetPrefix, sift_rs_xform_encode_inline_full,
@@ -15,10 +14,10 @@ use crate::f2::storage::compact::xform::ops::sift_rs_xform_max_seq_at_ver;
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
 use crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit;
 pub(crate) use crate::storage::compact::runner::xform_rcache_api::{
-    RcacheInstallTryArgs, RcacheLookupTryArgs, find_lineage_ref_try, note_full_sort,
-    note_root_read, note_root_write, open_part_try, parse_root_bytes_try, part_blocks_raw_try,
-    rcache_install_or_invalidate, rcache_install_try, rcache_lookup_part_try, rcache_lookup_try,
-    read_meta_dir_try, read_root_try, read_sec_raw_try, with_scratch_mcxt,
+    find_lineage_ref_try, note_full_sort, note_root_read, note_root_write, open_part_try,
+    parse_root_bytes_try, part_blocks_raw_try, rcache_install_or_invalidate, rcache_install_try,
+    rcache_lookup_part_try, rcache_lookup_try, read_meta_dir_try, read_root_try, read_sec_raw_try,
+    with_scratch_mcxt,
 };
 pub use crate::storage::compact::runner::xform_rcache_api::{
     sift_transform_read_root, sift_transform_root_free,
@@ -170,16 +169,7 @@ pub unsafe extern "C" fn sift_transform_move_event(
 ) -> bool {
     unsafe {
         pg_result_out(rel, false, |applied| {
-            sift_rs_xform_move_event_full(SiftRsXformMoveEventFullArgs {
-                rel,
-                slot,
-                gen_val: part_gen,
-                header,
-                cut,
-                to,
-                nto,
-                applied_out: applied,
-            })
+            sift_rs_xform_move_event_full(rel, slot, part_gen, header, cut, to, nto, applied)
         })
     }
 }

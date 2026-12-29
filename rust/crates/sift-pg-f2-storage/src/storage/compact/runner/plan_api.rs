@@ -5,12 +5,9 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
-use crate::f2::storage::compact::hybrid::splice::{
-    SiftRsHybLookupSpliceFullArgs, sift_rs_hyb_lookup_splice_full,
-};
+use crate::f2::storage::compact::hybrid::splice::sift_rs_hyb_lookup_splice_full;
 use crate::f2::storage::compact::plan::{
-    SiftRsCompactPlanGroupsArgs, sift_rs_compact_candidates, sift_rs_compact_plan_all_cut,
-    sift_rs_compact_plan_groups,
+    sift_rs_compact_candidates, sift_rs_compact_plan_all_cut, sift_rs_compact_plan_groups,
 };
 use crate::f2::storage::part::base::api::sift_part_read_section;
 use crate::storage::compact::runner::pg_try::{CSiftCompactChain, CSiftCompactGroup};
@@ -95,17 +92,17 @@ pub unsafe extern "C" fn sift_compact_plan_cut(
 ) -> *mut CSiftCompactGroup {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            sift_rs_compact_plan_groups(SiftRsCompactPlanGroupsArgs {
-                parts: opt_slice(parts.cast(), nparts.max(0) as usize),
-                before: ptr::null(),
-                nbefore: 0,
-                has_before: false,
+            sift_rs_compact_plan_groups(
+                opt_slice(parts.cast(), nparts.max(0) as usize),
+                ptr::null(),
+                0,
+                false,
                 budget,
-                cut: cut.cast(),
-                chain: ptr::null(),
+                cut.cast(),
+                ptr::null(),
                 ngroups,
-                out_ptr: ptr::from_mut(out).cast(),
-            })
+                ptr::from_mut(out).cast(),
+            )
         })
     }
 }
@@ -137,17 +134,17 @@ pub unsafe extern "C" fn sift_compact_plan_chained_cut(
             ptr::null_mut()
         };
         pg_result_out(rel, ptr::null_mut(), |out| {
-            sift_rs_compact_plan_groups(SiftRsCompactPlanGroupsArgs {
-                parts: opt_slice(parts.cast(), nparts.max(0) as usize),
-                before: ptr::null(),
-                nbefore: 0,
-                has_before: false,
+            sift_rs_compact_plan_groups(
+                opt_slice(parts.cast(), nparts.max(0) as usize),
+                ptr::null(),
+                0,
+                false,
                 budget,
-                cut: cut.cast(),
-                chain: chain.cast(),
+                cut.cast(),
+                chain.cast(),
                 ngroups,
-                out_ptr: ptr::from_mut(out).cast(),
-            })
+                ptr::from_mut(out).cast(),
+            )
         })
     }
 }
@@ -162,17 +159,17 @@ pub unsafe extern "C" fn sift_compact_plan_rewrites_cut(
 ) -> *mut CSiftCompactGroup {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            sift_rs_compact_plan_groups(SiftRsCompactPlanGroupsArgs {
-                parts: opt_slice(parts.cast(), nparts.max(0) as usize),
-                before: before.cast(),
+            sift_rs_compact_plan_groups(
+                opt_slice(parts.cast(), nparts.max(0) as usize),
+                before.cast(),
                 nbefore,
-                has_before: true,
+                true,
                 budget,
-                cut: cut.cast(),
-                chain: ptr::null(),
+                cut.cast(),
+                ptr::null(),
                 ngroups,
-                out_ptr: ptr::from_mut(out).cast(),
-            })
+                ptr::from_mut(out).cast(),
+            )
         })
     }
 }
@@ -264,23 +261,23 @@ pub unsafe fn sift_hybrid_lookup_splice(
         );
         let budget = (sift_f2c_mem_budget(h.mem.cast()) / 4) as u64;
         pg_rs_call_out(h.rel, ptr::null_mut(), |res, eb| {
-            sift_rs_hyb_lookup_splice_full(SiftRsHybLookupSpliceFullArgs {
-                in_parts: h.in_parts,
-                ngens: h.ngens,
-                dp: &h.dp,
-                derived_hdr: view.header.as_ptr().cast(),
+            sift_rs_hyb_lookup_splice_full(
+                h.in_parts,
+                h.ngens,
+                &h.dp,
+                view.header.as_ptr().cast(),
                 n_out,
-                where_str: view.where_str,
-                derived_cubes: cube.cast(),
-                derived_sketches: sketches.cast(),
+                view.where_str,
+                cube.cast(),
+                sketches.cast(),
                 ncubes,
                 grans,
                 ng,
-                dict_budget: budget,
-                out_ptr: res,
-                len_out: len,
-                err: eb,
-            })
+                budget,
+                res,
+                len,
+                eb,
+            )
         })
     }
 }

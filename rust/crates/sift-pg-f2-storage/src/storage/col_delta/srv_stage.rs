@@ -2,9 +2,7 @@ use crate::f2::manifest::col_delta::sift_col_delta_encode;
 use crate::f2::manifest::col_delta::stage::sift_col_delta_stage_part_bytes;
 use crate::f2::manifest::col_delta_batch::sift_col_delta_decode_move;
 use crate::f2::manifest::col_delta_diff::{CSiftF2DiffResult, sift_f2_col_delta_admit_index};
-use crate::f2::manifest::col_delta_idx::{
-    SiftCdiPrepareArgs, sift_cdi_prepare, sift_cdi_time_flags,
-};
+use crate::f2::manifest::col_delta_idx::{sift_cdi_prepare, sift_cdi_time_flags};
 use crate::f2::manifest::col_delta_types::{
     CSiftColDeltaCol, CSiftColDeltaMove, CSiftColDeltaTarget, SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR,
     SIFT_COL_DELTA_MAX_REC_BYTES,
@@ -14,11 +12,10 @@ use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartTailView, CSiftPar
 use crate::f2::storage::col_delta::remap::{remap_lookup_impl, remap_own_end};
 use crate::f2::storage::col_delta::{
     CD_MAX_PAGES, CD_PAGE_ROOM, CD_STAGE_BYTES, CF2KeyRange, CPlanSnapshotPrefix,
-    CSiftF2GranuleBufPrefix, CSiftF2Loc, SiftCdPgLocateOrdTryArgs, SiftCdPgLocatePubIfTryArgs,
-    SiftCdPgStageActionTryArgs, SiftCdPgStageUpdPrepTryArgs, cd_anchor_of, check_interrupts,
-    run_pg, run_pg_out, sift_cd_pg_col_info, sift_cd_pg_diff_env_info,
-    sift_cd_pg_horizon_pinned_try, sift_cd_pg_locate_ord_try, sift_cd_pg_locate_pub_if_try,
-    sift_cd_pg_mcxt_op, sift_cd_pg_misc_hook, sift_cd_pg_rel_info, sift_cd_pg_stage_action_try,
+    CSiftF2GranuleBufPrefix, CSiftF2Loc, cd_anchor_of, check_interrupts, run_pg, run_pg_out,
+    sift_cd_pg_col_info, sift_cd_pg_diff_env_info, sift_cd_pg_horizon_pinned_try,
+    sift_cd_pg_locate_ord_try, sift_cd_pg_locate_pub_if_try, sift_cd_pg_mcxt_op,
+    sift_cd_pg_misc_hook, sift_cd_pg_rel_info, sift_cd_pg_stage_action_try,
     sift_cd_pg_stage_fields, sift_cd_pg_stage_upd_prep_try, sift_host_mcxt_register_cb,
 };
 use crate::f2::storage::common::{err_from_buf, pg_alloc_in};
@@ -229,16 +226,14 @@ unsafe fn not_moved_on_cb(
             let pgen = (*gb.pin).part_gen;
             let tid = *gb.tids.add(row as usize);
             crate::f2::storage::col_delta::remap::sift_cdi_remap_is_current(
-                crate::f2::storage::col_delta::remap::SiftCdiRemapIsCurrentArgs {
-                    rel: cur.index,
-                    entry,
-                    part_gen: pgen,
-                    granule_id: gb.granule_id,
-                    row: row as u16,
-                    raw_tid: tid,
-                    tail_out: cur.tail,
-                    rebuilt: &mut rebuilt,
-                },
+                cur.index,
+                entry,
+                pgen,
+                gb.granule_id,
+                row as u16,
+                tid,
+                cur.tail,
+                &mut rebuilt,
             )
         };
         if rebuilt {
@@ -301,19 +296,17 @@ unsafe fn locate_remapped_cb(
                 for d in sift_pg_base::guard::opt_slice(list.parts, list.nparts as usize) {
                     if d.part_gen == hit.part_gen {
                         let mut ok = false;
-                        let mut oeb = SiftErrBuf::default();
-                        let ost = sift_cd_pg_locate_ord_try(SiftCdPgLocateOrdTryArgs {
-                            index: cur.index,
-                            store: cur.store,
-                            e: &entry,
+                        let _oeb = SiftErrBuf::default();
+                        sift_cd_pg_locate_ord_try(
+                            cur.index,
+                            cur.store,
+                            &entry,
                             d,
-                            g: hit.granule_id,
-                            row: hit.row,
+                            hit.granule_id,
+                            hit.row,
                             loc,
-                            ok_out: &mut ok,
-                            err: &mut oeb,
-                        });
-                        sift_pg_base::pg::error::check_status(ost, &oeb)?;
+                            &mut ok,
+                        )?;
                         if ok {
                             if !cur.tail.is_null() {
                                 *cur.tail = tv;
@@ -361,19 +354,19 @@ pub(crate) unsafe fn locate_published_impl(
         };
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
-        let st = sift_cd_pg_locate_pub_if_try(SiftCdPgLocatePubIfTryArgs {
+        let st = sift_cd_pg_locate_pub_if_try(
             index,
             store,
             tid,
             range,
-            accept: not_moved_on_cb,
-            remap: locate_remapped_cb,
-            arg: (&raw mut current).cast(),
+            not_moved_on_cb,
+            locate_remapped_cb,
+            (&raw mut current).cast(),
             loc,
             pins,
-            ok_out: &mut ok,
-            err: &mut eb,
-        });
+            &mut ok,
+            &mut eb,
+        );
         sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(ok)
     }
@@ -407,12 +400,17 @@ pub unsafe extern "C" fn sift_cdi_flush_remapped_delete(
             return Ok(());
         }
         let mut eeb = SiftErrBuf::default();
-        let a = SiftCdPgStageActionTryArgs {
-            rec: ptr::null(),
-            anchor_tid: 0,
-            err: &mut eeb,
-        };
-        let est = sift_cd_pg_stage_action_try(index, st, 1, ptr::null(), SIFT_STAGE_FLUSH, 0, a);
+        let est = sift_cd_pg_stage_action_try(
+            index,
+            st,
+            1,
+            ptr::null(),
+            SIFT_STAGE_FLUSH,
+            0,
+            ptr::null(),
+            0,
+            &mut eeb,
+        );
         sift_pg_base::pg::error::check_status(est, &eeb)?;
         sift_cdi_cache_staged_changed(st);
         Ok(())
@@ -440,21 +438,21 @@ unsafe fn stage_update_impl(
         );
         let pst = {
             let (nt, xi, cm, sub, sk) = (&mut new_tid, &mut xid, &mut cmax, &mut is_sub, &mut skip);
-            sift_cd_pg_stage_upd_prep_try(SiftCdPgStageUpdPrepTryArgs {
+            sift_cd_pg_stage_upd_prep_try(
                 env,
                 oldt,
                 newt,
                 queued,
                 index_unchanged,
-                new_tid_out: nt,
-                xid_out: xi,
-                cmax_out: cm,
-                is_sub_out: sub,
-                skip_out: sk,
-                res_out: &mut res,
-                store_out: &mut store,
-                err: &mut peb,
-            })
+                nt,
+                xi,
+                cm,
+                sub,
+                sk,
+                &mut res,
+                &mut store,
+                &mut peb,
+            )
         };
         sift_pg_base::pg::error::check_status(pst, &peb)?;
         if skip || res.pred != SIFT_PRED_BOTH || res.key_changed || res.leaves.rejected {
@@ -505,19 +503,19 @@ unsafe fn stage_update_impl(
             res.leaves.leaf.as_ptr(),
             res.leaves.nchanged,
         );
-        let ncols = sift_cdi_prepare(SiftCdiPrepareArgs {
-            cols: cols.as_mut_ptr(),
-            flags_out: &mut flags,
-            subxid: is_sub,
-            time_flags: tflags,
+        let ncols = sift_cdi_prepare(
+            cols.as_mut_ptr(),
+            &mut flags,
+            is_sub,
+            tflags,
             new_tid,
-            kinds: f.kinds.cast(),
-            leaf: res.leaves.leaf.as_ptr(),
-            cell: res.leaves.cell.as_ptr(),
-            key_absent: absent.as_ptr(),
-            group_replace: res.leaves.group_replace.as_ptr(),
-            nleaf: res.leaves.nchanged,
-        });
+            f.kinds.cast(),
+            res.leaves.leaf.as_ptr(),
+            res.leaves.cell.as_ptr(),
+            absent.as_ptr(),
+            res.leaves.group_replace.as_ptr(),
+            res.leaves.nchanged,
+        );
         if ncols == 0 {
             return Ok(false);
         }
@@ -566,12 +564,17 @@ unsafe fn stage_update_impl(
                     (*range).lo.as_ptr()
                 };
                 let mut reb = SiftErrBuf::default();
-                let a = SiftCdPgStageActionTryArgs {
-                    rec: ptr::null(),
-                    anchor_tid: 0,
-                    err: &mut reb,
-                };
-                let rst = sift_cd_pg_stage_action_try(index.cast(), st, 0, lo, 0, 0, a);
+                let rst = sift_cd_pg_stage_action_try(
+                    index.cast(),
+                    st,
+                    0,
+                    lo,
+                    0,
+                    0,
+                    ptr::null(),
+                    0,
+                    &mut reb,
+                );
                 sift_pg_base::pg::error::check_status(rst, &reb)?;
             }
             return Ok(false);
@@ -628,9 +631,8 @@ unsafe fn stage_update_impl(
                 cache.pinned
             } else {
                 let mut p = false;
-                let mut heb = SiftErrBuf::default();
-                let hst = sift_cd_pg_horizon_pinned_try(index.cast(), &mut p, &mut heb);
-                sift_pg_base::pg::error::check_status(hst, &heb)?;
+                let _heb = SiftErrBuf::default();
+                sift_cd_pg_horizon_pinned_try(index.cast(), &mut p)?;
                 cache.pinned_checked = true;
                 cache.pinned = p;
                 p
@@ -660,11 +662,6 @@ unsafe fn stage_update_impl(
             }
         }
         let mut web = SiftErrBuf::default();
-        let a = SiftCdPgStageActionTryArgs {
-            rec: rec.as_ptr(),
-            anchor_tid,
-            err: &mut web,
-        };
         let wst = sift_cd_pg_stage_action_try(
             index.cast(),
             st,
@@ -672,7 +669,9 @@ unsafe fn stage_update_impl(
             loc.entry.key_lo.as_ptr(),
             loc.entry.part_id,
             loc.entry.manifest_gen,
-            a,
+            rec.as_ptr(),
+            anchor_tid,
+            &mut web,
         );
         sift_pg_base::pg::error::check_status(wst, &web)?;
         if cache.is_staged_built() {
@@ -692,11 +691,6 @@ unsafe fn stage_update_impl(
         );
         if !host_stage.is_null() && (*host_stage).bytes >= CD_STAGE_BYTES {
             let mut feb = SiftErrBuf::default();
-            let a = SiftCdPgStageActionTryArgs {
-                rec: ptr::null(),
-                anchor_tid: 0,
-                err: &mut feb,
-            };
             let fst = sift_cd_pg_stage_action_try(
                 index.cast(),
                 st,
@@ -704,7 +698,9 @@ unsafe fn stage_update_impl(
                 ptr::null(),
                 SIFT_STAGE_PRESSURE,
                 0,
-                a,
+                ptr::null(),
+                0,
+                &mut feb,
             );
             sift_pg_base::pg::error::check_status(fst, &feb)?;
             sift_cdi_cache_staged_changed(st);

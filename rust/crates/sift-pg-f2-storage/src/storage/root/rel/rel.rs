@@ -83,12 +83,10 @@ sift_pg_base::pg_backend_local! {
         const { RefCell::new((Vec::new(), Vec::new())) };
 }
 use super::prims::{
-    SiftF2s3RelHrefBoundsTryArgs, SiftF2s3RelKeyOfTryArgs, SiftF2s3RelMakeRowTryArgs,
-    SiftF2s3RelStageAddTryArgs, SiftF2s3RelStagePrepTryArgs, sift_f2s3_rel_build_prep_try,
-    sift_f2s3_rel_def_info, sift_f2s3_rel_holds_check_try, sift_f2s3_rel_href_bounds_try,
-    sift_f2s3_rel_key_of_try, sift_f2s3_rel_make_row_try, sift_f2s3_rel_schema_col_info,
-    sift_f2s3_rel_scope_key_order_try, sift_f2s3_rel_spec_sizes, sift_f2s3_rel_stage_add_try,
-    sift_f2s3_rel_stage_prep_try, sift_f2s3_rel_val_info,
+    sift_f2s3_rel_build_prep_try, sift_f2s3_rel_def_info, sift_f2s3_rel_holds_check_try,
+    sift_f2s3_rel_href_bounds_try, sift_f2s3_rel_key_of_try, sift_f2s3_rel_make_row_try,
+    sift_f2s3_rel_schema_col_info, sift_f2s3_rel_scope_key_order_try, sift_f2s3_rel_spec_sizes,
+    sift_f2s3_rel_stage_add_try, sift_f2s3_rel_stage_prep_try, sift_f2s3_rel_val_info,
 };
 pub unsafe fn sift_f2_def_kind(d: *const c_void) -> i32 {
     let mut info = CColDefInfo::default();
@@ -176,14 +174,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                 let mut ceb = SiftErrBuf::default();
                 let mut ctx = CRelBuildCtx::default();
                 let (mut defs_ptr, mut is_json_ptr) = (ptr::null_mut(), ptr::null_mut());
-                let st = sift_f2s3_rel_build_prep_try(
-                    index,
-                    &mut ctx,
-                    &mut defs_ptr,
-                    &mut is_json_ptr,
-                    &mut ceb,
-                );
-                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                sift_f2s3_rel_build_prep_try(index, &mut ctx, &mut defs_ptr, &mut is_json_ptr)?;
                 if !ctx.cached.is_null() {
                     *out = ctx.cached;
                     return Ok(());
@@ -468,16 +459,16 @@ pub unsafe extern "C" fn sift_f2_key_of(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_f2s3_rel_key_of_try(SiftF2s3RelKeyOfTryArgs {
-                r: r.cast(),
+            sift_f2s3_rel_key_of_try(
+                r.cast(),
                 f,
                 cells,
-                tid: tid.cast(),
-                values: values.cast(),
+                tid.cast(),
+                values.cast(),
                 isnull,
                 key,
-                err: eb,
-            })
+                eb,
+            )
         });
     }
 }
@@ -526,19 +517,19 @@ pub unsafe extern "C" fn sift_f2_row(
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
-            sift_f2s3_rel_make_row_try(SiftF2s3RelMakeRowTryArgs {
+            sift_f2s3_rel_make_row_try(
                 index,
                 f,
                 rowcxt,
-                tid: tid.cast(),
-                values: values.cast(),
+                tid.cast(),
+                values.cast(),
                 isnull,
                 cells,
                 elem,
                 key,
-                writing: false,
-                err: eb,
-            })
+                false,
+                eb,
+            )
         });
     }
 }
@@ -556,19 +547,19 @@ pub unsafe extern "C" fn sift_f2_write_row(
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
-            sift_f2s3_rel_make_row_try(SiftF2s3RelMakeRowTryArgs {
+            sift_f2s3_rel_make_row_try(
                 index,
                 f,
                 rowcxt,
-                tid: tid.cast(),
-                values: values.cast(),
+                tid.cast(),
+                values.cast(),
                 isnull,
                 cells,
                 elem,
                 key,
-                writing: true,
-                err: eb,
-            })
+                true,
+                eb,
+            )
         });
     }
 }
@@ -581,17 +572,17 @@ pub unsafe extern "C" fn sift_f2_href_row_bounds(
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
-            sift_f2s3_rel_href_bounds_try(SiftF2s3RelHrefBoundsTryArgs {
+            sift_f2s3_rel_href_bounds_try(
                 index,
-                heap: ptr::null_mut(),
-                tup: ptr::null_mut(),
-                values: values.cast(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                values.cast(),
                 isnull,
                 key,
-                row_b: row_b.cast(),
-                from_tuple: false,
-                err: eb,
-            })
+                row_b.cast(),
+                false,
+                eb,
+            )
         });
     }
 }
@@ -604,17 +595,17 @@ pub unsafe extern "C" fn sift_f2_href_tuple_bounds(
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
-            sift_f2s3_rel_href_bounds_try(SiftF2s3RelHrefBoundsTryArgs {
+            sift_f2s3_rel_href_bounds_try(
                 index,
                 heap,
-                tup: tup.cast(),
-                values: ptr::null(),
-                isnull: ptr::null(),
+                tup.cast(),
+                ptr::null(),
+                ptr::null(),
                 key,
-                row_b: row_b.cast(),
-                from_tuple: true,
-                err: eb,
-            })
+                row_b.cast(),
+                true,
+                eb,
+            )
         });
     }
 }
@@ -635,29 +626,29 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                 let mut stage = ptr::null_mut();
                 let mut row_source: c_int = 0;
                 let mut tid = 0u64;
-                let st = sift_f2s3_rel_stage_prep_try(SiftF2s3RelStagePrepTryArgs {
+                let st = sift_f2s3_rel_stage_prep_try(
                     index,
                     f,
-                    col_rel_out: &mut col_rel,
-                    rowcxt_out: &mut rowcxt,
-                    stage_out: &mut stage,
-                    row_source_out: &mut row_source,
-                    tid_in: heap_tid.cast(),
-                    tid_out: &mut tid,
-                    err: &mut ceb,
-                });
+                    &mut col_rel,
+                    &mut rowcxt,
+                    &mut stage,
+                    &mut row_source,
+                    heap_tid.cast(),
+                    &mut tid,
+                    &mut ceb,
+                );
                 sift_pg_base::pg::error::check_status(st, &ceb)?;
                 if by.provisional && row_source == SIFT_STAGE_HEAP_REFS {
-                    let st = sift_f2s3_rel_stage_add_try(SiftF2s3RelStageAddTryArgs {
+                    let st = sift_f2s3_rel_stage_add_try(
                         index,
-                        st_ptr: stage,
-                        key: ptr::null(),
+                        stage,
+                        ptr::null(),
                         tid,
                         by,
-                        cells: ptr::null(),
-                        elem: ptr::null(),
-                        err: &mut ceb,
-                    });
+                        ptr::null(),
+                        ptr::null(),
+                        &mut ceb,
+                    );
                     sift_pg_base::pg::error::check_status(st, &ceb)?;
                     return Ok(());
                 }
@@ -672,28 +663,28 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                     if row_source == SIFT_STAGE_HEAP_REFS {
                         let mut row_b = [0u8; 160];
                         let old = sift_f2s3_chk_mcxt_switch(rowcxt);
-                        let kst = sift_f2s3_rel_key_of_try(SiftF2s3RelKeyOfTryArgs {
-                            r: col_rel,
+                        let kst = sift_f2s3_rel_key_of_try(
+                            col_rel,
                             f,
-                            cells: cells.as_mut_ptr(),
-                            tid: heap_tid.cast(),
-                            values: values.cast(),
+                            cells.as_mut_ptr(),
+                            heap_tid.cast(),
+                            values.cast(),
                             isnull,
-                            key: key.as_mut_ptr(),
-                            err: &mut ceb,
-                        });
+                            key.as_mut_ptr(),
+                            &mut ceb,
+                        );
                         let bst = if kst == SiftStatus::Ok {
-                            sift_f2s3_rel_href_bounds_try(SiftF2s3RelHrefBoundsTryArgs {
+                            sift_f2s3_rel_href_bounds_try(
                                 index,
-                                heap: ptr::null_mut(),
-                                tup: ptr::null_mut(),
-                                values: values.cast(),
+                                ptr::null_mut(),
+                                ptr::null_mut(),
+                                values.cast(),
                                 isnull,
-                                key: key.as_ptr(),
-                                row_b: row_b.as_mut_ptr().cast(),
-                                from_tuple: false,
-                                err: &mut ceb,
-                            })
+                                key.as_ptr(),
+                                row_b.as_mut_ptr().cast(),
+                                false,
+                                &mut ceb,
+                            )
                         } else {
                             kst
                         };
@@ -703,16 +694,16 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                             return Err(err_from_buf(bst, &ceb));
                         }
                         by.row_bounds = row_b.as_ptr().cast();
-                        let ast = sift_f2s3_rel_stage_add_try(SiftF2s3RelStageAddTryArgs {
+                        let ast = sift_f2s3_rel_stage_add_try(
                             index,
-                            st_ptr: stage,
-                            key: key.as_ptr(),
+                            stage,
+                            key.as_ptr(),
                             tid,
                             by,
-                            cells: ptr::null(),
-                            elem: ptr::null(),
-                            err: &mut ceb,
-                        });
+                            ptr::null(),
+                            ptr::null(),
+                            &mut ceb,
+                        );
                         pg_mcxt_reset(rowcxt);
                         sift_pg_base::pg::error::check_status(ast, &ceb)?;
                         return Ok(());
@@ -723,33 +714,33 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                     for e in &mut elems[..nc] {
                         *e = ptr::null_mut();
                     }
-                    let mst = sift_f2s3_rel_make_row_try(SiftF2s3RelMakeRowTryArgs {
+                    let mst = sift_f2s3_rel_make_row_try(
                         index,
                         f,
                         rowcxt,
-                        tid: heap_tid.cast(),
-                        values: values.cast(),
+                        heap_tid.cast(),
+                        values.cast(),
                         isnull,
-                        cells: cells.as_mut_ptr(),
-                        elem: elems.as_mut_ptr(),
-                        key: key.as_mut_ptr(),
-                        writing: true,
-                        err: &mut ceb,
-                    });
+                        cells.as_mut_ptr(),
+                        elems.as_mut_ptr(),
+                        key.as_mut_ptr(),
+                        true,
+                        &mut ceb,
+                    );
                     if mst != SiftStatus::Ok {
                         pg_mcxt_reset(rowcxt);
                         return Err(err_from_buf(mst, &ceb));
                     }
-                    let ast = sift_f2s3_rel_stage_add_try(SiftF2s3RelStageAddTryArgs {
+                    let ast = sift_f2s3_rel_stage_add_try(
                         index,
-                        st_ptr: stage,
-                        key: key.as_ptr(),
+                        stage,
+                        key.as_ptr(),
                         tid,
                         by,
-                        cells: cells.as_ptr(),
-                        elem: elems.as_ptr().cast(),
-                        err: &mut ceb,
-                    });
+                        cells.as_ptr(),
+                        elems.as_ptr().cast(),
+                        &mut ceb,
+                    );
                     pg_mcxt_reset(rowcxt);
                     sift_pg_base::pg::error::check_status(ast, &ceb)?;
                     Ok(())

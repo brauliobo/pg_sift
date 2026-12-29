@@ -53,27 +53,16 @@ pub(super) struct PackGroupC {
     pub(super) slots: [c_int; SIFT_PACKED_MAX_SLOTS],
     pub(super) n: c_int,
 }
-pub(crate) struct SiftF2s3PackMatchSwapRsArgs {
-    pub(crate) c: *const PackCand,
-    pub(crate) slots: *const c_int,
-    pub(crate) n: c_int,
-    pub(crate) parts: *const CSiftPartDesc,
-    pub(crate) np: c_int,
-    pub(crate) out_slot_idx: *mut c_int,
-    pub(crate) out_live_idx: *mut c_int,
-    pub(crate) out_rel_blk: *mut u32,
-}
+
 pub(crate) unsafe fn sift_f2s3_pack_match_swap_rs(
-    SiftF2s3PackMatchSwapRsArgs {
-        c,
-        slots,
-        n,
-        parts,
-        np,
-        out_slot_idx,
-        out_live_idx,
-        out_rel_blk,
-    }: SiftF2s3PackMatchSwapRsArgs,
+    c: *const PackCand,
+    slots: *const c_int,
+    n: c_int,
+    parts: *const CSiftPartDesc,
+    np: c_int,
+    out_slot_idx: *mut c_int,
+    out_live_idx: *mut c_int,
+    out_rel_blk: *mut u32,
 ) -> c_int {
     unsafe {
         let nu = usize::try_from(n).unwrap_or(0).min(SIFT_PACKED_MAX_SLOTS);
@@ -117,9 +106,8 @@ unsafe fn survey_part(
     cands: &mut Vec<PackCand>,
 ) -> Result<(), SiftError> {
     let mut len = 0u32;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_f2s3_pack_item_len_try(rel, d, e.part_id as u32, &mut len, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    let _eb = SiftErrBuf::default();
+    unsafe { sift_f2s3_pack_item_len_try(rel, d, e.part_id as u32, &mut len) }?;
     if len == 0 {
         return Ok(());
     }

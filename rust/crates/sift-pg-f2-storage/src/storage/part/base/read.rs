@@ -10,14 +10,12 @@ use crate::f2::storage::part::base::wide::{wide_read_bytes_impl, wide_read_range
 use crate::f2::storage::part::base::{
     CBlockReq, CCopySlice, CSecDecoded, CSecDirEntry, SIFT_PAGE_PAYLOAD,
     SIFT_PART_FLAG_INLINE_STREAM, SIFT_SEC_DECOMP_MAX, SIFT_SEC_FLAG_BLOCKED,
-    SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC,
-    SiftR3PartBlockedDecompAllTryArgs, SiftR3PartDecompSectionTryArgs,
-    SiftR3PartIosExecSlicesTryArgs, part_decoded_slot, part_extents, part_extlist_pages,
-    part_flags, part_header_blk, part_inline_len, part_inline_payload, part_is_packed,
-    part_nextlist_pages, part_nsec, part_pagestart, part_part_gen, part_part_id, part_remote,
-    part_secdir, part_stream_bytes, part_total_extents, part_wide,
-    sift_r3_part_blocked_decomp_all_try, sift_r3_part_blocked_dir_open_try, sift_r3_part_crc32c,
-    sift_r3_part_decomp_prefix_try, sift_r3_part_decomp_section_try,
+    SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, part_decoded_slot,
+    part_extents, part_extlist_pages, part_flags, part_header_blk, part_inline_len,
+    part_inline_payload, part_is_packed, part_nextlist_pages, part_nsec, part_pagestart,
+    part_part_gen, part_part_id, part_remote, part_secdir, part_stream_bytes, part_total_extents,
+    part_wide, sift_r3_part_blocked_decomp_all_try, sift_r3_part_blocked_dir_open_try,
+    sift_r3_part_crc32c, sift_r3_part_decomp_prefix_try, sift_r3_part_decomp_section_try,
     sift_r3_part_ios_exec_slices_try, sift_r3_part_read_page_cached_try,
     sift_r3_part_read_single_req_try, sift_r3_part_read_streamed_try, sift_r3_part_tier_read_try,
 };
@@ -201,16 +199,16 @@ fn decoded_section(
             let mut eb = SiftErrBuf::default();
             if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
                 let dir = blocked_dir(rel, part, sec)?;
-                let st = sift_r3_part_blocked_decomp_all_try(SiftR3PartBlockedDecompAllTryArgs {
+                let st = sift_r3_part_blocked_decomp_all_try(
                     rel,
                     part,
                     sec,
                     dir,
-                    cx: cx.cast(),
-                    len_out: &mut len,
-                    out: &mut data,
-                    err: &mut eb,
-                });
+                    cx.cast(),
+                    &mut len,
+                    &mut data,
+                    &mut eb,
+                );
                 sift_pg_base::pg::error::check_status(st, &eb)?;
             } else {
                 if s.len >= SIFT_SEC_DECOMP_MAX {
@@ -220,16 +218,16 @@ fn decoded_section(
                     )));
                 }
                 let stored = read_stored_section(rel, part, s)?;
-                let st = sift_r3_part_decomp_section_try(SiftR3PartDecompSectionTryArgs {
-                    _rel: rel.cast(),
-                    _part: part,
+                let st = sift_r3_part_decomp_section_try(
+                    rel.cast(),
+                    part,
                     sec,
                     stored,
-                    cx: cx.cast(),
-                    len_out: &mut len,
-                    out: &mut data,
-                    err: &mut eb,
-                });
+                    cx.cast(),
+                    &mut len,
+                    &mut data,
+                    &mut eb,
+                );
                 scope_free(stored);
                 sift_pg_base::pg::error::check_status(st, &eb)?;
             }
@@ -482,17 +480,17 @@ pub unsafe fn sift_r3_part_read_ranges(
                 );
                 sift_pg_base::pg::error::check_status(st, &eb)?;
             } else if nreqs > 1 {
-                let st = sift_r3_part_ios_exec_slices_try(SiftR3PartIosExecSlicesTryArgs {
+                let st = sift_r3_part_ios_exec_slices_try(
                     rel,
-                    reqs: reqs.as_ptr(),
+                    reqs.as_ptr(),
                     nreqs,
-                    slices: slices.as_ptr(),
+                    slices.as_ptr(),
                     dst_base,
-                    part_gen: part_part_gen(part),
-                    part_id: part_part_id(part),
+                    part_part_gen(part),
+                    part_part_id(part),
                     mode,
-                    err: &mut eb,
-                });
+                    &mut eb,
+                );
                 sift_pg_base::pg::error::check_status(st, &eb)?;
             }
             Ok(())

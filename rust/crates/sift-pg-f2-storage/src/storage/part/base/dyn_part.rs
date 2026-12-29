@@ -59,8 +59,7 @@ pub(crate) fn dyn_part_build_sec_impl(
         }
         let mut probe = CDynProbe::default();
         let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_dyn_probe_rel_try(rel, pin, secs, *nsec, &mut probe, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_r3_dyn_probe_rel_try(rel, pin, secs, *nsec, &mut probe)?;
         if !probe.ok {
             return Ok(false);
         }
@@ -130,15 +129,13 @@ pub(crate) fn dyn_part_build_sec_impl(
             }
             let g0_rows = gd_nrows(gdir).max(1) as u32;
             let mut b = ptr::null_mut();
-            let rc = sift_r3_dyn_builder_create_try(
+            sift_r3_dyn_builder_create_try(
                 probe.jsonb_att as i16,
                 g0_rows,
                 gran_ends.as_ptr(),
                 pin.ngranules,
                 &mut b,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            )?;
             let mut gbuf: Vec<u8> = Vec::new();
             let (mut non_empty, mut incomplete) = (0u64, false);
             let loop_res = (|| -> Result<(), SiftError> {
@@ -171,33 +168,29 @@ pub(crate) fn dyn_part_build_sec_impl(
                         gran_sec.data.cast::<c_char>().add(doff as usize)
                     };
                     sift_r3_rb_ctx_reset(row_cx);
-                    let rc = sift_r3_dyn_process_granule_try(SiftR3DynProcessGranuleTryArgs {
+                    sift_r3_dyn_process_granule_try(
                         rel,
-                        probe: &probe,
+                        &probe,
                         tmp_part,
                         has_dicts,
-                        rec: rec_ptr,
-                        data_len: dlen,
-                        gd_ptr: gd.cast(),
+                        rec_ptr,
+                        dlen,
+                        gd.cast(),
                         b,
                         row_cx,
                         scratch,
-                        non_empty: &mut non_empty,
-                        incomplete: &mut incomplete,
-                        err: &mut eb,
-                    });
-                    sift_pg_base::pg::error::check_status(rc, &eb)?;
+                        &mut non_empty,
+                        &mut incomplete,
+                    )?;
                 }
                 if non_empty > 0 && !incomplete {
-                    let rc = sift_r3_dyn_builder_finish_serialize_try(
+                    sift_r3_dyn_builder_finish_serialize_try(
                         b,
                         probe.is_index,
                         old,
                         &mut wire,
                         &mut wire_len,
-                        &mut eb,
-                    );
-                    sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    )?;
                 }
                 Ok(())
             })();

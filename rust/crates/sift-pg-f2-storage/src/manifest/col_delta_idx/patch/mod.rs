@@ -245,28 +245,16 @@ unsafe fn resize_elem_arr_inner(
         Ok(dst)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCdiResizeElemArrArgs<'a0> {
-    pub src: *const u8,
-    pub esz: usize,
-    pub off: u32,
-    pub old_cnt: u32,
-    pub new_cnt: u32,
-    pub total: u32,
-    pub cx: *mut HostMemCtx,
-    pub out: &'a0 mut *mut c_void,
-}
+
 pub unsafe fn sift_rs_cdi_resize_elem_arr(
-    SiftRsCdiResizeElemArrArgs {
-        src,
-        esz,
-        off,
-        old_cnt,
-        new_cnt,
-        total,
-        cx,
-        out,
-    }: SiftRsCdiResizeElemArrArgs<'_>,
+    src: *const u8,
+    esz: usize,
+    off: u32,
+    old_cnt: u32,
+    new_cnt: u32,
+    total: u32,
+    cx: *mut HostMemCtx,
+    out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     let dst = unsafe { resize_elem_arr_inner(src, esz, off, old_cnt, new_cnt, total, cx)? };
     *out = dst.cast();
@@ -323,27 +311,16 @@ unsafe fn copy_view_resize(
     }
     Ok(())
 }
-pub(crate) struct PatchGroupViewsArgs<'a0, 'a1> {
-    pub(crate) patch: &'a0 CSiftColDeltaPatch,
-    pub(crate) ncols: c_int,
-    pub(crate) parent: *const i16,
-    pub(crate) views: *mut CColView,
-    pub(crate) orig_views: *const CColView,
-    pub(crate) copied: &'a1 mut [bool],
-    pub(crate) n: c_int,
-    pub(crate) cx: *mut HostMemCtx,
-}
+
 unsafe fn patch_group_views(
-    PatchGroupViewsArgs {
-        patch,
-        ncols,
-        parent,
-        views,
-        orig_views,
-        copied,
-        n,
-        cx,
-    }: PatchGroupViewsArgs<'_, '_>,
+    patch: &CSiftColDeltaPatch,
+    ncols: c_int,
+    parent: *const i16,
+    views: *mut CColView,
+    orig_views: *const CColView,
+    copied: &mut [bool],
+    n: c_int,
+    cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut elem_off, mut elem_total) = (0u32, 0u32);

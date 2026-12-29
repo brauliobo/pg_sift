@@ -3,7 +3,7 @@ use super::prims::{
     sift_f2s3_chk_blocks_unlock, sift_f2s3_chk_test_bump,
 };
 use crate::f2::manifest::core_io::sift_f2_block_label;
-use crate::f2::storage::common::{check_eb, corrupt_err, pg_rs_call};
+use crate::f2::storage::common::{corrupt_err, pg_rs_call};
 use crate::guard::run_ffi;
 use crate::host::sift_mem_trim_os;
 use core::ffi::{CStr, c_int, c_void};
@@ -76,15 +76,13 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
         let mut leaks = false;
         let mut complete = false;
         let mut high_water = 0u32;
-        let st = sift_f2s3_chk_blocks_fsm_prep_try(
+        sift_f2s3_chk_blocks_fsm_prep_try(
             rel,
             &mut readonly,
             &mut leaks,
             &mut complete,
             &mut high_water,
-            &mut eb,
-        );
-        check_eb(st, &eb)?;
+        )?;
         if readonly {
             sift_f2s3_chk_blocks_notice(
                 rel,

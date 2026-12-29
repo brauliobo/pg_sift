@@ -230,30 +230,17 @@ pub fn sift_f2rs_fingerprint_plan_parts(
         fingerprint_plan_parts(part_ids, nparts_per, &entries);
 }
 
-#[derive(Debug)]
-pub struct SiftF2rsAdmitDirectoryBytesArgs {
-    pub npartitions: i32,
-    pub nscopes: i32,
-    pub nparts_per: *const u32,
-    pub snap_sz: usize,
-    pub scope_ref_sz: usize,
-    pub part_list_sz: usize,
-    pub part_entry_sz: usize,
-    pub part_desc_sz: usize,
-}
 /// # Safety
 /// `nparts_per` must cover `npartitions` entries when non-null.
 pub unsafe fn sift_f2rs_admit_directory_bytes(
-    SiftF2rsAdmitDirectoryBytesArgs {
-        npartitions,
-        nscopes,
-        nparts_per,
-        snap_sz,
-        scope_ref_sz,
-        part_list_sz,
-        part_entry_sz,
-        part_desc_sz,
-    }: SiftF2rsAdmitDirectoryBytesArgs,
+    npartitions: i32,
+    nscopes: i32,
+    nparts_per: *const u32,
+    snap_sz: usize,
+    scope_ref_sz: usize,
+    part_list_sz: usize,
+    part_entry_sz: usize,
+    part_desc_sz: usize,
 ) -> u64 {
     let np = npartitions.max(0) as usize;
     // SAFETY: `nparts_per` covers `np` entries.
@@ -319,28 +306,15 @@ pub unsafe fn sift_f2rs_ends_in_id(name: *const c_char) -> bool {
             .is_ok_and(ends_in_id)
 }
 
-#[derive(Debug)]
-pub struct SiftF2rsSampleRangeBlocksArgs<'a0, 'a1> {
-    pub i: u32,
-    pub ranges: u32,
-    pub pages: u32,
-    pub page_budget: u32,
-    pub capacity: u32,
-    pub tuples: f64,
-    pub start_out: &'a0 mut u32,
-    pub len_out: &'a1 mut u32,
-}
 pub fn sift_f2rs_sample_range_blocks(
-    SiftF2rsSampleRangeBlocksArgs {
-        i,
-        ranges,
-        pages,
-        page_budget,
-        capacity,
-        tuples,
-        start_out,
-        len_out,
-    }: SiftF2rsSampleRangeBlocksArgs<'_, '_>,
+    i: u32,
+    ranges: u32,
+    pages: u32,
+    page_budget: u32,
+    capacity: u32,
+    tuples: f64,
+    start_out: &mut u32,
+    len_out: &mut u32,
 ) {
     let (st, ln) = sample_range_blocks(i, ranges, pages, page_budget, capacity, tuples);
     *start_out = st;

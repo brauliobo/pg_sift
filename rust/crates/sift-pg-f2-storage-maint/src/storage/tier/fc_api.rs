@@ -1,9 +1,8 @@
 use crate::f2::storage::tier::cache::CFcEvicted;
 use crate::f2::storage::tier::fc_shm::{
-    CFcDirEntry, CFcSlot, SiftRsFcDirOpArgs, SiftRsFcShmInsertLockedArgs, SiftRsFcShmPinLockedArgs,
-    SiftRsFcShmRemoveLockedArgs, SiftRsFcShmUnpinLockedArgs, sift_rs_fc_dir_op,
-    sift_rs_fc_shm_insert_locked, sift_rs_fc_shm_pin_locked, sift_rs_fc_shm_remove_locked,
-    sift_rs_fc_shm_remove_seg_locked, sift_rs_fc_shm_unpin_locked, sift_rs_fc_sweep_dead_tmp,
+    CFcDirEntry, CFcSlot, sift_rs_fc_dir_op, sift_rs_fc_shm_insert_locked,
+    sift_rs_fc_shm_pin_locked, sift_rs_fc_shm_remove_locked, sift_rs_fc_shm_remove_seg_locked,
+    sift_rs_fc_shm_unpin_locked, sift_rs_fc_sweep_dead_tmp,
 };
 use crate::f2::storage::tier::nvmeseg::CFcLoc;
 use crate::f2::storage::tier::vac::sift_rs_fc_key_route;
@@ -69,11 +68,7 @@ where
         sift_shm_host_lwlock_rel(v.shard_lock[si].cast());
     }
 }
-struct FcDirCallArgs {
-    b: u32,
-    bout: *mut bool,
-    uout: *mut u32,
-}
+
 unsafe fn fc_dir_call(
     op: c_int,
     exclusive: bool,
@@ -81,7 +76,9 @@ unsafe fn fc_dir_call(
     path: *const c_char,
     flag: bool,
     a: u32,
-    FcDirCallArgs { b, bout, uout }: FcDirCallArgs,
+    b: u32,
+    bout: *mut bool,
+    uout: *mut u32,
 ) {
     let Some(v) = get_shm_view() else {
         return;
@@ -89,40 +86,13 @@ unsafe fn fc_dir_call(
     unsafe {
         sift_shm_host_lwlock_acq(v.dir_lock.cast(), exclusive);
         let pid = sift_fc_host_my_pid();
-        pg_global::result(|| {
-            sift_rs_fc_dir_op(SiftRsFcDirOpArgs {
-                dirs: v.dirs,
-                op,
-                dir_hash: dh,
-                path,
-                flag,
-                a,
-                b,
-                my_pid: pid,
-                bool_out: bout,
-                u32_out: uout,
-            })
-        });
+        pg_global::result(|| sift_rs_fc_dir_op(v.dirs, op, dh, path, flag, a, b, pid, bout, uout));
         sift_shm_host_lwlock_rel(v.dir_lock.cast());
     }
 }
 pub(crate) unsafe fn sift_fc_shm_register_dir(dir: *const c_char, dh: u64) -> bool {
     let mut ok = false;
-    unsafe {
-        fc_dir_call(
-            0,
-            true,
-            dh,
-            dir,
-            false,
-            0,
-            FcDirCallArgs {
-                b: 0,
-                bout: &mut ok,
-                uout: ptr::null_mut(),
-            },
-        )
-    };
+    unsafe { fc_dir_call(0, true, dh, dir, false, 0, 0, &mut ok, ptr::null_mut()) };
     ok
 }
 pub(crate) fn sift_fc_directory_ready(hash: u64, publish: bool) -> bool {
@@ -135,11 +105,9 @@ pub(crate) fn sift_fc_directory_ready(hash: u64, publish: bool) -> bool {
             ptr::null(),
             publish,
             0,
-            FcDirCallArgs {
-                b: 0,
-                bout: &mut ready,
-                uout: ptr::null_mut(),
-            },
+            0,
+            &mut ready,
+            ptr::null_mut(),
         );
     }
     ready
@@ -154,11 +122,9 @@ pub(crate) fn sift_fc_recover_begin(hash: u64, last_seg_id: &mut u32) -> bool {
             ptr::null(),
             false,
             0,
-            FcDirCallArgs {
-                b: 0,
-                bout: &mut claimed,
-                uout: &mut last,
-            },
+            0,
+            &mut claimed,
+            &mut last,
         );
         *last_seg_id = last;
     }
@@ -173,11 +139,9 @@ pub(crate) fn sift_fc_recover_advance(hash: u64, seg_id: u32, next_seg_id: u32) 
             ptr::null(),
             false,
             seg_id,
-            FcDirCallArgs {
-                b: next_seg_id,
-                bout: ptr::null_mut(),
-                uout: ptr::null_mut(),
-            },
+            next_seg_id,
+            ptr::null_mut(),
+            ptr::null_mut(),
         );
     }
 }
@@ -190,11 +154,9 @@ pub(crate) fn sift_fc_recover_end(hash: u64, finished: bool) {
             ptr::null(),
             finished,
             0,
-            FcDirCallArgs {
-                b: 0,
-                bout: ptr::null_mut(),
-                uout: ptr::null_mut(),
-            },
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
         );
     }
 }
@@ -208,11 +170,9 @@ pub(crate) fn sift_fc_dir_get_active_seg(hash: u64) -> u32 {
             ptr::null(),
             false,
             0,
-            FcDirCallArgs {
-                b: 0,
-                bout: ptr::null_mut(),
-                uout: &mut seg,
-            },
+            0,
+            ptr::null_mut(),
+            &mut seg,
         );
     }
     seg
@@ -226,11 +186,9 @@ pub(crate) fn sift_fc_dir_set_active_seg(hash: u64, seg_id: u32, next_seg_id: u3
             ptr::null(),
             false,
             seg_id,
-            FcDirCallArgs {
-                b: next_seg_id,
-                bout: ptr::null_mut(),
-                uout: ptr::null_mut(),
-            },
+            next_seg_id,
+            ptr::null_mut(),
+            ptr::null_mut(),
         );
     }
 }
@@ -244,11 +202,9 @@ pub(crate) fn sift_fc_dir_next_seg_id(hash: u64) -> u32 {
             ptr::null(),
             false,
             0,
-            FcDirCallArgs {
-                b: 0,
-                bout: ptr::null_mut(),
-                uout: &mut seg,
-            },
+            0,
+            ptr::null_mut(),
+            &mut seg,
         );
     }
     seg
@@ -274,17 +230,17 @@ pub(crate) unsafe fn sift_fc_shm_pin_loc(
 ) -> bool {
     unsafe {
         run_key_shard_bool(dh, hi, lo, idx, false, |v, si, found, _| {
-            sift_rs_fc_shm_pin_locked(SiftRsFcShmPinLockedArgs {
-                slots: v.shard_slots[si],
-                nslots: FC_SLOTS_PER_SHARD,
-                clock: v.shard_clock[si],
-                dir_hash: dh,
+            sift_rs_fc_shm_pin_locked(
+                v.shard_slots[si],
+                FC_SLOTS_PER_SHARD,
+                v.shard_clock[si],
+                dh,
                 hi,
                 lo,
                 idx,
                 loc_out,
-                found_out: found,
-            })
+                found,
+            )
         })
     }
 }
@@ -297,41 +253,30 @@ pub(crate) fn sift_fc_shm_unpin(
 ) -> bool {
     unsafe {
         run_key_shard_bool(dh, hi, lo, idx, false, |v, si, do_unlink, _| {
-            sift_rs_fc_shm_unpin_locked(SiftRsFcShmUnpinLockedArgs {
-                slots: v.shard_slots[si],
-                nslots: FC_SLOTS_PER_SHARD,
-                dirs: v.dirs,
-                dir_hash: dh,
+            sift_rs_fc_shm_unpin_locked(
+                v.shard_slots[si],
+                FC_SLOTS_PER_SHARD,
+                v.dirs,
+                dh,
                 hi,
                 lo,
                 idx,
                 unlink_out,
-                do_unlink_out: do_unlink,
-            })
+                do_unlink,
+            )
         })
     }
 }
-pub(crate) struct SiftFcShmInsertLocArgs<'a0> {
-    pub(crate) dh: u64,
-    pub(crate) hi: u64,
-    pub(crate) lo: u64,
-    pub(crate) idx: u32,
-    pub(crate) loc: &'a0 CFcLoc,
-    pub(crate) budget_bytes: u64,
-    pub(crate) evicted: *mut CFcEvicted,
-    pub(crate) max_evicted: c_int,
-}
+
 pub(crate) unsafe fn sift_fc_shm_insert_loc(
-    SiftFcShmInsertLocArgs {
-        dh,
-        hi,
-        lo,
-        idx,
-        loc,
-        budget_bytes,
-        evicted,
-        max_evicted,
-    }: SiftFcShmInsertLocArgs<'_>,
+    dh: u64,
+    hi: u64,
+    lo: u64,
+    idx: u32,
+    loc: &CFcLoc,
+    budget_bytes: u64,
+    evicted: *mut CFcEvicted,
+    max_evicted: c_int,
 ) -> c_int {
     unsafe {
         let Some(v) = get_shm_view() else {
@@ -350,25 +295,25 @@ pub(crate) unsafe fn sift_fc_shm_insert_loc(
         let si = shard_idx(dh, hi, lo, idx);
         let mut nev = 0;
         run_shard_locked(&v, si, |v, si, delta| {
-            sift_rs_fc_shm_insert_locked(SiftRsFcShmInsertLockedArgs {
-                slots: v.shard_slots[si],
-                nslots: FC_SLOTS_PER_SHARD,
-                dirs: v.dirs,
-                clock: v.shard_clock[si],
-                total_entries: v.shard_entries[si],
-                total_bytes: v.shard_bytes[si],
-                dir_hash: dh,
+            sift_rs_fc_shm_insert_locked(
+                v.shard_slots[si],
+                FC_SLOTS_PER_SHARD,
+                v.dirs,
+                v.shard_clock[si],
+                v.shard_entries[si],
+                v.shard_bytes[si],
+                dh,
                 dir_id,
                 hi,
                 lo,
                 idx,
                 loc,
                 budget_bytes,
-                evicted_out: evicted,
+                evicted,
                 max_evicted,
-                nev_out: &mut nev,
-                gen_delta_out: delta,
-            })
+                &mut nev,
+                delta,
+            )
         });
         nev
     }
@@ -381,18 +326,18 @@ pub(crate) fn sift_fc_shm_remove(dh: u64, hi: u64, lo: u64, idx: u32) -> bool {
     let mut unlink_now = true;
     unsafe {
         run_shard_locked(&v, si, |v, si, delta| {
-            sift_rs_fc_shm_remove_locked(SiftRsFcShmRemoveLockedArgs {
-                slots: v.shard_slots[si],
-                nslots: FC_SLOTS_PER_SHARD,
-                total_entries: v.shard_entries[si],
-                total_bytes: v.shard_bytes[si],
-                dir_hash: dh,
+            sift_rs_fc_shm_remove_locked(
+                v.shard_slots[si],
+                FC_SLOTS_PER_SHARD,
+                v.shard_entries[si],
+                v.shard_bytes[si],
+                dh,
                 hi,
                 lo,
                 idx,
-                unlink_now_out: &mut unlink_now,
-                gen_delta_out: delta,
-            })
+                &mut unlink_now,
+                delta,
+            )
         });
     }
     unlink_now

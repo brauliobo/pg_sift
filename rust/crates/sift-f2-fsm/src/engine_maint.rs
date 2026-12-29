@@ -15,8 +15,7 @@ use crate::pages::{FsmListPage, FsmMetaBlock0, FsmRootPage};
 use crate::quarantine::{FsmHorizons, QueueForest, quarantine_lag, quarantine_note, xid_matured};
 use crate::slab_reclaim::{slabs_drop, slabs_idle};
 use crate::struct_queue::{
-    EvaluateStructHeadDrainArgs, StructQueueDrainDecision, evaluate_struct_head_drain,
-    record_replay_fence,
+    StructQueueDrainDecision, evaluate_struct_head_drain, record_replay_fence,
 };
 use crate::wire::{
     INVALID_FULL_XID, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_NCLASSES,
@@ -51,20 +50,20 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
             let head_page = self.read_list_page(head_blk, SIFT_FSM_CLASS_STRUCT_Q)?;
             let limit = (u64::from(max_pages) - freed) as usize;
 
-            let decision = evaluate_struct_head_drain(EvaluateStructHeadDrainArgs {
-                root: &root,
-                head_page: &head_page,
+            let decision = evaluate_struct_head_drain(
+                &root,
+                &head_page,
                 head_blk,
                 limit,
-                oldest_reader_epoch: horizons.struct_epoch_floor,
-                replayed_lsn: horizons.standby_replay_lsn,
+                horizons.struct_epoch_floor,
+                horizons.standby_replay_lsn,
                 root_lsn,
                 drain_tail,
-                f24_ext_write_allowed: horizons.f24_ext_write_allowed,
-                format_version: horizons.format_version,
-                meta_format_minor: meta.common.format_minor,
-                meta_compat_flags: meta.common.compat_flags,
-            });
+                horizons.f24_ext_write_allowed,
+                horizons.format_version,
+                meta.common.format_minor,
+                meta.common.compat_flags,
+            );
 
             match decision {
                 StructQueueDrainDecision::Empty

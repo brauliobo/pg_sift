@@ -256,7 +256,7 @@ pub(crate) fn chunk_fixed16_sel_impl(
                            lane_off: usize|
          -> Result<(), SiftError> {
             let lane = cc_blob_open_impl(body, body_len, c.nnonnull as u32, whole_out)?;
-            let res = { sift_rs_cc_decode_sel(sift_cc_rs_handle(lane), idx, cnt as u32, tmp) };
+            let res = sift_rs_cc_decode_sel(sift_cc_rs_handle(lane), idx, cnt as u32, tmp);
             sift_cc_close(lane.cast());
             res?;
             for k in 0..cnt {

@@ -262,31 +262,17 @@ pub fn scan_top_col_flags(
     (flags, all_null, all_valid, has_tag, has_xpay)
 }
 
-#[derive(Debug)]
-pub struct WriteTopColMetaArgs<'a0, 'a1, 'a2, 'a3> {
-    pub isnull: &'a0 [bool],
-    pub tag: &'a1 [u8],
-    pub perm: Option<&'a2 [i32]>,
-    pub lo: usize,
-    pub hi: usize,
-    pub all_null: bool,
-    pub all_valid: bool,
-    pub has_tag: bool,
-    pub out: &'a3 mut Vec<u8>,
-}
 /// Writes null flags and tag bytes for a top-level column slice `[lo, hi)`.
 pub fn write_top_col_meta(
-    WriteTopColMetaArgs {
-        isnull,
-        tag,
-        perm,
-        lo,
-        hi,
-        all_null,
-        all_valid,
-        has_tag,
-        out,
-    }: WriteTopColMetaArgs<'_, '_, '_, '_>,
+    isnull: &[bool],
+    tag: &[u8],
+    perm: Option<&[i32]>,
+    lo: usize,
+    hi: usize,
+    all_null: bool,
+    all_valid: bool,
+    has_tag: bool,
+    out: &mut Vec<u8>,
 ) {
     let nvals = hi.saturating_sub(lo);
     if !all_null && !all_valid {
@@ -333,31 +319,17 @@ pub struct ChildColStats {
     pub same_l: bool,
 }
 
-#[derive(Debug)]
-pub struct ScanChildColStatsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub estart: &'a0 [u32],
-    pub perm: &'a1 [i32],
-    pub lo: usize,
-    pub hi: usize,
-    pub isnull: &'a2 [bool],
-    pub tag: &'a3 [u8],
-    pub xplen: Option<&'a4 [u32]>,
-    pub ints: Option<&'a5 [i64]>,
-    pub slens: Option<&'a6 [u32]>,
-}
 /// Computes metadata and value bounds for a permuted child column slice.
 pub fn scan_child_col_stats(
-    ScanChildColStatsArgs {
-        estart,
-        perm,
-        lo,
-        hi,
-        isnull,
-        tag,
-        xplen,
-        ints,
-        slens,
-    }: ScanChildColStatsArgs<'_, '_, '_, '_, '_, '_, '_>,
+    estart: &[u32],
+    perm: &[i32],
+    lo: usize,
+    hi: usize,
+    isnull: &[bool],
+    tag: &[u8],
+    xplen: Option<&[u32]>,
+    ints: Option<&[i64]>,
+    slens: Option<&[u32]>,
 ) -> ChildColStats {
     let mut st = ChildColStats {
         nvals: 0,
@@ -461,29 +433,16 @@ fn write_child_packed_uints(
     });
 }
 
-#[derive(Debug)]
-pub struct WriteChildIntsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub estart: &'a0 [u32],
-    pub perm: &'a1 [i32],
-    pub lo: usize,
-    pub hi: usize,
-    pub isnull: &'a2 [bool],
-    pub ints: &'a3 [i64],
-    pub st: &'a4 ChildColStats,
-    pub out: &'a5 mut Vec<u8>,
-}
 /// Encodes permuted child column integer payloads given precomputed `stats`.
 pub fn write_child_ints(
-    WriteChildIntsArgs {
-        estart,
-        perm,
-        lo,
-        hi,
-        isnull,
-        ints,
-        st,
-        out,
-    }: WriteChildIntsArgs<'_, '_, '_, '_, '_, '_>,
+    estart: &[u32],
+    perm: &[i32],
+    lo: usize,
+    hi: usize,
+    isnull: &[bool],
+    ints: &[i64],
+    st: &ChildColStats,
+    out: &mut Vec<u8>,
 ) {
     let span = (st.max_i as u64).wrapping_sub(st.min_i as u64);
     let w = put_i64_tag(out, st.min_i, span, st.nvals);
@@ -509,29 +468,16 @@ pub fn write_child_ints(
     }
 }
 
-#[derive(Debug)]
-pub struct WriteChildStrLensArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub estart: &'a0 [u32],
-    pub perm: &'a1 [i32],
-    pub lo: usize,
-    pub hi: usize,
-    pub isnull: &'a2 [bool],
-    pub slens: &'a3 [u32],
-    pub st: &'a4 ChildColStats,
-    pub out: &'a5 mut Vec<u8>,
-}
 /// Encodes permuted child column string lengths given precomputed `stats`.
 pub fn write_child_str_lens(
-    WriteChildStrLensArgs {
-        estart,
-        perm,
-        lo,
-        hi,
-        isnull,
-        slens,
-        st,
-        out,
-    }: WriteChildStrLensArgs<'_, '_, '_, '_, '_, '_>,
+    estart: &[u32],
+    perm: &[i32],
+    lo: usize,
+    hi: usize,
+    isnull: &[bool],
+    slens: &[u32],
+    st: &ChildColStats,
+    out: &mut Vec<u8>,
 ) {
     let w = put_u32_tag(out, st.same_l, st.first_l, st.max_l, st.nvals);
     if w == 4 {

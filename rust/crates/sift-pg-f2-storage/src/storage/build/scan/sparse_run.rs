@@ -389,45 +389,25 @@ pub(crate) unsafe fn sift_rs_scan_group_load_leaves(
         });
     }
 }
-pub(crate) struct LoadDecodePayloadArgs<'a0, 'a1, 'a2> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) s: *mut sift_abi::HostF2Scan,
-    pub(crate) info: &'a0 CScanPgInfo,
-    pub(crate) schema: *const CSiftColSchema,
-    pub(crate) lg: *mut CSiftLazyGranule,
-    pub(crate) v: *const CGranuleView,
-    pub(crate) mask: *const u64,
-    pub(crate) nlive: u32,
-    pub(crate) n: c_int,
-    pub(crate) arows: &'a1 mut [u16],
-    pub(crate) views: *mut CColView,
-    pub(crate) payload_tids: bool,
-    pub(crate) tids_out: &'a2 mut *mut u64,
-    pub(crate) gm: *const c_void,
-    pub(crate) px: *const sift_abi::HostPendingIndex,
-    pub(crate) gcx: *mut sift_abi::HostMemCtx,
-    pub(crate) outer_cx: *mut sift_abi::HostMemCtx,
-}
+
 pub(crate) unsafe fn load_decode_payload(
-    LoadDecodePayloadArgs {
-        rel,
-        s,
-        info,
-        schema,
-        lg,
-        v,
-        mask,
-        nlive,
-        n,
-        arows,
-        views,
-        payload_tids,
-        tids_out,
-        gm,
-        px,
-        gcx,
-        outer_cx,
-    }: LoadDecodePayloadArgs<'_, '_, '_>,
+    rel: *mut HostRel,
+    s: *mut sift_abi::HostF2Scan,
+    info: &CScanPgInfo,
+    schema: *const CSiftColSchema,
+    lg: *mut CSiftLazyGranule,
+    v: *const CGranuleView,
+    mask: *const u64,
+    nlive: u32,
+    n: c_int,
+    arows: &mut [u16],
+    views: *mut CColView,
+    payload_tids: bool,
+    tids_out: &mut *mut u64,
+    gm: *const c_void,
+    px: *const sift_abi::HostPendingIndex,
+    gcx: *mut sift_abi::HostMemCtx,
+    outer_cx: *mut sift_abi::HostMemCtx,
 ) -> Result<bool, SiftError> {
     unsafe {
         let defer = info.flag(FLG_HAS_SINK) && info.flag(FLG_SINK_DEFERRED);
@@ -527,46 +507,6 @@ pub(crate) unsafe fn load_decode_payload(
         Ok(hit)
     }
 }
-pub(crate) struct EmitDeferredBatchArgs {
-    pub(crate) v: *mut CGranuleView,
-    pub(crate) g: u32,
-    pub(crate) views: *mut CColView,
-    pub(crate) tids: *mut u64,
-    pub(crate) sink_live: *mut u64,
-    pub(crate) sink_maybe: *mut u64,
-    pub(crate) n: c_int,
-    pub(crate) has_cdi: bool,
-    pub(crate) gcx: *mut sift_abi::HostMemCtx,
-    pub(crate) outer_cx: *mut sift_abi::HostMemCtx,
-}
-impl EmitDeferredBatchArgs {
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new(
-        v: *mut CGranuleView,
-        g: u32,
-        views: *mut CColView,
-        tids: *mut u64,
-        sink_live: *mut u64,
-        sink_maybe: *mut u64,
-        n: c_int,
-        has_cdi: bool,
-        gcx: *mut sift_abi::HostMemCtx,
-        outer_cx: *mut sift_abi::HostMemCtx,
-    ) -> Self {
-        Self {
-            v,
-            g,
-            views,
-            tids,
-            sink_live,
-            sink_maybe,
-            n,
-            has_cdi,
-            gcx,
-            outer_cx,
-        }
-    }
-}
 pub(crate) unsafe fn emit_deferred_batch(
     rel: *mut HostRel,
     s: *mut sift_abi::HostF2Scan,
@@ -574,18 +514,16 @@ pub(crate) unsafe fn emit_deferred_batch(
     pp: *const CPartPreds,
     schema: *const CSiftColSchema,
     lg: *mut CSiftLazyGranule,
-    EmitDeferredBatchArgs {
-        v,
-        g,
-        views,
-        tids,
-        sink_live,
-        sink_maybe,
-        n,
-        has_cdi,
-        gcx,
-        outer_cx,
-    }: EmitDeferredBatchArgs,
+    v: *mut CGranuleView,
+    g: u32,
+    views: *mut CColView,
+    tids: *mut u64,
+    sink_live: *mut u64,
+    sink_maybe: *mut u64,
+    n: c_int,
+    has_cdi: bool,
+    gcx: *mut sift_abi::HostMemCtx,
+    outer_cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
     let mut dctx = F2DeferredLoadCtx {
         rel,
@@ -616,18 +554,6 @@ pub(crate) unsafe fn emit_deferred_batch(
     };
     pg_op(43, &mut op)
 }
-pub(crate) struct EmitRowsMaskArgs {
-    pub(crate) n: c_int,
-    pub(crate) check_pdel: bool,
-    pub(crate) px: *const sift_abi::HostPendingIndex,
-}
-impl EmitRowsMaskArgs {
-    #[inline(always)]
-    pub(crate) fn new(n: c_int, check_pdel: bool, px: *const sift_abi::HostPendingIndex) -> Self {
-        Self { n, check_pdel, px }
-    }
-}
-
 pub(crate) unsafe fn emit_rows_mask(
     s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
@@ -635,7 +561,9 @@ pub(crate) unsafe fn emit_rows_mask(
     tids: &[u64],
     mask: &[u64],
     live_mask: Option<&[u64]>,
-    EmitRowsMaskArgs { n, check_pdel, px }: EmitRowsMaskArgs,
+    n: c_int,
+    check_pdel: bool,
+    px: *const sift_abi::HostPendingIndex,
 ) -> Result<(), SiftError> {
     unsafe {
         let nr = n.max(0) as usize;

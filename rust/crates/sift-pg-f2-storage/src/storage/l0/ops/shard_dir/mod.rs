@@ -152,10 +152,9 @@ pub unsafe fn sift_r3_l0s_dir_totals_try(
     dir: CL0ShardDirData,
     follow_draining: bool,
     out: *mut CL0Totals,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
+        {
             crate::f2::storage::l0::gc_retire::sift_rs_l0_dir_totals(
                 io.cast(),
                 anchor,
@@ -163,7 +162,7 @@ pub unsafe fn sift_r3_l0s_dir_totals_try(
                 follow_draining,
                 out,
             )
-        })
+        }
     }
 }
 pub use crate::f2::storage::l0::ops::pg::l0::{
@@ -245,8 +244,7 @@ fn dir_write(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_l0h_io_rec_begin_try(io, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_r3_l0h_io_rec_begin_try(io)?;
         let pg = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| {
             sift_r3_l0h_io_rec_page_try(io, blk, SIFT_PT_L0_SLAB, true, out, err)
         })?;
@@ -267,14 +265,12 @@ fn alloc_shards(
         let mut eb = SiftErrBuf::default();
         let dp = core::ptr::from_mut(d).cast::<u8>();
         for s in from..nshards {
-            let rc = sift_r3_l0h_io_alloc_try(io, &mut d.slab_tail[s], &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_l0h_io_alloc_try(io, &mut d.slab_tail[s])?;
             *dp.add(56 + s * 2).cast::<u16>() = 1; // slab_pages[s]
         }
         let mut i = from;
         while i < nshards {
-            let rc = sift_r3_l0h_io_rec_begin_try(io, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_l0h_io_rec_begin_try(io)?;
             let end = (i + SIFT_L0_REC_PAGES).min(nshards);
             for j in i..end {
                 let mut pg = ptr::null_mut();
@@ -406,7 +402,7 @@ fn scan_batches(pg: *const c_char, v: &CL0ScanVisitor) -> Result<bool, SiftError
             return Err(corrupt_err("sift: L0 slab page pd_lower out of range"));
         }
         let mut off = first;
-        let mut eb = SiftErrBuf::default();
+        let _eb = SiftErrBuf::default();
         while off < lower {
             if lower - off < SIFT_L0_COMPACT_HDR {
                 return Err(corrupt_err("sift: truncated L0 batch header"));
@@ -425,8 +421,7 @@ fn scan_batches(pg: *const c_char, v: &CL0ScanVisitor) -> Result<bool, SiftError
                 )));
             }
             if v.batch.is_some() {
-                let rc = sift_r3_l0s_visit_batch_try(v, rec.cast(), &mut eb);
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                sift_r3_l0s_visit_batch_try(v, rec.cast())?;
             }
             if visit_stop(v)? {
                 return Ok(false);

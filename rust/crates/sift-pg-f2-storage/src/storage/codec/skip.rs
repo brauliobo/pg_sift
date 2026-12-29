@@ -15,37 +15,21 @@ struct JoinKey {
     param: u16,
     seq: u32,
 }
-pub(crate) struct SiftRsSkipJoinArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) secs: *const *const u8,
-    pub(crate) sec_lens: *const u64,
-    pub(crate) ngranules: *const u32,
-    pub(crate) n: c_int,
-    pub(crate) ncols: u32,
-    pub(crate) auto_cap: u64,
-    pub(crate) exp_cap: u64,
-    pub(crate) off_max: u64,
-    pub(crate) wrote_out: &'a0 mut bool,
-    pub(crate) out_ptr: &'a1 mut *mut u8,
-    pub(crate) out_len: &'a2 mut usize,
-    pub(crate) out_cap: &'a3 mut usize,
-    pub(crate) err: &'a4 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn sift_rs_skip_join(
-    SiftRsSkipJoinArgs {
-        secs,
-        sec_lens,
-        ngranules,
-        n,
-        ncols,
-        auto_cap,
-        exp_cap,
-        off_max,
-        wrote_out,
-        out_ptr,
-        out_len,
-        out_cap,
-        err,
-    }: SiftRsSkipJoinArgs<'_, '_, '_, '_, '_>,
+    secs: *const *const u8,
+    sec_lens: *const u64,
+    ngranules: *const u32,
+    n: c_int,
+    ncols: u32,
+    auto_cap: u64,
+    exp_cap: u64,
+    off_max: u64,
+    wrote_out: &mut bool,
+    out_ptr: &mut *mut u8,
+    out_len: &mut usize,
+    out_cap: &mut usize,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

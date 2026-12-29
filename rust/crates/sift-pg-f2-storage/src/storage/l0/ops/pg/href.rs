@@ -11,7 +11,7 @@ use crate::f2::storage::l0::ops::href_fetch::{
     CHrefHeap, CHrefTuple, CHrefVis, sift_href_prefilter, sift_href_sort_dedup,
     sift_href_unique_blocks, sift_r3_href_resolve,
 };
-use crate::f2::storage::l0::rowbuf::{CCell, CRowBuf, SiftR3RowbufAddArgs, sift_r3_rowbuf_add};
+use crate::f2::storage::l0::rowbuf::{CCell, CRowBuf, sift_r3_rowbuf_add};
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::{StorageAccess, StorageMetadata, stor_rel_info};
@@ -71,25 +71,25 @@ unsafe fn rs_cur_project(
         };
         let tid64 =
             ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16 | u64::from(tid.ip_posid);
-        let old = { sift_r3_mcxt_current() };
+        let old = sift_r3_mcxt_current();
         {
             sift_r3_mcxt_switch((*st.rb).cx.cast())
         };
         let ar = {
-            sift_r3_rowbuf_add(SiftR3RowbufAddArgs {
-                rb: st.rb,
-                tid: tid64,
-                xmin: xmin,
-                cmin: cmin,
-                subxid: sub,
-                key: if staged_key.is_null() {
+            sift_r3_rowbuf_add(
+                st.rb,
+                tid64,
+                xmin,
+                cmin,
+                sub,
+                if staged_key.is_null() {
                     key.as_ptr()
                 } else {
                     staged_key
                 },
-                cells: st.cells.as_ptr(),
-                elem: st.elem.as_ptr().cast(),
-            })
+                st.cells.as_ptr(),
+                st.elem.as_ptr().cast(),
+            )
         };
         {
             sift_r3_mcxt_switch(old);
@@ -112,7 +112,7 @@ unsafe fn open_cur_state(
     nblks: u32,
 ) -> Result<RsCurState, SiftError> {
     unsafe {
-        let f = { sift_f2_rel(index) };
+        let f = sift_f2_rel(index);
         let mut rc = StorageAccess::new(11, 0, index.cast());
         {
             rc.open_result()?
@@ -122,8 +122,8 @@ unsafe fn open_cur_state(
         let mut want_att = [false; 32];
         let mut pruned = false;
         if !want_cols.is_null() {
-            let schema = { crate::f2::storage::root::stor::sift_f2d_col_rel_schema(index) };
-            let natts = { stor_rel_info(index, ptr::null_mut()).count };
+            let schema = crate::f2::storage::root::stor::sift_f2d_col_rel_schema(index);
+            let natts = stor_rel_info(index, ptr::null_mut()).count;
             for col in 0..ncols {
                 if *want_cols.add(col) {
                     let a = i32::from((*(*schema).cols.add(col)).attno);
@@ -204,7 +204,7 @@ pub unsafe fn sift_r3_l0h_href_stage_values_try(
                     pr.flush_result()?
                 };
             }
-            let stg = { &*staged.cast::<CRowBuf>() };
+            let stg = &*staged.cast::<CRowBuf>();
             let loop_res = (|| -> Result<(), SiftError> {
                 while { *next } < stg.n && { (*st.rb).mem_bytes } < budget {
                     let mut ieb = SiftErrBuf::default();
@@ -212,7 +212,7 @@ pub unsafe fn sift_r3_l0h_href_stage_values_try(
                         return Err(err_from_buf(SiftStatus::ErrCanceled, &ieb));
                     }
                     let r_idx = { *next } as usize;
-                    let t64 = { *stg.tid.add(r_idx) };
+                    let t64 = *stg.tid.add(r_idx);
                     let blk = (t64 >> 16) as u32;
                     let tid = CItemPointerData {
                         bi_hi: (blk >> 16) as u16,
@@ -267,7 +267,7 @@ struct RsVisCtx {
 }
 unsafe extern "C" fn rs_vis_status_cb(ctx: *mut c_void, xid: u32) -> c_int {
     unsafe {
-        let v = { &mut *ctx.cast::<RsVisCtx>() };
+        let v = &mut *ctx.cast::<RsVisCtx>();
         if v.snapshot {
             sift_xid_cache_status(&mut v.xc, xid)
         } else if { crate::host::sift_xid_horizon_status(&mut v.hc, xid) } == SIFT_H_ABORTED {
@@ -279,11 +279,11 @@ unsafe extern "C" fn rs_vis_status_cb(ctx: *mut c_void, xid: u32) -> c_int {
 }
 unsafe extern "C" fn rs_vis_pend_del_cb(ctx: *mut c_void, r: *const CL0HeapRef) -> bool {
     unsafe {
-        let v = { &*ctx.cast::<RsVisCtx>() };
+        let v = &*ctx.cast::<RsVisCtx>();
         if v.px.is_null() {
             return false;
         }
-        let tid = { &(*r).ctid };
+        let tid = &(*r).ctid;
         let t64 =
             ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16 | u64::from(tid.ip_posid);
         sift_f2d_pdel_idx_has(v.px.cast(), t64)
@@ -295,11 +295,11 @@ unsafe extern "C" fn rs_cur_fetch_cb(
     out: *mut CHrefTuple,
 ) -> bool {
     unsafe {
-        let st = { &*ctx.cast::<RsCurState>() };
+        let st = &*ctx.cast::<RsCurState>();
         let mut fr = StageRows::new(0, 2, st.cur.cast());
-        let tid = { (*href).ctid };
+        let tid = (*href).ctid;
         fr.rows = (&raw const tid).cast_mut().cast();
-        let res = { fr.flush_result() };
+        let res = fr.flush_result();
         if let Err(e) = res {
             return crate::f2::storage::common::pg_rs_call_out(st.index, false, |_, eb| {
                 unit_to_status(Err(e.clone()), eb)
@@ -328,8 +328,8 @@ unsafe extern "C" fn rs_cur_hit_cb(
     cmin: u32,
 ) {
     unsafe {
-        let (st, tid) = { (&mut *ctx.cast::<RsCurState>(), (*href).ctid) };
-        if let Err(e) = rs_cur_project(st, &tid, xmin, cmin, 0, ptr::null()) {
+        let (st, tid) = (&mut *ctx.cast::<RsCurState>(), (*href).ctid);
+        if let Err(e) = { rs_cur_project(st, &tid, xmin, cmin, 0, ptr::null()) } {
             {
                 crate::f2::storage::common::pg_rs_call(st.index, |eb| {
                     unit_to_status(Err(e.clone()), eb)
@@ -338,28 +338,16 @@ unsafe extern "C" fn rs_cur_hit_cb(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftR3L0hHrefRowsTryArgs<'a0> {
-    pub index: *mut HostRel,
-    pub snap: *mut HostSnap,
-    pub px: *const c_void,
-    pub refs: *mut CL0HeapRef,
-    pub n_in: u32,
-    pub rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    pub want_cols: *const bool,
-    pub err: &'a0 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_r3_l0h_href_rows_try(
-    SiftR3L0hHrefRowsTryArgs {
-        index,
-        snap,
-        px,
-        refs,
-        n_in,
-        rb,
-        want_cols,
-        err,
-    }: SiftR3L0hHrefRowsTryArgs<'_>,
+    index: *mut HostRel,
+    snap: *mut HostSnap,
+    px: *const c_void,
+    refs: *mut CL0HeapRef,
+    n_in: u32,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    want_cols: *const bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -412,10 +400,9 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
                     };
                 }
                 let mut blks = vec![0u32; n as usize];
-                let nblks = { sift_href_unique_blocks(refs, n, blks.as_mut_ptr()) };
-                let mut st = {
-                    open_cur_state(index, snap, false, rb, want_cols, blks.as_mut_ptr(), nblks)?
-                };
+                let nblks = sift_href_unique_blocks(refs, n, blks.as_mut_ptr());
+                let mut st =
+                    open_cur_state(index, snap, false, rb, want_cols, blks.as_mut_ptr(), nblks)?;
                 let heap = CHrefHeap {
                     ctx: (&raw mut st).cast(),
                     fetch: rs_cur_fetch_cb,

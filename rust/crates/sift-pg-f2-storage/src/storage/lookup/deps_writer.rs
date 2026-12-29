@@ -8,8 +8,8 @@ use crate::f2::storage::derived::core::{
 };
 use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::f2::storage::l0::rdep::{
-    SiftRdepAddCompositeArgs, SiftRdepBuilder, sift_rdep_add_composite, sift_rdep_add_hash,
-    sift_rdep_add_i64, sift_rdep_builder_finish,
+    SiftRdepBuilder, sift_rdep_add_composite, sift_rdep_add_hash, sift_rdep_add_i64,
+    sift_rdep_builder_finish,
 };
 use crate::f2::storage::lookup::raw_map::CDerivedListHdr;
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -33,7 +33,6 @@ use sift_f2_derived::lookup::{
 use sift_f2_derived::rdep::{
     SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
 };
-use sift_f2_part::lookup::deps_writer::{AddGranuleArgs, CopyV2SlotArgs};
 use sift_f2_part::lookup::deps_writer::{
     DepsSlot, DepsWriterEngine, GranDepsSummary, SlotAppendData, SrcStringPool,
 };
@@ -153,7 +152,8 @@ unsafe fn emit_slot_append(
         spool_write_vec(spool, spool_bytes);
     }
 }
-struct DepsReplayRefsArgs<'a0> {
+
+unsafe fn deps_replay_refs(
     src: *const SiftDerivedListPart,
     refs_ptr: *const c_char,
     refs_len: u32,
@@ -161,19 +161,7 @@ struct DepsReplayRefsArgs<'a0> {
     spec_sig: u32,
     rdep: *mut SiftRdepBuilder,
     dst_slot: u32,
-    gbuf: &'a0 mut SiftGranDepsBuf,
-}
-unsafe fn deps_replay_refs(
-    DepsReplayRefsArgs {
-        src,
-        refs_ptr,
-        refs_len,
-        cache,
-        spec_sig,
-        rdep,
-        dst_slot,
-        gbuf,
-    }: DepsReplayRefsArgs<'_>,
+    gbuf: &mut SiftGranDepsBuf,
 ) -> bool {
     unsafe {
         crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_REPLAY_REFS);
@@ -222,19 +210,19 @@ unsafe fn deps_replay_refs(
                     sift_map_key_hash(spec_sig, attr_data, attr_len, r.key[0], kl0, r.key[1], kl1);
                 sift_gran_deps_add_map(gbuf, mh as i64);
                 if !rdep.is_null() {
-                    sift_rdep_add_composite(SiftRdepAddCompositeArgs {
-                        b: rdep,
-                        domain: SIFT_RDEP_DOMAIN_LOOKUP_MAP,
-                        binding_id: spec64,
-                        key_hash: mh,
-                        p0: attr_data,
-                        len0: attr_len,
-                        p1: r.key[0],
-                        len1: kl0,
-                        p2: r.key[1],
-                        len2: kl1,
-                        slice_id: dst_slot,
-                    });
+                    sift_rdep_add_composite(
+                        rdep,
+                        SIFT_RDEP_DOMAIN_LOOKUP_MAP,
+                        spec64,
+                        mh,
+                        attr_data,
+                        attr_len,
+                        r.key[0],
+                        kl0,
+                        r.key[1],
+                        kl1,
+                        dst_slot,
+                    );
                 }
             }
         }
@@ -305,7 +293,8 @@ pub(crate) unsafe fn sift_deps_writer_mark_candidate(w: *mut SiftLookupDepsWrite
         }
     }
 }
-struct DepsWriterAddImplArgs {
+
+unsafe fn deps_writer_add_impl(
     w: *mut SiftLookupDepsWriter,
     g: u32,
     gd: *const SiftDerivedGranDeps,
@@ -318,22 +307,6 @@ struct DepsWriterAddImplArgs {
     src_pool_nstrings: u32,
     src_pool_offs: *const u32,
     src_pool_bytes: *const c_char,
-}
-unsafe fn deps_writer_add_impl(
-    DepsWriterAddImplArgs {
-        w,
-        g,
-        gd,
-        fks,
-        maps,
-        refs_data,
-        refs_len,
-        src_pooled,
-        src_n_out,
-        src_pool_nstrings,
-        src_pool_offs,
-        src_pool_bytes,
-    }: DepsWriterAddImplArgs,
 ) {
     unsafe {
         crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_ENCODE_REFS);
@@ -354,10 +327,10 @@ unsafe fn deps_writer_add_impl(
             );
             let src_pool =
                 read_src_pool(src_pooled, src_pool_nstrings, src_pool_offs, src_pool_bytes);
-            let out = eng.add_granule(AddGranuleArgs {
+            let out = eng.add_granule(
                 g,
-                spool_len: sp_len,
-                gd: GranDepsSummary {
+                sp_len,
+                GranDepsSummary {
                     fk_min: gdc.fk_min,
                     fk_max: gdc.fk_max,
                     fk_bloom: gdc.fk_bloom,
@@ -365,13 +338,13 @@ unsafe fn deps_writer_add_impl(
                     n_fks: gdc.n_fks,
                     n_maps: gdc.n_maps,
                 },
-                fks: fks_sl,
-                maps: maps_sl,
-                refs_data: refs_sl,
+                fks_sl,
+                maps_sl,
+                refs_sl,
                 src_pooled,
                 src_n_out,
                 src_pool,
-            });
+            );
             visit_varint_puts(eng);
             out
         };
@@ -389,7 +362,7 @@ pub unsafe extern "C" fn sift_deps_writer_add(
 ) {
     unsafe {
         let n_out = if w.is_null() { 1 } else { (*w).n_out };
-        deps_writer_add_impl(DepsWriterAddImplArgs {
+        deps_writer_add_impl(
             w,
             g,
             gd,
@@ -397,12 +370,12 @@ pub unsafe extern "C" fn sift_deps_writer_add(
             maps,
             refs_data,
             refs_len,
-            src_pooled: false,
-            src_n_out: n_out,
-            src_pool_nstrings: 0,
-            src_pool_offs: ptr::null(),
-            src_pool_bytes: ptr::null(),
-        });
+            false,
+            n_out,
+            0,
+            ptr::null(),
+            ptr::null(),
+        );
     }
 }
 #[derive(Debug)]
@@ -474,16 +447,16 @@ pub unsafe fn sift_deps_writer_copy_slot(
                         sr.deps_pool_offs,
                         sr.deps_pool_bytes,
                     );
-                    let app = eng.copy_v2_slot(CopyV2SlotArgs {
+                    let app = eng.copy_v2_slot(
                         dst_g,
-                        spool_len: sp_len,
-                        src_slot: slot_to_rs(s),
-                        src_data: data_sl,
+                        sp_len,
+                        slot_to_rs(s),
+                        data_sl,
                         src_pooled,
                         src_n_out,
                         src_pool,
-                        want_rdep: !rdep.is_null(),
-                    });
+                        !rdep.is_null(),
+                    );
                     visit_varint_puts(eng);
                     app
                 };
@@ -542,42 +515,35 @@ pub unsafe fn sift_deps_writer_copy_slot(
             cap_maps: 0,
         };
         let mut deps_hdr = SiftDerivedGranDeps::default();
-        if deps_replay_refs(DepsReplayRefsArgs {
-            src,
-            refs_ptr,
-            refs_len,
-            cache,
-            spec_sig,
-            rdep,
-            dst_slot: dst_g,
-            gbuf: &mut gbuf,
-        }) {
+        if deps_replay_refs(
+            src, refs_ptr, refs_len, cache, spec_sig, rdep, dst_g, &mut gbuf,
+        ) {
             let src_pooled = !sr.deps_v2_slots.is_null()
                 && !sr.deps_v2_hdr.is_null()
                 && ((*sr.deps_v2_hdr).flags & SIFT_LDEP_HDR_REFS_POOLED) != 0;
             let _ = sift_gran_deps_finish(&mut gbuf, &mut deps_hdr);
-            deps_writer_add_impl(DepsWriterAddImplArgs {
+            deps_writer_add_impl(
                 w,
-                g: dst_g,
-                gd: &deps_hdr,
-                fks: gbuf.fks,
-                maps: gbuf.maps,
-                refs_data: refs_ptr,
+                dst_g,
+                &deps_hdr,
+                gbuf.fks,
+                gbuf.maps,
+                refs_ptr,
                 refs_len,
                 src_pooled,
                 src_n_out,
-                src_pool_nstrings: if src_pooled { sr.deps_pool_nstrings } else { 0 },
-                src_pool_offs: if src_pooled {
+                if src_pooled { sr.deps_pool_nstrings } else { 0 },
+                if src_pooled {
                     sr.deps_pool_offs
                 } else {
                     ptr::null()
                 },
-                src_pool_bytes: if src_pooled {
+                if src_pooled {
                     sr.deps_pool_bytes
                 } else {
                     ptr::null()
                 },
-            });
+            );
         } else {
             (*rs).mark_candidate(dst_g);
         }

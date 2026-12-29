@@ -4,10 +4,9 @@ use crate::f2::storage::granule::part::write_abi::SIFT_CELL_INT;
 use crate::f2::storage::l0::ops::hot::{hot_flush_impl, lock_range_impl};
 use crate::f2::storage::l0::ops::{
     CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_BOUND_BYTES, SIFT_BOUND_TID_MAX, SIFT_L0B_HAS_KEYS,
-    SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY, SIZEOF_SIFT_CELL,
-    SiftR3L0SlabFlushColdTryArgs, cell_i, cell_isnull, cell_tag, sift_f2_spec_key_sig,
-    sift_l0_bounds_contains, sift_r3_l0_bound_set_tid, sift_r3_l0_hot_is_dir_try,
-    sift_r3_l0_manifest_find_key_try, sift_r3_l0_manifest_lock_part_try,
+    SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY, SIZEOF_SIFT_CELL, cell_i,
+    cell_isnull, cell_tag, sift_f2_spec_key_sig, sift_l0_bounds_contains, sift_r3_l0_bound_set_tid,
+    sift_r3_l0_hot_is_dir_try, sift_r3_l0_manifest_find_key_try, sift_r3_l0_manifest_lock_part_try,
     sift_r3_l0_manifest_route_check_try, sift_r3_l0_note_slab_flush, sift_r3_l0_pace_pay_try,
     sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_lock_held, sift_r3_l0_part_lock_release,
     sift_r3_l0_part_tail_read_try, sift_r3_l0_part_tail_widen_bounds_try,
@@ -140,16 +139,7 @@ pub unsafe fn sift_r3_l0_slab_flush_cold(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::guard::call_host(|__err| {
-            sift_r3_l0_slab_flush_cold_try(SiftR3L0SlabFlushColdTryArgs {
-                rel,
-                part_id,
-                key_lo,
-                spec,
-                head,
-                started,
-                out,
-                err: __err,
-            })
+            sift_r3_l0_slab_flush_cold_try(rel, part_id, key_lo, spec, head, started, out, __err)
         })
     }
 }
@@ -272,16 +262,9 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
                 hot_flush_impl(rel, part_id, key_lo, spec, head, admission)?
             } else {
                 let mut f = false;
-                let rc = sift_r3_l0_slab_flush_cold_try(SiftR3L0SlabFlushColdTryArgs {
-                    rel,
-                    part_id,
-                    key_lo,
-                    spec,
-                    head,
-                    started: admission,
-                    out: &mut f,
-                    err: &mut eb,
-                });
+                let rc = sift_r3_l0_slab_flush_cold_try(
+                    rel, part_id, key_lo, spec, head, admission, &mut f, &mut eb,
+                );
                 sift_pg_base::pg::error::check_status(rc, &eb)?;
                 f
             };

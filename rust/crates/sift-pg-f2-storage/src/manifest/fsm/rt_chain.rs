@@ -1,15 +1,15 @@
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_limit_get, sift_host_realloc};
 use crate::f2::manifest::CSiftFsmSlabTableHdr;
 use crate::f2::manifest::fsm::alloc::{
-    SiftRsFsmSlabFlipAndUpdateArgs, sift_rs_fsm_slab_flip_and_update, sift_rs_fsm_spill_root_slab,
+    sift_rs_fsm_slab_flip_and_update, sift_rs_fsm_spill_root_slab,
 };
 use crate::f2::manifest::fsm::core::sift_fsm_slab_insert;
 use crate::f2::manifest::fsm::ops::{
     sift_rs_fsm_check_chain_page, sift_rs_fsm_dir_choose_take, sift_rs_fsm_slab_first_free,
 };
 use crate::f2::manifest::fsm::page::{
-    SiftRsFsmIndexSlabsArgs, sift_fsm_slab_page_seal, sift_rs_fsm_dir_find,
-    sift_rs_fsm_index_slabs, sift_rs_fsm_init_chain_page,
+    sift_fsm_slab_page_seal, sift_rs_fsm_dir_find, sift_rs_fsm_index_slabs,
+    sift_rs_fsm_init_chain_page,
 };
 use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_active;
 use crate::f2::manifest::fsm::rt::set_chain_flag_inner;
@@ -168,17 +168,17 @@ fn index_slabs_inner(d: &mut CSiftFsmSlabDir) -> Result<(), SiftError> {
             repalloc_cur(d.has_free_bits.cast(), words_alloc * size_of::<u64>())?.cast();
         d.has_partial_bits =
             repalloc_cur(d.has_partial_bits.cast(), words_alloc * size_of::<u64>())?.cast();
-        sift_rs_fsm_index_slabs(SiftRsFsmIndexSlabsArgs {
-            slabs: d.slab,
-            on: d.on,
-            chain_hosts: opt_slice(hosts.as_ptr(), d.n as usize),
-            n: d.n,
-            has_free_bits: d.has_free_bits,
-            has_partial_bits: d.has_partial_bits,
-            words: words_alloc as u32,
-            out_lowest_free: &mut d.lowest_free,
-            out_lowest_partial: &mut d.lowest_partial,
-        });
+        sift_rs_fsm_index_slabs(
+            d.slab,
+            d.on,
+            opt_slice(hosts.as_ptr(), d.n as usize),
+            d.n,
+            d.has_free_bits,
+            d.has_partial_bits,
+            words_alloc as u32,
+            &mut d.lowest_free,
+            &mut d.lowest_partial,
+        );
         Ok(())
     }
 }
@@ -345,18 +345,18 @@ fn dir_flip(d: &mut CSiftFsmSlabDir, k: c_int, blk: u32, free: bool) -> Result<(
         let p = *d.on.add(k as usize);
         let tbl = dir_writable(d, p)?;
         let chain_host = p > 0 && *d.slab.add(k as usize) == table_slabs_ptr(tbl);
-        sift_rs_fsm_slab_flip_and_update(SiftRsFsmSlabFlipAndUpdateArgs {
-            slab: *d.slab.add(k as usize),
+        sift_rs_fsm_slab_flip_and_update(
+            *d.slab.add(k as usize),
             blk,
             free,
             chain_host,
             k,
-            has_free_bits: d.has_free_bits,
-            has_partial_bits: d.has_partial_bits,
-            words: d.has_free_words,
-            lowest_free: &mut d.lowest_free,
-            lowest_partial: &mut d.lowest_partial,
-        })?;
+            d.has_free_bits,
+            d.has_partial_bits,
+            d.has_free_words,
+            &mut d.lowest_free,
+            &mut d.lowest_partial,
+        )?;
         let m = fsm_meta_mut(*d.page);
         if free {
             m.meta_free_count = m.meta_free_count.wrapping_add(1);

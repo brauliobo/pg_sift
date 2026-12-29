@@ -157,7 +157,7 @@ pub unsafe fn sift_rs_cc_encode_strs(
         let base_off = offsets[0] as usize;
         let end_off = offsets[n as usize] as usize;
         let total = end_off.saturating_sub(base_off);
-        let byte_slice: &[u8] = { crate::guard::opt_slice(bytes.cast::<u8>(), end_off) };
+        let byte_slice: &[u8] = crate::guard::opt_slice(bytes.cast::<u8>(), end_off);
         if !cdict.is_null() {
             if total == 0 {
                 export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
@@ -309,7 +309,7 @@ pub unsafe fn sift_rs_cc_encode_bits(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nw = (nbits as usize).div_ceil(64);
-        let word_slice = { crate::guard::opt_slice(words, nw) };
+        let word_slice = crate::guard::opt_slice(words, nw);
         let policy = if pol.is_null() {
             CcPolicy::auto()
         } else {

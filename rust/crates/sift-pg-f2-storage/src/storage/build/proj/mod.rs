@@ -4,7 +4,7 @@ use crate::f2::storage::common::{raw_slice, scope_free, write_opt};
 use crate::storage::l0::rowbuf::CPartSpec;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftStatus};
 use sift_f2_l0::proj_algo::ProjCursorState;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
@@ -17,19 +17,20 @@ pub(crate) unsafe fn sift_r3_proj_rowbuf_free(rb: *mut c_void) {
 pub(crate) use crate::c::sift_host_check_interrupts as sift_r3_proj_check_interrupts_try;
 pub(crate) unsafe fn sift_r3_proj_assert_no_arrays_try(
     spec: *const CPartSpec,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let sp = unsafe { &*spec.cast::<crate::f2::storage::l0::rowbuf::CPartSpec>() };
-    if !sp.parent.is_null() {
-        return unsafe {
-            crate::guard::run_ffi(err, || {
-                Err(SiftError::invariant(
-                    "the rows of a projection part hold no arrays",
-                ))
-            })
-        };
-    }
-    SiftStatus::Ok
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let sp = unsafe { &*spec.cast::<crate::f2::storage::l0::rowbuf::CPartSpec>() };
+        if !sp.parent.is_null() {
+            return unsafe {
+                crate::guard::run_ffi(err, || {
+                    Err(SiftError::invariant(
+                        "the rows of a projection part hold no arrays",
+                    ))
+                })
+            };
+        }
+        SiftStatus::Ok
+    })
 }
 pub(crate) unsafe fn sift_r3_proj_own_try(
     cx: *mut HostMemCtx,
@@ -48,10 +49,8 @@ pub(crate) unsafe fn sift_r3_proj_own_try(
     }
 }
 pub(crate) use crate::f2::storage::root::stor::{
-    SiftR3ProjCursorInitPgTryArgs, SiftR3ProjLoadWholeTryArgs, SiftR3ProjLoadWindowTryArgs,
-    SiftR3ProjSeekTryArgs, sift_r3_proj_cursor_init_pg_try, sift_r3_proj_dv_dead,
-    sift_r3_proj_load_whole_try, sift_r3_proj_load_window_try, sift_r3_proj_open_granule_try,
-    sift_r3_proj_seek_try,
+    sift_r3_proj_cursor_init_pg_try, sift_r3_proj_dv_dead, sift_r3_proj_load_whole_try,
+    sift_r3_proj_load_window_try, sift_r3_proj_open_granule_try, sift_r3_proj_seek_try,
 };
 use crate::pg::externs::sift_rs_owned_drop;
 #[derive(Debug)]
@@ -90,17 +89,9 @@ fn create_cursor_impl(
     unsafe {
         let (mut read, mut owned, mut gcx) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         let (mut io, mut ng) = (ptr::null_mut(), 0u32);
-        sift_r3_proj_cursor_init_pg_try(SiftR3ProjCursorInitPgTryArgs {
-            rel,
-            d,
-            part_id,
-            read_in,
-            read_out: &mut read,
-            owned_out: &mut owned,
-            gcx_out: &mut gcx,
-            io_out: &mut io,
-            ng_out: &mut ng,
-        })?;
+        sift_r3_proj_cursor_init_pg_try(
+            rel, d, part_id, read_in, &mut read, &mut owned, &mut gcx, &mut io, &mut ng,
+        )?;
         let cur = Box::new(ProjCursor {
             read,
             owned,
@@ -138,40 +129,30 @@ fn load_next_impl(c: &mut ProjCursor) -> Result<bool, SiftError> {
         let windows = c.state.progressive && !c.state.keyed;
         if !windows {
             let (mut rb, mut r0, mut one_n) = (ptr::null_mut(), 0, 0);
-            sift_r3_proj_load_whole_try(SiftR3ProjLoadWholeTryArgs {
-                gcx: c.gcx,
-                io_ptr: c.io,
-                spec_ptr: c.spec,
-                remap: c.remap,
-                want: c.want,
-                keyed: c.state.keyed,
-                key_lo: c.state.key_lo,
-                key_hi: c.state.key_hi,
-                gn: c.state.gn,
-                rb_out: &mut rb,
-                r0_out: &mut r0,
-                n_out: &mut one_n,
-            })?;
+            sift_r3_proj_load_whole_try(
+                c.gcx,
+                c.io,
+                c.spec,
+                c.remap,
+                c.want,
+                c.state.keyed,
+                c.state.key_lo,
+                c.state.key_hi,
+                c.state.gn,
+                &mut rb,
+                &mut r0,
+                &mut one_n,
+            )?;
             c.one = rb;
             c.state.note_whole_loaded(r0, one_n);
         } else {
             let (lo, hi, use_point) = c.state.begin_next_window();
             let mut rb = ptr::null_mut();
             let one_n = sift_pg_base::guard::host_out(0, |output, eb| {
-                sift_r3_proj_load_window_try(SiftR3ProjLoadWindowTryArgs {
-                    gcx: c.gcx,
-                    io_ptr: c.io,
-                    spec_ptr: c.spec,
-                    remap: c.remap,
-                    want: c.want,
-                    lo,
-                    hi,
-                    gn: c.state.gn,
-                    use_point,
-                    rb_out: &mut rb,
-                    n_out: output,
-                    err: eb,
-                })
+                sift_r3_proj_load_window_try(
+                    c.gcx, c.io, c.spec, c.remap, c.want, lo, hi, c.state.gn, use_point, &mut rb,
+                    output, eb,
+                )
             })?;
             c.one = rb;
             c.state.note_window_loaded(lo, hi, use_point, one_n);
@@ -235,16 +216,16 @@ pub unsafe fn sift_rs_proj_cursor_seek(
         let mut nspans: c_int = 0;
         let mut ng = 0u32;
         let found = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_r3_proj_seek_try(SiftR3ProjSeekTryArgs {
-                read_ptr: cur.read,
+            sift_r3_proj_seek_try(
+                cur.read,
                 ks,
                 plan,
-                spans_out: &mut spans_ptr,
-                nspans_out: &mut nspans,
-                ng_out: &mut ng,
-                found_out: output,
-                err: eb,
-            })
+                &mut spans_ptr,
+                &mut nspans,
+                &mut ng,
+                output,
+                eb,
+            )
         })?;
         if found {
             let spans = raw_slice(spans_ptr, nspans.max(0) as usize);
@@ -264,7 +245,7 @@ pub(crate) unsafe fn sift_rs_proj_cursor_progressive(
     cur: &mut ProjCursor,
 ) -> Result<(), SiftError> {
     unsafe {
-        host_result!(sift_r3_proj_assert_no_arrays_try(cur.spec.cast()))?;
+        sift_r3_proj_assert_no_arrays_try(cur.spec.cast())?;
         cur.state.progressive = true;
         Ok(())
     }

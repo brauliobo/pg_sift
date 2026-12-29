@@ -1,10 +1,9 @@
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc};
 use crate::f2::storage::compact::xform::ops::{
-    CSiftCompactLineageView, CSiftLineageLog, CSiftTransformPreaggCorrs,
-    SiftRsXformResolvePreaggArgs, sift_f2_pg_xform_visit, sift_rs_xform_has_folded,
-    sift_rs_xform_read_preagg_corrs, sift_rs_xform_resolve_preagg, sift_rs_xform_source_gens,
-    sift_rs_xform_to_scope_log,
+    CSiftCompactLineageView, CSiftLineageLog, CSiftTransformPreaggCorrs, sift_f2_pg_xform_visit,
+    sift_rs_xform_has_folded, sift_rs_xform_read_preagg_corrs, sift_rs_xform_resolve_preagg,
+    sift_rs_xform_source_gens, sift_rs_xform_to_scope_log,
 };
 use core::ffi::c_void;
 use core::mem::zeroed;
@@ -21,17 +20,17 @@ pub unsafe fn sift_transform_resolve_preagg(
         sift_f2_pg_xform_visit(1);
         let p = &*part;
         pg_result_out(base_rel.cast(), false, |ok| {
-            sift_rs_xform_resolve_preagg(SiftRsXformResolvePreaggArgs {
-                base_rel: base_rel.cast(),
-                part_gen: p.hdr.part_gen,
-                header_blk: p.header_blk,
-                ngranules: p.hdr.ngranules,
-                nrows: p.hdr.nrows,
-                part: part.cast(),
+            sift_rs_xform_resolve_preagg(
+                base_rel.cast(),
+                p.hdr.part_gen,
+                p.header_blk,
+                p.hdr.ngranules,
+                p.hdr.nrows,
+                part.cast(),
                 previous,
-                out_view: out,
-                ok_out: ok,
-            })
+                out,
+                ok,
+            )
         })
     }
 }
@@ -44,17 +43,17 @@ pub unsafe fn sift_transform_resolve_preagg_desc(
     unsafe {
         let d = &*desc;
         pg_result_out(base_rel.cast(), false, |ok| {
-            sift_rs_xform_resolve_preagg(SiftRsXformResolvePreaggArgs {
+            sift_rs_xform_resolve_preagg(
                 base_rel,
-                part_gen: d.part_gen,
-                header_blk: d.header_blk,
-                ngranules: d.ngranules,
-                nrows: d.nrows,
-                part: ptr::null(),
+                d.part_gen,
+                d.header_blk,
+                d.ngranules,
+                d.nrows,
+                ptr::null(),
                 previous,
-                out_view: out,
-                ok_out: ok,
-            })
+                out,
+                ok,
+            )
         })
     }
 }

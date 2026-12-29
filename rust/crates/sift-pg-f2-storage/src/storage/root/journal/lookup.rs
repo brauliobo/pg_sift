@@ -4,14 +4,13 @@ use super::prims::{
     SIFT_KJ_ACT_DELETE, SIFT_KJ_ACT_INSERT, SIFT_KJ_ACT_UPDATE, SIFT_KJ_ADD, SIFT_KJ_CHG,
     SIFT_KJ_DOM_ENTITY, SIFT_KJ_DOM_MAPPING, SIFT_KJ_DOM_UNKEYED, SIFT_KJ_FL_AFTER,
     SIFT_KJ_FL_BEFORE, SIFT_KJ_FL_COMPLETE, SIFT_KJ_INS, SIFT_KJ_MAP, SIFT_KJ_MAP_COV,
-    SIFT_KJ_MULTI_SPEC, SiftF2s3JrnlDiscoverSpecsTryArgs, SiftF2s3JrnlHeapFetchMapTryArgs,
-    SiftF2s3JrnlTupleMapHashTryArgs, journal_attr_bit, sift_f2s3_jrnl_added_extract,
+    SIFT_KJ_MULTI_SPEC, journal_attr_bit, sift_f2s3_jrnl_added_extract,
     sift_f2s3_jrnl_changed_attrs_try, sift_f2s3_jrnl_discover_specs_try,
     sift_f2s3_jrnl_ended_keys_try, sift_f2s3_jrnl_heap_fetch_map_try, sift_f2s3_jrnl_rel_meta_try,
     sift_f2s3_jrnl_tuple_map_hash_try, sift_f2s3_jrnl_visit, sift_jrnl_memo_begin,
     sift_jrnl_memo_valid,
 };
-use super::{HoldEditImplArgs, hold_edit_impl, journal_on_impl, unaffected_impl, walk_edits_rust};
+use super::{hold_edit_impl, journal_on_impl, unaffected_impl, walk_edits_rust};
 use crate::f2::storage::common::{check_eb, copy_slice_to_pg, pg_rs_call, pg_rs_call_out};
 use crate::guard::run_ffi;
 use core::cell::RefCell;
@@ -35,18 +34,18 @@ unsafe fn tuple_map_hash(
         sift_f2s3_jrnl_visit(18, 1);
         let (mut h, mut has) = (0i64, false);
         let mut eb = SiftErrBuf::default();
-        let st = sift_f2s3_jrnl_tuple_map_hash_try(SiftF2s3JrnlTupleMapHashTryArgs {
+        let st = sift_f2s3_jrnl_tuple_map_hash_try(
             heap,
-            index: ptr::null_mut(),
+            ptr::null_mut(),
             tup,
-            values: ptr::null(),
-            isnull: ptr::null(),
+            ptr::null(),
+            ptr::null(),
             spec,
-            covered_out: ptr::null_mut(),
-            hash_out: &mut h,
-            ok_out: &mut has,
-            err: &mut eb,
-        });
+            ptr::null_mut(),
+            &mut h,
+            &mut has,
+            &mut eb,
+        );
         check_eb(st, &eb)?;
         Ok((h, has))
     }
@@ -73,18 +72,18 @@ unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, Si
         let mut sig = [0u32; 64];
         let mut n_raw: c_int = 0;
         let mut ovf_raw = false;
-        let st = sift_f2s3_jrnl_discover_specs_try(SiftF2s3JrnlDiscoverSpecsTryArgs {
+        let st = sift_f2s3_jrnl_discover_specs_try(
             heap,
             index_oid,
-            lk_out: lk.as_mut_ptr(),
-            k0_out: k0.as_mut_ptr(),
-            k1_out: k1.as_mut_ptr(),
-            sig_out: sig.as_mut_ptr(),
-            max_out: 64,
-            n_out: &mut n_raw,
-            ovf_out: &mut ovf_raw,
-            err: &mut eb,
-        });
+            lk.as_mut_ptr(),
+            k0.as_mut_ptr(),
+            k1.as_mut_ptr(),
+            sig.as_mut_ptr(),
+            64,
+            &mut n_raw,
+            &mut ovf_raw,
+            &mut eb,
+        );
         sift_pg_base::pg::error::check_status(st, &eb)?;
         let mut set = MapSpecSet {
             specs: [JournalMapSpec::default(); MAP_SPECS_MAX],
@@ -119,18 +118,7 @@ unsafe fn capture_maps(
             SIFT_KJ_ACT_DELETE
         };
         if set.overflow {
-            hold_edit_impl(HoldEditImplArgs {
-                index: index_oid,
-                kind: 0,
-                op,
-                domain: SIFT_KJ_DOM_MAPPING,
-                edit_flags: 0,
-                spec: 0,
-                before_key: 0,
-                after_key: 0,
-                tid: 0,
-                attrs,
-            })?;
+            hold_edit_impl(index_oid, 0, op, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, 0, attrs)?;
             return Ok((0, 0, false));
         }
         if set.n == 0 {
@@ -158,18 +146,18 @@ unsafe fn capture_maps(
             }
             let (kind, eflags) =
                 classify_map_edit(has_old, has_new, !repl.is_null(), attrs, km, spec.sig);
-            hold_edit_impl(HoldEditImplArgs {
-                index: index_oid,
-                kind: kind,
-                op: op,
-                domain: SIFT_KJ_DOM_MAPPING,
-                edit_flags: eflags,
-                spec: spec.spec64,
-                before_key: if has_old { h_old } else { 0 },
-                after_key: if has_new { h_new } else { 0 },
-                tid: 0,
-                attrs: attrs,
-            })?;
+            hold_edit_impl(
+                index_oid,
+                kind,
+                op,
+                SIFT_KJ_DOM_MAPPING,
+                eflags,
+                spec.spec64,
+                if has_old { h_old } else { 0 },
+                if has_new { h_new } else { 0 },
+                0,
+                attrs,
+            )?;
         }
         let tag = if set.n == 1 {
             set.specs[0].sig
@@ -232,18 +220,18 @@ pub(crate) unsafe fn journal_ended_inner(
         };
         let complete_fl = if map_complete { SIFT_KJ_FL_COMPLETE } else { 0 };
         if old_null {
-            hold_edit_impl(HoldEditImplArgs {
-                index: index_oid,
-                kind: SIFT_KJ_ADD,
+            hold_edit_impl(
+                index_oid,
+                SIFT_KJ_ADD,
                 op,
-                domain: SIFT_KJ_DOM_UNKEYED,
-                edit_flags: SIFT_KJ_FL_BEFORE,
-                spec: 0,
-                before_key: 1,
-                after_key: 0,
+                SIFT_KJ_DOM_UNKEYED,
+                SIFT_KJ_FL_BEFORE,
+                0,
+                1,
+                0,
                 tid,
                 attrs,
-            })?;
+            )?;
         } else if old_ok {
             let mut after = old_k;
             let mut eflags = SIFT_KJ_FL_BEFORE | complete_fl;
@@ -253,39 +241,39 @@ pub(crate) unsafe fn journal_ended_inner(
                         after = new_k;
                         eflags |= SIFT_KJ_FL_AFTER;
                     } else if new_null {
-                        hold_edit_impl(HoldEditImplArgs {
-                            index: index_oid,
-                            kind: SIFT_KJ_ADD,
+                        hold_edit_impl(
+                            index_oid,
+                            SIFT_KJ_ADD,
                             op,
-                            domain: SIFT_KJ_DOM_UNKEYED,
-                            edit_flags: SIFT_KJ_FL_AFTER,
-                            spec: 0,
-                            before_key: 0,
-                            after_key: 1,
-                            tid: 0,
+                            SIFT_KJ_DOM_UNKEYED,
+                            SIFT_KJ_FL_AFTER,
+                            0,
+                            0,
+                            1,
+                            0,
                             attrs,
-                        })?;
+                        )?;
                     }
                 } else {
                     eflags |= SIFT_KJ_FL_AFTER;
                 }
             }
-            hold_edit_impl(HoldEditImplArgs {
-                index: index_oid,
-                kind: make_kind(SIFT_KJ_CHG, tag),
-                op: op,
-                domain: SIFT_KJ_DOM_ENTITY,
-                edit_flags: eflags,
-                spec: spec64,
-                before_key: old_k,
-                after_key: if (eflags & SIFT_KJ_FL_AFTER) != 0 {
+            hold_edit_impl(
+                index_oid,
+                make_kind(SIFT_KJ_CHG, tag),
+                op,
+                SIFT_KJ_DOM_ENTITY,
+                eflags,
+                spec64,
+                old_k,
+                if (eflags & SIFT_KJ_FL_AFTER) != 0 {
                     after
                 } else {
                     0
                 },
-                tid: tid,
-                attrs: attrs,
-            })?;
+                tid,
+                attrs,
+            )?;
         }
         Ok(())
     }
@@ -335,18 +323,18 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                 let mut spec64 = 0u64;
                 let mut map_complete = false;
                 if set.overflow {
-                    hold_edit_impl(HoldEditImplArgs {
-                        index: index_oid,
-                        kind: 0,
-                        op: SIFT_KJ_ACT_INSERT,
-                        domain: SIFT_KJ_DOM_MAPPING,
-                        edit_flags: 0,
-                        spec: 0,
-                        before_key: 0,
-                        after_key: 0,
+                    hold_edit_impl(
+                        index_oid,
+                        0,
+                        SIFT_KJ_ACT_INSERT,
+                        SIFT_KJ_DOM_MAPPING,
+                        0,
+                        0,
+                        0,
+                        0,
                         tid,
-                        attrs: u64::MAX,
-                    })?;
+                        u64::MAX,
+                    )?;
                 } else if set.n > 0 {
                     let mut fetched = false;
                     let mut fetch_ok = false;
@@ -359,51 +347,48 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                         let mut covered = false;
                         let mut has_map = false;
                         sift_f2s3_jrnl_visit(18, 1);
-                        let st =
-                            sift_f2s3_jrnl_tuple_map_hash_try(SiftF2s3JrnlTupleMapHashTryArgs {
-                                heap,
-                                index,
-                                tup: ptr::null_mut(),
-                                values: values.cast(),
-                                isnull,
-                                spec,
-                                covered_out: &mut covered,
-                                hash_out: &mut h,
-                                ok_out: &mut has_map,
-                                err: &mut ceb,
-                            });
+                        let st = sift_f2s3_jrnl_tuple_map_hash_try(
+                            heap,
+                            index,
+                            ptr::null_mut(),
+                            values.cast(),
+                            isnull,
+                            spec,
+                            &mut covered,
+                            &mut h,
+                            &mut has_map,
+                            &mut ceb,
+                        );
                         sift_pg_base::pg::error::check_status(st, &ceb)?;
                         if !covered {
                             if !fetched {
                                 let st = sift_f2s3_jrnl_heap_fetch_map_try(
-                                    SiftF2s3JrnlHeapFetchMapTryArgs {
-                                        heap,
-                                        heap_tid: heap_tid.cast(),
-                                        specs: set.specs.as_ptr(),
-                                        nspecs: set.n as c_int,
-                                        start_i: i as c_int,
-                                        has_map_out: fetched_has.as_mut_ptr(),
-                                        hashes_out: fetched_h.as_mut_ptr(),
-                                        fetch_ok_out: &mut fetch_ok,
-                                        err: &mut ceb,
-                                    },
+                                    heap,
+                                    heap_tid.cast(),
+                                    set.specs.as_ptr(),
+                                    set.n as c_int,
+                                    i as c_int,
+                                    fetched_has.as_mut_ptr(),
+                                    fetched_h.as_mut_ptr(),
+                                    &mut fetch_ok,
+                                    &mut ceb,
                                 );
                                 sift_pg_base::pg::error::check_status(st, &ceb)?;
                                 fetched = true;
                             }
                             if !fetch_ok {
-                                hold_edit_impl(HoldEditImplArgs {
-                                    index: index_oid,
-                                    kind: 0,
-                                    op: SIFT_KJ_ACT_INSERT,
-                                    domain: SIFT_KJ_DOM_MAPPING,
-                                    edit_flags: 0,
-                                    spec: 0,
-                                    before_key: 0,
-                                    after_key: 0,
+                                hold_edit_impl(
+                                    index_oid,
+                                    0,
+                                    SIFT_KJ_ACT_INSERT,
+                                    SIFT_KJ_DOM_MAPPING,
+                                    0,
+                                    0,
+                                    0,
+                                    0,
                                     tid,
-                                    attrs: u64::MAX,
-                                })?;
+                                    u64::MAX,
+                                )?;
                                 all_ok = false;
                                 break;
                             }
@@ -421,18 +406,18 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                             },
                             spec.sig,
                         );
-                        hold_edit_impl(HoldEditImplArgs {
-                            index: index_oid,
-                            kind: kind,
-                            op: SIFT_KJ_ACT_INSERT,
-                            domain: SIFT_KJ_DOM_MAPPING,
-                            edit_flags: eflags,
-                            spec: spec.spec64,
-                            before_key: 0,
-                            after_key: if has_map { h } else { 0 },
-                            tid: tid,
-                            attrs: u64::MAX,
-                        })?;
+                        hold_edit_impl(
+                            index_oid,
+                            kind,
+                            SIFT_KJ_ACT_INSERT,
+                            SIFT_KJ_DOM_MAPPING,
+                            eflags,
+                            spec.spec64,
+                            0,
+                            if has_map { h } else { 0 },
+                            tid,
+                            u64::MAX,
+                        )?;
                     }
                     if all_ok {
                         tag = if set.n == 1 {
@@ -445,32 +430,31 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                     }
                 }
                 if has_key {
-                    hold_edit_impl(HoldEditImplArgs {
-                        index: index_oid,
-                        kind: make_kind(SIFT_KJ_INS, tag),
-                        op: SIFT_KJ_ACT_INSERT,
-                        domain: SIFT_KJ_DOM_ENTITY,
-                        edit_flags: SIFT_KJ_FL_AFTER
-                            | if map_complete { SIFT_KJ_FL_COMPLETE } else { 0 },
-                        spec: spec64,
-                        before_key: 0,
-                        after_key: k,
-                        tid: tid,
-                        attrs: u64::MAX,
-                    })?;
-                } else {
-                    hold_edit_impl(HoldEditImplArgs {
-                        index: index_oid,
-                        kind: SIFT_KJ_ADD,
-                        op: SIFT_KJ_ACT_INSERT,
-                        domain: SIFT_KJ_DOM_UNKEYED,
-                        edit_flags: SIFT_KJ_FL_AFTER,
-                        spec: 0,
-                        before_key: 0,
-                        after_key: 1,
+                    hold_edit_impl(
+                        index_oid,
+                        make_kind(SIFT_KJ_INS, tag),
+                        SIFT_KJ_ACT_INSERT,
+                        SIFT_KJ_DOM_ENTITY,
+                        SIFT_KJ_FL_AFTER | if map_complete { SIFT_KJ_FL_COMPLETE } else { 0 },
+                        spec64,
+                        0,
+                        k,
                         tid,
-                        attrs: u64::MAX,
-                    })?;
+                        u64::MAX,
+                    )?;
+                } else {
+                    hold_edit_impl(
+                        index_oid,
+                        SIFT_KJ_ADD,
+                        SIFT_KJ_ACT_INSERT,
+                        SIFT_KJ_DOM_UNKEYED,
+                        SIFT_KJ_FL_AFTER,
+                        0,
+                        0,
+                        1,
+                        tid,
+                        u64::MAX,
+                    )?;
                 }
                 Ok(())
             })

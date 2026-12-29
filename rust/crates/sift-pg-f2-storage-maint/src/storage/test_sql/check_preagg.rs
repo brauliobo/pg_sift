@@ -606,16 +606,9 @@ pub(super) fn preagg_wire_op(
                     }
                 }
                 if changed {
-                    let npd = write_rewritten_part(WriteRewrittenPartArgs {
-                        rel,
-                        part_id: pid,
-                        level: pd.level,
-                        hdr: &hdr,
-                        min_xid: pd.min_xid,
-                        max_xid: pd.max_xid,
-                        secdir,
-                        sec_bufs: &sec_bufs,
-                    })?;
+                    let npd = write_rewritten_part(
+                        rel, pid, pd.level, &hdr, pd.min_xid, pd.max_xid, secdir, &sec_bufs,
+                    )?;
                     {
                         ptr::copy_nonoverlapping(
                             (&raw const npd).cast::<u8>(),

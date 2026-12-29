@@ -4,8 +4,7 @@ use crate::f2::storage::common::{
 };
 use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
 use crate::f2::storage::l0::del::delete::{
-    SiftR3DelLocateArgs, sift_r3_del_drop_aborted, sift_r3_del_locate,
-    sift_r3_del_unresolved_waiting,
+    sift_r3_del_drop_aborted, sift_r3_del_locate, sift_r3_del_unresolved_waiting,
 };
 use crate::f2::storage::l0::del::{
     INVALID_BLOCK_NUMBER, SIFT_PEND_DEL_WAIT_INDEX, SIFT_PEND_DEL_WAIT_SLAB,
@@ -23,8 +22,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_l0::del_route::{
-    LfViewRacedArgs, count_unresolved, dv_delta_updated_section_flags, lf_view_raced,
-    part_may_hold_dels,
+    count_unresolved, dv_delta_updated_section_flags, lf_view_raced, part_may_hold_dels,
 };
 pub unsafe fn sift_rs_del_part_may_hold(
     recs: *const CPendDelRec,
@@ -47,30 +45,17 @@ pub unsafe fn sift_rs_del_part_may_hold(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsDelCombineRecsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub pend: *const CPendDelRec,
-    pub npend: c_int,
-    pub recs_in: *const CPendDelRec,
-    pub n_in: c_int,
-    pub recs_out: &'a0 mut *mut CPendDelRec,
-    pub keep_out: &'a1 mut *mut CPendDelRec,
-    pub nkeep_out: &'a2 mut c_int,
-    pub running_out: &'a3 mut *mut bool,
-    pub out_n: &'a4 mut c_int,
-}
+
 pub unsafe fn sift_rs_del_combine_recs(
-    SiftRsDelCombineRecsArgs {
-        pend,
-        npend,
-        recs_in,
-        n_in,
-        recs_out,
-        keep_out,
-        nkeep_out,
-        running_out,
-        out_n,
-    }: SiftRsDelCombineRecsArgs<'_, '_, '_, '_, '_>,
+    pend: *const CPendDelRec,
+    npend: c_int,
+    recs_in: *const CPendDelRec,
+    n_in: c_int,
+    recs_out: &mut *mut CPendDelRec,
+    keep_out: &mut *mut CPendDelRec,
+    nkeep_out: &mut c_int,
+    running_out: &mut *mut bool,
+    out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let total = (n_in as i64) + (npend as i64);
@@ -107,28 +92,16 @@ pub unsafe fn sift_rs_del_combine_recs(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsDelUnresolvedWaitingAllocArgs<'a0, 'a1> {
-    pub recs: *const CPendDelRec,
-    pub n: c_int,
-    pub done: *const bool,
-    pub running: *const bool,
-    pub wait: u16,
-    pub budget_spent: bool,
-    pub out_ptr: &'a0 mut *mut CPendDelRec,
-    pub out_n: &'a1 mut c_int,
-}
+
 pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
-    SiftRsDelUnresolvedWaitingAllocArgs {
-        recs,
-        n,
-        done,
-        running,
-        wait,
-        budget_spent,
-        out_ptr,
-        out_n,
-    }: SiftRsDelUnresolvedWaitingAllocArgs<'_, '_>,
+    recs: *const CPendDelRec,
+    n: c_int,
+    done: *const bool,
+    running: *const bool,
+    wait: u16,
+    budget_spent: bool,
+    out_ptr: &mut *mut CPendDelRec,
+    out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nu = n.max(0) as usize;
@@ -147,38 +120,21 @@ pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsDelLocatePartArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub rel: *mut HostRel,
-    pub d: *const CPartDesc,
-    pub part_id: u64,
-    pub recs: *const CPendDelRec,
-    pub n: c_int,
-    pub done: *mut bool,
-    pub mk_out: &'a0 mut *mut CDvMark,
-    pub dead_out: *mut *const CDvImage,
-    pub rm: *const c_void,
-    pub ngranules_out: &'a1 mut u32,
-    pub grows_out: &'a2 mut *mut u16,
-    pub unaborted_out: &'a3 mut bool,
-    pub nm_out: &'a4 mut c_int,
-}
+
 pub unsafe fn sift_rs_del_locate_part(
-    SiftRsDelLocatePartArgs {
-        rel,
-        d,
-        part_id,
-        recs,
-        n,
-        done,
-        mk_out,
-        dead_out,
-        rm,
-        ngranules_out,
-        grows_out,
-        unaborted_out,
-        nm_out,
-    }: SiftRsDelLocatePartArgs<'_, '_, '_, '_, '_>,
+    rel: *mut HostRel,
+    d: *const CPartDesc,
+    part_id: u64,
+    recs: *const CPendDelRec,
+    n: c_int,
+    done: *mut bool,
+    mk_out: &mut *mut CDvMark,
+    dead_out: *mut *const CDvImage,
+    rm: *const c_void,
+    ngranules_out: &mut u32,
+    grows_out: &mut *mut u16,
+    unaborted_out: &mut bool,
+    nm_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut part = ptr::null_mut();
@@ -202,18 +158,18 @@ pub unsafe fn sift_rs_del_locate_part(
             sift_r3_dv_image_read(rel, d, grows, unaborted_out, &mut dead)?;
         }
         let mut nm = 0;
-        sift_r3_del_locate(SiftR3DelLocateArgs {
+        sift_r3_del_locate(
             rel,
             part,
             dir,
             recs,
             n,
             done,
-            marks_out: mk_out,
-            base: dead.cast_const(),
+            mk_out,
+            dead.cast_const(),
             rm,
-            out_n: &mut nm,
-        })?;
+            &mut nm,
+        )?;
         *ngranules_out = ng;
         *grows_out = grows;
         *dead_out = dead.cast_const();
@@ -248,50 +204,28 @@ pub unsafe fn sift_rs_del_apply_dv_delta(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsDelLfRacedArgs<'a0> {
-    pub now_manifest_blk: u32,
-    pub v_manifest_blk: u32,
-    pub now_manifest_gen: u64,
-    pub v_manifest_gen: u64,
-    pub now_tail_blk: u32,
-    pub v_tail_blk: u32,
-    pub now_l0_head: u32,
-    pub check_pd: bool,
-    pub now_pd_head: u32,
-    pub v_pd_head: u32,
-    pub now_flags: u32,
-    pub v_flags: u32,
-    pub is_index: bool,
-    pub now_tail_seq: u64,
-    pub v_tail_seq: u64,
-    pub now_cd_appends: u64,
-    pub v_cd_appends: u64,
-    pub raced_out: &'a0 mut bool,
-}
+
 pub unsafe fn sift_rs_del_lf_raced(
-    SiftRsDelLfRacedArgs {
-        now_manifest_blk,
-        v_manifest_blk,
-        now_manifest_gen,
-        v_manifest_gen,
-        now_tail_blk,
-        v_tail_blk,
-        now_l0_head,
-        check_pd,
-        now_pd_head,
-        v_pd_head,
-        now_flags,
-        v_flags,
-        is_index,
-        now_tail_seq,
-        v_tail_seq,
-        now_cd_appends,
-        v_cd_appends,
-        raced_out,
-    }: SiftRsDelLfRacedArgs<'_>,
+    now_manifest_blk: u32,
+    v_manifest_blk: u32,
+    now_manifest_gen: u64,
+    v_manifest_gen: u64,
+    now_tail_blk: u32,
+    v_tail_blk: u32,
+    now_l0_head: u32,
+    check_pd: bool,
+    now_pd_head: u32,
+    v_pd_head: u32,
+    now_flags: u32,
+    v_flags: u32,
+    is_index: bool,
+    now_tail_seq: u64,
+    v_tail_seq: u64,
+    now_cd_appends: u64,
+    v_cd_appends: u64,
+    raced_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let r = lf_view_raced(LfViewRacedArgs {
+    let r = lf_view_raced(
         now_manifest_blk,
         v_manifest_blk,
         now_manifest_gen,
@@ -299,7 +233,7 @@ pub unsafe fn sift_rs_del_lf_raced(
         now_tail_blk,
         v_tail_blk,
         now_l0_head,
-        invalid_blk: INVALID_BLOCK_NUMBER,
+        INVALID_BLOCK_NUMBER,
         check_pd,
         now_pd_head,
         v_pd_head,
@@ -310,7 +244,7 @@ pub unsafe fn sift_rs_del_lf_raced(
         v_tail_seq,
         now_cd_appends,
         v_cd_appends,
-    });
+    );
     unsafe { crate::f2::storage::common::write_opt(raced_out, r) };
     Ok(())
 }

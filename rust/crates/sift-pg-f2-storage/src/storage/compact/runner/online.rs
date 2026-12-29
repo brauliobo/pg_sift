@@ -5,7 +5,6 @@ use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::compact::epoch::sift_epoch_bounds_hold;
 use crate::f2::storage::compact::exec::CSiftCompactDeletes;
 use crate::f2::storage::compact::runner::adopt_api::{
-    SiftCompactCollectSettledDeadArgs, SiftCompactCollectUnsettledDeadArgs,
     sift_compact_adopt_deletes, sift_compact_collect_meanwhile, sift_compact_collect_settled_dead,
     sift_compact_collect_unsettled_dead,
 };
@@ -21,9 +20,7 @@ use crate::f2::storage::compact::runner::xform_lineage_api::sift_transform_inlin
 use crate::f2::storage::compact::runner::xform_log_api::{
     sift_transform_commit, sift_transform_dep_hint_begin, sift_transform_needed,
 };
-use crate::f2::storage::compact::runner::{
-    SiftCompactReadInputsArgs, sift_compact_any_packed_slot, sift_compact_read_inputs,
-};
+use crate::f2::storage::compact::runner::{sift_compact_any_packed_slot, sift_compact_read_inputs};
 use crate::f2::storage::compact::sink::*;
 use crate::f2::storage::l0::delvec::api::{sift_dv_extents_push, sift_dv_read, sift_dv_stream_len};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
@@ -57,31 +54,31 @@ impl PgCompact<'_> {
                     None
                 };
                 if unsettled {
-                    sift_compact_collect_unsettled_dead(SiftCompactCollectUnsettledDeadArgs {
-                        rel: run.job.rel,
-                        part_id: run.job.part_id,
-                        d: &ins.d,
-                        ngranules: ins.ngranules,
-                        grows: ins.grows,
-                        all: ins.dead.all.cast(),
-                        settled: t_ptr,
-                        hc: (&raw mut run.hc).cast(),
-                        row_tids: rt,
-                        fold: run.job.fold,
-                        del: &mut run.unsettled,
-                    });
+                    sift_compact_collect_unsettled_dead(
+                        run.job.rel,
+                        run.job.part_id,
+                        &ins.d,
+                        ins.ngranules,
+                        ins.grows,
+                        ins.dead.all.cast(),
+                        t_ptr,
+                        (&raw mut run.hc).cast(),
+                        rt,
+                        run.job.fold,
+                        &mut run.unsettled,
+                    );
                 } else {
-                    sift_compact_collect_settled_dead(SiftCompactCollectSettledDeadArgs {
-                        rel: run.job.rel,
-                        part_id: run.job.part_id,
-                        d: &ins.d,
-                        ngranules: ins.ngranules,
-                        grows: ins.grows,
-                        settled: t_ptr,
-                        row_tids: rt,
-                        fold: run.job.fold,
-                        del: &mut run.delta,
-                    });
+                    sift_compact_collect_settled_dead(
+                        run.job.rel,
+                        run.job.part_id,
+                        &ins.d,
+                        ins.ngranules,
+                        ins.grows,
+                        t_ptr,
+                        rt,
+                        run.job.fold,
+                        &mut run.delta,
+                    );
                 }
             })
         }
@@ -121,16 +118,16 @@ impl OnlineHost for PgCompact<'_> {
                     );
                 let mut nparts: c_int = 0;
                 let parts = sift_manifest_read_parts(rel, &run.entry, &mut nparts);
-                s.ins = sift_compact_read_inputs(SiftCompactReadInputsArgs {
-                    p_0: rel,
-                    p_1: part_id,
-                    p_2: parts.cast(),
-                    p_3: nparts,
-                    p_4: run.gens,
-                    p_5: s.ngens,
-                    p_6: (&raw mut run.hc).cast(),
-                    p_7: ptr::null_mut(),
-                })
+                s.ins = sift_compact_read_inputs(
+                    rel,
+                    part_id,
+                    parts.cast(),
+                    nparts,
+                    run.gens,
+                    s.ngens,
+                    (&raw mut run.hc).cast(),
+                    ptr::null_mut(),
+                )
                 .cast();
                 let mut any_unsettled = false;
                 for i in 0..s.ngens.max(0) as usize {
@@ -427,18 +424,16 @@ impl OnlineHost for PgCompact<'_> {
                 let run = &mut *run_ptr;
                 run.job.fold.is_null()
                     || sift_f2c_fold_commit(
-                        crate::storage::compact::runner::pg_leaves::SiftF2cFoldCommitArgs {
-                            fold: run.job.fold,
-                            e: &run.entry,
-                            parts: run.parts,
-                            nparts: run.nparts,
-                            out: run.out,
-                            nout: run.nout,
-                            edit: run.edit.as_mut_ptr().cast(),
-                            rel_ext: &mut run.rel_ext,
-                            nrel: &mut run.nrel,
-                            stripped: &mut (*run.job.res).stripped,
-                        },
+                        run.job.fold,
+                        &run.entry,
+                        run.parts,
+                        run.nparts,
+                        run.out,
+                        run.nout,
+                        run.edit.as_mut_ptr().cast(),
+                        &mut run.rel_ext,
+                        &mut run.nrel,
+                        &mut (*run.job.res).stripped,
                     )
             })
         }

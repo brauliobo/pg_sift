@@ -1,6 +1,6 @@
 mod plan;
 pub use self::plan::{
-    SiftR3F2StageReduceArgs, sift_r3_f2_stage_merge_fanin, sift_r3_f2_stage_merge_parallel,
+    sift_r3_f2_stage_merge_fanin, sift_r3_f2_stage_merge_parallel,
     sift_r3_f2_stage_merge_partition, sift_r3_f2_stage_merge_serial, sift_r3_f2_stage_own_fds,
     sift_r3_f2_stage_reduce,
 };
@@ -31,8 +31,8 @@ use crate::f2::storage::build::core::stage_abi::{
     stage_cut_epoch_kind, stage_rowbuf_used,
 };
 use crate::f2::storage::build::core::stage_cursor::{
-    StageCursorOpenImplArgs, stage_chunk_scratch_impl, stage_cursor_close_impl,
-    stage_cursor_emit_impl, stage_cursor_open_impl, stage_group_parents_impl,
+    stage_chunk_scratch_impl, stage_cursor_close_impl, stage_cursor_emit_impl,
+    stage_cursor_open_impl, stage_group_parents_impl,
 };
 use crate::f2::storage::build::core::stream_finish::{
     part_stream_release_parts_impl, sift_r3_part_stream_abort, sift_r3_part_stream_finish,
@@ -82,35 +82,20 @@ pub(crate) fn stage_own_fds_impl(budget: usize, k: c_int) -> c_int {
     let cap_fds = ((msf / 2).max(1) as usize).min((budget / (32 * 1024)).max(16));
     (k.max(1) as usize).min(cap_fds) as i32
 }
-struct OpenBatchCursorsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    st: &'a0 CF2Stage,
+
+unsafe fn open_batch_cursors(
+    st: &CF2Stage,
     batch_cx: *mut HostMemCtx,
     batch: *const CStageSlice,
     k: c_int,
     spec: *const CPartSpec,
     is_group_parent: *const bool,
-    reduce: &'a1 [*mut HostBufFile; 2],
+    reduce: &[*mut HostBufFile; 2],
     reduce_out: *mut HostBufFile,
     io_cap: u32,
-    shared_comp: &'a2 mut CStringInfoData,
-    cursors: &'a3 mut [*mut CStageSliceCursor],
-    handles: &'a4 mut Vec<BatchSpillHandle>,
-}
-unsafe fn open_batch_cursors(
-    OpenBatchCursorsArgs {
-        st,
-        batch_cx,
-        batch,
-        k,
-        spec,
-        is_group_parent,
-        reduce,
-        reduce_out,
-        io_cap,
-        shared_comp,
-        cursors,
-        handles,
-    }: OpenBatchCursorsArgs<'_, '_, '_, '_, '_>,
+    shared_comp: &mut CStringInfoData,
+    cursors: &mut [*mut CStageSliceCursor],
+    handles: &mut Vec<BatchSpillHandle>,
 ) -> Result<(), SiftError> {
     unsafe {
         let own_fd_budget = stage_own_fds_impl(st.budget, k);
@@ -170,17 +155,17 @@ unsafe fn open_batch_cursors(
                 }
                 return Err(corrupt_err("sift: staged reduce input aliases output"));
             }
-            match stage_cursor_open_impl(StageCursorOpenImplArgs {
-                merge_cx: batch_cx,
-                slice_ptr: s,
+            match stage_cursor_open_impl(
+                batch_cx,
+                s,
                 spec,
                 is_group_parent,
                 io_cap,
                 mem_base,
-                spill_file: sf,
+                sf,
                 owns_file,
-                comp_scratch: shared_comp,
-            }) {
+                shared_comp,
+            ) {
                 Ok(c) => *cursor_slot = c,
                 Err(e) => {
                     if owns_file {
@@ -204,13 +189,7 @@ fn part_sink_finish_part(es: &mut StagePartSink) -> Result<(), SiftError> {
             sift_r3_part_stream_finish(sw, &mut ended, output, &mut es.desc, eb)
         })?;
         es.unrecorded = true;
-        sift_pg_base::host_result!(sift_r3_f2_build_record_part(
-            es.bs,
-            es.part_idx,
-            &es.desc,
-            ended,
-            nended
-        ))?;
+        sift_r3_f2_build_record_part(es.bs, es.part_idx, &es.desc, ended, nended)?;
         es.unrecorded = false;
         sift_pg_base::host_result!(sift_r3_part_stream_free(sw))?;
         es.writer = ptr::null_mut();
@@ -279,31 +258,18 @@ fn part_sink_abort(es: &mut StagePartSink) {
         }
     }
 }
-pub(crate) struct StageMergeBatchArgs<'a0, 'a1, 'a2> {
-    pub(crate) st: &'a0 mut CF2Stage,
-    pub(crate) merge_cx: *mut HostMemCtx,
-    pub(crate) batch: *mut CStageSlice,
-    pub(crate) k: c_int,
-    pub(crate) is_group_parent: *const bool,
-    pub(crate) rd: &'a1 CStageReduce,
-    pub(crate) reduce_out_slot: c_int,
-    pub(crate) reduced_out: *mut CStageSlice,
-    pub(crate) es: Option<&'a2 mut StagePartSink>,
-    pub(crate) unique: *mut c_void,
-}
+
 unsafe fn stage_merge_batch(
-    StageMergeBatchArgs {
-        st,
-        merge_cx,
-        batch,
-        k,
-        is_group_parent,
-        rd,
-        reduce_out_slot,
-        reduced_out,
-        mut es,
-        unique,
-    }: StageMergeBatchArgs<'_, '_, '_>,
+    st: &mut CF2Stage,
+    merge_cx: *mut HostMemCtx,
+    batch: *mut CStageSlice,
+    k: c_int,
+    is_group_parent: *const bool,
+    rd: &CStageReduce,
+    reduce_out_slot: c_int,
+    reduced_out: *mut CStageSlice,
+    mut es: Option<&mut StagePartSink>,
+    unique: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         let reduce_out = if !reduced_out.is_null() {
@@ -357,20 +323,20 @@ unsafe fn stage_merge_batch(
                 sift_r3_st_stats_add_spill(st, hdr_written as u64, 0, 0, true);
                 sift_pg_base::host_result!(sift_r3_bs_rowbuf_new_try(spec, &mut dst_rb))?;
             }
-            open_batch_cursors(OpenBatchCursorsArgs {
+            open_batch_cursors(
                 st,
                 batch_cx,
                 batch,
                 k,
                 spec,
                 is_group_parent,
-                reduce: &rd.files,
+                &rd.files,
                 reduce_out,
                 io_cap,
-                shared_comp: &mut shared_comp,
-                cursors: &mut cursors,
-                handles: &mut handles,
-            })?;
+                &mut shared_comp,
+                &mut cursors,
+                &mut handles,
+            )?;
             let cut_arg = if validate || stage_cut_epoch_kind(st) == SIFT_EPOCH_NONE {
                 ptr::null()
             } else {
@@ -503,42 +469,31 @@ unsafe fn stage_merge_batch(
         body_res
     }
 }
-pub(crate) struct ReduceIntoArgs<'a0, 'a1> {
-    pub(crate) st: &'a0 mut CF2Stage,
-    pub(crate) merge_cx: *mut HostMemCtx,
-    pub(crate) inp: *mut CStageSlice,
-    pub(crate) n: c_int,
-    pub(crate) is_group_parent: *const bool,
-    pub(crate) rd: &'a1 CStageReduce,
-    pub(crate) rslot: c_int,
-    pub(crate) out: *mut CStageSlice,
-}
+
 unsafe fn reduce_into(
-    ReduceIntoArgs {
-        st,
-        merge_cx,
-        inp,
-        n,
-        is_group_parent,
-        rd,
-        rslot,
-        out,
-    }: ReduceIntoArgs<'_, '_>,
+    st: &mut CF2Stage,
+    merge_cx: *mut HostMemCtx,
+    inp: *mut CStageSlice,
+    n: c_int,
+    is_group_parent: *const bool,
+    rd: &CStageReduce,
+    rslot: c_int,
+    out: *mut CStageSlice,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut merged = CStageSlice::default();
-        stage_merge_batch(StageMergeBatchArgs {
+        stage_merge_batch(
             st,
             merge_cx,
-            batch: inp,
-            k: n,
+            inp,
+            n,
             is_group_parent,
             rd,
-            reduce_out_slot: rslot,
-            reduced_out: &mut merged,
-            es: None,
-            unique: ptr::null_mut(),
-        })?;
+            rslot,
+            &mut merged,
+            None,
+            ptr::null_mut(),
+        )?;
         *out = merged;
         Ok(())
     }

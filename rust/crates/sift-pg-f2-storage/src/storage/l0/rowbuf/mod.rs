@@ -249,9 +249,8 @@ pub unsafe fn sift_r3_rb_num64_datum_try(
     scale: u8,
     out_ptr: &mut *const c_char,
     out_len: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let mut d = 0u64;
         sift_pg_base::try_status!(crate::host::sift_r3_rs_num64_datum(v, scale, &mut d, err));
         let p = d as usize as *const u8;
@@ -267,7 +266,7 @@ pub unsafe fn sift_r3_rb_num64_datum_try(
         *out_ptr = p.cast::<c_char>();
         *out_len = len;
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     s: *mut CStringInfoData,
@@ -275,30 +274,27 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     n: c_int,
     rf: &mut CChunkRef,
     o: &CChunkOpts,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
-        use crate::f2::storage::codec::granule_tid::{
-            CSiftChunkRef, SiftRsChunkPutTidsArgs, sift_rs_chunk_put_tids,
-        };
+        use crate::f2::storage::codec::granule_tid::{CSiftChunkRef, sift_rs_chunk_put_tids};
         let mut ptr = core::ptr::null_mut();
         let mut len: usize = 0;
         let mut cap: usize = 0;
         let mut cref = CSiftChunkRef::default();
         let st = sift_pg_base::guard::run_ffi(err, || {
-            sift_rs_chunk_put_tids(SiftRsChunkPutTidsArgs {
-                tid: opt_slice(tids, n as usize),
-                _n: n,
-                tier: o.tier,
-                alg: o.alg,
-                framed: o.framed,
-                framed_large: o.framed_large,
-                cref: &mut cref,
-                out_ptr: &mut ptr,
-                out_len: &mut len,
-                out_cap: &mut cap,
-            })
+            sift_rs_chunk_put_tids(
+                opt_slice(tids, n as usize),
+                n,
+                o.tier,
+                o.alg,
+                o.framed,
+                o.framed_large,
+                &mut cref,
+                &mut ptr,
+                &mut len,
+                &mut cap,
+            )
         });
         sift_pg_base::try_status!(st);
         *rf = CChunkRef {
@@ -315,5 +311,5 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
         };
         sift_rs_cc_buf_free(ptr, len, cap);
         st2
-    }
+    })
 }

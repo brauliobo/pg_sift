@@ -9,13 +9,12 @@ use crate::manifest::fsm::rt_struct::page_lsn;
 use crate::manifest::mf::io::sift_f2_note_plan_tail_hydration;
 use crate::manifest::mf::io::{
     CSiftManifestEdit, CSiftPlanTailStats, PublishGuard, SIFT_F2_FMT_2_3, SIFT_PART_TAIL_VER,
-    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PT_PART_TAIL, SiftMfPgCddirLoadTryArgs,
-    SiftMfPgPageExpectSnapTryArgs, disk_tail_blk, free_opt, is_tail_backed, rel_name_str,
-    sift_mf_pg_cddir_load_try, sift_mf_pg_page_expect_snap_try, sift_mf_pg_part_appends,
-    sift_mf_pg_part_lock_held, sift_mf_pg_phase_visit, sift_mf_pg_plan_cache_get_try,
-    sift_mf_pg_plan_match_cb_try, sift_mf_pg_plan_snap_cache_stats, sift_mf_pg_plan_snap_clone_try,
-    sift_mf_pg_standby_recycled, sift_mf_pg_standby_recycled_cd, sift_mf_pg_test_fault_try,
-    sift_mf_pg_write_part_tail_xlog_try,
+    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PT_PART_TAIL, SiftMfPgPageExpectSnapTryArgs, disk_tail_blk,
+    free_opt, is_tail_backed, rel_name_str, sift_mf_pg_cddir_load_try,
+    sift_mf_pg_page_expect_snap_try, sift_mf_pg_part_appends, sift_mf_pg_part_lock_held,
+    sift_mf_pg_phase_visit, sift_mf_pg_plan_cache_get_try, sift_mf_pg_plan_match_cb_try,
+    sift_mf_pg_plan_snap_cache_stats, sift_mf_pg_plan_snap_clone_try, sift_mf_pg_standby_recycled,
+    sift_mf_pg_standby_recycled_cd, sift_mf_pg_test_fault_try, sift_mf_pg_write_part_tail_xlog_try,
 };
 use crate::manifest::mf::rt_parts::read_col_delta_inner;
 use crate::manifest::mf::rt_read::{
@@ -32,8 +31,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::edit::{
-    BuildInPlaceTailXlogRecArgs, build_in_place_tail_xlog_rec, eval_tail_chain_move,
-    part_list_contains_gen_via, plan_needs_hydration_all, snapshot_entries_match_slice,
+    build_in_place_tail_xlog_rec, eval_tail_chain_move, part_list_contains_gen_via,
+    plan_needs_hydration_all, snapshot_entries_match_slice,
 };
 use sift_f2_manifest::tree_tail::{eval_widen_l0_bounds, summarize_plan_tail_stats};
 use sift_f2_manifest::wire::{
@@ -497,18 +496,15 @@ fn read_plan_tails(
                 } else {
                     (false, 0)
                 };
-                (sift_pg_base::guard::call_host(|__err| {
-                    sift_mf_pg_cddir_load_try(SiftMfPgCddirLoadTryArgs {
-                        rel,
-                        part_id: e.part_id as u32,
-                        snap_ver: pv.ver,
-                        v: tv,
-                        mcxt,
-                        inputs_mode,
-                        inputs,
-                        err: __err,
-                    })
-                }))?;
+                (sift_mf_pg_cddir_load_try(
+                    rel,
+                    e.part_id as u32,
+                    pv.ver,
+                    tv,
+                    mcxt,
+                    inputs_mode,
+                    inputs,
+                ))?;
             }
         }
         Ok(())
@@ -740,41 +736,23 @@ pub unsafe extern "C" fn sift_plan_ensure_hydrated(
     unsafe { sift_plan_ensure_inputs(rel, plan_p, mcxt, u64::MAX) };
 }
 /* ---- In-place PartTail updates ---- */
-pub(crate) struct UpdateInPlaceInnerArgs {
-    pub(crate) rel: *mut sift_abi::HostRel,
-    pub(crate) part_id: u64,
-    pub(crate) tail_blk: u32,
-    pub(crate) set_l0: bool,
-    pub(crate) l0_head: u32,
-    pub(crate) l0_pages: u32,
-    pub(crate) l0_rows: u64,
-    pub(crate) set_pd: bool,
-    pub(crate) pd_head: u32,
-    pub(crate) pd_pages: u32,
-    pub(crate) pd_recs: u64,
-    pub(crate) set_cd: bool,
-    pub(crate) cd: Option<SiftColDeltaAnchor>,
-    pub(crate) set_l0_bounds: bool,
-    pub(crate) l0_bounds: Option<SiftL0Bounds>,
-}
+
 pub(crate) fn update_in_place_inner(
-    UpdateInPlaceInnerArgs {
-        rel,
-        part_id,
-        tail_blk,
-        set_l0,
-        l0_head,
-        l0_pages,
-        l0_rows,
-        set_pd,
-        pd_head,
-        pd_pages,
-        pd_recs,
-        set_cd,
-        cd,
-        set_l0_bounds,
-        l0_bounds,
-    }: UpdateInPlaceInnerArgs,
+    rel: *mut sift_abi::HostRel,
+    part_id: u64,
+    tail_blk: u32,
+    set_l0: bool,
+    l0_head: u32,
+    l0_pages: u32,
+    l0_rows: u64,
+    set_pd: bool,
+    pd_head: u32,
+    pd_pages: u32,
+    pd_recs: u64,
+    set_cd: bool,
+    cd: Option<SiftColDeltaAnchor>,
+    set_l0_bounds: bool,
+    l0_bounds: Option<SiftL0Bounds>,
 ) -> Result<(), SiftError> {
     unsafe {
         let buf = PgBuf::read(rel, tail_blk, BUFFER_LOCK_EXCLUSIVE)?;
@@ -786,10 +764,10 @@ pub(crate) fn update_in_place_inner(
                 "Block {tail_blk}: {w} (partition {part_id})."
             )));
         }
-        let core_rec = build_in_place_tail_xlog_rec(BuildInPlaceTailXlogRecArgs {
-            page: page_slice,
-            blk: tail_blk,
-            part_id: part_id as u32,
+        let core_rec = build_in_place_tail_xlog_rec(
+            page_slice,
+            tail_blk,
+            part_id as u32,
             set_l0,
             l0_head,
             l0_pages,
@@ -802,7 +780,7 @@ pub(crate) fn update_in_place_inner(
             cd,
             set_l0_bounds,
             l0_bounds,
-        })?;
+        )?;
         sift_mf_pg_test_fault_try(1)?;
         let c_rec_ptr = (&raw const core_rec).cast::<CSiftXlPartTailSet>();
         let raw_buf = buf.into_raw(); // `sift_part_tail_write_xlog` releases `buf`
@@ -840,23 +818,23 @@ pub unsafe extern "C" fn sift_part_tail_widen_l0_bounds(
                 return Ok(());
             };
             if in_place {
-                update_in_place_inner(UpdateInPlaceInnerArgs {
+                update_in_place_inner(
                     rel,
-                    part_id: ent.part_id,
-                    tail_blk: view.tail_blk,
-                    set_l0: false,
-                    l0_head: INVALID_BLOCK_NUMBER,
-                    l0_pages: 0,
-                    l0_rows: 0,
-                    set_pd: false,
-                    pd_head: INVALID_BLOCK_NUMBER,
-                    pd_pages: 0,
-                    pd_recs: 0,
-                    set_cd: false,
-                    cd: None,
-                    set_l0_bounds: true,
-                    l0_bounds: Some(next),
-                })?;
+                    ent.part_id,
+                    view.tail_blk,
+                    false,
+                    INVALID_BLOCK_NUMBER,
+                    0,
+                    0,
+                    false,
+                    INVALID_BLOCK_NUMBER,
+                    0,
+                    0,
+                    false,
+                    None,
+                    true,
+                    Some(next),
+                )?;
                 view.l0_bounds = next;
                 view.tail_seq += 1;
             } else {

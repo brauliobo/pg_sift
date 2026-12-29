@@ -119,27 +119,16 @@ fn unpack_soa_only(
         Ok(ok)
     }
 }
-struct UnpackByteCellsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    cd: &'a0 SiftPreaggCubeDesc,
+
+fn unpack_byte_cells(
+    cd: &SiftPreaggCubeDesc,
     layout: u32,
-    raw: &'a1 [u8],
-    spec: Option<&'a2 SiftPreaggReadSpec>,
-    r: &'a3 mut CPreaggRead,
+    raw: &[u8],
+    spec: Option<&SiftPreaggReadSpec>,
+    r: &mut CPreaggRead,
     read_cx: *mut sift_abi::HostMemCtx,
     borrow: bool,
-    out: &'a4 mut CPreaggGran,
-}
-fn unpack_byte_cells(
-    UnpackByteCellsArgs {
-        cd,
-        layout,
-        raw,
-        spec,
-        r,
-        read_cx,
-        borrow,
-        out,
-    }: UnpackByteCellsArgs<'_, '_, '_, '_, '_>,
+    out: &mut CPreaggGran,
 ) -> Result<bool, SiftError> {
     let mut dst: Result<*mut u8, SiftError> = Ok(ptr::null_mut());
     let span = &mut out.span;
@@ -199,31 +188,18 @@ fn unpack_soa_slice<'a>(
         Some(res.ncells)
     }
 }
-pub(super) struct UnpackCellsIntoArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(super) pp: &'a0 CPreaggPart,
-    pub(super) cd: &'a1 SiftPreaggCubeDesc,
-    pub(super) r: &'a2 mut CPreaggRead,
-    pub(super) layout: u32,
-    pub(super) byte_dir: bool,
-    pub(super) borrow: bool,
-    pub(super) raw: &'a3 [u8],
-    pub(super) mlen: usize,
-    pub(super) spec: *const SiftPreaggReadSpec,
-    pub(super) out: &'a4 mut CPreaggGran,
-}
+
 pub(super) fn unpack_cells_into(
-    UnpackCellsIntoArgs {
-        pp,
-        cd,
-        r,
-        layout,
-        byte_dir,
-        borrow,
-        raw,
-        mlen,
-        spec,
-        out,
-    }: UnpackCellsIntoArgs<'_, '_, '_, '_, '_>,
+    pp: &CPreaggPart,
+    cd: &SiftPreaggCubeDesc,
+    r: &mut CPreaggRead,
+    layout: u32,
+    byte_dir: bool,
+    borrow: bool,
+    raw: &[u8],
+    mlen: usize,
+    spec: *const SiftPreaggReadSpec,
+    out: &mut CPreaggGran,
 ) -> Result<bool, SiftError> {
     let read_cx = unsafe { sift_r3_chunk_ctx(pp.read.cast()) };
     if !byte_dir {
@@ -246,16 +222,7 @@ pub(super) fn unpack_cells_into(
     let ok = if soa_only {
         unpack_soa_only(cd, raw, spec.cast(), out)?
     } else {
-        unpack_byte_cells(UnpackByteCellsArgs {
-            cd,
-            layout,
-            raw,
-            spec: rspec,
-            r,
-            read_cx: read_cx.cast(),
-            borrow,
-            out,
-        })?
+        unpack_byte_cells(cd, layout, raw, rspec, r, read_cx.cast(), borrow, out)?
     };
     if !ok {
         return Ok(false);

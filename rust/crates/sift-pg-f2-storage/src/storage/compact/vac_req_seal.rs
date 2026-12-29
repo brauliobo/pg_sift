@@ -171,27 +171,16 @@ fn summarize_parts(parts: &[CPartDesc]) -> Vec<SealPartSummary> {
         })
         .collect()
 }
-struct SettleOrSealPartsImplArgs<'a0, 'a1, 'a2> {
+
+fn settle_or_seal_parts_impl(
     rel: *mut HostRel,
-    cand: &'a0 CSiftPartitionEntry,
+    cand: &CSiftPartitionEntry,
     all: bool,
-    gens: &'a1 [u64],
+    gens: &[u64],
     settle_dv: bool,
     dv_horizon: u64,
     seal_hc: *mut c_void,
-    prechecked: &'a2 [(u64, u32)],
-}
-fn settle_or_seal_parts_impl(
-    SettleOrSealPartsImplArgs {
-        rel,
-        cand,
-        all,
-        gens,
-        settle_dv,
-        dv_horizon,
-        seal_hc,
-        prechecked,
-    }: SettleOrSealPartsImplArgs<'_, '_, '_>,
+    prechecked: &[(u64, u32)],
 ) -> Result<(), SiftError> {
     unsafe {
         if !all && gens.is_empty() {
@@ -272,44 +261,32 @@ fn seal_one_partition(
         drop(host);
         drop(_parts_guard);
         if scan.needs_commit {
-            settle_or_seal_parts_impl(SettleOrSealPartsImplArgs {
+            settle_or_seal_parts_impl(
                 rel,
-                cand: entry,
-                all: true,
-                gens: &[],
-                settle_dv: true,
-                dv_horizon: horizon,
-                seal_hc: ptr::null_mut(),
-                prechecked: &scan.sealable,
-            })?;
+                entry,
+                true,
+                &[],
+                true,
+                horizon,
+                ptr::null_mut(),
+                &scan.sealable,
+            )?;
         }
         pace_pay()?;
         Ok(scan.all_settled)
     }
 }
-struct SettleOrSealPartsEntryArgs<'a0, 'a1> {
+
+fn settle_or_seal_parts_entry(
     rel: *mut HostRel,
-    cand: &'a0 CSiftPartitionEntry,
+    cand: &CSiftPartitionEntry,
     all: bool,
     gens: *const u64,
     ngens: c_int,
     settle_dv: bool,
     dv_horizon: u64,
     seal_hc: *mut c_void,
-    prechecked: &'a1 [CSiftVacSealable],
-}
-fn settle_or_seal_parts_entry(
-    SettleOrSealPartsEntryArgs {
-        rel,
-        cand,
-        all,
-        gens,
-        ngens,
-        settle_dv,
-        dv_horizon,
-        seal_hc,
-        prechecked,
-    }: SettleOrSealPartsEntryArgs<'_, '_>,
+    prechecked: &[CSiftVacSealable],
 ) -> Result<(), SiftError> {
     let (c, gs, pcs) = unsafe {
         (
@@ -323,16 +300,7 @@ fn settle_or_seal_parts_entry(
         )
     };
     let pre_pairs: Vec<(u64, u32)> = pcs.iter().map(|s| (s.part_gen, s.header_blk)).collect();
-    settle_or_seal_parts_impl(SettleOrSealPartsImplArgs {
-        rel,
-        cand: c,
-        all,
-        gens: gs,
-        settle_dv,
-        dv_horizon,
-        seal_hc,
-        prechecked: &pre_pairs,
-    })
+    settle_or_seal_parts_impl(rel, c, all, gs, settle_dv, dv_horizon, seal_hc, &pre_pairs)
 }
 fn seal_parts_entry(
     rel: *mut HostRel,
@@ -404,17 +372,17 @@ pub unsafe fn sift_f2_vac_settle_or_seal_parts(
 ) {
     unsafe {
         pg_result(rel, || {
-            settle_or_seal_parts_entry(SettleOrSealPartsEntryArgs {
+            settle_or_seal_parts_entry(
                 rel,
-                cand: &*cand,
+                &*cand,
                 all,
                 gens,
                 ngens,
                 settle_dv,
                 dv_horizon,
                 seal_hc,
-                prechecked: opt_slice(prechecked, nprechecked.max(0) as usize),
-            })
+                opt_slice(prechecked, nprechecked.max(0) as usize),
+            )
         });
     }
 }
@@ -432,27 +400,16 @@ pub unsafe fn sift_f2_vac_seal_parts(
     }
 }
 /* ---- 3. vacuum/plan.c ---- */
-pub(crate) struct SiftRsVacFilterSettledL0Args {
-    pub(crate) parts: *const CSiftPartDesc,
-    pub(crate) settled: *const bool,
-    pub(crate) np: c_int,
-    pub(crate) l0_max: u32,
-    pub(crate) filtered_out: *mut *mut CSiftPartDesc,
-    pub(crate) nfiltered_out: *mut c_int,
-    pub(crate) crowded_out: *mut bool,
-    pub(crate) applied_out: *mut bool,
-}
+
 pub(crate) unsafe fn sift_rs_vac_filter_settled_l0(
-    SiftRsVacFilterSettledL0Args {
-        parts,
-        settled,
-        np,
-        l0_max,
-        filtered_out,
-        nfiltered_out,
-        crowded_out,
-        applied_out,
-    }: SiftRsVacFilterSettledL0Args,
+    parts: *const CSiftPartDesc,
+    settled: *const bool,
+    np: c_int,
+    l0_max: u32,
+    filtered_out: *mut *mut CSiftPartDesc,
+    nfiltered_out: *mut c_int,
+    crowded_out: *mut bool,
+    applied_out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let (f_out, nf_out, cr_out, ap_out) = (

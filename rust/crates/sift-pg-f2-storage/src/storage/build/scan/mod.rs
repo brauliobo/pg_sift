@@ -165,12 +165,7 @@ pub(crate) unsafe fn scan_sink_bitmap_impl(
             _pad0: 0,
             _tail: [0; 4],
         };
-        let mut op = CScanOp {
-            s,
-            p0: (&raw mut batch).cast(),
-            ..Default::default()
-        };
-        pg_op(18, &mut op)
+        op_dispatch_ops::scan_call_sink(s, &raw mut batch)
     }
 }
 pub unsafe extern "C" fn compile_preds(
@@ -186,29 +181,17 @@ pub unsafe extern "C" fn compile_preds(
         pg_op(3, &mut op)
     });
 }
-pub(crate) struct PartCfiltImplArgs {
-    pub(crate) rel: *mut sift_abi::HostRel,
-    pub(crate) part: *const CSiftPart,
-    pub(crate) schema: *const CSiftColSchema,
-    pub(crate) exc: *const CVariantExcSummary,
-    pub(crate) nexc: c_int,
-    pub(crate) preds: *const CColPred,
-    pub(crate) npreds: c_int,
-    pub(crate) cf_ok: *const bool,
-    pub(crate) cf: *mut CSiftCfiltPred,
-}
+
 pub(crate) unsafe fn part_cfilt_impl(
-    PartCfiltImplArgs {
-        rel,
-        part,
-        schema,
-        exc,
-        nexc,
-        preds,
-        npreds,
-        cf_ok,
-        cf,
-    }: PartCfiltImplArgs,
+    rel: *mut sift_abi::HostRel,
+    part: *const CSiftPart,
+    schema: *const CSiftColSchema,
+    exc: *const CVariantExcSummary,
+    nexc: c_int,
+    preds: *const CColPred,
+    npreds: c_int,
+    cf_ok: *const bool,
+    cf: *mut CSiftCfiltPred,
 ) -> Result<bool, SiftError> {
     if npreds <= 0 {
         return Ok(true);
@@ -302,17 +285,7 @@ pub unsafe extern "C" fn sift_f2_part_cfilt(
     cf: *mut CSiftCfiltPred,
 ) -> bool {
     run_pg_out(rel, false, || unsafe {
-        part_cfilt_impl(PartCfiltImplArgs {
-            rel,
-            part,
-            schema,
-            exc,
-            nexc,
-            preds,
-            npreds,
-            cf_ok,
-            cf,
-        })
+        part_cfilt_impl(rel, part, schema, exc, nexc, preds, npreds, cf_ok, cf)
     })
 }
 pub(crate) unsafe fn scan_part_preds_impl(
@@ -334,46 +307,38 @@ pub(crate) unsafe fn scan_part_preds_impl(
             return Ok(true);
         }
         let np = info.npreds as usize;
-        ppr.sq = pg_alloc_cur(np * size_of::<*mut c_void>(), true)?.cast();
+        ppr.sq = pg_alloc_cur(np * size_of::<usize>(), true)?.cast();
         ppr.cf = pg_alloc_cur(np * size_of::<CSiftCfiltPred>(), false)?.cast();
         ptr::copy_nonoverlapping(info.cf, ppr.cf, np);
-        if !part_cfilt_impl(PartCfiltImplArgs {
+        if !part_cfilt_impl(
             rel,
             part,
             schema,
             exc,
             nexc,
-            preds: info.preds,
-            npreds: info.npreds,
-            cf_ok: info.cf_ok,
-            cf: ppr.cf,
-        })? {
+            info.preds,
+            info.npreds,
+            info.cf_ok,
+            ppr.cf,
+        )? {
             return Ok(false);
         }
-        let mut op = CScanOp {
-            rel,
-            part,
-            ..Default::default()
-        };
-        pg_op(6, &mut op)?;
-        ppr.skip = op.p0;
+        ppr.skip = op_dispatch_ops::scan_skip_open(rel, part)?.cast();
         if !ppr.skip.is_null() {
             for (k, p) in sift_pg_base::guard::opt_slice(info.preds, np)
                 .iter()
                 .enumerate()
             {
-                let mut qop = CScanOp {
-                    s: s.cast_mut(),
+                *ppr.sq.add(k) = op_dispatch_ops::scan_skip_query(
+                    s.cast_mut(),
                     schema,
-                    k: p.col,
-                    n: k as i32,
-                    p1: ppr.skip,
-                    p2: core::ptr::from_ref(p).cast_mut().cast(),
-                    p3: ppr.cf.add(k).cast(),
-                    ..Default::default()
-                };
-                pg_op(7, &mut qop)?;
-                *ppr.sq.add(k) = qop.p0;
+                    p.col,
+                    k,
+                    ppr.skip.cast(),
+                    p,
+                    ppr.cf.add(k),
+                )?
+                .cast();
             }
         }
         Ok(true)

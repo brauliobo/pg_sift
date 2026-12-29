@@ -1,7 +1,7 @@
 use crate::c::sift_host_free;
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo};
-use crate::f2::storage::tier::s3::{CCurlReq, CS3Be, S3RequestArgs, http_fail, s3_request};
+use crate::f2::storage::tier::s3::{CCurlReq, CS3Be, http_fail, s3_request};
 use crate::f2::storage::tier::s3_api::sift_r3_s3_part_min;
 use crate::f2::storage::tier::upload::cstr_str;
 use core::ffi::{c_char, c_int, c_void};
@@ -43,11 +43,9 @@ fn multipart_abort(b: &mut CS3Be, key: &str, query: &str) {
         query,
         0,
         0,
-        S3RequestArgs {
-            payload_hash: EMPTY_SHA256_HEX,
-            r: &mut r,
-            tier_err: &mut ignored,
-        },
+        EMPTY_SHA256_HEX,
+        &mut r,
+        &mut ignored,
     );
 }
 fn multipart_complete(
@@ -72,19 +70,7 @@ fn multipart_complete(
         grow: &mut body_ptr,
         ..CCurlReq::default()
     };
-    let mut rc = s3_request(
-        b,
-        "POST",
-        Some(key),
-        query,
-        0,
-        0,
-        S3RequestArgs {
-            payload_hash: &hex,
-            r: &mut r,
-            tier_err,
-        },
-    )?;
+    let mut rc = s3_request(b, "POST", Some(key), query, 0, 0, &hex, &mut r, tier_err)?;
     let body_s = if body_ptr.is_null() {
         ""
     } else {
@@ -109,27 +95,16 @@ fn multipart_complete(
     }
     Ok(rc)
 }
-pub(crate) struct SiftRsS3MultipartArgs {
-    pub(crate) be: *mut CTierBackend,
-    pub(crate) key: *const c_char,
-    pub(crate) src: *const u8,
-    pub(crate) crc_out: *mut u32,
-    pub(crate) sha_out: *mut u8,
-    pub(crate) info: *mut CTierObjInfo,
-    pub(crate) tier_err: *mut SiftTierErrC,
-    pub(crate) rc_out: *mut c_int,
-}
+
 pub(crate) unsafe fn sift_rs_s3_multipart(
-    SiftRsS3MultipartArgs {
-        be,
-        key,
-        src,
-        crc_out,
-        sha_out,
-        info,
-        tier_err,
-        rc_out,
-    }: SiftRsS3MultipartArgs,
+    be: *mut CTierBackend,
+    key: *const c_char,
+    src: *const u8,
+    crc_out: *mut u32,
+    sha_out: *mut u8,
+    info: *mut CTierObjInfo,
+    tier_err: *mut SiftTierErrC,
+    rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let (b, info_ref) = (&mut *be.cast::<CS3Be>(), &mut *info);
@@ -152,11 +127,9 @@ pub(crate) unsafe fn sift_rs_s3_multipart(
             "uploads=",
             0,
             0,
-            S3RequestArgs {
-                payload_hash: EMPTY_SHA256_HEX,
-                r: &mut init,
-                tier_err,
-            },
+            EMPTY_SHA256_HEX,
+            &mut init,
+            tier_err,
         )?;
         let upload_id = if rc == SIFT_TIER_OK {
             let body_s = if body_ptr.is_null() {
@@ -226,19 +199,7 @@ pub(crate) unsafe fn sift_rs_s3_multipart(
                     ..CCurlReq::default()
                 };
                 let pq = format!("partNumber={part_no}&{query}");
-                cur_rc = s3_request(
-                    b,
-                    "PUT",
-                    Some(ks),
-                    &pq,
-                    0,
-                    0,
-                    S3RequestArgs {
-                        payload_hash: &hex,
-                        r: &mut put,
-                        tier_err,
-                    },
-                )?;
+                cur_rc = s3_request(b, "PUT", Some(ks), &pq, 0, 0, &hex, &mut put, tier_err)?;
                 let etag_s = cstr_str(put.etag.as_ptr());
                 if cur_rc == SIFT_TIER_OK
                     && (put.status / 100 != 2

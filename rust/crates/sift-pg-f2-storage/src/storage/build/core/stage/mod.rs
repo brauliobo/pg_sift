@@ -9,19 +9,19 @@ use crate::f2::storage::build::core::build::{check_host, run_status};
 use crate::f2::storage::build::core::stage_abi::{
     BLCKSZ, CF2Stage, CStageClaims, CStageHead, CStageNode, CStagePosition, CStageSlice,
     CStageSliceIter, CStageWorkerSlot, INDEX_MAX_KEYS, SIFT_EPOCH_NONE, SIFT_STAGE_CHUNK_ROWS,
-    SIFT_STAGE_DIRECT_BUCKETS, STAT_EVICTIONS, STAT_VAL_TEMP_BYTES, SiftR3StageAppendSlicePermArgs,
-    sift_r3_st_buffile_close_slot, sift_r3_st_buffile_create_fileset_try,
-    sift_r3_st_buffile_delete_fileset_try, sift_r3_st_buffile_export_close_try,
-    sift_r3_st_buffile_open_fileset_try, sift_r3_st_dsa_alloc_no_oom_try,
-    sift_r3_st_dsa_alloc0_try, sift_r3_st_epoch_cut_splits, sift_r3_st_epoch_of_row,
-    sift_r3_st_index_nkeys, sift_r3_st_mem_maint_kb, sift_r3_st_p1_free, sift_r3_st_phase_visit,
-    sift_r3_st_progress_build_mem, sift_r3_st_rel_cut, sift_r3_st_rowbuf_at_cap,
-    sift_r3_st_rowbuf_sort_perm_try, sift_r3_st_shared_codecs_free, sift_r3_st_stats_add,
-    sift_r3_st_stats_add_pool, sift_r3_st_stats_add_spill, sift_r3_st_stats_first_claim,
-    sift_r3_st_stats_set_cur, sift_r3_st_temp_file_limit, sift_r3_st_unique_order_matches_try,
-    sift_r3_stage_append_slice_perm, sift_r3_stage_buffile_tell, sift_r3_stage_del_hash_build,
-    sift_r3_stage_progress_spill, sift_stage_del_hash_find, sift_stage_find_split_perm,
-    spec_int_keys, stage_cut_epoch_kind, stage_rowbuf_used, stage_set_cut_epoch_kind,
+    SIFT_STAGE_DIRECT_BUCKETS, STAT_EVICTIONS, STAT_VAL_TEMP_BYTES, sift_r3_st_buffile_close_slot,
+    sift_r3_st_buffile_create_fileset_try, sift_r3_st_buffile_delete_fileset_try,
+    sift_r3_st_buffile_export_close_try, sift_r3_st_buffile_open_fileset_try,
+    sift_r3_st_dsa_alloc_no_oom_try, sift_r3_st_dsa_alloc0_try, sift_r3_st_epoch_cut_splits,
+    sift_r3_st_epoch_of_row, sift_r3_st_index_nkeys, sift_r3_st_mem_maint_kb, sift_r3_st_p1_free,
+    sift_r3_st_phase_visit, sift_r3_st_progress_build_mem, sift_r3_st_rel_cut,
+    sift_r3_st_rowbuf_at_cap, sift_r3_st_rowbuf_sort_perm_try, sift_r3_st_shared_codecs_free,
+    sift_r3_st_stats_add, sift_r3_st_stats_add_pool, sift_r3_st_stats_add_spill,
+    sift_r3_st_stats_first_claim, sift_r3_st_stats_set_cur, sift_r3_st_temp_file_limit,
+    sift_r3_st_unique_order_matches_try, sift_r3_stage_append_slice_perm,
+    sift_r3_stage_buffile_tell, sift_r3_stage_del_hash_build, sift_r3_stage_progress_spill,
+    sift_stage_del_hash_find, sift_stage_find_split_perm, spec_int_keys, stage_cut_epoch_kind,
+    stage_rowbuf_used, stage_set_cut_epoch_kind,
 };
 use crate::f2::storage::build::core::stage_cursor::stage_chunk_scratch_impl;
 use crate::f2::storage::build::core::{
@@ -364,16 +364,16 @@ fn append_keys(
         key.xpay = xpay.as_mut_ptr();
         key.xplen = xplen.as_mut_ptr();
         let mut raw_len = 0usize;
-        sift_r3_stage_append_slice_perm(SiftR3StageAppendSlicePermArgs {
-            rb: &key,
-            perm: st.perm,
+        sift_r3_stage_append_slice_perm(
+            &key,
+            st.perm,
             lo,
             hi,
-            dels: st.dels_tmp,
-            ndels: slice.ndels as i32,
-            out: &mut st.slice_buf,
-            raw_len_out: &mut raw_len,
-        })?;
+            st.dels_tmp,
+            slice.ndels as i32,
+            &mut st.slice_buf,
+            &mut raw_len,
+        )?;
         slice.key_raw_len = raw_len as u32;
         slice.key_comp_len = (st.slice_buf.len as u32) - slice.comp_len;
         Ok(())
@@ -452,16 +452,16 @@ unsafe fn store_run(
         slice.ndels = run_deletes(st, rb, dh, payload, n)? as u32;
         sift_host_stringinfo_reset((&raw mut st.slice_buf).cast());
         let mut raw_len = 0usize;
-        sift_r3_stage_append_slice_perm(SiftR3StageAppendSlicePermArgs {
+        sift_r3_stage_append_slice_perm(
             rb,
-            perm: payload,
-            lo: 0,
-            hi: n,
-            dels: st.dels_tmp,
-            ndels: slice.ndels as i32,
-            out: &mut st.slice_buf,
-            raw_len_out: &mut raw_len,
-        })?;
+            payload,
+            0,
+            n,
+            st.dels_tmp,
+            slice.ndels as i32,
+            &mut st.slice_buf,
+            &mut raw_len,
+        )?;
         slice.raw_len = raw_len as u32;
         slice.comp_len = st.slice_buf.len as u32;
         if st.key_spec.ncols > 0 {

@@ -9,10 +9,10 @@ use crate::f2::manifest::col_delta::stage::{
 };
 use crate::f2::manifest::col_delta::{CSiftColDeltaChain, CSiftColDeltaLast, CSiftColDeltaVerdict};
 use crate::f2::manifest::col_delta_idx::patch::exports::{
-    SiftRsCdiPatchGranuleAttArgs, sift_rs_cdi_patch_granule_att, sift_rs_cdi_schema_parent,
+    sift_rs_cdi_patch_granule_att, sift_rs_cdi_schema_parent,
 };
 use crate::f2::manifest::col_delta_idx::patch::{
-    SiftRsCdiResizeElemArrArgs, sift_rs_cdi_remap_tids, sift_rs_cdi_resize_elem_arr,
+    sift_rs_cdi_remap_tids, sift_rs_cdi_resize_elem_arr,
 };
 use crate::f2::manifest::col_delta_idx::{
     CColView, CSiftColSchema, SiftCdGroupCellFn, sift_rs_cdi_walk_group,
@@ -22,8 +22,8 @@ use crate::f2::manifest::col_delta_overlay::iter::{
     sift_rs_col_delta_part_map_hold_in, sift_rs_col_delta_part_map_share,
 };
 use crate::f2::manifest::col_delta_overlay::map::{
-    SiftRsColDeltaBuildGranMapAtCutArgs, sift_rs_col_delta_build_gran_map_at_cut,
-    sift_rs_col_delta_build_part_map, sift_rs_col_delta_part_map_merge,
+    sift_rs_col_delta_build_gran_map_at_cut, sift_rs_col_delta_build_part_map,
+    sift_rs_col_delta_part_map_merge,
 };
 use crate::f2::manifest::col_delta_overlay::{
     COverlayCells, CSiftColDeltaCollector, CSiftColDeltaGranMap, CSiftColDeltaPartMap,
@@ -33,9 +33,9 @@ use crate::f2::manifest::col_delta_types::{
     CSiftColDeltaBatch, CSiftColDeltaPatch, CSiftColDeltaStage, CSiftStageColDelta,
 };
 use crate::f2::manifest::core_ext_vis::{
-    CSiftVisF2Guard, SiftRsExtlistReadArgs, SiftRsVisF2GranuleFilterArgs, sift_rs_extlist_read,
-    sift_rs_extlist_write_guarded, sift_rs_vis_f2_current, sift_rs_vis_f2_desc,
-    sift_rs_vis_f2_granule_filter, sift_rs_vis_f2_manifest_now, sift_rs_vis_f2_part,
+    CSiftVisF2Guard, sift_rs_extlist_read, sift_rs_extlist_write_guarded, sift_rs_vis_f2_current,
+    sift_rs_vis_f2_desc, sift_rs_vis_f2_granule_filter, sift_rs_vis_f2_manifest_now,
+    sift_rs_vis_f2_part,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -205,16 +205,16 @@ pub unsafe extern "C" fn sift_col_delta_build_gran_map_at_cut(
     let mut m = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            sift_rs_col_delta_build_gran_map_at_cut(SiftRsColDeltaBuildGranMapAtCutArgs {
+            sift_rs_col_delta_build_gran_map_at_cut(
                 chain,
                 part_gen,
                 ngranules,
                 granule,
                 max_cut,
-                ops: ops.cast(),
+                ops.cast(),
                 why,
-                out: &mut m,
-            })
+                &mut m,
+            )
         })
     };
     m
@@ -268,16 +268,7 @@ pub unsafe fn sift_cdi_resize_elem_arr(
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            sift_rs_cdi_resize_elem_arr(SiftRsCdiResizeElemArrArgs {
-                src,
-                esz,
-                off,
-                old_cnt,
-                new_cnt,
-                total,
-                cx,
-                out: &mut out,
-            })
+            sift_rs_cdi_resize_elem_arr(src, esz, off, old_cnt, new_cnt, total, cx, &mut out)
         })
     };
     out
@@ -290,35 +281,22 @@ pub unsafe fn sift_cdi_schema_parent(
     unsafe { pg_global::result(|| sift_rs_cdi_schema_parent(&*schema, cx, &mut out)) };
     out
 }
-pub(crate) struct SiftCdiPatchGranuleAttArgs {
-    pub(crate) gm: *const CSiftColDeltaGranMap,
-    pub(crate) ncols: c_int,
-    pub(crate) parent: *const i16,
-    pub(crate) leaf_attno: *const i16,
-    pub(crate) views: *mut CColView,
-    pub(crate) tids: *mut u64,
-    pub(crate) n: c_int,
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) load_leaves: *const c_void,
-    pub(crate) load_ctx: *mut c_void,
-}
+
 pub(crate) unsafe fn sift_cdi_patch_granule_att(
-    SiftCdiPatchGranuleAttArgs {
-        gm,
-        ncols,
-        parent,
-        leaf_attno,
-        views,
-        tids,
-        n,
-        cx,
-        load_leaves,
-        load_ctx,
-    }: SiftCdiPatchGranuleAttArgs,
+    gm: *const CSiftColDeltaGranMap,
+    ncols: c_int,
+    parent: *const i16,
+    leaf_attno: *const i16,
+    views: *mut CColView,
+    tids: *mut u64,
+    n: c_int,
+    cx: *mut HostMemCtx,
+    load_leaves: *const c_void,
+    load_ctx: *mut c_void,
 ) {
     unsafe {
         pg_global::result(|| {
-            sift_rs_cdi_patch_granule_att(SiftRsCdiPatchGranuleAttArgs {
+            sift_rs_cdi_patch_granule_att(
                 gm,
                 ncols,
                 parent,
@@ -329,7 +307,7 @@ pub(crate) unsafe fn sift_cdi_patch_granule_att(
                 cx,
                 load_leaves,
                 load_ctx,
-            })
+            )
         })
     };
 }
@@ -345,18 +323,18 @@ pub unsafe extern "C" fn sift_cdi_patch_granule(
     load_ctx: *mut c_void,
 ) {
     unsafe {
-        sift_cdi_patch_granule_att(SiftCdiPatchGranuleAttArgs {
+        sift_cdi_patch_granule_att(
             gm,
             ncols,
             parent,
-            leaf_attno: ptr::null(),
+            ptr::null(),
             views,
             tids,
             n,
             cx,
             load_leaves,
             load_ctx,
-        });
+        );
     }
 }
 pub(crate) unsafe fn sift_extlist_write_guarded(
@@ -398,16 +376,7 @@ pub unsafe extern "C" fn sift_extlist_read(
     let mut out = ptr::null_mut();
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_extlist_read(SiftRsExtlistReadArgs {
-                rel,
-                head,
-                part_gen,
-                part_id,
-                n,
-                pages,
-                npages,
-                out_ext: &mut out,
-            })
+            sift_rs_extlist_read(rel, head, part_gen, part_id, n, pages, npages, &mut out)
         })
     };
     out
@@ -454,16 +423,16 @@ pub(crate) unsafe fn sift_vis_f2_granule_filter(
     unsafe {
         let (mut left, index) = (0u16, (*v).index);
         pg_result(index, || {
-            sift_rs_vis_f2_granule_filter(SiftRsVisF2GranuleFilterArgs {
-                v: v.cast(),
+            sift_rs_vis_f2_granule_filter(
+                v.cast(),
                 g,
                 tid_min,
                 tid_max,
                 tids,
                 nrows,
                 sel,
-                out_left: &mut left,
-            })
+                &mut left,
+            )
         });
         left
     }

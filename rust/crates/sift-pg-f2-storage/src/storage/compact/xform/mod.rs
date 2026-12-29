@@ -126,27 +126,16 @@ pub struct CParShareSlice {
     pub lo: u32,
     pub hi: u32,
 }
-pub(crate) struct SiftRsCompactParShareArgs<'a0> {
-    pub(crate) granule_counts: *const u32,
-    pub(crate) nin: c_int,
-    pub(crate) total: u64,
-    pub(crate) s: u32,
-    pub(crate) nshares: u32,
-    pub(crate) out_slices: *mut CParShareSlice,
-    pub(crate) n_out: *mut c_int,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn sift_rs_compact_par_share(
-    SiftRsCompactParShareArgs {
-        granule_counts,
-        nin,
-        total,
-        s,
-        nshares,
-        out_slices,
-        n_out,
-        err,
-    }: SiftRsCompactParShareArgs<'_>,
+    granule_counts: *const u32,
+    nin: c_int,
+    total: u64,
+    s: u32,
+    nshares: u32,
+    out_slices: *mut CParShareSlice,
+    n_out: *mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

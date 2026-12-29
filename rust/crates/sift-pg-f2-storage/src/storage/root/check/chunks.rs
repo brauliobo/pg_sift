@@ -82,9 +82,8 @@ unsafe fn check_fsst(
     unsafe {
         let mut f: CFsstChunk = FromZeros::new_zeroed();
         let mut ok = false;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2s3_chk_fsst_open_try(ck, &mut f, &mut ok, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let _eb = SiftErrBuf::default();
+        sift_f2s3_chk_fsst_open_try(ck, &mut f, &mut ok)?;
         if !ok {
             return Err(chunk_err(
                 cc,
@@ -149,9 +148,8 @@ fn check_list_len(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut layout: CSiftArrayLayout = FromZeros::new_zeroed();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2s3_chk_array_layout_try(v, c as i32, &mut layout, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let _eb = SiftErrBuf::default();
+        sift_f2s3_chk_array_layout_try(v, c as i32, &mut layout)?;
         let nrows = u32::try_from(ck.nrows).unwrap_or(0);
         let nblocks = (nrows as usize).div_ceil(64);
         let (body, boff) = (
@@ -377,12 +375,11 @@ fn row_mark(
             p: ptr::null(),
             len: 0,
         }; sift_abi::format::SIFT_KEY_ORDER_MAX];
-        let mut eb = SiftErrBuf::default();
+        let _eb = SiftErrBuf::default();
         for (k, kv_slot) in kvs.iter_mut().enumerate().take(nk) {
             let col = (*cc.sort_cols.add(k)) as usize;
             let kind = *cc.kinds.add(col);
-            let st = sift_f2s3_chk_key_val_try(v, col as i32, kind, row, kv_slot, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_f2s3_chk_key_val_try(v, col as i32, kind, row, kv_slot)?;
             let ok = sift_key_val_encodable((&raw const cc.km_spec.cols[k]).cast(), kv_slot);
             if !ok {
                 return Err(corrupt_err(format!(

@@ -1,5 +1,5 @@
 mod emit;
-pub(crate) use self::emit::{WideWriteImplArgs, wide_write_impl};
+pub(crate) use self::emit::wide_write_impl;
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;

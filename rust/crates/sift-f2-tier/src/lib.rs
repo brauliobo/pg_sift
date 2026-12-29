@@ -62,8 +62,8 @@ pub use prefetch::{
     SIFT_TIER_PF_MAX_OUTSTANDING, SIFT_TIER_PF_WINDOW_GRANULES,
 };
 pub use s3::{
-    S3Config, S3RequestBuilder, ValidateRangeFieldsArgs, parse_complete_etag_xml,
-    parse_list_v2_xml, parse_upload_id_xml, retryable_http_status, validate_range_fields,
+    S3Config, S3RangeResponse, S3RequestBuilder, parse_complete_etag_xml, parse_list_v2_xml,
+    parse_upload_id_xml, retryable_http_status,
 };
 pub use sigv4::{SigHeader, SigV4Input, sigv4_sign, uri_encode};
 pub use store::{TierScheme, parse_uri};

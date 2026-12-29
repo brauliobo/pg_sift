@@ -281,43 +281,23 @@ pub fn parse_root_bytes_layout(raw: &[u8]) -> Result<ParsedRootLayout, RootParse
     })
 }
 
-#[derive(Debug)]
-pub struct EncodeEventWireBytesArgs<'a0, 'a1> {
-    pub flags: u16,
-    pub seq: u64,
-    pub manifest_before: u64,
-    pub manifest_after: u64,
-    pub part_id: u64,
-    pub nsrc: u32,
-    pub nout: u32,
-    pub nruns: u32,
-    pub nstates: u32,
-    pub ndicts: u32,
-    pub ncodes: u32,
-    pub ncorrections: u32,
-    pub ncol_digests: u32,
-    pub chunks: [&'a0 [u8]; 6],
-    pub col_digests: &'a1 [u8],
-}
 /// Encodes a `SEC_TRANSFORM_EVENT` v1/v2 section from raw payload slices and appends its CRC32C.
 pub fn encode_event_wire_bytes(
-    EncodeEventWireBytesArgs {
-        flags,
-        seq,
-        manifest_before,
-        manifest_after,
-        part_id,
-        nsrc,
-        nout,
-        nruns,
-        nstates,
-        ndicts,
-        ncodes,
-        ncorrections,
-        ncol_digests,
-        chunks,
-        col_digests,
-    }: EncodeEventWireBytesArgs<'_, '_>,
+    flags: u16,
+    seq: u64,
+    manifest_before: u64,
+    manifest_after: u64,
+    part_id: u64,
+    nsrc: u32,
+    nout: u32,
+    nruns: u32,
+    nstates: u32,
+    ndicts: u32,
+    ncodes: u32,
+    ncorrections: u32,
+    ncol_digests: u32,
+    chunks: [&[u8]; 6],
+    col_digests: &[u8],
 ) -> Vec<u8> {
     let use_v2 = (flags & SIFT_XFORM_F_COL_LINEAGE) != 0 || ncol_digests > 0;
     let version = if use_v2 {
@@ -418,31 +398,17 @@ pub fn sort_out_idx_entries(entries: &mut [OutIdxEntry]) {
     sift_host::sort::sort_by_key(&mut entries[..], |e| (e.out_gen, e.dir_idx));
 }
 
-#[derive(Debug)]
-pub struct BuildRootPartWireArgs<'a0, 'a1, 'a2, 'a3> {
-    pub gen_val: u64,
-    pub next_seq: u64,
-    pub retired_seq: u64,
-    pub prev_dir_bytes: &'a0 [u8],
-    pub prev_ndir: u32,
-    pub new_dir_bytes: &'a1 [u8],
-    pub nnew_dir: u32,
-    pub prev_out: &'a2 [OutIdxEntry],
-    pub new_out: &'a3 [OutIdxEntry],
-}
 /// Assembles a complete `SiftTransformRoot` section (`sift_transform_write_root_part_merged`).
 pub fn build_root_part_wire(
-    BuildRootPartWireArgs {
-        gen_val,
-        next_seq,
-        retired_seq,
-        prev_dir_bytes,
-        prev_ndir,
-        new_dir_bytes,
-        nnew_dir,
-        prev_out,
-        new_out,
-    }: BuildRootPartWireArgs<'_, '_, '_, '_>,
+    gen_val: u64,
+    next_seq: u64,
+    retired_seq: u64,
+    prev_dir_bytes: &[u8],
+    prev_ndir: u32,
+    new_dir_bytes: &[u8],
+    nnew_dir: u32,
+    prev_out: &[OutIdxEntry],
+    new_out: &[OutIdxEntry],
 ) -> Vec<u8> {
     let ndir = prev_ndir + nnew_dir;
     let first_seq = if prev_ndir > 0 && prev_dir_bytes.len() >= 8 {
@@ -546,37 +512,20 @@ impl XformEvCache {
 // Compaction slice & dominant-part decision logic (`src/col/f2/compact/compact.c`)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug)]
-pub struct CompactSliceRowsArgs {
-    pub nrows: i32,
-    pub left: i32,
-    pub force_slice: bool,
-    pub cut_deferred: bool,
-    pub row_bytes: usize,
-    pub flush_bytes: usize,
-    pub budget: usize,
-    pub used: usize,
-    pub held: usize,
-    pub row_cap: i32,
-    pub rows_in: u64,
-    pub dropped: u64,
-}
 /// Computes the row slice length for one granule read (`slice_rows` in `compact.c`).
 pub fn compact_slice_rows(
-    CompactSliceRowsArgs {
-        nrows,
-        left,
-        force_slice,
-        cut_deferred,
-        row_bytes,
-        flush_bytes,
-        budget,
-        used,
-        held,
-        row_cap,
-        rows_in,
-        dropped,
-    }: CompactSliceRowsArgs,
+    nrows: i32,
+    left: i32,
+    force_slice: bool,
+    cut_deferred: bool,
+    row_bytes: usize,
+    flush_bytes: usize,
+    budget: usize,
+    used: usize,
+    held: usize,
+    row_cap: i32,
+    rows_in: u64,
+    dropped: u64,
 ) -> i32 {
     let rb = row_bytes.max(1);
     let granule_sliced = (nrows.max(0) as usize).saturating_mul(rb) > flush_bytes;

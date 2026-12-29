@@ -192,15 +192,13 @@ pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
                                 sift_r3_stg_fsm_note_orphans_loc(&loc);
                             }
                             let mut dropped = 0;
-                            let rc = sift_r3_stg_rowbuf_drop_sub_try(
+                            sift_r3_stg_rowbuf_drop_sub_try(
                                 (*p).rb,
                                 my_subid,
                                 parent,
                                 !(*p).sub_disordered,
                                 &mut dropped,
-                                &mut eb,
-                            );
-                            sift_pg_base::pg::error::check_status(rc, &eb)?;
+                            )?;
                             if dropped > 0 {
                                 sift_stage_part_changed(st, p);
                                 sift_stage_tid_invalidate(st);
@@ -331,19 +329,19 @@ pub unsafe fn sift_r3_stage_add(
                 }
                 let mut p = ptr::null_mut();
                 sift_r3_stage_part_get(rel, st, key, &mut p)?;
-                stage_row_impl(crate::storage::l0::ops::stage::StageRowImplArgs {
+                stage_row_impl(
                     rel,
                     st,
                     p,
                     key,
                     tid,
-                    xmin: by.xid,
-                    cmin: by.cid,
-                    sub: by.sub,
+                    by.xid,
+                    by.cid,
+                    by.sub,
                     cells,
                     elem,
-                    row_bounds: by.row_bounds,
-                })
+                    by.row_bounds,
+                )
             };
             sift_pg_base::guard::run_ffi(err, _f)
         }

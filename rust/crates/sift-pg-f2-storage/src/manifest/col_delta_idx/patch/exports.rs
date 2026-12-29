@@ -109,32 +109,18 @@ pub(super) unsafe fn patch_leaf(attnum: i16, ncols: c_int, leaf_attno: *const i1
     }
     -1
 }
-#[derive(Debug)]
-pub struct SiftRsCdiPatchGranuleAttArgs {
-    pub gm: *const CSiftColDeltaGranMap,
-    pub ncols: c_int,
-    pub parent: *const i16,
-    pub leaf_attno: *const i16,
-    pub views: *mut CColView,
-    pub tids: *mut u64,
-    pub n: c_int,
-    pub cx: *mut HostMemCtx,
-    pub load_leaves: *const c_void,
-    pub load_ctx: *mut c_void,
-}
+
 pub unsafe fn sift_rs_cdi_patch_granule_att(
-    SiftRsCdiPatchGranuleAttArgs {
-        gm,
-        ncols,
-        parent,
-        leaf_attno,
-        views,
-        tids,
-        n,
-        cx,
-        load_leaves,
-        load_ctx,
-    }: SiftRsCdiPatchGranuleAttArgs,
+    gm: *const CSiftColDeltaGranMap,
+    ncols: c_int,
+    parent: *const i16,
+    leaf_attno: *const i16,
+    views: *mut CColView,
+    tids: *mut u64,
+    n: c_int,
+    cx: *mut HostMemCtx,
+    load_leaves: *const c_void,
+    load_ctx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nc = ncols.max(0) as usize;
@@ -200,16 +186,7 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
                 } else {
                     orig_views.as_ptr()
                 };
-                patch_group_views(crate::manifest::col_delta_idx::patch::PatchGroupViewsArgs {
-                    patch: pr,
-                    ncols,
-                    parent,
-                    views,
-                    orig_views: orig_ptr,
-                    copied: &mut copied,
-                    n,
-                    cx,
-                })?;
+                patch_group_views(pr, ncols, parent, views, orig_ptr, &mut copied, n, cx)?;
                 return Ok(());
             }
             if leaf >= 0 && leaf < ncols {

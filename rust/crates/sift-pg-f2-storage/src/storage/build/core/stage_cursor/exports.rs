@@ -13,55 +13,28 @@ pub unsafe extern "C" fn sift_f2_stage_cursor_open(
 ) -> *mut CStageSliceCursor {
     unsafe {
         pg_global::call_out(core::ptr::null_mut(), |out, eb| {
-            sift_r3_f2_stage_cursor_open(SiftR3F2StageCursorOpenArgs {
-                merge_cx: p_0,
-                slice: p_1,
-                spec: p_2,
-                is_group_parent: p_3,
-                io_cap: p_4,
-                mem_base: p_5,
-                spill_file: p_6,
-                owns_file: p_7,
-                comp_scratch: p_8,
-                out,
-                err: eb,
-            })
+            sift_r3_f2_stage_cursor_open(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out, eb)
         })
     }
 }
-#[derive(Debug)]
-pub struct SiftR3F2StageCursorOpenArgs<'a0> {
-    pub merge_cx: *mut sift_abi::HostMemCtx,
-    pub slice: *const CStageSlice,
-    pub spec: *const CPartSpec,
-    pub is_group_parent: *const bool,
-    pub io_cap: u32,
-    pub mem_base: *const c_void,
-    pub spill_file: *mut sift_abi::HostBufFile,
-    pub owns_file: bool,
-    pub comp_scratch: *mut CStringInfoData,
-    pub out: *mut *mut CStageSliceCursor,
-    pub err: &'a0 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_r3_f2_stage_cursor_open(
-    SiftR3F2StageCursorOpenArgs {
-        merge_cx,
-        slice,
-        spec,
-        is_group_parent,
-        io_cap,
-        mem_base,
-        spill_file,
-        owns_file,
-        comp_scratch,
-        out,
-        err,
-    }: SiftR3F2StageCursorOpenArgs<'_>,
+    merge_cx: *mut sift_abi::HostMemCtx,
+    slice: *const CStageSlice,
+    spec: *const CPartSpec,
+    is_group_parent: *const bool,
+    io_cap: u32,
+    mem_base: *const c_void,
+    spill_file: *mut sift_abi::HostBufFile,
+    owns_file: bool,
+    comp_scratch: *mut CStringInfoData,
+    out: *mut *mut CStageSliceCursor,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
-        *out = stage_cursor_open_impl(StageCursorOpenImplArgs {
+        *out = stage_cursor_open_impl(
             merge_cx,
-            slice_ptr: slice,
+            slice,
             spec,
             is_group_parent,
             io_cap,
@@ -69,18 +42,19 @@ pub unsafe fn sift_r3_f2_stage_cursor_open(
             spill_file,
             owns_file,
             comp_scratch,
-        })?;
+        )?;
         Ok(())
     })
 }
 pub unsafe extern "C" fn sift_f2_stage_cursor_close(p_0: *mut CStageSliceCursor) {
-    unsafe { pg_global::call(|eb| sift_r3_f2_stage_cursor_close(p_0, eb)) };
+    unsafe { sift_pg_base::pg::frame::global::result(|| sift_r3_f2_stage_cursor_close(p_0)) };
 }
 pub unsafe fn sift_r3_f2_stage_cursor_close(
     cur: *mut CStageSliceCursor,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe { stage_cursor_close_impl(cur) })
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        run_status(err, || unsafe { stage_cursor_close_impl(cur) })
+    })
 }
 pub unsafe fn sift_r3_f2_stage_cursor_cmp_tail(
     a: &CStageSliceCursor,
@@ -151,17 +125,20 @@ pub unsafe fn sift_f2_stage_cursor_emit(
     p_2: *mut CSliceStageDel,
     p_3: *mut bool,
 ) {
-    unsafe { pg_global::call(|eb| sift_r3_f2_stage_cursor_emit(p_0, p_1, p_2, p_3, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::global::result(|| sift_r3_f2_stage_cursor_emit(p_0, p_1, p_2, p_3))
+    };
 }
 pub unsafe fn sift_r3_f2_stage_cursor_emit(
     cur: *mut CStageSliceCursor,
     dst_rb: *mut CRowBuf,
     del_out: *mut CSliceStageDel,
     has_del_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
-        stage_cursor_emit_impl(cur, dst_rb, del_out, has_del_out)
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        run_status(err, || unsafe {
+            stage_cursor_emit_impl(cur, dst_rb, del_out, has_del_out)
+        })
     })
 }
 pub unsafe extern "C" fn sift_f2_stage_cursor_advance(p_0: *mut CStageSliceCursor) -> bool {

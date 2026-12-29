@@ -192,7 +192,7 @@ unsafe extern "C" fn vblock_set_scalar(
     out: *mut u64,
 ) {
     unsafe {
-        let vs = { crate::guard::opt_slice(vals, nset as usize) };
+        let vs = crate::guard::opt_slice(vals, nset as usize);
         vblock_scan_scalar(src, w, rows, Some(vs), core::ptr::null(), 0, out);
     }
 }

@@ -652,7 +652,7 @@ pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let epreds = arg_text_array(fcinfo, 6)?;
         let mut rc = sift_pg_base::req!(requests::Storage; relation: (index.raw()).cast(), kind: 0);
         rc.call()?;
-        let schema = { &*rc.schema.cast::<CF2tColSchema>() };
+        let schema = &*rc.schema.cast::<CF2tColSchema>();
         let first = rc.first.cast::<c_int>();
         let nleaves = rc.leaves.cast::<c_int>();
         let mut t = Box::new(PullTest::new());
@@ -681,7 +681,7 @@ pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
                 if nc.batch.is_null() {
                     break;
                 }
-                let batch = { &*nc.batch.cast::<CSiftF2ExtBatch>() };
+                let batch = &*nc.batch.cast::<CSiftF2ExtBatch>();
                 t.run_batch(&mode, batch)?;
             }
             Ok(*sift_f2_pull_stats(pull).cast::<CF2tPullStats>())

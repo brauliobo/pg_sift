@@ -17,10 +17,9 @@ use crate::f2::storage::part::base::{
     CWideStreamHdr, CWideStreamLoc, SEC_WIDE_STREAMS, SIFT_IOS_MAINT_SEQ, SIFT_PAGE_PAYLOAD,
     SIFT_SEC_FLAG_INLINE, SIFT_WIDE_BLOCK_SIZE, SIFT_WIDE_FORMAT_VER, SIFT_WIDE_FORMAT_VER_1,
     SIFT_WIDE_IDX_MAGIC, SIFT_WIDE_META_MAGIC, SIFT_WIDE_STREAM_HDR, SIFT_WIDE_STREAM_MAGIC,
-    SiftR3WideReadBlockTryArgs, part_extents, part_inline_payload, part_io_mode, part_ncols,
-    part_remote, part_total_extents, part_wide, sift_r3_part_crc32c, sift_r3_part_crc32c_pair,
-    sift_r3_wide_colz_require_try, sift_r3_wide_note_disk, sift_r3_wide_note_stream,
-    sift_r3_wide_read_block_try,
+    part_extents, part_inline_payload, part_io_mode, part_ncols, part_remote, part_total_extents,
+    part_wide, sift_r3_part_crc32c, sift_r3_part_crc32c_pair, sift_r3_wide_colz_require_try,
+    sift_r3_wide_note_disk, sift_r3_wide_note_stream, sift_r3_wide_read_block_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -286,7 +285,7 @@ fn read_stream_span(
                 block_idx: bidx,
                 err: None,
             };
-            let st = sift_r3_wide_read_block_try(SiftR3WideReadBlockTryArgs {
+            let st = sift_r3_wide_read_block_try(
                 rel,
                 part,
                 stream_id,
@@ -295,10 +294,10 @@ fn read_stream_span(
                 take,
                 dst,
                 cache_put,
-                loader: wide_block_loader_cb,
-                ctx: (&raw mut ctx).cast(),
-                err: &mut eb,
-            });
+                wide_block_loader_cb,
+                (&raw mut ctx).cast(),
+                &mut eb,
+            );
             if let Some(e) = ctx.err.take() {
                 return Err(e);
             }

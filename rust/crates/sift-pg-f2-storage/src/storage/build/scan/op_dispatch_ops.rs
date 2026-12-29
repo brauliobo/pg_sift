@@ -4,22 +4,113 @@ use crate::f2::storage::compact::runner::pg_try::pg_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+pub(super) fn scan_read_nonnull_rows(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    gdesc: *const CGranuleDesc,
+    col: c_int,
+    out: *mut u16,
+    cap: u16,
+) -> Result<c_int, SiftError> {
+    unsafe {
+        pg_try(move || c_int::from(sift_part_read_nonnull_rows(rel, part, gdesc, col, out, cap)))
+    }
+}
+pub(super) fn scan_skip_open(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+) -> Result<*mut crate::f2::storage::part::skip_probe::CSkipReader, SiftError> {
+    unsafe { pg_try(move || crate::f2::storage::root::trampolines::sift_skip_open(rel, part)) }
+}
+pub(super) fn scan_skip_query(
+    s: *mut sift_abi::HostF2Scan,
+    schema: *const sift_pg_table::types::CSiftColSchema,
+    col: c_int,
+    pred_idx: usize,
+    skip: *mut crate::f2::storage::part::skip_probe::CSkipReader,
+    pred: *const sift_pg_col::host::types::CColPred,
+    cf: *const super::types::CSiftCfiltPred,
+) -> Result<*mut crate::f2::storage::part::skip_probe::CSkipQuery, SiftError> {
+    unsafe {
+        pg_try(move || {
+            let info = CScanPgInfo::load(s);
+            let col_def = (*schema).cols.add(col as usize);
+            let pset = info.psets.byte_add(pred_idx * 88);
+            crate::f2::storage::root::trampolines::sift_skip_query(
+                skip,
+                col_def.cast(),
+                pred.cast(),
+                (*cf).part.cast(),
+                pset.cast(),
+            )
+        })
+    }
+}
+pub(super) fn scan_skip_probe_kind(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    skip: *mut crate::f2::storage::part::skip_probe::CSkipReader,
+    sq: *mut crate::f2::storage::part::skip_probe::CSkipQuery,
+    g: u32,
+    no_nulls: bool,
+) -> Result<(c_int, c_int), SiftError> {
+    unsafe {
+        pg_try(move || {
+            let mut kind: c_int = 0;
+            let verdict = crate::f2::storage::root::trampolines::sift_skip_probe_kind(
+                rel, part, skip, sq, g, no_nulls, &mut kind,
+            );
+            (verdict, kind)
+        })
+    }
+}
+pub(super) fn scan_lazy_granule_load(
+    rel: *mut sift_abi::HostRel,
+    lg: *mut super::types::CSiftLazyGranule,
+    chunks: &[c_int],
+) -> Result<u64, SiftError> {
+    let ptr = chunks.as_ptr();
+    let len = chunks.len() as c_int;
+    unsafe { pg_try(move || sift_lazy_granule_load(rel, lg.cast(), ptr, len)) }
+}
+pub(super) fn scan_granule_open_part(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    lg: *const super::types::CSiftLazyGranule,
+) -> Result<CSiftGranuleView, SiftError> {
+    unsafe {
+        pg_try(move || {
+            sift_granule_open_part(rel, part, (*lg).rec, (*lg).gd.data_len, &raw const (*lg).gd)
+        })
+    }
+}
+pub(super) fn scan_cfstr_memo_open(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
+    unsafe { pg_try(move || sift_cfstr_memo_open(cx)) }
+}
+pub(super) fn scan_call_sink<T>(
+    s: *mut sift_abi::HostF2Scan,
+    batch: *mut T,
+) -> Result<(), SiftError> {
+    unsafe { pg_try(move || sift_f2_call_sink(s, batch.cast())) }
+}
+pub(super) fn scan_dv_mask64<T>(
+    dg: *const T,
+    snap: *mut sift_abi::HostSnap,
+    dead: &mut [u64],
+) -> Result<bool, SiftError> {
+    let dst = dead.as_mut_ptr();
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::l0::delvec::api::sift_dv_mask64(dg.cast(), snap, dst) != 0
+        })
+    }
+}
 pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), SiftError> {
     let ap: *mut CScanOp = a;
     unsafe {
         pg_try(move || {
             let a = &mut *ap;
             match op {
-                2 => {
-                    a.n = c_int::from(sift_part_read_nonnull_rows(
-                        a.rel,
-                        a.part,
-                        a.p0.cast(),
-                        a.k,
-                        a.p1.cast(),
-                        a.g as u16,
-                    ));
-                }
                 4 => {
                     let kind = if a.b0 {
                         SIFT_DICT_KIND_FSST
@@ -72,51 +163,8 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                         )
                     };
                 }
-                6 => {
-                    a.p0 =
-                        crate::f2::storage::root::trampolines::sift_skip_open(a.rel, a.part).cast();
-                }
-                7 => {
-                    let info = CScanPgInfo::load(a.s);
-                    let col_def = (*a.schema).cols.add(a.k as usize);
-                    let cf = &*a.p3.cast::<super::types::CSiftCfiltPred>();
-                    let pset = info.psets.byte_add(a.n as usize * 88);
-                    a.p0 = crate::f2::storage::root::trampolines::sift_skip_query(
-                        a.p1.cast(),
-                        col_def.cast(),
-                        a.p2.cast(),
-                        cf.part.cast(),
-                        pset.cast(),
-                    )
-                    .cast();
-                }
-                8 => {
-                    let mut kind: c_int = 0;
-                    a.n = crate::f2::storage::root::trampolines::sift_skip_probe_kind(
-                        a.rel,
-                        a.part,
-                        a.p0.cast(),
-                        a.p1.cast(),
-                        a.g,
-                        a.b0,
-                        &mut kind,
-                    );
-                    a.k = kind;
-                }
-                9 => {
-                    a.u0 = sift_lazy_granule_load(a.rel, a.lg.cast(), a.p0.cast(), a.n);
-                }
                 10 => {
                     sift_lazy_granule_open_desc(a.rel, a.part, a.g, a.p0.cast(), a.lg.cast());
-                }
-                11 => {
-                    *a.gv = sift_granule_open_part(
-                        a.rel,
-                        a.part,
-                        (*a.lg).rec,
-                        (*a.lg).gd.data_len,
-                        &raw const (*a.lg).gd,
-                    );
                 }
                 12 => {
                     a.p0 = if a.k >= 0 {
@@ -156,16 +204,14 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                 14 => {
                     let info = CScanPgInfo::load(a.s);
                     a.n = crate::f2::storage::store::scan_rows::sift_f2_dyn_prune_granule(
-                        crate::f2::storage::store::scan_rows::SiftF2DynPruneGranuleArgs {
-                            rel: a.rel,
-                            schema: a.schema,
-                            pin: a.pin,
-                            dyn_preds: info.dyn_preds.cast(),
-                            ndyn_preds: info.ndyn_preds,
-                            g: a.g,
-                            patches: a.p0.cast(),
-                            all_patched: false,
-                        },
+                        a.rel,
+                        a.schema,
+                        a.pin,
+                        info.dyn_preds.cast(),
+                        info.ndyn_preds,
+                        a.g,
+                        a.p0.cast(),
+                        false,
                     );
                 }
                 15 => {
@@ -186,15 +232,6 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                         a.p5.cast(),
                         a.px,
                     );
-                }
-                17 => sift_cfstr_memo_open(a.cx),
-                18 => sift_f2_call_sink(a.s, a.p0),
-                19 => {
-                    a.n = c_int::from(crate::f2::storage::l0::delvec::api::sift_dv_mask64(
-                        a.dg.cast(),
-                        a.snap,
-                        a.p0.cast(),
-                    ));
                 }
                 20 => {
                     let info = CScanPgInfo::load(a.s);

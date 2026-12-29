@@ -55,7 +55,6 @@ sift_pg_base::from_zeros!(SiftColStatsC);
 pub struct SiftNdvSketch {
     pub reg: [u8; SIFT_NDV_REGISTERS],
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct EncBytes {
     enc: u16,
@@ -190,7 +189,7 @@ pub unsafe fn sift_ndv_add_i64(s: *mut SiftNdvSketch, v: i64) {
     ndv_add_hash(unsafe { &mut *s }, mix64(v as u64));
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_ndv_add_bytes(s: *mut SiftNdvSketch, p: *const c_void, len: u32) {
+pub(crate) unsafe fn sift_ndv_add_bytes(s: *mut SiftNdvSketch, p: *const u8, len: u32) {
     unsafe {
         if s.is_null() || (len > 0 && p.is_null()) {
             return;
@@ -198,7 +197,7 @@ pub(crate) unsafe fn sift_ndv_add_bytes(s: *mut SiftNdvSketch, p: *const c_void,
         let bytes = if len == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(p.cast::<u8>(), len as usize)
+            slice::from_raw_parts(p, len as usize)
         };
         let mut h = 0xCBF2_9CE4_8422_2325u64;
         for &b in bytes {

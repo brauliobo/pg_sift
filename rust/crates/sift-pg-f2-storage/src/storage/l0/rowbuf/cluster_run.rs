@@ -6,27 +6,16 @@ use crate::f2::storage::granule::core::{sift_rs_granule_ints, sift_rs_granule_ti
 use core::ffi::c_int;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
-struct TryMortonClusterArgs<'a0, 'a1> {
-    rb: &'a0 mut CRowBuf,
-    spec: &'a1 CPartSpec,
+
+fn try_morton_cluster(
+    rb: &mut CRowBuf,
+    spec: &CPartSpec,
     orig_kinds: *const c_int,
     g0: usize,
     e_avg: f64,
     best_lo: usize,
     best_hi: usize,
     cross_out: *mut bool,
-}
-fn try_morton_cluster(
-    TryMortonClusterArgs {
-        rb,
-        spec,
-        orig_kinds,
-        g0,
-        e_avg,
-        best_lo,
-        best_hi,
-        cross_out,
-    }: TryMortonClusterArgs<'_, '_>,
 ) -> Result<c_int, SiftError> {
     let mut mcols = [0usize; SIFT_CLUSTER_MAX_COLS];
     let mncols = morton_cols(rb, spec, orig_kinds, &mut mcols);
@@ -167,16 +156,8 @@ fn cluster_internal(
         let (groups, max_run, best_lo, best_hi) = group_stats(rb, spec);
         let e_avg = (rb.n as f64) / (groups as f64);
         if allow_morton && gate.is_null() && (rb.n as usize) > g0 && max_run > g0 {
-            let mr = try_morton_cluster(TryMortonClusterArgs {
-                rb,
-                spec,
-                orig_kinds,
-                g0,
-                e_avg,
-                best_lo,
-                best_hi,
-                cross_out,
-            })?;
+            let mr =
+                try_morton_cluster(rb, spec, orig_kinds, g0, e_avg, best_lo, best_hi, cross_out)?;
             if mr >= 0 {
                 return Ok(mr > 0);
             }
@@ -301,28 +282,16 @@ fn granule_key_range_impl(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftR3RowbufClusterExArgs {
-    pub rb: *mut CRowBuf,
-    pub spec: *const CPartSpec,
-    pub tier: c_int,
-    pub gate: *mut CClusterGate,
-    pub orig_kinds: *const c_int,
-    pub allow_morton: bool,
-    pub cross_out: *mut bool,
-    pub moved_out: *mut bool,
-}
+
 pub unsafe fn sift_r3_rowbuf_cluster_ex(
-    SiftR3RowbufClusterExArgs {
-        rb,
-        spec,
-        tier,
-        gate,
-        orig_kinds,
-        allow_morton,
-        cross_out,
-        moved_out,
-    }: SiftR3RowbufClusterExArgs,
+    rb: *mut CRowBuf,
+    spec: *const CPartSpec,
+    tier: c_int,
+    gate: *mut CClusterGate,
+    orig_kinds: *const c_int,
+    allow_morton: bool,
+    cross_out: *mut bool,
+    moved_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let moved = cluster_internal(

@@ -119,27 +119,15 @@ pub fn peek_partlist_head_with(
     Ok((depth, anchor, 1, u64::from(hdr.nparts)))
 }
 
-struct StepPartlistPageArgs<'a0, 'a1, 'a2, 'a3> {
-    entry: &'a0 SiftPartitionEntry,
+fn step_partlist_page(
+    entry: &SiftPartitionEntry,
     blk: BlockNo,
     generation: u64,
-    visited: &'a1 mut HashSet<BlockNo>,
+    visited: &mut HashSet<BlockNo>,
     seen_pages: usize,
     limit: usize,
-    page: &'a2 mut [u8; BLCKSZ],
-    read_page: PageReadFn<'a3>,
-}
-fn step_partlist_page(
-    StepPartlistPageArgs {
-        entry,
-        blk,
-        generation,
-        visited,
-        seen_pages,
-        limit,
-        page,
-        read_page,
-    }: StepPartlistPageArgs<'_, '_, '_, '_>,
+    page: &mut [u8; BLCKSZ],
+    read_page: PageReadFn<'_>,
 ) -> Result<SiftPartListPageData, SiftError> {
     if !visited.insert(blk) || seen_pages >= limit {
         return Err(SiftError::corrupt_index(format!(
@@ -174,16 +162,16 @@ pub fn collect_partlist_blocks_with(
     let mut page = [0u8; BLCKSZ];
     let limit = max_pages.max(SIFT_PARTLIST_DELTA_MAX_DEPTH + 16);
     while blk.is_valid() {
-        let hdr = step_partlist_page(StepPartlistPageArgs {
+        let hdr = step_partlist_page(
             entry,
             blk,
             generation,
-            visited: &mut visited,
-            seen_pages: blocks.len(),
+            &mut visited,
+            blocks.len(),
             limit,
-            page: &mut page,
+            &mut page,
             read_page,
-        })?;
+        )?;
         let payload = PageReader::open(&page)?.payload();
         descriptors += u64::from(hdr.nparts);
         if (hdr.flags & SIFT_PARTLIST_FLAG_DELTA) != 0 {
@@ -237,16 +225,16 @@ pub fn read_partlist_with(
             }
             *rem -= 1;
         }
-        let hdr = step_partlist_page(StepPartlistPageArgs {
+        let hdr = step_partlist_page(
             entry,
             blk,
-            generation: expect_gen,
-            visited: &mut visited,
-            seen_pages: out.pages_read,
+            expect_gen,
+            &mut visited,
+            out.pages_read,
             limit,
-            page: &mut page,
+            &mut page,
             read_page,
-        })?;
+        )?;
         out.pages_read += 1;
         let payload = PageReader::open(&page)?.payload();
         out.descriptors_read += u64::from(hdr.nparts);
@@ -585,40 +573,21 @@ pub fn collect_range_with(
 ) -> Result<(Vec<SiftPartitionEntry>, usize), SiftError> {
     let mut out = Vec::new();
     let mut pages = 0usize;
-    let _ = collect_range_rec(CollectRangeRecArgs {
-        blk,
-        level,
-        lo,
-        hi,
-        pack_only,
-        read_page,
-        out: &mut out,
-        pages: &mut pages,
-    })?;
+    let _ = collect_range_rec(
+        blk, level, lo, hi, pack_only, read_page, &mut out, &mut pages,
+    )?;
     Ok((out, pages))
 }
 
-struct CollectRangeRecArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+fn collect_range_rec(
     blk: BlockNo,
     level: u16,
-    lo: Option<&'a0 BoundBytes>,
-    hi: Option<&'a1 BoundBytes>,
+    lo: Option<&BoundBytes>,
+    hi: Option<&BoundBytes>,
     pack_only: bool,
-    read_page: PageReadFn<'a2>,
-    out: &'a3 mut Vec<SiftPartitionEntry>,
-    pages: &'a4 mut usize,
-}
-fn collect_range_rec(
-    CollectRangeRecArgs {
-        blk,
-        level,
-        lo,
-        hi,
-        pack_only,
-        read_page,
-        out,
-        pages,
-    }: CollectRangeRecArgs<'_, '_, '_, '_, '_>,
+    read_page: PageReadFn<'_>,
+    out: &mut Vec<SiftPartitionEntry>,
+    pages: &mut usize,
 ) -> Result<u32, SiftError> {
     let mut page = [0u8; BLCKSZ];
     read_page(
@@ -663,16 +632,16 @@ fn collect_range_rec(
                 break;
             }
             if !pack_only || k.decoded_pack_count() > 0 {
-                let child_count = collect_range_rec(CollectRangeRecArgs {
-                    blk: BlockNo::new(k.child_blk),
-                    level: level - 1,
+                let child_count = collect_range_rec(
+                    BlockNo::new(k.child_blk),
+                    level - 1,
                     lo,
                     hi,
                     pack_only,
                     read_page,
                     out,
                     pages,
-                })?;
+                )?;
                 if k.pack_count >= SIFT_PACK_COUNT_BASE
                     && k.decoded_pack_count() != child_count.min(SIFT_PACKED_MIN_BATCH)
                 {
@@ -775,54 +744,29 @@ pub(crate) fn summarize_interior_keys(blk: BlockNo, keys: &[SiftPartDirKey]) -> 
     out
 }
 
-#[derive(Debug)]
-pub struct StampManifestMetaChangeArgs<'a0, 'a1> {
-    pub m: &'a0 mut SiftColMetaPageData,
-    pub ents: &'a1 [SiftPartitionEntry],
-    pub d_partitions: i64,
-    pub d_rows: i64,
-    pub d_dead: i64,
-    pub d_bytes: i64,
-    pub d_l0: i64,
-    pub set_scopes: bool,
-    pub scope_dir_blk: u32,
-    pub nscopes: u32,
-    pub scope_dir_gen: u64,
-    pub set_cd_dir: bool,
-    pub set_part_tail: bool,
-    pub set_ptal_v2: bool,
-    pub is_f21: bool,
-    pub key_sig: u32,
-    pub key_mixed: bool,
-    pub key_cut: u64,
-    pub key_lists: i32,
-    pub key_least_gen: u64,
-}
 /// Stamps all change deltas, flags, scope/tier/cd_dir/ptal bits, and key-order
 /// metadata onto Block 0 `SiftColMetaPageData` (`part_edit.c:sift_mf_stamp_change`).
 pub fn stamp_manifest_meta_change(
-    StampManifestMetaChangeArgs {
-        m,
-        ents,
-        d_partitions,
-        d_rows,
-        d_dead,
-        d_bytes,
-        d_l0,
-        set_scopes,
-        scope_dir_blk,
-        nscopes,
-        scope_dir_gen,
-        set_cd_dir,
-        set_part_tail,
-        set_ptal_v2,
-        is_f21,
-        key_sig,
-        key_mixed,
-        key_cut,
-        key_lists,
-        key_least_gen,
-    }: StampManifestMetaChangeArgs<'_, '_>,
+    m: &mut SiftColMetaPageData,
+    ents: &[SiftPartitionEntry],
+    d_partitions: i64,
+    d_rows: i64,
+    d_dead: i64,
+    d_bytes: i64,
+    d_l0: i64,
+    set_scopes: bool,
+    scope_dir_blk: u32,
+    nscopes: u32,
+    scope_dir_gen: u64,
+    set_cd_dir: bool,
+    set_part_tail: bool,
+    set_ptal_v2: bool,
+    is_f21: bool,
+    key_sig: u32,
+    key_mixed: bool,
+    key_cut: u64,
+    key_lists: i32,
+    key_least_gen: u64,
 ) -> Result<(), SiftError> {
     if (m.common.compat_flags & SIFT_COMPAT_PART_L1_COUNT) == 0
         && ents

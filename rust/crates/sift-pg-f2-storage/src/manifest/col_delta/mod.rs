@@ -93,11 +93,11 @@ pub struct CSiftCdPartBytes {
 }
 const _: () = assert!(size_of::<CSiftCdPartBytes>() == 24);
 pub(super) use crate::manifest::fm::{
-    SiftR3CdOpsJudgeTryArgs, sift_r3_cd_ops_judge_try, sift_r3_cd_reader_read_try,
-    sift_r3_cd_writer_append_head_try, sift_r3_cd_writer_commit_anchor_try,
-    sift_r3_cd_writer_dir_add_try, sift_r3_cd_writer_dir_data_head_try,
-    sift_r3_cd_writer_dir_promote_try, sift_r3_cd_writer_new_page_try,
-    sift_r3_cd_writer_reserve_gens_try, sift_r3_cddir_chain_read_try, sift_r3_col_delta_enabled,
+    sift_r3_cd_ops_judge_try, sift_r3_cd_reader_read_try, sift_r3_cd_writer_append_head_try,
+    sift_r3_cd_writer_commit_anchor_try, sift_r3_cd_writer_dir_add_try,
+    sift_r3_cd_writer_dir_data_head_try, sift_r3_cd_writer_dir_promote_try,
+    sift_r3_cd_writer_new_page_try, sift_r3_cd_writer_reserve_gens_try,
+    sift_r3_cddir_chain_read_try, sift_r3_col_delta_enabled,
 };
 #[inline]
 pub(crate) const fn cd_part_bit(part_gen: u64) -> u64 {

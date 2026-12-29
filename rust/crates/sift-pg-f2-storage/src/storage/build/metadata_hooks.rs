@@ -150,28 +150,16 @@ use sift_pg_base::pg::externs::sift_format_write_ceiling;
 fn sift_f2d_write_ceiling() -> c_int {
     unsafe { sift_format_write_ceiling }
 }
-#[derive(Debug)]
-pub struct SiftF2dPartClassifyExcTryArgs<'a0, 'a1, 'a2> {
-    pub rel: *mut HostRel,
-    pub part: *const sift_pg_col::host::types::CSiftPart,
-    pub gdir: *const CGranuleDesc,
-    pub g: u32,
-    pub col: c_int,
-    pub tag_mask_out: &'a0 mut u16,
-    pub flags_out: &'a1 mut u8,
-    pub err: &'a2 mut SiftErrBuf,
-}
+
 pub unsafe fn sift_f2d_part_classify_exc_try(
-    SiftF2dPartClassifyExcTryArgs {
-        rel,
-        part,
-        gdir,
-        g,
-        col,
-        tag_mask_out,
-        flags_out,
-        err,
-    }: SiftF2dPartClassifyExcTryArgs<'_, '_, '_>,
+    rel: *mut HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    gdir: *const CGranuleDesc,
+    g: u32,
+    col: c_int,
+    tag_mask_out: &mut u16,
+    flags_out: &mut u8,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *tag_mask_out = 0;
@@ -344,7 +332,7 @@ pub unsafe fn sift_f2d_daymask_open_into(
 #[inline]
 pub unsafe fn sift_f2d_xid_cache_snap_type(cache: *const c_void) -> c_int {
     unsafe {
-        let snap = { *cache.cast::<*const sift_abi::HostSnap>() };
+        let snap = *cache.cast::<*const sift_abi::HostSnap>();
         let (mut snap_type, mut xmin) = (0, 0u32);
         sift_f2d_snap_info(snap, &mut snap_type, &mut xmin);
         snap_type
@@ -425,18 +413,20 @@ pub unsafe fn sift_f2d_limit_point_cols() -> c_int {
 pub unsafe fn sift_f2d_strinfo_append_zeros_try(
     out: *mut c_void,
     n: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    static ZEROS: [u8; 256] = [0u8; 256];
-    let mut rem = n.max(0) as usize;
-    while rem > 0 {
-        let take = rem.min(ZEROS.len());
-        let st =
-            unsafe { crate::c::sift_host_stringinfo_append(out.cast(), ZEROS.as_ptr(), take, err) };
-        sift_pg_base::try_status!(st);
-        rem -= take;
-    }
-    SiftStatus::Ok
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        static ZEROS: [u8; 256] = [0u8; 256];
+        let mut rem = n.max(0) as usize;
+        while rem > 0 {
+            let take = rem.min(ZEROS.len());
+            let st = unsafe {
+                crate::c::sift_host_stringinfo_append(out.cast(), ZEROS.as_ptr(), take, err)
+            };
+            sift_pg_base::try_status!(st);
+            rem -= take;
+        }
+        SiftStatus::Ok
+    })
 }
 #[inline]
 pub unsafe fn sift_f2d_granule_point_ints_try(
@@ -517,9 +507,8 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
     hi_out: *mut u8,
     has_hi_out: &mut bool,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         use sift_pg_core::sys::root::range::{
             SiftBound, sift_bound_pack, sift_bound_prefix_next, sift_bound_unpack,
         };
@@ -552,7 +541,7 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
             *ok_out = true;
         }
         SiftStatus::Ok
-    }
+    })
 }
 #[inline]
 pub unsafe fn sift_f2d_mf_leaf_search(entries: *const c_void, n: c_int, key: *const u8) -> c_int {
@@ -654,9 +643,8 @@ pub unsafe fn sift_f2d_elem_dict_none_try(
     part: *const sift_pg_col::host::types::CSiftPart,
     pred: *const crate::f2::storage::abi::base::CColPred,
     none_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         use crate::f2::consts::SIFT_DICT_KIND_STR;
         const SIFT_COL_CMP_EXT_MIN: i32 = 100;
         *none_out = false;
@@ -687,7 +675,7 @@ pub unsafe fn sift_f2d_elem_dict_none_try(
             *none_out = dcr.n_matches + dcr.n_maybe == 0;
         }
         SiftStatus::Ok
-    }
+    })
 }
 #[inline]
 pub unsafe fn sift_f2d_zone_verdict_try(
@@ -741,9 +729,8 @@ pub unsafe fn sift_f2d_mf_read_all_entries_try(
     rel: *mut HostRel,
     n_out: &mut c_int,
     ents_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let mut mr: crate::f2::storage::abi::structs::CSiftManifestRead = zeroed();
         let st = crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_range_try(
             rel,
@@ -757,5 +744,5 @@ pub unsafe fn sift_f2d_mf_read_all_entries_try(
             *ents_out = mr.entries.cast();
         }
         st
-    }
+    })
 }

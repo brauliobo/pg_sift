@@ -554,67 +554,60 @@ pub(crate) unsafe fn sift_mf_pg_write_pages_try(
     }
 }
 pub(crate) use super::vm_xlog_rt::part_tail_write_xlog_inner as sift_mf_pg_write_part_tail_xlog_try;
-pub(crate) struct SiftMfPgCddirLoadTryArgs {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) part_id: u32,
-    pub(crate) snap_ver: u64,
-    pub(crate) v: *mut CSiftPartTailView,
-    pub(crate) mcxt: *mut HostMemCtx,
-    pub(crate) inputs_mode: bool,
-    pub(crate) inputs: u64,
-    pub(crate) err: *mut SiftErrBuf,
-}
+
 pub(crate) unsafe fn sift_mf_pg_cddir_load_try(
-    SiftMfPgCddirLoadTryArgs {
-        rel,
-        part_id,
-        snap_ver,
-        v,
-        mcxt,
-        inputs_mode,
-        inputs,
-        err,
-    }: SiftMfPgCddirLoadTryArgs,
-) -> SiftStatus {
-    unsafe {
-        let vr = &mut *v;
-        let run_cd_op = |mcxt_p: *mut c_void, indexed: bool| -> Result<Cf2TailView, SiftStatus> {
-            let mut a = pg_leaf!(Cf2TailView; p2: mcxt_p, p1: v, p0: rel, n0: part_id, u0: snap_ver, b0: indexed);
-            let st = a.call(err);
-            if st == SiftStatus::Ok { Ok(a) } else { Err(st) }
-        };
-        if inputs_mode && vr.has_col_delta {
-            if inputs == 0 {
-                return SiftStatus::Ok;
+    rel: *mut HostRel,
+    part_id: u32,
+    snap_ver: u64,
+    v: *mut CSiftPartTailView,
+    mcxt: *mut HostMemCtx,
+    inputs_mode: bool,
+    inputs: u64,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|__eb| {
+        let err: *mut sift_abi::SiftErrBuf = __eb;
+        unsafe {
+            let vr = &mut *v;
+            let run_cd_op = |mcxt_p: *mut c_void,
+                             indexed: bool|
+             -> Result<Cf2TailView, SiftStatus> {
+                let mut a = pg_leaf!(Cf2TailView; p2: mcxt_p, p1: v, p0: rel, n0: part_id, u0: snap_ver, b0: indexed);
+                let st = a.call(err);
+                if st == SiftStatus::Ok { Ok(a) } else { Err(st) }
+            };
+            if inputs_mode && vr.has_col_delta {
+                if inputs == 0 {
+                    return SiftStatus::Ok;
+                }
+                if let Err(st) = run_cd_op(ptr::null_mut(), false) {
+                    return st;
+                }
+                let mask = (inputs | (inputs >> 32)) as u32;
+                if (vr.cd_mask & mask) == 0 {
+                    return SiftStatus::Ok;
+                }
             }
-            if let Err(st) = run_cd_op(ptr::null_mut(), false) {
-                return st;
+            if vr.has_col_delta && (vr.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
+                let a = sift_pg_base::try_status!(value, run_cd_op(mcxt.cast(), true));
+                let dir_blks = a.p3.cast::<u32>();
+                let why = a.p4.cast::<c_char>();
+                if !why.is_null() {
+                    return res_to_status(
+                        crate::manifest::mf::rt_tail::cddir_handle_error_inner(
+                            rel,
+                            &vr.col_delta,
+                            part_id,
+                            snap_ver,
+                            dir_blks,
+                            why,
+                        ),
+                        err,
+                    );
+                }
             }
-            let mask = (inputs | (inputs >> 32)) as u32;
-            if (vr.cd_mask & mask) == 0 {
-                return SiftStatus::Ok;
-            }
+            SiftStatus::Ok
         }
-        if vr.has_col_delta && (vr.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
-            let a = sift_pg_base::try_status!(value, run_cd_op(mcxt.cast(), true));
-            let dir_blks = a.p3.cast::<u32>();
-            let why = a.p4.cast::<c_char>();
-            if !why.is_null() {
-                return res_to_status(
-                    crate::manifest::mf::rt_tail::cddir_handle_error_inner(
-                        rel,
-                        &vr.col_delta,
-                        part_id,
-                        snap_ver,
-                        dir_blks,
-                        why,
-                    ),
-                    err,
-                );
-            }
-        }
-        SiftStatus::Ok
-    }
+    })
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_plan_cache_get_try(

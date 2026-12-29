@@ -15,10 +15,10 @@ use crate::f2::storage::l0::del::{
 use crate::f2::storage::l0::delvec::{CChainStamp, fxid_follows, fxid_is_valid, xid_is_normal};
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 pub use crate::storage::l0::del::pend::stamp::{
-    SiftR3PendDelReadChainArgs, SiftR3PendDelTailSuffixArgs, sift_pdel_idx_free,
-    sift_pdel_idx_release, sift_r3_pdel_idx_build, sift_r3_pdel_idx_chain,
-    sift_r3_pend_del_read_chain, sift_r3_pend_del_settleable, sift_r3_pend_del_stamp,
-    sift_r3_pend_del_tail_suffix, sift_r3_pend_del_trim_settled, sift_r3_pend_del_unpair,
+    SiftR3PendDelReadChainArgs, sift_pdel_idx_free, sift_pdel_idx_release, sift_r3_pdel_idx_build,
+    sift_r3_pdel_idx_chain, sift_r3_pend_del_read_chain, sift_r3_pend_del_settleable,
+    sift_r3_pend_del_stamp, sift_r3_pend_del_tail_suffix, sift_r3_pend_del_trim_settled,
+    sift_r3_pend_del_unpair,
 };
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
@@ -178,29 +178,17 @@ pub(crate) fn pdel_idx_build_impl(
         Ok(px)
     }
 }
-pub(crate) struct ReadChainImplArgs {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) part_id: u64,
-    pub(crate) head: u32,
-    pub(crate) settled: *mut u32,
-    pub(crate) n_out: *mut c_int,
-    pub(crate) pages_out: *mut *mut u32,
-    pub(crate) npages_out: *mut c_int,
-    pub(crate) snap: *mut CPendDelSnap,
-    pub(crate) single_page: bool,
-}
+
 pub(crate) fn read_chain_impl(
-    ReadChainImplArgs {
-        rel,
-        part_id,
-        head,
-        settled,
-        n_out,
-        pages_out,
-        npages_out,
-        snap,
-        single_page,
-    }: ReadChainImplArgs,
+    rel: *mut HostRel,
+    part_id: u64,
+    head: u32,
+    settled: *mut u32,
+    n_out: *mut c_int,
+    pages_out: *mut *mut u32,
+    npages_out: *mut c_int,
+    snap: *mut CPendDelSnap,
+    single_page: bool,
 ) -> Result<*mut CPendDelRec, SiftError> {
     unsafe {
         sift_r3_pend_count_read();

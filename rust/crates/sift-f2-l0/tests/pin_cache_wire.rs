@@ -7,11 +7,11 @@ use sift_f2_l0::gbuf_algo::{
 };
 use sift_f2_l0::l0_wire::{
     L0SlabPageHeader, SIFT_L0_FLUSH_ASYNC, SIFT_L0_FLUSH_NONE, SIFT_L0_FLUSH_NOW,
-    SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SlabStampAccumulateArgs,
-    href_eff_limits, href_page_takes, l0_hot_result, part_desc_f21_flags, raw_page_free,
-    raw_page_reset_body, shard_dir_flush_want, shard_pd_add_raw, shard_pd_format_raw,
-    shard_slab_add_batch_raw, shard_slab_format_raw, slab_chain_has_room, slab_page_is_href,
-    slab_page_lsn, slab_stamp_accumulate, slab_watchdog_due,
+    SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, href_eff_limits, href_page_takes,
+    l0_hot_result, part_desc_f21_flags, raw_page_free, raw_page_reset_body, shard_dir_flush_want,
+    shard_pd_add_raw, shard_pd_format_raw, shard_slab_add_batch_raw, shard_slab_format_raw,
+    slab_chain_has_room, slab_page_is_href, slab_page_lsn, slab_stamp_accumulate,
+    slab_watchdog_due,
 };
 use sift_f2_wire::page::BLCKSZ;
 
@@ -163,16 +163,9 @@ fn l0_wire_raw_page_and_limits_roundtrip() {
 
     // Stamp accumulation + chain room + watchdog + shard flush want.
     let (mut lsn, mut pages, mut count, mut mxid) = (0u64, 0u32, 0u64, 0u64);
-    slab_stamp_accumulate(SlabStampAccumulateArgs {
-        lsn: &mut lsn,
-        pages: &mut pages,
-        count: &mut count,
-        max_xid: &mut mxid,
-        page_lsn: 55,
-        is_slab_non_dir: true,
-        page_rows: 10,
-        page_max_xid: 500,
-    });
+    slab_stamp_accumulate(
+        &mut lsn, &mut pages, &mut count, &mut mxid, 55, true, 10, 500,
+    );
     assert_eq!((lsn, pages, count, mxid), (55, 1, 10, 500));
     assert!(slab_chain_has_room(false, 4, 2, 16));
     assert!(!slab_chain_has_room(true, 4, 2, 16));

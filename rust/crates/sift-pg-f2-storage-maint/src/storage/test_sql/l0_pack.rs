@@ -23,9 +23,7 @@ use crate::f2::storage::test_sql::host::{
     pg_usage,
 };
 use crate::f2::storage::test_sql::requests;
-use crate::f2::storage::tier::build_anchor::{
-    SiftRsTierReleaseExtentsArgs, sift_rs_tier_release_extents,
-};
+use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::{ptr, slice};
@@ -174,8 +172,7 @@ pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         let spec = make_test_spec(false);
         let mut stage_ptr = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
-        let st =
-            { sift_r3_stage_get(rel.raw(), (&raw const spec).cast(), &mut stage_ptr, &mut eb) };
+        let st = sift_r3_stage_get(rel.raw(), (&raw const spec).cast(), &mut stage_ptr, &mut eb);
         check_st(st, &eb)?;
         let n = arg_i32(fcinfo, 1)?;
         let tid_base = arg_i64(fcinfo, 2)?;
@@ -344,7 +341,7 @@ fn drain_parts(
         let mut sr = sift_pg_base::req!(requests::BeginRead; relation: (rel).cast(), lock: true);
         sr.call()?;
         let sr_ptr = sr.reader;
-        let mut keep: CSiftPartDesc = { zeroed() };
+        let mut keep: CSiftPartDesc = zeroed();
         let res = (|| -> Result<(), SiftError> {
             let mut rc = sift_pg_base::req!(requests::RecheckVersion; reader: (sr_ptr).cast());
             rc.call()?;
@@ -354,7 +351,7 @@ fn drain_parts(
             let mut sc = sift_pg_base::req!(requests::OpenSource; entry: ((&raw const *e).cast_mut()).cast());
             sc.call()?;
             let cur = sc.cursor;
-            let mut page: CF2tSourcePage = { zeroed() };
+            let mut page: CF2tSourcePage = zeroed();
             loop {
                 let mut nc = sift_pg_base::req!(requests::NextSource; relation: (rel).cast(), entry: ((&raw const *e).cast_mut()).cast(), cursor: (cur).cast(), page: (&raw mut page).cast());
                 nc.call()?;
@@ -383,17 +380,17 @@ fn drain_parts(
                 let mut ext = ptr::null_mut();
                 let mut next: c_int = 0;
                 {
-                    sift_rs_tier_release_extents(SiftRsTierReleaseExtentsArgs {
+                    sift_rs_tier_release_extents(
                         rel,
-                        part_id: 1,
-                        parts: page.parts.as_ptr().cast(),
-                        nparts: page.n as c_int,
-                        gens: gens.as_ptr(),
-                        ngens: ng as c_int,
-                        dropped: true,
-                        out_ptr: &mut ext,
-                        n_out: &mut next,
-                    })
+                        1,
+                        page.parts.as_ptr().cast(),
+                        page.n as c_int,
+                        gens.as_ptr(),
+                        ng as c_int,
+                        true,
+                        &mut ext,
+                        &mut next,
+                    )
                 }?;
                 if next > 0 {
                     let mut rc2 = sift_pg_base::req!(requests::RetireBatch; batch: (batch).cast(), extents: (ext).cast(), count: i64::from(next));
