@@ -802,10 +802,10 @@ CRT_READ(uint64 sift_crt_pg_rel_info(Oid oid, uint64 *p1))
 uint64 sift_crt_pg_quarantine(uint64 *p1)
 {
 	QuarShm *q = sift_quar_table();
-		bool any = q && (pg_atomic_read_u32(&q->active_count) || pg_atomic_read_u32(&q->nspill));
-		for (int j = 0; j < QUAR_LOCAL && !any; j++)
-			any = sift_quar_local[j].used;
-		return (*p1 = q ? pg_atomic_read_u64(&q->gen) : 0, (uint64) any);
+	bool local_any = false;
+	for (int j = 0; j < QUAR_LOCAL && !local_any; j++)
+		local_any = sift_quar_local[j].used;
+	return (*p1 = q ? pg_atomic_read_u64(&q->gen) : 0, (uint64) local_any);
 }
 CRT_QUERY(uint64 sift_crt_pg_shm_wait(void), return (sift_shm_wait(), (uint64) 0);)
 CRT_QUERY(uint64 sift_crt_pg_shm_wait_done(void), return (sift_shm_wait_done(), (uint64) 0);)

@@ -43,7 +43,7 @@ struct PlanCacheState {
     last_xcnt: u32,
     last_quar_gen: u64,
 }
-fn quarantine_state() -> (bool, u64) {
+fn quarantine_state() -> (bool, bool, u64) {
     unsafe {
         let local_any = {
             let local = ptr::addr_of!(sift_quar_local);
@@ -58,7 +58,7 @@ fn quarantine_state() -> (bool, u64) {
         };
         let q = sift_quar_table();
         if q.is_null() {
-            return (local_any, 0);
+            return (local_any, local_any, 0);
         }
         let mut v: CQuarShmView = FromZeros::new_zeroed();
         sift_quar_host_view(q, &raw mut v);
@@ -67,7 +67,7 @@ fn quarantine_state() -> (bool, u64) {
             (*v.nspill.cast::<AtomicU32>()).load(Ordering::Relaxed),
             (*v.generation.cast::<AtomicU64>()).load(Ordering::Relaxed),
         );
-        (local_any || act != 0 || nsp != 0, gen_num)
+        (local_any, local_any || act != 0 || nsp != 0, gen_num)
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -305,13 +305,13 @@ pub unsafe fn sift_rs_col_plan_cache_memo(
             let (mut inval, mut cid, mut xmin, mut xmax) = (0u64, 0u32, 0u32, 0u32);
             let mut xcnt = 0u32;
             sift_r3_rel_cache_snap_state(&mut inval, &mut cid, &mut xmin, &mut xmax, &mut xcnt);
-            let (quar_active, quar_gen) = quarantine_state();
+            let (local_quar, _quar_active, quar_gen) = quarantine_state();
             let in_plan = am_leaf_plan.load(Ordering::Relaxed) != 0;
             let (mut cx, need_reset, use_plan_fallback) = PLAN_STATE.with(|cell| {
                 let mut st = cell.borrow_mut();
                 let changed = !st.cache_cx.is_null()
                     && (st.cache_dirty
-                        || quar_active
+                        || local_quar
                         || st.last_inval != inval
                         || st.last_cid != cid
                         || st.last_xmin != xmin
@@ -324,7 +324,7 @@ pub unsafe fn sift_rs_col_plan_cache_memo(
                 }
                 (st.cache_cx, changed, false)
             });
-            if use_plan_fallback || quar_active {
+            if use_plan_fallback || local_quar {
                 let (pm_cx, pm_plan) = plan_memo_impl()?;
                 if !pm_cx.is_null() {
                     *epoch_out = pm_plan | (1u64 << 63);
@@ -379,7 +379,7 @@ pub unsafe fn sift_rs_col_plan_rel(
             sift_r3_rel_cache_snap_state(&mut inval, &mut cid, &mut dummy, &mut dummy, &mut dummy);
             (oid, inval, cid)
         };
-        let (quar_active, quar_gen) = quarantine_state();
+        let (_local_quar, quar_active, quar_gen) = quarantine_state();
         let index_quar = quar_active && sift_pg_col::host::agg::sift_index_quarantined(index);
         let in_plan = am_leaf_plan.load(Ordering::Relaxed) != 0;
         let (hit, need_init, need_reset, can_store) = PLAN_STATE.with(|cell| {
@@ -456,7 +456,7 @@ pub unsafe fn sift_rs_col_plan_rel(
                 PLAN_STATE.with(|cell| cell.borrow().rel_cache_cx)
             };
             let rel = sift_r3_rel_private_try(index, rcx)?;
-            let (quar_after, quar_gen_after) = quarantine_state();
+            let (_local_quar_after, quar_after, quar_gen_after) = quarantine_state();
             let index_quar_after =
                 quar_after && sift_pg_col::host::agg::sift_index_quarantined(index);
             PLAN_STATE.with(|cell| {
