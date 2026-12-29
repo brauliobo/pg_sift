@@ -3,7 +3,6 @@ use crate::guard::opt_slice;
 use crate::guard::opt_slice_mut;
 use crate::root::c_logic_exports::RollupReqC;
 use core::ffi::{CStr, c_char, c_int};
-use core::slice;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_f1_col::engine_logic::{
     RollupMetaRef, dict_count_cmp_op, filter_json_type_bits, init_batch_mask, pred_cmp_op_name,
@@ -23,7 +22,7 @@ pub unsafe fn sift_rs_kc_cube_set_insert(
     if set.is_null() || slots == 0 {
         return false;
     }
-    let (s, sr) = unsafe { (slice::from_raw_parts_mut(set, slots as usize), &mut *seen) };
+    let (s, sr) = unsafe { (crate::guard::opt_slice_mut(set, slots as usize), &mut *seen) };
     cube_set_insert(s, sr, k)
 }
 pub(crate) fn sift_rs_kc_rows_pair_count(
@@ -49,7 +48,7 @@ pub unsafe fn sift_rs_kc_arr_set_add(slot: *mut u64, nslots: u64, n: *mut u64, h
     if slot.is_null() || n.is_null() || nslots == 0 {
         return false;
     }
-    let (s, nr) = unsafe { (slice::from_raw_parts_mut(slot, nslots as usize), &mut *n) };
+    let (s, nr) = unsafe { (crate::guard::opt_slice_mut(slot, nslots as usize), &mut *n) };
     arr_set_insert(s, nr, h)
 }
 /* ---- rowfile.c ---- */
@@ -98,7 +97,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_drop_busy(
         }
         let nref = &mut *nreq_io;
         let mut n = (*nref).max(0) as usize;
-        let slice = slice::from_raw_parts_mut(reqs, n);
+        let slice = crate::guard::opt_slice_mut(reqs, n);
         let skipped = rollup_drop_busy_for_db(slice, &mut n, db, |r| (r.db, r.busy, r.units));
         *nref = n as i32;
         skipped
@@ -117,8 +116,8 @@ pub unsafe fn sift_rs_col_rollup_release_worker(
     let mw = max_w as usize;
     let (wdb, ll, nw_ref) = unsafe {
         (
-            slice::from_raw_parts_mut(worker_db, mw),
-            slice::from_raw_parts_mut(last_launch, mw),
+            crate::guard::opt_slice_mut(worker_db, mw),
+            crate::guard::opt_slice_mut(last_launch, mw),
             &mut *nworkers_io,
         )
     };
@@ -164,7 +163,7 @@ pub unsafe fn sift_rs_eng_init_batch_mask(mask: *mut u64, n: c_int, prev_mask: *
             if prev_mask.is_null() {
                 None
             } else {
-                Some(slice::from_raw_parts(prev_mask, words))
+                Some(crate::guard::opt_slice(prev_mask, words))
             },
         )
     };

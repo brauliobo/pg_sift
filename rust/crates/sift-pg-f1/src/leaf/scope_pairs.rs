@@ -275,7 +275,7 @@ unsafe fn sc_key_pairs(
         let mut sorted = Vec::new();
         let has_keys = !keys.is_null();
         if has_keys && nkeys > 0 {
-            sorted.extend_from_slice(core::slice::from_raw_parts(keys, nkeys as usize));
+            sorted.extend_from_slice(crate::guard::opt_slice(keys, nkeys as usize));
             sorted.sort_unstable();
             sorted.dedup();
         }
@@ -393,7 +393,7 @@ pub(crate) unsafe fn scope_groups_try(
         let ks = if keys.is_null() {
             &[]
         } else {
-            core::slice::from_raw_parts(keys, nkeys as usize)
+            crate::guard::opt_slice(keys, nkeys as usize)
         };
         let mut g = PairScanRs::new(snap, ks, !keys.is_null());
         crate::try_status!(sc_hop(

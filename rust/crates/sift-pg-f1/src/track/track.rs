@@ -488,7 +488,7 @@ pub unsafe fn sift_rs_col_f1_tracking(
         let vouched = !log.is_null() && channel_vouched(heap, index, log, &chan)?;
         let complete = !log.is_null() && (chan.flags & SIFT_TOMB_COMPLETE) != 0;
         let ok = track_ok_log_impl(index, heap, ptr::null_mut(), log)?;
-        let out = core::slice::from_raw_parts_mut(out_vals, 4);
+        let out = crate::guard::opt_slice_mut(out_vals, 4);
         out[0] = track_on;
         out[1] = vouched;
         out[2] = complete;

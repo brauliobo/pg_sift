@@ -11,7 +11,7 @@ use crate::table::col::dict_order::sift_cdict_match;
 use crate::table::host_helpers::host_alloc;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 pub(crate) use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
     SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
@@ -34,7 +34,7 @@ fn set_has(t: &SiftCTestC, k: i64) -> bool {
     if t.set.is_null() || t.nset == 0 {
         return false;
     }
-    let s = unsafe { slice::from_raw_parts(t.set, t.nset as usize) };
+    let s = unsafe { crate::guard::opt_slice(t.set, t.nset as usize) };
     s.binary_search(&k).is_ok()
 }
 fn ctest_range(t: &mut SiftCTestC, lo: i64, hi: i64) {
@@ -52,7 +52,7 @@ fn ctest_chain(t: &mut SiftCTestC) {
     if n < 9 || t.set.is_null() {
         return;
     }
-    let s = unsafe { slice::from_raw_parts(t.set, n) };
+    let s = unsafe { crate::guard::opt_slice(t.set, n) };
     if (s[n - 1] < 0) != (s[0] < 0) {
         return;
     }
@@ -94,7 +94,7 @@ fn ctest_keys(t: &mut SiftCTestC, keys_ptr: *mut i64, n: usize, negate: bool) {
         let m = if n == 0 || keys_ptr.is_null() {
             0
         } else {
-            let ks = slice::from_raw_parts_mut(keys_ptr, n);
+            let ks = crate::guard::opt_slice_mut(keys_ptr, n);
             let mut asc = 1usize;
             while asc < n && ks[asc - 1] < ks[asc] {
                 asc += 1;
@@ -170,7 +170,7 @@ fn const_span(def: &SiftColDef, v: &SiftColValueC) -> (i64, i64) {
 }
 fn ctest_lut_finish(t: &mut SiftCTestC, lut: *mut u64, ncodes: u32) {
     let nw = col_nwords(ncodes);
-    let s = unsafe { slice::from_raw_parts(lut, nw) };
+    let s = unsafe { crate::guard::opt_slice(lut, nw) };
     let mut count = 0u32;
     t.kind = COL_TEST_LUT;
     t.lo = i64::MAX;
@@ -212,7 +212,7 @@ fn cstrset_make(vals: *const SiftColValueC, n: c_int) -> *mut SiftCStrSetC {
         if v.is_null() {
             return ptr::null_mut();
         }
-        let vp = slice::from_raw_parts_mut(v, n_u);
+        let vp = crate::guard::opt_slice_mut(v, n_u);
         for (i, slot) in vp.iter_mut().enumerate() {
             *slot = vals.add(i);
         }
@@ -220,8 +220,8 @@ fn cstrset_make(vals: *const SiftColValueC, n: c_int) -> *mut SiftCStrSetC {
             sift_host::sort::sort_unstable_by(&mut vp[..], &mut |&a, &b| {
                 let (xa, xb) = (&*a, &*b);
                 let (sa, sb) = (
-                    slice::from_raw_parts(xa.as_str_ptr(), xa.len as usize),
-                    slice::from_raw_parts(xb.as_str_ptr(), xb.len as usize),
+                    crate::guard::opt_slice(xa.as_str_ptr(), xa.len as usize),
+                    crate::guard::opt_slice(xb.as_str_ptr(), xb.len as usize),
                 );
                 sa.cmp(sb)
             });
@@ -241,11 +241,11 @@ pub(crate) fn cstrset_has(s: *const SiftCStrSetC, needle: &[u8]) -> bool {
         if n == 0 || sr.v.is_null() {
             return false;
         }
-        let vp = slice::from_raw_parts(sr.v, n);
+        let vp = crate::guard::opt_slice(sr.v, n);
         if n > SIFT_CSTRSET_MIN {
             vp.binary_search_by(|&p| {
                 let xr = &*p;
-                let xs = slice::from_raw_parts(xr.as_str_ptr(), xr.len as usize);
+                let xs = crate::guard::opt_slice(xr.as_str_ptr(), xr.len as usize);
                 xs.cmp(needle)
             })
             .is_ok()
@@ -434,7 +434,7 @@ fn zone_inline_matches(p: &SiftColPredC, z: &SiftCZoneC) -> bool {
     unsafe {
         let k = if p.nvals > 0 && !p.vals.is_null() {
             let c = &*p.vals;
-            str_prefix(slice::from_raw_parts(c.as_str_ptr(), c.len as usize))
+            str_prefix(crate::guard::opt_slice(c.as_str_ptr(), c.len as usize))
         } else {
             0
         };
@@ -442,7 +442,7 @@ fn zone_inline_matches(p: &SiftColPredC, z: &SiftCZoneC) -> bool {
             SIFT_COL_CMP_EQ => k >= z.min && k <= z.max,
             SIFT_COL_CMP_IN => {
                 for c in sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) {
-                    let ki = str_prefix(slice::from_raw_parts(c.as_str_ptr(), c.len as usize));
+                    let ki = str_prefix(crate::guard::opt_slice(c.as_str_ptr(), c.len as usize));
                     if ki >= z.min && ki <= z.max {
                         return true;
                     }
@@ -456,7 +456,7 @@ fn zone_inline_matches(p: &SiftColPredC, z: &SiftCZoneC) -> bool {
                 let mut pad = [0xFFu8; 8];
                 let copy = (c.len as usize).min(8);
                 if copy > 0 {
-                    let s = slice::from_raw_parts(c.as_str_ptr(), copy);
+                    let s = crate::guard::opt_slice(c.as_str_ptr(), copy);
                     pad[..copy].copy_from_slice(s);
                 }
                 let hi = if c.len >= 8 { k } else { str_prefix(&pad) };
@@ -499,7 +499,7 @@ pub unsafe extern "C" fn sift_ctest_zone(t: *const SiftCTestC, z: *const SiftCZo
                     if tr.set.is_null() || tr.nset == 0 {
                         return false;
                     }
-                    let s = slice::from_raw_parts(tr.set, tr.nset as usize);
+                    let s = crate::guard::opt_slice(tr.set, tr.nset as usize);
                     let idx = s.partition_point(|&x| x < zr.min);
                     return idx < s.len() && s[idx] <= zr.max;
                 }

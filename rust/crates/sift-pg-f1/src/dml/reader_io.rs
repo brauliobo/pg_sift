@@ -287,13 +287,16 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                     let typid: u32 = rd_at(lf, src_off::LEAF_TYPID);
                     for i in 0..n {
                         if vtype == SCV_I32 {
-                            *b_data.cast::<i32>().add(i) = abs_v as i32;
+                            ptr::write_unaligned(b_data.cast::<i32>().add(i), abs_v as i32);
                         } else if vtype == SCV_I64 {
-                            *b_data.cast::<i64>().add(i) = abs_v;
+                            ptr::write_unaligned(b_data.cast::<i64>().add(i), abs_v);
                         } else if typid == FLOAT4OID {
-                            *b_data.cast::<f64>().add(i) = f64::from(f32::from_bits(d as u32));
+                            ptr::write_unaligned(
+                                b_data.cast::<f64>().add(i),
+                                f64::from(f32::from_bits(d as u32)),
+                            );
                         } else if typid == FLOAT8OID {
-                            *b_data.cast::<f64>().add(i) = f64::from_bits(d);
+                            ptr::write_unaligned(b_data.cast::<f64>().add(i), f64::from_bits(d));
                         }
                     }
                 }

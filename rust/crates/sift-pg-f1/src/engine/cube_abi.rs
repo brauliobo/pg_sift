@@ -97,7 +97,7 @@ pub(super) fn register_box<T>(cx: *mut HostMemCtx, val: T) -> Result<*mut T, Sif
 }
 pub(super) fn copy_slice<T: Copy>(ptr: *const T, n: usize) -> Vec<T> {
     if n > 0 && !ptr.is_null() {
-        unsafe { core::slice::from_raw_parts(ptr, n) }.to_vec()
+        unsafe { crate::guard::opt_slice(ptr, n) }.to_vec()
     } else {
         Vec::new()
     }

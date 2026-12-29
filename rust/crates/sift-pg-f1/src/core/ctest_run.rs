@@ -14,7 +14,6 @@ use crate::core::{
 };
 use crate::table::col::dict_order::{sift_cstr_matches, sift_cstrs_contains};
 use core::ffi::{c_char, c_int};
-use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::CcChunk;
 use sift_host::SiftError;
@@ -44,7 +43,7 @@ fn codec_maxval(c: &SiftCChunkC) -> u64 {
 fn chunk_range_inner(c: &SiftCChunkC, lo: i64, hi: i64, tmp: &mut [u64]) -> Result<(), SiftError> {
     tmp.fill(0);
     if c.enc == SIFT_COLENC_CC {
-        let pl = unsafe { slice::from_raw_parts(c.payload, c.paylen as usize) };
+        let pl = unsafe { crate::guard::opt_slice(c.payload, c.paylen as usize) };
         let cc = CcChunk::open_rows(pl, false, c.n, &CAbiHost)?;
         return cc.filter(lo, hi, tmp);
     }
@@ -130,7 +129,7 @@ fn istr_candidates(
     {
         return Ok(None);
     }
-    let pl = unsafe { slice::from_raw_parts(c.payload, c.paylen as usize) };
+    let pl = unsafe { crate::guard::opt_slice(c.payload, c.paylen as usize) };
     let Some((pre, _)) = istr_split_slice(pl) else {
         return Ok(None);
     };
@@ -139,7 +138,7 @@ fn istr_candidates(
     let mut cand = vec![0u64; nw];
     let k0 = if p.nvals > 0 && !p.vals.is_null() {
         let c0 = unsafe { &*p.vals };
-        str_prefix(unsafe { slice::from_raw_parts(c0.as_str_ptr(), c0.len as usize) })
+        str_prefix(unsafe { crate::guard::opt_slice(c0.as_str_ptr(), c0.len as usize) })
     } else {
         0
     };
@@ -148,8 +147,9 @@ fn istr_candidates(
         SIFT_COL_CMP_IN => {
             let mut one = vec![0u64; nw];
             for ci in unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) } {
-                let ki =
-                    str_prefix(unsafe { slice::from_raw_parts(ci.as_str_ptr(), ci.len as usize) });
+                let ki = str_prefix(unsafe {
+                    crate::guard::opt_slice(ci.as_str_ptr(), ci.len as usize)
+                });
                 one.fill(0);
                 cc.filter(ki, ki, &mut one)?;
                 for w in 0..nw {
@@ -164,7 +164,7 @@ fn istr_candidates(
             let mut pad = [0xFFu8; 8];
             let copy = (c0.len as usize).min(8);
             if copy > 0 {
-                let s = unsafe { slice::from_raw_parts(c0.as_str_ptr(), copy) };
+                let s = unsafe { crate::guard::opt_slice(c0.as_str_ptr(), copy) };
                 pad[..copy].copy_from_slice(s);
             }
             let hi = if c0.len >= 8 { k0 } else { str_prefix(&pad) };
@@ -242,7 +242,7 @@ pub unsafe extern "C" fn sift_rs_ccodes_below(
             if codes.is_null() || n == 0 {
                 return Ok(());
             }
-            let s = slice::from_raw_parts(codes, n as usize);
+            let s = crate::guard::opt_slice(codes, n as usize);
             if s.iter().any(|&v| v >= limit) {
                 return Err(SiftError::corrupt_data(format!(
                     "invalid column chunk: a code is past the table it indexes ({limit} entries)"
@@ -267,7 +267,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs_length(
             }
             let cr = &*c;
             let nw = col_nwords(cr.n);
-            let out = slice::from_raw_parts_mut(bits, nw);
+            let out = crate::guard::opt_slice_mut(bits, nw);
             out.fill(0);
             if lo <= hi {
                 let mut lens = vec![0i64; cr.n as usize];
@@ -298,11 +298,11 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
             let (tr, cr) = (&*t, &*c);
             let nw = col_nwords(cr.n);
             let cw = words_of(cr.n);
-            let bslice = slice::from_raw_parts_mut(bits, nw);
+            let bslice = crate::guard::opt_slice_mut(bits, nw);
             let nulls = if cr.nulls.is_null() {
                 None
             } else {
-                Some(slice::from_raw_parts(cr.nulls, cw))
+                Some(crate::guard::opt_slice(cr.nulls, cw))
             };
             let mut negate = tr.kind == COL_TEST_NOT_RANGE
                 || tr.kind == COL_TEST_NOT_SET

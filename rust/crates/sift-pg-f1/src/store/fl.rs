@@ -50,7 +50,7 @@ where
             let exts = if n == 0 {
                 &[]
             } else {
-                core::slice::from_raw_parts(fl.add(8).cast::<CSiftFreeExtent>(), n)
+                crate::guard::opt_slice(fl.add(8).cast::<CSiftFreeExtent>(), n)
             };
             for e in exts {
                 if e.nblocks == 0

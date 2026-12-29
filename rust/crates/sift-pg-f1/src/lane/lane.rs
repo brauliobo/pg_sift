@@ -11,7 +11,7 @@ use crate::store::store::rel_name;
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
@@ -146,7 +146,7 @@ pub unsafe extern "C" fn sift_rs_f1_edit_regions(
         delta(&pg[..headlen], Some(bef), 0, EDIT_HEAD_FRAGS, &mut frags);
         if extra_len > 0 {
             if extra_off + extra_len <= usize::from(old_lower) {
-                let ex = slice::from_raw_parts(extra, extra_len);
+                let ex = crate::guard::opt_slice(extra, extra_len);
                 delta(
                     &pg[extra_off..extra_off + extra_len],
                     Some(ex),
@@ -178,7 +178,7 @@ pub(crate) unsafe fn sift_rs_f1_blocks_to_extents(
     unsafe {
         let mut v: Vec<u32> = Vec::with_capacity((nb.max(0) as usize) + 1);
         if nb > 0 && !blks.is_null() {
-            v.extend_from_slice(slice::from_raw_parts(blks, nb as usize));
+            v.extend_from_slice(crate::guard::opt_slice(blks, nb as usize));
         }
         v.push(header);
         pg_free(blks);

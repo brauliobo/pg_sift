@@ -31,9 +31,9 @@ unsafe fn src_bit(bits: *const u64, r: u32) -> bool {
 unsafe fn src_int(data: *const u8, vtype: c_int, r: u32) -> i64 {
     unsafe {
         if vtype == SCV_I32 {
-            i64::from(*(data as *const i32).add(r as usize))
+            i64::from(ptr::read_unaligned(data.cast::<i32>().add(r as usize)))
         } else {
-            *(data as *const i64).add(r as usize)
+            ptr::read_unaligned(data.cast::<i64>().add(r as usize))
         }
     }
 }
@@ -210,7 +210,10 @@ unsafe fn code_datum(
     image: bool,
 ) -> Result<usize, SiftError> {
     unsafe {
-        let (code, dict) = (*(v.data as *const u32).add(r as usize), &*v.dict);
+        let (code, dict) = (
+            ptr::read_unaligned(v.data.cast::<u32>().add(r as usize)),
+            &*v.dict,
+        );
         let mut buf: [c_char; SIFT_SRC_DICT_ENTRY] = [0; SIFT_SRC_DICT_ENTRY];
         let (p, len) = srcdict_lookup(dict, code, &mut buf)?;
         if image {
@@ -264,7 +267,7 @@ fn datum_of(
                 let f = if is_table && !v.ovf.is_null() && src_bit(v.ovf, r) {
                     f64::NAN
                 } else {
-                    *(v.data as *const f64).add(r as usize)
+                    ptr::read_unaligned(v.data.cast::<f64>().add(r as usize))
                 };
                 Ok(f4_datum(f))
             }
@@ -272,7 +275,7 @@ fn datum_of(
                 let f = if is_table && !v.ovf.is_null() && src_bit(v.ovf, r) {
                     f64::NAN
                 } else {
-                    *(v.data as *const f64).add(r as usize)
+                    ptr::read_unaligned(v.data.cast::<f64>().add(r as usize))
                 };
                 Ok(f8_datum(f))
             }
@@ -326,7 +329,7 @@ unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
             && l.vtype == SCV_F64
             && (col_type as u32) == SVEC_I64
         {
-            let fv = *(v.data as *const f64).add(r as usize);
+            let fv = ptr::read_unaligned(v.data.cast::<f64>().add(r as usize));
             src_put_f8_int_try(s, i as c_int, n as c_int, fv)?;
             return Ok(());
         }
@@ -350,34 +353,37 @@ unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
                     u8::from(valid && src_int(v.data.cast(), l.vtype, r) != 0);
             }
             SVEC_I32 => {
-                *(dp as *mut i32).add(n) = if valid {
+                let val = if valid {
                     src_int(v.data.cast(), l.vtype, r) as i32
                 } else {
                     0
                 };
+                ptr::write_unaligned(dp.cast::<i32>().add(n), val);
             }
             SVEC_I64 | SVEC_NUM64 => {
-                *(dp as *mut i64).add(n) = if valid {
+                let val = if valid {
                     src_int(v.data.cast(), l.vtype, r)
                 } else {
                     0
                 };
+                ptr::write_unaligned(dp.cast::<i64>().add(n), val);
             }
             SVEC_F64 => {
-                *(dp as *mut f64).add(n) = if float_nan {
+                let val = if float_nan {
                     f64::NAN
                 } else if valid {
-                    *(v.data as *const f64).add(r as usize)
+                    ptr::read_unaligned(v.data.cast::<f64>().add(r as usize))
                 } else {
                     0.0
                 };
+                ptr::write_unaligned(dp.cast::<f64>().add(n), val);
             }
             SVEC_STRVIEW => {
                 let sv = (dp as *mut SiftStrViewC).add(n);
                 if !valid {
                     ptr::write_bytes(sv, 0, 1);
                 } else if !v.dict.is_null() {
-                    let code = *(v.data as *const u32).add(r as usize);
+                    let code = ptr::read_unaligned(v.data.cast::<u32>().add(r as usize));
                     crate::store_run::elem::f1_strview_impl(
                         (*sp).batch_cx,
                         &mut *sv,
@@ -394,11 +400,12 @@ unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
                 }
             }
             _ => {
-                *(dp as *mut usize).add(n) = if valid {
+                let val = if valid {
                     datum_of(&mut *(sp), i, l, v, r)?
                 } else {
                     0
                 };
+                ptr::write_unaligned(dp.cast::<usize>().add(n), val);
             }
         }
         Ok(())

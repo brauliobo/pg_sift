@@ -282,7 +282,7 @@ pub(super) unsafe fn look_contains(
         let mut bits = Vec::new();
         let mut sig = Vec::new();
         if nbits > 0 {
-            let s = core::slice::from_raw_parts(cr.as_str_ptr(), cr.len as usize);
+            let s = crate::guard::opt_slice(cr.as_str_ptr(), cr.len as usize);
             bits.reserve(nbits);
             for j in 0..nbits {
                 bits.push(tsig_bit(&s[j..j + 3], lr.sig_lg));

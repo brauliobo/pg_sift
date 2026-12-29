@@ -30,7 +30,7 @@ pub unsafe fn scan_ptid_merge_runs(a: *mut u64, n: u32) {
     if len <= 1 {
         return;
     }
-    let slice = unsafe { core::slice::from_raw_parts_mut(a, len) };
+    let slice = unsafe { crate::guard::opt_slice_mut(a, len) };
     slice.sort();
 }
 pub unsafe fn sift_col_point_tids(
@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
             sift_rs_cwbuf_lookup(index, &*seg, schema, &*p, src_mcxt, &mut m, &mut r, &mut t)?;
             rows += r;
             if m > 0 {
-                let sl = core::slice::from_raw_parts(t, m as usize);
+                let sl = crate::guard::opt_slice(t, m as usize);
                 all.extend_from_slice(sl);
             }
         }

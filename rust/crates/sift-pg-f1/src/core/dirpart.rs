@@ -5,7 +5,7 @@ use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
 use core::cell::Cell;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_BOUND_BYTES;
 /// C-ABI mirror of `SiftPartOf` in `src/core/f1/lane.h`.
 #[repr(C)]
@@ -79,7 +79,7 @@ fn part_add(
 fn part_sort(e: &mut SiftDirPartsC) {
     let n = e.n.max(0) as usize;
     if n > 1 && !e.of.is_null() {
-        let s = unsafe { slice::from_raw_parts_mut(e.of, n) };
+        let s = unsafe { crate::guard::opt_slice_mut(e.of, n) };
         sift_host::sort::sort_unstable_by_key(&mut s[..], |p| p.r#gen);
     }
 }
@@ -88,7 +88,7 @@ fn part_find_idx(e: &SiftDirPartsC, generation: u64) -> Option<usize> {
     if n == 0 || e.of.is_null() {
         return None;
     }
-    let s = unsafe { slice::from_raw_parts(e.of, n) };
+    let s = unsafe { crate::guard::opt_slice(e.of, n) };
     s.binary_search_by_key(&generation, |p| p.r#gen).ok()
 }
 pub unsafe fn sift_dirpart_open(
@@ -105,7 +105,7 @@ pub unsafe fn sift_dirpart_open(
         if nleaves == 0 || cr.leaf.is_null() {
             return;
         }
-        let leaves = slice::from_raw_parts(cr.leaf, nleaves);
+        let leaves = crate::guard::opt_slice(cr.leaf, nleaves);
         let mut at = 0usize;
         for lf in leaves {
             let cnt = usize::from(lf.n);
@@ -197,8 +197,8 @@ pub unsafe extern "C" fn sift_dir_part_inherit(
         }
         let (e, old_s, neu_s) = (
             &mut *e_ptr,
-            slice::from_raw_parts(old, nold as usize),
-            slice::from_raw_parts(neu, nneu as usize),
+            crate::guard::opt_slice(old, nold as usize),
+            crate::guard::opt_slice(neu, nneu as usize),
         );
         let mut home: Option<SiftPartOfC> = None;
         for &g in old_s {

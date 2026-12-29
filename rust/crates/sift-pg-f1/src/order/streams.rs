@@ -226,7 +226,7 @@ pub unsafe fn sift_rs_colk_streams(
         let leaf_sl = if nleaf == 0 {
             &[][..]
         } else {
-            core::slice::from_raw_parts(leaf, nleaf as usize)
+            crate::guard::opt_slice(leaf, nleaf as usize)
         };
         let res = (|| -> Result<bool, SiftError> {
             let mut sorted = false;

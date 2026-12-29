@@ -33,13 +33,13 @@ fn dv_rekey_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut ng: Vec<u64> = if nold > 0 && !old.is_null() {
-            core::slice::from_raw_parts(old, nold as usize).to_vec()
+            crate::guard::opt_slice(old, nold as usize).to_vec()
         } else {
             Vec::new()
         };
         ng.sort_unstable();
         let mut bu: Vec<SiftDvMoveC> = if nmoves > 0 && !moves.is_null() {
-            core::slice::from_raw_parts(moves, nmoves as usize).to_vec()
+            crate::guard::opt_slice(moves, nmoves as usize).to_vec()
         } else {
             Vec::new()
         };

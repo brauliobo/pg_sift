@@ -247,8 +247,7 @@ pub(crate) fn segw_write_dicts(
                 si_reset((&raw mut one).cast());
                 serialize_dict(w, c, &mut plan, &mut one)?;
                 if one.len > 0 {
-                    let slice =
-                        core::slice::from_raw_parts(one.data.cast::<u8>(), one.len as usize);
+                    let slice = crate::guard::opt_slice(one.data.cast::<u8>(), one.len as usize);
                     spool.write(slice)?;
                 }
             }

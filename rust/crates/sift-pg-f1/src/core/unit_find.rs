@@ -2,7 +2,7 @@ use crate::core::unit::{keyed_load_inner, keyed_page_offsets_inner, page_offsets
 use crate::core::{SiftAddrIdxC, SiftCUnitViewC};
 use crate::table::host_helpers::host_alloc;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f1_store::unit_find::{
     FIND_ROWS_BISECT, fill_addr_idx_first, gallop_lower_bound, match_page_hits,
 };
@@ -26,8 +26,8 @@ pub(crate) unsafe fn find_keyed_inner(
             return Ok(0);
         }
         let (blocks, rowstart) = (
-            slice::from_raw_parts(vr.blocks, npages),
-            slice::from_raw_parts(vr.rowstart, npages + 1),
+            crate::guard::opt_slice(vr.blocks, npages),
+            crate::guard::opt_slice(vr.rowstart, npages + 1),
         );
         let dense = (keys.len() as u64)
             >= FIND_DENSE_KEYS * (u64::from(vr.kblk1) - u64::from(vr.kblk0) + 1);
@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_addr_idx_make(keys: *const u64, n: u32) -> *mut Si
         if n == 0 || keys.is_null() {
             return ptr::null_mut();
         }
-        let kslice = slice::from_raw_parts(keys, n as usize);
+        let kslice = crate::guard::opt_slice(keys, n as usize);
         let blk0 = (kslice[0] >> 16) as u32;
         let blk1 = (kslice[kslice.len() - 1] >> 16) as u32;
         let span = u64::from(blk1) - u64::from(blk0) + 1;
@@ -107,7 +107,7 @@ pub unsafe extern "C" fn sift_addr_idx_make(keys: *const u64, n: u32) -> *mut Si
         if first_ptr.is_null() {
             return ptr::null_mut();
         }
-        let first = slice::from_raw_parts_mut(first_ptr, (span as usize) + 1);
+        let first = crate::guard::opt_slice_mut(first_ptr, (span as usize) + 1);
         fill_addr_idx_first(kslice, blk0, first);
         *x = SiftAddrIdxC {
             keys,
@@ -143,14 +143,14 @@ pub unsafe fn sift_rs_cunit_find_addrs(
             return Ok(());
         }
         let (blocks, rowstart, keys, rslice) = (
-            slice::from_raw_parts(vr.blocks, npages),
-            slice::from_raw_parts(vr.rowstart, npages + 1),
-            slice::from_raw_parts(ir.keys, ir.n as usize),
-            slice::from_raw_parts_mut(rows, ir.n as usize),
+            crate::guard::opt_slice(vr.blocks, npages),
+            crate::guard::opt_slice(vr.rowstart, npages + 1),
+            crate::guard::opt_slice(ir.keys, ir.n as usize),
+            crate::guard::opt_slice_mut(rows, ir.n as usize),
         );
-        let aslice = slice::from_raw_parts_mut(at, ir.n as usize);
+        let aslice = crate::guard::opt_slice_mut(at, ir.n as usize);
         let span = (u64::from(ir.blk1) - u64::from(ir.blk0) + 1) as usize;
-        let first = slice::from_raw_parts(ir.first, span + 1);
+        let first = crate::guard::opt_slice(ir.first, span + 1);
         let (mut found, mut decoded) = (0usize, 0u32);
         let mut p = page_from_block(blocks, 0, ir.blk0);
         while p < npages && blocks[p] <= ir.blk1 {

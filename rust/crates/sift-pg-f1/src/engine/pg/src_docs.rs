@@ -324,7 +324,7 @@ fn fill_docs_impl(s: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError
                     if !nulls[d] {
                         let rdt = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 1, u64s_0: vals[d] as u64).try_run()?;
                         *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
-                        *s.data[i].cast::<usize>().add(r) = rdt.u64s_1 as usize;
+                        ptr::write_unaligned(s.data[i].cast::<usize>().add(r), rdt.u64s_1 as usize);
                     }
                 }
                 Ok(())
@@ -367,7 +367,7 @@ fn exception_type(s: &SiftF1SrcC, i: usize) -> u32 {
 }
 #[inline]
 unsafe fn varlena_size(p: *const c_void) -> u32 {
-    let hdr = unsafe { *p.cast::<u32>() };
+    let hdr = unsafe { ptr::read_unaligned(p.cast::<u32>()) };
     (hdr >> 2) & 0x3FFF_FFFF
 }
 unsafe fn put_exception(
@@ -383,7 +383,7 @@ unsafe fn put_exception(
         if col.r#type == SVEC_I64 as c_int && !col.jint && !col.jsonb_cast && typid == INT8OID {
             let mut out_v = 0i64;
             if crate::col::shred::exports::sift_rs_shred_held_int(m.cast(), mlen, &mut out_v) > 0 {
-                *s.data[i].cast::<i64>().add(r) = out_v;
+                ptr::write_unaligned(s.data[i].cast::<i64>().add(r), out_v);
                 *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
             }
             return Ok(());
@@ -403,9 +403,15 @@ unsafe fn put_exception(
         }
         {
             if col.r#type == SVEC_F64 as c_int {
-                *s.data[i].cast::<f64>().add(r) = f64::from_bits(v.value as u64);
+                ptr::write_unaligned(
+                    s.data[i].cast::<f64>().add(r),
+                    f64::from_bits(v.value as u64),
+                );
             } else if col.r#type == SVEC_I64 as c_int {
-                *s.data[i].cast::<i64>().add(r) = sift_f1_datum_int(typid, v.value);
+                ptr::write_unaligned(
+                    s.data[i].cast::<i64>().add(r),
+                    sift_f1_datum_int(typid, v.value),
+                );
             } else {
                 *s.data[i].cast::<SiftStrViewC>().add(r) =
                     SiftStrViewC::make(v.text.cast(), v.tlen);
@@ -422,6 +428,9 @@ pub unsafe extern "C" fn sift_f1_src_put_num_match(
     n: c_int,
 ) {
     unsafe {
+        if s_p.is_null() {
+            return;
+        }
         let s = &mut *s_p;
         let idx = i as usize;
         let nu = n as usize;
@@ -435,22 +444,25 @@ pub unsafe extern "C" fn sift_f1_src_put_num_match(
             pg::inspect_node(s.r#in.col[idx].numeric_match.cast_mut().cast()).unwrap_or_default();
         let wanted = ci.6 as i64;
         let mut out_v = 0i64;
-        let f = *v.data.cast::<f64>().add(ru);
+        let f = ptr::read_unaligned(v.data.cast::<f64>().add(ru));
         if ovf || !sift_f1_num_match(f, wanted, &mut out_v) {
             *s.unheld[idx].add(nu >> 6) |= 1u64 << (nu & 63);
             s.has_unheld[idx] = true;
             return;
         }
 
-        *s.data[idx].cast::<i64>().add(nu) = out_v;
+        ptr::write_unaligned(s.data[idx].cast::<i64>().add(nu), out_v);
         *s.valid[idx].add(nu >> 6) |= 1u64 << (nu & 63);
     }
 }
 pub unsafe extern "C" fn sift_f1_src_put_f8_int(s_p: *mut SiftF1SrcC, i: c_int, n: c_int, f: f64) {
     unsafe {
+        if s_p.is_null() {
+            return;
+        }
         let s = &mut *s_p;
         let (idx, nu) = (i as usize, n as usize);
-        *s.data[idx].cast::<i64>().add(nu) = 0;
+        ptr::write_unaligned(s.data[idx].cast::<i64>().add(nu), 0);
         if s.r#in.col[idx].jsonb_cast {
             sift_f1_put_f8_int(
                 s.r#in.col[idx].typid,
@@ -500,6 +512,9 @@ pub unsafe extern "C" fn sift_f1_src_raise(
     }
 }
 pub unsafe extern "C" fn sift_f1_src_fill_docs(s: *mut SiftF1SrcC, b: *const SiftAggBatchC) {
+    if s.is_null() || b.is_null() {
+        return;
+    }
     unsafe { pg_global::result(|| fill_docs_impl(&mut *s, &*b)) };
 }
 pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
@@ -536,7 +551,7 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                                 m.cast(),
                                 mlen,
                             );
-                            *s.data[i].cast::<i64>().add(r) = v;
+                            ptr::write_unaligned(s.data[i].cast::<i64>().add(r), v);
                             *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
                         }
                     } else if s.jkind[i] != SIFT_F1_JSON_VALUE {
@@ -556,9 +571,9 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                             } else {
                                 f64::from_bits(d as u64)
                             };
-                            *s.data[i].cast::<f64>().add(r) = fv;
+                            ptr::write_unaligned(s.data[i].cast::<f64>().add(r), fv);
                         } else {
-                            *s.data[i].cast::<usize>().add(r) = d;
+                            ptr::write_unaligned(s.data[i].cast::<usize>().add(r), d);
                         }
                     } else {
                         let m = exception_member(s, i, s.tag[r])?;

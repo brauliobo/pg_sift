@@ -12,7 +12,7 @@ use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::{host_alloc, si_append};
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_f1_store::enc::{
@@ -260,7 +260,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                     if nulls_ptr.is_null() {
                         return false;
                     }
-                    let ns = slice::from_raw_parts_mut(nulls_ptr, nt);
+                    let ns = crate::guard::opt_slice_mut(nulls_ptr, nt);
                     for (t, slot) in ns.iter_mut().enumerate() {
                         let bit = (rd.data[rd.pos + t / 8] >> (t % 8)) & 1;
                         *slot = bit;
@@ -283,7 +283,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
             }
             rr.key[j] = kptr;
             rr.isnull[j] = nulls_ptr;
-            let ks = slice::from_raw_parts_mut(kptr, nt);
+            let ks = crate::guard::opt_slice_mut(kptr, nt);
             let mut prev = 0i64;
             for (t, slot) in ks.iter_mut().enumerate() {
                 if !nulls_ptr.is_null() && *nulls_ptr.add(t) != 0 {
@@ -298,7 +298,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
             return false;
         }
         rr.count = cnt_ptr;
-        let counts = slice::from_raw_parts_mut(cnt_ptr, nt);
+        let counts = crate::guard::opt_slice_mut(cnt_ptr, nt);
         for slot in counts.iter_mut() {
             *slot = rd.get_u() as u32;
         }
@@ -371,7 +371,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                     return false;
                 }
                 rr.sum[m] = sptr;
-                let sums = slice::from_raw_parts_mut(sptr, nt);
+                let sums = crate::guard::opt_slice_mut(sptr, nt);
                 for slot in sums.iter_mut() {
                     *slot = SiftW128C::from_i128(rd.get_zz128());
                 }
@@ -425,7 +425,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
             if rr.nn[m].is_null() {
                 continue;
             }
-            let nns = slice::from_raw_parts(rr.nn[m], nt);
+            let nns = crate::guard::opt_slice(rr.nn[m], nt);
             for t in 0..nt {
                 if nns[t] > counts[t] {
                     return false;
@@ -598,7 +598,7 @@ pub unsafe fn sift_cpagg_leaves(
         }
         let sr = &*s;
         let ncols = sr.ncols.max(0) as usize;
-        let ns = slice::from_raw_parts_mut(need, ncols);
+        let ns = crate::guard::opt_slice_mut(need, ncols);
         let (cb, eb) = (blob, eblob);
         leaves_inner(sr, cb, eb, ns)
     }
@@ -686,7 +686,7 @@ where
         if mn_ptr.is_null() || mx_ptr.is_null() {
             return None;
         }
-        let nns = slice::from_raw_parts(nn_ptr, nt);
+        let nns = crate::guard::opt_slice(nn_ptr, nt);
         for pass in 0..2 {
             let dst = if pass != 0 { mx_ptr } else { mn_ptr };
             for (t, &nv) in nns.iter().enumerate() {
@@ -722,7 +722,7 @@ unsafe fn open_check_ctx<'a>(
         }
         let sr = &*s;
         let ncols = sr.ncols.max(0) as usize;
-        let cslice = slice::from_raw_parts(cols, ncols);
+        let cslice = crate::guard::opt_slice(cols, ncols);
         let (cb, eb) = (
             crate::guard::opt_slice(blob, len as usize),
             crate::guard::opt_slice(eblob, elen as usize),

@@ -413,8 +413,8 @@ unsafe fn gw_fetch_confirm(
                 } else if p.collid != 0 {
                     let rt = pg::scan_datum_get_text_pp(rg.u64s_0)?;
                     rt.1 == slen
-                        && core::slice::from_raw_parts(rt.0.cast::<u8>(), slen as usize)
-                            == core::slice::from_raw_parts(str_p.cast::<u8>(), slen as usize)
+                        && crate::guard::opt_slice(rt.0.cast::<u8>(), slen as usize)
+                            == crate::guard::opt_slice(str_p.cast::<u8>(), slen as usize)
                 } else if !check {
                     true
                 } else {

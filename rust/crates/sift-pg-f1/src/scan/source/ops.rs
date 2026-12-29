@@ -310,15 +310,12 @@ pub unsafe fn sift_rs_col_begin_zones(
                     norder += 1;
                 }
             }
-            sift_host::sort::sort_by(
-                core::slice::from_raw_parts_mut(order, norder),
-                &mut |&x, &y| {
-                    (*(*x).b)
-                        .sb
-                        .cmp(&(*(*y).b).sb)
-                        .then_with(|| (*x).id.cmp(&(*y).id))
-                },
-            );
+            sift_host::sort::sort_by(crate::guard::opt_slice_mut(order, norder), &mut |&x, &y| {
+                (*(*x).b)
+                    .sb
+                    .cmp(&(*(*y).b).sb)
+                    .then_with(|| (*x).id.cmp(&(*y).id))
+            });
             (*src).order = order;
             (*src).norder = norder as i32;
             (*src).ocur = 0;
@@ -405,7 +402,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
                 }
                 if !(*best).prow.is_null() {
                     let r = &*(*(*best).seg).sbdir.add(u as usize);
-                    let prow = core::slice::from_raw_parts((*best).prow, (*best).nprow as usize);
+                    let prow = crate::guard::opt_slice((*best).prow, (*best).nprow as usize);
                     let lo = prow.partition_point(|&v| (v as u64) < r.rank_base);
                     let mut hi = lo;
                     while hi < prow.len() && (prow[hi] as u64) < r.rank_base + r.nrows as u64 {
@@ -416,7 +413,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
                     (*cu).ppred = (*best).ppred;
                 } else if !(*best).ptidv.is_null() {
                     let usb = cseg_unit_sb((*best).seg, u);
-                    let ptidv = core::slice::from_raw_parts((*best).ptidv, (*best).nptidv as usize);
+                    let ptidv = crate::guard::opt_slice((*best).ptidv, (*best).nptidv as usize);
                     let lo = ptidv.partition_point(|&k| ((k >> 16) as u32) / sb_pages() < usb);
                     let mut hi = lo;
                     while hi < ptidv.len() && ((ptidv[hi] >> 16) as u32) / sb_pages() == usb {

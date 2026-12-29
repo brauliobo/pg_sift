@@ -3,8 +3,8 @@ use crate::common::host_out;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
+use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use core::{ptr, slice};
 use sift_abi::pg::INVALID_OID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::SIFT_KEYSTORE_META_FLAG;
@@ -383,7 +383,7 @@ pub unsafe fn sift_rs_ks_ensure_all(
             if nneeds == 0 || needs.is_null() {
                 return Ok(());
             }
-            let mut list: Vec<CKeystoreNeed> = slice::from_raw_parts(needs, nneeds).to_vec();
+            let mut list: Vec<CKeystoreNeed> = crate::guard::opt_slice(needs, nneeds).to_vec();
             sift_host::sort::sort_by(&mut list[..], &mut |a, b| {
                 a.relid.cmp(&b.relid).then_with(|| a.attno.cmp(&b.attno))
             });
@@ -454,7 +454,7 @@ pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftSta
             if nheaps == 0 || heaps_ptr.is_null() {
                 return Ok(());
             }
-            let heaps = slice::from_raw_parts(heaps_ptr, nheaps);
+            let heaps = crate::guard::opt_slice(heaps_ptr, nheaps);
             let mut set = DropSet::new();
             for &h in heaps {
                 set.add_drop(h, 0)?;

@@ -159,7 +159,7 @@ fn group_dead_rs(
     let nwbuf = unsafe { rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize };
     let wbuf: *const CSiftTblSeg = unsafe { rd_at(st, rel_off::WBUF) };
     let spans: Vec<CF1WbufSpan> = if nwbuf > 0 {
-        unsafe { core::slice::from_raw_parts(wbuf, nwbuf) }
+        unsafe { crate::guard::opt_slice(wbuf, nwbuf) }
             .iter()
             .map(|s| CF1WbufSpan {
                 vbase: s.vbase,

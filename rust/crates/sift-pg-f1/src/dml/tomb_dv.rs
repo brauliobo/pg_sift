@@ -1,7 +1,7 @@
 use crate::c::sift_host_free;
 use crate::dml::common::host_alloc_in;
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 pub use sift_abi::ffi::CSiftTomb;
 use sift_f1_store::tomb::{
@@ -147,7 +147,7 @@ pub unsafe extern "C" fn sift_dv_slots_of(e: *const CSiftTomb, avail: u32) -> u3
             return 0;
         }
         let inspect = (avail as usize).min(2);
-        let head = slice::from_raw_parts(e, inspect);
+        let head = crate::guard::opt_slice(e, inspect);
         let pair = [to_rs_tomb(head[0]), to_rs_tomb(head[1])];
         if pair[0].kind != sift_f1_store::tomb::SiftTombKind::Dvec as u16
             || pair[1].kind != sift_f1_store::tomb::SiftTombKind::DvecBody as u16
@@ -166,7 +166,7 @@ pub unsafe extern "C" fn sift_dv_slots_of(e: *const CSiftTomb, avail: u32) -> u3
         }
         let total = 2 + (bytes as usize).div_ceil(SIFT_DV_SLOT_BYTES);
         if total <= avail as usize {
-            let full = slice::from_raw_parts(e, total);
+            let full = crate::guard::opt_slice(e, total);
             let rs_full: Vec<RsTomb> = full.iter().copied().map(to_rs_tomb).collect();
             dv_slots_of(&rs_full).unwrap_or(0) as u32
         } else {
@@ -178,7 +178,7 @@ pub unsafe fn sift_dv_rekey_slots(slots: *mut CSiftTomb, n: u32, generation: u64
     if n < 2 || slots.is_null() {
         return;
     }
-    let raw = unsafe { slice::from_raw_parts_mut(slots, n as usize) };
+    let raw = unsafe { crate::guard::opt_slice_mut(slots, n as usize) };
     let mut rs: Vec<RsTomb> = raw.iter().copied().map(to_rs_tomb).collect();
     if dv_rekey_slots(&mut rs, generation, part).is_ok() {
         for (dst, src) in raw.iter_mut().zip(rs) {
@@ -198,7 +198,7 @@ pub unsafe extern "C" fn sift_dv_decode(e: *const CSiftTomb, nslots: u32, r: *mu
         if nslots < 2 || e.is_null() || r.is_null() {
             return;
         }
-        let raw = slice::from_raw_parts(e, nslots as usize);
+        let raw = crate::guard::opt_slice(e, nslots as usize);
         let rs: Vec<RsTomb> = raw.iter().copied().map(to_rs_tomb).collect();
         let out = &mut *r;
         if let Ok(dec) = dv_decode(&rs) {
@@ -247,7 +247,7 @@ pub unsafe fn sift_dv_or_bits(r: *const CSiftDvRec, bits: *mut u64) {
             .saturating_add(rec.desc.span)
             .saturating_add(1) as usize;
         let nwords = max_row.div_ceil(64).max(1);
-        let dst = slice::from_raw_parts_mut(bits, nwords);
+        let dst = crate::guard::opt_slice_mut(bits, nwords);
         let _ = rec.or_bits(dst);
     }
 }
@@ -258,7 +258,7 @@ pub unsafe fn sift_dv_rows(r: *const CSiftDvRec, rows: *mut u32) {
         }
         let rec = to_rs_dv_rec(&*r);
         if let Ok(expanded) = rec.rows() {
-            let dst = slice::from_raw_parts_mut(rows, expanded.len());
+            let dst = crate::guard::opt_slice_mut(rows, expanded.len());
             dst.copy_from_slice(&expanded);
         }
     }

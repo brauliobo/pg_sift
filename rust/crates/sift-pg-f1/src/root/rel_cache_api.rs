@@ -27,7 +27,7 @@ pub(crate) unsafe fn col_gorder_chunks_impl(
             let mut total = 0.0f64;
             let loop_res: Result<(), SiftError> = (|| {
                 if nsegs > 0 && !segs.is_null() {
-                    let slice = core::slice::from_raw_parts(segs, nsegs as usize);
+                    let slice = crate::guard::opt_slice(segs, nsegs as usize);
                     let mut heb_g = SiftErrBuf::default();
                     for e in slice {
                         if e.kind == SIFT_SEG_IMMUTABLE {

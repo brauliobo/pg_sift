@@ -1,6 +1,5 @@
 use crate::consts::MIRROR_MAGIC;
 use crate::guard::opt_slice;
-use core::slice;
 const MIRROR_HDR_SIZE: usize = 24;
 const MIRROR_RANGE_SIZE: usize = 16;
 /// C-ABI mirror of `MirrorHeader` (`src/col/f1/portable.h`).
@@ -75,7 +74,7 @@ pub unsafe fn sift_rs_mirror_validate(
         if blk.is_null() || room < MIRROR_HDR_SIZE {
             return 0;
         }
-        let raw = slice::from_raw_parts(blk, room);
+        let raw = crate::guard::opt_slice(blk, room);
         let h = read_hdr(raw);
         sift_pg_base::guard::write_opt(out_hdr, h);
         if h.magic != MIRROR_MAGIC {
@@ -114,10 +113,10 @@ pub unsafe fn sift_rs_mirror_find(
         if blk.is_null() || out_at.is_null() {
             return false;
         }
-        let hdr_bytes = slice::from_raw_parts(blk, MIRROR_HDR_SIZE);
+        let hdr_bytes = crate::guard::opt_slice(blk, MIRROR_HDR_SIZE);
         let h = read_hdr(hdr_bytes);
         let total = h.len as usize;
-        let raw = slice::from_raw_parts(blk, total);
+        let raw = crate::guard::opt_slice(blk, total);
         let (mut lo, mut hi) = (0u32, h.nranges);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;

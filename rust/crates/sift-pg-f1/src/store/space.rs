@@ -21,7 +21,7 @@ use crate::store::shrink_layout::{
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f1_store::dir_substrate::space::{TRUNCATE_FRACTION, TRUNCATE_MIN_BLOCKS, space_worth};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
@@ -221,7 +221,7 @@ pub(crate) fn seg_extents(
         };
         sift_pg_base::pg::error::check_status(st, &eb)?;
         let v = if n > 0 && !ext_p.is_null() {
-            slice::from_raw_parts(ext_p, n as usize).to_vec()
+            crate::guard::opt_slice(ext_p, n as usize).to_vec()
         } else {
             Vec::new()
         };

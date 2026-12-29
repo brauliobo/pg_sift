@@ -209,8 +209,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
                     rec_buf.extend_from_slice(tid_bytes);
                     rec_buf.extend_from_slice(&rec.xmin.to_ne_bytes());
                     if rec.len > 0 {
-                        rec_buf
-                            .extend_from_slice(core::slice::from_raw_parts(rec.payload, rec.len));
+                        rec_buf.extend_from_slice(crate::guard::opt_slice(rec.payload, rec.len));
                     }
                     tuplesort_put_try(s.ts, rec_buf.as_ptr(), rec_buf.len())
                 })?;

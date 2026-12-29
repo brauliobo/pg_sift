@@ -50,7 +50,7 @@ unsafe fn walk_live_key_units(
         let kslice = if n == 0 {
             &[][..]
         } else {
-            core::slice::from_raw_parts(keys, n as usize)
+            crate::guard::opt_slice(keys, n as usize)
         };
         let nsb = (*seg).nsb;
         for u in 0..nsb {

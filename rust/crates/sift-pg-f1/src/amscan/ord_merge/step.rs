@@ -139,11 +139,8 @@ unsafe fn gord_next_tree(
             *tid = key_to_tid_d((*best).tid);
             let same_val = if (*g).collid != 0 && (*best).cls == 1 {
                 (*g).last_len == (*best).slen
-                    && core::slice::from_raw_parts((*g).last_str.as_ptr(), (*best).slen as usize)
-                        == core::slice::from_raw_parts(
-                            (*best).str_buf.as_ptr(),
-                            (*best).slen as usize,
-                        )
+                    && crate::guard::opt_slice((*g).last_str.as_ptr(), (*best).slen as usize)
+                        == crate::guard::opt_slice((*best).str_buf.as_ptr(), (*best).slen as usize)
             } else {
                 (*g).last_key == (*best).k
             };

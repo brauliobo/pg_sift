@@ -449,13 +449,13 @@ pub unsafe fn sift_rs_cwbuf_pend(
             let (enc_ptr, enc_len) = (st.enc.as_ptr(), st.enc.len());
             let p = &mut st.slots[slot_idx];
             p.buf.reserve(PEND_HEAD + enc_len);
-            let tid_bytes = core::slice::from_raw_parts(
+            let tid_bytes = crate::guard::opt_slice(
                 (&raw const tid).cast::<u8>(),
                 size_of::<CItemPointerData>(),
             );
             p.buf.extend_from_slice(tid_bytes);
             p.buf.extend_from_slice(&stored.to_ne_bytes());
-            let enc_slice = core::slice::from_raw_parts(enc_ptr, enc_len);
+            let enc_slice = crate::guard::opt_slice(enc_ptr, enc_len);
             p.buf.extend_from_slice(enc_slice);
             p.ovf |= ovf;
             p.jnull |= jnull;

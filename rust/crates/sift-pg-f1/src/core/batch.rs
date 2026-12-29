@@ -10,7 +10,7 @@ use crate::table::col::dict::{
 use crate::table::host_helpers::{cstr_bytes, host_alloc, host_realloc};
 use core::ffi::{c_char, c_int};
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR,
     SIFT_COLTAG_UNKNOWN,
@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_cbatch_create(
             host_alloc(mcxt, ncols.max(1) * size_of::<SiftCValsC>(), 8, true).cast::<SiftCValsC>();
         br.dict = host_alloc(mcxt, ncols.max(1) * size_of::<*mut SiftCDictC>(), 8, true)
             .cast::<*mut SiftCDictC>();
-        let cols = slice::from_raw_parts(sr.cols, ncols);
+        let cols = crate::guard::opt_slice(sr.cols, ncols);
         for (i, cdef) in cols.iter().enumerate() {
             if leaf_is_str(cdef) {
                 let d = sift_cdict_create(mcxt);

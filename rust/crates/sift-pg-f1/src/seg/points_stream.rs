@@ -465,7 +465,7 @@ pub unsafe fn sift_rs_cseg_point_check_tids(
                 Ok(())
             })?;
             if a.n > 0 {
-                let sl = core::slice::from_raw_parts_mut(a.t, a.n as usize);
+                let sl = crate::guard::opt_slice_mut(a.t, a.n as usize);
                 sl.sort_unstable();
                 let mut idx = 0usize;
                 for &(_, want_tid) in &e[i..j] {

@@ -287,7 +287,7 @@ pub(crate) fn open_tail_page(buf: i32, generation: u64) -> bool {
         let op = info.page.add(SIFT_BLCKSZ - 16);
         let ptype = u16::from_ne_bytes([*op, *op.add(1)]);
         let pgen = u64::from_ne_bytes(
-            core::slice::from_raw_parts(op.add(8), 8)
+            crate::guard::opt_slice(op.add(8), 8)
                 .try_into()
                 .unwrap_or([0; 8]),
         );

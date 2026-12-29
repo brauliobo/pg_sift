@@ -5,7 +5,7 @@ use crate::dml::mvcc::{
 };
 use core::ffi::c_char;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::pg::FIRST_NORMAL_XID;
@@ -138,7 +138,7 @@ pub(crate) unsafe fn sift_rs_f1_analyze_plan(
     unsafe {
         let n = nseg.max(0) as usize;
         let seg_slice = if n > 0 {
-            slice::from_raw_parts(segs, n)
+            crate::guard::opt_slice(segs, n)
         } else {
             &[]
         };
@@ -377,7 +377,7 @@ pub(crate) unsafe fn sift_rs_f1_gscan_exc_find(
         if base.is_null() || total_len < 6 {
             return false;
         }
-        let buf = slice::from_raw_parts(base, total_len as usize);
+        let buf = crate::guard::opt_slice(base, total_len as usize);
         let mut off = 0usize;
         while off + 6 <= buf.len() {
             let a = u16::from_ne_bytes([buf[off], buf[off + 1]]);
@@ -417,7 +417,7 @@ pub(crate) unsafe fn sift_rs_f1_reader_wbuf_window(
 ) -> u32 {
     let n = nwbuf.max(0) as usize;
     let sl = if n > 0 {
-        unsafe { slice::from_raw_parts(spans, n) }
+        unsafe { crate::guard::opt_slice(spans, n) }
     } else {
         &[]
     };
@@ -446,7 +446,7 @@ pub(crate) unsafe fn sift_rs_f1_reader_wbuf_has(
 ) -> bool {
     let n = nwbuf.max(0) as usize;
     let sl = if n > 0 {
-        unsafe { slice::from_raw_parts(spans, n) }
+        unsafe { crate::guard::opt_slice(spans, n) }
     } else {
         &[]
     };
@@ -473,7 +473,7 @@ pub(crate) unsafe fn sift_rs_f1_reader_exact_share(
 ) -> f64 {
     let n = nwbuf.max(0) as usize;
     let sl = if n > 0 {
-        unsafe { slice::from_raw_parts(vcaps, n) }
+        unsafe { crate::guard::opt_slice(vcaps, n) }
     } else {
         &[]
     };
@@ -512,7 +512,7 @@ pub(crate) unsafe fn sift_rs_f1_wide_dict_intern(
         let data = if len == 0 {
             &[]
         } else {
-            slice::from_raw_parts(img, len as usize)
+            crate::guard::opt_slice(img, len as usize)
         };
         if let Some(&code) = d.map.get(data) {
             *code_out = code;

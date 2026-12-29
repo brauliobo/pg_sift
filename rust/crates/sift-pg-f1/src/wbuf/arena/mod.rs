@@ -503,8 +503,11 @@ fn dir_grow(a: &mut ArenaC, si: usize) -> bool {
         }
         let mask = (next_ndir * ARENA_DIR_PER_PAGE - 1) as u32;
         for h in 0..(ndir * ARENA_DIR_PER_PAGE) {
-            let e =
-                *(page_ptr(old[h / ARENA_DIR_PER_PAGE]) as *const u32).add(h % ARENA_DIR_PER_PAGE);
+            let e = ptr::read_unaligned(
+                page_ptr(old[h / ARENA_DIR_PER_PAGE])
+                    .cast::<u32>()
+                    .add(h % ARENA_DIR_PER_PAGE),
+            );
             if e != 0 {
                 let r = &*row_at(a, si, (e - 1) as usize);
                 let mut g = row_hash(r.tid, r.xmin) & mask;

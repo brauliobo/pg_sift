@@ -335,7 +335,7 @@ pub unsafe fn sift_rs_test_col_tids(
             Ok(())
         };
         if n > 0 && !keys.is_null() {
-            emit_keys(core::slice::from_raw_parts(keys, n as usize))?;
+            emit_keys(crate::guard::opt_slice(keys, n as usize))?;
         }
         if (flags & TEST_POINT_LAZY) != 0 {
             let mut lazy = vec![0u64; chunk as usize];

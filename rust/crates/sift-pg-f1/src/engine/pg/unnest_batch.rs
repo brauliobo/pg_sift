@@ -142,7 +142,7 @@ unsafe fn un_heap_elems(
                         INT4OID => (raw as i32) as i64,
                         _ => raw as i64,
                     };
-                    *data.cast::<i64>().add(k) = iv;
+                    ptr::write_unaligned(data.cast::<i64>().add(k), iv);
                 }
             }
         }

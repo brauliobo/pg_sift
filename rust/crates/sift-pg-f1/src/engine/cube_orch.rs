@@ -424,7 +424,7 @@ impl CubeState {
                 self.kdata[ru] = sv;
             } else {
                 let val = if is_null { 0 } else { *h.key.add(r as usize) };
-                *self.kdata.as_mut_ptr().cast::<i64>().add(ru) = val;
+                ptr::write_unaligned(self.kdata.as_mut_ptr().cast::<i64>().add(ru), val);
             }
         }
     }

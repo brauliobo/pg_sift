@@ -490,8 +490,7 @@ pub unsafe fn sift_rs_colw_finish(
         sift_r3_si_init(cur, &mut schema_si)?;
         sift_cschema_serialize(w.schema, (&raw mut schema_si).cast());
         let mut schema_bytes = if schema_si.len > 0 {
-            core::slice::from_raw_parts(schema_si.data.cast::<u8>(), schema_si.len as usize)
-                .to_vec()
+            crate::guard::opt_slice(schema_si.data.cast::<u8>(), schema_si.len as usize).to_vec()
         } else {
             Vec::new()
         };
@@ -507,7 +506,7 @@ pub unsafe fn sift_rs_colw_finish(
         h.sections[SIFT_SEC_DOCMAP].off = docmap_off;
         h.dictroot_off = schema_bytes.len() as u64;
         segw_write_mirrored(w, MirrorPrio::Head, &schema_bytes)?;
-        let sbdir_bytes = core::slice::from_raw_parts(
+        let sbdir_bytes = crate::guard::opt_slice(
             w.sbdir.cast::<u8>(),
             (w.nsb as usize) * size_of::<SiftColSBRefC>(),
         );

@@ -186,7 +186,7 @@ pub(crate) unsafe fn ord_tuples_pg_try(
         None => start,
     };
     unsafe {
-        let bytes = core::slice::from_raw_parts(ktup.cast::<u8>(), ksz);
+        let bytes = crate::guard::opt_slice(ktup.cast::<u8>(), ksz);
         let mut chk = bytes.to_vec();
         chk[start..koff + attlen as usize].fill(0);
         if let Some((gtype, _)) = group {

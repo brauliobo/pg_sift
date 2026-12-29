@@ -169,7 +169,7 @@ pub(crate) unsafe fn f1c_live_rewrite_page_rs(
         let flags = ptr::read_unaligned(op.add(2).cast::<u16>());
         let part_id = ptr::read_unaligned(op.add(4).cast::<u32>());
         let pgen = ptr::read_unaligned(op.add(8).cast::<u64>());
-        let cur = core::slice::from_raw_parts(page.add(SIFT_PAGE_DATA_OFFSET), nb);
+        let cur = crate::guard::opt_slice(page.add(SIFT_PAGE_DATA_OFFSET), nb);
         info.layout_ok
             && info.used == nbytes
             && u32::from(ptype) == SIFT_PT_LIVE

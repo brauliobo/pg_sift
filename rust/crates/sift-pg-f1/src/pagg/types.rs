@@ -7,7 +7,6 @@ use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::{si_append, si_reset};
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::slice;
 use sift_abi::col::{
     SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_TIMESTAMP,
     SIFT_COLT_TIMESTAMPTZ,
@@ -226,7 +225,7 @@ impl<'a> Rd<'a> {
         if ptr.is_null() {
             return None;
         }
-        let nns = unsafe { core::slice::from_raw_parts_mut(ptr, n) };
+        let nns = unsafe { crate::guard::opt_slice_mut(ptr, n) };
         let mut nnz = 0u32;
         for slot in nns.iter_mut() {
             let v = self.get_u() as u32;
@@ -266,7 +265,7 @@ pub(crate) fn has_ovf(c: &SiftCPaggColC) -> bool {
         return false;
     }
     let nw = (c.n as usize).div_ceil(64);
-    let words = unsafe { slice::from_raw_parts(c.ovf, nw) };
+    let words = unsafe { crate::guard::opt_slice(c.ovf, nw) };
     words.iter().any(|&w| w != 0)
 }
 #[inline]
@@ -401,7 +400,7 @@ pub unsafe fn sift_cpagg_cal_rows(
         if !cal_days_inner(cr, date, cr.n, &mut days) {
             return false;
         }
-        let dst = slice::from_raw_parts_mut(cells, n);
+        let dst = crate::guard::opt_slice_mut(cells, n);
         cal_cells_inner(cr, cr.n, grain, &days, dst);
         true
     }
@@ -422,7 +421,7 @@ pub unsafe fn sift_cdsets_ordinal(s: *const SiftColSchema, leaf: c_int) -> c_int
         if (leaf as usize) >= ncols || sr.cols.is_null() {
             return -1;
         }
-        let cols = slice::from_raw_parts(sr.cols, ncols);
+        let cols = crate::guard::opt_slice(sr.cols, ncols);
         let mut n: c_int = 0;
         for col in cols.iter().take(leaf as usize) {
             if dsets_type_ok(col) {
@@ -549,7 +548,7 @@ pub unsafe fn sift_cdsets_leaves(
         if s.is_null() || b.is_null() || leaf.is_null() || len < 16 {
             return -1;
         }
-        let (sr, raw) = (&*s, slice::from_raw_parts(b, len as usize));
+        let (sr, raw) = (&*s, crate::guard::opt_slice(b, len as usize));
         let nleaf = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
         let nmonths = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
         let cal_id = u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]);

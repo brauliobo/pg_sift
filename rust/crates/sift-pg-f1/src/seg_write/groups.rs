@@ -386,7 +386,7 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
             let _ = si_append(p_ptr.cast(), &dlen.to_ne_bytes());
             let _ = si_append(
                 p_ptr.cast(),
-                core::slice::from_raw_parts(days.data.cast::<u8>(), days.len as usize),
+                crate::guard::opt_slice(days.data.cast::<u8>(), days.len as usize),
             );
             let rem = (part.len as usize) % size_of::<u64>();
             if rem != 0 {
@@ -395,7 +395,7 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
             }
             let _ = si_append(
                 p_ptr.cast(),
-                core::slice::from_raw_parts(sets.data.cast::<u8>(), sets.len as usize),
+                crate::guard::opt_slice(sets.data.cast::<u8>(), sets.len as usize),
             );
         }
         host_free(days.data);
@@ -480,7 +480,7 @@ fn kg_push(
                 if src.len > 0 {
                     let _ = si_append(
                         core::ptr::from_mut(dst).cast(),
-                        core::slice::from_raw_parts(src.data.cast::<u8>(), src.len as usize),
+                        crate::guard::opt_slice(src.data.cast::<u8>(), src.len as usize),
                     );
                 }
             };
@@ -608,9 +608,9 @@ pub(crate) fn segw_kg_add(
             for (bits, masks, present) in [(c.nulls, g.nulls, g.anynull), (c.ovf, g.ovf, g.anyovf)]
             {
                 if !bits.is_null() {
-                    let src = core::slice::from_raw_parts(bits, nrows.div_ceil(64) as usize);
+                    let src = crate::guard::opt_slice(bits, nrows.div_ceil(64) as usize);
                     let words = (rows_off + nrows as usize) / 64 + 2;
-                    let dst = core::slice::from_raw_parts_mut(*masks.add(i), words);
+                    let dst = crate::guard::opt_slice_mut(*masks.add(i), words);
                     crate::common::append_bitmap(dst, g.rows, src, nrows);
                     *present.add(i) = true;
                 }

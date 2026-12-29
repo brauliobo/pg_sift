@@ -4,7 +4,7 @@ use crate::guard::opt_slice;
 use crate::guard::opt_slice_mut;
 use crate::pagg::types::{SiftCHistDimC, SiftCRollupC};
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f1_col::f1_c_logic::{
     HistView, HistViewMut, MeasColsMut, MeasColsRef, RollupDimRef, RollupView, RollupViewMut,
     hist_subtract_groups, merge_slice_room, par_participants, rollup_find_finish, rollup_find_pop,
@@ -68,13 +68,13 @@ unsafe fn copy_meas_from_c(
             let sum_v = if sum[m].is_null() {
                 None
             } else {
-                let s = slice::from_raw_parts(sum[m], len);
+                let s = crate::guard::opt_slice(sum[m], len);
                 Some(s.iter().map(|w| w.to_i128()).collect())
             };
             let sumf_v = if sumf[m].is_null() {
                 None
             } else {
-                Some(slice::from_raw_parts(sumf[m], len).to_vec())
+                Some(crate::guard::opt_slice(sumf[m], len).to_vec())
             };
             out.push(OwnedMergeMeas {
                 nn: nn_v,
@@ -105,16 +105,16 @@ fn write_back_and_drop(mut t: MeasTargets<'_>, bad: &[bool], owned: &[OwnedMerge
                 continue;
             }
             if !t.nn[m].is_null() {
-                slice::from_raw_parts_mut(t.nn[m], len).copy_from_slice(&owned[m].nn);
+                crate::guard::opt_slice_mut(t.nn[m], len).copy_from_slice(&owned[m].nn);
             }
             if let (false, Some(sv)) = (t.sum[m].is_null(), &owned[m].sum) {
-                let dst = slice::from_raw_parts_mut(t.sum[m], len);
+                let dst = crate::guard::opt_slice_mut(t.sum[m], len);
                 for (d, &v) in dst.iter_mut().zip(sv) {
                     *d = SiftW128C::from_i128(v);
                 }
             }
             if let (false, Some(sf)) = (t.sumf[m].is_null(), &owned[m].sumf) {
-                slice::from_raw_parts_mut(t.sumf[m], len).copy_from_slice(sf);
+                crate::guard::opt_slice_mut(t.sumf[m], len).copy_from_slice(sf);
             }
             t.meas[to] = t.meas[m];
             t.nn[to] = t.nn[m];
@@ -202,7 +202,7 @@ unsafe fn rollup_dims_from_c<'a>(
                 isnull: if isnulls[k].is_null() {
                     None
                 } else {
-                    Some(slice::from_raw_parts(isnulls[k], len))
+                    Some(crate::guard::opt_slice(isnulls[k], len))
                 },
             });
         }

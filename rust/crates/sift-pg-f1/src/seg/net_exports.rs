@@ -216,13 +216,13 @@ pub unsafe fn sift_rs_cseg_net_build(
                 units[u].len[0] = cube.len as u32;
                 units[u].len[1] = ecube.len as u32;
                 if cube.len > 0 {
-                    blobs.extend_from_slice(core::slice::from_raw_parts(
+                    blobs.extend_from_slice(crate::guard::opt_slice(
                         cube.data.cast::<u8>(),
                         cube.len as usize,
                     ));
                 }
                 if ecube.len > 0 {
-                    blobs.extend_from_slice(core::slice::from_raw_parts(
+                    blobs.extend_from_slice(crate::guard::opt_slice(
                         ecube.data.cast::<u8>(),
                         ecube.len as usize,
                     ));
@@ -261,8 +261,8 @@ pub unsafe fn sift_rs_cseg_net_build(
         let res_si = sift_r3_make_stringinfo()?;
         for bytes in [
             crate::guard::opt_slice((&raw const h).cast::<u8>(), size_of::<NetHeaderC>()),
-            core::slice::from_raw_parts(units.as_ptr().cast(), size_of_val(units.as_slice())),
-            core::slice::from_raw_parts(aggs.as_ptr().cast(), size_of_val(aggs.as_slice())),
+            crate::guard::opt_slice(units.as_ptr().cast(), size_of_val(units.as_slice())),
+            crate::guard::opt_slice(aggs.as_ptr().cast(), size_of_val(aggs.as_slice())),
             &blobs,
         ] {
             let _ = si_append(res_si.cast(), bytes);
@@ -352,8 +352,8 @@ pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), S
                 let b = net_blob_impl(seg, u, 0, &mut blen)?;
                 let cube_same = blen == (cube.len as u32)
                     && (blen == 0
-                        || core::slice::from_raw_parts(b, blen as usize)
-                            == core::slice::from_raw_parts(cube.data.cast::<u8>(), blen as usize));
+                        || crate::guard::opt_slice(b, blen as usize)
+                            == crate::guard::opt_slice(cube.data.cast::<u8>(), blen as usize));
                 if !cube_same {
                     return Err(seg_corrupt(format!(
                         "The net cube of unit {u} differs from its live rows."
@@ -362,8 +362,8 @@ pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), S
                 let b = net_blob_impl(seg, u, 1, &mut blen)?;
                 let ecube_same = blen == (ecube.len as u32)
                     && (blen == 0
-                        || core::slice::from_raw_parts(b, blen as usize)
-                            == core::slice::from_raw_parts(ecube.data.cast::<u8>(), blen as usize));
+                        || crate::guard::opt_slice(b, blen as usize)
+                            == crate::guard::opt_slice(ecube.data.cast::<u8>(), blen as usize));
                 if !ecube_same {
                     return Err(seg_corrupt(format!(
                         "The net rollups of unit {u} differ from its live rows."

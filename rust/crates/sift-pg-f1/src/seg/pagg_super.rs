@@ -431,7 +431,7 @@ pub(crate) unsafe fn super_at_impl(
             *k_out = u / hr.fan;
             return Ok(skip == 0 && u.is_multiple_of(hr.fan));
         }
-        let sgfirst = core::slice::from_raw_parts((*(*seg).priv_ptr).sgfirst, hr.nsu as usize);
+        let sgfirst = crate::guard::opt_slice((*(*seg).priv_ptr).sgfirst, hr.nsu as usize);
         let lo = sgfirst.partition_point(|&v| v < u) as u32;
         let k = lo + skip;
         *k_out = k;

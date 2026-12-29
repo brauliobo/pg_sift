@@ -12,7 +12,7 @@ use crate::table::col::dict::{SiftCDictC, cdict_len, sift_rs_cdict_intern};
 use crate::table::col::dict_order::sift_cdict_str;
 use crate::table::host_helpers::host_alloc;
 use core::ffi::c_char;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_api::format::SIFT_COL_DICT_MAX_BYTES;
@@ -55,7 +55,7 @@ pub unsafe fn sift_cbatch_reserve(b: *mut SiftColBatchC, rows: u32) {
         }
         let sr = &*br.schema;
         let ncols = sr.ncols.max(0) as usize;
-        let cols = slice::from_raw_parts(sr.cols, ncols);
+        let cols = crate::guard::opt_slice(sr.cols, ncols);
         let mcxt = br.mcxt;
         for (i, cdef) in cols.iter().enumerate() {
             let v = &mut *br.col.add(i);
@@ -236,7 +236,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                 if st != SiftStatus::Ok {
                     return Err(SiftError::from_err_buf(st, &eb));
                 }
-                let rslice = slice::from_raw_parts(rows, m as usize);
+                let rslice = crate::guard::opt_slice(rows, m as usize);
                 for (j, &r) in rslice.iter().enumerate() {
                     keys[r as usize] = some[j];
                 }
@@ -247,7 +247,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                     return Err(SiftError::from_err_buf(st, &eb));
                 }
             }
-            let cols = slice::from_raw_parts(sr.cols, ncols);
+            let cols = crate::guard::opt_slice(sr.cols, ncols);
             let mut lf: Vec<UnitLeaf> = (0..ncols).map(|_| UnitLeaf::default()).collect();
             for (col, cdef) in cols.iter().enumerate() {
                 if !want.is_null() && !*want.add(col) {
@@ -278,7 +278,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                     if st != SiftStatus::Ok {
                         return Err(SiftError::from_err_buf(st, &eb));
                     }
-                    let rslice = slice::from_raw_parts(rows, m as usize);
+                    let rslice = crate::guard::opt_slice(rows, m as usize);
                     for (j, &r) in rslice.iter().enumerate() {
                         l.key[r as usize] = some[j];
                     }
@@ -340,7 +340,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                         && lf[col].voff.is_empty())
                 });
             if plain_cols {
-                let rslice = slice::from_raw_parts(rows, m as usize);
+                let rslice = crate::guard::opt_slice(rows, m as usize);
                 let mcxt = dr.mcxt;
                 batch_reserve_rows_inner(dr, m);
                 for (i, &r) in rslice.iter().enumerate() {

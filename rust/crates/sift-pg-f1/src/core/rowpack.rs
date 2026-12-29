@@ -5,7 +5,7 @@ use crate::table::col::dict::SiftColValueC;
 use crate::table::host_helpers::{host_alloc, si_append};
 use core::ffi::c_char;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::varint::{put_varint, unzigzag};
@@ -59,7 +59,7 @@ fn put_val(buf: &mut Vec<u8>, def: &SiftColDef, v: &SiftColValueC, with_control:
         if is_bytes(def) {
             put_varint(buf, u64::from(v.len));
             if v.len > 0 && !v.as_str_ptr().is_null() {
-                let s = unsafe { slice::from_raw_parts(v.as_str_ptr(), v.len as usize) };
+                let s = unsafe { crate::guard::opt_slice(v.as_str_ptr(), v.len as usize) };
                 buf.extend_from_slice(s);
             }
         } else if def.store == SIFT_COLS_INT {
@@ -137,7 +137,7 @@ pub unsafe fn sift_colrow_pack(
         }
         let (sr, rr) = (&*sc, &*row);
         let ncols = sr.ncols.max(0) as usize;
-        let cols = slice::from_raw_parts(sr.cols, ncols);
+        let cols = crate::guard::opt_slice(sr.cols, ncols);
         let (ntop, nchild, nb) = count_top_child(cols);
         let mut buf = Vec::with_capacity(6 + nb + ncols * 8);
         buf.extend_from_slice(&rr.tid.bi_hi.to_ne_bytes());
@@ -166,7 +166,7 @@ pub unsafe fn sift_colrow_pack(
             if !el_ptr.is_null() {
                 let pv = &*rr.val.add(d.parent as usize);
                 let n = if pv.isnull { 0usize } else { pv.v };
-                let elems = slice::from_raw_parts(el_ptr, n);
+                let elems = crate::guard::opt_slice(el_ptr, n);
                 let irregular = elems.iter().any(|ev| !is_plain(ev));
                 bit_set(&mut buf[bm_at..bm_at + nb], ntop + child);
                 if irregular {
@@ -192,7 +192,7 @@ pub unsafe fn sift_colrow_unpack(
         }
         let (sr, rr) = (&*sc, &mut *row);
         let ncols = sr.ncols.max(0) as usize;
-        let cols = slice::from_raw_parts(sr.cols, ncols);
+        let cols = crate::guard::opt_slice(sr.cols, ncols);
         let (ntop, nchild, nb) = count_top_child(cols);
         let mut cur = p.cast::<u8>();
         ptr::copy_nonoverlapping(

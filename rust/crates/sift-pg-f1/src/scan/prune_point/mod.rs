@@ -55,7 +55,7 @@ fn scan_point_keys(t: &SiftCTestC) -> Option<Vec<i64>> {
                 if t.nset == 0 || (t.nset as i32) > SIFT_CPOINT_MAX_KEYS {
                     return None;
                 }
-                let sl = core::slice::from_raw_parts(t.set, t.nset as usize);
+                let sl = crate::guard::opt_slice(t.set, t.nset as usize);
                 Some(sl.to_vec())
             }
             COL_TEST_RANGE => {
@@ -283,7 +283,7 @@ unsafe fn prune_point_tids(
             && c.pc_gen == seg_gen
             && c.pc_col == col
             && c.pc_nkeys == nkeys
-            && core::slice::from_raw_parts(c.pc_keys, keys.len()) == keys
+            && crate::guard::opt_slice(c.pc_keys, keys.len()) == keys
             && units_within(keep, c.pc_keep, nw);
         let (tids, n) = if cache_hit {
             (c.pc_tids as *const u64, c.pc_n)

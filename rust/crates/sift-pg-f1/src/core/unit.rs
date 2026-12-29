@@ -7,7 +7,7 @@ use crate::table::col::api::SiftColDef;
 use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLS_VAR};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn sift_cunit_head_need(
     if rec.is_null() || avail < 24 || ((rec as usize) & 7) != 0 {
         return 0;
     }
-    let raw = unsafe { slice::from_raw_parts(rec, avail as usize) };
+    let raw = unsafe { crate::guard::opt_slice(rec, avail as usize) };
     let mut head = [0u32; 6];
     for (i, h) in head.iter_mut().enumerate() {
         *h = u32::from_le_bytes([raw[4 * i], raw[4 * i + 1], raw[4 * i + 2], raw[4 * i + 3]]);
@@ -231,7 +231,7 @@ pub(crate) fn keyed_decode(v: &mut SiftCUnitViewC, avail: u32) -> bool {
         if at0 > (avail as usize) || v.rec.is_null() {
             return false;
         }
-        let mut p = slice::from_raw_parts(v.rec.add(at0), (avail as usize) - at0);
+        let mut p = crate::guard::opt_slice(v.rec.add(at0), (avail as usize) - at0);
         let mut delta = vec![0u32; (np as usize).max(1)];
         let mut cnt = vec![0u32; (np as usize).max(1)];
         let ndelta = np.saturating_sub(1);
@@ -260,8 +260,8 @@ pub(crate) fn keyed_decode(v: &mut SiftCUnitViewC, avail: u32) -> bool {
             return false;
         }
         let (blocks, rowstart) = (
-            slice::from_raw_parts_mut(blocks_ptr, (np as usize).max(1)),
-            slice::from_raw_parts_mut(rowstart_ptr, (np as usize) + 1),
+            crate::guard::opt_slice_mut(blocks_ptr, (np as usize).max(1)),
+            crate::guard::opt_slice_mut(rowstart_ptr, (np as usize) + 1),
         );
         let (mut blk, mut rows) = (u64::from(v.kblk0), 0u64);
         rowstart[0] = 0;
@@ -423,11 +423,11 @@ pub unsafe fn sift_rs_cunit_page_offsets(
             let sl = page_sparse_len_inner(vr, p);
             let bm = if sl > 0 {
                 let soff = page_sparse_off(vr, p) as usize;
-                Some(slice::from_raw_parts(vr.sparse.add(soff), sl as usize))
+                Some(crate::guard::opt_slice(vr.sparse.add(soff), sl as usize))
             } else {
                 None
             };
-            let dst = slice::from_raw_parts_mut(offs, MAX_HEAP_TUPLES_PER_PAGE as usize);
+            let dst = crate::guard::opt_slice_mut(offs, MAX_HEAP_TUPLES_PER_PAGE as usize);
             page_offsets_plain(vr, p, bm, dst);
         }
         Ok(())
@@ -500,7 +500,7 @@ pub(crate) unsafe fn keyed_get(p: *const u8, avail: u64, bitpos: u64, bits: u32)
         }
         let at = bitpos >> 3;
         let w = if at + 8 <= avail {
-            let b = slice::from_raw_parts(p.add(at as usize), 8);
+            let b = crate::guard::opt_slice(p.add(at as usize), 8);
             u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
         } else {
             let mut acc = 0u64;

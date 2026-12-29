@@ -543,7 +543,7 @@ unsafe fn gkept_extend_in(
             *nulls.add(nnull as usize + i) = (*pn.add(i)).tid;
         }
         let tot_null = nnull as usize + nn as usize;
-        core::slice::from_raw_parts_mut(nulls, tot_null).sort_unstable();
+        crate::guard::opt_slice_mut(nulls, tot_null).sort_unstable();
         if tot_null > 0 {
             ptr::copy_nonoverlapping(nulls, ntid.add((*g).nvals as usize + nv as usize), tot_null);
         }

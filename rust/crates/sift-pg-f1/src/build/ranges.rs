@@ -23,7 +23,7 @@ pub(crate) unsafe fn sift_rs_colb_range_of_key(gr: &ColRangesC, key: i64) -> c_i
         if gr.n <= 1 || gr.bound.is_null() {
             return 0;
         }
-        let bounds = core::slice::from_raw_parts(gr.bound, (gr.n - 1) as usize);
+        let bounds = crate::guard::opt_slice(gr.bound, (gr.n - 1) as usize);
         range_of_key(bounds, key) as i32
     }
 }
@@ -183,7 +183,7 @@ pub unsafe fn sift_rs_colb_publish(
         if nsegs <= 0 || segs.is_null() {
             return Ok(());
         }
-        let slice = core::slice::from_raw_parts_mut(segs, nsegs as usize);
+        let slice = crate::guard::opt_slice_mut(segs, nsegs as usize);
         sift_host::sort::sort_unstable_by(&mut slice[..], &mut |a, b| {
             a.sb_lo
                 .cmp(&b.sb_lo)

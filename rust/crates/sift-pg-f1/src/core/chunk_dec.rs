@@ -6,7 +6,6 @@ use crate::core::{
     SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_STRS,
     SiftCChunkC, bit_test,
 };
-use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcChunk, f8_from_key};
 pub unsafe extern "C" fn sift_rs_cchunk_decode(
@@ -20,7 +19,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode(
                 return Ok(());
             }
             let cr = &*c;
-            let out = slice::from_raw_parts_mut(dst, cr.n as usize);
+            let out = crate::guard::opt_slice_mut(dst, cr.n as usize);
             decode_chunk_i64_inner(cr, out)
         };
         sift_pg_base::guard::run_ffi(err, _f)
@@ -36,9 +35,9 @@ pub unsafe fn sift_rs_cchunk_decode_u32(
         }
         let cr = &*c;
         let n = cr.n as usize;
-        let out = slice::from_raw_parts_mut(dst, n);
+        let out = crate::guard::opt_slice_mut(dst, n);
         if cr.enc == SIFT_COLENC_CC {
-            let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+            let pl = crate::guard::opt_slice(cr.payload, cr.paylen as usize);
             let cc = CcChunk::open_rows(pl, false, cr.n, &CAbiHost)?;
             cc.decode_u32(out)?;
         } else {
@@ -68,7 +67,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_codes(
                     return Ok(());
                 }
                 let n = (*c).n as usize;
-                let out = slice::from_raw_parts(dst, n);
+                let out = crate::guard::opt_slice(dst, n);
                 let limit = ndict.saturating_add(1);
                 for &code in out {
                     if code >= limit {
@@ -93,9 +92,9 @@ pub unsafe fn sift_rs_cchunk_decode_f8(
         }
         let cr = &*c;
         let n = cr.n as usize;
-        let out = slice::from_raw_parts_mut(dst, n);
+        let out = crate::guard::opt_slice_mut(dst, n);
         if cr.enc == SIFT_COLENC_CC {
-            let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+            let pl = crate::guard::opt_slice(cr.payload, cr.paylen as usize);
             CcChunk::open_rows(pl, false, cr.n, &CAbiHost)?.decode_f8(out)?;
             super::zero_null_lanes(cr.nulls, cr.n, out, 0.0);
         } else {
@@ -122,8 +121,8 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_sel(
             }
             let (cr, islice, out) = (
                 &*c,
-                slice::from_raw_parts(idx, m as usize),
-                slice::from_raw_parts_mut(dst, m as usize),
+                crate::guard::opt_slice(idx, m as usize),
+                crate::guard::opt_slice_mut(dst, m as usize),
             );
             match cr.enc {
                 SIFT_COLENC_STRS | SIFT_COLENC_ISTR => {

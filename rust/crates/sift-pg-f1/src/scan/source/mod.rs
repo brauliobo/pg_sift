@@ -110,8 +110,8 @@ unsafe fn same_pred(a: *const SiftColPredC, b: *const SiftColPredC) -> bool {
                 return false;
             }
             if va.len > 0
-                && core::slice::from_raw_parts(va.v as *const u8, va.len as usize)
-                    != core::slice::from_raw_parts(vb.v as *const u8, vb.len as usize)
+                && crate::guard::opt_slice(va.v as *const u8, va.len as usize)
+                    != crate::guard::opt_slice(vb.v as *const u8, vb.len as usize)
             {
                 return false;
             }
@@ -503,7 +503,7 @@ unsafe fn cursor_heap_top(
                 *chead = *chead.add(*nchead as usize);
             }
             if *nchead > 0 {
-                heap_sift_down(core::slice::from_raw_parts_mut(chead, *nchead as usize), 0);
+                heap_sift_down(crate::guard::opt_slice_mut(chead, *nchead as usize), 0);
             }
         }
         *hstale = false;

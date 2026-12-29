@@ -246,7 +246,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
             }
             if !scan_bound {
                 let slice = if nd > 0 {
-                    core::slice::from_raw_parts(dst, nd as usize)
+                    crate::guard::opt_slice(dst, nd as usize)
                 } else {
                     &[]
                 };

@@ -14,7 +14,7 @@ use crate::store::types::CSiftSegEntry;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::handles::SiftMetaPageData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
         })?;
         if cacheable && nbytes > 0 {
             if sift_cache_room(nbytes) {
-                let raw = slice::from_raw_parts(snap.cast::<u8>(), nbytes).to_vec();
+                let raw = crate::guard::opt_slice(snap.cast::<u8>(), nbytes).to_vec();
                 let tick = sift_cache_tick();
                 let need_reg = DIR_MEMO.with(|cell| {
                     let mut c = cell.borrow_mut();

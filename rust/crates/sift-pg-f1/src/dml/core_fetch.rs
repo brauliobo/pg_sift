@@ -230,7 +230,7 @@ pub(crate) fn fetch_row_impl(
             let nwbuf = rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize;
             let wbuf: *mut CSiftTblSeg = rd_at(st, rel_off::WBUF);
             let segs = if nwbuf > 0 {
-                core::slice::from_raw_parts(wbuf, nwbuf)
+                crate::guard::opt_slice(wbuf, nwbuf)
             } else {
                 &[]
             };

@@ -9,7 +9,7 @@ use crate::ks::run::{
 use crate::ks::view::{KS_VISIT_MERGE_CURRENT, KS_VISIT_MERGE_RUNS, RsKeyStore};
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::{
     SIFT_KEYSTORE_FORMAT_MINOR, SIFT_KEYSTORE_MAX_CODES, SIFT_KEYSTORE_META_FLAG, VRUN_MAX_BYTES,
@@ -356,8 +356,8 @@ pub unsafe fn sift_rs_ks_merge_current_check(
             return false;
         }
         let (seg_slice, old_slice) = (
-            slice::from_raw_parts(segs, nsegs as usize),
-            slice::from_raw_parts(old, nold as usize),
+            crate::guard::opt_slice(segs, nsegs as usize),
+            crate::guard::opt_slice(old, nold as usize),
         );
         let mut found = 0usize;
         for s in seg_slice {
@@ -393,7 +393,7 @@ pub unsafe fn sift_rs_ks_intern(
             *appended_out = 0;
             return Ok(());
         }
-        let map = slice::from_raw_parts_mut(map_ptr, binfo.n as usize);
+        let map = crate::guard::opt_slice_mut(map_ptr, binfo.n as usize);
         map.fill(u32::MAX);
         let snap = refresh_view(ks)?;
         sift_ks_dir_free(snap.snap);
@@ -437,7 +437,7 @@ pub unsafe fn sift_rs_ks_collect_old_extents(
         let _f = || {
             let mut nrel = 0i32;
             if nold > 0 && !old.is_null() {
-                let slice = slice::from_raw_parts(old, nold as usize);
+                let slice = crate::guard::opt_slice(old, nold as usize);
                 let mut tmp = [CSiftExtent::default(); SIFT_MAX_EXTENTS];
                 for e in slice {
                     let k = host_out(0i32, |output, err| {

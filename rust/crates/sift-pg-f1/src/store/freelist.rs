@@ -16,7 +16,7 @@ use crate::store::types::{CSiftExtent, CSiftFreeExtent};
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_f1_store::dir_substrate::wire::{SIFT_FREELIST_CAP, SiftPageType};
 use sift_pg_base::host_result;
@@ -363,7 +363,7 @@ extern "C" fn scan_free_cb(view: *const CFreePageView, ctx: *mut c_void) -> bool
             s.room = v.blk;
         }
         if v.n > 0 && !v.ext.is_null() {
-            let slice = slice::from_raw_parts(v.ext, v.n as usize);
+            let slice = crate::guard::opt_slice(v.ext, v.n as usize);
             s.have.extend_from_slice(slice);
         }
         s.have.push(CSiftFreeExtent {

@@ -574,7 +574,7 @@ pub unsafe fn sift_rs_cseg_verify_mirror(seg: *mut SiftColSegmentC) -> Result<()
                 buf.resize(rlen, 0);
             }
             sift_r3_seg_read_stream(seg, r.off, rlen, buf.as_mut_ptr().cast())?;
-            let mir_slice = core::slice::from_raw_parts(pv.mirror.add(r.at as usize), rlen);
+            let mir_slice = crate::guard::opt_slice(pv.mirror.add(r.at as usize), rlen);
             if &buf[..rlen] != mir_slice {
                 return Err(super::segment_damage(
                     &*seg,

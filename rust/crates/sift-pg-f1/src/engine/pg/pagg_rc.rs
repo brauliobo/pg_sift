@@ -332,8 +332,8 @@ unsafe fn rc_str_side(
         if !p.is_null() {
             return Ok(*len == n
                 && *excl == x
-                && core::slice::from_raw_parts((*p).cast::<u8>(), n as usize)
-                    == core::slice::from_raw_parts(src_bytes, n as usize));
+                && crate::guard::opt_slice((*p).cast::<u8>(), n as usize)
+                    == crate::guard::opt_slice(src_bytes, n as usize));
         }
         let dst = palloc_cur(n as usize + 1, false)?;
         {

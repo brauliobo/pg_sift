@@ -268,7 +268,7 @@ pub(crate) fn row_in_rs(
                 exc.extend_from_slice(&(a as u16).to_ne_bytes());
                 exc.extend_from_slice(&slen.to_ne_bytes());
                 if slen > 0 {
-                    exc.extend_from_slice(core::slice::from_raw_parts(sp, slen as usize));
+                    exc.extend_from_slice(crate::guard::opt_slice(sp, slen as usize));
                 }
             }
         }

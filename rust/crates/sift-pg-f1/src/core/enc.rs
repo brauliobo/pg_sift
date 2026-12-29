@@ -15,7 +15,7 @@ use crate::table::col::dict_ser::{
 };
 use crate::table::host_helpers::{si_append, si_len, si_pad};
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{
     SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLTAG_JNULL,
     SIFT_COLTAG_MAX, SIFT_COLTAG_UNSURE,
@@ -90,7 +90,7 @@ fn zone_keys_inner(
         }
         if !ovf.is_null() {
             let nw = words_of(n);
-            let os = slice::from_raw_parts(ovf, nw);
+            let os = crate::guard::opt_slice(ovf, nw);
             if os.iter().any(|&w| w != 0) {
                 z.flags |= SIFT_COLZ_OVERFLOW;
             }
@@ -142,7 +142,7 @@ fn istr_zone(nulls: *const u64, ovf: *const u64, n: u32, off: &[u32], bytes: &[u
         }
         if !ovf.is_null() {
             let nw = words_of(n);
-            let os = slice::from_raw_parts(ovf, nw);
+            let os = crate::guard::opt_slice(ovf, nw);
             if os.iter().any(|&w| w != 0) {
                 z.flags |= SIFT_COLZ_OVERFLOW;
             }
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_zone(
                 istr_zone(cr.nulls, cr.ovf, cr.n, &off, &bytes)
             } else {
                 if cr.enc == SIFT_COLENC_CC {
-                    let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+                    let pl = crate::guard::opt_slice(cr.payload, cr.paylen as usize);
                     let _cc = sift_codec::CcChunk::open_rows(pl, true, cr.n, &CAbiHost)?;
                 }
                 let mut keys = vec![0i64; cr.n as usize];
@@ -259,7 +259,7 @@ fn put_tags(out: &mut Vec<u8>, vals: &SiftCValsC) {
             return;
         }
         let nw = words_of(vals.n);
-        let ovf = slice::from_raw_parts(vals.ovf, nw);
+        let ovf = crate::guard::opt_slice(vals.ovf, nw);
         let mut k = 0usize;
         for (w, &word) in ovf.iter().enumerate() {
             let mut m = word;
@@ -278,7 +278,7 @@ fn kinds_mask(vals: &SiftCValsC) -> u32 {
         if vals.otag.is_null() || vals.n == 0 {
             return 0;
         }
-        let otag = slice::from_raw_parts(vals.otag, vals.n as usize);
+        let otag = crate::guard::opt_slice(vals.otag, vals.n as usize);
         let mut mask = 0u32;
         for (i, &t) in otag.iter().enumerate() {
             if !(bit_test(vals.ovf, i as u32)) {
@@ -380,7 +380,7 @@ fn chunk_encode_vec(
             let (voff, vb) = if n == 0 || vals.voff.is_null() {
                 (&[0u32][..], &[][..])
             } else {
-                let vo = slice::from_raw_parts(vals.voff, (n as usize) + 1);
+                let vo = crate::guard::opt_slice(vals.voff, (n as usize) + 1);
                 let vlen = vo[n as usize] as usize;
                 let bytes = opt_slice(vals.vb.cast::<u8>(), vlen);
                 (vo, bytes)
@@ -397,7 +397,7 @@ fn chunk_encode_vec(
             let nulls_opt = if vals.nulls.is_null() {
                 None
             } else {
-                Some(slice::from_raw_parts(vals.nulls, words_of(n)))
+                Some(crate::guard::opt_slice(vals.nulls, words_of(n)))
             };
             let eff_pol = pol.unwrap_or_else(CcPolicy::auto);
             let _ = encode_chunk(
@@ -444,7 +444,7 @@ fn chunk_encode_istr_vec(
                 let s0 = (*bd.off.add(code as usize)) as usize;
                 let s1 = (*bd.off.add(code as usize + 1)) as usize;
                 if s1 > s0 {
-                    bytes.extend_from_slice(slice::from_raw_parts(bd.bytes.add(s0), s1 - s0));
+                    bytes.extend_from_slice(crate::guard::opt_slice(bd.bytes.add(s0), s1 - s0));
                 }
             }
             off.push(bytes.len() as u32);
@@ -471,7 +471,7 @@ fn chunk_encode_istr_vec(
         let nulls_opt = if v.nulls.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(v.nulls, words_of(v.n)))
+            Some(crate::guard::opt_slice(v.nulls, words_of(v.n)))
         };
         let mut pb = Vec::new();
         let _ = encode_chunk(&mut pb, CcKind::Int, &pre, nulls_opt, &eff_pol, &CAbiHost)?;

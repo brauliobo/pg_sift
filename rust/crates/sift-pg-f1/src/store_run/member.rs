@@ -250,7 +250,7 @@ pub(crate) unsafe fn f1_member_unit_impl(
         for c in 0..dict.n {
             let (sptr, slen) = crate::store_run::batch::srcdict_lookup(dict, c, &mut buf)?;
             if slen as usize == key_bytes.len() {
-                let s = core::slice::from_raw_parts(sptr as *const u8, slen as usize);
+                let s = crate::guard::opt_slice(sptr.cast::<u8>(), slen as usize);
                 if s == key_bytes {
                     m.coded = true;
                     m.code = c;
@@ -320,7 +320,7 @@ pub(crate) unsafe fn f1_member_put_impl(
         if !m.numeric_match.is_null() {
             let dst = data as *mut i64;
             if el >= 0 {
-                let fv = *(val.data as *const f64).add(el as usize);
+                let fv = ptr::read_unaligned(val.data.cast::<f64>().add(el as usize));
                 let wanted = const_val(m.numeric_match.cast()) as i64;
                 if !sift_f1_num_match(fv, wanted, dst.add(n as usize)) {
                     m.poison[nw] |= bit;
@@ -334,21 +334,21 @@ pub(crate) unsafe fn f1_member_put_impl(
         }
         if m.text && el >= 0 {
             let (code, sv) = (
-                *(val.data as *const u32).add(el as usize),
-                &mut *(data as *mut SiftStrViewC).add(n as usize),
+                ptr::read_unaligned(val.data.cast::<u32>().add(el as usize)),
+                &mut *data.add(n as usize),
             );
             f1_strview_impl(cx, sv, &*val.dict, code)?;
         } else if m.text {
-            *(data as *mut SiftStrViewC).add(n as usize) = SiftStrViewC {
+            *data.add(n as usize) = SiftStrViewC {
                 len: 0,
                 prefix: [0; 4],
                 u: [0; 8],
             };
         } else if m.typid != FLOAT8OID {
             let mut poisoned = false;
-            *(data as *mut i64).add(n as usize) = 0;
+            ptr::write_unaligned(data.cast::<i64>().add(n as usize), 0);
             if el >= 0 {
-                let fv = *(val.data as *const f64).add(el as usize);
+                let fv = ptr::read_unaligned(val.data.cast::<f64>().add(el as usize));
                 sift_f1_put_f8_int(
                     m.typid,
                     fv,
@@ -364,12 +364,12 @@ pub(crate) unsafe fn f1_member_put_impl(
             return Ok(());
         } else {
             let out_f = if el >= 0 {
-                let fv = *(val.data as *const f64).add(el as usize);
+                let fv = ptr::read_unaligned(val.data.cast::<f64>().add(el as usize));
                 if fv != 0.0 { fv } else { 0.0 }
             } else {
                 0.0
             };
-            *(data as *mut f64).add(n as usize) = out_f;
+            ptr::write_unaligned(data.cast::<f64>().add(n as usize), out_f);
         }
         if el >= 0 {
             *valid.add(nw) |= bit;
@@ -407,7 +407,7 @@ pub unsafe fn sift_rs_f1_member_doc(
             let old = sift_r3_mcxt_switch(cx);
             let matched = sift_f1_num_match_payload(mr.numeric_match, pay, plen);
             sift_r3_mcxt_switch(old);
-            *(data as *mut i64).add(n as usize) = matched;
+            ptr::write_unaligned(data.cast::<i64>().add(n as usize), matched);
             *out = true;
             return Ok(());
         }
@@ -426,11 +426,17 @@ pub unsafe fn sift_rs_f1_member_doc(
             return Ok(());
         }
         if mr.text {
-            *(data as *mut SiftStrViewC).add(n as usize) = make_vstr(v.text, v.tlen);
+            *data.add(n as usize) = make_vstr(v.text, v.tlen);
         } else if mr.typid == FLOAT8OID {
-            *(data as *mut f64).add(n as usize) = f64::from_bits(v.value as u64);
+            ptr::write_unaligned(
+                data.cast::<f64>().add(n as usize),
+                f64::from_bits(v.value as u64),
+            );
         } else {
-            *(data as *mut i64).add(n as usize) = sift_f1_datum_int(mr.typid, v.value);
+            ptr::write_unaligned(
+                data.cast::<i64>().add(n as usize),
+                sift_f1_datum_int(mr.typid, v.value),
+            );
         }
         *out = true;
         Ok(())

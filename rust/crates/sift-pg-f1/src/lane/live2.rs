@@ -91,7 +91,7 @@ pub unsafe fn sift_live_clear(
 ) {
     unsafe {
         let l = *l_ptr;
-        let bits = core::slice::from_raw_parts(dead, nd.max(0) as usize);
+        let bits = crate::guard::opt_slice(dead, nd.max(0) as usize);
         pg_rs_call(l.index, |eb| {
             live_clear_rs(
                 &l,
@@ -204,7 +204,7 @@ pub unsafe fn sift_live2_write(
                     *slot = end;
                     i += 1;
                 }
-                let ob = core::slice::from_raw_parts(offsets.as_ptr().cast::<u8>(), n * 8);
+                let ob = crate::guard::opt_slice(offsets.as_ptr().cast::<u8>(), n * 8);
                 crate::try_status!(em.emit(ob, eb));
             }
             sift_spool_close(regions);
@@ -225,7 +225,7 @@ pub unsafe fn sift_live2_write(
             if bcap > 0 {
                 let bh = sift_pg_base::req!(SiftLive2BoundsHdrC; magic: SIFT_LIVE2_BOUNDS_MAGIC, cap: bcap);
                 crate::try_status!(em.emit_zeros(bnd_off - base_bytes, eb));
-                let bhb = core::slice::from_raw_parts(
+                let bhb = crate::guard::opt_slice(
                     ptr::from_ref(&bh).cast::<u8>(),
                     size_of::<SiftLive2BoundsHdrC>(),
                 );
@@ -570,7 +570,7 @@ pub unsafe fn sift_live2_set_bounds(
         let p_hdr0 = payload_page(off);
         let p_end = payload_page(span_end - 1);
         let ent_slice = if ent_bytes > 0 {
-            core::slice::from_raw_parts(entries.cast::<u8>(), ent_bytes as usize)
+            crate::guard::opt_slice(entries.cast::<u8>(), ent_bytes as usize)
         } else {
             &[]
         };
@@ -607,7 +607,7 @@ pub unsafe fn sift_live2_set_bounds(
                 let mut empty = cur;
                 empty.nentries = 0;
                 empty.checksum = 0;
-                let emp_b = core::slice::from_raw_parts(
+                let emp_b = crate::guard::opt_slice(
                     ptr::from_ref(&empty).cast::<u8>(),
                     size_of::<SiftLive2BoundsHdrC>(),
                 );

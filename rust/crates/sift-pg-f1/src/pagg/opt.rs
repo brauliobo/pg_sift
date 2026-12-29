@@ -8,7 +8,7 @@ use crate::table::col::api::{SiftColDef, SiftColSchema, def_needs_wide};
 use crate::table::col::runs::resolve_leaf_list_c;
 use crate::table::host_helpers::cstr_bytes;
 use core::ffi::{CStr, c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
     SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC,
@@ -118,7 +118,7 @@ pub unsafe fn sift_cpagg_meas_ok(
 }
 fn default_meas(s: &SiftColSchema, dim: usize, meas: &mut [i16; SIFT_PAGG_MAX_MEAS]) -> u8 {
     let ncols = s.ncols.max(0) as usize;
-    let cols = unsafe { slice::from_raw_parts(s.cols, ncols) };
+    let cols = unsafe { crate::guard::opt_slice(s.cols, ncols) };
     let parent = cols[dim].parent;
     let mut nm = 0usize;
     for pass in 0..2 {
@@ -141,7 +141,7 @@ pub(crate) fn rollup_measures(s: &SiftColSchema, list: i16, ru: &mut SiftCPaggRo
     let max_meas = f1_limit(c"cube_measures", SIFT_PAGG_MAX_MEAS as i64)
         .clamp(0, SIFT_PAGG_MAX_MEAS as i64) as usize;
     let ncols = s.ncols.max(0) as usize;
-    let cols = unsafe { slice::from_raw_parts(s.cols, ncols) };
+    let cols = unsafe { crate::guard::opt_slice(s.cols, ncols) };
     for pass in 0..2 {
         for (c, d) in cols.iter().enumerate() {
             if (ru.nmeas as usize) >= max_meas {
@@ -195,7 +195,7 @@ pub unsafe fn sift_cpagg_spec_default(s: *const SiftColSchema, spec: *mut SiftCP
         sp.max_groups = f1_limit(c"cube_groups", i64::from(SIFT_PAGG_DEF_GROUPS)).max(0) as u32;
         sp.permille = SIFT_PAGG_DEF_PERMILLE;
         let ncols = sr.ncols.max(0) as usize;
-        let cols = slice::from_raw_parts(sr.cols, ncols);
+        let cols = crate::guard::opt_slice(sr.cols, ncols);
         for (c, d) in cols.iter().enumerate() {
             if dim_ok_inner(sr, d) && d.parent < 0 && (sp.ndims as usize) < max_dims {
                 add_dim(sr, sp, c, false);
@@ -254,7 +254,7 @@ pub unsafe fn sift_cpagg_cal_count(s: *const SiftColSchema) -> c_int {
         }
         let sr = &*s;
         let ncols = sr.ncols.max(0) as usize;
-        let cols = slice::from_raw_parts(sr.cols, ncols);
+        let cols = crate::guard::opt_slice(sr.cols, ncols);
         let mut n = 0;
         for (c, d) in cols.iter().enumerate() {
             if cal_type_inner(sr, c) && depth1(sr, d) && !def_needs_wide(d) {
@@ -274,7 +274,7 @@ pub unsafe fn sift_cpagg_spec_calendar(s: *const SiftColSchema, spec: *mut SiftC
         make_room(sr, sp, cnt);
         let max_dims = max_dims_limit();
         let ncols = sr.ncols.max(0) as usize;
-        let cols = slice::from_raw_parts(sr.cols, ncols);
+        let cols = crate::guard::opt_slice(sr.cols, ncols);
         for (c, d) in cols.iter().enumerate() {
             if cal_type_inner(sr, c)
                 && depth1(sr, d)
@@ -298,7 +298,7 @@ pub unsafe fn sift_cpagg_cal_missing(
         }
         let (sr, sp) = (&*s, &*spec);
         let ncols = sr.ncols.max(0) as usize;
-        let cols = slice::from_raw_parts(sr.cols, ncols);
+        let cols = crate::guard::opt_slice(sr.cols, ncols);
         let mut n: c_int = 0;
         for (c, d) in cols.iter().enumerate() {
             if !cal_type_inner(sr, c) || !depth1(sr, d) || def_needs_wide(d) {

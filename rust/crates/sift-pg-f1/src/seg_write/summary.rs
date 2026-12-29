@@ -329,7 +329,7 @@ unsafe fn write_blobs(
         segw_write_mirrored(
             w,
             MirrorPrio::Sets,
-            core::slice::from_raw_parts(sl.as_ptr().cast::<u8>(), size_of_val(sl)),
+            crate::guard::opt_slice(sl.as_ptr().cast::<u8>(), size_of_val(sl)),
         )?;
         for rec in sl {
             let a = &*acc.add(rec.leaf as usize);
@@ -602,7 +602,7 @@ pub(crate) fn segw_write_zones(
                     (*rec).sample_off = (lo.cast::<u8>()).offset_from(w.lst) as u64;
                 }
             }
-            let blk_bytes = core::slice::from_raw_parts(blk_ptr.cast::<u8>(), sz);
+            let blk_bytes = crate::guard::opt_slice(blk_ptr.cast::<u8>(), sz);
             segw_write_mirrored(w, MirrorPrio::ZoneArr, blk_bytes)?;
         }
         segw_sw_pad8(w.sw)?;

@@ -131,7 +131,7 @@ pub(super) unsafe fn verify_hll(
             want.as_mut_ptr(),
             want.len() as u32,
         );
-        let have = core::slice::from_raw_parts(blob, len as usize);
+        let have = crate::guard::opt_slice(blob, len as usize);
         if wlen == 0 || wlen != len || &want[..(wlen as usize)] != have {
             return Err(seg_corrupt(format!(
                 "The sketch of leaf {c} in unit {u} differs from its chunk."

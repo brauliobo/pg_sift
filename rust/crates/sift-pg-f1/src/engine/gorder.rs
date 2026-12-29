@@ -174,7 +174,7 @@ impl TieGroup {
             let s = if row.str_p.is_null() {
                 &[]
             } else {
-                unsafe { core::slice::from_raw_parts(row.str_p.cast::<u8>(), row.slen as usize) }
+                unsafe { crate::guard::opt_slice(row.str_p.cast::<u8>(), row.slen as usize) }
             };
             s == self.str_bytes.as_slice()
         } else {
@@ -509,7 +509,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                     gr.key = row.key;
                     gr.str_bytes.clear();
                     if !row.str_p.is_null() && row.slen > 0 {
-                        gr.str_bytes.extend_from_slice(core::slice::from_raw_parts(
+                        gr.str_bytes.extend_from_slice(crate::guard::opt_slice(
                             row.str_p.cast::<u8>(),
                             row.slen as usize,
                         ));

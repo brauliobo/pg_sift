@@ -190,7 +190,7 @@ pub(crate) unsafe fn zero_null_lanes<T: Copy>(nulls: *const u64, n: u32, dst: &m
         return;
     }
     let nw = words_of(n);
-    let words = unsafe { core::slice::from_raw_parts(nulls, nw) };
+    let words = unsafe { crate::guard::opt_slice(nulls, nw) };
     for (w, &word) in words.iter().enumerate() {
         let mut m = word;
         while m != 0 {

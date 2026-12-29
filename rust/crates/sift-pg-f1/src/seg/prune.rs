@@ -76,7 +76,7 @@ fn sample_offer(zs: &mut SiftColZonesC) -> bool {
             for (&lo, &hi) in lows.iter().zip(highs) {
                 if !lo.is_null() {
                     for ptr in [lo, hi] {
-                        let values = core::slice::from_raw_parts_mut(ptr, zs.n as usize);
+                        let values = crate::guard::opt_slice_mut(ptr, zs.n as usize);
                         for k in 0..values.len() / 2 {
                             values[k] = values[2 * k];
                         }
@@ -368,7 +368,7 @@ unsafe fn prune_words(
                     *word &= mask;
                 }
                 if t.kind == COL_TEST_SET {
-                    let set_slice = core::slice::from_raw_parts(t.set, t.nset as usize);
+                    let set_slice = crate::guard::opt_slice(t.set, t.nset as usize);
                     for u in lo..hi {
                         let wi = (u as usize) / 64;
                         let bit = 1u64 << (u % 64);
@@ -473,9 +473,9 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
         let w1 = (hi as usize).div_ceil(64);
         let keep = crate::guard::opt_slice_mut(keep, w1);
         if !z.wmin.is_null() && (tr.kind == COL_TEST_RANGE || tr.kind == COL_TEST_SET) {
-            let wmin = core::slice::from_raw_parts(z.wmin, w1);
-            let wmax = core::slice::from_raw_parts(z.wmax, w1);
-            let wbad = core::slice::from_raw_parts(z.wbad, w1.div_ceil(64));
+            let wmin = crate::guard::opt_slice(z.wmin, w1);
+            let wmax = crate::guard::opt_slice(z.wmax, w1);
+            let wbad = crate::guard::opt_slice(z.wbad, w1.div_ceil(64));
             for w in w0..w1 {
                 if keep[w] != 0
                     && ((wbad[w / 64] >> (w % 64)) & 1) == 0

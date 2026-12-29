@@ -2,7 +2,7 @@ use crate::core::{SiftColBatchC, bit_test};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use core::cmp::Ordering;
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_abi::format::SIFT_BOUND_COMPS;
 use sift_f1_store::dir_substrate::wire::SiftBound;
@@ -260,7 +260,7 @@ pub unsafe fn sift_colk_slice_bound(
             return ptr::null();
         }
         let nu = n as usize;
-        let slice = slice::from_raw_parts(bk, nu);
+        let slice = crate::guard::opt_slice(bk, nu);
         let total: u64 = slice.iter().map(|e| u64::from(e.rows)).sum();
         let want = (total * (j.max(0) as u64)) / (nslices as u64);
         let slack = (total / (nslices as u64)) * u64::from(slack_pct) / 100;

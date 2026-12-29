@@ -168,7 +168,7 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
         let sc = (*seg).schema;
         if rows {
             let len_u = len as usize;
-            let orig = core::slice::from_raw_parts(blob, len_u).to_vec();
+            let orig = crate::guard::opt_slice(blob, len_u).to_vec();
             let mut copy = vec![0u8; len_u];
             let mut ro: SiftCRollupC = FromZeros::new_zeroed();
             let mut eb = SiftErrBuf::uninit_header();

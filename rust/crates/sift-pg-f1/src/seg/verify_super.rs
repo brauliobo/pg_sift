@@ -47,7 +47,7 @@ unsafe fn copy_super_blob(
         if glen == 0 || got.is_null() {
             Ok(Vec::new())
         } else {
-            Ok((core::slice::from_raw_parts(got, glen as usize)).to_vec())
+            Ok((crate::guard::opt_slice(got, glen as usize)).to_vec())
         }
     }
 }
@@ -69,7 +69,7 @@ unsafe fn verify_merged_cube_matches(
             let bptr = cseg_cube_impl(seg, first + i, &mut blen)?;
             if blen > 0 && !bptr.is_null() {
                 anycube = true;
-                unit_cubes.push(core::slice::from_raw_parts(bptr, blen as usize).to_vec());
+                unit_cubes.push(crate::guard::opt_slice(bptr, blen as usize).to_vec());
             } else {
                 unit_cubes.push(Vec::new());
             }
@@ -102,7 +102,7 @@ unsafe fn verify_merged_cube_matches(
         let got = copy_super_blob(seg, k, 0)?;
         let same = (want.len as usize) == got.len()
             && (got.is_empty()
-                || core::slice::from_raw_parts(want.data.cast::<u8>(), want.len as usize)
+                || crate::guard::opt_slice(want.data.cast::<u8>(), want.len as usize)
                     == got.as_slice());
         if !same {
             return Err(seg_corrupt(format!(
@@ -323,7 +323,7 @@ unsafe fn verify_key_cube(
                 (&raw mut built).cast(),
             );
             let same_ds = (built.len as usize) == ds.len()
-                && core::slice::from_raw_parts(built.data.cast::<u8>(), built.len as usize)
+                && crate::guard::opt_slice(built.data.cast::<u8>(), built.len as usize)
                     == ds.as_slice();
             if !same_ds {
                 return Err(seg_corrupt(format!(

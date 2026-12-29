@@ -493,7 +493,7 @@ pub(crate) unsafe fn point_tids_impl(
             return Ok(false);
         }
         let u = if a.slots > 1 && a.n > 0 {
-            let sl = core::slice::from_raw_parts_mut(a.t, a.n as usize);
+            let sl = crate::guard::opt_slice_mut(a.t, a.n as usize);
             sl.sort_unstable();
             let mut prev: Option<u64> = None;
             let mut out = 0usize;

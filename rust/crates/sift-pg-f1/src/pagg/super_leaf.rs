@@ -6,7 +6,7 @@ use crate::pagg::types::{
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::host_helpers::si_append;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::varint::put_varint;
 pub unsafe fn sift_cpagg_super_leaf(
     u: &[SiftCAggC],
@@ -90,7 +90,7 @@ pub unsafe fn sift_cpagg_super_cube(
             if lens[i] == 0 {
                 return true;
             }
-            let bytes = slice::from_raw_parts(blobs[i], lens[i] as usize);
+            let bytes = crate::guard::opt_slice(blobs[i], lens[i] as usize);
             let Some(h) = decode_cube_owned(sr, bytes) else {
                 return false;
             };

@@ -155,7 +155,7 @@ pub(crate) unsafe fn probe_key_impl(
             if !d.is_null() {
                 let dr = &*d;
                 if dr.n > 0 {
-                    let slice = core::slice::from_raw_parts(dr.dead, dr.n as usize);
+                    let slice = crate::guard::opt_slice(dr.dead, dr.n as usize);
                     if slice.binary_search(&addr).is_ok() {
                         return Ok(false);
                     }

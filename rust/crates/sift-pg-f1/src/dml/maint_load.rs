@@ -2,7 +2,6 @@ use crate::consts::{LOAD_SBS, SIFT_MERGE_FANIN};
 use crate::dml::leaf::LOAD_MAX_GROUPS;
 use crate::dml::mvcc::sift_tbl_xid_aborted;
 use crate::store::types::CSiftSegEntry;
-use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicI32};
 use sift_abi::pg::FIRST_NORMAL_XID;
 const LOAD_MIN_UNITS: i32 = 2;
@@ -61,10 +60,10 @@ pub(crate) unsafe fn sift_rs_f1_freeze_pick_smallest(
         if n < 2 || cand.is_null() || sel.is_null() {
             return 0;
         }
-        let sl = slice::from_raw_parts_mut(cand, n as usize);
+        let sl = crate::guard::opt_slice_mut(cand, n as usize);
         sift_host::sort::sort_by_key(&mut sl[..], |e| (e.bytes, e.generation));
         let take = sl.len().min(SIFT_MERGE_FANIN as usize);
-        let out = slice::from_raw_parts_mut(sel, take);
+        let out = crate::guard::opt_slice_mut(sel, take);
         out.copy_from_slice(&sl[..take]);
         take as i32
     }
@@ -132,7 +131,7 @@ pub(crate) unsafe fn sift_rs_f1_freeze_pick_adjacent(
         }
         if r > l {
             let count = r - l + 1;
-            let out = slice::from_raw_parts_mut(sel, count);
+            let out = crate::guard::opt_slice_mut(sel, count);
             out.copy_from_slice(&sl[l..=r]);
             count as i32
         } else {
@@ -152,7 +151,7 @@ pub(crate) unsafe fn sift_rs_f1_vac_group_final_unit(
             return true;
         }
         let xms = xm;
-        let bm = slice::from_raw_parts(live, n.div_ceil(64));
+        let bm = crate::guard::opt_slice(live, n.div_ceil(64));
         let (mut memo_xid, mut memo_final) = (0u32, false);
         for i in 0..n {
             if xms[i] != 0 && ((bm[i / 64] >> (i % 64)) & 1) != 0 {
@@ -180,7 +179,7 @@ pub(crate) unsafe fn sift_rs_f1_vac_unit_has_aborted(
             return false;
         }
         let xms = xm;
-        let bm = slice::from_raw_parts(live, n.div_ceil(64));
+        let bm = crate::guard::opt_slice(live, n.div_ceil(64));
         let (mut memo_xid, mut memo_aborted) = (0u32, false);
         for i in 0..n {
             if ((bm[i / 64] >> (i % 64)) & 1) == 0 {
@@ -212,9 +211,9 @@ pub(crate) unsafe fn sift_rs_f1_vac_unit_collect_aborted(
     let (xms, bm, ks, out) = unsafe {
         (
             xm,
-            slice::from_raw_parts(live, n.div_ceil(64)),
+            crate::guard::opt_slice(live, n.div_ceil(64)),
             keys,
-            slice::from_raw_parts_mut(out_runs, max_runs),
+            crate::guard::opt_slice_mut(out_runs, max_runs),
         )
     };
     let (mut memo_xid, mut memo_aborted, mut open, mut lo) = (0u32, false, false, 0u64);
@@ -260,9 +259,9 @@ pub(crate) unsafe fn sift_rs_f1_vac_unfrozen_live_unit(
         if n == 0 {
             return 0;
         }
-        let bm = slice::from_raw_parts(live, n.div_ceil(64));
+        let bm = crate::guard::opt_slice(live, n.div_ceil(64));
         let xms = if has_vers {
-            slice::from_raw_parts(xm, n)
+            crate::guard::opt_slice(xm, n)
         } else {
             &[]
         };

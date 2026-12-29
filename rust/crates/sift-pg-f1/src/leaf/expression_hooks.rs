@@ -72,7 +72,7 @@ pub(crate) unsafe fn lane_entry_rs(
                     sift_cpg_palloc(ptr::null_mut(), n * size_of::<i64>(), false, &mut raw, err);
                 st.into_result()?;
                 let set = raw.cast::<i64>();
-                let sl = core::slice::from_raw_parts_mut(set, n);
+                let sl = crate::guard::opt_slice_mut(set, n);
                 for (i, dst) in sl.iter_mut().enumerate() {
                     *dst = (*p.vals.add(i)).v as i64;
                 }

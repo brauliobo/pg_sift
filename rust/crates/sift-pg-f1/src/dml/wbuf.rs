@@ -1,7 +1,6 @@
 use crate::common::corrupt_other_err;
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
 use core::ffi::c_char;
-use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicI32};
 use sift_abi::bytes::{u16_at, u64_at};
 use sift_f1_store::enc::SIFT_TBL_PAGE_OVFDATA;
@@ -80,8 +79,8 @@ pub(crate) unsafe fn sift_rs_f1_tbl_path_zones_key(
     if n > 0 && !gens.is_null() && !is_imm.is_null() {
         let (gs, im) = unsafe {
             (
-                slice::from_raw_parts(gens, n),
-                slice::from_raw_parts(is_imm, n),
+                crate::guard::opt_slice(gens, n),
+                crate::guard::opt_slice(is_imm, n),
             )
         };
         for i in 0..n {

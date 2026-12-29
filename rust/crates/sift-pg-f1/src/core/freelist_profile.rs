@@ -2,8 +2,8 @@ use crate::dml::store_ks::CSiftFreeExtent;
 use crate::table::host_helpers::{host_alloc, host_free};
 use core::ffi::c_int;
 use core::mem::size_of;
+use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use core::{ptr, slice};
 pub static SPACE_WRITTEN: AtomicU64 = AtomicU64::new(0);
 pub static SPACE_EXCLUSIVE: AtomicBool = AtomicBool::new(false);
 pub static SPACE_LIMIT: AtomicU32 = AtomicU32::new(u32::MAX);
@@ -30,7 +30,7 @@ pub unsafe fn sift_rs_free_profile_build(
         let mut items = if nu == 0 || ext.is_null() {
             Vec::new()
         } else {
-            slice::from_raw_parts(ext, nu).to_vec()
+            crate::guard::opt_slice(ext, nu).to_vec()
         };
         sift_host::sort::sort_unstable_by_key(&mut items[..], |e| e.start);
         let p = host_alloc(ptr::null_mut(), size_of::<SiftFreeProfileC>(), 8, true)
@@ -76,7 +76,7 @@ pub unsafe fn sift_free_profile_below(p: *const SiftFreeProfileC, limit: u32) ->
         if n == 0 {
             return 0;
         }
-        let ends = slice::from_raw_parts(pr.end, n);
+        let ends = crate::guard::opt_slice(pr.end, n);
         let lo = ends.partition_point(|&e| e <= limit);
         let mut blocks = *pr.before.add(lo);
         if lo < n {

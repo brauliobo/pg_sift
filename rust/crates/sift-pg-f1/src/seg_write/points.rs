@@ -643,15 +643,14 @@ pub(crate) fn segw_write_points(
         for c in 0..ncols {
             let par = &(*w.pt.add(c)).par;
             if par.pbits > 0 {
-                let bytes = core::slice::from_raw_parts(
+                let bytes = crate::guard::opt_slice(
                     (par as *const SiftCPackParC).cast::<u8>(),
                     SIFT_CPOINT_PK_PAR as usize,
                 );
                 pars.extend_from_slice(bytes);
             }
         }
-        let hdr_bytes =
-            core::slice::from_raw_parts(hdr.as_ptr().cast::<u8>(), size_of::<[u32; 4]>());
+        let hdr_bytes = crate::guard::opt_slice(hdr.as_ptr().cast::<u8>(), size_of::<[u32; 4]>());
         if !rooted {
             segw_write_mirrored(w, MirrorPrio::Points, hdr_bytes)?;
             segw_write_mirrored(w, MirrorPrio::Points, &recs)?;
@@ -666,10 +665,8 @@ pub(crate) fn segw_write_points(
             let o = &(*w.pt.add(k % ncols)).ob[k / ncols];
             if o.nch > 0 {
                 let off = sift_sw_tell(w.sw.cast());
-                let head_hdr = core::slice::from_raw_parts(
-                    o.tab.head.data.cast::<u8>(),
-                    SIFT_CGORD_HDR as usize,
-                );
+                let head_hdr =
+                    crate::guard::opt_slice(o.tab.head.data.cast::<u8>(), SIFT_CGORD_HDR as usize);
                 segw_mirror(w, MirrorPrio::Order, off, head_hdr);
                 blob_write(w.sw, &o.tab)?;
             }

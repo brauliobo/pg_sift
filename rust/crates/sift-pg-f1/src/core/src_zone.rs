@@ -8,7 +8,7 @@ use crate::table::col::dict::SiftColValueC;
 use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 pub use sift_pg_col::host::types::SiftColPruneC;
 /// C-ABI mirror of `SiftSrcPrune` in `src/col/f1/ffi.h`.
@@ -101,7 +101,7 @@ fn zone_preds(
             let nv = z.nvals as usize;
             let set =
                 host_alloc(cxt, nv * size_of::<SiftColValueC>(), 8, true).cast::<SiftColValueC>();
-            let src = slice::from_raw_parts(z.vals, nv);
+            let src = crate::guard::opt_slice(z.vals, nv);
             for (i, &val) in src.iter().enumerate() {
                 (*set.add(i)).v = val as usize;
             }
@@ -138,7 +138,7 @@ fn zone_preds_same(p: &[SiftColPredC], z: &SiftSrcPruneC, leaf: c_int, known: *c
             return true;
         }
         let nv = z.nvals as usize;
-        let zv = slice::from_raw_parts(z.vals, nv);
+        let zv = crate::guard::opt_slice(z.vals, nv);
         for (i, &val) in zv.iter().enumerate() {
             if (*p[1].vals.add(i)).v as i64 != val {
                 return false;
@@ -165,7 +165,7 @@ fn const_passes(z: &SiftSrcPruneC, c: *const SiftSrcConstC) -> bool {
         if z.nvals <= 0 {
             return true;
         }
-        let zv = slice::from_raw_parts(z.vals, z.nvals as usize);
+        let zv = crate::guard::opt_slice(z.vals, z.nvals as usize);
         zv.contains(&cr.v)
     }
 }
@@ -292,7 +292,7 @@ pub unsafe extern "C" fn sift_srczone_preds(
             zr.zpred = host_alloc(cxt, SIFT_SRCZONE_MAX * size_of::<SiftColPredC>(), 8, true)
                 .cast::<SiftColPredC>();
         }
-        let zpreds = slice::from_raw_parts_mut(zr.zpred, SIFT_SRCZONE_MAX);
+        let zpreds = crate::guard::opt_slice_mut(zr.zpred, SIFT_SRCZONE_MAX);
         let mut n = 0usize;
         for pe in pslice {
             if pe.nkids != 0 {

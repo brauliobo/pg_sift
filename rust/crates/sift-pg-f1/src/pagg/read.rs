@@ -9,7 +9,7 @@ use crate::table::col::api::SiftColSchema;
 use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 pub(crate) struct OwnedMeas {
@@ -119,8 +119,8 @@ fn decode_dim_into(
         hr.key = key_ptr;
         hr.count = cnt_ptr;
         let (keys, counts) = (
-            slice::from_raw_parts_mut(key_ptr, ng),
-            slice::from_raw_parts_mut(cnt_ptr, ng),
+            crate::guard::opt_slice_mut(key_ptr, ng),
+            crate::guard::opt_slice_mut(cnt_ptr, ng),
         );
         let nk = ng - usize::from(hr.has_null);
         for i in 0..nk {
@@ -199,7 +199,7 @@ fn decode_dim_into(
                 return false;
             }
             hr.sum[m] = sum_ptr;
-            let sums = slice::from_raw_parts_mut(sum_ptr, ng);
+            let sums = crate::guard::opt_slice_mut(sum_ptr, ng);
             for slot in sums.iter_mut() {
                 *slot = SiftW128C::from_i128(r.get_zz128());
             }
@@ -218,8 +218,8 @@ fn decode_dim_into(
             hr.min[m] = mn_ptr;
             hr.max[m] = mx_ptr;
             let (mins, maxs) = (
-                slice::from_raw_parts_mut(mn_ptr, ng),
-                slice::from_raw_parts_mut(mx_ptr, ng),
+                crate::guard::opt_slice_mut(mn_ptr, ng),
+                crate::guard::opt_slice_mut(mx_ptr, ng),
             );
             for i in 0..ng {
                 if nns[i] > 0 {
@@ -605,7 +605,7 @@ pub unsafe fn sift_cpagg_census(
         let mut odd = false;
         cr.units += 1;
         if len > 0 && !blob.is_null() {
-            let raw = slice::from_raw_parts(blob, len as usize);
+            let raw = crate::guard::opt_slice(blob, len as usize);
             match read_dir(sr, raw, SIFT_PAGG_MAX_DIMS, true) {
                 None => odd = true,
                 Some((entries, mut p)) => {
@@ -638,7 +638,7 @@ pub unsafe fn sift_cpagg_census(
             }
         }
         if elen > 0 && !eblob.is_null() {
-            let raw = slice::from_raw_parts(eblob, elen as usize);
+            let raw = crate::guard::opt_slice(eblob, elen as usize);
             match read_dir(sr, raw, SIFT_PAGG_SPEC_DIMS, false) {
                 None => odd = true,
                 Some((entries, mut p)) => {

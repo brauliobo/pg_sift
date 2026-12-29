@@ -106,7 +106,10 @@ pub(super) unsafe extern "C" fn set_wide_fmt_cb(
     arg: *mut c_void,
 ) {
     unsafe {
-        let g = *arg.cast::<u64>();
+        if arg.is_null() {
+            return;
+        }
+        let g = core::ptr::read_unaligned(arg.cast::<u64>());
         let n: c_int = rd_at(d, 4);
         let segs = ptr_at(d.cast(), 8).cast::<CSiftSegEntry>();
         for i in 0..(n.max(0) as usize) {

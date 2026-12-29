@@ -274,7 +274,7 @@ pub unsafe fn sift_conn_has(k: *const SiftConnKeysC, key: i64) -> bool {
     if kr.n == 0 || kr.keys.is_null() {
         return false;
     }
-    let sl = unsafe { core::slice::from_raw_parts(kr.keys, kr.n as usize) };
+    let sl = unsafe { crate::guard::opt_slice(kr.keys, kr.n as usize) };
     sl.binary_search(&key).is_ok()
 }
 pub unsafe extern "C" fn sift_conn_keys_free(k: *mut SiftConnKeysC) {

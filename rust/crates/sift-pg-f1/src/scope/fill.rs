@@ -72,7 +72,13 @@ pub(super) fn pairs_distinct(v: &mut Vec<SiftScopePairC>) {
     v.dedup();
 }
 unsafe extern "C" fn count_pair_cb(arg: *mut c_void, _a: i64, _b: i64) {
-    unsafe { *arg.cast::<u64>() += 1 };
+    if arg.is_null() {
+        return;
+    }
+    unsafe {
+        let p = arg.cast::<u64>();
+        core::ptr::write_unaligned(p, core::ptr::read_unaligned(p) + 1);
+    }
 }
 unsafe extern "C" fn add_pair_cb(arg: *mut c_void, a: i64, b: i64) {
     unsafe { (*arg.cast::<Vec<SiftScopePairC>>()).push(SiftScopePairC { member: a, key: b }) };

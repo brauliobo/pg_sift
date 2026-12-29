@@ -141,7 +141,7 @@ pub(crate) unsafe fn gkept_find_free_impl(
         }
         let mut loc = CRelFileLocator::default();
         rel_locator_from_src(src, &mut loc);
-        let want = core::slice::from_raw_parts(tok, n as usize);
+        let want = crate::guard::opt_slice(tok, n as usize);
         for slot in &GKEPT {
             let k = slot.load(Ordering::Relaxed);
             if !k.is_null()
@@ -151,7 +151,7 @@ pub(crate) unsafe fn gkept_find_free_impl(
                 && (*k).leaf == leaf
                 && (*k).gleaf == gleaf
                 && (gleaf < 0 || (*k).gval == gval)
-                && core::slice::from_raw_parts((*k).ftok, n as usize) == want
+                && crate::guard::opt_slice((*k).ftok, n as usize) == want
             {
                 return k;
             }
@@ -426,10 +426,10 @@ unsafe fn gpart_get(
             && (*p).leaf == leaf
             && (*p).gleaf == gleaf
             && (*p).ntok == nwtok
-            && core::slice::from_raw_parts(
+            && crate::guard::opt_slice(
                 (*p).tok as *const u8,
                 nwtok as usize * size_of::<SiftCWbufTokenC>(),
-            ) == core::slice::from_raw_parts(
+            ) == crate::guard::opt_slice(
                 wtok as *const u8,
                 nwtok as usize * size_of::<SiftCWbufTokenC>(),
             )

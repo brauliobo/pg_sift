@@ -271,7 +271,7 @@ struct HistDistCtx {
 unsafe fn hd_put_i64(cp: *mut c_void, pos: u32, val: i64) {
     unsafe {
         let c = &mut *cp.cast::<HistDistCtx>();
-        *c.buf.cast::<i64>().add(pos as usize) = val;
+        core::ptr::write_unaligned(c.buf.cast::<i64>().add(pos as usize), val);
     }
 }
 unsafe fn hd_put_str(cp: *mut c_void, pos: u32, b: *const u8, len: u32) {
@@ -535,7 +535,7 @@ pub(crate) unsafe fn sift_rs_f1_dict_count_begin(
         return Ok(());
     }
     let val = if bi.val_len > 0 && !bi.val_ptr.is_null() {
-        unsafe { core::slice::from_raw_parts(bi.val_ptr, bi.val_len as usize) }.to_vec()
+        unsafe { crate::guard::opt_slice(bi.val_ptr, bi.val_len as usize) }.to_vec()
     } else {
         Vec::new()
     };
@@ -583,7 +583,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_tests_net(
     unsafe {
         let n = npred.max(0) as usize;
         let ps = if n > 0 {
-            core::slice::from_raw_parts(preds, n)
+            crate::guard::opt_slice(preds, n)
         } else {
             &[]
         };

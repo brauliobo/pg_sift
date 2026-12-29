@@ -305,7 +305,7 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
                 }
                 *(*d).off.add(i as usize) = all.len() as u32;
                 if slen > 0 {
-                    let slice = core::slice::from_raw_parts(sptr.cast::<u8>(), slen as usize);
+                    let slice = crate::guard::opt_slice(sptr.cast::<u8>(), slen as usize);
                     all.extend_from_slice(slice);
                 }
             }
@@ -478,7 +478,7 @@ pub unsafe fn sift_rs_cseg_look_block(l: *mut DictLookC, b: u32) -> Result<(), S
                 if k.b1 == b + 1 {
                     l.blkoff[..=cnt].copy_from_slice(&k.off[..=cnt]);
                     let rlen = usize::from(k.off[cnt]);
-                    let src = core::slice::from_raw_parts(k.raw, rlen);
+                    let src = crate::guard::opt_slice(k.raw, rlen);
                     l.blkraw[..rlen].copy_from_slice(src);
                     l.blkno = b;
                     return Ok(());

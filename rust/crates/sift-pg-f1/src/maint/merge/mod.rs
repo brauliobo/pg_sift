@@ -23,10 +23,10 @@ pub(crate) unsafe fn sift_rs_col_view_overlays(
             return;
         }
         let (imm, units, spans, over) = (
-            core::slice::from_raw_parts(imm, n),
-            core::slice::from_raw_parts(units, n),
-            core::slice::from_raw_parts(spans, n),
-            core::slice::from_raw_parts_mut(over, n),
+            crate::guard::opt_slice(imm, n),
+            crate::guard::opt_slice(units, n),
+            crate::guard::opt_slice(spans, n),
+            crate::guard::opt_slice_mut(over, n),
         );
         let docs: Vec<u64> = imm.iter().map(|e| e.ndocs).collect();
         let generation: Vec<u64> = imm.iter().map(|e| e.seg_gen).collect();
@@ -73,8 +73,8 @@ pub(crate) unsafe fn sift_rs_col_view_key_overlap(
         }
         let (keys, over, key_over) = (
             key_ranges(lo, hi, n),
-            core::slice::from_raw_parts_mut(over, n),
-            core::slice::from_raw_parts_mut(key_over, n),
+            crate::guard::opt_slice_mut(over, n),
+            crate::guard::opt_slice_mut(key_over, n),
         );
         let partition: Vec<bool> = (0..n)
             .map(|i| sift_rs_maint_is_partition(imm.add(i)))

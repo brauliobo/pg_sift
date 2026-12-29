@@ -124,7 +124,7 @@ impl SiftColDeadRs {
         if self.n == 0 || self.keys.is_null() {
             &[]
         } else {
-            unsafe { core::slice::from_raw_parts(self.keys, self.n) }
+            unsafe { crate::guard::opt_slice(self.keys, self.n) }
         }
     }
     fn dir_read(&self) -> Result<(*mut c_void, bool, *mut TrackSegInfoC, usize), SiftError> {
@@ -171,7 +171,7 @@ impl SiftColDeadRs {
         let (snap, _partial, segs, nsegs) = self.dir_read()?;
         let mut rows: u64 = 0;
         if !segs.is_null() {
-            let slice = unsafe { core::slice::from_raw_parts(segs, nsegs) };
+            let slice = unsafe { crate::guard::opt_slice(segs, nsegs) };
             for s in slice {
                 if s.kind == SIFT_SEG_IMMUTABLE {
                     rows = rows.saturating_add(s.ndocs);
@@ -204,7 +204,7 @@ impl SiftColDeadRs {
             let seg_slice = if segs.is_null() {
                 &[][..]
             } else {
-                unsafe { core::slice::from_raw_parts(segs, nsegs) }
+                unsafe { crate::guard::opt_slice(segs, nsegs) }
             };
             let has_scope = seg_slice
                 .iter()
@@ -290,7 +290,7 @@ impl SiftColDeadRs {
             if self.n == 0 {
                 return Ok(());
             }
-            let ks = core::slice::from_raw_parts_mut(self.keys, self.n);
+            let ks = crate::guard::opt_slice_mut(self.keys, self.n);
             ks.sort_unstable();
             let mut w = 1usize;
             for r in 1..ks.len() {

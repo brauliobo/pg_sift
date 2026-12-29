@@ -55,7 +55,7 @@ pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
             crate::c::sift_host_free(arr);
             return Ok(true);
         }
-        let oids: Vec<u32> = core::slice::from_raw_parts(arr, n as usize)
+        let oids: Vec<u32> = crate::guard::opt_slice(arr, n as usize)
             .iter()
             .map(|t| t.oid)
             .collect();

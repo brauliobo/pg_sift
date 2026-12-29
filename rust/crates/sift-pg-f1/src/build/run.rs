@@ -79,8 +79,8 @@ pub unsafe fn sift_rs_colb_compact_pick(
             return 0;
         }
         let (seg_s, lvl_s) = (
-            core::slice::from_raw_parts(segs, nsegs_u),
-            core::slice::from_raw_parts(lvl, nsegs_u),
+            crate::guard::opt_slice(segs, nsegs_u),
+            crate::guard::opt_slice(lvl, nsegs_u),
         );
         let fan = ((maxruns - 1) / 4).clamp(2, 32) as usize;
 
@@ -158,7 +158,7 @@ pub unsafe fn sift_rs_colb_open_victim(
     }
     // SAFETY: slices have length `nu`.
     // SAFETY: slice has length `nu`.
-    let (cxs, bts) = unsafe { (core::slice::from_raw_parts(cx_ptrs, nu), bytes) };
+    let (cxs, bts) = unsafe { (crate::guard::opt_slice(cx_ptrs, nu), bytes) };
     let mut v: c_int = -1;
     for i in 0..nu {
         if !cxs[i].is_null() && (v < 0 || bts[i] > bts[v as usize]) {

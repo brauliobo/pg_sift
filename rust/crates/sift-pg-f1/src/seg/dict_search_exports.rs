@@ -55,7 +55,7 @@ pub unsafe fn sift_rs_look_find(
             let key = if len == 0 {
                 &[][..]
             } else {
-                core::slice::from_raw_parts(s.cast::<u8>(), len as usize)
+                crate::guard::opt_slice(s.cast::<u8>(), len as usize)
             };
             let pos = sorted_bound(l, key, false)?;
             if pos < (*l).n && sorted_cmp(l, pos, key)? == Ordering::Equal {

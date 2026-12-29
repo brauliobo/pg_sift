@@ -103,7 +103,7 @@ fn put_value(out: &mut Vec<u8>, def: &SiftColDef, v: &SiftColValueC) {
         SIFT_COLS_STR => {
             put_varint(out, u64::from(v.len));
             if v.len > 0 {
-                let s = unsafe { core::slice::from_raw_parts(v.v as *const u8, v.len as usize) };
+                let s = unsafe { crate::guard::opt_slice(v.v as *const u8, v.len as usize) };
                 out.extend_from_slice(s);
             }
         }

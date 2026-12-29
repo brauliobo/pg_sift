@@ -774,8 +774,11 @@ pub unsafe fn sift_rs_test_wbuf_inspect(
     }
 }
 unsafe extern "C" fn dead_every_cb(tid: *mut CItemPointerData, state: *mut c_void) -> bool {
+    if tid.is_null() || state.is_null() {
+        return false;
+    }
     unsafe {
-        let modulus = (*state.cast::<i32>()) as u64;
+        let modulus = core::ptr::read_unaligned(state.cast::<i32>()) as u64;
         id_of(&*tid) % modulus == 0
     }
 }

@@ -5,7 +5,7 @@ use crate::c::{
 use crate::core::f1_limit;
 use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -183,7 +183,7 @@ fn runout_put(o: &mut RunOut, e: &[SiftEntC]) {
         let sp = &mut *o.sp;
         bf_seek(sp.file, sp.flen);
         let nbytes = core::mem::size_of_val(e);
-        let bytes = slice::from_raw_parts(e.as_ptr().cast::<u8>(), nbytes);
+        let bytes = crate::guard::opt_slice(e.as_ptr().cast::<u8>(), nbytes);
         bf_write(sp.file, bytes);
         sp.flen += nbytes as u64;
         if o.run.n == 0 {
@@ -411,7 +411,7 @@ fn eset_push(s: &mut SiftEntSetC, run: SiftEntRunC, level: usize) {
 }
 fn eset_write_run(s: &mut SiftEntSetC) {
     let n = s.n as usize;
-    let buf = unsafe { slice::from_raw_parts_mut(s.buf, n) };
+    let buf = unsafe { crate::guard::opt_slice_mut(s.buf, n) };
     ent_sort(buf);
     let mut ro = runout_begin(s);
     runout_put(&mut ro, buf);
@@ -426,7 +426,7 @@ fn eset_write_raw(s: &mut SiftEntSetC) {
     let n = s.n as usize;
     if n > 0 {
         let nbytes = n * size_of::<SiftEntC>();
-        let bytes = unsafe { slice::from_raw_parts(s.buf.cast::<u8>(), nbytes) };
+        let bytes = unsafe { crate::guard::opt_slice(s.buf.cast::<u8>(), nbytes) };
         bf_write(s.raw, bytes);
         s.nraw += n as u64;
         s.n = 0;
@@ -497,7 +497,7 @@ pub unsafe fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
             while left > 0 {
                 let m = (left.min(span as u64)) as usize;
                 let nbytes = m * size_of::<SiftEntC>();
-                let dst = slice::from_raw_parts_mut(chunk.as_mut_ptr().cast::<u8>(), nbytes);
+                let dst = crate::guard::opt_slice_mut(chunk.as_mut_ptr().cast::<u8>(), nbytes);
                 bf_read_exact(sr.raw, dst);
                 if !map.is_null() {
                     for ent in &mut chunk[..m] {
@@ -515,7 +515,7 @@ pub unsafe fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
             sr.raw = ptr::null_mut();
             sr.nraw = 0;
         } else if sr.n > 0 {
-            let buf = slice::from_raw_parts_mut(sr.buf, sr.n as usize);
+            let buf = crate::guard::opt_slice_mut(sr.buf, sr.n as usize);
             if !map.is_null() {
                 for ent in buf.iter_mut() {
                     ent.key = *map.add(ent.key as usize);

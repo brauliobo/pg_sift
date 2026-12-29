@@ -345,7 +345,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                         sift_cpg_store_imm_extents(index, dst, &mut k, output, err)
                     })?;
                     if k > 0 {
-                        rel.extend_from_slice(core::slice::from_raw_parts(exts, k as usize));
+                        rel.extend_from_slice(crate::guard::opt_slice(exts, k as usize));
                     }
                     *nin_io = idx + 1;
                 }

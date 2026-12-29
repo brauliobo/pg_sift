@@ -227,7 +227,7 @@ pub(crate) fn merge_segments_rs(
             };
             let mb = sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, np, 1);
             let in_sl = if n > 0 {
-                core::slice::from_raw_parts(in_segs, n as usize)
+                crate::guard::opt_slice(in_segs, n as usize)
             } else {
                 &[]
             };

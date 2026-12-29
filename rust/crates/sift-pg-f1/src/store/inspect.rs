@@ -3,7 +3,6 @@ use crate::consts::{SIFT_BLCKSZ, SIFT_TBL_SEG_TOMB};
 use crate::store::shims::sift_f1i_verify_run_try;
 use crate::store::types::CSiftSegEntry;
 use core::ffi::c_void;
-use core::slice;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 #[repr(C)]
@@ -32,7 +31,7 @@ pub unsafe fn sift_rs_f1_inspect_dir_summary(
             ..CF1DirSummary::default()
         };
         if nsegs > 0 && !segs.is_null() {
-            let slice = slice::from_raw_parts(segs, nsegs as usize);
+            let slice = crate::guard::opt_slice(segs, nsegs as usize);
             for e in slice {
                 if is_table && (e.flags & SIFT_TBL_SEG_TOMB) != 0 {
                     continue;

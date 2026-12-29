@@ -2,7 +2,7 @@ use crate::tomb::tomb::CSiftTomb;
 use crate::tomb::tomb::{SIFT_TOMB_HOT, SIFT_TOMB_LOCK, SIFT_TOMB_UPDATE};
 use core::cell::RefCell;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID};
 use sift_table_f1::mvcc::{DelState, VerState};
 use std::collections::HashMap;
@@ -105,7 +105,7 @@ pub unsafe fn sift_tbl_del_state(
         let mut n = 0i32;
         let e_ptr = sift_t1_tomb_find(st, key, &mut n);
         if !e_ptr.is_null() && n > 0 {
-            let ents = slice::from_raw_parts(e_ptr, n as usize);
+            let ents = crate::guard::opt_slice(e_ptr, n as usize);
             for e in ents {
                 let status = sift_t1_xid_dirty_status(e.xid);
                 if e.kind == SIFT_TOMB_LOCK {
@@ -259,7 +259,7 @@ unsafe fn ended_by(
         }
         let (mut stype, mut curcid) = (0i32, 0u32);
         sift_t1_snap_info(snapshot, &mut stype, &mut curcid);
-        let ents = slice::from_raw_parts(e_ptr, n as usize);
+        let ents = crate::guard::opt_slice(e_ptr, n as usize);
         let mut end: Option<CSiftTomb> = None;
         for e in ents {
             if e.kind == SIFT_TOMB_LOCK {
@@ -304,7 +304,7 @@ pub unsafe fn sift_tbl_deleted_by_self(
         if e_ptr.is_null() || n <= 0 {
             return false;
         }
-        let ents = slice::from_raw_parts(e_ptr, n as usize);
+        let ents = crate::guard::opt_slice(e_ptr, n as usize);
         for e in ents {
             if e.kind != SIFT_TOMB_LOCK
                 && sift_t1_xid_is_current(e.xid)

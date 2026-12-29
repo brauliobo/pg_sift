@@ -176,12 +176,12 @@ pub(super) unsafe fn stmt_note_impl(
             | (if writing { STMT_WRITING } else { 0 })
             | (if ending { STMT_ENDING } else { 0 });
         let rels = if nrels > 0 && !rels_ptr.is_null() {
-            (core::slice::from_raw_parts(rels_ptr, nrels as usize)).to_vec()
+            (crate::guard::opt_slice(rels_ptr, nrels as usize)).to_vec()
         } else {
             Vec::new()
         };
         let roots = if nroots > 0 && !roots_ptr.is_null() {
-            (core::slice::from_raw_parts(roots_ptr, nroots as usize)).to_vec()
+            (crate::guard::opt_slice(roots_ptr, nroots as usize)).to_vec()
         } else {
             Vec::new()
         };

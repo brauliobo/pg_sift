@@ -3,7 +3,7 @@ use core::cell::RefCell;
 #[cfg(feature = "host-pg")]
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f1_store::wire::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
@@ -171,7 +171,7 @@ pub unsafe fn sift_rs_f1_tbl_page_rec(
             if page.is_null() {
                 return Ok(());
             }
-            let pg = slice::from_raw_parts(page, SIFT_RS_BLCKSZ);
+            let pg = crate::guard::opt_slice(page, SIFT_RS_BLCKSZ);
             if let Some(byte_off) = find_page_rec_offset(pg, generation, off)? {
                 *rec_out = page.add(byte_off);
             }

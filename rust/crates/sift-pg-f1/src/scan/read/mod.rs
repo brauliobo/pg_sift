@@ -256,8 +256,8 @@ unsafe fn sel_positions(
         let same = !sc.idx.is_null()
             && sc.n == sel.n
             && sc.count == sel.count
-            && core::slice::from_raw_parts(sc.bits, sel.nwords as usize)
-                == core::slice::from_raw_parts(sel.bits, sel.nwords as usize);
+            && crate::guard::opt_slice(sc.bits, sel.nwords as usize)
+                == crate::guard::opt_slice(sel.bits, sel.nwords as usize);
         if !same {
             let arena = (*(*cu).src).arena;
             sc.gen_id += 1;
@@ -467,7 +467,7 @@ unsafe fn read_strs_inplace(
                     n += 1;
                 }
             }
-            core::slice::from_raw_parts_mut(order, n).sort_unstable();
+            crate::guard::opt_slice_mut(order, n).sort_unstable();
             let mut off_p = ptr::null_mut();
             check_status(alloc_in_try(
                 cx,

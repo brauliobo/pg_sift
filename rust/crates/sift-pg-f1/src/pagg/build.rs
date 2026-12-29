@@ -15,7 +15,7 @@ use crate::table::col::api::SiftColSchema;
 use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::si_append;
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_DATE};
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::varint::put_varint;
@@ -34,7 +34,7 @@ pub unsafe fn sift_cpagg_leaf_in(
         let (mut sum, mut sumsq, mut flags) = (0i128, 0i128, 0u32);
         let n = cr.n as usize;
         if n > 0 && !cr.key.is_null() {
-            let keys = slice::from_raw_parts(cr.key, n);
+            let keys = crate::guard::opt_slice(cr.key, n);
             for (i, &kv) in keys.iter().enumerate() {
                 if bit_test(cr.nulls, i as u32) {
                     continue;
@@ -70,7 +70,7 @@ pub unsafe fn sift_cpagg_spec_keep(
         }
         let (sp, sr) = (&mut *spec, &*s);
         let ncols = sr.ncols.max(0) as usize;
-        let ks = slice::from_raw_parts(kept, ncols);
+        let ks = crate::guard::opt_slice(kept, ncols);
         for (c, &k) in ks.iter().enumerate() {
             if !k {
                 sp.absent[c] = true;
@@ -161,7 +161,9 @@ pub(crate) fn measure_int_groups(
             false
         } else {
             let nw = (nrows as usize).div_ceil(64);
-            slice::from_raw_parts(mc.nulls, nw).iter().any(|&w| w != 0)
+            crate::guard::opt_slice(mc.nulls, nw)
+                .iter()
+                .any(|&w| w != 0)
         };
         let keys = opt_slice(mc.key, nrows as usize);
         for g in 0..ng {
@@ -574,7 +576,7 @@ pub unsafe fn sift_cpagg_cube(
         }
         let (sr, sp) = (&*s, &*spec);
         let ncols = sr.ncols.max(0) as usize;
-        let cslice = slice::from_raw_parts(cols, ncols);
+        let cslice = crate::guard::opt_slice(cols, ncols);
         let (cube, elem) = build_cube_vecs(sr, sp, cslice, nrows, unit_bytes, !eout.is_null());
         if !cube.is_empty() {
             let _ = si_append(out.cast(), &cube);
@@ -604,7 +606,7 @@ pub(crate) fn build_excepts_vecs(
         let limit = (nrows / SIFT_PAGG_EXC_DIV).max(1);
         let mut xleaf: Option<usize> = None;
         let mut best = u32::MAX;
-        let cdefs = slice::from_raw_parts(s.cols, ncols);
+        let cdefs = crate::guard::opt_slice(s.cols, ncols);
         for c in 0..ncols {
             if cdefs[c].store != SIFT_COLS_INT
                 || cdefs[c].parent >= 0
@@ -750,7 +752,7 @@ pub unsafe fn sift_cpagg_excepts(
             return false;
         };
         let ncols = sr.ncols.max(0) as usize;
-        let cslice = slice::from_raw_parts(cols, ncols);
+        let cslice = crate::guard::opt_slice(cols, ncols);
         let (cbytes, ebytes) = (
             crate::guard::opt_slice(cube, clen as usize),
             crate::guard::opt_slice(ecube, elen as usize),

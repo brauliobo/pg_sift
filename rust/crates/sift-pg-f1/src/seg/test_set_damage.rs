@@ -81,7 +81,7 @@ pub unsafe fn sift_rs_test_unit_set_damage(
                 }
                 d.blobs += 1;
                 let len_u = len as usize;
-                let orig = core::slice::from_raw_parts(blob, len_u).to_vec();
+                let orig = crate::guard::opt_slice(blob, len_u).to_vec();
                 let mut copy = orig.clone();
                 let (ch, raw_keys) = decode_unit_chunk_keys(&uv, c)?;
                 let pcol = SiftCPaggColC {

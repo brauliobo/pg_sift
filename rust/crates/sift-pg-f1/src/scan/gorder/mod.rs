@@ -62,10 +62,7 @@ unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: &mut SiftErrBuf) -> Result
         let from = *g.bstart.add(b as usize) as usize;
         let to = *g.bstart.add(b as usize + 1) as usize;
         if g.ent.is_null() {
-            sift_host::sort::sort_unstable(core::slice::from_raw_parts_mut(
-                g.raw.add(from),
-                to - from,
-            ));
+            sift_host::sort::sort_unstable(crate::guard::opt_slice_mut(g.raw.add(from), to - from));
             for i in from..to {
                 let p = *g.raw.add(i);
                 *g.key.add(i) = p.key;
@@ -110,11 +107,8 @@ unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: &mut SiftErrBuf) -> Result
                     let prev_s = *g.str_arr.add(i - 1);
                     let diff = e.len != prev_len
                         || (e.len > 0
-                            && core::slice::from_raw_parts(e.s as *const u8, e.len as usize)
-                                != core::slice::from_raw_parts(
-                                    prev_s as *const u8,
-                                    e.len as usize,
-                                ));
+                            && crate::guard::opt_slice(e.s as *const u8, e.len as usize)
+                                != crate::guard::opt_slice(prev_s as *const u8, e.len as usize));
                     if diff {
                         run = i as i64;
                     }
@@ -139,7 +133,7 @@ unsafe fn gmem_sort_range(
         if from >= to || (*g).nb == 0 {
             return Ok(());
         }
-        let bstart = core::slice::from_raw_parts((*g).bstart, (*g).nb as usize + 1);
+        let bstart = crate::guard::opt_slice((*g).bstart, (*g).nb as usize + 1);
         let (mut l, mut h) = (0u32, (*g).nb);
         while l < h {
             let mid = l + (h - l) / 2;
@@ -318,13 +312,13 @@ pub(crate) unsafe fn gord_mem_text_impl(
         let mut plen = 0u32;
         if bytes && nv > 0 {
             plen = (*ent).len;
-            let s0 = core::slice::from_raw_parts((*ent).s as *const u8, (*ent).len as usize);
+            let s0 = crate::guard::opt_slice((*ent).s as *const u8, (*ent).len as usize);
             for i in 1..nv as usize {
                 if plen == 0 {
                     break;
                 }
                 let ei = &*ent.add(i);
-                let si = core::slice::from_raw_parts(ei.s as *const u8, ei.len as usize);
+                let si = crate::guard::opt_slice(ei.s as *const u8, ei.len as usize);
                 let lim = (plen as usize).min(si.len());
                 let mut k = 0;
                 while k < lim && si[k] == s0[k] {
@@ -338,7 +332,7 @@ pub(crate) unsafe fn gord_mem_text_impl(
             .enumerate()
         {
             let k = if bytes {
-                let s = core::slice::from_raw_parts(
+                let s = crate::guard::opt_slice(
                     (ei.s as *const u8).add(plen as usize),
                     (ei.len - plen) as usize,
                 );

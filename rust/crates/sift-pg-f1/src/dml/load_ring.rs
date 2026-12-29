@@ -227,7 +227,10 @@ pub(crate) unsafe extern "C" fn reserve_vb_cb(
     arg: *mut c_void,
 ) {
     unsafe {
-        let end = *arg.cast::<u64>();
+        if arg.is_null() {
+            return;
+        }
+        let end = core::ptr::read_unaligned(arg.cast::<u64>());
         let cur: u64 = rd_at(m, 40);
         if end > cur {
             wr_at(m, 40, end);

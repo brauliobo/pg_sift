@@ -33,9 +33,9 @@ use crate::common::{bit_set, bit_test as bit_at};
 #[inline]
 unsafe fn src_int(data: *const u8, vtype: c_int, idx: usize) -> i64 {
     if vtype == SCV_I32 {
-        i64::from(unsafe { *(data as *const i32).add(idx) })
+        i64::from(unsafe { ptr::read_unaligned(data.cast::<i32>().add(idx)) })
     } else {
-        unsafe { *(data as *const i64).add(idx) }
+        unsafe { ptr::read_unaligned(data.cast::<i64>().add(idx)) }
     }
 }
 pub unsafe fn f1_strview_impl(
@@ -167,10 +167,16 @@ pub unsafe fn sift_f1_image_spec(
     }
 }
 pub unsafe fn sift_f1_source_units(base: *const SiftF1SrcC) -> u64 {
-    unsafe { (*(base as *const SiftF1SrcC)).units_read }
+    if base.is_null() {
+        return 0;
+    }
+    unsafe { (*base).units_read }
 }
 pub unsafe extern "C" fn sift_f1_source_elems(base: *mut c_void) -> *const *const SiftF1ElemBatchC {
-    unsafe { core::ptr::addr_of!((*(base as *const SiftF1SrcC)).elem_batch).cast() }
+    if base.is_null() {
+        return ptr::null();
+    }
+    unsafe { core::ptr::addr_of!((*base.cast::<SiftF1SrcC>()).elem_batch).cast() }
 }
 pub(crate) unsafe fn f1_elems_new_impl(
     cx: *mut HostMemCtx,
@@ -326,14 +332,14 @@ unsafe fn put_value(
 ) -> Result<(), SiftError> {
     unsafe {
         if e.spec.child_kind[c] {
-            *(data as *mut i64).add(dst as usize) = ARRAY_ELEMENT_VALUE;
+            ptr::write_unaligned(data.cast::<i64>().add(dst as usize), ARRAY_ELEMENT_VALUE);
             return Ok(());
         }
         match e.spec.child_type[c] as u32 {
             SVEC_F64 => {
-                let fv = *(v.data as *const f64).add(src as usize);
+                let fv = ptr::read_unaligned(v.data.cast::<f64>().add(src as usize));
                 if e.spec.child_int_bits[c] == 0 {
-                    *(data as *mut f64).add(dst as usize) = fv;
+                    ptr::write_unaligned(data.cast::<f64>().add(dst as usize), fv);
                 } else {
                     let _ = crate::host::sift_unnest_float_int(
                         c_int::from(e.spec.child_int_bits[c]),
@@ -343,12 +349,15 @@ unsafe fn put_value(
                 }
             }
             SVEC_STRVIEW => {
-                let code = *(v.data as *const u32).add(src as usize);
-                let sv = &mut *(data as *mut SiftStrViewC).add(dst as usize);
+                let code = ptr::read_unaligned(v.data.cast::<u32>().add(src as usize));
+                let sv = &mut *data.add(dst as usize);
                 f1_strview_impl(cx, sv, &*v.dict, code)?;
             }
             _ => {
-                *(data as *mut i64).add(dst as usize) = src_int(v.data, e.vtype[c], src as usize);
+                ptr::write_unaligned(
+                    data.cast::<i64>().add(dst as usize),
+                    src_int(v.data, e.vtype[c], src as usize),
+                );
             }
         }
         Ok(())
@@ -362,7 +371,10 @@ fn image_open(
     buf: &mut [c_char; SIFT_SRC_DICT_ENTRY],
 ) -> Result<bool, SiftError> {
     unsafe {
-        let (code, dict) = (*(head.data as *const u32).add(o as usize), &*head.dict);
+        let (code, dict) = (
+            ptr::read_unaligned(head.data.cast::<u32>().add(o as usize)),
+            &*head.dict,
+        );
         let (p_raw, len) = crate::store_run::batch::srcdict_lookup(dict, code, buf)?;
         let p = p_raw as *const u8;
         let not_ovf = head.ovf.is_null() || !bit_at(head.ovf, o);
@@ -390,7 +402,7 @@ unsafe fn put_image(
             if step != ARRAY_ITER_NULL {
                 bit_set(valid, at);
                 if e.spec.image != SIFT_ARR_TEXT {
-                    *(data as *mut i64).add(at as usize) = v;
+                    ptr::write_unaligned(data.cast::<i64>().add(at as usize), v);
                 } else {
                     let l = elen as usize;
                     let mut sv = SiftStrViewC {

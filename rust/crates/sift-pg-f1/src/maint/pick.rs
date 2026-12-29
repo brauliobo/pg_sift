@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_rs_maint_spans_apart(
         if nu < 2 || spans.is_null() {
             return true;
         }
-        let ss = core::slice::from_raw_parts(spans, nu);
+        let ss = crate::guard::opt_slice(spans, nu);
         let mut iv: Vec<(u32, u32, usize)> = Vec::new();
         for (idx, sp) in ss.iter().enumerate() {
             let r = opt_slice(sp.r, sp.n as usize);
@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_rs_maint_cheapest_window(
     if nu <= fu || sel.is_null() {
         return n;
     }
-    let slice = unsafe { core::slice::from_raw_parts_mut(sel, nu) };
+    let slice = unsafe { crate::guard::opt_slice_mut(sel, nu) };
     let bytes: Vec<u64> = slice.iter().map(|e| e.bytes).collect();
     let at = cheapest_window_start(&bytes, fu);
     slice.copy_within(at..(at + fu), 0);
@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_rs_maint_relocated_moves(
     if moves_out.is_null() {
         return 0;
     }
-    let dst = unsafe { core::slice::from_raw_parts_mut(moves_out, moves.len()) };
+    let dst = unsafe { crate::guard::opt_slice_mut(moves_out, moves.len()) };
     for (out, m) in dst.iter_mut().zip(&moves) {
         *out = SiftDvMoveC {
             seg_gen: m.gen_old,

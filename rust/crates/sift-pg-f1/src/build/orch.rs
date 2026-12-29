@@ -95,7 +95,7 @@ pub unsafe fn sift_rs_colb_copy_row(
         if nc > 0 {
             ptr::copy_nonoverlapping(sr.val, dr.val, nc);
         }
-        let cols = core::slice::from_raw_parts((*sc).cols, nc);
+        let cols = crate::guard::opt_slice((*sc).cols, nc);
         for (c, def) in cols.iter().enumerate() {
             if def.parent < 0 {
                 let sv = &*sr.val.add(c);

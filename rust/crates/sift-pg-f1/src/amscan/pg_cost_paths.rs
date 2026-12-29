@@ -127,8 +127,8 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
                 for i in 0..st.used {
                     let e = st.entries[i];
                     if e.arr_sz == arr_sz
-                        && core::slice::from_raw_parts(e.arr, arr_sz)
-                            == core::slice::from_raw_parts(arr_ptr, arr_sz)
+                        && crate::guard::opt_slice(e.arr, arr_sz)
+                            == crate::guard::opt_slice(arr_ptr, arr_sz)
                     {
                         return Some((e.keys, e.nkeys));
                     }

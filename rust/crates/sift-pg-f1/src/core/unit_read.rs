@@ -12,7 +12,7 @@ use crate::core::{
 };
 use crate::table::col::api::SiftColSchema;
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -42,9 +42,9 @@ fn unit_parse_chunks(
         }
         dirend = (dirend + 7) & !7u64;
         let (coff, clen, cols) = (
-            slice::from_raw_parts(v.chunk_off, ncols),
-            slice::from_raw_parts(v.chunk_len, ncols),
-            slice::from_raw_parts(schema.cols, ncols),
+            crate::guard::opt_slice(v.chunk_off, ncols),
+            crate::guard::opt_slice(v.chunk_len, ncols),
+            crate::guard::opt_slice(schema.cols, ncols),
         );
         for col in 0..ncols {
             if clen[col] == 0 {
@@ -87,7 +87,7 @@ fn unit_parse_inner(
         {
             return false;
         }
-        let (sr, raw) = (&*schema, slice::from_raw_parts(rec, avail as usize));
+        let (sr, raw) = (&*schema, crate::guard::opt_slice(rec, avail as usize));
         if avail >= 24 {
             let mut head = [0u32; 6];
             for (i, h) in head.iter_mut().enumerate() {
@@ -326,7 +326,7 @@ pub unsafe fn sift_rs_cunit_page_offmask_at(
         if v.is_null() || offmask.is_null() {
             return Ok(());
         }
-        let om = slice::from_raw_parts_mut(offmask, SIFT_OFFMASK_WORDS);
+        let om = crate::guard::opt_slice_mut(offmask, SIFT_OFFMASK_WORDS);
         om.fill(0);
         let vr = &*v;
         if vr.keyed {
@@ -433,7 +433,7 @@ pub unsafe extern "C" fn sift_rs_cunit_keys(
                 return Ok(());
             }
             let vr = &*v;
-            let out = slice::from_raw_parts_mut(keys, vr.nrows as usize);
+            let out = crate::guard::opt_slice_mut(keys, vr.nrows as usize);
             if vr.keyed {
                 keyed_load_inner(&mut *v.cast_mut())?;
                 let vr2 = &*v;
@@ -454,7 +454,7 @@ pub unsafe extern "C" fn sift_rs_cunit_keys(
                 let blk =
                     u64::from(sb * (SIFT_SB_PAGES as u32) + u32::from(vr.page[p as usize])) << 16;
                 let bm = if sl > 0 {
-                    Some(slice::from_raw_parts(vr.sparse.add(bm_off), sl as usize))
+                    Some(crate::guard::opt_slice(vr.sparse.add(bm_off), sl as usize))
                 } else {
                     None
                 };
@@ -502,7 +502,7 @@ fn find_rows_plain(
             if sl == 0 {
                 rows[found] = r0 + off - 1;
             } else {
-                let bm = slice::from_raw_parts(v.sparse.add(soff), sl as usize);
+                let bm = crate::guard::opt_slice(v.sparse.add(soff), sl as usize);
                 let bit = (off - 1) as usize;
                 if ((bm[bit / 8] >> (bit % 8)) & 1) == 0 {
                     continue;
@@ -596,8 +596,8 @@ pub unsafe fn sift_rs_cunit_row_keys(
             }
             let (vr, oslice, dst) = (
                 &*v,
-                slice::from_raw_parts(ords, n as usize),
-                slice::from_raw_parts_mut(out, n as usize),
+                crate::guard::opt_slice(ords, n as usize),
+                crate::guard::opt_slice_mut(out, n as usize),
             );
             if vr.keyed {
                 keyed_load_inner(&mut *v.cast_mut())?;
@@ -659,7 +659,7 @@ pub unsafe fn sift_rs_cunit_row_keys(
                         let off = if sl == 0 {
                             oslice[k] - r0 + 1
                         } else {
-                            let bm = slice::from_raw_parts(vr.sparse.add(bm_off), sl as usize);
+                            let bm = crate::guard::opt_slice(vr.sparse.add(bm_off), sl as usize);
                             sparse_offset(bm, oslice[k] - r0)
                         };
                         dst[k] = blk | u64::from(off);

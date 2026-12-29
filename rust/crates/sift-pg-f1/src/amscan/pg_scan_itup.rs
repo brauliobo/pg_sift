@@ -531,8 +531,7 @@ unsafe fn am_fast_init(scan: *mut sift_abi::HostIndexScan) -> Result<(), SiftErr
                 off += attlen as usize;
             }
             let (probe, _, psz) = form_index_tuple(desc.cast(), chk.as_ptr(), nulls.as_ptr())?;
-            if psz == fsz && core::slice::from_raw_parts(probe.cast::<u8>(), psz) == tmp.as_slice()
-            {
+            if psz == fsz && crate::guard::opt_slice(probe.cast::<u8>(), psz) == tmp.as_slice() {
                 (*so).fast = 1;
             }
             pfree(probe);

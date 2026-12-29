@@ -25,11 +25,11 @@ const _: () = assert!(size_of::<CSiftTomb>() == 32);
 pub(crate) struct TombEntry(pub CSiftTomb);
 #[inline]
 pub(crate) fn as_tomb_slice(s: &[CSiftTomb]) -> &[TombEntry] {
-    unsafe { core::slice::from_raw_parts(s.as_ptr().cast::<TombEntry>(), s.len()) }
+    unsafe { crate::guard::opt_slice(s.as_ptr().cast::<TombEntry>(), s.len()) }
 }
 #[inline]
 pub(crate) fn as_tomb_slice_mut(s: &mut [CSiftTomb]) -> &mut [TombEntry] {
-    unsafe { core::slice::from_raw_parts_mut(s.as_mut_ptr().cast::<TombEntry>(), s.len()) }
+    unsafe { crate::guard::opt_slice_mut(s.as_mut_ptr().cast::<TombEntry>(), s.len()) }
 }
 impl TombRec for TombEntry {
     #[inline]

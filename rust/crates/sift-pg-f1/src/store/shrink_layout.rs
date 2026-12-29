@@ -9,7 +9,7 @@ use crate::store::relocate::{
 };
 use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
@@ -99,7 +99,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
                 sift_f1s_imm_extents_try(rel, s, &mut ext_p, output, err)
             })?;
             let ext_vec = if n > 0 && !ext_p.is_null() {
-                let v = slice::from_raw_parts(ext_p, n as usize).to_vec();
+                let v = crate::guard::opt_slice(ext_p, n as usize).to_vec();
                 crate::common::pg_free(ext_p);
                 v
             } else {
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
         }
         sift_host::sort::sort_unstable_by_key(&mut segs[..], |b| core::cmp::Reverse(b.end));
         let chain = if nchain > 0 && !chain_ptr.is_null() {
-            slice::from_raw_parts(chain_ptr, nchain as usize).to_vec()
+            crate::guard::opt_slice(chain_ptr, nchain as usize).to_vec()
         } else {
             Vec::new()
         };

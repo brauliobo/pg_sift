@@ -438,8 +438,8 @@ pub unsafe fn sift_rs_test_page_tombs(
         if a.is_null() || na == 0 {
             return;
         }
-        let slice = core::slice::from_raw_parts(a, na as usize);
-        let mask = core::slice::from_raw_parts(offmask, SIFT_OFFMASK_WORDS);
+        let slice = crate::guard::opt_slice(a, na as usize);
+        let mask = crate::guard::opt_slice(offmask, SIFT_OFFMASK_WORDS);
         let mut l = slice.partition_point(|e| e.key < lo);
         let hi = lo | 0xFFFF;
         let (mut any, mut own) = (*any_io, *own_io);
@@ -464,6 +464,6 @@ pub unsafe fn sift_rs_test_sort_tombs_by_seq(all: *mut SiftTombC, n: u32) {
     if all.is_null() || n < 2 {
         return;
     }
-    let slice = unsafe { core::slice::from_raw_parts_mut(all, n as usize) };
+    let slice = unsafe { crate::guard::opt_slice_mut(all, n as usize) };
     sift_host::sort::sort_by_key(&mut slice[..], |e| e.seq);
 }

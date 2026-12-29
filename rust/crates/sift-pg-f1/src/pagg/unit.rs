@@ -100,7 +100,7 @@ unsafe fn x_cube(
         if b.is_null() {
             return Ok(None);
         }
-        let slice = core::slice::from_raw_parts(b, n as usize);
+        let slice = crate::guard::opt_slice(b, n as usize);
         let Some((v, used)) = decode_varint_upto(slice, 35) else {
             return Err(corrupt_cube(seg, u));
         };

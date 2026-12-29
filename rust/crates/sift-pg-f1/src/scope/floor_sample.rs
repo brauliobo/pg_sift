@@ -198,7 +198,7 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(),
             let segs = if nsegs <= 0 {
                 &[][..]
             } else {
-                core::slice::from_raw_parts(segs_ptr, nsegs as usize)
+                crate::guard::opt_slice(segs_ptr, nsegs as usize)
             };
             if !has_entities(segs) {
                 let f: *mut SiftScopeFillHeadC =

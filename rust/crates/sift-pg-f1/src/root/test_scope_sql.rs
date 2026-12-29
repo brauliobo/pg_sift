@@ -348,7 +348,7 @@ pub unsafe fn sift_rs_test_i64_contains(members: *const i64, n: u32, fk: i64) ->
     if members.is_null() || n == 0 {
         return false;
     }
-    let slice = unsafe { core::slice::from_raw_parts(members, n as usize) };
+    let slice = unsafe { crate::guard::opt_slice(members, n as usize) };
     slice.binary_search(&fk).is_ok()
 }
 #[derive(Debug)]

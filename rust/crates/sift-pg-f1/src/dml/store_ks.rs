@@ -1,6 +1,5 @@
 use crate::dml::common::host_alloc_in;
 use core::mem::{offset_of, size_of};
-use core::slice;
 use sift_f1_store::dir_substrate::wire::SIFT_BOUND_BYTES;
 /// C-ABI `SiftChainRef` matching `src/core/f1/page.h` (64 bytes).
 #[repr(C)]
@@ -53,7 +52,7 @@ pub unsafe fn sift_rs_f1_dirchain_parts(
         }
         let mut parts = Vec::new();
         if nleaves > 0 && !leaves.is_null() {
-            let slice = slice::from_raw_parts(leaves, nleaves as usize);
+            let slice = crate::guard::opt_slice(leaves, nleaves as usize);
             let mut first = 0u32;
             for r in slice {
                 let count = u32::from(r.n);

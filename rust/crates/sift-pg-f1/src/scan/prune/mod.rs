@@ -521,14 +521,10 @@ unsafe fn sig_same(
             let is_str = pred_bytes(src, b.col);
             let nv = b.nvals.max(0) as usize;
             if !is_str && nv > 0 {
-                let ab = core::slice::from_raw_parts(
-                    a.vals as *const u8,
-                    nv * size_of::<SiftColValueC>(),
-                );
-                let bb = core::slice::from_raw_parts(
-                    b.vals as *const u8,
-                    nv * size_of::<SiftColValueC>(),
-                );
+                let ab =
+                    crate::guard::opt_slice(a.vals as *const u8, nv * size_of::<SiftColValueC>());
+                let bb =
+                    crate::guard::opt_slice(b.vals as *const u8, nv * size_of::<SiftColValueC>());
                 if ab == bb {
                     continue;
                 }
@@ -545,8 +541,8 @@ unsafe fn sig_same(
                 }
                 if is_str && y.len > 0 {
                     let (xs, ys) = (
-                        core::slice::from_raw_parts(x.v as *const u8, y.len as usize),
-                        core::slice::from_raw_parts(y.v as *const u8, y.len as usize),
+                        crate::guard::opt_slice(x.v as *const u8, y.len as usize),
+                        crate::guard::opt_slice(y.v as *const u8, y.len as usize),
                     );
                     if xs != ys {
                         return false;

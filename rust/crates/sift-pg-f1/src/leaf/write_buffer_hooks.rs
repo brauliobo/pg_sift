@@ -74,7 +74,10 @@ pub(crate) unsafe fn wbuf_or_ovf_cb_rs(dir: *mut c_void, arg: *mut OvfArgC) {
 }
 pub(crate) unsafe fn wbuf_set_ref_cb_rs(dir: *mut c_void, arg: *mut c_void) {
     unsafe {
-        let target = *arg.cast::<u64>();
+        if arg.is_null() {
+            return;
+        }
+        let target = core::ptr::read_unaligned(arg.cast::<u64>());
         let mut nsegs = 0;
         let segs = sift_r3_dir_segs_raw_ptr(dir, &mut nsegs);
         for i in 0..(nsegs.max(0) as usize) {

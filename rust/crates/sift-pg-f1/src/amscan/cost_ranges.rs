@@ -183,7 +183,7 @@ pub unsafe fn sift_rs_range_meets_i64(
     if nset <= 0 {
         return false;
     }
-    let s = unsafe { core::slice::from_raw_parts(set, nset as usize) };
+    let s = unsafe { crate::guard::opt_slice(set, nset as usize) };
     let idx = s.partition_point(|&v| v < zlo);
     idx < s.len() && s[idx] <= zhi
 }

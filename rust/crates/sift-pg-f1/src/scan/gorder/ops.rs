@@ -54,8 +54,8 @@ pub unsafe fn sift_rs_col_gorder_strrank(
         let g = gorder_mem(src, j, v);
         if (*g).plen > 0 {
             let n = (len.min((*g).plen)) as usize;
-            let a = core::slice::from_raw_parts(s as *const u8, n);
-            let b = core::slice::from_raw_parts((*g).pre as *const u8, n);
+            let a = crate::guard::opt_slice(s as *const u8, n);
+            let b = crate::guard::opt_slice((*g).pre as *const u8, n);
             match a.cmp(b) {
                 Ordering::Less => return Ok(0),
                 Ordering::Greater => return Ok((*g).nvals),
@@ -601,7 +601,7 @@ pub unsafe fn sift_rs_col_gorder_exact(
                 return Ok(-2);
             }
             if (*x).ndead > 0
-                && core::slice::from_raw_parts((*x).dead, (*x).ndead as usize)
+                && crate::guard::opt_slice((*x).dead, (*x).ndead as usize)
                     .binary_search(&tid)
                     .is_ok()
             {

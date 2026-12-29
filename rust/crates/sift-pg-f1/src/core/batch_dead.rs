@@ -5,7 +5,7 @@ use crate::table::col::dict::{SiftCDictC, cdict_reset};
 use crate::table::host_helpers::{host_alloc, host_free};
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_col_api::schema::SIFT_COLD_FOUND;
 pub unsafe extern "C" fn sift_cbatch_mark_dead(b: *mut SiftColBatchC, keys: *const u64, n: c_int) {
@@ -33,9 +33,9 @@ pub unsafe extern "C" fn sift_cbatch_mark_dead(b: *mut SiftColBatchC, keys: *con
             br.deadrows = (words as u32) * 64;
         }
         let (bkeys, kslice, dead) = (
-            slice::from_raw_parts(br.keys, br.nrows as usize),
-            slice::from_raw_parts(keys, n as usize),
-            slice::from_raw_parts_mut(br.dead, (br.deadrows / 64) as usize),
+            crate::guard::opt_slice(br.keys, br.nrows as usize),
+            crate::guard::opt_slice(keys, n as usize),
+            crate::guard::opt_slice_mut(br.dead, (br.deadrows / 64) as usize),
         );
         let mut r = 0usize;
         for &key in kslice {
@@ -80,7 +80,7 @@ pub unsafe fn sift_cfound_create(
         }
         let sr = &*schema;
         let ncols = sr.ncols.max(0) as usize;
-        let cols = slice::from_raw_parts(sr.cols, ncols);
+        let cols = crate::guard::opt_slice(sr.cols, ncols);
         let mut first = ncols as i32;
         let mut end: c_int = 0;
         for (i, cdef) in cols.iter().enumerate() {

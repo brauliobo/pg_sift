@@ -469,7 +469,7 @@ pub unsafe fn sift_cseg_unit_lower_bound(s: &SiftColSegmentC, sb: u32) -> u32 {
     if nsb == 0 {
         return 0;
     }
-    let dir = unsafe { core::slice::from_raw_parts(s.sbdir, nsb as usize) };
+    let dir = unsafe { crate::guard::opt_slice(s.sbdir, nsb as usize) };
     let id0 = dir[0].id;
     let id_last = dir[(nsb - 1) as usize].id;
     if sb <= id0 {

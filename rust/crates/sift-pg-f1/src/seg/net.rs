@@ -337,7 +337,7 @@ pub(crate) unsafe fn net_unit(
         }
         let mut dead = Vec::with_capacity((ndead as usize) + 1);
         {
-            let live_words = core::slice::from_raw_parts(live, col_nwords(r.nrows));
+            let live_words = crate::guard::opt_slice(live, col_nwords(r.nrows));
             for (w, &lw) in live_words.iter().enumerate() {
                 let mut x = !lw;
                 while x != 0 && dead.len() < (ndead as usize) {
