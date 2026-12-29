@@ -10,7 +10,7 @@ unsafe extern "C" {
     pub(super) fn sift_leaf_rows(ps: *const c_void) -> f64;
     pub(super) fn sift_leaf_store(tuple: *mut c_void, slot: *mut sift_abi::HostSlot);
     pub(super) fn sift_leaf_outer(ec: *mut c_void, slot: *mut c_void);
-    pub(super) fn sift_leaf_int_key(typ: u32, val: i64) -> u64;
+    pub(crate) fn sift_leaf_int_key(typ: u32, val: i64) -> u64;
     pub(super) fn sift_leaf_sort_key(ss: *mut c_void, i: i32) -> *mut c_void;
     pub(super) fn sift_leaf_first_bytes(cx: *mut c_void, slot: *mut c_void) -> u64;
     pub(super) fn sift_leaf_reset_row(ps: *mut c_void);
@@ -37,12 +37,11 @@ unsafe extern "C" {
     ) -> bool;
     pub(super) fn sift_leaf_bytes(set: *const c_void) -> u64;
 }
-use crate::abi::pg_sys::ExecDropSingleTupleTableSlot;
-use crate::abi::pg_sys::{proc_exit_inprogress, sift_gpu_mode};
-use crate::pg::externs::MyProcNumber;
-use crate::pg::externs::sift_rs_owned_drop;
-use crate::pg::externs::{GetCurrentTimestamp, IsTransactionState, get_hash_memory_limit, kill};
-use crate::pg::externs::{MemoryContextMemAllocated, MemoryContextReset, MyProcPid};
+use crate::abi::pg_sys::{ExecDropSingleTupleTableSlot, proc_exit_inprogress, sift_gpu_mode};
+use crate::pg::externs::{
+    GetCurrentTimestamp, IsTransactionState, MemoryContextMemAllocated, MemoryContextReset,
+    MyProcNumber, MyProcPid, get_hash_memory_limit, kill, sift_rs_owned_drop,
+};
 use crate::shared::externs::{tuplesort_end, tuplestore_end};
 use crate::shared::f2::storage::ESRCH;
 use core::ffi::{c_int, c_void};

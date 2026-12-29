@@ -267,19 +267,18 @@ pub unsafe fn key_cmp(
     }
 }
 pub unsafe fn resize(ps: &mut CPartSort, cap: u32) -> Result<(), sift_host::SiftError> {
-    let cap_u = cap as usize;
-    let fresh = ps.cap == 0;
-    let grow =
-        |old: *mut u8, bytes: usize, align: usize| -> Result<*mut u8, sift_host::SiftError> {
-            unsafe {
+    unsafe {
+        let cap_u = cap as usize;
+        let fresh = ps.cap == 0;
+        let grow =
+            |old: *mut u8, bytes: usize, align: usize| -> Result<*mut u8, sift_host::SiftError> {
                 if fresh {
                     crate::common::pg_alloc_bytes(ps.cx, bytes, align, false)
                 } else {
                     crate::common::pg_realloc_bytes(old, bytes)
                 }
-            }
-        };
-    unsafe {
+            };
+
         for c in 0..(ps.spec.ncols as usize) {
             let pc = &mut ps.col[c];
             pc.data = grow(pc.data.cast(), pc.esz * cap_u, align_of::<CSiftStrView>())?.cast();
@@ -292,8 +291,9 @@ pub unsafe fn resize(ps: &mut CPartSort, cap: u32) -> Result<(), sift_host::Sift
             *pp = grow((*pp).cast(), cap_u * size_of::<i64>(), 8)?.cast();
         }
         ps.cap = cap;
+
+        Ok(())
     }
-    Ok(())
 }
 pub unsafe fn arena_copy(
     ps: &mut CPartSort,

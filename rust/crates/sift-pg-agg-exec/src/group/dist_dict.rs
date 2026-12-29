@@ -1,5 +1,4 @@
-use crate::abi::agg::CSiftKeyDict;
-use crate::abi::agg::{CAggSet, CSiftAggGroup};
+use crate::abi::agg::{CAggSet, CSiftAggGroup, CSiftKeyDict};
 use crate::abi::vec::CSiftAggSlot64;
 use crate::c::sift_host_free;
 use crate::common::{alloc_pg_bytes, vec_is_valid};

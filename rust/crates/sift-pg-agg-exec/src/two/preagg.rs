@@ -70,21 +70,20 @@ unsafe fn preagg_arm_plan(
             return Ok(false);
         }
         let mut eligible_value = false;
-        {
-            super::abi::check(pg::sift_two_pg_bind(
-                &mut eligible_value,
-                i64::from(arm_idx),
-                i64::from(id_attno),
-                st_ptr.cast(),
-                estate.cast(),
-                subplan.cast(),
-                custom_scan.cast(),
-                spine_cell_keys.cast(),
-                spine_join_keys.cast(),
-                plan_ptr as usize as u64,
-                eb,
-            ))
-        }?;
+
+        super::abi::check(pg::sift_two_pg_bind(
+            &mut eligible_value,
+            i64::from(arm_idx),
+            i64::from(id_attno),
+            st_ptr.cast(),
+            estate.cast(),
+            subplan.cast(),
+            custom_scan.cast(),
+            spine_cell_keys.cast(),
+            spine_join_keys.cast(),
+            plan_ptr as usize as u64,
+            eb,
+        ))?;
         if !eligible_value {
             return Ok(false);
         }
@@ -118,31 +117,27 @@ unsafe fn two_spine_unique_for_outer(
                 continue;
             }
             let e = list_nth_ptr(st.inputs, c_int::from(key.attno) - 1);
-            let usable = {
-                super::ops::spine_expr_ok(st.spec.cast(), i64::from(k), e.cast())
-                    .map_err(|e| crate::guard::write_error(eb, &e))
-            }?;
+            let usable = super::ops::spine_expr_ok(st.spec.cast(), i64::from(k), e.cast())
+                .map_err(|e| crate::guard::write_error(eb, &e))?;
             if !usable {
                 continue;
             }
-            let (ety, _, _, ecoll) = { pg_expr_type_info(e, eb) }?;
+            let (ety, _, _, ecoll) = pg_expr_type_info(e, eb)?;
             if ety != key.typid {
                 continue;
             }
             if n >= SIFT_AGG_MAX_KEYS {
                 break;
             }
-            exprs = { pg_lappend(exprs, e, eb) }?;
+            exprs = pg_lappend(exprs, e, eb)?;
             colls[n] = if key.collid != 0 { key.collid } else { ecoll };
             n += 1;
         }
-        let res = {
+        let res =
             super::ops_exec::unique_keys(hash.cast(), exprs.cast(), colls.as_mut_ptr().cast())
-                .map_err(|e| crate::guard::write_error(eb, &e))
-        };
-        {
-            pg_list_free(exprs)
-        };
+                .map_err(|e| crate::guard::write_error(eb, &e));
+
+        pg_list_free(exprs);
         res
     }
 }
@@ -218,30 +213,26 @@ pub unsafe fn two_run_preagg(
         let mut non_disjoint: *mut PgBitmapset = ptr::null_mut();
         for a in 0..narms {
             if !{ pg_bms_is_member(a, st.disjoint_arms) } {
-                non_disjoint = { pg_bms_add_member(non_disjoint, a, eb) }?;
+                non_disjoint = pg_bms_add_member(non_disjoint, a, eb)?;
             }
         }
-        let candidate_pair = { pg_bms_num_members(non_disjoint) } == 2;
+        let candidate_pair = pg_bms_num_members(non_disjoint) == 2;
         let mut subs = vec![ptr::null_mut(); narms as usize];
         let mut csss = vec![ptr::null_mut(); narms as usize];
         let mut ists = vec![ptr::null_mut(); narms as usize];
         let mut plan_size = 0; // sizeof(SiftTwoExtPlan)
-        { super::abi::check(pg::sift_two_pg_size(&mut plan_size)) }?;
+        super::abi::check(pg::sift_two_pg_size(&mut plan_size))?;
         let plan_sz = plan_size as usize;
-        let plans_raw = {
-            sift_host_alloc(
-                st.gcx,
-                ptr::null_mut(),
-                (narms as usize) * plan_sz,
-                0,
-                true,
-                eb,
-            )
-        };
+        let plans_raw = sift_host_alloc(
+            st.gcx,
+            ptr::null_mut(),
+            (narms as usize) * plan_sz,
+            0,
+            true,
+            eb,
+        );
         if plans_raw.is_null() {
-            {
-                pg_bms_free(non_disjoint)
-            };
+            pg_bms_free(non_disjoint);
             return Err(SiftStatus::ErrOom);
         }
         let plan_at =
@@ -258,7 +249,7 @@ pub unsafe fn two_run_preagg(
         };
         let mut eligible: *mut PgBitmapset = ptr::null_mut();
         for a in 0..narms {
-            let arm_disjoint = !multi || { pg_bms_is_member(a, st.disjoint_arms) };
+            let arm_disjoint = !multi || pg_bms_is_member(a, st.disjoint_arms);
             let raw_id = if !multi { st.id_attno } else { arm_id_of(a) };
             let id_att = if arm_disjoint || candidate_pair {
                 raw_id
@@ -266,23 +257,21 @@ pub unsafe fn two_run_preagg(
                 0
             };
             let arm = list_nth_ptr(st.arms, a);
-            if {
-                preagg_arm_plan(
-                    st_ptr,
-                    estate,
-                    a,
-                    arm.cast(),
-                    id_att,
-                    spine_cell_keys,
-                    spine_join_keys,
-                    &mut subs[a as usize],
-                    &mut csss[a as usize],
-                    &mut ists[a as usize],
-                    plan_at(a),
-                    eb,
-                )
-            }? {
-                eligible = { pg_bms_add_member(eligible, a, eb) }?;
+            if preagg_arm_plan(
+                st_ptr,
+                estate,
+                a,
+                arm.cast(),
+                id_att,
+                spine_cell_keys,
+                spine_join_keys,
+                &mut subs[a as usize],
+                &mut csss[a as usize],
+                &mut ists[a as usize],
+                plan_at(a),
+                eb,
+            )? {
+                eligible = pg_bms_add_member(eligible, a, eb)?;
             }
         }
         let mut has_pair = false;
@@ -315,32 +304,29 @@ pub unsafe fn two_run_preagg(
                 return Ok(false);
             }
             let mut dist_id_rewrite_id = 0;
-            {
-                super::abi::check(pg::sift_two_pg_dist_id(
-                    (plan_at(a)).cast(),
-                    &mut dist_id_rewrite_id,
-                ))
-            }?;
+
+            super::abi::check(pg::sift_two_pg_dist_id(
+                (plan_at(a)).cast(),
+                &mut dist_id_rewrite_id,
+            ))?;
             let rewrite_id = dist_id_rewrite_id;
             Ok(rewrite_id == 0)
         };
-        if multi && { pg_bms_num_members(non_disjoint) } > 0 {
-            has_pair = {
-                two_find_per_gran_pair(
-                    st.spec,
-                    st.inputs,
-                    st.dims,
-                    st.ndims,
-                    st.dim_kind,
-                    non_disjoint,
-                    eligible,
-                    plans_raw.cast(),
-                    &mut pair_a0,
-                    &mut pair_a1,
-                    &mut pair_sub_ecol,
-                    eb,
-                )
-            }?;
+        if multi && pg_bms_num_members(non_disjoint) > 0 {
+            has_pair = two_find_per_gran_pair(
+                st.spec,
+                st.inputs,
+                st.dims,
+                st.ndims,
+                st.dim_kind,
+                non_disjoint,
+                eligible,
+                plans_raw.cast(),
+                &mut pair_a0,
+                &mut pair_a1,
+                &mut pair_sub_ecol,
+                eb,
+            )?;
             if !has_pair {
                 let mut a = -1;
                 loop {
@@ -352,12 +338,11 @@ pub unsafe fn two_run_preagg(
                         continue;
                     }
                     let mut dist_id_rewrite_id = 0;
-                    {
-                        super::abi::check(pg::sift_two_pg_dist_id(
-                            (plan_at(a)).cast(),
-                            &mut dist_id_rewrite_id,
-                        ))
-                    }?;
+
+                    super::abi::check(pg::sift_two_pg_dist_id(
+                        (plan_at(a)).cast(),
+                        &mut dist_id_rewrite_id,
+                    ))?;
                     let rewrite_id = dist_id_rewrite_id;
                     if rewrite_id == 0 {
                         continue;
@@ -368,10 +353,9 @@ pub unsafe fn two_run_preagg(
                 }
             }
         }
-        {
-            pg_bms_free(non_disjoint)
-        };
-        if { pg_bms_num_members(eligible) } == 0 {
+
+        pg_bms_free(non_disjoint);
+        if pg_bms_num_members(eligible) == 0 {
             return Ok(false);
         }
         let mut order = vec![0; narms as usize];
@@ -384,7 +368,7 @@ pub unsafe fn two_run_preagg(
         let mut rem_arms: *mut c_void = ptr::null_mut();
         let mut rem_ids: *mut PgList = ptr::null_mut();
         let mut bailed = false;
-        let (custom_ps, scan_desc) = { super::abi::scan_slots(st_ptr.cast()) }?;
+        let (custom_ps, scan_desc) = super::abi::scan_slots(st_ptr.cast())?;
         let run_res = (|| -> Result<(), SiftStatus> {
             if st.ndims == 1 {
                 hash = super::hash::two_hash_new(
@@ -399,17 +383,16 @@ pub unsafe fn two_run_preagg(
                     eligible = ptr::null_mut();
                     has_pair = false;
                 } else {
-                    let unique_spine = { two_spine_unique_for_outer(st, hash, eb) }?;
+                    let unique_spine = two_spine_unique_for_outer(st, hash, eb)?;
                     if !unique_spine {
                         for a in 0..narms {
                             if pg_bms_is_member(a, eligible) {
                                 let mut dist_id_rewrite_id = 0;
-                                {
-                                    super::abi::check(pg::sift_two_pg_dist_id(
-                                        (plan_at(a)).cast(),
-                                        &mut dist_id_rewrite_id,
-                                    ))
-                                }?;
+
+                                super::abi::check(pg::sift_two_pg_dist_id(
+                                    (plan_at(a)).cast(),
+                                    &mut dist_id_rewrite_id,
+                                ))?;
                                 let rewrite_id = dist_id_rewrite_id;
                                 if rewrite_id != 0
                                     && !replan_no_dist(a, &mut subs, &mut csss, &mut ists, eb)?
@@ -431,65 +414,58 @@ pub unsafe fn two_run_preagg(
                         has_pair = false;
                     }
                 }
-                if { pg_bms_num_members(eligible) } == 0 {
-                    fold = { two_open_fold_inner(st_ptr, &mut *eb) }?;
-                    { two_fold_hashed(st_ptr, fold, hash, eb) }?;
+                if pg_bms_num_members(eligible) == 0 {
+                    fold = two_open_fold_inner(st_ptr, &mut *eb)?;
+                    two_fold_hashed(st_ptr, fold, hash, eb)?;
                 }
             }
-            if { pg_bms_num_members(eligible) } > 0 {
+            if pg_bms_num_members(eligible) > 0 {
                 let mut shared_done: *mut PgBitmapset = ptr::null_mut();
                 let mut shared_bailed: *mut PgBitmapset = ptr::null_mut();
                 let mut data_bailed = false;
                 if has_pair {
-                    let rok = {
-                        two_pair_rollup_ok(
-                            st.spec,
-                            ists[pair_a0 as usize],
-                            ists[pair_a1 as usize],
-                            plan_at(pair_a0),
-                            plan_at(pair_a1),
-                            pair_sub_ecol,
-                            eb,
-                        )
-                    }?;
-                    {
-                        super::abi::check(pg::sift_two_pg_disjoint(
-                            rok,
-                            i64::from(pair_sub_ecol),
-                            (ists[pair_a0 as usize]).cast(),
-                            (plan_at(pair_a0)).cast(),
-                            (plan_at(pair_a1)).cast(),
-                            st.gcx.cast(),
-                        ))
-                    }?;
+                    let rok = two_pair_rollup_ok(
+                        st.spec,
+                        ists[pair_a0 as usize],
+                        ists[pair_a1 as usize],
+                        plan_at(pair_a0),
+                        plan_at(pair_a1),
+                        pair_sub_ecol,
+                        eb,
+                    )?;
+
+                    super::abi::check(pg::sift_two_pg_disjoint(
+                        rok,
+                        i64::from(pair_sub_ecol),
+                        (ists[pair_a0 as usize]).cast(),
+                        (plan_at(pair_a0)).cast(),
+                        (plan_at(pair_a1)).cast(),
+                        st.gcx.cast(),
+                    ))?;
                 }
-                if !multi || { pg_bms_num_members(eligible) } >= 2 {
-                    {
-                        super::ops_exec::run_cohorts(
-                            st_ptr,
-                            estate,
-                            order.as_ptr().cast_mut().cast(),
-                            eligible,
-                            subs.as_mut_ptr().cast(),
-                            csss.as_mut_ptr().cast(),
-                            ists.as_mut_ptr() as usize as u64,
-                            plans_raw as usize as u64,
-                            hash as usize as u64,
-                            (&raw mut fold) as usize as u64,
-                            (&raw mut shared_done) as usize as u64,
-                            (&raw mut shared_bailed) as usize as u64,
-                            i64::from(nord),
-                            i64::from(narms),
-                            i64::from(pair_a0),
-                            i64::from(pair_a1),
-                            has_pair,
-                        )
-                        .map_err(|e| crate::guard::write_error(eb, &e))
-                    }?;
+                if !multi || pg_bms_num_members(eligible) >= 2 {
+                    super::ops_exec::run_cohorts(
+                        st_ptr,
+                        estate,
+                        order.as_ptr().cast_mut().cast(),
+                        eligible,
+                        subs.as_mut_ptr().cast(),
+                        csss.as_mut_ptr().cast(),
+                        ists.as_mut_ptr() as usize as u64,
+                        plans_raw as usize as u64,
+                        hash as usize as u64,
+                        (&raw mut fold) as usize as u64,
+                        (&raw mut shared_done) as usize as u64,
+                        (&raw mut shared_bailed) as usize as u64,
+                        i64::from(nord),
+                        i64::from(narms),
+                        i64::from(pair_a0),
+                        i64::from(pair_a1),
+                        has_pair,
+                    )
+                    .map_err(|e| crate::guard::write_error(eb, &e))?;
                     if !multi {
-                        {
-                            pg_bms_free(shared_bailed)
-                        };
+                        pg_bms_free(shared_bailed);
                         shared_bailed = ptr::null_mut();
                     }
                 }
@@ -498,53 +474,50 @@ pub unsafe fn two_run_preagg(
                     if pg_bms_is_member(a, shared_done) {
                         continue;
                     }
-                    let mut run_preagg = { pg_bms_is_member(a, eligible) }
-                        && !{ pg_bms_is_member(a, shared_bailed) };
+                    let mut run_preagg =
+                        pg_bms_is_member(a, eligible) && !{ pg_bms_is_member(a, shared_bailed) };
                     let mut dec = CTwoArmRunDecision::default();
-                    {
-                        sift_rs_two_select_arm_mode(
-                            multi,
-                            pg_bms_is_member(a, st.disjoint_arms),
-                            has_pair,
-                            pair_a0,
-                            pair_a1,
-                            a,
-                            !fold.is_null(),
-                            !hash.is_null(),
-                            run_preagg,
-                            &mut dec,
-                        );
-                    }
+
+                    sift_rs_two_select_arm_mode(
+                        multi,
+                        pg_bms_is_member(a, st.disjoint_arms),
+                        has_pair,
+                        pair_a0,
+                        pair_a1,
+                        a,
+                        !fold.is_null(),
+                        !hash.is_null(),
+                        run_preagg,
+                        &mut dec,
+                    );
+
                     if run_preagg && dec.defer && data_bailed && !rem_arms.is_null() {
                         let arm = list_nth_ptr(st.arms, a);
-                        let can_add = {
-                            super::ops_exec::stream_can_add(
-                                rem_arms.cast(),
-                                rem_ids,
-                                arm.cast(),
-                                st.gcx.cast(),
-                                i64::from(arm_id_of(a)),
-                            )
-                            .map_err(|e| crate::guard::write_error(eb, &e))
-                        }?;
+                        let can_add = super::ops_exec::stream_can_add(
+                            rem_arms.cast(),
+                            rem_ids,
+                            arm.cast(),
+                            st.gcx.cast(),
+                            i64::from(arm_id_of(a)),
+                        )
+                        .map_err(|e| crate::guard::write_error(eb, &e))?;
                         if can_add {
                             run_preagg = false;
                         }
                     }
                     let mut should_run = false;
-                    {
-                        super::abi::check(pg::sift_two_pg_bail(
-                            run_preagg,
-                            &mut should_run,
-                            i64::from(a),
-                            st_ptr.cast(),
-                            (ists[a as usize]).cast(),
-                            (plan_at(a)).cast(),
-                            (&raw mut data_bailed).cast(),
-                            hash.cast(),
-                            eb,
-                        ))
-                    }?;
+
+                    super::abi::check(pg::sift_two_pg_bail(
+                        run_preagg,
+                        &mut should_run,
+                        i64::from(a),
+                        st_ptr.cast(),
+                        (ists[a as usize]).cast(),
+                        (plan_at(a)).cast(),
+                        (&raw mut data_bailed).cast(),
+                        hash.cast(),
+                        eb,
+                    ))?;
                     if run_preagg {
                         opened_arm = a;
                         run_preagg = should_run;
@@ -554,50 +527,44 @@ pub unsafe fn two_run_preagg(
                     }
                     let run_with_bail =
                         |f: *mut TwoFold, eb_in: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
-                            {
-                                super::abi::check(pg::sift_two_pg_bind_star(
-                                    dec.bail_no_cube,
-                                    (plan_at(a)).cast(),
-                                ))
-                            }?;
-                            {
-                                run_preagg_arm(
-                                    st_ptr,
-                                    estate,
-                                    subs[a as usize],
-                                    csss[a as usize],
-                                    (ists[a as usize]).cast(),
-                                    st.spec,
-                                    plan_at(a).cast(),
-                                    hash,
-                                    f,
-                                    dec.allow_bail,
-                                    eb_in,
-                                )
-                            }
+                            super::abi::check(pg::sift_two_pg_bind_star(
+                                dec.bail_no_cube,
+                                (plan_at(a)).cast(),
+                            ))?;
+
+                            run_preagg_arm(
+                                st_ptr,
+                                estate,
+                                subs[a as usize],
+                                csss[a as usize],
+                                (ists[a as usize]).cast(),
+                                st.spec,
+                                plan_at(a).cast(),
+                                hash,
+                                f,
+                                dec.allow_bail,
+                                eb_in,
+                            )
                         };
                     if dec.mode == 1 {
                         if a == pair_a0 {
                             if fold.is_null() {
-                                fold = { two_open_fold_inner(st_ptr, &mut *eb) }?;
+                                fold = two_open_fold_inner(st_ptr, &mut *eb)?;
                             }
                             let mut left_id = 0;
-                            {
-                                super::abi::check(pg::sift_two_pg_dist_id(
-                                    (plan_at(pair_a0)).cast(),
-                                    &mut left_id,
-                                ))
-                            }?;
+
+                            super::abi::check(pg::sift_two_pg_dist_id(
+                                (plan_at(pair_a0)).cast(),
+                                &mut left_id,
+                            ))?;
                             let mut right_id = 0;
-                            {
-                                super::abi::check(pg::sift_two_pg_dist_id(
-                                    (plan_at(pair_a1)).cast(),
-                                    &mut right_id,
-                                ))
-                            }?;
-                            {
-                                sift_two_fold_add_dist_pieces(fold, left_id | right_id)
-                            };
+
+                            super::abi::check(pg::sift_two_pg_dist_id(
+                                (plan_at(pair_a1)).cast(),
+                                &mut right_id,
+                            ))?;
+
+                            sift_two_fold_add_dist_pieces(fold, left_id | right_id);
                         }
                         run_preagg = run_with_bail(fold, eb)?;
                         if !run_preagg {
@@ -605,7 +572,7 @@ pub unsafe fn two_run_preagg(
                         }
                     } else if dec.mode == 2 {
                         if fold.is_null() {
-                            fold = { two_open_fold_inner(st_ptr, &mut *eb) }?;
+                            fold = two_open_fold_inner(st_ptr, &mut *eb)?;
                         }
                         run_preagg = run_with_bail(fold, eb)?;
                         if !run_preagg && dec.defer {
@@ -614,18 +581,17 @@ pub unsafe fn two_run_preagg(
                     } else if dec.mode == 3 {
                         let mut spec_ptr = core::ptr::null_mut();
                         let mut fold_ptr = core::ptr::null_mut();
-                        {
-                            super::abi::check(pg::sift_two_pg_fold(
-                                st.ndims == 1 && dk0 == TWO_DIM_SPINE_LEFT,
-                                dec.bail_no_cube,
-                                st_ptr.cast(),
-                                (plan_at(a)).cast(),
-                                scan_desc.cast(),
-                                &mut spec_ptr,
-                                &mut fold_ptr,
-                                eb,
-                            ))
-                        }?;
+
+                        super::abi::check(pg::sift_two_pg_fold(
+                            st.ndims == 1 && dk0 == TWO_DIM_SPINE_LEFT,
+                            dec.bail_no_cube,
+                            st_ptr.cast(),
+                            (plan_at(a)).cast(),
+                            scan_desc.cast(),
+                            &mut spec_ptr,
+                            &mut fold_ptr,
+                            eb,
+                        ))?;
                         let outer_spec = spec_ptr.cast::<crate::abi::spec::CSiftAggSpec>();
                         let afold = fold_ptr.cast::<TwoFold>();
                         active_grp = sift_two_fold_group(afold).cast();
@@ -633,22 +599,20 @@ pub unsafe fn two_run_preagg(
                             fold = afold;
                             st.group = active_grp;
                         }
-                        let used_scope = {
-                            super::ops_exec::scope_level(
-                                st_ptr,
-                                estate,
-                                (ists[a as usize]).cast(),
-                                (csss[a as usize]).cast(),
-                                outer_spec.cast(),
-                                active_grp.cast(),
-                                plan_at(a) as usize as u64,
-                                hash as usize as u64,
-                                list_nth_ptr(st.arms, a) as usize as u64,
-                            )
-                            .map_err(|e| crate::guard::write_error(eb, &e))
-                        }?;
-                        run_preagg = used_scope || {
-                            run_preagg_arm(
+                        let used_scope = super::ops_exec::scope_level(
+                            st_ptr,
+                            estate,
+                            (ists[a as usize]).cast(),
+                            (csss[a as usize]).cast(),
+                            outer_spec.cast(),
+                            active_grp.cast(),
+                            plan_at(a) as usize as u64,
+                            hash as usize as u64,
+                            list_nth_ptr(st.arms, a) as usize as u64,
+                        )
+                        .map_err(|e| crate::guard::write_error(eb, &e))?;
+                        run_preagg = used_scope
+                            || run_preagg_arm(
                                 st_ptr,
                                 estate,
                                 subs[a as usize],
@@ -660,41 +624,34 @@ pub unsafe fn two_run_preagg(
                                 afold,
                                 dec.allow_bail,
                                 eb,
-                            )
-                        }?;
+                            )?;
                         if !run_preagg {
                             if !multi {
                                 fold = ptr::null_mut();
                             }
                             st.group = ptr::null_mut();
-                            {
-                                super::ops::free_group(active_grp.cast())
-                                    .map_err(|e| crate::guard::write_error(eb, &e))
-                            }?;
+
+                            super::ops::free_group(active_grp.cast())
+                                .map_err(|e| crate::guard::write_error(eb, &e))?;
                         }
                         if run_preagg && multi {
-                            let folded_group = {
-                                super::abi::output(|out| {
-                                    crate::common::status(
-                                        super::fold::sift_rs_two_fold_finish(afold, out),
-                                        &mut *eb,
-                                    )
-                                })
-                            }?;
+                            let folded_group = super::abi::output(|out| {
+                                crate::common::status(
+                                    super::fold::sift_rs_two_fold_finish(afold, out),
+                                    &mut *eb,
+                                )
+                            })?;
                             st.cells += sift_two_fold_cells(afold);
                             let idx = st.n_arm_groups as usize;
-                            {
-                                *st.arm_groups.add(idx) = folded_group
-                            };
+
+                            *st.arm_groups.add(idx) = folded_group;
                             st.n_arm_groups += 1;
                         }
                         active_grp = ptr::null_mut();
                     }
                     if opened_arm >= 0 {
-                        {
-                            super::ops_exec::clear_star((ists[a as usize]).cast(), run_preagg)
-                                .map_err(|e| crate::guard::write_error(eb, &e))
-                        }?;
+                        super::ops_exec::clear_star((ists[a as usize]).cast(), run_preagg)
+                            .map_err(|e| crate::guard::write_error(eb, &e))?;
                         opened_arm = -1;
                     }
                     if !run_preagg {
@@ -706,27 +663,21 @@ pub unsafe fn two_run_preagg(
                         if has_pair && a == pair_a0 {
                             eligible = pg_bms_del_member(eligible, pair_a1, eb)?;
                         }
-                        let raises = {
-                            super::ops_exec::projection_raises(arm.cast())
-                                .map_err(|e| crate::guard::write_error(eb, &e))
-                        }?;
-                        if (dec.defer || (multi && { pg_bms_is_member(a, shared_bailed) }))
-                            && !raises
-                        {
-                            rem_arms = ({ pg_lappend(rem_arms.cast(), arm, eb) }?).cast();
-                            rem_ids = { pg_lappend_int(rem_ids, arm_id_of(a), eb) }?;
+                        let raises = super::ops_exec::projection_raises(arm.cast())
+                            .map_err(|e| crate::guard::write_error(eb, &e))?;
+                        if (dec.defer || (multi && pg_bms_is_member(a, shared_bailed))) && !raises {
+                            rem_arms = (pg_lappend(rem_arms.cast(), arm, eb)?).cast();
+                            rem_ids = pg_lappend_int(rem_ids, arm_id_of(a), eb)?;
                             continue;
                         }
                         for &ob in order.iter().take(nord as usize).skip(oi + 1) {
                             if pg_bms_is_member(ob, eligible) {
-                                {
-                                    super::ops_exec::detach_arm((ists[ob as usize]).cast())
-                                        .map_err(|e| crate::guard::write_error(eb, &e))
-                                }?;
+                                super::ops_exec::detach_arm((ists[ob as usize]).cast())
+                                    .map_err(|e| crate::guard::write_error(eb, &e))?;
                             }
                         }
                         if fold.is_null() {
-                            fold = { two_open_fold_inner(st_ptr, &mut *eb) }?;
+                            fold = two_open_fold_inner(st_ptr, &mut *eb)?;
                         }
                         let nrem = list_len(rem_arms.cast());
                         for ri in 0..nrem {
@@ -738,50 +689,45 @@ pub unsafe fn two_run_preagg(
                                 &mut *eb,
                             ))?;
                         }
-                        {
-                            pg_list_free(rem_arms.cast())
-                        };
-                        {
-                            pg_list_free(rem_ids)
-                        };
+
+                        pg_list_free(rem_arms.cast());
+
+                        pg_list_free(rem_ids);
                         rem_arms = ptr::null_mut();
                         rem_ids = ptr::null_mut();
-                        {
-                            super::abi::check(super::fold::sift_rs_two_fold_arm(
-                                fold,
-                                arm.cast(),
-                                hash.cast(),
-                                &mut *eb,
-                            ))
-                        }?;
+
+                        super::abi::check(super::fold::sift_rs_two_fold_arm(
+                            fold,
+                            arm.cast(),
+                            hash.cast(),
+                            &mut *eb,
+                        ))?;
                     }
                 }
                 if !bailed {
                     let nrem = list_len(rem_arms.cast());
                     let mut stream_fold: *mut TwoFold = ptr::null_mut();
                     if nrem >= 2 {
-                        let stream_group = {
-                            super::ops_exec::run_stream(
-                                st_ptr,
-                                rem_arms.cast(),
-                                rem_ids,
-                                if !hash.is_null() {
-                                    dm0
-                                } else {
-                                    ptr::null_mut()
-                                },
-                                hash.cast(),
-                                fold.cast(),
-                            )
-                            .map_err(|e| crate::guard::write_error(eb, &e))
-                        }?;
+                        let stream_group = super::ops_exec::run_stream(
+                            st_ptr,
+                            rem_arms.cast(),
+                            rem_ids,
+                            if !hash.is_null() {
+                                dm0
+                            } else {
+                                ptr::null_mut()
+                            },
+                            hash.cast(),
+                            fold.cast(),
+                        )
+                        .map_err(|e| crate::guard::write_error(eb, &e))?;
                         stream_fold = stream_group.cast::<TwoFold>();
                     }
                     if !stream_fold.is_null() {
                         fold = stream_fold;
                     } else {
                         if fold.is_null() {
-                            fold = { two_open_fold_inner(st_ptr, &mut *eb) }?;
+                            fold = two_open_fold_inner(st_ptr, &mut *eb)?;
                         }
                         for ri in 0..nrem {
                             let arm = list_nth_ptr(rem_arms.cast(), ri);
@@ -794,36 +740,28 @@ pub unsafe fn two_run_preagg(
                         }
                     }
                     st.group = sift_two_fold_group(fold).cast();
-                    if !hash.is_null() && { sift_two_hash_left(hash) } {
-                        { two_fold_unmatched(st_ptr, fold, hash, eb) }?;
+                    if !hash.is_null() && sift_two_hash_left(hash) {
+                        two_fold_unmatched(st_ptr, fold, hash, eb)?;
                     }
                 }
             }
             Ok(())
         })();
         if !active_grp.is_null() && active_grp != st.group {
-            let _ = {
-                super::ops::free_group(active_grp.cast())
-                    .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
-            };
+            let _ = super::ops::free_group(active_grp.cast())
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
         }
         if !hash.is_null() {
-            {
-                sift_two_hash_close(hash)
-            };
+            sift_two_hash_close(hash);
         }
         if opened_arm >= 0 {
-            let _ = {
-                super::ops_exec::close_star((ists[opened_arm as usize]).cast())
-                    .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
-            };
+            let _ = super::ops_exec::close_star((ists[opened_arm as usize]).cast())
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
         }
-        {
-            pg_list_free(rem_arms.cast())
-        };
-        {
-            pg_list_free(rem_ids)
-        };
+
+        pg_list_free(rem_arms.cast());
+
+        pg_list_free(rem_ids);
         run_res?;
         if bailed {
             return Ok(false);

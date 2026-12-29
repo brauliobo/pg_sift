@@ -68,22 +68,19 @@ unsafe fn register_worker(shm: *mut CSiftGpuShm, err: &mut SiftErrBuf) -> Result
             software: sift_gpu_mode == SIFT_GPU_ON,
             device: [0; 64],
         };
-        {
-            copy_cstr(
-                extra.device.as_mut_ptr(),
-                extra.device.len(),
-                sift_gpu_device,
-            )
-        };
+
+        copy_cstr(
+            extra.device.as_mut_ptr(),
+            extra.device.len(),
+            sift_gpu_device,
+        );
         let mut started_value = false;
-        let st = {
-            crate::shared::externs::sift_gpu_pg_register(
-                (&raw const extra).cast_mut().cast(),
-                size_of::<WorkerExtra>() as u64,
-                &raw mut started_value,
-                err,
-            )
-        };
+        let st = crate::shared::externs::sift_gpu_pg_register(
+            (&raw const extra).cast_mut().cast(),
+            size_of::<WorkerExtra>() as u64,
+            &raw mut started_value,
+            err,
+        );
         if st != SiftStatus::Ok {
             {
                 let _ = sift_rs_gpu_worker_abandon_start(shm);
@@ -91,14 +88,12 @@ unsafe fn register_worker(shm: *mut CSiftGpuShm, err: &mut SiftErrBuf) -> Result
             return Err(st);
         }
         let started = started_value;
-        if !started && { sift_rs_gpu_worker_abandon_start(shm) } {
-            {
-                write_cstr(
-                    (*shm).last_error.as_mut_ptr(),
-                    (*shm).last_error.len(),
-                    b"no background worker could be started (max_worker_processes)",
-                );
-            }
+        if !started && sift_rs_gpu_worker_abandon_start(shm) {
+            write_cstr(
+                (*shm).last_error.as_mut_ptr(),
+                (*shm).last_error.len(),
+                b"no background worker could be started (max_worker_processes)",
+            );
         }
         Ok(started)
     }
@@ -154,10 +149,10 @@ unsafe fn host_has_device(why: &mut *const c_char) -> bool {
     unsafe {
         HOST_PROBE.with(|cell| {
             let mut h = cell.borrow_mut();
-            let dev_bytes = if { sift_gpu_device }.is_null() {
+            let dev_bytes = if sift_gpu_device.is_null() {
                 &b""[..]
             } else {
-                { CStr::from_ptr(sift_gpu_device) }.to_bytes()
+                CStr::from_ptr(sift_gpu_device).to_bytes()
             };
             let cur_len = h
                 .device
@@ -167,25 +162,21 @@ unsafe fn host_has_device(why: &mut *const c_char) -> bool {
             if !h.probed || &h.device[..cur_len] != dev_bytes {
                 let mut devs: [SiftVkDevInfo; 16] = core::mem::zeroed();
                 let mut chosen: c_int = -1;
-                let n = {
-                    sift_vk_list_devices(
-                        devs.as_mut_ptr(),
-                        devs.len() as c_int,
-                        &mut chosen,
-                        sift_gpu_device,
-                        false,
+                let n = sift_vk_list_devices(
+                    devs.as_mut_ptr(),
+                    devs.len() as c_int,
+                    &mut chosen,
+                    sift_gpu_device,
+                    false,
+                    h.why.as_mut_ptr(),
+                    h.why.len(),
+                );
+                if n >= 0 && chosen < 0 {
+                    write_cstr(
                         h.why.as_mut_ptr(),
                         h.why.len(),
-                    )
-                };
-                if n >= 0 && chosen < 0 {
-                    {
-                        write_cstr(
-                            h.why.as_mut_ptr(),
-                            h.why.len(),
-                            b"no Vulkan device that sift.gpu = auto may use",
-                        );
-                    }
+                        b"no Vulkan device that sift.gpu = auto may use",
+                    );
                 }
                 h.found = chosen >= 0;
                 h.probed = true;
@@ -218,7 +209,7 @@ pub unsafe fn gpu_conn_open(
                 return Ok(ptr::null_mut());
             }
         }
-        let shm = { attach_shm(err) }?;
+        let shm = attach_shm(err)?;
         let mut conn = Box::new(SiftGpuConn {
             shm: ptr::null_mut(),
             vk: ptr::null_mut(),
@@ -226,11 +217,10 @@ pub unsafe fn gpu_conn_open(
             error: [0; 200],
             rcx: ptr::null_mut(),
         });
-        if !shm.is_null() && { ensure_worker(shm, why, err) }? {
+        if !shm.is_null() && ensure_worker(shm, why, err)? {
             conn.shm = shm;
-            {
-                sift_rs_gpu_caps_read(shm, &mut conn.caps)
-            };
+
+            sift_rs_gpu_caps_read(shm, &mut conn.caps);
         } else if allow_local {
             let vk = sift_gpu_local_open(why);
             if vk.is_null() {
@@ -318,15 +308,15 @@ unsafe fn claim_and_fill_slot(
         }
         let s = &mut (*shm).slot[*slot_out as usize] as *mut CSiftGpuSlot;
         let stage = stage_ptr(shm, *slot_out);
-        {
-            sift_rs_gpu_fill_request(
-                s,
-                kind,
-                sift_gpu_cache_mb as u32,
-                sift_gpu_mode == SIFT_GPU_ON,
-                sift_gpu_device,
-            );
-        }
+
+        sift_rs_gpu_fill_request(
+            s,
+            kind,
+            sift_gpu_cache_mb as u32,
+            sift_gpu_mode == SIFT_GPU_ON,
+            sift_gpu_device,
+        );
+
         Ok(Some((s, stage)))
     }
 }
@@ -342,35 +332,29 @@ unsafe fn submit_or_abandon(
     unsafe {
         let mut ok = false;
         let st = if job.is_null() {
-            {
-                sift_rs_gpu_submit(
-                    shm,
-                    slot_idx,
-                    gen_id,
-                    c.error.as_mut_ptr(),
-                    c.error.len(),
-                    &mut ok,
-                    err,
-                )
-            }
+            sift_rs_gpu_submit(
+                shm,
+                slot_idx,
+                gen_id,
+                c.error.as_mut_ptr(),
+                c.error.len(),
+                &mut ok,
+                err,
+            )
         } else {
-            {
-                sift_rs_gpu_submit_paged(
-                    shm,
-                    slot_idx,
-                    gen_id,
-                    job,
-                    c.error.as_mut_ptr(),
-                    c.error.len(),
-                    &mut ok,
-                    err,
-                )
-            }
+            sift_rs_gpu_submit_paged(
+                shm,
+                slot_idx,
+                gen_id,
+                job,
+                c.error.as_mut_ptr(),
+                c.error.len(),
+                &mut ok,
+                err,
+            )
         };
         if st != SiftStatus::Ok {
-            {
-                sift_gpu_slot_abandon(shm, s, gen_id)
-            };
+            sift_gpu_slot_abandon(shm, s, gen_id);
             return Err(st);
         }
         Ok(ok)
@@ -388,59 +372,52 @@ unsafe fn remote_run_impl(
         let shm = c.shm;
         let mut gen_id = 0u32;
         let mut slot_idx = -1;
-        {
-            ptr::write_bytes(res, 0, 1)
-        };
+
+        ptr::write_bytes(res, 0, 1);
         let Some((s, stage)) =
             (claim_and_fill_slot(shm, SIFT_GPU_REQ_RUN, &mut gen_id, &mut slot_idx, err))?
         else {
-            {
-                write_cstr(
-                    c.error.as_mut_ptr(),
-                    c.error.len(),
-                    b"every slot of the GPU worker is busy",
-                )
-            };
+            write_cstr(
+                c.error.as_mut_ptr(),
+                c.error.len(),
+                b"every slot of the GPU worker is busy",
+            );
             return Ok(SIFT_VK_FAIL);
         };
-        {
-            sift_gpu_wire_layout(&mut (*s).job, job);
-            if (*s).job.wire_bytes > MAX_ALLOC_SIZE as u64 {
-                write_cstr(
-                    c.error.as_mut_ptr(),
-                    c.error.len(),
-                    b"the job exceeds the wire transfer limit",
-                );
-                sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_FREE);
-                return Ok(SIFT_VK_FAIL);
-            }
+
+        sift_gpu_wire_layout(&mut (*s).job, job);
+        if (*s).job.wire_bytes > MAX_ALLOC_SIZE as u64 {
+            write_cstr(
+                c.error.as_mut_ptr(),
+                c.error.len(),
+                b"the job exceeds the wire transfer limit",
+            );
+            sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_FREE);
+            return Ok(SIFT_VK_FAIL);
         }
-        let mut answered = { submit_or_abandon(shm, s, slot_idx, gen_id, job, c, err) }?;
+
+        let mut answered = submit_or_abandon(shm, s, slot_idx, gen_id, job, c, err)?;
         let mut vk_st = SIFT_VK_LOST;
         if answered {
-            {
-                mcxt_reset(c.rcx.cast())
-            };
+            mcxt_reset(c.rcx.cast());
             let s_st = (*s).status;
             if status_has_data(s_st) {
-                let fits = {
-                    sift_rs_gpu_result_fits_budget(
-                        sink.is_some(),
-                        (*job).host_budget,
-                        (*s).acc_bytes,
-                        (*s).cand_bytes,
-                        (*s).res.retry_words,
-                    )
-                };
+                let fits = sift_rs_gpu_result_fits_budget(
+                    sink.is_some(),
+                    (*job).host_budget,
+                    (*s).acc_bytes,
+                    (*s).cand_bytes,
+                    (*s).res.retry_words,
+                );
                 if !fits {
                     vk_st = SIFT_VK_FAIL;
-                    {
-                        write_cstr(
-                            c.error.as_mut_ptr(),
-                            c.error.len(),
-                            b"the device result exceeds the host memory budget",
-                        );
-                    }
+
+                    write_cstr(
+                        c.error.as_mut_ptr(),
+                        c.error.len(),
+                        b"the device result exceeds the host memory budget",
+                    );
+
                     answered = false;
                 } else if let Some(sink_fn) = sink {
                     let mut ok = false;
@@ -458,9 +435,7 @@ unsafe fn remote_run_impl(
                         err,
                     );
                     if st_str != SiftStatus::Ok {
-                        {
-                            sift_gpu_slot_abandon(shm, s, gen_id)
-                        };
+                        sift_gpu_slot_abandon(shm, s, gen_id);
                         return Err(st_str);
                     }
                     answered = ok;
@@ -477,34 +452,26 @@ unsafe fn remote_run_impl(
                         err,
                     );
                     if st_res != SiftStatus::Ok {
-                        {
-                            sift_gpu_slot_abandon(shm, s, gen_id)
-                        };
+                        sift_gpu_slot_abandon(shm, s, gen_id);
                         return Err(st_res);
                     }
                     answered = ok;
                 }
             } else {
-                {
-                    *res = (*s).res;
-                    (*res).acc = ptr::null_mut();
-                    (*res).cand = ptr::null_mut();
-                    (*res).retry = ptr::null_mut();
-                }
+                *res = (*s).res;
+                (*res).acc = ptr::null_mut();
+                (*res).cand = ptr::null_mut();
+                (*res).retry = ptr::null_mut();
             }
         }
         if answered {
-            {
-                vk_st = (*s).status;
-                if !status_has_data(vk_st) {
-                    copy_cstr(c.error.as_mut_ptr(), c.error.len(), (*s).error.as_ptr());
-                }
-                sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_FREE);
+            vk_st = (*s).status;
+            if !status_has_data(vk_st) {
+                copy_cstr(c.error.as_mut_ptr(), c.error.len(), (*s).error.as_ptr());
             }
+            sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_FREE);
         } else {
-            {
-                sift_gpu_slot_abandon(shm, s, gen_id)
-            };
+            sift_gpu_slot_abandon(shm, s, gen_id);
         }
         Ok(vk_st)
     }
@@ -522,14 +489,12 @@ pub unsafe fn gpu_conn_run_stream(
         if !cr.shm.is_null() {
             return remote_run_impl(cr, job, res, sink, arg, err);
         }
-        let st = {
-            sift_vk_run(
-                cr.vk,
-                job.cast::<SiftVkJob>(),
-                Some(query_cancelled),
-                res.cast::<SiftVkResult>(),
-            )
-        };
+        let st = sift_vk_run(
+            cr.vk,
+            job.cast::<SiftVkJob>(),
+            Some(query_cancelled),
+            res.cast::<SiftVkResult>(),
+        );
         if st == SIFT_VK_CANCELLED {
             let ic = sift_host_check_interrupts(err);
             ic.into_result()?;
@@ -553,9 +518,8 @@ unsafe fn resident_remote(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let shm = c.shm;
-        {
-            ptr::write_bytes(out, 0, m as usize)
-        };
+
+        ptr::write_bytes(out, 0, m as usize);
         let mut gen_id = 0u32;
         let mut slot_idx = -1;
         let Some((s, stage)) =
@@ -563,24 +527,22 @@ unsafe fn resident_remote(
         else {
             return Ok(());
         };
-        {
-            (*s).nkeys = m;
-            (*s).tables = tables;
-            ptr::copy_nonoverlapping(
-                keys.cast::<u8>(),
-                stage.cast::<u8>(),
-                (m as usize) * size_of::<SiftVkKey>(),
-            );
-        }
-        let ok = { submit_or_abandon(shm, s, slot_idx, gen_id, ptr::null(), c, err) }?;
+
+        (*s).nkeys = m;
+        (*s).tables = tables;
+        ptr::copy_nonoverlapping(
+            keys.cast::<u8>(),
+            stage.cast::<u8>(),
+            (m as usize) * size_of::<SiftVkKey>(),
+        );
+
+        let ok = submit_or_abandon(shm, s, slot_idx, gen_id, ptr::null(), c, err)?;
         if ok {
-            {
-                if (*s).status == SIFT_VK_OK {
-                    let off = sift_rs_gpu_resident_out_off(m, size_of::<SiftVkKey>());
-                    ptr::copy_nonoverlapping(stage.cast::<u8>().add(off), out, m as usize);
-                }
-                sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_FREE);
+            if (*s).status == SIFT_VK_OK {
+                let off = sift_rs_gpu_resident_out_off(m, size_of::<SiftVkKey>());
+                ptr::copy_nonoverlapping(stage.cast::<u8>().add(off), out, m as usize);
             }
+            sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_FREE);
         }
         Ok(())
     }
@@ -602,26 +564,22 @@ pub unsafe fn gpu_conn_resident(
         while from < n {
             let take = per.min(n - from);
             if !cr.shm.is_null() {
-                {
-                    resident_remote(
-                        cr,
-                        tables,
-                        keys.add(from as usize),
-                        take,
-                        resident.add(from as usize),
-                        err,
-                    )
-                }?;
+                resident_remote(
+                    cr,
+                    tables,
+                    keys.add(from as usize),
+                    take,
+                    resident.add(from as usize),
+                    err,
+                )?;
             } else {
-                {
-                    sift_vk_resident_batch(
-                        cr.vk,
-                        keys.add(from as usize)
-                            .cast::<crate::gpu::vk::abi::SiftVkKey>(),
-                        take,
-                        resident.add(from as usize),
-                    );
-                };
+                sift_vk_resident_batch(
+                    cr.vk,
+                    keys.add(from as usize)
+                        .cast::<crate::gpu::vk::abi::SiftVkKey>(),
+                    take,
+                    resident.add(from as usize),
+                );
             }
             from += per;
         }

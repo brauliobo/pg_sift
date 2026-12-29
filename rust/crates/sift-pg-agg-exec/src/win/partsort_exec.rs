@@ -163,11 +163,11 @@ unsafe fn put_held_row(ps: &mut CPartSort, i: usize) -> Result<(), SiftError> {
 }
 
 unsafe fn retain(ps: &mut CPartSort, take: &[u8]) -> Result<(), SiftError> {
-    let (old, nc) = (ps.chunks, ps.spec.ncols as usize);
-    let (mut o, mut strings) = (0usize, 0u64);
-    ps.chunks = ptr::null_mut();
-    let res = unsafe {
-        (|| -> Result<(), SiftError> {
+    unsafe {
+        let (old, nc) = (ps.chunks, ps.spec.ncols as usize);
+        let (mut o, mut strings) = (0usize, 0u64);
+        ps.chunks = ptr::null_mut();
+        let res = (|| -> Result<(), SiftError> {
             for (i, &keep) in take.iter().enumerate() {
                 if keep == 0 {
                     continue;
@@ -197,13 +197,13 @@ unsafe fn retain(ps: &mut CPartSort, take: &[u8]) -> Result<(), SiftError> {
                 o += 1;
             }
             Ok(())
-        })()
-    };
-    unsafe { free_chunks(old) };
-    res?;
-    ps.bytes = ps.row_bytes * (o as u64) + strings;
-    ps.n = o as u32;
-    Ok(())
+        })();
+        free_chunks(old);
+        res?;
+        ps.bytes = ps.row_bytes * (o as u64) + strings;
+        ps.n = o as u32;
+        Ok(())
+    }
 }
 
 unsafe fn start_spill(ps: &mut CPartSort) -> Result<(), SiftError> {
@@ -465,9 +465,11 @@ fn seal_column(ps: &mut CPartSort, c: usize, m: u16) {
                 has_nan = true;
             }
         }
-        let mut v = CSiftVec::default();
-        v.data = (*ps.obuf.add(c)).cast();
-        v.valid = valid.as_mut_ptr();
+        let mut v = CSiftVec {
+            data: (*ps.obuf.add(c)).cast(),
+            valid: valid.as_mut_ptr(),
+            ..Default::default()
+        };
         v.nan = if has_nan {
             nan.as_mut_ptr()
         } else {
@@ -492,12 +494,14 @@ unsafe fn synthetic_column(ps: &mut CPartSort, slot: usize, m: u16, peers: *cons
                 *peers.add(i)
             };
         }
-        let mut v = CSiftVec::default();
-        v.data = out.cast();
-        v.valid = ptr::null_mut();
-        v.len = m;
-        v.all_valid = true;
-        v.dense = true;
+        let mut v = CSiftVec {
+            data: out.cast(),
+            valid: ptr::null_mut(),
+            len: m,
+            all_valid: true,
+            dense: true,
+            ..Default::default()
+        };
         v.r#type = SVEC_I64;
         *ps.ovec.add(slot) = v;
     }

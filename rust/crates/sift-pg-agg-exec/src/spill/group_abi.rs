@@ -108,8 +108,7 @@ pub unsafe fn sift_dictseen_bytes(d: *const c_void) -> u64 {
 }
 pub use crate::generic::exports::{agg_gen_bytes, agg_gen_can_spill};
 pub use crate::host::genkeys_sift_agg_genkeys_is as sift_agg_genkeys_is;
-pub use crate::host::sift_agg_genkeys_bytes;
-pub use crate::host::sift_agg_genkeys_hash;
+pub use crate::host::{sift_agg_genkeys_bytes, sift_agg_genkeys_hash};
 #[inline]
 pub unsafe fn sift_agg_genkeys_reset(gk: *mut c_void) {
     unsafe { crate::host::sift_agg_genkeys_reset(gk) };

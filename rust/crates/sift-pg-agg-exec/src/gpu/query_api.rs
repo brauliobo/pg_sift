@@ -74,12 +74,10 @@ unsafe fn covered_gens(
 ) -> Result<*mut u64, SiftStatus> {
     unsafe {
         let ngran = (*plan).ngran;
-        let gens = { pg_alloc_cx(cx, (ngran.max(1) as usize) * size_of::<u64>(), false, eb) }?
-            .cast::<u64>();
+        let gens =
+            pg_alloc_cx(cx, (ngran.max(1) as usize) * size_of::<u64>(), false, eb)?.cast::<u64>();
         for i in 0..ngran {
-            {
-                *gens.add(i as usize) = granule_location(plan, i, eb)?.0
-            };
+            *gens.add(i as usize) = granule_location(plan, i, eb)?.0;
         }
         *n_out = sift_rs_gpu_dedup_gens(gens, ngran);
         Ok(gens)
@@ -92,7 +90,7 @@ unsafe fn covered_rows(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let (p, retry) = ((*gpu.run).plan.cast::<CSiftGpuPlan>(), (*gpu.run).retry);
-        gpu.skip = { covered_gens(p, cx, &mut gpu.nskip, eb) }?;
+        gpu.skip = covered_gens(p, cx, &mut gpu.nskip, eb)?;
         if retry.is_null() {
             return Ok(());
         }
@@ -106,21 +104,17 @@ unsafe fn covered_rows(
                 mask: *retry.add(i as usize),
             });
         }
-        let filter = { pg_alloc_cx(cx, size_of::<CSiftScanRowMask>(), false, eb) }?
-            .cast::<CSiftScanRowMask>();
+        let filter =
+            pg_alloc_cx(cx, size_of::<CSiftScanRowMask>(), false, eb)?.cast::<CSiftScanRowMask>();
         let handle = sift_rs_gpu_build_cpu_rows(raw.as_ptr(), ngran, gpu.skip, &mut gpu.nskip);
-        let ost = {
-            crate::shared::externs::sift_gpu_pg_own(
-                cx.cast(),
-                handle.cast(),
-                (sift_rs_gpu_drop_cpu_rows as *mut u8).cast(),
-                eb,
-            )
-        };
+        let ost = crate::shared::externs::sift_gpu_pg_own(
+            cx.cast(),
+            handle.cast(),
+            (sift_rs_gpu_drop_cpu_rows as *mut u8).cast(),
+            eb,
+        );
         if ost != SiftStatus::Ok {
-            {
-                sift_rs_gpu_drop_cpu_rows(handle)
-            };
+            sift_rs_gpu_drop_cpu_rows(handle);
             return Err(ost);
         }
         {
@@ -171,7 +165,7 @@ unsafe fn agg_gpu_agg_inner(
         ) {
             return Ok(ptr::null_mut());
         }
-        let g_ptr = { pg_alloc_cx(gcx, size_of::<GpuQueryBox>(), true, eb) }?.cast::<GpuQueryBox>();
+        let g_ptr = pg_alloc_cx(gcx, size_of::<GpuQueryBox>(), true, eb)?.cast::<GpuQueryBox>();
         let g = &mut *g_ptr;
         g.cx = gcx;
         g.index = index;
@@ -222,16 +216,16 @@ unsafe fn agg_gpu_agg_inner(
             if !{ sift_rs_gpu_bin_base(b.date_source, b.stride_us, b.origin, &mut base) } {
                 return Ok(ptr::null_mut());
             }
-            let col = { g.node_column(c_int::from(k.attno), k.typid, SVEC_I64, eb) }?;
+            let col = g.node_column(c_int::from(k.attno), k.typid, SVEC_I64, eb)?;
             if col.is_null() {
                 return Ok(ptr::null_mut());
             }
-            let cbase = { g.node_const(INT8OID, SVEC_I64, base as u64, eb) }?;
-            let cstr = { g.node_const(INT8OID, SVEC_I64, b.stride_us as u64, eb) }?;
-            let sub = { g.node_new(SVX_SUB, SVEC_I64, col, cbase.cast_const(), eb) }?;
-            let div = { g.node_new(SVX_DIV, SVEC_I64, sub.cast_const(), cstr.cast_const(), eb) }?;
-            let mul = { g.node_new(SVX_MUL, SVEC_I64, div.cast_const(), cstr.cast_const(), eb) }?;
-            let add = { g.node_new(SVX_ADD, SVEC_I64, mul.cast_const(), cbase.cast_const(), eb) }?;
+            let cbase = g.node_const(INT8OID, SVEC_I64, base as u64, eb)?;
+            let cstr = g.node_const(INT8OID, SVEC_I64, b.stride_us as u64, eb)?;
+            let sub = g.node_new(SVX_SUB, SVEC_I64, col, cbase.cast_const(), eb)?;
+            let div = g.node_new(SVX_DIV, SVEC_I64, sub.cast_const(), cstr.cast_const(), eb)?;
+            let mul = g.node_new(SVX_MUL, SVEC_I64, div.cast_const(), cstr.cast_const(), eb)?;
+            let add = g.node_new(SVX_ADD, SVEC_I64, mul.cast_const(), cbase.cast_const(), eb)?;
             if !{ sift_vexpr_compile(add.cast_const(), &mut g.key[b.key as usize]) } {
                 return Ok(ptr::null_mut());
             }
@@ -246,13 +240,13 @@ unsafe fn agg_gpu_agg_inner(
         }
         for i in 0..sp.nkeys.max(0) as usize {
             let att = (*sp.key.add(i)).attno;
-            if { g.slot_of_attno(c_int::from(att)) } < 0 {
+            if g.slot_of_attno(c_int::from(att)) < 0 {
                 return Ok(ptr::null_mut());
             }
         }
         for a in sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) {
             if a.kind != 0 && a.kind != 10 {
-                if { g.slot_of_attno(c_int::from(a.arg.attno)) } < 0 {
+                if g.slot_of_attno(c_int::from(a.arg.attno)) < 0 {
                     return Ok(ptr::null_mut());
                 }
             }
@@ -291,18 +285,18 @@ unsafe fn agg_gpu_agg_inner(
             };
         }
         let mut tk = CGpuVkTopk::default();
-        {
-            sift_rs_gpu_device_topk(
-                having,
-                sp.topk,
-                sp.ntopk,
-                sp.nkeys,
-                sp.naggs,
-                items.as_ptr(),
-                ntk as c_int,
-                &mut tk,
-            );
-        }
+
+        sift_rs_gpu_device_topk(
+            having,
+            sp.topk,
+            sp.ntopk,
+            sp.nkeys,
+            sp.naggs,
+            items.as_ptr(),
+            ntk as c_int,
+            &mut tk,
+        );
+
         let mut comp_bytes = [0u8; 8];
         comp_bytes[..4].copy_from_slice(&tk.comp[0].to_ne_bytes());
         comp_bytes[4..8].copy_from_slice(&tk.comp[1].to_ne_bytes());
@@ -313,9 +307,9 @@ unsafe fn agg_gpu_agg_inner(
             cover: u32::from(tk.cover),
         };
         g.q.dict = if g.dict.n > 0 { &g.dict } else { ptr::null() };
-        let groups = { gpu_agg_run(&g.q, gcx, desc, &mut gr.run, eb) }?;
+        let groups = gpu_agg_run(&g.q, gcx, desc, &mut gr.run, eb)?;
         if !groups.is_null() {
-            { covered_rows(gr, gcx, eb) }?;
+            covered_rows(gr, gcx, eb)?;
         }
         Ok(groups)
     }
@@ -410,12 +404,10 @@ unsafe fn agg_gpu_topn_inner(
         let rows = order.rows as u32;
         let ord_desc = order.desc;
         let ord_nf = order.nulls;
-        if { sift_gpu_mode } == SIFT_GPU_OFF
-            || !sift_rs_gpu_topn_shape(nkeys, with_ties, key0_typid)
-        {
+        if sift_gpu_mode == SIFT_GPU_OFF || !sift_rs_gpu_topn_shape(nkeys, with_ties, key0_typid) {
             return Ok(false);
         }
-        let g_ptr = { pg_alloc_cx(cx, size_of::<GpuQueryBox>(), true, eb) }?.cast::<GpuQueryBox>();
+        let g_ptr = pg_alloc_cx(cx, size_of::<GpuQueryBox>(), true, eb)?.cast::<GpuQueryBox>();
         let g = &mut *g_ptr;
         g.cx = cx;
         g.index = index;
@@ -435,7 +427,7 @@ unsafe fn agg_gpu_topn_inner(
         if has {
             g.q.r#where = &g.r#where;
         }
-        let col = { g.node_column(key0_attno, key0_typid, sift_rs_gpu_vec_type(key0_typid), eb) }?;
+        let col = g.node_column(key0_attno, key0_typid, sift_rs_gpu_vec_type(key0_typid), eb)?;
         if col.is_null() || !{ sift_vexpr_compile(col, &mut g.sort) } {
             return Ok(false);
         }
@@ -466,15 +458,15 @@ unsafe fn agg_gpu_topn_inner(
             return Ok(false);
         }
         let plan = (*gr.run).plan.cast::<CSiftGpuPlan>();
-        gr.skip = { covered_gens(plan, cx, &mut gr.nskip, eb) }?;
-        {
-            *dev = CSiftAggTopNDevice {
-                cand: cand.cast_const(),
-                ncand,
-                skip: gr.skip.cast_const(),
-                nskip: gr.nskip,
-            };
-        }
+        gr.skip = covered_gens(plan, cx, &mut gr.nskip, eb)?;
+
+        *dev = CSiftAggTopNDevice {
+            cand: cand.cast_const(),
+            ncand,
+            skip: gr.skip.cast_const(),
+            nskip: gr.nskip,
+        };
+
         Ok(true)
     }
 }

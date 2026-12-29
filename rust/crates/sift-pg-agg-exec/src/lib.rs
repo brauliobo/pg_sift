@@ -64,8 +64,7 @@ pub use crate::filter::inset;
 #[cfg(feature = "host-pg")]
 pub use crate::filter::periodic;
 #[cfg(feature = "host-pg")]
-pub use crate::filter::sip_pg;
-pub use crate::filter::{pivot as filter_pivot, sip};
+pub use crate::filter::{pivot as filter_pivot, sip, sip_pg};
 #[cfg(feature = "host-pg")]
 pub use crate::generic::exports as gen_exports;
 #[cfg(feature = "host-pg")]
@@ -105,8 +104,7 @@ pub use crate::vexpr::compile as vexpr_compile;
 #[cfg(feature = "host-pg")]
 pub use crate::vexpr::eval as vexpr_eval;
 #[cfg(feature = "host-pg")]
-pub use crate::vexpr::text;
-pub use crate::vexpr::{expr_str, kern as vexpr_kern};
+pub use crate::vexpr::{expr_str, kern as vexpr_kern, text};
 pub use crate::win::tseries as tseries_win;
 pub use abi::vec::*;
 pub use ffi_exports as compat;

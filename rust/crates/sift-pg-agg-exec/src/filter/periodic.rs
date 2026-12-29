@@ -4,9 +4,7 @@ use sift_agg_exec::inset::{periodic_field_window, periodic_to_char_window};
 const PERIODIC_MAX_WINDOWS: i64 = 256;
 const PERIODIC_SHARE: f64 = 8.0;
 use sift_abi::pg::{USECS_PER_DAY, USECS_PER_HOUR};
-use sift_pg_base::abi::consts::END_TIMESTAMP;
-use sift_pg_base::abi::consts::MIN_TIMESTAMP;
-use sift_pg_base::abi::consts::USECS_PER_MINUTE;
+use sift_pg_base::abi::consts::{END_TIMESTAMP, MIN_TIMESTAMP, USECS_PER_MINUTE};
 /// C-ABI mirror of `SiftAggBound` in `src/agg/vexpr.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -105,35 +103,27 @@ fn add_range(
         isnull: false,
     };
 }
-unsafe fn call_cmp(
-    ops: &PeriodicHostOps,
-    x: i64,
-    out: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { (ops.step_cmp)(ops.ctx, x, out, err) }
+unsafe fn call_cmp(ops: &PeriodicHostOps, x: i64) -> Result<c_int, sift_host::SiftError> {
+    let mut out = 0;
+    crate::guard::call_host(|eb| unsafe { (ops.step_cmp)(ops.ctx, x, &mut out, eb) })?;
+    Ok(out)
 }
 unsafe fn bisect(
     ops: &PeriodicHostOps,
     mut a: i64,
     mut b: i64,
     above: bool,
-    out: &mut i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<i64, sift_host::SiftError> {
     let thresh = if above { 0 } else { -1 };
     while b - a > 1 {
         let m = a + (b - a) / 2;
-        let mut c = 0;
-        crate::try_status!(unsafe { call_cmp(ops, m, &mut c, err) });
-        if c > thresh {
+        if unsafe { call_cmp(ops, m)? } > thresh {
             b = m;
         } else {
             a = m;
         }
     }
-    *out = b;
-    SiftStatus::Ok
+    Ok(b)
 }
 unsafe fn window_range(
     ops: &PeriodicHostOps,
@@ -147,24 +137,19 @@ unsafe fn window_range(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut lo, mut hi) = (ws, we);
-        let (mut c_ws, mut c_we) = (0, 0);
-        crate::guard::call_host(|__eb| call_cmp(ops, ws, &mut c_ws, __eb))?;
-        crate::guard::call_host(|__eb| call_cmp(ops, we, &mut c_we, __eb))?;
+        let c_ws = call_cmp(ops, ws)?;
+        let c_we = call_cmp(ops, we)?;
         if c_ws > 0 || c_we < 0 {
             return Ok(());
         }
         if c_ws < 0 {
-            crate::guard::call_host(|__eb| bisect(ops, ws, we, false, &mut lo, __eb))?;
+            lo = bisect(ops, ws, we, false)?;
         }
-        let mut c_lo = 0;
-        crate::guard::call_host(|__eb| call_cmp(ops, lo, &mut c_lo, __eb))?;
-        if c_lo != 0 {
+        if call_cmp(ops, lo)? != 0 {
             return Ok(());
         }
         if c_we > 0 {
-            let mut up = we;
-            crate::guard::call_host(|__eb| bisect(ops, lo, we, true, &mut up, __eb))?;
-            hi = up - 1;
+            hi = bisect(ops, lo, we, true)? - 1;
         }
         lo = lo.max(min);
         hi = hi.min(max);

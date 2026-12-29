@@ -287,11 +287,11 @@ fn find_or_add_group(
             .cells
             .byte_add((idx as usize) * csize)
             .cast::<CSiftPreaggGroupHdr>();
-        {
-            ptr::write_bytes(grp.cast::<u8>(), 0, csize);
-            (*grp).dim_null_mask = nullmask;
-            ptr::copy_nonoverlapping(key.as_ptr(), (*grp).keys.as_mut_ptr(), nd);
-        }
+
+        ptr::write_bytes(grp.cast::<u8>(), 0, csize);
+        (*grp).dim_null_mask = nullmask;
+        ptr::copy_nonoverlapping(key.as_ptr(), (*grp).keys.as_mut_ptr(), nd);
+
         (grp, idx)
     }
 }

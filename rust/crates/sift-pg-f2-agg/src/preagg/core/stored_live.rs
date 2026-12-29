@@ -45,8 +45,7 @@ use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{
     sift_col_delta_gran_map, sift_rs_col_delta_part_map_free,
 };
-use sift_pg_f2_storage::storage::abi::SiftPartDesc;
-use sift_pg_f2_storage::storage::abi::base;
+use sift_pg_f2_storage::storage::abi::{SiftPartDesc, base};
 use sift_pg_f2_storage::storage::compact::exec::CSiftDvGran;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::{sift_dv_granule, sift_r3_dv_mask64};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};

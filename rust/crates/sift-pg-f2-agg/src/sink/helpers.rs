@@ -68,9 +68,11 @@ pub(crate) unsafe fn rowbuf_payload(
     unsafe {
         let r = &*rb;
         let (cu, au) = (c as usize, at as usize);
-        if r.tag.is_null() || { (*r.tag.add(cu)).is_null() } || r.xpay.is_null() || {
-            (*r.xpay.add(cu)).is_null()
-        } {
+        if r.tag.is_null()
+            || (*r.tag.add(cu)).is_null()
+            || r.xpay.is_null()
+            || (*r.xpay.add(cu)).is_null()
+        {
             return ptr::null();
         }
         let tg = *(*r.tag.add(cu)).add(au);

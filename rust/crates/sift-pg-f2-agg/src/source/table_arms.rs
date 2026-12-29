@@ -405,20 +405,22 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
             let spec = (*agg_scan).spec;
             let stats = (*agg_scan).stats;
             let tid_range = (*spec).tid_range;
-            let mut o = CSiftStoreScanOpts::default();
-            o.rel = rel;
-            o.store = store;
-            o.snap = snap;
-            o.preds = use_q.preds.cast();
-            o.npreds = use_q.npreds;
-            o.skip_gens = skip;
-            o.nskip_gens = nskip;
-            o.row_mask = (*spec).cpu_rows;
-            o.router = (*agg_scan).router;
-            o.grans = (&raw mut (*agg_scan).grans);
-            o.tid_range = tid_range;
-            o.tid_lo = (*spec).tid_lo;
-            o.tid_hi = (*spec).tid_hi;
+            let mut o = CSiftStoreScanOpts {
+                rel: rel,
+                store: store,
+                snap: snap,
+                preds: use_q.preds.cast(),
+                npreds: use_q.npreds,
+                skip_gens: skip,
+                nskip_gens: nskip,
+                row_mask: (*spec).cpu_rows,
+                router: (*agg_scan).router,
+                grans: (&raw mut (*agg_scan).grans),
+                tid_range: tid_range,
+                tid_lo: (*spec).tid_lo,
+                tid_hi: (*spec).tid_hi,
+                ..Default::default()
+            };
             bind_table_rows(s, &*store, rel, snap, star, &mut *err);
             return_on_error!(err);
             let pipe = (*agg_scan).pipe;

@@ -100,11 +100,8 @@ sift_pg_base::pg_extern! {
     pub fn sift_pwt_unpack(value: u64, r: *mut u64);
     pub fn sift_pwt_copy(slot: *mut sift_abi::HostSlot, source: *mut sift_abi::HostSlot);
     pub fn sift_pwt_minimal(slot: *mut sift_abi::HostSlot) -> *mut MinimalTupleData;
-    pub fn sift_pwt_attribute(slot: *mut sift_abi::HostSlot, att: c_int, r: *mut u64);
-    pub fn sift_pwt_deform(slot: *mut sift_abi::HostSlot);
     pub fn sift_pwt_fetch(heap: *mut sift_abi::HostRel, slot: *mut HostSlot, address: u64, snap: *mut HostSnap) -> bool;
     pub fn sift_pwt_index_fetch(scan: *mut IndexFetchTableData, slot: *mut HostSlot, address: u64, snap: *mut HostSnap) -> bool;
-    pub fn sift_pwt_release(slot: *mut sift_abi::HostSlot, buffer: *mut i32);
     pub fn sift_pwt_buffer_fetch(heap: *mut sift_abi::HostRel, slot: *mut HostSlot, address: u64, snap: *mut HostSnap, buffer: *mut i32, current: *mut u32) -> bool;
     pub fn sift_pwt_statistic(relid: u32, att: c_int, r: *mut u64);
     pub fn sift_pwt_index_att(indexid: u32, att: c_int) -> c_int;

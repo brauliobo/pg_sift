@@ -30,8 +30,7 @@ use sift_pg_agg_plan::plan::{
 };
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_f2_storage::storage::abi::base::CColDef;
-use sift_pg_f2_storage::storage::abi::base::{CColPred, CColValue};
+use sift_pg_f2_storage::storage::abi::base::{CColDef, CColPred, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 /* ---- 1. agg/range_qual.c ---- */
 #[inline]
@@ -69,7 +68,7 @@ unsafe fn f2as_range_col(
     let agg_input = in_p.cast::<CSiftAggInput>();
     unsafe {
         let mut nr = sift_pg_base::req!(expr::F2AsNodeInfo; node: (n.cast_mut()).cast());
-        if { sift_f2as_node_info(&mut nr, err) } != SiftStatus::Ok || nr.kind != 3 {
+        if sift_f2as_node_info(&mut nr, err) != SiftStatus::Ok || nr.kind != 3 {
             return ptr::null();
         }
         if nr.identifier != SIFT_AGG_BQ_RELID
@@ -89,7 +88,7 @@ unsafe fn f2as_range_col(
             let fa = *first.add(a + 1);
             if ka == nr.attribute && fa >= 0 {
                 let d = (*schema).cols.add(fa as usize);
-                return if is_table || { col_def_is_range_shape(&*d) } {
+                return if is_table || col_def_is_range_shape(&*d) {
                     d
                 } else {
                     ptr::null()
@@ -128,14 +127,14 @@ pub unsafe fn sift_r3_pg_agg_range_test(
         }
         if qr.kind == 1 {
             let args = qr.arguments;
-            if { sift_r3_pg_list_len(args.cast()) } != 2 {
+            if sift_r3_pg_list_len(args.cast()) != 2 {
                 return false;
             }
             let mut opno = qr.identifier;
             let mut arg = sift_r3_pg_list_nth(args.cast(), 0);
             let mut c = sift_r3_pg_list_nth(args.cast(), 1);
             let mut ar = sift_pg_base::req!(expr::F2AsNodeInfo; node: (arg).cast());
-            if { sift_f2as_node_info(&mut ar, err) } != SiftStatus::Ok {
+            if sift_f2as_node_info(&mut ar, err) != SiftStatus::Ok {
                 return false;
             }
             if ar.kind == 4 {
@@ -150,12 +149,11 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 return false;
             }
             let mut cr = sift_pg_base::req!(expr::F2AsNodeInfo; node: (c).cast());
-            if { sift_f2as_node_info(&mut cr, err) } != SiftStatus::Ok || cr.kind != 4 || cr.is_null
-            {
+            if sift_f2as_node_info(&mut cr, err) != SiftStatus::Ok || cr.kind != 4 || cr.is_null {
                 return false;
             }
             ar.node = arg.cast();
-            if { sift_f2as_node_info(&mut ar, err) } != SiftStatus::Ok {
+            if sift_f2as_node_info(&mut ar, err) != SiftStatus::Ok {
                 return false;
             }
             let is_table: bool = (*in_p.cast::<CSiftAggInput>()).is_table;
@@ -224,7 +222,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 let mut etr = sift_pg_base::req!(expr::F2AsTypeOid; kind: 1, node: (arg).cast());
                 let _ = sift_f2as_type_oid(&mut etr, err);
                 let mut str_r = sift_pg_base::req!(expr::F2AsShapeTest; column: (d.cast_mut()).cast(), type_id: etr.result, strategy: kind, datum: cr.datum);
-                if { sift_f2as_shape_test(&mut str_r, err) } == SiftStatus::Ok
+                if sift_f2as_shape_test(&mut str_r, err) == SiftStatus::Ok
                     && str_r.alternatives == 1
                     && str_r.count > 0
                 {
@@ -409,7 +407,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
         let mut safe_lo = 0i64;
         let mut safe_hi = 0i64;
         for i in 0..nq {
-            if { *n_io } >= SIFT_AGG_MAX_SETS as i32 {
+            if (*n_io) >= SIFT_AGG_MAX_SETS as i32 {
                 break;
             }
             let mut tb: CSiftTimeBound = core::mem::zeroed();

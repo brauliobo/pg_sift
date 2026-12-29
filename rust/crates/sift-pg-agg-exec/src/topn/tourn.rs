@@ -13,8 +13,9 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_core::sys::runtime::shm_morsel::CMorselQueue;
-use sift_pg_core::sys::runtime::shm_morsel::{sift_morsel_theta_load, sift_morsel_theta_raise};
+use sift_pg_core::sys::runtime::shm_morsel::{
+    CMorselQueue, sift_morsel_theta_load, sift_morsel_theta_raise,
+};
 use sift_planner::tourn_sched::{
     SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournSpec, SiftTournStats,
 };

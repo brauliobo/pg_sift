@@ -1,6 +1,5 @@
 use crate::abi::spec::{CSiftAggSpec, agg_col_same};
-use crate::abi::vec::CSiftGranuleDict;
-use crate::abi::vec::{CSiftBatchSel, CSiftStrView, SVEC_DICT32};
+use crate::abi::vec::{CSiftBatchSel, CSiftGranuleDict, CSiftStrView, SVEC_DICT32};
 use crate::common::{pg_alloc_bytes, vec_is_valid};
 use crate::consts::{
     DATEOID, INT2OID, INT4OID, INT8OID, SIFT_AGG_MAX_KEYS, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,

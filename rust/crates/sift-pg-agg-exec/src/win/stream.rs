@@ -1,8 +1,5 @@
 use crate::abi::vec::{PG_MAX_ALLOC_SIZE, SVEC_F64};
-use crate::c::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
-    sift_host_buffile_seek, sift_host_buffile_write, sift_host_free,
-};
+use crate::c::{sift_host_buffile_close, sift_host_free};
 use crate::common::pg_alloc_bytes;
 use crate::win::rolling::rolling_eval;
 use crate::win::stream_abi::{
@@ -106,9 +103,7 @@ unsafe fn spill_ring(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
     unsafe {
         let upto = w.n_recv - u64::from(w.max_lead);
         if w.spill.is_null() {
-            let mut bf = ptr::null_mut();
-            crate::guard::call_host(|eb| sift_host_buffile_create_temp(false, &mut bf, eb))?;
-            w.spill = bf;
+            w.spill = crate::leaf::direct::buffile_create_temp(false)?;
             if w.replay.is_null() {
                 w.replay = pg_alloc_bytes(w.cxt, w.row_size, 16, true)?;
             }
@@ -116,7 +111,7 @@ unsafe fn spill_ring(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
         for i in w.pend_first..upto {
             let r = slot_of(w, i);
             resolve_lead(w, r, i);
-            crate::guard::call_host(|eb| sift_host_buffile_write(w.spill, r, w.row_size, eb))?;
+            crate::leaf::direct::buffile_write(w.spill, r, w.row_size)?;
             if (i & 1023) == 0 {
                 check_interrupts()?;
             }
@@ -278,9 +273,7 @@ pub unsafe fn replay_spill(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
         let nfuncs = w.spec.n_funcs as usize;
         while w.n_spilled > 0 && wants_row(w) {
             check_interrupts()?;
-            crate::guard::call_host(|eb| {
-                sift_host_buffile_read_exact(w.spill, w.replay, w.row_size, eb)
-            })?;
+            crate::leaf::direct::buffile_read_exact(w.spill, w.replay, w.row_size)?;
             for (f, fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
                 .iter()
                 .enumerate()
@@ -323,7 +316,7 @@ pub unsafe fn finish_peer(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
         }
         w.group_first = w.n_recv;
         if !w.spill.is_null() {
-            crate::guard::call_host(|eb| sift_host_buffile_seek(w.spill, 0, 0, 0, eb))?;
+            crate::leaf::direct::buffile_seek(w.spill, 0, 0, 0)?;
             w.spill_rewound = true;
             return replay_spill(w);
         }

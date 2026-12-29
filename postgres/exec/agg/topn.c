@@ -609,12 +609,6 @@ void sift_pwt_unpack(Datum value, uint64 *r) {
 }
 void sift_pwt_copy(TupleTableSlot *slot, TupleTableSlot *source) { ExecCopySlot(slot, source); }
 MinimalTuple sift_pwt_minimal(TupleTableSlot *slot) { return ExecCopySlotMinimalTuple(slot); }
-void sift_pwt_attribute(TupleTableSlot *slot, int att, uint64 *r) {
-	bool isnull = false;
-	r[0] = slot_getattr(slot, att, &isnull);
-	r[1] = isnull;
-}
-void sift_pwt_deform(TupleTableSlot *slot) { slot_getallattrs(slot); }
 bool sift_pwt_fetch(Relation heap, TupleTableSlot *slot, uint64 address, Snapshot snap) {
 	ItemPointerData tid;
 	sift_f2_tid_set(&tid, address);
@@ -625,13 +619,6 @@ bool sift_pwt_index_fetch(IndexFetchTableData *scan, TupleTableSlot *slot, uint6
 	bool again = false, dead = false;
 	sift_f2_tid_set(&tid, address);
 	return table_index_fetch_tuple(scan, &tid, snap, slot, &again, &dead);
-}
-void sift_pwt_release(TupleTableSlot *slot, Buffer *buffer) {
-	if (BufferIsValid(*buffer)) {
-		ExecClearTuple(slot);
-		ReleaseBuffer(*buffer);
-		*buffer = InvalidBuffer;
-	}
 }
 bool sift_pwt_buffer_fetch(Relation heap, TupleTableSlot *slot, uint64 address, Snapshot snap, Buffer *buffer, BlockNumber *current) {
 	ItemPointerData tid;

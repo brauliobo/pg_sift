@@ -16,8 +16,7 @@ use sift_vec::VEC_LEN;
 
 use crate::abi::agg::CAggAcc;
 use crate::abi::inline::agg_exact_float;
-use crate::abi::vec::CSiftBatchSel;
-use crate::abi::vec::CSiftSaltedHT;
+use crate::abi::vec::{CSiftBatchSel, CSiftSaltedHT};
 use crate::common::{agg_kind_distinct, alloc_pg_bytes, ht_bytes, set_err};
 use crate::host::nan_mask;
 use crate::shared::exec_abi_vec::CSiftVec;

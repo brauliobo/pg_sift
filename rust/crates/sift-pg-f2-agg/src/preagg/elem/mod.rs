@@ -6,8 +6,7 @@ use sift_pg_f2_scope::preagg::lookup::orch::sift_derived_list_dict;
 pub mod dicts;
 pub(crate) mod preds;
 pub(crate) mod range;
-use crate::consts::{SIFT_DERIVED_LEAF_BASE, SIFT_DICT_KIND_STR};
-use crate::consts::{SIFT_PAG_NBINS, SIFT_PDIST_EMPTY};
+use crate::consts::{SIFT_DERIVED_LEAF_BASE, SIFT_DICT_KIND_STR, SIFT_PAG_NBINS, SIFT_PDIST_EMPTY};
 use crate::preagg::core::{sift_agg_dict_gen, sift_agg_preagg_row_dim};
 use crate::preagg::dist::bind::{sift_agg_preagg_cell_month, sift_agg_preagg_month_pred_verdict};
 use crate::preagg::elem_month::{SIFT_PDIM_DATE_MONTH, SIFT_PDIM_DICT32, SIFT_PDIM_MONTH};
@@ -34,8 +33,9 @@ use sift_pg_base::abi::consts::SAGG_E_ELEMS_TEXT;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 const SIFT_PDIST_DICT_BM: u8 = 1;
-use crate::consts::SIFT_PPRED_UNRESOLVED;
-use crate::consts::{SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW, SIFT_PDIST_U32_LIST};
+use crate::consts::{
+    SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW, SIFT_PDIST_U32_LIST, SIFT_PPRED_UNRESOLVED,
+};
 const SIFT_PPRED_IMPLIED: u8 = 1;
 const SIFT_PPRED_CELL: u8 = 2;
 const SIFT_PPRED_ZONE: u8 = 3;

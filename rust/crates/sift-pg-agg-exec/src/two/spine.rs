@@ -20,7 +20,7 @@ pub unsafe fn vars_side(
     eb: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     unsafe {
-        let vars = { pg_pull_vars(e.cast_const().cast(), false, eb) }?;
+        let vars = pg_pull_vars(e.cast_const().cast(), false, eb)?;
         let n = list_len(vars);
         let mut sides = Vec::with_capacity(n.max(0) as usize);
         for idx in 0..n {
@@ -30,7 +30,7 @@ pub unsafe fn vars_side(
                 attribute,
                 relation,
                 ..
-            } = { super::abi::variable(list_nth_ptr(vars, idx).cast()) }?;
+            } = super::abi::variable(list_nth_ptr(vars, idx).cast())?;
             if level == 0 && attribute > 0 {
                 let varno = relation as u32;
                 if varno == t.srti {
@@ -77,27 +77,26 @@ unsafe fn in_step_rels(
     unsafe {
         let mut forbidden = false;
         let mut has_vars = false;
-        {
-            super::abi::check(pg::sift_two_pg_placeholder(
-                &mut forbidden,
-                &mut has_vars,
-                e.cast(),
-                eb,
-            ))
-        }?;
+
+        super::abi::check(pg::sift_two_pg_placeholder(
+            &mut forbidden,
+            &mut has_vars,
+            e.cast(),
+            eb,
+        ))?;
         if forbidden || !has_vars {
             return Ok(false);
         }
-        let vars = { pg_pull_vars(e.cast_const().cast(), false, eb) }?;
+        let vars = pg_pull_vars(e.cast_const().cast(), false, eb)?;
         let n = list_len(vars);
         let mut sides = Vec::with_capacity(n.max(0) as usize);
         for idx in 0..n {
             let v = list_nth_ptr(vars, idx);
             let super::abi::Variable {
                 level, attribute, ..
-            } = { super::abi::variable(v.cast()) }?;
+            } = super::abi::variable(v.cast())?;
             let s = if level == 0 && attribute > 0 {
-                { two_side(t, v.cast(), eb) }?
+                two_side(t, v.cast(), eb)?
             } else {
                 -1
             };
@@ -119,81 +118,74 @@ unsafe fn dim_pair(
         let mut right_expr = core::ptr::null_mut();
         let mut operator_id = 0;
         let mut collation_id = 0;
-        {
-            super::abi::check(pg::sift_two_pg_join(
-                &mut equality,
-                &mut null_safe,
-                (ri.cast_mut()).cast(),
-                &mut left_expr,
-                &mut right_expr,
-                &mut operator_id,
-                &mut collation_id,
-                eb,
-            ))
-        }?;
+
+        super::abi::check(pg::sift_two_pg_join(
+            &mut equality,
+            &mut null_safe,
+            (ri.cast_mut()).cast(),
+            &mut left_expr,
+            &mut right_expr,
+            &mut operator_id,
+            &mut collation_id,
+            eb,
+        ))?;
         if !equality {
             return Ok(false);
         }
         let opno = operator_id as u32;
         let collid = collation_id as u32;
-        let l = { crate::two::plan::two_phvs(left_expr, t, eb) }?;
-        let r = { crate::two::plan::two_phvs(right_expr, t, eb) }?;
+        let l = crate::two::plan::two_phvs(left_expr, t, eb)?;
+        let r = crate::two::plan::two_phvs(right_expr, t, eb)?;
         let mut left_volatile = false;
         let mut placeholder_flag1 = false;
-        {
-            super::abi::check(pg::sift_two_pg_placeholder(
-                &mut left_volatile,
-                &mut placeholder_flag1,
-                l.cast(),
-                eb,
-            ))
-        }?;
+
+        super::abi::check(pg::sift_two_pg_placeholder(
+            &mut left_volatile,
+            &mut placeholder_flag1,
+            l.cast(),
+            eb,
+        ))?;
         let mut right_volatile = false;
         let mut placeholder_flag1 = false;
-        {
-            super::abi::check(pg::sift_two_pg_placeholder(
-                &mut right_volatile,
-                &mut placeholder_flag1,
-                r.cast(),
-                eb,
-            ))
-        }?;
+
+        super::abi::check(pg::sift_two_pg_placeholder(
+            &mut right_volatile,
+            &mut placeholder_flag1,
+            r.cast(),
+            eb,
+        ))?;
         if left_volatile || right_volatile {
             return Ok(false);
         }
-        let ls = { vars_side(t, l, dim_idx, eb) }?;
-        let rs = { vars_side(t, r, dim_idx, eb) }?;
+        let ls = vars_side(t, l, dim_idx, eb)?;
+        let rs = vars_side(t, r, dim_idx, eb)?;
         if ls < 0 || rs < 0 || ls == rs {
             return Ok(false);
         }
         let left_has_vars =
-            { super::ops::contains_vars(l.cast()).map_err(|e| crate::guard::write_error(eb, &e)) }?;
+            super::ops::contains_vars(l.cast()).map_err(|e| crate::guard::write_error(eb, &e))?;
         let right_has_vars =
-            { super::ops::contains_vars(r.cast()).map_err(|e| crate::guard::write_error(eb, &e)) }?;
+            super::ops::contains_vars(r.cast()).map_err(|e| crate::guard::write_error(eb, &e))?;
         if !left_has_vars || !right_has_vars {
             return Ok(false);
         }
         let eff_op = if ls == 0 {
             opno
         } else {
-            {
-                crate::abi::pg_leaves::c_try(|| super::ops::get_commutator(opno))
-                    .map_err(|e| crate::guard::write_error(eb, &e))
-            }?
+            crate::abi::pg_leaves::c_try(|| super::ops::get_commutator(opno))
+                .map_err(|e| crate::guard::write_error(eb, &e))?
         };
         let d = &mut *t.dim.add(dim_idx as usize);
-        d.cell_keys = ({
-            pg_lappend(
-                d.cell_keys.cast(),
-                if ls == 0 { l.cast() } else { r.cast() },
-                eb,
-            )
-        }?)
+        d.cell_keys = (pg_lappend(
+            d.cell_keys.cast(),
+            if ls == 0 { l.cast() } else { r.cast() },
+            eb,
+        )?)
         .cast();
-        d.spine_keys = { pg_lappend(d.spine_keys, if ls == 0 { r.cast() } else { l.cast() }, eb) }?;
-        d.ops = { pg_lappend_oid(d.ops, eff_op, eb) }?;
-        d.colls = { pg_lappend_oid(d.colls, collid, eb) }?;
-        d.null_safe = { pg_lappend_int(d.null_safe, c_int::from(null_safe), eb) }?;
+        d.spine_keys = pg_lappend(d.spine_keys, if ls == 0 { r.cast() } else { l.cast() }, eb)?;
+        d.ops = pg_lappend_oid(d.ops, eff_op, eb)?;
+        d.colls = pg_lappend_oid(d.colls, collid, eb)?;
+        d.null_safe = pg_lappend_int(d.null_safe, c_int::from(null_safe), eb)?;
         Ok(eff_op != 0)
     }
 }
@@ -207,17 +199,18 @@ unsafe fn decompose_join(
     mut p: *const sift_abi::handles::Path,
     steps: &mut Vec<JoinStep>,
 ) -> Result<bool, SiftStatus> {
-    let mut depth = 0usize;
-    while depth < 256 {
-        depth += 1;
-        let mut in_outer = false;
-        let mut in_inner = false;
-        let mut path_kind = 0;
-        let mut outer = core::ptr::null_mut();
-        let mut inner = core::ptr::null_mut();
-        let mut restrictlist = core::ptr::null_mut();
-        let mut join_type = 0;
-        unsafe {
+    unsafe {
+        let mut depth = 0usize;
+        while depth < 256 {
+            depth += 1;
+            let mut in_outer = false;
+            let mut in_inner = false;
+            let mut path_kind = 0;
+            let mut outer = core::ptr::null_mut();
+            let mut inner = core::ptr::null_mut();
+            let mut restrictlist = core::ptr::null_mut();
+            let mut join_type = 0;
+
             super::abi::check(pg::sift_two_pg_path(
                 &mut in_outer,
                 &mut in_inner,
@@ -228,24 +221,23 @@ unsafe fn decompose_join(
                 &mut inner,
                 &mut restrictlist,
                 &mut join_type,
-            ))
-        }?;
-        if path_kind == 1 {
-            return Ok(true); // reached t->rel
-        }
-        if path_kind != 2 {
-            return Ok(false);
-        }
-        let jtag = join_type as u8;
-        if in_outer == in_inner {
-            return Ok(false);
-        }
-        let arms_child = if in_outer { outer } else { inner };
-        let dim_child = if in_outer { inner } else { outer };
-        let mut unique_dimension = false;
-        let mut projected = false;
-        let mut dimension_rel = core::ptr::null_mut();
-        unsafe {
+            ))?;
+            if path_kind == 1 {
+                return Ok(true); // reached t->rel
+            }
+            if path_kind != 2 {
+                return Ok(false);
+            }
+            let jtag = join_type as u8;
+            if in_outer == in_inner {
+                return Ok(false);
+            }
+            let arms_child = if in_outer { outer } else { inner };
+            let dim_child = if in_outer { inner } else { outer };
+            let mut unique_dimension = false;
+            let mut projected = false;
+            let mut dimension_rel = core::ptr::null_mut();
+
             super::abi::check(pg::sift_two_pg_unique(
                 &mut unique_dimension,
                 &mut projected,
@@ -253,26 +245,26 @@ unsafe fn decompose_join(
                 arms_child.cast(),
                 t.rel.cast(),
                 &mut dimension_rel,
-            ))
-        }?;
-        let k = sift_agg_two::plan_cost::classify_join_dim_kind(
-            jtag,
-            in_outer,
-            in_inner,
-            unique_dimension,
-            projected,
-        );
-        if k < 0 {
-            return Ok(false);
+            ))?;
+            let k = sift_agg_two::plan_cost::classify_join_dim_kind(
+                jtag,
+                in_outer,
+                in_inner,
+                unique_dimension,
+                projected,
+            );
+            if k < 0 {
+                return Ok(false);
+            }
+            steps.push(JoinStep {
+                restrictlist: restrictlist.cast(),
+                dim: dimension_rel.cast(),
+                kind: k,
+            });
+            p = arms_child.cast();
         }
-        steps.push(JoinStep {
-            restrictlist: restrictlist.cast(),
-            dim: dimension_rel.cast(),
-            kind: k,
-        });
-        p = arms_child.cast();
+        Ok(false)
     }
-    Ok(false)
 }
 unsafe fn dim_join(
     t: &mut CTwoPlan,
@@ -288,18 +280,18 @@ unsafe fn dim_join(
             let pushed_down = sift_pg_base::sys::pg_rinfo_is_pushed_down(ri.cast());
             let clause = sift_pg_base::sys::pg_rinfo_clause(ri.cast()).cast();
             let post = dkind != TWO_DIM_INNER && dkind != TWO_DIM_SEMI && pushed_down;
-            if !post && { dim_pair(t, dim_idx, ri.cast_const().cast(), eb) }? {
+            if !post && dim_pair(t, dim_idx, ri.cast_const().cast(), eb)? {
                 continue;
             }
-            let e = { crate::two::plan::two_phvs(clause, t, eb) }?;
+            let e = crate::two::plan::two_phvs(clause, t, eb)?;
             if !{ in_step_rels(t, dim_idx, e, eb) }? {
                 return Ok(false);
             }
             if post {
-                t.post_quals = ({ pg_lappend(t.post_quals.cast(), e.cast(), eb) }?).cast();
+                t.post_quals = (pg_lappend(t.post_quals.cast(), e.cast(), eb)?).cast();
             } else {
                 let d = &mut *t.dim.add(dim_idx as usize);
-                d.match_quals = ({ pg_lappend(d.match_quals.cast(), e.cast(), eb) }?).cast();
+                d.match_quals = (pg_lappend(d.match_quals.cast(), e.cast(), eb)?).cast();
             }
         }
         Ok(!(*t.dim.add(dim_idx as usize)).cell_keys.is_null())
@@ -317,16 +309,14 @@ unsafe fn try_join_path(
         }
         steps.reverse();
         t.ndims = steps.len() as c_int;
-        let raw = {
-            sift_host_alloc(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                steps.len() * size_of::<CTwoDim>(),
-                0,
-                true,
-                eb,
-            )
-        };
+        let raw = sift_host_alloc(
+            ptr::null_mut(),
+            ptr::null_mut(),
+            steps.len() * size_of::<CTwoDim>(),
+            0,
+            true,
+            eb,
+        );
         if raw.is_null() {
             return Err(SiftStatus::ErrOom);
         }
@@ -336,10 +326,9 @@ unsafe fn try_join_path(
         let mut dwidths = Vec::with_capacity(steps.len());
         let mut dnattrs = Vec::with_capacity(steps.len());
         for (d, step) in steps.iter().enumerate() {
-            let (valid, dimension_rows, dimension_width, columns, relids, cheapest) = {
+            let (valid, dimension_rows, dimension_width, columns, relids, cheapest) =
                 super::ops::dimension_info(t.root.cast(), step.dim)
-                    .map_err(|e| crate::guard::write_error(eb, &e))
-            }?;
+                    .map_err(|e| crate::guard::write_error(eb, &e))?;
             let dim = &mut *t.dim.add(d);
             dim.rel = step.dim.cast();
             dim.rels = relids;
@@ -352,7 +341,7 @@ unsafe fn try_join_path(
             dwidths.push(dimension_width as c_int);
             dnattrs.push(columns as c_int);
         }
-        let budget = { crate::host::sift_hash_budget() } as f64;
+        let budget = crate::host::sift_hash_budget() as f64;
         if !{ sift_rs_two_join_dims_within_budget(&drows, &dwidths, &dnattrs, budget) } {
             return Ok(false);
         }
@@ -373,18 +362,17 @@ pub unsafe fn two_candidates(
         let mut arms_relation = false;
         let mut relation_kind = 0;
         let mut base = core::ptr::null_mut();
-        {
-            super::abi::check(pg::sift_two_pg_relkind(
-                &mut arms_relation,
-                &mut relation_kind,
-                root.cast(),
-                input.cast(),
-                &mut base,
-            ))
-        }?;
+
+        super::abi::check(pg::sift_two_pg_relkind(
+            &mut arms_relation,
+            &mut relation_kind,
+            root.cast(),
+            input.cast(),
+            &mut base,
+        ))?;
         if relation_kind == 1 {
             return Ok(if arms_relation {
-                ({ pg_lappend(ptr::null_mut(), input.cast(), eb) }?).cast()
+                (pg_lappend(ptr::null_mut(), input.cast(), eb)?).cast()
             } else {
                 ptr::null_mut()
             });
@@ -401,17 +389,16 @@ pub unsafe fn two_candidates(
             }
             let mut candidate = false;
             let mut candidate_rel = core::ptr::null_mut();
-            {
-                super::abi::check(pg::sift_two_pg_base_rel(
-                    &mut candidate,
-                    i64::from(idx),
-                    root.cast(),
-                    &mut candidate_rel,
-                    eb,
-                ))
-            }?;
+
+            super::abi::check(pg::sift_two_pg_base_rel(
+                &mut candidate,
+                i64::from(idx),
+                root.cast(),
+                &mut candidate_rel,
+                eb,
+            ))?;
             if candidate {
-                cands = { pg_lappend(cands.cast(), candidate_rel.cast(), eb) }?.cast();
+                cands = pg_lappend(cands.cast(), candidate_rel.cast(), eb)?.cast();
             }
         }
         Ok(cands)
@@ -438,7 +425,7 @@ pub unsafe fn two_from(
         for i in 0..npaths {
             let p = list_nth_ptr(pathlist.cast(), i);
             let mut trial = *t;
-            if { try_join_path(&mut trial, p.cast_const().cast(), eb) }? {
+            if try_join_path(&mut trial, p.cast_const().cast(), eb)? {
                 let mut dcost = 0.0f64;
                 for d in 0..trial.ndims {
                     dcost +=
@@ -482,7 +469,7 @@ pub unsafe fn two_pack_dims(
             let nil = list_len(il.cast());
             for k in 0..nil {
                 let m = list_nth_i32(il.cast(), k);
-                r = { pg_bms_add_member(r, m, eb) }?;
+                r = pg_bms_add_member(r, m, eb)?;
             }
             let dp = list_nth_ptr(custom_plans, narms + d);
             let tl = sift_pg_base::sys::pg_plan_targetlist(dp.cast()).cast::<c_void>();
@@ -496,19 +483,18 @@ pub unsafe fn two_pack_dims(
                       earlier_inner: bool|
          -> Result<*mut c_void, SiftStatus> {
             let mut rewritten = core::ptr::null_mut();
-            {
-                super::abi::check(pg::sift_two_pg_dim_vars(
-                    earlier_inner,
-                    i64::from(ndims),
-                    i64::from(outer_dim),
-                    node.cast(),
-                    (rels_v.as_ptr().cast_mut()).cast(),
-                    (tlists_v.as_ptr().cast_mut()).cast(),
-                    (offs_v.as_ptr().cast_mut()).cast(),
-                    &mut rewritten,
-                    eb,
-                ))
-            }?;
+
+            super::abi::check(pg::sift_two_pg_dim_vars(
+                earlier_inner,
+                i64::from(ndims),
+                i64::from(outer_dim),
+                node.cast(),
+                (rels_v.as_ptr().cast_mut()).cast(),
+                (tlists_v.as_ptr().cast_mut()).cast(),
+                (offs_v.as_ptr().cast_mut()).cast(),
+                &mut rewritten,
+                eb,
+            ))?;
             Ok(rewritten.cast())
         };
         *inputs = mutate((*inputs).cast(), -1, false)?.cast();
@@ -517,36 +503,30 @@ pub unsafe fn two_pack_dims(
         for d in 0..ndims {
             let entry = list_nth_ptr(raw_list.cast(), d);
             let ops = list_nth_ptr(entry.cast(), 4);
-            let mut ops4 = { pg_lappend(ptr::null_mut(), list_nth_ptr(ops.cast(), 0), eb) }?;
-            ops4 = { pg_lappend(ops4, list_nth_ptr(ops.cast(), 1), eb) }?;
-            ops4 = { pg_lappend(ops4, list_nth_ptr(ops.cast(), 2), eb) }?;
-            ops4 = {
-                pg_lappend(
-                    ops4,
-                    mutate(list_nth_ptr(ops.cast(), 3).cast(), d, true)?.cast(),
-                    eb,
-                )
-            }?;
-            let mut item = { pg_lappend(ptr::null_mut(), list_nth_ptr(entry.cast(), 0), eb) }?;
-            item = {
-                pg_lappend(
-                    item,
-                    mutate(list_nth_ptr(entry.cast(), 2).cast(), -1, false)?.cast(),
-                    eb,
-                )
-            }?;
-            item = {
-                pg_lappend(
-                    item,
-                    mutate(list_nth_ptr(entry.cast(), 3).cast(), d, false)?.cast(),
-                    eb,
-                )
-            }?;
-            item = { pg_lappend(item, ops4.cast(), eb) }?;
-            packed = { pg_lappend(packed, item.cast(), eb) }?;
+            let mut ops4 = pg_lappend(ptr::null_mut(), list_nth_ptr(ops.cast(), 0), eb)?;
+            ops4 = pg_lappend(ops4, list_nth_ptr(ops.cast(), 1), eb)?;
+            ops4 = pg_lappend(ops4, list_nth_ptr(ops.cast(), 2), eb)?;
+            ops4 = pg_lappend(
+                ops4,
+                mutate(list_nth_ptr(ops.cast(), 3).cast(), d, true)?.cast(),
+                eb,
+            )?;
+            let mut item = pg_lappend(ptr::null_mut(), list_nth_ptr(entry.cast(), 0), eb)?;
+            item = pg_lappend(
+                item,
+                mutate(list_nth_ptr(entry.cast(), 2).cast(), -1, false)?.cast(),
+                eb,
+            )?;
+            item = pg_lappend(
+                item,
+                mutate(list_nth_ptr(entry.cast(), 3).cast(), d, false)?.cast(),
+                eb,
+            )?;
+            item = pg_lappend(item, ops4.cast(), eb)?;
+            packed = pg_lappend(packed, item.cast(), eb)?;
         }
-        let mut res = { pg_lappend(ptr::null_mut(), packed.cast(), eb) }?;
-        res = { pg_lappend(res, post.cast(), eb) }?;
+        let mut res = pg_lappend(ptr::null_mut(), packed.cast(), eb)?;
+        res = pg_lappend(res, post.cast(), eb)?;
         Ok(res.cast())
     }
 }
@@ -558,17 +538,16 @@ pub unsafe fn two_outer_parallel_safe(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut inputs_safe = false;
-        {
-            super::abi::check(pg::sift_two_pg_parallel(
-                &mut inputs_safe,
-                t.root.cast(),
-                t.inputs.cast(),
-                having.cast(),
-                output_rel.cast(),
-                t.post_quals.cast(),
-                eb,
-            ))
-        }?;
+
+        super::abi::check(pg::sift_two_pg_parallel(
+            &mut inputs_safe,
+            t.root.cast(),
+            t.inputs.cast(),
+            having.cast(),
+            output_rel.cast(),
+            t.post_quals.cast(),
+            eb,
+        ))?;
         if !inputs_safe {
             return Ok(false);
         }
@@ -584,16 +563,15 @@ pub unsafe fn two_outer_parallel_safe(
                 }
             }
             let mut dimension_safe = false;
-            {
-                super::abi::check(pg::sift_two_pg_safe(
-                    &mut dimension_safe,
-                    t.root.cast(),
-                    dm.cell_keys.cast(),
-                    dm.spine_keys.cast(),
-                    dm.match_quals.cast(),
-                    eb,
-                ))
-            }?;
+
+            super::abi::check(pg::sift_two_pg_safe(
+                &mut dimension_safe,
+                t.root.cast(),
+                dm.cell_keys.cast(),
+                dm.spine_keys.cast(),
+                dm.match_quals.cast(),
+                eb,
+            ))?;
             if !dimension_safe {
                 return Ok(false);
             }

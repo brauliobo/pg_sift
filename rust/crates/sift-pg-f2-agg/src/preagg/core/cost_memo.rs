@@ -235,8 +235,10 @@ pub(crate) unsafe fn scan_preds_inner(
     unsafe {
         let mut cols = [0u8; 256]; // ColKeys (actual size verified by sift_r3_rs_f2_scan_col_keys)
         sift_r3_rs_f2_scan_col_keys(base.cast(), cols.as_mut_ptr().cast(), &mut *err);
-        let mut quals = CSiftStoreQuals::default();
-        quals.possible = true;
+        let mut quals = CSiftStoreQuals {
+            possible: true,
+            ..Default::default()
+        };
         if has_err(err) {
             quals.possible = false;
             return quals;
@@ -310,8 +312,10 @@ pub(super) unsafe fn bindable_quals(
         }
         return_on_error!(err, false);
         let mut match_spec = spec;
-        let mut quals = CSiftStoreQuals::default();
-        quals.possible = true;
+        let mut quals = CSiftStoreQuals {
+            possible: true,
+            ..Default::default()
+        };
         let mut param_atts = Vec::new();
         if !(*spec).derived_quals_implied
             && (!(*spec).indexqual.is_null() || !(*spec).jsonqual.is_null())

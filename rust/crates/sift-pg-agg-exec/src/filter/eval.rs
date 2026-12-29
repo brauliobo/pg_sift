@@ -14,21 +14,14 @@ use sift_agg_exec::filter::{
     init_active_mask, intersect_mask_live, mark_all_valid_rows, op_holds,
 };
 use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
-use sift_pg_core::shred::sift_like_shape_holds;
-use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape};
+use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape, sift_like_shape_holds};
 use sift_simd::agg::f8_cmp;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const FILTER_SPO_EQ: u32 = 0;
-use sift_pg_base::abi::consts::SPO_GT;
-use sift_pg_base::abi::consts::SPO_NE;
+use sift_pg_base::abi::consts::{SPO_GT, SPO_NE};
 const FILTER_SPO_GE: u32 = 5;
 use sift_abi::agg::{SPO_LIKE, SPO_NOT_IN};
-use sift_pg_base::abi::consts::SPK_F64;
-use sift_pg_base::abi::consts::SPK_INT;
-use sift_pg_base::abi::consts::SPK_STR;
-use sift_pg_base::abi::consts::SPO_IN;
-use sift_pg_base::abi::consts::SPO_IS_NULL;
-use sift_pg_base::abi::consts::SPO_NOT_NULL;
+use sift_pg_base::abi::consts::{SPK_F64, SPK_INT, SPK_STR, SPO_IN, SPO_IS_NULL, SPO_NOT_NULL};
 const SPK_NUM: u32 = 3;
 const SPK_WIDE: u32 = 4;
 /// C-ABI mirror of `SiftPredStr` (`src/agg/filter/ffi.h`).

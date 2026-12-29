@@ -328,9 +328,11 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
                         let fr = &*f;
                         let cd = &(*fr.bind.pp).cube[fr.bind.cube as usize] as *const _
                             as *const CSiftPreaggCubeDesc;
-                        let mut o = CSiftF2GranOffer::default();
-                        o.g = fr.g;
-                        o.gd = (&raw const fr.gd).cast();
+                        let o = CSiftF2GranOffer {
+                            g: fr.g,
+                            gd: (&raw const fr.gd).cast(),
+                            ..Default::default()
+                        };
                         let old = sift_f2pg_two_mcxt_switch(fr.cx);
                         sift_f2pg_two_err_op(0, ptr::null(), err);
                         if !err_failed(err) {

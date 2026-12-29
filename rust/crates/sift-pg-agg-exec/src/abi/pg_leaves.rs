@@ -49,8 +49,21 @@ pub fn pg_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
             (5, 1) => c_try(|| sift_pwt_unpack(a[1], r.as_mut_ptr()))?,
             (6, 0) => c_try(|| sift_pwt_copy(p(1).cast(), p(2).cast()))?,
             (6, 1) => r[0] = c_try(|| sift_pwt_minimal(p(1).cast()))? as u64,
-            (6, 2) => c_try(|| sift_pwt_attribute(p(1).cast(), a[2] as c_int, r.as_mut_ptr()))?,
-            (6, 3) => c_try(|| sift_pwt_deform(p(1).cast()))?,
+            (6, 2) => c_try(|| {
+                let sl = p(1).cast();
+                let att = a[2] as c_int;
+                sift_pg_base::pg::exec::slot_getsomeattrs(sl, att);
+                let idx = (att - 1) as usize;
+                r[0] = *sift_pg_base::pg::exec::slot_values(sl).add(idx) as u64;
+                r[1] = u64::from(*sift_pg_base::pg::exec::slot_isnull(sl).add(idx));
+            })?,
+            (6, 3) => c_try(|| {
+                let sl = p(1).cast();
+                sift_pg_base::pg::exec::slot_getsomeattrs(
+                    sl,
+                    sift_pg_base::pg::exec::slot_natts(sl) as c_int,
+                );
+            })?,
             (7, _) if a[6] == 0 => {
                 r[0] = c_try(|| sift_pwt_fetch(p(0).cast(), p(1).cast(), a[2], p(3).cast()))? as u64
             }
@@ -58,7 +71,14 @@ pub fn pg_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
                 r[0] = c_try(|| sift_pwt_index_fetch(p(0).cast(), p(1).cast(), a[2], p(3).cast()))?
                     as u64
             }
-            (7, _) if a[6] == 3 => c_try(|| sift_pwt_release(p(1).cast(), p(4).cast()))?,
+            (7, _) if a[6] == 3 => c_try(|| {
+                let bp = p(4).cast::<i32>();
+                if *bp != 0 {
+                    fast_clear(p(1));
+                    sift_pg_base::pg::buf::release_buffer(*bp);
+                    *bp = 0;
+                }
+            })?,
             (7, _) => {
                 r[0] = c_try(|| {
                     sift_pwt_buffer_fetch(

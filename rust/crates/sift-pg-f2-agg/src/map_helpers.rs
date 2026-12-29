@@ -162,8 +162,7 @@ pub(crate) unsafe fn map_offer_int_zone_at(
     g: u32,
     out: &mut sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone,
 ) -> bool {
-    use sift_pg_f2_storage::consts::SEC_ZONES;
-    use sift_pg_f2_storage::consts::SIFT_SEC_FLAG_INLINE;
+    use sift_pg_f2_storage::consts::{SEC_ZONES, SIFT_SEC_FLAG_INLINE};
     const MAP_LDIM_ZONES_MAX_BYTES: u64 = 64 * 1024;
     if o.is_null() || phys < 0 {
         return false;

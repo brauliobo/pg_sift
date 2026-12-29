@@ -1,6 +1,5 @@
 use crate::abi::bridges::{CSiftTwoGranCov, sift_rs_two_remap_cov_masks};
-use crate::abi::pg_leaves::u64_p;
-use crate::abi::pg_leaves::{c_try, list_len, list_nth_ptr, mcxt_alloc0};
+use crate::abi::pg_leaves::{c_try, list_len, list_nth_ptr, mcxt_alloc0, u64_p};
 use crate::abi::pg_sys::lappend;
 use crate::abi::spec::CSiftAggScanStats;
 use crate::abi::state::agg_state_tail;

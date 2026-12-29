@@ -1,7 +1,8 @@
 use crate::abi::agg::CSiftKeyDict;
-use crate::abi::vec::{CSiftAggSlot64, CSiftGranuleDict, CSiftSaltedHT, PG_MAX_ALLOC_SIZE};
-use crate::abi::vec::{CSiftStrView, SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_STRVIEW};
-use crate::abi::vec::{allocate, resize};
+use crate::abi::vec::{
+    CSiftAggSlot64, CSiftGranuleDict, CSiftSaltedHT, CSiftStrView, PG_MAX_ALLOC_SIZE, SVEC_BOOL,
+    SVEC_DICT32, SVEC_I32, SVEC_STRVIEW, allocate, resize,
+};
 use crate::c::sift_host_free;
 use crate::common::{vec_int_at, vec_is_valid};
 use crate::consts::{SIFT_AGG_MAX_KEYS, SIFT_PACK_MAX_KEYS};

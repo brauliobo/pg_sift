@@ -33,8 +33,9 @@ use sift_pg_f2_scope::preagg::derived::abi::{SiftDerivedLinkHeader, SiftDerivedR
 use sift_pg_f2_scope::preagg::derived::demand::sift_derived_same_base;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::granule::part::read_exports::sift_r3_part_granule_dir;
-use sift_pg_f2_storage::storage::l0::delvec::dv_delta_exports::SiftR3DvdDeserializeArgs;
-use sift_pg_f2_storage::storage::l0::delvec::dv_delta_exports::sift_r3_dvd_deserialize;
+use sift_pg_f2_storage::storage::l0::delvec::dv_delta_exports::{
+    SiftR3DvdDeserializeArgs, sift_r3_dvd_deserialize,
+};
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_granule;
 use sift_pg_f2_storage::storage::part::base::format_exports::sift_r3_part_open_desc;
 use sift_pg_f2_storage::storage::part::base::read::sift_r3_part_read_section;

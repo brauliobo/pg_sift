@@ -5,8 +5,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_pg_base::abi::consts::SIFT_SBBF_BLOCK_BYTES;
-use sift_pg_base::abi::consts::SIFT_SIP_HDR_BYTES;
+use sift_pg_base::abi::consts::{SIFT_SBBF_BLOCK_BYTES, SIFT_SIP_HDR_BYTES};
 const MAXALIGN: usize = 8;
 use crate::filter::sip::{CSiftSipProbeState, CSiftSipStats};
 use sift_abi::pg::{

@@ -22,8 +22,9 @@ use crate::host::{
     sift_agg_vexpr_quals, sift_bsort_begin_tuple, sift_bsort_finish, sift_bsort_get_slot,
     sift_bsort_put_slot, sift_bsort_skip, sift_mem_allocset_create, sift_store_order_ops,
 };
-use crate::host::{sift_bsort_end, sift_bsort_set_bound};
-use crate::host::{sift_progress_finish, sift_progress_value};
+use crate::host::{
+    sift_bsort_end, sift_bsort_set_bound, sift_progress_finish, sift_progress_value,
+};
 use crate::pg::externs::{table_close, work_mem};
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::topn::batch::{

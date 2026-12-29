@@ -12,7 +12,9 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_pg_base::guard::opt_slice_mut;
 macro_rules! load_dev_fn {
-    ($gdpa:expr, $dev:expr, $name:literal, $ty:ty) => {{ unsafe { $gdpa($dev, $name.as_ptr().cast::<c_char>()).map(|p| cast_vk_fn::<$ty>(p)) } }};
+    ($gdpa:expr, $dev:expr, $name:literal, $ty:ty) => {
+        unsafe { $gdpa($dev, $name.as_ptr().cast::<c_char>()).map(|p| cast_vk_fn::<$ty>(p)) }
+    };
 }
 fn pick_queues(vk: &mut SiftVk) -> bool {
     unsafe {

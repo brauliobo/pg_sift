@@ -8,8 +8,7 @@ use crate::source::predicate_sets::{SIFT_LIKE_MAYBE, SIFT_LIKE_YES};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_abi::HostMemCtx;
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
 #[cfg(not(feature = "testing"))]
 #[inline]

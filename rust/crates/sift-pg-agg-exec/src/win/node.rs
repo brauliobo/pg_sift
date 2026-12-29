@@ -1,5 +1,6 @@
-use crate::abi::handles::CSiftWinCarry;
-use crate::abi::handles::{sift_win_carry_free, sift_win_carry_open, sift_win_carry_take};
+use crate::abi::handles::{
+    CSiftWinCarry, sift_win_carry_free, sift_win_carry_open, sift_win_carry_take,
+};
 use crate::abi::par::PWT_TAG_VAR;
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{

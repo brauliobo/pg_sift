@@ -52,21 +52,18 @@ unsafe fn f2_sort_put_slot_row(
             let ra: c_int = (*state).ret_att[j];
             let (_, ar) = f2_attr_info(itupdesc.cast(), ra - 1, err);
             let mut dv = 0usize;
-            let ok = {
-                f2_view_datum_err(
-                    (*schema).cols.add(rl as usize),
-                    views.add(rl as usize),
-                    r_idx,
-                    &mut dv,
-                    ar.by_value,
-                    ar.length as i16,
-                    err,
-                )
-            };
-            {
-                *vals.add(j + 1) = dv;
-                *nulls.add(j + 1) = !ok;
-            }
+            let ok = f2_view_datum_err(
+                (*schema).cols.add(rl as usize),
+                views.add(rl as usize),
+                r_idx,
+                &mut dv,
+                ar.by_value,
+                ar.length as i16,
+                err,
+            );
+
+            *vals.add(j + 1) = dv;
+            *nulls.add(j + 1) = !ok;
         }
         if !row.is_null() {
             let header = row.cast::<COrdRow>();
@@ -177,7 +174,7 @@ pub unsafe fn sift_f2as_pg_ord_slab_seek(
                     action: 1,
                     sort: (slab_sort).cast(),
                 };
-                if { sift_f2as_sort_action(&mut tr, err) } != SiftStatus::Ok {
+                if sift_f2as_sort_action(&mut tr, err) != SiftStatus::Ok {
                     return;
                 }
                 cur = -1;
@@ -317,9 +314,7 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
         if itup_ok {
             let prev = (*ordered).itup;
             if !prev.is_null() {
-                {
-                    pfree(prev.cast())
-                };
+                pfree(prev.cast());
             }
             if let Some(it) = form_tuple(scan, true, pg_off::ISCAN_ITUPDESC, vp, np, err) {
                 publish_tuple(
@@ -393,11 +388,10 @@ unsafe fn call_sink<T>(
         } else {
             ptr::null_mut()
         };
-        {
-            pg_global::call(|eb| sink(request, eb));
-            if !caller_cx.is_null() {
-                let _ = f2_mcxt_switch(old);
-            }
+
+        pg_global::call(|eb| sink(request, eb));
+        if !caller_cx.is_null() {
+            let _ = f2_mcxt_switch(old);
         }
     }
 }
@@ -437,20 +431,19 @@ pub unsafe fn sift_r3_pg_scan_col_keys(
     out: *mut CColKeys,
     err: &mut SiftErrBuf,
 ) {
-    let Some(r_rel) = (unsafe { private_relation(index, err) }) else {
-        return;
-    };
-    let (status, rr_fields) =
-        unsafe { crate::leaf::pg_req::f2_rel_fields(index.cast(), false, err) };
-    if status != SiftStatus::Ok {
-        return;
-    }
-    let schema: *const CSiftColSchema =
-        unsafe { (*r_rel.cast::<CSiftColRelPrefix>()).schema.cast() };
-    let cbs = cbs_main();
-    let kl_fn: unsafe extern "C" fn(*const c_void, c_int, *const c_char, c_int) -> c_int =
-        unsafe { *(&raw const cbs[10]).cast() };
     unsafe {
+        let Some(r_rel) = private_relation(index, err) else {
+            return;
+        };
+        let (status, rr_fields) = crate::leaf::pg_req::f2_rel_fields(index.cast(), false, err);
+        if status != SiftStatus::Ok {
+            return;
+        }
+        let schema: *const CSiftColSchema = (*r_rel.cast::<CSiftColRelPrefix>()).schema.cast();
+        let cbs = cbs_main();
+        let kl_fn: unsafe extern "C" fn(*const c_void, c_int, *const c_char, c_int) -> c_int =
+            *(&raw const cbs[10]).cast();
+
         *out = CColKeys {
             defs: (*schema).cols.cast(),
             ndefs: (*schema).ncols,
@@ -484,8 +477,9 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
     keys: *const ScanKeyData,
     nkeys: c_int,
 ) -> CSiftF2KeyRange {
-    let mut out: CSiftF2KeyRange = unsafe { core::mem::zeroed() };
     unsafe {
+        let mut out: CSiftF2KeyRange = core::mem::zeroed();
+
         pg_global::call(|eb| {
             let mut fr_ptr1: *mut u8 = core::ptr::null_mut();
             if scan::sift_pg_f2scan_f2_rel(index.cast(), (&raw mut fr_ptr1).cast(), eb)
@@ -526,8 +520,9 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
             }
             crate::common::err_status(eb)
         });
+
+        out
     }
-    out
 }
 pub(crate) unsafe fn f2_amcanreturn_err(
     index: *mut HostRel,
@@ -559,7 +554,7 @@ pub(crate) unsafe fn f2_amcanreturn_err(
                 && *d.path == 0
         } else {
             let mut ar_flag0: bool = Default::default();
-            if { scan::sift_pg_f2scan_col_amcanreturn(index.cast(), &raw mut ar_flag0, attno, err) }
+            if scan::sift_pg_f2scan_col_amcanreturn(index.cast(), &raw mut ar_flag0, attno, err)
                 != SiftStatus::Ok
             {
                 return false;
@@ -590,45 +585,45 @@ pub unsafe extern "C" fn sift_f2_returned_tuple(
             return htup.cast();
         }
         let mut res = ptr::null_mut();
-        {
-            pg_global::call(|eb| {
-                let scx: *mut HostMemCtx = (*state).cx;
-                let old = f2_mcxt_switch(scx);
-                let mut vals = [0usize; 32];
-                let mut nulls = [true; 32];
-                if nret > 0 {
-                    let get_slot = (*state).get;
-                    let (_, sinfo) = expr::read_slot_info(get_slot.cast(), eb);
-                    let sv = sinfo.values.cast::<usize>();
-                    let sn = sinfo.nulls.cast::<bool>();
-                    for j in 0..nret as usize {
-                        let ra: c_int = (*state).ret_att[j];
-                        vals[(ra - 1) as usize] = *sv.add(j + 1);
-                        nulls[(ra - 1) as usize] = *sn.add(j + 1);
-                    }
+
+        pg_global::call(|eb| {
+            let scx: *mut HostMemCtx = (*state).cx;
+            let old = f2_mcxt_switch(scx);
+            let mut vals = [0usize; 32];
+            let mut nulls = [true; 32];
+            if nret > 0 {
+                let get_slot = (*state).get;
+                let (_, sinfo) = expr::read_slot_info(get_slot.cast(), eb);
+                let sv = sinfo.values.cast::<usize>();
+                let sn = sinfo.nulls.cast::<bool>();
+                for j in 0..nret as usize {
+                    let ra: c_int = (*state).ret_att[j];
+                    vals[(ra - 1) as usize] = *sv.add(j + 1);
+                    nulls[(ra - 1) as usize] = *sn.add(j + 1);
                 }
-                if !htup.is_null() {
-                    let mut hr = expr::F2AsTupleFree { tuple: htup.cast() };
-                    let _ = sift_f2as_tuple_free(&mut hr, eb);
-                }
-                let mut fr = sift_pg_base::req!(
-                    expr::F2AsTupleForm;
-                    is_index: false,
-                    descriptor: scan.byte_add(pg_off::get(pg_off::ISCAN_HITUPDESC))
-                        .cast::<*mut c_void>()
-                        .read()
-                        .cast(),
-                    values: vals.as_mut_ptr().cast(),
-                    nulls: nulls.as_mut_ptr().cast()
-                );
-                if sift_f2as_tuple_form(&mut fr, eb) == SiftStatus::Ok {
-                    (*state).htup = fr.tuple.cast();
-                    res = fr.tuple.cast();
-                }
-                let _ = f2_mcxt_switch(old);
-                crate::common::err_status(eb)
-            });
-        }
+            }
+            if !htup.is_null() {
+                let mut hr = expr::F2AsTupleFree { tuple: htup.cast() };
+                let _ = sift_f2as_tuple_free(&mut hr, eb);
+            }
+            let mut fr = sift_pg_base::req!(
+                expr::F2AsTupleForm;
+                is_index: false,
+                descriptor: scan.byte_add(pg_off::get(pg_off::ISCAN_HITUPDESC))
+                    .cast::<*mut c_void>()
+                    .read()
+                    .cast(),
+                values: vals.as_mut_ptr().cast(),
+                nulls: nulls.as_mut_ptr().cast()
+            );
+            if sift_f2as_tuple_form(&mut fr, eb) == SiftStatus::Ok {
+                (*state).htup = fr.tuple.cast();
+                res = fr.tuple.cast();
+            }
+            let _ = f2_mcxt_switch(old);
+            crate::common::err_status(eb)
+        });
+
         res
     }
 }

@@ -210,12 +210,12 @@ pub(crate) unsafe fn part_matches(
     window: *mut u8,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut overlap = sift_pg_base::req!(F2AsPartOverlap; part, keys);
-    if unsafe { super::sift_f2as_part_overlap(&mut overlap, err) } != SiftStatus::Ok
-        || !overlap.overlaps
-    {
-        return false;
+    unsafe {
+        let mut overlap = sift_pg_base::req!(F2AsPartOverlap; part, keys);
+        if super::sift_f2as_part_overlap(&mut overlap, err) != SiftStatus::Ok || !overlap.overlaps {
+            return false;
+        }
+        let mut request = sift_pg_base::req!(F2AsPartTime; part, window);
+        super::sift_f2as_part_time(&mut request, err) == SiftStatus::Ok && request.matches
     }
-    let mut request = sift_pg_base::req!(F2AsPartTime; part, window);
-    unsafe { super::sift_f2as_part_time(&mut request, err) == SiftStatus::Ok && request.matches }
 }

@@ -34,7 +34,6 @@ use sift_pg_f2_storage::storage::abi::structs::{
     CSiftPartitionEntry,
 };
 use sift_pg_f2_storage::storage::build::scan::sift_f2_bound_excludes;
-use sift_pg_f2_storage::storage::col_delta::srv_scan::sift_cdi_map_granule;
 use sift_pg_f2_storage::storage::l0::gbuf::pin_cache::sift_f2_pin_release;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::root::ops::sift_col_v2_ops;
@@ -263,9 +262,6 @@ pub unsafe fn sift_f2as_pg_tuplesort_op(sort: *mut c_void, op: c_int, err: *mut 
         sort: (sort).cast(),
     };
     let _ = unsafe { sift_f2as_sort_action(&mut r, err) };
-}
-pub unsafe fn sift_f2as_pg_cdi_map_granule(cd_map: *const c_void, g: u32) -> *const c_void {
-    unsafe { sift_cdi_map_granule(cd_map.cast(), g).cast() }
 }
 pub unsafe fn sift_f2as_pg_cdi_map_patch(
     cd_map: *const c_void,

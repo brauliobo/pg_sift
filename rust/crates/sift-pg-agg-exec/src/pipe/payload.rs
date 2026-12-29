@@ -1,7 +1,6 @@
 use crate::abi::handles::sift_agg_pipe_level_of;
 use crate::abi::spec::{CSiftAggPipe, CSiftAggPipeBatch};
-use crate::abi::vec::allocate;
-use crate::abi::vec::{SVEC_DATUM, SVEC_STRVIEW};
+use crate::abi::vec::{SVEC_DATUM, SVEC_STRVIEW, allocate};
 use crate::host::{sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str};
 use crate::scan::gather::{sift_gather_width, sift_vec_gather, sift_vec_gather_nan};
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -81,12 +80,14 @@ pub unsafe fn sift_agg_pipe_gather_payload(
             let valid = b.valid.add(s * VEC_WORDS);
             let slot_type = *p.r#type.add(s);
             let slot_data = *b.data.add(s);
-            let mut vec = CSiftVec::default();
-            vec.data = slot_data.cast();
-            vec.valid = valid;
-            vec.len = n as u16;
-            vec.all_valid = false;
-            vec.dense = true;
+            let mut vec = CSiftVec {
+                data: slot_data.cast(),
+                valid: valid,
+                len: n as u16,
+                all_valid: false,
+                dense: true,
+                ..Default::default()
+            };
             vec.r#type = slot_type;
             if slot_type == SVEC_STRVIEW {
                 sift_star_gather_str(dim, c, dim_row, n as u16, slot_data.cast(), valid);

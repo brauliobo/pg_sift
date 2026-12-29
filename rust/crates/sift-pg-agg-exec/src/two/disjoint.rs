@@ -48,7 +48,7 @@ unsafe fn spine_key_in_common_inputs(
                 continue;
             }
             let ke = list_nth_ptr(inputs, c_int::from(ck.attno) - 1);
-            let (_, ke_type, _, _) = { pg_expr_type_info(ke, eb) }?;
+            let (_, ke_type, _, _) = pg_expr_type_info(ke, eb)?;
             if ke_type != sk_type {
                 continue;
             }
@@ -67,8 +67,8 @@ unsafe fn spine_key_in_common_inputs(
                     continue;
                 }
             }
-            let ke_norm = { pg_strip_nulling(ke, eb) }?;
-            if { pg_equal(ke_norm, sk_norm.cast(), eb) }? {
+            let ke_norm = pg_strip_nulling(ke, eb)?;
+            if pg_equal(ke_norm, sk_norm.cast(), eb)? {
                 return Ok(true);
             }
         }
@@ -93,18 +93,17 @@ unsafe fn spine_join_keys_in_common(
                 return Ok(false);
             }
             let sk = list_nth_ptr(d.spine_keys, s);
-            let (_, sk_type, _, _) = { pg_expr_type_info(sk, eb) }?;
+            let (_, sk_type, _, _) = pg_expr_type_info(sk, eb)?;
             let sk_coll = list_nth_oid(d.colls, s);
             let op = list_nth_oid(d.ops, s);
             let mut compatible = false;
-            {
-                super::abi::check(pg::sift_two_pg_hashable(
-                    &mut compatible,
-                    u64::from(op),
-                    u64::from(sk_type),
-                    eb,
-                ))
-            }?;
+
+            super::abi::check(pg::sift_two_pg_hashable(
+                &mut compatible,
+                u64::from(op),
+                u64::from(sk_type),
+                eb,
+            ))?;
             if !compatible {
                 return Ok(false);
             }
@@ -118,7 +117,7 @@ unsafe fn spine_join_keys_in_common(
             {
                 return Ok(false);
             }
-            let sk_norm = { pg_strip_nulling(sk, eb) }?;
+            let sk_norm = pg_strip_nulling(sk, eb)?;
             if !{
                 spine_key_in_common_inputs(
                     spec,
@@ -155,21 +154,20 @@ unsafe fn arm_id_attno(
         }
         let id_expr = list_nth_ptr(a.id.cast(), 0);
         let mut non_nullable = false;
-        {
-            super::abi::check(pg::sift_two_pg_notnull(
-                &mut non_nullable,
-                a.sub.cast(),
-                id_expr.cast(),
-                eb,
-            ))
-        }?;
+
+        super::abi::check(pg::sift_two_pg_notnull(
+            &mut non_nullable,
+            a.sub.cast(),
+            id_expr.cast(),
+            eb,
+        ))?;
         if !non_nullable {
             return Ok(0);
         }
         let nc = list_len(a.cols);
         for c in 0..nc {
             let col = list_nth_ptr(a.cols, c);
-            if { pg_equal(col, id_expr, eb) }? {
+            if pg_equal(col, id_expr, eb)? {
                 return Ok(c + 1);
             }
         }
@@ -184,8 +182,8 @@ pub unsafe fn two_disjoint_arms(
     unsafe {
         *arm_id_attnos = ptr::null_mut();
         for a in 0..t.narms {
-            let id = { arm_id_attno(t, a, eb) }?;
-            *arm_id_attnos = { pg_lappend_int(*arm_id_attnos, id, eb) }?;
+            let id = arm_id_attno(t, a, eb)?;
+            *arm_id_attnos = pg_lappend_int(*arm_id_attnos, id, eb)?;
         }
         let spec = &*t.spec;
         if t.narms <= 1 || spec.nkeys == 0 {
@@ -200,7 +198,7 @@ pub unsafe fn two_disjoint_arms(
         for dm in sift_pg_base::guard::opt_slice(t.dim, t.ndims.max(0) as usize) {
             if dm.kind == TWO_DIM_SPINE_LEFT {
                 has_spine_left = true;
-                allow_null_disjoint &= { spine_join_keys_in_common(t, dm, common_mask, eb) }?;
+                allow_null_disjoint &= spine_join_keys_in_common(t, dm, common_mask, eb)?;
             }
         }
         let nin = list_len(t.inputs);
@@ -215,23 +213,24 @@ pub unsafe fn two_disjoint_arms(
             {
                 continue;
             }
-            let ke = { pg_strip_relabel(list_nth_ptr(t.inputs, c_int::from(ok.attno) - 1), eb) }?;
+            let ke = pg_strip_relabel(list_nth_ptr(t.inputs, c_int::from(ok.attno) - 1), eb)?;
             let super::abi::Variable {
                 is_variable,
                 level: v_lvl,
                 attribute,
                 nulling_relations: v_nulling,
                 relation,
-            } = { super::abi::variable(ke.cast()) }?;
+            } = super::abi::variable(ke.cast())?;
             if !is_variable {
                 continue;
             }
             let v_att = attribute as i16;
             let v_no = relation as u32;
-            if v_lvl != 0 || v_no != t.srti || v_att < 1 || c_int::from(v_att) > t.ncols || {
-                pg_bms_num_members(v_nulling.cast())
-            }
-                > c_int::from(has_spine_left)
+            if v_lvl != 0
+                || v_no != t.srti
+                || v_att < 1
+                || c_int::from(v_att) > t.ncols
+                || pg_bms_num_members(v_nulling.cast()) > c_int::from(has_spine_left)
             {
                 continue;
             }
@@ -264,20 +263,16 @@ pub unsafe fn two_disjoint_arms(
                 for i in 0..nvalid {
                     let e = list_nth_ptr(arm.cols, c_int::from(key_att[i]) - 1);
                     let mut detoasted = core::ptr::null_mut();
-                    let st = {
-                        super::abi::check(pg::sift_two_pg_literal(
-                            arm.sub.cast(),
-                            e.cast(),
-                            (&raw mut cells[(a as usize) * nvalid + i]).cast(),
-                            &mut detoasted,
-                            eb,
-                        ))
-                    };
+                    let st = super::abi::check(pg::sift_two_pg_literal(
+                        arm.sub.cast(),
+                        e.cast(),
+                        (&raw mut cells[(a as usize) * nvalid + i]).cast(),
+                        &mut detoasted,
+                        eb,
+                    ));
                     if let Err(s) = st {
                         for p in detoast {
-                            {
-                                mcxt_pfree(p.cast())
-                            };
+                            mcxt_pfree(p.cast());
                         }
                         return Err(s);
                     }
@@ -285,24 +280,22 @@ pub unsafe fn two_disjoint_arms(
                 }
             }
             let mut out_disj = vec![false; t.narms as usize];
-            {
-                sift_rs_two_solve_disjoint_arms(
-                    t.narms,
-                    nvalid as c_int,
-                    allow_null_disjoint,
-                    cells.as_ptr(),
-                    tbe.as_ptr(),
-                    out_disj.as_mut_ptr(),
-                );
-            }
+
+            sift_rs_two_solve_disjoint_arms(
+                t.narms,
+                nvalid as c_int,
+                allow_null_disjoint,
+                cells.as_ptr(),
+                tbe.as_ptr(),
+                out_disj.as_mut_ptr(),
+            );
+
             for p in detoast {
-                {
-                    mcxt_pfree(p.cast())
-                };
+                mcxt_pfree(p.cast());
             }
             for (a, &is_d) in out_disj.iter().enumerate() {
                 if is_d {
-                    disjoint = { pg_bms_add_member(disjoint, a as c_int, eb) }?;
+                    disjoint = pg_bms_add_member(disjoint, a as c_int, eb)?;
                 }
             }
         }
@@ -322,10 +315,10 @@ unsafe fn exec_spine_keys_in_common(
         if ndims == 0 {
             return Ok(true);
         }
-        if ndims != 1 || { *dim_kind } == TWO_DIM_LEFT || dims.is_null() {
+        if ndims != 1 || (*dim_kind) == TWO_DIM_LEFT || dims.is_null() {
             return Ok(false);
         }
-        if { *dim_kind } == TWO_DIM_INNER {
+        if (*dim_kind) == TWO_DIM_INNER {
             return Ok(true);
         }
         let dm = list_nth_ptr(dims, 0);
@@ -342,8 +335,8 @@ unsafe fn exec_spine_keys_in_common(
                 return Ok(false);
             }
             let sk = list_nth_ptr(spine_keys.cast(), s);
-            let (_, sk_type, _, _) = { pg_expr_type_info(sk, eb) }?;
-            let sk_norm = { pg_strip_nulling(sk, eb) }?;
+            let (_, sk_type, _, _) = pg_expr_type_info(sk, eb)?;
+            let sk_norm = pg_strip_nulling(sk, eb)?;
             if !{
                 spine_key_in_common_inputs(
                     spec,
@@ -378,7 +371,7 @@ pub unsafe fn two_find_per_gran_pair(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let sp = &*spec;
-        if { pg_bms_num_members(non_disjoint) } != 2
+        if pg_bms_num_members(non_disjoint) != 2
             || !{ pg_bms_is_subset(non_disjoint, eligible) }
             || sp.nkeys == 0
         {
@@ -406,20 +399,19 @@ pub unsafe fn two_find_per_gran_pair(
             let mut right_index = 0;
             let mut left_kind = 0;
             let mut right_kind = 0;
-            {
-                super::abi::check(pg::sift_two_pg_key(
-                    &mut left_null,
-                    &mut right_null,
-                    i64::from(x0),
-                    i64::from(x1),
-                    k as i64,
-                    &mut left_index,
-                    &mut right_index,
-                    (plans.cast_mut()).cast(),
-                    &mut left_kind,
-                    &mut right_kind,
-                ))
-            }?;
+
+            super::abi::check(pg::sift_two_pg_key(
+                &mut left_null,
+                &mut right_null,
+                i64::from(x0),
+                i64::from(x1),
+                k as i64,
+                &mut left_index,
+                &mut right_index,
+                (plans.cast_mut()).cast(),
+                &mut left_kind,
+                &mut right_kind,
+            ))?;
             k0_kinds[k] = left_kind as u8;
             k0_idx[k] = left_index as c_int;
             k0_null[k] = k0_kinds[k] == STWO_KEY_CONST && left_null;
@@ -498,7 +490,7 @@ pub unsafe fn two_arm_cost(
             super::ops::path_costs(cp.cast())
         };
         let base_stored_read =
-            (SIFT_OPEN_F2_PART_OPS + 2.0 * SIFT_SCOPE_PAGE_OPS) * { cpu_operator_cost };
+            (SIFT_OPEN_F2_PART_OPS + 2.0 * SIFT_SCOPE_PAGE_OPS) * cpu_operator_cost;
         *fold_cells = arm_rows;
         let mut sum_oid_val = 0u32;
         let mut sum_read_val = 0.0f64;
@@ -518,10 +510,9 @@ pub unsafe fn two_arm_cost(
                     sum_read_val = mr.read_cost[found as usize];
                 }
             } else {
-                let (scope_share, scope_read_cost, summary_oid) = {
+                let (scope_share, scope_read_cost, summary_oid) =
                     super::ops::scope_cost(&*ispec, arm_rows)
-                        .map_err(|e| crate::guard::write_error(eb, &e))
-                }?;
+                        .map_err(|e| crate::guard::write_error(eb, &e))?;
                 stored = scope_share;
                 let c = scope_read_cost;
                 let out_oid = summary_oid;
@@ -530,32 +521,29 @@ pub unsafe fn two_arm_cost(
                     sum_oid_val = out_oid;
                     sum_read_val = c;
                 }
-                {
-                    sift_rs_two_memo_put(memo, sum_oid, stored, c)
-                };
+
+                sift_rs_two_memo_put(memo, sum_oid, stored, c);
             }
             sift_rs_two_arm_scope_cost(arm_rows, stored, read_cost, cp_total, fold_cells)
         } else if read == TWO_ARM_STORED {
-            let (stored_fraction, granule_rows) = {
-                super::ops::stored_share(&*ispec).map_err(|e| crate::guard::write_error(eb, &e))
-            }?;
+            let (stored_fraction, granule_rows) =
+                super::ops::stored_share(&*ispec).map_err(|e| crate::guard::write_error(eb, &e))?;
             let stored = stored_fraction;
             let gran_rows = granule_rows;
             if stored > 0.0 {
                 let mut stored_cells = 0.0f64;
-                {
-                    sift_rs_two_arm_stored_cells(
-                        arm_rows,
-                        stored,
-                        gran_rows,
-                        &mut stored_cells,
-                        fold_cells,
-                    );
-                }
-                let (read_cost, summary_oid) = {
+
+                sift_rs_two_arm_stored_cells(
+                    arm_rows,
+                    stored,
+                    gran_rows,
+                    &mut stored_cells,
+                    fold_cells,
+                );
+
+                let (read_cost, summary_oid) =
                     super::ops::stored_cost(&*ispec, stored_cells, stored)
-                        .map_err(|e| crate::guard::write_error(eb, &e))
-                }?;
+                        .map_err(|e| crate::guard::write_error(eb, &e))?;
                 let out_oid = summary_oid;
                 if out_oid != 0 {
                     sum_oid_val = out_oid;

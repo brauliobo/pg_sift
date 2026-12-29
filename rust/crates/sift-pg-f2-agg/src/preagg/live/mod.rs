@@ -67,8 +67,7 @@ use sift_f2_agg::preagg::live_engine::{
 };
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_scope::preagg::delta::sift_rs_preagg_v2_subtract_cols;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_pending_mask;
 pub(crate) use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;

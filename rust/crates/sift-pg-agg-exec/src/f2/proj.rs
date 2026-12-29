@@ -13,18 +13,15 @@ use core::ffi::{c_char, c_int};
 use core::slice;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 #[cfg(feature = "host-pg")]
-pub use sift_abi::format::SIFT_KEY_DESC;
-pub use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_KEY_ORDER_MAX};
+pub use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_KEY_DESC, SIFT_KEY_ORDER_MAX};
 
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_agg::proj::ProjPredOp;
 
-pub use sift_pg_base::abi::consts::SIFT_CHINT_ASTEXT;
-pub use sift_pg_base::abi::consts::SIFT_CHINT_UUID;
-pub use sift_pg_base::abi::consts::SIFT_KEY_BYTES_MAX;
-pub use sift_pg_base::abi::consts::SIFT_KEY_COLS_MAX;
-pub use sift_pg_base::abi::consts::SIFT_PROJ_LAYOUT_MAX;
-pub use sift_pg_base::abi::consts::SIFT_PROJ_MAX_COLS;
+pub use sift_pg_base::abi::consts::{
+    SIFT_CHINT_ASTEXT, SIFT_CHINT_UUID, SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX,
+    SIFT_PROJ_LAYOUT_MAX, SIFT_PROJ_MAX_COLS,
+};
 
 pub const SPO_LT: u8 = 0;
 pub const SPO_LE: u8 = 1;
@@ -42,17 +39,12 @@ pub const SRV_TAKE: u32 = 0;
 pub const SRV_SKIP: u32 = 1;
 pub const SRV_END: u32 = 2;
 
-pub use sift_pg_base::abi::consts::SIFT_KK_FLOAT8;
-pub use sift_pg_base::abi::consts::SIFT_KK_INT8;
-pub use sift_pg_base::abi::consts::SIFT_KK_TEXT;
-pub use sift_pg_base::abi::consts::SIFT_KK_UUID;
+pub use sift_pg_base::abi::consts::{SIFT_KK_FLOAT8, SIFT_KK_INT8, SIFT_KK_TEXT, SIFT_KK_UUID};
 
-pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_EQ;
-pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_GE;
-pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_GT;
-pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_IN;
-pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_LE;
-pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_LT;
+pub use sift_pg_base::abi::consts::{
+    SIFT_KEY_PRED_EQ, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_IN, SIFT_KEY_PRED_LE,
+    SIFT_KEY_PRED_LT,
+};
 
 pub const SPS_BASE: u8 = 0;
 pub const SPW_COUNT: usize = 6;

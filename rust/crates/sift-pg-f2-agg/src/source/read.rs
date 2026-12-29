@@ -1,5 +1,6 @@
-use crate::common::sift_f2e_pg_pdel_idx_has;
-use crate::common::{err_failed, finish_out, host_alloc_in, sift_host_pg_mcxt_delete};
+use crate::common::{
+    err_failed, finish_out, host_alloc_in, sift_f2e_pg_pdel_idx_has, sift_host_pg_mcxt_delete,
+};
 use crate::consts::SIFT_CDCOL_GROUP_REPLACE;
 use crate::leaf::pg::{
     CF2AggGran, CF2AggGranState, CSiftTidIndexEntry, SIFT_COL_TID_IDX, cd_patch_iter_empty,
@@ -501,11 +502,9 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_begin(
                 return_on_error!(err, ptr::null_mut());
                 let rel = sift_f2as_pg_col_rel(idx, true, cx, err);
                 return_on_error!(err, ptr::null_mut());
-                let schema = {
-                    (*rel.cast::<crate::scan::batch::bridge::CSiftColRelPrefix>())
-                        .schema
-                        .cast::<CSiftColSchema>()
-                };
+                let schema = (*rel.cast::<crate::scan::batch::bridge::CSiftColRelPrefix>())
+                    .schema
+                    .cast::<CSiftColSchema>();
                 let (mut staged_px, mut plan) = (ptr::null(), ptr::null());
                 sift_f2as_pg_stage_plan_init(idx, snap, cx, &mut staged_px, &mut plan, err);
                 return_on_error!(err, ptr::null_mut());

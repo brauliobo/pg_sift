@@ -11,8 +11,7 @@ use crate::source::pred::{
 };
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
-use sift_abi::HostMemCtx;
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, ZoneVerdict, sift_f2_zone_verdict,
 };

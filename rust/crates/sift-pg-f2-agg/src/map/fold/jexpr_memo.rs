@@ -233,8 +233,7 @@ pub(super) unsafe fn eval_jexpr_memo_rs(
                 let cap = (n_active * 2).next_power_of_two().clamp(16, 4096);
                 let mask = cap - 1;
                 let mut tab_raw = [core::mem::MaybeUninit::<u16>::uninit(); 4096];
-                let tab =
-                    core::slice::from_raw_parts_mut(tab_raw.as_mut_ptr().cast::<u16>(), cap);
+                let tab = core::slice::from_raw_parts_mut(tab_raw.as_mut_ptr().cast::<u16>(), cap);
                 let mut tab_init = false;
                 let mut dup_src_raw = [core::mem::MaybeUninit::<u16>::uninit(); VEC_LEN];
                 let dup_src = core::slice::from_raw_parts_mut(

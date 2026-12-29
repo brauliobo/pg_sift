@@ -6,8 +6,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::pg_special_vars;
 use sift_pg_f2_storage::storage::abi::consts::BTEQUAL_STRATEGY;
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::node_view;
-use sift_pg_f2_storage::storage::leaf::{pg_list_len, pg_list_nth};
+use sift_pg_f2_storage::storage::leaf::{node_view, pg_list_len, pg_list_nth};
 unsafe fn two_bt_eq(op: u32, vt: u32, err: &mut SiftErrBuf) -> bool {
     let mut bf = leaf::primitives::DefaultBtreeOpfamily::new(7, vt, true);
     if unsafe { bf.call(err) } != SiftStatus::Ok || bf.oid0 == 0 {
@@ -82,8 +81,7 @@ unsafe fn two_op_pk(
         if ru.type_id != INT2OID && ru.type_id != INT4OID && ru.type_id != INT8OID {
             return false;
         }
-        let mut ik = leaf::custom_scan::IntKey2021::new(ru.type_id, ru.value);
-        unsafe { ik.call(err) };
+        let ik = lcall!(err, ignore => leaf::custom_scan::IntKey2021::new(ru.type_id, ru.value));
         *val_out = ik.number0;
         return true;
     }
@@ -168,10 +166,7 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             ptr::read_unaligned(hb.add(122).cast::<i16>()),
         )
     };
-    let mut pi = leaf::custom_scan::OuterPlanState::new(1, ps.cast());
-    if unsafe { pi.call(err) } != SiftStatus::Ok {
-        return;
-    }
+    let pi = lcall!(err, leaf::custom_scan::OuterPlanState::new(1, ps.cast()));
     let (tlist, qual, outer_ps, inner_ps, arr_plans, sub_ps, extra_list, scan_q1, scan_q2, pli) = (
         pi.arg0, pi.arg1, pi.arg2, pi.arg3, pi.arg4, pi.arg5, pi.arg6, pi.arg7, pi.arg8, pi.arg9,
     );
@@ -209,10 +204,9 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             ov.next_p = p.attno;
             let nn = unsafe { pg_list_len(extra_list.cast()) };
             for i in 0..nn {
-                let mut nl = leaf::custom_scan::Paramno::new(2, unsafe {
+                let nl = lcall!(err, ignore => leaf::custom_scan::Paramno::new(2, unsafe {
                     pg_list_nth(extra_list.cast(), i).cast()
-                });
-                unsafe { nl.call(err) };
+                }));
                 if nl.flag0
                     && nl.index1 == outer_var
                     && nl.index2 == i32::from(k.attno)
@@ -341,8 +335,8 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     {
         return;
     }
-    let mut rt = leaf::custom_scan::ExecRtFetch::new(1, p.varno as u32, ps.cast());
-    unsafe { rt.call(err) };
+    let rt =
+        lcall!(err, ignore => leaf::custom_scan::ExecRtFetch::new(1, p.varno as u32, ps.cast()));
     if rt.oid1 != 0 || rt.oid0 != entity_relid || rt.flag0 {
         return;
     }

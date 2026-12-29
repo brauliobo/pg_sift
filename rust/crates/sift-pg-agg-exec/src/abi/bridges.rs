@@ -1,6 +1,5 @@
 use crate::common::opt_slice;
-use crate::guard::opt_slice_mut;
-use crate::guard::run_ffi;
+use crate::guard::{opt_slice_mut, run_ffi};
 use crate::win::frame::with_win_func_flags;
 use crate::win::stream_abi::{CSiftWinFrame, CSiftWindowSpec};
 use core::ffi::{CStr, c_char, c_int};

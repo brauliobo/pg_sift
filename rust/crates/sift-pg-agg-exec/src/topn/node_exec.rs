@@ -12,8 +12,9 @@ use crate::host::{
     sift_agg_explain_count, sift_agg_explain_index, sift_bsort_rescan, sift_explain_resource,
     sift_progress_explain,
 };
-use crate::host::{sift_errctx_pop, sift_errctx_push};
-use crate::host::{sift_explain_begin, sift_explain_end, sift_explain_int};
+use crate::host::{
+    sift_errctx_pop, sift_errctx_push, sift_explain_begin, sift_explain_end, sift_explain_int,
+};
 use crate::topn::batch::sift_topn_win_batch_next;
 use crate::topn::node::*;
 use crate::topn::plan::{sift_agg_topn_bound, sift_agg_topn_explain, sift_agg_topn_spec_unpack};

@@ -48,8 +48,7 @@ use core::ptr;
 use sift_abi::handles::SiftPinWin;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 /* ---- 4. SiftAggPinRun ---- */
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

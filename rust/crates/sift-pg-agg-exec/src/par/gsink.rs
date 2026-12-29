@@ -1,5 +1,4 @@
-use crate::par::group::CSiftRadixOut;
-use crate::par::group::SIFT_PAR_GROUP_MAX_KEYS;
+use crate::par::group::{CSiftRadixOut, SIFT_PAR_GROUP_MAX_KEYS};
 use crate::par::group_key::{CSiftParGroupSpec, pgk_parse, pgk_put_to};
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::{AtomicBool, Ordering};

@@ -220,9 +220,7 @@ pub unsafe fn sift_r3_first_sort_next(
         })
     };
     if st.is_ok() {
-        {
-            *got_out = has_row != 0
-        };
+        *got_out = has_row != 0;
     }
     st
 }
@@ -460,9 +458,7 @@ pub unsafe fn sift_r3_win_f8_add_slow(
         })
     };
     if st.is_ok() {
-        {
-            *out = f64::from_bits(sum_bits)
-        };
+        *out = f64::from_bits(sum_bits);
     }
     st
 }

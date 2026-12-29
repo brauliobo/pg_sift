@@ -3,10 +3,7 @@ use crate::abi::vec::{
     CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128,
     SVEC_STRVIEW,
 };
-use crate::c::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
-    sift_host_buffile_seek, sift_host_buffile_write, sift_host_free,
-};
+use crate::c::{sift_host_buffile_close, sift_host_free};
 use crate::common::{pg_alloc_bytes, pg_realloc_bytes};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::win::dict::{sift_win_dict_extra_bytes, sift_win_dict_reset};
@@ -282,16 +279,12 @@ unsafe fn spill_start(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
         let dlocs = pg_alloc_bytes(fb.cxt, nf * size_of::<*mut CSiftWinVarLoc>(), 8, true)?
             .cast::<*mut CSiftWinVarLoc>();
         let res = (|| -> Result<(), SiftError> {
-            crate::guard::call_host(|eb| {
-                sift_host_buffile_create_temp(false, &mut fb.row_spill, eb)
-            })?;
+            fb.row_spill = crate::leaf::direct::buffile_create_temp(false)?;
             for f in 0..nf {
                 let ff = &*fb.func.add(f);
                 if ff.use_dict && ff.dict.n > 0 {
                     if fb.var_spill.is_null() {
-                        crate::guard::call_host(|eb| {
-                            sift_host_buffile_create_temp(false, &mut fb.var_spill, eb)
-                        })?;
+                        fb.var_spill = crate::leaf::direct::buffile_create_temp(false)?;
                     }
                     crate::guard::call_host(|eb| {
                         crate::win::dict::sift_rs_win_dict_spill(
@@ -336,9 +329,7 @@ unsafe fn spill_start(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
                         size_of::<CSiftWinVarLoc>(),
                     );
                 }
-                crate::guard::call_host(|eb| {
-                    sift_host_buffile_write(fb.row_spill, row, fb.row_size, eb)
-                })?;
+                crate::leaf::direct::buffile_write(fb.row_spill, row, fb.row_size)?;
             }
             Ok(())
         })();
@@ -579,9 +570,7 @@ pub unsafe fn sift_rs_win_frame_push(
                     );
                 }
             }
-            let res = crate::guard::call_host(|eb| {
-                sift_host_buffile_write(fb.row_spill, fr, fb.row_size, eb)
-            });
+            let res = crate::leaf::direct::buffile_write(fb.row_spill, fr, fb.row_size);
             sift_r3_mcxt_reset(fb.emit_cx);
             res?;
         } else {
@@ -608,13 +597,9 @@ pub unsafe fn load_row_meta(
             ptr::copy_nonoverlapping(fb.rows.add((idx as usize) * fb.row_size), out, fb.row_size);
             return Ok(());
         }
-        crate::guard::call_host(|eb| {
-            sift_host_buffile_seek(fb.row_spill, 0, (idx as i64) * (fb.row_size as i64), 0, eb)
-        })
-        .map_err(|_| SiftError::invariant("window: could not seek frame spill"))?;
-        crate::guard::call_host(|eb| {
-            sift_host_buffile_read_exact(fb.row_spill, out, fb.row_size, eb)
-        })
+        crate::leaf::direct::buffile_seek(fb.row_spill, 0, (idx as i64) * (fb.row_size as i64), 0)
+            .map_err(|_| SiftError::invariant("window: could not seek frame spill"))?;
+        crate::leaf::direct::buffile_read_exact(fb.row_spill, out, fb.row_size)
     }
 }
 pub unsafe fn load_row(

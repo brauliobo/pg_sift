@@ -53,8 +53,7 @@ unsafe extern "C" {
 pub(crate) use crate::leaf::pg_context::bms_free;
 pub(crate) use sift_pg_agg_exec::compat::agg_core_b_ffi::sql_exec::sift_stats_rollup_miss;
 pub(crate) use sift_pg_base::c::sift_host_check_interrupts;
-pub(crate) use sift_pg_base::pg::externs::MemoryContextMemAllocated;
-pub(crate) use sift_pg_base::pg::externs::bms_next_member;
+pub(crate) use sift_pg_base::pg::externs::{MemoryContextMemAllocated, bms_next_member};
 #[inline]
 pub(crate) unsafe fn sift_agg_agg_linear(
     spec: *const c_void,
@@ -90,8 +89,9 @@ pub(crate) unsafe fn sift_derived_cursor_find(
         )
     }
 }
-pub(crate) use sift_pg_f2_scope::preagg::derived_ledger_api::sift_derived_granule_record;
-pub(crate) use sift_pg_f2_scope::preagg::derived_ledger_api::sift_derived_record;
+pub(crate) use sift_pg_f2_scope::preagg::derived_ledger_api::{
+    sift_derived_granule_record, sift_derived_record,
+};
 #[inline]
 pub(crate) unsafe fn sift_derived_get(
     ledger: *const SiftDerivedLedger,

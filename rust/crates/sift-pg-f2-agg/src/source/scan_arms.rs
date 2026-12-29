@@ -107,34 +107,33 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
                     .iter()
                     .position(|col| !col.lane && ptr::eq(&col.vec, vec_ptr))
                 {
-                    {
-                        sift_f2as_pg_agg_arms_fill_col(
-                            s.cast(),
-                            i as c_int,
-                            b.views,
-                            b.tid,
-                            pgen,
-                            a.off,
-                            a.n,
-                            live,
-                            a.n_live,
-                            &mut raises,
-                            &mut *err,
-                        );
-                    }
+                    sift_f2as_pg_agg_arms_fill_col(
+                        s.cast(),
+                        i as c_int,
+                        b.views,
+                        b.tid,
+                        pgen,
+                        a.off,
+                        a.n,
+                        live,
+                        a.n_live,
+                        &mut raises,
+                        &mut *err,
+                    );
+
                     return_on_error!(err, 0);
                 }
             }
             let mut allowed = [0u64; VEC_WORDS];
-            {
-                sift_f2as_pg_agg_clause_eval(
-                    gate,
-                    vectors.as_ptr(),
-                    a.n,
-                    allowed.as_mut_ptr(),
-                    &mut *err,
-                );
-            }
+
+            sift_f2as_pg_agg_clause_eval(
+                gate,
+                vectors.as_ptr(),
+                a.n,
+                allowed.as_mut_ptr(),
+                &mut *err,
+            );
+
             return_on_error!(err, 0);
             let mut kept = 0u16;
             let live = opt_slice(live, VEC_WORDS);
@@ -164,18 +163,10 @@ pub unsafe extern "C" fn sift_r3_rs_arms_consume(
         } else {
             0
         };
-        {
-            arms_select(a.n, &mut *s.cast(), &*mask.cast(), na);
-            sift_f2as_pg_agg_arms_consume_run(
-                s.cast(),
-                b.views,
-                b.tid,
-                pgen,
-                a.off,
-                a.n,
-                &mut *err,
-            );
-        }
+
+        arms_select(a.n, &mut *s.cast(), &*mask.cast(), na);
+        sift_f2as_pg_agg_arms_consume_run(s.cast(), b.views, b.tid, pgen, a.off, a.n, &mut *err);
+
         err_status(err)
     }
 }
@@ -184,15 +175,16 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
     b_ptr: *const CF2Batch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    (|| {
-        let (a, b) = unsafe { (&mut *(arg.cast::<ArmsCtx>()), &*b_ptr) };
-        let narms = unsafe { (*a.cohort.cast::<CSiftAggFuseCohort>()).narms }.max(0) as usize;
-        let lead = a.s.cast::<u8>();
-        let mut lead_vis = false;
-        for i in 0..narms {
-            let si = unsafe { a.s.add(i).cast() };
-            let mut vis = false;
-            unsafe {
+    unsafe {
+        (|| {
+            let (a, b) = (&mut *(arg.cast::<ArmsCtx>()), &*b_ptr);
+            let narms = (*a.cohort.cast::<CSiftAggFuseCohort>()).narms.max(0) as usize;
+            let lead = a.s.cast::<u8>();
+            let mut lead_vis = false;
+            for i in 0..narms {
+                let si = a.s.add(i).cast();
+                let mut vis = false;
+
                 sift_f2as_pg_agg_arms_batch_ctrl(
                     si,
                     b_ptr,
@@ -200,24 +192,23 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
                     if i == 0 { &mut vis } else { ptr::null_mut() },
                     &mut *err,
                 );
+
+                return_on_error!(err);
+                if i == 0 {
+                    lead_vis = vis;
+                }
             }
-            return_on_error!(err);
-            if i == 0 {
-                lead_vis = vis;
-            }
-        }
-        let why = sift_pg_agg_exec::scan::vet::vet_why(lead_vis, !b.part.is_null()) as c_int;
-        let lead_stats = unsafe { (*lead.cast::<CAggScan>()).stats.cast::<u64>() };
-        let lead_bs_mask = unsafe { (&raw mut (*lead.cast::<CAggScan>()).bs.mask).cast::<u64>() };
-        let mut off = 0i32;
-        while off < b.n {
-            let n = (VEC_LEN as c_int).min(b.n - off);
-            unsafe { *lead_stats += 1 };
-            a.b = b_ptr;
-            a.off = off;
-            a.n = n;
-            a.n_live = unsafe {
-                crate::leaf::pg::sift_f2as_pg_agg_vet_slice(
+            let why = sift_pg_agg_exec::scan::vet::vet_why(lead_vis, !b.part.is_null()) as c_int;
+            let lead_stats = (*lead.cast::<CAggScan>()).stats.cast::<u64>();
+            let lead_bs_mask = (&raw mut (*lead.cast::<CAggScan>()).bs.mask).cast::<u64>();
+            let mut off = 0i32;
+            while off < b.n {
+                let n = (VEC_LEN as c_int).min(b.n - off);
+                *lead_stats += 1;
+                a.b = b_ptr;
+                a.off = off;
+                a.n = n;
+                a.n_live = crate::leaf::pg::sift_f2as_pg_agg_vet_slice(
                     lead.cast(),
                     b.part,
                     b.live,
@@ -226,10 +217,9 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
                     off,
                     n,
                     &mut *err,
-                )
-            };
-            return_on_error!(err);
-            unsafe {
+                );
+                return_on_error!(err);
+
                 ptr::copy_nonoverlapping(lead_bs_mask, a.live.as_mut_ptr(), VEC_WORDS);
                 sift_f2as_pg_agg_fuse_dispatch(
                     a.cohort,
@@ -238,19 +228,19 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
                     a.n_live,
                     &mut *err,
                 );
+
+                return_on_error!(err);
+                off += VEC_LEN as c_int;
             }
-            return_on_error!(err);
-            off += VEC_LEN as c_int;
-        }
-        for i in 0..narms {
-            let si = unsafe { a.s.add(i).cast::<c_void>() };
-            unsafe {
-                sift_f2as_pg_agg_arms_batch_ctrl(si, b_ptr, false, ptr::null_mut(), &mut *err)
-            };
-            return_on_error!(err);
-        }
-    })();
-    err_status(err)
+            for i in 0..narms {
+                let si = a.s.add(i).cast::<c_void>();
+
+                sift_f2as_pg_agg_arms_batch_ctrl(si, b_ptr, false, ptr::null_mut(), &mut *err);
+                return_on_error!(err);
+            }
+        })();
+        err_status(err)
+    }
 }
 unsafe fn gate_pred_to_col(
     spec: *const sift_abi::handles::SiftAggSpec,
@@ -421,10 +411,12 @@ unsafe fn arms_zones(
                             (*kids.add(k)).preds = gp.add(k);
                             (*kids.add(k)).npreds = 1;
                         }
-                        let mut kp = CSiftColPrune::default();
-                        kp.any = true;
-                        kp.nkids = m as c_int;
-                        kp.kids = kids;
+                        let kp = CSiftColPrune {
+                            any: true,
+                            nkids: m as c_int,
+                            kids: kids,
+                            ..Default::default()
+                        };
                         kbuf.push(kp);
                     }
                 }
@@ -579,15 +571,17 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
                             tdict[leaves[j] as usize] |= dict_leaves[j];
                         }
                     }
-                    let mut o = CSiftStoreScanOpts::default();
-                    o.rel = heap;
-                    o.store = store;
-                    o.snap = snap;
-                    o.preds = sq.preds.cast();
-                    o.npreds = sq.npreds;
-                    o.leaves = leaves.as_ptr();
-                    o.nleaves = nleaves;
-                    o.nan_leaves = nan_leaves.as_ptr();
+                    let mut o = CSiftStoreScanOpts {
+                        rel: heap,
+                        store: store,
+                        snap: snap,
+                        preds: sq.preds.cast(),
+                        npreds: sq.npreds,
+                        leaves: leaves.as_ptr(),
+                        nleaves: nleaves,
+                        nan_leaves: nan_leaves.as_ptr(),
+                        ..Default::default()
+                    };
                     o.dict_leaves = if tdict.is_empty() {
                         ptr::null()
                     } else {

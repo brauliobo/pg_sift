@@ -6,8 +6,7 @@ use crate::gpu::vk::mem::{
     sift_vk_caps, sift_vk_seat_close, sift_vk_seat_follow, sift_vk_set_account,
     sift_vk_set_host_budget,
 };
-use crate::host::sift_xact_callback;
-use crate::host::{sift_cache_register, sift_cache_tick};
+use crate::host::{sift_cache_register, sift_cache_tick, sift_xact_callback};
 use crate::pg::externs::work_mem;
 use crate::shared::sys::crt_cachebudget::CCacheKind;
 use core::cell::RefCell;

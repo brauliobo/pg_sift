@@ -26,7 +26,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
         let state = s.cast::<ScanState>();
         let (b_ptr, bleaf) = frontier_bound(s.cast());
         let bound_zones =
-            { sift_f2as_pg_pin_aux(rel, f2_part_pin, 3, bleaf as u32, err) }.cast::<SiftZone>();
+            sift_f2as_pg_pin_aux(rel, f2_part_pin, 3, bleaf as u32, err).cast::<SiftZone>();
         if err_failed(err) || b_ptr.is_null() {
             return;
         }

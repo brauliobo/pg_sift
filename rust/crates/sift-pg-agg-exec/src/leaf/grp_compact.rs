@@ -1,11 +1,8 @@
 use crate::abi::agg::CAggAcc;
 use crate::abi::spec::{CSiftAggCall, SIFT_AGG_MAX_KEYS};
-use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
-use crate::abi::vec::{CSiftBatchSel, SVEC_F64};
-use crate::common::ht_next_occupied;
-use crate::common::{alloc_pg_bytes, ht_bytes, vec_int_at, vec_is_valid};
-use crate::consts::AGG_KEYS_ALL;
-use crate::consts::{SAGG_AVG, SAGG_MAX, SAGG_MIN, SAGG_SUM};
+use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel, CSiftSaltedHT, SVEC_F64};
+use crate::common::{alloc_pg_bytes, ht_bytes, ht_next_occupied, vec_int_at, vec_is_valid};
+use crate::consts::{AGG_KEYS_ALL, SAGG_AVG, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::cmp::CSiftCompact;
 use crate::group::compact::sift_rs_group_compact_batch;
@@ -550,16 +547,14 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
                     let r = (*g).sel[k];
                     if group_row_takes_c(g, a, r) {
                         let acc = sift_r3_agg_set_ext(&*set, (*g).slots[k]).add(off);
-                        crate::guard::call_host(|__eb| {
-                            super::direct::try_pg_err(__eb, || {
-                                crate::generic::exports::agg_gen_fold(
-                                    (*g).r#gen,
-                                    (j as i64) as core::ffi::c_int,
-                                    acc.cast::<c_void>(),
-                                    argvec.cast_mut().cast(),
-                                    u64::from(r) as u16,
-                                );
-                            })
+                        super::direct::try_pg(|| {
+                            crate::generic::exports::agg_gen_fold(
+                                (*g).r#gen,
+                                (j as i64) as core::ffi::c_int,
+                                acc.cast::<c_void>(),
+                                argvec.cast_mut().cast(),
+                                u64::from(r) as u16,
+                            );
                         })?;
                     }
                 }

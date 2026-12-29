@@ -8,8 +8,9 @@ use crate::map::abi::CMapPreagg;
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{dyn_int_range, range_bound_limits};
-use sift_pg_agg_exec::CSiftVec;
-use sift_pg_agg_exec::{abi::vec::CSiftBatchSel, shared::sys::crt_expr_eval::CSiftAggPgExpr};
+use sift_pg_agg_exec::{
+    CSiftVec, abi::vec::CSiftBatchSel, shared::sys::crt_expr_eval::CSiftAggPgExpr,
+};
 pub(crate) fn sift_r3_rs_range_bound_limits(
     v: i64,
     upper: bool,

@@ -75,10 +75,10 @@ pub(crate) unsafe fn sift_f2e_pg_cells_agg_info(
     j: c_int,
     out: *mut CCellsAggInfo,
 ) {
-    let a = unsafe {
-        leaf::preaggregate::AggClass::new(3, j, pa.cast_mut(), pb.cast_mut().cast()).query()
-    };
     unsafe {
+        let a =
+            leaf::preaggregate::AggClass::new(3, j, pa.cast_mut(), pb.cast_mut().cast()).query();
+
         *out = CCellsAggInfo {
             src: a.oid1,
             idx: a.index3,
@@ -150,9 +150,11 @@ pub(crate) unsafe fn sift_f2e_pg_cells_cond_lookup(
     a.flag0
 }
 pub(crate) unsafe fn sift_f2e_pg_cells_has_bin_out(pa: *const c_void, i: c_int) -> bool {
-    let a2 = unsafe { leaf::preaggregate::Vec::new(pa.cast_mut()).query() };
-    let bin_out: *const *mut i64 = a2.arg8.cast();
-    unsafe { !(*bin_out.add(i as usize)).is_null() }
+    unsafe {
+        let a2 = leaf::preaggregate::Vec::new(pa.cast_mut()).query();
+        let bin_out: *const *mut i64 = a2.arg8.cast();
+        !(*bin_out.add(i as usize)).is_null()
+    }
 }
 pub(crate) unsafe fn sift_f2e_pg_cells_kb_bin_key(
     pa: *mut c_void,
@@ -161,8 +163,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_kb_bin_key(
     vec: *mut CSiftVec,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = leaf::preaggregate::AggKeyBin::new(i, pa.cast(), pb.cast_mut().cast(), vec.cast());
-    unsafe { a.call(err) };
+    let _a = lcall!(err, ignore => leaf::preaggregate::AggKeyBin::new(i, pa.cast(), pb.cast_mut().cast(), vec.cast()));
 }
 pub(crate) unsafe fn sift_f2e_pg_cells_dist_batch_read(
     gran: *const c_void,
@@ -189,13 +190,9 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
 ) -> bool {
     unsafe {
         let mut a0 = sift_pg_base::req!(leaf::preaggregate::Spec; arg0: pa);
-        {
-            a0.call(err)
-        };
-        let mut a2 = leaf::preaggregate::Vec::new(pa);
-        {
-            a2.call(err)
-        };
+
+        a0.call(err);
+        let a2 = lcall!(err, ignore => leaf::preaggregate::Vec::new(pa));
         let fold_cap = a0.index3 as u32;
         let mut fold_cells: *mut c_int = a2.arg6.cast();
         let mut fold_acc: *mut CAggAcc = a2.arg7.cast();
@@ -203,15 +200,13 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
             let owner = pg_chunk_cx(pa);
             let ncap = need.max(fold_cap.saturating_mul(2));
             let nc = pg_mcxt_alloc(owner, (ncap as usize) * size_of::<c_int>(), 0, false, err);
-            let na = {
-                pg_mcxt_alloc(
-                    owner,
-                    (ncap as usize) * (naggs.max(1) as usize) * size_of::<CAggAcc>(),
-                    0,
-                    false,
-                    err,
-                )
-            };
+            let na = pg_mcxt_alloc(
+                owner,
+                (ncap as usize) * (naggs.max(1) as usize) * size_of::<CAggAcc>(),
+                0,
+                false,
+                err,
+            );
             if nc.is_null() || na.is_null() {
                 return false;
             }
@@ -221,10 +216,9 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
             }
             fold_cells = nc.cast();
             fold_acc = na.cast();
-            {
-                leaf::preaggregate::FoldCells::new(pa.cast(), nc.cast(), na.cast(), ncap).call(err);
-                leaf::primitives::Lengthof::new(6, 1).query();
-            }
+
+            leaf::preaggregate::FoldCells::new(pa.cast(), nc.cast(), na.cast(), ncap).call(err);
+            leaf::primitives::Lengthof::new(6, 1).query();
         }
         *cells_out = fold_cells;
         *acc_out = fold_acc;
@@ -272,7 +266,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_open(
     ndims_out: &mut c_int,
 ) -> bool {
     unsafe {
-        let a0 = { sift_pg_base::req!(leaf::preaggregate::Spec; arg0: pa.cast_mut()).query() };
+        let a0 = sift_pg_base::req!(leaf::preaggregate::Spec; arg0: pa.cast_mut()).query();
         let nd = a0.index2;
         *ndims_out = nd;
         let star = a0.arg3;
@@ -288,9 +282,8 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_open(
             if dt.arg0.is_null() {
                 return false;
             }
-            {
-                *dims_out.add(d as usize) = dt.arg0
-            };
+
+            *dims_out.add(d as usize) = dt.arg0;
         }
         true
     }
@@ -303,15 +296,16 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_dim_info(
     nk: &mut c_int,
     kd: *mut c_int,
 ) {
-    let a = unsafe {
-        leaf::preaggregate::StarKeyDim::new(8, d, pa.cast_mut(), pb.cast_mut().cast()).query()
-    };
     unsafe {
-        *mode = a.oid0;
-        *nk = a.index0;
-        let src: *const c_int = a.arg0.cast();
-        for k in 0..a.index0 as usize {
-            *kd.add(k) = *src.add(k);
+        let a =
+            leaf::preaggregate::StarKeyDim::new(8, d, pa.cast_mut(), pb.cast_mut().cast()).query();
+        {
+            *mode = a.oid0;
+            *nk = a.index0;
+            let src: *const c_int = a.arg0.cast();
+            for k in 0..a.index0 as usize {
+                *kd.add(k) = *src.add(k);
+            }
         }
     }
 }
@@ -363,30 +357,28 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
             } else {
                 i32::from((*cols.add(al as usize)).parent)
             };
-            let aj = {
+            let aj =
                 sift_pg_base::req!(leaf::preaggregate::AggClass; index0: 3, index1: j as c_int, arg0: (ptr::null_mut()), arg1: pb_p, arg2: spec_p.cast_mut().cast())
             .query()
-            };
+            ;
             if ac.arg.jmember == 0 || p < 0 || (parent >= 0 && p != parent) || aj.oid1 != ASRC_MEAS
             {
                 return false;
             }
             parent = p;
-            let mp = {
-                leaf::preaggregate::AggMemberPath::new(i32::from(ac.arg.jmember), spec_p.cast_mut())
-                    .query()
-            };
+            let mp = leaf::preaggregate::AggMemberPath::new(
+                i32::from(ac.arg.jmember),
+                spec_p.cast_mut(),
+            )
+            .query();
             let path = mp.arg0;
             let plen = pg_list_len(path.cast());
             let last = pg_list_nth(path.cast(), plen - 1);
             let sv = leaf::primitives::StrVal::new(last.cast()).query();
-            {
-                leaf::preaggregate::MapAggregate::new(pb_p.cast(), sv.arg0.cast(), j as c_int)
-                    .query()
-            };
-            {
-                pg_list_free(path.cast())
-            };
+
+            leaf::preaggregate::MapAggregate::new(pb_p.cast(), sv.arg0.cast(), j as c_int).query();
+
+            pg_list_free(path.cast());
         }
         *parent_out = parent;
         true
@@ -403,20 +395,21 @@ pub(crate) unsafe fn sift_f2e_pg_pb_map_fold_view(
     map_dim_out: &mut c_int,
     naggs_out: &mut c_int,
 ) {
-    let a1 = unsafe {
-        leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), pb_p.cast_mut().cast()).query()
-    };
-    let map_dim = a1.index3;
-    let dict_base: *const CSiftKeyDict = a1.arg2.cast();
     unsafe {
-        *cd_out = a1.value2 as usize as *const CSiftPreaggCubeDesc;
-        *map_dim_out = map_dim;
-        *dict_out = if map_dim >= 0 {
-            dict_base.add(map_dim as usize)
-        } else {
-            ptr::null()
-        };
-        *naggs_out = (*spec_p).naggs;
+        let a1 =
+            leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), pb_p.cast_mut().cast()).query();
+        let map_dim = a1.index3;
+        let dict_base: *const CSiftKeyDict = a1.arg2.cast();
+        {
+            *cd_out = a1.value2 as usize as *const CSiftPreaggCubeDesc;
+            *map_dim_out = map_dim;
+            *dict_out = if map_dim >= 0 {
+                dict_base.add(map_dim as usize)
+            } else {
+                ptr::null()
+            };
+            *naggs_out = (*spec_p).naggs;
+        }
     }
 }
 pub(crate) unsafe fn sift_f2e_pg_map_match_cell<G>(
@@ -439,25 +432,25 @@ pub(crate) unsafe fn sift_f2e_pg_map_match_cell<G>(
         let mut matched = false;
         for j in 0..naggs {
             let mut aj = sift_pg_base::req!(leaf::preaggregate::AggClass; index0: 3, index1: j, arg0: (ptr::null_mut()), arg1: pb_p.cast_mut().cast(), arg2: spec_p.cast_mut().cast());
-            {
-                aj.call(err)
-            };
+
+            aj.call(err);
             if aj.arg1.is_null() {
                 continue;
             }
             let mbytes = core::ffi::CStr::from_ptr(aj.arg1.cast::<c_char>()).to_bytes();
             if mbytes == kbytes {
-                let mut ma = leaf::preaggregate::AggPreaggMeasAcc::new(
-                    j,
-                    aj.index3,
-                    spec_p.cast_mut().cast(),
-                    cd.cast_mut().cast(),
-                    grp.cast_mut().cast(),
-                    (out.add(j as usize)).cast(),
+                let _ma = lcall!(
+                    err,
+                    leaf::preaggregate::AggPreaggMeasAcc::new(
+                        j,
+                        aj.index3,
+                        spec_p.cast_mut().cast(),
+                        cd.cast_mut().cast(),
+                        grp.cast_mut().cast(),
+                        (out.add(j as usize)).cast(),
+                    ),
+                    false
                 );
-                if { ma.call(err) } != SiftStatus::Ok {
-                    return false;
-                }
                 matched = true;
             }
         }

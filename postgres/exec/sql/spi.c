@@ -261,10 +261,6 @@ void sift_sql_pg_bin(SiftAggInput *input, const FuncExpr *f, int64 *kind, int64 
 		}
 	}
 }
-void sift_sql_pg_variable(SiftAggInput *input, Node *node, bool *valid, int64 *slot) {
-	*valid = IsA(node, Var);
-	*slot = *valid ? sift_agg_input_add_var(input, (Var *)node) : -1;
-}
 void sift_sql_pg_aggregate(const Aggref *agg, SiftAggInput *input, char **name, Expr **filter, bool *valid, bool *star, uint64 *typid, int64 *count, int64 *slot) {
 	*name = get_func_name(agg->aggfnoid);
 	*valid = *name && get_func_namespace(agg->aggfnoid) == PG_CATALOG_NAMESPACE && !agg->aggorder &&
@@ -355,7 +351,6 @@ void sift_sql_pg_plan(PlannerInfo *root, CustomPath *best, List *target, Plan **
 	sift_agg_arm_used(root->query_level, SIFT_AGG_ARM_SINGLE);
 	(*plan)->qual = list_nth(list, 4);
 }
-void sift_sql_pg_state(FirstWrapState *state, void **rs) { *rs = state->rs; }
 void sift_sql_pg_fifo(FirstWrapState *cs, void *rs, SiftAggFifo *fifo, MemoryContext ctx) {
 	cs->rs = rs;
 	sift_agg_fifo_open(fifo, ctx);
@@ -392,7 +387,6 @@ void sift_sql_pg_explain(List *list, ExplainState *es, bool analyze, uint64 grou
 	if (analyze)
 		sift_agg_explain_count(es, "Groups", (int64)groups);
 }
-void sift_sql_pg_filter(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAggBatch *batch, uint64 *out, int64 index) { sift_agg_vexpr_filter(ctx, &quals[index], batch, out); }
 void sift_sql_pg_put(FirstWrapState *cs, MemoryContext ctx, SiftAggFifo *fifo, const Datum *values, const bool *nulls, bool emit) {
 	MemoryContextSwitchTo(ctx);
 	if (emit)
@@ -403,4 +397,4 @@ void sift_sql_pg_average(uint64 lo, int64 hi, int64 scale, uint64 count, Datum *
 		DirectFunctionCall2(numeric_div, sift_agg_numeric_from_i128((SiftI128){.lo = lo, .hi = hi}, scale),
 							DirectFunctionCall1(int8_numeric, Int64GetDatum((int64)count)));
 }
-void sift_sql_pg_key(uint64 typid, int64 value, Datum *result) { *result = sift_int_key_datum(typid, value); }
+

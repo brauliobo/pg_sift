@@ -16,9 +16,7 @@ use crate::preagg::elem_month::{
 };
 use crate::preagg::elem_where::sift_agg_preagg_elem_where_passes;
 use crate::preagg::live::{CLiveDistRef, CLiveGran};
-use crate::preagg::scope::{
-    CSiftKeyDict, CSiftPreaggGroupHdr, sift_agg_preagg_scope_cell_mult,
-};
+use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr, sift_agg_preagg_scope_cell_mult};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -298,12 +296,8 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                             continue;
                         }
                     }
-                } else if !crate::map::dim::sift_agg_map_cell_month_matches(
-                    m,
-                    cd,
-                    grp,
-                    &mut cmatch,
-                ) {
+                } else if !crate::map::dim::sift_agg_map_cell_month_matches(m, cd, grp, &mut cmatch)
+                {
                     continue;
                 }
                 if mlen + cmatch > mcap {
@@ -356,8 +350,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                     } else {
                         0
                     };
-                    let slot = ((kv as u64)
-                        ^ (av as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15))
+                    let slot = ((kv as u64) ^ (av as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15))
                         as usize
                         & 255;
                     let entry = kdim_cache[slot];

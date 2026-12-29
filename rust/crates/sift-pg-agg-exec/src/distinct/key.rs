@@ -1,5 +1,6 @@
-use crate::abi::vec::CSiftUuid16;
-use crate::abi::vec::{CSiftBytes, CSiftGranuleDict, PG_MAX_ALLOC_SIZE, allocate, resize};
+use crate::abi::vec::{
+    CSiftBytes, CSiftGranuleDict, CSiftUuid16, PG_MAX_ALLOC_SIZE, allocate, resize,
+};
 use crate::abi::vec::{
     CSiftI128, CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64,
     SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW, SVEC_UUID,

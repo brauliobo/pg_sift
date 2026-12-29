@@ -26,13 +26,12 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let mut a9 = leaf::preaggregate::AggSpecNvec::new(
+        let a9 = lcall!(err, ignore => leaf::preaggregate::AggSpecNvec::new(
             9,
             ptr::null_mut(),
             ptr::null_mut::<u8>().cast(),
             spec.cast_mut().cast(),
-        );
-        a9.call(err);
+        ));
         let nfcols = a9.index0;
         let nflt = a9.index1 as usize;
         let nvec = a9.index2.max(1) as usize;
@@ -87,14 +86,15 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
             *(*f).argvec.add(fvec + c) = (*f).vec.add(c);
         }
         for k in 0..nflt {
-            let mut ba = leaf::preaggregate::AggClauseBind::new(
-                (pg_list_nth(filter_list.cast(), k as c_int)).cast(),
-                spec.cast_mut().cast(),
-                (cl_p.cast::<u8>().add(k * clause_sz)).cast(),
+            let ba = lcall!(
+                err,
+                leaf::preaggregate::AggClauseBind::new(
+                    (pg_list_nth(filter_list.cast(), k as c_int)).cast(),
+                    spec.cast_mut().cast(),
+                    (cl_p.cast::<u8>().add(k * clause_sz)).cast(),
+                ),
+                false
             );
-            if ba.call(err) != SiftStatus::Ok {
-                return false;
-            }
             *(*f).clause_ok.add(k) = ba.flag0;
         }
         true
@@ -279,8 +279,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
     bloom_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut oa = leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast());
-    unsafe { oa.call(err) };
+    let oa = lcall!(err, ignore => leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast()));
     *nrows_out = oa.oid1;
     *bloom_out = oa.value0;
     let part_ncols = oa.oid2;
@@ -291,8 +290,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
     if unsafe { sa.call(err) } != SiftStatus::Ok || sa.arg0.is_null() {
         return false;
     }
-    let mut za = leaf::preaggregate::Unconstify::new(4, o.cast_mut().cast());
-    unsafe { za.call(err) };
+    let za = lcall!(err, ignore => leaf::preaggregate::Unconstify::new(4, o.cast_mut().cast()));
     let ng = za.oid1;
     let mut rd = leaf::preaggregate::PartReadSectionBytes::new(
         oa.arg0.cast(),
@@ -468,7 +466,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
     err: *mut SiftErrBuf,
 ) {
     let mut bs = super::elem_soa::all_rows_sel(n);
-    let mut a = leaf::preaggregate::AggGroupUpdateCellsProv::new(
+    let _a = lcall!(err, ignore => leaf::preaggregate::AggGroupUpdateCellsProv::new(
         eval_mask,
         g.cast(),
         (&raw mut bs).cast(),
@@ -476,8 +474,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
         argvec.cast_mut().cast(),
         acc.cast_mut().cast(),
         agg_mode.cast_mut().cast(),
-    );
-    unsafe { a.call(err) };
+    ));
 }
 pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
     g: *mut c_void,
@@ -490,28 +487,26 @@ pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
     err: *mut SiftErrBuf,
 ) {
     if eval_mask == 0 {
-        let mut a = leaf::preaggregate::AggGroupMergeDist::new(
+        let _ = lcall!(err, ignore => leaf::preaggregate::AggGroupMergeDist::new(
             agg,
             u32::from(n),
             g.cast(),
             keys.cast_mut().cast(),
             v.cast(),
-        );
-        unsafe { a.call(err) };
+        ));
         return;
     }
     let mut bs = super::elem_soa::all_rows_sel(n);
-    unsafe { *argvec.add(agg as usize) = v };
-    let mut a = leaf::preaggregate::AggGroupUpdateDistCellsProv::new(
-        agg,
-        eval_mask,
-        g.cast(),
-        (&raw mut bs).cast(),
-        keys.cast_mut().cast(),
-        argvec.cast(),
-    );
     unsafe {
-        a.call(err);
+        *argvec.add(agg as usize) = v;
+        let _ = lcall!(err, ignore => leaf::preaggregate::AggGroupUpdateDistCellsProv::new(
+            agg,
+            eval_mask,
+            g.cast(),
+            (&raw mut bs).cast(),
+            keys.cast_mut().cast(),
+            argvec.cast(),
+        ));
         *argvec.add(agg as usize) = ptr::null_mut();
     }
 }

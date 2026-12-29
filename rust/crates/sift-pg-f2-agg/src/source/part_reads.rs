@@ -129,17 +129,13 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_zones(
         let pin = (*part_state).pin;
         let pz = (sift_f2as_pg_pin_aux(index.cast(), pin, 3, leaf as u32, err)).cast::<CZone>();
         if err_failed(err) || pz.is_null() {
-            {
-                crate::common::write_out(out, err, ptr::null_mut());
-                return;
-            }
+            crate::common::write_out(out, err, ptr::null_mut());
+            return;
         }
         let cd = (*part_state).cd;
         if cd.is_null() {
-            {
-                crate::common::write_out(out, err, pz.cast_mut());
-                return;
-            }
+            crate::common::write_out(out, err, pz.cast_mut());
+            return;
         }
         let pcx = (*part_state).cx;
         let ngran = (*part_state).ngranules;

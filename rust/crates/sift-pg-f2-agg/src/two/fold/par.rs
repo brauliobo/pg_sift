@@ -703,9 +703,11 @@ fn project_native(
 pub(super) unsafe fn fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran, err: *mut SiftErrBuf) {
     unsafe {
         let cd = &(*f.bind.pp).cube[f.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
-        let mut o = CSiftF2GranOffer::default();
-        o.g = f.g;
-        o.gd = (&raw const f.gd).cast();
+        let o = CSiftF2GranOffer {
+            g: f.g,
+            gd: (&raw const f.gd).cast(),
+            ..Default::default()
+        };
         ctx.pb = f.bind;
         ctx.comp_ix = f.comp;
         ctx.use_month_cells = f.use_month_cells;
@@ -809,9 +811,11 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
         let cd_ptr =
             &(*f.bind.pp).cube[f.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
         let (cd, naggs) = (&*cd_ptr, (*ctx.outer_spec).naggs as usize);
-        let mut o = CSiftF2GranOffer::default();
-        o.g = f.g;
-        o.gd = (&raw const f.gd).cast();
+        let o = CSiftF2GranOffer {
+            g: f.g,
+            gd: (&raw const f.gd).cast(),
+            ..Default::default()
+        };
         let mut off = 0u32;
         let mut descs_buf = [core::mem::MaybeUninit::<TwoAggDesc>::uninit(); TWO_MAX_AGGS];
         let na_descs = naggs.min(TWO_MAX_AGGS);

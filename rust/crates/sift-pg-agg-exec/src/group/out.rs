@@ -1,5 +1,4 @@
-use crate::abi::agg::CAggAcc;
-use crate::abi::agg::{CAggSet, CSiftAggGroup};
+use crate::abi::agg::{CAggAcc, CAggSet, CSiftAggGroup};
 use crate::abi::misc::sift_agg_exact_float;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};

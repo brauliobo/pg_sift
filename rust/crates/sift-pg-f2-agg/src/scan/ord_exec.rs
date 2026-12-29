@@ -372,10 +372,10 @@ pub(crate) unsafe fn ord_end_slabs_impl(os: *mut c_void, err: *mut SiftErrBuf) {
             if !ssort.is_null() {
                 let sput = (*cursor).slab_put;
                 let sget = (*cursor).slab_get;
-                {
-                    sift_f2as_pg_scan_sort_end_pg(ssort, sput, sget, &mut *err);
-                    (*cursor).slab_sort = ptr::null_mut::<c_void>();
-                }
+
+                sift_f2as_pg_scan_sort_end_pg(ssort, sput, sget, &mut *err);
+                (*cursor).slab_sort = ptr::null_mut::<c_void>();
+
                 return_on_error!(err);
             }
         }
@@ -599,11 +599,9 @@ pub(crate) unsafe fn ord_begin_init_impl(
             sift_r3_pg_mcxt_switch(old);
             return ptr::null_mut();
         }
-        let schema = {
-            (*cr.cast::<crate::scan::batch::bridge::CSiftColRelPrefix>())
-                .schema
-                .cast::<CSiftColSchema>()
-        };
+        let schema = (*cr.cast::<crate::scan::batch::bridge::CSiftColRelPrefix>())
+            .schema
+            .cast::<CSiftColSchema>();
         let snap = {
             let sn = (*index_scan).snapshot;
             if !sn.is_null() {

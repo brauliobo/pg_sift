@@ -44,8 +44,7 @@ use sift_f2_agg::preagg::source_rank::{collect_global_member_skips, stored_try_p
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_agg_plan_cold::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_wants_part;
@@ -236,10 +235,12 @@ pub unsafe extern "C" fn sift_agg_preagg_try_part(
                 return false;
             }
             return_on_error!(err, false);
-            let mut offer = CSiftF2GranOffer::default();
-            offer.rel = (*pa).base.cast();
-            offer.schema = schema.cast();
-            offer.desc = part.cast();
+            let offer = CSiftF2GranOffer {
+                rel: (*pa).base.cast(),
+                schema: schema.cast(),
+                desc: part.cast(),
+                ..Default::default()
+            };
             let ng = u64::from((*part).ngranules);
             if !fold_derived(pa, rec, &offer, 0, ptr::null(), 0, ng, err) || has_err(err) {
                 return false;
@@ -734,12 +735,14 @@ pub(crate) unsafe fn preagg_cover_inner(
             return ptr::null();
         }
         let schema = (*store.cast::<super::abi::CSiftF2StoreView>()).schema;
-        let mut filter = CSiftF2GranOffer::default();
-        filter.rel = base.cast();
-        filter.schema = schema;
-        filter.preds = preds;
-        filter.npreds = npreds;
-        filter.snap = snap;
+        let mut filter = CSiftF2GranOffer {
+            rel: base.cast(),
+            schema: schema,
+            preds: preds,
+            npreds: npreds,
+            snap: snap,
+            ..Default::default()
+        };
         if npreds > 0 {
             filter.psets = sift_f2_pred_sets_new(sift_host_current_mcxt(), npreds).cast();
         }
@@ -852,8 +855,10 @@ pub unsafe extern "C" fn sift_agg_preagg_index_cover(
             {
                 return ptr::null();
             }
-            let mut quals = CSiftStoreQuals::default();
-            quals.possible = true;
+            let mut quals = CSiftStoreQuals {
+                possible: true,
+                ..Default::default()
+            };
             if nkeys > 0 && !(*(*pa).spec).derived_quals_implied {
                 quals = scan_preds_inner(index, keys.cast(), nkeys, err);
                 return_on_error!(err, ptr::null());

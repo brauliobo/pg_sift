@@ -32,17 +32,13 @@ pub unsafe fn sift_rs_map_month_day_pair(
     } else {
         base
     };
-    let mut rd = leaf::preaggregate::AggSpecRangeDays::new(
+    let rd = lcall!(err, status => leaf::preaggregate::AggSpecRangeDays::new(
         root.cast(),
         rel.cast(),
         heap.cast(),
         base_idx.cast(),
         spec.cast_mut().cast(),
-    );
-    let st = unsafe { rd.call(err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    ));
     let (full_days, window_days) = (rd.cost0, rd.cost1);
     if !rd.flag0
         || window_days <= 0.0
@@ -80,8 +76,7 @@ pub unsafe fn sift_rs_map_month_day_pair(
         );
         let st = unsafe { da.call(err) };
         let def = da.arg0;
-        let mut cl = leaf::primitives::IndexClose::new(1, idx_rel.cast());
-        unsafe { cl.call(err) };
+        let _cl = lcall!(err, ignore => leaf::primitives::IndexClose::new(1, idx_rel.cast()));
         if st != SiftStatus::Ok {
             return st;
         }
@@ -91,8 +86,7 @@ pub unsafe fn sift_rs_map_month_day_pair(
                 && def_r.lookup_decl.is_null()
                 && def_r.group_leaf == group_leaf
             {
-                let mut ma = leaf::preaggregate::PreaggPlanIsMonthOnly::new(def.cast());
-                unsafe { ma.call(err) };
+                let ma = lcall!(err, ignore => leaf::preaggregate::PreaggPlanIsMonthOnly::new(def.cast()));
                 if month_oid == 0 && ma.flag0 {
                     month_oid = ix_oid;
                 } else if day_oid == 0 && !ma.flag0 {
@@ -107,8 +101,7 @@ pub unsafe fn sift_rs_map_month_day_pair(
     if !veto_io.is_null() && unsafe { !(*veto_io).is_null() } {
         let vl = unsafe { *veto_io };
         for check_oid in [month_oid, day_oid] {
-            let mut va = leaf::preaggregate::PreaggVetoReason::new(check_oid, vl.cast());
-            unsafe { va.call(err) };
+            let va = lcall!(err, ignore => leaf::preaggregate::PreaggVetoReason::new(check_oid, vl.cast()));
             if !va.arg0.is_null()
                 && unsafe { core::ffi::CStr::from_ptr(va.arg0.cast::<c_char>()).to_bytes() }
                     == b"cube_cost_exceeds_raw"
@@ -127,11 +120,7 @@ pub unsafe fn sift_rs_map_month_day_pair(
             if oid == month_oid || oid == day_oid {
                 continue;
             }
-            let mut ap = leaf::primitives::Lappend::new(kept.cast(), entry);
-            let st = unsafe { ap.call(err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            let ap = lcall!(err, status => leaf::primitives::Lappend::new(kept.cast(), entry));
             kept = ap.arg0.cast();
         }
         unsafe { *veto_io = kept.cast() };

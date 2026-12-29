@@ -521,14 +521,12 @@ unsafe fn live_dict_code(
 }
 #[inline]
 fn add_single_i64(a: &mut CSiftPreaggMeasure, x: i64) {
-    {
-        a.count_nonnull = 1;
-        a.flags = (1u32 << 8) | (1u32 << 20);
-        a.u.i.sum_lo = x;
-        a.u.i.sum_hi = if x < 0 { -1 } else { 0 };
-        a.u.i.min_i = x;
-        a.u.i.max_i = x;
-    }
+    a.count_nonnull = 1;
+    a.flags = (1u32 << 8) | (1u32 << 20);
+    a.u.i.sum_lo = x;
+    a.u.i.sum_hi = if x < 0 { -1 } else { 0 };
+    a.u.i.min_i = x;
+    a.u.i.max_i = x;
 }
 #[inline]
 fn add_single_f8(a: &mut CSiftPreaggMeasure, v: f64) {

@@ -1,5 +1,4 @@
-use crate::abi::vec::SVEC_DICT32;
-use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
+use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, SVEC_DICT32};
 use crate::c::sift_host_free;
 use crate::common::{alloc_pg_bytes, vec_int_at, vec_is_valid};
 use crate::group::abi::{CAggDistBatch, CAggSet, CSiftAggGroup, CSiftBytes, group_dist_tiers};

@@ -535,11 +535,9 @@ unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool 
             }
             let plan = pull_field::<*const c_void>(p, OFF_PLAN);
             let ent = (pull_field::<c_int>(p, OFF_ENT)) as usize;
-            let parts_arr = {
-                (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>())
-                    .partitions
-                    .cast::<CSiftPartitionEntry>()
-            };
+            let parts_arr = (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>())
+                .partitions
+                .cast::<CSiftPartitionEntry>();
             let mut pruned_ent = false;
             let _ = crate::guard::run_ffi(err, || {
                 sift_rs_f2_pull_prune_entry(

@@ -94,11 +94,13 @@ pub(crate) unsafe fn preagg_matches_inner(
         }
         let sr = &*spec;
         let dr = &*def;
-        let mut offer = CSiftF2GranOffer::default();
-        offer.rel = base.cast();
-        offer.schema = stv.schema;
-        offer.preds = preds;
-        offer.npreds = npreds;
+        let offer = CSiftF2GranOffer {
+            rel: base.cast(),
+            schema: stv.schema,
+            preds: preds,
+            npreds: npreds,
+            ..Default::default()
+        };
         let mut pb: CPartBind = core::mem::zeroed();
         pb.agg = pg_alloc_cur((sr.naggs.max(1) as usize) * size_of::<CPaAggBind>(), true).cast();
         pb.agg_cell_mode = pg_alloc_cur(sr.naggs.max(1) as usize, false);

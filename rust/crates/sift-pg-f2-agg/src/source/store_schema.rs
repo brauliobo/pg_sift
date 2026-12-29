@@ -41,10 +41,11 @@ pub unsafe extern "C" fn sift_f2_store_attr_leaves(s: *const c_void, att: c_int)
     unsafe { attr_leaves(&*s.cast::<CSiftF2Store>(), att) }
 }
 unsafe fn attr_leaves(store: &CSiftF2Store, att: c_int) -> c_int {
-    let first = unsafe { *store.att_first.add(att as usize) };
-    let leaves =
-        unsafe { sift_pg_base::guard::opt_slice(store.leaf_attno, store.ncols.max(0) as usize) };
-    store_attr_leaves(first, leaves, att as i16) as c_int
+    unsafe {
+        let first = *store.att_first.add(att as usize);
+        let leaves = sift_pg_base::guard::opt_slice(store.leaf_attno, store.ncols.max(0) as usize);
+        store_attr_leaves(first, leaves, att as i16) as c_int
+    }
 }
 pub unsafe fn sift_f2_attr_lossless_str(store: *const c_void, att: *const c_void) -> bool {
     unsafe {
@@ -53,11 +54,10 @@ pub unsafe fn sift_f2_attr_lossless_str(store: *const c_void, att: *const c_void
             return false;
         }
         let typid: u32 = (*att.cast::<AttributePrefix>()).typid;
-        let typmod: i32 = {
-            att.byte_add(pg_off::get(pg_off::ATT_TYPMOD))
-                .cast::<i32>()
-                .read()
-        };
+        let typmod: i32 = att
+            .byte_add(pg_off::get(pg_off::ATT_TYPMOD))
+            .cast::<i32>()
+            .read();
         let bare = matches!(typid, TEXTOID | VARCHAROID | BPCHAROID | BYTEAOID);
         typid == UUIDOID || (bare && (typid != BPCHAROID || typmod >= 0))
     }

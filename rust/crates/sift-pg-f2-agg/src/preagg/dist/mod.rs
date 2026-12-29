@@ -5,8 +5,9 @@ pub(crate) use crate::leaf::ops::{
 pub mod bind;
 pub(crate) mod verify;
 pub use crate::consts::{DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST};
-use crate::consts::{SIFT_PDIM_TS_DAY, SIFT_PDIM_TS_MONTH};
-use crate::consts::{SIFT_PREAGG_VQUAL_MAX_SPANS, SIFT_STAR_MAX_DIMS};
+use crate::consts::{
+    SIFT_PDIM_TS_DAY, SIFT_PDIM_TS_MONTH, SIFT_PREAGG_VQUAL_MAX_SPANS, SIFT_STAR_MAX_DIMS,
+};
 use crate::preagg::elem::{
     CSiftPreaggGranPrefix, CSiftPreaggPredBind, sift_agg_preagg_dist_cells_ok,
     sift_agg_preagg_dist_dict, sift_agg_preagg_find_dist,
@@ -22,8 +23,6 @@ pub use bind::*;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostMemCtx;
-use sift_abi::SiftErrBuf;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
     SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR,
@@ -31,6 +30,7 @@ use sift_abi::col::{
 };
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 use sift_abi::pg::DATEOID;
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_agg_exec::CSiftGranuleDict;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::scope::unnest::where_eval::sift_f2_unnest_in_dim_keys;

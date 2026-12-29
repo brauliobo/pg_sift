@@ -487,10 +487,12 @@ pub unsafe fn sift_rs_par_ts_fill(
                     at += VEC_LEN;
                     continue;
                 }
-                let mut inv = CSiftVec::default();
-                inv.data = c.v.add(at).cast_mut().cast();
-                inv.valid = valid;
-                inv.len = cnt as u16;
+                let mut inv = CSiftVec {
+                    data: c.v.add(at).cast_mut().cast(),
+                    valid: valid,
+                    len: cnt as u16,
+                    ..Default::default()
+                };
                 inv.r#type = SVEC_I64;
                 let mut err_row = 0u32;
                 if sift_datebin_batch(&sh.key[j].bin, bs, &inv, bins.add(at), &mut err_row)

@@ -109,8 +109,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
     let kr = unsafe { &*key };
     let mut wr = sift_pg_base::req!(leaf::preaggregate::View; oid0: 8, oid1: ncols, oid2: nparts, oid3: nfiles, oid4: nchosen, oid5: granules, index0: stride as i32, index1: n_joints as i32, index2: n_sample as i32, value0: tlr, value1: tg, value2: tb, value3: rrows, flag1: kr.is_table, flag2: all_parts, flag3: true, flag4: kr.has_l0, arg0: fv.cast(), arg1: key.cast_mut().cast());
     unsafe { wr.call(err) };
-    let mut rd = leaf::preaggregate::View::new(8, true, fv.cast());
-    unsafe { rd.call(err) };
+    let rd = lcall!(err, ignore => leaf::preaggregate::View::new(8, true, fv.cast()));
     *out = CCardShmViewImport {
         view: rd.arg0,
         cols: rd.arg1.cast(),

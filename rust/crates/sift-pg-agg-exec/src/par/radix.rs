@@ -10,8 +10,7 @@ use crate::abi::pg_leaves::{
     pwt_pg_entry, shm_mq_attach, shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender,
     sift_radix_parts, u64_p,
 };
-use crate::host::sift_morsel_init;
-use crate::host::sift_morsel_size;
+use crate::host::{sift_morsel_init, sift_morsel_size};
 use crate::host::{
     sift_rs_par_budget_chunks, sift_rs_par_coord_size, sift_rs_par_coord_size_custom,
     sift_rs_par_mq_size_for, sift_rs_par_stage_cap,

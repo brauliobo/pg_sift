@@ -205,8 +205,7 @@ pub unsafe fn sift_rs_two_bin_op_of(name: *const c_char, swapped: bool, op_out: 
     true
 }
 pub fn sift_rs_two_is_mapped_pres_rcol(x: &CSiftAggExt, rcol: c_int) -> bool {
-    use crate::consts::SIFT_AGG_XFLAG_VATT;
-    use crate::consts::SIFT_AGG_XTESTS;
+    use crate::consts::{SIFT_AGG_XFLAG_VATT, SIFT_AGG_XTESTS};
     use sift_abi::pg::BOOLOID;
     use sift_pg_base::abi::consts::SAGG_SRC_ATTR;
     if rcol < 0 {

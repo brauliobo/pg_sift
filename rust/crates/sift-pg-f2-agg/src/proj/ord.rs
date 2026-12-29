@@ -60,83 +60,85 @@ unsafe fn f2as_row_bound_err(
     lead_val: *mut sift_pg_col::host::types::CColValue,
     err: &mut SiftErrBuf,
 ) -> bool {
-    let op = unsafe { (*rk).sk_strategy as u16 };
-    if op < BTLESS || op > BTGREATER || op == BTEQUAL {
-        return false;
-    }
-    let sub = unsafe { (*rk).sk_argument as *const CScanKeyData };
-    let nkey = unsafe { (*f_rel).nkey };
-    let first: *const c_int = unsafe { (*r_rel.cast::<CSiftColRelPrefix>()).first };
-    let mut n = 0usize;
-    let mut m = sub;
-    loop {
-        let mflags: c_int = unsafe { (*m).sk_flags };
-        let mattno: i16 = unsafe { (*m).sk_attno };
-        let t: u32 = unsafe { (*m).sk_subtype };
-        let marg: u64 = unsafe { (*m).sk_argument as u64 };
-        let rtok = matches!(t, 21 | 23 | 20 | 1082 | 1114 | 1184);
-        if (n as c_int) >= nkey
-            || unsafe { *first.add(mattno as usize) != i32::from((*f_rel).key_cols[n]) }
-            || (mflags & SK_ISNULL) != 0
-            || !rtok
-        {
-            return false;
-        }
-        let mut ar = sift_pg_base::req!(expr::F2AsAttrInfo; index: i32::from(mattno) - 1, descriptor: desc.cast());
-        if unsafe { sift_f2as_attr_info(&mut ar, err) } != SiftStatus::Ok {
-            return false;
-        }
-        let mut br = sift_pg_base::req!(expr::F2AsTypeOid; kind: 0, oid: ar.type_id);
-        if unsafe { sift_f2as_type_oid(&mut br, err) } != SiftStatus::Ok {
-            return false;
-        }
-        if xtime_pair(br.result, t) {
-            return false;
-        }
-        let mut cv: sift_pg_col::host::types::CColValue = unsafe { core::mem::zeroed() };
-        let mut kr = expr::F2AsKeyValue {
-            type_id: t,
-            datum: marg,
-            key: (&raw mut cv).cast(),
-        };
-        if unsafe { sift_f2as_key_value(&mut kr, err) } != SiftStatus::Ok {
-            return false;
-        }
-        bound.vals[n] = sift_pg_f2_storage::storage::meta::key_enc::SiftKeyValC {
-            isnull: false,
-            i: cv.v_bits as i64,
-            f: 0.0,
-            p: ptr::null(),
-            len: 0,
-        };
-        if n == 0 {
-            unsafe { lead_val.write(cv) };
-        }
-        n += 1;
-        if (mflags & SK_ROW_END) != 0 {
-            break;
-        }
-        m = unsafe { m.add(1) };
-    }
     unsafe {
-        ptr::write_bytes(lead, 0, 1);
-        (*lead).col = i32::from((*f_rel).key_cols[0]);
-        (*lead).op = if op == BTLESS || op == BTLESSEQUAL {
-            SIFT_COL_CMP_LE
-        } else {
-            SIFT_COL_CMP_GE
-        } as i32;
-        (*lead).nvals = 1;
-        (*lead).vals = lead_val;
-        let kop = match op {
-            BTLESS => SIFT_KEY_PRED_LT as i32,
-            BTLESSEQUAL => SIFT_KEY_PRED_LE as i32,
-            BTGREATEREQUAL => SIFT_KEY_PRED_GE as i32,
-            _ => SIFT_KEY_PRED_GT as i32,
-        };
-        bound.op = kop as u32;
-        bound.n = n as c_int;
-        true
+        let op = (*rk).sk_strategy as u16;
+        if op < BTLESS || op > BTGREATER || op == BTEQUAL {
+            return false;
+        }
+        let sub = { (*rk).sk_argument as *const CScanKeyData };
+        let nkey = (*f_rel).nkey;
+        let first: *const c_int = (*r_rel.cast::<CSiftColRelPrefix>()).first;
+        let mut n = 0usize;
+        let mut m = sub;
+        loop {
+            let mflags: c_int = (*m).sk_flags;
+            let mattno: i16 = (*m).sk_attno;
+            let t: u32 = (*m).sk_subtype;
+            let marg: u64 = (*m).sk_argument as u64;
+            let rtok = matches!(t, 21 | 23 | 20 | 1082 | 1114 | 1184);
+            if (n as c_int) >= nkey
+                || (*first.add(mattno as usize) != i32::from((*f_rel).key_cols[n]))
+                || (mflags & SK_ISNULL) != 0
+                || !rtok
+            {
+                return false;
+            }
+            let mut ar = sift_pg_base::req!(expr::F2AsAttrInfo; index: i32::from(mattno) - 1, descriptor: desc.cast());
+            if sift_f2as_attr_info(&mut ar, err) != SiftStatus::Ok {
+                return false;
+            }
+            let mut br = sift_pg_base::req!(expr::F2AsTypeOid; kind: 0, oid: ar.type_id);
+            if sift_f2as_type_oid(&mut br, err) != SiftStatus::Ok {
+                return false;
+            }
+            if xtime_pair(br.result, t) {
+                return false;
+            }
+            let mut cv: sift_pg_col::host::types::CColValue = core::mem::zeroed();
+            let mut kr = expr::F2AsKeyValue {
+                type_id: t,
+                datum: marg,
+                key: (&raw mut cv).cast(),
+            };
+            if sift_f2as_key_value(&mut kr, err) != SiftStatus::Ok {
+                return false;
+            }
+            bound.vals[n] = sift_pg_f2_storage::storage::meta::key_enc::SiftKeyValC {
+                isnull: false,
+                i: cv.v_bits as i64,
+                f: 0.0,
+                p: ptr::null(),
+                len: 0,
+            };
+            if n == 0 {
+                lead_val.write(cv);
+            }
+            n += 1;
+            if (mflags & SK_ROW_END) != 0 {
+                break;
+            }
+            m = m.add(1);
+        }
+        {
+            ptr::write_bytes(lead, 0, 1);
+            (*lead).col = i32::from((*f_rel).key_cols[0]);
+            (*lead).op = if op == BTLESS || op == BTLESSEQUAL {
+                SIFT_COL_CMP_LE
+            } else {
+                SIFT_COL_CMP_GE
+            } as i32;
+            (*lead).nvals = 1;
+            (*lead).vals = lead_val;
+            let kop = match op {
+                BTLESS => SIFT_KEY_PRED_LT as i32,
+                BTLESSEQUAL => SIFT_KEY_PRED_LE as i32,
+                BTGREATEREQUAL => SIFT_KEY_PRED_GE as i32,
+                _ => SIFT_KEY_PRED_GT as i32,
+            };
+            bound.op = kop as u32;
+            bound.n = n as c_int;
+            true
+        }
     }
 }
 pub(crate) unsafe fn f2_scan_prepare_err(
@@ -149,9 +151,8 @@ pub(crate) unsafe fn f2_scan_prepare_err(
     unsafe {
         let idx_rel = (*index_scan).index_rel;
         let mut ck = MaybeUninit::<CColKeys>::zeroed();
-        {
-            sift_r3_pg_scan_col_keys(idx_rel.cast(), ck.as_mut_ptr().cast(), err)
-        };
+
+        sift_r3_pg_scan_col_keys(idx_rel.cast(), ck.as_mut_ptr().cast(), err);
         if crate::common::err_failed(err) {
             return;
         }
@@ -258,17 +259,15 @@ pub(crate) unsafe fn f2_scan_prepare_err(
         }
         let mut fr_ptr1: *mut u8 = core::ptr::null_mut();
         let mut cr_ptr1: *mut u8 = core::ptr::null_mut();
-        if { scan::sift_pg_f2scan_f2_rel(idx_rel.cast(), (&raw mut fr_ptr1).cast(), err) }
+        if scan::sift_pg_f2scan_f2_rel(idx_rel.cast(), (&raw mut fr_ptr1).cast(), err)
             != SiftStatus::Ok
-            || {
-                scan::sift_pg_f2scan_col_rel_private(
-                    idx_rel.cast(),
-                    (&raw mut cr_ptr1).cast(),
-                    Default::default(),
-                    Default::default(),
-                    err,
-                )
-            } != SiftStatus::Ok
+            || scan::sift_pg_f2scan_col_rel_private(
+                idx_rel.cast(),
+                (&raw mut cr_ptr1).cast(),
+                Default::default(),
+                Default::default(),
+                err,
+            ) != SiftStatus::Ok
         {
             let _ = f2_mcxt_switch(old);
             return;
@@ -339,7 +338,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(
             let mut kspec = [0u8; 512];
             for i in 0..nrowcmp.max(0) as usize {
                 let mut ksr = sift_pg_base::req!(expr::F2AsRelKeySpec; relation: (f_rel).cast(), spec: (kspec.as_mut_ptr()).cast());
-                if { sift_f2as_rel_key_spec(&mut ksr, err) } != SiftStatus::Ok || !ksr.valid {
+                if sift_f2as_rel_key_spec(&mut ksr, err) != SiftStatus::Ok || !ksr.valid {
                     break;
                 }
                 let rb = &raw mut (*state).rowcmp[i];
@@ -433,7 +432,7 @@ pub(crate) unsafe fn f2_view_datum_err(
         let ru = r as usize;
         let cd = &*d;
         if *c.isnull.add(ru) {
-            if !c.tag.is_null() && { *c.tag.add(ru) } != 0 {
+            if !c.tag.is_null() && (*c.tag.add(ru)) != 0 {
                 if cd.r#type != SIFT_COLT_NUMERIC {
                     let mut er = expr::F2AsInvariant {
                         ..Default::default()
@@ -446,12 +445,11 @@ pub(crate) unsafe fn f2_view_datum_err(
                     return false;
                 }
                 let mut req = sift_pg_base::req!(expr::F2AsNumericException; row: r, view: (cv.cast_mut()).cast());
-                if { sift_f2as_numeric_exception(&mut req, err) } != SiftStatus::Ok {
+                if sift_f2as_numeric_exception(&mut req, err) != SiftStatus::Ok {
                     return false;
                 }
-                {
-                    *value = req.datum as usize
-                };
+
+                *value = req.datum as usize;
                 return true;
             }
             return false;
@@ -552,12 +550,12 @@ pub unsafe extern "C" fn sift_f2_view_datum(
             .byte_add(sift_pg_base::sys::pg_layout().att_byval)
             .cast::<bool>()
             .read();
-        {
-            pg_global::call(|eb| {
-                ok = f2_view_datum_err(d, cv, r, value, att_byval, att_len, eb);
-                crate::common::err_status(eb)
-            });
-        }
+
+        pg_global::call(|eb| {
+            ok = f2_view_datum_err(d, cv, r, value, att_byval, att_len, eb);
+            crate::common::err_status(eb)
+        });
+
         ok
     }
 }
@@ -589,7 +587,7 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
             typmod: -1,
             dimensions: 0,
         };
-        if { sift_f2as_tuple_entry(&mut ir, err) } != SiftStatus::Ok {
+        if sift_f2as_tuple_entry(&mut ir, err) != SiftStatus::Ok {
             return ptr::null_mut();
         }
         let itupdesc = (*state).itupdesc;
@@ -605,22 +603,21 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
             ir.type_id = ar.type_id;
             ir.typmod = ar.typmod;
             ir.dimensions = ar.dimensions;
-            if { sift_f2as_tuple_entry(&mut ir, err) } != SiftStatus::Ok {
+            if sift_f2as_tuple_entry(&mut ir, err) != SiftStatus::Ok {
                 return ptr::null_mut();
             }
         }
         let mut comm = 0u32;
         for k in 0..nkey.max(0) as usize {
             let a_no = (nret + 2 + k as c_int) as i16;
-            {
-                *att.add(k) = a_no
-            };
+
+            *att.add(k) = a_no;
             ir.attribute = i32::from(a_no);
             ir.name = c"key".as_ptr().cast_mut().cast();
             ir.type_id = INT8OID;
             ir.typmod = -1;
             ir.dimensions = 0;
-            if { sift_f2as_tuple_entry(&mut ir, err) } != SiftStatus::Ok {
+            if sift_f2as_tuple_entry(&mut ir, err) != SiftStatus::Ok {
                 return ptr::null_mut();
             }
             let desc_k: bool = (*ordered).desc[k];
@@ -688,7 +685,7 @@ pub(crate) unsafe fn f2_sort_alloc_state(
             sift_pg_base::req!(expr::F2AsSlotCreate; minimal: true, descriptor: (td).cast());
         let _ = sift_f2as_slot_create(&mut sr1, err);
         let _ = sift_f2as_slot_create(&mut sr2, err);
-        let wm = { cbs_ext().work_mem } as c_int;
+        let wm = cbs_ext().work_mem as c_int;
         let mem = if wm_div <= 1 {
             wm
         } else {

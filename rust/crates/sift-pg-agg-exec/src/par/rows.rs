@@ -160,13 +160,11 @@ fn cmp_str_ref(a: &CSiftStrRef, b: &CSiftStrRef) -> i32 {
 }
 unsafe extern "C" fn row_better(va: *const c_void, vb: *const c_void, ctx: *const c_void) -> bool {
     unsafe {
-        let (sp, a, b) = {
-            (
-                &*ctx.cast::<CSiftParRowsSpec>(),
-                &*va.cast::<RowEnt>(),
-                &*vb.cast::<RowEnt>(),
-            )
-        };
+        let (sp, a, b) = (
+            &*ctx.cast::<CSiftParRowsSpec>(),
+            &*va.cast::<RowEnt>(),
+            &*vb.cast::<RowEnt>(),
+        );
         let ak = if !a.candidate.is_null() {
             a.candidate
         } else {
@@ -242,21 +240,18 @@ unsafe fn compact_text(tk: &mut CSiftParTopK, dst: *const RowEnt, need: usize) -
         for &e_ptr in &live[..n] {
             let e = &mut *e_ptr;
             let buf = tk.str_arena.alloc(e.len, 1, false).cast::<u8>();
-            {
-                ptr::copy(e.buf, buf, e.len)
-            };
-            {
-                rebase_text(sp, e, buf)
-            };
+
+            ptr::copy(e.buf, buf, e.len);
+
+            rebase_text(sp, e, buf);
             e.cap = e.len;
         }
         for i in 0..(tk.n as usize) {
             let e = tk.slot.add(i * tk.elem_size).cast::<RowEnt>();
-            {
-                if e.cast_const() != dst && (*e).len == 0 {
-                    (*e).buf = ptr::null_mut();
-                    (*e).cap = 0;
-                }
+
+            if e.cast_const() != dst && (*e).len == 0 {
+                (*e).buf = ptr::null_mut();
+                (*e).cap = 0;
             }
         }
         tk.str_arena.alloc(need, 1, false).cast::<u8>()
@@ -270,13 +265,11 @@ unsafe extern "C" fn row_store(
     unsafe {
         let tk_ptr = tk_ptr.cast::<CSiftParTopK>();
         let tk = &mut *tk_ptr;
-        let (sp, r, e) = {
-            (
-                &*tk.ctx.cast::<CSiftParRowsSpec>(),
-                &*cand.cast::<RowEnt>(),
-                &mut *dst.cast::<RowEnt>(),
-            )
-        };
+        let (sp, r, e) = (
+            &*tk.ctx.cast::<CSiftParRowsSpec>(),
+            &*cand.cast::<RowEnt>(),
+            &mut *dst.cast::<RowEnt>(),
+        );
         let nkeys = usize::from(sp.nkeys);
         let mut len = 0usize;
         for (j, rk) in { sift_pg_base::guard::opt_slice(r.candidate, nkeys) }
@@ -284,7 +277,7 @@ unsafe extern "C" fn row_store(
             .enumerate()
         {
             if sp.is_str[j] && !rk.isnull {
-                len += { rk.v.str_ref.len } as usize;
+                len += rk.v.str_ref.len as usize;
             }
         }
         if len > e.cap {
@@ -300,13 +293,11 @@ unsafe extern "C" fn row_store(
         }
         e.tid = r.tid;
         e.candidate = ptr::null();
-        {
-            ptr::copy_nonoverlapping(r.candidate, e.keys.as_mut_ptr(), nkeys)
-        };
+
+        ptr::copy_nonoverlapping(r.candidate, e.keys.as_mut_ptr(), nkeys);
         e.len = len;
-        {
-            rebase_text(sp, e, e.buf)
-        };
+
+        rebase_text(sp, e, e.buf);
         for j in 0..nkeys {
             {
                 let rk = &*r.candidate.add(j);
@@ -345,9 +336,8 @@ unsafe extern "C" fn rows_phase1(
 ) -> bool {
     unsafe {
         let r = &mut *vr.cast::<CSiftParRows>();
-        {
-            *done = 0
-        };
+
+        *done = 0;
         let tk = &mut *r.tk.add(t as usize);
         let mut b = CSiftParRowsBatch {
             n: 0,
@@ -382,7 +372,7 @@ unsafe extern "C" fn rows_phase1(
                     };
                 } else {
                     let w = *b.key[j].add(i);
-                    let isnull = !b.isnull[j].is_null() && { *b.isnull[j].add(i) } != 0;
+                    let isnull = !b.isnull[j].is_null() && (*b.isnull[j].add(i)) != 0;
                     *slot = RowKey {
                         v: RowKeyVal { word: w },
                         isnull,
@@ -400,16 +390,15 @@ unsafe extern "C" fn rows_phase1(
             };
             if !{ sift_par_topk_offer(core::ptr::from_mut(tk).cast(), ptr::from_ref(&cand).cast()) }
             {
-                {
-                    sift_err_fill(
-                        err.cast(),
-                        SIFT_ERR_WORK_MEM,
-                        0,
-                        0,
-                        c"parallel Top-N: the arena of the K best has no room for the text keys"
-                            .as_ptr(),
-                    );
-                }
+                sift_err_fill(
+                    err.cast(),
+                    SIFT_ERR_WORK_MEM,
+                    0,
+                    0,
+                    c"parallel Top-N: the arena of the K best has no room for the text keys"
+                        .as_ptr(),
+                );
+
                 return false;
             }
         }
@@ -417,12 +406,10 @@ unsafe extern "C" fn rows_phase1(
             let worst = &*tk.slot.cast::<RowEnt>();
             let k0 = &*worst.keys.as_ptr();
             if !k0.isnull {
-                {
-                    sift_bound_raise(
-                        (&raw mut r.bound).cast(),
-                        sift_bound_key_i64(k0.v.word, r.sp.desc[0]),
-                    );
-                }
+                sift_bound_raise(
+                    (&raw mut r.bound).cast(),
+                    sift_bound_key_i64(k0.v.word, r.sp.desc[0]),
+                );
             }
         }
         true
@@ -460,9 +447,8 @@ unsafe extern "C" fn rows_finish(vr: *mut c_void) {
                     row.key[j] = k.v.word;
                 }
             }
-            {
-                emit(r.hooks.arg, &row)
-            };
+
+            emit(r.hooks.arg, &row);
         }
     }
 }
@@ -512,15 +498,14 @@ pub unsafe extern "C" fn sift_par_rows_create(
             sift_host_limit_get(c"par_rows_keys".as_ptr(), SIFT_PAR_ROWS_MAX_KEYS as i64);
         let max_k = sift_host_limit_get(c"par_rows_k".as_ptr(), SIFT_PAR_ROWS_K_MAX as i64);
         if sp.nkeys < 1 || i64::from(sp.nkeys) > max_keys || sp.k < 1 || i64::from(sp.k) > max_k {
-            {
-                sift_err_fill(
-                    err.cast(),
-                    SIFT_ERR_INVALID_PARAM,
-                    0,
-                    0,
-                    c"parallel Top-N: the sort columns or K".as_ptr(),
-                );
-            }
+            sift_err_fill(
+                err.cast(),
+                SIFT_ERR_INVALID_PARAM,
+                0,
+                0,
+                c"parallel Top-N: the sort columns or K".as_ptr(),
+            );
+
             return ptr::null_mut();
         }
         let ent_bytes = offset_of!(RowEnt, keys) + usize::from(sp.nkeys) * size_of::<RowKey>();
@@ -541,15 +526,14 @@ pub unsafe extern "C" fn sift_par_rows_create(
             ptr::null_mut()
         };
         if merge_ptr.is_null() {
-            {
-                sift_err_fill(
-                    err.cast(),
-                    SIFT_ERR_WORK_MEM,
-                    0,
-                    0,
-                    c"parallel Top-N: no room for the state".as_ptr(),
-                );
-            }
+            sift_err_fill(
+                err.cast(),
+                SIFT_ERR_WORK_MEM,
+                0,
+                0,
+                c"parallel Top-N: no room for the state".as_ptr(),
+            );
+
             return ptr::null_mut();
         }
         let r = &mut *r_ptr;
@@ -564,9 +548,8 @@ pub unsafe extern "C" fn sift_par_rows_create(
             used: 0,
             high_water: 0,
         };
-        {
-            sift_bound_init((&raw mut r.bound).cast(), 0)
-        };
+
+        sift_bound_init((&raw mut r.bound).cast(), 0);
         let has_text = sp.is_str[..usize::from(sp.nkeys)].iter().any(|&b| b);
         for t in 0..nw {
             let work = &mut (*ar).w[t].work;
@@ -575,28 +558,25 @@ pub unsafe extern "C" fn sift_par_rows_create(
             } else {
                 0
             };
-            let ok = {
-                sift_par_topk_init(
-                    tk_ptr.add(t).cast(),
-                    (work as *mut CSiftArena).cast(),
-                    u32::from(sp.k),
-                    ent_bytes,
-                    str_bytes,
-                    Some(row_better),
-                    Some(row_store),
-                    ptr::from_ref(&r.sp).cast(),
-                )
-            };
+            let ok = sift_par_topk_init(
+                tk_ptr.add(t).cast(),
+                (work as *mut CSiftArena).cast(),
+                u32::from(sp.k),
+                ent_bytes,
+                str_bytes,
+                Some(row_better),
+                Some(row_store),
+                ptr::from_ref(&r.sp).cast(),
+            );
             if !ok {
-                {
-                    sift_err_fill(
-                        err.cast(),
-                        SIFT_ERR_WORK_MEM,
-                        0,
-                        0,
-                        c"parallel Top-N: an arena is too small for its K best".as_ptr(),
-                    );
-                }
+                sift_err_fill(
+                    err.cast(),
+                    SIFT_ERR_WORK_MEM,
+                    0,
+                    0,
+                    c"parallel Top-N: an arena is too small for its K best".as_ptr(),
+                );
+
                 return ptr::null_mut();
             }
         }

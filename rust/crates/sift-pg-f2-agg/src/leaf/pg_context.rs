@@ -240,35 +240,34 @@ pub unsafe fn sift_f2as_pg_stage_plan_init(
     plan_out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) {
-    if unsafe { scan::sift_pg_f2scan_stage_flush(rel.cast(), err) } != SiftStatus::Ok {
-        return;
-    }
-    let Some((nstaged, staged)) =
-        (unsafe { crate::leaf::pg_req::staged_deletions(rel.cast(), snap.cast(), err) })
-    else {
-        return;
-    };
-    let mut sr_ptr1 = core::ptr::null_mut();
-    if unsafe {
-        scan::sift_pg_f2scan_f2_staged_index(staged.cast(), &raw mut sr_ptr1, nstaged, err)
-    } != SiftStatus::Ok
-    {
-        return;
-    }
-    *staged_out = sr_ptr1.cast();
-    if !plan_out.is_null() {
-        let (st, pr_out) = unsafe {
-            try_pg_err(err, || {
+    unsafe {
+        if scan::sift_pg_f2scan_stage_flush(rel.cast(), err) != SiftStatus::Ok {
+            return;
+        }
+        let Some((nstaged, staged)) =
+            crate::leaf::pg_req::staged_deletions(rel.cast(), snap.cast(), err)
+        else {
+            return;
+        };
+        let mut sr_ptr1 = core::ptr::null_mut();
+        if scan::sift_pg_f2scan_f2_staged_index(staged.cast(), &raw mut sr_ptr1, nstaged, err)
+            != SiftStatus::Ok
+        {
+            return;
+        }
+        *staged_out = sr_ptr1.cast();
+        if !plan_out.is_null() {
+            let (st, pr_out) = try_pg_err(err, || {
                 let target = if cx.is_null() {
                     sift_pg_base::pg::mcxt_current()
                 } else {
                     cx
                 };
                 sift_plan_hydrated_get(rel, target)
-            })
-        };
-        if st == SiftStatus::Ok {
-            unsafe { *plan_out = pr_out.assume_init().cast() };
+            });
+            if st == SiftStatus::Ok {
+                *plan_out = pr_out.assume_init().cast();
+            }
         }
     }
 }
@@ -368,13 +367,15 @@ pub unsafe fn sift_f2as_pg_pin_exc(
     nexc_out: &mut c_int,
     err: &mut SiftErrBuf,
 ) -> *const c_void {
-    let mut n = 0;
-    let (st, out) = unsafe { try_pg_err(err, || sift_f2_pin_exc(rel, pin.cast(), &raw mut n)) };
-    if st == SiftStatus::Ok {
-        *nexc_out = n;
-        unsafe { out.assume_init() }.cast()
-    } else {
-        ptr::null()
+    unsafe {
+        let mut n = 0;
+        let (st, out) = try_pg_err(err, || sift_f2_pin_exc(rel, pin.cast(), &raw mut n));
+        if st == SiftStatus::Ok {
+            *nexc_out = n;
+            out.assume_init().cast()
+        } else {
+            ptr::null()
+        }
     }
 }
 pub unsafe fn sift_f2as_pg_cdi_snapshot_map(
@@ -556,19 +557,19 @@ pub unsafe fn sift_f2as_pg_gran_exc_payload(
     len: *mut u32,
     err: *mut SiftErrBuf,
 ) -> *const c_char {
-    let mut r_oid0: u32 = 0;
-    let (st, out) = unsafe {
-        try_pg_in_mcxt(cx, err, || {
+    unsafe {
+        let mut r_oid0: u32 = 0;
+        let (st, out) = try_pg_in_mcxt(cx, err, || {
             sift_granule_exc_payload(gv.cast(), leaf, at, &raw mut r_oid0)
-        })
-    };
-    if st == SiftStatus::Ok {
-        if !len.is_null() {
-            unsafe { *len = r_oid0 };
+        });
+        if st == SiftStatus::Ok {
+            if !len.is_null() {
+                *len = r_oid0;
+            }
+            out.assume_init()
+        } else {
+            ptr::null()
         }
-        unsafe { out.assume_init() }
-    } else {
-        ptr::null()
     }
 }
 pub unsafe fn sift_f2as_pg_dv_mask64(
@@ -614,10 +615,10 @@ pub unsafe fn sift_f2as_pg_vec_cursor_decode(
     has_exc_out: *mut bool,
     err: *mut SiftErrBuf,
 ) {
-    let mut r_ptr2 = core::ptr::null_mut();
-    let mut r_flag0: bool = Default::default();
-    if unsafe {
-        scan::sift_pg_f2scan_vec_cursor_decode(
+    unsafe {
+        let mut r_ptr2 = core::ptr::null_mut();
+        let mut r_flag0: bool = Default::default();
+        if scan::sift_pg_f2scan_vec_cursor_decode(
             cur.cast(),
             dst.cast(),
             &raw mut r_ptr2,
@@ -625,14 +626,14 @@ pub unsafe fn sift_f2as_pg_vec_cursor_decode(
             off,
             u32::from(cnt),
             err,
-        )
-    } == SiftStatus::Ok
-    {
-        if !exc_mask_out.is_null() {
-            unsafe { *exc_mask_out = r_ptr2.cast() };
-        }
-        if !has_exc_out.is_null() {
-            unsafe { *has_exc_out = r_flag0 };
+        ) == SiftStatus::Ok
+        {
+            if !exc_mask_out.is_null() {
+                *exc_mask_out = r_ptr2.cast();
+            }
+            if !has_exc_out.is_null() {
+                *has_exc_out = r_flag0;
+            }
         }
     }
 }
@@ -688,47 +689,45 @@ pub unsafe fn sift_f2as_pg_l0_slab_read(
     sort_rb: bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if unsafe { (*rb_io).is_null() } {
-        let (st, rb_out) = unsafe { try_pg_err(err, || sift_rowbuf_new(spec.cast())) };
-        if st != SiftStatus::Ok {
-            return false;
+    unsafe {
+        if (*rb_io).is_null() {
+            let (st, rb_out) = try_pg_err(err, || sift_rowbuf_new(spec.cast()));
+            if st != SiftStatus::Ok {
+                return false;
+            }
+            *rb_io = rb_out.assume_init().cast();
         }
-        unsafe { *rb_io = rb_out.assume_init().cast() };
-    }
-    if l0_head == u32::MAX && !e.is_null() {
-        let mut hr_oid0: u32 = Default::default();
-        if unsafe {
-            scan::sift_pg_f2scan_part_l0_head(
+        if l0_head == u32::MAX && !e.is_null() {
+            let mut hr_oid0: u32 = Default::default();
+            if scan::sift_pg_f2scan_part_l0_head(
                 rel.cast(),
                 e.cast_mut().cast(),
                 &raw mut hr_oid0,
                 err,
-            )
-        } != SiftStatus::Ok
+            ) != SiftStatus::Ok
+            {
+                return false;
+            }
+            l0_head = hr_oid0;
+        }
+        let mut ok = false;
+        if !want.is_null() {
+            let (st, rr_out) = try_pg_err(err, || {
+                sift_l0_slab_read_cols(rel, pid, l0_head, (*rb_io).cast(), spec.cast(), snap, want)
+            });
+            if st != SiftStatus::Ok {
+                return false;
+            }
+            ok = rr_out.assume_init();
+        }
+        if sort_rb
+            && try_pg_err(err, || sift_rowbuf_sort((*rb_io).cast(), spec.cast())).0
+                != SiftStatus::Ok
         {
             return false;
         }
-        l0_head = hr_oid0;
+        ok
     }
-    let mut ok = false;
-    if !want.is_null() {
-        let (st, rr_out) = unsafe {
-            try_pg_err(err, || {
-                sift_l0_slab_read_cols(rel, pid, l0_head, (*rb_io).cast(), spec.cast(), snap, want)
-            })
-        };
-        if st != SiftStatus::Ok {
-            return false;
-        }
-        ok = unsafe { rr_out.assume_init() };
-    }
-    if sort_rb
-        && unsafe { try_pg_err(err, || sift_rowbuf_sort((*rb_io).cast(), spec.cast())).0 }
-            != SiftStatus::Ok
-    {
-        return false;
-    }
-    ok
 }
 pub unsafe fn sift_f2as_pg_prefetch_cols(
     rel: *mut HostRel,
@@ -850,39 +849,38 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
     b_out: *mut CF2Batch,
     err: *mut SiftErrBuf,
 ) -> bool {
-    loop {
-        let p = *part_io;
-        if !p.is_null() {
-            let (st, out) =
-                unsafe { try_pg_err(err, || sift_f2_store_part_next(p.cast(), b_out.cast())) };
+    unsafe {
+        loop {
+            let p = *part_io;
+            if !p.is_null() {
+                let (st, out) = try_pg_err(err, || sift_f2_store_part_next(p.cast(), b_out.cast()));
+                if st != SiftStatus::Ok {
+                    return false;
+                }
+                if out.assume_init() {
+                    return true;
+                }
+            }
+            let run = *run_io;
+            let at = *at_io;
+            if at < sift_r3_pg_list_len(run) {
+                *part_io = sift_r3_pg_list_nth(run, at);
+                *at_io = at + 1;
+
+                continue;
+            }
+            *part_io = ptr::null_mut();
+            let (st, nr_out) = try_pg_err(err, || sift_f2_store_scan_next_run(sc.cast(), false));
             if st != SiftStatus::Ok {
                 return false;
             }
-            if unsafe { out.assume_init() } {
-                return true;
+            let nr_ptr1 = nr_out.assume_init();
+            *run_io = nr_ptr1;
+            if nr_ptr1.is_null() {
+                return false;
             }
+            *at_io = 0;
         }
-        let run = *run_io;
-        let at = *at_io;
-        if at < unsafe { sift_r3_pg_list_len(run) } {
-            unsafe {
-                *part_io = sift_r3_pg_list_nth(run, at);
-                *at_io = at + 1;
-            }
-            continue;
-        }
-        *part_io = ptr::null_mut();
-        let (st, nr_out) =
-            unsafe { try_pg_err(err, || sift_f2_store_scan_next_run(sc.cast(), false)) };
-        if st != SiftStatus::Ok {
-            return false;
-        }
-        let nr_ptr1 = unsafe { nr_out.assume_init() };
-        *run_io = nr_ptr1;
-        if nr_ptr1.is_null() {
-            return false;
-        }
-        *at_io = 0;
     }
 }
 

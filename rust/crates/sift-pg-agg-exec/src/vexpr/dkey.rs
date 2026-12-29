@@ -4,7 +4,6 @@ use crate::c::sift_host_free;
 use crate::distinct::key;
 use crate::distinct::key::sift_dkey_reset;
 use crate::filter::eval::{CSiftInSet, CSiftPredValue};
-use crate::guard::call_host;
 use crate::host::{
     sift_col_decimal_to_w128, vx_ext_arith_f32, vx_ext_arith_i16, vx_ext_load_str_col,
     vx_ext_load_str_const,
@@ -40,7 +39,6 @@ sift_pg_base::pg_extern! {
     fn sift_vector_run(req: *mut VexprExtReq);
 }
 use crate::common::{ERRCODE_DATETIME_RANGE, ERRCODE_DIV_ZERO, ERRCODE_SUBSTRING, pg_run_void};
-use crate::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::pipe::pg_exec::{vcal_date_to_ts_impl, vcal_date_trunc_impl, vcal_extract_impl};
 pub unsafe fn sift_dkey_null_res(k: *mut CSiftBytes) -> Result<(), SiftError> {
     // SAFETY: caller passes a valid initialized `CSiftBytes`.
@@ -271,7 +269,7 @@ pub unsafe extern "C" fn sift_vexpr_ctx_new(cxt: *mut HostMemCtx) -> *mut CSiftV
 pub unsafe extern "C" fn sift_vexpr_ctx_free(c: *mut CSiftVexprCtx) {
     pg_run_void(|| unsafe {
         if !(*c).batch_cxt.is_null() {
-            call_host(|e| sift_host_pg_mcxt_delete((*c).batch_cxt, e))?;
+            sift_pg_base::pg::mcxt::host_mcxt_delete((*c).batch_cxt)?;
         }
         sift_rs_vexpr_ctx_free_mem(c);
         Ok(())
@@ -287,7 +285,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
 ) {
     pg_run_void(|| unsafe {
         if !(*c).batch_cxt.is_null() {
-            call_host(|e| sift_host_pg_mcxt_reset((*c).batch_cxt, e))?;
+            sift_pg_base::pg::mcxt::host_mcxt_reset((*c).batch_cxt)?;
         }
         let mut run = begin(&mut *c, &*prog, active, n)?;
         loop {

@@ -441,9 +441,11 @@ unsafe fn bind_qual_node(
             }
             let d = (*(*o).schema).cols.add(col as usize);
             if qr.attno <= 0 {
-                let mut arg = CSiftAggCol::default();
-                arg.typid = qr.r#type;
-                arg.jint = qr.is_jint;
+                let arg = CSiftAggCol {
+                    typid: qr.r#type,
+                    jint: qr.is_jint,
+                    ..Default::default()
+                };
                 if !sift_agg_preagg_path_count(&arg, d) {
                     return false;
                 }

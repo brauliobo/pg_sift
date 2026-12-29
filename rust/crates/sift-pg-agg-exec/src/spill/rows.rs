@@ -1,4 +1,4 @@
-use crate::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write};
+use crate::c::sift_host_buffile_close;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::spill::group_ops::{group_states_spill, sift_rs_group_spill_all};
 use crate::spill::rows_abi::*;
@@ -142,9 +142,11 @@ pub unsafe fn stage_flush(rs: &mut AggRows, part: usize) -> Result<(), sift_host
         if used == 0 {
             return Ok(());
         }
-        crate::guard::call_host(|eb| {
-            sift_host_buffile_write(rs.out[part].file.cast(), rs.stage[part], used as usize, eb)
-        })?;
+        crate::leaf::direct::buffile_write(
+            rs.out[part].file.cast(),
+            rs.stage[part],
+            used as usize,
+        )?;
         rs.used[part] = 0;
         Ok(())
     }
@@ -158,23 +160,16 @@ unsafe fn row_write(
     unsafe {
         if (*rs).out[part].file.is_null() {
             let old = crate::shared::externs::sift_cpg_mcxt_switch((*rs).cx.cast());
-            let mut f = ptr::null_mut();
-            let res =
-                crate::guard::call_host(|eb| sift_host_buffile_create_temp(false, &mut f, eb))
-                    .and_then(|()| {
-                        crate::common::pg_alloc_bytes(
-                            (*rs).cx.cast(),
-                            (*rs).stage_bytes as usize,
-                            0,
-                            false,
-                        )
-                        .map_err(|e| {
-                            sift_host_buffile_close(f);
-                            e
-                        })
-                    });
+            let res = crate::leaf::direct::buffile_create_temp(false).and_then(|f| {
+                crate::common::pg_alloc_bytes((*rs).cx.cast(), (*rs).stage_bytes as usize, 0, false)
+                    .map(|stg| (f, stg))
+                    .map_err(|e| {
+                        sift_host_buffile_close(f);
+                        e
+                    })
+            });
             crate::shared::externs::sift_cpg_mcxt_switch(old);
-            let stg = res?;
+            let (f, stg) = res?;
             (*rs).out[part].file = f.cast();
             (*rs).stage[part] = stg;
         }
@@ -182,9 +177,7 @@ unsafe fn row_write(
             stage_flush(&mut *rs, part)?;
         }
         if len > (*rs).stage_bytes {
-            crate::guard::call_host(|eb| {
-                sift_host_buffile_write((*rs).out[part].file.cast(), rec, len as usize, eb)
-            })?;
+            crate::leaf::direct::buffile_write((*rs).out[part].file.cast(), rec, len as usize)?;
         } else {
             ptr::copy_nonoverlapping(
                 rec,

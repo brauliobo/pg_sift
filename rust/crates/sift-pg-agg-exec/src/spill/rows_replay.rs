@@ -1,4 +1,4 @@
-use crate::c::{sift_host_buffile_close, sift_host_buffile_seek, sift_host_free};
+use crate::c::{sift_host_buffile_close, sift_host_free};
 use crate::group::abi::CSiftAggGroup;
 use crate::spill::group::sift_rs_group_reset_state;
 use crate::spill::rows::{rows_unlock, stage_flush};
@@ -246,7 +246,7 @@ unsafe fn rewind_and_walk_recs(
     mut on_rec: impl FnMut(*mut u8, u32) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::call_host(|eb| sift_host_buffile_seek(f.cast(), 0, 0, 0, eb))?;
+        crate::leaf::direct::buffile_seek(f.cast(), 0, 0, 0)?;
         loop {
             let (mut got, mut len) = (false, 0u32);
             sift_r3_rw_buffile_read_rec(

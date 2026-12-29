@@ -25,3 +25,40 @@ pub(crate) fn try_out<T>(
 pub(super) unsafe fn try_pg_err<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> SiftStatus {
     unsafe { crate::common::status(try_pg(f), err) }
 }
+#[inline]
+pub(crate) unsafe fn buffile_create_temp(
+    interxact: bool,
+) -> Result<*mut sift_abi::HostBufFile, sift_host::SiftError> {
+    let mut bf = core::ptr::null_mut();
+    crate::guard::call_host(|eb| unsafe {
+        crate::c::sift_host_buffile_create_temp(interxact, &mut bf, eb)
+    })?;
+    Ok(bf)
+}
+#[inline]
+pub(crate) unsafe fn buffile_write(
+    f: *mut sift_abi::HostBufFile,
+    src: *const u8,
+    len: usize,
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::call_host(|eb| unsafe { crate::c::sift_host_buffile_write(f, src, len, eb) })
+}
+#[inline]
+pub(crate) unsafe fn buffile_read_exact(
+    f: *mut sift_abi::HostBufFile,
+    dst: *mut u8,
+    len: usize,
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::call_host(|eb| unsafe { crate::c::sift_host_buffile_read_exact(f, dst, len, eb) })
+}
+#[inline]
+pub(crate) unsafe fn buffile_seek(
+    f: *mut sift_abi::HostBufFile,
+    fileno: i32,
+    offset: i64,
+    whence: i32,
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::call_host(|eb| unsafe {
+        crate::c::sift_host_buffile_seek(f, fileno, offset, whence, eb)
+    })
+}

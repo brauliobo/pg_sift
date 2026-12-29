@@ -25,10 +25,7 @@ pub(crate) unsafe fn sift_pg_map_list_append(
     item: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> *mut PgList {
-    let mut a = leaf::primitives::Lappend::new(l.cast(), item);
-    if unsafe { a.call(err) } != SiftStatus::Ok {
-        return l;
-    }
+    let a = lcall!(err, leaf::primitives::Lappend::new(l.cast(), item), l);
     a.arg0.cast()
 }
 pub(crate) unsafe fn sift_pg_map_var_attno(v: *const c_void) -> c_int {
@@ -48,8 +45,7 @@ pub(crate) unsafe fn sift_pg_map_sink_is_scope(sink: *const c_void) -> bool {
     a.flag0
 }
 pub(crate) unsafe fn sift_pg_map_float_overflow(err: *mut SiftErrBuf) {
-    let mut a = leaf::primitives::FloatOverflowError::default();
-    unsafe { a.call(err) };
+    let _a = lcall!(err, ignore => leaf::primitives::FloatOverflowError::default());
 }
 pub(crate) unsafe fn sift_pg_map_span_unref(s: *mut c_void) {
     let _a = unsafe { leaf::preaggregate::PreaggSpanUnref::new(s.cast()).query() };
@@ -122,8 +118,8 @@ pub(crate) unsafe fn sift_pg_map_un_emit_derive_all(
     n: u32,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = leaf::preaggregate::UnEmitDerivePairs::new(n, em.cast_mut().cast());
-    unsafe { a.call(err) };
+    let _a =
+        lcall!(err, ignore => leaf::preaggregate::UnEmitDerivePairs::new(n, em.cast_mut().cast()));
 }
 pub(crate) unsafe fn sift_pg_map_un_emit_derive(
     em: *const c_void,
@@ -150,7 +146,7 @@ pub(crate) unsafe fn sift_pg_map_group_update_dist<B>(
     af: bool,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = leaf::preaggregate::AggGroupUpdateDistBatch::new(
+    let _a = lcall!(err, ignore => leaf::preaggregate::AggGroupUpdateDistBatch::new(
         nd,
         af,
         g.cast(),
@@ -158,8 +154,7 @@ pub(crate) unsafe fn sift_pg_map_group_update_dist<B>(
         bs.cast_mut().cast(),
         kv.cast_mut().cast(),
         av.cast_mut().cast(),
-    );
-    unsafe { a.call(err) };
+    ));
 }
 pub(crate) unsafe fn sift_pg_map_group_update_cells<B>(
     g: *mut c_void,
@@ -169,14 +164,13 @@ pub(crate) unsafe fn sift_pg_map_group_update_cells<B>(
     acc: *const c_void,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = leaf::preaggregate::AggGroupUpdateCells::new(
+    let _a = lcall!(err, ignore => leaf::preaggregate::AggGroupUpdateCells::new(
         g.cast(),
         bs.cast_mut().cast(),
         kv.cast_mut().cast(),
         av.cast_mut().cast(),
         acc.cast_mut().cast(),
-    );
-    unsafe { a.call(err) };
+    ));
 }
 pub(crate) unsafe fn sift_pg_map_dist_read<G, R>(
     g: *const G,
@@ -197,16 +191,17 @@ pub(crate) unsafe fn sift_pg_map_dist_values<R>(
     cap: u32,
     err: *mut SiftErrBuf,
 ) -> u32 {
-    let mut a = leaf::preaggregate::PreaggDistValues::new(
-        4,
-        cap,
-        r.cast_mut().cast(),
-        b.cast_mut().cast(),
-        dv.cast(),
+    let a = lcall!(
+        err,
+        leaf::preaggregate::PreaggDistValues::new(
+            4,
+            cap,
+            r.cast_mut().cast(),
+            b.cast_mut().cast(),
+            dv.cast(),
+        ),
+        0
     );
-    if unsafe { a.call(err) } != SiftStatus::Ok {
-        return 0;
-    }
     a.oid0
 }
 pub(crate) unsafe fn sift_pg_map_dist_batch_read<G, R>(
@@ -216,13 +211,12 @@ pub(crate) unsafe fn sift_pg_map_dist_batch_read<G, R>(
     bufs: *mut *const u8,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = leaf::preaggregate::PreaggGranDistBatchRead::new(
+    let _a = lcall!(err, ignore => leaf::preaggregate::PreaggGranDistBatchRead::new(
         n,
         g.cast_mut().cast(),
         refs.cast_mut().cast(),
         bufs.cast(),
-    );
-    unsafe { a.call(err) };
+    ));
 }
 pub(crate) unsafe fn sift_pg_map_eval_jexpr<B, O>(
     pg: *mut c_void,
@@ -231,13 +225,12 @@ pub(crate) unsafe fn sift_pg_map_eval_jexpr<B, O>(
     out: *mut O,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = leaf::preaggregate::AggPgexprDerive::new(
+    let _a = lcall!(err, ignore => leaf::preaggregate::AggPgexprDerive::new(
         pg.cast(),
         ins.cast_mut().cast(),
         bs.cast_mut().cast(),
         out.cast(),
-    );
-    unsafe { a.call(err) };
+    ));
 }
 pub(crate) unsafe fn sift_pg_map_gran_wire_len(
     rel: *mut HostRel,
@@ -275,10 +268,11 @@ pub(crate) unsafe fn sift_pg_map_part_open_desc(
     desc: *const sift_abi::PgTupleDesc,
     err: *mut SiftErrBuf,
 ) -> *const c_void {
-    let mut a = leaf::preaggregate::PartOpenDesc::new(true, rel.cast(), desc.cast_mut().cast());
-    if unsafe { a.call(err) } != SiftStatus::Ok {
-        return ptr::null();
-    }
+    let a = lcall!(
+        err,
+        leaf::preaggregate::PartOpenDesc::new(true, rel.cast(), desc.cast_mut().cast()),
+        ptr::null()
+    );
     a.arg0.cast()
 }
 pub(crate) unsafe fn sift_pg_map_cell_counts_read(
@@ -286,10 +280,11 @@ pub(crate) unsafe fn sift_pg_map_cell_counts_read(
     part: *const sift_abi::handles::SiftPart,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let mut a = leaf::preaggregate::PreaggCellCountsRead::new(idx.cast(), part.cast_mut().cast());
-    if unsafe { a.call(err) } != SiftStatus::Ok {
-        return ptr::null_mut();
-    }
+    let a = lcall!(
+        err,
+        leaf::preaggregate::PreaggCellCountsRead::new(idx.cast(), part.cast_mut().cast()),
+        ptr::null_mut()
+    );
     a.arg0.cast()
 }
 pub(crate) unsafe fn sift_pg_map_stored_implied_preds(
@@ -324,14 +319,13 @@ pub(crate) unsafe fn sift_pg_map_stored_sort<Q>(
     req: *const Q,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = leaf::preaggregate::PreaggStoredSort::new(
+    let _a = lcall!(err, ignore => leaf::preaggregate::PreaggStoredSort::new(
         pref,
         list.cast(),
         heap.cast(),
         base.cast(),
         req.cast_mut().cast(),
-    );
-    unsafe { a.call(err) };
+    ));
 }
 pub(crate) unsafe fn sift_pg_map_derived_list_gran_ok(
     d: *const c_void,
@@ -389,14 +383,15 @@ pub(crate) unsafe fn sift_pg_map_vqual_absence(
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> ZoneVerdict {
-    let mut a = leaf::preaggregate::AggPreaggVqualAbsence::new(
-        6,
-        vq.cast_mut().cast(),
-        o.cast_mut().cast(),
+    let a = lcall!(
+        err,
+        leaf::preaggregate::AggPreaggVqualAbsence::new(
+            6,
+            vq.cast_mut().cast(),
+            o.cast_mut().cast(),
+        ),
+        ZoneVerdict::ZMaybe
     );
-    if unsafe { a.call(err) } != SiftStatus::Ok {
-        return ZoneVerdict::ZMaybe;
-    }
     match a.oid0 {
         1 => ZoneVerdict::ZNone,
         2 => ZoneVerdict::ZAll,
@@ -411,12 +406,11 @@ pub(crate) unsafe fn sift_pg_map_gran_read_view<O>(
     out: *mut O,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = leaf::preaggregate::PreaggGranReadView::new(
+    let _a = lcall!(err, ignore => leaf::preaggregate::PreaggGranReadView::new(
         slot,
         cube,
         rel.cast(),
         pp.cast_mut().cast(),
         out.cast(),
-    );
-    unsafe { a.call(err) };
+    ));
 }

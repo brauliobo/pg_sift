@@ -204,7 +204,7 @@ pub unsafe fn table_each(
         let mut r: CSiftParGroupRow = core::mem::zeroed();
         for i in 0..(c.cap as usize) {
             let s = c.tab.add(i * (c.sw as usize));
-            if { cmp_count(c, s) } == 0 {
+            if cmp_count(c, s) == 0 {
                 continue;
             }
             pgk_slot_row(&*c, &*sp, s, &mut r);
@@ -226,15 +226,13 @@ unsafe fn radix_whole(
 ) -> bool {
     unsafe {
         let mut m = CSiftRadixMark { raw: [0; 5448] };
-        {
-            sift_radix_mark(out.cast(), (&raw mut m).cast())
-        };
+
+        sift_radix_mark(out.cast(), (&raw mut m).cast());
         if table_each(wk, f) {
             return true;
         }
-        {
-            sift_radix_rewind(out.cast(), (&raw const m).cast())
-        };
+
+        sift_radix_rewind(out.cast(), (&raw const m).cast());
         false
     }
 }
@@ -296,7 +294,7 @@ unsafe fn batch_room(
         }
         let w = &mut *g.w.add(t);
         if w.radix {
-            return { radix_fits(&w.raw, bytes) }
+            return radix_fits(&w.raw, bytes)
                 || fail_mem(
                     err,
                     c"parallel aggregation: the arena of a thread has no room for a batch",
@@ -309,7 +307,7 @@ unsafe fn batch_room(
             );
         }
         if w.local.strm {
-            return { sstr_put(&mut w.local, ptr::null(), strbytes as u32) }
+            return sstr_put(&mut w.local, ptr::null(), strbytes as u32)
                 || fail_mem(
                     err,
                     c"parallel aggregation: the arena of a thread has no room for a batch",
@@ -329,7 +327,7 @@ fn scatter_words(g: &CSiftParGroup, w: &mut GroupWorker, b: &CSiftParGroupBatch)
     unsafe {
         let nk = g.sp.nk as usize;
         let nsum = g.sp.nsum as usize;
-        let words = ({ pgk_word_rec_size(&g.sp, false) } / 8) as usize;
+        let words = (pgk_word_rec_size(&g.sp, false) / 8) as usize;
         let cnt_hi = w.local.cnt_hi;
         let n_rows = b.n as usize;
         let mut base = 0usize;
@@ -345,27 +343,21 @@ fn scatter_words(g: &CSiftParGroup, w: &mut GroupWorker, b: &CSiftParGroupBatch)
             }
             for (i, &hi) in h.iter().enumerate().take(m) {
                 let rec =
-                    { radix_reserve(&mut w.raw, radix_part(hi), (8 * words) as u32) }.cast::<u64>();
+                    radix_reserve(&mut w.raw, radix_part(hi), (8 * words) as u32).cast::<u64>();
                 if rec.is_null() {
                     return false;
                 }
                 let mut n = 0usize;
                 for j in 0..nk {
-                    {
-                        *rec.add(n) = *b.key[j].add(base + i)
-                    };
+                    *rec.add(n) = *b.key[j].add(base + i);
                     n += 1;
                 }
                 for q in 0..nsum {
-                    {
-                        *rec.add(n) = *b.arg[q].add(base + i)
-                    };
+                    *rec.add(n) = *b.arg[q].add(base + i);
                     n += 1;
                 }
                 while n < words {
-                    {
-                        *rec.add(n) = 0
-                    };
+                    *rec.add(n) = 0;
                     n += 1;
                 }
             }
@@ -419,9 +411,8 @@ pub unsafe extern "C" fn group_phase1(
 ) -> bool {
     unsafe {
         let g = &mut *vg.cast::<CSiftParGroup>();
-        {
-            *done = 0
-        };
+
+        *done = 0;
         let mut b: CSiftParGroupBatch = core::mem::zeroed();
         let Some(fill) = g.hooks.fill else {
             return false;
@@ -438,16 +429,15 @@ pub unsafe extern "C" fn group_phase1(
             fold_dict_batch(g, t as usize, dh, err)
         } else {
             (batch_room(g, t as usize, &b, err))
-                && ({ fold_batch(g, t as usize, &b) } || {
-                    {
-                        sift_err_fill(
-                            err.cast(),
-                            SIFT_ERR_INVALID_PARAM,
-                            0,
-                            0,
-                            c"parallel aggregation: a batch that fits did not fit".as_ptr(),
-                        );
-                    }
+                && (fold_batch(g, t as usize, &b) || {
+                    sift_err_fill(
+                        err.cast(),
+                        SIFT_ERR_INVALID_PARAM,
+                        0,
+                        0,
+                        c"parallel aggregation: a batch that fits did not fit".as_ptr(),
+                    );
+
                     false
                 })
         };
@@ -457,22 +447,22 @@ pub unsafe extern "C" fn group_phase1(
 }
 #[inline]
 pub unsafe fn top_ent_key(sp: &CSiftParGroupSpec, e: &SiftTopEnt) -> CSiftParGroupKey {
-    if !e.candidate.is_null() {
-        let r = unsafe { &*e.candidate };
-        CSiftParGroupKey {
-            word: r.key.as_ptr(),
-            str_vals: r.str_vals.as_ptr(),
-        }
-    } else {
-        let w_ptr = e.words.as_ptr();
-        let s_ptr = unsafe {
-            w_ptr
+    unsafe {
+        if !e.candidate.is_null() {
+            let r = &*e.candidate;
+            CSiftParGroupKey {
+                word: r.key.as_ptr(),
+                str_vals: r.str_vals.as_ptr(),
+            }
+        } else {
+            let w_ptr = e.words.as_ptr();
+            let s_ptr = w_ptr
                 .add(usize::from(sp.nk) + usize::from(sp.nsum))
-                .cast::<CSiftStrRef>()
-        };
-        CSiftParGroupKey {
-            word: w_ptr,
-            str_vals: s_ptr,
+                .cast::<CSiftStrRef>();
+            CSiftParGroupKey {
+                word: w_ptr,
+                str_vals: s_ptr,
+            }
         }
     }
 }
@@ -530,13 +520,11 @@ pub unsafe extern "C" fn ent_store(
     unsafe {
         let tk_ptr = tk_ptr.cast::<CSiftParTopK>();
         let tk = &mut *tk_ptr;
-        let (sp, r, e) = {
-            (
-                &*tk.ctx.cast::<CSiftParGroupSpec>(),
-                &*(*cand.cast::<SiftTopEnt>()).candidate,
-                &mut *dst.cast::<SiftTopEnt>(),
-            )
-        };
+        let (sp, r, e) = (
+            &*tk.ctx.cast::<CSiftParGroupSpec>(),
+            &*(*cand.cast::<SiftTopEnt>()).candidate,
+            &mut *dst.cast::<SiftTopEnt>(),
+        );
         let nk = sp.nk as usize;
         let nsum = sp.nsum as usize;
         let words = e.words.as_mut_ptr();
@@ -566,9 +554,7 @@ pub unsafe extern "C" fn ent_store(
                     *cj = bytes as u32;
                 }
                 if sj.len > 0 {
-                    {
-                        ptr::copy_nonoverlapping(r.str_vals[j].p, sj.p.cast_mut(), sj.len as usize);
-                    }
+                    ptr::copy_nonoverlapping(r.str_vals[j].p, sj.p.cast_mut(), sj.len as usize);
                 }
             }
         }
@@ -640,19 +626,17 @@ pub unsafe extern "C" fn group_prepare(vg: *mut c_void, t: c_int, err: *mut CSif
 pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut CSiftErr) -> bool {
     unsafe {
         let g = &mut *vg.cast::<CSiftParGroup>();
-        {
-            *nparts = 0
-        };
+
+        *nparts = 0;
         match seal_dict_fast(g, err) {
             Ok(true) => return true,
             Ok(false) => {}
             Err(()) => return false,
         }
         if g.radix.load(Ordering::Relaxed) {
-            {
-                *nparts = SIFT_RADIX_PARTS as u32;
-                sift_radix_publish();
-            }
+            *nparts = SIFT_RADIX_PARTS as u32;
+            sift_radix_publish();
+
             return true;
         }
         let work = &raw mut (*g.ar).w[crate::abi::agg::CSiftParArenas::LEADER].work;
@@ -686,9 +670,8 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
             };
             ok = deliver_table(&wk);
         }
-        {
-            (*work).used = mark
-        };
+
+        (*work).used = mark;
         ok || fail_mem(err, c"parallel aggregation: the arena of the merge is full")
     }
 }

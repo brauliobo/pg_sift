@@ -159,11 +159,9 @@ unsafe fn frontier_part_ngranules(
     pj: c_int,
 ) -> u32 {
     unsafe {
-        let lists = {
-            (*plan.cast::<sift_pg_table::types::CPlanSnapshot>())
-                .partlists
-                .cast::<CSiftPlanPartList>()
-        };
+        let lists = (*plan.cast::<sift_pg_table::types::CPlanSnapshot>())
+            .partlists
+            .cast::<CSiftPlanPartList>();
         (*(*lists.add(pi as usize)).parts.add(pj as usize)).ngranules
     }
 }
@@ -192,14 +190,13 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_begin(
         let part_preds = pp.cast::<CPartPreds>();
         let state = s.cast::<ScanState>();
         (|| {
-            {
-                (*part_preds).stride_zones = ptr::null::<SiftZone>();
-                (*part_preds).daymask = ptr::null();
-                (*part_preds).dm_use = false;
-                (*part_preds).sub_km = ptr::null();
-                (*part_preds).sub_plan = ptr::null();
-                (*part_preds).sub_time_use = false;
-            }
+            (*part_preds).stride_zones = ptr::null::<SiftZone>();
+            (*part_preds).daymask = ptr::null();
+            (*part_preds).dm_use = false;
+            (*part_preds).sub_km = ptr::null();
+            (*part_preds).sub_plan = ptr::null();
+            (*part_preds).sub_time_use = false;
+
             let npreds = (*state).npred;
             if npreds <= 0 {
                 return;
@@ -214,27 +211,24 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_begin(
             return_on_error!(err);
             let query_tw = |col: c_int| -> (bool, i64, i64) {
                 let (mut use_w, mut lo, mut hi) = (false, 0i64, 0i64);
-                let ok = {
-                    sift_f2_time_window_leaf(
-                        col,
-                        preds.cast(),
-                        npreds,
-                        &mut use_w,
-                        &mut lo,
-                        &mut hi,
-                    )
-                };
+                let ok = sift_f2_time_window_leaf(
+                    col,
+                    preds.cast(),
+                    npreds,
+                    &mut use_w,
+                    &mut lo,
+                    &mut hi,
+                );
                 (ok && use_w, lo, hi)
             };
             (*part_preds).daymask = dm;
             if !dm.is_null() {
                 let dm_col = c_int::from((*dm.cast::<SiftDaymaskC>()).col);
                 let (dm_use, dm_lo, dm_hi) = query_tw(dm_col);
-                {
-                    (*part_preds).dm_use = dm_use;
-                    (*part_preds).dm_lo = dm_lo;
-                    (*part_preds).dm_hi = dm_hi;
-                }
+
+                (*part_preds).dm_use = dm_use;
+                (*part_preds).dm_lo = dm_lo;
+                (*part_preds).dm_hi = dm_hi;
             }
             let part = (*pin_p).part;
             let km = sift_f2as_pg_part_key_marks(rel, part, f, &mut *err);
@@ -248,11 +242,10 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_begin(
                 let stc = (*km.cast::<SiftKeyMarksC>()).sub_time_col;
                 if stc > 0 {
                     let (su, slo, shi) = query_tw(c_int::from(stc) - 1);
-                    {
-                        (*part_preds).sub_time_use = su;
-                        (*part_preds).sub_time_lo = slo;
-                        (*part_preds).sub_time_hi = shi;
-                    }
+
+                    (*part_preds).sub_time_use = su;
+                    (*part_preds).sub_time_lo = slo;
+                    (*part_preds).sub_time_hi = shi;
                 }
             }
             if !sift_part_section(part, SEC_GRANULE_TSTRIDE).is_null() {
@@ -260,10 +253,10 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_begin(
                 (*part_preds).stride_leaf = sl;
                 if sl >= 0 {
                     let (use_s, slo, shi) = query_tw(sl);
-                    {
-                        (*part_preds).stride_lo = slo;
-                        (*part_preds).stride_hi = shi;
-                    }
+
+                    (*part_preds).stride_lo = slo;
+                    (*part_preds).stride_hi = shi;
+
                     if use_s {
                         let sz = sift_f2as_pg_pin_aux(rel, pin_p, 3, sl as u32, err);
                         if !err_failed(err) {

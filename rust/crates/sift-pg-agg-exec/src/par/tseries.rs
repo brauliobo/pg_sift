@@ -12,9 +12,7 @@ use sift_agg_exec::tseries_fast::{
     TSeriesPackErr, tseries_extract_sel, tseries_pack_key_nonnull, tseries_pack_null_aware,
     tseries_pack_sum_nonnull, tseries_valid_from_isnull, tseries_window_mask,
 };
-use sift_pg_base::abi::consts::SIFT_ERR_ARENA_FULL;
-use sift_pg_base::abi::consts::SIFT_ERR_SERIAL;
-use sift_pg_base::abi::consts::SIFT_VEC_PAD;
+use sift_pg_base::abi::consts::{SIFT_ERR_ARENA_FULL, SIFT_ERR_SERIAL, SIFT_VEC_PAD};
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 /// C-ABI mirror of `SiftTsKey` (`src/agg/par/ffi.h`, size 32).

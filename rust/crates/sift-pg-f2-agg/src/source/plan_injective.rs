@@ -338,12 +338,14 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                 let sptr = dict.bytes.add(off0 as usize);
                 *sv0.add(r) = vstr_make_inline(sptr, off1 - off0);
             }
-            let mut v0 = CSiftVec::default();
-            v0.data = sv0.cast();
-            v0.valid = valid0;
-            v0.len = cnt as u16;
-            v0.all_valid = true;
-            v0.dense = true;
+            let mut v0 = CSiftVec {
+                data: sv0.cast(),
+                valid: valid0,
+                len: cnt as u16,
+                all_valid: true,
+                dense: true,
+                ..Default::default()
+            };
             v0.r#type = SVEC_STRVIEW;
             ptr::write(outv_arr.add(slot0), v0);
             ptr::write_bytes(keep, 0, VEC_WORDS + 1);

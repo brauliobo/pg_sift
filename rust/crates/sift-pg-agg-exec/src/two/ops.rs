@@ -1,6 +1,5 @@
 use crate::abi::externs::{sift_agg_arm_priced, sift_agg_arm_refused_by, sift_agg_refuse};
-use crate::abi::pg_leaves::c_try;
-use crate::abi::pg_leaves::{fast_tag, opaque};
+use crate::abi::pg_leaves::{c_try, fast_tag, opaque};
 pub(super) use crate::abi::pg_sys::get_commutator;
 use crate::abi::pg_sys::{
     ExecDropSingleTupleTableSlot, get_opcode, lappend_int, list_member,

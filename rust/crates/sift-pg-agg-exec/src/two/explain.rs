@@ -1,7 +1,6 @@
 use super::abi::state_tail;
 use super::ops_exec::find_arm_agg_st;
-use crate::abi::pg_leaves::opaque;
-use crate::abi::pg_leaves::{c_try, fast_string, list_len, list_nth_ptr, u64_p};
+use crate::abi::pg_leaves::{c_try, fast_string, list_len, list_nth_ptr, opaque, u64_p};
 use crate::abi::pg_sys::{ExplainPropertyList, ExplainPropertyText, lappend};
 use crate::abi::state::agg_state_tail;
 use core::ffi::{c_char, c_void};

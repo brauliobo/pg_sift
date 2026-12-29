@@ -1,7 +1,6 @@
 use crate::abi::vec::{PG_MAX_ALLOC_SIZE, host_alloc_huge, host_realloc_huge};
 use crate::c::{sift_host_free, sift_host_limit_get};
-use crate::consts::CMP_MAX_WORDS;
-use crate::consts::{CMP_NO_ID, SIFT_ARENA_ALIGN};
+use crate::consts::{CMP_MAX_WORDS, CMP_NO_ID, SIFT_ARENA_ALIGN};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};

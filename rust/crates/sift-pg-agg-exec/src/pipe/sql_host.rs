@@ -9,8 +9,7 @@ pub use crate::scan::direct::{
     next_column_batch as stream_next_batch, open_scan_close as stream_close_source,
 };
 use crate::shared::externs::InitMaterializedSRF;
-use core::ffi::c_int;
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 unsafe extern "C" {
@@ -112,12 +111,6 @@ unsafe extern "C" {
         origin_null: *mut bool,
         detail: *mut *mut c_void,
     );
-    fn sift_sql_pg_variable(
-        input: *mut c_void,
-        node: *mut c_void,
-        valid: *mut bool,
-        slot: *mut i64,
-    );
     fn sift_sql_pg_aggregate(
         agg: *mut c_void,
         input: *mut c_void,
@@ -172,7 +165,6 @@ unsafe extern "C" {
         target: *mut c_void,
         plan: *mut *mut c_void,
     );
-    fn sift_sql_pg_state(state: *mut c_void, rs: *mut *mut c_void);
     fn sift_sql_pg_fifo(cs: *mut c_void, rs: *mut c_void, fifo: *mut c_void, ctx: *mut c_void);
     fn sift_sql_pg_open(
         cx: *mut c_void,
@@ -202,13 +194,6 @@ unsafe extern "C" {
         analyze: bool,
         groups: u64,
     );
-    fn sift_sql_pg_filter(
-        ctx: *mut c_void,
-        quals: *mut c_void,
-        batch: *mut c_void,
-        out: *mut u64,
-        index: i64,
-    );
     fn sift_sql_pg_put(
         cs: *mut c_void,
         ctx: *mut c_void,
@@ -218,7 +203,6 @@ unsafe extern "C" {
         emit: bool,
     );
     fn sift_sql_pg_average(lo: u64, hi: i64, scale: i64, count: u64, result: *mut u64);
-    fn sift_sql_pg_key(typid: u64, value: i64, result: *mut u64);
 }
 pub fn stats_share(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_sql_pg_share(a.i0, a.i1)) }
@@ -435,7 +419,18 @@ pub fn stream_bin_fields(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     }
 }
 pub fn stream_variable(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    unsafe { c_try(|| sift_sql_pg_variable(a.p0, a.p1, &mut a.b0, &mut a.i0)) }
+    unsafe {
+        let is_var = fast_tag(opaque(a.p1)) == 1;
+        a.b0 = is_var;
+        a.i0 = if is_var {
+            i64::from(c_try(|| {
+                crate::host::sift_agg_input_add_var(a.p0.cast(), a.p1.cast())
+            })?)
+        } else {
+            -1
+        };
+        Ok(())
+    }
 }
 pub fn stream_aggregate_fields(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
@@ -506,10 +501,8 @@ pub fn stream_plan_path(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_sql_pg_plan(a.p0.cast(), a.p1, a.p2, &mut a.p0)) }
 }
 pub fn stream_state(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    unsafe {
-        sift_sql_pg_state(a.p0, &mut a.p1);
-        Ok(())
-    }
+    a.p1 = u64_p(crate::abi::pg_leaves::fast_state(opaque(a.p0)));
+    Ok(())
 }
 pub fn stream_private_list(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
@@ -613,7 +606,17 @@ pub fn stream_raise_date_bin(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_datebin_raise(a.u1 as u32)) }
 }
 pub fn stream_filter_batch(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    unsafe { c_try(|| sift_sql_pg_filter(a.p0, a.p1, a.p2, a.p3.cast(), a.i0)) }
+    unsafe {
+        c_try(|| {
+            crate::host::sift_agg_vexpr_filter(
+                a.p0.cast(),
+                a.p1.cast::<crate::abi::agg::CSiftAggVexpr>()
+                    .add(a.i0 as usize),
+                a.p2.cast(),
+                a.p3.cast(),
+            );
+        })
+    }
 }
 pub fn stream_enter_context(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     a.p0 = mcxt_switch(a.p0.cast()).cast();
@@ -654,7 +657,10 @@ pub fn stream_scaled_sum_datum(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     }
 }
 pub fn stream_key_datum(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    unsafe { c_try(|| sift_sql_pg_key(a.u1, a.i0, &mut a.u0)) }
+    unsafe {
+        a.u0 = c_try(|| crate::leaf::int_key_datum(a.u1 as usize as *const u8, a.i0))?;
+        Ok(())
+    }
 }
 pub fn stats_read_limit(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {

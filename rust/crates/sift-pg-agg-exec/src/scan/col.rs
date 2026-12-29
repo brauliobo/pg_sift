@@ -3,8 +3,7 @@ use crate::abi::pg_leaves::c_try;
 use crate::abi::vec::CSiftBatchSel;
 use crate::c::sift_host_free;
 use crate::common::{pg_alloc_in, pg_bms_next, pg_list_len, pg_list_nth, pg_run_void};
-use crate::host::sift_rs_col_scan_opfamily_clause;
-use crate::host::{sift_agg_input_holds, sift_agg_source_usable};
+use crate::host::{sift_agg_input_holds, sift_agg_source_usable, sift_rs_col_scan_opfamily_clause};
 use crate::scan::direct::{
     alloc_column_sources, bind_column_state, check_column_clauses, column_state, column_type,
     explain_column_scan, filter_column_batch, next_column_batch, open_column_run,
@@ -323,7 +322,7 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
                         as usize as *mut u8;
                 }
                 let mut opfam = false;
-                { sift_rs_col_scan_opfamily_clause(root, src.ix, clause, relid, &mut opfam) }?;
+                sift_rs_col_scan_opfamily_clause(root, src.ix, clause, relid, &mut opfam)?;
                 pushed_rinfos = b.list_append(pushed_rinfos as usize as u64, ri as usize as u64)?
                     as usize as *mut u8;
                 has_opfamily |= opfam;

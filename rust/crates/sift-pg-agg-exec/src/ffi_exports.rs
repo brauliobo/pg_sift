@@ -38,9 +38,8 @@ pub mod agg_pwt_ffi {
     pub use crate::abi::externs as sift_externs;
     pub use crate::abi::inline as inline_helpers;
     pub use crate::abi::par as abi_par;
-    pub use crate::abi::pg_leaves;
-    pub use crate::abi::pg_sys;
     pub use crate::abi::win_topn as abi_wt;
+    pub use crate::abi::{pg_leaves, pg_sys};
     pub use crate::par::exec as par_exec;
     pub use crate::par::fold_merge as par_fold_merge;
     pub use crate::par::node as par_node;
@@ -56,9 +55,8 @@ pub mod agg_pwt_ffi {
 pub mod execution_kernels {
     pub use crate::abi::bridges as c_bridges;
     pub use crate::abi::entry as c_api;
-    pub use crate::abi::handles;
-    pub use crate::abi::host_shims;
     pub use crate::abi::spec as agg_abi;
+    pub use crate::abi::{handles, host_shims};
     pub use crate::common::{
         aggk, make_strview, sift_cache_delete_context, sift_dir_free, sift_host_mcxt_register_cb,
         sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_mcxt_switch,

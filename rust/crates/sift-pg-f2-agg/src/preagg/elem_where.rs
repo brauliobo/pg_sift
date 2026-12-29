@@ -46,49 +46,49 @@ impl ElemWhereCache {
         eev: *mut sift_abi::handles::SiftAggElemEval,
         eev_cols: u64,
     ) -> bool {
-        if self.single_dim < 0 || grp.is_null() {
-            return unsafe {
-                sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols)
-            };
-        }
         unsafe {
-            let gr = &*grp;
-            let du = self.single_dim as usize;
-            if ((gr.dim_null_mask >> du) & 1) != 0 {
-                if self.null_state != 0 {
-                    return self.null_state == 2;
-                }
-                let ok = sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols);
-                self.null_state = if ok { 2 } else { 1 };
-                return ok;
+            if self.single_dim < 0 || grp.is_null() {
+                return sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols);
             }
-            let code = gr.keys[du];
-            if code >= 0 && (code as usize) < ELEM_WHERE_INLINE_CODES {
-                let idx = code as usize;
-                let st = self.inline[idx];
-                if st != 0 {
-                    return st == 2;
+            {
+                let gr = &*grp;
+                let du = self.single_dim as usize;
+                if ((gr.dim_null_mask >> du) & 1) != 0 {
+                    if self.null_state != 0 {
+                        return self.null_state == 2;
+                    }
+                    let ok = sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols);
+                    self.null_state = if ok { 2 } else { 1 };
+                    return ok;
                 }
-                let ok = sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols);
-                self.inline[idx] = if ok { 2 } else { 1 };
-                return ok;
-            }
-            if code >= 0 && (code as usize) < ELEM_WHERE_MAX_CODES {
-                let idx = (code as usize) - ELEM_WHERE_INLINE_CODES;
-                if idx < self.overflow.len() {
-                    let st = self.overflow[idx];
+                let code = gr.keys[du];
+                if code >= 0 && (code as usize) < ELEM_WHERE_INLINE_CODES {
+                    let idx = code as usize;
+                    let st = self.inline[idx];
                     if st != 0 {
                         return st == 2;
                     }
+                    let ok = sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols);
+                    self.inline[idx] = if ok { 2 } else { 1 };
+                    return ok;
                 }
-                let ok = sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols);
-                if self.overflow.len() <= idx {
-                    self.overflow.resize(idx + 1, 0);
+                if code >= 0 && (code as usize) < ELEM_WHERE_MAX_CODES {
+                    let idx = (code as usize) - ELEM_WHERE_INLINE_CODES;
+                    if idx < self.overflow.len() {
+                        let st = self.overflow[idx];
+                        if st != 0 {
+                            return st == 2;
+                        }
+                    }
+                    let ok = sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols);
+                    if self.overflow.len() <= idx {
+                        self.overflow.resize(idx + 1, 0);
+                    }
+                    self.overflow[idx] = if ok { 2 } else { 1 };
+                    return ok;
                 }
-                self.overflow[idx] = if ok { 2 } else { 1 };
-                return ok;
+                sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols)
             }
-            sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols)
         }
     }
 }

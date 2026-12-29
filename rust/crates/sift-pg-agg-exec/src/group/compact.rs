@@ -1,8 +1,9 @@
-use crate::abi::agg::CSiftKeyDict;
-use crate::abi::agg::{CAggSet, CSiftAggGroup};
+use crate::abi::agg::{CAggSet, CSiftAggGroup, CSiftKeyDict};
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
-use crate::abi::vec::{CSiftBatchSel, CSiftStrView, SVEC_DICT32, SVEC_I32, SVEC_I64};
-use crate::abi::vec::{CSiftGranuleDict, PG_MAX_ALLOC_SIZE};
+use crate::abi::vec::{
+    CSiftBatchSel, CSiftGranuleDict, CSiftStrView, PG_MAX_ALLOC_SIZE, SVEC_DICT32, SVEC_I32,
+    SVEC_I64,
+};
 use crate::c::{sift_host_free, sift_host_limit_get};
 use crate::common::{
     agg_class_of_oid, agg_col_class, alloc_pg_bytes, int_width_of_oid, set_err, vec_int_at,

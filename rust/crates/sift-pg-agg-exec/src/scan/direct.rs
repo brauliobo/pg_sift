@@ -1,16 +1,14 @@
 use crate::abi::agg::CSiftAggVexpr;
 use crate::abi::core_args::SiftCoreBArgs;
-use crate::abi::pg_leaves::mcxt_alloc0;
-use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     c_try, fast_estate, fast_flags, fast_scan, fast_set_state, fast_state, fast_tuple,
     invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_cur, mcxt_switch, p_u64, u64_p,
 };
+use crate::abi::pg_leaves::{mcxt_alloc0, opaque};
 use crate::abi::pg_sys::{ExecShutdownNode, ExplainPropertyUInteger, bms_add_member};
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::state::agg_state_tail;
-use crate::abi::win_topn::CSiftAggScanSrc;
-use crate::abi::win_topn::CSiftStoreOps;
+use crate::abi::win_topn::{CSiftAggScanSrc, CSiftStoreOps};
 use crate::gpu::query_api::sift_agg_gpu_agg;
 use crate::group::abi::CSiftAggGroup;
 use crate::group::summary::sift_agg_group_set_budget;
@@ -25,9 +23,10 @@ use crate::host::{
 use crate::host::{
     sift_agg_input_bind, sift_agg_input_init_rel, sift_agg_input_init_table, sift_agg_vexpr_quals,
 };
-use crate::host::{sift_agg_scope_route_bind_star, sift_agg_scope_route_clear_star};
-use crate::host::{sift_agg_star_passes, sift_agg_star_shared};
-use crate::host::{sift_agg_text_chunk, sift_agg_text_close, sift_agg_text_open};
+use crate::host::{
+    sift_agg_scope_route_bind_star, sift_agg_scope_route_clear_star, sift_agg_star_passes,
+    sift_agg_star_shared, sift_agg_text_chunk, sift_agg_text_close, sift_agg_text_open,
+};
 use crate::par::node::{sift_agg_par_node_attached, sift_agg_par_node_set_alone};
 use crate::par::node_exec::{
     sift_agg_par_node_initialize, sift_agg_par_node_reinitialize, sift_agg_par_node_shutdown,
@@ -40,8 +39,7 @@ use crate::shared::externs::get_atttypetypmodcoll;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::win::partsort::CSiftAggSource;
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_f2_agg::map_preagg::contract_emit::single_key_map_bridge_eligible;
 use sift_host::SiftError;
@@ -585,22 +583,22 @@ pub fn enter_sources(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         {
             let st = agg_state_tail(a.p0);
-            {
-                if !st.source_entered {
-                    st.source_entered = true;
-                    let mut es_info = [0u64; 2];
-                    let _ = fast_estate(opaque(a.p1), opaque(es_info.as_mut_ptr()));
-                    let snap = u64_p::<c_void>(es_info[0]);
-                    for s in sift_pg_base::guard::opt_slice(st.sources, st.nsources as usize) {
-                        let (rel, is_tbl) = if !s.index.is_null() {
-                            (s.index, false)
-                        } else {
-                            (s.heap, true)
-                        };
-                        c_try(|| sift_agg_source_enter(rel.cast(), is_tbl, snap.cast()))?;
-                    }
+
+            if !st.source_entered {
+                st.source_entered = true;
+                let mut es_info = [0u64; 2];
+                let _ = fast_estate(opaque(a.p1), opaque(es_info.as_mut_ptr()));
+                let snap = u64_p::<c_void>(es_info[0]);
+                for s in sift_pg_base::guard::opt_slice(st.sources, st.nsources as usize) {
+                    let (rel, is_tbl) = if !s.index.is_null() {
+                        (s.index, false)
+                    } else {
+                        (s.heap, true)
+                    };
+                    c_try(|| sift_agg_source_enter(rel.cast(), is_tbl, snap.cast()))?;
                 }
             }
+
             Ok(())
         }
     }
@@ -609,16 +607,16 @@ pub fn shutdown_run(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         {
             let st = agg_state_tail(a.p0);
-            {
-                if !st.par.is_null() {
-                    c_try(|| {
-                        sift_agg_par_node_shutdown(st.par.cast());
-                    })?;
-                }
-                if !st.pg_fallback.is_null() {
-                    c_try(|| ExecShutdownNode(st.pg_fallback.cast()))?;
-                }
+
+            if !st.par.is_null() {
+                c_try(|| {
+                    sift_agg_par_node_shutdown(st.par.cast());
+                })?;
             }
+            if !st.pg_fallback.is_null() {
+                c_try(|| ExecShutdownNode(st.pg_fallback.cast()))?;
+            }
+
             Ok(())
         }
     }

@@ -153,9 +153,7 @@ pub unsafe fn sift_r3_rows_text_datum(
         })
     };
     if st.is_ok() {
-        {
-            *out = text_datum
-        };
+        *out = text_datum;
     }
     st
 }
@@ -228,16 +226,16 @@ pub unsafe fn sift_r3_th_exec_proc_node(
     ps: *mut sift_abi::handles::PlanState,
     slot_out: *mut *mut HostSlot,
 ) -> Result<(), sift_host::SiftError> {
-    let mut tuple_slot = core::ptr::null_mut();
-    let st = unsafe {
-        crate::guard::call_host(|eb| {
+    unsafe {
+        let mut tuple_slot = core::ptr::null_mut();
+        let st = crate::guard::call_host(|eb| {
             super::leaves::sift_pg_exec_proc_node(ps.cast(), &mut tuple_slot, eb)
-        })
-    };
-    if st.is_ok() {
-        unsafe { *slot_out = tuple_slot.cast() };
+        });
+        if st.is_ok() {
+            *slot_out = tuple_slot.cast();
+        }
+        st
     }
-    st
 }
 pub unsafe fn sift_r3_th_plan_rows(ps: *const sift_abi::handles::PlanState) -> f64 {
     f64::from_bits(unsafe { crate::leaf::th_plan_rows(ps.cast()) })

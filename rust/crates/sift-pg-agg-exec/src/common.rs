@@ -175,8 +175,9 @@ pub fn pg_bms_next(bms: *const sift_abi::PgBitmapset, prev: c_int) -> Result<c_i
     )? as i64 as i32)
 }
 #[cfg(feature = "host-pg")]
-pub use sift_pg_base::pg::server::sift_host_mcxt_register_cb;
-pub use sift_pg_base::pg::server::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
+pub use sift_pg_base::pg::server::{
+    sift_host_mcxt_register_cb, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
+};
 #[inline]
 pub unsafe fn sift_dir_free(snap: *mut sift_abi::handles::SiftDirSnapshot) {
     unsafe { crate::host::sift_dir_free(snap) };

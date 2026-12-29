@@ -82,9 +82,8 @@ unsafe fn match_range_span(
                 continue;
             }
             if lo <= span_lo && span_hi <= hi && no_nulls {
-                {
-                    *match_rows.add(*nmatch as usize) = crate::abi_readers::rdim_ord(dim, r);
-                }
+                *match_rows.add(*nmatch as usize) = crate::abi_readers::rdim_ord(dim, r);
+
                 *nmatch += 1;
             } else {
                 straddle = true;

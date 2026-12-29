@@ -1,5 +1,4 @@
-use crate::consts::SIFT_KEY_HEAD;
-use crate::consts::{SIFT_ARENA_ALIGN, SIFT_KEYTAB_NONE};
+use crate::consts::{SIFT_ARENA_ALIGN, SIFT_KEY_HEAD, SIFT_KEYTAB_NONE};
 use crate::group::cmp::CSiftArena;
 use crate::host::{
     sift_du64_dedup_slice, sift_du64_rehash, sift_du64g_dedup_bucket, sift_du64g_rehash,

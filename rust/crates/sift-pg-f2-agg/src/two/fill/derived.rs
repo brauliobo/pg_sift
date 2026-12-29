@@ -237,12 +237,12 @@ pub unsafe extern "C" fn sift_rs_derived_list_bind_part(
     out: *mut *mut SiftDerivedListPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut res = ptr::null_mut();
-    let _ = {
-        let _f = || {
-            if !lctx.is_null() && !o.is_null() {
-                res = unsafe {
-                    derived_list_bind_part_rs(
+    unsafe {
+        let mut res = ptr::null_mut();
+        let _ = {
+            let _f = || {
+                if !lctx.is_null() && !o.is_null() {
+                    res = derived_list_bind_part_rs(
                         &mut *lctx,
                         &*o,
                         source.cast(),
@@ -250,14 +250,14 @@ pub unsafe extern "C" fn sift_rs_derived_list_bind_part(
                         stored,
                         record,
                         err,
-                    )
-                };
-            }
-            Ok(())
+                    );
+                }
+                Ok(())
+            };
+            run_ffi(err, _f)
         };
-        unsafe { run_ffi(err, _f) }
-    };
-    unsafe { finish_out(out, err, res) }
+        finish_out(out, err, res)
+    }
 }
 pub unsafe extern "C" fn sift_rs_two_preagg_open_stored(
     ctx: *mut CTwoPreaggCtx,

@@ -105,10 +105,10 @@ pub unsafe fn sift_r3_tf_slot_getattr(
     out_val: *mut usize,
     out_null: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut datum = 0;
-    let mut null_flag = 0;
-    let st = unsafe {
-        crate::guard::call_host(|eb| {
+    unsafe {
+        let mut datum = 0;
+        let mut null_flag = 0;
+        let st = crate::guard::call_host(|eb| {
             super::leaves::sift_pg_tf_slot_getattr(
                 i64::from(attno),
                 slot.cast(),
@@ -116,15 +116,13 @@ pub unsafe fn sift_r3_tf_slot_getattr(
                 &mut null_flag,
                 eb,
             )
-        })
-    };
-    if st.is_ok() {
-        unsafe {
+        });
+        if st.is_ok() {
             *out_val = datum as usize;
             *out_null = null_flag != 0;
         }
+        st
     }
-    st
 }
 pub unsafe fn sift_r3_tf_set_outer_tuple(econtext: *mut PgExprContext, spine: *mut u8) {
     unsafe { crate::leaf::set_outer_tuple(econtext.cast(), spine) };

@@ -64,8 +64,9 @@ unsafe fn sift_agg_elem_null_cast_raises(el: *const c_void, kind: c_int) -> bool
         sift_pg_agg_plan::plan::unnest::elements::sift_agg_elem_null_cast_raises(el.cast(), kind)
     }
 }
-use sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_cells_may_raise;
-use sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_cells_vqual_ok;
+use sift_pg_agg_plan::plan::unnest::cells::vqual::{
+    sift_agg_cells_may_raise, sift_agg_cells_vqual_ok,
+};
 #[inline]
 unsafe fn sift_agg_two_dead_jexpr_elem(
     x: *const c_void,
@@ -82,8 +83,7 @@ unsafe fn sift_agg_two_dead_jexpr_elem(
         )
     }
 }
-use sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic;
-use sift_pg_agg_plan::plan::node::datum::sift_agg_type_native;
+use sift_pg_agg_plan::plan::node::datum::{sift_agg_key_generic, sift_agg_type_native};
 use sift_pg_agg_plan::plan::unnest::cells::sift_agg_raw_elem_cols;
 pub(crate) unsafe fn map_materialize_lazy_stored_rs(
     m: *mut CMapPreagg,

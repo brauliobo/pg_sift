@@ -93,7 +93,7 @@ pub unsafe fn two_fold_unmatched(
         let st = state_tail(st_ptr);
         let arm0 = list_nth_ptr(st.arms, 0);
         let null_slot =
-            { super::abi::output(|slot| pg::sift_two_pg_null_slot(arm0.cast(), slot, eb)) }?;
+            super::abi::output(|slot| pg::sift_two_pg_null_slot(arm0.cast(), slot, eb))?;
         let none = null_slot;
         let mut res = Ok(());
         loop {
@@ -128,7 +128,7 @@ pub unsafe fn two_fold_hashed(
             };
             for i in 0..narms {
                 let arm = list_nth_ptr(st.arms, i);
-                while let Some(cell) = { pg_exec_proc_node(arm, eb) }? {
+                while let Some(cell) = pg_exec_proc_node(arm, eb)? {
                     super::abi::check(crate::common::status(
                         crate::two::hash::sift_r3_th_put_cell_pg(hash, cell.cast()),
                         &mut *eb,
@@ -162,16 +162,14 @@ pub unsafe fn two_fold_hashed(
         }
         for i in 0..narms {
             let arm = list_nth_ptr(st.arms, i);
-            while let Some(cell) = { pg_exec_proc_node(arm, eb) }? {
-                {
-                    pg_hash_probe_each(hash, cell, eb, |sp| {
-                        two_fold_pair(st_ptr, fold, cell.cast(), sp.cast(), eb)
-                    })
-                }?;
+            while let Some(cell) = pg_exec_proc_node(arm, eb)? {
+                pg_hash_probe_each(hash, cell, eb, |sp| {
+                    two_fold_pair(st_ptr, fold, cell.cast(), sp.cast(), eb)
+                })?;
             }
         }
         if sift_two_hash_left(hash) {
-            { two_fold_unmatched(st_ptr, fold, hash, eb) }?;
+            two_fold_unmatched(st_ptr, fold, hash, eb)?;
         }
         Ok(())
     }
@@ -219,15 +217,15 @@ unsafe fn probe_dims(
         if kind == TWO_DIM_SEMI {
             let sp = next_sp(eb)?;
             if !sp.is_null() {
-                { store_dim(st, d, sp.cast(), eb) }?;
-                { probe_dims(st_ptr, fold, hashes, cell, d + 1, eb) }?;
+                store_dim(st, d, sp.cast(), eb)?;
+                probe_dims(st_ptr, fold, hashes, cell, d + 1, eb)?;
             }
             return Ok(());
         }
         if kind == TWO_DIM_ANTI {
             if next_sp(eb)?.is_null() {
-                { store_dim(st, d, ptr::null_mut(), eb) }?;
-                { probe_dims(st_ptr, fold, hashes, cell, d + 1, eb) }?;
+                store_dim(st, d, ptr::null_mut(), eb)?;
+                probe_dims(st_ptr, fold, hashes, cell, d + 1, eb)?;
             }
             return Ok(());
         }
@@ -238,12 +236,12 @@ unsafe fn probe_dims(
                 break;
             }
             matched = true;
-            { store_dim(st, d, sp.cast(), eb) }?;
-            { probe_dims(st_ptr, fold, hashes, cell, d + 1, eb) }?;
+            store_dim(st, d, sp.cast(), eb)?;
+            probe_dims(st_ptr, fold, hashes, cell, d + 1, eb)?;
         }
         if !matched && kind == TWO_DIM_LEFT {
-            { store_dim(st, d, ptr::null_mut(), eb) }?;
-            { probe_dims(st_ptr, fold, hashes, cell, d + 1, eb) }?;
+            store_dim(st, d, ptr::null_mut(), eb)?;
+            probe_dims(st_ptr, fold, hashes, cell, d + 1, eb)?;
         }
         Ok(())
     }
@@ -259,13 +257,13 @@ pub unsafe fn two_fold_arms(
         if st.ndims == 0 {
             for i in 0..narms {
                 let arm = list_nth_ptr(st.arms, i);
-                while let Some(cell) = { pg_exec_proc_node(arm, eb) }? {
-                    { two_fold_pair(st_ptr, fold, cell.cast(), ptr::null_mut(), eb) }?;
+                while let Some(cell) = pg_exec_proc_node(arm, eb)? {
+                    two_fold_pair(st_ptr, fold, cell.cast(), ptr::null_mut(), eb)?;
                 }
             }
             return Ok(());
         }
-        let (custom_ps, scan_desc) = { super::abi::scan_slots(st_ptr.cast()) }?;
+        let (custom_ps, scan_desc) = super::abi::scan_slots(st_ptr.cast())?;
         let dk0 = *st.dim_kind;
         if st.ndims == 1 && (dk0 == TWO_DIM_INNER || dk0 == TWO_DIM_SPINE_LEFT) {
             let hash = super::hash::two_hash_new(
@@ -308,36 +306,31 @@ pub unsafe fn two_fold_arms(
                 let arm = list_nth_ptr(st.arms, i);
                 let disj = pg_bms_is_member(i, st.disjoint_arms);
                 let afold = if disj {
-                    let new_fold = {
-                        super::direct::new_fold(
-                            st.spec,
-                            st.inputs,
-                            st.fold_cx,
-                            st.gcx,
-                            scan_desc.cast(),
-                        )
-                        .map_err(|e| crate::guard::write_error(eb, &e))
-                    }?;
+                    let new_fold = super::direct::new_fold(
+                        st.spec,
+                        st.inputs,
+                        st.fold_cx,
+                        st.gcx,
+                        scan_desc.cast(),
+                    )
+                    .map_err(|e| crate::guard::write_error(eb, &e))?;
                     new_fold
                 } else {
                     fold
                 };
-                {
-                    super::ops::clear_slot(st.dim_slot.cast())
-                        .map_err(|e| crate::guard::write_error(eb, &e))
-                }?;
-                while let Some(probe_slot) = { pg_exec_proc_node(arm, eb) }? {
-                    { probe_dims(st_ptr, afold, &hashes, probe_slot.cast(), 0, eb) }?;
+
+                super::ops::clear_slot(st.dim_slot.cast())
+                    .map_err(|e| crate::guard::write_error(eb, &e))?;
+                while let Some(probe_slot) = pg_exec_proc_node(arm, eb)? {
+                    probe_dims(st_ptr, afold, &hashes, probe_slot.cast(), 0, eb)?;
                 }
                 if disj {
-                    let folded_group = {
-                        super::abi::output(|out| {
-                            crate::common::status(
-                                super::fold::sift_rs_two_fold_finish(afold, out),
-                                &mut *eb,
-                            )
-                        })
-                    }?;
+                    let folded_group = super::abi::output(|out| {
+                        crate::common::status(
+                            super::fold::sift_rs_two_fold_finish(afold, out),
+                            &mut *eb,
+                        )
+                    })?;
                     let idx = st.n_arm_groups as usize;
                     *st.arm_groups.add(idx) = folded_group;
                     st.n_arm_groups += 1;
@@ -347,21 +340,19 @@ pub unsafe fn two_fold_arms(
             }
             if sift_two_hash_left(hashes[0]) {
                 let arm0 = list_nth_ptr(st.arms, 0);
-                let null_slot = {
-                    super::abi::output(|slot| pg::sift_two_pg_null_slot(arm0.cast(), slot, eb))
-                }?;
+                let null_slot =
+                    super::abi::output(|slot| pg::sift_two_pg_null_slot(arm0.cast(), slot, eb))?;
                 none = null_slot.cast();
-                {
-                    super::ops::clear_slot(st.dim_slot.cast())
-                        .map_err(|e| crate::guard::write_error(eb, &e))
-                }?;
+
+                super::ops::clear_slot(st.dim_slot.cast())
+                    .map_err(|e| crate::guard::write_error(eb, &e))?;
                 loop {
                     let sp = sift_two_hash_unmatched(hashes[0]);
                     if sp.is_null() {
                         break;
                     }
                     { store_dim(st, 0, sp.cast(), eb) }?;
-                    { probe_dims(st_ptr, fold, &hashes, none, 1, eb) }?;
+                    probe_dims(st_ptr, fold, &hashes, none, 1, eb)?;
                 }
             }
             Ok(())
@@ -397,71 +388,73 @@ pub unsafe fn two_explain_routes(
     analyze: bool,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe { state_tail(st_ptr) };
-    let narms = list_len(st.arms);
-    let mut routes = Vec::with_capacity(narms as usize);
-    let mut keys = Vec::with_capacity(narms as usize);
-    for i in 0..narms {
-        let arm = list_nth_ptr(st.arms, i);
-        let Some(state) = (unsafe { super::explain::arm_state(arm.cast()) })
-            .map_err(|e| unsafe { crate::guard::write_error(eb, &e) })?
-        else {
-            continue;
-        };
-        let Some(spec) = (unsafe { state.spec.as_ref() }) else {
-            continue;
-        };
-        let Some(route) = (unsafe {
-            spec.route
+    unsafe {
+        let st = state_tail(st_ptr);
+        let narms = list_len(st.arms);
+        let mut routes = Vec::with_capacity(narms as usize);
+        let mut keys = Vec::with_capacity(narms as usize);
+        for i in 0..narms {
+            let arm = list_nth_ptr(st.arms, i);
+            let Some(state) = (super::explain::arm_state(arm.cast()))
+                .map_err(|e| crate::guard::write_error(eb, &e))?
+            else {
+                continue;
+            };
+            let Some(spec) = state.spec.as_ref() else {
+                continue;
+            };
+            let Some(route) = spec
+                .route
                 .cast::<crate::shared::plan::scope_route_cache::CSiftAggScopeRoute>()
                 .as_ref()
-        }) else {
-            continue;
-        };
-        if route.keys.is_null() && (!analyze || route.router.is_null()) {
-            continue;
-        }
-        routes.push((route, spec.relid));
-        keys.push(sift_agg_two::cohort::ExplainRouteKey {
-            eff_oid: if route.summary_oid == 0 {
-                spec.relid
-            } else {
-                route.summary_oid
-            },
-            ord: route.ord as u32,
-            once: route.once,
-            has_router: !route.router.is_null(),
-            kept: route.kept as u64,
-            total: route.total as u64,
-        });
-    }
-    let sel = sift_agg_two::cohort::dedup_explain_routes(&keys, analyze, 16);
-    if let Some(&first) = sel.first() {
-        let emit_one = |idx: usize| unsafe {
-            let (route, relid) = routes[idx];
-            crate::abi::pg_leaves::c_try(|| {
-                crate::host::sift_agg_scope_route_explain(route, relid, es)
-            })
-            .map_err(|e| crate::guard::write_error(eb, &e))
-        };
-        emit_one(first)?;
-        if sel.len() > 1 {
-            let grp = c"Scope Routes".as_ptr();
-            let s1 = unsafe { explain_group(true, es, grp, grp, false, eb) };
-            s1.into_result()?;
-            for sidx in sel {
-                let rlbl = c"Route".as_ptr();
-                let s2 = unsafe { explain_group(true, es, rlbl, ptr::null(), true, eb) };
-                s2.into_result()?;
-                emit_one(sidx)?;
-                let s3 = unsafe { explain_group(false, es, rlbl, ptr::null(), true, eb) };
-                s3.into_result()?;
+            else {
+                continue;
+            };
+            if route.keys.is_null() && (!analyze || route.router.is_null()) {
+                continue;
             }
-            let s4 = unsafe { explain_group(false, es, grp, grp, false, eb) };
-            s4.into_result()?;
+            routes.push((route, spec.relid));
+            keys.push(sift_agg_two::cohort::ExplainRouteKey {
+                eff_oid: if route.summary_oid == 0 {
+                    spec.relid
+                } else {
+                    route.summary_oid
+                },
+                ord: route.ord as u32,
+                once: route.once,
+                has_router: !route.router.is_null(),
+                kept: route.kept as u64,
+                total: route.total as u64,
+            });
         }
+        let sel = sift_agg_two::cohort::dedup_explain_routes(&keys, analyze, 16);
+        if let Some(&first) = sel.first() {
+            let emit_one = |idx: usize| {
+                let (route, relid) = routes[idx];
+                crate::abi::pg_leaves::c_try(|| {
+                    crate::host::sift_agg_scope_route_explain(route, relid, es)
+                })
+                .map_err(|e| crate::guard::write_error(eb, &e))
+            };
+            emit_one(first)?;
+            if sel.len() > 1 {
+                let grp = c"Scope Routes".as_ptr();
+                let s1 = explain_group(true, es, grp, grp, false, eb);
+                s1.into_result()?;
+                for sidx in sel {
+                    let rlbl = c"Route".as_ptr();
+                    let s2 = explain_group(true, es, rlbl, ptr::null(), true, eb);
+                    s2.into_result()?;
+                    emit_one(sidx)?;
+                    let s3 = explain_group(false, es, rlbl, ptr::null(), true, eb);
+                    s3.into_result()?;
+                }
+                let s4 = explain_group(false, es, grp, grp, false, eb);
+                s4.into_result()?;
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 pub unsafe fn two_explain_arms(
     st_ptr: *mut PgCustomScanState,
@@ -509,27 +502,25 @@ pub unsafe fn two_explain_arms(
             }
             if ex.spill_count > 0 || verbose {
                 let mut buf = [0; 160];
-                {
-                    sift_rs_two_fmt_io_mem(
-                        ex.peak_mem_bytes,
-                        ex.budget_mem_bytes,
-                        ex.spill_count,
-                        ex.spill_bytes,
-                        ex.spill_partitions,
-                        buf.as_mut_ptr(),
-                        buf.len(),
-                    );
-                }
+
+                sift_rs_two_fmt_io_mem(
+                    ex.peak_mem_bytes,
+                    ex.budget_mem_bytes,
+                    ex.spill_count,
+                    ex.spill_bytes,
+                    ex.spill_partitions,
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                );
+
                 let s = explain_text(es, c"I/O and Memory".as_ptr(), buf.as_ptr(), eb);
                 s.into_result()?;
             }
             return Ok(());
         }
         if sift_rs_two_explain_has_stats(&ex) {
-            {
-                super::explain::explain_aggregate(es, &ex)
-                    .map_err(|e| crate::guard::write_error(eb, &e))
-            }?;
+            super::explain::explain_aggregate(es, &ex)
+                .map_err(|e| crate::guard::write_error(eb, &e))?;
         }
         Ok(())
     }
@@ -551,41 +542,39 @@ unsafe fn dim_compat_cb(arg: *mut c_void, d: c_int, j: c_int) -> bool {
             return false;
         }
         let mut compatible = false;
-        let ok = {
-            super::abi::check(pg::sift_two_pg_same_dim(
-                &mut compatible,
-                i64::from(d),
-                i64::from(j),
-                c.estate.cast(),
-                (c.pa.cast_mut()).cast(),
-                (c.pb.cast_mut()).cast(),
-                c.eb,
-            ))
-        }
+        let ok = super::abi::check(pg::sift_two_pg_same_dim(
+            &mut compatible,
+            i64::from(d),
+            i64::from(j),
+            c.estate.cast(),
+            (c.pa.cast_mut()).cast(),
+            (c.pb.cast_mut()).cast(),
+            c.eb,
+        ))
         .is_ok();
         ok && compatible
     }
 }
 unsafe fn arms_scan_compatible(a: *const c_void, b: *const c_void, eb: *mut SiftErrBuf) -> bool {
-    let mut available = false;
-    let mut same_quals = false;
-    let mut sources_a = 0;
-    let mut sources_b = 0;
-    let mut keys_a = 0;
-    let mut keys_b = 0;
-    let mut estate_addr = 0;
-    let mut plan_a = core::ptr::null_mut();
-    let mut plan_b = core::ptr::null_mut();
-    let mut paths_a = core::ptr::null_mut();
-    let mut paths_b = core::ptr::null_mut();
-    let mut f = 0;
-    let mut summaries = 0;
-    let mut ordinals = 0;
-    let mut relation_ids = 0;
-    let mut index_ids = 0;
-    let mut dimensions = 0;
-    let failed = unsafe {
-        super::abi::check(pg::sift_two_pg_pair_source(
+    unsafe {
+        let mut available = false;
+        let mut same_quals = false;
+        let mut sources_a = 0;
+        let mut sources_b = 0;
+        let mut keys_a = 0;
+        let mut keys_b = 0;
+        let mut estate_addr = 0;
+        let mut plan_a = core::ptr::null_mut();
+        let mut plan_b = core::ptr::null_mut();
+        let mut paths_a = core::ptr::null_mut();
+        let mut paths_b = core::ptr::null_mut();
+        let mut f = 0;
+        let mut summaries = 0;
+        let mut ordinals = 0;
+        let mut relation_ids = 0;
+        let mut index_ids = 0;
+        let mut dimensions = 0;
+        let failed = super::abi::check(pg::sift_two_pg_pair_source(
             &mut available,
             &mut same_quals,
             &mut sources_a,
@@ -606,72 +595,70 @@ unsafe fn arms_scan_compatible(a: *const c_void, b: *const c_void, eb: *mut Sift
             &mut index_ids,
             &mut dimensions,
         ))
-    }
-    .is_err();
-    if failed || !available {
-        return false;
-    }
-    if !sift_agg_two::exec_plan::arms_scan_meta_compat(
-        sources_a as c_int,
-        sources_b as c_int,
-        (f & 1) != 0,
-        (f & 2) != 0,
-        (f & 4) != 0,
-        (f & 8) != 0,
-        (f & 16) != 0,
-        (f & 32) != 0,
-        (f & 64) != 0,
-        (f & 128) != 0,
-        (f & 256) != 0,
-        (f & 512) != 0,
-        (f & 1024) != 0,
-        (summaries & 0xffff_ffff) as u32,
-        (summaries >> 32) as u32,
-        (ordinals & 0xffff_ffff) as u32,
-        (ordinals >> 32) as u32,
-        (f & 2048) != 0,
-        (f & 4096) != 0,
-        (f & 8192) != 0,
-        (f & 16384) != 0,
-        (f & 32768) != 0,
-        (f & 65536) != 0,
-        (f & 131072) != 0,
-        (relation_ids & 0xffff_ffff) as u32,
-        (relation_ids >> 32) as u32,
-        (index_ids & 0xffff_ffff) as u32,
-        (index_ids >> 32) as u32,
-        keys_a as c_int,
-        keys_b as c_int,
-        (dimensions & 0xffff_ffff) as u32,
-        (dimensions >> 32) as u32,
-    ) {
-        return false;
-    }
-    if (f & 1) != 0 {
-        let mut ctx = DimCompatCtx {
-            x: plan_a.cast(),
-            y: plan_b.cast(),
-            pa: paths_a,
-            pb: paths_b,
-            estate: estate_addr as usize as *mut PgExecutorState,
-            eb,
-        };
-        let npa = list_len(ctx.pa.cast());
-        let npb = list_len(ctx.pb.cast());
-        if !unsafe {
-            sift_rs_two_star_dims_compat(
+        .is_err();
+        if failed || !available {
+            return false;
+        }
+        if !sift_agg_two::exec_plan::arms_scan_meta_compat(
+            sources_a as c_int,
+            sources_b as c_int,
+            (f & 1) != 0,
+            (f & 2) != 0,
+            (f & 4) != 0,
+            (f & 8) != 0,
+            (f & 16) != 0,
+            (f & 32) != 0,
+            (f & 64) != 0,
+            (f & 128) != 0,
+            (f & 256) != 0,
+            (f & 512) != 0,
+            (f & 1024) != 0,
+            (summaries & 0xffff_ffff) as u32,
+            (summaries >> 32) as u32,
+            (ordinals & 0xffff_ffff) as u32,
+            (ordinals >> 32) as u32,
+            (f & 2048) != 0,
+            (f & 4096) != 0,
+            (f & 8192) != 0,
+            (f & 16384) != 0,
+            (f & 32768) != 0,
+            (f & 65536) != 0,
+            (f & 131072) != 0,
+            (relation_ids & 0xffff_ffff) as u32,
+            (relation_ids >> 32) as u32,
+            (index_ids & 0xffff_ffff) as u32,
+            (index_ids >> 32) as u32,
+            keys_a as c_int,
+            keys_b as c_int,
+            (dimensions & 0xffff_ffff) as u32,
+            (dimensions >> 32) as u32,
+        ) {
+            return false;
+        }
+        if (f & 1) != 0 {
+            let mut ctx = DimCompatCtx {
+                x: plan_a.cast(),
+                y: plan_b.cast(),
+                pa: paths_a,
+                pb: paths_b,
+                estate: estate_addr as usize as *mut PgExecutorState,
+                eb,
+            };
+            let npa = list_len(ctx.pa.cast());
+            let npb = list_len(ctx.pb.cast());
+            if !sift_rs_two_star_dims_compat(
                 ctx.x,
                 ctx.y,
                 npa,
                 npb,
                 (&raw mut ctx).cast(),
                 dim_compat_cb,
-            )
-        } {
-            return false;
+            ) {
+                return false;
+            }
         }
+        same_quals
     }
-    same_quals
 }
 struct ArmsCompatCtx {
     ists: *const *mut c_void,

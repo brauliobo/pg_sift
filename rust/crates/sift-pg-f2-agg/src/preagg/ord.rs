@@ -76,8 +76,9 @@ unsafe fn f2_num_exc_datum_err(
 ) -> bool {
     unsafe {
         let hr = &*cv;
-        if { (*def).r#type } != SIFT_COLT_NUMERIC || hr.tag.is_null() || { *hr.tag.add(r as usize) }
-            == 0
+        if { (*def).r#type } != SIFT_COLT_NUMERIC
+            || hr.tag.is_null()
+            || (*hr.tag.add(r as usize)) == 0
         {
             return false;
         }
@@ -89,9 +90,8 @@ unsafe fn f2_num_exc_datum_err(
         if st != SiftStatus::Ok {
             return false;
         }
-        {
-            *d = req.datum as usize
-        };
+
+        *d = req.datum as usize;
         true
     }
 }
@@ -120,12 +120,11 @@ unsafe fn f2_index_datum_err(
             return f2_num_exc_datum_err(&*(def), head, r, cx, &mut *(d), err);
         }
         let mut req = sift_pg_base::req!(expr::F2AsValuesDatum; type_id: typid, length: i32::from(typlen), by_value: typbyval, values: (def.cast_mut()).cast(), context: (vals.as_mut_ptr()).cast(), nulls: (cx).cast());
-        if { sift_f2as_values_datum(&mut req, err) } != SiftStatus::Ok {
+        if sift_f2as_values_datum(&mut req, err) != SiftStatus::Ok {
             return false;
         }
-        {
-            *d = req.datum as usize
-        };
+
+        *d = req.datum as usize;
         true
     }
 }
@@ -160,44 +159,39 @@ unsafe fn f2_table_datum_err(
                 if st != SiftStatus::Ok {
                     return false;
                 }
-                {
-                    *d = req.datum as usize
-                };
+
+                *d = req.datum as usize;
             } else {
-                {
-                    *d = match typlen {
-                        1 => (iv as u8) as usize,
-                        2 => (iv as u16) as usize,
-                        4 => (iv as u32) as usize,
-                        _ => iv as usize,
-                    };
-                }
+                *d = match typlen {
+                    1 => (iv as u8) as usize,
+                    2 => (iv as u16) as usize,
+                    4 => (iv as u32) as usize,
+                    _ => iv as usize,
+                };
             }
         } else if c.kind == SIFT_CELL_F8 {
             let fv = *c.f.add(ru);
-            {
-                *d = if typid == FLOAT4OID {
-                    f4_to_datum(fv)
-                } else {
-                    fv.to_bits() as usize
-                };
-            }
-        } else if bare && (c.tag.is_null() || { *c.tag.add(ru) } != SIFT_COLTAG_WIDE_BLOB) {
+
+            *d = if typid == FLOAT4OID {
+                f4_to_datum(fv)
+            } else {
+                fv.to_bits() as usize
+            };
+        } else if bare && (c.tag.is_null() || (*c.tag.add(ru)) != SIFT_COLTAG_WIDE_BLOB) {
             let mut req = expr::F2AsBareDatum {
                 type_id: typid,
-                view: ({ *c.s.add(ru) }.cast_mut()).cast(),
+                view: ((*c.s.add(ru)).cast_mut()).cast(),
                 row: *c.slen.add(ru),
                 context: (cx).cast(),
                 ..Default::default()
             };
-            if { sift_f2as_bare_datum(&mut req, err) } != SiftStatus::Ok {
+            if sift_f2as_bare_datum(&mut req, err) != SiftStatus::Ok {
                 return false;
             }
-            {
-                *d = req.datum as usize
-            };
+
+            *d = req.datum as usize;
         } else {
-            let slen = { *c.slen.add(ru) } as usize;
+            let slen = (*c.slen.add(ru)) as usize;
             let dst = f2_palloc_in(cx, slen, false, err);
             if crate::common::err_failed(err) {
                 return false;
@@ -275,15 +269,14 @@ pub unsafe fn sift_f2as_pg_datum_one(
         let ru = r as usize;
         if !{ *c.isnull.add(ru) } {
             let mut req = sift_pg_base::req!(expr::F2AsJsonbDatum; is_string: true, view: (cv.cast_mut()).cast(), row: r);
-            if { sift_f2as_jsonb_datum(&mut req, err) } != SiftStatus::Ok {
+            if sift_f2as_jsonb_datum(&mut req, err) != SiftStatus::Ok {
                 return false;
             }
-            {
-                *d = req.datum as usize
-            };
+
+            *d = req.datum as usize;
             true
         } else if !c.xpay.is_null() && !{ *c.xpay.add(ru) }.is_null() {
-            let xl = { *c.xplen.add(ru) } as usize;
+            let xl = (*c.xplen.add(ru)) as usize;
             let dst = f2_palloc_in(ptr::null_mut(), xl, false, err);
             if crate::common::err_failed(err) {
                 return false;
@@ -293,14 +286,13 @@ pub unsafe fn sift_f2as_pg_datum_one(
                 *d = dst as usize;
             }
             true
-        } else if !c.tag.is_null() && { *c.tag.add(ru) } == SIFT_COLTAG_JNULL {
+        } else if !c.tag.is_null() && (*c.tag.add(ru)) == SIFT_COLTAG_JNULL {
             let mut req = sift_pg_base::req!(expr::F2AsJsonbDatum; is_string: false);
-            if { sift_f2as_jsonb_datum(&mut req, err) } != SiftStatus::Ok {
+            if sift_f2as_jsonb_datum(&mut req, err) != SiftStatus::Ok {
                 return false;
             }
-            {
-                *d = req.datum as usize
-            };
+
+            *d = req.datum as usize;
             true
         } else {
             false
@@ -333,11 +325,9 @@ pub(crate) unsafe fn f2as_hybrid_sink_rs(arg: *mut c_void, batch: *const CF2Batc
         }
         let words = ((b.n.max(0) as usize) + 63) / 64;
         let mut eb = SiftErrBuf::zero();
-        let any = { f2_palloc_in(ptr::null_mut(), words.max(1) * 8, false, &mut eb) }.cast::<u64>();
+        let any = f2_palloc_in(ptr::null_mut(), words.max(1) * 8, false, &mut eb).cast::<u64>();
         if crate::common::err_failed(&eb) {
-            {
-                pg_rs_call(ptr::null_mut(), |_| crate::common::err_status(&eb))
-            };
+            pg_rs_call(ptr::null_mut(), |_| crate::common::err_status(&eb));
             return;
         }
         {
@@ -360,43 +350,43 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
     sink: SiftHybridSink,
     arg: *mut c_void,
 ) {
-    let CSiftHybridScan {
-        heap,
-        index,
-        snap,
-        keys,
-        nkeys,
-        leaves,
-        nleaves,
-        bridge,
-        granules_seen: g_seen,
-        granules_skipped: g_skip,
-        quals: q,
-        ext_preds,
-        n_ext_preds,
-        parts_skipped,
-        heap_decide,
-    } = unsafe { *s };
-    let mut a = F2AsHybridArg {
-        sink,
-        arg,
-        table: index.is_null(),
-        vis: [0; 19],
-    };
-    let cbs = cbs_main();
-    let hybrid_cb = cbs[5]; // f2as_hybrid_sink_cb
-    if a.table {
-        let q = unsafe { &*q.cast::<CSiftStoreQuals>() };
-        let mut store = ptr::null_mut();
-        unsafe {
+    unsafe {
+        let CSiftHybridScan {
+            heap,
+            index,
+            snap,
+            keys,
+            nkeys,
+            leaves,
+            nleaves,
+            bridge,
+            granules_seen: g_seen,
+            granules_skipped: g_skip,
+            quals: q,
+            ext_preds,
+            n_ext_preds,
+            parts_skipped,
+            heap_decide,
+        } = *s;
+        let mut a = F2AsHybridArg {
+            sink,
+            arg,
+            table: index.is_null(),
+            vis: [0; 19],
+        };
+        let cbs = cbs_main();
+        let hybrid_cb = cbs[5]; // f2as_hybrid_sink_cb
+        if a.table {
+            let q = &*q.cast::<CSiftStoreQuals>();
+            let mut store = ptr::null_mut();
+
             pg_rs_call(ptr::null_mut(), |eb| {
                 scan::sift_pg_f2scan_f2_store_open(heap, &mut store, eb)
-            })
-        };
-        let store = store.cast::<CSiftF2Store>();
-        let ncols = unsafe { (*store).ncols };
-        let mut nan_leaves = ptr::null_mut();
-        unsafe {
+            });
+            let store = store.cast::<CSiftF2Store>();
+            let ncols = (*store).ncols;
+            let mut nan_leaves = ptr::null_mut();
+
             pg_rs_call(ptr::null_mut(), |eb| {
                 nan_leaves = f2_palloc_in(ptr::null_mut(), (ncols.max(1)) as usize, true, eb);
                 crate::common::err_status(eb)
@@ -404,33 +394,33 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
             for i in 0..nleaves.max(0) as usize {
                 *nan_leaves.cast::<bool>().add(*leaves.add(i) as usize) = true;
             }
-        }
-        if q.recheck {
-            let mut er = expr::F2AsInvariant {
-                ..Default::default()
-            };
-            er.message = c"sift: hybrid scan of table with undecidable qual"
-                .as_ptr()
-                .cast_mut();
-            unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_f2as_invariant(&mut er, eb)) };
-            return;
-        }
-        if q.possible {
-            let mut opts = CSiftStoreScanOpts {
-                rel: heap,
-                store,
-                snap,
-                preds: q.preds.cast(),
-                npreds: q.npreds,
-                leaves,
-                nan_leaves: nan_leaves.cast(),
-                nleaves,
-                bridge: bridge.cast(),
-                bridge_seen: g_seen,
-                bridge_skipped: g_skip,
-                ..Default::default()
-            };
-            unsafe {
+
+            if q.recheck {
+                let mut er = expr::F2AsInvariant {
+                    ..Default::default()
+                };
+                er.message = c"sift: hybrid scan of table with undecidable qual"
+                    .as_ptr()
+                    .cast_mut();
+                pg_rs_call(ptr::null_mut(), |eb| sift_f2as_invariant(&mut er, eb));
+                return;
+            }
+            if q.possible {
+                let mut opts = CSiftStoreScanOpts {
+                    rel: heap,
+                    store,
+                    snap,
+                    preds: q.preds.cast(),
+                    npreds: q.npreds,
+                    leaves,
+                    nan_leaves: nan_leaves.cast(),
+                    nleaves,
+                    bridge: bridge.cast(),
+                    bridge_seen: g_seen,
+                    bridge_skipped: g_skip,
+                    ..Default::default()
+                };
+
                 pg_rs_call(ptr::null_mut(), |eb| {
                     scan::sift_pg_f2scan_f2_store_scan_sink(
                         (&raw mut opts).cast(),
@@ -438,38 +428,38 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                         (&raw mut a).cast(),
                         eb,
                     )
-                })
-            };
-        }
-        return;
-    }
-    unsafe {
-        sift_agg_vis_init(a.vis.as_mut_ptr().cast(), f2_cur_mcxt());
-        let mut mr_value0: u64 = Default::default();
-        pg_rs_call(ptr::null_mut(), |eb| {
-            scan::sift_pg_f2scan_f2_manifest_meta(index.cast(), false, &raw mut mr_value0, eb)
-        });
-        crate::stats::colstat::sift_agg_vis_fence(
-            a.vis.as_mut_ptr().cast(),
-            index,
-            snap,
-            mr_value0,
-        );
-        let scan = begin_index_scan(heap, index, snap, keys, nkeys);
-        if n_ext_preds > 0 || !bridge.is_null() {
-            sift_f2_scan_set_ext_preds(scan, ext_preds.cast(), n_ext_preds, parts_skipped);
-        }
-        if !bridge.is_null() {
-            sift_f2_scan_set_bridge(scan.cast(), bridge.cast(), g_seen, g_skip);
-            if heap_decide {
-                sift_f2_scan_set_heap_decide(scan);
+                });
             }
+            return;
         }
-        sift_f2_scan_sink_maybe(scan.cast(), hybrid_cb, (&raw mut a).cast(), leaves, nleaves);
-        pg_rs_call(ptr::null_mut(), |eb| {
-            scan::sift_pg_f2scan_index_endscan(scan.cast(), eb)
-        });
-        crate::stats::colstat::sift_agg_vis_free(a.vis.as_mut_ptr().cast());
+        {
+            sift_agg_vis_init(a.vis.as_mut_ptr().cast(), f2_cur_mcxt());
+            let mut mr_value0: u64 = Default::default();
+            pg_rs_call(ptr::null_mut(), |eb| {
+                scan::sift_pg_f2scan_f2_manifest_meta(index.cast(), false, &raw mut mr_value0, eb)
+            });
+            crate::stats::colstat::sift_agg_vis_fence(
+                a.vis.as_mut_ptr().cast(),
+                index,
+                snap,
+                mr_value0,
+            );
+            let scan = begin_index_scan(heap, index, snap, keys, nkeys);
+            if n_ext_preds > 0 || !bridge.is_null() {
+                sift_f2_scan_set_ext_preds(scan, ext_preds.cast(), n_ext_preds, parts_skipped);
+            }
+            if !bridge.is_null() {
+                sift_f2_scan_set_bridge(scan.cast(), bridge.cast(), g_seen, g_skip);
+                if heap_decide {
+                    sift_f2_scan_set_heap_decide(scan);
+                }
+            }
+            sift_f2_scan_sink_maybe(scan.cast(), hybrid_cb, (&raw mut a).cast(), leaves, nleaves);
+            pg_rs_call(ptr::null_mut(), |eb| {
+                scan::sift_pg_f2scan_index_endscan(scan.cast(), eb)
+            });
+            crate::stats::colstat::sift_agg_vis_free(a.vis.as_mut_ptr().cast());
+        }
     }
 }
 pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_survey(s: *const CSiftHybridScan) -> u64 {

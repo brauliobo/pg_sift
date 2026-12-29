@@ -1,7 +1,6 @@
 use crate::abi::agg::CAggAcc;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
-use crate::abi::vec::CSiftGranuleDict;
-use crate::abi::vec::{CSiftI128, CSiftStrView};
+use crate::abi::vec::{CSiftGranuleDict, CSiftI128, CSiftStrView};
 use crate::c::CAbiHost;
 use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -35,8 +34,7 @@ pub struct CSiftAggLinear {
     pub r#type: u32,
 }
 use crate::abi::vec::CSiftUuid16;
-use crate::host::sift_agg_agg_linear;
-use crate::host::sift_agg_key_generic;
+use crate::host::{sift_agg_agg_linear, sift_agg_key_generic};
 use crate::pipe::sql::{approx_hash_simple_datum, sift_agg_agg_sketch};
 unsafe extern "C" {
     fn sift_host_approx_ensure_acc(

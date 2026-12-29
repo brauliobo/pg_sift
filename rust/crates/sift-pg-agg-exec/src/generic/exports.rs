@@ -1,5 +1,6 @@
-use crate::generic::eval::entries;
-use crate::generic::eval::{CAggGen, CAggGenAggHead, CAggGenCol, INTERNALOID, agg_xvec, anon_rec};
+use crate::generic::eval::{
+    CAggGen, CAggGenAggHead, CAggGenCol, INTERNALOID, agg_xvec, anon_rec, entries,
+};
 use core::ptr;
 use sift_pg_base::guard;
 

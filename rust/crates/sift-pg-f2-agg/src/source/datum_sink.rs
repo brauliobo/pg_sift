@@ -214,14 +214,12 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
 pub(crate) unsafe fn sift_f2_agg_scan_leaves(s: *const c_void, nleaves: *mut c_int) -> *mut c_int {
     unsafe {
         let cols = (*s.cast::<CAggScan>()).columns();
-        let leaves = {
-            host_alloc_in(
-                ptr::null_mut(),
-                cols.len().max(1) * size_of::<c_int>(),
-                4,
-                false,
-            )
-        }
+        let leaves = host_alloc_in(
+            ptr::null_mut(),
+            cols.len().max(1) * size_of::<c_int>(),
+            4,
+            false,
+        )
         .cast::<c_int>();
         let mut n = 0usize;
         if !leaves.is_null() {
@@ -271,10 +269,11 @@ pub unsafe extern "C" fn sift_f2_agg_flush_grans(s: *mut SiftAggScan) {
     }
 }
 pub(crate) unsafe fn sift_f2_agg_can_part_dict(s: *const c_void) -> bool {
-    let Some(scan) = (unsafe { s.cast::<CAggScan>().as_ref() }) else {
-        return false;
-    };
     unsafe {
+        let Some(scan) = s.cast::<CAggScan>().as_ref() else {
+            return false;
+        };
+
         scan.emit.is_none()
             && scan.pipe.is_null()
             && scan.rows.is_null()

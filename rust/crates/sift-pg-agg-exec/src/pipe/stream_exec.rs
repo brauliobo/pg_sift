@@ -598,39 +598,39 @@ unsafe fn stream_release_rs(
     node: *mut u8,
     finish: fn(&mut SiftCoreBArgs) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    let st_ptr = get_stream_rs(node)?;
-    if st_ptr.is_null() {
-        return Ok(());
-    }
-    let st = unsafe { &mut *st_ptr };
-    if !st.run.is_null() {
-        unsafe {
+    unsafe {
+        let st_ptr = get_stream_rs(node)?;
+        if st_ptr.is_null() {
+            return Ok(());
+        }
+        let st = &mut *st_ptr;
+        if !st.run.is_null() {
             sift_stream_free(&raw mut (*st.run).se);
             crate::c::sift_host_free(st.run);
         }
-    }
-    if !st.src.is_null() {
-        let mut ca = SiftCoreBArgs {
-            p0: st.src,
-            u0: 1,
+        if !st.src.is_null() {
+            let mut ca = SiftCoreBArgs {
+                p0: st.src,
+                u0: 1,
+                ..SiftCoreBArgs::default()
+            };
+            stream_close_source(&mut ca)?;
+        }
+        if !st.cx.is_null() {
+            sift_pg_base::host_result!(sift_host_pg_mcxt_delete(st.cx.cast()))?;
+        }
+        st.run = ptr::null_mut();
+        st.src = ptr::null_mut();
+        st.cx = ptr::null_mut();
+        st.started = false;
+        st.done = false;
+        let mut a2 = SiftCoreBArgs {
+            p0: node.cast(),
+            p1: (&raw mut st.fifo).cast::<c_void>(),
             ..SiftCoreBArgs::default()
         };
-        stream_close_source(&mut ca)?;
+        finish(&mut a2)
     }
-    if !st.cx.is_null() {
-        unsafe { sift_pg_base::host_result!(sift_host_pg_mcxt_delete(st.cx.cast())) }?;
-    }
-    st.run = ptr::null_mut();
-    st.src = ptr::null_mut();
-    st.cx = ptr::null_mut();
-    st.started = false;
-    st.done = false;
-    let mut a2 = SiftCoreBArgs {
-        p0: node.cast(),
-        p1: (&raw mut st.fifo).cast::<c_void>(),
-        ..SiftCoreBArgs::default()
-    };
-    finish(&mut a2)
 }
 pub unsafe extern "C" fn sift_stream_end_rs(node: *mut sift_abi::PgCustomScanState) {
     let node = node.cast::<c_void>();

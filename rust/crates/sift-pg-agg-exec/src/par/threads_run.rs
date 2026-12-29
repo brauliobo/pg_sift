@@ -42,8 +42,7 @@ use sift_abi::agg::SIFT_STR_NULL;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[inline]
 const fn cmp_slot_words(n: u32) -> u64 {
     (n as u64) + 1
@@ -533,16 +532,14 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
 }
 /* ---- 2. PAR_KIND_GROUP ---- */
 fn grp_agg_words(a: &CSiftAggCall) -> i32 {
-    {
-        sift_agg_exec::par::threads_pack::grp_agg_words(
-            a.kind,
-            a.arg.typid,
-            a.fclause != 0,
-            a.nxcols,
-            a.arg.derive != 0,
-            agg_exact_float(),
-        )
-    }
+    sift_agg_exec::par::threads_pack::grp_agg_words(
+        a.kind,
+        a.arg.typid,
+        a.fclause != 0,
+        a.nxcols,
+        a.arg.derive != 0,
+        agg_exact_float(),
+    )
 }
 unsafe fn grp_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CParShape) -> bool {
     unsafe {

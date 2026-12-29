@@ -10,16 +10,14 @@ use crate::consts::{
 };
 use crate::group::cmp::CSiftArena;
 use crate::host::{par_arena_full, par_rows_array, par_serial};
-use crate::par::derive::SVD_URL_HOST;
-use crate::par::derive::{CColView, CParLoad, CParSrc, par_fill_int_src};
-use crate::par::distinct::CSiftParDistinctSpec;
-use crate::par::distinct::SIFT_PAR_DISTINCT_MM_MAX;
+use crate::par::derive::{CColView, CParLoad, CParSrc, SVD_URL_HOST, par_fill_int_src};
+use crate::par::distinct::{CSiftParDistinctSpec, SIFT_PAR_DISTINCT_MM_MAX};
 use crate::par::group::{SIFT_ARENA_ALIGN, SIFT_PAR_GROUP_MAX_KEYS};
 use crate::par::group_key::CSiftParGroupSpec;
-use crate::par::pin_workers::{SIFT_PIN_ACTIVE_WORDS, SIFT_PIN_POINT_ROWS_MAX};
-use crate::par::pin_workers::{arena_alloc, colview_align};
-use crate::par::rows::CSiftParRowsSpec;
-use crate::par::rows::SIFT_PAR_ROWS_MAX_KEYS;
+use crate::par::pin_workers::{
+    SIFT_PIN_ACTIVE_WORDS, SIFT_PIN_POINT_ROWS_MAX, arena_alloc, colview_align,
+};
+use crate::par::rows::{CSiftParRowsSpec, SIFT_PAR_ROWS_MAX_KEYS};
 use crate::par::tseries::CSiftErr;
 use crate::par::wordsink::{SAGG_SRC_ATTR, SIFT_PAR_GROUP_MAX_SUM};
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;

@@ -29,13 +29,14 @@ pub unsafe extern "C" fn sift_agg_two_input_states(
     unsafe { state_tail(node.cast_mut()).arms.cast() }
 }
 pub unsafe fn sift_two_note_inner_group(st_ptr: *mut PgCustomScanState, g: *const c_void) {
-    if g.is_null() {
-        return;
-    }
-    let st = unsafe { state_tail(st_ptr) };
-    let mut puts = 0u64;
-    let mut bytes = 0u64;
     unsafe {
+        if g.is_null() {
+            return;
+        }
+        let st = state_tail(st_ptr);
+        let mut puts = 0u64;
+        let mut bytes = 0u64;
+
         sift_agg_group_spill_stats(g.cast(), &mut puts, &mut bytes);
         st.inner_spill_count += puts;
         st.inner_spill_bytes += bytes;
@@ -63,12 +64,11 @@ pub unsafe fn two_open_fold_inner(
         let st = state_tail(st_ptr);
         let descriptor =
             sift_pg_base::sys::pg_slot_desc(sift_pg_base::sys::pg_scanstate_slot(st_ptr.cast()));
-        let new_fold = {
+        let new_fold =
             super::direct::new_fold(st.spec, st.inputs, st.fold_cx, st.gcx, descriptor.cast())
-                .map_err(|e| crate::guard::write_error(eb, &e))
-        }?;
+                .map_err(|e| crate::guard::write_error(eb, &e))?;
         let fold = new_fold;
-        st.group = { sift_two_fold_group(fold) }.cast();
+        st.group = sift_two_fold_group(fold).cast();
         Ok(fold)
     }
 }
@@ -85,38 +85,33 @@ unsafe fn drain_inner_group_inner(
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        { super::ops::finish_group(igroup).map_err(|e| crate::guard::write_error(eb, &e)) }?;
+        super::ops::finish_group(igroup).map_err(|e| crate::guard::write_error(eb, &e))?;
         loop {
             let mut has_row = false;
             let mut out_slot = core::ptr::null_mut();
-            {
-                super::abi::check(pg::sift_two_pg_project(
-                    &mut has_row,
-                    igroup.cast(),
-                    css.cast(),
-                    sub.cast(),
-                    &mut out_slot,
-                    eb,
-                ))
-            }?;
+
+            super::abi::check(pg::sift_two_pg_project(
+                &mut has_row,
+                igroup.cast(),
+                css.cast(),
+                sub.cast(),
+                &mut out_slot,
+                eb,
+            ))?;
             if !has_row {
                 break;
             }
             if !hash.is_null() {
-                {
-                    pg_hash_probe_each(hash, out_slot.cast(), eb, |sp| {
-                        two_fold_pair(st_ptr, fold, out_slot.cast(), sp.cast(), eb)
-                    })
-                }?;
+                pg_hash_probe_each(hash, out_slot.cast(), eb, |sp| {
+                    two_fold_pair(st_ptr, fold, out_slot.cast(), sp.cast(), eb)
+                })?;
             } else {
-                {
-                    super::abi::check(super::fold::sift_rs_two_fold_cell(
-                        fold,
-                        out_slot.cast(),
-                        core::ptr::null_mut(),
-                        eb,
-                    ))
-                }?;
+                super::abi::check(super::fold::sift_rs_two_fold_cell(
+                    fold,
+                    out_slot.cast(),
+                    core::ptr::null_mut(),
+                    eb,
+                ))?;
             }
         }
         Ok(())
@@ -175,9 +170,8 @@ unsafe fn two_run(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
-        let old_context = {
-            super::ops_exec::init_groups(st_ptr).map_err(|e| crate::guard::write_error(eb, &e))
-        }?;
+        let old_context =
+            super::ops_exec::init_groups(st_ptr).map_err(|e| crate::guard::write_error(eb, &e))?;
         let old_cx = old_context;
         st.preagg_grans = 0;
         st.stored_preagg_arms = 0;
@@ -200,21 +194,19 @@ unsafe fn two_run(
                     fold = fallback_group.cast::<TwoFold>();
                 }
                 if fold.is_null() {
-                    fold = { two_open_fold_inner(st_ptr, eb) }?;
-                    { two_fold_arms(st_ptr, fold, eb) }?;
+                    fold = two_open_fold_inner(st_ptr, eb)?;
+                    two_fold_arms(st_ptr, fold, eb)?;
                 }
             }
-            let folded_group = {
-                super::abi::output(|out| {
-                    crate::common::status(super::fold::sift_rs_two_fold_finish(fold, out), eb)
-                })
-            }?;
+            let folded_group = super::abi::output(|out| {
+                crate::common::status(super::fold::sift_rs_two_fold_finish(fold, out), eb)
+            })?;
             st.group = folded_group;
             st.stream_parallel_batches = sift_two_fold_stream_parallel_batches(&*fold);
             st.cells += sift_two_fold_cells(fold);
             st.ran = true;
             if !st.sort.is_null() {
-                { sort_groups(st_ptr, eb) }?;
+                sort_groups(st_ptr, eb)?;
             }
             Ok(())
         })();
@@ -226,32 +218,24 @@ unsafe fn two_reset(st_ptr: *mut PgCustomScanState) {
     unsafe {
         let st = state_tail(st_ptr);
         if !st.sorted.is_null() {
-            let _ = {
-                super::ops_exec::end_sort(st.sorted.cast())
-                    .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
-            };
+            let _ = super::ops_exec::end_sort(st.sorted.cast())
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
             st.sorted = ptr::null_mut();
         }
         for &g in sift_pg_base::guard::opt_slice(st.arm_groups, st.n_arm_groups.max(0) as usize) {
             if !g.is_null() {
-                let _ = {
-                    super::ops::free_group(g)
-                        .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
-                };
+                let _ = super::ops::free_group(g)
+                    .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
             }
         }
         st.n_arm_groups = 0;
         st.arm_group_at = 0;
         if !st.group.is_null() {
-            let _ = {
-                super::ops::free_group(st.group)
-                    .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
-            };
+            let _ = super::ops::free_group(st.group)
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
         }
         if !st.gcx.is_null() {
-            {
-                mcxt_delete(st.gcx.cast())
-            };
+            mcxt_delete(st.gcx.cast());
         }
         st.gcx = ptr::null_mut();
         st.group = ptr::null_mut();

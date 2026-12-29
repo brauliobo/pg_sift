@@ -8,11 +8,11 @@ use crate::abi::spec::{
 use crate::abi::vec::CSiftBatchSel;
 use crate::common::{pg_alloc_in, pg_base_type, pg_list_len, pg_list_nth, pg_run_void};
 use crate::filter::eval::{sift_clause_eval, sift_clause_pred_reach};
-use crate::host::sift_rs_pipe_run_pure;
-use crate::host::{pipe_is_pure, sift_agg_vec_fclause};
-use crate::host::{pipe_run_host, pipe_run_host_finish, pipe_run_host_unmatched};
-use crate::host::{sift_agg_result_vec_type, sift_agg_type_native};
-use crate::host::{sift_series_expand, sift_series_in};
+use crate::host::{
+    pipe_is_pure, pipe_run_host, pipe_run_host_finish, pipe_run_host_unmatched,
+    sift_agg_result_vec_type, sift_agg_type_native, sift_agg_vec_fclause, sift_rs_pipe_run_pure,
+    sift_series_expand, sift_series_in,
+};
 use crate::pg::externs::sift_host_pg_mcxt_delete;
 use crate::pipe::payload::sift_agg_pipe_pairs_of;
 use crate::shared::exec_abi_vec::CSiftVec;

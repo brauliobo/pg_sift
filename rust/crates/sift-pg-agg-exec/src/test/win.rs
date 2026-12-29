@@ -284,10 +284,12 @@ unsafe extern "C" fn win_sink_cb(arg: *mut c_void, row_ptr: *const u8) {
 }
 fn parse_win_func(text: &str, err: *mut SiftErrBuf) -> TestResult<(CSiftWinFuncSpec, bool, bool)> {
     let toks: Vec<&str> = text.split(':').take(6).collect();
-    let mut f = CSiftWinFuncSpec::default();
-    f.arg_type = SVEC_I64;
-    f.offset = 1;
-    f.range_frame = true;
+    let mut f = CSiftWinFuncSpec {
+        arg_type: SVEC_I64,
+        offset: 1,
+        range_frame: true,
+        ..Default::default()
+    };
     f.kind = match toks.first().copied().unwrap_or("") {
         "row_number" => SWIN_ROW_NUMBER,
         "rank" => SWIN_RANK,

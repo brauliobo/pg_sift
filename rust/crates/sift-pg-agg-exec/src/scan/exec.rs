@@ -18,8 +18,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftAggState;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 unsafe extern "C" {
     fn sift_scan_pg_fallback(state: *mut SiftAggState) -> ();
@@ -157,88 +156,87 @@ unsafe fn exec_agg_path_avgs_ok_inner(
     st: *mut c_void,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
-    let mut info = SiftCoreBArgs {
-        p0: st,
-        ..SiftCoreBArgs::default()
-    };
-    run_state(&mut info)?;
-    if info.b0 {
-        return Ok(!info.b1);
-    }
-    let nsources = info.i0 as i32;
-    let path_avgs = info.i1 as i32;
-    let mut safe = true;
-    for k in 0..nsources {
-        if !safe {
-            break;
-        }
-        let mut si = SiftCoreBArgs {
+    unsafe {
+        let mut info = SiftCoreBArgs {
             p0: st,
-            i0: i64::from(k),
             ..SiftCoreBArgs::default()
         };
-        source_info(&mut si)?;
-        let src_spec = si.p0.cast::<CSiftAggSpec>();
-        let sp = unsafe { &*src_spec };
-        let mut leaf_ids: Vec<c_int> = Vec::new();
-        for j in 0..(sp.naggs.max(0) as usize) {
-            let agg_ptr = unsafe { sp.agg.add(j) };
-            if unsafe { sift_agg_path_avg_needs_check(agg_ptr) } {
-                leaf_ids.push(unsafe { (*agg_ptr).arg.jleaf - 1 });
+        run_state(&mut info)?;
+        if info.b0 {
+            return Ok(!info.b1);
+        }
+        let nsources = info.i0 as i32;
+        let path_avgs = info.i1 as i32;
+        let mut safe = true;
+        for k in 0..nsources {
+            if !safe {
+                break;
             }
-        }
-        let mut ba = SiftCoreBArgs {
-            p0: st,
-            p1: leaf_ids.as_ptr().cast_mut().cast(),
-            i0: i64::from(k),
-            i1: leaf_ids.len() as i64,
-            b0: false,
-            ..SiftCoreBArgs::default()
-        };
-        probe_path_averages(&mut ba)?;
-        if ba.b0 {
-            continue;
-        }
-        if !sp.ext.is_null() {
-            safe = false;
-            continue;
-        }
-        let mut probe: CSiftAggSpec = FromZeros::new_zeroed();
-        let mut aggs =
-            vec![<CSiftAggCall as FromZeros>::new_zeroed(); (2 * path_avgs.max(1)) as usize];
-        let n =
-            unsafe { sift_rs_exec_init_path_avg_probe(src_spec, &mut probe, aggs.as_mut_ptr()) };
-        let nu = n.max(0) as usize;
-        let mut nulls = vec![false; nu.max(1)];
-        let mut fvals = vec![0.0f64; nu.max(1)];
-        let mut pa = SiftCoreBArgs {
-            p0: st,
-            p1: (&raw mut probe).cast(),
-            p2: snap.cast(),
-            p3: nulls.as_mut_ptr().cast(),
-            p4: fvals.as_mut_ptr().cast(),
-            i0: i64::from(k),
-            i1: i64::from(n),
-            b0: true,
-            ..SiftCoreBArgs::default()
-        };
-        probe_path_averages(&mut pa)?;
-        safe = unsafe {
-            sift_rs_exec_path_avg_bounds_ok(
+            let mut si = SiftCoreBArgs {
+                p0: st,
+                i0: i64::from(k),
+                ..SiftCoreBArgs::default()
+            };
+            source_info(&mut si)?;
+            let src_spec = si.p0.cast::<CSiftAggSpec>();
+            let sp = &*src_spec;
+            let mut leaf_ids: Vec<c_int> = Vec::new();
+            for j in 0..(sp.naggs.max(0) as usize) {
+                let agg_ptr = sp.agg.add(j);
+                if sift_agg_path_avg_needs_check(agg_ptr) {
+                    leaf_ids.push((*agg_ptr).arg.jleaf - 1);
+                }
+            }
+            let mut ba = SiftCoreBArgs {
+                p0: st,
+                p1: leaf_ids.as_ptr().cast_mut().cast(),
+                i0: i64::from(k),
+                i1: leaf_ids.len() as i64,
+                b0: false,
+                ..SiftCoreBArgs::default()
+            };
+            probe_path_averages(&mut ba)?;
+            if ba.b0 {
+                continue;
+            }
+            if !sp.ext.is_null() {
+                safe = false;
+                continue;
+            }
+            let mut probe: CSiftAggSpec = FromZeros::new_zeroed();
+            let mut aggs =
+                vec![<CSiftAggCall as FromZeros>::new_zeroed(); (2 * path_avgs.max(1)) as usize];
+            let n = sift_rs_exec_init_path_avg_probe(src_spec, &mut probe, aggs.as_mut_ptr());
+            let nu = n.max(0) as usize;
+            let mut nulls = vec![false; nu.max(1)];
+            let mut fvals = vec![0.0f64; nu.max(1)];
+            let mut pa = SiftCoreBArgs {
+                p0: st,
+                p1: (&raw mut probe).cast(),
+                p2: snap.cast(),
+                p3: nulls.as_mut_ptr().cast(),
+                p4: fvals.as_mut_ptr().cast(),
+                i0: i64::from(k),
+                i1: i64::from(n),
+                b0: true,
+                ..SiftCoreBArgs::default()
+            };
+            probe_path_averages(&mut pa)?;
+            safe = sift_rs_exec_path_avg_bounds_ok(
                 n,
                 opt_slice(nulls.as_ptr(), n.max(0) as usize),
                 opt_slice(fvals.as_ptr(), n.max(0) as usize),
-            )
+            );
+        }
+        let mut set_a = SiftCoreBArgs {
+            p0: st,
+            b0: true,
+            b1: !safe,
+            ..SiftCoreBArgs::default()
         };
+        run_state(&mut set_a)?;
+        Ok(safe)
     }
-    let mut set_a = SiftCoreBArgs {
-        p0: st,
-        b0: true,
-        b1: !safe,
-        ..SiftCoreBArgs::default()
-    };
-    run_state(&mut set_a)?;
-    Ok(safe)
 }
 pub unsafe extern "C" fn exec_agg_path_avgs_ok(
     st: *mut c_void,

@@ -227,9 +227,11 @@ unsafe fn lane_cols(s: *mut CAggScan, head: c_int, headerless: bool, err: *mut S
         };
         for k in 1..lanes {
             let prev_attno = (*(*s).cols.add(((*s).ncols - 1) as usize)).attno;
-            let mut lc = CSiftAggCol::default();
-            lc.attno = prev_attno;
-            lc.typid = INT8OID;
+            let lc = CSiftAggCol {
+                attno: prev_attno,
+                typid: INT8OID,
+                ..Default::default()
+            };
             col_init(
                 s,
                 head + k,
@@ -300,9 +302,11 @@ unsafe fn init_member_lane_col(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let mut col = CSiftAggCol::default();
-        col.attno = attno;
-        col.typid = typid;
+        let col = CSiftAggCol {
+            attno: attno,
+            typid: typid,
+            ..Default::default()
+        };
         col_init(s, leaf, &col, false, AGG_DCAP_BLOCK, false, headerless, err);
         return_on_error!(err, false);
         let last = &mut *(*s).cols.add(((*s).ncols - 1) as usize);
@@ -436,10 +440,12 @@ unsafe fn input_col_cb(arg: *mut BqColsCtx, c: &CSiftAggInCol, takes_nan: bool) 
         } else {
             AGG_DCAP_BLOCK
         };
-        let mut sc = CSiftAggCol::default();
-        sc.attno = c_int::from(c.attno);
-        sc.typid = c.typid;
-        sc.scale = c_int::from(c.scale);
+        let sc = CSiftAggCol {
+            attno: c_int::from(c.attno),
+            typid: c.typid,
+            scale: c_int::from(c.scale),
+            ..Default::default()
+        };
         let col = col_for(
             b.s,
             b.first,

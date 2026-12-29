@@ -35,8 +35,7 @@ use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
 use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_plan::plan::consts::SSC_STR;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
-use sift_pg_f2_storage::storage::abi::base::CColPred;
-use sift_pg_f2_storage::storage::abi::base::{CColDef, CColValue};
+use sift_pg_f2_storage::storage::abi::base::{CColDef, CColPred, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 /* ---- 3. map_preagg_dim_cell / preagg_source_pred / preagg_pred_dpred ---- */
@@ -116,7 +115,7 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
             let is_month = (*pb).db.req[req_idx].is_month;
             if d >= 0 {
                 let grp_h = grp;
-                if (({ (*grp_h).dim_null_mask } >> d) & 1) != 0 {
+                if (((*grp_h).dim_null_mask >> d) & 1) != 0 {
                     continue;
                 }
                 let mut dict: *mut c_void = core::ptr::null_mut();
@@ -204,15 +203,13 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                     if !ivn {
                         let mut sr_flag0: bool = Default::default();
                         let mut sr_index2: i32 = Default::default();
-                        if {
-                            scan::sift_pg_f2scan_agg_shift_date(
-                                (iv.as_mut_ptr()).cast(),
-                                &raw mut sr_flag0,
-                                d0,
-                                &raw mut sr_index2,
-                                err,
-                            )
-                        } != SiftStatus::Ok
+                        if scan::sift_pg_f2scan_agg_shift_date(
+                            (iv.as_mut_ptr()).cast(),
+                            &raw mut sr_flag0,
+                            d0,
+                            &raw mut sr_index2,
+                            err,
+                        ) != SiftStatus::Ok
                         {
                             return;
                         }
@@ -301,18 +298,16 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
         let btr_oid = f2_type_oid(0, etr.result, ptr::null_mut(), err);
         if !{ sift_agg_pgexpr_exec(e.cast()) } {
             let mut or_ptr4 = core::ptr::null_mut();
-            if {
-                scan::sift_pg_f2scan_agg_pgexpr_open(
-                    (f2_cur_mcxt()).cast(),
-                    ptr::null_mut(),
-                    e.cast(),
-                    vars.cast(),
-                    &raw mut or_ptr4,
-                    (pin.cast_mut()).cast(),
-                    nin,
-                    err,
-                )
-            } != SiftStatus::Ok
+            if scan::sift_pg_f2scan_agg_pgexpr_open(
+                (f2_cur_mcxt()).cast(),
+                ptr::null_mut(),
+                e.cast(),
+                vars.cast(),
+                &raw mut or_ptr4,
+                (pin.cast_mut()).cast(),
+                nin,
+                err,
+            ) != SiftStatus::Ok
             {
                 return ptr::null_mut();
             }
@@ -337,23 +332,20 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
                         let _ = f2_mcxt_switch(old);
                         return ptr::null_mut();
                     }
-                    {
-                        *cache_slot = arr.cast()
-                    };
+
+                    *cache_slot = arr.cast();
                 }
                 let mut or_ptr4 = core::ptr::null_mut();
-                let st = {
-                    scan::sift_pg_f2scan_agg_pgexpr_open(
-                        ex.cast(),
-                        ps.cast(),
-                        e.cast(),
-                        vars.cast(),
-                        &raw mut or_ptr4,
-                        (pin.cast_mut()).cast(),
-                        nin,
-                        err,
-                    )
-                };
+                let st = scan::sift_pg_f2scan_agg_pgexpr_open(
+                    ex.cast(),
+                    ps.cast(),
+                    e.cast(),
+                    vars.cast(),
+                    &raw mut or_ptr4,
+                    (pin.cast_mut()).cast(),
+                    nin,
+                    err,
+                );
                 let _ = f2_mcxt_switch(old);
                 if st != SiftStatus::Ok {
                     return ptr::null_mut();
@@ -364,9 +356,8 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
                 }
                 or_ptr4.cast()
             };
-            {
-                *owned_out = false
-            };
+
+            *owned_out = false;
             return pg;
         }
         ptr::null_mut()
@@ -405,14 +396,12 @@ pub unsafe fn sift_r3_pg_map_dim_init_resid(m: *mut c_void, err: *mut SiftErrBuf
                 }
                 let mut vars: *mut c_void = core::ptr::null_mut();
                 let mut vr_flag0: bool = Default::default();
-                if {
-                    scan::sift_pg_f2scan_agg_pgexpr_vars(
-                        re.cast(),
-                        (&raw mut vars).cast(),
-                        &raw mut vr_flag0,
-                        err,
-                    )
-                } != SiftStatus::Ok
+                if scan::sift_pg_f2scan_agg_pgexpr_vars(
+                    re.cast(),
+                    (&raw mut vars).cast(),
+                    &raw mut vr_flag0,
+                    err,
+                ) != SiftStatus::Ok
                     || !vr_flag0
                 {
                     return false;
@@ -529,10 +518,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
             let p_ref = &*p.cast::<CColPred>();
             let (col, op, nvals, vals) = (p_ref.col, p_ref.op, p_ref.nvals, p_ref.vals);
             let d = &*(*schema).cols.add(col as usize);
-            if d.parent >= 0
-                || d.lane != 0
-                || (!d.path.is_null() && { *d.path } != 0)
-                || d.attno <= 0
+            if d.parent >= 0 || d.lane != 0 || (!d.path.is_null() && (*d.path) != 0) || d.attno <= 0
             {
                 continue;
             }
@@ -548,7 +534,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                 number: i32::from(att),
                 ..Default::default()
             };
-            if { sift_f2as_attr_type(&mut atr, err) } != SiftStatus::Ok {
+            if sift_f2as_attr_type(&mut atr, err) != SiftStatus::Ok {
                 return implied;
             }
             let (typ, tm, coll) = (atr.type_id, atr.typmod, atr.collation);
@@ -559,7 +545,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                 collation: coll,
                 ..Default::default()
             };
-            if { sift_f2as_make_var(&mut vr, err) } != SiftStatus::Ok {
+            if sift_f2as_make_var(&mut vr, err) != SiftStatus::Ok {
                 return implied;
             }
             let var = vr.variable;
@@ -621,7 +607,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                             mr.operator
                         };
                         let mut val = 0u64;
-                        if opno != 0 && { f2as_pred_val_datum(d, typ, vals, &mut val, err) } {
+                        if opno != 0 && f2as_pred_val_datum(d, typ, vals, &mut val, err) {
                             let rhs = sift_f2as_make_const(opintype, coll, el, val, eb_b, err);
                             let mut opr = expr::F2AsOpClause {
                                 operator: opno,
@@ -686,16 +672,14 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                                 ..Default::default()
                             };
                             let _ = sift_f2as_array_make(&mut car, err);
-                            let rhs = {
-                                sift_f2as_make_const(
-                                    arrtype,
-                                    coll,
-                                    -1,
-                                    car.array as u64,
-                                    false,
-                                    err,
-                                )
-                            };
+                            let rhs = sift_f2as_make_const(
+                                arrtype,
+                                coll,
+                                -1,
+                                car.array as u64,
+                                false,
+                                err,
+                            );
                             let mut sar = expr::F2AsScalarArray {
                                 operator: opno,
                                 collation: coll,

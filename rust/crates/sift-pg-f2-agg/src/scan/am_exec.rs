@@ -63,32 +63,30 @@ unsafe fn rescan_replay_impl(
     unsafe {
         let index_scan = scan.cast::<IndexScanPrefix>();
         let state = s.cast::<ScanState>();
-        let basic = {
-            (*state).has_rescan_snap
-                && (*state).rescan_keys_byval
-                && (*state).collected
-                && (*state).prepared
-                && (*state).sink.is_null()
-                && (*state).tbm.is_null()
-                && (*state).sort.is_null()
-                && (*state).ord.is_null()
-                && (*state).nret == 0
-                && !(*index_scan).want_itup
-                && (*state).pinned_plan.is_null()
-                && (*state).bridge.is_null()
-                && (*state).router.is_null()
-                && (*state).row_mask.is_null()
-                && !(*state).survey
-                && !(*state).tid_range
-                && (*state).n_ext_preds == 0
-                && (*state).nskip_gens == 0
-                && (*state).nzones == 0
-                && (*state).union_keys.is_null()
-                && (*state).nrowcmp == 0
-                && norderbys == 0
-                && (*index_scan).norderbys == 0
-                && nscankeys == (*index_scan).nkeys
-        };
+        let basic = (*state).has_rescan_snap
+            && (*state).rescan_keys_byval
+            && (*state).collected
+            && (*state).prepared
+            && (*state).sink.is_null()
+            && (*state).tbm.is_null()
+            && (*state).sort.is_null()
+            && (*state).ord.is_null()
+            && (*state).nret == 0
+            && !(*index_scan).want_itup
+            && (*state).pinned_plan.is_null()
+            && (*state).bridge.is_null()
+            && (*state).router.is_null()
+            && (*state).row_mask.is_null()
+            && !(*state).survey
+            && !(*state).tid_range
+            && (*state).n_ext_preds == 0
+            && (*state).nskip_gens == 0
+            && (*state).nzones == 0
+            && (*state).union_keys.is_null()
+            && (*state).nrowcmp == 0
+            && norderbys == 0
+            && (*index_scan).norderbys == 0
+            && nscankeys == (*index_scan).nkeys;
         if !basic {
             return false;
         }
@@ -108,16 +106,14 @@ unsafe fn rescan_replay_impl(
         if snap.is_null() || snap != (*state).last_snap {
             return false;
         }
-        let ok = {
-            sift_f2as_pg_am_replay_check(
-                (*index_scan).index_rel.cast(),
-                snap.cast(),
-                (*state).last_curcid,
-                (*state).last_cmdid,
-                (*state).last_mver,
-                err,
-            )
-        };
+        let ok = sift_f2as_pg_am_replay_check(
+            (*index_scan).index_rel.cast(),
+            snap.cast(),
+            (*state).last_curcid,
+            (*state).last_cmdid,
+            (*state).last_mver,
+            err,
+        );
         if err_failed(err) || !ok {
             return false;
         }
@@ -148,13 +144,12 @@ pub(crate) unsafe fn scan_amrescan_impl(
         }
         if nscankeys > 0 {
             let kd = (*index_scan).keys;
-            {
-                ptr::copy_nonoverlapping(
-                    scankey.cast::<u8>(),
-                    kd,
-                    (nscankeys as usize) * SCANKEY_SIZE,
-                )
-            };
+
+            ptr::copy_nonoverlapping(
+                scankey.cast::<u8>(),
+                kd,
+                (nscankeys as usize) * SCANKEY_SIZE,
+            );
         }
         scan_sort_end_impl(s, err);
         return_on_error!(err);
@@ -195,27 +190,25 @@ pub(crate) unsafe fn scan_sink_run_impl(
         let s = (*index_scan).opaque;
         let state = s.cast::<ScanState>();
         let mut ctx = [0u64; 32];
-        {
-            (*state).sink_maybe = maybe;
-            (*state).sink = sink;
-            (*state).sink_arg = arg;
-            (*state).sink_leaves = leaves;
-            (*state).nsink_leaves = nleaves;
-            sift_f2as_pg_scan_errctx(scan.cast(), ctx.as_mut_ptr().cast(), true);
-            sift_f2as_pg_scan_prepare_run(scan.cast(), s, err);
-        }
+
+        (*state).sink_maybe = maybe;
+        (*state).sink = sink;
+        (*state).sink_arg = arg;
+        (*state).sink_leaves = leaves;
+        (*state).nsink_leaves = nleaves;
+        sift_f2as_pg_scan_errctx(scan.cast(), ctx.as_mut_ptr().cast(), true);
+        sift_f2as_pg_scan_prepare_run(scan.cast(), s, err);
+
         if !err_failed(err) && (*state).recheck_all {
-            {
-                sift_f2as_pg_err_raise(
-                    0,
-                    ptr::null_mut(),
-                    0,
-                    c"a qual of the aggregate cannot be decided on the stored values".as_ptr(),
-                    c"Run the statement with sift.enable_agg = off: the heap decides such a qual."
-                        .as_ptr(),
-                    err,
-                );
-            }
+            sift_f2as_pg_err_raise(
+                0,
+                ptr::null_mut(),
+                0,
+                c"a qual of the aggregate cannot be decided on the stored values".as_ptr(),
+                c"Run the statement with sift.enable_agg = off: the heap decides such a qual."
+                    .as_ptr(),
+                err,
+            );
         }
         if !err_failed(err) {
             sift_f2as_pg_scan_collect(scan.cast(), s, err);
@@ -421,14 +414,12 @@ pub(crate) unsafe fn pa_batch_leaf_zone_impl(
             return false;
         }
         if !pp.is_null() {
-            let (exc, nexc, patch, npatch) = {
-                (
-                    (*part_preds).exc,
-                    (*part_preds).nexc,
-                    (*part_preds).patch,
-                    (*part_preds).npatch,
-                )
-            };
+            let (exc, nexc, patch, npatch) = (
+                (*part_preds).exc,
+                (*part_preds).nexc,
+                (*part_preds).patch,
+                (*part_preds).npatch,
+            );
             if (nexc > 0 && sift_f2_exc_has(exc, nexc, g, leaf))
                 || (npatch > 0 && sift_f2_exc_has(patch, npatch, g, leaf))
             {

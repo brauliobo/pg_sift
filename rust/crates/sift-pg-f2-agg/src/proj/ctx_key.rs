@@ -1,5 +1,4 @@
-use crate::common::host_alloc_in;
-use crate::common::{err_failed, finish_out};
+use crate::common::{err_failed, finish_out, host_alloc_in};
 use crate::consts::{
     BTEQUAL as BTEQUAL_STRAT, BTGREATER as BTGREATER_STRAT, BTLESS as BTLESS_STRAT,
 };
@@ -8,10 +7,8 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::format::SIFT_KEY_NULLS_FIRST;
-use sift_abi::pg::BLCKSZ;
-use sift_abi::pg::{BPCHAROID, TEXTOID, VARCHAROID};
-use sift_abi::{HostMemCtx, HostRel};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::pg::{BLCKSZ, BPCHAROID, TEXTOID, VARCHAROID};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::proj::{
     ProjKeyClass, proj_cell_kind_of, proj_key_class_of, proj_part_binary_search,
     proj_query_pred_classify,
@@ -360,10 +357,8 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
         };
         sift_r3_pg_proj_key_meta(store, td, sk, &mut meta, &mut *err);
         if err_failed(err) {
-            {
-                crate::common::write_out(ret_out, err, false);
-                return;
-            }
+            crate::common::write_out(ret_out, err, false);
+            return;
         }
         if (meta.flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL)) != 0 && meta.leaf >= 0 {
             *out = CSiftProjPred {
@@ -377,10 +372,9 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
                 nvals: 0,
                 vals: ptr::null(),
             };
-            {
-                crate::common::write_out(ret_out, err, true);
-                return;
-            }
+
+            crate::common::write_out(ret_out, err, true);
+            return;
         }
         let is_array = (meta.flags & SK_SEARCHARRAY) != 0;
         let st = meta.strategy;
@@ -390,10 +384,8 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
             || (is_array && st != BTEQUAL_STRAT)
             || meta.leaf < 0
         {
-            {
-                crate::common::write_out(ret_out, err, false);
-                return;
-            }
+            crate::common::write_out(ret_out, err, false);
+            return;
         }
         let kc = proj_key_class_of(meta.att, meta.arg);
         let ck = proj_cell_kind_of(kc);
@@ -401,10 +393,8 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
             || kc == ProjKeyClass::None
             || meta.leaf_kind != ck
         {
-            {
-                crate::common::write_out(ret_out, err, false);
-                return;
-            }
+            crate::common::write_out(ret_out, err, false);
+            return;
         }
         if kc == ProjKeyClass::Text {
             if meta.collation == 0
@@ -413,26 +403,20 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
                     SiftErrBuf::uninit_header().as_mut_ptr(),
                 )
             {
-                {
-                    crate::common::write_out(ret_out, err, false);
-                    return;
-                }
+                crate::common::write_out(ret_out, err, false);
+                return;
             }
             if st != BTEQUAL_STRAT
                 && st != COL_STRAT_NE as u16
                 && !sift_f2e_pg_collate_is_c(meta.collation)
             {
-                {
-                    crate::common::write_out(ret_out, err, false);
-                    return;
-                }
-            }
-        }
-        if kc == ProjKeyClass::Numeric && st == COL_STRAT_NE as u16 {
-            {
                 crate::common::write_out(ret_out, err, false);
                 return;
             }
+        }
+        if kc == ProjKeyClass::Numeric && st == COL_STRAT_NE as u16 {
+            crate::common::write_out(ret_out, err, false);
+            return;
         }
         let nalloc = if is_array {
             meta.array_nitems.max(1)
@@ -442,10 +426,8 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
         let vals = host_alloc_in(cx, nalloc * size_of::<CSiftProjConst>(), 8, false)
             .cast::<CSiftProjConst>();
         if vals.is_null() {
-            {
-                crate::common::write_out(ret_out, err, false);
-                return;
-            }
+            crate::common::write_out(ret_out, err, false);
+            return;
         }
         *out = CSiftProjPred {
             leaf: meta.leaf as i16,

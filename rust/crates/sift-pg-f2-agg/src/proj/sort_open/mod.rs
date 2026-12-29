@@ -1,8 +1,9 @@
 pub(crate) mod exec_node;
 pub(crate) mod plan;
 pub(crate) mod plan_compile;
-use crate::common::{PG_MAX_ALLOC_SIZE, host_alloc_in};
-use crate::common::{err_failed, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use crate::common::{
+    PG_MAX_ALLOC_SIZE, err_failed, host_alloc_in, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+};
 use crate::proj::merge::CSiftProjStream;
 use crate::proj::sort_exec::ext::*;
 use crate::proj::sort_exec::{
@@ -13,8 +14,7 @@ use crate::proj::sort_exec::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostMemCtx;
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::proj::{DrainPartCandidate, rest_leaves_union, sort_drain_candidates};
 use sift_pg_agg_exec::f2_proj::{
     CSiftAggProjQuery, CSiftCell, CSiftPartDesc, CSiftProjConst, CSiftProjLink, CSiftProjPred,

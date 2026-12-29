@@ -28,12 +28,12 @@ use sift_abi::pg::UUIDOID;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
 use sift_vec::VEC_WORDS;
 const ASRC_ROWS: u32 = 0;
-use crate::consts::SIFT_PDIM_DATE_MONTH;
-use crate::consts::{ASRC_COND_STREAM, ASRC_DIM, ASRC_DIM_DIST, ASRC_DIST, ASRC_HLL, ASRC_MEAS};
-use crate::consts::{SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW};
-use crate::consts::{SIFT_PSCOPE_NONE, SIFT_STAR_MAX_DIMS};
-use sift_pg_base::abi::consts::AGGGEN_INIT;
-use sift_pg_base::abi::consts::{SAGG_J_RANGE_SMALL, SIFT_STAR_MAX_KEYS};
+use crate::consts::{
+    ASRC_COND_STREAM, ASRC_DIM, ASRC_DIM_DIST, ASRC_DIST, ASRC_HLL, ASRC_MEAS,
+    SIFT_PDIM_DATE_MONTH, SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW,
+    SIFT_PSCOPE_NONE, SIFT_STAR_MAX_DIMS,
+};
+use sift_pg_base::abi::consts::{AGGGEN_INIT, SAGG_J_RANGE_SMALL, SIFT_STAR_MAX_KEYS};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PAG_DIST_BM_BITS;
 /// C-ABI mirror of `SiftPreaggMeasure` (`src/col/f2/preagg/v2.h`, 48 bytes).
 #[repr(C)]

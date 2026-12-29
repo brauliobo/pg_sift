@@ -212,9 +212,11 @@ unsafe extern "C" fn radix_shape_merge(
     }
 }
 fn make_radix_shape(mode: u32) -> CSiftRadixShape {
-    let mut sh = CSiftRadixShape::default();
-    sh.wide_key = mode == MODE_WIDE;
-    sh.ext_dist_off = SIFT_HT_NO_EXT;
+    let mut sh = CSiftRadixShape {
+        wide_key: mode == MODE_WIDE,
+        ext_dist_off: SIFT_HT_NO_EXT,
+        ..Default::default()
+    };
     if mode != MODE_UNGROUPED {
         sh.ext_stride = size_of::<RadixExt>() as u32;
         sh.init = ((radix_shape_init as *const ()) as *const u8).cast();

@@ -1,5 +1,4 @@
-use crate::abi::vec::CSiftGranuleDict;
-use crate::abi::vec::{CSiftStrView, SVEC_DICT32};
+use crate::abi::vec::{CSiftGranuleDict, CSiftStrView, SVEC_DICT32};
 use crate::group::cmp::{CSiftCompact, sstr_put};
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_void;
