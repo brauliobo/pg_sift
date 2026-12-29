@@ -135,23 +135,26 @@ pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut
         } else if !rows.is_null() {
             {
                 let n = sift_touched_count() as usize;
-                let mut recs = [crate::common::CSiftTouched::default(); SETTLE_WINDOW];
-                let mut settled = [false; SETTLE_WINDOW];
-                let mut base = 0usize;
-                while base < n {
-                    let w = SETTLE_WINDOW.min(n - base);
-                    for (j, slot) in recs.iter_mut().enumerate().take(w) {
-                        *slot = sift_touched_at((base + j) as u32);
+                if n > 0 {
+                    let cap = SETTLE_WINDOW.min(n);
+                    let mut recs = vec![crate::common::CSiftTouched::default(); cap];
+                    let mut settled = vec![false; cap];
+                    let mut base = 0usize;
+                    while base < n {
+                        let w = cap.min(n - base);
+                        for (j, slot) in recs.iter_mut().enumerate().take(w) {
+                            *slot = sift_touched_at((base + j) as u32);
+                        }
+                        settle_batch(
+                            rows,
+                            &recs[..w],
+                            commit,
+                            false,
+                            Some(&mut settled[..w]),
+                            ptr::null(),
+                        );
+                        base += w;
                     }
-                    settle_batch(
-                        rows,
-                        &recs[..w],
-                        commit,
-                        false,
-                        Some(&mut settled[..w]),
-                        ptr::null(),
-                    );
-                    base += w;
                 }
                 if sift_rowlock_spill_has_runs() {
                     let mut a = SpillSettleArg {

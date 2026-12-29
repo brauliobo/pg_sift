@@ -564,9 +564,9 @@ pub unsafe fn settle_batch(
             return;
         }
         let mut first = [0u16; SIFT_ROWLOCK_PARTITIONS + 1];
-        let mut order = [0u16; SETTLE_WINDOW];
-        let mut stripe = [0i16; SETTLE_WINDOW];
-        let mut overflow = [0u32; SETTLE_WINDOW];
+        let mut order = vec![0u16; n];
+        let mut stripe = vec![0i16; n];
+        let mut overflow = vec![0u32; n];
         for r in recs {
             let si = sift_r3_t1_stripe_of(&r.key) as usize;
             first[si + 1] += 1;

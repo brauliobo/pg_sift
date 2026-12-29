@@ -597,33 +597,36 @@ pub unsafe extern "C" fn sift_rowlock_release_tier1(
         let rows = ROWS_TBL.get();
         let mut n = 0u32;
         let at = sift_touched_sub_of(loc, part_id, subxid, &mut n);
-        let mut recs = [crate::common::CSiftTouched::default(); SETTLE_WINDOW];
-        let mut settled = [false; SETTLE_WINDOW];
         let (mut lo, total) = (0usize, n as usize);
-        while lo < total {
-            let w = SETTLE_WINDOW.min(total - lo);
-            for (j, slot) in recs.iter_mut().enumerate().take(w) {
-                let pos = *at.add(lo + j);
-                *slot = sift_touched_at(pos);
-            }
-            if !rows.is_null() {
-                settle_batch(
-                    rows,
-                    &recs[..w],
-                    false,
-                    true,
-                    Some(&mut settled[..w]),
-                    ptr::null(),
-                );
-            }
-            for (j, &was_settled) in settled.iter().enumerate().take(w) {
-                if was_settled {
+        if total > 0 {
+            let cap = SETTLE_WINDOW.min(total);
+            let mut recs = vec![crate::common::CSiftTouched::default(); cap];
+            let mut settled = vec![false; cap];
+            while lo < total {
+                let w = cap.min(total - lo);
+                for (j, slot) in recs.iter_mut().enumerate().take(w) {
                     let pos = *at.add(lo + j);
-                    sift_esc_note_tier1_release(loc, sift_touched_at(pos).part_id, 1);
-                    let _ = sift_touched_remove(pos);
+                    *slot = sift_touched_at(pos);
                 }
+                if !rows.is_null() {
+                    settle_batch(
+                        rows,
+                        &recs[..w],
+                        false,
+                        true,
+                        Some(&mut settled[..w]),
+                        ptr::null(),
+                    );
+                }
+                for (j, &was_settled) in settled.iter().enumerate().take(w) {
+                    if was_settled {
+                        let pos = *at.add(lo + j);
+                        sift_esc_note_tier1_release(loc, sift_touched_at(pos).part_id, 1);
+                        let _ = sift_touched_remove(pos);
+                    }
+                }
+                lo += w;
             }
-            lo += w;
         }
         sift_pg_base::guard::free_opt(at);
         if sift_rowlock_spill_has_runs() {
