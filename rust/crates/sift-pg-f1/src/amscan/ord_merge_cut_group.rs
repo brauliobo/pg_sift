@@ -735,8 +735,12 @@ pub unsafe fn sift_rs_ordm_skip(
                             }
                             let at: u32 = gbuf_read((*c).buf.cast(), GBUF_OFF_AT);
                             let idx = (p - at) as usize;
-                            let a = *(((*c).buf as *const u8).add(GBUF_OFF_ADDR) as *const u64)
-                                .add(idx);
+                            let a = ptr::read_unaligned(
+                                ((*c).buf as *const u8)
+                                    .add(GBUF_OFF_ADDR)
+                                    .cast::<u64>()
+                                    .add(idx),
+                            );
                             let mut ex = SIFT_GORD_UNKNOWN;
                             check_status(sift_rs_col_gorder_exact(
                                 (*g).src,
@@ -756,8 +760,12 @@ pub unsafe fn sift_rs_ordm_skip(
                                 let kv = if compact {
                                     0
                                 } else {
-                                    *(((*c).buf as *const u8).add(GBUF_OFF_KEY) as *const i64)
-                                        .add(idx)
+                                    ptr::read_unaligned(
+                                        ((*c).buf as *const u8)
+                                            .add(GBUF_OFF_KEY)
+                                            .cast::<i64>()
+                                            .add(idx),
+                                    )
                                 };
                                 pend_push(&mut *(g), a, kv, i as c_int, !compact, err)?;
                             }

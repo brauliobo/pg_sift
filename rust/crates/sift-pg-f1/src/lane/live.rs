@@ -232,11 +232,11 @@ pub(crate) fn live_byte_kept_rs(
         ));
         let st = check_page_rs(l.index, *pin, SIFT_PT_LIVE, l.generation, err);
         if !st.is_ok() {
-            LockBuffer(*pin, 0);
+            LockBuffer(*pin, sift_pg_base::pg::BufferLock::UNLOCK.as_raw());
             return st;
         }
         let st = live_read_byte_at(l, b, blk, *pin, out, err);
-        LockBuffer(*pin, 0);
+        LockBuffer(*pin, sift_pg_base::pg::BufferLock::UNLOCK.as_raw());
         st
     }
 }

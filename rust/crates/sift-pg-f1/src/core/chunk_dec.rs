@@ -134,7 +134,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_sel(
                     }
                 }
                 SIFT_COLENC_CC => {
-                    let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+                    let pl = crate::guard::opt_slice(cr.payload, cr.paylen as usize);
                     let cc = CcChunk::open_rows(pl, false, cr.n, &CAbiHost)?;
                     cc.decode_sel(islice, out)?;
                 }
@@ -142,11 +142,11 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_sel(
                     out.fill(cr.base);
                 }
                 SIFT_COLENC_FOR => {
-                    let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+                    let pl = crate::guard::opt_slice(cr.payload, cr.paylen as usize);
                     decode_for_sel_i64(pl, cr.bits, cr.base, islice, out);
                 }
                 _ => {
-                    let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+                    let pl = crate::guard::opt_slice(cr.payload, cr.paylen as usize);
                     let bits = u32::from(cr.bits);
                     for (k, &pos) in islice.iter().enumerate() {
                         let u = unpack_lsb_at(pl, bits, pos as usize);

@@ -35,8 +35,8 @@ pub(crate) mod raw_direct {
         pub(crate) list_free_deep(trigs: *mut PgList) -> ((), ()) => pg_externs::list_free_deep(trigs.cast());
         pub(crate) slot_drop(slot: *mut HostSlot) -> ((), ()) => pg_server::ExecDropSingleTupleTableSlot(slot);
         pub(crate) snapshot_slot_drop(slot: *mut HostSlot, tmp_snap: *mut HostSnap) -> ((), ()) => { pg_server::ExecDropSingleTupleTableSlot(slot); pg_externs::UnregisterSnapshot(tmp_snap); };
-        pub(crate) table_open(relid: u64) -> (*mut HostRel, ptr::null_mut()) => pg_server::table_open(relid as u32, 1);
-        pub(crate) index_open(pred_index: u64) -> (*mut HostRel, ptr::null_mut()) => pg_server::index_open(pred_index as u32, 1);
+        pub(crate) table_open(relid: u64) -> (*mut HostRel, ptr::null_mut()) => pg_server::table_open(relid as u32, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw());
+        pub(crate) index_open(pred_index: u64) -> (*mut HostRel, ptr::null_mut()) => pg_server::index_open(pred_index as u32, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw());
         pub(crate) index_get_relation(indexoid: u64, flag: bool) -> (u64, 0) => pg_externs::IndexGetRelation(indexoid as u32, flag) as u64;
         pub(crate) relation_close(rel: *mut HostRel) -> ((), ()) => pg_externs::RelationClose(rel);
         pub(crate) ctest_make(def: *mut CSiftColDef, dict: *mut SiftCDict, ptr: *mut SiftColPred, ptr2: *mut SiftCTest) -> ((), ()) => crate::core::ctest::sift_ctest_make(def.cast(), dict.cast(), ptr.cast(), ptr2.cast());
@@ -228,9 +228,12 @@ pub(crate) unsafe fn relation_locator(
     unsafe {
         let l = pg_sys::pg_layout();
         let out = loc.cast::<CRelFileLocator>();
-        (*out).spc_oid = ptr.byte_add(l.relation_spc).cast::<u32>().read();
-        (*out).db_oid = ptr.byte_add(l.relation_db).cast::<u32>().read();
-        (*out).rel_number = ptr.byte_add(l.relation_number).cast::<u32>().read();
+        (*out).spc_oid = ptr.byte_add(l.relation_spc).cast::<u32>().read_unaligned();
+        (*out).db_oid = ptr.byte_add(l.relation_db).cast::<u32>().read_unaligned();
+        (*out).rel_number = ptr
+            .byte_add(l.relation_number)
+            .cast::<u32>()
+            .read_unaligned();
         (0, out)
     }
 }

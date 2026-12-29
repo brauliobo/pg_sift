@@ -386,7 +386,9 @@ pub(crate) unsafe fn can_use_gorder(
         return false;
     }
     for i in 0..nkeys {
-        let strat = unsafe { *(keys.byte_add(i as usize * 72 + 6).cast::<u16>()) } as i32;
+        let strat =
+            unsafe { core::ptr::read_unaligned(keys.byte_add(i as usize * 72 + 6).cast::<u16>()) }
+                as i32;
         if strat == i32::from(COL_STRAT_JSONB_EXISTS) || strat == i32::from(COL_STRAT_JSONB_TYPE) {
             return false;
         }

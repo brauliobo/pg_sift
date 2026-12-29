@@ -204,7 +204,7 @@ fn gen_row(sc: &SiftColSchema, seed: u64, id: u64) -> OwnedTestRow {
         let mut elems: [Vec<SiftColValueC>; TEST_ROW_COLUMNS] =
             core::array::from_fn(|_| Vec::new());
         let mut strings = Vec::new();
-        let cols = core::slice::from_raw_parts(sc.cols, TEST_ROW_COLUMNS);
+        let cols = crate::guard::opt_slice(sc.cols, TEST_ROW_COLUMNS);
         for c in 1..TEST_ROW_COLUMNS {
             if cols[c].parent < 0 && c != 5 {
                 gen_value(&mut st, &cols[c], &mut strings, &mut val[c]);
@@ -270,8 +270,8 @@ fn same_value(
     } else if def.store == SIFT_COLS_STR {
         let same = got.len == want.len
             && unsafe {
-                core::slice::from_raw_parts(got.as_str_ptr(), got.len as usize)
-                    == core::slice::from_raw_parts(want.as_str_ptr(), want.len as usize)
+                crate::guard::opt_slice(got.as_str_ptr(), got.len as usize)
+                    == crate::guard::opt_slice(want.as_str_ptr(), want.len as usize)
             };
         if !same {
             return Err(differs("string", id, def.id, j));
@@ -305,7 +305,7 @@ fn check_row(
         if got.ncols != TEST_ROW_COLUMNS as i32 || !tid_eq {
             return Err(differs("tid", id, 0, 0));
         }
-        let cols = core::slice::from_raw_parts((*sc).cols, TEST_ROW_COLUMNS);
+        let cols = crate::guard::opt_slice((*sc).cols, TEST_ROW_COLUMNS);
         for c in 0..TEST_ROW_COLUMNS {
             let def = &cols[c];
             if def.parent < 0 {

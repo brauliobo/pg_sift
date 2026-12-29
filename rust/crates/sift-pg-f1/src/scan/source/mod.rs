@@ -529,7 +529,7 @@ unsafe fn cursor_heap_top(
                     *nchead += 1;
                 }
             }
-            let slice = core::slice::from_raw_parts_mut(chead, *nchead as usize);
+            let slice = crate::guard::opt_slice_mut(chead, *nchead as usize);
             for i in (0..slice.len() / 2).rev() {
                 heap_sift_down(slice, i);
             }

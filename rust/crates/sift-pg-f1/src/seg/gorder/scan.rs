@@ -463,7 +463,7 @@ pub unsafe fn sift_rs_cseg_gorder_tids(
         let mut n = 0u32;
         seg_gord_addrs_impl(seg, col, a, b, &mut memo, t, &mut n)?;
         if n > 1 {
-            core::slice::from_raw_parts_mut(t, n as usize).sort_unstable();
+            crate::guard::opt_slice_mut(t, n as usize).sort_unstable();
         }
         *tids = t;
         *ntids = n;

@@ -200,7 +200,7 @@ fn zone_tree(
                 host_alloc(cxt, 2 * size_of::<SiftColPredC>(), 8, true).cast::<SiftColPredC>();
             let vals =
                 host_alloc(cxt, 2 * size_of::<SiftColValueC>(), 8, true).cast::<SiftColValueC>();
-            let pslice = slice::from_raw_parts_mut(preds, 2);
+            let pslice = crate::guard::opt_slice_mut(preds, 2);
             out.npreds = zone_preds(cxt, z, leaf, vals, pslice) as i32;
             out.preds = preds;
             return ZoneTree::Test;
@@ -209,8 +209,8 @@ fn zone_tree(
         let kids_ptr =
             host_alloc(cxt, nk * size_of::<SiftColPruneC>(), 8, true).cast::<SiftColPruneC>();
         let (src_kids, dst_kids) = (
-            slice::from_raw_parts(z.kids, nk),
-            slice::from_raw_parts_mut(kids_ptr, nk),
+            crate::guard::opt_slice(z.kids, nk),
+            crate::guard::opt_slice_mut(kids_ptr, nk),
         );
         for sk in src_kids {
             let mut child = SiftColPruneC::default();

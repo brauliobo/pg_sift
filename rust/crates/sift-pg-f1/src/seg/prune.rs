@@ -471,7 +471,7 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
         let hi = nsb.min(uhi.div_ceil(64) * 64);
         let w0 = (lo / 64) as usize;
         let w1 = (hi as usize).div_ceil(64);
-        let keep = core::slice::from_raw_parts_mut(keep, w1);
+        let keep = crate::guard::opt_slice_mut(keep, w1);
         if !z.wmin.is_null() && (tr.kind == COL_TEST_RANGE || tr.kind == COL_TEST_SET) {
             let wmin = core::slice::from_raw_parts(z.wmin, w1);
             let wmax = core::slice::from_raw_parts(z.wmax, w1);

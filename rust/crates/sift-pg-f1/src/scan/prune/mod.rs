@@ -220,7 +220,7 @@ unsafe fn prune_set_meets(
             if t.kind != COL_TEST_SET || t.chain {
                 continue;
             }
-            let mut vals = core::slice::from_raw_parts(t.set, t.nset as usize).to_vec();
+            let mut vals = crate::guard::opt_slice(t.set, t.nset as usize).to_vec();
             for j in 0..npreds {
                 if vals.is_empty() {
                     break;

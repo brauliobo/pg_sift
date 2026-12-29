@@ -396,7 +396,7 @@ pub unsafe fn sift_rs_f1_check_meta_payload(
     meta_full_size: u32,
     max_minor: u16,
 ) -> Result<(), sift_host::SiftError> {
-    let pg = unsafe { slice::from_raw_parts(page, SIFT_BLCKSZ) };
+    let pg = unsafe { crate::guard::opt_slice(page, SIFT_BLCKSZ) };
     let data = &pg[SIFT_PAGE_DATA_OFFSET..];
     let magic = u32_at(data, 0);
     let major = u16_at(data, 4);
@@ -436,7 +436,7 @@ pub unsafe fn sift_rs_f1_check_dir_payload(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let pg = slice::from_raw_parts(page, SIFT_BLCKSZ);
+            let pg = crate::guard::opt_slice(page, SIFT_BLCKSZ);
             let data = &pg[SIFT_PAGE_DATA_OFFSET..];
             let nsegs = u16_at(data, 4);
             let reserved = u16_at(data, 6);

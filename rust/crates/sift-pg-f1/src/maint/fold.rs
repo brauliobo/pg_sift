@@ -43,7 +43,7 @@ impl FoldHost for TombstoneFold {
         Ok(unsafe { sift_r3_fold_committed(xid) })
     }
     fn keys(&mut self) -> &mut [u64] {
-        unsafe { core::slice::from_raw_parts_mut(self.keys, self.space as usize) }
+        unsafe { crate::guard::opt_slice_mut(self.keys, self.space as usize) }
     }
     fn grow_keys(&mut self, space: u32) -> Result<(), SiftError> {
         self.load_keys(space)?;

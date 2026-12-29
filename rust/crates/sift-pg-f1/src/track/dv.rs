@@ -109,7 +109,7 @@ unsafe extern "C" fn found_unit_cb(
             rows,
             nrows,
         );
-        let at_slice = core::slice::from_raw_parts(at, nrows as usize);
+        let at_slice = crate::guard::opt_slice(at, nrows as usize);
         let mut k = 0usize;
         for &key in at_slice {
             k = u64_lower_bound_from(f.keys, k, key);

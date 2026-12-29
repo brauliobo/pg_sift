@@ -344,7 +344,7 @@ pub(crate) unsafe fn lane_lock_tail_rs(
                 if !open_tail_page(buf, generation) || nx_cur == INVALID_BLOCK_NUMBER {
                     break;
                 }
-                crate::store::host::LockBuffer(buf, 0);
+                crate::store::host::LockBuffer(buf, sift_pg_base::pg::BufferLock::UNLOCK.as_raw());
                 let mut steps = 0u32;
                 loop {
                     let st = lane_step_rs(index, generation, &mut steps, err);
@@ -362,7 +362,10 @@ pub(crate) unsafe fn lane_lock_tail_rs(
                     } else {
                         INVALID_BLOCK_NUMBER
                     };
-                    crate::store::host::LockBuffer(buf, 0);
+                    crate::store::host::LockBuffer(
+                        buf,
+                        sift_pg_base::pg::BufferLock::UNLOCK.as_raw(),
+                    );
                     if nx == INVALID_BLOCK_NUMBER {
                         break;
                     }

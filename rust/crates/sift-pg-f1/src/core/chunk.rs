@@ -123,7 +123,7 @@ pub(crate) fn decode_chunk_i64_inner(cr: &SiftCChunkC, dst: &mut [i64]) -> Resul
                 }
             }
             SIFT_COLENC_CC => {
-                let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+                let pl = crate::guard::opt_slice(cr.payload, cr.paylen as usize);
                 let cc = CcChunk::open_rows(pl, false, cr.n, &CAbiHost)?;
                 cc.decode(&mut dst[..n])?;
             }
@@ -131,11 +131,11 @@ pub(crate) fn decode_chunk_i64_inner(cr: &SiftCChunkC, dst: &mut [i64]) -> Resul
                 dst[..n].fill(cr.base);
             }
             SIFT_COLENC_FOR => {
-                let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+                let pl = crate::guard::opt_slice(cr.payload, cr.paylen as usize);
                 decode_for_i64(pl, cr.bits, cr.base, n, dst);
             }
             _ => {
-                let pl = slice::from_raw_parts(cr.payload, cr.paylen as usize);
+                let pl = crate::guard::opt_slice(cr.payload, cr.paylen as usize);
                 let bits = u32::from(cr.bits);
                 for (i, slot) in dst[..n].iter_mut().enumerate() {
                     let u = unpack_lsb_at(pl, bits, i);

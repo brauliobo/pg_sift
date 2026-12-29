@@ -166,7 +166,7 @@ fn segw_mirror_block(w: &ColSegWriter, nextents: u32) -> Option<Vec<u8>> {
     let hlen = align8(at);
     // SAFETY: writes `MirrorRangeC` slice into `blk` right after `MirrorHeaderC`.
     unsafe {
-        let rbytes = core::slice::from_raw_parts(
+        let rbytes = crate::guard::opt_slice(
             ranges.as_ptr().cast::<u8>(),
             ranges.len() * size_of::<MirrorRangeC>(),
         );
@@ -189,7 +189,7 @@ fn segw_mirror_block(w: &ColSegWriter, nextents: u32) -> Option<Vec<u8>> {
     // SAFETY: writes 24-byte `MirrorHeaderC` at start of `blk`.
     unsafe {
         let hbytes =
-            core::slice::from_raw_parts((&raw const h).cast::<u8>(), size_of::<MirrorHeaderC>());
+            crate::guard::opt_slice((&raw const h).cast::<u8>(), size_of::<MirrorHeaderC>());
         blk[0..size_of::<MirrorHeaderC>()].copy_from_slice(hbytes);
     }
     blk.truncate(hlen);

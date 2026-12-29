@@ -42,13 +42,15 @@ pub unsafe extern "C" fn sift_live_ndead(l_ptr: *const CSiftLiveBridge) -> u32 {
         let mut lh = [0u32; 2];
         pg_rs_call(l.index, |eb| {
             crate::try_status!(live_copy_rs(&l, 0, 8, lh.as_mut_ptr().cast(), eb));
-            if u64::from(lh[1]) > l.nbits {
-                let msg = format!("Liveness header counts {} dead of {} rows.", lh[1], l.nbits);
+            let [_, ndead] = lh;
+            if u64::from(ndead) > l.nbits {
+                let msg = format!("Liveness header counts {ndead} dead of {} rows.", l.nbits);
                 return raise_seg_corrupt(l.index, l.generation, &msg, eb);
             }
             SiftStatus::Ok
         });
-        lh[1]
+        let [_, ndead] = lh;
+        ndead
     }
 }
 #[unsafe(no_mangle)]
@@ -166,7 +168,7 @@ pub unsafe fn sift_live2_write(
                 used: 0,
                 page: vec![0u8; SIFT_BLCKSZ],
             };
-            let h_bytes = core::slice::from_raw_parts(
+            let h_bytes = crate::guard::opt_slice(
                 ptr::from_ref(&h).cast::<u8>(),
                 size_of::<SiftLive2HeaderDataC>(),
             );
@@ -345,7 +347,7 @@ pub unsafe fn sift_live2_clear(
 ) {
     unsafe {
         let (l, hr, d) = (*l_ptr, *h, *dead);
-        let bsl = core::slice::from_raw_parts(bits, nd.max(0) as usize);
+        let bsl = crate::guard::opt_slice(bits, nd.max(0) as usize);
         pg_rs_call(l.index, |eb| {
             live_clear_rs(
                 &l,
@@ -410,7 +412,7 @@ pub unsafe fn sift_live2_set_dead(
         let p0 = payload_page(lo);
         let p1 = if lo == hi { p0 } else { payload_page(hi - 1) };
         let src = if lo < hi {
-            core::slice::from_raw_parts(dead.cast::<u8>(), (hi - lo) as usize)
+            crate::guard::opt_slice(dead.cast::<u8>(), (hi - lo) as usize)
         } else {
             &[]
         };
@@ -586,7 +588,7 @@ pub unsafe fn sift_live2_set_bounds(
                 checksum: sift_live2_bounds_checksum(entries.cast(), nentries),
                 pad: 0,
             };
-            let next_bytes = core::slice::from_raw_parts(
+            let next_bytes = crate::guard::opt_slice(
                 ptr::from_ref(&next).cast::<u8>(),
                 size_of::<SiftLive2BoundsHdrC>(),
             );

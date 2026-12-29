@@ -76,7 +76,7 @@ pub unsafe extern "C" fn sift_lane_npages(hdr: *const CSiftWbufHeaderData) -> u3
 pub unsafe fn sift_lane_swap_active(dir: *mut u8, sealed: u64, fresh: *const CSiftSegEntry) {
     unsafe {
         let nsegs_p = dir.add(4).cast::<u16>();
-        let nsegs = usize::from(*nsegs_p);
+        let nsegs = usize::from(ptr::read_unaligned(nsegs_p));
         let segs = dir.add(8).cast::<CSiftSegEntry>();
         for i in 0..nsegs {
             let s = &mut *segs.add(i);
@@ -101,8 +101,8 @@ pub unsafe extern "C" fn sift_rs_f1_edit_regions(
 ) -> i32 {
     unsafe {
         let (pg, bef) = (
-            slice::from_raw_parts(page, SIFT_BLCKSZ),
-            slice::from_raw_parts(before, headlen),
+            crate::guard::opt_slice(page, SIFT_BLCKSZ),
+            crate::guard::opt_slice(before, headlen),
         );
         fn delta(
             after: &[u8],

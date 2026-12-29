@@ -220,7 +220,7 @@ pub(crate) unsafe fn sift_rs_f1_analyze_thin_mask(
     mask_out: *mut u64,
 ) {
     let nwords = (max_off as usize).div_ceil(64);
-    let mask = unsafe { slice::from_raw_parts_mut(mask_out, nwords) };
+    let mask = unsafe { crate::guard::opt_slice_mut(mask_out, nwords) };
     mask.fill(0);
     let k = keep.max(1) as u64;
     let vb = vblock as u64;
@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_rs_f1_analyze_thin_mask(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_offmask_popcount(offmask: *const u64) -> i32 {
-    let m = unsafe { slice::from_raw_parts(offmask, SIFT_OFFMASK_WORDS) };
+    let m = unsafe { crate::guard::opt_slice(offmask, SIFT_OFFMASK_WORDS) };
     let mut sum = 0u32;
     for &w in m {
         sum += popcnt_u64(w);
@@ -247,8 +247,8 @@ pub(crate) unsafe fn sift_rs_f1_offmask_andnot_count(
 ) -> i32 {
     let (m, d) = unsafe {
         (
-            slice::from_raw_parts_mut(offmask, SIFT_OFFMASK_WORDS),
-            slice::from_raw_parts(deleted, SIFT_OFFMASK_WORDS),
+            crate::guard::opt_slice_mut(offmask, SIFT_OFFMASK_WORDS),
+            crate::guard::opt_slice(deleted, SIFT_OFFMASK_WORDS),
         )
     };
     let mut left = 0u32;

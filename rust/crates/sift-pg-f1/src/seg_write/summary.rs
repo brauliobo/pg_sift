@@ -55,7 +55,7 @@ fn unit_agg_of(z: &SiftCZoneC, la: Option<&SiftCLeafAggC>) -> SiftCAggC {
 }
 unsafe fn extend_pod_raw<T>(out: &mut Vec<u8>, p: *const T, count: usize) {
     out.extend_from_slice(unsafe {
-        core::slice::from_raw_parts(p.cast::<u8>(), count * size_of::<T>())
+        crate::guard::opt_slice(p.cast::<u8>(), count * size_of::<T>())
     });
 }
 fn append_super_leaf_aggs(
@@ -324,7 +324,7 @@ unsafe fn write_blobs(
         segw_write_mirrored(
             w,
             MirrorPrio::Sets,
-            core::slice::from_raw_parts((&raw const sh).cast::<u8>(), size_of::<SetsHeaderC>()),
+            crate::guard::opt_slice((&raw const sh).cast::<u8>(), size_of::<SetsHeaderC>()),
         )?;
         segw_write_mirrored(
             w,

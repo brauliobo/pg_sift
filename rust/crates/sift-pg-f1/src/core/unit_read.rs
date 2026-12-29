@@ -199,8 +199,8 @@ fn unit_parse_inner(
         pos += u64::from(np) * 2;
         vr.sparse = rec.add(pos as usize);
         let (rs, mo) = (
-            slice::from_raw_parts(vr.rowstart, (np as usize) + 1),
-            slice::from_raw_parts(vr.maxoff, np as usize),
+            crate::guard::opt_slice(vr.rowstart, (np as usize) + 1),
+            crate::guard::opt_slice(vr.maxoff, np as usize),
         );
         if rs[0] != 0 || rs[np as usize] != nrows {
             return false;
@@ -605,7 +605,7 @@ pub unsafe fn sift_rs_cunit_row_keys(
                 let bits = (vr2.kwidths >> 16) & 0xFF;
                 let all = if n.saturating_mul(3) >= vr2.nrows {
                     let mut a = vec![0u32; (vr2.nrows as usize).max(1)];
-                    let kbits = slice::from_raw_parts(vr2.koff_bits, vr2.koff_left as usize);
+                    let kbits = crate::guard::opt_slice(vr2.koff_bits, vr2.koff_left as usize);
                     if !get_packed(kbits, vr2.nrows, bits, &mut a) {
                         return Err(keyed_corrupt_err());
                     }

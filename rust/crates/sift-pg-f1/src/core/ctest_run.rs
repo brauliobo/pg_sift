@@ -109,7 +109,7 @@ fn strs_match_inner(op: c_int, p: &SiftColPredC, set: *const SiftCStrSetC, s: &[
         match op as u32 {
             SIFT_COL_CMP_EQ => {
                 let c0 = &*p.vals;
-                let cs = slice::from_raw_parts(c0.as_str_ptr(), c0.len as usize);
+                let cs = crate::guard::opt_slice(c0.as_str_ptr(), c0.len as usize);
                 s == cs
             }
             SIFT_COL_CMP_IN => cstrset_has(set, s),
@@ -387,7 +387,7 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
             } else if tr.kind == COL_TEST_STRS {
                 chunk_strs_inner(tr, cr, &mut tmp)?;
             } else if tr.kind == COL_TEST_SET && !tr.chain && tr.nset <= SET_RANGES_MAX {
-                let set = slice::from_raw_parts(tr.set, tr.nset as usize);
+                let set = crate::guard::opt_slice(tr.set, tr.nset as usize);
                 let mut one = vec![0u64; nw];
                 let mut i = 0usize;
                 while i < set.len() {

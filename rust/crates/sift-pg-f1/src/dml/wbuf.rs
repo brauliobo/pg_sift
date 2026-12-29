@@ -39,7 +39,7 @@ pub(crate) unsafe fn sift_rs_f1_tbl_ovf_piece(
     bytes_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pg = slice::from_raw_parts(page, SIFT_BLCKSZ);
+        let pg = crate::guard::opt_slice(page, SIFT_BLCKSZ);
         let pd_lower = usize::from(u16_at(pg, 12));
         let pd_upper = usize::from(u16_at(pg, 14));
         let pd_special = usize::from(u16_at(pg, 16));

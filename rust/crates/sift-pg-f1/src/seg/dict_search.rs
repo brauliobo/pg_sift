@@ -134,7 +134,7 @@ pub(super) unsafe fn sorted_cmp(
     key: &[u8],
 ) -> Result<Ordering, SiftError> {
     let (p, n) = unsafe { look_sorted_bytes(l, pos)? };
-    let s = unsafe { core::slice::from_raw_parts(p, n) };
+    let s = unsafe { crate::guard::opt_slice(p, n) };
     Ok(s.cmp(key))
 }
 pub(super) unsafe fn sorted_bound(

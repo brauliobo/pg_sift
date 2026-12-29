@@ -451,7 +451,7 @@ pub(crate) fn batch_check_keys_inner(
     checked: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let k = slice::from_raw_parts(b.keys.add(b.nrows as usize), n as usize);
+        let k = crate::guard::opt_slice(b.keys.add(b.nrows as usize), n as usize);
         let prev = if b.nrows > 0 {
             *b.keys.add((b.nrows - 1) as usize)
         } else {

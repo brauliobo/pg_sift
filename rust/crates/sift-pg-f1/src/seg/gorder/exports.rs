@@ -172,7 +172,7 @@ unsafe fn emit_sorted_tids(
         let mut n = 0u32;
         fill(t, &mut n)?;
         if n > 1 {
-            core::slice::from_raw_parts_mut(t, n as usize).sort_unstable();
+            crate::guard::opt_slice_mut(t, n as usize).sort_unstable();
         }
         *tids = t;
         *ntids = n;

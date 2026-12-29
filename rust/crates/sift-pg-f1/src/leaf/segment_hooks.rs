@@ -578,7 +578,9 @@ pub(crate) unsafe fn sift_r3_bulkdelete_stats_add(
 ) {
     unsafe {
         let p = stats.cast::<u8>();
-        *p.add(8).cast::<f64>() += num_tuples as f64;
-        *p.add(16).cast::<f64>() += removed as f64;
+        let t_ptr = p.add(8).cast::<f64>();
+        let r_ptr = p.add(16).cast::<f64>();
+        ptr::write_unaligned(t_ptr, ptr::read_unaligned(t_ptr) + num_tuples as f64);
+        ptr::write_unaligned(r_ptr, ptr::read_unaligned(r_ptr) + removed as f64);
     }
 }

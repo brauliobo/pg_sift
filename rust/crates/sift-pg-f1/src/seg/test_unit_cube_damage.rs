@@ -89,7 +89,7 @@ pub unsafe extern "C" fn sift_test_cube_damage(
 ) {
     unsafe {
         let len_u = len as usize;
-        let (orig, r) = (core::slice::from_raw_parts(blob, len_u), &mut *r);
+        let (orig, r) = (crate::guard::opt_slice(blob, len_u), &mut *r);
         let mut copy = vec![0u8; len_u];
         let mut h: SiftCHistC = FromZeros::new_zeroed();
         let mut eb = SiftErrBuf::uninit_header();
@@ -455,14 +455,13 @@ pub unsafe fn sift_rs_test_col_damage_step(
                 };
                 host_result!(sift_cpg_strinfo_init((&raw mut buf).cast()))?;
                 sift_cschema_serialize(sc, (&raw mut buf).cast());
-                let slice =
-                    core::slice::from_raw_parts(buf.data.cast::<u8>(), buf.len.max(0) as usize);
+                let slice = crate::guard::opt_slice(buf.data.cast::<u8>(), buf.len.max(0) as usize);
                 damage_object(&mut d, slice, sc, &mut t);
                 sift_cpg_pfree(buf.data.cast());
             } else {
                 let mut rlen = 0u32;
                 let rec = cseg_unit_impl(seg, u, &mut rlen)?;
-                let rslice = core::slice::from_raw_parts(rec, rlen as usize);
+                let rslice = crate::guard::opt_slice(rec, rlen as usize);
                 if section == 0 {
                     damage_object(&mut d, rslice, ptr::null(), &mut t);
                 } else {

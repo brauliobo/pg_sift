@@ -366,11 +366,11 @@ unsafe fn gfree_loaded(
         if gfn != src_field::<c_int>(src, CS_OFF_GPIN_N) {
             return false;
         }
-        let a = core::slice::from_raw_parts(
+        let a = crate::guard::opt_slice(
             (src as *const u8).add(CS_OFF_GF_VALS) as *const i64,
             gfn as usize,
         );
-        let b = core::slice::from_raw_parts(
+        let b = crate::guard::opt_slice(
             (src as *const u8).add(CS_OFF_GPIN_VALS) as *const i64,
             gfn as usize,
         );
@@ -726,7 +726,7 @@ pub unsafe fn sift_rs_col_gorder_groups_open(
                         return Ok(ptr::null_mut());
                     }
                 }
-                let members = core::slice::from_raw_parts_mut(mb, m as usize);
+                let members = crate::guard::opt_slice_mut(mb, m as usize);
                 members.sort_unstable();
                 let mut prev = None;
                 let uniq =

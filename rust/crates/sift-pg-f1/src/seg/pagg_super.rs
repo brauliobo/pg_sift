@@ -132,7 +132,7 @@ pub(crate) unsafe fn super_header(
                     total_raw,
                     raw,
                 )?;
-                let rep_fan = *raw.add(bytes_g).cast::<u64>();
+                let rep_fan = ptr::read_unaligned(raw.add(bytes_g).cast::<u64>());
                 if rep_fan != u64::from(hr.fan) {
                     return Err(seg_corrupt(format!(
                         "The superunit block asks for groups of {} units and repeats {rep_fan}.",
@@ -143,7 +143,11 @@ pub(crate) unsafe fn super_header(
                 let xs = raw.add(bytes_g + 8).cast::<u64>();
                 let mut end = 0u32;
                 for k in 0..nsu {
-                    let (first, n, xk) = (*g.add(k), *g.add(nsu + k), *xs.add(k));
+                    let (first, n, xk) = (
+                        ptr::read_unaligned(g.add(k)),
+                        ptr::read_unaligned(g.add(nsu + k)),
+                        ptr::read_unaligned(xs.add(k)),
+                    );
                     if !super_x_rollup(xk) && super_x_extra(xk) != 0 {
                         return Err(seg_corrupt(format!(
                             "The key group {k} of the superunit block has no rollup of the rows and the bytes of one."
@@ -151,7 +155,10 @@ pub(crate) unsafe fn super_header(
                     }
                     anysets |= super_x_sets(xk) != 0;
                     let (prev_f, prev_n) = if k > 0 {
-                        (*g.add(k - 1), *g.add(nsu + k - 1))
+                        (
+                            ptr::read_unaligned(g.add(k - 1)),
+                            ptr::read_unaligned(g.add(nsu + k - 1)),
+                        )
                     } else {
                         (0, 0)
                     };

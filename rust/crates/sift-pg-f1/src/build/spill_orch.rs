@@ -133,7 +133,7 @@ pub(crate) unsafe fn sift_rs_colb_flush_page(
         if nrows <= 0 {
             return Ok(());
         }
-        let slice = core::slice::from_raw_parts_mut(rows, nrows as usize);
+        let slice = crate::guard::opt_slice_mut(rows, nrows as usize);
         sift_host::sort::sort_by_key(&mut slice[..], |r| {
             let blk = (u32::from(r.tid.bi_hi) << 16) | u32::from(r.tid.bi_lo);
             (blk, r.tid.ip_posid)

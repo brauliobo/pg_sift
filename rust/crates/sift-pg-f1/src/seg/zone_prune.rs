@@ -205,7 +205,7 @@ unsafe fn zone_words(cx: *mut HostMemCtx, z: &mut ZoneArraysC, nsb: u32) {
             (wm, wx, wb)
         };
         let zones = Zones::new(z, nsb as usize);
-        let bad = core::slice::from_raw_parts_mut(wbad, nw.div_ceil(64));
+        let bad = crate::guard::opt_slice_mut(wbad, nw.div_ceil(64));
         for w in 0..nw {
             let mut mn = i64::MAX;
             let mut mx = i64::MIN;
@@ -542,13 +542,12 @@ pub unsafe fn sift_rs_cseg_verify_lst(seg: *mut SiftColSegmentC) -> Result<(), S
             );
             want.sample_off = have.sample_off;
             let same_leaf =
-                core::slice::from_raw_parts((&raw const want).cast::<u8>(), size_of::<LstLeafC>())
-                    == core::slice::from_raw_parts(
+                crate::guard::opt_slice((&raw const want).cast::<u8>(), size_of::<LstLeafC>())
+                    == crate::guard::opt_slice(
                         (have as *const LstLeafC).cast::<u8>(),
                         size_of::<LstLeafC>(),
                     );
-            let same_smp =
-                buf.is_empty() || core::slice::from_raw_parts(smp, 2 * ns) == buf.as_slice();
+            let same_smp = buf.is_empty() || crate::guard::opt_slice(smp, 2 * ns) == buf.as_slice();
             if !same_leaf || !same_smp {
                 return Err(seg_corrupt(format!(
                     "The leaf statistics of leaf {c} differ from the zones of its units."

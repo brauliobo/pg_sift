@@ -266,11 +266,18 @@ pub struct WbufLaneC {
 }
 #[inline]
 pub unsafe fn page_get_used(page: *const u8) -> usize {
-    unsafe { usize::from(*(page.add(12) as *const u16)) - SIFT_PAGE_DATA_OFFSET }
+    unsafe {
+        usize::from(core::ptr::read_unaligned(page.add(12).cast::<u16>())) - SIFT_PAGE_DATA_OFFSET
+    }
 }
 #[inline]
 pub unsafe fn page_set_used(page: *mut u8, used: usize) {
-    unsafe { *(page.add(12) as *mut u16) = (SIFT_PAGE_DATA_OFFSET + used) as u16 };
+    unsafe {
+        core::ptr::write_unaligned(
+            page.add(12).cast::<u16>(),
+            (SIFT_PAGE_DATA_OFFSET + used) as u16,
+        )
+    };
 }
 #[inline]
 pub unsafe fn page_data(page: *const u8) -> *const u8 {

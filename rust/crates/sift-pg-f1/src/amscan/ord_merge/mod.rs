@@ -78,13 +78,13 @@ pub(crate) unsafe fn ordm_buf_get_impl(err: &mut SiftErrBuf) -> Result<*mut c_vo
             bp
         };
         let p = b as *mut u8;
-        ptr::write(p.add(GBUF_OFF_AT) as *mut u32, u32::MAX);
-        ptr::write(p.add(GBUF_OFF_CM) as *mut u32, 0u32);
-        ptr::write(p.add(GBUF_OFF_ROWS) as *mut u32, 0u32);
-        ptr::write(p.add(GBUF_OFF_KFROM) as *mut u32, 0u32);
-        ptr::write(p.add(GBUF_OFF_KN) as *mut u32, 0u32);
-        ptr::write(p.add(GBUF_OFF_AFROM) as *mut u32, 0u32);
-        ptr::write(p.add(GBUF_OFF_AN) as *mut u32, 0u32);
+        ptr::write_unaligned(p.add(GBUF_OFF_AT).cast::<u32>(), u32::MAX);
+        ptr::write_unaligned(p.add(GBUF_OFF_CM).cast::<u32>(), 0u32);
+        ptr::write_unaligned(p.add(GBUF_OFF_ROWS).cast::<u32>(), 0u32);
+        ptr::write_unaligned(p.add(GBUF_OFF_KFROM).cast::<u32>(), 0u32);
+        ptr::write_unaligned(p.add(GBUF_OFF_KN).cast::<u32>(), 0u32);
+        ptr::write_unaligned(p.add(GBUF_OFF_AFROM).cast::<u32>(), 0u32);
+        ptr::write_unaligned(p.add(GBUF_OFF_AN).cast::<u32>(), 0u32);
         ptr::write(p.add(GBUF_OFF_COMPACT) as *mut bool, false);
         ptr::write(p.add(GBUF_OFF_STORED) as *mut bool, false);
         ptr::write(p.add(GBUF_OFF_DESC) as *mut bool, false);
@@ -168,8 +168,8 @@ pub(crate) unsafe fn cur_at_impl(
         }
         let at2: u32 = gbuf_read(b.cast_const().cast(), GBUF_OFF_AT);
         let idx = (p - at2) as usize;
-        *key = *((b as *const u8).add(GBUF_OFF_KEY) as *const i64).add(idx);
-        *addr = *((b as *const u8).add(GBUF_OFF_ADDR) as *const u64).add(idx);
+        *key = ptr::read_unaligned((b as *const u8).add(GBUF_OFF_KEY).cast::<i64>().add(idx));
+        *addr = ptr::read_unaligned((b as *const u8).add(GBUF_OFF_ADDR).cast::<u64>().add(idx));
         Ok(())
     }
 }

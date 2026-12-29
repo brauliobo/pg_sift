@@ -260,7 +260,7 @@ pub unsafe fn sift_rs_cseg_net_build(
         };
         let res_si = sift_r3_make_stringinfo()?;
         for bytes in [
-            core::slice::from_raw_parts((&raw const h).cast::<u8>(), size_of::<NetHeaderC>()),
+            crate::guard::opt_slice((&raw const h).cast::<u8>(), size_of::<NetHeaderC>()),
             core::slice::from_raw_parts(units.as_ptr().cast(), size_of_val(units.as_slice())),
             core::slice::from_raw_parts(aggs.as_ptr().cast(), size_of_val(aggs.as_slice())),
             &blobs,

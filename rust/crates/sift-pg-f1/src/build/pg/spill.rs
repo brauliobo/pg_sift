@@ -682,7 +682,7 @@ pub(crate) unsafe fn colb_spill_sample(
         mcxt_delete(sm.cx);
         for k in &mut sm.of {
             if k.n > 1 {
-                core::slice::from_raw_parts_mut(k.keys, k.n as usize).sort_unstable();
+                crate::guard::opt_slice_mut(k.keys, k.n as usize).sort_unstable();
             }
             let kb = &mut *k.b;
             kb.ksample = k.keys;

@@ -293,7 +293,7 @@ fn put_kinds(out: &mut Vec<u8>, vals: &SiftCValsC, mask: u32) {
         out.extend_from_slice(&u64::from(mask).to_le_bytes());
         let nw = words_of(vals.n);
         let mut bits = vec![0u64; nw];
-        let otag = slice::from_raw_parts(vals.otag, vals.n as usize);
+        let otag = crate::guard::opt_slice(vals.otag, vals.n as usize);
         for tag in 1..=SIFT_COLTAG_MAX {
             if ((mask >> tag) & 1) == 0 {
                 continue;
@@ -674,7 +674,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
             if br.keyed && tabfirst {
                 buf.extend_from_slice(&body);
             }
-            let cols = slice::from_raw_parts(sr.cols, ncols);
+            let cols = crate::guard::opt_slice(sr.cols, ncols);
             let mut mapped = Vec::new();
             for (col, col_def) in cols.iter().enumerate() {
                 let v = &*br.col.add(col);

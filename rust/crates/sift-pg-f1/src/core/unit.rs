@@ -328,7 +328,7 @@ pub(crate) unsafe fn keyed_page_offsets_inner<'a>(
         );
         let cnt = (r1 - r0) as usize;
         if *vr.kdone.add(p as usize) {
-            return Ok(slice::from_raw_parts(vr.koff.add(r0 as usize), cnt));
+            return Ok(crate::guard::opt_slice(vr.koff.add(r0 as usize), cnt));
         }
         let first = r0 & !7u32;
         let bits = (vr.kwidths >> 16) & 0xFF;
@@ -336,7 +336,7 @@ pub(crate) unsafe fn keyed_page_offsets_inner<'a>(
         if r1 - r0 > MAX_HEAP_TUPLES_PER_PAGE || (byte_off as u64) > vr.koff_left {
             return Err(keyed_corrupt_err());
         }
-        let slice_bits = slice::from_raw_parts(
+        let slice_bits = crate::guard::opt_slice(
             vr.koff_bits.add(byte_off),
             (vr.koff_left as usize) - byte_off,
         );
@@ -352,7 +352,7 @@ pub(crate) unsafe fn keyed_page_offsets_inner<'a>(
             *vr.koff.add(r as usize) = (o + 1) as u16;
         }
         *vr.kdone.add(p as usize) = true;
-        Ok(slice::from_raw_parts(vr.koff.add(r0 as usize), cnt))
+        Ok(crate::guard::opt_slice(vr.koff.add(r0 as usize), cnt))
     }
 }
 pub(crate) unsafe fn page_offsets_all_inner(v: *mut SiftCUnitViewC) -> Result<(), SiftError> {
@@ -365,7 +365,7 @@ pub(crate) unsafe fn page_offsets_all_inner(v: *mut SiftCUnitViewC) -> Result<()
         let (nrows, npages) = (vr.nrows as usize, vr.npages as usize);
         let bits = (vr.kwidths >> 16) & 0xFF;
         let mut off = vec![0u32; nrows.max(1)];
-        let kbits = slice::from_raw_parts(vr.koff_bits, vr.koff_left as usize);
+        let kbits = crate::guard::opt_slice(vr.koff_bits, vr.koff_left as usize);
         if !get_packed(kbits, vr.nrows, bits, &mut off) {
             return Err(keyed_corrupt_err());
         }

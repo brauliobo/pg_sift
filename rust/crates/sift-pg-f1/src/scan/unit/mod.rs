@@ -276,7 +276,7 @@ pub(crate) unsafe fn segments_pin_impl(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let dir: *const u8 = src_field(src, CS_OFF_DIR);
-        let ver = ptr::read(dir.add(DIR_OFF_VERSION) as *const u32);
+        let ver = ptr::read_unaligned(dir.add(DIR_OFF_VERSION).cast::<u32>());
         *src_field_mut::<u32>(src, CS_OFF_DIR_CHECKED) = ver;
         *src_field_mut::<bool>(src, CS_OFF_DIR_CURRENT) = true;
         let dirbuf = if (flags & COLO_TABLE) != 0 {

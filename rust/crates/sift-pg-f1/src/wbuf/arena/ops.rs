@@ -509,7 +509,7 @@ pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: &mut SiftErrBuf
                 }
                 bytes += s.bytes as u64;
             }
-            let out = core::slice::from_raw_parts_mut(vals, 9);
+            let out = crate::guard::opt_slice_mut(vals, 9);
             out[0] = used;
             out[1] = ARENA_SLOTS as i64;
             out[2] = bytes as i64;

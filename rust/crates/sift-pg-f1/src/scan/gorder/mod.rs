@@ -79,7 +79,7 @@ unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: &mut SiftErrBuf) -> Result
             let (ent, collid) = (g.ent, g.collid);
             let mut failed: Option<SiftStatus> = None;
             sift_host::sort::sort_by(
-                core::slice::from_raw_parts_mut(g.raw.add(from), to - from),
+                crate::guard::opt_slice_mut(g.raw.add(from), to - from),
                 &mut |x, y| {
                     if failed.is_some() {
                         return Ordering::Equal;
@@ -231,7 +231,7 @@ pub(crate) unsafe fn gmem_ranges_impl(
         for p in pairs {
             *cnt.add(bucket(p.key)) += 1;
         }
-        let counts = core::slice::from_raw_parts_mut(cnt, nb);
+        let counts = crate::guard::opt_slice_mut(cnt, nb);
         let mut sum = 0;
         for count in counts {
             sum += *count;
@@ -243,7 +243,7 @@ pub(crate) unsafe fn gmem_ranges_impl(
             *(*g).bstart.add(d) += 1;
             *(*g).raw.add(dst) = p;
         }
-        let starts = core::slice::from_raw_parts_mut((*g).bstart, nb + 1);
+        let starts = crate::guard::opt_slice_mut((*g).bstart, nb + 1);
         starts.rotate_right(1);
         *(*g).bstart = 0;
         for b in 0..nb as u32 {
@@ -355,7 +355,7 @@ pub(crate) unsafe fn gord_mem_text_impl(
                 tid: i as u64,
             };
         }
-        sift_host::sort::sort_unstable(core::slice::from_raw_parts_mut(pn, nn as usize));
+        sift_host::sort::sort_unstable(crate::guard::opt_slice_mut(pn, nn as usize));
         let g = crate::common::alloc_zero_in_typed::<ColGOrdMemC>(mc, 1, err)?;
         (*g).leaf = leaf;
         (*g).gleaf = -1;

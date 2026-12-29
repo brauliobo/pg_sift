@@ -166,7 +166,7 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
             }
         }
         if m > 1 {
-            core::slice::from_raw_parts_mut(vals, m).sort_unstable();
+            crate::guard::opt_slice_mut(vals, m).sort_unstable();
         }
         let _ = pg::count_sorts();
         if !cx.is_null() {

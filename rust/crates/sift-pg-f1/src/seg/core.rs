@@ -663,7 +663,7 @@ pub(crate) unsafe fn cseg_live_impl(
         if unit_stored_dirty(seg, u)? {
             sift_r3_live_bits(seg, r.rank_base, n, bits, nw)?;
         } else {
-            let sl = core::slice::from_raw_parts_mut(bits, nw as usize);
+            let sl = crate::guard::opt_slice_mut(bits, nw as usize);
             sl.fill(0);
             let full = (n / 64) as usize;
             for w in sl.iter_mut().take(full) {

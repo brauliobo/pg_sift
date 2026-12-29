@@ -73,7 +73,7 @@ pub unsafe extern "C" fn sift_rs_scope_floor_lower_cb(
         let segs = if nsegs <= 0 {
             &[][..]
         } else {
-            core::slice::from_raw_parts(segs_ptr, nsegs as usize)
+            crate::guard::opt_slice(segs_ptr, nsegs as usize)
         };
         let entities = has_entities(segs);
         let mr = &*mine;
@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_scope_floor_lower(
             let segs = if nsegs <= 0 {
                 &[][..]
             } else {
-                core::slice::from_raw_parts(segs_ptr, nsegs as usize)
+                crate::guard::opt_slice(segs_ptr, nsegs as usize)
             };
             let entities = has_entities(segs);
             let (mr, mut change) = (&*mine, false);
@@ -139,12 +139,12 @@ pub unsafe fn sift_scope_floor_raise(
         let segs = if nsegs <= 0 {
             &[][..]
         } else {
-            core::slice::from_raw_parts(segs_ptr, nsegs as usize)
+            crate::guard::opt_slice(segs_ptr, nsegs as usize)
         };
         let ent_sl = if nents <= 0 {
             &[][..]
         } else {
-            core::slice::from_raw_parts(ents, nents as usize)
+            crate::guard::opt_slice(ents, nents as usize)
         };
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 {

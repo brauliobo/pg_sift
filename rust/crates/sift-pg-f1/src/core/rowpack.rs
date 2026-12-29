@@ -108,7 +108,7 @@ unsafe fn get_val(
                 p = np;
                 v.v = unzigzag(x) as usize;
             } else {
-                let b = slice::from_raw_parts(p, 8);
+                let b = crate::guard::opt_slice(p, 8);
                 v.v = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]) as usize;
                 p = p.add(8);
             }
@@ -201,7 +201,7 @@ pub unsafe fn sift_colrow_unpack(
             size_of::<CItemPointerData>(),
         );
         cur = cur.add(size_of::<CItemPointerData>());
-        let bm = slice::from_raw_parts(cur, nb);
+        let bm = crate::guard::opt_slice(cur, nb);
         cur = cur.add(nb);
         rr.ncols = sr.ncols;
         ptr::write_bytes(rr.val, 0, ncols);

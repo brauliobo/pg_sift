@@ -102,7 +102,7 @@ pub(crate) unsafe fn dir_segs<'a>(st: *mut sift_abi::HostTableState) -> &'a [CSi
     unsafe {
         let dir: *mut c_void = rd_at(st, rel_off::DIR);
         let n = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
-        core::slice::from_raw_parts(ptr_at(dir.cast(), dir_off::SEGS).cast::<CSiftSegEntry>(), n)
+        crate::guard::opt_slice(ptr_at(dir.cast(), dir_off::SEGS).cast::<CSiftSegEntry>(), n)
     }
 }
 pub(crate) fn drop_dead_groups_rs(

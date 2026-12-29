@@ -6,7 +6,7 @@ use crate::common::{corrupt_data_err, pg_alloc_aligned as pg_alloc};
 use crate::common::{pg_free, pg_realloc};
 use crate::table::col::api::SiftColDef;
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::align::align8;
 use sift_abi::col::{SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_NUMERIC};
 use sift_f1_col::wide_num::{
@@ -191,7 +191,7 @@ pub(crate) unsafe fn srcwide_build_impl(
         } else {
             2
         };
-        let lanes = slice::from_raw_parts(lanes_ptr, nlanes);
+        let lanes = crate::guard::opt_slice(lanes_ptr, nlanes);
         if w.cxt.is_null() {
             w.cxt = sift_host_current_mcxt();
         }

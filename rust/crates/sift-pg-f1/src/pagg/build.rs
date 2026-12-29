@@ -228,7 +228,7 @@ fn build_dim_vec(
         let mut cnt = Vec::with_capacity((maxg as usize).min(256));
         let mut gid = vec![0u32; nr];
         let mut nullg: Option<u32> = None;
-        let dkeys = slice::from_raw_parts(dc.key, nr);
+        let dkeys = crate::guard::opt_slice(dc.key, nr);
         for i in 0..nr {
             let g = if bit_test(dc.nulls, i as u32) {
                 match nullg {
@@ -323,7 +323,7 @@ fn build_dim_vec(
             let fl = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
             nn.fill(0);
             if fl {
-                let mkeys = slice::from_raw_parts(mc.key, nr);
+                let mkeys = crate::guard::opt_slice(mc.key, nr);
                 for i in 0..nr {
                     if bit_test(mc.nulls, i as u32) {
                         continue;

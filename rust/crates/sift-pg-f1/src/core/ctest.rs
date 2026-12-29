@@ -128,7 +128,7 @@ fn ctest_keys(t: &mut SiftCTestC, keys_ptr: *mut i64, n: usize, negate: bool) {
                 COL_TEST_RANGE
             };
         } else {
-            let ks = slice::from_raw_parts(keys_ptr, m);
+            let ks = crate::guard::opt_slice(keys_ptr, m);
             t.kind = if negate {
                 COL_TEST_NOT_SET
             } else {
@@ -252,7 +252,7 @@ pub(crate) fn cstrset_has(s: *const SiftCStrSetC, needle: &[u8]) -> bool {
         } else {
             vp.iter().any(|&p| {
                 let xr = &*p;
-                let xs = slice::from_raw_parts(xr.as_str_ptr(), xr.len as usize);
+                let xs = crate::guard::opt_slice(xr.as_str_ptr(), xr.len as usize);
                 xs == needle
             })
         }
@@ -357,7 +357,7 @@ pub unsafe extern "C" fn sift_ctest_make(
                 } else if tr.kind == COL_TEST_SET || tr.kind == COL_TEST_NOT_SET {
                     let negate = tr.kind == COL_TEST_NOT_SET;
                     ptr::write_bytes(t, 0, 1);
-                    let luts = slice::from_raw_parts_mut(lut, col_nwords(dn));
+                    let luts = crate::guard::opt_slice_mut(lut, col_nwords(dn));
                     if negate {
                         let full = (dn / 64) as usize;
                         luts[..full].fill(u64::MAX);

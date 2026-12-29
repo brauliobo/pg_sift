@@ -178,7 +178,7 @@ fn decode_dim_into(
                 return false;
             };
             hr.nn[m] = nn_ptr;
-            let nns = slice::from_raw_parts(nn_ptr, ng);
+            let nns = crate::guard::opt_slice(nn_ptr, ng);
             nnz = nnz_read;
             if fl_m {
                 if r.rem() < ng * 8 {

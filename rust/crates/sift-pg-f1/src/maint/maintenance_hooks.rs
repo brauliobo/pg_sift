@@ -253,7 +253,7 @@ pub(crate) unsafe fn maint_refill_switch_rs(
         ptr::copy_nonoverlapping(rf.neu, segs.add(n), rf.nneu as usize);
         ptr::write_unaligned(dir.byte_add(4).cast::<u16>(), (n + rf.nneu as usize) as u16);
         let flags = meta.byte_add(20).cast::<u32>();
-        *flags &= !SIFT_META_FAILURES_MASK;
+        ptr::write_unaligned(flags, ptr::read_unaligned(flags) & !SIFT_META_FAILURES_MASK);
     }
     SiftStatus::Ok
 }
@@ -395,7 +395,7 @@ pub(crate) unsafe fn col_net_write_rs(
             &mut at,
             &mut net_pages
         )));
-        let sr_npages = *(&raw const (*seg).sr).byte_add(120).cast::<u32>();
+        let sr_npages = ptr::read_unaligned((&raw const (*seg).sr).byte_add(120).cast::<u32>());
         let keep_pages = sr_npages - net_pages;
         crate::try_status!(sift_rs_cseg_net_finish(net, at, eb));
         let mut sw = ptr::null_mut();

@@ -7,7 +7,6 @@ use crate::pagg::types::{
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::runs::SiftCPaggColC;
-use core::slice;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::varint::put_varint;
@@ -22,7 +21,7 @@ fn ru_distinct(c: &SiftCPaggColC, n: usize, limit: u32) -> u32 {
         let mut hk = vec![0i64; hsize];
         let mut hu = vec![0u8; hsize];
         let (mut nd, mut nullseen) = (0u32, false);
-        let keys = slice::from_raw_parts(c.key, n);
+        let keys = crate::guard::opt_slice(c.key, n);
         for (i, &k) in keys.iter().enumerate() {
             if bit_test(c.nulls, i as u32) {
                 if !nullseen {
@@ -256,7 +255,7 @@ pub(crate) fn build_rollup_vec(
                     nn.fill(0);
                     let mc = &cols[ml as usize];
                     if mfl[m] {
-                        let mkeys = slice::from_raw_parts(mc.key, n as usize);
+                        let mkeys = crate::guard::opt_slice(mc.key, n as usize);
                         for (i, &gid_val) in gid.iter().enumerate().take(n as usize) {
                             if bit_test(mc.nulls, i as u32) {
                                 continue;

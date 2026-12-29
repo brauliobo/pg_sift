@@ -11,7 +11,7 @@ use crate::pagg::types::{
 use crate::table::col::api::{SiftColSchema, def_needs_wide};
 use crate::table::host_helpers::{cstr_bytes, host_strdup_bytes};
 use core::ffi::c_char;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLT_NUMERIC};
 use sift_col_api::ident::ident_take;
 use sift_pg_base::zero::FromZeros;
@@ -50,7 +50,7 @@ fn take_name(p: &mut &str) -> Result<String, String> {
 fn find_scalar(s: &SiftColSchema, names: *const *const c_char, name: &str) -> Option<usize> {
     unsafe {
         let ncols = s.ncols.max(0) as usize;
-        let cols = slice::from_raw_parts(s.cols, ncols);
+        let cols = crate::guard::opt_slice(s.cols, ncols);
         for (i, d) in cols.iter().enumerate() {
             let np = *names.add(i);
             if !np.is_null() && d.kind == SIFT_COLK_SCALAR {
@@ -113,7 +113,7 @@ fn rollup_add_dim(spec: &mut SiftCPaggSpecC, ru: &mut SiftCPaggRollupC, leaf: us
 fn rows_default_measures(s: &SiftColSchema, ru: &mut SiftCPaggRollupC) {
     let max_meas = max_meas_limit();
     let ncols = s.ncols.max(0) as usize;
-    let cols = unsafe { slice::from_raw_parts(s.cols, ncols) };
+    let cols = unsafe { crate::guard::opt_slice(s.cols, ncols) };
     for pass in 0..2 {
         for (m, d) in cols.iter().enumerate() {
             if (ru.nmeas as usize) >= max_meas {

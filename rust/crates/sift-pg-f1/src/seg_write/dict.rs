@@ -82,7 +82,7 @@ fn serialize_dict(
                     si_reset(core::ptr::from_mut(one).cast());
                     let _ = si_append(
                         core::ptr::from_mut(one).cast(),
-                        core::slice::from_raw_parts(alt.data.cast::<u8>(), alt.len as usize),
+                        crate::guard::opt_slice(alt.data.cast::<u8>(), alt.len as usize),
                     );
                     let fmt = if d.lz4_blocks {
                         SIFT_COL_FORMAT_TSIG

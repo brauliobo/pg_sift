@@ -378,7 +378,7 @@ pub unsafe fn sift_rs_cseg_agg(
                 lo: *b.add(2 * nsb + idx),
                 hi: *b.add(3 * nsb + idx) as i64,
             };
-            ar.flags = *b.add(4 * nsb).cast::<u32>().add(idx);
+            ar.flags = ptr::read_unaligned(b.add(4 * nsb).cast::<u32>().add(idx));
             ar.has_sums = true;
         }
         Ok(())

@@ -360,7 +360,7 @@ pub(crate) unsafe fn f1c_dir_has_page_rs(
                 let live_npages = ptr::read_unaligned(hdr_ptr.add(48).cast::<u32>());
                 let nextents = ptr::read_unaligned(hdr_ptr.add(128).cast::<u32>()) as usize;
                 let exts =
-                    core::slice::from_raw_parts(hdr_ptr.add(132).cast::<CSiftExtent>(), nextents);
+                    crate::guard::opt_slice(hdr_ptr.add(132).cast::<CSiftExtent>(), nextents);
                 if u32::from(ptype) == SIFT_PT_LIVE {
                     found = blk >= live_first && blk - live_first < live_npages;
                 } else {

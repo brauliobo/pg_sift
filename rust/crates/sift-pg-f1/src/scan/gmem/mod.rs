@@ -192,7 +192,7 @@ pub(crate) unsafe fn gord_mem_make_impl(
 ) -> Result<*mut ColGOrdMemC, SiftStatus> {
     unsafe {
         if nn > 1 {
-            core::slice::from_raw_parts_mut(pn, nn as usize).sort_unstable();
+            crate::guard::opt_slice_mut(pn, nn as usize).sort_unstable();
         }
         let g = crate::common::alloc_zero_in_typed::<ColGOrdMemC>(mc, 1, err)?;
         (*g).leaf = leaf;

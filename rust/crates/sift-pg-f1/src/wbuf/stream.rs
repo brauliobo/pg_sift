@@ -202,7 +202,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
                     let seq = s.seq;
                     s.seq = s.seq.wrapping_add(1);
                     rec_buf.extend_from_slice(&seq.to_be_bytes());
-                    let tid_bytes = core::slice::from_raw_parts(
+                    let tid_bytes = crate::guard::opt_slice(
                         (&raw const rec.tid).cast::<u8>(),
                         size_of::<CItemPointerData>(),
                     );

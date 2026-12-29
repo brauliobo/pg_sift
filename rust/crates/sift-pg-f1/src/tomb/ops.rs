@@ -488,7 +488,7 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
         }));
         let release = |b: i32| {
             if !published {
-                crate::store::host::LockBuffer(b, 0);
+                crate::store::host::LockBuffer(b, sift_pg_base::pg::BufferLock::UNLOCK.as_raw());
             }
             crate::store::host::ReleaseBuffer(b);
         };

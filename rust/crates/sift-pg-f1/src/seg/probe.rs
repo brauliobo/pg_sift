@@ -88,7 +88,7 @@ fn probe_dead_for(pr: &SegmentHeapProbe, blk: u32) -> Result<*const ProbeDead, S
             }
         }
         if keyed && d.n > 1 {
-            core::slice::from_raw_parts_mut(d.dead, d.n as usize).sort_unstable();
+            crate::guard::opt_slice_mut(d.dead, d.n as usize).sort_unstable();
         }
         sift_col_probe_dead += i64::from(d.n);
         d.set = true;

@@ -243,7 +243,7 @@ fn ecur_fill(c: &mut SiftEntCurC, i: usize) {
         let file = (*c.run.add(i)).file;
         bf_seek(file, c.at[i]);
         let nbytes = (take as usize) * size_of::<SiftEntC>();
-        let dst = slice::from_raw_parts_mut(c.base[i].cast::<u8>(), nbytes);
+        let dst = crate::guard::opt_slice_mut(c.base[i].cast::<u8>(), nbytes);
         bf_read_exact(file, dst);
         c.left[i] -= u64::from(take);
         c.at[i] += BLOCK_BYTES;
@@ -332,7 +332,7 @@ fn ecur_read(c: &mut SiftEntCurC, out: &mut [SiftEntC]) -> u32 {
                 let i = c.order[c.cur as usize] as usize;
                 let avail = (c.cnt[i] - c.pos[i]) as usize;
                 let k = (m - got).min(avail);
-                let src = slice::from_raw_parts(c.base[i].add(c.pos[i] as usize), k);
+                let src = crate::guard::opt_slice(c.base[i].add(c.pos[i] as usize), k);
                 out[got..got + k].copy_from_slice(src);
                 got += k;
                 c.pos[i] += k as u32;

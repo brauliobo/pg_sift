@@ -423,7 +423,7 @@ fn set_may_pass(s: &SiftCSetC, t: &SiftCTestC, codes: &[i64], ncodes: i32) -> bo
             COL_TEST_SET => {
                 let (mut lo, mut hi) = (0i64, 0i64);
                 let span = sift_cset_span(s, &mut lo, &mut hi);
-                let slice = core::slice::from_raw_parts(t.set, t.nset as usize);
+                let slice = crate::guard::opt_slice(t.set, t.nset as usize);
                 let start = if span {
                     slice.partition_point(|&v| v < lo)
                 } else {

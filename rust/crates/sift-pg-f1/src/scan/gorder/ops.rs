@@ -62,7 +62,7 @@ pub unsafe fn sift_rs_col_gorder_strrank(
                 return Ok(0);
             }
             let pk = if (*g).bytes {
-                let tail = core::slice::from_raw_parts(
+                let tail = crate::guard::opt_slice(
                     (s as *const u8).add((*g).plen as usize),
                     (len - (*g).plen) as usize,
                 );
@@ -200,7 +200,12 @@ pub unsafe fn sift_rs_col_gorder_range(
                 *ne = c.gwin[3];
                 return SiftStatus::Ok;
             }
-            let gval = *((src as *const u8).add(CS_OFF_GPIN_VALS) as *const i64).add(v as usize);
+            let gval = ptr::read_unaligned(
+                (src as *const u8)
+                    .add(CS_OFF_GPIN_VALS)
+                    .cast::<i64>()
+                    .add(v as usize),
+            );
             return status_of(
                 cseg_gorder_range_try(c.seg, gorder_slot(src, j, col), gval, vs, ve, ns, ne),
                 err,
@@ -397,14 +402,14 @@ pub unsafe fn sift_rs_col_gorder_head(
         if let Err(st) = gmem_sort_range(g, at, (at + cm).min((*g).nvals), err) {
             return st;
         }
-        ptr::write(b.add(GORDBUF_OFF_AT) as *mut u32, at);
-        ptr::write(b.add(GORDBUF_OFF_ROWS) as *mut u32, rows);
-        ptr::write(b.add(GORDBUF_OFF_CM) as *mut u32, cm);
+        ptr::write_unaligned(b.add(GORDBUF_OFF_AT).cast::<u32>(), at);
+        ptr::write_unaligned(b.add(GORDBUF_OFF_ROWS).cast::<u32>(), rows);
+        ptr::write_unaligned(b.add(GORDBUF_OFF_CM).cast::<u32>(), cm);
         ptr::write(b.add(GORDBUF_OFF_COMPACT) as *mut bool, false);
-        ptr::write(b.add(GORDBUF_OFF_KFROM) as *mut u32, 0u32);
-        ptr::write(b.add(GORDBUF_OFF_KN) as *mut u32, cm);
-        ptr::write(b.add(GORDBUF_OFF_AFROM) as *mut u32, 0u32);
-        ptr::write(b.add(GORDBUF_OFF_AN) as *mut u32, cm);
+        ptr::write_unaligned(b.add(GORDBUF_OFF_KFROM).cast::<u32>(), 0u32);
+        ptr::write_unaligned(b.add(GORDBUF_OFF_KN).cast::<u32>(), cm);
+        ptr::write_unaligned(b.add(GORDBUF_OFF_AFROM).cast::<u32>(), 0u32);
+        ptr::write_unaligned(b.add(GORDBUF_OFF_AN).cast::<u32>(), cm);
         let dst_key = b.add(GORDBUF_OFF_KEY) as *mut i64;
         let dst_addr = b.add(GORDBUF_OFF_ADDR) as *mut u64;
         ptr::copy_nonoverlapping((*g).key.add(at as usize), dst_key, cm as usize);
@@ -616,7 +621,7 @@ pub unsafe fn sift_rs_col_gorder_exact(
                         let _ = pfree_try(dp, err);
                         body?;
                         if (*x).ndead > 1 {
-                            core::slice::from_raw_parts_mut((*x).dead, (*x).ndead as usize)
+                            crate::guard::opt_slice_mut((*x).dead, (*x).ndead as usize)
                                 .sort_unstable();
                         }
                     }
@@ -783,7 +788,7 @@ pub unsafe fn sift_rs_col_gorder_values(
                     at: k as u32,
                 };
             }
-            sift_host::sort::sort_unstable(core::slice::from_raw_parts_mut(pr, n as usize));
+            sift_host::sort::sort_unstable(crate::guard::opt_slice_mut(pr, n as usize));
             let nseg: c_int = src_field(src, CS_OFF_NSEG);
             let segs: *mut ColCursorC = src_field(src, CS_OFF_SEG);
             let is_table = (src_field::<u32>(src, CS_OFF_FLAGS) & COLO_TABLE) != 0;

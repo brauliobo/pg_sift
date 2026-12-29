@@ -176,7 +176,7 @@ pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *
         rr.ncols = sr.ncols;
         rr.tid = key_to_tid(*br.keys.add(r as usize));
         let (cols, columns) = (
-            slice::from_raw_parts(sr.cols, ncols),
+            crate::guard::opt_slice(sr.cols, ncols),
             opt_slice(br.col, ncols),
         );
         let span = |id: usize| {
@@ -385,7 +385,7 @@ fn batch_copy_rows_inner(
     unsafe {
         let sr = &*dst.schema;
         let ncols = sr.ncols.max(0) as usize;
-        let cols = slice::from_raw_parts(sr.cols, ncols);
+        let cols = crate::guard::opt_slice(sr.cols, ncols);
         let n = rows.len() as u32;
         let (base, mcxt) = (dst.nrows, dst.mcxt);
         batch_reserve_rows_inner(dst, n);
@@ -543,7 +543,7 @@ fn batch_copy_run(
     unsafe {
         let mcxt = dst.mcxt;
         batch_reserve_rows_inner(dst, len);
-        let keys = slice::from_raw_parts(src.keys.add(r as usize), len as usize);
+        let keys = crate::guard::opt_slice(src.keys.add(r as usize), len as usize);
         let mut prev = opt_slice(dst.keys, dst.nrows as usize).last().copied();
         for &key in keys {
             batch_check_key_inner(dst, key, prev.is_none(), prev.unwrap_or_default())?;

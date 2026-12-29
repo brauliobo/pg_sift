@@ -21,7 +21,7 @@ pub(crate) unsafe fn sift_r3_dir_segs_raw_ptr(
     nsegs_out: &mut c_int,
 ) -> *mut SiftSegEntry {
     unsafe {
-        let n = i32::from(*dir.byte_add(4).cast::<u16>());
+        let n = i32::from(ptr::read_unaligned(dir.byte_add(4).cast::<u16>()));
         *nsegs_out = n;
         dir.byte_add(8).cast::<SiftSegEntry>()
     }
