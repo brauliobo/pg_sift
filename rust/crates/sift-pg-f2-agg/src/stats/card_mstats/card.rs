@@ -100,7 +100,10 @@ pub(super) struct CardPart {
     pub granule_weight: f64,
 }
 fn empty_stats() -> (SiftColStatsC, SiftMStatsC) {
-    unsafe { (core::mem::zeroed(), core::mem::zeroed()) }
+    (
+        sift_pg_base::zero::FromZeros::new_zeroed(),
+        sift_pg_base::zero::FromZeros::new_zeroed(),
+    )
 }
 impl Default for CardPart {
     fn default() -> Self {

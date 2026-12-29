@@ -427,7 +427,7 @@ pub(crate) unsafe fn sift_f2e_pg_map_match_cell<G>(
         let kbytes = if key_len == 0 || key_bytes.is_null() {
             &[][..]
         } else {
-            core::slice::from_raw_parts(key_bytes.cast::<u8>(), key_len as usize)
+            sift_pg_base::guard::opt_slice(key_bytes.cast::<u8>(), key_len as usize)
         };
         let mut matched = false;
         for j in 0..naggs {

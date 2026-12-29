@@ -374,7 +374,7 @@ pub(crate) unsafe fn map_bind_same_layout(
         for c in 0..nc {
             let a = &lr.cube[c];
             let b = &pr.cube[c];
-            let a_bytes = core::slice::from_raw_parts(
+            let a_bytes = sift_pg_base::guard::opt_slice(
                 ptr::addr_of!(*a).cast::<u8>(),
                 core::mem::size_of::<elem_month::CSiftPreaggCubeDesc>(),
             );

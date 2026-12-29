@@ -267,7 +267,7 @@ unsafe fn gate_pred_to_col(
         ) {
             return false;
         }
-        *out = core::mem::zeroed();
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         out.col = leaf;
         match pred.op {
             SPO_EQ => out.op = SIFT_COL_CMP_EQ as c_int,

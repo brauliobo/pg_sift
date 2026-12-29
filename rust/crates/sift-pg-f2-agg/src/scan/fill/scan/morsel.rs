@@ -53,7 +53,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_run_ext(
         let _ = {
             let _f = || {
                 {
-                    let mut s = Box::new(core::mem::zeroed::<CAggScan>());
+                    let mut s = Box::new(<CAggScan as sift_pg_base::zero::FromZeros>::new_zeroed());
                     s.spec = spec;
                     s.group = g.cast();
                     s.stats = stats;
@@ -352,7 +352,7 @@ pub unsafe extern "C" fn sift_agg_scan_rows(
         pg_global::call(|eb| {
             if !(*spec).ext.is_null() && (*(*spec).ext).unnest {
                 let mut run: sift_pg_f2_scope::scope::unnest::run::abi::CUnRun =
-                    core::mem::zeroed();
+                    sift_pg_base::zero::FromZeros::new_zeroed();
                 let _ = sift_pg_f2_scope::scope::unnest::run::sift_rs_agg_unnest_scan_rows(
                     sift_pg_f2_scope::scope::unnest::run::SiftRsAggUnnestScanRowsArgs {
                         u_ptr: (&raw mut run).cast(),
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sift_agg_scan_rows(
                 );
                 return err_status(eb);
             }
-            let mut s = Box::new(core::mem::zeroed::<CAggScan>());
+            let mut s = Box::new(<CAggScan as sift_pg_base::zero::FromZeros>::new_zeroed());
             s.spec = spec;
             s.rows = rows.cast();
             s.group = totals.cast();

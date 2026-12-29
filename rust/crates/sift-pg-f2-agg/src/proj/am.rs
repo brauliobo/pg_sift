@@ -85,7 +85,7 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
             let mut gr2 = sift_pg_base::req!(expr::F2AsHorizonGuard; release: false, relation: (ctx.index).cast());
             let _ = sift_f2as_horizon_guard(&mut gr2, eb);
             let dg = gr2.guarded;
-            let mut ledger: CDerivedLedger = core::mem::zeroed();
+            let mut ledger: CDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut lr = sift_pg_base::req!(expr::F2AsDerivedReady; strict: true, force: false, relation: (ctx.index).cast(), base: (ctx.base.cast_mut()).cast(), ledger: (&raw mut ledger).cast());
             if sift_f2as_derived_ready(&mut lr, eb) == SiftStatus::Ok {
                 ctx.matched = lr.ready;
@@ -299,7 +299,7 @@ pub(crate) unsafe fn f2_proj_am_source_err(
         if sift_f2as_derived_base(&mut br, err) != SiftStatus::Ok {
             return false;
         }
-        let mut ledger: CDerivedLedger = core::mem::zeroed();
+        let mut ledger: CDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut sc = F2AsProjSrcCtx {
             index: idx.cast(),
             base: (&raw const base).cast(),
@@ -383,7 +383,7 @@ pub(crate) unsafe fn f2_proj_am_source_err(
         (*src).parts.nlinks = ln.max(0);
         if nparts > 1 {
             sift_host::sort::sort_by_key(
-                core::slice::from_raw_parts_mut(parts_arr, nparts as usize),
+                sift_pg_base::guard::opt_slice_mut(parts_arr, nparts as usize),
                 |d| d.part_gen,
             );
         }
@@ -452,7 +452,7 @@ pub unsafe extern "C" fn sift_agg_proj_am_explain(
                 let mut gr = sift_pg_base::req!(expr::F2AsHorizonGuard; release: false, relation: (idx).cast());
                 let _ = sift_f2as_horizon_guard(&mut gr, eb);
                 let g = gr.guarded;
-                let mut ledger: CDerivedLedger = core::mem::zeroed();
+                let mut ledger: CDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut lr = sift_pg_base::req!(expr::F2AsDerivedReady; strict: false, force: true, relation: (idx).cast(), ledger: (&raw mut ledger).cast());
                 let _ = sift_f2as_derived_ready(&mut lr, eb);
                 gr.release = true;

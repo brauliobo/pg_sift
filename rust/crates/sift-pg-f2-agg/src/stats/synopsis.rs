@@ -255,7 +255,7 @@ unsafe fn materialize_synopsis_view(
             return ptr::null_mut();
         }
         if npartitions > 0 {
-            let pents = core::slice::from_raw_parts(
+            let pents = sift_pg_base::guard::opt_slice(
                 parts.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry>(),
                 npartitions as usize,
             );
@@ -341,7 +341,7 @@ unsafe fn load_inline_col_synopsis(
         }
         let (mut total_parts, mut has_l0) = (0u32, false);
         if !ents.is_null() && nents > 0 {
-            let sl = core::slice::from_raw_parts(
+            let sl = sift_pg_base::guard::opt_slice(
                 ents.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry>(),
                 nents as usize,
             );
@@ -662,7 +662,7 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(
         }
         let mut total_parts = 0u32;
         if !ents.is_null() && nents > 0 {
-            let sl = core::slice::from_raw_parts(
+            let sl = sift_pg_base::guard::opt_slice(
                 ents.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry>(),
                 nents as usize,
             );

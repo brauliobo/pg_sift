@@ -1,9 +1,10 @@
 use super::abi::*;
-use crate::preagg::cells::{CSiftPreaggDistRef, CSiftPreaggMeasure};
+use crate::preagg::cells::{CSiftPreaggDistRef, CSiftPreaggMeasure, CSiftPreaggSketchRef};
 pub(crate) use crate::preagg::cells::{pag_group, pag_measure};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use core::ffi::{c_char, c_int, c_void};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::format::{SIFT_PCUBE_PER_FACT, SIFT_PDIM_INT64};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggCall;
@@ -25,8 +26,9 @@ pub unsafe fn pag_fact_meas(
     m: c_int,
 ) -> *const CSiftPreaggMeasure {
     unsafe {
-        grp.byte_add(cd.fact_offset() + 8 + (m as usize) * 48)
+        grp.byte_add(cd.fact_offset() + size_of::<u64>())
             .cast::<CSiftPreaggMeasure>()
+            .add(m as usize)
     }
 }
 #[inline]
@@ -34,20 +36,14 @@ pub unsafe fn pag_bins(
     cd: &CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
 ) -> *const [u32; 5] {
-    unsafe {
-        grp.byte_add(144 + (cd.nmeasures as usize) * 48)
-            .cast::<[u32; 5]>()
-    }
+    unsafe { pag_measure(grp, c_int::from(cd.nmeasures)).cast::<[u32; 5]>() }
 }
 #[inline]
 pub unsafe fn pag_fact_bins(
     cd: &CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
 ) -> *const [u32; 5] {
-    unsafe {
-        grp.byte_add(cd.fact_offset() + 8 + (cd.nmeasures as usize) * 48)
-            .cast::<[u32; 5]>()
-    }
+    unsafe { pag_fact_meas(cd, grp, c_int::from(cd.nmeasures)).cast::<[u32; 5]>() }
 }
 #[inline]
 pub unsafe fn pag_fact_enum(
@@ -55,16 +51,18 @@ pub unsafe fn pag_fact_enum(
     grp: *const CSiftPreaggGroupHdr,
 ) -> *const CSiftPreaggElemEnum {
     unsafe {
-        grp.byte_add(cd.fact_offset() + 8 + (cd.nmeasures as usize) * 48 + cd.bins_size())
+        pag_fact_bins(cd, grp)
+            .byte_add(cd.bins_size())
             .cast::<CSiftPreaggElemEnum>()
     }
 }
+const _: () = assert!(size_of::<CSiftPreaggElemEnum>() == 48);
 #[inline]
 pub unsafe fn pag_fact_enum_nn(
     cd: &CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
 ) -> *const [u32; 4] {
-    unsafe { pag_fact_enum(cd, grp).byte_add(48).cast::<[u32; 4]>() }
+    unsafe { pag_fact_enum(cd, grp).add(1).cast::<[u32; 4]>() }
 }
 #[inline]
 pub unsafe fn pag_dist_ref(
@@ -73,13 +71,15 @@ pub unsafe fn pag_dist_ref(
     d: c_int,
     b: c_int,
 ) -> *const CSiftPreaggDistRef {
-    let base = cd.fact_offset() + cd.fact_size() + (cd.nsketches as usize) * 8;
+    let base = cd.fact_offset()
+        + cd.fact_size()
+        + (cd.nsketches as usize) * size_of::<CSiftPreaggSketchRef>();
     let slot = if cd.bin_meas != 0 {
         (d as usize) * 6 + (b as usize)
     } else {
         d as usize
     };
-    unsafe { grp.byte_add(base + slot * 8).cast::<CSiftPreaggDistRef>() }
+    unsafe { grp.byte_add(base).cast::<CSiftPreaggDistRef>().add(slot) }
 }
 #[inline]
 pub unsafe fn two_preagg_cell_fcnt(
@@ -511,91 +511,110 @@ pub unsafe fn star_pay_len(dim: &CSiftStarDim, pay: usize, i: u32) -> u32 {
         }
     }
 }
+#[repr(C, align(8))]
+struct CDerivedListHdrView {
+    _pad0: [u8; 40],
+    entity_stamp: SiftConnStamp,
+    lookup_relid: u32,
+    _pad1: [u8; 28],
+    lookup_stamp: SiftConnStamp,
+    fk_leaf: i16,
+    list_group1: u16,
+    bypass_leaf: i16,
+    n_out: u16,
+    raw_key_leaf: [i16; 2],
+    out_attnum: [i16; 2],
+    _pad2: [u8; 48],
+}
+const _: () = {
+    assert!(
+        size_of::<CDerivedListHdrView>()
+            == size_of::<sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr>()
+    );
+    assert!(offset_of!(CDerivedListHdrView, entity_stamp) == 40);
+    assert!(offset_of!(CDerivedListHdrView, lookup_relid) == 56);
+    assert!(offset_of!(CDerivedListHdrView, lookup_stamp) == 88);
+    assert!(offset_of!(CDerivedListHdrView, fk_leaf) == 104);
+    assert!(offset_of!(CDerivedListHdrView, list_group1) == 106);
+    assert!(offset_of!(CDerivedListHdrView, bypass_leaf) == 108);
+    assert!(offset_of!(CDerivedListHdrView, n_out) == 110);
+    assert!(offset_of!(CDerivedListHdrView, raw_key_leaf) == 112);
+    assert!(offset_of!(CDerivedListHdrView, out_attnum) == 116);
+};
 #[inline]
 pub unsafe fn dlp_source(dlp: *const SiftDerivedListPart) -> *mut c_void {
-    unsafe { *dlp.byte_add(8).cast::<*mut c_void>() }
+    unsafe { (*dlp).source.cast() }
 }
 #[inline]
 pub unsafe fn dlp_preagg(dlp: *const SiftDerivedListPart) -> *const CPreaggPart {
-    unsafe { *dlp.byte_add(272).cast::<*const CPreaggPart>() }
+    unsafe { (*dlp).preagg.cast() }
 }
 #[inline]
 pub unsafe fn dlp_where(dlp: *const SiftDerivedListPart) -> *const c_char {
-    unsafe { *dlp.byte_add(288).cast::<*const c_char>() }
+    unsafe { (*dlp).where_str.cast() }
 }
 #[inline]
 pub unsafe fn dlp_lookup_stale(dlp: *const SiftDerivedListPart) -> bool {
-    unsafe { *dlp.byte_add(401).cast::<bool>() }
+    unsafe { (*dlp).lookup_stale }
 }
 #[inline]
 pub unsafe fn dlp_set_lookup_stale(dlp: *mut SiftDerivedListPart, v: bool) {
-    unsafe { *dlp.byte_add(401).cast::<bool>() = v };
+    unsafe { (*dlp).lookup_stale = v };
 }
 #[inline]
 pub unsafe fn dlp_set_mvcc_cached(dlp: *mut SiftDerivedListPart, v: bool) {
-    unsafe { *dlp.byte_add(402).cast::<bool>() = v };
+    unsafe { (*dlp).mvcc_cached = v };
 }
 #[inline]
 pub unsafe fn dlh_entity_stamp_mut(
     h: *mut sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> *mut SiftConnStamp {
-    unsafe { h.byte_add(40).cast::<SiftConnStamp>() }
+    unsafe { ptr::addr_of_mut!((*h.cast::<CDerivedListHdrView>()).entity_stamp) }
 }
 #[inline]
 pub unsafe fn dlh_lookup_stamp_mut(
     h: *mut sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> *mut SiftConnStamp {
-    unsafe { h.byte_add(88).cast::<SiftConnStamp>() }
+    unsafe { ptr::addr_of_mut!((*h.cast::<CDerivedListHdrView>()).lookup_stamp) }
 }
 #[inline]
 pub unsafe fn dlh_lookup_relid(
     h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> u32 {
-    unsafe { core::ptr::read_unaligned((h as *const _ as *const u8).add(56).cast::<u32>()) }
+    unsafe { (*ptr::from_ref(h).cast::<CDerivedListHdrView>()).lookup_relid }
 }
 #[inline]
 pub unsafe fn dlh_fk_leaf(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> i32 {
-    i32::from(unsafe {
-        core::ptr::read_unaligned((h as *const _ as *const u8).add(104).cast::<i16>())
-    })
+    i32::from(unsafe { (*ptr::from_ref(h).cast::<CDerivedListHdrView>()).fk_leaf })
 }
 #[inline]
 pub unsafe fn dlh_list_group1(
     h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> i32 {
-    i32::from(unsafe {
-        core::ptr::read_unaligned((h as *const _ as *const u8).add(106).cast::<u16>())
-    })
+    i32::from(unsafe { (*ptr::from_ref(h).cast::<CDerivedListHdrView>()).list_group1 })
 }
 #[inline]
 pub unsafe fn dlh_bypass_leaf(
     h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> i32 {
-    i32::from(unsafe {
-        core::ptr::read_unaligned((h as *const _ as *const u8).add(108).cast::<i16>())
-    })
+    i32::from(unsafe { (*ptr::from_ref(h).cast::<CDerivedListHdrView>()).bypass_leaf })
 }
 #[inline]
 pub unsafe fn dlh_n_out(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> usize {
-    usize::from(unsafe {
-        core::ptr::read_unaligned((h as *const _ as *const u8).add(110).cast::<u16>())
-    })
-    .min(2)
+    usize::from(unsafe { (*ptr::from_ref(h).cast::<CDerivedListHdrView>()).n_out }).min(2)
 }
 #[inline]
 pub unsafe fn dlh_raw_key_leaf(
     h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> [i32; 2] {
-    let a = unsafe {
-        core::ptr::read_unaligned((h as *const _ as *const u8).add(112).cast::<[i16; 2]>())
-    };
+    let a = unsafe { (*ptr::from_ref(h).cast::<CDerivedListHdrView>()).raw_key_leaf };
     [i32::from(a[0]), i32::from(a[1])]
 }
 #[inline]
 pub unsafe fn dlh_out_attnum(
     h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> [i16; 2] {
-    unsafe { *(h as *const _ as *const u8).add(116).cast::<[i16; 2]>() }
+    unsafe { (*ptr::from_ref(h).cast::<CDerivedListHdrView>()).out_attnum }
 }
 pub unsafe fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Vec<*mut c_void> {
     if list.is_null() {

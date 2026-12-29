@@ -179,7 +179,7 @@ unsafe fn cached_map_preagg_spec_rs(
         let mut busy = false;
         let mut has_pred = false;
         let mut group_leaf = -1;
-        let mut layout: CMapBindLayout = core::mem::zeroed();
+        let mut layout: CMapBindLayout = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut implied = ptr::null_mut();
         let ok = sift_pg_map_probe_preagg_index(
             heap.cast(),
@@ -235,7 +235,7 @@ pub(crate) unsafe fn map_preagg_oid_matches_group_leaf(
     unsafe {
         let mut cand_group_leaf = -1;
         let mut gran = SIFT_PREAGG_PART;
-        let mut layout: CMapBindLayout = core::mem::zeroed();
+        let mut layout: CMapBindLayout = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut implied = ptr::null_mut();
         let ok = cached_map_preagg_spec_rs(
             heap,
@@ -283,7 +283,7 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
         for &oid in &oids[..noids as usize] {
             let mut cand_group_leaf = -1;
             let mut gran = SIFT_PREAGG_PART;
-            let mut layout: CMapBindLayout = core::mem::zeroed();
+            let mut layout: CMapBindLayout = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut implied = ptr::null_mut();
             if !cached_map_preagg_spec_rs(
                 heap.cast(),
@@ -444,7 +444,7 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
                 return false;
             }
         }
-        let mut ext: CMapTwoExtPlan = core::mem::zeroed();
+        let mut ext: CMapTwoExtPlan = sift_pg_base::zero::FromZeros::new_zeroed();
         ext.dead_left_dim = -1;
         ext.mapping_entity_dim = -1;
         ext.mapped_raw_leaf = -1;

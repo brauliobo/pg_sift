@@ -10,7 +10,7 @@ use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::source::totals::CAggAcc;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_PCUBE_LIST;
 fn map_key_matches(o: &CSiftF2GranOffer, leaf: c_int, parent: c_int) -> bool {
@@ -149,7 +149,6 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
             *cells.add(ncells) = -1;
             ncells += 1;
         }
-        let _ = slice::from_raw_parts::<u8>;
         sift_f2e_pg_preagg_merge_cells(
             pa,
             pb,

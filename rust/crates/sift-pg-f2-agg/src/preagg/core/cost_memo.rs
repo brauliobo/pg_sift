@@ -74,7 +74,7 @@ impl Default for PreaggCostMemo {
             cube_stats: CPreaggCubeStatsCache::default(),
             definition: 0,
             has_family_meta: false,
-            family_meta: unsafe { core::mem::zeroed() },
+            family_meta: sift_pg_base::zero::FromZeros::new_zeroed(),
         }
     }
 }
@@ -367,7 +367,7 @@ pub(super) unsafe fn bindable_quals(
         let schema = (*store.cast::<CSiftF2StoreView>()).schema;
         if !(*spec).derived_quals_implied && pg_rel_info(index, false, err).has_pred {
             return_on_error!(err, false);
-            let mut tmp: CSiftPreaggStored = core::mem::zeroed();
+            let mut tmp: CSiftPreaggStored = sift_pg_base::zero::FromZeros::new_zeroed();
             tmp.index = index;
             if !(*spec).vqual.is_null() {
                 match_spec = stored_residual_inner(&tmp, spec, err);
@@ -444,7 +444,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
             return_on_error!(err);
             let mut syn = [0u8; 3176];
             let mut has_syn = false;
-            let mut meta: CSiftColMetaPageData = core::mem::zeroed();
+            let mut meta: CSiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
             sift_pg_pp_call_c(
                 28,
                 ctx.index.cast(),
@@ -510,7 +510,8 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
             facts.manifest_lag = 0;
             facts.cube_stats = stats;
             if facts.ready {
-                let mut base_meta: CSiftColMetaPageData = core::mem::zeroed();
+                let mut base_meta: CSiftColMetaPageData =
+                    sift_pg_base::zero::FromZeros::new_zeroed();
                 sift_pg_pp_call_c(
                     19,
                     ctx.base.cast(),
@@ -575,7 +576,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                 };
                 facts.definition = def_p as usize;
                 facts.has_family_meta = false;
-                facts.family_meta = core::mem::zeroed();
+                facts.family_meta = sift_pg_base::zero::FromZeros::new_zeroed();
                 if !def_p.is_null() && (meta.compat_flags & SIFT_F24_CUBE_FAMILY_META) != 0 {
                     let mut ok_fm = false;
                     crate::guard::run_ffi(err, || {

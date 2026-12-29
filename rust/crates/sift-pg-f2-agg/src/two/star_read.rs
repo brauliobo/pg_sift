@@ -13,7 +13,7 @@ use crate::two::core::abi::{
 use crate::two::shared::cache::TwoSharedScanState;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_f2_agg::two_preagg::comp_exec::STWO_AGG_BIN_COUNT;
@@ -414,7 +414,7 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
             };
             sift_f2e_pg_two_star_read_view(ctx, &mut sv);
             if sv.npred > 0 && !sv.pred.is_null() && !sv.pred_dim.is_null() {
-                let preds = slice::from_raw_parts(sv.pred, sv.npred as usize);
+                let preds = sift_pg_base::guard::opt_slice(sv.pred, sv.npred as usize);
                 for (k, p) in preds.iter().enumerate() {
                     let d = *sv.pred_dim.add(k);
                     if d < 0 {

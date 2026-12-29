@@ -96,8 +96,8 @@ unsafe fn rescan_replay_impl(
             }
             let kd = (*index_scan).keys;
             let bytes = (nscankeys as usize) * SCANKEY_SIZE;
-            let a = core::slice::from_raw_parts(kd, bytes);
-            let b = core::slice::from_raw_parts(scankey.cast::<u8>(), bytes);
+            let a = sift_pg_base::guard::opt_slice(kd, bytes);
+            let b = sift_pg_base::guard::opt_slice(scankey.cast::<u8>(), bytes);
             if a != b {
                 return false;
             }
@@ -736,7 +736,8 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
         }
         let nsink = (*state).nsink_leaves.max(0) as usize;
         let leaves = (*state).sink_leaves;
-        let mut dicts: Vec<CSiftGranuleDict> = vec![core::mem::zeroed(); nsink.max(1)];
+        let mut dicts: Vec<CSiftGranuleDict> =
+            vec![sift_pg_base::zero::FromZeros::new_zeroed(); nsink.max(1)];
         for j in 0..nsink {
             if *sink_dict.add(j) {
                 let lf = *leaves.add(j);

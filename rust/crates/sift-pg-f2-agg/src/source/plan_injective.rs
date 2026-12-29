@@ -12,7 +12,7 @@ use crate::preagg::ord::{
 use crate::scan::fetch_part::sift_f2_scan_set_scope_router;
 use crate::scan::fill::CAggScan;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::{InjKeyCell, InjKeySet, common_grouping_key_mask};
 use sift_pg_agg_exec::abi::par::CSiftParPlan;
@@ -230,7 +230,7 @@ unsafe fn mark_slot0_derives(
             let src = (&raw const (*drv).src).cast();
             mark_slot0_derives(spec, src, need, err);
         } else {
-            let mut buf: [CSiftAggCol; 32] = core::mem::zeroed();
+            let mut buf: [CSiftAggCol; 32] = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut nin = 0;
             sift_f2as_pg_inj_pgexpr_inputs(
                 spec,
@@ -265,7 +265,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
         let nsets: c_int = (*agg_spec).nsets;
         let common_mask = if nsets > 0 {
             let masks_ptr: *const u32 = (*agg_spec).set_mask;
-            let masks = slice::from_raw_parts(masks_ptr, nsets as usize);
+            let masks = sift_pg_base::guard::opt_slice(masks_ptr, nsets as usize);
             common_grouping_key_mask(masks)
         } else {
             !0u32
@@ -424,7 +424,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                                 let bytes = if sv.len == 0 {
                                     &[]
                                 } else {
-                                    slice::from_raw_parts(ptr_b, sv.len as usize)
+                                    sift_pg_base::guard::opt_slice(ptr_b, sv.len as usize)
                                 };
                                 row_cells.push(InjKeyCell::Bytes(bytes.to_vec()));
                             } else {

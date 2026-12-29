@@ -16,7 +16,7 @@ use crate::map::emit::{
     CPreaggGranCount, map_budget_dir_rejects_rs, map_build_read_spec_rs, sift_pg_map_cell_count_get,
 };
 use crate::map_helpers::map_stored_slot;
-use crate::preagg::cells::CSiftPreaggMeasure;
+use crate::preagg::cells::pag_measure;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::two::star_read::CSiftPreaggReadSpec;
@@ -549,9 +549,7 @@ pub(crate) unsafe fn map_enum_count_rs(
         let pbr = &*pb;
         if j < 0 {
             if pbr.enum_nn && pbr.nn_meas >= 0 {
-                let pm = grp
-                    .byte_add(144 + (pbr.nn_meas as usize) * 48)
-                    .cast::<CSiftPreaggMeasure>();
+                let pm = pag_measure(grp, pbr.nn_meas);
                 (*pm).count_nonnull
             } else {
                 (*grp).row_count

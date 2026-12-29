@@ -173,8 +173,10 @@ unsafe fn pre_checks_rs(
             if st.granularity == SIFT_PREAGG_GRANULE
                 || (st.granularity == crate::preagg::core::abi::SIFT_PREAGG_PART
                     && !(*o).desc.is_null()
-                    && (*(*o).desc.cast::<sift_pg_f2_storage::storage::abi::SiftPartDesc>())
-                        .ngranules
+                    && (*(*o)
+                        .desc
+                        .cast::<sift_pg_f2_storage::storage::abi::SiftPartDesc>())
+                    .ngranules
                         == 1)
             {
                 false

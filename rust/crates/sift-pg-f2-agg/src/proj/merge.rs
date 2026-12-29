@@ -6,7 +6,7 @@ pub(crate) use crate::leaf::ops::{
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_pg_agg_exec::f2_proj::{
     CSiftCell, CSiftProjColumns, CSiftProjSpec, SIFT_CELL_F8, SIFT_CELL_STR, SIFT_PROJ_MAX_COLS,
@@ -85,12 +85,12 @@ fn value_cmp(kind: u32, a: &CSiftCell, b: &CSiftCell) -> i32 {
         let sa = if a.slen == 0 {
             &[][..]
         } else {
-            unsafe { slice::from_raw_parts(a.s.cast::<u8>(), a.slen as usize) }
+            unsafe { sift_pg_base::guard::opt_slice(a.s.cast::<u8>(), a.slen as usize) }
         };
         let sb = if b.slen == 0 {
             &[][..]
         } else {
-            unsafe { slice::from_raw_parts(b.s.cast::<u8>(), b.slen as usize) }
+            unsafe { sift_pg_base::guard::opt_slice(b.s.cast::<u8>(), b.slen as usize) }
         };
         return match sa.cmp(sb) {
             Ordering::Less => -1,
@@ -599,7 +599,7 @@ pub unsafe fn sift_proj_topk_stream(t: *mut SiftProjTopK) -> CSiftProjStream {
                 if tr.n > 1 && !tr.kept.is_null() {
                     let spec = tr.spec;
                     let cols = tr.cols;
-                    let slice_kept = slice::from_raw_parts_mut(tr.kept, tr.n as usize);
+                    let slice_kept = sift_pg_base::guard::opt_slice_mut(tr.kept, tr.n as usize);
                     sift_host::sort::sort_unstable_by(&mut slice_kept[..], &mut |a, b| {
                         let c = proj_order_cmp(&*spec, &*cols, a.cell, b.cell);
                         match c.cmp(&0) {

@@ -9,7 +9,7 @@ use crate::sink::slice::{
     CPullGroup, CSiftArrayLayout, CSiftF2ElemStream, CSiftF2PullHost, CSiftF2PullSpec, OFF_BOOLS,
     OFF_CHILD_CUR, OFF_CHUNKS, OFF_CUR, OFF_CUR_ON, OFF_CX, OFF_ECX, OFF_ES, OFF_GCX, OFF_GCX_GEN,
     OFF_GRP, OFF_INDEX, OFF_KINDS, OFF_MASKS, OFF_MBITS, OFF_MCUR, OFF_MCUR_ON, OFF_N, OFF_NAN,
-    OFF_PCX, OFF_POISON, OFF_SNAP, OFF_STATS, OFF_TBL, OFF_VALID, OFF_VEC, OFF_XTAG,
+    OFF_PCX, OFF_POISON, OFF_SNAP, OFF_STATS, OFF_TBL, OFF_VALID, OFF_VEC, OFF_XC, OFF_XTAG,
     SIFT_F2_PULL_MAX_CHILD, SIFT_F2_PULL_SIZE, SIFT_GRAN_VEC_CURSOR_SIZE, pull_field,
     pull_field_mut, pull_spec, pull_spec_mut_ptr,
 };
@@ -86,7 +86,7 @@ unsafe fn pull_new(
             + (sp_in.ngroups.max(0) as usize) * SIFT_F2_PULL_MAX_CHILD;
         *pull_field_mut::<*mut c_void>(p.cast(), OFF_INDEX) = rel.cast();
         *pull_field_mut::<*mut sift_abi::HostSnap>(p.cast(), OFF_SNAP) = snap;
-        sift_f2as_pg_xid_cache_init(p.byte_add(48).cast(), snap);
+        sift_f2as_pg_xid_cache_init(p.byte_add(OFF_XC).cast(), snap);
         let sp = &mut *pull_spec_mut_ptr(p.cast());
         *sp = sp_in;
         sp.col = dup_host_array(cx, sp_in.col, sp_in.ncols, 8);

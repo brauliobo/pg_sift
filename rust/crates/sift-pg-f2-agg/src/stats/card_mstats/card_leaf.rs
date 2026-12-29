@@ -538,7 +538,7 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                         fold_leaf(
                             rel.cast(),
                             meta.locator,
-                            core::slice::from_raw_parts((*fv).chosen.as_ptr(), nch),
+                            sift_pg_base::guard::opt_slice((*fv).chosen.as_ptr(), nch),
                             col as usize,
                             (*fv).granules as usize,
                             &mut lf,

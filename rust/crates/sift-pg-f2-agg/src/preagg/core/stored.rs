@@ -355,7 +355,7 @@ unsafe fn row_open_month_partner(
                     }
                     continue;
                 }
-                let mut st: CSiftPreaggStored = core::mem::zeroed();
+                let mut st: CSiftPreaggStored = sift_pg_base::zero::FromZeros::new_zeroed();
                 if !stored_open_inner(
                     &mut st,
                     heap,

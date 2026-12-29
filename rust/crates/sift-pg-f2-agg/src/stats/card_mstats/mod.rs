@@ -5,7 +5,6 @@ mod card_leaf;
 pub use card::*;
 pub use card_leaf::*;
 use core::ffi::{c_int, c_void};
-use core::slice;
 use sift_abi::SiftErrBuf;
 use sift_pg_agg_plan::plan::cost::model::{sift_card_ndv, sift_card_ndv_multi};
 use sift_pg_base::guard::opt_slice;
@@ -312,7 +311,7 @@ pub(crate) unsafe fn card_fill_col_stats_impl(
         let src_slice = if nparts <= 0 || srcs.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(srcs, nparts as usize)
+            sift_pg_base::guard::opt_slice(srcs, nparts as usize)
         };
         let used_ms = fold_mstats_col(csr, src_slice, leaf, read_rows, total_rows);
         let (mut max_ndv, mut sum_ndv, mut bytes, mut nulls) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
@@ -364,9 +363,9 @@ pub(crate) unsafe fn card_fold_mstats_joints_impl(
         let src_slice = if nparts <= 0 || srcs.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(srcs, nparts as usize)
+            sift_pg_base::guard::opt_slice(srcs, nparts as usize)
         };
-        let out_slice = slice::from_raw_parts_mut(out, SIFT_CARD_JOINT_MAX);
+        let out_slice = sift_pg_base::guard::opt_slice_mut(out, SIFT_CARD_JOINT_MAX);
         let mut jndvs = [SiftMStatsNdv::default(); SIFT_CARD_JOINT_MAX];
         let mut nj = 0usize;
         for s in src_slice {
@@ -463,7 +462,7 @@ pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
         if nk_usize == 2 && !joints.is_null() && njoints > 0 {
             let lo = leaves[0].min(leaves[1]);
             let hi = leaves[0].max(leaves[1]);
-            let jslice = slice::from_raw_parts(joints, njoints as usize);
+            let jslice = sift_pg_base::guard::opt_slice(joints, njoints as usize);
             for jt in jslice {
                 if jt.col_a == lo && jt.col_b == hi && jt.ndv_est > 0.0 {
                     let est = sift_card_ndv(jt.ndv_est, total_live as f64, g_rows);

@@ -179,7 +179,7 @@ pub unsafe fn sift_f2as_pg_rowbuf_view(
     lf: c_int,
     err: *mut SiftErrBuf,
 ) -> CColView {
-    let mut out = unsafe { core::mem::zeroed::<CColView>() };
+    let mut out = <CColView as sift_pg_base::zero::FromZeros>::new_zeroed();
     let mut r_ptr1: *mut core::ffi::c_void = (&raw mut out).cast();
     let _ = unsafe {
         scan::sift_pg_f2scan_f2_rowbuf_view(

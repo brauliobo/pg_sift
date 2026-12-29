@@ -101,7 +101,7 @@ pub(crate) unsafe fn preagg_matches_inner(
             npreds: npreds,
             ..Default::default()
         };
-        let mut pb: CPartBind = core::mem::zeroed();
+        let mut pb: CPartBind = sift_pg_base::zero::FromZeros::new_zeroed();
         pb.agg = pg_alloc_cur((sr.naggs.max(1) as usize) * size_of::<CPaAggBind>(), true).cast();
         pb.agg_cell_mode = pg_alloc_cur(sr.naggs.max(1) as usize, false);
         pb.first = stv.att_first;
@@ -248,7 +248,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
         return_on_error!(err, false);
         let old = pg_mcxt_switch(par.pcx);
         let pb = &mut par.pb;
-        *pb = core::mem::zeroed();
+        *pb = sift_pg_base::zero::FromZeros::new_zeroed();
         pb.r#gen = (*or.desc).part_gen;
         pb.bound = true;
         pb.derived = !record.is_null();

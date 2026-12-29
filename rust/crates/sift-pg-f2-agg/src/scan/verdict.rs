@@ -1,7 +1,6 @@
 pub(crate) use crate::leaf::ops::sift_f2e_pg_f2scan_verdict_view;
 use crate::source::pred::{CColView, CSiftPredSet, V_MAYBE, V_NO, V_YES, sift_f2_pred_row};
 use core::ffi::c_int;
-use core::slice;
 use sift_abi::col::SIFT_COL_CMP_IIN;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_table::col::api::SiftColSchema;
@@ -88,7 +87,7 @@ pub unsafe fn sift_f2_scan_few_rows(active: *const u64, n: c_int) -> bool {
         return true;
     }
     let nwords = (n as usize).div_ceil(64);
-    let words = unsafe { slice::from_raw_parts(active, nwords) };
+    let words = unsafe { sift_pg_base::guard::opt_slice(active, nwords) };
     let mut rows = 0u32;
     for &w in words {
         rows = rows.saturating_add(w.count_ones());
@@ -121,7 +120,7 @@ pub unsafe fn sift_f2_scan_window(s: *mut sift_abi::HostF2Scan, active: *mut u64
         }
         let w = &mut *sv.rowwin;
         let nwords = (n as usize).div_ceil(64);
-        let words = slice::from_raw_parts_mut(active, nwords);
+        let words = sift_pg_base::guard::opt_slice_mut(active, nwords);
         let mut total = 0u32;
         w.end = if w.fwd { w.hi } else { w.lo };
         for (i, word) in words.iter_mut().enumerate() {
@@ -178,7 +177,7 @@ pub unsafe fn sift_f2_scan_rows_to(active: *const u64, n: c_int) -> c_int {
         return 0;
     }
     let nwords = (n as usize).div_ceil(64);
-    let words = unsafe { slice::from_raw_parts(active, nwords) };
+    let words = unsafe { sift_pg_base::guard::opt_slice(active, nwords) };
     for w in (0..nwords).rev() {
         if words[w] != 0 {
             return ((w << 6) + 64 - (words[w].leading_zeros() as usize)) as i32;

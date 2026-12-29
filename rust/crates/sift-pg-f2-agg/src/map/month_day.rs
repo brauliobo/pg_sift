@@ -6,7 +6,7 @@ use crate::preagg::elem_month::{
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT};
 use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
@@ -144,9 +144,9 @@ pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
         let span_slice = if nrng == 0 || spans.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(spans, nrng as usize)
+            sift_pg_base::guard::opt_slice(spans, nrng as usize)
         };
-        let mb = slice::from_raw_parts_mut(max_buf, (sz as usize) * 2);
+        let mb = sift_pg_base::guard::opt_slice_mut(max_buf, (sz as usize) * 2);
         for i in 0..sz as usize {
             mb[(sz as usize) + i] = if i < span_slice.len() {
                 i64::from(span_slice[i].hi)

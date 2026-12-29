@@ -48,7 +48,7 @@ impl FusedDistGroup {
         };
         let mut data = vec![0u64; words];
         let mut valid = Box::new([0u64; TWO_VEC_WORDS]);
-        let mut vec: CSiftVec = unsafe { core::mem::zeroed() };
+        let mut vec: CSiftVec = sift_pg_base::zero::FromZeros::new_zeroed();
         vec.data = data.as_mut_ptr().cast();
         vec.valid = valid.as_mut_ptr();
         vec.r#type = vtype;
@@ -94,7 +94,7 @@ impl FusedDistGroup {
             self._data.resize(words, 0);
         }
         self.valid.fill(0);
-        self.vec = unsafe { core::mem::zeroed() };
+        self.vec = sift_pg_base::zero::FromZeros::new_zeroed();
         self.vec.data = self._data.as_mut_ptr().cast();
         self.vec.valid = self.valid.as_mut_ptr();
         self.vec.r#type = vtype;

@@ -523,15 +523,16 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                                     1.0
                                 };
                                 sr.derived_dead_left_dim1 = 0;
-                                let mut ext: sift_pg_agg_plan::plan::abi::unnest::CSiftTwoExtPlan =
-                                    core::mem::zeroed();
+                                let mut ext = core::mem::MaybeUninit::<
+                                    sift_pg_agg_plan::plan::abi::unnest::CSiftTwoExtPlan,
+                                >::zeroed();
                                 let mut ld = 0u32;
                                 let mut dl = -1;
                                 let mut mr = -1;
                                 if sift_agg_two_filter_dims_ok(
                                     spec.cast(),
                                     -1,
-                                    (&raw mut ext).cast(),
+                                    ext.as_mut_ptr().cast(),
                                     &mut ld,
                                     &mut dl,
                                     &mut mr,

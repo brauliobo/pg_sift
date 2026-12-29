@@ -3,7 +3,6 @@ pub mod set;
 use crate::common::{fmix64, fnv1a_64};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::slice;
 pub use eval::*;
 pub(crate) use set::set_meets_i64;
 pub use set::*;
@@ -73,7 +72,7 @@ fn str_hash(s: *const c_char, len: u32) -> u64 {
     let bs = if len == 0 {
         &[][..]
     } else {
-        unsafe { slice::from_raw_parts(s.cast::<u8>(), len as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize) }
     };
     fmix64(fnv1a_64(bs))
 }

@@ -14,7 +14,7 @@ use crate::source::pred::eval::sift_f2_undecided;
 use crate::source::pred::{CColView, V_MAYBE, V_NO, V_YES};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::col::{
@@ -467,7 +467,8 @@ pub(crate) unsafe fn rescan_part_ok_impl(
                     want_bloom |= 1u64 << (((root + 1) as u32) & 63);
                 }
                 if ok_leaves {
-                    let mut vis: sift_pg_table::types::CSiftTblVis = core::mem::zeroed();
+                    let mut vis: sift_pg_table::types::CSiftTblVis =
+                        sift_pg_base::zero::FromZeros::new_zeroed();
                     if crate::leaf::pg_req::scan::sift_pg_f2scan_tbl_f2_vis_begin(
                         (&raw mut vis).cast(),
                         rel,
@@ -648,7 +649,7 @@ unsafe fn fill_granule(
         }
         let nu = n.max(0) as usize;
         let nleaf = sc.nleaf.max(0) as usize;
-        let tv = slice::from_raw_parts(tids, nu);
+        let tv = sift_pg_base::guard::opt_slice(tids, nu);
         let ok_tids = tids_keep(cx, gr, tv);
         gr.col = (host_alloc_in(cx, nleaf.max(1) * size_of::<RcCol>(), 8, true)).cast::<RcCol>();
         let mut ok = ok_tids && !gr.col.is_null();
@@ -657,8 +658,8 @@ unsafe fn fill_granule(
                 break;
             }
             let (iv, nl, rc) = (
-                slice::from_raw_parts(vals.add(i * nu), nu),
-                slice::from_raw_parts(nulls.add(i * nu), nu),
+                sift_pg_base::guard::opt_slice(vals.add(i * nu), nu),
+                sift_pg_base::guard::opt_slice(nulls.add(i * nu), nu),
                 &mut *gr.col.add(i),
             );
             ok = col_keep(cx, rc, iv, nl);

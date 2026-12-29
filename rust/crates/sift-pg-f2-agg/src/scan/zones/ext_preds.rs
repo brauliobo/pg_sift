@@ -752,7 +752,7 @@ pub(crate) unsafe fn scan_set_ext_impl(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let mut in_b: Box<CSiftAggInput> = Box::new(core::mem::zeroed());
+        let mut in_b: Box<CSiftAggInput> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         let _ = zones_init_input(
             index.cast(),
             ptr::null(),

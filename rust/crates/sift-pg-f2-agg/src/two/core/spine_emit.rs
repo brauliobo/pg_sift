@@ -242,7 +242,7 @@ pub(super) unsafe fn eval_two_jexpr(
                 typbyval: false,
                 typlen: 0,
                 typid: 0,
-                ..core::mem::zeroed()
+                ..sift_pg_base::zero::FromZeros::new_zeroed()
             });
             let dim = ctx.sp.jexpr[jidx].in_dim[c];
             let idx = ctx.sp.jexpr[jidx].in_idx[c];
@@ -499,7 +499,7 @@ fn extract_spine_key(
 ) -> bool {
     unsafe {
         let kp = (*ctx.ext).spine_keys[s];
-        let mut tmp: CSiftVec = core::mem::zeroed();
+        let mut tmp: CSiftVec = sift_pg_base::zero::FromZeros::new_zeroed();
         tmp.data = core::ptr::from_mut(val).cast();
         tmp.valid = ok as *mut u64;
         tmp.dense = true;
@@ -730,8 +730,8 @@ pub(crate) unsafe fn two_preagg_probe_spine_cached(
                         let (vp, vl) = vstr_bytes(&vals[s]);
                         el == vl
                             && (vl == 0
-                                || core::slice::from_raw_parts(ep, vl as usize)
-                                    == core::slice::from_raw_parts(vp, vl as usize))
+                                || sift_pg_base::guard::opt_slice(ep, vl as usize)
+                                    == sift_pg_base::guard::opt_slice(vp, vl as usize))
                     }
                     _ => e.vals[s].words[0] == vals[s].words[0],
                 };

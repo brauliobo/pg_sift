@@ -5,7 +5,6 @@ pub(crate) use crate::leaf::ops::{
 use crate::source::pred::CColView;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::slice;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_SHAPE};
@@ -67,7 +66,7 @@ pub unsafe fn sift_f2_cfilt_apply_res(
             );
             let mut count = 0u32;
             if has_recheck && !recheck.is_null() {
-                let rc_sl = slice::from_raw_parts(recheck, nw);
+                let rc_sl = sift_pg_base::guard::opt_slice(recheck, nw);
                 let mut any_rc = 0u64;
                 for w in 0..nw {
                     msk_sl[w] |= rc_sl[w];
@@ -123,12 +122,12 @@ pub unsafe fn sift_f2_colview_decoded_bytes(
         } else if !cvr.slen.is_null() {
             bytes += cnt * (size_of::<u32>() as u64);
             if !rows.is_null() {
-                let rs = slice::from_raw_parts(rows, nrows.max(0) as usize);
+                let rs = sift_pg_base::guard::opt_slice(rows, nrows.max(0) as usize);
                 for &r in rs {
                     bytes += u64::from(*cvr.slen.add(usize::from(r)));
                 }
             } else {
-                let sl = slice::from_raw_parts(cvr.slen, n.max(0) as usize);
+                let sl = sift_pg_base::guard::opt_slice(cvr.slen, n.max(0) as usize);
                 for &l in sl {
                     bytes += u64::from(l);
                 }

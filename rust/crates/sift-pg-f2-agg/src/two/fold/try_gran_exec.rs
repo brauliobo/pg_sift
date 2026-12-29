@@ -217,7 +217,10 @@ unsafe fn two_preagg_try_cube(
         let subtract = !ctx.pb.stored.is_null()
             && (*ctx.pb.stored).live
             && crate::preagg::core::source_live::elem_gran_live_ok(
-                &*ctx.pb.stored.cast::<crate::preagg::core::abi::CSiftPreaggStored>(),
+                &*ctx
+                    .pb
+                    .stored
+                    .cast::<crate::preagg::core::abi::CSiftPreaggStored>(),
                 offer,
             )
             && (!offer.dead.is_null()
@@ -229,7 +232,7 @@ unsafe fn two_preagg_try_cube(
                 || (!ctx.pb.record.is_null()
                     && ((*ctx.pb.record).link.src_ndead > 0
                         || ((*ctx.pb.record).link.flags & TWO_DERIVED_BATCH_CD) != 0)));
-        let mut spec: CSiftPreaggReadSpec = core::mem::zeroed();
+        let mut spec: CSiftPreaggReadSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut star_scratch = StarReadScratch::default();
         let mut spec_key = 0u64;
         let star = if subtract || (*ctx.pb.pp).wire_layout != TWO_PAG_WIRE_SOA {
@@ -245,7 +248,7 @@ unsafe fn two_preagg_try_cube(
             )
         };
         if ctx.pb.nn_check_cube >= 0 {
-            let mut gn = core::mem::zeroed();
+            let mut gn = sift_pg_f2_storage::host::SiftPreaggGranNulls { n: 0, pat: [0; 3] };
             let got = sift_f2pg_two_gran_nulls_read(
                 read_rel,
                 ctx.pb.pp,
@@ -269,7 +272,7 @@ unsafe fn two_preagg_try_cube(
                 return false;
             }
             if !(*ctx.ext).pair_rollup_ok {
-                let mut gn = core::mem::zeroed();
+                let mut gn = sift_pg_f2_storage::host::SiftPreaggGranNulls { n: 0, pat: [0; 3] };
                 let got = sift_f2pg_two_gran_nulls_read(
                     read_rel,
                     ctx.pb.pp,
@@ -348,7 +351,7 @@ unsafe fn two_preagg_try_cube(
                 }
                 let reads = reads_for_aggs(
                     &*cd,
-                    core::slice::from_raw_parts((*ctx.outer_spec).agg, na),
+                    sift_pg_base::guard::opt_slice((*ctx.outer_spec).agg, na),
                     &ctx.pb.meas[..na],
                     ctx.pb.nn_meas,
                     has_bin,

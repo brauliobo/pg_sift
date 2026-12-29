@@ -16,7 +16,7 @@ use crate::scan::ord_exec::{
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostF2Scan, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{ord_fan_in_window, ord_heap_heapify, ord_heap_sift_down};
 #[repr(C)]
@@ -107,7 +107,7 @@ unsafe fn heap_prime(os: *mut c_void, err: *mut SiftErrBuf) {
         }
         (*ordered).nheap = nheap as i32;
         if nheap >= 2 {
-            let slice = slice::from_raw_parts_mut(heap_ptr, nheap);
+            let slice = sift_pg_base::guard::opt_slice_mut(heap_ptr, nheap);
             ord_heap_heapify(slice, |a, b| heap_before(os, a, b));
         }
     }
@@ -177,7 +177,7 @@ unsafe fn ord_next(scan: *mut HostF2Scan, os: *mut c_void, err: *mut SiftErrBuf)
             (*ordered).nheap = nheap;
         }
         if nheap > 0 {
-            let slice = slice::from_raw_parts_mut(heap_ptr, nheap as usize);
+            let slice = sift_pg_base::guard::opt_slice_mut(heap_ptr, nheap as usize);
             ord_heap_sift_down(slice, 0, |a, b| heap_before(os, a, b));
         }
         true

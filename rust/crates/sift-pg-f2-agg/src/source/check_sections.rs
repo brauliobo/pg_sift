@@ -49,7 +49,7 @@ unsafe fn push_vec_bytes(ctx: *mut c_void, ptr_in: *const u8, len: u32) {
     }
     unsafe {
         let out = &mut *(ctx as *mut Vec<u8>);
-        let slice = core::slice::from_raw_parts(ptr_in, len as usize);
+        let slice = sift_pg_base::guard::opt_slice(ptr_in, len as usize);
         out.extend_from_slice(slice);
     }
 }
@@ -120,7 +120,7 @@ fn load_gran_descs(p: &F2RsAuxPartC) -> Vec<AuxGranDesc> {
     if p.dir_raw.is_null() || ng == 0 {
         return Vec::new();
     }
-    let raw = unsafe { core::slice::from_raw_parts(p.dir_raw, ng * GRAN_DESC_BYTES) };
+    let raw = unsafe { sift_pg_base::guard::opt_slice(p.dir_raw, ng * GRAN_DESC_BYTES) };
     let mut out = Vec::with_capacity(ng);
     for g in 0..ng {
         let b = &raw[g * GRAN_DESC_BYTES..];
@@ -169,7 +169,7 @@ pub unsafe fn sift_f2rs_aux_check_builtin(
         let dict_n = if p.dict_n.is_null() {
             None
         } else {
-            Some(core::slice::from_raw_parts(p.dict_n, p.ncols as usize))
+            Some(sift_pg_base::guard::opt_slice(p.dict_n, p.ncols as usize))
         };
         (p, h, dir, dict_n, opt_slice(sec, len as usize))
     };

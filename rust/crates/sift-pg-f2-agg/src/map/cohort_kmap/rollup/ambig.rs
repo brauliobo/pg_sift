@@ -33,6 +33,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::host::{
     CPdlLookupEntry, CPdlLookupKey, sift_derived_cache_entity, sift_derived_cache_probe,
 };
+use sift_pg_f2_storage::storage::abi::DerivedStrHdr;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
 use sift_pg_f2_storage::storage::granule::core::{
     sift_rs_granule_chunk_len, sift_rs_granule_f8, sift_rs_granule_ints, sift_rs_granule_tags,
@@ -201,8 +202,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                 let raw = dlh_raw_key_leaf(h);
                 let nout = dlh_n_out(h);
                 let lrel = dlh_lookup_relid(h);
-                let key1 =
-                    core::ptr::read_unaligned((h as *const _ as *const u8).add(128).cast::<i16>());
+                let key1 = h.lk_key_attnum[1];
                 let exc_has = |l: c_int| {
                     sift_f2_exc_has(ctx.pb.pbind.exc.cast(), ctx.pb.pbind.nexc, offer.g, l)
                 };
@@ -563,8 +563,9 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                             return false;
                         }
                         if !attr_ptr.is_null() {
-                            attr_len = *attr_ptr.cast::<u32>();
-                            attr_p = attr_ptr.byte_add(8).cast::<c_char>();
+                            let hdr = attr_ptr.cast::<DerivedStrHdr>();
+                            attr_len = (*hdr).len;
+                            attr_p = hdr.add(1).cast::<c_char>();
                         }
                     }
 
@@ -633,9 +634,9 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                                     {
                                         let op = (*entry).out[oi];
                                         if !op.is_null() {
-                                            let olen = *op.cast::<u32>() as usize;
-                                            *slot =
-                                                Some(opt_slice(op.byte_add(8).cast::<u8>(), olen));
+                                            let hdr = op.cast::<DerivedStrHdr>();
+                                            let olen = (*hdr).len as usize;
+                                            *slot = Some(opt_slice(hdr.add(1).cast::<u8>(), olen));
                                         }
                                     }
                                 }

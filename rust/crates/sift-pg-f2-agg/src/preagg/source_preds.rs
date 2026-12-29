@@ -3,7 +3,7 @@ use crate::preagg::elem::preds::sift_agg_preagg_pred_on_dim;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::source::pred::CSiftPredSet;
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_PCUBE_KIND;
 pub use sift_pg_f2_scope::shared::CSiftPreaggBindLayout;
 pub use sift_pg_f2_storage::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
@@ -58,7 +58,7 @@ pub unsafe fn sift_preagg_cube_covers_preds(
         let ps = if npred <= 0 || preds.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(preds, npred as usize)
+            sift_pg_base::guard::opt_slice(preds, npred as usize)
         };
         let (mut uncovered, mut decided_ok) = (0i32, true);
         let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);

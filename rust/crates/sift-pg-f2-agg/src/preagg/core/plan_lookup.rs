@@ -75,7 +75,7 @@ impl Default for PreaggPlanCand {
             group_leaf: -1,
             lookup_raw_leaf: [-1, -1],
             lookup_ncols: 0,
-            lookup_cube: unsafe { core::mem::zeroed() },
+            lookup_cube: sift_pg_base::zero::FromZeros::new_zeroed(),
             lookup_relid: [0, 0],
             indpred: 0,
             relname: 0,
@@ -396,7 +396,8 @@ unsafe fn lookup_col_match(
         if c.derive > 0 {
             let d = &spec.derive[(c.derive - 1) as usize];
             if d.kind == SVD_PG_EXPR {
-                let mut it: Box<CSiftAggPgItem> = Box::new(core::mem::zeroed());
+                let mut it: Box<CSiftAggPgItem> =
+                    Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
                 sift_agg_pgexpr_item(
                     ptr::from_ref(spec),
                     ptr::from_ref(d),
@@ -470,7 +471,7 @@ unsafe fn lookup_expr_match(
         let nv = pg_list_len(vars.cast());
         let mut res = want_all;
         for i in 0..nv {
-            let mut v = core::mem::zeroed();
+            let mut v = sift_pg_base::zero::FromZeros::new_zeroed();
             sift_pg_pp_node_view(pg_list_nth(vars.cast(), i), false, &mut v);
             let ridx = v.subkind - 1;
             if ridx >= 0 && ridx < x.nrcol {

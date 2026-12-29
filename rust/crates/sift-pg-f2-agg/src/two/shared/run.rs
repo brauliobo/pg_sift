@@ -302,8 +302,9 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
                     ptr::null()
                 };
                 sift_pg_base::guard::write_opt(used_fallback, false);
-                let mut run = Box::<CTwoUnRun>::new(core::mem::zeroed());
-                let mut ctx = Box::<CTwoPreaggCtx>::new(core::mem::zeroed());
+                let mut run = Box::<CTwoUnRun>::new(sift_pg_base::zero::FromZeros::new_zeroed());
+                let mut ctx =
+                    Box::<CTwoPreaggCtx>::new(sift_pg_base::zero::FromZeros::new_zeroed());
                 let mut init_ok = false;
                 sift_r3_rs_two_preagg_ctx_init(
                     (&mut *ctx as *mut CTwoPreaggCtx).cast(),
@@ -393,7 +394,7 @@ pub(super) unsafe fn cov_add(
                 .iter()
                 .map(|ent| (ent.part_gen, ent.granule))
                 .collect();
-            let hts = core::slice::from_raw_parts_mut(ht, hcap);
+            let hts = sift_pg_base::guard::opt_slice_mut(ht, hcap);
             cov_rehash(&pairs, hts);
             if !cov.ht.is_null() {
                 sift_f2pg_two_pfree(cov.ht.cast());
@@ -426,15 +427,15 @@ pub(super) unsafe fn cov_add(
             }
             months_to_day_bounds(
                 opt_slice((*mp).months, nm),
-                core::slice::from_raw_parts_mut(e.day_lo, nm),
-                core::slice::from_raw_parts_mut(e.day_hi, nm),
+                sift_pg_base::guard::opt_slice_mut(e.day_lo, nm),
+                sift_pg_base::guard::opt_slice_mut(e.day_hi, nm),
             );
             if cov.date_leaf < 0 {
                 cov.date_leaf = (*mp).date_leaf;
             }
         }
         cov.nentries += 1;
-        let hts = core::slice::from_raw_parts_mut(cov.ht, (cov.hmask + 1) as usize);
+        let hts = sift_pg_base::guard::opt_slice_mut(cov.ht, (cov.hmask + 1) as usize);
         cov_insert_one(hts, part_gen, granule, cov.nentries as u32);
         sift_f2pg_two_mcxt_switch(old);
     }

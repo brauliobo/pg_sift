@@ -125,7 +125,7 @@ pub(crate) unsafe fn two_preagg_build_comp_index(
         }
         let cell_sz = ccd.cell_size();
         let nd = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
-        let sl = core::slice::from_raw_parts_mut(slots, size as usize);
+        let sl = sift_pg_base::guard::opt_slice_mut(slots, size as usize);
         let cells = cg.cells.cast::<u8>();
         comp_index_build(
             cg.ncells,

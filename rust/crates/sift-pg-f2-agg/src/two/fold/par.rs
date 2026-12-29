@@ -347,7 +347,7 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
         let cdr = &*cd;
         let grpr = &*grp;
         let fcnt = two_preagg_cell_fcnt(cdr, pb, grp);
-        let outs = core::slice::from_raw_parts_mut(out, na);
+        let outs = sift_pg_base::guard::opt_slice_mut(out, na);
         let meas_ptr = |m: c_int| {
             if pb.is_list {
                 pag_fact_meas(cdr, grp, m)
@@ -496,8 +496,8 @@ pub(crate) unsafe fn two_preagg_scale_accs(
                 v1: ac[j].v1,
             });
         }
-        let descs_init = core::slice::from_raw_parts(descs.as_ptr().cast::<TwoAggDesc>(), na);
-        let tvec_init = core::slice::from_raw_parts_mut(tvec.as_mut_ptr().cast::<TwoAcc>(), na);
+        let descs_init = sift_pg_base::guard::opt_slice(descs.as_ptr().cast::<TwoAggDesc>(), na);
+        let tvec_init = sift_pg_base::guard::opt_slice_mut(tvec.as_mut_ptr().cast::<TwoAcc>(), na);
         if !scale_two_accs(descs_init, tvec_init, exact_float, mult) {
             sift_f2pg_two_err_op(1, ptr::null(), err);
             return;
@@ -664,7 +664,7 @@ fn project_native(
             if kind == TWO_KEY_DIM {
                 let kp = key.unwrap();
                 let mut ok = 0u64;
-                let mut tmp: CSiftVec = core::mem::zeroed();
+                let mut tmp: CSiftVec = sift_pg_base::zero::FromZeros::new_zeroed();
                 tmp.data = dst.cast();
                 tmp.valid = &raw mut ok;
                 tmp.r#type = v.r#type;
@@ -872,7 +872,8 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
         for j in 0..na_descs {
             descs_buf[j].write(two_agg_desc_at(ctx, Some(&f.bind), j));
         }
-        let descs = core::slice::from_raw_parts(descs_buf.as_ptr().cast::<TwoAggDesc>(), na_descs);
+        let descs =
+            sift_pg_base::guard::opt_slice(descs_buf.as_ptr().cast::<TwoAggDesc>(), na_descs);
         for &c in sift_pg_base::guard::opt_slice(f.sel, f.nsel as usize) {
             let grp_p = pag_group(cd, f.gran.cells, c);
             let grp = &*grp_p;

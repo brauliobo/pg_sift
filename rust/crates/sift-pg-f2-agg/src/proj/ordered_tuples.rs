@@ -464,7 +464,7 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
     nkeys: c_int,
 ) -> CSiftF2KeyRange {
     unsafe {
-        let mut out: CSiftF2KeyRange = core::mem::zeroed();
+        let mut out: CSiftF2KeyRange = sift_pg_base::zero::FromZeros::new_zeroed();
 
         pg_global::call(|eb| {
             let mut fr_ptr1: *mut u8 = core::ptr::null_mut();

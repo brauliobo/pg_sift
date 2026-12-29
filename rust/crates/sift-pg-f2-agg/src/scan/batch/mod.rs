@@ -9,7 +9,6 @@ use crate::map::abi::make_str_view;
 use crate::source::pred::CColView;
 pub use bridge::*;
 use core::ffi::c_int;
-use core::slice;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE};
 use sift_abi::format::SIFT_ZONE_NONE;
@@ -38,14 +37,14 @@ unsafe fn view<'a, T>(p: *const T, n: usize) -> &'a [T] {
     if n == 0 {
         &[]
     } else {
-        unsafe { slice::from_raw_parts(p, n) }
+        unsafe { sift_pg_base::guard::opt_slice(p, n) }
     }
 }
 unsafe fn view_mut<'a, T>(p: *mut T, n: usize) -> &'a mut [T] {
     if n == 0 {
         &mut []
     } else {
-        unsafe { slice::from_raw_parts_mut(p, n) }
+        unsafe { sift_pg_base::guard::opt_slice_mut(p, n) }
     }
 }
 pub(crate) unsafe fn source_fill_col_rust(

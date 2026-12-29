@@ -763,7 +763,8 @@ pub(super) unsafe fn fold_derived(
             !(*offer).gd.is_null()
                 && par.stored.live
                 && ((!(*offer).patch.is_null()
-                    && ((*(*offer).patch.cast::<crate::preagg::live::CLiveGranMap>()).attnum_bloom
+                    && ((*(*offer).patch.cast::<crate::preagg::live::CLiveGranMap>())
+                        .attnum_bloom
                         & par.stored.att_bloom)
                         != 0)
                     || (*offer).pend_hit

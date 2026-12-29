@@ -147,13 +147,13 @@ unsafe fn hook_unpack_group_hdr(
         let is_legacy = (SIFT_PREAGG_V2_VERSION..=SIFT_PREAGG_V2_PACKED_VERSION).contains(&version);
         if !is_legacy {
             {
-                let b = core::slice::from_raw_parts(raw, 144);
+                let b = sift_pg_base::guard::opt_slice(raw, 144);
                 *null_mask_out = u16::from_ne_bytes([b[8], b[9]]);
                 ptr::copy_nonoverlapping(raw.add(16), keys_out.cast::<u8>(), 16 * 8);
             }
         } else {
             {
-                let b = core::slice::from_raw_parts(raw, 48);
+                let b = sift_pg_base::guard::opt_slice(raw, 48);
                 *null_mask_out = u16::from(b[8]);
                 ptr::write_bytes(keys_out, 0, 16);
                 ptr::copy_nonoverlapping(raw.add(16), keys_out.cast::<u8>(), 4 * 8);

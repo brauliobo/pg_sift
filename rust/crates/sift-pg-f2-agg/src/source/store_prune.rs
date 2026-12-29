@@ -1,5 +1,4 @@
 use core::ffi::c_int;
-use core::slice;
 pub use sift_pg_f2_storage::host::CSiftStoreTimeWindow;
 pub unsafe fn sift_store_time_may_hold(
     w: *const CSiftStoreTimeWindow,
@@ -21,6 +20,6 @@ pub unsafe fn sift_store_gen_skipped(gens: *const u64, n: c_int, part_gen: u64) 
     if gens.is_null() || n <= 0 {
         return false;
     }
-    let sl = unsafe { slice::from_raw_parts(gens, n as usize) };
+    let sl = unsafe { sift_pg_base::guard::opt_slice(gens, n as usize) };
     sl.binary_search(&part_gen).is_ok()
 }

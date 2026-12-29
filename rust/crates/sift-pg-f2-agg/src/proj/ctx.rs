@@ -225,7 +225,8 @@ pub unsafe fn sift_r3_pg_proj_plan_rest_rows(
             return all;
         }
         let old = f2_mcxt_switch(cx);
-        let mut c_buf: crate::proj::ctx_key::CSiftAggProjCtx = core::mem::zeroed();
+        let mut c_buf: crate::proj::ctx_key::CSiftAggProjCtx =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let mut r = all;
         let (mut bytes, mut opened) = (0.0f64, false);
         let st = crate::proj::ctx_key::sift_r3_rs_proj_ctx_open(
@@ -350,7 +351,7 @@ fn f2as_excl_int_val(t: u32, d: u64) -> i64 {
 }
 unsafe fn f2as_excl_bytes_val(kc: u32, d: u64, err: &mut SiftErrBuf) -> CSiftProjConst {
     unsafe {
-        let mut out = core::mem::zeroed::<CSiftProjConst>();
+        let mut out = <CSiftProjConst as sift_pg_base::zero::FromZeros>::new_zeroed();
         if kc == 6 {
             out.s = d as usize as *const c_char;
             out.len = UUID_LEN;
@@ -416,14 +417,15 @@ pub unsafe fn sift_r3_pg_proj_key_fill_vals(
                         if sift_f2as_numeric_bounds(&mut nr, err) != SiftStatus::Ok || !nr.fits {
                             good = false;
                         } else if nr.lower == nr.upper {
-                            let mut c = core::mem::zeroed::<CSiftProjConst>();
+                            let mut c =
+                                <CSiftProjConst as sift_pg_base::zero::FromZeros>::new_zeroed();
                             c.i = nr.lower;
 
                             *vals.add(n) = c;
                             n += 1;
                         }
                     } else if kc == 1 {
-                        let mut c = core::mem::zeroed::<CSiftProjConst>();
+                        let mut c = <CSiftProjConst as sift_pg_base::zero::FromZeros>::new_zeroed();
                         c.i = f2as_excl_int_val(arg, ej);
 
                         *vals.add(n) = c;
@@ -437,7 +439,8 @@ pub unsafe fn sift_r3_pg_proj_key_fill_vals(
                         if v.is_nan() {
                             good = false;
                         } else {
-                            let mut c = core::mem::zeroed::<CSiftProjConst>();
+                            let mut c =
+                                <CSiftProjConst as sift_pg_base::zero::FromZeros>::new_zeroed();
                             c.f = v;
 
                             *vals.add(n) = c;
@@ -481,13 +484,13 @@ pub unsafe fn sift_r3_pg_proj_key_fill_vals(
             } else {
                 f64::from_bits(sk_arg)
             };
-            let mut c = core::mem::zeroed::<CSiftProjConst>();
+            let mut c = <CSiftProjConst as sift_pg_base::zero::FromZeros>::new_zeroed();
             c.f = v;
 
             *vals = c;
             ok = true;
         } else if kc == 1 {
-            let mut c = core::mem::zeroed::<CSiftProjConst>();
+            let mut c = <CSiftProjConst as sift_pg_base::zero::FromZeros>::new_zeroed();
             c.i = f2as_excl_int_val(arg, sk_arg);
 
             *vals = c;
@@ -624,7 +627,8 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
                 err,
             );
             let dir = gdr_ptr2.cast::<CGranuleDesc>();
-            let mut offer: crate::preagg::elem_month::CSiftF2GranOffer = core::mem::zeroed();
+            let mut offer: crate::preagg::elem_month::CSiftF2GranOffer =
+                sift_pg_base::zero::FromZeros::new_zeroed();
             {
                 offer.rel = base.cast();
                 offer.part = part.cast();

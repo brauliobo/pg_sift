@@ -10,7 +10,7 @@ pub use agg_zones::*;
 pub use batch::*;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 pub use ext_preds::*;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
@@ -290,7 +290,7 @@ unsafe fn zone_admits(
                 let keep = if !z.sip.is_null() {
                     sift_sip_probe_granule(z.sip.cast(), zmin, zmax, z.sip_stats.cast())
                 } else {
-                    let sl = slice::from_raw_parts(z.set, z.nset as usize);
+                    let sl = sift_pg_base::guard::opt_slice(z.set, z.nset as usize);
                     set_meets_i64(sl, zmin, zmax)
                 };
                 if !keep {

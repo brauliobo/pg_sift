@@ -5,7 +5,7 @@ use crate::consts::{
 use crate::consts::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_KEY_NULLS_FIRST;
 use sift_abi::pg::{BLCKSZ, BPCHAROID, TEXTOID, VARCHAROID};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -76,6 +76,7 @@ pub struct CSiftAggProjCtx {
     pub src: *mut CSiftAggProjSource,
     pub nsrc: c_int,
 }
+sift_pg_base::from_zeros!(CSiftAggProjCtx);
 const _: () = {
     assert!(size_of::<CSiftProjServeIn>() == 48);
     assert!(size_of::<CSiftAggProjSource>() == 408);
@@ -295,7 +296,7 @@ pub unsafe extern "C" fn sift_agg_proj_served_gens(
                     n += 1;
                 }
             }
-            slice::from_raw_parts_mut(gens, n).sort_unstable();
+            sift_pg_base::guard::opt_slice_mut(gens, n).sort_unstable();
         }
         sift_pg_base::guard::write_opt(n_out, n as c_int);
         gens

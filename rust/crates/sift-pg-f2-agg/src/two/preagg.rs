@@ -247,9 +247,9 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
                 sift_f2as_pg_mcxt_delete(scratch, err);
                 return ptr::null();
             }
-            let mut cd_filter: CSiftColDeltaGranMap = core::mem::zeroed();
+            let mut cd_filter: CSiftColDeltaGranMap = sift_pg_base::zero::FromZeros::new_zeroed();
             cd_filter.attnum_bloom = part_cd;
-            let mut offer: CSiftF2GranOffer = core::mem::zeroed();
+            let mut offer: CSiftF2GranOffer = sift_pg_base::zero::FromZeros::new_zeroed();
             offer.rel = base.cast();
             offer.part = por_ptr3.cast();
             offer.desc = desc.cast();
@@ -582,7 +582,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 valid: valid.cast(),
                 dense: true,
                 r#type: etype,
-                ..core::mem::zeroed()
+                ..sift_pg_base::zero::FromZeros::new_zeroed()
             };
         }
         let upipe = (*run).pipe;

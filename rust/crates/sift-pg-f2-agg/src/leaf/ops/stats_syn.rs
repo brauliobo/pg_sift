@@ -268,7 +268,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
 ) -> bool {
     unsafe {
         let oa = leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast()).query();
-        let mut it: CSiftColDeltaPatchIter = core::mem::zeroed();
+        let mut it: CSiftColDeltaPatchIter = sift_pg_base::zero::FromZeros::new_zeroed();
         let _init = leaf::preaggregate::ColDeltaPatchesOf::new(
             i32::from(attno),
             (&raw mut it).cast(),

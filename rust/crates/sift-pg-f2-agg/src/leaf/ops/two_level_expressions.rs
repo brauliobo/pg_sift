@@ -64,7 +64,7 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
         if quals.is_null() {
             return false;
         }
-        let mut inp: CSiftAggInput = core::mem::zeroed();
+        let mut inp: CSiftAggInput = sift_pg_base::zero::FromZeros::new_zeroed();
         let _ii = lcall!(
             err,
             leaf::custom_scan::AggInputInitRel::new(
@@ -167,8 +167,16 @@ pub(crate) unsafe fn sift_f2pg_two_derived_meta(
             ..Default::default()
         }
     );
+    #[repr(C)]
+    struct CColMetaSlabEndView {
+        _pad: [u8; 80],
+        meta_slab_end: u32,
+    }
+    const _: () = assert!(core::mem::offset_of!(CColMetaSlabEndView, meta_slab_end) == 80);
     let meta = unsafe { &*meta_out };
-    let meta_slab_end = unsafe { ptr::read_unaligned(meta_out.byte_add(80).cast::<u32>()) };
+    let meta_slab_end = unsafe {
+        ptr::addr_of!((*meta_out.cast::<CColMetaSlabEndView>()).meta_slab_end).read_unaligned()
+    };
     unsafe {
         *total_blocks_out = rm.value0 as f64;
         *meta_slab_end_out = f64::from(meta_slab_end);

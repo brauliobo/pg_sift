@@ -447,7 +447,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
         let sync_only = (*batch_ptr).threads < 2;
         let (budget, key_mask) = ((*batch_ptr).budget, (*batch_ptr).key_mask);
         let gd = if offer.gd.is_null() {
-            core::mem::zeroed()
+            sift_pg_base::zero::FromZeros::new_zeroed()
         } else {
             *offer.gd.cast::<CSiftGranuleDesc>()
         };

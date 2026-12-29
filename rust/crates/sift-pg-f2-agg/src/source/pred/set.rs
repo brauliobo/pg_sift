@@ -7,7 +7,7 @@ use crate::proj::merge::proj_phase_visit as pred_phase_visit;
 use crate::source::predicate_sets::{SIFT_LIKE_MAYBE, SIFT_LIKE_YES};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
 #[cfg(not(feature = "testing"))]
@@ -74,7 +74,7 @@ fn pred_hash_fill(ps: &mut CSiftPredSet, p: &SiftColPred, kind: ValKind) -> bool
         if nvals == 0 || p.vals.is_null() {
             return true;
         }
-        let vals = slice::from_raw_parts(p.vals, nvals);
+        let vals = sift_pg_base::guard::opt_slice(p.vals, nvals);
         let cap_half = ps.mask.div_ceil(2);
         let mut count = 0u32;
         for (j, vj) in vals.iter().enumerate() {
@@ -178,7 +178,7 @@ pub unsafe extern "C" fn sift_f2_pred_i64_set(
             if cap > 0 && !pr.vals.is_null() && pr.nvals > 0 {
                 psr.ivals = host_alloc_in(psr.cx, cap * size_of::<i64>(), 8, false).cast::<i64>();
                 if !psr.ivals.is_null() {
-                    let vals = slice::from_raw_parts(pr.vals, pr.nvals as usize);
+                    let vals = sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize);
                     let (mut count, mut sorted) = (0usize, 0usize);
                     for vj in vals {
                         if vj.isnull {
@@ -186,13 +186,13 @@ pub unsafe extern "C" fn sift_f2_pred_i64_set(
                         }
                         let v = vj.v.i;
                         if count == cap && count != sorted {
-                            let sl = slice::from_raw_parts_mut(psr.ivals, count);
+                            let sl = sift_pg_base::guard::opt_slice_mut(psr.ivals, count);
                             let u = unique_ints(sl);
                             sorted = u;
                             count = u;
                         }
                         if sorted > 0 {
-                            let sorted_sl = slice::from_raw_parts(psr.ivals, sorted);
+                            let sorted_sl = sift_pg_base::guard::opt_slice(psr.ivals, sorted);
                             if set_meets_i64(sorted_sl, v, v) {
                                 continue;
                             }
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_f2_pred_i64_set(
                         count += 1;
                     }
                     if !psr.ivals.is_null() {
-                        let sl = slice::from_raw_parts_mut(psr.ivals, count);
+                        let sl = sift_pg_base::guard::opt_slice_mut(psr.ivals, count);
                         let uniq = unique_ints(sl);
                         psr.nivals = uniq as u32;
                         let bytes = uniq.max(1) * size_of::<i64>();
@@ -246,7 +246,7 @@ unsafe fn pred_set_contains(
                 && psr.slots.is_null()
                 && !psr.ivals.is_null()
             {
-                let ivals = slice::from_raw_parts(psr.ivals, psr.nivals as usize);
+                let ivals = sift_pg_base::guard::opt_slice(psr.ivals, psr.nivals as usize);
                 return set_meets_i64(ivals, iv, iv);
             }
             if !psr.slots.is_null() {
@@ -269,7 +269,7 @@ unsafe fn pred_set_contains(
         if pr.nvals <= 0 || pr.vals.is_null() {
             return false;
         }
-        let vals = slice::from_raw_parts(pr.vals, pr.nvals as usize);
+        let vals = sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize);
         vals.iter().any(|vj| !vj.isnull && matches(vj))
     }
 }
@@ -428,8 +428,8 @@ pub unsafe fn str_pred_in_inner(
                     return true;
                 }
                 let (sa, sb) = (
-                    slice::from_raw_parts(s.cast::<u8>(), v.len as usize),
-                    slice::from_raw_parts(v.v.s.cast::<u8>(), v.len as usize),
+                    sift_pg_base::guard::opt_slice(s.cast::<u8>(), v.len as usize),
+                    sift_pg_base::guard::opt_slice(v.v.s.cast::<u8>(), v.len as usize),
                 );
                 sa == sb
             }
@@ -443,8 +443,8 @@ pub unsafe fn str_pred_in_inner(
                 }
                 let off = (len - v.len) as usize;
                 let (sa, sb) = (
-                    slice::from_raw_parts(s.cast::<u8>().add(off), v.len as usize),
-                    slice::from_raw_parts(v.v.s.cast::<u8>(), v.len as usize),
+                    sift_pg_base::guard::opt_slice(s.cast::<u8>().add(off), v.len as usize),
+                    sift_pg_base::guard::opt_slice(v.v.s.cast::<u8>(), v.len as usize),
                 );
                 sa == sb
             }

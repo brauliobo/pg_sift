@@ -14,7 +14,7 @@ pub(crate) use crate::map::dim::{sift_agg_map_cell_notnull, sift_agg_map_dim_ldi
 use crate::map::emit::sift_agg_map_dim_batch_reset;
 use crate::map::kmap::sift_agg_map_dim_kdim_first;
 pub(crate) use crate::map::kmap::sift_agg_map_dim_kdim_next;
-use crate::preagg::cells::CSiftPreaggMeasure;
+use crate::preagg::cells::pag_measure;
 use crate::preagg::dist::sift_agg_preagg_dist3_cells_ok;
 use crate::preagg::dist::verify::elem_cell_passes_inner;
 pub(crate) use crate::preagg::elem::range::sift_agg_preagg_mapped_masks_pass;
@@ -216,9 +216,7 @@ unsafe fn cell_acc_impl(
         }
         if meas == MAP_ROWS_ONLY {
             ar.n = if mr.pb.nn_meas >= 0 && mr.pb.nn_dim < 0 && !mr.pb.enum_direct {
-                let pm = grp
-                    .byte_add(144 + (mr.pb.nn_meas as usize) * 48)
-                    .cast::<CSiftPreaggMeasure>();
+                let pm = pag_measure(grp, mr.pb.nn_meas);
                 (*pm).count_nonnull as i64
             } else {
                 n as i64
@@ -241,9 +239,7 @@ unsafe fn cell_acc_impl(
                 n as i64
             };
         } else if whole {
-            let pm = grp
-                .byte_add(144 + (meas as usize) * 48)
-                .cast::<CSiftPreaggMeasure>();
+            let pm = pag_measure(grp, meas);
             let a = (*mr.spec).agg.add(j).cast::<u8>();
             if !crate::preagg::cells::sift_agg_preagg_try_meas_acc(a.cast(), pm, out) {
                 sift_pg_map_float_overflow(err);
@@ -296,9 +292,7 @@ unsafe fn push_bins_impl(
     err: *mut SiftErrBuf,
 ) -> u32 {
     unsafe {
-        let bins = &*grp
-            .byte_add(144 + ((*cd).nmeasures as usize) * 48)
-            .cast::<[u32; 5]>();
+        let bins = &*pag_measure(grp, c_int::from((*cd).nmeasures)).cast::<[u32; 5]>();
         let (mut left, mut whole) = ((*grp).row_count, true);
         let naggs = (*(*m).spec).naggs.max(0) as usize;
         for b in 0..=SIFT_PAG_NBINS {
@@ -462,9 +456,7 @@ pub(crate) unsafe fn fold_cell_one_impl(
                 return n;
             }
             if (*m).pb.bcol >= 0 && (*m).pb.bin_direct {
-                let bins = &*grp
-                    .byte_add(144 + ((*cd).nmeasures as usize) * 48)
-                    .cast::<[u32; 5]>();
+                let bins = &*pag_measure(grp, c_int::from((*cd).nmeasures)).cast::<[u32; 5]>();
                 let Some((bcnt, wcnt)) =
                     map_bin_direct_counts(bins, (*grp).row_count, (*m).pb.where_bin_mask)
                 else {

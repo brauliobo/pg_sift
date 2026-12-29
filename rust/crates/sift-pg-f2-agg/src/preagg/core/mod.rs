@@ -299,11 +299,11 @@ pub(crate) unsafe fn preagg_begin_inner(
         par.pcx = pg_mcxt_create_exact(cur_cx, c"sift agg preagg part".as_ptr(), &mut *err);
         par.gcx = pg_mcxt_create_exact(cur_cx, c"sift agg preagg granule".as_ptr(), &mut *err);
         return_on_error!(err, ptr::null_mut());
-        par.kb = pg_alloc_cur(10792, true).cast(); // sizeof(KeyBatch) == 10792, data@2312
-        let kb_data = par.kb.byte_add(2312).cast::<*mut c_void>();
+        let kb = pg_alloc_cur(size_of::<abi::CKeyBatch>(), true).cast::<abi::CKeyBatch>();
+        par.kb = kb.cast();
         for i in 0..(sr.nkeys.max(0) as usize) {
             let sz = SIFT_VEC_LEN * vec_cell_size(par.key_type[i]) + SIFT_VEC_PAD;
-            *kb_data.add(i) = pg_alloc_aligned(sz, SIFT_VEC_ALIGN, err);
+            (*kb).data[i] = pg_alloc_aligned(sz, SIFT_VEC_ALIGN, err).cast();
             let mut bin: *const c_void = ptr::null();
             sift_pg_pp_call_c(
                 4,

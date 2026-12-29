@@ -522,7 +522,7 @@ unsafe fn derive_joined(s: *mut CAggScan, r: *const CAggRaises, i: c_int, err: *
         let spec = &*sr.spec;
         let x = &*spec.ext;
         let p = &*sr.pipe.cast::<CSiftAggPipe>();
-        let mut none: CSiftBatchSel = core::mem::zeroed();
+        let mut none: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
         none.n_raw = sr.bs.n_raw;
         let nd = sr.nderived.max(0) as usize;
         let mut joined = vec![false; nd.max(1)];
@@ -592,7 +592,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                 return false;
             }
         }
-        let mut g: CSiftAggPipeGate = core::mem::zeroed();
+        let mut g: CSiftAggPipeGate = sift_pg_base::zero::FromZeros::new_zeroed();
         g.raise = (raise_late_row_cb as *const u8).cast();
         g.raise_arg = ptr::addr_of!(lr).cast();
         for d in 0..(x.ndims.max(0) as usize) {

@@ -94,7 +94,8 @@ unsafe fn f2as_row_bound_err(
             if xtime_pair(br.result, t) {
                 return false;
             }
-            let mut cv: sift_pg_col::host::types::CColValue = core::mem::zeroed();
+            let mut cv: sift_pg_col::host::types::CColValue =
+                sift_pg_base::zero::FromZeros::new_zeroed();
             let mut kr = expr::F2AsKeyValue {
                 type_id: t,
                 datum: marg,

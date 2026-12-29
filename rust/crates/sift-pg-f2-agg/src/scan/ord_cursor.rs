@@ -5,7 +5,7 @@ use crate::scan::ord_exec::{
     ord_cur_load_impl, ord_sink_impl, ord_slab_restore_impl, ord_slab_seek_impl,
 };
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{OrdWin, ord_cur_granule_lookup, ord_req_keep, ord_row_cmp_keys};
 #[repr(C)]
@@ -66,7 +66,7 @@ pub(crate) unsafe fn ord_cur_granule(cursor: &OrderedCursor, gi: u32) -> u32 {
             sift_pg_base::guard::opt_slice(items, nspans),
         );
         let ends = if !ends_ptr.is_null() {
-            Some(slice::from_raw_parts(ends_ptr, nspans))
+            Some(sift_pg_base::guard::opt_slice(ends_ptr, nspans))
         } else {
             None
         };

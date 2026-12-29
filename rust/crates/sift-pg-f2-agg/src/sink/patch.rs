@@ -18,8 +18,9 @@ use crate::sink::slice::{
     OFF_KEY_LEAF, OFF_KINDS, OFF_L0_HEAD, OFF_LIST, OFF_MBITS, OFF_MCUR, OFF_MCUR_ON, OFF_N,
     OFF_NAN, OFF_NCHILD_CUR, OFF_PART, OFF_PCX, OFF_PD, OFF_PI, OFF_PIN, OFF_PLAN, OFF_PRUNE,
     OFF_PX, OFF_SLAB_PENDING, OFF_SLICE_OFF, OFF_SNAP, OFF_SPEC, OFF_STAGED_PX, OFF_STATS, OFF_TIX,
-    OFF_VALID, OFF_VEC, OFF_XTAG, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL,
-    SIFT_GRAN_VEC_CURSOR_SIZE, pull_field, pull_field_mut, pull_put_cell_impl, pull_spec,
+    OFF_VALID, OFF_VEC, OFF_XC, OFF_XTAG, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG,
+    SIFT_CDCOL_IS_NULL, SIFT_GRAN_VEC_CURSOR_SIZE, STAT_CACHE, pull_field, pull_field_mut,
+    pull_put_cell_impl, pull_spec,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -56,7 +57,6 @@ const OFF_UNIT_TV: usize = 4768;
 const OFF_UNIT_PD: usize = 5080;
 const OFF_UNIT_LIST: usize = 5048;
 const OFF_UNIT_PART: usize = 5392;
-const OFF_XC: usize = 48;
 use crate::consts::SIFT_GVIS_HEAP;
 use crate::scan::fill::scan::CSiftParPartRef;
 use sift_abi::col::SIFT_COLTAG_UNSURE;
@@ -194,7 +194,7 @@ pub(crate) unsafe fn pull_begin_part(p: *mut c_void, err: *mut SiftErrBuf) {
         sift_host_pg_mcxt_reset(pcx, err);
         return_on_error!(err);
         let old = sift_r3_pg_mcxt_switch(pcx);
-        let stats_cache = p.byte_add(OFF_STATS + 32);
+        let stats_cache = p.byte_add(OFF_STATS + STAT_CACHE);
         let prev_cache = sift_f2as_pg_cache_stats_push(stats_cache);
         let ok = (|| -> bool {
             let list = &*pull_field::<*const CSiftPlanPartList>(p, OFF_LIST);

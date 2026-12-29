@@ -113,11 +113,11 @@ fn star_rows_equal(d: &CSiftStarDim, a: usize, b: usize) -> bool {
                     return false;
                 }
                 if la > 0 {
-                    let sa = core::slice::from_raw_parts(
+                    let sa = sift_pg_base::guard::opt_slice(
                         d.arena.cast::<u8>().add(*d.col[k].add(a) as usize),
                         la,
                     );
-                    let sb = core::slice::from_raw_parts(
+                    let sb = sift_pg_base::guard::opt_slice(
                         d.arena.cast::<u8>().add(*d.col[k].add(b) as usize),
                         lb,
                     );
@@ -148,7 +148,7 @@ fn chain_distinct_ok(d: &CSiftStarDim, pay: &[usize], head: u32, len: u32) -> bo
                     let bytes = if slen == 0 {
                         &[]
                     } else {
-                        core::slice::from_raw_parts(d.arena.cast::<u8>().add(off), slen)
+                        sift_pg_base::guard::opt_slice(d.arena.cast::<u8>().add(off), slen)
                     };
                     KeyPart::Bytes(bytes)
                 } else if d.shape.pcls[p] == SSC_F64 {
@@ -268,7 +268,7 @@ fn star_dim_str_eq(dim: &CSiftStarDim, c: usize, r0: usize, want: &[u8]) -> bool
         let dl = *dim.len[c].add(r0) as usize;
         dl == want.len()
             && (dl == 0
-                || core::slice::from_raw_parts(
+                || sift_pg_base::guard::opt_slice(
                     dim.arena.cast::<u8>().add(*dim.col[c].add(r0) as usize),
                     dl,
                 ) == want)
@@ -297,7 +297,7 @@ pub(crate) unsafe fn sift_agg_map_dim_kdim_first(
         let ep = if elen == 0 {
             &[]
         } else {
-            core::slice::from_raw_parts(dict.bytes.cast::<u8>().add(eoff0), elen as usize)
+            sift_pg_base::guard::opt_slice(dict.bytes.cast::<u8>().add(eoff0), elen as usize)
         };
         let (mut attr_str, mut attr_i) = (false, 0i64);
         let mut ap: &[u8] = &[];
@@ -324,7 +324,7 @@ pub(crate) unsafe fn sift_agg_map_dim_kdim_first(
                     ap = if alen == 0 {
                         &[]
                     } else {
-                        core::slice::from_raw_parts(adict.bytes.cast::<u8>().add(aoff0), alen)
+                        sift_pg_base::guard::opt_slice(adict.bytes.cast::<u8>().add(aoff0), alen)
                     };
                 } else {
                     attr_i = grp.keys[rd];

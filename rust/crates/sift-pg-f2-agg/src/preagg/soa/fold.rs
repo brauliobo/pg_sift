@@ -13,7 +13,7 @@ use crate::preagg::time::CSiftPreaggQual;
 use crate::source::pred::{CSiftPredSet, sift_f2_in_i64, sift_f2_str_pred_in};
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_F64, SAGG_MAX, SAGG_MIN, SAGG_SUM,
@@ -203,7 +203,7 @@ unsafe fn soa_eval_dim_pred(
         }
         let mut null_bits = [0u64; VEC_WORDS];
         if !soa.dim_null_mask.is_null() {
-            let nm = slice::from_raw_parts(soa.dim_null_mask.add(base), chunk);
+            let nm = sift_pg_base::guard::opt_slice(soa.dim_null_mask.add(base), chunk);
             for (j, &m) in nm.iter().enumerate() {
                 if ((m >> d) & 1) != 0 {
                     null_bits[j >> 6] |= 1u64 << (j & 63);
@@ -231,7 +231,7 @@ unsafe fn soa_eval_dim_pred(
             return;
         }
         if kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)) {
-            let vals = slice::from_raw_parts(soa.dim_i64[d].add(base), chunk);
+            let vals = sift_pg_base::guard::opt_slice(soa.dim_i64[d].add(base), chunk);
             soa_eval_int_pred_vec(vals, p, ps, out_bits);
         } else if trunc_is_date(kind) {
             let mut days = [0i64; VEC_LEN];
@@ -259,7 +259,7 @@ unsafe fn soa_eval_dim_pred(
         } else if kind == SIFT_PDIM_DICT32 && !dicts.is_null() {
             out_bits[..nwords].fill(0);
             let dict = &(*dicts.add(d)).d;
-            let codes = slice::from_raw_parts(soa.dim_u32[d].add(base), chunk);
+            let codes = sift_pg_base::guard::opt_slice(soa.dim_u32[d].add(base), chunk);
             if dict.n > 0 && dict.n <= 256 && !dict.off.is_null() && !dict.bytes.is_null() {
                 let mut lut = [0u8; 256];
                 for (c, slot) in lut.iter_mut().enumerate().take(dict.n as usize) {
@@ -439,7 +439,6 @@ fn soa_eval_chunk_mask(
         cnt as u16
     }
 }
-#[inline]
 fn soa_put_image(v: &CSiftVec, dict: &CSiftGranuleDict, raw_code: u32, row: usize) {
     unsafe {
         if raw_code >= dict.n || dict.off.is_null() || dict.bytes.is_null() {
@@ -449,7 +448,7 @@ fn soa_put_image(v: &CSiftVec, dict: &CSiftGranuleDict, raw_code: u32, row: usiz
         let off = *dict.off.add(cu);
         let (end, img) = (*dict.off.add(cu + 1), dict.bytes.add(off as usize));
         if v.r#type == SVEC_UUID {
-            let bytes = slice::from_raw_parts(img.cast::<u8>(), 16);
+            let bytes = sift_pg_base::guard::opt_slice(img.cast::<u8>(), 16);
             let hi = u64::from_be_bytes([
                 bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
             ]);
@@ -638,7 +637,8 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                     used_dict32 = true;
                     let dict = &(*fv.dict.add(du)).d;
                     if all_pass && soar.dim_null_mask.is_null() && dict.n > 0 {
-                        let src_codes = slice::from_raw_parts(soar.dim_u32[du].add(base), nout);
+                        let src_codes =
+                            sift_pg_base::guard::opt_slice(soar.dim_u32[du].add(base), nout);
                         if src_codes.iter().all(|&c| c < dict.n) {
                             vec_i.data = soar.dim_u32[du].add(base).cast();
                             vec_i.all_valid = true;

@@ -433,7 +433,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
                 if fl == 0 || nl == 0 {
                     continue;
                 }
-                let needle = core::slice::from_raw_parts(ns, nl);
+                let needle = sift_pg_base::guard::opt_slice(ns, nl);
                 let mut td_n = 0;
                 if natts > 0 {
                     let (_, ar0) = f2_attr_info(desc.cast(), 0, eb);

@@ -554,9 +554,10 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                 } else {
                     mc.arg0.cast()
                 };
-                {
-                    let elems = *nu.args.cast::<u8>().add(16).cast::<*mut *mut c_void>();
-                    *elems.add(1) = replacement.cast();
+                if let Some(cell) = sift_pg_base::sys::pg_list_nth_cell(nu.args.cast(), 1) {
+                    cell.byte_add(sift_pg_base::sys::pg_layout().cell_ptr)
+                        .cast::<*mut c_void>()
+                        .write(replacement.cast());
                     *out1.cast::<*mut c_void>() = node;
                 }
                 true

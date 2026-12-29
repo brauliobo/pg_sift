@@ -16,7 +16,7 @@ use crate::sink::slice::{
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::scan::{PrefetchSpans, SIFT_COLTAG_JNULL, elem_kind_val, poison_parents_from_exc};
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
@@ -237,11 +237,15 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
                     );
                     return_on_error!(err);
                     if !exc_mask.is_null() && k == 0 && at == run[0] {
-                        let offs =
-                            slice::from_raw_parts(gr.lay.offsets, (gr.lay.n_parents as usize) + 1);
-                        let em =
-                            slice::from_raw_parts(exc_mask, (gr.n_elems as usize).div_ceil(64));
-                        let pm = slice::from_raw_parts_mut(p_poison, pwords);
+                        let offs = sift_pg_base::guard::opt_slice(
+                            gr.lay.offsets,
+                            (gr.lay.n_parents as usize) + 1,
+                        );
+                        let em = sift_pg_base::guard::opt_slice(
+                            exc_mask,
+                            (gr.n_elems as usize).div_ceil(64),
+                        );
+                        let pm = sift_pg_base::guard::opt_slice_mut(p_poison, pwords);
                         poison_parents_from_exc(offs, gr.lay.n_parents, em, gr.n_elems, pm);
                     }
                     ptr::copy_nonoverlapping(

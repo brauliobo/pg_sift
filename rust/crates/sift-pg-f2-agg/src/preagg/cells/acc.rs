@@ -462,7 +462,7 @@ pub(super) unsafe fn read_dist(
                 return None;
             }
             if n > 0 {
-                let sl = core::slice::from_raw_parts(v.scratch, n as usize);
+                let sl = sift_pg_base::guard::opt_slice(v.scratch, n as usize);
                 vals.push(sl.to_vec());
             } else {
                 vals.push(Vec::new());

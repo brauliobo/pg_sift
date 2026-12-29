@@ -4,6 +4,7 @@ struct ProjectionSeek {
     keys: sift_pg_agg_exec::f2_proj::CSiftKeySpec,
     plan: sift_pg_table::types::CSiftKeyPlan,
 }
+sift_pg_base::from_zeros!(ProjectionSeek);
 const _: () = assert!(core::mem::size_of::<ProjectionSeek>() == 1392);
 use crate::leaf::pg_req::{
     expr, f2_mcxt_switch, f2_palloc_in, scan, sift_f2as_attr_info, sift_f2as_build_keys,
@@ -572,7 +573,7 @@ pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
         }
         let cur = cr.cursor;
         let old = f2_mcxt_switch(seek_cx.cast());
-        let mut seek: ProjectionSeek = core::mem::zeroed();
+        let mut seek: ProjectionSeek = sift_pg_base::zero::FromZeros::new_zeroed();
         let ks_p = &raw mut seek.keys;
         let plan_p = &raw mut seek.plan;
         let mut spr = sift_pg_base::req!(expr::F2AsSeekPrepare; length: npreds, spec: pps.cast_mut().cast(), relation: spec.cast_mut().cast(), predicates: preds.cast_mut().cast(), keys: ks_p.cast());

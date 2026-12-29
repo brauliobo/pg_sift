@@ -313,7 +313,12 @@ unsafe fn load_elem_leaf_from_view(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let (nelem, col, rp, n) = (erows.len(), leaf as c_int, erows.as_ptr(), erows.len() as u16);
+        let (nelem, col, rp, n) = (
+            erows.len(),
+            leaf as c_int,
+            erows.as_ptr(),
+            erows.len() as u16,
+        );
         lf.present = true;
         lf.cnt = nelem as u32;
         lf.kind = kind;
@@ -322,12 +327,16 @@ unsafe fn load_elem_leaf_from_view(
             SIFT_CELL_INT => {
                 lf.i.resize(nelem, 0);
                 let (vp, np) = (lf.i.as_mut_ptr(), lf.isnull.as_mut_ptr());
-                crate::guard::run_ffi(err, || sift_rs_granule_point_ints(v.cast(), col, rp, n, vp, np));
+                crate::guard::run_ffi(err, || {
+                    sift_rs_granule_point_ints(v.cast(), col, rp, n, vp, np)
+                });
             }
             SIFT_CELL_F8 => {
                 lf.f.resize(nelem, 0.0);
                 let (vp, np) = (lf.f.as_mut_ptr(), lf.isnull.as_mut_ptr());
-                crate::guard::run_ffi(err, || sift_rs_granule_point_f8(v.cast(), col, rp, n, vp, np));
+                crate::guard::run_ffi(err, || {
+                    sift_rs_granule_point_f8(v.cast(), col, rp, n, vp, np)
+                });
             }
             SIFT_CELL_STR => {
                 let mut sc = vec![

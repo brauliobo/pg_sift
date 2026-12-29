@@ -19,7 +19,7 @@ use crate::sink::image::CSiftStrCell;
 use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLT_NUMERIC};
 use sift_abi::format::SIFT_DV_MASK_WORDS;
@@ -121,7 +121,7 @@ pub(crate) unsafe fn read_live_rows_impl(
         let dead_s = if dead.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(dead, words))
+            Some(sift_pg_base::guard::opt_slice(dead, words))
         };
         live_rows_mask(nu, dead_s, out);
         if pend_hit && !px.is_null() && !tid.is_null() {

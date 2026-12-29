@@ -274,7 +274,7 @@ pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> boo
             {
                 continue;
             }
-            let mut it: CSiftAggPgItem = core::mem::zeroed();
+            let mut it: CSiftAggPgItem = sift_pg_base::zero::FromZeros::new_zeroed();
             sift_agg_pgexpr_item(mr.spec, &spec.derive[k], &mut it);
             let aux = spec.derive[k].aux as usize;
             if sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_exec(it.expr.cast())

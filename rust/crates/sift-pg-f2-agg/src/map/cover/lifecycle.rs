@@ -64,7 +64,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
                 }
                 let nn_col = map_notnull_col_rs(&*spec);
                 let eev = if nn_col < 0 { ur.eev } else { ptr::null_mut() };
-                let mut list_ext: CMapTwoExtPlan = core::mem::zeroed();
+                let mut list_ext: CMapTwoExtPlan = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut is_list_lookup = false;
                 let mut dims = 0u64;
                 if !map_preagg_spec_ok_rs(spec, eev, &mut dims, err) {

@@ -73,6 +73,7 @@ pub struct CSortSpec {
     pub proj: [c_char; SIFT_PROJ_NAME_LEN],
     pub _pad3: [u8; 4],
 }
+sift_pg_base::from_zeros!(CSortSpec);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct CPgSortShape {
@@ -189,7 +190,7 @@ pub(super) unsafe fn build_sort_query(
 ) -> CSiftAggProjQuery {
     unsafe {
         let (_, att_first, _, _) = store_fields(store);
-        let mut q: CSiftAggProjQuery = core::mem::zeroed();
+        let mut q: CSiftAggProjQuery = sift_pg_base::zero::FromZeros::new_zeroed();
         q.norder = s.norder;
         q.limit = i64::from(s.limit);
         for i in 0..(s.norder.max(0) as usize) {
@@ -402,7 +403,7 @@ impl SortPlanCtx {
                 }
                 a.arg0.cast()
             };
-            self.spec = core::mem::zeroed();
+            self.spec = sift_pg_base::zero::FromZeros::new_zeroed();
             self.spec.table = self.ix.is_null();
             self.spec.indexoid = if !self.ix.is_null() { self.ix_oid } else { 0 };
             self.spec.limit = lim;
@@ -619,7 +620,7 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                     derived: ptr::null_mut(),
                     heap: heap.cast(),
                     binding: CSiftDerivedBase::default(),
-                    derived_spec: core::mem::zeroed(),
+                    derived_spec: sift_pg_base::zero::FromZeros::new_zeroed(),
                     kept: Vec::new(),
                     owner: ptr::null_mut(),
                     store: ptr::null_mut(),
@@ -627,7 +628,7 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                         n: 0,
                         col: ptr::null(),
                     },
-                    spec: core::mem::zeroed(),
+                    spec: sift_pg_base::zero::FromZeros::new_zeroed(),
                     keys: ptr::null_mut(),
                     read_rows: 0.0,
                     base_rows: 0.0,

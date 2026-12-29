@@ -712,7 +712,7 @@ unsafe fn run_pre_reduce_with_table(
                     }
                     &acc_buf[..naggs]
                 } else if *f.acc_ok.add(c as usize) {
-                    core::slice::from_raw_parts(f.acc.add((c as usize) * naggs), naggs)
+                    sift_pg_base::guard::opt_slice(f.acc.add((c as usize) * naggs), naggs)
                 } else {
                     sift_f2pg_two_err_op(1, ptr::null(), host.err);
                     return true;

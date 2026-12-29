@@ -11,7 +11,6 @@ use crate::source::totals::CAggAcc;
 use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats};
 use crate::two::star_read::CSiftPreaggReadSpec;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::agg::SIFT_VEC_LEN;
@@ -23,7 +22,7 @@ use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
 pub(super) fn all_rows_sel(n: u16) -> CSiftBatchSel {
-    let mut bs: CSiftBatchSel = unsafe { zeroed() };
+    let mut bs: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
     bs.n_raw = n;
     bs.n_active = n;
     bs.all_active = true;

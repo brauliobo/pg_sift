@@ -54,8 +54,8 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
     if unsafe { sa.call(err) } != SiftStatus::Ok || sa.arg0.is_null() {
         return ptr::null();
     }
-    let zs = sa.arg0;
-    let zs_len = unsafe { core::ptr::read_unaligned(zs.byte_add(16).cast::<u64>()) };
+    let zs = sa.arg0.cast::<sift_pg_col::host::types::CSecDirEntry>();
+    let zs_len = unsafe { ptr::addr_of!((*zs).len).read_unaligned() };
     let mut za = sift_pg_base::req!(leaf::preaggregate::Unconstify; oid0: 4, index1: phys, arg0: o.cast_mut().cast());
     unsafe { za.call(err) };
     let ncols = za.oid0;
@@ -442,7 +442,7 @@ pub(crate) unsafe fn sift_f2e_pg_pull_read_and_patch_images(
     if unsafe { rd.call(err) } != SiftStatus::Ok || gm.is_null() {
         return;
     }
-    let mut it: CSiftColDeltaPatchIter = unsafe { core::mem::zeroed() };
+    let mut it: CSiftColDeltaPatchIter = sift_pg_base::zero::FromZeros::new_zeroed();
     let _init = lcall!(err, ignore => leaf::preaggregate::ColDeltaPatchesOf::new(leaf + 1, (&raw mut it).cast(), gm));
     loop {
         let nx =

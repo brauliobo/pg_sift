@@ -298,7 +298,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
             let nm = (*in_p).nmasks.max(0) as usize;
             (*s).leaf = host_alloc_in(cx, nc.max(1) * size_of::<c_int>(), 4, false).cast();
             (*s).mask_leaf = host_alloc_in(cx, nm.max(1) * size_of::<c_int>(), 4, false).cast();
-            (*s).opts = core::mem::zeroed();
+            (*s).opts = sift_pg_base::zero::FromZeros::new_zeroed();
             (*s).opts.rel = (*s).rel;
             (*s).opts.store = (*s).store;
             (*s).opts.snap = (*s).snap;
@@ -335,7 +335,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
             }
             (*s).opts.nan_leaves = nan_leaves;
             if !(*in_p).sip.is_null() && (*in_p).sip_slot >= 0 && ((*in_p).sip_slot as usize) < nc {
-                (*s).sip_zone = core::mem::zeroed();
+                (*s).sip_zone = sift_pg_base::zero::FromZeros::new_zeroed();
                 (*s).sip_zone.sip = (*in_p).sip;
                 (*s).sip_zone.key_col = *(*s).leaf.add((*in_p).sip_slot as usize);
                 (*s).sip_zone.sip_stats = (*in_p).sip_stats;

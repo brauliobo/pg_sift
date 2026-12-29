@@ -14,7 +14,7 @@ use crate::preagg::time::CSiftPreaggQual;
 use crate::source::totals::CAggAcc;
 use crate::two::star_read::{CSiftPreaggDimBound, CSiftPreaggReadSpec};
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 pub use fold::*;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
@@ -129,7 +129,7 @@ unsafe fn dict_lookup_code(d: &CSiftGranuleDict, s: *const c_char, slen: u32) ->
         let needle = if slen == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(s.cast::<u8>(), slen as usize)
+            sift_pg_base::guard::opt_slice(s.cast::<u8>(), slen as usize)
         };
         for i in 0..d.n as usize {
             let off = *d.off.add(i);
@@ -139,8 +139,10 @@ unsafe fn dict_lookup_code(d: &CSiftGranuleDict, s: *const c_char, slen: u32) ->
                 if slen == 0 {
                     return Some(i as u32);
                 }
-                let cand =
-                    slice::from_raw_parts(d.bytes.add(off as usize).cast::<u8>(), slen as usize);
+                let cand = sift_pg_base::guard::opt_slice(
+                    d.bytes.add(off as usize).cast::<u8>(),
+                    slen as usize,
+                );
                 if cand == needle {
                     return Some(i as u32);
                 }
@@ -233,7 +235,8 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
                 if pr.nvals <= 0 || pr.vals.is_null() {
                     tighten_bound(b, false, true, 1, true, 0);
                 } else {
-                    let vals = unsafe { slice::from_raw_parts(pr.vals, pr.nvals as usize) };
+                    let vals =
+                        unsafe { sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) };
                     let mut lo = unsafe { vals[0].v.i };
                     let mut hi = lo;
                     for v in &vals[1..] {
@@ -275,7 +278,7 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
             if pr.nvals <= 0 || pr.vals.is_null() {
                 tighten_bound(b, false, true, 1, true, 0);
             } else {
-                let vals = unsafe { slice::from_raw_parts(pr.vals, pr.nvals as usize) };
+                let vals = unsafe { sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) };
                 let mut lo = i64::MAX;
                 let mut hi = i64::MIN;
                 let mut any = false;
@@ -345,7 +348,8 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
                 let mut hi = 0u32;
                 let mut any = false;
                 if pr.nvals > 0 && !pr.vals.is_null() {
-                    let vals = unsafe { slice::from_raw_parts(pr.vals, pr.nvals as usize) };
+                    let vals =
+                        unsafe { sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) };
                     for vj in vals {
                         if let Some(code) = unsafe { dict_lookup_code(dict, vj.v.s, vj.len) } {
                             if !any || code < lo {
@@ -432,7 +436,7 @@ unsafe fn apply_qual_bounds(
             let mut kid_specs: Vec<CSiftPreaggReadSpec> = Vec::with_capacity(nkids);
             let mut common_mask = u16::MAX;
             for i in 0..nkids {
-                let mut ks: CSiftPreaggReadSpec = core::mem::zeroed();
+                let mut ks: CSiftPreaggReadSpec = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut kscratch = SoaReadSpecScratch::default();
                 apply_qual_bounds(cd, dict, qual_dim, qr.kids.add(i), &mut ks, &mut kscratch);
                 common_mask &= ks.bound_mask;

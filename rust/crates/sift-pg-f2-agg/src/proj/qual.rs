@@ -334,7 +334,8 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(
                 relation: (rel).cast(),
             };
             let _ = sift_f2as_init_input(&mut ir, eb);
-            let mut tests: [CSiftColPrune; SIFT_AGG_MAX_SETS] = core::mem::zeroed();
+            let mut tests: [CSiftColPrune; SIFT_AGG_MAX_SETS] =
+                sift_pg_base::zero::FromZeros::new_zeroed();
             let mut n = 0;
             let nq = sift_r3_pg_list_len(quals);
             for i in 0..nq {
@@ -410,7 +411,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
             if (*n_io) >= SIFT_AGG_MAX_SETS as i32 {
                 break;
             }
-            let mut tb: CSiftTimeBound = core::mem::zeroed();
+            let mut tb: CSiftTimeBound = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut tr = expr::F2AsTimeBound {
                 expression: sift_r3_pg_list_nth(vqual.cast(), i).cast(),
                 spec: params.cast(),
@@ -483,7 +484,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
             if leaf < 0 {
                 continue;
             }
-            let mut zone: CSiftColPrune = core::mem::zeroed();
+            let mut zone: CSiftColPrune = sift_pg_base::zero::FromZeros::new_zeroed();
             if tb.empty {
                 let p = f2_palloc_in(ptr::null_mut(), size_of::<CColPred>(), true, err)
                     .cast::<CColPred>();

@@ -462,7 +462,7 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
             if sr.derive[k].kind != SVD_PG_EXPR || k as c_int == shift_derive {
                 continue;
             }
-            let mut it: CSiftAggPgItem = core::mem::zeroed();
+            let mut it: CSiftAggPgItem = sift_pg_base::zero::FromZeros::new_zeroed();
             sift_agg_pgexpr_item(spec, &sr.derive[k], &mut it);
             let minv = sift_pg_map_month_invariant_derive(spec, k as c_int, err);
             return_on_error!(err, false);
@@ -907,7 +907,7 @@ pub(crate) unsafe fn map_row_elems_for_cache_rs(
         }
         if !ce.is_null() && !(*ce).stored.is_null() && !(*ce).part.is_null() {
             if (*ce).row_elems_gen != (*ce).part_gen_cached || (*ce).part_gen_cached == 0 {
-                let mut fm: CMapFamilyMeta = core::mem::zeroed();
+                let mut fm: CMapFamilyMeta = sift_pg_base::zero::FromZeros::new_zeroed();
                 (*ce).row_elems_gen = (*ce).part_gen_cached;
                 (*ce).row_elems = 0.0;
                 let st = &*(*ce).stored.cast::<CMapPreaggStored>();

@@ -31,7 +31,7 @@ use crate::sink::table::{
 use crate::source::small::{CSiftF2ExtBatch, CSiftVexprMaskIn};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -92,7 +92,7 @@ unsafe fn init_live_in_gcx(p: *mut c_void, dead: Option<&[u64]>) -> *mut u64 {
         let p_live =
             host_alloc_in(ptr::null_mut(), alloc_words * size_of::<u64>(), 8, true).cast::<u64>();
         if !p_live.is_null() {
-            let sl = slice::from_raw_parts_mut(p_live, alloc_words);
+            let sl = sift_pg_base::guard::opt_slice_mut(p_live, alloc_words);
             init_live_mask(dead, n, sl);
         }
         *pull_field_mut::<*mut u64>(p, OFF_LIVE) = p_live;
@@ -165,7 +165,8 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         }
         let p_live = init_live_in_gcx(p, if any_dead { Some(&dead) } else { None });
         let words = (nrows as usize).div_ceil(64);
-        let alive = !p_live.is_null() && live_any(slice::from_raw_parts(p_live, words), nrows);
+        let alive =
+            !p_live.is_null() && live_any(sift_pg_base::guard::opt_slice(p_live, words), nrows);
         if !alive {
             pull_stat_add(p, STAT_GRANULES_READ, 1);
             sift_r3_pg_mcxt_switch(old);
@@ -497,7 +498,8 @@ unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool 
             }
             if let Some(part_gen) = advance_part_check(p) {
                 let skipped = if !spec.skip_gens.is_null() && spec.nskip_gens > 0 {
-                    let gens = slice::from_raw_parts(spec.skip_gens, spec.nskip_gens as usize);
+                    let gens =
+                        sift_pg_base::guard::opt_slice(spec.skip_gens, spec.nskip_gens as usize);
                     pull_gen_skipped(gens, part_gen)
                 } else {
                     false

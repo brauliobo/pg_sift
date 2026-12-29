@@ -686,7 +686,19 @@ unsafe fn f2as_excl_scan_rest(
             vm_blk: INVALID_BLOCK_NUMBER,
             vm_visible: false,
             _pad1: [0; 3],
-            guard: core::mem::zeroed(),
+            guard: CSiftVisF2Guard {
+                index: ptr::null_mut(),
+                scan_ver: 0,
+                checked_ver: 0,
+                part_id: 0,
+                key_lo: sift_pg_base::zero::FromZeros::new_zeroed(),
+                part_gen: 0,
+                dv_gen: 0,
+                dv_blk: 0,
+                dv_len: 0,
+                moved: false,
+                remapped: false,
+            },
         };
         let rest_cb = cbs_ext().rest_sink; // f2as_rest_sink_cb
         if is_col {
@@ -740,7 +752,8 @@ unsafe fn f2as_excl_scan_rest(
             let _ = scan::sift_pg_f2scan_index_endscan(scan.cast(), err);
             let _ = scan::sift_pg_f2scan_agg_vet_end((s.vet.as_mut_ptr()).cast(), err);
         } else {
-            let mut q: crate::proj::host_store::CSiftStoreQuals = core::mem::zeroed();
+            let mut q: crate::proj::host_store::CSiftStoreQuals =
+                sift_pg_base::zero::FromZeros::new_zeroed();
             let cur_cx = f2_cur_mcxt();
             sift_r3_pg_store_key_preds(
                 h.rel,
@@ -757,7 +770,8 @@ unsafe fn f2as_excl_scan_rest(
             }
             let possible: bool = q.possible;
             if possible {
-                let mut o: sift_pg_table::types::CSiftStoreScanOpts = core::mem::zeroed();
+                let mut o: sift_pg_table::types::CSiftStoreScanOpts =
+                    sift_pg_base::zero::FromZeros::new_zeroed();
                 o.rel = h.rel;
                 o.store = h.store;
                 o.snap = h.snap;

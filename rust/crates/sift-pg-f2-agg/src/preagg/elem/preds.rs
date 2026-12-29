@@ -10,7 +10,7 @@ use crate::source::pred::{
     CSiftPredSet, pred_in_i64_inner, sift_f2_collation_undecided, str_pred_in_inner,
 };
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, ZoneVerdict, sift_f2_zone_verdict,
@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_agg_preagg_pred_on_dim(
                 )
             {
                 if pr.nvals > 0 && !pr.vals.is_null() {
-                    let vals = slice::from_raw_parts(pr.vals, pr.nvals as usize);
+                    let vals = sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize);
                     if vals.iter().any(|v| v.isnull || v.overflow) {
                         return false;
                     }
@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_agg_preagg_pred_on_dim(
             return !v0.isnull && !v0.overflow && trunc_boundary_aligned(kind, pr.op, v0.v.i);
         }
         if pr.nvals > 0 && !pr.vals.is_null() {
-            let vals = slice::from_raw_parts(pr.vals, pr.nvals as usize);
+            let vals = sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize);
             if vals.iter().any(|v| v.isnull || v.overflow) {
                 return false;
             }

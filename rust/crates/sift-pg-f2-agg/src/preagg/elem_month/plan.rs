@@ -3,7 +3,7 @@ use crate::common::host_alloc_in;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_base::guard::opt_slice;
@@ -453,11 +453,12 @@ pub(crate) unsafe fn sift_agg_preagg_range_set_period(
             let v = &mut *rvec.add(i);
             let valid = range_gather(dim, pay, row + 1, v, 0);
             if v.r#type == SVEC_STRVIEW {
-                let dst = slice::from_raw_parts_mut(v.data.cast::<CSiftStrView>(), VEC_LEN);
+                let dst =
+                    sift_pg_base::guard::opt_slice_mut(v.data.cast::<CSiftStrView>(), VEC_LEN);
                 let v0 = dst[0];
                 dst[1..].fill(v0);
             } else {
-                let dst = slice::from_raw_parts_mut(v.data.cast::<u64>(), VEC_LEN);
+                let dst = sift_pg_base::guard::opt_slice_mut(v.data.cast::<u64>(), VEC_LEN);
                 let v0 = dst[0];
                 dst[1..].fill(v0);
             }

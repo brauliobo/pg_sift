@@ -198,7 +198,7 @@ unsafe fn col_init(
             0
         };
         let is_tbl = sr.is_table && c.jleaf == 0;
-        *n = core::mem::zeroed();
+        *n = sift_pg_base::zero::FromZeros::new_zeroed();
         n.leaf = leaf;
         n.attno = c.attno;
         n.scale = c.scale;

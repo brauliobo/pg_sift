@@ -531,7 +531,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table(
     unsafe {
         let router = sift_f2as_pg_agg_scope_router(spec, err);
         sift_pg_base::try_status!(err_status(err));
-        let mut s_buf = Box::new(core::mem::zeroed::<crate::scan::fill::CAggScan>());
+        let mut s_buf =
+            Box::new(<crate::scan::fill::CAggScan as sift_pg_base::zero::FromZeros>::new_zeroed());
         let s = ptr::from_mut(s_buf.as_mut()).cast::<u8>();
         let agg_scan = s.cast::<CAggScan>();
         (*agg_scan).spec = spec.cast();

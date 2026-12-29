@@ -252,7 +252,7 @@ pub(crate) fn two_preagg_init_dist(
         let mut dims = [0u8; TWO_MAX_DIST * TWO_DIST_BINS];
         let mut bins = [0u8; TWO_MAX_DIST * TWO_DIST_BINS];
         let mut ocaps = [0u32; TWO_MAX_DIST * TWO_DIST_BINS];
-        let slot_flat = core::slice::from_raw_parts_mut(
+        let slot_flat = sift_pg_base::guard::opt_slice_mut(
             f.set_slot.as_mut_ptr().cast::<i8>(),
             TWO_MAX_DIST * TWO_DIST_BINS,
         );

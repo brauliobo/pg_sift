@@ -3,7 +3,7 @@ pub(crate) use crate::consts::SAGG_P_MAX;
 pub(crate) use crate::proj::merge::{CSiftProjStream, SiftProjMerge, SiftProjTopK};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_agg::proj::{FirstKeyIntPred, first_key_bounds};
 pub(crate) use sift_pg_agg_exec::f2_proj::{
@@ -311,7 +311,7 @@ unsafe fn compute_first_key_bounds(
             {
                 continue;
             }
-            let raw = slice::from_raw_parts(p.vals, p.nvals as usize);
+            let raw = sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize);
             let mut vs = Vec::with_capacity(raw.len());
             for c in raw {
                 vs.push(c.i);

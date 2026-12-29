@@ -470,7 +470,7 @@ pub unsafe extern "C" fn sift_rs_projsort_explain(
             let st = if !br.scan.is_null() {
                 sift_agg_proj_sort_stats(br.scan)
             } else {
-                core::mem::zeroed::<CSiftAggSortStats>()
+                <CSiftAggSortStats as sift_pg_base::zero::FromZeros>::new_zeroed()
             };
             let pname = if !br.scan.is_null() {
                 sift_agg_proj_sort_name(br.scan)

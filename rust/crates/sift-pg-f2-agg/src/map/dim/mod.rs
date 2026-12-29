@@ -8,7 +8,7 @@ use crate::map::abi::{
 };
 use crate::map::cover::combine::zone_has_int_range;
 use crate::map::fold::sift_agg_map_cell_passes;
-use crate::preagg::cells::CSiftPreaggMeasure;
+use crate::preagg::cells::pag_measure;
 use crate::preagg::dist::bind::{sift_agg_preagg_cal_value, sift_agg_preagg_find_cal_dim};
 use crate::preagg::dist::{sift_agg_preagg_find_dim_kind, sift_agg_preagg_zone_const_col_ok};
 use crate::preagg::elem::dicts::{sift_agg_preagg_find_dim, sift_agg_preagg_find_meas};
@@ -99,9 +99,7 @@ pub(crate) unsafe fn sift_agg_map_cell_notnull(
         if pbr.nn_meas < 0 {
             return true;
         }
-        let pm = grp
-            .byte_add(144 + (pbr.nn_meas as usize) * 48)
-            .cast::<CSiftPreaggMeasure>();
+        let pm = pag_measure(grp, pbr.nn_meas);
         (*pm).count_nonnull != 0
     }
 }

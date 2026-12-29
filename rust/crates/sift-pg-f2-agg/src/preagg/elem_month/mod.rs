@@ -9,7 +9,6 @@ use crate::preagg::elem::range::{
 };
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::slice;
 pub use plan::*;
 use sift_abi::col::{
     SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COLS_INT,
@@ -217,7 +216,10 @@ pub unsafe fn sift_agg_preagg_find_date_span(
         if preds.is_null() || npred < 2 || schema.is_null() {
             return false;
         }
-        let (ps, cols) = (slice::from_raw_parts(preds, npred as usize), (*schema).cols);
+        let (ps, cols) = (
+            sift_pg_base::guard::opt_slice(preds, npred as usize),
+            (*schema).cols,
+        );
         let mut lo_idx = -1i32;
         let mut hi_idx = -1i32;
         let mut date_leaf = -1i32;
@@ -347,7 +349,7 @@ pub unsafe fn sift_agg_preagg_date_bounds_month_viable(
             return false;
         }
         if npred > 0 && !preds.is_null() {
-            let ps = slice::from_raw_parts(preds, npred as usize);
+            let ps = sift_pg_base::guard::opt_slice(preds, npred as usize);
             let mut has_lo = false;
             let mut has_hi = false;
             let mut lo_aligned = false;

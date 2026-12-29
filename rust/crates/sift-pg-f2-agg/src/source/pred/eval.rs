@@ -7,7 +7,7 @@ use crate::source::predicate_sets::{
 };
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 pub unsafe fn sift_f2_collation_undecided(p: *const SiftColPred) -> bool {
@@ -156,7 +156,7 @@ fn ext_decided(d: &SiftColDef, p: &SiftColPred) -> bool {
                 }
             }
             if p.nvals > 0 && !p.vals.is_null() {
-                let vals = slice::from_raw_parts(p.vals, p.nvals as usize);
+                let vals = sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize);
                 for vj in vals {
                     if !vj.isnull && vj.len > 0 {
                         if sift_like_has_high(vj.v.s.cast::<u8>(), vj.len as usize) {

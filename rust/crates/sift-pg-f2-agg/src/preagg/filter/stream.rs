@@ -110,7 +110,7 @@ pub unsafe fn sift_agg_preagg_fcols_put(
                     let code = dict_code(gr.keys[du], gd);
                     let off = *gd.off.add(code as usize) as usize;
                     let src = gd.bytes.add(off).cast::<u8>();
-                    let bytes = core::slice::from_raw_parts(src, 16);
+                    let bytes = sift_pg_base::guard::opt_slice(src, 16);
                     let hi = u64::from_be_bytes([
                         bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6],
                         bytes[7],

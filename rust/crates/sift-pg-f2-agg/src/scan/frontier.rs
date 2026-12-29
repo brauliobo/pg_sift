@@ -126,7 +126,7 @@ fn clear_active(words: &mut [u64]) -> u64 {
 #[inline]
 fn bound_lead_int(packed: *const u8, flags: u32) -> Option<i64> {
     unsafe {
-        let mut b: SiftBound = core::mem::zeroed();
+        let mut b: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut stored = 0i64;
         if !(sift_bound_unpack(packed, &mut b)) {
             return None;
@@ -560,7 +560,7 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
             if status == 0 {
                 continue;
             }
-            let parts = core::slice::from_raw_parts(pinfo, nparts as usize);
+            let parts = sift_pg_base::guard::opt_slice(pinfo, nparts as usize);
             for (pj, info) in parts.iter().enumerate() {
                 let pj = pj as c_int;
                 if !info.wanted || !info.in_time {
@@ -614,7 +614,8 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                                 return false;
                             }
                             let att_bit = 1u64 << (((wv.bleaf + 1) as u32) & 63);
-                            let mut vis: sift_pg_table::types::CSiftTblVis = core::mem::zeroed();
+                            let mut vis: sift_pg_table::types::CSiftTblVis =
+                                sift_pg_base::zero::FromZeros::new_zeroed();
                             if crate::leaf::pg_req::scan::sift_pg_f2scan_tbl_f2_vis_begin(
                                 (&raw mut vis).cast(),
                                 rel,

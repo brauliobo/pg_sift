@@ -60,7 +60,7 @@ unsafe fn f2as_dyn_typeof_num(
         if sift_f2as_detoast(&mut dr, err) != SiftStatus::Ok || dr.length != 6 {
             return false;
         }
-        if core::slice::from_raw_parts(dr.bytes.cast::<u8>(), 6) != b"number" {
+        if sift_pg_base::guard::opt_slice(dr.bytes.cast::<u8>(), 6) != b"number" {
             return false;
         }
         let mut jr = expr::F2AsJsonMember {

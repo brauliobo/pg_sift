@@ -165,6 +165,22 @@ pub struct CPartBind {
     pub cd: *const c_void,
 }
 sift_pg_base::from_zeros!(CPartBind);
+/// C-ABI mirror of `KeyBatch` (`src/col/f2/agg/ffi.h`, 10792 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CKeyBatch {
+    pub n: c_int,
+    pub _pad0: u32,
+    pub vec: [CSiftVec; SIFT_AGG_MAX_KEYS],
+    pub vp: [*mut CSiftVec; SIFT_AGG_MAX_KEYS],
+    pub data: [*mut u8; SIFT_AGG_MAX_KEYS],
+    pub valid: [[u64; sift_vec::VEC_WORDS]; SIFT_AGG_MAX_KEYS],
+    pub any_null: [bool; SIFT_AGG_MAX_KEYS],
+}
+const _: () = {
+    assert!(size_of::<CKeyBatch>() == 10792);
+    assert!(offset_of!(CKeyBatch, data) == 2312);
+};
 /// C-ABI mirror of `SiftAggPreagg` (`src/col/f2/agg/ffi.h`, 27152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

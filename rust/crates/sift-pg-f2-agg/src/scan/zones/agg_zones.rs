@@ -61,7 +61,7 @@ const fn col_def_shape(d: &SiftColDef) -> u32 {
 }
 #[inline]
 pub(crate) fn zero_prune() -> CSiftColPrune {
-    unsafe { core::mem::zeroed() }
+    sift_pg_base::zero::FromZeros::new_zeroed()
 }
 #[inline]
 pub(crate) fn index_col(in_r: &CSiftAggInput, att: i16) -> c_int {
@@ -246,7 +246,8 @@ pub(crate) unsafe fn star_zone_tests_impl(
         let mut key = [0i32; MAX_PUSHED_KEYS];
         let mut xdim = [ptr::null::<u8>(); MAX_PUSHED_KEYS];
         let mut dim = [ptr::null::<u8>(); MAX_PUSHED_KEYS];
-        let mut push: [CSiftStarPush; MAX_PUSHED_KEYS] = core::mem::zeroed();
+        let mut push: [CSiftStarPush; MAX_PUSHED_KEYS] =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let mut ap = leaf::preaggregate::AggStarAttrPushes::new(
             star.cast_mut().cast(),
             att.as_mut_ptr().cast(),
@@ -341,7 +342,7 @@ pub(crate) unsafe fn zone_tests_impl(
         if zones.is_null() {
             return ptr::null();
         }
-        let mut in_b: Box<CSiftAggInput> = Box::new(core::mem::zeroed());
+        let mut in_b: Box<CSiftAggInput> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         let mut estate: *mut sift_abi::PgExecutorState = ptr::null_mut();
         let mut params: *mut c_void = ptr::null_mut();
         let table = zones_init_input(
