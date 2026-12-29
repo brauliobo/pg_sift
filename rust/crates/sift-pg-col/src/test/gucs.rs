@@ -1,13 +1,14 @@
-use crate::leaves::{pg_leaf, testing};
 use crate::settings::{
     SIFT_COL_AUTO_MERGE_BUFFER_PCT, SIFT_COL_AUTO_MERGE_FRAGMENTATION, SIFT_COL_AUTO_MERGE_WAL_PCT,
     SIFT_COL_UNIT_FLOOR, sift_col_format_minor,
 };
 use core::ffi::{CStr, c_char, c_double, c_int};
 use core::ptr;
-use core::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU64};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::abi::consts::{GUC_NOT_IN_SAMPLE, GUC_UNIT_KB, PGC_SIGHUP, PGC_USERSET};
+use sift_pg_base::pg::{externs as pg_externs, pg_try_call};
 pub static SIFT_CSEG_DICT_BLOCKS: AtomicU64 = AtomicU64::new(0);
 #[unsafe(no_mangle)]
 pub static sift_test_col_workers: AtomicI32 = AtomicI32::new(0);
@@ -111,16 +112,42 @@ unsafe extern "C" {
     static mut sift_test_check_rechecks: c_int;
     static mut sift_test_dsm_fail: *mut c_char;
     static mut sift_test_maint_crash: *mut c_char;
+    static sift_test_col_open_stats: [c_char; 256];
+    fn DefineCustomRealVariable(
+        name: *const c_char,
+        short_desc: *const c_char,
+        long_desc: *const c_char,
+        value_addr: *mut c_double,
+        boot_value: c_double,
+        min_value: c_double,
+        max_value: c_double,
+        context: c_int,
+        flags: c_int,
+        check_hook: Option<unsafe extern "C" fn()>,
+        assign_hook: Option<unsafe extern "C" fn()>,
+        show_hook: Option<unsafe extern "C" fn()>,
+    );
+}
+static OPEN_STATS_UNUSED: AtomicPtr<c_char> = AtomicPtr::new(ptr::null_mut());
+unsafe extern "C" fn show_open_stats() -> *const c_char {
+    (&raw const sift_test_col_open_stats).cast()
 }
 fn reg_bool(name: &CStr, desc: &'static CStr, var: *mut bool, boot: bool) -> Result<(), SiftError> {
     unsafe {
-        pg_leaf!(
-            testing::sift_cm_test_reg_bool,
-            name.as_ptr(),
-            desc.as_ptr(),
-            var,
-            boot
-        )
+        pg_try_call(|| {
+            pg_externs::DefineCustomBoolVariable(
+                name.as_ptr(),
+                desc.as_ptr(),
+                ptr::null(),
+                var,
+                boot,
+                PGC_USERSET,
+                GUC_NOT_IN_SAMPLE,
+                None,
+                None,
+                None,
+            )
+        })
     }
 }
 fn reg_int(
@@ -133,17 +160,22 @@ fn reg_int(
     let (boot, min, max) = bounds;
     let (unit_kb, sighup) = flags;
     unsafe {
-        pg_leaf!(
-            testing::sift_cm_test_reg_int,
-            name.as_ptr(),
-            desc.as_ptr(),
-            var,
-            boot,
-            min,
-            max,
-            sighup,
-            unit_kb
-        )
+        pg_try_call(|| {
+            pg_externs::DefineCustomIntVariable(
+                name.as_ptr(),
+                desc.as_ptr(),
+                ptr::null(),
+                var,
+                boot as c_int,
+                min as c_int,
+                if max != 0 { max as c_int } else { c_int::MAX },
+                if sighup { PGC_SIGHUP } else { PGC_USERSET },
+                (if unit_kb { GUC_UNIT_KB } else { 0 }) | GUC_NOT_IN_SAMPLE,
+                None,
+                None,
+                None,
+            )
+        })
     }
 }
 fn reg_real(
@@ -155,15 +187,22 @@ fn reg_real(
     max: f64,
 ) -> Result<(), SiftError> {
     unsafe {
-        pg_leaf!(
-            testing::sift_cm_test_reg_real,
-            name.as_ptr(),
-            desc.as_ptr(),
-            var,
-            boot,
-            min,
-            max
-        )
+        pg_try_call(|| {
+            DefineCustomRealVariable(
+                name.as_ptr(),
+                desc.as_ptr(),
+                ptr::null(),
+                var,
+                boot,
+                min,
+                max,
+                PGC_USERSET,
+                GUC_NOT_IN_SAMPLE,
+                None,
+                None,
+                None,
+            )
+        })
     }
 }
 fn reg_str(
@@ -173,13 +212,28 @@ fn reg_str(
     show_id: i64,
 ) -> Result<(), SiftError> {
     unsafe {
-        pg_leaf!(
-            testing::sift_cm_test_reg_str,
-            name.as_ptr(),
-            desc.as_ptr(),
-            show_id,
-            var
-        )
+        pg_try_call(|| {
+            pg_externs::DefineCustomStringVariable(
+                name.as_ptr(),
+                desc.as_ptr(),
+                ptr::null(),
+                if show_id == 1 {
+                    OPEN_STATS_UNUSED.as_ptr()
+                } else {
+                    var
+                },
+                c"".as_ptr(),
+                PGC_USERSET,
+                GUC_NOT_IN_SAMPLE,
+                None,
+                None,
+                if show_id == 1 {
+                    Some(show_open_stats)
+                } else {
+                    None
+                },
+            )
+        })
     }
 }
 fn register_bool_gucs() -> Result<(), SiftError> {

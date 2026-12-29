@@ -19,6 +19,7 @@ sift_pg_base::pg_plain_fns! {
     pub sift_cpg_fn_mcxt(fcinfo: *mut HostCallInfo) -> *mut HostMemCtx => pg_sys::pg_fmgr_mcxt(pg_sys::pg_fcinfo_flinfo(fcinfo.cast()));
     pub sift_cpg_get_atttype(relid: u32, att: i16) -> u32 => pg_externs::get_atttype(relid, att);
     pub sift_cpg_get_attnum(relid: u32, name: *const c_char) -> i16 => pg_externs::get_attnum(relid, name);
+    pub sift_cpg_arg_type(fcinfo: *mut HostCallInfo, i: c_int) -> u32 => get_fn_expr_argtype(pg_sys::pg_fcinfo_flinfo(fcinfo.cast()), i);
     pub sift_cpg_slot_drop(slot: *mut sift_abi::HostSlot) -> () => { if !slot.is_null() { pg_server::ExecDropSingleTupleTableSlot(slot); } };
 }
 
@@ -29,9 +30,35 @@ sift_pg_base::pg_try_status_fns! {
         *out = if zero { pg_server::MemoryContextAllocZero(target, bytes) } else { pg_server::MemoryContextAlloc(target, bytes) }.cast();
     };
     pub sift_cpg_strinfo_init(s: *mut sift_abi::handles::StringInfoData) => pg_externs::initStringInfo(s);
+    pub sift_cpg_strinfo_enlarge(s: *mut sift_abi::handles::StringInfoData, needed: c_int) => enlargeStringInfo(s, needed);
     pub sift_cpg_buffile_create(interxact: bool, out: *mut *mut sift_abi::HostBufFile) => *out = pg_server::BufFileCreateTemp(interxact);
     pub sift_cpg_buffile_seek(f: *mut sift_abi::HostBufFile, fileno: c_int, off: i64, whence: c_int, rc_out: *mut c_int) => *rc_out = pg_server::BufFileSeek(f, fileno, off, whence);
     pub sift_cpg_buffile_read_exact(f: *mut sift_abi::HostBufFile, dst: *mut u8, len: usize) => pg_server::BufFileReadExact(f, dst, len);
+    pub sift_cpg_tid_datum(blk: u32, off: u16, out: *mut usize) => {
+        let tid = pg_server::MemoryContextAlloc(pg_externs::CurrentMemoryContext, 6).cast::<u16>();
+        *tid = (blk >> 16) as u16;
+        *tid.add(1) = (blk & 0xffff) as u16;
+        *tid.add(2) = off;
+        *out = tid as usize;
+    };
+    pub sift_cpg_int4_array_datum(vals: *const i32, n: c_int, out: *mut usize) => {
+        let d = if n > 0 {
+            let p = pg_server::MemoryContextAlloc(pg_externs::CurrentMemoryContext, (n as usize) * core::mem::size_of::<usize>()).cast::<usize>();
+            for i in 0..(n as usize) { *p.add(i) = (*vals.add(i) as u32) as usize; }
+            p
+        } else { core::ptr::null_mut() };
+        *out = pg_externs::construct_array_builtin(d, n, 23) as usize;
+        if !d.is_null() { sift_cpg_pfree(d.cast()); }
+    };
+    pub sift_cpg_int8_array_datum(vals: *const i64, n: c_int, out: *mut usize) => {
+        let d = if n > 0 {
+            let p = pg_server::MemoryContextAlloc(pg_externs::CurrentMemoryContext, (n as usize) * core::mem::size_of::<usize>()).cast::<usize>();
+            for i in 0..(n as usize) { *p.add(i) = *vals.add(i) as usize; }
+            p
+        } else { core::ptr::null_mut() };
+        *out = pg_externs::construct_array_builtin(d, n, 20) as usize;
+        if !d.is_null() { sift_cpg_pfree(d.cast()); }
+    };
     pub sift_cpg_srf_init(fcinfo: *mut HostCallInfo, out: *mut *mut sift_abi::handles::ReturnSetInfo) => { pg_server::InitMaterializedSRF(fcinfo, 0); *out = pg_sys::pg_fcinfo_resultinfo(fcinfo.cast()).cast(); };
     pub sift_cpg_cstr_to_text(s: *const c_char, len: c_int, out: *mut usize) => *out = pg_server::cstring_to_text_with_len(s, len) as usize;
     pub sift_cpg_rel_open(oid: u32, mode: c_int, out: *mut *mut HostRel) => *out = pg_server::relation_open(oid, mode);
@@ -55,6 +82,19 @@ pub unsafe fn sift_cpg_buffile_close(
     unsafe { pg_try_eb(err, || pg_externs::BufFileClose(f)) }
 }
 
+#[inline]
+pub unsafe fn palloc_cur_res<T>(n: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
+    sift_pg_base::guard::host_out(core::ptr::null_mut(), |out, eb| unsafe {
+        sift_cpg_palloc(
+            sift_cpg_mcxt_current(),
+            n * core::mem::size_of::<T>(),
+            zero,
+            out,
+            eb,
+        )
+    })
+    .map(|p| p.cast())
+}
 #[inline]
 pub unsafe fn palloc_cur<T>(
     n: usize,
@@ -143,11 +183,6 @@ unsafe extern "C" {
     ) -> SiftStatus;
     #[link_name = "sift_pg_pfree_if"]
     pub fn sift_cpg_pfree(p: *mut c_void);
-    pub fn sift_cpg_strinfo_enlarge(
-        s: *mut sift_abi::handles::StringInfoData,
-        needed: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_cpg_buffile_tell(f: *mut sift_abi::HostBufFile, fileno: *mut c_int, off: *mut i64);
     pub fn sift_cpg_buffile_read_maybe_eof(
         f: *mut sift_abi::HostBufFile,
@@ -157,6 +192,30 @@ unsafe extern "C" {
         got_out: *mut usize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    pub fn sift_cpg_lock_page(
+        rel: *mut HostRel,
+        blk: u32,
+        mode: c_int,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_cpg_arg_cstr(
+        fcinfo: *mut HostCallInfo,
+        i: c_int,
+        out: *mut *mut c_char,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_cpg_get_attname(
+        relid: u32,
+        att: i16,
+        out: *mut *mut c_char,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_cpg_xact_snap(
+        out: *mut *mut sift_abi::HostSnap,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn enlargeStringInfo(s: *mut sift_abi::handles::StringInfoData, needed: c_int);
+    fn get_fn_expr_argtype(flinfo: *mut pg_sys::FmgrInfo, argnum: c_int) -> u32;
     pub fn sift_cpg_mcxt_register_drop(
         cx: *mut HostMemCtx,
         ptr: *mut c_void,
@@ -167,12 +226,6 @@ unsafe extern "C" {
     pub fn sift_cpg_mcxt_disarm_drop(slot: *mut sift_abi::HostSlot);
     #[link_name = "sift_pg_check_interrupts"]
     pub fn sift_cpg_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_cpg_lock_page(
-        rel: *mut HostRel,
-        blk: u32,
-        mode: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     #[link_name = "UnlockPage"]
     pub fn sift_cpg_unlock_page(rel: *mut HostRel, blk: u32, mode: c_int);
     pub fn sift_cpg_srf_put(
@@ -188,41 +241,17 @@ unsafe extern "C" {
         out: *mut usize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_tid_datum(
-        blk: u32,
-        off: u16,
-        out: *mut usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_cpg_int4_array_datum(
-        vals: *const i32,
-        n: c_int,
-        out: *mut usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_cpg_arg_isnull(fcinfo: *mut HostCallInfo, i: c_int) -> bool;
     pub fn sift_cpg_arg_oid(fcinfo: *mut HostCallInfo, i: c_int) -> u32;
     pub fn sift_cpg_arg_i32(fcinfo: *mut HostCallInfo, i: c_int) -> i32;
     pub fn sift_cpg_arg_i64(fcinfo: *mut HostCallInfo, i: c_int) -> i64;
     pub fn sift_cpg_arg_bool(fcinfo: *mut HostCallInfo, i: c_int) -> bool;
     pub fn sift_cpg_arg_f64(fcinfo: *mut HostCallInfo, i: c_int) -> f64;
-    pub fn sift_cpg_arg_cstr(
-        fcinfo: *mut HostCallInfo,
-        i: c_int,
-        out: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_cpg_arg_text(
         fcinfo: *mut HostCallInfo,
         i: c_int,
         ptr_out: *mut *const c_char,
         len_out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_cpg_get_attname(
-        relid: u32,
-        att: i16,
-        out: *mut *mut c_char,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     #[link_name = "relation_close"]
@@ -245,10 +274,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_maint_unlock(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_cpg_xact_snap(
-        out: *mut *mut sift_abi::HostSnap,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     #[link_name = "GetCurrentTimestamp"]
     pub fn sift_cpg_now_ts() -> i64;
     pub fn sift_cpg_dir_read(
@@ -270,19 +295,12 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_cpg_arg_xid(fcinfo: *mut HostCallInfo, i: c_int) -> u32;
     pub fn sift_cpg_arg_tid(fcinfo: *mut HostCallInfo, i: c_int, blk: *mut u32, off: *mut u16);
-    pub fn sift_cpg_arg_type(fcinfo: *mut HostCallInfo, i: c_int) -> u32;
     pub fn sift_cpg_arg_i64_array(
         fcinfo: *mut HostCallInfo,
         i: c_int,
         vals_out: *mut *mut usize,
         nulls_out: *mut *mut bool,
         n_out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_cpg_int8_array_datum(
-        vals: *const i64,
-        n: c_int,
-        out: *mut usize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_mem_budget(kind: c_int, npart: c_int, div: c_int) -> usize;

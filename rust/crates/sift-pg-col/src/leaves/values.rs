@@ -21,7 +21,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_shape_inet_info(u0: u64, out_b0: *mut bool, out_i1: *mut i64, out_u1: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_shape_range_deser(u0: u64, out_b0: *mut bool, out_b1: *mut bool, out_b2: *mut bool, out_b3: *mut bool, out_i3: *mut i64, out_i1: *mut i64, out_i2: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_shape_range_elem_oid(typid: u64, out: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_shred_call_pay_fn(p0: Handle, p1: Handle, out_p2: *mut Handle, out_u0: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_shred_ctx_create(small: bool, parent: Handle, cached: bool, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_shred_held_int(len: u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_types_att_info(p0: Handle, out_u0: *mut u64, out_i0: *mut i64, out_p1: *mut Handle);

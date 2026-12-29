@@ -9,10 +9,12 @@ use crate::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_
 use crate::host::f1::sift_conn_integer_type;
 use crate::leaves::access;
 use crate::pg_prim::{sift_cpg_ereport_msg, sift_cpg_get_attname};
-use crate::pg_rs_call;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::guard::host_out;
+use sift_pg_base::host_result;
 use std::ffi::CString;
 use std::format;
 pub const NOTICE_ELEVEL: c_int = 18;
@@ -95,14 +97,21 @@ pub(super) unsafe fn read_spec(spec: *const sift_abi::handles::SiftAggSpec, hop:
     unsafe { ffi::sift_sc_spec_view(spec.cast(), hop as i32, &mut view) };
     view
 }
+pub(super) unsafe fn raise_err(
+    tag: c_int,
+    msg: &str,
+    detail: Option<&str>,
+    hint: Option<&str>,
+) -> Result<(), SiftError> {
+    unsafe { host_result!(raise(tag, msg, detail, hint)) }
+}
 pub(super) unsafe fn relation_column(
     rel: *mut HostRel,
     sv: &SpecView,
     col_name: *const c_char,
     via: bool,
     key: bool,
-    eb: &mut SiftErrBuf,
-) -> Result<i16, SiftStatus> {
+) -> Result<i16, SiftError> {
     unsafe {
         let rid = sift_cpg_rel_oid(rel);
         let att = sift_cpg_get_attnum(rid, col_name);
@@ -112,19 +121,17 @@ pub(super) unsafe fn relation_column(
             cstr_lossy(col_name),
         );
         if att == 0 {
-            return Err(raise(
+            raise_err(
                 5,
                 &format!("scope \"{kn}\": relation \"{rn}\" has no column \"{cn}\""),
                 None,
                 None,
-                eb,
-            ));
+            )?;
         }
         let mut rc = ffi::ScopeColumn::default();
-        let st = ffi::sift_sc_column(rel, att, &mut rc, eb);
-        st.into_result()?;
+        host_result!(ffi::sift_sc_column(rel, att, &mut rc))?;
         if rc.is_virtual {
-            return Err(raise(
+            raise_err(
                 2,
                 &format!(
                     "scope \"{kn}\": column \"{cn}\" of \"{rn}\" is a virtual generated column"
@@ -133,8 +140,7 @@ pub(super) unsafe fn relation_column(
                 Some(
                     "A virtual column stores nothing for the scope to read: name a stored column.",
                 ),
-                eb,
-            ));
+            )?;
         }
         let typid = rc.typid;
         let why: *const c_char = if key && sift_scope_word_type(typid) {
@@ -144,19 +150,18 @@ pub(super) unsafe fn relation_column(
         };
         if !why.is_null() {
             let ws = cstr_lossy(why);
-            return Err(raise(
+            raise_err(
                 2,
                 &format!("scope \"{kn}\": column \"{cn}\" of \"{rn}\" {ws}"),
                 None,
                 Some(
                     "The member and scope key columns are int2, int4, int8, text, varchar or uuid columns.",
                 ),
-                eb,
-            ));
+            )?;
         }
         if via && !sift_conn_integer_type(typid) {
             let ty = cstr_lossy(rc.label);
-            return Err(raise(
+            raise_err(
                 2,
                 &format!(
                     "scope \"{kn}\": the group column \"{cn}\" of \"{rn}\" is of type {ty}, which a scope of two paths does not take as a group"
@@ -165,19 +170,16 @@ pub(super) unsafe fn relation_column(
                 Some(
                     "The group column that joins the two relations of the second path is an int2, int4 or int8 column; the member and the scope key may be text, varchar or uuid.",
                 ),
-                eb,
-            ));
+            )?;
         }
-        let rinfo = cm_rel_info(rel);
-        let aq = attribute_info(rinfo.desc, att);
+        let aq = attribute_info(cm_rel_info(rel).desc, att);
         if !aq.not_null && !sv.has_joined {
-            return Err(raise(
+            raise_err(
                 2,
                 &format!("scope \"{kn}\": column \"{cn}\" of \"{rn}\" is nullable"),
                 None,
                 Some("Declare the member and scope key columns NOT NULL: a pair has both keys."),
-                eb,
-            ));
+            )?;
         }
         Ok(att)
     }
@@ -186,70 +188,64 @@ pub(super) unsafe fn open_table_and_cols(
     heap: *mut HostRel,
     spec: *const sift_abi::handles::SiftAggSpec,
     hop: i64,
-    eb: &mut SiftErrBuf,
-) -> Result<(*mut HostRel, i16, i16), SiftStatus> {
+) -> Result<(*mut HostRel, i16, i16), SiftError> {
     unsafe {
         let sv = read_spec(spec, hop);
         let hoid = sift_cpg_rel_oid(heap);
+        let mut eb = SiftErrBuf::default();
         let roid = crate::common::resolve_scope_rel(
             hoid,
             sv.schema,
             sv.name,
             ACCESS_SHARE_LOCK,
             false,
-            eb,
-        )?;
+            &mut eb,
+        )
+        .map_err(|s| SiftError::from_err_buf(s, &eb))?;
         let (kn, rn) = (cstr_lossy(sv.key_name), cstr_lossy(sv.name));
         if roid == hoid {
-            return Err(raise(
+            raise_err(
                 2,
                 &format!("scope \"{kn}\": the scope relation is the table of the index"),
                 None,
                 Some("Name the table of (member, scope key) pairs."),
-                eb,
-            ));
+            )?;
         }
-        let mut rel = ptr::null_mut();
-        let st = sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, &mut rel, eb);
-        st.into_result()?;
+        let rel = host_out(ptr::null_mut(), |o, eb| {
+            sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, o, eb)
+        })?;
         if !cm_rel_info(rel).plain_heap {
-            return Err(raise(
+            raise_err(
                 2,
                 &format!("scope \"{kn}\": \"{rn}\" is not a plain heap table"),
                 None,
                 Some(
                     "The scope relation is a heap table that is not partitioned: a view or a partitioned table is not supported.",
                 ),
-                eb,
-            ));
+            )?;
         }
-        let mut rc = ffi::ScopeColumn::default();
-        let st = ffi::sift_sc_column(rel, 0, &mut rc, eb);
-        st.into_result()?;
-        let mut hc = ffi::ScopeColumn::default();
-        let st = ffi::sift_sc_column(heap, 0, &mut hc, eb);
-        st.into_result()?;
+        let (mut rc, mut hc) = (ffi::ScopeColumn::default(), ffi::ScopeColumn::default());
+        host_result!(ffi::sift_sc_column(rel, 0, &mut rc))?;
+        host_result!(ffi::sift_sc_column(heap, 0, &mut hc))?;
         if rc.temporary && !hc.temporary {
-            return Err(raise(
+            raise_err(
                 2,
                 &format!("scope \"{kn}\": \"{rn}\" is a temporary table"),
                 Some(
                     "The index depends on the btree and the journal of the scope relation, so it would be dropped with the table when the session ends.",
                 ),
                 Some("Name a permanent table of pairs."),
-                eb,
-            ));
+            )?;
         }
-        let a = relation_column(rel, &sv, sv.a, hop != 0, false, eb)?;
-        let b = relation_column(rel, &sv, sv.b, false, hop == 0, eb)?;
+        let a = relation_column(rel, &sv, sv.a, hop != 0, false)?;
+        let b = relation_column(rel, &sv, sv.b, false, hop == 0)?;
         if a == b {
-            return Err(raise(
+            raise_err(
                 2,
                 &format!("scope \"{kn}\": the member and scope key columns are the same column"),
                 None,
                 Some("A scope relation has two columns: the member key and the scope key."),
-                eb,
-            ));
+            )?;
         }
         Ok((rel, a, b))
     }
@@ -258,48 +254,41 @@ pub(super) unsafe fn check_select(
     spec: *const sift_abi::handles::SiftAggSpec,
     rel: *mut HostRel,
     att: i16,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut rc = ffi::ScopeColumn::default();
-    let st = unsafe { ffi::sift_sc_column(rel, att, &mut rc, eb) };
-    if st != SiftStatus::Ok || rc.selectable {
-        return st;
-    }
-    let sv = unsafe { read_spec(spec, 0) };
-    let mut uc = ffi::ScopeColumn::default();
-    crate::try_status!(unsafe { ffi::sift_sc_column(rel, 0, &mut uc, eb) });
-    let mut col = ptr::null_mut();
-    crate::try_status!(unsafe { sift_cpg_get_attname(sift_cpg_rel_oid(rel), att, &mut col, eb) });
-    let mut qcol = ptr::null();
-    crate::try_status!(unsafe { sift_r3_proj_quote_ident(col, &mut qcol, eb) });
-    let mut qrole = ptr::null();
-    crate::try_status!(unsafe { sift_r3_proj_quote_ident(uc.label, &mut qrole, eb) });
-    let mut qtbl = ptr::null_mut();
-    crate::try_status!(unsafe {
-        crate::am::relation_access::sift_r3_proj_source_qualname(
-            sift_cpg_rel_oid(rel),
-            &mut qtbl,
-            eb,
-        )
-    });
-    let (kn, rname, cs, qcs) = unsafe {
-        (
+) -> Result<(), SiftError> {
+    unsafe {
+        let mut rc = ffi::ScopeColumn::default();
+        host_result!(ffi::sift_sc_column(rel, att, &mut rc))?;
+        if rc.selectable {
+            return Ok(());
+        }
+        let sv = read_spec(spec, 0);
+        let mut uc = ffi::ScopeColumn::default();
+        host_result!(ffi::sift_sc_column(rel, 0, &mut uc))?;
+        let oid = sift_cpg_rel_oid(rel);
+        let col = host_out(ptr::null_mut(), |o, eb| {
+            sift_cpg_get_attname(oid, att, o, eb)
+        })?;
+        let qcol = host_out(ptr::null(), |o, eb| sift_r3_proj_quote_ident(col, o, eb))?;
+        let qrole = host_out(ptr::null(), |o, eb| {
+            sift_r3_proj_quote_ident(uc.label, o, eb)
+        })?;
+        let qtbl = host_out(ptr::null_mut(), |o, eb| {
+            crate::am::relation_access::sift_r3_proj_source_qualname(oid, o, eb)
+        })?;
+        let (kn, rname, cs, qcs) = (
             cstr_lossy(sv.key_name),
             cstr_lossy(sift_cpg_rel_name(rel)),
             cstr_lossy(col),
             cstr_lossy(qcol),
-        )
-    };
-    let (qts, qrs) = unsafe { (cstr_lossy(qtbl), cstr_lossy(qrole)) };
-    unsafe {
-        raise(
+        );
+        let (qts, qrs) = (cstr_lossy(qtbl), cstr_lossy(qrole));
+        raise_err(
             17,
             &format!("scope \"{kn}\": permission denied for column \"{cs}\" of table \"{rname}\""),
             Some(&format!(
                 "A scope index reads the pairs of \"{rname}\" when it is built (CREATE INDEX, REINDEX): the role that builds it needs SELECT on the columns the scope reads."
             )),
             Some(&format!("GRANT SELECT ({qcs}) ON {qts} TO {qrs}.")),
-            eb,
         )
     }
 }
@@ -310,47 +299,39 @@ pub(super) unsafe fn check_same_type(
     xa: i16,
     y: *mut c_void,
     ya: i16,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut xc = ffi::ScopeColumn::default();
-    crate::try_status!(unsafe { ffi::sift_sc_column(x.cast(), xa, &mut xc, eb) });
-    let mut yc = ffi::ScopeColumn::default();
-    crate::try_status!(unsafe { ffi::sift_sc_column(y.cast(), ya, &mut yc, eb) });
-    if xc.typid == yc.typid {
-        return SiftStatus::Ok;
-    }
-    let sv = unsafe { read_spec(spec, 0) };
-    let (mut xan, mut yan) = (ptr::null_mut(), ptr::null_mut());
-    crate::try_status!(unsafe {
-        sift_cpg_get_attname(sift_cpg_rel_oid(x.cast()), xa, &mut xan, eb)
-    });
-    crate::try_status!(unsafe {
-        sift_cpg_get_attname(sift_cpg_rel_oid(y.cast()), ya, &mut yan, eb)
-    });
-    let (kn, xs, xn, xt) = unsafe {
-        (
+) -> Result<(), SiftError> {
+    unsafe {
+        let (mut xc, mut yc) = (ffi::ScopeColumn::default(), ffi::ScopeColumn::default());
+        host_result!(ffi::sift_sc_column(x.cast(), xa, &mut xc))?;
+        host_result!(ffi::sift_sc_column(y.cast(), ya, &mut yc))?;
+        if xc.typid == yc.typid {
+            return Ok(());
+        }
+        let sv = read_spec(spec, 0);
+        let xan = host_out(ptr::null_mut(), |o, eb| {
+            sift_cpg_get_attname(sift_cpg_rel_oid(x.cast()), xa, o, eb)
+        })?;
+        let yan = host_out(ptr::null_mut(), |o, eb| {
+            sift_cpg_get_attname(sift_cpg_rel_oid(y.cast()), ya, o, eb)
+        })?;
+        let (kn, xs, xn, xt) = (
             cstr_lossy(sv.key_name),
             cstr_lossy(xan),
             cstr_lossy(sift_cpg_rel_name(x.cast())),
             cstr_lossy(xc.label),
-        )
-    };
-    let (ys, yn, yt) = unsafe {
-        (
+        );
+        let (ys, yn, yt) = (
             cstr_lossy(yan),
             cstr_lossy(sift_cpg_rel_name(y.cast())),
             cstr_lossy(yc.label),
-        )
-    };
-    unsafe {
-        raise(
+        );
+        raise_err(
             14,
             &format!(
                 "scope \"{kn}\": the {role} columns \"{xs}\" of \"{xn}\" ({xt}) and \"{ys}\" of \"{yn}\" ({yt}) differ in type"
             ),
             None,
             Some("The columns a scope joins are of one type: change a column or the declaration."),
-            eb,
         )
     }
 }
@@ -358,49 +339,44 @@ pub unsafe fn scope_relation_rs(
     heap: *mut HostRel,
     index: *mut HostRel,
     spec: *const sift_abi::handles::SiftAggSpec,
-    rel_out: *mut *mut HostRel,
-    member_out: *mut i16,
-    key_out: *mut i16,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*mut HostRel, i16, i16), SiftError> {
     unsafe {
         let sv = read_spec(spec, 0);
         let hoid = sift_cpg_rel_oid(heap);
         let (kn, fks) = (cstr_lossy(sv.key_name), cstr_lossy(sv.fk));
         let fk = sift_cpg_get_attnum(hoid, sv.fk);
-        let mut fk_ix = 0i16;
-        if fk != 0 {
-            let mut ic_res: i64 = fk as i64;
-            crate::try_status!(access::sift_cm_index_column(index.cast(), &mut ic_res, eb));
-            fk_ix = ic_res as i16;
-        }
+        let fk_ix = if fk != 0 {
+            let mut ic_res = i64::from(fk);
+            host_result!(access::sift_cm_index_column(index.cast(), &mut ic_res))?;
+            ic_res as i16
+        } else {
+            0
+        };
         if fk == 0 || fk_ix == 0 {
-            return raise(
+            raise_err(
                 5,
                 &format!("scope \"{kn}\": \"{fks}\" is not a column of this index"),
                 None,
                 Some("Name the column of the index that holds the member key."),
-                eb,
-            );
+            )?;
         }
         let mut hc = ffi::ScopeColumn::default();
-        crate::try_status!(ffi::sift_sc_column(heap, fk, &mut hc, eb));
+        host_result!(ffi::sift_sc_column(heap, fk, &mut hc))?;
         if !hc.refusal.is_null() {
             let ws = cstr_lossy(hc.refusal);
-            return raise(
+            raise_err(
                 2,
                 &format!("scope \"{kn}\": column \"{fks}\" {ws}"),
                 None,
                 Some("The member key is an int2, int4, int8, text, varchar or uuid column."),
-                eb,
-            );
+            )?;
         }
         let named = sift_cpg_get_attnum(hoid, sv.key_name);
         if sift_col_is_index(index) && named != 0 {
-            let mut ic_res: i64 = named as i64;
-            crate::try_status!(access::sift_cm_index_column(index.cast(), &mut ic_res, eb));
+            let mut ic_res = i64::from(named);
+            host_result!(access::sift_cm_index_column(index.cast(), &mut ic_res))?;
             if ic_res != 0 {
-                return raise(
+                raise_err(
                     13,
                     &format!(
                         "scope \"{kn}\": the name of the derived key is a column of this index"
@@ -409,109 +385,93 @@ pub unsafe fn scope_relation_rs(
                     Some(
                         "Give the derived key a name that no column of the index has: key_order names a column or a derived key.",
                     ),
-                    eb,
-                );
+                )?;
             }
         }
-        let (rel, member, scope_key) =
-            sift_pg_base::try_status!(value, open_table_and_cols(heap, spec, 0, eb));
-        *rel_out = rel;
-        *member_out = member;
-        *key_out = scope_key;
+        let (rel, member, scope_key) = open_table_and_cols(heap, spec, 0)?;
         if sv.has_cols {
             let (mut names, mut count) = (ptr::null_mut(), 0);
-            crate::try_status!(ffi::sift_sc_names(
+            host_result!(ffi::sift_sc_names(
                 sv.cols_list.cast(),
                 &mut names,
-                &mut count,
-                eb
-            ));
-            let ncols = count as usize;
-            let iinfo = cm_rel_info(index);
-            let natts = iinfo.natts as usize;
-            let mut seen = std::vec![false; natts.max(1)];
-            let mut seen_key = false;
-            for i in 0..ncols {
-                let nm = *names.add(i);
-                let nms = cstr_lossy(nm);
-                if core::ffi::CStr::from_ptr(nm).to_bytes()
-                    == core::ffi::CStr::from_ptr(sv.key_name).to_bytes()
-                {
-                    if seen_key {
-                        sift_cpg_pfree(names.cast());
-                        return raise(
+                &mut count
+            ))?;
+            let check = (|| -> Result<(), SiftError> {
+                let iinfo = cm_rel_info(index);
+                let natts = iinfo.natts as usize;
+                let mut seen = std::vec![false; natts.max(1)];
+                let mut seen_key = false;
+                for i in 0..count as usize {
+                    let nm = *names.add(i);
+                    let nms = cstr_lossy(nm);
+                    if core::ffi::CStr::from_ptr(nm).to_bytes()
+                        == core::ffi::CStr::from_ptr(sv.key_name).to_bytes()
+                    {
+                        if seen_key {
+                            raise_err(
+                                13,
+                                &format!("scope \"{kn}\": cols(..) names \"{nms}\" twice"),
+                                None,
+                                Some("Name each column once."),
+                            )?;
+                        }
+                        seen_key = true;
+                        continue;
+                    }
+                    let found = (1..=natts).find(|&a| {
+                        core::ffi::CStr::from_ptr(attribute_info(iinfo.desc, a as i16).name)
+                            .to_bytes()
+                            == core::ffi::CStr::from_ptr(nm).to_bytes()
+                    });
+                    let Some(a) = found else {
+                        return raise_err(
+                            5,
+                            &format!(
+                                "scope \"{kn}\": cols(..) names \"{nms}\", which is not a column of this index"
+                            ),
+                            None,
+                            Some(
+                                "Name columns of the index: the scope segments keep those, the member key and the column the units are cut by.",
+                            ),
+                        );
+                    };
+                    if seen[a - 1] {
+                        raise_err(
                             13,
                             &format!("scope \"{kn}\": cols(..) names \"{nms}\" twice"),
                             None,
                             Some("Name each column once."),
-                            eb,
-                        );
+                        )?;
                     }
-                    seen_key = true;
-                    continue;
+                    seen[a - 1] = true;
                 }
-                let mut found: isize = -1;
-                for a in 1..=natts {
-                    let aq = attribute_info(iinfo.desc, a as i16);
-                    if core::ffi::CStr::from_ptr(aq.name).to_bytes()
-                        == core::ffi::CStr::from_ptr(nm).to_bytes()
-                    {
-                        found = (a - 1) as isize;
-                        break;
-                    }
-                }
-                if found < 0 {
-                    sift_cpg_pfree(names.cast());
-                    return raise(
-                        5,
-                        &format!(
-                            "scope \"{kn}\": cols(..) names \"{nms}\", which is not a column of this index"
-                        ),
-                        None,
-                        Some(
-                            "Name columns of the index: the scope segments keep those, the member key and the column the units are cut by.",
-                        ),
-                        eb,
-                    );
-                }
-                if seen[found as usize] {
-                    sift_cpg_pfree(names.cast());
-                    return raise(
-                        13,
-                        &format!("scope \"{kn}\": cols(..) names \"{nms}\" twice"),
-                        None,
-                        Some("Name each column once."),
-                        eb,
-                    );
-                }
-                seen[found as usize] = true;
-            }
+                Ok(())
+            })();
             if !names.is_null() {
                 sift_cpg_pfree(names.cast());
             }
+            check?;
         }
         let mut mc = ffi::ScopeColumn::default();
-        crate::try_status!(ffi::sift_sc_column(rel, member, &mut mc, eb));
+        host_result!(ffi::sift_sc_column(rel, member, &mut mc))?;
         if !sift_keymap_same_kind(hc.typid, mc.typid) {
-            let (ra, rn, mt, ft) = (
+            let msg = format!(
+                "scope \"{kn}\": the member column \"{}\" of \"{}\" ({}) and the column \"{fks}\" of the index ({}) are not of one kind",
                 cstr_lossy(sv.a),
                 cstr_lossy(sv.name),
                 cstr_lossy(mc.label),
                 cstr_lossy(hc.label),
             );
-            return raise(
+            raise_err(
                 14,
-                &format!(
-                    "scope \"{kn}\": the member column \"{ra}\" of \"{rn}\" ({mt}) and the column \"{fks}\" of the index ({ft}) are not of one kind"
-                ),
+                &msg,
                 None,
                 Some(
                     "Both are integers, both text or varchar, or both uuid: their values are equal when their bytes are.",
                 ),
-                eb,
-            );
+            )?;
         }
-        SiftStatus::Ok
+        Ok((rel, member, scope_key))
     }
 }
 pub unsafe extern "C" fn sift_scope_relation(
@@ -523,10 +483,14 @@ pub unsafe extern "C" fn sift_scope_relation(
     scope_key: *mut i16,
 ) {
     unsafe {
-        pg_rs_call(index, |eb| {
-            scope_relation_rs(heap, index, s.cast(), rel, member, scope_key, eb)
-        })
-    };
+        sift_pg_base::pg::frame::pg_result(index, || {
+            let (r, m, k) = scope_relation_rs(heap, index, s.cast())?;
+            *rel = r;
+            *member = m;
+            *scope_key = k;
+            Ok(())
+        });
+    }
 }
 pub(super) unsafe fn col_is_text(
     index: *mut HostRel,

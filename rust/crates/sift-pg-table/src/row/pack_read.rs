@@ -11,6 +11,7 @@ use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::align::align8;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::c::{sift_host_colz_available, sift_host_lz4_decompress};
 use sift_pg_base::guard::opt_slice;
 use sift_shred::hash::crc32c;
@@ -24,18 +25,12 @@ pub unsafe fn sift_rs_row_pack_validate_head(
     ncols: c_int,
     sec_len: u64,
     blk: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         if head.is_null() || ncols <= 0 || head_len < 32 {
-            write_err(
-                err,
-                SiftStatus::ErrCorruptData,
+            return Err(SiftError::corrupt_data(
                 "sift: a row pack is shorter than its header",
-                "",
-                "",
-            );
-            return SiftStatus::ErrCorruptData;
+            ));
         }
         let bytes = core::slice::from_raw_parts(head, head_len);
         let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
@@ -47,39 +42,24 @@ pub unsafe fn sift_rs_row_pack_validate_head(
         let data_off = u64::from_le_bytes([
             bytes[24], bytes[25], bytes[26], bytes[27], bytes[28], bytes[29], bytes[30], bytes[31],
         ]);
-        if magic != SIFT_ROW_PACK_MAGIC
-            || (version != SIFT_ROW_PACK_VER_1 && version != SIFT_ROW_PACK_VER)
-            || i32::from(h_ncols) != ncols
-            || usize::from(rows_per_blk) != SIFT_ROW_PACK_ROWS
-            || blk >= nblocks
-        {
-            write_err(
-                err,
-                SiftStatus::ErrCorruptData,
-                "sift: a row pack does not match its part",
-                "",
-                "",
-            );
-            return SiftStatus::ErrCorruptData;
-        }
         let v2 = version == SIFT_ROW_PACK_VER;
         let meta_len = 32 + (ncols as usize) * 16;
         let need_head = meta_len + if v2 { 4 } else { 0 };
         let entry_sz: u64 = if v2 { 20 } else { 16 };
-        if head_len < need_head
+        if magic != SIFT_ROW_PACK_MAGIC
+            || (version != SIFT_ROW_PACK_VER_1 && !v2)
+            || i32::from(h_ncols) != ncols
+            || usize::from(rows_per_blk) != SIFT_ROW_PACK_ROWS
+            || blk >= nblocks
+            || head_len < need_head
             || sec_len < need_head as u64
             || u64::from(dir_off) < need_head as u64
             || u64::from(dir_off) + u64::from(nblocks) * entry_sz > sec_len
             || data_off > sec_len
         {
-            write_err(
-                err,
-                SiftStatus::ErrCorruptData,
+            return Err(SiftError::corrupt_data(
                 "sift: a row pack does not match its part",
-                "",
-                "",
-            );
-            return SiftStatus::ErrCorruptData;
+            ));
         }
         if v2 {
             let stored_crc = u32::from_le_bytes([
@@ -89,14 +69,9 @@ pub unsafe fn sift_rs_row_pack_validate_head(
                 bytes[meta_len + 3],
             ]);
             if crc32c(&bytes[..meta_len]) != stored_crc {
-                write_err(
-                    err,
-                    SiftStatus::ErrCorruptData,
+                return Err(SiftError::corrupt_data(
                     "sift: a row pack header checksum does not match",
-                    "",
-                    "",
-                );
-                return SiftStatus::ErrCorruptData;
+                ));
             }
         }
         for c in 0..(ncols as usize) {
@@ -118,15 +93,13 @@ pub unsafe fn sift_rs_row_pack_validate_head(
                 ]),
             };
             if !column_valid(&col) {
-                let msg = format!(
+                return Err(SiftError::corrupt_data(format!(
                     "sift: column {c} of a row pack is of kind {} and width {}",
                     col.kind, col.width
-                );
-                write_err(err, SiftStatus::ErrCorruptData, &msg, "", "");
-                return SiftStatus::ErrCorruptData;
+                )));
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_row_pack_decode_block(
@@ -135,15 +108,14 @@ pub unsafe fn sift_rs_row_pack_decode_block(
     v2: bool,
     bounds: (u64, u64),
     payload: *const u8,
-    out_blk: &mut *mut SiftRowPackBlkC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut SiftRowPackBlkC, SiftError> {
     let (ncols, cols_bytes) = cols;
     let (data_off, sec_len) = bounds;
     unsafe {
-        *out_blk = ptr::null_mut();
         if cols_bytes.is_null() || ncols <= 0 {
-            return SiftStatus::ErrCorruptData;
+            return Err(SiftError::corrupt_data(
+                "sift: a row pack block does not match its entry",
+            ));
         }
         let e2 = *entry;
         let e = e2.base;
@@ -156,33 +128,22 @@ pub unsafe fn sift_rs_row_pack_decode_block(
             || codec > SIFT_RPACK_CODEC_LZ4
             || (codec == SIFT_RPACK_CODEC_RAW && e.comp_len != e.raw_len)
         {
-            write_err(
-                err,
-                SiftStatus::ErrCorruptData,
+            return Err(SiftError::corrupt_data(
                 "sift: a row pack block does not match its entry",
-                "",
-                "",
-            );
-            return SiftStatus::ErrCorruptData;
+            ));
         }
         let comp = opt_slice(payload, e.comp_len as usize);
         if v2 && block_crc(&e, comp) != e2.crc32c {
-            write_err(
-                err,
-                SiftStatus::ErrCorruptData,
+            return Err(SiftError::corrupt_data(
                 "sift: a row pack block checksum does not match",
-                "",
-                "",
-            );
-            return SiftStatus::ErrCorruptData;
+            ));
         }
         let hdr_sz = core::mem::size_of::<SiftRowPackBlkC>();
         let cols_sz = (ncols as usize) * core::mem::size_of::<SiftRowPackColC>();
         let total = hdr_sz + cols_sz + (e.raw_len as usize);
         let raw_ptr = host_alloc(ptr::null_mut(), total, 8, false).cast::<u8>();
         if raw_ptr.is_null() {
-            write_err(err, SiftStatus::ErrOom, "out of memory", "", "");
-            return SiftStatus::ErrOom;
+            return Err(SiftError::oom("out of memory", String::new()));
         }
         let blk_ptr = raw_ptr.cast::<SiftRowPackBlkC>();
         *blk_ptr = SiftRowPackBlkC {
@@ -194,42 +155,33 @@ pub unsafe fn sift_rs_row_pack_decode_block(
         ptr::copy_nonoverlapping(cols_bytes, raw_ptr.add(hdr_sz), cols_sz);
         let dst_bytes = raw_ptr.add(hdr_sz + cols_sz);
         if codec == SIFT_RPACK_CODEC_RAW {
-            sift_pg_base::guard::write_slice(dst_bytes, comp.as_ref());
+            sift_pg_base::guard::write_slice(dst_bytes, comp);
         } else {
             if !sift_host_colz_available(SIFT_CC_ALG_LZ4) {
-                write_err(
-                    err,
-                    SiftStatus::ErrUnsupported,
+                return Err(SiftError::unsupported(
                     "row pack block requires LZ4 compression",
-                    "",
                     "Rebuild pg_sift with liblz4 support.",
-                );
-                return SiftStatus::ErrUnsupported;
+                ));
             }
             let mut de_eb = SiftErrBuf::default();
-            let dst = sift_host_lz4_decompress(
+            if !sift_host_lz4_decompress(
                 comp.as_ptr(),
                 comp.len(),
                 dst_bytes,
                 e.raw_len as usize,
                 &mut de_eb,
-            );
-            if !dst.is_ok() {
-                write_err(
-                    err,
-                    SiftStatus::ErrCorruptData,
+            )
+            .is_ok()
+            {
+                return Err(SiftError::corrupt_data(
                     "sift: a row pack block does not decompress",
-                    "",
-                    "",
-                );
-                return SiftStatus::ErrCorruptData;
+                ));
             }
         }
         if cfg!(feature = "testing") {
             BLOCKS_READ.fetch_add(1, Ordering::Relaxed);
         }
-        *out_blk = blk_ptr;
-        SiftStatus::Ok
+        Ok(blk_ptr)
     }
 }
 fn row_bytes_slice(b: &SiftRowPackBlkC, row: u32) -> Result<&[u8], SiftStatus> {
@@ -258,30 +210,14 @@ pub unsafe fn sift_rs_row_pack_holds(
     b: *const SiftRowPackBlkC,
     row: u32,
     tid: u64,
-    holds_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
-        *holds_out = false;
-        if b.is_null() {
-            return SiftStatus::Ok;
+        if b.is_null() || row >= (*b).nrows {
+            return Ok(false);
         }
-        let br = &*b;
-        if row >= br.nrows {
-            return SiftStatus::Ok;
-        }
-        match row_bytes_slice(br, row) {
-            Ok(rb) => {
-                let stored =
-                    u64::from_le_bytes([rb[0], rb[1], rb[2], rb[3], rb[4], rb[5], rb[6], rb[7]]);
-                *holds_out = stored == tid;
-                SiftStatus::Ok
-            }
-            Err(st) => {
-                write_err(err, st, "sift: a row of a row pack is damaged", "", "");
-                st
-            }
-        }
+        let rb = row_bytes_slice(&*b, row)
+            .map_err(|_| SiftError::corrupt_other_data("sift: a row of a row pack is damaged"))?;
+        Ok(u64::from_le_bytes([rb[0], rb[1], rb[2], rb[3], rb[4], rb[5], rb[6], rb[7]]) == tid)
     }
 }
 pub unsafe fn sift_rs_row_pack_row(

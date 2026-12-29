@@ -349,13 +349,13 @@ SiftStatus sift_r3_ctype_is_c(uint32 collid, bool *out, SiftErrBuf *err) { GRAN_
 SiftStatus sift_r3_f2_iin_dict_try(void *p, uint32 n, void *off, const uint8 *bytes, uint64 *bits, uint64 *maybe_bits, SiftErrBuf *err) { GRAN_TRY(err, sift_f2_iin_dict(p, (uint32) n, off, bytes, bits, maybe_bits)); }
 SiftStatus sift_r3_fsst_put_table_try(void *s, void *t, SiftErrBuf *err) { GRAN_TRY(err, sift_fsst_put_table(s, t)); }
 SiftStatus sift_cm_gp_visit_read_ranges(void *rel, void *part, void *reqs, uint64 nreqs, void *slices, void *dst_base, SiftErrBuf *eb) { GRAN_TRY(eb, gran_read_stream_blocks(rel, part, reqs, (uint32) nreqs, slices, dst_base)); }
-SiftStatus sift_cm_gp_visit_tids_cb(void *visit, void *arg, uint64 u0, void *tids, uint64 nrows, SiftErrBuf *eb) { GRAN_TRY(eb, ((SiftGranuleTidsVisit) visit)(arg, (uint32) u0, tids, (uint16) nrows)); }
 SiftStatus sift_r3_gp_zstd_create_ddict_try(void *cx, const char *bytes, uint64 len, void **out, SiftErrBuf *err) { GRAN_TRY(err, (*out = (void *) sift_colz_zstd_create_ddict((MemoryContext) cx, bytes, len))); }
 SiftStatus sift_r3_gpw_agg_totals_add_try(void *at, uint32 g, int cnt, int nc, void *gcols, SiftErrBuf *err) { GRAN_TRY(err, sift_part_agg_totals_add_granule(at, (uint32) g, (int) cnt, (int) nc, gcols)); }
 SiftStatus sift_r3_gpw_agg_totals_begin_try(int nc, void *cols, void **out, SiftErrBuf *err) { GRAN_TRY(err, (*out = sift_part_agg_totals_begin((int) nc, cols, 0))); }
 SiftStatus sift_r3_gpw_agg_totals_finish_try(void *at, uint32 ng, uint64 *len_out, void **out, SiftErrBuf *err) { GRAN_TRY(err, (*out = sift_part_agg_totals_finish(at, (uint32) ng, len_out))); }
 SiftStatus sift_r3_gpw_buf_reserve_try(void *b, uint64 cap, SiftErrBuf *err) { GRAN_TRY(err, sift_part_buf_reserve(b, cap)); }
 SiftStatus sift_r3_gpw_col_stats_begin_try(uint16 nc, void **out, SiftErrBuf *err) { GRAN_TRY(err, (*out = sift_col_stats_begin((uint16) nc))); }
+SiftStatus sift_cm_gp_visit_tids_cb(void *visit, void *arg, uint64 u0, void *tids, uint64 nrows, SiftErrBuf *eb) { GRAN_TRY(eb, ((SiftGranuleTidsVisit) visit)(arg, (uint32) u0, tids, (uint16) nrows)); }
 SiftStatus sift_cm_gpw_col_stats_finish(void *p0, int64 i0, void *p1, int64 i1, void **out_p2, uint64 *out_u0, SiftErrBuf *eb) { GRAN_TRY(eb, (*out_p2 = sift_f2_col_stats_finish(p0, (int) i0, p1, (int) i1, out_u0))); }
 SiftStatus sift_r3_gpw_col_stats_granule_try(void *cs, int col_idx, void *col, int nv, uint32 nnull, void *cref, void *dict, SiftErrBuf *err) {
 	GRAN_TRY(err, sift_f2_col_stats_granule(cs, (int) col_idx, col, (int) nv, (uint32) nnull, cref, dict));
@@ -604,10 +604,6 @@ SiftStatus sift_cm_recheck_value_text(void *p0, void **result_out, SiftErrBuf *e
 						 : v->ty == jbvBool	  ? pstrdup(v->boolean ? "true" : "false")
 						 : v->ty == jbvBinary ? JsonbToCString(NULL, (JsonbContainer *) v->ptr, v->len)
 											  : NULL);
-}
-SiftStatus sift_cm_shred_call_pay_fn(void *p0, void *p1, void **out_p2, uint64 *out_u0, SiftErrBuf *eb) {
-	CF_TRY(eb, uint32 l = 0;
-		   ((*out_p2 = (void *) ((const char *(*)(const void *, uint32 *) ) p0)(p1, &l)), (*out_u0 = l)));
 }
 SiftStatus sift_cm_shred_ctx_create(bool small, void *parent, bool cached, void **result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, (*result_out = small ? AllocSetContextCreate(parent ? parent : CurrentMemoryContext,

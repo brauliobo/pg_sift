@@ -431,28 +431,8 @@ pub fn t1_xact_xmin() -> u32 {
     io.b
 }
 pub(crate) unsafe fn vm_oldest_xmin_fxid(rel: *mut sift_abi::HostRel) -> u64 {
-    unsafe {
-        let mut old = 0u64;
-        let mut eb = SiftErrBuf::default();
-        let _ = sift_f2_pg_vm_op_try(
-            rel,
-            14,
-            0,
-            0,
-            0,
-            0,
-            F2PgVmOpReq {
-                p0: ptr::null_mut(),
-                p1: ptr::null_mut(),
-                cp0: ptr::null(),
-                cp1: ptr::null(),
-                out_u64: &mut old,
-                out_b: ptr::null_mut(),
-                err: &mut eb,
-            },
-        );
-        xid_fxid_at(sift_r3_host_read_next_fxid(), old as u32)
-    }
+    let old = crate::leaf::vm_oldest_xid(rel).unwrap_or(0);
+    unsafe { xid_fxid_at(sift_r3_host_read_next_fxid(), old as u32) }
 }
 pub fn t1_oldest_needed() -> u64 {
     unsafe { vm_oldest_xmin_fxid(ptr::null_mut()) }

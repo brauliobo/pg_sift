@@ -86,13 +86,7 @@ unsafe fn names_expr_quiet(
     from: *const c_char,
     to: *const c_char,
 ) -> *const c_char {
-    let mut out = text as *mut c_char;
-    let mut eb = SiftErrBuf::default();
-    if unsafe { rewrite_expr_try(text, from, to, &mut out, &mut eb) } == SiftStatus::Ok {
-        out
-    } else {
-        text
-    }
+    unsafe { rewrite_expr_try(text, from, to) }.map_or(text, |p| p.cast_const())
 }
 fn host_ns_name(host: u32) -> *const c_char {
     let mut c_res = ptr::null_mut();
@@ -331,32 +325,24 @@ pub unsafe fn rewrite_expr_try(
     text: *const c_char,
     from: *const c_char,
     to: *const c_char,
-    out: *mut *mut c_char,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c_i0: i64 = 0;
-    let mut c_p2 = ptr::null_mut();
-    let mut c_p3 = ptr::null_mut();
-    crate::try_status!(unsafe {
-        access::sift_cm_names_expression_refs(
-            (from as *mut u8).cast(),
-            (text as *mut u8).cast(),
+) -> Result<*mut c_char, sift_host::SiftError> {
+    let (mut c_i0, mut c_p2, mut c_p3) = (0i64, ptr::null_mut(), ptr::null_mut());
+    unsafe {
+        sift_pg_base::host_result!(access::sift_cm_names_expression_refs(
+            from.cast_mut().cast(),
+            text.cast_mut().cast(),
             &mut c_p2,
             &mut c_p3,
             &mut c_i0,
-            eb,
-        )
-    });
-    unsafe {
-        *out = sift_rs_names_splice_expr(
+        ))?;
+        Ok(sift_rs_names_splice_expr(
             c_p2.cast(),
             7, // strlen("SELECT ")
             c_p3.cast(),
             c_i0 as c_int,
             to,
-        );
+        ))
     }
-    SiftStatus::Ok
 }
 pub unsafe extern "C" fn sift_names_rewrite_expr(
     text: *const c_char,
@@ -364,8 +350,9 @@ pub unsafe extern "C" fn sift_names_rewrite_expr(
     to: *const c_char,
 ) -> *mut c_char {
     unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
-            rewrite_expr_try(text, from, to, out, eb)
+        pg_global::result_out(ptr::null_mut(), |out| {
+            *out = rewrite_expr_try(text, from, to)?;
+            Ok(())
         })
     }
 }
@@ -439,215 +426,216 @@ unsafe fn require_names_args(
     fcinfo: *mut sift_abi::HostCallInfo,
     function: &str,
     args: &[(i32, &str)],
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     for &(i, name) in args {
         if unsafe { sift_cpg_arg_isnull(fcinfo, i) } {
             let msg =
                 CString::new(format!("{function}: the argument {name} must not be NULL")).unwrap();
-            return unsafe {
-                sift_r3_raise_err_try(20, msg.as_ptr(), ptr::null(), ptr::null(), eb)
-            };
+            unsafe {
+                sift_pg_base::host_result!(sift_r3_raise_err_try(
+                    20,
+                    msg.as_ptr(),
+                    ptr::null(),
+                    ptr::null()
+                ))?;
+            }
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub unsafe fn names_sql_dispatch(
     id: i32,
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut usize,
     isnull: *mut bool,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
+    use sift_pg_base::guard::host_out;
+    use sift_pg_base::host_result;
+    let arg_cstr = |i: i32| {
+        host_out(ptr::null_mut(), |o, eb| unsafe {
+            sift_cpg_arg_cstr(fcinfo, i, o, eb)
+        })
+    };
+    let text_z = |s: *const c_char| {
+        host_out(0usize, |o, eb| unsafe {
+            crate::pg_prim::cstr_to_text_z(s, o, eb)
+        })
+    };
     unsafe {
         match id {
             40 => {
                 *isnull = true;
-                crate::guard::run_ffi(eb, || sift_rs_col_names_before(fcinfo))
+                sift_rs_col_names_before(fcinfo)
             }
             41 => {
                 *out = sift_rs_names_is_following() as usize;
-                SiftStatus::Ok
+                Ok(())
             }
             42 => {
                 *isnull = true;
-                let trigger_info = access::sift_cm_trigger_info(fcinfo.cast());
-                if !trigger_info.event_trigger {
-                    return sift_r3_raise_err_try(
+                let info = access::sift_cm_trigger_info(fcinfo.cast());
+                if !info.event_trigger {
+                    return host_result!(sift_r3_raise_err_try(
                         7,
                         c"not fired by the event trigger manager".as_ptr(),
                         ptr::null(),
-                        ptr::null(),
-                        eb,
-                    );
+                        ptr::null()
+                    ));
                 }
-                let stmt = trigger_info.statement;
-                access::sift_cm_names_check_rename(
-                    stmt,
+                host_result!(access::sift_cm_names_check_rename(
+                    info.statement,
                     (sift_rs_names_set_following as *mut u8).cast(),
                     (sift_rs_col_names_follow_ddl as *mut u8).cast(),
                     (sift_rs_names_before_clear as *mut u8).cast(),
-                    eb,
-                )
+                ))
             }
             43 | 44 => {
                 if sift_cpg_arg_isnull(fcinfo, 0) {
                     *isnull = true;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 let fn_nm = if id == 43 {
                     "sift._names_expr"
                 } else {
                     "sift._names_exprs"
                 };
-                crate::try_status!(require_names_args(
-                    fcinfo,
-                    fn_nm,
-                    &[(1, "from_name"), (2, "to_name")],
-                    eb
-                ));
-                let (mut from, mut to) = (ptr::null_mut(), ptr::null_mut());
-                crate::try_status!(sift_cpg_arg_cstr(fcinfo, 1, &mut from, eb));
-                crate::try_status!(sift_cpg_arg_cstr(fcinfo, 2, &mut to, eb));
+                require_names_args(fcinfo, fn_nm, &[(1, "from_name"), (2, "to_name")])?;
+                let (from, to) = (arg_cstr(1)?, arg_cstr(2)?);
                 if id == 43 {
-                    let mut s0 = ptr::null_mut();
-                    crate::try_status!(sift_cpg_arg_cstr(fcinfo, 0, &mut s0, eb));
-                    let mut res = ptr::null_mut();
-                    crate::try_status!(rewrite_expr_try(s0, from, to, &mut res, eb));
-                    return crate::pg_prim::cstr_to_text_z(res, out, eb);
+                    let res = rewrite_expr_try(arg_cstr(0)?, from, to)?;
+                    *out = text_z(res)?;
+                    return Ok(());
                 }
-                let mut c_res: u64 = 0;
-                let st = access::sift_cm_names_parse_options(
-                    fcinfo.cast(),
-                    from.cast(),
-                    to.cast(),
-                    &mut c_res,
-                    eb,
-                );
-                if st == SiftStatus::Ok {
-                    *out = c_res as usize;
-                }
-                st
+                *out = host_out(0u64, |o, eb| {
+                    access::sift_cm_names_parse_options(
+                        fcinfo.cast(),
+                        from.cast(),
+                        to.cast(),
+                        o,
+                        eb,
+                    )
+                })? as usize;
+                Ok(())
             }
             45 => {
                 if sift_cpg_arg_isnull(fcinfo, 1) {
                     *isnull = true;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
-                crate::try_status!(require_names_args(
+                require_names_args(
                     fcinfo,
                     "sift._names_option",
                     &[(0, "option"), (2, "from_name"), (3, "to_name")],
-                    eb,
-                ));
-                let (mut opt, mut val, mut from, mut to) = (
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                );
-                for (i, dst) in [(0, &mut opt), (1, &mut val), (2, &mut from), (3, &mut to)] {
-                    crate::try_status!(sift_cpg_arg_cstr(fcinfo, i, dst, eb));
-                }
+                )?;
+                let (opt, val, from, to) = (arg_cstr(0)?, arg_cstr(1)?, arg_cstr(2)?, arg_cstr(3)?);
                 let written = sift_names_list_option(opt, val, from, to);
-                let res = if !written.is_null() { written } else { val };
-                crate::pg_prim::cstr_to_text_z(res, out, eb)
+                *out = text_z(if !written.is_null() { written } else { val })?;
+                Ok(())
             }
             46 => {
-                crate::try_status!(require_names_args(
+                require_names_args(
                     fcinfo,
                     "sift.suggest_paths",
                     &[(0, "rel"), (1, "column_name")],
-                    eb,
-                ));
+                )?;
                 let sample = if sift_cpg_arg_isnull(fcinfo, 2) {
                     2000
                 } else {
                     sift_cpg_arg_i32(fcinfo, 2)
                 };
-                let mut relid = 0u32;
-                let st = sift_cpg_rel_must_exist(sift_cpg_arg_oid(fcinfo, 0), &mut relid, eb);
-                sift_pg_base::try_status!(st);
-                let mut col = ptr::null_mut();
-                crate::try_status!(sift_cpg_arg_cstr(fcinfo, 1, &mut col, eb));
+                let relid = host_out(0u32, |o, eb| {
+                    sift_cpg_rel_must_exist(sift_cpg_arg_oid(fcinfo, 0), o, eb)
+                })?;
+                let col = arg_cstr(1)?;
                 if !(1..=100_000).contains(&sample) {
-                    return sift_r3_raise_err_try(
+                    return host_result!(sift_r3_raise_err_try(
                         1,
                         c"sample must be between 1 and 100000".as_ptr(),
                         ptr::null(),
+                        ptr::null()
+                    ));
+                }
+                let rel = host_out(ptr::null_mut(), |o, eb| {
+                    sift_cpg_table_open(relid, ACCESS_SHARE_LOCK, o, eb)
+                })?;
+                let run = (|| -> Result<*mut c_char, sift_host::SiftError> {
+                    let rk = sift_cpg_rel_kind(rel) as u8;
+                    if rk != b'r' && rk != b'm' {
+                        let rn = cstr_lossy(sift_cpg_rel_name(rel));
+                        let msg = CString::new(format!("\"{rn}\" is not a table")).unwrap();
+                        host_result!(sift_r3_raise_err_try(
+                            8,
+                            msg.as_ptr(),
+                            ptr::null(),
+                            ptr::null()
+                        ))?;
+                    }
+                    let (mut ac_b0, mut ac_i0, mut ac_u0) = (false, 0i64, 0u64);
+                    host_result!(access::sift_cm_names_suggest_info(
+                        rel.cast(),
+                        col.cast(),
+                        &mut ac_i0,
+                        &mut ac_u0,
+                        &mut ac_b0,
+                    ))?;
+                    let attno = ac_i0 as i16;
+                    let cs = cstr_lossy(col);
+                    if attno == 0 {
+                        let msg = CString::new(format!("column \"{cs}\" does not exist")).unwrap();
+                        host_result!(sift_r3_raise_err_try(
+                            5,
+                            msg.as_ptr(),
+                            ptr::null(),
+                            ptr::null()
+                        ))?;
+                    }
+                    if ac_u0 as u32 != JSONBOID {
+                        let msg = CString::new(format!("column \"{cs}\" is not jsonb")).unwrap();
+                        host_result!(sift_r3_raise_err_try(
+                            14,
+                            msg.as_ptr(),
+                            ptr::null(),
+                            ptr::null()
+                        ))?;
+                    }
+                    if ac_b0 {
+                        let msg = CString::new(format!(
+                            "column \"{cs}\" is a virtual generated column: no row stores its documents"
+                        ))
+                        .unwrap();
+                        let hint = c"Ask for the paths of the column it is computed from.";
+                        host_result!(sift_r3_raise_err_try(
+                            2,
+                            msg.as_ptr(),
+                            ptr::null(),
+                            hint.as_ptr()
+                        ))?;
+                    }
+                    let (mut ncols, mut ngroups) = (0, 0);
+                    let mut eb = SiftErrBuf::default();
+                    suggest_spec_try(
+                        rel,
+                        attno,
+                        col,
+                        sample,
+                        (&mut ncols, &mut ngroups),
                         ptr::null(),
-                        eb,
-                    );
-                }
-                let mut rel = ptr::null_mut();
-                crate::try_status!(sift_cpg_table_open(relid, ACCESS_SHARE_LOCK, &mut rel, eb));
-                let rk = sift_cpg_rel_kind(rel) as u8;
-                if rk != b'r' && rk != b'm' {
-                    let rn = cstr_lossy(sift_cpg_rel_name(rel));
-                    let msg = CString::new(format!("\"{rn}\" is not a table")).unwrap();
-                    sift_cpg_table_close(rel, ACCESS_SHARE_LOCK);
-                    return sift_r3_raise_err_try(8, msg.as_ptr(), ptr::null(), ptr::null(), eb);
-                }
-                let mut ac_b0: bool = false;
-                let mut ac_i0: i64 = 0;
-                let mut ac_u0: u64 = 0;
-                let st = access::sift_cm_names_suggest_info(
-                    rel.cast(),
-                    col.cast(),
-                    &mut ac_i0,
-                    &mut ac_u0,
-                    &mut ac_b0,
-                    eb,
-                );
-                if st != SiftStatus::Ok {
-                    sift_cpg_table_close(rel, ACCESS_SHARE_LOCK);
-                    return st;
-                }
-                let attno = ac_i0 as i16;
-                if attno == 0 {
-                    let cs = cstr_lossy(col);
-                    let msg = CString::new(format!("column \"{cs}\" does not exist")).unwrap();
-                    sift_cpg_table_close(rel, ACCESS_SHARE_LOCK);
-                    return sift_r3_raise_err_try(5, msg.as_ptr(), ptr::null(), ptr::null(), eb);
-                }
-                if ac_u0 as u32 != JSONBOID {
-                    let cs = cstr_lossy(col);
-                    let msg = CString::new(format!("column \"{cs}\" is not jsonb")).unwrap();
-                    sift_cpg_table_close(rel, ACCESS_SHARE_LOCK);
-                    return sift_r3_raise_err_try(14, msg.as_ptr(), ptr::null(), ptr::null(), eb);
-                }
-                if ac_b0 {
-                    let cs = cstr_lossy(col);
-                    let msg = CString::new(format!(
-                        "column \"{cs}\" is a virtual generated column: no row stores its documents"
-                    ))
-                    .unwrap();
-                    let hint = c"Ask for the paths of the column it is computed from.";
-                    sift_cpg_table_close(rel, ACCESS_SHARE_LOCK);
-                    return sift_r3_raise_err_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb);
-                }
-                let (mut ncols, mut ngroups) = (0, 0);
-                let res = suggest_spec_try(
-                    rel,
-                    attno,
-                    col,
-                    sample,
-                    (&mut ncols, &mut ngroups),
-                    ptr::null(),
-                    eb,
-                );
+                        &mut eb,
+                    )
+                    .map_err(|st| sift_host::SiftError::from_err_buf(st, &eb))
+                })();
                 sift_cpg_table_close(rel, ACCESS_SHARE_LOCK);
-                let res = match res {
-                    Ok(p) => p,
-                    Err(st) => return st,
-                };
+                let res = run?;
                 if res.is_null() {
                     *isnull = true;
-                    return SiftStatus::Ok;
+                } else {
+                    *out = text_z(res)?;
                 }
-                crate::pg_prim::cstr_to_text_z(res, out, eb)
+                Ok(())
             }
-            _ => SiftStatus::ErrInvalidParam,
+            _ => Err(sift_host::SiftError::invalid(
+                "unknown names sql dispatch id",
+            )),
         }
     }
 }
@@ -656,45 +644,47 @@ pub(crate) unsafe fn sift_cm_names_rekey_attribute(
     pos: i64,
     ch: *mut c_void,
     p2: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let idx = index2;
         let mut rekeyed = false;
-        let st = crate::guard::run_ffi(eb, || {
-            crate::host::table::sift_rs_col_rekey(
-                idx.cast(),
-                pos as c_int,
-                ch.cast(),
-                p2.cast(),
-                &mut rekeyed,
-            )
-        });
-        if st != SiftStatus::Ok || rekeyed {
-            return st;
+        crate::host::table::sift_rs_col_rekey(
+            index2.cast(),
+            pos as c_int,
+            ch.cast(),
+            p2.cast(),
+            &mut rekeyed,
+        )?;
+        if rekeyed {
+            return Ok(());
         }
-        let mut qname = ptr::null_mut();
-        crate::try_status!(sift_r3_proj_source_qualname(
-            crate::am::relation_access::sift_cpg_rel_oid(idx.cast()),
-            &mut qname,
-            &mut *eb,
-        ));
+        let qname = sift_pg_base::guard::host_out(ptr::null_mut(), |o, eb| {
+            sift_r3_proj_source_qualname(
+                crate::am::relation_access::sift_cpg_rel_oid(index2.cast()),
+                o,
+                eb,
+            )
+        })?;
         let (iname, from, to, qn) = (
-            cstr_lossy(sift_cpg_rel_name(idx.cast())),
+            cstr_lossy(sift_cpg_rel_name(index2.cast())),
             cstr_lossy(ch.cast()),
             cstr_lossy(p2.cast()),
             cstr_lossy(qname),
         );
         let msg = CString::new(format!(
-                "sift_col index \"{iname}\": its segments cannot follow the rename of column \"{from}\" to \"{to}\""
-            ))
-            .unwrap();
+            "sift_col index \"{iname}\": its segments cannot follow the rename of column \"{from}\" to \"{to}\""
+        ))
+        .unwrap();
         let det = c"They do not hold the leaves the index names now, so it stays stale: reads refuse it until it is built again.";
         let hint = CString::new(format!(
-                "CREATE INDEX CONCURRENTLY a new index like this one, then DROP INDEX {qn}: no scan is lost."
-            ))
-            .unwrap();
+            "CREATE INDEX CONCURRENTLY a new index like this one, then DROP INDEX {qn}: no scan is lost."
+        ))
+        .unwrap();
         let _ = sift_col_rekey;
-        sift_cpg_ereport_msg(NOTICE_ELEVEL, msg.as_ptr(), det.as_ptr(), hint.as_ptr(), eb)
+        sift_pg_base::host_result!(sift_cpg_ereport_msg(
+            NOTICE_ELEVEL,
+            msg.as_ptr(),
+            det.as_ptr(),
+            hint.as_ptr()
+        ))
     }
 }

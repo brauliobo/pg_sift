@@ -108,9 +108,7 @@ pub unsafe fn sift_rs_col_route_ambuild(
     out_res: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let format1 = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_r3_col_format1_only_try(index, output, eb)
-        })?;
+        let format1 = sift_r3_col_format1_only_try(index)?;
         sift_r3_col_reset_test_workers();
         let _guard = FormatPushGuard::push(format1);
         let major = sift_new_relation_format_major();
@@ -127,9 +125,7 @@ pub unsafe fn sift_rs_col_route_ambuildempty(
     index: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let format1 = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_r3_col_format1_only_try(index, output, eb)
-        })?;
+        let format1 = sift_r3_col_format1_only_try(index)?;
         let _guard = FormatPushGuard::push(format1);
         let major = sift_new_relation_format_major();
         let ops = ops_ptr_for_major(major)?;
@@ -197,12 +193,13 @@ unsafe fn route_vacuum_common(
     unsafe {
         let mut skip = false;
         sift_r3_col_quarantine_skips_try(index, SIFT_SKIP_VACUUM, &mut skip);
-        let mut res = ptr::null_mut();
-        if skip {
-            host_result!(sift_r3_col_vacuum_stats_try(stats.cast(), &mut res))?;
+        let res = if skip {
+            sift_r3_col_vacuum_stats_try(stats.cast())?
         } else {
-            host_result!((run_fn)(&mut res))?;
-        }
+            let mut r = ptr::null_mut();
+            host_result!((run_fn)(&mut r))?;
+            r
+        };
         *out = res;
         Ok(())
     }
@@ -266,7 +263,7 @@ pub unsafe fn sift_rs_col_route_amcostestimate(
     }: SiftRsColRouteAmcostestimateArgs,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_host_try(err, |eb| {
+        crate::guard::run_ffi(err, || {
             sift_r3_col_amcostestimate_run_try(
                 root,
                 path,
@@ -278,7 +275,6 @@ pub unsafe fn sift_rs_col_route_amcostestimate(
                     correlation,
                     pages,
                 },
-                eb,
             )
         })
     }

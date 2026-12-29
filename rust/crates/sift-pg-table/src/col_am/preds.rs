@@ -125,8 +125,9 @@ pub unsafe fn sift_rs_col_or_consts(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_r3_pred_or_consts_try(q, opno, vals, nvals, out_var, eb)
+        crate::guard::run_ffi(err, || {
+            *out_var = sift_r3_pred_or_consts_try(q, opno, vals, nvals)?;
+            Ok(())
         })
     }
 }
@@ -295,26 +296,16 @@ pub unsafe fn sift_rs_col_key_preds(
                         *out_ok = false;
                         return Ok(());
                     }
-                    let mut name_ptr = ptr::null();
-                    let name_len: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-                        sift_r3_pred_text_datum_bytes_try(kv.sk_argument, &mut name_ptr, output, eb)
-                    })?;
+                    let (name_ptr, name_len) = sift_r3_pred_text_datum_bytes_try(kv.sk_argument)?;
                     let col_id = match k.key_leaf {
                         None => -1,
-                        Some(func) => {
-                            let out_leaf = sift_pg_base::guard::host_out(-1, |output, eb| {
-                                sift_r3_pred_key_leaf_try(
-                                    func,
-                                    k.key_leaf_arg,
-                                    c_int::from(kv.sk_attno),
-                                    name_ptr,
-                                    name_len,
-                                    output,
-                                    eb,
-                                )
-                            })?;
-                            out_leaf
-                        }
+                        Some(func) => sift_r3_pred_key_leaf_try(
+                            func,
+                            k.key_leaf_arg,
+                            c_int::from(kv.sk_attno),
+                            name_ptr,
+                            name_len,
+                        )?,
                     };
                     *p = SiftColPred {
                         col: col_id,
@@ -416,16 +407,12 @@ pub unsafe fn sift_rs_col_key_preds(
                         continue;
                     }
                     let op = sift_col_shape_op(def, kv.sk_strategy);
-                    let test_ptr = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                        sift_r3_pred_shape_test_try(
-                            core::ptr::from_ref(def),
-                            kv.coltype,
-                            op,
-                            kv.sk_argument,
-                            output,
-                            eb,
-                        )
-                    })?;
+                    let test_ptr = sift_r3_pred_shape_test_try(
+                        core::ptr::from_ref(def),
+                        kv.coltype,
+                        op,
+                        kv.sk_argument,
+                    )?;
                     let v = pg_alloc_in(ptr::null_mut(), size_of::<SiftColValue>(), true)?
                         .cast::<SiftColValue>();
                     (*v).v.s = test_ptr;

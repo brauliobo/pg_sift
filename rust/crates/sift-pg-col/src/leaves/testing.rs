@@ -1,17 +1,16 @@
 use super::{ErrorBuf, Handle, Status};
-use core::ffi::c_char;
+use core::ffi::{c_char, c_int};
 unsafe extern "C" {
-    pub fn sift_cm_test_argument(p0: Handle, out: *mut u64, eb: ErrorBuf) -> Status;
+    pub fn float8out_internal(num: f64) -> *mut c_char;
+    pub fn visibilitymap_get_status(
+        rel: *mut sift_abi::HostRel,
+        heap_blk: u32,
+        vmbuf: *mut c_int,
+    ) -> u8;
+    pub fn sift_cm_test_wait(i1: i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_clear_floor(idx: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_test_column_count(idx: Handle, out: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_connect(ch: Handle, heap: Handle, pa: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_corrupt(p0: Handle, cmsg: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_test_create_schema(
-        defs: Handle,
-        i1: i64,
-        out: *mut Handle,
-        eb: ErrorBuf,
-    ) -> Status;
     pub fn sift_cm_test_damage_switch(
         u0: u64,
         raw: Handle,
@@ -38,8 +37,6 @@ unsafe extern "C" {
         out: *mut bool,
         eb: ErrorBuf,
     ) -> Status;
-    pub fn sift_cm_test_float_output(d0: f64, out: *mut Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_test_format_one(p0: Handle, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_group_begin(
         u0: u64,
         b0: bool,
@@ -133,40 +130,6 @@ unsafe extern "C" {
         slots: u64,
         out_u1: *mut u64,
         out_p3: *mut Handle,
-        eb: ErrorBuf,
-    ) -> Status;
-    pub fn sift_cm_test_reg_bool(
-        name: *const c_char,
-        desc: *const c_char,
-        var: *mut bool,
-        boot: bool,
-        eb: ErrorBuf,
-    ) -> Status;
-    pub fn sift_cm_test_reg_int(
-        name: *const c_char,
-        desc: *const c_char,
-        var: *mut i32,
-        boot: i64,
-        min: i64,
-        max: i64,
-        sighup: bool,
-        unit_kb: bool,
-        eb: ErrorBuf,
-    ) -> Status;
-    pub fn sift_cm_test_reg_real(
-        name: *const c_char,
-        desc: *const c_char,
-        var: *mut f64,
-        boot: f64,
-        min: f64,
-        max: f64,
-        eb: ErrorBuf,
-    ) -> Status;
-    pub fn sift_cm_test_reg_str(
-        name: *const c_char,
-        desc: *const c_char,
-        show_id: i64,
-        var: *mut *mut c_char,
         eb: ErrorBuf,
     ) -> Status;
     pub fn sift_cm_test_scan_info(
@@ -271,7 +234,6 @@ unsafe extern "C" {
         eb: ErrorBuf,
     ) -> Status;
     pub fn sift_cm_test_unit_room(out: *mut bool, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_test_unknown_section(sp: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_update_dir(p1: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_value_output(
         p1: Handle,
@@ -290,15 +252,6 @@ unsafe extern "C" {
         out_u2: *mut u64,
         eb: ErrorBuf,
     ) -> Status;
-    pub fn sift_cm_test_visibility_release(i1: i64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_test_visibility_status(
-        rel: Handle,
-        u0: u64,
-        out_i1: *mut i64,
-        out_b2: *mut bool,
-        eb: ErrorBuf,
-    ) -> Status;
-    pub fn sift_cm_test_wait(i1: i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_walk_begin(p1: Handle, log: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_walk_end(p1: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_walk_next(

@@ -27,370 +27,338 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{JSONBOID, NAMEOID};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::guard::host_out;
+use sift_pg_base::host_result;
 use sift_pg_core::abi::SiftColDef;
-unsafe fn raise_jsonb_needs_paths(att_name: *const c_char, err: &mut SiftErrBuf) -> SiftStatus {
+unsafe fn raise_jsonb_needs_paths(att_name: *const c_char) -> Result<(), SiftError> {
     unsafe {
         let nm = core::ffi::CStr::from_ptr(att_name).to_string_lossy();
-        let msg = std::ffi::CString::new(std::format!(
+        let msg = std::ffi::CString::new(format!(
             "the jsonb column \"{nm}\" of a sift_col index needs paths"
         ))
         .unwrap();
-        let hint = std::ffi::CString::new(std::format!(
-        "Declare them with the paths option: WITH (paths = '{nm}.* float4'), or REINDEX to read them from the documents."
-    ))
-    .unwrap();
-        sift_r3_raise_err_try(1, msg.as_ptr(), ptr::null(), hint.as_ptr(), err)
+        let hint = std::ffi::CString::new(format!(
+            "Declare them with the paths option: WITH (paths = '{nm}.* float4'), or REINDEX to read them from the documents."
+        ))
+        .unwrap();
+        host_result!(sift_r3_raise_err_try(
+            1,
+            msg.as_ptr(),
+            ptr::null(),
+            hint.as_ptr()
+        ))
     }
+}
+unsafe fn alloc_res<T>(mcxt: *mut HostMemCtx, n: usize, zero: bool) -> Result<*mut T, SiftError> {
+    let mut eb = SiftErrBuf::default();
+    unsafe { alloc_arr(mcxt.cast(), n, zero, &mut eb) }
+        .map_err(|st| SiftError::from_err_buf(st, &eb))
 }
 pub(super) unsafe fn build_rel_with_inner(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     present: u32,
-    err: &mut SiftErrBuf,
-) -> Result<*mut CSiftColRel, SiftStatus> {
-    let r_ptr: *mut CSiftColRel = unsafe { alloc_arr(mcxt.cast(), 1, true, err) }?;
-    let r = unsafe { &mut *r_ptr };
-    let info = unsafe { cm_rel_info(index) };
-    let desc = info.desc;
-    let natts = info.natts as c_int;
-    let ops = unsafe { crate::common::col_ops_for_index(index, err) }?;
-    let format_flags = unsafe { access::sift_cm_format_flags((ops as *mut u8).cast()) };
-    let infer_paths = format_flags.infer_paths;
-    let mut mlc_res: i64 = 0;
-    let st = unsafe { access::sift_cm_max_leaves((ops as *mut u8).cast(), &mut mlc_res, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
-    let max_leaves = mlc_res as c_int;
-    let defs: *mut SiftColDef = unsafe { alloc_arr(mcxt.cast(), max_leaves as usize, true, err) }?;
-    r.hdr_ops = ops;
-    r.natts = natts;
-    r.nkeyatts = info.nkeys as c_int;
-    let slots = (natts + 1) as usize;
-    r.attlen = unsafe { alloc_arr(mcxt.cast(), slots, false, err) }?;
-    r.attbyval = unsafe { alloc_arr(mcxt.cast(), slots, false, err) }?;
-    r.first = unsafe { alloc_arr(mcxt.cast(), slots, false, err) }?;
-    r.nleaves = unsafe { alloc_arr(mcxt.cast(), slots, false, err) }?;
-    r.json = unsafe { alloc_arr(mcxt.cast(), slots, true, err) }?;
-    r.name = unsafe { alloc_arr(mcxt.cast(), slots, true, err) }?;
-    r.ret = unsafe { alloc_arr(mcxt.cast(), slots, true, err) }?;
-    let (paths_raw_p, _) = unsafe { cm_opt_str_raw(index, 0) };
-    let paths_raw = if paths_raw_p.is_null() {
-        c"".as_ptr()
-    } else {
-        paths_raw_p
-    };
-    let paths_unresolved = unsafe { sift_rs_col_paths_unresolved(paths_raw) };
-    let mut shred_out = ptr::null_mut();
-    let st = unsafe {
-        crate::shred::host::col_shred_create_try(mcxt, index.cast(), present, &mut shred_out, err)
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
-    r.shred = shred_out.cast();
-    let (_, arrlen_mode) = unsafe { cm_opt_str_raw(index, 27) };
-    let mut n = 0i32;
-    for a in 1..=natts {
-        let aq = unsafe { attribute_info(desc, a as i16) };
-        let att_ptr = aq.raw;
-        let att_name: *const c_char = aq.name;
-        let atttypid = aq.type_oid;
-        let isjson = atttypid == JSONBOID;
-        let kshred = if !r.shred.is_null() {
-            unsafe { sift_col_shred_nleaves(r.shred.cast(), a) }
+) -> Result<*mut CSiftColRel, SiftError> {
+    unsafe {
+        let r_ptr: *mut CSiftColRel = alloc_res(mcxt, 1, true)?;
+        let r = &mut *r_ptr;
+        let info = cm_rel_info(index);
+        let (desc, natts) = (info.desc, info.natts as c_int);
+        let mut eb = SiftErrBuf::default();
+        let ops = crate::common::col_ops_for_index(index, &mut eb)
+            .map_err(|st| SiftError::from_err_buf(st, &eb))?;
+        let format_flags = access::sift_cm_format_flags(ops.cast_mut());
+        let infer_paths = format_flags.infer_paths;
+        let max_leaves = host_out(0i64, |o, eb| {
+            access::sift_cm_max_leaves(ops.cast_mut(), o, eb)
+        })? as c_int;
+        let defs: *mut SiftColDef = alloc_res(mcxt, max_leaves as usize, true)?;
+        r.hdr_ops = ops;
+        r.natts = natts;
+        r.nkeyatts = info.nkeys as c_int;
+        let slots = (natts + 1) as usize;
+        r.attlen = alloc_res(mcxt, slots, false)?;
+        r.attbyval = alloc_res(mcxt, slots, false)?;
+        r.first = alloc_res(mcxt, slots, false)?;
+        r.nleaves = alloc_res(mcxt, slots, false)?;
+        r.json = alloc_res(mcxt, slots, true)?;
+        r.name = alloc_res(mcxt, slots, true)?;
+        r.ret = alloc_res(mcxt, slots, true)?;
+        let (paths_raw_p, _) = cm_opt_str_raw(index, 0);
+        let paths_raw = if paths_raw_p.is_null() {
+            c"".as_ptr()
         } else {
-            0
+            paths_raw_p
         };
-        let mut lanes = [SiftColDef::default(); SIFT_COL_MAX_LANES];
-        let mut k0 = 0i32;
-        if !isjson {
-            let keeps_img =
-                !r.shred.is_null() && unsafe { sift_col_shred_keeps_image(r.shred.cast(), a) };
-            let arr_mode =
-                sift_col_am::am_orch::att_array_lane_mode(arrlen_mode as c_int, kshred, keeps_img);
-            k0 = unsafe { sift_col_att_leaves(att_ptr.cast(), lanes.as_mut_ptr(), arr_mode) };
-            if kshred > 0 {
-                unsafe { sift_col_shred_set_base(r.shred.cast(), a, k0) };
+        let paths_unresolved = sift_rs_col_paths_unresolved(paths_raw);
+        let shred_out = host_out(ptr::null_mut(), |o, eb| {
+            crate::shred::host::col_shred_create_try(mcxt, index.cast(), present, o, eb)
+        })?;
+        r.shred = shred_out.cast();
+        let (_, arrlen_mode) = cm_opt_str_raw(index, 27);
+        let mut n = 0i32;
+        for a in 1..=natts {
+            let aq = attribute_info(desc, a as i16);
+            let (att_ptr, att_name, atttypid) = (aq.raw, aq.name, aq.type_oid);
+            let isjson = atttypid == JSONBOID;
+            let kshred = if !r.shred.is_null() {
+                sift_col_shred_nleaves(r.shred.cast(), a)
+            } else {
+                0
+            };
+            let mut lanes = [SiftColDef::default(); SIFT_COL_MAX_LANES];
+            let mut k0 = 0i32;
+            if !isjson {
+                let keeps_img = !r.shred.is_null() && sift_col_shred_keeps_image(r.shred.cast(), a);
+                let arr_mode = sift_col_am::am_orch::att_array_lane_mode(
+                    arrlen_mode as c_int,
+                    kshred,
+                    keeps_img,
+                );
+                k0 = sift_col_att_leaves(att_ptr.cast(), lanes.as_mut_ptr(), arr_mode);
+                if kshred > 0 {
+                    sift_col_shred_set_base(r.shred.cast(), a, k0);
+                }
             }
-        }
-        let k = k0 + kshred;
-        let drop_pres = n + k > max_leaves
-            && !r.shred.is_null()
-            && unsafe { sift_col_shred_drop_present(r.shred.cast(), a) };
-        let (k, pending, _dropped) = match sift_col_am::am_orch::evaluate_rel_att_leaves(
-            isjson,
-            k,
-            infer_paths,
-            paths_unresolved,
-            n,
-            max_leaves,
-            drop_pres,
-        ) {
-            sift_col_am::am_orch::RelAttLeafOutcome::Ok {
-                final_k,
-                paths_pending,
-                dropped_present,
-            } => (final_k, paths_pending, dropped_present),
-            sift_col_am::am_orch::RelAttLeafOutcome::NeedJsonbPaths => {
-                return Err(unsafe { raise_jsonb_needs_paths(att_name, err) });
-            }
-            sift_col_am::am_orch::RelAttLeafOutcome::TooManyCols { total } => {
-                let nm = unsafe { core::ffi::CStr::from_ptr(att_name) }.to_string_lossy();
-                let msg = std::ffi::CString::new(std::format!(
-                    "a sift_col index holds at most {max_leaves} columns"
-                ))
-                .unwrap();
-                let det = std::ffi::CString::new(std::format!(
-                    "Column \"{nm}\" brings the index to {total} columns and paths."
-                ))
-                .unwrap();
-                let hint = c"Leave out the columns the queries do not read, or create several indexes: the planner picks among them.";
-                return Err(unsafe {
-                    sift_r3_raise_err_try(3, msg.as_ptr(), det.as_ptr(), hint.as_ptr(), err)
-                });
-            }
-        };
-        let mut bc_res: u64 = 0;
-        let st = unsafe { access::sift_cm_base_type(atttypid as u64, &mut bc_res, err) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        r.paths_pending |= pending;
-        unsafe {
+            let k = k0 + kshred;
+            let drop_pres = n + k > max_leaves
+                && !r.shred.is_null()
+                && sift_col_shred_drop_present(r.shred.cast(), a);
+            let (k, pending) = match sift_col_am::am_orch::evaluate_rel_att_leaves(
+                isjson,
+                k,
+                infer_paths,
+                paths_unresolved,
+                n,
+                max_leaves,
+                drop_pres,
+            ) {
+                sift_col_am::am_orch::RelAttLeafOutcome::Ok {
+                    final_k,
+                    paths_pending,
+                    ..
+                } => (final_k, paths_pending),
+                sift_col_am::am_orch::RelAttLeafOutcome::NeedJsonbPaths => {
+                    return raise_jsonb_needs_paths(att_name).map(|()| ptr::null_mut());
+                }
+                sift_col_am::am_orch::RelAttLeafOutcome::TooManyCols { total } => {
+                    let nm = core::ffi::CStr::from_ptr(att_name).to_string_lossy();
+                    let msg = std::ffi::CString::new(format!(
+                        "a sift_col index holds at most {max_leaves} columns"
+                    ))
+                    .unwrap();
+                    let det = std::ffi::CString::new(format!(
+                        "Column \"{nm}\" brings the index to {total} columns and paths."
+                    ))
+                    .unwrap();
+                    let hint = c"Leave out the columns the queries do not read, or create several indexes: the planner picks among them.";
+                    return host_result!(sift_r3_raise_err_try(
+                        3,
+                        msg.as_ptr(),
+                        det.as_ptr(),
+                        hint.as_ptr()
+                    ))
+                    .map(|()| ptr::null_mut());
+                }
+            };
+            let bc = host_out(0u64, |o, eb| {
+                access::sift_cm_base_type(u64::from(atttypid), o, eb)
+            })?;
+            r.paths_pending |= pending;
             *r.first.add(a as usize) = n;
             *r.attlen.add(a as usize) = aq.len;
             *r.attbyval.add(a as usize) = aq.by_value;
             *r.json.add(a as usize) = isjson;
-            *r.name.add(a as usize) = bc_res as u32 == NAMEOID;
+            *r.name.add(a as usize) = bc as u32 == NAMEOID;
             *r.nleaves.add(a as usize) = k;
-        }
-        for i in 0..k {
-            let d = unsafe { &mut *defs.add((n + i) as usize) };
-            if i >= k0 {
-                unsafe { sift_col_shred_leaf(r.shred.cast(), a, i - k0, d) };
-            } else {
-                *d = lanes[i as usize];
+            for i in 0..k {
+                let d = &mut *defs.add((n + i) as usize);
+                if i >= k0 {
+                    sift_col_shred_leaf(r.shred.cast(), a, i - k0, d);
+                } else {
+                    *d = lanes[i as usize];
+                }
+                d.id = (n + i) as i16;
+                d.attno = a as i16;
+                d.name = att_name;
+                d.parent = if d.parent < 0 {
+                    -1
+                } else {
+                    (n + i32::from(d.parent)) as i16
+                };
             }
-            d.id = (n + i) as i16;
-            d.attno = a as i16;
-            d.name = att_name;
-            d.parent = if d.parent < 0 {
-                -1
-            } else {
-                (n + i32::from(d.parent)) as i16
-            };
+            n += k;
         }
-        n += k;
-    }
-    r.derived_first = n;
-    let mut dlc_res: i64 = max_leaves as i64;
-    let st = unsafe {
-        access::sift_cm_derived_leaves(
-            (ops as *mut u8).cast(),
+        r.derived_first = n;
+        let mut dlc_res = i64::from(max_leaves);
+        host_result!(access::sift_cm_derived_leaves(
+            ops.cast_mut(),
             index.cast(),
             r_ptr.cast(),
             defs.cast(),
-            n as i64,
+            i64::from(n),
             &mut dlc_res,
-            err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
-    n = dlc_res as c_int;
-    r.scope_first = n;
-    let mut n_after_scope = n;
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
-            let (nsp, n_out) = sift_rs_scope_leaves(
-                index,
-                defs.cast(),
-                n,
-                max_leaves,
-                r.scope_leaf.as_mut_ptr(),
-                r.scope_cols.as_mut_ptr().cast(),
-            )?;
-            r.nscope = nsp;
-            n_after_scope = n_out;
-            Ok(())
-        })
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
-    n = n_after_scope;
-    let (ret_opt_p, _) = unsafe { cm_opt_str_raw(index, 17) };
-    let ret_opt = if ret_opt_p.is_null() {
-        c"".as_ptr()
-    } else {
-        ret_opt_p
-    };
-    let mut rerr = ptr::null();
-    let st =
-        unsafe { sift_rs_col_am_return_walk(ret_opt, r_ptr.cast(), desc.cast(), &mut rerr, err) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
-    if !rerr.is_null() {
-        return Err(unsafe {
-            sift_rs_col_option_error(c"return_columns".as_ptr(), ret_opt, rerr, err)
-        });
-    }
-    let indkeys = info.keys;
-    for a in 1..=natts {
-        if unsafe { *r.ret.add(a as usize) && *indkeys.add((a - 1) as usize) == 0 } {
-            let nm = unsafe { core::ffi::CStr::from_ptr(sift_r3_rel_desc_attname(desc, a)) }
-                .to_string_lossy();
-            let why =
-                std::ffi::CString::new(std::format!("\"{nm}\" is an expression, not a column"))
-                    .unwrap();
-            return Err(unsafe {
-                sift_rs_col_option_error(c"return_columns".as_ptr(), ret_opt, why.as_ptr(), err)
-            });
-        }
-    }
-    if n == 0 {
-        return Err(unsafe { raise_jsonb_needs_paths(sift_r3_rel_desc_attname(desc, 1), err) });
-    }
-    let schema = unsafe { sift_rs_cschema_create(mcxt, defs, n, err) };
-    if schema.is_null() {
-        return Err(SiftStatus::from_u32((*err).status));
-    }
-    r.schema = schema;
-    let names: *mut *mut c_char = unsafe { alloc_arr(mcxt.cast(), n as usize, false, err) }?;
-    for (i, d) in unsafe { sift_pg_base::guard::opt_slice(defs, n as usize) }
-        .iter()
-        .enumerate()
-    {
-        let src = if !d.path.is_null() && unsafe { *d.path } != 0 {
-            d.path
+        ))?;
+        n = dlc_res as c_int;
+        r.scope_first = n;
+        let (nsp, n_after_scope) = sift_rs_scope_leaves(
+            index,
+            defs.cast(),
+            n,
+            max_leaves,
+            r.scope_leaf.as_mut_ptr(),
+            r.scope_cols.as_mut_ptr().cast(),
+        )?;
+        r.nscope = nsp;
+        n = n_after_scope;
+        let (ret_opt_p, _) = cm_opt_str_raw(index, 17);
+        let ret_opt = if ret_opt_p.is_null() {
+            c"".as_ptr()
         } else {
-            unsafe { sift_r3_rel_desc_attname(desc, c_int::from(d.attno)) }
+            ret_opt_p
         };
-        unsafe { *names.add(i) = cm_pstrdup(src, err)? };
-    }
-    let st = unsafe {
-        access::sift_cm_init_relation(
-            ops as *mut c_void,
+        let rerr = host_out(ptr::null(), |o, eb| {
+            sift_rs_col_am_return_walk(ret_opt, r_ptr.cast(), desc.cast(), o, eb)
+        })?;
+        if !rerr.is_null() {
+            host_result!(sift_rs_col_option_error(
+                c"return_columns".as_ptr(),
+                ret_opt,
+                rerr
+            ))?;
+        }
+        for a in 1..=natts {
+            if *r.ret.add(a as usize) && *info.keys.add((a - 1) as usize) == 0 {
+                let nm =
+                    core::ffi::CStr::from_ptr(sift_r3_rel_desc_attname(desc, a)).to_string_lossy();
+                let why =
+                    std::ffi::CString::new(format!("\"{nm}\" is an expression, not a column"))
+                        .unwrap();
+                host_result!(sift_rs_col_option_error(
+                    c"return_columns".as_ptr(),
+                    ret_opt,
+                    why.as_ptr()
+                ))?;
+            }
+        }
+        if n == 0 {
+            raise_jsonb_needs_paths(sift_r3_rel_desc_attname(desc, 1))?;
+        }
+        let schema = sift_rs_cschema_create(mcxt, defs, n, &mut eb);
+        if schema.is_null() {
+            return Err(SiftError::from_err_buf(
+                SiftStatus::from_u32(eb.status),
+                &eb,
+            ));
+        }
+        r.schema = schema;
+        let names: *mut *mut c_char = alloc_res(mcxt, n as usize, false)?;
+        for (i, d) in sift_pg_base::guard::opt_slice(defs, n as usize)
+            .iter()
+            .enumerate()
+        {
+            let src = if !d.path.is_null() && *d.path != 0 {
+                d.path
+            } else {
+                sift_r3_rel_desc_attname(desc, c_int::from(d.attno))
+            };
+            *names.add(i) =
+                cm_pstrdup(src, &mut eb).map_err(|s| SiftError::from_err_buf(s, &eb))?;
+        }
+        host_result!(access::sift_cm_init_relation(
+            ops.cast_mut(),
             index.cast(),
             r_ptr.cast(),
             defs.cast(),
             names.cast(),
-            err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
-    if unsafe { sift_col_row_key_on(index) } {
-        let (rk_p, _) = unsafe { cm_opt_str_raw(index, 21) };
+        ))?;
+        if sift_col_row_key_on(index) {
+            let (rk_p, _) = cm_opt_str_raw(index, 21);
+            let rk = if rk_p.is_null() {
+                c"auto".as_ptr()
+            } else {
+                rk_p
+            };
+            let rk_b = core::ffi::CStr::from_ptr(rk).to_bytes();
+            let Some(id) = (0..n)
+                .find(|&i| core::ffi::CStr::from_ptr(*names.add(i as usize)).to_bytes() == rk_b)
+            else {
+                let rks = core::ffi::CStr::from_ptr(rk).to_string_lossy();
+                let why = std::ffi::CString::new(format!("\"{rks}\" is not a column of the index"))
+                    .unwrap();
+                return host_result!(sift_rs_col_option_error(
+                    c"track_changes".as_ptr(),
+                    rk,
+                    why.as_ptr()
+                ))
+                .map(|()| ptr::null_mut());
+            };
+            for a in 1..=natts {
+                if *r.first.add(a as usize) == id {
+                    r.rowkey_attno = a;
+                }
+            }
+            r.rowkey = true;
+        }
+        let (rk_p, _) = cm_opt_str_raw(index, 21);
         let rk = if rk_p.is_null() {
             c"auto".as_ptr()
         } else {
             rk_p
         };
-        let mut id = -1i32;
-        for i in 0..n {
-            if unsafe {
-                core::ffi::CStr::from_ptr(*names.add(i as usize)).to_bytes()
-                    == core::ffi::CStr::from_ptr(rk).to_bytes()
-            } {
-                id = i;
-                break;
+        r.track = r.rowkey || sift_rs_col_track_ctid(format_flags.tracks_addresses, rk);
+        r.meta = CSiftColIndexMeta {
+            indexoid: sift_cpg_rel_oid(index),
+            heapoid: info.heap_oid,
+            valid: false,
+            partial: false,
+            natts,
+            ncols: n,
+            cols: (*schema).cols,
+            stats: CSiftColIndexStats::default(),
+        };
+        for i in 0..n as usize {
+            sift_cpg_pfree((*names.add(i)).cast());
+        }
+        for i in r.derived_first as usize..n as usize {
+            let p = (*defs.add(i)).path;
+            if !p.is_null() {
+                sift_cpg_pfree(p.cast_mut().cast());
             }
         }
-        if id < 0 {
-            let rks = unsafe { core::ffi::CStr::from_ptr(rk) }.to_string_lossy();
-            let why =
-                std::ffi::CString::new(std::format!("\"{rks}\" is not a column of the index"))
-                    .unwrap();
-            return Err(unsafe {
-                sift_rs_col_option_error(c"track_changes".as_ptr(), rk, why.as_ptr(), err)
-            });
-        }
-        for a in 1..=natts {
-            if unsafe { *r.first.add(a as usize) } == id {
-                r.rowkey_attno = a;
-            }
-        }
-        r.rowkey = true;
-    }
-    let (rk_p, _) = unsafe { cm_opt_str_raw(index, 21) };
-    let rk = if rk_p.is_null() {
-        c"auto".as_ptr()
-    } else {
-        rk_p
-    };
-    let tctid = unsafe { sift_rs_col_track_ctid(format_flags.tracks_addresses, rk) };
-    r.track = r.rowkey || tctid;
-    r.meta = CSiftColIndexMeta {
-        indexoid: unsafe { sift_cpg_rel_oid(index) },
-        heapoid: info.heap_oid,
-        valid: false,
-        partial: false,
-        natts,
-        ncols: n,
-        cols: unsafe { (*schema).cols },
-        stats: CSiftColIndexStats::default(),
-    };
-    for i in 0..n as usize {
-        unsafe { sift_cpg_pfree((*names.add(i)).cast()) };
-    }
-    for i in r.derived_first as usize..n as usize {
-        let p = unsafe { (*defs.add(i)).path };
-        if !p.is_null() {
-            unsafe { sift_cpg_pfree((p as *mut u8).cast()) };
-        }
-    }
-    unsafe {
         sift_cpg_pfree(names.cast());
         sift_cpg_pfree(defs.cast());
+        Ok(r_ptr)
     }
-    Ok(r_ptr)
 }
 pub unsafe fn sift_r3_rel_build_with_try(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     present: u32,
-    out_rel: &mut *mut c_void,
-    out_hash: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*mut c_void, u32), SiftError> {
     unsafe {
-        match build_rel_with_rs(index, mcxt, present, err) {
-            Ok(r) => {
-                *out_rel = r.cast();
-                *out_hash = (*(*r).schema).hash;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
+        let r = build_rel_with_rs(index, mcxt, present)?;
+        Ok((r.cast(), (*(*r).schema).hash))
     }
 }
 pub unsafe fn sift_r3_rel_stored_layout_try(
     index: *mut HostRel,
     rel: *mut CSiftColRel,
-    out_stored: *mut bool,
-    out_hash: *mut u32,
-    out_flags: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(bool, u32, u32), SiftError> {
     unsafe {
         if sift_cpg_rel_oid(index) == sift_col_building {
-            *out_stored = false;
-            return SiftStatus::Ok;
+            return Ok((false, 0, 0));
         }
-        let ops = (*rel).hdr_ops;
-        access::sift_cm_stored_layout(
-            (ops as *mut u8).cast(),
+        let (mut stored, mut hash, mut flags) = (false, 0u32, 0u32);
+        host_result!(access::sift_cm_stored_layout(
+            (*rel).hdr_ops.cast_mut(),
             index.cast(),
-            out_stored,
-            out_hash,
-            out_flags,
-            err,
-        )
+            &mut stored,
+            &mut hash,
+            &mut flags,
+        ))?;
+        Ok((stored, hash, flags))
     }
 }
 pub unsafe fn sift_r3_rel_set_status_flags(rel: *mut CSiftColRel, stale: bool, out_flag: bool) {
@@ -403,50 +371,31 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
     attno: c_int,
     from: *const c_char,
     to: *const c_char,
-    out_rekeyed: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
-        let mut cx = ptr::null_mut();
-        let st = sift_cpg_mcxt_create(
-            sift_cpg_mcxt_current(),
-            c"sift col rekey".as_ptr(),
-            true,
-            &mut cx,
-            err,
-        );
-        sift_pg_base::try_status!(st);
-        let ops = match cm_col_ops(index, err) {
-            Ok(o) => o,
-            Err(st) => {
-                {
-                    let mut deb = SiftErrBuf::default();
-                    let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
-                }
-                return st;
+        let cx = host_out(ptr::null_mut(), |o, eb| {
+            sift_cpg_mcxt_create(
+                sift_cpg_mcxt_current(),
+                c"sift col rekey".as_ptr(),
+                true,
+                o,
+                eb,
+            )
+        })?;
+        let run = (|| -> Result<bool, SiftError> {
+            let mut eb = SiftErrBuf::default();
+            let ops = cm_col_ops(index, &mut eb).map_err(|s| SiftError::from_err_buf(s, &eb))?;
+            let (mut stored, mut hash, mut flags) = (false, 0u32, 0u32);
+            host_result!(access::sift_cm_stored_layout(
+                ops.cast_mut(),
+                index.cast(),
+                &mut stored,
+                &mut hash,
+                &mut flags,
+            ))?;
+            if !stored {
+                return Ok(true);
             }
-        };
-        let mut slc_b0: bool = false;
-        let (mut slc_u0, mut slc_u1) = (0u32, 0u32);
-        let st = access::sift_cm_stored_layout(
-            (ops as *mut u8).cast(),
-            index.cast(),
-            &mut slc_b0,
-            &mut slc_u0,
-            &mut slc_u1,
-            err,
-        );
-        if st != SiftStatus::Ok {
-            {
-                let mut deb = SiftErrBuf::default();
-                let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
-            }
-            return st;
-        }
-        let mut rekeyed = true;
-        let mut run_st = SiftStatus::Ok;
-        if slc_b0 {
-            let hash = slc_u0;
             let layouts = [
                 sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_NULLABLE),
                 0u32,
@@ -454,133 +403,92 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
             ];
             let mut sc = [ptr::null_mut::<SiftColSchema>(); 3];
             for i in 0..3 {
-                match build_rel_with_rs(index, cx, layouts[i], err) {
-                    Ok(r) => sc[i] = (*r).schema,
-                    Err(s) => {
-                        run_st = s;
-                        break;
-                    }
-                }
+                let r = build_rel_with_rs(index, cx, layouts[i])?;
+                sc[i] = (*r).schema;
             }
-            if run_st == SiftStatus::Ok
-                && !sift_rs_col_rekey_matches_any((*sc[0]).hash, (*sc[1]).hash, (*sc[2]).hash, hash)
-            {
-                let old = sift_cpg_mcxt_switch(cx);
-                rekeyed = false;
+            if sift_rs_col_rekey_matches_any((*sc[0]).hash, (*sc[1]).hash, (*sc[2]).hash, hash) {
+                return Ok(true);
+            }
+            let old = sift_cpg_mcxt_switch(cx);
+            let rekeyed = (|| -> Result<bool, SiftError> {
                 for s_ptr in sc {
-                    let mut rc_res: bool = false;
-                    let st = access::sift_cm_rekey_layout(
-                        (ops as *mut u8).cast(),
-                        index.cast(),
-                        s_ptr.cast(),
-                        hash as u64,
-                        attno as i64,
-                        (from as *mut u8).cast(),
-                        (to as *mut u8).cast(),
-                        &mut rc_res,
-                        err,
-                    );
-                    if st != SiftStatus::Ok {
-                        run_st = st;
-                        break;
-                    }
-                    if rc_res {
-                        rekeyed = true;
-                        break;
+                    if host_out(false, |o, eb| {
+                        access::sift_cm_rekey_layout(
+                            ops.cast_mut(),
+                            index.cast(),
+                            s_ptr.cast(),
+                            u64::from(hash),
+                            i64::from(attno),
+                            from.cast_mut().cast(),
+                            to.cast_mut().cast(),
+                            o,
+                            eb,
+                        )
+                    })? {
+                        return Ok(true);
                     }
                 }
-                sift_cpg_mcxt_switch(old);
-            }
-        }
-        {
-            let mut deb = SiftErrBuf::default();
-            let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
-        }
-        if run_st != SiftStatus::Ok {
-            return run_st;
-        }
-        let st = access::sift_cm_invalidate(index.cast(), err);
-        if st == SiftStatus::Ok {
-            *out_rekeyed = rekeyed;
-        }
-        st
+                Ok(false)
+            })();
+            sift_cpg_mcxt_switch(old);
+            rekeyed
+        })();
+        let mut deb = SiftErrBuf::default();
+        let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
+        let rekeyed = run?;
+        host_result!(access::sift_cm_invalidate(index.cast()))?;
+        Ok(rekeyed)
     }
 }
-pub unsafe fn sift_r3_rel_oid_format_try(
-    indexoid: u32,
-    serving: bool,
-    out_major: &mut u16,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_rel_oid_format_try(indexoid: u32, serving: bool) -> Result<u16, SiftError> {
     unsafe {
-        let mut amc_b0: bool = false;
-        let mut amc_u1 = 0u64;
-        crate::try_status!(access::sift_cm_derived_am(
-            indexoid as u64,
-            &mut amc_u1,
-            &mut amc_b0,
-            err
-        ));
-        let col_am = crate::am::tramps::sift_col_am_oid();
-        let mut maj = 0u16;
-        if amc_u1 as u32 != col_am {
-            crate::try_status!(access::sift_cm_foreign_probe(err));
-        } else {
-            let mut oc_res = ptr::null_mut();
-            crate::try_status!(access::sift_cm_try_open(
-                indexoid as u64,
-                ACCESS_SHARE_LOCK as i64,
-                &mut oc_res,
-                err
-            ));
-            if !oc_res.is_null() {
-                let idx = oc_res;
-                let info = cm_rel_info(idx.cast());
-                let status = if !serving {
-                    access::sift_cm_diagnostic_major(idx, &mut maj, err)
-                } else if info.partitioned || !info.valid || {
-                    crate::host::agg::sift_index_quarantined(idx.cast())
-                } {
-                    SiftStatus::Ok
-                } else {
-                    match cm_col_ops(idx.cast(), err) {
-                        Ok(ops) => {
-                            maj = (access::sift_cm_format_flags((ops as *mut u8).cast())).major
-                                as u16;
-                            SiftStatus::Ok
-                        }
-                        Err(s) => s,
-                    }
-                };
-                sift_cpg_rel_close(idx.cast(), ACCESS_SHARE_LOCK);
-                crate::try_status!(status);
-            }
+        let (mut b0, mut am) = (false, 0u64);
+        host_result!(access::sift_cm_derived_am(
+            u64::from(indexoid),
+            &mut am,
+            &mut b0
+        ))?;
+        if am as u32 != crate::am::tramps::sift_col_am_oid() {
+            host_result!(access::sift_cm_foreign_probe())?;
+            return Ok(0);
         }
-        *out_major = maj;
-        SiftStatus::Ok
+        let idx = host_out(ptr::null_mut(), |o, eb| {
+            access::sift_cm_try_open(u64::from(indexoid), i64::from(ACCESS_SHARE_LOCK), o, eb)
+        })?;
+        if idx.is_null() {
+            return Ok(0);
+        }
+        let res = (|| -> Result<u16, SiftError> {
+            let info = cm_rel_info(idx.cast());
+            if !serving {
+                host_out(0u16, |o, eb| access::sift_cm_diagnostic_major(idx, o, eb))
+            } else if info.partitioned
+                || !info.valid
+                || crate::host::agg::sift_index_quarantined(idx.cast())
+            {
+                Ok(0)
+            } else {
+                let mut eb = SiftErrBuf::default();
+                let ops =
+                    cm_col_ops(idx.cast(), &mut eb).map_err(|s| SiftError::from_err_buf(s, &eb))?;
+                Ok(access::sift_cm_format_flags(ops.cast_mut()).major as u16)
+            }
+        })();
+        sift_cpg_rel_close(idx.cast(), ACCESS_SHARE_LOCK);
+        res
     }
 }
-pub unsafe fn sift_r3_rel_create_plan_memo_try(
-    out_cx: &mut *mut HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c_res = ptr::null_mut();
-    let st = unsafe { access::sift_cm_memo_context(false, &mut c_res, err) };
-    if st == SiftStatus::Ok {
-        *out_cx = c_res.cast();
-    }
-    st
+pub unsafe fn sift_r3_rel_create_plan_memo_try() -> Result<*mut HostMemCtx, SiftError> {
+    host_out(ptr::null_mut(), |o, eb| unsafe {
+        access::sift_cm_memo_context(false, o, eb)
+    })
+    .map(|p| p.cast())
 }
-pub unsafe fn sift_r3_rel_create_cache_memo_try(
-    out_cx: &mut *mut HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c_res = ptr::null_mut();
-    let st = unsafe { access::sift_cm_memo_context(true, &mut c_res, err) };
-    if st == SiftStatus::Ok {
-        *out_cx = c_res.cast();
-    }
-    st
+pub unsafe fn sift_r3_rel_create_cache_memo_try() -> Result<*mut HostMemCtx, SiftError> {
+    host_out(ptr::null_mut(), |o, eb| unsafe {
+        access::sift_cm_memo_context(true, o, eb)
+    })
+    .map(|p| p.cast())
 }
 pub unsafe fn sift_r3_rel_cache_snap_state(
     inval_out: &mut u64,
@@ -590,27 +498,24 @@ pub unsafe fn sift_r3_rel_cache_snap_state(
     xcnt_out: *mut u32,
 ) {
     unsafe {
-        let c_p0: *mut c_void = ptr::null_mut();
-        let c_snapshot = access::sift_cm_snapshot(c_p0);
-        *inval_out = c_snapshot.invalidation;
-        *cid_out = c_snapshot.command as u32;
-        *xmin_out = c_snapshot.xmin as u32;
-        *xmax_out = c_snapshot.xmax as u32;
-        *xcnt_out = c_snapshot.count as u32;
+        let snap = access::sift_cm_snapshot(ptr::null_mut());
+        *inval_out = snap.invalidation;
+        *cid_out = snap.command as u32;
+        *xmin_out = snap.xmin as u32;
+        *xmax_out = snap.xmax as u32;
+        *xcnt_out = snap.count as u32;
     }
 }
 pub unsafe fn sift_r3_rel_private_try(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
-    out_rel: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let st = crate::host::table::sift_rs_col_build_rel(index, mcxt, out_rel, err);
+        let rel = host_out(ptr::null_mut(), |o, eb| {
+            crate::host::table::sift_rs_col_build_rel(index, mcxt, o, eb)
+        })?;
         #[cfg(feature = "testing")]
-        if st == SiftStatus::Ok {
-            crate::pg_prim::sift_col_test_inval(index);
-        }
-        st
+        crate::pg_prim::sift_col_test_inval(index);
+        Ok(rel)
     }
 }

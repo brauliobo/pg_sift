@@ -34,7 +34,6 @@ SiftStatus sift_cpg_ereport_msg(int elevel, const char *msg, const char *detail,
 SiftStatus sift_cpg_store_new_gen(Relation index, uint64 *out, SiftErrBuf *err) { CF_TRY(err, *out = sift_store_new_gen(index)); }
 SiftStatus sift_cpg_store_imm_extents(Relation index, const SiftSegEntry *e, int *next_out, SiftExtent **out, SiftErrBuf *err) { CF_TRY(err, *out = sift_store_immutable_extents(index, e, next_out)); }
 SiftStatus sift_cpg_wt_release(SiftWriteTarget *wt, SiftExtent *rel, int nrel, SiftErrBuf *err) { CF_TRY(err, sift_wt_release(wt, rel, nrel)); }
-SiftStatus sift_cpg_strinfo_enlarge(StringInfo s, int needed, SiftErrBuf *err) { CF_TRY(err, enlargeStringInfo(s, needed)); }
 void sift_cpg_buffile_tell(BufFile *f, int *fileno, int64 *off) {
 	off_t o = 0;
 	BufFileTell(f, fileno, &o);
@@ -77,21 +76,6 @@ SiftStatus sift_cpg_tuple_form_datum(FunctionCallInfo fcinfo, const Datum *vals,
 		TupleDesc td;
 		SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &td) == TYPEFUNC_COMPOSITE, "return type must be a row type");
 		*out = HeapTupleGetDatum(heap_form_tuple(td, (Datum *)vals, (bool *)nulls));
-	); }
-SiftStatus sift_cpg_tid_datum(uint32 blk, uint16 off, Datum *out, SiftErrBuf *err) {
-	CF_TRY(err,
-		ItemPointer tid = palloc(sizeof(ItemPointerData));
-		ItemPointerSet(tid, blk, off);
-		*out = ItemPointerGetDatum(tid);
-	); }
-SiftStatus sift_cpg_int4_array_datum(const int32 *vals, int n, Datum *out, SiftErrBuf *err) {
-	CF_TRY(err,
-		Datum *d = n > 0 ? palloc(n * sizeof(Datum)) : NULL;
-		for (int i = 0; i < n; i++)
-			d[i] = Int32GetDatum(vals[i]);
-		*out = PointerGetDatum(construct_array_builtin(d, n, INT4OID));
-		if (d != NULL)
-			pfree(d);
 	); }
 bool sift_cpg_arg_isnull(FunctionCallInfo fcinfo, int i) { return PG_ARGISNULL(i); }
 Oid sift_cpg_arg_oid(FunctionCallInfo fcinfo, int i) { return PG_GETARG_OID(i); }
@@ -143,19 +127,9 @@ void sift_cpg_arg_tid(FunctionCallInfo fcinfo, int i, uint32 *blk, uint16 *off) 
 	*blk = ItemPointerGetBlockNumber(tid);
 	*off = ItemPointerGetOffsetNumber(tid);
 }
-Oid sift_cpg_arg_type(FunctionCallInfo fcinfo, int i) { return get_fn_expr_argtype(fcinfo->flinfo, i); }
 SiftStatus sift_cpg_arg_i64_array(FunctionCallInfo fcinfo, int i, Datum **vals_out, bool **nulls_out, int *n_out, SiftErrBuf *err) {
 	CF_TRY(err, deconstruct_array(PG_GETARG_ARRAYTYPE_P(i), INT8OID, sizeof(int64), FLOAT8PASSBYVAL, TYPALIGN_DOUBLE, vals_out, nulls_out, n_out));
 }
-SiftStatus sift_cpg_int8_array_datum(const int64 *vals, int n, Datum *out, SiftErrBuf *err) {
-	CF_TRY(err,
-		Datum *d = n > 0 ? palloc(n * sizeof(Datum)) : NULL;
-		for (int i = 0; i < n; i++)
-			d[i] = Int64GetDatum(vals[i]);
-		*out = PointerGetDatum(construct_array_builtin(d, n, INT8OID));
-		if (d != NULL)
-			pfree(d);
-	); }
 Size sift_cpg_mem_budget(int kind, int npart, int div) { return sift_mem_budget_bytes((SiftBudgetClass)kind, npart, div); }
 SiftStatus sift_cpg_wt_begin(Relation index, int mode, SiftWriteTarget **out, SiftErrBuf *err) { CF_TRY(err, *out = sift_wt_begin(index, (SiftWriteMode)mode)); }
 void sift_cpg_wt_expect(SiftWriteTarget *wt, uint64 bytes) { sift_wt_expect(wt, bytes); }

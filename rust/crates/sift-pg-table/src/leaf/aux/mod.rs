@@ -25,10 +25,7 @@ use crate::host::{
     store_open_impl,
 };
 pub use crate::leaf::aux::paths::*;
-use crate::leaf::{
-    CSiftF2PgIo, F2PgDefPthOpReq, c_op, cd_op, d_op, sift_f2_pg_def_pth_op_try,
-    sift_f2_pg_upg_op_try, tbl_extra,
-};
+use crate::leaf::{CSiftF2PgIo, c_op, cd_op, d_op, def_pth_op, tbl_extra, upg_op};
 use crate::row::orch::read_row_state_inner;
 use crate::types::CDefaultVal as CSiftDefaultVal;
 use crate::types::CSchemaDefaults as CSiftSchemaDefaults;
@@ -157,24 +154,18 @@ pub unsafe fn ops_leaf_top_key(
 /* ---- Upgrade host hooks ---- */
 pub unsafe fn upg_open_try(relid: u32, ro: *mut *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        sift_f2_pg_upg_op_try(
-            1,
-            relid,
-            ptr::null_mut(),
-            ptr::null(),
-            ro.cast(),
-            ptr::null_mut(),
-            err,
-        )
+        crate::guard::run_ffi(err, || {
+            let (p, _) = upg_op(1, relid, ptr::null_mut(), 0)?;
+            *ro = p.cast();
+            Ok(())
+        })
     }
 }
 pub unsafe fn upg_peek_try(
     rel: *mut HostRel,
     out: &mut CR3MetaPeek,
 ) -> Result<(), sift_host::SiftError> {
-    let packed = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
-        sift_f2_pg_upg_op_try(2, 0, rel, ptr::null(), ptr::null_mut(), output, eb)
-    })?;
+    let (_, packed) = upg_op(2, 0, rel, 0)?;
     *out = CR3MetaPeek {
         status: (packed >> 32) as i32,
         major: packed as u16,
@@ -185,10 +176,7 @@ pub unsafe fn upg_resolve_major_try(
     rel: *mut HostRel,
     out: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    let maj = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
-        sift_f2_pg_upg_op_try(3, 0, rel, ptr::null(), ptr::null_mut(), output, eb)
-    })?;
-    *out = maj as u16;
+    *out = upg_op(3, 0, rel, 0)?.1 as u16;
     Ok(())
 }
 pub unsafe fn upg_corrupt_try(
@@ -261,9 +249,7 @@ pub unsafe fn upg_execute_try(rel: *mut HostRel) -> Result<(), sift_host::SiftEr
     let before = u64::from(sz0.a) * 8192;
     let oldest = crate::leaf::vm_oldest_xid(rel)?;
     let t0 = unsafe { sift_r3_host_now_us() };
-    let rows_bits = sift_pg_base::guard::host_out(oldest, |output, eb| unsafe {
-        sift_f2_pg_upg_op_try(7, oid, rel, ptr::null(), ptr::null_mut(), output, eb)
-    })?;
+    let (_, rows_bits) = upg_op(7, oid, rel, oldest)?;
     let rows = f64::from_bits(rows_bits);
     let mut ro = CSiftF2PgIo {
         a: oid,
@@ -311,22 +297,13 @@ unsafe fn aux_damage_other_try(msg: *const c_char) -> Result<(), sift_host::Sift
 }
 /* ---- Defaults & Paths host hooks ---- */
 fn rel_natts(rel: *mut HostRel) -> Result<c_int, SiftError> {
-    let n = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
-        sift_f2_pg_def_pth_op_try(F2PgDefPthOpReq {
-            op: 1,
-            rel,
-            p0: ptr::null_mut(),
-            p1: ptr::null_mut(),
-            a: 0,
-            b: 0,
-            out0: ptr::null_mut(),
-            out1: ptr::null_mut(),
-            out_u64: output,
-            out_b: ptr::null_mut(),
-            err: eb,
-        })
-    })?;
-    Ok(n as i32)
+    let mut io = CSiftF2PgIo {
+        p0: rel.cast(),
+        a: 1,
+        ..Default::default()
+    };
+    def_pth_op(&mut io)?;
+    Ok(io.u0 as i32)
 }
 pub fn def_natts(rel: *mut HostRel) -> c_int {
     rel_natts(rel).unwrap_or(0)
@@ -393,21 +370,17 @@ pub unsafe fn def_attach_scan_try(
                         SIFT_DEFAULT_STR
                     };
                     let mut cell: CSiftCell = FromZeros::new_zeroed();
-                    let isnull = sift_pg_base::guard::host_out(false, |output, eb| {
-                        sift_f2_pg_def_pth_op_try(F2PgDefPthOpReq {
-                            op: 3,
-                            rel,
-                            p0: store_p.cast(),
-                            p1: tmp,
-                            a,
-                            b: 0,
-                            out0: ptr::from_mut(&mut cell).cast(),
-                            out1: ptr::null_mut(),
-                            out_u64: ptr::null_mut(),
-                            out_b: output,
-                            err: eb,
-                        })
-                    })?;
+                    let mut io = CSiftF2PgIo {
+                        p0: rel.cast(),
+                        p1: store_p.cast(),
+                        p2: tmp,
+                        p3: ptr::from_mut(&mut cell).cast(),
+                        a: 3,
+                        b: a as u32,
+                        ..Default::default()
+                    };
+                    def_pth_op(&mut io)?;
+                    let isnull = io.b0;
                     dv.isnull = isnull;
                     if !isnull {
                         if cell.tag != 0 {

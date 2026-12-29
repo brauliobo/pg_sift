@@ -84,17 +84,14 @@ fn recorded_btree(
     if cached != 0 {
         return Ok(cached);
     }
-    let fc_btree: u64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+    let btree = unsafe {
         super::host_a2::find_recorded_btree(
             rel.cast(),
             u64::from(index_oid),
             i64::from(member),
             i64::from(key),
-            output,
-            eb,
         )
-    })?;
-    let btree = fc_btree as u32;
+    }?;
     if btree == 0 {
         return Ok(0);
     }
@@ -122,29 +119,15 @@ fn pair_index(
     member: i16,
     key: i16,
 ) -> Result<u32, SiftError> {
-    let cands = sift_pg_base::guard::host_out(
-        super::host_a2::PairBtreeCands {
-            candidates: ptr::null_mut(),
-            count: 0,
-            named: false,
-        },
-        |output, eb| unsafe {
-            match super::host_a2::pair_btree_cands(
-                rel.cast(),
-                spec.cast_mut().cast(),
-                i64::from(path),
-                i64::from(member),
-                i64::from(key),
-                eb,
-            ) {
-                Ok(v) => {
-                    *output = v;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            }
-        },
-    )?;
+    let cands = unsafe {
+        super::host_a2::pair_btree_cands(
+            rel.cast(),
+            spec.cast_mut().cast(),
+            i64::from(path),
+            i64::from(member),
+            i64::from(key),
+        )
+    }?;
     let cands_ptr = cands.candidates.cast::<CPairBtreeCand>().cast_const();
     let n = cands.count as u32;
     let want_named = cands.named;
@@ -157,11 +140,7 @@ fn pair_index(
         return Ok(chosen);
     }
     unsafe {
-        sift_pg_base::host_result!(super::host_a2::pair_btree_err(
-            spec.cast_mut().cast(),
-            i64::from(path),
-            i64::from(rc)
-        ))
+        super::host_a2::pair_btree_err(spec.cast_mut().cast(), i64::from(path), i64::from(rc))
     }?;
     Ok(0)
 }
@@ -171,20 +150,13 @@ fn open_path(
     spec: *const sift_abi::handles::SiftAggSpec,
     path: i32,
 ) -> Result<(*mut c_void, [i16; 2]), SiftError> {
-    let (mut rel, mut a, mut b) = (ptr::null_mut(), 0, 0);
-    crate::guard::call_host(|eb| unsafe {
+    let (rel, a, b) = unsafe {
         if path == 0 {
-            super::declaration::scope_relation_rs(heap, index, spec, &mut rel, &mut a, &mut b, eb)
+            super::declaration::scope_relation_rs(heap, index, spec)?
         } else {
-            match super::declaration::open_table_and_cols(heap, spec, i64::from(path), eb) {
-                Ok(cols) => {
-                    (rel, a, b) = cols;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            }
+            super::declaration::open_table_and_cols(heap, spec, i64::from(path))?
         }
-    })?;
+    };
     Ok((rel.cast(), [a, b]))
 }
 fn path_index(
@@ -203,24 +175,12 @@ fn path_index(
             if path != 0 {
                 return Ok(0);
             }
-            let mut tc_relation = core::ptr::null_mut();
-            let mut tc_a: i64 = Default::default();
-            let mut tc_b: i64 = Default::default();
-            let tc_btree: u64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
-                super::host_a2::table_pairs_btree(
-                    heap.cast(),
-                    spec.cast_mut().cast(),
-                    &mut tc_relation,
-                    &mut tc_a,
-                    &mut tc_b,
-                    output,
-                    eb,
-                )
-            })?;
+            let (tc_relation, tc_a, tc_b, tc_btree) =
+                super::host_a2::table_pairs_btree(heap.cast(), spec.cast_mut().cast())?;
             *rel_out = tc_relation;
-            *a_out = tc_a as i16;
-            *b_out = tc_b as i16;
-            return Ok(tc_btree as u32);
+            *a_out = tc_a;
+            *b_out = tc_b;
+            return Ok(tc_btree);
         }
         let (rel, [a, b]) = open_path(heap, index, spec, path)?;
         *rel_out = rel;
@@ -229,11 +189,7 @@ fn path_index(
         let idx_oid = sift_cpg_rel_oid(index);
         let bt = recorded_btree(idx_oid, (*rel_out).cast(), *a_out, *b_out)?;
         if bt == 0 {
-            sift_pg_base::host_result!(super::host_a2::no_recorded_err(
-                index.cast(),
-                spec.cast_mut().cast(),
-                i64::from(path)
-            ))?;
+            super::host_a2::no_recorded_err(index.cast(), spec.cast_mut().cast(), i64::from(path))?;
         }
         Ok(bt)
     }
@@ -303,17 +259,17 @@ pub unsafe fn sift_rs_scope_resolve(
                     if dup >= 0 {
                         super::host_a3::check_dup_hop_err(spec, i64::from(dup))?;
                     }
-                    host_result!(super::host_a2::check_join_types(spec.cast(), &rels, &atts))?;
+                    super::host_a2::check_join_types(spec.cast(), &rels, &atts)?;
                 }
                 if !sticky {
                     for h in 0..npath {
-                        host_result!(super::host_a2::check_readable_notice(
+                        super::host_a2::check_readable_notice(
                             spec,
                             rels[h].cast(),
                             h as i64,
                             i64::from(atts[h][0]),
-                            i64::from(atts[h][1])
-                        ))?;
+                            i64::from(atts[h][1]),
+                        )?;
                     }
                 }
                 for h in 0..npath {
@@ -331,13 +287,13 @@ pub unsafe fn sift_rs_scope_resolve(
                             atts[h][1],
                         )?;
                         if named_bt != bt {
-                            host_result!(super::host_a2::choose_err_or_notice(
+                            super::host_a2::choose_err_or_notice(
                                 spec,
                                 h as i64,
                                 ptr::null_mut(),
                                 u64::from(bt),
-                                1
-                            ))?;
+                                1,
+                            )?;
                         }
                     }
                     if bt == 0 {
@@ -349,27 +305,27 @@ pub unsafe fn sift_rs_scope_resolve(
                             atts[h][1],
                         )?;
                         if bt == 0 {
-                            host_result!(super::host_a2::choose_err_or_notice(
+                            super::host_a2::choose_err_or_notice(
                                 spec,
                                 h as i64,
                                 ptr::null_mut(),
                                 0,
-                                2
-                            ))?;
+                                2,
+                            )?;
                         }
                     }
                     if !sticky || rec == 0 {
-                        host_result!(super::host_a2::choose_err_or_notice(
+                        super::host_a2::choose_err_or_notice(
                             spec,
                             h as i64,
                             rels[h].cast(),
                             u64::from(bt),
-                            0
-                        ))?;
+                            0,
+                        )?;
                     }
                     btrees[h] = bt;
                     if !sticky {
-                        host_result!(super::host_a2::check_predicate(spec, rels[h], bt))?;
+                        super::host_a2::check_predicate(spec, rels[h], bt)?;
                     }
                     push_unique(&mut keep, bt);
                 }
@@ -584,19 +540,8 @@ pub unsafe fn sift_rs_scope_pairs_multiset(
         return Ok(());
     }
     if !mc_has_heap {
-        let mut tc_relation = core::ptr::null_mut();
-        let tc_btree: u64 =
-            sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                super::host_a2::table_pairs_btree(
-                    index.cast(),
-                    spec.cast_mut().cast(),
-                    &mut tc_relation,
-                    &mut Default::default(),
-                    &mut Default::default(),
-                    output,
-                    eb,
-                )
-            })?;
+        let (tc_relation, _, _, tc_btree) =
+            unsafe { super::host_a2::table_pairs_btree(index.cast(), spec.cast_mut().cast()) }?;
         if !tc_relation.is_null() {
             unsafe { sift_cpg_table_close(tc_relation.cast(), NO_LOCK) };
         }

@@ -1,11 +1,11 @@
 use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::sift_col_delta_part_map_unref;
-use crate::common::{SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_MVCC, err_from_buf};
+use crate::common::{SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_MVCC};
 use crate::host::sift_cache_scan_bytes;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use std::collections::{HashMap, VecDeque};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -142,13 +142,13 @@ pub unsafe fn sift_rs_col_delta_scan_begin(
             bytes: 0,
         });
         let raw = Box::into_raw(ds_box);
-        let (mut par_h, mut pt_h) = (ptr::null_mut(), ptr::null_mut());
-        let mut eb = SiftErrBuf::default();
-        let st = cds_alloc_holders_try(cx, raw.cast(), &mut par_h, &mut pt_h, &mut eb);
-        if st != SiftStatus::Ok {
-            drop(Box::from_raw(raw));
-            return Err(err_from_buf(st, &eb));
-        }
+        let (par_h, pt_h) = match cds_alloc_holders_try(cx, raw.cast()) {
+            Ok(v) => v,
+            Err(e) => {
+                drop(Box::from_raw(raw));
+                return Err(e);
+            }
+        };
         (*raw).par_view_holder = par_h;
         (*raw).point_tail_holder = pt_h;
         *out = raw;

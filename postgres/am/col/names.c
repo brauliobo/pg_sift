@@ -69,7 +69,6 @@ SiftStatus sift_r3_lock_is_plain_heap_try(uint32 oid, bool *out_plain, SiftErrBu
 			ReleaseSysCache(t));
 }
 SiftStatus sift_cm_refuse_alter(void *p0, void *p1, SiftErrBuf *eb) { CF_TRY(eb, sift_lane_alter_refuse(p0, p1)); }
-bool sift_cm_reindexing(void *p0) { return ReindexIsProcessingIndex(RelationGetRelid((Relation) p0)); }
 SiftStatus sift_cm_relation_oid(uint64 hoid, void *schema, void *name, int64 lockmode, bool missing_ok, uint64 *result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, (*result_out = sift_conn_relation_oid((Oid) hoid, schema, name, (LOCKMODE) lockmode, missing_ok)));
 }
@@ -139,7 +138,6 @@ SiftStatus sift_r3_lock_wait_for_lockers_try(uint32 relid, int mode, SiftErrBuf 
 	SET_LOCKTAG_RELATION(tag, MyDatabaseId, (Oid) relid);
 		   WaitForLockers(tag, (LOCKMODE) mode, false));
 }
-bool sift_r3_th_is_binary_upgrade(void) { return IsBinaryUpgrade; }
 SiftStatus sift_cm_reindex_heap(uint64 copy, uint64 u1, uint64 *result_out, SiftErrBuf *eb) {
 	CF_TRY(
 		eb, if (ActivePortal && ActivePortal->commandTag == CMDTAG_REINDEX) {
@@ -189,16 +187,6 @@ sift_r3_th_lock_to_arm_heap(void *heap, uint32 relid, SiftErrBuf *err)
 						LockRelationOid((Oid) relid, ShareRowExclusiveLock), 0)
 					 : 0));
 }
-SiftStatus
-sift_r3_th_oid_list_make(void *oids, int i0, void **out_list, SiftErrBuf *err)
-{
-	*out_list = NULL;
-	CF_TRY(err, int n = (int) i0;
-	List *l = NIL;
-		   for (int k = 0; k < n; k++)
-			l = lappend_oid(l, ((const Oid *) oids)[k]);
-			(*out_list = (void *) l));
-}
 SiftStatus sift_r3_th_open_copy_origin(void *p0, void *index, uint32 origin, void **orig_out, SiftErrBuf *err) { *orig_out = NULL;
 	CF_TRY(err, Relation heap = p0, idx = index, o = OidIsValid((Oid) origin) && (Oid) origin != RelationGetRelid(idx) ? try_relation_open((Oid) origin, AccessShareLock) : NULL;
 	if (o) {
@@ -233,7 +221,6 @@ SiftStatus sift_r3_th_subscribed(uint32 relid, bool *out, SiftErrBuf *err) { *ou
 	}
 	PG_END_TRY());
 }
-bool sift_cm_writer_lock(uint64 oid) { return CheckRelationOidLockedByMe((Oid) oid, RowExclusiveLock, false); }
 SiftStatus sift_cm_names_am_name(uint64 info, void **result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, HeapTuple amtp = SearchSysCache1(AMOID, ObjectIdGetDatum((Oid) info));
 		   (*result_out = HeapTupleIsValid(amtp) ? pstrdup(NameStr(((Form_pg_am) GETSTRUCT(amtp))->amname)) : NULL),

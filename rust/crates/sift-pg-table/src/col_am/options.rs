@@ -74,9 +74,8 @@ fn return_walk_impl(
         }
         if !r.is_null() {
             let c_name = CString::new(name_str.as_bytes()).unwrap_or_default();
-            let status: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
-                sift_r3_opt_return_col_check_try(r.cast(), desc, c_name.as_ptr(), output, eb)
-            })?;
+            let status =
+                unsafe { sift_r3_opt_return_col_check_try(r.cast(), desc, c_name.as_ptr()) }?;
             if status == 1 {
                 return Ok(Some(format!("\"{name_str}\" is not a column of the index")));
             }
@@ -229,9 +228,7 @@ pub unsafe fn sift_rs_col_validate_opt(
         if validator_id == 23 && (val_str.is_empty() || val_str == "off") {
             return Ok(());
         }
-        let syn_err = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-            sift_r3_opt_check_syntax_try(validator_id, value, output, eb)
-        })?;
+        let syn_err = sift_r3_opt_check_syntax_try(validator_id, value)?;
         check_opt_syntax_err(syn_err, opt_name, val_str)
     }
 }
@@ -278,7 +275,7 @@ pub unsafe extern "C" fn sift_rs_col_init_relopts(kind: u32, err: *mut SiftErrBu
         let _f = || {
             for spec in COL_RELOPTS {
                 let desc = spec.to_c();
-                (host_result!(sift_r3_opt_register_one_try(kind, &desc)))?;
+                sift_r3_opt_register_one_try(kind, &desc)?;
             }
             Ok(())
         };
@@ -290,10 +287,7 @@ fn untransform_pairs(datum: usize) -> Result<Vec<(String, String)>, sift_host::S
         if datum == 0 {
             return Ok(Vec::new());
         }
-        let mut pairs = ptr::null_mut();
-        let n: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-            sift_r3_opt_untransform_try(datum, &mut pairs, output, eb)
-        })?;
+        let (pairs, n) = sift_r3_opt_untransform_try(datum)?;
         let mut out = Vec::new();
         if !pairs.is_null() && n > 0 {
             let slice = core::slice::from_raw_parts(pairs, n as usize);
@@ -308,10 +302,7 @@ fn untransform_pairs(datum: usize) -> Result<Vec<(String, String)>, sift_host::S
 }
 fn warn_f2_deprecated_impl(index: *mut HostRel, before: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut stored = 0usize;
-        let isnull = sift_pg_base::guard::host_out(true, |output, eb| {
-            sift_r3_opt_rel_stored_relopts_try(index, &mut stored, output, eb)
-        })?;
+        let (stored, isnull) = sift_r3_opt_rel_stored_relopts_try(index)?;
         if isnull {
             return Ok(());
         }
@@ -327,7 +318,7 @@ fn warn_f2_deprecated_impl(index: *mut HostRel, before: usize) -> Result<(), sif
             };
             if written {
                 let c_name = CString::new(name).unwrap_or_default();
-                host_result!(sift_r3_opt_removed_notice_try(c_name.as_ptr()))?;
+                sift_r3_opt_removed_notice_try(c_name.as_ptr())?;
             }
         }
         Ok(())
@@ -343,10 +334,7 @@ pub unsafe fn sift_rs_col_warn_f2_build_relopts(
     heap: *mut HostRel,
     index: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    let fresh = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_r3_opt_is_build_fresh_try(heap, index, output, eb)
-    })?;
-    if fresh {
+    if unsafe { sift_r3_opt_is_build_fresh_try(heap, index)? } {
         warn_f2_deprecated_impl(index, 0)?;
     }
     Ok(())
@@ -399,20 +387,20 @@ pub unsafe fn sift_rs_col_amoptions(
             for (name, _) in untransform_pairs(reloptions)? {
                 match name.as_str() {
                     "rollup" => {
-                        host_result!(sift_r3_opt_alias_notice_try(
+                        sift_r3_opt_alias_notice_try(
                             c"rollup".as_ptr(),
-                            c"rollup_leaves".as_ptr()
-                        ))?;
+                            c"rollup_leaves".as_ptr(),
+                        )?;
                     }
                     "rollup_dims" => {
-                        host_result!(sift_r3_opt_alias_notice_try(
+                        sift_r3_opt_alias_notice_try(
                             c"rollup_dims".as_ptr(),
-                            c"rollup_columns".as_ptr()
-                        ))?;
+                            c"rollup_columns".as_ptr(),
+                        )?;
                     }
                     "key_cut_rows" | "point_columns" | "order_columns" => {
                         let c_name = CString::new(name).unwrap_or_default();
-                        host_result!(sift_r3_opt_removed_notice_try(c_name.as_ptr()))?;
+                        sift_r3_opt_removed_notice_try(c_name.as_ptr())?;
                     }
                     _ => {}
                 }

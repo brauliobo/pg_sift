@@ -274,10 +274,7 @@ pub fn ctx_create(
 ) -> Result<*mut HostMemCtx, SiftError> {
     #[cfg(feature = "host-pg")]
     {
-        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            // SAFETY: `sift_r3_shred_ctx_create` wraps `AllocSetContextCreate` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_shred_ctx_create(parent, name.as_ptr(), cached, small, output, eb) }
-        })
+        unsafe { sift_r3_shred_ctx_create(parent, name.as_ptr(), cached, small) }
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -313,12 +310,7 @@ pub fn ctx_delete(cx: *mut HostMemCtx) {
 fn call_pay_fn(pay_fn: PayFn, ev: *const c_void) -> Result<(*const c_char, u32), SiftError> {
     #[cfg(feature = "host-pg")]
     {
-        let mut len = 0u32;
-        let bytes = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-            // SAFETY: `sift_r3_shred_call_pay_fn` runs `pay_fn(ev, &len)` under `SIFT_HOST_TRY`.
-            unsafe { sift_r3_shred_call_pay_fn(pay_fn, ev, &mut len, output, eb) }
-        })?;
-        Ok((bytes, len))
+        unsafe { sift_r3_shred_call_pay_fn(pay_fn, ev) }
     }
     #[cfg(not(feature = "host-pg"))]
     {

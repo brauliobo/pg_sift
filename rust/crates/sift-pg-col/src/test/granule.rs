@@ -517,7 +517,7 @@ fn point_case_failures(
         Ok(failures)
     }
 }
-pub unsafe extern "C" fn sift_rs_test_granule_point(
+pub unsafe fn sift_rs_test_granule_point(
     n_in: c_int,
     seed: c_int,
     failures_out: *mut c_int,

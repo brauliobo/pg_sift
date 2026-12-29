@@ -23,7 +23,6 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_pg_base::c::{sift_host_free, sift_host_limit_get};
-use sift_pg_base::host_result;
 use sift_table_f2::row::{SIFT_ROW_PACK_ROWS, SIFT_ROW_PACK_VER};
 #[derive(Copy, Clone, Debug)]
 pub struct CRowOp {
@@ -65,11 +64,7 @@ impl Default for CRowOp {
 use self::row_op_impl as row_op;
 /* ---- SEC_ROW_PACK direct exports & orchestration ---- */
 pub unsafe fn sift_row_pack_holds(b: *const SiftRowPackBlkC, row: u32, tid: u64) -> bool {
-    unsafe {
-        rs_out(ptr::null_mut(), false, |holds, eb| {
-            sift_rs_row_pack_holds(b, row, tid, holds, eb)
-        })
-    }
+    unsafe { tbl_pg_val(ptr::null_mut(), || sift_rs_row_pack_holds(b, row, tid)) }
 }
 pub unsafe fn sift_row_pack_row(b: *const SiftRowPackBlkC, row: u32) -> *mut SiftRowPackRowC {
     unsafe {
@@ -112,13 +107,7 @@ pub fn row_pack_read_block_rs(
         let ncols = sec_io.i0;
         let hdr_sz = size_of::<SiftRowPackHdrC>();
         if sec_len < hdr_sz as u64 {
-            sift_pg_base::host_result!(sift_rs_row_pack_validate_head(
-                ptr::null(),
-                0,
-                ncols,
-                sec_len,
-                blk
-            ))?;
+            sift_rs_row_pack_validate_head(ptr::null(), 0, ncols, sec_len, blk)?;
         }
         let mut hdr = crate::row::pack::SiftRowPackHdrC::default();
         let hdr_bytes = core::slice::from_raw_parts_mut((&raw mut hdr).cast::<u8>(), hdr_sz);
@@ -127,23 +116,11 @@ pub fn row_pack_read_block_rs(
         let meta_len = hdr_sz + (ncols.max(0) as usize) * size_of::<SiftRowPackColC>();
         let head_len = meta_len + if v2 { size_of::<u32>() } else { 0 };
         if sec_len < head_len as u64 {
-            host_result!(sift_rs_row_pack_validate_head(
-                (&raw const hdr).cast(),
-                hdr_sz,
-                ncols,
-                sec_len,
-                blk
-            ))?;
+            sift_rs_row_pack_validate_head((&raw const hdr).cast(), hdr_sz, ncols, sec_len, blk)?;
         }
         let mut head = vec![0u8; head_len];
         read_sec_bytes(rel, part, se, 0, &mut head)?;
-        sift_pg_base::host_result!(sift_rs_row_pack_validate_head(
-            head.as_ptr(),
-            head.len(),
-            ncols,
-            sec_len,
-            blk
-        ))?;
+        sift_rs_row_pack_validate_head(head.as_ptr(), head.len(), ncols, sec_len, blk)?;
         let mut ev2 = crate::row::pack::SiftRowPackBlockEntryV2C::default();
         if v2 {
             let esz = size_of::<SiftRowPackBlockEntryV2C>();
@@ -175,21 +152,17 @@ pub fn row_pack_read_block_rs(
             payload.resize(comp_len as usize, 0);
             read_sec_bytes(rel, part, se, payload_off, &mut payload)?;
         }
-        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_rs_row_pack_decode_block(
-                (ncols, head.as_ptr().add(hdr_sz)),
-                &ev2,
-                v2,
-                (hdr.data_off, sec_len),
-                if payload.is_empty() {
-                    ptr::null()
-                } else {
-                    payload.as_ptr()
-                },
-                output,
-                eb,
-            )
-        })
+        sift_rs_row_pack_decode_block(
+            (ncols, head.as_ptr().add(hdr_sz)),
+            &ev2,
+            v2,
+            (hdr.data_off, sec_len),
+            if payload.is_empty() {
+                ptr::null()
+            } else {
+                payload.as_ptr()
+            },
+        )
     }
 }
 pub unsafe extern "C" fn sift_row_pack_read_block(

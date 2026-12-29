@@ -22,8 +22,6 @@ typedef int sift_col_misc_pg_test_empty_tu;
 #define PAR_KEYS 64
 #define PAR_RUN 1
 #define WAIT_KEY 0x51F7
-static char *open_stats_unused;
-static const char *show_open_stats(void) { return sift_test_col_open_stats; }
 extern int64 sift_test_eq_sel_cnt;
 extern SiftStatus sift_rs_col_test_gucs(SiftErrBuf *eb);
 extern void sift_test_par_count_rows(void *arg, const SiftBatchSel *bs, SiftVec *const *kv, SiftVec *const *av);
@@ -373,15 +371,9 @@ static const struct {
 	int (*lanes_used)(void *, const SiftSegEntry *);
 	uint64 (*global_rand_u64)(void);
 } wt_cbs = {wt_lock_busy, wt_unlock_busy, wt_fail_grow, wt_lane_blocks, wt_page_head, wt_lanes_used, wt_rand_u64};
-SiftStatus sift_cm_test_argument(void *p0, uint64 *result_out, SiftErrBuf *eb) {
-	CF_TRY(eb, FunctionCallInfo fcinfo = p0;
-	(*result_out = PG_GETARG_DATUM(0)));
-}
 SiftStatus sift_cm_test_clear_floor(void *idx, SiftErrBuf *eb) { CF_TRY(eb, sift_dir_update(idx, &(SiftDirChange) {.fn = clear_floor, .arg = NULL, .extra = InvalidBuffer})); }
-SiftStatus sift_cm_test_column_count(void *idx, int64 *result_out, SiftErrBuf *eb) { CF_TRY(eb, *result_out = sift_col_index_defs(idx)->ncols); }
 SiftStatus sift_cm_test_connect(void *ch, void *heap, void *pa, SiftErrBuf *eb) { CF_TRY(eb, sift_conn_connect(ch, heap, pa)); }
 SiftStatus sift_cm_test_corrupt(void *p0, void *cmsg, SiftErrBuf *eb) { CF_TRY(eb, SIFT_CORRUPT((Relation) p0, "%s", (const char *) cmsg)); }
-SiftStatus sift_cm_test_create_schema(void *defs, int64 i1, void **result_out, SiftErrBuf *eb) { CF_TRY(eb, *result_out = sift_cschema_create(TopMemoryContext, defs, (int) i1)); }
 SiftStatus sift_cm_test_damage_switch(uint64 u0, void *raw, void *p3, void *idx, SiftErrBuf *eb) {
 	CF_TRY(eb, PartDamage d = {.gen = u0};
 		   memcpy(&d.entry, raw, sizeof(SiftSegEntry)), memcpy(d.lo, p3, SIFT_BOUND_BYTES),
@@ -422,8 +414,6 @@ SiftStatus sift_cm_test_flip_refused(void *p0, void *entry, uint64 off, uint64 u
 	FreeErrorData(e);
 	MemoryContextDelete(cx));
 }
-SiftStatus sift_cm_test_float_output(double d0, void **result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = (void *) float8out_internal(d0))); }
-SiftStatus sift_cm_test_format_one(void *p0, bool *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = sift_meta_resolve_major(p0) == SIFT_FORMAT_MAJOR)); }
 SiftStatus sift_cm_test_group_begin(uint64 u0, bool b0, int64 i0, int64 i1, int64 i2, int64 i3, void **out_p1, void **out_p2, uint64 *out_u1, int64 *out_i4, int64 *out_i5, SiftErrBuf *eb) {
 	CF_TRY(eb, ParQuery q = {(Oid) u0, b0, i0, (int) i1, (int) i2, i3};
 	const SiftStoreOps *ops = sift_store_ops_for_oid(q.relid, q.is_table);
@@ -567,23 +557,6 @@ SiftStatus sift_cm_test_record_keys(void *st, void *raw, uint64 slots, uint64 *o
 	CF_TRY(eb, SiftKey *keys = NULL;
 		   ((*out_u1 = sift_col_dv_record_keys(st, raw, (uint32) slots, &keys)), (*out_p3 = keys)));
 }
-SiftStatus sift_cm_test_reg_bool(const char *name, const char *desc, bool *var, bool boot, SiftErrBuf *eb) { CF_TRY(eb, DefineCustomBoolVariable(name, desc, NULL, var, boot, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL)); }
-SiftStatus sift_cm_test_reg_int(const char *name, const char *desc, int *var, int64 boot, int64 min, int64 max, bool sighup, bool unit_kb, SiftErrBuf *eb) {
-	CF_TRY(eb, (void) (DefineCustomIntVariable(name, desc, NULL, var, boot, (int) min, max ? (int) max : INT_MAX,
-											   sighup ? PGC_SIGHUP : PGC_USERSET,
-											   (unit_kb ? GUC_UNIT_KB : 0) | GUC_NOT_IN_SAMPLE, NULL, NULL, NULL),
-					   0));
-}
-SiftStatus sift_cm_test_reg_real(const char *name, const char *desc, double *var, double boot, double min, double max, SiftErrBuf *eb) {
-	CF_TRY(eb, DefineCustomRealVariable(name, desc, NULL, var, boot, min, max, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL,
-										NULL, NULL));
-}
-SiftStatus sift_cm_test_reg_str(const char *name, const char *desc, int64 show_id, char **var, SiftErrBuf *eb) {
-	CF_TRY(eb, (void) (DefineCustomStringVariable(
-						   name, desc, NULL, show_id == 1 ? &open_stats_unused : (char **) var, "", PGC_USERSET,
-						   GUC_NOT_IN_SAMPLE, NULL, NULL, show_id == 1 ? show_open_stats : NULL),
-					   0));
-}
 SiftStatus sift_cm_test_scan_info(Relation idx, void **schema, void **pagg, void **callbacks,
 								  int64 *ncols, uint64 *shift, SiftErrBuf *eb) {
 	CF_TRY(eb, *schema = (void *) sift_col_rel(idx)->schema;
@@ -724,7 +697,6 @@ static void test_unit_room(bool *result_out) {
 	MemoryContextDelete(failed), sift_cseg_unit_room(&nseg, &npv, 100000), memset(npv.unitbuf, 0x5a, npv.unitcap), (*result_out = npv.unitcap >= 100000 + SIFT_COL_PAD), MemoryContextDelete(next);
 }
 SiftStatus sift_cm_test_unit_room(bool *out, SiftErrBuf *eb) { CF_TRY(eb, test_unit_room(out)); }
-SiftStatus sift_cm_test_unknown_section(void *sp, SiftErrBuf *eb) { CF_TRY(eb, ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift test: unknown section \"%s\"", (const char *) sp)))); }
 SiftStatus sift_cm_test_update_dir(void *p1, SiftErrBuf *eb) { CF_TRY(eb, sift_dir_update(p1, &(SiftDirChange) {.fn = NULL, .arg = NULL, .extra = InvalidBuffer})); }
 SiftStatus sift_cm_test_value_output(void *p1, int64 i1, int64 i2, int64 i3, void *p2, uint64 len0, void **result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, const SiftColDef *def = p1;
@@ -739,15 +711,6 @@ SiftStatus sift_cm_test_value_output(void *p1, int64 i1, int64 i2, int64 i3, voi
 SiftStatus sift_cm_test_visibility_count(void *rel, uint64 nblocks, uint64 *out_u1, uint64 *out_u2, SiftErrBuf *eb) {
 	CF_TRY(eb, BlockNumber vis = 0, cln = 0;
 		   sift_vis_count(rel, (BlockNumber) nblocks, &vis, &cln), (*out_u1 = vis), (*out_u2 = cln));
-}
-SiftStatus sift_cm_test_visibility_release(int64 i1, SiftErrBuf *eb) {
-	CF_TRY(eb, Buffer vmbuf = (Buffer) i1;
-	(void) (BufferIsValid(vmbuf) ? (ReleaseBuffer(vmbuf), 0) : 0));
-}
-SiftStatus sift_cm_test_visibility_status(void *rel, uint64 u0, int64 *out_i1, bool *out_b2, SiftErrBuf *eb) {
-	CF_TRY(eb, Buffer vmbuf = (Buffer) *out_i1;
-		   (*out_b2 = (visibilitymap_get_status(rel, (BlockNumber) u0, &vmbuf) & VISIBILITYMAP_ALL_VISIBLE) != 0),
-		   (*out_i1 = vmbuf));
 }
 SiftStatus sift_cm_test_wait(int64 i1, SiftErrBuf *eb) { CF_TRY(eb, sift_test_wait((int) i1)); }
 SiftStatus sift_cm_test_walk_begin(void *p1, void *log, SiftErrBuf *eb) { CF_TRY(eb, sift_tomb_walk_begin(p1, log)); }

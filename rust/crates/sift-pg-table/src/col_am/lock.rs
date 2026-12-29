@@ -36,7 +36,6 @@ fn build_option<'a>(
 }
 fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let has_ext = sift_pg_base::guard::host_out(false, |output, eb| {
             sift_r3_lock_db_has_extension_try(output, eb)
         })?;
@@ -57,33 +56,16 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
         if child == INVALID_OID {
             return Ok(());
         }
-        let is_heap = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_r3_lock_is_plain_heap_am_try(child, output, eb)
-        })?;
+        let is_heap = sift_r3_lock_is_plain_heap_am_try(child)?;
         if !is_heap || sift_r3_lock_held_by_me(child, LOCKMODE_ROW_EXCLUSIVE) {
             return Ok(());
         }
-        let mut raw_keys = ptr::null_mut();
-        let mut nkeys: c_int = 0;
-        let st = if text == "auto" {
-            sift_r3_lock_collect_auto_parents_try(
-                child,
-                stmt.cast(),
-                &mut raw_keys,
-                &mut nkeys,
-                &mut eb,
-            )
+        let (raw_keys, nkeys) = if text == "auto" {
+            sift_r3_lock_collect_auto_parents_try(child, stmt.cast())?
         } else {
             let c_text = CString::new(text).unwrap_or_default();
-            sift_r3_lock_collect_named_parents_try(
-                child,
-                c_text.as_ptr(),
-                &mut raw_keys,
-                &mut nkeys,
-                &mut eb,
-            )
+            sift_r3_lock_collect_named_parents_try(child, c_text.as_ptr())?
         };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
         let mut pairs: Vec<(u32, i16)> = Vec::new();
         if !raw_keys.is_null() && nkeys > 0 {
             let slice = core::slice::from_raw_parts(raw_keys, nkeys as usize);
@@ -95,17 +77,13 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
             if table >= child {
                 continue;
             }
-            host_result!(sift_r3_lock_prelock_parent_try(table, att, ops))?;
+            sift_r3_lock_prelock_parent_try(table, att, ops)?;
         }
         Ok(())
     }
 }
 fn query_build_ops_info() -> Result<(bool, bool, *const c_void), sift_host::SiftError> {
-    let (mut has_journal_ready, mut tracks_addresses) = (false, false);
-    let ops = sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
-        sift_r3_lock_build_ops_info_try(&mut has_journal_ready, &mut tracks_addresses, output, eb)
-    })?;
-    Ok((has_journal_ready, tracks_addresses, ops))
+    unsafe { sift_r3_lock_build_ops_info_try() }
 }
 fn lock_child(
     stmt: *mut sift_abi::handles::IndexStmt,
@@ -202,10 +180,7 @@ pub unsafe fn sift_rs_col_drain_writers(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let mut items = ptr::null_mut();
-            let count: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-                sift_r3_lock_get_conflicts_try(relid, mode, &mut items, output, eb)
-            })?;
+            let (items, count) = sift_r3_lock_get_conflicts_try(relid, mode)?;
             if count > 0 && !items.is_null() {
                 let slice = core::slice::from_raw_parts(items, count as usize);
                 let shown = slice.len().min(8);

@@ -25,6 +25,7 @@ pg_try! {
     detoast(in_datum: usize) -> usize => detoast_attr(in_datum as *mut Varlena) as usize;
     data_size(in_descriptor: *mut sift_abi::PgTupleDesc, in_values: *mut u64, in_nulls: *mut bool) -> usize => heap_compute_data_size(in_descriptor, in_values, in_nulls);
     is_domain(in_oid: u32) -> bool => get_typtype(in_oid) == b'd' as c_char;
+    base_type(in_oid: u32) -> u32 => { let mut tm = -1; pg_externs::getBaseTypeAndTypmod(in_oid, &mut tm) };
     invalidate_relation(in_relation: *mut sift_abi::HostRel) => pg_externs::CacheInvalidateRelcache(in_relation);
 }
 sift_pg_base::pg_status! {
@@ -34,7 +35,6 @@ sift_pg_base::pg_status! {
     pub fn sift_table_pg_missing_attr(in_descriptor: *mut sift_abi::PgTupleDesc, in_number: i32, out_datum: *mut usize, out_is_null: *mut bool);
     pub fn sift_table_pg_datum_bytes(in_descriptor: *mut sift_abi::PgTupleDesc, in_datum: usize, in_number: i32, out_data: *mut *mut core::ffi::c_char, out_length: *mut usize);
     pub fn sift_table_pg_fill_tuple(in_descriptor: *mut sift_abi::PgTupleDesc, in_values: *mut u64, in_nulls: *mut bool, heaptupleheader: *mut HeapTupleHeaderData, in_flags: u8, in_size: usize, in_bool: bool);
-    pub fn sift_table_pg_base_type(in_oid: u32, out_value: *mut u32);
     pub fn sift_table_pg_paths_scan(in_relation: *mut sift_abi::HostRel, in_snapshot: *mut sift_abi::HostSnap, in_oid: u32, out_value: *mut *mut SysScanDescData);
     pub fn sift_table_pg_paths_next(in_relation: *mut sift_abi::HostRel, sysscandesc: *mut SysScanDescData, out_ok: *mut bool, out_tuple: *mut *mut HeapTupleData, out_name: *mut *mut core::ffi::c_char, out_path: *mut *mut core::ffi::c_char);
     pub fn sift_table_pg_paths_args(in_fc: *mut sift_abi::HostCallInfo, out_relid: *mut u32, out_column: *mut *mut core::ffi::c_char, out_path: *mut *mut core::ffi::c_char);
@@ -63,7 +63,6 @@ pg_call!(fill_tuple(
     in_size: usize,
     in_bool: bool
 ) => sift_table_pg_fill_tuple);
-pg_call!(base_type(in_oid: u32) -> u32 => sift_table_pg_base_type);
 pg_call!(paths_scan(
     in_relation: *mut sift_abi::HostRel,
     in_snapshot: *mut sift_abi::HostSnap,

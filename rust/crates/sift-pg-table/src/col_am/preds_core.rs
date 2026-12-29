@@ -485,22 +485,11 @@ fn numeric_round_bounds(
     datum: usize,
 ) -> Result<Option<(i64, i64)>, sift_host::SiftError> {
     unsafe {
-        let fits = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_r3_pred_numeric_fits_try(scale, datum, output, eb)
-        })?;
-        if !fits {
+        if !sift_r3_pred_numeric_fits_try(scale, datum)? {
             return Ok(None);
         }
-        let mut up = 0i64;
-        let down = sift_pg_base::guard::host_out(0i64, |down, eb| {
-            sift_r3_pred_numeric_key_try(scale, datum, SIFT_COL_ROUND_DOWN, down, eb)
-        })?;
-        sift_pg_base::host_result!(sift_r3_pred_numeric_key_try(
-            scale,
-            datum,
-            SIFT_COL_ROUND_UP,
-            &mut up
-        ))?;
+        let down = sift_r3_pred_numeric_key_try(scale, datum, SIFT_COL_ROUND_DOWN)?;
+        let up = sift_r3_pred_numeric_key_try(scale, datum, SIFT_COL_ROUND_UP)?;
         Ok(Some((down, up)))
     }
 }

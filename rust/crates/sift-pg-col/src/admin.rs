@@ -79,7 +79,7 @@ pub unsafe fn sift_rs_cache_stats(
                 c"sift.cache_stats('shared')".as_ptr()
             ))?;
         }
-        host_result!(sift_r3_cache_stats_init(fcinfo))?;
+        sift_r3_cache_stats_init(fcinfo)?;
         if backend {
             let mut i = 0;
             loop {
@@ -102,7 +102,7 @@ pub unsafe fn sift_rs_cache_stats(
                     break;
                 }
                 row.scope = c"backend".as_ptr();
-                host_result!(sift_r3_cache_stats_put(fcinfo, &row))?;
+                sift_r3_cache_stats_put(fcinfo, &row)?;
                 i += 1;
             }
         }
@@ -166,28 +166,21 @@ pub unsafe fn sift_rs_shared_memory(
                     listed[j] = true;
                 }
             }
-            sift_pg_base::host_result!(sift_r3_shm_put_row(
-                fcinfo,
-                dname.as_ptr().cast(),
-                true,
-                size,
-                true,
-                reason
-            ))?;
+            sift_r3_shm_put_row(fcinfo, dname.as_ptr().cast(), true, size, true, reason)?;
         }
         for j in 0..ncopy {
             if listed[j] {
                 continue;
             }
             let dname = display_name(cbytes_of(&copy[j].name));
-            host_result!(sift_r3_shm_put_row(
+            sift_r3_shm_put_row(
                 fcinfo,
                 dname.as_ptr().cast(),
                 false,
                 0,
                 false,
-                copy[j].reason.as_ptr().cast()
-            ))?;
+                copy[j].reason.as_ptr().cast(),
+            )?;
         }
         Ok(())
     }
@@ -198,10 +191,7 @@ pub unsafe fn sift_rs_col_projection_filter_served(
     index_oid: u32,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let served = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_r3_proj_filter_served_pg(heap_oid, filter, index_oid, output, eb)
-    })?;
-    *out = served;
+    *out = unsafe { sift_r3_proj_filter_served_pg(heap_oid, filter, index_oid)? };
     Ok(())
 }
 pub unsafe fn sift_rs_col_projection_index_sql(
@@ -298,7 +288,8 @@ pub unsafe fn sift_rs_ix_att_pos(
             *out = 0;
             return Ok(());
         }
-        host_result!(sift_r3_ix_att_pos_pg(ix, att, out))
+        *out = sift_r3_ix_att_pos_pg(ix, att)?;
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_ixscan_init(
@@ -327,10 +318,11 @@ pub unsafe fn sift_rs_ixscan_init(
         };
         for (i, &a) in atts.iter().enumerate() {
             (*s).att[i] = a;
-            let mut p = 0;
-            if a > 0 {
-                host_result!(sift_r3_ix_att_pos_pg(ix.cast(), a, &mut p))?;
-            }
+            let p = if a > 0 {
+                sift_r3_ix_att_pos_pg(ix.cast(), a)?
+            } else {
+                0
+            };
             (*s).pos[i] = p;
             (*s).ios &= p > 0;
         }

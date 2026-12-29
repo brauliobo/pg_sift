@@ -118,7 +118,6 @@ SiftStatus sift_r3_col_aminsert_run_try(void *index, void *values, bool *isnull,
 					 sift_col_ops(index)->aminsert(index, values, isnull, heap_tid, heap,
 												   (IndexUniqueCheck) check_unique, index_unchanged, index_info)));
 }
-SiftStatus sift_cm_ix_att_pos_pg(void *ix, int64 i0, bool *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = index_can_return(ix, i0))); }
 SiftStatus sift_cm_journal_ready(void *p0, void *parent, void *idx, bool *result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, const SiftColFormatOps *ops = p0;
 	(*result_out = ops->journal->ready(parent, idx)));
@@ -218,7 +217,6 @@ SiftStatus sift_cm_auto_parents(uint64 u0, void *stmt, void **out_p1, int64 *out
 	}
 	(*out_p1 = arr), (*out_i1 = n));
 }
-SiftStatus sift_cm_base_type(uint64 aq, uint64 *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = getBaseType((Oid) aq))); }
 SiftStatus sift_r3_lock_build_option_try(void *stmt, const char *name, void **out, SiftErrBuf *err) {
 	CF_TRY(err, const char *val = "";
 		   foreach_node(DefElem, opt, ((const IndexStmt *) stmt)->options) if (!opt->defnamespace &&
@@ -237,10 +235,6 @@ SiftStatus sift_r3_lock_child_relid_try(void *stmt, int mode, uint32 *out_oid, S
 {
 	CF_TRY(err, (*out_oid = RangeVarGetRelidExtended(((IndexStmt *) stmt)->relation, (LOCKMODE) mode,
 													 RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL)));
-}
-SiftStatus sift_cm_compare_key(void *func, void *arg, int64 attno, void *key, int64 len, int64 *result_out, SiftErrBuf *eb) {
-	CF_TRY(eb, (*result_out =
-					((int (*)(const void *, int, const char *, int)) func)(arg, (int) attno, key, (int) len)));
 }
 SiftStatus sift_r3_conn_specs_try(void *index, void **out_specs, SiftErrBuf *err) { CF_TRY(err, (*out_specs = sift_conn_specs(index))); }
 SiftStatus sift_cm_connection_text(void *p0, void **result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = (void *) sift_conn_text(p0))); }
@@ -302,7 +296,6 @@ SiftStatus sift_r3_lock_db_has_extension_try(bool *out, SiftErrBuf *err) { CF_TR
 SiftStatus sift_cm_has_predicate(void *p0, bool *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = RelationGetIndexPredicate(p0) != NIL)); }
 SiftStatus sift_cm_index_column(void *idx, int64 *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = sift_conn_index_column(idx, (AttrNumber) *result_out))); }
 SiftStatus sift_r3_conn_jrnl_inserted_rows_try(void *heap, void *index, void *from, uint64 *out_rows, SiftErrBuf *err) { CF_TRY(err, (*out_rows = J_OF(index)->inserted_rows(heap, index, from))); }
-SiftStatus sift_cm_invalidate(void *p0, SiftErrBuf *eb) { CF_TRY(eb, CacheInvalidateRelcache(p0)); }
 SiftStatus sift_r3_conn_journal_alter_try(void *heap, void *index, SiftErrBuf *err) { CF_TRY(err, J_OF(index)->alter(heap, index)); }
 SiftStatus sift_cm_journal_changed(void *p1, void *heap, void *stamp, void *snap, uint64 cap, bool heap_rows, void *out_keys, int64 *result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, (*result_out = (int) J_OF(p1)->changed(heap, p1, stamp, snap, (uint32) cap, heap_rows, out_keys)));
@@ -329,7 +322,6 @@ SiftStatus sift_cm_lock_conflicts(uint64 relid, int64 ROW_EXCLUSIVE_LOCK, void *
 	SET_LOCKTAG_RELATION(tag, MyDatabaseId, (Oid) relid);
 		   (*out_p0 = GetLockConflicts(&tag, (LOCKMODE) ROW_EXCLUSIVE_LOCK, &count)), (*out_i2 = count));
 }
-SiftStatus sift_cm_lock_oid(uint64 relid, int64 SHARE_ROW_EXCLUSIVE_LOCK, SiftErrBuf *eb) { CF_TRY(eb, LockRelationOid((Oid) relid, (LOCKMODE) SHARE_ROW_EXCLUSIVE_LOCK)); }
 SiftStatus sift_r3_lock_log_waiting_try(uint32 relid, int count, const char *detail, SiftErrBuf *err) { CF_TRY(err, ereport(LOG, (errmsg("waiting for %d active writer(s) on %s: %s", (int) count, sift_rel_label((Oid) relid), (const char *) detail)))); }
 SiftStatus sift_cm_diagnostic_major(void *idx, uint16 *major, SiftErrBuf *eb) {
 	CF_TRY(eb,

@@ -46,9 +46,8 @@ use crate::host::{
 use crate::leaf::dispatch::{VmStoreMetaReq, vm_store_meta_inner};
 pub use crate::leaf::vm::sweep::*;
 use crate::leaf::{
-    CSiftF2PgIo, F2PgVmOpReq, SIFT_PART_EXT_REMOTE, hold_pin_try, lock_op,
-    sift_f2_pg_col_meta_shm_try, sift_f2_pg_my_db, sift_f2_pg_rel_info,
-    sift_f2_pg_sys_rel_gone_try, sift_f2_pg_vm_op_try, tbl_extra,
+    CSiftF2PgIo, SIFT_PART_EXT_REMOTE, col_meta_shm, hold_pin_try, lock_op, sift_f2_pg_my_db,
+    sift_f2_pg_rel_info, sys_rel_gone, tbl_extra, vm_op,
 };
 use crate::types::{
     CCacheKind, CDHashLocal, CSiftColDeltaPageData, CSiftF2PartPin, CSiftF2Store,
@@ -70,7 +69,6 @@ use sift_pg_base::abi::consts_shared::SIFT_CDLA_KNOWN;
 use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_ANCHOR_MAGIC;
 use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_ANCHOR_VER;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::guard::call_host;
 use sift_shm::RelFileLocator;
 use sift_table_am::vm_sweep::SIFT_VM_LOCK_SLOTS;
 const SIFT_PAGE_HEADER_SIZE: usize = 24;
@@ -253,7 +251,12 @@ pub unsafe fn vml_rel_gone_try(
     out_gone: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_f2_pg_sys_rel_gone_try(relid, rnum, out_gone, err) }
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            *out_gone = sys_rel_gone(relid, rnum)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe fn vml_meta_counts_try(
     rel: *mut HostRel,
@@ -266,7 +269,7 @@ pub unsafe fn vml_meta_counts_try(
     let active = (flags & (1 << 5)) != 0;
     *act = active;
     if active {
-        call_host(|eb| unsafe { sift_f2_pg_col_meta_shm_try(rel, tot, vis, frz, eb) })?;
+        (*tot, *vis, *frz) = col_meta_shm(rel)?;
     }
     Ok(())
 }
@@ -482,25 +485,14 @@ pub unsafe fn vmc_lock_stripe_try(
 ) -> Result<(), sift_host::SiftError> {
     let cloc = crate::leaf::file_locator(rel);
     *out_loc = to_shm_loc(cloc);
-    call_host(|eb| unsafe {
-        sift_f2_pg_vm_op_try(
-            rel,
-            1,
-            0,
-            0,
-            stripe,
-            0,
-            F2PgVmOpReq {
-                p0: ptr::null_mut(),
-                p1: ptr::null_mut(),
-                cp0: ptr::null(),
-                cp1: ptr::null(),
-                out_u64: ptr::null_mut(),
-                out_b: out_new,
-                err: eb,
-            },
-        )
-    })?;
+    let mut io = CSiftF2PgIo {
+        p0: rel.cast(),
+        a: 1,
+        b: stripe,
+        ..Default::default()
+    };
+    vm_op(&mut io)?;
+    *out_new = io.b0;
     Ok(())
 }
 pub unsafe fn vmc_clear_one_try(
@@ -517,24 +509,11 @@ pub unsafe fn vmc_clear_one_try(
         lock_op(8, &mut lio)?;
         *out_xid = lio.u0;
     } else {
-        call_host(|eb| unsafe {
-            sift_f2_pg_vm_op_try(
-                rel,
-                3,
-                u64::from(vb),
-                0,
-                0,
-                0,
-                F2PgVmOpReq {
-                    p0: ptr::null_mut(),
-                    p1: ptr::null_mut(),
-                    cp0: ptr::null(),
-                    cp1: ptr::null(),
-                    out_u64: ptr::null_mut(),
-                    out_b: ptr::null_mut(),
-                    err: eb,
-                },
-            )
+        vm_op(&mut CSiftF2PgIo {
+            p0: rel.cast(),
+            a: 3,
+            u0: u64::from(vb),
+            ..Default::default()
         })?;
     }
     Ok(())
@@ -547,48 +526,26 @@ pub unsafe fn vmc_clear_ranges_begin_try(
     rel: *mut HostRel,
     ctx_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let _ = crate::leaf::vm_call_u64_b(
-        rel,
-        4,
-        0,
-        0,
-        0,
-        0,
-        crate::leaf::VmCallU64BReq {
-            p0: ptr::null_mut(),
-            p1: ptr::null_mut(),
-            cp0: ptr::null(),
-            cp1: ptr::null(),
-        },
-    )?;
+    vm_op(&mut CSiftF2PgIo {
+        p0: rel.cast(),
+        a: 4,
+        ..Default::default()
+    })?;
     let ctx = Box::into_raw(Box::new(VmClearRangesCtx { rel, vmbuf: 0 }));
     *ctx_out = ctx.cast();
     Ok(())
 }
 pub unsafe fn vmc_clear_page_cb(arg: *mut c_void, base: u64, words: *const u64) -> bool {
-    unsafe {
-        let c = &mut *arg.cast::<VmClearRangesCtx>();
-        let mut ok = false;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2_pg_vm_op_try(
-            c.rel,
-            5,
-            base,
-            0,
-            0,
-            0,
-            F2PgVmOpReq {
-                p0: (&raw mut c.vmbuf).cast(),
-                p1: ptr::null_mut(),
-                cp0: words.cast(),
-                cp1: ptr::null(),
-                out_u64: ptr::null_mut(),
-                out_b: &mut ok,
-                err: &mut eb,
-            },
-        );
-        st == SiftStatus::Ok && ok
-    }
+    let c = unsafe { &mut *arg.cast::<VmClearRangesCtx>() };
+    let mut io = CSiftF2PgIo {
+        p0: c.rel.cast(),
+        p1: (&raw mut c.vmbuf).cast(),
+        cp0: words.cast(),
+        u0: base,
+        a: 5,
+        ..Default::default()
+    };
+    vm_op(&mut io).is_ok() && io.b0
 }
 pub(crate) unsafe fn vmc_clear_ranges_end(arg: *mut VmClearRangesCtx) {
     if arg.is_null() {
@@ -596,26 +553,12 @@ pub(crate) unsafe fn vmc_clear_ranges_end(arg: *mut VmClearRangesCtx) {
     }
     let mut c = unsafe { Box::from_raw(arg) };
     if c.vmbuf != 0 {
-        let mut eb = SiftErrBuf::default();
-        let _ = unsafe {
-            sift_f2_pg_vm_op_try(
-                c.rel,
-                6,
-                0,
-                0,
-                0,
-                0,
-                F2PgVmOpReq {
-                    p0: (&raw mut c.vmbuf).cast(),
-                    p1: ptr::null_mut(),
-                    cp0: ptr::null(),
-                    cp1: ptr::null(),
-                    out_u64: ptr::null_mut(),
-                    out_b: ptr::null_mut(),
-                    err: &mut eb,
-                },
-            )
-        };
+        let _ = vm_op(&mut CSiftF2PgIo {
+            p0: c.rel.cast(),
+            p1: (&raw mut c.vmbuf).cast(),
+            a: 6,
+            ..Default::default()
+        });
     }
 }
 fn orphan_attach() -> bool {

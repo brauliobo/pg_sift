@@ -159,7 +159,7 @@ pub unsafe fn predicate_scan_try(
     snap: *mut sift_abi::HostSnap,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_f2_pg_ser_op_try(rel, snap.cast(), 0, 2, ptr::null_mut(), err) }
+    unsafe { crate::guard::run_ffi(err, || ser_op(rel, snap.cast(), 0, 2).map(|_| ())) }
 }
 pub unsafe fn pdel_build_in_try(
     vis: *mut CSiftTblVis,

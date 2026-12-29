@@ -31,8 +31,8 @@ pub use crate::leaf::dispatch::d::*;
 use crate::leaf::lock::xid_fxid_at;
 use crate::leaf::scan_prune::CSiftTblF2Parallel;
 use crate::leaf::{
-    CSiftF2PgIo, CSiftTblF2ExtraPrefix, F2PgDefPthOpReq, lock_op, sift_f2_pg_c_op_try,
-    sift_f2_pg_def_pth_op_try, sift_f2_pg_rel_info, sift_f2_pg_snap_info, sift_tbl_host_ops,
+    CSiftF2PgIo, CSiftTblF2ExtraPrefix, def_pth_op, lock_op, sift_f2_pg_c_op_try,
+    sift_f2_pg_rel_info, sift_f2_pg_snap_info, sift_tbl_host_ops,
 };
 use crate::types::{
     CSiftF2Store, CSiftManifestPublish, CSiftNewPageLog, CSiftXlog, sift_manifest_publish_unlock,
@@ -489,27 +489,21 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     return Ok(());
                 }
                 let old = sift_r3_mcxt_switch(io.p1.cast());
-                let mut raw = 0u64;
-                let mut isn = true;
-                let res = sift_pg_base::guard::call_host(|__err| {
-                    sift_f2_pg_def_pth_op_try(F2PgDefPthOpReq {
-                        op: 3,
-                        rel: io.p0.cast(),
-                        p0: io.cp0.cast_mut(),
-                        p1: io.p1,
-                        a: io.a as i32,
-                        b: 1,
-                        out0: io.p2,
-                        out1: ptr::null_mut(),
-                        out_u64: &mut raw,
-                        out_b: &mut isn,
-                        err: __err,
-                    })
-                });
+                let mut dio = CSiftF2PgIo {
+                    p0: io.p0,
+                    p1: io.cp0.cast_mut(),
+                    p2: io.p1,
+                    p3: io.p2,
+                    a: 3,
+                    b: io.a,
+                    c: 1,
+                    ..Default::default()
+                };
+                let res = def_pth_op(&mut dio);
                 sift_r3_mcxt_switch(old);
                 res?;
-                io.u0 = raw;
-                io.b1 = isn;
+                io.u0 = dio.u0;
+                io.b1 = dio.b0;
                 Ok(())
             }
             40 => {

@@ -17,7 +17,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::consts_shared::SIFT_CDDIR_FLAT_PAGES;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::host_result;
 use sift_shm::RelFileLocator;
 use std::collections::{HashMap, VecDeque};
 #[derive(Copy, Clone, Debug, Default)]
@@ -294,13 +293,13 @@ fn match_run(
             if item.blk != last_blk {
                 sift_pg_base::pg::check_interrupts()?;
                 let _ = read_data(rel, part_id, ver, item.blk, item.depth, page)?;
-                host_result!(sift_r3_cdp_visit_page_try(
+                sift_r3_cdp_visit_page_try(
                     page.as_ptr().cast::<c_char>(),
                     reverse,
                     target,
                     ops,
-                    collector
-                ))?;
+                    collector,
+                )?;
                 last_blk = item.blk;
             }
             lo += 1;
@@ -465,13 +464,13 @@ pub unsafe fn sift_rs_col_delta_point(
                             sift_pg_base::pg::check_interrupts()?;
                             let blk = (*ent.add(i as usize)).blkno;
                             let _ = read_data(rel, part_id, ver, blk, (i + 1) as u32, &mut page)?;
-                            host_result!(sift_r3_cdp_visit_page_try(
+                            sift_r3_cdp_visit_page_try(
                                 page.as_ptr().cast::<c_char>(),
                                 reverse,
                                 target_ptr,
                                 ops,
-                                collector
-                            ))?;
+                                collector,
+                            )?;
                         }
                         handled = true;
                     }
@@ -499,13 +498,13 @@ pub unsafe fn sift_rs_col_delta_point(
             u32::from(tvi.anchor.npages),
             &mut page,
         )?;
-        host_result!(sift_r3_cdp_visit_page_try(
+        sift_r3_cdp_visit_page_try(
             page.as_ptr().cast::<c_char>(),
             reverse,
             target_ptr,
             ops,
-            collector
-        ))?;
+            collector,
+        )?;
         while cur.left != 0 {
             if answered(reverse, collector, &*target_ptr) {
                 break;
@@ -539,13 +538,13 @@ pub unsafe fn sift_rs_col_delta_point(
             if next.left == cur.left {
                 sift_pg_base::pg::check_interrupts()?;
                 let n2 = read_data(rel, part_id, ver, cur.prev, cur.left, &mut page)?;
-                host_result!(sift_r3_cdp_visit_page_try(
+                sift_r3_cdp_visit_page_try(
                     page.as_ptr().cast::<c_char>(),
                     reverse,
                     target_ptr,
                     ops,
-                    collector
-                ))?;
+                    collector,
+                )?;
                 cur = n2;
             } else {
                 cur = next;

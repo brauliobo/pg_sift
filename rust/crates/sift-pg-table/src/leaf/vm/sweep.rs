@@ -109,15 +109,7 @@ pub unsafe fn vm_fold_col_deltas_try(
     out_err: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (oldest_xid, _) = {
-            let __a = crate::leaf::VmCallU64BReq::new(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null(),
-                ptr::null(),
-            );
-            crate::leaf::vm_call_u64_b(rel, 14, 0, 0, 0, 0, __a)
-        }?;
+        let oldest_xid = crate::leaf::vm_oldest_xid(rel)?;
         let nx = sift_f2d_read_next_fxid();
         let horizon = sift_r3_vac_cutoff_allowable(nx, oldest_xid as u32);
         *out_err = 0;
@@ -498,19 +490,16 @@ pub unsafe fn vm_io_try(
             10 => {
                 let mut vb = 0i32;
                 let mut pg = ptr::null_mut::<u8>();
-                let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                    let __a = F2PgVmOpReq::new(
-                        ptr::from_mut(&mut vb).cast(),
-                        ptr::from_mut(&mut pg).cast(),
-                        ptr::null(),
-                        ptr::null(),
-                        ptr::null_mut(),
-                        output,
-                        eb,
-                    );
-                    sift_f2_pg_vm_op_try(rel, 7, io.a, 0, 0, 0, __a)
-                })?;
-                if ok {
+                let mut vio = CSiftF2PgIo {
+                    p0: rel.cast(),
+                    p1: ptr::from_mut(&mut vb).cast(),
+                    p2: ptr::from_mut(&mut pg).cast(),
+                    u0: io.a,
+                    a: 7,
+                    ..Default::default()
+                };
+                vm_op(&mut vio)?;
+                if vio.b0 {
                     let even = io.p0.cast::<u64>();
                     let odd = io.p1.cast::<u64>();
                     let words = pg.add(24).cast::<u64>();
@@ -522,17 +511,11 @@ pub unsafe fn vm_io_try(
                         *even.add(w) = wd & EVEN_MASK;
                         *odd.add(w) = (wd >> 1) & EVEN_MASK;
                     }
-                    let _ = sift_pg_base::guard::call_host(|__err| {
-                        let __a = F2PgVmOpReq::new(
-                            ptr::from_mut(&mut vb).cast(),
-                            ptr::null_mut(),
-                            ptr::null(),
-                            ptr::null(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            __err,
-                        );
-                        sift_f2_pg_vm_op_try(rel, 6, 0, 0, 0, 0, __a)
+                    let _ = vm_op(&mut CSiftF2PgIo {
+                        p0: rel.cast(),
+                        p1: ptr::from_mut(&mut vb).cast(),
+                        a: 6,
+                        ..Default::default()
                     });
                 }
             }
@@ -573,31 +556,23 @@ pub unsafe fn vm_io_try(
                     if (io.u0 & (1u32 << i)) == 0 {
                         continue;
                     }
-                    let got = sift_pg_base::guard::host_out(false, |output, eb| {
-                        let __a = F2PgVmOpReq::new(
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null(),
-                            ptr::null(),
-                            ptr::null_mut(),
-                            output,
-                            eb,
-                        );
-                        sift_f2_pg_vm_op_try(rel, 8, 0, 0, i, 0, __a)
-                    })?;
-                    if got {
+                    let mut vio = CSiftF2PgIo {
+                        p0: rel.cast(),
+                        a: 8,
+                        b: i,
+                        ..Default::default()
+                    };
+                    vm_op(&mut vio)?;
+                    if vio.b0 {
                         if sift_shm_tid_vm_changes(&sloc, i, false) == *changes.add(i as usize) {
                             lkd |= 1u32 << i;
                         } else {
-                            let _ = {
-                                let __a = crate::leaf::VmCallU64BReq::new(
-                                    ptr::null_mut(),
-                                    ptr::null_mut(),
-                                    ptr::null(),
-                                    ptr::null(),
-                                );
-                                crate::leaf::vm_call_u64_b(rel, 9, 0, 0, i, 0, __a)
-                            }?;
+                            vm_op(&mut CSiftF2PgIo {
+                                p0: rel.cast(),
+                                a: 9,
+                                b: i,
+                                ..Default::default()
+                            })?;
                         }
                     }
                 }
@@ -605,35 +580,26 @@ pub unsafe fn vm_io_try(
             }
             13 => {
                 if io.i0 > 0 {
-                    let _ = {
-                        let __a = crate::leaf::VmCallU64BReq::new(
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            io.cp0,
-                            io.cp1,
-                        );
-                        crate::leaf::vm_call_u64_b(
-                            rel,
-                            10,
-                            io.a,
-                            u64::from(io.fl),
-                            io.u0,
-                            io.i0 as u32,
-                            __a,
-                        )
-                    }?;
+                    vm_op(&mut CSiftF2PgIo {
+                        p0: rel.cast(),
+                        cp0: io.cp0,
+                        cp1: io.cp1,
+                        u0: io.a,
+                        u1: u64::from(io.fl),
+                        a: 10,
+                        b: io.u0,
+                        c: io.i0 as u32,
+                        ..Default::default()
+                    })?;
                 }
                 for i in 0..SIFT_VM_LOCK_SLOTS as u32 {
                     if (io.u1 & (1u32 << i)) != 0 {
-                        let _ = {
-                            let __a = crate::leaf::VmCallU64BReq::new(
-                                ptr::null_mut(),
-                                ptr::null_mut(),
-                                ptr::null(),
-                                ptr::null(),
-                            );
-                            crate::leaf::vm_call_u64_b(rel, 9, 0, 0, i, 0, __a)
-                        }?;
+                        vm_op(&mut CSiftF2PgIo {
+                            p0: rel.cast(),
+                            a: 9,
+                            b: i,
+                            ..Default::default()
+                        })?;
                     }
                 }
             }
@@ -652,25 +618,16 @@ pub unsafe fn vm_io_try(
                     while i < io.i0 && !sift_maint_step_spent(cap) {
                         let (idx_rel, stat_slot) =
                             (*indexes.add(i as usize), stats.add(i as usize));
-                        sift_pg_base::guard::call_host(|__err| {
-                            let __a = F2PgVmOpReq::new(
-                                idx_rel,
-                                (&raw mut batch).cast(),
-                                io.cp0,
-                                io.cp1,
-                                ptr::null_mut(),
-                                ptr::null_mut(),
-                                __err,
-                            );
-                            sift_f2_pg_vm_op_try(
-                                rel,
-                                12,
-                                io.p2 as usize as u64,
-                                stat_slot as usize as u64,
-                                0,
-                                0,
-                                __a,
-                            )
+                        vm_op(&mut CSiftF2PgIo {
+                            p0: rel.cast(),
+                            p1: idx_rel,
+                            p2: (&raw mut batch).cast(),
+                            cp0: io.cp0,
+                            cp1: io.cp1,
+                            u0: io.p2 as usize as u64,
+                            u1: stat_slot as usize as u64,
+                            a: 12,
+                            ..Default::default()
                         })?;
                         i += 1;
                     }
@@ -682,29 +639,20 @@ pub unsafe fn vm_io_try(
                 io.b0 = i == io.i0 && !batch.deferred;
             }
             15 => match io.i0 {
-                1 => {
-                    let _ = {
-                        let __a = crate::leaf::VmCallU64BReq::new(
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null(),
-                            ptr::null(),
-                        );
-                        crate::leaf::vm_call_u64_b(rel, 13, 0, 0, 0, 0, __a)
-                    }?;
-                }
+                1 => vm_op(&mut CSiftF2PgIo {
+                    p0: rel.cast(),
+                    a: 13,
+                    ..Default::default()
+                })?,
                 2 => {
-                    let (packed, _) = {
-                        let __a = crate::leaf::VmCallU64BReq::new(
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null(),
-                            ptr::null(),
-                        );
-                        crate::leaf::vm_call_u64_b(rel, 11, 0, 0, 0, 0, __a)
-                    }?;
-                    io.u0 = packed as u32;
-                    io.u1 = (packed >> 32) as u32;
+                    let mut vio = CSiftF2PgIo {
+                        p0: rel.cast(),
+                        a: 11,
+                        ..Default::default()
+                    };
+                    vm_op(&mut vio)?;
+                    io.u0 = vio.u2 as u32;
+                    io.u1 = (vio.u2 >> 32) as u32;
                 }
                 3 => vm_store_try(VmStoreReq {
                     rel,

@@ -7,7 +7,6 @@ use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_core::c::sift_host_free;
 use sift_shred::suggest::SuggestTree;
 pub(super) const WJB_DONE: c_int = 0;
@@ -26,11 +25,9 @@ fn walk_container(
     depth: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        host_result!(sift_r3_check_stack_depth())?;
+        sift_r3_check_stack_depth()?;
         sift_pg_base::pg::check_interrupts()?;
-        let mut it = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_jb_iter_init(cont, output, eb)
-        })?;
+        let mut it = sift_r3_jb_iter_init(cont)?;
         let mut jbv = [0u64; 8];
         let mut val = CR3JsonbVal {
             ty: 0,
@@ -38,15 +35,9 @@ fn walk_container(
             ptr: ptr::null(),
             len: 0,
         };
-        let mut tok = WJB_DONE;
         let res = (|| -> Result<(), SiftError> {
             loop {
-                sift_pg_base::host_result!(sift_r3_jb_iter_next(
-                    &mut it,
-                    jbv.as_mut_ptr().cast(),
-                    &mut val,
-                    &mut tok
-                ))?;
+                let tok = sift_r3_jb_iter_next(&mut it, jbv.as_mut_ptr().cast(), &mut val)?;
                 match tok {
                     WJB_DONE | WJB_END_OBJECT | WJB_END_ARRAY => return Ok(()),
                     WJB_BEGIN_OBJECT | WJB_BEGIN_ARRAY => continue,
@@ -62,15 +53,8 @@ fn walk_container(
                             ptr: ptr::null(),
                             len: 0,
                         };
-                        let vtok = sift_pg_base::guard::host_out(WJB_DONE, |output, eb| {
-                            sift_r3_jb_iter_next(
-                                &mut it,
-                                jbv.as_mut_ptr().cast(),
-                                &mut vval,
-                                output,
-                                eb,
-                            )
-                        })?;
+                        let vtok =
+                            sift_r3_jb_iter_next(&mut it, jbv.as_mut_ptr().cast(), &mut vval)?;
                         if kbytes.is_empty() {
                             continue;
                         }

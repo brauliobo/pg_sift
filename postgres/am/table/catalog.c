@@ -97,7 +97,6 @@ SiftStatus sift_table_pg_fill_tuple(TupleDesc in_descriptor, Datum *in_values, b
 		heap_fill_tuple(d, in_values, in_nulls, (char *)th + in_flags, in_size, &th->t_infomask,
 		                in_bool != 0 ? th->t_bits : NULL);
 	); }
-SiftStatus sift_table_pg_base_type(Oid in_oid, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = getBaseType(in_oid)); }
 SiftStatus sift_table_pg_paths_scan(Relation in_relation, Snapshot in_snapshot, Oid in_oid, SysScanDesc *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		ScanKeyData key;
 		ScanKeyInit(&key, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(in_oid));
@@ -401,11 +400,6 @@ SiftStatus sift_table_pg_try_lock_relation(Oid in_oid, LOCKMODE in_mode, bool *o
 }
 SiftStatus sift_table_pg_transaction_snapshot(Snapshot *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = GetTransactionSnapshot()); }
 SiftStatus sift_table_pg_register_snapshot(Snapshot in_snapshot, Snapshot *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = RegisterSnapshot(in_snapshot)); }
-SiftStatus sift_table_pg_alloc_context(MemoryContext in_parent, bool in_bool, MemoryContext *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		MemoryContext parent = in_parent ? in_parent : CurrentMemoryContext;
-		*out_value = (in_bool != 0 ? AllocSetContextCreate(parent, "sift_table f1", ALLOCSET_DEFAULT_SIZES)
-		                           : AllocSetContextCreate(parent, "sift_table f1", ALLOCSET_SMALL_SIZES));
-	); }
 SiftStatus sift_table_pg_window_context(MemoryContext in_parent, MemoryContext *out_value, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(*out_value = sift_mem_allocset_create(in_parent ? in_parent : CurrentMemoryContext, "sift_table f1 window"));
 }

@@ -33,23 +33,14 @@ pub unsafe fn pth_table_paths_try(
             ctx.allowed.push(unsafe { cstr_str(nm) }.to_owned());
         }
     }
-    unsafe {
-        sift_pg_base::guard::call_host(|__err| {
-            sift_f2_pg_def_pth_op_try(F2PgDefPthOpReq {
-                op: 5,
-                rel,
-                p0: pth_row_cb as *mut c_void,
-                p1: ptr::from_mut(&mut ctx).cast(),
-                a: 0,
-                b: prid as i32,
-                out0: ptr::null_mut(),
-                out1: ptr::null_mut(),
-                out_u64: ptr::null_mut(),
-                out_b: ptr::null_mut(),
-                err: __err,
-            })
-        })
-    }?;
+    def_pth_op(&mut CSiftF2PgIo {
+        p0: rel.cast(),
+        p1: pth_row_cb as *mut c_void,
+        p2: ptr::from_mut(&mut ctx).cast(),
+        a: 5,
+        c: prid,
+        ..Default::default()
+    })?;
     if attno > 0 && !spec_of.is_null() && unsafe { *spec_of } != 0 {
         ctx.out.push(unsafe { cstr_str(spec_of) }.to_owned());
     }
@@ -76,22 +67,14 @@ pub unsafe fn pth_option_val_try(
     prid: u32,
     ov: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let v: *const c_char =
-        sift_pg_base::guard::host_out(ptr::null::<c_char>(), |output, eb| unsafe {
-            sift_f2_pg_def_pth_op_try(F2PgDefPthOpReq {
-                op: 6,
-                rel: ptr::null_mut(),
-                p0: (take_paths_opt_cb as *const c_void).cast_mut(),
-                p1: ptr::from_mut(output).cast(),
-                a: prid as i32,
-                b: 0,
-                out0: ptr::null_mut(),
-                out1: ptr::null_mut(),
-                out_u64: ptr::null_mut(),
-                out_b: ptr::null_mut(),
-                err: eb,
-            })
-        })?;
+    let mut v = ptr::null::<c_char>();
+    def_pth_op(&mut CSiftF2PgIo {
+        p1: (take_paths_opt_cb as *const c_void).cast_mut(),
+        p2: ptr::from_mut(&mut v).cast(),
+        a: 6,
+        b: prid,
+        ..Default::default()
+    })?;
     *ov = v;
     Ok(())
 }
@@ -102,23 +85,16 @@ pub unsafe fn pth_leaf_count_try(
     on: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let store = unsafe { &mut *store_p };
-    let sh: *mut c_void =
-        (sift_pg_base::guard::host_out(ptr::null_mut::<u8>(), |output, eb| unsafe {
-            sift_f2_pg_def_pth_op_try(F2PgDefPthOpReq {
-                op: 7,
-                rel,
-                p0: store.cx.cast(),
-                p1: paths.cast_mut().cast(),
-                a: 1,
-                b: 0,
-                out0: ptr::from_mut(output).cast(),
-                out1: ptr::null_mut(),
-                out_u64: ptr::null_mut(),
-                out_b: ptr::null_mut(),
-                err: eb,
-            })
-        })?)
-        .cast();
+    let mut sh = ptr::null_mut::<c_void>();
+    def_pth_op(&mut CSiftF2PgIo {
+        p0: rel.cast(),
+        p1: store.cx.cast(),
+        p2: paths.cast_mut().cast(),
+        p3: ptr::from_mut(&mut sh).cast(),
+        a: 7,
+        b: 1,
+        ..Default::default()
+    })?;
     store.paths = sh;
     let mut n = 0;
     for a in 1..=store.natts {
@@ -141,23 +117,14 @@ pub unsafe fn pth_validate_spec_try(
     let res = (|| -> Result<c_int, SiftError> {
         let mut sh: *mut c_void = core::ptr::null_mut();
         if !paths.is_null() {
-            unsafe {
-                sift_pg_base::guard::call_host(|__err| {
-                    sift_f2_pg_def_pth_op_try(F2PgDefPthOpReq {
-                        op: 7,
-                        rel,
-                        p0: cx,
-                        p1: paths.cast_mut().cast(),
-                        a: 0,
-                        b: 0,
-                        out0: ptr::from_mut(&mut sh).cast(),
-                        out1: ptr::null_mut(),
-                        out_u64: ptr::null_mut(),
-                        out_b: ptr::null_mut(),
-                        err: __err,
-                    })
-                })
-            }?;
+            def_pth_op(&mut CSiftF2PgIo {
+                p0: rel.cast(),
+                p1: cx,
+                p2: paths.cast_mut().cast(),
+                p3: ptr::from_mut(&mut sh).cast(),
+                a: 7,
+                ..Default::default()
+            })?;
         }
         let natts = rel_natts(rel)?;
         let mut n = 0;

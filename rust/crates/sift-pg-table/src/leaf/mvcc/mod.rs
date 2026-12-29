@@ -18,10 +18,9 @@ pub use crate::leaf::mvcc::vis::*;
 use crate::leaf::{
     CSiftF2PackedTry, CSiftPendDelIndex, FIRST_NORMAL_XID, SIFT_PD_TID_SUCC,
     SIFT_TBL_OFFMASK_WORDS, SIFT_TBL_ROWS_PER_VBLOCK, SIFT_XSTAT_COMMITTED, SIFT_XSTAT_SELF,
-    dvd_part_takes, hold_gbuf_try, pdel_idx_has, pdel_idx_may_hit_granule, sift_f2_pg_gate,
-    sift_f2_pg_phase_visit_tbl, sift_f2_pg_point, sift_f2_pg_ser_op_try, sift_f2_pg_slot_tid,
-    sift_f2_pg_snap_info, sift_f2_pg_snap_set_dirty, sift_f2_pg_xid_flags,
-    sift_f2_pg_xid_nonmvcc_sees,
+    dvd_part_takes, hold_gbuf_try, pdel_idx_has, pdel_idx_may_hit_granule, ser_op, sift_f2_pg_gate,
+    sift_f2_pg_phase_visit_tbl, sift_f2_pg_point, sift_f2_pg_slot_tid, sift_f2_pg_snap_info,
+    sift_f2_pg_snap_set_dirty, sift_f2_pg_xid_flags, sift_f2_pg_xid_nonmvcc_sees,
 };
 use crate::lock::api::sift_tbl_rowlock_dirty_probe;
 use crate::types::{
@@ -332,9 +331,7 @@ pub unsafe fn vis_begin_init(
     vr.snap = snap;
     unsafe { sift_xid_cache_init(&mut vr.xc, snap) };
     vr.snap_xmin = unsafe { sift_vis_snap_xmin(snap) };
-    let mut ser = false;
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { sift_f2_pg_ser_op_try(rel, snap.cast(), 0, 0, &mut ser, &mut eb) };
+    let ser = ser_op(rel, snap.cast(), 0, 0).unwrap_or(false);
     vr.serializable = ser;
     let stype = unsafe { snap_type_of(snap) };
     vr.pd_epoch = if stype == SNAPSHOT_MVCC && !ser {

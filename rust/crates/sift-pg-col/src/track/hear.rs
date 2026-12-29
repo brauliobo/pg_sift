@@ -100,25 +100,19 @@ fn pg_hash_combine(a: u32, b: u32) -> u32 {
 fn hear_event(e: c_int) -> c_int {
     1 << e
 }
-use crate::{
-    track::host::sift_r3_th_alloc_want, track::host::sift_r3_th_direct_parents,
-    track::host::sift_r3_th_find_trigs, track::host::sift_r3_th_list_append_ptr,
-    track::host::sift_r3_th_list_to_trigs, track::host::sift_r3_th_list_to_wants,
-    track::host::sift_r3_th_lock_to_arm_heap, track::host::sift_r3_th_oid_list_make,
-    track::host::sift_r3_th_out_of_service, track::host::sift_r3_th_table_open_nolock,
-    track::host::sift_r3_th_track_ctid, track::host::sift_r3_th_tracks_addresses,
-    track::host::sift_r3_th_usleep,
+pub use crate::track::host::{
+    sift_r3_th_cci, sift_r3_th_close_rel_share, sift_r3_th_create_trigger, sift_r3_th_drop_trigger,
+    sift_r3_th_enable_trigger, sift_r3_th_is_binary_upgrade, sift_r3_th_list_free_deep,
+    sift_r3_th_open_copy_origin, sift_r3_th_register_swap_xact, sift_r3_th_repack_origin_oid,
+    sift_r3_th_subscribed, sift_r3_th_swap_pre_commit_one, sift_r3_th_track_function,
+    sift_r3_th_unregister_swap_xact, th_depend_index, th_lock_not_avail, th_may_make_heap_check,
+    th_ric_find_origin,
 };
-pub use crate::{
-    track::host::sift_r3_th_cci, track::host::sift_r3_th_close_rel_share,
-    track::host::sift_r3_th_create_trigger, track::host::sift_r3_th_depend_index,
-    track::host::sift_r3_th_drop_trigger, track::host::sift_r3_th_enable_trigger,
-    track::host::sift_r3_th_is_binary_upgrade, track::host::sift_r3_th_list_free_deep,
-    track::host::sift_r3_th_lock_not_avail, track::host::sift_r3_th_may_make_heap_check,
-    track::host::sift_r3_th_open_copy_origin, track::host::sift_r3_th_register_swap_xact,
-    track::host::sift_r3_th_repack_origin_oid, track::host::sift_r3_th_ric_find_origin,
-    track::host::sift_r3_th_subscribed, track::host::sift_r3_th_swap_pre_commit_one,
-    track::host::sift_r3_th_track_function, track::host::sift_r3_th_unregister_swap_xact,
+use crate::track::host::{
+    sift_r3_th_find_trigs, sift_r3_th_list_append_ptr, sift_r3_th_lock_to_arm_heap,
+    sift_r3_th_oid_list_make, sift_r3_th_usleep, th_alloc_want, th_direct_parents,
+    th_list_to_ptr_array, th_out_of_service, th_table_open_nolock, th_track_ctid,
+    th_tracks_addresses,
 };
 pub fn collect_hear_tables(heapoid: u32, row: bool) -> Result<Vec<u32>, SiftError> {
     unsafe {
@@ -130,10 +124,7 @@ pub fn collect_hear_tables(heapoid: u32, row: bool) -> Result<Vec<u32>, SiftErro
         while idx < tables.len() {
             let cur = tables[idx];
             idx += 1;
-            let mut raw = ptr::null_mut();
-            let n = sift_pg_base::guard::host_out(0, |output, eb| {
-                sift_r3_th_direct_parents(cur, &mut raw, output, eb)
-            })?;
+            let (raw, n) = th_direct_parents(cur)?;
             if n > 0 && !raw.is_null() {
                 let parents = core::slice::from_raw_parts(raw, n as usize);
                 for &p in parents {
@@ -147,21 +138,12 @@ pub fn collect_hear_tables(heapoid: u32, row: bool) -> Result<Vec<u32>, SiftErro
         Ok(tables)
     }
 }
-fn extract_ptr_vec<T>(
-    list: *const sift_abi::PgList,
-    fetch: unsafe extern "C" fn(
-        *const sift_abi::PgList,
-        *mut *mut *mut T,
-        *mut c_int,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
-) -> Result<Vec<*mut T>, SiftError> {
+fn extract_ptr_vec<T>(list: *const sift_abi::PgList) -> Result<Vec<*mut T>, SiftError> {
     unsafe {
         if list.is_null() {
             return Ok(Vec::new());
         }
-        let mut raw: *mut *mut T = ptr::null_mut();
-        let n = sift_pg_base::guard::host_out(0, |output, eb| fetch(list, &mut raw, output, eb))?;
+        let (raw, n) = th_list_to_ptr_array::<T>(list)?;
         if n > 0 && !raw.is_null() {
             let s = core::slice::from_raw_parts(raw, n as usize).to_vec();
             sift_host_free(raw);
@@ -172,10 +154,10 @@ fn extract_ptr_vec<T>(
     }
 }
 pub fn extract_trigs(list: *const sift_abi::PgList) -> Result<Vec<*mut CHearTrig>, SiftError> {
-    extract_ptr_vec(list, sift_r3_th_list_to_trigs)
+    extract_ptr_vec(list)
 }
 pub fn extract_wants(list: *const sift_abi::PgList) -> Result<Vec<*mut CHearWant>, SiftError> {
-    extract_ptr_vec(list, sift_r3_th_list_to_wants)
+    extract_ptr_vec(list)
 }
 pub fn drop_triggers_and_cci(
     index: *mut HostRel,
@@ -196,7 +178,7 @@ fn plan_list_append(
     unsafe {
         sift_pg_base::host_result!(sift_r3_th_list_append_ptr(
             (*list).cast(),
-            item,
+            item.cast(),
             unique,
             core::ptr::from_mut(list).cast()
         ))
@@ -224,14 +206,10 @@ fn compute_witness(trigs: &[*mut CHearTrig], event: c_int) -> u32 {
     w
 }
 pub fn tracks_addresses(index: *mut HostRel) -> Result<bool, SiftError> {
-    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_r3_th_tracks_addresses(index, output, eb)
-    })
+    unsafe { th_tracks_addresses(index) }
 }
 pub fn track_ctid(index: *mut HostRel) -> Result<bool, SiftError> {
-    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_r3_th_track_ctid(index, output, eb)
-    })
+    unsafe { th_track_ctid(index) }
 }
 pub fn hear_read_impl(
     heapoid: u32,
@@ -341,9 +319,7 @@ pub fn ric_origin_oid(index: *mut HostRel) -> u32 {
     })
 }
 pub fn out_of_service(rel: *mut HostRel) -> Result<bool, SiftError> {
-    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_r3_th_out_of_service(rel, output, eb)
-    })
+    unsafe { th_out_of_service(rel) }
 }
 pub fn heard_whole(heap: *mut HostRel, orig: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     if out_of_service(orig.cast())? {
@@ -456,18 +432,14 @@ pub unsafe fn sift_rs_col_open_heap_briefly(
             let iname = CStr::from_ptr(sift_r3_th_rel_name(index)).to_string_lossy();
             let what_s = CStr::from_ptr(what).to_string_lossy();
             let msg = format!("could not lock the table of index \"{iname}\" to {what_s}\0");
-            let mut eb = SiftErrBuf::default();
-            let st =
-            sift_r3_th_lock_not_avail(
-                    msg.as_ptr().cast(),
-                    c"A statement holds it, and this one holds the index, which that statement may be waiting for.".as_ptr(),
-                    c"Run the statement again.".as_ptr(),
-                    &mut eb,
-                )
-        ;
-            return Err(SiftError::from_err_buf(st, &eb));
+            th_lock_not_avail(
+                msg.as_ptr().cast(),
+                c"A statement holds it, and this one holds the index, which that statement may be waiting for.".as_ptr(),
+                c"Run the statement again.".as_ptr(),
+            )?;
+            return Ok(());
         }
-        host_result!(sift_r3_th_table_open_nolock(heapid, out_rel))?;
+        *out_rel = th_table_open_nolock(heapid)?;
         Ok(())
     }
 }
@@ -532,9 +504,7 @@ pub unsafe fn sift_rs_col_hear_plan(
                     }
                 }
                 if on == 0 {
-                    let w = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                        sift_r3_th_alloc_want(tbl, want, output, eb)
-                    })?;
+                    let w = unsafe { th_alloc_want(tbl, want) }?;
                     plan_list_append(&mut plan.make, w.cast(), false)?;
                 }
                 plan.bad |= on > 1;

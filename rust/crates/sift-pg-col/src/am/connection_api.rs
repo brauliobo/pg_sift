@@ -42,7 +42,7 @@ pub unsafe extern "C" fn sift_conn_fill_none(
     idx: *mut HostRel,
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> usize {
-    unsafe { pg_rs_call(idx, |eb| conn_fill_none_try(idx, fcinfo, eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(idx, || conn_fill_none_try(idx, fcinfo)) };
     0
 }
 pub unsafe extern "C" fn sift_attr_is_fk(heap: *mut HostRel, attno: i16) -> bool {
@@ -413,13 +413,12 @@ pub unsafe extern "C" fn sift_col_options_paths(index: *mut HostRel) -> *const c
     unsafe { crate::host::table::sift_rs_col_paths_strip(s) }
 }
 pub unsafe extern "C" fn sift_col_track_ctid(index: *mut HostRel) -> bool {
-    let mut out = false;
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::track::host::sift_r3_th_track_ctid(index, &mut out, eb)
-        });
+        sift_pg_base::pg::frame::pg_result_out(index, false, |out| {
+            *out = crate::track::host::th_track_ctid(index)?;
+            Ok(())
+        })
     }
-    out
 }
 pub unsafe extern "C" fn sift_ixscan_end(s: *mut SiftIxScan) {
     unsafe {

@@ -7,9 +7,9 @@ use sift_pg_base::zero::FromZeros;
 mod tier1;
 use crate::cd::epq::sift_epq_ack_scope_id;
 use crate::common::{
-    CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk, LW_EXCLUSIVE, LW_SHARED,
-    SIFT_ASK_MAX, SIFT_PD_TID_MASK, SIFT_ROWLOCK_BUCKETS, SIFT_ROWLOCK_PARTITIONS,
-    SIFT_SPEC_ACTIVE, TM_BEING_MODIFIED, TM_OK, TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS,
+    CSiftHoldOutside, CSiftMxMembers, CSiftXidAsk, LW_EXCLUSIVE, LW_SHARED, SIFT_ASK_MAX,
+    SIFT_PD_TID_MASK, SIFT_ROWLOCK_BUCKETS, SIFT_ROWLOCK_PARTITIONS, SIFT_SPEC_ACTIVE,
+    TM_BEING_MODIFIED, TM_OK, TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS,
 };
 use crate::f2::slot_fetch::sift_rs_tbl_f2_tuple_fetch_row_version;
 use crate::host::{
@@ -21,15 +21,14 @@ use crate::host::{
 pub use crate::leaf::lock::tier1::*;
 use crate::leaf::slot_fetch::sift_f2_slot_note_epq_ack;
 use crate::leaf::{
-    CSiftF2PgIo, F2PgVmOpReq, d_op, d2_op, lock_op, sift_f2_pg_point, sift_f2_pg_snap_info,
-    sift_f2_pg_snap_set_dirty, sift_f2_pg_top_xact_cx, sift_f2_pg_vm_op_try, sift_f2_pg_xid_flags,
+    CSiftF2PgIo, d_op, d2_op, lock_op, sift_f2_pg_point, sift_f2_pg_snap_info,
+    sift_f2_pg_snap_set_dirty, sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags,
 };
 use crate::lock::api::sift_tbl_rowlock_probe_staged;
 use crate::lock::esc::{sift_esc_prepared_locks_possible, sift_esc_stripe_of};
 use crate::lock::mxid::{sift_rs_lock_2pc_mode, sift_rs_mx_status_of};
 use crate::lock::ovf_hash::CStripeView;
 use crate::lock::row::CItemPointer;
-use crate::lock::spill::CSpillHostOps;
 use crate::lock::tier1::{
     sift_tbl_rowlock_find_locked, sift_tbl_rowlock_map, sift_tbl_rowlock_unlock,
 };
@@ -251,130 +250,6 @@ fn lock_modes_conflict(a: c_int, b: c_int) -> bool {
     (a as usize) < CONFLICTS.len()
         && (b as usize) < CONFLICTS.len()
         && (CONFLICTS[a as usize] & (1u16 << b)) != 0
-}
-/* ---- Spill host ops ---- */
-unsafe extern "C" fn spill_create_and_write(
-    data: *const CSiftTouched,
-    n: u32,
-    file_out: *mut *mut sift_abi::HostBufFile,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    {
-        let _f = || {
-            let mut io = CSiftF2PgIo {
-                cp0: data.cast(),
-                u0: (n as u64) * (size_of::<CSiftTouched>() as u64),
-                ..Default::default()
-            };
-            lock_op(1, &mut io)?;
-            unsafe { *file_out = io.p1.cast() };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
-    }
-}
-unsafe extern "C" fn spill_append(
-    file_slot: *mut *mut sift_abi::HostBufFile,
-    data: *const CSiftTouched,
-    n: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    {
-        let _f = || {
-            let mut io = CSiftF2PgIo {
-                p1: file_slot.cast(),
-                cp0: data.cast(),
-                u0: (n as u64) * (size_of::<CSiftTouched>() as u64),
-                ..Default::default()
-            };
-            lock_op(2, &mut io)
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
-    }
-}
-unsafe extern "C" fn spill_seek_start(
-    file: *mut sift_abi::HostBufFile,
-    aborting: bool,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    {
-        let _f = || {
-            let mut io = CSiftF2PgIo {
-                p1: file.cast(),
-                b0: aborting,
-                b1: true,
-                ..Default::default()
-            };
-            let r = lock_op(3, &mut io);
-            unsafe { *ok_out = io.b1 };
-            r
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
-    }
-}
-unsafe extern "C" fn spill_read_recs(
-    file: *mut sift_abi::HostBufFile,
-    dst: *mut CSiftTouched,
-    want: u32,
-    aborting: bool,
-    got_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    {
-        let _f = || {
-            let mut io = CSiftF2PgIo {
-                p1: file.cast(),
-                p2: dst.cast(),
-                u0: (want as u64) * (size_of::<CSiftTouched>() as u64),
-                b0: aborting,
-                ..Default::default()
-            };
-            let r = lock_op(4, &mut io);
-            unsafe { *got_out = (io.u1 / (size_of::<CSiftTouched>() as u64)) as u32 };
-            r
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
-    }
-}
-unsafe extern "C" fn spill_close_file(file: *mut sift_abi::HostBufFile) {
-    let _ = lock_op(
-        5,
-        &mut CSiftF2PgIo {
-            p1: file.cast(),
-            ..Default::default()
-        },
-    );
-}
-unsafe extern "C" fn spill_release_env() {
-    let _ = lock_op(6, &mut crate::leaf::CSiftF2PgIo::default());
-}
-unsafe extern "C" fn spill_invoke_batch(
-    fn_ptr: unsafe extern "C" fn(*const CSiftTouched, u32, *mut c_void),
-    recs: *const CSiftTouched,
-    n: u32,
-    arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    {
-        let _f = || {
-            unsafe { fn_ptr(recs, n, arg) };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
-    }
-}
-static SPILL_HOST_OPS: CSpillHostOps = CSpillHostOps {
-    create_and_write: spill_create_and_write,
-    append: spill_append,
-    seek_start: spill_seek_start,
-    read_recs: spill_read_recs,
-    close_file: spill_close_file,
-    release_env: spill_release_env,
-    invoke_batch: spill_invoke_batch,
-};
-pub fn spill_host_ops() -> *const CSpillHostOps {
-    &SPILL_HOST_OPS
 }
 /* ---- Stage / dirty-snap / 2PC / MultiXact / Ask / Hold ---- */
 pub unsafe fn lock_dirty_snap_apply(

@@ -4,9 +4,8 @@ use crate::common::{
 use crate::leaf::lock::{
     fi_xid_in_progress as sift_fi_host_xid_in_progress, lock_2pc_acquire_try,
     lock_dirty_snap_apply, mx_free as sift_mx_free, mx_read_try as sift_r3_t1_mx_read_try,
-    spill_host_ops, t1_rel_loc as sift_r3_t1_rel_loc,
-    t1_spec_range_key as sift_r3_t1_spec_range_key, t1_stripe_empty as sift_r3_t1_stripe_empty,
-    t1_stripe_of as sift_r3_t1_stripe_of,
+    t1_rel_loc as sift_r3_t1_rel_loc, t1_spec_range_key as sift_r3_t1_spec_range_key,
+    t1_stripe_empty as sift_r3_t1_stripe_empty, t1_stripe_of as sift_r3_t1_stripe_of,
 };
 use crate::lock::mxid::{
     sift_rs_ask_running, sift_rs_hold_add, sift_rs_hold_ask, sift_rs_hold_conflict,
@@ -28,11 +27,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{RowLockEntry, RowLockKey};
 unsafe fn touched_spill_cb(recs: *const CSiftTouched, n: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_rs_rowlock_spill_write_run(recs, n, spill_host_ops())
-        })
-    }
+    unsafe { crate::guard::run_ffi(err, || sift_rs_rowlock_spill_write_run(recs, n)) }
 }
 pub unsafe fn sift_touched_add_by(k: *const RowLockKey, part_id: u64, xid: u32, sub: u32) -> bool {
     unsafe {
@@ -69,15 +64,7 @@ pub unsafe fn sift_rowlock_spill_merge_batches(
 ) -> bool {
     unsafe {
         crate::common::tbl_pg_val(ptr::null_mut(), || {
-            sift_rs_rowlock_spill_merge_batches(
-                loc,
-                part_id,
-                subxid,
-                aborting,
-                fn_ptr,
-                arg,
-                spill_host_ops(),
-            )
+            sift_rs_rowlock_spill_merge_batches(loc, part_id, subxid, aborting, fn_ptr, arg)
         })
     }
 }
@@ -90,19 +77,12 @@ pub unsafe fn sift_rowlock_spill_consume_batches(
 ) {
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
-            sift_rs_rowlock_spill_consume_batches(
-                loc,
-                part_id,
-                subxid,
-                fn_ptr,
-                arg,
-                spill_host_ops(),
-            )
+            sift_rs_rowlock_spill_consume_batches(loc, part_id, subxid, fn_ptr, arg)
         });
     }
 }
 pub extern "C" fn sift_rowlock_spill_reset() {
-    unsafe { sift_rs_rowlock_spill_reset(spill_host_ops()) };
+    sift_rs_rowlock_spill_reset();
 }
 pub unsafe fn sift_mx_live(s: &CSiftMxMembers, ignore_own: bool) -> bool {
     unsafe { sift_rs_mx_live(s, ignore_own, TransactionIdIsCurrentTransactionId) }

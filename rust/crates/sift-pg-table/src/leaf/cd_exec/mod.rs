@@ -303,9 +303,7 @@ pub unsafe fn cdp_visit_page_try(
     t: *mut CSiftColDeltaTarget,
     ops: *const c_void,
     col: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut stats = crate::cd::exec::CVisitPageStats::default();
+) -> Result<(), SiftError> {
     let _ = cd_op(
         2,
         &mut CSiftF2PgIo {
@@ -314,24 +312,23 @@ pub unsafe fn cdp_visit_page_try(
             ..Default::default()
         },
     );
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
-            stats = sift_rs_cdp_visit_page(
-                pg,
-                rev,
-                t,
-                ops,
-                col.cast(),
-                cdp_vis_try_cb,
-                cdp_collect_try_cb,
-            )?;
-            Ok(())
-        })
+    let res = unsafe {
+        sift_rs_cdp_visit_page(
+            pg,
+            rev,
+            t,
+            ops,
+            col.cast(),
+            cdp_vis_try_cb,
+            cdp_collect_try_cb,
+        )
     };
-    crate::leaf::cd_visit_n(15, u64::from(stats.records));
-    crate::leaf::cd_visit_n(16, u64::from(stats.batches_skipped));
-    crate::leaf::cd_visit_n(17, u64::from(stats.granule_records));
-    st
+    if let Ok(stats) = &res {
+        crate::leaf::cd_visit_n(15, u64::from(stats.records));
+        crate::leaf::cd_visit_n(16, u64::from(stats.batches_skipped));
+        crate::leaf::cd_visit_n(17, u64::from(stats.granule_records));
+    }
+    res.map(|_| ())
 }
 pub unsafe fn cdp_read_dir_head_try(
     rel: *mut HostRel,
@@ -451,23 +448,16 @@ fn alloc_zero_holder<T>(cx: *mut HostMemCtx) -> Result<*mut T, SiftError> {
 pub unsafe fn cds_alloc_holders_try(
     cx: *mut HostMemCtx,
     ds: *mut c_void,
-    ph: &mut *mut c_void,
-    pth: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*mut c_void, *mut c_void), SiftError> {
     unsafe {
-        let _f = || {
-            let p1 = alloc_zero_holder::<CParViewHolder>(cx)?;
-            let p2 = alloc_zero_holder::<CPointTailHolder>(cx)?;
-            *ph = p1.cast();
-            *pth = p2.cast();
-            sift_pg_base::host_result!(sift_host_mcxt_register_cb(
-                cx,
-                sift_rs_col_delta_scan_release,
-                ds
-            ))
-        };
-        crate::guard::run_ffi(err, _f)
+        let p1 = alloc_zero_holder::<CParViewHolder>(cx)?;
+        let p2 = alloc_zero_holder::<CPointTailHolder>(cx)?;
+        sift_pg_base::host_result!(sift_host_mcxt_register_cb(
+            cx,
+            sift_rs_col_delta_scan_release,
+            ds
+        ))?;
+        Ok((p1.cast(), p2.cast()))
     }
 }
 pub fn cds_gate_scan_view() {

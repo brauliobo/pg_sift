@@ -96,10 +96,7 @@ unsafe fn walk_number(sh: *mut CSiftShred, num: *const c_void) -> Result<(), Sif
         }
         let ty = (*(*(*sh).spec).cols.add(col as usize)).ty;
         let scale = if (SIFT_SHRED_INT2..=SIFT_SHRED_FLOAT8).contains(&ty) {
-            let sc = sift_pg_base::guard::host_out(0, |output, eb| {
-                sift_r3_numeric_scale(num, output, eb)
-            })?;
-            sc
+            sift_r3_numeric_scale(num)?
         } else {
             0
         };
@@ -171,18 +168,7 @@ unsafe fn lookup_members(
                 ptr: ptr::null(),
                 len: 0,
             };
-            let found = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_r3_jb_get_key(
-                    c,
-                    key,
-                    len,
-                    jbv_buf.as_mut_ptr().cast(),
-                    &mut val,
-                    output,
-                    eb,
-                )
-            })?;
-            if !found {
+            if !sift_r3_jb_get_key(c, key, len, jbv_buf.as_mut_ptr().cast(), &mut val)? {
                 continue;
             }
             shred_key_impl(sh, key, len)?;
@@ -194,19 +180,14 @@ unsafe fn lookup_members(
 struct JbIterGuard(*mut c_void);
 impl JbIterGuard {
     fn open(c: *const c_void) -> Result<Self, SiftError> {
-        let it = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_r3_jb_iter_init(c, output, eb)
-        })?;
-        Ok(Self(it))
+        Ok(Self(unsafe { sift_r3_jb_iter_init(c) }?))
     }
     fn next(
         &mut self,
         buf: &mut [u64; JBV_SCRATCH_WORDS],
         val: &mut CR3JsonbVal,
     ) -> Result<c_int, SiftError> {
-        sift_pg_base::guard::host_out(0, |output, eb| unsafe {
-            sift_r3_jb_iter_next(&mut self.0, buf.as_mut_ptr().cast(), val, output, eb)
-        })
+        unsafe { sift_r3_jb_iter_next(&mut self.0, buf.as_mut_ptr().cast(), val) }
     }
     fn disarm(&mut self) {
         self.0 = ptr::null_mut();
@@ -305,11 +286,9 @@ unsafe fn walk_plain(
                 if !shred_enter_impl(sh, is_array)? {
                     return Ok(());
                 }
-                let mut eb = SiftErrBuf::default();
-                let st = sift_r3_check_stack_depth(&mut eb);
-                if !st.is_ok() {
+                if let Err(e) = sift_r3_check_stack_depth() {
                     sift_shred_leave(sh);
-                    return Err(SiftError::from_err_buf(st, &eb));
+                    return Err(e);
                 }
                 let res = if is_array {
                     walk_array(sh, v.ptr, rc)

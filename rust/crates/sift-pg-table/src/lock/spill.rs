@@ -1,8 +1,9 @@
-use crate::common::{CSiftTouched, host_call, host_err};
+use crate::common::CSiftTouched;
 use crate::host_helpers::host_limit;
+use crate::leaf::{CSiftF2PgIo, lock_op};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use core::mem::size_of;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_shm::RelFileLocator;
@@ -10,6 +11,7 @@ use sift_table_f2::lock::SIFT_ROWLOCK_ESCALATE_AT;
 use sift_table_f2::lock::spill::{
     self, SIFT_SPILL_BATCH, SIFT_SPILL_MAX_RUNS, SIFT_SPILL_READ_BUF, TouchedSpillRec,
 };
+
 impl From<CSiftTouched> for TouchedSpillRec {
     #[inline]
     fn from(r: CSiftTouched) -> Self {
@@ -44,45 +46,17 @@ struct SpillState {
 sift_pg_base::pg_backend_local! {
     static SPILL: RefCell<SpillState> = RefCell::new(SpillState::default());
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSpillHostOps {
-    pub create_and_write: unsafe extern "C" fn(
-        data: *const CSiftTouched,
-        n: u32,
-        file_out: *mut *mut sift_abi::HostBufFile,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus,
-    pub append: unsafe extern "C" fn(
-        file_slot: *mut *mut sift_abi::HostBufFile,
-        data: *const CSiftTouched,
-        n: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus,
-    pub seek_start: unsafe extern "C" fn(
-        file: *mut sift_abi::HostBufFile,
-        aborting: bool,
-        ok_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus,
-    pub read_recs: unsafe extern "C" fn(
-        file: *mut sift_abi::HostBufFile,
-        dst: *mut CSiftTouched,
-        want: u32,
-        aborting: bool,
-        got_out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus,
-    pub close_file: unsafe extern "C" fn(file: *mut sift_abi::HostBufFile),
-    pub release_env: unsafe extern "C" fn(),
-    pub invoke_batch: unsafe extern "C" fn(
-        fn_ptr: unsafe extern "C" fn(*const CSiftTouched, u32, *mut c_void),
-        recs: *const CSiftTouched,
-        n: u32,
-        arg: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus,
+
+fn spill_close_file(file: *mut sift_abi::HostBufFile) {
+    let _ = lock_op(
+        5,
+        &mut CSiftF2PgIo {
+            p1: file.cast(),
+            ..Default::default()
+        },
+    );
 }
+
 pub fn sift_rs_esc_eff_caps(
     base_rel_cap: u32,
     mode: c_int,
@@ -93,7 +67,6 @@ pub fn sift_rs_esc_eff_caps(
 ) {
     let lim = host_limit(c"rowlock_escalate_at", SIFT_ROWLOCK_ESCALATE_AT as i64) as u32;
     let (pc, rc) = spill::esc_eff_caps(lim, base_rel_cap, mode, backend_cache_kb, temp_file_limit);
-
     *part_cap = pc;
     *rel_cap = rc;
 }
@@ -106,14 +79,12 @@ pub fn sift_rowlock_spill_has_runs() -> bool {
 pub unsafe fn sift_rs_rowlock_spill_write_run(
     recs: *const CSiftTouched,
     n: u32,
-    ops: *const CSpillHostOps,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
-        if n == 0 || recs.is_null() || ops.is_null() || !sift_rowlock_spill_can_write() {
+        if n == 0 || recs.is_null() || !sift_rowlock_spill_can_write() {
             return Ok(());
         }
-        let (host, raw_recs) = (*ops, opt_slice(recs, n as usize));
-        let mut sorted: Vec<TouchedSpillRec> = raw_recs
+        let mut sorted: Vec<TouchedSpillRec> = opt_slice(recs, n as usize)
             .iter()
             .copied()
             .map(TouchedSpillRec::from)
@@ -122,16 +93,19 @@ pub unsafe fn sift_rs_rowlock_spill_write_run(
         let c_sorted: Vec<CSiftTouched> = sorted
             .into_iter()
             .take(uniq)
-            .map(crate::common::CSiftTouched::from)
+            .map(CSiftTouched::from)
             .collect();
-        let mut bf = core::ptr::null_mut();
-        host_call(|eb| {
-            (host.create_and_write)(c_sorted.as_ptr(), c_sorted.len() as u32, &mut bf, eb)
-        })?;
+        let mut io = CSiftF2PgIo {
+            cp0: c_sorted.as_ptr().cast(),
+            u0: (c_sorted.len() * size_of::<CSiftTouched>()) as u64,
+            ..Default::default()
+        };
+        lock_op(1, &mut io)?;
+        let bf: *mut sift_abi::HostBufFile = io.p1.cast();
         let stored = SPILL.with(|cell| {
-            let mut st_ref = cell.borrow_mut();
-            if st_ref.runs.len() < SIFT_SPILL_MAX_RUNS {
-                st_ref.runs.push(SpillRun {
+            let mut st = cell.borrow_mut();
+            if st.runs.len() < SIFT_SPILL_MAX_RUNS {
+                st.runs.push(SpillRun {
                     file: bf,
                     nrecs: c_sorted.len() as u32,
                 });
@@ -141,11 +115,12 @@ pub unsafe fn sift_rs_rowlock_spill_write_run(
             }
         });
         if !stored && !bf.is_null() {
-            (host.close_file)(bf);
+            spill_close_file(bf);
         }
         Ok(())
     }
 }
+
 struct SpillCursor {
     file: *mut sift_abi::HostBufFile,
     buf: [TouchedSpillRec; SIFT_SPILL_READ_BUF],
@@ -165,7 +140,7 @@ impl SpillCursor {
             eof: false,
         }
     }
-    fn refill(&mut self, host: &CSpillHostOps, aborting: bool) -> Result<bool, SiftError> {
+    fn refill(&mut self, aborting: bool) -> Result<bool, SiftError> {
         if self.rem == 0 {
             self.eof = true;
             self.pos = 0;
@@ -173,26 +148,18 @@ impl SpillCursor {
             return Ok(true);
         }
         let want = self.rem.min(SIFT_SPILL_READ_BUF as u32);
-        let mut raw = [crate::common::CSiftTouched::default(); SIFT_SPILL_READ_BUF];
-        let mut got = 0u32;
-        let mut local_eb = SiftErrBuf::default();
-        let st = unsafe {
-            (host.read_recs)(
-                self.file,
-                raw.as_mut_ptr(),
-                want,
-                aborting,
-                &mut got,
-                &mut local_eb,
-            )
+        let mut raw = [CSiftTouched::default(); SIFT_SPILL_READ_BUF];
+        let mut io = CSiftF2PgIo {
+            p1: self.file.cast(),
+            p2: raw.as_mut_ptr().cast(),
+            u0: (want as u64) * (size_of::<CSiftTouched>() as u64),
+            b0: aborting,
+            ..Default::default()
         };
-        if st != SiftStatus::Ok {
-            return if aborting {
-                Ok(false)
-            } else {
-                Err(host_err(st, &local_eb))
-            };
+        if let Err(e) = lock_op(4, &mut io) {
+            return if aborting { Ok(false) } else { Err(e) };
         }
+        let got = (io.u1 / (size_of::<CSiftTouched>() as u64)) as u32;
         let n = (got as usize).min(SIFT_SPILL_READ_BUF);
         for (dst, &src) in self.buf.iter_mut().zip(raw.iter()).take(n) {
             *dst = TouchedSpillRec::from(src);
@@ -208,32 +175,32 @@ impl SpillCursor {
         Ok(true)
     }
 }
-fn init_cursors(
-    runs: &[SpillRun],
-    host: &CSpillHostOps,
-    aborting: bool,
-) -> Result<(Vec<SpillCursor>, bool), SiftError> {
+
+fn init_cursors(runs: &[SpillRun], aborting: bool) -> Result<(Vec<SpillCursor>, bool), SiftError> {
     let mut cursors: Vec<SpillCursor> = runs.iter().copied().map(SpillCursor::new).collect();
     for c in &mut cursors {
-        let mut seek_ok = false;
-        let mut local_eb = SiftErrBuf::default();
-        let st = unsafe { (host.seek_start)(c.file, aborting, &mut seek_ok, &mut local_eb) };
-        if st != SiftStatus::Ok {
+        let mut io = CSiftF2PgIo {
+            p1: c.file.cast(),
+            b0: aborting,
+            b1: true,
+            ..Default::default()
+        };
+        if let Err(e) = lock_op(3, &mut io) {
             return if aborting {
                 Ok((cursors, false))
             } else {
-                Err(host_err(st, &local_eb))
+                Err(e)
             };
         }
-        if !seek_ok || !c.refill(host, aborting)? {
+        if !io.b1 || !c.refill(aborting)? {
             return Ok((cursors, false));
         }
     }
     Ok((cursors, true))
 }
+
 fn next_merged_key(
     cursors: &mut [SpillCursor],
-    host: &CSpillHostOps,
     aborting: bool,
     prev: &mut Option<TouchedSpillRec>,
 ) -> Result<Option<(bool, TouchedSpillRec)>, SiftError> {
@@ -243,7 +210,7 @@ fn next_merged_key(
         };
         let rec = cursors[b].buf[cursors[b].pos];
         cursors[b].pos += 1;
-        if cursors[b].pos >= cursors[b].len && !cursors[b].refill(host, aborting)? {
+        if cursors[b].pos >= cursors[b].len && !cursors[b].refill(aborting)? {
             return Ok(Some((false, rec)));
         }
         if prev.is_none_or(|p| !spill::spill_same_key(&rec, &p)) {
@@ -252,8 +219,8 @@ fn next_merged_key(
         }
     }
 }
+
 fn dispatch_batch(
-    host: &CSpillHostOps,
     fn_ptr: unsafe extern "C" fn(*const CSiftTouched, u32, *mut c_void),
     arg: *mut c_void,
     batch: &mut Vec<CSiftTouched>,
@@ -262,28 +229,18 @@ fn dispatch_batch(
     if batch.is_empty() {
         return Ok(true);
     }
-    let mut local_eb = SiftErrBuf::default();
-    let st = unsafe {
-        (host.invoke_batch)(
-            fn_ptr,
-            batch.as_ptr(),
-            batch.len() as u32,
-            arg,
-            &mut local_eb,
-        )
+    let res = unsafe {
+        sift_pg_base::pg::pg_try_call(|| fn_ptr(batch.as_ptr(), batch.len() as u32, arg))
     };
     batch.clear();
-    if st != SiftStatus::Ok {
-        return if aborting {
-            Ok(false)
-        } else {
-            Err(host_err(st, &local_eb))
-        };
+    match res {
+        Ok(()) => Ok(true),
+        Err(_) if aborting => Ok(false),
+        Err(e) => Err(e),
     }
-    Ok(true)
 }
+
 fn append_keep(
-    host: &CSpillHostOps,
     keep_bf: &mut *mut sift_abi::HostBufFile,
     keep_buf: &mut Vec<CSiftTouched>,
     keep_nrecs: &mut u32,
@@ -291,13 +248,18 @@ fn append_keep(
     if keep_buf.is_empty() {
         return Ok(());
     }
-    host_call(|eb| unsafe {
-        (host.append)(keep_bf, keep_buf.as_ptr(), keep_buf.len() as u32, eb)
-    })?;
+    let mut io = CSiftF2PgIo {
+        p1: core::ptr::from_mut(keep_bf).cast(),
+        cp0: keep_buf.as_ptr().cast(),
+        u0: (keep_buf.len() * size_of::<CSiftTouched>()) as u64,
+        ..Default::default()
+    };
+    lock_op(2, &mut io)?;
     *keep_nrecs += keep_buf.len() as u32;
     keep_buf.clear();
     Ok(())
 }
+
 pub unsafe fn sift_rs_rowlock_spill_merge_batches(
     loc: *const RelFileLocator,
     part_id: u64,
@@ -305,27 +267,26 @@ pub unsafe fn sift_rs_rowlock_spill_merge_batches(
     aborting: bool,
     fn_ptr: unsafe extern "C" fn(*const CSiftTouched, u32, *mut c_void),
     arg: *mut c_void,
-    ops: *const CSpillHostOps,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     unsafe {
         let runs: Vec<SpillRun> = SPILL.with(|cell| cell.borrow().runs.clone());
         if runs.is_empty() {
             return Ok(true);
         }
-        let (host, filter_loc) = (*ops, loc.as_ref().copied());
-        let (mut cursors, mut ok) = init_cursors(&runs, &host, aborting)?;
+        let filter_loc = loc.as_ref().copied();
+        let (mut cursors, mut ok) = init_cursors(&runs, aborting)?;
         let mut batch = Vec::with_capacity(SIFT_SPILL_BATCH);
         let mut prev = None;
         while ok {
-            match next_merged_key(&mut cursors, &host, aborting, &mut prev)? {
+            match next_merged_key(&mut cursors, aborting, &mut prev)? {
                 Some((false, _)) => ok = false,
                 Some((true, rec)) => {
                     if spill::spill_rec_matches(&rec, filter_loc, part_id, subxid) {
                         if batch.len() >= SIFT_SPILL_BATCH {
-                            ok = dispatch_batch(&host, fn_ptr, arg, &mut batch, aborting)?;
+                            ok = dispatch_batch(fn_ptr, arg, &mut batch, aborting)?;
                         }
                         if ok {
-                            batch.push(crate::common::CSiftTouched::from(rec));
+                            batch.push(CSiftTouched::from(rec));
                         }
                     }
                 }
@@ -333,67 +294,67 @@ pub unsafe fn sift_rs_rowlock_spill_merge_batches(
             }
         }
         if ok {
-            ok = dispatch_batch(&host, fn_ptr, arg, &mut batch, aborting)?;
+            ok = dispatch_batch(fn_ptr, arg, &mut batch, aborting)?;
         }
         Ok(ok)
     }
 }
+
 pub unsafe fn sift_rs_rowlock_spill_consume_batches(
     loc: *const RelFileLocator,
     part_id: u64,
     subxid: u32,
     fn_ptr: unsafe extern "C" fn(*const CSiftTouched, u32, *mut c_void),
     arg: *mut c_void,
-    ops: *const CSpillHostOps,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         let runs: Vec<SpillRun> = SPILL.with(|cell| cell.borrow().runs.clone());
         if runs.is_empty() {
             return Ok(());
         }
-        let (host, filter_loc) = (*ops, loc.as_ref().copied());
+        let filter_loc = loc.as_ref().copied();
         let (mut keep_bf, mut keep_nrecs) = (core::ptr::null_mut(), 0u32);
         let res: Result<(), SiftError> = (|| {
-            let (mut cursors, _) = init_cursors(&runs, &host, false)?;
+            let (mut cursors, _) = init_cursors(&runs, false)?;
             let mut batch = Vec::with_capacity(SIFT_SPILL_BATCH);
             let mut keep_buf = Vec::with_capacity(SIFT_SPILL_READ_BUF);
             let mut prev = None;
-            while let Some((_, rec)) = next_merged_key(&mut cursors, &host, false, &mut prev)? {
+            while let Some((_, rec)) = next_merged_key(&mut cursors, false, &mut prev)? {
                 if spill::spill_rec_matches(&rec, filter_loc, part_id, subxid) {
                     if batch.len() >= SIFT_SPILL_BATCH {
-                        let _ = dispatch_batch(&host, fn_ptr, arg, &mut batch, false)?;
+                        let _ = dispatch_batch(fn_ptr, arg, &mut batch, false)?;
                     }
-                    batch.push(crate::common::CSiftTouched::from(rec));
+                    batch.push(CSiftTouched::from(rec));
                 } else {
-                    keep_buf.push(crate::common::CSiftTouched::from(rec));
+                    keep_buf.push(CSiftTouched::from(rec));
                     if keep_buf.len() >= SIFT_SPILL_READ_BUF {
-                        append_keep(&host, &mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
+                        append_keep(&mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
                     }
                 }
             }
-            let _ = dispatch_batch(&host, fn_ptr, arg, &mut batch, false)?;
-            append_keep(&host, &mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
+            let _ = dispatch_batch(fn_ptr, arg, &mut batch, false)?;
+            append_keep(&mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
             Ok(())
         })();
         if let Err(e) = res {
             if !keep_bf.is_null() {
-                (host.close_file)(keep_bf);
+                spill_close_file(keep_bf);
             }
             return Err(e);
         }
         if keep_nrecs == 0 {
-            sift_rs_rowlock_spill_reset(ops);
+            sift_rs_rowlock_spill_reset();
         } else {
             for r in &runs {
                 if !r.file.is_null() {
-                    (host.close_file)(r.file.cast());
+                    spill_close_file(r.file);
                 }
             }
             SPILL.with(|cell| {
-                let mut st_ref = cell.borrow_mut();
-                st_ref.runs.clear();
-                st_ref.runs.push(SpillRun {
-                    file: keep_bf.cast(),
+                let mut st = cell.borrow_mut();
+                st.runs.clear();
+                st.runs.push(SpillRun {
+                    file: keep_bf,
                     nrecs: keep_nrecs,
                 });
             });
@@ -401,19 +362,13 @@ pub unsafe fn sift_rs_rowlock_spill_consume_batches(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_rowlock_spill_reset(ops: *const CSpillHostOps) {
-    let runs = SPILL.with(|cell| {
-        let mut st_ref = cell.borrow_mut();
-        core::mem::take(&mut st_ref.runs)
-    });
-    unsafe {
-        if let Some(host) = ops.as_ref() {
-            for r in runs {
-                if !r.file.is_null() {
-                    (host.close_file)(r.file.cast());
-                }
-            }
-            (host.release_env)();
+
+pub fn sift_rs_rowlock_spill_reset() {
+    let runs = SPILL.with(|cell| core::mem::take(&mut cell.borrow_mut().runs));
+    for r in runs {
+        if !r.file.is_null() {
+            spill_close_file(r.file);
         }
     }
+    let _ = lock_op(6, &mut CSiftF2PgIo::default());
 }

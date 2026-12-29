@@ -39,15 +39,17 @@ pub(super) use crate::{
     shred::pg::JBV_STRING,
 };
 pub(super) use crate::{
-    suggest_walk::WJB_BEGIN_ARRAY, suggest_walk::WJB_BEGIN_OBJECT, suggest_walk::WJB_DONE,
-    suggest_walk::WJB_ELEM, suggest_walk::WJB_END_ARRAY, suggest_walk::WJB_END_OBJECT,
-    suggest_walk::WJB_KEY, suggest_walk::WJB_VALUE,
+    suggest_walk::WJB_BEGIN_ARRAY, suggest_walk::WJB_BEGIN_OBJECT, suggest_walk::WJB_ELEM,
+    suggest_walk::WJB_END_ARRAY, suggest_walk::WJB_END_OBJECT, suggest_walk::WJB_KEY,
+    suggest_walk::WJB_VALUE,
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::NumericData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::guard::host_out;
 pub(super) const SIFT_SHRED_RECHECK_ELEMS: u32 = 16_777_216;
 pub(super) const SIFT_SHRED_RECHECK_BYTES: u32 = 268_435_456;
 pub(super) const SIFT_COL_PRESENT_NONE: c_int = 1;
@@ -110,17 +112,11 @@ pub unsafe fn sift_r3_shred_ctx_create(
     _name: *const c_char,
     cached: bool,
     small: bool,
-    out: &mut *mut HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    *out = ptr::null_mut();
-    let mut c_res = ptr::null_mut();
-    let st =
-        unsafe { values::sift_cm_shred_ctx_create(small, parent.cast(), cached, &mut c_res, err) };
-    if st == SiftStatus::Ok {
-        *out = c_res.cast();
-    }
-    st
+) -> Result<*mut HostMemCtx, SiftError> {
+    host_out(ptr::null_mut(), |o, eb| unsafe {
+        values::sift_cm_shred_ctx_create(small, parent.cast(), cached, o, eb)
+    })
+    .map(|p| p.cast())
 }
 pub unsafe fn sift_r3_shred_ctx_delete(cx: *mut HostMemCtx) {
     if !cx.is_null() {
@@ -137,22 +133,14 @@ pub unsafe fn sift_r3_memctx_reset(cx: *mut HostMemCtx) {
 pub unsafe fn sift_r3_shred_call_pay_fn(
     pay_fn: PayFn,
     ev: *const c_void,
-    len_out: &mut u32,
-    bytes_out: &mut *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    *len_out = 0;
-    *bytes_out = ptr::null();
-    let c_p0: *mut c_void;
-    let c_p1: *mut c_void;
-    let mut c_p2 = ptr::null_mut();
-    let mut c_u0: u64 = 0;
-    (c_p0, c_p1) = ((pay_fn as *mut u8).cast(), ev.cast_mut());
-    let st = unsafe { values::sift_cm_shred_call_pay_fn(c_p0, c_p1, &mut c_p2, &mut c_u0, err) };
-    if st == SiftStatus::Ok {
-        (*bytes_out, *len_out) = (c_p2.cast(), c_u0 as u32);
+) -> Result<(*const c_char, u32), SiftError> {
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let mut len = 0u32;
+            let bytes = pay_fn(ev, &mut len);
+            (bytes, len)
+        })
     }
-    st
 }
 #[inline]
 pub(super) unsafe fn write_jbv(jbv_buf: *mut c_void, ty: c_int, a: usize, b: usize, c: u8) {
@@ -306,16 +294,13 @@ pub unsafe fn sift_r3_jb_get_key(
     len: c_int,
     jbv_buf: *mut c_void,
     out: *mut CR3JsonbVal,
-    found_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
-        *found_out = false;
         let hdr = *cont.cast::<u32>();
         if (hdr & JB_FOBJECT) != 0 {
             let n = hdr & JB_CMASK;
             if n == 0 {
-                return SiftStatus::Ok;
+                return Ok(false);
             }
             let ch = cont.cast::<u32>().add(1);
             let data = ch.add((2 * n) as usize).cast::<u8>();
@@ -339,8 +324,7 @@ pub unsafe fn sift_r3_jb_get_key(
                     core::cmp::Ordering::Equal => {
                         let voff = fast_jb_off(ch, n + mid);
                         if fast_jb_fill(*ch.add((n + mid) as usize), data, voff, jbv_buf, out) {
-                            *found_out = true;
-                            return SiftStatus::Ok;
+                            return Ok(true);
                         }
                         break;
                     }
@@ -349,32 +333,24 @@ pub unsafe fn sift_r3_jb_get_key(
                 }
             }
             if lo >= hi {
-                return SiftStatus::Ok;
+                return Ok(false);
             }
         }
-        let mut c_res: bool = false;
-        let st = values::sift_cm_jb_get_key(
-            (cont as *mut u8).cast(),
-            (key as *mut u8).cast(),
-            len as i64,
-            jbv_buf,
-            out.cast(),
-            &mut c_res,
-            err,
-        );
-        if st == SiftStatus::Ok {
-            *found_out = c_res;
-        }
-        st
+        host_out(false, |o, eb| {
+            values::sift_cm_jb_get_key(
+                cont.cast_mut(),
+                key.cast_mut().cast(),
+                i64::from(len),
+                jbv_buf,
+                out.cast(),
+                o,
+                eb,
+            )
+        })
     }
 }
-pub unsafe fn sift_r3_jb_iter_init(
-    cont: *const c_void,
-    it_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_jb_iter_init(cont: *const c_void) -> Result<*mut c_void, SiftError> {
     unsafe {
-        *it_out = ptr::null_mut();
         let hdr = *cont.cast::<u32>();
         let is_obj = (hdr & JB_FOBJECT) != 0;
         let is_arr = (hdr & JB_FARRAY) != 0;
@@ -410,16 +386,12 @@ pub unsafe fn sift_r3_jb_iter_init(
                 })
             });
             if !pooled.is_null() {
-                *it_out = pooled.cast();
-                return SiftStatus::Ok;
+                return Ok(pooled.cast());
             }
         }
-        let mut c_res = ptr::null_mut();
-        let st = values::sift_cm_jb_iter_init((cont as *mut u8).cast(), &mut c_res, err);
-        if st == SiftStatus::Ok {
-            *it_out = c_res;
-        }
-        st
+        host_out(ptr::null_mut(), |o, eb| {
+            values::sift_cm_jb_iter_init(cont.cast_mut(), o, eb)
+        })
     }
 }
 #[inline]
@@ -439,103 +411,90 @@ pub unsafe fn sift_r3_jb_iter_next(
     it_io: *mut *mut c_void,
     jbv_buf: *mut c_void,
     out: *mut CR3JsonbVal,
-    tok_out: *mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<c_int, SiftError> {
     let raw = unsafe { *it_io };
-    if !raw.is_null() {
-        if let Some(slot) = fast_jb_slot(raw.cast()) {
-            let fi = unsafe { &mut *raw.cast::<FastJbIter>() };
-            let release = |tok: c_int, st: SiftStatus| {
-                FAST_JB_BUSY.with(|b| b.set(b.get() & !(1u32 << slot)));
-                unsafe {
-                    *it_io = ptr::null_mut();
-                    *tok_out = tok;
-                }
-                st
-            };
-            match fi.state {
-                JBI_OBJECT_START => {
-                    unsafe { write_jbv(jbv_buf, JBV_OBJECT, 0, fi.n as usize, 0) };
-                    fi.state = JBI_OBJECT_KEY;
-                    unsafe { *tok_out = WJB_BEGIN_OBJECT };
-                    return SiftStatus::Ok;
-                }
-                JBI_OBJECT_KEY => {
-                    if fi.idx >= fi.n {
-                        return release(WJB_END_OBJECT, SiftStatus::Ok);
-                    }
-                    let je = unsafe { *fi.children.add(fi.idx as usize) };
-                    let off = fi.key_off;
-                    let len = if (je & JENTRY_HAS_OFF) != 0 {
-                        (je & JENTRY_OFFLENMASK).wrapping_sub(off)
-                    } else {
-                        je & JENTRY_OFFLENMASK
-                    };
-                    let p = unsafe { fi.data.add(off as usize) };
-                    unsafe {
-                        write_jbv(jbv_buf, JBV_STRING, p as usize, len as usize, 0);
-                        *out = CR3JsonbVal {
-                            ty: JBV_STRING,
-                            boolean: false,
-                            ptr: p.cast(),
-                            len: len as i32,
-                        };
-                    }
-                    fi.key_off = off.wrapping_add(len);
-                    fi.state = JBI_OBJECT_VALUE;
-                    unsafe { *tok_out = WJB_KEY };
-                    return SiftStatus::Ok;
-                }
-                JBI_OBJECT_VALUE => {
-                    let je = unsafe { *fi.children.add((fi.n + fi.idx) as usize) };
-                    if unsafe { fast_jb_fill(je, fi.data, fi.val_off, jbv_buf, out) } {
-                        fi.val_off = if (je & JENTRY_HAS_OFF) != 0 {
-                            je & JENTRY_OFFLENMASK
-                        } else {
-                            fi.val_off.wrapping_add(je & JENTRY_OFFLENMASK)
-                        };
-                        fi.idx += 1;
-                        fi.state = JBI_OBJECT_KEY;
-                        unsafe { *tok_out = WJB_VALUE };
-                        return SiftStatus::Ok;
-                    }
-                    return release(WJB_DONE, SiftStatus::ErrCorruptData);
-                }
-                JBI_ARRAY_START => {
-                    unsafe { write_jbv(jbv_buf, JBV_ARRAY, 0, fi.n as usize, fi.is_scalar as u8) };
-                    fi.state = JBI_ARRAY_ELEM;
-                    unsafe { *tok_out = WJB_BEGIN_ARRAY };
-                    return SiftStatus::Ok;
-                }
-                JBI_ARRAY_ELEM => {
-                    if fi.idx >= fi.n {
-                        return release(WJB_END_ARRAY, SiftStatus::Ok);
-                    }
-                    let je = unsafe { *fi.children.add(fi.idx as usize) };
-                    if unsafe { fast_jb_fill(je, fi.data, fi.key_off, jbv_buf, out) } {
-                        fi.key_off = if (je & JENTRY_HAS_OFF) != 0 {
-                            je & JENTRY_OFFLENMASK
-                        } else {
-                            fi.key_off.wrapping_add(je & JENTRY_OFFLENMASK)
-                        };
-                        fi.idx += 1;
-                        unsafe { *tok_out = WJB_ELEM };
-                        return SiftStatus::Ok;
-                    }
-                    return release(WJB_DONE, SiftStatus::ErrCorruptData);
-                }
-                _ => return release(WJB_DONE, SiftStatus::ErrCorruptData),
+    if !raw.is_null()
+        && let Some(slot) = fast_jb_slot(raw.cast())
+    {
+        let fi = unsafe { &mut *raw.cast::<FastJbIter>() };
+        let release = |res: Result<c_int, SiftError>| {
+            FAST_JB_BUSY.with(|b| b.set(b.get() & !(1u32 << slot)));
+            unsafe { *it_io = ptr::null_mut() };
+            res
+        };
+        match fi.state {
+            JBI_OBJECT_START => {
+                unsafe { write_jbv(jbv_buf, JBV_OBJECT, 0, fi.n as usize, 0) };
+                fi.state = JBI_OBJECT_KEY;
+                return Ok(WJB_BEGIN_OBJECT);
             }
+            JBI_OBJECT_KEY => {
+                if fi.idx >= fi.n {
+                    return release(Ok(WJB_END_OBJECT));
+                }
+                let je = unsafe { *fi.children.add(fi.idx as usize) };
+                let off = fi.key_off;
+                let len = if (je & JENTRY_HAS_OFF) != 0 {
+                    (je & JENTRY_OFFLENMASK).wrapping_sub(off)
+                } else {
+                    je & JENTRY_OFFLENMASK
+                };
+                let p = unsafe { fi.data.add(off as usize) };
+                unsafe {
+                    write_jbv(jbv_buf, JBV_STRING, p as usize, len as usize, 0);
+                    *out = CR3JsonbVal {
+                        ty: JBV_STRING,
+                        boolean: false,
+                        ptr: p.cast(),
+                        len: len as i32,
+                    };
+                }
+                fi.key_off = off.wrapping_add(len);
+                fi.state = JBI_OBJECT_VALUE;
+                return Ok(WJB_KEY);
+            }
+            JBI_OBJECT_VALUE => {
+                let je = unsafe { *fi.children.add((fi.n + fi.idx) as usize) };
+                if unsafe { fast_jb_fill(je, fi.data, fi.val_off, jbv_buf, out) } {
+                    fi.val_off = if (je & JENTRY_HAS_OFF) != 0 {
+                        je & JENTRY_OFFLENMASK
+                    } else {
+                        fi.val_off.wrapping_add(je & JENTRY_OFFLENMASK)
+                    };
+                    fi.idx += 1;
+                    fi.state = JBI_OBJECT_KEY;
+                    return Ok(WJB_VALUE);
+                }
+                return release(Err(SiftError::corrupt_data("corrupt jsonb object value")));
+            }
+            JBI_ARRAY_START => {
+                unsafe { write_jbv(jbv_buf, JBV_ARRAY, 0, fi.n as usize, fi.is_scalar as u8) };
+                fi.state = JBI_ARRAY_ELEM;
+                return Ok(WJB_BEGIN_ARRAY);
+            }
+            JBI_ARRAY_ELEM => {
+                if fi.idx >= fi.n {
+                    return release(Ok(WJB_END_ARRAY));
+                }
+                let je = unsafe { *fi.children.add(fi.idx as usize) };
+                if unsafe { fast_jb_fill(je, fi.data, fi.key_off, jbv_buf, out) } {
+                    fi.key_off = if (je & JENTRY_HAS_OFF) != 0 {
+                        je & JENTRY_OFFLENMASK
+                    } else {
+                        fi.key_off.wrapping_add(je & JENTRY_OFFLENMASK)
+                    };
+                    fi.idx += 1;
+                    return Ok(WJB_ELEM);
+                }
+                return release(Err(SiftError::corrupt_data("corrupt jsonb array element")));
+            }
+            _ => return release(Err(SiftError::corrupt_data("corrupt jsonb iterator state"))),
         }
     }
-    let mut c_res: i64 = 0;
-    let st =
-        unsafe { values::sift_cm_jb_iter_next(it_io.cast(), jbv_buf, out.cast(), &mut c_res, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *tok_out = c_res as i32 };
-    }
-    st
+    let res = host_out(0i64, |o, eb| unsafe {
+        values::sift_cm_jb_iter_next(it_io.cast(), jbv_buf, out.cast(), o, eb)
+    })?;
+    Ok(res as c_int)
 }
 pub unsafe fn sift_r3_jb_iter_free(it: *mut c_void) {
     if it.is_null() {
@@ -547,11 +506,7 @@ pub unsafe fn sift_r3_jb_iter_free(it: *mut c_void) {
         unsafe { crate::pg_prim::sift_cpg_pfree(it) };
     }
 }
-pub unsafe fn sift_r3_numeric_scale(
-    num: *const c_void,
-    out: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_numeric_scale(num: *const c_void) -> Result<c_int, SiftError> {
     let b0 = unsafe { *num.cast::<u8>() };
     let data = if (b0 & 1) != 0 && b0 != 1 {
         Some(unsafe { num.cast::<u8>().add(1) })
@@ -564,24 +519,20 @@ pub unsafe fn sift_r3_numeric_scale(
         let hdr = unsafe { ptr::read_unaligned(p.cast::<u16>()) };
         let sb = hdr & 0xC000;
         if sb == 0x8000 {
-            *out = i32::from((hdr & 0x1F80) >> 7);
-            return SiftStatus::Ok;
+            return Ok(i32::from((hdr & 0x1F80) >> 7));
         }
         if sb != 0xC000 {
-            *out = i32::from(hdr & 0x3FFF);
-            return SiftStatus::Ok;
+            return Ok(i32::from(hdr & 0x3FFF));
         }
     }
-    let mut c_res: i64 = 0;
-    let st = unsafe { values::sift_cm_numeric_scale((num as *mut u8).cast(), &mut c_res, err) };
-    if st == SiftStatus::Ok {
-        *out = c_res as i32;
-    }
-    st
+    let res = host_out(0i64, |o, eb| unsafe {
+        values::sift_cm_numeric_scale(num.cast_mut(), o, eb)
+    })?;
+    Ok(res as c_int)
 }
 #[inline]
-pub unsafe fn sift_r3_check_stack_depth(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::pg_prim::pg_try_eb(err, || sift_pg_base::pg::externs::check_stack_depth()) }
+pub unsafe fn sift_r3_check_stack_depth() -> Result<(), SiftError> {
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::check_stack_depth()) }
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_numeric_float8(num: *const NumericData, out: *mut f64);

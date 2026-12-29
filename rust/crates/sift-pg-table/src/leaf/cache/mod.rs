@@ -42,8 +42,8 @@ use crate::host::{
 };
 pub use crate::leaf::cache::gcache::*;
 use crate::leaf::{
-    CSiftF2PgIo, SIFT_PD_TID_SUCC, cd_op, sift_f2_pg_gate, sift_f2_pg_pd_lock_page_try,
-    sift_f2_pg_point, sift_f2_pg_rel_info, sift_f2_pg_top_xact_cx,
+    CSiftF2PgIo, SIFT_PD_TID_SUCC, cd_op, pd_lock_page, sift_f2_pg_gate, sift_f2_pg_point,
+    sift_f2_pg_rel_info, sift_f2_pg_top_xact_cx,
 };
 use crate::row::orch::row_pack_read_block_rs;
 use crate::types::{
@@ -212,13 +212,9 @@ fn pd_next_impl(p: &mut PendingProbe) -> c_int {
             if step != PD_PROBE_LOAD {
                 return step;
             }
-            let mut buf = 0i32;
-            let mut eb = SiftErrBuf::default();
-            if sift_f2_pg_pd_lock_page_try(p.rel, blk, p.part_id, &mut buf, &mut eb)
-                != SiftStatus::Ok
-            {
+            let Ok(buf) = pd_lock_page(p.rel, blk, p.part_id) else {
                 return -1;
-            }
+            };
             let page = sift_f2_pg_buf_page(buf);
             let recs = page
                 .add(SIFT_PAGE_HDR_SIZE + size_of::<PendDelPageHdr>())
@@ -581,9 +577,7 @@ pub unsafe fn cc_pd_load_try(
                 let mut npages = 0u32;
                 let mut blk = head;
                 while blk != INVALID_BLOCK_NUMBER {
-                    let buf = sift_pg_base::guard::host_out(0i32, |output, eb| {
-                        sift_f2_pg_pd_lock_page_try(rel, blk, probe.part_id, output, eb)
-                    })?;
+                    let buf = pd_lock_page(rel, blk, probe.part_id)?;
                     let page = sift_f2_pg_buf_page(buf);
                     let pd = &*page.add(SIFT_PAGE_HDR_SIZE).cast::<PendDelPageHdr>();
                     let used = usize::from(page_used(page));

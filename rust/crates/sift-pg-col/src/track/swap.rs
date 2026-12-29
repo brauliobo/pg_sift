@@ -8,23 +8,21 @@ use crate::{
     track::hear::heard_whole, track::hear::lock_all_other, track::hear::lock_briefly_impl,
     track::hear::lock_to_arm, track::hear::out_of_service, track::hear::ric_origin_oid,
     track::hear::sift_r3_th_cci, track::hear::sift_r3_th_close_rel_share,
-    track::hear::sift_r3_th_create_trigger, track::hear::sift_r3_th_depend_index,
-    track::hear::sift_r3_th_enable_trigger, track::hear::sift_r3_th_is_binary_upgrade,
-    track::hear::sift_r3_th_list_free_deep, track::hear::sift_r3_th_lock_not_avail,
-    track::hear::sift_r3_th_may_make_heap_check, track::hear::sift_r3_th_open_copy_origin,
-    track::hear::sift_r3_th_register_swap_xact, track::hear::sift_r3_th_rel_name,
-    track::hear::sift_r3_th_rel_oid, track::hear::sift_r3_th_repack_origin_oid,
-    track::hear::sift_r3_th_ric_find_origin, track::hear::sift_r3_th_subscribed,
+    track::hear::sift_r3_th_create_trigger, track::hear::sift_r3_th_enable_trigger,
+    track::hear::sift_r3_th_is_binary_upgrade, track::hear::sift_r3_th_list_free_deep,
+    track::hear::sift_r3_th_open_copy_origin, track::hear::sift_r3_th_register_swap_xact,
+    track::hear::sift_r3_th_rel_name, track::hear::sift_r3_th_rel_oid,
+    track::hear::sift_r3_th_repack_origin_oid, track::hear::sift_r3_th_subscribed,
     track::hear::sift_r3_th_swap_pre_commit_one, track::hear::sift_r3_th_track_function,
-    track::hear::sift_r3_th_unregister_swap_xact, track::hear::track_ctid,
-    track::hear::tracks_addresses,
+    track::hear::sift_r3_th_unregister_swap_xact, track::hear::th_depend_index,
+    track::hear::th_lock_not_avail, track::hear::th_may_make_heap_check,
+    track::hear::th_ric_find_origin, track::hear::track_ctid, track::hear::tracks_addresses,
 };
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_OID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 pub unsafe fn sift_rs_col_hear_apply(
     heap: *mut HostRel,
@@ -89,10 +87,7 @@ pub unsafe fn sift_rs_col_hear_may_make(
             *out = false;
             return Ok(());
         }
-        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_r3_th_may_make_heap_check(heap, index, concurrent, output, eb)
-        })?;
-        *out = ok;
+        *out = th_may_make_heap_check(heap, index, concurrent)?;
         Ok(())
     }
 }
@@ -121,15 +116,12 @@ pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel) -> Result<(), SiftErr
                 let msg = format!(
                     "could not lock table \"{tname}\" to remove the track_changes triggers of index \"{iname}\"\0"
                 );
-                let st =
-                sift_r3_th_lock_not_avail(
-                        msg.as_ptr().cast(),
-                        c"A statement holds it, and this one holds the table of the index, which that statement may be waiting for.".as_ptr(),
-                        c"Run the statement again.".as_ptr(),
-                        &mut eb,
-                    )
-            ;
-                return Err(SiftError::from_err_buf(st, &eb));
+                th_lock_not_avail(
+                    msg.as_ptr().cast(),
+                    c"A statement holds it, and this one holds the table of the index, which that statement may be waiting for.".as_ptr(),
+                    c"Run the statement again.".as_ptr(),
+                )?;
+                return Ok(());
             }
         }
         crate::track::hear::drop_triggers_and_cci(index, &trigs)
@@ -264,7 +256,12 @@ pub unsafe fn sift_rs_col_track_legacy_trigger_index(
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_host_try(err, |eb| sift_r3_th_depend_index(trigger, true, out, eb)) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            *out = th_depend_index(trigger, true)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe fn sift_rs_col_track_trigger_index(
     trigger: u32,
@@ -272,19 +269,14 @@ pub unsafe fn sift_rs_col_track_trigger_index(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let mut idx = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
-                    sift_r3_th_depend_index(trigger, false, output, eb)
-                })?;
-                if idx == INVALID_OID {
-                    host_result!(sift_r3_th_depend_index(trigger, true, &mut idx))?;
-                }
-                *out = idx;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        sift_pg_base::guard::run_ffi(err, || {
+            let mut idx = th_depend_index(trigger, false)?;
+            if idx == INVALID_OID {
+                idx = th_depend_index(trigger, true)?;
+            }
+            *out = idx;
+            Ok(())
+        })
     }
 }
 pub extern "C" fn sift_rs_col_ric_clear() {
@@ -298,17 +290,7 @@ pub unsafe fn sift_rs_col_ric_record(copy: u32, am: u32) -> Result<(), SiftError
             v.is_empty(),
         )
     });
-    let origin = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| unsafe {
-        sift_r3_th_ric_find_origin(
-            copy,
-            am,
-            opt_slice(seen.as_ptr(), (seen.len() as i32) as usize),
-            seen.len() as i32,
-            output,
-            need_cb,
-            eb,
-        )
-    })?;
+    let origin = unsafe { th_ric_find_origin(copy, am, &seen, need_cb) }?;
     if origin != INVALID_OID {
         REINDEX_PAIRS.with(|cell| cell.borrow_mut().push(ReindexPair { copy, origin }));
     }

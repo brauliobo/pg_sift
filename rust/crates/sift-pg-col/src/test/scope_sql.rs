@@ -4,7 +4,7 @@ use crate::host::f1::{
     sift_rs_test_wbuf_keyed, sift_rs_test_wbuf_rows, sift_rs_test_wbuf_set_small,
     sift_rs_test_wbuf_special,
 };
-use crate::leaves::{pg_leaf, testing};
+use crate::leaves::testing;
 use crate::pg_prim::{
     sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull, sift_cpg_arg_oid,
     sift_cpg_mcxt_current, sift_cpg_palloc,
@@ -16,6 +16,7 @@ use crate::test::scope_sql_exec::{
 use crate::test::store_sql::{ACCESS_SHARE, ROW_EXCL, f1t_dir_read, f1t_open_col};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub(super) fn dispatch_scope(
     id: i32,
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -26,7 +27,7 @@ pub(super) fn dispatch_scope(
             80..=99 => {
                 if id == 91 || id == 96 {
                     let mut out = 0usize;
-                    pg_leaf!(sift_rs_test_scope_price_sql, fcinfo, id == 96, &mut out)?;
+                    host_result!(sift_rs_test_scope_price_sql(fcinfo, id == 96, &mut out))?;
                     return Ok(out);
                 }
                 dispatch_scope_test(id - 80, fcinfo, isnull)
@@ -162,7 +163,7 @@ pub(super) fn dispatch_scope(
                         _ => {
                             lock_maint_for_wbuf_del(index.cast())?;
                             let mut stats = ptr::null_mut();
-                            pg_leaf!(sift_cpg_palloc, ptr::null_mut(), 128, true, &mut stats)?;
+                            host_result!(sift_cpg_palloc(ptr::null_mut(), 128, true, &mut stats))?;
                             let (_snap, segs, nsegs, _) = f1t_dir_read(index.cast())?;
                             let mut removed = 0i64;
                             let dr = sift_rs_test_wbuf_delete(
@@ -185,11 +186,10 @@ pub(super) fn dispatch_scope(
                         if matches!(err.kind(), sift_host::SiftErrorKind::CorruptIndex { .. }) =>
                     {
                         let cmsg = std::ffi::CString::new(err.to_string()).unwrap_or_default();
-                        pg_leaf!(
-                            testing::sift_cm_test_corrupt,
+                        host_result!(testing::sift_cm_test_corrupt(
                             index,
                             cmsg.as_ptr().cast_mut().cast()
-                        )
+                        ))
                     }
                     other => other,
                 };
