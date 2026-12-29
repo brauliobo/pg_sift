@@ -33,6 +33,27 @@ unsafe fn pg_rs_call_raw(
     unsafe { crate::guard::pg_call_with_err_buf(frame.as_mut_ptr(), rel, data, call) };
 }
 
+#[cold]
+#[inline(never)]
+unsafe fn pg_result_raise_err(frame_ptr: *mut CSiftFfiFrame, e: sift_host::SiftError) -> ! {
+    let mut eb = SiftErrBuf::zero();
+    // SAFETY: `eb` is initialized and writable; `sift_pg_raise_status` diverges.
+    let st = unsafe { crate::guard::write_error(&raw mut eb, &e) };
+    unsafe { sift_pg_raise_status(frame_ptr.cast(), st, &raw const eb) };
+}
+
+#[cold]
+#[inline(never)]
+unsafe fn pg_result_raise_panic(
+    frame_ptr: *mut CSiftFfiFrame,
+    payload: Box<dyn core::any::Any + Send>,
+) -> ! {
+    let mut eb = SiftErrBuf::zero();
+    // SAFETY: `eb` is initialized and writable; `sift_pg_raise_status` diverges.
+    let st = unsafe { crate::guard::report_panic(&raw mut eb, payload) };
+    unsafe { sift_pg_raise_status(frame_ptr.cast(), st, &raw const eb) };
+}
+
 #[inline(never)]
 unsafe fn pg_result_raw(
     rel: *mut HostRel,
@@ -41,19 +62,18 @@ unsafe fn pg_result_raw(
 ) {
     let mut frame = core::mem::MaybeUninit::<CSiftFfiFrame>::uninit();
     let frame_ptr = frame.as_mut_ptr();
-    let mut eb_slot = core::mem::MaybeUninit::<sift_abi::SiftErrBufUninit>::uninit();
-    let eb_ptr = eb_slot.as_mut_ptr().cast::<SiftErrBuf>();
-    // SAFETY: `sift_ffi_frame_push` initializes every field of `frame_ptr`, `run_ffi_raw` catches
-    // panics/errors into `eb_ptr` (only written on Err/panic), `sift_ffi_frame_pop` pops, then raises.
-    let st = unsafe {
+    // SAFETY: `sift_ffi_frame_push` initializes every field of `frame_ptr`, `catch_unwind`
+    // catches panics before `sift_ffi_frame_pop`, and errors/panics materialize `SiftErrBuf`
+    // only on the cold path before diverging via `sift_pg_raise_status`.
+    unsafe {
         sift_ffi_frame_push(frame_ptr, rel);
-        let st = crate::guard::run_ffi_raw(eb_ptr, data, call);
+        let outcome = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| call(data)));
         sift_ffi_frame_pop(frame_ptr);
-        st
-    };
-    if st != SiftStatus::Ok {
-        // SAFETY: `call` has returned and dropped all Rust locals; `sift_pg_raise_status` diverges.
-        unsafe { sift_pg_raise_status(frame_ptr.cast(), st, eb_ptr) };
+        match outcome {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => pg_result_raise_err(frame_ptr, e),
+            Err(payload) => pg_result_raise_panic(frame_ptr, payload),
+        }
     }
 }
 

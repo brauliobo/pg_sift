@@ -806,14 +806,13 @@ fn unnest_cand_hint_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> 
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_exists_paths(
+pub(crate) fn unnest_exists_paths_impl(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
     out: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
     group_exprs: *mut sift_abi::PgList,
-) {
-    pg_call(|| {
+) -> Result<(), SiftError> {
         let subplans = root_info(root)?.arg2;
         let rel_i = rel_info(rel.cast())?;
         let out_exprs = rel_info(out.cast())?.arg5;
@@ -862,5 +861,4 @@ pub unsafe extern "C" fn sift_agg_unnest_exists_paths(
                 Ok(true)
             },
         )
-    });
 }

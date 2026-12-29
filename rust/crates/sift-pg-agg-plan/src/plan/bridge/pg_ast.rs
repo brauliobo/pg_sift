@@ -224,29 +224,55 @@ pub fn rte_fields(rte: PgPtr) -> SiftPgRteInfo {
     }
     let p = rte.raw.cast::<c_void>();
     let rk = read::rte_kind(p);
-    let rkind = read::rte_relkind(p);
+    let rkind = if rk == PG_RTE_RELATION {
+        read::rte_relkind(p)
+    } else {
+        0
+    };
     let flags = u32::from(read::rte_lateral(p) != 0)
         | (u32::from(read::rte_self_reference(p) != 0) << 1)
         | (u32::from(!read::rte_security_quals(p).is_null()) << 2)
-        | (u32::from(!read::rte_tablesample(p).is_null()) << 3)
+        | (u32::from(rk == PG_RTE_RELATION && !read::rte_tablesample(p).is_null()) << 3)
         | (u32::from(read::rte_security_barrier(p) != 0) << 4)
         | (u32::from(read::rte_inh(p) != 0) << 5)
         | (u32::from(rkind == PG_RELKIND_PARTITIONED) << 6)
         | (u32::from(rkind == PG_RELKIND_FOREIGN) << 7);
     let aux = if rk == PG_RTE_JOIN {
         read::rte_joinaliasvars(p).cast::<c_void>()
-    } else {
+    } else if rk == PG_RTE_FUNCTION {
         read::rte_functions(p).cast::<c_void>()
+    } else {
+        core::ptr::null_mut()
     };
     SiftPgRteInfo {
         kind: enc_rte_kind_u8(rk),
-        jtype: enc_jtype_u8(read::rte_jointype(p)),
+        jtype: if rk == PG_RTE_JOIN {
+            enc_jtype_u8(read::rte_jointype(p))
+        } else {
+            0
+        },
         flags,
-        relid: read::rte_relid(p) as u32,
-        ctelevelsup: read::rte_ctelevelsup(p) as u32,
-        subquery: read::rte_subquery(p).cast(),
+        relid: if rk == PG_RTE_RELATION {
+            read::rte_relid(p) as u32
+        } else {
+            0
+        },
+        ctelevelsup: if rk == PG_RTE_CTE {
+            read::rte_ctelevelsup(p) as u32
+        } else {
+            0
+        },
+        subquery: if rk == PG_RTE_SUBQUERY {
+            read::rte_subquery(p).cast()
+        } else {
+            core::ptr::null_mut()
+        },
         aux: aux.cast(),
-        ctename: read::rte_ctename(p).cast(),
+        ctename: if rk == PG_RTE_CTE {
+            read::rte_ctename(p).cast()
+        } else {
+            core::ptr::null()
+        },
     }
 }
 #[inline]
@@ -403,9 +429,13 @@ impl PgAstRead for PgCteHost {
     }
     fn rte_info(&self, rte: PgPtr) -> PgRteInfo {
         let r = rte_fields(rte);
-        let ctename = crate::plan::cte::leaf::small_cstr_u64(
-            (r.ctename.cast_mut().cast::<c_void>()) as usize as u64,
-        );
+        let ctename = if r.ctename.is_null() {
+            Default::default()
+        } else {
+            crate::plan::cte::leaf::small_cstr_u64(
+                (r.ctename.cast_mut().cast::<c_void>()) as usize as u64,
+            )
+        };
         PgRteInfo {
             kind: r.kind,
             jtype: r.jtype,

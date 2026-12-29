@@ -147,12 +147,6 @@ SiftStatus sift_ile_index_info(const IndexOptInfo *arg0, uint64 *out) {
 					 ((uint64)arg0->predOK << 2)));
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_ile_rel_info(const RelOptInfo *arg0, uint64 *out) {
-	out[0] = (p8(out, arg0->relid, arg0->pages, arg0->reltablespace,
-				 (uint64)(arg0->reloptkind == RELOPT_BASEREL) | ((uint64)arg0->consider_parallel << 1),
-				 F64U(arg0->tuples), F64U(arg0->rows), U(arg0->baserestrictinfo), U(arg0->joininfo)));
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_ile_rel_paths(const RelOptInfo *arg0, uint64 *out) {
 	out[0] = (p3(out, U(arg0->indexlist), arg0->reltarget != NULL ? U(arg0->reltarget->exprs) : 0,
 				 U(arg0->reltarget)));
@@ -161,10 +155,6 @@ SiftStatus sift_ile_rel_paths(const RelOptInfo *arg0, uint64 *out) {
 SiftStatus sift_ile_planner(const PlannerInfo *arg0, uint64 *out) {
 	out[0] = (p6(out, U(arg0->all_baserels), U(arg0->join_info_list), U(arg0->eq_classes),
 				 arg0->glob->parallelModeOK, U(arg0->simple_rel_array), (uint64)arg0->simple_rel_array_size));
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ile_rte(PlannerInfo *arg0, uint64 arg1, uint64 *out) {
-	out[0] = (U(planner_rt_fetch((Index)arg1, arg0)));
 	return SIFT_STATUS_OK;
 }
 SiftStatus sift_ile_selectivity(PlannerInfo *arg0, List *arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (F64U(clauselist_selectivity(arg0, arg1, (int)arg2, JOIN_INNER, NULL)))); }

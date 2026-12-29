@@ -276,7 +276,28 @@ leaf!(
 );
 leaf!(sift_ile_record_types(arg0: u64, arg1: Ptr, arg2: u64), err; record_types -> u64 = |out| out[0]);
 leaf!(sift_ile_regex(arg0: Ptr, arg1: u64, arg2: u64), err; regex_bool -> bool = |out| out[0] != 0);
-leaf!(sift_ile_rel_info(arg0: Ptr); rel_info_raw -> LeafOutput = |out| out);
+#[inline]
+pub(super) fn rel_info_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
+    if arg0.is_null() {
+        return Ok([0u64; 8]);
+    }
+    // SAFETY: `arg0` is a live `RelOptInfo` passed from PostgreSQL planning hooks.
+    unsafe {
+        let p = arg0.cast();
+        let kind = sift_pg_sys::pg_relopt_reloptkind(p);
+        let par = sift_pg_sys::pg_relopt_parallel(p);
+        Ok([
+            u64::from(sift_pg_sys::pg_relopt_relid(p)),
+            u64::from(sift_pg_sys::pg_relopt_pages(p)),
+            u64::from(sift_pg_sys::pg_relopt_reltablespace(p)),
+            u64::from(kind == sift_pg_sys::pg_layout().relopt_baserel) | (u64::from(par) << 1),
+            sift_pg_sys::pg_relopt_tuples(p).to_bits(),
+            sift_pg_sys::pg_relopt_rows(p).to_bits(),
+            u64_p(sift_pg_sys::pg_relopt_baserestrictinfo(p)),
+            u64_p(sift_pg_sys::pg_relopt_joininfo(p)),
+        ])
+    }
+}
 leaf!(sift_ile_rel_paths(arg0: Ptr); rel_paths_raw -> LeafOutput = |out| out);
 leaf!(
     sift_ile_relation(arg0: u64, arg1: u64, arg2: u64), err;
@@ -298,7 +319,29 @@ leaf!(
     rls -> u64 = |out| out[0];
     rls_bool -> bool = |out| out[0] != 0
 );
-leaf!(sift_ile_rte(arg0: Ptr, arg1: u64); rte -> u64 = |out| out[0]; rte_ptr -> Ptr = |out| out[0] as Ptr);
+#[inline]
+pub(super) fn rte_ptr(arg0: Ptr, arg1: impl HostWord) -> Result<Ptr, SiftError> {
+    let idx = arg1.word() as usize;
+    if arg0.is_null() || idx == 0 {
+        return Ok(core::ptr::null_mut());
+    }
+    // SAFETY: `arg0` is a live `PlannerInfo` and `idx` is a valid 1-based RT index.
+    unsafe {
+        let p = arg0.cast();
+        let rtes = sift_pg_sys::pg_planner_rtes(p);
+        if !rtes.is_null() {
+            return Ok((*rtes.add(idx)).cast());
+        }
+        let parse = sift_pg_sys::pg_planner_parse(p);
+        let rtable = sift_pg_sys::pg_query_rtable(parse);
+        Ok(sift_pg_sys::pg_list_nth_ptr::<sift_abi::PgNode>(rtable, idx - 1)
+            .unwrap_or(core::ptr::null_mut()))
+    }
+}
+#[inline]
+pub(super) fn rte(arg0: Ptr, arg1: impl HostWord) -> Result<u64, SiftError> {
+    Ok(u64_p(rte_ptr(arg0, arg1)?))
+}
 leaf!(
     sift_ile_scan_cost(arg0: u64, arg1: u64, arg2: Ptr, arg3: u64, arg4: u64, arg5: u64, arg6: u64), err;
     scan_cost -> u64 = |out| out[0];

@@ -60,25 +60,31 @@ fn append_score_target_entries(
     }
     Ok(())
 }
+const UPPERREL_ORDERED_STAGE: c_int = 6;
+
 unsafe fn run_upper_arms_rs(
     r: *mut c_void,
     st: c_int,
     in_rel: *mut c_void,
     out_rel: *mut c_void,
     ex: *mut c_void,
+    touches: bool,
 ) {
+    let group_agg = pg_layout().upperrel_group_agg;
     unsafe {
-        if sift_query_touches_sift(r.cast()) {
-            let _ = super::plan::count_upper_paths(
-                r.cast(),
-                i64::from(st),
-                in_rel.cast(),
-                out_rel.cast(),
-            );
+        if touches {
+            if st == group_agg {
+                let _ = super::plan::count_upper_paths(
+                    r.cast(),
+                    i64::from(st),
+                    in_rel.cast(),
+                    out_rel.cast(),
+                );
+            }
             sift_agg_upper_paths(r.cast(), st as u32, in_rel.cast(), out_rel.cast(), ex);
             sift_agg_live_upper_paths(r.cast(), st, in_rel.cast(), out_rel.cast(), ex);
         }
-        if st == pg_layout().upperrel_group_agg {
+        if st == group_agg {
             sift_agg_live_outer_paths(r.cast(), st, in_rel.cast(), out_rel.cast(), ex);
         }
     }
@@ -293,14 +299,21 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
     unsafe extern "C" fn arms_cb(p: *mut c_void) {
         let ctx = unsafe { &*p.cast::<UpperCtx>() };
         unsafe {
+            let touches = sift_query_touches_sift(ctx.r.cast());
             run_upper_arms_rs(
                 ctx.r.cast(),
                 ctx.st,
                 ctx.in_rel.cast(),
                 ctx.out_rel.cast(),
                 ctx.ex,
+                touches,
             )
         };
+    }
+    let group_agg = pg_layout().upperrel_group_agg;
+    let touches = sift_query_touches_sift(r);
+    if !touches && st != group_agg && st != UPPERREL_ORDERED_STAGE {
+        return;
     }
     crate::index_access::pg_call(ptr::null_mut(), || {
         let done = pg_try(|| unsafe {
@@ -322,10 +335,10 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
                 sift_agg_refuse_leave_level(prev_level);
                 return true;
             }
-            if sift_query_touches_sift(r) {
-                run_upper_arms_rs(r.cast(), st, in_rel.cast(), out_rel.cast(), ex);
-            } else {
-                if st == pg_layout().upperrel_group_agg && is_base_rel {
+            if touches {
+                run_upper_arms_rs(r.cast(), st, in_rel.cast(), out_rel.cast(), ex, true);
+            } else if st == group_agg {
+                if is_base_rel {
                     sift_agg_refuse(
                         c"single".as_ptr().cast_mut().cast(),
                         AGG_REFUSE_NO_SOURCE,
@@ -334,14 +347,12 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
                         -1.0,
                     );
                 }
-                if st == pg_layout().upperrel_group_agg {
-                    sift_agg_live_outer_paths(r, st, in_rel, out_rel, ex);
-                }
+                sift_agg_live_outer_paths(r, st, in_rel, out_rel, ex);
             }
             sift_agg_refuse_leave_level(prev_level);
             false
         })?;
-        if !done {
+        if !done && (st == group_agg || st == UPPERREL_ORDERED_STAGE) {
             super::plan::upper_paths_post(r.cast(), i64::from(st), in_rel.cast(), out_rel.cast())?;
         }
         Ok(())

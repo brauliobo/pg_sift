@@ -31,8 +31,8 @@ use crate::plan::host::rewrite::catalog;
 use crate::plan::host::rewrite::set;
 use crate::plan::host::snapshot;
 use crate::plan::ir::emit_cost::{sift_agg_plan_scan_cost, sift_agg_star_pass_cost};
-use crate::plan::ir::extract_grain::sift_agg_distinct_paths;
-use crate::plan::join::push::sift_agg_join_push_paths;
+use crate::plan::ir::extract_grain::distinct_paths_impl;
+use crate::plan::join::push::join_push_paths_impl;
 use crate::plan::node::misc::sift_agg_numeric_paths;
 use crate::plan::pb::exports::card::{
     sift_agg_aggs_row_cost, sift_agg_open_cost, sift_agg_quals_sel, sift_agg_reported_groups,
@@ -40,7 +40,7 @@ use crate::plan::pb::exports::card::{
 };
 use crate::plan::pb::exports::{
     sift_agg_arm_plan_note, sift_agg_arm_priced_spill, sift_agg_arm_refused_rows,
-    sift_agg_group_spill_cost, sift_agg_normal_cost, sift_agg_plan_shape, sift_agg_refuse,
+    sift_agg_group_spill_cost, sift_agg_normal_cost, sift_agg_refuse,
 };
 use crate::plan::pb::refuse;
 use crate::plan::rewrites::partition::partition_paths_impl;
@@ -52,10 +52,10 @@ use crate::plan::scope::plan_path::emit::{
 use crate::plan::tail::order_paths::order_paths_impl;
 use crate::plan::tail::topk_hooks::{limit_of_impl, topk_paths_impl};
 use crate::plan::tail::topn_rows::add_rows_paths_impl;
-use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_paths;
+use crate::plan::unnest::exists::plan::unnest_exists_paths_impl;
 use crate::plan::unnest::plan_cost::{
     sift_agg_unnest_floor_groups, sift_agg_unnest_native_wins, sift_agg_unnest_rows,
-    sift_agg_unnest_upper_paths,
+    unnest_upper_paths_impl,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -570,6 +570,94 @@ pub fn scan_paths_impl(
     }
     Ok(())
 }
+#[derive(Copy, Clone)]
+struct RootRelMask {
+    epoch: u64,
+    root: usize,
+    tested: u64,
+    has_idx: u64,
+}
+
+impl RootRelMask {
+    const fn zero() -> Self {
+        Self {
+            epoch: 0,
+            root: 0,
+            tested: 0,
+            has_idx: 0,
+        }
+    }
+}
+
+fn relids_have_index_fast(
+    root: *mut sift_abi::PgNode,
+    relids: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
+    if relids.is_null() {
+        return Ok(false);
+    }
+    let words = unsafe { sift_pg_sys::pg_bitmap_words(relids.cast()) };
+    let epoch = snapshot::ast_memo_gen();
+    if epoch != 0 && words.len() == 1 {
+        let mask = words[0] as u64;
+        if mask == 0 {
+            return Ok(false);
+        }
+        let root_key = root as usize;
+        let slot = ((root_key >> 6) ^ (root_key >> 13)) & 15;
+        sift_pg_base::pg_backend_local! {
+            static MASK_CACHE: core::cell::RefCell<[RootRelMask; 16]> =
+                const { core::cell::RefCell::new([RootRelMask::zero(); 16]) };
+        }
+        let cached = MASK_CACHE.with(|c| {
+            let e = c.borrow()[slot];
+            if e.epoch == epoch && e.root == root_key {
+                if (e.has_idx & mask) != 0 {
+                    Some(true)
+                } else if (e.tested & mask) == mask {
+                    Some(false)
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        });
+        if let Some(hit) = cached {
+            return Ok(hit);
+        }
+        let res = invoke::bool_ptr_ptr(
+            sift_agg_rels_have_index as *mut sift_abi::PgNode,
+            root,
+            relids,
+        )? != 0;
+        MASK_CACHE.with(|c| {
+            let mut arr = c.borrow_mut();
+            let e = &mut arr[slot];
+            if e.epoch != epoch || e.root != root_key {
+                *e = RootRelMask {
+                    epoch,
+                    root: root_key,
+                    tested: 0,
+                    has_idx: 0,
+                };
+            }
+            if !res {
+                e.tested |= mask;
+            } else if mask.is_power_of_two() {
+                e.tested |= mask;
+                e.has_idx |= mask;
+            }
+        });
+        return Ok(res);
+    }
+    Ok(invoke::bool_ptr_ptr(
+        sift_agg_rels_have_index as *mut sift_abi::PgNode,
+        root,
+        relids,
+    )? != 0)
+}
+
 pub fn upper_paths_impl(
     root: *mut sift_abi::PgNode,
     stage: u32,
@@ -579,12 +667,7 @@ pub fn upper_paths_impl(
 ) -> Result<(), SiftError> {
     let ur = snapshot::planner_constants();
     if stage == ur.distinct as u32 {
-        let _ = invoke::void_ptr_ptr_ptr(
-            sift_agg_distinct_paths as *mut sift_abi::PgNode,
-            root,
-            input_rel,
-            output_rel,
-        )?;
+        distinct_paths_impl(root.cast(), input_rel.cast(), output_rel.cast())?;
         return Ok(());
     }
     let scope_callbacks = |field| {
@@ -624,12 +707,7 @@ pub fn upper_paths_impl(
             )
         }?;
     } else if kind == RELOPT_JOINREL {
-        if invoke::bool_ptr_ptr(
-            sift_agg_rels_have_index as *mut sift_abi::PgNode,
-            root,
-            ir0[1] as usize as *mut sift_abi::PgNode,
-        )? != 0
-        {
+        if relids_have_index_fast(root, ir0[1] as usize as *mut sift_abi::PgNode)? {
             let group_exprs = crate::plan::pb::core::group_exprs_of_rs(root.cast())?;
             for callback in scope_callbacks(FD_SIFTSCOPEOPS_UPPER_PATHS) {
                 invoke::void_ptr_ptr_ptr_ptr(callback.cast(), root, input_rel, output_rel, extra)?;
@@ -648,19 +726,12 @@ pub fn upper_paths_impl(
                     extra,
                     group_exprs.cast(),
                 )?;
-                let _ = invoke::void_ptr_ptr_ptr_ptr(
-                    sift_agg_unnest_upper_paths as *mut sift_abi::PgNode,
-                    root,
-                    input_rel,
-                    output_rel,
-                    extra,
-                )?;
-                let _ = invoke::void_ptr_ptr_ptr_ptr(
-                    sift_agg_join_push_paths as *mut sift_abi::PgNode,
-                    root,
-                    input_rel,
-                    output_rel,
-                    extra,
+                unnest_upper_paths_impl(root.cast(), input_rel.cast(), output_rel.cast(), extra)?;
+                join_push_paths_impl(
+                    root.cast(),
+                    input_rel.cast(),
+                    output_rel.cast(),
+                    extra.cast(),
                 )?;
                 Ok(())
             })();
@@ -679,12 +750,7 @@ pub fn upper_paths_impl(
                 )?;
             }
         }
-    } else if invoke::bool_ptr_ptr_ptr(
-        sift_agg_plan_shape as *mut sift_abi::PgNode,
-        root,
-        input_rel,
-        output_rel,
-    )? != 0
+    } else if crate::plan::pb::core::plan_shape_rs(root.cast(), input_rel.cast(), output_rel.cast())?
     {
         let mut group_exprs = ptr::null_mut::<c_void>();
         let raw_ge = crate::plan::pb::core::group_exprs_of_rs(root.cast())?;
@@ -709,12 +775,11 @@ pub fn upper_paths_impl(
         if inh {
             partition_paths_impl(root, input_rel, output_rel, extra, group_exprs.cast())?;
         } else {
-            let _ = invoke::void_ptr_ptr_ptr_ptr_ptr(
-                sift_agg_unnest_exists_paths as *mut sift_abi::PgNode,
-                root,
-                input_rel,
-                output_rel,
-                extra,
+            unnest_exists_paths_impl(
+                root.cast(),
+                input_rel.cast(),
+                output_rel.cast(),
+                extra.cast(),
                 group_exprs.cast(),
             )?;
             crate::plan::join::plan::lookup::lookup_paths_impl(

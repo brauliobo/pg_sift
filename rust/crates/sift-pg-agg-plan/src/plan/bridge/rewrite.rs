@@ -68,10 +68,9 @@ pub use crate::plan::ir::emit_cost::{
     sift_agg_star_pass_cost,
 };
 pub use crate::plan::ir::extract_grain::{
-    sift_agg_date_trunc_source, sift_agg_date_trunc_unit, sift_agg_distinct_paths,
+    sift_agg_date_trunc_source, sift_agg_date_trunc_unit,
 };
 pub use crate::plan::join::plan::lookup::{sift_agg_join_rows_paths, sift_agg_lookup_paths};
-pub use crate::plan::join::push::sift_agg_join_push_paths;
 pub use crate::plan::node::datum::{sift_agg_key_generic, sift_agg_type_native};
 pub use crate::plan::node::explain::sift_agg_deparse_planning;
 pub use crate::plan::node::misc::sift_agg_numeric_paths;
@@ -124,7 +123,7 @@ pub use crate::plan::star::plan::{
 pub use crate::plan::unnest::elements_quals::sift_agg_unnest_elem_qual;
 pub use crate::plan::unnest::exists::inits::sift_agg_exists_adopt_inits;
 pub use crate::plan::unnest::exists::plan::{
-    sift_agg_unnest_exists_cost, sift_agg_unnest_exists_paths, sift_agg_unnest_exists_seed,
+    sift_agg_unnest_exists_cost, sift_agg_unnest_exists_seed,
     sift_agg_unnest_test_qual, sift_agg_unnest_test_ri,
 };
 pub use crate::plan::unnest::plan::{
@@ -132,7 +131,6 @@ pub use crate::plan::unnest::plan::{
 };
 pub use crate::plan::unnest::plan_cost::{
     sift_agg_unnest_floor_groups, sift_agg_unnest_native_wins, sift_agg_unnest_rows,
-    sift_agg_unnest_upper_paths,
 };
 #[inline]
 pub fn u2p<T>(u: u64) -> *mut T {

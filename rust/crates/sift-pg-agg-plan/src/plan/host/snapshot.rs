@@ -59,27 +59,61 @@ unsafe extern "C" {
 sift_pg_base::pg_backend_local! {
     static PLAN_SETTINGS_CACHE: Cell<Option<(u64, ApPlannerSettings)>> = const { Cell::new(None) };
     static PLAN_METHODS_CACHE: Cell<Option<ApPlanMethods>> = const { Cell::new(None) };
+    static PATH_SETTINGS_CACHE: Cell<Option<(u64, ApPathSettings)>> = const { Cell::new(None) };
+    static STORE_SETTINGS_CACHE: Cell<Option<(u64, ApStoreSettings)>> = const { Cell::new(None) };
+    static SCAN_SETTINGS_CACHE: Cell<Option<(u64, ApScanSettings)>> = const { Cell::new(None) };
+    static AST_MEMO_BUMP: Cell<u32> = const { Cell::new(1) };
 }
 #[inline]
-pub(crate) fn planner_settings() -> ApPlannerSettings {
-    // SAFETY: `sift_ap_plan_gen` and `CurrentMemoryContext` are single-threaded PG backend globals.
+pub(crate) fn ast_memo_gen() -> u64 {
+    // SAFETY: `sift_ap_plan_gen` is a single-threaded PG backend global.
+    let pg = unsafe { sift_ap_plan_gen };
+    if pg == 0 {
+        return 0;
+    }
+    let bump = AST_MEMO_BUMP.with(Cell::get);
+    (pg << 20) ^ u64::from(bump)
+}
+#[inline]
+pub(crate) fn bump_ast_memo_gen() {
+    AST_MEMO_BUMP.with(|c| {
+        let next = c.get().wrapping_add(1);
+        c.set(if next == 0 { 1 } else { next });
+    });
+}
+#[inline]
+fn cached_plan_setting<T: Copy>(
+    get_cached: impl FnOnce() -> Option<(u64, T)>,
+    set_cached: impl FnOnce(Option<(u64, T)>),
+    fetch: unsafe extern "C" fn(*mut T),
+) -> T {
     let plan_gen = unsafe { sift_ap_plan_gen };
     if plan_gen != 0 {
-        if let Some((cached_gen, mut cached)) = PLAN_SETTINGS_CACHE.with(Cell::get)
+        if let Some((cached_gen, cached)) = get_cached()
             && cached_gen == plan_gen
         {
-            cached.current_context = unsafe { CurrentMemoryContext };
             return cached;
         }
     }
-    let mut out = MaybeUninit::<ApPlannerSettings>::uninit();
+    let mut out = MaybeUninit::<T>::uninit();
     let settings = unsafe {
-        sift_ap_planner_settings(out.as_mut_ptr());
+        fetch(out.as_mut_ptr());
         out.assume_init()
     };
     if plan_gen != 0 {
-        PLAN_SETTINGS_CACHE.with(|c| c.set(Some((plan_gen, settings))));
+        set_cached(Some((plan_gen, settings)));
     }
+    settings
+}
+#[inline]
+pub(crate) fn planner_settings() -> ApPlannerSettings {
+    let mut settings = cached_plan_setting(
+        || PLAN_SETTINGS_CACHE.with(Cell::get),
+        |v| PLAN_SETTINGS_CACHE.with(|c| c.set(v)),
+        sift_ap_planner_settings,
+    );
+    // SAFETY: `CurrentMemoryContext` is a single-threaded PG backend global.
+    settings.current_context = unsafe { CurrentMemoryContext };
     settings
 }
 #[repr(C)]
@@ -170,7 +204,7 @@ pub(crate) fn plan_methods() -> ApPlanMethods {
     m
 }
 #[repr(C)]
-#[derive(Debug, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct ApPathSettings {
     pub(crate) distinct_expr: u64,
     pub(crate) custom_scan: u64,
@@ -186,13 +220,16 @@ pub(crate) struct ApPathSettings {
 unsafe extern "C" {
     fn sift_ap_path_settings(out: *mut ApPathSettings);
 }
+#[inline]
 pub(crate) fn path_settings() -> ApPathSettings {
-    let mut out = ApPathSettings::default();
-    unsafe { sift_ap_path_settings(&raw mut out) };
-    out
+    cached_plan_setting(
+        || PATH_SETTINGS_CACHE.with(Cell::get),
+        |v| PATH_SETTINGS_CACHE.with(|c| c.set(v)),
+        sift_ap_path_settings,
+    )
 }
 #[repr(C)]
-#[derive(Debug, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct ApStoreSettings {
     pub(crate) block_limits: u64,
     pub(crate) slot_sizes: u64,
@@ -206,13 +243,16 @@ pub(crate) struct ApStoreSettings {
 unsafe extern "C" {
     fn sift_ap_store_settings(out: *mut ApStoreSettings);
 }
+#[inline]
 pub(crate) fn store_settings() -> ApStoreSettings {
-    let mut out = ApStoreSettings::default();
-    unsafe { sift_ap_store_settings(&raw mut out) };
-    out
+    cached_plan_setting(
+        || STORE_SETTINGS_CACHE.with(Cell::get),
+        |v| STORE_SETTINGS_CACHE.with(|c| c.set(v)),
+        sift_ap_store_settings,
+    )
 }
 #[repr(C)]
-#[derive(Debug, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct ApScanSettings {
     pub(crate) col_am: u64,
     pub(crate) scope_am: u64,
@@ -228,10 +268,13 @@ pub(crate) struct ApScanSettings {
 unsafe extern "C" {
     fn sift_ap_scan_settings(out: *mut ApScanSettings);
 }
+#[inline]
 pub(crate) fn scan_settings() -> ApScanSettings {
-    let mut out = ApScanSettings::default();
-    unsafe { sift_ap_scan_settings(&raw mut out) };
-    out
+    cached_plan_setting(
+        || SCAN_SETTINGS_CACHE.with(Cell::get),
+        |v| SCAN_SETTINGS_CACHE.with(|c| c.set(v)),
+        sift_ap_scan_settings,
+    )
 }
 unsafe extern "C" {
     pub(crate) fn sift_ap_set_without_agg(value: bool);

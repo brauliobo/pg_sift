@@ -122,10 +122,10 @@ pub unsafe fn sift_agg_live_upper_paths(
     output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut sift_abi::PgNode,
 ) {
+    if crate::hooks::sift_store_ops_count() == 0 {
+        return;
+    }
     ile_pg_entry!((), {
-        if !native::store_bool(0, 0, 0)? {
-            return Ok(());
-        }
         native::hooks(
             0,
             root as *mut _,

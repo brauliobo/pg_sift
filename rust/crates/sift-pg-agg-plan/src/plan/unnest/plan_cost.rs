@@ -547,13 +547,12 @@ pub unsafe fn sift_agg_unnest_apply_rel(
         });
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_upper_paths(
+pub(crate) fn unnest_upper_paths_impl(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut sift_abi::PgNode,
-) {
-    pg_call(|| {
+) -> Result<(), SiftError> {
         let mut qr = requests::PlanAction::default();
         qr.arg0 = root.cast();
         qr.arg1 = output_rel.cast();
@@ -595,5 +594,4 @@ pub unsafe extern "C" fn sift_agg_unnest_upper_paths(
             )?;
         }
         Ok(())
-    });
 }

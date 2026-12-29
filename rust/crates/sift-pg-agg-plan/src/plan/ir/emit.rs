@@ -192,6 +192,14 @@ pub fn plan_kept_dimensions(
             let mut qi = [0u64; 8];
             let _ = query_fields(parse, qi.as_mut_ptr().cast());
             let agg_scope = (qi[1] & 65536) != 0;
+            if !(*dw).scope_dimensions
+                && crate::plan::pb::exports::card::cte_runs_agg_scan(kept.cast())
+                && (!agg_scope
+                    || crate::plan::scope::route_plan::sift_agg_scope_planned(kept.cast()))
+            {
+                pg_mcxt_delete(dcx.cast());
+                return Ok(kept);
+            }
             best = cte_plan_dim_alt(
                 pctx,
                 dimensions,
@@ -267,6 +275,7 @@ pub fn plan_statement_impl(
         if !enable_agg || (fl & 1) != 0 || (fl & 2) != 0 || cmd == CMD_UTILITY {
             return cte_plan_query_op(pctx, parse);
         }
+        let _rls_scope = crate::ile::safety::RlsPlanScope::enter();
         let flat_mask = 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512;
         if cmd == CMD_SELECT && (fl & flat_mask) == 0 {
             let rtable = qi[2].cast_const();
@@ -352,7 +361,6 @@ pub fn plan_statement_impl(
             disc_res?;
             return cte_plan_query_op(pctx, parse);
         }
-        let _rls_scope = crate::ile::safety::RlsPlanScope::enter();
         let mut w = CCteWalk::with_memo(&mut memo);
         let mut dw = CCteWalk::with_memo(&mut memo);
         let mut probe_once = false;
@@ -411,6 +419,7 @@ pub fn plan_statement_impl(
                     b.execute()?;
                 }
             }
+            crate::plan::host::snapshot::bump_ast_memo_gen();
             if has_cte {
                 probe_once = sift_cte_probe_once_begin();
             }

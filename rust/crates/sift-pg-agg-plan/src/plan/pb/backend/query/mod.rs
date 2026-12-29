@@ -260,8 +260,8 @@ pub fn planner_info(root: *mut sift_abi::HostPlannerInfo) -> PlannerInfo {
     }
     let rp = root.cast::<c_void>();
     let parse = read::planner_parse(rp).cast();
-    let br = fd_ptr(rp.cast_const().cast(), FD_PLANNERINFO_ALL_BASERELS);
-    let pgc = fd_ptr(rp.cast_const().cast(), FD_PLANNERINFO_PROCESSED_GROUPCLAUSE);
+    let br = read::planner_baserels(rp);
+    let pgc = read::planner_groups(rp);
     let rm = fd_ptr(rp.cast_const().cast(), FD_PLANNERINFO_ROWMARKS);
     let ec = read::planner_classes(rp).cast();
     let pr = read::planner_parent(rp);
@@ -289,22 +289,33 @@ pub fn planner_info(root: *mut sift_abi::HostPlannerInfo) -> PlannerInfo {
 }
 #[inline]
 pub fn planner_rt(root: *mut sift_abi::HostPlannerInfo, u0: u64) -> *mut sift_abi::PgNode {
-    let rtes = fd_ptr(root.cast(), FD_PLANNERINFO_SIMPLE_RTE_ARRAY);
-    if !rtes.is_null() {
-        arr_rw(rtes, 8, u0, false, 0) as usize as *mut sift_abi::PgNode
-    } else {
-        ptr::null_mut::<c_void>().cast()
+    if root.is_null() {
+        return ptr::null_mut();
+    }
+    // SAFETY: `root` is a live `PlannerInfo` and `u0` is a valid RT index.
+    unsafe {
+        let rtes = sift_pg_sys::pg_planner_rtes(root.cast());
+        if !rtes.is_null() {
+            (*rtes.add(u0 as usize)).cast()
+        } else {
+            ptr::null_mut()
+        }
     }
 }
 #[inline]
 pub fn planner_rel(root: *mut sift_abi::HostPlannerInfo, i0: i64) -> *mut sift_abi::HostRelOptInfo {
-    let rels = fd_ptr(root.cast(), FD_PLANNERINFO_SIMPLE_REL_ARRAY);
-    if !rels.is_null() {
-        arr_rw(rels, 8, i0 as u64, false, 0) as usize as *mut sift_abi::PgNode
-    } else {
-        ptr::null_mut::<c_void>().cast()
+    if root.is_null() || i0 < 0 {
+        return ptr::null_mut();
     }
-    .cast()
+    // SAFETY: `root` is a live `PlannerInfo` and `i0` is a valid rel index.
+    unsafe {
+        let rels = sift_pg_sys::pg_planner_rels(root.cast());
+        if !rels.is_null() {
+            (*rels.add(i0 as usize)).cast()
+        } else {
+            ptr::null_mut()
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct QueryInfo {

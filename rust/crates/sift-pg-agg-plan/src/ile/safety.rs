@@ -420,9 +420,64 @@ pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<b
 pub unsafe extern "C" fn agg_query_has_rls(root: *mut sift_abi::HostPlannerInfo) -> bool {
     ile_pg_entry!(true, { query_has_rls_root_impl(root) })
 }
+#[inline]
+pub(super) fn memo_hash(a: u64, b: u64, c: u64, d: u64) -> usize {
+    let mut h = a
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ b.wrapping_mul(0xBF58_476D_1CE4_E5B9)
+        ^ c.wrapping_mul(0x94D0_49BB_1331_11EB)
+        ^ d;
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    (h ^ (h >> 27)) as usize
+}
+
+pub(super) struct PlanMemo<K: Copy + Eq, const N: usize> {
+    slots: [(u64, K, bool); N],
+}
+
+impl<K: Copy + Eq, const N: usize> PlanMemo<K, N> {
+    pub(super) const fn new(zero: K) -> Self {
+        Self {
+            slots: [(0, zero, false); N],
+        }
+    }
+
+    #[inline]
+    pub(super) fn get(&self, epoch: u64, hash: usize, key: K) -> Option<bool> {
+        let (e, k, v) = self.slots[hash & (N - 1)];
+        (e == epoch && k == key).then_some(v)
+    }
+
+    #[inline]
+    pub(super) fn put(&mut self, epoch: u64, hash: usize, key: K, val: bool) {
+        self.slots[hash & (N - 1)] = (epoch, key, val);
+    }
+}
+
 pub(crate) fn query_reads_rls_impl(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+    if q.is_null() {
+        return Ok(false);
+    }
+    let epoch = crate::plan::host::snapshot::ast_memo_gen();
+    let q_u = u64_p(q.cast_mut());
+    let key = (q_u, u64_p(crate::plan::host::client::read::query_rtable(q)));
+    sift_pg_base::pg_backend_local! {
+        static QUERY_RLS_MEMO: core::cell::RefCell<PlanMemo<(u64, u64), 128>> =
+            const { core::cell::RefCell::new(PlanMemo::new((0, 0))) };
+    }
+    let hash = memo_hash(key.0, key.1, 0, 0);
+    if epoch != 0 {
+        if let Some(v) = QUERY_RLS_MEMO.with(|m| m.borrow().get(epoch, hash, key)) {
+            return Ok(v);
+        }
+    }
     let host = super::safety_host::RlsSafetyHost::new();
-    query_has_rls(&host, u64_p(q.cast_mut()))
+    let res = query_has_rls(&host, q_u)?;
+    if epoch != 0 {
+        QUERY_RLS_MEMO.with(|m| m.borrow_mut().put(epoch, hash, key, res));
+    }
+    Ok(res)
 }
 pub fn agg_query_reads_rls(q: *const sift_abi::PgNode) -> bool {
     ile_pg_entry!(true, { query_reads_rls_impl(q) })

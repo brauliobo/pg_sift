@@ -170,15 +170,43 @@ pub(crate) fn outer_refs_impl(
     node: *const sift_abi::PgNode,
     is_query: bool,
 ) -> Result<bool, SiftError> {
-    let mut refs = OuterRefs {
-        root: u64_p(root),
-        depth: depth.max(0) as u32,
-    };
-    if is_query {
-        refs.in_query(&IleSafetyHost, u64_p(node.cast_mut()))
-    } else {
-        refs.in_node(&IleSafetyHost, u64_p(node.cast_mut()))
+    if node.is_null() {
+        return Ok(false);
     }
+    let epoch = crate::plan::host::snapshot::ast_memo_gen();
+    let root_u = u64_p(root);
+    let node_u = u64_p(node.cast_mut());
+    let d_u = depth.max(0) as u32;
+    let key_meta = (d_u << 1) | u32::from(is_query);
+    let aux = if is_query {
+        u64_p(crate::plan::host::client::read::query_rtable(node))
+    } else {
+        0
+    };
+    let key = (root_u, node_u, aux, key_meta);
+    let hash = super::safety::memo_hash(root_u, node_u, aux, u64::from(key_meta));
+    sift_pg_base::pg_backend_local! {
+        static OUTER_REFS_MEMO: core::cell::RefCell<super::safety::PlanMemo<(u64, u64, u64, u32), 256>> =
+            const { core::cell::RefCell::new(super::safety::PlanMemo::new((0, 0, 0, 0))) };
+    }
+    if epoch != 0 {
+        if let Some(v) = OUTER_REFS_MEMO.with(|m| m.borrow().get(epoch, hash, key)) {
+            return Ok(v);
+        }
+    }
+    let mut refs = OuterRefs {
+        root: root_u,
+        depth: d_u,
+    };
+    let res = if is_query {
+        refs.in_query(&IleSafetyHost, node_u)?
+    } else {
+        refs.in_node(&IleSafetyHost, node_u)?
+    };
+    if epoch != 0 {
+        OUTER_REFS_MEMO.with(|m| m.borrow_mut().put(epoch, hash, key, res));
+    }
+    Ok(res)
 }
 pub fn outer_refs_node_impl(n: *const sift_abi::PgNode, d: c_int) -> Result<bool, SiftError> {
     outer_refs_impl(ptr::null_mut(), d, n, false)
@@ -327,9 +355,7 @@ const fn opfunc_trivially_safe(fid: u32) -> bool {
     )
 }
 fn node_trivially_safe(mut n: *const sift_abi::PgNode) -> bool {
-    use crate::plan::host::client::{fd_get, ptr_list_slice, read};
-    use crate::plan::host::fields::FD_RESTRICTINFO_ORCLAUSE;
-    let l = sift_pg_sys::pg_layout();
+    use crate::plan::host::client::{ptr_list_slice, read};
     loop {
         if n.is_null() {
             return true;
@@ -386,15 +412,13 @@ fn node_trivially_safe(mut n: *const sift_abi::PgNode) -> bool {
                 return true;
             }
             42 => {
-                if fd_get(u, FD_RESTRICTINFO_ORCLAUSE) != 0 {
-                    return false;
+                // SAFETY: `n` is a live `RestrictInfo`.
+                unsafe {
+                    if !sift_pg_sys::pg_rinfo_orclause(n.cast()).is_null() {
+                        return false;
+                    }
+                    n = sift_pg_sys::pg_rinfo_clause(n.cast()).cast();
                 }
-                // SAFETY: `n` is a live `RestrictInfo` and `l.rinfo_clause` is its `clause` offset.
-                n = unsafe {
-                    *n.cast::<u8>()
-                        .add(l.rinfo_clause)
-                        .cast::<*const sift_abi::PgNode>()
-                };
             }
             _ => return false,
         }
@@ -440,12 +464,34 @@ fn run_raises(
     if node_trivially_safe(node) {
         return Ok(false);
     }
-    with_raise_walk(|walk| {
+    let epoch = crate::plan::host::snapshot::ast_memo_gen();
+    let cacheable = epoch != 0
+        && queries.len() <= 1
+        && quiet_ctes.is_empty()
+        && inits == planned
+        && (flags & RAISE_ROOT_QUALS) == 0;
+    sift_pg_base::pg_backend_local! {
+        static RAISE_MEMO: core::cell::RefCell<super::safety::PlanMemo<(u64, u64, u64, u64), 512>> =
+            const { core::cell::RefCell::new(super::safety::PlanMemo::new((0, 0, 0, 0))) };
+    }
+    let q0 = queries.first().copied().unwrap_or(0);
+    let ctx = ptr_u64(planned) ^ q0.rotate_left(17);
+    let quals_u = ptr_u64(quals);
+    let node_u = ptr_u64(node);
+    let meta = u64::from(flags) | ((base_queries as u64) << 32) | ((queries.len() as u64) << 48);
+    let key = (ctx, quals_u, node_u, meta);
+    let hash = super::safety::memo_hash(ctx, quals_u, node_u, meta);
+    if cacheable {
+        if let Some(v) = RAISE_MEMO.with(|m| m.borrow().get(epoch, hash, key)) {
+            return Ok(v);
+        }
+    }
+    let res = with_raise_walk(|walk| {
         walk.root = 0;
         walk.inits = ptr_u64(inits);
         walk.planned = ptr_u64(planned);
         walk.glob = ptr_u64(glob);
-        walk.quals = ptr_u64(quals);
+        walk.quals = quals_u;
         walk.base_queries = base_queries;
         walk.queries.clear();
         walk.queries.extend_from_slice(queries);
@@ -461,8 +507,12 @@ fn run_raises(
             ignore_bc_trunc: (flags & RAISE_IGNORE_BC_TRUNC) != 0,
             top_quals: (flags & RAISE_ROOT_QUALS) != 0,
         };
-        walk.raises(&IleSafetyHost, ptr_u64(node))
-    })
+        walk.raises(&IleSafetyHost, node_u)
+    })?;
+    if cacheable {
+        RAISE_MEMO.with(|m| m.borrow_mut().put(epoch, hash, key, res));
+    }
+    Ok(res)
 }
 pub fn query_expr_may_raise_impl(
     q: *mut sift_abi::PgNode,

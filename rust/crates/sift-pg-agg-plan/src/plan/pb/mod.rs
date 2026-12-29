@@ -169,10 +169,12 @@ pub fn pg_mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError>
 }
 #[inline]
 pub fn pg_mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> {
+    crate::plan::host::snapshot::bump_ast_memo_gen();
     pg::reset_context(cx.cast()).map(|_| ())
 }
 #[inline]
 pub fn pg_mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
+    crate::plan::host::snapshot::bump_ast_memo_gen();
     pg::delete_context(cx.cast()).map(|_| ())
 }
 #[inline]

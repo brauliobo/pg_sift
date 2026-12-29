@@ -39,8 +39,15 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     fn inspect_tag(&self, a: u64, b: u64) -> Result<(u64, u64), Self::Error> {
         let mut n = a as usize as *mut sift_abi::PgNode;
         if b == 1 || b == 4 {
-            n = node_tags(n, true).4;
-        } else if b == 2 || b == 3 {
+            let (raw_tag, _, _, _, stripped) = node_tags(n, true);
+            let code = if stripped.is_null() {
+                0
+            } else {
+                sift_pg_sys::pg_rewrite_tag_code(raw_tag as usize)
+            };
+            return Ok((code, u64_p(stripped)));
+        }
+        if b == 2 || b == 3 {
             while !n.is_null() && tag_of(n) == TAG_RELABEL {
                 let rl = nodes::relabel(n);
                 let arg = rl[0] as usize as *mut sift_abi::PgNode;

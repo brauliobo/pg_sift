@@ -11,7 +11,7 @@ use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
     CSiftAggKey, ExprCbHeader, bms_is_member, bms_members, bms_num_members, list_len,
-    list_make_ptrs, list_member_oid, list_nth, pg_call, pg_copy_object, pg_cost_gucs, pg_expr_type,
+    list_make_ptrs, list_member_oid, list_nth, pg_copy_object, pg_cost_gucs, pg_expr_type,
     pg_node_tag, pg_var_info,
 };
 use crate::plan::pb::cost;
@@ -766,13 +766,12 @@ fn fact_rinfos_may_raise(
     }
     Ok(false)
 }
-pub extern "C" fn sift_agg_join_push_paths(
+pub(crate) fn join_push_paths_impl(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
     extra: *mut c_void,
-) {
-    pg_call(|| {
+) -> Result<(), SiftError> {
         let (r, irel, orel, ex) = (
             root.cast::<c_void>(),
             input_rel.cast::<c_void>(),
@@ -902,5 +901,4 @@ pub extern "C" fn sift_agg_join_push_paths(
             }
         }
         Ok(())
-    });
 }

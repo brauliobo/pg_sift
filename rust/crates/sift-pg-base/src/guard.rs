@@ -185,7 +185,7 @@ pub unsafe fn write_error(err_out: *mut SiftErrBuf, e: &SiftError) -> SiftStatus
 /// `err_out` must be null or a valid, writable `SiftErrBuf`.
 #[cold]
 #[inline(never)]
-unsafe fn report_panic(err_out: *mut SiftErrBuf, _payload: Box<dyn Any + Send>) -> SiftStatus {
+pub(crate) unsafe fn report_panic(err_out: *mut SiftErrBuf, _payload: Box<dyn Any + Send>) -> SiftStatus {
     LAST_PANIC.with(|cell| {
         let msg = cell.borrow();
         let text = if msg.is_empty() {

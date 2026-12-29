@@ -2,7 +2,6 @@
 pub mod ops;
 #[cfg(feature = "host-pg")]
 pub mod plan_exec;
-use crate::plan::host::client::fd_flags;
 use crate::plan::host::client::fd_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
@@ -10,7 +9,6 @@ use crate::plan::host::client::{fd_batch, fd_get, list_length, node_tags, read};
 use crate::plan::host::fields::*;
 use crate::plan::host::inspect;
 use crate::plan::unnest::host::SiftUnPgNode;
-use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 #[inline]
@@ -176,8 +174,19 @@ pub fn node_inspect_hint(n: *const sift_abi::PgNode, hint: u32) -> Result<SiftUn
             out.i32s[1] = fd_get(n, FD_BOOLEXPR_LOCATION) as i32;
             out.ptrs[0] = read::bool_args(nu).cast();
         }
-        11 => decode(n, &mut out, 7, NULLTEST_NODE),
-        13 => decode(n, &mut out, 8, BOOLEANTEST_NODE),
+        11 => {
+            out.tag = 7;
+            out.i32s[0] = read::null_test(nu) as i32;
+            out.i32s[1] = read::null_row(nu) as i32;
+            out.i32s[2] = fd_get(n, FD_NULLTEST_LOCATION) as i32;
+            out.ptrs[0] = read::null_arg(nu);
+        }
+        13 => {
+            out.tag = 8;
+            out.i32s[0] = read::boolean_test(nu) as i32;
+            out.i32s[1] = fd_get(n, FD_BOOLEANTEST_LOCATION) as i32;
+            out.ptrs[0] = read::boolean_arg(nu);
+        }
         30 => decode(n, &mut out, 9, CASEEXPR_NODE),
         31 => {
             decode(
@@ -193,10 +202,24 @@ pub fn node_inspect_hint(n: *const sift_abi::PgNode, hint: u32) -> Result<SiftUn
         16 => decode(n, &mut out, 14, RELABELTYPE_NODE),
         33 => decode(n, &mut out, 15, COERCEVIAIO_NODE),
         21 => decode(n, &mut out, 16, PLACEHOLDERVAR_NODE),
-        15 => decode(n, &mut out, 17, SUBLINK_NODE),
+        15 => {
+            out.tag = 17;
+            out.i32s[0] = read::sublink_type(nu) as i32;
+            out.i32s[1] = read::sublink_location(nu) as i32;
+            out.ptrs[0] = read::sublink_test(nu);
+            out.ptrs[1] = read::sublink_select(nu);
+        }
         27 => decode(n, &mut out, 18, SUBPLAN_NODE),
         28 => out.tag = 19,
-        17 => decode(n, &mut out, 20, AGGREF_NODE),
+        17 => {
+            out.tag = 20;
+            out.u32s[0] = read::agg_fnoid(nu) as u32;
+            out.u32s[1] = read::agg_type(nu) as u32;
+            out.ptrs[0] = read::agg_args(nu).cast();
+            out.ptrs[1] = read::agg_filter(nu).cast();
+            out.ptrs[2] = read::agg_order(nu).cast();
+            out.ptrs[3] = read::agg_distinct(nu).cast();
+        }
         29 => out.tag = 21,
         19 => {
             out.tag = 22;
@@ -204,87 +227,89 @@ pub fn node_inspect_hint(n: *const sift_abi::PgNode, hint: u32) -> Result<SiftUn
             out.i32s[1] = read::tle_resjunk(nu) as i32;
             out.ptrs[0] = read::tle_expr(nu).cast();
         }
-        42 => decode(n, &mut out, 23, RESTRICTINFO_NODE),
+        42 => unsafe {
+            let p = nu.cast();
+            out.tag = 23;
+            out.i32s[0] = i32::from(sift_pg_sys::pg_rinfo_pseudoconstant(p));
+            out.i32s[1] = i32::from(sift_pg_sys::pg_rinfo_is_pushed_down(p));
+            out.i32s[2] = i32::from(sift_pg_sys::pg_rinfo_is_clone(p));
+            out.ptrs[0] = sift_pg_sys::pg_rinfo_clause(p).cast();
+            out.ptrs[1] = sift_pg_sys::pg_rinfo_outer_relids(p).cast();
+            out.ptrs[2] = sift_pg_sys::pg_rinfo_required_relids(p).cast();
+        },
         1 => {
-            let cmd = fd_get(n, FD_QUERY_COMMANDTYPE);
-            let jt = fd_ptr(n, FD_QUERY_JOINTREE);
-            let rt = fd_ptr(n, FD_QUERY_RTABLE);
-            let tl = fd_ptr(n, FD_QUERY_TARGETLIST);
-            let hv = fd_ptr(n, FD_QUERY_HAVINGQUAL);
-            let cte = fd_ptr(n, FD_QUERY_CTELIST);
-            let pm = fd_ptr(n, FD_QUERY_RTEPERMINFOS);
-            let gc = fd_ptr(n, FD_QUERY_GROUPCLAUSE);
-            let fl = fd_flags(
-                n,
-                [
-                    FD_QUERY_HASAGGS,
-                    FD_QUERY_HASWINDOWFUNCS,
-                    FD_QUERY_HASTARGETSRFS,
-                    FD_QUERY_HASFORUPDATE,
-                    FD_QUERY_HASMODIFYINGCTE,
-                    FD_QUERY_HASSUBLINKS,
-                    FD_QUERY_GROUPCLAUSE,
-                    FD_QUERY_GROUPINGSETS,
-                    FD_QUERY_HAVINGQUAL,
-                    FD_QUERY_LIMITCOUNT,
-                    FD_QUERY_LIMITOFFSET,
-                    FD_QUERY_DISTINCTCLAUSE,
-                    FD_QUERY_ROWMARKS,
-                    FD_QUERY_SETOPERATIONS,
-                    FD_QUERY_CTELIST,
-                ],
-            );
+            let cmd = read::query_command_type(nu);
+            let jt = read::query_jointree(nu);
+            let rt = read::query_rtable(nu);
+            let tl = read::query_target_list(nu);
+            let hv = read::query_having_qual(nu);
+            let cte = read::query_cte_list(nu);
+            let pm = read::query_rteperminfos(nu);
+            let gc = read::query_group_clause(nu);
+            let fl = u32::from(read::query_has_aggs(nu) != 0)
+                | (u32::from(read::query_has_window_funcs(nu) != 0) << 1)
+                | (u32::from(read::query_has_target_srfs(nu) != 0) << 2)
+                | (u32::from(fd_get(n, FD_QUERY_HASFORUPDATE) != 0) << 3)
+                | (u32::from(read::query_has_modifying_cte(nu) != 0) << 4)
+                | (u32::from(read::query_has_sub_links(nu) != 0) << 5)
+                | (u32::from(!gc.is_null()) << 6)
+                | (u32::from(!read::query_grouping_sets(nu).is_null()) << 7)
+                | (u32::from(!hv.is_null()) << 8)
+                | (u32::from(!read::query_limit_count(nu).is_null()) << 9)
+                | (u32::from(!read::query_limit_offset(nu).is_null()) << 10)
+                | (u32::from(!read::query_distinct_clause(nu).is_null()) << 11)
+                | (u32::from(!read::query_row_marks(nu).is_null()) << 12)
+                | (u32::from(!read::query_set_operations(nu).is_null()) << 13)
+                | (u32::from(!cte.is_null()) << 14);
             out.tag = 24;
             out.i32s[0] = cmd as i32;
             out.u32s[0] = fl;
-            out.ptrs[0..7]
-                .copy_from_slice(&[jt, rt, tl, hv, cte, pm, gc].map(|p| p.cast::<c_void>()));
+            out.ptrs[0] = jt;
+            out.ptrs[1] = rt.cast();
+            out.ptrs[2] = tl.cast();
+            out.ptrs[3] = hv.cast();
+            out.ptrs[4] = cte.cast();
+            out.ptrs[5] = pm.cast();
+            out.ptrs[6] = gc.cast();
         }
         3 => {
-            decode(
-                n,
-                &mut out,
-                25,
-                [Ptr(FD_FROMEXPR_FROMLIST), Ptr(FD_FROMEXPR_QUALS)],
-            );
+            out.tag = 25;
+            out.ptrs[0] = read::from_list(nu).cast();
+            out.ptrs[1] = read::from_quals(nu);
         }
-        4 => decode(n, &mut out, 26, JOINEXPR_NODE),
+        4 => {
+            out.tag = 26;
+            out.i32s[0] = read::join_type(nu) as i32;
+            out.i32s[1] = read::join_index(nu) as i32;
+            out.ptrs[0] = read::join_left(nu);
+            out.ptrs[1] = read::join_right(nu);
+            out.ptrs[2] = read::join_quals(nu);
+        }
         23 => {
-            let rk = fd_get(n, FD_RANGETBLENTRY_RTEKIND);
-            let rkd = fd_get(n, FD_RANGETBLENTRY_RELKIND);
-            let fo = fd_get(n, FD_RANGETBLENTRY_FUNCORDINALITY);
-            let sb = fd_get(n, FD_RANGETBLENTRY_SECURITY_BARRIER);
-            let inh = fd_get(n, FD_RANGETBLENTRY_INH);
-            let lat = fd_get(n, FD_RANGETBLENTRY_LATERAL);
-            let ifc = fd_get(n, FD_RANGETBLENTRY_INFROMCL);
-            let pi = fd_get(n, FD_RANGETBLENTRY_PERMINFOINDEX);
-            let rid = fd_get(n, FD_RANGETBLENTRY_RELID);
-            let jt = fd_get(n, FD_RANGETBLENTRY_JOINTYPE);
-            let fns = fd_ptr(n, FD_RANGETBLENTRY_FUNCTIONS);
-            let sq = fd_ptr(n, FD_RANGETBLENTRY_SUBQUERY);
-            let ts = fd_ptr(n, FD_RANGETBLENTRY_TABLESAMPLE);
-            let sqls = fd_ptr(n, FD_RANGETBLENTRY_SECURITYQUALS);
-            let al = fd_ptr(n, FD_RANGETBLENTRY_ALIAS);
-            let er = fd_ptr(n, FD_RANGETBLENTRY_EREF);
             out.tag = 27;
             out.i32s = [
-                rk as i32,
-                rkd as u8 as i32,
-                fo as i32,
-                sb as i32,
-                inh as i32,
-                lat as i32,
-                ifc as i32,
-                pi as i32,
+                read::rte_kind(nu) as i32,
+                read::rte_relkind(nu) as u8 as i32,
+                read::rte_funcordinality(nu) as i32,
+                read::rte_security_barrier(nu) as i32,
+                read::rte_inh(nu) as i32,
+                read::rte_lateral(nu) as i32,
+                read::rte_in_from_cl(nu) as i32,
+                read::rte_perminfoindex(nu) as i32,
             ];
-            out.u32s[0..2].copy_from_slice(&[rid as u32, jt as u32]);
-            out.ptrs[0..6]
-                .copy_from_slice(&[fns, sq, ts, sqls, al, er].map(|p| p.cast::<c_void>()));
+            out.u32s[0] = read::rte_relid(nu) as u32;
+            out.u32s[1] = read::rte_jointype(nu) as u32;
+            out.ptrs[0] = read::rte_functions(nu).cast();
+            out.ptrs[1] = read::rte_subquery(nu).cast();
+            out.ptrs[2] = read::rte_tablesample(nu);
+            out.ptrs[3] = read::rte_security_quals(nu).cast();
+            out.ptrs[4] = read::rte_alias(nu);
+            out.ptrs[5] = read::rte_eref(nu);
         }
         26 => decode(n, &mut out, 28, RANGETBLFUNCTION_NODE),
         2 => {
             out.tag = 29;
-            out.i32s[0] = fd_get(n, FD_RANGETBLREF_RTINDEX) as i32;
+            out.i32s[0] = read::range_index(nu) as i32;
         }
         20 => {
             out.tag = 30;
@@ -394,17 +419,6 @@ const PARAM_NODE: [NodeField; 5] = [
     Oid(FD_PARAM_PARAMTYPE),
     Oid(FD_PARAM_PARAMCOLLID),
 ];
-const NULLTEST_NODE: [NodeField; 4] = [
-    Int(FD_NULLTEST_NULLTESTTYPE),
-    Int(FD_NULLTEST_ARGISROW),
-    Int(FD_NULLTEST_LOCATION),
-    Ptr(FD_NULLTEST_ARG),
-];
-const BOOLEANTEST_NODE: [NodeField; 3] = [
-    Int(FD_BOOLEANTEST_BOOLTESTTYPE),
-    Int(FD_BOOLEANTEST_LOCATION),
-    Ptr(FD_BOOLEANTEST_ARG),
-];
 const CASEEXPR_NODE: [NodeField; 6] = [
     Int(FD_CASEEXPR_LOCATION),
     Oid(FD_CASEEXPR_CASETYPE),
@@ -444,12 +458,6 @@ const PLACEHOLDERVAR_NODE: [NodeField; 4] = [
     Ptr(FD_PLACEHOLDERVAR_PHEXPR),
     Ptr(FD_PLACEHOLDERVAR_PHNULLINGRELS),
 ];
-const SUBLINK_NODE: [NodeField; 4] = [
-    Int(FD_SUBLINK_SUBLINKTYPE),
-    Int(FD_SUBLINK_LOCATION),
-    Ptr(FD_SUBLINK_TESTEXPR),
-    Ptr(FD_SUBLINK_SUBSELECT),
-];
 const SUBPLAN_NODE: [NodeField; 8] = [
     Int(FD_SUBPLAN_SUBLINKTYPE),
     Int(FD_SUBPLAN_USEHASHTABLE),
@@ -459,29 +467,6 @@ const SUBPLAN_NODE: [NodeField; 8] = [
     Ptr(FD_SUBPLAN_ARGS),
     Ptr(FD_SUBPLAN_SETPARAM),
     Ptr(FD_SUBPLAN_PARAMIDS),
-];
-const AGGREF_NODE: [NodeField; 6] = [
-    Oid(FD_AGGREF_AGGFNOID),
-    Oid(FD_AGGREF_AGGTYPE),
-    Ptr(FD_AGGREF_ARGS),
-    Ptr(FD_AGGREF_AGGFILTER),
-    Ptr(FD_AGGREF_AGGORDER),
-    Ptr(FD_AGGREF_AGGDISTINCT),
-];
-const RESTRICTINFO_NODE: [NodeField; 6] = [
-    Int(FD_RESTRICTINFO_PSEUDOCONSTANT),
-    Int(FD_RESTRICTINFO_IS_PUSHED_DOWN),
-    Int(FD_RESTRICTINFO_IS_CLONE),
-    Ptr(FD_RESTRICTINFO_CLAUSE),
-    Ptr(FD_RESTRICTINFO_OUTER_RELIDS),
-    Ptr(FD_RESTRICTINFO_REQUIRED_RELIDS),
-];
-const JOINEXPR_NODE: [NodeField; 5] = [
-    Int(FD_JOINEXPR_JOINTYPE),
-    Int(FD_JOINEXPR_RTINDEX),
-    Ptr(FD_JOINEXPR_LARG),
-    Ptr(FD_JOINEXPR_RARG),
-    Ptr(FD_JOINEXPR_QUALS),
 ];
 const RANGETBLFUNCTION_NODE: [NodeField; 5] = [
     Int(FD_RANGETBLFUNCTION_FUNCCOLCOUNT),

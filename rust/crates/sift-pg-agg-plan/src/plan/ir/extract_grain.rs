@@ -399,74 +399,72 @@ pub unsafe extern "C" fn sift_agg_compile_fact(
     });
     ok
 }
-pub unsafe extern "C" fn sift_agg_distinct_paths(
+pub(crate) fn distinct_paths_impl(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
-) {
-    crate::plan::bridge::support::pg_call(|| {
-        let mut ri = [ptr::null_mut::<sift_abi::PgNode>(); 5];
-        let _ = planner_fields(root.cast(), ri.as_mut_ptr().cast());
-        let q = ri[0].cast_const();
-        let mut qi = [ptr::null_mut::<PgList>(); 8];
-        let _ = query_fields(q.cast(), qi.as_mut_ptr().cast());
-        let fl = u64_p(qi[1]);
-        if (fl & 64) == 0
-            || (fl & 2048) != 0
-            || (fl & 1024) != 0
-            || (fl & 8192) != 0
-            || (fl & 32) != 0
-            || (fl & 128) != 0
-            || ri[4].is_null()
-        {
+) -> Result<(), SiftError> {
+    let mut ri = [ptr::null_mut::<sift_abi::PgNode>(); 5];
+    let _ = planner_fields(root.cast(), ri.as_mut_ptr().cast());
+    let q = ri[0].cast_const();
+    let mut qi = [ptr::null_mut::<PgList>(); 8];
+    let _ = query_fields(q.cast(), qi.as_mut_ptr().cast());
+    let fl = u64_p(qi[1]);
+    if (fl & 64) == 0
+        || (fl & 2048) != 0
+        || (fl & 1024) != 0
+        || (fl & 8192) != 0
+        || (fl & 32) != 0
+        || (fl & 128) != 0
+        || ri[4].is_null()
+    {
+        return Ok(());
+    }
+    let mut sa = planner::AggStageTarget::default();
+    sa.arg0 = root.cast();
+    sa.arg1 = output_rel.cast();
+    sa.execute()?;
+    let mut keys: *mut sift_abi::PgNode = ptr::null_mut();
+    let dcl = qi[6].cast_const();
+    let tlist = qi[3].cast::<c_void>();
+    for i in 0..list_len(dcl.cast()) {
+        let mut ka = planner::Lappend2313::default();
+        ka.arg0 = list_nth(dcl.cast(), i);
+        ka.arg1 = tlist.cast();
+        ka.arg2 = keys;
+        ka.execute()?;
+        keys = ka.arg2;
+    }
+    let mut ir = [ptr::null_mut::<sift_abi::PgNode>(); 12];
+    let _ = relation_fields(input_rel.cast(), ir.as_mut_ptr().cast());
+    let call_paths = |sub: i64| -> Result<(), SiftError> {
+        let mut pa = planner::AggregatePaths::default();
+        pa.variant = sub;
+        pa.arg0 = root.cast();
+        pa.arg1 = input_rel.cast();
+        pa.arg2 = output_rel.cast();
+        pa.arg3 = keys;
+        pa.execute()
+    };
+    if u64_p(ir[9]) == RELOPT_JOINREL {
+        call_paths(14)?;
+    } else {
+        let mut sh = planner::AggPlanShape::default();
+        sh.arg0 = root.cast();
+        sh.arg1 = input_rel.cast();
+        sh.arg2 = output_rel.cast();
+        sh.execute()?;
+        if sh.value0 == 0 {
             return Ok(());
         }
-        let mut sa = planner::AggStageTarget::default();
-        sa.arg0 = root.cast();
-        sa.arg1 = output_rel.cast();
-        sa.execute()?;
-        let mut keys: *mut sift_abi::PgNode = ptr::null_mut();
-        let dcl = qi[6].cast_const();
-        let tlist = qi[3].cast::<c_void>();
-        for i in 0..list_len(dcl.cast()) {
-            let mut ka = planner::Lappend2313::default();
-            ka.arg0 = list_nth(dcl.cast(), i);
-            ka.arg1 = tlist.cast();
-            ka.arg2 = keys;
-            ka.execute()?;
-            keys = ka.arg2;
-        }
-        let mut ir = [ptr::null_mut::<sift_abi::PgNode>(); 12];
-        let _ = relation_fields(input_rel.cast(), ir.as_mut_ptr().cast());
-        let call_paths = |sub: i64| -> Result<(), SiftError> {
-            let mut pa = planner::AggregatePaths::default();
-            pa.variant = sub;
-            pa.arg0 = root.cast();
-            pa.arg1 = input_rel.cast();
-            pa.arg2 = output_rel.cast();
-            pa.arg3 = keys;
-            pa.execute()
-        };
-        if u64_p(ir[9]) == RELOPT_JOINREL {
-            call_paths(14)?;
+        if !ir[5].is_null() && rte_inherits(root.cast(), ir[10].cast_const().cast()) != 0 {
+            call_paths(15)?;
         } else {
-            let mut sh = planner::AggPlanShape::default();
-            sh.arg0 = root.cast();
-            sh.arg1 = input_rel.cast();
-            sh.arg2 = output_rel.cast();
-            sh.execute()?;
-            if sh.value0 == 0 {
-                return Ok(());
-            }
-            if !ir[5].is_null() && rte_inherits(root.cast(), ir[10].cast_const().cast()) != 0 {
-                call_paths(15)?;
-            } else {
-                call_paths(14)?;
-                call_paths(16)?;
-            }
+            call_paths(14)?;
+            call_paths(16)?;
         }
-        Ok(())
-    });
+    }
+    Ok(())
 }
 #[repr(C)]
 struct DistinctScopeWalk {
