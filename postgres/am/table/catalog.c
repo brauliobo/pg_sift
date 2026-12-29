@@ -282,6 +282,7 @@ SiftStatus sift_table_pg_tomb_prepare(Relation in_relation, SiftTombLog *tomblog
 	SIFT_LEAF_TRY(*tombappend = sift_tomb_prepare_update(in_relation, tomblog, sifttomb));
 }
 SiftStatus sift_table_pg_tomb_release(Relation in_relation, const SiftTombAppend *sifttombappend, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_tomb_release_update(in_relation, sifttombappend)); }
+SiftStatus sift_table_pg_maint_lock(Relation in_relation, bool in_bool, bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_maint_lock(in_relation, in_bool != 0)); }
 void sift_table_pg_maint_unlock(Relation in_relation) { sift_maint_unlock(in_relation); }
 SiftStatus sift_table_pg_maint_replace(Relation in_relation, SiftWriteTarget *writetarget, const uint64 *in_uint64,
                             const SiftSegEntry *siftsegentry, SiftExtent *extent, const char *in_str,

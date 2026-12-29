@@ -293,6 +293,7 @@ SiftStatus sift_pg_scope_test_get_call_result_type(void *p_0, void *p_1, void *p
 		(*u_2) = HeapTupleGetDatum(heap_form_tuple(td, (Datum *) p_1, (bool *) p_2));
 	); }
 SiftStatus sift_pg_scope_test_rel_must_exist(uint64 u_1, uint64 *u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_2) = sift_rel_must_exist((Oid) u_1)); }
+SiftStatus sift_pg_scope_test_inspect_expect(const char *p_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_inspect_expect((Oid) u_1, p_0, NULL)); }
 SiftStatus sift_pg_scope_test_partition_compact_opts(void *p_0, void *p_1, uint64 u_1, uint64 *u_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		FunctionCallInfo fcinfo = (FunctionCallInfo) p_0;
 		Relation	rel = (Relation) p_1;

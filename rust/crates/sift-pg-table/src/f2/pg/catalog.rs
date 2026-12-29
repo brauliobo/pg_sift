@@ -3,18 +3,18 @@ use crate::f2::ops_vtable::SiftTableFormatOps;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::handles::{AlterTableStmt, DefElem, RangeVar, SiftCheck};
+use sift_pg_base::pg::externs::{
+    LockRelationOid, RelationGetIndexList, find_inheritance_children, get_relname_relid,
+    try_table_open,
+};
 use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
 
 unsafe extern "C" {
-    fn get_relname_relid(relname: *const c_char, relnamespace: u32) -> u32;
     fn get_table_am_oid(amname: *const c_char, missing_ok: bool) -> u32;
     fn get_index_am_oid(amname: *const c_char, missing_ok: bool) -> u32;
     fn object_ownercheck(classid: u32, objectid: u32, roleid: u32) -> bool;
-    fn RelationGetIndexList(relation: *mut sift_abi::HostRel) -> *mut sift_abi::PgList;
     fn pg_class_aclmask(table_oid: u32, roleid: u32, mask: u32, how: c_int) -> u32;
     fn sift_tbl_ops(rel: *mut sift_abi::HostRel) -> *mut SiftTableFormatOps;
-    fn LockRelationOid(relid: u32, lockmode: c_int);
-    fn find_inheritance_children(parentrelid: u32, lockmode: c_int) -> *mut sift_abi::PgList;
     fn RangeVarGetRelidExtended(
         relation: *const RangeVar,
         lockmode: c_int,
@@ -33,7 +33,6 @@ unsafe extern "C" {
         string: *const c_char,
         escontext: *mut sift_abi::PgNode,
     ) -> *mut sift_abi::PgList;
-    fn try_table_open(relid: u32, lockmode: c_int) -> *mut sift_abi::HostRel;
     fn defGetBoolean(def: *mut DefElem) -> bool;
     fn defGetInt32(def: *mut DefElem) -> i32;
 }

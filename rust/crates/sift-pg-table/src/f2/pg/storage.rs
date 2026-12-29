@@ -6,11 +6,15 @@ use sift_abi::handles::{
     SiftSrcConst, SiftSrcPrune, SiftSrcZoneTests, SiftTblRel, SiftTblSeg, SiftTestDamage,
     SiftTombAppend, SiftTombLog,
 };
-unsafe extern "C" {
-    fn sift_maint_lock(rel: *mut sift_abi::HostRel, wait: bool) -> bool;
-}
-pg_try! {
-    maint_lock(in_relation: *mut sift_abi::HostRel, in_bool: bool) -> bool => sift_maint_lock(in_relation, in_bool);
+pub unsafe fn maint_lock(
+    in_relation: *mut sift_abi::HostRel,
+    in_bool: bool,
+) -> Result<bool, SiftError> {
+    let mut out = false;
+    unsafe {
+        sift_pg_base::host_result!(sift_table_pg_maint_lock(in_relation, in_bool, &mut out))
+    }?;
+    Ok(out)
 }
 sift_pg_base::pg_extern! {
     pub fn sift_table_pg_maint_unlock(relation: *mut sift_abi::HostRel);
@@ -19,6 +23,7 @@ sift_pg_base::pg_extern! {
     pub fn sift_table_pg_unit_sb(colsegment: *mut SiftColSegment, in_number: u32, out_value: *mut u32);
 }
 sift_pg_base::pg_status! {
+    pub fn sift_table_pg_maint_lock(in_relation: *mut sift_abi::HostRel, in_bool: bool, out_value: *mut bool);
     pub fn sift_table_pg_dir_copy(siftdirsnapshot: *mut SiftDirSnapshot, out_value: *mut *mut SiftDirSnapshot);
     pub fn sift_table_pg_dir_update(in_relation: *mut sift_abi::HostRel, siftdirchange: *mut SiftDirChange);
     pub fn sift_table_pg_lane_grow(in_relation: *mut sift_abi::HostRel, tablelinkfn: *mut c_void, in_arg: *mut c_void, in_block: u32, in_amount: u64, in_number: i32, in_buffer: i32, out_buffer: *mut i32, out_created: *mut bool);

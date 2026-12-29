@@ -655,7 +655,7 @@ pub(super) fn var_ptr(
 leaf!(sift_ile_var_att(arg0: Ptr, arg1: u64); var_att -> u64 = |out| out[0]);
 #[inline]
 pub(super) fn varnos_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
-    host_pg::ast_varnos(arg0, arg1)
+    host_pg::ast_varnos(arg1, arg0)
 }
 #[inline]
 pub(super) fn vars_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {

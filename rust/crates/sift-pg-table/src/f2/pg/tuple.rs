@@ -15,7 +15,6 @@ unsafe extern "C" {
         isnull: *mut bool,
     ) -> usize;
     fn get_typtype(typid: u32) -> c_char;
-    fn CacheInvalidateRelcache(relation: *mut sift_abi::HostRel);
 }
 
 pg_try! {
@@ -26,7 +25,7 @@ pg_try! {
     detoast(in_datum: usize) -> usize => detoast_attr(in_datum as *mut Varlena) as usize;
     data_size(in_descriptor: *mut sift_abi::PgTupleDesc, in_values: *mut u64, in_nulls: *mut bool) -> usize => heap_compute_data_size(in_descriptor, in_values, in_nulls);
     is_domain(in_oid: u32) -> bool => get_typtype(in_oid) == b'd' as c_char;
-    invalidate_relation(in_relation: *mut sift_abi::HostRel) => CacheInvalidateRelcache(in_relation);
+    invalidate_relation(in_relation: *mut sift_abi::HostRel) => pg_externs::CacheInvalidateRelcache(in_relation);
 }
 sift_pg_base::pg_status! {
     #[link_name = "sift_pg_exec_clear_tuple"]

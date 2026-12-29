@@ -49,13 +49,13 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
             ),
         );
         let rsi = sql_try(base.cast(), || f2t_srf_begin(fcinfo));
-        sql_try(base.cast(), || {
-            sift_inspect_expect(
-                sift_pg_rel_oid(summary),
-                c"sift_scope".as_ptr(),
-                ptr::null(),
-            )
-        });
+        let mut eb = sift_abi::SiftErrBuf::default();
+        let st = sift_pg_scope_test_inspect_expect(
+            c"sift_scope".as_ptr(),
+            u64::from(sift_pg_rel_oid(summary)),
+            &mut eb,
+        );
+        crate::pg_try_rs(base.cast(), sift_pg_base::pg::error::check_status(st, &eb));
         crate::pg_try_rs(
             base.cast(),
             crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(base.cast()),

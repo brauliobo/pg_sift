@@ -290,7 +290,12 @@ impl Pck2Cache {
         }
     }
 
-    fn locate_block(&self, member: i64, hint_bidx: &mut usize, hint_idx: &mut usize) -> Option<usize> {
+    fn locate_block(
+        &self,
+        member: i64,
+        hint_bidx: &mut usize,
+        hint_idx: &mut usize,
+    ) -> Option<usize> {
         let nb = self.first_members.len();
         if nb == 0 {
             return None;

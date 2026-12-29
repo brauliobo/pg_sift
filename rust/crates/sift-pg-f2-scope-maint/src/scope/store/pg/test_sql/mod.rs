@@ -242,7 +242,8 @@ pub(super) unsafe fn text_with_length(data: *const u8, length: i64) -> usize {
 pub(super) unsafe fn float_array(data: *const u8, length: i64) -> usize {
     unsafe {
         sql_try(ptr::null_mut(), || {
-            sift_construct_float8_array(data.cast_mut().cast(), length as core::ffi::c_int) as usize
+            construct_array_builtin(data.cast_mut().cast(), length as core::ffi::c_int, 701)
+                as usize
         })
     }
 }

@@ -2,6 +2,10 @@ use crate::preagg::derived::maintenance::{ConditionalLockRelation, ConditionalLo
 use crate::preagg::pdl::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use core::ffi::{c_char, c_int};
 use sift_abi::{HostRel, PgList};
+use sift_pg_base::pg::externs::{
+    CacheInvalidateRelcache, LockRelationOid, RelationGetIndexList, find_inheritance_children,
+    get_relname_relid, try_table_open,
+};
 use sift_pg_base::pg::{externs as pge, server as pgs};
 unsafe extern "C" {
     fn build_reloptions(
@@ -12,17 +16,11 @@ unsafe extern "C" {
         relopt_elems: *const u8,
         num_relopt_elems: c_int,
     ) -> *mut u8;
-    fn try_table_open(relid: u32, lockmode: c_int) -> *mut HostRel;
-    pub(crate) fn LockRelationOid(relid: u32, lockmode: c_int);
     fn LockRelation(rel: *mut HostRel, lockmode: c_int);
-    fn CacheInvalidateRelcache(rel: *mut HostRel);
     fn AcceptInvalidationMessages();
-    fn RelationGetIndexList(rel: *mut HostRel) -> *mut PgList;
     fn get_rel_relispartition(relid: u32) -> bool;
     fn get_partition_ancestors(relid: u32) -> *mut PgList;
     fn get_partition_parent(relid: u32, even_if_detached: bool) -> u32;
-    fn find_inheritance_children(parentrelId: u32, lockmode: c_int) -> *mut PgList;
-    fn get_relname_relid(relname: *const c_char, relnamespace: u32) -> u32;
     fn quote_qualified_identifier(qualifier: *const c_char, ident: *const c_char) -> *mut c_char;
     fn sift_index_ident(index: *mut HostRel) -> *const c_char;
     fn sift_col_set_option(index: *mut HostRel, name: *const c_char, value: *const c_char);

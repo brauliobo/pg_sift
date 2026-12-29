@@ -87,7 +87,6 @@ postgres/ast/rank.c	loop	first_same_group r3_simd_key0_op sift_pg_first_before_h
 postgres/ast/rank.c	loop*2	sift_pg_first_pass_new
 postgres/ast/rank.c	loop*3	sift_pg_rows_init
 postgres/ast/copy.c	allocate	sift_row_regex
-postgres/ast/copy.c	loop	sift_ile_int_list
 postgres/ast/inspect.c		sift_ca_phase
 postgres/ast/inspect.c	allocate*2 loop	sift_ca_numeric
 postgres/ast/inspect.c	loop	sift_ca_stats sift_vx_constant sift_vx_index sift_vx_literal

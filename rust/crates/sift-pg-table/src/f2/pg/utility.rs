@@ -24,7 +24,6 @@ unsafe extern "C" {
         relation: *mut sift_abi::HostRel,
         attr_kind: i32,
     ) -> *mut sift_abi::PgBitmapset;
-    fn construct_array_builtin(elems: *mut u64, nelems: i32, elmtype: u32) -> *mut u8;
 }
 
 pg_try! {
@@ -33,7 +32,7 @@ pg_try! {
     form_tuple(in_descriptor: *mut sift_abi::PgTupleDesc, in_values: *mut u64, in_nulls: *mut bool) -> *mut HeapTupleData => heap_form_tuple(in_descriptor, in_values, in_nulls);
     deform_tuple(in_descriptor: *mut sift_abi::PgTupleDesc, in_tuple: *mut HeapTupleData, in_values: *mut u64, in_nulls: *mut bool) => heap_deform_tuple(in_tuple, in_descriptor, in_values, in_nulls);
     identity_attrs(in_relation: *mut sift_abi::HostRel) -> *mut sift_abi::PgBitmapset => RelationGetIndexAttrBitmap(in_relation, 2);
-    names_array(in_values: *mut u64, in_number: i32) -> usize => construct_array_builtin(in_values, in_number, 25) as usize;
+    names_array(in_values: *mut u64, in_number: i32) -> usize => sift_pg_base::pg::externs::construct_array_builtin(in_values.cast(), in_number, 25) as usize;
 }
 sift_pg_base::pg_extern! {
     pub fn sift_table_pg_index_delete_info(in_relation: *mut sift_abi::HostRel, tm_indexdeleteop: *mut TmIndexDeleteOp, out_visibility: *mut *mut GlobalVisState, out_count: *mut i32);

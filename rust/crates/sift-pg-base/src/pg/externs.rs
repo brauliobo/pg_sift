@@ -574,4 +574,11 @@ unsafe extern "C" {
         sysscan: *mut sift_abi::handles::SysScanDescData,
     ) -> *mut sift_abi::handles::HeapTupleData;
     pub fn systable_endscan(sysscan: *mut sift_abi::handles::SysScanDescData);
+    pub fn CacheInvalidateRelcache(rel: *mut sift_abi::HostRel);
+    pub fn LockRelationOid(relid: u32, lockmode: c_int);
+    pub fn RelationGetIndexList(rel: *mut sift_abi::HostRel) -> *mut sift_abi::PgList;
+    pub fn construct_array_builtin(elems: *mut usize, nelems: c_int, elmtype: u32) -> *mut u8;
+    pub fn find_inheritance_children(parentrelid: u32, lockmode: c_int) -> *mut sift_abi::PgList;
+    pub fn get_relname_relid(relname: *const c_char, relnamespace: u32) -> u32;
+    pub fn try_table_open(relid: u32, lockmode: c_int) -> *mut sift_abi::HostRel;
 }
