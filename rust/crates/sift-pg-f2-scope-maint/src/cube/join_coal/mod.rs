@@ -23,7 +23,7 @@ use crate::f2::cube::delta::need_all_mask;
 use crate::f2::cube::dirty::mm_any;
 use crate::f2::cube::object::{sift_bloom_add, sift_bloom_blocks, sift_rs_f2a_scope_root_ordinal};
 use crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id;
-use crate::f2::cube::part_contrib_codec::load_cold;
+use crate::f2::cube::part_contrib_codec::load_cold_opts;
 use crate::f2::cube::wire::si_append;
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err, set_err_hint};
 use core::ffi::c_char;

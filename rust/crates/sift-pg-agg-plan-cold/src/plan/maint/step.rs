@@ -65,13 +65,18 @@ pub unsafe fn sift_rs_maint_classify_pg_error(
     skip_out: &mut u32,
     step_out: &mut u32,
 ) -> bool {
-    let (has_quar, has_reloc) = if message.is_null() {
-        (false, false)
+    let (has_quar, has_reloc, has_build_mismatch) = if message.is_null() {
+        (false, false, false)
     } else {
         let s = unsafe { CStr::from_ptr(message) }.to_string_lossy();
-        (s.contains("quarantined"), s.contains("relocation"))
+        (
+            s.contains("quarantined"),
+            s.contains("relocation"),
+            s.contains("differs from build"),
+        )
     };
-    let (skip, step, transient) = classify_pg_step_error(sqlerrcode, has_quar, has_reloc);
+    let (skip, step, transient) =
+        classify_pg_step_error(sqlerrcode, has_quar, has_reloc, has_build_mismatch);
     *skip_out = skip as u32;
     *step_out = step as u32;
     transient

@@ -325,11 +325,12 @@ unsafe fn refresh_try_body(arg: *mut c_void) {
         }
         let mut parts = SIFT_MSTEP_DONE;
         let mut scope = SIFT_MSTEP_DONE;
-        if !c.step.is_null()
-            && !building
-            && !c.base_rel.is_null()
-            && sift_derived_defers_to_backpressure(&*c.previous)
-            && sift_host_derived_backpressure(c.index)
+        if should_defer_to_backpressure(
+            !c.step.is_null(),
+            !c.base_rel.is_null(),
+            building,
+            sift_derived_defers_to_backpressure(&*c.previous),
+        ) && sift_host_derived_backpressure(c.index)
         {
             parts = SIFT_MSTEP_DEFERRED;
         } else {
@@ -661,4 +662,14 @@ pub(crate) unsafe fn sift_derived_refresh(
         LAST_REFRESH_PAYLOAD_UNCHANGED.store(unch, Ordering::Relaxed);
         ctx.changed
     }
+}
+
+#[inline]
+pub const fn should_defer_to_backpressure(
+    has_step: bool,
+    has_base: bool,
+    building: bool,
+    defers_incremental: bool,
+) -> bool {
+    has_step && has_base && (building || defers_incremental)
 }

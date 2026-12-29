@@ -325,12 +325,9 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         let has_time = time_leaf >= 0;
         let dual = (m0_flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let ns = nsrc as usize;
-        let mut total_keys = 0u64;
-        let mut pos = vec![0u32; ns];
         let mut curs: Vec<SiftPcontribCursorC> = vec![SiftPcontribCursorC::default(); ns];
         for s in 0..ns {
             let ms = *metas.add(s);
-            total_keys += u64::from((*ms).hdr.nkeys);
             let st = sift_rs_f2a_pcontrib_cursor_init(&mut curs[s], ms, err);
             if !st.is_ok() {
                 pfree(metas.cast_mut());
@@ -344,62 +341,43 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
             return st;
         }
         let sources = sift_pg_base::guard::opt_slice(metas, ns);
-        let mut dst_ord = 0u32;
-        let mut status = SiftStatus::Ok;
-        for _step in 0..total_keys {
-            let mut have = false;
-            let mut min_key = 0i64;
-            for (s, &ms) in sources.iter().enumerate() {
-                if pos[s] >= (*ms).hdr.nkeys {
-                    continue;
+        let err_ptr: *mut SiftErrBuf = err;
+        let status = match sift_f2_cube::part_local::merge_sorted_sources(
+            ns,
+            |s, ord| {
+                let ms = sources[s];
+                if ord >= (*ms).hdr.nkeys {
+                    return Ok(None);
                 }
                 let mut r = SiftScopeL2RootC::default();
-                status = sift_f2a_scope_root_at(ms, pos[s], &mut r, err);
-                if !status.is_ok() {
-                    break;
+                let st = sift_f2a_scope_root_at(ms, ord, &mut r, err_ptr);
+                if !st.is_ok() {
+                    return Err(st);
                 }
-                if !have || r.scope_key < min_key {
-                    min_key = r.scope_key;
-                    have = true;
+                Ok(Some((r.scope_key, r)))
+            },
+            |dst_ord, s, ord, rbuf| {
+                let st = sift_rs_f2a_pcw_copy_key_filtered(SiftRsF2aPcwCopyKeyFilteredArgs {
+                    w: pcw,
+                    dst_ord,
+                    src: sources[s],
+                    src_root: rbuf,
+                    src_ord: ord,
+                    skip_parts: ptr::null(),
+                    nskip: 0,
+                    cur: &mut curs[s],
+                    skip_single_part: false,
+                    err: err_ptr,
+                });
+                if !st.is_ok() {
+                    return Err(st);
                 }
-            }
-            if !status.is_ok() || !have {
-                break;
-            }
-            for (s, &ms) in sources.iter().enumerate() {
-                if pos[s] >= (*ms).hdr.nkeys {
-                    continue;
-                }
-                let mut rbuf = SiftScopeL2RootC::default();
-                status = sift_f2a_scope_root_at(ms, pos[s], &mut rbuf, err);
-                if !status.is_ok() {
-                    break;
-                }
-                if rbuf.scope_key == min_key {
-                    let ord = pos[s];
-                    pos[s] += 1;
-                    status = sift_rs_f2a_pcw_copy_key_filtered(SiftRsF2aPcwCopyKeyFilteredArgs {
-                        w: pcw,
-                        dst_ord,
-                        src: ms,
-                        src_root: &rbuf,
-                        src_ord: ord,
-                        skip_parts: ptr::null(),
-                        nskip: 0,
-                        cur: &mut curs[s],
-                        skip_single_part: false,
-                        err,
-                    });
-                    if !status.is_ok() {
-                        break;
-                    }
-                }
-            }
-            if !status.is_ok() {
-                break;
-            }
-            dst_ord += 1;
-        }
+                Ok(())
+            },
+        ) {
+            Ok(_) => SiftStatus::Ok,
+            Err(st) => st,
+        };
         pfree(metas.cast_mut());
         crate::try_status!(status);
         sift_rs_f2a_pcw_finish(pcw, shape, has_time, dual, true, out_sec, err)

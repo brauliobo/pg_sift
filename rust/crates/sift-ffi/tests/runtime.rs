@@ -1,6 +1,6 @@
 use sift_maint::step_policy::{
     BackendRelHold, BackendRelHoldTable, CapacityBlockerMessageArgs, DrainHoldStack, RssTrimAction,
-    StepLockWatch, WorkerBlockerMessageArgs, capacity_blocker_message, classify_pg_step_error,
+    StepLockWatch, capacity_blocker_message, classify_pg_step_error,
     decide_rss_trim, derived_trigger_name, format_rebuild_reasons, kind_backoff_ms,
     maint_pool_name, pacer_mode_name, pg_sqlstate, step_uses_row_exclusive_lock,
     worker_blocker_message,
@@ -40,31 +40,35 @@ fn test_maint_rss_trim_policy() {
 #[test]
 fn test_maint_step_error_classification_and_locks() {
     assert_eq!(
-        classify_pg_step_error(pg_sqlstate(b"55P03"), false, false),
+        classify_pg_step_error(pg_sqlstate(b"55P03"), false, false, false),
         (SkipReason::LockBusy, StepOutcome::Busy, true)
     );
     assert_eq!(
-        classify_pg_step_error(pg_sqlstate(b"40P01"), false, false),
+        classify_pg_step_error(pg_sqlstate(b"40P01"), false, false, false),
         (SkipReason::LockBusy, StepOutcome::Busy, true)
     );
     assert_eq!(
-        classify_pg_step_error(pg_sqlstate(b"57014"), false, false),
+        classify_pg_step_error(pg_sqlstate(b"57014"), false, false, false),
         (SkipReason::LockBusy, StepOutcome::Busy, true)
     );
     assert_eq!(
-        classify_pg_step_error(pg_sqlstate(b"72000"), false, false),
+        classify_pg_step_error(pg_sqlstate(b"72000"), false, false, false),
         (SkipReason::SnapshotHeld, StepOutcome::Deferred, true)
     );
     assert_eq!(
-        classify_pg_step_error(pg_sqlstate(b"0A000"), false, false),
+        classify_pg_step_error(pg_sqlstate(b"0A000"), false, false, false),
         (SkipReason::UnsupportedCap, StepOutcome::Deferred, true)
     );
     assert_eq!(
-        classify_pg_step_error(pg_sqlstate(b"55000"), true, false),
+        classify_pg_step_error(pg_sqlstate(b"55000"), true, false, false),
         (SkipReason::DepQuarantined, StepOutcome::Deferred, true)
     );
     assert_eq!(
-        classify_pg_step_error(pg_sqlstate(b"53000"), false, true),
+        classify_pg_step_error(pg_sqlstate(b"55000"), false, false, true),
+        (SkipReason::UnsupportedCap, StepOutcome::Deferred, true)
+    );
+    assert_eq!(
+        classify_pg_step_error(pg_sqlstate(b"53000"), false, true, false),
         (
             SkipReason::InsufficientRelocSpace,
             StepOutcome::Deferred,
@@ -72,9 +76,46 @@ fn test_maint_step_error_classification_and_locks() {
         )
     );
     assert_eq!(
-        classify_pg_step_error(pg_sqlstate(b"XX000"), false, false),
+        classify_pg_step_error(pg_sqlstate(b"XX000"), false, false, false),
         (SkipReason::Error, StepOutcome::Failed, false)
     );
+    assert_eq!(
+        classify_pg_step_error(pg_sqlstate(b"55000"), false, false, false),
+        (SkipReason::Error, StepOutcome::Failed, false)
+    );
+    #[cfg(feature = "host-pg")]
+    {
+        let mut skip_out = 0u32;
+        let mut step_out = 0u32;
+        let mismatch_msg =
+            c"pg_sift build a of this worker differs from build b of the process that started it";
+        // SAFETY: valid NUL-terminated C string and stack output pointers.
+        let mismatch_transient = unsafe {
+            sift_pg_agg_plan_cold::plan::maint::step::sift_rs_maint_classify_pg_error(
+                pg_sqlstate(b"55000"),
+                mismatch_msg.as_ptr(),
+                &mut skip_out,
+                &mut step_out,
+            )
+        };
+        assert!(mismatch_transient);
+        assert_eq!(skip_out, SkipReason::UnsupportedCap as u32);
+        assert_eq!(step_out, StepOutcome::Deferred as u32);
+
+        let generic_msg = c"generic prereq error";
+        // SAFETY: valid NUL-terminated C string and stack output pointers.
+        let generic_transient = unsafe {
+            sift_pg_agg_plan_cold::plan::maint::step::sift_rs_maint_classify_pg_error(
+                pg_sqlstate(b"55000"),
+                generic_msg.as_ptr(),
+                &mut skip_out,
+                &mut step_out,
+            )
+        };
+        assert!(!generic_transient);
+        assert_eq!(skip_out, SkipReason::Error as u32);
+        assert_eq!(step_out, StepOutcome::Failed as u32);
+    }
     assert!(step_uses_row_exclusive_lock(0, 0));
     assert!(step_uses_row_exclusive_lock(5, 0));
     assert!(step_uses_row_exclusive_lock(3, 42));
@@ -138,7 +179,7 @@ fn test_maint_hold_tables_and_formatting() {
         .is_some_and(|m| m.contains("max_maint_workers is 0"))
     );
     assert_eq!(
-        worker_blocker_message(WorkerBlockerMessageArgs {
+        worker_blocker_message(CapacityBlockerMessageArgs {
             configured_max: 4,
             effective_max: 4,
             mode: MaintMode::Dynamic,
@@ -224,4 +265,32 @@ fn test_planner_and_scope_runtime_helpers() {
     let (hi, lo) = split_i64_hi_lo(-123_456_789_012_345);
     assert_eq!(join_i64_hi_lo(hi, lo), -123_456_789_012_345);
     assert!(scope_parallel_body_cost(4, false, true, true, 100.0, 10_000.0) < 10_000.0);
+}
+
+#[cfg(feature = "host-pg")]
+#[test]
+fn test_derived_maint_restart_self_heal_and_reclaim_policies() {
+    use sift_pg_f2_scope::preagg::derived_maint_api::maint_step::{
+        restart_self_heal_needed, should_reclaim_after_step,
+    };
+    use sift_pg_f2_scope::preagg::derived_maint_api::step::should_defer_to_backpressure;
+
+    // Self-heal on-disk failures_consec > 0 on maintenance restart.
+    assert!(restart_self_heal_needed(true, 1));
+    assert!(restart_self_heal_needed(true, 5));
+    assert!(!restart_self_heal_needed(true, 0));
+    assert!(!restart_self_heal_needed(false, 3));
+
+    // Quarantine backpressure must remain active during building.
+    assert!(should_defer_to_backpressure(true, true, true, false));
+    assert!(should_defer_to_backpressure(true, true, false, true));
+    assert!(!should_defer_to_backpressure(true, true, false, false));
+    assert!(!should_defer_to_backpressure(false, true, true, true));
+    assert!(!should_defer_to_backpressure(true, false, true, true));
+
+    // FSM reclaim must run unconditionally after SIFT_MSTEP_MORE even when spent == true.
+    assert!(should_reclaim_after_step(true, true, true, false, false));
+    assert!(should_reclaim_after_step(false, true, true, true, false));
+    assert!(!should_reclaim_after_step(true, false, true, false, true));
+    assert!(should_reclaim_after_step(true, false, false, false, true));
 }

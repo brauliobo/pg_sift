@@ -212,6 +212,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
                             old_ord: pl.old_ord,
                             fbuf: has_f.then_some(&fbuf),
                             wide,
+                            allow_part_local: track_pcontrib,
                             emitted: &mut emitted,
                             err,
                         })

@@ -42,6 +42,23 @@ use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+
+#[inline]
+pub const fn restart_self_heal_needed(check_refresh_mode: bool, failures_consec: u32) -> bool {
+    check_refresh_mode && failures_consec > 0
+}
+
+#[inline]
+pub const fn should_reclaim_after_step(
+    changed: bool,
+    step_more: bool,
+    spent: bool,
+    fresh_tail: bool,
+    standby_ok: bool,
+) -> bool {
+    step_more || (changed && !spent && !fresh_tail && standby_ok)
+}
+
 unsafe fn derived_needs_refresh_impl(
     index: *mut sift_abi::HostRel,
     heap: *mut sift_abi::HostRel,
@@ -64,6 +81,9 @@ unsafe fn derived_needs_refresh_impl(
         let mut ledger = SiftDerivedLedger::default();
         sift_derived_ledger_read(index, meta_buf.as_ptr().cast(), &mut ledger, true);
         sift_horizon_read_unguard(index, guarded);
+        if restart_self_heal_needed(check_refresh_mode, meta_snap.failures_consec) {
+            return true;
+        }
         let by_state = sift_derived_needs_by_state(
             ledger.header.derived_state,
             async_b,
@@ -266,8 +286,14 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
             if have_meta_after {
                 sift_fsm_meta_pool_drain(open.index);
             }
-            if changed && !spent && !fresh_tail && sift_host_derived_tail_shrink_standby(open.index)
-            {
+            let step_more = step == SIFT_MSTEP_MORE;
+            if should_reclaim_after_step(
+                changed,
+                step_more,
+                spent,
+                fresh_tail,
+                !step_more && sift_host_derived_tail_shrink_standby(open.index),
+            ) {
                 sift_fsm_reclaim_maintenance(open.index);
             }
             if res.is_null() && step == SIFT_MSTEP_DONE && derived_reclaim_due(open.index) {

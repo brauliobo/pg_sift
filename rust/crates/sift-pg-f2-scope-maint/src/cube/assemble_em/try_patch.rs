@@ -260,6 +260,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                             old_ord: pl.old_ord,
                             fbuf: has_f.then_some(&fbuf),
                             wide,
+                            allow_part_local: track_pcontrib,
                             emitted: &mut _emitted,
                             err,
                         },

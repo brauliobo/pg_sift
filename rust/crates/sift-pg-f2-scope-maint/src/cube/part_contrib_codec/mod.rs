@@ -132,6 +132,15 @@ impl ColdTables {
         has_time: bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
+        unsafe { self.ensure_opts(shape, has_time, true, err) }
+    }
+    pub(crate) unsafe fn ensure_opts(
+        &mut self,
+        shape: SiftScopeShapeC,
+        has_time: bool,
+        need_days: bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus {
         if !self.all.is_null() {
             return SiftStatus::Ok;
         }
@@ -149,10 +158,12 @@ impl ColdTables {
                     palloc(size_of::<SiftScopeMonthTableC>(), false).cast::<SiftScopeMonthTableC>();
                 sift_smonth_init(mp);
                 self.months = mp;
-                let dp =
-                    palloc(size_of::<SiftScopeDayTableC>(), false).cast::<SiftScopeDayTableC>();
-                sift_sday_init(dp);
-                self.days = dp;
+                if need_days {
+                    let dp =
+                        palloc(size_of::<SiftScopeDayTableC>(), false).cast::<SiftScopeDayTableC>();
+                    sift_sday_init(dp);
+                    self.days = dp;
+                }
             }
         }
         SiftStatus::Ok

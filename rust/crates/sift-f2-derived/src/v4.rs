@@ -71,17 +71,34 @@ pub(crate) struct V4LeafPack {
     stamps: Vec<[SiftConnStamp; 2]>,
     /// Committed LZ4 image for the current accepted record set.
     /// NEVER mutated in place during speculative compression!
-    committed_lz4: Option<Vec<u8>>,
+    committed_lz4: Vec<u8>,
+    has_lz4: bool,
+}
+
+/// Reusable scratch buffers for [`V4LeafPack::pack_raw_slice`] to avoid
+/// per-leaf and per-LZ4-attempt heap allocations.
+#[derive(Default)]
+pub(crate) struct V4PackScratch {
+    pub(crate) pack: V4LeafPack,
+    raw_buf: Vec<u8>,
+    lz4_buf: Vec<u8>,
+    marks: Vec<(usize, usize, usize)>,
+}
+
+impl V4PackScratch {
+    pub(crate) fn emit(&mut self, dst: &mut [u8]) -> Result<usize, SiftError> {
+        self.pack.emit(dst, &mut self.raw_buf)
+    }
 }
 
 impl V4LeafPack {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    #[inline]
-    pub fn len(&self) -> usize {
-        self.slices.len()
+    pub fn clear(&mut self) {
+        self.slices.clear();
+        self.compact.clear();
+        self.full.clear();
+        self.stamps.clear();
+        self.committed_lz4.clear();
+        self.has_lz4 = false;
     }
 
     #[inline]
@@ -90,121 +107,104 @@ impl V4LeafPack {
             ncompact: self.compact.len() as u16,
             nfull: self.full.len() as u16,
             nstamps: self.stamps.len() as u16,
-            flags: if self.committed_lz4.is_some() {
-                V4_LEAF_FLAG_LZ4
-            } else {
-                0
-            },
+            flags: if self.has_lz4 { V4_LEAF_FLAG_LZ4 } else { 0 },
         }
     }
 
     pub(crate) fn raw_bytes(&self) -> usize {
-        self.slices.len() * SiftDerivedSliceRecord::WIRE_SIZE
-            + self.compact.len() * DerivedCompactPart::WIRE_SIZE
-            + self.full.len() * SIFT_PART_DESC_WIRE_SIZE
-            + self.stamps.len() * LOOKUP_CERT_BYTES
+        raw_bytes_for(
+            self.slices.len(),
+            self.compact.len(),
+            self.full.len(),
+            self.stamps.len(),
+        )
     }
 
     pub(crate) fn disk_bytes(&self) -> usize {
-        match &self.committed_lz4 {
-            Some(buf) => buf.len(),
-            None => self.raw_bytes(),
+        if self.has_lz4 {
+            self.committed_lz4.len()
+        } else {
+            self.raw_bytes()
         }
     }
 
-    pub(crate) fn serialize_raw(&self) -> Result<Vec<u8>, SiftError> {
-        let mut raw = vec![0u8; self.raw_bytes()];
+    fn serialize_prefix_into(
+        &self,
+        ns: usize,
+        nc: usize,
+        nf: usize,
+        nst: usize,
+        raw: &mut Vec<u8>,
+    ) -> Result<(), SiftError> {
+        let need = raw_bytes_for(ns, nc, nf, nst);
+        raw.resize(need, 0);
         let mut off = 0usize;
         encode_packed(
-            &mut raw,
+            raw,
             &mut off,
-            &self.slices,
+            &self.slices[..ns],
             SiftDerivedSliceRecord::WIRE_SIZE,
             |x, b| x.encode(b),
         )?;
         encode_packed(
-            &mut raw,
+            raw,
             &mut off,
-            &self.compact,
+            &self.compact[..nc],
             DerivedCompactPart::WIRE_SIZE,
             |x, b| x.encode(b),
         )?;
         encode_packed(
-            &mut raw,
+            raw,
             &mut off,
-            &self.full,
+            &self.full[..nf],
             SIFT_PART_DESC_WIRE_SIZE,
             |x, b| x.encode(b),
         )?;
-        encode_packed(
-            &mut raw,
-            &mut off,
-            &self.stamps,
-            LOOKUP_CERT_BYTES,
-            |st, b| {
-                st[0].encode(&mut b[..16])?;
-                st[1].encode(&mut b[16..32])
-            },
-        )?;
-        Ok(raw)
+        encode_packed(raw, &mut off, &self.stamps[..nst], LOOKUP_CERT_BYTES, |st, b| {
+            st[0].encode(&mut b[..16])?;
+            st[1].encode(&mut b[16..32])
+        })?;
+        Ok(())
     }
 
-    /// Speculative LZ4 compression writing into caller-supplied `scratch`.
-    ///
-    /// Swaps into `self.committed_lz4` ONLY on `Ok(clen)` where `clen > 0` and
-    /// `clen <= max_payload`. On overflow or host error, `self.committed_lz4`
-    /// remains 100% untouched (eliminates `ledger_dir_v4_write.c:143`).
-    pub(crate) fn try_pack_lz4<C: Lz4Codec + ?Sized>(
+    /// Speculative LZ4 compression of the first `ns` slices using caller-supplied
+    /// scratch buffers. Commits into `self.committed_lz4` ONLY on `Ok(clen)` where
+    /// `0 < clen <= max_payload`.
+    fn try_pack_lz4_prefix<C: Lz4Codec + ?Sized>(
         &mut self,
+        ns: usize,
+        marks: &[(usize, usize, usize)],
         codec: &C,
         max_payload: usize,
-        scratch: &mut Vec<u8>,
+        raw_buf: &mut Vec<u8>,
+        lz4_buf: &mut Vec<u8>,
     ) -> bool {
-        let Ok(raw) = self.serialize_raw() else {
-            return false;
-        };
-        if raw.is_empty() || max_payload == 0 {
+        if ns == 0 || max_payload == 0 {
             return false;
         }
-        scratch.resize(max_payload, 0);
-        match codec.lz4_compress(&raw, scratch) {
+        let (nc, nf, nst) = marks[ns - 1];
+        if self
+            .serialize_prefix_into(ns, nc, nf, nst, raw_buf)
+            .is_err()
+        {
+            return false;
+        }
+        if raw_buf.is_empty() {
+            return false;
+        }
+        lz4_buf.resize(max_payload, 0);
+        match codec.lz4_compress(raw_buf, lz4_buf) {
             Ok(clen) if clen > 0 && clen <= max_payload => {
-                scratch.truncate(clen);
-                let dst = self.committed_lz4.get_or_insert_with(Vec::new);
-                dst.clear();
-                dst.extend_from_slice(scratch);
+                self.committed_lz4.clear();
+                self.committed_lz4.extend_from_slice(&lz4_buf[..clen]);
+                self.has_lz4 = true;
                 true
             }
             _ => false,
         }
     }
 
-    /// Attempts to append `record` into the V4 leaf within `max_payload` bytes.
-    ///
-    /// If adding `record` exceeds both raw and LZ4 capacities, rolls back the
-    /// metadata vectors while leaving any previously committed LZ4 image intact.
-    pub(crate) fn try_add<C: Lz4Codec + ?Sized>(
-        &mut self,
-        codec: &C,
-        record: &DerivedRecord,
-        max_payload: usize,
-        allow_lz4: bool,
-        scratch: &mut Vec<u8>,
-    ) -> bool {
-        let max_n = if allow_lz4 {
-            V4_LEAF_LZ4_CAP
-        } else {
-            V4_LEAF_CAP
-        };
-        if self.slices.len() >= max_n {
-            return false;
-        }
-
-        let prev_n = self.slices.len();
-        let prev_ncompact = self.compact.len();
-        let prev_nfull = self.full.len();
-        let prev_nstamps = self.stamps.len();
-
+    fn try_push_meta(&mut self, record: &DerivedRecord) -> bool {
         let mut slice_flags = 0u16;
         let mut add_stamp: Option<[SiftConnStamp; 2]> = None;
         if record.stamps_nonzero() {
@@ -274,26 +274,122 @@ impl V4LeafPack {
             part_slot,
             slice_flags,
         });
+        true
+    }
 
-        let raw_len = self.raw_bytes();
-        if raw_len <= max_payload && self.slices.len() <= V4_LEAF_CAP {
-            self.committed_lz4 = None;
-            return true;
+    fn truncate_to(&mut self, ns: usize, marks: &[(usize, usize, usize)]) {
+        if ns == 0 {
+            self.slices.clear();
+            self.compact.clear();
+            self.full.clear();
+            self.stamps.clear();
+        } else {
+            let (nc, nf, nst) = marks[ns - 1];
+            self.slices.truncate(ns);
+            self.compact.truncate(nc);
+            self.full.truncate(nf);
+            self.stamps.truncate(nst);
         }
-        if allow_lz4 && self.try_pack_lz4(codec, max_payload, scratch) {
-            return true;
+    }
+
+    /// Packs the maximal prefix of `raws` fitting within `max_payload` bytes.
+    ///
+    /// When `exact_only` is true, returns `raws.len()` if all records fit or `0`
+    /// immediately without binary searching a shorter prefix (used for coalescing
+    /// and single-root-leaf checks).
+    ///
+    /// When `allow_lz4` is enabled and raw size exceeds `max_payload`, attempts
+    /// the full candidate chunk first and falls back to binary search (`O(log L)`
+    /// LZ4 calls instead of `O(L)`), reusing scratch buffers across attempts.
+    pub(crate) fn pack_raw_slice<C: Lz4Codec + ?Sized>(
+        scratch: &mut V4PackScratch,
+        codec: &C,
+        raws: &[[u8; 384]],
+        max_payload: usize,
+        allow_lz4: bool,
+        exact_only: bool,
+    ) -> Result<usize, SiftError> {
+        let V4PackScratch {
+            pack,
+            raw_buf,
+            lz4_buf,
+            marks,
+        } = scratch;
+        pack.clear();
+        marks.clear();
+
+        let max_n = if allow_lz4 {
+            V4_LEAF_LZ4_CAP
+        } else {
+            V4_LEAF_CAP
+        };
+        if exact_only && raws.len() > max_n {
+            return Ok(0);
+        }
+        let limit = raws.len().min(max_n);
+        let mut raw_fit = 0usize;
+
+        for r in &raws[..limit] {
+            let rec = DerivedRecord::decode(r)?;
+            let prev = (
+                pack.slices.len(),
+                pack.compact.len(),
+                pack.full.len(),
+                pack.stamps.len(),
+            );
+            if !pack.try_push_meta(&rec) {
+                break;
+            }
+            let raw_len = pack.raw_bytes();
+            if raw_len <= max_payload && pack.slices.len() <= V4_LEAF_CAP {
+                raw_fit = pack.slices.len();
+                marks.push((pack.compact.len(), pack.full.len(), pack.stamps.len()));
+            } else if !allow_lz4 {
+                pack.slices.truncate(prev.0);
+                pack.compact.truncate(prev.1);
+                pack.full.truncate(prev.2);
+                pack.stamps.truncate(prev.3);
+                break;
+            } else {
+                marks.push((pack.compact.len(), pack.full.len(), pack.stamps.len()));
+            }
         }
 
-        // Roll back metadata; `self.committed_lz4` was never touched on failure!
-        self.slices.truncate(prev_n);
-        self.compact.truncate(prev_ncompact);
-        self.full.truncate(prev_nfull);
-        self.stamps.truncate(prev_nstamps);
-        false
+        let cand = pack.slices.len();
+        if exact_only && cand < raws.len() {
+            return Ok(0);
+        }
+        if cand == 0 || cand == raw_fit {
+            return Ok(cand);
+        }
+
+        if pack.try_pack_lz4_prefix(cand, marks, codec, max_payload, raw_buf, lz4_buf) {
+            return Ok(cand);
+        }
+        if exact_only {
+            return Ok(0);
+        }
+
+        let mut lo = raw_fit;
+        let mut hi = cand;
+        while lo + 1 < hi {
+            let mid = lo + (hi - lo) / 2;
+            if pack.try_pack_lz4_prefix(mid, marks, codec, max_payload, raw_buf, lz4_buf) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        pack.truncate_to(lo, marks);
+        if lo == raw_fit {
+            pack.has_lz4 = false;
+            pack.committed_lz4.clear();
+        }
+        Ok(lo)
     }
 
     /// Serializes `DerivedV4LeafHeader` + leaf body (raw or committed LZ4) into `dst`.
-    pub fn emit(&self, dst: &mut [u8]) -> Result<usize, SiftError> {
+    pub fn emit(&self, dst: &mut [u8], raw_buf: &mut Vec<u8>) -> Result<usize, SiftError> {
         let body_len = self.disk_bytes();
         let total = DerivedV4LeafHeader::WIRE_SIZE + body_len;
         if dst.len() < total {
@@ -304,14 +400,28 @@ impl V4LeafPack {
         }
         self.header()
             .encode(&mut dst[..DerivedV4LeafHeader::WIRE_SIZE])?;
-        if let Some(lz4) = &self.committed_lz4 {
-            dst[DerivedV4LeafHeader::WIRE_SIZE..total].copy_from_slice(lz4);
+        if self.has_lz4 {
+            dst[DerivedV4LeafHeader::WIRE_SIZE..total].copy_from_slice(&self.committed_lz4);
         } else {
-            let raw = self.serialize_raw()?;
-            dst[DerivedV4LeafHeader::WIRE_SIZE..total].copy_from_slice(&raw);
+            self.serialize_prefix_into(
+                self.slices.len(),
+                self.compact.len(),
+                self.full.len(),
+                self.stamps.len(),
+                raw_buf,
+            )?;
+            dst[DerivedV4LeafHeader::WIRE_SIZE..total].copy_from_slice(raw_buf);
         }
         Ok(total)
     }
+}
+
+#[inline]
+fn raw_bytes_for(ns: usize, nc: usize, nf: usize, nst: usize) -> usize {
+    ns * SiftDerivedSliceRecord::WIRE_SIZE
+        + nc * DerivedCompactPart::WIRE_SIZE
+        + nf * SIFT_PART_DESC_WIRE_SIZE
+        + nst * LOOKUP_CERT_BYTES
 }
 
 struct DecodeV4SliceArgs<'a0, 'a1, 'a2, 'a3> {

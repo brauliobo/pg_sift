@@ -12,6 +12,37 @@ pub(crate) struct SiftRsF2aScopeMergeKeyRangeArgs<'a0, 'a1> {
     pub(crate) root_cx: *mut HostMemCtx,
     pub(crate) err: &'a1 mut SiftErrBuf,
 }
+unsafe fn merge_job_allow_part_local(jr: &SiftScopeMergeJobC) -> bool {
+    if jr.spec.is_null() {
+        return false;
+    }
+    // SAFETY: `jr.spec` is non-null and valid for the lifetime of the merge job.
+    let sp = unsafe { &*jr.spec };
+    let mut src_has_owners = false;
+    if !sp.source.is_null() {
+        let (mut _np, mut _mg) = (0u32, 0u64);
+        // SAFETY: `sp.source` is non-null and valid for the merge job.
+        unsafe {
+            sift_f2a_part_source_info(
+                sp.source.cast(),
+                &mut _np,
+                &mut _mg,
+                &mut src_has_owners,
+            );
+        }
+    }
+    let has_owners = !jr.part_ids.is_null() || src_has_owners;
+    if !has_owners || !crate::f2::cube::part_contrib::shape_needs_pcontrib(sp.shape) {
+        return false;
+    }
+    // SAFETY: `jr.part_ids` has `jr.nparts` elements when non-null; `sp.source` checked above.
+    unsafe {
+        crate::f2::cube::abi::part_ids_has_multi(sift_pg_base::guard::opt_slice(
+            jr.part_ids,
+            jr.nparts as usize,
+        )) || (!sp.source.is_null() && (*sp.source).multi_part_ids)
+    }
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
     SiftRsF2aScopeMergeKeyRangeArgs {
         job,
@@ -65,6 +96,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                 }
             }
         }
+        let allow_part_local = merge_job_allow_part_local(jr);
         let sliced_cb = sift_f2a_merge_sliced_ref_cb();
         for o in key_lo..key_hi {
             if !status.is_ok() {
@@ -166,6 +198,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                         nrings,
                         wide,
                         coalesce_nodes: true,
+                        allow_part_local,
                         ref_fn: ptr::null(),
                         ref_arg: ptr::null_mut(),
                         emitted_out: &mut _em,

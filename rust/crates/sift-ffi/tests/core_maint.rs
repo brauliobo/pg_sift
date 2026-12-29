@@ -31,7 +31,8 @@ use sift_pg_runtime::runtime::maint::sched::{
     CMaintCleanStamp, CMaintDbDir, CMaintDbState, CMaintLive, CMaintPartKey, CMaintRelHold,
     CMaintShmemView, CMaintSlot, CMaintTailSlot, CMaintWorkerSlot, CTailCursor,
     SIFT_MAINT_DB_DIR_CAP, SIFT_MAINT_DB_DIR_HASH, SIFT_MAINT_DB_DIR_WORDS, SIFT_MAINT_DBSTATE,
-    SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_BUCKETS, SIFT_MAINT_REL_HOLDS, sift_maint_rel_bucket,
+    SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_BUCKETS, SIFT_MAINT_REL_HOLDS,
+    SIFT_REFRESH_BUILDING_FAST, sift_maint_rel_bucket,
     sift_rs_maint_clean_get, sift_rs_maint_clean_set, sift_rs_maint_evict_victim,
     sift_rs_maint_idx_init, sift_rs_maint_idx_insert, sift_rs_maint_idx_remove,
     sift_rs_maint_tail_get, sift_rs_maint_tail_set,
@@ -498,5 +499,171 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
             &mut st_out
         ));
         assert_eq!(st_out.high_water, 12);
+    }
+}
+
+#[test]
+fn maint_derived_building_fast_no_starvation() {
+    let mut slots = vec![
+        CMaintSlot {
+            db: 0,
+            rel: 0,
+            kind: 0,
+            tier: 0,
+            state: 0,
+            rerun: 0,
+            score: 0,
+            part_id: 0,
+            enqueued_at: 0,
+            not_before: 0,
+            claimed_at: 0,
+            pid: 0,
+            generation: 0,
+            failures: 0,
+            crashes: 0,
+            phase: 0,
+            quanta: 0,
+            active_pos: 0,
+            last_sqlstate: 0,
+            done: 0,
+            total: 0,
+            bytes_written: 0,
+            inherited_failures: 0,
+            rel_prev: -1,
+            rel_next: -1,
+            db_prev: -1,
+            db_next: -1,
+            evict_pos: 0,
+            ready_pos: 0,
+            age_pos: 0,
+            db_dir_idx: u16::MAX,
+            heap_flags: 0,
+            last_skip: 0,
+            backoff_hits: 0,
+            backed_off: false,
+        };
+        MAINT_SLOTS
+    ];
+    let mut queued = vec![0u16; MAINT_SLOTS];
+    let mut claimed = vec![0u16; MAINT_SLOTS];
+    let mut live = vec![CMaintLive::default(); MAX_WORKERS];
+    let mut worker = vec![CMaintWorkerSlot::default(); MAX_WORKERS];
+    let mut dbstate = vec![CMaintDbState::default(); SIFT_MAINT_DBSTATE];
+    let mut db_dir = vec![CMaintDbDir::default(); SIFT_MAINT_DB_DIR_CAP];
+    let mut rel_holds = vec![CMaintRelHold::default(); SIFT_MAINT_REL_HOLDS];
+    let mut rel_head = vec![-1i32; SIFT_MAINT_REL_BUCKETS];
+    let mut db_dir_hash = vec![-1i16; SIFT_MAINT_DB_DIR_HASH];
+    let mut db_dir_free = vec![u64::MAX; SIFT_MAINT_DB_DIR_WORDS];
+    let mut dbstate_hash = vec![-1i16; SIFT_MAINT_DBSTATE_HASH];
+    let mut evict_heap = vec![0u16; MAINT_SLOTS];
+    let mut ready_max_hot = vec![0u16; MAINT_SLOTS];
+    let mut ready_max_cold = vec![0u16; MAINT_SLOTS];
+    let mut ready_age_hot = vec![0u16; MAINT_SLOTS];
+    let mut ready_age_cold = vec![0u16; MAINT_SLOTS];
+    let mut delay_heap = vec![0u16; MAINT_SLOTS];
+    let mut first_due = vec![0i64; MAINT_SLOTS];
+    let mut part_key = vec![CMaintPartKey { raw: [0u8; 40] }; MAINT_SLOTS];
+    let mut queued_tier = [0u32; 4];
+    let mut nevict = 0u32;
+    let mut ndelay = 0u32;
+    let mut nready_max = [0u32; 2];
+    let mut nready_age = [0u32; 2];
+    let mut db_dir_overflow = 0u32;
+    let mut dbstate_active = 0u32;
+    let mut nqueued = 0u32;
+    let mut nclaimed = 0u32;
+    let nqueued_building_fast = 1u32;
+    let mut rel_holds_active = 0u32;
+
+    part_key[0].raw[24] = SIFT_REFRESH_BUILDING_FAST;
+    part_key[1].raw[24] = 0;
+
+    let view = CMaintShmemView {
+        slot: slots.as_mut_ptr(),
+        queued: queued.as_mut_ptr(),
+        claimed: claimed.as_mut_ptr(),
+        live: live.as_mut_ptr(),
+        worker: worker.as_mut_ptr(),
+        dbstate: dbstate.as_mut_ptr(),
+        db_dir: db_dir.as_mut_ptr(),
+        rel_holds: rel_holds.as_mut_ptr(),
+        rel_head: rel_head.as_mut_ptr(),
+        db_dir_hash: db_dir_hash.as_mut_ptr(),
+        db_dir_free: db_dir_free.as_mut_ptr(),
+        dbstate_hash: dbstate_hash.as_mut_ptr(),
+        evict_heap: evict_heap.as_mut_ptr(),
+        ready_max_hot: ready_max_hot.as_mut_ptr(),
+        ready_max_cold: ready_max_cold.as_mut_ptr(),
+        ready_age_hot: ready_age_hot.as_mut_ptr(),
+        ready_age_cold: ready_age_cold.as_mut_ptr(),
+        delay_heap: delay_heap.as_mut_ptr(),
+        first_due: first_due.as_mut_ptr(),
+        part_key: part_key.as_ptr(),
+        queued_tier: queued_tier.as_mut_ptr(),
+        nevict: &mut nevict,
+        ndelay: &mut ndelay,
+        nready_max: nready_max.as_mut_ptr(),
+        nready_age: nready_age.as_mut_ptr(),
+        db_dir_overflow: &mut db_dir_overflow,
+        dbstate_active: &mut dbstate_active,
+        nqueued: &mut nqueued,
+        nclaimed: &mut nclaimed,
+        nqueued_building_fast: &nqueued_building_fast,
+        rel_holds_active: &mut rel_holds_active,
+        naptime_ms: 1000,
+        max_workers: 4,
+        max_derived_workers: 1,
+    };
+
+    // SAFETY: all vectors own the backing storage for the test duration.
+    unsafe {
+        sift_rs_maint_idx_init(&view);
+
+        // Slot 0: idx_a, building-fast with quanta = 1 (already served once), newer.
+        slots[0].db = 5;
+        slots[0].rel = 101;
+        slots[0].kind = MaintKind::DerivedRefresh as u8;
+        slots[0].tier = PacerTier::P2 as u8;
+        slots[0].state = SlotState::Queued as u8;
+        slots[0].quanta = 1;
+        slots[0].enqueued_at = 2000;
+
+        // Slot 1: idx_b, normal derived refresh with quanta = 0, older.
+        slots[1].db = 5;
+        slots[1].rel = 102;
+        slots[1].kind = MaintKind::DerivedRefresh as u8;
+        slots[1].tier = PacerTier::P2 as u8;
+        slots[1].state = SlotState::Queued as u8;
+        slots[1].quanta = 0;
+        slots[1].enqueued_at = 1000;
+
+        queued[0] = 0;
+        queued[1] = 1;
+        *view.nqueued = 2;
+        *view.queued_tier.add(PacerTier::P2 as usize) = 2;
+        sift_rs_maint_idx_insert(&view, 0, -1);
+        sift_rs_maint_idx_insert(&view, 1, -1);
+
+        // PICK_BEST (0): slot 0 already had a quantum, so older slot 1 must not starve.
+        assert_eq!(
+            sift_rs_maint_pick(&view, 5, true, false, 3000, 0, ptr::null()),
+            1
+        );
+        // Also verify heap-backed bucket_oldest path (db == 0).
+        assert_eq!(
+            sift_rs_maint_pick(&view, 0, true, false, 3000, 0, ptr::null()),
+            1
+        );
+
+        // When slot 0 has quanta == 0, it retains initial-admission priority.
+        slots[0].quanta = 0;
+        assert_eq!(
+            sift_rs_maint_pick(&view, 5, true, false, 3000, 0, ptr::null()),
+            0
+        );
+        assert_eq!(
+            sift_rs_maint_pick(&view, 0, true, false, 3000, 0, ptr::null()),
+            0
+        );
     }
 }

@@ -1,6 +1,13 @@
 #![forbid(unsafe_code)]
 
+#[allow(dead_code, unused_imports)]
+mod common;
+
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+
+use sift_f2_derived::v4::Lz4Codec;
 
 use sift_f2_derived::host_io::dir::write_v2_v3_dir_io;
 use sift_f2_derived::host_io::dir::{CountDirTouchedPagesArgs, count_dir_touched_pages};
@@ -446,4 +453,268 @@ fn ledger_queries_retirement_and_tail_decisions() {
     let (dr, reasons) = compute_full_part_dirty_rows(false, 500, 0, 0, 0, 0, false);
     assert_eq!(dr, 500);
     assert_ne!(reasons, 0);
+}
+
+#[derive(Default)]
+struct CountingLz4 {
+    compress_calls: AtomicUsize,
+    decompress_calls: AtomicUsize,
+}
+
+impl Lz4Codec for CountingLz4 {
+    fn lz4_compress(&self, src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError> {
+        self.compress_calls.fetch_add(1, Ordering::Relaxed);
+        common::lz4_block_compress(src, dst)
+    }
+
+    fn lz4_decompress(&self, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
+        self.decompress_calls.fetch_add(1, Ordering::Relaxed);
+        common::lz4_block_decompress(src, dst)
+    }
+}
+
+struct CountingReader {
+    items: Vec<[u8; 384]>,
+    get_raw_calls: usize,
+}
+
+impl DerivedRecReader for CountingReader {
+    fn get_raw(&mut self, idx: usize) -> Result<[u8; 384], SiftError> {
+        self.get_raw_calls += 1;
+        Ok(self.items[idx])
+    }
+}
+
+fn make_compact_raw_rec(
+    src_gen: u64,
+    derived_gen: u64,
+    granule: u32,
+    ngranules: u32,
+) -> [u8; 384] {
+    let mut r = DerivedRecord::default();
+    r.link.src_gen = src_gen;
+    r.link.derived_gen = derived_gen;
+    r.part.part_gen = derived_gen;
+    r.part.header_blk = 10 + (derived_gen as u32);
+    r.part.dv_blk = INVALID_BLOCK_NUMBER;
+    r.part.col_delta_blk = INVALID_BLOCK_NUMBER;
+    r.part.tid_min = u64::MAX;
+    r.part.ngranules = ngranules;
+    r.part.nrows = 100;
+    r.part.nbytes = 4096;
+    r.granule = granule;
+    let mut raw = [0u8; 384];
+    r.encode(&mut raw).expect("encode");
+    raw
+}
+
+#[test]
+fn v4_cow_20k_records_lz4_incremental_publish_parity_and_perf() {
+    const N: usize = 20_000;
+    const MUTATED_IDXS: [usize; 10] = [
+        0, 100, 2_500, 5_000, 7_500, 10_000, 12_500, 15_000, 17_500, 19_999,
+    ];
+
+    let old_recs: Vec<[u8; 384]> = (0..N)
+        .map(|i| {
+            let src_gen = ((i / 20) + 1) as u64 * 10;
+            let granule = (i % 20) as u32;
+            let derived_gen = 1_000 + i as u64;
+            make_compact_raw_rec(src_gen, derived_gen, granule, 1)
+        })
+        .collect();
+
+    let mut new_recs = old_recs.clone();
+    for &idx in &MUTATED_IDXS {
+        let src_gen = ((idx / 20) + 1) as u64 * 10;
+        let granule = (idx % 20) as u32;
+        let derived_gen = 200_000 + idx as u64;
+        new_recs[idx] = make_compact_raw_rec(src_gen, derived_gen, granule, 1);
+    }
+
+    let meta = V4RootMeta {
+        link_header_bytes: make_link_hdr(SiftDerivedLinkMode::GranuleLinks),
+        link_mode: SiftDerivedLinkMode::GranuleLinks as u8,
+        nrecords: N,
+        has_dv: false,
+        lookup_certified: false,
+        certified_lookup: [SiftConnStamp::default(); 2],
+        has_diag: true,
+        diag_flags: 0,
+        diag_dirty_granules: 0,
+        total_slack_bytes: 0,
+        corr_ack_seq: 0,
+        next_slice_id: 1,
+        resume: SiftDerivedResumeCursor::default(),
+        validated: SiftDerivedWatermark::default(),
+        epochs: &[],
+        epoch_digest: 0,
+        ext_write_allowed: true,
+    };
+
+    let mut host = MemPageHost::default();
+    let lz4 = CountingLz4::default();
+
+    let mut stream = VecStream {
+        items: old_recs.clone(),
+        pos: 0,
+    };
+    let w_old =
+        write_v4_dir_stream_io(&mut host, &mut stream, &lz4, &meta, 100, true).expect("old v4");
+    let mut sink_old = VecSink(Vec::with_capacity(N));
+    let r_old = read_dir_io(
+        &mut host,
+        &lz4,
+        &mut sink_old,
+        w_old.root_blk,
+        100,
+        N,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+    )
+    .expect("read old v4");
+    assert_eq!(sink_old.0, old_recs);
+
+    lz4.compress_calls.store(0, Ordering::Relaxed);
+    lz4.decompress_calls.store(0, Ordering::Relaxed);
+
+    let mut cur = CountingReader {
+        items: new_recs.clone(),
+        get_raw_calls: 0,
+    };
+    let mut prev = CountingReader {
+        items: old_recs,
+        get_raw_calls: 0,
+    };
+
+    let t0 = Instant::now();
+    let w_new = write_v4_dir_io(
+        &mut host,
+        &mut cur,
+        Some(&mut prev),
+        &lz4,
+        &meta,
+        Some(OldV4Dir {
+            nrecords: N,
+            leaf_ends: &r_old.leaf_ends,
+            blocks: &r_old.blocks,
+            root_blk: w_old.root_blk,
+            validate_only: false,
+            root_branches: &[],
+            old_epoch_tree: None,
+        }),
+        101,
+        INVALID_BLOCK_NUMBER,
+        true,
+    )
+    .expect("new v4 cow");
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let compress_calls = lz4.compress_calls.load(Ordering::Relaxed);
+    let get_raw_calls = cur.get_raw_calls + prev.get_raw_calls;
+
+    eprintln!(
+        "v4_cow_20k_bench: nleaves_old={} reused_pages={} lz4_compress={} cur_get_raw={} prev_get_raw={} total_get_raw={} elapsed_ms={:.2}",
+        r_old.leaf_ends.len(),
+        w_new.reused_pages,
+        compress_calls,
+        cur.get_raw_calls,
+        prev.get_raw_calls,
+        get_raw_calls,
+        elapsed_ms,
+    );
+
+    let mut sink_new = VecSink(Vec::with_capacity(N));
+    let r_new = read_dir_io(
+        &mut host,
+        &lz4,
+        &mut sink_new,
+        w_new.root_blk,
+        101,
+        N,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+    )
+    .expect("read new v4");
+    assert_eq!(r_new.nrecords, N);
+    assert_eq!(sink_new.0, new_recs);
+    assert_eq!(
+        w_new.reused_pages,
+        (r_old.leaf_ends.len() - MUTATED_IDXS.len()) as u64,
+        "every untouched leaf should be CoW-reused"
+    );
+    assert!(
+        compress_calls <= 150,
+        "expected <= 150 LZ4 compress calls for 10 dirty leaves, got {compress_calls}"
+    );
+
+    // Also verify compaction `below` threshold forces rewrite of high blocks
+    // while preserving byte-exact parity, and verify insertions/deletions
+    // shifting leaf boundaries.
+    let mut shifted_recs = new_recs;
+    shifted_recs.drain(500..520);
+    shifted_recs.insert(
+        10_000,
+        make_compact_raw_rec(5_005, 500_001, 0, 1),
+    );
+    shifted_recs.sort_by_key(|raw| {
+        let r = DerivedRecord::decode(raw).expect("decode");
+        (r.link.src_gen, r.granule, r.link.derived_gen)
+    });
+    let mut meta_shifted = meta;
+    meta_shifted.nrecords = shifted_recs.len();
+    let mut cur_s = CountingReader {
+        items: shifted_recs.clone(),
+        get_raw_calls: 0,
+    };
+    let mut prev_s = CountingReader {
+        items: sink_new.0,
+        get_raw_calls: 0,
+    };
+    let below_cut = r_new.blocks[r_new.blocks.len() / 2];
+    let w_shifted = write_v4_dir_io(
+        &mut host,
+        &mut cur_s,
+        Some(&mut prev_s),
+        &lz4,
+        &meta_shifted,
+        Some(OldV4Dir {
+            nrecords: N,
+            leaf_ends: &r_new.leaf_ends,
+            blocks: &r_new.blocks,
+            root_blk: w_new.root_blk,
+            validate_only: false,
+            root_branches: &[],
+            old_epoch_tree: None,
+        }),
+        102,
+        below_cut,
+        true,
+    )
+    .expect("shifted v4 cow");
+    let mut sink_shifted = VecSink(Vec::with_capacity(shifted_recs.len()));
+    let r_shifted = read_dir_io(
+        &mut host,
+        &lz4,
+        &mut sink_shifted,
+        w_shifted.root_blk,
+        102,
+        shifted_recs.len(),
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+    )
+    .expect("read shifted v4");
+    assert_eq!(r_shifted.nrecords, shifted_recs.len());
+    assert_eq!(sink_shifted.0, shifted_recs);
 }

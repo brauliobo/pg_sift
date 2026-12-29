@@ -97,6 +97,7 @@ pub const fn classify_pg_step_error(
     sqlerrcode: i32,
     msg_has_quarantined: bool,
     msg_has_relocation: bool,
+    msg_has_build_mismatch: bool,
 ) -> (SkipReason, StepOutcome, bool) {
     const LOCK_NOT_AVAILABLE: i32 = pg_sqlstate(b"55P03");
     const DEADLOCK_DETECTED: i32 = pg_sqlstate(b"40P01");
@@ -120,6 +121,9 @@ pub const fn classify_pg_step_error(
     }
     if sqlerrcode == OBJECT_NOT_IN_PREREQ && msg_has_quarantined {
         return (SkipReason::DepQuarantined, StepOutcome::Deferred, true);
+    }
+    if sqlerrcode == OBJECT_NOT_IN_PREREQ && msg_has_build_mismatch {
+        return (SkipReason::UnsupportedCap, StepOutcome::Deferred, true);
     }
     if sqlerrcode == INSUFFICIENT_RESOURCES && msg_has_relocation {
         return (

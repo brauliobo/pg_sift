@@ -249,6 +249,7 @@ pub(crate) struct SiftRsF2aJoinKeyStreamArgs<'a0, 'a1> {
     pub(crate) nrings: u32,
     pub(crate) wide: bool,
     pub(crate) coalesce_nodes: bool,
+    pub(crate) allow_part_local: bool,
     pub(crate) ref_fn: *const c_void,
     pub(crate) ref_arg: *mut c_void,
     pub(crate) emitted_out: &'a1 mut bool,
@@ -265,6 +266,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         nrings,
         wide,
         coalesce_nodes,
+        allow_part_local,
         ref_fn,
         ref_arg,
         emitted_out,
@@ -343,19 +345,55 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 .then_with(|| a.origin.cmp(&b.origin))
                 .then_with(|| a.idx.cmp(&b.idx))
         });
+        let src0_part_aligned = !src[0].meta.is_null()
+            && ((*src[0].meta).hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0;
+        let part_local = sift_f2_cube::part_local::compute_part_local(
+            allow_part_local,
+            l1_meas,
+            spec_legacy_f2,
+            src0_part_aligned,
+            ns.iter().map(|n| n.part_id),
+        );
+        let clean_part_local_meta = if part_local
+            && (spec_flags & SIFT_SMETA_DUAL_EXCL) == 0
+            && src
+                .iter()
+                .all(|s| s.root.is_null() || (s.dirty_node.is_null() && s.kept_cube.is_null()))
+        {
+            sift_f2_cube::part_local::fold_part_local_roots(
+                src.iter().filter(|s| !s.root.is_null()).map(|s| {
+                    let rr = &*s.root;
+                    sift_f2_cube::part_local::PartLocalRootInput {
+                        row_count: rr.row_count,
+                        time_min: rr.time_min,
+                        time_max: rr.time_max,
+                        nmonths: rr.nmonths,
+                        null_time_known: (rr.flags & SIFT_L2_NULL_TIME_KNOWN) != 0,
+                        has_null_time: (rr.flags & SIFT_L2_HAS_NULL_TIME) != 0,
+                        has_monthmap: (rr.flags & SIFT_L2_HAS_MONTHMAP) != 0,
+                    }
+                }),
+                spec_time_leaf >= 0,
+            )
+        } else {
+            None
+        };
         let mut all = SiftScopeCubeAccC::default();
-        crate::try_status!(scube_init_inner(&raw mut all, spec_shape, err));
+        let all_inited = clean_part_local_meta.is_none();
+        if all_inited {
+            crate::try_status!(scube_init_inner(&raw mut all, spec_shape, err));
+        }
         let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
         sift_smonth_init(&raw mut months);
         let mut rec: SiftKeyRecC = FromZeros::new_zeroed();
         let rec = &mut rec;
-        if spec_time_leaf >= 0 {
+        if spec_time_leaf >= 0 && !part_local {
             rec.l2_days =
                 palloc(size_of::<SiftScopeDayTableC>(), true).cast::<SiftScopeDayTableC>();
             sift_sday_init(rec.l2_days);
         }
         let mut status = SiftStatus::Ok;
-        if l1_meas {
+        if l1_meas && clean_part_local_meta.is_none() {
             status = sift_rs_f2a_join_merge_l2_sources(SiftRsF2aJoinMergeL2SourcesArgs {
                 spec,
                 src: src_ptr,
@@ -531,38 +569,32 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         if status.is_ok() {
             let (all_r, mo_r) = ((&all), &months);
             rec.root.scope_key = key;
-            rec.root.row_count = all_r.row_count;
             rec.root.member_count = members.min(u64::from(u32::MAX)) as u32;
-            rec.root.time_min = if all_r.has_time { all_r.time_min } else { 0 };
-            rec.root.time_max = if all_r.has_time { all_r.time_max } else { 0 };
             rec.root.key_epoch = spec_meta_epoch;
-            if spec_time_leaf >= 0 {
-                let covers = sift_scope_months_cover(&*mo_r, all_r.row_count);
-                rec.root.flags |=
-                    SIFT_L2_NULL_TIME_KNOWN | if covers { 0 } else { SIFT_L2_HAS_NULL_TIME };
+            if let Some(meta) = clean_part_local_meta {
+                rec.root.row_count = meta.row_count;
+                rec.root.time_min = if meta.has_time { meta.time_min } else { 0 };
+                rec.root.time_max = if meta.has_time { meta.time_max } else { 0 };
+                if spec_time_leaf >= 0 {
+                    rec.root.flags |= SIFT_L2_NULL_TIME_KNOWN
+                        | if meta.has_null_time {
+                            SIFT_L2_HAS_NULL_TIME
+                        } else {
+                            0
+                        };
+                }
+            } else {
+                rec.root.row_count = all_r.row_count;
+                rec.root.time_min = if all_r.has_time { all_r.time_min } else { 0 };
+                rec.root.time_max = if all_r.has_time { all_r.time_max } else { 0 };
+                if spec_time_leaf >= 0 {
+                    let covers = sift_scope_months_cover(&*mo_r, all_r.row_count);
+                    rec.root.flags |=
+                        SIFT_L2_NULL_TIME_KNOWN | if covers { 0 } else { SIFT_L2_HAS_NULL_TIME };
+                }
             }
             if out_nnodes == 1 {
                 rec.root.flags |= SIFT_L2_SINGLE_L1;
-            }
-            let mut part_local = false;
-            if l1_meas
-                && !spec_legacy_f2
-                && ns.len() > 1
-                && !src[0].meta.is_null()
-                && ((*src[0].meta).hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0
-            {
-                let mut first_pid = 0u64;
-                for node_s in &ns {
-                    if node_s.part_id == 0 {
-                        continue;
-                    }
-                    if first_pid == 0 {
-                        first_pid = node_s.part_id;
-                    } else if node_s.part_id != first_pid {
-                        part_local = true;
-                        break;
-                    }
-                }
             }
             if part_local {
                 rec.root.flags |= SIFT_L2_PART_LOCAL;
@@ -618,7 +650,9 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             }
         }
         sift_key_rec_free(rec, false);
-        sift_scube_free(&raw mut all);
+        if all_inited {
+            sift_scube_free(&raw mut all);
+        }
         sift_smonth_free(&raw mut months);
         if status.is_ok() {
             *emitted_out = true;

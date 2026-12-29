@@ -328,7 +328,15 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                         "scope join L2 merge: damaged native v3 partition cubes",
                     );
                 }
-                let tables = match load_cold(m, sr.root, ord, &[], shape, err) {
+                let tables = match load_cold_opts(
+                    m,
+                    sr.root,
+                    ord,
+                    &[],
+                    shape,
+                    !days.is_null(),
+                    err,
+                ) {
                     Ok(Some(tables)) => tables,
                     Ok(None) => {
                         return set_err(

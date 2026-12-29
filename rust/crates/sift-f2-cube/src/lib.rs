@@ -37,6 +37,7 @@ pub mod list_cube;
 pub mod map_meas;
 pub mod opt_frames;
 pub mod pairmap;
+pub mod part_local;
 pub mod pool;
 pub mod read_mask;
 pub mod shape;

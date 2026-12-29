@@ -348,7 +348,7 @@ fn derived_rebuild_rank(v: &CMaintShmemView, slots: &[CMaintSlot], i: usize) -> 
     }
     let flags = unsafe { (*v.part_key.add(i)).refresh_flags() };
     if (flags & SIFT_REFRESH_BUILDING_FAST) != 0 {
-        return 1;
+        return i32::from(slots[i].quanta == 0);
     }
     if (flags & SIFT_REFRESH_BUILDING_SCOPE) != 0 {
         return -1;

@@ -74,7 +74,14 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
             crate::try_status!(sift_rs_f2a_pcontrib_single_part_id(
                 src, src_root, &mut pid, err
             ));
-            if pid == 0 || sift_u64_in_sorted(skip_parts, nskip, pid) {
+            if pid == 0 {
+                return set_err(
+                    err,
+                    SiftStatus::ErrInvariant,
+                    "scope part contrib: missing partition id for single-part key",
+                );
+            }
+            if sift_u64_in_sorted(skip_parts, nskip, pid) {
                 return SiftStatus::Ok;
             }
             let mut buf = crate::f2::cube::stringinfo_new(1024);
@@ -88,8 +95,17 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
                 err,
             );
             let mut st2 = st;
-            if st2.is_ok() && ok {
-                st2 = sift_rs_f2a_pcw_add_bytes(w, dst_ord, pid, buf.data, buf.len as u32, err);
+            if st2.is_ok() {
+                if !ok {
+                    st2 = set_err(
+                        err,
+                        SiftStatus::ErrInvariant,
+                        "scope part contrib: failed to encode single-part L2 cube",
+                    );
+                } else {
+                    st2 =
+                        sift_rs_f2a_pcw_add_bytes(w, dst_ord, pid, buf.data, buf.len as u32, err);
+                }
             }
             pfree(buf.data);
             return st2;

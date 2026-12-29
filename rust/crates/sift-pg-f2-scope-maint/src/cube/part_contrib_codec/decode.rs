@@ -275,6 +275,17 @@ pub(crate) unsafe fn load_cold(
     shape: SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> Result<Option<ColdTables>, SiftStatus> {
+    unsafe { load_cold_opts(old, r, old_ord, dirty, shape, true, err) }
+}
+pub(crate) unsafe fn load_cold_opts(
+    old: *const crate::cube::abi::SiftScopeMetaC,
+    r: *const SiftScopeL2RootC,
+    old_ord: u32,
+    dirty: &[u64],
+    shape: SiftScopeShapeC,
+    need_days: bool,
+    err: *mut SiftErrBuf,
+) -> Result<Option<ColdTables>, SiftStatus> {
     unsafe {
         let mut tables = ColdTables::default();
         let MetaPcontribInfo {
@@ -346,7 +357,7 @@ pub(crate) unsafe fn load_cold(
                     return Err(st);
                 }
                 if ok {
-                    let st = tables.ensure(shape, has_time, err);
+                    let st = tables.ensure_opts(shape, has_time, need_days, err);
                     if !st.is_ok() {
                         pfree(buf_data);
                         return Err(st);
@@ -368,7 +379,7 @@ pub(crate) unsafe fn load_cold(
                 } else {
                     pfree(buf_data);
                 }
-                if ok && has_time {
+                if ok && has_time && (need_days || dual) {
                     ok = source.fold(&mut tables, false, err)?;
                 }
                 if !ok {
@@ -396,7 +407,7 @@ pub(crate) unsafe fn load_cold(
                 if dirty.binary_search(&part_id).is_ok() {
                     continue;
                 }
-                crate::check_status(tables.ensure(shape, has_time, err))?;
+                crate::check_status(tables.ensure_opts(shape, has_time, need_days, err))?;
                 if cube_off > bsec_len || u64::from(cube_len) > bsec_len - cube_off {
                     return Ok(None);
                 }
@@ -432,7 +443,7 @@ pub(crate) unsafe fn load_cold(
                     return Ok(None);
                 }
             }
-            if has_time && !any_blob_days && !tables.all.is_null() {
+            if has_time && (need_days || dual) && !any_blob_days && !tables.all.is_null() {
                 if !source.fold(&mut tables, false, err)? {
                     return Ok(None);
                 }

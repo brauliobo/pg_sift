@@ -259,6 +259,7 @@ pub(super) fn refresh_run_stream_assembly(
                                 o_ord: if same { o_ord } else { u32::MAX },
                                 froot: if has_f { &fbuf } else { ptr::null() },
                                 wide,
+                                allow_part_local: track_pcontrib,
                                 ref_fn,
                                 ref_arg: ptr::from_mut(&mut sr).cast::<c_void>(),
                                 emitted_out: &mut emitted,

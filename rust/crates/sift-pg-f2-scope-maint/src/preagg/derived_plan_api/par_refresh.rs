@@ -42,7 +42,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-use sift_f2_derived::parallel::SiftDerivedRefreshScan;
+use sift_f2_derived::parallel::{PartDisp, SiftDerivedRefreshScan};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 pub(crate) struct DerivedPlanFromSortedArgs<'a0> {
@@ -279,8 +279,12 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 sift_derived_par_scan_part(&mut scan, pp, state.add(i as usize), defer_reasons);
             if act == SIFT_DSCAN_KEEP {
             } else if act == SIFT_DSCAN_SPLIT_DIRTY {
-                ok = !derived_part_needs_repack(previous, (*pp).source.part.part_gen);
-                if ok {
+                if derived_part_needs_repack(previous, (*pp).source.part.part_gen) {
+                    // Route only repacking parts to the serial post-parallel
+                    // leader pass instead of aborting parallelism for all clean
+                    // dirty parts.
+                    *state.add(i as usize) = SIFT_DPART_LINEAGE as u8;
+                } else {
                     pg_result(base_rel.cast(), || {
                         sift_rs_derived_split_dirty_part(
                             base_rel.cast(),
@@ -378,16 +382,27 @@ pub(crate) unsafe fn derived_parallel_refresh(
                         })
                     });
                 } else if disp == SIFT_DPART_LINEAGE {
+                    let pp = dplan.parts.add(i as usize);
+                    let old = if (*pp).has_old {
+                        sift_derived_record(previous, (*parts.add(i as usize)).part.part_gen)
+                    } else {
+                        ptr::null()
+                    };
                     if lineage_yielded {
                         lineage_deferred = true;
                         *defer_reasons |= SIFT_DDEFER_BUDGET;
+                        let defer_disp = if (*pp).has_old && (*pp).covered {
+                            PartDisp::DeferredCarry as c_int
+                        } else {
+                            SIFT_DPART_DEFERRED_PENDING
+                        };
                         pg_global::result(|| {
                             sift_rs_derived_apply_carried_disp(SiftRsDerivedApplyCarriedDispArgs {
-                                disp: SIFT_DPART_DEFERRED_PENDING,
+                                disp: defer_disp,
                                 ops,
                                 previous: previous.cast(),
                                 s: parts.add(i as usize).cast(),
-                                old: ptr::null(),
+                                old: old.cast(),
                                 by_granule: gran_links,
                                 pos: ptr::null_mut(),
                                 build: build.cast(),
@@ -396,8 +411,16 @@ pub(crate) unsafe fn derived_parallel_refresh(
                         });
                         continue;
                     }
+                    if !old.is_null()
+                        && ((*old).link.flags
+                            & crate::f2::preagg::common::SIFT_DERIVED_GLOBAL_MEMBER)
+                            != 0
+                    {
+                        (*build).global_member_invalidated = true;
+                    }
                     let before_bytes = (*build).ledger.header.total_derived_bytes;
                     let before_scanned = (*build).scanned_bytes;
+                    (*build).plan_dirty_bits = (*pp).dirty_bits;
                     let merged =
                         sift_host_derived_ops_merge_or_build(SiftHostDerivedOpsMergeOrBuildArgs {
                             ops: ops.cast(),
@@ -409,11 +432,12 @@ pub(crate) unsafe fn derived_parallel_refresh(
                             previous,
                             build: build.cast(),
                         });
+                    (*build).plan_dirty_bits = ptr::null();
                     derived_finish_source(DerivedFinishSourceArgs {
                         ops,
                         s: parts.add(i as usize),
                         previous,
-                        old: ptr::null(),
+                        old,
                         build,
                         before_bytes,
                         before_scanned,

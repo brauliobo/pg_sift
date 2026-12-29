@@ -25,7 +25,7 @@ use crate::preagg::derived::abi::{
 use crate::preagg::derived::epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
 use crate::preagg::derived::io::{
     SiftRecGetTryFn, SiftRecNextTryFn, SiftRsDerivedReadEpochTreeIoArgs,
-    SiftRsDerivedV2V3DirWriteArgs, sift_rs_derived_dir_touched_pages,
+    SiftRsDerivedV2V3DirWriteArgs, err_from_buf, sift_rs_derived_dir_touched_pages,
     sift_rs_derived_read_epoch_tree_io, sift_rs_derived_read_epochs_io,
     sift_rs_derived_v2_v3_dir_write,
 };
@@ -249,10 +249,34 @@ pub(crate) unsafe fn sift_derived_previous(
         read_ledger(index, meta, ledger, false, !mi.is_scope);
     }
 }
+unsafe fn read_ledger_rec(
+    led: *const SiftDerivedLedger,
+    idx: usize,
+) -> Result<SiftDerivedRecord, sift_host::SiftError> {
+    unsafe {
+        if !(*led).records.is_null() {
+            return Ok(*(*led).records.add(idx));
+        }
+        let mut rec = MaybeUninit::<SiftDerivedRecord>::zeroed();
+        let mut eb = sift_abi::SiftErrBuf::default();
+        let rc = sift_derived_rec_get_try(
+            led.cast_mut().cast(),
+            idx as c_int,
+            rec.as_mut_ptr().cast::<u8>(),
+            &mut eb,
+        );
+        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
+        Ok(rec.assume_init())
+    }
+}
+
 pub unsafe fn sift_rs_derived_retirement_diff_build(
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
 ) -> *mut c_void {
+    use sift_f2_derived::ledger_ops::compare_ledger_records;
+    use std::collections::{HashMap, HashSet};
+
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RETIREMENT_DIFF);
     unsafe {
         if previous.is_null()
@@ -261,7 +285,158 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
         {
             return ptr::null_mut();
         }
-        let sort = sift_host_derived_bsort_begin(sift_host_derived_maint_budget_div(8));
+        let budget = sift_host_derived_maint_budget_div(8);
+        let cur_n = (*ledger).n.max(0) as usize;
+        let prev_n = (*previous).n.max(0) as usize;
+        let link_mode = (*ledger).header.link_mode;
+        let live_cap = (budget / 32).max(4096);
+        let retired_cap = (budget / 512).max(256);
+
+        // Single-pass O(N) sorted merge-diff in memory bounded by `budget`.
+        // Only genuinely retired parts are inserted into `bsort`; if the
+        // in-memory sets exceed `budget`, falls back to the full `bsort` path.
+        let mut live_gens: HashSet<u64> = HashSet::new();
+        let mut retired: HashMap<u64, crate::shared::SiftPartDesc> = HashMap::new();
+        let mut spilled = false;
+
+        let merge_res: Result<(), sift_host::SiftError> = (|| {
+            let mut i = 0usize;
+            let mut j = 0usize;
+            let mut next_rec = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+            let mut have_next = false;
+            let mut last_live_gen = 0u64;
+            let mut last_retired_gen = 0u64;
+            let mut record_live = |ndg: u64| -> bool {
+                if ndg != 0 && ndg != last_live_gen {
+                    last_live_gen = ndg;
+                    live_gens.insert(ndg);
+                    if live_gens.len() >= live_cap {
+                        spilled = true;
+                        return true;
+                    }
+                }
+                false
+            };
+
+            while j < prev_n {
+                let old = read_ledger_rec(previous, j)?;
+                let old_sg = old.link.src_gen;
+                let old_dg = old.link.derived_gen;
+
+                while i < cur_n {
+                    if !have_next {
+                        next_rec = read_ledger_rec(ledger, i)?;
+                        have_next = true;
+                    }
+                    if compare_ledger_records(
+                        link_mode,
+                        next_rec.link.src_gen,
+                        next_rec.link.derived_gen,
+                        next_rec.granule,
+                        old_sg,
+                        old_dg,
+                        old.granule,
+                    ) >= 0
+                    {
+                        break;
+                    }
+                    if record_live(next_rec.link.derived_gen) {
+                        return Ok(());
+                    }
+                    i += 1;
+                    have_next = false;
+                }
+
+                if i < cur_n {
+                    if !have_next {
+                        next_rec = read_ledger_rec(ledger, i)?;
+                        have_next = true;
+                    }
+                    let nsg = next_rec.link.src_gen;
+                    let ndg = next_rec.link.derived_gen;
+                    if nsg == old_sg
+                        && ndg == old_dg
+                        && (link_mode == 0 || next_rec.granule == old.granule)
+                    {
+                        if record_live(ndg) {
+                            return Ok(());
+                        }
+                        i += 1;
+                        have_next = false;
+                        j += 1;
+                        continue;
+                    }
+                }
+
+                if old_dg != 0 && old_dg != last_retired_gen {
+                    last_retired_gen = old_dg;
+                    retired.entry(old_dg).or_insert(old.part);
+                    if retired.len() >= retired_cap {
+                        spilled = true;
+                        return Ok(());
+                    }
+                }
+                j += 1;
+            }
+
+            while i < cur_n {
+                let r = if have_next {
+                    have_next = false;
+                    next_rec
+                } else {
+                    read_ledger_rec(ledger, i)?
+                };
+                if record_live(r.link.derived_gen) {
+                    return Ok(());
+                }
+                i += 1;
+            }
+            Ok(())
+        })();
+
+        if merge_res.is_err() {
+            drop(live_gens);
+            drop(retired);
+            pg_global::result(|| merge_res);
+            return ptr::null_mut();
+        }
+
+        if !spilled {
+            if retired.is_empty() {
+                return ptr::null_mut();
+            }
+            retired.retain(|dg, _| !live_gens.contains(dg));
+            drop(live_gens);
+            if retired.is_empty() {
+                return ptr::null_mut();
+            }
+            let sort = sift_host_derived_bsort_begin(budget);
+            let put_res: Result<(), sift_host::SiftError> = (|| {
+                let mut eb = sift_abi::SiftErrBuf::default();
+                for (dg, part) in &retired {
+                    let rc = sift_host_derived_retire_put_try(
+                        sort,
+                        *dg,
+                        ptr::from_ref(part).cast::<u8>(),
+                        size_of::<crate::shared::SiftPartDesc>() as u32,
+                        &mut eb,
+                    );
+                    rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
+                }
+                Ok(())
+            })();
+            drop(retired);
+            if put_res.is_err() {
+                sift_bsort_end(sort.cast());
+                pg_global::result(|| put_res);
+            }
+            sift_bsort_finish(sort.cast());
+            return sort;
+        }
+
+        drop(live_gens);
+        drop(retired);
+        let sort = sift_host_derived_bsort_begin(budget);
         let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
         let put_fn: SiftRetirePutFn = sift_host_derived_retire_put_try;
         pg_global::result(|| {

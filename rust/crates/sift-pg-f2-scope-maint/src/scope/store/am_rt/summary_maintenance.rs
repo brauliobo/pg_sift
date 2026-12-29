@@ -191,7 +191,12 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                 }
                 note_scope_full_build(c"fallback".as_ptr(), parts.n.max(0) as u64, true);
             }
-        } else if !old.is_null() && !(building && run.workers > 0) {
+        } else if sift_f2_cube::part_local::should_refresh_old(
+            !old.is_null(),
+            building,
+            step_cap,
+            run.workers,
+        ) {
             let started = sift_pg_w6a_maint_step_bytes();
             result = sift_scope_storage_refresh(SiftScopeStorageRefreshArgs {
                 storage: &storage,
@@ -227,7 +232,13 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             let saved_state = build.am_state;
             let (mut slice_cx, mut partial_build) = (ptr::null_mut(), false);
             let (mut slice_nparts, mut total_parts, mut frontier) = (0u32, 0u32, 0u64);
-            if step_cap > 0 && ((old.is_null() && run.workers <= 0) || keep_ready) {
+            if sift_f2_cube::part_local::should_slice_rebuild(
+                step_cap,
+                !old.is_null(),
+                keep_ready,
+                building,
+                run.workers,
+            ) {
                 let avail = if step_cap > storage.publication_cost {
                     step_cap - storage.publication_cost
                 } else {
