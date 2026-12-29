@@ -5,8 +5,9 @@ use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners,
 };
 use crate::host::{
-    SiftRsSlcBuilderAddArgs, sift_rs_slc_builder_add, sift_rs_slc_builder_drop,
-    sift_rs_slc_builder_finish, sift_rs_slc_builder_invalidate, sift_rs_slc_builder_new,
+    sift_rs_slc_builder_add_fact, sift_rs_slc_builder_drop, sift_rs_slc_builder_finish,
+    sift_rs_slc_builder_invalidate, sift_rs_slc_builder_new,
+    sift_rs_slc_builder_set_day_bucketed, sift_rs_slc_builder_set_group_bins,
     sift_rs_slc_read_header,
 };
 use crate::scope::store::cfg::rt::{
@@ -43,7 +44,7 @@ use sift_abi::col::{
     SIFT_COLS_STR, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT8,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_cube::shape::scope_month_of;
+use sift_f2_cube::shape::scope_day_of;
 use sift_pg_base::guard::opt_slice;
 unsafe fn tags_exact_or_invalidate(
     v: &CGranuleView,
@@ -281,12 +282,41 @@ unsafe fn slc_scan_grp(
         }
         let p = &*p_ptr;
         let t_unit = (*p.sc).time_unit;
+        let mut elem_strs: Vec<[Option<&[u8]>; SIFT_SLC_MAX_STR]> = Vec::new();
+        let mut elem_vals: Vec<[Option<f64>; SIFT_SLC_MAX_VAL]> = Vec::new();
         for r in 0..nr {
             let (e0, e1) = (eoff[r] as usize, eoff[r + 1] as usize);
             if e0 == e1 || mn[r] || tn[r] || (!ex.is_null() && *ex.add(r) != 0) {
                 continue;
             }
-            let mo = scope_month_of(scale_time(tm[r], t_unit));
+            let day = scope_day_of(scale_time(tm[r], t_unit));
+            elem_strs.clear();
+            elem_vals.clear();
+            for e in e0..e1 {
+                let mut s_row: [Option<&[u8]>; SIFT_SLC_MAX_STR] = [None; SIFT_SLC_MAX_STR];
+                for j in 0..usize::from(g.nstr) {
+                    let cell = sc_vecs[j][e];
+                    if !cell.isnull {
+                        s_row[j] = Some(if cell.len == 0 || cell.p.is_null() {
+                            &[][..]
+                        } else {
+                            core::slice::from_raw_parts(cell.p.cast::<u8>(), cell.len as usize)
+                        });
+                    }
+                }
+                let mut v_row: [Option<f64>; SIFT_SLC_MAX_VAL] = [None; SIFT_SLC_MAX_VAL];
+                for j in 0..usize::from(g.nval) {
+                    if !vn_vecs[j][e] {
+                        v_row[j] = Some(if g.val_is_float[j] != 0 {
+                            vf_vecs[j][e]
+                        } else {
+                            vi_vecs[j][e] as f64
+                        });
+                    }
+                }
+                elem_strs.push(s_row);
+                elem_vals.push(v_row);
+            }
             let mut it = SiftScopeOwnersC::default();
             crate::try_status!(crate::status_of(
                 err,
@@ -310,42 +340,7 @@ unsafe fn slc_scan_grp(
                     err,
                     sift_rs_f2a_spm_key_of(p.pm.cast(), ord, &mut sk)
                 ));
-                for e in e0..e1 {
-                    let mut sptr = [ptr::null::<c_char>(); SIFT_SLC_MAX_STR];
-                    let mut slen = [0u32; SIFT_SLC_MAX_STR];
-                    let mut snull = [false; SIFT_SLC_MAX_STR];
-                    let mut vv = [0.0f64; SIFT_SLC_MAX_VAL];
-                    let mut vnl = [false; SIFT_SLC_MAX_VAL];
-                    for j in 0..usize::from(g.nstr) {
-                        let cell = sc_vecs[j][e];
-                        snull[j] = cell.isnull;
-                        if !cell.isnull {
-                            sptr[j] = cell.p;
-                            slen[j] = cell.len;
-                        }
-                    }
-                    for j in 0..usize::from(g.nval) {
-                        vnl[j] = vn_vecs[j][e];
-                        if !vnl[j] {
-                            vv[j] = if g.val_is_float[j] != 0 {
-                                vf_vecs[j][e]
-                            } else {
-                                vi_vecs[j][e] as f64
-                            };
-                        }
-                    }
-                    sift_rs_slc_builder_add(SiftRsSlcBuilderAddArgs {
-                        b: lcb,
-                        group_idx: gi,
-                        scope_key: sk,
-                        month: mo,
-                        strs: sptr.as_ptr(),
-                        str_lens: slen.as_ptr(),
-                        str_nulls: snull.as_ptr(),
-                        vals: vv.as_ptr(),
-                        val_nulls: vnl.as_ptr(),
-                    });
-                }
+                sift_rs_slc_builder_add_fact(lcb, gi, sk, mem[r], day, &elem_strs, &elem_vals);
             }
         }
         SiftStatus::Ok
@@ -379,6 +374,25 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
             opt_slice(groups.as_ptr().cast::<CListCubeGroup>(), ng as usize),
             ng,
         );
+        sift_rs_slc_builder_set_day_bucketed(lcb, true);
+        let cfg_init = &*scan.cfg.cast::<CScopeCfgFull>();
+        if !cfg_init.list_meas.is_null() {
+            let lists = &*cfg_init
+                .list_meas
+                .cast::<crate::scope::store::list::meas_exec::CSiftScopeListMeasures>();
+            for (gi, grp) in groups.iter().take(usize::from(ng)).enumerate() {
+                for v in 0..usize::from(grp.nval) {
+                    let vleaf = grp.val_leaf[v];
+                    for li in 0..usize::from(lists.n).min(lists.entry.len()) {
+                        let lm = &lists.entry[li];
+                        if lm.has_bins != 0 && lm.val_leaf == vleaf {
+                            sift_rs_slc_builder_set_group_bins(lcb, gi as u8, v, lm.bin_cut);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         let parent_cx = sift_host_current_mcxt();
         let mut gcx = ptr::null_mut();
         let rs = sift_pg_mcxt_create(
@@ -645,6 +659,22 @@ pub unsafe fn sift_f2b_hook_list_cube_clean(sc_ptr: *const CScopeHandle) -> bool
             && !p.has_replacements
             && p.nkey_edits == 0
             && !(p.meta_dual_excl && !p.meta_excl_covered)
+    }
+}
+pub unsafe fn sift_f2b_hook_list_cube_read_raw(sc_ptr: *const CScopeHandle) -> Option<Vec<u8>> {
+    unsafe {
+        let sc = &*sc_ptr;
+        if (sc.meta.hdr.flags & SIFT_SMETA_LIST_CUBE) == 0 || sc.meta.list_cube.len == 0 {
+            return None;
+        }
+        let mut raw = vec![0u8; sc.meta.list_cube.len as usize];
+        crate::scope::store::section_read_bytes(
+            (&raw const sc.meta.list_cube).cast(),
+            0,
+            &mut raw,
+        )
+        .ok()?;
+        Some(raw)
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_list_cube_layout_run(

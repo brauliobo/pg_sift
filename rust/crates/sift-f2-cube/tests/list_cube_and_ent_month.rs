@@ -87,3 +87,78 @@ fn slc1_list_cube_build_read_invalidate_and_merge() {
     assert_eq!(cells_300.len(), 1);
     assert_eq!(cells_300[0].month, 313);
 }
+
+#[test]
+fn slc2_day_bucketed_per_fact_and_merge() {
+    let host = TestLz4Host::default();
+    let groups = [SiftScopeListCubeGroup {
+        parent_leaf: 3,
+        nstr: 3,
+        nval: 1,
+        complete: 1,
+        str_leaf: [4, 5, 6],
+        val_leaf: [7, 0],
+        val_is_float: [1, 0],
+    }];
+
+    let mut b1 = ListCubeBuilder::new(&groups);
+    b1.set_day_bucketed(true);
+    b1.set_group_bins(0, 0, [6.0, 8.0]);
+    // Fact 1 (member 10, day 100): two elements in same (G0, S0) with vals 5.0 and 7.0 -> fact avg = 6.0 (bin 1: ==6.0)
+    b1.add_fact(
+        0,
+        10,
+        101,
+        100,
+        &[
+            [Some(b"G0"), Some(b"S0"), Some(b"pos")],
+            [Some(b"G0"), Some(b"S0"), Some(b"neg")],
+        ],
+        &[[Some(5.0), None], [Some(7.0), None]],
+    );
+    // Fact 2 (member 102, day 101): (G0, S0, pos, 9.0) -> fact avg = 9.0 (bin 4: >8.0)
+    b1.add_fact(
+        0,
+        10,
+        102,
+        101,
+        &[[Some(b"G0"), Some(b"S0"), Some(b"pos")]],
+        &[[Some(9.0), None]],
+    );
+    let s1 = b1.finish(Some(&host)).unwrap().unwrap();
+
+    let mut b2 = ListCubeBuilder::new(&groups);
+    b2.set_day_bucketed(true);
+    b2.set_group_bins(0, 0, [6.0, 8.0]);
+    // Fact 3 (member 101 again, day 101): (G0, S0, pos, 7.0) -> fact avg = 7.0 (bin 2: (6,8))
+    b2.add_fact(
+        0,
+        10,
+        101,
+        101,
+        &[[Some(b"G0"), Some(b"S0"), Some(b"pos")]],
+        &[[Some(7.0), None]],
+    );
+    let s2 = b2.finish(Some(&host)).unwrap().unwrap();
+
+    let merged = merge_list_cubes(&[&s1, &s2], Some(&host)).unwrap().unwrap();
+    let r = ListCubeReader::open(&merged).unwrap();
+    assert!(r.is_day_bucketed());
+    assert!(r.has_per_fact());
+    let pg = r.pf_groups().unwrap();
+    assert_eq!(pg[0].val_has_null[0], 0);
+    assert_eq!(pg[0].has_bins[0], 1);
+    assert_eq!(pg[0].bin_cut[0], [6.0, 8.0]);
+
+    let pk = r.read_pf_key(10, Some(&host)).unwrap().unwrap();
+    assert_eq!(pk.members, vec![101, 102]);
+    // Mask 0b011 = (G0, S0) across days 100 and 101:
+    let m011: Vec<_> = pk.cells.iter().filter(|c| c.str_mask == 0b011).collect();
+    assert_eq!(m011.len(), 2);
+    let total_facts: u64 = m011.iter().map(|c| c.fact_count).sum();
+    let total_vsum: f64 = m011.iter().map(|c| c.val_fact_sum[0]).sum();
+    let total_vcnt: u64 = m011.iter().map(|c| c.val_fact_count[0]).sum();
+    assert_eq!(total_facts, 3);
+    assert_eq!(total_vcnt, 3);
+    assert!((total_vsum - (6.0 + 9.0 + 7.0)).abs() < 1e-9);
+}

@@ -8,6 +8,7 @@ use sift_f2_cube::list_cube::{
     ListCubeBuilder, ListCubeReader, SiftScopeListCubeCell, SiftScopeListCubeGroup,
     SiftScopeListCubeHdr, merge_list_cubes,
 };
+use sift_f2_cube::list_cube_pf::SiftScopeListCubePfKey;
 /// C-ABI mirror of `SiftScopeListCubeGroup` in `col/f2/cube/list_cube.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -144,65 +145,54 @@ pub unsafe fn sift_rs_slc_builder_invalidate(b: *mut c_void, group_idx: u8) {
         bld.invalidate(group_idx);
     }
 }
-#[derive(Debug)]
-pub struct SiftRsSlcBuilderAddArgs {
-    pub b: *mut c_void,
-    pub group_idx: u8,
-    pub scope_key: i64,
-    pub month: i32,
-    pub strs: *const *const c_char,
-    pub str_lens: *const u32,
-    pub str_nulls: *const bool,
-    pub vals: *const f64,
-    pub val_nulls: *const bool,
-}
-pub unsafe fn sift_rs_slc_builder_add(
-    SiftRsSlcBuilderAddArgs {
-        b,
-        group_idx,
-        scope_key,
-        month,
-        strs,
-        str_lens,
-        str_nulls,
-        vals,
-        val_nulls,
-    }: SiftRsSlcBuilderAddArgs,
-) {
-    unsafe {
-        if b.is_null() {
-            return;
-        }
-        let Some(bld) = (*b.cast::<RsListCubeBuilder>()).inner.as_mut() else {
-            return;
-        };
-        let mut str_opts: [Option<&[u8]>; 3] = [None; 3];
-        let mut val_opts: [Option<f64>; 2] = [None; 2];
-        if !strs.is_null() && !str_lens.is_null() && !str_nulls.is_null() {
-            for (i, slot) in str_opts.iter_mut().enumerate() {
-                let is_null = *str_nulls.add(i);
-                if !is_null {
-                    let sp = *strs.add(i);
-                    let sl = (*str_lens.add(i)) as usize;
-                    let bytes = if sl == 0 || sp.is_null() {
-                        &[][..]
-                    } else {
-                        slice::from_raw_parts(sp.cast::<u8>(), sl)
-                    };
-                    *slot = Some(bytes);
-                }
-            }
-        }
-        if !vals.is_null() && !val_nulls.is_null() {
-            for (i, slot) in val_opts.iter_mut().enumerate() {
-                let is_null = *val_nulls.add(i);
-                if !is_null {
-                    *slot = Some(*vals.add(i));
-                }
-            }
-        }
-        bld.add(group_idx, scope_key, month, &str_opts, &val_opts);
+pub unsafe fn sift_rs_slc_builder_set_day_bucketed(b: *mut c_void, yes: bool) {
+    if b.is_null() {
+        return;
     }
+    if let Some(bld) = unsafe { (*b.cast::<RsListCubeBuilder>()).inner.as_mut() } {
+        bld.set_day_bucketed(yes);
+    }
+}
+pub unsafe fn sift_rs_slc_builder_set_group_bins(
+    b: *mut c_void,
+    group_idx: u8,
+    val_idx: usize,
+    cuts: [f64; 2],
+) {
+    if b.is_null() {
+        return;
+    }
+    if let Some(bld) = unsafe { (*b.cast::<RsListCubeBuilder>()).inner.as_mut() } {
+        bld.set_group_bins(group_idx, val_idx, cuts);
+    }
+}
+pub unsafe fn sift_rs_slc_builder_add_fact(
+    b: *mut c_void,
+    group_idx: u8,
+    scope_key: i64,
+    member_id: i64,
+    day: i32,
+    elem_strs: &[[Option<&[u8]>; 3]],
+    elem_vals: &[[Option<f64>; 2]],
+) {
+    if b.is_null() {
+        return;
+    }
+    if let Some(bld) = unsafe { (*b.cast::<RsListCubeBuilder>()).inner.as_mut() } {
+        bld.add_fact(group_idx, scope_key, member_id, day, elem_strs, elem_vals);
+    }
+}
+pub fn slc_read_key_cells(
+    r: &ListCubeReader<'_>,
+    scope_key: i64,
+) -> Result<Vec<SiftScopeListCubeCell>, sift_host::SiftError> {
+    r.read_key(scope_key, Some(&CAbiHost))
+}
+pub fn slc_read_pf_key(
+    r: &ListCubeReader<'_>,
+    scope_key: i64,
+) -> Result<Option<SiftScopeListCubePfKey>, sift_host::SiftError> {
+    r.read_pf_key(scope_key, Some(&CAbiHost))
 }
 pub unsafe fn sift_rs_slc_builder_finish(
     b: *mut c_void,

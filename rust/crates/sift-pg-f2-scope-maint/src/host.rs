@@ -110,8 +110,9 @@ pub use sift_pg_f2_storage::storage::cube::core::{
 pub use sift_pg_f2_storage::storage::cube::fit::sift_scope_key_dayrange_cube;
 pub use sift_pg_f2_storage::storage::cube::fit::{sift_scope_key_cube_mask, sift_tstride_build};
 pub use sift_pg_f2_storage::storage::cube::list::{
-    SiftRsSlcBuilderAddArgs, sift_rs_slc_builder_add, sift_rs_slc_builder_drop,
-    sift_rs_slc_builder_finish, sift_rs_slc_builder_invalidate, sift_rs_slc_builder_new,
+    sift_rs_slc_builder_add_fact, sift_rs_slc_builder_drop, sift_rs_slc_builder_finish,
+    sift_rs_slc_builder_invalidate, sift_rs_slc_builder_new,
+    sift_rs_slc_builder_set_day_bucketed, sift_rs_slc_builder_set_group_bins,
     sift_rs_slc_read_header,
 };
 pub use sift_pg_f2_storage::storage::cube::meas::sift_scope_base_bins_of;

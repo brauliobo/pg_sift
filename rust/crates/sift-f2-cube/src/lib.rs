@@ -34,6 +34,7 @@ pub mod absorbed_alg;
 pub mod ent_month;
 pub mod heap_alg;
 pub mod list_cube;
+pub mod list_cube_pf;
 pub mod map_meas;
 pub mod opt_frames;
 pub mod pairmap;

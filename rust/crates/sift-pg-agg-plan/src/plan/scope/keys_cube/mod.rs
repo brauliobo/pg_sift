@@ -1,5 +1,7 @@
 #[cfg(feature = "host-pg")]
 pub mod keys;
+#[cfg(feature = "host-pg")]
+mod two_level;
 use crate::guard;
 use crate::plan::abi::scope::{
     CScopeListCubeFilter, CScopePlan, CSiftScopeLeg, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_COLS_C,
@@ -352,7 +354,7 @@ pub fn map_arg_chain(e: u64, path_out: Option<&mut u64>) -> Result<u64, SiftErro
     Ok(v)
 }
 /* ---- List cube (`agg_plan_scope_b.c`) ---- */
-fn lc_var_col_idx(
+pub(super) fn lc_var_col_idx(
     p: *const CScopePlan,
     n: *mut sift_abi::PgNode,
     use_val: bool,
@@ -375,7 +377,7 @@ fn lc_var_col_idx(
     };
     Ok(if idx < 0 { None } else { Some(i32::from(idx)) })
 }
-fn lc_prepare_schema(p: *mut CScopePlan) -> Result<Option<i32>, SiftError> {
+pub(super) fn lc_prepare_schema(p: *mut CScopePlan) -> Result<Option<i32>, SiftError> {
     unsafe {
         let pl = &mut *p;
         if pl.lc_rel.is_null() || pl.layout.nlist_cubes == 0 {
@@ -449,7 +451,7 @@ fn find_lc_leaf(p: *const CScopePlan, leaves: &[u16], wp: &str, cn: &str) -> Res
     }
     Ok(-1)
 }
-fn lc_ext(
+pub(super) fn lc_ext(
     tc: Option<&TryAuxCtx>,
     matched_cell: Option<&core::cell::Cell<i32>>,
     op: u32,
@@ -588,7 +590,10 @@ pub fn try_list_cube(tc: &TryAuxCtx) -> Result<bool, SiftError> {
         )
     });
     let h = PgScopeHost::new(&_ext);
-    run_try_list_cube(&h, p2u(tc.root), rels, folded)
+    if run_try_list_cube(&h, p2u(tc.root), rels, folded)? {
+        return Ok(true);
+    }
+    two_level::try_two_level_list_cube(tc)
 }
 pub fn list_cube_prepare(p: *mut CScopePlan) -> Result<bool, SiftError> {
     let matched = core::cell::Cell::new(-1i32);
@@ -654,12 +659,7 @@ pub fn list_cube_out_col(p: *mut CScopePlan, n: *const sift_abi::PgNode) -> Resu
         sidx as u8,
     ))
 }
-pub fn list_cube_agg(
-    p: *mut CScopePlan,
-    written: *mut sift_abi::PgNode,
-    a: *mut sift_abi::PgNode,
-    g: *mut CSiftAggCall,
-) -> Result<bool, SiftError> {
+pub(super) fn with_lc_host<R>(f: impl FnOnce(&PgScopeHost<'_>) -> R) -> R {
     let h = PgScopeHost::new(&|op, x, y, c, iu, ii, ib| {
         lc_ext(
             None,
@@ -673,7 +673,15 @@ pub fn list_cube_agg(
             ib,
         )
     });
-    let Some((kind, att, typ, fc)) = run_lc_agg(&h, p2u(p), p2u(a))? else {
+    f(&h)
+}
+pub fn list_cube_agg(
+    p: *mut CScopePlan,
+    written: *mut sift_abi::PgNode,
+    a: *mut sift_abi::PgNode,
+    g: *mut CSiftAggCall,
+) -> Result<bool, SiftError> {
+    let Some((kind, att, typ, fc)) = with_lc_host(|h| run_lc_agg(h, p2u(p), p2u(a)))? else {
         return Ok(false);
     };
     let restype = nodes::aggref_args_fields(written)?.2 as u32;

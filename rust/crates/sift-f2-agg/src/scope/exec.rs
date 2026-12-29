@@ -24,6 +24,14 @@ pub const SLC_FLT_EQ: u8 = 0;
 pub const SLC_FLT_NE: u8 = 1;
 pub const SLC_FLT_IS_NULL: u8 = 2;
 pub(crate) const SLC_FLT_IS_NOT_NULL: u8 = 3;
+pub const SLC_FLT_VAL_NOT_NULL: u8 = 4;
+
+/// `LcAggDescC.attno` special encodings for per-fact and non-null element counts.
+pub const LC_ATT_PF_VAL_BASE: i32 = 200;
+pub const LC_ATT_PF_FACT_COUNT: i32 = 210;
+pub const LC_ATT_PF_DISTINCT_MEMBER: i32 = 211;
+pub const LC_ATT_PF_BIN_BASE: i32 = 220;
+pub const LC_ATT_ELEM_VAL_NN_BASE: i32 = 300;
 
 pub(crate) const SIFT_SLC_MAX_STR: usize = 3;
 pub(crate) const SIFT_SLC_MAX_VAL: usize = 2;
@@ -441,6 +449,19 @@ pub const fn lc_bucket_of(month: i32, grain: u32) -> i32 {
 }
 
 #[inline]
+pub const fn lc_bucket_of_ex(time_b: i32, grain: u32, is_day: bool) -> i32 {
+    if is_day && grain == GRAIN_DAY {
+        return time_b;
+    }
+    let month = if is_day {
+        scope_month_of(scope_day_start(time_b))
+    } else {
+        time_b
+    };
+    lc_bucket_of(month, grain)
+}
+
+#[inline]
 fn lc_kahan_add(sum: &mut f64, comp: &mut f64, v: f64) {
     let t = *sum + v;
     if sum.abs() >= v.abs() {
@@ -457,7 +478,26 @@ pub struct ListCubeExecTable {
     naggs: usize,
     pub keys: Vec<LcGroupKeyC>,
     pub aggs: Vec<LcAggAccC>,
+    pub distinct_members: Vec<HashSet<i64>>,
     index: HashMap<LcGroupKeyC, usize>,
+}
+
+#[derive(Debug)]
+pub struct FoldPfCellsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub scope_key: i64,
+    pub members: &'a0 [i64],
+    pub cells: &'a1 [sift_f2_cube::list_cube_pf::SiftScopeListCubePfCell],
+    pub lc_group_idx: u8,
+    pub str_mask: u8,
+    pub ranged: bool,
+    pub lo_day: i32,
+    pub hi_day: i32,
+    pub by_key: bool,
+    pub by_month: bool,
+    pub grain: u32,
+    pub group_strs: &'a2 [u8],
+    pub filters: &'a3 [LcFilterDescC],
+    pub agg_descs: &'a4 [LcAggDescC],
 }
 
 #[derive(Debug)]
@@ -475,107 +515,212 @@ pub struct FoldCellsArgs<'a0, 'a1, 'a2, 'a3> {
     pub filters: &'a2 [LcFilterDescC],
     pub agg_descs: &'a3 [LcAggDescC],
 }
+#[inline]
+fn lc_passes_where(filters: &[LcFilterDescC], str_id: &[i32; SIFT_SLC_MAX_STR]) -> bool {
+    filters
+        .iter()
+        .all(|f| !f.is_where || f.op == SLC_FLT_VAL_NOT_NULL || lc_eval_filter(*f, str_id))
+}
+
+#[inline]
+fn lc_fold_val_stats(acc: &mut LcAggAccC, cnt: u64, sum: f64, mn: f64, mx: f64) {
+    if cnt == 0 {
+        return;
+    }
+    if acc.cnt == 0 {
+        acc.mn = mn;
+        acc.mx = mx;
+    } else {
+        if mn < acc.mn {
+            acc.mn = mn;
+        }
+        if mx > acc.mx {
+            acc.mx = mx;
+        }
+    }
+    acc.cnt = acc.cnt.wrapping_add(cnt);
+    lc_kahan_add(&mut acc.sum, &mut acc.comp, sum);
+}
+
 impl ListCubeExecTable {
     pub fn new(naggs: usize) -> Self {
         Self {
             naggs: naggs.max(1),
             keys: Vec::with_capacity(64),
             aggs: Vec::with_capacity(64 * naggs.max(1)),
+            distinct_members: Vec::new(),
             index: HashMap::with_capacity(64),
         }
     }
 
-    pub fn fold_cells(
+    fn slot_for(
         &mut self,
-        FoldCellsArgs {
+        scope_key: i64,
+        time_b: i32,
+        str_id: &[i32; SIFT_SLC_MAX_STR],
+        by_key: bool,
+        by_month: bool,
+        grain: u32,
+        is_day: bool,
+        group_strs: &[u8],
+    ) -> usize {
+        let mut gk = LcGroupKeyC {
+            scope_key: if by_key { scope_key } else { 0 },
+            bucket: if by_month {
+                lc_bucket_of_ex(time_b, grain, is_day)
+            } else {
+                0
+            },
+            str_id: [-1; SIFT_SLC_MAX_STR],
+        };
+        for (s, &gs) in group_strs.iter().enumerate().take(SIFT_SLC_MAX_STR) {
+            if usize::from(gs) < SIFT_SLC_MAX_STR {
+                gk.str_id[s] = str_id[usize::from(gs)];
+            }
+        }
+        if let Some(&idx) = self.index.get(&gk) {
+            return idx;
+        }
+        let idx = self.keys.len();
+        self.keys.push(gk);
+        self.aggs
+            .resize(self.aggs.len() + self.naggs, LcAggAccC::default());
+        self.index.insert(gk, idx);
+        idx
+    }
+
+    pub fn fold_cells(&mut self, args: FoldCellsArgs<'_, '_, '_, '_>) {
+        self.fold_cells_ex(args, false);
+    }
+
+    pub fn fold_cells_ex(&mut self, args: FoldCellsArgs<'_, '_, '_, '_>, is_day_bucketed: bool) {
+        for c in args.cells {
+            if c.group_idx != args.lc_group_idx
+                || (args.ranged && (c.month < args.first_month || c.month > args.last_month))
+                || !lc_passes_where(args.filters, &c.str_id)
+            {
+                continue;
+            }
+            let row_idx = self.slot_for(
+                args.scope_key,
+                c.month,
+                &c.str_id,
+                args.by_key,
+                args.by_month,
+                args.grain,
+                is_day_bucketed,
+                args.group_strs,
+            );
+            let base = row_idx * self.naggs;
+            for (j, a) in args.agg_descs.iter().enumerate() {
+                if (LC_ATT_PF_VAL_BASE..LC_ATT_ELEM_VAL_NN_BASE).contains(&a.attno) {
+                    continue;
+                }
+                if a.fclause > 0 {
+                    let fidx = (a.fclause - 1) as usize;
+                    if fidx >= args.filters.len() || !lc_eval_filter(args.filters[fidx], &c.str_id)
+                    {
+                        continue;
+                    }
+                }
+                let acc = &mut self.aggs[base + j];
+                if a.attno >= LC_ATT_ELEM_VAL_NN_BASE
+                    && (a.attno - LC_ATT_ELEM_VAL_NN_BASE) < (SIFT_SLC_MAX_VAL as i32)
+                {
+                    let vidx = (a.attno - LC_ATT_ELEM_VAL_NN_BASE) as usize;
+                    acc.cnt = acc.cnt.wrapping_add(c.val_count[vidx]);
+                } else if a.kind == 0 {
+                    acc.cnt = acc.cnt.wrapping_add(c.elem_count);
+                } else if a.kind == 1 && a.attno >= 100 && a.attno < 100 + (SIFT_SLC_MAX_STR as i32)
+                {
+                    let sidx = (a.attno - 100) as usize;
+                    if c.str_id[sidx] >= 0 {
+                        acc.cnt = acc.cnt.wrapping_add(c.elem_count);
+                    }
+                } else if a.attno >= 0 && (a.attno as usize) < SIFT_SLC_MAX_VAL {
+                    let vidx = a.attno as usize;
+                    lc_fold_val_stats(
+                        acc,
+                        c.val_count[vidx],
+                        c.val_sum[vidx],
+                        c.val_min[vidx],
+                        c.val_max[vidx],
+                    );
+                }
+            }
+        }
+    }
+
+    pub fn fold_pf_cells(
+        &mut self,
+        FoldPfCellsArgs {
             scope_key,
+            members,
             cells,
             lc_group_idx,
+            str_mask,
             ranged,
-            first_month,
-            last_month,
+            lo_day,
+            hi_day,
             by_key,
             by_month,
             grain,
             group_strs,
             filters,
             agg_descs,
-        }: FoldCellsArgs<'_, '_, '_, '_>,
+        }: FoldPfCellsArgs<'_, '_, '_, '_, '_>,
     ) {
+        let want_dist_mem = agg_descs
+            .iter()
+            .any(|a| a.attno == LC_ATT_PF_DISTINCT_MEMBER);
         for c in cells {
-            if c.group_idx != lc_group_idx {
+            if c.group_idx != lc_group_idx
+                || c.str_mask != str_mask
+                || (ranged && (c.day < lo_day || c.day > hi_day))
+                || !lc_passes_where(filters, &c.str_id)
+            {
                 continue;
             }
-            if ranged && (c.month < first_month || c.month > last_month) {
-                continue;
-            }
-            let mut keep = true;
-            for f in filters {
-                if f.is_where && !lc_eval_filter(*f, &c.str_id) {
-                    keep = false;
-                    break;
+            let row_idx = self.slot_for(
+                scope_key, c.day, &c.str_id, by_key, by_month, grain, true, group_strs,
+            );
+            if want_dist_mem {
+                if self.distinct_members.len() <= row_idx {
+                    self.distinct_members.resize_with(row_idx + 1, HashSet::new);
+                }
+                let set = &mut self.distinct_members[row_idx];
+                for &ord in &c.member_ords {
+                    if let Some(&mid) = members.get(ord as usize) {
+                        set.insert(mid);
+                    }
                 }
             }
-            if !keep {
-                continue;
-            }
-            let mut gk = LcGroupKeyC {
-                scope_key: if by_key { scope_key } else { 0 },
-                bucket: if by_month {
-                    lc_bucket_of(c.month, grain)
-                } else {
-                    0
-                },
-                str_id: [-1; SIFT_SLC_MAX_STR],
-            };
-            for (s, &gs) in group_strs.iter().enumerate().take(SIFT_SLC_MAX_STR) {
-                if usize::from(gs) < SIFT_SLC_MAX_STR {
-                    gk.str_id[s] = c.str_id[usize::from(gs)];
-                }
-            }
-            let row_idx = if let Some(&idx) = self.index.get(&gk) {
-                idx
-            } else {
-                let idx = self.keys.len();
-                self.keys.push(gk);
-                self.aggs
-                    .resize(self.aggs.len() + self.naggs, LcAggAccC::default());
-                self.index.insert(gk, idx);
-                idx
-            };
             let base = row_idx * self.naggs;
             for (j, a) in agg_descs.iter().enumerate() {
-                if a.fclause > 0 {
-                    let fidx = (a.fclause - 1) as usize;
-                    if fidx >= filters.len() || !lc_eval_filter(filters[fidx], &c.str_id) {
-                        continue;
-                    }
-                }
                 let acc = &mut self.aggs[base + j];
-                // SAGG_COUNT_STAR = 0, SAGG_COUNT = 1
-                if a.kind == 0 {
-                    acc.cnt = acc.cnt.wrapping_add(c.elem_count);
-                } else if a.kind == 1 && a.attno >= 100 {
-                    let sidx = (a.attno - 100) as usize;
-                    if sidx < SIFT_SLC_MAX_STR && c.str_id[sidx] >= 0 {
-                        acc.cnt = acc.cnt.wrapping_add(c.elem_count);
-                    }
-                } else if a.attno >= 0 && (a.attno as usize) < SIFT_SLC_MAX_VAL {
-                    let vidx = a.attno as usize;
-                    if c.val_count[vidx] > 0 {
-                        if acc.cnt == 0 {
-                            acc.mn = c.val_min[vidx];
-                            acc.mx = c.val_max[vidx];
-                        } else {
-                            if c.val_min[vidx] < acc.mn {
-                                acc.mn = c.val_min[vidx];
-                            }
-                            if c.val_max[vidx] > acc.mx {
-                                acc.mx = c.val_max[vidx];
+                if a.attno == LC_ATT_PF_FACT_COUNT {
+                    acc.cnt = acc.cnt.wrapping_add(c.fact_count);
+                } else if a.attno >= LC_ATT_PF_VAL_BASE
+                    && a.attno < LC_ATT_PF_VAL_BASE + (SIFT_SLC_MAX_VAL as i32)
+                {
+                    let vidx = (a.attno - LC_ATT_PF_VAL_BASE) as usize;
+                    lc_fold_val_stats(
+                        acc,
+                        c.val_fact_count[vidx],
+                        c.val_fact_sum[vidx],
+                        c.val_fact_min[vidx],
+                        c.val_fact_max[vidx],
+                    );
+                } else if a.attno >= LC_ATT_PF_BIN_BASE && a.attno < LC_ATT_ELEM_VAL_NN_BASE {
+                    let enc = (a.attno - LC_ATT_PF_BIN_BASE) as usize;
+                    let vidx = enc >> 5;
+                    let bmask = enc & 31;
+                    if vidx < SIFT_SLC_MAX_VAL {
+                        for b in 0..sift_f2_cube::list_cube_pf::SIFT_SLC_PF_BINS {
+                            if (bmask & (1usize << b)) != 0 {
+                                acc.cnt = acc.cnt.wrapping_add(c.val_fact_bins[vidx][b]);
                             }
                         }
-                        acc.cnt = acc.cnt.wrapping_add(c.val_count[vidx]);
-                        lc_kahan_add(&mut acc.sum, &mut acc.comp, c.val_sum[vidx]);
                     }
                 }
             }

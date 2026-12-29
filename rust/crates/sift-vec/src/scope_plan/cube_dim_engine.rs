@@ -159,7 +159,7 @@ pub const fn lc_finalize_flags_ok(
         nkey_rel_groups,
         month_shifted,
         map_each,
-        windows_whole,
+        windows_whole: _,
     }: LcFinalizeFlagsOkArgs,
 ) -> bool {
     !has_dim_usage
@@ -171,7 +171,6 @@ pub const fn lc_finalize_flags_ok(
         && nkey_rel_groups == 0
         && !month_shifted
         && !map_each
-        && windows_whole
 }
 
 /// List-cube extension opcodes (`ext_cb`).
@@ -229,6 +228,15 @@ pub fn run_try_list_cube<H: ScopeHost>(
 }
 
 /// Matches `compile_lc_pred` in `src/agg/scope/list_cube.c`.
+pub fn run_compile_lc_pred_pub<H: ScopeHost>(
+    h: &H,
+    p: u64,
+    pred: u64,
+    is_where: bool,
+) -> Result<Option<i32>, H::Error> {
+    run_compile_lc_pred(h, p, pred, is_where)
+}
+
 pub(crate) fn run_compile_lc_pred<H: ScopeHost>(
     h: &H,
     p: u64,

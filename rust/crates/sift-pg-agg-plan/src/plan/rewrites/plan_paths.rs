@@ -794,3 +794,22 @@ pub fn upper_paths_impl(
     }
     order_paths_impl(root, output_rel)
 }
+
+pub(crate) fn subquery_scope_upper_paths(
+    root: *mut sift_abi::PgNode,
+    input_rel: *mut sift_abi::PgNode,
+    output_rel: *mut sift_abi::PgNode,
+    extra: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
+    if read::relopt_subroot(input_rel).is_null() {
+        return Ok(());
+    }
+    for i in 0..sift_store_ops_count() {
+        let scope = field_pointer(sift_store_ops_at(i), FD_SIFTSTOREOPS_SCOPE);
+        let cb = field_pointer(scope, FD_SIFTSCOPEOPS_UPPER_PATHS);
+        if !cb.is_null() {
+            invoke::void_ptr_ptr_ptr_ptr(cb.cast(), root, input_rel, output_rel, extra)?;
+        }
+    }
+    Ok(())
+}

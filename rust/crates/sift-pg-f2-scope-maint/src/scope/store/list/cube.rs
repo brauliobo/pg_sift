@@ -4,6 +4,7 @@ use core::mem::size_of;
 const _: () = assert!(size_of::<CSiftScopeListCubeGroup>() == 22);
 use crate::scope::store::list::cube_rt::{
     sift_f2b_hook_list_cube_attach_run, sift_f2b_hook_list_cube_clean,
+    sift_f2b_hook_list_cube_read_raw,
 };
 pub(crate) unsafe fn sift_rs_f2b_list_cube_attach(
     scan: *mut sift_abi::HostIndexScan,
@@ -37,5 +38,11 @@ pub unsafe fn sift_f2_scope_list_cube_clean(sc: *const sift_abi::HostScope) -> b
         return false;
     }
     unsafe { sift_f2b_hook_list_cube_clean(sc.cast()) }
+}
+pub unsafe fn sift_f2_scope_list_cube_read_raw(sc: *const sift_abi::HostScope) -> Option<Vec<u8>> {
+    if sc.is_null() {
+        return None;
+    }
+    unsafe { sift_f2b_hook_list_cube_read_raw(sc.cast()) }
 }
 pub(crate) use crate::scope::store::list::cube_rt::sift_f2b_hook_list_cube_layout_run as sift_rs_f2b_list_cube_layout;

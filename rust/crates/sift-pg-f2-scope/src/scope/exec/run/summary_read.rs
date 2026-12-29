@@ -1,7 +1,5 @@
 use super::abi::{
-    CSiftScopeListCubeGroup, CSiftScopeListCubeHdr, CSiftScopeListCubeKeyEntry,
-    SIFT_SLC_MAX_GROUPS, SIFT_SMETA_DUAL_EXCL, spec_has_agg_kind, spec_has_member_lookup,
-    spec_is_scalar, to_f2b_span,
+    SIFT_SMETA_DUAL_EXCL, spec_has_agg_kind, spec_has_member_lookup, spec_is_scalar, to_f2b_span,
 };
 use super::dim_fetch::read_cube;
 use super::time_member::read_member;
@@ -13,24 +11,30 @@ use crate::scope::exec::run::core::{
 };
 use crate::scope::exec::run::exec::{add_row, dim_push_row};
 use crate::scope::exec::run::pg::{
-    EntityOp, cstring_to_text, f2s_pg_datum_op, f2s_pg_entity_op, list_str, pg_mcxt_create,
-    pg_mcxt_delete, pg_mcxt_reset, pg_pfree, scope_l2_find, scope_need, scope_root_at, scope_view,
-    scube_free, scube_none, state_tail,
+    cstring_to_text, f2s_pg_datum_op, list_str, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset,
+    pg_pfree, scope_l2_find, scope_need, scope_root_at, scope_view, scube_free, scube_none,
+    state_tail,
 };
 use crate::shared::{SCOPE_LAYOUT_LC_STR, SiftScopeCubeAccC};
-use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::{
-    LcAggAccC, LcAggDescC, LcCellC, LcFilterDescC, LcGroupKeyC, ListCubeExecTable, SLC_FLT_EQ,
-    SLC_FLT_NE, lc_dict_find,
+    FoldCellsArgs, FoldPfCellsArgs, LC_ATT_ELEM_VAL_NN_BASE, LC_ATT_PF_BIN_BASE,
+    LC_ATT_PF_DISTINCT_MEMBER, LC_ATT_PF_FACT_COUNT, LC_ATT_PF_VAL_BASE, LcAggAccC, LcAggDescC,
+    LcCellC, LcFilterDescC, LcGroupKeyC, ListCubeExecTable, SLC_FLT_EQ, SLC_FLT_NE,
+    SLC_FLT_VAL_NOT_NULL,
 };
-use sift_f2_agg::scope::exec_ext::{ScopeSpanC, window_to_span};
+use sift_f2_agg::scope::exec_ext::window_to_span;
 use sift_f2_agg::scope::merge_lookup::{SCOPE_COL_KEY, SCOPE_COL_MONTH, scope_col_decode};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
-use sift_f2_cube::shape::{SIFT_SCOPE_NO_MONTH, scope_month_end, scope_month_first};
+use sift_f2_cube::list_cube::ListCubeReader;
+use sift_f2_cube::shape::{
+    SIFT_SCOPE_NO_MONTH, scope_day_end, scope_day_of, scope_day_start, scope_month_end,
+    scope_month_first,
+};
+use sift_pg_f2_storage::storage::cube::list::{slc_read_key_cells, slc_read_pf_key};
 const SCOPE_COL_LC_STR: i32 = 7;
 unsafe fn lc_float_to_datum(
     val: f64,
@@ -57,8 +61,9 @@ unsafe fn lc_emit_group(
     st_ptr: *mut sift_abi::PgCustomScanState,
     gk: &LcGroupKeyC,
     aggs: &[LcAggAccC],
-    dict_offs: &[u32],
-    dict_data: *const u8,
+    dist_mem_cnt: u64,
+    is_empty_scalar: bool,
+    dict: &[&[u8]],
     err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
@@ -91,12 +96,11 @@ unsafe fn lc_emit_group(
                 }
             } else if let Some((SCOPE_COL_LC_STR, lcs)) = scope_col_decode(c) {
                 let sid = gk.str_id[lcs];
-                if sid < 0 {
+                if sid < 0 || (sid as usize) >= dict.len() {
                     n[i] = true;
                 } else {
-                    let s0 = dict_offs[sid as usize] as usize;
-                    let s1 = dict_offs[sid as usize + 1] as usize;
-                    match cstring_to_text(dict_data.add(s0).cast(), (s1 - s0) as i32, err) {
+                    let s = dict[sid as usize];
+                    match cstring_to_text(s.as_ptr().cast(), s.len() as i32, err) {
                         Ok(d) => v[i] = d,
                         Err(s) => {
                             res = Err(s);
@@ -107,7 +111,27 @@ unsafe fn lc_emit_group(
             } else if c >= 0 && c < sp.naggs {
                 let a = &*sp.agg.add(c as usize);
                 let acc = &aggs[c as usize];
-                if a.kind == SAGG_COUNT_STAR || a.kind == SAGG_COUNT {
+                let att = a.arg.attno;
+                let is_count_out = att == LC_ATT_PF_FACT_COUNT
+                    || att == LC_ATT_PF_DISTINCT_MEMBER
+                    || att >= LC_ATT_PF_BIN_BASE;
+                if att == LC_ATT_PF_DISTINCT_MEMBER {
+                    v[i] = dist_mem_cnt as Datum;
+                } else if is_count_out {
+                    if is_empty_scalar && a.kind == SAGG_SUM {
+                        n[i] = true;
+                    } else if a.restype == INT8OID {
+                        v[i] = acc.cnt as Datum;
+                    } else {
+                        match lc_float_to_datum(acc.cnt as f64, a.restype, err) {
+                            Ok(d) => v[i] = d,
+                            Err(s) => {
+                                res = Err(s);
+                                break;
+                            }
+                        }
+                    }
+                } else if a.kind == SAGG_COUNT_STAR || a.kind == SAGG_COUNT {
                     v[i] = acc.cnt as Datum;
                 } else if acc.cnt == 0 {
                     n[i] = true;
@@ -160,78 +184,137 @@ pub unsafe fn list_cube_run(
             st.fallback = c"list cube summary has unrefreshed overlay changes".as_ptr();
             return Ok(false);
         }
-        if w.ranged
-            && !w.empty
-            && ((w.has_lo && scope_month_first(w.first) != w.lo)
-                || (!w.hi_max && scope_month_end(w.last) != w.hi))
-        {
+        let Some(raw) =
+            crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_read_raw(sc)
+        else {
             st.inexact = true;
-            st.fallback = c"list cube time window is not calendar-month aligned".as_ptr();
+            st.fallback = c"list cube section is missing or incomplete".as_ptr();
             return Ok(false);
-        }
-        let mut hdr = CSiftScopeListCubeHdr::default();
-        let mut groups = [CSiftScopeListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
-        let mut hdr_ok = false;
-        crate::check_status(f2s_pg_entity_op(
-            sc,
-            EntityOp::ListCubeHeader,
-            0,
-            0,
-            ScopeSpanC::ALL,
-            (&raw mut hdr).cast(),
-            groups.as_mut_ptr().cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut hdr_ok,
-            err,
-        ))?;
-        if !hdr_ok
-            || u16::from(sp.lc_group_idx) >= hdr.ngroups
-            || groups[usize::from(sp.lc_group_idx)].complete == 0
-        {
+        };
+        let Ok(reader) = ListCubeReader::open(&raw) else {
+            st.inexact = true;
+            st.fallback = c"list cube section is corrupt".as_ptr();
+            return Ok(false);
+        };
+        let gi = usize::from(sp.lc_group_idx);
+        if gi >= reader.groups.len() || reader.groups[gi].complete == 0 {
             st.inexact = true;
             st.fallback = c"list cube section is missing or incomplete".as_ptr();
             return Ok(false);
         }
+        let is_day = reader.is_day_bucketed();
+        let (t_lo, t_hi) = if w.ranged && !w.empty {
+            if is_day {
+                let d_lo = if w.has_lo { scope_day_of(w.lo) } else { i32::MIN };
+                let d_hi = if !w.hi_max {
+                    scope_day_of(w.hi - 1)
+                } else {
+                    i32::MAX
+                };
+                if (w.has_lo && scope_day_start(d_lo) != w.lo)
+                    || (!w.hi_max && scope_day_end(d_hi) != w.hi)
+                {
+                    st.inexact = true;
+                    st.fallback = c"list cube time window is not day aligned".as_ptr();
+                    return Ok(false);
+                }
+                (d_lo, d_hi)
+            } else {
+                if (w.has_lo && scope_month_first(w.first) != w.lo)
+                    || (!w.hi_max && scope_month_end(w.last) != w.hi)
+                {
+                    st.inexact = true;
+                    st.fallback =
+                        c"list cube time window is not calendar-month aligned".as_ptr();
+                    return Ok(false);
+                }
+                (w.first, w.last)
+            }
+        } else {
+            (i32::MIN, i32::MAX)
+        };
+        let naggs = sp.naggs.max(0) as usize;
+        let mut aggs: Vec<LcAggDescC> = Vec::with_capacity(naggs);
+        let mut need_pf = false;
+        let mut need_elem = false;
+        for a in sift_pg_base::guard::opt_slice(sp.agg, naggs) {
+            if (LC_ATT_PF_VAL_BASE..LC_ATT_ELEM_VAL_NN_BASE).contains(&a.arg.attno) {
+                need_pf = true;
+            } else {
+                need_elem = true;
+            }
+            aggs.push(LcAggDescC {
+                kind: a.kind,
+                attno: a.arg.attno,
+                fclause: a.fclause,
+            });
+        }
+        if !need_pf && !need_elem {
+            need_elem = true;
+        }
+        let mut pf_str_mask = 0u8;
+        if need_pf {
+            if !is_day || !reader.has_per_fact() {
+                st.inexact = true;
+                st.fallback = c"list cube per-fact section is unavailable".as_ptr();
+                return Ok(false);
+            }
+            let Some(pf_groups) = reader.pf_groups() else {
+                st.inexact = true;
+                return Ok(false);
+            };
+            let pfg = pf_groups[gi];
+            for f in 0..usize::from(sp.lc_nfilters) {
+                let lf = sp.lc_filters[f];
+                if lf.op == SLC_FLT_VAL_NOT_NULL {
+                    let vidx = usize::from(lf.str_idx);
+                    if vidx >= 2 || pfg.val_has_null[vidx] != 0 {
+                        st.inexact = true;
+                        st.fallback =
+                            c"list cube per-fact value column contains NULLs".as_ptr();
+                        return Ok(false);
+                    }
+                } else if lf.is_where != 0 && lf.str_idx < 3 {
+                    pf_str_mask |= 1u8 << lf.str_idx;
+                }
+            }
+            for &gs in &sp.lc_group_str[..usize::from(sp.lc_ngroup_strs)] {
+                if gs < 3 {
+                    pf_str_mask |= 1u8 << gs;
+                }
+            }
+            if !matches!(pf_str_mask, 0b000 | 0b001 | 0b011 | 0b111) {
+                st.inexact = true;
+                st.fallback = c"list cube per-fact group mask is not materialized".as_ptr();
+                return Ok(false);
+            }
+            for a in &aggs {
+                if a.attno >= LC_ATT_PF_BIN_BASE && a.attno < LC_ATT_ELEM_VAL_NN_BASE {
+                    let vidx = ((a.attno - LC_ATT_PF_BIN_BASE) as usize) >> 5;
+                    if vidx >= 2 || pfg.has_bins[vidx] == 0 {
+                        st.inexact = true;
+                        st.fallback = c"list cube per-fact bins are unavailable".as_ptr();
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        let Ok(dict) = reader.read_dict() else {
+            st.inexact = true;
+            return Ok(false);
+        };
         let work_cx = pg_mcxt_create(ptr::null_mut(), c"sift scope list cube run".as_ptr(), err)?;
         let old_cx = switch_cx(work_cx);
         let res = (|| -> Result<bool, SiftStatus> {
-            let mut dict_offs_p: *mut u32 = ptr::null_mut();
-            let mut dict_data_p: *mut u8 = ptr::null_mut();
-            crate::check_status(f2s_pg_entity_op(
-                sc,
-                EntityOp::ListCubeStrings,
-                0,
-                0,
-                ScopeSpanC::ALL,
-                (&raw mut hdr).cast(),
-                (&raw mut dict_offs_p).cast(),
-                (&raw mut dict_data_p).cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                err,
-            ))?;
-            let dict_offs = if !dict_offs_p.is_null() && hdr.nstrings > 0 {
-                slice::from_raw_parts(dict_offs_p, hdr.nstrings as usize + 1)
-            } else {
-                &[]
-            };
-            let dict_data = if !dict_offs.is_empty() && !dict_data_p.is_null() {
-                slice::from_raw_parts(dict_data_p, dict_offs[hdr.nstrings as usize] as usize)
-            } else {
-                &[]
-            };
             let mut flts: Vec<LcFilterDescC> = Vec::with_capacity(usize::from(sp.lc_nfilters));
             for f in 0..usize::from(sp.lc_nfilters) {
                 let lf = sp.lc_filters[f];
                 let tid = if lf.op == SLC_FLT_EQ || lf.op == SLC_FLT_NE {
                     let (s_p, s_len) = list_str(sp.lc_filter_vals.cast(), i32::from(lf.val_idx));
                     let s_sl = crate::guard::opt_slice(s_p.cast::<u8>(), s_len as usize);
-                    if dict_offs.is_empty() {
-                        -2
-                    } else {
-                        lc_dict_find(dict_offs, dict_data, s_sl)
-                    }
+                    dict.iter()
+                        .position(|&entry| entry == s_sl)
+                        .map_or(-2, |idx| idx as i32)
                 } else {
                     -1
                 };
@@ -242,85 +325,89 @@ pub unsafe fn list_cube_run(
                     target_id: tid,
                 });
             }
-            let naggs = sp.naggs.max(0) as usize;
-            let mut aggs: Vec<LcAggDescC> = Vec::with_capacity(naggs);
-            for a in sift_pg_base::guard::opt_slice(sp.agg, naggs) {
-                aggs.push(LcAggDescC {
-                    kind: a.kind,
-                    attno: a.arg.attno,
-                    fclause: a.fclause,
-                });
-            }
             let mut tab = ListCubeExecTable::new(naggs.max(1));
             if !w.empty {
                 let bound = sp.key_given || sp.key_rel;
                 let niter = if bound {
                     keys.len()
                 } else {
-                    hdr.nkeys as usize
+                    reader.hdr.nkeys as usize
                 };
                 for ki in 0..niter {
                     check_interrupts(err)?;
                     let sk = if bound {
                         keys[ki]
                     } else {
-                        let mut ke = CSiftScopeListCubeKeyEntry::default();
-                        let off = hdr.key_dir_off
-                            + (ki as u64) * (size_of::<CSiftScopeListCubeKeyEntry>() as u64);
-                        crate::check_status(f2s_pg_entity_op(
-                            sc,
-                            EntityOp::ListCubeKey,
-                            off as i64,
-                            size_of::<CSiftScopeListCubeKeyEntry>() as u32,
-                            ScopeSpanC::ALL,
-                            (&raw mut ke).cast(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            err,
-                        ))?;
+                        let Ok(ke) = reader.key_entry(ki as u32) else {
+                            st.inexact = true;
+                            return Ok(false);
+                        };
                         ke.scope_key
                     };
                     st.keys_read += 1;
-                    let mut cells_p: *mut LcCellC = ptr::null_mut();
-                    let mut ncells = 0u32;
-                    let mut read_ok = false;
-                    crate::check_status(f2s_pg_entity_op(
-                        sc,
-                        EntityOp::ListCubeCells,
-                        sk,
-                        0,
-                        ScopeSpanC::ALL,
-                        (&raw mut hdr).cast(),
-                        (&raw mut cells_p).cast(),
-                        ptr::null_mut(),
-                        &mut ncells,
-                        &mut read_ok,
-                        err,
-                    ))?;
-                    if !read_ok {
-                        st.inexact = true;
-                        return Ok(false);
+                    let group_strs = &sp.lc_group_str[..usize::from(sp.lc_ngroup_strs)];
+                    if need_elem {
+                        let Ok(cells) = slc_read_key_cells(&reader, sk) else {
+                            st.inexact = true;
+                            return Ok(false);
+                        };
+                        if !cells.is_empty() {
+                            let lc_cells: Vec<LcCellC> = cells
+                                .into_iter()
+                                .map(|c| LcCellC {
+                                    group_idx: c.group_idx,
+                                    pad: [0; 3],
+                                    month: c.month,
+                                    str_id: c.str_id,
+                                    elem_count: c.elem_count,
+                                    val_count: c.val_count,
+                                    val_sum: c.val_sum,
+                                    val_min: c.val_min,
+                                    val_max: c.val_max,
+                                })
+                                .collect();
+                            let elem_args = FoldCellsArgs {
+                                scope_key: sk,
+                                cells: &lc_cells,
+                                lc_group_idx: sp.lc_group_idx,
+                                ranged: w.ranged,
+                                first_month: t_lo,
+                                last_month: t_hi,
+                                by_key: sp.by_key,
+                                by_month: sp.by_month,
+                                grain: st.time_grain,
+                                group_strs,
+                                filters: &flts,
+                                agg_descs: &aggs,
+                            };
+                            tab.fold_cells_ex(elem_args, is_day);
+                        }
                     }
-                    if !cells_p.is_null() && ncells > 0 {
-                        let cs = slice::from_raw_parts(cells_p, ncells as usize);
-                        tab.fold_cells(sift_f2_agg::scope::exec::FoldCellsArgs {
-                            scope_key: sk,
-                            cells: cs,
-                            lc_group_idx: sp.lc_group_idx,
-                            ranged: w.ranged,
-                            first_month: w.first,
-                            last_month: w.last,
-                            by_key: sp.by_key,
-                            by_month: sp.by_month,
-                            grain: st.time_grain,
-                            group_strs: &sp.lc_group_str[..usize::from(sp.lc_ngroup_strs)],
-                            filters: &flts,
-                            agg_descs: &aggs,
-                        });
+                    if need_pf {
+                        let Ok(pf_opt) = slc_read_pf_key(&reader, sk) else {
+                            st.inexact = true;
+                            return Ok(false);
+                        };
+                        if let Some(pk) = pf_opt {
+                            let pf_args = FoldPfCellsArgs {
+                                scope_key: sk,
+                                members: &pk.members,
+                                cells: &pk.cells,
+                                lc_group_idx: sp.lc_group_idx,
+                                str_mask: pf_str_mask,
+                                ranged: w.ranged,
+                                lo_day: t_lo,
+                                hi_day: t_hi,
+                                by_key: sp.by_key,
+                                by_month: sp.by_month,
+                                grain: st.time_grain,
+                                group_strs,
+                                filters: &flts,
+                                agg_descs: &aggs,
+                            };
+                            tab.fold_pf_cells(pf_args);
+                        }
                     }
-                    pg_pfree(cells_p);
                 }
             }
             if sp.by_month {
@@ -334,12 +421,14 @@ pub unsafe fn list_cube_run(
             let stride = naggs.max(1);
             if !tab.keys.is_empty() {
                 for (i, gk) in tab.keys.iter().enumerate() {
+                    let dm = tab.distinct_members.get(i).map_or(0, |s| s.len() as u64);
                     lc_emit_group(
                         st_ptr,
                         gk,
                         &tab.aggs[i * stride..(i + 1) * stride],
-                        dict_offs,
-                        dict_data_p,
+                        dm,
+                        false,
+                        &dict,
                         err,
                     )?;
                 }
@@ -350,7 +439,7 @@ pub unsafe fn list_cube_run(
                     str_id: [-1; SCOPE_LAYOUT_LC_STR],
                 };
                 let zeros = vec![LcAggAccC::default(); stride];
-                lc_emit_group(st_ptr, &gk, &zeros, dict_offs, dict_data_p, err)?;
+                lc_emit_group(st_ptr, &gk, &zeros, 0, true, &dict, err)?;
             }
             Ok(true)
         })();

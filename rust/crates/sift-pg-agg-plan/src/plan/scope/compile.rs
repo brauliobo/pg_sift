@@ -63,11 +63,11 @@ const KIND_KEY_REL_GROUP: c_int = 1;
 const KIND_MAP_KEY: c_int = 3;
 const KIND_LOOKUP: c_int = 5;
 const KIND_BIN_BAND: c_int = 6;
-const KIND_LC_STR: c_int = 7;
+pub(crate) const KIND_LC_STR: c_int = 7;
 use crate::plan::consts::OID_INT8;
 const SCAN_FACT_FALLBACK_WHY: &core::ffi::CStr = c"the scan of the facts of the members does not compute a condition or an output of the facts (the arm single of the statement over the facts alone names it)";
 #[inline]
-const fn scope_col_slot(kind: c_int, idx: c_int) -> c_int {
+pub(crate) const fn scope_col_slot(kind: c_int, idx: c_int) -> c_int {
     -6 - kind - idx * SCOPE_COL_KIND_COUNT
 }
 #[inline]
