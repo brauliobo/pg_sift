@@ -5,135 +5,42 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_pg_base::pg::{externs, server};
 use sift_pg_base::sys;
 
-#[inline]
-pub(super) fn my_database_id() -> u64 {
-    // SAFETY: PostgreSQL backend global `MyDatabaseId`.
-    u64::from(unsafe { externs::MyDatabaseId })
+macro_rules! safe_reads {
+    ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr;)*) => {
+        $(#[inline] pub(super) fn $name($($arg: $ty),*) -> $ret { unsafe { $body } })*
+    };
 }
-#[inline]
-pub(super) fn my_proc_pid() -> u64 {
-    // SAFETY: PostgreSQL backend global `MyProcPid`.
-    unsafe { externs::MyProcPid as i64 as u64 }
+safe_reads! {
+    my_database_id() -> u64 => u64::from(externs::MyDatabaseId);
+    my_proc_pid() -> u64 => externs::MyProcPid as i64 as u64;
+    my_proc_number() -> u64 => externs::MyProcNumber as i64 as u64;
+    my_backend_type() -> u64 => externs::MyBackendType as i64 as u64;
+    is_under_postmaster() -> u64 => u64::from(externs::IsUnderPostmaster);
+    am_auto_vacuum_worker_process() -> u64 => u64::from(externs::MyBackendType == B_AUTOVAC_WORKER);
+    active_snapshot_set() -> u64 => u64::from(server::ActiveSnapshotSet());
+    max_worker_processes() -> u64 => externs::max_worker_processes as i64 as u64;
+    pg_wal_usage() -> u64 => externs::pgWalUsage.wal_bytes;
+    transaction_in_progress(p0: u32) -> u64 => u64::from(p0 != 0 && externs::TransactionIdIsInProgress(p0));
+    transaction_aborted(p0: u32) -> u64 => u64::from(p0 != 0 && externs::TransactionIdDidAbort(p0));
+    kill(p0: i32) -> u64 => { externs::kill(p0 as c_int, 15); 1 };
+    shm_my_procno() -> u64 => externs::MyProcNumber as i64 as u64;
 }
-#[inline]
-pub(super) fn my_proc_number() -> u64 {
-    // SAFETY: PostgreSQL backend global `MyProcNumber`.
-    unsafe { externs::MyProcNumber as i64 as u64 }
+macro_rules! generic_reads {
+    ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr;)*) => {
+        $(#[inline] pub(super) unsafe fn $name<T>($($arg: $ty),*) -> $ret { unsafe { $body } })*
+    };
 }
-#[inline]
-pub(super) fn my_backend_type() -> u64 {
-    // SAFETY: PostgreSQL backend global `MyBackendType`.
-    unsafe { externs::MyBackendType as i64 as u64 }
-}
-#[inline]
-pub(super) fn is_under_postmaster() -> u64 {
-    // SAFETY: PostgreSQL backend global `IsUnderPostmaster`.
-    u64::from(unsafe { externs::IsUnderPostmaster })
-}
-#[inline]
-pub(super) fn am_auto_vacuum_worker_process() -> u64 {
-    // SAFETY: PostgreSQL backend global `MyBackendType`.
-    u64::from(unsafe { externs::MyBackendType == B_AUTOVAC_WORKER })
-}
-#[inline]
-pub(super) fn active_snapshot_set() -> u64 {
-    // SAFETY: Non-throwing PostgreSQL snapshot check.
-    u64::from(unsafe { server::ActiveSnapshotSet() })
-}
-#[inline]
-pub(super) fn max_worker_processes() -> u64 {
-    // SAFETY: PostgreSQL GUC global `max_worker_processes`.
-    unsafe { externs::max_worker_processes as i64 as u64 }
-}
-#[inline]
-pub(super) fn pg_wal_usage() -> u64 {
-    // SAFETY: PostgreSQL backend global `pgWalUsage`.
-    unsafe { externs::pgWalUsage.wal_bytes }
-}
-#[inline]
-pub(super) unsafe fn relation_get_relid<T>(p0: *const T) -> u64 {
-    // SAFETY: Caller passes a valid `Relation`.
-    u64::from(unsafe { sys::pg_relation_id(p0.cast()) })
-}
-#[inline]
-pub(super) unsafe fn index_relation_id<T>(p0: *const T) -> u64 {
-    // SAFETY: Caller passes a valid index `Relation` with non-null `rd_index`.
-    u64::from(unsafe { sys::pg_pg_index_indrelid(sys::pg_relation_index(p0.cast())) })
-}
-#[inline]
-pub(super) unsafe fn relation_persistence<T>(p0: *const T) -> u64 {
-    // SAFETY: Caller passes a valid `Relation` with non-null `rd_rel`.
-    u64::from(unsafe { sys::pg_pg_class_persistence(sys::pg_relation_class(p0.cast())) })
-}
-#[inline]
-pub(super) unsafe fn relation_get_relation_name<T>(p0: *const T) -> *const c_char {
-    // SAFETY: Caller passes a valid `Relation`; `class_name` is the `NameData` field offset.
-    unsafe {
-        sys::pg_relation_class(p0.cast())
-            .byte_add(sys::pg_layout().class_name)
-            .cast()
-    }
-}
-#[inline]
-pub(super) unsafe fn relation_access_method<T>(p0: *const T) -> u64 {
-    // SAFETY: Caller passes a valid `Relation` with non-null `rd_rel`.
-    u64::from(unsafe { sys::pg_pg_class_am(sys::pg_relation_class(p0.cast())) })
-}
-#[inline]
-pub(super) fn transaction_in_progress(p0: u32) -> u64 {
-    // SAFETY: `TransactionIdIsInProgress` is non-throwing for valid XIDs.
-    u64::from(p0 != 0 && unsafe { externs::TransactionIdIsInProgress(p0) })
-}
-#[inline]
-pub(super) fn transaction_aborted(p0: u32) -> u64 {
-    // SAFETY: `TransactionIdDidAbort` is non-throwing for valid XIDs.
-    u64::from(p0 != 0 && unsafe { externs::TransactionIdDidAbort(p0) })
-}
-#[inline]
-pub(super) unsafe fn unlock_page<T>(p0: *const T, p1: i32) -> u64 {
-    // SAFETY: Caller passes a valid `Relation` and lock mode.
-    unsafe { externs::UnlockPage(p0.cast_mut().cast(), SIFT_MAINT_LOCK_BLKNO, p1 as c_int) };
-    1
-}
-#[inline]
-pub(super) fn kill(p0: i32) -> u64 {
-    // SAFETY: Sends `SIGTERM` (15) to backend PID `p0`.
-    unsafe { externs::kill(p0 as c_int, 15) };
-    1
-}
-#[inline]
-pub(super) unsafe fn sqlerrcode<T>(p0: *const T) -> (u32, *const c_char, *const c_char) {
-    // SAFETY: `p0` points to a valid PostgreSQL `ErrorData` (`CErrorDataHead`).
-    unsafe {
-        let e = &*p0.cast::<CErrorDataHead>();
-        (
-            e.sqlerrcode as u32,
-            e.message.cast_const(),
-            e.detail.cast_const(),
-        )
-    }
-}
-#[inline]
-pub(super) fn shm_my_procno() -> u64 {
-    // SAFETY: PostgreSQL backend global `MyProcNumber`.
-    unsafe { externs::MyProcNumber as i64 as u64 }
-}
-#[inline]
-pub(super) unsafe fn isnull<T>(p0: *const T) -> u64 {
-    // SAFETY: Caller passes a writable `FunctionCallInfo`.
-    unsafe { sys::pg_set_fcinfo_isnull(p0.cast_mut().cast(), true) };
-    1
-}
-#[inline]
-pub(super) unsafe fn tranche_new<T>(p0: *const T) -> u64 {
-    // SAFETY: Caller passes a NUL-terminated C string.
-    unsafe { externs::sift_pg_tranche_new(p0.cast()) as i64 as u64 }
-}
-#[inline]
-pub(super) unsafe fn tranche_register<T>(p0: i32, p1: *const T) -> u64 {
-    // SAFETY: Caller passes a valid tranche id and NUL-terminated C string.
-    unsafe { externs::sift_pg_tranche_register(p0 as c_int, p1.cast()) };
-    1
+generic_reads! {
+    relation_get_relid(p0: *const T) -> u64 => u64::from(sys::pg_relation_id(p0.cast()));
+    index_relation_id(p0: *const T) -> u64 => u64::from(sys::pg_pg_index_indrelid(sys::pg_relation_index(p0.cast())));
+    relation_persistence(p0: *const T) -> u64 => u64::from(sys::pg_pg_class_persistence(sys::pg_relation_class(p0.cast())));
+    relation_get_relation_name(p0: *const T) -> *const c_char => sys::pg_relation_class(p0.cast()).byte_add(sys::pg_layout().class_name).cast();
+    relation_access_method(p0: *const T) -> u64 => u64::from(sys::pg_pg_class_am(sys::pg_relation_class(p0.cast())));
+    unlock_page(p0: *const T, p1: i32) -> u64 => { externs::UnlockPage(p0.cast_mut().cast(), SIFT_MAINT_LOCK_BLKNO, p1 as c_int); 1 };
+    sqlerrcode(p0: *const T) -> (u32, *const c_char, *const c_char) => { let e = &*p0.cast::<CErrorDataHead>(); (e.sqlerrcode as u32, e.message.cast_const(), e.detail.cast_const()) };
+    isnull(p0: *const T) -> u64 => { sys::pg_set_fcinfo_isnull(p0.cast_mut().cast(), true); 1 };
+    tranche_new(p0: *const T) -> u64 => externs::sift_pg_tranche_new(p0.cast()) as i64 as u64;
+    tranche_register(p0: i32, p1: *const T) -> u64 => { externs::sift_pg_tranche_register(p0 as c_int, p1.cast()); 1 };
 }
 
 unsafe extern "C" {

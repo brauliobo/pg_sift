@@ -68,193 +68,21 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2exec_keymap_forget(p_0: *mut SiftKeyMap);
     pub(super) fn sift_pg_f2exec_scope_xs_count(p_0: *mut c_void, p_1: *mut SiftScopeExecStats);
 }
-#[inline]
-unsafe fn pg_try_status(err: *mut SiftErrBuf, f: impl FnOnce()) -> SiftStatus {
-    match unsafe { sift_pg_base::pg::pg_try_call(f) } {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => crate::guard::write_err_buf(err, &e),
-    }
-}
-pub(super) unsafe fn sift_pg_f2exec_clauselist_selectivity(
-    p_0: *mut sift_abi::HostPlannerInfo,
-    p_1: *mut sift_abi::PgList,
-    p_2: *mut sift_abi::HostRelOptInfo,
-    f_0: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            let relid = sift_pg_base::sys::pg_relopt_relid(p_2.cast()) as i32;
-            *f_0 = sift_pg_base::pg::server::clauselist_selectivity(
-                p_0,
-                p_1,
-                relid,
-                0,
-                core::ptr::null_mut(),
-            );
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2exec_tuplesort_puttupleslot(
-    p_0: *mut Tuplesortstate,
-    p_1: *mut sift_abi::HostSlot,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            sift_pg_base::pg::server::tuplesort_puttupleslot(p_0, p_1);
-        })
-    }
-}
-pub unsafe fn sift_pg_f2exec_tuplesort_gettupleslot(
-    p_0: *mut sift_abi::handles::Tuplesortstate,
-    p_1: *mut sift_abi::HostSlot,
-    b_0: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            *b_0 = sift_pg_base::pg::server::tuplesort_gettupleslot(
-                p_0,
-                true,
-                false,
-                p_1,
-                core::ptr::null_mut(),
-            );
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2exec_table_slot_create(
-    p_0: *mut *mut sift_abi::HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            *p_0 = sift_pg_base::pg::server::table_slot_create(*p_0, core::ptr::null_mut()).cast();
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2exec_buffer_is_valid(s_1: i32, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            if s_1 != sift_abi::pg::INVALID_BUFFER {
-                sift_pg_base::pg::externs::ReleaseBuffer(s_1);
-            }
-        })
-    }
-}
-pub unsafe fn sift_pg_f2exec_explain_property_text(
-    p_0: *mut c_void,
-    p_1: *mut core::ffi::c_char,
-    p_2: *mut core::ffi::c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            sift_pg_base::pg::server::ExplainPropertyText(p_1, p_2, p_0.cast());
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2exec_explain_property_bool(
-    p_0: *mut sift_abi::PgExplainState,
-    p_1: *mut core::ffi::c_char,
-    b_0: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            sift_pg_base::pg::server::ExplainPropertyBool(p_1, b_0, p_0);
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2exec_explain_property_integer(
-    p_0: *mut sift_abi::PgExplainState,
-    p_1: *mut core::ffi::c_char,
-    i_0: i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            sift_pg_base::pg::server::ExplainPropertyInteger(p_1, core::ptr::null(), i_0, p_0);
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2exec_exec_end_node(
-    p_0: *mut PlanState,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            sift_pg_base::pg::server::ExecEndNode(p_0.cast());
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2exec_create_template_tuple_desc(
-    p_0: *mut *mut sift_abi::PgTupleDesc,
-    s_1: i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            *p_0 = sift_pg_base::pg::server::CreateTemplateTupleDesc(s_1);
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2exec_tuple_desc_init_entry(
-    p_0: *mut sift_abi::PgTupleDesc,
-    p_1: *mut core::ffi::c_char,
-    w_1: u32,
-    s_1: i32,
-    s_2: i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            sift_pg_base::pg::server::TupleDescInitEntry(p_0, s_1 as i16, p_1, w_1, s_2, 0);
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2exec_free_expr_context(
-    p_0: *mut sift_abi::PgExprContext,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            sift_pg_base::pg::server::FreeExprContext(p_0, true);
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2exec_tuplestore_begin_heap(
-    p_0: *mut *mut Tuplestorestate,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            let kb = (sift_pg_base::pg::externs::work_mem / 2).max(64);
-            *p_0 = sift_pg_base::pg::server::tuplestore_begin_heap(false, false, kb);
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2exec_tuplestore_putvalues(
-    p_0: *mut Tuplestorestate,
-    p_1: *mut sift_abi::PgTupleDesc,
-    p_2: *mut u64,
-    p_3: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            sift_pg_base::pg::server::tuplestore_putvalues(p_0, p_1, p_2.cast(), p_3);
-        })
-    }
-}
-pub(super) unsafe fn sift_pg_f2exec_tuplestore_end(
-    p_0: *mut Tuplestorestate,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_try_status(err, || {
-            sift_pg_base::pg::server::tuplestore_end(p_0);
-        })
-    }
+
+sift_pg_base::pg_try_status_fns! {
+    pub(super) sift_pg_f2exec_clauselist_selectivity(p_0: *mut sift_abi::HostPlannerInfo, p_1: *mut sift_abi::PgList, p_2: *mut sift_abi::HostRelOptInfo, f_0: *mut f64) => *f_0 = sift_pg_base::pg::server::clauselist_selectivity(p_0, p_1, sift_pg_base::sys::pg_relopt_relid(p_2.cast()) as i32, 0, core::ptr::null_mut());
+    pub(super) sift_pg_f2exec_tuplesort_puttupleslot(p_0: *mut Tuplesortstate, p_1: *mut sift_abi::HostSlot) => sift_pg_base::pg::server::tuplesort_puttupleslot(p_0, p_1);
+    pub sift_pg_f2exec_tuplesort_gettupleslot(p_0: *mut Tuplesortstate, p_1: *mut sift_abi::HostSlot, b_0: *mut bool) => *b_0 = sift_pg_base::pg::server::tuplesort_gettupleslot(p_0, true, false, p_1, core::ptr::null_mut());
+    pub(super) sift_pg_f2exec_table_slot_create(p_0: *mut *mut sift_abi::HostRel) => *p_0 = sift_pg_base::pg::server::table_slot_create(*p_0, core::ptr::null_mut()).cast();
+    pub(super) sift_pg_f2exec_buffer_is_valid(s_1: i32) => { if s_1 != sift_abi::pg::INVALID_BUFFER { sift_pg_base::pg::externs::ReleaseBuffer(s_1); } };
+    pub sift_pg_f2exec_explain_property_text(p_0: *mut c_void, p_1: *mut core::ffi::c_char, p_2: *mut core::ffi::c_char) => sift_pg_base::pg::server::ExplainPropertyText(p_1, p_2, p_0.cast());
+    pub(super) sift_pg_f2exec_explain_property_bool(p_0: *mut sift_abi::PgExplainState, p_1: *mut core::ffi::c_char, b_0: bool) => sift_pg_base::pg::server::ExplainPropertyBool(p_1, b_0, p_0);
+    pub(super) sift_pg_f2exec_explain_property_integer(p_0: *mut sift_abi::PgExplainState, p_1: *mut core::ffi::c_char, i_0: i64) => sift_pg_base::pg::server::ExplainPropertyInteger(p_1, core::ptr::null(), i_0, p_0);
+    pub(super) sift_pg_f2exec_exec_end_node(p_0: *mut PlanState) => sift_pg_base::pg::server::ExecEndNode(p_0.cast());
+    pub(super) sift_pg_f2exec_create_template_tuple_desc(p_0: *mut *mut sift_abi::PgTupleDesc, s_1: i32) => *p_0 = sift_pg_base::pg::server::CreateTemplateTupleDesc(s_1);
+    pub(super) sift_pg_f2exec_tuple_desc_init_entry(p_0: *mut sift_abi::PgTupleDesc, p_1: *mut core::ffi::c_char, w_1: u32, s_1: i32, s_2: i32) => sift_pg_base::pg::server::TupleDescInitEntry(p_0, s_1 as i16, p_1, w_1, s_2, 0);
+    pub(super) sift_pg_f2exec_free_expr_context(p_0: *mut sift_abi::PgExprContext) => sift_pg_base::pg::server::FreeExprContext(p_0, true);
+    pub(super) sift_pg_f2exec_tuplestore_begin_heap(p_0: *mut *mut Tuplestorestate) => *p_0 = sift_pg_base::pg::server::tuplestore_begin_heap(false, false, (sift_pg_base::pg::externs::work_mem / 2).max(64));
+    pub(super) sift_pg_f2exec_tuplestore_putvalues(p_0: *mut Tuplestorestate, p_1: *mut sift_abi::PgTupleDesc, p_2: *mut u64, p_3: *mut bool) => sift_pg_base::pg::server::tuplestore_putvalues(p_0, p_1, p_2.cast(), p_3);
+    pub(super) sift_pg_f2exec_tuplestore_end(p_0: *mut Tuplestorestate) => sift_pg_base::pg::server::tuplestore_end(p_0);
 }

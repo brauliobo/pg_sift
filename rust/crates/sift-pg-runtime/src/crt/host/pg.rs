@@ -73,9 +73,6 @@ pg_actions! {
     sift_crt_pg_result_row(p0: *mut sift_abi::HostCallInfo, p1: *mut u64, p2: *mut bool, out_ret: *mut u64);
     sift_crt_pg_open_group(p0: *mut PgExplainState, p1: *mut core::ffi::c_char, p2: *mut core::ffi::c_char, u0: u64);
     sift_crt_pg_close_group(p0: *mut PgExplainState, p1: *mut core::ffi::c_char, p2: *mut core::ffi::c_char, u0: u64);
-    sift_crt_pg_explain_text(p0: *mut PgExplainState, p1: *mut core::ffi::c_char, p2: *mut core::ffi::c_char);
-    sift_crt_pg_explain_int(p0: *mut PgExplainState, p1: *mut core::ffi::c_char, p2: *mut core::ffi::c_char, i1: i64);
-    sift_crt_pg_explain_uint(p0: *mut PgExplainState, p1: *mut core::ffi::c_char, p2: *mut core::ffi::c_char, u0: u64);
     sift_crt_pg_phase_total(p0: *mut sift_abi::HostRel, p1: *mut core::ffi::c_char, p2: *mut SiftBoundValue);
     sift_crt_pg_test_wait(i1: i64);
     sift_crt_pg_gate_verify();
@@ -96,7 +93,6 @@ pg_actions! {
     sift_crt_pg_run_step(step: CCheckStepFn, arg: *mut u8, cx: *mut sift_abi::HostMemCtx, error: *mut *mut PgErrorData, code: *mut i32);
     sift_crt_pg_status_row(candidate: *mut u8, row: *mut u8, cx: *mut HostMemCtx, rollback: bool, error: *mut *mut sift_abi::PgErrorData, result: *mut u64);
     sift_crt_pg_extent_add(p0: *mut SiftExtentList, u0: u64);
-    sift_crt_pg_write_bytes(p0: *mut u8, p1: *mut u8, p2: *mut u8, u0: u64);
     sift_crt_pg_next_buffer(p0: *mut sift_abi::HostReadStream, u0: u64, out_u1: *mut u64, out_i0: *mut i64);
     sift_crt_pg_read_buffer(index: *mut HostRel, block: u32, timed: bool, elapsed: *mut u64, buffer: *mut i32);
     sift_crt_pg_page_data(index: *mut HostRel, gen_id: u64, lock: bool, buf: i32, end: usize, data: *mut *const u8);
@@ -168,7 +164,6 @@ pg_actions! {
     sift_crt_pg_epoch_hold(p0: *mut sift_abi::HostRel, p1: *mut sift_abi::HostMemCtx, out_ret: *mut u64);
     sift_crt_pg_apply_batch(p0: *mut u8, p1: *mut u8, p2: *mut SiftCombHdr, u0: u64, out_p3: *mut *mut PgErrorData, out_ret: *mut u64);
     sift_crt_pg_grow_lease(p0: *mut u8, p1: *mut u8, p2: *mut SiftMetaLeaseSlot, u0: u64, i0: i64, out_u1: *mut u64, out_ret: *mut u64);
-    sift_crt_pg_check_interrupts();
     sift_crt_pg_form_tuple(p0: *mut sift_abi::HostCallInfo, p1: *mut u64, p2: *mut bool, p3: *mut sift_abi::PgTupleDesc, out_ret: *mut u64);
     sift_crt_pg_limit_defaults(p0: *mut SiftResource, p1: *mut SiftPhaseInputs, out_ret: *mut u64);
     sift_crt_pg_phase_inputs(p0: *mut SiftPhaseInputs);
@@ -281,9 +276,6 @@ pg_queries! {
     sift_crt_pg_barrier(p0: *const SiftParBarrier, p1: *const u8);
     sift_crt_pg_worker_context(p0: *const core::ffi::c_char);
     sift_crt_pg_spin_init(p0: *const u8);
-    sift_crt_pg_hold_interrupts();
-    sift_crt_pg_resume_interrupts();
-    sift_crt_pg_interrupts();
     sift_crt_pg_epoch_stats();
     sift_crt_pg_max_backends();
     sift_crt_pg_dhash_fields(p0: *const SiftShmDHashCtrl, p1: *const u8);

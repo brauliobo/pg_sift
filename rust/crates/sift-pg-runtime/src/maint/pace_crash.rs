@@ -522,10 +522,10 @@ pub(crate) fn sift_f2_pace_pay_tier(default_tier: u32) {
         let res = (|| -> Result<(), sift_host::SiftError> {
             loop {
                 let slice = if sift_maint_step_active() { 100 } else { 1000 };
-                let mut wa = pg::Wait {
-                    number1: ((wait + 999) / 1000).min(slice),
-                };
-                wa.execute()?;
+                let ms = ((wait + 999) / 1000).min(slice);
+                sift_pg_base::pg::pg_try(|eb| unsafe {
+                    crate::crt::small::sift_rs_r3_wait(5, ms, eb)
+                })?;
                 reload_pending()?;
                 if pace_should_yield() {
                     break;

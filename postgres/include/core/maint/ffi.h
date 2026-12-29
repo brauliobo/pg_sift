@@ -766,12 +766,6 @@ extern void sift_maint_space_rounds(Relation rel, SiftRelocatePage relocate_page
 extern PGDLLEXPORT void sift_maint_startup_rescan_main(Datum main_arg);
 #define SIFT_MAINT_DEFER_DBS_MAX 64
 extern void sift_maint_idx_init(SiftMaintShmem *m);
-#define MERGE_MAX_BYTES		(UINT64CONST(16) << 30)
-#ifdef SIFT_TESTING
-#define merge_max_bytes()	(sift_test_merge_max_kb > 0 ? (uint64) sift_test_merge_max_kb * 1024 : MERGE_MAX_BYTES)
-#else
-#define merge_max_bytes()	MERGE_MAX_BYTES
-#endif
 typedef void (*StepFn) (Relation index, SiftWriteTarget *wt, const void *arg);
 extern bool claim(Relation index, uint64 gen, bool wait);
 extern void unclaim(Relation index, uint64 gen);

@@ -10,131 +10,32 @@ use sift_abi::handles::{
     SiftXlog, Tuplesortstate,
 };
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
-#[inline]
-unsafe fn try_out<T>(out: *mut T, error: *mut SiftErrBuf, f: impl FnOnce() -> T) -> SiftStatus {
-    match unsafe { sift_pg_base::pg::pg_try_call(f) } {
-        Ok(v) => {
-            unsafe { *out = v };
-            SiftStatus::Ok
-        }
-        Err(e) => crate::status_of(unsafe { &mut *error }, Err(e)),
-    }
-}
-#[inline]
-unsafe fn try_void(error: *mut SiftErrBuf, f: impl FnOnce()) -> SiftStatus {
-    crate::status_of(unsafe { &mut *error }, unsafe {
-        sift_pg_base::pg::pg_try_call(f)
-    })
-}
 #[cfg(feature = "testing")]
+#[inline]
 pub(super) unsafe extern "C" fn sift_f2s_pg_relation_open(
     u1: u64,
     out_p0: *mut *mut HostRel,
     error: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        try_out(out_p0, error, || {
-            sift_pg_base::pg::server::relation_open(
+        sift_pg_base::pg::pg_try_eb(error, || {
+            *out_p0 = sift_pg_base::pg::server::relation_open(
                 u1 as u32,
                 sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
-            )
+            );
         })
     }
 }
-pub(super) unsafe fn sift_f2s_pg_try_relation_open(
-    u1: u64,
-    out_p0: *mut *mut HostRel,
-    error: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        try_out(out_p0, error, || {
-            sift_pg_base::pg::externs::try_relation_open(u1 as u32, 0)
-        })
-    }
-}
-pub(super) unsafe fn sift_f2s_pg_index_open(
-    u1: u64,
-    out_p0: *mut *mut HostRel,
-    error: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        try_out(out_p0, error, || {
-            sift_pg_base::pg::server::index_open(
-                u1 as u32,
-                sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
-            )
-        })
-    }
-}
-pub(super) unsafe fn sift_f2s_pg_pull_var_clause(
-    p0: *mut sift_abi::PgNode,
-    out_p1: *mut *mut sift_abi::PgList,
-    error: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        try_out(out_p1, error, || {
-            sift_pg_base::pg::server::pull_var_clause(p0, 0)
-        })
-    }
-}
-pub(super) unsafe fn sift_f2s_pg_lappend_int(
-    i0: i64,
-    p0: *mut sift_abi::PgList,
-    error: *mut SiftErrBuf,
-) -> SiftStatus {
-    let slot = p0.cast::<*mut sift_abi::PgList>();
-    unsafe {
-        try_void(error, || {
-            *slot = sift_pg_base::pg::server::lappend_int(*slot, i0 as core::ffi::c_int);
-        })
-    }
-}
-pub(super) unsafe fn sift_f2s_pg_lappend(
-    p0: *mut sift_abi::PgList,
-    p1: *mut c_void,
-    error: *mut SiftErrBuf,
-) -> SiftStatus {
-    let slot = p0.cast::<*mut sift_abi::PgList>();
-    unsafe {
-        try_void(error, || {
-            *slot = sift_pg_base::pg::server::lappend(*slot, p1);
-        })
-    }
-}
-pub(super) unsafe fn sift_f2s_pg_lappend_oid(
-    p0: *mut sift_abi::PgList,
-    u1: u64,
-    error: *mut SiftErrBuf,
-) -> SiftStatus {
-    let slot = p0.cast::<*mut sift_abi::PgList>();
-    unsafe {
-        try_void(error, || {
-            *slot = sift_pg_base::pg::server::lappend_oid(*slot, u1 as u32);
-        })
-    }
-}
-pub(super) unsafe fn sift_f2s_pg_dsa_free(
-    p0: *mut sift_abi::PgDsaArea,
-    u1: u64,
-    error: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { try_void(error, || sift_pg_base::pg::server::dsa_free(p0, u1)) }
-}
-pub(super) unsafe fn sift_f2s_pg_tuplesort_performsort(
-    p0: *mut Tuplesortstate,
-    error: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        try_void(error, || {
-            sift_pg_base::pg::server::tuplesort_performsort(p0)
-        })
-    }
-}
-pub(super) unsafe fn sift_f2s_pg_tuplesort_end(
-    p0: *mut Tuplesortstate,
-    error: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { try_void(error, || sift_pg_base::pg::server::tuplesort_end(p0)) }
+sift_pg_base::pg_try_status_fns! {
+    pub(super) sift_f2s_pg_try_relation_open(u1: u64, out_p0: *mut *mut HostRel) => *out_p0 = sift_pg_base::pg::externs::try_relation_open(u1 as u32, 0);
+    pub(super) sift_f2s_pg_index_open(u1: u64, out_p0: *mut *mut HostRel) => *out_p0 = sift_pg_base::pg::server::index_open(u1 as u32, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
+    pub(super) sift_f2s_pg_pull_var_clause(p0: *mut sift_abi::PgNode, out_p1: *mut *mut sift_abi::PgList) => *out_p1 = sift_pg_base::pg::server::pull_var_clause(p0, 0);
+    pub(super) sift_f2s_pg_lappend_int(i0: i64, p0: *mut sift_abi::PgList) => { let slot = p0.cast::<*mut sift_abi::PgList>(); *slot = sift_pg_base::pg::server::lappend_int(*slot, i0 as core::ffi::c_int); };
+    pub(super) sift_f2s_pg_lappend(p0: *mut sift_abi::PgList, p1: *mut c_void) => { let slot = p0.cast::<*mut sift_abi::PgList>(); *slot = sift_pg_base::pg::server::lappend(*slot, p1); };
+    pub(super) sift_f2s_pg_lappend_oid(p0: *mut sift_abi::PgList, u1: u64) => { let slot = p0.cast::<*mut sift_abi::PgList>(); *slot = sift_pg_base::pg::server::lappend_oid(*slot, u1 as u32); };
+    pub(super) sift_f2s_pg_dsa_free(p0: *mut sift_abi::PgDsaArea, u1: u64) => sift_pg_base::pg::server::dsa_free(p0, u1);
+    pub(super) sift_f2s_pg_tuplesort_performsort(p0: *mut Tuplesortstate) => sift_pg_base::pg::server::tuplesort_performsort(p0);
+    pub(super) sift_f2s_pg_tuplesort_end(p0: *mut Tuplesortstate) => sift_pg_base::pg::server::tuplesort_end(p0);
 }
 sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_table_open_w4_table_open_fact(p0: *mut sift_abi::HostRel, out_p1: *mut *mut sift_abi::HostRel);

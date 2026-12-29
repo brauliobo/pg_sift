@@ -90,7 +90,7 @@ postgres/ast/copy.c	allocate	sift_row_regex
 postgres/ast/copy.c	loop	sift_ile_int_list
 postgres/ast/inspect.c		sift_ca_phase
 postgres/ast/inspect.c	allocate*2 loop	sift_ca_numeric
-postgres/ast/inspect.c	loop	sift_ca_stats sift_vx_constant sift_vx_inspect sift_vx_literal
+postgres/ast/inspect.c	loop	sift_ca_stats sift_vx_constant sift_vx_index sift_vx_literal
 postgres/ast/inspect.c	loop*4	sift_vx_order
 postgres/ast/inspect.c	read	sift_ca_read
 postgres/ast/expr.c	allocate loop	sift_ile_map
@@ -101,7 +101,7 @@ postgres/ast/equal.c	loop*2	sift_pg_th_spill_row
 postgres/ast/json.c	loop*2	sift_json_order_reads
 postgres/buf/scope/options.c	loop	sift_scope_list_meas_slots
 postgres/buf/store/access.c		cf2_phase_visit
-postgres/buf/store/access.c	allocate	copy_extents_out sift_cf2_pg_aligned_blocks sift_cf2_pg_alloc
+postgres/buf/store/access.c	allocate	copy_extents_out sift_cf2_pg_aligned_blocks
 postgres/buf/store/access.c	allocate*2	sift_cf2_pg_resize
 postgres/buf/store/access.c	loop	emit_part_row sift_cf2_pg_read_granule sift_cf2_pg_smgr
 postgres/buf/store/access.c	loop write	sift_cf2_pg_invalidate_blocks
@@ -172,7 +172,7 @@ postgres/exec/agg/proj.c	read write	sift_cd_pg_tmp_read
 postgres/exec/scan/delta.c	allocate	sift_store_build sift_store_indexes
 postgres/exec/scan/delta.c	allocate*2	sift_cd_pg_restore_open_try sift_f2_bare_datum_of
 postgres/exec/scan/delta.c	allocate*3 loop*3	sift_store_shred
-postgres/exec/scan/delta.c	loop	relation_invalidated sift_f2_invalidator_register sift_store_attributes sift_store_bitmap sift_store_index_att sift_store_join_stats sift_store_windows
+postgres/exec/scan/delta.c	loop	relation_invalidated sift_f2_invalidator_register sift_store_index_att sift_store_join_stats sift_store_windows
 postgres/exec/scan/scope.c	loop*4	sift_parallel_pg_worker
 postgres/exec/agg/topn.c	allocate	sift_pwt_bytes
 postgres/exec/agg/topn.c	loop	sift_two_pg_path tgv_expr_nn tgv_row_col
@@ -193,8 +193,8 @@ postgres/exec/sort/bsort.c	loop	sift_fuse_derived sift_fuse_params tgv_ints_to_b
 postgres/exec/sort/bsort.c	loop*2	sift_keyed_start bsort_tuple_cmp_inner
 postgres/exec/agg/window.c	allocate	sift_pg_rw_init_slot sift_pg_rw_sort_begin
 postgres/exec/agg/window.c	allocate loop*3	sift_two_pg_compatible
-postgres/exec/agg/window.c	allocate*2	sift_two_pg_begin
-postgres/exec/agg/window.c	loop	sift_fused_drain sift_two_pg_pair_source
+postgres/exec/agg/window.c	allocate*2 loop	sift_two_pg_begin
+postgres/exec/agg/window.c	loop	sift_two_pg_pair_source
 postgres/exec/agg/window.c	loop*2	tgv_same_dim_plan_ex
 postgres/exec/agg/window.c	loop*4	sift_pg_rw_fifo
 postgres/exec/scan/explain.c	allocate	sift_ca_sources
@@ -277,7 +277,7 @@ postgres/plan/qual/prune.c	allocate loop	sift_prune_levels
 postgres/plan/qual/prune.c	allocate*2	sift_prune_init
 postgres/plan/qual/prune.c	loop	init_step_exprs match_level sift_prune_prepare
 postgres/plan/qual/prune.c	loop*2	part_key_eq
-postgres/rt/session.c	allocate	sift_crt_pg_alloc sift_crt_pg_alloc_aligned sift_crt_pg_alloc_local sift_crt_pg_alloc_owner sift_crt_pg_alloc_zero sift_crt_pg_index_list sift_crt_pg_resize sift_crt_pg_take_refusals
+postgres/rt/session.c	allocate	sift_crt_pg_alloc_local sift_crt_pg_index_list sift_crt_pg_resize sift_crt_pg_take_refusals
 postgres/rt/session.c	callback	crt_entry_rel_info crt_entry_simple_rel
 postgres/rt/session.c	loop	sift_crt_pg_depend_next
 postgres/rt/session.c	loop*3 write*2	sift_crt_pg_log_pages
@@ -287,7 +287,7 @@ postgres/rt/standby.c	loop	sift_crt_pg_lock_held
 postgres/rt/standby.c	loop*2	sift_crt_pg_standby_xmin
 postgres/rt/sql.c	allocate	sift_crt_pg_arg_meta sift_crt_pg_epoch_hold
 postgres/rt/sql.c	callback	crt_per_node_hook crt_per_plan_hook
-postgres/rt/sql.c	loop	sift_crt_pg_attr_types sift_crt_pg_limit_defaults sift_crt_pg_parallel_init sift_crt_pg_quarantine sift_crt_pg_reserve_blocks
+postgres/rt/sql.c	loop	sift_crt_pg_limit_defaults sift_crt_pg_parallel_init sift_crt_pg_quarantine sift_crt_pg_reserve_blocks
 postgres/rt/sql.c	write	sift_crt_pg_record_reuse
 postgres/rt/inval.c	allocate loop	sift_crt_pg_invalidations
 postgres/rt/inval.c	loop	sift_crt_pg_scan_indexes

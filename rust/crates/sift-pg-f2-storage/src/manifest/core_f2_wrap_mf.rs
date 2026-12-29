@@ -141,19 +141,10 @@ pub(crate) unsafe fn sift_mf_pg_dv_stream_len_try(
     blk: u32,
     out_len: &mut u32,
 ) -> Result<(), SiftError> {
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
+    unsafe {
+        sift_pg_base::pg::pg_try_out(out_len, 0, || {
             crate::f2::storage::l0::delvec::api::sift_dv_stream_len(rel, blk)
         })
-    } {
-        Ok(len) => {
-            *out_len = len;
-            Ok(())
-        }
-        Err(e) => {
-            *out_len = 0;
-            Err(e)
-        }
     }
 }
 unsafe fn mf_stream_file_op<T>(
@@ -272,23 +263,14 @@ pub(crate) unsafe fn sift_mf_pg_rs_own_try(
     drop_fn: unsafe extern "C" fn(*mut c_void),
     out_owned: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
+    unsafe {
+        sift_pg_base::pg::pg_try_out(out_owned, ptr::null_mut(), || {
             sift_pg_base::pg::server::sift_rs_own(
                 sift_pg_base::pg::externs::CurrentMemoryContext,
                 ptr_val,
                 drop_fn,
             )
         })
-    } {
-        Ok(owned) => {
-            *out_owned = owned;
-            Ok(())
-        }
-        Err(e) => {
-            *out_owned = ptr::null_mut();
-            Err(e)
-        }
     }
 }
 #[inline]

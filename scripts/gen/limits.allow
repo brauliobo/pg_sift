@@ -2,7 +2,6 @@
 # NAME, a tab, the reason. scripts/gen/limits.sh --check fails for a macro that is neither here nor a row, and for a line whose macro is gone.
 # A bound that a user can reach gets a row, not a line here.
 SIFT_MAINT_CLEAN_SLOTS	slots in the shared-memory ring buffer of clean-index maintenance stamps across relations; evictions only bypass the no-op maintenance fast path with identical results
-MERGE_MAX_BYTES	no caller left: delete it in a cleanup
 SIFT_BLOB_MAX_64	sanity bound on a 64-bit BM25 posting blob length (64 GB): a layout constant and corruption check, not a limit a user can reach
 SIFT_DICT_MAX_64	sanity bound on a 64-bit BM25 dictionary stream length (16 GB): a layout constant and corruption check, not a limit a user can reach
 SIFT_COL_FORMAT_MAX_READ	the newest column format minor this build reads: a version, not a size

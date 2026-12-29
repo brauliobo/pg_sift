@@ -44,6 +44,12 @@ unsafe extern "C" {
         val: i64,
         es: *mut PgExplainState,
     );
+    pub fn ExplainPropertyUInteger(
+        label: *const c_char,
+        unit: *const c_char,
+        val: u64,
+        es: *mut PgExplainState,
+    );
     pub fn ExplainPropertyList(label: *const c_char, data: *mut PgList, es: *mut PgExplainState);
     pub fn ExplainPropertyText(label: *const c_char, val: *const c_char, es: *mut PgExplainState);
     pub fn FileSetDeleteAll(fs: *mut sift_abi::handles::FileSet);

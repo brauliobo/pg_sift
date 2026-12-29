@@ -492,17 +492,6 @@ BM25_TRY(bm25_pg_promote_tracker, (MemoryContext context, uint64 budget, Promote
 }
 BM25_END
 typedef struct {
-	int64 temp_limit;
-	uint64 max_bytes;
-	bool wide;
-} MergeLimits;
-BM25_TRY(bm25_pg_merge_limits, (Relation index, MergeLimits *result, SiftErrBuf *err)) {
-	*result = (MergeLimits){.temp_limit = temp_file_limit,
-							.max_bytes = merge_max_bytes(),
-							.wide = sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT)};
-}
-BM25_END
-typedef struct {
 	int64 fanin;
 	int64 rewrite_pct;
 	int64 vacuum_segments;

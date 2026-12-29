@@ -69,8 +69,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_fast_phase(index: u64) -> u64;
     pub fn sift_fast_clear(slot: *mut sift_abi::HostSlot) -> u64;
     pub fn sift_fast_store(slot: *mut HostSlot) -> u64;
-    #[link_name = "sift_pg_list_length"]
-    pub fn sift_fast_length(list: *mut sift_abi::PgList) -> u64;
     pub fn sift_fast_mvcc(snap: *mut HostSnap) -> u64;
     pub fn sift_fast_disabled(path: *mut Path) -> u64;
     pub fn sift_fast_size(datum: *mut c_void) -> u64;
@@ -239,8 +237,8 @@ sift_pg_base::pg_extern! {
     pub fn create_gather_merge_path(root: *mut HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, subpath: *mut sift_abi::handles::Path, target: *mut sift_abi::handles::PathTarget, pathkeys: *mut sift_abi::PgList, req_outer: *mut c_void, rows: *mut f64) -> *mut c_void;
     pub fn ExecInitExpr(node: *mut sift_abi::handles::Expr, parent: *mut sift_abi::handles::PlanState) -> *mut sift_abi::handles::ExprState;
     pub fn ExecShutdownNode(node: *mut sift_abi::handles::PlanState);
-    pub fn ExplainPropertyUInteger(qlabel: *const c_char, unit: *const c_char, value: u64, es: *mut sift_abi::PgExplainState);
 }
+pub use sift_pg_base::pg::server::ExplainPropertyUInteger;
 unsafe extern "C" {
     pub static proc_exit_inprogress: bool;
     pub static sift_gpu_cache_mb: c_int;

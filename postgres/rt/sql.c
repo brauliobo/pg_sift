@@ -503,7 +503,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_grow_lease(SiftLeaseGrow p0, void *p1, SiftMeta
 	*out_u1 = g;
 	*out_ret = first;
 CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_check_interrupts(SiftErrBuf *err), sift_shm_check_interrupts();)
 CRT_ACTION(SiftStatus sift_crt_pg_form_tuple(FunctionCallInfo p0, Datum *p1, bool *p2, TupleDesc *p3,
 											 uint64 *out_ret, SiftErrBuf *err),
 		   *out_ret = (get_call_result_type(p0, NULL, p3),
@@ -742,15 +741,6 @@ CRT_READ(uint64 sift_crt_pg_spin_init(slock_t *p0))
 	SpinLockInit(p0);
 	return 0;
 }
-CRT_READ(uint64 sift_crt_pg_hold_interrupts(void))
-	SIFT_SHM_HOLD_INTERRUPTS();
-	return 0;
-}
-CRT_READ(uint64 sift_crt_pg_resume_interrupts(void))
-	SIFT_SHM_RESUME_INTERRUPTS();
-	return 0;
-}
-CRT_QUERY(uint64 sift_crt_pg_interrupts(void), return sift_shm_interrupts_pending();)
 
 CRT_QUERY(uint64 sift_crt_pg_epoch_stats(void), return (uint64) (uintptr_t) &sift_struct_epoch_stats;)
 CRT_QUERY(uint64 sift_crt_pg_max_backends(void), return (uint64) (int64) MaxBackends;)

@@ -17,9 +17,8 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub use sift_pg_agg_abi::externs::BufFileTell;
 use sift_pg_base::abi::engine::CMemTracker;
 #[allow(clashing_extern_declarations)]
-pub use sift_pg_base::pg::externs::sift_format_version;
+pub use sift_pg_base::pg::externs::{sift_format_version, temp_file_limit};
 unsafe extern "C" {
-    pub static temp_file_limit: core::ffi::c_int;
     #[cfg_attr(not(feature = "testing"), allow(dead_code))]
     pub static MyProcPid: core::ffi::c_int;
     #[cfg(feature = "testing")]

@@ -452,9 +452,6 @@ CRT_ACTION(SiftStatus sift_crt_pg_numeric_in(const char *p0, uint64 *out_ret, Si
 CRT_ACTION(SiftStatus sift_crt_pg_result_row(FunctionCallInfo p0, Datum *p1, bool *p2, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (sift_result_row(p0, p1, p2));)
 CRT_ACTION(SiftStatus sift_crt_pg_open_group(ExplainState *p0, const char *p1, const char *p2, uint64 u0, SiftErrBuf *err), ExplainOpenGroup(p1, p2, u0 != 0, p0);)
 CRT_ACTION(SiftStatus sift_crt_pg_close_group(ExplainState *p0, const char *p1, const char *p2, uint64 u0, SiftErrBuf *err), ExplainCloseGroup(p1, p2, u0 != 0, p0);)
-CRT_ACTION(SiftStatus sift_crt_pg_explain_text(ExplainState *p0, const char *p1, const char *p2, SiftErrBuf *err), ExplainPropertyText(p1, p2, p0);)
-CRT_ACTION(SiftStatus sift_crt_pg_explain_int(ExplainState *p0, const char *p1, const char *p2, int64 i1, SiftErrBuf *err), ExplainPropertyInteger(p1, p2, i1, p0);)
-CRT_ACTION(SiftStatus sift_crt_pg_explain_uint(ExplainState *p0, const char *p1, const char *p2, uint64 u0, SiftErrBuf *err), ExplainPropertyUInteger(p1, p2, u0, p0);)
 CRT_BEGIN(SiftStatus sift_crt_pg_phase_total(Relation p0, const char *p1, SiftBoundValue *p2, SiftErrBuf *err))
 	const SiftInspectOps *ops = sift_meta_inspect_ops(sift_meta_peek_format(p0), false);
 	*p2 = ops ? sift_bound_value(ops->progress_total(p0, strcmp(p1, "promote") == 0)) : sift_bound_unknown();
@@ -553,7 +550,6 @@ CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_status_row(void *candidate, void *row, 
 	*error = sift_run_in_subxact(status_candidate, &st, cx, CurrentMemoryContext, rollback ? SIFT_SUBXACT_ROLLBACK : 0);
 	*result = st.result;
 CRT_END CRT_ACTION(SiftStatus sift_crt_pg_extent_add(SiftExtentList *p0, uint64 u0, SiftErrBuf *err), sift_extlist_add(p0, (BlockNumber) u0);)
-CRT_ACTION(SiftStatus sift_crt_pg_write_bytes(SiftWriteBytes p0, void *p1, void *p2, uint64 u0, SiftErrBuf *err), (p0)(p1, p2, u0);)
 SiftStatus sift_crt_pg_next_buffer(ReadStream *p0, uint64 u0, uint64 *out_u1, int64 *out_i0, SiftErrBuf *err)
 {
 	CRT_TRY void *per = NULL;

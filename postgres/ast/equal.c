@@ -82,14 +82,20 @@ SiftStatus sift_ast_equal(const Node *node, const Node *other, uint64 *out, Sift
 	SIFT_HOST_CATCH();
 	return st;
 }
-extern SiftStatus sift_ap_ast_copy(Node *n, void **out, SiftErrBuf *err);
 SiftStatus
 sift_ast_copy(const Node *node, uint64 *out, SiftErrBuf *err)
 {
-	void	   *cp = NULL;
-	SiftStatus	st = sift_ap_ast_copy((Node *) node, &cp, err);
-
-	*out = SIFT_U64_PTR(cp);
+	SiftStatus	st;
+	if (node == NULL)
+	{
+		*out = 0;
+		return SIFT_STATUS_OK;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = SIFT_U64_PTR(copyObject(node));
+	}
+	SIFT_HOST_CATCH();
 	return st;
 }
 NODE_READ(sift_ast_strip(Node *node),

@@ -120,16 +120,10 @@ pub unsafe fn sift_r3_pg_list_append_in(
     elem: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> *mut sift_abi::PgList {
-    let (st, out) = unsafe {
-        crate::leaf::pg_req::try_pg_in_mcxt(cx, err, || {
+    unsafe {
+        sift_pg_base::pg::pg_try_in_mcxt_or(cx, err, list, || {
             sift_pg_base::pg::server::lappend(list, elem)
         })
-    };
-    if st == SiftStatus::Ok {
-        // SAFETY: `try_pg_in_mcxt` initialized `out` on `SiftStatus::Ok`.
-        unsafe { out.assume_init() }
-    } else {
-        list
     }
 }
 pub unsafe fn sift_r3_pg_bms_free(b: *mut sift_abi::PgBitmapset) {
@@ -144,16 +138,10 @@ pub unsafe fn sift_r3_pg_bms_add(
     member: c_int,
     err: &mut SiftErrBuf,
 ) -> *mut sift_abi::PgBitmapset {
-    let (st, out) = unsafe {
-        crate::leaf::pg_req::try_pg_in_mcxt(cx, err, || {
+    unsafe {
+        sift_pg_base::pg::pg_try_in_mcxt_or(cx, err, b, || {
             sift_pg_base::pg::server::bms_add_member(b, member)
         })
-    };
-    if st == SiftStatus::Ok {
-        // SAFETY: `try_pg_in_mcxt` initialized `out` on `SiftStatus::Ok`.
-        unsafe { out.assume_init() }
-    } else {
-        b
     }
 }
 pub unsafe fn sift_r3_pg_bms_copy(
@@ -161,16 +149,10 @@ pub unsafe fn sift_r3_pg_bms_copy(
     src: *const sift_abi::PgBitmapset,
     err: &mut SiftErrBuf,
 ) -> *mut c_void {
-    let (st, out) = unsafe {
-        crate::leaf::pg_req::try_pg_in_mcxt(cx, err, || {
-            sift_pg_agg_exec::shared::externs::bms_copy(src)
+    unsafe {
+        sift_pg_base::pg::pg_try_in_mcxt_or(cx, err, src.cast_mut().cast(), || {
+            sift_pg_agg_exec::shared::externs::bms_copy(src).cast()
         })
-    };
-    if st == SiftStatus::Ok {
-        // SAFETY: `try_pg_in_mcxt` initialized `out` on `SiftStatus::Ok`.
-        unsafe { out.assume_init() }.cast()
-    } else {
-        src.cast_mut().cast()
     }
 }
 pub unsafe fn sift_r3_pg_unlock_rel_oid(oid: u32, err: *mut SiftErrBuf) {

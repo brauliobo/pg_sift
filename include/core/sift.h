@@ -420,11 +420,6 @@ typedef struct SiftMeasMask
 {
 	uint64_t	w[SIFT_SCOPE_MEAS_WORDS];
 } SiftMeasMask;
-static inline bool
-sift_mm_any(SiftMeasMask m)
-{
-	return (m.w[0] | m.w[1]) != 0;
-}
 #define SIFT_BOUND_COMPS	3		/* key components of a bound: three integers and the address are the most 38 bytes hold */
 #define SIFT_BOUND_PAYLOAD	38
 #define SIFT_BOUND_BYTES	40		/* a bound as stored (core/f1/page.h SiftChainRef.lo): the payload, zero padded */

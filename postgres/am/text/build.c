@@ -520,6 +520,15 @@ BM25_REQUEST_BEGIN(bm25_pg_inspect_datum, Bm25PgInspectDatum)
 		else
 			o->data_ptr = (const uint8 *) VARDATA_ANY(t);
 BM25_REQUEST_END
+SiftStatus
+bm25_pg_toast_slice(Relation rel, Oid valueid, int attrsize, int sliceoffset, int slicelength,
+					void *buf, void *out, SiftErrBuf *err)
+{
+	SIFT_LEAF_TRY(
+		table_relation_fetch_toast_slice(rel, valueid, attrsize, sliceoffset, slicelength, buf);
+		memcpy(out, VARDATA((struct varlena *) buf), (Size) slicelength);
+	);
+}
 BM25_REQUEST_BEGIN(bm25_pg_output_kind, Bm25PgOutputKind)
 		Oid fn = ((const SiftDocKeys *) a->keys)->out[a->column].fn_oid;
 		a->kind = (!OidIsValid(fn) || fn == F_TEXTOUT || fn == F_VARCHAROUT) ? 0 : fn == F_JSONB_OUT ? 1 : fn == F_TSVECTOROUT ? 2 : 3;

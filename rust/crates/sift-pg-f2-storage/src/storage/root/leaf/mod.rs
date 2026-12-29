@@ -201,117 +201,31 @@ pub(super) use crate::host::{
     sift_cache_resync_context as f2r_cache_resync_context,
     sift_cache_retire_context as f2r_cache_retire_context, sift_cache_room as f2r_cache_room,
 };
-#[inline]
-pub(super) unsafe fn f2r_try_index_open(
-    oid: u32,
-    lock: bool,
-    out: *mut *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    use sift_pg_base::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_base::pg::server::try_index_open(
-                oid,
-                if lock { ACCESS_SHARE_LOCK } else { NO_LOCK },
-            )
-        })
-    } {
-        Ok(rel) => {
-            unsafe { *out = rel };
-            SiftStatus::Ok
-        }
-        Err(e) => crate::guard::write_err_buf(err, &e),
-    }
+sift_pg_base::pg_try_status_fns! {
+    pub(super) f2r_try_index_open(oid: u32, lock: bool, out: *mut *mut HostRel) => {
+        *out = sift_pg_base::pg::server::try_index_open(oid, if lock { sift_pg_base::abi::consts::ACCESS_SHARE_LOCK } else { sift_pg_base::abi::consts::NO_LOCK });
+    };
+    pub(super) f2r_snapshot_conflict(rel: *mut HostRel, xid: u64) => {
+        let _ = crate::host::sift_wal_snapshot_conflict(rel, sift_abi::pg::INVALID_BLOCK_NUMBER, xid);
+    };
+    pub(super) f2r_open_heap(rel: *mut HostRel, out: *mut RootOpenHeap) => {
+        let idx = sift_pg_base::sys::pg_relation_index(rel.cast());
+        (*out).heap = sift_pg_base::pg::server::table_open(sift_pg_base::sys::pg_pg_index_indrelid(idx), sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
+        (*out).valid = sift_pg_base::sys::pg_pg_index_isvalid(idx);
+    };
 }
-#[inline]
-pub(super) unsafe fn f2r_index_close(rel: *mut HostRel, unlock: bool) {
-    use sift_pg_base::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
-    unsafe {
-        sift_pg_base::pg::externs::index_close(
-            rel,
-            if unlock { ACCESS_SHARE_LOCK } else { NO_LOCK },
-        );
-    }
-}
-#[inline]
-pub(super) unsafe fn f2r_seal_close(rel: *mut HostRel, idx: *mut HostRel) {
-    use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
-    unsafe {
-        sift_pg_base::pg::externs::index_close(idx, ACCESS_SHARE_LOCK);
-        sift_pg_base::pg::externs::table_close(rel, ACCESS_SHARE_LOCK);
-    }
-}
-#[inline]
-pub(super) unsafe fn f2r_rel_id(rel: *mut HostRel) -> u32 {
-    unsafe { sift_pg_base::sys::pg_relation_id(rel.cast()) }
-}
-#[inline]
-pub(super) unsafe fn f2r_rel_locator(rel: *mut HostRel, out: *mut RootRelLocator) {
-    let layout = sift_pg_base::sys::pg_layout();
-    let base = rel.cast::<u8>();
-    unsafe {
-        (*out).spc_oid = base.byte_add(layout.relation_spc).cast::<u32>().read();
-        (*out).db_oid = base.byte_add(layout.relation_db).cast::<u32>().read();
-        (*out).rel_number = base.byte_add(layout.relation_number).cast::<u32>().read();
-        (*out).temporary = sift_pg_base::sys::pg_pg_class_persistence(
-            sift_pg_base::sys::pg_relation_class(rel.cast()),
-        ) == b't';
-    }
-}
-#[inline]
-pub(super) unsafe fn f2r_close_hear(rel: *mut HostRel) {
-    unsafe { sift_pg_base::pg::externs::table_close(rel, sift_pg_base::abi::consts::NO_LOCK) };
-}
-#[inline]
-pub(super) unsafe fn f2r_close_heap(rel: *mut HostRel) {
-    unsafe {
-        sift_pg_base::pg::externs::table_close(rel, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
-    }
-}
-#[inline]
-pub(super) unsafe fn f2r_snapshot_conflict(
-    rel: *mut HostRel,
-    xid: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let _ = crate::host::sift_wal_snapshot_conflict(
-                rel,
-                sift_abi::pg::INVALID_BLOCK_NUMBER,
-                xid,
-            );
-        })
-    } {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => crate::guard::write_err_buf(err, &e),
-    }
-}
-#[inline]
-pub(super) unsafe fn f2r_open_heap(
-    rel: *mut HostRel,
-    out: *mut RootOpenHeap,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let idx = sift_pg_base::sys::pg_relation_index(rel.cast());
-            let heap = sift_pg_base::pg::server::table_open(
-                sift_pg_base::sys::pg_pg_index_indrelid(idx),
-                sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
-            );
-            let valid = sift_pg_base::sys::pg_pg_index_isvalid(idx);
-            (heap, valid)
-        })
-    } {
-        Ok((heap, valid)) => {
-            unsafe {
-                (*out).heap = heap;
-                (*out).valid = valid;
-            }
-            SiftStatus::Ok
-        }
-        Err(e) => crate::guard::write_err_buf(err, &e),
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(super) f2r_index_close(rel: *mut HostRel, unlock: bool) -> () => sift_pg_base::pg::externs::index_close(rel, if unlock { sift_pg_base::abi::consts::ACCESS_SHARE_LOCK } else { sift_pg_base::abi::consts::NO_LOCK });
+    pub(super) f2r_seal_close(rel: *mut HostRel, idx: *mut HostRel) -> () => { sift_pg_base::pg::externs::index_close(idx, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK); sift_pg_base::pg::externs::table_close(rel, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK); };
+    pub(super) f2r_rel_id(rel: *mut HostRel) -> u32 => sift_pg_base::sys::pg_relation_id(rel.cast());
+    pub(super) f2r_close_hear(rel: *mut HostRel) -> () => sift_pg_base::pg::externs::table_close(rel, sift_pg_base::abi::consts::NO_LOCK);
+    pub(super) f2r_close_heap(rel: *mut HostRel) -> () => sift_pg_base::pg::externs::table_close(rel, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
+    pub(super) f2r_rel_locator(rel: *mut HostRel, out: *mut RootRelLocator) -> () => {
+        let l = sift_pg_base::sys::pg_layout();
+        let b = rel.cast::<u8>();
+        (*out).spc_oid = b.byte_add(l.relation_spc).cast::<u32>().read();
+        (*out).db_oid = b.byte_add(l.relation_db).cast::<u32>().read();
+        (*out).rel_number = b.byte_add(l.relation_number).cast::<u32>().read();
+        (*out).temporary = sift_pg_base::sys::pg_pg_class_persistence(sift_pg_base::sys::pg_relation_class(rel.cast())) == b't';
+    };
 }

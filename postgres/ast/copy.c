@@ -112,17 +112,6 @@ static uint64 ile_make_expression(uint64 arg1, uint64 arg2, uint64 arg3, uint64 
 						(P(RestrictInfo, arg2)->pseudoconstant = arg4 != 0), 0);
 }
 
-extern SiftStatus sift_ap_append(List *list, void *item, List **out, SiftErrBuf *err);
-extern SiftStatus sift_ile_append(List *arg0, void *arg1, uint64 *out, SiftErrBuf *err);
-SiftStatus
-sift_ile_append(List *arg0, void *arg1, uint64 *out, SiftErrBuf *err)
-{
-	List	   *res = NIL;
-	SiftStatus	st = sift_ap_append(arg0, arg1, &res, err);
-
-	out[0] = U(res);
-	return st;
-}
 SiftStatus sift_ile_append_int(List *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err) {
 	SiftStatus status;
 	if (arg0 != NIL && arg0->type == T_IntList && arg0->length < arg0->max_length) {

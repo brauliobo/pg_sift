@@ -236,7 +236,6 @@ extern SiftColDeltaPartMap *sift_col_delta_build_part_map(SiftColDeltaChain *cha
 extern SiftColDeltaPartMap *sift_col_delta_build_gran_map_at_cut(SiftColDeltaChain *chain, uint64 part_gen, uint32 ngranules, uint32 granule, uint64 max_cut, const SiftColDeltaOps *ops, const char **why);
 extern void sift_col_delta_part_map_free(SiftColDeltaPartMap *map);
 typedef struct SiftColDeltaCollector SiftColDeltaCollector;
-typedef SiftColDeltaCollector *(*SiftColDeltaCollectorForGen) (void *ctx, uint64 part_gen, uint32 granule_id);
 extern void sift_col_delta_part_map_unref(SiftColDeltaPartMap *map);
 extern const SiftColDeltaGranMap *sift_col_delta_gran_map(const SiftColDeltaPartMap *map, uint32 granule_id);
 #define SIFT_COL_DELTA_MAP_LAYERS	4
@@ -379,8 +378,6 @@ typedef struct SiftWalk
 } SiftWalk;
 typedef void (*SiftPagesFill) (char *img, int p, const BlockNumber *blks, int n, void *arg);
 extern void sift_f2_pages_write(Relation rel, const BlockNumber *blks, int n, SiftPagesFill fill, void *arg);
-typedef BlockNumber (*SiftBlkAlloc) (Relation rel, void *arg);
-typedef void (*SiftChainFill) (char *img, int from, int cnt, BlockNumber next, void *arg);
 typedef BlockNumber (*SiftChainPageFn) (Relation rel, BlockNumber blk, Page page, void *arg);
 typedef struct SiftChainReadSpec SiftChainReadSpec;
 typedef struct SiftF2Counts
@@ -418,7 +415,6 @@ typedef enum SiftF2BlockKind
 	SIFT_BLK_STRUCT_PENDING,
 	SIFT_NBLK_KINDS
 } SiftF2BlockKind;
-typedef void (*SiftF2BlockEmit) (void *ctx, SiftF2BlockKind kind, uint64 gen, BlockNumber start, uint32 nblocks);
 #ifdef SIFT_TESTING
 #define SIFT_F2_GATE(phase)		sift_test_phase_wait(phase)
 #else

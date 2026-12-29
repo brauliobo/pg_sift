@@ -335,7 +335,7 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         *att_out = 0;
-        let heap_oid = sift_pg_col::pg_prim::sift_cpg_rel_oid(heap);
+        let heap_oid = sift_pg_base::sys::pg_relation_id(heap.cast());
         let (edges, ne) = sift_pg_base::try_status!(
             value,
             collect_depend_edges(journal_oid, true, heap_oid, err)

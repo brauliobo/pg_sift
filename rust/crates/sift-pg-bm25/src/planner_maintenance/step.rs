@@ -26,7 +26,7 @@ use sift_bm25::wbuf_pack::{
     pick_smallest_tier_segs, vacuum_round,
 };
 use sift_host::SiftError;
-const MERGE_MAX_BYTES: u64 = 16u64 << 30;
+pub(super) const MERGE_MAX_BYTES: u64 = 16u64 << 30;
 const MERGE_MAX_BYTES_F21: u64 = 256u64 << 30;
 #[cfg(feature = "testing")]
 #[derive(Copy, Clone, Default)]

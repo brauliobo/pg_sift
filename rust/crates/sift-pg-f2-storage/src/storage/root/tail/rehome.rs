@@ -349,7 +349,7 @@ impl Host for RehomeHost {
 
     fn note_lock_yield(&mut self, lock_skipped: bool) -> Result<(), SiftError> {
         if lock_skipped && sift_worker_paced() {
-            let oid = unsafe { sift_pg_col::pg_prim::sift_cpg_rel_oid(self.rel) };
+            let oid = unsafe { sift_pg_base::sys::pg_relation_id(self.rel.cast()) };
             crate::host::sift_pacer_note_lock_yield(oid);
         }
         Ok(())

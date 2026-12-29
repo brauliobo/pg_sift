@@ -538,7 +538,6 @@ sift_extents_block(const SiftExtent *ext, const uint32 *pagestart, int n, uint32
 }
 typedef struct SiftStreamWriter SiftStreamWriter;
 extern SiftStreamWriter *sift_sw_begin(SiftWriteTarget *wt, uint64 gen);
-typedef void (*SiftWriteBytes)(void *arg, const void *data, Size len);
 extern uint64 sift_sw_tell(const SiftStreamWriter *sw);
 extern void sift_sw_write(SiftStreamWriter *sw, const void *data, size_t len);
 extern void sift_sw_write_file(SiftStreamWriter *sw, BufFile *file, uint64 len);

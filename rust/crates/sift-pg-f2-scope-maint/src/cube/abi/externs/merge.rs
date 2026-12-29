@@ -128,11 +128,16 @@ pub unsafe fn sift_f2a_base_bins_write(
     base_bins: *const c_void,
     wrote_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        crate::cube::abi::pg::write_on_success(wrote_out, |w| {
-            cube::sift_pg_cube_mm_any(buf.cast(), base_bins.cast_mut().cast(), w, err)
+    let bins = base_bins.cast::<sift_pg_f2_storage::storage::cube::meas::CBaseBins>();
+    unsafe {
+        let m = (*bins).bin_meas.w;
+        write_meas_if((m[0] | m[1]) != 0, wrote_out, || {
+            sift_pg_f2_storage::storage::root::scope_api::sift_scope_base_bins_write(
+                buf.cast(),
+                bins,
+            )
         })
-    })
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_list_meas_write(

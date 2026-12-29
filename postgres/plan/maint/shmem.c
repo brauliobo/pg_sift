@@ -564,7 +564,6 @@ SiftStatus sift_pg_maint_process_config_file(uint64 u_1, SiftErrBuf *err) { SIFT
 		if (u_1 != 0 && AmAutoVacuumWorkerProcess())
 			VacuumUpdateCosts();
 	); }
-SiftStatus sift_pg_maint_wait(int64 i_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_wait(SIFT_WAIT_MAINT_PACE, i_1)); }
 SiftStatus sift_pg_maint_shm_register_before_exit(int64 i_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_shm_register_before_exit(i_1 == 0   ? helper_exit_cb
 												: i_1 == 1 ? worker_exit_cb
 												: i_1 == 2 ? launcher_exit_cb

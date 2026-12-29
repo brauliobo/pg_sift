@@ -115,19 +115,6 @@ static inline void
 sift_shm_wait_done(void)
 {
 }
-#define SIFT_SHM_HOLD_INTERRUPTS()
-#define SIFT_SHM_RESUME_INTERRUPTS()
-#ifndef SIFT_SHM_INTERRUPTS_HOOK
-static inline bool
-sift_shm_interrupts_pending(void)
-{
-	return false;
-}
-static inline void
-sift_shm_check_interrupts(void)
-{
-}
-#endif
 static inline void
 sift_shm_backoff(int tries)
 {
@@ -192,24 +179,11 @@ sift_shm_backoff(int tries)
 	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, Min(tries - 7, 10), wait_event);
 	ResetLatch(MyLatch);
 }
-static inline bool
-sift_shm_interrupts_pending(void)
-{
-	return InterruptHoldoffCount == 0 &&
-		((QueryCancelPending && QueryCancelHoldoffCount == 0) || ProcDiePending);
-}
-static inline void
-sift_shm_check_interrupts(void)
-{
-	CHECK_FOR_INTERRUPTS();
-}
 static inline void
 sift_shm_wait_done(void)
 {
 	SetLatch(MyLatch);
 }
-#define SIFT_SHM_HOLD_INTERRUPTS()		HOLD_INTERRUPTS()
-#define SIFT_SHM_RESUME_INTERRUPTS()	RESUME_INTERRUPTS()
 #endif							/* SIFT_SHM_STANDALONE */
 static inline void
 sift_spin_backoff_no_cfi(uint32 *spins)

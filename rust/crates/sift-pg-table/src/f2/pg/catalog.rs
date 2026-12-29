@@ -76,10 +76,6 @@ sift_pg_base::pg_status! {
     pub fn sift_table_pg_lock_relation(in_oid: u32, in_mode: i32);
     pub fn sift_table_pg_inheritors(in_oid: u32, in_mode: i32, out_value: *mut *mut sift_abi::PgList);
     pub fn sift_table_pg_children(in_oid: u32, in_mode: i32, out_value: *mut *mut sift_abi::PgList);
-    #[link_name = "sift_pg_lappend"]
-    pub fn sift_table_pg_append(in_list: *mut sift_abi::PgList, in_arg: *mut c_void, out_value: *mut *mut sift_abi::PgList);
-    #[link_name = "sift_pg_lappend_oid"]
-    pub fn sift_table_pg_append_oid(in_list: *mut sift_abi::PgList, in_oid: u32, out_value: *mut *mut sift_abi::PgList);
     #[link_name = "sift_pg_command_counter_increment"]
     pub fn sift_table_pg_command_increment();
     pub fn sift_table_pg_range_oid(rangevar: *mut RangeVar, out_value: *mut u32);
@@ -149,8 +145,24 @@ pg_call!(format_ops(in_relation: *mut sift_abi::HostRel) -> *mut SiftTableFormat
 pg_call!(lock_relation(in_oid: u32, in_mode: i32) => sift_table_pg_lock_relation);
 pg_call!(inheritors(in_oid: u32, in_mode: i32) -> *mut sift_abi::PgList => sift_table_pg_inheritors);
 pg_call!(children(in_oid: u32, in_mode: i32) -> *mut sift_abi::PgList => sift_table_pg_children);
-pg_call!(append(in_list: *mut sift_abi::PgList, in_arg: *mut c_void) -> *mut sift_abi::PgList => sift_table_pg_append);
-pg_call!(append_oid(in_list: *mut sift_abi::PgList, in_oid: u32) -> *mut sift_abi::PgList => sift_table_pg_append_oid);
+#[inline]
+pub fn append(
+    in_list: *mut sift_abi::PgList,
+    in_arg: *mut c_void,
+) -> Result<*mut sift_abi::PgList, sift_host::SiftError> {
+    // SAFETY: `in_list` is a PG `List*` (or null) and `in_arg` is a list element pointer.
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(in_list, in_arg)) }
+}
+#[inline]
+pub fn append_oid(
+    in_list: *mut sift_abi::PgList,
+    in_oid: u32,
+) -> Result<*mut sift_abi::PgList, sift_host::SiftError> {
+    // SAFETY: `in_list` is a PG `List*` (or null).
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend_oid(in_list, in_oid))
+    }
+}
 pg_call!(command_increment() => sift_table_pg_command_increment);
 pg_call!(range_oid(rangevar: *mut RangeVar) -> u32 => sift_table_pg_range_oid);
 pg_call!(owned_relation(rangevar: *mut RangeVar, in_mode: i32) -> u32 => sift_table_pg_owned_relation);

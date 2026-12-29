@@ -555,10 +555,6 @@ SiftStatus sift_pg_cube_scope_par_merge_stitch_hook(void *p_0, uint32 n_1, SiftE
 					sift_scope_par_merge_stitch_hook(n_1, p_0);
 #endif
 	); }
-SiftStatus sift_pg_cube_mm_any(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		if (((*b_0) = sift_mm_any(((const SiftScopeBaseBins *) p_1)->bin_meas)))
-			sift_scope_base_bins_write(p_0, p_1);
-	); }
 SiftStatus sift_pg_cube_opt_writers_emit_v2(void *p_0, void *p_1, void *p_2, void *p_3, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_opt_writers_emit_v2(p_0, p_1, p_2, p_3)); }
 SiftStatus sift_pg_cube_pair_iter_next(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*b_0) = sift_pair_iter_next(p_0, p_1)); }
 SiftStatus sift_pg_cube_pair_iter_close(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_pair_iter_close(p_0)); }

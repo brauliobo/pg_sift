@@ -22,9 +22,9 @@ use crate::manifest::core_ext_vis::{
     CSiftVisF2Guard, sift_rs_extlist_decode_page, sift_rs_extlist_fill_page, sift_rs_vis_f2_part,
 };
 use crate::manifest::core_f2::{
-    Cf2Collector, Cf2DeltaApply, Cf2DeltaRead, Cf2DeltaWrite, Cf2Gate, Cf2Generation,
-    Cf2InvalidateBlocks, Cf2LoadLeaves, Cf2Observe, Cf2Resize, Cf2StoreContext, Cf2TryRelation,
-    Cf2WaitTail, Cf2XidTest, PeekPhase, PeekRuntime,
+    Cf2DeltaApply, Cf2DeltaRead, Cf2DeltaWrite, Cf2Gate, Cf2Generation, Cf2InvalidateBlocks,
+    Cf2LoadLeaves, Cf2Observe, Cf2Resize, Cf2StoreContext, Cf2TryRelation, Cf2WaitTail, Cf2XidTest,
+    PeekPhase, PeekRuntime,
 };
 use crate::manifest::fsm::entry::sift_uncommitted_guard_alloc_meta;
 use crate::manifest::fsm::shrink::CSiftTailShrinkResult;
@@ -315,11 +315,10 @@ pub(crate) unsafe fn sift_r3_cd_for_gen_try(
     granule_id: u32,
     out_c: &mut *mut CSiftColDeltaCollector,
 ) -> Result<(), sift_host::SiftError> {
+    type ForGenFn = unsafe extern "C" fn(*mut c_void, u64, u32) -> *mut CSiftColDeltaCollector;
     unsafe {
-        let mut a =
-            pg_leaf!(Cf2Collector; p1: ctx, p0: for_gen.cast_mut(), u0: part_gen, n0: granule_id);
-        a.try_call()?;
-        *out_c = a.p2.cast();
+        let f: ForGenFn = *(&raw const for_gen).cast();
+        *out_c = sift_pg_base::pg::pg_try_call(|| f(ctx, part_gen, granule_id))?;
         Ok(())
     }
 }

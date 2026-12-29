@@ -15,7 +15,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_vx_explain(es: *mut sift_abi::PgExplainState, analyze: *mut bool, text_format: *mut bool, verbose: *mut bool) -> SiftStatus;
 }
 sift_pg_base::pg_status! {
-    pub fn sift_vx_inspect(node: *mut sift_abi::PgNode, kind: *mut i64, detail: *mut i64, att: *mut i64, typid: *mut u64, base: *mut u64, result: *mut u64, coll: *mut u64, value: *mut u64, flag: *mut bool, catalog: *mut bool, args: *mut *mut c_void, arg: *mut *mut sift_abi::handles::Expr, fallback: *mut *mut sift_abi::handles::Expr, name: *mut *mut core::ffi::c_char);
     pub fn sift_vx_var(var: *mut sift_abi::handles::Var, att: *mut i64, typmod: *mut i64, typid: *mut u64);
     pub fn sift_vx_copy(ctx: *mut sift_abi::HostMemCtx, value: u64, result: *mut u64);
     pub fn sift_vx_pattern(ctx: *mut sift_abi::HostMemCtx, data: *mut core::ffi::c_char, len: u64, icase: bool, result: *mut *mut c_void, flags: *mut i64);

@@ -60,7 +60,15 @@ macro_rules! leaf {
 }
 
 leaf!(sift_ile_alloc(arg0: Ptr, arg1: u64, arg2: bool), err; alloc_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_append(arg0: Ptr, arg1: Ptr), err; append_ptr -> Ptr = |out| out[0] as Ptr);
+#[inline]
+pub(crate) fn append_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
+    // SAFETY: `arg0` is a PG `List*` (or null) and `arg1` is a list element pointer.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::server::lappend(arg0.cast(), arg1.cast()).cast()
+        })
+    }
+}
 leaf!(sift_ile_append_int(arg0: Ptr, arg1: u64), err; append_int_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_append_oid(arg0: Ptr, arg1: u64), err; append_oid_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_array(arg0: u64), err; array_raw -> LeafOutput = |out| out);

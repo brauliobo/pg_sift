@@ -590,14 +590,6 @@ typedef struct F2AsColType
 /* === bm25_pg_a.h === */
 typedef struct
 {
-	bool tracked;
-	void *parent;
-	void *name;
-	void *context;
-} Bm25PgCreateContext;
-extern SiftStatus bm25_pg_create_context(Bm25PgCreateContext *a, SiftErrBuf *err);
-typedef struct
-{
 	int64 code;
 	void *message;
 	void *detail;
@@ -628,86 +620,9 @@ extern SiftStatus bm25_pg_visit_phase(Bm25PgVisitPhase *a, SiftErrBuf *err);
 typedef struct
 {
 	void *relation;
-	void *name;
-} Bm25PgRelationName;
-extern SiftStatus bm25_pg_relation_name(Bm25PgRelationName *a, SiftErrBuf *err);
-typedef struct
-{
-	void *relation;
 	void *info;
 } Bm25PgIndexInfo;
 extern SiftStatus bm25_pg_index_info(Bm25PgIndexInfo *a, SiftErrBuf *err);
-typedef struct
-{
-	int64 length;
-	void *text;
-	void *data;
-} Bm25PgTextData;
-extern SiftStatus bm25_pg_text_data(Bm25PgTextData *a, SiftErrBuf *err);
-typedef struct
-{
-	void *text;
-	uint64 datum;
-} Bm25PgTextDatum;
-extern SiftStatus bm25_pg_text_datum(Bm25PgTextDatum *a, SiftErrBuf *err);
-typedef struct
-{
-	int64 length;
-	void *data;
-	void *text;
-} Bm25PgMakeText;
-extern SiftStatus bm25_pg_make_text(Bm25PgMakeText *a, SiftErrBuf *err);
-typedef struct
-{
-	int64 keys, order_bys;
-	void *index;
-	void *opaque;
-	void *scan;
-} Bm25PgBeginScan;
-extern SiftStatus bm25_pg_begin_scan(Bm25PgBeginScan *a, SiftErrBuf *err);
-typedef struct
-{
-	void *scan;
-	void *opaque;
-} Bm25PgScanOpaque;
-extern SiftStatus bm25_pg_scan_opaque(Bm25PgScanOpaque *a, SiftErrBuf *err);
-typedef struct
-{
-	void *scan;
-	void *keys;
-} Bm25PgCopyKeys;
-extern SiftStatus bm25_pg_copy_keys(Bm25PgCopyKeys *a, SiftErrBuf *err);
-typedef struct
-{
-	int64 count;
-	void *scan;
-	void *index;
-	void *heap;
-	void *keys;
-} Bm25PgScanInfo;
-extern SiftStatus bm25_pg_scan_info(Bm25PgScanInfo *a, SiftErrBuf *err);
-typedef struct
-{
-	int64 position;
-	void *keys;
-	void *key;
-} Bm25PgScanKey;
-extern SiftStatus bm25_pg_scan_key(Bm25PgScanKey *a, SiftErrBuf *err);
-typedef struct
-{
-	void *scan;
-	uint64 block, offset;
-} Bm25PgSetTid;
-extern SiftStatus bm25_pg_set_tid(Bm25PgSetTid *a, SiftErrBuf *err);
-typedef struct
-{
-	bool recheck;
-	int64 count;
-	void *bitmap;
-	void *offsets;
-	uint64 block;
-} Bm25PgAddTuples;
-extern SiftStatus bm25_pg_add_tuples(Bm25PgAddTuples *a, SiftErrBuf *err);
 typedef struct
 {
 	void *scan;

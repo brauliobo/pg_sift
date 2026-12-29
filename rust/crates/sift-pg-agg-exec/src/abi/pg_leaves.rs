@@ -2,36 +2,13 @@ pub use crate::abi::externs::*;
 pub use crate::abi::inline::*;
 pub use crate::abi::pg_sys::*;
 use crate::pg::externs::{CurrentMemoryContext, MyProcPid, ParallelWorkerNumber};
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::HostMemCtx;
 pub use sift_abi::pg::{BLCKSZ, PG_MAX_ALLOC_SIZE};
 use sift_host::SiftError;
+pub use sift_pg_base::pg::pg_try_call as c_try;
 use sift_pg_base::sys as pg;
-/* ---- Core SIFT_HOST_TRY execution wrapper ---- */
-#[inline]
-pub unsafe fn c_try<T, F: FnOnce() -> T>(f: F) -> Result<T, SiftError> {
-    unsafe {
-        struct Ctx<T, F> {
-            f: core::mem::ManuallyDrop<F>,
-            out: MaybeUninit<T>,
-        }
-        unsafe extern "C" fn tramp<T, F: FnOnce() -> T>(p: *mut c_void) {
-            unsafe {
-                let ctx = &mut *p.cast::<Ctx<T, F>>();
-                let func = core::mem::ManuallyDrop::take(&mut ctx.f);
-                ctx.out.write(func());
-            }
-        }
-        let mut ctx = Ctx {
-            f: core::mem::ManuallyDrop::new(f),
-            out: MaybeUninit::<T>::uninit(),
-        };
-        sift_pg_base::guard::call_try_raw(sift_pwt_try_call, tramp::<T, F>, (&raw mut ctx).cast())?;
-        Ok(ctx.out.assume_init())
-    }
-}
 pub fn pg_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
     unsafe {
         let mut a = [0u64; 8];
@@ -378,7 +355,7 @@ pub fn fast_store(p0: *mut u8) -> u64 {
     unsafe { sift_fast_store(p0.cast()) }
 }
 pub fn fast_length(p0: *mut u8) -> u64 {
-    unsafe { sift_fast_length(p0.cast()) }
+    unsafe { pg::pg_list_len(p0.cast()) as u64 }
 }
 pub fn fast_item(p0: *mut u8, a1: u64) -> u64 {
     unsafe { pg::pg_list_nth_ptr::<u8>(p0.cast(), a1 as usize).map_or(0, |p| p_u64(p)) }

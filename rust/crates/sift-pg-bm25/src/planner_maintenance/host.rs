@@ -293,7 +293,37 @@ guarded!(release_segment(index: *mut HostRel, generation: u64));
 record!(PromoteTracker, tracker: *mut HostMemTracker, temp_limit: i64, positions: bool);
 checked!(promote_tracker(context: *mut c_void, budget: u64) -> PromoteTracker);
 record!(MergeLimits, temp_limit: i64, max_bytes: u64, wide: bool);
-guarded!(merge_limits(index: *mut HostRel) -> MergeLimits);
+pub(crate) fn merge_limits(index: *mut HostRel) -> Result<MergeLimits, SiftError> {
+    #[cfg(feature = "testing")]
+    unsafe extern "C" {
+        static sift_test_merge_max_kb: c_int;
+    }
+    #[cfg(feature = "testing")]
+    let max_bytes = {
+        let kb = unsafe { sift_test_merge_max_kb };
+        if kb > 0 {
+            (kb as u64) * 1024
+        } else {
+            super::step::MERGE_MAX_BYTES
+        }
+    };
+    #[cfg(not(feature = "testing"))]
+    let max_bytes = super::step::MERGE_MAX_BYTES;
+    unsafe {
+        let temp_limit = i64::from(pg::externs::temp_file_limit);
+        let wide = pg::pg_try_call(|| {
+            crate::bm25::sift_store_meta_has_flag(
+                index,
+                sift_pg_base::abi::consts::SIFT_META_BM25_64BIT,
+            )
+        })?;
+        Ok(MergeLimits {
+            temp_limit,
+            max_bytes,
+            wide,
+        })
+    }
+}
 record!(MergeOptions, fanin: i64, rewrite_pct: i64, vacuum_segments: i64, input_limit: i64, buffer_limit: u64, budget: u64);
 leaf!(merge_options(index: *mut HostRel, goal: i64) -> MergeOptions);
 leaf!(merge_bound(fanin: i64, readers: i64) -> i64);

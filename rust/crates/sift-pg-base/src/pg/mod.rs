@@ -33,7 +33,7 @@ pub use mcxt::{PgMcxtGuard, PgMemCtx, mcxt_current, mcxt_switch};
 #[cfg(feature = "host-pg")]
 pub use rel::{PgRel, PgRelKind};
 #[cfg(feature = "host-pg")]
-pub use try_call::pg_try_call;
+pub use try_call::{pg_try_call, pg_try_eb, pg_try_eb_or, pg_try_in_mcxt_or, pg_try_out};
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn pg_special_vars() -> (u32, u32, u32) {

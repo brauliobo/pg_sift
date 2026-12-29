@@ -100,7 +100,6 @@ pg_request!(VacuumLog, sift_pg_maint_vacuum_log, in arg0: *mut u8, in arg1: *mut
 pg_request!(VacuumOwes, sift_pg_maint_vacuum_owes, in arg0: *mut u8, in arg1: *mut u8, out value1: u64);
 pg_request!(VacuumSeal, sift_pg_maint_vacuum_seal, in arg0: *mut u8, in arg2: *mut u8);
 pg_request!(VacuumTruncate, sift_pg_maint_vacuum_truncate, in arg0: *mut u8, in arg2: *mut u8, out value1: u64);
-pg_request!(Wait, sift_pg_maint_wait, in number1: i64);
 pg_request!(WaitEvent, sift_pg_maint_wait_event, in number1: i64, in value0: u64, out value1: u64);
 pg_request!(WorkerNap, sift_pg_maint_worker_nap, in number1: i64);
 pg_request!(WorkerOk, sift_pg_maint_worker_ok, in arg0: *mut u8, in number1: i64, in number2: i64);

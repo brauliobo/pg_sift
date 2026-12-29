@@ -74,7 +74,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_cube_write_owners(p_0: *mut sift_abi::handles::SiftScopePartSource, p_1: *mut sift_abi::handles::SiftScopeWrite);
     pub(crate) fn sift_pg_cube_rebuild_cost(p_0: *mut sift_abi::handles::SiftScopeBuildSpec, p_1: *mut i64, u_0: u64, u_1: u64, n_1: u32, b_0: *mut bool);
     pub(crate) fn sift_pg_cube_scope_par_merge_stitch_hook(p_0: *mut sift_abi::handles::SiftEmitStreamStitch, n_1: u32);
-    pub(crate) fn sift_pg_cube_mm_any(p_0: *mut sift_abi::ffi::CStringInfoData, p_1: *mut sift_abi::handles::SiftScopeBaseBins, b_0: *mut bool);
     pub(crate) fn sift_pg_cube_opt_writers_emit_v2(p_0: *mut sift_abi::handles::SiftOptWriters, p_1: *mut sift_abi::handles::SiftScopeWrite, p_2: *mut sift_abi::handles::SiftScopeSecEntry, p_3: *mut u32);
     pub(crate) fn sift_pg_cube_pair_iter_next(p_0: *mut sift_abi::handles::SiftPairIter, p_1: *mut sift_abi::handles::SiftPairRun, b_0: *mut bool);
     pub(crate) fn sift_pg_cube_pair_iter_close(p_0: *mut sift_abi::handles::SiftPairIter);

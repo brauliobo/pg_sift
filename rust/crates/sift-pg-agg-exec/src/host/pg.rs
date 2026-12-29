@@ -3,15 +3,50 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostBufFile, PgExplainState, SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {
-    pub fn sift_crt_pg_explain_text(es: *mut PgExplainState, label: *const c_char, val: *const c_char);
-    pub fn sift_crt_pg_explain_int(es: *mut PgExplainState, label: *const c_char, unit: *const c_char, val: i64);
-    pub fn sift_crt_pg_explain_uint(es: *mut PgExplainState, label: *const c_char, unit: *const c_char, val: u64);
     fn sift_explain_open_group(es: *mut PgExplainState, grp: *const c_char, label: *const c_char, labeled: bool);
     fn sift_explain_close_group(es: *mut PgExplainState, grp: *const c_char, label: *const c_char, labeled: bool);
 }
-pub use sift_crt_pg_explain_int as explain_int;
-pub use sift_crt_pg_explain_text as explain_text;
-pub use sift_crt_pg_explain_uint as explain_uint;
+#[inline]
+pub unsafe fn explain_text(
+    es: *mut PgExplainState,
+    label: *const c_char,
+    val: *const c_char,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        sift_pg_base::pg::pg_try_eb(err, || {
+            sift_pg_base::pg::server::ExplainPropertyText(label, val, es)
+        })
+    }
+}
+#[inline]
+pub unsafe fn explain_int(
+    es: *mut PgExplainState,
+    label: *const c_char,
+    unit: *const c_char,
+    val: i64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        sift_pg_base::pg::pg_try_eb(err, || {
+            sift_pg_base::pg::server::ExplainPropertyInteger(label, unit, val, es)
+        })
+    }
+}
+#[inline]
+pub unsafe fn explain_uint(
+    es: *mut PgExplainState,
+    label: *const c_char,
+    unit: *const c_char,
+    val: u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        sift_pg_base::pg::pg_try_eb(err, || {
+            sift_pg_base::pg::server::ExplainPropertyUInteger(label, unit, val, es)
+        })
+    }
+}
 #[inline]
 pub unsafe fn mcxt_alloc(
     cx: *mut sift_abi::HostMemCtx,

@@ -11,8 +11,6 @@ huge	postgres/am/table/keystore.c	1
 huge	postgres/buf/store/access.c	1
 huge	postgres/buf/store/agg.c	1
 huge	postgres/exec/store/loc.c	1
-huge	postgres/exec/scan/delta.c	1
-rowbuf_unbudgeted	postgres/exec/scan/column.c	1
 rowbuf_unbudgeted	postgres/buf/store/build.c	1
 rowbuf_unbudgeted	postgres/buf/derived/deps.c	1
 toplevel	postgres/rt/text_host.c	1

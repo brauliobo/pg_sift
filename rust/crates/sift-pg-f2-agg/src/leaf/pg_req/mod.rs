@@ -224,36 +224,17 @@ pub(crate) unsafe fn try_pg_err<T, F: FnOnce() -> T>(
     err: *mut SiftErrBuf,
     f: F,
 ) -> (SiftStatus, core::mem::MaybeUninit<T>) {
-    struct F2TryState<T, F> {
-        func: Option<F>,
-        out: core::mem::MaybeUninit<T>,
-    }
-    unsafe extern "C" fn tramp<T, F: FnOnce() -> T>(arg: *mut c_void) {
-        // SAFETY: `arg` addresses the live stack `F2TryState<T, F>` during `sift_host_try_thunk`.
-        let st = unsafe { &mut *arg.cast::<F2TryState<T, F>>() };
-        if let Some(func) = st.func.take() {
-            st.out.write(func());
-        }
-    }
-    let mut st = F2TryState {
-        func: Some(f),
-        out: core::mem::MaybeUninit::uninit(),
-    };
-    // SAFETY: `tramp` invokes `st.func` at most once inside `PG_TRY` and writes `st.out`.
+    let mut out = core::mem::MaybeUninit::uninit();
     let status = unsafe {
-        sift_pg_base::pg::externs::sift_host_try_thunk(tramp::<T, F>, (&raw mut st).cast(), err)
+        sift_pg_base::pg::pg_try_eb(err, || {
+            out.write(f());
+        })
     };
-    (status, st.out)
+    (status, out)
 }
 #[inline]
 pub(crate) unsafe fn try_pg_or<T, F: FnOnce() -> T>(err: *mut SiftErrBuf, default: T, f: F) -> T {
-    let (st, out) = unsafe { try_pg_err(err, f) };
-    if st == SiftStatus::Ok {
-        // SAFETY: `try_pg_err` initialized `out` on `SiftStatus::Ok`.
-        unsafe { out.assume_init() }
-    } else {
-        default
-    }
+    unsafe { sift_pg_base::pg::pg_try_eb_or(err, default, f).1 }
 }
 #[inline]
 pub(crate) unsafe fn try_pg_in_mcxt<T, F: FnOnce() -> T>(
@@ -264,16 +245,21 @@ pub(crate) unsafe fn try_pg_in_mcxt<T, F: FnOnce() -> T>(
     let old = if cx.is_null() {
         ptr::null_mut()
     } else {
-        // SAFETY: Caller guarantees `cx` is a live `MemoryContext`.
         unsafe { sift_pg_base::pg::mcxt_switch(cx) }
     };
-    // SAFETY: Caller upholds `PG_TRY` non-Drop contract for `f`.
     let res = unsafe { try_pg_err(err, f) };
     if !cx.is_null() {
-        // SAFETY: Restores prior `CurrentMemoryContext` even if `f` raised `ereport(ERROR)`.
         unsafe { sift_pg_base::pg::mcxt_switch(old) };
     }
     res
+}
+#[inline]
+unsafe fn target_mcxt(cx: *mut HostMemCtx) -> *mut HostMemCtx {
+    if cx.is_null() {
+        unsafe { sift_pg_base::pg::mcxt_current() }
+    } else {
+        cx
+    }
 }
 pub(crate) unsafe fn f2_palloc_in(
     cx: *mut HostMemCtx,
@@ -282,25 +268,16 @@ pub(crate) unsafe fn f2_palloc_in(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     let sz = bytes.max(1);
-    let (st, out) = unsafe {
-        try_pg_err(err, || {
-            let target = if cx.is_null() {
-                sift_pg_base::pg::mcxt_current()
-            } else {
-                cx
-            };
+    unsafe {
+        try_pg_or(err, ptr::null_mut(), || {
+            let t = target_mcxt(cx);
             if zero {
-                sift_pg_base::pg::server::MemoryContextAllocZero(target, sz)
+                sift_pg_base::pg::server::MemoryContextAllocZero(t, sz)
             } else {
-                sift_pg_base::pg::server::MemoryContextAlloc(target, sz)
+                sift_pg_base::pg::server::MemoryContextAlloc(t, sz)
             }
+            .cast()
         })
-    };
-    if st == SiftStatus::Ok {
-        // SAFETY: `try_pg_err` initialized `out` on `SiftStatus::Ok`.
-        unsafe { out.assume_init() }.cast()
-    } else {
-        ptr::null_mut()
     }
 }
 pub(crate) unsafe fn f2_palloc_aligned(
@@ -310,22 +287,16 @@ pub(crate) unsafe fn f2_palloc_aligned(
     flags: u32,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let sz = bytes.max(1);
-    let (st, out) = unsafe {
-        try_pg_err(err, || {
-            let target = if cx.is_null() {
-                sift_pg_base::pg::mcxt_current()
-            } else {
-                cx
-            };
-            sift_pg_base::pg::server::MemoryContextAllocAligned(target, sz, align, flags as c_int)
+    unsafe {
+        try_pg_or(err, ptr::null_mut(), || {
+            sift_pg_base::pg::server::MemoryContextAllocAligned(
+                target_mcxt(cx),
+                bytes.max(1),
+                align,
+                flags as c_int,
+            )
+            .cast()
         })
-    };
-    if st == SiftStatus::Ok {
-        // SAFETY: `try_pg_err` initialized `out` on `SiftStatus::Ok`.
-        unsafe { out.assume_init() }.cast()
-    } else {
-        ptr::null_mut()
     }
 }
 pub(crate) unsafe fn f2_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
@@ -381,18 +352,12 @@ pub(crate) unsafe fn f2_rel_open(
     lock: i32,
     err: *mut SiftErrBuf,
 ) -> *mut HostRel {
-    let (st, out) = unsafe {
-        try_pg_err(err, || match kind {
+    unsafe {
+        try_pg_or(err, ptr::null_mut(), || match kind {
             0 => sift_pg_base::pg::server::relation_open(oid, lock as c_int),
             1 => sift_pg_base::pg::server::index_open(oid, lock as c_int),
             _ => sift_pg_base::pg::server::table_open(oid, lock as c_int),
         })
-    };
-    if st == SiftStatus::Ok {
-        // SAFETY: `try_pg_err` initialized `out` on `SiftStatus::Ok`.
-        unsafe { out.assume_init() }
-    } else {
-        ptr::null_mut()
     }
 }
 #[inline]
@@ -403,12 +368,11 @@ pub(crate) unsafe fn f2_rel_close(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        try_pg_err(err, || match kind {
+        sift_pg_base::pg::pg_try_eb(err, || match kind {
             0 => sift_pg_base::pg::externs::relation_close(rel, lock as c_int),
             1 => sift_pg_base::pg::externs::index_close(rel, lock as c_int),
             _ => sift_pg_base::pg::externs::table_close(rel, lock as c_int),
         })
-        .0
     }
 }
 #[inline]
@@ -539,21 +503,10 @@ pub(crate) unsafe fn f2_pstrdup(
     s: *const c_void,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let (st, out) = unsafe {
-        try_pg_err(err, || {
-            let target = if cx.is_null() {
-                sift_pg_base::pg::mcxt_current()
-            } else {
-                cx
-            };
-            sift_pg_base::pg::externs::MemoryContextStrdup(target, s.cast())
+    unsafe {
+        try_pg_or(err, ptr::null_mut(), || {
+            sift_pg_base::pg::externs::MemoryContextStrdup(target_mcxt(cx), s.cast()).cast()
         })
-    };
-    if st == SiftStatus::Ok {
-        // SAFETY: `try_pg_err` initialized `out` on `SiftStatus::Ok`.
-        unsafe { out.assume_init() }.cast()
-    } else {
-        ptr::null_mut()
     }
 }
 #[unsafe(no_mangle)]

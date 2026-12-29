@@ -77,14 +77,6 @@ extern int sift_pg_tranche_new(const char *name);
 extern void sift_pg_tranche_register(int tranche, const char *name);
 extern void sift_r3_pg_explain_init(void (*per_plan)(void *), void (*per_node)(void *, void *));
 extern void sift_r3_pg_rel_info_hook_sync(bool end);
-typedef struct SiftRsResSlot
-{
-	ResourceOwner owner;
-	void	   *ptr;
-	void		(*release_fn) (void *ptr, bool is_commit);
-} SiftRsResSlot;
-extern SiftRsResSlot *sift_rs_res_own(ResourceOwner owner, MemoryContext cx, void *ptr, void (*release_fn) (void *, bool));
-extern void sift_rs_res_drop(SiftRsResSlot *slot, bool is_commit);
 #define SIFT_HOST_TRY(err_out, st_var)									\
 	do {																\
 		SiftStatus *const _sift_st_p = &(st_var);						\
@@ -173,14 +165,6 @@ typedef struct
 	uint64 value;
 } Bm25PgExplainScan;
 extern SiftStatus bm25_pg_explain_scan(Bm25PgExplainScan *a, SiftErrBuf *err);
-typedef struct
-{
-	double score;
-	double max_score;
-	void *scan;
-	void *slot;
-} Bm25PgFillSlot;
-extern SiftStatus bm25_pg_fill_slot(Bm25PgFillSlot *a, SiftErrBuf *err);
 typedef struct
 {
 	bool valid;
@@ -392,16 +376,6 @@ typedef struct
 	void *output;
 } Bm25PgMakeScan;
 extern SiftStatus bm25_pg_make_scan(Bm25PgMakeScan *a, SiftErrBuf *err);
-typedef struct
-{
-	void *scan;
-	void *keys;
-	void *queries;
-	void *weights;
-	void *filters;
-	void *scores;
-} Bm25PgSetExpressions;
-extern SiftStatus bm25_pg_set_expressions(Bm25PgSetExpressions *a, SiftErrBuf *err);
 typedef struct
 {
 	double total_cost;
@@ -759,15 +733,6 @@ typedef struct
 extern SiftStatus bm25_pg_inspect_datum(Bm25PgInspectDatum *a, SiftErrBuf *err);
 typedef struct
 {
-	int64 size, offset, length;
-	void *relation;
-	void *buffer;
-	void *output;
-	uint64 value_id;
-} Bm25PgToastSlice;
-extern SiftStatus bm25_pg_toast_slice(Bm25PgToastSlice *a, SiftErrBuf *err);
-typedef struct
-{
 	int64 column, kind;
 	void *keys;
 } Bm25PgOutputKind;
@@ -781,43 +746,9 @@ typedef struct
 extern SiftStatus bm25_pg_numeric_text(Bm25PgNumericText *a, SiftErrBuf *err);
 typedef struct
 {
-	void *pointer;
-	uint64 size;
-} Bm25PgChunkSpace;
-extern SiftStatus bm25_pg_chunk_space(Bm25PgChunkSpace *a, SiftErrBuf *err);
-typedef struct
-{
-	void *sort;
-	void *data;
-	uint64 length;
-} Bm25PgSortPut;
-extern SiftStatus bm25_pg_sort_put(Bm25PgSortPut *a, SiftErrBuf *err);
-typedef struct
-{
-	bool found, cursor;
-	void *sort;
-	void *data;
-	uint64 length;
-} Bm25PgSortGet;
-extern SiftStatus bm25_pg_sort_get(Bm25PgSortGet *a, SiftErrBuf *err);
-typedef struct
-{
 	void *heap;
 } Bm25PgCheckHeap;
 extern SiftStatus bm25_pg_check_heap(Bm25PgCheckHeap *a, SiftErrBuf *err);
-typedef struct
-{
-	double tuples;
-	void *heap;
-} Bm25PgHeapTuples;
-extern SiftStatus bm25_pg_heap_tuples(Bm25PgHeapTuples *a, SiftErrBuf *err);
-typedef struct
-{
-	bool concurrent;
-	int64 workers;
-	void *info;
-} Bm25PgBuildInfo;
-extern SiftStatus bm25_pg_build_info(Bm25PgBuildInfo *a, SiftErrBuf *err);
 typedef struct
 {
 	int64 phase;
@@ -828,12 +759,6 @@ typedef struct
 	void *message;
 } Bm25PgBuildNotice;
 extern SiftStatus bm25_pg_build_notice(Bm25PgBuildNotice *a, SiftErrBuf *err);
-typedef struct
-{
-	void *index;
-	uint64 bytes;
-} Bm25PgKeySpace;
-extern SiftStatus bm25_pg_key_space(Bm25PgKeySpace *a, SiftErrBuf *err);
 typedef struct
 {
 	bool external;
@@ -860,12 +785,6 @@ typedef struct
 	void *segments;
 } Bm25PgPublishDirectory;
 extern SiftStatus bm25_pg_publish_directory(Bm25PgPublishDirectory *a, SiftErrBuf *err);
-typedef struct
-{
-	double heap_tuples, index_tuples;
-	void *result;
-} Bm25PgBuildResult;
-extern SiftStatus bm25_pg_build_result(Bm25PgBuildResult *a, SiftErrBuf *err);
 typedef struct
 {
 	int64 worker;

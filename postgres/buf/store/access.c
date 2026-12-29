@@ -153,9 +153,6 @@ SIFT_PG_LEAF(sift_cf2_pg_delta_apply, (void *arg_p0, void *arg_p1, bool *arg_b0,
 SIFT_PG_LEAF(sift_cf2_pg_xid_test, (bool *arg_b0, void *arg_p0, void *arg_p1, uint32 arg_n0, SiftErrBuf *err)) {
 	(*arg_b0) = ((bool (*) (void *, TransactionId)) arg_p0) (arg_p1, arg_n0);
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_collector, (void **arg_p2, void *arg_p0, void *arg_p1, uint64 arg_u0, uint32 arg_n0, SiftErrBuf *err)) {
-	(*arg_p2) = ((SiftColDeltaCollectorForGen) arg_p0) (arg_p1, arg_u0, arg_n0);
-} SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_observe, (void *arg_p0, int64 arg_i0, SiftErrBuf *err)) {
 	const SiftColDeltaMapObserver *obs = arg_p0;
 	if (obs->pages_read != NULL)
@@ -316,9 +313,6 @@ SIFT_PG_LEAF(sift_cf2_pg_test_point, (uint32 arg_n0, SiftErrBuf *err)) {
 		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: %s (%s)", reasons[arg_n0], toks[arg_n0]))); /* check-errors: allow */
 #endif
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_emit_block, (void *arg_p0, void *arg_p1, uint32 arg_n0, uint64 arg_u0, uint32 arg_n1, uint32 arg_n2, SiftErrBuf *err)) {
-	((SiftF2BlockEmit) arg_p0) (arg_p1, (SiftF2BlockKind) arg_n0, arg_u0, arg_n1, arg_n2);
-} SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_store_context, (void *arg_p1, void *arg_p2, void *arg_p0, uint32 arg_n2, uint32 arg_n1, uint64 arg_u0, uint32 arg_n0, bool *arg_b0, uint32 *arg_n3, void **arg_p3, int64 *arg_i0, SiftErrBuf *err)) {
 	MemoryContext old = MemoryContextSwitchTo(arg_p1);
 	SiftPart   *part = arg_p2 != NULL ? sift_part_open_desc(arg_p0, arg_p2, arg_n2) : sift_part_open(arg_p0, arg_n1, arg_u0, arg_n2);
@@ -435,12 +429,6 @@ SIFT_PG_LEAF(sift_cf2_pg_bulk_write, (void *arg_p0, uint32 arg_n0, void *arg_p1,
 }
 SIFT_PG_LEAF(sift_cf2_pg_prepare, (void *arg_p0, SiftErrBuf *err)) {
 	sift_extension_prepare(arg_p0);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_allocate_block, (uint32 *arg_n0, void *arg_p0, void *arg_p1, void *arg_p2, SiftErrBuf *err)) {
-	(*arg_n0) = ((SiftBlkAlloc) arg_p0) (arg_p1, arg_p2);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_fill_chain, (void *arg_p0, void *arg_p1, int64 arg_i0, int64 arg_i1, uint32 arg_n0, void *arg_p2, SiftErrBuf *err)) {
-	((SiftChainFill) arg_p0) (arg_p1, (int) arg_i0, (int) arg_i1, arg_n0, arg_p2);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_stream_begin, (uint32 arg_n1, void **arg_p2, void **arg_p3, uint32 arg_n0, void *arg_p0, void *arg_p1, SiftErrBuf *err)) {
 	static const int ft[4] = {READ_STREAM_DEFAULT, READ_STREAM_FULL | READ_STREAM_SEQUENTIAL, READ_STREAM_FULL | READ_STREAM_MAINTENANCE | READ_STREAM_SEQUENTIAL, READ_STREAM_FULL};

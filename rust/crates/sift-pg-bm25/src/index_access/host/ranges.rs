@@ -18,14 +18,16 @@ unsafe extern "C" {
         is_null: *mut bool,
         abbrev: *mut usize,
     ) -> bool;
-    fn table_relation_fetch_toast_slice(
+    fn bm25_pg_toast_slice(
         toastrel: *mut HostRel,
         valueid: u32,
         attrsize: c_int,
         sliceoffset: c_int,
         slicelength: c_int,
-        result: *mut u8,
-    );
+        buf: *mut u8,
+        out: *mut u8,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }
 pub(crate) unsafe fn bm25a_extract_inspect_datum(val: u64, out: *mut Bm25aVarlenaInfo) {
     let a = requests::InspectDatum {
@@ -44,10 +46,17 @@ pub(crate) unsafe fn bm25a_extract_toast_slice_try(
     dst: *mut u8,
 ) -> Result<(), SiftError> {
     // SAFETY: Caller supplies valid toast relation, scratch varlena `slice_buf`, and `dst` of `take` bytes.
-    guarded_call(|| unsafe {
-        table_relation_fetch_toast_slice(rel, valueid, total_len, off, take, slice_buf.cast());
-        core::ptr::copy_nonoverlapping(slice_buf.cast::<u8>().add(4), dst, take as usize);
-    })
+    unsafe {
+        sift_pg_base::host_result!(bm25_pg_toast_slice(
+            rel,
+            valueid,
+            total_len,
+            off,
+            take,
+            slice_buf.cast(),
+            dst
+        ))
+    }
 }
 pub(crate) unsafe fn bm25a_extract_buffile_create_try(
     out_f: &mut *mut sift_abi::HostBufFile,

@@ -14,6 +14,7 @@ use sift_f2_manifest::inspect::CSecDirEntry;
 use sift_f2_manifest::wire::{
     SiftColDeltaAnchor, SiftColMetaPageData, SiftPartDesc, SiftPartitionEntry,
 };
+use sift_pg_base::pg::{pg_try_eb_or, pg_try_out};
 use sift_pg_base::pg_leaf;
 /* ---- `f2_rt_inspect` wrappers (`sift_f2i_pg_*`) ---- */
 #[inline]
@@ -21,17 +22,10 @@ pub(crate) unsafe fn sift_f2i_pg_horizon_guard_try(
     rel: *mut HostRel,
     out_guarded: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| sift_pg_table::host::sift_horizon_read_guard(rel))
-    } {
-        Ok(g) => {
-            *out_guarded = g;
-            Ok(())
-        }
-        Err(e) => {
-            *out_guarded = false;
-            Err(e)
-        }
+    unsafe {
+        pg_try_out(out_guarded, false, || {
+            sift_pg_table::host::sift_horizon_read_guard(rel)
+        })
     }
 }
 #[inline]
@@ -50,19 +44,10 @@ pub(crate) unsafe fn sift_f2i_pg_visit_cb_try(
     arg: *mut c_void,
     out_more: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
+    unsafe {
+        pg_try_out(out_more, false, || {
             visit(rel, e.cast(), tail.cast(), parts.cast(), nparts, arg)
         })
-    } {
-        Ok(more) => {
-            *out_more = more;
-            Ok(())
-        }
-        Err(e) => {
-            *out_more = false;
-            Err(e)
-        }
     }
 }
 #[inline]
@@ -134,19 +119,10 @@ pub(crate) unsafe fn sift_f2i_pg_l0_crowded_try(
     rel: *mut HostRel,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
+    unsafe {
+        pg_try_out(out, false, || {
             crate::f2::storage::compact::runner::vac::maint_api::sift_f2_l0_crowded(rel)
         })
-    } {
-        Ok(v) => {
-            *out = v;
-            Ok(())
-        }
-        Err(e) => {
-            *out = false;
-            Err(e)
-        }
     }
 }
 #[inline]
@@ -156,19 +132,10 @@ pub(crate) unsafe fn sift_f2i_pg_slab_rows_try(
     l0_head: u32,
     out_rows: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
+    unsafe {
+        pg_try_out(out_rows, 0, || {
             crate::f2::storage::l0::ops::slab::sift_l0_slab_rows(rel, part_id, l0_head) as u32
         })
-    } {
-        Ok(v) => {
-            *out_rows = v;
-            Ok(())
-        }
-        Err(e) => {
-            *out_rows = 0;
-            Err(e)
-        }
     }
 }
 pub(crate) unsafe fn sift_f2i_pg_pend_read_live_try(
@@ -218,19 +185,10 @@ pub(crate) unsafe fn sift_f2i_pg_pdel_idx_build_try(
     n: c_int,
     out_px: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_build(tids, n)
+    unsafe {
+        pg_try_out(out_px, ptr::null_mut(), || {
+            crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_build(tids, n).cast()
         })
-    } {
-        Ok(p) => {
-            *out_px = p.cast();
-            Ok(())
-        }
-        Err(e) => {
-            *out_px = ptr::null_mut();
-            Err(e)
-        }
     }
 }
 #[inline]
@@ -244,11 +202,9 @@ pub(crate) unsafe fn sift_f2i_pg_pend_del_pages_try(
     pd_head: u32,
     out_pages: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let mut n = 0;
-            let mut np = 0;
-            let mut pages = ptr::null_mut();
+    unsafe {
+        pg_try_out(out_pages, 0, || {
+            let (mut n, mut np, mut pages) = (0, 0, ptr::null_mut());
             let recs = crate::f2::storage::l0::del::pend::stamp::sift_pend_del_read(
                 rel, part_id, pd_head, &mut n, &mut pages, &mut np,
             );
@@ -256,15 +212,6 @@ pub(crate) unsafe fn sift_f2i_pg_pend_del_pages_try(
             pfree(pages.cast());
             np
         })
-    } {
-        Ok(np) => {
-            *out_pages = np;
-            Ok(())
-        }
-        Err(e) => {
-            *out_pages = 0;
-            Err(e)
-        }
     }
 }
 #[inline]
@@ -274,19 +221,10 @@ pub(crate) unsafe fn sift_f2i_pg_fold_due_try(
     total_bytes: u64,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
+    unsafe {
+        pg_try_out(out, false, || {
             sift_pg_table::host::sift_f2_fold_due(rel, ptr::read(cd.cast()), total_bytes)
         })
-    } {
-        Ok(v) => {
-            *out = v;
-            Ok(())
-        }
-        Err(e) => {
-            *out = false;
-            Err(e)
-        }
     }
 }
 
@@ -527,20 +465,13 @@ pub(crate) unsafe fn sift_f2i_pg_col_meta_read_now_try(
     out_ok: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
+    let (st, ok) = unsafe {
+        pg_try_eb_or(err, false, || {
             crate::f2::storage::root::rel::meta_ops::sift_col_meta_read_now(rel, out_meta)
         })
-    } {
-        Ok(ok) => {
-            *out_ok = ok;
-            SiftStatus::Ok
-        }
-        Err(e) => {
-            *out_ok = false;
-            crate::guard::write_err_buf(err, &e)
-        }
-    }
+    };
+    *out_ok = ok;
+    st
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_shm_mf_invalidate(rel: *mut HostRel) {

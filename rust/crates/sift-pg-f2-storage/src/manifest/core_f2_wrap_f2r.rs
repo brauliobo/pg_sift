@@ -7,10 +7,9 @@ use crate::host::{sift_mem_maint_kb, sift_progress_page, sift_progress_requests}
 use crate::manifest::core_f2::Cf2AlignedBlocks;
 use crate::manifest::core_f2::*;
 use crate::manifest::core_f2::{
-    Cf2AllocateBlock, Cf2Blocks, Cf2BulkFinish, Cf2BulkStart, Cf2BulkWrite, Cf2DeltaExtents,
-    Cf2DiskFull, Cf2EmitBlock, Cf2Extend, Cf2FillChain, Cf2Ledger, Cf2LogPages, Cf2Prepare,
-    Cf2Smgr, Cf2StoreContext, Cf2StoreExtents, Cf2StoreOpen, Cf2StreamBegin, Cf2StreamNext,
-    Cf2TestPoint, Cf2VacuumDelay,
+    Cf2Blocks, Cf2BulkFinish, Cf2BulkStart, Cf2BulkWrite, Cf2DeltaExtents, Cf2DiskFull, Cf2Extend,
+    Cf2Ledger, Cf2LogPages, Cf2Prepare, Cf2Smgr, Cf2StoreContext, Cf2StoreExtents, Cf2StoreOpen,
+    Cf2StreamBegin, Cf2StreamNext, Cf2TestPoint, Cf2VacuumDelay,
 };
 use crate::manifest::core_f2_wrap::*;
 use crate::manifest::rt::bulk::{
@@ -41,15 +40,7 @@ pub(crate) unsafe fn sift_f2r_pg_emit_try(
     start: u32,
     nblocks: u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = Cf2EmitBlock {
-        p1: ctx,
-        callback: Some(emit),
-        n2: nblocks,
-        n1: start,
-        n0: kind,
-        u0: generation,
-    };
-    unsafe { a.try_call() }
+    unsafe { sift_pg_base::pg::pg_try_call(|| emit(ctx, kind, generation, start, nblocks)) }
 }
 
 #[inline]
@@ -501,14 +492,16 @@ pub(crate) unsafe fn sift_f2r_pg_blk_alloc_cb_try(
     arg: *mut sift_abi::HostBuildGuard,
     out_blk: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2AllocateBlock; p2: arg, p1: rel, callback: Some(alloc));
-    let st = unsafe { a.try_call() };
-    *out_blk = if st.is_ok() {
-        a.n0
-    } else {
-        INVALID_BLOCK_NUMBER
-    };
-    st
+    match unsafe { sift_pg_base::pg::pg_try_call(|| alloc(rel, arg.cast())) } {
+        Ok(blk) => {
+            *out_blk = blk;
+            Ok(())
+        }
+        Err(err) => {
+            *out_blk = INVALID_BLOCK_NUMBER;
+            Err(err)
+        }
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_chain_fill_cb_try(
@@ -519,15 +512,7 @@ pub(crate) unsafe fn sift_f2r_pg_chain_fill_cb_try(
     next: u32,
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = Cf2FillChain {
-        p2: arg,
-        p1: img.cast(),
-        callback: Some(fill),
-        i1: i64::from(cnt),
-        i0: i64::from(from),
-        n0: next,
-    };
-    unsafe { a.try_call() }
+    unsafe { sift_pg_base::pg::pg_try_call(|| fill(img.cast(), from, cnt, next, arg)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_chain_page_cb_try(

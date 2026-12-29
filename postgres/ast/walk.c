@@ -761,38 +761,6 @@ sift_pg_walk_query_tree(Query *node, void *callback, void *context, bool skip, u
 	SIFT_HOST_CATCH();
 	return st != SIFT_STATUS_OK ? st : w.st;
 }
-SiftStatus sift_ap_append(List *list, void *item, List **out, SiftErrBuf *err) {
-	SiftStatus st;
-
-	if (list == NIL)
-	{
-		List	   *nl = (List *) sift_host_alloc((HostMemCtx *) CurrentMemoryContext, NULL,
-												  offsetof(List, initial_elements) + 8 * sizeof(ListCell),
-												  0, false, err);
-
-		if (likely(nl != NULL))
-		{
-			nl->type = T_List;
-			nl->length = 1;
-			nl->max_length = 8;
-			nl->elements = nl->initial_elements;
-			nl->elements[0].ptr_value = item;
-			*out = nl;
-			return SIFT_STATUS_OK;
-		}
-	}
-	else if (list->type == T_List && list->length < list->max_length)
-	{
-		list->elements[list->length++].ptr_value = item;
-		*out = list;
-		return SIFT_STATUS_OK;
-	}
-	SIFT_HOST_TRY(err, st) {
-		*out = lappend(list, item);
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
 bool sift_ap_stack_ok(void) { return likely(!InterruptPending && !stack_is_too_deep()); }
 static inline Datum pgexpr_input(const SiftVec *v, uint16 r, Oid typid, int scale, bool *isnull) {
 	if (v->nan || typid == NUMERICOID)

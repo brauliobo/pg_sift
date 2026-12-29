@@ -69,7 +69,6 @@ void sift_cpg_mcxt_disarm_drop(void *slot) {
 	if (slot != NULL)
 		((CpgDropCb *)slot)->ptr = NULL;
 }
-Oid sift_cpg_rel_oid(Relation rel) { return RelationGetRelid(rel); }
 SiftStatus sift_cpg_lock_page(Relation rel, BlockNumber blk, LOCKMODE mode, SiftErrBuf *err) {
 	CF_TRY(err, LockPage(rel, blk, mode));
 }

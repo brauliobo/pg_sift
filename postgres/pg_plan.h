@@ -240,7 +240,6 @@ extern uint64 sift_ap_ast_const_list(Node *n);
 extern SiftStatus sift_ap_ast_implied(Node *n, void *other, uint64 first, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_refuted(Node *n, void *other, uint64 first, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_leader_only(Node *n, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_ast_copy(Node *n, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_negate(Node *n, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_ands_implicit(Node *n, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_ands_explicit(Node *n, void **out, SiftErrBuf *err);
@@ -293,7 +292,6 @@ extern SiftStatus sift_ap_make_integer(int64 value, void **out, SiftErrBuf *err)
 extern SiftStatus sift_ap_make_alias(void *name, uint64 duplicate, void *columns, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_grouping_set(int64 kind, void *content, int64 location, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_copy_entry(void *entry, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_append(List *list, void *item, List **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_prepend(List *list, void *item, List **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_copy_tail(List *list, int64 index, List **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_concat_unique(List *list, List *other, List **out, SiftErrBuf *err);

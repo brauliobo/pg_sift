@@ -369,7 +369,7 @@ unsafe extern "C" {
         arg2: i32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_pg_list_free(arg0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub static temp_file_limit: core::ffi::c_int;
     pub fn sift_pg_minimal_slot(
         desc: *mut c_void,
         out: *mut *mut sift_abi::HostSlot,

@@ -255,44 +255,6 @@ sift_ap_lookup_procedure(uint64 oid, ApProcedure *out, SiftErrBuf *err)
 	return st;
 }
 
-SiftStatus
-sift_ap_ast_copy(Node *n, void **out, SiftErrBuf *err)
-{
-	SiftStatus	st;
-	Size		sz = 0;
-
-	if (n == NULL)
-	{
-		*out = NULL;
-		return SIFT_STATUS_OK;
-	}
-	if (IsA(n, Var) && ((const Var *) n)->varnullingrels == NULL)
-		sz = sizeof(Var);
-	else if (IsA(n, Const) && (((const Const *) n)->constbyval || ((const Const *) n)->constisnull))
-		sz = sizeof(Const);
-	else if (IsA(n, Param))
-		sz = sizeof(Param);
-	else if (IsA(n, RangeTblRef))
-		sz = sizeof(RangeTblRef);
-	if (sz != 0)
-	{
-		void	   *cp = sift_host_alloc((HostMemCtx *) CurrentMemoryContext, NULL, sz, 0, false, err);
-
-		if (likely(cp != NULL))
-		{
-			memcpy(cp, n, sz);
-			*out = cp;
-			return SIFT_STATUS_OK;
-		}
-	}
-	SIFT_HOST_TRY(err, st)
-	{
-		*out = copyObject(n);
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
-
 ApStoreFeatures
 sift_ap_features(const SiftStoreOps *p)
 {
