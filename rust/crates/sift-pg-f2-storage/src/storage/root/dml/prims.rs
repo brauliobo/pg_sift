@@ -204,8 +204,13 @@ pub unsafe extern "C" fn sift_f2s3_test_stats_sql_rs(
 }
 sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s3_hp_end(vm_ptr: *mut SiftVmDirtySet, ordered: *mut Tuplesortstate, vm_pages_start: u64, heap_pages: u64, batches: u64, freed_extra: usize, vm_pages_out: *mut u64);
-    pub(super) fn sift_f2s3_hp_release_buf(buf: c_int);
     pub(super) fn sift_f2s3_wr_overlay_rows(part_rows: u64) -> u64;
+}
+#[inline]
+pub(super) unsafe fn sift_f2s3_hp_release_buf(buf: c_int) {
+    if buf != sift_abi::pg::INVALID_BUFFER {
+        unsafe { sift_pg_base::pg::externs::ReleaseBuffer(buf) };
+    }
 }
 sift_pg_base::pg_status! {
     pub(super) fn sift_f2s3_hp_begin_try(heap: *mut HostRel, skip_visible: bool, sift_table_out: *mut bool, oldest_out: *mut u32, vm_ptr_out: *mut *mut SiftVmDirtySet, vm_heap_blocks_out: *mut u32, vm_nheap_blocks_out: *mut u32, ordered_out: *mut *mut Tuplesortstate, max_entries_out: *mut usize, max_packed_out: *mut usize, hit_max_out: *mut usize, vm_pages_start_out: *mut u64);

@@ -166,7 +166,6 @@ typedef struct MaintQueue {
 } MaintQueue;
 PGDLLEXPORT void sift_compact_par_worker(dsm_segment *seg, shm_toc *toc);
 PGDLLEXPORT void sift_maint_partition_worker(dsm_segment *seg, shm_toc *toc);
-uint64 sift_f2_pg_next_full_xid(void) { return U64FromFullTransactionId(ReadNextFullTransactionId()); }
 void sift_f2st_phase_visit(int w)
 {
 #ifdef SIFT_TESTING
@@ -550,7 +549,6 @@ int64 sift_f2c_fanout(void) { return sift_limit(compact_fanout, SIFT_COMPACT_FAN
 int64 sift_f2c_l0_fanout(void) { return sift_limit(compact_l0_fanout, SIFT_COMPACT_L0_FANOUT); }
 int64 sift_f2c_l0_max(void) { return sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX); }
 int64 sift_f2c_l1_max(void) { return sift_limit(compact_l1_max, SIFT_COMPACT_L1_MAX); }
-uint32 sift_f2c_holdoff_count(void) { return InterruptHoldoffCount; }
 int sift_r3_temp_file_limit(void) { return temp_file_limit; }
 int sift_f2c_adopt_limit(void) { return sift_limit(compact_adopt_max, SIFT_COMPACT_ADOPT_MAX); }
 int sift_f2v_naptime_ms(void) { return sift_maintenance_naptime; }
@@ -572,7 +570,6 @@ void sift_f2c_gate_rows(void) { SIFT_F2_GATE(SIFT_F2_GATE_COMPACT_ROWS); }
 void sift_f2c_gate_parallel(void) { SIFT_F2_GATE(SIFT_F2_GATE_COMPACT_PAR_SHARE); }
 void sift_f2c_gate_fold(bool folded) { SIFT_CRASH_POINT_IF(folded, f2_col_delta_fold_post_p2); }
 void sift_f2c_gate_vacuum(void) { SIFT_F2_GATE(SIFT_F2_GATE_VACUUM_COMPACTED); }
-List *sift_f2c_bridge_slot_push(List *list, int slot) { return lappend_int(list, slot); }
 void sift_f2c_bridge_slots_finish(List *list, bool committed) {
 	SIFT_LINEAR_WALK(walk, list_length(list));
 	foreach_int(slot, list) {
@@ -581,17 +578,8 @@ void sift_f2c_bridge_slots_finish(List *list, bool committed) {
 	}
 }
 void sift_f2c_compact_note(const SiftCompactResult *res, bool is_join, bool done) { SIFT_COMPACT_NOTE(res, is_join, done); }
-bool sift_f2c_rel_is_table(Relation rel) { return rel->rd_rel->relkind != RELKIND_INDEX; }
-Oid sift_xform_pg_rel_id(Relation rel) { return RelationGetRelid(rel); }
-bool sift_f2v_rel_indisvalid(Relation rel) { return rel->rd_index != NULL && rel->rd_index->indisvalid; }
-bool sift_f2v_drop_vm_note_eligible(Relation rel) { return rel->rd_rel->relhasindex && rel->rd_rel->relpersistence != RELPERSISTENCE_TEMP; }
-bool sift_f2v_keeps_dead(Relation rel) { return sift_f2c_rel_is_table(rel) && rel->rd_rel->relhasindex; }
 Size sift_f2c_mem_cx_allocated(MemoryContext cx, bool recurse) { return recurse ? MemoryContextMemAllocated(cx, true) : cx->mem_allocated; }
 Size sift_f2c_mem_budget(const SiftMemTracker *mem) { return mem->budget; }
-void sift_f2v_my_db_rel(Relation rel, Oid *db, Oid *rid) {
-	*db = MyDatabaseId;
-	*rid = RelationGetRelid(rel);
-}
 void sift_f2c_par_env(Relation rel, int *w, int *mm, int *mp, bool *blk, Oid *rid) {
 	*w = sift_vacuum_parallel_workers;
 #ifdef SIFT_TESTING
@@ -693,10 +681,6 @@ void sift_f2c_test_delete_aborted_subxact(Relation rel, uint64 part_id, const ui
 	RollbackAndReleaseCurrentSubTransaction();
 	MemoryContextSwitchTo(cx);
 	CurrentResourceOwner = owner;
-}
-void sift_f2v_wal_usage(uint64 *wal, int64 *fpi) {
-	*wal = pgWalUsage.wal_bytes;
-	*fpi = pgWalUsage.wal_fpi;
 }
 #endif
 PG_FUNCTION_INFO_V1(sift_set_tier_policy);

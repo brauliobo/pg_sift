@@ -51,12 +51,6 @@ typedef struct JrnlXactInfo {
 	bool   is_par_worker;
 } JrnlXactInfo;
 
-typedef struct JrnlSnapInfo {
-	uint32 xmin;
-	bool   is_mvcc;
-	bool   baseline_in_snap;
-} JrnlSnapInfo;
-
 typedef struct JrnlRelMeta {
 	uint32		   relid;
 	RelFileLocator locator;
@@ -145,14 +139,6 @@ SiftStatus sift_f2s3_jrnl_xid_status_try(TransactionId xid, bool *aborted_out, b
 			*committed_out = committed;
 	); }
 
-SiftStatus sift_f2s3_jrnl_snap_info_try(Snapshot snap, TransactionId baseline_xid, JrnlSnapInfo *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		out->xmin = snap->xmin;
-		out->is_mvcc = snap->snapshot_type == SNAPSHOT_MVCC;
-		out->baseline_in_snap =
-			TransactionIdIsNormal(baseline_xid) &&
-			(TransactionIdIsCurrentTransactionId(baseline_xid) || XidInMVCCSnapshot(baseline_xid, snap));
-	); }
-
 SiftStatus sift_f2s3_jrnl_rel_meta_try(Relation heap, Relation index, bool need_minor, JrnlRelMeta *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		*out = (JrnlRelMeta){0};
 		if (index) {
@@ -208,7 +194,6 @@ SiftStatus sift_f2s3_jrnl_xact_hook_try(SiftErrBuf *err) { SIFT_LEAF_TRY(
 		}
 	); }
 
-SiftStatus sift_jrnl_index_open(Oid oid, Relation *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = try_index_open(oid, RowExclusiveLock)); }
 SiftStatus sift_jrnl_index_close(Relation index, bool queue_derived, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		if (queue_derived)
 			sift_derived_queue_change(index, SIFT_BASE_L0_ROWS, GetCurrentSubTransactionId(), 0, true);
@@ -220,7 +205,6 @@ sift_jrnl_lock(Relation index, bool *got, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(*got = ConditionalLockRelation(index, ShareLock));
 }
-void sift_jrnl_unlock(Relation index) { UnlockRelation(index, ShareLock); }
 SiftStatus sift_jrnl_memo_begin(bool map_specs, uint64 *gen, SiftErrBuf *err) { SIFT_LEAF_TRY(*gen = sift_catmemo_begin(map_specs ? &map_spec_ring : &track_memo_ring)); }
 bool sift_jrnl_memo_valid(bool map_specs, uint64 gen) { return sift_catmemo_valid(map_specs ? &map_spec_ring : &track_memo_ring, gen); }
 
@@ -410,7 +394,6 @@ SiftStatus sift_jrnl_consumer_att(Oid index, Oid heap, AttrNumber *att, SiftErrB
 	); }
 
 SiftStatus sift_jrnl_heap_open(Oid oid, Relation *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = table_open(sift_rel_must_exist(oid), NoLock)); }
-void sift_jrnl_heap_close(Relation heap) { table_close(heap, NoLock); }
 SiftStatus sift_jrnl_key_att(Oid index, AttrNumber *att, SiftErrBuf *err) { SIFT_LEAF_TRY(*att = sift_col_unique_key_att(index, NULL)); }
 SiftStatus sift_jrnl_check_dependency(Relation heap, Oid oid, AttrNumber att, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		if ((sift_col_is_index_oid(oid) || sift_relid_relam(oid) == sift_catalog()->preagg_am ||

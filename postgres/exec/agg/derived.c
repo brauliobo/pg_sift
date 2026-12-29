@@ -454,8 +454,6 @@ SiftStatus sift_pg_f2exec_un_month_column(void *p_0, void *p_1, void *p_2, void 
 												   (const uint64 *) p_2, (MemoryContext) p_3)));
 }
 SiftStatus sift_pg_f2exec_un_pairs_new(void **p_0, uint32 w_1, int32 s_1, int32 s_2, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_un_pairs_new(CurrentMemoryContext, (SiftAggPipe *) (*p_0), s_1, s_2, w_1))); }
-SiftStatus sift_pg_f2exec_create_executor_state(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = CreateExecutorState())); }
-SiftStatus sift_pg_f2exec_free_executor_state(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(FreeExecutorState((EState *) p_0)); }
 SiftStatus sift_pg_f2exec_agg_exec_context(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_agg_exec_context((const SiftAggSpec *) (*p_0)))); }
 SiftStatus sift_pg_f2exec_agg_recfn_new(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_agg_recfn_new(CurrentMemoryContext, (const SiftAggXElem *) (*p_0), (List *) p_1))); }
 SiftStatus sift_pg_f2exec_exec_prepare_expr(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = ExecPrepareExpr((Expr *) (*p_0), (EState *) p_1))); }

@@ -446,7 +446,7 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
             }
             Ok(())
         })();
-        sift_jrnl_heap_close(heap.cast());
+        sift_pg_base::pg::externs::table_close(heap.cast(), sift_pg_base::abi::consts::NO_LOCK);
         match res {
             Ok(()) => SiftStatus::Ok,
             Err(st) => st,
@@ -662,7 +662,6 @@ pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
 }
 sift_pg_base::pg_extern! {
     fn sift_jrnl_shm(bytes: usize, out: *mut *mut c_void) -> bool;
-    fn sift_jrnl_heap_close(heap: *mut HostRel);
     pub fn sift_f2s3_jrnl_added_extract(heap: *mut HostRel, index: *mut HostRel, values: *const c_void, isnull: *const bool, heap_tid: *const c_void, key_att: i16, has_key: *mut bool, key_out: *mut i64, tid_out: *mut u64);
     #[link_name = "ReleaseBuffer"]
     fn sift_jrnl_release(buf: c_int);

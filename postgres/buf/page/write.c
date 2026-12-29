@@ -219,10 +219,6 @@ SiftStatus sift_f2s3_hp_vm_check_try(Relation heap, BlockNumber blk, Buffer *vm_
 		*visible_out =
 			(visibilitymap_get_status(heap, blk, vm_buf_inout) & SIFT_VALIDATION_VM_FLAG) != 0;
 	); }
-void sift_f2s3_hp_release_buf(Buffer buf) {
-	if (BufferIsValid(buf))
-		ReleaseBuffer(buf);
-}
 typedef struct RowEnds {
 	TransactionId xmin;
 	TransactionId xmax;

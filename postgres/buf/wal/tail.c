@@ -345,11 +345,6 @@ SiftStatus sift_f2s3_chk_blocks_lock_try(Relation rel, bool *held_out, int *skip
 		} else
 			*skip_out = 0;
 	); }
-void sift_f2s3_chk_blocks_unlock(Relation rel, bool held) {
-	sift_f2_maint_lock_release(rel);
-	if (!held)
-		UnlockRelation(rel, ShareLock);
-}
 void sift_f2s3_chk_blocks_notice(Relation rel, const char *what, const char *why) {
 	sift_stat_add(SIFT_STAT_CHECKS_INCOMPLETE, 1);
 	ereport(NOTICE,
@@ -435,7 +430,6 @@ void sift_f2s3_tail_io_snap(TailIoSnap *out) {
 }
 void sift_tail_cursor_get(Relation rel, SiftTailCursor *out) { *out = sift_maint_tail_cursor(RelationGetRelid(rel)); }
 void sift_tail_cursor_set(Relation rel, const SiftTailCursor *out) { sift_maint_tail_cursor_set(RelationGetRelid(rel), out); }
-void sift_f2s3_tail_unlock_rel(Relation rel) { UnlockRelation(rel, AccessExclusiveLock); }
 #ifdef SIFT_TESTING
 SiftStatus sift_tail_test_move(SiftErrBuf *err) { SIFT_LEAF_TRY(
 		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "tail_move") != NULL)
@@ -632,7 +626,6 @@ SiftStatus f2r_open_hear(Relation idx, Relation *out, SiftErrBuf *err) { SIFT_LE
 		*out = sift_col_open_heap_briefly(idx, ShareRowExclusiveLock,
 										  "change its track_changes triggers");
 	); }
-void f2r_close_hear(Relation rel) { table_close(rel, NoLock); }
 typedef struct RootSealState {
 	bool		ready;
 	bool		unassignable;
@@ -675,7 +668,6 @@ SiftStatus f2r_xid_bounds(Relation heap, RootXidBounds *out, SiftErrBuf *err) { 
 		out->oldest = GetOldestNonRemovableTransactionId(heap);
 		out->next = U64FromFullTransactionId(ReadNextFullTransactionId());
 	); }
-SiftStatus f2r_snapshot_conflict(Relation rel, uint64 xid, SiftErrBuf *err) { SIFT_LEAF_TRY((void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, FullTransactionIdFromU64(xid))); }
 typedef struct RootSnapshotInfo {
 	bool serializable;
 	bool mvcc;
@@ -712,15 +704,6 @@ SiftStatus f2r_seal_eligibility(Relation rel, Relation heap, RootSealEligibility
 			out->nap_us = (int64) sift_maintenance_naptime * 1000;
 		}
 	); }
-typedef struct RootOpenHeap {
-	Relation heap;
-	bool	 valid;
-} RootOpenHeap;
-SiftStatus f2r_open_heap(Relation rel, RootOpenHeap *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		out->heap = table_open(rel->rd_index->indrelid, AccessShareLock);
-		out->valid = rel->rd_index->indisvalid;
-	); }
-void f2r_close_heap(Relation rel) { table_close(rel, AccessShareLock); }
 typedef struct RootReadiness {
 	bool valid;
 	bool can_inline;

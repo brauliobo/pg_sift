@@ -19,7 +19,6 @@ unsafe extern "C" {
     pub fn sift_f2c_l0_fanout() -> i64;
     pub fn sift_f2c_l0_max() -> i64;
     pub fn sift_f2c_l1_max() -> i64;
-    pub fn sift_f2c_holdoff_count() -> u32;
     pub fn sift_r3_temp_file_limit() -> c_int;
     pub fn sift_f2c_adopt_limit() -> c_int;
     #[link_name = "GetCurrentTimestamp"]
@@ -37,21 +36,11 @@ unsafe extern "C" {
     pub fn sift_f2c_gate_parallel();
     pub fn sift_f2c_gate_fold(folded: bool);
     pub fn sift_f2c_gate_vacuum();
-    pub fn sift_f2c_bridge_slot_push(
-        list: *mut sift_abi::PgList,
-        slot: c_int,
-    ) -> *mut sift_abi::PgList;
     pub fn sift_f2c_bridge_slots_finish(list: *mut sift_abi::PgList, committed: bool);
     pub fn sift_f2c_compact_note(res: *const CSiftCompactResult, is_join: bool, done: bool);
-    pub fn sift_f2c_rel_is_table(rel: *mut HostRel) -> bool;
-    pub fn sift_xform_pg_rel_id(rel: *mut HostRel) -> u32;
-    pub fn sift_f2v_rel_indisvalid(rel: *mut HostRel) -> bool;
-    pub fn sift_f2v_drop_vm_note_eligible(rel: *mut HostRel) -> bool;
-    pub fn sift_f2v_keeps_dead(rel: *mut HostRel) -> bool;
     pub fn sift_f2v_tail_tier(rel: *mut HostRel) -> c_int;
     pub fn sift_f2c_mem_cx_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize;
     pub fn sift_f2c_mem_budget(mem: *const sift_abi::HostMemTracker) -> usize;
-    pub fn sift_f2v_my_db_rel(rel: *mut HostRel, db_out: *mut u32, rel_out: *mut u32);
     pub fn sift_f2c_par_env(
         rel: *mut HostRel,
         w: *mut c_int,
@@ -143,6 +132,56 @@ pub unsafe fn sift_f2c_page_unlock(rel: *mut HostRel, blkno: u32) {
     unsafe { UnlockPage(rel, blkno, EXCLUSIVE_LOCK) };
 }
 pub use self::sift_xform_pg_rel_id as sift_f2v_rel_id;
+#[inline]
+pub unsafe fn sift_f2c_holdoff_count() -> u32 {
+    unsafe { sift_pg_base::pg::externs::InterruptHoldoffCount }
+}
+#[inline]
+pub unsafe fn sift_f2c_bridge_slot_push(
+    list: *mut sift_abi::PgList,
+    slot: c_int,
+) -> *mut sift_abi::PgList {
+    unsafe { sift_pg_base::pg::server::lappend_int(list, slot) }
+}
+#[inline]
+pub unsafe fn sift_f2c_rel_is_table(rel: *mut HostRel) -> bool {
+    unsafe {
+        sift_pg_base::sys::pg_pg_class_relkind(sift_pg_base::sys::pg_relation_class(rel.cast()))
+            != b'i'
+    }
+}
+#[inline]
+pub unsafe fn sift_xform_pg_rel_id(rel: *mut HostRel) -> u32 {
+    unsafe { sift_pg_base::sys::pg_relation_id(rel.cast()) }
+}
+#[inline]
+pub unsafe fn sift_f2v_rel_indisvalid(rel: *mut HostRel) -> bool {
+    let idx = unsafe { sift_pg_base::sys::pg_relation_index(rel.cast()) };
+    !idx.is_null() && unsafe { sift_pg_base::sys::pg_pg_index_isvalid(idx) }
+}
+#[inline]
+pub unsafe fn sift_f2v_drop_vm_note_eligible(rel: *mut HostRel) -> bool {
+    let cls = unsafe { sift_pg_base::sys::pg_relation_class(rel.cast()) };
+    unsafe {
+        sift_pg_base::sys::pg_pg_class_hasindex(cls)
+            && sift_pg_base::sys::pg_pg_class_persistence(cls) != b't'
+    }
+}
+#[inline]
+pub unsafe fn sift_f2v_keeps_dead(rel: *mut HostRel) -> bool {
+    let cls = unsafe { sift_pg_base::sys::pg_relation_class(rel.cast()) };
+    unsafe {
+        sift_pg_base::sys::pg_pg_class_relkind(cls) != b'i'
+            && sift_pg_base::sys::pg_pg_class_hasindex(cls)
+    }
+}
+#[inline]
+pub unsafe fn sift_f2v_my_db_rel(rel: *mut HostRel, db_out: *mut u32, rel_out: *mut u32) {
+    unsafe {
+        *db_out = sift_pg_base::pg::externs::MyDatabaseId;
+        *rel_out = sift_pg_base::sys::pg_relation_id(rel.cast());
+    }
+}
 pub unsafe fn sift_f2v_rel_is_index(rel: *mut HostRel) -> bool {
     !unsafe { sift_f2c_rel_is_table(rel) }
 }

@@ -340,9 +340,17 @@ sift_pg_base::pg_extern! {
     pub(crate) fn sift_f2s3_chk_test_bump(tag: c_int, delta: c_int);
     pub(crate) fn sift_f2s3_chk_par_env(rel: *mut HostRel, max_workers: *mut c_int, can_par: *mut bool, limit_out: *mut u32);
     pub(crate) fn sift_f2s3_chk_heap_close(heap: *mut HostRel, snap: *mut sift_abi::HostSnap, moves: *mut SiftCdiValidation);
-    pub(crate) fn sift_f2s3_chk_blocks_unlock(rel: *mut HostRel, held: bool);
     pub(crate) fn sift_f2s3_chk_blocks_notice(rel: *mut HostRel, what: *const c_char, why: *const c_char);
     fn sift_chk_read_only(xid_unassignable: *mut bool) -> bool;
+}
+#[inline]
+pub(crate) unsafe fn sift_f2s3_chk_blocks_unlock(rel: *mut HostRel, held: bool) {
+    unsafe {
+        crate::manifest::core_f2::sift_f2_maint_lock_release(rel);
+        if !held {
+            sift_pg_base::pg::externs::UnlockRelation(rel, sift_pg_base::abi::consts::SHARE_LOCK);
+        }
+    }
 }
 sift_pg_base::pg_status! {
     pub fn sift_f2s3_chk_mcxt_create_try(name: *const c_char, out: *mut *mut sift_abi::HostMemCtx);

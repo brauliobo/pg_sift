@@ -167,12 +167,6 @@ bool f2r_cache_note(bool hit) {
 	sift_cache_stats_note(SIFT_CACHE_CLS_PLAN, hit);
 	return counted;
 }
-void f2r_cache_adopt_in(MemoryContext child, MemoryContext parent) { sift_cache_adopt_in(child, parent); }
-void f2r_cache_delete_context(MemoryContext cx) { sift_cache_delete_context(cx); }
-void f2r_cache_resync_context(MemoryContext cx) { sift_cache_resync_context(cx); }
-void f2r_cache_retire_context(MemoryContext cx) { sift_cache_retire_context(cx); }
-bool f2r_cache_commit(void) { return sift_cache_commit(); }
-bool f2r_cache_room(Size bytes) { return sift_cache_room(bytes); }
 Size f2r_scope_map_size(void) { return sizeof(SiftPlanScopeMap); }
 Size f2r_cube_size(void) { return sizeof(SiftPreaggCubeDesc); }
 typedef struct RootScopeMapKey {
@@ -294,13 +288,6 @@ SiftStatus f2r_test_seal(FunctionCallInfo fcinfo, bool absolute, RootTestSeal *o
 		}
 	); }
 #endif
-SiftStatus
-f2r_try_index_open(Oid oid, bool lock, Relation *out, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(*out = try_index_open(oid, lock ? AccessShareLock : NoLock));
-
-}
-void f2r_index_close(Relation rel, bool unlock) { index_close(rel, unlock ? AccessShareLock : NoLock); }
 SiftStatus f2r_inspect_index(Oid oid, Relation *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Relation idx;
 		sift_inspect_expect(oid, "sift_col", NULL);
@@ -346,10 +333,6 @@ SiftStatus f2r_seal_open(Oid oid, RootSealOpen *out, SiftErrBuf *err) { SIFT_LEA
 		}
 	); }
 SiftStatus f2r_seal_visible(Relation rel, TransactionId xmin, bool *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = TransactionIdPrecedes(xmin, GetOldestNonRemovableTransactionId(rel))); }
-void f2r_seal_close(Relation rel, Relation idx) {
-	index_close(idx, AccessShareLock);
-	table_close(rel, AccessShareLock);
-}
 SiftStatus f2r_seal_snapshot(Relation rel, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
@@ -357,7 +340,6 @@ SiftStatus f2r_seal_snapshot(Relation rel, SiftErrBuf *err)
 		PushActiveSnapshot(GetTransactionSnapshot());
 	); }
 void f2r_pop_snapshot(void) { PopActiveSnapshot(); }
-Oid f2r_rel_id(Relation rel) { return RelationGetRelid(rel); }
 typedef struct RootUpgradeInfo {
 	bool   eligible;
 	uint16 minor;
@@ -368,18 +350,6 @@ SiftStatus f2r_upgrade_info(Relation rel, RootUpgradeInfo *out, SiftErrBuf *err)
 			out->minor = sift_meta_resolve_minor(rel);
 		}
 	); }
-typedef struct RootRelLocator {
-	uint32 spc_oid;
-	uint32 db_oid;
-	uint32 rel_number;
-	bool   temporary;
-} RootRelLocator;
-void f2r_rel_locator(Relation rel, RootRelLocator *out) {
-	out->spc_oid = rel->rd_locator.spcOid;
-	out->db_oid = rel->rd_locator.dbOid;
-	out->rel_number = rel->rd_locator.relNumber;
-	out->temporary = rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP;
-}
 SiftStatus f2r_manifest_version(Relation rel, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Buffer buf = lock_meta(rel, SIFT_BUF_LOCK_SHARE, true);
 		*out = SIFT_COL_META(BufferGetPage(buf))->manifest_version;

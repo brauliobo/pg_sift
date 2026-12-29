@@ -111,26 +111,12 @@ void sift_store_pack(int kind, uint8 scale, int16 len, Datum d, MemoryContext ro
 	else if (kind >= 5 && kind <= 8)
 		c->i = kind == 5 ? DatumGetInt64(d) : kind == 6 ? DatumGetInt32(d) : kind == 7 ? DatumGetInt16(d) : (int8) DatumGetChar(d);
 }
-typedef struct CStoreAttField {
-	uint32 atttypid;
-	int32 atttypmod;
-	uint32 attcollation;
-	bool attisdropped;
-	uint8 attgenerated;
-	uint16 pad;
-	const char *name;
-} CStoreAttField;
 typedef struct CStoreAttrPackInfo {
 	uint32 atttypid;
 	int16 attlen;
 	bool attbyval, is_num64, is_bare_bytes;
 	uint8 scale, pad[2];
 } CStoreAttrPackInfo;
-typedef struct CQualInfo {
-	int16 attno;
-	bool is_nulltest, argisrow;
-	uint32 vartype;
-} CQualInfo;
 typedef struct SiftCdRestoreCtx {
 	Relation index, heap;
 	SiftF2Rel *f;
@@ -164,44 +150,11 @@ typedef struct SiftScanOp {
 	int k, n;
 	bool b0, b1, b2;
 } SiftScanOp;
-MemoryContext sift_cd_pg_mcxt_op(int op, MemoryContext cx) { return op == 0 ? CurrentMemoryContext : op == 1 ? TopTransactionContext : MemoryContextSwitchTo(cx); }
 static int part_rank_cmp(const ListCell *a, const ListCell *b) {
 	int64 x = ((const SiftStorePart *) lfirst(a))->rank, y = ((const SiftStorePart *) lfirst(b))->rank;
 	return (x > y) - (x < y);
 }
-Relation sift_store_open_rel(Oid oid) { return relation_open(oid, AccessShareLock); }
-Relation sift_store_try_rel(Oid oid) { return try_relation_open(oid, AccessShareLock); }
-Relation sift_store_try_index(Oid oid) { return try_index_open(oid, AccessShareLock); }
-void sift_store_close_rel(Relation rel, bool unlock) { relation_close(rel, unlock ? AccessShareLock : NoLock); }
-void sift_store_close_index(Relation rel) { index_close(rel, NoLock); }
-void sift_store_close_table(Relation rel) { table_close(rel, AccessShareLock); }
-int sift_store_natts(Relation rel) { return RelationGetDescr(rel)->natts; }
-uint64 sift_store_kind(Relation rel) { return rel->rd_rel->relkind; }
-uint64 sift_store_pages(Relation rel) { return (uint64) rel->rd_rel->relpages; }
-bool sift_store_local(Relation rel) { return RelationUsesLocalBuffers(rel); }
-uint64 sift_store_heap_oid(Relation rel) { return rel->rd_index->indrelid; }
-uint64 sift_store_blocks(Relation rel) { return RelationGetNumberOfBlocks(rel); }
 const SiftColSchema *sift_store_schema(Relation rel) { return sift_col_rel(rel)->schema; }
-int64 sift_store_invalidations(void) { return SharedInvalidMessageCounter; }
-int64 sift_store_command(void) { return GetCurrentCommandId(false); }
-Snapshot sift_store_snapshot(void) { return ActiveSnapshotSet() ? GetActiveSnapshot() : NULL; }
-uint32 sift_store_locator(Relation rel, RelFileLocator *loc) {
-	*loc = rel->rd_locator;
-	return RelationGetRelid(rel);
-}
-void sift_store_attributes(Relation rel, CStoreAttField *fields)
-{
-	TupleDesc desc = RelationGetDescr(rel);
-	for (int i = 0; i < desc->natts; i++) {
-		Form_pg_attribute att = TupleDescAttr(desc, i);
-		fields[i] = (CStoreAttField){.atttypid = (uint32) att->atttypid,
-									 .atttypmod = att->atttypmod,
-									 .attcollation = (uint32) att->attcollation,
-									 .attisdropped = att->attisdropped,
-									 .attgenerated = (uint8) att->attgenerated,
-									 .name = NameStr(att->attname)};
-	}
-}
 uint32 *sift_store_indexes(Relation rel, int *count)
 {
 	List *idxs = RelationGetIndexList(rel);
@@ -246,7 +199,6 @@ void sift_store_register(void) {
 	sift_syscache_register(INDEXRELID, sift_rs_store_idx_bump, (Datum) 0);
 	sift_cache_register(&store_cache_kind);
 }
-void *sift_store_alloc_huge(MemoryContext cx, Size bytes) { return MemoryContextAllocHuge(cx ? cx : CurrentMemoryContext, bytes); }
 void sift_store_attr_pack(Relation rel, Form_pg_attribute input, int pos, CStoreAttrPackInfo *pi) {
 	Form_pg_attribute att = input != NULL ? input : TupleDescAttr(RelationGetDescr(rel), pos);
 	*pi = (CStoreAttrPackInfo) {.atttypid = (uint32) att->atttypid, .attlen = att->attlen, .attbyval = att->attbyval, .is_bare_bytes = sift_f2_attr_bare_bytes(att)};
@@ -276,61 +228,9 @@ void sift_store_shred(const SiftF2Store *st, MemoryContext cx, const Datum *valu
 	}
 	MemoryContextSwitchTo(old);
 }
-int sift_store_bitmap(const Bitmapset *set, int *dst, int limit, bool *overflow)
-{
-	int cnt = 0;
-	for (int m = bms_next_member(set, -1); m >= 0; m = bms_next_member(set, m))
-		if (m >= limit)
-			*overflow = true;
-		else if (dst != NULL)
-			dst[cnt++] = m;
-		else
-			cnt++;
-	return cnt;
-}
-int sift_store_strings(const List *list, const char **dst, int limit) {
-	int k = 0;
-	if (dst != NULL)
-		foreach_node(String, s, (const List *) list)
-			if (k < limit)
-				dst[k++] = strVal(s);
-	return list_length(list);
-}
-bool sift_store_snapshot_bounds(uint64 *xmin, uint64 *xmax, uint64 *cid) {
-	Snapshot sn = sift_store_snapshot();
-	if (!sn || sn->xcnt || sn->subxcnt || sn->snapshot_type != SNAPSHOT_MVCC)
-		return false;
-	*xmin = sn->xmin;
-	*xmax = sn->xmax;
-	*cid = sn->curcid;
-	return true;
-}
 uint64 sift_store_att_bloom(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, const SiftPartDesc *part, uint64 version, uint64 bloom) {
 	SiftTblVis vis = {.snap = SnapshotAny};
 	return sift_col_delta_part_att_bloom(rel, entry, tail, part, &vis, version, bloom);
-}
-bool sift_store_mvcc(Snapshot snap) { return snap->snapshot_type == SNAPSHOT_MVCC; }
-bool sift_store_quals(List *quals, CQualInfo *dst, int cap, int *count) {
-	int n = 0;
-	bool valid = true;
-	foreach_ptr(Expr, clause, (List *) quals) {
-		List *vars = pull_var_clause((Node *) clause, 0);
-		int attno = 0;
-		if (vars == NIL || n >= cap) {
-			valid = false;
-			break;
-		}
-		foreach_node(Var, v, vars)
-			if (attno == 0)
-				attno = v->varattno;
-			else if (attno != v->varattno)
-				valid = false;
-		if (!valid)
-			break;
-		dst[n++] = (CQualInfo) {.attno = (int16) attno, .is_nulltest = IsA(clause, NullTest), .argisrow = IsA(clause, NullTest) && ((const NullTest *) clause)->argisrow, .vartype = (uint32) linitial_node(Var, vars)->vartype};
-	}
-	*count = n;
-	return valid;
 }
 int sift_store_index_att(Relation rel, int att)
 {
@@ -340,12 +240,6 @@ int sift_store_index_att(Relation rel, int att)
 		if (rel->rd_index->indkey.values[i] == att)
 			return i + 1;
 	return -1;
-}
-double sift_store_visible(Relation rel) {
-	Relation hrel = relation_open(rel->rd_index->indrelid, AccessShareLock);
-	double share = hrel->rd_rel->relpages > 0 ? Min(1.0, (double) hrel->rd_rel->relallvisible / hrel->rd_rel->relpages) : 0.0;
-	relation_close(hrel, AccessShareLock);
-	return share;
 }
 bool sift_store_scoped(Relation rel) { return sift_f2_scoped(rel) && (rel->rd_rel->relkind != RELKIND_INDEX || (sift_col_rel(rel)->track && !sift_col_rel(rel)->stale)); }
 bool sift_store_windows(Relation rel, const SiftF2Store *s, const ScanKeyData *quals, int att, int nquals, uint64 leaf, int64 *los, int64 *his, uint64 *count)
@@ -395,15 +289,7 @@ bool sift_store_join_stats(Relation owner, int ord, double *pages, double *rows,
 	return spec->joined != NULL;
 }
 void sift_store_count_scan(Relation rel) { pgstat_count_index_scan(rel); }
-List *sift_store_append(List *list, void *item) { return lappend(list, item); }
 void sift_store_sort(List *list) { list_sort(list, part_rank_cmp); }
-int sift_store_items(List *list, void **dst) {
-	int k = 0;
-	if (dst)
-		foreach_ptr(void, el, list)
-			dst[k++] = el;
-	return list_length(list);
-}
 void *sift_store_wide(const SiftF2Store *st, Relation rel, const char *ref, MemoryContext cx, int attno, uint64 len, uint64 *size) {
 	Form_pg_attribute att = TupleDescAttr(RelationGetDescr(rel), attno - 1);
 	void *value = DatumGetPointer(st->host->read_wide_blob(rel, ref, len, att->atttypid, att->attlen, cx));
@@ -416,22 +302,6 @@ void *sift_store_numeric(int64 value, int scale, uint64 *size) {
 	return num;
 }
 void *sift_store_numeric_exception(const char *data, uint64 len, MemoryContext cx) { return DatumGetPointer(sift_f2_num64_exception_datum(data, len, cx)); }
-void sift_cd_pg_rel_info(Relation rel, RelFileLocator *loc, bool *is_index, bool *unique, int *nkeys, int *natts, uint32 *hash, bool *recovery) {
-	if (loc)
-		*loc = rel->rd_locator;
-	if (is_index)
-		*is_index = rel->rd_rel->relkind == RELKIND_INDEX;
-	if (unique)
-		*unique = rel->rd_index && rel->rd_index->indisunique;
-	if (nkeys)
-		*nkeys = rel->rd_index ? IndexRelationGetNumberOfKeyAttributes(rel) : 0;
-	if (natts)
-		*natts = rel->rd_index ? IndexRelationGetNumberOfAttributes(rel) : 0;
-	if (hash)
-		*hash = sift_f2_rel_hash(rel);
-	if (recovery)
-		*recovery = RecoveryInProgress();
-}
 void sift_cd_pg_xid_status(TransactionId xid, bool *cur, bool *progress, bool *commit, TransactionId *top, int *open_max) {
 	bool current = TransactionIdIsCurrentTransactionId(xid);
 	bool active = !current && TransactionIdIsInProgress(xid);

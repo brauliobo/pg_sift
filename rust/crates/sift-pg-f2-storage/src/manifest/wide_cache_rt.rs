@@ -1,7 +1,7 @@
 use super::pg_io::pg_call_res;
 use crate::f2::consts::SIFT_WIDE_BLOCK_SIZE;
 use crate::manifest::core_f2::{
-    Cf2Alloc, Cf2LoadBlock, CurrentMemoryContext, pfree, sift_cf2_rt_wide_lru_op,
+    Cf2LoadBlock, CurrentMemoryContext, pfree, sift_cf2_rt_wide_lru_op,
 };
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -162,15 +162,14 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
             ptr::null_mut()
         };
         let try_cache = !cache_cx.is_null();
-        let mut aa = Cf2Alloc::default();
-        aa.p0 = if try_cache {
+        let alloc_cx = if try_cache {
             cache_cx.cast()
         } else {
             CurrentMemoryContext
         };
-        aa.u0 = SIFT_WIDE_BLOCK_SIZE as u64;
-        aa.try_call()?;
-        let raw = aa.p1;
+        let raw = sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::externs::MemoryContextAllocExtended(alloc_cx, SIFT_WIDE_BLOCK_SIZE, 0)
+        })?;
         let load_res = load_slice(key, slice_off, slice_len, dst, raw, loader, loader_arg);
         if try_cache {
             match load_res {

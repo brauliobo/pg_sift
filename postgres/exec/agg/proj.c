@@ -381,9 +381,6 @@ SiftStatus sift_pg_f2exec_scan_key_entry_initialize(void *p_0, uint64 u_0, uint3
 	SIFT_LEAF_TRY(ScanKeyEntryInitialize((ScanKey) p_0, s_0, (AttrNumber) s_1, (StrategyNumber) s_2, (Oid) w_1,
 										 (Oid) w_2, (RegProcedure) w_3, (Datum) u_0));
 }
-SiftStatus sift_pg_f2exec_clauselist_selectivity(void *p_0, void *p_1, void *p_2, double *f_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*f_0) = clauselist_selectivity((PlannerInfo *) p_0, (List *) p_1,
-														  ((RelOptInfo *) p_2)->relid, JOIN_INNER, NULL)));
-}
 SiftStatus sift_pg_f2exec_min(void *p_0, void *p_1, void *p_2, double *f_0, double *f_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*f_0) = Min(index_pages_fetched((*f_0),
 												   (BlockNumber) Min((double) ((RelOptInfo *) p_1)->pages, Max(((PlannerInfo *) p_0)->total_table_pages + (double) ((IndexOptInfo *) p_2)->pages, 1.0)),
 												   (double) ((IndexOptInfo *) p_2)->pages, (PlannerInfo *) p_0),
@@ -466,9 +463,6 @@ SiftStatus sift_pg_f2exec_tuplesort_begin_heap(void **p_0, void *p_1, void *p_2,
 														TUPLESORT_ALLOWBOUNDED)));
 }
 SiftStatus sift_pg_f2exec_tuplesort_set_bound(void *p_0, int64 i_0, SiftErrBuf *err) { SIFT_LEAF_TRY(tuplesort_set_bound((Tuplesortstate *) p_0, i_0)); }
-SiftStatus sift_pg_f2exec_tuplesort_puttupleslot(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(tuplesort_puttupleslot((Tuplesortstate *) p_0, (TupleTableSlot *) p_1)); }
-SiftStatus sift_pg_f2exec_tuplesort_gettupleslot(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = tuplesort_gettupleslot((Tuplesortstate *) p_0, true, false, (TupleTableSlot *) p_1, NULL))); }
-SiftStatus sift_pg_f2exec_table_slot_create(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = table_slot_create((Relation) (*p_0), NULL))); }
 SiftStatus sift_pg_f2exec_make_single_tuple_table_slot(void **p_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = b_0 ? MakeSingleTupleTableSlot((TupleDesc) (*p_0), &TTSOpsMinimalTuple)
 									   : MakeSingleTupleTableSlot((TupleDesc) (*p_0), &TTSOpsVirtual)));
 }
@@ -480,11 +474,7 @@ SiftStatus sift_pg_f2exec_reset_expr_context(void *p_0, SiftErrBuf *err) { SIFT_
 SiftStatus sift_pg_f2exec_ecxt_scantuple(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (((ExprContext *) p_0)->ecxt_scantuple = (TupleTableSlot *) p_1)); }
 SiftStatus sift_pg_f2exec_exec_store_virtual_tuple(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = ExecStoreVirtualTuple((TupleTableSlot *) (*p_0)))); }
 SiftStatus sift_pg_f2exec_exec_store_all_null_tuple(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = ExecStoreAllNullTuple((TupleTableSlot *) (*p_0)))); }
-SiftStatus sift_pg_f2exec_buffer_is_valid(int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(BufferIsValid((Buffer) s_1) ? ReleaseBuffer((Buffer) s_1) : (void) 0); }
 SiftStatus sift_pg_f2exec_agg_proj_am_explain(void *p_0, void *p_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_proj_am_explain((Relation) p_0, (ExplainState *) p_1, s_1)); }
-SiftStatus sift_pg_f2exec_explain_property_text(void *p_0, void *p_1, void *p_2, SiftErrBuf *err) { SIFT_LEAF_TRY(ExplainPropertyText((const char *) p_1, (const char *) p_2, (ExplainState *) p_0)); }
-SiftStatus sift_pg_f2exec_explain_property_bool(void *p_0, void *p_1, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(ExplainPropertyBool((const char *) p_1, b_0, (ExplainState *) p_0)); }
-SiftStatus sift_pg_f2exec_explain_property_integer(void *p_0, void *p_1, int64 i_0, SiftErrBuf *err) { SIFT_LEAF_TRY(ExplainPropertyInteger((const char *) p_1, NULL, i_0, (ExplainState *) p_0)); }
 SiftStatus sift_pg_f2exec_explain_property_uinteger(void *p_0, void *p_1, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(ExplainPropertyUInteger((const char *) p_1, NULL, u_0, (ExplainState *) p_0)); }
 SiftStatus sift_pg_f2exec_analyze(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = ((ExplainState *) p_0)->analyze)); }
 SiftStatus sift_pg_f2exec_spec(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, void **p_9, uint64 *u_0, uint64 *u_1, int32 *s_0, int32 *s_1, bool *b_0, SiftErrBuf *err) {
@@ -565,7 +555,6 @@ SiftStatus sift_pg_f2exec_pg_try(void **p_0, void *p_1, int32 s_1, bool b_0, Sif
 	); }
 SiftStatus sift_pg_f2exec_exec_proc_node(void **p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_0) = ExecProcNode((PlanState *) (*p_0)), (void) ((*b_0) = TupIsNull((TupleTableSlot *) (*p_0)))); }
 SiftStatus sift_pg_f2exec_exec_re_scan(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(ExecReScan((PlanState *) p_0)); }
-SiftStatus sift_pg_f2exec_exec_end_node(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(ExecEndNode((PlanState *) p_0)); }
 SiftStatus sift_pg_f2exec_exec_init_expr(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = ExecInitExpr((Expr *) (*p_0), (PlanState *) p_1))); }
 SiftStatus sift_pg_f2exec_exec_eval_expr_switch_context(void *p_0, void *p_1, void *p_2, uint64 *u_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(void) ((*u_0) = (uint64) ExecEvalExprSwitchContext(
@@ -576,17 +565,11 @@ SiftStatus sift_pg_f2exec_slot_getattr(void *p_0, void **p_1, uint64 *u_0, int32
 				  (void) ((*p_1) = ((TupleTableSlot *) p_0)->tts_tupleDescriptor));
 }
 SiftStatus sift_pg_f2exec_slot_getallattrs(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(slot_getallattrs((TupleTableSlot *) p_0)); }
-SiftStatus sift_pg_f2exec_create_template_tuple_desc(void **p_0, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = CreateTemplateTupleDesc(s_1))); }
-SiftStatus sift_pg_f2exec_tuple_desc_init_entry(void *p_0, void *p_1, uint32 w_1, int32 s_1, int32 s_2, SiftErrBuf *err) { SIFT_LEAF_TRY(TupleDescInitEntry((TupleDesc) p_0, (AttrNumber) s_1, (const char *) p_1, (Oid) w_1, s_2, 0)); }
 SiftStatus sift_pg_f2exec_tuple_desc_init_entry_collation(void *p_0, uint32 w_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(TupleDescInitEntryCollation((TupleDesc) p_0, (AttrNumber) s_1, (Oid) w_1)); }
 SiftStatus sift_pg_f2exec_tupdesc_finalize(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_tupdesc_finalize((TupleDesc) p_0)); }
 SiftStatus sift_pg_f2exec_free_tuple_desc(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(FreeTupleDesc((TupleDesc) p_0)); }
 SiftStatus sift_pg_f2exec_create_standalone_expr_context(void **p_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = b_0 ? CreateStandaloneExprContext() : CreateExprContext((EState *) (*p_0)))); }
-SiftStatus sift_pg_f2exec_free_expr_context(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(FreeExprContext((ExprContext *) p_0, true)); }
-SiftStatus sift_pg_f2exec_tuplestore_begin_heap(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = tuplestore_begin_heap(false, false, Max(work_mem / 2, 64)))); }
-SiftStatus sift_pg_f2exec_tuplestore_putvalues(void *p_0, void *p_1, void *p_2, void *p_3, SiftErrBuf *err) { SIFT_LEAF_TRY(tuplestore_putvalues((Tuplestorestate *) p_0, (TupleDesc) p_1, (Datum *) p_2, (bool *) p_3)); }
 SiftStatus sift_pg_f2exec_tuplestore_gettupleslot(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = tuplestore_gettupleslot((Tuplestorestate *) p_0, true, false, (TupleTableSlot *) p_1))); }
-SiftStatus sift_pg_f2exec_tuplestore_end(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(tuplestore_end((Tuplestorestate *) p_0)); }
 SiftStatus sift_pg_f2exec_exec_scan(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = ExecScan(&((CustomScanState *) (*p_0))->ss, (ExecScanAccessMtd) p_1, leaf_c_recheck))); }
 SiftStatus sift_pg_f2exec_tts_values(void **p_0, void **p_1, void **p_2, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
 		void *result_p0 = ((TupleTableSlot *) (*p_0))->tts_values;
@@ -754,7 +737,6 @@ SiftStatus sift_cd_pg_upd_tuple_info(const SiftF2DiffEnv *env, HeapTuple oldt, H
 		*xid = GetCurrentTransactionId();
 		*cmax = HeapTupleHeaderGetCmax(oldt->t_data);
 	); }
-uint64 sift_cd_pg_top_xid(void) { return U64FromFullTransactionId(GetTopFullTransactionIdIfAny()); }
 SiftStatus sift_cd_pg_tmp_open(File *fd, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		PrepareTempTablespaces();
 		*fd = OpenTemporaryFile(false);
@@ -795,7 +777,6 @@ const SiftF2Rel *sift_cd_pg_diff_env_info(const SiftF2DiffEnv *env, Relation *in
 	*range = env->range;
 	return env->f;
 }
-const char *sift_cd_pg_rel_name(Relation rel) { return RelationGetRelationName(rel); }
 SiftStatus sift_cd_pg_corrupt_try(Relation rel, const char *msg, uint64 part_id, bool has_part, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		if (has_part)
 			SIFT_CORRUPT((Relation) rel, "%s (partition %llu).", (const char *) msg, (unsigned long long) part_id);

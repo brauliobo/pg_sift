@@ -8,9 +8,9 @@ use crate::f2::manifest::tail_xlog::{
     CSiftXlPartTailSet, sift_part_tail_apply, sift_rs_part_tail_check_redo_page,
     sift_rs_part_tail_desc, sift_rs_part_tail_parse,
 };
-use crate::manifest::core_f2::*;
 #[cfg(feature = "testing")]
-use crate::manifest::core_f2::{Cf2MetaRead, Cf2OpenRelation};
+use crate::manifest::core_f2::Cf2OpenRelation;
+use crate::manifest::core_f2::*;
 use crate::manifest::core_io::{
     sift_rs_vm_page_bits, sift_rs_vm_page_clear, sift_rs_vm_page_clear_words,
     sift_rs_vm_page_nonzero_words, sift_rs_vm_page_or,
@@ -25,8 +25,6 @@ use sift_abi::pg::INVALID_BUFFER;
 use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
 #[cfg(feature = "testing")]
 use sift_abi::{SiftErrBuf, SiftStatus};
-#[cfg(feature = "testing")]
-use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_OFFSET};
 use sift_host::SiftError;
 #[cfg(feature = "testing")]
@@ -581,23 +579,22 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
         let rel = oa.p0;
         let res = match which {
             0 => {
-                let mut meta = SiftColMetaPageData::default();
-                let mut ma = pg_leaf!(Cf2MetaRead; p1: (&raw mut meta), p0: rel);
-                let st_m = ma.call(err);
-                if st_m != SiftStatus::Ok {
-                    st_m
-                } else {
-                    let rname = cf2_rel_flags(rel.cast()).p2.cast::<c_char>();
-                    crate::guard::run_ffi(err, || {
-                        super::core_walk_meta::sift_rs_f2_check_meta_compat(
-                            rname,
-                            meta.common.compat_flags,
-                            meta.common.ro_compat_flags,
-                            arg1 as u64,
-                            false,
-                        )
-                    })
-                }
+                let meta = match sift_pg_base::pg::pg_try_call(|| {
+                    crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(rel)
+                }) {
+                    Ok(m) => m,
+                    Err(e) => return crate::guard::write_err_buf(err, &e),
+                };
+                let rname = cf2_rel_flags(rel.cast()).p2.cast::<c_char>();
+                crate::guard::run_ffi(err, || {
+                    super::core_walk_meta::sift_rs_f2_check_meta_compat(
+                        rname,
+                        meta.common.compat_flags,
+                        meta.common.ro_compat_flags,
+                        arg1 as u64,
+                        false,
+                    )
+                })
             }
             1 => {
                 *out_val = i64::from(crate::manifest::mf::rt_read::sift_rs_test_f2_middle_leaf(

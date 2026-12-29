@@ -27,14 +27,11 @@ sift_pg_base::pg_status! {
     pub fn sift_pg_f2agg_ereport_25_5();
     pub fn sift_pg_f2agg_sift_invariant(p_0: *mut core::ffi::c_char);
     pub(super) fn sift_pg_f2agg_get_base_type(w_0: *mut u32, w_1: u32);
-    pub(super) fn sift_pg_f2agg_get_element_type(w_0: *mut u32, w_1: u32);
     pub(super) fn sift_pg_f2agg_get_array_type(w_0: *mut u32, w_1: u32);
-    pub fn sift_pg_f2agg_get_typlenbyval(w_1: *mut u32, s_0: *mut i32, s_1: *mut i32, b_0: *mut bool);
     pub(super) fn sift_pg_f2agg_get_typlenbyvalalign(w_1: *mut u32, s_0: *mut i32, s_1: *mut i32, b_0: *mut bool);
     pub(super) fn sift_pg_f2agg_lookup_type_cache(p_0: *mut *mut FmgrInfo, p_1: *mut *mut FmgrInfo, w_0: *mut u32, w_1: *mut u32, b_0: *mut bool);
     pub(super) fn sift_pg_f2agg_lookup_type_cache_30_6(p_0: *mut *mut FmgrInfo, w_0: *mut u32, w_1: *mut u32);
     pub(super) fn sift_pg_f2agg_default_btree_opfamily(w_0: *mut u32, w_1: u32, b_0: bool);
-    pub(super) fn sift_pg_f2agg_get_commutator(w_0: *mut u32, w_1: u32);
     pub(super) fn sift_pg_f2agg_get_opcode(w_0: *mut u32, w_1: u32);
     pub(super) fn sift_pg_f2agg_agg_qual_private_strategy(w_0: *mut u32, w_1: u32, w_2: u32, s_0: *mut i32, b_0: bool, b_1: bool, b_2: bool);
     pub(super) fn sift_pg_f2agg_agg_qual_private_strategy_30_11(w_0: *mut u32, w_1: *mut u32, w_2: u32, s_0: *mut i32, b_0: *mut bool, b_1: bool);
@@ -75,4 +72,50 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2agg_date_to_ts(i_0: *mut i64, s_0: *mut i32);
     pub(super) fn sift_pg_f2agg_ts_to_tz(i_0: *mut i64, s_0: *mut i32);
     pub(super) fn sift_pg_f2agg_datum_get_date_adt(i_0: *mut i64, s_0: *mut i32);
+}
+#[inline]
+unsafe fn pg_try_status(err: *mut SiftErrBuf, f: impl FnOnce()) -> SiftStatus {
+    match unsafe { sift_pg_base::pg::pg_try_call(f) } {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => crate::guard::write_err_buf(err, &e),
+    }
+}
+pub(super) unsafe fn sift_pg_f2agg_get_element_type(
+    w_0: *mut u32,
+    w_1: u32,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        pg_try_status(err, || {
+            *w_0 = sift_pg_base::pg::externs::get_element_type(w_1);
+        })
+    }
+}
+pub(super) unsafe fn sift_pg_f2agg_get_commutator(
+    w_0: *mut u32,
+    w_1: u32,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        pg_try_status(err, || {
+            *w_0 = sift_pg_base::pg::server::get_commutator(w_1);
+        })
+    }
+}
+pub unsafe fn sift_pg_f2agg_get_typlenbyval(
+    w_1: *mut u32,
+    s_0: *mut i32,
+    s_1: *mut i32,
+    b_0: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        pg_try_status(err, || {
+            let mut length = 0i16;
+            sift_pg_base::pg::server::get_typlenbyval(*w_1, &mut length, b_0);
+            *s_0 = i32::from(length);
+            *s_1 = 0;
+            *w_1 = 0;
+        })
+    }
 }

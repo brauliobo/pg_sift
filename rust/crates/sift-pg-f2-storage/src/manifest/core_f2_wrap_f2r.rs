@@ -7,10 +7,10 @@ use crate::host::{sift_mem_maint_kb, sift_progress_page, sift_progress_requests}
 use crate::manifest::core_f2::Cf2AlignedBlocks;
 use crate::manifest::core_f2::*;
 use crate::manifest::core_f2::{
-    Cf2AllocateBlock, Cf2Blocks, Cf2BulkFinish, Cf2BulkStart, Cf2BulkWrite, Cf2ChainPage,
-    Cf2DeltaExtents, Cf2DiskFull, Cf2DvExtents, Cf2EmitBlock, Cf2Extend, Cf2FillChain,
-    Cf2FillPages, Cf2Ledger, Cf2LogPages, Cf2Prepare, Cf2Smgr, Cf2StoreContext, Cf2StoreExtents,
-    Cf2StoreOpen, Cf2StreamBegin, Cf2StreamNext, Cf2TestPoint, Cf2VacuumDelay,
+    Cf2AllocateBlock, Cf2Blocks, Cf2BulkFinish, Cf2BulkStart, Cf2BulkWrite, Cf2DeltaExtents,
+    Cf2DiskFull, Cf2EmitBlock, Cf2Extend, Cf2FillChain, Cf2Ledger, Cf2LogPages, Cf2Prepare,
+    Cf2Smgr, Cf2StoreContext, Cf2StoreExtents, Cf2StoreOpen, Cf2StreamBegin, Cf2StreamNext,
+    Cf2TestPoint, Cf2VacuumDelay,
 };
 use crate::manifest::core_f2_wrap::*;
 use crate::manifest::rt::bulk::{
@@ -126,10 +126,15 @@ pub(crate) unsafe fn sift_f2r_pg_walk_dv_try(
     out_ext: &mut *mut CSiftExtent,
     out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2DvExtents; p1: d.cast_mut(), p0: rel);
-    unsafe {
-        let status = a.try_call();
-        write_extents(status, out_ext, &mut *(out_n), a.p2.cast(), a.i0 as c_int)
+    let mut ext = ptr::null_mut();
+    let res = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::f2::storage::l0::delvec::api::sift_dv_extents(rel, d.cast(), &mut ext)
+        })
+    };
+    match res {
+        Ok(n) => unsafe { write_extents(Ok(()), out_ext, out_n, ext.cast(), n) },
+        Err(e) => unsafe { write_extents(Err(e), out_ext, out_n, ptr::null_mut(), 0) },
     }
 }
 
@@ -487,15 +492,7 @@ pub(crate) unsafe fn sift_f2r_pg_pages_fill_cb_try(
     n: c_int,
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = Cf2FillPages {
-        p3: arg,
-        p2: blks.cast_mut().cast(),
-        p1: img.cast(),
-        callback: Some(fill),
-        i1: i64::from(n),
-        i0: i64::from(p),
-    };
-    unsafe { a.try_call() }
+    unsafe { sift_pg_base::pg::pg_try_call(|| fill(img.cast(), p, blks, n, arg)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_blk_alloc_cb_try(
@@ -541,14 +538,16 @@ pub(crate) unsafe fn sift_f2r_pg_chain_page_cb_try(
     arg: *mut c_void,
     out_next: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2ChainPage; p3: arg, p2: img, p1: rel, callback: Some(on_page), n0: blk);
-    let st = unsafe { a.try_call() };
-    *out_next = if st.is_ok() {
-        a.n1
-    } else {
-        INVALID_BLOCK_NUMBER
-    };
-    st
+    match unsafe { sift_pg_base::pg::pg_try_call(|| on_page(rel, blk, img, arg)) } {
+        Ok(next) => {
+            *out_next = next;
+            Ok(())
+        }
+        Err(e) => {
+            *out_next = INVALID_BLOCK_NUMBER;
+            Err(e)
+        }
+    }
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_nbuffers() -> i32 {

@@ -1,11 +1,8 @@
 use super::CSiftPartTailView;
-use crate::manifest::core_f2::Cf2Alloc;
 use crate::manifest::core_f2::*;
 use crate::manifest::core_f2::{
-    Cf2CompactCut, Cf2Crowded, Cf2DirtyGranules, Cf2FoldDue, Cf2Heap, Cf2InspectDead,
-    Cf2InspectParts, Cf2MetaNow, Cf2OpenDesc, Cf2OpenPart, Cf2Partition, Cf2PendingIndex,
-    Cf2PendingLive, Cf2PendingPages, Cf2ReadGuard, Cf2ReadSection, Cf2SlabRows, Cf2Status,
-    Cf2Vacuum, PeekPhase,
+    Cf2CompactCut, Cf2Heap, Cf2InspectDead, Cf2InspectParts, Cf2OpenPart, Cf2Status, Cf2Vacuum,
+    PeekPhase,
 };
 use crate::manifest::core_f2_wrap::*;
 use crate::manifest::rt::inspect::{CF2StatusFill, CInspectSpace, SiftF2PartitionFn};
@@ -24,10 +21,18 @@ pub(crate) unsafe fn sift_f2i_pg_horizon_guard_try(
     rel: *mut HostRel,
     out_guarded: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2ReadGuard; p0: rel);
-    let st = unsafe { a.try_call() };
-    *out_guarded = st.is_ok() && a.b0;
-    st
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| sift_pg_table::host::sift_horizon_read_guard(rel))
+    } {
+        Ok(g) => {
+            *out_guarded = g;
+            Ok(())
+        }
+        Err(e) => {
+            *out_guarded = false;
+            Err(e)
+        }
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_horizon_unguard(rel: *mut HostRel, guarded: bool) {
@@ -45,10 +50,20 @@ pub(crate) unsafe fn sift_f2i_pg_visit_cb_try(
     arg: *mut c_void,
     out_more: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2Partition; p5: arg, p4: parts.cast_mut(), p3: tail.cast_mut(), p2: e.cast_mut(), p1: rel, callback: Some(visit), i0: i64::from(nparts));
-    let st = unsafe { a.try_call() };
-    *out_more = st.is_ok() && a.b0;
-    st
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            visit(rel, e.cast(), tail.cast(), parts.cast(), nparts, arg)
+        })
+    } {
+        Ok(more) => {
+            *out_more = more;
+            Ok(())
+        }
+        Err(e) => {
+            *out_more = false;
+            Err(e)
+        }
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_derived_space_try(
@@ -119,10 +134,20 @@ pub(crate) unsafe fn sift_f2i_pg_l0_crowded_try(
     rel: *mut HostRel,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2Crowded; p0: rel);
-    let st = unsafe { a.try_call() };
-    *out = st.is_ok() && a.b0;
-    st
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::f2::storage::compact::runner::vac::maint_api::sift_f2_l0_crowded(rel)
+        })
+    } {
+        Ok(v) => {
+            *out = v;
+            Ok(())
+        }
+        Err(e) => {
+            *out = false;
+            Err(e)
+        }
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_slab_rows_try(
@@ -131,10 +156,20 @@ pub(crate) unsafe fn sift_f2i_pg_slab_rows_try(
     l0_head: u32,
     out_rows: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2SlabRows; p0: rel, u0: part_id, n0: l0_head);
-    let st = unsafe { a.try_call() };
-    *out_rows = if st.is_ok() { a.n1 } else { 0 };
-    st
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::f2::storage::l0::ops::slab::sift_l0_slab_rows(rel, part_id, l0_head) as u32
+        })
+    } {
+        Ok(v) => {
+            *out_rows = v;
+            Ok(())
+        }
+        Err(e) => {
+            *out_rows = 0;
+            Err(e)
+        }
+    }
 }
 pub(crate) unsafe fn sift_f2i_pg_pend_read_live_try(
     rel: *mut HostRel,
@@ -147,17 +182,27 @@ pub(crate) unsafe fn sift_f2i_pg_pend_read_live_try(
     unsafe {
         *out_tids = ptr::null_mut();
         *out_n = 0;
-        let mut a = pg_leaf!(Cf2PendingLive; p0: rel, u0: part_id, n0: pd_head);
-        sift_pg_base::try_status!(a.call(err));
-        let recs = a.p1.cast::<u8>();
-        let n = a.i0.max(0) as usize;
-        let mut pa = pg_leaf!(Cf2Alloc; u0: (n.max(1) * 8) as u64);
-        let st2 = pa.call(err);
-        if st2 != SiftStatus::Ok {
-            pfree(recs.cast());
-            return st2;
-        }
-        let raw = pa.p1.cast::<u64>();
+        let mut n_raw: c_int = 0;
+        let recs = match sift_pg_base::pg::pg_try_call(|| {
+            crate::f2::storage::l0::del::sift_pend_del_read_live(rel, part_id, pd_head, &mut n_raw)
+        }) {
+            Ok(p) => p.cast::<u8>(),
+            Err(e) => return crate::guard::write_err_buf(err, &e),
+        };
+        let n = n_raw.max(0) as usize;
+        let raw = match sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::externs::MemoryContextAllocExtended(
+                sift_pg_base::pg::externs::CurrentMemoryContext,
+                n.max(1) * 8,
+                0,
+            )
+        }) {
+            Ok(p) => p.cast::<u64>(),
+            Err(e) => {
+                pfree(recs.cast());
+                return crate::guard::write_err_buf(err, &e);
+            }
+        };
         for i in 0..n {
             *raw.add(i) = *recs.add(i * 16).cast::<u64>();
         }
@@ -173,14 +218,20 @@ pub(crate) unsafe fn sift_f2i_pg_pdel_idx_build_try(
     n: c_int,
     out_px: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2PendingIndex; p0: tids.cast_mut(), i0: i64::from(n));
-    let st = unsafe { a.try_call() };
-    *out_px = if st.is_ok() {
-        a.p1.cast()
-    } else {
-        ptr::null_mut()
-    };
-    st
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_build(tids, n)
+        })
+    } {
+        Ok(p) => {
+            *out_px = p.cast();
+            Ok(())
+        }
+        Err(e) => {
+            *out_px = ptr::null_mut();
+            Err(e)
+        }
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_pdel_idx_free(px: *mut c_void) {
@@ -193,10 +244,28 @@ pub(crate) unsafe fn sift_f2i_pg_pend_del_pages_try(
     pd_head: u32,
     out_pages: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2PendingPages; p0: rel, u0: part_id, n0: pd_head);
-    let st = unsafe { a.try_call() };
-    *out_pages = if st.is_ok() { a.i0 as i32 } else { 0 };
-    st
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let mut n = 0;
+            let mut np = 0;
+            let mut pages = ptr::null_mut();
+            let recs = crate::f2::storage::l0::del::pend::stamp::sift_pend_del_read(
+                rel, part_id, pd_head, &mut n, &mut pages, &mut np,
+            );
+            pfree(recs.cast());
+            pfree(pages.cast());
+            np
+        })
+    } {
+        Ok(np) => {
+            *out_pages = np;
+            Ok(())
+        }
+        Err(e) => {
+            *out_pages = 0;
+            Err(e)
+        }
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_fold_due_try(
@@ -205,10 +274,20 @@ pub(crate) unsafe fn sift_f2i_pg_fold_due_try(
     total_bytes: u64,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2FoldDue; p1: cd.cast_mut(), p0: rel, u0: total_bytes);
-    let st = unsafe { a.try_call() };
-    *out = st.is_ok() && a.b0;
-    st
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_table::host::sift_f2_fold_due(rel, ptr::read(cd.cast()), total_bytes)
+        })
+    } {
+        Ok(v) => {
+            *out = v;
+            Ok(())
+        }
+        Err(e) => {
+            *out = false;
+            Err(e)
+        }
+    }
 }
 
 #[inline]
@@ -263,43 +342,72 @@ unsafe fn part_dirty_granules_rs(
             return SiftStatus::Ok;
         }
         if !pend_hits {
-            let mut a = pg_leaf!(Cf2DirtyGranules; p1: d.cast_mut(), p0: rel, n0: ng);
-            let st = a.call(err);
-            if st == SiftStatus::Ok {
-                *out_dirty = a.n1;
-            }
-            return st;
+            return match sift_pg_base::pg::pg_try_call(|| {
+                crate::f2::storage::l0::delvec::api::sift_dv_dirty_granules(
+                    rel,
+                    d.cast(),
+                    ptr::null(),
+                    ng,
+                    ptr::null_mut(),
+                )
+            }) {
+                Ok(cnt) => {
+                    *out_dirty = cnt;
+                    SiftStatus::Ok
+                }
+                Err(e) => crate::guard::write_err_buf(err, &e),
+            };
         }
         let words = ng.div_ceil(64) as usize;
         let mut bits = vec![0u64; words];
         if dr.dv_blk != INVALID_BLOCK_NUMBER {
             let mut grows = Vec::new();
             if dr.dv_nblocks > 1 && !part.is_null() {
-                let mut ga = pg_leaf!(Cf2ReadSection; p1: part, p0: rel, b0: false);
-                sift_pg_base::try_status!(ga.call(err));
-                let dir = ga.p2.cast::<u8>();
+                let dir = match sift_pg_base::pg::pg_try_call(|| {
+                    crate::f2::storage::abi::sift_part_granule_dir(rel, part.cast())
+                }) {
+                    Ok(p) => p.cast::<u8>(),
+                    Err(e) => return crate::guard::write_err_buf(err, &e),
+                };
                 grows.reserve(ng as usize);
                 for g in 0..ng as usize {
                     grows.push(*dir.add(g * 64 + 12).cast::<u16>());
                 }
             }
-            let mut da = pg_leaf!(Cf2DirtyGranules; p1: d.cast_mut(), p0: rel);
-            da.p2 = if grows.is_empty() {
-                ptr::null_mut()
+            let grows_ptr = if grows.is_empty() {
+                ptr::null()
             } else {
-                grows.as_mut_ptr().cast()
+                grows.as_ptr()
             };
-            da.p3 = bits.as_mut_ptr().cast();
-            da.n0 = ng;
-            sift_pg_base::try_status!(da.call(err));
+            let bits_ptr = bits.as_mut_ptr();
+            if let Err(e) = sift_pg_base::pg::pg_try_call(|| {
+                crate::f2::storage::l0::delvec::api::sift_dv_dirty_granules(
+                    rel,
+                    d.cast(),
+                    grows_ptr,
+                    ng,
+                    bits_ptr,
+                )
+            }) {
+                return crate::guard::write_err_buf(err, &e);
+            }
         }
         if ng == 1 {
             bits[0] |= 1;
         } else if !part.is_null() {
-            let mut sa = pg_leaf!(Cf2ReadSection; p1: part, p0: rel, b0: true);
-            sift_pg_base::try_status!(sa.call(err));
-            let tix = sa.p2.cast::<u8>();
-            if !tix.is_null() && sa.u0 == u64::from(ng) * 24 {
+            let mut tix_len = 0u64;
+            let tix = match sift_pg_base::pg::pg_try_call(|| {
+                crate::f2::storage::part::base::api::sift_part_read_section(
+                    rel,
+                    part.cast(),
+                    crate::abi::consts::SEC_TID_INDEX,
+                    &mut tix_len,
+                )
+            }) {
+                Ok(p) => p.cast::<u8>(),
+                Err(e) => return crate::guard::write_err_buf(err, &e),
+            };
+            if !tix.is_null() && tix_len == u64::from(ng) * 24 {
                 for g in 0..ng as usize {
                     if (bits[g >> 6] & (1u64 << (g & 63))) == 0
                         && sift_pdel_idx_may_hit_granule(pend_px.cast(), tix.add(g * 24).cast())
@@ -326,23 +434,27 @@ pub(crate) unsafe fn sift_f2i_pg_part_open_inspect_try(
     out_dirty_granules: &mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(Cf2OpenDesc; p1: d.cast_mut(), p0: rel, n0: part_id);
     unsafe {
         *out_secs = ptr::null();
         *out_nsec = 0;
         *out_stream_bytes = 0;
         *out_ngranules = 0;
         *out_dirty_granules = 0;
-        sift_pg_base::try_status!(a.call(err));
-        *out_secs = a.p3.cast();
-        *out_nsec = a.i0 as i32;
-        *out_stream_bytes = a.u0;
-        *out_ngranules = a.n1;
+        let part = match sift_pg_base::pg::pg_try_call(|| {
+            crate::f2::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id)
+        }) {
+            Ok(p) => p,
+            Err(e) => return crate::guard::write_err_buf(err, &e),
+        };
+        *out_secs = (*part).secdir.cast();
+        *out_nsec = i32::from((*part).hdr.nsec);
+        *out_stream_bytes = (*part).hdr.stream_bytes;
+        *out_ngranules = (*part).hdr.ngranules;
         part_dirty_granules_rs(
             rel,
             d,
-            a.p2.cast(),
-            a.n1,
+            part.cast(),
+            (*part).hdr.ngranules,
             pend_px,
             &mut *(out_dirty_granules),
             err,
@@ -415,10 +527,20 @@ pub(crate) unsafe fn sift_f2i_pg_col_meta_read_now_try(
     out_ok: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(Cf2MetaNow; p1: out_meta, p0: rel);
-    let st = unsafe { a.call(err) };
-    *out_ok = st == SiftStatus::Ok && a.b0;
-    st
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::f2::storage::root::rel::meta_ops::sift_col_meta_read_now(rel, out_meta)
+        })
+    } {
+        Ok(ok) => {
+            *out_ok = ok;
+            SiftStatus::Ok
+        }
+        Err(e) => {
+            *out_ok = false;
+            crate::guard::write_err_buf(err, &e)
+        }
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_shm_mf_invalidate(rel: *mut HostRel) {

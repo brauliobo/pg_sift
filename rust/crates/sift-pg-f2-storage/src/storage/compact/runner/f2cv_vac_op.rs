@@ -29,8 +29,14 @@ unsafe extern "C" {
         spec: *const CSiftPartSpec,
         n: c_int,
     );
-    #[cfg(feature = "testing")]
-    fn sift_f2v_wal_usage(wal: *mut u64, fpi: *mut i64);
+}
+#[cfg(feature = "testing")]
+#[inline]
+unsafe fn sift_f2v_wal_usage(wal: *mut u64, fpi: *mut i64) {
+    unsafe {
+        *wal = sift_pg_base::pg::externs::pgWalUsage.wal_bytes;
+        *fpi = sift_pg_base::pg::externs::pgWalUsage.wal_fpi;
+    }
 }
 sift_pg_base::pg_extern! {
     pub(crate) fn sift_f2c_hyb_copy_preagg_plan(pa: *mut u8, pp0: *const SiftPreaggPart, decl: *const SiftPreaggDecl, nc: c_int, extrema: bool);

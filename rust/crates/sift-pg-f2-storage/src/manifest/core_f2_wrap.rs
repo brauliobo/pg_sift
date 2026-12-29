@@ -1,10 +1,8 @@
 use crate::guard::write_err_buf;
-use crate::manifest::core_f2::Cf2Allocset;
 use crate::manifest::core_f2::*;
 use crate::manifest::core_f2::{
-    Cf2Blocks, Cf2Fence, Cf2FsmCallback, Cf2Horizon, Cf2Maintenance, Cf2MetaPage, Cf2MetaRead,
-    Cf2Point, Cf2ReuseLog, Cf2SnapshotConflict, Cf2TryPage, Cf2TryRelation, Cf2WalFinish,
-    Cf2WalRegister, Cf2WalStart, PeekPage, PeekPhase, PeekReport, PeekRuntime,
+    Cf2Blocks, Cf2Fence, Cf2Maintenance, Cf2MetaPage, Cf2Point, Cf2ReuseLog, Cf2TryRelation,
+    Cf2WalFinish, Cf2WalRegister, Cf2WalStart, PeekPage, PeekPhase, PeekReport, PeekRuntime,
 };
 use crate::manifest::core_f2_dsm_rt;
 use crate::manifest::pg_io::{CFsmCtx, CSiftFsmSlabDir, CSiftXlog, SiftF2BlockEmitFn};
@@ -95,8 +93,17 @@ pub unsafe fn sift_f2_pg_col_meta_read_try(
     out_meta: *mut SiftColMetaPageData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(Cf2MetaRead; p1: out_meta, p0: rel);
-    unsafe { a.call(err) }
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(rel)
+        })
+    } {
+        Ok(m) => {
+            unsafe { *out_meta = m };
+            SiftStatus::Ok
+        }
+        Err(e) => write_err_buf(err, &e),
+    }
 }
 #[inline]
 pub unsafe fn sift_f2_pg_buf_unlock_release(buf: i32) {
@@ -292,9 +299,10 @@ pub(crate) unsafe fn sift_f2_pg_horizon_try(
         *out_h = 0;
         *out_vac = false;
         *out_stby_lag = 0;
-        let mut a = pg_leaf!(Cf2Horizon; p0: rel);
-        sift_pg_base::try_status!(a.call(err));
-        let mut h = a.u0;
+        let mut h = match sift_pg_base::pg::pg_try_call(|| crate::host::sift_horizon(rel).value) {
+            Ok(v) => v,
+            Err(e) => return write_err_buf(err, &e),
+        };
         crate::host::sift_f2s_bridge_attach();
         let mut self_fence = sift_pg_core::sys::common::CFullTransactionId { value: 0 };
         let vac = crate::host::sift_horizon_vacuum_reading_other(rel, &mut self_fence);
@@ -304,9 +312,12 @@ pub(crate) unsafe fn sift_f2_pg_horizon_try(
         *out_h = h;
         *out_vac = vac;
         if sift_f2_pg_standby_streams() {
-            let mut sa = pg_leaf!(Cf2Horizon; p0: rel, b0: true);
-            sift_pg_base::try_status!(sa.call(err));
-            *out_stby_lag = sa.u0;
+            match sift_pg_base::pg::pg_try_call(|| {
+                crate::host::sift_standby_safe_horizon(rel, false)
+            }) {
+                Ok(v) => *out_stby_lag = v,
+                Err(e) => return write_err_buf(err, &e),
+            }
         }
         SiftStatus::Ok
     }
@@ -316,21 +327,33 @@ pub(crate) unsafe fn sift_f2_pg_standby_safe_horizon_try(
     rel: *mut HostRel,
     out_h: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2Horizon; p0: rel, b0: true);
-    let st = unsafe { a.try_call() };
-    *out_h = if st.is_ok() { a.u0 } else { 0 };
-    st
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| crate::host::sift_standby_safe_horizon(rel, false))
+    } {
+        Ok(v) => {
+            *out_h = v;
+            Ok(())
+        }
+        Err(e) => {
+            *out_h = 0;
+            Err(e)
+        }
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_wal_conflict_try(
     rel: *mut HostRel,
     fxid: u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = Cf2SnapshotConflict {
-        p0: rel.cast(),
-        u0: fxid,
-    };
-    unsafe { a.try_call() }
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let _ = crate::host::sift_wal_snapshot_conflict(
+                rel,
+                sift_abi::pg::INVALID_BLOCK_NUMBER,
+                fxid,
+            );
+        })
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_struct_reuse_log_try(
@@ -439,26 +462,54 @@ pub(crate) unsafe fn sift_f2_pg_sweep_lock_try(
                 return st;
             }
         }
-        let mut la = pg_leaf!(Cf2TryPage; p0: rel, n0: SIFT_F2_LOAD_LOCK_BLKNO);
-        let st = la.call(err);
-        if st != SiftStatus::Ok || !la.b0 {
+        let got_load = match sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::externs::ConditionalLockPage(
+                rel,
+                SIFT_F2_LOAD_LOCK_BLKNO,
+                EXCLUSIVE_LOCK,
+            )
+        }) {
+            Ok(ok) => ok,
+            Err(e) => {
+                if !had {
+                    UnlockRelation(rel, EXCLUSIVE_LOCK);
+                }
+                return write_err_buf(err, &e);
+            }
+        };
+        if !got_load {
             if !had {
                 UnlockRelation(rel, EXCLUSIVE_LOCK);
             }
-            return st;
-        }
-        let mut va = pg_leaf!(Cf2TryPage; p0: rel, n0: SIFT_F2_VACUUM_READ_LOCK_BLKNO);
-        let st2 = va.call(err);
-        if st2 == SiftStatus::Ok && va.b0 {
-            UnlockPage(rel, SIFT_F2_VACUUM_READ_LOCK_BLKNO, EXCLUSIVE_LOCK);
-            *out_got = true;
             return SiftStatus::Ok;
         }
-        UnlockPage(rel, SIFT_F2_LOAD_LOCK_BLKNO, EXCLUSIVE_LOCK);
-        if !had {
-            UnlockRelation(rel, EXCLUSIVE_LOCK);
+        match sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::externs::ConditionalLockPage(
+                rel,
+                SIFT_F2_VACUUM_READ_LOCK_BLKNO,
+                EXCLUSIVE_LOCK,
+            )
+        }) {
+            Ok(true) => {
+                UnlockPage(rel, SIFT_F2_VACUUM_READ_LOCK_BLKNO, EXCLUSIVE_LOCK);
+                *out_got = true;
+                return SiftStatus::Ok;
+            }
+            Ok(false) => {
+                UnlockPage(rel, SIFT_F2_LOAD_LOCK_BLKNO, EXCLUSIVE_LOCK);
+                if !had {
+                    UnlockRelation(rel, EXCLUSIVE_LOCK);
+                }
+                return SiftStatus::Ok;
+            }
+            Err(e) => {
+                UnlockPage(rel, SIFT_F2_LOAD_LOCK_BLKNO, EXCLUSIVE_LOCK);
+                if !had {
+                    UnlockRelation(rel, EXCLUSIVE_LOCK);
+                }
+                return write_err_buf(err, &e);
+            }
         }
-        st2
     }
 }
 #[inline]
@@ -478,19 +529,27 @@ pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_enter_try(
     out_cx: &mut *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(Cf2Allocset; p0: c"sift orphan sweep".as_ptr().cast_mut());
-    let st = unsafe { a.call(err) };
-    *out_old = if st == SiftStatus::Ok {
-        a.p1.cast()
-    } else {
-        ptr::null_mut()
-    };
-    *out_cx = if st == SiftStatus::Ok {
-        a.p2.cast()
-    } else {
-        ptr::null_mut()
-    };
-    st
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let cx = crate::host::sift_mem_allocset_create(
+                sift_pg_base::pg::externs::CurrentMemoryContext,
+                c"sift orphan sweep".as_ptr(),
+            );
+            let old = sift_pg_base::pg::mcxt_switch(cx);
+            (old, cx)
+        })
+    } {
+        Ok((old, cx)) => {
+            *out_old = old.cast();
+            *out_cx = cx;
+            SiftStatus::Ok
+        }
+        Err(e) => {
+            *out_old = ptr::null_mut();
+            *out_cx = ptr::null_mut();
+            write_err_buf(err, &e)
+        }
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_leave(
@@ -570,10 +629,5 @@ pub(crate) unsafe fn sift_f2_pg_run_cb_try(
     c: *mut CFsmCtx,
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = Cf2FsmCallback {
-        p2: arg,
-        p1: c.cast(),
-        callback: Some(fn_ptr),
-    };
-    unsafe { a.try_call() }
+    unsafe { sift_pg_base::pg::pg_try_call(|| fn_ptr(c, arg)) }
 }

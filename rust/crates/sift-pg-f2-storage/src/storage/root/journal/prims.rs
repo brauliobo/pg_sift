@@ -481,14 +481,12 @@ unsafe extern "C" {
     pub fn sift_f2s3_jrnl_visit(tag: c_int, count: u32);
     #[cfg(feature = "testing")]
     fn sift_jrnl_test_make(err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_jrnl_unlock(index: *mut HostRel);
     pub(crate) fn sift_jrnl_memo_valid(map_specs: bool, generation: u64) -> bool;
     pub(crate) fn sift_jrnl_attname(rel: *mut HostRel, att: i16, buf: *mut c_char, cap: usize);
 }
 sift_pg_base::pg_status! {
     pub fn sift_f2s3_jrnl_xid_info_try(need_cur: bool, need_top: bool, need_latest: bool, out: *mut CJrnlXactInfo);
     pub fn sift_f2s3_jrnl_xid_status_try(xid: u32, aborted_out: *mut bool, committed_out: *mut bool);
-    pub fn sift_f2s3_jrnl_snap_info_try(snap: *mut sift_abi::HostSnap, baseline_xid: u32, out: *mut CJrnlSnapInfo);
     pub fn sift_f2s3_jrnl_rel_meta_try(heap: *mut HostRel, index: *mut HostRel, need_minor: bool, out: *mut CJrnlRelMeta);
     pub fn sift_f2s3_jrnl_col_rel_get_try(index: *mut HostRel, built_only: bool, has_out: *mut bool, out: *mut CJrnlColRelCache);
     pub(crate) fn sift_jrnl_cache_key(index: *mut HostRel, lineage: u64, att: i16);
@@ -496,7 +494,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_jrnl_reset_hint(index: *mut HostRel, lineage: u64);
     pub(crate) fn sift_jrnl_set_full_mask(index: *mut HostRel, mask: u16);
     pub fn sift_f2s3_jrnl_xact_hook_try();
-    pub(crate) fn sift_jrnl_index_open(oid: u32, out: *mut *mut sift_abi::HostRel);
     pub(crate) fn sift_jrnl_index_close(index: *mut HostRel, queue_derived: bool);
     pub(crate) fn sift_jrnl_lock(index: *mut HostRel, got: *mut bool);
     pub(crate) fn sift_jrnl_memo_begin(map_specs: bool, generation: *mut u64);
@@ -504,4 +501,61 @@ sift_pg_base::pg_status! {
     pub fn sift_f2s3_jrnl_send_inval_try(index: *mut HostRel, shared: bool);
     pub fn sift_f2s3_jrnl_changed_attrs_try(heap: *mut HostRel, old: *mut HeapTupleData, repl: *mut HeapTupleData, out: *mut u64);
     pub fn sift_f2s3_jrnl_strong_rand_u64_try(out: *mut u64);
+}
+#[inline]
+pub(crate) unsafe fn sift_jrnl_unlock(index: *mut HostRel) {
+    unsafe {
+        sift_pg_base::pg::externs::UnlockRelation(index, sift_pg_base::abi::consts::SHARE_LOCK)
+    };
+}
+#[inline]
+pub unsafe fn sift_f2s3_jrnl_snap_info_try(
+    snap: *mut sift_abi::HostSnap,
+    baseline_xid: u32,
+    out: *mut CJrnlSnapInfo,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let layout = sift_pg_base::sys::pg_layout();
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let xmin = sift_pg_base::sys::pg_snap_xmin(snap.cast());
+            let is_mvcc =
+                snap.byte_add(layout.snap_type).cast::<i32>().read() == layout.snapshot_mvcc;
+            let baseline_in_snap = baseline_xid >= 3
+                && (sift_pg_base::pg::externs::TransactionIdIsCurrentTransactionId(baseline_xid)
+                    || sift_pg_base::pg::externs::XidInMVCCSnapshot(baseline_xid, snap));
+            (xmin, is_mvcc, baseline_in_snap)
+        })
+    } {
+        Ok((xmin, is_mvcc, baseline_in_snap)) => {
+            unsafe {
+                (*out).xmin = xmin;
+                (*out).is_mvcc = is_mvcc;
+                (*out).baseline_in_snap = baseline_in_snap;
+            }
+            SiftStatus::Ok
+        }
+        Err(e) => crate::guard::write_err_buf(err, &e),
+    }
+}
+#[inline]
+pub(crate) unsafe fn sift_jrnl_index_open(
+    oid: u32,
+    out: *mut *mut HostRel,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::server::try_index_open(
+                oid,
+                sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK,
+            )
+        })
+    } {
+        Ok(rel) => {
+            unsafe { *out = rel };
+            SiftStatus::Ok
+        }
+        Err(e) => crate::guard::write_err_buf(err, &e),
+    }
 }

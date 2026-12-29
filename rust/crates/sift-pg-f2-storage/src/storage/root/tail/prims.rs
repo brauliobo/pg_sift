@@ -530,9 +530,17 @@ unsafe extern "C" {
     static mut sift_xlog_pages_written: u64;
     pub fn sift_tail_cursor_get(rel: *mut HostRel, out: *mut TailCursor);
     pub fn sift_tail_cursor_set(rel: *mut HostRel, out: *const TailCursor);
-    pub fn sift_f2s3_tail_unlock_rel(rel: *mut HostRel);
     #[cfg(feature = "testing")]
     fn sift_tail_test_move(err: *mut SiftErrBuf) -> SiftStatus;
+}
+#[inline]
+pub unsafe fn sift_f2s3_tail_unlock_rel(rel: *mut HostRel) {
+    unsafe {
+        sift_pg_base::pg::externs::UnlockRelation(
+            rel,
+            sift_pg_base::abi::consts::ACCESS_EXCLUSIVE_LOCK,
+        );
+    }
 }
 sift_pg_base::pg_status! {
     fn sift_tail_rel_info(rel: *mut HostRel, store: *const sift_pg_table::types::CSiftF2Store, derived: bool, out: *mut CTailRelSnap);

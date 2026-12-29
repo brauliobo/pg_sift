@@ -66,21 +66,11 @@ sift_pg_base::pg_extern! {
     pub(super) fn f2r_count_scope_map_compare(delta: u64);
     pub(super) fn f2r_read_leaf_dir();
     pub(super) fn f2r_cache_note(hit: bool) -> bool;
-    pub(super) fn f2r_cache_adopt_in(child: *mut sift_abi::HostMemCtx, parent: *mut HostMemCtx);
-    pub(super) fn f2r_cache_delete_context(cx: *mut sift_abi::HostMemCtx);
-    pub(super) fn f2r_cache_resync_context(cx: *mut sift_abi::HostMemCtx);
-    pub(super) fn f2r_cache_retire_context(cx: *mut sift_abi::HostMemCtx);
-    pub(super) fn f2r_cache_commit() -> bool;
-    pub(super) fn f2r_cache_room(bytes: usize) -> bool;
     pub(super) fn f2r_scope_map_size() -> usize;
     pub(super) fn f2r_cube_size() -> usize;
     pub(super) fn f2r_scope_map_key(map: *const c_void, out: *mut RootScopeMapKey);
     pub(super) fn f2r_write_scope_map(map: *mut c_void, ord: i32, meta_gen: u64, schema_hash: u32, maps: *const sift_abi::handles::SiftScopeMapMeasures, dims: *const sift_abi::handles::SiftF2ScopeLayout, has_bins: bool, bins: *const sift_abi::handles::SiftScopeBaseBins);
-    pub(super) fn f2r_index_close(rel: *mut HostRel, unlock: bool);
-    pub(super) fn f2r_seal_close(rel: *mut HostRel, idx: *mut sift_abi::HostRel);
     pub(super) fn f2r_pop_snapshot();
-    pub(super) fn f2r_rel_id(rel: *mut HostRel) -> u32;
-    pub(super) fn f2r_rel_locator(rel: *mut HostRel, out: *mut RootRelLocator);
     pub(super) fn f2r_error_note(error: *const sift_abi::PgErrorData, msg: *mut u8, capacity: usize, out: *mut RootErrorNote);
     pub(super) fn f2r_max_leaves() -> i32;
     pub(super) fn f2r_rel_ids(rel: *mut HostRel, out: *mut RootRelIds);
@@ -102,15 +92,12 @@ sift_pg_base::pg_extern! {
     pub(super) fn f2r_close_copy(rel: *mut HostRel, keep_lock: bool);
     pub(super) fn f2r_stage_close(rel: *mut HostRel, ctx: *mut sift_abi::handles::SiftErrCtx);
     pub(super) fn f2r_reset_diff(slot: *mut sift_abi::HostSlot, cx: *mut sift_abi::HostMemCtx);
-    pub(super) fn f2r_close_hear(rel: *mut HostRel);
     pub(super) fn f2r_snapshot_info(snap: *mut HostSnap, out: *mut RootSnapshotInfo);
-    pub(super) fn f2r_close_heap(rel: *mut HostRel);
 }
 sift_pg_base::pg_status! {
     pub(super) fn f2r_cache_env(rel: *mut HostRel, out: *mut RootCacheEnv);
     pub(super) fn f2r_cache_init(out: *mut *mut HostMemCtx);
     pub(super) fn f2r_read_scope_map(map: *const c_void, ord: i32, meta_gen: u64, maps: *mut c_void, dims: *mut c_void, bins: *mut c_void, out: *mut RootReadScopeMap);
-    pub(super) fn f2r_try_index_open(oid: u32, lock: bool, out: *mut *mut sift_abi::HostRel);
     pub(super) fn f2r_inspect_index(oid: u32, out: *mut *mut sift_abi::HostRel);
     pub(super) fn f2r_seal_callback(unreg: bool);
     pub(super) fn f2r_seal_open(oid: u32, out: *mut RootSealOpen);
@@ -203,10 +190,128 @@ sift_pg_base::pg_status! {
     pub(super) fn f2r_open_hear(idx: *mut sift_abi::HostRel, out: *mut *mut sift_abi::HostRel);
     pub(super) fn f2r_seal_state(rel: *mut HostRel, out: *mut RootSealState);
     pub(super) fn f2r_xid_bounds(heap: *mut HostRel, out: *mut RootXidBounds);
-    pub(super) fn f2r_snapshot_conflict(rel: *mut HostRel, xid: u64);
     pub(super) fn f2r_removable(heap: *mut HostRel, xmin: u32, out: *mut bool);
     pub(super) fn f2r_enqueue_seal(rel: *mut HostRel);
     pub(super) fn f2r_seal_eligibility(rel: *mut HostRel, heap: *mut HostRel, out: *mut RootSealEligibility);
-    pub(super) fn f2r_open_heap(rel: *mut HostRel, out: *mut RootOpenHeap);
     pub(super) fn f2r_readiness(rel: *mut HostRel, heap: *mut HostRel, snap: *mut HostSnap, flags: u32, xid: u32, out: *mut RootReadiness);
+}
+pub(super) use crate::host::{
+    sift_cache_adopt_in as f2r_cache_adopt_in, sift_cache_commit as f2r_cache_commit,
+    sift_cache_delete_context as f2r_cache_delete_context,
+    sift_cache_resync_context as f2r_cache_resync_context,
+    sift_cache_retire_context as f2r_cache_retire_context, sift_cache_room as f2r_cache_room,
+};
+#[inline]
+pub(super) unsafe fn f2r_try_index_open(
+    oid: u32,
+    lock: bool,
+    out: *mut *mut HostRel,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    use sift_pg_base::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::server::try_index_open(
+                oid,
+                if lock { ACCESS_SHARE_LOCK } else { NO_LOCK },
+            )
+        })
+    } {
+        Ok(rel) => {
+            unsafe { *out = rel };
+            SiftStatus::Ok
+        }
+        Err(e) => crate::guard::write_err_buf(err, &e),
+    }
+}
+#[inline]
+pub(super) unsafe fn f2r_index_close(rel: *mut HostRel, unlock: bool) {
+    use sift_pg_base::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
+    unsafe {
+        sift_pg_base::pg::externs::index_close(
+            rel,
+            if unlock { ACCESS_SHARE_LOCK } else { NO_LOCK },
+        );
+    }
+}
+#[inline]
+pub(super) unsafe fn f2r_seal_close(rel: *mut HostRel, idx: *mut HostRel) {
+    use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
+    unsafe {
+        sift_pg_base::pg::externs::index_close(idx, ACCESS_SHARE_LOCK);
+        sift_pg_base::pg::externs::table_close(rel, ACCESS_SHARE_LOCK);
+    }
+}
+#[inline]
+pub(super) unsafe fn f2r_rel_id(rel: *mut HostRel) -> u32 {
+    unsafe { sift_pg_base::sys::pg_relation_id(rel.cast()) }
+}
+#[inline]
+pub(super) unsafe fn f2r_rel_locator(rel: *mut HostRel, out: *mut RootRelLocator) {
+    let layout = sift_pg_base::sys::pg_layout();
+    let base = rel.cast::<u8>();
+    unsafe {
+        (*out).spc_oid = base.byte_add(layout.relation_spc).cast::<u32>().read();
+        (*out).db_oid = base.byte_add(layout.relation_db).cast::<u32>().read();
+        (*out).rel_number = base.byte_add(layout.relation_number).cast::<u32>().read();
+        (*out).temporary = sift_pg_base::sys::pg_pg_class_persistence(
+            sift_pg_base::sys::pg_relation_class(rel.cast()),
+        ) == b't';
+    }
+}
+#[inline]
+pub(super) unsafe fn f2r_close_hear(rel: *mut HostRel) {
+    unsafe { sift_pg_base::pg::externs::table_close(rel, sift_pg_base::abi::consts::NO_LOCK) };
+}
+#[inline]
+pub(super) unsafe fn f2r_close_heap(rel: *mut HostRel) {
+    unsafe {
+        sift_pg_base::pg::externs::table_close(rel, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
+    }
+}
+#[inline]
+pub(super) unsafe fn f2r_snapshot_conflict(
+    rel: *mut HostRel,
+    xid: u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let _ = crate::host::sift_wal_snapshot_conflict(
+                rel,
+                sift_abi::pg::INVALID_BLOCK_NUMBER,
+                xid,
+            );
+        })
+    } {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => crate::guard::write_err_buf(err, &e),
+    }
+}
+#[inline]
+pub(super) unsafe fn f2r_open_heap(
+    rel: *mut HostRel,
+    out: *mut RootOpenHeap,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    match unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let idx = sift_pg_base::sys::pg_relation_index(rel.cast());
+            let heap = sift_pg_base::pg::server::table_open(
+                sift_pg_base::sys::pg_pg_index_indrelid(idx),
+                sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
+            );
+            let valid = sift_pg_base::sys::pg_pg_index_isvalid(idx);
+            (heap, valid)
+        })
+    } {
+        Ok((heap, valid)) => {
+            unsafe {
+                (*out).heap = heap;
+                (*out).valid = valid;
+            }
+            SiftStatus::Ok
+        }
+        Err(e) => crate::guard::write_err_buf(err, &e),
+    }
 }

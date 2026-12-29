@@ -16,18 +16,35 @@ use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 pub fn pg_open_rel(oid: u32) -> Result<*mut c_void, SiftError> {
     unsafe {
-        pg_try(move || crate::storage::store::types::sift_store_open_rel(oid)).map(|ptr| ptr.cast())
+        pg_try(move || {
+            sift_pg_base::pg::server::relation_open(
+                oid,
+                sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
+            )
+        })
+        .map(|ptr| ptr.cast())
     }
 }
 pub(crate) fn pg_try_rel(oid: u32) -> Result<*mut c_void, SiftError> {
     unsafe {
-        pg_try(move || crate::storage::store::types::sift_store_try_rel(oid)).map(|ptr| ptr.cast())
+        pg_try(move || {
+            sift_pg_base::pg::externs::try_relation_open(
+                oid,
+                sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
+            )
+        })
+        .map(|ptr| ptr.cast())
     }
 }
 pub(crate) fn pg_try_index(oid: u32) -> Result<*mut c_void, SiftError> {
     unsafe {
-        pg_try(move || crate::storage::store::types::sift_store_try_index(oid))
-            .map(|ptr| ptr.cast())
+        pg_try(move || {
+            sift_pg_base::pg::server::try_index_open(
+                oid,
+                sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
+            )
+        })
+        .map(|ptr| ptr.cast())
     }
 }
 pub fn pg_close_rel(rel: *mut sift_abi::HostRel, unlock: bool) {
@@ -39,8 +56,11 @@ pub fn pg_close_rel(rel: *mut sift_abi::HostRel, unlock: bool) {
 }
 pub(crate) fn pg_close_index(rel: *mut sift_abi::HostRel) {
     if !rel.is_null() {
-        let _ =
-            unsafe { pg_try(move || crate::storage::store::types::sift_store_close_index(rel)) };
+        let _ = unsafe {
+            pg_try(move || {
+                sift_pg_base::pg::externs::index_close(rel, sift_pg_base::abi::consts::NO_LOCK)
+            })
+        };
     }
 }
 pub(crate) fn pg_snap_is_mvcc(snap: *mut sift_abi::HostSnap) -> bool {
@@ -229,14 +249,7 @@ pub(crate) fn pg_invoke_sink(
     crate::storage::store::op_dispatch_scan::invoke_sink(sink, arg, b.cast_mut().cast())
 }
 pub fn pg_list_ptrs<T>(list: *mut sift_abi::PgList) -> Result<Vec<*mut T>, SiftError> {
-    let lc_length =
-        unsafe { crate::storage::store::types::sift_store_items(list, core::ptr::null_mut()) };
-    let n = lc_length.max(0) as usize;
-    let mut out = vec![ptr::null_mut::<T>(); n];
-    if n > 0 {
-        unsafe { crate::storage::store::types::sift_store_items(list, out.as_mut_ptr().cast()) };
-    }
-    Ok(out)
+    Ok(unsafe { sift_pg_base::pg::list_iter::<T>(list).collect() })
 }
 pub(crate) fn pg_synopsis_find_key(
     syn: &mut CSiftScopePlanSynopsis,

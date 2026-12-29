@@ -11,8 +11,7 @@ use crate::host::{
     sift_progress_phase, sift_progress_phase_total, sift_progress_step,
 };
 use crate::manifest::core_f2::{
-    Cf2Allocset, Cf2MetaRead, Cf2OpenDesc, Cf2Options, Cf2QualifiedName, Cf2ReadGranule,
-    Cf2ScopeCount, PeekReport,
+    Cf2Options, Cf2QualifiedName, Cf2ReadGranule, Cf2ScopeCount, PeekReport,
 };
 use crate::manifest::core_f2::{
     GetCurrentTimestamp, MemoryContextDelete, cf2_env_flags, cf2_rel_flags, is_parallel_worker,
@@ -24,7 +23,6 @@ use core::cell::Cell;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
-use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
 use sift_pg_core::sys::root::format_ux::{
@@ -195,10 +193,16 @@ pub unsafe extern "C" fn sift_f2_progress_scopes_done(heap: *mut HostRel, index:
 }
 unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftError> {
     let mut c = SiftF2Census::default();
-    let mut ma = pg_leaf!(Cf2Allocset; p0: c"sift f2 census".as_ptr().cast_mut());
-    unsafe { ma.try_call() }?;
-    let old = ma.p1;
-    let cx = ma.p2;
+    let (old, cx) = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let cx = crate::host::sift_mem_allocset_create(
+                sift_pg_base::pg::externs::CurrentMemoryContext,
+                c"sift f2 census".as_ptr(),
+            );
+            let old = sift_pg_base::pg::mcxt_switch(cx);
+            (old, cx)
+        })?
+    };
     let res = (|| -> Result<(), SiftError> {
         let read_guard = crate::manifest::mf::rt_read::StructReadGuard::begin(rel)?;
         let (mr, _meta) =
@@ -215,19 +219,22 @@ unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftE
             .unwrap_or_default();
             if deep {
                 for (p, pd) in parts.iter().enumerate() {
-                    let mut pa = pg_leaf!(Cf2OpenDesc; p0: rel);
-                    pa.p1 = (pd as *const sift_f2_manifest::wire::SiftPartDesc)
-                        .cast_mut()
-                        .cast();
-                    pa.n0 = ent.part_id as u32;
-                    unsafe { pa.try_call() }?;
-                    let ng = pa.n1;
+                    let part = unsafe {
+                        sift_pg_base::pg::pg_try_call(|| {
+                            crate::f2::storage::part::base::api::sift_part_open_desc(
+                                rel,
+                                (pd as *const sift_f2_manifest::wire::SiftPartDesc).cast(),
+                                ent.part_id as u32,
+                            )
+                        })?
+                    };
+                    let ng = unsafe { (*part).hdr.ngranules };
                     c.granules += u64::from(ng);
                     if c.parts + (p as u64) < CENSUS_SAMPLE_PARTS && ng > 0 {
                         let mut slots = [0u64; 5];
                         let mut ta = Cf2ReadGranule {
                             p2: slots.as_mut_ptr().cast(),
-                            p1: pa.p2,
+                            p1: part,
                             p0: rel.cast(),
                         };
                         unsafe { ta.try_call() }?;
@@ -366,9 +373,9 @@ fn index_facts(
 ) -> Result<SiftF2IndexFacts, SiftError> {
     unsafe {
         let pages = rel_nblocks(t.index)?;
-        let mut meta = SiftColMetaPageData::default();
-        let mut ma = pg_leaf!(Cf2MetaRead; p1: (&raw mut meta), p0: t.index);
-        ma.try_call()?;
+        let meta = sift_pg_base::pg::pg_try_call(|| {
+            crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(t.index)
+        })?;
         let high = meta.high_water;
         let irf = cf2_rel_flags(t.index);
         Ok(SiftF2IndexFacts {

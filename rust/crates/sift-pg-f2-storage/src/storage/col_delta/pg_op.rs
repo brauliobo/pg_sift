@@ -22,21 +22,91 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 sift_pg_base::pg_extern! {
-    pub fn sift_cd_pg_mcxt_op(op: c_int, cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx;
-    pub fn sift_cd_pg_rel_info(rel: *mut HostRel, loc: *mut CRelFileLocator, is_index: *mut bool, is_unique: *mut bool, nkey_atts: *mut c_int, natts: *mut c_int, rel_hash: *mut u32, in_recovery: *mut bool);
     pub(crate) fn sift_cd_pg_xid_status(xid: u32, is_cur: *mut bool, in_prog: *mut bool, did_commit: *mut bool, top_out: *mut u32, open_max_out: *mut c_int);
     pub(crate) fn sift_cd_pg_col_info(rel: *mut HostRel, r_in: *const sift_abi::handles::SiftColRel, attno: c_int, shred_out: *mut *mut c_void, schema_out: *mut *const CSiftColSchema, f_out: *mut *const CSiftF2Rel, json_out: *mut bool);
     pub(crate) fn sift_cd_pg_scan_info(s: *mut sift_abi::HostF2Scan, out: *mut CCdScanInfo);
     pub(crate) fn sift_cd_pg_scan_set_cd(s: *mut sift_abi::HostF2Scan, cd: *mut sift_abi::handles::SiftCdiScan);
     pub(crate) fn sift_cd_pg_stage_fields(st: *mut sift_abi::HostTransactionStage, set_cache: bool, new_cache: *mut c_void, cd_cache_out: *mut *mut c_void, host_stage_out: *mut *const CSiftColDeltaStage, routing_part_id_out: *mut u64);
-    pub(crate) fn sift_cd_pg_top_xid() -> u64;
     pub(crate) fn sift_cd_pg_validate_consts(max_heap_tuples_out: *mut u64, par_worker_out: *mut c_int, tid_kb_out: *mut usize);
     pub(crate) fn sift_cd_pg_diff_env_info(env: *const sift_abi::handles::SiftF2DiffEnv, index_out: *mut *mut sift_abi::HostRel, range_out: *mut *const CF2KeyRange) -> *const CSiftF2Rel;
-    pub(crate) fn sift_cd_pg_rel_name(rel: *mut HostRel) -> *const c_char;
     pub(crate) fn sift_cd_pg_locate_gate();
     pub(crate) fn sift_cd_pg_moved_gate();
     fn sift_col_options_skip_index(rel: *mut HostRel) -> *const c_char;
     fn sift_col_options_time_slice(rel: *mut HostRel) -> *const c_char;
+}
+#[inline]
+pub unsafe fn sift_cd_pg_mcxt_op(
+    op: c_int,
+    cx: *mut sift_abi::HostMemCtx,
+) -> *mut sift_abi::HostMemCtx {
+    unsafe {
+        match op {
+            0 => sift_pg_base::pg::externs::CurrentMemoryContext,
+            1 => sift_pg_base::pg::externs::TopTransactionContext,
+            _ => sift_pg_base::pg::mcxt_switch(cx),
+        }
+    }
+}
+pub unsafe fn sift_cd_pg_rel_info(
+    rel: *mut HostRel,
+    loc: *mut CRelFileLocator,
+    is_index: *mut bool,
+    is_unique: *mut bool,
+    nkey_atts: *mut c_int,
+    natts: *mut c_int,
+    rel_hash: *mut u32,
+    in_recovery: *mut bool,
+) {
+    let layout = sift_pg_base::sys::pg_layout();
+    unsafe {
+        if !loc.is_null() {
+            let base = rel.cast::<u8>();
+            (*loc).spc_oid = base.byte_add(layout.relation_spc).cast::<u32>().read();
+            (*loc).db_oid = base.byte_add(layout.relation_db).cast::<u32>().read();
+            (*loc).rel_number = base.byte_add(layout.relation_number).cast::<u32>().read();
+        }
+        if !is_index.is_null() {
+            *is_index = sift_pg_base::sys::pg_pg_class_relkind(
+                sift_pg_base::sys::pg_relation_class(rel.cast()),
+            ) == b'i';
+        }
+        let idx = sift_pg_base::sys::pg_relation_index(rel.cast());
+        if !is_unique.is_null() {
+            *is_unique = !idx.is_null() && sift_pg_base::sys::pg_pg_index_isunique(idx);
+        }
+        if !nkey_atts.is_null() {
+            *nkey_atts = if idx.is_null() {
+                0
+            } else {
+                c_int::from(sift_pg_base::sys::pg_pg_index_nkeyatts(idx))
+            };
+        }
+        if !natts.is_null() {
+            *natts = if idx.is_null() {
+                0
+            } else {
+                c_int::from(sift_pg_base::sys::pg_pg_index_natts(idx))
+            };
+        }
+        if !rel_hash.is_null() {
+            *rel_hash = sift_pg_base::pg::externs::sift_f2_rel_hash(rel);
+        }
+        if !in_recovery.is_null() {
+            *in_recovery = sift_pg_base::pg::externs::RecoveryInProgress();
+        }
+    }
+}
+#[inline]
+pub(crate) unsafe fn sift_cd_pg_top_xid() -> u64 {
+    unsafe { sift_pg_base::pg::externs::GetTopFullTransactionIdIfAny() }
+}
+#[inline]
+pub(crate) unsafe fn sift_cd_pg_rel_name(rel: *mut HostRel) -> *const c_char {
+    unsafe {
+        sift_pg_base::sys::pg_relation_class(rel.cast())
+            .byte_add(sift_pg_base::sys::pg_layout().class_name)
+            .cast::<c_char>()
+    }
 }
 sift_pg_base::pg_status! {
     pub(crate) fn sift_cd_pg_restore_open_try(index: *mut HostRel, out: *mut *mut c_void);

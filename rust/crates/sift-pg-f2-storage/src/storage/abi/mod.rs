@@ -211,8 +211,12 @@ unsafe extern "C" {
     pub fn flock(fd: c_int, op: c_int) -> c_int;
     pub fn sift_f2st_phase_visit(which: c_int);
     pub fn sift_tier_phase_visit(which: c_int);
-    pub fn sift_f2_pg_next_full_xid() -> u64;
     pub fn sift_r3_tier_single_put_max() -> u64;
+}
+#[cfg(feature = "host-pg")]
+#[inline]
+pub unsafe fn sift_f2_pg_next_full_xid() -> u64 {
+    unsafe { crate::pg::externs::ReadNextFullTransactionId() }
 }
 #[cfg(feature = "host-pg")]
 pub use crate::pg::externs::{

@@ -293,10 +293,6 @@ SiftStatus sift_pg_f2agg_text_bytes_equal(uint32 w_1, bool *b_0, SiftErrBuf *err
 		Oid			cid = (Oid) w_1;
 		(*b_0) = sift_text_bytes_equal(cid);
 	); }
-SiftStatus sift_pg_f2agg_expr_type(void *p_0, uint32 *w_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		const Node *n = (const Node *) p_0;
-		(void) ((void) ((*w_0) = exprType(n)));
-	); }
 SiftStatus sift_pg_f2agg_is_orclause_40_4(void **p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const Node *n = (const Node *) (*p_0);
 		(void) ((void) ((*b_0) = is_orclause(n), (*p_0) = (*b_0) ? ((const BoolExpr *) n)->args : NULL));
@@ -315,8 +311,6 @@ SiftStatus sift_pg_f2agg_agg_node_may_raise(void *p_0, bool *b_0, SiftErrBuf *er
 SiftStatus sift_pg_f2agg_agg_node_has_exec_param(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = agg_node_has_exec_param((Node *) p_0))); }
 SiftStatus sift_pg_f2agg_agg_node_alone(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = agg_node_alone((Node *) p_0))); }
 SiftStatus sift_pg_f2agg_agg_cells_pgexpr_ok(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_agg_cells_pgexpr_ok((const Node *) p_0))); }
-SiftStatus sift_pg_f2agg_contain_subplans(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = contain_subplans((Node *) p_0))); }
-SiftStatus sift_pg_f2agg_contain_volatile_functions(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = contain_volatile_functions((Node *) p_0))); }
 SiftStatus sift_pg_f2agg_agg_coll_det(uint32 w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = agg_coll_det((Oid) w_1))); }
 SiftStatus sift_pg_f2agg_contain_var_clause(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = contain_var_clause((Node *) p_0))); }
 SiftStatus sift_pg_f2agg_agg_date_in_range(void *p_0, int64 i_0, int64 i_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = agg_date_in_range((Node *) p_0, i_0, i_1, false, NULL, NIL))); }
