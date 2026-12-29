@@ -242,35 +242,22 @@ pub(crate) unsafe fn sift_host_derived_read_link_page_raw(
         Ok(())
     });
 }
-pub(crate) unsafe fn sift_host_derived_run_with_try_post(
-    body: unsafe fn(*mut c_void),
-    on_catch_pre: Option<unsafe fn(*mut c_void)>,
-    on_catch_post: Option<unsafe fn(*mut c_void)>,
-    ctx: *mut c_void,
+pub(crate) fn run_with_try_with<S, F: FnOnce(&mut S) + Copy>(
+    state: &mut S,
+    body: F,
+    on_catch: impl FnOnce(&mut S),
 ) {
-    unsafe {
-        pg_call(|| {
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || body(ctx));
-            if st != SiftStatus::Ok {
-                if let Some(f) = on_catch_pre {
-                    f(ctx);
-                }
-                if let Some(f) = on_catch_post {
-                    f(ctx);
-                }
-                return Err(crate::guard::err_from_buf(st, &eb));
-            }
-            Ok(())
-        });
-    }
-}
-pub(crate) unsafe fn sift_host_derived_run_with_try(
-    body: unsafe fn(*mut c_void),
-    on_catch: unsafe fn(*mut c_void),
-    ctx: *mut c_void,
-) {
-    unsafe { sift_host_derived_run_with_try_post(body, Some(on_catch), None, ctx) };
+    pg_call(|| {
+        let state_ptr: *mut S = state;
+        let mut eb = sift_abi::SiftErrBuf::default();
+        let st =
+            unsafe { sift_pg_f2_storage::host::host_try_unit(&mut eb, || body(&mut *state_ptr)) };
+        if st != SiftStatus::Ok {
+            on_catch(state);
+            return Err(crate::guard::err_from_buf(st, &eb));
+        }
+        Ok(())
+    });
 }
 pub(crate) fn sift_host_derived_ledger_crash_and_phase(which: c_int, cond: bool) {
     pg_call(|| {

@@ -25,6 +25,7 @@ use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_LEAF_BASE};
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::api::build_cube::sift_part_view_section;
 use crate::f2::preagg::api::build_idx::{sift_dicts_section, sift_part_write};
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{
     SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_LOOKUP_REFS,
     SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS, SIFT_LDEP_HDR_HAS_RDEP, SIFT_MLU_DIRTY,
@@ -74,8 +75,8 @@ unsafe extern "C" {
 use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
 use crate::f2::preagg::api::build_idx::sift_uncommitted_guard_track_part;
 use crate::f2::preagg::common::{
-    MemoryContextDelete, MemoryContextReset, bms_add_member, bms_is_member, bms_next_member,
-    sift_f2c_phase_visit, sift_manifest_new_gen,
+    MemoryContextDelete, MemoryContextReset, bms_add_member, bms_is_member, sift_f2c_phase_visit,
+    sift_manifest_new_gen,
 };
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use sift_pg_core::sys::runtime::spool::sift_spool_write;
@@ -118,8 +119,7 @@ unsafe fn corr_intern_one(c: &mut CorrDictExtendCtx, leaf: c_int, s: &[u8]) -> b
         let mut code = 0u32;
         if c.images.is_null() {
             let ncols = (*c.spec).plan.ncols as usize;
-            c.new_dicts = host_alloc_bytes(ncols.max(1) * size_of::<*const SiftDictEnc>(), true)
-                .cast::<*const SiftDictEnc>();
+            c.new_dicts = host_alloc_array::<*const SiftDictEnc>(ncols, true);
             c.images = sift_preagg_images_begin(
                 (*c.spec).dict_leaves.cast(),
                 (*c.spec).plan.ncols,
@@ -190,7 +190,7 @@ unsafe fn union_dictionary(
     unsafe {
         let parts = host_alloc_bytes(n.max(1) * size_of::<*const c_void>(), false)
             .cast::<*const sift_pg_col::host::types::CSiftPart>();
-        let codes = host_alloc_bytes(n.max(1) * size_of::<*const u32>(), true).cast::<*const u32>();
+        let codes = host_alloc_array::<*const u32>(n, true);
         for p in 0..n {
             *parts.add(p) = (*inputs.add(p)).part.cast();
         }
@@ -225,13 +225,8 @@ unsafe fn extend_dicts_with_corrs(
             images: ptr::null_mut(),
             new_dicts: ptr::null_mut(),
         };
-        let is_dict = host_alloc_bytes(ncols.max(1), true).cast::<bool>();
-        let mut leaf = -1;
-        loop {
-            leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
-            if leaf < 0 {
-                break;
-            }
+        let is_dict = host_alloc_array::<bool>(ncols, true);
+        for leaf in sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast()) {
             if (leaf as usize) < ncols {
                 *is_dict.add(leaf as usize) = true;
             }
@@ -259,12 +254,7 @@ unsafe fn extend_dicts_with_corrs(
         if !sift_preagg_images_finish(ctx.images.cast(), ctx.grown.cast(), ctx.new_dicts) {
             return false;
         }
-        let mut g_leaf = -1;
-        loop {
-            g_leaf = bms_next_member(ctx.grown.cast(), g_leaf);
-            if g_leaf < 0 {
-                break;
-            }
+        for g_leaf in sift_pg_base::pg::ast::bms_iter(ctx.grown.cast()) {
             let ul = g_leaf as usize;
             let old_d = *dicts.add(ul);
             let new_d = *ctx.new_dicts.add(ul);
@@ -326,12 +316,9 @@ pub(super) unsafe fn merge_opened_parts(
 ) -> bool {
     unsafe {
         let (nu, ncols) = (n as usize, (*spec).plan.ncols as usize);
-        let inputs = host_alloc_bytes(nu.max(1) * size_of::<PreaggMergeInput>(), false)
-            .cast::<PreaggMergeInput>();
-        let parts = host_alloc_bytes(nu.max(1) * size_of::<CPreaggMergePart>(), false)
-            .cast::<CPreaggMergePart>();
-        let dicts = host_alloc_bytes(ncols.max(1) * size_of::<*mut SiftDictEnc>(), true)
-            .cast::<*mut SiftDictEnc>();
+        let inputs = host_alloc_array::<PreaggMergeInput>(nu, false);
+        let parts = host_alloc_array::<CPreaggMergePart>(nu, false);
+        let dicts = host_alloc_array::<*mut SiftDictEnc>(ncols, true);
         let dictionaries = SiftPreaggMergeDictsC {
             base: dicts.cast(),
             derived: ptr::null(),
@@ -359,8 +346,7 @@ pub(super) unsafe fn merge_opened_parts(
             }
         }
         for i in 0..nu {
-            let codes =
-                host_alloc_bytes(ncols.max(1) * size_of::<*const u32>(), true).cast::<*const u32>();
+            let codes = host_alloc_array::<*const u32>(ncols, true);
             inputs.add(i).write(PreaggMergeInput {
                 part: (*src_parts.add(i)).cast(),
                 codes,
@@ -378,12 +364,7 @@ pub(super) unsafe fn merge_opened_parts(
             });
             pin.nrows += *src_nrows.add(i);
         }
-        let mut leaf = -1;
-        loop {
-            leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
-            if leaf < 0 {
-                break;
-            }
+        for leaf in sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast()) {
             let ul = leaf as usize;
             if base_dict_ref {
                 if base.is_null()
@@ -452,8 +433,7 @@ pub(super) unsafe fn merge_opened_parts(
             sec[0].len = corr_len;
         }
         if !rollup_tags.is_null() {
-            let rparts = host_alloc_bytes(nu.max(1) * size_of::<CPreaggMergePart>(), false)
-                .cast::<CPreaggMergePart>();
+            let rparts = host_alloc_array::<CPreaggMergePart>(nu, false);
             for i in 0..nu {
                 let p = sift_preagg_part_open_section(
                     index,

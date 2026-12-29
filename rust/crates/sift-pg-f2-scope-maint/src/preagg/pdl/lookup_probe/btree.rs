@@ -283,8 +283,7 @@ pub(crate) fn derived_lookup_plan_rs(
     let oids = il;
     let mut best = BtreeCand::default();
     let mut blocked = false;
-    for i in 0..list_len(oids.cast()) {
-        let oid = list_nth_oid(oids.cast(), i);
+    for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(oids.cast()) } {
         let (ok, idx) = list_lookup_open_index_rs(oid, false)?;
         if !ok {
             blocked = true;

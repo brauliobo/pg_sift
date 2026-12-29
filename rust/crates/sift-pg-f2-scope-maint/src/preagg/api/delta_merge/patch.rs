@@ -1,4 +1,5 @@
 use super::*;
+use crate::f2::preagg::common::host_alloc_array;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 pub(super) unsafe fn read_rows(
@@ -64,8 +65,7 @@ pub(super) unsafe fn read_rows(
                 if dptr.is_null() {
                     return false;
                 }
-                let dstr_buf =
-                    host_alloc_bytes(cap * size_of::<SiftStrCellC>(), false).cast::<SiftStrCellC>();
+                let dstr_buf = host_alloc_array::<SiftStrCellC>(cap, false);
                 (*rv).dstr[d] = dstr_buf;
                 if !read_col_points(
                     v,
@@ -95,11 +95,11 @@ pub(super) unsafe fn read_rows(
             }
             let cap = (if emeas[m] { nerows } else { u32::from(nrows) }).max(1) as usize;
             let is_f = cdr.meas_kind[m] >= SIFT_PMEAS_F4;
-            (*rv).mnull[m] = host_alloc_bytes(cap, false).cast::<bool>();
+            (*rv).mnull[m] = host_alloc_array::<bool>(cap, false);
             if is_f {
-                (*rv).fval[m] = host_alloc_bytes(cap * size_of::<f64>(), false).cast::<f64>();
+                (*rv).fval[m] = host_alloc_array::<f64>(cap, false);
             } else {
-                (*rv).ival[m] = host_alloc_bytes(cap * size_of::<i64>(), false).cast::<i64>();
+                (*rv).ival[m] = host_alloc_array::<i64>(cap, false);
             }
             if !read_col_points(
                 v,
@@ -144,8 +144,7 @@ pub(super) unsafe fn read_rows(
             && rr.per_fact
         {
             let cap = (if eenum { nerows } else { u32::from(nrows) }).max(1) as usize;
-            let enum_buf =
-                host_alloc_bytes(cap * size_of::<SiftStrCellC>(), false).cast::<SiftStrCellC>();
+            let enum_buf = host_alloc_array::<SiftStrCellC>(cap, false);
             (*rv).enum_str = enum_buf;
             if !read_col_points(
                 v,
@@ -181,8 +180,7 @@ unsafe fn load_patch_inputs_arr(
         return true;
     }
     unsafe {
-        let arr = host_alloc_bytes((n as usize) * size_of::<SiftContribPatchInputC>(), true)
-            .cast::<SiftContribPatchInputC>();
+        let arr = host_alloc_array::<SiftContribPatchInputC>(n as usize, true);
         for i in 0..(n as usize) {
             if !load_patch_input(index, *parts.add(i), ncols, arr.add(i)) {
                 return false;
@@ -210,8 +208,7 @@ unsafe fn load_patch_input(
             return false;
         }
         let dicts = if ncols > 0 {
-            host_alloc_bytes((ncols as usize) * size_of::<*const SiftPartDictC>(), true)
-                .cast::<*const SiftPartDictC>()
+            host_alloc_array::<*const SiftPartDictC>(ncols as usize, true)
         } else {
             ptr::null_mut()
         };

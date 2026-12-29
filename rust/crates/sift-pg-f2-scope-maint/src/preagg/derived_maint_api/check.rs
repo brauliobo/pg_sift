@@ -1,4 +1,5 @@
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_check_interrupts, sift_host_derived_check_kind,
     sift_host_derived_check_run_steps, sift_host_derived_corrupt, sift_host_derived_corrupt_fmt,
@@ -246,11 +247,9 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                                     bp_gens,
                                 );
                                 let cap = bp_ngens.max(1) as usize;
-                                bp_found = host_alloc_bytes(cap, true).cast::<bool>();
-                                bp_descs = host_alloc_bytes(cap * size_of::<SiftPartDesc>(), true)
-                                    .cast::<SiftPartDesc>();
-                                bp_pids =
-                                    host_alloc_bytes(cap * size_of::<u32>(), true).cast::<u32>();
+                                bp_found = host_alloc_array::<bool>(cap, true);
+                                bp_descs = host_alloc_array::<SiftPartDesc>(cap, true);
+                                bp_pids = host_alloc_array::<u32>(cap, true);
                                 sift_host_derived_check_collect_base_parts(
                                     dv_info.rel.cast(),
                                     bp_gens,

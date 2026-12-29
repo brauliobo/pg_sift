@@ -1,5 +1,6 @@
 use crate::c::{sift_host_hash_bytes, sift_host_hash_bytes_ext};
-use crate::host::{host_alloc_bytes, host_free_ptr, sift_deps_pool_parse};
+use crate::f2::preagg::common::host_alloc_array;
+use crate::host::{host_free_ptr, sift_deps_pool_parse};
 use crate::preagg::{
     F2C_PV_LDEP_BLOOM, F2C_PV_LDEP_GRAN_FINISH, F2C_PV_LDEP_INTERSECT, F2C_PV_LDEP_MAP_HASH,
     F2C_PV_LDEP_RANGE_OVERLAP, F2C_PV_LDEP_SORT_UNIQUE, F2C_PV_LDEP_V2_CONTAINS,
@@ -543,7 +544,7 @@ unsafe fn deps_vec_push(arr: &mut *mut i64, n: &mut u32, cap: &mut u32, val: i64
         f2c_phase_visit(F2C_PV_LDEP_VEC_PUSH);
         if *n == *cap {
             let next = if *cap == 0 { 16 } else { *cap * 2 };
-            let dst = host_alloc_bytes((next as usize) * size_of::<i64>(), false).cast::<i64>();
+            let dst = host_alloc_array::<i64>(next as usize, false);
             if !(*arr).is_null() && *n > 0 {
                 ptr::copy_nonoverlapping(*arr, dst, *n as usize);
                 host_free_ptr(*arr);

@@ -282,29 +282,21 @@ unsafe fn cursor_leaf_bsearch(
 ) -> *const SiftDerivedRecord {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CURSOR_LEAF_BSEARCH);
     unsafe {
-        let leaf = cursor_leaf_ptr(cursor.cast_mut());
-        let (cnt, mut lo) = ((*cursor).count, 0);
-        let mut hi = cnt;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let r = &*leaf.add(mid as usize);
-            if r.link.src_gen < pgen
+        let leaves = opt_slice(
+            cursor_leaf_ptr(cursor.cast_mut()),
+            (*cursor).count.max(0) as usize,
+        );
+        let idx = leaves.partition_point(|r| {
+            r.link.src_gen < pgen
                 || (r.link.src_gen == pgen && record_end(ledger, r) <= u64::from(granule))
-            {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        if lo < cnt {
-            let r = &*leaf.add(lo as usize);
-            if r.link.src_gen == pgen
-                && r.granule <= granule
-                && record_end(ledger, r) > u64::from(granule)
-            {
-                result.write(*r);
-                return result;
-            }
+        });
+        if let Some(r) = leaves.get(idx)
+            && r.link.src_gen == pgen
+            && r.granule <= granule
+            && record_end(ledger, r) > u64::from(granule)
+        {
+            result.write(*r);
+            return result;
         }
         ptr::null()
     }
@@ -408,7 +400,7 @@ pub unsafe extern "C" fn sift_derived_cursor_open(
         let leaf_cap = if v4 { V4_LEAF_LZ4_CAP } else { LEAF_CAP };
         let alloc_sz = size_of::<CSiftDerivedCursor>() + leaf_cap * size_of::<SiftDerivedRecord>();
         let cursor = host_alloc_bytes(alloc_sz, true).cast::<CSiftDerivedCursor>();
-        ptr::write_bytes(ledger, 0, 1);
+        *ledger = sift_pg_base::zero::FromZeros::new_zeroed();
         (*cursor).index = index;
         (*cursor).generation = mi.derived_link_gen;
         (*cursor).packed = (mi.compat_flags & SIFT_F21_PREAGG_GRANULE_RANGES) != 0;
@@ -451,7 +443,7 @@ unsafe fn seek_node(
         let fan = (*cursor).shape.fan;
         seek_node(cursor, ledger, level + 1, at / fan);
         let blk = (*cursor).branch.v2[level as usize][(at % fan) as usize];
-        let mut page = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+        let mut page = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
         page.header = ledger.header;
         read_cursor_node(
             (*cursor).index,
@@ -513,7 +505,8 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
                 at = at * (*cursor).shape.fan + lo;
                 if (*cursor).ordinal[(level - 1) as usize] != at {
                     let child_blk = (*entries.add(lo as usize)).child_blk;
-                    let mut page = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+                    let mut page =
+                        <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
                     page.header = lr.header;
                     read_cursor_node(
                         (*cursor).index,

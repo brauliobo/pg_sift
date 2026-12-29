@@ -16,20 +16,20 @@ macro_rules! read {
         }
     }
 }
-pg_read_fn!(sift_pdl_rel_oid(p0: *const c_void) -> u32 => if p0.is_null() { 0 } else { sys::pg_relation_id(p0.cast()) });
-pg_read_fn!(sift_pdl_rel_am(p0: *const c_void) -> u32 => sys::pg_pg_class_am(sys::pg_relation_class(p0.cast())));
-pg_read_fn!(sift_pdl_rel_kind(p0: *const c_void) -> u64 => u64::from(sys::pg_pg_class_relkind(sys::pg_relation_class(p0.cast()))));
+pg_read_fn!(rel_oid(p0: *const sift_abi::HostRel) -> u32 => if p0.is_null() { 0 } else { sys::pg_relation_id(p0.cast()) });
+pg_read_fn!(rel_am(p0: *const sift_abi::HostRel) -> u32 => sys::pg_pg_class_am(sys::pg_relation_class(p0.cast())));
+pg_read_fn!(rel_kind(p0: *const sift_abi::HostRel) -> u64 => u64::from(sys::pg_pg_class_relkind(sys::pg_relation_class(p0.cast()))));
 pg_read_fn!(sift_pdl_persistence(p0: *const c_void) -> u64 => u64::from(sys::pg_pg_class_persistence(sys::pg_relation_class(p0.cast()))));
 pg_read_fn!(sift_pdl_is_partition(p0: *const c_void) -> u64 => u64::from(sys::pg_pg_class_ispartition(sys::pg_relation_class(p0.cast()))));
 read!(sift_pdl_owner(p0: *const c_void) -> u64);
-pg_read_fn!(sift_pdl_rel_name(p0: *const c_void) -> *const c_char => pge::sift_r3_host_rel_name(p0.cast_mut().cast()));
-pg_read_fn!(sift_pdl_rel_options(p0: *const c_void) -> *const c_void => sys::pg_relation_options(p0.cast()).cast());
+pg_read_fn!(rel_name_ptr(p0: *const sift_abi::HostRel) -> *const c_char => pge::sift_r3_host_rel_name(p0.cast_mut()));
+pg_read_fn!(rel_options(p0: *const sift_abi::HostRel) -> *const c_void => sys::pg_relation_options(p0.cast()).cast());
 pg_read_fn!(sift_pdl_rel_number(p0: *const c_void) -> u32 => p0.cast::<u8>().byte_add(sys::pg_layout().relation_number).cast::<u32>().read_unaligned());
 pg_read_fn!(sift_pdl_tablespace(p0: *const c_void) -> u32 => p0.cast::<u8>().byte_add(sys::pg_layout().relation_spc).cast::<u32>().read_unaligned());
 pg_read_fn!(sift_pdl_database(p0: *const c_void) -> u32 => p0.cast::<u8>().byte_add(sys::pg_layout().relation_db).cast::<u32>().read_unaligned());
-pg_read_fn!(sift_pdl_indrelid(p0: *const c_void) -> u32 => { let i = sys::pg_relation_index(p0.cast()); if i.is_null() { 0 } else { sys::pg_pg_index_indrelid(i) } });
+pg_read_fn!(rel_indrelid(p0: *const sift_abi::HostRel) -> u32 => { let i = sys::pg_relation_index(p0.cast()); if i.is_null() { 0 } else { sys::pg_pg_index_indrelid(i) } });
 read!(sift_pdl_index_flags(p0: *const c_void) -> u64);
-pg_read_fn!(sift_pdl_natts(p0: *const c_void) -> i32 => sys::pg_tupdesc_natts(sys::pg_relation_desc(p0.cast())));
+pg_read_fn!(rel_natts(p0: *const sift_abi::HostRel) -> i32 => sys::pg_tupdesc_natts(sys::pg_relation_desc(p0.cast())));
 pg_read_fn!(sift_pdl_index_natts(p0: *const c_void) -> u64 => sys::pg_pg_index_natts(sys::pg_relation_index(p0.cast())) as u64);
 pg_read_fn!(sift_pdl_index_nkeys(p0: *const c_void) -> u64 => sys::pg_pg_index_nkeyatts(sys::pg_relation_index(p0.cast())) as u64);
 read!(sift_pdl_indkey(p0: *const c_void) -> *const i16);
@@ -37,7 +37,7 @@ pg_read_fn!(sift_pdl_indoption(p0: *const c_void) -> *const i16 => sys::pg_relat
 read!(sift_pdl_indcollation(p0: *const c_void) -> *const u32);
 read!(sift_pdl_opfamily(p0: *const c_void) -> *const u32);
 pg_read_fn!(sift_pdl_opcintype(p0: *const c_void) -> *const u32 => sys::pg_relation_opcintype(p0.cast()));
-pg_read_fn!(sift_pdl_blocks(p0: *const c_void) -> u32 => pgs::RelationGetNumberOfBlocksInFork(p0.cast_mut().cast(), sys::pg_layout().main_forknum));
+pg_read_fn!(rel_nblocks(p0: *const sift_abi::HostRel) -> u32 => pgs::RelationGetNumberOfBlocksInFork(p0.cast_mut(), sys::pg_layout().main_forknum));
 pg_read_fn!(sift_pdl_attname(p0: *const c_void, p1: usize) -> *const c_char => sys::pg_tupdesc_full_attr(sys::pg_relation_desc(p0.cast()), p1).cast::<u8>().byte_add(sys::pg_layout().att_name).cast());
 pg_read_fn!(sift_pdl_atttype(p0: *const c_void, p1: usize) -> u64 => u64::from(sys::pg_att_type(sys::pg_tupdesc_full_attr(sys::pg_relation_desc(p0.cast()), p1))));
 pg_read_fn!(sift_pdl_not_null(p0: *const c_void, p1: usize) -> u64 => u64::from(sys::pg_att_notnull(sys::pg_tupdesc_full_attr(sys::pg_relation_desc(p0.cast()), p1))));
@@ -80,10 +80,10 @@ read!(sift_pdl_max_dims() -> c_int);
 read!(sift_pdl_max_measures() -> c_int);
 read!(sift_pdl_max_leaves() -> c_int);
 read!(sift_pdl_max_offset() -> u64);
-pg_read_fn!(sift_pdl_list_len(p0: *const c_void) -> i32 => sys::pg_list_len(p0.cast()) as i32);
-pg_read_fn!(sift_pdl_list_oid(p0: *const c_void, p1: usize) -> u32 => sift_pg_base::pg::list_nth_oid(p0.cast(), p1).unwrap_or(0));
-pg_read_fn!(sift_pdl_list_ptr(p0: *const c_void, p1: usize) -> *mut c_void => sift_pg_base::pg::list_nth(p0.cast(), p1).unwrap_or(core::ptr::null_mut()));
-pg_read_fn!(sift_pdl_bms_next(p0: *const sift_abi::PgBitmapset, p1: usize) -> i32 => pge::bms_next_member(p0, p1 as c_int));
+pg_read_fn!(list_len(p0: *const sift_abi::PgList) -> i32 => sys::pg_list_len(p0.cast()) as i32);
+pg_read_fn!(list_nth_oid(p0: *const sift_abi::PgList, p1: i32) -> u32 => sift_pg_base::pg::list_nth_oid(p0, p1 as usize).unwrap_or(0));
+pg_read_fn!(list_nth_ptr(p0: *const sift_abi::PgList, p1: i32) -> *mut c_void => sift_pg_base::pg::list_nth(p0, p1 as usize).unwrap_or(core::ptr::null_mut()));
+pg_read_fn!(bms_next(p0: *const sift_abi::PgBitmapset, p1: i32) -> i32 => pge::bms_next_member(p0, p1 as c_int));
 pg_read_fn!(sift_pdl_bms_has(p0: *const c_void, p1: usize) -> u64 => u64::from(pge::bms_is_member(p1 as c_int, p0.cast())));
 pg_read_fn!(sift_pdl_concurrent(p0: *const c_void) -> u64 => u64::from(p0.cast::<u8>().byte_add(sys::pg_layout().index_concurrent).cast::<bool>().read()));
 pg_read_fn!(sift_pdl_workers(p0: *const c_void) -> i32 => sys::pg_iinfo_parallel_workers(p0.cast()));

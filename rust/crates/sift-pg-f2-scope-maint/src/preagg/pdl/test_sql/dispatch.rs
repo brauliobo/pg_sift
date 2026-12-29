@@ -4,6 +4,30 @@ use crate::preagg::pdl::test_sql::*;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 
+fn with_derived_ledger<R>(
+    oid: u32,
+    lock: u64,
+    guard_horizon: bool,
+    f: impl FnOnce(*mut c_void, &mut CColMetaPageData, &mut SiftDerivedLedger) -> Result<R, SiftError>,
+) -> Result<R, SiftError> {
+    let index = sift_pdl_pg_index_open(u64::from(oid), lock, u64::from(true))?;
+    let guarded = if guard_horizon {
+        sift_pdl_pg_horizon_read_guard(index)? != 0
+    } else {
+        false
+    };
+    let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
+    sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
+    let mut ledger = <SiftDerivedLedger as FromZeros>::new_zeroed();
+    unsafe { sift_derived_ledger_read(index.cast(), (&raw const meta).cast(), &mut ledger, false) };
+    let res = f(index, &mut meta, &mut ledger);
+    if guard_horizon {
+        let _ = sift_pdl_pg_horizon_read_unguard(index, u64::from(guarded));
+    }
+    let _ = sift_pdl_pg_index_close(index, lock);
+    res
+}
+
 pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Result<u64, SiftError> {
     let (nargs, args, isnull) = fc_args(fcinfo);
     match id {
@@ -85,21 +109,10 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             result_row(fcinfo, &v, &[false; 7])
         }
         6 => {
-            let index = sift_pdl_pg_index_open(
-                u64::from(args[0] as u32),
-                PDL_ACCESS_SHARE_LOCK,
-                u64::from(true),
-            )?;
-            let hg = sift_pdl_pg_horizon_read_guard(index)?;
-            let guarded = hg != 0;
-            let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
-            sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
-            let mut ledger = <SiftDerivedLedger as FromZeros>::new_zeroed();
-            unsafe {
-                sift_derived_ledger_read(index.cast(), (&raw const meta).cast(), &mut ledger, false)
-            };
-            sift_pdl_pg_horizon_read_unguard(index, u64::from(guarded))?;
-            sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK)?;
+            let ledger =
+                with_derived_ledger(args[0] as u32, PDL_ACCESS_SHARE_LOCK, true, |_, _, l| {
+                    Ok(*l)
+                })?;
             if ledger.validated.count != 1 || ledger.n == 0 {
                 ereport_err(
                     PDL_ERR_INVALID_PARAM,
@@ -119,92 +132,83 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
         }
         7 => {
             let legacy = args[1] as i32;
-            let index = sift_pdl_pg_index_open(
-                u64::from(args[0] as u32),
+            with_derived_ledger(
+                args[0] as u32,
                 PDL_SHARE_UPDATE_EXCL_LOCK,
-                u64::from(true),
-            )?;
-            let am = rel_am(index.cast_const().cast());
-            if am != sift_pdl_proj_am() && am != sift_pdl_preagg_am() {
-                ereport_err(
-                    PDL_ERR_WRONG_OBJ_TYPE,
-                    "expected a projection or preaggregate",
-                    None,
-                    None,
-                )?;
-            }
-            let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
-            let _ = sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
-            let mut ledger = <SiftDerivedLedger as FromZeros>::new_zeroed();
-            unsafe {
-                sift_derived_ledger_read(index.cast(), (&raw const meta).cast(), &mut ledger, false)
-            };
-            if legacy != 0 {
-                let mut next = ledger;
-                next.legacy = legacy;
-                next.validated = Default::default();
-                let mut gbuf = [0u64; 175];
+                false,
+                |index, meta, ledger| {
+                    let am = rel_am(index.cast_const().cast());
+                    if am != sift_pdl_proj_am() && am != sift_pdl_preagg_am() {
+                        ereport_err(
+                            PDL_ERR_WRONG_OBJ_TYPE,
+                            "expected a projection or preaggregate",
+                            None,
+                            None,
+                        )?;
+                    }
+                    if legacy != 0 {
+                        let mut next = *ledger;
+                        next.legacy = legacy;
+                        next.validated = Default::default();
+                        let mut gbuf = [0u64; 175];
+                        sift_pdl_pg_uncommitted_guard_init(gbuf.as_mut_ptr().cast(), index)?;
+                        unsafe {
+                            sift_derived_ledger_write(
+                                index.cast(),
+                                &next,
+                                ledger,
+                                gbuf.as_mut_ptr().cast(),
+                            )
+                        };
+                        let _ = sift_pdl_pg_col_meta_read(
+                            index,
+                            (meta as *mut CColMetaPageData).cast(),
+                        )?;
+                        unsafe {
+                            sift_derived_ledger_read(
+                                index.cast(),
+                                (meta as *const CColMetaPageData).cast(),
+                                ledger,
+                                false,
+                            )
+                        };
+                    }
+                    Ok(if ledger.v3 {
+                        60
+                    } else if ledger.keyed {
+                        22
+                    } else if ledger.directory {
+                        21
+                    } else {
+                        20
+                    })
+                },
+            )
+        }
+        8 => with_derived_ledger(
+            args[0] as u32,
+            PDL_SHARE_UPDATE_EXCL_LOCK,
+            false,
+            |index, _, ledger| {
+                if rel_am(index.cast_const().cast()) != sift_pdl_scope_am() {
+                    ereport_err(PDL_ERR_WRONG_OBJ_TYPE, "expected a scope", None, None)?;
+                }
+                let mut next = *ledger;
+                next.links_base_rows = false;
+                next.header.total_linked_rows = 0;
+                for rec in unsafe { opt_slice(ledger.records, ledger.n as usize) } {
+                    if rec.link.src_gen < SIFT_DERIVED_CONTRIB_GEN_BASE {
+                        next.header.total_linked_rows += rec.part.nrows;
+                    }
+                }
+                let mut gbuf = [0u8; 1400];
                 sift_pdl_pg_uncommitted_guard_init(gbuf.as_mut_ptr().cast(), index)?;
                 unsafe {
-                    sift_derived_ledger_write(
-                        index.cast(),
-                        &next,
-                        &ledger,
-                        gbuf.as_mut_ptr().cast(),
-                    )
+                    sift_derived_ledger_write(index.cast(), &next, ledger, gbuf.as_mut_ptr().cast())
                 };
-                let _ = sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
-                unsafe {
-                    sift_derived_ledger_read(
-                        index.cast(),
-                        (&raw const meta).cast(),
-                        &mut ledger,
-                        false,
-                    )
-                };
-            }
-            sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
-            Ok(if ledger.v3 {
-                60
-            } else if ledger.keyed {
-                22
-            } else if ledger.directory {
-                21
-            } else {
-                20
-            })
-        }
-        8 => {
-            let index = sift_pdl_pg_index_open(
-                u64::from(args[0] as u32),
-                PDL_SHARE_UPDATE_EXCL_LOCK,
-                u64::from(true),
-            )?;
-            if rel_am(index.cast_const().cast()) != sift_pdl_scope_am() {
-                ereport_err(PDL_ERR_WRONG_OBJ_TYPE, "expected a scope", None, None)?;
-            }
-            let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
-            sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
-            let mut ledger = <SiftDerivedLedger as FromZeros>::new_zeroed();
-            unsafe {
-                sift_derived_ledger_read(index.cast(), (&raw const meta).cast(), &mut ledger, false)
-            };
-            let mut next = ledger;
-            next.links_base_rows = false;
-            next.header.total_linked_rows = 0;
-            for rec in unsafe { opt_slice(ledger.records, ledger.n as usize) } {
-                if rec.link.src_gen < SIFT_DERIVED_CONTRIB_GEN_BASE {
-                    next.header.total_linked_rows += rec.part.nrows;
-                }
-            }
-            let mut gbuf = [0u8; 1400];
-            sift_pdl_pg_uncommitted_guard_init(gbuf.as_mut_ptr().cast(), index)?;
-            unsafe {
-                sift_derived_ledger_write(index.cast(), &next, &ledger, gbuf.as_mut_ptr().cast())
-            };
-            sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
-            Ok(next.header.total_linked_rows)
-        }
+                Ok(next.header.total_linked_rows)
+            },
+        ),
         9 => {
             let v = unsafe {
                 [

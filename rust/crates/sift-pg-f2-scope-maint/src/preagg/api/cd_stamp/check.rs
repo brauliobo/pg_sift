@@ -281,14 +281,15 @@ pub(crate) unsafe fn sift_preagg_cd_part_dv(
         if hdr.is_null() {
             return ptr::null();
         }
-        sift_host_preagg_cd_part_dv_deser(
-            hdr,
+        crate::f2::preagg::pdl::preagg::sift_host_preagg_cd_part_dv_deser(
+            hdr.cast(),
             len,
             (*old).link.src_gen,
             (*old).link.src_dv_gen,
             dir,
             ng,
         )
+        .cast()
     }
 }
 pub(crate) unsafe fn sift_preagg_dicts_match(
@@ -307,13 +308,8 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
         if ((*old).link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
             return true;
         }
-        let dict_leaves = (*spec).dict_leaves;
-        let (mut all_same, mut leaf) = (true, -1);
-        loop {
-            leaf = bms_next_member(dict_leaves.cast(), leaf);
-            if leaf < 0 {
-                break;
-            }
+        let mut all_same = true;
+        for leaf in sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast()) {
             if bms_is_member(leaf, local.cast()) {
                 continue;
             }

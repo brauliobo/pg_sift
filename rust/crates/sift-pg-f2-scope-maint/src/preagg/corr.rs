@@ -400,7 +400,7 @@ pub(crate) unsafe fn sift_rs_preagg_synopsis_to_family_meta(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let out_ref = {
-            ptr::write_bytes(out, 0, 1);
+            *out = sift_pg_base::zero::FromZeros::new_zeroed();
             &mut *out
         };
         let Some(s) = syn.as_ref() else {

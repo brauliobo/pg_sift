@@ -1,5 +1,4 @@
 use super::distinct::SiftDictEnc;
-use super::host_err_from_buf;
 use super::ops::SiftCompactLineageGranC;
 use super::soa_pack::SiftPreaggSketchSpec;
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -47,12 +46,10 @@ unsafe fn read_dist_via_cb(
             mode: dref.mode,
             count: dref.count,
         };
-        let (mut ptr_out, mut need_free, mut eb) =
-            (core::ptr::null(), false, SiftErrBuf::default());
-        let rc = dist_read(io_ctx, &cref, &mut ptr_out, &mut need_free, &mut eb);
-        if rc != SiftStatus::Ok {
-            return Err(host_err_from_buf(rc, &eb));
-        }
+        let (mut ptr_out, mut need_free) = (core::ptr::null(), false);
+        crate::f2::preagg::common::try_host_status(|eb| {
+            dist_read(io_ctx, &cref, &mut ptr_out, &mut need_free, eb)
+        })?;
         if ptr_out.is_null() || dref.len == 0 {
             return Ok(Vec::new());
         }
@@ -86,10 +83,6 @@ unsafe fn merge_dict_len(dicts: *const SiftPreaggMergeDictsC, leaf: u16) -> Opti
             (!dp.is_null()).then(|| (*dp).n)
         }
     }
-}
-#[inline]
-fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
-    host_err_from_buf(st, eb)
 }
 pub(crate) unsafe fn sift_rs_preagg_merge_groups_new(
     cd: *const SiftPreaggCubeDesc,
@@ -150,9 +143,9 @@ pub(crate) unsafe fn sift_rs_preagg_merge_granule(
         let dict_cb = |leaf: u16| -> Option<u32> { merge_dict_len(dicts, leaf) };
         let mut read_sketch_cb = |off: u32, len: u32| -> Result<Vec<u8>, SiftError> {
             let mut ptr_out = core::ptr::null();
-            let mut eb = SiftErrBuf::default();
-            let rc = sketch_read(io_ctx, off, len, &mut ptr_out, &mut eb);
-            rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
+            crate::f2::preagg::common::try_host_status(|eb| {
+                sketch_read(io_ctx, off, len, &mut ptr_out, eb)
+            })?;
             if ptr_out.is_null() || len == 0 {
                 return Ok(Vec::new());
             }

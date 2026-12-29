@@ -341,8 +341,8 @@ pub(super) fn match_const_scankey(
             *(sift_pdl_indcollation(idx.cast())).add(col),
         )
     };
-    for ci in 0..list_len(qual.cast()) {
-        let clause = list_nth_ptr(qual.cast(), ci);
+    for clause in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(qual.cast()) }
+    {
         let tag = sift_pdl_node_tag(clause);
         if tag == 12 {
             let mut oo = [0u64; 4];

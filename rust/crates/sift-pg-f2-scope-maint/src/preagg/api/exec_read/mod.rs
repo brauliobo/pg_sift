@@ -1,4 +1,5 @@
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::pdl::derived_run::sift_derived_predicate_begin;
 use crate::f2::preagg::pdl::preagg::sift_host_preagg_repalloc;
 pub use sift_pg_agg_abi::externs::pnstrdup;
@@ -168,7 +169,7 @@ unsafe fn sift_granule_array_layout(
 }
 use crate::f2::preagg::common::{
     MemoryContextAllocHuge, MemoryContextAllocZero, MemoryContextReset, bms_is_member,
-    bms_next_member, sift_f2c_phase_visit,
+    sift_f2c_phase_visit,
 };
 #[inline]
 unsafe fn sift_part_read_granule_into(
@@ -209,16 +210,8 @@ unsafe fn preagg_input_has_att(
     attno: c_int,
 ) -> bool {
     unsafe {
-        let mut leaf = -1;
-        loop {
-            leaf = bms_next_member(inputs, leaf);
-            if leaf < 0 {
-                return false;
-            }
-            if c_int::from(*(*store).leaf_attno.add(leaf as usize)) == attno {
-                return true;
-            }
-        }
+        sift_pg_base::pg::ast::bms_iter(inputs.cast())
+            .any(|leaf| c_int::from(*(*store).leaf_attno.add(leaf as usize)) == attno)
     }
 }
 #[inline]
@@ -699,8 +692,8 @@ unsafe fn try_passthrough_dcode(
             return false;
         }
         let cap = n.max(1) as usize;
-        let codes = host_alloc_bytes(cap * size_of::<u32>(), false).cast::<u32>();
-        let isnull = host_alloc_bytes(cap * size_of::<bool>(), false).cast::<bool>();
+        let codes = host_alloc_array::<u32>(cap, false);
+        let isnull = host_alloc_array::<bool>(cap, false);
         let mut gdict = <CGranuleDict as FromZeros>::new_zeroed();
         if !sift_granule_str_codes(view, phys, codes, isnull, &mut gdict)
             || !gdict.part
@@ -738,12 +731,7 @@ unsafe fn encode_dictionaries(
         let ncols = (*store).ncols.max(0) as usize;
         let dictionaries = opt_slice(dicts, ncols);
         let passthrough = opt_slice(passthrough, ncols);
-        let mut leaf = -1;
-        loop {
-            leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
-            if leaf < 0 {
-                break;
-            }
+        for leaf in sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast()) {
             let ul = leaf as usize;
             let dict = dictionaries[ul];
             let pass = !passthrough.is_empty() && passthrough[ul];
@@ -791,11 +779,10 @@ unsafe fn encode_dictionaries(
             }
             if (*col).s.is_null() && n > 0 && pass {
                 let nu = n as usize;
-                let sv = host_alloc_bytes(nu * size_of::<CStrCell>(), false).cast::<CStrCell>();
-                let sp = host_alloc_bytes(nu * size_of::<*const c_char>(), false)
-                    .cast::<*const c_char>();
-                let sl = host_alloc_bytes(nu * size_of::<u32>(), false).cast::<u32>();
-                let nv = host_alloc_bytes(nu * size_of::<bool>(), false).cast::<bool>();
+                let sv = host_alloc_array::<CStrCell>(nu, false);
+                let sp = host_alloc_array::<*const c_char>(nu, false);
+                let sl = host_alloc_array::<u32>(nu, false);
+                let nv = host_alloc_array::<bool>(nu, false);
                 (*col).s = sp;
                 (*col).slen = sl;
                 (*col).isnull = nv;

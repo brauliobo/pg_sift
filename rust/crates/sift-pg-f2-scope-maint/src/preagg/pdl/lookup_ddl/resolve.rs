@@ -14,8 +14,7 @@ pub(super) fn find_journal(
     let mut ambiguous = false;
     let mut conflict_index: Option<String> = None;
     let mut conflict_att = 0i16;
-    for i in 0..list_len(oids.cast()) {
-        let oid = list_nth_oid(oids.cast(), i);
+    for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(oids.cast()) } {
         let (ok, j) = list_lookup_open_index_rs(oid, ddl)?;
         if !ok {
             *status = PDL_LOOKUP_BUSY;

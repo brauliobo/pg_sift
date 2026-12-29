@@ -1,6 +1,7 @@
 use super::super::build_idx::push_dicts_section;
 use super::super::merge_parts::sift_preagg_merge_dictionary;
 use super::*;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::preagg::ops::SiftPartDictC;
 use sift_f2_preagg::merge_plan::{CoalesceGroup, carried_run_coalesce_allowed};
 
@@ -132,17 +133,11 @@ pub(super) unsafe fn coalesce_carried_runs(
         let mut dw: *mut crate::shared::SiftLookupDepsWriter = ptr::null_mut();
         let mut ok = false;
         'work: {
-            let base_dicts = host_alloc_bytes(ncols.max(1) * size_of::<*mut SiftDictEnc>(), true)
-                .cast::<*mut SiftDictEnc>();
-            let inputs = host_alloc_bytes(n * size_of::<PreaggMergeInput>(), false)
-                .cast::<PreaggMergeInput>();
-            let mps = host_alloc_bytes(n * size_of::<CPreaggMergePart>(), false)
-                .cast::<CPreaggMergePart>();
-            let src_parts = host_alloc_bytes(
-                n * size_of::<*const sift_pg_col::host::types::CSiftPart>(),
-                false,
-            )
-            .cast::<*const sift_pg_col::host::types::CSiftPart>();
+            let base_dicts = host_alloc_array::<*mut SiftDictEnc>(ncols, true);
+            let inputs = host_alloc_array::<PreaggMergeInput>(n, false);
+            let mps = host_alloc_array::<CPreaggMergePart>(n, false);
+            let src_parts =
+                host_alloc_array::<*const sift_pg_col::host::types::CSiftPart>(n, false);
             for (i, r) in slice.iter().enumerate() {
                 let sp =
                     sift_part_open_desc(index, &r.rec.part, SIFT_DERIVED_PART_ID).cast::<CPart>();
@@ -169,8 +164,7 @@ pub(super) unsafe fn coalesce_carried_runs(
                 {
                     break 'work;
                 }
-                let codes = host_alloc_bytes(ncols.max(1) * size_of::<*const u32>(), true)
-                    .cast::<*const u32>();
+                let codes = host_alloc_array::<*const u32>(ncols, true);
                 *src_parts.add(i) = sp.cast();
                 inputs.add(i).write(PreaggMergeInput {
                     part: sp,
@@ -188,12 +182,7 @@ pub(super) unsafe fn coalesce_carried_runs(
                     remap_arg: inputs.add(i).cast(),
                 });
             }
-            let mut leaf = -1;
-            loop {
-                leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
-                if leaf < 0 {
-                    break;
-                }
+            for leaf in sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast()) {
                 let ul = leaf as usize;
                 if group.base_dict_ref {
                     if bms_is_member(leaf, (*spec).image_leaves.cast()) {
@@ -219,8 +208,7 @@ pub(super) unsafe fn coalesce_carried_runs(
                         *(*inputs.add(i)).codes.add(ul) = cm;
                     }
                 } else {
-                    let part_codes =
-                        host_alloc_bytes(n * size_of::<*const u32>(), true).cast::<*const u32>();
+                    let part_codes = host_alloc_array::<*const u32>(n, true);
                     if !sift_preagg_union_part_dicts(
                         index,
                         leaf,
@@ -246,8 +234,7 @@ pub(super) unsafe fn coalesce_carried_runs(
                 let n_out = usize::from(hdr_ref.n_out).min(2);
                 nderived = n_out as c_int;
                 if n_out > 0 {
-                    let src_dicts = host_alloc_bytes(n * size_of::<*const SiftPartDictC>(), false)
-                        .cast::<*const SiftPartDictC>();
+                    let src_dicts = host_alloc_array::<*const SiftPartDictC>(n, false);
                     for d in 0..n_out {
                         for (i, &dlp) in dlps.iter().enumerate() {
                             *src_dicts.add(i) = &raw const (*dlp).dict[d];

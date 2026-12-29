@@ -497,7 +497,7 @@ pub(crate) unsafe fn sift_pag_derived_dist(
 }
 pub unsafe fn sift_preagg_basic_plan(ncols: c_int, plan: *mut SiftPreaggPlan) {
     unsafe {
-        ptr::write_bytes(plan, 0, 1);
+        *plan = sift_pg_base::zero::FromZeros::new_zeroed();
         (*plan).ncubes = 1;
         (*plan).ncols = ncols;
         (*plan).cube[0].max_groups_per_gran = 1;

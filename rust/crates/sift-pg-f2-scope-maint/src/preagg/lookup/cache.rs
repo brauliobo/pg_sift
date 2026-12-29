@@ -1,45 +1,17 @@
-use crate::f2::preagg::pdl::lookup::{
-    sift_derived_str_hash, sift_host_lookup_entity_full_find, sift_host_lookup_free_estate,
-};
-use crate::f2::preagg::pdl::preagg::sift_r3_chunk_ctx;
-pub use sift_pg_agg_abi::externs::index_endscan;
-use sift_pg_base::pg::frame::global as pg_global;
-#[inline]
-unsafe fn sift_host_lookup_entity_probe_one(
-    c: *mut sift_abi::HostLookupCache,
-    key: i64,
-) -> *const c_void {
-    unsafe { crate::f2::preagg::pdl::lookup::sift_host_lookup_entity_probe_one(c.cast(), key) }
-}
-#[inline]
-unsafe fn sift_derived_cache_prefetch_fks(
-    c: *mut sift_abi::HostLookupCache,
-    fks: *mut i64,
-    nfks: c_int,
-    scratch_cx: *mut sift_abi::HostMemCtx,
-) {
-    unsafe {
-        crate::f2::preagg::pdl::lookup::sift_derived_cache_prefetch_fks(
-            c.cast(),
-            fks,
-            nfks,
-            scratch_cx,
-        )
-    }
-}
-#[inline]
-unsafe fn sift_list_lookup_resolved_close(r: *mut sift_abi::HostLookupCache, lockmode: c_int) {
-    unsafe {
-        crate::f2::preagg::pdl::lookup_ddl::sift_list_lookup_resolved_close(r.cast(), lockmode)
-    }
-}
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_MEM_INIT_BLOCK;
 use crate::f2::preagg::common::SIFT_MEM_MAX_BLOCK;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::pdl::lookup::{
+    sift_derived_cache_prefetch_fks, sift_derived_str_hash, sift_host_lookup_entity_full_find,
+    sift_host_lookup_entity_probe_one, sift_host_lookup_free_estate,
+};
+use crate::f2::preagg::pdl::lookup_ddl::sift_list_lookup_resolved_close;
+use crate::f2::preagg::pdl::preagg::sift_r3_chunk_ctx;
 use crate::host::{
     SiftRsLookupCollectPrefetchFksArgs, SiftRsLookupLruFindArgs, SiftRsLookupLruInsertArgs,
-    host_alloc_bytes, sift_mem_would_exceed, sift_rs_entity_cache_erase, sift_rs_entity_cache_find,
+    sift_mem_would_exceed, sift_rs_entity_cache_erase, sift_rs_entity_cache_find,
     sift_rs_entity_cache_put, sift_rs_lookup_cache_free, sift_rs_lookup_collect_prefetch_fks,
     sift_rs_lookup_lru_evict, sift_rs_lookup_lru_find, sift_rs_lookup_lru_insert,
     sift_rs_lookup_lru_stats, sift_rs_str_pool_find, sift_rs_str_pool_insert,
@@ -47,6 +19,8 @@ use crate::host::{
 use crate::preagg::lookup::read_api::{CDerivedLookupEntry, CDerivedLookupKey};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+pub use sift_pg_agg_abi::externs::index_endscan;
+use sift_pg_base::pg::frame::global as pg_global;
 const CACHE_ALIGNMENT: usize = sift_pg_base::abi::consts_shared::MAXIMUM_ALIGNOF as usize;
 use crate::f2::preagg::common::{DERIVED_DICT_BYTES, STR_POOL_BYTES};
 const LOOKUP_CACHE_MAX_ENTRIES: usize = 262_144;
@@ -205,8 +179,7 @@ pub unsafe fn sift_derived_cache_prefetch_entities(
             return;
         }
         let old = MemoryContextSwitchTo(granule_cx);
-        let miss =
-            host_alloc_bytes((nrows as usize) * core::mem::size_of::<i64>(), false).cast::<i64>();
+        let miss = host_alloc_array::<i64>(nrows as usize, false);
         let mut nmiss: c_int = 0;
         let fk_i = *fk.byte_add(COLIN_OFF_I).cast::<*const i64>();
         let fk_null = *fk.byte_add(COLIN_OFF_ISNULL).cast::<*const bool>();
@@ -233,7 +206,7 @@ pub unsafe fn sift_derived_cache_prefetch_entities(
                 out_n: &mut nmiss,
             })
         });
-        sift_derived_cache_prefetch_fks(c, miss, nmiss, granule_cx);
+        sift_derived_cache_prefetch_fks(c.cast(), miss, nmiss, granule_cx);
         let _ = MemoryContextSwitchTo(old);
     }
 }
@@ -262,7 +235,7 @@ pub unsafe fn sift_derived_cache_entity(
                 a
             };
             if found.is_null() {
-                found = sift_host_lookup_entity_probe_one(c, fk);
+                found = sift_host_lookup_entity_probe_one(c.cast(), fk);
             }
             core::ptr::write_unaligned(base.add(OFF_LAST_FK).cast::<i64>(), fk);
             *base.add(OFF_LAST_ATTR).cast::<*const c_void>() = found;
@@ -316,7 +289,7 @@ pub unsafe extern "C" fn sift_derived_cache_close(c: *mut sift_abi::HostLookupCa
         if !entity_idx.is_null() {
             index_close(entity_idx.cast(), lock);
         }
-        sift_list_lookup_resolved_close(c.byte_add(OFF_RESOLVED), lock);
+        sift_list_lookup_resolved_close(c.byte_add(OFF_RESOLVED).cast(), lock);
         let snap = read_ptr(c, OFF_ENTRY_SNAP);
         if !snap.is_null() {
             UnregisterSnapshot(snap.cast());

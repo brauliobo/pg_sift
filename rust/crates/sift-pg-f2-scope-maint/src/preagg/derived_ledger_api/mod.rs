@@ -1,4 +1,5 @@
 pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::common::host_alloc_array;
 pub(crate) use crate::f2::preagg::derived_ledger_api::dir::sift_fsm_release;
 pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_build_guard_cx, sift_host_derived_mem_used, sift_host_derived_ops_kind,
@@ -15,7 +16,6 @@ pub mod epochs;
 pub mod retain;
 #[cfg(feature = "testing")]
 use crate::f2::preagg::sift_preagg_refresh_stats;
-use crate::host::host_alloc_bytes;
 use crate::preagg::derived::abi::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedResumeCursor,
     SiftDerivedSourcePart,
@@ -226,8 +226,7 @@ unsafe fn record_at(
         if (*ledger).input.is_null() {
             return (*ledger).records.add(i as usize);
         }
-        let copy =
-            host_alloc_bytes(size_of::<SiftDerivedRecord>(), false).cast::<SiftDerivedRecord>();
+        let copy = host_alloc_array::<SiftDerivedRecord>(1, false);
         copy.write(*rec);
         copy
     }

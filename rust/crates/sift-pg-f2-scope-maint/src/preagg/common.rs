@@ -28,6 +28,21 @@ pub(crate) fn host_err_from_buf(
     }
 }
 #[inline]
+pub(crate) fn try_host_status(
+    f: impl FnOnce(*mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = sift_abi::SiftErrBuf::default();
+    let rc = f(&mut eb);
+    rc.into_result().map_err(|err| host_err_from_buf(err, &eb))
+}
+#[inline]
+pub(crate) unsafe fn host_alloc_array<T>(n: usize, zeroed: bool) -> *mut T {
+    unsafe {
+        sift_pg_f2_storage::storage::common::host_alloc_bytes(n.max(1) * size_of::<T>(), zeroed)
+            .cast::<T>()
+    }
+}
+#[inline]
 pub(crate) unsafe fn read_pod<T: Default>(src: *const u8) -> T {
     let mut out = T::default();
     unsafe { ptr::copy_nonoverlapping(src, (&raw mut out).cast::<u8>(), size_of::<T>()) };
@@ -129,13 +144,88 @@ pub use crate::pg::externs::{
 #[inline]
 pub unsafe fn sift_part_granule_dir(
     a0: *mut sift_abi::HostRel,
-    a1: *mut sift_pg_col::host::types::CSiftPart,
-) -> *const core::ffi::c_void {
+    a1: *const sift_pg_col::host::types::CSiftPart,
+) -> *const sift_abi::ffi::CSiftGranuleDesc {
     unsafe {
-        crate::host::sift_part_granule_dir(a0, a1.cast_const())
+        crate::host::sift_part_granule_dir(a0, a1)
             .cast_const()
             .cast()
     }
+}
+#[inline]
+pub(crate) unsafe fn sift_part_open_desc(
+    rel: *mut sift_abi::HostRel,
+    desc: *const crate::shared::SiftPartDesc,
+    part_id: u32,
+) -> *mut sift_pg_col::host::types::CSiftPart {
+    unsafe { crate::host::sift_part_open_desc(rel, desc.cast(), part_id) }
+}
+#[inline]
+pub(crate) unsafe fn sift_dv_read(
+    rel: *mut sift_abi::HostRel,
+    desc: *const crate::shared::SiftPartDesc,
+    part_id: u32,
+    grows: *const u16,
+) -> *mut crate::shared::CDv {
+    unsafe { crate::host::sift_dv_read(rel, desc.cast(), part_id, grows) }
+}
+#[inline]
+pub(crate) unsafe fn sift_part_write(
+    rel: *mut sift_abi::HostRel,
+    part_in: *const crate::shared::CPartIn,
+) -> crate::shared::SiftPartDesc {
+    unsafe { pod_cast(crate::host::sift_part_write(rel, part_in.cast())) }
+}
+#[inline]
+pub(crate) unsafe fn sift_bsort_begin_raw(
+    cx: *mut c_void,
+    budget: usize,
+    limit: i64,
+    dedup: bool,
+    in_mem: bool,
+    cmp: unsafe extern "C" fn(*const u8, u32, u64, *const u8, u32, u64, *mut c_void) -> c_int,
+    arg: *mut c_void,
+) -> *mut c_void {
+    unsafe {
+        crate::host::sift_bsort_begin_raw(
+            cx.cast(),
+            budget as _,
+            limit,
+            dedup,
+            in_mem,
+            Some(cmp),
+            arg,
+        )
+        .cast()
+    }
+}
+#[inline]
+pub(crate) unsafe fn sift_bsort_put_raw(
+    bs: *mut sift_abi::handles::SiftBlockSort,
+    key: u64,
+    data: *const u8,
+    len: u32,
+) {
+    unsafe { crate::host::sift_bsort_put_raw(bs.cast(), key, data.cast(), len) }
+}
+#[inline]
+pub(crate) unsafe fn sift_bsort_finish(bs: *mut sift_abi::handles::SiftBlockSort) {
+    unsafe { crate::host::sift_bsort_finish(bs.cast()) }
+}
+#[inline]
+pub(crate) unsafe fn sift_bsort_next_raw(
+    bs: *mut sift_abi::handles::SiftBlockSort,
+    data: *mut *const u8,
+    len: *mut u32,
+) -> bool {
+    unsafe { crate::host::sift_bsort_next_raw(bs.cast(), data, len) }
+}
+#[inline]
+pub(crate) unsafe fn sift_plan_cache_get<T>(
+    rel: *mut sift_abi::HostRel,
+    cx: *mut sift_abi::HostMemCtx,
+) -> *const T {
+    unsafe { crate::host::sift_plan_cache_get(rel, cx).cast() }
 }
 #[inline]
 pub unsafe fn sift_part_read_granule_into(

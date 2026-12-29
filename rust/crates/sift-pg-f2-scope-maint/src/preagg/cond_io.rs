@@ -11,6 +11,7 @@ use crate::f2::consts::{
 };
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::SIFT_PAG_COND_VERSION;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::host::{host_alloc_bytes, host_free_ptr};
 use crate::shared::{SiftPreaggCubeDesc, SiftPreaggGroupHdr, SiftPreaggMeasure};
 use core::cmp::Ordering;
@@ -207,8 +208,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_begin(
     ngranules: u32,
 ) -> *mut SiftPreaggCondBuild {
     unsafe {
-        let cb =
-            host_alloc_bytes(size_of::<SiftPreaggCondBuild>(), true).cast::<SiftPreaggCondBuild>();
+        let cb = host_alloc_array::<SiftPreaggCondBuild>(1, true);
         if cb.is_null() {
             return ptr::null_mut();
         }

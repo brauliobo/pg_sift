@@ -1,4 +1,5 @@
 pub(crate) use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
+use crate::f2::preagg::common::host_alloc_array;
 pub(crate) use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
 pub(crate) use crate::host::sift_part_read_section;
 use sift_abi::handles::SiftPart;
@@ -44,7 +45,7 @@ use crate::shared::{
     CPartIn, CPreaggGran, CSecInput, SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::ffi::CSiftGranuleDesc;
@@ -88,13 +89,7 @@ pub(super) unsafe fn register_reset_callback(
     unsafe { crate::f2::preagg::common::MemoryContextRegisterResetCallback(cx, cb.cast()) }
 }
 pub(super) use crate::f2::preagg::api::build_read::sift_part_dict_load;
-#[inline]
-pub(super) unsafe fn sift_part_granule_dir(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-) -> *const CSiftGranuleDesc {
-    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel, part.cast_mut()) }.cast()
-}
+pub(super) use crate::f2::preagg::common::sift_part_granule_dir;
 #[inline]
 pub(super) unsafe fn sift_part_read_granule_into(
     rel: *mut sift_abi::HostRel,
@@ -198,7 +193,7 @@ unsafe fn read_elem_col(
         }
         let n = rows.len();
         if n <= u16::MAX as usize && last <= u32::from(u16::MAX) {
-            let r16 = host_alloc_bytes(n * size_of::<u16>(), false).cast::<u16>();
+            let r16 = host_alloc_array::<u16>(n, false);
             let out = sift_pg_base::guard::opt_slice_mut(r16.cast::<MaybeUninit<u16>>(), n);
             for (dst, &row) in out.iter_mut().zip(rows) {
                 dst.write(row as u16);
@@ -215,20 +210,19 @@ unsafe fn read_elem_col(
         }
         let cl = clen as usize;
         if kind == SIFT_CELL_STR {
-            let all =
-                host_alloc_bytes(cl * size_of::<SiftStrCellC>(), false).cast::<SiftStrCellC>();
+            let all = host_alloc_array::<SiftStrCellC>(cl, false);
             sift_granule_strs(v, col, all);
             gather_rows(rows, all, cl, sout);
             sift_host_free(all);
         } else {
-            let anull = host_alloc_bytes(cl, false).cast::<bool>();
+            let anull = host_alloc_array::<bool>(cl, false);
             if kind == SIFT_CELL_INT {
-                let all = host_alloc_bytes(cl * size_of::<i64>(), false).cast::<i64>();
+                let all = host_alloc_array::<i64>(cl, false);
                 sift_granule_ints(v, col, all, anull);
                 gather_rows(rows, all, cl, iout);
                 sift_host_free(all);
             } else {
-                let all = host_alloc_bytes(cl * size_of::<f64>(), false).cast::<f64>();
+                let all = host_alloc_array::<f64>(cl, false);
                 sift_granule_f8(v, col, all, anull);
                 gather_rows(rows, all, cl, fout);
                 sift_host_free(all);
@@ -312,8 +306,8 @@ pub(super) unsafe fn read_int_points(
     isnull: *mut *const bool,
 ) -> bool {
     unsafe {
-        let ib = host_alloc_bytes(cap * size_of::<i64>(), false).cast::<i64>();
-        let nb = host_alloc_bytes(cap, false).cast::<bool>();
+        let ib = host_alloc_array::<i64>(cap, false);
+        let nb = host_alloc_array::<bool>(cap, false);
         *iout = ib;
         *isnull = nb;
         read_col_points(
@@ -405,7 +399,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
                     break 'work;
                 }
             }
-            let mut rv = MaybeUninit::<SiftDeltaRowValsC>::zeroed().assume_init();
+            let mut rv = <SiftDeltaRowValsC as sift_pg_base::zero::FromZeros>::new_zeroed();
             let ncells = (*gran).ncells;
             let work = host_alloc_bytes((u64::from(ncells.max(1)) * size) as usize, false);
             let mut patch_dist = SiftPartBuf {
@@ -499,7 +493,7 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
             return false;
         }
         let size = cdr.cell_size() as u64;
-        let mut rv = MaybeUninit::<SiftDeltaRowValsC>::zeroed().assume_init();
+        let mut rv = <SiftDeltaRowValsC as sift_pg_base::zero::FromZeros>::new_zeroed();
         let ncells = (*gran).ncells;
         let work = host_alloc_bytes((u64::from(ncells.max(1)) * size) as usize, false);
         let edim = [false; SIFT_PREAGG_MAX_DIMS];
@@ -586,27 +580,19 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
             }
             let ncubes = i32::from((*pp).hdr.ncubes);
             let ncu = ncubes as usize;
-            let cd = host_alloc_bytes(ncu * size_of::<SiftPreaggCubeDesc>(), false)
-                .cast::<SiftPreaggCubeDesc>();
-            let cell_dicts = host_alloc_bytes(
-                ncu * SIFT_PREAGG_MAX_DIMS * size_of::<*const SiftPartDictC>(),
-                true,
-            )
-            .cast::<*const SiftPartDictC>();
-            let grans =
-                host_alloc_bytes(ncu * size_of::<CPreaggGran>(), true).cast::<CPreaggGran>();
-            let reads = host_alloc_bytes(ncu * size_of::<SiftPreaggReadsC>(), true)
-                .cast::<SiftPreaggReadsC>();
-            let cells_buf =
-                host_alloc_bytes(ncu * size_of::<SiftPartBuf>(), true).cast::<SiftPartBuf>();
+            let cd = host_alloc_array::<SiftPreaggCubeDesc>(ncu, false);
+            let cell_dicts =
+                host_alloc_array::<*const SiftPartDictC>(ncu * SIFT_PREAGG_MAX_DIMS, true);
+            let grans = host_alloc_array::<CPreaggGran>(ncu, true);
+            let reads = host_alloc_array::<SiftPreaggReadsC>(ncu, true);
+            let cells_buf = host_alloc_array::<SiftPartBuf>(ncu, true);
             let mut dist_buf = SiftPartBuf {
                 data: ptr::null_mut(),
                 len: 0,
                 cap: 0,
             };
-            let first_data = host_alloc_bytes(ncu * 2 * size_of::<u32>(), true).cast::<u32>();
-            let first_ptrs =
-                host_alloc_bytes(ncu * size_of::<*mut u32>(), false).cast::<*mut u32>();
+            let first_data = host_alloc_array::<u32>(ncu * 2, true);
+            let first_ptrs = host_alloc_array::<*mut u32>(ncu, false);
             let mut max_live = 0u32;
             for k in 0..ncu {
                 let dicts = cell_dicts.add(k * SIFT_PREAGG_MAX_DIMS);

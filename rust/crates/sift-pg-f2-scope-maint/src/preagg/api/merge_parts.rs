@@ -21,6 +21,7 @@ use super::delta_merge::{
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::{CPreaggMergePart, CPreaggMergeRead, CPreaggSectionOpener};
 use crate::c::sift_host_free;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::host::{host_alloc_bytes, sift_part_section};
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
 use crate::shared::{
@@ -78,8 +79,7 @@ pub(crate) unsafe fn sift_preagg_union_part_dicts(
 ) -> bool {
     unsafe {
         let nu = n.max(0) as usize;
-        let source = host_alloc_bytes(nu.max(1) * size_of::<*const SiftPartDictC>(), false)
-            .cast::<*const SiftPartDictC>();
+        let source = host_alloc_array::<*const SiftPartDictC>(nu, false);
         let empty = SiftPartDictC::default();
         for p in 0..nu {
             let d = sift_part_dict_load(index, *parts.add(p), leaf, SIFT_DICT_KIND_STR as i32);
@@ -178,7 +178,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
         let cx = sift_mem_allocset_create(outer.cast(), c"sift merge preagg parts".as_ptr());
         let input_cx = sift_mem_allocset_create(cx.cast(), c"sift merge preagg input".as_ptr());
         MemoryContextSwitchTo(cx.cast());
-        let mg = host_alloc_bytes(size_of::<MergeGuard>(), true).cast::<MergeGuard>();
+        let mg = host_alloc_array::<MergeGuard>(1, true);
         (*mg).cb = PgMcxtCallback {
             func: Some(merge_guard_cb),
             arg: mg.cast(),

@@ -1,5 +1,6 @@
+use crate::f2::preagg::common::host_alloc_array;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::{host_alloc_bytes, host_free_ptr};
+use crate::host::host_free_ptr;
 use crate::preagg::derived::abi::{SiftDerivedPartPlan, SiftPreaggSplitOut};
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -37,9 +38,7 @@ fn push_dirty_range(split: &mut SiftPreaggSplitOut, item: SiftPreaggDirtyRange) 
                 split.dirty_cap * 2
             };
             let dst = {
-                let p =
-                    host_alloc_bytes((next as usize) * size_of::<SiftPreaggDirtyRange>(), false)
-                        .cast::<SiftPreaggDirtyRange>();
+                let p = host_alloc_array::<SiftPreaggDirtyRange>(next as usize, false);
                 if !split.dirty.is_null() && split.ndirty > 0 {
                     ptr::copy_nonoverlapping(split.dirty, p, split.ndirty as usize);
                     host_free_ptr(split.dirty);

@@ -133,7 +133,7 @@ pub(crate) fn dist_grow(a: &mut SiftPreaggDistinct) {
         a.cap = cap;
         if a.packed {
             let slots = dist_slots_ptr(a);
-            ptr::write_bytes(slots, 0, 2 * usize::from(cap));
+            sift_pg_base::guard::opt_slice_mut(slots, 2 * usize::from(cap)).fill(0);
             for i in 0..a.n {
                 let v = *a.vals.add(usize::from(i));
                 let at = dist_probe(a, v);

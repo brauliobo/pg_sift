@@ -1,26 +1,10 @@
-use crate::f2::preagg::pdl::lookup::sift_host_lookup_seg_corrupt;
+use crate::f2::preagg::common::host_alloc_array;
+use crate::f2::preagg::pdl::lookup::{
+    sift_derived_cache_prefetch_fks, sift_host_lookup_seg_corrupt,
+};
+use crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
-#[inline]
-fn sift_f2c_current_mem_ctx() -> *mut sift_abi::HostMemCtx {
-    crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx()
-}
-#[inline]
-unsafe fn sift_derived_cache_prefetch_fks(
-    cache: *mut sift_abi::HostLookupCache,
-    fks: *mut i64,
-    nfks: c_int,
-    scratch_cx: *mut sift_abi::HostMemCtx,
-) {
-    unsafe {
-        crate::f2::preagg::pdl::lookup::sift_derived_cache_prefetch_fks(
-            cache.cast(),
-            fks,
-            nfks,
-            scratch_cx,
-        )
-    }
-}
 #[inline]
 unsafe fn sift_derived_cache_probe(
     cache: *mut sift_abi::HostLookupCache,
@@ -168,8 +152,7 @@ unsafe fn alloc_dlp_in_cx(
     unsafe {
         let cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), cx_name);
         let old = MemoryContextSwitchTo(cx.cast());
-        let dlp =
-            host_alloc_bytes(size_of::<SiftDerivedListPart>(), true).cast::<SiftDerivedListPart>();
+        let dlp = host_alloc_array::<SiftDerivedListPart>(1, true);
         (*dlp).cx = cx.cast();
         (*dlp).source = rel.cast();
         (*dlp).part = part;
@@ -714,7 +697,12 @@ pub unsafe fn sift_derived_list_refs_match(
                 seg_corrupt_ref_trunc(dlp);
             }
             if nfks > 0 && !fks_pg.is_null() {
-                sift_derived_cache_prefetch_fks(cache, fks_pg, nfks, sift_f2c_current_mem_ctx());
+                sift_derived_cache_prefetch_fks(
+                    cache.cast(),
+                    fks_pg,
+                    nfks,
+                    sift_f2c_current_mem_ctx(),
+                );
             }
             if !fks_pg.is_null() {
                 sift_pg_base::c::sift_host_free(fks_pg);

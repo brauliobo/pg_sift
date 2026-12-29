@@ -17,7 +17,8 @@ use super::dir::{
     sift_host_derived_test_track_retired, sift_link_reused, sift_test_epoch_pages_read,
 };
 use super::{CDerivedOutput, CU64SetPrefix, derived_retire_push};
-use crate::host::{host_alloc_bytes, sift_bsort_end};
+use crate::f2::preagg::common::host_alloc_array;
+use crate::host::sift_bsort_end;
 use crate::preagg::derived::abi::{
     DerivedBranchEntry, DirShape, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
 };
@@ -152,7 +153,7 @@ pub(crate) unsafe fn sift_derived_ledger_first(
             return false;
         }
         if mi.has_dir {
-            let mut ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+            let mut ledger = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
             sift_derived_dir_read(index, meta.cast(), &mut ledger, true, first);
             header.write(ledger.header);
             return mi.derived_links > 0;
@@ -206,7 +207,7 @@ unsafe fn read_ledger(
     unsafe {
         let mut mi = CDerivedMetaInfo::default();
         sift_host_derived_meta_info(index, meta.cast(), &mut mi);
-        ptr::write_bytes(ledger, 0, 1);
+        *ledger = sift_pg_base::zero::FromZeros::new_zeroed();
         (*ledger).links_base_rows = (mi.ro_compat_flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS) != 0;
         (*ledger).scope_absorbed = (mi.compat_flags & SIFT_F24_SCOPE_ABSORBED) != 0;
         if mi.derived_link_blk == INVALID_BLOCK_NUMBER {
@@ -273,7 +274,7 @@ unsafe fn read_ledger_rec(
             return Ok(*(*led).records.add(idx));
         }
         sift_pg_base::pg::pg_try_call(|| {
-            let mut rec = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+            let mut rec = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
             super::sift_derived_get(led.cast_mut(), idx as c_int, &mut rec);
             rec
         })
@@ -313,7 +314,7 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
         let merge_res: Result<(), sift_host::SiftError> = (|| {
             let mut i = 0usize;
             let mut j = 0usize;
-            let mut next_rec = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+            let mut next_rec = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
             let mut have_next = false;
             let mut last_live_gen = 0u64;
             let mut last_retired_gen = 0u64;
@@ -425,7 +426,7 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
             let put_res: Result<(), sift_host::SiftError> = (|| {
                 for (dg, part) in &retired {
                     sift_pg_base::pg::pg_try_call(|| {
-                        crate::f2::preagg::derived_host_plan::shims::sift_bsort_put_raw(
+                        crate::f2::preagg::common::sift_bsort_put_raw(
                             sort.cast(),
                             *dg,
                             ptr::from_ref(part).cast::<u8>(),
@@ -473,7 +474,7 @@ pub unsafe fn sift_rs_derived_retire_records(
         let mut nbatch: c_int = 0;
         let mut seen = 0u64;
         #[cfg(feature = "testing")]
-        let live = host_alloc_bytes(size_of::<u64>(), true).cast::<u64>();
+        let live = host_alloc_array::<u64>(1, true);
         let mut data = ptr::null();
         let mut len: u32 = 0;
         while !sort.is_null() && sift_bsort_next_raw(sort.cast(), &mut data, &mut len) {
@@ -602,7 +603,7 @@ pub(crate) unsafe fn derived_dir_touched_pages(
         let mut nmoved: c_int = 0;
         if !moved_gens.is_null() && (*moved_gens).n > 0 {
             let rset = &*moved_gens;
-            gens = host_alloc_bytes((rset.n as usize) * size_of::<u64>(), false).cast::<u64>();
+            gens = host_alloc_array::<u64>(rset.n as usize, false);
             let lim = rset.mask + 1;
             for s in 0..lim {
                 if ((*rset.used.add((s >> 6) as usize) >> (s & 63)) & 1) != 0 {
@@ -699,9 +700,7 @@ pub(crate) unsafe fn sift_derived_dir_write(
         };
         if validate && v3 && old.levels > 1 {
             nroot = entry_count(&old, old.levels - 1, 0);
-            root_branches =
-                host_alloc_bytes((nroot as usize) * size_of::<DerivedBranchEntry>(), false)
-                    .cast::<DerivedBranchEntry>();
+            root_branches = host_alloc_array::<DerivedBranchEntry>(nroot as usize, false);
             crate::f2::preagg::common::f2c_phase_visit(
                 crate::f2::consts::F2C_PV_V3_READ_ROOT_BRANCHES,
             );

@@ -11,7 +11,7 @@ use super::super::soa_pack::SiftPreaggSketchSpec;
 use super::delta_merge::{sift_preagg_merge_inputs, sift_preagg_section_open};
 use super::engine_v2::{
     CPreaggImage, CPreaggStream, MemoryContextReset, MemoryContextSwitchTo, PgMcxtCallback,
-    StreamRunHdr, bms_is_member, bms_next_member, compute_plan_flags, register_reset_callback,
+    StreamRunHdr, bms_is_member, compute_plan_flags, register_reset_callback,
     sift_f2c_current_mem_ctx, sift_mem_allocset_create, sift_nan_next, sift_part_buf_reserve,
     sift_preagg_budget_add_granule, sift_preagg_v2_finish_ng, sift_preagg_v2_remap_images,
     sift_spool_budget, sift_spool_close, sift_spool_read, sift_spool_rewind, sift_spool_write,
@@ -24,6 +24,7 @@ use super::engine_v2::{
 use super::{CPreaggMergePart, CPreaggPriorImageRemap, CPreaggSectionOpener};
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_PAG_BUDGET_SLACK;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{SIFT_PREAGG_PART, SIFT_STAT_PREAGG_DICT_SORT_VALUES};
 use crate::host::{build_cube_bytes, host_alloc_bytes, sift_preagg_build_fits};
 use crate::shared::{CPreaggBudget, CPreaggBuild, SiftPartBuf, SiftPreaggCubeDesc};
@@ -42,7 +43,7 @@ pub unsafe extern "C" fn sift_preagg_v2_begin(
     budget: *mut CPreaggBudget,
 ) -> *mut CPreaggBuild {
     unsafe {
-        let b = host_alloc_bytes(size_of::<CPreaggBuild>(), true).cast::<CPreaggBuild>();
+        let b = host_alloc_array::<CPreaggBuild>(1, true);
         let cur_cx = sift_f2c_current_mem_ctx().cast::<u8>();
         (*b).own.slack = SIFT_PAG_BUDGET_SLACK;
         (*b).budget = if !budget.is_null() {
@@ -145,7 +146,7 @@ pub(crate) unsafe fn sift_preagg_stream_begin(
     runs: *const CPreaggSectionOpener,
 ) -> *mut CPreaggStream {
     unsafe {
-        let s = host_alloc_bytes(size_of::<CPreaggStream>(), true).cast::<CPreaggStream>();
+        let s = host_alloc_array::<CPreaggStream>(1, true);
         let cur_cx = sift_f2c_current_mem_ctx().cast::<u8>();
         (*s).plan = *plan;
         (*s).budget = budget;
@@ -440,23 +441,17 @@ pub(crate) unsafe fn sift_preagg_images_begin(
         let cur_cx = sift_f2c_current_mem_ctx().cast::<u8>();
         let cx =
             sift_mem_allocset_create(cur_cx.cast(), c"sift preagg image dictionaries".as_ptr());
-        let images = host_alloc_bytes(size_of::<CPreaggImage>(), true).cast::<CPreaggImage>();
+        let images = host_alloc_array::<CPreaggImage>(1, true);
         let ncap = ncols.max(1) as usize;
-        let active = host_alloc_bytes(ncap * size_of::<c_int>(), false).cast::<c_int>();
+        let active = host_alloc_array::<c_int>(ncap, false);
         let mut nactive: c_int = 0;
-        let mut bit = -1;
-        loop {
-            bit = bms_next_member(leaves.cast(), bit);
-            if bit < 0 || nactive >= ncols.max(1) {
-                break;
-            }
+        for bit in sift_pg_base::pg::ast::bms_iter(leaves.cast()).take(ncap) {
             *active.add(nactive as usize) = bit;
             nactive += 1;
         }
         (*images).cx = cx.cast();
         (*images).ncols = ncols;
-        (*images).provisional =
-            host_alloc_bytes(ncap * size_of::<SiftDictEnc>(), true).cast::<SiftDictEnc>();
+        (*images).provisional = host_alloc_array::<SiftDictEnc>(ncap, true);
         for i in 0..(nactive.max(0) as usize) {
             let c = *active.add(i) as usize;
             *dicts.add(c) = (*images).provisional.add(c);
@@ -585,12 +580,7 @@ pub(crate) unsafe fn sift_preagg_images_finish(
     dicts: *mut *const SiftDictEnc,
 ) -> bool {
     unsafe {
-        let mut c = -1;
-        loop {
-            c = bms_next_member(leaves.cast(), c);
-            if c < 0 {
-                break;
-            }
+        for c in sift_pg_base::pg::ast::bms_iter(leaves.cast()) {
             let prov_n = (*(*images).provisional.add(c as usize)).n;
             if prov_n > 0 {
                 sift_stat_add(SIFT_STAT_PREAGG_DICT_SORT_VALUES, i64::from(prov_n));

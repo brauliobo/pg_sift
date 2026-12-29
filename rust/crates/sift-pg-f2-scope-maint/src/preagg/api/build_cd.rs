@@ -1,16 +1,3 @@
-use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
-use crate::host::{sift_granule_state_ensure_compat, sift_part_read_section};
-use sift_abi::handles::SiftDv;
-use sift_pg_base::pg::frame::global as pg_global;
-#[inline]
-pub(crate) unsafe fn sift_dv_read(
-    rel: *mut sift_abi::HostRel,
-    desc: *const SiftPartDesc,
-    part_id: u32,
-    grows: *const u16,
-) -> *mut SiftDv {
-    unsafe { (crate::host::sift_dv_read(rel, desc.cast(), part_id, grows)).cast() }
-}
 use super::super::derived_ledger_api::{
     sift_derived_append, sift_derived_append_carried, sift_derived_record,
 };
@@ -28,14 +15,21 @@ use super::cd_stamp::{
 use super::delta_merge::sift_preagg_dv_subtract_section;
 use super::{CPreaggDvGran, CPreaggDvPart, try_append_copied_sec};
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_GLOBAL};
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{
     MemoryContextDelete, MemoryContextReset, SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD,
     SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC,
     SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_UNSETTLED_DV,
 };
+pub(crate) use crate::f2::preagg::common::{
+    sift_dv_read, sift_part_granule_dir, sift_part_open_desc,
+};
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::part::preagg_part_delta_ok as sift_preagg_part_delta_ok;
+use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use crate::host::{host_alloc_bytes, sift_col_delta_gran_map};
+use crate::host::{sift_granule_state_ensure_compat, sift_part_read_section};
 use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedRecord};
 use crate::preagg::derived::budget::sift_derived_progress_carried;
 use crate::shared::{CPartIn, CSecInput, SiftPartDesc};
@@ -45,15 +39,7 @@ use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
-#[inline]
-pub(crate) unsafe fn sift_part_granule_dir(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-) -> *const CSiftGranuleDesc {
-    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel, part.cast_mut()) }.cast()
-}
-use crate::f2::preagg::common::bms_next_member;
-use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
+use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn open_base_no_remap(
     base: *const super::abi::CDerivedBase,
     part: *const SiftPartDesc,
@@ -97,7 +83,7 @@ unsafe fn read_part_dv(
 }
 unsafe fn copy_u16_rows(src: *const u16, n: u16) -> *mut u16 {
     unsafe {
-        let dst = host_alloc_bytes((n as usize) * size_of::<u16>(), false).cast::<u16>();
+        let dst = host_alloc_array::<u16>(n as usize, false);
         ptr::copy_nonoverlapping(src, dst, n as usize);
         dst
     }
@@ -167,12 +153,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 ptr::null_mut()
             };
             let want = host_alloc_bytes(store_ncols.max(1) as usize, true).cast::<bool>();
-            let mut lf = -1;
-            loop {
-                lf = bms_next_member((*cspec).input_leaves, lf);
-                if lf < 0 {
-                    break;
-                }
+            for lf in sift_pg_base::pg::ast::bms_iter((*cspec).input_leaves.cast()) {
                 *want.add(lf as usize) = true;
             }
             let _ = (
@@ -477,8 +458,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                 let rows: *mut u16;
                 let mut n = 0u16;
                 if has_predicate {
-                    rows =
-                        host_alloc_bytes((ndiff as usize) * size_of::<u16>(), false).cast::<u16>();
+                    rows = host_alloc_array::<u16>(ndiff as usize, false);
                     let mut selected = ptr::null();
                     let read_ok = read_granule_pred_sel(
                         gran_cx,

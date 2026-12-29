@@ -29,6 +29,7 @@ use crate::f2::consts::{
 use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
 use crate::f2::preagg::api::build_idx::sift_part_write;
 use crate::f2::preagg::api::merge_exec::sift_compact_lineage_dict_map;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{
     SIFT_CLNG_GRAN_EXACT, SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD,
     SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_LOOKUP_REFS,
@@ -42,7 +43,7 @@ use crate::f2::preagg::lookup::orch::{
 use crate::f2::preagg::pdl::preagg::sift_host_with_stage_guard;
 use crate::host::sift_part_read_section;
 use crate::host::{
-    SiftDepsWriterCopySlotArgs, host_alloc_bytes, sift_deps_writer_begin, sift_deps_writer_close,
+    SiftDepsWriterCopySlotArgs, sift_deps_writer_begin, sift_deps_writer_close,
     sift_deps_writer_copy_slot, sift_deps_writer_finish, sift_deps_writer_has_rdep,
     sift_derived_list_assemble, sift_part_section, sift_rdep_builder_free, sift_rdep_builder_init,
 };
@@ -59,7 +60,6 @@ use crate::shared::{
     CSiftCompactLineageGran, CSiftCompactLineageView, SiftPartDesc,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CSiftGranuleDesc;
@@ -71,7 +71,7 @@ unsafe extern "C" {
 use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
 use crate::f2::preagg::api::build_idx::sift_uncommitted_guard_track_part;
 use crate::f2::preagg::common::{
-    MemoryContextReset, bms_is_member, bms_next_member, sift_f2c_phase_visit, sift_manifest_new_gen,
+    MemoryContextReset, bms_is_member, sift_f2c_phase_visit, sift_manifest_new_gen,
 };
 use sift_f2_preagg::merge_runs_exec::{DerivedRecMeta, MergeRunHost};
 use sift_host::SiftError;
@@ -161,12 +161,7 @@ impl MergeRunHost for RunBuildHost {
             pg_try_call(|| {
                 let spec = self.cb.spec.cast::<CPreaggIndexSpec>();
                 let mut needs_remap = false;
-                let mut leaf = -1;
-                loop {
-                    leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
-                    if leaf < 0 {
-                        break;
-                    }
+                for leaf in sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast()) {
                     let (mut unmapped, mut ncodes) = (false, 0u32);
                     let cm = sift_compact_lineage_dict_map(
                         self.cb.lin,
@@ -238,7 +233,7 @@ unsafe fn open_list_merge_sources(
 ) -> bool {
     unsafe {
         let ns = (*lin).hdr.nsources as usize;
-        let src_gran_base = host_alloc_bytes(ns.max(1) * size_of::<u32>(), false).cast::<u32>();
+        let src_gran_base = host_alloc_array::<u32>(ns, false);
         let mut any_clean = false;
         sift_f2c_phase_visit(62);
         let lv = (*build).lookup_view.cast::<CDerivedListBuildView>();
@@ -251,14 +246,11 @@ unsafe fn open_list_merge_sources(
             at += (*(*lin).sources.add(i)).ngranules;
         }
         let ngu = ng as usize;
-        (*srcs).recs = host_alloc_bytes(ngu * size_of::<*const SiftDerivedRecord>(), false)
-            .cast::<*const SiftDerivedRecord>();
-        (*srcs).lineage = host_alloc_bytes(ngu * size_of::<u32>(), false).cast::<u32>();
-        (*srcs).parts = host_alloc_bytes(ngu * size_of::<*mut CPart>(), false).cast::<*mut CPart>();
-        (*srcs).dlps = host_alloc_bytes(ngu * size_of::<*mut SiftDerivedListPart>(), true)
-            .cast::<*mut SiftDerivedListPart>();
-        (*srcs).gmap = host_alloc_bytes(ngu * size_of::<CSiftCompactLineageGran>(), false)
-            .cast::<CSiftCompactLineageGran>();
+        (*srcs).recs = host_alloc_array::<*const SiftDerivedRecord>(ngu, false);
+        (*srcs).lineage = host_alloc_array::<u32>(ngu, false);
+        (*srcs).parts = host_alloc_array::<*mut CPart>(ngu, false);
+        (*srcs).dlps = host_alloc_array::<*mut SiftDerivedListPart>(ngu, true);
+        (*srcs).gmap = host_alloc_array::<CSiftCompactLineageGran>(ngu, false);
         for g in 0..ng {
             let gm = &*lgmap.add(g as usize);
             let (si, sg) = (gm.src_idx, gm.src_granule);
@@ -343,7 +335,7 @@ unsafe fn merge_lookup_parts(
             return false;
         }
         let mut srcs = CMergeLookupSources::default();
-        let gstate = host_alloc_bytes((ng as usize) * size_of::<c_int>(), false).cast::<c_int>();
+        let gstate = host_alloc_array::<c_int>(ng as usize, false);
         let mut lplan = <CMergeLookupPlan as FromZeros>::new_zeroed();
         let (mut all_base_ref, mut any_base_ref, mut ok) = (true, false, false);
         sift_merge_lookup_plan_begin(&mut lplan, index, spec.cast(), previous, build);

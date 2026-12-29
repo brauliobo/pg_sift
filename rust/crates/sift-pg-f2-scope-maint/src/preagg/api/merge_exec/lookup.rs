@@ -1,4 +1,5 @@
 use super::*;
+use crate::f2::preagg::common::host_alloc_array;
 pub(crate) unsafe fn merge_lookup_part_build_exec(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -30,27 +31,18 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         if !(*spec).image_leaves.is_null() || !remap.is_null() {
             return false;
         }
-        let base_dicts = host_alloc_bytes(ncols.max(1) * size_of::<*const SiftDictEnc>(), true)
-            .cast::<*const SiftDictEnc>();
-        let src_codes = host_alloc_bytes(ns.max(1) * size_of::<*mut *const u32>(), true)
-            .cast::<*mut *const u32>();
+        let base_dicts = host_alloc_array::<*const SiftDictEnc>(ncols, true);
+        let src_codes = host_alloc_array::<*mut *const u32>(ns, true);
         let nsrcs = srcs.n as usize;
-        let sections = host_alloc_bytes(nsrcs.max(1) * size_of::<*const c_char>(), false)
-            .cast::<*const c_char>();
+        let sections = host_alloc_array::<*const c_char>(nsrcs, false);
         if !(*spec).dict_leaves.is_null() {
             if !all_base_ref {
                 return false;
             }
             for i in 0..ns {
-                *src_codes.add(i) = host_alloc_bytes(ncols.max(1) * size_of::<*const u32>(), true)
-                    .cast::<*const u32>();
+                *src_codes.add(i) = host_alloc_array::<*const u32>(ncols, true);
             }
-            let mut leaf = -1;
-            loop {
-                leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
-                if leaf < 0 {
-                    break;
-                }
+            for leaf in sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast()) {
                 let ul = leaf as usize;
                 if !load_lineage_dict_for_leaf(
                     base_rel.cast(),
@@ -129,13 +121,8 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         if any_dirty {
             predicate = sift_derived_predicate_begin(heap, (*spec).predicate.cast());
             input.predicate = &predicate;
-            want = host_alloc_bytes(ncols.max(1), true).cast::<bool>();
-            let mut leaf = -1;
-            loop {
-                leaf = bms_next_member((*spec).input_leaves, leaf);
-                if leaf < 0 {
-                    break;
-                }
+            want = host_alloc_array::<bool>(ncols, true);
+            for leaf in sift_pg_base::pg::ast::bms_iter((*spec).input_leaves.cast()) {
                 *want.add(leaf as usize) = true;
             }
             phys_want = sift_preagg_physical_columns((&raw const input).cast(), want);

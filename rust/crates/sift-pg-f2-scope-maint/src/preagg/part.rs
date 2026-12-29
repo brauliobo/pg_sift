@@ -27,7 +27,7 @@ use sift_pg_base::abi::consts::SIFT_CDCOL_IS_NULL;
 unsafe extern "C" {
     pub(crate) fn sift_r3_trk_index_ready(index: *mut sift_abi::HostRel) -> bool;
 }
-use crate::f2::preagg::common::{MemoryContextAllocHuge, bms_next_member};
+use crate::f2::preagg::common::MemoryContextAllocHuge;
 #[inline]
 pub unsafe fn pg_memctx_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
     unsafe { sift_r3_memctx_switch(cx) }
@@ -203,12 +203,7 @@ pub(crate) unsafe fn preagg_inputs_att_bloom(
         let (st, mut bloom) = (&*store, 0u64);
         let is_table =
             !st.host.is_null() && (*st.host).host_kind == crate::f2::consts::SIFT_F2_HOST_TABLE;
-        let mut leaf: c_int = -1;
-        loop {
-            leaf = bms_next_member(inputs, leaf);
-            if leaf < 0 {
-                break;
-            }
+        for leaf in sift_pg_base::pg::ast::bms_iter(inputs.cast()) {
             let attno = *st.leaf_attno.add(leaf as usize);
             let att0 = if is_table { attno } else { (leaf + 1) as i16 };
             bloom |= cd_att_bit(att0);
@@ -361,7 +356,7 @@ fn u64set_alloc(s: &mut CSiftU64Set, cap: u64) {
             s.key = MemoryContextAllocHuge(s.cxt.cast(), cap as usize * size_of::<u64>()).cast();
             s.used = MemoryContextAllocHuge(s.cxt.cast(), words * size_of::<u64>()).cast();
         }
-        ptr::write_bytes(s.used, 0, words);
+        sift_pg_base::guard::opt_slice_mut(s.used, words).fill(0);
     }
 }
 unsafe fn u64set_free_table(s: &mut CSiftU64Set, key: *mut u64, used: *mut u64) {

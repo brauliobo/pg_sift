@@ -3,10 +3,9 @@ use super::decl::{
     host_alloc_cstr,
 };
 use super::soa_pack::SiftPreaggSketchSpec;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::host_alloc_bytes;
 use core::ffi::{c_char, c_int};
-use core::mem::size_of;
 use core::ptr;
 use sift_f2_preagg::path::{
     ListLookupDecl, MeasureFn, PreaggPathMeasure, PreaggPathSpec, dimension_kind, filter_kind,
@@ -192,7 +191,7 @@ pub unsafe extern "C" fn sift_preagg_paths_validate(
         }
         let nm = resolved.measures.len();
         let meas_ptr = if nm > 0 {
-            let p = host_alloc_bytes(nm * size_of::<c_int>(), true).cast::<c_int>();
+            let p = host_alloc_array::<c_int>(nm, true);
             let dst = opt_slice_mut(p, nm);
             for (slot, m) in dst.iter_mut().zip(resolved.measures.iter()) {
                 *slot = m.map_or(-1, |idx| idx as i32);

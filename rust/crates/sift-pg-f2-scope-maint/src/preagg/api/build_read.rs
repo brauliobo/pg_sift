@@ -8,9 +8,10 @@ use super::engine_v2::{
     sift_preagg_v2_skip_granule,
 };
 use crate::f2::consts::{SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_DEAD_PCT};
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{
     FIRST_LOW_INVALID_HEAP_ATTNUM, MemoryContextReset, SIFT_DICT_KIND_STR, bms_add_member,
-    bms_is_member, bms_next_member,
+    bms_is_member,
 };
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::{
@@ -42,12 +43,7 @@ pub(crate) unsafe fn sift_preagg_want_predicate(
     unsafe {
         let inp = &*input;
         let store = (*(*inp).base).store;
-        let mut bit = -1;
-        loop {
-            bit = bms_next_member((*(*inp).predicate).attrs.cast(), bit);
-            if bit < 0 {
-                break;
-            }
+        for bit in sift_pg_base::pg::ast::bms_iter((*(*inp).predicate).attrs.cast()) {
             let first = c_int::from(
                 *(*(*inp).base)
                     .leaf
@@ -99,7 +95,7 @@ pub(super) unsafe fn compute_pred_masks(
     pred_phys_out: &mut *mut bool,
 ) {
     unsafe {
-        let pw = host_alloc_bytes(ncols.max(1), true).cast::<bool>();
+        let pw = host_alloc_array::<bool>(ncols, true);
         sift_preagg_want_predicate(input.cast(), pw);
         let mut any_non_pred = false;
         for c in 0..ncols {
@@ -283,10 +279,9 @@ pub(crate) unsafe fn sift_preagg_index_dictionary(
             return ptr::null_mut();
         }
         let n = (*base).n as usize;
-        let d = host_alloc_bytes(size_of::<SiftDictEnc>(), true).cast::<SiftDictEnc>();
-        let p_arr =
-            host_alloc_bytes(n.max(1) * size_of::<*const c_char>(), false).cast::<*const c_char>();
-        let l_arr = host_alloc_bytes(n.max(1) * size_of::<u32>(), false).cast::<u32>();
+        let d = host_alloc_array::<SiftDictEnc>(1, true);
+        let p_arr = host_alloc_array::<*const c_char>(n, false);
+        let l_arr = host_alloc_array::<u32>(n, false);
         for k in 0..n {
             let o0 = *(*base).off.add(k);
             let o1 = *(*base).off.add(k + 1);
@@ -310,12 +305,7 @@ pub(crate) unsafe fn sift_preagg_part_dicts(
         let cspec = spec;
         let cremap = remap;
         let mut local = bms_copy((*cspec).image_leaves.cast());
-        let mut leaf = -1;
-        loop {
-            leaf = bms_next_member((*cspec).dict_leaves.cast(), leaf);
-            if leaf < 0 {
-                break;
-            }
+        for leaf in sift_pg_base::pg::ast::bms_iter((*cspec).dict_leaves.cast()) {
             let phys = if !cremap.is_null() {
                 c_int::from(*(*cremap).phys.add(leaf as usize))
             } else {

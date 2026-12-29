@@ -10,7 +10,7 @@ use crate::preagg::derived::epochs::{
 };
 use crate::preagg::derived::ledger::{from_wire_epoch, to_wire_epoch};
 use crate::preagg::derived::ops::to_wire_branch;
-use crate::preagg::{format_24_ext_write_allowed, host_err_from_buf};
+use crate::preagg::format_24_ext_write_allowed;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -43,9 +43,6 @@ pub struct SiftDerivedIoHostC {
     pub alloc_meta: Option<SiftMetaAllocTryFn>,
     pub write_pages: Option<SiftPagesWriteTryFn>,
 }
-pub(crate) fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
-    host_err_from_buf(st, eb)
-}
 pub(crate) struct CPageHost(pub(crate) SiftDerivedIoHostC);
 impl DerivedPageHost for CPageHost {
     fn note_read_epochs(&mut self) {
@@ -64,37 +61,31 @@ impl DerivedPageHost for CPageHost {
         let Some(f) = self.0.read_page else {
             return Err(SiftError::invalid("missing read_page callback"));
         };
-        let mut eb = SiftErrBuf::default();
-        let rc = unsafe { f(self.0.ctx, blk, out.as_mut_ptr(), &mut eb) };
-        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
-        Ok(())
+        crate::f2::preagg::common::try_host_status(|eb| unsafe {
+            f(self.0.ctx, blk, out.as_mut_ptr(), eb)
+        })
     }
     fn alloc_meta(&mut self) -> Result<u32, SiftError> {
         let Some(f) = self.0.alloc_meta else {
             return Err(SiftError::invalid("missing alloc_meta callback"));
         };
         let mut blk = u32::MAX;
-        let mut eb = SiftErrBuf::default();
-        let rc = unsafe { f(self.0.ctx, &mut blk, &mut eb) };
-        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
+        crate::f2::preagg::common::try_host_status(|eb| unsafe { f(self.0.ctx, &mut blk, eb) })?;
         Ok(blk)
     }
     fn write_pages(&mut self, blks: &[u32], images: &[[u8; BLCKSZ]]) -> Result<(), SiftError> {
         let Some(f) = self.0.write_pages else {
             return Err(SiftError::invalid("missing write_pages callback"));
         };
-        let mut eb = SiftErrBuf::default();
-        let rc = unsafe {
+        crate::f2::preagg::common::try_host_status(|eb| unsafe {
             f(
                 self.0.ctx,
                 blks.as_ptr(),
                 images.as_ptr().cast::<u8>(),
                 blks.len() as i32,
-                &mut eb,
+                eb,
             )
-        };
-        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
-        Ok(())
+        })
     }
 }
 const _: () = assert!(size_of::<SiftDerivedRecord>() == 384);
@@ -119,7 +110,7 @@ impl DerivedRecReader for CRecReader {
         }
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                let mut tmp = core::mem::MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+                let mut tmp = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
                 crate::preagg::derived_ledger_api::sift_derived_get(self.0, idx as c_int, &mut tmp);
                 let mut buf = [0u8; 384];
                 ptr::copy_nonoverlapping((&raw const tmp).cast::<u8>(), buf.as_mut_ptr(), 384);
@@ -134,11 +125,8 @@ impl DerivedRecStream for CRecStream {
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
                 let (mut raw, mut len) = (ptr::null(), 0u32);
-                if crate::f2::preagg::derived_plan_api::sched_exec::sift_bsort_next_raw(
-                    self.0.cast(),
-                    &mut raw,
-                    &mut len,
-                ) {
+                if crate::f2::preagg::common::sift_bsort_next_raw(self.0.cast(), &mut raw, &mut len)
+                {
                     let mut buf = [0u8; 384];
                     ptr::copy_nonoverlapping(raw, buf.as_mut_ptr(), len as usize);
                     Some(buf)

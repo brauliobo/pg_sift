@@ -1,6 +1,6 @@
 use super::distinct::SiftDictEnc;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::host_alloc_bytes;
 use core::ffi::c_char;
 use core::mem::size_of;
 use sift_f2_preagg::merge_plan::{
@@ -167,11 +167,10 @@ pub(crate) unsafe fn sift_rs_preagg_filter_selected_rows(
 fn alloc_dict_enc(unique: &[&[u8]], remap: &[u32]) -> *mut SiftDictEnc {
     let (n_uniq, n_tot) = (unique.len(), remap.len());
     unsafe {
-        let enc = host_alloc_bytes(size_of::<SiftDictEnc>(), true).cast::<SiftDictEnc>();
-        let p_arr = host_alloc_bytes(n_uniq.max(1) * size_of::<*const c_char>(), false)
-            .cast::<*const c_char>();
-        let len_arr = host_alloc_bytes(n_uniq.max(1) * size_of::<u32>(), false).cast::<u32>();
-        let rc_arr = host_alloc_bytes(n_tot.max(1) * size_of::<u32>(), false).cast::<u32>();
+        let enc = host_alloc_array::<SiftDictEnc>(1, true);
+        let p_arr = host_alloc_array::<*const c_char>(n_uniq, false);
+        let len_arr = host_alloc_array::<u32>(n_uniq, false);
+        let rc_arr = host_alloc_array::<u32>(n_tot, false);
         let p_sl = opt_slice_mut(p_arr, n_uniq);
         let l_sl = opt_slice_mut(len_arr, n_uniq);
         let rc_sl = opt_slice_mut(rc_arr, n_tot);

@@ -75,8 +75,7 @@ pub(crate) fn derived_choose_base_rs(
                 base_error = Some(cstr_to_str(err_p).to_owned());
             }
         } else {
-            for i in 0..list_len(indexes.cast()) {
-                let oid = list_nth_oid(indexes.cast(), i);
+            for oid in sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) {
                 if !name.is_null() && oid != pinned && ancestor.is_null() {
                     continue;
                 }
@@ -429,8 +428,7 @@ pub(super) fn sync_table_partition(
     let heap = sift_pdl_pg_table_open(u64::from(rv as u32), PDL_NO_LOCK, u64::from(true))?;
     let il = sift_pdl_pg_relation_get_index_list(heap)?;
     let indexes = il;
-    for i in 0..list_len(indexes.cast()) {
-        let idxoid = list_nth_oid(indexes.cast(), i);
+    for idxoid in unsafe { sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) } {
         let am_a = sift_pdl_pg_relid_relam(u64::from(idxoid))?;
         if unsafe { sift_am_oid_is_derived(am_a as u32) } {
             let index =
@@ -474,8 +472,7 @@ pub unsafe fn sift_derived_has_preagg(base: *mut u8) -> bool {
         )?;
         let il = sift_pdl_pg_relation_get_index_list(heap)?;
         let (indexes, mut found) = (il, false);
-        for i in 0..list_len(indexes.cast()) {
-            let oid = list_nth_oid(indexes.cast(), i);
+        for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) } {
             let am_a = sift_pdl_pg_relid_relam(u64::from(oid))?;
             if am_a as u32 == am && derived_base_oid_rs(heap.cast(), oid)? == baseoid {
                 found = true;

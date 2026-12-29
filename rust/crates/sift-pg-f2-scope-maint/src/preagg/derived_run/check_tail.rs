@@ -1,3 +1,4 @@
+use crate::f2::preagg::common::host_alloc_array;
 use crate::preagg::derived_run::*;
 use core::ffi::c_void;
 use sift_pg_base::guard::opt_slice;
@@ -9,7 +10,7 @@ pub(crate) unsafe fn sift_host_derived_part_blocks(
 ) -> *mut SiftExtentC {
     unsafe {
         let p = sift_part_open_desc(index, desc, sift_derived_part_id(index));
-        sift_part_blocks(p, n_out)
+        crate::host::sift_part_blocks(p, n_out).cast()
     }
 }
 pub(crate) unsafe fn sift_host_derived_part_extents_cost(
@@ -65,11 +66,11 @@ pub(crate) unsafe fn sift_host_derived_reclaimable_blocks(
 ) -> u64 {
     unsafe {
         let mut meta = sift_col_meta_read(index);
-        let space = sift_f2_inspect_free(index);
+        let space: CF2Free = pod_cast(crate::host::sift_f2_inspect_free(index));
         meta.high_water = hw;
         *reusable_out = space.reusable_blocks;
         *has_pending_out = space.quarantine_blocks != 0 || space.struct_pending_blocks != 0;
-        sift_f2_reclaimable_blocks(index, &meta, top)
+        crate::host::sift_f2_reclaimable_blocks(index, (&raw const meta).cast(), top)
     }
 }
 pub(crate) unsafe fn sift_host_derived_tail_coarse(
@@ -82,7 +83,7 @@ pub(crate) unsafe fn sift_host_derived_tail_coarse(
     coarse_out: &mut CTailCoarse,
 ) {
     unsafe {
-        let mut meta = MaybeUninit::<CColMetaPageData>::zeroed().assume_init();
+        let mut meta = <CColMetaPageData as sift_pg_base::zero::FromZeros>::new_zeroed();
         let nblocks = if use_blocks_as_hw {
             blocks
         } else {
@@ -97,7 +98,7 @@ pub(crate) unsafe fn sift_host_derived_tail_coarse(
         sift_pg_base::guard::write_opt(meta_out, meta);
         *hw_out = hw;
         *nblocks_out = nblocks;
-        *coarse_out = sift_fsm_tail_coarse(index, hw, nblocks);
+        *coarse_out = pod_cast(crate::host::sift_fsm_tail_coarse(index, hw, nblocks));
     }
 }
 pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
@@ -114,7 +115,7 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
     unsafe {
         let np = nparts.max(0) as usize;
         let moves = if np > 0 {
-            host_alloc_bytes(np * size_of::<CPartMove>(), true).cast::<CPartMove>()
+            host_alloc_array::<CPartMove>(np, true)
         } else {
             ptr::null_mut()
         };
@@ -135,7 +136,14 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
                 pwant,
                 &mut pnto,
             );
-            let mv = sift_part_move_tail_guarded(index, p.cast(), cut, pto, pnto, guard);
+            let mv: CPartMove = pod_cast(crate::host::sift_part_move_tail_guarded(
+                index,
+                p.cast(),
+                cut,
+                pto.cast(),
+                pnto,
+                guard,
+            ));
             *moves.add(i) = mv;
             for j in 0..((*next).n as usize) {
                 let rec = (*next).records.add(j);
@@ -150,7 +158,7 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
         sift_host_derived_crash_tail_move_post_p2();
         let hz = ReadNextFullTransactionId();
         for mv in opt_slice(moves, np) {
-            sift_fsm_release(index, mv.freed.cast(), mv.nfreed, hz);
+            crate::host::sift_fsm_release(index, mv.freed.cast(), mv.nfreed, hz);
         }
     }
 }
@@ -160,8 +168,10 @@ pub(crate) unsafe fn sift_host_derived_reclaim_pacer_defer(
 ) -> bool {
     unsafe {
         let tier = claim.byte_add(20).cast::<c_int>().read();
-        if sift_worker_paced() && sift_pacer_defer(tier, sift_host_derived_rel_oid(index)) {
-            sift_maint_skip(SKIP_OLTP_PRESSURE);
+        if sift_worker_paced()
+            && crate::host::sift_pacer_defer(tier as _, sift_host_derived_rel_oid(index))
+        {
+            crate::host::sift_maint_skip(SKIP_OLTP_PRESSURE as _);
             return true;
         }
         false
@@ -174,7 +184,7 @@ pub(crate) unsafe fn sift_host_derived_tail_shrink(
     lock_skipped_out: &mut bool,
 ) -> u64 {
     unsafe {
-        let s = sift_fsm_tail_shrink(index, aggressive);
+        let s: CTailShrinkResult = pod_cast(crate::host::sift_fsm_tail_shrink(index, aggressive));
         *standby_skipped_out = s.standby_skipped;
         *lock_skipped_out = s.lock_skipped;
         s.blocks_truncated
@@ -287,11 +297,11 @@ pub(crate) unsafe fn sift_host_derived_check_proj_part(
         let mut e = MaybeUninit::<CPartEntry>::zeroed().assume_init();
         e.part_id = u64::from(sift_derived_part_id(index));
         let (mut granules, mut part_rows) = (0u64, 0u64);
-        sift_f2_check_part(
+        crate::host::sift_f2_check_part(
             index,
             proj_layout.cast(),
-            &e,
-            desc,
+            (&raw const e).cast(),
+            (&raw const *desc).cast(),
             &mut granules,
             &mut part_rows,
         );
@@ -331,7 +341,7 @@ pub(crate) unsafe fn sift_host_derived_check_part_blocks(
 ) {
     let mut n = 0;
     unsafe {
-        let _ = sift_part_blocks(part, &mut n);
+        let _ = crate::host::sift_part_blocks(part, &mut n);
     }
 }
 #[inline]
@@ -386,9 +396,9 @@ pub(crate) unsafe fn sift_host_derived_check_collect_base_parts(
             descs,
             pids,
         };
-        let _ = sift_manifest_any_partition(
+        let _ = crate::host::sift_manifest_any_partition(
             base_rel.cast(),
-            collect_base_part_cb,
+            (collect_base_part_cb as *const u8).cast(),
             (&raw mut ctx).cast(),
         );
     }
@@ -455,8 +465,7 @@ pub(crate) unsafe fn sift_host_derived_dv_diff_prep(
             None => ptr::null(),
         };
         let ncols = (*sp).plan.ncols.max(1) as usize;
-        let dicts = host_alloc_bytes(ncols * size_of::<*const SiftDictEnc>(), true)
-            .cast::<*const SiftDictEnc>();
+        let dicts = host_alloc_array::<*const SiftDictEnc>(ncols, true);
         let local = sift_preagg_part_dicts((*b).rel, bpart, remap.cast(), spec, dicts);
         *remap_out = remap.cast();
         *dicts_out = dicts.cast();
@@ -475,16 +484,8 @@ pub(crate) unsafe fn sift_host_derived_dv_dicts_need_dpart(
         if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
             return false;
         }
-        let (dl, mut leaf) = ((*spec).dict_leaves, -1);
-        loop {
-            leaf = bms_next_member(dl.cast(), leaf);
-            if leaf < 0 {
-                return false;
-            }
-            if !bms_is_member(leaf, local.cast()) {
-                return true;
-            }
-        }
+        sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast())
+            .any(|leaf| !bms_is_member(leaf, local.cast()))
     }
 }
 #[inline]

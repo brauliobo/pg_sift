@@ -1,3 +1,5 @@
+use crate::f2::preagg::common::host_alloc_array;
+use crate::f2::preagg::common::sift_dv_read;
 use crate::f2::preagg::pdl::test_sql::{sift_host_test_nan_add, sift_pag_date_month_rs};
 #[inline]
 unsafe fn sift_part_open(
@@ -7,15 +9,6 @@ unsafe fn sift_part_open(
     pid: u32,
 ) -> *mut CPart {
     unsafe { (crate::host::sift_part_open(rel, blk, gen_val, pid)).cast() }
-}
-#[inline]
-unsafe fn sift_dv_read(
-    rel: *mut sift_abi::HostRel,
-    desc: *const SiftPartDesc,
-    pid: u32,
-    grows: *const u16,
-) -> *mut CDv {
-    unsafe { crate::host::sift_dv_read(rel, desc.cast(), pid, grows) }
 }
 #[inline]
 unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CPart) -> *mut u16 {
@@ -279,7 +272,7 @@ unsafe fn oracle_ints(
         if !is_dict {
             sift_granule_ints(v, leaf, *out, *isnull);
         } else {
-            let sc = host_alloc_bytes(cn * size_of::<CStrCell>(), true).cast::<CStrCell>();
+            let sc = host_alloc_array::<CStrCell>(cn, true);
             let pd =
                 sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR as i32).cast::<SiftPartDictC>();
             sift_granule_strs(v, leaf, sc);
@@ -416,7 +409,7 @@ unsafe fn oracle_groups(
     ng: &mut usize,
 ) -> *mut OGrp {
     unsafe {
-        let grp = host_alloc_bytes(ORACLE_MAX_GROUPS * size_of::<OGrp>(), true).cast::<OGrp>();
+        let grp = host_alloc_array::<OGrp>(ORACLE_MAX_GROUPS, true);
         let mut n = 0usize;
         for r in 0..(oc.nr as usize) {
             if !excluded.is_null() && *excluded.add(r) {

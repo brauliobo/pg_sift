@@ -2,12 +2,12 @@ use super::distinct::SiftDictEnc;
 use super::plan::{SiftColIn, SiftPreaggPlan};
 use super::soa_pack::SiftPreaggSketchSpec;
 use crate::c::CAbiHost;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::{host_alloc_bytes, part_buf_append};
 use crate::shared::{CPreaggBudget, SiftPartBuf, SiftPreaggCubeDesc};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_f2_preagg::fold::{
     FoldCol, FoldCubeOpts, FoldDict, GranFoldAcc, SIFT_PSK_HLL_BYTES, StreamFoldState,
@@ -854,9 +854,8 @@ pub unsafe fn sift_rs_preagg_image_codes(
                 let prov = &mut *prov_out;
                 prov.n = n as u32;
                 if n > 0 {
-                    let p_arr = host_alloc_bytes(n * size_of::<*const c_char>(), false)
-                        .cast::<*const c_char>();
-                    let l_arr = host_alloc_bytes(n * size_of::<u32>(), false).cast::<u32>();
+                    let p_arr = host_alloc_array::<*const c_char>(n, false);
+                    let l_arr = host_alloc_array::<u32>(n, false);
                     let b_arr = host_alloc_bytes(d.bytes.len().max(1), false);
                     if !d.bytes.is_empty() {
                         ptr::copy_nonoverlapping(d.bytes.as_ptr(), b_arr, d.bytes.len());
@@ -907,10 +906,10 @@ pub unsafe fn sift_rs_preagg_image_finish_leaf(
             return Ok(());
         }
         let (sorted_bytes, sorted_off, remap) = d.into_sorted();
-        let enc = host_alloc_bytes(size_of::<SiftDictEnc>(), true).cast::<SiftDictEnc>();
-        let p_arr = host_alloc_bytes(n * size_of::<*const c_char>(), false).cast::<*const c_char>();
-        let l_arr = host_alloc_bytes(n * size_of::<u32>(), false).cast::<u32>();
-        let rc_arr = host_alloc_bytes(n * size_of::<u32>(), false).cast::<u32>();
+        let enc = host_alloc_array::<SiftDictEnc>(1, true);
+        let p_arr = host_alloc_array::<*const c_char>(n, false);
+        let l_arr = host_alloc_array::<u32>(n, false);
+        let rc_arr = host_alloc_array::<u32>(n, false);
         let b_arr = host_alloc_bytes(sorted_bytes.len().max(1), false);
         sift_pg_base::guard::write_slice(b_arr, sorted_bytes.as_ref());
         ptr::copy_nonoverlapping(remap.as_ptr(), rc_arr, n);

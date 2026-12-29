@@ -103,8 +103,7 @@ pub unsafe extern "C" fn sift_derived_drop_bases(
         let mut changed = ptr::null_mut();
         let il = sift_pdl_pg_relation_get_index_list(heap.cast())?;
         let indexes = il;
-        for i in 0..list_len(indexes.cast()) {
-            let oid = list_nth_oid(indexes.cast(), i);
+        for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) } {
             let am_a = sift_pdl_pg_relid_relam(u64::from(oid))?;
             let m1 = sift_pdl_pg_list_member_oid(drop.cast(), u64::from(oid));
             if !unsafe { sift_am_oid_is_derived(am_a as u32) } || m1 != 0 {
@@ -149,8 +148,9 @@ pub unsafe fn sift_derived_restore_bases(
     changed: *mut sift_abi::PgList,
 ) {
     pg_call(|| {
-        for i in 0..list_len(changed.cast()) {
-            let binding = list_nth_ptr(changed.cast(), i);
+        for binding in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(changed.cast()) }
+        {
             let oid = list_nth_oid(binding.cast(), 0);
             let repl = list_nth_oid(binding.cast(), 1);
             if derived_base_oid_rs(heap, oid)? == repl {
@@ -173,8 +173,7 @@ pub unsafe extern "C" fn sift_derived_renamed_base(heap: *mut sift_abi::HostRel,
         let name_str = unsafe { cstr_to_str(name_ptr) }.to_owned();
         let il = sift_pdl_pg_relation_get_index_list(heap.cast())?;
         let indexes = il;
-        for i in 0..list_len(indexes.cast()) {
-            let oid = list_nth_oid(indexes.cast(), i);
+        for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) } {
             let am_a = sift_pdl_pg_relid_relam(u64::from(oid))?;
             if !unsafe { sift_am_oid_is_derived(am_a as u32) }
                 || derived_base_oid_rs(heap, oid)? != base

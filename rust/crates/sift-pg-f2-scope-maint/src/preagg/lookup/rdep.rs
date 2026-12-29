@@ -1,3 +1,4 @@
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::lookup::orch::{
     sift_derived_list_dirty_view, sift_derived_list_view_cache,
     sift_host_lookup_cache_reset_scratch,
@@ -374,8 +375,7 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
         let meta = meta.assume_init();
         let tail = buf.cast::<u8>().add(size_of::<ViewPackMeta>());
         let old = MemoryContextSwitchTo(cx);
-        let view = host_alloc_bytes(size_of::<CDerivedListBuildView>(), true)
-            .cast::<CDerivedListBuildView>();
+        let view = host_alloc_array::<CDerivedListBuildView>(1, true);
         (*view).snapshot = snapshot.cast();
         (*view).stamps_raw = meta.stamps;
         ptr::copy_nonoverlapping(

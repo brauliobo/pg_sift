@@ -90,8 +90,9 @@ pub unsafe extern "C" fn sift_derived_partition_ddl(stmt: *mut sift_abi::PgNode)
             let cmds = o0 as *mut u8;
             let rel_rv = o1 as *mut u8;
             let is_idx = o2 != 0;
-            for i in 0..list_len(cmds.cast()) {
-                let cmd = list_nth_ptr(cmds.cast(), i);
+            for cmd in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(cmds.cast()) }
+            {
                 let mut rv_p = 0u64;
                 let ck = sift_pdl_partition_cmd(cmd, (&raw mut rv_p).cast());
                 if ck == 1 {

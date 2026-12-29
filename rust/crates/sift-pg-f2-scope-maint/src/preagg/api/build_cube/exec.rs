@@ -1,4 +1,5 @@
 use super::*;
+use crate::f2::preagg::common::host_alloc_array;
 unsafe fn rollup_partials_into(
     index: *mut sift_abi::HostRel,
     spec: *const CPreaggIndexSpec,
@@ -73,9 +74,8 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             sift_mem_allocset_create(outer.cast(), c"sift preagg previous payload".as_ptr());
         let batch_cx = sift_mem_allocset_create(outer.cast(), c"sift preagg payload".as_ptr());
         let ncols = (*spec).plan.ncols as usize;
-        let dicts = host_alloc_bytes(ncols.max(1) * size_of::<*const SiftDictEnc>(), true)
-            .cast::<*const SiftDictEnc>();
-        let want = host_alloc_bytes(ncols.max(1), true).cast::<bool>();
+        let dicts = host_alloc_array::<*const SiftDictEnc>(ncols, true);
+        let want = host_alloc_array::<bool>(ncols, true);
         let mut pred_want: *mut bool = ptr::null_mut();
         let mut pred_phys: *mut bool = ptr::null_mut();
         let mut input = CPreaggPartInput {
@@ -131,7 +131,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             && (*desc).dv_blk != INVALID_BLOCK_NUMBER
         {
             let ngp = (*part).hdr.ngranules as usize;
-            let grows = host_alloc_bytes(ngp.max(1) * size_of::<u16>(), false).cast::<u16>();
+            let grows = host_alloc_array::<u16>(ngp, false);
             for g in 0..ngp {
                 *grows.add(g) = (*dir.add(g)).nrows;
             }
@@ -170,12 +170,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
         input.local_dicts =
             sift_preagg_part_dicts(base_rel, part.cast(), remap.cast(), spec, dicts);
         let has_local_dicts = !input.local_dicts.is_null();
-        let mut leaf = -1;
-        loop {
-            leaf = bms_next_member((*spec).input_leaves, leaf);
-            if leaf < 0 {
-                break;
-            }
+        for leaf in sift_pg_base::pg::ast::bms_iter((*spec).input_leaves.cast()) {
             *want.add(leaf as usize) = true;
         }
         let phys_want = sift_preagg_physical_columns((&raw const input).cast(), want);
@@ -439,12 +434,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                             img_stop,
                         ) {
                             img_ok = true;
-                            let mut c = -1;
-                            loop {
-                                c = bms_next_member(input.local_dicts.cast(), c);
-                                if c < 0 {
-                                    break;
-                                }
+                            for c in sift_pg_base::pg::ast::bms_iter(input.local_dicts.cast()) {
                                 let d = sift_preagg_index_dictionary(index, p.cast(), c);
                                 *dicts.add(c as usize) = d;
                                 if d.is_null() {

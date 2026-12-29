@@ -303,7 +303,7 @@ unsafe fn derived_dirty_summary(
             }
             return dirty;
         }
-        let mut full = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+        let mut full = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
         sift_derived_ledger_read(index, meta.cast(), &mut full, false);
         sift_host_derived_inspect_dirty_exact(
             heap,
@@ -406,7 +406,7 @@ unsafe extern "C" fn status_read_cb(
             && !ledger.v3
             && sift_derived_within_diag_budget(u64::from(mi.derived_links), 0, 0, 1, 0)
         {
-            let mut full = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+            let mut full = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
             sift_derived_ledger_read(index, meta.cast(), &mut full, false);
             (*out).has_slack = true;
             (*out).slack_bytes = sift_derived_slack_bytes(full.records, full.n) as i64;

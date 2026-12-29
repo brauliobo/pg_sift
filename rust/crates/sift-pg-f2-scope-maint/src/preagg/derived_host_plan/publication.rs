@@ -1,37 +1,40 @@
 use super::*;
-pub(crate) unsafe fn sift_host_derived_plan_has_col_delta(
+use crate::f2::preagg::common::host_alloc_array;
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct ColDeltaParts {
+    pub nparts: c_int,
+    pub parts: *mut u32,
+    pub ncd: c_int,
+}
+pub(crate) unsafe fn plan_col_delta_parts(
     ops: *const c_void,
     plan: *const CPlanSnapshot,
-    nparts_out: &mut c_int,
-    cd_parts_out: &mut *mut u32,
-    ncd_out: &mut c_int,
-) -> bool {
+) -> ColDeltaParts {
     unsafe {
-        let pl = plan;
-        *nparts_out = (*pl).npartitions;
-        *cd_parts_out = ptr::null_mut();
-        *ncd_out = 0;
+        let nparts = (*plan).npartitions;
         if !sift_derived_track_col_delta(ops.cast()) {
-            return false;
+            return ColDeltaParts {
+                nparts,
+                parts: ptr::null_mut(),
+                ncd: 0,
+            };
         }
         let mut cd_parts: *mut u32 = ptr::null_mut();
         let mut ncd: c_int = 0;
-        for i in 0..(*pl).npartitions {
-            if (*(*pl).tails.add(i as usize)).has_col_delta {
+        for i in 0..nparts {
+            if (*(*plan).tails.add(i as usize)).has_col_delta {
                 if cd_parts.is_null() {
-                    cd_parts = host_alloc_bytes(
-                        ((*pl).npartitions.max(1) as usize) * size_of::<u32>(),
-                        false,
-                    )
-                    .cast();
+                    cd_parts = host_alloc_array::<u32>(nparts.max(1) as usize, false);
                 }
-                *cd_parts.add(ncd as usize) = (*(*pl).partitions.add(i as usize)).part_id as u32;
+                *cd_parts.add(ncd as usize) = (*(*plan).partitions.add(i as usize)).part_id as u32;
                 ncd += 1;
             }
         }
-        *cd_parts_out = cd_parts;
-        *ncd_out = ncd;
-        ncd > 0
+        ColDeltaParts {
+            nparts,
+            parts: cd_parts,
+            ncd,
+        }
     }
 }
 pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
@@ -116,7 +119,7 @@ pub(crate) unsafe fn sift_host_derived_plan_get(
     total_rows_out: &mut u64,
 ) -> *const c_void {
     unsafe {
-        let mut plan = sift_plan_cache_get(base_rel, sift_f2c_current_mem_ctx());
+        let mut plan = sift_plan_cache_get::<CPlanSnapshot>(base_rel, sift_f2c_current_mem_ctx());
         #[cfg(feature = "testing")]
         if count_hydration && (*plan).tails.is_null() {
             sift_test_derived_plan_hydrations += 1;
@@ -124,7 +127,11 @@ pub(crate) unsafe fn sift_host_derived_plan_get(
         #[cfg(not(feature = "testing"))]
         let _ = count_hydration;
         if hydrate {
-            sift_plan_ensure_hydrated(base_rel, &mut plan, sift_f2c_current_mem_ctx());
+            crate::host::sift_plan_ensure_hydrated(
+                base_rel,
+                (&raw mut plan).cast(),
+                sift_f2c_current_mem_ctx(),
+            );
         }
         *manifest_ver_out = (*plan).manifest_version;
         *total_rows_out = (*plan).total_rows;
@@ -137,7 +144,11 @@ pub(crate) unsafe fn sift_host_derived_plan_hydrate(
     plan_ptr: *mut *const c_void,
 ) {
     unsafe {
-        sift_plan_ensure_hydrated(base_rel, plan_ptr.cast(), sift_f2c_current_mem_ctx());
+        crate::host::sift_plan_ensure_hydrated(
+            base_rel,
+            plan_ptr.cast(),
+            sift_f2c_current_mem_ctx(),
+        );
     }
 }
 #[inline]
@@ -156,7 +167,14 @@ pub(crate) unsafe fn sift_host_derived_scope_delta_only(
     prev: *const SiftDerivedLedger,
     plan: *const sift_abi::handles::Plan,
 ) -> bool {
-    unsafe { sift_scope_am_delta_only(base_rel, index, prev, plan) }
+    unsafe {
+        crate::f2::scope::store::am_rt::sift_scope_am_delta_only(
+            base_rel,
+            index,
+            prev.cast(),
+            plan.cast(),
+        )
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_scope_pre_publish(
@@ -166,7 +184,15 @@ pub(crate) unsafe fn sift_host_derived_scope_pre_publish(
     build: *mut c_void,
     superseded_out: &mut SiftPartDesc,
 ) -> bool {
-    unsafe { sift_scope_am_replay_lineage(heap, index, base, build, superseded_out) }
+    unsafe {
+        crate::f2::scope::store::am_rt::sift_scope_am_replay_lineage(
+            heap,
+            index,
+            base.cast(),
+            build.cast(),
+            superseded_out,
+        )
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_scope_post_publish(
@@ -186,7 +212,10 @@ pub(crate) unsafe fn sift_host_derived_scope_needs_repack(
 ) -> bool {
     unsafe {
         let rec = (*build).ledger.records;
-        sift_scope_cow_needs_repack(index, &(*rec).part)
+        crate::f2::scope::store::cow::api::sift_scope_cow_needs_repack(
+            index,
+            (&raw const (*rec).part).cast(),
+        )
     }
 }
 #[inline]
@@ -196,7 +225,7 @@ pub(crate) unsafe fn sift_host_derived_is_preagg_global(index: *mut sift_abi::Ho
 #[inline]
 pub(crate) fn sift_host_derived_backpressure(index: *mut sift_abi::HostRel) -> bool {
     if sift_fsm_quarantine_backpressure_min(index, 1) {
-        sift_maint_skip(SKIP_STORAGE_PRESSURE);
+        crate::host::sift_maint_skip(SKIP_STORAGE_PRESSURE as _);
         return true;
     }
     false
@@ -230,7 +259,7 @@ pub(crate) unsafe fn sift_host_derived_index_quarantined(index: *mut sift_abi::H
 }
 #[inline]
 pub(crate) fn sift_host_derived_skip_dep_quarantined() {
-    sift_maint_skip(SKIP_QUARANTINED_DEPENDENCY)
+    crate::host::sift_maint_skip(SKIP_QUARANTINED_DEPENDENCY as _)
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_progress_begin_rollup(
@@ -248,12 +277,15 @@ pub(crate) unsafe fn sift_host_derived_new_gen(index: *mut sift_abi::HostRel) ->
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_tail_shrink_standby(index: *mut sift_abi::HostRel) -> bool {
-    unsafe { sift_fsm_tail_shrink(index, false).standby_skipped }
+    unsafe {
+        pod_cast::<_, CTailShrinkRes>(crate::host::sift_fsm_tail_shrink(index, false))
+            .standby_skipped
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_request_tail_shrink(index: *mut sift_abi::HostRel) {
     unsafe {
-        let _ = sift_f2_maint_request(index, SIFT_MK_TAIL_SHRINK, 0, ptr::null());
+        let _ = crate::host::sift_f2_maint_request(index, SIFT_MK_TAIL_SHRINK, 0, ptr::null());
     }
 }
 #[inline]

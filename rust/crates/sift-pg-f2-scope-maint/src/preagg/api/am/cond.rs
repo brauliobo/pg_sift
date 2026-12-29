@@ -1,4 +1,5 @@
 use super::*;
+use crate::f2::preagg::common::host_alloc_array;
 use sift_abi::handles::SiftPart;
 pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
@@ -39,7 +40,8 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         let ncubes = hdr.ncubes as usize;
         let layout = sift_preagg_wire_layout_buf(pag_sec.cast(), pag_len);
         let mut cubes =
-            MaybeUninit::<[SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES]>::zeroed().assume_init();
+            core::mem::MaybeUninit::<[SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES]>::zeroed()
+                .assume_init();
         for k in 0..ncubes {
             sift_preagg_cube_desc_unpack(
                 hdr.version,
@@ -56,12 +58,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         );
         let ncols = (*cspec).plan.ncols;
         let want = host_alloc_bytes(ncols.max(1) as usize, true).cast::<bool>();
-        let mut lf = -1;
-        loop {
-            lf = bms_next_member((*cspec).input_leaves, lf);
-            if lf < 0 {
-                break;
-            }
+        for lf in sift_pg_base::pg::ast::bms_iter((*cspec).input_leaves.cast()) {
             *want.add(lf as usize) = true;
         }
         let phys_want = sift_preagg_physical_columns(input, want);
@@ -271,8 +268,7 @@ pub unsafe extern "C" fn sift_preagg_cond_open(
             sift_host_free(raw);
             return ptr::null_mut();
         }
-        let cp =
-            host_alloc_bytes(size_of::<SiftPreaggCondPart>(), true).cast::<SiftPreaggCondPart>();
+        let cp = host_alloc_array::<SiftPreaggCondPart>(1, true);
         (*cp).hdr = hdr;
         let raw_u8 = raw.cast::<u8>();
         if hdr.nstreams > 0 {

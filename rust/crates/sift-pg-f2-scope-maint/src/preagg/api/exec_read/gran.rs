@@ -1,4 +1,5 @@
 use super::*;
+use crate::f2::preagg::common::host_alloc_array;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 unsafe fn apply_dv_selection(dg: *const CDvGran, nrows: u16, mut selected: *mut bool) -> *mut bool {
     unsafe {
@@ -7,7 +8,7 @@ unsafe fn apply_dv_selection(dg: *const CDvGran, nrows: u16, mut selected: *mut 
             if sift_dv_mask64(dg, ptr::null_mut(), dead.as_mut_ptr()) > 0 {
                 if selected.is_null() {
                     selected = host_alloc_bytes(nrows.max(1) as usize, false).cast::<bool>();
-                    ptr::write_bytes(selected, 1, nrows as usize);
+                    sift_pg_base::guard::opt_slice_mut(selected, nrows as usize).fill(true);
                 }
                 for (r, keep) in opt_slice_mut(selected, nrows as usize)
                     .iter_mut()
@@ -45,12 +46,7 @@ unsafe fn compute_passthrough_leaves(
         let store = (*input.base).store;
         let ncols = (*store).spec.ncols as usize;
         let mut pass: *mut bool = ptr::null_mut();
-        let mut leaf = -1;
-        loop {
-            leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
-            if leaf < 0 {
-                break;
-            }
+        for leaf in sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast()) {
             let ul = leaf as usize;
             let phys = if !input.remap.is_null() {
                 c_int::from(*(*input.remap).phys.add(ul))
@@ -80,7 +76,7 @@ unsafe fn compute_passthrough_leaves(
                 continue;
             }
             if pass.is_null() {
-                pass = host_alloc_bytes(ncols.max(1), true).cast::<bool>();
+                pass = host_alloc_array::<bool>(ncols, true);
             }
             *pass.add(ul) = true;
         }
@@ -240,7 +236,7 @@ pub(crate) unsafe fn read_granule_exec(
             view = sift_granule_open_part((*base).rel, part, bytes, (*gd).data_len, gd);
             pass = compute_passthrough_leaves(&*(input), spec, &view, gm, want, ptr::null(), dicts);
             let ncols = layout.ncols as usize;
-            let rem_want = host_alloc_bytes(ncols.max(1), true).cast::<bool>();
+            let rem_want = host_alloc_array::<bool>(ncols, true);
             let mut any_rem = false;
             rem_want_cb(
                 want,
@@ -252,8 +248,7 @@ pub(crate) unsafe fn read_granule_exec(
                 &mut any_rem,
             );
             if any_rem {
-                let rem_cols =
-                    host_alloc_bytes(ncols.max(1) * size_of::<CColIn>(), false).cast::<CColIn>();
+                let rem_cols = host_alloc_array::<CColIn>(ncols, false);
                 if !decode_rowbuf_cols(
                     &*(input),
                     &view,
@@ -282,7 +277,7 @@ pub(crate) unsafe fn read_granule_exec(
             pass = compute_passthrough_leaves(&*(input), spec, &view, gm, want, pred_want, dicts);
             let decode_want = if !pass.is_null() {
                 let ncols = layout.ncols as usize;
-                let dw = host_alloc_bytes(ncols.max(1), false).cast::<bool>();
+                let dw = host_alloc_array::<bool>(ncols, false);
                 ptr::copy_nonoverlapping(want, dw, ncols);
                 for (decode, &skip) in opt_slice_mut(dw, ncols)
                     .iter_mut()
@@ -351,23 +346,14 @@ pub(crate) unsafe fn image_cd_watch_exec(
     base: *const CDerivedBase,
 ) -> u64 {
     unsafe {
-        let (mut watch, mut leaf) = (0u64, -1);
-        loop {
-            leaf = bms_next_member(local_dicts.cast(), leaf);
-            if leaf < 0 {
-                break;
-            }
+        let mut watch = 0u64;
+        for leaf in sift_pg_base::pg::ast::bms_iter(local_dicts.cast()) {
             let att = f2_delta_attnum(store, leaf);
             if att > 0 {
                 watch |= cd_att_bit(att);
             }
         }
-        let mut bit = -1;
-        loop {
-            bit = bms_next_member(pred_attrs.cast(), bit);
-            if bit < 0 {
-                break;
-            }
+        for bit in sift_pg_base::pg::ast::bms_iter(pred_attrs.cast()) {
             let first = c_int::from(
                 *(*base)
                     .leaf
@@ -448,7 +434,7 @@ pub(crate) unsafe fn delta_elem_layout_exec(
         *nerows_out = total;
         *erows_out = ptr::null_mut();
         if total > 0 {
-            let erows = host_alloc_bytes((total as usize) * size_of::<u32>(), false).cast::<u32>();
+            let erows = host_alloc_array::<u32>(total as usize, false);
             let mut k = 0usize;
             for i in 0..(nrows as usize) {
                 let r = *rows.add(i) as usize;
@@ -591,7 +577,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             if !dg.is_null() && (*dg).ndead > 0 {
                 dead = host_alloc_bytes((ng as usize) * size_of::<*mut u64>(), true).cast();
                 let words = ((u32::from((*gd).nrows) + 63) / 64) as usize;
-                let bits = host_alloc_bytes(words.max(1) * size_of::<u64>(), true).cast::<u64>();
+                let bits = host_alloc_array::<u64>(words, true);
                 for k in 0..((*dg).ndead as usize) {
                     let row = *(*dg).rows.add(k) as usize;
                     *bits.add(row >> 6) |= 1u64 << (row & 63);
@@ -690,7 +676,7 @@ pub(crate) unsafe fn dv_pred_begin_exec(
     unsafe {
         *pred_buf = sift_derived_predicate_begin(heap, (*spec).predicate.cast());
         let ncols = (*spec).plan.ncols as usize;
-        *pred_want_out = host_alloc_bytes(ncols.max(1), true).cast::<bool>();
+        *pred_want_out = host_alloc_array::<bool>(ncols, true);
         let tmp = CPreaggPartInput {
             base,
             part: bpart,
@@ -735,8 +721,7 @@ pub(crate) unsafe fn dv_state_append_exec(
         let dst = (*st).deltas.add((*st).ndeltas as usize);
         (*st).ndeltas += 1;
         let ng = ngrans as usize;
-        let dst_grans =
-            host_alloc_bytes(ng.max(1) * size_of::<CPreaggDvGran>(), false).cast::<CPreaggDvGran>();
+        let dst_grans = host_alloc_array::<CPreaggDvGran>(ng, false);
         *dst = CPreaggDvPart {
             desc: *part,
             part_id,
@@ -745,7 +730,7 @@ pub(crate) unsafe fn dv_state_append_exec(
         };
         for (k, src_g) in sift_pg_base::guard::opt_slice(grans, ng).iter().enumerate() {
             let nr = src_g.nrows as usize;
-            let rows = host_alloc_bytes(nr.max(1) * size_of::<u16>(), false).cast::<u16>();
+            let rows = host_alloc_array::<u16>(nr, false);
             if nr > 0 {
                 ptr::copy_nonoverlapping(src_g.rows, rows, nr);
             }

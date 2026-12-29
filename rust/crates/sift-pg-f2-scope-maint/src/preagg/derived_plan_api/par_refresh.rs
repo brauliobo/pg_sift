@@ -19,6 +19,7 @@ use super::{
     sift_spool_close,
 };
 use crate::c::sift_host_free;
+use crate::f2::preagg::common::host_alloc_array;
 #[cfg(feature = "testing")]
 use crate::f2::preagg::sift_preagg_refresh_stats;
 use crate::host::{
@@ -213,8 +214,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
             return false;
         }
         let nu = n as usize;
-        let parts = host_alloc_bytes(nu * size_of::<SiftDerivedSourcePart>(), false)
-            .cast::<SiftDerivedSourcePart>();
+        let parts = host_alloc_array::<SiftDerivedSourcePart>(nu, false);
         let state = host_alloc_bytes(nu, true);
         let mut split = CPreaggSplitOut::default();
         let part_preagg = !preagg.is_null() && sm.granularity == SIFT_PREAGG_PART as i32;
@@ -231,8 +231,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
         let dirty_parts = if can_range_split {
             ptr::null_mut()
         } else {
-            host_alloc_bytes(nu * size_of::<SiftDerivedSourcePart>(), false)
-                .cast::<SiftDerivedSourcePart>()
+            host_alloc_array::<SiftDerivedSourcePart>(nu, false)
         };
         let base_rel = sift_host_derived_base_rel(base.cast());
         let mut ok = true;

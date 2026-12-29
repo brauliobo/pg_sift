@@ -1,6 +1,7 @@
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::api::cd_stamp::sift_part_open_desc;
-use crate::f2::preagg::pdl::derived_run::sift_host_derived_run_with_try;
+use crate::f2::preagg::common::sift_part_write;
+use crate::f2::preagg::pdl::derived_run::run_with_try_with;
 use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_check_interrupts, sift_host_preagg_repalloc,
 };
@@ -9,13 +10,6 @@ use sift_abi::handles::SiftUncommittedGuard;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
-#[inline]
-unsafe fn sift_part_write(
-    rel: *mut sift_abi::HostRel,
-    part_in: *const CPartIn,
-) -> crate::shared::SiftPartDesc {
-    unsafe { crate::f2::preagg::common::pod_cast(crate::host::sift_part_write(rel, part_in)) }
-}
 #[inline]
 unsafe fn sift_uncommitted_guard_transfer(dst: *mut sift_abi::HostBuildGuard, src: *mut u8) {
     unsafe { crate::host::sift_uncommitted_guard_transfer(dst.cast(), src.cast()) }
@@ -116,7 +110,7 @@ pub unsafe fn sift_uncommitted_guard_track_part(
 ) {
     unsafe { crate::f2::preagg::common::sift_uncommitted_guard_track_part(guard, part.cast(), pid) }
 }
-use crate::f2::preagg::common::{bms_is_member, bms_next_member};
+use crate::f2::preagg::common::bms_is_member;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use sift_pg_core::sys::runtime::spool::{
     sift_spool_budget, sift_spool_close, sift_spool_rewind, sift_spool_write,
@@ -222,12 +216,7 @@ unsafe fn merge_contrib_parts(
                 remap_arg: (&raw const inputs[i]).cast(),
             };
         }
-        let mut leaf = -1;
-        loop {
-            leaf = bms_next_member(si.dict_leaves.cast(), leaf);
-            if leaf < 0 {
-                break;
-            }
+        for leaf in sift_pg_base::pg::ast::bms_iter(si.dict_leaves.cast()) {
             let mut pbuf = [ptr::null::<u8>(); SIFT_CONTRIB_FANOUT + 1];
             let mut codes = [ptr::null::<u32>(); SIFT_CONTRIB_FANOUT + 1];
             for p in 0..nmu {

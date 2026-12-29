@@ -1,4 +1,5 @@
 use super::*;
+use crate::f2::preagg::common::host_alloc_array;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn tree_out_push(out: *mut CContribTreeOut, rec: &SiftDerivedRecord, carried: bool) {
@@ -54,34 +55,32 @@ unsafe fn prev_node_matches_bucket(
         matched
     }
 }
-#[repr(C)]
-struct TreeTryCtx {
+#[allow(clippy::too_many_arguments)]
+unsafe fn contrib_tree_try_body(
     index: *mut sift_abi::HostRel,
-    si: CContribSpecInfo,
+    si: &CContribSpecInfo,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
     leaves: *const SiftDerivedRecord,
     nleaves: c_int,
     out: *mut CContribTreeOut,
     outer: *mut sift_abi::HostMemCtx,
-    tree_guard: [u64; 175],
-    ok: bool,
-}
-unsafe fn contrib_tree_try_body(arg: *mut c_void) {
+    tree_guard: &mut [u64; 175],
+    ok: &mut bool,
+) {
     unsafe {
-        let c = &mut *arg.cast::<TreeTryCtx>();
-        let cx = sift_mem_allocset_create(c.outer, c"sift contrib tree".as_ptr());
+        let cx = sift_mem_allocset_create(outer, c"sift contrib tree".as_ptr());
         MemoryContextSwitchTo(cx.cast());
         let mut prev_lvl = [ptr::null_mut::<SiftDerivedRecord>(); CONTRIB_TREE_LEVELS + 1];
         let mut prev_cnt = [0; CONTRIB_TREE_LEVELS + 1];
         let mut prev_cap = [0; CONTRIB_TREE_LEVELS + 1];
         let mut prev_root = SiftDerivedRecord::default();
         let mut has_prev_root = false;
-        if !c.previous.is_null() {
-            let start = sift_derived_lower(c.previous, SIFT_DERIVED_CONTRIB_GEN_BASE);
+        if !previous.is_null() {
+            let start = sift_derived_lower(previous, SIFT_DERIVED_CONTRIB_GEN_BASE);
             let mut item = SiftDerivedRecord::default();
-            for i in start..(*c.previous).n {
-                let r = sift_derived_get(c.previous, i, &mut item);
+            for i in start..(*previous).n {
+                let r = sift_derived_get(previous, i, &mut item);
                 let lvl = contrib_node_level(&*r) as usize;
                 if !is_contrib_node(&*r) {
                     continue;
@@ -107,32 +106,27 @@ unsafe fn contrib_tree_try_body(arg: *mut c_void) {
                 }
             }
         }
-        let mut cur = host_alloc_bytes((c.nleaves as usize) * size_of::<ContribNodeRef>(), true)
-            .cast::<ContribNodeRef>();
-        for (i, &lv) in opt_slice(c.leaves, c.nleaves as usize).iter().enumerate() {
+        let mut cur = host_alloc_array::<ContribNodeRef>(nleaves as usize, true);
+        for (i, &lv) in opt_slice(leaves, nleaves as usize).iter().enumerate() {
             (*cur.add(i)).rec = lv;
             (*cur.add(i)).src_gen_lo = lv.link.src_gen;
             (*cur.add(i)).src_gen_hi = lv.link.src_gen;
-            (*cur.add(i)).stream_caps = c.si.summary_flags | SIFT_PSTREAM_ADDITIVE;
+            (*cur.add(i)).stream_caps = si.summary_flags | SIFT_PSTREAM_ADDITIVE;
         }
-        let mut ncur = c.nleaves;
+        let mut ncur = nleaves;
         'levels: for lvl in 1..=CONTRIB_TREE_LEVELS {
             let max_buckets = (ncur + (SIFT_CONTRIB_FANOUT as i32) - 1)
                 / (SIFT_CONTRIB_FANOUT as i32)
                 + prev_cnt[lvl]
                 + 1;
-            let cur_lo = host_alloc_bytes((ncur as usize) * size_of::<u64>(), false).cast::<u64>();
-            let cur_hi = host_alloc_bytes((ncur as usize) * size_of::<u64>(), false).cast::<u64>();
+            let cur_lo = host_alloc_array::<u64>(ncur as usize, false);
+            let cur_hi = host_alloc_array::<u64>(ncur as usize, false);
             let prev_hi = if prev_cnt[lvl] > 0 {
-                host_alloc_bytes((prev_cnt[lvl] as usize) * size_of::<u64>(), false).cast::<u64>()
+                host_alloc_array::<u64>(prev_cnt[lvl] as usize, false)
             } else {
                 ptr::null_mut()
             };
-            let buckets = host_alloc_bytes(
-                (max_buckets as usize) * size_of::<SiftContribBucketC>(),
-                false,
-            )
-            .cast::<SiftContribBucketC>();
+            let buckets = host_alloc_array::<SiftContribBucketC>(max_buckets as usize, false);
             for i in 0..(ncur as usize) {
                 cur_lo.add(i).write((*cur.add(i)).src_gen_lo);
                 cur_hi.add(i).write((*cur.add(i)).src_gen_hi);
@@ -186,16 +180,16 @@ unsafe fn contrib_tree_try_body(arg: *mut c_void) {
                     nb.src_gen_lo = (*children).src_gen_lo;
                     nb.src_gen_hi = (*children.add((nch - 1) as usize)).src_gen_hi;
                     nb.stream_caps = kept.granule;
-                    MemoryContextSwitchTo(c.outer);
-                    tree_out_push(c.out, &kept, true);
+                    MemoryContextSwitchTo(outer);
+                    tree_out_push(out, &kept, true);
                     MemoryContextSwitchTo(cx.cast());
                 } else {
                     if !build_contrib_node(
-                        c.index,
-                        &c.si,
-                        c.previous,
-                        c.build,
-                        c.tree_guard.as_mut_ptr().cast(),
+                        index,
+                        si,
+                        previous,
+                        build,
+                        tree_guard.as_mut_ptr().cast(),
                         lvl as u32,
                         b as u32,
                         is_root,
@@ -206,30 +200,24 @@ unsafe fn contrib_tree_try_body(arg: *mut c_void) {
                     ) {
                         break 'levels;
                     }
-                    MemoryContextSwitchTo(c.outer);
-                    tree_out_push(c.out, &(*next.add(b as usize)).rec, false);
+                    MemoryContextSwitchTo(outer);
+                    tree_out_push(out, &(*next.add(b as usize)).rec, false);
                     MemoryContextSwitchTo(cx.cast());
                 }
             }
             if nbuckets == 1 {
-                c.ok = true;
+                *ok = true;
                 break 'levels;
             }
             cur = next;
             ncur = nbuckets;
         }
-        MemoryContextSwitchTo(c.outer);
+        MemoryContextSwitchTo(outer);
         MemoryContextDelete(cx.cast());
-        if c.ok {
-            let bguard = super::super::abi::derived_build_guard_ptr(c.build);
-            sift_uncommitted_guard_transfer(bguard, c.tree_guard.as_mut_ptr().cast());
+        if *ok {
+            let bguard = super::super::abi::derived_build_guard_ptr(build);
+            sift_uncommitted_guard_transfer(bguard, tree_guard.as_mut_ptr().cast());
         }
-    }
-}
-unsafe fn contrib_tree_try_catch(arg: *mut c_void) {
-    unsafe {
-        let c = &mut *arg.cast::<TreeTryCtx>();
-        sift_uncommitted_guard_rethrow(c.tree_guard.as_mut_ptr().cast(), false);
     }
 }
 pub(crate) unsafe fn sift_preagg_contrib_tree_build(
@@ -259,31 +247,29 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_build(
             dict_leaves: (*cspec).dict_leaves.cast(),
             image_leaves: (*cspec).image_leaves.cast(),
         };
-        let mut ctx = TreeTryCtx {
-            index,
-            si,
-            previous,
-            build,
-            leaves,
-            nleaves,
-            out,
-            outer: sift_f2c_current_mem_ctx(),
-            tree_guard: [0u64; 175],
-            ok: false,
-        };
-        sift_uncommitted_guard_init(ctx.tree_guard.as_mut_ptr().cast(), index);
-        sift_host_derived_run_with_try(
-            contrib_tree_try_body,
-            contrib_tree_try_catch,
-            (&raw mut ctx).cast(),
+        let outer = sift_f2c_current_mem_ctx();
+        let out_ptr: *mut CContribTreeOut = out;
+        let mut state = ([0u64; 175], false);
+        sift_uncommitted_guard_init(state.0.as_mut_ptr().cast(), index);
+        run_with_try_with(
+            &mut state,
+            |(tree_guard, ok)| {
+                contrib_tree_try_body(
+                    index, &si, previous, build, leaves, nleaves, out_ptr, outer, tree_guard, ok,
+                );
+            },
+            |(tree_guard, _)| {
+                sift_uncommitted_guard_rethrow(tree_guard.as_mut_ptr().cast(), false);
+            },
         );
-        if !ctx.ok {
-            sift_uncommitted_guard_finish(ctx.tree_guard.as_mut_ptr().cast(), false);
+        let (mut tree_guard, ok) = state;
+        if !ok {
+            sift_uncommitted_guard_finish(tree_guard.as_mut_ptr().cast(), false);
             sift_pg_base::guard::free_opt((*out).nodes);
             sift_pg_base::guard::free_opt((*out).carried);
             ptr::write_bytes(out, 0, 1);
         }
-        ctx.ok
+        ok
     }
 }
 pub(crate) unsafe fn sift_preagg_record_mergeable(r: *const SiftDerivedRecord) -> bool {

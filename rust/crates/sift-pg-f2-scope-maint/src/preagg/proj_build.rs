@@ -1,3 +1,4 @@
+use crate::f2::preagg::common::host_alloc_array;
 use crate::shared::{SiftProjColumn, SiftProjColumns, SiftProjSpec};
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -169,9 +170,7 @@ pub unsafe extern "C" fn sift_proj_columns_of_store(
     unsafe {
         let ncols = sift_proj_host_store_ncols(store.cast());
         let alloc_n = ncols.max(1) as usize;
-        let cols =
-            crate::host::host_alloc_bytes(alloc_n * core::mem::size_of::<SiftProjColumnC>(), true)
-                .cast::<SiftProjColumnC>();
+        let cols = host_alloc_array::<SiftProjColumnC>(alloc_n, true);
         for l in 0..ncols {
             sift_proj_host_fill_col(rel, store.cast(), l, cols.add(l as usize));
         }

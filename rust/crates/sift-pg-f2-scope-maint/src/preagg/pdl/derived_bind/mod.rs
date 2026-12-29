@@ -40,7 +40,7 @@ pub(crate) fn derived_kind_rs(am: u32) -> c_int {
 pub(super) fn map_leaves(heap: *const sift_abi::HostRel, base: &mut CDerivedBase) -> bool {
     unsafe {
         let natts = rel_natts(heap);
-        ptr::write_bytes(base.leaf, 0xFF, (natts + 1) as usize);
+        sift_pg_base::guard::opt_slice_mut(base.leaf, (natts + 1) as usize).fill(-1);
         let store = base.store.cast();
         let snatts = sift_pdl_store_natts(store);
         let att_first = sift_pdl_store_first(store);
@@ -429,8 +429,7 @@ pub(crate) fn derived_named_base_rs(
     let last_name = list_nth_ptr(names.cast(), nlen - 1);
     let col_am = sift_pdl_col_am();
     let mut base = 0u32;
-    for i in 0..list_len(heaps.cast()) {
-        let oid = list_nth_oid(heaps.cast(), i);
+    for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(heaps.cast()) } {
         let ns_oid = if schema != 0 {
             schema
         } else {
@@ -466,8 +465,7 @@ pub(crate) fn derived_partition_base_rs(
     let indexes = il;
     let col_am = sift_pdl_col_am();
     let mut result = 0u32;
-    for i in 0..list_len(indexes.cast()) {
-        let idx = list_nth_oid(indexes.cast(), i);
+    for idx in unsafe { sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) } {
         let ip = sift_pdl_pg_get_rel_relispartition(u64::from(idx))?;
         let am_a = sift_pdl_pg_relid_relam(u64::from(idx))?;
         if ip != 0 && am_a as u32 == col_am {

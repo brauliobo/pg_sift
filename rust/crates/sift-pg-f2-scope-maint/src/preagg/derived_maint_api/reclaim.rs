@@ -10,6 +10,7 @@ use super::tail::{
     sift_xid_unassignable,
 };
 use crate::c::sift_host_free;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
 use crate::f2::preagg::derived::io_read::{
     sift_rs_derived_is_fresh_tail, sift_rs_derived_reclaim_pre_coarse,
@@ -17,7 +18,6 @@ use crate::f2::preagg::derived::io_read::{
 use crate::f2::preagg::derived::sched_tail::sift_derived_precheck_tail_pinned;
 use crate::f2::preagg::derived_ledger_api::dir::sift_derived_previous;
 use crate::f2::preagg::derived_ledger_api::sift_derived_get;
-use crate::host::host_alloc_bytes;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftMaintClaim;
@@ -114,9 +114,9 @@ unsafe fn derived_tail_pinned(
         let pn = previous.n;
         let (rgens, rhdrs, cidx) = if pn > 0 {
             let n = pn as usize;
-            let rg = host_alloc_bytes(n * size_of::<u64>(), false).cast::<u64>();
-            let rh = host_alloc_bytes(n * size_of::<u32>(), false).cast::<u32>();
-            let ci = host_alloc_bytes(n * size_of::<c_int>(), false).cast::<c_int>();
+            let rg = host_alloc_array::<u64>(n, false);
+            let rh = host_alloc_array::<u32>(n, false);
+            let ci = host_alloc_array::<c_int>(n, false);
             let mut r = SiftDerivedRecord::default();
             for i in 0..pn {
                 let rec = sift_derived_get(&previous, i, &raw mut r);

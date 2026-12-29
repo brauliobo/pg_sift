@@ -209,8 +209,7 @@ pub(super) fn entity_open_index(
     }
     let il = sift_pdl_pg_relation_get_index_list(r.heap[0])?;
     let oids = il;
-    for i in 0..list_len(oids.cast()) {
-        let oid = list_nth_oid(oids.cast(), i);
+    for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(oids.cast()) } {
         if oid == r.unique {
             continue;
         }

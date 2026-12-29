@@ -1,4 +1,5 @@
-use sift_abi::handles::SiftDv;
+use crate::f2::preagg::common::host_alloc_array;
+use crate::f2::preagg::common::{sift_dv_read, sift_part_granule_dir, sift_part_open_desc};
 #[inline]
 unsafe fn sift_compact_lineage_read_desc(
     rel: *mut sift_abi::HostRel,
@@ -10,16 +11,6 @@ unsafe fn sift_compact_lineage_read_desc(
     unsafe {
         crate::host::sift_compact_lineage_read_desc(rel, desc.cast(), part_id, previous.cast(), out)
     }
-}
-use crate::f2::preagg::api::cd_stamp::sift_part_open_desc;
-#[inline]
-unsafe fn sift_dv_read(
-    rel: *mut sift_abi::HostRel,
-    desc: *const crate::shared::SiftPartDesc,
-    part_id: u32,
-    grows: *const u16,
-) -> *const SiftDv {
-    unsafe { (crate::host::sift_dv_read(rel, desc.cast(), part_id, grows)).cast() }
 }
 use super::super::api::cd_stamp::sift_preagg_cd_dirty_granules;
 use super::super::derived_ledger_api::{
@@ -62,13 +53,6 @@ struct CDvCacheEntry {
     dv_loaded: bool,
     _pad: [u8; 5],
     dv: *const c_void,
-}
-#[inline]
-unsafe fn sift_part_granule_dir(
-    rel: *mut sift_abi::HostRel,
-    part: *mut sift_pg_col::host::types::CSiftPart,
-) -> *const CSiftGranuleDesc {
-    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel, part) }.cast()
 }
 #[inline]
 unsafe fn mark_bit(bits: *mut u64, g: u32) {
@@ -208,8 +192,7 @@ unsafe fn dv_cache_get(
         }
         if cur_len == *cap {
             let ncap = (*cap * 2).max(16);
-            let nbuf =
-                host_alloc_bytes(ncap * size_of::<CDvCacheEntry>(), false).cast::<CDvCacheEntry>();
+            let nbuf = host_alloc_array::<CDvCacheEntry>(ncap, false);
             if cur_len > 0 {
                 ptr::copy_nonoverlapping(*cache, nbuf, cur_len);
             }

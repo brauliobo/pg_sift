@@ -1,4 +1,5 @@
 pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::common::host_alloc_array;
 pub(crate) use crate::f2::preagg::pdl::derived_par::sift_derived_refresh_max_workers;
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_interrupts;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -80,8 +81,8 @@ pub(super) use crate::f2::preagg::common::{
     SIFT_MSTEP_MORE,
 };
 pub(super) use crate::f2::preagg::derived_host_plan::{
-    sift_host_derived_capture_epochs_pg, sift_host_derived_collect_sorted_sources,
-    sift_host_derived_l1_parts_current_pg, sift_host_derived_plan_has_col_delta,
+    plan_col_delta_parts, sift_host_derived_capture_epochs_pg,
+    sift_host_derived_collect_sorted_sources, sift_host_derived_l1_parts_current_pg,
     sift_host_derived_progress_build_parts_begin, sift_host_derived_progress_phase_finish,
     sift_host_derived_spec_prepare_lookup,
 };
@@ -273,8 +274,7 @@ pub(super) unsafe fn build_parts_cb(
             } else {
                 0
             };
-            parts = host_alloc_bytes((n as usize) * size_of::<SiftDerivedSourcePart>(), false)
-                .cast::<SiftDerivedSourcePart>();
+            parts = host_alloc_array::<SiftDerivedSourcePart>(n as usize, false);
             for i in 0..n {
                 parts
                     .add(i as usize)
@@ -375,7 +375,7 @@ pub(super) unsafe fn build_parts_cb(
             if info.is_null() && dplan.dirty_parts > 0 {
                 sift_maint_stage(phase, 0, dplan.dirty_parts);
             }
-            let out = host_alloc_bytes(size_of::<CDerivedOutput>(), true).cast::<CDerivedOutput>();
+            let out = host_alloc_array::<CDerivedOutput>(1, true);
             (*out).records = (sift_spool_budget(((*build).budget / 8) as usize)).cast();
             (*build).ledger.output = out.cast();
             (*build).checked_missing_prev = true;
@@ -665,18 +665,11 @@ pub(super) unsafe fn checked_epochs_cb(
         if !sift_derived_epochs_checkable(&*previous, nlinks) {
             return false;
         }
-        let (mut nparts, mut cd_parts, mut ncd) = (0, ptr::null_mut(), 0);
-        if sift_host_derived_plan_has_col_delta(
-            ops,
-            plan.cast(),
-            &mut nparts,
-            &mut cd_parts,
-            &mut ncd,
-        ) {
-            sift_pg_base::guard::free_opt(cd_parts);
+        let cd = plan_col_delta_parts(ops, plan.cast());
+        sift_pg_base::guard::free_opt(cd.parts);
+        if cd.ncd > 0 {
             return false;
         }
-        sift_pg_base::guard::free_opt(cd_parts);
         sift_host_derived_capture_epochs_pg(
             base_rel,
             plan.cast(),
@@ -706,14 +699,8 @@ pub(super) unsafe fn unchanged_sources_cb(
         {
             return ptr::null_mut();
         }
-        let (mut nparts, mut cd_parts, mut ncd) = (0, ptr::null_mut(), 0);
-        let _ = sift_host_derived_plan_has_col_delta(
-            ops,
-            plan.cast(),
-            &mut nparts,
-            &mut cd_parts,
-            &mut ncd,
-        );
+        let cd = plan_col_delta_parts(ops, plan.cast());
+        let (nparts, cd_parts, ncd) = (cd.nparts, cd.parts, cd.ncd);
         if nparts < 0 {
             sift_pg_base::guard::free_opt(cd_parts);
             return ptr::null_mut();
@@ -722,7 +709,7 @@ pub(super) unsafe fn unchanged_sources_cb(
         let mut kept: *mut u64 = ptr::null_mut();
         let mut nkept = 0u32;
         if fcount > 0 {
-            kept = host_alloc_bytes((fcount as usize) * size_of::<u64>(), false).cast::<u64>();
+            kept = host_alloc_array::<u64>(fcount as usize, false);
             pg_global::result(|| {
                 sift_rs_derived_unchanged_sources(
                     opt_slice((*previous).epochs, (*previous).validated.count as usize),

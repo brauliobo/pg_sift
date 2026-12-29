@@ -1,15 +1,30 @@
+use crate::abi::consts::{
+    ACCESS_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM,
+    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_TIER_P2,
+};
+use crate::c::sift_host_free;
+use crate::f2::consts::{DERIVED_REFRESH_KIND, NO_DERIVED_TRIGGER};
+use crate::f2::cube::route_api::object::sift_scope_meta_close;
+use crate::f2::preagg::common::sift_plan_cache_get;
+use crate::f2::preagg::common::{
+    ACCESS_SHARE_LOCK, NO_LOCK, SIFT_AM_SCOPE, SIFT_DERIVED_READY, SIFT_DTRIG_MANUAL,
+};
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::part::sift_r3_rb_granule_rows as sift_f2_granule_rows;
+use crate::f2::preagg::part::sift_r3_trk_index_ready as sift_index_ready;
 use crate::f2::preagg::pdl::derived_am::sift_derived_ops;
 use crate::f2::preagg::pdl::derived_bind::{
     sift_derived_base_close, sift_derived_bind, sift_derived_identity,
 };
 use crate::f2::preagg::pdl::derived_run::{
-    sift_host_derived_check_kind, sift_host_derived_corrupt, sift_host_derived_index_has_lookup,
-    sift_host_derived_index_heap_oid, sift_host_derived_log_io_debug, sift_host_derived_my_db_id,
-    sift_host_derived_now_and_io, sift_host_derived_rel_is_index, sift_host_derived_rel_nblocks,
-    sift_host_derived_rel_oid, sift_host_derived_rel_relnumber, sift_host_derived_run_with_try,
-    sift_host_derived_wal_bytes,
+    run_with_try_with, sift_host_derived_check_kind, sift_host_derived_corrupt,
+    sift_host_derived_index_has_lookup, sift_host_derived_index_heap_oid,
+    sift_host_derived_log_io_debug, sift_host_derived_my_db_id, sift_host_derived_now_and_io,
+    sift_host_derived_rel_is_index, sift_host_derived_rel_nblocks, sift_host_derived_rel_oid,
+    sift_host_derived_rel_relnumber, sift_host_derived_wal_bytes,
 };
 use crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::proj_build::{sift_proj_columns_of_store, sift_proj_part_spec};
 use crate::f2::scope::store::bridge_rt::{
     sift_f2s_bridge_build_end, sift_f2s_bridge_prune_shm, sift_f2s_lineage_consumer_begin,
     sift_f2s_lineage_consumer_set_version,
@@ -19,37 +34,16 @@ use crate::f2::scope::store::cur_rt::{sift_derived_lock_inputs, sift_f2s_scope_t
 use crate::f2::scope::store::ops_api::sift_f2s_absorbed_verify;
 use crate::f2::scope::store::storage_api::sift_f2s_snapshot;
 use crate::host::{
-    sift_fsm_meta_short_below, sift_fsm_meta_used_from, sift_fsm_reclaim_exclusive,
-    sift_fsm_reclaim_maintenance, sift_fsm_rehome_lists, sift_fsm_reusable_blocks,
-    sift_fsm_shrink_block, sift_fsm_slab_room_below, sift_maint_step_active,
-};
-#[inline]
-unsafe fn sift_plan_cache_get(
-    rel: *mut sift_abi::HostRel,
-    mcxt: *mut sift_abi::HostMemCtx,
-) -> *const CPlanSnapshotPrefix {
-    unsafe { (crate::host::sift_plan_cache_get(rel, mcxt)).cast() }
-}
-use crate::abi::consts::{
-    ACCESS_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM,
-    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_TIER_P2,
-};
-use crate::c::sift_host_free;
-use crate::f2::consts::{DERIVED_REFRESH_KIND, NO_DERIVED_TRIGGER};
-use crate::f2::cube::route_api::object::sift_scope_meta_close;
-use crate::f2::preagg::common::{
-    ACCESS_SHARE_LOCK, NO_LOCK, SIFT_AM_SCOPE, SIFT_DERIVED_READY, SIFT_DTRIG_MANUAL,
-};
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::f2::preagg::part::sift_r3_rb_granule_rows as sift_f2_granule_rows;
-use crate::f2::preagg::part::sift_r3_trk_index_ready as sift_index_ready;
-use crate::f2::preagg::proj_build::{sift_proj_columns_of_store, sift_proj_part_spec};
-use crate::host::{
     SiftMaintHistoryNoteStepArgs, host_alloc_bytes, sift_fsm_meta_move_set,
     sift_horizon_read_unguard, sift_horizon_vacuum_reading, sift_maint_history_note_step,
     sift_maint_rel_obs_note_run, sift_maint_rel_obs_note_synced, sift_maint_rel_obs_synced_ver,
     sift_maint_standby_streams, sift_mem_used, sift_uncommitted_guard_abort_quiet,
     sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
+};
+use crate::host::{
+    sift_fsm_meta_short_below, sift_fsm_meta_used_from, sift_fsm_reclaim_exclusive,
+    sift_fsm_reclaim_maintenance, sift_fsm_rehome_lists, sift_fsm_reusable_blocks,
+    sift_fsm_shrink_block, sift_fsm_slab_room_below, sift_maint_step_active,
 };
 use crate::preagg::api::abi::{CColMetaPageData, CDerivedBase};
 use crate::preagg::derived::abi::SiftDerivedLedger;
@@ -119,46 +113,6 @@ pub unsafe fn sift_host_derived_reclaim_pending(index: *mut sift_abi::HostRel) -
         sift_fsm_reusable_blocks(index)
     }
 }
-#[repr(C)]
-struct MoveTailCtx {
-    index: *mut sift_abi::HostRel,
-    previous: *const SiftDerivedLedger,
-    next: *mut SiftDerivedLedger,
-    parts: *const *const sift_pg_col::host::types::CSiftPart,
-    nparts: c_int,
-    cut: u32,
-    span_cut: u32,
-    hw: u32,
-    max_dir: u32,
-    reusable: u64,
-    guard: *mut sift_abi::HostBuildGuard,
-    prev_meta: *mut c_void,
-    moved: bool,
-}
-unsafe fn move_tail_body(arg: *mut c_void) {
-    unsafe {
-        let c = &mut *arg.cast::<MoveTailCtx>();
-        c.moved = sift_rs_derived_move_tail_attempts(
-            c.index,
-            c.previous,
-            c.next,
-            c.parts.cast_mut(),
-            c.nparts,
-            c.cut,
-            c.span_cut,
-            c.hw,
-            c.max_dir,
-            c.reusable,
-            c.guard,
-        );
-    }
-}
-unsafe fn move_tail_catch(arg: *mut c_void) {
-    unsafe {
-        let c = &*arg.cast::<MoveTailCtx>();
-        let _ = sift_fsm_meta_move_set(c.prev_meta.cast());
-    }
-}
 pub unsafe fn sift_host_derived_try_move_tail_loop(
     index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
@@ -174,46 +128,31 @@ pub unsafe fn sift_host_derived_try_move_tail_loop(
 ) -> bool {
     unsafe {
         let prev_meta = sift_fsm_meta_move_set(index);
-        let mut ctx = MoveTailCtx {
-            index,
-            previous,
-            next,
-            parts,
-            nparts,
-            cut,
-            span_cut,
-            hw,
-            max_dir,
-            reusable,
-            guard,
-            prev_meta: prev_meta.cast(),
-            moved: false,
-        };
-        sift_host_derived_run_with_try(move_tail_body, move_tail_catch, (&raw mut ctx).cast());
+        let next_ptr: *mut SiftDerivedLedger = next;
+        let mut moved = false;
+        run_with_try_with(
+            &mut moved,
+            |m| {
+                *m = sift_rs_derived_move_tail_attempts(
+                    index,
+                    previous,
+                    next_ptr,
+                    parts.cast_mut(),
+                    nparts,
+                    cut,
+                    span_cut,
+                    hw,
+                    max_dir,
+                    reusable,
+                    guard,
+                );
+            },
+            |_| {
+                let _ = sift_fsm_meta_move_set(prev_meta.cast());
+            },
+        );
         let _ = sift_fsm_meta_move_set(prev_meta.cast());
-        ctx.moved
-    }
-}
-#[repr(C)]
-struct ReadyTailCtx {
-    relocate: unsafe extern "C" fn(*mut c_void, *const SiftDerivedLedger, *mut c_void, u64) -> bool,
-    index: *mut sift_abi::HostRel,
-    previous: *const SiftDerivedLedger,
-    guard: *mut c_void,
-    skip_gen_from: u64,
-    moved: bool,
-}
-unsafe fn ready_tail_body(arg: *mut c_void) {
-    unsafe {
-        let c = &mut *arg.cast::<ReadyTailCtx>();
-        c.moved = (c.relocate)(c.index.cast(), c.previous, c.guard, c.skip_gen_from);
-    }
-}
-unsafe fn ready_tail_catch(arg: *mut c_void) {
-    unsafe {
-        let c = &*arg.cast::<ReadyTailCtx>();
-        let armed = *c.guard.byte_add(GUARD_ARMED_OFF).cast::<bool>();
-        sift_uncommitted_guard_finish(c.guard.cast(), !armed);
+        moved
     }
 }
 pub unsafe fn sift_host_derived_move_ready_tail(
@@ -236,20 +175,17 @@ pub unsafe fn sift_host_derived_move_ready_tail(
             let mut guard_buf = [0u64; UNCOMMITTED_GUARD_BYTES / 8];
             let guard = guard_buf.as_mut_ptr().cast::<u8>();
             sift_uncommitted_guard_init(guard.cast(), index);
-            let mut ctx = ReadyTailCtx {
-                relocate: relocate_fn,
-                index,
-                previous: &previous,
-                guard: guard.cast(),
-                skip_gen_from,
-                moved: false,
-            };
-            sift_host_derived_run_with_try(
-                ready_tail_body,
-                ready_tail_catch,
-                (&raw mut ctx).cast(),
+            let prev_ptr: *const SiftDerivedLedger = &previous;
+            run_with_try_with(
+                &mut moved,
+                |m| {
+                    *m = relocate_fn(index.cast(), prev_ptr, guard.cast(), skip_gen_from);
+                },
+                |_| {
+                    let armed = *guard.byte_add(GUARD_ARMED_OFF).cast::<bool>();
+                    sift_uncommitted_guard_finish(guard.cast(), !armed);
+                },
             );
-            moved = ctx.moved;
             if !moved {
                 sift_uncommitted_guard_abort_quiet(guard.cast());
             }
@@ -258,25 +194,6 @@ pub unsafe fn sift_host_derived_move_ready_tail(
             sift_spool_close(previous.input.cast());
         }
         moved
-    }
-}
-#[repr(C)]
-struct RehomeCtx {
-    index: *mut sift_abi::HostRel,
-    cut: u32,
-    prev_meta: *mut c_void,
-    moved: u32,
-}
-unsafe fn rehome_body(arg: *mut c_void) {
-    unsafe {
-        let c = &mut *arg.cast::<RehomeCtx>();
-        c.moved = sift_fsm_rehome_lists(c.index, c.cut);
-    }
-}
-unsafe fn rehome_catch(arg: *mut c_void) {
-    unsafe {
-        let c = &*arg.cast::<RehomeCtx>();
-        let _ = sift_fsm_meta_move_set(c.prev_meta.cast());
     }
 }
 pub unsafe fn sift_host_derived_rehome_meta_slabs_pg(
@@ -306,15 +223,14 @@ pub unsafe fn sift_host_derived_rehome_meta_slabs_pg(
         }
         if used > 0 {
             let prev_meta = sift_fsm_meta_move_set(index);
-            let mut ctx = RehomeCtx {
-                index,
-                cut,
-                prev_meta: prev_meta.cast(),
-                moved: 0,
-            };
-            sift_host_derived_run_with_try(rehome_body, rehome_catch, (&raw mut ctx).cast());
+            run_with_try_with(
+                &mut moved,
+                |m| *m = sift_fsm_rehome_lists(index, cut),
+                |_| {
+                    let _ = sift_fsm_meta_move_set(prev_meta.cast());
+                },
+            );
             let _ = sift_fsm_meta_move_set(prev_meta.cast());
-            moved = ctx.moved;
         }
         adopted || moved > 0
     }
@@ -412,7 +328,8 @@ pub unsafe fn sift_host_derived_inspect_meta_info(
             if !b.rel.is_null() {
                 let bmeta = sift_col_meta_read(b.rel);
                 let guarded = sift_horizon_read_guard(b.rel);
-                let plan = sift_plan_cache_get(b.rel, sift_f2c_current_mem_ctx());
+                let plan =
+                    sift_plan_cache_get::<CPlanSnapshotPrefix>(b.rel, sift_f2c_current_mem_ctx());
                 o.base_npartitions = bmeta.npartitions;
                 o.base_total_rows = bmeta.total_rows;
                 o.base_manifest_ver = bmeta.manifest_version;

@@ -8,13 +8,12 @@ use super::{
     sift_host_derived_ops_has_merge, sift_mem_allocset_create,
 };
 use crate::c::sift_host_free;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{
     SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_PARTIALS,
 };
 use crate::f2::preagg::derived_run::sift_host_derived_step_budget_spent;
-use crate::host::{
-    SiftLookupPlanPartArgs, host_alloc_bytes, sift_lookup_plan_part, sift_maint_step_active,
-};
+use crate::host::{SiftLookupPlanPartArgs, sift_lookup_plan_part, sift_maint_step_active};
 use crate::preagg::api::am::sift_preagg_validate_lookup;
 use crate::preagg::derived::abi::{
     SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor,
@@ -221,7 +220,7 @@ unsafe fn plan_one_part(
         let mut dirty_bits: *mut u64 = ptr::null_mut();
         let mut lookup_current = true;
         if !lookup_view.is_null() && !preagg.is_null() && !old.is_null() && covered && allow_reuse {
-            dirty_bits = host_alloc_bytes((nwords as usize) * size_of::<u64>(), true).cast::<u64>();
+            dirty_bits = host_alloc_array::<u64>(nwords as usize, true);
             let mut limpact = CLookupPartImpact::default();
             lookup_current = sift_preagg_validate_lookup(
                 index,
@@ -302,8 +301,7 @@ unsafe fn plan_one_part(
                 0
             };
             if dirty_bits.is_null() {
-                dirty_bits =
-                    host_alloc_bytes((nwords as usize) * size_of::<u64>(), true).cast::<u64>();
+                dirty_bits = host_alloc_array::<u64>(nwords as usize, true);
             }
             let has_bcd = part_has_batch_cd(previous, pgen);
             MemoryContextSwitchTo(tmp.cast());

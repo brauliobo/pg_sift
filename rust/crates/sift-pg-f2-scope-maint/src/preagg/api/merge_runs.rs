@@ -15,6 +15,7 @@ use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
 use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
 use crate::f2::preagg::api::delta_merge::sift_part_in_memory;
 use crate::f2::preagg::api::merge_exec::sift_compact_lineage_dict_map;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{
     SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP,
     SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS,
@@ -46,13 +47,11 @@ use crate::shared::{
     CSiftCompactLineageGran, CSiftCompactLineageView, SiftPartDesc,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-use sift_f2_derived::lookup::{
-    MergeSlotAction, SIFT_LDEP_HDR_BYPASS_ONLY, decide_merge_slot_rdep,
-};
+use sift_f2_derived::lookup::{MergeSlotAction, SIFT_LDEP_HDR_BYPASS_ONLY, decide_merge_slot_rdep};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::lookup::impact::sift_lookup_route_record_pruned;
@@ -113,7 +112,7 @@ pub(super) struct RunBuildCbCtx {
     pub lplan: *mut CMergeLookupPlan,
 }
 use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
-use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset, bms_next_member};
+use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use sift_pg_base::pg::externs::sift_format_write_ceiling;
 use sift_pg_core::sys::runtime::spool::sift_spool_read;
@@ -223,7 +222,7 @@ pub unsafe fn sift_merge_build_gran_runs(
         let gs = folded_gs;
         let nfolded = if !gs.is_null() { (*gs).count } else { 0 };
         let folded_flags = if nfolded > 0 {
-            let arr = host_alloc_bytes((nfolded as usize) * size_of::<u16>(), false).cast::<u16>();
+            let arr = host_alloc_array::<u16>(nfolded as usize, false);
             let ents = gs.byte_add(16).cast::<super::abi::CGranuleState>();
             for i in 0..nfolded {
                 *arr.add(i as usize) = (*ents.add(i as usize)).flags;
@@ -396,12 +395,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
                 return false;
             }
             if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
-                let mut leaf = -1;
-                loop {
-                    leaf = bms_next_member(dict_leaves.cast(), leaf);
-                    if leaf < 0 {
-                        break;
-                    }
+                for leaf in sift_pg_base::pg::ast::bms_iter(dict_leaves.cast()) {
                     let (mut unmapped, mut ncodes) = (false, 0u32);
                     let cm = sift_compact_lineage_dict_map(
                         lin,
@@ -715,8 +709,7 @@ pub unsafe fn sift_merge_lineage_gmap(
             }
             *sng.add(i as usize) = sg;
         }
-        let gmap = host_alloc_bytes((ng as usize) * size_of::<CSiftCompactLineageGran>(), false)
-            .cast::<CSiftCompactLineageGran>();
+        let gmap = host_alloc_array::<CSiftCompactLineageGran>(ng as usize, false);
         let mut ok = false;
         pg_global::result(|| {
             sift_rs_preagg_build_concat_gmap(
@@ -765,7 +758,7 @@ pub(crate) unsafe fn sift_preagg_read_run(
         pin.sections = sec.as_ptr();
         pin.nsections = nsec as c_int;
         pin.inline_extent_cap = -1;
-        let mut desc = MaybeUninit::<SiftPartDesc>::zeroed().assume_init();
+        let mut desc = <SiftPartDesc as sift_pg_base::zero::FromZeros>::new_zeroed();
         sift_part_in_memory(index, &pin, &mut desc)
     }
 }

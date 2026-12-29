@@ -1,4 +1,5 @@
 use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_check_interrupts, sift_host_preagg_mem_commit,
 };
@@ -165,10 +166,9 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         let n = lin.hdr.nsources as usize;
         let src_parts = host_alloc_bytes(n.max(1) * size_of::<*const c_void>(), false)
             .cast::<*const sift_pg_col::host::types::CSiftPart>();
-        let src_nrows = host_alloc_bytes(n.max(1) * size_of::<u64>(), false).cast::<u64>();
-        let filters = host_alloc_bytes(n.max(1) * size_of::<SiftPreaggCorrFilterC>(), true)
-            .cast::<SiftPreaggCorrFilterC>();
-        let rollup_tags = host_alloc_bytes(n.max(1) * size_of::<u16>(), false).cast::<u16>();
+        let src_nrows = host_alloc_array::<u64>(n, false);
+        let filters = host_alloc_array::<SiftPreaggCorrFilterC>(n, true);
+        let rollup_tags = host_alloc_array::<u16>(n, false);
         let (mut any_corr, mut all_base_ref, mut any_base_ref) = (false, true, false);
         let mut all_global_members = (*spec).granularity == SIFT_PREAGG_GLOBAL;
         let mut any_part_partials = false;

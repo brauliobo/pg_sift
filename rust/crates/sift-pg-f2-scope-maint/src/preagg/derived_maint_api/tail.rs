@@ -1,3 +1,4 @@
+use crate::f2::preagg::common::host_alloc_array;
 pub(crate) use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_meta_hw, sift_host_derived_tail_page_peek,
 };
@@ -122,7 +123,7 @@ unsafe fn live_tail_part(
         sift_host_derived_tail_page_peek(index, hw - 1, &mut ptype, &mut pgen);
         let pn = (*previous).n;
         let rgens = if pn > 0 {
-            let p = host_alloc_bytes((pn as usize) * size_of::<u64>(), false).cast::<u64>();
+            let p = host_alloc_array::<u64>(pn as usize, false);
             let mut item = SiftDerivedRecord::default();
             for i in 0..pn {
                 let r = sift_derived_get(previous, i, &raw mut item);
@@ -214,7 +215,7 @@ pub(crate) unsafe fn sift_derived_tail_take_extents(
         let mut n: c_int = 0;
         if pwant > 0 {
             let cap = (nto + 1).max(1) as usize;
-            pto = host_alloc_bytes(cap * size_of::<SiftExtentC>(), false).cast::<SiftExtentC>();
+            pto = host_alloc_array::<SiftExtentC>(cap, false);
             pg_global::result(|| {
                 sift_rs_derived_tail_take_extents(
                     opt_slice(to, nto.max(0) as usize),
@@ -402,8 +403,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                 let mut to: *mut SiftExtentC = ptr::null_mut();
                 if want_data > 0 {
                     let max = want_data.min(u64::from(SIFT_TAIL_MAX_PIECES)) as i32;
-                    to = host_alloc_bytes((max as usize) * size_of::<SiftExtentC>(), false)
-                        .cast::<SiftExtentC>();
+                    to = host_alloc_array::<SiftExtentC>(max as usize, false);
                     nto = sift_fsm_alloc_below(index, want_data, cut, false, to, max);
                     if nto > 0 {
                         sift_uncommitted_guard_track_extents(guard, to, nto);
@@ -505,8 +505,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
         let mut next = *previous;
         next.input = ptr::null_mut();
         next.records = if next.n > 0 {
-            let p = host_alloc_bytes((next.n as usize) * size_of::<SiftDerivedRecord>(), false)
-                .cast::<SiftDerivedRecord>();
+            let p = host_alloc_array::<SiftDerivedRecord>(next.n as usize, false);
             for i in 0..next.n {
                 let _ = sift_derived_get(previous, i, p.add(i as usize));
             }

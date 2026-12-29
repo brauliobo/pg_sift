@@ -1,94 +1,3 @@
-use crate::f2::preagg::pdl::derived_run::{
-    sift_host_derived_check_kind, sift_host_derived_ledger_crash_and_phase,
-    sift_host_derived_read_link_page_raw,
-};
-use sift_abi::handles::SiftUncommittedGuard;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
-#[inline]
-unsafe fn sift_host_derived_run_with_try_post(
-    body: unsafe fn(*mut c_void),
-    on_catch_pre: unsafe fn(*mut c_void),
-    on_catch_post: unsafe fn(*mut c_void),
-    ctx: *mut c_void,
-) {
-    unsafe {
-        crate::f2::preagg::pdl::derived_run::sift_host_derived_run_with_try_post(
-            body,
-            Some(on_catch_pre),
-            Some(on_catch_post),
-            ctx,
-        )
-    }
-}
-#[inline]
-unsafe fn sift_host_derived_meta_xlog_begin(
-    index: *mut sift_abi::HostRel,
-    xlog_out: *mut CXlogBuf,
-    horizon_out: *mut u64,
-) -> *mut u8 {
-    unsafe {
-        crate::f2::preagg::pdl::derived_run::sift_host_derived_meta_xlog_begin(
-            index,
-            xlog_out.cast(),
-            horizon_out,
-        )
-    }
-}
-use crate::host::{
-    sift_f2_track_metadata, sift_fsm_meta_pool_drain, sift_maint_step_active, sift_page_seal,
-};
-#[inline]
-unsafe fn sift_f2_chain_read(rel: *mut sift_abi::HostRel, head: u32, spec: *const CChainReadSpec) {
-    unsafe { crate::host::sift_f2_chain_read(rel, head, spec.cast()) }
-}
-#[inline]
-unsafe fn sift_f2_chain_write(rel: *mut sift_abi::HostRel, spec: *const CChainSpec) -> u32 {
-    unsafe { crate::host::sift_f2_chain_write(rel, spec.cast()) }
-}
-#[inline]
-unsafe fn sift_page_init_part(img: *mut u8, ptype: c_int, pgen: u64, part_id: u32) {
-    unsafe { crate::host::sift_page_init_part(img, ptype as _, pgen, part_id) }
-}
-#[inline]
-unsafe fn sift_uncommitted_guard_alloc_meta(
-    guard: *mut SiftUncommittedGuard,
-    rel: *mut sift_abi::HostRel,
-) -> u32 {
-    unsafe { crate::host::sift_uncommitted_guard_alloc_meta(guard.cast(), rel) }
-}
-#[inline]
-unsafe fn sift_scope_plan_synopsis_build(
-    index: *mut sift_abi::HostRel,
-    ledger: *const SiftDerivedLedger,
-    out: *mut CScopePlanSynopsisBuf,
-) -> bool {
-    unsafe {
-        crate::f2::scope::store::io_api::sift_scope_plan_synopsis_build(
-            index,
-            ledger.cast(),
-            out.cast(),
-        )
-    }
-}
-#[inline]
-unsafe fn sift_scope_plan_synopsis_apply(
-    page: *mut u8,
-    syn: *const CScopePlanSynopsisBuf,
-    has_syn: bool,
-) {
-    unsafe {
-        crate::f2::scope::store::io_api::sift_scope_plan_synopsis_apply(
-            page.cast(),
-            syn.cast(),
-            has_syn,
-        )
-    }
-}
-#[inline]
-unsafe fn sift_xlog_done(x: *mut CXlogBuf) {
-    unsafe { crate::host::sift_xlog_done(x.cast()) }
-}
 use super::super::api::abi::CColMetaPageData;
 use super::super::api::synopsis_kll::{
     sift_preagg_cost_synopsis_apply, sift_preagg_cost_synopsis_build,
@@ -108,10 +17,17 @@ use crate::c::sift_host_free;
 use crate::f2::preagg::part::preagg_cost_synopsis_may_carry as sift_preagg_cost_synopsis_may_carry;
 use crate::f2::preagg::part::sift_f2d_f24_ext_write_allowed as sift_f24_ext_write_allowed;
 use crate::f2::preagg::part::sift_host_f25_write_allowed as sift_f25_write_allowed;
+use crate::f2::preagg::pdl::derived_run::{
+    run_with_try_with, sift_host_derived_check_kind, sift_host_derived_ledger_crash_and_phase,
+    sift_host_derived_meta_xlog_begin, sift_host_derived_read_link_page_raw,
+};
 use crate::f2::scope::store::plan_synopsis::sift_scope_plan_synopsis_decode;
 use crate::host::{
     host_alloc_bytes, sift_bsort_end, sift_meta_memo_inval, sift_uncommitted_guard_disarm,
     sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
+};
+use crate::host::{
+    sift_f2_track_metadata, sift_fsm_meta_pool_drain, sift_maint_step_active, sift_page_seal,
 };
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
 use crate::preagg::derived::ledger::{
@@ -124,6 +40,8 @@ use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
 use sift_f2_derived::record::is_synthetic_gen;
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 const SIFT_PT_DERIVED_LINK: u16 = 50;
 const SIFT_DERIVED_LINK_MAGIC: u32 = 0x444c_4e4b;
 const LINK_HEADER_SIZE: usize = 64;
@@ -440,7 +358,7 @@ pub(super) unsafe fn sift_host_derived_chain_read_full(
             on_page: legacy_read_page,
             arg: (&raw mut read_ctx).cast(),
         };
-        sift_f2_chain_read(index, m.derived_link_blk, &spec);
+        crate::host::sift_f2_chain_read(index, m.derived_link_blk, (&raw const spec).cast());
         if stream {
             sift_spool_rewind(l.input.cast());
         }
@@ -462,7 +380,7 @@ struct LegacyLedgerWrite {
 unsafe extern "C" fn legacy_alloc_page(index: *mut sift_abi::HostRel, arg: *mut c_void) -> u32 {
     unsafe {
         let w = &*arg.cast::<LegacyLedgerWrite>();
-        sift_uncommitted_guard_alloc_meta(w.guard.cast(), index)
+        crate::host::sift_uncommitted_guard_alloc_meta(w.guard.cast(), index)
     }
 }
 unsafe extern "C" fn legacy_fill_page(
@@ -475,7 +393,7 @@ unsafe extern "C" fn legacy_fill_page(
     unsafe {
         let w = &*arg.cast::<LegacyLedgerWrite>();
         let l = &*w.ledger;
-        sift_page_init_part(img, c_int::from(SIFT_PT_DERIVED_LINK), w.pgen, 0);
+        crate::host::sift_page_init_part(img, SIFT_PT_DERIVED_LINK as _, w.pgen, 0);
         let p = img.add(SIFT_PAGE_DATA_OFFSET).cast::<CDerivedLinkPageHdr>();
         let n = if l.n == 0 { 0u16 } else { count as u16 };
         (*p).magic = SIFT_DERIVED_LINK_MAGIC;
@@ -517,24 +435,20 @@ unsafe fn ledger_has_flag(l: &SiftDerivedLedger, flag: u32) -> bool {
         false
     }
 }
-#[repr(C)]
-struct LedgerWriteCtx {
+#[allow(clippy::too_many_arguments)]
+unsafe fn ledger_write_body(
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
     parts: *mut sift_abi::HostBuildGuard,
     below: u32,
     reuse_syn: bool,
-    guard: *mut c_void,
-    old_track: *mut c_void,
-    publish: CManifestPublish,
-    diff: *mut c_void,
-}
-unsafe fn ledger_write_body(arg: *mut c_void) {
+    guard: *mut u8,
+    publish: &mut CManifestPublish,
+    diff: &mut *mut c_void,
+) {
     unsafe {
-        let c = &mut *arg.cast::<LedgerWriteCtx>();
-        let (index, ledger) = (c.index, c.ledger);
-        let (l, previous) = (&*ledger, c.previous);
+        let l = &*ledger;
         let pgen = sift_manifest_new_gen(index, 1);
         let mut blocks: *mut u32 = ptr::null_mut();
         let mut nblocks: c_int = 0;
@@ -563,23 +477,23 @@ unsafe fn ledger_write_body(arg: *mut c_void) {
             }
         }
         let has_diag = v3 && l.has_diag && sift_f24_ext_write_allowed();
-        c.diff = sift_rs_derived_retirement_diff_build(ledger, previous);
+        *diff = sift_rs_derived_retirement_diff_build(ledger, previous);
         let blk = if directory {
             sift_derived_dir_write(
                 index,
                 ledger,
                 previous,
                 pgen,
-                c.guard,
+                guard.cast(),
                 &mut blocks,
                 &mut nblocks,
-                c.below,
+                below,
             )
         } else {
             let mut w = LegacyLedgerWrite {
                 ledger,
                 pgen,
-                guard: c.guard,
+                guard: guard.cast(),
             };
             let spec = CChainSpec {
                 n: l.n.max(1),
@@ -589,16 +503,20 @@ unsafe fn ledger_write_body(arg: *mut c_void) {
                 fill: legacy_fill_page,
                 arg: (&raw mut w).cast(),
             };
-            sift_f2_chain_write(index, &spec)
+            crate::host::sift_f2_chain_write(index, (&raw const spec).cast())
         };
         let carry_syn =
-            !c.reuse_syn && !is_scope && sift_preagg_cost_synopsis_may_carry(&*ledger, previous);
+            !reuse_syn && !is_scope && sift_preagg_cost_synopsis_may_carry(&*ledger, previous);
         let mut synopsis = <SiftPreaggCostSynopsisC as FromZeros>::new_zeroed();
         let mut scope_syn = <CScopePlanSynopsisBuf as FromZeros>::new_zeroed();
         let (mut has_synopsis, mut has_scope_syn) = (false, false);
-        if !c.reuse_syn && !carry_syn {
+        if !reuse_syn && !carry_syn {
             if is_scope {
-                has_scope_syn = sift_scope_plan_synopsis_build(index, ledger, &mut scope_syn);
+                has_scope_syn = crate::f2::scope::store::io_api::sift_scope_plan_synopsis_build(
+                    index,
+                    ledger.cast(),
+                    (&raw mut scope_syn).cast(),
+                );
             } else {
                 let dflags = if v4 {
                     SIFT_F23_DERIVED_DIR_V3 | SIFT_F25_DERIVED_EPOCH_TREE
@@ -623,13 +541,13 @@ unsafe fn ledger_write_body(arg: *mut c_void) {
                 );
             }
         }
-        sift_host_derived_ledger_crash_and_phase(0, c.below != INVALID_BLOCK_NUMBER);
-        c.publish = sift_manifest_publish_lock(index, 0);
+        sift_host_derived_ledger_crash_and_phase(0, below != INVALID_BLOCK_NUMBER);
+        *publish = sift_manifest_publish_lock(index, 0);
         let mut xlog = <CXlogBuf as FromZeros>::new_zeroed();
         let mut horizon = 0u64;
-        let page = sift_host_derived_meta_xlog_begin(index, &mut xlog, &mut horizon);
+        let page = sift_host_derived_meta_xlog_begin(index, (&raw mut xlog).cast(), &mut horizon);
         let meta = &mut *page.add(SIFT_PAGE_DATA_OFFSET).cast::<CColMetaPageData>();
-        if c.reuse_syn || carry_syn {
+        if reuse_syn || carry_syn {
             let base_end = col_meta_base_size(meta);
             let ss = usize::from(meta.struct_size);
             let tlen = ss.saturating_sub(base_end);
@@ -688,44 +606,28 @@ unsafe fn ledger_write_body(arg: *mut c_void) {
         meta.total_rows = l.header.total_linked_rows;
         meta.total_bytes = l.header.total_derived_bytes;
         if is_scope {
-            sift_scope_plan_synopsis_apply(page, &scope_syn, has_scope_syn);
+            crate::f2::scope::store::io_api::sift_scope_plan_synopsis_apply(
+                page.cast(),
+                (&raw const scope_syn).cast(),
+                has_scope_syn,
+            );
         } else {
             sift_preagg_cost_synopsis_apply(page.cast(), &synopsis, has_synopsis);
         }
-        sift_xlog_done(&mut xlog);
+        crate::host::sift_xlog_done((&raw mut xlog).cast());
         sift_meta_memo_inval(index);
-        sift_manifest_publish_unlock(c.publish);
-        c.publish.lock = ptr::null_mut();
-        sift_uncommitted_guard_disarm(c.guard.cast());
-        sift_uncommitted_guard_disarm(c.parts.cast());
+        sift_manifest_publish_unlock(*publish);
+        publish.lock = ptr::null_mut();
+        sift_uncommitted_guard_disarm(guard.cast());
+        sift_uncommitted_guard_disarm(parts.cast());
         if !previous.is_null() && ((*previous).n != 0 || (*previous).nblocks != 0) {
-            let sort = c.diff;
-            c.diff = ptr::null_mut();
+            let sort = *diff;
+            *diff = ptr::null_mut();
             sift_host_derived_ledger_crash_and_phase(1, true);
             sift_fsm_meta_pool_drain(index);
             sift_rs_derived_retire_records(index, sort, previous, horizon, blocks, nblocks);
             sift_host_derived_ledger_crash_and_phase(2, true);
         }
-    }
-}
-unsafe fn ledger_write_catch_pre(arg: *mut c_void) {
-    unsafe {
-        let c = &mut *arg.cast::<LedgerWriteCtx>();
-        sift_manifest_publish_unlock(c.publish);
-        let _ = sift_f2_track_metadata(c.old_track.cast());
-        let guard_cx = *c.guard.byte_add(GUARD_CX_OFF).cast::<*mut c_void>();
-        let _ = MemoryContextSwitchTo(guard_cx.cast());
-    }
-}
-unsafe fn ledger_write_catch_post(arg: *mut c_void) {
-    unsafe {
-        let c = &mut *arg.cast::<LedgerWriteCtx>();
-        if !c.diff.is_null() {
-            sift_bsort_end(c.diff.cast());
-            c.diff = ptr::null_mut();
-        }
-        let armed = *c.guard.byte_add(GUARD_ARMED_OFF).cast::<bool>();
-        sift_uncommitted_guard_finish(c.guard.cast(), !armed);
     }
 }
 pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
@@ -746,23 +648,26 @@ pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
             };
         let old_track = sift_f2_track_metadata(track);
         sift_uncommitted_guard_init(guard.cast(), index);
-        let mut ctx = LedgerWriteCtx {
-            index,
-            ledger,
-            previous,
-            parts,
-            below,
-            reuse_syn,
-            guard: guard.cast(),
-            old_track: old_track.cast(),
-            publish: CManifestPublish::default(),
-            diff: ptr::null_mut(),
-        };
-        sift_host_derived_run_with_try_post(
-            ledger_write_body,
-            ledger_write_catch_pre,
-            ledger_write_catch_post,
-            (&raw mut ctx).cast(),
+        let mut state = (CManifestPublish::default(), ptr::null_mut::<c_void>());
+        run_with_try_with(
+            &mut state,
+            |(publish, diff)| {
+                ledger_write_body(
+                    index, ledger, previous, parts, below, reuse_syn, guard, publish, diff,
+                );
+            },
+            |(publish, diff)| {
+                sift_manifest_publish_unlock(*publish);
+                let _ = sift_f2_track_metadata(old_track.cast());
+                let guard_cx = *guard.byte_add(GUARD_CX_OFF).cast::<*mut c_void>();
+                let _ = MemoryContextSwitchTo(guard_cx.cast());
+                if !diff.is_null() {
+                    sift_bsort_end((*diff).cast());
+                    *diff = ptr::null_mut();
+                }
+                let armed = *guard.byte_add(GUARD_ARMED_OFF).cast::<bool>();
+                sift_uncommitted_guard_finish(guard.cast(), !armed);
+            },
         );
         let _ = sift_f2_track_metadata(old_track.cast());
         sift_host_free(guard);

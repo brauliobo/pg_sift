@@ -51,10 +51,10 @@ pub(crate) use crate::f2::preagg::pdl::derived_am::{
 };
 pub(crate) use crate::f2::preagg::pdl::derived_bind::sift_derived_base_quarantined;
 pub(crate) use crate::f2::preagg::pdl::derived_run::{
-    sift_host_derived_maintain_close, sift_host_derived_maintain_open,
+    run_with_try_with, sift_host_derived_maintain_close, sift_host_derived_maintain_open,
     sift_host_derived_note_building, sift_host_derived_now_and_io, sift_host_derived_publish_hooks,
-    sift_host_derived_rel_nblocks, sift_host_derived_rel_oid, sift_host_derived_run_with_try,
-    sift_host_derived_step_open, sift_host_derived_wal_bytes,
+    sift_host_derived_rel_nblocks, sift_host_derived_rel_oid, sift_host_derived_step_open,
+    sift_host_derived_wal_bytes,
 };
 pub(crate) use crate::f2::scope::store::bridge_rt::{
     sift_f2s_bridge_build_begin, sift_f2s_bridge_build_end, sift_f2s_lineage_consumer_end,
@@ -72,7 +72,6 @@ use crate::preagg::derived::refresh::{
 };
 use crate::shared::{CDerivedListBuildView, SiftPartDesc};
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::Ordering;
 const SIFT_F21_LOOKUP_REFS: u64 = 4_194_304;
@@ -127,14 +126,13 @@ struct RefreshTryCtx {
     bridge_pin: c_int,
     lineage_consumer: c_int,
 }
-unsafe fn refresh_try_body(arg: *mut c_void) {
+unsafe fn refresh_try_body(c: &mut RefreshTryCtx) {
     unsafe {
-        let c = &mut *arg.cast::<RefreshTryCtx>();
         let build = &mut *c.build;
         let prev = &*c.previous;
         let has_build_op = sift_host_derived_ops_has_build(c.ops.cast());
         let kind = sift_host_derived_ops_kind(c.ops.cast());
-        let mut superseded = MaybeUninit::<SiftPartDesc>::zeroed().assume_init();
+        let mut superseded = <SiftPartDesc as sift_pg_base::zero::FromZeros>::new_zeroed();
         let mut has_superseded = false;
         if c.base_rel.is_null() {
             build.ledger.header.derived_state = SIFT_DERIVED_DETACHED;
@@ -491,9 +489,8 @@ unsafe fn refresh_try_body(arg: *mut c_void) {
         }
     }
 }
-unsafe fn refresh_try_catch(arg: *mut c_void) {
+unsafe fn refresh_try_catch(c: &mut RefreshTryCtx) {
     unsafe {
-        let c = &mut *arg.cast::<RefreshTryCtx>();
         let build = &mut *c.build;
         if !build.lookup_view.is_null() {
             sift_derived_list_view_end(build.lookup_view.cast::<CDerivedListBuildView>());
@@ -608,7 +605,7 @@ pub(crate) unsafe fn sift_derived_refresh(
             bridge_pin,
             lineage_consumer: -1,
         };
-        sift_host_derived_run_with_try(refresh_try_body, refresh_try_catch, (&raw mut ctx).cast());
+        run_with_try_with(&mut ctx, |c| refresh_try_body(c), |c| refresh_try_catch(c));
         let has_io = !(*build).ledger.output.is_null();
         if has_io {
             sift_derived_output_end(build);

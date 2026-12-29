@@ -1,78 +1,25 @@
-use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
-use crate::f2::preagg::derived_run::shims::sift_preagg_verdict;
-use crate::f2::preagg::pdl::lookup::{
-    sift_derived_cache_open, sift_host_lookup_mvcc_lock, sift_host_lookup_phase_visit,
-    sift_host_lookup_unavailable_status,
-};
-use crate::f2::preagg::pdl::lookup_ddl::{sift_list_lookup_option, sift_list_lookup_source};
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::zero::FromZeros;
-#[inline]
-unsafe fn sift_list_lookup_resolve(
-    source: *const CListLookupSource,
-    r: *mut CListLookupResolved,
-    ddl: bool,
-    journals: *const u32,
-) -> c_int {
-    unsafe {
-        crate::f2::preagg::pdl::lookup_ddl::sift_list_lookup_resolve(
-            source,
-            r.cast(),
-            ddl,
-            journals,
-        )
-    }
-}
-#[inline]
-unsafe fn sift_list_lookup_resolved_close(r: *mut CListLookupResolved, lock: c_int) {
-    unsafe { crate::f2::preagg::pdl::lookup_ddl::sift_list_lookup_resolved_close(r.cast(), lock) }
-}
-#[inline]
-unsafe fn sift_derived_cache_prepare_view(
-    r: *const CListLookupResolved,
-    cx: *mut sift_abi::HostMemCtx,
-) -> CDerivedListBuildView {
-    unsafe { crate::f2::preagg::pdl::lookup::sift_derived_cache_prepare_view(r.cast(), cx) }
-}
-#[inline]
-unsafe fn sift_host_lookup_fill_dirty_view(
-    entry: *mut CLookupDirtyView,
-    r: *const CListLookupResolved,
-    snap: *mut sift_abi::HostSnap,
-    h: *const CDerivedListHdr,
-) -> bool {
-    unsafe {
-        crate::f2::preagg::pdl::lookup::sift_host_lookup_fill_dirty_view(
-            entry,
-            r.cast(),
-            snap,
-            h.cast(),
-        )
-    }
-}
-#[inline]
-unsafe fn sift_host_lookup_locators_match(
-    r: *const CListLookupResolved,
-    h: *const CDerivedListHdr,
-) -> bool {
-    unsafe { crate::f2::preagg::pdl::lookup::sift_host_lookup_locators_match(r.cast(), h.cast()) }
-}
-#[inline]
-unsafe fn sift_host_lookup_validation_room(cache: *const CDerivedListCache, bytes: usize) -> bool {
-    crate::f2::preagg::pdl::lookup::sift_host_lookup_validation_room(cache.cast_mut().cast(), bytes)
-}
 use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_BUDGET_WORK_MEM};
 use crate::c::sift_host_free;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::common::host_alloc_array;
+use crate::f2::preagg::common::sift_part_open_desc;
 use crate::f2::preagg::common::{
     SIFT_DERIVED_LIST_BYPASS_ONLY, SIFT_LOOKUP_BUSY, SIFT_LOOKUP_OK, SIFT_LOOKUP_SNAPSHOT,
     SIFT_MEM_MAX_BLOCK,
 };
 use crate::f2::preagg::decl::sift_preagg_decl_disabled;
-use crate::f2::preagg::derived_run::shims::sift_part_open_desc;
 use crate::f2::preagg::lookup::cache::sift_derived_cache_close;
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::pdl::lookup::{
+    sift_derived_cache_open, sift_derived_cache_prepare_view, sift_host_lookup_fill_dirty_view,
+    sift_host_lookup_locators_match, sift_host_lookup_mvcc_lock, sift_host_lookup_phase_visit,
+    sift_host_lookup_unavailable_status, sift_host_lookup_validation_room,
+};
+use crate::f2::preagg::pdl::lookup_ddl::{
+    sift_list_lookup_option, sift_list_lookup_resolve, sift_list_lookup_resolved_close,
+    sift_list_lookup_source,
+};
+use crate::f2::preagg::pdl::preagg::sift_preagg_verdict;
 use crate::host::{
     host_alloc_bytes, sift_conn_has, sift_mem_budget_bytes, sift_part_section,
     sift_rs_deps_base_zones_pruned, sift_rs_dirty_view_insert, sift_rs_dirty_view_probe,
@@ -93,6 +40,10 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::format::{SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::zero::FromZeros;
 const SIFT_F23_LOOKUP_DEPS_V2: u64 = 1u64 << 32;
 const SIFT_F24_LDEP_V2: u64 = 1u64 << 40;
 use crate::f2::consts::SIFT_F24_REVERSE_DEP_POSTINGS;
@@ -380,15 +331,21 @@ pub(crate) unsafe fn sift_derived_list_dirty_view_for_view(
         let mut r = CListLookupResolved::default();
         let old = MemoryContextSwitchTo(cx);
         let journals = (*view).stamps_raw.as_ptr().cast::<u32>();
-        if sift_list_lookup_resolve(&binding, &mut r, false, journals) != SIFT_LOOKUP_OK {
+        if sift_list_lookup_resolve(&binding, (&raw mut r).cast(), false, journals)
+            != SIFT_LOOKUP_OK
+        {
             MemoryContextSwitchTo(old);
             return ptr::null();
         }
         sift_pg_base::guard::write_opt(fk_out, r.fk);
-        let entry =
-            host_alloc_bytes(size_of::<CLookupDirtyView>(), true).cast::<CLookupDirtyView>();
-        let ok = sift_host_lookup_fill_dirty_view(entry, &r, (*view).snapshot.cast(), h);
-        sift_list_lookup_resolved_close(&mut r, ACCESS_SHARE_LOCK);
+        let entry = host_alloc_array::<CLookupDirtyView>(1, true);
+        let ok = sift_host_lookup_fill_dirty_view(
+            entry,
+            (&raw const r).cast(),
+            (*view).snapshot.cast(),
+            h.cast(),
+        );
+        sift_list_lookup_resolved_close((&raw mut r).cast(), ACCESS_SHARE_LOCK);
         MemoryContextSwitchTo(old);
         if ok { entry } else { ptr::null() }
     }
@@ -402,7 +359,7 @@ pub unsafe fn sift_derived_list_dirty_view(
         let hdr = h;
         sift_host_lookup_phase_visit(1);
         let r = &(*c).r;
-        if !sift_host_lookup_locators_match(r, hdr) {
+        if !sift_host_lookup_locators_match((&raw const *r).cast(), hdr.cast()) {
             return ptr::null();
         }
         let dkey = [
@@ -438,7 +395,7 @@ pub unsafe fn sift_derived_list_dirty_view(
         if !found_p.is_null() {
             return found_p.cast();
         }
-        if !sift_host_lookup_validation_room(c, SIFT_MEM_MAX_BLOCK as usize) {
+        if !sift_host_lookup_validation_room(c.cast(), SIFT_MEM_MAX_BLOCK as usize) {
             return ptr::null();
         }
         if (*c).dirty_cx.is_null() {
@@ -449,10 +406,14 @@ pub unsafe fn sift_derived_list_dirty_view(
             MemoryContextReset((*c).dirty_cx);
         }
         let old = MemoryContextSwitchTo((*c).dirty_cx);
-        let entry =
-            host_alloc_bytes(size_of::<CLookupDirtyView>(), true).cast::<CLookupDirtyView>();
+        let entry = host_alloc_array::<CLookupDirtyView>(1, true);
         (*entry).key = dkey;
-        let _ = sift_host_lookup_fill_dirty_view(entry, r, (*c).snap.cast(), hdr);
+        let _ = sift_host_lookup_fill_dirty_view(
+            entry,
+            (&raw const *r).cast(),
+            (*c).snap.cast(),
+            hdr.cast(),
+        );
         MemoryContextSwitchTo(old);
         let ebytes = size_of::<CLookupDirtyView>()
             + (((*entry).entity_ids.n + (*entry).map_hashes.n) as usize) * size_of::<i64>();
@@ -562,15 +523,15 @@ unsafe fn prepare_view(
             sift_list_lookup_source(index)
         };
         let mut r = CListLookupResolved::default();
-        view.status = sift_list_lookup_resolve(&source, &mut r, false, ptr::null());
+        view.status = sift_list_lookup_resolve(&source, (&raw mut r).cast(), false, ptr::null());
         if view.status == SIFT_LOOKUP_OK {
-            view = sift_derived_cache_prepare_view(&r, parent.cast());
+            view = sift_derived_cache_prepare_view((&raw const r).cast(), parent.cast());
             if !view.snapshot.is_null() && !r.where_str.is_null() {
                 view.where_str = MemoryContextStrdup(parent.cast(), r.where_str);
             }
         }
         sift_list_lookup_resolved_close(
-            &mut r,
+            (&raw mut r).cast(),
             if !view.probe.is_null() {
                 NO_LOCK
             } else {
@@ -699,7 +660,7 @@ pub(crate) unsafe fn sift_lookup_planner_open(
             return;
         }
         (*p).view.cx = sift_f2c_current_mem_ctx().cast();
-        (*p).verdict = sift_preagg_verdict(index);
+        (*p).verdict = sift_preagg_verdict(index).cast();
         (*p).ready = true;
         (*p).owns_locks = read_only && !(*p).view.probe.is_null();
     }

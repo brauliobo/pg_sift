@@ -4,6 +4,7 @@ use super::coalesce::{
 };
 use super::*;
 use crate::f2::preagg::common::MemoryContextDelete;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
@@ -66,11 +67,9 @@ unsafe fn rewrite_granule_run(
             {
                 break 'work;
             }
-            let base_dicts = host_alloc_bytes(ncols.max(1) * size_of::<*mut SiftDictEnc>(), true)
-                .cast::<*mut SiftDictEnc>();
+            let base_dicts = host_alloc_array::<*mut SiftDictEnc>(ncols, true);
             let mut derived_dicts: [*mut SiftDictEnc; 2] = [ptr::null_mut(); 2];
-            let codes =
-                host_alloc_bytes(ncols.max(1) * size_of::<*const u32>(), true).cast::<*const u32>();
+            let codes = host_alloc_array::<*const u32>(ncols, true);
             let input = PreaggMergeInput {
                 part: sp,
                 codes,
@@ -96,12 +95,7 @@ unsafe fn rewrite_granule_run(
             for k in 0..(*run).span {
                 rows += u64::from((*dir.add(((*run).out_gran + k) as usize)).nrows);
             }
-            let mut leaf = -1;
-            loop {
-                leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
-                if leaf < 0 {
-                    break;
-                }
+            for leaf in sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast()) {
                 let ul = leaf as usize;
                 if base_ref {
                     let mut unmapped = false;
@@ -135,13 +129,12 @@ unsafe fn rewrite_granule_run(
                 dicts.nderived = c_int::from(hdr_ref.n_out);
                 for d in 0..(hdr_ref.n_out as usize) {
                     let vd = &(*dlp).dict[d];
-                    let de = host_alloc_bytes(size_of::<SiftDictEnc>(), true).cast::<SiftDictEnc>();
+                    let de = host_alloc_array::<SiftDictEnc>(1, true);
                     (*de).n = vd.n;
                     if vd.n > 0 {
                         let vn = vd.n as usize;
-                        let dp = host_alloc_bytes(vn * size_of::<*const c_char>(), false)
-                            .cast::<*const c_char>();
-                        let dl = host_alloc_bytes(vn * size_of::<u32>(), false).cast::<u32>();
+                        let dp = host_alloc_array::<*const c_char>(vn, false);
+                        let dl = host_alloc_array::<u32>(vn, false);
                         for c in 0..vn {
                             let o0 = *vd.off.add(c);
                             let o1 = *vd.off.add(c + 1);
@@ -559,8 +552,7 @@ unsafe fn relink_granules(
         if !(*spec).lookup.decl.is_null() {
             sift_merge_lookup_plan_begin(&mut lplan, index, spec.cast(), previous, build);
         }
-        let runs = host_alloc_bytes((ng as usize) * size_of::<CMergeGranRun>(), false)
-            .cast::<CMergeGranRun>();
+        let runs = host_alloc_array::<CMergeGranRun>(ng as usize, false);
         let mut any_rewrite = false;
         let nruns = sift_merge_build_gran_runs(
             index,

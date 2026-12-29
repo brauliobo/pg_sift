@@ -20,9 +20,10 @@ use super::overlay::{
     sift_preagg_global_partial_carries, sift_preagg_global_step, sift_preagg_global_tally_add,
 };
 use super::plan::SiftPreaggPlan;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::part::sift_host_stat_add as sift_stat_add;
+use crate::host::sift_f2_store_attr_leaves;
 pub(crate) use crate::host::sift_meta_resolve_minor;
-use crate::host::{host_alloc_bytes, sift_f2_store_attr_leaves};
 use crate::preagg::api::abi::CPreaggIndexSpec;
 use crate::preagg::derived::abi::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
@@ -91,13 +92,7 @@ struct PreaggSpecInfo {
     plan: *const SiftPreaggPlan,
     input_leaves_ptr: *mut *mut sift_abi::PgBitmapset,
 }
-unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, part_in: *const CPartIn) -> SiftPartDesc {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, core::mem::zeroed(), |d: &mut SiftPartDesc| {
-            crate::host::sift_r3_part_write(rel, part_in, core::ptr::from_mut(d).cast())
-        })
-    }
-}
+use crate::f2::preagg::common::sift_part_write;
 unsafe fn sift_part_in_memory(
     rel: *mut sift_abi::HostRel,
     part_in: *const CPartIn,
@@ -126,7 +121,7 @@ unsafe extern "C" {
         upper: c_int,
     ) -> *mut sift_abi::PgBitmapset;
 }
-use crate::f2::preagg::common::{bms_add_member, bms_next_member};
+use crate::f2::preagg::common::bms_add_member;
 #[inline]
 unsafe fn sift_uncommitted_guard_track_part(
     guard: *mut sift_abi::HostBuildGuard,
@@ -145,8 +140,8 @@ unsafe extern "C" fn read_range_cb(arg: *const c_void, at: c_int) -> CPreaggMerg
     unsafe {
         let inputs = &*arg.cast::<RangeInputs>();
         let range = &*inputs.ranges.add(at as usize);
-        let part = host_alloc_bytes(size_of::<CSiftPart>(), true).cast::<CSiftPart>();
-        let secdir = host_alloc_bytes(size_of::<CSecDirEntry>(), true).cast::<CSecDirEntry>();
+        let part = host_alloc_array::<CSiftPart>(1, true);
+        let secdir = host_alloc_array::<CSecDirEntry>(1, true);
         (*part).hdr.ncols = inputs.ncols as u16;
         (*part).hdr.ngranules = range.ngranules;
         (*part).hdr.nsec = 1;
@@ -367,24 +362,14 @@ pub(crate) unsafe fn sift_preagg_spec_mark_inputs(
                 leaves = bms_add_member(leaves, c_int::from(plan.sketches[k][i].leaf));
             }
         }
-        let mut bit = -1;
-        loop {
-            bit = bms_next_member(b.required.cast(), bit);
-            if bit < 0 {
-                break;
-            }
+        for bit in sift_pg_base::pg::ast::bms_iter(b.required.cast()) {
             let att = (bit + FIRST_LOW_INVALID_HEAP_ATTR) as usize;
             let first = c_int::from(*b.leaf.add(att));
             let attno = c_int::from(*(*store).leaf_attno.add(first as usize));
             let n = sift_f2_store_attr_leaves(b.store.cast(), attno);
             leaves = bms_add_range(leaves, first, first + n - 1);
         }
-        let mut leaf = -1;
-        loop {
-            leaf = bms_next_member(leaves, leaf);
-            if leaf < 0 {
-                break;
-            }
+        for leaf in sift_pg_base::pg::ast::bms_iter(leaves.cast()) {
             let parent = c_int::from((*(*(*store).schema).cols.add(leaf as usize)).parent);
             if parent >= 0 {
                 leaves = bms_add_member(leaves, parent);

@@ -1,16 +1,10 @@
+use crate::f2::preagg::common::host_alloc_array;
+use crate::f2::preagg::common::{sift_dv_read, sift_part_open_desc};
 use crate::f2::preagg::pdl::test_sql::{
     sift_host_rel_is_derived, sift_host_test_list_emit_cell, sift_host_test_list_emit_cube,
 };
 use crate::host::{sift_part_read_section, sift_part_read_section_bytes};
 use sift_pg_base::guard::opt_slice;
-#[inline]
-unsafe fn sift_part_open_desc(
-    rel: *mut sift_abi::HostRel,
-    pd: *const SiftPartDesc,
-    part_id: u32,
-) -> *mut sift_pg_col::host::types::CSiftPart {
-    unsafe { crate::host::sift_part_open_desc(rel, pd.cast(), part_id) }
-}
 #[inline]
 unsafe fn sift_part_open(
     rel: *mut sift_abi::HostRel,
@@ -21,15 +15,6 @@ unsafe fn sift_part_open(
     unsafe { (crate::host::sift_part_open(rel, header_blk, part_gen, part_id)).cast() }
 }
 #[inline]
-unsafe fn sift_dv_read(
-    rel: *mut sift_abi::HostRel,
-    pd: *const SiftPartDesc,
-    part_id: u32,
-    dir_rows: *const u16,
-) -> *mut CDv {
-    unsafe { crate::host::sift_dv_read(rel, pd.cast(), part_id, dir_rows) }
-}
-#[inline]
 unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, part: *const CPart) -> *const u16 {
     unsafe { crate::host::f2t_dir_rows(rel, part.cast()) }
 }
@@ -37,14 +22,13 @@ use super::super::derived_ledger_api::epochs::sift_derived_ledger_read;
 use super::super::derived_maint_api::inspect::sift_derived_inspect_parts;
 use super::super::soa_pack::SiftPreaggSecHdr;
 use super::super::soa_read::sift_preagg_soa_gran_inspect;
-use super::abi::{CDv, CPart};
+use super::abi::CPart;
 use super::delta_merge::sift_preagg_v2_subtract;
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::test_oracle::{all_reads, sift_rs_test_preagg_cube_diff};
 use crate::c::sift_host_free as host_free;
 use crate::f2::consts::{
-    SEC_DICTS, SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_DERIVED_CONTRIB_NODE,
-    SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_PAYLOAD_SLICE, SIFT_TSTRIDE_ROWS,
+    SEC_DICTS, SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_DERIVED_CONTRIB_NODE, SIFT_TSTRIDE_ROWS,
 };
 use crate::f2::preagg::common::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED};
 use crate::f2::preagg::lookup::orch::{sift_derived_list_dict, sift_derived_list_mvcc_ok};
@@ -52,7 +36,7 @@ use crate::f2::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_
 use crate::host::{
     host_alloc_bytes, sift_dv_granule, sift_horizon_read_unguard, sift_part_section,
 };
-use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
+use crate::preagg::derived::abi::SiftDerivedLedger;
 use crate::shared::{
     CPreaggGran, CPreaggPart, CSiftManifestRead, CSiftPartitionEntry, SiftPartDesc,
     SiftPreaggGroupHdr, SiftPreaggMeasure,
@@ -163,16 +147,7 @@ fn decode_varint32(buf: &[u8]) -> Option<u32> {
     }
     None
 }
-#[inline]
-fn record_granule_span(r: &SiftDerivedRecord) -> u32 {
-    if (r.link.flags & SIFT_DERIVED_PAYLOAD_SLICE) != 0 {
-        r.payload_slice >> 16
-    } else if (r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0 {
-        1
-    } else {
-        r.part.ngranules
-    }
-}
+use super::super::derived_ledger_api::record_granule_span;
 pub unsafe extern "C" fn sift_test_for_each_part(
     rel: *mut sift_abi::HostRel,
     part_fn: SiftDerivedPartFn,
@@ -441,7 +416,7 @@ pub unsafe fn sift_rs_test_derived_granule_coverage(
             max_end = max_end.max(r.granule + record_granule_span(r));
         }
         if max_end > 0 {
-            let cov = host_alloc_bytes((max_end as usize) * size_of::<u32>(), true).cast::<u32>();
+            let cov = host_alloc_array::<u32>(max_end as usize, true);
             for r in opt_slice(ledger.records, ledger.n as usize) {
                 if r.link.src_gen != target_gen {
                     continue;
@@ -647,8 +622,8 @@ pub unsafe fn sift_rs_test_f2_order_scan(
                 let rec = sift_part_read_granule(rel, p, g, &mut gd);
                 let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);
                 let nr = usize::from(gd.nrows);
-                let val = host_alloc_bytes(nr.max(1) * size_of::<i64>(), false).cast::<i64>();
-                let isnull = host_alloc_bytes(nr.max(1), false).cast::<bool>();
+                let val = host_alloc_array::<i64>(nr, false);
+                let isnull = host_alloc_array::<bool>(nr, false);
                 sift_granule_ints(&v, key_col0, val, isnull);
                 for (r, &is_n) in opt_slice(isnull, nr).iter().enumerate() {
                     o.rows += 1;

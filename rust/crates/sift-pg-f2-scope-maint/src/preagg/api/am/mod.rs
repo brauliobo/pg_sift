@@ -1,11 +1,15 @@
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
 use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_corrupt, sift_host_derived_seg_corrupt,
 };
+use crate::f2::preagg::pdl::lookup::sift_derived_list_slots_current;
 use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_fail_corrupt, sift_host_preagg_index_has_lookup,
-    sift_host_preagg_is_parallel_worker, sift_preagg_family_predicate_hash,
-    sift_preagg_index_granularity,
+    sift_host_preagg_is_parallel_worker, sift_host_preagg_packed_dv_deser,
+    sift_host_preagg_stamp_part, sift_host_preagg_verdict_cert_get,
+    sift_host_preagg_verdict_cert_info, sift_host_preagg_verdict_cert_set,
+    sift_preagg_family_predicate_hash, sift_preagg_index_granularity,
 };
 use sift_abi::handles::{SiftDerivedBase, SiftJournalVerdict, SiftPart, SiftPreaggCellCounts};
 use sift_pg_base::pg::frame::global as pg_global;
@@ -13,122 +17,13 @@ use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
     crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx()
 }
-use crate::host::sift_derived_list_stamps_current;
-#[inline]
-unsafe fn sift_derived_list_slots_current(
-    dlp: *const SiftDerivedListPart,
-    start: u32,
-    nslots: u32,
-    base_rel: *mut sift_abi::HostRel,
-    schema: *const sift_abi::handles::SiftColSchema,
-    snap: *mut sift_abi::HostSnap,
-) -> bool {
-    unsafe {
-        crate::f2::preagg::pdl::lookup::sift_derived_list_slots_current(
-            dlp.cast_mut(),
-            start,
-            nslots,
-            base_rel.cast(),
-            schema.cast(),
-            snap,
-        )
-    }
-}
-#[inline]
-unsafe fn sift_host_preagg_packed_dv_deser(
-    index: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    hdr: *const c_void,
-    len: u64,
-    rows: u64,
-    dir: *const CSiftGranuleDesc,
-) -> *mut c_void {
-    unsafe {
-        (crate::f2::preagg::pdl::preagg::sift_host_preagg_packed_dv_deser(
-            index,
-            part.cast(),
-            hdr.cast(),
-            len,
-            rows,
-            dir.cast(),
-        ))
-        .cast()
-    }
-}
-#[inline]
-unsafe fn sift_host_preagg_verdict_cert_get(
-    verdict: *const c_void,
-    snap: *mut sift_abi::HostSnap,
-    cur_out: *mut bool,
-) -> bool {
-    unsafe {
-        crate::f2::preagg::pdl::preagg::sift_host_preagg_verdict_cert_get(
-            verdict.cast(),
-            snap,
-            cur_out,
-        )
-    }
-}
-#[inline]
-unsafe fn sift_host_preagg_verdict_cert_set(
-    verdict: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-    cur: bool,
-) {
-    unsafe {
-        crate::f2::preagg::pdl::preagg::sift_host_preagg_verdict_cert_set(verdict.cast(), snap, cur)
-    }
-}
-#[inline]
-unsafe fn sift_host_preagg_verdict_cert_info(
-    verdict: *const c_void,
-    stamps_out: *mut SiftConnStamp,
-) -> bool {
-    unsafe {
-        crate::f2::preagg::pdl::preagg::sift_host_preagg_verdict_cert_info(
-            verdict.cast(),
-            stamps_out,
-        )
-    }
-}
-#[inline]
-unsafe fn sift_host_preagg_stamp_part(
-    hdr: *const CDerivedListHdr,
-    index: *mut HostRel,
-    where_str: *const c_char,
-    e_stamp: *const SiftConnStamp,
-    l_stamp: *const SiftConnStamp,
-    out: *mut SiftDerivedListPart,
-) {
-    unsafe {
-        crate::f2::preagg::pdl::preagg::sift_host_preagg_stamp_part(
-            hdr.cast(),
-            index,
-            where_str,
-            e_stamp,
-            l_stamp,
-            out,
-        )
-    }
-}
-use crate::host::{
-    sift_col_meta_upgrade_minor, sift_f2_journal_flush, sift_part_read_section,
-    sift_vacuum_maint_snap,
-};
-#[inline]
-pub(crate) unsafe fn sift_part_open_desc(
-    rel: *mut HostRel,
-    desc: *const SiftPartDesc,
-    part_id: u32,
-) -> *mut sift_pg_col::host::types::CSiftPart {
-    unsafe { crate::host::sift_part_open_desc(rel, desc.cast(), part_id) }
-}
 use crate::c::sift_host_free;
 use crate::f2::consts::{
     SIFT_CFAM_DICT_BASE_REF, SIFT_CFAM_DICT_IMAGE32, SIFT_CFAM_DICT_OWN,
     SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS, SIFT_PAG_COND_MAGIC,
     SIFT_PARTHDR_VERSION_2_4, SIFT_PREAGG_COND_MAX_STREAMS, SIFT_PREAGG_GLOBAL, SIFT_PREAGG_MAGIC,
 };
+pub(crate) use crate::f2::preagg::common::sift_part_open_desc;
 use crate::f2::preagg::common::{
     SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_LIST_BYPASS_ONLY, SIFT_DERIVED_LIST_REFS,
     SIFT_DERIVED_SRC_PATCHED, SIFT_PAG_COND_VERSION, SIFT_PREAGG_GRANULE, SIFT_SEC_FLAG_COMPRESSED,
@@ -140,11 +35,16 @@ use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::part::preagg_cube_desc_unpack as sift_preagg_cube_desc_unpack;
 use crate::f2::preagg::part::preagg_wire_layout_buf as sift_preagg_wire_layout_buf;
 use crate::f2::preagg::part::sift_f2d_f24_ext_write_allowed as f24_cell_counts_write_allowed;
+use crate::host::sift_derived_list_stamps_current;
 pub(crate) use crate::host::sift_part_read_section_bytes;
 use crate::host::sift_part_read_section_prefix;
 use crate::host::{
     SiftLookupPlanPartArgs, SiftPreaggSecGranCellsArgs, host_alloc_bytes, sift_lookup_plan_part,
     sift_part_section, sift_preagg_sec_gran_cells,
+};
+use crate::host::{
+    sift_col_meta_upgrade_minor, sift_f2_journal_flush, sift_part_read_section,
+    sift_vacuum_maint_snap,
 };
 use crate::preagg::api::build_read::{sift_preagg_physical_columns, sift_preagg_read_granule};
 use crate::preagg::cond_io::{
@@ -177,7 +77,7 @@ use crate::shared::{
     SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_DV_SETTLED};
@@ -189,7 +89,7 @@ unsafe extern "C" {
     static sift_format_write_ceiling: c_int;
     static sift_format_version: c_int;
 }
-use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset, bms_next_member};
+use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 #[inline]
 pub(crate) unsafe fn sift_col_meta_read(
@@ -279,7 +179,8 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
         if verdict == 0 {
             return ptr::null_mut();
         }
-        let dv = sift_host_preagg_packed_dv_deser(index, part, hdr, len, rows, dir);
+        let dv =
+            sift_host_preagg_packed_dv_deser(index, part.cast(), hdr.cast(), len, rows, dir.cast());
         sift_host_free(hdr);
         dv.cast()
     }
@@ -307,11 +208,7 @@ pub(crate) unsafe fn sift_preagg_dv_slice(
         if ndirty == 0 {
             return false;
         }
-        let grans = host_alloc_bytes(
-            ndirty * size_of::<crate::preagg::api::abi::CDvGran>(),
-            false,
-        )
-        .cast::<crate::preagg::api::abi::CDvGran>();
+        let grans = host_alloc_array::<crate::preagg::api::abi::CDvGran>(ndirty, false);
         let mut k = 0usize;
         for i in 0..(cdv.ndirty.max(0) as usize) {
             let g = &*cdv.gran.add(i);
@@ -391,10 +288,10 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
             return false;
         }
         let mut current = false;
-        if sift_host_preagg_verdict_cert_get((*ledger).verdict, snap, &mut current) {
+        if sift_host_preagg_verdict_cert_get((*ledger).verdict.cast(), snap, &mut current) {
             return current;
         }
-        let mut first = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut first = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
         if (*ledger).n > 0 {
             sift_derived_get(ledger, 0, &mut first);
         } else if !meta.is_null()
@@ -413,12 +310,12 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
         let saved = sift_f2c_current_mem_ctx().cast::<u8>();
         let cx = sift_mem_allocset_create(saved.cast(), c"sift preagg certified lookup".as_ptr());
         MemoryContextSwitchTo(cx.cast());
-        let mut hdr = MaybeUninit::<CDerivedListHdr>::zeroed().assume_init();
+        let mut hdr = <CDerivedListHdr as sift_pg_base::zero::FromZeros>::new_zeroed();
         let where_str = read_list_hdr(index, &first.part, &mut hdr, ptr::null_mut());
         hdr.flags &= !SIFT_DERIVED_LIST_BYPASS_ONLY;
-        let mut lookup = MaybeUninit::<SiftDerivedListPart>::zeroed().assume_init();
+        let mut lookup = <SiftDerivedListPart as sift_pg_base::zero::FromZeros>::new_zeroed();
         sift_host_preagg_stamp_part(
-            &hdr,
+            (&raw const hdr).cast(),
             index,
             where_str,
             &(*ledger).certified_lookup[0],
@@ -438,7 +335,7 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
         }
         MemoryContextSwitchTo(saved.cast());
         MemoryContextDelete(cx.cast());
-        sift_host_preagg_verdict_cert_set((*ledger).verdict, snap, current);
+        sift_host_preagg_verdict_cert_set((*ledger).verdict.cast(), snap, current);
         current
     }
 }
@@ -478,16 +375,16 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
         let saved = sift_f2c_current_mem_ctx().cast::<u8>();
         let cx = sift_mem_allocset_create(saved.cast(), c"sift preagg lookup stamp".as_ptr());
         MemoryContextSwitchTo(cx.cast());
-        let mut hdr = MaybeUninit::<CDerivedListHdr>::zeroed().assume_init();
+        let mut hdr = <CDerivedListHdr as sift_pg_base::zero::FromZeros>::new_zeroed();
         let mut part = ptr::null_mut();
         let where_str = read_list_hdr(index, &(*old).part, &mut hdr, &mut part);
-        let mut lookup = MaybeUninit::<SiftDerivedListPart>::zeroed().assume_init();
+        let mut lookup = <SiftDerivedListPart as sift_pg_base::zero::FromZeros>::new_zeroed();
         if v_cert {
             let mut cert_hdr = hdr;
             cert_hdr.flags &= !SIFT_DERIVED_LIST_BYPASS_ONLY;
-            let mut cert = MaybeUninit::<SiftDerivedListPart>::zeroed().assume_init();
+            let mut cert = <SiftDerivedListPart as sift_pg_base::zero::FromZeros>::new_zeroed();
             sift_host_preagg_stamp_part(
-                &cert_hdr,
+                (&raw const cert_hdr).cast(),
                 index,
                 where_str,
                 &cert_stamps[0],
@@ -497,7 +394,7 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
             current = sift_derived_list_stamps_current(verdict.cast(), &cert, snap);
             sift_host_preagg_verdict_cert_set(verdict.cast(), snap, current);
             sift_host_preagg_stamp_part(
-                &hdr,
+                (&raw const hdr).cast(),
                 index,
                 where_str,
                 &cert_stamps[0],
@@ -521,7 +418,14 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
             } else {
                 ptr::null()
             };
-            sift_host_preagg_stamp_part(&hdr, index, where_str, es, ls, &mut lookup);
+            sift_host_preagg_stamp_part(
+                (&raw const hdr).cast(),
+                index,
+                where_str,
+                es,
+                ls,
+                &mut lookup,
+            );
             current = sift_derived_list_stamps_current(verdict.cast(), &lookup, snap);
         }
         if !current
@@ -546,9 +450,15 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
             if sift_derived_list_mvcc_bypass(dlp, snap) {
                 let cbase = base.cast::<crate::preagg::api::abi::CDerivedBase>();
                 let brel = (*cbase).rel;
-                let schema = (*(*cbase).store).schema.cast();
-                current =
-                    sift_derived_list_slots_current(dlp, pstart, nslots, brel.cast(), schema, snap);
+                let schema = (*(*cbase).store).schema;
+                current = sift_derived_list_slots_current(
+                    dlp,
+                    pstart,
+                    nslots,
+                    brel.cast(),
+                    schema.cast(),
+                    snap,
+                );
                 #[cfg(feature = "testing")]
                 if current {
                     sift_preagg_refresh_stats.lookup_exact_matches += i64::from(nslots);

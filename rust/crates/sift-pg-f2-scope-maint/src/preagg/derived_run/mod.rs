@@ -1,33 +1,41 @@
-use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
-use crate::f2::preagg::pdl::derived_bind::{sift_derived_bind, sift_derived_bound};
-use crate::f2::preagg::pdl::derived_run::{
-    sift_derived_predicate_begin, sift_host_derived_corrupt,
-    sift_host_derived_crash_tail_move_post_p2, sift_host_derived_rel_nblocks,
-    sift_host_derived_rel_oid,
-};
-use crate::f2::preagg::pdl::preagg::{sift_host_preagg_repalloc, sift_preagg_index_granularity};
-#[cfg(feature = "testing")]
-use crate::host::sift_f2_build_set_derived_parts;
-use crate::host::{
-    sift_f2_step_budget, sift_maint_page_write_cost, sift_maint_step_can_write_est,
-    sift_maint_step_spent,
-};
-pub(crate) mod shims;
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_PREAGG_GLOBAL;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::api::build_cube::sift_part_view_section;
+use crate::f2::preagg::api::engine_v2::sift_part_section_length;
 use crate::f2::preagg::common::{SIFT_AM_PREAGG, SIFT_DERIVED_BASE_DICT_REF, SIFT_F2_HOST_TABLE};
+use crate::f2::preagg::common::{pod_cast, sift_bsort_begin_raw, sift_part_open_desc};
 use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
 use crate::f2::preagg::part::{
     pg_memctx_switch as MemoryContextSwitchTo, tail_blocks_from as sift_tail_blocks_from,
     tail_stream_hi as sift_tail_stream_hi, u64set_add as sift_u64set_add,
     u64set_free as sift_u64set_free, u64set_init as sift_u64set_init,
 };
+use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
+use crate::f2::preagg::pdl::derived_bind::{
+    sift_derived_base_close, sift_derived_bind, sift_derived_bound, sift_derived_identity,
+};
+use crate::f2::preagg::pdl::derived_run::{
+    sift_derived_predicate_begin, sift_host_derived_corrupt,
+    sift_host_derived_crash_tail_move_post_p2, sift_host_derived_rel_nblocks,
+    sift_host_derived_rel_oid,
+};
+use crate::f2::preagg::pdl::preagg::{
+    sift_host_preagg_repalloc, sift_preagg_index_granularity, sift_preagg_verdict,
+    sift_preagg_verdict_certify,
+};
+#[cfg(feature = "testing")]
+use crate::host::sift_f2_build_set_derived_parts;
 use crate::host::{
     host_alloc_bytes, sift_colz_cctx_release, sift_dv_granule, sift_horizon_read_unguard,
     sift_mem_budget_bytes, sift_mem_trim_os, sift_mem_used, sift_part_section,
     sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_disarm,
     sift_uncommitted_guard_finish, sift_uncommitted_guard_init, sift_worker_paced,
+};
+use crate::host::{
+    sift_compact_lineage_source_gens, sift_f2_step_budget, sift_maint_page_write_cost,
+    sift_maint_step_can_write_est, sift_maint_step_spent,
 };
 use crate::preagg::api::abi::{
     CColMetaPageData, CDerivedBase, CDerivedOps, CDerivedPredicate, CPart, CPreaggIndexSpec,
@@ -48,7 +56,6 @@ use crate::preagg::derived::abi::{
 use crate::preagg::derived::ops::SiftExtentC;
 use crate::preagg::derived_maint_api::check::CCheckMetaTotals;
 use crate::preagg::derived_maint_api::tail::{CPartTailInfo, CTailCoarse};
-use crate::preagg::derived_run::shims::*;
 use crate::preagg::distinct::SiftDictEnc;
 use crate::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_list_open};
 use crate::shared::{CPreaggGran, SiftPartDesc};
@@ -119,7 +126,7 @@ unsafe fn sift_part_dicts_verify(
     unsafe { crate::host::sift_part_dicts_verify(rel.cast(), part.cast_const()) };
 }
 use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
-use crate::f2::preagg::common::{MemoryContextDelete, bms_is_member, bms_next_member};
+use crate::f2::preagg::common::{MemoryContextDelete, bms_is_member};
 #[inline]
 unsafe fn sift_manifest_read_parts(
     base: *mut sift_abi::HostRel,
@@ -488,7 +495,7 @@ pub(crate) unsafe fn sift_host_derived_bind_cleanup(
 pub(crate) unsafe fn sift_host_derived_preagg_verdict(
     index: *mut sift_abi::HostRel,
 ) -> *mut c_void {
-    unsafe { sift_preagg_verdict(index) }
+    unsafe { sift_preagg_verdict(index).cast() }
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_preagg_verdict_certify(
@@ -496,7 +503,7 @@ pub(crate) unsafe fn sift_host_derived_preagg_verdict_certify(
     cert: bool,
     stamps: *const SiftConnStamp,
 ) {
-    unsafe { sift_preagg_verdict_certify(v, cert, stamps) }
+    unsafe { sift_preagg_verdict_certify(v.cast(), cert, stamps) }
 }
 #[inline]
 pub(crate) fn sift_host_derived_maint_budget_div(div: c_int) -> usize {
@@ -505,7 +512,7 @@ pub(crate) fn sift_host_derived_maint_budget_div(div: c_int) -> usize {
 #[inline]
 pub(crate) fn sift_host_derived_bsort_begin(budget: usize) -> *mut c_void {
     unsafe {
-        crate::preagg::derived_run::shims::sift_bsort_begin_raw(
+        sift_bsort_begin_raw(
             sift_f2c_current_mem_ctx().cast(),
             budget,
             -1,
@@ -555,7 +562,7 @@ pub(crate) unsafe fn sift_host_derived_spec_is_global(
 }
 #[inline]
 pub(crate) fn sift_host_derived_maint_skip_snapshot() {
-    sift_maint_skip(SKIP_HELD_SNAPSHOT)
+    crate::host::sift_maint_skip(SKIP_HELD_SNAPSHOT as _)
 }
 pub(crate) use crate::host::sift_f2_pace_pay as sift_host_derived_vac_pace_pay;
 #[inline]

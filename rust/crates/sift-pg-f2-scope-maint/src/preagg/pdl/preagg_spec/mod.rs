@@ -245,8 +245,7 @@ pub(super) fn dimension_names(value: *const c_char) -> Result<*mut c_void, SiftE
 }
 pub(super) fn read_measures(d: &mut PreaggDecl, value: *const c_char) -> Result<bool, SiftError> {
     let items = option_items(value)?;
-    for i in 0..list_len(items.cast()) {
-        let item = list_nth_ptr(items.cast(), i);
+    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(items.cast()) } {
         let mut ro = [0u64; 2];
         sift_pdl_target(item, ro.as_mut_ptr().cast());
         if ro[0] != 0 || !read_measure(d, core::ptr::with_exposed_provenance_mut(ro[1] as usize)) {

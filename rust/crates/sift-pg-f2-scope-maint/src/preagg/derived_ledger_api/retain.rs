@@ -6,6 +6,7 @@ use super::{
     sift_spool_close, sift_spool_read, sift_spool_rewind, sift_spool_write,
 };
 use crate::c::sift_host_free;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::guard::opt_slice;
 use crate::host::host_alloc_bytes;
 use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
@@ -144,12 +145,12 @@ pub(crate) unsafe fn derived_retain_superseded(
             let cur_n = (*cur).n.max(0) as usize;
             let prev_n = (*previous).n.max(0) as usize;
             let cur_gens = if cur_n > 0 {
-                host_alloc_bytes(cur_n * size_of::<u64>(), false).cast::<u64>()
+                host_alloc_array::<u64>(cur_n, false)
             } else {
                 ptr::null_mut()
             };
             let prev_gens = if prev_n > 0 {
-                host_alloc_bytes(prev_n * size_of::<u64>(), false).cast::<u64>()
+                host_alloc_array::<u64>(prev_n, false)
             } else {
                 ptr::null_mut()
             };
@@ -157,7 +158,7 @@ pub(crate) unsafe fn derived_retain_superseded(
             let ret_gens =
                 host_alloc_bytes((rset.n as usize).max(1) * size_of::<u64>(), false).cast::<u64>();
             let indices = if prev_n > 0 {
-                host_alloc_bytes(prev_n * size_of::<c_int>(), false).cast::<c_int>()
+                host_alloc_array::<c_int>(prev_n, false)
             } else {
                 ptr::null_mut()
             };

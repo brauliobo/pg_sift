@@ -1,13 +1,3 @@
-use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
-use crate::f2::preagg::pdl::derived_run::sift_host_derived_seg_corrupt;
-use crate::f2::preagg::pdl::preagg::{
-    sift_host_preagg_check_interrupts, sift_host_preagg_kll_close,
-    sift_host_preagg_synopsis_allowed,
-};
-use sift_abi::handles::{SiftColMetaPageData, SiftKll};
-use sift_pg_base::pg::frame::global as pg_global;
-mod shims;
-use self::shims::*;
 use super::super::corr::{
     SiftPreaggCostSynopsisC, SiftPreaggCostSynopsisHdrC, sift_rs_preagg_synopsis_cube_wire_size,
     sift_rs_preagg_synopsis_from_family_meta, sift_rs_preagg_synopsis_to_family_meta,
@@ -33,15 +23,26 @@ use super::engine_v2::{
     sift_preagg_part_open_embedded, sift_preagg_part_open_section,
 };
 use crate::c::sift_host_free;
+use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_read_section_bytes};
+use crate::f2::preagg::api::engine_v2::sift_part_section_length;
+use crate::f2::preagg::common::{pod_cast, sift_part_open_desc, sift_plan_cache_get};
 use crate::f2::preagg::part::derived_part_share as sift_derived_part_share;
 use crate::f2::preagg::part::part_gen_of as sift_part_gen_of;
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::part::preagg_part_cube_stats as sift_preagg_part_cube_stats;
 use crate::f2::preagg::part::sift_f2d_f24_ext_write_allowed as sift_f24_cost_synopsis_write_allowed;
+use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
+use crate::f2::preagg::pdl::derived_bind::sift_derived_identity;
+use crate::f2::preagg::pdl::derived_run::sift_host_derived_seg_corrupt;
+use crate::f2::preagg::pdl::preagg::{
+    sift_host_preagg_check_interrupts, sift_host_preagg_kll_close, sift_host_preagg_kll_open,
+    sift_host_preagg_synopsis_allowed,
+};
 use crate::host::{
     host_alloc_bytes, sift_col_meta_tail_apply, sift_col_meta_tail_check_hdr,
     sift_horizon_read_unguard, sift_part_read_section, sift_part_section, sift_stage_has_pending,
 };
+use crate::host::{sift_plan_ensure_hydrated, sift_plan_has_l0};
 use crate::kll::sift_kll_merge_wire;
 use crate::preagg::api::am::sift_preagg_family_meta_read;
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
@@ -51,9 +52,11 @@ use crate::shared::{CDerivedListHdr, CPreaggGran, CPreaggPart, SiftPartDesc};
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
+use sift_abi::handles::{SiftColMetaPageData, SiftKll};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_derived::record::SIFT_DERIVED_GLOBAL_GEN;
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
+use sift_pg_base::pg::frame::global as pg_global;
 const SYNOPSIS_SAMPLE_PARTS: usize = 4;
 use crate::f2::consts::SIFT_PAG_WIRE_SOA;
 const SIFT_PREAGG_SYNOPSIS_MAGIC: u32 = 1_346_589_529;
@@ -100,7 +103,7 @@ pub unsafe extern "C" fn sift_preagg_summary_open(
                 c"The derived list header is truncated.".as_ptr(),
             );
         }
-        let mut hdr = MaybeUninit::<CDerivedListHdr>::zeroed().assume_init();
+        let mut hdr = <CDerivedListHdr as sift_pg_base::zero::FromZeros>::new_zeroed();
         sift_part_read_section_bytes(
             rel,
             part,
@@ -240,7 +243,7 @@ unsafe fn collect_sample_records(
             } else {
                 !lr.input.is_null()
             };
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+        let mut item = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
         if !have_records {
             if root_blk != INVALID_BLOCK_NUMBER
                 && (dir_flags
@@ -256,8 +259,9 @@ unsafe fn collect_sample_records(
                         0
                     };
                 let mut tmp_meta =
-                    MaybeUninit::<super::abi::CColMetaPageData>::zeroed().assume_init();
-                let mut tmp_ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+                    <super::abi::CColMetaPageData as sift_pg_base::zero::FromZeros>::new_zeroed();
+                let mut tmp_ledger =
+                    <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
                 tmp_meta.compat_flags = cflags;
                 tmp_meta.derived_link_blk = root_blk;
                 tmp_meta.nderived_links = lr.n as u32;
@@ -347,18 +351,20 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
             return true;
         }
         if lr.n > 64 {
-            let mut cur = MaybeUninit::<SiftPreaggCostSynopsisC>::zeroed().assume_init();
+            let mut cur = <SiftPreaggCostSynopsisC as sift_pg_base::zero::FromZeros>::new_zeroed();
             let mut has_cur = false;
             let mut may_carry = false;
             let mut tlen = 0usize;
-            let meta = sift_col_meta_read_tail(
-                index,
-                (&raw mut cur).cast(),
-                size_of::<SiftPreaggCostSynopsisC>(),
-                &mut tlen,
-            );
+            let meta: super::abi::CColMetaPageData =
+                pod_cast(crate::host::sift_col_meta_read_tail(
+                    index,
+                    (&raw mut cur).cast(),
+                    size_of::<SiftPreaggCostSynopsisC>(),
+                    &mut tlen,
+                ));
             if tlen > 0 {
-                let mut dec = MaybeUninit::<SiftPreaggCostSynopsisC>::zeroed().assume_init();
+                let mut dec =
+                    <SiftPreaggCostSynopsisC as sift_pg_base::zero::FromZeros>::new_zeroed();
                 has_cur = sift_preagg_cost_synopsis_decode(
                     (&raw const meta).cast(),
                     (&raw const cur).cast(),
@@ -392,7 +398,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
         let scratch = sift_mem_allocset_create(old.cast(), c"sift preagg cost synopsis".as_ptr());
         MemoryContextSwitchTo(scratch.cast());
         let mut samples =
-            MaybeUninit::<[SiftDerivedRecord; SYNOPSIS_SAMPLE_PARTS]>::zeroed().assume_init();
+            <[SiftDerivedRecord; SYNOPSIS_SAMPLE_PARTS] as sift_pg_base::zero::FromZeros>::new_zeroed();
         let mut nsamples = 0;
         let mut total_parts = 0u32;
         let mut is_global = false;
@@ -408,7 +414,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
             &mut is_global,
         ) {
             let part_id = sift_derived_part_id(index);
-            let mut fm = MaybeUninit::<SiftPreaggFamilyMeta>::zeroed().assume_init();
+            let mut fm = <SiftPreaggFamilyMeta as sift_pg_base::zero::FromZeros>::new_zeroed();
             let mut fm_sampled = 0u32;
             let mut has_fm = false;
             for i in 0..(nsamples as usize) {
@@ -437,7 +443,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                         }
                     }
                 }
-                let mut pm = MaybeUninit::<SiftPreaggFamilyMeta>::zeroed().assume_init();
+                let mut pm = <SiftPreaggFamilyMeta as sift_pg_base::zero::FromZeros>::new_zeroed();
                 let mut got_pm = sift_preagg_family_meta_read(index, part, &mut pm);
                 if !got_pm && is_global {
                     let mut pag_len = 0u64;
@@ -503,7 +509,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_apply(
         } else {
             0
         };
-        let mut out_syn = MaybeUninit::<SiftPreaggCostSynopsisC>::zeroed().assume_init();
+        let mut out_syn = <SiftPreaggCostSynopsisC as sift_pg_base::zero::FromZeros>::new_zeroed();
         let tail_ptr: *const u8 = if valid && syn_bytes > 0 {
             ptr::copy_nonoverlapping(syn.cast::<u8>(), (&raw mut out_syn).cast::<u8>(), syn_bytes);
             let m = &*page.byte_add(24).cast::<super::abi::CColMetaPageData>();
@@ -586,14 +592,14 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_read_meta(
     has_syn_out: *mut bool,
 ) -> super::abi::CColMetaPageData {
     unsafe {
-        let mut raw_syn = MaybeUninit::<SiftPreaggCostSynopsisC>::zeroed().assume_init();
+        let mut raw_syn = <SiftPreaggCostSynopsisC as sift_pg_base::zero::FromZeros>::new_zeroed();
         let mut tlen = 0usize;
-        let meta = sift_col_meta_read_tail(
+        let meta: super::abi::CColMetaPageData = pod_cast(crate::host::sift_col_meta_read_tail(
             index,
             (&raw mut raw_syn).cast(),
             size_of::<SiftPreaggCostSynopsisC>(),
             &mut tlen,
-        );
+        ));
         let mut ok = false;
         if !syn_out.is_null() && tlen > 0 {
             ok = sift_preagg_cost_synopsis_decode(
@@ -646,7 +652,7 @@ unsafe fn kll_fold_part(
         let csz = cd.cell_size();
         let sk_base = cd.refs_offset();
         for g in g0..g1 {
-            let mut gran = MaybeUninit::<CPreaggGran>::zeroed().assume_init();
+            let mut gran = <CPreaggGran as sift_pg_base::zero::FromZeros>::new_zeroed();
             sift_host_preagg_check_interrupts();
             sift_preagg_gran_read(index, pp, 0, g, &mut gran);
             for c in 0..gran.ncells {
@@ -688,7 +694,8 @@ unsafe extern "C" fn quantile_fold_cb(arg: *mut c_void) {
         'done: {
             let binding = &*ctx.binding.cast::<super::abi::CDerivedBase>();
             let cx = sift_f2c_current_mem_ctx();
-            let mut plan = sift_plan_cache_get(binding.rel, cx);
+            let mut plan =
+                sift_plan_cache_get::<sift_abi::handles::SiftPlanSnapshot>(binding.rel, cx);
             if ctx.heap != binding.rel && sift_stage_has_pending(binding.rel) {
                 break 'done;
             }
@@ -698,19 +705,20 @@ unsafe extern "C" fn quantile_fold_cb(arg: *mut c_void) {
             }
             let identity = sift_derived_identity(binding, ctx.index);
             let meta = sift_col_meta_read(ctx.index);
-            let visible = sift_agg_preagg_visible_parts(
-                ctx.heap,
-                binding.rel.cast(),
-                ctx.snap,
-                &mut plan,
-                u64::MAX,
-            );
+            let visible: CPreaggVisibleParts =
+                pod_cast(crate::host::sift_agg_preagg_visible_parts(
+                    ctx.heap,
+                    binding.rel.cast(),
+                    ctx.snap,
+                    (&raw mut plan).cast(),
+                    u64::MAX,
+                ));
             if visible.nclean != visible.nparts {
                 break 'done;
             }
             let clean = visible.clean;
             let nclean = visible.nclean;
-            let mut ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
+            let mut ledger = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
             sift_derived_ledger_read(ctx.index, (&raw const meta).cast(), &mut ledger, false);
             if ledger.header.derived_state != SIFT_DERIVED_READY
                 || !sift_derived_same_base(&ledger.header, &identity)

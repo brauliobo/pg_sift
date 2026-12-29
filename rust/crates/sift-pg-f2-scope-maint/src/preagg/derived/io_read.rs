@@ -1,4 +1,5 @@
 use crate::c::CAbiHost;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::guard::opt_slice_mut;
 use crate::host::host_alloc_bytes;
 use crate::preagg::derived::abi::{
@@ -94,7 +95,7 @@ fn apply_decoded_root(led: &mut SiftDerivedLedger, root: &DecodedDirRoot) {
 fn alloc_copy_slice<T: Copy>(src: &[T], min_one: bool) -> *mut T {
     let cap = if min_one { src.len().max(1) } else { src.len() };
     unsafe {
-        let p = host_alloc_bytes(cap * size_of::<T>(), false).cast::<T>();
+        let p = host_alloc_array::<T>(cap, false);
         if !src.is_empty() {
             opt_slice_mut(p, src.len()).copy_from_slice(src);
         }
@@ -352,7 +353,7 @@ impl RetireDiffSink for CRetireSink {
     fn put_live_gen(&mut self, derived_gen: u64) -> Result<(), SiftError> {
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                crate::f2::preagg::derived_host_plan::shims::sift_bsort_put_raw(
+                crate::f2::preagg::common::sift_bsort_put_raw(
                     self.0.cast(),
                     derived_gen,
                     ptr::from_ref(&derived_gen).cast::<u8>(),
@@ -368,7 +369,7 @@ impl RetireDiffSink for CRetireSink {
     ) -> Result<(), SiftError> {
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                crate::f2::preagg::derived_host_plan::shims::sift_bsort_put_raw(
+                crate::f2::preagg::common::sift_bsort_put_raw(
                     self.0.cast(),
                     derived_gen,
                     part_raw.as_ptr(),

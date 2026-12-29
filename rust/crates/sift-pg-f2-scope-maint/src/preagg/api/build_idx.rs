@@ -19,14 +19,8 @@ unsafe fn sift_host_preagg_serialize_packed_dv(
         )
     }
 }
+pub(crate) use crate::f2::preagg::common::sift_part_write;
 use crate::host::sift_granule_state_ensure_compat;
-#[inline]
-pub(crate) unsafe fn sift_part_write(
-    rel: *mut sift_abi::HostRel,
-    part_in: *const CPartIn,
-) -> SiftPartDesc {
-    unsafe { crate::f2::preagg::common::pod_cast(crate::host::sift_part_write(rel, part_in)) }
-}
 #[inline]
 pub(crate) unsafe fn sift_dicts_section(
     dicts: *const *const SiftDictEnc,

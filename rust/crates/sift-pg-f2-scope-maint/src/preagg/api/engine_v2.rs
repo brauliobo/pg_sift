@@ -78,7 +78,7 @@ unsafe extern "C" {
 }
 pub(super) use crate::f2::preagg::api::delta_merge::register_reset_callback;
 pub(super) use crate::f2::preagg::api::delta_merge::sift_mem_allocset_create;
-pub(super) use crate::f2::preagg::common::{MemoryContextReset, bms_is_member, bms_next_member};
+pub(super) use crate::f2::preagg::common::{MemoryContextReset, bms_is_member};
 pub(super) use sift_pg_core::sys::runtime::spool::{
     sift_spool_budget, sift_spool_close, sift_spool_read, sift_spool_rewind, sift_spool_write,
 };

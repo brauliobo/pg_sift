@@ -470,7 +470,7 @@ pub unsafe extern "C" fn sift_preagg_family_meta_decode(
         if out.is_null() {
             return false;
         }
-        ptr::write_bytes(out, 0, 1);
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let Some(hdr) = super::read_sec_pod::<SiftPreaggFamilyMetaHdr>(raw, len) else {
             return false;
         };
@@ -515,7 +515,7 @@ pub unsafe fn sift_preagg_family_meta_synth(
         if out.is_null() {
             return;
         }
-        ptr::write_bytes(out, 0, 1);
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let Some(p) = pp.as_ref() else {
             return;
         };
