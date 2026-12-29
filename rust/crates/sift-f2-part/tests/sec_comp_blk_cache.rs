@@ -20,9 +20,12 @@ fn key(rel_number: u32, part_gen: u64, blk_idx: u32) -> SfbsBlockKey {
 fn sfbs_cache_budget_caps_and_disables_cleanly() {
     assert_eq!(sfbs_blk_cache_budget(0), 0);
     assert_eq!(sfbs_blk_cache_budget(256 * 1024), 128 * 1024);
+    assert_eq!(sfbs_blk_cache_budget(512 * 1024), 256 * 1024);
     assert_eq!(sfbs_blk_cache_budget(4 * 1024 * 1024), 2 * 1024 * 1024);
     assert_eq!(sfbs_blk_cache_budget(8 * 1024 * 1024), 4 * 1024 * 1024);
-    assert_eq!(sfbs_blk_cache_budget(32 * 1024 * 1024), 20 * 1024 * 1024);
+    assert_eq!(sfbs_blk_cache_budget(16 * 1024 * 1024), 8 * 1024 * 1024);
+    assert_eq!(sfbs_blk_cache_budget(32 * 1024 * 1024), 28 * 1024 * 1024);
+    assert_eq!(SIFT_SFBS_BLK_CACHE_MAX_BYTES, 48 * 1024 * 1024);
     assert_eq!(
         sfbs_blk_cache_budget(64 * 1024 * 1024),
         SIFT_SFBS_BLK_CACHE_MAX_BYTES
@@ -254,4 +257,67 @@ fn sfbs_cache_get_into_vec_whole_section_sentinel() {
 
     cache.invalidate_rel(303, |rh, hv| hv == 0 || rh == hv);
     assert!(!cache.get_into_vec(&k, &mut dst, budget));
+}
+
+fn mock_compress_quarter(raw: &[u8]) -> Option<Box<[u8]>> {
+    if raw.len() < 16 {
+        return None;
+    }
+    let b = raw[0];
+    if raw.iter().all(|&x| x == b) {
+        Some(vec![b; raw.len() / 4].into_boxed_slice())
+    } else {
+        None
+    }
+}
+
+fn mock_decompress_quarter(comp: &[u8], dst: &mut [u8]) -> bool {
+    if comp.is_empty() || dst.len() != comp.len() * 4 {
+        return false;
+    }
+    dst.fill(comp[0]);
+    true
+}
+
+#[test]
+fn sfbs_cache_compressed_tier_fits_dual_working_set_and_roundtrips() {
+    let mut cache = SfbsBlockCache::new();
+    let blk_sz = 64usize;
+    // Raw budget fits 16 blocks, but dual working set is 32 blocks (2x raw budget).
+    let budget = 16 * blk_sz;
+    for b in 0..32u32 {
+        let k = key(1 + (b / 16), 1, b);
+        let fill = (b as u8).wrapping_add(1);
+        cache.insert_tick_with(
+            k,
+            101 + (b / 16),
+            vec![fill; blk_sz].into_boxed_slice(),
+            budget,
+            u64::from(b),
+            mock_compress_quarter,
+        );
+    }
+    assert_eq!(cache.len(), 32);
+    assert!(cache.total_bytes() <= budget);
+
+    // Every block in both working sets hits on full-block, partial-slice, and get_into_vec reads.
+    let mut full = vec![0u8; blk_sz];
+    let mut partial = [0u8; 12];
+    let mut vec_out = Vec::new();
+    for b in 0..32u32 {
+        let k = key(1 + (b / 16), 1, b);
+        let fill = (b as u8).wrapping_add(1);
+        assert!(cache.get_slice_with(&k, 0, &mut full, budget, mock_decompress_quarter));
+        assert!(full.iter().all(|&x| x == fill));
+        assert!(cache.get_slice_with(&k, 10, &mut partial, budget, mock_decompress_quarter));
+        assert_eq!(partial, [fill; 12]);
+        assert!(cache.get_into_vec_with(&k, &mut vec_out, budget, mock_decompress_quarter));
+        assert_eq!(vec_out.len(), blk_sz);
+        assert!(vec_out.iter().all(|&x| x == fill));
+    }
+
+    // Failing decompress callback drops the entry cleanly instead of returning bad bytes.
+    let k_comp = key(2, 1, 31);
+    assert!(!cache.get_slice_with(&k_comp, 0, &mut full, budget, |_, _| false));
+    assert_eq!(cache.len(), 31);
 }

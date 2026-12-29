@@ -1,13 +1,17 @@
-use crate::f2::storage::abi::base::{CSecDirEntry, sift_f2d_rel_locator};
+use crate::f2::storage::abi::base::{
+    CSecDirEntry, sift_f2d_colz_available, sift_f2d_colz_bound, sift_f2d_colz_compress,
+    sift_f2d_colz_decompress, sift_f2d_rel_locator,
+};
 use crate::host::{
     CCacheKind, sift_cache_limit_bytes, sift_cache_register, sift_cache_room, sift_cache_tick,
 };
 use crate::pg::externs::{sift_f2_inval_hits, sift_f2_invalidator_register, sift_f2_rel_hash};
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
+use sift_abi::format::SIFT_CC_ALG_LZ4;
 use sift_f2_part::sec_comp::{SfbsBlockCache, SfbsBlockKey, sfbs_blk_cache_budget};
 use sift_f2_wire::tags::SIFT_SEC_BLOCK_SIZE;
 use sift_host::SiftError;
@@ -17,6 +21,8 @@ use sift_pg_table::common::SyncCacheKind;
 const HOT_BLK_BYTES_MAX: usize = SIFT_SEC_BLOCK_SIZE as usize;
 const HOT_BLK_MIN_BUDGET: usize = 2 * HOT_BLK_BYTES_MAX;
 const WHOLE_SEC_BLK_IDX: u32 = u32::MAX;
+const LZ4_MIN_RAW_BYTES: usize = 1024;
+const LZ4_SCRATCH_MAX_CAP: usize = HOT_BLK_BYTES_MAX + 2048;
 
 struct HotSfbsBlock {
     key: SfbsBlockKey,
@@ -32,6 +38,57 @@ sift_pg_base::pg_backend_local! {
     static HOT_BLK_BYTES: Cell<usize> = const { Cell::new(0) };
     static HOT_BLK_TICK: Cell<u64> = const { Cell::new(u64::MAX) };
     static HOT_BLK_GEN: Cell<u64> = const { Cell::new(0) };
+    static LZ4_COMP_SCRATCH: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };
+}
+
+fn lz4_compress_block(raw: &[u8]) -> Option<Box<[u8]>> {
+    if raw.len() < LZ4_MIN_RAW_BYTES {
+        return None;
+    }
+    let alg = c_int::from(SIFT_CC_ALG_LZ4);
+    if !sift_f2d_colz_available(alg) {
+        return None;
+    }
+    let bound = sift_f2d_colz_bound(alg, raw.len());
+    if bound == 0 {
+        return None;
+    }
+    let mut scratch = LZ4_COMP_SCRATCH.with(Cell::take);
+    if scratch.len() < bound {
+        scratch.resize(bound, 0);
+    }
+    let clen = unsafe {
+        sift_f2d_colz_compress(
+            alg,
+            0,
+            raw.as_ptr(),
+            raw.len(),
+            scratch.as_mut_ptr(),
+            bound,
+        )
+    };
+    let max_useful = raw.len().saturating_mul(3) / 4;
+    let out = if clen > 0 && clen <= max_useful {
+        Some(scratch[..clen].to_vec().into_boxed_slice())
+    } else {
+        None
+    };
+    if scratch.capacity() <= LZ4_SCRATCH_MAX_CAP {
+        LZ4_COMP_SCRATCH.with(|slot| slot.set(scratch));
+    }
+    out
+}
+
+fn lz4_decompress_block(comp: &[u8], dst: &mut [u8]) -> bool {
+    unsafe {
+        sift_f2d_colz_decompress(
+            c_int::from(SIFT_CC_ALG_LZ4),
+            comp.as_ptr(),
+            comp.len(),
+            dst.as_mut_ptr(),
+            dst.len(),
+        )
+    }
 }
 
 #[inline]
@@ -104,6 +161,7 @@ unsafe extern "C" fn sfbs_blk_cache_evict_one_cb(_ctx: CacheCtx) -> bool {
 
 unsafe extern "C" fn sfbs_blk_cache_evict_all_cb(_ctx: CacheCtx) {
     hot_clear();
+    LZ4_COMP_SCRATCH.with(|s| s.set(Vec::new()));
     SFBS_BLK_CACHE.with(|c| c.borrow_mut().clear());
 }
 
@@ -158,6 +216,7 @@ pub(super) fn current_budget() -> usize {
     let budget = sfbs_blk_cache_budget(sift_cache_limit_bytes());
     if budget == 0 {
         hot_clear();
+        LZ4_COMP_SCRATCH.with(|s| s.set(Vec::new()));
         SFBS_BLK_CACHE.with(|c| c.borrow_mut().clear());
     }
     budget
@@ -212,13 +271,49 @@ pub(super) fn get_slice(
     let eff_budget = lru_budget(budget);
     SFBS_BLK_CACHE.with(|c| {
         let mut cache = c.borrow_mut();
-        if cache.get_slice(key, in_blk, dst, eff_budget) {
+        if cache.get_slice_with(key, in_blk, dst, eff_budget, lz4_decompress_block) {
             cache.set_head_tick(sift_cache_tick());
             true
         } else {
             false
         }
     })
+}
+
+fn try_compress_for_lru(raw: &[u8], eff_budget: usize) -> Option<Box<[u8]>> {
+    let over_half = SFBS_BLK_CACHE.with(|c| c.borrow().total_bytes() >= eff_budget / 2);
+    if over_half {
+        lz4_compress_block(raw)
+    } else {
+        None
+    }
+}
+
+fn insert_lru_entry(
+    key: SfbsBlockKey,
+    rel_hash: u32,
+    raw_len: usize,
+    comp: Option<Box<[u8]>>,
+    raw_fn: impl FnOnce() -> Box<[u8]>,
+    eff_budget: usize,
+    tick: u64,
+) {
+    SFBS_BLK_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        if let Some(boxed_comp) = comp {
+            cache.insert_compressed_tick_with(
+                key,
+                rel_hash,
+                raw_len,
+                boxed_comp,
+                eff_budget,
+                tick,
+                lz4_compress_block,
+            );
+        } else {
+            cache.insert_tick_with(key, rel_hash, raw_fn(), eff_budget, tick, lz4_compress_block);
+        }
+    });
 }
 
 unsafe fn store_decoded_hot(
@@ -231,14 +326,25 @@ unsafe fn store_decoded_hot(
 ) {
     let rel_hash = unsafe { sift_f2_rel_hash(rel) };
     ensure_registered();
-    let can_cache_lru = unsafe { sift_cache_room(data.len()) };
+    let comp = try_compress_for_lru(&data, eff_budget);
+    let lru_bytes = comp.as_ref().map_or(data.len(), |c| c.len());
+    let room_need = if had_slot {
+        lru_bytes
+    } else {
+        lru_bytes.max(data.len())
+    };
+    let can_cache_lru = unsafe { sift_cache_room(room_need) };
     let tick = sift_cache_tick();
     if can_cache_lru {
-        let boxed = data.clone().into_boxed_slice();
-        SFBS_BLK_CACHE.with(|c| {
-            c.borrow_mut()
-                .insert_tick(key, rel_hash, boxed, eff_budget, tick);
-        });
+        insert_lru_entry(
+            key,
+            rel_hash,
+            data.len(),
+            comp,
+            || data.clone().into_boxed_slice(),
+            eff_budget,
+            tick,
+        );
     }
     if had_slot || can_cache_lru {
         guard.slot = Some(HotSfbsBlock {
@@ -285,7 +391,13 @@ pub(super) unsafe fn with_cached_block<T>(
     }
     let lru_hit = SFBS_BLK_CACHE.with(|c| {
         let mut cache = c.borrow_mut();
-        if cache.get_slice(&key, 0, &mut data[..blk_raw], eff_budget) {
+        if cache.get_slice_with(
+            &key,
+            0,
+            &mut data[..blk_raw],
+            eff_budget,
+            lz4_decompress_block,
+        ) {
             let tick = sift_cache_tick();
             cache.set_head_tick(tick);
             Some(tick)
@@ -335,7 +447,7 @@ pub(super) unsafe fn with_cached_section<T>(
     let mut data = guard.slot.take().map_or_else(Vec::new, |h| h.data);
     let lru_hit = SFBS_BLK_CACHE.with(|c| {
         let mut cache = c.borrow_mut();
-        if cache.get_into_vec(&key, &mut data, eff_budget) {
+        if cache.get_into_vec_with(&key, &mut data, eff_budget, lz4_decompress_block) {
             let tick = sift_cache_tick();
             cache.set_head_tick(tick);
             Some(tick)
@@ -380,13 +492,13 @@ pub(super) unsafe fn insert_block(
         return;
     }
     ensure_registered();
-    if !unsafe { sift_cache_room(data.len()) } {
+    let comp = try_compress_for_lru(&data, eff_budget);
+    let lru_bytes = comp.as_ref().map_or(data.len(), |c| c.len());
+    if !unsafe { sift_cache_room(lru_bytes) } {
         return;
     }
     let rel_hash = unsafe { sift_f2_rel_hash(rel) };
     let tick = sift_cache_tick();
-    SFBS_BLK_CACHE.with(|c| {
-        c.borrow_mut()
-            .insert_tick(key, rel_hash, data, eff_budget, tick);
-    });
+    let raw_len = data.len();
+    insert_lru_entry(key, rel_hash, raw_len, comp, || data, eff_budget, tick);
 }
