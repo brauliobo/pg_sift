@@ -152,7 +152,7 @@ SIFT_PG_LEAF(sift_cf2_pg_try_relation, (bool *arg_b0, void *arg_p0, bool arg_b1,
 SIFT_PG_LEAF(sift_cf2_pg_wait_tail, (bool arg_b0, SiftErrBuf *err)) {
 	SIFT_TAIL_WAIT_GATE();
 	CHECK_FOR_INTERRUPTS();
-	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, SIFT_TAIL_SHRINK_WAIT_MS + (arg_b0 ? 0 : pg_prng_uint32(&pg_global_prng_state) % SIFT_TAIL_SHRINK_WAIT_MS), WAIT_EVENT_VACUUM_TRUNCATE);
+	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, arg_b0 ? 1 : SIFT_TAIL_SHRINK_WAIT_MS + (pg_prng_uint32(&pg_global_prng_state) % SIFT_TAIL_SHRINK_WAIT_MS), WAIT_EVENT_VACUUM_TRUNCATE);
 	ResetLatch(MyLatch);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_invalidate_blocks, (void *arg_p0, uint32 *arg_n0, bool *arg_b0, SiftErrBuf *err)) {

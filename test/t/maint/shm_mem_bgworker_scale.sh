@@ -36,7 +36,7 @@ out="launcher wakes: $((s1 - s0)), deferral lines: $((d1 - d0))"
 check "an idle launcher under eight busy sessions does not wake or ask the pacer" test "$((s1 - s0))|$((d1 - d0))" == "0|0"
 
 # the hashes of the keys of a unique slab: small for a small slab, in the budget, gone with DISCARD ALL
-out=$(sql sm "SET sift.backend_cache_kb = 4096" "INSERT INTO u SELECT g, g FROM generate_series(1, 100) g" "INSERT INTO u VALUES (1000)" "INSERT INTO u VALUES (1001)" \
+out=$(sql sm "SET sift.backend_cache_kb = 4096" "SET sift.async_maintenance = off" "INSERT INTO u SELECT g, g FROM generate_series(1, 100) g" "INSERT INTO u VALUES (1000)" "INSERT INTO u VALUES (1001)" \
 	"SELECT coalesce(sum(total_bytes), 0) FROM pg_backend_memory_contexts WHERE name = 'sift cache unique slab hashes'" "DISCARD ALL" \
 	"SELECT count(*) FROM pg_backend_memory_contexts WHERE name = 'sift cache unique slab hashes'" | paste -sd' ' -)
 read -r held left <<<"$out"

@@ -20,7 +20,7 @@ use sift_f2_fsm::slab_reclaim::pending_meta_reclaimable_blocks;
 use sift_f2_fsm::wire::INVALID_FULL_XID;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-const SIFT_TAIL_SHRINK_FOREGROUND_TRIES: c_int = 50;
+const SIFT_TAIL_SHRINK_FOREGROUND_TRIES: c_int = 250;
 const SIFT_TAIL_SHRINK_BACKGROUND_TRIES: c_int = 10;
 use crate::manifest::fm::{
     sift_r3_fsm_gate_tail_shrink_try, sift_r3_fsm_maint_step_note_cut,

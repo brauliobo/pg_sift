@@ -67,7 +67,7 @@ pub(crate) use crate::store::space_steps::{
 };
 use sift_pg_base::pg_leaf;
 pub(crate) const CUT_LOCK_WAIT_MS: i32 = 250;
-pub(crate) const CUT_LOCK_NAP_MS: i32 = 5;
+pub(crate) const CUT_LOCK_NAP_MS: i32 = 1;
 pub(crate) use crate::abi::consts_shared::SIFT_SHRINK_OPEN;
 pub(crate) use sift_pg_base::abi::consts::QUANTITY_BUFFER_BYTES;
 pub(crate) const SHRINK_BLOCKED_BY_STANDBY: u16 = 1;
