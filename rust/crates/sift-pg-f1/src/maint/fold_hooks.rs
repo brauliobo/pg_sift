@@ -45,6 +45,8 @@ struct FoldMarks {
     n: u32,
     i: u32,
 }
+// `marks` must stay at offset 0: `sift_r3_marks_next` casts `*mut Fold` to `*mut FoldMarks`.
+#[repr(C)]
 struct Fold {
     marks: FoldMarks,
     cxt: *mut HostMemCtx,

@@ -1,7 +1,7 @@
 use crate::bitmap_api::{cur_seek as sift_seek, sift_cur_peek_gid};
 use crate::bmw128::{SiftLive2BoundEntryC, sift_rs_live2_apply_bounds};
 use crate::consts::{
-    SIFT_BLKS_PER_SB, SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_LIVE2_BOUNDS_MAX, SIFT_TERM_INLINE,
+    SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_LIVE2_BOUNDS_MAX, SIFT_TERM_INLINE,
 };
 use crate::deadkeys::sift_bm25_row_max_bound;
 use crate::dict_api::CSiftDict;
@@ -40,7 +40,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::SIFT_PAGEMASK_WORDS;
+use sift_bm25::{SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS};
 use sift_bm25::posting::tf::CGroupBounds;
 use sift_bm25::walk_driver::LiveBoundsHost;
 use sift_host::SiftError;
