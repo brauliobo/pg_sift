@@ -22,11 +22,14 @@ SiftStatus	sift_rs_sqlstate_to_status(int sqlerrcode);
 		SiftErrBuf *const _rs_ebp = (err_out); \
 		void (*const _rs_saved_hook)(void) = pgshim_error_hook; \
 		sigjmp_buf *const _rs_saved_jmp = sift_rs_host_jmp; \
+		sigjmp_buf *const _rs_saved_pg_exc = PG_exception_stack; \
+		ErrorContextCallback *const _rs_saved_errctx = error_context_stack; \
 		sigjmp_buf _rs_local_jmp; \
 		*_rs_stp = SIFT_STATUS_OK; \
 		sift_rs_host_jmp = &_rs_local_jmp; \
+		PG_exception_stack = &_rs_local_jmp; \
 		pgshim_error_hook = sift_rs_host_error_hook; \
-		if (_setjmp(_rs_local_jmp) == 0) \
+		if (sigsetjmp(_rs_local_jmp, 0) == 0) \
 		{
 
 #define RS_SHIM_CATCH() \
@@ -40,6 +43,8 @@ SiftStatus	sift_rs_sqlstate_to_status(int sqlerrcode);
 				_rs_ebp->arg0 = (uint32_t) pgshim_sqlstate; \
 			*_rs_stp = _rs_st; \
 		} \
+		PG_exception_stack = _rs_saved_pg_exc; \
+		error_context_stack = _rs_saved_errctx; \
 		pgshim_error_hook = _rs_saved_hook; \
 		sift_rs_host_jmp = _rs_saved_jmp; \
 	} while (0)

@@ -104,7 +104,7 @@ void
 sift_rs_host_error_hook(void)
 {
 	if (sift_rs_host_jmp != NULL)
-		_longjmp(*sift_rs_host_jmp, 1);
+		siglongjmp(*sift_rs_host_jmp, 1);
 }
 
 static void
@@ -353,30 +353,6 @@ sift_rs_owned_drop(SiftRsOwned *slot)
 {
 	if (slot != NULL)
 		rs_owned_cb(slot);
-}
-
-SiftRsResSlot *
-sift_rs_res_own(ResourceOwner owner, MemoryContext cx, void *ptr, void (*release_fn) (void *, bool))
-{
-	SiftRsResSlot *slot = (SiftRsResSlot *) MemoryContextAlloc(cx, sizeof(SiftRsResSlot));
-
-	slot->owner = owner;
-	slot->ptr = ptr;
-	slot->release_fn = release_fn;
-	return slot;
-}
-
-void
-sift_rs_res_drop(SiftRsResSlot *slot, bool is_commit)
-{
-	void	   *p;
-
-	if (slot == NULL || slot->ptr == NULL)
-		return;
-	p = slot->ptr;
-	slot->ptr = NULL;
-	slot->owner = NULL;
-	slot->release_fn(p, is_commit);
 }
 
 /* Interrupts */
