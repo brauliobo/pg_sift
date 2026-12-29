@@ -24,7 +24,7 @@ use crate::scope::store::test_rt::{
 };
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
-pub(super) use sift_abi::pg::{INT8OID, TEXTOID};
+pub(super) use sift_abi::pg::{FLOAT8OID, INT8OID, TEXTOID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::pg_rs_call;
 pub(super) const ERRCODE_NO_DATA_FOUND: i32 = 0x0200_0020;
@@ -242,8 +242,15 @@ pub(super) unsafe fn text_with_length(data: *const u8, length: i64) -> usize {
 pub(super) unsafe fn float_array(data: *const u8, length: i64) -> usize {
     unsafe {
         sql_try(ptr::null_mut(), || {
-            construct_array_builtin(data.cast_mut().cast(), length as core::ffi::c_int, 701)
-                as usize
+            // PG 17's construct_array_builtin() does not support FLOAT8OID (added in PG 18).
+            construct_array(
+                data.cast_mut().cast(),
+                length as core::ffi::c_int,
+                FLOAT8OID,
+                8,
+                true,
+                b'd' as c_char,
+            ) as usize
         })
     }
 }

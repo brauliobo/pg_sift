@@ -8,7 +8,7 @@ pub(crate) use crate::pg::externs::{
     BufferGetBlockNumber, ConditionalLockPage, FreeErrorData, FreeExecutorState,
     GetCurrentSubTransactionId, GetCurrentTimestamp, GetUserId, IndexGetRelation,
     MemoryContextDelete, RecoveryInProgress, UnlockPage, UnlockReleaseBuffer, bms_is_member,
-    bms_is_subset, bms_next_member, clamp_row_est, get_element_type, get_func_name,
+    bms_is_subset, bms_next_member, clamp_row_est, construct_array, get_element_type, get_func_name,
     get_op_opfamily_strategy, get_opclass_family, get_rel_name, get_rel_relkind, index_close,
     pfree, pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param,
     pgstat_progress_update_param, relation_close, table_close, try_relation_open,
@@ -156,14 +156,6 @@ unsafe extern "C" {
     );
     /* Storage / Relations / Locks / Xact / Memory / Sort */
     pub(crate) fn mark_partial_aggref(agg: *mut c_void, aggsplit: c_int);
-    pub(crate) fn construct_array(
-        elems: *mut usize,
-        nelems: c_int,
-        elmtype: u32,
-        elmlen: c_int,
-        elmbyval: bool,
-        elmalign: c_char,
-    ) -> *mut sift_abi::handles::ArrayType;
     pub(crate) fn CommitTransactionCommand();
     pub(crate) fn PopActiveSnapshot();
     pub(crate) fn CopyErrorData() -> *mut sift_abi::PgErrorData;

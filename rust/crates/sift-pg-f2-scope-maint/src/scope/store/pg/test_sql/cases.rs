@@ -1,6 +1,8 @@
 use core::ffi::{c_char, c_void};
 use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
-pub(super) use sift_pg_base::pg::externs::{LockRelationOid, construct_array_builtin};
+pub(super) use sift_pg_base::pg::externs::{
+    LockRelationOid, construct_array, construct_array_builtin,
+};
 unsafe extern "C" {
     pub(super) fn f2t_record_result(
         fcinfo: *mut HostCallInfo,
