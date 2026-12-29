@@ -294,19 +294,9 @@ fn compress_sections_impl(
                 && section_allows_blocked(sec.tag)
                 && sec.len > u64::from(SIFT_SEC_BLOCK_SIZE)
                 && (sec.tag != SEC_LOOKUP_DEPS || sec.fill.is_some())
+                && compress_section_blocked(sec, c_int::from(alg), &mut cx)?
             {
-                let blk_alg = if matches!(
-                    sec.tag,
-                    SEC_PREAGG | SEC_PREAGG_ROLLUP | SEC_DERIVED_LIST
-                ) && sift_f2d_colz_available(c_int::from(SIFT_CC_ALG_LZ4))
-                {
-                    SIFT_CC_ALG_LZ4
-                } else {
-                    alg
-                };
-                if compress_section_blocked(sec, c_int::from(blk_alg), &mut cx)? {
-                    continue;
-                }
+                continue;
             }
             if sec.fill.is_some() {
                 continue;
