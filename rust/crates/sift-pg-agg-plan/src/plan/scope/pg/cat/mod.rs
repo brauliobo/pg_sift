@@ -203,7 +203,10 @@ pub fn source_close(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftErr
     Ok(())
 }
 pub fn rel_misc_try_index_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let out = cat_ops::rel_misc_try_index_open(a, 1)?;
+    let out = cat_ops::rel_misc_try_index_open(
+        a,
+        sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw() as u64,
+    )?;
     Ok(out[0] as usize as *mut sift_abi::PgNode)
 }
 pub fn cat_ap_sublink_id_cb(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
@@ -230,7 +233,7 @@ pub fn walk_expr_children(a: u64) -> Result<u64, SiftError> {
     Ok((pg::walk_expr_children(u2p(a))?) as usize as u64)
 }
 pub fn table_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::table_open(a, 1)
+    pg::table_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)
 }
 pub fn make_integer(a: u64) -> Result<u64, SiftError> {
     Ok((pg::make_integer(a as i64)?) as usize as u64)
@@ -257,7 +260,7 @@ pub fn make_const(
     )?)
 }
 pub fn index_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::index_open(a, 1)
+    pg::index_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)
 }
 pub fn null_const(a: u64, value0: u64, value1: u64) -> Result<u64, SiftError> {
     Ok((pg::null_const(a, i64::from(value0 as i32), value1)?) as usize as u64)
@@ -266,16 +269,27 @@ pub fn boolean_node(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::boolean_node(a)
 }
 pub fn relation_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::relation_open(a, 1, u64::from(3 == 4))
+    pg::relation_open(
+        a,
+        sift_pg_base::pg::LockMode::ACCESS_SHARE,
+        u64::from(3 == 4),
+    )
 }
 pub fn float_node(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::float_node(f64::from_bits(a))
 }
 pub fn cat_ap_relation_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::relation_open(a, 1, u64::from(4 == 4))
+    pg::relation_open(
+        a,
+        sift_pg_base::pg::LockMode::ACCESS_SHARE,
+        u64::from(4 == 4),
+    )
 }
-pub fn table_close(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftError> {
-    pg::table_close(a, value0 as i64)?;
+pub fn table_close(
+    a: *mut sift_abi::PgNode,
+    lock: sift_pg_base::pg::LockMode,
+) -> Result<(), SiftError> {
+    pg::table_close(a, lock)?;
     Ok(())
 }
 pub fn change_vars(a: u64, b: u64, value0: u64) -> Result<(), SiftError> {
@@ -343,8 +357,11 @@ pub fn cat_ap_deparse(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::deparse(a, b, 0, 0)
 }
-pub fn index_close(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftError> {
-    pg::index_close(a, value0 as i64)?;
+pub fn index_close(
+    a: *mut sift_abi::PgNode,
+    lock: sift_pg_base::pg::LockMode,
+) -> Result<(), SiftError> {
+    pg::index_close(a, lock)?;
     Ok(())
 }
 pub fn tle_by_resno(a: *mut sift_abi::PgNode, b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -426,7 +443,7 @@ pub fn copy_target(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, Si
     pg::copy_target(a)
 }
 pub fn relation_close(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    pg::relation_close(a, 1)?;
+    pg::relation_close(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     Ok(())
 }
 pub fn source_enter(a: u64, value0: u64, value1: *mut sift_abi::PgNode) -> Result<(), SiftError> {

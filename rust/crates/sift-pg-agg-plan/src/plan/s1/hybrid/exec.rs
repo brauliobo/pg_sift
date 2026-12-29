@@ -37,7 +37,7 @@ pub fn store_open(
     Ok((out[0].cast(), out[1].cast(), out[2].cast()))
 }
 pub fn table_open(a1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let opened = { pg::table_open(a1, 1)? };
+    let opened = { pg::table_open(a1, sift_pg_base::pg::LockMode::ACCESS_SHARE)? };
     Ok(opened)
 }
 pub fn integer_value(
@@ -441,7 +441,7 @@ pub fn add_array_query(
     Ok(())
 }
 pub fn index_open(a1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let opened = { pg::index_open(a1, 1)? };
+    let opened = { pg::index_open(a1, sift_pg_base::pg::LockMode::ACCESS_SHARE)? };
     Ok(opened)
 }
 pub fn begin_contexts(
@@ -851,7 +851,7 @@ pub fn custom_rescan(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn table_close(a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    pg::table_close(a1, 1)?;
+    pg::table_close(a1, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     Ok(())
 }
 pub fn iter_end(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
@@ -916,7 +916,10 @@ pub fn explain_text(
     Ok(())
 }
 pub fn index_close(a1: u64) -> Result<(), SiftError> {
-    pg::index_close(p_u64::<sift_abi::PgNode>(a1).cast(), 1)?;
+    pg::index_close(
+        p_u64::<sift_abi::PgNode>(a1).cast(),
+        sift_pg_base::pg::LockMode::ACCESS_SHARE,
+    )?;
     Ok(())
 }
 pub fn table_has_predicates(

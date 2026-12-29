@@ -14,9 +14,9 @@ impl CloseScope {
         let sum = fd_ptr(sp, FD_SCOPEPLAN_SUMMARY);
         let irel = fd_ptr(sp, FD_SCOPEPLAN_IREL);
         if !sum.is_null() {
-            pg::index_close(sum, 0)?;
+            pg::index_close(sum, sift_pg_base::pg::LockMode::NO_LOCK)?;
         }
-        pg::relation_close(irel, 0)?;
+        pg::relation_close(irel, sift_pg_base::pg::LockMode::NO_LOCK)?;
         Ok(())
     }
 }
@@ -174,7 +174,7 @@ impl MarkerKeys {
             *a = err_msg(c"member key is not a column of the scanned index");
             return Ok(());
         }
-        let io_a = pg::index_open(relid, 0)?;
+        let io_a = pg::index_open(relid, sift_pg_base::pg::LockMode::NO_LOCK)?;
         let ir = io_a;
         let sc_ops = fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE);
         let mut ord = -1i64;
@@ -211,7 +211,7 @@ impl MarkerKeys {
                 }
             }
         }
-        pg::index_close(ir, 0)?;
+        pg::index_close(ir, sift_pg_base::pg::LockMode::NO_LOCK)?;
         if ord < 0 {
             *a = err_msg(if ord == -2 {
                 c"the scope summary of the index is not current"
@@ -335,7 +335,7 @@ impl ExplainScopeMarker {
             pg::explain_integer(es, k.as_ptr().cast_mut().cast(), v)
         };
         if (ord as i64) >= 0 {
-            let io_a = pg::index_open(a.index, 1)?;
+            let io_a = pg::index_open(a.index, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
             let ix = io_a;
             let mut rn = crate::plan::host::operations::ApScopeCatalog {
                 action: 6,
@@ -357,7 +357,7 @@ impl ExplainScopeMarker {
             let msg = format!("{rns} ({kns})\0");
             let mp = copy_string(msg.as_ptr().cast_mut().cast())?;
             exp_txt(c"Scope Index", mp)?;
-            pg::index_close(ix, 1)?;
+            pg::index_close(ix, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
             let ck =
                 invoke::int_ptr(sift_agg_scope_const_keys as *mut sift_abi::PgNode, ks)? as i64;
             exp_int(c"Scope Key Count", ck)?;
@@ -434,11 +434,11 @@ pub(crate) struct IndexLegs {
 impl IndexLegs {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let io_a = pg::index_open(a.oid, 1)?;
+        let io_a = pg::index_open(a.oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         let buf = pg::alloc(192 * 8)?;
         let mut cnt = 0i64;
         let has_ss = collect_legs_buf(io_a, buf.cast(), &mut cnt)?;
-        pg::index_close(io_a, 1)?;
+        pg::index_close(io_a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         *a = Self {
             legs: buf,
             valid: u64::from(has_ss),

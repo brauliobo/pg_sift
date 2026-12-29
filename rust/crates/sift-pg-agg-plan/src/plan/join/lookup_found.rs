@@ -564,8 +564,8 @@ pub fn sift_agg_found_planned(
         i64::from(xd.kcol[0]) as u64,
     )?
     .0 as i64 as i32;
-    join_host::close_table(heap, 0)?;
-    join_host::close_index(index, 0)?;
+    join_host::close_table(heap, sift_pg_base::pg::LockMode::NO_LOCK)?;
+    join_host::close_index(index, sift_pg_base::pg::LockMode::NO_LOCK)?;
     Ok(conn >= 0)
 }
 pub fn sift_agg_found_open(
@@ -673,7 +673,7 @@ pub fn sift_agg_found_open(
                 why = c"too many keys deleted or changed".as_ptr();
             }
         }
-        join_host::close_index(pidx, 0)?;
+        join_host::close_index(pidx, sift_pg_base::pg::LockMode::NO_LOCK)?;
         if !why.is_null() {
             if st.why.is_null() {
                 st.why = why;

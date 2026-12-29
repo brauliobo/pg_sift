@@ -5,7 +5,7 @@ use crate::abi::consts::USECS_PER_MINUTE;
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_VAR};
 use crate::plan::host::pg;
 use core::ffi::{CStr, c_char};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::{
     INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY, USECS_PER_SEC,
 };
@@ -332,20 +332,20 @@ pub(super) fn step_runs_rs(
     let offsets = batch.offsets.cast::<i64>();
     let heads_mask = batch.active.cast::<u64>();
     let nwords = ((n_raw as usize) + 63) / 64;
-    let data_s = unsafe { slice::from_raw_parts(data, n_raw as usize) };
+    let data_s = unsafe { sift_pg_base::guard::opt_slice(data, n_raw as usize) };
     let valid_opt = if valid.is_null() {
         None
     } else {
-        Some(unsafe { slice::from_raw_parts(valid, nwords) })
+        Some(unsafe { sift_pg_base::guard::opt_slice(valid, nwords) })
     };
-    let in_m = unsafe { slice::from_raw_parts(in_mask, nwords) };
+    let in_m = unsafe { sift_pg_base::guard::opt_slice(in_mask, nwords) };
     let off_opt = if offsets.is_null() {
         None
     } else {
-        Some(unsafe { slice::from_raw_parts(offsets, n_raw as usize) })
+        Some(unsafe { sift_pg_base::guard::opt_slice(offsets, n_raw as usize) })
     };
-    let hm = unsafe { slice::from_raw_parts_mut(heads_mask, nwords) };
-    let ho = unsafe { slice::from_raw_parts_mut(head_of, n_raw as usize) };
+    let hm = unsafe { sift_pg_base::guard::opt_slice_mut(heads_mask, nwords) };
+    let ho = unsafe { sift_pg_base::guard::opt_slice_mut(head_of, n_raw as usize) };
     let n_active = step_runs_group(StepRunsGroupArgs {
         n_raw,
         us,

@@ -534,23 +534,26 @@ pub unsafe extern "C" fn sift_damage_caught(e: *const sift_abi::PgErrorData) -> 
 pub unsafe fn sift_quarantine_require(index: *mut HostRel, what: *const c_char) {
     unsafe {
         if sift_index_quarantined(index) {
-            let rf = rel_fields(index);
-            let nm = CStr::from_ptr(rf.p1.cast()).to_string_lossy();
-            let wh = CStr::from_ptr(what).to_string_lossy();
-            let ident = index_ident_str(index);
-            let msg = CString::new(format!(
-                "sift index \"{nm}\" is quarantined; {wh} has no result without it"
-            ))
-            .unwrap_or_default();
-            let hint = CString::new(format!("REINDEX INDEX {ident} puts it back in service."))
+            pg_global::call(|err| {
+                let rf = rel_fields(index);
+                let nm = CStr::from_ptr(rf.p1.cast()).to_string_lossy();
+                let wh = CStr::from_ptr(what).to_string_lossy();
+                let ident = index_ident_str(index);
+                let msg = CString::new(format!(
+                    "sift index \"{nm}\" is quarantined; {wh} has no result without it"
+                ))
                 .unwrap_or_default();
-            core_ereport(
-                PG_ERROR,
-                ERRCODE_OBJECT_NOT_IN_PREREQ,
-                &msg,
-                Some(&hint),
-                None,
-            );
+                let hint = CString::new(format!("REINDEX INDEX {ident} puts it back in service."))
+                    .unwrap_or_default();
+                core_ereport_err(
+                    PG_ERROR,
+                    ERRCODE_OBJECT_NOT_IN_PREREQ,
+                    &msg,
+                    Some(&hint),
+                    None,
+                    err,
+                )
+            });
         }
     }
 }
@@ -584,24 +587,29 @@ pub unsafe extern "C" fn sift_quarantine_net(index: *mut HostRel, meta_flags: u3
         LocalExecuteInvalidationMessage((&raw mut msg).cast());
         msg.rel_id = rf.u32s_5;
         LocalExecuteInvalidationMessage((&raw mut msg).cast());
-        let nm = CStr::from_ptr(rf.p1.cast()).to_string_lossy();
-        let ident = index_ident_str(index);
-        let (m, h) = (
-            format!("sift index \"{nm}\" is out of service; the statement must be planned again"),
-            format!(
-                "Run the statement again: it is planned without the index. REINDEX INDEX {ident} puts it back in service."
-            ),
-        );
-        let (msg_s, hint) = (
-            CString::new(m).unwrap_or_default(),
-            CString::new(h).unwrap_or_default(),
-        );
-        core_ereport(
-            PG_ERROR,
-            ERRCODE_SERIALIZATION_FAIL,
-            &msg_s,
-            Some(&hint),
-            None,
-        );
+        pg_global::call(|err| {
+            let nm = CStr::from_ptr(rf.p1.cast()).to_string_lossy();
+            let ident = index_ident_str(index);
+            let (m, h) = (
+                format!(
+                    "sift index \"{nm}\" is out of service; the statement must be planned again"
+                ),
+                format!(
+                    "Run the statement again: it is planned without the index. REINDEX INDEX {ident} puts it back in service."
+                ),
+            );
+            let (msg_s, hint) = (
+                CString::new(m).unwrap_or_default(),
+                CString::new(h).unwrap_or_default(),
+            );
+            core_ereport_err(
+                PG_ERROR,
+                ERRCODE_SERIALIZATION_FAIL,
+                &msg_s,
+                Some(&hint),
+                None,
+                err,
+            )
+        });
     }
 }

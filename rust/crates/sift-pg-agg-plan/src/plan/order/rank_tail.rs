@@ -241,8 +241,9 @@ unsafe fn compare_raw_key(
         }
         if k.typlen != -1 {
             let eq = {
-                let sa = core::slice::from_raw_parts(da as *const u8, k.typlen as usize);
-                let sb = core::slice::from_raw_parts(db as *const u8, k.typlen as usize);
+                let len = k.typlen.max(0) as usize;
+                let sa = sift_pg_base::guard::opt_slice(da as *const u8, len);
+                let sb = sift_pg_base::guard::opt_slice(db as *const u8, len);
                 sa == sb
             };
             if eq {

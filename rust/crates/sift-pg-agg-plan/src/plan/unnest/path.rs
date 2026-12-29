@@ -19,7 +19,7 @@ use crate::plan::unnest::host::{
 };
 pub use crate::plan::unnest::path_filter::{unnest_cmp_pred_inner, unnest_path_quals_inner};
 use core::ffi::c_char;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::{BOOLOID, INT8OID, JSONBOID, TEXTOID};
 use sift_host::SiftError;
 pub const PATH_CNF_CLAUSES: usize = 32;
@@ -105,8 +105,9 @@ pub fn pattern_scalars(
             return Ok(ptr::null_mut());
         }
         if want_type == JBV_STRING {
-            let sl =
-                unsafe { slice::from_raw_parts(step.arg1.cast::<u8>(), step.i32s[2] as usize) };
+            let sl = unsafe {
+                sift_pg_base::guard::opt_slice(step.arg1.cast::<u8>(), step.i32s[2].max(0) as usize)
+            };
             if seen_str.iter().any(|s| s.as_slice() == sl) {
                 continue;
             }

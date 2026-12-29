@@ -120,9 +120,9 @@ pub unsafe extern "C" fn sift_agg_pgexpr_vars(
                 .word(2, u64::from(elem_relid)),
         );
         if !vars.is_null() {
-            *vars = out[1] as usize as *mut PgList;
+            *vars = out.get(1).copied().unwrap_or(0) as usize as *mut PgList;
         }
-        out[0] != 0
+        out.first().copied().unwrap_or(0) != 0
     }
 }
 #[unsafe(no_mangle)]

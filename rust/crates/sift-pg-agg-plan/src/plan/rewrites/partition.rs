@@ -25,7 +25,7 @@ use crate::plan::rewrites::plan::{add_group_path_impl, compile_on_impl, index_us
 use crate::plan::tail::topn_cost::rows_add_impl;
 use crate::plan::tail::topn_rows::rows_compile_impl;
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_planner::plan_rewrites::dispatch_entry;
@@ -363,10 +363,10 @@ fn pt_ext_dispatch(
                     } else {
                         let ia1 = nodes::index_columns(sa[2] as *const _);
                         let ib1 = nodes::index_columns(sb[2] as *const _);
-                        slice::from_raw_parts(u2p::<i32>(ia1[0]), nc_a)
-                            == slice::from_raw_parts(u2p::<i32>(ib1[0]), nc_b)
-                            && slice::from_raw_parts(u2p::<u32>(ia1[1]), nk_a)
-                                == slice::from_raw_parts(u2p::<u32>(ib1[1]), nk_b)
+                        sift_pg_base::guard::opt_slice(u2p::<i32>(ia1[0]), nc_a)
+                            == sift_pg_base::guard::opt_slice(u2p::<i32>(ib1[0]), nc_b)
+                            && sift_pg_base::guard::opt_slice(u2p::<u32>(ia1[1]), nk_a)
+                                == sift_pg_base::guard::opt_slice(u2p::<u32>(ib1[1]), nk_b)
                     }
                 };
                 out[0] = u64::from(same);

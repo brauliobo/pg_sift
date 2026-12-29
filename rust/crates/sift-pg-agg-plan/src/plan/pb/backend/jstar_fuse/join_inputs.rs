@@ -486,7 +486,7 @@ impl LazyIndex {
         let ci = fd_get(lz, FD_SIFTSTARLAZY_CLOSE_INDEX);
         let oix = fd_ptr(lz, FD_SIFTSTARLAZY_INDEX);
         if ci != 0 && !oix.is_null() {
-            pg::index_close(oix, 1)?;
+            pg::index_close(oix, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         }
         let nkeys = fd_get(lz, FD_SIFTSTARLAZY_SPEC_NKEYS) as usize;
         let nc = a.column as usize;

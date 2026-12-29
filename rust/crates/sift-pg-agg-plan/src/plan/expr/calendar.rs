@@ -176,16 +176,16 @@ pub unsafe fn sift_rs_vcal_extract(
         };
         match res {
             sift_agg_vexpr::cal::ExtractOutput::I64 { vals, null_special } => {
-                let dst = slice::from_raw_parts_mut(out.cast::<i64>(), count);
-                dst.copy_from_slice(&vals[..count]);
-                let sp_dst = slice::from_raw_parts_mut(special, nw);
-                sp_dst.copy_from_slice(&null_special.words[..nw]);
+                let dst = sift_pg_base::guard::opt_slice_mut(out.cast::<i64>(), count);
+                dst.copy_from_slice(&vals[..dst.len()]);
+                let sp_dst = sift_pg_base::guard::opt_slice_mut(special, nw);
+                sp_dst.copy_from_slice(&null_special.words[..sp_dst.len()]);
             }
             sift_agg_vexpr::cal::ExtractOutput::I128 { vals, null_special } => {
-                let dst = slice::from_raw_parts_mut(out.cast::<i128>(), count);
-                dst.copy_from_slice(&vals[..count]);
-                let sp_dst = slice::from_raw_parts_mut(special, nw);
-                sp_dst.copy_from_slice(&null_special.words[..nw]);
+                let dst = sift_pg_base::guard::opt_slice_mut(out.cast::<i128>(), count);
+                dst.copy_from_slice(&vals[..dst.len()]);
+                let sp_dst = sift_pg_base::guard::opt_slice_mut(special, nw);
+                sp_dst.copy_from_slice(&null_special.words[..sp_dst.len()]);
             }
         }
     }

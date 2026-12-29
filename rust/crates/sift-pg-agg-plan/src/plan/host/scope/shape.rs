@@ -247,18 +247,14 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
             }
             6 => a.rows = crate::plan::pb::read::sift_agg_fetch_cost(a.attribute != 0),
             7 => {
-                a.rows = crate::plan::pb::read::native_read_cost_rs(
-                    a.root.cast(),
-                    a.relation.cast(),
-                )?
+                a.rows =
+                    crate::plan::pb::read::native_read_cost_rs(a.root.cast(), a.relation.cast())?
             }
             9 => {
-                a.root = crate::ile::util::rel_card_view_impl(
-                    a.expression as u32,
-                    a.attribute != 0,
-                )?
-                .cast_mut()
-                .cast()
+                a.root =
+                    crate::ile::util::rel_card_view_impl(a.expression as u32, a.attribute != 0)?
+                        .cast_mut()
+                        .cast()
             }
             10 | 11 => {
                 a.action = i64::from(crate::ile::util::rel_card_leaf_impl(
@@ -312,9 +308,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     a.root =
                         crate::plan::pb::core::plan_base_relids_rs(p0.cast(), p1.cast())?.cast()
                 }
-                23 => {
-                    a.root = crate::plan::pb::core::group_exprs_of_rs(p0.cast())?.cast()
-                }
+                23 => a.root = crate::plan::pb::core::group_exprs_of_rs(p0.cast())?.cast(),
                 24 => a.root = host_spec::ext_new_impl()?.cast(),
                 op @ (25 | 26) => {
                     let f = if op == 25 {

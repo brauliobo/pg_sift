@@ -266,14 +266,14 @@ pub fn construct_array(
 }
 pub fn open_table_or_index(a: u64, b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let opened = if b != 1 {
-        pg::table_open(a, 1)?
+        pg::table_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?
     } else {
-        pg::index_open(a, 1)?
+        pg::index_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?
     };
     Ok(opened)
 }
 pub fn open_table(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let opened = { pg::table_open(a, 1)? };
+    let opened = { pg::table_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)? };
     Ok(opened)
 }
 pub fn open_scan(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -283,7 +283,7 @@ pub fn open_scan(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u
     Ok(ap.action)
 }
 pub fn open_index(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let opened = { pg::index_open(a, 1)? };
+    let opened = { pg::index_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)? };
     Ok(opened)
 }
 pub fn add_path(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -408,11 +408,14 @@ pub fn free(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(0)
 }
 pub fn close_relation_handle(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    pg::relation_close(a, 0)?;
+    pg::relation_close(a, sift_pg_base::pg::LockMode::NO_LOCK)?;
     Ok(0)
 }
-pub fn close_table(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
-    pg::table_close(a, i64::from(b != 0))?;
+pub fn close_table(
+    a: *mut sift_abi::PgNode,
+    lock: sift_pg_base::pg::LockMode,
+) -> Result<u64, SiftError> {
+    pg::table_close(a, lock)?;
     Ok(0)
 }
 pub fn flush_scan(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -430,8 +433,11 @@ pub fn end_scan(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     host_op!(ap, join_exec, u = [2], p = [a])?;
     Ok(0)
 }
-pub fn close_index(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
-    pg::index_close(a, i64::from(b != 0))?;
+pub fn close_index(
+    a: *mut sift_abi::PgNode,
+    lock: sift_pg_base::pg::LockMode,
+) -> Result<u64, SiftError> {
+    pg::index_close(a, lock)?;
     Ok(0)
 }
 pub fn explain(

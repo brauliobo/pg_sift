@@ -294,14 +294,19 @@ fn cmp_miss_slots(v: &CLazyProbeView, a: u32, b: u32) -> Ordering {
                 *v.memo_arena,
             )
         };
+        let arena_slice = |off: u32, len: u32| -> &[u8] {
+            let n = len as usize;
+            if n == 0 || arena.is_null() {
+                &[]
+            } else {
+                sift_pg_base::guard::opt_slice(arena.add(off as usize).cast::<u8>(), n)
+            }
+        };
         for c in 0..v.nkeys as usize {
             let k = v.col_to_key[c] as usize;
             if u32::from(v.key_cls[k]) == SSC_STR {
-                let la = ka.slen[k] as usize;
-                let lb = kb.slen[k] as usize;
-                let sa = slice::from_raw_parts(arena.add(ka.soff[k] as usize).cast::<u8>(), la);
-                let sb = slice::from_raw_parts(arena.add(kb.soff[k] as usize).cast::<u8>(), lb);
-                let ord = sa.cmp(sb);
+                let ord =
+                    arena_slice(ka.soff[k], ka.slen[k]).cmp(arena_slice(kb.soff[k], kb.slen[k]));
                 if ord != Ordering::Equal {
                     return ord;
                 }
@@ -446,7 +451,7 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
             }
         }
         if nunique > 1 {
-            let slice_u = slice::from_raw_parts_mut(unique_slots, nunique);
+            let slice_u = sift_pg_base::guard::opt_slice_mut(unique_slots, nunique);
             sift_host::sort::sort_unstable_by(slice_u, &mut |&a, &b| cmp_miss_slots(view, a, b));
         }
         *npending_out = npending as u32;

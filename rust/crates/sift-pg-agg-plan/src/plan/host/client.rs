@@ -366,7 +366,9 @@ pub(crate) fn try_visit_expr_children<E>(
     let ast = unsafe { pg::pg_ap_tags(pg::pg_node_tag(node.cast()))[0] };
     let l = pg::pg_layout();
     // SAFETY: `node` is non-null and `off` is a valid pointer field offset from `sift_pg_layout`.
-    let ptr_at = |off: usize| unsafe { *node.cast::<u8>().add(off).cast::<*mut PgNode>() };
+    let ptr_at = |off: usize| unsafe {
+        core::ptr::read_unaligned(node.cast::<u8>().add(off).cast::<*mut PgNode>())
+    };
     let stopped = match ast {
         2 | 6 | 7 | 8 | 32 | 41 | 43 | 52 | 53 | 54 | 55 | 56 | 57 | 60 | 61 | 62 | 64 => false,
         20 => {

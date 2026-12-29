@@ -183,7 +183,7 @@ fn tables_have_source(
                 }
             }
         }
-        crate::plan::host::pg::table_close(rel, 1)?;
+        crate::plan::host::pg::table_close(rel, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         close_err?;
         if found {
             return Ok(true);

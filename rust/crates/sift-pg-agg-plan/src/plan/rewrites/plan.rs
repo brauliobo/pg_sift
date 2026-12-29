@@ -306,8 +306,7 @@ pub fn compile_on_impl(
         if !compile_quals_impl(p)? {
             agg_refused_at(ap, AGG_REFUSE_WHERE, ptr::null_mut())
         } else if {
-            let mut io =
-                crate::plan::s1::host::S1Io::handles([(&raw const ap.spec).cast()]);
+            let mut io = crate::plan::s1::host::S1Io::handles([(&raw const ap.spec).cast()]);
             crate::plan::qual::jsonb::eval::json_type_clash_entry(&mut io)?;
             io.out[0] != 0
         } {
@@ -362,8 +361,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
             )?;
             let par_aware = ((b0[0] >> 16) & 1) != 0;
             let par_safe = ((b0[0] >> 17) & 1) != 0;
-            let mut tl =
-                crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(tlist, !par_aware)?;
+            let mut tl = crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(tlist, !par_aware)?;
             if sp.rows {
                 tl = rows_window_aggs_impl(tl)?;
             }

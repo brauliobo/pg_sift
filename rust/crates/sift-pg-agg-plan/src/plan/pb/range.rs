@@ -14,7 +14,7 @@ use crate::plan::cost::model::{
 };
 use crate::plan::host::pg;
 use crate::plan::star::push::sift_star_coalesce_ranges;
-use core::{ptr, slice};
+use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_base::guard::opt_slice;
@@ -201,7 +201,7 @@ fn sample_intervals_share(
         let ns = sv.n_sample as usize;
         let mut zs = Vec::with_capacity(ns);
         let mut nrows = Vec::with_capacity(ns);
-        let samples = slice::from_raw_parts(sv.sample, ns);
+        let samples = opt_slice(sv.sample, ns);
         for (g, samp) in samples.iter().enumerate() {
             let mut za = backend::sift_range::range::tail::RangeStats::default();
             za.relation = view.cast_mut().cast();

@@ -37,19 +37,16 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
                 explain_uint(es, "Group Bound", None, k as u64)?;
             }
             let ntopk = spec.ntopk.max(0) as usize;
-            for i in 0..ntopk {
-                if spec.topk_item[i].pos >= spec.nkeys {
-                    return Ok(());
-                }
-            }
-            if ntopk == 0 {
+            let Some(topk_items) = spec.topk_item.get(..ntopk) else {
+                return Ok(());
+            };
+            if topk_items.is_empty() || topk_items.iter().any(|item| item.pos >= spec.nkeys) {
                 return Ok(());
             }
             let oid0 = spec_part_oid(spec, 0);
             let tbl0 = spec_part_is_table(spec, 0);
             let mut labels = ptr::null_mut();
-            for i in 0..ntopk {
-                let item = &spec.topk_item[i];
+            for item in topk_items {
                 let col = &*spec.key.add(item.pos as usize);
                 let Some(qname) = explain_col_name(oid0, tbl0, col, true)? else {
                     return Ok(());

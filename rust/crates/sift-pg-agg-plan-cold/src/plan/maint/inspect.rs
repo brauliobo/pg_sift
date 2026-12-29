@@ -458,8 +458,11 @@ pub unsafe fn sift_rs_maint_tally_summary(
     idle_out: &mut u64,
     ended_out: &mut u64,
 ) {
-    let s = unsafe { core::slice::from_raw_parts(outcomes, SIFT_MAINT_OUTCOMES) };
-    let (committed, mut ended) = (u64::from(s[0]) + u64::from(s[1]), 0u64);
+    let s = unsafe { sift_pg_base::guard::opt_slice(outcomes, SIFT_MAINT_OUTCOMES) };
+    let (committed, mut ended) = (
+        u64::from(s.first().copied().unwrap_or(0)) + u64::from(s.get(1).copied().unwrap_or(0)),
+        0u64,
+    );
     for &c in s {
         ended += u64::from(c);
     }

@@ -203,8 +203,8 @@ pub unsafe fn bsort_sort_in_memory(
                 let (mut slices, arena, raw_arg) = (nt as usize, s.arena, s.raw_arg);
                 while slices > 1 {
                     let (src_s, dst_s) = (
-                        slice::from_raw_parts(src_ptr, nrows),
-                        slice::from_raw_parts_mut(dst_ptr, nrows),
+                        sift_pg_base::guard::opt_slice(src_ptr, nrows),
+                        sift_pg_base::guard::opt_slice_mut(dst_ptr, nrows),
                     );
                     let mut next_slices = 0usize;
                     let mut next_bounds = [0u64; SIFT_PAR_MAX_THREADS + 1];
@@ -260,7 +260,7 @@ pub unsafe fn bsort_sort_in_memory(
             stop: ptr::null(),
             err,
         };
-        let arr = slice::from_raw_parts_mut(entries_ptr, nrows);
+        let arr = sift_pg_base::guard::opt_slice_mut(entries_ptr, nrows);
         fallible_introsort_stoppable(arr, depth, &mut |a, b| o.cmp_entries(a, b), &mut || {
             o.stopped()
         })

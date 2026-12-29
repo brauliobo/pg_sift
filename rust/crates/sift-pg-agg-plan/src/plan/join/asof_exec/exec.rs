@@ -245,7 +245,7 @@ fn merge_open(st: &mut AggAsofState, estate: *mut sift_abi::PgNode) -> Result<()
                 feed.at[i] = sl as usize;
                 feed.col[i] = inp.col[sl as usize];
             }
-            join_host::close_table(dim, 0)?;
+            join_host::close_table(dim, sift_pg_base::pg::LockMode::NO_LOCK)?;
             feed.retained = mcxt_create_small(st.cx.cast(), c"sift asof candidate")?;
         }
         feed.src = join_host::ext::rel_open(estate, (&raw mut inp).cast())?;

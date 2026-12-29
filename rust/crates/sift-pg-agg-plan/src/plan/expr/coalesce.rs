@@ -44,8 +44,8 @@ pub unsafe fn sift_rs_has_float_sum_avg_native(
     unsafe {
         let base = spec.cast::<u8>();
         let (naggs, agg_ptr) = (
-            *base.add(SPEC_OFF_NAGGS).cast::<i32>(),
-            *base.add(SPEC_OFF_AGG).cast::<*const u8>(),
+            core::ptr::read_unaligned(base.add(SPEC_OFF_NAGGS).cast::<i32>()),
+            core::ptr::read_unaligned(base.add(SPEC_OFF_AGG).cast::<*const u8>()),
         );
         if agg_ptr.is_null() || naggs <= 0 {
             return false;
@@ -54,8 +54,8 @@ pub unsafe fn sift_rs_has_float_sum_avg_native(
             let (kind, typid) = {
                 let call = agg_ptr.add(j * SIFT_AGG_CALL_SIZE);
                 (
-                    *call.add(CALL_OFF_KIND).cast::<u32>(),
-                    *call.add(CALL_OFF_ARG + COL_OFF_TYPID).cast::<u32>(),
+                    core::ptr::read_unaligned(call.add(CALL_OFF_KIND).cast::<u32>()),
+                    core::ptr::read_unaligned(call.add(CALL_OFF_ARG + COL_OFF_TYPID).cast::<u32>()),
                 )
             };
             let base_kind = match kind {

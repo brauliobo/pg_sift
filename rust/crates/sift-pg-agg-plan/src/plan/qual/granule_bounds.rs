@@ -9,7 +9,7 @@ use crate::plan::node::{
     pg_list_make2, pg_list_nth, rs_out, rs_void,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::handles::ParamListInfoData;
 use sift_agg_vexpr::agg_root::{
     BoundSlot, agg_bound_merge, agg_range_is_empty, coalesce_fallback_rejects,
@@ -379,7 +379,7 @@ pub unsafe extern "C" fn sift_agg_bounds_of(
                 params: params.cast(),
                 input: input.cast(),
             };
-            let bslice = slice::from_raw_parts_mut(bound, SIFT_AGG_MAX_BOUNDS);
+            let bslice = sift_pg_base::guard::opt_slice_mut(bound, SIFT_AGG_MAX_BOUNDS);
             let nref = &mut *n;
             bounds_of_res(&c, clause.cast(), bslice, nref)
         });

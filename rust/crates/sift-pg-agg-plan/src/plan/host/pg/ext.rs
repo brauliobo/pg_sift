@@ -135,12 +135,12 @@ pg_direct!(pub(crate) relation_kind(oid: u64) -> u64 => u64::from(externs::get_r
 pg_direct!(pub(crate) relation_am(oid: u64) -> u64 => u64::from(server::get_rel_relam(oid as u32)));
 pg_call!(has_subclass, sift_ap_has_subclass, (oid:u64), u64);
 pg_direct!(pub(crate) index_relation(oid: u64, missing_ok: u64) -> u64 => u64::from(externs::IndexGetRelation(oid as u32, missing_ok != 0)));
-pg_direct!(pub(crate) table_close(rel: Ptr, lock: i64) -> () => externs::table_close(rel.cast(), lock as c_int));
-pg_direct!(pub(crate) table_open(oid: u64, lock: i64) -> Ptr => server::table_open(oid as u32, lock as c_int).cast());
-pg_direct!(pub(crate) relation_close(rel: Ptr, lock: i64) -> () => externs::relation_close(rel.cast(), lock as c_int));
-pg_direct!(pub(crate) relation_open(oid: u64, lock: i64, optional: u64) -> Ptr => if optional != 0 { externs::try_relation_open(oid as u32, lock as c_int) } else { server::relation_open(oid as u32, lock as c_int) }.cast());
-pg_direct!(pub(crate) index_close(rel: Ptr, lock: i64) -> () => externs::index_close(rel.cast(), lock as c_int));
-pg_direct!(pub(crate) index_open(oid: u64, lock: i64) -> Ptr => server::index_open(oid as u32, lock as c_int).cast());
+pg_direct!(pub(crate) table_close(rel: Ptr, lock: sift_pg_base::pg::LockMode) -> () => externs::table_close(rel.cast(), lock.as_raw()));
+pg_direct!(pub(crate) table_open(oid: u64, lock: sift_pg_base::pg::LockMode) -> Ptr => server::table_open(oid as u32, lock.as_raw()).cast());
+pg_direct!(pub(crate) relation_close(rel: Ptr, lock: sift_pg_base::pg::LockMode) -> () => externs::relation_close(rel.cast(), lock.as_raw()));
+pg_direct!(pub(crate) relation_open(oid: u64, lock: sift_pg_base::pg::LockMode, optional: u64) -> Ptr => if optional != 0 { externs::try_relation_open(oid as u32, lock.as_raw()) } else { server::relation_open(oid as u32, lock.as_raw()) }.cast());
+pg_direct!(pub(crate) index_close(rel: Ptr, lock: sift_pg_base::pg::LockMode) -> () => externs::index_close(rel.cast(), lock.as_raw()));
+pg_direct!(pub(crate) index_open(oid: u64, lock: sift_pg_base::pg::LockMode) -> Ptr => server::index_open(oid as u32, lock.as_raw()).cast());
 pg_call!(attribute_name, sift_ap_attribute_name, (oid:u64, attno:i64, missing_ok:u64), Ptr);
 pg_direct!(pub(crate) relation_name(oid: u64) -> Ptr => externs::get_rel_name(oid as u32).cast());
 pg_call!(inheritors, sift_ap_inheritors, (oid:u64, lock:i64), Ptr);

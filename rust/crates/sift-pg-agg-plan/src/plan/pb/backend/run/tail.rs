@@ -30,7 +30,7 @@ pub(crate) fn array_column_stats(
 pub(crate) fn relation_indexes(
     oid: u64,
 ) -> Result<(*mut sift_abi::PgNode, u32, *mut sift_abi::PgNode), SiftError> {
-    let rel = pg::table_open(oid, 1)?;
+    let rel = pg::table_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     let mut ra = crate::plan::host::operations::ApScopeCatalog::default();
     host_op!(ra, scope_catalog, u = [1], p = [rel], i = [1])?;
     Ok((rel, ra.action as u32, pg::relation_indexes(rel)?))
@@ -39,7 +39,7 @@ pub(crate) fn not_null_indexes(
     oid: u64,
     att: i64,
 ) -> Result<(*mut sift_abi::PgNode, bool, *mut sift_abi::PgNode), SiftError> {
-    let rel = pg::table_open(oid, 1)?;
+    let rel = pg::table_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     let valid = att > 0
         && att <= inspect::relation_info(rel).natts as i64
         && inspect::relation_attr(rel, att).flags & 2 != 0

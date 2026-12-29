@@ -313,7 +313,7 @@ pub unsafe extern "C" fn sift_agg_numeric_from_words(
 ) -> usize {
     rs_out(|| {
         // SAFETY: caller guarantees `words` covers `nwords` elements.
-        let slice = unsafe { core::slice::from_raw_parts(words, nwords.clamp(0, 4) as usize) };
+        let slice = unsafe { sift_pg_base::guard::opt_slice(words, nwords.clamp(0, 4) as usize) };
         let (digits, n, weight) = numeric_words_to_pg_digits(slice, scale);
         numeric_wire(
             &digits[..n],

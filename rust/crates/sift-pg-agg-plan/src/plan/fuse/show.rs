@@ -144,15 +144,26 @@ pub unsafe extern "C" fn sift_agg_scope_show(
         crate::plan::bridge::support::pg_call(|| {
             let mut si = [0u64; 9];
             let _ = scope_show_fields(s.cast(), si.as_mut_ptr().cast());
-            let summary_oid = si[0] as u32;
-            let rel = si[1] as usize as *mut sift_abi::PgNode;
-            let ord = si[2] as c_int;
-            let key_rel = si[3] != 0;
-            let key = si[4] as usize as *const sift_abi::PgNode;
-            let nkeys = si[5] as i64;
-            let once = si[6] != 0;
-            let show_grp = si[7] != 0;
-            let fallback = si[8] as usize as *const c_char;
+            let [
+                summary_w,
+                rel_w,
+                ord_w,
+                key_rel_w,
+                key_w,
+                nkeys_w,
+                once_w,
+                show_grp_w,
+                fallback_w,
+            ] = si;
+            let summary_oid = summary_w as u32;
+            let rel = rel_w as usize as *mut sift_abi::PgNode;
+            let ord = ord_w as c_int;
+            let key_rel = key_rel_w != 0;
+            let key = key_w as usize as *const sift_abi::PgNode;
+            let nkeys = nkeys_w as i64;
+            let once = once_w != 0;
+            let show_grp = show_grp_w != 0;
+            let fallback = fallback_w as usize as *const c_char;
             let summary = if summary_oid != 0 {
                 let oa =
                     sift_pg_base::req!(planner::IndexOpen; value0: u64::from(summary_oid)).run()?;
@@ -163,8 +174,12 @@ pub unsafe extern "C" fn sift_agg_scope_show(
             let body = (|| -> Result<(), SiftError> {
                 let spa = sift_pg_base::req!(planner::ScopeSpecs; arg0: summary).run()?;
                 let specs = spa.value0 as usize as *const CScopeSpecsHead;
-                let name = if !specs.is_null() && ord < (*specs).n {
-                    (*(*specs).s[ord as usize]).key_name
+                let name = if !specs.is_null() && ord >= 0 && ord < (*specs).n {
+                    (*specs)
+                        .s
+                        .get(ord as usize)
+                        .filter(|p| !p.is_null())
+                        .map_or(c"?".as_ptr(), |&p| (*p).key_name)
                 } else {
                     c"?".as_ptr()
                 };

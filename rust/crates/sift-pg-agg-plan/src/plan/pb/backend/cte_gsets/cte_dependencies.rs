@@ -347,11 +347,13 @@ pub(crate) struct CompetingIndex {
 impl CompetingIndex {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        a.found = u64::from(sift_plan_ir::cte::policy_driver::run_fact_has_competing_index(
-            &mut crate::plan::bridge::pg_ast::PgCteHost,
-            crate::plan::bridge::pg_ast::from_ptr(a.root.cast()),
-            crate::plan::bridge::pg_ast::from_ptr(a.relation.cast()),
-        )?);
+        a.found = u64::from(
+            sift_plan_ir::cte::policy_driver::run_fact_has_competing_index(
+                &mut crate::plan::bridge::pg_ast::PgCteHost,
+                crate::plan::bridge::pg_ast::from_ptr(a.root.cast()),
+                crate::plan::bridge::pg_ast::from_ptr(a.relation.cast()),
+            )?,
+        );
         Ok(())
     }
 }

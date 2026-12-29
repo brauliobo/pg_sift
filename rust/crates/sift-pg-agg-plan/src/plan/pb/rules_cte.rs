@@ -518,7 +518,7 @@ fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
         }
     }
     pg::free_list(indexes)?;
-    pg::table_close(rel, 1)?;
+    pg::table_close(rel, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     loop_err?;
     Ok(ok)
 }

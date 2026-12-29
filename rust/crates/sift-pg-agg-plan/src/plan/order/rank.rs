@@ -135,8 +135,9 @@ fn rank_same(k: &RankKeyState, a: usize, b: usize) -> bool {
             return a == b;
         }
         if k.typlen != -1 {
-            return slice::from_raw_parts(a as *const u8, k.typlen as usize)
-                == slice::from_raw_parts(b as *const u8, k.typlen as usize);
+            let len = k.typlen.max(0) as usize;
+            return sift_pg_base::guard::opt_slice(a as *const u8, len)
+                == sift_pg_base::guard::opt_slice(b as *const u8, len);
         }
         rank_varlena_eq(a, b)
     }

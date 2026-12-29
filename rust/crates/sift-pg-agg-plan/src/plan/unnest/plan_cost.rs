@@ -110,7 +110,10 @@ pub unsafe fn unnest_rows_inner(
         crate::plan::host::pg::clamp_rows(raw)
     }
 }
-pub(crate) fn unnest_rows_impl(p: *const sift_abi::PgNode, input_rows: f64) -> Result<f64, SiftError> {
+pub(crate) fn unnest_rows_impl(
+    p: *const sift_abi::PgNode,
+    input_rows: f64,
+) -> Result<f64, SiftError> {
     unsafe { unnest_rows_inner(p.cast_mut(), input_rows) }
 }
 pub(crate) fn unnest_floor_groups_impl(

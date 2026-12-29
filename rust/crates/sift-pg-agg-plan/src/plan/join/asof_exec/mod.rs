@@ -318,7 +318,7 @@ pub fn sift_agg_asof_paths(
             if join_host::ext::rel_ordered(drte0.1, 1)? != 0 {
                 let tbl = join_host::open_table(drte0.1)?;
                 join_host::ext::tail::input_init_table((&raw mut inp).cast(), tbl)?;
-                join_host::close_table(tbl, 0)?;
+                join_host::close_table(tbl, sift_pg_base::pg::LockMode::NO_LOCK)?;
                 found_host = sorted_input(&mut inp, &id, drte0.1 as u32, true)?;
                 host_oid = drte0.1 as u32;
                 host_is_table = true;

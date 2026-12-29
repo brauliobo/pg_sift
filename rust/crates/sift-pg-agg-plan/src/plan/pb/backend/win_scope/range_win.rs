@@ -181,20 +181,24 @@ pub(crate) struct RangeRelation {
 impl RangeRelation {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let ho = pg::relation_open(a.oid, 1, 0)?;
+        let ho = pg::relation_open(a.oid, sift_pg_base::pg::LockMode::ACCESS_SHARE, 0)?;
         let hp = ho;
         let ixs = unsafe { sift_scope_read_indexes((hp).cast()) }
             .map(|p| p.cast::<sift_abi::PgNode>())?;
         let buf = pg::alloc(192 * 8)?;
         let mut cnt = 0i64;
         for i in 0..list_length(ixs.cast()) as i64 {
-            let ir_a = pg::relation_open(crate::plan::host::client::list_oid(ixs.cast(), i), 1, 1)?;
+            let ir_a = pg::relation_open(
+                crate::plan::host::client::list_oid(ixs.cast(), i),
+                sift_pg_base::pg::LockMode::ACCESS_SHARE,
+                1,
+            )?;
             if !ir_a.is_null() {
                 let _ = collect_legs_buf(ir_a, buf.cast(), &mut cnt)?;
-                pg::relation_close(ir_a, 1)?;
+                pg::relation_close(ir_a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
             }
         }
-        pg::relation_close(hp, 1)?;
+        pg::relation_close(hp, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         *a = Self {
             relation: buf,
             count: cnt,

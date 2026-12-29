@@ -265,7 +265,7 @@ pub fn load_generated_cols_rs(p: *mut sift_abi::PgNode) -> Result<u64, SiftError
         return Ok(fd_get(p, FD_AP_GEN));
     }
     let relid = fd_get(p, FD_AP_RELID);
-    let rel = expressions::table_open(relid, 0)?; // NoLock = 0
+    let rel = expressions::table_open(relid, sift_pg_base::pg::LockMode::NO_LOCK)?;
     let res = (|| -> Result<u64, SiftError> {
         let natts = inspect::relation_info(rel.cast_const()).natts as usize;
         let mp = expressions::attrmap(natts as u64)?;
@@ -330,7 +330,7 @@ pub fn load_generated_cols_rs(p: *mut sift_abi::PgNode) -> Result<u64, SiftError
         fd_set(p, FD_AP_GEN_LOADED, 1)?;
         Ok(gen_list)
     })();
-    let _ = pg::table_close(rel, 0);
+    let _ = pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK);
     res
 }
 

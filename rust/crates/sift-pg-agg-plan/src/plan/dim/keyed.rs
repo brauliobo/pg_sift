@@ -190,7 +190,12 @@ pub fn keyed_shm_find(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
         {
             let ways_ptr = shm_lock(a.u32_a, false)?;
-            let ways_c = core::slice::from_raw_parts(ways_ptr, KEYED_SCOPE_WAYS);
+            let ways_c = sift_pg_base::guard::opt_slice(ways_ptr, KEYED_SCOPE_WAYS);
+            if ways_c.len() < KEYED_SCOPE_WAYS {
+                sift_keyed_scope_unlock();
+                a.flag_b = false;
+                return Ok(());
+            }
             let ways: [ScopeSlot; KEYED_SCOPE_WAYS] = core::array::from_fn(|i| ways_c[i].into());
             let skey: ScopeKey = a.skey.into();
             let found = find_scope(&ways, &skey, a.u64_a, a.u64_b, a.flag_a);
@@ -403,7 +408,11 @@ pub fn keyed_shm_upsert(a: &mut CDkArgs) -> Result<(), SiftError> {
         let k = &mut *a.k.cast::<RsKeyedDim>();
         {
             let ways_ptr = shm_lock(a.u32_a, true)?;
-            let ways_c = core::slice::from_raw_parts_mut(ways_ptr, KEYED_SCOPE_WAYS);
+            let ways_c = sift_pg_base::guard::opt_slice_mut(ways_ptr, KEYED_SCOPE_WAYS);
+            if ways_c.len() < KEYED_SCOPE_WAYS {
+                sift_keyed_scope_unlock();
+                return Ok(());
+            }
             let ways: [ScopeSlot; KEYED_SCOPE_WAYS] = core::array::from_fn(|i| ways_c[i].into());
             let skey: ScopeKey = a.skey.into();
             let plan = plan_scope_upsert(&ways, &skey, a.u64_a, a.u64_b, a.flag_a, a.u64_c);

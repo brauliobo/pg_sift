@@ -14,7 +14,7 @@ use crate::plan::consts::{
 use crate::plan::cost::model::{SiftCardEst, SiftCardStatsView};
 use crate::plan::host::pg;
 use crate::plan::pb::core::{card_estimate_rs, card_sample_kept_rs};
-use core::{ptr, slice};
+use core::ptr;
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_cost::{card_rel_should_apply, card_shape_prune_factor};
 use sift_host::SiftError;
@@ -237,7 +237,7 @@ pub fn card_prune_rs(
         }
     }
     let (mut wsurv, mut wall) = (0.0f64, 0.0f64);
-    let samples = unsafe { slice::from_raw_parts(sv.sample, ns) };
+    let samples = unsafe { sift_pg_base::guard::opt_slice(sv.sample, ns) };
     for (g, samp) in samples.iter().enumerate() {
         let w = samp.weight as f64;
         if kept[g] {

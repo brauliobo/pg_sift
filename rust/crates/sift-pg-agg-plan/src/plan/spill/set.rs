@@ -1,7 +1,7 @@
 use crate::c::sift_host_buffile_close;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx};
 use sift_host::SiftError;
 use sift_ht::spill_plan::{
@@ -245,7 +245,7 @@ pub unsafe extern "C" fn put_cb(arg: *mut c_void, hash: u64, rec: *const u8, len
         if (*a.err).is_some() {
             return;
         }
-        let slice = slice::from_raw_parts(rec, len as usize);
+        let slice = sift_pg_base::guard::opt_slice(rec, len as usize);
         let (ss, open_files, bytes) = (&mut *a.ss, &mut *a.open_files, &mut *a.bytes);
         let res = if a.fixed_part >= 0 {
             ss.put_part(a.fixed_part as usize, slice, open_files, bytes)

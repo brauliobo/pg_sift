@@ -590,7 +590,10 @@ pub fn participants(workers: i64) -> Result<f64, SiftError> {
     )?))
 }
 pub fn inheritors(relid: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::inheritors(relid, 1)
+    pg::inheritors(
+        relid,
+        i64::from(sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()),
+    )
 }
 pub fn relation_cardinality(relid: u64, is_table: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(invoke::ptr_u32_bool(

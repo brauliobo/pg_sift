@@ -335,7 +335,9 @@ fn node_trivially_safe(mut n: *const sift_abi::PgNode) -> bool {
                 n = unsafe { sift_pg_sys::pg_relabel_arg(n.cast()).cast::<sift_abi::PgNode>() };
             }
             11 => {
-                if read::null_row(u) != 0 { return false; }
+                if read::null_row(u) != 0 {
+                    return false;
+                }
                 n = read::null_arg(u).cast_const().cast();
             }
             13 => n = read::boolean_arg(u).cast_const().cast(),
@@ -344,27 +346,38 @@ fn node_trivially_safe(mut n: *const sift_abi::PgNode) -> bool {
             18 => n = fd_ptr(n, FD_COALESCEEXPR_ARGS).cast_const(),
             9 => {
                 let (opno, opfid) = (read::op_no(u) as u32, read::op_funcid(u) as u32);
-                if opno >= FIRST_NORMAL_OID || !opfunc_trivially_safe(opfid) { return false; }
+                if opno >= FIRST_NORMAL_OID || !opfunc_trivially_safe(opfid) {
+                    return false;
+                }
                 n = read::op_args(u).cast::<sift_abi::PgNode>();
             }
             10 => {
                 let fid = read::func_id(u) as u32;
-                if !func_trivially_safe(fid) || fd_get(n, FD_FUNCEXPR_FUNCVARIADIC) != 0 { return false; }
+                if !func_trivially_safe(fid) || fd_get(n, FD_FUNCEXPR_FUNCVARIADIC) != 0 {
+                    return false;
+                }
                 n = read::func_args(u).cast::<sift_abi::PgNode>();
             }
             14 => {
                 let opno = fd_get(n, FD_SCALARARRAYOPEXPR_OPNO) as u32;
                 let opfid = fd_get(n, FD_SCALARARRAYOPEXPR_OPFUNCID) as u32;
-                if opno >= FIRST_NORMAL_OID || !opfunc_trivially_safe(opfid) { return false; }
+                if opno >= FIRST_NORMAL_OID || !opfunc_trivially_safe(opfid) {
+                    return false;
+                }
                 n = fd_ptr(n, FD_SCALARARRAYOPEXPR_ARGS).cast_const();
             }
             30 => {
                 if !node_trivially_safe(fd_ptr(n, FD_CASEEXPR_ARG).cast_const())
-                    || !node_trivially_safe(fd_ptr(n, FD_CASEEXPR_ARGS).cast_const()) { return false; }
+                    || !node_trivially_safe(fd_ptr(n, FD_CASEEXPR_ARGS).cast_const())
+                {
+                    return false;
+                }
                 n = fd_ptr(n, FD_CASEEXPR_DEFRESULT).cast_const();
             }
             31 => {
-                if !node_trivially_safe(fd_ptr(n, FD_CASEWHEN_EXPR).cast_const()) { return false; }
+                if !node_trivially_safe(fd_ptr(n, FD_CASEWHEN_EXPR).cast_const()) {
+                    return false;
+                }
                 n = fd_ptr(n, FD_CASEWHEN_RESULT).cast_const();
             }
             17 => {
@@ -373,18 +386,28 @@ fn node_trivially_safe(mut n: *const sift_abi::PgNode) -> bool {
                     || !read::agg_order(u).is_null()
                     || read::agg_kind(u) != u64::from(AGGKIND_NORMAL)
                     || read::agg_variadic(u) != 0
-                { return false; }
+                {
+                    return false;
+                }
                 if read::agg_star(u) != 0 || matches!(fnoid, 2147 | 2803 | 1841 | 1840) {
                     let flt = read::agg_filter(u);
-                    if !flt.is_null() && !node_trivially_safe(flt.cast_const().cast()) { return false; }
+                    if !flt.is_null() && !node_trivially_safe(flt.cast_const().cast()) {
+                        return false;
+                    }
                     n = read::agg_args(u).cast::<sift_abi::PgNode>();
                     continue;
                 }
                 return false;
             }
-            20 => return ptr_list_slice(n.cast()).iter().all(|&item| node_trivially_safe(u64_ptr(item))),
+            20 => {
+                return ptr_list_slice(n.cast())
+                    .iter()
+                    .all(|&item| node_trivially_safe(u64_ptr(item)));
+            }
             42 => unsafe {
-                if !sift_pg_sys::pg_rinfo_orclause(n.cast()).is_null() { return false; }
+                if !sift_pg_sys::pg_rinfo_orclause(n.cast()).is_null() {
+                    return false;
+                }
                 n = sift_pg_sys::pg_rinfo_clause(n.cast()).cast();
             },
             _ => return false,

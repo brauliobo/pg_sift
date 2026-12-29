@@ -1,9 +1,7 @@
 use super::backend;
 use super::backend::query;
 use super::misc_plan::has_agg_spec_rs;
-use super::read::{
-    clamp_row_est, dim_price, pg_cost_params, probe_run_cost_rs,
-};
+use super::read::{clamp_row_est, dim_price, pg_cost_params, probe_run_cost_rs};
 use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_APPEND as TAG_APPEND,
     PB_TAG_BITMAP_HEAP_SCAN as TAG_BITMAP_HEAP_SCAN, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,

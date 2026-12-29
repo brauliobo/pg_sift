@@ -591,11 +591,11 @@ unsafe fn build_intersect_ctx<'a>(
 ) {
     let (xdim, dim, have, pushes, has_found) = unsafe {
         (
-            slice::from_raw_parts(xdim_ptr, nd),
-            slice::from_raw_parts(dim_ptr, nd),
-            slice::from_raw_parts(have_ptr, nd),
-            slice::from_raw_parts(pushes_ptr, nd),
-            slice::from_raw_parts(has_found_ptr, nd),
+            sift_pg_base::guard::opt_slice(xdim_ptr, nd),
+            sift_pg_base::guard::opt_slice(dim_ptr, nd),
+            sift_pg_base::guard::opt_slice(have_ptr, nd),
+            sift_pg_base::guard::opt_slice(pushes_ptr, nd),
+            sift_pg_base::guard::opt_slice(has_found_ptr, nd),
         )
     };
     let ctx = IntersectCtx::new(xdim, dim, have, pushes, has_found, budget);

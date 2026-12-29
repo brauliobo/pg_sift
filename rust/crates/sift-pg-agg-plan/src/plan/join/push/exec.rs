@@ -515,11 +515,11 @@ fn push_end(node: *mut sift_abi::PgNode) -> Result<(), SiftError> {
             join_host::end_node(list_nth(cps.cast(), i)?.cast())?;
         }
         if !st.heap.is_null() {
-            join_host::close_table(st.heap, 1)?;
+            join_host::close_table(st.heap, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
             st.heap = ptr::null_mut();
         }
         if !st.index.is_null() {
-            join_host::close_index(st.index, 1)?;
+            join_host::close_index(st.index, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
             st.index = ptr::null_mut();
         }
         st.own_slot

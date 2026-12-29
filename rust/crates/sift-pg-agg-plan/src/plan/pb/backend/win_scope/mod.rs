@@ -424,9 +424,12 @@ impl ScopeRelation {
                 );
             }
         }
-        let ro = pg::relation_open(rid, 1, 0)?;
+        let ro = pg::relation_open(rid, sift_pg_base::pg::LockMode::ACCESS_SHARE, 0)?;
         let sum = if !six.is_null() {
-            let io_a = pg::index_open(fd_get(six, FD_INDEXOPTINFO_INDEXOID), 1)?;
+            let io_a = pg::index_open(
+                fd_get(six, FD_INDEXOPTINFO_INDEXOID),
+                sift_pg_base::pg::LockMode::ACCESS_SHARE,
+            )?;
             io_a
         } else {
             ptr::null_mut()
@@ -450,9 +453,9 @@ impl TableOps {
             a.bound = 0;
             return Ok(());
         }
-        let to = pg::table_open(rid, 1)?;
+        let to = pg::table_open(rid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         a.bound = bridge::tail::scope_readable(sp, to)?;
-        pg::table_close(to, 0)?;
+        pg::table_close(to, sift_pg_base::pg::LockMode::NO_LOCK)?;
         Ok(())
     }
 }
@@ -491,9 +494,9 @@ impl ScopeIndex {
                 return Ok(());
             }
         }
-        let io_a = pg::index_open(ioid, 1)?;
+        let io_a = pg::index_open(ioid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         a.valid = bridge::tail::scope_readable(sp, io_a)?;
-        pg::index_close(io_a, 0)?;
+        pg::index_close(io_a, sift_pg_base::pg::LockMode::NO_LOCK)?;
         Ok(())
     }
 }
@@ -529,13 +532,13 @@ impl BindIndex {
             a.status = 1;
             return Ok(());
         }
-        let ho = pg::table_open(to, 1)?;
+        let ho = pg::table_open(to, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         let oid = invoke::u32_ptr_int(
             sift_derived_plan_base_oid as *mut sift_abi::PgNode,
             ho,
             ioid,
         )?;
-        pg::table_close(ho, 0)?;
+        pg::table_close(ho, sift_pg_base::pg::LockMode::NO_LOCK)?;
         if oid == 0 {
             a.status = 2;
             return Ok(());
@@ -562,18 +565,18 @@ impl BindIndex {
             a.status = 0;
             return Ok(());
         }
-        let bo = pg::relation_open(oid, 1, 0)?;
+        let bo = pg::relation_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE, 0)?;
         let sr = if (sc_fl & 2) != 0 {
-            let so = pg::index_open(ioid, 1)?;
+            let so = pg::index_open(ioid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
             so
         } else {
             ptr::null_mut()
         };
         let st = bridge::tail::scope_readiness(sp, bo, sr)?;
         if !sr.is_null() {
-            pg::index_close(sr, 0)?;
+            pg::index_close(sr, sift_pg_base::pg::LockMode::NO_LOCK)?;
         }
-        pg::relation_close(bo, 0)?;
+        pg::relation_close(bo, sift_pg_base::pg::LockMode::NO_LOCK)?;
         *a = Self {
             plan: bs,
             status: 3,

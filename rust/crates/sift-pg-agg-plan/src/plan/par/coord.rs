@@ -41,17 +41,19 @@ pub unsafe extern "C" fn sift_agg_par_count_distinct(
     unsafe {
         let base = spec.cast::<u8>();
         let (naggs, agg_ptr) = (
-            *base.add(SPEC_OFF_NAGGS).cast::<i32>(),
-            *base.add(SPEC_OFF_AGG).cast::<*const u8>(),
+            core::ptr::read_unaligned(base.add(SPEC_OFF_NAGGS).cast::<i32>()),
+            core::ptr::read_unaligned(base.add(SPEC_OFF_AGG).cast::<*const u8>()),
         );
         if agg_ptr.is_null() || naggs <= 0 {
             return 0;
         }
         let mut n = 0u32;
         for j in 0..naggs as usize {
-            let kind = *agg_ptr
-                .add(j * SIFT_AGG_CALL_SIZE + CALL_OFF_KIND)
-                .cast::<u32>();
+            let kind = core::ptr::read_unaligned(
+                agg_ptr
+                    .add(j * SIFT_AGG_CALL_SIZE + CALL_OFF_KIND)
+                    .cast::<u32>(),
+            );
             if matches!(
                 kind,
                 SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT

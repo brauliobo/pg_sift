@@ -559,8 +559,8 @@ pub unsafe extern "C" fn sift_agg_rescan_child(
 pub unsafe extern "C" fn sift_agg_rescan_propagate(node: *mut sift_abi::PgNode) {
     ile_pg_entry!((), {
         let w = native::state_raw(node.cast(), 4, 0, ptr::null_mut(), 0)?;
-        let ps = u64_ptr::<c_void>(w[0]);
-        let cps = u64_ptr::<c_void>(w[1]);
+        let ps = u64_ptr::<c_void>(w.first().copied().unwrap_or(0));
+        let cps = u64_ptr::<c_void>(w.get(1).copied().unwrap_or(0));
         for i in 0..list_len(cps.cast_const().cast())? {
             rescan_child_impl(ps.cast(), list_nth(cps.cast_const().cast(), i)?)?;
         }

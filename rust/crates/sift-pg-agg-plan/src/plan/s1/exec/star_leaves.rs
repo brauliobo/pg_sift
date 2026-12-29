@@ -10,7 +10,7 @@ pub fn index_open(a0: u64) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNo
     let mut out = [ptr::null_mut::<sift_abi::PgNode>(); 4];
 
     out[0] = {
-        let ap = pg::index_open(a0, 1)?;
+        let ap = pg::index_open(a0, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         let ix = ap;
         let r2 = crate::plan::host::operations::ApStarExec {
             state: ix.cast(),
@@ -91,9 +91,9 @@ pub fn table_open(
 
     out[0] = {
         let opened = if a1 != 0 {
-            pg::table_open(a0, 1)?
+            pg::table_open(a0, sift_pg_base::pg::LockMode::ACCESS_SHARE)?
         } else {
-            pg::index_open(a0, 1)?
+            pg::index_open(a0, sift_pg_base::pg::LockMode::ACCESS_SHARE)?
         };
         let r = opened;
         let snap = fd_ptr(a2, FD_ESTATE_ES_SNAPSHOT);
@@ -234,9 +234,9 @@ pub fn close_scan(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 }
 pub fn close_source(relation: *mut sift_abi::PgNode, is_table: bool) -> Result<(), SiftError> {
     if is_table {
-        pg::table_close(relation, 1)?;
+        pg::table_close(relation, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     } else {
-        pg::index_close(relation, 1)?;
+        pg::index_close(relation, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     }
     Ok(())
 }
@@ -525,7 +525,7 @@ pub fn star_run_star_join_parts() -> Result<u64, SiftError> {
 }
 pub(crate) use pg::hash_limit;
 pub fn index_close(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    pg::index_close(a2, 1)?;
+    pg::index_close(a2, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     Ok(())
 }
 pub(crate) use pg::relation_indexes;

@@ -937,15 +937,19 @@ pub(crate) fn vn_rewrite_target_opts_impl(
     pg_list_from_ptrs(&out_nodes)
 }
 pub fn sift_vn_rewrite_aggs_opts_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = (vn_rewrite_aggs_opts_impl(r.subject as usize as *mut PgNode, r.mode != 0)?) as usize as u64;
+    r.out[0] = (vn_rewrite_aggs_opts_impl(r.subject as usize as *mut PgNode, r.mode != 0)?) as usize
+        as u64;
     Ok(())
 }
 pub fn sift_vn_rewrite_tlist_opts_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = (vn_rewrite_tlist_opts_impl(r.subject as usize as *mut PgList, r.mode != 0)?) as usize as u64;
+    r.out[0] = (vn_rewrite_tlist_opts_impl(r.subject as usize as *mut PgList, r.mode != 0)?)
+        as usize as u64;
     Ok(())
 }
 pub fn sift_vn_rewrite_target_opts_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = (vn_rewrite_target_opts_impl(r.subject as usize as *mut sift_abi::PgNode, r.mode != 0)?) as usize as u64;
+    r.out[0] =
+        (vn_rewrite_target_opts_impl(r.subject as usize as *mut sift_abi::PgNode, r.mode != 0)?)
+            as usize as u64;
     Ok(())
 }
 pub fn pgexpr_exec(e: u64) -> Result<bool, SiftError> {

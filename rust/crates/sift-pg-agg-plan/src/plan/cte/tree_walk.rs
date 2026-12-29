@@ -78,7 +78,7 @@ impl<V> DeepWalkState<V> {
     #[inline(always)]
     fn read_u64(&self, node: u64, off: usize) -> u64 {
         // SAFETY: `node` is non-zero and `off` is a valid pointer/u64 field offset from `sift_pg_layout`.
-        unsafe { *(node as *const u8).add(off).cast::<u64>() }
+        unsafe { core::ptr::read_unaligned((node as *const u8).add(off).cast::<u64>()) }
     }
 }
 
@@ -143,11 +143,12 @@ fn walk_list_rs<V: WalkVisitor>(list: u64, depth: u32, cx: &mut DeepWalkState<V>
     // SAFETY: `list` is a live PostgreSQL `List` and `cx.layout` holds its field offsets.
     let (len, elems) = unsafe {
         let base = list as *const u8;
-        let len = *base.add(cx.layout.list_length).cast::<i32>();
+        let len = core::ptr::read_unaligned(base.add(cx.layout.list_length).cast::<i32>());
         if len <= 0 {
             return false;
         }
-        let elems = *base.add(cx.layout.list_elements).cast::<*const u64>();
+        let elems =
+            core::ptr::read_unaligned(base.add(cx.layout.list_elements).cast::<*const u64>());
         (len as usize, elems)
     };
     for i in 0..len {

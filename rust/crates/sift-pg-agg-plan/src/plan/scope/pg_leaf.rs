@@ -7,8 +7,9 @@ use core::mem;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_vec::scope_plan::ScopeHost;
-pub const PG_LOCK_NO_LOCK: u64 = 0;
-pub const PG_LOCK_ACCESS_SHARE: u64 = 1;
+pub const PG_LOCK_NO_LOCK: sift_pg_base::pg::LockMode = sift_pg_base::pg::LockMode::NO_LOCK;
+pub const PG_LOCK_ACCESS_SHARE: sift_pg_base::pg::LockMode =
+    sift_pg_base::pg::LockMode::ACCESS_SHARE;
 unsafe extern "C" {
     pub static sift_agg_scope_path_methods: c_void;
     pub static sift_agg_scope_scan_methods: c_void;
@@ -320,16 +321,22 @@ pub fn text_datum_to_string(d: u64) -> Result<String, SiftError> {
     Ok(s)
 }
 #[inline]
-pub fn table_close(rel: *mut sift_abi::HostRel, lock: u64) -> Result<(), SiftError> {
+pub fn table_close(
+    rel: *mut sift_abi::HostRel,
+    lock: sift_pg_base::pg::LockMode,
+) -> Result<(), SiftError> {
     if !rel.is_null() {
-        crate::plan::host::pg::table_close(rel.cast(), lock as i64)?;
+        crate::plan::host::pg::table_close(rel.cast(), lock)?;
     }
     Ok(())
 }
 #[inline]
-pub fn index_close(rel: *mut sift_abi::HostRel, lock: u64) -> Result<(), SiftError> {
+pub fn index_close(
+    rel: *mut sift_abi::HostRel,
+    lock: sift_pg_base::pg::LockMode,
+) -> Result<(), SiftError> {
     if !rel.is_null() {
-        crate::plan::host::pg::index_close(rel.cast(), lock as i64)?;
+        crate::plan::host::pg::index_close(rel.cast(), lock)?;
     }
     Ok(())
 }
@@ -415,11 +422,17 @@ pub unsafe fn walk_plan_outs(
 pub fn copy_obj(a: u64) -> Result<u64, SiftError> {
     Ok(scope_pg::expression(a, 0, 2)?[0])
 }
-pub fn table_open(oid: u32, lock: u64) -> Result<*mut sift_abi::HostRel, SiftError> {
-    Ok(crate::plan::host::pg::table_open(u64::from(oid), lock as i64)?.cast())
+pub fn table_open(
+    oid: u32,
+    lock: sift_pg_base::pg::LockMode,
+) -> Result<*mut sift_abi::HostRel, SiftError> {
+    Ok(crate::plan::host::pg::table_open(u64::from(oid), lock)?.cast())
 }
-pub fn index_open(oid: u32, lock: u64) -> Result<*mut sift_abi::HostRel, SiftError> {
-    Ok(crate::plan::host::pg::index_open(u64::from(oid), lock as i64)?.cast())
+pub fn index_open(
+    oid: u32,
+    lock: sift_pg_base::pg::LockMode,
+) -> Result<*mut sift_abi::HostRel, SiftError> {
+    Ok(crate::plan::host::pg::index_open(u64::from(oid), lock)?.cast())
 }
 pub fn get_atttype(relid: u32, attno: i16) -> Result<u32, SiftError> {
     Ok(tail::attribute_type_of(u64::from(relid), attno as i64 as u64)? as u32)

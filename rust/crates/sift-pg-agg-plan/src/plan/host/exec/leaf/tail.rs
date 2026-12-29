@@ -196,7 +196,11 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                         && !pm.is_null()
                         && invoke::bool(ActiveSnapshotSet as *mut PgNode)? != 0
                     {
-                        invoke::ptr_u32_u32(try_index_open as *mut PgNode, a.value, 1)?
+                        invoke::ptr_u32_u32(
+                            try_index_open as *mut PgNode,
+                            a.value,
+                            sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw() as u64,
+                        )?
                     } else {
                         ptr::null_mut()
                     };

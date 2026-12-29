@@ -14,7 +14,6 @@ use crate::plan::host::cte::expressions;
 use crate::plan::host::{inspect, pg};
 use core::ffi::c_void;
 use sift_host::SiftError;
-use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
 use sift_plan_ir::cte::policy_driver::{CtePolicyHost, RelIndexLeads};
 use sift_plan_ir::pg_ast::PgPtr;
 use std::collections::HashSet;
@@ -59,7 +58,8 @@ impl CtePolicyHost for PgCteHost {
         Ok(out)
     }
     fn rel_competing_index_leads(&mut self, relid: u32) -> Result<RelIndexLeads, SiftError> {
-        let rel = expressions::table_open(u64::from(relid), ACCESS_SHARE_LOCK as u64)?;
+        let rel =
+            expressions::table_open(u64::from(relid), sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         let res = (|| -> Result<RelIndexLeads, SiftError> {
             let idxs = expressions::relation_indexes(rel)?;
             let n = p_list_len(idxs);
@@ -69,7 +69,7 @@ impl CtePolicyHost for PgCteHost {
                 let idxoid = p_list_nth_oid(idxs, i);
                 let ir = expressions::index_open(u64::from(idxoid))?;
                 let index = inspect::index_relation(ir.cast_const());
-                pg::index_close(ir, 0)?;
+                pg::index_close(ir, sift_pg_base::pg::LockMode::NO_LOCK)?;
                 if index.valid_lead {
                     let lead = index.first_key;
                     if lead == 0 {
@@ -85,7 +85,7 @@ impl CtePolicyHost for PgCteHost {
                 lead_attnos,
             })
         })();
-        let _ = pg::table_close(rel, 0);
+        let _ = pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK);
         res
     }
     fn collect_expr_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {

@@ -167,18 +167,18 @@ pub unsafe fn sift_rs_fuse_union_time(
         }
         let n = ncols as usize;
         let (au, alo, ahi, bu) = (
-            slice::from_raw_parts(a_use, n),
-            slice::from_raw_parts(a_lo, n),
-            slice::from_raw_parts(a_hi, n),
-            slice::from_raw_parts(b_use, n),
+            sift_pg_base::guard::opt_slice(a_use, n),
+            sift_pg_base::guard::opt_slice(a_lo, n),
+            sift_pg_base::guard::opt_slice(a_hi, n),
+            sift_pg_base::guard::opt_slice(b_use, n),
         );
         let (blo, bhi, ou, olo) = (
-            slice::from_raw_parts(b_lo, n),
-            slice::from_raw_parts(b_hi, n),
-            slice::from_raw_parts_mut(out_use, n),
-            slice::from_raw_parts_mut(out_lo, n),
+            sift_pg_base::guard::opt_slice(b_lo, n),
+            sift_pg_base::guard::opt_slice(b_hi, n),
+            sift_pg_base::guard::opt_slice_mut(out_use, n),
+            sift_pg_base::guard::opt_slice_mut(out_lo, n),
         );
-        let ohi = slice::from_raw_parts_mut(out_hi, n);
+        let ohi = sift_pg_base::guard::opt_slice_mut(out_hi, n);
         for s in 0..n {
             ou[s] = false;
             olo[s] = 0;

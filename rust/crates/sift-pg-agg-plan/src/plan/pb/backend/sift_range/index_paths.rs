@@ -253,9 +253,9 @@ pub fn plan_index(plan: *mut sift_abi::PgNode) -> Result<PlanIndexResult, SiftEr
     })
 }
 pub fn visible_blocks(relid: u64) -> Result<f64, SiftError> {
-    let rel = pg::table_open(relid, 0)?;
+    let rel = pg::table_open(relid, sift_pg_base::pg::LockMode::NO_LOCK)?;
     let result = invoke::u32_ptr(sift_vis_nblocks as *mut sift_abi::PgNode, rel)? as f64;
-    pg::table_close(rel, 0)?;
+    pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK)?;
     Ok(result)
 }
 pub fn leading_attribute(index: *mut sift_abi::HostIndexOptInfo) -> Result<i64, SiftError> {

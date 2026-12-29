@@ -773,7 +773,11 @@ pub unsafe extern "C" fn sift_agg_dim_keys_filter(
                     }
                     let mut fatt = xd.fatt[k] as i16;
                     if leaf::relation_kind(u64::from(fact_oid))? == u64::from(RELKIND_INDEX) {
-                        let idx = native::close_ptr(2, u64::from(fact_oid), 0)?;
+                        let idx = native::close_ptr(
+                            2,
+                            u64::from(fact_oid),
+                            sift_pg_base::pg::LockMode::NO_LOCK.as_raw() as u64,
+                        )?;
                         let im = native::relation_raw(15, idx, 0)?;
                         let natts = im[2] as i32;
                         fatt = if xd.fatt[k] <= natts {
@@ -781,7 +785,10 @@ pub unsafe extern "C" fn sift_agg_dim_keys_filter(
                         } else {
                             0
                         };
-                        leaf::close_index(idx, 0)?;
+                        leaf::close_index(
+                            idx,
+                            sift_pg_base::pg::LockMode::NO_LOCK.as_raw() as u64,
+                        )?;
                     }
                     if fatt > 0 {
                         let _ = push_key_to_leaves(plan, i32::from(xd.kcol[k]), fact, fatt)?;

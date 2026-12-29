@@ -421,7 +421,7 @@ pub fn hyb_acl_push_max(a0: u64, a1: u64) -> Result<u64, SiftError> {
     Ok(crate::plan::host::inlines::sift_hyb_acl_push_max(a0 as i64, a1 as i64) as u64)
 }
 pub fn relation_open(a0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::relation_open(a0, 1, 0)
+    pg::relation_open(a0, sift_pg_base::pg::LockMode::ACCESS_SHARE, 0)
 }
 pub fn att_not_null(a0: u64, a1: u64) -> Result<u64, SiftError> {
     Ok(unique_key::att_not_null_impl(a0 as u32, a1 as i32).map(u64::from)?)
@@ -431,7 +431,7 @@ pub fn restrictinfo_clause(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::P
 }
 pub(crate) use pg::append_unique;
 pub fn relation_close(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    pg::relation_close(a0, 1)?;
+    pg::relation_close(a0, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     Ok(())
 }
 pub fn custompath_custom_private(

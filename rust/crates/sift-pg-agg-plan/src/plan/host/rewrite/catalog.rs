@@ -376,7 +376,7 @@ pub fn page_costs(value0: u64) -> Result<u64, SiftError> {
     Ok(pg::page_costs(value0)?.random.to_bits())
 }
 pub fn index_open(value1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::index_open(value1, 1)
+    pg::index_open(value1, sift_pg_base::pg::LockMode::ACCESS_SHARE)
 }
 pub fn check_stack() -> Result<(), SiftError> {
     pg::ast_check_stack()?;
@@ -592,7 +592,7 @@ pub fn disabled(value0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(inspect::disabled(value0))
 }
 pub fn index_close(value1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    pg::index_close(value1, 0)?;
+    pg::index_close(value1, sift_pg_base::pg::LockMode::NO_LOCK)?;
     Ok(())
 }
 pub(crate) use pg::join_rel;

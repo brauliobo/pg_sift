@@ -434,9 +434,9 @@ unsafe fn recfn_next_inner(
                                     *v.valid.add(ku >> 6) |= 1u64 << (ku & 63);
                                     match ftype {
                                         JBV_STRING => {
-                                            let sl = slice::from_raw_parts(
+                                            let sl = sift_pg_base::guard::opt_slice(
                                                 kout.arg0.cast::<u8>(),
-                                                kout.i32s[1] as usize,
+                                                kout.i32s[1].max(0) as usize,
                                             );
                                             *v.data.cast::<CSiftStrView>().add(ku) =
                                                 make_strview(sl);

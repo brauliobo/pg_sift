@@ -419,12 +419,8 @@ pub(crate) fn star_pass_cost_impl(
         let child = list_nth(children.cast(), d as i32);
         let mut pi = [0u64; 6];
         let _ = path_fields(child, pi.as_mut_ptr().cast());
-        let (reads, parts, bytes) = star_dim_bytes_and_reads(
-            x,
-            d as i32,
-            f64::from_bits(pi[0]),
-            (pi[1] as i64) as f64,
-        )?;
+        let (reads, parts, bytes) =
+            star_dim_bytes_and_reads(x, d as i32, f64::from_bits(pi[0]), (pi[1] as i64) as f64)?;
         let ca = sift_pg_base::req!(planner::StripDisableCost; arg0: child).run()?;
         *slot = SiftRsStarDimPassIn {
             reads,
@@ -435,9 +431,8 @@ pub(crate) fn star_pass_cost_impl(
     }
     let seq_cost = f64::from_bits(page_cost_or_alignment(1usize as *const sift_abi::PgNode));
     let mut cost = 0.0f64;
-    if unsafe {
-        sift_rs_star_pass_cost(dims.as_ptr(), n as u32, scan, seq_cost, passes, &mut cost)
-    } {
+    if unsafe { sift_rs_star_pass_cost(dims.as_ptr(), n as u32, scan, seq_cost, passes, &mut cost) }
+    {
         Ok(cost)
     } else {
         Ok(-1.0)

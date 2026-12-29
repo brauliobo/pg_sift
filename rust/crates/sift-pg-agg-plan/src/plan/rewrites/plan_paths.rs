@@ -148,8 +148,7 @@ pub fn add_join_path_impl(
             refuse_single_rows(AGG_REFUSE_FORMAT, lack, tuples)?;
             return Ok(());
         }
-        let floor_g =
-            crate::plan::unnest::plan_cost::unnest_floor_groups_impl(p.cast(), pg_rows)?;
+        let floor_g = crate::plan::unnest::plan_cost::unnest_floor_groups_impl(p.cast(), pg_rows)?;
         let sg_est =
             crate::plan::pb::price::sets_groups_rs(p.cast(), group_exprs.cast(), input_rows, true)?;
         let sg_raw = crate::plan::pb::price::sets_groups_rs(

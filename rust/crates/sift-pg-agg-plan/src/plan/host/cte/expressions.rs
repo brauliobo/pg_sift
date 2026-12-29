@@ -212,9 +212,9 @@ cte_expr_ops! {
     make_string(node: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::make_string(node.raw.cast(), 1)?));
     make_integer(node: u64) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::make_integer(node as i64)?));
     grouping_set(node: u64, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::grouping_set( node as i64, other.raw.cast(), -1, )?));
-    table_open(node: u64, other: u64) -> Result<*mut sift_abi::PgNode, SiftError> => pg::table_open(node, other as i64);
+    table_open(node: u64, lock: sift_pg_base::pg::LockMode) -> Result<*mut sift_abi::PgNode, SiftError> => pg::table_open(node, lock);
     relation_indexes(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => pg::relation_indexes(node);
-    index_open(node: u64) -> Result<*mut sift_abi::PgNode, SiftError> => pg::index_open(node, 1);
+    index_open(node: u64) -> Result<*mut sift_abi::PgNode, SiftError> => pg::index_open(node, sift_pg_base::pg::LockMode::ACCESS_SHARE);
     attrmap(node: u64) -> Result<*mut sift_abi::PgNode, SiftError> => pg::ast_attrmap(node as i64);
     column_default(node: *mut sift_abi::PgNode, other: u64) -> Result<*mut sift_abi::PgNode, SiftError> => pg::column_default(node, other as i64);
 }
