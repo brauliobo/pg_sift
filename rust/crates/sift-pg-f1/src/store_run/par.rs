@@ -60,7 +60,7 @@ pub(crate) unsafe fn sift_rs_f1_par_begin(
         let mut key_scan: SiftF1ScanC = if !index.is_null() {
             f1_key_scan_impl(index, keys.cast(), nkeys, spec.cast())?
         } else {
-            core::mem::zeroed()
+            sift_pg_base::zero::FromZeros::new_zeroed()
         };
         if !index.is_null() {
             f1_star_prunes_impl(index, star, &mut key_scan)?;
@@ -107,7 +107,7 @@ pub(crate) unsafe fn f1_par_plan_impl(
         let rref = pg_alloc(ptr::null_mut(), size_of::<CSiftParPartHdr>(), 8, true)?
             as *mut CSiftParPartHdr;
         (*rref).ngranules = nsb;
-        *out = core::mem::zeroed();
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         out.refs = rref.cast();
         out.ref_bytes = size_of::<CSiftParPartHdr>();
         out.nrefs = c_int::from(nsb != 0);
@@ -200,16 +200,16 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
         };
         for sb in 0..ngran {
             let uz = &mut *out.add(sb as usize);
-            *uz = core::mem::zeroed();
+            *uz = sift_pg_base::zero::FromZeros::new_zeroed();
             uz.exact = true;
             rd_begin_try(rd, src.cast(), sb, sb + 1, ptr::null(), 0)?;
             loop {
-                let mut unit: SiftSrcUnitC = core::mem::zeroed();
+                let mut unit: SiftSrcUnitC = sift_pg_base::zero::FromZeros::new_zeroed();
                 let has = rd_next_try(rd, src.cast(), &mut unit)?;
                 if !has {
                     break;
                 }
-                let mut z: SiftSrcZoneC = core::mem::zeroed();
+                let mut z: SiftSrcZoneC = sift_pg_base::zero::FromZeros::new_zeroed();
                 rd_zone_try(rd, src.cast(), &unit, leaf, &mut z)?;
                 uz.exact &= !z.inexact;
                 if z.nvals > z.nnull {

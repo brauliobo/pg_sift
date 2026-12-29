@@ -64,6 +64,7 @@ struct OrdMark {
     isnull: bool,
     tid: CItemPointerData,
 }
+sift_pg_base::from_zeros!(OrdMark);
 #[repr(C)]
 struct ColOrd {
     cxt: *mut HostMemCtx,
@@ -362,7 +363,7 @@ unsafe fn ord_next_group(o: *mut ColOrd, err: &mut SiftErrBuf) -> Result<bool, S
             sift_r3_mcxt_reset((*o).gcxt[(*o).gsel]);
             return Ok(false);
         }
-        let mut b = core::mem::zeroed::<SiftOrdBoundC>();
+        let mut b = <SiftOrdBoundC as sift_pg_base::zero::FromZeros>::new_zeroed();
         b.npin = 1;
         b.pinleaf[0] = (*o).gleaf;
         b.pinval[0] = (*o).gcur;
@@ -645,7 +646,7 @@ pub(crate) unsafe fn ordered_next_impl(
             let m = if (*o).mfile.is_null() {
                 *(*o).mark.add(i as usize)
             } else {
-                let mut tmp = core::mem::zeroed::<OrdMark>();
+                let mut tmp = <OrdMark as sift_pg_base::zero::FromZeros>::new_zeroed();
                 let off = (((*o).mbase + i as u64) as usize * size_of::<OrdMark>()) as i64;
                 check_status(sift_host_buffile_seek((*o).mfile.cast(), 0, off, 0, err))?;
                 check_status(sift_host_buffile_read_exact(
@@ -683,7 +684,7 @@ pub(crate) unsafe fn ordered_next_impl(
         }
         if !(*o).sort.is_null() {
             let (mut g, mut key, mut isnull) = (0i64, 0i64, false);
-            let mut tid = core::mem::zeroed::<CItemPointerData>();
+            let mut tid = <CItemPointerData as sift_pg_base::zero::FromZeros>::new_zeroed();
             let mut has = false;
             try_res(
                 ord_sort_next_pg_try(
@@ -749,7 +750,7 @@ pub(crate) unsafe fn ordered_next_impl(
         let want_itup = ord_want_itup(scan);
         loop {
             let (mut key, mut isnull) = (0i64, false);
-            let mut tid = core::mem::zeroed::<CItemPointerData>();
+            let mut tid = <CItemPointerData as sift_pg_base::zero::FromZeros>::new_zeroed();
             let mut st;
             if (*o).ahead {
                 key = (*o).a_key;

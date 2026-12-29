@@ -354,18 +354,7 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
             let tbls = host_out(ptr::null_mut(), |o, eb| {
                 sift_rs_col_hear_tables(heapoid, ctid, o, eb)
             })?;
-            let n = if tbls.is_null() {
-                0
-            } else {
-                *(tbls.byte_add(4).cast::<c_int>())
-            };
-            let cells = if tbls.is_null() {
-                ptr::null()
-            } else {
-                *(tbls.byte_add(16).cast::<*const u64>())
-            };
-            for i in 0..(n.max(0) as usize) {
-                let tbl = (*cells.add(i)) as u32;
+            for tbl in sift_pg_base::pg::list_oids(tbls.cast()) {
                 host_result!(sift_rs_col_drain_writers(tbl, SHARE_ROW_EXCLUSIVE_LOCK))?;
             }
         }

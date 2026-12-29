@@ -146,7 +146,8 @@ unsafe extern "C" fn head_offer_tramp(
     unsafe {
         pg_global::result(|| {
             let h = &mut *arg.cast::<HeadSink>();
-            let mut ents: [SiftCHeadEntC; SIFT_CRUN_HEAD_MAX as usize] = core::mem::zeroed();
+            let mut ents: [SiftCHeadEntC; SIFT_CRUN_HEAD_MAX as usize] =
+                sift_pg_base::zero::FromZeros::new_zeroed();
             let r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 13, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut(), i32s_3: h.leaf, b1: h.desc, u32s_0: h.want, p3: ents.as_mut_ptr()).try_run()?;
             if !r.b0 {
                 out = false;

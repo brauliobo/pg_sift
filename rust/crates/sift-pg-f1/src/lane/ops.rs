@@ -424,19 +424,14 @@ pub(crate) unsafe extern "C" fn open_first_cb(
     a: *mut c_void,
 ) {
     unsafe {
-        let nsegs = ptr::read_unaligned(d.byte_add(4).cast::<u16>()) as usize;
-        let segs_ptr = d.byte_add(8).cast::<CSiftSegEntry>();
-        let segs = if nsegs == 0 {
-            &[]
-        } else {
-            core::slice::from_raw_parts(segs_ptr, nsegs)
-        };
+        let dir = d.cast::<crate::store::types::CSiftF1DirHeader>();
+        let nsegs = crate::store::types::CSiftF1DirHeader::nsegs(dir) as usize;
+        let segs_ptr = crate::store::types::CSiftF1DirHeader::segs_mut_ptr::<CSiftSegEntry>(dir);
+        let segs = sift_pg_base::guard::opt_slice(segs_ptr, nsegs);
         if !segs_have_layout(segs) {
             let s = &*(a.cast::<LaneSwapArg>());
-            ptr::write_unaligned(
-                m.byte_add(SIFT_META_OFF_ANALYZER_HASH).cast::<u32>(),
-                s.hash,
-            );
+            let meta = m.cast::<crate::store::types::CSiftF1MetaPage>();
+            ptr::write_unaligned(&raw mut (*meta).analyzer_hash, s.hash);
         }
         swap_active_cb(m, d, x, a);
     }

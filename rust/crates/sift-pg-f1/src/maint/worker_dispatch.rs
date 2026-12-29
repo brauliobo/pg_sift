@@ -117,7 +117,7 @@ pub(super) unsafe fn prepare_promotion(
             records: 0,
             start: sift_cpg_now_ts(),
             rw: *pagg_ptr,
-            xw: core::mem::zeroed(),
+            xw: sift_pg_base::zero::FromZeros::new_zeroed(),
             stamps: SiftScopeStampsC::default(),
             st: ptr::null_mut(),
             ba: ptr::null_mut(),

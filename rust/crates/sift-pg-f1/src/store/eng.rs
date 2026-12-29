@@ -340,8 +340,8 @@ pub unsafe extern "C" fn sift_colk_rows_within(
     hi: *const SiftBound,
 ) -> bool {
     let (_, _, _, ncut, _) = cseg_meta_query(seg.cast());
-    let mut first: SiftBound = unsafe { core::mem::zeroed() };
-    let mut last: SiftBound = unsafe { core::mem::zeroed() };
+    let mut first: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
+    let mut last: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
     if !unsafe { sift_colk_segment_bound(seg, false, &mut first) }
         || !unsafe { sift_colk_segment_bound(seg, true, &mut last) }
     {
@@ -582,9 +582,8 @@ pub unsafe fn sift_colk_run_rows(
         qa.read();
         let (max_unit, mut rows) = (qa.i3 as u64, 0u64);
         for i in 0..n as usize {
-            rows += u64::from(ptr::read_unaligned(
-                (*in_batches.add(i)).byte_add(20).cast::<u32>(),
-            ));
+            let batch = (*in_batches.add(i)).cast::<crate::core::SiftColBatchC>();
+            rows += u64::from(ptr::read_unaligned(&raw const (*batch).nrows));
         }
         (rows / n as u64).min(max_unit) as u32
     }

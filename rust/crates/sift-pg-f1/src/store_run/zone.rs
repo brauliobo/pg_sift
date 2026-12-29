@@ -25,7 +25,7 @@ pub unsafe extern "C" fn sift_f1_spec_scan(
 ) -> SiftF1ScanC {
     unsafe {
         let mut out: SiftF1ScanC = if scan.is_null() {
-            core::mem::zeroed()
+            sift_pg_base::zero::FromZeros::new_zeroed()
         } else {
             *scan
         };
@@ -117,7 +117,7 @@ unsafe fn str_key(
             8,
             true,
         )? as *mut SiftColValueC;
-        *out = core::mem::zeroed();
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         out.leaf = lr.id;
         out.strs = strs;
         for i in 0..(n.max(0) as usize) {
@@ -152,7 +152,7 @@ pub(crate) unsafe fn f1_key_scan_impl(
             + 1;
         let prunes = pg_alloc(ptr::null_mut(), cap * size_of::<SiftSrcPruneC>(), 8, true)?
             as *mut SiftSrcPruneC;
-        let mut scan: SiftF1ScanC = core::mem::zeroed();
+        let mut scan: SiftF1ScanC = sift_pg_base::zero::FromZeros::new_zeroed();
         scan.prunes = prunes;
         let lay = rd_layout_try(f1_idx_reader_ptr(), index)?;
         let indexoid = crate::col::pg_prim::sift_cpg_rel_oid(index);
@@ -234,7 +234,8 @@ pub(crate) unsafe fn f1_star_prunes_impl(
         }
         const MAX_ZONE_PUSHES: usize = SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
         let mut att: [c_int; MAX_ZONE_PUSHES] = [0; MAX_ZONE_PUSHES];
-        let mut push: [SiftStarPushC; MAX_ZONE_PUSHES] = core::mem::zeroed();
+        let mut push: [SiftStarPushC; MAX_ZONE_PUSHES] =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let np = star_attr_pushes_try(star, att.as_mut_ptr(), push.as_mut_ptr())?;
         if np == 0 {
             return Ok(());
@@ -388,7 +389,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_arms(
         let scan: SiftF1ScanC = if !index.is_null() {
             f1_key_scan_impl(index, keys.cast(), nkeys, ptr::null())?
         } else {
-            core::mem::zeroed()
+            sift_pg_base::zero::FromZeros::new_zeroed()
         };
         zone_scan_arms_try(cohort, arms, heap, index, keys, nkeys, snap, &scan)
     }

@@ -609,7 +609,7 @@ fn spec_of_blobs(
     eblob: &[u8],
     format: i32,
 ) -> Option<SiftCPaggSpecC> {
-    let mut spec: SiftCPaggSpecC = unsafe { core::mem::zeroed() };
+    let mut spec: SiftCPaggSpecC = sift_pg_base::zero::FromZeros::new_zeroed();
     spec.fixed = true;
     spec.rfixed = true;
     spec.max_groups = SIFT_PAGG_CUBE_GROUPS;

@@ -71,7 +71,8 @@ unsafe fn set_entry(
             false,
         )? as *mut SiftSrcPruneC;
         for i in 0..nranges {
-            let mut bd: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = core::mem::zeroed();
+            let mut bd: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] =
+                sift_pg_base::zero::FromZeros::new_zeroed();
             let nb = srcfold_range_try(quals.cast(), set, i, bd.as_mut_ptr())?;
             let ands = pg_alloc(
                 ptr::null_mut(),
@@ -179,7 +180,8 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(
             8,
             true,
         )? as *mut SiftSrcPruneC;
-        let mut bound: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = core::mem::zeroed();
+        let mut bound: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let mut nb: c_int = 0;
         if !quals.is_null() {
             nb = srcfold_bounds_try(quals.cast(), bound.as_mut_ptr())?;

@@ -46,7 +46,7 @@ pub(super) fn look_slot(l: &DictLookC, pos: u32) -> *mut BisectSlotC {
     unsafe {
         let sl = l.slots.cast::<SiftCBisectSlotsC>();
         let idx = ((pos.wrapping_mul(0x9E37_79B1u32)) >> 8) & (*sl).mask;
-        sl.byte_add(4).cast::<BisectSlotC>().add(idx as usize)
+        sl.add(1).cast::<BisectSlotC>().add(idx as usize)
     }
 }
 pub(super) unsafe fn look_perm(l: *const DictLookC, pos: u32) -> Result<u32, SiftError> {
@@ -168,11 +168,7 @@ pub(super) unsafe fn sorted_range(
     c: &SiftColValueC,
 ) -> Result<(u32, u32), SiftError> {
     unsafe {
-        let key = if c.len == 0 {
-            &[][..]
-        } else {
-            core::slice::from_raw_parts(c.as_str_ptr(), c.len as usize)
-        };
+        let key = sift_pg_base::guard::opt_slice(c.as_str_ptr(), c.len as usize);
         let n = (*l).n;
         match op as u32 {
             SIFT_COL_CMP_LT => Ok((0, sorted_bound(l, key, false)?)),
@@ -212,11 +208,7 @@ pub(super) unsafe fn look_find_hash(
         let fp = (h as u32) & (u32::MAX >> cb);
         let mut i = cdict_hash_pos(h, ns);
         let mut win = [0u32; HASH_WINDOW as usize];
-        let needle = if len == 0 {
-            &[][..]
-        } else {
-            core::slice::from_raw_parts(s.cast::<u8>(), len as usize)
-        };
+        let needle = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
         let mut probed = 0u32;
         while probed < ns {
             let k = HASH_WINDOW.min(ns - i);
@@ -251,11 +243,7 @@ pub(super) unsafe fn look_find_hash(
                 };
                 sift_cseg_dict_spent(lr.seg.cast(), lr.col, cost);
                 if slen == len {
-                    let hay = if slen == 0 {
-                        &[][..]
-                    } else {
-                        core::slice::from_raw_parts(str_ptr.cast::<u8>(), slen as usize)
-                    };
+                    let hay = sift_pg_base::guard::opt_slice(str_ptr.cast::<u8>(), slen as usize);
                     if hay == needle {
                         return Ok(i64::from(code));
                     }
@@ -472,11 +460,7 @@ pub(super) unsafe fn dict_places(
     unsafe {
         look_cache(&mut *l);
         if (op as u32) == SIFT_COL_CMP_EQ {
-            let key = if c.len == 0 {
-                &[][..]
-            } else {
-                core::slice::from_raw_parts(c.as_str_ptr(), c.len as usize)
-            };
+            let key = sift_pg_base::guard::opt_slice(c.as_str_ptr(), c.len as usize);
             let from = sorted_bound(l, key, false)?;
             let to = if from < (*l).n && sorted_cmp(l, from, key)? == Ordering::Equal {
                 from + 1

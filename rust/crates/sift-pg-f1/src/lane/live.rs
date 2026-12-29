@@ -602,9 +602,10 @@ pub(crate) unsafe extern "C" fn live_set_dirty_cb(
     arg: *mut c_void,
 ) {
     unsafe {
-        let target = *(arg.cast::<u64>());
-        let nsegs = ptr::read_unaligned(d.byte_add(4).cast::<u16>()) as usize;
-        let segs = d.byte_add(8).cast::<CSiftSegEntry>();
+        let target = ptr::read_unaligned(arg.cast::<u64>());
+        let dir = d.cast::<crate::store::types::CSiftF1DirHeader>();
+        let nsegs = crate::store::types::CSiftF1DirHeader::nsegs(dir) as usize;
+        let segs = crate::store::types::CSiftF1DirHeader::segs_mut_ptr::<CSiftSegEntry>(dir);
         for i in 0..nsegs {
             if (*segs.add(i)).generation == target {
                 (*segs.add(i)).flags |= SIFT_SEG_DIRTY;

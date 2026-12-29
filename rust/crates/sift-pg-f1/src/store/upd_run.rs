@@ -570,8 +570,9 @@ pub fn store_update_rs(
             let _ = da.call(err);
         }
         if !published.is_null() {
-            ptr::write_unaligned(published.byte_add(752).cast::<i32>(), 0);
-            ptr::write_unaligned(published.byte_add(768).cast::<i32>(), 0);
+            let wt = published.cast::<crate::store::types::CSiftF1WriteTarget>();
+            ptr::write_unaligned(&raw mut (*wt).nspare, 0);
+            ptr::write_unaligned(&raw mut (*wt).ntaken, 0);
         }
         if plan.flbuf != INVALID_BUFFER {
             UnlockReleaseBuffer(plan.flbuf);

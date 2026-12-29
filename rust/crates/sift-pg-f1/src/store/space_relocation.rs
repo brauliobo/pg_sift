@@ -445,8 +445,9 @@ pub(crate) fn cut_say_skipped_rs(
 pub(crate) unsafe extern "C" fn stamp_shrink_cb(m: *mut c_void, arg: *mut c_void) -> bool {
     unsafe {
         let n = &*(arg.cast::<ShrinkNote>());
-        let sb_p = m.byte_add(698).cast::<u16>();
-        let ls_p = m.byte_add(680).cast::<i64>();
+        let mp = m.cast::<crate::store::types::CSiftF1MetaPage>();
+        let sb_p = &raw mut (*mp).shrink_blocked;
+        let ls_p = &raw mut (*mp).last_shrink;
         if ptr::read_unaligned(sb_p) == n.why && n.shrunk == 0 {
             return false;
         }

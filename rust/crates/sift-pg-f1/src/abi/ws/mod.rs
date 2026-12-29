@@ -207,6 +207,7 @@ pub struct SiftSrcZoneC {
     pub nnull: u32,
     pub inexact: bool,
 }
+sift_pg_base::from_zeros!(SiftSrcUnitC, SiftSrcZoneC);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcUnitAggC {

@@ -492,9 +492,10 @@ pub(crate) unsafe extern "C" fn rekey_cb(
     arg: *mut c_void,
 ) {
     unsafe {
+        let mp = m.cast::<crate::store::types::CSiftF1MetaPage>();
         ptr::write_unaligned(
-            m.byte_add(SIFT_META_OFF_ANALYZER_HASH).cast::<u32>(),
-            *(arg.cast::<u32>()),
+            &raw mut (*mp).analyzer_hash,
+            ptr::read_unaligned(arg.cast::<u32>()),
         );
     }
 }

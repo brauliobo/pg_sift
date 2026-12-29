@@ -21,9 +21,10 @@ pub(crate) unsafe fn sift_r3_dir_segs_raw_ptr(
     nsegs_out: &mut c_int,
 ) -> *mut SiftSegEntry {
     unsafe {
-        let n = i32::from(ptr::read_unaligned(dir.byte_add(4).cast::<u16>()));
+        let hdr = dir.cast::<crate::store::types::CSiftF1DirHeader>();
+        let n = i32::from(crate::store::types::CSiftF1DirHeader::nsegs(hdr));
         *nsegs_out = n;
-        dir.byte_add(8).cast::<SiftSegEntry>()
+        crate::store::types::CSiftF1DirHeader::segs_mut_ptr::<SiftSegEntry>(hdr)
     }
 }
 pub(crate) unsafe fn sift_r3_sort_pg_begin(

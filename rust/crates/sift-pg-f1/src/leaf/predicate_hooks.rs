@@ -100,20 +100,16 @@ pub(crate) unsafe fn rd_filter_types_try(
 }
 #[inline]
 pub(crate) unsafe fn list_length(l: *const sift_abi::PgList) -> c_int {
-    if l.is_null() {
-        return 0;
-    }
-    unsafe { *(l.byte_add(4).cast::<c_int>()) }
+    // SAFETY: caller passes null or a valid PostgreSQL `List`.
+    unsafe { sift_pg_base::pg::list_len(l) as c_int }
 }
 #[inline]
 pub(crate) unsafe fn list_nth(l: *const sift_abi::PgList, i: c_int) -> *mut c_void {
-    if l.is_null() {
+    if i < 0 {
         return ptr::null_mut();
     }
-    unsafe {
-        let cells = *(l.byte_add(16).cast::<*const *mut c_void>());
-        *cells.add(i as usize)
-    }
+    // SAFETY: caller passes null or a valid PostgreSQL pointer `List`.
+    unsafe { sift_pg_base::pg::list_nth::<c_void>(l, i as usize).unwrap_or(ptr::null_mut()) }
 }
 pub(crate) unsafe fn list_path_prefix_eq_try(
     path: *const sift_abi::PgList,

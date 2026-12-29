@@ -524,8 +524,9 @@ pub(crate) unsafe extern "C" fn swap_tomb_cb(
 ) {
     unsafe {
         let s = &*(a.cast::<TombSwap>());
-        let nsegs = ptr::read_unaligned(d.byte_add(4).cast::<u16>()) as usize;
-        let segs = d.byte_add(8).cast::<CSiftSegEntry>();
+        let dir = d.cast::<crate::store::types::CSiftF1DirHeader>();
+        let nsegs = crate::store::types::CSiftF1DirHeader::nsegs(dir) as usize;
+        let segs = crate::store::types::CSiftF1DirHeader::segs_mut_ptr::<CSiftSegEntry>(dir);
         for i in 0..nsegs {
             if (*segs.add(i)).generation == s.old_gen {
                 *segs.add(i) = s.fresh;
@@ -661,9 +662,10 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
         let final_kept = kept_before + u64::from(ntail);
         *kept_out = final_kept;
         let mut relext = Vec::with_capacity(nbuilt.max(0) as usize + text.len());
-        if nbuilt > 0 && !built.is_null() {
-            relext.extend_from_slice(core::slice::from_raw_parts(built, nbuilt as usize));
-        }
+        relext.extend_from_slice(sift_pg_base::guard::opt_slice(
+            built,
+            nbuilt.max(0) as usize,
+        ));
         relext.extend_from_slice(&text);
         let chg = CSiftDirChange {
             fn_cb: Some(swap_tomb_cb),

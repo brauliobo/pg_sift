@@ -242,7 +242,7 @@ pub(crate) fn store_meta_minor_rs(
 pub(crate) unsafe extern "C" fn stamp_minor_cb(m: *mut c_void, a: *mut c_void) -> bool {
     unsafe {
         let ma = &mut *(a.cast::<MinorArg>());
-        let mp = m.byte_add(6).cast::<u16>();
+        let mp = &raw mut (*m.cast::<crate::store::types::CSiftF1MetaPage>()).format_minor;
         let cur = ptr::read_unaligned(mp);
         if cur >= ma.target {
             return false;
@@ -367,9 +367,9 @@ pub(crate) unsafe fn f1lt_hotm_spill_rs(
         *hotm_slot = ptr::null_mut();
         let links = a.p1.cast::<CHotLink>();
         let n = a.n1 as usize;
-        if n > 0 && !links.is_null() {
-            let sl = core::slice::from_raw_parts_mut(links, n);
-            sift_host::sort::sort_unstable_by_key(&mut sl[..], |x| x.succ);
+        let sl = sift_pg_base::guard::opt_slice_mut(links, n);
+        if !sl.is_empty() {
+            sift_host::sort::sort_unstable_by_key(sl, |x| x.succ);
         }
         let st = f1lt_srun_add_rs(hotspilled, links.cast(), n as u64, err);
         sift_pg_base::guard::free_opt(links);

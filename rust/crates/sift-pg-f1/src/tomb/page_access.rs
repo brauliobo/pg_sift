@@ -170,8 +170,9 @@ pub(crate) unsafe extern "C" fn set_tomb_fmt_cb(
 ) {
     unsafe {
         let fmt = *(a.cast::<u8>());
-        let nsegs = ptr::read_unaligned(d.byte_add(4).cast::<u16>()) as usize;
-        let segs = d.byte_add(8).cast::<CSiftSegEntry>();
+        let dir = d.cast::<crate::store::types::CSiftF1DirHeader>();
+        let nsegs = crate::store::types::CSiftF1DirHeader::nsegs(dir) as usize;
+        let segs = crate::store::types::CSiftF1DirHeader::segs_mut_ptr::<CSiftSegEntry>(dir);
         for i in 0..nsegs {
             let e = &mut *segs.add(i);
             if e.kind == sift_f1_store::dir_substrate::wire::SiftSegKind::Tomb as u8

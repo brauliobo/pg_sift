@@ -224,7 +224,7 @@ pub(crate) unsafe fn lane_npages_try(
 ) -> Result<u64, SiftError> {
     // SAFETY: caller passes valid index and entry pointers.
     unsafe {
-        let mut hdr = core::mem::zeroed();
+        let mut hdr = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_base::guard::call_host(|err| {
             crate::lane::ops::lane_read_header_rs(index, &*entry.cast(), &mut hdr, err)
         })?;

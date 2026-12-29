@@ -29,12 +29,13 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
             *out = rd_open_try(rd, rels.heap, ptr::null_mut(), snap, cx, view)?;
             return Ok(());
         }
-        let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = core::mem::zeroed();
+        let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let mut nbound: c_int = 0;
         if !quals.is_null() && range.is_null() {
             nbound = srcfold_bounds_try(quals.cast(), bounds.as_mut_ptr())?;
         }
-        let mut keys: SiftKeyRangeC = core::mem::zeroed();
+        let mut keys: SiftKeyRangeC = sift_pg_base::zero::FromZeros::new_zeroed();
         let has_keys = nbound > 0
             && open_reader_key_range_try(rels.rel, bounds.as_ptr(), nbound, s.cast(), &mut keys)?;
         let keys_ptr = if has_keys {
@@ -231,7 +232,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 };
                 (*sp).jleaf[i] = jl;
                 if present {
-                    let mut st_src: SiftSrcStatsC = core::mem::zeroed();
+                    let mut st_src: SiftSrcStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
                     rd_stats_try(rd, rels.rel, &mut st_src)?;
                     let lid = (*jl).id as usize;
                     (*sp).jrootless[i] = st_src.rootless[lid] > 0.0;
@@ -381,7 +382,7 @@ pub(crate) unsafe fn f1_source_open_impl(
     scan_ptr: *const SiftF1ScanC,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let none: SiftF1ScanC = core::mem::zeroed();
+        let none: SiftF1ScanC = sift_pg_base::zero::FromZeros::new_zeroed();
         let scan = if scan_ptr.is_null() {
             &none
         } else {

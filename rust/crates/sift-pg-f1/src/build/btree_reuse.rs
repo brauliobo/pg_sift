@@ -160,8 +160,8 @@ unsafe fn colb_old_open(
                     )?
                 };
                 let cap = nsegs.max(1) as usize;
-                let mut in_buf: Vec<SiftSegEntry> = vec![unsafe { core::mem::zeroed() }; cap];
-                let mut bf_buf: Vec<SiftSegEntry> = vec![unsafe { core::mem::zeroed() }; cap];
+                let mut in_buf: Vec<SiftSegEntry> = vec![SiftSegEntry::default(); cap];
+                let mut bf_buf: Vec<SiftSegEntry> = vec![SiftSegEntry::default(); cap];
                 let mut nin = 0;
                 let mut nbuf = 0;
                 let mut why = ptr::null();
@@ -285,7 +285,8 @@ unsafe fn colb_old_build(
             }
             let n_base = o.in_segs.len();
             let n_bufs = o.buffers.len();
-            let mut in_arr: Vec<SiftSegEntry> = vec![core::mem::zeroed(); (n_base + n_bufs).max(1)];
+            let mut in_arr: Vec<SiftSegEntry> =
+                vec![SiftSegEntry::default(); (n_base + n_bufs).max(1)];
             for i in 0..n_base {
                 in_arr[i] = o.in_segs[i];
             }

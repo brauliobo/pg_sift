@@ -643,7 +643,7 @@ pub unsafe extern "C" fn sift_col_amcostestimate(
     unsafe {
         let rp = pg::path_info(path.cast());
         let rii = pg::index_info(rp.0, false, false);
-        let mut ctx: CErrCtx = core::mem::zeroed();
+        let mut ctx: CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_errctx_push(&mut ctx, rii.7);
         pg_global::result(|| {
             sift_rs_col_amcostestimate(

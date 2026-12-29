@@ -473,7 +473,8 @@ pub unsafe fn sift_rs_f1_check_dir_payload(
     }
 }
 pub unsafe extern "C" fn sift_dir_cap(meta: *const SiftMetaPageData) -> i32 {
-    let flags = unsafe { ptr::read_unaligned(meta.byte_add(20).cast::<u32>()) };
+    let mp = meta.cast::<crate::store::types::CSiftF1MetaPage>();
+    let flags = unsafe { ptr::read_unaligned(&raw const (*mp).flags) };
     if (flags & SIFT_COL_META_FLAG) != 0 {
         SIFT_DIR_WIDE_MAX as i32
     } else {

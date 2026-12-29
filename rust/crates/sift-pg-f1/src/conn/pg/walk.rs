@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
 ) -> Result<(), SiftError> {
     unsafe {
         let im = rel_meta_info(index)?;
-        let mut ctx: CErrCtx = core::mem::zeroed();
+        let mut ctx: CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_errctx_push(&mut ctx, im.oid);
         let inner = (|| -> Result<(), SiftError> {
             let rsi =
@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_r3_conn_gen_of(
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
     let im = unsafe { rel_meta_info(index)? };
-    let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
+    let mut ctx: CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe { sift_errctx_push(&mut ctx, im.oid) };
     let inner = (|| -> Result<(), SiftError> {
         tombs_flush_impl()?;
@@ -154,12 +154,12 @@ pub(crate) unsafe fn sift_r3_conn_walk_begin(
         let mut h = Box::new(ConnWalkHandle {
             cx: walkcx,
             relid: im.oid,
-            walk: core::mem::zeroed(),
+            walk: sift_pg_base::zero::FromZeros::new_zeroed(),
             pages: ptr::null_mut(),
             mt: SiftMemTrackerC::default(),
             i: 0,
         });
-        let mut ctx: CErrCtx = core::mem::zeroed();
+        let mut ctx: CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_errctx_push(&mut ctx, im.oid);
         let inner = (|| -> Result<(), SiftError> {
             pg_mem_init_sub(&mut h.mt, c"col_conn_changed", walkcx, 32 * 1024)?;
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_next(
     has_out: &mut bool,
 ) -> Result<(), SiftError> {
     let h = unsafe { &mut *walk };
-    let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
+    let mut ctx: CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe { sift_errctx_push(&mut ctx, h.relid) };
     let mut rec_p = ptr::null();
     let mut eb2 = SiftErrBuf::default();

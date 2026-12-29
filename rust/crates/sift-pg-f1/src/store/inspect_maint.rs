@@ -269,7 +269,8 @@ pub(crate) unsafe extern "C" fn stamp_q_cb(
     _a: *mut c_void,
 ) {
     unsafe {
-        let p = m.byte_add(20).cast::<u32>();
+        let mp = m.cast::<crate::store::types::CSiftF1MetaPage>();
+        let p = &raw mut (*mp).flags;
         ptr::write_unaligned(p, ptr::read_unaligned(p) | SIFT_META_QUARANTINED);
     }
 }
