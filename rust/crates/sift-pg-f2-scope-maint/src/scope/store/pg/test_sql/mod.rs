@@ -683,7 +683,7 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize 
             })
         };
         let rel = oa_p0;
-        let mut meta: SiftScopeMetaC = core::mem::zeroed();
+        let mut meta: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
         let opened = if sift_pg_w5b_rel_is_scope_am(rel.cast()) {
             let idx = sift_pg_sys::pg_relation_index(rel.cast());
             let hoid = if idx.is_null() {

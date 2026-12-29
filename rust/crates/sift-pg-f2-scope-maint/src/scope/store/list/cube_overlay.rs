@@ -74,10 +74,7 @@ unsafe fn add_fact_from_key_map(
     ev: &[[Option<f64>; SIFT_SLC_MAX_VAL]],
 ) {
     for &sk in keys {
-        if by_key
-            .get(&sk)
-            .is_some_and(|v| v.binary_search(&m).is_ok())
-        {
+        if by_key.get(&sk).is_some_and(|v| v.binary_search(&m).is_ok()) {
             unsafe { sift_rs_slc_builder_add_fact(lcb.cast(), 0, sk, m, tb, es, ev) };
         }
     }
@@ -147,8 +144,7 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
         for &sk in keys {
             let mut rbuf = SiftScopeL2RootC::default();
             let mut r: *const SiftScopeL2RootC = ptr::null();
-            sift_rs_f2a_scope_l2_find_ord(&sc.meta, sk, &mut rbuf, ptr::null_mut(), &mut r)
-                .ok()?;
+            sift_rs_f2a_scope_l2_find_ord(&sc.meta, sk, &mut rbuf, ptr::null_mut(), &mut r).ok()?;
             if !r.is_null() {
                 key_roots.push((sk, *r));
             }
@@ -394,7 +390,7 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
                                 {
                                     false
                                 } else {
-                                    let rb_tid = *rb.byte_add(24).cast::<*const u64>();
+                                    let rb_tid = (*rb).tid.cast_const();
                                     let rb_n = (*rb).n as usize;
                                     items.iter().all(|&(idx, m, tb)| {
                                         let want_t = *af.tid.add(idx);

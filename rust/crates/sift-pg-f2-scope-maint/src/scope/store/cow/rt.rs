@@ -373,7 +373,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
         } else {
             (ptr::null(), Some(cow_read_batch_cb))
         };
-        let mut desc: CSiftPartDesc = core::mem::zeroed();
+        let mut desc: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_part_write_one(
             rel,
             part_gen,
@@ -542,7 +542,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
     sift_rs_f2b_dj_read_hdr(rel, p1, &mut dj, &mut is_dj)?;
     let frozen = sift_pg_frozen_fxid();
     if is_dj {
-        let mut base_rec: SiftDerivedRecord = unsafe { core::mem::zeroed() };
+        let mut base_rec: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
         base_rec.link.src_gen = dj.base_part_gen + 1;
         base_rec.link.derived_gen = dj.base_part_gen;
         base_rec.part.part_gen = dj.base_part_gen;

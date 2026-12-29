@@ -409,7 +409,14 @@ pub(super) unsafe fn merge_opened_parts(
         if sec[0].data.is_null() {
             return false;
         }
-        pin.ngranules = sec[0].data.byte_add(8).cast::<u32>().read_unaligned();
+        #[repr(C)]
+        struct PreaggSecHdr {
+            _head: [u8; 8],
+            ngranules: u32,
+        }
+        const _: () = assert!(core::mem::offset_of!(PreaggSecHdr, ngranules) == 8);
+        pin.ngranules =
+            core::ptr::read_unaligned(&raw const (*sec[0].data.cast::<PreaggSecHdr>()).ngranules);
         if ncorr_filters > 0 && !corrs.is_null() {
             let (mut corr_pa, mut corr_len) = (ptr::null_mut(), 0u64);
             if !sift_preagg_apply_corrections(
@@ -467,7 +474,8 @@ pub(super) unsafe fn merge_opened_parts(
             }
             if ncorr_filters > 0 && !corrs.is_null() {
                 let (mut cr, mut cl) = (ptr::null_mut(), 0u64);
-                let rng = rdata.byte_add(8).cast::<u32>().read_unaligned();
+                let rng =
+                    core::ptr::read_unaligned(&raw const (*rdata.cast::<PreaggSecHdr>()).ngranules);
                 if !sift_preagg_apply_corrections(
                     index.cast(),
                     spec.cast(),
@@ -498,7 +506,8 @@ pub(super) unsafe fn merge_opened_parts(
             pin.nsections += 1;
             (*out).link.flags |= SIFT_DERIVED_PART_PARTIALS;
             if (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
-                pin.ngranules = rdata.byte_add(8).cast::<u32>().read_unaligned();
+                pin.ngranules =
+                    core::ptr::read_unaligned(&raw const (*rdata.cast::<PreaggSecHdr>()).ngranules);
             }
         }
         if (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {

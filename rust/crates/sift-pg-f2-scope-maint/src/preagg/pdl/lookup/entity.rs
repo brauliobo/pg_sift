@@ -374,8 +374,15 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
                 return Ok(());
             }
             let ptrs = cache_ptrs(c.cast());
-            let (last_fk, last_fk_valid) =
-                (*ptrs[4].cast::<i64>(), *ptrs[4].byte_add(16).cast::<bool>());
+            #[repr(C)]
+            struct LastFkState {
+                fk: i64,
+                _mid: [u8; 8],
+                valid: bool,
+            }
+            const _: () = assert!(core::mem::offset_of!(LastFkState, valid) == 16);
+            let last_fk_state = &*ptrs[4].cast::<LastFkState>();
+            let (last_fk, last_fk_valid) = (last_fk_state.fk, last_fk_state.valid);
             let mut m = 0i32;
             (crate::host::sift_rs_entity_filter_missing_fks(
                 (*c).rs_cache,

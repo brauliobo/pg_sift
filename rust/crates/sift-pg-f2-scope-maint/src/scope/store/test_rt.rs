@@ -114,8 +114,10 @@ fn put_month_granules(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &SiftScope
         } else {
             sift_scope_monthmap_nmonths(m, r)
         };
-        let mut refs: Vec<SiftScopeGranRefC> = vec![core::mem::zeroed(); nref.max(1) as usize];
-        let mut bk: Vec<SiftScopeMonthBucketC> = vec![core::mem::zeroed(); nb.max(1) as usize];
+        let mut refs: Vec<SiftScopeGranRefC> =
+            vec![sift_pg_base::zero::FromZeros::new_zeroed(); nref.max(1) as usize];
+        let mut bk: Vec<SiftScopeMonthBucketC> =
+            vec![sift_pg_base::zero::FromZeros::new_zeroed(); nb.max(1) as usize];
         let mut ords = vec![0u32; nref.max(1) as usize];
         let mut g = Vec::<u64>::new();
         let _ = sift_scope_key_refs(m, r, refs.as_mut_ptr());
@@ -216,7 +218,7 @@ fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
             }
         }
         for ring in 0..u32::from(m.ntopk_rings) {
-            let mut e: [SiftScopeNewestC; 64] = core::mem::zeroed();
+            let mut e: [SiftScopeNewestC; 64] = sift_pg_base::zero::FromZeros::new_zeroed();
             let n = if sift_scope_ring_present(core::ptr::from_ref(m), &*r, ring) {
                 sift_scope_topk_get_ring(m, r, ring, e.as_mut_ptr())
             } else {
@@ -240,7 +242,7 @@ fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
 pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *mut c_char) {
     unsafe {
         let m = &*m_ptr;
-        let mut d: StringInfoDataC = core::mem::zeroed();
+        let mut d: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
         pg_global::call(|eb| crate::status_of(eb, sift_pg_stringinfo_init((&raw mut d).cast())));
         let flags = m.hdr.flags
             & !(SIFT_SMETA_OFF64
@@ -347,9 +349,9 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
             let expected = if !existing.is_null() {
                 *existing
             } else {
-                core::mem::zeroed()
+                sift_pg_base::zero::FromZeros::new_zeroed()
             };
-            let mut parts: CManifestRead = core::mem::zeroed();
+            let mut parts: CManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
             crate::pg_result(storage.base.cast(), || {
                 sift_pg_manifest_read_range(storage.base.cast(), &mut parts)
             });
@@ -370,7 +372,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                 return false;
             }
         }
-        let mut meta: SiftScopeMetaC = core::mem::zeroed();
+        let mut meta: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut rbuf = SiftScopeL2RootC::default();
         let mut cube = SiftScopeCubeAccC::default();
         let root = if sift_scope_storage_open(storage_ptr.cast(), 0, (&raw mut meta).cast(), 0) {
@@ -386,7 +388,8 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
             return false;
         }
         let nrefs = sift_scope_key_refs(&meta, root, ptr::null_mut());
-        let mut refs: Vec<SiftScopeGranRefC> = vec![core::mem::zeroed(); nrefs.max(1) as usize];
+        let mut refs: Vec<SiftScopeGranRefC> =
+            vec![sift_pg_base::zero::FromZeros::new_zeroed(); nrefs.max(1) as usize];
         let _ = sift_scope_key_refs(&meta, root, refs.as_mut_ptr());
         let (mut slice_rows, mut slice_sum) = (0u64, 0i64);
         for i in 0..nrefs as usize {
@@ -411,7 +414,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                 size_of::<SiftScopeTopKDescC>(),
             );
         }
-        let mut ring_buf: [SiftScopeNewestC; 64] = core::mem::zeroed();
+        let mut ring_buf: [SiftScopeNewestC; 64] = sift_pg_base::zero::FromZeros::new_zeroed();
         let topk_got = sift_scope_topk_get(&meta, &*root, ring_buf.as_mut_ptr());
         let leaf0 = &*cube.leaf;
         let mm = &*(&raw const meta.map_meas)
@@ -481,7 +484,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                 } else {
                     0
                 };
-                let mut need: SiftScopeNeedMaskC = core::mem::zeroed();
+                let mut need: SiftScopeNeedMaskC = sift_pg_base::zero::FromZeros::new_zeroed();
                 need.meas_mask.w = [low, high];
                 need.dim_mask = (1u32 << cfg.shape.ndims) - 1;
                 p.need = need;
@@ -501,10 +504,10 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                     p.any_dirty |= slot.dirty;
                 }
                 let entity = sift_f2s_entity(p_raw);
-                let mut q: SiftScopeQueryNeedsC = core::mem::zeroed();
+                let mut q = SiftScopeQueryNeedsC::default();
                 q.minmax = true;
                 q.month = SIFT_SCOPE_NO_MONTH;
-                let mut live: SiftScopeCubeAccC = core::mem::zeroed();
+                let mut live: SiftScopeCubeAccC = sift_pg_base::zero::FromZeros::new_zeroed();
                 if !sift_scope_cube_live(
                     &meta,
                     root,
@@ -518,7 +521,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                     *err_msg_out = c"scope storage test could not read the live cube".as_ptr();
                     return false;
                 }
-                let mut newest: [SiftScopeNewestC; 6] = core::mem::zeroed();
+                let mut newest: [SiftScopeNewestC; 6] = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut from_ring = 0u32;
                 let mut time_sum = 0i64;
                 let mut extra_sum = 0i64;
@@ -574,7 +577,8 @@ pub(crate) unsafe fn sift_rs_f2b_test_v3_info(
     let meta = &*m_ptr;
     let is_v3 = (meta.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
     if is_v3 && meta.hdr.nparts > 0 {
-        let mut pe: crate::f2::cube::abi::SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
+        let mut pe: crate::f2::cube::abi::SiftScopePartMapEntryC =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let (mut pgen, mut pgran) = (0u64, 0u32);
         unsafe {
             let _ = crate::scope::store::rt::scope_part_at(m_ptr, 0, &mut pe);
@@ -619,11 +623,13 @@ pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
 ) {
     unsafe {
         let n = nparts.max(0) as usize;
-        let mut plan: CPlanSnapshot = core::mem::zeroed();
-        let mut parts: CScopeParts = core::mem::zeroed();
+        let mut plan: CPlanSnapshot = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut parts: CScopeParts = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut entries = vec![core::mem::zeroed::<crate::shared::CSiftPartitionEntry>(); n.max(1)];
         let mut tails = vec![core::mem::zeroed::<crate::shared::CSiftPartTailView>(); n.max(1)];
-        let mut slots: Vec<CScopeSlotFull> = (0..n.max(1)).map(|_| core::mem::zeroed()).collect();
+        let mut slots: Vec<CScopeSlotFull> = (0..n.max(1))
+            .map(|_| sift_pg_base::zero::FromZeros::new_zeroed())
+            .collect();
         let mut gens = vec![0u64; n.max(1)];
         plan.npartitions = nparts;
         plan.partitions = entries.as_ptr();
@@ -657,7 +663,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
             if !ok {
                 break;
             }
-            let mut d: crate::shared::SiftPartDesc = core::mem::zeroed();
+            let mut d: crate::shared::SiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
             d.part_gen = gens[i] + 1_000_000;
             if slots[i].partition != i as i32 || slots[i].px_lazy != ((i & 1) != 0) {
                 ok = false;
@@ -689,7 +695,7 @@ unsafe fn open_store_and_cfg(
     options_ptr: *const CScopeOptions,
 ) -> (*mut sift_pg_table::types::CSiftF2Store, CScopeCfgFull) {
     let mut store = ptr::null_mut();
-    let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
+    let mut cfg: CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe {
         crate::pg_result(storage.base.cast(), || {
             sift_pg_f2_store_open(storage.base.cast(), &mut store)

@@ -167,7 +167,13 @@ pub(crate) unsafe fn sift_host_derived_reclaim_pacer_defer(
     claim: *const c_void,
 ) -> bool {
     unsafe {
-        let tier = claim.byte_add(20).cast::<c_int>().read();
+        #[repr(C)]
+        struct ClaimTier {
+            _head: [u8; 20],
+            tier: c_int,
+        }
+        const _: () = assert!(core::mem::offset_of!(ClaimTier, tier) == 20);
+        let tier = (*claim.cast::<ClaimTier>()).tier;
         if sift_worker_paced()
             && crate::host::sift_pacer_defer(tier as _, sift_host_derived_rel_oid(index))
         {

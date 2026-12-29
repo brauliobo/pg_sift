@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
             }
         }
         host_try_copy(err, || {
-            let mut ps: crate::shared::CSiftPredSet = core::mem::zeroed();
+            let mut ps: crate::shared::CSiftPredSet = sift_pg_base::zero::FromZeros::new_zeroed();
             ps.cx = ps_cx;
             let sk = crate::host::sift_skip_open(rel, part);
             *sk_out = sk.cast();
@@ -128,7 +128,7 @@ pub(crate) unsafe fn sift_pg_mc_zone_verdict(
     };
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            let mut ps: crate::shared::CSiftPredSet = core::mem::zeroed();
+            let mut ps: crate::shared::CSiftPredSet = sift_pg_base::zero::FromZeros::new_zeroed();
             ps.cx = ps_cx;
             *none_out = matches!(
                 crate::host::sift_f2_zone_verdict(

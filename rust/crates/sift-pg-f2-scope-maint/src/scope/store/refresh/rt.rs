@@ -119,7 +119,7 @@ unsafe fn read_input_part(
             let cur = sift_host_current_mcxt();
             sift_pg_fileset_open_parts_rd(cur, inp.files.as_ptr().cast_mut().cast(), file)?;
         }
-        let mut part: CScopeInputPart = core::mem::zeroed();
+        let mut part: CScopeInputPart = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_buffile_read_exact(
             *file,
             (&raw mut part).cast(),
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
         let mut src = full.cast::<CScopeInput>();
         if src.is_null() && !mr.is_null() && (*mr.cast::<CManifestRead>()).n > 0 {
             let cx = create_temp_mcxt(c"sift scope slice capture".as_ptr())?;
-            let mut tmp: CScopeCursor = core::mem::zeroed();
+            let mut tmp: CScopeCursor = sift_pg_base::zero::FromZeros::new_zeroed();
             tmp.rel = rel;
             tmp.cx = cx;
             let rs = sift_f2b_hook_capture_run(&raw mut tmp, mr.cast(), 0);
@@ -288,7 +288,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
             return rs;
         }
         let mut due = SIFT_SCOPE_FRESH;
-        let mut mr: CManifestRead = core::mem::zeroed();
+        let mut mr: CManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut status = sift_pg_manifest_read_range(rel, &mut mr);
         if status.is_ok() {
             for s in 0..nscope {
@@ -298,7 +298,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
                 if !sift_f2b_hook_cfg_supported(rel.cast(), store, s) {
                     continue;
                 }
-                let mut m: SiftScopeMetaC = core::mem::zeroed();
+                let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut opened = false;
                 status = sift_pg_scope_object_open(
                     rel,
@@ -401,7 +401,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (old, mr, d) = (&*old_ptr, &*mr_ptr.cast::<CManifestRead>(), &mut *d_ptr);
-        let mut v3p: CV3DiffPlan = core::mem::zeroed();
+        let mut v3p: CV3DiffPlan = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut v3f = false;
         sift_rs_f2b_v3_plan_diff(
             &*old_ptr,

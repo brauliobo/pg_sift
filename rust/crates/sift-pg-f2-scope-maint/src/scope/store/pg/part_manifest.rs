@@ -226,7 +226,8 @@ pub(crate) unsafe fn sift_pg_manifest_commit_scopes(
             &raw mut com
         };
         let st = host_try_copy(err, || {
-            let mut ed: crate::shared::CSiftManifestEdit = core::mem::zeroed();
+            let mut ed: crate::shared::CSiftManifestEdit =
+                sift_pg_base::zero::FromZeros::new_zeroed();
             ed.update_scopes = upd.cast();
             ed.nupdate_scopes = nupd;
             ed.expect_scopes = exp.cast();

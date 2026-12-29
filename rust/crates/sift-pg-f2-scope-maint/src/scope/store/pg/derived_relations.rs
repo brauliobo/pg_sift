@@ -42,7 +42,12 @@ pub(crate) unsafe fn sift_pg_w6a_derived_note_unusable(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            let mut base: crate::scope::store::abi::CDerivedBase = core::mem::zeroed();
+            let mut base = crate::scope::store::abi::CDerivedBase {
+                rel: core::ptr::null_mut(),
+                store: core::ptr::null_mut(),
+                leaf: core::ptr::null_mut(),
+                required: core::ptr::null_mut(),
+            };
             base.rel = base_rel.cast();
             base.store = store.cast();
             crate::f2::preagg::derived_maint_api::inspect::sift_derived_note_unusable(

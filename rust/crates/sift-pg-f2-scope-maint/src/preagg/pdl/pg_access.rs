@@ -24,7 +24,12 @@ unsafe extern "C" {
     fn get_partition_parent(relid: u32, even_if_detached: bool) -> u32;
     fn quote_qualified_identifier(qualifier: *const c_char, ident: *const c_char) -> *mut c_char;
     fn sift_index_ident(index: *mut HostRel) -> *const c_char;
-    fn sift_col_set_option(index: *mut HostRel, name: *const c_char, value: *const c_char);
+    fn sift_pg_f1_col_set_option(
+        index: *mut HostRel,
+        name: *const c_char,
+        value: *const c_char,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
     fn free_attrmap(map: *mut u8);
     fn predicate_implied_by(
         predicate_list: *mut PgList,
@@ -97,7 +102,16 @@ pg_try_fn!(sift_pdl_pg_get_relname_relid(p0: *mut c_void, u1: u64) -> u64 => u64
 pg_try_fn!(sift_pdl_pg_quote_qualified_identifier(p0: *mut c_void, p1: *mut c_void) -> *mut c_void => quote_qualified_identifier(p0.cast(), p1.cast()).cast());
 pg_try_fn!(sift_pdl_pg_quote_identifier(p0: *mut c_void) -> *const c_char => agg_pg::quote_identifier(p0.cast()));
 pg_try_fn!(sift_pdl_pg_index_ident(p0: *mut c_void) -> *const c_char => sift_index_ident(p0.cast()));
-pg_try_fn!(sift_pdl_pg_col_set_option(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> () => sift_col_set_option(p0.cast(), p1.cast(), p2.cast()));
+#[inline]
+pub(super) fn sift_pdl_pg_col_set_option(
+    p0: *mut c_void,
+    p1: *mut c_void,
+    p2: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe {
+        sift_pg_base::host_result!(sift_pg_f1_col_set_option(p0.cast(), p1.cast(), p2.cast()))
+    }
+}
 pg_try_fn!(sift_pdl_pg_split_identifier_string(p0: *mut c_void, u0: u64) -> (*mut c_void, u64) => {
     let mut out_p1 = core::ptr::null_mut();
     let ok = SplitIdentifierString(

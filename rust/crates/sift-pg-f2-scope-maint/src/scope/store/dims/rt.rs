@@ -679,7 +679,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
         phys: -1,
         pphys: -1,
     };
-    let mut vec: CSiftDimStrVec = unsafe { core::mem::zeroed() };
+    let mut vec: CSiftDimStrVec = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut ok = false;
     unsafe {
         sift_f2s_dim_vec_init(

@@ -45,6 +45,7 @@ pub(crate) struct MemberReadFull {
     pub(crate) _pad1: [u8; 7],
     pub(crate) key: i64,
 }
+sift_pg_base::from_zeros!(MemberReadFull);
 const _: () = assert!(size_of::<MemberReadFull>() == 192);
 #[repr(C)]
 pub(crate) struct LinVisitCtx {
@@ -249,7 +250,7 @@ pub(crate) unsafe fn sift_pg_transform_prepare_generic(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            let mut d: shared::CSiftTransformDraft = core::mem::zeroed();
+            let mut d: shared::CSiftTransformDraft = sift_pg_base::zero::FromZeros::new_zeroed();
             crate::host::sift_transform_draft_capture_generic(
                 crate::host::SiftTransformDraftCaptureGenericArgs {
                     d: &mut d,
@@ -343,7 +344,7 @@ pub(crate) unsafe fn sift_pg_transform_abort(
 #[inline]
 unsafe fn transform_root_present(rel: *mut HostRel) -> bool {
     unsafe {
-        let mut rv: shared::CSiftTransformRootView = core::mem::zeroed();
+        let mut rv: shared::CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
         if crate::host::sift_transform_read_root(rel, &mut rv) {
             crate::host::sift_transform_root_free(&mut rv);
             true

@@ -367,7 +367,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
             Ok(v) => v,
             Err(e) => return Err(e),
         };
-        let mut m: SiftScopeMetaC = core::mem::zeroed();
+        let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut op = false;
         let mut cons = false;
         let mut app = false;

@@ -70,6 +70,7 @@ struct GoneCacheSlot {
     need: CSiftScopeNeedMask,
     cubes: *mut HashMap<GoneKey, GoneEntry>,
 }
+sift_pg_base::from_zeros!(GoneCacheSlot);
 struct GoneProbeCacheState {
     registered: bool,
     counts: CacheCounts,
@@ -129,8 +130,9 @@ unsafe extern "C" fn gone_mcxt_drop_cubes(arg: *mut c_void) {
 }
 impl GoneProbeCacheState {
     fn new() -> Self {
-        let mut slots: Box<[GoneCacheSlot; GONE_SLOTS]> = unsafe { Box::new(core::mem::zeroed()) };
-        let mut pool: Box<SiftPinCache> = unsafe { Box::new(core::mem::zeroed()) };
+        let mut slots: Box<[GoneCacheSlot; GONE_SLOTS]> =
+            Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
+        let mut pool: Box<SiftPinCache> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         pool.slots = slots.as_mut_ptr().cast();
         pool.stride = size_of::<GoneCacheSlot>();
         pool.n = GONE_SLOTS as i32;

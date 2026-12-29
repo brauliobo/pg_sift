@@ -2,8 +2,7 @@ use super::super::INVALID_BLOCK_NUMBER;
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::caches::CSiftScopeSpan;
 use super::super::cur_rt::{
-    SiftF2sPairEditsArgs, sift_f2s_pair_edits,
-    sift_f2s_route_deltas_clear,
+    SiftF2sPairEditsArgs, sift_f2s_pair_edits, sift_f2s_route_deltas_clear,
 };
 use super::super::io_api::{
     sift_scope_member_mask_multi, sift_scope_pck2_cursor_lookup, sift_scope_pck2_cursor_open,
@@ -625,7 +624,14 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
                 if !sift_rs_f2b_route_mask_worth(mask.kept, mask.n) {
                     return false;
                 }
-                let nmulti = core::ptr::read_unaligned(multi.as_ptr().byte_add(24).cast::<u32>());
+                #[repr(C)]
+                struct MultiHdr {
+                    _head: [u8; 24],
+                    n: u32,
+                }
+                const _: () = assert!(core::mem::offset_of!(MultiHdr, n) == 24);
+                let nmulti =
+                    core::ptr::read_unaligned(&raw const (*multi.as_ptr().cast::<MultiHdr>()).n);
                 if nmulti > 0 {
                     sift_scope_member_mask_multi(
                         m,

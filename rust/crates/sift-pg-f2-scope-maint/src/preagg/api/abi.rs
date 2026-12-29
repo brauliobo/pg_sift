@@ -348,29 +348,54 @@ pub struct CDerivedOps {
     >,
 }
 const _: () = assert!(size_of::<CDerivedOps>() == 160);
+#[repr(C)]
+pub(crate) struct CDerivedBuildGuard {
+    pub rel: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub _mid: [u8; 1376],
+    pub armed: bool,
+}
+#[repr(C)]
+pub(crate) struct CDerivedBuildLayout {
+    pub _prefix: [u8; 520],
+    pub guard: CDerivedBuildGuard,
+}
+const _: () = {
+    assert!(offset_of!(CDerivedBuildLayout, guard) == 520);
+    assert!(offset_of!(CDerivedBuildGuard, rel) == 0);
+    assert!(offset_of!(CDerivedBuildGuard, cx) == 8);
+    assert!(offset_of!(CDerivedBuildGuard, armed) == 1392);
+};
 #[inline]
 pub(crate) unsafe fn derived_build_guard_ptr(
     build: *mut SiftDerivedBuildPrefix,
 ) -> *mut sift_abi::HostBuildGuard {
-    unsafe { build.byte_add(520).cast() }
+    unsafe { (&raw mut (*build.cast::<CDerivedBuildLayout>()).guard).cast() }
 }
 #[inline]
 pub(crate) unsafe fn derived_build_guard_armed(build: *const SiftDerivedBuildPrefix) -> bool {
-    unsafe { *build.byte_add(520 + 1392).cast::<bool>() }
+    unsafe { (*build.cast::<CDerivedBuildLayout>()).guard.armed }
 }
 #[inline]
 pub(crate) unsafe fn derived_build_guard_cx(
     build: *const SiftDerivedBuildPrefix,
 ) -> *mut sift_abi::HostMemCtx {
-    unsafe { (*build.byte_add(520 + 8).cast::<*mut c_void>()).cast() }
+    unsafe { (*build.cast::<CDerivedBuildLayout>()).guard.cx }
 }
 #[inline]
 pub(crate) unsafe fn derived_build_guard_rel(build: *const SiftDerivedBuildPrefix) -> *mut c_void {
-    unsafe { *build.byte_add(520).cast::<*mut c_void>() }
+    unsafe { (*build.cast::<CDerivedBuildLayout>()).guard.rel }
 }
+#[repr(C)]
+pub(crate) struct CSecFlagsHdr {
+    pub _head: [u8; 6],
+    pub flags: u16,
+}
+const _: () = assert!(offset_of!(CSecFlagsHdr, flags) == 6);
 #[inline]
 pub(crate) unsafe fn granule_hdr_chunk(hdr: *const CGranuleHeader, idx: usize) -> *const CChunkRef {
-    unsafe { hdr.byte_add(16).cast::<CChunkRef>().add(idx) }
+    const _: () = assert!(size_of::<CGranuleHeader>() == 16);
+    unsafe { hdr.add(1).cast::<CChunkRef>().add(idx) }
 }
 /// C-ABI mirror of `SiftColMetaPageData` (`src/col/f2/meta.h`, 432 bytes).
 #[repr(C)]

@@ -310,7 +310,13 @@ pub(super) fn entity_ensure_scan(
         let ptrs = cache_ptrs(c.cast());
         let r = &*(&raw const (*c).r).cast::<CPdlListLookupResolved>();
         let scan_ptr = ptrs[2];
-        let init_flag = c.byte_add(504).cast::<bool>();
+        #[repr(C)]
+        struct CacheScanInit {
+            _head: [u8; 504],
+            init: bool,
+        }
+        const _: () = assert!(core::mem::offset_of!(CacheScanInit, init) == 504);
+        let init_flag = &raw mut (*c.cast::<CacheScanInit>()).init;
         if !(*init_flag) {
             let _ = sift_pdl_pg_ixscan_init2(
                 i64::from(r.entity_pk),

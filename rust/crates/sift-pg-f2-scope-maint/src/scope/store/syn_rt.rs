@@ -99,7 +99,7 @@ pub(crate) unsafe fn ctree_verify_part(
             return (|| sift_rs_f2b_dj_verify(rel, part))();
         }
         let part_gen = (*part.cast::<PartHdrPrefix>()).part_gen;
-        let mut m: SiftScopeMetaC = core::mem::zeroed();
+        let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut opened = false;
         ((|| sift_rs_f2b_scope_open_part(rel, part, (&raw mut m).cast(), 0, &mut opened))())?;
         if !opened {

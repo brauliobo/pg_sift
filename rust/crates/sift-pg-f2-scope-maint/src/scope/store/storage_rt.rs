@@ -86,7 +86,7 @@ pub(crate) unsafe fn sift_f2b_hook_write_sections_run(
         let bulk_tail = sift_pg_bulk_run_eligible(rel)
             || (sec0.tag != SEC_SCOPE_ROOT && sec0.tag != SEC_SCOPE_CHUNK);
         sift_f2s_unnamed_written(rel);
-        let mut d: CSiftPartDesc = core::mem::zeroed();
+        let mut d: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_part_write_scope(rel, gen_id, sec, nsec, nkeys, bulk_tail, &mut d)?;
         if !part.is_null() {
             ptr::write(part, d);
@@ -399,7 +399,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
             Ok(v) => v,
             Err(e) => return Err(e),
         };
-        let mut m: SiftScopeMetaC = core::mem::zeroed();
+        let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut ok = true;
         let mut status = sift_rs_f2b_scope_open_ref(
             sum.cast(),
@@ -444,8 +444,8 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
                                 mask: 0,
                                 _pad: 0,
                             },
-                            core::mem::zeroed(),
-                            core::mem::zeroed(),
+                            sift_pg_base::zero::FromZeros::new_zeroed(),
+                            sift_pg_base::zero::FromZeros::new_zeroed(),
                         );
                         let mut ur = 0u64;
                         status = sift_pg_gen_map_init(&mut live, cap);

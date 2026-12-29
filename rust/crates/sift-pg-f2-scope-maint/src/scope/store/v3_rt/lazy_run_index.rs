@@ -113,7 +113,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
             mask: 0,
             _pad: 0,
         };
-        let mut v3i: CV3RunIndex = core::mem::zeroed();
+        let mut v3i: CV3RunIndex = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut md = ptr::null_mut();
         let (mut lr, mut lp, mut zp) = (0u64, mr.n as u32, 0u32);
         if iv3 {

@@ -278,7 +278,10 @@ unsafe fn rewrite_granule_run(
                                 recompute_routes: (*run).route_changed,
                             });
                             if !cache.is_null() {
-                                let scratch = *cache.byte_add(72).cast::<*mut c_void>();
+                                let scratch = (*cache
+                                    .cast::<crate::f2::preagg::lookup::orch::CDerivedListCache>(
+                                ))
+                                .scratch_cx;
                                 MemoryContextReset(scratch.cast());
                             }
                         }

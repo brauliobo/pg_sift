@@ -31,7 +31,6 @@ use core::ptr;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_NONE};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -149,14 +148,14 @@ pub(crate) unsafe fn member_mask_probe_rust(
     unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete((batch).cast()) };
     status
 }
-pub(crate) unsafe fn members_cubes_scan_rust(
+unsafe fn members_cubes_scan_inner(
     p_ptr: *mut CScopeParts,
     members: *const i64,
     n: u32,
     span: CSiftScopeSpan,
     ws: *const bool,
     out: *mut SiftScopeCubeAccC,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = &*p_ptr;
         let (sc, store) = (&*p.sc.cast::<CScopeCfgFull>(), &*p.store.cast::<CF2Store>());
@@ -212,7 +211,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
         let mut plan_buf = [0u64; 171];
         let mut kp_ok = false;
         let mut cx = ptr::null_mut();
-        pg_rs_call(p.rel, |eb| {
+        crate::call_host_ptr(|eb| {
             crate::try_status!(sift_pg_mcxt_create(
                 out_cx.cast(),
                 c"sift scope member part".as_ptr(),
@@ -234,7 +233,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                     &mut kp_ok,
                 ),
             )
-        });
+        })?;
         if kp_ok {
             let def = (*store.schema).cols.add(sc.member_leaf as usize).cast();
             for i in 0..p.n.max(0) as usize {
@@ -257,37 +256,33 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                     let mut used_spans = false;
                     if s.map.is_null() {
                         used_spans = true;
-                        crate::pg_result(p.rel, || {
-                            sift_pg_mc_gran_spans(
-                                p.rel,
-                                part,
-                                f_buf.as_ptr().cast(),
-                                keys_buf.as_ptr().cast(),
-                                plan_buf.as_ptr().cast(),
-                                sp_buf.as_mut_ptr().cast(),
-                                &mut items,
-                                &mut ns,
-                            )
-                        });
+                        sift_pg_mc_gran_spans(
+                            p.rel,
+                            part,
+                            f_buf.as_ptr().cast(),
+                            keys_buf.as_ptr().cast(),
+                            plan_buf.as_ptr().cast(),
+                            sp_buf.as_mut_ptr().cast(),
+                            &mut items,
+                            &mut ns,
+                        )?;
                     }
                     if ns > 0 {
                         let (mut sk, mut q, mut skip_all) =
                             (ptr::null_mut(), ptr::null_mut(), false);
-                        crate::pg_result(p.rel, || {
-                            sift_pg_mc_skip_open(
-                                p.rel,
-                                part,
-                                def,
-                                !mem.is_null(),
-                                lf,
-                                vals.as_ptr(),
-                                n,
-                                out_cx.cast(),
-                                &mut sk,
-                                &mut q,
-                                &mut skip_all,
-                            )
-                        });
+                        sift_pg_mc_skip_open(
+                            p.rel,
+                            part,
+                            def,
+                            !mem.is_null(),
+                            lf,
+                            vals.as_ptr(),
+                            n,
+                            out_cx.cast(),
+                            &mut sk,
+                            &mut q,
+                            &mut skip_all,
+                        )?;
                         if !skip_all {
                             let gdir = if mem.is_null() {
                                 sift_f2s_slot_gdir(p_ptr, s_ptr)
@@ -316,34 +311,23 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                             sift_f2s_slot_zone(p_ptr, s_ptr, sc.member_leaf, g);
                                         let nrows = (*gdir.add(g as usize)).nrows;
                                         let mut is_none = false;
-                                        crate::pg_result(p.rel, || {
-                                            sift_pg_mc_zone_verdict(
-                                                def,
-                                                lf,
-                                                vals.as_ptr(),
-                                                n,
-                                                &mz,
-                                                nrows,
-                                                out_cx.cast(),
-                                                &mut is_none,
-                                            )
-                                        });
+                                        sift_pg_mc_zone_verdict(
+                                            def,
+                                            lf,
+                                            vals.as_ptr(),
+                                            n,
+                                            &mz,
+                                            nrows,
+                                            out_cx.cast(),
+                                            &mut is_none,
+                                        )?;
                                         if is_none {
                                             continue;
                                         }
                                     }
                                     if !q.is_null() {
                                         let mut pruned = false;
-                                        crate::pg_result(p.rel, || {
-                                            sift_pg_mc_skip_probe(
-                                                p.rel,
-                                                part,
-                                                sk,
-                                                q,
-                                                g,
-                                                &mut pruned,
-                                            )
-                                        });
+                                        sift_pg_mc_skip_probe(p.rel, part, sk, q, g, &mut pruned)?;
                                         if pruned {
                                             continue;
                                         }
@@ -351,13 +335,15 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                     let mut gn = ptr::null();
                                     let ngn = sift_f2s_granule_excl(p_ptr, s_ptr, g, &mut gn);
                                     let mut gcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-                                    pg_rs_call(p.rel, |eb| match reset_parts_gcx(p_ptr, eb) {
-                                        Ok(c) => {
-                                            gcx = c;
-                                            SiftStatus::Ok
+                                    crate::call_host_ptr(|eb| {
+                                        match reset_parts_gcx(p_ptr, &mut *eb) {
+                                            Ok(c) => {
+                                                gcx = c;
+                                                SiftStatus::Ok
+                                            }
+                                            Err(st) => st,
                                         }
-                                        Err(st) => st,
-                                    });
+                                    })?;
                                     let g_old = sift_pg_mcxt_switch(gcx);
                                     let mut r: CScopeRowsFull = FromZeros::new_zeroed();
                                     sift_f2s_decode_cols(
@@ -426,25 +412,26 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                     }
                 }
                 let _ = sift_pg_mcxt_switch(old);
-                pg_rs_call(p.rel, |eb| {
+                crate::call_host_ptr(|eb| {
                     crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(cx, eb)
-                });
+                })?;
             }
         }
-        pg_rs_call(p.rel, |eb| sift_host_pg_mcxt_delete(cx, eb));
+        crate::call_host_ptr(|eb| sift_host_pg_mcxt_delete(cx, eb))?;
         if !mem.is_null() {
             sift_f2s_mem_release(mem.cast());
         }
+        Ok(())
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2s_members_cubes(
+unsafe fn members_cubes_inner(
     arg: *mut crate::scope::store::structs::CScopeParts,
     members: *const i64,
     n: u32,
     span: CSiftScopeSpan,
     out_ptr: *mut c_void,
     has: *mut bool,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (p_ptr, total) = (arg, n as usize);
         let out = out_ptr.cast::<SiftScopeCubeAccC>();
@@ -454,32 +441,27 @@ pub(crate) unsafe extern "C" fn sift_f2s_members_cubes(
             let mut handled = false;
             let mut ws_buf: Vec<bool> = Vec::new();
             let mut has_ws = false;
-            {
-                let rel = (*p_ptr).rel;
-                crate::pg_result(rel, || {
-                    super::maps_rt::members_cubes_try_em_or_route(
-                        arg,
-                        members.add(first),
-                        chunk as u32,
-                        span,
-                        out.add(first),
-                        has.add(first),
-                        &mut handled,
-                        &mut ws_buf,
-                        &mut has_ws,
-                    )
-                });
-            }
+            super::maps_rt::members_cubes_try_em_or_route(
+                arg,
+                members.add(first),
+                chunk as u32,
+                span,
+                out.add(first),
+                has.add(first),
+                &mut handled,
+                &mut ws_buf,
+                &mut has_ws,
+            )?;
             if !handled {
                 let ws_ptr = if has_ws { ws_buf.as_ptr() } else { ptr::null() };
-                members_cubes_scan_rust(
+                members_cubes_scan_inner(
                     p_ptr,
                     members.add(first),
                     chunk as u32,
                     span,
                     ws_ptr,
                     out.add(first),
-                );
+                )?;
                 for i in 0..chunk {
                     let dst = out.add(first + i);
                     let got = (*dst).row_count > 0;
@@ -491,6 +473,22 @@ pub(crate) unsafe extern "C" fn sift_f2s_members_cubes(
             }
             first += SIFT_SCOPE_MEMBERS_BATCH;
         }
+        Ok(())
+    }
+}
+pub(crate) unsafe extern "C" fn sift_f2s_members_cubes(
+    arg: *mut crate::scope::store::structs::CScopeParts,
+    members: *const i64,
+    n: u32,
+    span: CSiftScopeSpan,
+    out_ptr: *mut c_void,
+    has: *mut bool,
+) {
+    unsafe {
+        let rel = (*arg).rel;
+        crate::pg_result(rel, || {
+            members_cubes_inner(arg, members, n, span, out_ptr, has)
+        });
     }
 }
 pub(crate) unsafe extern "C" fn sift_f2s_member_cube(

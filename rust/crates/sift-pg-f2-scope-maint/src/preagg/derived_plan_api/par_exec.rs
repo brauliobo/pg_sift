@@ -178,7 +178,15 @@ unsafe extern "C" fn stage_range_cb(
             return false;
         }
         if range.len > 0 {
-            range.format_flags = u32::from(data.byte_add(6).cast::<u16>().read_unaligned());
+            #[repr(C)]
+            struct RangeSecHdr {
+                _head: [u8; 6],
+                flags: u16,
+            }
+            const _: () = assert!(core::mem::offset_of!(RangeSecHdr, flags) == 6);
+            range.format_flags = u32::from(core::ptr::read_unaligned(
+                &raw const (*data.cast::<RangeSecHdr>()).flags,
+            ));
             range.buffer_offset = reserve_range(&mut *(sh), range.len as usize);
             if range.buffer_offset != u64::MAX {
                 ptr::copy_nonoverlapping(

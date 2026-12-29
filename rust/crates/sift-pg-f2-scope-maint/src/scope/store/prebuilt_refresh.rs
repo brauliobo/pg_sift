@@ -84,6 +84,7 @@ struct CConnKeysFlip {
     n: u32,
     _pad1: [u8; 12],
 }
+sift_pg_base::from_zeros!(CConnKeysFlip);
 #[inline]
 unsafe fn sift_pg_lz4_decompress(
     src: *const c_char,
@@ -396,7 +397,7 @@ unsafe fn fast_flip_write(
         );
         let mut cth = r.hdr;
         cth.hot_hdr_crc = crc32c(&hraw);
-        let mut hlz4: StringInfoDataC = core::mem::zeroed();
+        let mut hlz4: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
         crate::check_status(crate::guard::run_ffi(err, || {
             sift_rs_f2b_lz4_pack(
                 hraw.as_ptr(),
@@ -524,7 +525,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         let mut cfg: CScopeCfgFull = ptr::read(base_ptr.cast::<CScopeCfgFull>());
-        let mut old: SiftScopeMetaC = core::mem::zeroed();
+        let mut old: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut found = false;
         let rs = crate::status_of(
             err,
@@ -600,7 +601,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
             let _ = sift_rs_f2a_scope_meta_close(&mut old);
             return rs;
         }
-        let mut ch: CConnKeysFlip = core::mem::zeroed();
+        let mut ch: CConnKeysFlip = sift_pg_base::zero::FromZeros::new_zeroed();
         let nn: usize = (0..nd as usize)
             .map(|i| (*dirty.add(i)).nmembers as usize)
             .sum();

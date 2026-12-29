@@ -171,7 +171,7 @@ pub unsafe fn sift_f2_scope_reads_any(rel: *mut HostRel, leaves: *const i16, n: 
                 return true;
             }
             let mut sc = CScopeCfgFull::default();
-            let mut l: CScopeLayoutFull = core::mem::zeroed();
+            let mut l: CScopeLayoutFull = sift_pg_base::zero::FromZeros::new_zeroed();
             sift_f2s_cfg(rel, store.cast(), ord, (&raw mut sc).cast());
             let layout = if !sift_pg_w4_scope_ref(plan, ord).is_null()
                 && sift_f2_scope_layout(rel, ord, &mut l)
@@ -334,7 +334,7 @@ pub unsafe extern "C" fn sift_f2s_storage_cfg(
     if storage.summaries == storage.base.cast() {
         unsafe { sift_f2s_cfg(storage.base.cast(), store.cast(), ord, cfg_ptr.cast()) };
     } else {
-        let mut opts: CScopeOptions = unsafe { core::mem::zeroed() };
+        let mut opts: CScopeOptions = sift_pg_base::zero::FromZeros::new_zeroed();
         unsafe {
             crate::pg_result(storage.summaries.cast(), || {
                 sift_pg_w4_scope_am_options(storage.summaries.cast(), &mut opts)

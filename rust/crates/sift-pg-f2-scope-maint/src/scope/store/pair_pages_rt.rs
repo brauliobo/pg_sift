@@ -42,6 +42,7 @@ pub struct CPairRef {
     pub packed: bool,
     pub first_multi: i64,
 }
+sift_pg_base::from_zeros!(CPairRef);
 /// Exact C ABI mirror of `SiftScopePairProbe` (104 bytes; 120 under `testing`).
 #[repr(C)]
 pub(crate) struct CPairProbe {
@@ -143,7 +144,7 @@ pub(crate) unsafe fn sift_f2s_pair_share(
     pg: *mut c_void,
 ) -> CPairRef {
     unsafe {
-        let mut r: CPairRef = core::mem::zeroed();
+        let mut r: CPairRef = sift_pg_base::zero::FromZeros::new_zeroed();
         crate::pg_try_fn(ptr::null_mut(), || {
             sift_rs_f2b_pair_share(pm.cast(), pg.cast(), (&raw mut r).cast())
         });
@@ -224,9 +225,14 @@ unsafe fn prcb(
         }
     }
 }
-unsafe fn read_cached_elem<T: Copy>(p: *mut PPages, col: *mut PCol, blk: u64, idx: usize) -> T {
+unsafe fn read_cached_elem<T: Copy + sift_pg_base::zero::FromZeros>(
+    p: *mut PPages,
+    col: *mut PCol,
+    blk: u64,
+    idx: usize,
+) -> T {
     unsafe {
-        let mut val: T = core::mem::zeroed();
+        let mut val: T = sift_pg_base::zero::FromZeros::new_zeroed();
         pg_global::call(|eb| match prcb(p, col, blk, eb) {
             Ok(b) => {
                 val = *(*b).raw.as_ptr().cast::<T>().add(idx);
@@ -541,7 +547,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_share_run(
         let ms = unsafe { ks.add(pm.nkeys as usize) };
         let of = unsafe { ms.add(pm.nmembers as usize).cast::<u64>() };
         let or = unsafe { of.add(pm.nmembers as usize + 1).cast::<u32>() };
-        let mut r: CPairRef = unsafe { core::mem::zeroed() };
+        let mut r: CPairRef = sift_pg_base::zero::FromZeros::new_zeroed();
         r.nkeys = pm.nkeys;
         r.nmembers = pm.nmembers;
         r.npairs = pm.npairs;

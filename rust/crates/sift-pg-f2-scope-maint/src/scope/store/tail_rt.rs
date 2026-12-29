@@ -414,7 +414,7 @@ unsafe fn relocate_tail_exec(
                 } else {
                     0
                 };
-                let mut ndesc: CSiftPartDesc = core::mem::zeroed();
+                let mut ndesc: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut w = RWrArg {
                     ix: ix.cast(),
                     secs: secs.as_ptr(),

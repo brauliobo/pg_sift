@@ -134,7 +134,8 @@ unsafe fn open_granule_filtered(
         if !p.predicate.is_null() {
             sift_f2b_hook_cfg_predicate_want(p_ptr, s_ptr.cast(), want.as_mut_ptr())?;
         }
-        let (mut pp, mut sp, mut vp) = (-1i32, [-1i32; SIFT_SLC_MAX_STR], [-1i32; SIFT_SLC_MAX_VAL]);
+        let (mut pp, mut sp, mut vp) =
+            (-1i32, [-1i32; SIFT_SLC_MAX_STR], [-1i32; SIFT_SLC_MAX_VAL]);
         if let Some(ginfo) = grp {
             pp = mark_leaf(p_ptr, s_ptr, i32::from(ginfo.parent_leaf), &mut want)?;
             if pp < 0
@@ -156,7 +157,7 @@ unsafe fn open_granule_filtered(
                 return Ok(None);
             }
         }
-        let mut gv: CF2sGranView = core::mem::zeroed();
+        let mut gv: CF2sGranView = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_view_open_project(&mut gv, p_ptr, s_ptr.cast(), g, want.as_mut_ptr(), mp, ep)?;
         let nr = usize::from(gv.gd.nrows);
         if nr == 0 {
@@ -217,7 +218,14 @@ unsafe fn open_granule_filtered(
             ex_vec.extend(enl.iter().map(|&n| u8::from(!n)));
             rows.excluded = ex_vec.as_mut_ptr();
         }
-        sift_f2s_exclude_absorbed(p_ptr, s_ptr.cast(), g, ptr::null(), nr as u32, (&raw mut rows).cast());
+        sift_f2s_exclude_absorbed(
+            p_ptr,
+            s_ptr.cast(),
+            g,
+            ptr::null(),
+            nr as u32,
+            (&raw mut rows).cast(),
+        );
         if !p.predicate.is_null() {
             let mut pass = true;
             sift_f2b_hook_cfg_predicate_filter(
@@ -285,7 +293,12 @@ impl<'a> GranScanCtx<'a> {
         mut on_fact: F,
     ) -> Result<bool, sift_host::SiftError>
     where
-        F: FnMut(i64, i32, &[[Option<&[u8]>; SIFT_SLC_MAX_STR]], &[[Option<f64>; SIFT_SLC_MAX_VAL]]),
+        F: FnMut(
+            i64,
+            i32,
+            &[[Option<&[u8]>; SIFT_SLC_MAX_STR]],
+            &[[Option<f64>; SIFT_SLC_MAX_VAL]],
+        ),
     {
         unsafe {
             let mut eb = SiftErrBuf::default();
@@ -385,7 +398,7 @@ impl<'a> GranScanCtx<'a> {
                 }
                 let mut sc_vecs: [Vec<CSiftStrCell>; SIFT_SLC_MAX_STR] = Default::default();
                 for j in 0..usize::from(self.grp.nstr) {
-                    sc_vecs[j] = vec![core::mem::zeroed(); ne];
+                    sc_vecs[j] = vec![sift_pg_base::zero::FromZeros::new_zeroed(); ne];
                     sift_pg_granule_strs(&og.gv.v, og.sp[j], sc_vecs[j].as_mut_ptr())?;
                     let mut st_ok = false;
                     sift_pg_granule_tags_exact(&og.gv.v, og.sp[j], ne as u32, &mut st_ok)?;
@@ -436,8 +449,7 @@ impl<'a> GranScanCtx<'a> {
                     elem_strs.clear();
                     elem_vals.clear();
                     for e in e0..e1 {
-                        let mut s_row: [Option<&[u8]>; SIFT_SLC_MAX_STR] =
-                            [None; SIFT_SLC_MAX_STR];
+                        let mut s_row: [Option<&[u8]>; SIFT_SLC_MAX_STR] = [None; SIFT_SLC_MAX_STR];
                         for j in 0..usize::from(self.grp.nstr) {
                             let cell = sc_vecs[j][e];
                             if !cell.isnull {

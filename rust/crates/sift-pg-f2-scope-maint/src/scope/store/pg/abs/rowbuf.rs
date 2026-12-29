@@ -519,14 +519,12 @@ pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
 }
 #[inline]
 unsafe fn key_set_in_pred(col: i32, vals: *const CColVal, nvals: u32) -> CColPred {
-    unsafe {
-        let mut pr: CColPred = core::mem::zeroed();
-        pr.col = col;
-        pr.op = COL_CMP_IN;
-        pr.nvals = nvals as i32;
-        pr.vals = vals.cast();
-        pr
-    }
+    let mut pr: CColPred = sift_pg_base::zero::FromZeros::new_zeroed();
+    pr.col = col;
+    pr.op = COL_CMP_IN;
+    pr.nvals = nvals as i32;
+    pr.vals = vals.cast();
+    pr
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_f2_key_set_in(

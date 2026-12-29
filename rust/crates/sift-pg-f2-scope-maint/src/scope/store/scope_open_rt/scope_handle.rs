@@ -106,9 +106,9 @@ pub unsafe fn sift_f2_scope_layout_storage(
         let mut sc = CScopeCfgFull::default();
         sift_f2s_storage_cfg(storage_ptr, store_ptr, ord, &mut sc);
         let base_nmeas = sc.shape.nmeas;
-        let mut cached_maps: CScopeMapMeasures = core::mem::zeroed();
-        let mut dims_layout: CScopeLayoutFull = core::mem::zeroed();
-        let mut base_bins: SiftScopeBaseBinsC = core::mem::zeroed();
+        let mut cached_maps: CScopeMapMeasures = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut dims_layout: CScopeLayoutFull = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut base_bins: SiftScopeBaseBinsC = sift_pg_base::zero::FromZeros::new_zeroed();
         let (mut has_base_bins, mut summary_gen, mut topk, mut rings) =
             (false, 0u64, 0i32, ptr::null_mut());
         let mut have_meta = if owner != rel.cast() {
@@ -176,7 +176,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
                         dims_layout.nrollups = 0;
                         dims_layout.nlist_cubes = 0;
                         has_base_bins = false;
-                        base_bins = core::mem::zeroed();
+                        base_bins = sift_pg_base::zero::FromZeros::new_zeroed();
                     }
                 } else {
                     pg_rs_call(owner.cast(), |eb| {
@@ -201,7 +201,8 @@ pub unsafe fn sift_f2_scope_layout_storage(
                                 return SiftStatus::Ok;
                             }
                             have_meta = true;
-                            let mut meta: SiftScopeMetaC = core::mem::zeroed();
+                            let mut meta: SiftScopeMetaC =
+                                sift_pg_base::zero::FromZeros::new_zeroed();
                             sift_f2_scope_open_ref(
                                 owner.cast(),
                                 sref2,

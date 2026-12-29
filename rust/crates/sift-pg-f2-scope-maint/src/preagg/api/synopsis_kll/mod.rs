@@ -512,7 +512,13 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_apply(
         let mut out_syn = <SiftPreaggCostSynopsisC as sift_pg_base::zero::FromZeros>::new_zeroed();
         let tail_ptr: *const u8 = if valid && syn_bytes > 0 {
             ptr::copy_nonoverlapping(syn.cast::<u8>(), (&raw mut out_syn).cast::<u8>(), syn_bytes);
-            let m = &*page.byte_add(24).cast::<super::abi::CColMetaPageData>();
+            #[repr(C)]
+            struct CColMetaPage {
+                _hdr: [u8; 24],
+                meta: super::abi::CColMetaPageData,
+            }
+            const _: () = assert!(offset_of!(CColMetaPage, meta) == 24);
+            let m = &(*page.cast::<CColMetaPage>()).meta;
             out_syn.hdr.derived_link_gen = m.derived_link_gen;
             out_syn.hdr.derived_link_blk = m.derived_link_blk;
             out_syn.hdr.nderived_links = m.nderived_links;

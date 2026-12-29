@@ -33,7 +33,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
     seg: *mut sift_abi::handles::DsmSegment,
     toc: *mut c_void,
 ) {
-    let mut w: CParWorker = unsafe { core::mem::zeroed() };
+    let mut w: CParWorker = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut wc = ParWorkerCleanup {
         parent: ptr::null_mut(),
         cx: ptr::null_mut(),

@@ -401,7 +401,7 @@ pub(crate) unsafe fn sift_f2b_hook_foreach_summary_run(
             if (r.flags & SIFT_SCOPEREF_ACTIVE) == 0 {
                 continue;
             }
-            let mut sm: SiftScopeMetaC = core::mem::zeroed();
+            let mut sm: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
             status = sift_rs_f2b_scope_open_ref(
                 rel,
                 &r,

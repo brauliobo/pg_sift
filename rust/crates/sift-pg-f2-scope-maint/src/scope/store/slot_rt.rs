@@ -340,7 +340,7 @@ pub(crate) unsafe fn sift_f2s_build_view(
             let pid = sift_pg_base::pg::externs::MyProcPid;
             let generation = s.part_gen;
             let base = (*sift_pg_w5a_part_section(s.part, SEC_GRANULES)).off + gd.data_off;
-            let count = usize::from(core::ptr::read_unaligned(gv.hdr.byte_add(6).cast::<u16>()));
+            let count = usize::from((*gv.hdr).nchunks);
             let chunks = opt_slice(gv.hdr.add(1).cast::<CChunkRef>(), count);
             super::pg_leaf::span(&format!(
                 "record {pid} {generation} {g} {base} {} {count}",
@@ -519,7 +519,7 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
         found
     }
 }
-pub(crate) unsafe fn sift_f2s_view_open(
+unsafe fn view_open_inner(
     gv_ptr: *mut CGranViewWrap,
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
@@ -529,7 +529,7 @@ pub(crate) unsafe fn sift_f2s_view_open(
     member_first: bool,
     member_phys: i32,
     excl_phys: i32,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let part = slot_part_open(p_ptr, s_ptr);
         let ncols = ((*part).hdr.ncols) as usize;
@@ -569,18 +569,45 @@ pub(crate) unsafe fn sift_f2s_view_open(
                 sift_f2s_predicate_want(p_ptr, s_ptr.cast(), want);
             }
             let rec = sift_f2s_slot_granule_cols(p_ptr, s_ptr, g, want, &mut gv.gd);
-            crate::pg_result((*p_ptr).rel, || {
-                sift_pg_w4_granule_open_part(
-                    (*p_ptr).rel,
-                    part,
-                    rec,
-                    gv.gd.data_len,
-                    &gv.gd,
-                    &mut gv.v,
-                )
-            });
+            sift_pg_w4_granule_open_part(
+                (*p_ptr).rel,
+                part,
+                rec,
+                gv.gd.data_len,
+                &gv.gd,
+                &mut gv.v,
+            )?;
             gv.projected_all = true;
         }
+        Ok(())
+    }
+}
+pub(crate) unsafe fn sift_f2s_view_open(
+    gv_ptr: *mut CGranViewWrap,
+    p_ptr: *mut CScopeParts,
+    s_ptr: *mut CScopeSlot,
+    g: u32,
+    want: *mut bool,
+    batch: bool,
+    member_first: bool,
+    member_phys: i32,
+    excl_phys: i32,
+) {
+    unsafe {
+        let rel = (*p_ptr).rel;
+        crate::pg_result(rel, || {
+            view_open_inner(
+                gv_ptr,
+                p_ptr,
+                s_ptr,
+                g,
+                want,
+                batch,
+                member_first,
+                member_phys,
+                excl_phys,
+            )
+        });
     }
 }
 pub(crate) fn sift_f2s_view_project_member(gv: &mut CGranViewWrap, member_phys: i32) {
@@ -588,11 +615,7 @@ pub(crate) fn sift_f2s_view_project_member(gv: &mut CGranViewWrap, member_phys: 
         if gv.projected_all || !gv.batch || member_phys < 0 {
             return;
         }
-        let chunks = {
-            *(&raw const gv.v)
-                .byte_add(24)
-                .cast::<*const *const c_char>()
-        };
+        let chunks = gv.v.chunks;
         if !chunks.is_null() && !(*chunks.add((member_phys + 1) as usize)).is_null() {
             return;
         }

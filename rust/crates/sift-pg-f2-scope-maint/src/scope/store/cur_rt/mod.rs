@@ -317,7 +317,7 @@ pub(crate) unsafe fn sift_f2s_deltas_clear(
     unsafe {
         let mut plan = ptr::null();
         crate::pg_result(rel, || sift_pg_w4_plan_cache_get(rel, &mut plan));
-        let mut l: CScopeLayoutFull = core::mem::zeroed();
+        let mut l: CScopeLayoutFull = sift_pg_base::zero::FromZeros::new_zeroed();
         let layout = if !sift_pg_w4_scope_ref(plan, ord).is_null()
             && sift_f2_scope_layout(rel, ord, &mut l)
         {
@@ -384,7 +384,7 @@ pub(crate) unsafe fn sift_f2s_delta_only(
         return true;
     }
     let storage = CSiftScopeStorage::new(base.cast(), index.cast());
-    let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
+    let mut cfg: CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe {
         sift_f2s_storage_cfg(&storage, store_raw.cast(), 0, &mut cfg);
         sift_f2s_cfg_deltas_clear(
@@ -659,10 +659,10 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
             return set_fb(fb, c"multiset_inexact_ckpt");
         }
         let spec = sift_pg_scope_spec_at(owner.cast(), ord);
-        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        let mut cfg: CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed();
         cfg.owner = owner.cast();
         cfg.spec = spec;
-        let mut p: CScopeParts = core::mem::zeroed();
+        let mut p: CScopeParts = sift_pg_base::zero::FromZeros::new_zeroed();
         p.sc = (&raw const cfg).cast();
         p.snap = snap;
         p.heap = heap;

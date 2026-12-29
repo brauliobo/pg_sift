@@ -507,6 +507,7 @@ pub struct SiftScopeOwnersC {
     pub pos: u64,
     pub end: u64,
 }
+sift_pg_base::from_zeros!(SiftScopeOwnersC);
 /// C-ABI mirror of `SiftScopeDirty`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

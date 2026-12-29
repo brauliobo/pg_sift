@@ -109,6 +109,7 @@ pub struct CDerivedLinkHeader {
     pub total_linked_rows: u64,
     pub total_derived_bytes: u64,
 }
+sift_pg_base::from_zeros!(CDerivedLinkHeader);
 /// C ABI mirror of `SiftDerivedLinkEntry` (32 bytes).
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
@@ -176,6 +177,7 @@ pub struct CScopeOptions {
     pub predicate: *mut sift_abi::PgList,
     pub spec: *mut c_void,
 }
+sift_pg_base::from_zeros!(CScopeOptions);
 /// C ABI mirror of `SiftF2ScopeRun` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]

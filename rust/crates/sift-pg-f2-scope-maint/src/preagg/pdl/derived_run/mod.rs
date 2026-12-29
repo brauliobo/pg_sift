@@ -171,7 +171,13 @@ pub unsafe extern "C" fn sift_derived_scalar_datum(
     cx: *mut sift_abi::HostMemCtx,
 ) -> u64 {
     pg_call_val(|| {
-        let kinds = unsafe { *(store.byte_add(208).cast::<*const c_int>()) };
+        #[repr(C)]
+        struct StoreKindsPrefix {
+            _head: [u8; 208],
+            kinds: *const c_int,
+        }
+        const _: () = assert!(core::mem::offset_of!(StoreKindsPrefix, kinds) == 208);
+        let kinds = unsafe { (*store.cast::<StoreKindsPrefix>()).kinds };
         let kind = unsafe { *kinds.add(leaf as usize) };
         let val = unsafe { sift_derived_cell_value((&raw const cell).cast(), kind) };
         let a = sift_pdl_pg_f2_slot_patch_datum(

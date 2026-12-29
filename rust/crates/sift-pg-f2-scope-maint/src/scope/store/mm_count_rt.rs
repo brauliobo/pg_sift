@@ -59,7 +59,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
             if k < 0 || vp < 0 {
                 continue;
             }
-            let mut m: CSiftScopeMapMeasure = core::mem::zeroed();
+            let mut m: CSiftScopeMapMeasure = sift_pg_base::zero::FromZeros::new_zeroed();
             m.val_leaf = v as u16;
             m.key_leaf = key as u16;
             let mut inex = ppp < 0;
@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                     }
                 }
                 if !ok {
-                    let mut bad: CSiftScopeMapMeasure = core::mem::zeroed();
+                    let mut bad: CSiftScopeMapMeasure = sift_pg_base::zero::FromZeros::new_zeroed();
                     bad.slot = u16::MAX;
                     bad.val_leaf = v as u16;
                     bad.key_leaf = key as u16;
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                     err,
                     |g, want, eb| {
                         let mut gd = CSiftGranuleDesc::default();
-                        let mut gv: CGranuleView = core::mem::zeroed();
+                        let mut gv: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
                         crate::check_status(crate::status_of(
                             eb,
                             sift_pg_granule_read_open(
@@ -186,7 +186,8 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                         if ne > 0 {
                             let mut cds = vec![0u32; ne as usize];
                             let mut kn = vec![false; ne as usize];
-                            let mut gdct: CSiftGranuleDict = core::mem::zeroed();
+                            let mut gdct: CSiftGranuleDict =
+                                sift_pg_base::zero::FromZeros::new_zeroed();
                             let mut got_codes = false;
                             crate::check_status(crate::status_of(
                                 eb,
@@ -228,7 +229,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                 }
             }
             if inex {
-                let mut bad: CSiftScopeMapMeasure = core::mem::zeroed();
+                let mut bad: CSiftScopeMapMeasure = sift_pg_base::zero::FromZeros::new_zeroed();
                 bad.slot = u16::MAX;
                 bad.val_leaf = v as u16;
                 bad.key_leaf = key as u16;
@@ -329,7 +330,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
                     pre.push(v as u16);
                     continue;
                 }
-                let mut ent: CSiftScopeMapMeasure = core::mem::zeroed();
+                let mut ent: CSiftScopeMapMeasure = sift_pg_base::zero::FromZeros::new_zeroed();
                 ent.val_leaf = v as u16;
                 ent.key_leaf = key as u16;
                 ptr::copy_nonoverlapping(dstr.cast::<u8>(), ent.key.as_mut_ptr(), dlen as usize);
@@ -455,7 +456,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_granule_elems(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut gd = CSiftGranuleDesc::default();
-        let mut gv: CGranuleView = core::mem::zeroed();
+        let mut gv: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_granule_read_open(rel, pt, g, w, &mut gd, &mut gv)?;
         let nr = usize::from(gd.nrows);
         let mut l = vec![0i64; nr.max(1)];

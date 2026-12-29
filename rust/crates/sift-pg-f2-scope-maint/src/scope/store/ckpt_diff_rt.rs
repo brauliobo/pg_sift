@@ -47,6 +47,7 @@ pub(crate) struct CCkptDiff {
     live: *mut SiftScopePairMapC,
     cx: *mut sift_abi::HostMemCtx,
 }
+sift_pg_base::from_zeros!(CCkptDiff);
 use crate::shared::CConnKeys;
 const _: () = {
     assert!(size_of::<CCkptDiff>() == 72);
@@ -271,7 +272,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
         ((|| sift_rs_f2b_mem_open(h.cast(), ow.cast(), store, cfg_ptr.cast(), true, &mut mem_p))(
         ))?;
         cfg.mem = mem_p.cast();
-        let mut d: CCkptDiff = core::mem::zeroed();
+        let mut d: CCkptDiff = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut got_ch = false;
         let rs = sift_pg_v3_checkpoint_changes(
             ow.cast(),

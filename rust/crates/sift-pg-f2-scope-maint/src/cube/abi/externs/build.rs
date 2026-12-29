@@ -6,7 +6,7 @@ use core::ptr;
 #[inline]
 pub unsafe fn sift_f2a_mpost_close_files(a: *mut SiftMpostAccC, close_file: *const c_void) {
     unsafe {
-        let recs = &mut *a.byte_add(8).cast::<SiftScopeSortC>();
+        let recs = &mut *(&raw mut (*a).recs).cast::<SiftScopeSortC>();
         let unwind = close_file == f2a_cb_ptr(3);
         for i in 0..2 {
             let fp = &raw mut recs.pool[i].spill.file;

@@ -244,7 +244,7 @@ pub(crate) unsafe fn preagg_patch_points(
                 return false;
             }
             if !strs.is_null() {
-                let sptr = *p.byte_add(8).cast::<*const core::ffi::c_char>();
+                let sptr = *(&raw const pr.val_bits).cast::<*const core::ffi::c_char>();
                 *strs.add(i) = if isnull {
                     SiftStrCellC {
                         p: ptr::null(),

@@ -129,7 +129,7 @@ pub unsafe fn sift_merge_gran_dv_clean(
         let count = if !gs.is_null() { (*gs).count } else { 0 };
         let has_folded = !gs.is_null() && src_gran_idx < count;
         let folded_flags = if has_folded {
-            let ents = gs.byte_add(16).cast::<super::abi::CGranuleState>();
+            let ents = gs.add(1).cast::<super::abi::CGranuleState>();
             (*ents.add(src_gran_idx as usize)).flags
         } else {
             0
@@ -191,7 +191,7 @@ pub unsafe fn sift_merge_sources_sliced(
         false
     }
 }
-pub unsafe fn sift_merge_build_gran_runs(
+unsafe fn sift_merge_build_gran_runs_inner(
     index: *mut sift_abi::HostRel,
     spec: *const super::abi::CPreaggIndexSpec,
     lin: *const CSiftCompactLineageView,
@@ -205,7 +205,7 @@ pub unsafe fn sift_merge_build_gran_runs(
     lplan: &mut CMergeLookupPlan,
     runs: *mut CMergeGranRun,
     any_rewrite_out: &mut bool,
-) -> c_int {
+) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let cspec = spec;
         let has_lookup = !(*cspec).lookup.decl.is_null();
@@ -223,7 +223,7 @@ pub unsafe fn sift_merge_build_gran_runs(
         let nfolded = if !gs.is_null() { (*gs).count } else { 0 };
         let folded_flags = if nfolded > 0 {
             let arr = host_alloc_array::<u16>(nfolded as usize, false);
-            let ents = gs.byte_add(16).cast::<super::abi::CGranuleState>();
+            let ents = gs.add(1).cast::<super::abi::CGranuleState>();
             for i in 0..nfolded {
                 *arr.add(i as usize) = (*ents.add(i as usize)).flags;
             }
@@ -243,27 +243,25 @@ pub unsafe fn sift_merge_build_gran_runs(
             cb,
             recs: Vec::new(),
         };
-        crate::pg_result(index, || {
-            sift_rs_preagg_build_gran_runs(
-                opt_slice((*lin).sources.cast(), ns as usize),
-                opt_slice(gmap.cast(), ng as usize),
-                ng,
-                (*lin).gran_att_bloom,
-                folded_flags,
-                nfolded,
-                has_lookup,
-                corrs_complete,
-                relevant_fold,
-                att_bloom,
-                sift_format_write_ceiling,
-                &mut host,
-                |h, idx| h.recs[idx],
-                planned,
-                ng,
-                &mut nruns,
-                &mut any_rw,
-            )
-        });
+        sift_rs_preagg_build_gran_runs(
+            opt_slice((*lin).sources.cast(), ns as usize),
+            opt_slice(gmap.cast(), ng as usize),
+            ng,
+            (*lin).gran_att_bloom,
+            folded_flags,
+            nfolded,
+            has_lookup,
+            corrs_complete,
+            relevant_fold,
+            att_bloom,
+            sift_format_write_ceiling,
+            &mut host,
+            |h, idx| h.recs[idx],
+            planned,
+            ng,
+            &mut nruns,
+            &mut any_rw,
+        )?;
         for i in 0..(nruns.max(0) as usize) {
             let pl = &*planned.add(i);
             let dst = &mut *runs.add(i);
@@ -290,8 +288,46 @@ pub unsafe fn sift_merge_build_gran_runs(
             *any_rewrite_out = any_rw;
         }
         let _ = sift_preagg_dv_source_aligned;
-        nruns
+        Ok(nruns)
     }
+}
+pub unsafe fn sift_merge_build_gran_runs(
+    index: *mut sift_abi::HostRel,
+    spec: *const super::abi::CPreaggIndexSpec,
+    lin: *const CSiftCompactLineageView,
+    gmap: *const CSiftCompactLineageGran,
+    ng: u32,
+    ns: u32,
+    folded_gs: *const super::abi::CGranuleStateSec,
+    relevant_fold: bool,
+    corrs: *const super::abi::CTransformPreaggCorrs,
+    previous: *const SiftDerivedLedger,
+    lplan: &mut CMergeLookupPlan,
+    runs: *mut CMergeGranRun,
+    any_rewrite_out: &mut bool,
+) -> c_int {
+    let mut nruns: c_int = -1;
+    unsafe {
+        crate::pg_result(index, || {
+            nruns = sift_merge_build_gran_runs_inner(
+                index,
+                spec,
+                lin,
+                gmap,
+                ng,
+                ns,
+                folded_gs,
+                relevant_fold,
+                corrs,
+                previous,
+                lplan,
+                runs,
+                any_rewrite_out,
+            )?;
+            Ok(())
+        });
+    }
+    nruns
 }
 pub unsafe fn sift_merge_emit_carried_run(
     base_rel: *mut sift_abi::HostRel,

@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_f2s_spec_init(
                 sift_pg_w6a_scope_take(rel, sc.ord, snap, stamp.as_mut_ptr().cast(), &mut why)
             });
             if why != SIFT_CONN_OK {
-                let xmin = core::ptr::read_unaligned(snap.byte_add(4).cast::<u32>());
+                let xmin = crate::host::sift_vis_snap_xmin(snap.cast());
                 for s in &mut stamp[..nj] {
                     let lineage = u64::from_ne_bytes(s[0..8].try_into().unwrap_or([0; 8]));
                     if lineage == 0 {
@@ -728,7 +728,11 @@ unsafe extern "C" fn copy_handoff(
         if sec.read as *const () as usize != sift_handoff_read as *const () as usize {
             return false;
         }
-        let lz4 = sec.arg.byte_add(16);
+        let lz4 = (&raw mut (*sec
+            .arg
+            .cast::<crate::scope::store::spill_handoff::CSiftHandoffReader>())
+        .lz4)
+            .cast::<c_void>();
         sift_scpool_copy_blocks(arg, lz4, sec.off + off, len)
     }
 }

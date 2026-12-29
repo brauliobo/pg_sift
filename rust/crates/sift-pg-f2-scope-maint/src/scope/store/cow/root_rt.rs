@@ -279,7 +279,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                                 );
                                 if op_st == SiftStatus::Ok {
                                     secs[1].data = enc_ptr.cast();
-                                    let mut rd: CSiftPartDesc = core::mem::zeroed();
+                                    let mut rd: CSiftPartDesc =
+                                        sift_pg_base::zero::FromZeros::new_zeroed();
                                     op_st = crate::status_of(
                                         err,
                                         sift_rs_f2b_write_sections(

@@ -210,7 +210,7 @@ unsafe fn slc_scan_grp(
         }
         let mut sc_vecs: [Vec<CSiftStrCell>; SIFT_SLC_MAX_STR] = Default::default();
         for j in 0..usize::from(g.nstr) {
-            sc_vecs[j] = vec![core::mem::zeroed(); ne];
+            sc_vecs[j] = vec![sift_pg_base::zero::FromZeros::new_zeroed(); ne];
             sift_pg_granule_strs(v, sp[j], sc_vecs[j].as_mut_ptr())?;
             match tags_exact_or_invalidate(v, sp[j], ne as u32, lcb, gi) {
                 Ok(true) => {}
@@ -417,7 +417,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                     mark_want_leaf(p_ptr, s_ptr.cast(), lf, &mut want)?;
                                 }
                             }
-                            let mut gv: CF2sGranView = core::mem::zeroed();
+                            let mut gv: CF2sGranView = sift_pg_base::zero::FromZeros::new_zeroed();
                             sift_pg_view_open_project(
                                 &mut gv,
                                 p_ptr,

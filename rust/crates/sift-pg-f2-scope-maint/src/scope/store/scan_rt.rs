@@ -131,7 +131,7 @@ unsafe fn capture_entry(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut c_buf = [0u64; SIFT_SOURCE_CURSOR_BYTES / 8];
-        let mut pg: CSourcePage = core::mem::zeroed();
+        let mut pg: CSourcePage = sift_pg_base::zero::FromZeros::new_zeroed();
         Phase::CaptureEntry.visit();
         sift_pg_source_begin(c_buf.as_mut_ptr().cast(), entry);
         loop {
@@ -195,7 +195,7 @@ unsafe fn input_at(
                 u64::from(i) * (size_of::<CScopeInputPart>() as u64),
             )?;
         }
-        let mut part: CScopeInputPart = core::mem::zeroed();
+        let mut part: CScopeInputPart = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_buffile_read_exact(
             scan.file,
             (&raw mut part).cast(),
@@ -259,7 +259,7 @@ pub(crate) unsafe fn sift_f2b_hook_snapshot_run(
             return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
         let cx = create_temp_mcxt(c"sift scope manifest".as_ptr())?;
-        let mut sc: CScopeCursor = core::mem::zeroed();
+        let mut sc: CScopeCursor = sift_pg_base::zero::FromZeros::new_zeroed();
         sc.rel = rel;
         sc.input = inp;
         sc.cx = cx;

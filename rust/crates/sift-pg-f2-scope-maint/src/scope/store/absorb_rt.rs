@@ -64,6 +64,7 @@ pub(crate) struct GranSourceFnC {
     mask: Option<unsafe extern "C" fn(*mut c_void, *const i64, u32, u32, u32, *mut bool)>,
     pad: u64,
 }
+sift_pg_base::from_zeros!(GranSourceFnC);
 
 pub(crate) use crate::host::fxid_precedes as sift_pg_fxid_precedes;
 
@@ -219,7 +220,7 @@ pub(crate) unsafe fn sift_f2b_hook_exclude_absorbed_info(
 }
 
 fn in_view_src(va: &ViewArgC) -> GranSourceFnC {
-    let mut src: GranSourceFnC = unsafe { core::mem::zeroed() };
+    let mut src: GranSourceFnC = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe {
         crate::pg_result((*va.p).rel, || {
             sift_pg_scan_source(va.p, (&raw mut src).cast())

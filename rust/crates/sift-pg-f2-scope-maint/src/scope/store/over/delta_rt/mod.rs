@@ -374,9 +374,9 @@ pub(crate) unsafe fn cache_slab_entry(
             if !sc.mem.is_null() {
                 sift_f2s_mem_hold(sc.mem.cast());
             }
-            let rb_xmin = *rb_ptr.byte_add(32).cast::<*const u32>();
-            let rb_cmin = *rb_ptr.byte_add(40).cast::<*const u32>();
-            let rb_tid = *rb_ptr.byte_add(24).cast::<*const u64>();
+            let rb_xmin = rb.xmin.cast_const();
+            let rb_cmin = rb.cmin.cast_const();
+            let rb_tid = rb.tid.cast_const();
             let xc = parts_field::<c_void>(p_ptr, OFF_PARTS_XC);
             let float_mm = CSiftMeasMask {
                 w: sc.shape.float_meas.w,

@@ -280,7 +280,6 @@ pub(crate) unsafe fn sift_host_derived_ops_call_build(
         )
     }
 }
-#[inline]
 pub(crate) unsafe fn sift_host_derived_ops_merge_or_build(
     ops: *const CDerivedOps,
     heap: *mut sift_abi::HostRel,
@@ -636,7 +635,13 @@ pub(crate) unsafe fn sift_host_derived_u64set_new_retain(
             MemoryContextDelete(tmp.cast());
             d += step;
         }
-        if retain.byte_add(24).cast::<u64>().read_unaligned() == 0 {
+        #[repr(C)]
+        struct U64SetHdr {
+            _head: [u8; 24],
+            n: u64,
+        }
+        const _: () = assert!(core::mem::offset_of!(U64SetHdr, n) == 24);
+        if core::ptr::read_unaligned(&raw const (*retain.cast::<U64SetHdr>()).n) == 0 {
             sift_u64set_free(retain.cast());
             sift_host_free(retain);
             return ptr::null_mut();

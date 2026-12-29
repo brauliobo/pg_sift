@@ -215,7 +215,9 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
             let b = b_storage.as_mut_ptr().cast::<SiftDerivedBuildPrefix>();
             (*b).budget = (*w).budget as u64;
             (*b).mem = (*p).mem.as_mut_ptr().cast();
-            *b.byte_add(528).cast::<*mut c_void>() = (*p).cx.cast();
+            (*b.cast::<crate::preagg::api::abi::CDerivedBuildLayout>())
+                .guard
+                .cx = (*p).cx;
             (*b).no_yield = true;
             (*b).ledger.header.link_mode = (*w).link_mode;
             (*b).ledger.output = (&raw mut out).cast();

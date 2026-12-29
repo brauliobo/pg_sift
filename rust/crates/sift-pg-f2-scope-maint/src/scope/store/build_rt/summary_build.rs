@@ -467,23 +467,21 @@ pub unsafe extern "C" fn sift_f2_scope_pending(rel: *mut sift_abi::HostRel, done
         false
     }
 }
-pub(super) unsafe fn build_all(
+unsafe fn build_all_inner(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
     one: ScopeBuilderFn,
     flags: u8,
     run: &CF2ScopeRun,
     done: u32,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut store = ptr::null_mut();
         let mut mr: CManifestRead = FromZeros::new_zeroed();
         let mut snap = ptr::null_mut();
-        crate::pg_result(rel, || sift_pg_f2_store_open(rel, &mut store));
-        crate::pg_result(rel, || {
-            sift_pg_w6b_settled_manifest(rel, store.cast(), &mut mr)
-        });
-        crate::pg_result(rel, || sift_pg_w6b_latest_snapshot(&mut snap));
+        sift_pg_f2_store_open(rel, &mut store)?;
+        sift_pg_w6b_settled_manifest(rel, store.cast(), &mut mr)?;
+        sift_pg_w6b_latest_snapshot(&mut snap)?;
         let nscope = sift_f2s_nscopes(store);
         let mut refs: Vec<CSiftManifestScopeRef> = Vec::with_capacity(nscope.max(1) as usize);
         let mut committed = false;
@@ -500,14 +498,29 @@ pub(super) unsafe fn build_all(
         }
         let replaced =
             sift_f2s_commit_scopes(rel, refs.as_mut_ptr(), refs.len() as i32, &mut committed);
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_pg_w5b_unregister_snapshot(snap);
-            Ok(())
-        });
+        drop(refs);
+        sift_pg_w5b_unregister_snapshot(snap);
         let _ = sift_f2s_release_made_quiet;
         let _ = sift_pg_w6b_fsm_note_orphans;
-        replaced
+        Ok(replaced)
     }
+}
+pub(super) unsafe fn build_all(
+    heap: *mut sift_abi::HostRel,
+    rel: *mut sift_abi::HostRel,
+    one: ScopeBuilderFn,
+    flags: u8,
+    run: &CF2ScopeRun,
+    done: u32,
+) -> bool {
+    let mut replaced = false;
+    unsafe {
+        crate::pg_result(rel, || {
+            replaced = build_all_inner(heap, rel, one, flags, run, done)?;
+            Ok(())
+        });
+    }
+    replaced
 }
 pub unsafe extern "C" fn sift_f2_scope_build(
     heap: *mut sift_abi::HostRel,
@@ -641,7 +654,9 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
             }
             let mut new_gen = 0u64;
             crate::pg_result(rel, || sift_pg_w6b_manifest_new_gen(rel, 1, &mut new_gen));
-            let nrows = core::ptr::read_unaligned(part.byte_add(32).cast::<u64>()) as u32;
+            let nrows = (*part.cast::<sift_pg_base::abi::shared_types::CPart>())
+                .hdr
+                .nrows as u32;
             moved_ref = sift_f2s_write_summary(
                 rel,
                 ord,

@@ -345,7 +345,7 @@ pub(crate) unsafe fn refresh_write_budgeted(
         let rel = storage.base;
         let owner = sift_scope_am_owner(storage);
         let mut cfg: CScopeCfgFull = ptr::read(of_old);
-        let mut spec: CScopeBuildSpec = core::mem::zeroed();
+        let mut spec: CScopeBuildSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut dim_plan = CScopeDimPlan::default();
         let mut pm = pairs;
         let member_cap = sift_f2s_refresh_member_cap(rb_in.cast());
@@ -360,14 +360,14 @@ pub(crate) unsafe fn refresh_write_budgeted(
                 ))
         {
             spm_free(pm);
-            *out_ref = core::mem::zeroed();
+            *out_ref = sift_pg_base::zero::FromZeros::new_zeroed();
             return true;
         }
         sift_f2s_cfg_rings_of(&mut cfg, store, old);
         sift_f2s_dims_of(&mut cfg, store, old);
         sift_f2s_spec_init(owner.cast(), store, &cfg, snap.cast(), 0, &mut spec);
         if ranged {
-            let xmin = core::ptr::read_unaligned(snap.byte_add(4).cast::<u32>());
+            let xmin = crate::host::sift_vis_snap_xmin(snap.cast());
             let mut unvouched = [0u8; 16];
             unvouched[8..12].copy_from_slice(&xmin.to_ne_bytes());
             for s in &mut spec.stamps {
@@ -509,7 +509,7 @@ pub(crate) unsafe fn refresh_write_budgeted(
         };
         spec.moves = !p.moved.is_null();
         let src = sift_f2s_source(p);
-        let mut local_rb: CScopeRefreshBudget = core::mem::zeroed();
+        let mut local_rb: CScopeRefreshBudget = sift_pg_base::zero::FromZeros::new_zeroed();
         let rbudget = if !rb_in.is_null() {
             rb_in
         } else {
@@ -518,7 +518,7 @@ pub(crate) unsafe fn refresh_write_budgeted(
         let mut defer_rebuild = false;
         let mut defer_reason: *const c_char = ptr::null();
         let nkeys = (*pm).nkeys;
-        let mut delta_buf: StringInfoDataC = core::mem::zeroed();
+        let mut delta_buf: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut out = [0u64; 185];
         let mut rebuilt = [0u64; 185];
         sift_pg_w6b_si_init_w6b(&mut delta_buf);
@@ -622,7 +622,7 @@ pub(crate) unsafe fn refresh_write_budgeted(
                 sift_host_free(delta_buf.data);
             }
             sift_f2s_obj_close(out.as_mut_ptr().cast());
-            *out_ref = core::mem::zeroed();
+            *out_ref = sift_pg_base::zero::FromZeros::new_zeroed();
         } else if delta_buf.len > 0
             && sift_scope_dj_write(
                 core::ptr::from_ref(storage).cast(),
@@ -813,7 +813,8 @@ pub(crate) unsafe fn refresh_restamp_only(
     unsafe {
         let mut whole = old.l0;
         let mut tr_raw = [0u8; size_of::<SiftScopeTrailerC>()];
-        let mut dir: [SiftScopeSecEntryC; SIFT_SCOPE_SECTIONS_CAP] = core::mem::zeroed();
+        let mut dir: [SiftScopeSecEntryC; SIFT_SCOPE_SECTIONS_CAP] =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let mut new_hdr = old.hdr;
         let nj = sift_pg_scope_njournals(sift_pg_scope_spec_at(owner.cast(), ord).cast())
             .clamp(0, 3) as usize;
@@ -858,7 +859,7 @@ pub(crate) unsafe fn refresh_restamp_only(
             return false;
         }
         if !sift_f2s_reserve_publication(core::ptr::from_ref(storage).cast(), started) {
-            *out_ref = core::mem::zeroed();
+            *out_ref = sift_pg_base::zero::FromZeros::new_zeroed();
             return true;
         }
         for j in 0..nj {

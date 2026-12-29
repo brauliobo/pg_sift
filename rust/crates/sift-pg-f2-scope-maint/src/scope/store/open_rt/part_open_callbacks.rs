@@ -339,8 +339,7 @@ pub(crate) unsafe fn sift_f2b_np_fill_inputs(
     for k in 0..plan.npartitions.max(0) as usize {
         let has_cd = !plan.tails.is_null() && unsafe { (*plan.tails.add(k)).has_col_delta };
         if !dirty && has_cd {
-            let cd_flags =
-                unsafe { core::ptr::read_unaligned(plan.tails.add(k).byte_add(76).cast::<u16>()) };
+            let cd_flags = unsafe { (*plan.tails.add(k)).col_delta.flags };
             let bit = if time_slot == 0 {
                 SIFT_CDLA_DIRTY_TIME0
             } else {

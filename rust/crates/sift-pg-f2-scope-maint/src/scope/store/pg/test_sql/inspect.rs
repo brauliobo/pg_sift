@@ -64,7 +64,7 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
             build: ptr::null_mut(),
             publication_cost: 0,
         };
-        let mut meta: SiftScopeMetaC = core::mem::zeroed();
+        let mut meta: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
         if !{
             crate::scope::store::storage_api::sift_scope_storage_open(
                 (&raw const stg).cast(),
@@ -233,7 +233,7 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
         };
         let mut pair = SiftScopeMemberKeyC { member: 1, key: 1 };
         let pairs = crate::f2::cube::pairmap::sift_spm_build(&mut pair, 1, false);
-        let mut out: StringInfoDataC = core::mem::zeroed();
+        let mut out: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut err_msg = ptr::null();
         {
             crate::pg_result(base.cast(), || {
@@ -295,7 +295,8 @@ pub(super) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
             let mut rbuf = SiftScopeL2RootC::default();
             let root = scope_root_at(&sc_ref.meta, i, &mut rbuf);
             let mut cube = SiftScopeCubeAccC::default();
-            let mut dst: crate::f2::cube::abi::SiftScopeDeltaStatsC = core::mem::zeroed();
+            let mut dst: crate::f2::cube::abi::SiftScopeDeltaStatsC =
+                sift_pg_base::zero::FromZeros::new_zeroed();
             if !{
                 crate::f2::cube::api_build::sift_scope_cube_live(
                     &sc_ref.meta,
@@ -417,7 +418,7 @@ pub(super) unsafe fn test_scope_info(fcinfo: *mut HostCallInfo) -> usize {
         if sc.is_null() {
             err_no_summary(rel.cast(), ord);
         }
-        let mut buf: StringInfoDataC = core::mem::zeroed();
+        let mut buf: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
         {
             crate::pg_result(rel.cast(), || {
                 sift_pg_stringinfo_init((&raw mut buf).cast())

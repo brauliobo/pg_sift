@@ -351,7 +351,7 @@ unsafe extern "C" fn src_tail_ring(
         let mut g = 0u32;
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         with_reset_gcx(p_ptr, || {
-            let mut r: CScopeRowsFull = core::mem::zeroed();
+            let mut r: CScopeRowsFull = sift_pg_base::zero::FromZeros::new_zeroed();
             r.want_extra = if ring > 0 { 1u8 << (ring - 1) } else { 0 };
             let has_last = *parts_field::<bool>(p_ptr, OFF_PARTS_HAS_LAST_GIDX);
             let last_g = *parts_field::<u32>(p_ptr, OFF_PARTS_LAST_GIDX);
@@ -392,7 +392,11 @@ unsafe extern "C" fn src_tail_ring(
     }
 }
 pub(crate) use crate::f2::scope::store::build_rt::CEntHome;
-pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut CEntHome) -> u32 {
+unsafe fn src_runs_inner(
+    arg: *mut c_void,
+    gidx: u32,
+    out: *mut CEntHome,
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let p = &*p_ptr;
@@ -403,19 +407,17 @@ pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut 
         let z = sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g);
         if (z.flags & SIFT_ZONE_NONE) == 0 && z.nnull == 0 && z.lo_bits == z.hi_bits {
             let (mut key, mut multi) = (0i64, false);
-            crate::pg_result(p.rel, || {
-                sift_rs_f2a_spm_primary_key(pm, z.lo_bits as i64, &mut multi, &mut key)
-            });
+            sift_rs_f2a_spm_primary_key(pm, z.lo_bits as i64, &mut multi, &mut key)?;
             *out = CEntHome {
                 entity_id: z.lo_bits as i64,
                 home: key,
             };
-            return 1;
+            return Ok(1);
         }
         let has_m = parts_field::<bool>(p_ptr, OFF_PARTS_HAS_MEM_GIDX);
         let mem_g = parts_field::<u32>(p_ptr, OFF_PARTS_MEM_GIDX);
         if !*has_m || *mem_g != gidx {
-            let mut r: CScopeRowsFull = core::mem::zeroed();
+            let mut r: CScopeRowsFull = sift_pg_base::zero::FromZeros::new_zeroed();
             with_reset_child_cx(p_ptr, OFF_PARTS_MEM_CX, c"sift scope member", || {
                 decode_sel(
                     p_ptr,
@@ -442,19 +444,27 @@ pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut 
             mem_n,
             m_buf.as_mut_ptr(),
         );
-        crate::pg_try_fn(p.rel, || {
-            for i in 0..n as usize {
-                let (mut key, mut multi) = (0i64, false);
-                sift_rs_f2a_spm_primary_key(pm, m_buf[i], &mut multi, &mut key)?;
-                *out.add(i) = CEntHome {
-                    entity_id: m_buf[i],
-                    home: key,
-                };
-            }
+        for i in 0..n as usize {
+            let (mut key, mut multi) = (0i64, false);
+            sift_rs_f2a_spm_primary_key(pm, m_buf[i], &mut multi, &mut key)?;
+            *out.add(i) = CEntHome {
+                entity_id: m_buf[i],
+                home: key,
+            };
+        }
+        Ok(n)
+    }
+}
+pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut CEntHome) -> u32 {
+    let mut n = 0u32;
+    unsafe {
+        let rel = (*arg.cast::<CScopeParts>()).rel;
+        crate::pg_result(rel, || {
+            n = src_runs_inner(arg, gidx, out)?;
             Ok(())
         });
-        n
     }
+    n
 }
 pub(crate) unsafe fn sift_f2s_source(p: *mut CScopeParts) -> CScopeGranSourceFull {
     CScopeGranSourceFull {
@@ -531,7 +541,7 @@ pub(crate) unsafe extern "C" fn ent_owns_count(
         }
         let mut owners = 0u32;
         crate::pg_try_fn((*p_ptr).rel, || {
-            let mut it: SiftScopeOwnersC = core::mem::zeroed();
+            let mut it: SiftScopeOwnersC = sift_pg_base::zero::FromZeros::new_zeroed();
             sift_rs_f2a_spm_owners(pm_ptr, member, &mut it)?;
             if it.end - it.pos <= u64::from(nkeys) {
                 while !(semi && owners > 0) {

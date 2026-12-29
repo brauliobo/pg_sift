@@ -153,7 +153,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
             let rdr_p = out.readers.byte_add(i * LZ4R_BYTES).cast::<c_void>();
             sift_rs_f2b_lz4r_open(rdr_p, *out.files.add(i), dl)?;
             *out.reader_open.add(i) = true;
-            let raw_len = core::ptr::read_unaligned(rdr_p.byte_add(32).cast::<u64>());
+            let raw_len = (*rdr_p.cast::<crate::scope::store::abi::CLz4Reader>()).raw_len;
             let sec = SiftScopeSectionC {
                 p: ptr::null(),
                 len: raw_len,
@@ -300,7 +300,7 @@ unsafe fn fuse_run_scopes(
             let mut pb = CSiftScopePoolBudget {
                 limit: h.mem_budget,
                 live_cx: scx,
-                ..unsafe { core::mem::zeroed() }
+                ..sift_pg_base::zero::FromZeros::new_zeroed()
             };
             spec.map_meas = &raw const fs.maps;
             spec.list_meas = ptr::null();
@@ -495,9 +495,9 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                             break;
                         }
                     };
-                    let mut srcs: CFuseParSrcs = unsafe { core::mem::zeroed() };
+                    let mut srcs = CFuseParSrcs::default();
                     let mut spec = fs.spec;
-                    let mut pm: SiftScopePairMapC = unsafe { core::mem::zeroed() };
+                    let mut pm = SiftScopePairMapC::default();
                     status = unsafe {
                         crate::status_of(
                             err,

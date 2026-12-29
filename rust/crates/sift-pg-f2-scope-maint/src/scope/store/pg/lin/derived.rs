@@ -93,7 +93,7 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
                 build: ptr::null_mut(),
                 publication_cost: 0,
             };
-            let mut sm: SiftScopeMetaC = core::mem::zeroed();
+            let mut sm: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
             if crate::scope::store::storage_api::sift_scope_storage_open(
                 (&raw const stg).cast(),
                 0,
@@ -170,9 +170,9 @@ pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
             })
         };
         let g = ga_u1 != 0;
-        let mut im: SiftColMetaPageData = unsafe { core::mem::zeroed() };
+        let mut im: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut l: crate::f2::preagg::derived::abi::SiftDerivedLedger =
-            unsafe { core::mem::zeroed() };
+            sift_pg_base::zero::FromZeros::new_zeroed();
         unsafe {
             sift_pg_base::pg::frame::pg_rs_call(ix, |eb| {
                 host_try_copy(eb, || {
@@ -280,7 +280,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
         let groups = if by_key { nkeys } else { 1 };
         let share = (sift_host_mem_budget_bytes(0, 1, 1) / 4).max(64 * 1024);
         ptr::write_bytes(out, 0, groups as usize);
-        let mut r: MemberReadFull = core::mem::zeroed();
+        let mut r: MemberReadFull = sift_pg_base::zero::FromZeros::new_zeroed();
         r.out = out;
         r.keys = keys;
         r.nkeys = nkeys;
@@ -309,7 +309,8 @@ pub(crate) unsafe fn sift_pg_key_members_run(
             return st4;
         }
         r.rows = sa_p0.cast();
-        let mut sc: crate::scope::store::cfg::structs::CScopeCfgFull = core::mem::zeroed();
+        let mut sc: crate::scope::store::cfg::structs::CScopeCfgFull =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let st5 = host_try_copy(err, || {
             crate::scope::store::scope_open_rt::sift_f2s_storage_cfg(
                 (&raw const storage).cast(),
@@ -402,7 +403,8 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
                     publication_cost: 0,
                 };
                 let store = crate::host::sift_f2_store_open(base.cast());
-                let mut cfg: crate::scope::store::cfg::structs::CScopeCfgFull = core::mem::zeroed();
+                let mut cfg: crate::scope::store::cfg::structs::CScopeCfgFull =
+                    sift_pg_base::zero::FromZeros::new_zeroed();
                 crate::scope::store::scope_open_rt::sift_f2s_storage_cfg(
                     (&raw const stg).cast(),
                     store.cast(),
@@ -512,7 +514,8 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
         }
         if !snap.is_null() {
             *have_snap_out = true;
-            let mut changed: crate::scope::store::twohop_rt::CConnKeysFull = core::mem::zeroed();
+            let mut changed: crate::scope::store::twohop_rt::CConnKeysFull =
+                sift_pg_base::zero::FromZeros::new_zeroed();
             let st3 = host_try_copy(err, || {
                 *ok_out = crate::scope::store::cur_rt::sift_f2s_refresh_edits(
                     index,

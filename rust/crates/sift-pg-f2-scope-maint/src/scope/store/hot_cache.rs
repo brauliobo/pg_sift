@@ -477,7 +477,12 @@ unsafe extern "C" fn hot_bytes_cb(_ctx: *mut c_void) -> usize {
     }
 }
 unsafe extern "C" fn head_inval_hit(s: *const SiftCacheSlot, arg: *const c_void) -> bool {
-    let (h, hash) = unsafe { (&*(s.cast::<HotHead>()), *(arg.cast::<u32>())) };
+    let (h, hash) = unsafe {
+        (
+            &*(s.cast::<HotHead>()),
+            core::ptr::read_unaligned(arg.cast::<u32>()),
+        )
+    };
     !h.has_relhash || hash == 0 || h.relhash == hash
 }
 unsafe extern "C" fn hot_invalidate_cb(hashvalue: u32) {

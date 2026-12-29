@@ -202,7 +202,7 @@ pub(crate) fn mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftEr
     Ok(sift_pdl_pg_memory_context_switch_to(cx))
 }
 pub unsafe extern "C" fn sift_rs_pdl_subxact_cb(arg: *mut c_void) {
-    let kind = unsafe { *(arg.cast::<i32>()) };
+    let kind = unsafe { ptr::read_unaligned(arg.cast::<i32>()) };
     match kind {
         0 => crate::preagg::pdl::derived_am::subxact_vac_check(arg.cast()),
         1 => crate::preagg::pdl::derived_am::subxact_vac_step(arg.cast()),
@@ -242,7 +242,7 @@ pub unsafe extern "C" fn sift_rs_pdl_expr_mut_node(
     }
 }
 pub unsafe extern "C" fn sift_rs_pdl_owner_cb(arg: *mut c_void) {
-    let kind = unsafe { *(arg.cast::<i32>()) };
+    let kind = unsafe { ptr::read_unaligned(arg.cast::<i32>()) };
     if kind == 0 {
         crate::preagg::pdl::lookup_probe::owner_scan_lookup_cb(arg.cast());
     } else if kind == 1 {

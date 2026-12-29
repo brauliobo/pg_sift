@@ -270,7 +270,9 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
             && (!sec[1].data.is_null() || sec[1].fill.is_some());
         let has_rdep = has_deps
             && if !sec[1].data.is_null() {
-                (sec[1].data.byte_add(6).cast::<u16>().read_unaligned() & SIFT_LDEP_HDR_HAS_RDEP)
+                (core::ptr::read_unaligned(
+                    &raw const (*sec[1].data.cast::<super::super::abi::CSecFlagsHdr>()).flags,
+                ) & SIFT_LDEP_HDR_HAS_RDEP)
                     != 0
             } else {
                 sift_deps_writer_has_rdep(sec[1].fill_arg.cast())

@@ -318,7 +318,10 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
         let mut l1_64 = (old.hdr.flags & SIFT_SMETA_L1_OFF64) != 0;
         let mut roots: Vec<SiftScopeL2RootC> = Vec::new();
         if nr && old.hdr.nkeys > 0 {
-            roots.resize(old.hdr.nkeys as usize, core::mem::zeroed());
+            roots.resize(
+                old.hdr.nkeys as usize,
+                sift_pg_base::zero::FromZeros::new_zeroed(),
+            );
             sift_f2b_hook_bytes_read(
                 (&raw const old.l2).cast(),
                 old.roots_off,
@@ -487,7 +490,7 @@ unsafe fn rewrite_l1_section(
         let mut ds: Vec<SiftScopeL1NodeC> = Vec::with_capacity(nn);
         let mut hi: Vec<u32> = vec![0u32; nn];
         *l1_64 = false;
-        let mut blk: StringInfoDataC = core::mem::zeroed();
+        let mut blk: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_stringinfo_init((&raw mut blk).cast())?;
         let l1_sec = (&raw const old.l1).cast::<CSiftScopeSection>();
         let mut refs = [core::mem::zeroed::<SiftScopeGranRefC>(); SIFT_SCOPE_L1_CAP];
@@ -600,8 +603,9 @@ unsafe fn rewrite_topk_section(
     unsafe {
         let nk = old.hdr.nkeys as usize;
         let nrg = sift_hdr_rings(&old.hdr);
-        let mut recs: Vec<SiftKeyRecC> = vec![core::mem::zeroed(); nk.max(1)];
-        let mut rb: StringInfoDataC = core::mem::zeroed();
+        let mut recs: Vec<SiftKeyRecC> =
+            vec![sift_pg_base::zero::FromZeros::new_zeroed(); nk.max(1)];
+        let mut rb: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_stringinfo_init((&raw mut rb).cast())?;
         let mut owned_bufs: Vec<Vec<u8>> = Vec::with_capacity(nk);
         let mut status: Result<(), sift_host::SiftError> = Ok(());

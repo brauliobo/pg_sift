@@ -489,7 +489,8 @@ pub(crate) unsafe fn sift_pg_mpost_build_layout(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            let mut pl: crate::f2::cube::abi::SiftMpostLayoutC = core::mem::zeroed();
+            let mut pl: crate::f2::cube::abi::SiftMpostLayoutC =
+                sift_pg_base::zero::FromZeros::new_zeroed();
             crate::f2::cube::mpost::sift_mpost_build_layout(
                 part_id,
                 np.cast(),
@@ -537,7 +538,8 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
     pk_io: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        let mut mem: crate::scope::store::abi::CMemTracker = core::mem::zeroed();
+        let mut mem: crate::scope::store::abi::CMemTracker =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         crate::try_status!(crate::scope::store::pg::access::sift_f2s_pg_mem_init_sub(
             (&raw mut mem).cast(),
             c"scope_fused_par_merge".as_ptr().cast_mut().cast(),

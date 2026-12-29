@@ -402,7 +402,7 @@ pub(crate) unsafe fn sift_f2b_hook_pend_need_mask(
     unsafe {
         let p = &*p_ptr;
         let xmin = sift_pg_vis_snap_xmin(p.snap);
-        let mr_n = core::ptr::read_unaligned(mr_ptr.byte_add(8).cast::<i32>());
+        let mr_n = (*mr_ptr.cast::<crate::scope::store::types::CManifestRead>()).n;
         for k in 0..(mr_n.max(0) as usize) {
             if (*p.tails.add(k)).pd_head != INVALID_BLOCK_NUMBER {
                 return true;
