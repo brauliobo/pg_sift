@@ -433,7 +433,11 @@ unsafe fn plan_budget_full(
         if budget.exhausted {
             return true;
         }
-        if scan_cap > 0 && scan_cap < u64::MAX && (*out).candidate_bytes >= scan_cap {
+        if sift_f2_derived::refresh::plan_budget_cap_reached(
+            (*out).candidate_bytes,
+            (*out).admit_bytes,
+            scan_cap,
+        ) {
             return true;
         }
         sift_maint_step_active() && sift_host_derived_step_budget_spent()

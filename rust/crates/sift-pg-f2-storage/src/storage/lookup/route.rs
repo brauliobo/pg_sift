@@ -17,7 +17,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_f2_derived::lookup::{
-    SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP, make_lookup_spec,
+    SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP, lookup_route_rdep_budget,
+    lookup_route_record_cap, make_lookup_spec,
 };
 use sift_f2_derived::record::{
     SIFT_DERIVED_PART_ID, SIFT_LOOKUP_ROUTE_FIRST_SRC_GEN, SIFT_LOOKUP_ROUTE_MAX_LEAVES,
@@ -415,7 +416,7 @@ pub unsafe fn lookup_route_finish(
             return;
         }
         let cur_n = (*current).n;
-        if (cur_n as u64) > ((*build).budget / 128).max(4096) {
+        if (cur_n as u64) > lookup_route_record_cap((*build).budget) {
             return;
         }
         let out_p = (*current).output.cast::<DerivedOutputPrefix>();
@@ -540,7 +541,7 @@ pub unsafe fn lookup_route_finish(
                 vr.header.lk_key_attnum[0],
                 vr.header.lk_key_attnum[1],
             );
-            let rdep_budget = ((*build).budget / 2).max(256 * 1024).min(16 * 1024 * 1024);
+            let rdep_budget = lookup_route_rdep_budget((*build).budget, new_size);
             let fresh_pg = crate::f2::storage::common::host_alloc_bytes(
                 nunowned.max(1) * size_of::<FreshRdepDesc>(),
                 true,

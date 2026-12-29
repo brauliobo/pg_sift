@@ -37,6 +37,7 @@ pub mod heap_alg;
 pub mod list_cube;
 pub mod list_cube_pf;
 pub mod map_meas;
+pub mod mpost_layout;
 pub mod opt_frames;
 pub mod pairmap;
 pub mod part_local;

@@ -37,14 +37,15 @@ pub(crate) mod wire_io;
 pub use ledger::SIFT_DERIVED_DIAG_HAS_DIRTY;
 pub use lookup::{
     DepsRefRec, GranuleDepsInput, LookupDepsHdr, LookupDepsSlot, LookupDepsWriter,
-    SIFT_LDEP_CODEC_BLOOM_ONLY, SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_NONE,
+    MergeSlotAction, SIFT_LDEP_CODEC_BLOOM_ONLY, SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_NONE,
     SIFT_LDEP_CODEC_PACKED_OFF, SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP,
     SIFT_LDEP_HDR_HAS_REFS, SIFT_LDEP_HDR_REFS_POOLED, SIFT_LDEP_SLOT_BYPASS,
     SIFT_LDEP_SLOT_CANDIDATE_ONLY, SIFT_LDEP_SLOT_FK_COMPLETE, SIFT_LDEP_SLOT_HAS_REFS,
     SIFT_LDEP_SLOT_MAP_COMPLETE, SIFT_LOOKUP_DEPS_MAGIC, SIFT_LOOKUP_DEPS_VERSION,
     SIFT_LOOKUP_DEPS_VERSION_V2, SIFT_LOOKUP_IMPACT_ENTITY, SIFT_LOOKUP_IMPACT_FULL,
     SIFT_LOOKUP_IMPACT_MAPPING, SIFT_LOOKUP_IMPACT_ROUTE_ONLY, SIFT_LOOKUP_IMPACT_UNUSED,
-    ldep_unpack_bits, make_lookup_spec,
+    decide_merge_slot_rdep, ldep_unpack_bits, lookup_route_rdep_budget, lookup_route_record_cap,
+    make_lookup_spec,
 };
 pub use proj::{
     ProjColumn, ProjHostVis, ProjKey, ProjLink, ProjOverlay, ProjServe, ProjServeIn, ProjSpec,

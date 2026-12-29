@@ -22,8 +22,8 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod serialize;
 use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
 pub(crate) use serialize::{
-    collect_pids_vec, sift_rs_f2a_mpost_finish, sift_rs_f2a_mpost_finish_source,
-    sift_rs_f2a_mpost_mw_close, sift_rs_f2a_mpost_mw_serialize,
+    sift_rs_f2a_mpost_finish, sift_rs_f2a_mpost_finish_source, sift_rs_f2a_mpost_mw_close,
+    sift_rs_f2a_mpost_mw_serialize,
 };
 #[inline]
 const fn mpost_part_budget(ng: u32) -> u64 {

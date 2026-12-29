@@ -212,7 +212,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
                             cx,
                             u64::MAX,
                             &mut w.written[iu],
-                            false,
+                            w.merge_all,
                             w.backpressure,
                             ptr::null_mut(),
                         );
@@ -305,16 +305,17 @@ pub unsafe fn sift_maint_index_window(
     unsafe {
         sift_f2v_visit(1);
         let lim = (remaining.max(0) as usize).min(SIFT_MAINT_WINDOW);
-        let mut n = 0usize;
-        while n < lim && ((*entries.add(n)).flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
-            n += 1;
+        let mut cd = [false; SIFT_MAINT_WINDOW];
+        for (k, slot) in cd[..lim].iter_mut().enumerate() {
+            *slot = ((*entries.add(k)).flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
         }
-        (*window).n = n.max(1) as i32;
-        if n < 2 {
+        let (try_par, width) = sift_f2_compact::vac::sweep::plan_index_window(&cd[..lim], lim);
+        (*window).n = width as i32;
+        if !try_par {
             return false;
         }
-        ptr::copy_nonoverlapping(entries, (*window).entries.as_mut_ptr(), n);
-        ptr::write_bytes((*window).written.as_mut_ptr(), 0, n);
+        ptr::copy_nonoverlapping(entries, (*window).entries.as_mut_ptr(), width);
+        ptr::write_bytes((*window).written.as_mut_ptr(), 0, width);
         sift_maint_window(rel, window)
     }
 }

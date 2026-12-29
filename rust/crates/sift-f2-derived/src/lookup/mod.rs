@@ -47,6 +47,93 @@ pub const SIFT_LOOKUP_IMPACT_MAPPING: u32 = 1 << 2;
 pub const SIFT_LOOKUP_IMPACT_ROUTE_ONLY: u32 = 1 << 3;
 pub const SIFT_LOOKUP_IMPACT_FULL: u32 = 1 << 4;
 
+/// Floor on ledger record count eligible for `SEC_LOOKUP_ROUTE` (covers 16k–65k
+/// segment lookup indexes even under small `maintenance_work_mem` budgets).
+pub const SIFT_LOOKUP_ROUTE_MIN_RECORD_CAP: u64 = 65_536;
+/// Approximate working bytes per ledger record during `SEC_LOOKUP_ROUTE` build.
+pub const SIFT_LOOKUP_ROUTE_BYTES_PER_RECORD: u64 = 64;
+/// Minimum `RdepBuilder` byte budget for a `SEC_LOOKUP_ROUTE` leaf.
+pub const SIFT_LOOKUP_ROUTE_RDEP_MIN_BUDGET: u64 = 256 * 1024;
+/// Baseline `RdepBuilder` ceiling for small `maintenance_work_mem` budgets.
+pub const SIFT_LOOKUP_ROUTE_RDEP_FLOOR_CAP: u64 = 16 * 1024 * 1024;
+/// Hard ceiling on `RdepBuilder` byte budget for a single route leaf.
+pub const SIFT_LOOKUP_ROUTE_RDEP_HARD_MAX: u64 = 64 * 1024 * 1024;
+/// Target `RdepBuilder` bytes per payload in a route leaf (32 postings @ 32 B).
+pub const SIFT_LOOKUP_ROUTE_RDEP_BYTES_PER_PAYLOAD: u64 = 1024;
+
+/// Maximum ledger record count for building/maintaining `SEC_LOOKUP_ROUTE`.
+#[inline]
+pub const fn lookup_route_record_cap(budget: u64) -> u64 {
+    let scaled = budget / SIFT_LOOKUP_ROUTE_BYTES_PER_RECORD;
+    if scaled > SIFT_LOOKUP_ROUTE_MIN_RECORD_CAP {
+        scaled
+    } else {
+        SIFT_LOOKUP_ROUTE_MIN_RECORD_CAP
+    }
+}
+
+/// Computes the `RdepBuilder` byte budget for a `SEC_LOOKUP_ROUTE` leaf.
+/// Scales with `budget / 2` and leaf payload count without blowing `maintenance_work_mem`.
+#[inline]
+pub const fn lookup_route_rdep_budget(budget: u64, n_leaf_payloads: usize) -> u64 {
+    let half = budget / 2;
+    let base = if half > SIFT_LOOKUP_ROUTE_RDEP_MIN_BUDGET {
+        half
+    } else {
+        SIFT_LOOKUP_ROUTE_RDEP_MIN_BUDGET
+    };
+    let need = (n_leaf_payloads as u64).saturating_mul(SIFT_LOOKUP_ROUTE_RDEP_BYTES_PER_PAYLOAD);
+    let ceiling = if budget > SIFT_LOOKUP_ROUTE_RDEP_FLOOR_CAP {
+        budget
+    } else {
+        SIFT_LOOKUP_ROUTE_RDEP_FLOOR_CAP
+    };
+    let capped_need = if need < ceiling { need } else { ceiling };
+    let chosen = if base > capped_need { base } else { capped_need };
+    if chosen < SIFT_LOOKUP_ROUTE_RDEP_HARD_MAX {
+        chosen
+    } else {
+        SIFT_LOOKUP_ROUTE_RDEP_HARD_MAX
+    }
+}
+
+/// Decision for a single granule slot in `sift_merge_lookup_check_slot`.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum MergeSlotAction {
+    /// Granule is proven clean without probing PG heap/btree; bool indicates
+    /// whether it counts as an exact lookup match (false for stamp/bypass hits).
+    Clean { exact_match: bool },
+    /// Granule may be affected and must fall back to `sift_derived_list_refs_match`.
+    ProbeRefs,
+}
+
+/// Evaluates whether a merge-lookup granule slot can be marked clean from
+/// `bypass_only` or `rdep` bitmap state before probing PG btree/heap refs.
+#[inline]
+pub fn decide_merge_slot_rdep(
+    bypass_only: bool,
+    rdep_ok: bool,
+    rdep_nchanged: u32,
+    rdep_bm: &[u8],
+    pslot: u32,
+) -> MergeSlotAction {
+    if bypass_only {
+        return MergeSlotAction::Clean { exact_match: false };
+    }
+    if rdep_ok {
+        if rdep_nchanged == 0 {
+            return MergeSlotAction::Clean { exact_match: true };
+        }
+        let byte_idx = (pslot >> 3) as usize;
+        if let Some(&b) = rdep_bm.get(byte_idx)
+            && (b & (1u8 << (pslot & 7))) == 0
+        {
+            return MergeSlotAction::Clean { exact_match: true };
+        }
+    }
+    MergeSlotAction::ProbeRefs
+}
+
 /// Encodes `(lk_attr, key0, key1)` into the 64-bit journal/LDEP spec (`sift_kj_make_spec`).
 #[inline]
 pub const fn make_lookup_spec(lk_attr: i16, key0: i16, key1: i16) -> u64 {

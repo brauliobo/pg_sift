@@ -54,7 +54,7 @@ pub(crate) const SIFT_COMPACT_AUTOVACUUM: i32 = 1;
 
 pub const SIFT_F2_VACUUM_MAINTAIN: i32 = 1;
 pub const SIFT_F2_VACUUM_FULL: i32 = 2;
-pub(crate) const SIFT_F2_VACUUM_MERGE_ALL: i32 = 3;
+pub const SIFT_F2_VACUUM_MERGE_ALL: i32 = 3;
 
 pub const SIFT_SLAB_ABSENT: i32 = 0;
 pub const SIFT_SLAB_WAITING: i32 = 1;

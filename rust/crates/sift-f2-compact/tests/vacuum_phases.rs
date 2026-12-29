@@ -2,11 +2,13 @@
 
 use sift_f2_compact::vac::orch::SIFT_F2_VACUUM_FULL;
 use sift_f2_compact::vac::orch::SIFT_F2_VACUUM_MAINTAIN;
+use sift_f2_compact::vac::orch::SIFT_F2_VACUUM_MERGE_ALL;
 use sift_f2_compact::vac::orch::SIFT_MSTEP_DEFERRED;
 use sift_f2_compact::vac::orch::SIFT_MSTEP_DONE;
 use sift_f2_compact::vac::orch::SIFT_MSTEP_MORE;
 use sift_f2_compact::vac::sweep::SweepInputs;
 use sift_f2_compact::vac::sweep::VacSweepHost;
+use sift_f2_compact::vac::sweep::plan_index_window;
 use sift_f2_compact::vac::sweep::run_sweep;
 use sift_f2_compact::vac::tail::RelocInputs;
 use sift_f2_compact::vac::tail::RunEnd;
@@ -23,7 +25,9 @@ struct Host {
     /// The step of each partition.
     steps: Vec<i32>,
     delta_left: Vec<usize>,
+    col_delta: Vec<bool>,
     window: usize,
+    window_first: usize,
     reloc: RelocInputs,
     log: Vec<String>,
     finished: Vec<u32>,
@@ -73,10 +77,17 @@ impl VacSweepHost for Host {
     }
     fn open_window(&mut self, first: usize, _: bool) -> Result<(bool, usize), SiftError> {
         self.note(&format!("window {first}"))?;
+        self.window_first = first;
+        if self.window < 2 {
+            return Ok((false, 1));
+        }
+        if !self.col_delta.is_empty() {
+            return Ok(plan_index_window(&self.col_delta[first..], self.window));
+        }
         Ok((true, self.window))
     }
     fn window_step(&mut self, slot: usize) -> Result<(i32, u64), SiftError> {
-        Ok((self.steps[slot], 10))
+        Ok((self.steps[self.window_first + slot], 10))
     }
     fn compact_foreground(
         &mut self,
@@ -196,6 +207,45 @@ fn a_parallel_window_is_read_to_its_end_before_the_sweep_stops() {
         (SIFT_MSTEP_MORE, false, 20)
     );
     assert!(h.did("window 0") && !h.did("compact 0"));
+}
+
+#[test]
+fn full_and_merge_all_sweeps_open_parallel_windows_when_multiple_partitions() {
+    for mode in [SIFT_F2_VACUUM_FULL, SIFT_F2_VACUUM_MERGE_ALL] {
+        let mut h = Host::over(&[SIFT_MSTEP_DONE, SIFT_MSTEP_DONE, SIFT_MSTEP_DONE]);
+        h.window = 3;
+        assert_eq!(h.sweep(mode), (SIFT_MSTEP_DONE, true, 30));
+        assert!(
+            h.did("window 0") && !h.did("compact 0"),
+            "mode {mode} must invoke open_window for nentries > 1"
+        );
+        assert_eq!(h.finished, [0, 1, 2]);
+    }
+}
+
+#[test]
+fn col_delta_prefix_runs_serially_then_batches_following_partitions_in_parallel() {
+    assert_eq!(plan_index_window(&[], 64), (false, 1));
+    assert_eq!(plan_index_window(&[true, false, false], 64), (false, 1));
+    assert_eq!(
+        plan_index_window(&[true, true, false, false], 64),
+        (false, 2)
+    );
+    assert_eq!(plan_index_window(&[false, true, false], 64), (false, 1));
+    assert_eq!(
+        plan_index_window(&[false, false, true, false], 64),
+        (true, 2)
+    );
+
+    let mut h = Host::over(&[SIFT_MSTEP_DONE; 5]);
+    h.col_delta = vec![true, true, false, false, false];
+    h.window = 64;
+    // Partitions 0, 1 run serially (written +1 each = 2); partitions 2, 3, 4 run in one parallel
+    // window (written +10 each = 30).
+    assert_eq!(h.sweep(SIFT_F2_VACUUM_FULL), (SIFT_MSTEP_DONE, true, 32));
+    assert!(h.did("window 0") && h.did("compact 0") && h.did("compact 1"));
+    assert!(h.did("window 2") && !h.did("compact 2") && !h.did("compact 3") && !h.did("compact 4"));
+    assert_eq!(h.finished, [0, 1, 2, 3, 4]);
 }
 
 #[test]

@@ -1,5 +1,7 @@
 use crate::f2::storage::common::compact_visit;
+use core::cell::RefCell;
 use core::ffi::c_void;
+use core::mem::{align_of, offset_of, size_of};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::digest::{CompactLineageHdr, CompactLineageSrc};
@@ -8,7 +10,7 @@ const CLNG_HDR_BYTES: usize = 56;
 const CLNG_SRC_BYTES: usize = 40;
 const CLNG_GRAN_BYTES: usize = 16;
 const CLNG_DICT_BYTES: usize = 16;
-use crate::f2::storage::abi::base::pg_alloc;
+use crate::f2::storage::abi::base::{CRelFileLocator, pg_alloc, sift_f2d_rel_locator};
 use crate::f2::storage::abi::structs::{CSiftCompactLineageSrc, CSiftTransformEventView};
 use crate::f2::storage::common::{err_from_buf, invalid_err, oom_err};
 /// C-ABI mirror of `SiftCompactLineageView` (120 bytes).
@@ -17,9 +19,11 @@ use crate::f2::storage::compact::xform::root_cache::{
     CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
 };
 use crate::guard::opt_slice;
+use crate::host::SiftDerivedLedger;
 pub use sift_abi::ffi::CSiftCompactLineageHdr;
 use sift_f2_compact::xform::{
-    ResolveHost, RootDirData, SIFT_LINEAGE_MAGIC, SIFT_LINEAGE_VERSION, XformEventData,
+    CachedFoldedGs, CachedResolvedLineage, ResolveHost, ResolvedLineageCache, ResolvedLineageKey,
+    RootDirData, RootDirSlices, SIFT_LINEAGE_MAGIC, SIFT_LINEAGE_VERSION, XformEventData,
     build_scope_log_wire, check_has_folded_events, collect_preagg_corrs_bfs,
     collect_source_gens_bfs, max_seq_at_manifest_version, resolve_preagg_chain,
 };
@@ -76,7 +80,30 @@ const _: () = assert!(core::mem::size_of::<CSiftLineageLogHdr>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftLineageEventHdr>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftLineageEvent>() == 96);
 const _: () = assert!(core::mem::size_of::<CSiftLineageLog>() == 40);
-const _: () = assert!(core::mem::size_of::<CSiftTransformPreaggCorrs>() == 48);
+const _: () = assert!(size_of::<CSiftTransformPreaggCorrs>() == 48);
+const _: () = assert!(size_of::<CSiftTransformDirEntry>() == size_of::<SiftTransformDirEntry>());
+const _: () = assert!(align_of::<CSiftTransformDirEntry>() == align_of::<SiftTransformDirEntry>());
+const _: () = assert!(
+    offset_of!(CSiftTransformDirEntry, seq) == offset_of!(SiftTransformDirEntry, seq)
+        && offset_of!(CSiftTransformDirEntry, event_gen)
+            == offset_of!(SiftTransformDirEntry, event_gen)
+        && offset_of!(CSiftTransformDirEntry, header_blk)
+            == offset_of!(SiftTransformDirEntry, header_blk)
+        && offset_of!(CSiftTransformDirEntry, flags) == offset_of!(SiftTransformDirEntry, flags)
+        && offset_of!(CSiftTransformDirEntry, manifest_after)
+            == offset_of!(SiftTransformDirEntry, manifest_after)
+);
+const _: () = assert!(size_of::<CSiftTransformOutEntry>() == size_of::<OutIdxEntry>());
+const _: () = assert!(align_of::<CSiftTransformOutEntry>() == align_of::<OutIdxEntry>());
+const _: () = assert!(
+    offset_of!(CSiftTransformOutEntry, out_gen) == offset_of!(OutIdxEntry, out_gen)
+        && offset_of!(CSiftTransformOutEntry, dir_idx) == offset_of!(OutIdxEntry, dir_idx)
+        && offset_of!(CSiftTransformOutEntry, dst_idx) == offset_of!(OutIdxEntry, dst_idx)
+);
+sift_pg_base::pg_backend_local! {
+    static RESOLVED_LINEAGE_CACHE: RefCell<ResolvedLineageCache> =
+        RefCell::new(ResolvedLineageCache::new());
+}
 unsafe extern "C" {
     pub(crate) fn sift_f2_pg_xform_root_free(rv: *mut CSiftTransformRootView);
     pub(crate) fn sift_f2_pg_xform_visit(tag: core::ffi::c_int);
@@ -205,35 +232,124 @@ pub(crate) fn to_c_clng_hdr(h: CompactLineageHdr) -> CSiftCompactLineageHdr {
         out_nrows: h.out_nrows,
     }
 }
-fn root_view_to_owned(rv: &CSiftTransformRootView) -> Result<RootDirData, SiftError> {
-    let (cdir, cout) = unsafe {
+struct RootViewGuard(CSiftTransformRootView);
+impl Drop for RootViewGuard {
+    fn drop(&mut self) {
+        unsafe { sift_f2_pg_xform_root_free(&mut self.0) };
+    }
+}
+#[inline]
+fn root_view_slices(rv: &CSiftTransformRootView) -> RootDirSlices<'_> {
+    let (dir, out_idx) = unsafe {
         (
-            opt_slice(rv.dir, rv.dir_hdr.ndir as usize),
-            opt_slice(rv.out_idx, rv.dir_hdr.nout_idx as usize),
+            opt_slice(rv.dir.cast::<SiftTransformDirEntry>(), rv.dir_hdr.ndir as usize),
+            opt_slice(rv.out_idx.cast::<OutIdxEntry>(), rv.dir_hdr.nout_idx as usize),
         )
     };
-    Ok(RootDirData {
+    RootDirSlices {
         next_seq: rv.root.next_seq,
         retired_seq: rv.dir_hdr.retired_seq,
-        dir: cdir
-            .iter()
-            .map(|e| SiftTransformDirEntry {
-                seq: e.seq,
-                event_gen: e.event_gen,
-                header_blk: e.header_blk,
-                flags: e.flags,
-                manifest_after: e.manifest_after,
-            })
-            .collect(),
-        out_idx: cout
-            .iter()
-            .map(|o| OutIdxEntry {
-                out_gen: o.out_gen,
-                dir_idx: o.dir_idx,
-                dst_idx: o.dst_idx,
-            })
-            .collect(),
-    })
+        dir,
+        out_idx,
+    }
+}
+fn resolved_lineage_key(
+    base_rel: *mut HostRel,
+    part_gen: u64,
+    header_blk: u32,
+    ngranules: u32,
+    nrows: u64,
+    previous: *const SiftDerivedLedger,
+) -> ResolvedLineageKey {
+    let mut loc = CRelFileLocator::default();
+    unsafe { sift_f2d_rel_locator(base_rel, &mut loc) };
+    let (
+        prev_ptr,
+        prev_root_blk,
+        prev_n,
+        prev_gens,
+        prev_spec_hash,
+        prev_manifest_ver,
+        prev_linked_rows,
+        prev_epoch_digest,
+    ) = if let Some(p) = unsafe { previous.as_ref() } {
+        (
+            previous.addr(),
+            p.root_blk,
+            p.n,
+            p.gens,
+            p.header.spec_hash,
+            p.header.synced_base_manifest_version,
+            p.header.total_linked_rows,
+            p.epoch_digest,
+        )
+    } else {
+        (0, 0, 0, 0, 0, 0, 0, 0)
+    };
+    ResolvedLineageKey {
+        locator: [loc.spc_oid, loc.db_oid, loc.rel_number],
+        part_gen,
+        header_blk,
+        ngranules,
+        nrows,
+        prev_ptr,
+        prev_root_blk,
+        prev_n,
+        prev_gens,
+        prev_spec_hash,
+        prev_manifest_ver,
+        prev_linked_rows,
+        prev_epoch_digest,
+    }
+}
+unsafe fn materialize_lineage_view(
+    cached: &CachedResolvedLineage,
+    out_view: *mut CSiftCompactLineageView,
+) -> Result<(), SiftError> {
+    unsafe {
+        let mut folded_gs = ptr::null_mut();
+        if let Some(ref fg) = cached.folded_gs {
+            let mut ev_c = CSiftTransformEventView::default();
+            ev_c.hdr.version = fg.version;
+            ev_c.hdr.flags = fg.flags;
+            ev_c.hdr.nsrc = fg.nsrc;
+            ev_c.hdr.nstates = fg.states.len() as u32;
+            ev_c.hdr.ncol_digests = fg.col_digests.len() as u32;
+            ev_c.states = fg.states.as_ptr().cast();
+            ev_c.col_digests = fg.col_digests.as_ptr().cast();
+            ev_c.ncol_digests = fg.col_digests.len() as u32;
+            let c_srcs: Vec<CSiftCompactLineageSrc> =
+                fg.initial_srcs.iter().map(rust_src_to_c).collect();
+            crate::f2::storage::compact::digest::sift_rs_xform_build_folded_gs(
+                (&raw const ev_c).cast(),
+                c_srcs.len() as u32,
+                c_srcs.as_ptr().cast(),
+                &mut folded_gs,
+            )?;
+        }
+        let raw = pg_dup_slice(&cached.backing)?;
+        let (h, srcs_off) = (cached.hdr, CLNG_HDR_BYTES);
+        let grans_off = srcs_off + (h.nsources as usize) * CLNG_SRC_BYTES;
+        let dicts_off = grans_off + (h.ngranules as usize) * CLNG_GRAN_BYTES;
+        let codes_off = dicts_off + (h.ndicts as usize) * CLNG_DICT_BYTES;
+        *out_view = CSiftCompactLineageView {
+            hdr: to_c_clng_hdr(h),
+            sources: opt_off_ptr(raw, srcs_off, h.nsources),
+            grans: opt_off_ptr(raw, grans_off, h.ngranules),
+            dicts: opt_off_ptr(raw, dicts_off, h.ndicts),
+            codes: opt_off_ptr(raw, codes_off, h.ncodes),
+            gran_att_bloom: opt_off_ptr(
+                raw,
+                cached.bloom_off,
+                u32::from(cached.bloom_off > 0),
+            ),
+            event_folded_gs: folded_gs,
+            backing: raw.cast(),
+            legacy_join: false,
+            _pad: [0; 7],
+        };
+        Ok(())
+    }
 }
 fn event_view_to_owned(ev: &CSiftTransformEventView) -> Result<XformEventData, SiftError> {
     unsafe {
@@ -327,17 +443,32 @@ impl ResolveHost for PgResolveHost {
         }
     }
     fn read_root(&mut self) -> Result<Option<RootDirData>, SiftError> {
+        self.with_root(|_, rv_opt| {
+            Ok(rv_opt.map(|r| RootDirData {
+                next_seq: r.next_seq,
+                retired_seq: r.retired_seq,
+                dir: r.dir.to_vec(),
+                out_idx: r.out_idx.to_vec(),
+            }))
+        })
+    }
+    fn with_root<R, F>(&mut self, f: F) -> Result<R, SiftError>
+    where
+        F: FnOnce(&mut Self, Option<RootDirSlices<'_>>) -> Result<R, SiftError>,
+    {
+        let mut rv = CSiftTransformRootView::default();
+        let mut ok = false;
         unsafe {
-            let mut rv = CSiftTransformRootView::default();
-            let mut ok = false;
-            sift_pg_base::host_result!(sift_f2_pg_xform_read_root_try(self.rel, &mut rv, &mut ok))?;
-            if !ok {
-                return Ok(None);
-            }
-            let res = root_view_to_owned(&rv);
-            sift_f2_pg_xform_root_free(&mut rv);
-            res.map(Some)
+            sift_pg_base::host_result!(sift_f2_pg_xform_read_root_try(
+                self.rel, &mut rv, &mut ok
+            ))?;
         }
+        if !ok {
+            return f(self, None);
+        }
+        let guard = RootViewGuard(rv);
+        let slices = root_view_slices(&guard.0);
+        f(self, Some(slices))
     }
     fn read_event(
         &mut self,
@@ -388,6 +519,27 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
             return Err(invalid_err("null resolve_preagg arg"));
         }
         *ok_out = false;
+        let cache_key = resolved_lineage_key(
+            base_rel.cast(),
+            part_gen,
+            header_blk,
+            ngranules,
+            nrows,
+            previous.cast(),
+        );
+        let hit = RESOLVED_LINEAGE_CACHE.with(|c| {
+            let cache = c.borrow();
+            if let Some(entry) = cache.get(&cache_key) {
+                materialize_lineage_view(entry, out_view)?;
+                Ok::<bool, SiftError>(true)
+            } else {
+                Ok(false)
+            }
+        })?;
+        if hit {
+            *ok_out = true;
+            return Ok(());
+        }
         let mut host = PgResolveHost {
             rel: base_rel.cast(),
             part: part.cast(),
@@ -405,43 +557,28 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
         else {
             return Ok(());
         };
-        let mut folded_gs = ptr::null_mut();
-        if !res.initial_event.states.is_empty() && !res.initial_event.col_digests.is_empty() {
-            let mut ev_c = CSiftTransformEventView::default();
-            ev_c.hdr.version = res.initial_event.version;
-            ev_c.hdr.flags = res.initial_event.flags;
-            ev_c.hdr.nsrc = res.initial_event.srcs.len() as u32;
-            ev_c.hdr.nstates = res.initial_event.states.len() as u32;
-            ev_c.hdr.ncol_digests = res.initial_event.col_digests.len() as u32;
-            ev_c.states = res.initial_event.states.as_ptr().cast();
-            ev_c.col_digests = res.initial_event.col_digests.as_ptr().cast();
-            ev_c.ncol_digests = res.initial_event.col_digests.len() as u32;
-            let c_srcs: Vec<CSiftCompactLineageSrc> =
-                res.initial_srcs.iter().map(rust_src_to_c).collect();
-            crate::f2::storage::compact::digest::sift_rs_xform_build_folded_gs(
-                (&raw const ev_c).cast(),
-                c_srcs.len() as u32,
-                c_srcs.as_ptr().cast(),
-                &mut folded_gs,
-            )?;
-        }
-        let raw = pg_dup_slice(&res.backing)?;
-        let (h, srcs_off) = (res.hdr, CLNG_HDR_BYTES);
-        let grans_off = srcs_off + (h.nsources as usize) * CLNG_SRC_BYTES;
-        let dicts_off = grans_off + (h.ngranules as usize) * CLNG_GRAN_BYTES;
-        let codes_off = dicts_off + (h.ndicts as usize) * CLNG_DICT_BYTES;
-        *out_view = CSiftCompactLineageView {
-            hdr: to_c_clng_hdr(h),
-            sources: opt_off_ptr(raw, srcs_off, h.nsources),
-            grans: opt_off_ptr(raw, grans_off, h.ngranules),
-            dicts: opt_off_ptr(raw, dicts_off, h.ndicts),
-            codes: opt_off_ptr(raw, codes_off, h.ncodes),
-            gran_att_bloom: opt_off_ptr(raw, res.bloom_off, u32::from(res.bloom_off > 0)),
-            event_folded_gs: folded_gs,
-            backing: raw.cast(),
-            legacy_join: false,
-            _pad: [0; 7],
+        let folded_gs = if !res.initial_event.states.is_empty()
+            && !res.initial_event.col_digests.is_empty()
+        {
+            Some(CachedFoldedGs {
+                version: res.initial_event.version,
+                flags: res.initial_event.flags,
+                nsrc: res.initial_event.srcs.len() as u32,
+                states: res.initial_event.states,
+                col_digests: res.initial_event.col_digests,
+                initial_srcs: res.initial_srcs,
+            })
+        } else {
+            None
         };
+        let cached = CachedResolvedLineage {
+            hdr: res.hdr,
+            backing: res.backing,
+            bloom_off: res.bloom_off,
+            folded_gs,
+        };
+        materialize_lineage_view(&cached, out_view)?;
+        RESOLVED_LINEAGE_CACHE.with(|c| c.borrow_mut().put(cache_key, cached));
         *ok_out = true;
         Ok(())
     }

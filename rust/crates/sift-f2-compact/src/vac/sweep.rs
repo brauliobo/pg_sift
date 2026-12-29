@@ -5,7 +5,9 @@ use sift_host::SiftError;
 
 use crate::vac::orch::SIFT_COMPACT_AUTOVACUUM;
 use crate::vac::orch::SIFT_COMPACT_FOREGROUND;
+use crate::vac::orch::SIFT_F2_VACUUM_FULL;
 use crate::vac::orch::SIFT_F2_VACUUM_MAINTAIN;
+use crate::vac::orch::SIFT_F2_VACUUM_MERGE_ALL;
 use crate::vac::orch::SIFT_MSTEP_DEFERRED;
 use crate::vac::orch::SIFT_MSTEP_DONE;
 use crate::vac::orch::SIFT_MSTEP_MORE;
@@ -112,7 +114,10 @@ pub fn run_sweep<H: VacSweepHost>(
     }
     h.trace_compactions(planned)?;
 
-    let windowed = mode == SIFT_F2_VACUUM_MAINTAIN && n > 1;
+    let windowed = matches!(
+        mode,
+        SIFT_F2_VACUUM_MAINTAIN | SIFT_F2_VACUUM_FULL | SIFT_F2_VACUUM_MERGE_ALL
+    ) && n > 1;
     let (mut first, mut width, mut parallel) = (0, 0, false);
     let mut out = SweepOutcome {
         run_step: SIFT_MSTEP_DONE,
@@ -148,4 +153,32 @@ pub fn run_sweep<H: VacSweepHost>(
     }
     h.finish_sweep(&finished)?;
     Ok(out)
+}
+
+/// Plans the next compaction window over `has_col_delta` starting at index 0, capped at
+/// `max_window`.
+///
+/// Returns `(try_parallel, width)`:
+/// - If `has_col_delta[0]` is true, returns `(false, k)` covering all `k` consecutive leading
+///   `COL_DELTA` entries so the sweep compacts them serially and immediately opens a parallel
+///   window at the first non-`COL_DELTA` partition.
+/// - Otherwise counts the `n` consecutive non-`COL_DELTA` entries and returns `(n >= 2, n)`.
+#[must_use]
+pub fn plan_index_window(has_col_delta: &[bool], max_window: usize) -> (bool, usize) {
+    let lim = has_col_delta.len().min(max_window);
+    if lim == 0 {
+        return (false, 1);
+    }
+    if has_col_delta[0] {
+        let mut n_cd = 1usize;
+        while n_cd < lim && has_col_delta[n_cd] {
+            n_cd += 1;
+        }
+        return (false, n_cd);
+    }
+    let mut n = 1usize;
+    while n < lim && !has_col_delta[n] {
+        n += 1;
+    }
+    (n >= 2, n)
 }

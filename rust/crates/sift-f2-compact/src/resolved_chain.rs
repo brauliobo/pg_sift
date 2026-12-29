@@ -1,5 +1,8 @@
 //! Safe Rust multi-hop `ResolvedChainState` engine backing `src/col/f2/compact/transform_resolve.c`.
 
+use std::collections::{HashMap, HashSet};
+
+use sift_abi::hash::FxBuildHasher;
 use sift_f2_wire::transform_log::{
     SIFT_TRANSFORM_VERSION_V2, SIFT_XFORM_DICT_IDENTITY, SIFT_XFORM_DICT_REMAPPED,
     SIFT_XFORM_DICT_UNAVAILABLE, SIFT_XFORM_F_ABORTED_REMOVED, SIFT_XFORM_F_COL_LINEAGE,
@@ -20,6 +23,9 @@ use crate::digest::{
 };
 use crate::lineage_codec::{CLNG_DICT_BYTES, CLNG_GRAN_BYTES, CLNG_HDR_BYTES, CLNG_SRC_BYTES};
 use crate::transform_resolve::{lineage_src_from_xform, pack_lineage_dict_entry};
+
+type FxMap<K, V> = HashMap<K, V, FxBuildHasher>;
+type FxSet<K> = HashSet<K, FxBuildHasher>;
 
 /// Extracts part-level folded column bloom and max delta cut from `SiftTransformState` records.
 pub fn extract_event_fold_state(states: &[SiftTransformState]) -> (bool, u64, u64) {
@@ -355,57 +361,124 @@ impl ResolvedChainState {
 
     /// Expands source index `si` backward across one predecessor event `pev`.
     pub fn expand_one_hop(&mut self, si: usize, pev: &EventSlices<'_>, pdst_idx: u32) -> bool {
-        let pnsrc = pev.srcs.len();
-        if pnsrc == 0
-            || si >= self.srcs.len()
-            || (pdst_idx as usize) >= pev.outs.len()
-            || self.srcs[si].ndead != 0
-        {
-            return false;
-        }
-        if (self.flags & SIFT_CLNG_DELTA_FOLDED) != 0 {
-            let pev_ng: u32 = pev.srcs.iter().map(|s| s.ngranules).sum();
-            if pev_ng != self.srcs[si].ngranules {
-                return false;
-            }
-        }
-        if (pev.flags & SIFT_XFORM_F_WHOLE_UNION) == 0 {
-            self.flags &= !SIFT_CLNG_WHOLE_PARTS;
-        }
-        if (pev.flags & SIFT_XFORM_F_DV_EXCISED) != 0 {
-            self.flags |= SIFT_CLNG_DV_EXCISED;
-        }
-        if (pev.flags & SIFT_XFORM_F_DELTA_FOLDED) != 0 {
-            self.flags |= SIFT_CLNG_DELTA_FOLDED;
-            let (_, b, c) = extract_event_fold_state(pev.states);
-            self.folded_att_bloom |= b;
-            self.folded_delta_gen = self.folded_delta_gen.max(c);
-        }
+        self.expand_hop_batch(&[(si, *pev, pdst_idx)]) > 0
+    }
 
-        let parent_flags = self.srcs[si].flags;
-        let new_len = self.srcs.len() - 1 + pnsrc;
+    /// Expands a batch of `(si, pev, pdst_idx)` entries (in strictly ascending `si` order)
+    /// backward across one hop in a single pass. Returns the number of sources expanded.
+    pub fn expand_hop_batch(&mut self, batch: &[(usize, EventSlices<'_>, u32)]) -> usize {
+        if batch.is_empty() {
+            return 0;
+        }
+        let old_nsrcs = self.srcs.len();
+        let mut accepted: Vec<(usize, EventSlices<'_>, u32)> = Vec::with_capacity(batch.len());
+        let mut running_flags = self.flags;
+        let mut folded_bloom = self.folded_att_bloom;
+        let mut folded_gen = self.folded_delta_gen;
+        let mut last_si: Option<usize> = None;
+
+        for &(si, pev, pdst_idx) in batch {
+            if last_si.is_some_and(|prev| si <= prev) {
+                continue;
+            }
+            let pnsrc = pev.srcs.len();
+            if pnsrc == 0
+                || si >= old_nsrcs
+                || (pdst_idx as usize) >= pev.outs.len()
+                || self.srcs[si].ndead != 0
+            {
+                continue;
+            }
+            if (running_flags & SIFT_CLNG_DELTA_FOLDED) != 0 {
+                let pev_ng: u32 = pev.srcs.iter().map(|s| s.ngranules).sum();
+                if pev_ng != self.srcs[si].ngranules {
+                    continue;
+                }
+            }
+            if (pev.flags & SIFT_XFORM_F_WHOLE_UNION) == 0 {
+                running_flags &= !SIFT_CLNG_WHOLE_PARTS;
+            }
+            if (pev.flags & SIFT_XFORM_F_DV_EXCISED) != 0 {
+                running_flags |= SIFT_CLNG_DV_EXCISED;
+            }
+            if (pev.flags & SIFT_XFORM_F_DELTA_FOLDED) != 0 {
+                running_flags |= SIFT_CLNG_DELTA_FOLDED;
+                let (_, b, c) = extract_event_fold_state(pev.states);
+                folded_bloom |= b;
+                folded_gen = folded_gen.max(c);
+            }
+            last_si = Some(si);
+            accepted.push((si, pev, pdst_idx));
+        }
+        if accepted.is_empty() {
+            return 0;
+        }
+        self.flags = running_flags;
+        self.folded_att_bloom = folded_bloom;
+        self.folded_delta_gen = folded_gen;
+
+        let extra: usize = accepted.iter().map(|(_, pev, _)| pev.srcs.len() - 1).sum();
+        let new_len = old_nsrcs + extra;
         let mut new_srcs = Vec::with_capacity(new_len);
         let mut new_seq = Vec::with_capacity(new_len);
-        new_srcs.extend_from_slice(&self.srcs[..si]);
-        new_seq.extend_from_slice(&self.src_seq[..si]);
-        for sp in pev.srcs {
-            new_srcs.push(lineage_src_from_xform(sp, parent_flags));
-            new_seq.push(pev.seq);
+        let mut new_base = vec![0u32; old_nsrcs];
+        let mut acc_for_src = vec![u32::MAX; old_nsrcs];
+        for (ai, &(si, _, _)) in accepted.iter().enumerate() {
+            acc_for_src[si] = ai as u32;
         }
-        new_srcs.extend_from_slice(&self.srcs[si + 1..]);
-        new_seq.extend_from_slice(&self.src_seq[si + 1..]);
+        for si in 0..old_nsrcs {
+            new_base[si] = new_srcs.len() as u32;
+            let ai = acc_for_src[si];
+            if ai != u32::MAX {
+                let (_, pev, _) = accepted[ai as usize];
+                let parent_flags = self.srcs[si].flags;
+                for sp in pev.srcs {
+                    new_srcs.push(lineage_src_from_xform(sp, parent_flags));
+                    new_seq.push(pev.seq);
+                }
+            } else {
+                new_srcs.push(self.srcs[si]);
+                new_seq.push(self.src_seq[si]);
+            }
+        }
 
         if let Some(ref mut gmap) = self.gmap {
-            let pout_ng = pev.outs[pdst_idx as usize].ngranules;
-            let mut keep_gmap = false;
-            if let Ok(Some(pmap)) = resolve_event_gmap(pev, pdst_idx, pout_ng) {
+            let mut pmaps: Vec<(u32, Vec<CompactLineageGran>, u64)> =
+                Vec::with_capacity(accepted.len());
+            let mut keep_gmap = true;
+            for &(_, pev, pdst_idx) in &accepted {
+                let pout_ng = pev.outs[pdst_idx as usize].ngranules;
+                match resolve_event_gmap(&pev, pdst_idx, pout_ng) {
+                    Ok(Some(pmap)) => {
+                        let fold_b = if (pev.flags & SIFT_XFORM_F_DELTA_FOLDED) != 0 {
+                            extract_event_fold_state(pev.states).1
+                        } else {
+                            0
+                        };
+                        pmaps.push((pout_ng, pmap, fold_b));
+                    }
+                    _ => {
+                        keep_gmap = false;
+                        break;
+                    }
+                }
+            }
+            if keep_gmap {
                 let mut remaining = 0u32;
                 let mut ok = true;
                 for (g, gm) in gmap.iter_mut().enumerate() {
                     if (gm.flags & SIFT_CLNG_GRAN_EXACT) == 0 {
                         continue;
                     }
-                    if gm.src_idx == si as u32 {
+                    let old_si = gm.src_idx as usize;
+                    if old_si >= old_nsrcs {
+                        ok = false;
+                        break;
+                    }
+                    let ai = acc_for_src[old_si];
+                    if ai != u32::MAX {
+                        let (_, pev, _) = accepted[ai as usize];
+                        let (pout_ng, ref pmap, fold_b) = pmaps[ai as usize];
                         let sg = gm.src_granule;
                         if sg >= pout_ng {
                             ok = false;
@@ -416,7 +489,7 @@ impl ResolvedChainState {
                             *gm = CompactLineageGran::default();
                             continue;
                         }
-                        gm.src_idx = (si as u32) + pm.src_idx;
+                        gm.src_idx = new_base[old_si] + pm.src_idx;
                         gm.src_granule = pm.src_granule;
                         gm.flags |= pm.flags;
                         if let Some(ref mut blooms) = self.gran_att_bloom {
@@ -432,12 +505,11 @@ impl ResolvedChainState {
                                 )
                                 .0;
                             } else if (pev.flags & SIFT_XFORM_F_DELTA_FOLDED) != 0 {
-                                let (_, b, _) = extract_event_fold_state(pev.states);
-                                blooms[g] |= b;
+                                blooms[g] |= fold_b;
                             }
                         }
-                    } else if gm.src_idx > si as u32 {
-                        gm.src_idx += (pnsrc - 1) as u32;
+                    } else {
+                        gm.src_idx = new_base[old_si];
                     }
                     remaining += 1;
                 }
@@ -448,47 +520,67 @@ impl ResolvedChainState {
             }
         }
 
-        let mut tmp_dicts = Vec::with_capacity(self.dicts.len() + pev.dicts.len());
-        let si_u32 = si as u32;
-        for d in &self.dicts {
-            if d.src_idx < si_u32 {
-                tmp_dicts.push(d.clone());
-            } else if d.src_idx > si_u32 {
-                let mut shifted = d.clone();
-                shifted.src_idx += (pnsrc - 1) as u32;
-                tmp_dicts.push(shifted);
+        let old_dicts = core::mem::take(&mut self.dicts);
+        let add_dicts: usize = accepted.iter().map(|(_, pev, _)| pev.dicts.len()).sum();
+        let mut tmp_dicts = Vec::with_capacity(old_dicts.len() + add_dicts);
+        let mut outer_buf: Vec<DictEntryBuf> = Vec::new();
+        let mut outer_by_acc: Vec<Vec<usize>> = vec![Vec::new(); accepted.len()];
+        let mut outer_lookup: FxMap<(u32, u16), usize> =
+            FxMap::with_capacity_and_hasher(old_dicts.len(), FxBuildHasher::default());
+
+        for mut d in old_dicts {
+            let old_si = d.src_idx as usize;
+            let ai = if old_si < old_nsrcs {
+                acc_for_src[old_si]
+            } else {
+                u32::MAX
+            };
+            if ai == u32::MAX {
+                if old_si < old_nsrcs {
+                    d.src_idx = new_base[old_si];
+                }
+                tmp_dicts.push(d);
+            } else {
+                let idx = outer_buf.len();
+                outer_lookup.entry((ai, d.leaf)).or_insert(idx);
+                outer_by_acc[ai as usize].push(idx);
+                outer_buf.push(d);
             }
         }
-        for k in 0..pnsrc {
-            let new_si = si_u32 + k as u32;
+
+        let mut seen_leaves: FxSet<u16> = FxSet::with_hasher(FxBuildHasher::default());
+        for (ai, &(si, pev, pdst_idx)) in accepted.iter().enumerate() {
+            let pnsrc = pev.srcs.len();
+            let mut by_k: Vec<Vec<&SiftTransformDict>> = vec![Vec::new(); pnsrc];
             for de in pev.dicts {
-                if de.dst_idx != pdst_idx || de.src_idx != k as u32 {
-                    continue;
+                if de.dst_idx == pdst_idx && (de.src_idx as usize) < pnsrc {
+                    by_k[de.src_idx as usize].push(de);
                 }
-                let outer = self
-                    .dicts
-                    .iter()
-                    .find(|d| d.src_idx == si_u32 && d.leaf == de.leaf);
-                compose_dict_entry(&mut tmp_dicts, new_si, de.leaf, Some(de), pev.codes, outer);
             }
-            for od in &self.dicts {
-                if od.src_idx != si_u32 {
-                    continue;
+            for (k, k_dicts) in by_k.iter().enumerate() {
+                let new_si = new_base[si] + k as u32;
+                seen_leaves.clear();
+                for &de in k_dicts {
+                    let outer = outer_lookup
+                        .get(&(ai as u32, de.leaf))
+                        .map(|&idx| &outer_buf[idx]);
+                    compose_dict_entry(&mut tmp_dicts, new_si, de.leaf, Some(de), pev.codes, outer);
+                    seen_leaves.insert(de.leaf);
                 }
-                if tmp_dicts
-                    .iter()
-                    .any(|d| d.src_idx == new_si && d.leaf == od.leaf)
-                {
-                    continue;
+                for &oidx in &outer_by_acc[ai] {
+                    let od = &outer_buf[oidx];
+                    if !seen_leaves.insert(od.leaf) {
+                        continue;
+                    }
+                    compose_dict_entry(&mut tmp_dicts, new_si, od.leaf, None, &[], Some(od));
                 }
-                compose_dict_entry(&mut tmp_dicts, new_si, od.leaf, None, &[], Some(od));
             }
         }
 
         self.srcs = new_srcs;
         self.src_seq = new_seq;
         self.dicts = tmp_dicts;
-        true
+        accepted.len()
     }
 
     /// Packs the resolved lineage into wire bytes matching `pack_resolved_view`.

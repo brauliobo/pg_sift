@@ -22,28 +22,40 @@ use crate::f2::preagg::common::{
     SIFT_DERIVED_RETAINED, SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV, SIFT_MLU_CLEAN,
     SIFT_MLU_DIRTY, SIFT_MLU_ROUTE_ONLY, SIFT_MLU_UNUSABLE,
 };
-use crate::f2::preagg::lookup::orch::sift_derived_list_view_cache;
+use crate::f2::preagg::lookup::orch::{
+    sift_derived_list_dirty_view, sift_derived_list_view_cache,
+    sift_host_lookup_cache_reset_scratch,
+};
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::pdl::preagg::sift_host_preagg_repalloc;
-use crate::host::{host_alloc_bytes, sift_derived_list_stamps_current};
+use crate::host::{
+    SiftLookupPlanCtxInitArgs, host_alloc_bytes, sift_derived_list_stamps_current,
+    sift_lookup_plan_ctx_end, sift_lookup_plan_ctx_init,
+};
 use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
 use crate::preagg::derived::budget::sift_derived_progress_carried;
 use crate::preagg::lookup::deps::SiftDerivedListPart;
+use crate::preagg::lookup::rdep::sift_lookup_rdep_dirty_granules;
 use crate::preagg::lookup::read_api::{
-    sift_derived_list_close, sift_derived_list_granule_dependent, sift_derived_list_matches_view,
-    sift_derived_list_open, sift_derived_list_refs_match,
+    sift_derived_list_close, sift_derived_list_granule_dependent, sift_derived_list_load_deps,
+    sift_derived_list_matches_view, sift_derived_list_open_plan, sift_derived_list_refs_match,
 };
+use crate::preagg::lookup::route::SiftPlanBudget;
 use crate::shared::{
-    CDerivedListBuildView, CDerivedListHdr, CPartIn, CSecInput, CSiftCompactLineageGran,
-    CSiftCompactLineageView, SiftPartDesc,
+    CDerivedListBuildView, CDerivedListHdr, CLookupPlanCtx, CPartIn, CSecInput,
+    CSiftCompactLineageGran, CSiftCompactLineageView, SiftPartDesc,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
+use sift_f2_derived::lookup::{
+    MergeSlotAction, SIFT_LDEP_HDR_BYPASS_ONLY, decide_merge_slot_rdep,
+};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_f2_storage::storage::lookup::impact::sift_lookup_route_record_pruned;
 /// C-ABI mirror of `SiftMergeLookupPlan` (`src/col/f2/preagg/merge_lookup.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -52,14 +64,24 @@ pub struct CMergeLookupPlan {
     pub spec: *const c_void,
     pub previous: *const SiftDerivedLedger,
     pub build: *mut SiftDerivedBuildPrefix,
+    pub plan_cx: *mut sift_abi::HostMemCtx,
     pub cx: *mut sift_abi::HostMemCtx,
+    pub lctx: CLookupPlanCtx,
+    pub budget: SiftPlanBudget,
     pub rec: SiftDerivedRecord,
     pub sp: *mut sift_pg_col::host::types::CSiftPart,
     pub dlp: *mut SiftDerivedListPart,
+    pub rdep_bm: *const u8,
+    pub phys_ng: u32,
+    pub rdep_nchanged: u32,
     pub valid: bool,
     pub view_ok: bool,
     pub stamps_current: bool,
-    pub _pad0: [u8; 5],
+    pub route_pruned: bool,
+    pub rdep_ready: bool,
+    pub rdep_ok: bool,
+    pub bypass_only: bool,
+    pub _pad0: u8,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -442,11 +464,24 @@ pub unsafe fn sift_merge_lookup_plan_begin(
         (*p).spec = spec.cast();
         (*p).previous = previous;
         (*p).build = build;
-        (*p).cx = sift_mem_allocset_create(
-            sift_f2c_current_mem_ctx(),
-            c"sift merge lookup plan".as_ptr(),
-        )
-        .cast();
+        let outer = sift_f2c_current_mem_ctx();
+        (*p).plan_cx = sift_mem_allocset_create(outer, c"sift merge lookup ctx".as_ptr()).cast();
+        (*p).cx = sift_mem_allocset_create(outer, c"sift merge lookup plan".as_ptr()).cast();
+        if !previous.is_null() && !build.is_null() {
+            let view = (*build).lookup_view.cast::<CDerivedListBuildView>();
+            if !view.is_null() && !(*view).snapshot.is_null() {
+                sift_lookup_plan_ctx_init(SiftLookupPlanCtxInitArgs {
+                    lctx: &mut (*p).lctx,
+                    index,
+                    spec,
+                    ledger: previous,
+                    view,
+                    verdict: (*previous).verdict,
+                    cx: (*p).plan_cx,
+                    budget: &mut (*p).budget,
+                });
+            }
+        }
     }
 }
 pub unsafe fn sift_merge_lookup_plan_end(p: *mut CMergeLookupPlan) {
@@ -457,8 +492,12 @@ pub unsafe fn sift_merge_lookup_plan_end(p: *mut CMergeLookupPlan) {
         if !(*p).dlp.is_null() {
             sift_derived_list_close((*p).dlp);
         }
+        sift_lookup_plan_ctx_end(&raw mut (*p).lctx);
         if !(*p).cx.is_null() {
             MemoryContextDelete((*p).cx);
+        }
+        if !(*p).plan_cx.is_null() {
+            MemoryContextDelete((*p).plan_cx);
         }
         ptr::write_bytes(p, 0, 1);
     }
@@ -474,6 +513,13 @@ pub unsafe fn sift_merge_lookup_check_slot(
         {
             return SIFT_MLU_UNUSABLE;
         }
+        if (*p).lctx.cert_all_clean && (*r).part.ngranules > 0 {
+            return if pslot >= (*r).part.ngranules {
+                SIFT_MLU_UNUSABLE
+            } else {
+                SIFT_MLU_CLEAN
+            };
+        }
         let same_payload = (*p).valid
             && (*p).rec.link.derived_gen == (*r).link.derived_gen
             && (*p).rec.part.header_blk == (*r).part.header_blk;
@@ -483,53 +529,79 @@ pub unsafe fn sift_merge_lookup_check_slot(
                 (*p).dlp = ptr::null_mut();
             }
             MemoryContextReset((*p).cx);
-            let old = MemoryContextSwitchTo((*p).cx);
-            (*p).sp = sift_part_open_desc((*p).index, &(*r).part, SIFT_DERIVED_PART_ID);
-            (*p).dlp = sift_derived_list_open((*p).index, (*p).sp);
+            (*p).sp = ptr::null_mut();
+            (*p).rdep_bm = ptr::null();
+            (*p).phys_ng = 0;
+            (*p).rdep_nchanged = 0;
             (*p).view_ok = false;
             (*p).stamps_current = false;
-            if !(*p).dlp.is_null() && !(*(*p).dlp).preagg.is_null() {
-                let prev = &*(*p).previous;
-                if prev.lookup_certified {
-                    (*(&raw mut (*(*p).dlp).hdr).cast::<CDerivedListHdr>()).entity_stamp_lineage =
-                        prev.certified_lookup[0].lineage;
-                    (*(&raw mut (*(*p).dlp).hdr).cast::<CDerivedListHdr>()).entity_stamp_xmin =
-                        prev.certified_lookup[0].xmin;
-                    (*(&raw mut (*(*p).dlp).hdr).cast::<CDerivedListHdr>()).lookup_stamp_lineage =
-                        prev.certified_lookup[1].lineage;
-                    (*(&raw mut (*(*p).dlp).hdr).cast::<CDerivedListHdr>()).lookup_stamp_xmin =
-                        prev.certified_lookup[1].xmin;
-                } else if ((*r).link.flags & ((1u32 << 4) | (1u32 << 9))) != 0 {
-                    (*(&raw mut (*(*p).dlp).hdr).cast::<CDerivedListHdr>()).entity_stamp_lineage =
-                        (*r).lookup_stamp[0].lineage;
-                    (*(&raw mut (*(*p).dlp).hdr).cast::<CDerivedListHdr>()).entity_stamp_xmin =
-                        (*r).lookup_stamp[0].xmin;
-                    (*(&raw mut (*(*p).dlp).hdr).cast::<CDerivedListHdr>()).lookup_stamp_lineage =
-                        (*r).lookup_stamp[1].lineage;
-                    (*(&raw mut (*(*p).dlp).hdr).cast::<CDerivedListHdr>()).lookup_stamp_xmin =
-                        (*r).lookup_stamp[1].xmin;
-                }
-                (*p).view_ok = sift_derived_list_matches_view((*p).dlp, view);
-                if (*p).view_ok {
-                    (*p).stamps_current =
-                        sift_derived_list_stamps_current(prev.verdict, (*p).dlp, (*view).snapshot);
+            (*p).route_pruned = false;
+            (*p).rdep_ready = false;
+            (*p).rdep_ok = false;
+            (*p).bypass_only = false;
+            let old = MemoryContextSwitchTo((*p).cx);
+            let prev = &*(*p).previous;
+            let mut stamps_matched = false;
+            if (*r).part.ngranules > 0
+                && sift_lookup_route_record_pruned(
+                    (*p).index,
+                    &raw mut (*p).lctx,
+                    (*p).previous,
+                    r,
+                    (*p).spec.cast(),
+                    view,
+                    &mut stamps_matched,
+                )
+            {
+                (*p).route_pruned = true;
+                (*p).view_ok = true;
+                (*p).stamps_current = stamps_matched;
+                (*p).phys_ng = (*r).part.ngranules;
+            } else {
+                (*p).sp = sift_part_open_desc((*p).index, &(*r).part, SIFT_DERIVED_PART_ID);
+                (*p).dlp = sift_derived_list_open_plan((*p).index, (*p).sp);
+                if !(*p).dlp.is_null() && !(*p).sp.is_null() {
+                    (*p).phys_ng = (*(*p).sp).hdr.ngranules;
+                    let dh = (&raw mut (*(*p).dlp).hdr).cast::<CDerivedListHdr>();
+                    if prev.lookup_certified {
+                        (*dh).entity_stamp_lineage = prev.certified_lookup[0].lineage;
+                        (*dh).entity_stamp_xmin = prev.certified_lookup[0].xmin;
+                        (*dh).lookup_stamp_lineage = prev.certified_lookup[1].lineage;
+                        (*dh).lookup_stamp_xmin = prev.certified_lookup[1].xmin;
+                    } else if ((*r).link.flags & ((1u32 << 4) | (1u32 << 9))) != 0 {
+                        (*dh).entity_stamp_lineage = (*r).lookup_stamp[0].lineage;
+                        (*dh).entity_stamp_xmin = (*r).lookup_stamp[0].xmin;
+                        (*dh).lookup_stamp_lineage = (*r).lookup_stamp[1].lineage;
+                        (*dh).lookup_stamp_xmin = (*r).lookup_stamp[1].xmin;
+                    }
+                    (*p).view_ok = sift_derived_list_matches_view((*p).dlp, view);
+                    if (*p).view_ok {
+                        (*p).stamps_current = sift_derived_list_stamps_current(
+                            prev.verdict,
+                            (*p).dlp,
+                            (*view).snapshot,
+                        );
+                    }
                 }
             }
             MemoryContextSwitchTo(old);
             (*p).rec = *r;
             (*p).valid = true;
         }
-        if !(*p).view_ok
-            || (*p).dlp.is_null()
-            || (*(*p).dlp).preagg.is_null()
-            || pslot
-                >= (*(*(*p).dlp).preagg.cast::<crate::shared::CPreaggPart>())
-                    .hdr
-                    .ngranules
-        {
+        if !(*p).view_ok || pslot >= (*p).phys_ng {
             return SIFT_MLU_UNUSABLE;
         }
-        if (*p).stamps_current || !sift_derived_list_granule_dependent((*p).dlp, pslot) {
+        if (*p).route_pruned {
+            #[cfg(feature = "testing")]
+            if !(*p).stamps_current {
+                sift_preagg_refresh_stats.lookup_exact_matches += 1;
+            }
+            return SIFT_MLU_CLEAN;
+        }
+        if (*p).dlp.is_null() {
+            return SIFT_MLU_UNUSABLE;
+        }
+        if (*p).stamps_current {
             return SIFT_MLU_CLEAN;
         }
         let cspec = (*p).spec.cast::<super::abi::CPreaggIndexSpec>();
@@ -541,10 +613,56 @@ pub unsafe fn sift_merge_lookup_check_slot(
         if cache.is_null() {
             return SIFT_MLU_UNUSABLE;
         }
+        if !(*p).rdep_ready {
+            sift_derived_list_load_deps((*p).dlp);
+            if !(*(*p).dlp).deps_v2_hdr.is_null()
+                && ((*(*(*p).dlp).deps_v2_hdr).flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0
+            {
+                (*p).bypass_only = true;
+            } else {
+                let dh = (&raw const (*(*p).dlp).hdr).cast::<CDerivedListHdr>();
+                let dirty = sift_derived_list_dirty_view(cache, dh);
+                let old = MemoryContextSwitchTo((*p).cx);
+                let (mut rdep_bm, mut nchanged) = (ptr::null_mut(), 0u32);
+                let ok = sift_lookup_rdep_dirty_granules(
+                    (*p).dlp,
+                    (*p).phys_ng,
+                    dirty,
+                    &mut rdep_bm,
+                    &mut nchanged,
+                );
+                MemoryContextSwitchTo(old);
+                (*p).rdep_ok = ok;
+                (*p).rdep_nchanged = nchanged;
+                (*p).rdep_bm = rdep_bm;
+            }
+            (*p).rdep_ready = true;
+        }
+        let bm_slice = if !(*p).rdep_bm.is_null() && (*p).phys_ng > 0 {
+            opt_slice((*p).rdep_bm, ((*p).phys_ng as usize).div_ceil(8))
+        } else {
+            &[]
+        };
+        if let MergeSlotAction::Clean { exact_match } = decide_merge_slot_rdep(
+            (*p).bypass_only,
+            (*p).rdep_ok,
+            (*p).rdep_nchanged,
+            bm_slice,
+            pslot,
+        ) {
+            #[cfg(feature = "testing")]
+            if exact_match {
+                sift_preagg_refresh_stats.lookup_exact_matches += 1;
+            }
+            let _ = exact_match;
+            return SIFT_MLU_CLEAN;
+        }
+        if !sift_derived_list_granule_dependent((*p).dlp, pslot) {
+            return SIFT_MLU_CLEAN;
+        }
         let mut route_changed = false;
         let unchanged = sift_derived_list_refs_match((*p).dlp, pslot, cache, &mut route_changed);
-        let scratch = *cache.byte_add(72).cast::<*mut c_void>();
-        MemoryContextReset(scratch.cast());
+        sift_host_lookup_cache_reset_scratch(cache);
         if unchanged && !route_changed {
             #[cfg(feature = "testing")]
             {

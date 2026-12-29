@@ -479,6 +479,35 @@ unsafe fn route_range_pruned(
     }
     false
 }
+pub unsafe fn sift_lookup_route_record_pruned(
+    index: *mut sift_abi::HostRel,
+    lctx: *mut CLookupPlanCtx,
+    ledger: *const SiftDerivedLedger,
+    rec: *const SiftDerivedRecord,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    view: *const CDerivedListBuildView,
+    stamps_matched: &mut bool,
+) -> bool {
+    *stamps_matched = false;
+    if ledger.is_null() || rec.is_null() || view.is_null() {
+        return false;
+    }
+    unsafe {
+        let lr = &*ledger;
+        let range = record_payload_range(&*rec);
+        route_range_pruned(
+            index,
+            lctx,
+            lr,
+            rec,
+            &range,
+            spec,
+            view,
+            lr.verdict,
+            stamps_matched,
+        )
+    }
+}
 unsafe extern "C" fn pcache_reset_cb(arg: *mut c_void) {
     unsafe {
         if arg.is_null() {

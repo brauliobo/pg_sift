@@ -2,8 +2,9 @@
 //! scope-log translation, preagg corrections, and pruning (`transform_resolve.c`,
 //! `transform_log_gc.c`).
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
+use sift_abi::hash::FxBuildHasher;
 use sift_f2_wire::transform_log::{
     SIFT_XFORM_CORR_PREAGG_ADD, SIFT_XFORM_CORR_PREAGG_SUB, SIFT_XFORM_F_ABORTED_REMOVED,
     SIFT_XFORM_F_COMPLETE_CORR, SIFT_XFORM_F_DELTA_FOLDED, SIFT_XFORM_F_DV_EXCISED,
@@ -51,6 +52,15 @@ pub struct RootDirData {
     pub retired_seq: u64,
     pub dir: Vec<SiftTransformDirEntry>,
     pub out_idx: Vec<OutIdxEntry>,
+}
+
+/// Borrowed slice view of a `TransformRoot` directory.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct RootDirSlices<'a> {
+    pub next_seq: u64,
+    pub retired_seq: u64,
+    pub dir: &'a [SiftTransformDirEntry],
+    pub out_idx: &'a [OutIdxEntry],
 }
 
 /// Owned view of a decoded `TransformEvent` + optional corrections.
@@ -111,6 +121,20 @@ pub trait ResolveHost {
         header_blk: u32,
     ) -> Result<Option<XformEventData>, SiftError>;
     fn read_root(&mut self) -> Result<Option<RootDirData>, SiftError>;
+    /// Borrows the transform root directory slices without forcing `Vec` copies.
+    fn with_root<R, F>(&mut self, f: F) -> Result<R, SiftError>
+    where
+        F: FnOnce(&mut Self, Option<RootDirSlices<'_>>) -> Result<R, SiftError>,
+    {
+        let root = self.read_root()?;
+        let slices = root.as_ref().map(|r| RootDirSlices {
+            next_seq: r.next_seq,
+            retired_seq: r.retired_seq,
+            dir: &r.dir,
+            out_idx: &r.out_idx,
+        });
+        f(self, slices)
+    }
     fn read_event(
         &mut self,
         entry: &SiftTransformDirEntry,
@@ -130,40 +154,117 @@ pub struct ResolvedPreaggOut {
     pub bloom_off: usize,
 }
 
-/// Resolves a preagg compaction lineage view across unbounded multi-hop events.
-pub fn resolve_preagg_chain<H: ResolveHost>(
+const RESOLVED_CACHE_MAX_ENTRIES: usize = 256;
+const RESOLVED_CACHE_MAX_BYTES: usize = 4 * 1024 * 1024;
+
+/// Cache key for a resolved preagg compaction lineage view.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
+pub struct ResolvedLineageKey {
+    pub locator: [u32; 3],
+    pub part_gen: u64,
+    pub header_blk: u32,
+    pub ngranules: u32,
+    pub nrows: u64,
+    pub prev_ptr: usize,
+    pub prev_root_blk: u32,
+    pub prev_n: i32,
+    pub prev_gens: i32,
+    pub prev_spec_hash: u32,
+    pub prev_manifest_ver: u64,
+    pub prev_linked_rows: u64,
+    pub prev_epoch_digest: u64,
+}
+
+/// Inputs retained to rebuild `event_folded_gs` in the caller's memory context on cache hit.
+#[derive(Clone, Debug)]
+pub struct CachedFoldedGs {
+    pub version: u16,
+    pub flags: u16,
+    pub nsrc: u32,
+    pub states: Vec<SiftTransformState>,
+    pub col_digests: Vec<SiftTransformColDigest>,
+    pub initial_srcs: Vec<CompactLineageSrc>,
+}
+
+/// Cached resolved preagg lineage wire payload.
+#[derive(Clone, Debug)]
+pub struct CachedResolvedLineage {
+    pub hdr: CompactLineageHdr,
+    pub backing: Vec<u8>,
+    pub bloom_off: usize,
+    pub folded_gs: Option<CachedFoldedGs>,
+}
+
+impl CachedResolvedLineage {
+    fn est_bytes(&self) -> usize {
+        let fg = self.folded_gs.as_ref().map_or(0, |f| {
+            f.states.len() * core::mem::size_of::<SiftTransformState>()
+                + f.col_digests.len() * core::mem::size_of::<SiftTransformColDigest>()
+                + f.initial_srcs.len() * core::mem::size_of::<CompactLineageSrc>()
+        });
+        self.backing.len() + fg + 64
+    }
+}
+
+/// Bounded backend-local cache of resolved preagg compaction lineage views.
+#[derive(Debug, Default)]
+pub struct ResolvedLineageCache {
+    entries: HashMap<ResolvedLineageKey, CachedResolvedLineage, FxBuildHasher>,
+    order: VecDeque<ResolvedLineageKey>,
+    total_bytes: usize,
+}
+
+impl ResolvedLineageCache {
+    pub fn new() -> Self {
+        Self {
+            entries: HashMap::with_hasher(FxBuildHasher::default()),
+            order: VecDeque::new(),
+            total_bytes: 0,
+        }
+    }
+
+    pub fn get(&self, key: &ResolvedLineageKey) -> Option<&CachedResolvedLineage> {
+        self.entries.get(key)
+    }
+
+    pub fn put(&mut self, key: ResolvedLineageKey, val: CachedResolvedLineage) {
+        let sz = val.est_bytes();
+        if sz > RESOLVED_CACHE_MAX_BYTES / 2 || self.entries.contains_key(&key) {
+            return;
+        }
+        while self.entries.len() >= RESOLVED_CACHE_MAX_ENTRIES
+            || self.total_bytes.saturating_add(sz) > RESOLVED_CACHE_MAX_BYTES
+        {
+            let Some(old_k) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(old_v) = self.entries.remove(&old_k) {
+                self.total_bytes = self.total_bytes.saturating_sub(old_v.est_bytes());
+            }
+        }
+        self.total_bytes = self.total_bytes.saturating_add(sz);
+        self.entries.insert(key, val);
+        self.order.push_back(key);
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+fn finish_resolved_chain<H: ResolveHost>(
     host: &mut H,
-    part_gen: u64,
-    header_blk: u32,
+    ev: XformEventData,
+    dst_idx: u32,
     ngranules: u32,
     nrows: u64,
-    has_part: bool,
+    rv_opt: Option<RootDirSlices<'_>>,
     has_previous: bool,
 ) -> Result<Option<ResolvedPreaggOut>, SiftError> {
-    let mut root: Option<RootDirData> = None;
-    let mut dst_idx = 0u32;
-    let ev_opt = if !has_part && header_blk != INVALID_BLK {
-        host.read_cached_part_event(part_gen, header_blk)?
-    } else {
-        root = host.read_root()?;
-        let mut found = None;
-        if let Some(ref rv) = root
-            && let Some((dir_idx_u, di)) = find_output(host, &rv.out_idx, part_gen)
-            && (dir_idx_u as usize) < rv.dir.len()
-        {
-            dst_idx = di;
-            found = host.read_event(&rv.dir[dir_idx_u as usize], false)?;
-        }
-        if found.is_none() && has_part {
-            dst_idx = 0;
-            found = host.read_part_event()?;
-        }
-        found
-    };
-
-    let Some(ev) = ev_opt else {
-        return Ok(None);
-    };
     host.visit(CompactVisit::InitResolvedFromEvent);
     let Some(mut chain) =
         ResolvedChainState::init_from_event(&ev.as_slices(), dst_idx, ngranules, nrows)
@@ -172,17 +273,17 @@ pub fn resolve_preagg_chain<H: ResolveHost>(
     };
     let initial_srcs = chain.sources().to_vec();
 
-    if has_previous && let Some(ref rv) = root {
+    if has_previous && let Some(rv) = rv_opt {
         for _ in 0..rv.dir.len() {
-            let mut expanded = false;
             let nsrcs = chain.sources().len();
+            let mut pending: Vec<(usize, XformEventData, u32)> = Vec::new();
             for si in 0..nsrcs {
                 let sgen = chain.sources()[si].src_gen;
                 let sseq = chain.src_seq()[si];
                 if host.ledger_has_src(sgen)? {
                     continue;
                 }
-                let Some((pdir_u, pdst)) = find_output(host, &rv.out_idx, sgen) else {
+                let Some((pdir_u, pdst)) = find_output(host, rv.out_idx, sgen) else {
                     continue;
                 };
                 let pdir = pdir_u as usize;
@@ -193,12 +294,16 @@ pub fn resolve_preagg_chain<H: ResolveHost>(
                     continue;
                 };
                 host.visit(CompactVisit::ExpandOneHop);
-                if chain.expand_one_hop(si, &pev.as_slices(), pdst) {
-                    expanded = true;
-                    break;
-                }
+                pending.push((si, pev, pdst));
             }
-            if !expanded {
+            if pending.is_empty() {
+                break;
+            }
+            let batch: Vec<(usize, EventSlices<'_>, u32)> = pending
+                .iter()
+                .map(|(si, pev, pdst)| (*si, pev.as_slices(), *pdst))
+                .collect();
+            if chain.expand_hop_batch(&batch) == 0 {
                 break;
             }
         }
@@ -216,6 +321,43 @@ pub fn resolve_preagg_chain<H: ResolveHost>(
     }))
 }
 
+/// Resolves a preagg compaction lineage view across unbounded multi-hop events.
+pub fn resolve_preagg_chain<H: ResolveHost>(
+    host: &mut H,
+    part_gen: u64,
+    header_blk: u32,
+    ngranules: u32,
+    nrows: u64,
+    has_part: bool,
+    has_previous: bool,
+) -> Result<Option<ResolvedPreaggOut>, SiftError> {
+    if !has_part && header_blk != INVALID_BLK {
+        let Some(ev) = host.read_cached_part_event(part_gen, header_blk)? else {
+            return Ok(None);
+        };
+        return finish_resolved_chain(host, ev, 0, ngranules, nrows, None, has_previous);
+    }
+    host.with_root(|host, rv_opt| {
+        let mut dst_idx = 0u32;
+        let mut found = None;
+        if let Some(rv) = rv_opt
+            && let Some((dir_idx_u, di)) = find_output(host, rv.out_idx, part_gen)
+            && (dir_idx_u as usize) < rv.dir.len()
+        {
+            dst_idx = di;
+            found = host.read_event(&rv.dir[dir_idx_u as usize], false)?;
+        }
+        if found.is_none() && has_part {
+            dst_idx = 0;
+            found = host.read_part_event()?;
+        }
+        let Some(ev) = found else {
+            return Ok(None);
+        };
+        finish_resolved_chain(host, ev, dst_idx, ngranules, nrows, rv_opt, has_previous)
+    })
+}
+
 /// Collects all transitive ancestor source generations of `part_gen` via BFS.
 pub fn collect_source_gens_bfs<H: ResolveHost>(
     host: &mut H,
@@ -227,38 +369,40 @@ pub fn collect_source_gens_bfs<H: ResolveHost>(
         };
         Ok(Some(ev.srcs.iter().map(|s| s.generation).collect()))
     };
-    let Some(rv) = host.read_root()? else {
-        return fallback(host);
-    };
-    if find_output(host, &rv.out_idx, part_gen).is_none() {
-        return fallback(host);
-    }
-
-    let mut out = Vec::new();
-    let mut visited = HashSet::new();
-    let mut queue = VecDeque::new();
-    visited.insert(part_gen);
-    queue.push_back(part_gen);
-
-    while let Some(cur) = queue.pop_front() {
-        let Some((cdir_u, _)) = find_output(host, &rv.out_idx, cur) else {
-            continue;
+    host.with_root(|host, rv_opt| {
+        let Some(rv) = rv_opt else {
+            return fallback(host);
         };
-        let cdir = cdir_u as usize;
-        if cdir >= rv.dir.len() {
-            continue;
+        if find_output(host, rv.out_idx, part_gen).is_none() {
+            return fallback(host);
         }
-        let Some(ev) = host.read_event(&rv.dir[cdir], false)? else {
-            continue;
-        };
-        for src in &ev.srcs {
-            out.push(src.generation);
-            if visited.insert(src.generation) {
-                queue.push_back(src.generation);
+
+        let mut out = Vec::new();
+        let mut visited = HashSet::new();
+        let mut queue = VecDeque::new();
+        visited.insert(part_gen);
+        queue.push_back(part_gen);
+
+        while let Some(cur) = queue.pop_front() {
+            let Some((cdir_u, _)) = find_output(host, rv.out_idx, cur) else {
+                continue;
+            };
+            let cdir = cdir_u as usize;
+            if cdir >= rv.dir.len() {
+                continue;
+            }
+            let Some(ev) = host.read_event(&rv.dir[cdir], false)? else {
+                continue;
+            };
+            for src in &ev.srcs {
+                out.push(src.generation);
+                if visited.insert(src.generation) {
+                    queue.push_back(src.generation);
+                }
             }
         }
-    }
-    Ok(Some(out))
+        Ok(Some(out))
+    })
 }
 
 /// One converted scope-log event header + byte offsets inside the packed `raw` buffer.
@@ -319,95 +463,98 @@ fn append_scope_part_refs(
 pub fn build_scope_log_wire<H: ResolveHost>(
     host: &mut H,
 ) -> Result<Option<ScopeLogBuildOut>, SiftError> {
-    let Some(rv) = host.read_root()? else {
-        return Ok(None);
-    };
-    let mut events = Vec::with_capacity(rv.dir.len());
-    let mut raw = Vec::new();
-    for entry in &rv.dir {
-        let Some(ev) = host.read_event(entry, false)? else {
-            events.push(ScopeEventMeta::default());
-            continue;
+    host.with_root(|host, rv_opt| {
+        let Some(rv) = rv_opt else {
+            return Ok(None);
         };
-        let nold = ev.srcs.len().min(u16::MAX as usize) as u16;
-        let nnew = ev.outs.len().min(u16::MAX as usize) as u16;
-        let mut flags = 0u32;
-        if (ev.flags & SIFT_XFORM_F_EXACT_RUNS) != 0 {
-            flags |= SIFT_LINEAGE_F_GRANULE_MAP;
-        }
-        if (ev.flags & (SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_ABORTED_REMOVED)) != 0 {
-            flags |= SIFT_LINEAGE_F_FOLDED_DEL;
-        }
-        let mut has_folded_bloom = false;
-        let mut folded_att_bloom = 0u64;
-        if (ev.flags & SIFT_XFORM_F_DELTA_FOLDED) != 0 {
-            flags |= SIFT_LINEAGE_F_FOLDED_DELTA;
-            host.visit(CompactVisit::ExtractEventFoldState);
-            let (found, bloom, _) = extract_event_fold_state(&ev.states);
-            has_folded_bloom = found;
-            folded_att_bloom = bloom;
-        }
-        if (ev.flags & SIFT_XFORM_F_EXACT_RUNS) != 0
-            && (flags & (SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA)) == 0
-        {
-            flags |= SIFT_LINEAGE_F_PURE;
-        }
-        host.visit(CompactVisit::AppendScopePartRefs);
-        let (old_off, fold_off) = append_scope_part_refs(&mut raw, &ev.srcs, nold as usize, true);
-        host.visit(CompactVisit::AppendScopePartRefs);
-        let (new_off, _) = append_scope_part_refs(&mut raw, &ev.outs, nnew as usize, false);
-        let map_off = raw.len();
-        let full_pure = (flags & (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP))
-            == (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP);
-        let mut ncopied = 0u16;
-        for r in ev.runs.iter().take(u16::MAX as usize) {
-            if (!full_pure && !run_maps_granules(ev.flags, r.flags))
-                || r.count == 0
-                || (r.src_idx as usize) >= ev.srcs.len()
-                || (r.dst_idx as usize) >= ev.outs.len()
-            {
+        let mut events = Vec::with_capacity(rv.dir.len());
+        let mut raw = Vec::new();
+        for entry in rv.dir {
+            let Some(ev) = host.read_event(entry, false)? else {
+                events.push(ScopeEventMeta::default());
                 continue;
-            }
-            let gm_flags = if (r.flags & SIFT_XFORM_RUN_DV_EXCISED) != 0 {
-                SIFT_LINEAGE_GMAP_EXCISED
-            } else {
-                0
             };
-            raw.extend_from_slice(&ev.srcs[r.src_idx as usize].generation.to_le_bytes());
-            raw.extend_from_slice(&r.src_first.to_le_bytes());
-            raw.extend_from_slice(&r.count.to_le_bytes());
-            raw.extend_from_slice(&ev.outs[r.dst_idx as usize].generation.to_le_bytes());
-            raw.extend_from_slice(&r.dst_first.to_le_bytes());
-            raw.extend_from_slice(&gm_flags.to_le_bytes());
-            ncopied += 1;
-        }
-        if !full_pure {
-            flags &= !SIFT_LINEAGE_F_GRANULE_MAP;
-            if ncopied > 0 {
-                flags |= SIFT_LINEAGE_F_PARTIAL_MAP;
+            let nold = ev.srcs.len().min(u16::MAX as usize) as u16;
+            let nnew = ev.outs.len().min(u16::MAX as usize) as u16;
+            let mut flags = 0u32;
+            if (ev.flags & SIFT_XFORM_F_EXACT_RUNS) != 0 {
+                flags |= SIFT_LINEAGE_F_GRANULE_MAP;
             }
+            if (ev.flags & (SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_ABORTED_REMOVED)) != 0 {
+                flags |= SIFT_LINEAGE_F_FOLDED_DEL;
+            }
+            let mut has_folded_bloom = false;
+            let mut folded_att_bloom = 0u64;
+            if (ev.flags & SIFT_XFORM_F_DELTA_FOLDED) != 0 {
+                flags |= SIFT_LINEAGE_F_FOLDED_DELTA;
+                host.visit(CompactVisit::ExtractEventFoldState);
+                let (found, bloom, _) = extract_event_fold_state(&ev.states);
+                has_folded_bloom = found;
+                folded_att_bloom = bloom;
+            }
+            if (ev.flags & SIFT_XFORM_F_EXACT_RUNS) != 0
+                && (flags & (SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA)) == 0
+            {
+                flags |= SIFT_LINEAGE_F_PURE;
+            }
+            host.visit(CompactVisit::AppendScopePartRefs);
+            let (old_off, fold_off) =
+                append_scope_part_refs(&mut raw, &ev.srcs, nold as usize, true);
+            host.visit(CompactVisit::AppendScopePartRefs);
+            let (new_off, _) = append_scope_part_refs(&mut raw, &ev.outs, nnew as usize, false);
+            let map_off = raw.len();
+            let full_pure = (flags & (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP))
+                == (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP);
+            let mut ncopied = 0u16;
+            for r in ev.runs.iter().take(u16::MAX as usize) {
+                if (!full_pure && !run_maps_granules(ev.flags, r.flags))
+                    || r.count == 0
+                    || (r.src_idx as usize) >= ev.srcs.len()
+                    || (r.dst_idx as usize) >= ev.outs.len()
+                {
+                    continue;
+                }
+                let gm_flags = if (r.flags & SIFT_XFORM_RUN_DV_EXCISED) != 0 {
+                    SIFT_LINEAGE_GMAP_EXCISED
+                } else {
+                    0
+                };
+                raw.extend_from_slice(&ev.srcs[r.src_idx as usize].generation.to_le_bytes());
+                raw.extend_from_slice(&r.src_first.to_le_bytes());
+                raw.extend_from_slice(&r.count.to_le_bytes());
+                raw.extend_from_slice(&ev.outs[r.dst_idx as usize].generation.to_le_bytes());
+                raw.extend_from_slice(&r.dst_first.to_le_bytes());
+                raw.extend_from_slice(&gm_flags.to_le_bytes());
+                ncopied += 1;
+            }
+            if !full_pure {
+                flags &= !SIFT_LINEAGE_F_GRANULE_MAP;
+                if ncopied > 0 {
+                    flags |= SIFT_LINEAGE_F_PARTIAL_MAP;
+                }
+            }
+            events.push(ScopeEventMeta {
+                seq: ev.seq,
+                base_manifest_version: ev.manifest_before,
+                part_id: ev.part_id,
+                flags,
+                nold,
+                nnew,
+                nmap: ncopied,
+                folded_att_bloom,
+                has_folded_bloom,
+                old_off,
+                fold_off,
+                new_off,
+                map_off,
+            });
         }
-        events.push(ScopeEventMeta {
-            seq: ev.seq,
-            base_manifest_version: ev.manifest_before,
-            part_id: ev.part_id,
-            flags,
-            nold,
-            nnew,
-            nmap: ncopied,
-            folded_att_bloom,
-            has_folded_bloom,
-            old_off,
-            fold_off,
-            new_off,
-            map_off,
-        });
-    }
-    Ok(Some(ScopeLogBuildOut {
-        next_seq: rv.next_seq,
-        events,
-        raw,
-    }))
+        Ok(Some(ScopeLogBuildOut {
+            next_seq: rv.next_seq,
+            events,
+            raw,
+        }))
+    })
 }
 
 /// Scans the transform log forward from `retired` generations checking for folded deletes/deltas.
@@ -420,37 +567,39 @@ pub fn check_has_folded_events<H: ResolveHost>(
     if retired.is_empty() {
         return Ok((false, 0));
     }
-    let Some(rv) = host.read_root()? else {
-        return Ok((false, 0));
-    };
-    let flag_mask = if deltas_only {
-        SIFT_XFORM_F_DELTA_FOLDED
-    } else {
-        SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_ABORTED_REMOVED
-    };
-    let mut tracked: HashSet<u64> = retired.iter().copied().collect();
-    let mut folded = false;
-    let mut rows = 0u64;
-    for entry in &rv.dir {
-        if !want_rows && folded {
-            break;
-        }
-        let Some(ev) = host.read_event(entry, false)? else {
-            continue;
+    host.with_root(|host, rv_opt| {
+        let Some(rv) = rv_opt else {
+            return Ok((false, 0));
         };
-        if ev.srcs.iter().any(|s| tracked.contains(&s.generation)) {
-            for o in &ev.outs {
-                tracked.insert(o.generation);
+        let flag_mask = if deltas_only {
+            SIFT_XFORM_F_DELTA_FOLDED
+        } else {
+            SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_ABORTED_REMOVED
+        };
+        let mut tracked: HashSet<u64> = retired.iter().copied().collect();
+        let mut folded = false;
+        let mut rows = 0u64;
+        for entry in rv.dir {
+            if !want_rows && folded {
+                break;
             }
-            if (ev.flags & flag_mask) != 0 {
-                folded = true;
-                if want_rows {
-                    rows = rows.saturating_add(u64::from(ev.ncorrections));
+            let Some(ev) = host.read_event(entry, false)? else {
+                continue;
+            };
+            if ev.srcs.iter().any(|s| tracked.contains(&s.generation)) {
+                for o in &ev.outs {
+                    tracked.insert(o.generation);
+                }
+                if (ev.flags & flag_mask) != 0 {
+                    folded = true;
+                    if want_rows {
+                        rows = rows.saturating_add(u64::from(ev.ncorrections));
+                    }
                 }
             }
         }
-    }
-    Ok((folded, rows))
+        Ok((folded, rows))
+    })
 }
 
 /// Collected preagg signed corrections across ancestor events.
@@ -468,77 +617,79 @@ pub fn collect_preagg_corrs_bfs<H: ResolveHost>(
     part_gen: u64,
     has_previous: bool,
 ) -> Result<Option<PreaggCorrsOut>, SiftError> {
-    let Some(rv) = host.read_root()? else {
-        return Ok(None);
-    };
-    if find_output(host, &rv.out_idx, part_gen).is_none() {
-        return Ok(None);
-    }
-    let mut out = PreaggCorrsOut {
-        complete: true,
-        ..Default::default()
-    };
-    let mut visited = HashSet::new();
-    let mut queue = VecDeque::new();
-    visited.insert(part_gen);
-    queue.push_back(part_gen);
-    let fold_mask =
-        SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_ABORTED_REMOVED;
+    host.with_root(|host, rv_opt| {
+        let Some(rv) = rv_opt else {
+            return Ok(None);
+        };
+        if find_output(host, rv.out_idx, part_gen).is_none() {
+            return Ok(None);
+        }
+        let mut out = PreaggCorrsOut {
+            complete: true,
+            ..Default::default()
+        };
+        let mut visited = HashSet::new();
+        let mut queue = VecDeque::new();
+        visited.insert(part_gen);
+        queue.push_back(part_gen);
+        let fold_mask =
+            SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_ABORTED_REMOVED;
 
-    while let Some(cur) = queue.pop_front() {
-        let Some((cdir_u, _)) = find_output(host, &rv.out_idx, cur) else {
-            continue;
-        };
-        let cdir = cdir_u as usize;
-        if cdir >= rv.dir.len() {
-            continue;
-        }
-        let Some(ev) = host.read_event(&rv.dir[cdir], true)? else {
-            continue;
-        };
-        if ev.seq > out.max_seq {
-            out.max_seq = ev.seq;
-        }
-        let has_fold = (ev.flags & fold_mask) != 0;
-        if has_fold && (ev.flags & SIFT_XFORM_F_COMPLETE_CORR) == 0 {
-            out.complete = false;
-        }
-        for c in &ev.corrs {
-            if c.kind != SIFT_XFORM_CORR_PREAGG_SUB && c.kind != SIFT_XFORM_CORR_PREAGG_ADD {
+        while let Some(cur) = queue.pop_front() {
+            let Some((cdir_u, _)) = find_output(host, rv.out_idx, cur) else {
+                continue;
+            };
+            let cdir = cdir_u as usize;
+            if cdir >= rv.dir.len() {
                 continue;
             }
-            let off = c.payload_off as usize;
-            let len = c.payload_len as usize;
-            if len == 0
-                || off
-                    .checked_add(len)
-                    .is_none_or(|e| e > ev.corr_payload.len())
-            {
+            let Some(ev) = host.read_event(&rv.dir[cdir], true)? else {
+                continue;
+            };
+            if ev.seq > out.max_seq {
+                out.max_seq = ev.seq;
+            }
+            let has_fold = (ev.flags & fold_mask) != 0;
+            if has_fold && (ev.flags & SIFT_XFORM_F_COMPLETE_CORR) == 0 {
                 out.complete = false;
-                continue;
             }
-            let stride = transform_corr_payload_stride(c.payload_len) as usize;
-            if out.payload.len().saturating_add(stride) > MAX_ALLOC_BYTES {
-                out.complete = false;
-                continue;
+            for c in &ev.corrs {
+                if c.kind != SIFT_XFORM_CORR_PREAGG_SUB && c.kind != SIFT_XFORM_CORR_PREAGG_ADD {
+                    continue;
+                }
+                let off = c.payload_off as usize;
+                let len = c.payload_len as usize;
+                if len == 0
+                    || off
+                        .checked_add(len)
+                        .is_none_or(|e| e > ev.corr_payload.len())
+                {
+                    out.complete = false;
+                    continue;
+                }
+                let stride = transform_corr_payload_stride(c.payload_len) as usize;
+                if out.payload.len().saturating_add(stride) > MAX_ALLOC_BYTES {
+                    out.complete = false;
+                    continue;
+                }
+                let mut nc = *c;
+                nc.payload_off = out.payload.len() as u32;
+                out.payload
+                    .extend_from_slice(&ev.corr_payload[off..off + len]);
+                out.payload.resize(out.payload.len() + (stride - len), 0);
+                out.corrs.push(nc);
             }
-            let mut nc = *c;
-            nc.payload_off = out.payload.len() as u32;
-            out.payload
-                .extend_from_slice(&ev.corr_payload[off..off + len]);
-            out.payload.resize(out.payload.len() + (stride - len), 0);
-            out.corrs.push(nc);
+            for src in &ev.srcs {
+                if has_previous && host.ledger_has_src(src.generation)? {
+                    continue;
+                }
+                if visited.insert(src.generation) {
+                    queue.push_back(src.generation);
+                }
+            }
         }
-        for src in &ev.srcs {
-            if has_previous && host.ledger_has_src(src.generation)? {
-                continue;
-            }
-            if visited.insert(src.generation) {
-                queue.push_back(src.generation);
-            }
-        }
-    }
-    Ok(Some(out))
+        Ok(Some(out))
+    })
 }
 
 /// Returns the max `seq` in `dir` whose `manifest_after <= max_manifest_version`.

@@ -326,6 +326,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                     (*vr.window).horizon = vr.horizon;
                     (*vr.window).cut = vr.cut;
                     (*vr.window).backpressure = mr.b0;
+                    (*vr.window).merge_all = vr.vmode == SIFT_F2_VACUUM_MERGE_ALL;
                 }
                 let idx = mr.i0 as usize;
                 mr.b0 = sift_maint_index_window(

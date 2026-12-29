@@ -10,10 +10,10 @@ use crate::f2::cube::abi::{
     sift_f2a_scpool_meta, sift_f2a_v3_copy_parts,
 };
 use crate::f2::cube::mpost::{
-    collect_pids_vec, mw_push_block_inner, sift_mpost_build_layout, sift_mpost_local_to_global,
+    mw_push_block_inner, sift_mpost_build_layout, sift_mpost_local_to_global,
     sift_mpost_note_coarse, sift_rs_f2a_mpost_close, sift_rs_f2a_mpost_finish,
-    sift_rs_f2a_mpost_finish_source, sift_rs_f2a_mpost_init, sift_rs_f2a_mpost_mw_close,
-    sift_rs_f2a_mpost_mw_init, sift_rs_f2a_mpost_mw_serialize, sift_rs_f2a_mpost_note,
+    sift_rs_f2a_mpost_init, sift_rs_f2a_mpost_mw_close, sift_rs_f2a_mpost_mw_init,
+    sift_rs_f2a_mpost_mw_serialize, sift_rs_f2a_mpost_note,
 };
 use crate::f2::cube::pfree;
 use crate::f2::cube::wire::WireCurC;
