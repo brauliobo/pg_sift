@@ -1,5 +1,102 @@
 use super::*;
+use crate::f2::cube::cube::{scope_month_of, sift_rs_f2a_smonth_add_rows};
+use crate::f2::cube::dayblock::{sift_day_time_ok, sift_rs_f2a_sday_add_rows};
+use crate::f2::cube::evict::sbld_l1_meas_only;
+use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use sift_pg_base::zero::FromZeros;
+
+const IDENTITY_RIDS: [u32; SIFT_GRANULE_ROWS] = {
+    let mut a = [0u32; SIFT_GRANULE_ROWS];
+    let mut i = 0;
+    while i < SIFT_GRANULE_ROWS {
+        a[i] = i as u32;
+        i += 1;
+    }
+    a
+};
+
+unsafe fn direct_fold_l1_run(
+    sp: &SiftBuildSpecSnapC,
+    k: *mut KeyAccC,
+    rows: *const SiftScopeRowsC,
+    rids_ptr: *const u32,
+    rstart: u32,
+    rlen: u32,
+    map: *const SiftScopeDictMapC,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let (kr, rr) = (&mut *k, &*rows);
+        let sh = sp.shape;
+        let l1_sh = sbld_l1_shape(sp);
+        let l1_meas = sbld_l1_meas_only(sp);
+        let ht = sp.time_leaf >= 0;
+        let rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
+        let l1_map = if l1_meas { ptr::null() } else { map };
+        sift_rs_f2a_scube_add_rows(&mut kr.l1_all, rows, rids_ptr, rlen, l1_map, sp.bin_cut_ptr)?;
+        if l1_meas {
+            sift_rs_f2a_scube_add_rows(&mut kr.l2_all, rows, rids_ptr, rlen, map, sp.bin_cut_ptr)?;
+        }
+        if ht {
+            if l1_meas {
+                sift_rs_f2a_smonth_add_rows(
+                    &mut kr.l2_months,
+                    sh,
+                    rows,
+                    rids_ptr,
+                    rlen,
+                    map,
+                    sp.bin_cut_ptr,
+                )?;
+            }
+            if !rdm {
+                sift_rs_f2a_smonth_add_rows(
+                    &mut kr.l1_months,
+                    l1_sh,
+                    rows,
+                    rids_ptr,
+                    rlen,
+                    l1_map,
+                    sp.bin_cut_ptr,
+                )?;
+            } else if !rr.time.is_null() {
+                for r in rstart..(rstart + rlen) {
+                    if (rr.time_null.is_null() || *rr.time_null.add(r as usize) == 0)
+                        && !sift_day_time_ok(*rr.time.add(r as usize))
+                    {
+                        sift_rs_f2a_smonth_add_rows(
+                            &mut kr.l1_months,
+                            l1_sh,
+                            rows,
+                            &r,
+                            1,
+                            l1_map,
+                            sp.bin_cut_ptr,
+                        )?;
+                    }
+                }
+            }
+            sift_rs_f2a_sday_add_rows(
+                &mut kr.l1_days,
+                l1_sh,
+                rr,
+                rids_ptr,
+                rlen,
+                ptr::null(),
+                sp.bin_cut_ptr,
+            )?;
+            if !rr.time.is_null() {
+                let arr = kr.narrivals;
+                for r in rstart..(rstart + rlen) {
+                    if rr.time_null.is_null() || *rr.time_null.add(r as usize) == 0 {
+                        let ts = *rr.time.add(r as usize);
+                        sift_rs_f2a_mmap_add(&mut kr.mmap, scope_month_of(ts), arr)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
 #[inline]
 unsafe fn sel_run_at(
     runs: *const SiftMemberRunC,
@@ -256,7 +353,7 @@ pub(super) unsafe fn granule_cut(
             capruns: 0,
             n: 0,
             cap: 0,
-            pad0: 0,
+            pad0: sift_f2_cube::pcontrib_order::member_run_cap(*v.budget),
             total: 0,
             row_total: 0,
             pos: 0,
@@ -504,9 +601,11 @@ pub(super) unsafe fn granule_cut(
                 }
             }
             let mut thin = SiftScopeCubeAccC::default();
-            status = crate::status_of(err, scube_init_inner(&raw mut thin, sp.shape));
-            if !status.is_ok() {
-                break;
+            if stored {
+                status = crate::status_of(err, scube_init_inner(&raw mut thin, sp.shape));
+                if !status.is_ok() {
+                    break;
+                }
             }
             loop {
                 for i in 0..(nruns as usize) {
@@ -545,19 +644,16 @@ pub(super) unsafe fn granule_cut(
                         }
                         offer_run_topk(v, sp, &mut *(k), rows, gidx, rn, false);
                     } else {
-                        let mut rids = [0u32; SIFT_GRANULE_ROWS];
-                        let (rlen, rstart) = (usize::from(rn.len), u32::from(rn.start));
-                        for (j, rid) in rids.iter_mut().enumerate().take(rlen) {
-                            *rid = rstart + (j as u32);
-                        }
+                        let (rlen, rstart) = (u32::from(rn.len), u32::from(rn.start));
+                        let rids_ptr = IDENTITY_RIDS.as_ptr().add(rstart as usize);
                         if stored {
                             status = crate::status_of(
                                 err,
                                 sift_rs_f2a_scube_add_rows(
                                     &raw mut thin,
                                     rows,
-                                    rids.as_ptr(),
-                                    rn.len as u32,
+                                    rids_ptr,
+                                    rlen,
                                     map,
                                     sp.bin_cut_ptr,
                                 ),
@@ -566,17 +662,24 @@ pub(super) unsafe fn granule_cut(
                                 break;
                             }
                         }
-                        status = crate::status_of(
-                            err,
-                            sift_rs_f2a_sbld_l1_push_rows(
-                                &mut *b,
-                                k,
-                                rows,
-                                rids.as_ptr(),
-                                rn.len as u32,
-                                map,
-                            ),
-                        );
+                        if (*k).l1_rows.len == 0 && ((*k).l1_all.row_count > 0 || nkey_inc >= 8) {
+                            status = crate::status_of(
+                                err,
+                                direct_fold_l1_run(sp, k, rows, rids_ptr, rstart, rlen, map),
+                            );
+                        } else {
+                            status = crate::status_of(
+                                err,
+                                sift_rs_f2a_sbld_l1_push_rows(
+                                    &mut *b,
+                                    k,
+                                    rows,
+                                    rids_ptr,
+                                    rlen,
+                                    map,
+                                ),
+                            );
+                        }
                         if !status.is_ok() {
                             break;
                         }
@@ -621,7 +724,9 @@ pub(super) unsafe fn granule_cut(
             if status.is_ok() {
                 status = crate::status_of(err, close_ref(b, v, k));
             }
-            sift_scube_free(&raw mut thin);
+            if stored {
+                sift_scube_free(&raw mut thin);
+            }
         }
         if !folds.is_null() {
             sift_rs_f2a_sbld_free_member_folds(b);

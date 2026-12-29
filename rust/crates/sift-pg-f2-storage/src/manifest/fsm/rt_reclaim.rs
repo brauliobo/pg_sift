@@ -407,6 +407,9 @@ fn reclaim_head_inner(
     }
 }
 pub(crate) fn reclaim_batch_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
+    reclaim_batch_impl(c, true)
+}
+fn reclaim_batch_impl(c: &mut CFsmCtx, recycle_empty: bool) -> Result<(), SiftError> {
     unsafe {
         sift_f2_pg_phase_visit(4);
         if c.in_reclaim || c.reclaimed_batch {
@@ -465,7 +468,7 @@ pub(crate) fn reclaim_batch_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
             let _ = repack_lists_inner(c, ptr::null_mut(), 0)?;
             break;
         }
-        if !c.keep_empty {
+        if recycle_empty && !c.keep_empty {
             {
                 let _ = sift_fsm_recycle_empty_slabs(c, RECLAIM_BATCH_EXTENTS as u32);
             }
@@ -482,11 +485,26 @@ pub unsafe extern "C" fn sift_fsm_reclaim_batch(c: *mut CFsmCtx) {
 }
 pub(crate) fn reclaim_maintenance_inner(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
-        let idle = {
+        let (idle, needs_struct_or_recycle, q_blocks, q_extents, q_min_count, q_min_safexid) = {
             let root_buf = read_root_inner(rel, BUFFER_LOCK_SHARE)?;
             let mut is_idle = false;
             (sift_rs_fsm_root_is_maint_idle(root_buf.page.cast_const(), &mut is_idle))?;
-            is_idle
+            if is_idle {
+                (true, false, 0, 0, 0, 0)
+            } else {
+                let page_arr: &[u8; BLCKSZ] =
+                    &*root_buf.page.cast_const().cast::<[u8; BLCKSZ]>();
+                let needs = sift_f2_fsm::slab_ops::root_needs_struct_or_recycle(page_arr)?;
+                let (m, v2) = (*fsm_meta_mut(root_buf.page), *fsm_v2_mut(root_buf.page));
+                (
+                    false,
+                    needs,
+                    m.quarantine_blocks,
+                    m.quarantine_extents,
+                    v2.quarantine_min_count,
+                    v2.quarantine_min_safexid,
+                )
+            }
         };
         if idle {
             return Ok(());
@@ -495,10 +513,27 @@ pub(crate) fn reclaim_maintenance_inner(rel: *mut sift_abi::HostRel) -> Result<(
             rel,
             ..CFsmCtx::default()
         };
+        if !needs_struct_or_recycle {
+            ctx_horizon_inner(&mut c)?;
+            let mut lag = 0u64;
+            (sift_rs_fsm_quarantine_lag(rel, q_blocks, c.standby_lag, &mut lag))?;
+            if (q_min_count == 0 && q_extents == 0)
+                || !sift_f2_fsm::ops::fsm_xid_matured(
+                    q_min_safexid,
+                    c.exclusive,
+                    c.standby_horizon,
+                    c.vacuum_reading,
+                    c.horizon,
+                    lag,
+                )
+            {
+                return Ok(());
+            }
+        }
         ctx_lock_inner(&mut c)?;
         let res = (|| {
             let _ = reclaim_struct_batch_inner(&mut c, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES as u32)?;
-            reclaim_batch_inner(&mut c)?;
+            reclaim_batch_impl(&mut c, false)?;
             if !c.keep_empty {
                 {
                     let _ = sift_fsm_reclaim_online_slabs(

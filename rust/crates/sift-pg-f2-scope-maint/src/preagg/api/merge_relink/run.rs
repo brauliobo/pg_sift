@@ -6,8 +6,8 @@ use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use sift_f2_preagg::merge_plan::{
     COALESCE_MIN_GROUP_RUNS, COALESCE_RUN_MAX_BYTES, CarriedRunCandidate,
-    SMALL_PAYLOAD_REPACK_MIN_COUNT, carried_run_est_bytes, is_small_payload_fragmented,
-    plan_carried_run_coalesce,
+    SMALL_PAYLOAD_REPACK_MIN_COUNT, carried_run_coalesce_allowed, carried_run_est_bytes,
+    is_small_payload_fragmented, plan_carried_run_coalesce,
 };
 use sift_pg_base::zero::FromZeros;
 unsafe fn rewrite_granule_run(
@@ -632,9 +632,11 @@ unsafe fn relink_granules(
             }
         }
         let run_slice = sift_pg_base::guard::opt_slice(runs, nruns as usize);
-        let coalesce_groups = if (*spec).ncond_streams == 0
-            && (*spec).lookup.decl.is_null()
-            && run_slice.len() >= SMALL_PAYLOAD_REPACK_MIN_COUNT
+        let coalesce_groups = if carried_run_coalesce_allowed(
+            (*spec).ncond_streams.max(0) as usize,
+            !(*spec).lookup.decl.is_null(),
+            !(*build).lookup_view.is_null(),
+        ) && run_slice.len() >= SMALL_PAYLOAD_REPACK_MIN_COUNT
         {
             let mut tiny_count = 0usize;
             let mut tiny_bytes = 0u64;
@@ -705,6 +707,7 @@ unsafe fn relink_granules(
                     lin,
                     runs: run_slice,
                     group: grp,
+                    build,
                     guard: derived_build_guard_ptr(build),
                     out_rec: &mut out_rec,
                 });

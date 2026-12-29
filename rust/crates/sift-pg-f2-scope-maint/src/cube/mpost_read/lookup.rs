@@ -375,25 +375,75 @@ pub(super) unsafe fn mw_copy_part_verbatim(
         let is_coarse = (sp.flags & SIFT_MPOST_PART_COARSE) != 0;
         dst.block_first = if is_coarse { 0 } else { w.nblocks };
         if !is_coarse && sp.block_count > 0 {
-            for b in 0..sp.block_count {
-                let sb = sift_pg_base::try_status!(
-                    value,
-                    mpost_read_block_desc(src, sh, u64::from(sp.block_first + b), err)
-                );
-                if let Err(st) = mpost_with_block_view(src, sh, &sb, err, |raw| {
-                    let st = crate::status_of(
+            let nb = sp.block_count as usize;
+            let bsz = size_of::<SiftMemberPostBlockC>() as u64;
+            let mut blks = vec![SiftMemberPostBlockC::default(); nb];
+            crate::try_status!(crate::status_of(
+                err,
+                sift_f2a_bytes_read(
+                    ptr::from_ref(src),
+                    sh.blocks_off + u64::from(sp.block_first) * bsz,
+                    u64::from(sp.block_count) * bsz,
+                    blks.as_mut_ptr().cast(),
+                )
+            ));
+            let first_off = blks[0].data_off;
+            let mut expected_off = first_off;
+            let mut contiguous = true;
+            for sb in &blks {
+                if sb.data_off != expected_off {
+                    contiguous = false;
+                    break;
+                }
+                expected_off += u64::from(sb.data_len);
+            }
+            if contiguous {
+                let total_len = expected_off - first_off;
+                let dst_base_off =
+                    crate::f2::cube::abi::sift_f2a_scpool_len(w.data.as_ptr().cast());
+                if total_len > 0 {
+                    crate::try_status!(crate::status_of(
                         err,
-                        mw_push_block_inner(
-                            w,
-                            sb.first_member,
-                            raw.cast::<u8>(),
-                            sb.data_len,
-                            sb.nmembers,
-                        ),
+                        crate::f2::cube::abi::sift_f2a_scpool_append_section(
+                            w.data.as_mut_ptr().cast(),
+                            ptr::from_ref(src).cast(),
+                            sh.data_off + first_off,
+                            total_len,
+                        )
+                    ));
+                }
+                for sb in &blks {
+                    crate::f2::cube::pg_vec_push(
+                        &mut w.blocks,
+                        &mut w.nblocks,
+                        &mut w.bcap,
+                        16,
+                        SiftMemberPostBlockC {
+                            first_member: sb.first_member,
+                            data_off: dst_base_off + (sb.data_off - first_off),
+                            data_len: sb.data_len,
+                            nmembers: sb.nmembers,
+                            flags: 0,
+                        },
                     );
-                    if st.is_ok() { Ok(()) } else { Err(st) }
-                }) {
-                    return st;
+                }
+            } else {
+                for sb in &blks {
+                    if let Err(st) = mpost_with_block_view(src, sh, sb, err, |raw| {
+                        let st = crate::status_of(
+                            err,
+                            mw_push_block_inner(
+                                w,
+                                sb.first_member,
+                                raw.cast::<u8>(),
+                                sb.data_len,
+                                sb.nmembers,
+                            ),
+                        );
+                        if st.is_ok() { Ok(()) } else { Err(st) }
+                    }) {
+                        return st;
+                    }
                 }
             }
         }

@@ -20,25 +20,49 @@ pub(crate) const SIFT_PAG_ROLLUP_MIN_FOLD: u64 = 2;
 
 pub(crate) const SIFT_PSK_HLL32: u16 = 1;
 pub(crate) const SIFT_PSK_HLL64: u16 = 2;
-pub(crate) const SIFT_PSK_HLL_BYTES: u16 = 3;
+pub const SIFT_PSK_HLL_BYTES: u16 = 3;
 const SIFT_PSK_KLL_DATE: u16 = 5;
 const SIFT_PSK_KLL_TIMESTAMP: u16 = 6;
 
-/// Borrowed dictionary entry table for one leaf column.
+/// Borrowed dictionary view for one leaf column.
 #[derive(Copy, Clone, Debug)]
-pub struct FoldDict<'a> {
-    pub entries: &'a [&'a [u8]],
+pub enum FoldDict<'a> {
+    /// Full materialized entry table (needed for `SIFT_PCUBE_ELEM_ENUM` and `SIFT_PSK_HLL_BYTES`).
+    Entries(&'a [&'a [u8]]),
+    /// Length-only view (zero allocation; sufficient for distincts and non-byte-sketch columns).
+    LenOnly(u32),
 }
 
 impl<'a> FoldDict<'a> {
     #[inline]
+    pub const fn from_entries(entries: &'a [&'a [u8]]) -> Self {
+        Self::Entries(entries)
+    }
+
+    #[inline]
+    pub const fn len_only(n: u32) -> Self {
+        Self::LenOnly(n)
+    }
+
+    #[inline]
     pub fn len(&self) -> u32 {
-        self.entries.len() as u32
+        match *self {
+            Self::Entries(e) => e.len() as u32,
+            Self::LenOnly(n) => n,
+        }
     }
 
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.len() == 0
+    }
+
+    #[inline]
+    pub fn get(&self, code: usize) -> Option<&'a [u8]> {
+        match *self {
+            Self::Entries(e) => e.get(code).copied(),
+            Self::LenOnly(_) => None,
+        }
     }
 }
 

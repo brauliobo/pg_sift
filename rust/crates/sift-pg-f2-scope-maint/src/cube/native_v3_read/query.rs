@@ -31,12 +31,20 @@ pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
         }
     })
 }
-pub unsafe fn sift_rs_f2a_v3_days_cubes(
+pub unsafe fn sift_rs_f2a_v3_key_is_part_local(
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    key_ord: u32,
+    out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { crate::f2::cube::abi::externs::core::sift_f2a_v3_key_is_part_local(m, key_ord, out) }
+}
+pub unsafe fn sift_rs_f2a_v3_days_cubes_mask(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     excl_mode: bool,
     lo_day: i32,
     hi_day: i32,
+    meas_mask: SiftMeasMaskC,
     day: *mut SiftScopeCubeAccC,
     has: *mut bool,
     ok_out: &mut bool,
@@ -48,7 +56,7 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes(
             excl_mode,
             lo_day,
             hi_day,
-            crate::f2::cube::extrema::mm_all(),
+            meas_mask,
             ptr::null_mut(),
             day,
             has,
@@ -61,6 +69,54 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes(
             Err(st) => st,
         }
     })
+}
+pub unsafe fn sift_rs_f2a_v3_days_cubes_need(
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    key_ord: u32,
+    excl_mode: bool,
+    lo_day: i32,
+    hi_day: i32,
+    has_need: bool,
+    need: crate::scope::store::hot_cache::CSiftScopeNeedMask,
+    day: *mut SiftScopeCubeAccC,
+    has: *mut bool,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let meas_mask = if has_need {
+            let nc: crate::cube::abi::SiftScopeNeedMaskC = ptr::read((&raw const need).cast());
+            crate::f2::cube::extrema::mm_or(nc.meas_mask, nc.map_mask)
+        } else {
+            crate::f2::cube::extrema::mm_all()
+        };
+        sift_rs_f2a_v3_days_cubes_mask(
+            m, key_ord, excl_mode, lo_day, hi_day, meas_mask, day, has, ok_out,
+        )
+    }
+}
+pub unsafe fn sift_rs_f2a_v3_days_cubes(
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    key_ord: u32,
+    excl_mode: bool,
+    lo_day: i32,
+    hi_day: i32,
+    day: *mut SiftScopeCubeAccC,
+    has: *mut bool,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        sift_rs_f2a_v3_days_cubes_mask(
+            m,
+            key_ord,
+            excl_mode,
+            lo_day,
+            hi_day,
+            crate::f2::cube::extrema::mm_all(),
+            day,
+            has,
+            ok_out,
+        )
+    }
 }
 pub unsafe fn sift_rs_f2a_v3_excl_cube(
     m: *const crate::cube::abi::SiftScopeMetaC,

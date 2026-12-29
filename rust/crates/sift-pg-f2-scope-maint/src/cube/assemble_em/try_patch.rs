@@ -1,5 +1,7 @@
 use super::patch_sec::build_patched_pcontrib_pool;
 use super::*;
+use crate::f2::cube::abi::{SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH};
+use crate::f2::cube::ent_month_read::sift_rs_f2a_em_has_unowned;
 use sift_pg_base::zero::FromZeros;
 unsafe fn concat_sec_vals(
     out: *mut SiftScopeWriteC,
@@ -102,6 +104,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             );
         if !eligible {
             return Ok(());
+        }
+        if (oldr.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && oldr.entity_month.len > 0 {
+            let mut has_unowned = false;
+            sift_rs_f2a_em_has_unowned(&oldr.entity_month, &mut has_unowned)?;
+            if has_unowned {
+                return Ok(());
+            }
         }
         for ip in 0..snap.nplans {
             let pl = &*snap.plans.add(ip as usize);
@@ -579,6 +588,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         sift_rs_f2a_scpool_init(&raw mut mp_pool, cur_cx, pool_inline)?;
         let mut pc_pool: SiftScopePoolC = FromZeros::new_zeroed();
         let mut pc_pool_inited = false;
+        let mut em_pool: SiftScopePoolC = FromZeros::new_zeroed();
+        let mut have_em_pool = false;
         let mut status = crate::f2::cube::assemble::merge_mpost_checked(
             old,
             fresh,
@@ -586,6 +597,47 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             &raw mut mp_pool,
             &mut emr.member_postings,
         );
+        if status.is_ok() && (oldr.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 {
+            let added_grans = u64::from(snap.all_hi - snap.all_lo);
+            let old_dm = (oldr.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
+            let fresh_dm = (freshr.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
+            let fresh_has_em = (freshr.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0;
+            if added_grans == 0 {
+                emr.entity_month = oldr.entity_month;
+            } else if fresh_has_em {
+                if freshr.entity_month.len > 0 && oldr.entity_month.len > 0 {
+                    let em_secs = [oldr.entity_month, freshr.entity_month];
+                    status = sift_rs_f2a_scpool_init(&raw mut em_pool, cur_cx, pool_inline);
+                    if status.is_ok() {
+                        em_pool.borrow_source = (*out).borrow_source;
+                        have_em_pool = true;
+                        let mut em_wr = crate::f2::cube::pool_writer(&raw mut em_pool, true);
+                        status = sift_rs_f2a_em_merge_sections(
+                            em_secs.as_ptr(),
+                            2,
+                            ptr::from_mut(&mut em_wr),
+                        );
+                        if status.is_ok() {
+                            emr.entity_month = sift_scpool_section(&raw const em_pool);
+                            if !(old_dm && fresh_dm) {
+                                hdr.flags &= !SIFT_SMETA_EM_DAY_MASKS;
+                            }
+                        }
+                    }
+                } else if freshr.entity_month.len > 0 {
+                    emr.entity_month = freshr.entity_month;
+                    if fresh_dm {
+                        hdr.flags |= SIFT_SMETA_EM_DAY_MASKS;
+                    } else {
+                        hdr.flags &= !SIFT_SMETA_EM_DAY_MASKS;
+                    }
+                } else {
+                    emr.entity_month = oldr.entity_month;
+                }
+            } else {
+                hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
+            }
+        }
         if status.is_ok() && track_pcontrib {
             let mut pat_pcontrib = crate::f2::cube::empty_section();
             status = sift_rs_f2a_pcw_finish(
@@ -633,8 +685,12 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             );
         }
         emr.part_contrib = zero_sec;
+        emr.entity_month = zero_sec;
         let mut eb_c = SiftErrBuf::default();
         {
+            if have_em_pool {
+                sift_scpool_close(&raw mut em_pool);
+            }
             if pc_pool_inited {
                 sift_scpool_close(&raw mut pc_pool);
             }

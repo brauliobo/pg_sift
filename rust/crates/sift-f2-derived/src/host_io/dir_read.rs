@@ -394,6 +394,7 @@ struct DirWalker<'a, H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> {
     inline_epochs: Vec<SiftDerivedEpoch>,
     nread: usize,
     prev_rec: Option<DerivedRecord>,
+    v4_recs: Vec<DerivedRecord>,
     gens: i32,
     has_batch_cd: bool,
     pages_read: u64,
@@ -454,7 +455,7 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
         } else {
             LEAF_CAP
         };
-        let mut v4_recs: Vec<DerivedRecord> = Vec::new();
+        self.v4_recs.clear();
         let bytes = if self.root.v4 && level == 0 {
             if payload.len() < DIR_HEADER + extra + stamps || payload.len() > SIFT_PAGE_PAYLOAD {
                 return Err(corrupt_blk(blk, "Format 2.5 derived directory page"));
@@ -475,7 +476,7 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
                     blk,
                     leaf_avail,
                     n,
-                    V4LeafReadMode::DecodeAll(&mut v4_recs),
+                    V4LeafReadMode::DecodeAll(&mut self.v4_recs),
                 )?;
                 res.used_bytes
             }
@@ -515,7 +516,7 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
         }
         if level == 0 && self.root.keyed && !is_root {
             let first_gen = if self.root.v4 {
-                if let Some(r0) = v4_recs.first() {
+                if let Some(r0) = self.v4_recs.first() {
                     r0.link.src_gen as u32
                 } else if let Some(ref raw0) = self.first_record {
                     rec_key_fields(raw0).0 as u32
@@ -558,8 +559,9 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
                 return Ok(());
             }
             if self.root.v4 {
-                for r in &v4_recs {
-                    self.consume_record(r)?;
+                for i in 0..self.v4_recs.len() {
+                    let r = self.v4_recs[i];
+                    self.consume_record(&r)?;
                 }
             } else {
                 for i in 0..n {
@@ -664,6 +666,7 @@ pub fn read_dir_io<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink>(
         inline_epochs: Vec::new(),
         nread: 0,
         prev_rec: None,
+        v4_recs: Vec::new(),
         gens: 0,
         has_batch_cd: false,
         pages_read: 0,

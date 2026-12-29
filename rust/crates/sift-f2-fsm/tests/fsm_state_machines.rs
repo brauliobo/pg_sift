@@ -213,3 +213,87 @@ fn repack_lists_skips_wal_snapshot_conflict_under_exclusive_lock() {
     assert_eq!(freed, 8);
     assert!(host_excl.conflicts.borrow().is_empty());
 }
+
+#[test]
+fn rehome_sparse_lists_bounds_list_next_under_lsn_churn() {
+    use core::cell::Cell;
+    use sift_f2_fsm::slab_ops::{SparseCursorCache, SparseRehomeHost, rehome_sparse_lists};
+    use sift_f2_fsm::sweep::RelLocator;
+    use sift_host::SiftError;
+
+    const INVALID_BLK: u32 = u32::MAX;
+    const L: u32 = 512;
+    const MAX_PAGES: u32 = 8;
+    const SCAN_MAX: u32 = 64;
+
+    struct CountingSparseHost {
+        lsn: Cell<u64>,
+        list_next_calls: Cell<u32>,
+    }
+
+    impl SparseRehomeHost for CountingSparseHost {
+        fn root_lsn(&self) -> Result<u64, SiftError> {
+            Ok(self.lsn.get())
+        }
+        fn sparse_repack_floor(&self) -> Result<(u32, bool), SiftError> {
+            Ok((1000, false))
+        }
+        fn list_head(&self, cls: i32) -> Result<u32, SiftError> {
+            Ok(if cls == 0 { 1 } else { INVALID_BLK })
+        }
+        fn list_next(&self, _cls: i32, blk: u32) -> Result<u32, SiftError> {
+            self.list_next_calls.set(self.list_next_calls.get() + 1);
+            if blk < L {
+                Ok(blk + 1)
+            } else {
+                Ok(INVALID_BLK)
+            }
+        }
+        fn rehome_list_page(&self, _cls: i32, _prev: u32, blk: u32) -> Result<u32, SiftError> {
+            Ok(blk)
+        }
+    }
+
+    let host = CountingSparseHost {
+        lsn: Cell::new(100),
+        list_next_calls: Cell::new(0),
+    };
+    let mut cache = SparseCursorCache::new();
+    let loc = RelLocator {
+        spc_oid: 1,
+        db_oid: 2,
+        rel_number: 3,
+    };
+
+    // Advance cursor deep into the 512-page list across 4 steady calls (skip -> 256).
+    let mut max_steady = 0u32;
+    for _ in 0..4 {
+        host.list_next_calls.set(0);
+        let _ = rehome_sparse_lists(&mut cache, loc, &host, MAX_PAGES, SCAN_MAX)
+            .expect("steady rehome");
+        let calls = host.list_next_calls.get();
+        max_steady = max_steady.max(calls);
+        assert!(
+            calls <= SCAN_MAX,
+            "steady call exceeded scan_max: {calls} > {SCAN_MAX}"
+        );
+    }
+
+    // Now increment root_lsn between calls so cur.root_lsn != lsn triggers catch-up.
+    let mut max_churn = 0u32;
+    for step in 0..8 {
+        host.lsn.set(200 + step);
+        host.list_next_calls.set(0);
+        let _ = rehome_sparse_lists(&mut cache, loc, &host, MAX_PAGES, SCAN_MAX)
+            .expect("churn rehome");
+        let calls = host.list_next_calls.get();
+        max_churn = max_churn.max(calls);
+        assert!(
+            calls <= SCAN_MAX,
+            "lsn-churn step {step} exceeded scan_max: {calls} > {SCAN_MAX}"
+        );
+    }
+    eprintln!(
+        "rehome_sparse_lists_bench: L={L} scan_max={SCAN_MAX} max_steady_list_next={max_steady} max_churn_list_next={max_churn}"
+    );
+}

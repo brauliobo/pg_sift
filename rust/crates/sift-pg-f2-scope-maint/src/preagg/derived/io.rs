@@ -101,12 +101,34 @@ impl DerivedPageHost for CPageHost {
         Ok(())
     }
 }
+const _: () = assert!(size_of::<SiftDerivedRecord>() == 384);
+
 pub(crate) struct CRecReader {
     pub(crate) ctx: *mut c_void,
     pub(crate) get_fn: SiftRecGetTryFn,
 }
 impl DerivedRecReader for CRecReader {
+    #[inline]
+    fn raw_slice(&self) -> Option<&[[u8; 384]]> {
+        if self.ctx.is_null()
+            || !core::ptr::fn_addr_eq(
+                self.get_fn,
+                crate::preagg::trampoline::sift_derived_rec_get_try as SiftRecGetTryFn,
+            )
+        {
+            return None;
+        }
+        let l = unsafe { &*self.ctx.cast::<SiftDerivedLedger>() };
+        if l.output.is_null() && l.input.is_null() && !l.records.is_null() {
+            Some(unsafe { opt_slice(l.records.cast::<[u8; 384]>(), l.n.max(0) as usize) })
+        } else {
+            None
+        }
+    }
     fn get_raw(&mut self, idx: usize) -> Result<[u8; 384], SiftError> {
+        if let Some(s) = self.raw_slice() {
+            return Ok(s[idx]);
+        }
         let mut buf = [0u8; 384];
         let mut eb = SiftErrBuf::default();
         let rc = unsafe { (self.get_fn)(self.ctx, idx as i32, buf.as_mut_ptr(), &mut eb) };

@@ -429,14 +429,18 @@ pub fn rehome_sparse_lists<H: SparseRehomeHost>(
             prev = cur.prev_blk;
             blk = cur.next_blk;
         } else {
+            if cur.skip >= scan_max {
+                cur.skip = 0;
+            }
             blk = host.list_head(cur.cls)?;
-            for _ in 0..cur.skip {
-                if blk == INVALID_BLK {
-                    break;
-                }
+            let mut skipped = 0u32;
+            while skipped < cur.skip && blk != INVALID_BLK && visited < scan_max {
                 prev = blk;
                 blk = host.list_next(cur.cls, blk)?;
+                skipped += 1;
+                visited += 1;
             }
+            cur.skip = skipped;
         }
         while blk != INVALID_BLK && moved < max_pages && visited < scan_max {
             let next = host.list_next(cur.cls, blk)?;
@@ -470,6 +474,12 @@ pub fn rehome_sparse_lists<H: SparseRehomeHost>(
         cur.reset(from, !any_moved);
     }
     Ok((moved, scanned))
+}
+
+/// True when the FSM root has queued structural pages or recyclable slab space.
+pub fn root_needs_struct_or_recycle(root_buf: &[u8; BLCKSZ]) -> Result<bool, SiftError> {
+    let root = FsmRootPage::decode(root_buf)?;
+    Ok(root.struct_queue.blocks > 0 || crate::slab::root_may_recycle(&root))
 }
 
 /// Evaluates `list_head_of` for sparse repacking (`slab_reclaim.c`): for the quarantine class,

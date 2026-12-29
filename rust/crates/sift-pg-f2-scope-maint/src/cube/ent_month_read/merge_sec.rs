@@ -226,6 +226,7 @@ unsafe fn em_merge_sections_impl(
         });
         let eo = &mut eo;
         let mut status = SiftStatus::Ok;
+        let mut coal = sift_f2_cube::pcontrib_order::EmCopySpanCoalescer::new();
         while !heap.is_empty() {
             let s0 = heap[0];
             let best = cur[s0].k;
@@ -296,7 +297,7 @@ unsafe fn em_merge_sections_impl(
                 if st.is_ok() { Ok(have) } else { Err(st) }
             };
             if heap.is_empty() || em_key_cmp(&cur[heap[0]].k, &best) != Ordering::Equal {
-                let off = unsafe { sift_f2a_write_len(eo.out) } - eo.base;
+                let cur_off = unsafe { sift_f2a_write_len(eo.out) } - eo.base;
                 let dm_bytes = match read_dm_len(&cur[s0], &e0) {
                     Ok(v) => v,
                     Err(st) => {
@@ -304,19 +305,27 @@ unsafe fn em_merge_sections_impl(
                         break;
                     }
                 };
-                status = unsafe {
-                    crate::status_of(
-                        err,
-                        sift_f2a_scope_stream_range(
-                            eo.out,
-                            cur[s0].sec,
-                            cur[s0].hdr.cubes_off + e0.cube_off,
-                            u64::from(e0.cube_len) + u64::from(dm_bytes),
-                        ),
-                    )
-                };
-                if !status.is_ok() {
-                    break;
+                let (flush_prev, off) = coal.push(
+                    s0,
+                    cur[s0].hdr.cubes_off + e0.cube_off,
+                    u64::from(e0.cube_len) + u64::from(dm_bytes),
+                    cur_off,
+                );
+                if let Some(sp) = flush_prev {
+                    status = unsafe {
+                        crate::status_of(
+                            err,
+                            sift_f2a_scope_stream_range(
+                                eo.out,
+                                cur[sp.src_idx].sec,
+                                sp.src_off,
+                                sp.len,
+                            ),
+                        )
+                    };
+                    if !status.is_ok() {
+                        break;
+                    }
                 }
                 status = unsafe {
                     crate::status_of(
@@ -328,6 +337,22 @@ unsafe fn em_merge_sections_impl(
                     break;
                 }
             } else {
+                if let Some(sp) = coal.flush() {
+                    status = unsafe {
+                        crate::status_of(
+                            err,
+                            sift_f2a_scope_stream_range(
+                                eo.out,
+                                cur[sp.src_idx].sec,
+                                sp.src_off,
+                                sp.len,
+                            ),
+                        )
+                    };
+                    if !status.is_ok() {
+                        break;
+                    }
+                }
                 let mut acc = SiftScopeCubeAccC::default();
                 let mut dm_acc: SiftEmDayMasksC = FromZeros::new_zeroed();
                 let dm_acc = &mut dm_acc;
@@ -391,6 +416,16 @@ unsafe fn em_merge_sections_impl(
                     }
                 }
             }
+        }
+        if status.is_ok()
+            && let Some(sp) = coal.flush()
+        {
+            status = unsafe {
+                crate::status_of(
+                    err,
+                    sift_f2a_scope_stream_range(eo.out, cur[sp.src_idx].sec, sp.src_off, sp.len),
+                )
+            };
         }
         let mut finish_st = if status.is_ok() {
             unsafe { crate::status_of(err, sift_rs_f2a_em_out_finish(eo)) }

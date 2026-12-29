@@ -499,8 +499,12 @@ impl<'a, P: DerivedRecReader> OldFenceCache<'a, P> {
             return Ok(k);
         }
         let (ostart, _) = self.leaf_range(idx);
-        let raw = self.ctx.pr.get_raw(ostart)?;
-        let k = rec_key_tuple(&raw);
+        let k = if let Some(ps) = self.ctx.pr.raw_slice() {
+            rec_key_tuple(&ps[ostart])
+        } else {
+            let raw = self.ctx.pr.get_raw(ostart)?;
+            rec_key_tuple(&raw)
+        };
         self.keys[idx] = Some(k);
         Ok(k)
     }
@@ -579,18 +583,23 @@ fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Codec>(
     }
     let mut buf: Vec<[u8; 384]> = Vec::with_capacity(V4_LEAF_LZ4_CAP);
     if n <= V4_LEAF_LZ4_CAP {
-        for i in 0..n {
-            buf.push(cur.get_raw(i)?);
-        }
+        let slice = if let Some(cs) = cur.raw_slice() {
+            &cs[..n]
+        } else {
+            for i in 0..n {
+                buf.push(cur.get_raw(i)?);
+            }
+            &buf[..n]
+        };
         if let Some(bytes) =
-            try_pack_raw_exact(scratch, &buf, V4_ROOT_LEAF_PAYLOAD, allow_lz4, lz4)?
+            try_pack_raw_exact(scratch, slice, V4_ROOT_LEAF_PAYLOAD, allow_lz4, lz4)?
         {
             return Ok(vec![PlannedV4Leaf {
                 end: n as i32,
                 prior: -1,
                 reused: false,
-                first_gen: rec_key_fields(&buf[0]).0 as u32,
-                last_raw: buf[n - 1],
+                first_gen: rec_key_fields(&slice[0]).0 as u32,
+                last_raw: slice[n - 1],
                 packed: Some(bytes),
             }]);
         }
@@ -605,8 +614,11 @@ fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Codec>(
 
     while start < n {
         let max_chunk = V4_LEAF_LZ4_CAP.min(n - start);
-        buf.clear();
-        let first_item = cur.get_raw(start)?;
+        let first_item = if let Some(cs) = cur.raw_slice() {
+            cs[start]
+        } else {
+            cur.get_raw(start)?
+        };
         let first_key = rec_key_tuple(&first_item);
         let match_idx: i32 = match fence_cache.as_mut() {
             Some(fc) => fc
@@ -614,12 +626,14 @@ fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Codec>(
                 .map_or(-1, |idx| idx as i32),
             None => -1,
         };
-        buf.push(first_item);
 
         // CoW fast path: if `start` aligns with an eligible old leaf, compare
         // records against `prev` BEFORE doing any LZ4 packing.
         let mut cur_reused = false;
+        let mut reused_len = 0usize;
+        let mut reused_last = first_item;
         let mut mismatch_item: Option<(usize, [u8; 384])> = None;
+        let mut buf_seeded = false;
         if match_idx >= 0
             && let Some(ref mut fc) = fence_cache
         {
@@ -627,7 +641,23 @@ fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Codec>(
             let (ostart, oend) = fc.leaf_range(wu);
             let old_len = oend - ostart;
             if fc.can_cow_leaf(wu) && old_len > 0 && start + old_len <= n {
-                if fc.ctx.pr.get_raw(ostart)? == first_item {
+                if let (Some(cs), Some(ps)) = (cur.raw_slice(), fc.ctx.pr.raw_slice()) {
+                    if cs[start..start + old_len] == ps[ostart..ostart + old_len] {
+                        cur_reused = true;
+                        reused_len = old_len;
+                        reused_last = cs[start + old_len - 1];
+                    } else if cs[start] == ps[ostart] {
+                        if let Some(k) = (1..old_len).find(|&k| cs[start + k] != ps[ostart + k]) {
+                            buf.clear();
+                            buf.extend_from_slice(&cs[start..start + k]);
+                            buf_seeded = true;
+                            mismatch_item = Some((k, cs[start + k]));
+                        }
+                    }
+                } else if fc.ctx.pr.get_raw(ostart)? == first_item {
+                    buf.clear();
+                    buf.push(first_item);
+                    buf_seeded = true;
                     let mut all_match = true;
                     for k in 1..old_len {
                         let c = cur.get_raw(start + k)?;
@@ -640,15 +670,20 @@ fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Codec>(
                     }
                     if all_match {
                         cur_reused = true;
+                        reused_len = buf.len();
+                        reused_last = buf[reused_len - 1];
                     }
                 }
             }
         }
 
         let (packed, first_gen, last_raw, packed_bytes) = if cur_reused {
-            let count = buf.len();
-            (count, first_key.0 as u32, buf[count - 1], None)
+            (reused_len, first_key.0 as u32, reused_last, None)
         } else {
+            if !buf_seeded {
+                buf.clear();
+                buf.push(first_item);
+            }
             let mut next_chunk = buf.len();
             let mut hit_fence = false;
             if let Some((k, item)) = mismatch_item {
@@ -668,7 +703,11 @@ fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Codec>(
             }
             if !hit_fence {
                 for _chunk in next_chunk..max_chunk {
-                    let item = cur.get_raw(start + buf.len())?;
+                    let item = if let Some(cs) = cur.raw_slice() {
+                        cs[start + buf.len()]
+                    } else {
+                        cur.get_raw(start + buf.len())?
+                    };
                     let equal = match fence_cache.as_mut() {
                         Some(fc) => {
                             fc.advance_to_key(link_mode, rec_key_tuple(&item), &mut next_old)?
@@ -704,18 +743,23 @@ fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Codec>(
                 leaves[cur_leaves - 2].end as usize
             };
             if start - prev_start <= V4_LEAF_LZ4_CAP {
-                buf.clear();
-                for i in prev_start..start {
-                    buf.push(cur.get_raw(i)?);
-                }
+                let slice = if let Some(cs) = cur.raw_slice() {
+                    &cs[prev_start..start]
+                } else {
+                    buf.clear();
+                    for i in prev_start..start {
+                        buf.push(cur.get_raw(i)?);
+                    }
+                    &buf[..]
+                };
                 if let Some(bytes2) =
-                    try_pack_raw_exact(scratch, &buf, V4_LEAF_PAYLOAD, allow_lz4, lz4)?
+                    try_pack_raw_exact(scratch, slice, V4_LEAF_PAYLOAD, allow_lz4, lz4)?
                 {
                     let prev_leaf = &mut leaves[cur_leaves - 1];
                     prev_leaf.end = start as i32;
                     prev_leaf.prior = -1;
                     prev_leaf.reused = false;
-                    prev_leaf.last_raw = buf[buf.len() - 1];
+                    prev_leaf.last_raw = slice[slice.len() - 1];
                     prev_leaf.packed = Some(bytes2);
                     coalesced = true;
                 }
@@ -734,12 +778,17 @@ fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Codec>(
     }
 
     if leaves.len() == 1 {
-        buf.clear();
-        for i in 0..n {
-            buf.push(cur.get_raw(i)?);
-        }
+        let slice = if let Some(cs) = cur.raw_slice() {
+            &cs[..n]
+        } else {
+            buf.clear();
+            for i in 0..n {
+                buf.push(cur.get_raw(i)?);
+            }
+            &buf[..]
+        };
         if let Some(bytes2) =
-            try_pack_raw_exact(scratch, &buf, V4_ROOT_LEAF_PAYLOAD, allow_lz4, lz4)?
+            try_pack_raw_exact(scratch, slice, V4_ROOT_LEAF_PAYLOAD, allow_lz4, lz4)?
         {
             leaves[0].reused = false;
             leaves[0].prior = -1;
@@ -748,14 +797,14 @@ fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Codec>(
             let mid = n / 2;
             let (_, left_bytes) = pack_raw_records_scratch(
                 scratch,
-                &buf[..mid],
+                &slice[..mid],
                 V4_LEAF_PAYLOAD,
                 allow_lz4,
                 lz4,
             )?;
             let (_, right_bytes) = pack_raw_records_scratch(
                 scratch,
-                &buf[mid..],
+                &slice[mid..],
                 V4_LEAF_PAYLOAD,
                 allow_lz4,
                 lz4,
@@ -765,16 +814,16 @@ fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Codec>(
                     end: mid as i32,
                     prior: -1,
                     reused: false,
-                    first_gen: rec_key_fields(&buf[0]).0 as u32,
-                    last_raw: buf[mid - 1],
+                    first_gen: rec_key_fields(&slice[0]).0 as u32,
+                    last_raw: slice[mid - 1],
                     packed: Some(left_bytes),
                 },
                 PlannedV4Leaf {
                     end: n as i32,
                     prior: -1,
                     reused: false,
-                    first_gen: rec_key_fields(&buf[mid]).0 as u32,
-                    last_raw: buf[n - 1],
+                    first_gen: rec_key_fields(&slice[mid]).0 as u32,
+                    last_raw: slice[n - 1],
                     packed: Some(right_bytes),
                 },
             ];

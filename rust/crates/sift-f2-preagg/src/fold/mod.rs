@@ -9,10 +9,11 @@ pub mod stream;
 pub(crate) use exact::{ColShape, SIFT_PAG_AGG_CAP, SIFT_PAG_ROLLUP_MIN_FOLD};
 pub use exact::{
     FoldCol, FoldCubeOpts, FoldDict, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_COLTAG_JNULL,
-    is_fact_rollup, measure_add_f8_exact, nan_fold,
+    SIFT_PSK_HLL_BYTES, is_fact_rollup, measure_add_f8_exact, nan_fold,
 };
 pub use stream::{StreamFoldState, StreamFoldStep};
 
+use core::hash::{BuildHasherDefault, Hasher};
 use std::collections::HashMap;
 
 use sift_host::Host;
@@ -28,9 +29,76 @@ use crate::wire::{
 };
 
 use exact::{
-    FactSums, SIFT_PSK_HLL_BYTES, SIFT_PSK_HLL32, SIFT_PSK_HLL64, cube_exact, elem_group_leaf,
-    kll_scaled_value, sketch_exact,
+    FactSums, SIFT_PSK_HLL32, SIFT_PSK_HLL64, cube_exact, elem_group_leaf, kll_scaled_value,
+    sketch_exact,
 };
+
+#[derive(Default)]
+struct FxHasher {
+    hash: u64,
+}
+
+impl FxHasher {
+    const K: u64 = 0x517cc1b727220a95;
+
+    #[inline]
+    fn add_to_hash(&mut self, word: u64) {
+        self.hash = (self.hash.rotate_left(5) ^ word).wrapping_mul(Self::K);
+    }
+}
+
+impl Hasher for FxHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.hash
+    }
+
+    #[inline]
+    fn write(&mut self, mut bytes: &[u8]) {
+        while bytes.len() >= 8 {
+            let w = u64::from_ne_bytes([
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            ]);
+            self.add_to_hash(w);
+            bytes = &bytes[8..];
+        }
+        if bytes.len() >= 4 {
+            let w = u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            self.add_to_hash(u64::from(w));
+            bytes = &bytes[4..];
+        }
+        if bytes.len() >= 2 {
+            let w = u16::from_ne_bytes([bytes[0], bytes[1]]);
+            self.add_to_hash(u64::from(w));
+            bytes = &bytes[2..];
+        }
+        if let Some(&b) = bytes.first() {
+            self.add_to_hash(u64::from(b));
+        }
+    }
+
+    #[inline]
+    fn write_u16(&mut self, i: u16) {
+        self.add_to_hash(u64::from(i));
+    }
+
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        self.add_to_hash(u64::from(i));
+    }
+
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.add_to_hash(i);
+    }
+
+    #[inline]
+    fn write_i64(&mut self, i: i64) {
+        self.add_to_hash(i as u64);
+    }
+}
+
+type FxHashMap<K, V> = HashMap<K, V, BuildHasherDefault<FxHasher>>;
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 struct GroupKey {
     nullmask: u16,
@@ -68,7 +136,7 @@ pub struct GranFoldAcc {
     pub sketches: Vec<PreaggSketchSpec>,
     pub opts: FoldCubeOpts,
     groups: Vec<FoldGroup>,
-    index: HashMap<GroupKey, usize>,
+    index: FxHashMap<GroupKey, usize>,
     rfa: Vec<RowFactAcc>,
     len_idx: Option<usize>,
     enum_dict_n: u32,
@@ -85,7 +153,7 @@ impl GranFoldAcc {
             sketches,
             opts,
             groups: Vec::new(),
-            index: HashMap::new(),
+            index: FxHashMap::default(),
             rfa: Vec::new(),
             len_idx: None,
             enum_dict_n: 0,
@@ -96,12 +164,28 @@ impl GranFoldAcc {
         }
     }
 
-    pub(crate) fn reset_groups(&mut self) {
+    pub fn reset_groups(&mut self) {
         self.groups.clear();
         self.index.clear();
         self.rfa.clear();
         self.approx_bytes = 0;
         self.last_group = None;
+    }
+
+    /// Reconfigures this accumulator for another cube/granule while retaining
+    /// allocated `groups` and `index` capacities.
+    pub fn reconfigure(
+        &mut self,
+        cd: PreaggCubeDesc,
+        sketches: &[PreaggSketchSpec],
+        opts: FoldCubeOpts,
+    ) {
+        self.cd = cd;
+        self.sketches.clear();
+        self.sketches.extend_from_slice(sketches);
+        self.opts = opts;
+        self.reset();
+        self.probes = 0;
     }
 
     #[inline]
@@ -251,7 +335,10 @@ impl GranFoldAcc {
             let dn = ed.len().min(SIFT_PAG_ENUM_SLOTS as u32);
             self.enum_dict_n = dn;
             for k in 0..(dn as usize) {
-                self.enum_hash[k] = enum_hash(ed.entries[k]);
+                let Some(entry) = ed.get(k) else {
+                    return false;
+                };
+                self.enum_hash[k] = enum_hash(entry);
             }
         }
         nvals != 0 || row_dim || self.empty_group()
@@ -284,10 +371,15 @@ impl GranFoldAcc {
                 let h = if code < self.enum_dict_n {
                     self.enum_hash[code as usize]
                 } else {
-                    let Some(ed) = dicts.get(eleaf).copied().flatten() else {
+                    let Some(entry) = dicts
+                        .get(eleaf)
+                        .copied()
+                        .flatten()
+                        .and_then(|ed| ed.get(code as usize))
+                    else {
                         return false;
                     };
-                    enum_hash(ed.entries[code as usize])
+                    enum_hash(entry)
                 };
                 let mut found = false;
                 for s in 0..SIFT_PAG_ENUM_SLOTS {
@@ -387,10 +479,15 @@ impl GranFoldAcc {
                         let Some(dcode) = c.dcode else {
                             return false;
                         };
-                        let Some(dict) = dicts.get(leaf).copied().flatten() else {
+                        let Some(bytes) = dicts
+                            .get(leaf)
+                            .copied()
+                            .flatten()
+                            .and_then(|dict| dict.get(dcode[sr] as usize))
+                        else {
                             return false;
                         };
-                        dict.entries[dcode[sr] as usize]
+                        bytes
                     };
                     g.sketch[i].add_hll_hash(hash_bytes(host, bytes));
                 }
@@ -708,6 +805,59 @@ impl GranFoldAcc {
         dist_out.extend_from_slice(&local_dist);
         (self.groups.len() as u32, cflags)
     }
+    /// Folds one granule into this reusable accumulator, resetting any prior group state.
+    pub fn fold_granule<H: Host>(
+        &mut self,
+        host: &H,
+        cols: &[FoldCol<'_>],
+        nrows: usize,
+        dicts: &[Option<FoldDict<'_>>],
+        selected: Option<&[bool]>,
+        unfolded: &mut u64,
+        slack: u64,
+        cells_out: &mut Vec<u8>,
+        dist_out: &mut Vec<u8>,
+        dist_base: u32,
+        probes_out: &mut u64,
+    ) -> Option<(u32, u8)> {
+        *probes_out = 0;
+        if self.cd.ndims == 0
+            && self.cd.nmeasures == 0
+            && self.cd.ndistinct == 0
+            && self.cd.nsketches == 0
+            && self.cd.flags == 0
+        {
+            let row_count = match selected {
+                None => nrows as u64,
+                Some(sel) => sel.iter().take(nrows).filter(|&&b| b).count() as u64,
+            };
+            let hdr = PreaggGroupHdr {
+                row_count,
+                ..PreaggGroupHdr::default()
+            };
+            hdr.encode_into(WireLayout::Compact, cells_out);
+            return Some((1, 0));
+        }
+        self.reset();
+        let ok = self.cube_begin(cols, nrows, dicts, selected)
+            && self.fold_rows(host, cols, dicts, 0, nrows, selected)
+            && self.cube_end();
+        *probes_out = self.take_probes();
+        if !ok {
+            return None;
+        }
+        let shapes: Vec<ColShape> = cols
+            .iter()
+            .map(|c| ColShape {
+                kind: c.kind,
+                scale: c.scale,
+            })
+            .collect();
+        let dict_lens: Vec<Option<u32>> = dicts.iter().map(|d| d.map(|dt| dt.len())).collect();
+        Some(self.emit(
+            &shapes, &dict_lens, unfolded, slack, cells_out, dist_out, dist_base,
+        ))
+    }
 }
 
 /// Folds one granule for a single cube (`sift_preagg_v2_cube_granule` in `v2.c`).
@@ -727,37 +877,9 @@ pub fn fold_cube_granule<H: Host>(
     dist_base: u32,
     probes_out: &mut u64,
 ) -> Option<(u32, u8)> {
-    *probes_out = 0;
-    if cd.ndims == 0 && cd.nmeasures == 0 && cd.ndistinct == 0 && cd.nsketches == 0 && cd.flags == 0
-    {
-        let row_count = match selected {
-            None => nrows as u64,
-            Some(sel) => sel.iter().take(nrows).filter(|&&b| b).count() as u64,
-        };
-        let hdr = PreaggGroupHdr {
-            row_count,
-            ..PreaggGroupHdr::default()
-        };
-        hdr.encode_into(WireLayout::Compact, cells_out);
-        return Some((1, 0));
-    }
     let mut acc = GranFoldAcc::new(*cd, sketches.to_vec(), opts);
-    let ok = acc.cube_begin(cols, nrows, dicts, selected)
-        && acc.fold_rows(host, cols, dicts, 0, nrows, selected)
-        && acc.cube_end();
-    *probes_out = acc.take_probes();
-    if !ok {
-        return None;
-    }
-    let shapes: Vec<ColShape> = cols
-        .iter()
-        .map(|c| ColShape {
-            kind: c.kind,
-            scale: c.scale,
-        })
-        .collect();
-    let dict_lens: Vec<Option<u32>> = dicts.iter().map(|d| d.map(|dt| dt.len())).collect();
-    Some(acc.emit(
-        &shapes, &dict_lens, unfolded, slack, cells_out, dist_out, dist_base,
-    ))
+    acc.fold_granule(
+        host, cols, nrows, dicts, selected, unfolded, slack, cells_out, dist_out, dist_base,
+        probes_out,
+    )
 }

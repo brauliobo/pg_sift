@@ -259,6 +259,57 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             *ok_out = true;
             return SiftStatus::Ok;
         }
+        let psz = size_of::<SiftMemberPostPartC>() as u64;
+        if has_old
+            && !has_fresh
+            && (oh.nparts as usize) == live_pids.len()
+            && (oh.version == SIFT_MPOST_V2_VER)
+                == crate::f2::cube::abi::sift_f2a_mpost_write_v2()
+        {
+            let mut exact = true;
+            for (i, &pid) in live_pids.iter().enumerate() {
+                let op: SiftMemberPostPartC = match crate::f2::cube::read_pod(
+                    ptr::from_ref(&oldr.member_postings),
+                    oh.parts_off + (i as u64) * psz,
+                    err,
+                ) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
+                if op.part_id != pid {
+                    exact = false;
+                    break;
+                }
+                let mut new_pl = SiftMpostLayoutC {
+                    part_id: 0,
+                    gen_hash: 0,
+                    ngranules: 0,
+                    pad0: 0,
+                    spans: ptr::null_mut(),
+                    nspans: 0,
+                    pad1: 0,
+                };
+                sift_mpost_build_layout(pid, parts, part_ids, nparts, &mut new_pl);
+                let new_base = if new_pl.nspans > 0 {
+                    (*new_pl.spans).global_base
+                } else {
+                    0
+                };
+                pfree(new_pl.spans);
+                if op.ngranules != new_pl.ngranules
+                    || op.part_gen_hash != new_pl.gen_hash
+                    || op.base_granule != new_base
+                {
+                    exact = false;
+                    break;
+                }
+            }
+            if exact {
+                *out_sec = oldr.member_postings;
+                *ok_out = true;
+                return SiftStatus::Ok;
+            }
+        }
         let (mut out_limit, mut out_shared) = (0u64, ptr::null_mut());
         sift_f2a_scpool_meta(&*out_pool, &mut out_limit, &mut out_shared);
         let mut w: SiftMpostWriterC = FromZeros::new_zeroed();
@@ -268,7 +319,6 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             sift_rs_f2a_mpost_mw_init(&raw mut w, mcxt, out_limit, out_shared)
         ));
         let w = &mut w;
-        let psz = size_of::<SiftMemberPostPartC>() as u64;
         let find_part = |sec: &SiftScopeSectionC,
                          h: &SiftMemberPostHdrC,
                          pid: u64,

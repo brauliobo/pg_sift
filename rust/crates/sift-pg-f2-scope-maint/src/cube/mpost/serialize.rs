@@ -63,7 +63,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
         let mut dsec = crate::f2::cube::empty_section();
         sift_f2a_scpool_section(wr.data.as_ptr().cast(), &mut dsec);
         let (mut rdep_buf, mut rdep_len) = (ptr::null_mut(), 0u64);
-        if wr.nparts > 1 && wr.nblocks > 0 {
+        if sift_f2_cube::pcontrib_order::mpost_should_build_rdep(wr.nparts, wr.nblocks) {
             sift_f2a_mpost_build_rdep(w, &dsec, &mut rdep_buf, &mut rdep_len)?;
         }
         let mut hdr = SiftMemberPostHdrC {

@@ -13,6 +13,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 const MEMBER_PAGE: u64 = (BLCKSZ / size_of::<u64>()) as u64;
 const MEMBER_RUN: u32 = SIFT_GRANULE_ROWS as u32;
+const MEMBER_RUN_MAX: u32 = sift_f2_cube::pcontrib_order::MEMBER_RUN_MAX;
 const MEMBER_INCLUDED: u32 = 1u32 << 31;
 #[inline]
 const fn membership_key(item: SiftMembershipC) -> u64 {
@@ -135,7 +136,28 @@ pub unsafe fn sift_rs_f2a_sbld_member_put(
             mr.sorted = true;
             mr.last_key = 0;
         } else if mr.n == mr.cap {
-            crate::call_host_ptr(|err| member_write(mr, err))?;
+            let max_cap = if mr.pad0 >= MEMBER_RUN {
+                mr.pad0.min(MEMBER_RUN_MAX)
+            } else if mr.no_uid {
+                MEMBER_RUN
+            } else {
+                MEMBER_RUN_MAX
+            };
+            if mr.file.is_null() && mr.cap < max_cap {
+                let new_cap = (mr.cap.saturating_mul(2)).min(max_cap);
+                let new_items = palloc_in(
+                    mr.cx,
+                    (new_cap as usize) * size_of::<SiftMembershipC>(),
+                    false,
+                )
+                .cast::<SiftMembershipC>();
+                ptr::copy_nonoverlapping(mr.items, new_items, mr.n as usize);
+                pfree(mr.items);
+                mr.items = new_items;
+                mr.cap = new_cap;
+            } else {
+                crate::call_host_ptr(|err| member_write(mr, err))?;
+            }
         }
         if mr.n > 0 && key < mr.last_key {
             mr.sorted = false;
@@ -294,7 +316,7 @@ pub unsafe fn sift_rs_f2a_sbld_member_sort(
             mr.peak = sift_f2a_mcxt_mem_allocated(mr.cx, false);
             pfree(mr.items);
             mr.items = ptr::null_mut();
-            let mut width = u64::from(MEMBER_RUN);
+            let mut width = u64::from(mr.cap.max(MEMBER_RUN));
             while width < mr.total {
                 let mut out = ptr::null_mut();
                 crate::try_status!(crate::status_of(err, member_file(mr.cx, &mut out)));

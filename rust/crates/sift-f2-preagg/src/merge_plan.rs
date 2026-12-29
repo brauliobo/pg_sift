@@ -593,3 +593,63 @@ pub fn plan_carried_run_coalesce(
     }
     groups
 }
+
+/// Default high-water mark (4 MiB) for deferred granule staging when budget cap is unset.
+pub const STAGE_HIGH_WATER_DEFAULT: u64 = 4 * 1024 * 1024;
+/// Minimum high-water mark (2 MiB) for deferred granule staging.
+pub const STAGE_HIGH_WATER_MIN: u64 = 2 * 1024 * 1024;
+/// Maximum high-water mark (8 MiB) for deferred granule staging.
+pub const STAGE_HIGH_WATER_MAX: u64 = 8 * 1024 * 1024;
+
+/// Selects the transient in-memory staging compression codec, preferring LZ4 over Zstd.
+#[inline]
+pub const fn choose_stage_alg(lz4_avail: bool, zstd_avail: bool) -> u8 {
+    if lz4_avail {
+        sift_abi::format::SIFT_CC_ALG_LZ4
+    } else if zstd_avail {
+        sift_abi::format::SIFT_CC_ALG_ZSTD
+    } else {
+        sift_abi::format::SIFT_CC_ALG_NONE
+    }
+}
+
+/// Computes the unsealed-cell high-water mark for deferred granule staging.
+#[inline]
+pub const fn stage_high_water_bytes(budget_cap: u64) -> u64 {
+    if budget_cap == 0 {
+        return STAGE_HIGH_WATER_DEFAULT;
+    }
+    let eighth = budget_cap / 8;
+    if eighth < STAGE_HIGH_WATER_MIN {
+        STAGE_HIGH_WATER_MIN
+    } else if eighth > STAGE_HIGH_WATER_MAX {
+        STAGE_HIGH_WATER_MAX
+    } else {
+        eighth
+    }
+}
+
+/// Returns true iff deferred staging should compress and seal unsealed granules `[sealed, ng)`.
+#[inline]
+pub const fn should_seal_unsealed(
+    stage_alg: u8,
+    ng: u32,
+    sealed: u32,
+    unsealed_bytes: u64,
+    budget_cap: u64,
+) -> bool {
+    stage_alg != sift_abi::format::SIFT_CC_ALG_NONE
+        && ng > sealed
+        && unsealed_bytes > stage_high_water_bytes(budget_cap)
+}
+
+/// Returns true iff `relink_granules` may coalesce small carried runs for this spec/build.
+/// Keeps `ncond_streams > 0` gated and allows `has_lookup` when `lookup_view` is available.
+#[inline]
+pub const fn carried_run_coalesce_allowed(
+    ncond_streams: usize,
+    has_lookup: bool,
+    has_lookup_view: bool,
+) -> bool {
+    ncond_streams == 0 && (!has_lookup || has_lookup_view)
+}

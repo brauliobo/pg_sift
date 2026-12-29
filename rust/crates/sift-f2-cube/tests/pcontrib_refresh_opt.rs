@@ -4,8 +4,9 @@
 //! - `O(M log N)` route/pcontrib splicing vs `O(N)` full rebuild
 
 use sift_f2_cube::pcontrib_order::{
-    PcontribEntry, PcontribFinishPlan, PcontribOrderState, PcontribPushAction,
-    TryPatchEligibility, splice_pcontrib_entries, try_patch_eligible,
+    EmCopySpanCoalescer, MEMBER_RUN_MAX, MEMBER_RUN_MIN, PcontribEntry, PcontribFinishPlan,
+    PcontribOrderState, PcontribPushAction, TryPatchEligibility, member_run_cap,
+    mpost_should_build_rdep, splice_pcontrib_entries, try_patch_eligible,
 };
 use std::time::Instant;
 
@@ -271,4 +272,197 @@ fn bench_pcw_finish_zero_copy_vs_sort_and_recopy() {
     eprintln!(
         "[bench] pcw_finish N={N} ({nentries} entries, 6.4MiB): sort+recopy={base_us}us vs zero_copy_in_place={opt_us}us"
     );
+}
+
+#[test]
+fn try_patch_enabled_with_entity_month() {
+    let mut e = base_eligibility();
+    e.old_em_len = 512_000;
+    assert!(
+        try_patch_eligible(e),
+        "try_patch must be enabled when old_em_len > 0"
+    );
+
+    e.fresh_em_len = 8_192;
+    assert!(
+        try_patch_eligible(e),
+        "try_patch must be enabled when both old_em_len > 0 and fresh_em_len > 0"
+    );
+
+    e.old_em_len = 0;
+    assert!(
+        try_patch_eligible(e),
+        "try_patch must be enabled when fresh_em_len > 0"
+    );
+
+    // Must still decline when excl sections are present or off64 is active.
+    let mut with_excl = e;
+    with_excl.old_excl_len = 64;
+    assert!(!try_patch_eligible(with_excl));
+
+    let mut with_off64 = e;
+    with_off64.off64 = true;
+    assert!(!try_patch_eligible(with_off64));
+}
+
+#[test]
+fn em_span_coalescing_matches_per_cube_copy_and_benchmarks_speedup() {
+    // Synthetic dataset: 20,000 old (entity, month) cubes + 200 fresh entries
+    // interleaved every 100 keys (100 collisions merged + 100 new keys inserted).
+    const N_OLD: usize = 20_000;
+    const STEP: usize = 100;
+    const CUBE_SZ: usize = 48;
+
+    let mut old_blob = Vec::with_capacity(N_OLD * CUBE_SZ);
+    let mut old_entries: Vec<(i64, u64, u64)> = Vec::with_capacity(N_OLD);
+    for i in 0..N_OLD {
+        let off = old_blob.len() as u64;
+        for b in 0..CUBE_SZ {
+            old_blob.push(((i.wrapping_mul(31) + b) & 0xFF) as u8);
+        }
+        // Even entity keys: 0, 2, 4, ...
+        old_entries.push(((i as i64) * 2, off, CUBE_SZ as u64));
+    }
+
+    let mut fresh_blob = Vec::new();
+    let mut fresh_entries: Vec<(i64, u64, u64)> = Vec::new();
+    for j in 0..(N_OLD / STEP) {
+        let off = fresh_blob.len() as u64;
+        for b in 0..CUBE_SZ {
+            fresh_blob.push(((j.wrapping_mul(17) + b + 7) & 0xFF) as u8);
+        }
+        // Alternate between colliding key (even) and new key (odd).
+        let key = if j % 2 == 0 {
+            ((j * STEP) as i64) * 2
+        } else {
+            ((j * STEP) as i64) * 2 + 1
+        };
+        fresh_entries.push((key, off, CUBE_SZ as u64));
+    }
+
+    let srcs: [&[u8]; 2] = [&old_blob, &fresh_blob];
+
+    // Baseline: 1 stream_range copy per untouched cube.
+    let t_base = Instant::now();
+    let mut base_out = Vec::with_capacity(old_blob.len() + fresh_blob.len());
+    let mut base_offs = Vec::with_capacity(N_OLD + fresh_entries.len());
+    let mut base_calls = 0usize;
+    let (mut oi, mut fi) = (0usize, 0usize);
+    while oi < old_entries.len() || fi < fresh_entries.len() {
+        let take_old = fi >= fresh_entries.len()
+            || (oi < old_entries.len() && old_entries[oi].0 < fresh_entries[fi].0);
+        let take_fresh = oi >= old_entries.len()
+            || (fi < fresh_entries.len() && fresh_entries[fi].0 < old_entries[oi].0);
+        if take_old {
+            let (k, off, len) = old_entries[oi];
+            let dst_off = base_out.len() as u64;
+            base_out.extend_from_slice(&srcs[0][off as usize..(off + len) as usize]);
+            base_offs.push((k, dst_off, len));
+            base_calls += 1;
+            oi += 1;
+        } else if take_fresh {
+            let (k, off, len) = fresh_entries[fi];
+            let dst_off = base_out.len() as u64;
+            base_out.extend_from_slice(&srcs[1][off as usize..(off + len) as usize]);
+            base_offs.push((k, dst_off, len));
+            base_calls += 1;
+            fi += 1;
+        } else {
+            // Merge collision: XOR payloads as synthetic cube merge.
+            let (k, o_off, len) = old_entries[oi];
+            let (_, f_off, _) = fresh_entries[fi];
+            let dst_off = base_out.len() as u64;
+            for b in 0..(len as usize) {
+                base_out.push(srcs[0][o_off as usize + b] ^ srcs[1][f_off as usize + b]);
+            }
+            base_offs.push((k, dst_off, len));
+            oi += 1;
+            fi += 1;
+        }
+    }
+    let base_us = t_base.elapsed().as_micros();
+
+    // Optimized: coalesce contiguous untouched spans.
+    let t_opt = Instant::now();
+    let mut opt_out = Vec::with_capacity(old_blob.len() + fresh_blob.len());
+    let mut opt_offs = Vec::with_capacity(N_OLD + fresh_entries.len());
+    let mut opt_calls = 0usize;
+    let mut coal = EmCopySpanCoalescer::new();
+    let (mut oi, mut fi) = (0usize, 0usize);
+    while oi < old_entries.len() || fi < fresh_entries.len() {
+        let take_old = fi >= fresh_entries.len()
+            || (oi < old_entries.len() && old_entries[oi].0 < fresh_entries[fi].0);
+        let take_fresh = oi >= old_entries.len()
+            || (fi < fresh_entries.len() && fresh_entries[fi].0 < old_entries[oi].0);
+        if take_old || take_fresh {
+            let (src_idx, k, off, len) = if take_old {
+                let (k, off, len) = old_entries[oi];
+                oi += 1;
+                (0usize, k, off, len)
+            } else {
+                let (k, off, len) = fresh_entries[fi];
+                fi += 1;
+                (1usize, k, off, len)
+            };
+            let (flush_prev, dst_off) = coal.push(src_idx, off, len, opt_out.len() as u64);
+            if let Some(sp) = flush_prev {
+                opt_out.extend_from_slice(
+                    &srcs[sp.src_idx][sp.src_off as usize..(sp.src_off + sp.len) as usize],
+                );
+                opt_calls += 1;
+            }
+            opt_offs.push((k, dst_off, len));
+        } else {
+            if let Some(sp) = coal.flush() {
+                opt_out.extend_from_slice(
+                    &srcs[sp.src_idx][sp.src_off as usize..(sp.src_off + sp.len) as usize],
+                );
+                opt_calls += 1;
+            }
+            let (k, o_off, len) = old_entries[oi];
+            let (_, f_off, _) = fresh_entries[fi];
+            let dst_off = opt_out.len() as u64;
+            for b in 0..(len as usize) {
+                opt_out.push(srcs[0][o_off as usize + b] ^ srcs[1][f_off as usize + b]);
+            }
+            opt_offs.push((k, dst_off, len));
+            oi += 1;
+            fi += 1;
+        }
+    }
+    if let Some(sp) = coal.flush() {
+        opt_out.extend_from_slice(
+            &srcs[sp.src_idx][sp.src_off as usize..(sp.src_off + sp.len) as usize],
+        );
+        opt_calls += 1;
+    }
+    let opt_us = t_opt.elapsed().as_micros();
+
+    assert_eq!(opt_out, base_out, "coalesced em payload must be byte-identical");
+    assert_eq!(opt_offs, base_offs, "coalesced em offsets must be identical");
+    // 20,000 old + 200 fresh (100 merged, 100 inserted):
+    // <= 201 old spans + 100 fresh spans = <= 301 total calls (vs 20,000 baseline calls).
+    let old_spans_upper = (N_OLD / STEP) + 1;
+    assert!(
+        opt_calls <= old_spans_upper + 100,
+        "expected <= {} coalesced copy calls, got {}",
+        old_spans_upper + 100,
+        opt_calls
+    );
+    eprintln!(
+        "[bench] em_merge N_OLD={N_OLD} fresh=200: per_cube={base_us}us ({base_calls} calls) vs coalesced={opt_us}us ({opt_calls} calls)"
+    );
+}
+
+#[test]
+fn member_run_cap_and_mpost_rdep_thresholds() {
+    assert_eq!(member_run_cap(256 * 1024), MEMBER_RUN_MIN);
+    assert_eq!(member_run_cap(512 * 1024), (512 * 1024 / 4 / 6) as u32);
+    assert_eq!(member_run_cap(2 * 1024 * 1024), MEMBER_RUN_MAX);
+    assert_eq!(member_run_cap(64 * 1024 * 1024), MEMBER_RUN_MAX);
+
+    assert!(!mpost_should_build_rdep(1, 10));
+    assert!(!mpost_should_build_rdep(7, 10));
+    assert!(mpost_should_build_rdep(8, 10));
+    assert!(!mpost_should_build_rdep(8, 0));
 }

@@ -12,6 +12,15 @@ pub(crate) unsafe extern "C" fn sift_derived_rec_get_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
+        let ledger = arg.cast::<crate::preagg::derived::abi::SiftDerivedLedger>();
+        if (*ledger).output.is_null() && (*ledger).input.is_null() && !(*ledger).records.is_null() {
+            core::ptr::copy_nonoverlapping(
+                (*ledger).records.add(idx as usize).cast::<u8>(),
+                out,
+                core::mem::size_of::<crate::preagg::derived::abi::SiftDerivedRecord>(),
+            );
+            return SiftStatus::Ok;
+        }
         host_try_unit(&mut *err, || {
             let mut tmp = core::mem::MaybeUninit::new(
                 <crate::preagg::derived::abi::SiftDerivedRecord as FromZeros>::new_zeroed(),

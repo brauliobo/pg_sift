@@ -157,18 +157,31 @@ pub(crate) unsafe fn sift_derived_order_ledger(l: &mut SiftDerivedLedger) {
     unsafe {
         let records = opt_slice_mut(l.records, l.n.max(0) as usize);
         let mode = l.header.link_mode;
-        sift_host::sort::sort_unstable_by(&mut records[..], &mut |a, b| {
+        let is_sorted = records.windows(2).all(|w| {
             compare_ledger_records(
                 mode,
-                a.link.src_gen,
-                a.link.derived_gen,
-                a.granule,
-                b.link.src_gen,
-                b.link.derived_gen,
-                b.granule,
-            )
-            .cmp(&0)
+                w[0].link.src_gen,
+                w[0].link.derived_gen,
+                w[0].granule,
+                w[1].link.src_gen,
+                w[1].link.derived_gen,
+                w[1].granule,
+            ) <= 0
         });
+        if !is_sorted {
+            sift_host::sort::sort_unstable_by(&mut records[..], &mut |a, b| {
+                compare_ledger_records(
+                    mode,
+                    a.link.src_gen,
+                    a.link.derived_gen,
+                    a.granule,
+                    b.link.src_gen,
+                    b.link.derived_gen,
+                    b.granule,
+                )
+                .cmp(&0)
+            });
+        }
         if mode != SiftDerivedLinkMode::GranuleLinks as u8
             && records
                 .windows(2)

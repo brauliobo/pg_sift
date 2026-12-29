@@ -166,8 +166,6 @@ pub const fn try_patch_eligible(e: TryPatchEligibility) -> bool {
         && e.nplans.saturating_mul(16) < e.old_nkeys
         && e.old_excl_len == 0
         && e.fresh_excl_len == 0
-        && e.old_em_len == 0
-        && e.fresh_em_len == 0
         && !e.off64
 }
 
@@ -217,4 +215,103 @@ pub fn splice_pcontrib_entries(
         untouched_spans += 1;
     }
     (out, untouched_spans)
+}
+
+/// Minimum partition count before building a reverse-dependency directory for
+/// `member_postings` (`< 8` parts uses direct per-part binary search).
+pub const MPOST_RDEP_MIN_PARTS: u32 = 8;
+
+/// Returns whether `member_postings` serialization should build an `rdep` index.
+#[inline]
+pub const fn mpost_should_build_rdep(nparts: u32, nblocks: u32) -> bool {
+    nparts >= MPOST_RDEP_MIN_PARTS && nblocks > 0
+}
+
+/// Minimum and maximum in-memory membership run capacities (in 6-byte items).
+pub const MEMBER_RUN_MIN: u32 = 8192;
+pub const MEMBER_RUN_MAX: u32 = 65536;
+
+/// Computes the in-memory `MEMBER_RUN` cap (in 6-byte `SiftMembershipC` items)
+/// from the build memory budget, bounded to `[8192, 65536]` and `<= budget / 4`.
+#[inline]
+pub const fn member_run_cap(budget: usize) -> u32 {
+    if budget < 512 * 1024 {
+        return MEMBER_RUN_MIN;
+    }
+    let allowed = (budget / 4) / 6;
+    if allowed <= MEMBER_RUN_MIN as usize {
+        MEMBER_RUN_MIN
+    } else if allowed >= MEMBER_RUN_MAX as usize {
+        MEMBER_RUN_MAX
+    } else {
+        allowed as u32
+    }
+}
+
+/// A contiguous byte range queued for bulk streaming from one `entity_month`
+/// input section to the merged output section.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct EmCopySpan {
+    pub src_idx: usize,
+    pub src_off: u64,
+    pub len: u64,
+    pub dst_off: u64,
+}
+
+/// Coalesces adjacent single-source `entity_month` cube+daymask payloads into
+/// minimal contiguous stream-range copies while preserving exact output offsets.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct EmCopySpanCoalescer {
+    pending: Option<EmCopySpan>,
+}
+
+impl EmCopySpanCoalescer {
+    #[inline]
+    pub const fn new() -> Self {
+        Self { pending: None }
+    }
+
+    /// Queues a single-source payload of `len` bytes from `(src_idx, src_off)`.
+    /// `cur_written_off` is the current relative output offset (`write_len - base`)
+    /// *before* flushing any returned span.
+    /// Returns `(span_to_flush, entry_dst_off)`.
+    #[inline]
+    pub fn push(
+        &mut self,
+        src_idx: usize,
+        src_off: u64,
+        len: u64,
+        cur_written_off: u64,
+    ) -> (Option<EmCopySpan>, u64) {
+        if let Some(p) = &mut self.pending {
+            if p.src_idx == src_idx && p.src_off + p.len == src_off {
+                let entry_dst = p.dst_off + p.len;
+                p.len += len;
+                return (None, entry_dst);
+            }
+            let flushed = *p;
+            let next_dst = flushed.dst_off + flushed.len;
+            *p = EmCopySpan {
+                src_idx,
+                src_off,
+                len,
+                dst_off: next_dst,
+            };
+            return (Some(flushed), next_dst);
+        }
+        self.pending = Some(EmCopySpan {
+            src_idx,
+            src_off,
+            len,
+            dst_off: cur_written_off,
+        });
+        (None, cur_written_off)
+    }
+
+    /// Flushes and clears any pending span. Must be called before writing a
+    /// merged cube directly to output and before finishing the section.
+    #[inline]
+    pub fn flush(&mut self) -> Option<EmCopySpan> {
+        self.pending.take()
+    }
 }

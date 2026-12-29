@@ -104,6 +104,7 @@ pub unsafe fn sift_rs_f2a_em_out_free(eo: *mut EmOutC) -> Result<(), sift_host::
         eor.part_ids = ptr::null_mut();
         eor.npart_ids = 0;
         eor.cap_part_ids = 0;
+        eor.pad0 = 0;
         if eor.pools_open {
             eor.pools_open = false;
             let st1 = crate::status_of(
@@ -126,14 +127,18 @@ fn em_out_part_slot(eo: &mut EmOutC, part_id: u64) -> u32 {
         if part_id == 0 {
             return 0;
         }
-        if eo.npart_ids > 0 {
-            if *eo.part_ids.add((eo.npart_ids - 1) as usize) == part_id {
-                return eo.npart_ids;
-            }
+        let cached = eo.pad0;
+        if cached > 0
+            && cached <= eo.npart_ids
+            && *eo.part_ids.add((cached - 1) as usize) == part_id
+        {
+            return cached;
         }
         for i in 0..eo.npart_ids {
             if *eo.part_ids.add(i as usize) == part_id {
-                return i + 1;
+                let slot = i + 1;
+                eo.pad0 = slot;
+                return slot;
             }
         }
         crate::f2::cube::pg_vec_push(
@@ -143,6 +148,7 @@ fn em_out_part_slot(eo: &mut EmOutC, part_id: u64) -> u32 {
             16,
             part_id,
         );
+        eo.pad0 = eo.npart_ids;
         eo.npart_ids
     }
 }

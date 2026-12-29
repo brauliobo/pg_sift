@@ -97,6 +97,11 @@ pub(crate) fn place_v3_branch_at<H: DerivedPageHost>(
 /// Random-access source of raw 384-byte `SiftDerivedRecord` images.
 pub trait DerivedRecReader {
     fn get_raw(&mut self, idx: usize) -> Result<[u8; 384], SiftError>;
+
+    /// Optional zero-copy view of all raw 384-byte records when backed by an in-memory slice.
+    fn raw_slice(&self) -> Option<&[[u8; 384]]> {
+        None
+    }
 }
 
 /// Forward-only stream of raw 384-byte `SiftDerivedRecord` images (e.g. `SiftBlockSort`).

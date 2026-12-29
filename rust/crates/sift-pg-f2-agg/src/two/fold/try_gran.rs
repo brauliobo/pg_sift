@@ -826,12 +826,17 @@ impl<'a> RsTwoFoldHost<'a> {
         for (j, slot) in agg_descs.iter_mut().enumerate().take(naggs) {
             *slot = unsafe { two_agg_desc_at(ctx, Some(&ctx.pb), j) };
         }
+        let mut memo = TwoJexprMemoGuard::take(ctx);
         let (fused_dist, fused_dist_aggs) = if fuse_scalar_dist {
-            unsafe { build_fused_dist_groups(ctx, o) }
+            let m = memo.get_mut();
+            let mut pool = core::mem::take(&mut m.fused_dist_pool);
+            let mut aggs = core::mem::take(&mut m.fused_dist_aggs);
+            let groups = unsafe { build_fused_dist_groups(ctx, o, &mut pool, &mut aggs) };
+            m.fused_dist_pool = pool;
+            (groups, aggs)
         } else {
             (Vec::new(), Vec::new())
         };
-        let memo = TwoJexprMemoGuard::take(ctx);
         let period_cache = unsafe { PeriodRowCache::new(ctx) };
         let (need_elem_mask, shared_dim_mask) = unsafe {
             let nkeys = (*ctx.outer_spec).nkeys.max(0) as usize;
@@ -905,6 +910,19 @@ impl<'a> RsTwoFoldHost<'a> {
             shared_dim_mask,
             period_cache,
             err,
+        }
+    }
+}
+impl Drop for RsTwoFoldHost<'_> {
+    fn drop(&mut self) {
+        if let Some(m) = self.memo.as_mut() {
+            if !self.fused_dist.is_empty() {
+                m.fused_dist_pool.extend(self.fused_dist.drain(..));
+            }
+            if self.fused_dist_aggs.capacity() > 0 {
+                self.fused_dist_aggs.clear();
+                m.fused_dist_aggs = core::mem::take(&mut self.fused_dist_aggs);
+            }
         }
     }
 }

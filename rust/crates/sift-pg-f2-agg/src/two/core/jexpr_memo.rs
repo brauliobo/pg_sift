@@ -91,6 +91,8 @@ pub(crate) struct CtxJexprMemo {
     gcx_addr: usize,
     keys: Vec<Vec<JexprMemoSlot>>,
     lookup_dedup: [Option<LookupDedupTable>; TWO_STAR_MAX_DIMS],
+    pub(crate) fused_dist_pool: Vec<crate::two::fold::fused_dist::FusedDistGroup>,
+    pub(crate) fused_dist_aggs: Vec<i32>,
 }
 
 impl CtxJexprMemo {
@@ -100,6 +102,8 @@ impl CtxJexprMemo {
             gcx_addr,
             keys: Vec::new(),
             lookup_dedup: core::array::from_fn(|_| None),
+            fused_dist_pool: Vec::new(),
+            fused_dist_aggs: Vec::new(),
         }
     }
 
@@ -162,6 +166,11 @@ impl TwoJexprMemoGuard {
     #[inline]
     pub(crate) fn get_mut(&mut self) -> &mut CtxJexprMemo {
         self.memo.as_mut().expect("memo guard active")
+    }
+
+    #[inline]
+    pub(crate) fn as_mut(&mut self) -> Option<&mut CtxJexprMemo> {
+        self.memo.as_mut()
     }
 }
 

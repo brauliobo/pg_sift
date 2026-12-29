@@ -11,7 +11,7 @@ use sift_f2_agg::two_preagg::comp_exec::two_bin_count_sum;
 use sift_f2_agg::two_preagg::fold_engine::DIST_SRC_ZONE_CONST;
 use sift_pg_agg_exec::CSiftVec;
 
-pub(super) struct FusedDistGroup {
+pub(crate) struct FusedDistGroup {
     pub(super) mode: u8,
     pub(super) d: i32,
     pub(super) is_str: bool,
@@ -72,6 +72,48 @@ impl FusedDistGroup {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn reconfigure(
+        &mut self,
+        mode: u8,
+        d: i32,
+        is_str: bool,
+        vtype: u32,
+        has_bin: bool,
+        bin_mask: u8,
+        zval: i64,
+        dict: *const CSiftKeyDict,
+        first_agg: i32,
+    ) {
+        let words = if vtype == TWO_SVEC_STRVIEW {
+            TWO_VEC_LEN * 2
+        } else {
+            TWO_VEC_LEN
+        };
+        if self._data.len() < words {
+            self._data.resize(words, 0);
+        }
+        self.valid.fill(0);
+        self.vec = unsafe { core::mem::zeroed() };
+        self.vec.data = self._data.as_mut_ptr().cast();
+        self.vec.valid = self.valid.as_mut_ptr();
+        self.vec.r#type = vtype;
+        self.vec.dense = true;
+        self.vec.all_valid = false;
+        self.mode = mode;
+        self.d = d;
+        self.is_str = is_str;
+        self.vtype = vtype;
+        self.has_bin = has_bin;
+        self.bin_mask = bin_mask;
+        self.zval = zval;
+        self.dict = dict;
+        self.aggs.clear();
+        self.aggs.push(first_agg);
+        self.cur_valid = false;
+        self.cur_val = 0;
+    }
+
     pub(super) unsafe fn prep_cell(
         &mut self,
         ctx: &CTwoPreaggCtx,
@@ -129,11 +171,13 @@ impl FusedDistGroup {
 pub(super) unsafe fn build_fused_dist_groups(
     ctx: &CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
-) -> (Vec<FusedDistGroup>, Vec<i32>) {
+    pool: &mut Vec<FusedDistGroup>,
+    aggs: &mut Vec<i32>,
+) -> Vec<FusedDistGroup> {
     let mut groups: Vec<FusedDistGroup> = Vec::new();
-    let mut aggs: Vec<i32> = Vec::new();
+    aggs.clear();
     if !ctx.pb.has_dist || ctx.argvec.is_null() {
-        return (groups, aggs);
+        return groups;
     }
     unsafe {
         let na = (*ctx.plan).naggs.clamp(0, TWO_MAX_AGGS as i32) as usize;
@@ -185,11 +229,19 @@ pub(super) unsafe fn build_fused_dist_groups(
                 } else {
                     ptr::null()
                 };
-                groups.push(FusedDistGroup::new(
-                    mode, d, is_str, vtype, has_bin, bin_mask, zval, dict, j as i32,
-                ));
+                let fg = if let Some(mut reused) = pool.pop() {
+                    reused.reconfigure(
+                        mode, d, is_str, vtype, has_bin, bin_mask, zval, dict, j as i32,
+                    );
+                    reused
+                } else {
+                    FusedDistGroup::new(
+                        mode, d, is_str, vtype, has_bin, bin_mask, zval, dict, j as i32,
+                    )
+                };
+                groups.push(fg);
             }
         }
     }
-    (groups, aggs)
+    groups
 }

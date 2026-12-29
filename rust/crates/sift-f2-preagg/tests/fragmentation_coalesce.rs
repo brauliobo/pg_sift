@@ -1,7 +1,7 @@
 use sift_f2_preagg::merge_plan::{
     COALESCE_MIN_GROUP_RUNS, COALESCE_RUN_MAX_BYTES, CarriedRunCandidate, CoalesceGroup,
-    SMALL_PAYLOAD_REPACK_AVG_BYTES, SMALL_PAYLOAD_REPACK_MIN_COUNT, carried_run_est_bytes,
-    is_small_payload_fragmented, plan_carried_run_coalesce,
+    SMALL_PAYLOAD_REPACK_AVG_BYTES, SMALL_PAYLOAD_REPACK_MIN_COUNT, carried_run_coalesce_allowed,
+    carried_run_est_bytes, is_small_payload_fragmented, plan_carried_run_coalesce,
 };
 use std::time::Instant;
 
@@ -215,4 +215,53 @@ fn relink_coalesce_linear_time_benchmark_10k_runs() {
         "10k-run coalesce planning should be O(N) and < 50ms, took {:?}",
         elapsed
     );
+}
+
+#[test]
+fn relink_coalesce_has_lookup_candidates() {
+    // Policy gating: allow has_lookup when lookup_view is present; keep ncond_streams > 0 gated.
+    assert!(carried_run_coalesce_allowed(0, false, false));
+    assert!(carried_run_coalesce_allowed(0, true, true));
+    assert!(!carried_run_coalesce_allowed(0, true, false));
+    assert!(!carried_run_coalesce_allowed(1, false, false));
+    assert!(!carried_run_coalesce_allowed(1, true, true));
+
+    // Simulate fragmented has_lookup carried runs: 64 tiny base_dict_ref runs + 1 large run + 16 tiny non-base-ref runs.
+    let mut parts: Vec<SyntheticDerivedPart> = (0..64)
+        .map(|_| SyntheticDerivedPart {
+            span: 1,
+            nbytes: 4096,
+            base_dict_ref: true,
+        })
+        .collect();
+    parts.push(SyntheticDerivedPart {
+        span: 32,
+        nbytes: 128 * 1024,
+        base_dict_ref: true,
+    });
+    for _ in 0..16 {
+        parts.push(SyntheticDerivedPart {
+            span: 1,
+            nbytes: 6144,
+            base_dict_ref: false,
+        });
+    }
+
+    let tiny_count = parts.iter().filter(|p| p.nbytes < COALESCE_RUN_MAX_BYTES).count();
+    let tiny_bytes: u64 = parts
+        .iter()
+        .filter(|p| p.nbytes < COALESCE_RUN_MAX_BYTES)
+        .map(|p| p.nbytes)
+        .sum();
+    assert!(is_small_payload_fragmented(tiny_count, tiny_bytes));
+
+    let after = simulate_relink_round(&parts, 4 * 1024 * 1024);
+    assert_eq!(
+        after.len(),
+        3,
+        "64 tiny + 1 large + 16 tiny has_lookup runs should coalesce into 3 parts"
+    );
+    assert_eq!((after[0].span, after[0].base_dict_ref), (64, true));
+    assert_eq!((after[1].span, after[1].nbytes), (32, 128 * 1024));
+    assert_eq!((after[2].span, after[2].base_dict_ref), (16, false));
 }

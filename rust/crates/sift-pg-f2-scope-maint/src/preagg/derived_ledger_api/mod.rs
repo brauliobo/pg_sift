@@ -177,6 +177,13 @@ pub unsafe extern "C" fn sift_derived_lower(
     target_gen: u64,
 ) -> c_int {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_LOWER);
+    unsafe {
+        if (*ledger).output.is_null() && (*ledger).input.is_null() && !(*ledger).records.is_null() {
+            let n = (*ledger).n.max(0) as usize;
+            return crate::guard::opt_slice((*ledger).records, n)
+                .partition_point(|r| r.link.src_gen < target_gen) as c_int;
+        }
+    }
     let mut pos: c_int = 0;
     let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
     unsafe {

@@ -718,3 +718,207 @@ fn v4_cow_20k_records_lz4_incremental_publish_parity_and_perf() {
     assert_eq!(r_shifted.nrecords, shifted_recs.len());
     assert_eq!(sink_shifted.0, shifted_recs);
 }
+
+#[test]
+fn v4_cow_50k_slice_vs_callback_parity_and_bench() {
+    const N: usize = 50_000;
+    const MUTATED_IDXS: [usize; 12] = [
+        0, 500, 4_000, 9_999, 15_000, 20_500, 25_000, 30_000, 35_000, 40_000, 45_000, 49_999,
+    ];
+
+    let old_recs: Vec<[u8; 384]> = (0..N)
+        .map(|i| {
+            let src_gen = ((i / 25) + 1) as u64 * 10;
+            let granule = (i % 25) as u32;
+            let derived_gen = 1_000 + i as u64;
+            make_compact_raw_rec(src_gen, derived_gen, granule, 1)
+        })
+        .collect();
+
+    let mut new_recs = old_recs.clone();
+    for &idx in &MUTATED_IDXS {
+        let src_gen = ((idx / 25) + 1) as u64 * 10;
+        let granule = (idx % 25) as u32;
+        let derived_gen = 500_000 + idx as u64;
+        new_recs[idx] = make_compact_raw_rec(src_gen, derived_gen, granule, 1);
+    }
+
+    let meta = V4RootMeta {
+        link_header_bytes: make_link_hdr(SiftDerivedLinkMode::GranuleLinks),
+        link_mode: SiftDerivedLinkMode::GranuleLinks as u8,
+        nrecords: N,
+        has_dv: false,
+        lookup_certified: false,
+        certified_lookup: [SiftConnStamp::default(); 2],
+        has_diag: true,
+        diag_flags: 0,
+        diag_dirty_granules: 0,
+        total_slack_bytes: 0,
+        corr_ack_seq: 0,
+        next_slice_id: 1,
+        resume: SiftDerivedResumeCursor::default(),
+        validated: SiftDerivedWatermark::default(),
+        epochs: &[],
+        epoch_digest: 0,
+        ext_write_allowed: true,
+    };
+
+    let mut host = MemPageHost::default();
+    let lz4 = CountingLz4::default();
+    let mut stream = VecStream {
+        items: old_recs.clone(),
+        pos: 0,
+    };
+    let w_old =
+        write_v4_dir_stream_io(&mut host, &mut stream, &lz4, &meta, 200, true).expect("old v4");
+    let mut sink_old = VecSink(Vec::with_capacity(N));
+    let t_read = Instant::now();
+    let r_old = read_dir_io(
+        &mut host,
+        &lz4,
+        &mut sink_old,
+        w_old.root_blk,
+        200,
+        N,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+    )
+    .expect("read old v4");
+    let read_ms = t_read.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(sink_old.0, old_recs);
+
+    let mut cur_cb = CountingReader {
+        items: new_recs.clone(),
+        get_raw_calls: 0,
+    };
+    let mut prev_cb = CountingReader {
+        items: old_recs.clone(),
+        get_raw_calls: 0,
+    };
+    let t_cb = Instant::now();
+    let w_cb = write_v4_dir_io(
+        &mut host,
+        &mut cur_cb,
+        Some(&mut prev_cb),
+        &lz4,
+        &meta,
+        Some(OldV4Dir {
+            nrecords: N,
+            leaf_ends: &r_old.leaf_ends,
+            blocks: &r_old.blocks,
+            root_blk: w_old.root_blk,
+            validate_only: false,
+            root_branches: &[],
+            old_epoch_tree: None,
+        }),
+        201,
+        INVALID_BLOCK_NUMBER,
+        true,
+    )
+    .expect("cb v4 cow");
+    let cb_ms = t_cb.elapsed().as_secs_f64() * 1000.0;
+
+    struct SliceCountingReader {
+        items: Vec<[u8; 384]>,
+        get_raw_calls: usize,
+    }
+    impl DerivedRecReader for SliceCountingReader {
+        fn get_raw(&mut self, idx: usize) -> Result<[u8; 384], SiftError> {
+            self.get_raw_calls += 1;
+            Ok(self.items[idx])
+        }
+        fn raw_slice(&self) -> Option<&[[u8; 384]]> {
+            Some(&self.items)
+        }
+    }
+
+    let mut cur_sl = SliceCountingReader {
+        items: new_recs.clone(),
+        get_raw_calls: 0,
+    };
+    let mut prev_sl = SliceCountingReader {
+        items: old_recs,
+        get_raw_calls: 0,
+    };
+    let t_sl = Instant::now();
+    let w_sl = write_v4_dir_io(
+        &mut host,
+        &mut cur_sl,
+        Some(&mut prev_sl),
+        &lz4,
+        &meta,
+        Some(OldV4Dir {
+            nrecords: N,
+            leaf_ends: &r_old.leaf_ends,
+            blocks: &r_old.blocks,
+            root_blk: w_old.root_blk,
+            validate_only: false,
+            root_branches: &[],
+            old_epoch_tree: None,
+        }),
+        201,
+        INVALID_BLOCK_NUMBER,
+        true,
+    )
+    .expect("slice v4 cow");
+    let sl_ms = t_sl.elapsed().as_secs_f64() * 1000.0;
+
+    eprintln!(
+        "v4_cow_50k_bench: read_dir_ms={:.2} cb_ms={:.2} sl_ms={:.2} cb_get_raw={} sl_get_raw={} reused_cb={} reused_sl={}",
+        read_ms,
+        cb_ms,
+        sl_ms,
+        cur_cb.get_raw_calls + prev_cb.get_raw_calls,
+        cur_sl.get_raw_calls + prev_sl.get_raw_calls,
+        w_cb.reused_pages,
+        w_sl.reused_pages,
+    );
+
+    assert_eq!(cur_sl.get_raw_calls, 0);
+    assert_eq!(prev_sl.get_raw_calls, 0);
+    assert_eq!(w_sl.reused_pages, w_cb.reused_pages);
+    assert_eq!(w_sl.blocks.len(), w_cb.blocks.len());
+
+    let mut sink_cb = VecSink(Vec::with_capacity(N));
+    let r_cb = read_dir_io(
+        &mut host,
+        &lz4,
+        &mut sink_cb,
+        w_cb.root_blk,
+        201,
+        N,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+    )
+    .expect("read cb v4");
+    assert_eq!(r_cb.nrecords, N);
+    assert_eq!(sink_cb.0, new_recs);
+
+    let mut sink_sl = VecSink(Vec::with_capacity(N));
+    let r_sl = read_dir_io(
+        &mut host,
+        &lz4,
+        &mut sink_sl,
+        w_sl.root_blk,
+        201,
+        N,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+    )
+    .expect("read sl v4");
+    assert_eq!(r_sl.nrecords, N);
+    assert_eq!(r_sl.leaf_ends, r_cb.leaf_ends);
+    assert_eq!(sink_sl.0, new_recs);
+}
