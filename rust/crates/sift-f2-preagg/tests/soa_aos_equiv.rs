@@ -398,3 +398,125 @@ fn planned_selective_microblock_io_matches_full_decode() -> Result<(), sift_host
     assert!(miss_plan.kept_blocks.is_empty());
     Ok(())
 }
+
+#[test]
+fn predicate_first_prefilter_matches_post_filter_and_skips_unprojected_fact_streams()
+-> Result<(), sift_host::SiftError> {
+    use sift_f2_preagg::soa_read::soa_gran_unpack_projected_into;
+    use sift_f2_preagg::{DimBound, PreaggReadSpec, soa_gran_pack};
+
+    let cd = make_full_featured_cube();
+    let cells = make_rich_cells(&cd, 40, 8, true, false, true);
+    let mut wire = Vec::new();
+    soa_gran_pack(&cd, &cells, true, &mut wire);
+    let csize = cd.cell_size();
+
+    let mut full_aos = Vec::new();
+    let full_res = soa_gran_unpack_projected_into(&cd, &wire, None, |n| {
+        full_aos.resize(n, 0);
+        Some(&mut full_aos)
+    })?;
+    assert_eq!(full_res.ncells, cells.len());
+
+    // 1. Multi-dim range + multi-span + non-null filter (partial match inside blocks).
+    let mut spec = PreaggReadSpec {
+        bound_mask: 0b101,
+        ..PreaggReadSpec::default()
+    };
+    spec.dim_bound[0] = DimBound {
+        has_lo: true,
+        has_hi: true,
+        lo: 31 * 3 - 500,
+        hi: 31 * 28 - 500,
+        require_nonnull: true,
+        spans: vec![
+            (31 * 3 - 500, 31 * 4 - 500),
+            (31 * 27 - 500, 31 * 28 - 500),
+        ],
+        ..DimBound::default()
+    };
+    spec.dim_bound[2] = DimBound::range(19_005, 19_035);
+
+    let mut filt_aos = Vec::new();
+    let filt_res = soa_gran_unpack_projected_into(&cd, &wire, Some(&spec), |n| {
+        filt_aos.resize(n, 0);
+        Some(&mut filt_aos)
+    })?;
+    let expected: Vec<u8> = cells
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            let k0 = c.hdr.keys[0];
+            let k0_ok = (c.hdr.dim_null_mask & 1) == 0
+                && ((k0 >= 31 * 3 - 500 && k0 <= 31 * 4 - 500)
+                    || (k0 >= 31 * 27 - 500 && k0 <= 31 * 28 - 500));
+            let k2_ok = (c.hdr.dim_null_mask & 4) == 0
+                && c.hdr.keys[2] >= 19_005
+                && c.hdr.keys[2] <= 19_035;
+            k0_ok && k2_ok
+        })
+        .flat_map(|(i, _)| full_aos[i * csize..(i + 1) * csize].iter().copied())
+        .collect();
+    assert!(filt_res.ncells > 0 && filt_res.ncells < cells.len());
+    assert_eq!(filt_res.ncells * csize, expected.len());
+    assert_eq!(&filt_aos[..filt_res.ncells * csize], expected.as_slice());
+
+    // 2. require_null on dim 1.
+    let mut null_spec = PreaggReadSpec {
+        bound_mask: 0b010,
+        ..PreaggReadSpec::default()
+    };
+    null_spec.dim_bound[1] = DimBound {
+        require_null: true,
+        ..DimBound::default()
+    };
+    let mut null_aos = Vec::new();
+    let null_res = soa_gran_unpack_projected_into(&cd, &wire, Some(&null_spec), |n| {
+        null_aos.resize(n, 0);
+        Some(&mut null_aos)
+    })?;
+    let expected_null: Vec<u8> = cells
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| (c.hdr.dim_null_mask & 2) != 0)
+        .flat_map(|(i, _)| full_aos[i * csize..(i + 1) * csize].iter().copied())
+        .collect();
+    assert_eq!(null_res.ncells * csize, expected_null.len());
+    assert_eq!(
+        &null_aos[..null_res.ncells * csize],
+        expected_null.as_slice()
+    );
+
+    // 3. Narrow projection with need_fact=true, need_bins=false, meas_mask=0b0010 skips
+    // unprojected elem/fact measures & bins streams (strictly fewer stream_bytes_decoded)
+    // while matching full decode on projected fact_count, fact_measures[1], and fact_enum.
+    let narrow_spec = PreaggReadSpec {
+        dim_mask: 0b001,
+        meas_mask: 0b0010,
+        dist_mask: 0,
+        sketch_mask: 0,
+        need_bins: false,
+        need_fact: true,
+        ..PreaggReadSpec::default()
+    };
+    let mut narrow_aos = Vec::new();
+    let narrow_res = soa_gran_unpack_projected_into(&cd, &wire, Some(&narrow_spec), |n| {
+        narrow_aos.resize(n, 0);
+        Some(&mut narrow_aos)
+    })?;
+    assert_eq!(narrow_res.ncells, cells.len());
+    assert!(narrow_res.stats.stream_bytes_decoded < full_res.stats.stream_bytes_decoded);
+    let m1_off = 144 + 48;
+    let fact_off = 144 + 4 * 48 + 24;
+    let fm1_off = fact_off + 8 + 48;
+    let fenum_off = fact_off + 8 + 4 * 48 + 24;
+    for i in 0..cells.len() {
+        let a = &narrow_aos[i * csize..(i + 1) * csize];
+        let b = &full_aos[i * csize..(i + 1) * csize];
+        assert_eq!(&a[m1_off..m1_off + 48], &b[m1_off..m1_off + 48]);
+        assert_eq!(&a[fact_off..fact_off + 8], &b[fact_off..fact_off + 8]);
+        assert_eq!(&a[fm1_off..fm1_off + 48], &b[fm1_off..fm1_off + 48]);
+        assert_eq!(&a[fenum_off..fenum_off + 64], &b[fenum_off..fenum_off + 64]);
+    }
+    Ok(())
+}

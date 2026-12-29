@@ -155,12 +155,18 @@ fn unpack_byte_cells(
     };
     let dst = dst?;
     let Some(ncells) = ncells else {
+        if !borrow && !dst.is_null() {
+            unsafe { sift_host_free(dst) };
+        }
         return Ok(false);
     };
     out.ncells = ncells as u32;
     out.cells = if ncells > 0 {
         dst.cast()
     } else {
+        if !borrow && !dst.is_null() {
+            unsafe { sift_host_free(dst) };
+        }
         ptr::null_mut()
     };
     Ok(true)
@@ -404,6 +410,9 @@ pub(super) fn unpack_planned_soa_into(
     let res = soa_decode_planned_blocks_into(cd, plan, blocks, Some(r_spec), alloc).ok();
     let dst = dst?;
     let Some(res) = res else {
+        if !borrow && !dst.is_null() {
+            unsafe { sift_host_free(dst) };
+        }
         return Ok(false);
     };
     finish_planned_decode(
@@ -420,6 +429,9 @@ pub(super) fn unpack_planned_soa_into(
     out.cells = if res.ncells > 0 {
         dst.cast()
     } else {
+        if !borrow && !dst.is_null() {
+            unsafe { sift_host_free(dst) };
+        }
         ptr::null_mut()
     };
     out.borrowed = borrow;

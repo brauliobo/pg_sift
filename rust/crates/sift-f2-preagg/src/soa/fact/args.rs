@@ -9,4 +9,7 @@ pub(crate) struct FactStreams<'a> {
     pub stats: &'a mut SoaDecodeStats,
     pub decoded_meas_mask: &'a mut u32,
     pub decoded_bins: &'a mut bool,
+    pub proj_meas_mask: u16,
+    pub need_bins: bool,
+    pub sel: Option<&'a [u32]>,
 }

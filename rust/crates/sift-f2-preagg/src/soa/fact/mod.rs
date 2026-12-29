@@ -2,7 +2,9 @@
 //! (`src/col/f2/preagg/v2_soa_fact.c`).
 
 mod args;
+mod flat;
 pub(crate) use args::FactStreams;
+pub(crate) use flat::unpack_fact_columns_flat;
 use std::collections::HashMap;
 
 use sift_host::SiftError;
@@ -14,7 +16,6 @@ use crate::soa::codec::put_bitmap;
 use crate::soa::codec::put_sub_vec;
 use crate::soa::float::pack_float_meas;
 use crate::soa::float::unpack_float_meas;
-use crate::soa::float::unpack_float_meas_scratch;
 use crate::soa::pack::SIFT_SOA_FACT_CNT_ALIAS_ROWS;
 use crate::soa::pack::SIFT_SOA_FACT_HAS_BINS;
 use crate::soa::pack::SIFT_SOA_FACT_HAS_ENUM;
@@ -28,9 +29,7 @@ use crate::soa::pack::bins_pick_elide;
 use crate::soa::pack::bins_track_elide;
 use crate::soa::prune::SoaDecodeStats;
 use crate::soa_read::aos::{
-    AosCellLayout, DecodeScratch, copy_within_cells, decode_five_bins_flat, ensure_aos_bins_flat,
-    ensure_aos_meas_flat, put_u32_le, put_u64_le, read_five_bins_at, write_five_bins_le,
-    write_measure_at,
+    AosCellLayout, DecodeScratch, ensure_aos_bins_flat, ensure_aos_meas_flat,
 };
 use crate::soa_read::{DecodedStreamEntry, ensure_aos_bins, ensure_aos_meas};
 use crate::wire::{
@@ -414,6 +413,7 @@ impl FactStreams<'_> {
             self.rows.len(),
             m,
             self.rows,
+            self.sel,
             aos_blk,
             scratch,
             self.decoded_meas_mask,
@@ -435,6 +435,7 @@ impl FactStreams<'_> {
             self.stats,
             self.rows.len(),
             self.rows,
+            self.sel,
             aos_blk,
             &mut scratch.bm,
             &mut scratch.tmp,
@@ -668,321 +669,12 @@ fn read_mixed_eq_mask_into(
     mask_err: &str,
     range_err: &str,
 ) -> Result<usize, SiftError> {
-    eq_bm.resize(n, 0);
+    if eq_bm.len() < n {
+        eq_bm.resize(n, 0);
+    }
     let neq = get_bitmap_counted(sp, n, &mut eq_bm[..n]).ok_or_else(|| corrupt(mask_err))?;
     if neq == 0 || neq >= n {
         return Err(corrupt(range_err));
     }
     Ok(n - neq)
-}
-
-pub(crate) fn unpack_fact_columns_flat(
-    streams: FactStreams<'_>,
-    layout: &AosCellLayout,
-    data: &[u8],
-    id_to_idx: &[u8; 256],
-    aos_blk: &mut [u8],
-    scratch: &mut DecodeScratch,
-) -> Result<(), SiftError> {
-    if data.is_empty() {
-        return Ok(());
-    }
-    let n = streams.rows.len();
-    let has_enum = layout.has_enum;
-    let csize = layout.cell_size;
-    let mut sp = Span::new(data);
-    let fact_flags = read_fact_flags(&mut sp, layout.has_bins, has_enum)?;
-
-    let alias_rows = (fact_flags & SIFT_SOA_FACT_CNT_ALIAS_ROWS) != 0;
-    let mut fcnt_owned = core::mem::take(&mut scratch.fcnt);
-    let fcnt: &[u64] = if alias_rows {
-        streams.rows
-    } else {
-        if fcnt_owned.len() < n {
-            fcnt_owned.resize(n, 0);
-        }
-        if !get_sub_vec(&mut sp, n, false, &mut fcnt_owned[..n]) {
-            scratch.fcnt = fcnt_owned;
-            return Err(corrupt("invalid fact_count subvec"));
-        }
-        &fcnt_owned[..n]
-    };
-    assert!(aos_blk.len() == n * csize && csize >= layout.fact_off + 8);
-    for (cell, &fc) in aos_blk.chunks_exact_mut(csize).zip(fcnt) {
-        put_u64_le(cell, layout.fact_off, fc);
-    }
-
-    let res = unpack_fact_body_streams_flat(
-        streams, layout, &mut sp, fact_flags, fcnt, id_to_idx, aos_blk, scratch,
-    );
-    scratch.fcnt = fcnt_owned;
-    res?;
-
-    if !sp.is_empty() {
-        return Err(corrupt("trailing bytes in fact_soa stream"));
-    }
-    Ok(())
-}
-
-fn unpack_fact_body_streams_flat(
-    mut streams: FactStreams<'_>,
-    layout: &AosCellLayout,
-    sp: &mut Span<'_>,
-    fact_flags: u8,
-    fcnt: &[u64],
-    id_to_idx: &[u8; 256],
-    aos_blk: &mut [u8],
-    scratch: &mut DecodeScratch,
-) -> Result<(), SiftError> {
-    let cd = streams.cd;
-    let rows = streams.rows;
-    let n = rows.len();
-    let has_enum_nn = layout.has_enum_nn;
-    let csize = layout.cell_size;
-    assert!(aos_blk.len() == n * csize);
-    if (fact_flags & SIFT_SOA_FACT_HAS_MEAS) != 0 {
-        let modes = read_fact_meas_modes(sp, cd, layout.nmeas)?;
-        for (m, &mode) in modes.iter().enumerate().take(layout.nmeas) {
-            let src_off = layout.meas_off + m * PreaggMeasure::WIRE_SIZE;
-            let dst_off = layout.fact_meas_off + m * PreaggMeasure::WIRE_SIZE;
-            match mode {
-                SIFT_SOA_FACT_MODE_OMIT => {}
-                SIFT_SOA_FACT_MODE_ALIAS_ELEM => {
-                    streams.ensure_meas_flat(layout, id_to_idx, m, aos_blk, scratch)?;
-                    copy_within_cells(aos_blk, csize, src_off, dst_off, PreaggMeasure::WIRE_SIZE);
-                }
-                SIFT_SOA_FACT_MODE_MIXED => {
-                    let mut eq_bm = core::mem::take(&mut scratch.bm2);
-                    let res = read_mixed_eq_mask_into(
-                        sp,
-                        n,
-                        &mut eq_bm,
-                        "fact meas eq_bm",
-                        "invalid mixed fact meas mask",
-                    )
-                    .and_then(|ndiff| {
-                        streams.ensure_meas_flat(layout, id_to_idx, m, aos_blk, scratch)?;
-                        if scratch.meas.len() < ndiff {
-                            scratch.meas.resize(ndiff, PreaggMeasure::default());
-                        }
-                        if !unpack_float_meas_scratch(
-                            sp,
-                            ndiff,
-                            None,
-                            &mut scratch.meas[..ndiff],
-                            &mut scratch.float_sc,
-                        ) {
-                            return Err(corrupt("invalid mixed fact float meas"));
-                        }
-                        assert!(
-                            csize >= src_off + PreaggMeasure::WIRE_SIZE
-                                && csize >= dst_off + PreaggMeasure::WIRE_SIZE
-                        );
-                        let meas_sl = &scratch.meas[..ndiff];
-                        let eq_sl = &eq_bm[..n];
-                        let mut p = 0usize;
-                        for (cell, &eq) in aos_blk.chunks_exact_mut(csize).zip(eq_sl) {
-                            if eq != 0 {
-                                cell.copy_within(
-                                    src_off..src_off + PreaggMeasure::WIRE_SIZE,
-                                    dst_off,
-                                );
-                            } else {
-                                if p >= ndiff {
-                                    return Err(corrupt("invalid mixed fact float meas"));
-                                }
-                                write_measure_at(cell, dst_off, &meas_sl[p]);
-                                p += 1;
-                            }
-                        }
-                        Ok(())
-                    });
-                    scratch.bm2 = eq_bm;
-                    res?;
-                }
-                _ => {
-                    if scratch.meas.len() < n {
-                        scratch.meas.resize(n, PreaggMeasure::default());
-                    }
-                    if !unpack_float_meas_scratch(
-                        sp,
-                        n,
-                        Some(fcnt),
-                        &mut scratch.meas[..n],
-                        &mut scratch.float_sc,
-                    ) {
-                        return Err(corrupt("invalid full fact float meas"));
-                    }
-                    assert!(csize >= dst_off + PreaggMeasure::WIRE_SIZE);
-                    for (cell, pm) in aos_blk.chunks_exact_mut(csize).zip(&scratch.meas[..n]) {
-                        write_measure_at(cell, dst_off, pm);
-                    }
-                }
-            }
-        }
-    }
-
-    if (fact_flags & SIFT_SOA_FACT_HAS_BINS) != 0 {
-        let (fbins_mode, elide_b) = read_fact_bins_header(sp)?;
-        let bins_off = layout.bins_off;
-        let fbins_off = layout.fact_bins_off;
-        match fbins_mode {
-            SIFT_SOA_FACT_MODE_ALIAS_ELEM => {
-                streams.ensure_bins_flat(layout, id_to_idx, aos_blk, scratch)?;
-                copy_within_cells(aos_blk, csize, bins_off, fbins_off, PreaggBins::WIRE_SIZE);
-            }
-            SIFT_SOA_FACT_MODE_MIXED => {
-                with_scratch_eq_mask(
-                    sp,
-                    n,
-                    scratch,
-                    "fact bins eq_bm",
-                    "invalid mixed fact bins mask",
-                    |sp, eq_bm, ndiff, scratch| {
-                        streams.ensure_bins_flat(layout, id_to_idx, aos_blk, scratch)?;
-                        if scratch.tmp.len() < SIFT_PAG_NBINS * ndiff {
-                            scratch.tmp.resize(SIFT_PAG_NBINS * ndiff, 0);
-                        }
-                        for b in 0..SIFT_PAG_NBINS {
-                            if !get_sub_vec(
-                                sp,
-                                ndiff,
-                                false,
-                                &mut scratch.tmp[b * ndiff..(b + 1) * ndiff],
-                            ) {
-                                return Err(corrupt("invalid mixed fact bins subvec"));
-                            }
-                        }
-                        assert!(
-                            csize >= bins_off + PreaggBins::WIRE_SIZE
-                                && csize >= fbins_off + PreaggBins::WIRE_SIZE
-                        );
-                        let bv_sl = &scratch.tmp[..SIFT_PAG_NBINS * ndiff];
-                        let mut p = 0usize;
-                        for (cell, &eq) in aos_blk.chunks_exact_mut(csize).zip(&eq_bm[..n]) {
-                            if eq != 0 {
-                                cell.copy_within(
-                                    bins_off..bins_off + PreaggBins::WIRE_SIZE,
-                                    fbins_off,
-                                );
-                            } else {
-                                if p >= ndiff {
-                                    return Err(corrupt("invalid mixed fact bins subvec"));
-                                }
-                                write_five_bins_le(
-                                    &mut cell[fbins_off..fbins_off + 20],
-                                    read_five_bins_at(bv_sl, ndiff, p),
-                                );
-                                p += 1;
-                            }
-                        }
-                        Ok(())
-                    },
-                )?;
-            }
-            _ => {
-                if !decode_five_bins_flat(
-                    sp,
-                    n,
-                    n,
-                    None,
-                    elide_b,
-                    fcnt,
-                    aos_blk,
-                    csize,
-                    fbins_off,
-                    &mut scratch.tmp,
-                ) {
-                    return Err(corrupt("invalid full fact bins subvec"));
-                }
-            }
-        }
-    }
-
-    if (fact_flags & SIFT_SOA_FACT_HAS_ENUM) != 0 {
-        let (slot_mask, nn_eq_cnt_mask, dict) = read_fact_enum_header(sp, n, has_enum_nn)?;
-        if scratch.tmp.len() < n {
-            scratch.tmp.resize(n, 0);
-        }
-        if scratch.tmp2.len() < n {
-            scratch.tmp2.resize(n, 0);
-        }
-        if has_enum_nn && scratch.tmp3.len() < n {
-            scratch.tmp3.resize(n, 0);
-        }
-        assert!(
-            csize >= layout.fact_enum_off + 48
-                && (!has_enum_nn || csize >= layout.fact_enum_nn_off + 16)
-        );
-        for s in 0..SIFT_PAG_ENUM_SLOTS {
-            if (slot_mask & (1u8 << s)) == 0 {
-                continue;
-            }
-            if !get_sub_vec(sp, n, false, &mut scratch.tmp[..n])
-                || !get_sub_vec(sp, n, false, &mut scratch.tmp2[..n])
-            {
-                return Err(corrupt("invalid fact enum code/cnt stream"));
-            }
-            let nn_eq = (nn_eq_cnt_mask & (1u8 << s)) != 0;
-            if has_enum_nn && !nn_eq && !get_sub_vec(sp, n, false, &mut scratch.tmp3[..n]) {
-                return Err(corrupt("invalid fact enum nn stream"));
-            }
-            let h_off = layout.fact_enum_off + s * 8;
-            let c_off = layout.fact_enum_off + 32 + s * 4;
-            let nn_off = layout.fact_enum_nn_off + s * 4;
-            let codes = &scratch.tmp[..n];
-            let cnts = &scratch.tmp2[..n];
-            let nns = if has_enum_nn && !nn_eq {
-                &scratch.tmp3[..n]
-            } else {
-                &[][..]
-            };
-            let dlen = dict.len() as u64;
-            if codes.iter().copied().max().unwrap_or(0) > dlen {
-                return Err(corrupt("fact enum code out of range"));
-            }
-            if !has_enum_nn {
-                for ((cell, &code), &cnt_u) in aos_blk.chunks_exact_mut(csize).zip(codes).zip(cnts)
-                {
-                    let h = if code > 0 {
-                        dict[(code as usize) - 1]
-                    } else {
-                        0
-                    };
-                    put_u64_le(cell, h_off, h);
-                    put_u32_le(cell, c_off, cnt_u as u32);
-                }
-            } else if nn_eq {
-                for ((cell, &code), &cnt_u) in aos_blk.chunks_exact_mut(csize).zip(codes).zip(cnts)
-                {
-                    let h = if code > 0 {
-                        dict[(code as usize) - 1]
-                    } else {
-                        0
-                    };
-                    let cnt = cnt_u as u32;
-                    put_u64_le(cell, h_off, h);
-                    put_u32_le(cell, c_off, cnt);
-                    put_u32_le(cell, nn_off, cnt);
-                }
-            } else {
-                for (((cell, &code), &cnt_u), &nn_u) in aos_blk
-                    .chunks_exact_mut(csize)
-                    .zip(codes)
-                    .zip(cnts)
-                    .zip(nns)
-                {
-                    let h = if code > 0 {
-                        dict[(code as usize) - 1]
-                    } else {
-                        0
-                    };
-                    put_u64_le(cell, h_off, h);
-                    put_u32_le(cell, c_off, cnt_u as u32);
-                    put_u32_le(cell, nn_off, nn_u as u32);
-                }
-            }
-        }
-    }
-    Ok(())
 }

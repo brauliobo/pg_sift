@@ -6,9 +6,13 @@
 //! per-cell inner `Vec`s, or re-encoding AoS bytes.
 
 mod args;
-pub(crate) use args::AosCellLayout;
+pub(crate) use args::{AosCellLayout, DecodeScratch};
 pub use args::SoaAosUnpackResult;
 pub(crate) mod compact_aos;
+mod prefilter;
+mod streams;
+pub(crate) use streams::{decode_five_bins_flat, ensure_aos_bins_flat, ensure_aos_meas_flat};
+use streams::{unpack_aos_present, unpack_dist_stream_flat};
 
 use sift_host::SiftError;
 
@@ -16,72 +20,31 @@ use crate::soa::codec::SIFT_SOA_CODEC_FACT_SOA;
 use crate::soa::codec::SIFT_SOA_CODEC_OMIT;
 use crate::soa::codec::SIFT_SOA_CODEC_RAW;
 use crate::soa::codec::decode_u64;
-use crate::soa::codec::get_bitmap_counted;
-use crate::soa::codec::get_sub_vec;
 use crate::soa::fact::{FactStreams, unpack_fact_columns_flat};
 use crate::soa::float::FloatDecodeScratch;
 use crate::soa::pack::SIFT_SOA_MAX_STREAMS;
 use crate::soa::pack::SIFT_SOA_SLICE_ROW;
-use crate::soa::pack::SIFT_SOA_STR_BINS;
 use crate::soa::pack::SIFT_SOA_STR_FACT;
 use crate::soa::pack::SIFT_SOA_STR_FLAGS;
 use crate::soa::pack::SIFT_SOA_STR_ROWS;
 use crate::soa::pack::SIFT_SOA_STR_SKETCH;
 use crate::soa::pack::str_dim;
 use crate::soa::pack::str_dist;
-use crate::soa::pack::str_meas;
 use crate::soa::prune::PreaggReadSpec;
 use crate::soa::prune::SoaDecodeStats;
-use crate::soa_read::{
-    DecodedStreamEntry, parse_block_entries, resolve_stream_fast, unpack_meas_stream_scratch,
-};
+use crate::soa_read::{DecodedStreamEntry, parse_block_entries, resolve_stream_fast};
 use crate::wire::cube::compact_gran_unpack_into;
 use crate::wire::{
     DimKind, MeasKind, PreaggBins, PreaggCubeDesc, PreaggDistRef, PreaggElemEnum, PreaggGroupHdr,
     PreaggMeasure, PreaggSketchRef, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN,
-    SIFT_PCUBE_PER_FACT, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PM_IS_FLOAT,
-    SIFT_PREAGG_MAX_MEAS, Span, corrupt,
+    SIFT_PCUBE_PER_FACT, SIFT_PM_IS_FLOAT, SIFT_PREAGG_MAX_MEAS, Span, corrupt,
 };
 use compact_aos::{unpack_fact_body_into_aos, unpack_sketch_body_into_aos};
 
 #[inline(always)]
-fn ensure_len<T: Clone + Default>(v: &mut Vec<T>, n: usize) {
+pub(crate) fn ensure_len<T: Clone + Default>(v: &mut Vec<T>, n: usize) {
     if v.len() < n {
         v.resize(n, T::default());
-    }
-}
-
-/// Reusable per-granule scratch buffers shared across all decoded blocks.
-#[derive(Default)]
-pub(crate) struct DecodeScratch {
-    pub(crate) rows: Vec<u64>,
-    pub(crate) flags: Vec<u64>,
-    pub(crate) tmp: Vec<u64>,
-    pub(crate) tmp2: Vec<u64>,
-    pub(crate) tmp3: Vec<u64>,
-    pub(crate) tmp4: Vec<u64>,
-    pub(crate) fcnt: Vec<u64>,
-    pub(crate) bm: Vec<u8>,
-    pub(crate) bm2: Vec<u8>,
-    pub(crate) meas: Vec<PreaggMeasure>,
-    pub(crate) float_sc: FloatDecodeScratch,
-}
-
-impl DecodeScratch {
-    pub(crate) fn with_capacity(max_n: usize) -> Self {
-        Self {
-            rows: Vec::with_capacity(max_n),
-            flags: Vec::with_capacity(max_n),
-            tmp: Vec::with_capacity(max_n),
-            tmp2: Vec::with_capacity(max_n),
-            tmp3: Vec::new(),
-            tmp4: Vec::new(),
-            fcnt: Vec::new(),
-            bm: Vec::with_capacity(max_n),
-            bm2: Vec::new(),
-            meas: Vec::with_capacity(max_n),
-            float_sc: FloatDecodeScratch::default(),
-        }
     }
 }
 
@@ -211,375 +174,24 @@ pub(crate) fn read_five_bins_at(bv: &[u64], np: usize, p: usize) -> [u32; SIFT_P
     ]
 }
 
-/// Decodes 4 (when `elide_b.is_some()`) or 5 bin sub-vectors into `bv` (`5 * np`) and writes
-/// all 5 `u32` bins per present cell in a single pass over `aos_blk` with hoisted bounds checks.
-pub(crate) fn decode_five_bins_flat(
-    sp: &mut Span<'_>,
-    n: usize,
-    np: usize,
-    present: Option<&[u8]>,
-    elide_b: Option<usize>,
-    totals: &[u64],
-    aos_blk: &mut [u8],
-    csize: usize,
-    bins_off: usize,
-    bv: &mut Vec<u64>,
-) -> bool {
-    if np == 0 {
-        return true;
-    }
-    if let Some(eb) = elide_b {
-        assert!(eb < SIFT_PAG_NBINS);
-    }
-    let len = (SIFT_PAG_NBINS - usize::from(elide_b.is_some())) * np;
-    if bv.len() < len {
-        bv.resize(len, 0);
-    }
-    for stream in bv[..len].chunks_exact_mut(np) {
-        if !get_sub_vec(sp, np, false, stream) {
-            return false;
-        }
-    }
-    assert!(aos_blk.len() == n * csize && csize >= bins_off + 20 && totals.len() >= n);
-    let (a, rest) = bv[..len].split_at(np);
-    let (b, rest) = rest.split_at(np);
-    let (c, rest) = rest.split_at(np);
-    let (d, e) = rest.split_at(np);
-    #[inline(always)]
-    fn write_elided<const EB: usize>(dst: &mut [u8], v: [u64; 4], tot: u64) -> bool {
-        let sum = v[0]
-            .wrapping_add(v[1])
-            .wrapping_add(v[2])
-            .wrapping_add(v[3]);
-        if sum > tot || tot - sum > u64::from(u32::MAX) {
-            return false;
-        }
-        let m = (tot - sum) as u32;
-        let [a, b, c, d] = [v[0] as u32, v[1] as u32, v[2] as u32, v[3] as u32];
-        let vals = match EB {
-            0 => [m, a, b, c, d],
-            1 => [a, m, b, c, d],
-            2 => [a, b, m, c, d],
-            3 => [a, b, c, m, d],
-            _ => [a, b, c, d, m],
-        };
-        write_five_bins_le(dst, vals);
-        true
-    }
-    macro_rules! run_bins {
-        (|$dst:ident, $p:ident, $tot:ident| $body:expr) => {{
-            if let Some(pres) = present
-                && np < n
-            {
-                let mut $p = 0usize;
-                for ((cell, &$tot), &flag) in aos_blk
-                    .chunks_exact_mut(csize)
-                    .zip(&totals[..n])
-                    .zip(&pres[..n])
-                {
-                    if flag != 0 {
-                        let $dst = &mut cell[bins_off..bins_off + 20];
-                        if $p >= np || !$body {
-                            return false;
-                        }
-                        $p += 1;
-                    }
-                }
-            } else {
-                assert!(np == n);
-                for ($p, (cell, &$tot)) in aos_blk
-                    .chunks_exact_mut(csize)
-                    .zip(&totals[..n])
-                    .enumerate()
-                {
-                    let $dst = &mut cell[bins_off..bins_off + 20];
-                    if !$body {
-                        return false;
-                    }
-                }
-            }
-            true
-        }};
-    }
-    match elide_b {
-        None => run_bins!(|dst, p, _tot| {
-            write_five_bins_le(
-                dst,
-                [
-                    a[p] as u32,
-                    b[p] as u32,
-                    c[p] as u32,
-                    d[p] as u32,
-                    e[p] as u32,
-                ],
-            );
-            true
-        }),
-        Some(0) => run_bins!(|dst, p, t| write_elided::<0>(dst, [a[p], b[p], c[p], d[p]], t)),
-        Some(1) => run_bins!(|dst, p, t| write_elided::<1>(dst, [a[p], b[p], c[p], d[p]], t)),
-        Some(2) => run_bins!(|dst, p, t| write_elided::<2>(dst, [a[p], b[p], c[p], d[p]], t)),
-        Some(3) => run_bins!(|dst, p, t| write_elided::<3>(dst, [a[p], b[p], c[p], d[p]], t)),
-        Some(_) => run_bins!(|dst, p, t| write_elided::<4>(dst, [a[p], b[p], c[p], d[p]], t)),
-    }
-}
-
-fn unpack_bins_stream_flat(
-    layout: &AosCellLayout,
-    data: &[u8],
-    codec: u8,
-    n: usize,
-    rows: &[u64],
-    aos_blk: &mut [u8],
-    present: &mut Vec<u8>,
-    bv: &mut Vec<u64>,
-) -> bool {
-    if data.is_empty() {
-        return true;
-    }
-    let mut sp = Span::new(data);
-    let Some(elide_b) = compact_aos::parse_bins_elide_codec(&mut sp, codec) else {
-        return false;
-    };
-    ensure_len(present, n);
-    let Some(np) = get_bitmap_counted(&mut sp, n, &mut present[..n]) else {
-        return false;
-    };
-    if !decode_five_bins_flat(
-        &mut sp,
-        n,
-        np,
-        Some(&present[..n]),
-        elide_b,
-        rows,
-        aos_blk,
-        layout.cell_size,
-        layout.bins_off,
-        bv,
-    ) {
-        return false;
-    }
-    sp.is_empty()
-}
-
-pub(crate) fn ensure_aos_bins_flat(
-    layout: &AosCellLayout,
-    entries: &[DecodedStreamEntry],
-    id_to_idx: &[u8; 256],
-    payload: &[u8],
-    verified: &mut [bool],
-    stats: &mut SoaDecodeStats,
-    n: usize,
-    rows: &[u64],
-    aos_blk: &mut [u8],
-    present: &mut Vec<u8>,
-    bv: &mut Vec<u64>,
-    decoded_bins: &mut bool,
-) -> Result<(), SiftError> {
-    if *decoded_bins {
-        return Ok(());
-    }
-    if let Some(se) = resolve_stream_fast(
-        entries,
-        id_to_idx,
-        payload,
-        SIFT_SOA_STR_BINS,
-        verified,
-        stats,
-    )? && !unpack_bins_stream_flat(
-        layout,
-        &payload[se.off..se.off + se.len],
-        se.codec,
-        n,
-        rows,
-        aos_blk,
-        present,
-        bv,
-    ) {
-        return Err(corrupt("invalid soa bins stream"));
-    }
-    *decoded_bins = true;
-    Ok(())
-}
-
-pub(crate) fn ensure_aos_meas_flat(
-    cd: &PreaggCubeDesc,
-    layout: &AosCellLayout,
-    entries: &[DecodedStreamEntry],
-    id_to_idx: &[u8; 256],
-    payload: &[u8],
-    verified: &mut [bool],
-    stats: &mut SoaDecodeStats,
-    n: usize,
-    m: usize,
-    rows: &[u64],
-    aos_blk: &mut [u8],
-    scratch: &mut DecodeScratch,
-    decoded_meas_mask: &mut u32,
-) -> Result<(), SiftError> {
-    if (*decoded_meas_mask & (1u32 << m)) != 0 {
-        return Ok(());
-    }
-    let se = resolve_stream_fast(entries, id_to_idx, payload, str_meas(m), verified, stats)?;
-    let data = se.map_or(&[][..], |e| &payload[e.off..e.off + e.len]);
-    let csize = layout.cell_size;
-    let m_off = layout.meas_off + m * PreaggMeasure::WIRE_SIZE;
-    assert!(aos_blk.len() == n * csize && csize >= m_off + PreaggMeasure::WIRE_SIZE);
-    if data.is_empty() {
-        let pm = PreaggMeasure {
-            flags: layout.default_meas_flags[m],
-            ..Default::default()
-        };
-        for cell in aos_blk.chunks_exact_mut(csize) {
-            write_measure_at(cell, m_off, &pm);
-        }
-    } else {
-        ensure_len(&mut scratch.meas, n);
-        if !unpack_meas_stream_scratch(
-            cd,
-            data,
-            n,
-            m,
-            rows,
-            &mut scratch.meas[..n],
-            &mut scratch.tmp,
-            &mut scratch.tmp2,
-            &mut scratch.bm,
-            &mut scratch.float_sc,
-        ) {
-            return Err(corrupt("invalid soa measure stream"));
-        }
-        for (cell, pm) in aos_blk.chunks_exact_mut(csize).zip(&scratch.meas[..n]) {
-            write_measure_at(cell, m_off, pm);
-        }
-    }
-    *decoded_meas_mask |= 1u32 << m;
-    Ok(())
-}
-
-fn unpack_dist_stream_flat(
-    layout: &AosCellLayout,
-    data: &[u8],
-    n: usize,
-    slot: usize,
-    aos_blk: &mut [u8],
-    scratch: &mut DecodeScratch,
-) -> bool {
-    if data.is_empty() {
-        return true;
-    }
-    let mut sp = Span::new(data);
-    ensure_len(&mut scratch.bm, n);
-    let Some(np) = get_bitmap_counted(&mut sp, n, &mut scratch.bm[..n]) else {
-        return false;
-    };
-    if np == 0 {
-        return sp.is_empty();
-    }
-    ensure_len(&mut scratch.tmp, np);
-    ensure_len(&mut scratch.tmp2, np);
-    ensure_len(&mut scratch.tmp3, np);
-    ensure_len(&mut scratch.tmp4, np);
-    if !get_sub_vec(&mut sp, np, false, &mut scratch.tmp[..np]) {
-        return false;
-    }
-    let all_inline_i64 = scratch.tmp[..np]
-        .iter()
-        .all(|&m| m == u64::from(SIFT_PDIST_INLINE_I64));
-    let all_inline_u32 = scratch.tmp[..np]
-        .iter()
-        .all(|&m| m == u64::from(SIFT_PDIST_INLINE_U32));
-    if !get_sub_vec(&mut sp, np, all_inline_i64, &mut scratch.tmp2[..np]) {
-        return false;
-    }
-    if !all_inline_i64 && !all_inline_u32 {
-        if !get_sub_vec(&mut sp, np, false, &mut scratch.tmp3[..np]) {
-            return false;
-        }
-    } else {
-        scratch.tmp3[..np].fill(0);
-    }
-    if !all_inline_u32 && !get_sub_vec(&mut sp, np, false, &mut scratch.tmp4[..np]) {
-        return false;
-    }
-    if !sp.is_empty() {
-        return false;
-    }
-    let csize = layout.cell_size;
-    let d_off = layout.dists_off + slot * PreaggDistRef::WIRE_SIZE;
-    assert!(aos_blk.len() == n * csize && csize >= d_off + PreaggDistRef::WIRE_SIZE);
-    let modes = &scratch.tmp[..np];
-    let offs = &scratch.tmp2[..np];
-    let lens = &scratch.tmp3[..np];
-    let cnts = &scratch.tmp4[..np];
-    if np == n {
-        for (i, cell) in aos_blk.chunks_exact_mut(csize).enumerate() {
-            let cnt = if all_inline_u32 { 1u8 } else { cnts[i] as u8 };
-            write_dist_at(
-                cell,
-                d_off,
-                offs[i] as u32,
-                lens[i] as u16,
-                modes[i] as u8,
-                cnt,
-            );
-        }
-    } else {
-        let bm = &scratch.bm[..n];
-        let mut p = 0usize;
-        for (i, cell) in aos_blk.chunks_exact_mut(csize).enumerate() {
-            if bm[i] == 0 {
-                continue;
-            }
-            if p >= np {
-                return false;
-            }
-            let cnt = if all_inline_u32 { 1u8 } else { cnts[p] as u8 };
-            write_dist_at(
-                cell,
-                d_off,
-                offs[p] as u32,
-                lens[p] as u16,
-                modes[p] as u8,
-                cnt,
-            );
-            p += 1;
-        }
-    }
-    true
-}
-
+#[allow(clippy::too_many_arguments)]
 fn decode_block_aos(
     cd: &PreaggCubeDesc,
     layout: &AosCellLayout,
     blk: &[u8],
     n: usize,
     spec: Option<&PreaggReadSpec>,
-    aos_blk: &mut [u8],
+    aos_buf_rest: &mut [u8],
     scratch: &mut DecodeScratch,
     entries_buf: &mut [DecodedStreamEntry; SIFT_SOA_MAX_STREAMS],
     id_to_idx: &mut [u8; 256],
     verified: &mut [bool; SIFT_SOA_MAX_STREAMS],
     stats: &mut SoaDecodeStats,
-) -> Result<(), SiftError> {
+) -> Result<usize, SiftError> {
     let (nent, payload) = parse_block_entries(blk, entries_buf, id_to_idx)?;
     let entries = &entries_buf[..nent];
-    let res = (|| -> Result<(), SiftError> {
-        ensure_len(&mut scratch.rows, n);
+    let res = (|| -> Result<usize, SiftError> {
         ensure_len(&mut scratch.flags, n);
-        ensure_len(&mut scratch.tmp, n);
-
-        compact_aos::decode_u64_stream_or_zero(
-            entries,
-            id_to_idx,
-            payload,
-            SIFT_SOA_STR_ROWS,
-            n,
-            verified,
-            stats,
-            &mut scratch.rows[..n],
-            true,
-            "invalid soa rows stream",
-        )?;
         compact_aos::decode_u64_stream_or_zero(
             entries,
             id_to_idx,
@@ -592,236 +204,319 @@ fn decode_block_aos(
             true,
             "invalid soa flags stream",
         )?;
+        let mut flags_or = 0u64;
+        for &fv in &scratch.flags[..n] {
+            flags_or |= fv;
+        }
+
+        let (nsel, decoded_dim_mask, zero_dim_mask) = if let Some(s) = spec
+            && s.bound_mask != 0
+        {
+            let pf = prefilter::prefilter_block_dims(
+                cd, s, entries, id_to_idx, payload, verified, stats, n, flags_or, scratch,
+            )?;
+            if pf.nsel == 0 {
+                return Ok(0);
+            }
+            (pf.nsel, pf.decoded_dim_mask, pf.zero_dim_mask)
+        } else {
+            (n, 0u16, 0u16)
+        };
 
         let csize = layout.cell_size;
-        assert!(aos_blk.len() == n * csize && csize >= PreaggGroupHdr::WIRE_SIZE);
-        let proj_meas_mask = spec.map_or(u16::MAX, |s| s.meas_mask);
-        let mut defaults = [(0usize, 0u32); SIFT_PREAGG_MAX_MEAS * 2];
-        let mut ndefaults = 0;
-        for m in 0..layout.nmeas {
-            let flag_offset = m * PreaggMeasure::WIRE_SIZE + 8;
-            if proj_meas_mask & (1 << m) == 0 && layout.default_meas_flags[m] != 0 {
-                defaults[ndefaults] = (layout.meas_off + flag_offset, layout.default_meas_flags[m]);
-                ndefaults += 1;
-            }
-            if layout.per_fact {
-                defaults[ndefaults] = (layout.fact_meas_off + flag_offset, SIFT_PM_IS_FLOAT);
-                ndefaults += 1;
-            }
-        }
-        let (mut flags_or, rows_sl, flags_sl) = (0u64, &scratch.rows[..n], &scratch.flags[..n]);
-        let defs = &defaults[..ndefaults];
-        for (cell, (&rv, &fv)) in aos_blk
-            .chunks_exact_mut(csize)
-            .zip(rows_sl.iter().zip(flags_sl))
-        {
-            put_u64_le(cell, 0, rv);
-            put_u64_le(cell, 8, fv & 0x00ff_ffff);
-            flags_or |= fv;
-            if !defs.is_empty() {
-                for &(off, flags) in defs {
-                    put_u32_le(cell, off, flags);
-                }
-            }
-        }
+        let aos_blk = &mut aos_buf_rest[..nsel * csize];
+        aos_blk.fill(0);
+        assert!(csize >= PreaggGroupHdr::WIRE_SIZE);
 
-        for d in 0..usize::from(cd.ndims) {
-            if spec.is_some_and(|s| (s.dim_mask & (1u16 << d)) == 0) {
-                continue;
-            }
-            let Some(se) =
-                resolve_stream_fast(entries, id_to_idx, payload, str_dim(d), verified, stats)?
-            else {
-                continue;
-            };
-            if se.codec == SIFT_SOA_CODEC_OMIT {
-                if se.len != 0 {
-                    return Err(corrupt("invalid soa dim stream"));
+        ensure_len(&mut scratch.rows, n);
+        ensure_len(&mut scratch.tmp, n);
+        compact_aos::decode_u64_stream_or_zero(
+            entries,
+            id_to_idx,
+            payload,
+            SIFT_SOA_STR_ROWS,
+            n,
+            verified,
+            stats,
+            &mut scratch.rows[..n],
+            true,
+            "invalid soa rows stream",
+        )?;
+
+        let sel_owned = if nsel < n {
+            core::mem::take(&mut scratch.sel)
+        } else {
+            Vec::new()
+        };
+        let sel: Option<&[u32]> = (nsel < n).then(|| &sel_owned[..nsel]);
+
+        let body_res = (|| -> Result<(), SiftError> {
+            let proj_meas_mask = spec.map_or(u16::MAX, |s| s.meas_mask);
+            let need_bins = spec.is_none_or(|s| s.need_bins);
+            let mut defaults = [(0usize, 0u32); SIFT_PREAGG_MAX_MEAS * 2];
+            let mut ndefaults = 0;
+            for m in 0..layout.nmeas {
+                let flag_offset = m * PreaggMeasure::WIRE_SIZE + 8;
+                if proj_meas_mask & (1 << m) == 0 && layout.default_meas_flags[m] != 0 {
+                    defaults[ndefaults] =
+                        (layout.meas_off + flag_offset, layout.default_meas_flags[m]);
+                    ndefaults += 1;
                 }
-                continue;
+                if layout.per_fact {
+                    defaults[ndefaults] = (layout.fact_meas_off + flag_offset, SIFT_PM_IS_FLOAT);
+                    ndefaults += 1;
+                }
             }
-            let uns = cd.dim_kind_at(d).is_some_and(DimKind::is_unsigned);
-            if !decode_u64(
-                se.codec,
-                &payload[se.off..se.off + se.len],
-                n,
-                !uns,
-                &mut scratch.tmp[..n],
-            ) {
-                return Err(corrupt("invalid soa dim stream"));
-            }
-            let key_off = 16 + d * 8;
-            assert!(key_off + 8 <= csize);
-            let vals = &scratch.tmp[..n];
-            if (flags_or & (1u64 << d)) == 0 {
-                for (cell, &val) in aos_blk.chunks_exact_mut(csize).zip(vals) {
-                    put_u64_le(cell, key_off, val);
+            let (rows_sl, flags_sl) = (&scratch.rows[..n], &scratch.flags[..n]);
+            let defs = &defaults[..ndefaults];
+            if let Some(sel_sl) = sel {
+                for (cell, &idx_u) in aos_blk.chunks_exact_mut(csize).zip(sel_sl) {
+                    let i = idx_u as usize;
+                    put_u64_le(cell, 0, rows_sl[i]);
+                    put_u64_le(cell, 8, flags_sl[i] & 0x00ff_ffff);
+                    for &(off, flags) in defs {
+                        put_u32_le(cell, off, flags);
+                    }
                 }
             } else {
-                for (cell, (&fv, &val)) in aos_blk
+                for (cell, (&rv, &fv)) in aos_blk
                     .chunks_exact_mut(csize)
-                    .zip(scratch.flags[..n].iter().zip(vals.iter()))
+                    .zip(rows_sl.iter().zip(flags_sl))
                 {
-                    if ((fv >> d) & 1) == 0 {
-                        put_u64_le(cell, key_off, val);
+                    put_u64_le(cell, 0, rv);
+                    put_u64_le(cell, 8, fv & 0x00ff_ffff);
+                    if !defs.is_empty() {
+                        for &(off, flags) in defs {
+                            put_u32_le(cell, off, flags);
+                        }
                     }
                 }
             }
-        }
 
-        let mut decoded_meas_mask = 0u32;
-        let mut decoded_bins = false;
-        for m in 0..layout.nmeas {
-            if (proj_meas_mask & (1u16 << m)) == 0 {
-                continue;
-            }
-            let rows_ref = core::mem::take(&mut scratch.rows);
-            let res = ensure_aos_meas_flat(
-                cd,
-                layout,
-                entries,
-                id_to_idx,
-                payload,
-                verified,
-                stats,
-                n,
-                m,
-                &rows_ref[..n],
-                aos_blk,
-                scratch,
-                &mut decoded_meas_mask,
-            );
-            scratch.rows = rows_ref;
-            res?;
-        }
-
-        if layout.has_bins && spec.is_none_or(|s| s.need_bins) {
-            ensure_aos_bins_flat(
-                layout,
-                entries,
-                id_to_idx,
-                payload,
-                verified,
-                stats,
-                n,
-                &scratch.rows[..n],
-                aos_blk,
-                &mut scratch.bm,
-                &mut scratch.tmp,
-                &mut decoded_bins,
-            )?;
-        }
-
-        if layout.per_fact
-            && spec.is_none_or(|s| s.need_fact)
-            && let Some((codec, data)) = compact_aos::resolve_stream_slice(
-                entries,
-                id_to_idx,
-                payload,
-                SIFT_SOA_STR_FACT,
-                verified,
-                stats,
-            )?
-        {
-            if codec == SIFT_SOA_CODEC_FACT_SOA {
-                let rows_ref = core::mem::take(&mut scratch.rows);
-                let res = unpack_fact_columns_flat(
-                    FactStreams {
-                        cd,
-                        rows: &rows_ref[..n],
+            for d in 0..usize::from(cd.ndims) {
+                if spec.is_some_and(|s| (s.dim_mask & (1u16 << d)) == 0) {
+                    continue;
+                }
+                if (zero_dim_mask & (1u16 << d)) != 0 {
+                    continue;
+                }
+                let vals: &[u64] = if (decoded_dim_mask & (1u16 << d)) != 0 {
+                    &scratch.bound_dims[d][..n]
+                } else {
+                    let Some(se) = resolve_stream_fast(
                         entries,
+                        id_to_idx,
                         payload,
+                        str_dim(d),
                         verified,
                         stats,
-                        decoded_meas_mask: &mut decoded_meas_mask,
-                        decoded_bins: &mut decoded_bins,
-                    },
+                    )?
+                    else {
+                        continue;
+                    };
+                    if se.codec == SIFT_SOA_CODEC_OMIT {
+                        if se.len != 0 {
+                            return Err(corrupt("invalid soa dim stream"));
+                        }
+                        continue;
+                    }
+                    let uns = cd.dim_kind_at(d).is_some_and(DimKind::is_unsigned);
+                    if !decode_u64(
+                        se.codec,
+                        &payload[se.off..se.off + se.len],
+                        n,
+                        !uns,
+                        &mut scratch.tmp[..n],
+                    ) {
+                        return Err(corrupt("invalid soa dim stream"));
+                    }
+                    &scratch.tmp[..n]
+                };
+                let key_off = 16 + d * 8;
+                assert!(key_off + 8 <= csize);
+                if let Some(sel_sl) = sel {
+                    if (flags_or & (1u64 << d)) == 0 {
+                        for (cell, &idx_u) in aos_blk.chunks_exact_mut(csize).zip(sel_sl) {
+                            put_u64_le(cell, key_off, vals[idx_u as usize]);
+                        }
+                    } else {
+                        let flags_sl = &scratch.flags[..n];
+                        for (cell, &idx_u) in aos_blk.chunks_exact_mut(csize).zip(sel_sl) {
+                            let i = idx_u as usize;
+                            if ((flags_sl[i] >> d) & 1) == 0 {
+                                put_u64_le(cell, key_off, vals[i]);
+                            }
+                        }
+                    }
+                } else if (flags_or & (1u64 << d)) == 0 {
+                    for (cell, &val) in aos_blk.chunks_exact_mut(csize).zip(vals) {
+                        put_u64_le(cell, key_off, val);
+                    }
+                } else {
+                    for (cell, (&fv, &val)) in aos_blk
+                        .chunks_exact_mut(csize)
+                        .zip(scratch.flags[..n].iter().zip(vals.iter()))
+                    {
+                        if ((fv >> d) & 1) == 0 {
+                            put_u64_le(cell, key_off, val);
+                        }
+                    }
+                }
+            }
+
+            let mut decoded_meas_mask = 0u32;
+            let mut decoded_bins = false;
+            for m in 0..layout.nmeas {
+                if (proj_meas_mask & (1u16 << m)) == 0 {
+                    continue;
+                }
+                let rows_ref = core::mem::take(&mut scratch.rows);
+                let res = ensure_aos_meas_flat(
+                    cd,
                     layout,
-                    data,
+                    entries,
                     id_to_idx,
+                    payload,
+                    verified,
+                    stats,
+                    n,
+                    m,
+                    &rows_ref[..n],
+                    sel,
                     aos_blk,
                     scratch,
+                    &mut decoded_meas_mask,
                 );
                 scratch.rows = rows_ref;
                 res?;
-            } else if codec == SIFT_SOA_CODEC_RAW {
+            }
+
+            if layout.has_bins && need_bins {
+                ensure_aos_bins_flat(
+                    layout,
+                    entries,
+                    id_to_idx,
+                    payload,
+                    verified,
+                    stats,
+                    n,
+                    &scratch.rows[..n],
+                    sel,
+                    aos_blk,
+                    &mut scratch.bm,
+                    &mut scratch.tmp,
+                    &mut decoded_bins,
+                )?;
+            }
+
+            if layout.per_fact
+                && spec.is_none_or(|s| s.need_fact)
+                && let Some((codec, data)) = compact_aos::resolve_stream_slice(
+                    entries,
+                    id_to_idx,
+                    payload,
+                    SIFT_SOA_STR_FACT,
+                    verified,
+                    stats,
+                )?
+            {
+                if codec == SIFT_SOA_CODEC_FACT_SOA {
+                    let rows_ref = core::mem::take(&mut scratch.rows);
+                    let res = unpack_fact_columns_flat(
+                        FactStreams {
+                            cd,
+                            rows: &rows_ref[..n],
+                            entries,
+                            payload,
+                            verified,
+                            stats,
+                            decoded_meas_mask: &mut decoded_meas_mask,
+                            decoded_bins: &mut decoded_bins,
+                            proj_meas_mask,
+                            need_bins,
+                            sel,
+                        },
+                        layout,
+                        data,
+                        id_to_idx,
+                        aos_blk,
+                        scratch,
+                    );
+                    scratch.rows = rows_ref;
+                    res?;
+                } else if codec == SIFT_SOA_CODEC_RAW {
+                    unpack_aos_present(
+                        data,
+                        n,
+                        sel,
+                        &mut scratch.bm,
+                        aos_blk,
+                        csize,
+                        (
+                            "raw fact present",
+                            "raw fact body",
+                            "trailing raw fact bytes",
+                        ),
+                        |fsp, cell| unpack_fact_body_into_aos(fsp, cd, layout, cell),
+                    )?;
+                } else {
+                    return Err(corrupt("unknown fact codec"));
+                }
+            }
+
+            if layout.nsketches > 0
+                && spec.is_none_or(|s| s.sketch_mask != 0)
+                && let Some((_, data)) = compact_aos::resolve_stream_slice(
+                    entries,
+                    id_to_idx,
+                    payload,
+                    SIFT_SOA_STR_SKETCH,
+                    verified,
+                    stats,
+                )?
+            {
                 unpack_aos_present(
                     data,
                     n,
+                    sel,
                     &mut scratch.bm,
                     aos_blk,
                     csize,
-                    (
-                        "raw fact present",
-                        "raw fact body",
-                        "trailing raw fact bytes",
-                    ),
-                    |fsp, cell| unpack_fact_body_into_aos(fsp, cd, layout, cell),
+                    ("sketch present", "sketch body", "trailing sketch bytes"),
+                    |ssp, cell| unpack_sketch_body_into_aos(ssp, cd, layout, cell),
                 )?;
-            } else {
-                return Err(corrupt("unknown fact codec"));
             }
-        }
 
-        if layout.nsketches > 0
-            && spec.is_none_or(|s| s.sketch_mask != 0)
-            && let Some((_, data)) = compact_aos::resolve_stream_slice(
-                entries,
-                id_to_idx,
-                payload,
-                SIFT_SOA_STR_SKETCH,
-                verified,
-                stats,
-            )?
-        {
-            unpack_aos_present(
-                data,
-                n,
-                &mut scratch.bm,
-                aos_blk,
-                csize,
-                ("sketch present", "sketch body", "trailing sketch bytes"),
-                |ssp, cell| unpack_sketch_body_into_aos(ssp, cd, layout, cell),
-            )?;
-        }
+            for slot in 0..layout.ndist {
+                if spec.is_some_and(|s| (s.dist_mask & (1u64 << slot)) == 0) {
+                    continue;
+                }
+                if let Some((_, data)) = compact_aos::resolve_stream_slice(
+                    entries,
+                    id_to_idx,
+                    payload,
+                    str_dist(slot),
+                    verified,
+                    stats,
+                )? && !unpack_dist_stream_flat(layout, data, n, slot, sel, aos_blk, scratch)
+                {
+                    return Err(corrupt("invalid soa dist stream"));
+                }
+            }
+            Ok(())
+        })();
 
-        for slot in 0..layout.ndist {
-            if spec.is_some_and(|s| (s.dist_mask & (1u64 << slot)) == 0) {
-                continue;
-            }
-            if let Some((_, data)) = compact_aos::resolve_stream_slice(
-                entries,
-                id_to_idx,
-                payload,
-                str_dist(slot),
-                verified,
-                stats,
-            )? && !unpack_dist_stream_flat(layout, data, n, slot, aos_blk, scratch)
-            {
-                return Err(corrupt("invalid soa dist stream"));
-            }
+        if nsel < n {
+            scratch.sel = sel_owned;
         }
-        Ok(())
+        body_res?;
+        Ok(nsel)
     })();
     for e in entries {
         id_to_idx[usize::from(e.id)] = u8::MAX;
     }
     verified[..nent].fill(false);
     res
-}
-
-fn unpack_aos_present(
-    data: &[u8],
-    n: usize,
-    bm: &mut Vec<u8>,
-    aos_blk: &mut [u8],
-    csize: usize,
-    errs: (&'static str, &'static str, &'static str),
-    mut f: impl FnMut(&mut Span<'_>, &mut [u8]) -> Option<()>,
-) -> Result<(), SiftError> {
-    compact_aos::unpack_present_stream_records(data, n, bm, errs.0, errs.1, errs.2, |sp, i| {
-        f(sp, &mut aos_blk[i * csize..(i + 1) * csize])
-    })
 }
 
 /// Direct flat-buffer projected AoS decoder for PAG2 v8/v9 SoA granule slices.
@@ -930,23 +625,20 @@ where
     let csize = layout.cell_size;
     let res = (|| -> Result<(), SiftError> {
         for (n, blk) in blocks {
-            let dst_start = out_pos * csize;
-            let dst_end = dst_start + n * csize;
-            aos_buf[dst_start..dst_end].fill(0);
-            decode_block_aos(
+            let written = decode_block_aos(
                 cd,
                 layout,
                 blk,
                 n,
                 spec,
-                &mut aos_buf[dst_start..dst_end],
+                &mut aos_buf[out_pos * csize..],
                 &mut scratch,
                 &mut entries_buf,
                 &mut id_to_idx,
                 &mut verified,
                 &mut stats,
             )?;
-            out_pos += n;
+            out_pos += written;
         }
         Ok(())
     })();
@@ -962,8 +654,8 @@ where
     }
     res?;
     Ok(SoaAosUnpackResult {
-        ncells: kept_cells,
-        pruned_all: false,
+        ncells: out_pos,
+        pruned_all: out_pos == 0,
         budget_exceeded: false,
         stats,
     })

@@ -161,9 +161,16 @@ fn unpack_blocks<const WIDTH: usize>(src: &[u8], base: u64, out: &mut [u64]) {
                     chunk[15],
                 ]),
             };
-            let packed = u128::from(lo) | (u128::from(hi) << 64);
             for (i, v) in block.iter_mut().enumerate() {
-                *v = base.wrapping_add((packed >> (i * WIDTH)) as u64 & mask);
+                let bit = i * WIDTH;
+                let raw = if bit + WIDTH <= 64 {
+                    (lo >> bit) & mask
+                } else if bit >= 64 {
+                    (hi >> (bit - 64)) & mask
+                } else {
+                    ((lo >> bit) | (hi << (64 - bit))) & mask
+                };
+                *v = base.wrapping_add(raw);
             }
         } else {
             for (i, v) in block.iter_mut().enumerate() {
@@ -195,23 +202,32 @@ fn bp_decode_wide_loop<const WIN: usize>(
     out: &mut [u64],
     read_shifted: impl Fn(&[u8], usize) -> u64,
 ) {
+    let safe_n = if src.len() >= WIN {
+        let max_byte = src.len() - WIN;
+        ((max_byte * 8 + 7) / width + 1).min(out.len())
+    } else {
+        0
+    };
     let mut bit = 0usize;
-    let mut i = 0usize;
-    while i < out.len() {
-        let byte = bit >> 3;
-        if byte + WIN > src.len() {
-            break;
+    let (chunks, rem) = out[..safe_n].as_chunks_mut::<4>();
+    for blk in chunks {
+        for slot in blk {
+            let b = bit >> 3;
+            *slot = base.wrapping_add(read_shifted(&src[b..b + WIN], bit & 7) & mask);
+            bit += width;
         }
-        out[i] = base.wrapping_add(read_shifted(&src[byte..byte + WIN], bit & 7) & mask);
-        bit += width;
-        i += 1;
     }
-    if i < out.len() {
+    for slot in rem {
+        let byte = bit >> 3;
+        *slot = base.wrapping_add(read_shifted(&src[byte..byte + WIN], bit & 7) & mask);
+        bit += width;
+    }
+    if safe_n < out.len() {
         let rest = &src[bit >> 3..];
         let mut tail = [0u8; 64];
         tail[..rest.len()].copy_from_slice(rest);
         let mut tbit = bit & 7;
-        for slot in &mut out[i..] {
+        for slot in &mut out[safe_n..] {
             let b = tbit >> 3;
             *slot = base.wrapping_add(read_shifted(&tail[b..b + WIN], tbit & 7) & mask);
             tbit += width;
@@ -219,18 +235,20 @@ fn bp_decode_wide_loop<const WIN: usize>(
     }
 }
 
-#[cold]
 #[inline(never)]
 fn bp_decode_for_wide(src: &[u8], bw: u8, base: u64, out: &mut [u64]) {
     let width = usize::from(bw);
     let mask = (1u64 << bw) - 1;
     if bw <= 56 {
         bp_decode_wide_loop::<8>(src, width, mask, base, out, |w, sh| {
-            u64::from_le_bytes(w.try_into().unwrap()) >> sh
+            u64::from_le_bytes([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]) >> sh
         });
     } else {
         bp_decode_wide_loop::<16>(src, width, mask, base, out, |w, sh| {
-            (u128::from_le_bytes(w.try_into().unwrap()) >> sh) as u64
+            (u128::from_le_bytes([
+                w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12],
+                w[13], w[14], w[15],
+            ]) >> sh) as u64
         });
     }
 }
@@ -303,6 +321,18 @@ fn bp_decode_delta_for(
         return true;
     }
     let deltas = &mut out[1..n];
+    if bw == 0 {
+        if dmin_u == 0 {
+            deltas.fill(first);
+        } else {
+            let mut value = first;
+            for slot in deltas {
+                value = value.wrapping_add(dmin_u);
+                *slot = value;
+            }
+        }
+        return true;
+    }
     if !bp_decode_for(sp, n - 1, bw, dmin_u, deltas) {
         return false;
     }
@@ -625,10 +655,11 @@ pub fn decode_u64(codec: u8, data: &[u8], n: usize, is_signed: bool, out: &mut [
     if n == 0 {
         return data.is_empty();
     }
+    let out = &mut out[..n];
     let mut sp = Span::new(data);
     match codec {
         SIFT_SOA_CODEC_OMIT => {
-            out[..n].fill(0);
+            out.fill(0);
             data.is_empty()
         }
         SIFT_SOA_CODEC_CONST => {
@@ -641,7 +672,7 @@ pub fn decode_u64(codec: u8, data: &[u8], n: usize, is_signed: bool, out: &mut [
             if is_signed {
                 v = unzigzag(v) as u64;
             }
-            out[..n].fill(v);
+            out.fill(v);
             true
         }
         SIFT_SOA_CODEC_RLE => {
@@ -754,6 +785,19 @@ pub(crate) fn put_sub_vec(out: &mut Vec<u8>, vals: &[u64], is_signed: bool, allo
     }
 }
 
+pub(crate) fn skip_sub_vec(sp: &mut Span<'_>) -> bool {
+    let Some(codec) = sp.read_u8() else {
+        return false;
+    };
+    if codec == SIFT_SOA_CODEC_OMIT {
+        return true;
+    }
+    let Some(len) = sp.read_varint32() else {
+        return false;
+    };
+    sp.take(len as usize).is_some()
+}
+
 pub(crate) fn get_sub_vec(sp: &mut Span<'_>, n: usize, is_signed: bool, out: &mut [u64]) -> bool {
     let Some(codec) = sp.read_u8() else {
         return false;
@@ -855,24 +899,33 @@ pub(crate) fn get_meas_head_scratch<const RESET: bool>(
     if !get_sub_vec(sp, n, false, flg) {
         return None;
     }
-    for i in 0..n {
-        if RESET {
-            dst[i] = PreaggMeasure::default();
+    if RESET {
+        for ((slot, &c), &f) in dst.iter_mut().zip(cnt_slice).zip(&*flg) {
+            *slot = PreaggMeasure {
+                count_nonnull: c,
+                flags: f as u32,
+                scale_or_special: 0,
+                words: [0; 4],
+            };
         }
-        dst[i].count_nonnull = cnt_slice[i];
-        dst[i].flags = flg[i] as u32;
+    } else {
+        for ((slot, &c), &f) in dst.iter_mut().zip(cnt_slice).zip(&*flg) {
+            slot.count_nonnull = c;
+            slot.flags = f as u32;
+        }
     }
     if (mflags & SIFT_SOA_MEAS_SPLIT_EXTREMA) != 0 {
         if !get_sub_vec(sp, n, false, cnt) || !get_sub_vec(sp, n, false, flg) {
             return None;
         }
-        for i in 0..n {
-            if cnt[i] > u64::from(SIFT_PM_COUNT_MASK) || flg[i] > u64::from(SIFT_PM_COUNT_MASK) {
+        let lim = u64::from(SIFT_PM_COUNT_MASK);
+        for ((slot, &c), &f) in dst.iter_mut().zip(&*cnt).zip(&*flg) {
+            if c > lim || f > lim {
                 return None;
             }
-            dst[i].flags = (dst[i].flags & !SIFT_PM_EXTREMA_MASK)
-                | ((cnt[i] as u32) << SIFT_PM_COUNT_SHIFT_MIN)
-                | ((flg[i] as u32) << SIFT_PM_COUNT_SHIFT_MAX);
+            slot.flags = (slot.flags & !SIFT_PM_EXTREMA_MASK)
+                | ((c as u32) << SIFT_PM_COUNT_SHIFT_MIN)
+                | ((f as u32) << SIFT_PM_COUNT_SHIFT_MAX);
         }
     }
     Some(mflags)

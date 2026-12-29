@@ -195,7 +195,7 @@ fn spans_overlap_vec(
     false
 }
 
-fn key_matches_bound(key: i64, uns: bool, b: &DimBound) -> bool {
+pub(crate) fn key_matches_bound(key: i64, uns: bool, b: &DimBound) -> bool {
     if b.has_lo
         && (if uns {
             (key as u64) < (b.lo as u64)

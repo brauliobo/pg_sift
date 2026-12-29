@@ -269,8 +269,12 @@ pub(crate) fn unpack_meas_stream_scratch(
         return true;
     }
     let mut sp = Span::new(data);
-    v0.resize(n, 0);
-    v1.resize(n, 0);
+    if v0.len() < n {
+        v0.resize(n, 0);
+    }
+    if v1.len() < n {
+        v1.resize(n, 0);
+    }
     let Some(mflags) =
         get_meas_head_scratch::<true>(&mut sp, n, Some(rows), dst, &mut v0[..n], &mut v1[..n])
     else {
@@ -740,6 +744,9 @@ fn decode_block(
                         stats,
                         decoded_meas_mask: &mut decoded_meas_mask,
                         decoded_bins: &mut decoded_bins,
+                        proj_meas_mask: u16::MAX,
+                        need_bins: true,
+                        sel: None,
                     },
                     data,
                     cells,
