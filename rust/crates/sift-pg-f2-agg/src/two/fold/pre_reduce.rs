@@ -134,9 +134,12 @@ struct PreReducePlan {
     ldim_list: [u8; TWO_STAR_MAX_DIMS],
     n_ldims: usize,
     per_cell_period: bool,
+    nsets: i32,
     key_words: usize,
     agg_op: [u8; TWO_MAX_AGGS],
     agg_nan: [u8; TWO_MAX_AGGS],
+    active_aggs: [u8; TWO_MAX_AGGS],
+    n_active_aggs: usize,
 }
 
 unsafe fn build_pre_reduce_plan(
@@ -151,11 +154,13 @@ unsafe fn build_pre_reduce_plan(
         let ctx = &*host.ctx;
         let spec = &*ctx.outer_spec;
         let naggs = host.naggs;
-        if spec.nsets > 1 || naggs == 0 || naggs > TWO_MAX_AGGS {
+        if naggs == 0 || naggs > TWO_MAX_AGGS {
             return None;
         }
         let mut agg_op = [0u8; TWO_MAX_AGGS];
         let mut agg_nan = [0u8; TWO_MAX_AGGS];
+        let mut active_aggs = [0u8; TWO_MAX_AGGS];
+        let mut n_active_aggs = 0usize;
         for j in 0..naggs {
             let (mut is_gen, mut ext, mut ovf) = (false, false, false);
             sift_f2pg_two_agg_par_meta(
@@ -168,6 +173,10 @@ unsafe fn build_pre_reduce_plan(
             );
             if is_gen || ext || agg_op[j] == TWO_AGGA_SUM_F64_ROW || (host.exact_float && ovf) {
                 return None;
+            }
+            if agg_op[j] != 0 && host.agg_descs[j].src != 0 {
+                active_aggs[n_active_aggs] = j as u8;
+                n_active_aggs += 1;
             }
         }
         let ldims = if ctx.ext.is_null() {
@@ -286,9 +295,12 @@ unsafe fn build_pre_reduce_plan(
             ldim_list,
             n_ldims,
             per_cell_period,
+            nsets: spec.nsets,
             key_words,
             agg_op,
             agg_nan,
+            active_aggs,
+            n_active_aggs,
         })
     }
 }
@@ -352,6 +364,7 @@ impl LocalAggTable {
         first: &[u32; TWO_STAR_MAX_DIMS],
         fused_valid: u32,
         src_acc: &[CAggAcc],
+        active_aggs: &[u8],
         agg_op: &[u8],
         agg_nan: &[u8],
     ) {
@@ -380,9 +393,9 @@ impl LocalAggTable {
             if self.hashes[bu] == h && &self.keys[bu * kw..(bu + 1) * kw] == key {
                 let dst = &mut self.accs[bu * self.naggs..(bu + 1) * self.naggs];
                 unsafe {
-                    for j in 0..self.naggs {
+                    for &aj in active_aggs {
+                        let j = aj as usize;
                         match agg_op[j] {
-                            0 => {}
                             1 => {
                                 dst[j].n += src_acc[j].n;
                                 dst[j].aux += src_acc[j].aux;
@@ -587,6 +600,7 @@ pub(super) fn try_pre_reduce_fold_cells(
                 wi += 1;
             }
 
+            let active_aggs = &plan.active_aggs[..plan.n_active_aggs];
             if plan.per_cell_period {
                 for p in 0..(cmatch as usize) {
                     let pr = *rows_ptr.add(p);
@@ -598,6 +612,7 @@ pub(super) fn try_pre_reduce_fold_cells(
                         &first,
                         fused_valid,
                         acc_slice,
+                        active_aggs,
                         &plan.agg_op[..naggs],
                         &plan.agg_nan[..naggs],
                     );
@@ -610,13 +625,15 @@ pub(super) fn try_pre_reduce_fold_cells(
                     &first,
                     fused_valid,
                     acc_slice,
+                    active_aggs,
                     &plan.agg_op[..naggs],
                     &plan.agg_nan[..naggs],
                 );
             }
 
             processed += 1;
-            if processed == 256 && !has_expand && tbl.nbuckets() > 224 {
+            let bail_thresh = if plan.nsets > 1 { 240 } else { 224 };
+            if processed == 256 && !has_expand && tbl.nbuckets() > bail_thresh {
                 return false;
             }
         }

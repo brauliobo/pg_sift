@@ -75,6 +75,8 @@ pub struct Du64GCore {
     scratch: Vec<u32>,
     gcount: Vec<u64>,
     max_gid: u32,
+    recent_gid1: [u32; 4],
+    recent_val: [u64; 4],
 }
 
 impl Du64GCore {
@@ -91,6 +93,8 @@ impl Du64GCore {
             scratch: Vec::new(),
             gcount: vec![0u64; DU64G_FIRST_GIDS],
             max_gid: 0,
+            recent_gid1: [0u32; 4],
+            recent_val: [0u64; 4],
         }
     }
 
@@ -374,6 +378,7 @@ impl Du64GCore {
         true
     }
 
+    #[inline]
     pub fn put_one(
         &mut self,
         gid: u32,
@@ -381,11 +386,19 @@ impl Du64GCore {
         h: u64,
         mut stats: Option<&mut SiftDuStats>,
     ) -> bool {
+        let gid1 = gid + 1;
+        let rslot = (gid as usize) & 3;
+        if self.recent_gid1[rslot] == gid1 && self.recent_val[rslot] == value {
+            if let Some(st) = stats {
+                st.accepted += 1;
+            }
+            return true;
+        }
         let accepted = if self.bk.is_some() {
             self.bucket_put(
                 SiftDuPair {
                     val: value,
-                    gid1: gid + 1,
+                    gid1,
                     h32: 0,
                 },
                 h,
@@ -394,8 +407,12 @@ impl Du64GCore {
         } else {
             self.pair_put(gid, value, h, stats.as_deref_mut())
         };
-        if accepted && let Some(st) = stats {
-            st.accepted += 1;
+        if accepted {
+            self.recent_gid1[rslot] = gid1;
+            self.recent_val[rslot] = value;
+            if let Some(st) = stats {
+                st.accepted += 1;
+            }
         }
         accepted
     }
@@ -409,7 +426,7 @@ impl Du64GCore {
     ) -> bool {
         let tab = self.tab.as_slice();
         let len = tab.len();
-        if !len.is_power_of_two() {
+        if len == 0 || !len.is_power_of_two() {
             return false;
         }
         let mask = len - 1;
@@ -420,7 +437,7 @@ impl Du64GCore {
             if e.gid1 == 0 {
                 break;
             }
-            if e.val == value && e.gid1 == gid1 {
+            if e.gid1 == gid1 && e.val == value {
                 return true;
             }
             i = (i + 1) & mask;

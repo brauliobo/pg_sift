@@ -4,13 +4,13 @@
 //! All PG callbacks and potentially-throwing C helpers go through
 //! `SIFT_HOST_TRY` trampolines in `aex_shells_w2.c`.
 
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::group::{
     Acc, AccOp, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, acc_combine, agg_nan_op_index,
-    classify_acc_op, is_ext_call, is_gen_kind,
+    classify_acc_op, fsum_combine, is_ext_call, is_gen_kind,
 };
 use sift_vec::VEC_LEN;
 
@@ -213,49 +213,51 @@ impl ExtLoc {
     }
 
     #[inline(always)]
-    unsafe fn dst_at(
+    unsafe fn fill_ext_ptrs(
         &self,
         slots: *const *mut crate::abi::vec::CSiftAggSlot64,
-        k: usize,
-        j: usize,
-        agg_off: usize,
-    ) -> *mut CAggAcc {
+        count: usize,
+        out: &mut [MaybeUninit<*mut u8>; VEC_LEN],
+    ) {
         unsafe {
             match *self {
-                Self::Plain(plain) => plain.add(j),
-                Self::Inline => (*slots.add(k))
-                    .cast::<u8>()
-                    .add(core::mem::offset_of!(crate::abi::vec::CSiftAggSlot64, agg_raw) + agg_off)
-                    .cast::<CAggAcc>(),
+                Self::Plain(_) => {}
+                Self::Inline => {
+                    let off = core::mem::offset_of!(crate::abi::vec::CSiftAggSlot64, agg_raw);
+                    for k in 0..count {
+                        out[k].write((*slots.add(k)).cast::<u8>().add(off));
+                    }
+                }
                 Self::Flat { slab, stride } => {
-                    let slot = *slots.add(k);
-                    slab.add((*slot).ext_idx as usize * stride + agg_off)
-                        .cast::<CAggAcc>()
+                    for k in 0..count {
+                        let slot = *slots.add(k);
+                        out[k].write(slab.add((*slot).ext_idx as usize * stride));
+                    }
                 }
                 Self::TwoLevel(tlht) => {
-                    let slot = *slots.add(k);
-                    let b = ((*slot).hash64 >> 56) as usize;
-                    sift_ht_ext_ptr(&(*tlht).buckets[b], slot)
-                        .add(agg_off)
-                        .cast::<CAggAcc>()
+                    let buckets = &(*tlht).buckets;
+                    for k in 0..count {
+                        let slot = *slots.add(k);
+                        let b = ((*slot).hash64 >> 56) as usize;
+                        out[k].write(sift_ht_ext_ptr(&buckets[b], slot));
+                    }
                 }
             }
         }
     }
 }
 
-#[inline(always)]
 unsafe fn merge_rows_op(
     g: *mut CSiftAggGroup,
     a: *const crate::abi::spec::CSiftAggCall,
-    loc: &ExtLoc,
-    slots: *const *mut crate::abi::vec::CSiftAggSlot64,
+    plain_dst: *mut CAggAcc,
+    ext_ptrs: *const *mut u8,
     sel: *const u16,
     take: *const u64,
     has_filter: bool,
-    acc: *const CAggAcc,
+    is_dense: bool,
+    acc_j: *const CAggAcc,
     naggs: usize,
-    j: usize,
     agg_off: usize,
     count: usize,
     op: AccOp,
@@ -263,18 +265,35 @@ unsafe fn merge_rows_op(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         for k in 0..count {
-            let r = usize::from(*sel.add(k));
+            let r = if is_dense { k } else { usize::from(*sel.add(k)) };
             if has_filter && ((*take.add(r >> 6) >> (r & 63)) & 1) == 0 {
                 continue;
             }
-            let dst = loc.dst_at(slots, k, j, agg_off);
-            let src = acc.add(r * naggs + j);
+            let dst = if !plain_dst.is_null() {
+                plain_dst
+            } else {
+                (*ext_ptrs.add(k)).add(agg_off).cast::<CAggAcc>()
+            };
+            let src = acc_j.add(r * naggs);
             if acc_combine(op, nmask, &mut *dst.cast::<Acc>(), &*src.cast::<Acc>()).is_err() {
                 crate::guard::call_host(|__eb| sift_r3_cells_merge_acc(g, a, dst, src, __eb))?;
             }
         }
     }
     Ok(())
+}
+
+#[inline(always)]
+unsafe fn merge_sum_int_acc(dst: *mut CAggAcc, src: *const CAggAcc) {
+    unsafe {
+        let lhs = ((((*dst).v1 as u64 as u128) << 64) | u128::from((*dst).v0)) as i128;
+        let rhs = ((((*src).v1 as u64 as u128) << 64) | u128::from((*src).v0)) as i128;
+        let sum = lhs.wrapping_add(rhs) as u128;
+        (*dst).v0 = sum as u64;
+        (*dst).v1 = (sum >> 64) as u64 as i64;
+        (*dst).n += (*src).n;
+        (*dst).aux += (*src).aux;
+    }
 }
 
 unsafe fn cells_merge_chunk(
@@ -288,14 +307,51 @@ unsafe fn cells_merge_chunk(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: merges active cell accumulators into plain or grouped slots.
     unsafe {
+        let count_us = usize::from(count).min(VEC_LEN);
+        if count_us == 0 {
+            return Ok(());
+        }
         let g_ref = &*g;
         let spec = &*g_ref.spec;
         let naggs = spec.naggs as usize;
         let disjoint = g_ref.dist_count_pieces;
         let loc = ExtLoc::resolve(set);
-        let slots = g_ref.slots.as_ptr();
         let sel = g_ref.sel.as_ptr();
-        let count_us = usize::from(count);
+        let is_dense = *sel == 0 && usize::from(*sel.add(count_us - 1)) == count_us - 1;
+        let plain_base = match loc {
+            ExtLoc::Plain(p) => p,
+            _ => ptr::null_mut(),
+        };
+        let mut ext_buf = [MaybeUninit::<*mut u8>::uninit(); VEC_LEN];
+        if plain_base.is_null() {
+            loc.fill_ext_ptrs(g_ref.slots.as_ptr(), count_us, &mut ext_buf);
+        }
+        let ext_ptrs = ext_buf.as_ptr().cast::<*mut u8>();
+
+        macro_rules! for_each_row {
+            ($has_filter:expr, $take:expr, $acc_j:expr, $body:expr) => {
+                if !$has_filter && is_dense {
+                    let mut src = $acc_j;
+                    for k in 0..count_us {
+                        $body(k, src);
+                        src = src.add(naggs);
+                    }
+                } else if !$has_filter {
+                    for k in 0..count_us {
+                        let r = usize::from(*sel.add(k));
+                        $body(k, $acc_j.add(r * naggs));
+                    }
+                } else {
+                    for k in 0..count_us {
+                        let r = usize::from(*sel.add(k));
+                        if ((*$take.add(r >> 6) >> (r & 63)) & 1) == 0 {
+                            continue;
+                        }
+                        $body(k, $acc_j.add(r * naggs));
+                    }
+                }
+            };
+        }
 
         for j in 0..naggs {
             let a = spec.agg.add(j);
@@ -318,30 +374,46 @@ unsafe fn cells_merge_chunk(
                 (*bs).mask.as_ptr()
             };
             let agg_off = *g_ref.off.add(j) as usize;
+            let acc_j = acc.add(j);
+            let plain_dst = if plain_base.is_null() {
+                ptr::null_mut()
+            } else {
+                plain_base.add(j)
+            };
             let call = &*a;
             match call.kind {
                 SAGG_COUNT | SAGG_COUNT_STAR => {
-                    for k in 0..count_us {
-                        let r = usize::from(*sel.add(k));
-                        if has_filter && ((*take.add(r >> 6) >> (r & 63)) & 1) == 0 {
-                            continue;
-                        }
-                        let dst = loc.dst_at(slots, k, j, agg_off);
-                        let src = acc.add(r * naggs + j);
-                        (*dst).n += (*src).n;
-                        (*dst).aux += (*src).aux;
+                    if !plain_dst.is_null() {
+                        let (mut dn, mut daux) = ((*plain_dst).n, (*plain_dst).aux);
+                        for_each_row!(has_filter, take, acc_j, |_k: usize, src: *const CAggAcc| {
+                            dn += (*src).n;
+                            daux += (*src).aux;
+                        });
+                        (*plain_dst).n = dn;
+                        (*plain_dst).aux = daux;
+                    } else {
+                        for_each_row!(has_filter, take, acc_j, |k: usize, src: *const CAggAcc| {
+                            let dst = (*ext_ptrs.add(k)).add(agg_off).cast::<CAggAcc>();
+                            (*dst).n += (*src).n;
+                            (*dst).aux += (*src).aux;
+                        });
                     }
                 }
                 SAGG_COUNT_DISTINCT => {
-                    for k in 0..count_us {
-                        let r = usize::from(*sel.add(k));
-                        if has_filter && ((*take.add(r >> 6) >> (r & 63)) & 1) == 0 {
-                            continue;
-                        }
-                        let dst = loc.dst_at(slots, k, j, agg_off);
-                        let src = acc.add(r * naggs + j);
-                        (*dst).v0 = (*dst).v0.wrapping_add((*src).v0);
-                        (*dst).aux |= (*src).aux;
+                    if !plain_dst.is_null() {
+                        let (mut dv0, mut daux) = ((*plain_dst).v0, (*plain_dst).aux);
+                        for_each_row!(has_filter, take, acc_j, |_k: usize, src: *const CAggAcc| {
+                            dv0 = dv0.wrapping_add((*src).v0);
+                            daux |= (*src).aux;
+                        });
+                        (*plain_dst).v0 = dv0;
+                        (*plain_dst).aux = daux;
+                    } else {
+                        for_each_row!(has_filter, take, acc_j, |k: usize, src: *const CAggAcc| {
+                            let dst = (*ext_ptrs.add(k)).add(agg_off).cast::<CAggAcc>();
+                            (*dst).v0 = (*dst).v0.wrapping_add((*src).v0);
+                            (*dst).aux |= (*src).aux;
+                        });
                     }
                 }
                 k if is_gen_kind(k) || is_ext_call(k, call.arg.typid) => {
@@ -350,10 +422,13 @@ unsafe fn cells_merge_chunk(
                         if has_filter && ((*take.add(r >> 6) >> (r & 63)) & 1) == 0 {
                             continue;
                         }
-                        let dst = loc.dst_at(slots, k, j, agg_off);
-                        let src = acc.add(r * naggs + j);
+                        let dst = if !plain_dst.is_null() {
+                            plain_dst
+                        } else {
+                            (*ext_ptrs.add(k)).add(agg_off).cast::<CAggAcc>()
+                        };
                         crate::guard::call_host(|__eb| {
-                            sift_r3_cells_merge_acc(g, a, dst, src, __eb)
+                            sift_r3_cells_merge_acc(g, a, dst, acc_j.add(r * naggs), __eb)
                         })?;
                     }
                 }
@@ -361,28 +436,57 @@ unsafe fn cells_merge_chunk(
                     let op =
                         classify_acc_op(kind, call.arg.typid, call.arg.derive, agg_exact_float());
                     let nmask = nan_mask(agg_nan_op_index(kind, call.arg.typid));
-                    macro_rules! dispatch_op {
-                        ($op:expr) => {
-                            (merge_rows_op(
-                                g, a, &loc, slots, sel, take, has_filter, acc, naggs, j, agg_off,
-                                count_us, $op, nmask,
-                            ))?
-                        };
-                    }
                     match op {
-                        AccOp::SumInt => dispatch_op!(AccOp::SumInt),
-                        AccOp::SumF64 => dispatch_op!(AccOp::SumF64),
-                        AccOp::SumF64Row => dispatch_op!(AccOp::SumF64Row),
-                        AccOp::SumWide => dispatch_op!(AccOp::SumWide),
-                        AccOp::MinInt => dispatch_op!(AccOp::MinInt),
-                        AccOp::MaxInt => dispatch_op!(AccOp::MaxInt),
-                        AccOp::MinF64 => dispatch_op!(AccOp::MinF64),
-                        AccOp::MaxF64 => dispatch_op!(AccOp::MaxF64),
-                        AccOp::ArgMax => dispatch_op!(AccOp::ArgMax),
-                        AccOp::ArgMin => dispatch_op!(AccOp::ArgMin),
-                        AccOp::Count => dispatch_op!(AccOp::Count),
-                        AccOp::CountPiece => dispatch_op!(AccOp::CountPiece),
+                        AccOp::SumInt => {
+                            if !plain_dst.is_null() {
+                                for_each_row!(
+                                    has_filter,
+                                    take,
+                                    acc_j,
+                                    |_k: usize, src: *const CAggAcc| merge_sum_int_acc(plain_dst, src)
+                                );
+                            } else {
+                                for_each_row!(
+                                    has_filter,
+                                    take,
+                                    acc_j,
+                                    |k: usize, src: *const CAggAcc| {
+                                        let dst = (*ext_ptrs.add(k)).add(agg_off).cast::<CAggAcc>();
+                                        merge_sum_int_acc(dst, src);
+                                    }
+                                );
+                            }
+                        }
+                        AccOp::SumF64 => {
+                            if !plain_dst.is_null() {
+                                let dst = &mut *plain_dst.cast::<Acc>();
+                                for_each_row!(
+                                    has_filter,
+                                    take,
+                                    acc_j,
+                                    |_k: usize, src: *const CAggAcc| {
+                                        fsum_combine(dst, &*src.cast::<Acc>(), nmask);
+                                    }
+                                );
+                            } else {
+                                for_each_row!(
+                                    has_filter,
+                                    take,
+                                    acc_j,
+                                    |k: usize, src: *const CAggAcc| {
+                                        let dst = &mut *(*ext_ptrs.add(k))
+                                            .add(agg_off)
+                                            .cast::<Acc>();
+                                        fsum_combine(dst, &*src.cast::<Acc>(), nmask);
+                                    }
+                                );
+                            }
+                        }
                         AccOp::None => {}
+                        other => merge_rows_op(
+                            g, a, plain_dst, ext_ptrs, sel, take, has_filter, is_dense, acc_j,
+                            naggs, agg_off, count_us, other, nmask,
+                        )?,
                     }
                 }
             }

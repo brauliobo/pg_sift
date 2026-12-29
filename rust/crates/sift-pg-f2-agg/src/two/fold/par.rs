@@ -24,9 +24,11 @@ use crate::two::shared::cache::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
+use sift_abi::agg::SAGG_AVG;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::key_buf::{KeyBuf, KeyPart};
+use sift_f2_agg::preagg::{IntMeasInput, MeasAccResult, try_int_meas_acc};
 use sift_f2_agg::scan::sink_pull::{SVEC_BOOL, SVEC_I32, SVEC_STRVIEW};
 use sift_f2_agg::two_preagg::comp_exec::{
     STWO_AGG_BIN_COUNT, STWO_AGG_DIM_COUNT, STWO_AGG_ELEM_CNT_COL, STWO_AGG_ELEM_CNT_STAR,
@@ -155,6 +157,114 @@ pub(crate) unsafe fn two_agg_desc_at(
         }
     }
 }
+const SIFT_PM_SPECIAL_MASK: u32 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 7);
+
+#[inline]
+fn fsum_put_finite(a: &mut CAggAcc, x: f64) {
+    if x == 0.0 {
+        if !x.is_sign_negative() {
+            a.n = ((a.n as u64) | (8u64 << 56)) as i64;
+        }
+        return;
+    }
+    let top = sift_vec::fsum::fsum_top_of(x);
+    let cur = ((((a.n as u64) >> 48) & 0xff) as i32) - 1;
+    let use_top = if top > cur {
+        if cur >= 0 {
+            let delta = top - cur;
+            let c = [a.v0 as i64, a.v1, a.aux];
+            a.v0 = (if delta == 0 { c[0] } else { 0 }) as u64;
+            a.v1 = if delta <= 1 { c[(1 - delta) as usize] } else { 0 };
+            a.aux = if delta <= 2 { c[(2 - delta) as usize] } else { 0 };
+        }
+        a.n = (((a.n as u64) & !(0xffu64 << 48)) | (((top + 1) as u64) << 48)) as i64;
+        top
+    } else {
+        cur
+    };
+    let d = sift_vec::fsum::fsum_split_cols(x, use_top);
+    a.v0 = ((a.v0 as i64) + d[0]) as u64;
+    a.v1 += d[1];
+    a.aux += d[2];
+}
+
+#[inline]
+fn group_acc_of_f64_sum_finite(
+    hi: f64,
+    lo: f64,
+    n: i64,
+    exact_float: bool,
+    out: &mut CAggAcc,
+) {
+    out.n = n;
+    out.v0 = 0;
+    out.v1 = 0;
+    out.aux = 0;
+    if exact_float {
+        out.v0 = (hi + lo).to_bits();
+    } else {
+        fsum_put_finite(out, hi);
+        fsum_put_finite(out, lo);
+    }
+}
+
+unsafe fn two_try_meas_acc(
+    ctx: &CTwoPreaggCtx,
+    j: usize,
+    desc: &TwoAggDesc,
+    pm: *const crate::preagg::cells::CSiftPreaggMeasure,
+    exact_float: bool,
+    acc: &mut CAggAcc,
+) -> bool {
+    unsafe {
+        let pmr = &*pm;
+        if desc.arg_cls == SAGG_C_F64 {
+            if pmr.count_nonnull == 0 {
+                return true;
+            }
+            if (pmr.flags & SIFT_PM_SPECIAL_MASK) == 0
+                && (desc.outer_kind == SAGG_SUM || desc.outer_kind == SAGG_AVG)
+            {
+                let f = pmr.u.f;
+                if f.sum_hi.is_finite() && f.sum_lo.is_finite() {
+                    group_acc_of_f64_sum_finite(
+                        f.sum_hi,
+                        f.sum_lo,
+                        pmr.count_nonnull as i64,
+                        exact_float,
+                        acc,
+                    );
+                    return true;
+                }
+            }
+            let oa = (*ctx.outer_spec).agg.add(j).cast::<u8>();
+            return sift_agg_preagg_try_meas_acc(oa.cast(), pm, acc);
+        }
+        let im = pmr.u.i;
+        match try_int_meas_acc(
+            desc.outer_kind,
+            IntMeasInput {
+                count_nonnull: pmr.count_nonnull,
+                sum_lo: im.sum_lo,
+                sum_hi: im.sum_hi,
+                min_i: im.min_i,
+                max_i: im.max_i,
+            },
+        ) {
+            MeasAccResult::Direct { n, v0, v1 } => {
+                acc.n = n;
+                acc.v0 = v0;
+                acc.v1 = v1;
+                true
+            }
+            _ => {
+                let oa = (*ctx.outer_spec).agg.add(j).cast::<u8>();
+                sift_agg_preagg_try_meas_acc(oa.cast(), pm, acc)
+            }
+        }
+    }
+}
+
 pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
     ctx: &CTwoPreaggCtx,
     pb: &CTwoPartBind,
@@ -205,21 +315,20 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
                     acc.n = (*meas_ptr(desc.meas)).count_nonnull as i64;
                 }
                 STWO_AGG_FACT_AVG => {
-                    let oa = (*ctx.outer_spec).agg.add(j).cast::<u8>();
-                    if !sift_agg_preagg_try_meas_acc(oa.cast(), meas_ptr(desc.meas), acc) {
+                    if !two_try_meas_acc(ctx, j, desc, meas_ptr(desc.meas), exact_float, acc) {
                         return false;
                     }
                 }
                 STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_MINMAX => {
-                    let oa = (*ctx.outer_spec).agg.add(j).cast::<u8>();
-                    if !sift_agg_preagg_try_meas_acc(oa.cast(), pag_measure(grp, desc.meas), acc) {
+                    if !two_try_meas_acc(ctx, j, desc, pag_measure(grp, desc.meas), exact_float, acc)
+                    {
                         return false;
                     }
                 }
                 STWO_AGG_ELEM_SUM_AVG => {
                     let fnn = (*meas_ptr(desc.meas)).count_nonnull;
-                    let oa = (*ctx.outer_spec).agg.add(j).cast::<u8>();
-                    if !sift_agg_preagg_try_meas_acc(oa.cast(), pag_measure(grp, desc.meas), acc) {
+                    if !two_try_meas_acc(ctx, j, desc, pag_measure(grp, desc.meas), exact_float, acc)
+                    {
                         return false;
                     }
                     if desc.arg_cls == SAGG_C_F64 && !exact_float {
