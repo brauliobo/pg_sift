@@ -287,13 +287,12 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
                 sift_fsm_meta_pool_drain(open.index);
             }
             let step_more = step == SIFT_MSTEP_MORE;
-            if should_reclaim_after_step(
-                changed,
-                step_more,
-                spent,
-                fresh_tail,
-                !step_more && sift_host_derived_tail_shrink_standby(open.index),
-            ) {
+            let standby_ok = !step_more
+                && changed
+                && !spent
+                && !fresh_tail
+                && sift_host_derived_tail_shrink_standby(open.index);
+            if should_reclaim_after_step(changed, step_more, spent, fresh_tail, standby_ok) {
                 sift_fsm_reclaim_maintenance(open.index);
             }
             if res.is_null() && step == SIFT_MSTEP_DONE && derived_reclaim_due(open.index) {
