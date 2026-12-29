@@ -146,8 +146,7 @@ unsafe fn sift_part_read_granule(
     unsafe { crate::f2::preagg::common::sift_part_read_granule(rel, part.cast(), g, gd_out.cast()) }
 }
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
-use crate::f2::preagg::common::sift_crc32c;
-use crate::f2::preagg::common::sift_granule_ints;
+use crate::f2::preagg::common::{sift_crc32c, sift_granule_ints};
 use crate::f2::preagg::derived_run::sift_col_meta_read;
 #[inline]
 fn decode_varint32(buf: &[u8]) -> Option<u32> {

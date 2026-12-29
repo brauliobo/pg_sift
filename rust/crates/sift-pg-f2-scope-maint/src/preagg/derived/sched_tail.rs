@@ -178,14 +178,14 @@ pub(crate) unsafe fn sift_derived_plan_idle_tail_cands(
         else {
             return false;
         };
-        {
-            *cut_io = plan.cut;
-            let ko = opt_slice_mut(kept_idx_out, plan.kept_indices.len());
-            for (dst, &idx) in ko.iter_mut().zip(plan.kept_indices.iter()) {
-                *dst = idx as i32;
-            }
-            *nkept_out = plan.kept_indices.len() as i32;
+
+        *cut_io = plan.cut;
+        let ko = opt_slice_mut(kept_idx_out, plan.kept_indices.len());
+        for (dst, &idx) in ko.iter_mut().zip(plan.kept_indices.iter()) {
+            *dst = idx as i32;
         }
+        *nkept_out = plan.kept_indices.len() as i32;
+
         true
     }
 }

@@ -52,102 +52,102 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                     entered = false;
                     return Ok(());
                 };
-                {
-                    let sh = lf[0] as *mut DerivedParallelC;
-                    let base_p = lf[1] as *mut u8;
-                    let records = base_p
-                        .add(at.records_off as usize)
-                        .cast::<SiftDerivedRecord>();
-                    let dirty = base_p
-                        .add(at.ranges_off as usize)
-                        .cast::<crate::f2::preagg::derived::dirty::SiftPreaggDirtyRange>();
-                    let priors = base_p
-                        .add(at.priors_off as usize)
-                        .cast::<SiftDerivedRecord>();
-                    ptr::write(
-                        sh.cast::<ParCommonHead>(),
-                        ParCommonHead {
-                            heapoid: 0,
-                            indexoid,
-                            concurrent: false,
-                            _pad: [0; 3],
-                        },
+
+                let sh = lf[0] as *mut DerivedParallelC;
+                let base_p = lf[1] as *mut u8;
+                let records = base_p
+                    .add(at.records_off as usize)
+                    .cast::<SiftDerivedRecord>();
+                let dirty = base_p
+                    .add(at.ranges_off as usize)
+                    .cast::<crate::f2::preagg::derived::dirty::SiftPreaggDirtyRange>();
+                let priors = base_p
+                    .add(at.priors_off as usize)
+                    .cast::<SiftDerivedRecord>();
+                ptr::write(
+                    sh.cast::<ParCommonHead>(),
+                    ParCommonHead {
+                        heapoid: 0,
+                        indexoid,
+                        concurrent: false,
+                        _pad: [0; 3],
+                    },
+                );
+                (*sh).refresh_heap = heapoid;
+                (*sh).has_files = false;
+                sift_rs_derived_par_init_shared(
+                    sh,
+                    rel_oid((*base).rel.cast()),
+                    n,
+                    0,
+                    (*split).ndirty,
+                    (*split).npriors,
+                    0,
+                    share as u64,
+                    record_cap,
+                    has_patched,
+                    false,
+                    previous,
+                    build,
+                    lookup_view,
+                    view_bytes,
+                );
+                ptr::copy_nonoverlapping(parts, base_p.cast(), n as usize);
+                ptr::copy_nonoverlapping((*split).dirty, dirty, (*split).ndirty as usize);
+                if (*split).npriors > 0 {
+                    ptr::copy_nonoverlapping(
+                        (*split).priors.cast(),
+                        priors,
+                        (*split).npriors as usize,
                     );
-                    (*sh).refresh_heap = heapoid;
-                    (*sh).has_files = false;
-                    sift_rs_derived_par_init_shared(
-                        sh,
-                        rel_oid((*base).rel.cast()),
-                        n,
-                        0,
-                        (*split).ndirty,
-                        (*split).npriors,
-                        0,
-                        share as u64,
-                        record_cap,
-                        has_patched,
-                        false,
-                        previous,
-                        build,
-                        lookup_view,
-                        view_bytes,
-                    );
-                    ptr::copy_nonoverlapping(parts, base_p.cast(), n as usize);
-                    ptr::copy_nonoverlapping((*split).dirty, dirty, (*split).ndirty as usize);
-                    if (*split).npriors > 0 {
-                        ptr::copy_nonoverlapping(
-                            (*split).priors.cast(),
+                }
+                entered = false;
+                live = par_launch_workers(ldr, index, nworkers)?;
+                entered = live;
+                if live {
+                    let saved_budget = (*build).budget;
+                    let mut eb = sift_abi::SiftErrBuf::default();
+                    let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+                        sift_rs_derived_par_build_dirty_ranges(
+                            sh,
+                            parts,
+                            dirty,
                             priors,
-                            (*split).npriors as usize,
+                            heap,
+                            index,
+                            base,
+                            spec,
+                            build,
+                            ptr::null_mut(),
                         );
+                    });
+                    (*build).budget = saved_budget;
+                    sift_pg_base::pg::error::check_status(st, &eb)?;
+                    sift_pdl_pg_par_wait(ldr)?;
+                    #[cfg(feature = "testing")]
+                    {
+                        sift_pdl_pg_test_phase_wait(141)?;
                     }
-                    entered = false;
-                    live = par_launch_workers(ldr, index, nworkers)?;
-                    entered = live;
-                    if live {
-                        let saved_budget = (*build).budget;
-                        let mut eb = sift_abi::SiftErrBuf::default();
-                        let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
-                            sift_rs_derived_par_build_dirty_ranges(
-                                sh,
-                                parts,
-                                dirty,
-                                priors,
-                                heap,
-                                index,
-                                base,
-                                spec,
-                                build,
-                                ptr::null_mut(),
-                            );
-                        });
-                        (*build).budget = saved_budget;
-                        sift_pg_base::pg::error::check_status(st, &eb)?;
-                        sift_pdl_pg_par_wait(ldr)?;
-                        #[cfg(feature = "testing")]
-                        {
-                            sift_pdl_pg_test_phase_wait(141)?;
-                        }
-                        let pid = derived_part_id_rs(index.cast());
-                        let st2 = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
-                            sift_rs_derived_par_collect_shared(
-                                sh,
-                                records,
-                                (*split).priors.cast(),
-                                (*split).npriors,
-                                pid,
-                                build,
-                                true,
-                            );
-                        });
-                        sift_pg_base::pg::error::check_status(st2, &eb)?;
-                        #[cfg(feature = "testing")]
-                        {
-                            sift_pdl_leader(ldr, lf.as_mut_ptr().cast());
-                            crate::host::sift_f2_build_set_derived_workers(lf[4] as i32);
-                        }
+                    let pid = derived_part_id_rs(index.cast());
+                    let st2 = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+                        sift_rs_derived_par_collect_shared(
+                            sh,
+                            records,
+                            (*split).priors.cast(),
+                            (*split).npriors,
+                            pid,
+                            build,
+                            true,
+                        );
+                    });
+                    sift_pg_base::pg::error::check_status(st2, &eb)?;
+                    #[cfg(feature = "testing")]
+                    {
+                        sift_pdl_leader(ldr, lf.as_mut_ptr().cast());
+                        crate::host::sift_f2_build_set_derived_workers(lf[4] as i32);
                     }
                 }
+
                 Ok(())
             })();
             par_finish_leader(index, ldr, entered, run_res)?;

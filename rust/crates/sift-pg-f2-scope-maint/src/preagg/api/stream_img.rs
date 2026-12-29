@@ -32,8 +32,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PCUBE_ELEMENTS;
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 /* ---- 2. V2 builder & streaming API replacing col/f2/preagg/v2.c ---- */
 #[unsafe(no_mangle)]

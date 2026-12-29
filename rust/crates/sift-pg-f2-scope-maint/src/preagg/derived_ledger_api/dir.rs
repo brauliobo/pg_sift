@@ -52,10 +52,6 @@ pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_preagg_verdict_certify,
 };
 pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-pub(super) use crate::f2::preagg::trampoline::{
-    sift_derived_bsort_next_try, sift_derived_rec_get_try, sift_host_derived_dir_spool_put_try,
-    sift_host_derived_retire_put_try,
-};
 pub(super) use crate::host::sift_bsort_end;
 use crate::host::{host_alloc_bytes, sift_fsm_release_part_quiet};
 use crate::preagg::derived::abi::{
@@ -64,8 +60,7 @@ use crate::preagg::derived::abi::{
 };
 use crate::preagg::derived::io::SiftDerivedIoHostC;
 use crate::preagg::derived::io_read::{
-    SiftCursorNodeOutC, SiftRecPutTryFn, sift_rs_derived_cursor_read_node_io,
-    sift_rs_derived_dir_read_io,
+    SiftCursorNodeOutC, sift_rs_derived_cursor_read_node_io, sift_rs_derived_dir_read_io,
 };
 use crate::preagg::derived::ops::{
     SiftExtentC, sift_rs_derived_fence_compare, sift_rs_derived_tree_shape_levels,
@@ -608,11 +603,6 @@ pub unsafe extern "C" fn sift_derived_dir_read(
         let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
         let host = sift_derived_io_host_make(io.as_mut_ptr(), index, ptr::null_mut());
         let (mut pg_read, mut ep_read) = (0u64, 0u64);
-        let sink_put: Option<SiftRecPutTryFn> = if (*ledger).input.is_null() {
-            None
-        } else {
-            Some(sift_host_derived_dir_spool_put_try)
-        };
         crate::pg_result(index, || {
             sift_rs_derived_dir_read_io(
                 &host,
@@ -626,7 +616,6 @@ pub unsafe extern "C" fn sift_derived_dir_read(
                 header_only,
                 first,
                 (*ledger).input,
-                sink_put,
                 ledger,
                 &mut pg_read,
                 &mut ep_read,

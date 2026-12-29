@@ -6,8 +6,9 @@ use super::plan::{
 };
 use crate::abi::consts::MAX_ALLOC_SIZE;
 use crate::c::sift_host_alloc;
-use crate::f2::consts::SIFT_PREAGG_COND_COUNT_STAR;
-use crate::f2::consts::{SIFT_PAG_COND_MAGIC, SIFT_PREAGG_COND_MAX_STREAMS};
+use crate::f2::consts::{
+    SIFT_PAG_COND_MAGIC, SIFT_PREAGG_COND_COUNT_STAR, SIFT_PREAGG_COND_MAX_STREAMS,
+};
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::SIFT_PAG_COND_VERSION;
 use crate::host::{host_alloc_bytes, host_free_ptr};

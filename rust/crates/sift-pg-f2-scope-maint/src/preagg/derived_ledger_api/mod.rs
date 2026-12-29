@@ -8,7 +8,6 @@ pub(super) use crate::f2::preagg::derived_run::{
 };
 pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_too_many_parts;
-pub(super) use crate::f2::preagg::trampoline::sift_derived_rec_get_try;
 use sift_pg_base::pg::frame::global as pg_global;
 pub mod chain_io;
 pub mod dir;
@@ -22,7 +21,6 @@ use crate::preagg::derived::abi::{
     SiftDerivedSourcePart,
 };
 use crate::preagg::derived::budget::{sift_derived_budget_hit, sift_derived_progress_carried};
-use crate::preagg::derived::io::SiftRecGetTryFn;
 use crate::preagg::derived::io_read::{
     SiftFinishSourceOutC, sift_rs_derived_finish_source, sift_rs_derived_granule_pos_io,
     sift_rs_derived_ledgers_equal_io, sift_rs_derived_lower_io,
@@ -185,11 +183,8 @@ pub unsafe extern "C" fn sift_derived_lower(
         }
     }
     let mut pos: c_int = 0;
-    let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
     unsafe {
-        pg_global::result(|| {
-            sift_rs_derived_lower_io(ledger.cast_mut(), get_fn, target_gen, &mut pos)
-        });
+        pg_global::result(|| sift_rs_derived_lower_io(ledger.cast_mut(), target_gen, &mut pos));
     }
     pos
 }
@@ -256,8 +251,7 @@ pub unsafe fn sift_derived_granule_record(
             return sift_derived_record(ledger, src_gen);
         }
         let mut lo: c_int = 0;
-        let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
-        pg_global::result(|| sift_rs_derived_granule_pos_io(ledger, get_fn, src_gen, g, &mut lo));
+        pg_global::result(|| sift_rs_derived_granule_pos_io(ledger, src_gen, g, &mut lo));
         record_at(ledger, lo, src_gen)
     }
 }
@@ -382,8 +376,7 @@ pub(crate) unsafe fn derived_same_records(
             sift_spool_rewind((*out_p).records.cast());
         }
         let mut same = false;
-        let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
-        pg_global::result(|| sift_rs_derived_ledgers_equal_io(a, b, get_fn, false, &mut same));
+        pg_global::result(|| sift_rs_derived_ledgers_equal_io(a, b, false, &mut same));
         same
     }
 }

@@ -80,49 +80,45 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
             limit: ng,
             nset: 0,
         };
-        {
-            let _ = sift_rdep_lookup_i64(
-                rdep_data.cast(),
-                rdep_len,
-                SIFT_RDEP_DOMAIN_CANDIDATE_ONLY,
-                0,
-                0,
-                Some(crate::host::sift_rdep_mark_bm),
-                (&raw mut ctx).cast(),
-            );
-        }
+
+        let _ = sift_rdep_lookup_i64(
+            rdep_data.cast(),
+            rdep_len,
+            SIFT_RDEP_DOMAIN_CANDIDATE_ONLY,
+            0,
+            0,
+            Some(crate::host::sift_rdep_mark_bm),
+            (&raw mut ctx).cast(),
+        );
+
         if !dv.entity_unchanged && dv.entity_ids.n > 0 && !dv.entity_ids.keys.is_null() {
             let keys = slice::from_raw_parts(dv.entity_ids.keys, dv.entity_ids.n as usize);
             for &k in keys {
-                {
-                    let _ = sift_rdep_lookup_i64(
-                        rdep_data.cast(),
-                        rdep_len,
-                        SIFT_RDEP_DOMAIN_LOOKUP_ENTITY,
-                        spec64,
-                        k,
-                        Some(crate::host::sift_rdep_mark_bm),
-                        (&raw mut ctx).cast(),
-                    );
-                }
+                let _ = sift_rdep_lookup_i64(
+                    rdep_data.cast(),
+                    rdep_len,
+                    SIFT_RDEP_DOMAIN_LOOKUP_ENTITY,
+                    spec64,
+                    k,
+                    Some(crate::host::sift_rdep_mark_bm),
+                    (&raw mut ctx).cast(),
+                );
             }
         }
         if !dv.lookup_unchanged && dv.map_hashes.n > 0 && !dv.map_hashes.keys.is_null() {
             let keys = slice::from_raw_parts(dv.map_hashes.keys, dv.map_hashes.n as usize);
             for &k in keys {
-                {
-                    let _ = sift_rdep_lookup_hash(SiftRdepLookupHashArgs {
-                        data: rdep_data.cast(),
-                        len: rdep_len,
-                        domain: SIFT_RDEP_DOMAIN_LOOKUP_MAP,
-                        binding_id: spec64,
-                        key_hash: k as u64,
-                        canon: ptr::null(),
-                        canon_len: 0,
-                        cb: Some(crate::host::sift_rdep_mark_bm),
-                        arg: (&raw mut ctx).cast(),
-                    });
-                }
+                let _ = sift_rdep_lookup_hash(SiftRdepLookupHashArgs {
+                    data: rdep_data.cast(),
+                    len: rdep_len,
+                    domain: SIFT_RDEP_DOMAIN_LOOKUP_MAP,
+                    binding_id: spec64,
+                    key_hash: k as u64,
+                    canon: ptr::null(),
+                    canon_len: 0,
+                    cb: Some(crate::host::sift_rdep_mark_bm),
+                    arg: (&raw mut ctx).cast(),
+                });
             }
         }
         #[cfg(feature = "testing")]

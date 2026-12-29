@@ -21,8 +21,7 @@ unsafe fn sift_derived_predicate_pass(
         )
     }
 }
-use crate::host::sift_dv_mask64;
-use crate::host::sift_rowbuf_new;
+use crate::host::{sift_dv_mask64, sift_rowbuf_new};
 #[inline]
 unsafe fn sift_cdi_resize_elem_arr(
     old: *mut c_void,

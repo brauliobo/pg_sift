@@ -2,8 +2,7 @@ use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
 use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_check_interrupts, sift_host_preagg_mem_commit,
 };
-use crate::host::sift_granule_state_read;
-use crate::host::sift_part_decoded_size;
+use crate::host::{sift_granule_state_read, sift_part_decoded_size};
 use sift_abi::handles::*;
 #[inline]
 unsafe fn sift_compact_lineage_read_desc(

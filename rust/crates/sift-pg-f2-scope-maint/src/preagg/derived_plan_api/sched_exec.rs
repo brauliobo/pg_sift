@@ -6,8 +6,7 @@ use crate::f2::preagg::pdl::derived_par::{
 #[cfg(feature = "testing")]
 use crate::host::sift_f2_build_add_derived_temp;
 use sift_abi::handles::SiftBlockSort;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 unsafe fn sift_bsort_begin_raw(

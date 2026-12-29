@@ -6,14 +6,11 @@ use crate::preagg::derived::abi::{
     SiftDerivedResumeCursor,
 };
 use crate::preagg::derived::epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
-use crate::preagg::derived::io::{
-    CPageHost, CRecReader, SiftDerivedIoHostC, SiftRecGetTryFn, err_from_buf,
-};
+use crate::preagg::derived::io::{CPageHost, CRecReader, SiftDerivedIoHostC};
 use crate::preagg::derived::ledger::from_wire_epoch;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_derived::host_io::dir_read::{
     DecodedDirRoot, DerivedRecSink, read_cursor_node_io, read_dir_io,
 };
@@ -24,21 +21,22 @@ use sift_f2_derived::host_io::ledger_queries::{
     ledgers_same_records_io, lower_bound_io, records_unsettled_carry_ok, retirement_diff_io,
 };
 use sift_host::SiftError;
-pub type SiftRecPutTryFn =
-    unsafe extern "C" fn(*mut c_void, *const u8, *mut SiftErrBuf) -> SiftStatus;
 struct CRecSink {
     ctx: *mut c_void,
-    put_fn: Option<SiftRecPutTryFn>,
     records_ptr: *mut SiftDerivedRecord,
     pos: usize,
 }
 impl DerivedRecSink for CRecSink {
     fn put_raw(&mut self, raw: &[u8; 384]) -> Result<(), SiftError> {
         unsafe {
-            if let Some(f) = self.put_fn {
-                let mut eb = SiftErrBuf::default();
-                let rc = f(self.ctx, raw.as_ptr(), &mut eb);
-                rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
+            if !self.ctx.is_null() {
+                sift_pg_base::pg::pg_try_call(|| {
+                    sift_pg_core::sys::runtime::spool::sift_spool_write(
+                        self.ctx.cast(),
+                        raw.as_ptr().cast(),
+                        size_of::<SiftDerivedRecord>(),
+                    );
+                })?;
             } else if !self.records_ptr.is_null() {
                 ptr::copy_nonoverlapping(
                     raw.as_ptr(),
@@ -115,7 +113,6 @@ pub(crate) unsafe fn sift_rs_derived_dir_read_io(
     header_only: bool,
     first_out: *mut SiftDerivedRecord,
     sink_ctx: *mut c_void,
-    sink_put: Option<SiftRecPutTryFn>,
     ledger: *mut SiftDerivedLedger,
     pages_read_out: &mut u64,
     epoch_pages_read_out: &mut u64,
@@ -124,7 +121,6 @@ pub(crate) unsafe fn sift_rs_derived_dir_read_io(
         let (mut h, rec_ptr) = (CPageHost(*host), (*ledger).records);
         let mut sink = CRecSink {
             ctx: sink_ctx,
-            put_fn: sink_put,
             records_ptr: rec_ptr,
             pos: 0,
         };
@@ -142,42 +138,41 @@ pub(crate) unsafe fn sift_rs_derived_dir_read_io(
             header_only,
             !first_out.is_null(),
         )?;
-        {
-            let led = &mut *ledger;
-            apply_decoded_root(led, &res.root);
-            if !res.epochs.is_empty() {
-                let ep_ptr =
-                    host_alloc_bytes(res.epochs.len() * size_of::<SiftDerivedEpoch>(), false)
-                        .cast::<SiftDerivedEpoch>();
-                let dst = opt_slice_mut(ep_ptr, res.epochs.len());
-                for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
-                    *d = from_wire_epoch(*e);
-                }
-                led.epochs = ep_ptr;
+
+        let led = &mut *ledger;
+        apply_decoded_root(led, &res.root);
+        if !res.epochs.is_empty() {
+            let ep_ptr = host_alloc_bytes(res.epochs.len() * size_of::<SiftDerivedEpoch>(), false)
+                .cast::<SiftDerivedEpoch>();
+            let dst = opt_slice_mut(ep_ptr, res.epochs.len());
+            for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
+                *d = from_wire_epoch(*e);
             }
-            if let Some(ref raw0) = res.first_record
-                && !first_out.is_null()
-            {
-                ptr::copy_nonoverlapping(raw0.as_ptr(), first_out.cast::<u8>(), 384);
-            }
-            if !header_only {
-                led.blocks = alloc_copy_slice(&res.blocks, true);
-                led.nblocks = res.blocks.len() as i32;
-                led.leaf_end = alloc_copy_slice(&res.leaf_ends, true);
-                led.nleaves = res.leaf_ends.len() as i32;
-                if !res.epoch_leaf_ends.is_empty() {
-                    led.epoch_leaf_end = alloc_copy_slice(&res.epoch_leaf_ends, false);
-                    led.epoch_nleaves = res.epoch_leaf_ends.len() as i32;
-                }
-                led.epochs_rev = res.epochs_rev;
-                led.n = res.nrecords as i32;
-                led.gens = res.gens;
-                led.has_batch_cd = res.has_batch_cd;
-                led.gens_valid = true;
-            }
-            *pages_read_out = res.pages_read;
-            *epoch_pages_read_out = res.epoch_pages_read;
+            led.epochs = ep_ptr;
         }
+        if let Some(ref raw0) = res.first_record
+            && !first_out.is_null()
+        {
+            ptr::copy_nonoverlapping(raw0.as_ptr(), first_out.cast::<u8>(), 384);
+        }
+        if !header_only {
+            led.blocks = alloc_copy_slice(&res.blocks, true);
+            led.nblocks = res.blocks.len() as i32;
+            led.leaf_end = alloc_copy_slice(&res.leaf_ends, true);
+            led.nleaves = res.leaf_ends.len() as i32;
+            if !res.epoch_leaf_ends.is_empty() {
+                led.epoch_leaf_end = alloc_copy_slice(&res.epoch_leaf_ends, false);
+                led.epoch_nleaves = res.epoch_leaf_ends.len() as i32;
+            }
+            led.epochs_rev = res.epochs_rev;
+            led.n = res.nrecords as i32;
+            led.gens = res.gens;
+            led.has_batch_cd = res.has_batch_cd;
+            led.gens_valid = true;
+        }
+        *pages_read_out = res.pages_read;
+        *epoch_pages_read_out = res.epoch_pages_read;
+
         Ok(())
     }
 }
@@ -238,65 +233,64 @@ pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
             wanted_gen,
             wanted_granule,
         )?;
-        {
-            if let Some(ref dr) = res.root {
-                apply_decoded_root(&mut *ledger, dr);
-                let s = &mut *shape;
-                s.keyed = dr.keyed;
-                s.v3 = dr.v3;
-                s.v4 = dr.v4;
-                s.fan = dr.fan as i32;
-                s.levels = dr.levels as i32;
-                s.npages = dr.npages as i32;
-                s.count = dr.count;
-                s.offset = dr.offset;
-            }
-            let cnt = if res.level > 0 {
-                if !res.v3_branches.is_empty() && !v3_branch_out.is_null() {
-                    let dst = opt_slice_mut(v3_branch_out, res.v3_branches.len());
-                    for (d, b) in dst.iter_mut().zip(res.v3_branches.iter()) {
-                        *d = DerivedBranchEntry {
-                            max_src_gen: b.max_src_gen,
-                            max_subkey: b.max_subkey,
-                            child_blk: b.child_blk,
-                            subtree_records: b.subtree_records,
-                        };
-                    }
-                    res.v3_branches.len() as i32
-                } else if !res.v2_branches.is_empty() && !v2_branch_out.is_null() {
-                    opt_slice_mut(v2_branch_out, res.v2_branches.len())
-                        .copy_from_slice(&res.v2_branches);
-                    res.v2_branches.len() as i32
-                } else {
-                    0
-                }
-            } else {
-                if res.store_leaf && !res.leaf_records.is_empty() && !leaf_out.is_null() {
-                    for (i, r) in res.leaf_records.iter().enumerate() {
-                        ptr::copy_nonoverlapping(r.as_ptr(), leaf_out.add(i).cast::<u8>(), 384);
-                    }
-                }
-                res.leaf_records.len() as i32
-            };
-            *node_out = SiftCursorNodeOutC {
-                level: res.level as i32,
-                count: cnt,
-                fence_first_gen: res.fence_first_gen,
-                fence_first_gran: res.fence_first_gran,
-                _pad0: 0,
-                fence_last_gen: res.fence_last_gen,
-                fence_last_end: res.fence_last_end,
-                store_leaf: res.store_leaf,
-                _pad1: [0; 7],
-                epoch_pages_read: res.epoch_pages_read,
-            };
+
+        if let Some(ref dr) = res.root {
+            apply_decoded_root(&mut *ledger, dr);
+            let s = &mut *shape;
+            s.keyed = dr.keyed;
+            s.v3 = dr.v3;
+            s.v4 = dr.v4;
+            s.fan = dr.fan as i32;
+            s.levels = dr.levels as i32;
+            s.npages = dr.npages as i32;
+            s.count = dr.count;
+            s.offset = dr.offset;
         }
+        let cnt = if res.level > 0 {
+            if !res.v3_branches.is_empty() && !v3_branch_out.is_null() {
+                let dst = opt_slice_mut(v3_branch_out, res.v3_branches.len());
+                for (d, b) in dst.iter_mut().zip(res.v3_branches.iter()) {
+                    *d = DerivedBranchEntry {
+                        max_src_gen: b.max_src_gen,
+                        max_subkey: b.max_subkey,
+                        child_blk: b.child_blk,
+                        subtree_records: b.subtree_records,
+                    };
+                }
+                res.v3_branches.len() as i32
+            } else if !res.v2_branches.is_empty() && !v2_branch_out.is_null() {
+                opt_slice_mut(v2_branch_out, res.v2_branches.len())
+                    .copy_from_slice(&res.v2_branches);
+                res.v2_branches.len() as i32
+            } else {
+                0
+            }
+        } else {
+            if res.store_leaf && !res.leaf_records.is_empty() && !leaf_out.is_null() {
+                for (i, r) in res.leaf_records.iter().enumerate() {
+                    ptr::copy_nonoverlapping(r.as_ptr(), leaf_out.add(i).cast::<u8>(), 384);
+                }
+            }
+            res.leaf_records.len() as i32
+        };
+        *node_out = SiftCursorNodeOutC {
+            level: res.level as i32,
+            count: cnt,
+            fence_first_gen: res.fence_first_gen,
+            fence_first_gran: res.fence_first_gran,
+            _pad0: 0,
+            fence_last_gen: res.fence_last_gen,
+            fence_last_end: res.fence_last_end,
+            store_leaf: res.store_leaf,
+            _pad1: [0; 7],
+            epoch_pages_read: res.epoch_pages_read,
+        };
+
         Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_derived_lower_io(
     ledger: *mut SiftDerivedLedger,
-    get_fn: SiftRecGetTryFn,
     target_gen: u64,
     pos_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -310,35 +304,28 @@ pub(crate) unsafe fn sift_rs_derived_lower_io(
                 l.hint_gen,
             )
         };
-        let mut r = CRecReader {
-            ctx: ledger.cast(),
-            get_fn,
-        };
+        let mut r = CRecReader(ledger);
         let pos = lower_bound_io(&mut r, n, hv, hp, hg, target_gen)?;
-        {
-            let l = &mut *ledger;
-            if n > 0 {
-                l.hint_pos = pos as i32;
-                l.hint_gen = target_gen;
-                l.hint_valid = true;
-            }
-            *pos_out = pos as i32;
+
+        let l = &mut *ledger;
+        if n > 0 {
+            l.hint_pos = pos as i32;
+            l.hint_gen = target_gen;
+            l.hint_valid = true;
         }
+        *pos_out = pos as i32;
+
         Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_derived_granule_pos_io(
     ledger: *const SiftDerivedLedger,
-    get_fn: SiftRecGetTryFn,
     src_gen: u64,
     granule: u32,
     pos_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let n = unsafe { (*ledger).n.max(0) as usize };
-    let mut r = CRecReader {
-        ctx: ledger.cast_mut().cast(),
-        get_fn,
-    };
+    let mut r = CRecReader(ledger.cast_mut());
     let pos = granule_record_pos_io(&mut r, n, src_gen, granule)?;
     *pos_out = pos as i32;
     Ok(())
@@ -346,19 +333,12 @@ pub(crate) unsafe fn sift_rs_derived_granule_pos_io(
 pub(crate) unsafe fn sift_rs_derived_ledgers_equal_io(
     a: *const SiftDerivedLedger,
     b: *const SiftDerivedLedger,
-    get_fn: SiftRecGetTryFn,
     payloads_only: bool,
     same_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let n = unsafe { (*a).n.max(0) as usize };
-    let mut ra = CRecReader {
-        ctx: a.cast_mut().cast(),
-        get_fn,
-    };
-    let mut rb = CRecReader {
-        ctx: b.cast_mut().cast(),
-        get_fn,
-    };
+    let mut ra = CRecReader(a.cast_mut());
+    let mut rb = CRecReader(b.cast_mut());
     let same = if payloads_only {
         ledgers_payloads_identical_io(&mut ra, &mut rb, n)?
     } else {
@@ -367,44 +347,41 @@ pub(crate) unsafe fn sift_rs_derived_ledgers_equal_io(
     *same_out = same;
     Ok(())
 }
-pub type SiftRetirePutFn =
-    unsafe extern "C" fn(*mut c_void, u64, *const u8, u32, *mut SiftErrBuf) -> SiftStatus;
-struct CRetireSink {
-    ctx: *mut c_void,
-    put: SiftRetirePutFn,
-}
+struct CRetireSink(*mut c_void);
 impl RetireDiffSink for CRetireSink {
     fn put_live_gen(&mut self, derived_gen: u64) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let rc = unsafe {
-            (self.put)(
-                self.ctx,
-                derived_gen,
-                ptr::from_ref(&derived_gen).cast::<u8>(),
-                8,
-                &mut eb,
-            )
-        };
-        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
-        Ok(())
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::f2::preagg::derived_host_plan::shims::sift_bsort_put_raw(
+                    self.0.cast(),
+                    derived_gen,
+                    ptr::from_ref(&derived_gen).cast::<u8>(),
+                    8,
+                );
+            })
+        }
     }
     fn put_retired_part(
         &mut self,
         derived_gen: u64,
         part_raw: &[u8; 312],
     ) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let rc = unsafe { (self.put)(self.ctx, derived_gen, part_raw.as_ptr(), 312, &mut eb) };
-        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
-        Ok(())
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::f2::preagg::derived_host_plan::shims::sift_bsort_put_raw(
+                    self.0.cast(),
+                    derived_gen,
+                    part_raw.as_ptr(),
+                    312,
+                );
+            })
+        }
     }
 }
 pub(crate) unsafe fn sift_rs_derived_retirement_diff_io(
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
-    get_fn: SiftRecGetTryFn,
     sink_ctx: *mut c_void,
-    sink_put: SiftRetirePutFn,
 ) -> Result<(), sift_host::SiftError> {
     let (cur_n, prev_n, lm) = unsafe {
         (
@@ -413,18 +390,9 @@ pub(crate) unsafe fn sift_rs_derived_retirement_diff_io(
             (*ledger).header.link_mode,
         )
     };
-    let mut cur_r = CRecReader {
-        ctx: ledger.cast_mut().cast(),
-        get_fn,
-    };
-    let mut prev_r = CRecReader {
-        ctx: previous.cast_mut().cast(),
-        get_fn,
-    };
-    let mut sink = CRetireSink {
-        ctx: sink_ctx,
-        put: sink_put,
-    };
+    let mut cur_r = CRecReader(ledger.cast_mut());
+    let mut prev_r = CRecReader(previous.cast_mut());
+    let mut sink = CRetireSink(sink_ctx);
     retirement_diff_io(&mut cur_r, cur_n, &mut prev_r, prev_n, lm, &mut sink)
 }
 #[derive(Copy, Clone, Debug, Default)]
@@ -495,17 +463,13 @@ pub(crate) fn sift_rs_derived_finish_source(
 }
 pub(crate) unsafe fn sift_rs_derived_unsettled_carry_ok(
     previous: *const SiftDerivedLedger,
-    get_fn: SiftRecGetTryFn,
     start_pos: c_int,
     src_gen: u64,
     by_granule: bool,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let n = unsafe { (*previous).n.max(0) as usize };
-    let mut r = CRecReader {
-        ctx: previous.cast_mut().cast(),
-        get_fn,
-    };
+    let mut r = CRecReader(previous.cast_mut());
     let ok = records_unsettled_carry_ok(&mut r, n, start_pos.max(0) as usize, src_gen, by_granule)?;
     *out_ok = ok;
     Ok(())
@@ -575,14 +539,14 @@ pub(crate) fn sift_rs_derived_eval_tail_cut(
         free_pct,
         move_blocks,
     });
-    {
-        if let Some(c) = res {
-            *cut_out = c;
-            *ok_out = true;
-        } else {
-            *ok_out = false;
-        }
+
+    if let Some(c) = res {
+        *cut_out = c;
+        *ok_out = true;
+    } else {
+        *ok_out = false;
     }
+
     Ok(())
 }
 pub(crate) fn sift_rs_derived_full_part_dirty_rows(

@@ -33,7 +33,6 @@ use sift_abi::format::SIFT_PCUBE_NULL_GROUPS;
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
 /* ---- 2. Merge & dictionary union replacing col/f2/preagg/merge.c ---- */
 pub unsafe extern "C" fn sift_preagg_merge_dictionary(
@@ -229,15 +228,11 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                     if p == 0 {
                         cube[ku] = shape;
                         sketches[ku] = (*src).sketches[ku];
-                        pg_global::call(|eb| {
-                            sift_rs_preagg_merge_groups_new(
-                                &cube[ku],
-                                sketches[ku].as_ptr(),
-                                (flags & SIFT_PAG_HAS_PACKED_DIST) != 0,
-                                &raw mut (*mg).rs,
-                                eb,
-                            )
-                        });
+                        (*mg).rs = sift_rs_preagg_merge_groups_new(
+                            &cube[ku],
+                            sketches[ku].as_ptr(),
+                            (flags & SIFT_PAG_HAS_PACKED_DIST) != 0,
+                        );
                     }
                     shape.max_groups_per_gran = cube[ku].max_groups_per_gran;
                     let sk_bytes =
@@ -266,13 +261,10 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                     }
                     for g in g0..(g0 + gn) {
                         let mut gran = CPreaggGran::default();
-                        let mut ok = false;
                         sift_host_preagg_check_interrupts();
                         sift_preagg_gran_read(inp.rel, src, k, g, &mut gran);
                         if gran.ncells == 0 {
-                            if !gran.cells.is_null() {
-                                sift_host_free(gran.cells);
-                            }
+                            sift_pg_base::guard::free_opt(gran.cells);
                             covered = false;
                             if by_granule {
                                 *first[ku].add((gout + 1) as usize) = *first[ku].add(gout as usize);
@@ -284,8 +276,9 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                             rel: inp.rel,
                             gran: &gran,
                         };
-                        pg_rs_call(inp.rel, |eb| {
-                            sift_rs_preagg_merge_granule(
+                        let mut ok = false;
+                        crate::pg_result(inp.rel, || {
+                            ok = sift_rs_preagg_merge_granule(
                                 (*mg).rs,
                                 gran.cells.cast(),
                                 gran.ncells,
@@ -297,9 +290,8 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                                 sift_preagg_pfree_cb,
                                 (&raw mut io).cast(),
                                 &mut ngroups,
-                                &mut ok,
-                                eb,
-                            )
+                            )?;
+                            Ok(())
                         });
                         sift_host_free(gran.cells);
                         if !ok {

@@ -53,14 +53,12 @@ use crate::f2::preagg::ops::SiftPartDictC;
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::guard::opt_slice;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
-use crate::host::sift_part_read_section_bytes;
-use crate::host::sift_part_section_length;
-use crate::host::sift_part_view_section;
 use crate::host::{
     host_alloc_bytes, sift_deps_pool_parse, sift_deps_ref_iter_init, sift_deps_ref_iter_next,
     sift_lookup_raw_open, sift_part_section, sift_rs_derived_list_validate_hdr,
     sift_rs_preagg_part_open_embedded,
 };
+use crate::host::{sift_part_read_section_bytes, sift_part_section_length, sift_part_view_section};
 use crate::shared::{
     CDerivedListBuildView, CDerivedListHdr, CLookupRawCubePart, CSecDirEntry, CSiftPart,
     SiftDepsRefIter, SiftDepsRefRec, copy_hdr_and_dicts,
@@ -95,14 +93,16 @@ fn hash_lookup_key(spec_sig: u32, key: &CDerivedLookupKey) -> i64 {
 }
 #[inline]
 unsafe fn entry_out_slice<'a>(entry: *const CDerivedLookupEntry, idx: usize) -> Option<&'a [u8]> {
-    if entry.is_null() {
-        return None;
-    }
-    let s = unsafe { (*entry).out[idx] };
-    if s.is_null() {
-        None
-    } else {
-        Some(unsafe { opt_slice(s.add(1).cast::<u8>(), (*s).len as usize) })
+    unsafe {
+        if entry.is_null() {
+            return None;
+        }
+        let s = (*entry).out[idx];
+        if s.is_null() {
+            None
+        } else {
+            Some(opt_slice(s.add(1).cast::<u8>(), (*s).len as usize))
+        }
     }
 }
 #[inline]
@@ -185,26 +185,27 @@ unsafe fn decode_prefix(
     h: *mut CDerivedListHdr,
     dict: *mut SiftPartDictC,
 ) -> *const c_char {
-    let bytes = unsafe { opt_slice(section.cast::<u8>(), size as usize) };
-    let (n_out, dicts) = match decode_derived_list_prefix(bytes, len, ncols) {
-        Ok(d) => d,
-        Err(DerivedPrefixErr::Truncated) => {
-            return c"the derived list header is truncated".as_ptr();
-        }
-        Err(DerivedPrefixErr::InvalidHeader) => {
-            return c"the derived list header has invalid fields".as_ptr();
-        }
-        Err(DerivedPrefixErr::PreaggOutOfBounds) => {
-            return c"the embedded pre-aggregate lies outside the derived list".as_ptr();
-        }
-        Err(DerivedPrefixErr::InvalidPredicate) => {
-            return c"the derived list predicate is invalid".as_ptr();
-        }
-        Err(DerivedPrefixErr::InvalidDict) => {
-            return c"a derived list dictionary is invalid".as_ptr();
-        }
-    };
     unsafe {
+        let bytes = opt_slice(section.cast::<u8>(), size as usize);
+        let (n_out, dicts) = match decode_derived_list_prefix(bytes, len, ncols) {
+            Ok(d) => d,
+            Err(DerivedPrefixErr::Truncated) => {
+                return c"the derived list header is truncated".as_ptr();
+            }
+            Err(DerivedPrefixErr::InvalidHeader) => {
+                return c"the derived list header has invalid fields".as_ptr();
+            }
+            Err(DerivedPrefixErr::PreaggOutOfBounds) => {
+                return c"the embedded pre-aggregate lies outside the derived list".as_ptr();
+            }
+            Err(DerivedPrefixErr::InvalidPredicate) => {
+                return c"the derived list predicate is invalid".as_ptr();
+            }
+            Err(DerivedPrefixErr::InvalidDict) => {
+                return c"a derived list dictionary is invalid".as_ptr();
+            }
+        };
+
         copy_hdr_and_dicts(
             section,
             h,
@@ -213,8 +214,9 @@ unsafe fn decode_prefix(
             |d| (d.n, d.off_pos, d.bytes_pos),
             dict,
         );
+
+        ptr::null()
     }
-    ptr::null()
 }
 pub unsafe fn sift_rs_derived_list_decode_api(
     section: *const c_void,

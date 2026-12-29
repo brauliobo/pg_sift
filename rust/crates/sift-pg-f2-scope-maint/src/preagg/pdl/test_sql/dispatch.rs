@@ -1,8 +1,7 @@
 //! Split submodule of `pdl_pg::test_sql`.
 
 use crate::preagg::pdl::test_sql::*;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 
 pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Result<u64, SiftError> {

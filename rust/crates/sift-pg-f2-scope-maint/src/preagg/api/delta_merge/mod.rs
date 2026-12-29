@@ -170,11 +170,12 @@ pub unsafe extern "C" fn sift_preagg_pfree_cb(ptr_val: *mut c_void) {
 }
 /* ---- 1. Delta subtraction & repatch replacing col/f2/preagg/delta.c ---- */
 unsafe fn gather_rows<T: Copy>(rows: &[u32], src: *const T, len: usize, dst: *mut T) {
-    let values = unsafe { core::slice::from_raw_parts(src.cast::<MaybeUninit<T>>(), len) };
-    let output =
-        unsafe { core::slice::from_raw_parts_mut(dst.cast::<MaybeUninit<T>>(), rows.len()) };
-    for (slot, &row) in output.iter_mut().zip(rows) {
-        *slot = values[row as usize];
+    unsafe {
+        let values = core::slice::from_raw_parts(src.cast::<MaybeUninit<T>>(), len);
+        let output = core::slice::from_raw_parts_mut(dst.cast::<MaybeUninit<T>>(), rows.len());
+        for (slot, &row) in output.iter_mut().zip(rows) {
+            *slot = values[row as usize];
+        }
     }
 }
 unsafe fn read_elem_col(

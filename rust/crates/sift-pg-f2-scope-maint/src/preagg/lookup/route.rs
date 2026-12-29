@@ -43,38 +43,40 @@ pub unsafe fn sift_plan_budget_charge(budget: *mut SiftPlanBudget, bytes: u64) -
     b.exhausted
 }
 pub unsafe fn sift_lookup_route_validate_header(sec: *const c_void, len: u64) -> *const c_char {
-    let Some(h) = (unsafe { crate::preagg::read_sec_pod::<SiftLookupRouteHdr>(sec, len) }) else {
-        return c"the lookup routing directory header is truncated".as_ptr();
-    };
-    if h.magic != SIFT_LOOKUP_ROUTE_MAGIC
-        || h.version != SIFT_LOOKUP_ROUTE_VERSION
-        || h.flags != 0
-        || h.payloads_off != size_of::<SiftLookupRouteHdr>() as u32
-    {
-        return c"the lookup routing directory header has invalid fields".as_ptr();
-    }
-    if u64::from(h.npayloads) > (len - u64::from(h.payloads_off)) / 8 {
-        return c"the lookup routing payload table exceeds the section".as_ptr();
-    }
-    let gens_end = u64::from(h.payloads_off) + u64::from(h.npayloads) * 8;
-    if h.rdep_len > 0 {
-        if u64::from(h.rdep_off) < align8(gens_end)
-            || u64::from(h.rdep_off) > len
-            || u64::from(h.rdep_len) > len - u64::from(h.rdep_off)
-        {
-            return c"the lookup routing reverse postings lie outside the section".as_ptr();
-        }
-        return unsafe {
-            sift_rdep_validate_header(
-                (sec.byte_add(h.rdep_off as usize)).cast(),
-                u64::from(h.rdep_len),
-            )
+    unsafe {
+        let Some(h) = crate::preagg::read_sec_pod::<SiftLookupRouteHdr>(sec, len) else {
+            return c"the lookup routing directory header is truncated".as_ptr();
         };
+        if h.magic != SIFT_LOOKUP_ROUTE_MAGIC
+            || h.version != SIFT_LOOKUP_ROUTE_VERSION
+            || h.flags != 0
+            || h.payloads_off != size_of::<SiftLookupRouteHdr>() as u32
+        {
+            return c"the lookup routing directory header has invalid fields".as_ptr();
+        }
+        if u64::from(h.npayloads) > (len - u64::from(h.payloads_off)) / 8 {
+            return c"the lookup routing payload table exceeds the section".as_ptr();
+        }
+        let gens_end = u64::from(h.payloads_off) + u64::from(h.npayloads) * 8;
+        if h.rdep_len > 0 {
+            if u64::from(h.rdep_off) < align8(gens_end)
+                || u64::from(h.rdep_off) > len
+                || u64::from(h.rdep_len) > len - u64::from(h.rdep_off)
+            {
+                return c"the lookup routing reverse postings lie outside the section".as_ptr();
+            }
+            return {
+                sift_rdep_validate_header(
+                    (sec.byte_add(h.rdep_off as usize)).cast(),
+                    u64::from(h.rdep_len),
+                )
+            };
+        }
+        if h.rdep_off != 0 || gens_end > len {
+            return c"the lookup routing directory offsets are invalid".as_ptr();
+        }
+        ptr::null()
     }
-    if h.rdep_off != 0 || gens_end > len {
-        return c"the lookup routing directory offsets are invalid".as_ptr();
-    }
-    ptr::null()
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lookup_route_validate(sec: *const c_void, len: u64) -> *const c_char {

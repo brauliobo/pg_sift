@@ -297,8 +297,7 @@ pub(crate) fn derived_scan_lookup_rs(c: *mut CDerivedListCache) -> Result<bool, 
     }
 }
 pub(super) fn strip_relabel(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let a = sift_pdl_pg_strip_relabel(n.cast());
-    Ok(a as *mut sift_abi::PgNode)
+    Ok(sift_pdl_pg_strip_relabel(n.cast()))
 }
 pub(super) fn index_col_matches(
     arg: *mut sift_abi::PgNode,

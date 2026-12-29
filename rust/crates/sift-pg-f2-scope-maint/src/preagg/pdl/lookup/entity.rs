@@ -1,6 +1,5 @@
 use crate::preagg::pdl::lookup::*;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
     entry: *mut CLookupDirtyView,
@@ -109,11 +108,9 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
             let opts = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
             let list = list_lookup_option_ptr(index.cast());
             if !lp.deps_loaded {
-                let mut eb = sift_abi::SiftErrBuf::default();
-                let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+                sift_pg_base::pg::pg_try_call(|| {
                     sift_derived_list_load_deps(lookup);
-                });
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                })?;
             }
             let bypass_only = !lp.deps_v2_hdr.is_null()
                 && (u32::from((*lp.deps_v2_hdr).flags) & SIFT_LDEP_HDR_BYPASS_ONLY) != 0;

@@ -6,8 +6,7 @@ pub(crate) use crate::host::{
     sift_fsm_reclaim_maintenance, sift_fsm_rehome_cut, sift_fsm_reusable_blocks,
     sift_fsm_slab_rehome_start, sift_maint_standby_blocks_tail,
 };
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_fsm_alloc_below(
@@ -68,9 +67,9 @@ pub(super) const SIFT_TAIL_SHRINK_FREE_PCT: u64 = 3;
 const SIFT_TAIL_PIECES_PCT: u64 = 5;
 use crate::f2::consts::{SIFT_TAIL_MAX_PIECES, SIFT_TAIL_MOVE_BLOCKS};
 pub(super) const SIFT_DERIVED_PRE_BLOAT_PCT: u64 = 25;
-use crate::f2::consts::SIFT_FSM_META_SLAB;
-use crate::f2::consts::SIFT_PT_FSM_SLABS;
-use crate::f2::consts::{SIFT_EXTLIST_CAP, SIFT_PT_PACKED_PART};
+use crate::f2::consts::{
+    SIFT_EXTLIST_CAP, SIFT_FSM_META_SLAB, SIFT_PT_FSM_SLABS, SIFT_PT_PACKED_PART,
+};
 pub(super) use crate::f2::preagg::common::{SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE};
 /// C-ABI mirror of `SiftDerivedPreReclaim` (`src/col/f2/derived/derived.h`, 3 bytes).
 #[repr(C)]

@@ -3,15 +3,14 @@ use super::dir::{
     DERIVED_ROOT_V3_SIZE, MemoryContextDelete, MemoryContextReset, MemoryContextSwitchTo,
     SIFT_F24_SCOPE_ABSORBED, SIFT_FSM_QUEUE_CAP, SIFT_ROCOMPAT_SCOPE_BASE_ROWS,
     SiftDerivedPgIoCtxC, entry_count, shape_of, sift_bsort_finish, sift_bsort_next_raw,
-    sift_derived_bsort_next_try, sift_derived_dir_read, sift_derived_io_host_make,
-    sift_derived_read_root_branches_raw, sift_derived_rec_get_try, sift_f2c_current_mem_ctx,
-    sift_fsm_release, sift_host_derived_bsort_begin, sift_host_derived_chain_read_first,
-    sift_host_derived_chain_read_full, sift_host_derived_corrupt,
-    sift_host_derived_ledger_write_below_pg, sift_host_derived_maint_budget_div,
-    sift_host_derived_meta_info, sift_host_derived_part_blocks,
+    sift_derived_dir_read, sift_derived_io_host_make, sift_derived_read_root_branches_raw,
+    sift_f2c_current_mem_ctx, sift_fsm_release, sift_host_derived_bsort_begin,
+    sift_host_derived_chain_read_first, sift_host_derived_chain_read_full,
+    sift_host_derived_corrupt, sift_host_derived_ledger_write_below_pg,
+    sift_host_derived_maint_budget_div, sift_host_derived_meta_info, sift_host_derived_part_blocks,
     sift_host_derived_part_extents_cost, sift_host_derived_preagg_verdict,
-    sift_host_derived_preagg_verdict_certify, sift_host_derived_retire_put_try,
-    sift_maint_page_write_cost, sift_mem_allocset_create, sift_spool_budget,
+    sift_host_derived_preagg_verdict_certify, sift_maint_page_write_cost, sift_mem_allocset_create,
+    sift_spool_budget,
 };
 #[cfg(feature = "testing")]
 use super::dir::{
@@ -24,19 +23,17 @@ use crate::preagg::derived::abi::{
 };
 use crate::preagg::derived::epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
 use crate::preagg::derived::io::{
-    SiftRecGetTryFn, SiftRecNextTryFn, err_from_buf, sift_rs_derived_dir_touched_pages,
-    sift_rs_derived_read_epoch_tree_io, sift_rs_derived_read_epochs_io,
-    sift_rs_derived_v2_v3_dir_write,
+    sift_rs_derived_dir_touched_pages, sift_rs_derived_read_epoch_tree_io,
+    sift_rs_derived_read_epochs_io, sift_rs_derived_v2_v3_dir_write,
 };
 use crate::preagg::derived::io_read::{
-    SiftRetirePutFn, sift_rs_derived_ledgers_equal_io, sift_rs_derived_retirement_diff_io,
+    sift_rs_derived_ledgers_equal_io, sift_rs_derived_retirement_diff_io,
 };
 use crate::preagg::derived::ops::SiftExtentC;
 use crate::preagg::derived::v4::sift_derived_dir_wants_v4;
 use crate::preagg::derived::v4_api::sift_derived_v4_dir_write;
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::format::{
     SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_INLINE_STREAM, SIFT_PART_FLAG_PACKED_SLOT,
@@ -275,16 +272,11 @@ unsafe fn read_ledger_rec(
         if !(*led).records.is_null() {
             return Ok(*(*led).records.add(idx));
         }
-        let mut rec = MaybeUninit::<SiftDerivedRecord>::zeroed();
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let rc = sift_derived_rec_get_try(
-            led.cast_mut().cast(),
-            idx as c_int,
-            rec.as_mut_ptr().cast::<u8>(),
-            &mut eb,
-        );
-        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
-        Ok(rec.assume_init())
+        sift_pg_base::pg::pg_try_call(|| {
+            let mut rec = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+            super::sift_derived_get(led.cast_mut(), idx as c_int, &mut rec);
+            rec
+        })
     }
 }
 
@@ -431,16 +423,15 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
             }
             let sort = sift_host_derived_bsort_begin(budget);
             let put_res: Result<(), sift_host::SiftError> = (|| {
-                let mut eb = sift_abi::SiftErrBuf::default();
                 for (dg, part) in &retired {
-                    let rc = sift_host_derived_retire_put_try(
-                        sort,
-                        *dg,
-                        ptr::from_ref(part).cast::<u8>(),
-                        size_of::<crate::shared::SiftPartDesc>() as u32,
-                        &mut eb,
-                    );
-                    rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
+                    sift_pg_base::pg::pg_try_call(|| {
+                        crate::f2::preagg::derived_host_plan::shims::sift_bsort_put_raw(
+                            sort.cast(),
+                            *dg,
+                            ptr::from_ref(part).cast::<u8>(),
+                            size_of::<crate::shared::SiftPartDesc>() as u32,
+                        );
+                    })?;
                 }
                 Ok(())
             })();
@@ -456,11 +447,7 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
         drop(live_gens);
         drop(retired);
         let sort = sift_host_derived_bsort_begin(budget);
-        let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
-        let put_fn: SiftRetirePutFn = sift_host_derived_retire_put_try;
-        pg_global::result(|| {
-            sift_rs_derived_retirement_diff_io(ledger, previous, get_fn, sort, put_fn)
-        });
+        pg_global::result(|| sift_rs_derived_retirement_diff_io(ledger, previous, sort));
         sift_bsort_finish(sort.cast());
         sort
     }
@@ -587,9 +574,8 @@ pub(crate) unsafe fn sift_derived_ledger_write_below(
             && (*ledger).header.total_linked_rows == (*previous).header.total_linked_rows
             && (*ledger).header.total_derived_bytes == (*previous).header.total_derived_bytes
         {
-            let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
             pg_global::result(|| {
-                sift_rs_derived_ledgers_equal_io(ledger, previous, get_fn, true, &mut reuse_syn)
+                sift_rs_derived_ledgers_equal_io(ledger, previous, true, &mut reuse_syn)
             });
         }
         sift_host_derived_ledger_write_below_pg(index, ledger, previous, parts, below, reuse_syn);
@@ -706,12 +692,11 @@ pub(crate) unsafe fn sift_derived_dir_write(
         let mut root_branches: *mut DerivedBranchEntry = ptr::null_mut();
         let mut nroot: c_int = 0;
         let out_p = (*ledger).output.cast::<CDerivedOutput>();
-        let (stream_ctx, stream_next): (*mut c_void, Option<SiftRecNextTryFn>) =
-            if !out_p.is_null() && (*out_p).records.is_null() {
-                ((*out_p).sort, Some(sift_derived_bsort_next_try))
-            } else {
-                (ptr::null_mut(), None)
-            };
+        let stream_ctx = if !out_p.is_null() && (*out_p).records.is_null() {
+            (*out_p).sort
+        } else {
+            ptr::null_mut()
+        };
         if validate && v3 && old.levels > 1 {
             nroot = entry_count(&old, old.levels - 1, 0);
             root_branches =
@@ -732,23 +717,12 @@ pub(crate) unsafe fn sift_derived_dir_write(
         }
         let mut reused = 0u64;
         let mut root = INVALID_BLOCK_NUMBER;
-        let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
-        let prev_get: Option<SiftRecGetTryFn> = if previous.is_null() {
-            None
-        } else {
-            Some(sift_derived_rec_get_try)
-        };
         crate::pg_result(index, || {
             sift_rs_derived_v2_v3_dir_write(
                 &host,
                 &*ledger,
                 previous,
-                ledger.cast_mut().cast(),
-                get_fn,
                 stream_ctx,
-                stream_next,
-                previous.cast_mut().cast(),
-                prev_get,
                 v3,
                 legacy_21,
                 validate,

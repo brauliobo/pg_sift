@@ -1,8 +1,7 @@
 pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 pub(crate) use crate::f2::preagg::pdl::derived_par::sift_derived_refresh_max_workers;
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_interrupts;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_derived_ops(index: *mut sift_abi::HostRel) -> *const c_void {

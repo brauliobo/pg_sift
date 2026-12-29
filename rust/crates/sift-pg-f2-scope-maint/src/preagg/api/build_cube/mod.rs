@@ -49,8 +49,7 @@ use crate::f2::consts::{
     SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_PAG_BUDGET_SLACK,
 };
 use crate::f2::preagg::api::am::sift_part_open_desc;
-use crate::f2::preagg::api::build_cd::sift_dv_read;
-use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
+use crate::f2::preagg::api::build_cd::{sift_dv_read, sift_part_granule_dir};
 use crate::f2::preagg::common::{
     MemoryContextDelete, MemoryContextReset, bms_next_member, sift_col_delta_part_map_free,
 };

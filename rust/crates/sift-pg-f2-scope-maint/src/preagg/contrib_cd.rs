@@ -180,12 +180,12 @@ pub unsafe fn sift_rs_preagg_contrib_serialize(
                 children: &chs,
             })
         };
-        {
-            let dst = host_alloc_bytes(raw.len().max(1), false);
-            sift_pg_base::guard::write_slice(dst, raw.as_ref());
-            *out_data = dst.cast();
-            *out_len = raw.len() as u64;
-        }
+
+        let dst = host_alloc_bytes(raw.len().max(1), false);
+        sift_pg_base::guard::write_slice(dst, raw.as_ref());
+        *out_data = dst.cast();
+        *out_len = raw.len() as u64;
+
         Ok(())
     }
 }
@@ -203,28 +203,28 @@ pub unsafe fn sift_rs_preagg_contrib_decode_children(
             opt_slice(raw, raw_len as usize)
         };
         let decoded = decode_contrib_children(slice);
-        {
-            if let Some(chs) = decoded {
-                let dst = opt_slice_mut(out_children, chs.len());
-                for (d, c) in dst.iter_mut().zip(chs.iter()) {
-                    *d = SiftPreaggContribChildC {
-                        logical_id: c.logical_id,
-                        derived_gen: c.derived_gen,
-                        src_gen_lo: c.src_gen_lo,
-                        src_gen_hi: c.src_gen_hi,
-                        block_ref: c.block_ref,
-                        stream_caps: c.stream_caps,
-                        key_lo: kb_to_c(&c.key_lo),
-                        key_hi: kb_to_c(&c.key_hi),
-                    };
-                }
-                *out_n = chs.len() as i32;
-                *out_ok = true;
-            } else {
-                *out_n = 0;
-                *out_ok = false;
+
+        if let Some(chs) = decoded {
+            let dst = opt_slice_mut(out_children, chs.len());
+            for (d, c) in dst.iter_mut().zip(chs.iter()) {
+                *d = SiftPreaggContribChildC {
+                    logical_id: c.logical_id,
+                    derived_gen: c.derived_gen,
+                    src_gen_lo: c.src_gen_lo,
+                    src_gen_hi: c.src_gen_hi,
+                    block_ref: c.block_ref,
+                    stream_caps: c.stream_caps,
+                    key_lo: kb_to_c(&c.key_lo),
+                    key_hi: kb_to_c(&c.key_hi),
+                };
             }
+            *out_n = chs.len() as i32;
+            *out_ok = true;
+        } else {
+            *out_n = 0;
+            *out_ok = false;
         }
+
         Ok(())
     }
 }
@@ -302,17 +302,17 @@ pub unsafe fn sift_rs_preagg_contrib_plan_buckets(
             plan_contrib_level_buckets(&bounds, ph, has_prev_root_at_lvl)
         };
         let n = buckets.len().min(cap.max(0) as usize);
-        {
-            let dst = opt_slice_mut(out_buckets, n);
-            for (d, b) in dst.iter_mut().zip(buckets.iter().take(n)) {
-                *d = SiftContribBucketC {
-                    start: b.start as i32,
-                    len: b.len as i32,
-                    prev_idx: b.prev_idx,
-                };
-            }
-            *out_nbuckets = n as i32;
+
+        let dst = opt_slice_mut(out_buckets, n);
+        for (d, b) in dst.iter_mut().zip(buckets.iter().take(n)) {
+            *d = SiftContribBucketC {
+                start: b.start as i32,
+                len: b.len as i32,
+                prev_idx: b.prev_idx,
+            };
         }
+        *out_nbuckets = n as i32;
+
         Ok(())
     }
 }
@@ -354,10 +354,10 @@ pub fn sift_rs_preagg_contrib_budget_ok(
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let nu = n.max(0) as usize;
-    {
-        let sl = child_nbytes;
-        *out_ok = contrib_node_within_budget(budget, nu, sl, fixed_per_child, blcksz);
-    }
+
+    let sl = child_nbytes;
+    *out_ok = contrib_node_within_budget(budget, nu, sl, fixed_per_child, blcksz);
+
     Ok(())
 }
 pub fn sift_rs_preagg_record_mergeable(
@@ -381,49 +381,49 @@ pub unsafe fn sift_rs_preagg_cd_upgrade_legacy(
             opt_slice(raw, raw_len as usize)
         };
         let decoded = decode_legacy_cd_sec(slice);
-        {
-            let Some(entries) = decoded else {
-                *out_sec = ptr::null_mut();
-                *out_ok = false;
-                return Ok(());
-            };
-            let n = entries.len();
-            let total = size_of::<SiftGranuleStateHeaderC>() + n * size_of::<SiftGranuleStateC>();
-            let buf = host_alloc_bytes(total, true);
-            let hdr = SiftGranuleStateHeaderC {
-                magic: SIFT_GRANULE_STATE_MAGIC,
-                version: SIFT_GRANULE_STATE_VERSION,
-                flags: SIFT_GSTATE_HDR_APPLIED,
-                count: n as u32,
+
+        let Some(entries) = decoded else {
+            *out_sec = ptr::null_mut();
+            *out_ok = false;
+            return Ok(());
+        };
+        let n = entries.len();
+        let total = size_of::<SiftGranuleStateHeaderC>() + n * size_of::<SiftGranuleStateC>();
+        let buf = host_alloc_bytes(total, true);
+        let hdr = SiftGranuleStateHeaderC {
+            magic: SIFT_GRANULE_STATE_MAGIC,
+            version: SIFT_GRANULE_STATE_VERSION,
+            flags: SIFT_GSTATE_HDR_APPLIED,
+            count: n as u32,
+            col_count: 0,
+        };
+        ptr::copy_nonoverlapping(
+            ptr::from_ref(&hdr).cast::<u8>(),
+            buf,
+            size_of::<SiftGranuleStateHeaderC>(),
+        );
+        let dst = opt_slice_mut(
+            buf.add(size_of::<SiftGranuleStateHeaderC>())
+                .cast::<SiftGranuleStateC>(),
+            n,
+        );
+        for (d, e) in dst.iter_mut().zip(entries.iter()) {
+            *d = SiftGranuleStateC {
+                slot: e.slot,
+                flags: u32::from(SIFT_GSTATE_HAS_DELTA | SIFT_GSTATE_EXACT_DIGEST),
+                dv_gen: 0,
+                delta_cut: 0,
+                hash_lo: e.h0,
+                hash_hi: e.h1,
+                ndead: 0,
+                dv_slice: SIFT_GSTATE_NO_DV_SLICE,
+                col_off: 0,
                 col_count: 0,
             };
-            ptr::copy_nonoverlapping(
-                ptr::from_ref(&hdr).cast::<u8>(),
-                buf,
-                size_of::<SiftGranuleStateHeaderC>(),
-            );
-            let dst = opt_slice_mut(
-                buf.add(size_of::<SiftGranuleStateHeaderC>())
-                    .cast::<SiftGranuleStateC>(),
-                n,
-            );
-            for (d, e) in dst.iter_mut().zip(entries.iter()) {
-                *d = SiftGranuleStateC {
-                    slot: e.slot,
-                    flags: u32::from(SIFT_GSTATE_HAS_DELTA | SIFT_GSTATE_EXACT_DIGEST),
-                    dv_gen: 0,
-                    delta_cut: 0,
-                    hash_lo: e.h0,
-                    hash_hi: e.h1,
-                    ndead: 0,
-                    dv_slice: SIFT_GSTATE_NO_DV_SLICE,
-                    col_off: 0,
-                    col_count: 0,
-                };
-            }
-            *out_sec = buf.cast();
-            *out_ok = true;
         }
+        *out_sec = buf.cast();
+        *out_ok = true;
+
         Ok(())
     }
 }
@@ -455,25 +455,25 @@ pub unsafe fn sift_rs_preagg_cd_build_entries(
         };
         let (planned, has_delta) =
             build_cd_state_entries(dig_opt.as_deref(), dv_opt, dv_gen, dv_settled, ngu);
-        {
-            let dst = opt_slice_mut(out_entries, planned.len());
-            for (d, p) in dst.iter_mut().zip(planned.iter()) {
-                *d = SiftGranuleStateC {
-                    slot: p.slot,
-                    flags: u32::from(p.flags),
-                    dv_gen: p.dv_gen,
-                    delta_cut: p.delta_cut,
-                    hash_lo: p.hash_lo,
-                    hash_hi: p.hash_hi,
-                    ndead: p.ndead,
-                    dv_slice: p.dv_slice,
-                    col_off: 0,
-                    col_count: 0,
-                };
-            }
-            *out_count = planned.len() as u32;
-            *out_has_delta = has_delta;
+
+        let dst = opt_slice_mut(out_entries, planned.len());
+        for (d, p) in dst.iter_mut().zip(planned.iter()) {
+            *d = SiftGranuleStateC {
+                slot: p.slot,
+                flags: u32::from(p.flags),
+                dv_gen: p.dv_gen,
+                delta_cut: p.delta_cut,
+                hash_lo: p.hash_lo,
+                hash_hi: p.hash_hi,
+                ndead: p.ndead,
+                dv_slice: p.dv_slice,
+                col_off: 0,
+                col_count: 0,
+            };
         }
+        *out_count = planned.len() as u32;
+        *out_has_delta = has_delta;
+
         Ok(())
     }
 }
@@ -592,10 +592,9 @@ pub fn sift_rs_preagg_sorted_u16_subset(
 
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    {
-        let a = old_rows;
-        let b = cur_rows;
-        *out_ok = sorted_u16_subset(a, b);
-    }
+    let a = old_rows;
+    let b = cur_rows;
+    *out_ok = sorted_u16_subset(a, b);
+
     Ok(())
 }

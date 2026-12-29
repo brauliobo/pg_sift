@@ -249,40 +249,41 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_validate(
     pag_sec: *const c_void,
     pag_len: u64,
 ) -> bool {
-    let Some(hdr) = (unsafe { super::read_sec_pod::<SiftPreaggCellCountsHdr>(data.cast(), len) })
-    else {
-        return false;
-    };
-    if hdr.magic != SIFT_PAG_CELL_COUNTS_MAGIC
-        || hdr.version != SIFT_PAG_CELL_COUNTS_VERSION
-        || hdr.ncubes < 1
-        || usize::from(hdr.ncubes) > SIFT_PREAGG_MAX_CUBES
-        || hdr.ngranules == 0
-    {
-        return false;
-    }
-    let expected = (size_of::<SiftPreaggCellCountsHdr>() as u64)
-        .saturating_add(u64::from(hdr.ncubes) * u64::from(hdr.ngranules) * 8);
-    if len != expected {
-        return false;
-    }
-    if !pag_sec.is_null() && (pag_len as usize) >= size_of::<SiftPreaggSecHdr>() {
-        let mut phdr = SiftPreaggSecHdr::default();
-        unsafe {
+    unsafe {
+        let Some(hdr) = super::read_sec_pod::<SiftPreaggCellCountsHdr>(data.cast(), len) else {
+            return false;
+        };
+        if hdr.magic != SIFT_PAG_CELL_COUNTS_MAGIC
+            || hdr.version != SIFT_PAG_CELL_COUNTS_VERSION
+            || hdr.ncubes < 1
+            || usize::from(hdr.ncubes) > SIFT_PREAGG_MAX_CUBES
+            || hdr.ngranules == 0
+        {
+            return false;
+        }
+        let expected = (size_of::<SiftPreaggCellCountsHdr>() as u64)
+            .saturating_add(u64::from(hdr.ncubes) * u64::from(hdr.ngranules) * 8);
+        if len != expected {
+            return false;
+        }
+        if !pag_sec.is_null() && (pag_len as usize) >= size_of::<SiftPreaggSecHdr>() {
+            let mut phdr = SiftPreaggSecHdr::default();
+
             ptr::copy_nonoverlapping(
                 pag_sec.cast::<u8>(),
                 (&raw mut phdr).cast::<u8>(),
                 size_of::<SiftPreaggSecHdr>(),
             );
+
+            if phdr.magic != SIFT_PREAGG_MAGIC
+                || phdr.ncubes != hdr.ncubes
+                || phdr.ngranules != hdr.ngranules
+            {
+                return false;
+            }
         }
-        if phdr.magic != SIFT_PREAGG_MAGIC
-            || phdr.ncubes != hdr.ncubes
-            || phdr.ngranules != hdr.ngranules
-        {
-            return false;
-        }
+        true
     }
-    true
 }
 pub(crate) unsafe fn sift_preagg_cube_cal_transforms(cd: *const SiftPreaggCubeDesc) -> u16 {
     if cd.is_null() {

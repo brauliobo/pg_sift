@@ -6,7 +6,6 @@ use crate::host::host_alloc_bytes;
 use crate::shared::SiftPreaggCubeDesc;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_preagg::spec_parse::{
     SynopsisMayCarryForwardArgs, build_concat_lineage_gmap, build_dict_remap,
     build_grouping_set_cubes, build_per_fact_rollups, compute_rem_want,
@@ -155,22 +154,22 @@ pub unsafe fn sift_rs_preagg_build_concat_gmap(
     unsafe {
         let sng = src_ngranules;
         let res = build_concat_lineage_gmap(sng, ng);
-        {
-            if let Some(entries) = res {
-                let dst = opt_slice_mut(out_gmap, entries.len());
-                for (d, &(si, sg, fl)) in dst.iter_mut().zip(entries.iter()) {
-                    *d = SiftCompactLineageGranC {
-                        src_idx: si,
-                        src_granule: sg,
-                        flags: fl,
-                        reserved: 0,
-                    };
-                }
-                *out_ok = true;
-            } else {
-                *out_ok = false;
+
+        if let Some(entries) = res {
+            let dst = opt_slice_mut(out_gmap, entries.len());
+            for (d, &(si, sg, fl)) in dst.iter_mut().zip(entries.iter()) {
+                *d = SiftCompactLineageGranC {
+                    src_idx: si,
+                    src_granule: sg,
+                    flags: fl,
+                    reserved: 0,
+                };
             }
+            *out_ok = true;
+        } else {
+            *out_ok = false;
         }
+
         Ok(())
     }
 }
@@ -195,14 +194,6 @@ pub unsafe fn sift_rs_preagg_compute_rem_want(
     }
     Ok(())
 }
-pub type SiftCorrInternFn = unsafe fn(
-    *mut core::ffi::c_void,
-    c_int,
-    *const c_char,
-    u32,
-    *mut bool,
-    *mut SiftErrBuf,
-) -> SiftStatus;
 fn borrow_one_dict<'a>(d: &SiftDictEnc) -> Vec<&'a [u8]> {
     unsafe {
         let n = d.n as usize;
@@ -233,10 +224,8 @@ pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
     dicts: &[*const SiftDictEnc],
     is_dict_leaf: &[bool],
     ncols: c_int,
-    intern_cb: SiftCorrInternFn,
-    cb_ctx: *mut core::ffi::c_void,
-    out_ok: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+    mut intern_cb: impl FnMut(i32, &[u8]) -> Result<bool, sift_host::SiftError>,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let nc = ncols.max(0) as usize;
         let (corr_spans, pay_sl, dict_vecs) = {
@@ -249,12 +238,10 @@ pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
             } else {
                 opt_slice(payload, payload_bytes as usize)
             };
-            let dptrs = dicts;
-            let dl = is_dict_leaf;
             let mut dv = Vec::with_capacity(nc);
             for i in 0..nc {
-                if dl[i] && !dptrs[i].is_null() {
-                    dv.push(Some(borrow_one_dict(&*dptrs[i])));
+                if is_dict_leaf[i] && !dicts[i].is_null() {
+                    dv.push(Some(borrow_one_dict(&*dicts[i])));
                 } else {
                     dv.push(None);
                 }
@@ -263,25 +250,12 @@ pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
         };
         let dict_refs: Vec<Option<&[&[u8]]>> = dict_vecs.iter().map(|o| o.as_deref()).collect();
         let missing = find_missing_corr_dict_strings(&corr_spans, pay_sl, &dict_refs);
-        let mut all_ok = true;
         for (leaf, s) in missing {
-            let mut ok = false;
-            let mut eb = SiftErrBuf::default();
-            let rc = intern_cb(
-                cb_ctx,
-                leaf as i32,
-                s.as_ptr().cast::<c_char>(),
-                s.len() as u32,
-                &mut ok,
-                &mut eb,
-            );
-            if rc != SiftStatus::Ok || !ok {
-                all_ok = false;
-                break;
+            if !intern_cb(leaf as i32, s)? {
+                return Ok(false);
             }
         }
-        *out_ok = all_ok;
-        Ok(())
+        Ok(true)
     }
 }
 pub(crate) unsafe fn sift_rs_preagg_build_dict_remap(
@@ -293,16 +267,16 @@ pub(crate) unsafe fn sift_rs_preagg_build_dict_remap(
     unsafe {
         let (ov, nv) = (borrow_one_dict(old_d), borrow_one_dict(new_d));
         let res = build_dict_remap(&ov, &nv);
-        {
-            if let Some(rm) = res {
-                if !rm.is_empty() {
-                    opt_slice_mut(remap_out, rm.len()).copy_from_slice(&rm);
-                }
-                *out_ok = true;
-            } else {
-                *out_ok = false;
+
+        if let Some(rm) = res {
+            if !rm.is_empty() {
+                opt_slice_mut(remap_out, rm.len()).copy_from_slice(&rm);
             }
+            *out_ok = true;
+        } else {
+            *out_ok = false;
         }
+
         Ok(())
     }
 }

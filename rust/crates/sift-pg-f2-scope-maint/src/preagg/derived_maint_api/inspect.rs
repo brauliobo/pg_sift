@@ -68,8 +68,7 @@ use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_check_interrupts, sift_host_derived_note_unusable_pg,
 };
-use crate::host::sift_horizon_read_unguard;
-use crate::host::{host_alloc_bytes, sift_lookup_impact_label};
+use crate::host::{host_alloc_bytes, sift_horizon_read_unguard, sift_lookup_impact_label};
 use crate::shared::SiftPartDesc;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -321,9 +320,7 @@ unsafe fn derived_dirty_summary(
             sift_host_free(full.records);
             sift_host_free(full.blocks);
         }
-        if !full.epochs.is_null() {
-            sift_host_free(full.epochs);
-        }
+        sift_pg_base::guard::free_opt(full.epochs);
         sift_host_derived_inspect_close_lplanner(lplanner_buf.as_mut_ptr().cast());
         dirty
     }
@@ -417,9 +414,7 @@ unsafe extern "C" fn status_read_cb(
                 sift_host_free(full.records);
                 sift_host_free(full.blocks);
             }
-            if !full.epochs.is_null() {
-                sift_host_free(full.epochs);
-            }
+            sift_pg_base::guard::free_opt(full.epochs);
         }
         (*out).live_rows = ledger.header.total_linked_rows as i64;
         (*out).data_bytes = ledger.header.total_derived_bytes as i64;

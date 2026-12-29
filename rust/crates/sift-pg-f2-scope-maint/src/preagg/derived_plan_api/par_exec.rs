@@ -144,21 +144,20 @@ unsafe fn range_buffer(sh: &DerivedParallelC, ranges: *const CPreaggRange) -> *m
 }
 fn reserve_range(sh: &mut DerivedParallelC, len: usize) -> u64 {
     let bytes = maxalign(len) as u64;
-    {
-        let mut off = sh.range_used.load(Ordering::SeqCst);
-        loop {
-            if bytes > (sh.range_bytes as u64) - off {
-                return u64::MAX;
-            }
-            match sh.range_used.compare_exchange_weak(
-                off,
-                off + bytes,
-                Ordering::SeqCst,
-                Ordering::SeqCst,
-            ) {
-                Ok(_) => return off,
-                Err(cur) => off = cur,
-            }
+
+    let mut off = sh.range_used.load(Ordering::SeqCst);
+    loop {
+        if bytes > (sh.range_bytes as u64) - off {
+            return u64::MAX;
+        }
+        match sh.range_used.compare_exchange_weak(
+            off,
+            off + bytes,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        ) {
+            Ok(_) => return off,
+            Err(cur) => off = cur,
         }
     }
 }
@@ -321,14 +320,12 @@ pub unsafe fn sift_rs_derived_par_zero_ranges(
     }
 }
 fn par_claim_next(sh: &mut DerivedParallelC, limit: u32) -> Option<u32> {
-    {
-        if sift_maint_step_lock_waiter() {
-            sh.next.store(limit, Ordering::SeqCst);
-            return None;
-        }
-        let at = sh.next.fetch_add(1, Ordering::SeqCst);
-        if at >= limit { None } else { Some(at) }
+    if sift_maint_step_lock_waiter() {
+        sh.next.store(limit, Ordering::SeqCst);
+        return None;
     }
+    let at = sh.next.fetch_add(1, Ordering::SeqCst);
+    if at >= limit { None } else { Some(at) }
 }
 fn par_init_build(sh: &mut DerivedParallelC, build: &mut SiftDerivedBuildPrefix) -> bool {
     let is_worker = sift_host_preagg_is_parallel_worker();

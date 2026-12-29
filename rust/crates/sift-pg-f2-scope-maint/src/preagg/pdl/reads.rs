@@ -1,6 +1,12 @@
 use core::ffi::{c_char, c_int, c_void};
 use sift_pg_base::pg::{externs as pge, server as pgs};
 use sift_pg_sys as sys;
+unsafe extern "C" {
+    static sift_proj_derived_ops: c_void;
+    static sift_preagg_derived_ops: c_void;
+    static sift_scope_derived_ops: c_void;
+    fn hash_get_num_entries(hashp: *mut c_void) -> core::ffi::c_long;
+}
 macro_rules! read {
     ($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty) => {
         #[inline]
@@ -42,9 +48,18 @@ read!(sift_pdl_preagg_am() -> u32);
 read!(sift_pdl_scope_am() -> u32);
 read!(sift_pdl_col_am() -> u32);
 read!(sift_pdl_tbl_am() -> u32);
-read!(sift_pdl_proj_vtable() -> u64);
-read!(sift_pdl_preagg_vtable() -> u64);
-read!(sift_pdl_scope_vtable() -> u64);
+#[inline]
+pub(super) fn sift_pdl_proj_vtable() -> *const c_void {
+    &raw const sift_proj_derived_ops
+}
+#[inline]
+pub(super) fn sift_pdl_preagg_vtable() -> *const c_void {
+    &raw const sift_preagg_derived_ops
+}
+#[inline]
+pub(super) fn sift_pdl_scope_vtable() -> *const c_void {
+    &raw const sift_scope_derived_ops
+}
 pg_read_fn!(sift_pdl_my_database() -> u32 => pge::MyDatabaseId);
 pg_read_fn!(sift_pdl_parallel_mode() -> u64 => u64::from(pge::IsInParallelMode()));
 pg_read_fn!(sift_pdl_parallel_worker() -> u64 => u64::from(pge::sift_pg_is_parallel_worker()));
@@ -118,7 +133,7 @@ read!(sift_pdl_validation_room(p0: *const c_void, p1: usize) -> u64);
 read!(sift_pdl_cache_room(p0: *const c_void, p1: usize) -> u64);
 pg_read_fn!(sift_pdl_chunk_context(p0: *const c_void) -> *mut c_void => pge::sift_r3_host_mcxt_chunk_ctx(p0.cast_mut().cast()).cast());
 pg_read_fn!(sift_pdl_hash_bytes(p0: *const c_void, p1: usize) -> u32 => pge::hash_bytes(p0.cast(), p1 as c_int));
-read!(sift_pdl_popcount(p0: *const c_void, p1: usize) -> u64);
+pg_read_fn!(sift_pdl_popcount(p0: *const c_void, p1: usize) -> u64 => crate::guard::opt_slice(p0.cast::<u8>(), p1).iter().map(|b| u64::from(b.count_ones())).sum());
 read!(sift_pdl_interval(p0: usize, p1: *const c_void) -> u64);
 read!(sift_pdl_cache_fields(p0: *const c_void, p1: *const c_void) -> u64);
 read!(sift_pdl_scan_key(p0: *const c_void, p1: *const c_void) -> u64);
@@ -154,13 +169,16 @@ read!(sift_pdl_first_key(p0: *const c_void) -> i32);
 read!(sift_pdl_compact_globals(p0: *const c_void) -> u64);
 #[cfg(feature = "testing")]
 read!(sift_pdl_request_keys() -> *mut u64);
-read!(sift_pdl_pg_strip_relabel(p0: *mut c_void) -> u64);
-read!(sift_pdl_pg_strip_relabel_const(p0: *mut c_void) -> u64);
+pg_read_fn!(sift_pdl_pg_strip_relabel(p0: *mut c_void) -> *mut sift_abi::PgNode => sift_pg_agg_exec::abi::inline::sift_strip_relabel(p0.cast()));
+#[inline]
+pub(super) fn sift_pdl_pg_strip_relabel_const(p0: *mut c_void) -> *const sift_abi::PgNode {
+    sift_pg_agg_plan::plan::host::inlines::sift_strip_relabel_const(p0.cast())
+}
 read!(sift_pdl_pg_is_notclause(p0: *mut c_void) -> u64);
 read!(sift_pdl_pg_get_notclausearg(p0: *mut c_void) -> u64);
 read!(sift_pdl_pg_index_ready(p0: *mut c_void) -> u64);
 read!(sift_pdl_pg_isolation_is_serializable() -> u64);
-read!(sift_pdl_pg_hash_get_num_entries(p0: *mut c_void) -> u64);
+pg_read_fn!(sift_pdl_pg_hash_get_num_entries(p0: *mut c_void) -> u64 => hash_get_num_entries(p0) as u64);
 read!(sift_pdl_pg_f24_cost_synopsis_write_allowed() -> u64);
 read!(sift_pdl_pg_f25_write_allowed() -> u64);
 read!(sift_pdl_pg_f2_granule_rows() -> u64);

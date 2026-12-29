@@ -82,13 +82,12 @@ pub(crate) fn preagg_request_lookup_rs(journal: *mut c_void) -> Result<(), SiftE
                 && !list_lookup_option_ptr(index.cast()).is_null()
                 && derived_refresh_mode_rs(index.cast()) == PDL_DERIVED_ASYNC
             {
-                {
-                    crate::host::sift_maint_rel_obs_note_trigger(
-                        db,
-                        edge.rel,
-                        PDL_DTRIG_LOOKUP_JOURNAL,
-                    );
-                }
+                crate::host::sift_maint_rel_obs_note_trigger(
+                    db,
+                    edge.rel,
+                    PDL_DTRIG_LOOKUP_JOURNAL,
+                );
+
                 derived_request_delayed_rs(index.cast())?;
             }
             Ok(())
@@ -112,8 +111,7 @@ pub(super) fn raw_col_name(node: *const sift_abi::PgNode) -> *const c_char {
 pub(super) fn strip_relabel_const(
     node: *const sift_abi::PgNode,
 ) -> Result<*const c_void, SiftError> {
-    let a = sift_pdl_pg_strip_relabel_const(node.cast_mut().cast());
-    Ok((a as *const u8).cast())
+    Ok(sift_pdl_pg_strip_relabel_const(node.cast_mut().cast()).cast())
 }
 pub(super) fn resolve_cond_leaf(
     node: *const sift_abi::PgNode,

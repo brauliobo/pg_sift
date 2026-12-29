@@ -124,11 +124,9 @@ pub(super) fn run_schedule(
                 sift_pdl_pg_spool_arena_init((lf[1] as *mut u8).cast(), CLAIM_BYTES as u64)?;
             }
             participant_begin(p)?;
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+            sift_pg_base::pg::pg_try_call(|| {
                 sift_rs_derived_sched_dispatch(s, walk.cast(), rp.use_sort);
-            });
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            })?;
             if !ldr.is_null() {
                 sift_pdl_pg_par_wait(ldr)?;
             }

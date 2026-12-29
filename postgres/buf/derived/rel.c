@@ -381,8 +381,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_rel_name(uint64 u0, void **out, SiftErrBuf *error
 PG_LEAF(SiftStatus sift_pdl_pg_namespace_name(uint64 u0, void **out, SiftErrBuf *error), *out = sift_namespace_name((Oid) u0);)
 PG_LEAF(SiftStatus sift_pdl_pg_range_var_get_relid(void *p0, uint64 u1, uint64 u2, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = RangeVarGetRelid(p0, (LOCKMODE) u1, u2 != 0);)
 PG_LEAF(SiftStatus sift_pdl_pg_get_namespace_oid(void *p0, uint64 u1, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = get_namespace_oid(p0, u1 != 0);)
-PG_LEAF(SiftStatus sift_pdl_pg_quote_identifier(void *p0, const char **out, SiftErrBuf *error), *out = quote_identifier(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_split_identifier_string(void *p0, uint64 u0, void **out_p1, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = SplitIdentifierString(pstrdup(p0), (char) u0, (List **) &(*out_p1));)
 PG_LEAF(
 	SiftStatus sift_pdl_pg_find_base(void *p0, uint64 u0, uint64 *out_u0, SiftErrBuf *error), *out_u0 = u0;
 	Relation heap = p0, deps = table_open(DependRelationId, AccessShareLock);
@@ -448,20 +446,15 @@ PG_LEAF(SiftStatus sift_pdl_pg_compare_index_info(void *p0, void *p1, void *p2, 
 					 CompareIndexInfo(BuildIndexInfo(p0), p2, ((Relation) p0)->rd_indcollation,
 									  ((Relation) p1)->rd_indcollation, ((Relation) p0)->rd_opfamily,
 									  ((Relation) p1)->rd_opfamily, p3));)
-PG_LEAF(SiftStatus sift_pdl_pg_build_attrmap_by_name(void *p0, void *p1, void **out, SiftErrBuf *error), *out = build_attrmap_by_name(RelationGetDescr((Relation) p0), RelationGetDescr((Relation) p1), false);)
-PG_LEAF(SiftStatus sift_pdl_pg_relation_get_index_predicate(void *p0, void **out, SiftErrBuf *error), *out = RelationGetIndexPredicate(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_relation_get_index_expressions(void *p0, void **out, SiftErrBuf *error), *out = RelationGetIndexExpressions(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_pull_varattnos(Node *node, Bitmapset *attrs, Bitmapset **out, SiftErrBuf *error),
 		*out = attrs;
 		pull_varattnos(node, 1, out);)
-PG_LEAF(SiftStatus sift_pdl_pg_node_to_string(void *p0, char **out, SiftErrBuf *error), *out = nodeToString(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_make_options(void *p0, void *p1, void *p2, void **out_p0, SiftErrBuf *error),
 		*out_p0 = p0;
 		AlterTableCmd *cmd = makeNode(AlterTableCmd);
 		cmd->subtype = AT_SetRelOptions;
 		cmd->def = (Node *) list_make1(makeDefElem(pstrdup(p1), (Node *) makeString(pstrdup(p2)), -1));
 		(*out_p0) = lappend((*out_p0), cmd);)
-PG_LEAF(SiftStatus sift_pdl_pg_f2_store_open(void *p0, void **out, SiftErrBuf *error), *out = sift_f2_store_open(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_meta_peek_format(void *p0, void *p1, SiftErrBuf *error), *(SiftMetaPeek *) p1 = sift_meta_peek_format(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_col_rel(void *p0, uint64 u1, uint64 u2, uint64 u3, uint64 u4, void **out_p1,
 									   uint64 *out_u0, uint64 *out_u1, SiftErrBuf *error),
@@ -513,19 +506,12 @@ PG_LEAF(SiftStatus sift_pdl_pg_prepare_build(void *p0, void *p1, void *p2, void 
 PG_LEAF(SiftStatus sift_pdl_pg_prepare_concurrent_scan(void *p0, void *p1, void *p2, SiftErrBuf *error),
 		const SiftDerivedOps *ops = p0;
 		ops->prepare_concurrent_scan(p1, p2);)
-PG_LEAF(SiftStatus sift_pdl_pg_f2_progress_parts(void *p0, uint64 u0, uint64 u1, SiftErrBuf *error), sift_f2_progress_parts(p0, u0, (int) u1);)
-PG_LEAF(SiftStatus sift_pdl_pg_f2_progress_heap(void *p0, SiftErrBuf *error), sift_f2_progress_heap(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_f2_progress_phase(uint64 u0, SiftErrBuf *error), sift_f2_progress_phase((int) u0);
 		SIFT_TEST_GATE(sift_test_build_gate, 8);)
 PG_LEAF(SiftStatus sift_pdl_pg_col_meta_init(void *p0, uint64 u0, uint64 u1, uint64 u2, SiftErrBuf *error),
 		if (u2 == 0)
 			sift_col_meta_init(p0, (SiftAmKind) u0, u1, 0, 0);
 		else sift_col_meta_init_fork(p0, (SiftAmKind) u0, u1, 0, 0);)
-PG_LEAF(SiftStatus sift_pdl_pg_concurrent_validation_remember(void *p0, void *p1, SiftErrBuf *error), sift_concurrent_validation_remember(p0, p1, NULL);)
-PG_LEAF(SiftStatus sift_pdl_pg_concurrent_validation_start(void *p0, void *p1, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = sift_concurrent_validation_start(p0, p1);)
-PG_LEAF(SiftStatus sift_pdl_pg_concurrent_validation_arm(void *p0, SiftErrBuf *error), sift_concurrent_validation_arm(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_tbl_defer_derived_build(uint64 u0, int64 *out_i2, SiftErrBuf *error), (*out_i2) = sift_tbl_defer_derived_build((Oid) u0);)
-PG_LEAF(SiftStatus sift_pdl_pg_tbl_track_reindex_build(uint64 u0, uint64 u1, SiftErrBuf *error), sift_tbl_track_reindex_build((Oid) u0, u1 != 0);)
 PG_LEAF(SiftStatus sift_pdl_pg_quarantine_skips(void *p0, uint64 u0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = sift_quarantine_skips(p0, (int) u0);)
 PG_LEAF(SiftStatus sift_pdl_pg_vacuum_defer(void *p0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = sift_vacuum_defer(p0, pdl_owed_refresh_cb, NULL);)
 PG_LEAF(SiftStatus sift_pdl_pg_run_in_subxact(void *p0, void *p1, void *p2, void *p3, uint64 u0, uint64 u1,
@@ -584,9 +570,6 @@ uint32 sift_pdl_preagg_am(void) { return sift_catalog()->preagg_am; }
 uint32 sift_pdl_scope_am(void) { return sift_catalog()->scope_am; }
 uint32 sift_pdl_col_am(void) { return sift_catalog()->col_am; }
 uint32 sift_pdl_tbl_am(void) { return sift_catalog()->tbl_am; }
-uint64 sift_pdl_proj_vtable(void) { return (uintptr_t) &sift_proj_derived_ops; }
-uint64 sift_pdl_preagg_vtable(void) { return (uintptr_t) &sift_preagg_derived_ops; }
-uint64 sift_pdl_scope_vtable(void) { return (uintptr_t) &sift_scope_derived_ops; }
 int32 sift_pdl_refresh_threshold(void) { return sift_derived_refresh_threshold; }
 uint64 sift_pdl_refresh_scale(void) {
 	uint64 bits;
@@ -644,7 +627,6 @@ uint64 sift_pdl_has_predicate(const void *p0) { return sift_derived_has_index_pr
 uint64 sift_pdl_no_expr(const void *p0) { return heap_attisnull(((const Relation) p0)->rd_indextuple, Anum_pg_index_indexprs, NULL); }
 uint64 sift_pdl_validation_room(const void *p0, uintptr_t p1) { return sift_validation_room((SiftDerivedListCache *) p0, (Size) p1); }
 uint64 sift_pdl_cache_room(const void *p0, uintptr_t p1) { return sift_derived_cache_room((MemoryContext) p0, (Size) p1, DERIVED_DICT_BYTES + (UINT64CONST(4) << 20)); }
-uint64 sift_pdl_popcount(const void *p0, uintptr_t p1) { return pg_popcount((const char *) p0, (int) p1); }
 uint64 sift_pdl_interval(uintptr_t p0, const void *p1) { const Interval *iv = DatumGetIntervalP((Datum) p0);
 	memcpy((int64 *) p1, (int64[3]){iv->month, iv->day, iv->time}, 24);
 	return 1;

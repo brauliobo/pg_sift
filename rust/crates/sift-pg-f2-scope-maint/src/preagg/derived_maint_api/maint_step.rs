@@ -30,7 +30,6 @@ use super::tail::{
     CDerivedPreReclaim, derived_fresh_tail, derived_reclaim_after, derived_reclaim_due,
     derived_reclaim_pre,
 };
-use crate::c::sift_host_free;
 use crate::host::sift_horizon_read_unguard;
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader};
 use crate::preagg::derived::demand::sift_derived_same_base;
@@ -138,9 +137,7 @@ unsafe fn derived_needs_refresh_impl(
                     meta_snap.derived_links,
                     &mut check,
                 );
-                if !check.epochs.is_null() {
-                    sift_host_free(check.epochs);
-                }
+                sift_pg_base::guard::free_opt(check.epochs);
             }
             if !same && (epochs_ok || meta_snap.derived_links == 0) {
                 sift_derived_previous(index, meta_buf.as_ptr().cast(), &mut ledger);

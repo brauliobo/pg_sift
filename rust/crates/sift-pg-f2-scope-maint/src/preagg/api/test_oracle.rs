@@ -36,8 +36,7 @@ use crate::f2::preagg::common::{
     SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
 };
 use crate::f2::preagg::part::excl_union_u16 as sift_excl_union_u16;
-use crate::host::host_alloc_bytes;
-use crate::host::{sift_dv_granule, sift_granule_part_dict};
+use crate::host::{host_alloc_bytes, sift_dv_granule, sift_granule_part_dict};
 use crate::preagg::api::am::sift_preagg_dist_values;
 use crate::shared::{
     CPreaggGran, CPreaggPart, SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc, SiftPreaggDistRef,
@@ -188,9 +187,7 @@ unsafe fn sift_part_read_granule(
         crate::f2::preagg::common::sift_part_read_granule(rel.cast(), part.cast(), g, gd.cast())
     }
 }
-use crate::f2::preagg::common::sift_granule_chunk_len;
-use crate::f2::preagg::common::sift_granule_f8;
-use crate::f2::preagg::common::sift_granule_ints;
+use crate::f2::preagg::common::{sift_granule_chunk_len, sift_granule_f8, sift_granule_ints};
 #[inline]
 unsafe fn sift_granule_strs(v: *const CGranuleView, leaf: c_int, out: *mut CStrCell) {
     unsafe { crate::f2::preagg::common::sift_granule_strs(v, leaf, out.cast()) }

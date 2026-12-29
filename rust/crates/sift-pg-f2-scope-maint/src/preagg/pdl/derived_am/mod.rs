@@ -112,7 +112,7 @@ pub(crate) fn derived_ops_rs(
             return Ok(ptr::null());
         }
     };
-    Ok(ops as *const CDerivedOps)
+    Ok(ops.cast::<CDerivedOps>())
 }
 pub(crate) fn derived_part_id_rs(index: *const sift_abi::HostRel) -> u32 {
     if derived_kind_rs(rel_am(index)) == PDL_AM_SCOPE {
@@ -243,13 +243,11 @@ pub(crate) fn subxact_is_building(arg: *mut BuildingSubCtx) {
         let hp = &raw mut header;
         let idx_p = ctx.index;
         let mp = (&raw const meta).cast();
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let st = unsafe {
-            sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
                 sift_derived_ledger_first(idx_p, mp, hp, ptr::null_mut());
             })
-        };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        }?;
         sift_pdl_pg_horizon_read_unguard(ctx.index.cast(), u64::from(guarded))?;
         ctx.building = header.derived_state == 0 || header.derived_state == PDL_DERIVED_BUILDING;
         Ok(())
@@ -321,16 +319,14 @@ pub(super) fn populate_index(
             c"scan".as_ptr().cast_mut().cast(),
         )?;
     }
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let st = unsafe {
-        sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
             let _ = sift_derived_refresh(heap, index, base.cast(), sync, info, ptr::null_mut());
             crate::host::sift_fsm_meta_pool_drain(index);
             crate::host::sift_fsm_mark_clean_init(index);
             let _ = crate::host::sift_fsm_tail_shrink(index, false);
         })
-    };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    }?;
     if sync {
         sift_pdl_pg_progress_build_end()?;
     }
@@ -370,11 +366,9 @@ pub(crate) fn subxact_vac_step(arg: *mut VacStepCtx) {
     unsafe {
         pg_call(|| {
             let oid = (*arg).indexoid;
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+            sift_pg_base::pg::pg_try_call(|| {
                 let _ = sift_derived_step(oid);
-            });
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            })?;
             Ok(())
         });
     }
@@ -546,9 +540,9 @@ pub(super) fn request_derived_index(
                     pol.flags = derived_building_flag(index.cast());
                 }
                 let db = sift_pdl_my_database();
-                {
-                    crate::host::sift_maint_rel_obs_note_trigger(db, oid, trig);
-                }
+
+                crate::host::sift_maint_rel_obs_note_trigger(db, oid, trig);
+
                 sift_pdl_pg_f2_queue_refresh(
                     index,
                     (&raw const pol).cast_mut().cast(),
@@ -556,9 +550,9 @@ pub(super) fn request_derived_index(
                 )?;
             } else if derived_async_build_rs(index.cast()) && derived_is_building(index.cast())? {
                 let db = sift_pdl_my_database();
-                {
-                    crate::host::sift_maint_rel_obs_note_trigger(db, oid, trig);
-                }
+
+                crate::host::sift_maint_rel_obs_note_trigger(db, oid, trig);
+
                 derived_request_rs(index.cast())?;
             }
         }
@@ -575,9 +569,7 @@ pub unsafe extern "C" fn sift_rs_pdl_validate_base(value: *const c_char) {
     });
 }
 pub unsafe extern "C" fn sift_rs_pdl_owed_refresh(indexoid: u32) {
-    {
-        let _ = sift_derived_step(indexoid);
-    }
+    let _ = sift_derived_step(indexoid);
 }
 pub unsafe extern "C" fn sift_rs_pdl_demand_reset() {
     {

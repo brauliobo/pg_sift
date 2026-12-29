@@ -694,9 +694,7 @@ pub unsafe extern "C" fn sift_derived_rekey(
             sift_host_free(prev.records);
             sift_host_free(prev.blocks);
         }
-        if !prev.epochs.is_null() {
-            sift_host_free(prev.epochs);
-        }
+        sift_pg_base::guard::free_opt(prev.epochs);
         let _ = size_of::<CColMetaPageData>();
     }
 }

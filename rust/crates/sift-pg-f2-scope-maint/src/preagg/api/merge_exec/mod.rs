@@ -50,9 +50,8 @@ use crate::shared::{CPartIn, CPreaggPart, CSecInput, CSiftCompactLineageView};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_abi::HostRel;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 pub(super) struct PreaggMergeInput {
@@ -67,13 +66,6 @@ struct CorrDictExtendCtx {
     grown: *mut c_void,
     images: *mut c_void,
     new_dicts: *mut *const SiftDictEnc,
-}
-struct CorrInternCall {
-    ctx: *mut CorrDictExtendCtx,
-    leaf: c_int,
-    s: *const c_char,
-    len: u32,
-    ok: bool,
 }
 unsafe extern "C" {
     #[cfg(feature = "testing")]
@@ -121,9 +113,8 @@ unsafe fn has_dict_distinct(
         false
     }
 }
-fn corr_intern_thunk(call: &mut CorrInternCall) {
+unsafe fn corr_intern_one(c: &mut CorrDictExtendCtx, leaf: c_int, s: &[u8]) -> bool {
     unsafe {
-        let c = &mut *call.ctx;
         let mut code = 0u32;
         if c.images.is_null() {
             let ncols = (*c.spec).plan.ncols as usize;
@@ -136,43 +127,24 @@ fn corr_intern_thunk(call: &mut CorrInternCall) {
             )
             .cast();
         }
-        if !bms_is_member(call.leaf, c.grown.cast()) {
-            if sift_preagg_image_add_dict(
+        if !bms_is_member(leaf, c.grown.cast())
+            && sift_preagg_image_add_dict(
                 c.images.cast(),
-                call.leaf,
-                *c.dicts.add(call.leaf as usize),
-                ptr::null_mut(),
-            ) {
-                c.grown = bms_add_member(c.grown.cast(), call.leaf).cast();
-            }
-        }
-        if bms_is_member(call.leaf, c.grown.cast()) {
-            call.ok =
-                sift_preagg_image_intern(c.images.cast(), call.leaf, call.s, call.len, &mut code);
-        }
-    }
-}
-unsafe fn corr_intern_cb(
-    arg: *mut c_void,
-    leaf: c_int,
-    s: *const c_char,
-    len: u32,
-    ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *ok = false;
-        sift_pg_f2_storage::host::host_try_unit(&mut *err, || {
-            let mut call = CorrInternCall {
-                ctx: arg.cast(),
                 leaf,
-                s,
-                len,
-                ok: false,
-            };
-            corr_intern_thunk(&mut call);
-            *ok = call.ok;
-        })
+                *c.dicts.add(leaf as usize),
+                ptr::null_mut(),
+            )
+        {
+            c.grown = bms_add_member(c.grown.cast(), leaf).cast();
+        }
+        bms_is_member(leaf, c.grown.cast())
+            && sift_preagg_image_intern(
+                c.images.cast(),
+                leaf,
+                s.as_ptr().cast::<c_char>(),
+                s.len() as u32,
+                &mut code,
+            )
     }
 }
 pub(super) unsafe fn load_lineage_dict_for_leaf<F: FnMut(usize, *const u32)>(
@@ -266,17 +238,16 @@ unsafe fn extend_dicts_with_corrs(
         }
         let mut ok = false;
         pg_global::result(|| {
-            sift_rs_preagg_scan_corr_missing_dicts(
+            ok = sift_rs_preagg_scan_corr_missing_dicts(
                 opt_slice((*corrs).corrs.cast(), (*corrs).ncorrs as usize),
                 (*corrs).payload,
                 (*corrs).payload_bytes,
                 opt_slice(dicts.cast(), (*spec).plan.ncols.max(0) as usize),
                 opt_slice(is_dict, (*spec).plan.ncols.max(0) as usize),
                 (*spec).plan.ncols,
-                corr_intern_cb,
-                (&raw mut ctx).cast(),
-                &mut ok,
-            )
+                |leaf, s| sift_pg_base::pg::pg_try_call(|| corr_intern_one(&mut ctx, leaf, s)),
+            )?;
+            Ok(())
         });
         sift_host_free(is_dict);
         if !ok {

@@ -389,34 +389,32 @@ pub(super) fn plan_accum_part(
     before: bool,
     after: bool,
 ) {
-    {
-        o.total_rows += p.source.part.nrows;
-        o.lookup_kinds |= p.lookup_kinds;
-        if p.lookup_dirty_granules > 0 {
-            o.lookup_dirty_parts += 1;
-            o.lookup_dirty_granules += u64::from(p.lookup_dirty_granules);
+    o.total_rows += p.source.part.nrows;
+    o.lookup_kinds |= p.lookup_kinds;
+    if p.lookup_dirty_granules > 0 {
+        o.lookup_dirty_parts += 1;
+        o.lookup_dirty_granules += u64::from(p.lookup_dirty_granules);
+    }
+    o.defer_reasons |= p.defer_reasons;
+    if !p.reuse {
+        if !p.unsettled_carry {
+            o.dirty_parts += 1;
         }
-        o.defer_reasons |= p.defer_reasons;
-        if !p.reuse {
-            if !p.unsettled_carry {
-                o.dirty_parts += 1;
-            }
-            o.dirty_rows += p.dirty_rows;
-            o.candidate_granules += u64::from(p.dirty_granules);
-            o.candidate_rows += p.candidate_rows;
-            o.candidate_bytes += p.candidate_bytes;
-            o.est_rewrite_bytes += p.est_rewrite_bytes;
-            o.admit_bytes += part_admit_bytes(p);
-            o.rebuild_reasons |= p.rebuild_reasons;
-            if !for_health && !p.unsettled_carry {
-                p.before_cursor = before;
-                p.after_target = after;
-                if before || after {
-                    p.defer_reasons |= SIFT_DDEFER_CURSOR;
-                    o.defer_reasons |= SIFT_DDEFER_CURSOR;
-                } else {
-                    o.has_work_after = true;
-                }
+        o.dirty_rows += p.dirty_rows;
+        o.candidate_granules += u64::from(p.dirty_granules);
+        o.candidate_rows += p.candidate_rows;
+        o.candidate_bytes += p.candidate_bytes;
+        o.est_rewrite_bytes += p.est_rewrite_bytes;
+        o.admit_bytes += part_admit_bytes(p);
+        o.rebuild_reasons |= p.rebuild_reasons;
+        if !for_health && !p.unsettled_carry {
+            p.before_cursor = before;
+            p.after_target = after;
+            if before || after {
+                p.defer_reasons |= SIFT_DDEFER_CURSOR;
+                o.defer_reasons |= SIFT_DDEFER_CURSOR;
+            } else {
+                o.has_work_after = true;
             }
         }
     }

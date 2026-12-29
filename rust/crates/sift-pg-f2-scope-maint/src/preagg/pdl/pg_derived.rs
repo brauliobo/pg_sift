@@ -67,7 +67,7 @@ leaf!(sift_pdl_pg_par_barrier_arrive(p0: *mut c_void) -> (out_u0: u64));
 leaf!(sift_pdl_pg_par_barrier_lead(p0: *mut c_void) -> ());
 pg_try_fn!(sift_pdl_pg_par_barrier_finish(p0: *mut c_void) -> () => crate::host::sift_par_barrier_finish(p0.cast()));
 pg_try_fn!(sift_pdl_pg_par_barrier_leave(p0: *mut c_void) -> () => crate::host::sift_par_barrier_leave(p0.cast()));
-leaf!(sift_pdl_pg_spool_arena_init(p0: *mut c_void, u0: u64) -> ());
+pg_try_fn!(sift_pdl_pg_spool_arena_init(p0: *mut c_void, u0: u64) -> () => sift_pg_core::sys::runtime::spool::sift_spool_arena_init(p0.cast(), u0 as usize));
 leaf!(sift_pdl_pg_spool_shared(p0: *mut c_void, p1: *mut c_void, p3: *mut c_void) -> (out: *mut c_void));
 leaf!(sift_pdl_pg_spool_open(p0: *mut c_void, p1: *mut c_void, p3: *mut c_void, p4: *mut c_void) -> (out: *mut c_void));
 leaf!(
@@ -78,23 +78,15 @@ leaf!(
         p4: *mut c_void,
     ) -> ()
 );
-leaf!(sift_pdl_pg_struct_read_begin(p0: *mut c_void, p1: *mut c_void) -> ());
-leaf!(sift_pdl_pg_struct_read_end(p0: *mut c_void) -> ());
-leaf!(sift_pdl_pg_manifest_walk_open(p0: *mut c_void, p1: *mut c_void) -> ());
-leaf!(sift_pdl_pg_manifest_walk_close(p0: *mut c_void) -> ());
+pg_try_fn!(sift_pdl_pg_struct_read_begin(p0: *mut c_void, p1: *mut c_void) -> () => sift_pg_f2_storage::manifest::mf::rt_read::sift_struct_read_begin(p0.cast(), p1.cast()));
+pg_try_fn!(sift_pdl_pg_struct_read_end(p0: *mut c_void) -> () => sift_pg_f2_storage::manifest::mf::rt_read::sift_struct_read_end(p0.cast()));
+pg_try_fn!(sift_pdl_pg_manifest_walk_open(p0: *mut c_void, p1: *mut c_void) -> () => core::ptr::write(p1.cast(), sift_pg_f2_storage::manifest::mf::rt_read::sift_manifest_walk_open(p0.cast())));
+pg_try_fn!(sift_pdl_pg_manifest_walk_close(p0: *mut c_void) -> () => sift_pg_f2_storage::manifest::mf::rt_read::sift_manifest_walk_close(p0.cast()));
 leaf!(sift_pdl_pg_fsm_note_orphans(p0: *mut c_void) -> ());
 leaf!(sift_pdl_pg_f2_gate() -> ());
-leaf!(
-    sift_pdl_pg_mem_init_sub(
-        p0: *mut c_void,
-        p1: *mut c_void,
-        p2: *mut c_void,
-        u0: u64,
-        u1: u64,
-    ) -> ()
-);
-leaf!(sift_pdl_pg_mem_end(p0: *mut c_void) -> ());
-leaf!(sift_pdl_pg_spool_arena_size(u0: u64) -> (out_u0: u64));
+pg_try_fn!(sift_pdl_pg_mem_init_sub(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64, u1: u64) -> () => crate::host::sift_mem_init_sub(p0.cast(), p1.cast(), p2.cast(), u0 != 0, u1 as usize));
+pg_try_fn!(sift_pdl_pg_mem_end(p0: *mut c_void) -> () => crate::host::sift_mem_end(p0.cast()));
+pg_try_fn!(sift_pdl_pg_spool_arena_size(u0: u64) -> u64 => sift_pg_core::sys::runtime::spool::sift_spool_arena_size(u0 as usize) as u64);
 leaf!(sift_pdl_pg_buffer_is_valid(p0: *mut c_void) -> (out_u0: u64));
 pg_try_fn!(sift_pdl_pg_list_make1_oid(u0: u64) -> *mut c_void => pgs::lappend_oid(core::ptr::null_mut(), u0 as u32).cast());
 pg_try_fn!(sift_pdl_pg_list_make2_oid(u0: u64, u1: u64) -> *mut c_void => pgs::lappend_oid(pgs::lappend_oid(core::ptr::null_mut(), u0 as u32), u1 as u32).cast());
@@ -104,19 +96,19 @@ pg_try_fn!(sift_pdl_pg_list_free(p0: *mut c_void) -> () => pge::list_free(p0.cas
 pg_try_fn!(sift_pdl_pg_bms_add_member(i2: i64, p0: *mut sift_abi::PgBitmapset) -> *mut sift_abi::PgBitmapset => pgs::bms_add_member(p0, i2 as c_int));
 pg_try_fn!(sift_pdl_pg_bms_free(p0: *mut sift_abi::PgBitmapset) -> () => pge::bms_free(p0));
 leaf!(sift_pdl_pg_palloc0(u0: u64, u1: u64) -> (out_u0: u64));
-leaf!(sift_pdl_pg_repalloc(p0: *mut c_void, u0: u64) -> (out_u0: u64));
+pg_try_fn!(sift_pdl_pg_repalloc(p0: *mut c_void, u0: u64) -> *mut c_void => if !p0.is_null() { sift_pg_agg_exec::abi::pg_sys::repalloc(p0.cast(), u0 as usize).cast() } else { sift_pg_base::palloc(u0 as usize) });
 pg_try_fn!(sift_pdl_pg_pfree(p0: *mut c_void) -> () => pge::pfree(p0.cast()));
 pg_try_fn!(sift_pdl_pg_pstrdup(p0: *mut c_void) -> *mut c_char => pge::MemoryContextStrdup(pge::CurrentMemoryContext, p0.cast()));
 pg_try_fn!(sift_pdl_pg_memory_context_alloc_zero(p0: *mut sift_abi::HostMemCtx, u0: u64) -> *mut c_void => pgs::MemoryContextAllocZero(p0, u0 as usize).cast());
-leaf!(sift_pdl_pg_mem_allocset_exact_create(p0: *mut sift_abi::HostMemCtx, p1: *mut c_void, u0: u64) -> (out: *mut sift_abi::HostMemCtx));
+pg_try_fn!(sift_pdl_pg_mem_allocset_exact_create(p0: *mut sift_abi::HostMemCtx, p1: *mut c_void, u0: u64) -> *mut sift_abi::HostMemCtx => if u0 != 0 { crate::host::sift_mem_allocset_exact_create(p0, p1.cast()) } else { crate::host::sift_mem_allocset_create(p0, p1.cast()) });
 pg_try_fn!(sift_pdl_pg_memory_context_reset(p0: *mut c_void) -> () => pge::MemoryContextReset(p0.cast()));
 pg_try_fn!(sift_pdl_pg_memory_context_delete(p0: *mut sift_abi::HostMemCtx) -> () => pge::MemoryContextDelete(p0));
 pg_try_fn!(sift_pdl_pg_memory_context_register_reset_callback(p0: *mut sift_abi::HostMemCtx, p1: *mut c_void) -> () => pge::MemoryContextRegisterResetCallback(p0, p1.cast()));
 pg_try_fn!(sift_pdl_pg_list_append_unique_oid(p0: *mut c_void, u0: u64) -> *mut c_void => pge::list_append_unique_oid(p0.cast(), u0 as u32).cast());
-leaf!(sift_pdl_pg_uncommitted_guard_init(p0: *mut c_void, p1: *mut c_void) -> ());
-leaf!(sift_pdl_pg_uncommitted_guard_disarm(p0: *mut c_void) -> ());
+pg_try_fn!(sift_pdl_pg_uncommitted_guard_init(p0: *mut c_void, p1: *mut c_void) -> () => crate::host::sift_uncommitted_guard_init(p0.cast(), p1.cast()));
+pg_try_fn!(sift_pdl_pg_uncommitted_guard_disarm(p0: *mut c_void) -> () => crate::host::sift_uncommitted_guard_disarm(p0.cast()));
 leaf!(sift_pdl_pg_uncommitted_guard_rethrow(p0: *mut c_void, u0: u64) -> ());
-leaf!(sift_pdl_pg_uncommitted_guard_finish(p0: *mut c_void, u0: u64) -> ());
+pg_try_fn!(sift_pdl_pg_uncommitted_guard_finish(p0: *mut c_void, u0: u64) -> () => crate::host::sift_uncommitted_guard_finish(p0.cast(), u0 != 0));
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_palloc_object(p0: *mut c_void, p1: *mut c_void) -> ());
 pg_try_fn!(#[cfg(feature = "testing")] sift_pdl_pg_result_row(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> u64 => sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(p0.cast(), p1.cast(), p2.cast()));

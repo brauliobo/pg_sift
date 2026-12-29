@@ -2,6 +2,7 @@ use crate::preagg::derived::maintenance::{ConditionalLockRelation, ConditionalLo
 use crate::preagg::pdl::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use core::ffi::{c_char, c_int};
 use sift_abi::{HostRel, PgList};
+use sift_pg_agg_exec::abi::pg_sys as agg_pg;
 use sift_pg_base::pg::externs::{
     CacheInvalidateRelcache, LockRelationOid, RelationGetIndexList, find_inheritance_children,
     get_relname_relid, try_table_open,
@@ -34,6 +35,16 @@ unsafe extern "C" {
     fn sift_subxact_rethrow(e: *mut sift_abi::PgErrorData);
     fn plan_create_index_workers(table_oid: u32, index_oid: u32) -> c_int;
     fn sift_xact_touch();
+    fn SplitIdentifierString(
+        rawstring: *mut c_char,
+        separator: c_char,
+        namelist: *mut *mut c_void,
+    ) -> bool;
+    fn build_attrmap_by_name(
+        indesc: *mut c_void,
+        outdesc: *mut c_void,
+        missing_ok: bool,
+    ) -> *mut c_void;
 }
 pg_try_fn!(sift_pdl_pg_build_reloptions(p1: *mut c_void, u0: u64, u1: u64, u2: u64, u3: u64, u4: u64) -> *mut c_void => build_reloptions(u0 as usize, u1 != 0, u2 as u32, u3 as c_int, p1.cast(), u4 as c_int).cast());
 leaf!(sift_pdl_pg_add_reloption_kind() -> (out_u0: u64));
@@ -84,10 +95,18 @@ leaf!(sift_pdl_pg_range_var_get_relid(p0: *mut c_void, u1: u64, u2: u64) -> (out
 leaf!(sift_pdl_pg_get_namespace_oid(p0: *mut c_void, u1: u64) -> (out_u0: u64));
 pg_try_fn!(sift_pdl_pg_get_relname_relid(p0: *mut c_void, u1: u64) -> u64 => u64::from(get_relname_relid(p0.cast(), u1 as u32)));
 pg_try_fn!(sift_pdl_pg_quote_qualified_identifier(p0: *mut c_void, p1: *mut c_void) -> *mut c_void => quote_qualified_identifier(p0.cast(), p1.cast()).cast());
-leaf!(sift_pdl_pg_quote_identifier(p0: *mut c_void) -> (out: *const c_char));
+pg_try_fn!(sift_pdl_pg_quote_identifier(p0: *mut c_void) -> *const c_char => agg_pg::quote_identifier(p0.cast()));
 pg_try_fn!(sift_pdl_pg_index_ident(p0: *mut c_void) -> *const c_char => sift_index_ident(p0.cast()));
 pg_try_fn!(sift_pdl_pg_col_set_option(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> () => sift_col_set_option(p0.cast(), p1.cast(), p2.cast()));
-leaf!(sift_pdl_pg_split_identifier_string(p0: *mut c_void, u0: u64) -> (out_p1: *mut c_void, out_u0: u64));
+pg_try_fn!(sift_pdl_pg_split_identifier_string(p0: *mut c_void, u0: u64) -> (*mut c_void, u64) => {
+    let mut out_p1 = core::ptr::null_mut();
+    let ok = SplitIdentifierString(
+        pge::MemoryContextStrdup(pge::CurrentMemoryContext, p0.cast()),
+        u0 as c_char,
+        &raw mut out_p1,
+    );
+    (out_p1, u64::from(ok))
+});
 pg_try_fn!(sift_pdl_pg_get_am_name(u0: u64) -> *mut c_void => pge::get_am_name(u0 as u32).cast());
 leaf!(sift_pdl_pg_find_base(p0: *mut c_void, u0: u64) -> (out_u0: u64));
 leaf!(sift_pdl_pg_base_dependencies(u0: u64, u1: u64, u2: u64) -> ());
@@ -95,15 +114,15 @@ leaf!(sift_pdl_pg_update_options(p0: *mut c_void, p1: *mut c_void) -> ());
 leaf!(sift_pdl_pg_attach_partition(p0: *mut c_void) -> ());
 leaf!(sift_pdl_pg_compare_index_info(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void) -> (out_u0: u64));
 pg_try_fn!(sift_pdl_pg_build_index_info(p0: *mut c_void) -> *mut c_void => pgs::BuildIndexInfo(p0.cast()));
-leaf!(sift_pdl_pg_build_attrmap_by_name(p0: *mut c_void, p1: *mut c_void) -> (out: *mut c_void));
+pg_try_fn!(sift_pdl_pg_build_attrmap_by_name(p0: *mut c_void, p1: *mut c_void) -> *mut c_void => build_attrmap_by_name(sift_pg_sys::pg_relation_desc(p0.cast()).cast(), sift_pg_sys::pg_relation_desc(p1.cast()).cast(), false));
 pg_try_fn!(sift_pdl_pg_free_attrmap(p0: *mut c_void) -> () => free_attrmap(p0.cast()));
-leaf!(sift_pdl_pg_relation_get_index_predicate(p0: *mut c_void) -> (out: *mut c_void));
-leaf!(sift_pdl_pg_relation_get_index_expressions(p0: *mut c_void) -> (out: *mut c_void));
+pg_try_fn!(sift_pdl_pg_relation_get_index_predicate(p0: *mut c_void) -> *mut c_void => sift_pg_agg_plan::plan::host::exec::leaf::RelationGetIndexPredicate(p0));
+pg_try_fn!(sift_pdl_pg_relation_get_index_expressions(p0: *mut c_void) -> *mut c_void => sift_pg_agg_plan::plan::host::exec::leaf::RelationGetIndexExpressions(p0));
 pg_try_fn!(sift_pdl_pg_predicate_implied_by(p0: *mut c_void, p1: *mut c_void) -> u64 => u64::from(predicate_implied_by(p0.cast(), p1.cast(), false)));
 leaf!(sift_pdl_pg_pull_varattnos(node: *mut c_void, attrs: *mut sift_abi::PgBitmapset) -> (out: *mut sift_abi::PgBitmapset));
-leaf!(sift_pdl_pg_node_to_string(p0: *mut c_void) -> (out: *mut c_char));
+pg_try_fn!(sift_pdl_pg_node_to_string(p0: *mut c_void) -> *mut c_char => agg_pg::nodeToString(p0));
 leaf!(sift_pdl_pg_make_options(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> (out_p0: *mut c_void));
-leaf!(sift_pdl_pg_f2_store_open(p0: *mut c_void) -> (out: *mut c_void));
+pg_try_fn!(sift_pdl_pg_f2_store_open(p0: *mut c_void) -> *mut c_void => crate::host::sift_f2_store_open(p0.cast()).cast());
 leaf!(sift_pdl_pg_meta_peek_format(p0: *mut c_void, p1: *mut c_void) -> ());
 leaf!(sift_pdl_pg_col_rel(p0: *mut c_void, u1: u64, u2: u64, u3: u64, u4: u64) -> (out_p1: *mut c_void, out_u0: u64, out_u1: u64));
 leaf!(sift_pdl_pg_describe_columns(p0: *mut c_void, p1: *mut c_void) -> (out_u0: u64));
@@ -125,16 +144,16 @@ leaf!(
 leaf!(sift_pdl_pg_prepare_concurrent_scan(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> ());
 pg_try_fn!(sift_pdl_pg_progress_build(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> () => crate::host::sift_progress_build(p0.cast(), p1.cast(), p2.cast()));
 pg_try_fn!(sift_pdl_pg_progress_build_end() -> () => crate::host::sift_progress_build_end());
-leaf!(sift_pdl_pg_f2_progress_parts(p0: *mut c_void, u0: u64, u1: u64) -> ());
-leaf!(sift_pdl_pg_f2_progress_heap(p0: *mut c_void) -> ());
+pg_try_fn!(sift_pdl_pg_f2_progress_parts(p0: *mut c_void, u0: u64, u1: u64) -> () => sift_pg_f2_storage::manifest::prog_vm_rt::sift_f2_progress_parts(p0.cast(), u0, u1 as c_int));
+pg_try_fn!(sift_pdl_pg_f2_progress_heap(p0: *mut c_void) -> () => sift_pg_f2_storage::manifest::prog_vm_rt::sift_f2_progress_heap(p0.cast()));
 leaf!(sift_pdl_pg_f2_progress_phase(u0: u64) -> ());
 leaf!(sift_pdl_pg_col_meta_init(p0: *mut c_void, u0: u64, u1: u64, u2: u64) -> ());
 pg_try_fn!(sift_pdl_pg_col_meta_read(p0: *mut c_void, p1: *mut c_void) -> () => core::ptr::write(p1.cast(), sift_pg_f2_storage::storage::root::rel::meta_ops::sift_col_meta_read(p0.cast())));
-leaf!(sift_pdl_pg_concurrent_validation_remember(p0: *mut c_void, p1: *mut c_void) -> ());
-leaf!(sift_pdl_pg_concurrent_validation_start(p0: *mut c_void, p1: *mut c_void) -> (out_u0: u64));
-leaf!(sift_pdl_pg_concurrent_validation_arm(p0: *mut c_void) -> ());
-leaf!(sift_pdl_pg_tbl_defer_derived_build(u0: u64) -> (out_i2: i64));
-leaf!(sift_pdl_pg_tbl_track_reindex_build(u0: u64, u1: u64) -> ());
+pg_try_fn!(sift_pdl_pg_concurrent_validation_remember(p0: *mut c_void, p1: *mut c_void) -> () => sift_pg_table::am::utility::sift_concurrent_validation_remember(p0.cast(), p1.cast(), core::ptr::null_mut()));
+pg_try_fn!(sift_pdl_pg_concurrent_validation_start(p0: *mut c_void, p1: *mut c_void) -> u64 => u64::from(sift_pg_table::am::utility::sift_concurrent_validation_start(p0.cast(), p1.cast())));
+pg_try_fn!(sift_pdl_pg_concurrent_validation_arm(p0: *mut c_void) -> () => sift_pg_table::am::utility::sift_concurrent_validation_arm(p0.cast()));
+pg_try_fn!(sift_pdl_pg_tbl_defer_derived_build(u0: u64) -> i64 => i64::from(sift_pg_table::am::utility::sift_tbl_defer_derived_build(u0 as u32)));
+pg_try_fn!(sift_pdl_pg_tbl_track_reindex_build(u0: u64, u1: u64) -> () => sift_pg_table::am::utility::sift_tbl_track_reindex_build(u0 as u32, u1 != 0));
 pg_try_fn!(sift_pdl_pg_plan_create_index_workers(u0: u64, u1: u64) -> i64 => i64::from(plan_create_index_workers(u0 as u32, u1 as u32)));
 leaf!(sift_pdl_pg_quarantine_skips(p0: *mut c_void, u0: u64) -> (out_u0: u64));
 leaf!(sift_pdl_pg_vacuum_defer(p0: *mut c_void) -> (out_u0: u64));

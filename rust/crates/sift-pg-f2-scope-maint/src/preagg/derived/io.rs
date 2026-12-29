@@ -35,10 +35,6 @@ pub type SiftMetaAllocTryFn =
     unsafe extern "C" fn(*mut c_void, *mut u32, *mut SiftErrBuf) -> SiftStatus;
 pub type SiftPagesWriteTryFn =
     unsafe extern "C" fn(*mut c_void, *const u32, *const u8, c_int, *mut SiftErrBuf) -> SiftStatus;
-pub type SiftRecGetTryFn =
-    unsafe extern "C" fn(*mut c_void, c_int, *mut u8, *mut SiftErrBuf) -> SiftStatus;
-pub type SiftRecNextTryFn =
-    unsafe extern "C" fn(*mut c_void, *mut u8, *mut bool, *mut SiftErrBuf) -> SiftStatus;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDerivedIoHostC {
@@ -103,22 +99,14 @@ impl DerivedPageHost for CPageHost {
 }
 const _: () = assert!(size_of::<SiftDerivedRecord>() == 384);
 
-pub(crate) struct CRecReader {
-    pub(crate) ctx: *mut c_void,
-    pub(crate) get_fn: SiftRecGetTryFn,
-}
+pub(crate) struct CRecReader(pub(crate) *mut SiftDerivedLedger);
 impl DerivedRecReader for CRecReader {
     #[inline]
     fn raw_slice(&self) -> Option<&[[u8; 384]]> {
-        if self.ctx.is_null()
-            || !core::ptr::fn_addr_eq(
-                self.get_fn,
-                crate::preagg::trampoline::sift_derived_rec_get_try as SiftRecGetTryFn,
-            )
-        {
+        if self.0.is_null() {
             return None;
         }
-        let l = unsafe { &*self.ctx.cast::<SiftDerivedLedger>() };
+        let l = unsafe { &*self.0 };
         if l.output.is_null() && l.input.is_null() && !l.records.is_null() {
             Some(unsafe { opt_slice(l.records.cast::<[u8; 384]>(), l.n.max(0) as usize) })
         } else {
@@ -129,25 +117,36 @@ impl DerivedRecReader for CRecReader {
         if let Some(s) = self.raw_slice() {
             return Ok(s[idx]);
         }
-        let mut buf = [0u8; 384];
-        let mut eb = SiftErrBuf::default();
-        let rc = unsafe { (self.get_fn)(self.ctx, idx as i32, buf.as_mut_ptr(), &mut eb) };
-        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
-        Ok(buf)
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                let mut tmp = core::mem::MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
+                crate::preagg::derived_ledger_api::sift_derived_get(self.0, idx as c_int, &mut tmp);
+                let mut buf = [0u8; 384];
+                ptr::copy_nonoverlapping((&raw const tmp).cast::<u8>(), buf.as_mut_ptr(), 384);
+                buf
+            })
+        }
     }
 }
-struct CRecStream {
-    ctx: *mut c_void,
-    next_fn: SiftRecNextTryFn,
-}
+struct CRecStream(*mut c_void);
 impl DerivedRecStream for CRecStream {
     fn next_raw(&mut self) -> Result<Option<[u8; 384]>, SiftError> {
-        let mut buf = [0u8; 384];
-        let mut found = false;
-        let mut eb = SiftErrBuf::default();
-        let rc = unsafe { (self.next_fn)(self.ctx, buf.as_mut_ptr(), &mut found, &mut eb) };
-        rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
-        Ok(found.then_some(buf))
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                let (mut raw, mut len) = (ptr::null(), 0u32);
+                if crate::f2::preagg::derived_plan_api::sched_exec::sift_bsort_next_raw(
+                    self.0.cast(),
+                    &mut raw,
+                    &mut len,
+                ) {
+                    let mut buf = [0u8; 384];
+                    ptr::copy_nonoverlapping(raw, buf.as_mut_ptr(), len as usize);
+                    Some(buf)
+                } else {
+                    None
+                }
+            })
+        }
     }
 }
 fn to_wire_wm(w: &SiftDerivedWatermark) -> WireWatermark {
@@ -241,23 +240,6 @@ unsafe fn extract_wire_branches(
         .map(to_wire_branch)
         .collect()
 }
-fn make_rec_readers(
-    cur_ctx: *mut c_void,
-    cur_get: SiftRecGetTryFn,
-    prev_ctx: *mut c_void,
-    prev_get: Option<SiftRecGetTryFn>,
-) -> (CRecReader, Option<CRecReader>) {
-    (
-        CRecReader {
-            ctx: cur_ctx,
-            get_fn: cur_get,
-        },
-        prev_get.map(|f| CRecReader {
-            ctx: prev_ctx,
-            get_fn: f,
-        }),
-    )
-}
 unsafe fn write_dir_out_result(
     blocks: &[u32],
     reused: u64,
@@ -285,25 +267,25 @@ pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
         let (mut h, wm, chk) = prepare_epoch_read(host, mark, check);
         let collect = !ledger.is_null();
         let res = read_epoch_chain_io(&mut h, &wm, chk.as_deref(), collect)?;
-        {
-            if let Some(led) = ledger.as_mut() {
-                led.epochs_rev = res.is_rev;
-                let base_blk = led.nblocks.max(0) as usize;
-                led.nblocks += res.blocks.len() as i32;
-                if !led.blocks.is_null() && !res.blocks.is_empty() {
-                    let dst = opt_slice_mut(led.blocks.add(base_blk), res.blocks.len());
-                    dst.copy_from_slice(&res.blocks);
-                }
-                if !led.epochs.is_null() && !res.epochs.is_empty() {
-                    let dst = opt_slice_mut(led.epochs, res.epochs.len());
-                    for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
-                        *d = from_wire_epoch(*e);
-                    }
+
+        if let Some(led) = ledger.as_mut() {
+            led.epochs_rev = res.is_rev;
+            let base_blk = led.nblocks.max(0) as usize;
+            led.nblocks += res.blocks.len() as i32;
+            if !led.blocks.is_null() && !res.blocks.is_empty() {
+                let dst = opt_slice_mut(led.blocks.add(base_blk), res.blocks.len());
+                dst.copy_from_slice(&res.blocks);
+            }
+            if !led.epochs.is_null() && !res.epochs.is_empty() {
+                let dst = opt_slice_mut(led.epochs, res.epochs.len());
+                for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
+                    *d = from_wire_epoch(*e);
                 }
             }
-            *same_out = res.same;
-            *pages_read_out = res.pages_read;
         }
+        *same_out = res.same;
+        *pages_read_out = res.pages_read;
+
         Ok(())
     }
 }
@@ -329,31 +311,31 @@ pub(crate) unsafe fn sift_rs_derived_read_epoch_tree_io(
             chk.as_deref(),
             collect,
         )?;
-        {
-            if let Some(led) = ledger.as_mut() {
-                let base_blk = led.nblocks.max(0) as usize;
-                if !led.blocks.is_null() && !res.blocks.is_empty() {
-                    let dst = opt_slice_mut(led.blocks.add(base_blk), res.blocks.len());
-                    dst.copy_from_slice(&res.blocks);
-                }
-                led.nblocks = (base_blk + res.blocks.len()) as i32;
-                if !led.epochs.is_null() && !res.epochs.is_empty() {
-                    let dst = opt_slice_mut(led.epochs, res.epochs.len());
-                    for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
-                        *d = from_wire_epoch(*e);
-                    }
-                }
-                led.epoch_nleaves = res.leaf_ends.len() as i32;
-                if !res.leaf_ends.is_empty() {
-                    let ptr = host_alloc_bytes(res.leaf_ends.len() * size_of::<c_int>(), false)
-                        .cast::<c_int>();
-                    opt_slice_mut(ptr, res.leaf_ends.len()).copy_from_slice(&res.leaf_ends);
-                    led.epoch_leaf_end = ptr;
+
+        if let Some(led) = ledger.as_mut() {
+            let base_blk = led.nblocks.max(0) as usize;
+            if !led.blocks.is_null() && !res.blocks.is_empty() {
+                let dst = opt_slice_mut(led.blocks.add(base_blk), res.blocks.len());
+                dst.copy_from_slice(&res.blocks);
+            }
+            led.nblocks = (base_blk + res.blocks.len()) as i32;
+            if !led.epochs.is_null() && !res.epochs.is_empty() {
+                let dst = opt_slice_mut(led.epochs, res.epochs.len());
+                for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
+                    *d = from_wire_epoch(*e);
                 }
             }
-            *same_out = res.same;
-            *pages_read_out = res.pages_read;
+            led.epoch_nleaves = res.leaf_ends.len() as i32;
+            if !res.leaf_ends.is_empty() {
+                let ptr = host_alloc_bytes(res.leaf_ends.len() * size_of::<c_int>(), false)
+                    .cast::<c_int>();
+                opt_slice_mut(ptr, res.leaf_ends.len()).copy_from_slice(&res.leaf_ends);
+                led.epoch_leaf_end = ptr;
+            }
         }
+        *same_out = res.same;
+        *pages_read_out = res.pages_read;
+
         Ok(())
     }
 }
@@ -371,7 +353,6 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_stream(
     host: &SiftDerivedIoHostC,
     ledger: *const SiftDerivedLedger,
     stream_ctx: *mut c_void,
-    stream_next: SiftRecNextTryFn,
     generation: u64,
     allow_lz4: bool,
     blocks_out: &mut *mut u32,
@@ -385,10 +366,7 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_stream(
             (CPageHost(*host), led, ep, format_24_ext_write_allowed())
         };
         let meta = build_root_meta(led, &epochs, ext_ok);
-        let mut st = CRecStream {
-            ctx: stream_ctx,
-            next_fn: stream_next,
-        };
+        let mut st = CRecStream(stream_ctx);
         let res = write_v4_dir_stream_io(&mut h, &mut st, &CAbiHost, &meta, generation, allow_lz4)?;
         copy_blocks_out(&res.blocks, blocks_out, nblocks_out);
         *root_out = res.root_blk;
@@ -417,10 +395,6 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
     host: &SiftDerivedIoHostC,
     ledger: &SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
-    cur_ctx: *mut c_void,
-    cur_get: SiftRecGetTryFn,
-    prev_ctx: *mut c_void,
-    prev_get: Option<SiftRecGetTryFn>,
     validate_only: bool,
     root_branches: *const DerivedBranchEntry,
     nroot_branches: c_int,
@@ -480,7 +454,8 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
                 levels: lv,
             }),
         });
-        let (mut cur_r, mut prev_r_opt) = make_rec_readers(cur_ctx, cur_get, prev_ctx, prev_get);
+        let mut cur_r = CRecReader(ptr::from_ref(ledger).cast_mut());
+        let mut prev_r_opt = (!previous.is_null()).then(|| CRecReader(previous.cast_mut()));
         let res = write_v4_dir_io(
             &mut h,
             &mut cur_r,
@@ -560,12 +535,7 @@ pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
     host: &SiftDerivedIoHostC,
     ledger: &SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
-    cur_ctx: *mut c_void,
-    cur_get: SiftRecGetTryFn,
     stream_ctx: *mut c_void,
-    stream_next: Option<SiftRecNextTryFn>,
-    prev_ctx: *mut c_void,
-    prev_get: Option<SiftRecGetTryFn>,
     v3: bool,
     legacy_21: bool,
     validate_only: bool,
@@ -624,11 +594,9 @@ pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
                     has_epoch_head: has_ep_head,
                 },
             );
-        let (mut cur_r, mut prev_r_opt) = make_rec_readers(cur_ctx, cur_get, prev_ctx, prev_get);
-        let mut st_opt = stream_next.map(|f| CRecStream {
-            ctx: stream_ctx,
-            next_fn: f,
-        });
+        let mut cur_r = CRecReader(ptr::from_ref(ledger).cast_mut());
+        let mut prev_r_opt = (!previous.is_null()).then(|| CRecReader(previous.cast_mut()));
+        let mut st_opt = (!stream_ctx.is_null()).then(|| CRecStream(stream_ctx));
         let res = write_v2_v3_dir_io(
             &mut h,
             &mut cur_r,

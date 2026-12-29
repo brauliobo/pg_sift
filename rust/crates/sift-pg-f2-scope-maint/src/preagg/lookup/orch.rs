@@ -73,12 +73,11 @@ use crate::f2::preagg::decl::sift_preagg_decl_disabled;
 use crate::f2::preagg::derived_run::shims::sift_part_open_desc;
 use crate::f2::preagg::lookup::cache::sift_derived_cache_close;
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::host::sift_col_meta_upgrade_minor;
-use crate::host::sift_part_read_section_bytes;
 use crate::host::{
     host_alloc_bytes, sift_conn_has, sift_mem_budget_bytes, sift_part_section,
     sift_rs_deps_base_zones_pruned, sift_rs_dirty_view_insert, sift_rs_dirty_view_probe,
 };
+use crate::host::{sift_col_meta_upgrade_minor, sift_part_read_section_bytes};
 use crate::preagg::api::abi::{
     CColSchema, CDerivedBase, CListLookupSource, CPart, CPreaggIndexSpec,
 };
@@ -532,9 +531,7 @@ pub unsafe extern "C" fn sift_derived_list_view_end(view: *mut CDerivedListBuild
         }
         (*v).probe = ptr::null();
         (*v).probe_bytes = 0;
-        if !(*v).where_str.is_null() {
-            sift_host_free((*v).where_str);
-        }
+        sift_pg_base::guard::free_opt((*v).where_str);
         (*v).where_str = ptr::null_mut();
         (*v).snapshot = ptr::null_mut();
         (*v).owns_snapshot = false;

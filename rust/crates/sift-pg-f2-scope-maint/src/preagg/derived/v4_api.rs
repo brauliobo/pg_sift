@@ -1,11 +1,11 @@
 use crate::c::sift_host_colz_available;
-use crate::f2::preagg::pdl::derived_run::sift_derived_guard_run_direct;
-use crate::f2::preagg::pdl::derived_run::sift_derived_guard_run_subxact;
 use crate::f2::preagg::pdl::derived_run::{
     sift_derived_guard_handle_err, sift_derived_guard_in_parallel,
     sift_derived_read_root_branches_raw,
 };
-use crate::f2::preagg::trampoline::{sift_derived_bsort_next_try, sift_derived_rec_get_try};
+use crate::f2::preagg::pdl::derived_run::{
+    sift_derived_guard_run_direct, sift_derived_guard_run_subxact,
+};
 use crate::host::{host_alloc_bytes, sift_index_quarantined, sift_quarantine_planned};
 use crate::preagg::derived::abi::{DerivedBranchEntry, GRANULE_DIR_LEVELS, SiftDerivedLedger};
 use crate::preagg::derived::io::{
@@ -13,8 +13,7 @@ use crate::preagg::derived::io::{
 };
 use crate::preagg::derived_ledger_api::dir::derived_tree_shape_levels;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -84,15 +83,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
             let sort_ctx = (*out_p).sort;
             crate::pg_result(index, || {
                 sift_rs_derived_v4_dir_write_stream(
-                    &host,
-                    ledger,
-                    sort_ctx,
-                    sift_derived_bsort_next_try,
-                    generation,
-                    allow_lz4,
-                    blocks,
-                    nblocks,
-                    &mut root,
+                    &host, ledger, sort_ctx, generation, allow_lz4, blocks, nblocks, &mut root,
                 )
             });
             return root;
@@ -145,14 +136,6 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
                 &host,
                 &*ledger,
                 previous,
-                ledger.cast_mut().cast(),
-                sift_derived_rec_get_try,
-                previous.cast_mut().cast(),
-                if previous.is_null() {
-                    None
-                } else {
-                    Some(sift_derived_rec_get_try)
-                },
                 validate,
                 root_branches,
                 nroot,

@@ -433,29 +433,15 @@ PG_LEAF(SiftStatus sift_pdl_pg_par_launch(int64 i2, void *p0, void *p1, void *p2
 PG_LEAF(SiftStatus sift_pdl_pg_par_barrier_await(int64 i2, void *p0, SiftErrBuf *error), sift_par_barrier_await(p0, (int) i2, PG_WAIT_EXTENSION);)
 PG_LEAF(SiftStatus sift_pdl_pg_par_barrier_arrive(void *p0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = sift_par_barrier_arrive(p0, PG_WAIT_EXTENSION);)
 PG_LEAF(SiftStatus sift_pdl_pg_par_barrier_lead(void *p0, SiftErrBuf *error), sift_par_barrier_lead(p0, PG_WAIT_EXTENSION);)
-PG_LEAF(SiftStatus sift_pdl_pg_spool_arena_init(void *p0, uint64 u0, SiftErrBuf *error), sift_spool_arena_init(p0, (Size) u0);)
 PG_LEAF(SiftStatus sift_pdl_pg_spool_shared(void *p0, void *p1, void *p3, void **out, SiftErrBuf *error), *out = sift_spool_shared(p0, &((SharedFileSet *) p1)->fs, p3);)
 PG_LEAF(SiftStatus sift_pdl_pg_spool_open(void *p0, void *p1, void *p3, void *p4, void **out, SiftErrBuf *error), *out = sift_spool_open(p0, &((SharedFileSet *) p1)->fs, p3, *(const SiftSpoolRef *) p4);)
 PG_LEAF(SiftStatus sift_pdl_pg_spool_delete(void *p0, void *p1, void *p3, void *p4, SiftErrBuf *error), sift_spool_delete(p0, &((SharedFileSet *) p1)->fs, p3, *(const SiftSpoolRef *) p4);)
-PG_LEAF(SiftStatus sift_pdl_pg_struct_read_begin(void *p0, void *p1, SiftErrBuf *error), sift_struct_read_begin(p0, p1);)
-PG_LEAF(SiftStatus sift_pdl_pg_struct_read_end(void *p0, SiftErrBuf *error), sift_struct_read_end(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_manifest_walk_open(void *p0, void *p1, SiftErrBuf *error), *(SiftManifestWalk *) p1 = sift_manifest_walk_open(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_manifest_walk_close(void *p0, SiftErrBuf *error), sift_manifest_walk_close(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_fsm_note_orphans(void *p0, SiftErrBuf *error), sift_fsm_note_orphans(&((Relation) p0)->rd_locator);)
 PG_LEAF(SiftStatus sift_pdl_pg_f2_gate(SiftErrBuf *error), if (!InterruptHoldoffCount) SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);)
-PG_LEAF(SiftStatus sift_pdl_pg_mem_init_sub(void *p0, void *p1, void *p2, uint64 u0, uint64 u1, SiftErrBuf *error), sift_mem_init_sub(p0, p1, p2, u0 != 0, (Size) u1);)
-PG_LEAF(SiftStatus sift_pdl_pg_mem_end(void *p0, SiftErrBuf *error), sift_mem_end(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_spool_arena_size(uint64 u0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = sift_spool_arena_size((Size) u0);)
 PG_LEAF(SiftStatus sift_pdl_pg_buffer_is_valid(void *p0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = BufferIsValid(sift_struct_read_meta(p0));)
 PG_LEAF(SiftStatus sift_pdl_pg_palloc0(uint64 u0, uint64 u1, uint64 *out_u0, SiftErrBuf *error), *out_u0 = u0;
 		(*out_u0) = (uintptr_t) (u1 ? palloc0((Size) (*out_u0)) : palloc((Size) (*out_u0)));)
-PG_LEAF(SiftStatus sift_pdl_pg_repalloc(void *p0, uint64 u0, uint64 *out_u0, SiftErrBuf *error), *out_u0 = u0;
-		(*out_u0) = (uintptr_t) (p0 ? repalloc(p0, (Size) (*out_u0)) : palloc((Size) (*out_u0)));)
-PG_LEAF(SiftStatus sift_pdl_pg_mem_allocset_exact_create(void *p0, void *p1, uint64 u0, void **out, SiftErrBuf *error), *out = (u0 ? sift_mem_allocset_exact_create(p0, p1) : sift_mem_allocset_create(p0, p1));)
-PG_LEAF(SiftStatus sift_pdl_pg_uncommitted_guard_init(void *p0, void *p1, SiftErrBuf *error), sift_uncommitted_guard_init(p0, p1);)
-PG_LEAF(SiftStatus sift_pdl_pg_uncommitted_guard_disarm(void *p0, SiftErrBuf *error), sift_uncommitted_guard_disarm(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_uncommitted_guard_rethrow(void *p0, uint64 u0, SiftErrBuf *error), sift_uncommitted_guard_rethrow(p0, u0 != 0);)
-PG_LEAF(SiftStatus sift_pdl_pg_uncommitted_guard_finish(void *p0, uint64 u0, SiftErrBuf *error), sift_uncommitted_guard_finish(p0, u0 != 0);)
 #ifdef SIFT_TESTING
 PG_LEAF(SiftStatus sift_pdl_pg_palloc_object(void *p0, void *p1, SiftErrBuf *error), {
 	MemoryContextCallback *cb = palloc_object(MemoryContextCallback);

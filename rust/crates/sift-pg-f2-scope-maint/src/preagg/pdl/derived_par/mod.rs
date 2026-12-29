@@ -258,8 +258,7 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(
                 let part_res = (|| -> Result<(), SiftError> {
                     if (*sh).has_patched {
                         let gcx = guard_cx_of(build);
-                        let mut eb = sift_abi::SiftErrBuf::default();
-                        let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+                        sift_pg_base::pg::pg_try_call(|| {
                             let mut wplan: *const u8 =
                                 crate::host::sift_plan_cache_get(base.rel, gcx).cast();
                             crate::host::sift_plan_ensure_hydrated(
@@ -268,11 +267,9 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(
                                 gcx,
                             );
                             (*build).plan = wplan.cast();
-                        });
-                        sift_pg_base::pg::error::check_status(st, &eb)?;
+                        })?;
                     }
-                    let mut eb = sift_abi::SiftErrBuf::default();
-                    let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+                    sift_pg_base::pg::pg_try_call(|| {
                         sift_rs_derived_par_worker_exec(
                             sh,
                             w_parts.cast(),
@@ -281,8 +278,7 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(
                             &base,
                             build,
                         );
-                    });
-                    sift_pg_base::pg::error::check_status(st, &eb)?;
+                    })?;
                     Ok(())
                 })();
                 if !(*build).lookup_view.is_null() {
@@ -293,11 +289,9 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(
                     let _ = sift_pdl_pg_pop_active_snapshot();
                 }
                 part_res?;
-                let mut eb = sift_abi::SiftErrBuf::default();
-                let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+                sift_pg_base::pg::pg_try_call(|| {
                     sift_rs_derived_par_worker_finish(sh, build);
-                });
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                })?;
                 sift_pdl_pg_uncommitted_guard_disarm(guard_ptr)
             })();
             if let Err(_e) = body_res {
@@ -447,91 +441,86 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                     entered = false;
                     return Ok(());
                 };
-                {
-                    let sh = lf[0] as *mut DerivedParallelC;
-                    let ldr_parts = lf[1] as *mut SiftDerivedSourcePart;
-                    let seg = lf[3] as *mut u8;
-                    let records = ldr_parts.add(n as usize).cast::<SiftDerivedRecord>();
-                    ptr::write(
-                        sh.cast::<ParCommonHead>(),
-                        ParCommonHead {
-                            heapoid: if refresh { 0 } else { heapoid },
-                            indexoid,
-                            concurrent,
-                            _pad: [0; 3],
-                        },
-                    );
-                    (*sh).refresh_heap = if refresh { heapoid } else { 0 };
-                    (*sh).has_files = shape.record_cap == 0;
-                    sift_rs_derived_par_init_shared(
-                        sh,
-                        rel_oid((*base).rel.cast()),
-                        n,
-                        shape.nranges,
-                        0,
-                        0,
-                        range_bytes as usize,
-                        share as u64,
-                        shape.record_cap,
-                        false,
-                        !refresh,
-                        ptr::null(),
-                        build,
-                        lookup_view,
-                        view_bytes,
-                    );
-                    if (*sh).has_files {
-                        let _ = sift_pdl_pg_shared_file_set_init(
-                            (&raw mut (*sh).files).cast(),
-                            seg.cast(),
-                        )?;
-                    }
-                    ptr::copy_nonoverlapping(parts, ldr_parts, n as usize);
-                    sift_rs_derived_par_zero_ranges(sh, ldr_parts);
-                    entered = false;
-                    live = par_launch_workers(ldr, index, nworkers)?;
-                    entered = live;
-                    if live {
-                        let mut eb = sift_abi::SiftErrBuf::default();
-                        let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
-                            if shape.nranges > 0 {
-                                sift_rs_derived_par_leader_range(
-                                    sh, ldr_parts, heap, index, base, preagg, build,
-                                );
-                            } else {
-                                sift_rs_derived_par_build_parts(
-                                    sh,
-                                    parts,
-                                    heap,
-                                    index,
-                                    base,
-                                    spec,
-                                    build,
-                                    ptr::null_mut(),
-                                );
-                            }
-                        });
-                        sift_pg_base::pg::error::check_status(st, &eb)?;
-                        let _ = sift_pdl_pg_par_wait(ldr)?;
-                        sift_pdl_leader(ldr, lf.as_mut_ptr().cast());
-                        let launched = lf[4] as i32;
-                        let pid = derived_part_id_rs(index.cast());
-                        let st2 = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
-                            if shape.nranges > 0 {
-                                sift_rs_derived_par_collect_ranges(
-                                    sh, ldr_parts, index, preagg, pid, build,
-                                );
-                            } else {
-                                sift_rs_derived_par_collect_parts(
-                                    sh, records, launched, pid, build,
-                                );
-                            }
-                        });
-                        sift_pg_base::pg::error::check_status(st2, &eb)?;
-                        #[cfg(feature = "testing")]
-                        crate::host::sift_f2_build_set_derived_workers(launched);
-                    }
+
+                let sh = lf[0] as *mut DerivedParallelC;
+                let ldr_parts = lf[1] as *mut SiftDerivedSourcePart;
+                let seg = lf[3] as *mut u8;
+                let records = ldr_parts.add(n as usize).cast::<SiftDerivedRecord>();
+                ptr::write(
+                    sh.cast::<ParCommonHead>(),
+                    ParCommonHead {
+                        heapoid: if refresh { 0 } else { heapoid },
+                        indexoid,
+                        concurrent,
+                        _pad: [0; 3],
+                    },
+                );
+                (*sh).refresh_heap = if refresh { heapoid } else { 0 };
+                (*sh).has_files = shape.record_cap == 0;
+                sift_rs_derived_par_init_shared(
+                    sh,
+                    rel_oid((*base).rel.cast()),
+                    n,
+                    shape.nranges,
+                    0,
+                    0,
+                    range_bytes as usize,
+                    share as u64,
+                    shape.record_cap,
+                    false,
+                    !refresh,
+                    ptr::null(),
+                    build,
+                    lookup_view,
+                    view_bytes,
+                );
+                if (*sh).has_files {
+                    let _ = sift_pdl_pg_shared_file_set_init(
+                        (&raw mut (*sh).files).cast(),
+                        seg.cast(),
+                    )?;
                 }
+                ptr::copy_nonoverlapping(parts, ldr_parts, n as usize);
+                sift_rs_derived_par_zero_ranges(sh, ldr_parts);
+                entered = false;
+                live = par_launch_workers(ldr, index, nworkers)?;
+                entered = live;
+                if live {
+                    sift_pg_base::pg::pg_try_call(|| {
+                        if shape.nranges > 0 {
+                            sift_rs_derived_par_leader_range(
+                                sh, ldr_parts, heap, index, base, preagg, build,
+                            );
+                        } else {
+                            sift_rs_derived_par_build_parts(
+                                sh,
+                                parts,
+                                heap,
+                                index,
+                                base,
+                                spec,
+                                build,
+                                ptr::null_mut(),
+                            );
+                        }
+                    })?;
+                    let _ = sift_pdl_pg_par_wait(ldr)?;
+                    sift_pdl_leader(ldr, lf.as_mut_ptr().cast());
+                    let launched = lf[4] as i32;
+                    let pid = derived_part_id_rs(index.cast());
+                    sift_pg_base::pg::pg_try_call(|| {
+                        if shape.nranges > 0 {
+                            sift_rs_derived_par_collect_ranges(
+                                sh, ldr_parts, index, preagg, pid, build,
+                            );
+                        } else {
+                            sift_rs_derived_par_collect_parts(sh, records, launched, pid, build);
+                        }
+                    })?;
+                    #[cfg(feature = "testing")]
+                    crate::host::sift_f2_build_set_derived_workers(launched);
+                }
+
                 Ok(())
             })();
             par_finish_leader(index, ldr, entered, run_res)?;

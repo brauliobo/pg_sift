@@ -665,9 +665,7 @@ unsafe fn kll_fold_part(
                     }
                 }
             }
-            if !gran.cells.is_null() {
-                sift_host_free(gran.cells);
-            }
+            sift_pg_base::guard::free_opt(gran.cells);
         }
         true
     }

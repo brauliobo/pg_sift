@@ -163,9 +163,7 @@ unsafe fn extract_part_key_bounds(
         let mut gran = CPreaggGran::default();
         sift_preagg_gran_read(index, pa, 0, 0, &mut gran);
         if gran.ncells == 0 {
-            if !gran.cells.is_null() {
-                sift_host_free(gran.cells);
-            }
+            sift_pg_base::guard::free_opt(gran.cells);
             return false;
         }
         let cd = &(*pa).cube[0];

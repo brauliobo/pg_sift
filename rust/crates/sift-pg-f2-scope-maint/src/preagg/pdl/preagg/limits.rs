@@ -71,11 +71,7 @@ pub(crate) fn sift_host_preagg_set_cancel_pending() {
     sift_pdl_cancel();
 }
 pub(crate) fn sift_host_preagg_repalloc(old: *mut c_void, bytes: usize) -> *mut c_void {
-    pg_call_val(|| {
-        let a = sift_pdl_pg_repalloc(old, bytes as u64)?;
-        Ok(a as *mut u8)
-    })
-    .cast()
+    pg_call_val(|| sift_pdl_pg_repalloc(old, bytes as u64))
 }
 pub(crate) fn sift_host_preagg_mem_commit(batch: *mut c_void, charge: u64) {
     pg_call(|| sift_pdl_pg_commit_memory(batch, charge));

@@ -205,31 +205,29 @@ fn add_elem_combo_group(
     groups: u32,
     dist: &[c_int],
 ) {
-    {
-        if (plan.ncubes as usize) >= SIFT_PREAGG_MAX_CUBES {
-            return;
-        }
-        let mut dims: [c_int; SIFT_PREAGG_MAX_DIMS] = [0; SIFT_PREAGG_MAX_DIMS];
-        let mut dkind = [0u8; SIFT_PREAGG_MAX_DIMS];
-        let mut nd = 0usize;
-        let _ = dims_push(&mut dims, &mut dkind, &mut nd, nf_leaf, SIFT_PDIM_NULLFLAG);
-        let _ = dims_push(&mut dims, &mut dkind, &mut nd, d0, k0);
-        let _ = dims_push(&mut dims, &mut dkind, &mut nd, d1, k1);
-        if !dims_push(&mut dims, &mut dkind, &mut nd, elem_leaf, elem_kind) {
-            return;
-        }
-        if !cube_exists_group(Some(rows), plan, flags, group1, &dims[..nd], &dkind[..nd]) {
-            add_cube_group(
-                rows,
-                plan,
-                flags,
-                group1,
-                &dims[..nd],
-                &dkind[..nd],
-                groups,
-                dist,
-            );
-        }
+    if (plan.ncubes as usize) >= SIFT_PREAGG_MAX_CUBES {
+        return;
+    }
+    let mut dims: [c_int; SIFT_PREAGG_MAX_DIMS] = [0; SIFT_PREAGG_MAX_DIMS];
+    let mut dkind = [0u8; SIFT_PREAGG_MAX_DIMS];
+    let mut nd = 0usize;
+    let _ = dims_push(&mut dims, &mut dkind, &mut nd, nf_leaf, SIFT_PDIM_NULLFLAG);
+    let _ = dims_push(&mut dims, &mut dkind, &mut nd, d0, k0);
+    let _ = dims_push(&mut dims, &mut dkind, &mut nd, d1, k1);
+    if !dims_push(&mut dims, &mut dkind, &mut nd, elem_leaf, elem_kind) {
+        return;
+    }
+    if !cube_exists_group(Some(rows), plan, flags, group1, &dims[..nd], &dkind[..nd]) {
+        add_cube_group(
+            rows,
+            plan,
+            flags,
+            group1,
+            &dims[..nd],
+            &dkind[..nd],
+            groups,
+            dist,
+        );
     }
 }
 fn add_elem_combo(

@@ -279,12 +279,8 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_build(
         );
         if !ctx.ok {
             sift_uncommitted_guard_finish(ctx.tree_guard.as_mut_ptr().cast(), false);
-            if !(*out).nodes.is_null() {
-                sift_host_free((*out).nodes);
-            }
-            if !(*out).carried.is_null() {
-                sift_host_free((*out).carried);
-            }
+            sift_pg_base::guard::free_opt((*out).nodes);
+            sift_pg_base::guard::free_opt((*out).carried);
             ptr::write_bytes(out, 0, 1);
         }
         ctx.ok

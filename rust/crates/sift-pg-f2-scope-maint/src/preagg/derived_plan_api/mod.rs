@@ -55,7 +55,6 @@ pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_repalloc_sources,
 };
 pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-pub(super) use crate::f2::preagg::trampoline::sift_derived_rec_get_try;
 pub mod dv_bits;
 pub mod dv_diff;
 pub mod par_exec;
@@ -67,7 +66,6 @@ use super::derived_ledger_api::{
     sift_derived_next_record,
 };
 use super::derived_maint_api::inspect::derived_ledger_gens;
-use crate::c::sift_host_free;
 pub(super) use crate::f2::consts::{SIFT_DPART_DEFERRED_PENDING, SIFT_DPART_UNSETTLED_CARRY};
 pub(super) use crate::f2::preagg::common::{
     SIFT_AM_PREAGG, SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_GRANULE_LINKS,
@@ -84,7 +82,6 @@ use crate::preagg::derived::abi::{
     SiftDerivedSourcePart,
 };
 use crate::preagg::derived::epochs::SiftDerivedEpoch;
-use crate::preagg::derived::io::SiftRecGetTryFn;
 use crate::preagg::derived::io_read::sift_rs_derived_unsettled_carry_ok;
 use crate::preagg::derived::ledger::to_wire_epoch;
 use crate::preagg::lookup::route::SiftPlanBudget;
@@ -176,9 +173,8 @@ pub(crate) unsafe fn derived_records_unsettled_carry_ok(
     let mut ok = false;
     unsafe {
         let pos = sift_derived_lower(previous, src_gen);
-        let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
         pg_global::result(|| {
-            sift_rs_derived_unsettled_carry_ok(previous, get_fn, pos, src_gen, by_granule, &mut ok)
+            sift_rs_derived_unsettled_carry_ok(previous, pos, src_gen, by_granule, &mut ok)
         });
     }
     ok
@@ -550,9 +546,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
                     dv_diff::plan_accum_part(&mut *out, &mut *pp, false, false, false);
                     continue;
                 }
-                if !(*pp).dirty_bits.is_null() {
-                    sift_host_free((*pp).dirty_bits);
-                }
+                sift_pg_base::guard::free_opt((*pp).dirty_bits);
                 dv_diff::plan_step_part(
                     heap,
                     index,

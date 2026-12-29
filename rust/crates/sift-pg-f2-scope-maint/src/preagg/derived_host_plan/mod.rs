@@ -144,9 +144,7 @@ unsafe extern "C" {
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 use crate::f2::preagg::common::{sift_f2c_phase_visit, sift_manifest_new_gen};
 use crate::f2::preagg::derived_run::sift_col_meta_read;
-use crate::host::sift_col_meta_note_ok;
-use crate::host::sift_f2_progress_parts;
-use crate::host::sift_f2_progress_phase;
+use crate::host::{sift_col_meta_note_ok, sift_f2_progress_parts, sift_f2_progress_phase};
 use crate::pg::externs::qsort;
 /* ---- 1. Public C-ABI derived source helpers ---- */
 pub(crate) unsafe fn sift_derived_source_part(

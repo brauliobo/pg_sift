@@ -29,8 +29,7 @@ use crate::shared::{CPreaggBudget, CPreaggBuild, CPreaggGran, CPreaggPart, pg_rs
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 unsafe extern "C" {

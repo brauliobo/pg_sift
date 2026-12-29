@@ -503,15 +503,9 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 (*build).global_member_invalidated = true;
             }
         }
-        if !split.carried.is_null() {
-            sift_host_free(split.carried);
-        }
-        if !split.dirty.is_null() {
-            sift_host_free(split.dirty);
-        }
-        if !split.priors.is_null() {
-            sift_host_free(split.priors);
-        }
+        sift_pg_base::guard::free_opt(split.carried);
+        sift_pg_base::guard::free_opt(split.dirty);
+        sift_pg_base::guard::free_opt(split.priors);
         sift_pg_base::guard::free_opt(dirty_parts);
         sift_host_free(state);
         sift_host_free(parts);

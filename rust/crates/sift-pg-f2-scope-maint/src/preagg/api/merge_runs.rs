@@ -189,7 +189,7 @@ pub unsafe fn sift_merge_build_gran_runs(
         let cspec = spec;
         let has_lookup = !(*cspec).lookup.decl.is_null();
         let att_bloom = (*cspec).att_bloom;
-        let mut cb = RunBuildCbCtx {
+        let cb = RunBuildCbCtx {
             index,
             spec: spec.cast(),
             lin,
@@ -218,6 +218,10 @@ pub unsafe fn sift_merge_build_gran_runs(
         let mut nruns: c_int = -1;
         let mut any_rw = false;
         let corrs_complete = !corrs.is_null() && (*corrs).complete;
+        let mut host = super::merge_relink::RunBuildHost {
+            cb,
+            recs: Vec::new(),
+        };
         crate::pg_result(index, || {
             sift_rs_preagg_build_gran_runs(
                 opt_slice((*lin).sources.cast(), ns as usize),
@@ -231,12 +235,8 @@ pub unsafe fn sift_merge_build_gran_runs(
                 relevant_fold,
                 att_bloom,
                 sift_format_write_ceiling,
-                super::merge_relink::run_find_rec_try,
-                super::merge_relink::run_dv_align_try,
-                super::merge_relink::run_lookup_slot_try,
-                super::merge_relink::run_cd_folded_try,
-                super::merge_relink::run_dict_remap_try,
-                (&raw mut cb).cast(),
+                &mut host,
+                |h, idx| h.recs[idx],
                 planned,
                 ng,
                 &mut nruns,

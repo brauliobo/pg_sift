@@ -269,9 +269,7 @@ pub(crate) unsafe fn sift_host_derived_check_preagg_part(
             for g in 0..(*pa).hdr.ngranules {
                 let mut gran = CPreaggGran::default();
                 sift_preagg_gran_read(index, pa, c, g, &mut gran);
-                if !gran.cells.is_null() {
-                    sift_host_free(gran.cells);
-                }
+                sift_pg_base::guard::free_opt(gran.cells);
             }
         }
         if !lookup.is_null() {
