@@ -23,7 +23,7 @@ DECLARE
     d2 int;
 BEGIN
     EXECUTE q;
-    FOR ln IN EXECUTE 'EXPLAIN (ANALYZE, SIFT) ' || q LOOP
+    FOR ln IN EXECUTE CASE WHEN current_setting('server_version_num')::int >= 180000 THEN 'EXPLAIN (ANALYZE, SIFT) ' ELSE 'EXPLAIN (ANALYZE) ' END || q LOOP
         plan_txt := plan_txt || ln || E'\n';
     END LOOP;
     stored := (plan_txt ~ 'Sift Scope Summary' AND plan_txt ~ 'Scope Source: Stored summary');
@@ -62,7 +62,7 @@ DECLARE
     d2 int;
 BEGIN
     EXECUTE q;
-    FOR ln IN EXECUTE 'EXPLAIN (ANALYZE, SIFT) ' || q LOOP
+    FOR ln IN EXECUTE CASE WHEN current_setting('server_version_num')::int >= 180000 THEN 'EXPLAIN (ANALYZE, SIFT) ' ELSE 'EXPLAIN (ANALYZE) ' END || q LOOP
         plan_txt := plan_txt || ln || E'\n';
     END LOOP;
     routed := (plan_txt ~ 'Scope Route: facts_c_scope');

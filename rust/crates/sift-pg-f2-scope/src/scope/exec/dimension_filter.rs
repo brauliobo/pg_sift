@@ -251,7 +251,7 @@ unsafe fn eval_fclause_with_info(
     inexact: &mut bool,
 ) -> bool {
     unsafe {
-        let key_sl = slice::from_raw_parts(keys, max_slot + 1);
+        let key_sl = sift_pg_base::guard::opt_slice(keys, max_slot + 1);
         match eval_dim_fclause_cell(
             fc,
             !ext.is_null(),

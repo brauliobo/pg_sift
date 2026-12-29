@@ -53,7 +53,7 @@ impl<'a> StackRowBuf<'a> {
     #[inline]
     unsafe fn push_pod<T: Copy>(&mut self, v: &T) -> Result<(), sift_host::SiftError> {
         let bytes = unsafe {
-            core::slice::from_raw_parts(ptr::from_ref(v).cast::<u8>(), size_of::<T>())
+            sift_pg_base::guard::opt_slice(ptr::from_ref(v).cast::<u8>(), size_of::<T>())
         };
         unsafe { self.push_bytes(bytes) }
     }
