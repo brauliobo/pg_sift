@@ -384,6 +384,13 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     free_mask(&mask);
     true
 }
+#[inline]
+fn mix_sig_u64(h: u64, v: u64) -> u64 {
+    let mut x = h ^ v.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
 pub(crate) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
     unsafe {
         let p = &*p_ptr;
@@ -410,14 +417,21 @@ pub(crate) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
         let snap_xmin = sift_pg_vis_snap_xmin(p.snap);
         let (mut all_settled, mut settled_after) = (snap_xmin != 0, 0u64);
         let mut stamps = Vec::with_capacity(p.n.max(1) as usize);
+        let mut cd_sig = 0u64;
         for i in 0..p.n.max(0) as usize {
             let s_ptr = p.s.add(i);
             let s = &*s_ptr.cast::<CScopeSlotFull>();
             if s.part_gen == 0 || !sift_f2s_slot_dirty(p_ptr, s_ptr.cast()) {
                 continue;
             }
-            if s.unseen || s.d.dv_blk == INVALID_BLOCK_NUMBER {
-                sift_pg_w5a_xs_bypass(if s.unseen {
+            let has_dv = s.d.dv_blk != INVALID_BLOCK_NUMBER;
+            let has_repl = s.nreplaced != 0;
+            let only_repl_unseen = has_repl
+                && s.px.is_null()
+                && !s.px_lazy
+                && sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), snap_xmin);
+            if (s.unseen && !only_repl_unseen) || (!has_dv && !has_repl) {
+                sift_pg_w5a_xs_bypass(if s.unseen && !only_repl_unseen {
                     c"unsettled_xid".as_ptr()
                 } else {
                     c"no_dv".as_ptr()
@@ -426,22 +440,61 @@ pub(crate) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
                 *dv_sig = 0;
                 return false;
             }
-            let st = slot_dv_stamp(p_ptr, s_ptr);
-            stamps.push(DvSigStampFfi {
-                part_gen: s.part_gen,
-                dv_gen: s.d.dv_gen,
-                lsn: st.lsn,
-                count: st.count,
-                pages: st.pages,
-                pad: 0,
-            });
-            all_settled &= sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), snap_xmin)
-                && (st.max_xid == 0 || st.max_xid < snap_xmin);
-            if all_settled {
-                settled_after = max_fxid(settled_after, max_fxid(s.d.max_xid, st.max_xid));
+            if has_dv {
+                let st = slot_dv_stamp(p_ptr, s_ptr);
+                stamps.push(DvSigStampFfi {
+                    part_gen: s.part_gen,
+                    dv_gen: s.d.dv_gen,
+                    lsn: st.lsn,
+                    count: st.count,
+                    pages: st.pages,
+                    pad: 0,
+                });
+                all_settled &= sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), snap_xmin)
+                    && (st.max_xid == 0 || st.max_xid < snap_xmin);
+                if all_settled {
+                    settled_after = max_fxid(settled_after, max_fxid(s.d.max_xid, st.max_xid));
+                }
+            }
+            if has_repl {
+                cd_sig = mix_sig_u64(cd_sig, s.part_gen);
+                cd_sig = mix_sig_u64(cd_sig, u64::from(s.d.col_delta_blk));
+                cd_sig = mix_sig_u64(cd_sig, u64::from(s.d.col_delta_nblocks));
+                cd_sig = mix_sig_u64(cd_sig, s.d.col_delta_gen);
+                cd_sig = mix_sig_u64(cd_sig, u64::from(s.nreplaced));
+                for &r in opt_slice(s.replaced, s.nreplaced as usize) {
+                    cd_sig = mix_sig_u64(cd_sig, r);
+                }
+                if s.partition >= 0 && !p.tails.is_null() {
+                    let tv = &*p.tails.add(s.partition as usize);
+                    cd_sig = mix_sig_u64(cd_sig, tv.tail_gen);
+                    cd_sig = mix_sig_u64(cd_sig, tv.tail_seq);
+                    cd_sig = mix_sig_u64(cd_sig, u64::from(tv.col_delta.delta_head_blkno));
+                    cd_sig = mix_sig_u64(cd_sig, u64::from(tv.col_delta.npages));
+                    cd_sig = mix_sig_u64(cd_sig, u64::from(tv.col_delta.flags));
+                    cd_sig = mix_sig_u64(cd_sig, tv.col_delta.min_xid);
+                    cd_sig = mix_sig_u64(cd_sig, tv.col_delta.max_xid);
+                    let cd_settled = tv.tail_backed
+                        && tv.col_delta.max_xid != 0
+                        && snap_xmin != 0
+                        && tv.col_delta.max_xid < snap_xmin;
+                    all_settled &= cd_settled;
+                    if all_settled {
+                        settled_after = max_fxid(settled_after, tv.col_delta.max_xid);
+                    }
+                } else {
+                    all_settled = false;
+                }
             }
         }
-        *dv_sig = sift_rs_f2b_live_dv_sig(&stamps);
+        let mut sig = sift_rs_f2b_live_dv_sig(&stamps);
+        if cd_sig != 0 {
+            sig = mix_sig_u64(sig ^ 0x517c_c1b7_2722_0a95, cd_sig);
+            if sig == 0 {
+                sig = 1;
+            }
+        }
+        *dv_sig = sig;
         *parts_field::<bool>(p_ptr, OFF_PARTS_LIVE_ALL_SETTLED) = all_settled;
         *parts_field::<u64>(p_ptr, OFF_PARTS_LIVE_SETTLED_AFTER) =
             if all_settled { settled_after } else { 0 };

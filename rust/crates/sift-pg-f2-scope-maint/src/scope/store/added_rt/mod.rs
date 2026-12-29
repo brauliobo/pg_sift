@@ -1,3 +1,5 @@
+mod range_edits;
+pub(crate) use self::range_edits::*;
 use super::INVALID_BLOCK_NUMBER;
 use super::added_rows::CSiftF2ScopeAdded;
 use super::caches::CSiftScopeSpan;
@@ -364,8 +366,6 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_meta_info(
         *wdd = (m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0
             && (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0
             && m.entity_month.len > 0
-            && !p.any_dirty
-            && p.added.is_null()
             && (*p.sc).shape.ndsets > 0;
         *nch = sc.nchanged;
         *nse = p.need_summary_excl;
@@ -483,11 +483,14 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
             }
         };
         st?;
-        if hv {
+        let flatten = !need.distinct && need.dset_mask == 0;
+        if hv && flatten {
             sift_scube_flatten_leaves(out_ptr);
         }
         if ge {
-            sift_scube_flatten_leaves(&mut ex);
+            if flatten {
+                sift_scube_flatten_leaves(&mut ex);
+            }
             if hv {
                 let st = sift_rs_f2a_scube_merge(out_ptr, &ex, ptr::null());
                 sift_scube_free(&mut ex);

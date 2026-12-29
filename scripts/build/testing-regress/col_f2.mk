@@ -320,6 +320,7 @@ TESTING_REGRESS += col/f2/scope_compaction_lineage
 TESTING_REGRESS += col/f2/scope_cow_sparse_moves
 TESTING_REGRESS += col/f2/scope_cube_ceilings
 TESTING_REGRESS += col/f2/scope_ddl
+TESTING_REGRESS += col/f2/scope_delta_range_and_warm_cache
 TESTING_REGRESS += col/f2/scope_em_compact
 TESTING_REGRESS += col/f2/scope_em_runs
 TESTING_REGRESS += col/f2/scope_f2_refresh_fuse

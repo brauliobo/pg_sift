@@ -61,9 +61,7 @@ pub(crate) fn max_fxid(a: u64, b: u64) -> u64 {
 pub(crate) unsafe fn sift_f2s_snap_cacheable(p: &CScopeParts) -> bool {
     unsafe {
         let sc = &*p.sc.cast::<CScopeCfgFull>();
-        let why = if p.has_replacements {
-            Some(c"column_delta")
-        } else if !sift_pg_w5a_snap_is_mvcc(p.snap) {
+        let why = if !sift_pg_w5a_snap_is_mvcc(p.snap) {
             Some(c"not_mvcc")
         } else if sift_pg_w5a_in_xact_xid() {
             Some(c"in_xact_xid")
@@ -113,11 +111,16 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
         let s_ptr = p.s.add(slot as usize);
         let s = &*s_ptr.cast::<CScopeSlotFull>();
         let list_meas = *parts_field::<CSiftMeasMask>(p_ptr, OFF_PARTS_LIST_MEAS);
+        let has_tail_cd = s.partition >= 0
+            && !p.tails.is_null()
+            && (*p.tails.add(s.partition as usize)).has_col_delta;
         let cacheable = s.d.level < 2
             && s.d.nrows <= u64::from(SIFT_SLAB_CACHE_MAX_ROWS)
             && s.px.is_null()
             && !s.px_lazy
             && s.d.col_delta_blk == INVALID_BLOCK_NUMBER
+            && !has_tail_cd
+            && s.nreplaced == 0
             && p.nchanged == 0
             && p.nfkeys <= 1
             && p.added_span.all

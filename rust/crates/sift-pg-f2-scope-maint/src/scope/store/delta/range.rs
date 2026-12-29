@@ -1,9 +1,12 @@
+use crate::f2::cube::abi::SiftScopeEditC;
+use crate::f2::cube::overlay::sift_scope_edit_free;
 use crate::pg::externs::sift_f2_invalidator_register;
-use crate::scope::store::added_rt::{EmDayMemoKey, sift_f2b_hook_delta_em_scope_key};
+use crate::scope::store::added_rt::{EmDayMemoKey, ExtraDsets, sift_f2b_hook_delta_em_scope_key};
 use crate::scope::store::caches::{CSiftScopeSpan, sift_cache_limit_bytes};
 use crate::scope::store::delta::rt::{
     sift_f2b_hook_delta_dset_cand_ids, sift_f2b_hook_delta_em_day_presence,
-    sift_f2b_hook_delta_find_root_ord, sift_f2b_hook_delta_range_meta_info,
+    sift_f2b_hook_delta_find_root_ord, sift_f2b_hook_delta_range_classify_edits,
+    sift_f2b_hook_delta_range_meta_info, sift_f2b_hook_delta_range_patch_edits,
     sift_f2b_hook_delta_read_period_cube,
 };
 use crate::scope::store::delta::serve::{
@@ -148,6 +151,12 @@ fn ensure_em_day_memo_registered() {
         unsafe { sift_f2_invalidator_register(em_day_memo_invalidate_cb) };
     }
 }
+struct RangeEditGuard(SiftScopeEditC);
+impl Drop for RangeEditGuard {
+    fn drop(&mut self) {
+        unsafe { sift_scope_edit_free(&mut self.0) };
+    }
+}
 fn range_fill_dsets(
     sc: *mut HostScope,
     root_buf: *const c_void,
@@ -157,6 +166,7 @@ fn range_fill_dsets(
     unfiltered_excl: bool,
     w_dlo: i32,
     w_dhi: i32,
+    removed: &[i64],
     out: *mut c_void,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
@@ -243,6 +253,9 @@ fn range_fill_dsets(
                 status_to_err(ci, &eb)?;
             }
             let ent_id = *ids.add(ei);
+            if !removed.is_empty() && removed.binary_search(&ent_id).is_ok() {
+                continue;
+            }
             let (mut any_row, mut unknown) = (false, false);
             let (mut present, mut skip) = (CSiftMeasMask::ZERO, CSiftMeasMask::ZERO);
             let cached = memo_ctx.and_then(|(slot_idx, memo_key)| {
@@ -393,25 +406,20 @@ pub(crate) fn range_cube_impl(
         }
         let want_dist_days = q.distinct && want_dist_days_elig;
         if (q.distinct && !want_dist_days)
-            || nchanged > 0
             || need_summary_excl
             || time_leaf < 0
             || !has_dayblocks
         {
             if xs_on() {
-                {
-                    let xs = sift_scope_xs.as_ptr();
-                    if (*xs).range_why.is_null() {
-                        (*xs).range_why = if q.distinct {
-                            c"distinct".as_ptr()
-                        } else if nchanged > 0 {
-                            c"changed_pairs".as_ptr()
-                        } else if need_summary_excl {
-                            c"null_filter".as_ptr()
-                        } else {
-                            c"no_dayblocks".as_ptr()
-                        };
-                    }
+                let xs = sift_scope_xs.as_ptr();
+                if (*xs).range_why.is_null() {
+                    (*xs).range_why = if q.distinct {
+                        c"distinct".as_ptr()
+                    } else if need_summary_excl {
+                        c"null_filter".as_ptr()
+                    } else {
+                        c"no_dayblocks".as_ptr()
+                    };
                 }
             }
             *served = false;
@@ -431,6 +439,29 @@ pub(crate) fn range_cube_impl(
                     ),
                 )
             })?;
+        let mut edit_guard = RangeEditGuard(SiftScopeEditC::default());
+        if nchanged > 0 {
+            let mut can_range = false;
+            sift_f2b_hook_delta_range_classify_edits(
+                sc.cast(),
+                key,
+                found_root,
+                root_buf.as_ptr().cast(),
+                any_dirty,
+                &mut edit_guard.0,
+                &mut can_range,
+            )?;
+            if !can_range {
+                if xs_on() {
+                    let xs = sift_scope_xs.as_ptr();
+                    if (*xs).range_why.is_null() {
+                        (*xs).range_why = c"changed_pairs".as_ptr();
+                    }
+                }
+                *served = false;
+                return Ok(false);
+            }
+        }
         let (mut c_lo, mut c_hi) = (lo, hi);
         if !range_bounds(
             sc, key, qq, has_lo, hi_max, false, &mut c_lo, &mut c_hi, served,
@@ -458,6 +489,8 @@ pub(crate) fn range_cube_impl(
             return Ok(false);
         }
         let mut have = false;
+        let mut have_base = false;
+        let mut extra_dsets = ExtraDsets::default();
         if w_dlo <= w_dhi {
             if found_root {
                 let mut mqq = qq;
@@ -511,7 +544,8 @@ pub(crate) fn range_cube_impl(
                     fold_checked(out, &mut have, res, has_c, &mut c)?;
                 }
             }
-            if have && any_dirty {
+            have_base = have;
+            if have_base && any_dirty {
                 let mut gone = CubeBuf::default();
                 let wspan = CSiftScopeSpan {
                     lo: whole_lo,
@@ -533,6 +567,18 @@ pub(crate) fn range_cube_impl(
                     return Ok(false);
                 }
                 if wg == SIFT_GONE_ROWS {
+                    if want_dist_days {
+                        sift_f2b_hook_scube_free(gone.as_mut_ptr());
+                        sift_f2b_hook_scube_free(out);
+                        if xs_on() {
+                            let xs = sift_scope_xs.as_ptr();
+                            if (*xs).range_why.is_null() {
+                                (*xs).range_why = c"distinct".as_ptr();
+                            }
+                        }
+                        *served = false;
+                        return Ok(false);
+                    }
                     sift_f2b_hook_scube_flatten_leaves(gone.as_mut_ptr());
                     let mut ok = false;
                     let r_sub = sift_f2b_hook_delta_take_out(out, gone.as_ptr(), &qq, &mut ok);
@@ -543,6 +589,40 @@ pub(crate) fn range_cube_impl(
                         *served = false;
                         return Ok(false);
                     }
+                }
+            }
+            if edit_guard.0.nadded > 0 || edit_guard.0.nremoved > 0 {
+                let mut patch_ok = false;
+                let r_p = sift_f2b_hook_delta_range_patch_edits(
+                    sc.cast(),
+                    &edit_guard.0,
+                    &qq,
+                    whole_lo,
+                    whole_hi,
+                    want_dist_days,
+                    out.cast(),
+                    &mut have,
+                    &mut extra_dsets,
+                    &mut patch_ok,
+                );
+                if let Err(e) = r_p {
+                    if have {
+                        sift_f2b_hook_scube_free(out);
+                    }
+                    return Err(e);
+                }
+                if !patch_ok {
+                    if have {
+                        sift_f2b_hook_scube_free(out);
+                    }
+                    if xs_on() {
+                        let xs = sift_scope_xs.as_ptr();
+                        if (*xs).range_why.is_null() {
+                            (*xs).range_why = c"changed_pairs".as_ptr();
+                        }
+                    }
+                    *served = false;
+                    return Ok(false);
                 }
             }
             if has_added_cb {
@@ -567,6 +647,9 @@ pub(crate) fn range_cube_impl(
                         ),
                     )
                 });
+                if res_a.is_ok() && has_a && want_dist_days {
+                    extra_dsets.collect_from(added.as_ptr().cast());
+                }
                 fold_checked(out, &mut have, res_a, has_a, &mut added)?;
             }
         }
@@ -584,22 +667,30 @@ pub(crate) fn range_cube_impl(
         }
         if have {
             if sift_f2b_hook_scube_row_count(out.cast()) > 0 {
-                if want_dist_days
-                    && !range_fill_dsets(
-                        sc,
-                        root_buf.as_ptr().cast(),
-                        found_root,
-                        key_ord,
-                        has_excl,
-                        qq.unfiltered_excl,
-                        w_dlo,
-                        w_dhi,
-                        out,
-                    )?
-                {
-                    sift_f2b_hook_scube_free(out);
-                    *served = false;
-                    return Ok(false);
+                if want_dist_days {
+                    if have_base {
+                        let rem_s = sift_pg_base::guard::opt_slice(
+                            edit_guard.0.removed,
+                            edit_guard.0.nremoved as usize,
+                        );
+                        if !range_fill_dsets(
+                            sc,
+                            root_buf.as_ptr().cast(),
+                            found_root,
+                            key_ord,
+                            has_excl,
+                            qq.unfiltered_excl,
+                            w_dlo,
+                            w_dhi,
+                            rem_s,
+                            out,
+                        )? {
+                            sift_f2b_hook_scube_free(out);
+                            *served = false;
+                            return Ok(false);
+                        }
+                    }
+                    extra_dsets.apply_to(sc.cast(), out.cast());
                 }
                 *served = true;
                 return Ok(true);
