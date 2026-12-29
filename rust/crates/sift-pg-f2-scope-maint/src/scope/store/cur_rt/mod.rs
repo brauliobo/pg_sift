@@ -119,10 +119,9 @@ pub(super) unsafe fn object_flagged(
 ) -> bool {
     let (mut refs, mut n) = (ptr::null_mut::<CSiftManifestScopeRef>(), 0i32);
     unsafe {
-        crate::pg_try_rs(
-            rel,
-            crate::scope::store::types::sift_pg_manifest_read_scopes(rel, &mut refs, &mut n),
-        )
+        crate::pg_result(rel, || {
+            crate::scope::store::types::sift_pg_manifest_read_scopes(rel, &mut refs, &mut n)
+        })
     };
     for r in unsafe { opt_slice(refs, n.max(0) as usize) } {
         if i32::from(r.scope_ord) == ord && (r.flags & flag) != 0 {
@@ -288,10 +287,9 @@ pub(crate) unsafe fn sift_f2s_table_deltas_clear(
     unsafe {
         let bloom = sift_f2s_read_bloom(rel, store, cfg, ptr::null());
         let mut clear = false;
-        crate::pg_try_rs(
-            rel,
-            sift_pg_w5b_deltas_clear_ex(rel, 0, bloom, false, &mut clear),
-        );
+        crate::pg_result(rel, || {
+            sift_pg_w5b_deltas_clear_ex(rel, 0, bloom, false, &mut clear)
+        });
         clear
     }
 }
@@ -305,10 +303,9 @@ pub(crate) unsafe fn sift_f2s_cfg_deltas_clear(
     unsafe {
         let bloom = sift_f2s_read_bloom(rel, store, cfg, layout);
         let mut clear = false;
-        crate::pg_try_rs(
-            rel,
-            sift_pg_w5b_deltas_clear_ex(rel, version, bloom, true, &mut clear),
-        );
+        crate::pg_result(rel, || {
+            sift_pg_w5b_deltas_clear_ex(rel, version, bloom, true, &mut clear)
+        });
         clear
     }
 }
@@ -320,7 +317,7 @@ pub(crate) unsafe fn sift_f2s_deltas_clear(
 ) -> bool {
     unsafe {
         let mut plan = ptr::null();
-        crate::pg_try_rs(rel, sift_pg_w4_plan_cache_get(rel, &mut plan));
+        crate::pg_result(rel, || sift_pg_w4_plan_cache_get(rel, &mut plan));
         let mut l: CScopeLayoutFull = core::mem::zeroed();
         let layout = if !sift_pg_w4_scope_ref(plan, ord).is_null()
             && sift_f2_scope_layout(rel, ord, &mut l)
@@ -346,10 +343,9 @@ pub(crate) unsafe fn sift_f2s_route_deltas_clear(
             sift_f2s_route_attrs(rel.cast(), store.cast(), cfg.cast(), with_time).cast(),
         );
         let mut clear = false;
-        crate::pg_try_rs(
-            rel,
-            sift_pg_w5b_deltas_clear_ex(rel, version, bloom, true, &mut clear),
-        );
+        crate::pg_result(rel, || {
+            sift_pg_w5b_deltas_clear_ex(rel, version, bloom, true, &mut clear)
+        });
         clear
     }
 }
@@ -454,8 +450,7 @@ pub(super) unsafe fn pair_changes(
         journal_stamps(rel, ord, m, &mut stamp);
         let tags = !sift_pg_w5b_scope_stamp_key_of(rel, ord);
         let mut why = 0i32;
-        crate::pg_try_rs(
-            rel,
+        crate::pg_result(rel, || {
             sift_pg_w5b_scope_changed(
                 rel,
                 ord,
@@ -467,8 +462,8 @@ pub(super) unsafe fn pair_changes(
                 km,
                 changed,
                 &mut why,
-            ),
-        );
+            )
+        });
         why
     }
 }
@@ -552,7 +547,7 @@ pub unsafe fn sift_f2s_pair_edits(
                 crate::host::sift_conn_why_name(why)
             });
             if why == SIFT_CONN_OVERFLOW {
-                crate::pg_try_rs(rel, sift_pg_w5b_refresh_for_edits(rel, false));
+                crate::pg_result(rel, || sift_pg_w5b_refresh_for_edits(rel, false));
             }
             return false;
         }
@@ -563,7 +558,7 @@ pub unsafe fn sift_f2s_pair_edits(
             {
                 return true;
             }
-            crate::pg_try_rs(rel, sift_pg_w5b_refresh_for_edits(rel, false));
+            crate::pg_result(rel, || sift_pg_w5b_refresh_for_edits(rel, false));
         }
         if n > 0 && sift_pg_pairs_multiset(rel.cast(), sift_pg_scope_spec_at(rel, ord).cast()) {
             return false;
@@ -616,8 +611,7 @@ pub unsafe fn sift_f2s_pairs_unchanged_stamps(
             ) as u32,
             stamp.as_mut_ptr(),
         );
-        crate::pg_try_rs(
-            rel,
+        crate::pg_result(rel, || {
             sift_pg_w5b_scope_changed(
                 rel,
                 ord,
@@ -629,8 +623,8 @@ pub unsafe fn sift_f2s_pairs_unchanged_stamps(
                 ptr::null_mut(),
                 &mut ch,
                 &mut why,
-            ),
-        );
+            )
+        });
     }
     why == SIFT_CONN_OK && ch.n == 0
 }
@@ -753,10 +747,9 @@ pub(crate) unsafe fn sift_f2s_changed_pairs(
             return ptr::null_mut();
         }
         let mut heap = ptr::null_mut();
-        crate::pg_try_rs(
-            owner.cast(),
-            sift_pg_w4_table_open_fact(owner.cast(), &mut heap),
-        );
+        crate::pg_result(owner.cast(), || {
+            sift_pg_w4_table_open_fact(owner.cast(), &mut heap)
+        });
         let edits =
             sift_f2s_changed_pairs_open(owner, heap, ord, old, snap, changed, allow_write, fb);
         sift_pg_w4_table_close_nolock(heap);

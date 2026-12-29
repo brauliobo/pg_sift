@@ -531,10 +531,9 @@ pub(crate) unsafe fn slot_part_open(
         };
         let mut part = core::ptr::null_mut();
         unsafe {
-            crate::pg_try_rs(
-                (*p_ptr).rel,
-                sift_pg_w5a_part_open_desc((*p_ptr).rel, &s.d, s.part_id as u32, &mut part),
-            );
+            crate::pg_result((*p_ptr).rel, || {
+                sift_pg_w5a_part_open_desc((*p_ptr).rel, &s.d, s.part_id as u32, &mut part)
+            });
             let _ = super::pg_leaf::sift_pg_mcxt_switch(old);
         }
         s.part = part;

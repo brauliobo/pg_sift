@@ -259,8 +259,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                     let mut used_spans = false;
                     if s.map.is_null() {
                         used_spans = true;
-                        crate::pg_try_rs(
-                            p.rel,
+                        crate::pg_result(p.rel, || {
                             sift_pg_mc_gran_spans(
                                 p.rel,
                                 part,
@@ -270,14 +269,13 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                 sp_buf.as_mut_ptr().cast(),
                                 &mut items,
                                 &mut ns,
-                            ),
-                        );
+                            )
+                        });
                     }
                     if ns > 0 {
                         let (mut sk, mut q, mut skip_all) =
                             (ptr::null_mut(), ptr::null_mut(), false);
-                        crate::pg_try_rs(
-                            p.rel,
+                        crate::pg_result(p.rel, || {
                             sift_pg_mc_skip_open(
                                 p.rel,
                                 part,
@@ -290,8 +288,8 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                 &mut sk,
                                 &mut q,
                                 &mut skip_all,
-                            ),
-                        );
+                            )
+                        });
                         if !skip_all {
                             let gdir = if mem.is_null() {
                                 sift_f2s_slot_gdir(p_ptr, s_ptr)
@@ -320,8 +318,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                             sift_f2s_slot_zone(p_ptr, s_ptr, sc.member_leaf, g);
                                         let nrows = (*gdir.add(g as usize)).nrows;
                                         let mut is_none = false;
-                                        crate::pg_try_rs(
-                                            p.rel,
+                                        crate::pg_result(p.rel, || {
                                             sift_pg_mc_zone_verdict(
                                                 def,
                                                 lf,
@@ -331,16 +328,15 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                                 nrows,
                                                 out_cx.cast(),
                                                 &mut is_none,
-                                            ),
-                                        );
+                                            )
+                                        });
                                         if is_none {
                                             continue;
                                         }
                                     }
                                     if !q.is_null() {
                                         let mut pruned = false;
-                                        crate::pg_try_rs(
-                                            p.rel,
+                                        crate::pg_result(p.rel, || {
                                             sift_pg_mc_skip_probe(
                                                 p.rel,
                                                 part,
@@ -348,8 +344,8 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                                 q,
                                                 g,
                                                 &mut pruned,
-                                            ),
-                                        );
+                                            )
+                                        });
                                         if pruned {
                                             continue;
                                         }
@@ -462,8 +458,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_members_cubes(
             let mut has_ws = false;
             {
                 let rel = (*p_ptr).rel;
-                crate::pg_try_rs(
-                    rel,
+                crate::pg_result(rel, || {
                     super::maps_rt::members_cubes_try_em_or_route(
                         arg,
                         members.add(first),
@@ -474,8 +469,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_members_cubes(
                         &mut handled,
                         &mut ws_buf,
                         &mut has_ws,
-                    ),
-                );
+                    )
+                });
             }
             if !handled {
                 let ws_ptr = if has_ws { ws_buf.as_ptr() } else { ptr::null() };

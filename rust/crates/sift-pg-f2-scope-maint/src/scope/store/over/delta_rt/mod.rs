@@ -92,10 +92,9 @@ pub(crate) unsafe fn slot_dv_stamp(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSl
         } else {
             let mut st = CChainStamp::default();
             unsafe {
-                crate::pg_try_rs(
-                    (*p_ptr).rel,
-                    sift_pg_w5a_dv_stamp((*p_ptr).rel, s.d.dv_blk, &mut st),
-                )
+                crate::pg_result((*p_ptr).rel, || {
+                    sift_pg_w5a_dv_stamp((*p_ptr).rel, s.d.dv_blk, &mut st)
+                })
             };
             s.dv_stamp = st;
         }

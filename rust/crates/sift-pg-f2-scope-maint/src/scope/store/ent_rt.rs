@@ -180,10 +180,9 @@ pub(crate) unsafe fn sift_f2s_parts_add(
     unsafe {
         let p = &mut *p_ptr;
         if p.n >= p.cap {
-            crate::pg_try_rs(
-                p.rel,
-                sift_pg_invariant_fail(c"scope parts overflow".as_ptr()),
-            );
+            crate::pg_result(p.rel, || {
+                sift_pg_invariant_fail(c"scope parts overflow".as_ptr())
+            });
         }
         let idx = p.n as usize;
         p.n += 1;
@@ -746,10 +745,9 @@ pub(crate) unsafe fn sift_f2s_owns(p: *mut CScopeParts, member: i64, key: i64) -
     unsafe {
         let pm = parts_pairs(p);
         let mut owns = false;
-        crate::pg_try_rs(
-            (*p).rel,
-            sift_rs_f2a_spm_owns_key(pm, member, key, &mut owns),
-        );
+        crate::pg_result((*p).rel, || {
+            sift_rs_f2a_spm_owns_key(pm, member, key, &mut owns)
+        });
         owns
     }
 }

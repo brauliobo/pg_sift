@@ -684,10 +684,9 @@ pub(crate) unsafe fn sift_f2s_dims_append(
     }
     let mut nold = 0u32;
     unsafe {
-        crate::pg_try_rs(
-            p.rel,
-            sift_rs_f2a_scope_dict_count(p.meta.cast(), &mut nold),
-        )
+        crate::pg_result(p.rel, || {
+            sift_rs_f2a_scope_dict_count(p.meta.cast(), &mut nold)
+        })
     };
     let (mut cx, mut seen) = (ptr::null_mut::<sift_abi::HostMemCtx>(), ptr::null_mut());
     unsafe {

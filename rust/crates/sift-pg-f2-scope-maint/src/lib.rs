@@ -14,7 +14,7 @@ mod f2 {
     pub use crate::{consts, cube, preagg, scope};
 }
 #[cfg(feature = "host-pg")]
-use sift_pg_base::pg::frame::pg_result;
+pub use sift_pg_base::pg::frame::pg_result;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::{abi, c, ffi_catch_or, guard, pg, try_status};
 #[cfg(feature = "host-pg")]
@@ -47,15 +47,6 @@ pub fn nullable_mut<T>(values: &mut [T]) -> *mut T {
 #[inline]
 pub fn check_status(status: sift_abi::SiftStatus) -> Result<(), sift_abi::SiftStatus> {
     if status.is_ok() { Ok(()) } else { Err(status) }
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn pg_try_rs(rel: *mut sift_abi::HostRel, res: Result<(), sift_host::SiftError>) {
-    if let Err(e) = res {
-        unsafe {
-            sift_pg_base::pg::frame::pg_rs_call(rel, |eb| crate::guard::write_error(eb, &e));
-        }
-    }
 }
 #[cfg(feature = "host-pg")]
 #[inline]

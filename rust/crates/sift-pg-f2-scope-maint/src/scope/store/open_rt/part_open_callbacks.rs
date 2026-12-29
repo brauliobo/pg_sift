@@ -196,10 +196,9 @@ pub(crate) unsafe fn sift_f2s_scope_open(
     unsafe {
         let storage = &*storage_ptr;
         let mut store_raw = ptr::null_mut();
-        crate::pg_try_rs(
-            storage.base.cast(),
-            sift_pg_f2_store_open(storage.base.cast(), &mut store_raw),
-        );
+        crate::pg_result(storage.base.cast(), || {
+            sift_pg_f2_store_open(storage.base.cast(), &mut store_raw)
+        });
         let mut req = COpenRequest {
             measures,
             dim_mask,
@@ -290,10 +289,9 @@ pub(crate) unsafe fn sift_f2s_scope_open(
                 return scope_abandon(&mut o, res.why);
             }
             if res.state != 2 {
-                crate::pg_try_rs(
-                    o.rel,
-                    sift_pg_w5b_open_stale_err(o.rel, o.ord, res.state, res.missing),
-                );
+                crate::pg_result(o.rel, || {
+                    sift_pg_w5b_open_stale_err(o.rel, o.ord, res.state, res.missing)
+                });
             }
             let _ = scope_abandon(&mut o, ptr::null());
             req.retried = true;

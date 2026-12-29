@@ -14,7 +14,7 @@ use super::{rs_out, rs_void};
 use core::ffi::c_char;
 use core::ptr;
 pub unsafe extern "C" fn sift_scope_meta_close(m: *mut SiftScopeMetaC) {
-    unsafe { rs_void(sift_rs_f2a_scope_meta_close(m)) };
+    unsafe { rs_void(|| sift_rs_f2a_scope_meta_close(m)) };
 }
 pub(crate) unsafe fn sift_scope_meta_ensure_topk(m: *mut SiftScopeMetaC) -> bool {
     unsafe { rs_out(false, |o| sift_rs_f2a_scope_meta_ensure_topk(m, o)) }

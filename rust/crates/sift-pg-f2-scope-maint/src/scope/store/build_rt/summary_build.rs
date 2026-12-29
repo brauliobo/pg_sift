@@ -432,14 +432,12 @@ pub(super) unsafe fn load_live_ref(
     unsafe {
         let mut meta: SiftColMetaPageData = FromZeros::new_zeroed();
         let (mut tlen, mut refs, mut n) = (0usize, ptr::null_mut(), 0i32);
-        crate::pg_try_rs(
-            rel,
-            sift_pg_col_meta_read_tail(rel, ptr::null_mut(), 0, &mut tlen, (&raw mut meta).cast()),
-        );
-        crate::pg_try_rs(
-            rel,
-            sift_pg_w6b_manifest_read_scopes(rel, &meta, &mut refs, &mut n),
-        );
+        crate::pg_result(rel, || {
+            sift_pg_col_meta_read_tail(rel, ptr::null_mut(), 0, &mut tlen, (&raw mut meta).cast())
+        });
+        crate::pg_result(rel, || {
+            sift_pg_w6b_manifest_read_scopes(rel, &meta, &mut refs, &mut n)
+        });
         let mut found = false;
         for &r in sift_pg_base::guard::opt_slice(refs, n.max(0) as usize) {
             if i32::from(r.scope_ord) == ord && (r.flags & SIFT_SCOPEREF_LIVE) != 0 {
@@ -457,7 +455,7 @@ pub(super) unsafe fn load_live_ref(
 pub unsafe extern "C" fn sift_f2_scope_pending(rel: *mut sift_abi::HostRel, done: u32) -> bool {
     unsafe {
         let mut store = ptr::null_mut();
-        crate::pg_try_rs(rel, sift_pg_f2_store_open(rel, &mut store));
+        crate::pg_result(rel, || sift_pg_f2_store_open(rel, &mut store));
         let nscope = sift_f2s_nscopes(store);
         for s in 0..nscope {
             if (done & (1u32 << s)) == 0 && sift_f2s_supported(rel.cast(), store, s) {
@@ -479,12 +477,11 @@ pub(super) unsafe fn build_all(
         let mut store = ptr::null_mut();
         let mut mr: CManifestRead = FromZeros::new_zeroed();
         let mut snap = ptr::null_mut();
-        crate::pg_try_rs(rel, sift_pg_f2_store_open(rel, &mut store));
-        crate::pg_try_rs(
-            rel,
-            sift_pg_w6b_settled_manifest(rel, store.cast(), &mut mr),
-        );
-        crate::pg_try_rs(rel, sift_pg_w6b_latest_snapshot(&mut snap));
+        crate::pg_result(rel, || sift_pg_f2_store_open(rel, &mut store));
+        crate::pg_result(rel, || {
+            sift_pg_w6b_settled_manifest(rel, store.cast(), &mut mr)
+        });
+        crate::pg_result(rel, || sift_pg_w6b_latest_snapshot(&mut snap));
         let nscope = sift_f2s_nscopes(store);
         let mut refs: Vec<CSiftManifestScopeRef> = Vec::with_capacity(nscope.max(1) as usize);
         let mut committed = false;
@@ -578,18 +575,16 @@ unsafe extern "C" fn copy_summary(arg: *mut c_void, off: u64, len: u64, out: *mu
     unsafe {
         let copy = &mut *arg.cast::<CScopeCopy>();
         let sec = &*copy.sec;
-        crate::pg_try_rs(
-            copy.rel,
-            sift_pg_part_read_sec_bytes(copy.rel, copy.part, copy.sec, off, len, out.cast()),
-        );
+        crate::pg_result(copy.rel, || {
+            sift_pg_part_read_sec_bytes(copy.rel, copy.part, copy.sec, off, len, out.cast())
+        });
         copy.crc = sift_pg_w6b_crc32c_step(copy.crc, out.cast(), len as usize, false, false);
         if off + len == sec.len {
             copy.crc = sift_pg_w6b_crc32c_step(copy.crc, ptr::null(), 0, false, true);
             if (sec.flags & SIFT_SEC_FLAG_NO_CRC) == 0 && copy.crc != sec.crc32c {
-                crate::pg_try_rs(
-                    copy.rel,
-                    sift_pg_w5a_corrupt(copy.rel, c"Scope section checksum mismatch.".as_ptr()),
-                );
+                crate::pg_result(copy.rel, || {
+                    sift_pg_w5a_corrupt(copy.rel, c"Scope section checksum mismatch.".as_ptr())
+                });
             }
         }
     }
@@ -598,23 +593,21 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
     unsafe {
         let mut expect = CSiftManifestScopeRef::default();
         let (mut moved_ref, mut moved) = (CSiftManifestScopeRef::default(), false);
-        crate::pg_try_rs(rel, sift_pg_w4_horizon_begin(rel));
+        crate::pg_result(rel, || sift_pg_w4_horizon_begin(rel));
         if load_live_ref(rel, ord, &mut expect) {
             let mut part = ptr::null_mut();
-            crate::pg_try_rs(
-                rel,
-                sift_pg_w5b_part_open(rel, expect.header_blk, expect.meta_gen, &mut part),
-            );
+            crate::pg_result(rel, || {
+                sift_pg_w5b_part_open(rel, expect.header_blk, expect.meta_gen, &mut part)
+            });
             let mut sec = sift_pg_w5a_part_section(part, SEC_SCOPE_HDR);
             if sec.is_null() {
                 sec = sift_pg_w5a_part_section(part, SEC_SCOPE_ROOT);
             }
             if sec.is_null() {
                 sift_pg_w4_horizon_end(rel);
-                crate::pg_try_rs(
-                    rel,
-                    sift_pg_w5a_corrupt(rel, c"Missing scope section.".as_ptr()),
-                );
+                crate::pg_result(rel, || {
+                    sift_pg_w5a_corrupt(rel, c"Missing scope section.".as_ptr())
+                });
             }
             let s = &*sec;
             let mut copy = CScopeCopy {
@@ -634,10 +627,9 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
             };
             if (s.flags & SIFT_SEC_FLAG_INLINE) != 0 {
                 let mut data = ptr::null_mut();
-                crate::pg_try_rs(
-                    rel,
-                    sift_pg_w6b_part_read_sec_alloc(rel, part, s.tag, &mut input.len, &mut data),
-                );
+                crate::pg_result(rel, || {
+                    sift_pg_w6b_part_read_sec_alloc(rel, part, s.tag, &mut input.len, &mut data)
+                });
                 input.data = data.cast();
             } else {
                 copy.crc = sift_pg_w6b_crc32c_step(0, ptr::null(), 0, true, false);
@@ -646,7 +638,7 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
                 input.fill_arg = (&raw mut copy).cast();
             }
             let mut new_gen = 0u64;
-            crate::pg_try_rs(rel, sift_pg_w6b_manifest_new_gen(rel, 1, &mut new_gen));
+            crate::pg_result(rel, || sift_pg_w6b_manifest_new_gen(rel, 1, &mut new_gen));
             let nrows = (*(part.byte_add(32).cast::<u64>())) as u32;
             moved_ref = sift_f2s_write_summary(
                 rel,
@@ -677,48 +669,40 @@ pub unsafe extern "C" fn sift_f2_scope_move_tail(
         let mut cur = CSiftManifestScopeRef::default();
         let mut mv: CPartMove = FromZeros::new_zeroed();
         let mut moved = false;
-        crate::pg_try_rs(rel, sift_pg_w4_horizon_begin(rel));
+        crate::pg_result(rel, || sift_pg_w4_horizon_begin(rel));
         if load_live_ref(rel, ord, &mut cur) && cur.meta_gen == gen_val && cur.header_blk == header
         {
             let mut part = ptr::null_mut();
-            crate::pg_try_rs(
-                rel,
-                sift_pg_w5b_part_open(rel, cur.header_blk, cur.meta_gen, &mut part),
-            );
+            crate::pg_result(rel, || {
+                sift_pg_w5b_part_open(rel, cur.header_blk, cur.meta_gen, &mut part)
+            });
             if !sift_pg_w6b_part_is_packed_or_remote(part) {
                 sift_f2s_unnamed_written(rel);
-                crate::pg_try_rs(
-                    rel,
-                    sift_pg_w6b_part_move_tail(rel, part, cut, to, nto, &mut mv),
-                );
+                crate::pg_result(rel, || {
+                    sift_pg_w6b_part_move_tail(rel, part, cut, to, nto, &mut mv)
+                });
                 moved = true;
             }
         }
         sift_pg_w4_horizon_end(rel);
         if !moved {
             if nto > 0 {
-                crate::pg_try_rs(rel, sift_pg_w6a_fsm_release(rel, to, nto));
+                crate::pg_result(rel, || sift_pg_w6a_fsm_release(rel, to, nto));
             }
             return false;
         }
         let mut upd = cur;
         upd.header_blk = mv.header_blk;
         let mut applied = false;
-        crate::pg_try_rs(
-            rel,
-            sift_pg_w6b_commit_scope_move(
-                rel,
-                &upd,
-                &cur,
-                mv.freed.cast(),
-                mv.nfreed,
-                &mut applied,
-            ),
-        );
+        crate::pg_result(rel, || {
+            sift_pg_w6b_commit_scope_move(rel, &upd, &cur, mv.freed.cast(), mv.nfreed, &mut applied)
+        });
         if !applied {
-            crate::pg_try_rs(rel, sift_pg_w6a_fsm_release(rel, mv.made.cast(), mv.nmade));
+            crate::pg_result(rel, || {
+                sift_pg_w6a_fsm_release(rel, mv.made.cast(), mv.nmade)
+            });
         } else if (cur.flags & SIFT_SCOPEREF_LINEAGE) != 0 {
-            crate::pg_try_rs(rel, sift_pg_w6b_transform_repoint(rel, &cur, &upd));
+            crate::pg_result(rel, || sift_pg_w6b_transform_repoint(rel, &cur, &upd));
         }
         sift_f2s_unnamed_named(rel);
         applied

@@ -154,16 +154,15 @@ unsafe fn replace_rows_rust(
         let mut dead = [0u16; sift_abi::format::SIFT_GRANULE_ROWS];
         let mut nd = 0u32;
         if !dv.is_null() {
-            crate::pg_try_rs(
-                p.rel,
+            crate::pg_result(p.rel, || {
                 super::slot_abi::sift_pg_w5a_dv_visible_rows(
                     dv,
                     p.snap,
                     dead.as_mut_ptr(),
                     dead.len() as u32,
                     &mut nd,
-                ),
-            );
+                )
+            });
         }
         let mut gd: sift_abi::ffi::CSiftGranuleDesc = FromZeros::new_zeroed();
         let rec = super::slot_rt::sift_f2s_slot_granule_cols(p_ptr, s_ptr, g, want, &mut gd);
@@ -172,16 +171,14 @@ unsafe fn replace_rows_rust(
         let mut vers: *mut [u32; 2] = ptr::null_mut();
         if !super::slot_abi::sift_pg_w5a_vis_granule_inserts_settled(&s.d, &gd, xmin) {
             let gdir = super::slot_meta_rt::sift_f2s_slot_gdir(p_ptr, s_ptr);
-            crate::pg_try_rs(
-                p.rel,
-                super::slot_abi::sift_pg_w5a_part_read_vers(p.rel, s.part, gdir, g, &mut vers),
-            );
+            crate::pg_result(p.rel, || {
+                super::slot_abi::sift_pg_w5a_part_read_vers(p.rel, s.part, gdir, g, &mut vers)
+            });
         }
         Phase::ReplaceRows.visit();
-        crate::pg_try_rs(
-            p.rel,
-            sift_pg_replace_patch_rb(p_ptr, s_ptr, gm, want, rows, n, rec, &gd, &mut rb),
-        );
+        crate::pg_result(p.rel, || {
+            sift_pg_replace_patch_rb(p_ptr, s_ptr, gm, want, rows, n, rec, &gd, &mut rb)
+        });
         if !crate::scope::store::over::delta_rt::sift_f2s_rows_exact(p_ptr, rb) {
             record_replace_fallback(
                 c"delta_unsupported_patch".as_ptr(),
@@ -251,7 +248,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
         let mut ok = true;
         let mut read = vec![false; p.mr_n.max(1) as usize];
         Phase::Replacements.visit();
-        crate::pg_try_rs(p.rel, crate::scope::store::types::gate_scope_deltas());
+        crate::pg_result(p.rel, || crate::scope::store::types::gate_scope_deltas());
         sift_mem_init(
             (&raw mut mt).cast(),
             c"scope column delta".as_ptr(),
@@ -338,8 +335,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
             };
             let mut rdr = [0u64; 3];
             let mut map = ptr::null();
-            crate::pg_try_rs(
-                p.rel,
+            crate::pg_result(p.rel, || {
                 sift_pg_replace_delta_open(
                     p_ptr,
                     k,
@@ -347,8 +343,8 @@ pub(crate) unsafe fn sift_f2s_replacements(
                     &mut mt,
                     rdr.as_mut_ptr().cast(),
                     &mut map,
-                ),
-            );
+                )
+            });
             if mt.peak_bytes > mt.budget || mt.admit_denied {
                 ok = false;
             } else if !map.is_null() {
@@ -401,10 +397,9 @@ pub(crate) unsafe fn sift_f2s_replacements(
                     s.replaced = rp.cast();
                     while ok {
                         let mut gm = ptr::null();
-                        crate::pg_try_rs(
-                            p.rel,
-                            sift_pg_replace_delta_next(rdr.as_mut_ptr().cast(), &mut gm),
-                        );
+                        crate::pg_result(p.rel, || {
+                            sift_pg_replace_delta_next(rdr.as_mut_ptr().cast(), &mut gm)
+                        });
                         if gm.is_null() {
                             break;
                         }
@@ -439,22 +434,16 @@ pub(crate) unsafe fn sift_f2s_replacements(
                                 g, gd.nrows
                             ))
                             .unwrap_or_default();
-                            crate::pg_try_rs(
-                                p.rel,
-                                super::pg_leaf::sift_pg_seg_corrupt(
-                                    p.rel,
-                                    s.part_gen,
-                                    msg.as_ptr(),
-                                ),
-                            );
+                            crate::pg_result(p.rel, || {
+                                super::pg_leaf::sift_pg_seg_corrupt(p.rel, s.part_gen, msg.as_ptr())
+                            });
                         }
                         Phase::SelectedRows.visit();
                         let (mut patts, mut prows, mut npat) =
                             (ptr::null_mut(), ptr::null_mut(), 0u32);
-                        crate::pg_try_rs(
-                            p.rel,
-                            sift_pg_replace_gran_patches(gm, &mut patts, &mut prows, &mut npat),
-                        );
+                        crate::pg_result(p.rel, || {
+                            sift_pg_replace_gran_patches(gm, &mut patts, &mut prows, &mut npat)
+                        });
                         let mut rows = [0u16; sift_abi::format::SIFT_GRANULE_ROWS];
                         let (mut n, mut bad_row) = (0u32, 0u32);
                         let store = &*p.store.cast::<CF2Store>();
@@ -478,10 +467,9 @@ pub(crate) unsafe fn sift_f2s_replacements(
                                 bad_row, g
                             ))
                             .unwrap_or_default();
-                            crate::pg_try_rs(
-                                p.rel,
-                                super::pg_leaf::sift_pg_corrupt(p.rel, msg.as_ptr()),
-                            );
+                            crate::pg_result(p.rel, || {
+                                super::pg_leaf::sift_pg_corrupt(p.rel, msg.as_ptr())
+                            });
                         }
                         if s.px.is_null()
                             && super::ops_api::sift_f2s_gran_counted(p_ptr.cast(), s_ptr.cast(), gm)

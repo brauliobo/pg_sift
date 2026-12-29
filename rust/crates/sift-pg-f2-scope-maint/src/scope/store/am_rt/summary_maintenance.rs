@@ -26,10 +26,9 @@ pub(super) unsafe fn track_scope_record(
         build.publication_admitted = true;
         rec.link.derived_gen = rec.part.part_gen;
         unsafe {
-            crate::pg_try_rs(
-                index,
-                sift_pg_w6a_uncommitted_track(build.guard.as_mut_ptr().cast(), &rec.part),
-            );
+            crate::pg_result(index, || {
+                sift_pg_w6a_uncommitted_track(build.guard.as_mut_ptr().cast(), &rec.part)
+            });
             sift_f2s_unnamed_named(index);
         }
     }
@@ -345,23 +344,22 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                 && sift_pg_w6a_maint_step_bytes() == 0
             {
                 let budget = sift_pg_w6a_f2_step_budget();
-                crate::pg_try_rs(
-                    index,
-                    sift_pg_w6a_err_budget_small(budget, storage.publication_cost),
-                );
+                crate::pg_result(index, || {
+                    sift_pg_w6a_err_budget_small(budget, storage.publication_cost)
+                });
             }
             return SIFT_MSTEP_MORE;
         }
         if has_staging {
             track_scope_record(index, build, &mut staging);
-            crate::pg_try_rs(index, sift_pg_w6a_derived_append(build_ptr, &record));
+            crate::pg_result(index, || sift_pg_w6a_derived_append(build_ptr, &record));
             sift_scope_cow_link(
                 index,
                 (&raw const record.part).cast(),
                 (&raw const staging.part).cast(),
                 build_ptr.cast(),
             );
-            crate::pg_try_rs(index, sift_pg_w6a_derived_append(build_ptr, &staging));
+            crate::pg_result(index, || sift_pg_w6a_derived_append(build_ptr, &staging));
             link_covered_rows(index, base.rel.cast(), &record, build);
             return SIFT_MSTEP_MORE;
         }
@@ -392,11 +390,10 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         }
         let mut root = *build.ledger.records;
         let (before, mut plan) = (root.part, ptr::null());
-        crate::pg_try_rs(base.rel, sift_pg_w4_plan_cache_get(base.rel, &mut plan));
-        crate::pg_try_rs(
-            base.rel,
-            sift_pg_w6a_plan_ensure_hydrated(base.rel, &mut plan),
-        );
+        crate::pg_result(base.rel, || sift_pg_w4_plan_cache_get(base.rel, &mut plan));
+        crate::pg_result(base.rel, || {
+            sift_pg_w6a_plan_ensure_hydrated(base.rel, &mut plan)
+        });
         let mut parts: CManifestRead = FromZeros::new_zeroed();
         parts.entries = (*plan).partitions;
         parts.n = (*plan).npartitions;
@@ -474,10 +471,9 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         }
         *superseded = before;
         root.link.derived_gen = root.part.part_gen;
-        crate::pg_try_rs(
-            index,
-            sift_pg_w6a_uncommitted_track(build.guard.as_mut_ptr().cast(), &root.part),
-        );
+        crate::pg_result(index, || {
+            sift_pg_w6a_uncommitted_track(build.guard.as_mut_ptr().cast(), &root.part)
+        });
         sift_f2s_unnamed_named(index);
         build.ledger.n = 0;
         build.ledger.header.total_derived_bytes = 0;
@@ -494,7 +490,7 @@ unsafe fn append_and_link_record(
     rec: &CDerivedRecord,
 ) {
     unsafe {
-        crate::pg_try_rs(index, sift_pg_w6a_derived_append(build_ptr, rec));
+        crate::pg_result(index, || sift_pg_w6a_derived_append(build_ptr, rec));
         sift_scope_cow_link(
             index,
             (&raw const rec.part).cast(),
@@ -512,10 +508,9 @@ unsafe fn release_old_blocks(
 ) {
     unsafe {
         if vec.n > 0 {
-            crate::pg_try_rs(
-                index,
-                sift_pg_w6a_fsm_release(index, vec.ext.cast_const().cast(), vec.n),
-            );
+            crate::pg_result(index, || {
+                sift_pg_w6a_fsm_release(index, vec.ext.cast_const().cast(), vec.n)
+            });
         }
         let _ = sift_pg_mcxt_switch(old_cx);
         delete_mcxt(index, cx);
@@ -538,7 +533,7 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
         let mut new_dj = CScopeDeltaJournalHdr::default();
         let open_part =
             |blk: u32, gen_id: u64, dst: &mut *mut sift_pg_col::host::types::CSiftPart| {
-                crate::pg_try_rs(index, sift_pg_w5b_part_open(index, blk, gen_id, dst));
+                crate::pg_result(index, || sift_pg_w5b_part_open(index, blk, gen_id, dst));
             };
         open_part(old_root.header_blk, old_root.part_gen, &mut old_p);
         open_part(new_root.header_blk, new_root.part_gen, &mut new_p);
@@ -554,36 +549,33 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
             n: 0,
             cap: 0,
         };
-        crate::pg_try_rs(
-            index,
-            sift_pg_w6a_part_blocks_init(index.cast(), old_p, &mut vec),
-        );
+        crate::pg_result(index, || {
+            sift_pg_w6a_part_blocks_init(index.cast(), old_p, &mut vec)
+        });
         if old_is_dj {
             if new_is_dj && new_dj.base_header_blk == old_dj.base_header_blk {
                 release_old_blocks(index, &vec, old_cx, cx.cast());
                 return;
             }
-            crate::pg_try_rs(
-                index,
+            crate::pg_result(index, || {
                 sift_pg_w6a_part_blocks_add(
                     index,
                     old_dj.base_header_blk,
                     old_dj.base_part_gen,
                     &mut vec,
-                ),
-            );
+                )
+            });
             open_part(old_dj.base_header_blk, old_dj.base_part_gen, &mut old_p);
         }
         if new_is_dj {
-            crate::pg_try_rs(
-                index,
+            crate::pg_result(index, || {
                 sift_pg_w5b_part_open(
                     index,
                     new_dj.base_header_blk,
                     new_dj.base_part_gen,
                     &mut new_p,
-                ),
-            );
+                )
+            });
         }
         let old_sec = sift_pg_w5a_part_section(old_p, SEC_SCOPE_COW_DIR);
         let new_sec = sift_pg_w5a_part_section(new_p, SEC_SCOPE_COW_DIR);
@@ -652,10 +644,9 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
                 )
             });
             for &dr in opt_slice(drop_refs, ndrop as usize) {
-                crate::pg_try_rs(
-                    index,
-                    sift_pg_w6a_part_blocks_add(index, dr.header_blk, dr.part_gen, &mut vec),
-                );
+                crate::pg_result(index, || {
+                    sift_pg_w6a_part_blocks_add(index, dr.header_blk, dr.part_gen, &mut vec)
+                });
             }
             sift_pg_base::guard::free_opt(drop_refs);
             sift_pg_base::guard::free_opt(old_refs);

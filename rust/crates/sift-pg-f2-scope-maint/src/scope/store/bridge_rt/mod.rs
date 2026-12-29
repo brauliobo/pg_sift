@@ -283,13 +283,13 @@ pub(super) unsafe fn bridge_input_extents(
             ok = (ext.n + nblocks + ndv + 1) as usize <= SIFT_BRIDGE_MAX_EXTENTS;
             if ok {
                 for &e in opt_slice(blocks, nblocks.max(0) as usize) {
-                    crate::pg_try_rs(rel, sift_pg_w6a_ext_vec_add(ext, e.start, e.nblocks));
+                    crate::pg_result(rel, || sift_pg_w6a_ext_vec_add(ext, e.start, e.nblocks));
                 }
                 if (desc.flags & SIFT_PART_FLAG_PACKED_SLOT as u16) != 0 {
-                    crate::pg_try_rs(rel, sift_pg_w6a_ext_vec_add(ext, desc.header_blk, 1));
+                    crate::pg_result(rel, || sift_pg_w6a_ext_vec_add(ext, desc.header_blk, 1));
                 }
                 for &e in opt_slice(dvext, ndv.max(0) as usize) {
-                    crate::pg_try_rs(rel, sift_pg_w6a_ext_vec_add(ext, e.start, e.nblocks));
+                    crate::pg_result(rel, || sift_pg_w6a_ext_vec_add(ext, e.start, e.nblocks));
                 }
             }
             pg_rs_call(rel, |eb| sift_host_pg_mcxt_reset(cx, eb));
@@ -337,7 +337,9 @@ pub unsafe fn sift_f2s_bridge_begin(
         for (i, out_d) in opt_slice(outputs, nnew.max(0) as usize).iter().enumerate() {
             let mut slen = 0u32;
             if out_d.dv_blk != INVALID_BLOCK_NUMBER {
-                crate::pg_try_rs(rel, sift_pg_w6a_dv_stream_len(rel, out_d.dv_blk, &mut slen));
+                crate::pg_result(rel, || {
+                    sift_pg_w6a_dv_stream_len(rel, out_d.dv_blk, &mut slen)
+                });
             }
             new_sigs[i] = part_dv_sig(out_d, slen);
         }
@@ -456,10 +458,9 @@ pub unsafe fn sift_f2s_bridge_attach() {
 pub unsafe extern "C" fn sift_f2s_bridge_needed(rel: *mut HostRel) -> bool {
     unsafe {
         let (mut is_col_or_tbl, mut is_scoped, mut has_deps) = (false, false, false);
-        crate::pg_try_rs(
-            rel,
-            sift_pg_w6a_bridge_rel_flags(rel, &mut is_col_or_tbl, &mut is_scoped, &mut has_deps),
-        );
+        crate::pg_result(rel, || {
+            sift_pg_w6a_bridge_rel_flags(rel, &mut is_col_or_tbl, &mut is_scoped, &mut has_deps)
+        });
         if !is_col_or_tbl {
             return false;
         }
@@ -618,7 +619,7 @@ pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
     let (cx, old) = unsafe {
         crate::f2::scope::store::common::mcxt_create_switch(rel, c"sift scope bridge refs", false)
     };
-    unsafe { crate::pg_try_rs(rel, sift_pg_horizon_vac_begin(rel)) };
+    unsafe { crate::pg_result(rel, || sift_pg_horizon_vac_begin(rel)) };
     let all_read =
         unsafe { sift_f2s_foreach_summary(rel, Some(mark_summary_cb), inputs.as_mut_ptr().cast()) };
     if all_read {

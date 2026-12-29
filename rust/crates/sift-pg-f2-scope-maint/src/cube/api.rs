@@ -15,11 +15,11 @@ pub unsafe extern "C" fn sift_dayblock_pack_month(
     entry: *mut SiftScopeDayBlockEntryC,
 ) {
     unsafe {
-        rs_void(
+        rs_void(|| {
             crate::f2::cube::dayblock::pack::sift_rs_f2a_dayblock_pack_month(
                 key_ord, month_id, dt, start, nentries, out, base, entry,
-            ),
-        )
+            )
+        })
     };
 }
 pub unsafe extern "C" fn sift_dayblock_unpack_to_table(
@@ -43,9 +43,11 @@ pub unsafe extern "C" fn sift_em_add_cube(
     src: *const SiftScopeCubeAccC,
 ) {
     unsafe {
-        rs_void(crate::f2::cube::ent_month::finish::sift_rs_f2a_em_add_cube(
-            a, entity_id, month_id, is_excl, src,
-        ))
+        rs_void(|| {
+            crate::f2::cube::ent_month::finish::sift_rs_f2a_em_add_cube(
+                a, entity_id, month_id, is_excl, src,
+            )
+        })
     };
 }
 pub unsafe extern "C" fn sift_em_begin(
@@ -79,11 +81,11 @@ pub unsafe extern "C" fn sift_em_merge_sections(
     out: *mut crate::cube::abi::SiftScopeWriteC,
 ) {
     unsafe {
-        rs_void(
+        rs_void(|| {
             crate::f2::cube::ent_month_read::merge_sec::sift_rs_f2a_em_merge_sections(
                 secs, nsecs, out,
-            ),
-        )
+            )
+        })
     };
 }
 pub unsafe extern "C" fn sift_em_nentries(sec: *const SiftScopeSectionC) -> u32 {
@@ -121,7 +123,7 @@ pub unsafe extern "C" fn sift_l1_days_write(
     out: *mut sift_abi::ffi::CStringInfoData,
 ) {
     unsafe {
-        rs_void(crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_days_write(days, out.cast()))
+        rs_void(|| crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_days_write(days, out.cast()))
     };
 }
 pub unsafe extern "C" fn sift_l1_excl_read(
@@ -146,14 +148,14 @@ pub unsafe extern "C" fn sift_l1_excl_write(
     out: *mut sift_abi::ffi::CStringInfoData,
 ) {
     unsafe {
-        rs_void(
+        rs_void(|| {
             crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_excl_write(
                 all,
                 months,
                 days,
                 out.cast(),
-            ),
-        )
+            )
+        })
     };
 }
 pub unsafe extern "C" fn sift_mpost_check(s: *const SiftScopeSectionC) -> bool {
@@ -164,7 +166,7 @@ pub unsafe extern "C" fn sift_mpost_check(s: *const SiftScopeSectionC) -> bool {
     }
 }
 pub unsafe extern "C" fn sift_mpost_close(a: *mut SiftMpostAccC) {
-    unsafe { rs_void(crate::f2::cube::mpost::sift_rs_f2a_mpost_close(a)) };
+    unsafe { rs_void(|| crate::f2::cube::mpost::sift_rs_f2a_mpost_close(a)) };
 }
 pub unsafe extern "C" fn sift_mpost_finish(
     a: *mut SiftMpostAccC,
@@ -175,9 +177,11 @@ pub unsafe extern "C" fn sift_mpost_finish(
     out_sec: *mut SiftScopeSectionC,
 ) {
     unsafe {
-        rs_void(crate::f2::cube::mpost::serialize::sift_rs_f2a_mpost_finish(
-            a, parts, part_ids, nparts, out_pool, out_sec,
-        ))
+        rs_void(|| {
+            crate::f2::cube::mpost::serialize::sift_rs_f2a_mpost_finish(
+                a, parts, part_ids, nparts, out_pool, out_sec,
+            )
+        })
     };
 }
 pub unsafe extern "C" fn sift_mpost_finish_ver(
@@ -190,11 +194,11 @@ pub unsafe extern "C" fn sift_mpost_finish_ver(
     out_sec: *mut SiftScopeSectionC,
 ) {
     unsafe {
-        rs_void(
+        rs_void(|| {
             crate::f2::cube::mpost::serialize::sift_rs_f2a_mpost_finish_ver(
                 a, parts, part_ids, nparts, use_v2, out_pool, out_sec,
-            ),
-        )
+            )
+        })
     };
 }
 pub unsafe extern "C" fn sift_mpost_init(
@@ -202,11 +206,7 @@ pub unsafe extern "C" fn sift_mpost_init(
     mcxt: *mut HostMemCtx,
     budget: *mut SiftScopePoolBudgetC,
 ) {
-    unsafe {
-        rs_void(crate::f2::cube::mpost::sift_rs_f2a_mpost_init(
-            a, mcxt, budget,
-        ))
-    };
+    unsafe { rs_void(|| crate::f2::cube::mpost::sift_rs_f2a_mpost_init(a, mcxt, budget)) };
 }
 pub unsafe extern "C" fn sift_mpost_lookup_parts(
     old: *const SiftScopeMetaC,
@@ -258,11 +258,7 @@ pub unsafe extern "C" fn sift_mpost_note(
     member: i64,
     gidx: u32,
 ) {
-    unsafe {
-        rs_void(crate::f2::cube::mpost::sift_rs_f2a_mpost_note(
-            a, part_id, member, gidx,
-        ))
-    };
+    unsafe { rs_void(|| crate::f2::cube::mpost::sift_rs_f2a_mpost_note(a, part_id, member, gidx)) };
 }
 pub unsafe extern "C" fn sift_mpost_refresh_merge(
     old: *const SiftScopeMetaC,
@@ -288,11 +284,11 @@ pub(crate) unsafe fn sift_pair_iter_diff(
     new_pairs: &mut u64,
 ) {
     unsafe {
-        rs_void(
+        rs_void(|| {
             crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pair_iter_diff(
                 old_it, new_it, cb, cb_arg, old_pairs, new_pairs,
-            ),
-        )
+            )
+        })
     };
 }
 pub(crate) unsafe fn sift_pck2_exact(s: *const SiftScopeSectionC) -> bool {
@@ -358,9 +354,9 @@ pub(crate) unsafe fn sift_scope_build_end(
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     unsafe {
-        rs_void(
-            crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(b, out, stats),
-        )
+        rs_void(|| {
+            crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(b, out, stats)
+        })
     };
 }
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_build_key_bytes as sift_scope_build_key_bytes;
@@ -370,7 +366,7 @@ pub(crate) unsafe fn sift_scope_build_on_granule(
     gidx: u32,
 ) {
     unsafe {
-        rs_void(crate::f2::cube::build::pass::sift_rs_f2a_scope_build_on_granule(b, src, gidx))
+        rs_void(|| crate::f2::cube::build::pass::sift_rs_f2a_scope_build_on_granule(b, src, gidx))
     };
 }
 pub(crate) use crate::f2::cube::build::sift_rs_f2a_scope_build_ring_order as sift_scope_build_ring_order;

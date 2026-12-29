@@ -205,10 +205,9 @@ pub(crate) unsafe fn add_unnamed_slot(
     unsafe {
         let mut part = ptr::null_mut();
         let ng = if (*d).ngranules == 0 {
-            crate::pg_try_rs(
-                (*p_ptr).rel,
-                sift_pg_w5a_part_open_desc((*p_ptr).rel, d, part_id as u32, &mut part),
-            );
+            crate::pg_result((*p_ptr).rel, || {
+                sift_pg_w5a_part_open_desc((*p_ptr).rel, d, part_id as u32, &mut part)
+            });
             (*part).hdr.ngranules
         } else {
             (*d).ngranules
@@ -268,7 +267,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
             mask: 0,
             _pad: 0,
         };
-        crate::pg_try_rs((*p_ptr).rel, sift_pg_meta_map(m_ptr, &mut named));
+        crate::pg_result((*p_ptr).rel, || sift_pg_meta_map(m_ptr, &mut named));
         for (k, pl) in opt_slice(plan.partlists, plan.npartitions.max(0) as usize)
             .iter()
             .enumerate()

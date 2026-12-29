@@ -173,16 +173,15 @@ pub(crate) unsafe fn sift_f2s_slot_exc(
             let old = sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr));
             let part = slot_part_open(p_ptr, s_ptr);
             let (mut raw, mut len) = (ptr::null_mut(), 0u64);
-            crate::pg_try_rs(
-                (*p_ptr).rel,
+            crate::pg_result((*p_ptr).rel, || {
                 sift_pg_w5a_part_read_section(
                     (*p_ptr).rel,
                     part,
                     SEC_VARIANT_EXC,
                     &mut raw,
                     &mut len,
-                ),
-            );
+                )
+            });
             s.exc = raw.cast();
             s.nexc = if raw.is_null() {
                 0
@@ -592,8 +591,7 @@ pub(crate) unsafe fn sift_f2s_view_open(
                 sift_f2s_predicate_want(p_ptr, s_ptr.cast(), want);
             }
             let rec = sift_f2s_slot_granule_cols(p_ptr, s_ptr, g, want, &mut gv.gd);
-            crate::pg_try_rs(
-                (*p_ptr).rel,
+            crate::pg_result((*p_ptr).rel, || {
                 sift_pg_w4_granule_open_part(
                     (*p_ptr).rel,
                     part,
@@ -601,8 +599,8 @@ pub(crate) unsafe fn sift_f2s_view_open(
                     gv.gd.data_len,
                     &gv.gd,
                     &mut gv.v,
-                ),
-            );
+                )
+            });
             gv.projected_all = true;
         }
     }

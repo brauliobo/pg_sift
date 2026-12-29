@@ -608,16 +608,10 @@ pub const SIFT_ENT_MONTH_MAP_MIN_ROWS: u64 = 16;
 /// `SIFT_ENT_MONTH_MIN_ROWS` so wide scopes do not bloat disk or temp files.
 #[inline]
 pub const fn em_min_rows(has_map_meas: bool, ndims: u16) -> u64 {
-    if !has_map_meas {
-        SIFT_ENT_MONTH_MIN_ROWS
+    if has_map_meas && ndims <= 1 {
+        SIFT_ENT_MONTH_MAP_MIN_ROWS
     } else {
-        let scale = if ndims > 1 { ndims as u64 } else { 1 };
-        let scaled = SIFT_ENT_MONTH_MAP_MIN_ROWS * scale;
-        if scaled < SIFT_ENT_MONTH_MIN_ROWS {
-            scaled
-        } else {
-            SIFT_ENT_MONTH_MIN_ROWS
-        }
+        SIFT_ENT_MONTH_MIN_ROWS
     }
 }
 pub const SIFT_EXT_TOP2_MIN_ROWS: u32 = 128;

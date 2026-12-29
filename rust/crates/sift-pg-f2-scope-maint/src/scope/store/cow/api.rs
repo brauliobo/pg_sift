@@ -36,7 +36,7 @@ pub(crate) unsafe fn sift_scope_cow_open(
     data: *const u8,
 ) -> *const CScopeCowDir {
     let mut d = ptr::null();
-    unsafe { crate::pg_try_rs(rel, sift_rs_f2b_cow_open(rel, root, data.cast(), &mut d)) };
+    unsafe { crate::pg_result(rel, || sift_rs_f2b_cow_open(rel, root, data.cast(), &mut d)) };
     d
 }
 pub(crate) unsafe fn sift_scope_cow_needs_repack(

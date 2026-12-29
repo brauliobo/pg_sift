@@ -242,14 +242,13 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
         let mut pairs = sift_scope_spool_new(mem.as_mut_ptr().cast(), run_kind);
         {
             if intern && !mm.is_null() {
-                crate::pg_try_rs(index, sift_pg_w5b_keymap_collect_begin(&mut *mm));
+                crate::pg_result(index, || sift_pg_w5b_keymap_collect_begin(&mut *mm));
             }
             if intern && !km.is_null() {
-                crate::pg_try_rs(index, sift_pg_w5b_keymap_collect_begin(&mut *km));
+                crate::pg_result(index, || sift_pg_w5b_keymap_collect_begin(&mut *km));
             }
             let mut out_p = pairs;
-            crate::pg_try_rs(
-                index,
+            crate::pg_result(index, || {
                 sift_pg_w5b_scan_pairs(
                     b0,
                     rel,
@@ -261,8 +260,8 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
                     pairs,
                     ptr::null_mut(),
                     &mut out_p,
-                ),
-            );
+                )
+            });
             let spec_r = &*spec;
             if !spec_r.joined.is_null() {
                 scan_hops(
@@ -284,10 +283,10 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
             }
             let (mut mc, mut kc) = (ptr::null_mut::<u32>(), ptr::null_mut::<u32>());
             if intern && !mm.is_null() {
-                crate::pg_try_rs(index, sift_pg_w5b_keymap_collect_end(mm, &mut mc));
+                crate::pg_result(index, || sift_pg_w5b_keymap_collect_end(mm, &mut mc));
             }
             if intern && !km.is_null() {
-                crate::pg_try_rs(index, sift_pg_w5b_keymap_collect_end(km, &mut kc));
+                crate::pg_result(index, || sift_pg_w5b_keymap_collect_end(km, &mut kc));
             }
             sift_pg_w4_table_close_nolock(rel);
             if coded {
@@ -408,13 +407,11 @@ pub(crate) unsafe fn sift_f2s_probe_pairs(
         let mut mem = [0u64; 14];
         let mm = sift_f2s_mem_map(sc.mem.cast());
         let mut vis = 0u64;
-        crate::pg_try_rs(
-            index,
-            sift_pg_w5b_mem_init(mem.as_mut_ptr().cast(), c"scope pairs".as_ptr(), 1),
-        );
+        crate::pg_result(index, || {
+            sift_pg_w5b_mem_init(mem.as_mut_ptr().cast(), c"scope pairs".as_ptr(), 1)
+        });
         let pairs = sift_scope_spool_new(mem.as_mut_ptr().cast(), SIFT_RUN_READ_INDEXED);
-        crate::pg_try_rs(
-            index,
+        crate::pg_result(index, || {
             sift_pg_w5b_probe_keys(
                 rel.cast(),
                 ix,
@@ -432,8 +429,8 @@ pub(crate) unsafe fn sift_f2s_probe_pairs(
                 mem.as_mut_ptr().cast(),
                 false,
                 &mut vis,
-            ),
-        );
+            )
+        });
         sift_pg_w4_index_close_nolock(ix.cast());
         sift_pg_w4_table_close_nolock(rel.cast());
         let spec_r = &*spec;
@@ -510,15 +507,13 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
             ));
         };
         let (mut visits, mut ix) = (0u64, ptr::null_mut());
-        crate::pg_try_rs(
-            owner.cast(),
-            sift_pg_w5b_key_index(direct, b0, member, key, &mut ix),
-        );
+        crate::pg_result(owner.cast(), || {
+            sift_pg_w5b_key_index(direct, b0, member, key, &mut ix)
+        });
         let mut ok = false;
         if !ix.is_null() {
             let mut v = 0u64;
-            crate::pg_try_rs(
-                owner.cast(),
+            crate::pg_result(owner.cast(), || {
                 sift_pg_w5b_probe_keys(
                     direct,
                     ix,
@@ -536,8 +531,8 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
                     ptr::null_mut(),
                     true,
                     &mut v,
-                ),
-            );
+                )
+            });
             sift_pg_w4_index_close_nolock(ix.cast());
             visits += v;
             ok = true;
@@ -572,8 +567,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
             };
             if journal != INVALID_OID {
                 let mut v = 0u64;
-                crate::pg_try_rs(
-                    owner.cast(),
+                crate::pg_result(owner.cast(), || {
                     sift_pg_w5b_journal_probe(
                         direct,
                         journal,
@@ -591,8 +585,8 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
                         false,
                         pairs,
                         &mut v,
-                    ),
-                );
+                    )
+                });
                 visits += v;
                 ok = true;
             }
@@ -675,8 +669,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
             } else {
                 let vj = sift_pg_w5b_hop_journal(via.cast(), 2, g2, m2, b2);
                 if vj != INVALID_OID {
-                    crate::pg_try_rs(
-                        owner.cast(),
+                    crate::pg_result(owner.cast(), || {
                         sift_pg_w5b_journal_probe(
                             via,
                             vj,
@@ -694,8 +687,8 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
                             false,
                             groups,
                             &mut v,
-                        ),
-                    );
+                        )
+                    });
                     gok = true;
                 }
             }
@@ -704,8 +697,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
         let map = if gok {
             let mut v = 0u64;
             if !jix.is_null() {
-                crate::pg_try_rs(
-                    owner.cast(),
+                crate::pg_result(owner.cast(), || {
                     sift_pg_w5b_probe_via(
                         joined.cast(),
                         jix,
@@ -719,8 +711,8 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
                         p.nfkeys,
                         true,
                         &mut v,
-                    ),
-                );
+                    )
+                });
             } else {
                 let gkeys = sift_scope_spool_new(mem.as_mut_ptr().cast(), SIFT_RUN_READ);
                 let mut gids: Vec<i64> = Vec::new();
@@ -732,8 +724,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
                     }
                 }
                 if !gids.is_empty() {
-                    crate::pg_try_rs(
-                        owner.cast(),
+                    crate::pg_result(owner.cast(), || {
                         sift_pg_w5b_journal_probe(
                             joined,
                             jjournal,
@@ -751,8 +742,8 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
                             false,
                             gkeys,
                             &mut v,
-                        ),
-                    );
+                        )
+                    });
                     join_via(gkeys, groups, pairs);
                 }
                 sift_scope_spool_free(gkeys);
@@ -857,15 +848,13 @@ unsafe fn probe_key_index_once(
 ) -> bool {
     unsafe {
         let mut ix = ptr::null_mut();
-        crate::pg_try_rs(
-            owner.cast(),
-            sift_pg_w5b_key_index(rel, btree, key_att, mem_att, &mut ix),
-        );
+        crate::pg_result(owner.cast(), || {
+            sift_pg_w5b_key_index(rel, btree, key_att, mem_att, &mut ix)
+        });
         if ix.is_null() {
             return false;
         }
-        crate::pg_try_rs(
-            owner.cast(),
+        crate::pg_result(owner.cast(), || {
             sift_pg_w5b_probe_keys(
                 rel,
                 ix,
@@ -883,8 +872,8 @@ unsafe fn probe_key_index_once(
                 ptr::null_mut(),
                 dedup_out,
                 visits,
-            ),
-        );
+            )
+        });
         sift_pg_w4_index_close_nolock(ix.cast());
         true
     }

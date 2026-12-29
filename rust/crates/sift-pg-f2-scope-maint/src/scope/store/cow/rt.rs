@@ -379,7 +379,7 @@ unsafe extern "C" fn cow_read_batch_cb(arg: *mut c_void, off: u64, len: u64, dst
     unsafe {
         let b = &mut *arg.cast::<CowBatchIn>();
         let rel = b.rel;
-        crate::pg_try_rs(rel, read_batch_into(b, off, len, dst.cast::<u8>()));
+        crate::pg_result(rel, || read_batch_into(b, off, len, dst.cast::<u8>()));
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
@@ -459,10 +459,9 @@ struct OldHdrSrc {
 unsafe extern "C" fn fill_old_hdr_cb(arg: *mut c_void, off: u64, len: u64, dst: *mut c_char) {
     unsafe {
         let src = &*arg.cast::<OldHdrSrc>();
-        crate::pg_try_rs(
-            src.rel,
-            sift_pg_part_read_sec_bytes(src.rel, src.part, src.sec, off, len, dst.cast()),
-        );
+        crate::pg_result(src.rel, || {
+            sift_pg_part_read_sec_bytes(src.rel, src.part, src.sec, off, len, dst.cast())
+        });
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(

@@ -103,10 +103,9 @@ pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
         let c = &*(arg.cast::<AbsFindCtx>());
         let (mut parts, mut np) = (ptr::null_mut(), 0i32);
         {
-            crate::pg_try_rs(
-                base.cast(),
-                sift_pg_manifest_read_parts(base.cast(), entry, &mut parts, &mut np),
-            );
+            crate::pg_result(base.cast(), || {
+                sift_pg_manifest_read_parts(base.cast(), entry, &mut parts, &mut np)
+            });
             sift_f2s_phase_visit(116);
             let pid = (*entry).part_id as u32;
             for &pj in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {

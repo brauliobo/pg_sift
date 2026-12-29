@@ -277,8 +277,7 @@ pub unsafe extern "C" fn sift_f2s_key_members(
     out: *mut CScopeMemberArrays,
 ) {
     unsafe {
-        crate::pg_try_rs(
-            index,
+        crate::pg_result(index, || {
             sift_rs_f2b_key_members(
                 heap,
                 index,
@@ -291,7 +290,7 @@ pub unsafe extern "C" fn sift_f2s_key_members(
                 member_type,
                 by_key,
                 out,
-            ),
-        );
+            )
+        });
     }
 }

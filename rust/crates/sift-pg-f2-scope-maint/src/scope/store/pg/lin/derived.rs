@@ -72,10 +72,9 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<LinVisitCtx>();
         let mut ix = ptr::null_mut();
-        crate::pg_try_rs(
-            c.base.cast(),
-            crate::scope::store::pg::part_manifest::sift_pg_w4_try_index_open(c.oid, &mut ix),
-        );
+        crate::pg_result(c.base.cast(), || {
+            crate::scope::store::pg::part_manifest::sift_pg_w4_try_index_open(c.oid, &mut ix)
+        });
         if ix.is_null() {
             return;
         }
@@ -83,10 +82,9 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
             crate::scope::store::pg::phase_stats::sift_pg_w6b_index_close_share(ix);
             return;
         }
-        crate::pg_try_rs(
-            ix,
-            crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(ix),
-        );
+        crate::pg_result(ix, || {
+            crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(ix)
+        });
         let mut eb = SiftErrBuf::default();
         let st = host_try_copy(&mut eb, || {
             let stg = CScopeStorageFull {

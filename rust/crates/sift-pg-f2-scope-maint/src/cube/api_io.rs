@@ -6,17 +6,13 @@ pub unsafe extern "C" fn sift_scpool_stream_and_close(
     out: *mut SiftScopeWriteC,
     p: *mut SiftScopePoolC,
 ) {
-    unsafe { rs_void(crate::f2::cube::emit_stream::sift_rs_f2a_scpool_stream_and_close(out, p)) };
+    unsafe {
+        rs_void(|| crate::f2::cube::emit_stream::sift_rs_f2a_scpool_stream_and_close(out, p))
+    };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scpool_write_cb(p: *mut SiftScopePoolC, data: *const u8, len: u64) {
-    unsafe {
-        rs_void(crate::f2::cube::pool::sift_rs_f2a_scpool_append(
-            p,
-            data.cast(),
-            len,
-        ))
-    };
+    unsafe { rs_void(|| crate::f2::cube::pool::sift_rs_f2a_scpool_append(p, data.cast(), len)) };
 }
 pub(crate) unsafe fn sift_scube_add_row(
     a: *mut SiftScopeCubeAccC,
@@ -26,9 +22,7 @@ pub(crate) unsafe fn sift_scube_add_row(
     bin_cut: *const [f64; 2],
 ) {
     unsafe {
-        rs_void(crate::f2::cube::cube::ops::sift_rs_f2a_scube_add_row(
-            a, r, row, map, bin_cut,
-        ))
+        rs_void(|| crate::f2::cube::cube::ops::sift_rs_f2a_scube_add_row(a, r, row, map, bin_cut))
     };
 }
 pub unsafe extern "C" fn sift_scube_add_rows(
@@ -40,31 +34,22 @@ pub unsafe extern "C" fn sift_scube_add_rows(
     bin_cut: *const [f64; 2],
 ) {
     unsafe {
-        rs_void(crate::f2::cube::cube::ops::sift_rs_f2a_scube_add_rows(
-            a, r, sel, nsel, map, bin_cut,
-        ))
+        rs_void(|| {
+            crate::f2::cube::cube::ops::sift_rs_f2a_scube_add_rows(a, r, sel, nsel, map, bin_cut)
+        })
     };
 }
 pub unsafe extern "C" fn sift_scube_init(a: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC) {
-    unsafe { rs_void(crate::f2::cube::cube::sift_rs_f2a_scube_init(a, shape)) };
+    unsafe { rs_void(|| crate::f2::cube::cube::sift_rs_f2a_scube_init(a, shape)) };
 }
 pub unsafe extern "C" fn sift_scube_widen(a: *mut SiftScopeCubeAccC, to: *const SiftScopeShapeC) {
-    unsafe {
-        rs_void(crate::f2::cube::dim::idix_widen::sift_rs_f2a_scube_widen(
-            &mut *a, &*to,
-        ))
-    };
+    unsafe { rs_void(|| crate::f2::cube::dim::idix_widen::sift_rs_f2a_scube_widen(&mut *a, &*to)) };
 }
 pub unsafe extern "C" fn sift_scube_write(
     out: *mut sift_abi::ffi::CStringInfoData,
     a: *const SiftScopeCubeAccC,
 ) {
-    unsafe {
-        rs_void(crate::f2::cube::cubewire::sift_rs_f2a_scube_write(
-            out.cast(),
-            a,
-        ))
-    };
+    unsafe { rs_void(|| crate::f2::cube::cubewire::sift_rs_f2a_scube_write(out.cast(), a)) };
 }
 pub(crate) unsafe fn sift_sday_add_rows(
     t: *mut SiftScopeDayTableC,
@@ -76,9 +61,11 @@ pub(crate) unsafe fn sift_sday_add_rows(
     bin_cut: *const [f64; 2],
 ) {
     unsafe {
-        rs_void(crate::f2::cube::dayblock::sift_rs_f2a_sday_add_rows(
-            t, shape, &*r, sel, nsel, _map, bin_cut,
-        ))
+        rs_void(|| {
+            crate::f2::cube::dayblock::sift_rs_f2a_sday_add_rows(
+                t, shape, &*r, sel, nsel, _map, bin_cut,
+            )
+        })
     };
 }
 pub unsafe extern "C" fn sift_sday_merge_cube(
@@ -89,9 +76,9 @@ pub unsafe extern "C" fn sift_sday_merge_cube(
     _map: *const SiftScopeDictMapC,
 ) {
     unsafe {
-        rs_void(crate::f2::cube::dayblock::sift_rs_f2a_sday_merge_cube(
-            t, shape, day_id, &*src, _map,
-        ))
+        rs_void(|| {
+            crate::f2::cube::dayblock::sift_rs_f2a_sday_merge_cube(t, shape, day_id, &*src, _map)
+        })
     };
 }
 pub(crate) unsafe fn sift_smonth_add_rows(
@@ -104,11 +91,11 @@ pub(crate) unsafe fn sift_smonth_add_rows(
     bin_cut: *const [f64; 2],
 ) {
     unsafe {
-        rs_void(
+        rs_void(|| {
             crate::f2::cube::cube::sub_month::sift_rs_f2a_smonth_add_rows(
                 t, shape, r, sel, nsel, map, bin_cut,
-            ),
-        )
+            )
+        })
     };
 }
 pub unsafe extern "C" fn sift_smonth_get(
@@ -130,16 +117,16 @@ pub unsafe extern "C" fn sift_smonth_merge_cube(
     map: *const SiftScopeDictMapC,
 ) {
     unsafe {
-        rs_void(
+        rs_void(|| {
             crate::f2::cube::cube::sub_month::sift_rs_f2a_smonth_merge_cube(
                 t, shape, month_id, src, map,
-            ),
-        )
+            )
+        })
     };
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_spm_free(pm: *mut SiftScopePairMapC) {
-    unsafe { rs_void(crate::f2::cube::pairmap::sift_rs_f2a_spm_free(pm)) };
+    unsafe { rs_void(|| crate::f2::cube::pairmap::sift_rs_f2a_spm_free(pm)) };
 }
 pub(crate) unsafe fn sift_spm_iter_open(pm: *const SiftScopePairMapC) -> *mut SiftPairIterC {
     unsafe {
@@ -198,11 +185,7 @@ pub(crate) unsafe fn sift_topk_order_add(
     base: u32,
     rank: u32,
 ) {
-    unsafe {
-        rs_void(crate::f2::cube::heap::sift_rs_f2a_topk_order_add(
-            o, cx, base, rank,
-        ))
-    };
+    unsafe { rs_void(|| crate::f2::cube::heap::sift_rs_f2a_topk_order_add(o, cx, base, rank)) };
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_v3_key_months(
@@ -223,11 +206,7 @@ pub unsafe extern "C" fn sift_v3_part_at(
     i: u32,
     out: *mut SiftScopePartMapEntryC,
 ) {
-    unsafe {
-        rs_void(crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_part_at(
-            m, i, out,
-        ))
-    };
+    unsafe { rs_void(|| crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_part_at(m, i, out)) };
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_v3_part_owner_at(
@@ -307,11 +286,7 @@ pub unsafe fn sift_scube_view(
     shape: SiftScopeShapeC,
     leaf: *mut SiftScopeLeafAggC,
 ) {
-    unsafe {
-        rs_void(crate::f2::cube::cube::sift_rs_f2a_scube_view(
-            a, shape, leaf,
-        ))
-    };
+    unsafe { rs_void(|| crate::f2::cube::cube::sift_rs_f2a_scube_view(a, shape, leaf)) };
 }
 pub unsafe extern "C" fn sift_spm_range_hits(
     pm: *const SiftScopePairMapC,

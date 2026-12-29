@@ -16,10 +16,8 @@ use super::topk::{
 use core::ptr;
 use sift_abi::HostScopeEntity;
 #[inline]
-pub(super) unsafe fn rs_void(res: Result<(), sift_host::SiftError>) {
-    if let Err(e) = res {
-        unsafe { pg_global::call(|eb| crate::guard::write_error(eb, &e)) };
-    }
+pub(super) unsafe fn rs_void(f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
+    unsafe { pg_global::result(f) };
 }
 #[inline]
 pub(super) unsafe fn rs_out<T: Copy>(
@@ -27,7 +25,7 @@ pub(super) unsafe fn rs_out<T: Copy>(
     f: impl FnOnce(*mut T) -> Result<(), sift_host::SiftError>,
 ) -> T {
     let mut out = init;
-    unsafe { rs_void(f(&mut out)) };
+    unsafe { rs_void(|| f(&mut out)) };
     out
 }
 pub(crate) unsafe fn sift_scope_member_keys_exact(m: *const SiftScopeMetaC) -> bool {
@@ -52,9 +50,7 @@ pub(crate) unsafe fn sift_scope_overlay_classify(
     out: &mut SiftScopeEditC,
 ) {
     unsafe {
-        rs_void(sift_rs_f2a_scope_overlay_classify(
-            m, r, key, e, changed, kept, n, out,
-        ));
+        rs_void(|| sift_rs_f2a_scope_overlay_classify(m, r, key, e, changed, kept, n, out));
     }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]

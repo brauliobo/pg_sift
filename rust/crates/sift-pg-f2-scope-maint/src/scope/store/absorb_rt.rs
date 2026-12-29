@@ -224,10 +224,9 @@ pub(crate) unsafe fn sift_f2b_hook_exclude_absorbed_info(
 fn in_view_src(va: &ViewArgC) -> GranSourceFnC {
     let mut src: GranSourceFnC = unsafe { core::mem::zeroed() };
     unsafe {
-        crate::pg_try_rs(
-            (*va.p).rel,
-            sift_pg_scan_source(va.p, (&raw mut src).cast()),
-        );
+        crate::pg_result((*va.p).rel, || {
+            sift_pg_scan_source(va.p, (&raw mut src).cast())
+        });
     }
     src
 }

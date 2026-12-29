@@ -415,10 +415,9 @@ pub(super) unsafe fn participate(
     };
     let mut store = ptr::null_mut();
     unsafe {
-        crate::pg_try_rs(
-            storage.base.cast(),
-            sift_pg_f2_store_open(storage.base.cast(), &mut store),
-        )
+        crate::pg_result(storage.base.cast(), || {
+            sift_pg_f2_store_open(storage.base.cast(), &mut store)
+        })
     };
     let mut pm = unsafe {
         sift_f2s_pair_attach(
@@ -441,10 +440,9 @@ pub(super) unsafe fn participate(
         unsafe {
             cfg.mem =
                 sift_f2s_mem_open(heap, owner.cast(), store, (&raw const cfg).cast(), false).cast();
-            crate::pg_try_rs(
-                storage.summaries.cast(),
-                crate::scope::store::types::gate_build_scan(),
-            );
+            crate::pg_result(storage.summaries.cast(), || {
+                crate::scope::store::types::gate_build_scan()
+            });
             cfg.report_progress = (*sh).report_progress;
             cfg.nrings = (*sh).nrings;
             cfg.ring_leaf = (*sh).ring_leaf;

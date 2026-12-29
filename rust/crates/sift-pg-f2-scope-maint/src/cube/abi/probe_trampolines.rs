@@ -164,19 +164,17 @@ unsafe extern "C" fn cow_pr_scan(
 ) {
     unsafe {
         let st = box_state(arg);
-        rs_void(crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_scan_range(
-            st.cast(),
-            lo,
-            hi,
-            cb,
-            ctx,
-        ));
+        rs_void(|| {
+            crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_scan_range(st.cast(), lo, hi, cb, ctx)
+        });
     }
 }
 unsafe extern "C" fn cow_pr_write(arg: *mut c_void, out: *mut SiftScopeWriteC) {
     unsafe {
         let st = box_state(arg);
-        rs_void(crate::f2::cube::pair_ckpt_cow::write::sift_rs_f2a_cow_write_pck2(st.cast(), out));
+        rs_void(|| {
+            crate::f2::cube::pair_ckpt_cow::write::sift_rs_f2a_cow_write_pck2(st.cast(), out)
+        });
     }
 }
 unsafe extern "C" fn cow_pr_mat(arg: *mut c_void) -> *mut SiftScopePairMapC {

@@ -105,12 +105,9 @@ pub(crate) fn sift_f2a_meta_v3_set_root(meta: &mut SiftScopeMetaC, root_v3: &Sco
 }
 unsafe extern "C" fn merge_entries_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(crate::f2::cube::merge::sift_rs_f2a_merge_entries_read(
-            arg.cast(),
-            off,
-            len,
-            dst.cast(),
-        ));
+        rs_void(|| {
+            crate::f2::cube::merge::sift_rs_f2a_merge_entries_read(arg.cast(), off, len, dst.cast())
+        });
     }
 }
 unsafe extern "C" fn merge_sliced_tr(arg: *mut c_void, rf: SiftScopeGranRefC) -> SiftScopeGranRefC {
@@ -118,32 +115,28 @@ unsafe extern "C" fn merge_sliced_tr(arg: *mut c_void, rf: SiftScopeGranRefC) ->
 }
 unsafe extern "C" fn merge_sec_win_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(crate::f2::cube::merge::sift_rs_f2a_merge_sec_win_read(
-            arg.cast(),
-            off,
-            len,
-            dst.cast(),
-        ));
+        rs_void(|| {
+            crate::f2::cube::merge::sift_rs_f2a_merge_sec_win_read(arg.cast(), off, len, dst.cast())
+        });
     }
 }
 unsafe extern "C" fn merge_win_l1_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(crate::f2::cube::merge::sift_rs_f2a_merge_win_l1_read(
-            arg.cast(),
-            off,
-            len,
-            dst.cast(),
-        ));
+        rs_void(|| {
+            crate::f2::cube::merge::sift_rs_f2a_merge_win_l1_read(arg.cast(), off, len, dst.cast())
+        });
     }
 }
 unsafe extern "C" fn merge_win_excl_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(crate::f2::cube::merge::sift_rs_f2a_merge_win_excl_read(
-            arg.cast(),
-            off,
-            len,
-            dst.cast(),
-        ));
+        rs_void(|| {
+            crate::f2::cube::merge::sift_rs_f2a_merge_win_excl_read(
+                arg.cast(),
+                off,
+                len,
+                dst.cast(),
+            )
+        });
     }
 }
 unsafe extern "C" fn par_stitch_shards_tr(
@@ -155,7 +148,7 @@ unsafe extern "C" fn par_stitch_shards_tr(
     arg: *mut c_void,
 ) {
     unsafe {
-        rs_void(
+        rs_void(|| {
             crate::f2::cube::merge_par::finish::sift_rs_f2a_par_stitch_shards(
                 job,
                 sb,
@@ -163,25 +156,22 @@ unsafe extern "C" fn par_stitch_shards_tr(
                 st.cast(),
                 rcx,
                 arg.cast(),
-            ),
-        );
+            )
+        });
     }
 }
 unsafe extern "C" fn par_stitch_members_tr(out: *mut SiftScopeWriteC, arg: *mut c_void) {
     unsafe {
-        rs_void(
-            crate::f2::cube::merge_par::finish::sift_rs_f2a_par_stitch_members(out, arg.cast()),
-        );
+        rs_void(|| {
+            crate::f2::cube::merge_par::finish::sift_rs_f2a_par_stitch_members(out, arg.cast())
+        });
     }
 }
 unsafe extern "C" fn sec_cursor_read_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(crate::f2::cube::assemble::sift_rs_f2a_sec_cursor_read(
-            arg.cast(),
-            off,
-            len,
-            dst.cast(),
-        ));
+        rs_void(|| {
+            crate::f2::cube::assemble::sift_rs_f2a_sec_cursor_read(arg.cast(), off, len, dst.cast())
+        });
     }
 }
 unsafe extern "C" fn ranked_ref_tr(arg: *mut c_void, rf: SiftScopeGranRefC) -> SiftScopeGranRefC {
@@ -189,14 +179,14 @@ unsafe extern "C" fn ranked_ref_tr(arg: *mut c_void, rf: SiftScopeGranRefC) -> S
 }
 unsafe extern "C" fn topk_read_blocks_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
-        rs_void(
+        rs_void(|| {
             crate::f2::cube::ring_io::blocks::sift_rs_f2a_scope_topk_read_blocks(
                 arg.cast(),
                 off,
                 len,
                 dst.cast(),
-            ),
-        );
+            )
+        });
     }
 }
 #[inline]

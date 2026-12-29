@@ -80,7 +80,7 @@ pub(super) unsafe fn read_col_meta_eb(
 pub(super) unsafe fn read_col_meta(rel: *mut sift_abi::HostRel) -> SiftColMetaPageData {
     unsafe {
         let mut meta: SiftColMetaPageData = core::mem::zeroed();
-        crate::pg_try_rs(rel, read_col_meta_eb(rel, &mut meta));
+        crate::pg_result(rel, || read_col_meta_eb(rel, &mut meta));
         meta
     }
 }
@@ -110,10 +110,9 @@ pub(super) unsafe fn cached_scope_root(
         ) {
             return found;
         }
-        crate::pg_try_rs(
-            index,
-            sift_pg_w6a_derived_scope_root(index, meta, header, root, &mut found),
-        );
+        crate::pg_result(index, || {
+            sift_pg_w6a_derived_scope_root(index, meta, header, root, &mut found)
+        });
         sift_rs_f2b_am_root_cache_put(
             loc,
             meta.derived_link_blk,
@@ -156,7 +155,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_covers(
     unsafe {
         let mut opts = CScopeOptions::default();
         let mut cfg = CScopeCfgFull::default();
-        crate::pg_try_rs(index, sift_pg_w6a_am_options_read(index, &mut opts));
+        crate::pg_result(index, || sift_pg_w6a_am_options_read(index, &mut opts));
         let b = &*base;
         sift_f2s_cfg_options(
             b.rel.cast(),
@@ -176,8 +175,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_validate(
     unsafe {
         let mut attnos = [0i16; 256];
         let (mut nattnos, mut ok) = (0i32, false);
-        crate::pg_try_rs(
-            index,
+        crate::pg_result(index, || {
             sift_pg_w6a_validate_index_shape(
                 index,
                 creating,
@@ -185,14 +183,14 @@ pub unsafe extern "C" fn sift_rs_f2b_am_validate(
                 256,
                 &mut nattnos,
                 &mut ok,
-            ),
-        );
+            )
+        });
         if !ok {
             return false;
         }
         let mut opts = CScopeOptions::default();
         let mut cfg = CScopeCfgFull::default();
-        crate::pg_try_rs(index, sift_pg_w6a_am_options_read(index, &mut opts));
+        crate::pg_result(index, || sift_pg_w6a_am_options_read(index, &mut opts));
         let b = &*base;
         {
             let _ = sift_f2s_cfg_options(
@@ -219,10 +217,9 @@ pub unsafe extern "C" fn sift_rs_f2b_am_prepare(
     let mut concurrent = false;
     unsafe {
         sift_pg_w6a_index_info_read(info, &mut workers, &mut concurrent);
-        crate::pg_try_rs(
-            index,
-            sift_pg_w6a_scope_resolve_start(heap, index, concurrent),
-        );
+        crate::pg_result(index, || {
+            sift_pg_w6a_scope_resolve_start(heap, index, concurrent)
+        });
         if !concurrent && sift_pg_w6a_rel_is_tbl_am(heap) {
             sift_f2s_prepare_table_build(heap, index);
         }
@@ -233,7 +230,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_prepare_concurrent(
     index: *mut sift_abi::HostRel,
 ) {
     unsafe {
-        crate::pg_try_rs(index, sift_pg_w6a_journals_validate());
+        crate::pg_result(index, || sift_pg_w6a_journals_validate());
         if sift_pg_w6a_rel_is_tbl_am(heap) {
             sift_f2s_prepare_table_build(heap, index);
         }
@@ -283,18 +280,15 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
         let mut got = CSiftManifestScopeRef::default();
         let mut found = false;
         let mut ok = false;
-        crate::pg_try_rs(
-            st.base.cast(),
-            sift_pg_f2_store_open(st.base.cast(), &mut store),
-        );
-        crate::pg_try_rs(
-            st.summaries.cast(),
-            sift_pg_w6a_derived_identity(st.base.cast(), store, st.summaries.cast(), &mut identity),
-        );
-        crate::pg_try_rs(
-            st.summaries.cast(),
-            sift_pg_w4_horizon_begin(st.summaries.cast()),
-        );
+        crate::pg_result(st.base.cast(), || {
+            sift_pg_f2_store_open(st.base.cast(), &mut store)
+        });
+        crate::pg_result(st.summaries.cast(), || {
+            sift_pg_w6a_derived_identity(st.base.cast(), store, st.summaries.cast(), &mut identity)
+        });
+        crate::pg_result(st.summaries.cast(), || {
+            sift_pg_w4_horizon_begin(st.summaries.cast())
+        });
         let mut eb = SiftErrBuf::default();
         let st_meta = crate::status_of(&mut eb, read_col_meta_eb(st.summaries.cast(), &mut meta));
         if st_meta == SiftStatus::Ok {
@@ -404,19 +398,17 @@ pub unsafe extern "C" fn sift_scope_am_ref(
         let st = unsafe { &*storage_ptr };
         let mut store = ptr::null_mut();
         unsafe {
-            crate::pg_try_rs(
-                st.base.cast(),
-                sift_pg_f2_store_open(st.base.cast(), &mut store),
-            );
-            crate::pg_try_rs(
-                st.summaries.cast(),
+            crate::pg_result(st.base.cast(), || {
+                sift_pg_f2_store_open(st.base.cast(), &mut store)
+            });
+            crate::pg_result(st.summaries.cast(), || {
                 sift_pg_w6a_derived_note_unusable(
                     st.summaries.cast(),
                     st.base.cast(),
                     store,
                     &header,
-                ),
-            );
+                )
+            });
         }
     }
     ok
@@ -468,7 +460,7 @@ pub unsafe extern "C" fn sift_scope_am_stamps(
     let mut meta: SiftScopeMetaC = unsafe { core::mem::zeroed() };
     let mut ok = false;
     unsafe {
-        crate::pg_try_rs(summary.cast(), sift_pg_w4_horizon_begin(summary.cast()));
+        crate::pg_result(summary.cast(), || sift_pg_w4_horizon_begin(summary.cast()));
         let mut eb = SiftErrBuf::default();
         let st_meta = crate::status_of(&mut eb, read_col_meta_eb(summary.cast(), &mut col_meta));
         if st_meta != SiftStatus::Ok {
@@ -538,24 +530,21 @@ pub unsafe extern "C" fn sift_scope_am_current(
         let mut plan = ptr::null();
         let cm = read_col_meta(summary.cast());
         let mut ledger: CDerivedLedger = core::mem::zeroed();
-        crate::pg_try_rs(
-            base.cast(),
-            sift_pg_w4_plan_cache_get(base.cast(), &mut plan),
-        );
-        crate::pg_try_rs(
-            summary.cast(),
-            sift_pg_w6a_derived_ledger_read(summary, &cm, &mut ledger, true),
-        );
+        crate::pg_result(base.cast(), || {
+            sift_pg_w4_plan_cache_get(base.cast(), &mut plan)
+        });
+        crate::pg_result(summary.cast(), || {
+            sift_pg_w6a_derived_ledger_read(summary, &cm, &mut ledger, true)
+        });
         let snap = sift_f2s_fresh_snapshot();
         let mut has_l0 = false;
         if !snap.is_null()
             && ledger.header.derived_state == SIFT_DERIVED_READY
             && !sift_pg_w6a_rel_is_index(base.cast())
         {
-            crate::pg_try_rs(
-                base.cast(),
-                sift_pg_w6a_plan_has_l0(base, &mut plan, &mut has_l0),
-            );
+            crate::pg_result(base.cast(), || {
+                sift_pg_w6a_plan_has_l0(base, &mut plan, &mut has_l0)
+            });
         }
         let current = !snap.is_null()
             && ledger.header.derived_state == SIFT_DERIVED_READY
@@ -574,7 +563,7 @@ pub unsafe extern "C" fn sift_scope_am_current(
 }
 pub(crate) unsafe fn sift_scope_am_links_base_rows(index: *mut sift_abi::HostRel) -> bool {
     let mut flags = 0u32;
-    unsafe { crate::pg_try_rs(index, sift_pg_w6a_col_meta_ro_compat(index, &mut flags)) };
+    unsafe { crate::pg_result(index, || sift_pg_w6a_col_meta_ro_compat(index, &mut flags)) };
     (flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS as u32) != 0
 }
 pub unsafe fn sift_scope_am_stored_share(base: *mut u8, summary: *mut sift_abi::HostRel) -> f64 {
@@ -613,10 +602,9 @@ pub(super) unsafe fn checkpoint_pairs_changed(
             return true;
         }
         let (mut heap_oid, mut heap, mut locked) = (0u32, ptr::null_mut(), false);
-        crate::pg_try_rs(
-            index,
-            sift_pg_w6a_lock_heap_nowait(index, &mut heap_oid, &mut heap, &mut locked),
-        );
+        crate::pg_result(index, || {
+            sift_pg_w6a_lock_heap_nowait(index, &mut heap_oid, &mut heap, &mut locked)
+        });
         if heap.is_null() {
             return true;
         }
@@ -702,10 +690,9 @@ pub(super) unsafe fn scope_pairs_refresh_needed(
         if changed {
             let mut tmp = [CScopeStampImage::default(); 3];
             let mut why = 0i32;
-            crate::pg_try_rs(
-                index,
-                sift_pg_w6a_scope_take(index, 0, snap, tmp.as_mut_ptr().cast(), &mut why),
-            );
+            crate::pg_result(index, || {
+                sift_pg_w6a_scope_take(index, 0, snap, tmp.as_mut_ptr().cast(), &mut why)
+            });
             if why != SIFT_CONN_OK {
                 changed = checkpoint_pairs_changed(index, &meta, snap, for_refresh);
             }
@@ -750,10 +737,9 @@ pub(super) unsafe fn open_summary_plan(
             (&raw mut meta).cast(),
             SIFT_SMETA_OPEN_LAZY_TOPK,
         );
-        crate::pg_try_rs(
-            base.cast(),
-            sift_pg_w4_plan_cache_get(base.cast(), &mut plan),
-        );
+        crate::pg_result(base.cast(), || {
+            sift_pg_w4_plan_cache_get(base.cast(), &mut plan)
+        });
     }
     (meta, plan)
 }

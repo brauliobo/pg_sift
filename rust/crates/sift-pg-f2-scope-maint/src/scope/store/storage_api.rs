@@ -305,10 +305,9 @@ pub(crate) unsafe fn sift_scope_storage_publish(
     let mut ret_val = false;
     unsafe {
         let rel = super::storage_summaries(storage);
-        crate::pg_try_rs(
-            rel.cast(),
-            sift_rs_f2b_storage_publish(&*storage, sref, expected, &mut ret_val),
-        );
+        crate::pg_result(rel.cast(), || {
+            sift_rs_f2b_storage_publish(&*storage, sref, expected, &mut ret_val)
+        });
     }
     ret_val
 }
@@ -537,8 +536,7 @@ pub(crate) unsafe fn sift_f2s_publish_borrowed_object(
     let mut ret_val = false;
     unsafe {
         let rel = super::storage_summaries(storage.cast());
-        crate::pg_try_rs(
-            rel.cast(),
+        crate::pg_result(rel.cast(), || {
             sift_rs_f2b_publish_borrowed_object(
                 storage,
                 ord,
@@ -550,8 +548,8 @@ pub(crate) unsafe fn sift_f2s_publish_borrowed_object(
                 summary,
                 started,
                 &mut ret_val,
-            ),
-        );
+            )
+        });
     }
     ret_val
 }
@@ -599,8 +597,7 @@ pub unsafe extern "C" fn sift_f2_scope_move_chunk(
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        crate::pg_try_rs(
-            rel,
+        crate::pg_result(rel, || {
             sift_rs_f2b_move_chunk(
                 rel,
                 ord,
@@ -613,8 +610,8 @@ pub unsafe extern "C" fn sift_f2_scope_move_chunk(
                 root_to.cast(),
                 nroot_to,
                 &mut ret_val,
-            ),
-        );
+            )
+        });
     }
     ret_val
 }
