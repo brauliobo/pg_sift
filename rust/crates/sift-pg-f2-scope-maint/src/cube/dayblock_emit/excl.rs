@@ -46,7 +46,9 @@ unsafe fn copy_excl_from_meta(
         let (mut l2_year, mut dayblocks, mut excl) = (ptr::null(), ptr::null(), ptr::null());
         sift_f2a_meta_dayblock_emit_secs(m, &mut l2_year, &mut dayblocks, &mut excl);
         let Some((slen, ft)) =
-            (match crate::f2::cube::read_sec_tail_pod::<SiftScopeExclFooterC>(excl, err) {
+            (match crate::f2::cube::read_sec_tail_pod::<SiftScopeExclFooterC>(excl)
+                .map_err(|e| crate::status_of(err, Err(e)))
+            {
                 Ok(v) => v,
                 Err(st) => return st,
             })
@@ -64,13 +66,16 @@ unsafe fn copy_excl_from_meta(
         let ek_sz = size_of::<SiftScopeExclKeyC>() as u64;
         let at_key = sift_pg_base::try_status!(
             value,
-            first_of_key(excl, ft.keys_off, ft.nkeys, ek_sz, old_ord, err)
+            first_of_key(excl, ft.keys_off, ft.nkeys, ek_sz, old_ord)
+                .map_err(|e| crate::status_of(err, Err(e)))
         );
         if at_key == ft.nkeys {
             return SiftStatus::Ok;
         }
         let mut ek: SiftScopeExclKeyC =
-            match crate::f2::cube::read_pod(excl, ft.keys_off + u64::from(at_key) * ek_sz, err) {
+            match crate::f2::cube::read_pod(excl, ft.keys_off + u64::from(at_key) * ek_sz)
+                .map_err(|e| crate::status_of(err, Err(e)))
+            {
                 Ok(v) => v,
                 Err(st) => return st,
             };
@@ -79,7 +84,9 @@ unsafe fn copy_excl_from_meta(
         }
         let at = sift_f2a_write_len(out) - base;
         let (y_base, m_base) = (*ny, *nm);
-        ek.all_len = match copy_or_rebind_cube(out, m, excl, ek.all_off, ek.all_len, opt, err) {
+        ek.all_len = match copy_or_rebind_cube(out, m, excl, ek.all_off, ek.all_len, opt)
+            .map_err(|e| crate::status_of(err, Err(e)))
+        {
             Ok(v) => v,
             Err(st) => return st,
         };
@@ -156,7 +163,8 @@ impl ExclCopyCtx {
         let sz = size_of::<T>() as u64;
         for j in 0..u32::from(count) {
             let mut cell: T = match unsafe {
-                crate::f2::cube::read_pod(self.excl, dir_off + u64::from(first + j) * sz, self.err)
+                crate::f2::cube::read_pod(self.excl, dir_off + u64::from(first + j) * sz)
+                    .map_err(|e| crate::status_of(self.err, Err(e)))
             } {
                 Ok(v) => v,
                 Err(st) => return st,
@@ -164,7 +172,8 @@ impl ExclCopyCtx {
             let at = unsafe { sift_f2a_write_len(self.out) } - self.base;
             let (off, len) = get_cube(&cell);
             let new_len = match unsafe {
-                copy_or_rebind_cube(self.out, self.m, self.excl, off, len, self.opt, self.err)
+                copy_or_rebind_cube(self.out, self.m, self.excl, off, len, self.opt)
+                    .map_err(|e| crate::status_of(self.err, Err(e)))
             } {
                 Ok(v) => v,
                 Err(st) => return st,
@@ -194,8 +203,9 @@ pub(super) unsafe fn emit_year_table_cells(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         for ye in sift_pg_base::guard::opt_slice(yt.e, yt.n.max(0) as usize) {
-            let (at, clen) =
-                crate::call_host_val(|err| stream_cube_at(out, base, &ye.cube, opt, err))?;
+            let (at, clen) = crate::call_host_val(|err| {
+                stream_cube_at(out, base, &ye.cube, opt).map_err(|e| crate::status_of(err, Err(e)))
+            })?;
             let cell = SiftScopeYearCellC {
                 key_ord,
                 year: ye.year,
@@ -213,11 +223,10 @@ unsafe fn stream_cube_at(
     base: u64,
     cube: &SiftScopeCubeAccC,
     opt: *mut SiftOptWritersC,
-    err: *mut SiftErrBuf,
-) -> Result<(u64, u32), SiftStatus> {
+) -> Result<(u64, u32), sift_host::SiftError> {
     unsafe {
         let at = sift_f2a_write_len(out) - base;
-        let clen = stream_cube(out, cube, opt, err)?;
+        let clen = stream_cube(out, cube, opt)?;
         Ok((at, clen))
     }
 }
@@ -241,40 +250,37 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
     dir_mcxt: *mut HostMemCtx,
     opt: *mut SiftOptWritersC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let rr = &*r;
         if rr.excl.is_null() && !rr.from.is_null() {
-            return crate::status_of(
-                err,
-                copy_excl_from_meta(
-                    rr.from,
-                    rr.from_ord,
-                    key_ord,
-                    out,
-                    base,
-                    keys,
-                    nk,
-                    ck,
-                    years,
-                    ny,
-                    cy,
-                    months,
-                    nm,
-                    cm,
-                    dbs,
-                    ndb,
-                    cdb,
-                    dir_mcxt,
-                    opt,
-                ),
+            return copy_excl_from_meta(
+                rr.from,
+                rr.from_ord,
+                key_ord,
+                out,
+                base,
+                keys,
+                nk,
+                ck,
+                years,
+                ny,
+                cy,
+                months,
+                nm,
+                cm,
+                dbs,
+                ndb,
+                cdb,
+                dir_mcxt,
+                opt,
             );
         }
         if rr.excl.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let ex = &*rr.excl;
         if ex.all.row_count == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut ek = SiftScopeExclKeyC {
             key_ord,
@@ -287,63 +293,48 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
                 | ex.ring_excl_mask[3])
                 == 0
             {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             ek.ring_excl_mask = ex.ring_excl_mask;
-            return crate::status_of(err, dir_push(dir_mcxt, keys, nk, ck, 32, ek));
+            return dir_push(dir_mcxt, keys, nk, ck, 32, ek);
         }
         if ex.years.n > u32::from(u16::MAX) {
-            return set_err_hint(
-                err,
+            return Err(crate::err_of_hint(
                 SiftStatus::ErrLimit,
                 "scope summary excluded years count exceeds limit",
                 "Narrow the timestamp range of excluded rows per scope key.",
-            );
+            ));
         }
         if ex.months.n > u32::from(u16::MAX) {
-            return set_err_hint(
-                err,
+            return Err(crate::err_of_hint(
                 SiftStatus::ErrLimit,
                 "scope summary excluded months count exceeds limit",
                 "Narrow the timestamp range of excluded rows per scope key.",
-            );
+            ));
         }
         ek.all_off = sift_f2a_write_len(out) - base;
-        ek.all_len = match stream_cube(out, &ex.all, opt, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        ek.all_len = stream_cube(out, &ex.all, opt)?;
         ek.year_dir_off = *ny;
         ek.nyears = ex.years.n as u16;
-        crate::try_status!(crate::status_of(
-            err,
-            emit_year_table_cells(
-                key_ord, &ex.years, out, base, years, ny, cy, 32, dir_mcxt, opt
-            )
-        ));
+        emit_year_table_cells(
+            key_ord, &ex.years, out, base, years, ny, cy, 32, dir_mcxt, opt,
+        )?;
         sift_smonth_sort(&ex.months);
         ek.month_dir_off = *nm;
         ek.nmonths = ex.months.n as u16;
         for me in sift_pg_base::guard::opt_slice(ex.months.e, ex.months.n.max(0) as usize) {
-            let (at, clen) =
-                sift_pg_base::try_status!(value, stream_cube_at(out, base, &me.cube, opt, err));
+            let (at, clen) = stream_cube_at(out, base, &me.cube, opt)?;
             let cell = SiftScopeExclMonthCellC {
                 month_id: me.month_id,
                 cube_len: clen,
                 cube_off: at,
             };
-            crate::try_status!(crate::status_of(
-                err,
-                dir_push(dir_mcxt, months, nm, cm, 64, cell)
-            ));
+            dir_push(dir_mcxt, months, nm, cm, 64, cell)?;
         }
-        crate::try_status!(crate::status_of(
-            err,
-            pack_day_table(key_ord, &ex.days, out, base, dbs, ndb, cdb, dir_mcxt)
-        ));
+        pack_day_table(key_ord, &ex.days, out, base, dbs, ndb, cdb, dir_mcxt)?;
         ek.ring_excl_mask = ex.ring_excl_mask;
-        crate::status_of(err, dir_push(dir_mcxt, keys, nk, ck, 32, ek))
-    })
+        dir_push(dir_mcxt, keys, nk, ck, 32, ek)
+    }
 }
 pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
     out: *mut crate::cube::abi::SiftScopeWriteC,

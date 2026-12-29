@@ -74,8 +74,8 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
                     ptr::from_ref(&mr.entity_month),
                     hdr.cubes_off + e.cube_off,
                     u64::from(e.cube_len),
-                    err,
-                )?;
+                )
+                .map_err(|e| crate::status_of(err, Err(e)))?;
                 let mut c = SiftScopeCubeAccC::default();
                 let mut rok = false;
                 let st = crate::status_of(

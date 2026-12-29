@@ -22,9 +22,9 @@ use crate::scope::store::hooks_exec2::sift_rs_f2b_cow_unretained_extents;
 use crate::scope::store::io_api::sift_f2s_unnamed_written;
 use crate::scope::store::pack_open::{CSiftManifestScopeRef, sift_rs_f2b_scope_open_part};
 use crate::scope::store::pg_leaf::{
-    sift_f2b_hook_ctree_packed_read, sift_host_current_mcxt, sift_host_pg_mcxt_delete,
-    sift_pg_manifest_new_gen, sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_part_open,
-    sift_pg_part_read_sec_bytes, sift_pg_part_section, sift_pg_seg_corrupt,
+    sift_f2b_hook_ctree_packed_read, sift_host_current_mcxt, sift_pg_manifest_new_gen,
+    sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_part_open, sift_pg_part_read_sec_bytes,
+    sift_pg_part_section, sift_pg_seg_corrupt,
 };
 use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
 use crate::scope::store::types::{
@@ -332,21 +332,19 @@ struct RhwArg {
 unsafe extern "C" fn rhw_cb(a: *mut c_void) {
     unsafe {
         let w = &mut *a.cast::<RhwArg>();
-        crate::pg_status(w.rel, |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_write_root_header(
-                    w.rel,
-                    w.ord,
-                    w.r.cast(),
-                    w.hdr.cast(),
-                    w.hot,
-                    w.gen_id,
-                    w.nr,
-                    &mut w.upd,
-                ),
-            )
-        });
+        crate::pg_try_rs(
+            w.rel,
+            sift_rs_f2b_write_root_header(
+                w.rel,
+                w.ord,
+                w.r.cast(),
+                w.hdr.cast(),
+                w.hot,
+                w.gen_id,
+                w.nr,
+                &mut w.upd,
+            ),
+        );
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
@@ -362,14 +360,13 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
     nrto: i32,
     app_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let (cx, old) = match crate::scope::store::types::enter_temp_mcxt_vac(
             rel,
             c"sift scope chunk move".as_ptr(),
-            err,
         ) {
             Ok(v) => v,
-            Err(st) => return st,
+            Err(e) => return Err(e),
         };
         let mut m: SiftScopeMetaC = core::mem::zeroed();
         let mut op = false;
@@ -377,11 +374,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
         let mut app = false;
         let mut refs = ptr::null_mut();
         let mut nrefs = 0i32;
-        let mut status = crate::status_of(
-            err,
-            sift_pg_manifest_read_scopes(rel, &mut refs, &mut nrefs),
-        );
-        if status == SiftStatus::Ok {
+        let mut status = sift_pg_manifest_read_scopes(rel, &mut refs, &mut nrefs);
+        if status.is_ok() {
             let rto_sl = if nrto > 0 {
                 slice::from_raw_parts(rto, nrto as usize)
             } else {
@@ -393,14 +387,11 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                     continue;
                 }
                 let mut pt_ptr = ptr::null_mut();
-                status = crate::status_of(
-                    err,
-                    sift_pg_part_open(rel, cur.header_blk, cur.meta_gen, 0, &mut pt_ptr),
-                );
-                if status != SiftStatus::Ok {
+                status = sift_pg_part_open(rel, cur.header_blk, cur.meta_gen, 0, &mut pt_ptr);
+                if status.is_err() {
                     break;
                 }
-                status = crate::guard::run_ffi(err, || {
+                status = (|| {
                     sift_rs_f2b_scope_open_part(
                         rel,
                         pt_ptr,
@@ -408,8 +399,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                         SIFT_SMETA_OPEN_LAZY_TOPK,
                         &mut op,
                     )
-                });
-                if status != SiftStatus::Ok || !op {
+                })();
+                if status.is_err() || !op {
                     break;
                 }
                 let r = &mut *m.chunk_reader.cast::<CScopeChunkReader>();
@@ -432,42 +423,35 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                     extent_count: ex.extent_count,
                 };
                 let mut ep = ptr::null_mut();
-                status = crate::status_of(err, sift_rs_f2b_scope_extent_open(rel, &ex_c, &mut ep));
-                if status != SiftStatus::Ok {
+                status = sift_rs_f2b_scope_extent_open(rel, &ex_c, &mut ep);
+                if status.is_err() {
                     break;
                 }
                 let mut mv = CSiftPartMove::default();
-                status =
-                    crate::status_of(err, sift_pg_part_move_tail(rel, ep, cut, to, nto, &mut mv));
-                if status != SiftStatus::Ok {
+                status = sift_pg_part_move_tail(rel, ep, cut, to, nto, &mut mv);
+                if status.is_err() {
                     break;
                 }
                 ex.header_blk = mv.header_blk;
                 let mut np_ptr = ptr::null_mut();
-                status = crate::status_of(
-                    err,
-                    sift_pg_part_open(rel, mv.header_blk, gen_id, 0, &mut np_ptr),
-                );
-                if status != SiftStatus::Ok {
+                status = sift_pg_part_open(rel, mv.header_blk, gen_id, 0, &mut np_ptr);
+                if status.is_err() {
                     break;
                 }
                 ex.extent_count = (*np_ptr).hdr.total_extents;
                 let mut hot = vec![0u8; r.hdr.hot_hdr_len as usize];
-                status = crate::status_of(
-                    err,
-                    sift_f2b_hook_ctree_packed_read(
-                        core::ptr::from_mut(r).cast(),
-                        u64::from(r.hdr.hot_hdr_off),
-                        u64::from(r.hdr.hot_hdr_len),
-                        hot.as_mut_ptr().cast(),
-                    ),
+                status = sift_f2b_hook_ctree_packed_read(
+                    core::ptr::from_mut(r).cast(),
+                    u64::from(r.hdr.hot_hdr_off),
+                    u64::from(r.hdr.hot_hdr_len),
+                    hot.as_mut_ptr().cast(),
                 );
-                if status != SiftStatus::Ok {
+                if status.is_err() {
                     break;
                 }
                 let mut new_gen = 0u64;
-                status = crate::status_of(err, sift_pg_manifest_new_gen(rel, 1, &mut new_gen));
-                if status != SiftStatus::Ok {
+                status = sift_pg_manifest_new_gen(rel, 1, &mut new_gen);
+                if status.is_err() {
                     break;
                 }
                 let mut w = RhwArg {
@@ -480,19 +464,15 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                     nr: pt.hdr.nrows as u32,
                     upd: CSiftManifestScopeRef::default(),
                 };
-                status = crate::status_of(
-                    err,
-                    sift_pg_tail_write_preferred(rel, rto, nrto, rhw_cb, (&raw mut w).cast()),
-                );
-                if status != SiftStatus::Ok {
+                status = sift_pg_tail_write_preferred(rel, rto, nrto, rhw_cb, (&raw mut w).cast());
+                if status.is_err() {
                     break;
                 }
                 cons = true;
                 let mut pblks = ptr::null_mut();
                 let mut npblks = 0i32;
-                status =
-                    crate::status_of(err, sift_pg_part_blocks(pt_ptr, &mut npblks, &mut pblks));
-                if status != SiftStatus::Ok {
+                status = sift_pg_part_blocks(pt_ptr, &mut npblks, &mut pblks);
+                if status.is_err() {
                     break;
                 }
                 let mut rl = Vec::with_capacity((npblks.max(0) + mv.nfreed.max(0)) as usize);
@@ -502,38 +482,31 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                 if mv.nfreed > 0 {
                     rl.extend_from_slice(slice::from_raw_parts(mv.freed, mv.nfreed as usize));
                 }
-                status = crate::status_of(
-                    err,
-                    sift_pg_manifest_commit_scopes(
-                        rel,
-                        &mut w.upd,
-                        1,
-                        &cur,
-                        rl.as_ptr(),
-                        rl.len() as i32,
-                        &mut app,
-                        ptr::null_mut(),
-                    ),
+                status = sift_pg_manifest_commit_scopes(
+                    rel,
+                    &mut w.upd,
+                    1,
+                    &cur,
+                    rl.as_ptr(),
+                    rl.len() as i32,
+                    &mut app,
+                    ptr::null_mut(),
                 );
-                if status != SiftStatus::Ok {
+                if status.is_err() {
                     break;
                 }
                 if !app {
                     let mut up_ptr = ptr::null_mut();
-                    if crate::status_of(
-                        err,
-                        sift_pg_part_open(rel, w.upd.header_blk, w.upd.meta_gen, 0, &mut up_ptr),
-                    ) == SiftStatus::Ok
+                    if sift_pg_part_open(rel, w.upd.header_blk, w.upd.meta_gen, 0, &mut up_ptr)
+                        == Ok(())
                     {
                         let mut md = ptr::null_mut();
                         let mut nm = 0i32;
-                        if crate::status_of(err, sift_pg_part_blocks(up_ptr, &mut nm, &mut md))
-                            == SiftStatus::Ok
-                        {
-                            let _ = crate::status_of(err, sift_pg_fsm_release(rel, md, nm, 0));
+                        if sift_pg_part_blocks(up_ptr, &mut nm, &mut md) == Ok(()) {
+                            let _ = sift_pg_fsm_release(rel, md, nm, 0);
                         }
                     }
-                    let _ = crate::status_of(err, sift_pg_fsm_release(rel, mv.made, mv.nmade, 0));
+                    let _ = sift_pg_fsm_release(rel, mv.made, mv.nmade, 0);
                 }
                 sift_f2s_unnamed_named(rel);
                 break;
@@ -541,28 +514,22 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
         }
         let _ = sift_pg_mcxt_switch(old);
         if op {
-            let _ = crate::status_of(err, sift_rs_f2a_scope_meta_close(&mut m));
+            let _ = sift_rs_f2a_scope_meta_close(&mut m);
         }
-        let _ = sift_host_pg_mcxt_delete(cx, err);
+        sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
         sift_pg_horizon_vac_end(rel);
-        sift_pg_base::try_status!(status);
+        status?;
         if !cons {
             if nto > 0 {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_pg_fsm_release(rel, to.cast(), nto, 0)
-                ));
+                sift_pg_fsm_release(rel, to.cast(), nto, 0)?;
             }
             if nrto > 0 {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_pg_fsm_release(rel, rto, nrto, 0)
-                ));
+                sift_pg_fsm_release(rel, rto, nrto, 0)?;
             }
         }
         *app_out = app;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
     rel: *mut HostRel,
@@ -669,7 +636,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
                     break;
                 }
             }
-            let _ = sift_host_pg_mcxt_delete(cx, err);
+            sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
         }
         sift_pg_base::guard::free_opt(drop_idx);
         sift_host_free(ex);

@@ -1,9 +1,7 @@
 use super::hooks_exec::sift_rs_f2b_mm_rank_finalize;
 use super::map_cells::{CSiftScopeMapMeasure, CSiftStrCell};
 use super::mm_count_rt::sift_f2b_hook_mm_granule_elems;
-use super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
-};
+use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create, sift_pg_mcxt_switch};
 use super::structs::{CScopeParts, CScopeSlot};
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::SiftScopeMetaC;
@@ -17,7 +15,6 @@ use crate::scope::store::cfg::structs::{
     CF2Store, CScopeCfgFull, CScopeMapMeasures, base_measures_of, sift_pg_def_map_key,
     sift_pg_mm_match_list, sift_pg_mm_sort_begin, sift_pg_slot_phys_direct, sift_pg_utf8_valid,
 };
-use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
 use crate::scope::store::list::meas_rt::sift_f2s_lists_possible;
 use crate::scope::store::over::core::SIFT_SCOPE_MEAS_CAP;
 use crate::scope::store::types::CSiftPart;
@@ -35,16 +32,10 @@ pub(crate) unsafe fn phys_direct_triple(
     a: i32,
     b: i32,
     c: i32,
-    err: &mut SiftErrBuf,
-) -> Result<(i32, i32, i32), SiftStatus> {
+) -> Result<(i32, i32, i32), sift_host::SiftError> {
     let (mut pa, mut pb, mut pc) = (-1i32, -1i32, -1i32);
     for (lf, dst) in [(a, &mut pa), (b, &mut pb), (c, &mut pc)] {
-        crate::check_status(unsafe {
-            crate::status_of(
-                err,
-                sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), lf, true, dst),
-            )
-        })?;
+        unsafe { sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), lf, true, dst) }?;
     }
     Ok((pa, pb, pc))
 }
@@ -64,8 +55,8 @@ pub(crate) unsafe fn map_phys_of(
             par_leaf,
             i32::from(m.key_leaf),
             i32::from(m.val_leaf),
-            err,
-        )?;
+        )
+        .map_err(|e| crate::status_of(err, Err(e)))?;
         Ok(if pr >= 0 && k >= 0 && v >= 0 {
             Some((pr, k, v))
         } else {
@@ -238,13 +229,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_match(
     let c = unsafe { &*c_ptr.cast::<CScopeCfgFull>() };
     let bs = base_measures_of(c);
     let mut ok = false;
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe {
-        crate::status_of(
-            &mut eb,
-            sift_pg_mm_match_list(&*c_ptr.cast(), bs, ms_list, &mut ok),
-        )
-    };
+    let _ = unsafe { sift_pg_mm_match_list(&*c_ptr.cast(), bs, ms_list, &mut ok) };
     ok
 }
 pub(crate) use crate::scope::store::cfg::structs::sift_pg_mm_sort_put_rec as sift_f2b_hook_mm_sort_put;
@@ -358,12 +343,12 @@ pub(crate) unsafe fn for_each_map_granule(
                 Err(st) => status = st,
             }
             let _ = sift_pg_mcxt_switch(old);
-            let _ = sift_host_pg_mcxt_reset(cx, err);
+            sift_pg_base::pg::mcxt::pg_mcxt_reset((cx).cast());
             if status != SiftStatus::Ok {
                 break;
             }
         }
-        let _ = sift_host_pg_mcxt_delete(cx, err);
+        sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
         status.into_result()?;
         Ok(ok)
     }

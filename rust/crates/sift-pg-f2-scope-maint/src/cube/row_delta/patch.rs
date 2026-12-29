@@ -346,7 +346,8 @@ unsafe fn patch_mem_node(
         if (nd.flags & SIFT_L1_HAS_BLOOM) == 0 && nd.bloom_len > 0 {
             return Ok(false);
         }
-        let (mut refs, _nr, pid) = load_node_refs_and_pid(old, nd, psub, err)?;
+        let (mut refs, _nr, pid) =
+            load_node_refs_and_pid(old, nd, psub).map_err(|e| crate::status_of(err, Err(e)))?;
         let (l2_shape, l2_l1_sh, l2_has_time) = ((*l2).shape, (*l2).l1_sh, (*l2).has_time);
         let dmems = if d.nmembers > 0 && !d.members.is_null() {
             core::slice::from_raw_parts(d.members, d.nmembers as usize)
@@ -367,7 +368,9 @@ unsafe fn patch_mem_node(
             let was_pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
             let was_sliced = gref.slice_id < SIFT_SCOPE_INLINE_SCAN;
             let mut slice = SiftScopeCubeAccC::default();
-            let mut g_st = match init_sub_state_plain(l2_shape, l2_has_time, err) {
+            let mut g_st = match init_sub_state_plain(l2_shape, l2_has_time)
+                .map_err(|e| crate::status_of(err, Err(e)))
+            {
                 Ok(v) => v,
                 Err(st) => {
                     status = st;

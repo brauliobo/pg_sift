@@ -238,28 +238,16 @@ pub unsafe fn sift_f2a_gran_source_member_mask(
     keep: *mut bool,
     has_cb_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a_flag0: bool = Default::default();
-        unsafe {
-            {
-                let status = cube::sift_pg_cube_memory_context_switch_to_12_5(
-                    src.cast_mut().cast(),
-                    members.cast_mut().cast(),
-                    core::ptr::null_mut(),
-                    keep.cast(),
-                    nmembers,
-                    base,
-                    ng,
-                    &raw mut a_flag0,
-                    err,
-                );
-                if status == sift_abi::SiftStatus::Ok {
-                    *has_cb_out = a_flag0;
-                }
-                status
-            }
+    unsafe {
+        let ok = !(*src).member_mask.is_null();
+        *has_cb_out = ok;
+        if !ok {
+            return Ok(());
         }
-    })
+        let f: unsafe extern "C" fn(*mut c_void, *const i64, u32, u32, u32, *mut bool) =
+            crate::cast_fn_ptr((*src).member_mask);
+        sift_pg_base::pg::pg_try_call(|| f((*src).arg, members, nmembers, base, ng, keep))
+    }
 }
 
 #[inline]
@@ -625,29 +613,13 @@ pub unsafe fn sift_f2a_bld_src_tail_ring(
     out: *mut SiftScopeTailC,
     nt_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a_number2: u32 = 0;
-        unsafe {
-            {
-                let status = cube::sift_pg_cube_memory_context_switch_to_12_4(
-                    src.cast_mut().cast(),
-                    out.cast(),
-                    Default::default(),
-                    gidx,
-                    &raw mut a_number2,
-                    ring,
-                    max,
-                    err,
-                );
-                if status == sift_abi::SiftStatus::Ok {
-                    *nt_out = a_number2;
-                } else {
-                    *nt_out = 0;
-                }
-                status
-            }
-        }
-    })
+    unsafe {
+        *nt_out = 0;
+        let f: unsafe extern "C" fn(*mut c_void, u32, u32, u32, *mut SiftScopeTailC) -> u32 =
+            crate::cast_fn_ptr((*src).tail_ring);
+        *nt_out = sift_pg_base::pg::pg_try_call(|| f((*src).arg, gidx, ring, max, out))?;
+        Ok(())
+    }
 }
 
 #[inline]

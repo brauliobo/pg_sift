@@ -349,7 +349,9 @@ pub unsafe fn sift_rs_f2a_v3_contrib_span(
         if info.is_v3 {
             *blob_sec = info.part_cubes;
             let mut rhdr = ScopeKeyPartRouteHdrC::default();
-            let ok = crate::call_host_val(|err| v3_route_read_hdr_inner(m, &mut rhdr, err))?;
+            let ok = crate::call_host_val(|err| {
+                v3_route_read_hdr_inner(m, &mut rhdr).map_err(|e| crate::status_of(err, Err(e)))
+            })?;
             if ok {
                 *dir_off = rhdr.entries_off;
                 return v3_route_key_range_inner(m, &rhdr, ord, &mut *lo, &mut *hi);
@@ -358,7 +360,8 @@ pub unsafe fn sift_rs_f2a_v3_contrib_span(
             *blob_sec = info.part_contrib;
             let mut hdr = SiftScopePartContribHdrC::default();
             let ok = crate::call_host_val(|err| {
-                pcontrib_read_hdr_inner(info.part_contrib, &mut hdr, err)
+                pcontrib_read_hdr_inner(info.part_contrib, &mut hdr)
+                    .map_err(|e| crate::status_of(err, Err(e)))
             })?;
             if ok {
                 *dir_off = hdr.dir_off;
@@ -378,31 +381,25 @@ pub unsafe fn sift_rs_f2a_v3_contrib_entry_at(
     cube_off: &mut u64,
     cube_len: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let info = query_v3_info(m);
-        let res: Result<(u64, u64, u32), SiftStatus> = if is_v3 {
+        let (pid, coff, clen) = if is_v3 {
             crate::f2::cube::read_pod::<ScopeKeyPartEntryC>(
                 info.key_part_route,
                 dir_off + u64::from(idx) * (size_of::<ScopeKeyPartEntryC>() as u64),
-                err,
             )
-            .map(|e| (e.partition_id, e.cube_off, e.cube_len))
+            .map(|e| (e.partition_id, e.cube_off, e.cube_len))?
         } else {
             crate::f2::cube::read_pod::<SiftScopePartContribEntryC>(
                 info.part_contrib,
                 dir_off + u64::from(idx) * (size_of::<SiftScopePartContribEntryC>() as u64),
-                err,
             )
-            .map(|e| (e.part_id, e.cube_off, e.cube_len))
-        };
-        let (pid, coff, clen) = match res {
-            Ok(v) => v,
-            Err(st) => return st,
+            .map(|e| (e.part_id, e.cube_off, e.cube_len))?
         };
         *part_id = pid;
         *cube_off = coff;
         *cube_len = clen;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) use self::sift_rs_f2a_v3_contrib_entry_at as v3_contrib_entry_at_inner;

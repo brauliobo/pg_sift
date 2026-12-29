@@ -539,7 +539,8 @@ unsafe fn read_spill_subblock(
         }
         let (owned, bytes) = sift_pg_base::try_status!(
             value,
-            crate::f2::cube::bytes_view(sec, off, u64::from(len), err)
+            crate::f2::cube::bytes_view(sec, off, u64::from(len))
+                .map_err(|e| crate::status_of(err, Err(e)))
         );
         let mut ok = false;
         let st = decode(bytes, &mut ok);

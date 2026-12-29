@@ -45,7 +45,6 @@ use sift_abi::ffi::CSiftSecDirEntry;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
-use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_SCOPE_CTREE_MAGIC: u32 = 0x5343_5432;
 const SIFT_SCOPE_CTREE_VER_V4: u16 = 4;
 #[cfg(feature = "testing")]
@@ -110,7 +109,7 @@ unsafe fn sift_pg_v3_validate_compat(
     old_ptr: *const c_void,
     then_out: &mut *mut SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *then_out = ptr::null_mut();
         let (store, cfg, old) = (
             &*store_ptr.cast::<crate::scope::store::cfg::structs::CF2Store>(),
@@ -137,14 +136,11 @@ unsafe fn sift_pg_v3_validate_compat(
             )
             && (old.hdr.flags & ((1u32 << 1) | 32)) == 0;
         if ok {
-            crate::status_of(
-                err,
-                crate::f2::cube::route::sift_rs_f2a_scope_member_pairmap(old_ptr, then_out),
-            )
+            crate::f2::cube::route::sift_rs_f2a_scope_member_pairmap(old_ptr, then_out)
         } else {
-            SiftStatus::Ok
+            Ok(())
         }
-    })
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
     rel: *mut HostRel,
@@ -191,11 +187,8 @@ unsafe extern "C" fn fill_patch_cb(arg: *mut c_void, off: u64, len: u64, out: *m
             &mut bad_off,
         );
         if !ok {
-            pg_global::call(|eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_invariant_fail(c"scope fast_flip: offset past stream end".as_ptr()),
-                )
+            crate::pg_try_fn(core::ptr::null_mut(), || {
+                sift_pg_invariant_fail(c"scope fast_flip: offset past stream end".as_ptr())
             });
             return;
         }
@@ -232,8 +225,7 @@ unsafe fn fast_flip_inplace(
     nl: u32,
     nkeys: u32,
     sref: &mut CSiftManifestScopeRef,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if r.part.is_null() || r.sec.is_null() {
             return Ok(false);
@@ -263,28 +255,22 @@ unsafe fn fast_flip_inplace(
         )) {
             return Ok(false);
         }
-        crate::check_status(crate::status_of(
-            err,
-            sift_pg_fast_flip_xlog_patch(
-                rel,
-                &*(r as *const CScopeChunkReader),
-                cth,
-                nd,
-                nl,
-                hsp,
-                inl,
-            ),
-        ))?;
+        sift_pg_fast_flip_xlog_patch(
+            rel,
+            &*(r as *const CScopeChunkReader),
+            cth,
+            nd,
+            nl,
+            hsp,
+            inl,
+        )?;
         let mut loc = sift_abi::ffi::CRelFileLocator::default();
         sift_pg_rel_locator_copy(rel, &mut loc);
         sift_scope_hot_cache_forget(&loc);
         #[cfg(feature = "testing")]
         {
             if (sec.flags & SIFT_SEC_FLAG_NO_CRC) == 0 && sec.len <= (64u64 << 20) {
-                crate::check_status(crate::status_of(
-                    err,
-                    sift_pg_fast_flip_verify_crc(rel, pt.header_blk, pt.hdr.part_gen, sec.len),
-                ))?;
+                sift_pg_fast_flip_verify_crc(rel, pt.header_blk, pt.hdr.part_gen, sec.len)?;
             }
             super::prebuilt_lineage::sift_rs_f2b_fast_flip_note(0, 0);
         }
@@ -439,17 +425,9 @@ unsafe fn fast_flip_write(
             super::prebuilt_lineage::sift_rs_f2b_fast_flip_note(0, 0);
             return Ok(true);
         }
-        let did_inplace = fast_flip_inplace(
-            rel,
-            ord,
-            r,
-            &cth,
-            hlz4.data,
-            hlz4.len as u32,
-            nkeys,
-            sref,
-            err,
-        );
+        let did_inplace =
+            fast_flip_inplace(rel, ord, r, &cth, hlz4.data, hlz4.len as u32, nkeys, sref)
+                .map_err(|e| crate::status_of(err, Err(e)));
         match did_inplace {
             Ok(true) => {
                 sift_host_free(hlz4.data);
@@ -573,15 +551,15 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
             ),
         );
         if rs != SiftStatus::Ok {
-            let _ = crate::status_of(err, sift_rs_f2a_scope_meta_close(&mut old));
+            let _ = sift_rs_f2a_scope_meta_close(&mut old);
             return rs;
         }
         let mut diff = CSiftF2PartDiff::default();
         sift_f2s_diff_parts(rel, (&raw const old), mr, &mut diff);
         if then_pm.is_null() || diff.added_rows > diff.kept_rows {
-            let _ = crate::status_of(err, sift_rs_f2a_scope_meta_close(&mut old));
+            let _ = sift_rs_f2a_scope_meta_close(&mut old);
             if !then_pm.is_null() {
-                let _ = crate::status_of(err, sift_rs_f2a_spm_free(then_pm));
+                let _ = sift_rs_f2a_spm_free(then_pm);
             }
             count_rebuilt_refresh();
             return crate::status_of(
@@ -594,8 +572,8 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
             sift_rs_f2b_mem_open(heap, rel, store, (&raw const cfg).cast(), true, &mut mem_p)
         });
         if rs != SiftStatus::Ok {
-            let _ = crate::status_of(err, sift_rs_f2a_spm_free(then_pm));
-            let _ = crate::status_of(err, sift_rs_f2a_scope_meta_close(&mut old));
+            let _ = sift_rs_f2a_spm_free(then_pm);
+            let _ = sift_rs_f2a_scope_meta_close(&mut old);
             return rs;
         }
         cfg.mem = mem_p.cast();
@@ -618,8 +596,8 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
             );
         }
         if rs != SiftStatus::Ok {
-            let _ = crate::status_of(err, sift_rs_f2a_spm_free(then_pm));
-            let _ = crate::status_of(err, sift_rs_f2a_scope_meta_close(&mut old));
+            let _ = sift_rs_f2a_spm_free(then_pm);
+            let _ = sift_rs_f2a_scope_meta_close(&mut old);
             return rs;
         }
         let mut ch: CConnKeysFlip = core::mem::zeroed();
@@ -631,8 +609,8 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
                 crate::f2::scope::store::common::host_alloc_cur(nn * 8, false, err).cast::<i64>();
             if keys.is_null() {
                 sift_host_free(dirty);
-                let _ = crate::status_of(err, sift_rs_f2a_spm_free(then_pm));
-                let _ = crate::status_of(err, sift_rs_f2a_scope_meta_close(&mut old));
+                let _ = sift_rs_f2a_spm_free(then_pm);
+                let _ = sift_rs_f2a_scope_meta_close(&mut old);
                 return SiftStatus::ErrOom;
             }
             ch.keys = keys;
@@ -685,7 +663,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
                             use crate::pg::externs::sift_f2_scope_note;
                             sift_f2_scope_note(c"fast_flip".as_ptr(), false);
                         }
-                        let _ = crate::status_of(err, sift_rs_f2a_spm_free(pm));
+                        let _ = sift_rs_f2a_spm_free(pm);
                         patched = true;
                     }
                     Ok(false) => {}
@@ -734,8 +712,8 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
                 }
             }
         }
-        let _ = crate::status_of(err, sift_rs_f2a_spm_free(then_pm));
-        let _ = crate::status_of(err, sift_rs_f2a_scope_meta_close(&mut old));
+        let _ = sift_rs_f2a_spm_free(then_pm);
+        let _ = sift_rs_f2a_scope_meta_close(&mut old);
         if rs == SiftStatus::Ok {
             *ref_out = sref;
         }

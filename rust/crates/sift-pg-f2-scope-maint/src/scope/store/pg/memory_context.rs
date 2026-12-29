@@ -102,18 +102,8 @@ pub(crate) unsafe fn sift_pg_w6b_alloc_huge(
     zero: bool,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_p0 = core::ptr::null_mut();
-        let st = unsafe {
-            access::sift_f2s_pg_memory_context_alloc_huge(
-                sz as u64,
-                u64::from(zero),
-                &raw mut a_p0,
-                err,
-            )
-        };
-        *out = a_p0;
-        st
+    sift_pg_base::guard::call_host(|err| unsafe {
+        access::sift_f2s_pg_memory_context_alloc_huge(sz as u64, u64::from(zero), out, err)
     })
 }
 pub(crate) unsafe fn sift_pg_w5a_mcxt_alloc_huge(
@@ -127,11 +117,8 @@ pub(crate) unsafe fn sift_pg_w6b_repalloc_huge(
     sz: usize,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_p0 = core::ptr::null_mut();
-        let st = unsafe { access::sift_f2s_pg_repalloc_huge(p, sz as u64, &raw mut a_p0, err) };
-        *out = a_p0;
-        st
+    sift_pg_base::guard::call_host(|err| unsafe {
+        access::sift_f2s_pg_repalloc_huge(p, sz as u64, out, err)
     })
 }
 pub(crate) unsafe fn sift_pg_w5a_batch_alloc(
@@ -320,20 +307,15 @@ pub(crate) unsafe fn sift_pg_w6b_buffile_create_fs(
     name: *const c_char,
     out: &mut *mut HostBufFile,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_p3: *mut HostBufFile = core::ptr::null_mut();
-        let st = unsafe {
-            access::sift_f2s_pg_fs_create(
-                core::ptr::null_mut(),
-                fs,
-                name.cast_mut().cast(),
-                0,
-                &raw mut a_p3,
-                err,
-            )
-        };
-        *out = a_p3;
-        st
+    sift_pg_base::guard::call_host(|err| unsafe {
+        access::sift_f2s_pg_fs_create(
+            core::ptr::null_mut(),
+            fs,
+            name.cast_mut().cast(),
+            0,
+            out,
+            err,
+        )
     })
 }
 pub(crate) unsafe fn sift_pg_w6b_buffile_open_fs(
@@ -630,12 +612,8 @@ pub(crate) unsafe fn sift_pg_manifest_new_gen(
     count: u64,
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_u2: u64 = 0;
-        let st =
-            unsafe { access::sift_f2s_pg_manifest_new_gen(rel.cast(), count, &raw mut a_u2, err) };
-        *out = a_u2;
-        st
+    sift_pg_base::guard::call_host(|err| unsafe {
+        access::sift_f2s_pg_manifest_new_gen(rel.cast(), count, out, err)
     })
 }
 pub(crate) unsafe fn sift_pg_manifest_read_parts(
@@ -772,18 +750,8 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_shm(
     payload_bytes: usize,
     payload_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_p0 = core::ptr::null_mut();
-        let st = unsafe {
-            access::sift_f2s_pg_maxalign(
-                u64::from(create),
-                payload_bytes as u64,
-                &raw mut a_p0,
-                err,
-            )
-        };
-        *payload_out = a_p0;
-        st
+    sift_pg_base::guard::call_host(|err| unsafe {
+        access::sift_f2s_pg_maxalign(u64::from(create), payload_bytes as u64, payload_out, err)
     })
 }
 pub(crate) unsafe fn sift_pg_w4_scope_am_options<O>(

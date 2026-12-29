@@ -79,9 +79,10 @@ pub(crate) unsafe fn sift_f2s_dim_plan_write_fs(
     plan: *const CSiftScopeDimPlan,
 ) {
     unsafe {
-        crate::pg_status(ptr::null_mut(), |eb| {
-            crate::status_of(eb, sift_rs_f2b_dim_plan_write_fs(fs, name, plan))
-        });
+        crate::pg_try_rs(
+            ptr::null_mut(),
+            sift_rs_f2b_dim_plan_write_fs(fs, name, plan),
+        );
     }
 }
 pub(crate) unsafe fn sift_f2s_dim_plan_read_fs(
@@ -92,9 +93,10 @@ pub(crate) unsafe fn sift_f2s_dim_plan_read_fs(
     plan: *mut CSiftScopeDimPlan,
 ) {
     unsafe {
-        crate::pg_status(ptr::null_mut(), |eb| {
-            crate::status_of(eb, sift_rs_f2b_dim_plan_read_fs(fs, name, n, dbytes, plan))
-        });
+        crate::pg_try_rs(
+            ptr::null_mut(),
+            sift_rs_f2b_dim_plan_read_fs(fs, name, n, dbytes, plan),
+        );
     }
 }
 pub(crate) unsafe fn sift_f2s_dims_finalize(
@@ -120,20 +122,18 @@ pub(crate) unsafe fn sift_f2s_dims_from_p1(
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        crate::pg_status(ptr::null_mut(), |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_dims_from_p1(
-                    store,
-                    codecs.cast(),
-                    cfg.cast(),
-                    excl_leaf,
-                    spec.cast(),
-                    plan,
-                    &mut ret_val,
-                ),
-            )
-        });
+        crate::pg_try_rs(
+            ptr::null_mut(),
+            sift_rs_f2b_dims_from_p1(
+                store,
+                codecs.cast(),
+                cfg.cast(),
+                excl_leaf,
+                spec.cast(),
+                plan,
+                &mut ret_val,
+            ),
+        );
     }
     ret_val
 }
@@ -145,12 +145,10 @@ pub(crate) unsafe fn sift_f2s_dims_hold(
     let mut ret_val = false;
     unsafe {
         let rel = crate::scope::store::parts_rel(p.cast());
-        crate::pg_status(rel.cast(), |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_dims_hold(p.cast(), cfg.cast(), spec.cast(), &mut ret_val),
-            )
-        });
+        crate::pg_try_rs(
+            rel.cast(),
+            sift_rs_f2b_dims_hold(p.cast(), cfg.cast(), spec.cast(), &mut ret_val),
+        );
     }
     ret_val
 }
@@ -160,12 +158,10 @@ pub(crate) unsafe fn sift_f2s_dims_layout(
     out: *mut c_void,
 ) {
     unsafe {
-        crate::pg_status(ptr::null_mut(), |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_dims_layout(store.cast(), meta.cast(), out.cast()),
-            )
-        });
+        crate::pg_try_rs(
+            ptr::null_mut(),
+            sift_rs_f2b_dims_layout(store.cast(), meta.cast(), out.cast()),
+        );
     }
 }
 pub(crate) unsafe fn sift_f2s_handoff_rewrite_ent_route(
@@ -183,12 +179,10 @@ pub(crate) unsafe fn sift_f2s_handoff_rewrite_mpost(
     plan: *const sift_abi::handles::Plan,
 ) {
     unsafe {
-        crate::pg_status(ptr::null_mut(), |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_handoff_rewrite_mpost(out, old.cast(), plan.cast()),
-            )
-        });
+        crate::pg_try_rs(
+            ptr::null_mut(),
+            sift_rs_f2b_handoff_rewrite_mpost(out, old.cast(), plan.cast()),
+        );
     }
 }
 pub(crate) unsafe fn sift_f2s_handoff_build_object(
@@ -200,28 +194,22 @@ pub(crate) unsafe fn sift_f2s_handoff_build_object(
     need_rewrite_out: *mut bool,
 ) {
     unsafe {
-        crate::pg_status(ptr::null_mut(), |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_handoff_build_object(
-                    old.cast(),
-                    plan.cast(),
-                    summary.cast(),
-                    sw,
-                    new_hdr_out.cast(),
-                    need_rewrite_out,
-                ),
-            )
-        });
+        crate::pg_try_rs(
+            ptr::null_mut(),
+            sift_rs_f2b_handoff_build_object(
+                old.cast(),
+                plan.cast(),
+                summary.cast(),
+                sw,
+                new_hdr_out.cast(),
+                need_rewrite_out,
+            ),
+        );
     }
 }
 pub unsafe extern "C" fn sift_f2_scope_prebuildable(rel: *mut sift_abi::HostRel) -> bool {
     let mut ret_val = false;
-    unsafe {
-        crate::pg_status(rel, |eb| {
-            crate::status_of(eb, sift_rs_f2b_prebuildable(rel, &mut ret_val))
-        })
-    };
+    unsafe { crate::pg_try_rs(rel, sift_rs_f2b_prebuildable(rel, &mut ret_val)) };
     ret_val
 }
 pub(crate) unsafe fn sift_f2s_validate_one(
@@ -234,12 +222,10 @@ pub(crate) unsafe fn sift_f2s_validate_one(
 ) -> CSiftManifestScopeRef {
     let mut ret_val = CSiftManifestScopeRef::default();
     unsafe {
-        crate::pg_status(rel, |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_validate_one(heap, rel, store, base.cast(), mr, snap, &raw mut ret_val),
-            )
-        });
+        crate::pg_try_rs(
+            rel,
+            sift_rs_f2b_validate_one(heap, rel, store, base.cast(), mr, snap, &raw mut ret_val),
+        );
         ret_val
     }
 }
@@ -322,30 +308,28 @@ pub unsafe fn sift_f2s_lineage_attach_run(
     }: SiftF2sLineageAttachRunArgs,
 ) {
     unsafe {
-        crate::pg_status(rel, |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_lineage_attach_run(
-                    rel,
-                    part_id,
-                    draft,
-                    inputs,
-                    stride,
-                    nold,
-                    outputs,
-                    nnew,
-                    pure_granule_order,
-                    dead_dropped,
-                    aborted_dropped,
-                    folded_deltas,
-                    fold_buf,
-                    prep.cast(),
-                    edit,
-                    rel_ext,
-                    nrel,
-                ),
-            )
-        });
+        crate::pg_try_rs(
+            rel,
+            sift_rs_f2b_lineage_attach_run(
+                rel,
+                part_id,
+                draft,
+                inputs,
+                stride,
+                nold,
+                outputs,
+                nnew,
+                pure_granule_order,
+                dead_dropped,
+                aborted_dropped,
+                folded_deltas,
+                fold_buf,
+                prep.cast(),
+                edit,
+                rel_ext,
+                nrel,
+            ),
+        );
     }
 }
 pub unsafe fn sift_f2s_lineage_abort(rel: *mut sift_abi::HostRel, prep: *mut c_void) {
@@ -382,9 +366,7 @@ pub(crate) unsafe fn sift_f2s_lineage_retired_lossless(
 pub unsafe fn sift_f2s_scope_dependents(rel: *mut sift_abi::HostRel) -> *mut sift_abi::PgList {
     let mut ret_val = ptr::null_mut();
     unsafe {
-        crate::pg_status(rel, |eb| {
-            crate::status_of(eb, sift_rs_f2b_scope_dependents(rel, &mut ret_val))
-        });
+        crate::pg_try_rs(rel, sift_rs_f2b_scope_dependents(rel, &mut ret_val));
     }
     ret_val.cast()
 }
@@ -395,12 +377,10 @@ pub(crate) unsafe fn sift_f2s_foreach_summary(
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        crate::pg_status(rel, |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_foreach_summary(rel, func, arg, &mut ret_val),
-            )
-        });
+        crate::pg_try_rs(
+            rel,
+            sift_rs_f2b_foreach_summary(rel, func, arg, &mut ret_val),
+        );
     }
     ret_val
 }
@@ -412,12 +392,10 @@ pub unsafe fn sift_f2s_commit_lineage_cas(
     nrel: i32,
 ) {
     unsafe {
-        crate::pg_status(rel, |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_commit_lineage_cas(rel, new_ref, old_ref, rel_ext, nrel),
-            )
-        });
+        crate::pg_try_rs(
+            rel,
+            sift_rs_f2b_commit_lineage_cas(rel, new_ref, old_ref, rel_ext, nrel),
+        );
     }
 }
 pub(crate) unsafe fn sift_f2s_lineage_prune(rel: *mut sift_abi::HostRel) {
@@ -431,9 +409,10 @@ pub(crate) unsafe fn sift_f2s_lazy_slot_load(
     let mut ret_val = ptr::null_mut();
     unsafe {
         let rel = crate::scope::store::parts_rel(p.cast());
-        crate::pg_status(rel.cast(), |eb| {
-            crate::status_of(eb, sift_rs_f2b_lazy_slot_load(p, gidx, g, &mut ret_val))
-        });
+        crate::pg_try_rs(
+            rel.cast(),
+            sift_rs_f2b_lazy_slot_load(p, gidx, g, &mut ret_val),
+        );
     }
     ret_val
 }
@@ -449,22 +428,20 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff(
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        crate::pg_status(owner.cast(), |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_checkpoint_diff(
-                    heap.cast(),
-                    owner.cast(),
-                    cfg.cast(),
-                    snap,
-                    old.cast(),
-                    write,
-                    limit,
-                    out.cast(),
-                    &mut ret_val,
-                ),
-            )
-        });
+        crate::pg_try_rs(
+            owner.cast(),
+            sift_rs_f2b_checkpoint_diff(
+                heap.cast(),
+                owner.cast(),
+                cfg.cast(),
+                snap,
+                old.cast(),
+                write,
+                limit,
+                out.cast(),
+                &mut ret_val,
+            ),
+        );
     }
     ret_val
 }
@@ -502,7 +479,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff_pairs(
             fallback_reason_out,
             &mut ret_val,
         );
-        crate::pg_status(rel.cast(), |eb| crate::status_of(eb, res));
+        crate::pg_try_rs(rel.cast(), res);
     }
     ret_val
 }
@@ -519,23 +496,21 @@ pub(crate) unsafe fn sift_f2s_refresh_parts(
 ) -> *mut crate::scope::store::structs::CScopeParts {
     let mut ret_val = ptr::null_mut();
     unsafe {
-        crate::pg_status(rel, |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_refresh_parts(
-                    heap.cast(),
-                    rel,
-                    store,
-                    cfg,
-                    snap,
-                    pm,
-                    mr,
-                    old,
-                    diff,
-                    &mut ret_val,
-                ),
-            )
-        });
+        crate::pg_try_rs(
+            rel,
+            sift_rs_f2b_refresh_parts(
+                heap.cast(),
+                rel,
+                store,
+                cfg,
+                snap,
+                pm,
+                mr,
+                old,
+                diff,
+                &mut ret_val,
+            ),
+        );
     }
     ret_val
 }

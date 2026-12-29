@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     KeyAccC, NodeRecC, SIFT_MEM_POOL_MAX_INLINE, SIFT_SCOPE_POOL_INLINE, SIFT_SCOPE_SPILL_BLK,
     SIFT_SCOPE_SPILL_SLOTS, SIFT_SCOPE_TOPK_CAP, SIFT_SMETA_CLUSTERED, SIFT_SMETA_ENTITY_MONTH,

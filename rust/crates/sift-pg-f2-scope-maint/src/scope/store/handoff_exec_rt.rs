@@ -277,14 +277,8 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
             Phase::PlanHandoffMap
         })
         .visit();
-        pg_global::call(|eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2a_scope_absorbed_read(
-                    (&raw const old.absorbed),
-                    absorbed.as_mut_ptr().cast(),
-                ),
-            )
+        crate::pg_try_fn(core::ptr::null_mut(), || {
+            sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), absorbed.as_mut_ptr().cast())
         });
         Phase::HandoffProduced.visit();
         let ok = if plan.is_v3 {

@@ -24,12 +24,11 @@ unsafe fn merge_excl_into(
     ea: *const SiftScopeCubeAccC,
     em: *const SiftScopeMonthTableC,
     ed: *const SiftScopeDayTableC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let dst = unsafe {
         if (*dstp).is_null() {
             let p = palloc(size_of::<SiftKeyExclC>(), true).cast::<SiftKeyExclC>();
-            let st = crate::status_of(err, scube_init_inner(&mut (*p).all, shape));
+            let st = scube_init_inner(&mut (*p).all, shape);
             if !st.is_ok() {
                 pfree(p);
                 return st;
@@ -40,21 +39,9 @@ unsafe fn merge_excl_into(
         }
         &mut *(*dstp)
     };
-    crate::try_status!(unsafe {
-        crate::status_of(err, sift_rs_f2a_scube_merge(&mut dst.all, ea, ptr::null()))
-    });
-    crate::try_status!(unsafe {
-        crate::status_of(
-            err,
-            sift_rs_f2a_smonth_merge(&mut dst.months, shape, em, ptr::null()),
-        )
-    });
-    unsafe {
-        crate::status_of(
-            err,
-            sift_rs_f2a_sday_merge(&mut dst.days, shape, ed, ptr::null()),
-        )
-    }
+    unsafe { sift_rs_f2a_scube_merge(&mut dst.all, ea, ptr::null()) }?;
+    unsafe { sift_rs_f2a_smonth_merge(&mut dst.months, shape, em, ptr::null()) }?;
+    unsafe { sift_rs_f2a_sday_merge(&mut dst.days, shape, ed, ptr::null()) }
 }
 pub(super) unsafe fn decode_node_block(
     spec_shape: SiftScopeShapeC,
@@ -282,23 +269,21 @@ pub(super) unsafe fn decode_node_block(
                 );
             }
             if st.is_ok() && !excl.is_null() {
-                st = merge_excl_into(
-                    spec_shape,
-                    excl,
-                    &raw const ea,
-                    &raw const em,
-                    &raw const ed,
+                st = crate::status_of(
                     err,
+                    merge_excl_into(
+                        spec_shape,
+                        excl,
+                        &raw const ea,
+                        &raw const em,
+                        &raw const ed,
+                    ),
                 );
             }
             if st.is_ok() && !c_excl.is_null() {
-                st = merge_excl_into(
-                    c_shape,
-                    c_excl,
-                    &raw const ea,
-                    &raw const em,
-                    &raw const ed,
+                st = crate::status_of(
                     err,
+                    merge_excl_into(c_shape, c_excl, &raw const ea, &raw const em, &raw const ed),
                 );
             }
             if eok {

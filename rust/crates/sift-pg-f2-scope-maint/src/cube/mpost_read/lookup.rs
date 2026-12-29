@@ -82,7 +82,9 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
             return SiftStatus::Ok;
         }
         let (mut h, mut nb) = (SiftMemberPostHdrC::default(), 0u64);
-        match mpost_read_hdr(&oldr.member_postings, &mut h, Some(&mut nb), err) {
+        match mpost_read_hdr(&oldr.member_postings, &mut h, Some(&mut nb))
+            .map_err(|e| crate::status_of(err, Err(e)))
+        {
             Ok(true) => {}
             Ok(false) => {
                 *ok_out = false;
@@ -126,8 +128,9 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 ptr::from_ref(&oldr.member_postings),
                 oldr.member_postings.len - u64::from(h.reserved),
                 u64::from(h.reserved),
-                err,
-            ) {
+            )
+            .map_err(|e| crate::status_of(err, Err(e)))
+            {
                 Ok(v) => v,
                 Err(st) => return st,
             };
@@ -252,8 +255,9 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 let p: SiftMemberPostPartC = match crate::f2::cube::read_pod(
                     ptr::from_ref(&oldr.member_postings),
                     h.parts_off + u64::from(pi) * psz,
-                    err,
-                ) {
+                )
+                .map_err(|e| crate::status_of(err, Err(e)))
+                {
                     Ok(v) => v,
                     Err(st) => return st,
                 };
@@ -478,13 +482,14 @@ pub(super) unsafe fn decode_part_to_acc(
             if !ok {
                 break;
             }
-            let sb = mpost_read_block_desc(src, sh, u64::from(sp.block_first + b), err)?;
+            let sb = mpost_read_block_desc(src, sh, u64::from(sp.block_first + b))
+                .map_err(|e| crate::status_of(err, Err(e)))?;
             let (owned, raw) = crate::f2::cube::bytes_view(
                 ptr::from_ref(src),
                 sh.data_off + sb.data_off,
                 u64::from(sb.data_len),
-                err,
-            )?;
+            )
+            .map_err(|e| crate::status_of(err, Err(e)))?;
             let mut cur = WireCurC::from_raw(raw, sb.data_len as usize);
             let mut cur_mem = sb.first_member;
             let mut status = SiftStatus::Ok;

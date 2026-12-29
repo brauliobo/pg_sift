@@ -12,7 +12,6 @@ use crate::shared::{CSiftStrView, CSiftVec};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_abi::SiftStatus;
 use sift_abi::agg::SVEC_I32;
 use sift_f2_agg::unnest::parallel_streams::{
     ApplyTwoCovDatesArgs, apply_two_cov_dates, outer_distinct_hash, outer_key_hash_words,
@@ -696,37 +695,34 @@ pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
     codes: *const c_void,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let st = &*b;
         if st.full {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if st.meta.has_spine && !st.spine_matched.is_empty() {
             two_outer_mark_spine(st.plan_ptr.cast(), &st.spine_matched);
         }
         let mut emit = |groups, acc, cells, values| {
-            crate::status_of(
-                err,
-                two_outer_emit_table(
-                    scratch,
-                    fold.cast(),
-                    st.plan_ptr.cast(),
-                    codes.cast(),
-                    groups,
-                    acc,
-                    cells,
-                    values,
-                ),
+            two_outer_emit_table(
+                scratch,
+                fold.cast(),
+                st.plan_ptr.cast(),
+                codes.cast(),
+                groups,
+                acc,
+                cells,
+                values,
             )
         };
         for seg in &st.segs[..st.sealed] {
-            crate::try_status!(emit(&seg.groups, &seg.acc, seg.cells, &seg.values));
+            (emit(&seg.groups, &seg.acc, seg.cells, &seg.values))?;
         }
-        crate::try_status!(emit(&st.groups, &st.acc, st.cells, &st.values));
+        (emit(&st.groups, &st.acc, st.cells, &st.values))?;
         *ok_out = true;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_f2_unnest_apply_two_cov_mask(
     u: *mut c_void,

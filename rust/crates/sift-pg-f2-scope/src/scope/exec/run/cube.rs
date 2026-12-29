@@ -70,20 +70,12 @@ pub unsafe fn scube_take_out(
     acc: *mut SiftScopeCubeAccC,
     sub: *const SiftScopeCubeAccC,
     q: *const CSiftScopeQueryNeeds,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     let mut tok = false;
-    let st = unsafe {
-        crate::status_of(
-            err,
-            crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out(acc, sub, q.cast(), &mut tok),
-        )
-    };
-    if st != SiftStatus::Ok {
-        Err(st)
-    } else {
-        Ok(tok)
-    }
+    unsafe {
+        crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out(acc, sub, q.cast(), &mut tok)
+    }?;
+    Ok(tok)
 }
 
 pub unsafe fn smonth_add_row(
@@ -159,50 +151,32 @@ pub unsafe fn scope_overlay_classify_checked(
     entity: *const HostScopeEntity,
     changed: *const i64,
     nchanged: u32,
-    err: *mut SiftErrBuf,
-) -> Result<SiftScopeEditC, SiftStatus> {
+) -> Result<SiftScopeEditC, sift_host::SiftError> {
     unsafe {
         let mut ed = SiftScopeEditC::default();
-        let st = crate::status_of(
-            err,
-            crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
-                meta,
-                root,
-                key,
-                entity,
-                changed,
-                ptr::null(),
-                nchanged,
-                &mut ed,
-            ),
-        );
-        if st != SiftStatus::Ok {
-            Err(st)
-        } else {
-            Ok(ed)
-        }
+        crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
+            meta,
+            root,
+            key,
+            entity,
+            changed,
+            ptr::null(),
+            nchanged,
+            &mut ed,
+        )?;
+        Ok(ed)
     }
 }
 pub unsafe fn scope_root_ordinal_checked(
     meta: *const SiftScopeMetaC,
     root: *const SiftScopeL2RootC,
-    err: &mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> Result<u32, sift_host::SiftError> {
     if root.is_null() {
         return Ok(u32::MAX);
     }
     let mut ord = u32::MAX;
-    let st = unsafe {
-        crate::status_of(
-            err,
-            crate::f2::cube::object::sift_rs_f2a_scope_root_ordinal(&*meta, root, &mut ord),
-        )
-    };
-    if st != SiftStatus::Ok {
-        Err(st)
-    } else {
-        Ok(ord)
-    }
+    unsafe { crate::f2::cube::object::sift_rs_f2a_scope_root_ordinal(&*meta, root, &mut ord) }?;
+    Ok(ord)
 }
 pub unsafe fn scope_excl_cube_checked(
     meta: *const SiftScopeMetaC,
@@ -283,33 +257,15 @@ pub unsafe fn scope_dict_find(
     meta: *const SiftScopeMetaC,
     s: *const c_char,
     len: u32,
-    err: &mut SiftErrBuf,
-) -> Result<i64, SiftStatus> {
+) -> Result<i64, sift_host::SiftError> {
     let mut code = -1i64;
-    let st = unsafe {
-        crate::status_of(
-            err,
-            crate::f2::cube::sdict::sift_rs_f2a_scope_dict_find(meta.cast(), s, len, &mut code),
-        )
-    };
-    if st != SiftStatus::Ok {
-        Err(st)
-    } else {
-        Ok(code)
-    }
+    unsafe { crate::f2::cube::sdict::sift_rs_f2a_scope_dict_find(meta.cast(), s, len, &mut code) }?;
+    Ok(code)
 }
-pub unsafe fn scope_dict_count(
-    meta: *const SiftScopeMetaC,
-    err: &mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+pub unsafe fn scope_dict_count(meta: *const SiftScopeMetaC) -> Result<u32, sift_host::SiftError> {
     let mut n = 0u32;
-    let st = unsafe {
-        crate::status_of(
-            err,
-            crate::f2::cube::sdict::sift_rs_f2a_scope_dict_count(meta.cast(), &mut n),
-        )
-    };
-    if st != SiftStatus::Ok { Err(st) } else { Ok(n) }
+    unsafe { crate::f2::cube::sdict::sift_rs_f2a_scope_dict_count(meta.cast(), &mut n) }?;
+    Ok(n)
 }
 pub unsafe fn scope_key_cube(
     sc: *mut HostScope,
@@ -376,30 +332,22 @@ pub unsafe fn scope_entity_month_cube(
     include_excl: bool,
     shape: SiftScopeShapeC,
     out: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     let mut got = false;
-    let st = unsafe {
-        crate::status_of(
-            err,
-            crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_month_cube(
-                meta,
-                eid,
-                mo_lo,
-                mo_hi,
-                include_live,
-                include_excl,
-                *&raw const shape,
-                out,
-                &mut got,
-            ),
+    unsafe {
+        crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_month_cube(
+            meta,
+            eid,
+            mo_lo,
+            mo_hi,
+            include_live,
+            include_excl,
+            *&raw const shape,
+            out,
+            &mut got,
         )
-    };
-    if st != SiftStatus::Ok {
-        Err(st)
-    } else {
-        Ok(got)
-    }
+    }?;
+    Ok(got)
 }
 pub unsafe fn scope_entity_months_vec(
     meta: &SiftScopeMetaC,
@@ -447,26 +395,18 @@ pub unsafe fn scope_l2_find(
     meta: &SiftScopeMetaC,
     key: i64,
     scratch: *mut SiftScopeL2RootC,
-    err: *mut SiftErrBuf,
-) -> Result<*const SiftScopeL2RootC, SiftStatus> {
+) -> Result<*const SiftScopeL2RootC, sift_host::SiftError> {
     let mut out = ptr::null();
-    let st = unsafe {
-        crate::status_of(
-            err,
-            crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
-                meta,
-                key,
-                scratch,
-                ptr::null_mut(),
-                &mut out,
-            ),
+    unsafe {
+        crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
+            meta,
+            key,
+            scratch,
+            ptr::null_mut(),
+            &mut out,
         )
-    };
-    if st != SiftStatus::Ok {
-        Err(st)
-    } else {
-        Ok(out)
-    }
+    }?;
+    Ok(out)
 }
 pub unsafe fn scope_root_at(
     meta: *const SiftScopeMetaC,
@@ -498,7 +438,7 @@ pub unsafe fn scope_root_at_or_find(
         let got = if by_idx {
             scope_root_at(sv.meta, arg as u32, scratch, err)?
         } else {
-            scope_l2_find(&*sv.meta, arg, scratch, err)?
+            scope_l2_find(&*sv.meta, arg, scratch).map_err(|e| crate::status_of(err, Err(e)))?
         };
         if got.is_null() {
             return Ok(None);

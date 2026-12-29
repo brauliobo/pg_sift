@@ -199,12 +199,9 @@ unsafe fn load_end_node_at(
     final_blk: *const StringInfoDataC,
     idx: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut node: NodeRecC = FromZeros::new_zeroed();
-        crate::try_status!(crate::status_of(
-            err,
-            raw_node_at(ev_nodes, ev_n, final_node, idx, &mut node)
-        ));
+        raw_node_at(ev_nodes, ev_n, final_node, idx, &mut node)?;
         if idx == ev_n {
             let fb = &*final_blk;
             end.block = SiftScopeSectionC {
@@ -215,37 +212,27 @@ unsafe fn load_end_node_at(
                 arg: ptr::null_mut(),
             };
         } else {
-            crate::try_status!(crate::status_of(
-                err,
-                end_node_section(l1_sec, &node, &mut end.block)
-            ));
+            end_node_section(l1_sec, &node, &mut end.block)?;
         }
-        let (owned, bytes) = match crate::f2::cube::bytes_view(
+        let (owned, bytes) = crate::f2::cube::bytes_view(
             ptr::from_ref(&end.block),
             u64::from(node.d.ref_off),
             u64::from(node.d.ref_len),
-            err,
-        ) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let st = crate::status_of(
-            err,
-            decode_l1_refs(
-                bytes,
-                node.d.ref_len,
-                u32::from(node.d.nrefs),
-                &mut end.refs,
-            ),
+        )?;
+        let st = decode_l1_refs(
+            bytes,
+            node.d.ref_len,
+            u32::from(node.d.nrefs),
+            &mut end.refs,
         );
         if !owned.is_null() {
             pfree(owned);
         }
-        crate::try_status!(st);
+        st?;
         end.nrefs = u32::from(node.d.nrefs);
         end.valid = true;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn view_read_cube_from_block(
     block: &SiftScopeSectionC,
@@ -256,7 +243,8 @@ unsafe fn view_read_cube_from_block(
 ) -> Result<SiftScopeCubeAccC, SiftStatus> {
     unsafe {
         let (owned, bytes) =
-            crate::f2::cube::bytes_view(ptr::from_ref(block), u64::from(off), u64::from(len), err)?;
+            crate::f2::cube::bytes_view(ptr::from_ref(block), u64::from(off), u64::from(len))
+                .map_err(|e| crate::status_of(err, Err(e)))?;
         let mut c = SiftScopeCubeAccC::default();
         let mut ok = false;
         let st = crate::status_of(
@@ -275,11 +263,8 @@ unsafe fn view_block(
     block: &SiftScopeSectionC,
     off: u32,
     len: u32,
-    err: *mut SiftErrBuf,
-) -> Result<(*mut c_char, *const c_char), SiftStatus> {
-    unsafe {
-        crate::f2::cube::bytes_view(ptr::from_ref(block), u64::from(off), u64::from(len), err)
-    }
+) -> Result<(*mut c_char, *const c_char), sift_host::SiftError> {
+    unsafe { crate::f2::cube::bytes_view(ptr::from_ref(block), u64::from(off), u64::from(len)) }
 }
 unsafe fn decode_merge_block_cube(
     block: &SiftScopeSectionC,
@@ -323,8 +308,9 @@ unsafe fn decode_end_block(
             let cell: SiftScopeMonthCellC = match crate::f2::cube::read_pod(
                 ptr::from_ref(block),
                 u64::from(nd.month_dir_off) + u64::from(j) * mcsz,
-                err,
-            ) {
+            )
+            .map_err(|e| crate::status_of(err, Err(e)))
+            {
                 Ok(v) => v,
                 Err(st) => return st,
             };
@@ -357,7 +343,9 @@ unsafe fn decode_end_block(
             } else {
                 c_days
             };
-            let (owned, bytes) = match view_block(block, nd.day_off, nd.day_len, err) {
+            let (owned, bytes) = match view_block(block, nd.day_off, nd.day_len)
+                .map_err(|e| crate::status_of(err, Err(e)))
+            {
                 Ok(v) => v,
                 Err(st) => {
                     if from_days {
@@ -408,8 +396,11 @@ unsafe fn decode_end_block(
                 *c_excl = e;
             }
             let mut ea = SiftScopeCubeAccC::default();
-            let (owned, bytes) =
-                sift_pg_base::try_status!(value, view_block(block, nd.excl_off, nd.excl_len, err));
+            let (owned, bytes) = sift_pg_base::try_status!(
+                value,
+                view_block(block, nd.excl_off, nd.excl_len)
+                    .map_err(|e| crate::status_of(err, Err(e)))
+            );
             let (mut ok, ce) = (false, *c_excl);
             let st = crate::status_of(
                 err,

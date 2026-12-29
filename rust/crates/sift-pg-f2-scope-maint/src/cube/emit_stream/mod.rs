@@ -253,7 +253,7 @@ pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
     out: *mut SiftScopeWriteC,
     p: *mut SiftScopePoolC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let pr = &mut *p;
         let st = if pr.nrefs > 0 {
             let sec = SiftScopeSectionC {
@@ -263,21 +263,21 @@ pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
                 read: sift_f2a_scpool_read_fn(),
                 arg: p.cast(),
             };
-            crate::status_of(err, sift_rs_f2a_scope_stream_range(out, &sec, 0, pr.len))
+            sift_rs_f2a_scope_stream_range(out, &sec, 0, pr.len)
         } else if pr.spill.file.is_null() {
             if pr.len > 0 {
-                crate::status_of(err, sift_f2a_scope_write(out, pr.bytes.data.cast(), pr.len))
+                sift_f2a_scope_write(out, pr.bytes.data.cast(), pr.len)
             } else {
-                SiftStatus::Ok
+                Ok(())
             }
         } else {
-            crate::status_of(err, sift_f2a_spill_stream_to_write(out, &mut pr.spill))
+            sift_f2a_spill_stream_to_write(out, &mut pr.spill)
         };
         if st.is_ok() {
             sift_scpool_close(p);
         }
         st
-    })
+    }
 }
 unsafe fn stream_and_close_pool(
     out: *mut SiftScopeWriteC,
@@ -380,8 +380,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_stream_reset_cb(arg: *mut c_void) {
         b.closed = true;
         b.close_all_pools(true);
         if !b.opt.is_null() {
-            let mut eb = SiftErrBuf::default();
-            let _ = crate::status_of(&mut eb, sift_rs_f2a_opt_writers_close(&mut *b.opt, true));
+            let _ = sift_rs_f2a_opt_writers_close(&mut *b.opt, true);
         }
     }
 }
@@ -402,8 +401,7 @@ unsafe fn stream_close(st: *mut SiftEmitStreamState, unwind: bool) {
         b.free_tmp_arrays();
         b.close_all_pools(unwind);
         if !b.opt.is_null() {
-            let mut eb = SiftErrBuf::default();
-            let _ = crate::status_of(&mut eb, sift_rs_f2a_opt_writers_close(&mut *b.opt, unwind));
+            let _ = sift_rs_f2a_opt_writers_close(&mut *b.opt, unwind);
         }
         sift_f2a_mcxt_delete(b.mcxt);
     }

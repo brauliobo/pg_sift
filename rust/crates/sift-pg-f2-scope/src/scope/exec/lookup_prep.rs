@@ -6,7 +6,7 @@ use crate::shared::SiftMeasMaskC;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_f2_agg::scope::merge_lookup::{
     SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MEMBER, fmix64, lookup_table_array_bytes, mix_hash_component,
 };
@@ -99,20 +99,14 @@ pub(crate) fn table_tuple_hash(
     tbl: &LookupTable,
     ik: &[i64],
     tk: &[Datum],
-    err: *mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> Result<u32, sift_host::SiftError> {
     let mut hash = 0u32;
     for j in 0..tbl.nkeys {
         let h = if lkey_is_int(tbl.key_kind[j]) {
             fmix64(ik[j] as u64) as u32
         } else {
             let mut hv = 0u32;
-            crate::check_status(unsafe {
-                crate::status_of(
-                    err,
-                    pg_lookup_text_hash(pg_ctx.cast(), tbl.key_coll[j], tk[j], &mut hv),
-                )
-            })?;
+            unsafe { pg_lookup_text_hash(pg_ctx.cast(), tbl.key_coll[j], tk[j], &mut hv) }?;
             hv
         };
         hash = mix_hash_component(
@@ -129,8 +123,7 @@ pub(crate) fn table_tuple_eq(
     slot: usize,
     ik: &[i64],
     tk: &[Datum],
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     let base = slot * tbl.nkeys;
     for j in 0..tbl.nkeys {
         if lkey_is_int(tbl.key_kind[j]) {
@@ -139,18 +132,15 @@ pub(crate) fn table_tuple_eq(
             }
         } else {
             let mut eq = false;
-            crate::check_status(unsafe {
-                crate::status_of(
-                    err,
-                    pg_lookup_text_eq(
-                        pg_ctx.cast(),
-                        tbl.key_coll[j],
-                        tbl.tkeys[base + j],
-                        tk[j],
-                        &mut eq,
-                    ),
+            unsafe {
+                pg_lookup_text_eq(
+                    pg_ctx.cast(),
+                    tbl.key_coll[j],
+                    tbl.tkeys[base + j],
+                    tk[j],
+                    &mut eq,
                 )
-            })?;
+            }?;
             if !eq {
                 return Ok(false);
             }
@@ -167,8 +157,7 @@ fn table_insert(
     tk: &[Datum],
     vals: &[Datum],
     nulls: &[bool],
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     let (nk, no) = (tbl.nkeys, tbl.nout);
     if tbl.nrows * 2 >= tbl.cap {
         let old_cap = tbl.cap;
@@ -193,7 +182,6 @@ fn table_insert(
                 tbl,
                 &tbl.ikeys[i * nk..(i + 1) * nk],
                 &tbl.tkeys[i * nk..(i + 1) * nk],
-                err,
             )?;
             let mut h = (h0 as usize) & nmask;
             while nused[h] != 0 {
@@ -216,9 +204,9 @@ fn table_insert(
         *used_bytes = *used_bytes + new_bytes - old_bytes;
     }
     let mask = tbl.cap - 1;
-    let mut h = (table_tuple_hash(pg_ctx, tbl, ik, tk, err)? as usize) & mask;
+    let mut h = (table_tuple_hash(pg_ctx, tbl, ik, tk)? as usize) & mask;
     while tbl.used[h] != 0 {
-        if table_tuple_eq(pg_ctx, tbl, h, ik, tk, err)? {
+        if table_tuple_eq(pg_ctx, tbl, h, ik, tk)? {
             return Ok(false);
         }
         h = (h + 1) & mask;
@@ -375,8 +363,9 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                             &tk,
                             &ov,
                             &on,
-                            err,
-                        ) {
+                        )
+                        .map_err(|e| crate::status_of(err, Err(e)))
+                        {
                             Ok(true) => {}
                             Ok(false) => {
                                 failed = true;

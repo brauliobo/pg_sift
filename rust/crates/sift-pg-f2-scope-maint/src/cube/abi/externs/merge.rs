@@ -11,25 +11,12 @@ pub unsafe fn sift_f2a_scope_write_borrow(
     len: u64,
     borrowed_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a_flag0: bool = Default::default();
-        let st = unsafe {
-            cube::sift_pg_cube_borrow(
-                out.cast(),
-                sec.cast_mut().cast(),
-                off,
-                len,
-                &raw mut a_flag0,
-                err,
-            )
-        };
-        if st == SiftStatus::Ok {
-            {
-                *borrowed_out = a_flag0
-            };
-        }
-        st
-    })
+    unsafe {
+        let f: unsafe extern "C" fn(*mut u8, *const SiftScopeSectionC, u64, u64) -> bool =
+            crate::cast_fn_ptr((*out).borrow);
+        *borrowed_out = sift_pg_base::pg::pg_try_call(|| f((*out).arg.cast(), sec, off, len))?;
+        Ok(())
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_l0_dir_debug_log(
@@ -91,9 +78,11 @@ pub unsafe fn sift_f2a_part_source_write(
     source: *const c_void,
     out: *mut SiftScopeWriteC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        cube::sift_pg_cube_write(source.cast_mut().cast(), out.cast(), err)
-    })
+    unsafe {
+        let ps = &*source.cast::<SiftScopePartSourceC>();
+        let f: unsafe extern "C" fn(*mut u8, *mut SiftScopeWriteC) = crate::cast_fn_ptr(ps.write);
+        sift_pg_base::pg::pg_try_call(|| f(ps.arg.cast(), out))
+    }
 }
 unsafe fn write_meas_if(
     wrote: bool,
@@ -613,17 +602,20 @@ pub unsafe fn sift_f2a_handoff_delete_file(
 pub unsafe fn sift_f2a_merge_job_range_done(
     job: *const SiftScopeMergeJobC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        cube::sift_pg_cube_range_done(job.cast_mut().cast(), err)
-    })
+    unsafe {
+        let f: unsafe extern "C" fn() = crate::cast_fn_ptr((*job).range_done);
+        sift_pg_base::pg::pg_try_call(|| f())
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_merge_job_await_ranges(
     job: *const SiftScopeMergeJobC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        cube::sift_pg_cube_await_ranges(job.cast_mut().cast(), err)
-    })
+    unsafe {
+        let f: unsafe extern "C" fn(*const SiftScopeMergeJobC, *mut u8) =
+            crate::cast_fn_ptr((*job).await_ranges);
+        sift_pg_base::pg::pg_try_call(|| f(job, (*job).range_arg.cast()))
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_par_stitch_hook(

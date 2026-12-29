@@ -189,8 +189,7 @@ pub(super) unsafe fn collect_part_records(
     whole_part: bool,
     recs: &mut Vec<PreaggRecSpan>,
     preagg_bytes_out: &mut u64,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         recs.clear();
         if stored.has_lookup || (!whole_part && stored.granularity != SIFT_PREAGG_GRANULE as u8) {
@@ -201,10 +200,7 @@ pub(super) unsafe fn collect_part_records(
                 return Ok(false);
             }
             let mut rec_p: *const CDerivedRecord = ptr::null();
-            crate::check_status(crate::status_of(
-                err,
-                sift_pg_w4_preagg_stored_part(stored, desc, &mut rec_p),
-            ))?;
+            sift_pg_w4_preagg_stored_part(stored, desc, &mut rec_p)?;
             if rec_p.is_null() {
                 return Ok(false);
             }
@@ -226,10 +222,7 @@ pub(super) unsafe fn collect_part_records(
         let (mut g, mut bytes) = (phys_lo, 0u64);
         while g < phys_hi {
             let mut rec_p: *const CDerivedRecord = ptr::null();
-            crate::check_status(crate::status_of(
-                err,
-                sift_pg_w4_preagg_gran_rec(stored, desc.part_gen, g, &mut rec_p),
-            ))?;
+            sift_pg_w4_preagg_gran_rec(stored, desc.part_gen, g, &mut rec_p)?;
             if rec_p.is_null() {
                 return Ok(false);
             }
@@ -343,8 +336,9 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                     whole_part,
                     &mut recs,
                     &mut preagg_bytes,
-                    eb,
-                ) {
+                )
+                .map_err(|e| crate::status_of(eb, Err(e)))
+                {
                     Ok(v) => v,
                     Err(st) => return st,
                 };
@@ -523,7 +517,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                         emit(ctx, cells_p.add(c));
                     }
                 }
-                let _ = sift_host_pg_mcxt_reset(sp.read_cx, eb);
+                sift_pg_base::pg::mcxt::pg_mcxt_reset((sp.read_cx).cast());
                 handled = true;
                 return SiftStatus::Ok;
             }

@@ -50,7 +50,9 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                 continue;
             }
             let par = i32::from((*cols.add(v as usize)).parent);
-            let (k, vp, ppp) = match phys_direct_triple(p_ptr, s_ptr, key, v, par, err) {
+            let (k, vp, ppp) = match phys_direct_triple(p_ptr, s_ptr, key, v, par)
+                .map_err(|e| crate::status_of(err, Err(e)))
+            {
                 Ok(t) => t,
                 Err(rs) => return rs,
             };
@@ -451,37 +453,30 @@ pub(crate) unsafe fn sift_f2b_hook_mm_granule_elems(
     no: &mut u32,
     co: &mut *mut CSiftStrCell,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut gd = CSiftGranuleDesc::default();
         let mut gv: CGranuleView = core::mem::zeroed();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_granule_read_open(rel, pt, g, w, &mut gd, &mut gv)
-        ));
+        sift_pg_granule_read_open(rel, pt, g, w, &mut gd, &mut gv)?;
         let nr = usize::from(gd.nrows);
         let mut l = vec![0i64; nr.max(1)];
         let mut nl = vec![false; nr.max(1)];
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_granule_ints(&gv, par, l.as_mut_ptr(), nl.as_mut_ptr())
-        ));
+        sift_pg_granule_ints(&gv, par, l.as_mut_ptr(), nl.as_mut_ptr())?;
         let n: u32 = (0..nr).map(|r| if nl[r] { 0 } else { l[r] as u32 }).sum();
-        let cs = (crate::f2::scope::store::common::host_alloc_cur(
+        let cs = (crate::f2::scope::store::common::host_palloc(
             (n as usize).max(1) * core::mem::size_of::<CSiftStrCell>(),
             false,
-            err,
-        ))
+        )?)
         .cast::<CSiftStrCell>();
         if cs.is_null() {
-            return SiftStatus::ErrOom;
+            return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
         if n > 0 {
-            crate::try_status!(crate::status_of(err, sift_pg_granule_strs(&gv, ch, cs)));
+            sift_pg_granule_strs(&gv, ch, cs)?;
         }
         *no = n;
         *co = cs;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn map_key_check_or_append(
     ms: *const CScopeMapMeasures,

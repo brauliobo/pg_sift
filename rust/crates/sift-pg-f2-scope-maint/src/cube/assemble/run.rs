@@ -361,8 +361,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         if fast_done {
             sift_scpool_close(pool);
             sift_scpool_close(entries_pool);
-            let mut eb_c = SiftErrBuf::default();
-            let _ = crate::status_of(&mut eb_c, sift_rs_f2a_scope_meta_close(fresh));
+            let _ = sift_rs_f2a_scope_meta_close(fresh);
             if own_scratch {
                 sift_scpool_close(&raw mut scratch_pool);
             }

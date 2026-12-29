@@ -192,38 +192,35 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
     em: *const c_void,
     hdr: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(3);
         let (mut parts, mut owners, mut phys_first) = (ptr::null(), ptr::null(), ptr::null());
         let (mut nparts, mut max_part_gen, mut meta_epoch) = (0u32, 0u64, 0u64);
         let (mut pcontrib_sec, mut owned_parts) = (ptr::null(), ptr::null_mut());
         let mut owned_owners = ptr::null_mut();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_emit_v3_part_dir_inputs(
-                em.cast(),
-                hdr.cast(),
-                &mut parts,
-                &mut owners,
-                &mut phys_first,
-                &mut nparts,
-                &mut max_part_gen,
-                &mut meta_epoch,
-                &mut pcontrib_sec,
-                &mut owned_parts,
-                &mut owned_owners
-            )
-        ));
+        sift_f2a_emit_v3_part_dir_inputs(
+            em.cast(),
+            hdr.cast(),
+            &mut parts,
+            &mut owners,
+            &mut phys_first,
+            &mut nparts,
+            &mut max_part_gen,
+            &mut meta_epoch,
+            &mut pcontrib_sec,
+            &mut owned_parts,
+            &mut owned_owners,
+        )?;
         let mut streams = [ScopeStreamV3C::default(); 2];
         let mut nstreams = 0usize;
         if sift_f2a_section_len(pcontrib_sec) > 0 {
             let mut pchdr = SiftScopePartContribHdrC::default();
-            let ok = match pcontrib_read_hdr_inner(pcontrib_sec, &mut pchdr, err) {
+            let ok = match pcontrib_read_hdr_inner(pcontrib_sec, &mut pchdr) {
                 Ok(v) => v,
                 Err(e) => {
                     pfree(owned_parts);
                     pfree(owned_owners);
-                    return e;
+                    return Err(e);
                 }
             };
             if ok && pchdr.nentries > 0 {
@@ -259,16 +256,10 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
         pfree(owned_parts);
         pfree(owned_owners);
         let mut s = 0u64;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_emit_begin_section(out, dir, nsec, SEC_SCOPE_PART_DIR, &mut s)
-        ));
-        crate::try_status!(crate::status_of(
-            err,
-            crate::f2::cube::write_bytes_st(out, &buf)
-        ));
-        crate::status_of(err, sift_f2a_emit_end_section(out, dir, nsec, s))
-    })
+        sift_f2a_emit_begin_section(out, dir, nsec, SEC_SCOPE_PART_DIR, &mut s)?;
+        crate::f2::cube::write_bytes_st(out, &buf)?;
+        sift_f2a_emit_end_section(out, dir, nsec, s)
+    }
 }
 pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -276,93 +267,73 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
     nsec: &mut u32,
     pcontrib: *const crate::cube::abi::SiftScopeSectionC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        crate::f2::cube::abi::sift_f2a_phase_visit_v3(4);
-        if pcontrib.is_null() {
-            return SiftStatus::Ok;
-        }
-        if unsafe { sift_f2a_section_len(pcontrib) } == 0 {
-            return SiftStatus::Ok;
-        }
-        let mut pchdr = SiftScopePartContribHdrC::default();
-        let ok = match unsafe { pcontrib_read_hdr_inner(pcontrib, &mut pchdr, err) } {
+    crate::f2::cube::abi::sift_f2a_phase_visit_v3(4);
+    if pcontrib.is_null() {
+        return Ok(());
+    }
+    if unsafe { sift_f2a_section_len(pcontrib) } == 0 {
+        return Ok(());
+    }
+    let mut pchdr = SiftScopePartContribHdrC::default();
+    let ok = match unsafe { pcontrib_read_hdr_inner(pcontrib, &mut pchdr) } {
+        Ok(v) => v,
+        Err(e) => return Err(e),
+    };
+    if !ok || pchdr.nentries == 0 {
+        return Ok(());
+    }
+    let pe_sz = size_of::<SiftScopePartContribEntryC>() as u64;
+    let mut nkeys_routed = 0u32;
+    let mut prev_key = u32::MAX;
+    for i in 0..pchdr.nentries {
+        let e: SiftScopePartContribEntryC = match unsafe {
+            crate::f2::cube::read_pod(pcontrib, pchdr.dir_off + u64::from(i) * pe_sz)
+        } {
             Ok(v) => v,
-            Err(st) => return st,
+            Err(e) => return Err(e),
         };
-        if !ok || pchdr.nentries == 0 {
-            return SiftStatus::Ok;
+        if e.key_ord != prev_key {
+            prev_key = e.key_ord;
+            nkeys_routed += 1;
         }
-        let pe_sz = size_of::<SiftScopePartContribEntryC>() as u64;
-        let mut nkeys_routed = 0u32;
-        let mut prev_key = u32::MAX;
-        for i in 0..pchdr.nentries {
-            let e: SiftScopePartContribEntryC = match unsafe {
-                crate::f2::cube::read_pod(pcontrib, pchdr.dir_off + u64::from(i) * pe_sz, err)
-            } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            if e.key_ord != prev_key {
-                prev_key = e.key_ord;
-                nkeys_routed += 1;
-            }
-        }
-        let rhdr = ScopeKeyPartRouteHdrC {
-            magic: SIFT_SCOPE_KEY_ROUTE_MAGIC,
-            version: SIFT_SCOPE_ROOT_V3_VER,
-            flags: 0,
-            nentries: pchdr.nentries,
-            nkeys_routed,
-            entries_off: size_of::<ScopeKeyPartRouteHdrC>() as u64,
-            payload_bytes: pchdr.dir_off,
+    }
+    let rhdr = ScopeKeyPartRouteHdrC {
+        magic: SIFT_SCOPE_KEY_ROUTE_MAGIC,
+        version: SIFT_SCOPE_ROOT_V3_VER,
+        flags: 0,
+        nentries: pchdr.nentries,
+        nkeys_routed,
+        entries_off: size_of::<ScopeKeyPartRouteHdrC>() as u64,
+        payload_bytes: pchdr.dir_off,
+    };
+    let mut s = 0u64;
+    let mut st =
+        unsafe { sift_f2a_emit_begin_section(out, dir, nsec, SEC_SCOPE_KEY_PART_ROUTE, &mut s) };
+    if st.is_ok() {
+        st = unsafe { crate::f2::cube::write_pod_st(out, &rhdr) };
+    }
+    st?;
+    for i in 0..pchdr.nentries {
+        let pe: SiftScopePartContribEntryC = match unsafe {
+            crate::f2::cube::read_pod(pcontrib, pchdr.dir_off + u64::from(i) * pe_sz)
+        } {
+            Ok(v) => v,
+            Err(e) => return Err(e),
         };
-        let mut s = 0u64;
-        let mut st = unsafe {
-            crate::status_of(
-                err,
-                sift_f2a_emit_begin_section(out, dir, nsec, SEC_SCOPE_KEY_PART_ROUTE, &mut s),
-            )
+        let re = ScopeKeyPartEntryC {
+            key_ord: pe.key_ord,
+            cube_len: pe.cube_len,
+            partition_id: pe.part_id,
+            cube_off: pe.cube_off,
         };
-        if st.is_ok() {
-            st = unsafe { crate::status_of(err, crate::f2::cube::write_pod_st(out, &rhdr)) };
-        }
-        crate::try_status!(st);
-        for i in 0..pchdr.nentries {
-            let pe: SiftScopePartContribEntryC = match unsafe {
-                crate::f2::cube::read_pod(pcontrib, pchdr.dir_off + u64::from(i) * pe_sz, err)
-            } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            let re = ScopeKeyPartEntryC {
-                key_ord: pe.key_ord,
-                cube_len: pe.cube_len,
-                partition_id: pe.part_id,
-                cube_off: pe.cube_off,
-            };
-            crate::try_status!(unsafe {
-                crate::status_of(err, crate::f2::cube::write_pod_st(out, &re))
-            });
-        }
-        crate::try_status!(unsafe {
-            crate::status_of(err, sift_f2a_emit_end_section(out, dir, nsec, s))
-        });
-        crate::try_status!(unsafe {
-            crate::status_of(
-                err,
-                sift_f2a_emit_begin_section(out, dir, nsec, SEC_SCOPE_PART_CUBES, &mut s),
-            )
-        });
-        if pchdr.dir_off > 0 {
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    err,
-                    sift_f2a_scope_stream_range(out, pcontrib, 0, pchdr.dir_off),
-                )
-            });
-        }
-        unsafe { crate::status_of(err, sift_f2a_emit_end_section(out, dir, nsec, s)) }
-    })
+        unsafe { crate::f2::cube::write_pod_st(out, &re) }?;
+    }
+    unsafe { sift_f2a_emit_end_section(out, dir, nsec, s) }?;
+    unsafe { sift_f2a_emit_begin_section(out, dir, nsec, SEC_SCOPE_PART_CUBES, &mut s) }?;
+    if pchdr.dir_off > 0 {
+        unsafe { sift_f2a_scope_stream_range(out, pcontrib, 0, pchdr.dir_off) }?;
+    }
+    unsafe { sift_f2a_emit_end_section(out, dir, nsec, s) }
 }
 pub(crate) struct V3MetaInfo {
     pub is_v3: bool,
@@ -412,8 +383,7 @@ fn runs_base_off(r: &ScopeRootV3C) -> u64 {
 pub(crate) unsafe fn v3_route_read_hdr_inner(
     m: *const crate::cube::abi::SiftScopeMetaC,
     hdr: &mut ScopeKeyPartRouteHdrC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if m.is_null() {
             return Ok(false);
@@ -424,10 +394,7 @@ pub(crate) unsafe fn v3_route_read_hdr_inner(
         if rlen < hsz {
             return Ok(false);
         }
-        crate::check_status(crate::status_of(
-            err,
-            sift_f2a_bytes_read(info.key_part_route, 0, hsz, ptr::from_mut(hdr).cast()),
-        ))?;
+        sift_f2a_bytes_read(info.key_part_route, 0, hsz, ptr::from_mut(hdr).cast())?;
         Ok(hdr.magic == SIFT_SCOPE_KEY_ROUTE_MAGIC
             && hdr.version == SIFT_SCOPE_ROOT_V3_VER
             && hdr.entries_off == hsz
@@ -440,18 +407,18 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
     lazy: bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(5);
         let info = query_v3_info(m);
         let pd_len = sift_f2a_section_len(info.part_dir);
         let rsz = size_of::<ScopeRootV3C>() as u64;
         if pd_len < rsz {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let root: ScopeRootV3C = match crate::f2::cube::read_pod(info.part_dir, 0, err) {
+        let root: ScopeRootV3C = match crate::f2::cube::read_pod(info.part_dir, 0) {
             Ok(v) => v,
-            Err(st) => return st,
+            Err(e) => return Err(e),
         };
         sift_f2a_meta_v3_set_root(&mut *m, &root);
         let p_sz = size_of::<ScopePartitionV3C>() as u64;
@@ -464,23 +431,20 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
             || root.npartitions > (pd_len - rsz) / p_sz
         {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (pdir_end, mut total_runs) = (root.directory_off + root.npartitions * p_sz, 0u64);
         for p in 0..root.npartitions {
-            let sp: ScopePartitionV3C = match crate::f2::cube::read_pod(
-                info.part_dir,
-                root.directory_off + p * p_sz,
-                err,
-            ) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let sp: ScopePartitionV3C =
+                match crate::f2::cube::read_pod(info.part_dir, root.directory_off + p * p_sz) {
+                    Ok(v) => v,
+                    Err(e) => return Err(e),
+                };
             if sp.generation_runs_off != pdir_end + total_runs * run_sz
                 || sp.generation_runs_count > (pd_len - pdir_end) / run_sz - total_runs
             {
                 *ok_out = false;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             total_runs += sp.generation_runs_count;
         }
@@ -490,36 +454,33 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
             || total_runs != u64::from(info.nparts)
         {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if !lazy {
-            let (owned, bytes) = sift_pg_base::try_status!(
-                value,
-                crate::f2::cube::bytes_view(info.part_dir, 0, pd_len, err)
-            );
+            let (owned, bytes) = crate::f2::cube::bytes_view(info.part_dir, 0, pd_len)?;
             let crc = sift_v3_part_dir_crc(bytes, pd_len);
             if !owned.is_null() {
                 pfree(owned);
             }
             if crc != root.crc32c {
                 *ok_out = false;
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         let route_len = sift_f2a_section_len(info.key_part_route);
         let cubes_len = sift_f2a_section_len(info.part_cubes);
         if route_len > 0 {
             let mut rhdr = ScopeKeyPartRouteHdrC::default();
-            let rok = sift_pg_base::try_status!(value, v3_route_read_hdr_inner(m, &mut rhdr, err));
+            let rok = v3_route_read_hdr_inner(m, &mut rhdr)?;
             if !rok || rhdr.payload_bytes != cubes_len {
                 *ok_out = false;
-                return SiftStatus::Ok;
+                return Ok(());
             }
         } else if cubes_len != 0 {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         *ok_out = true;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

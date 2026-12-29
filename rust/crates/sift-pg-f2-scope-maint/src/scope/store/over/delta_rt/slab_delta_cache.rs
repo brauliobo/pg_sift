@@ -19,8 +19,7 @@ use crate::scope::store::over::exec::{DvSigStampFfi, sift_rs_f2b_live_dv_sig};
 use crate::scope::store::over::rowset::{sift_rs_f2b_dv_entry_alloc, sift_rs_f2b_match_slab_tids};
 use crate::scope::store::pg::sift_pg_over_dv_meta_excludes;
 use crate::scope::store::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_invariant_fail, sift_pg_mcxt_create,
-    sift_pg_mcxt_switch,
+    sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create, sift_pg_mcxt_switch,
 };
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
@@ -36,8 +35,8 @@ use crate::scope::store::types::sift_pg_rel_locator_copy;
 use crate::shared::{SiftCachePin, SiftMeasMaskC};
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::SiftErrBuf;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -67,17 +66,14 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
                 .collect();
             let mut at_arr = vec![0u32; cnt.max(1)];
             let mut missing_tid = 0u64;
-            pg_rs_call(p.rel, |eb| {
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_pg_w5a_href_rows(
-                        p.rel,
-                        p.snap,
-                        opt_slice(want_tids.as_ptr(), (cnt as u32) as usize),
-                        cnt as u32,
-                        rb
-                    )
-                ));
+            crate::pg_try_fn(p.rel, || {
+                sift_pg_w5a_href_rows(
+                    p.rel,
+                    p.snap,
+                    opt_slice(want_tids.as_ptr(), (cnt as u32) as usize),
+                    cnt as u32,
+                    rb,
+                )?;
                 let rb_tid = *rb.byte_add(24).cast::<*const u64>();
                 if !sift_rs_f2b_match_slab_tids(
                     opt_slice(want_tids.as_ptr(), (cnt as u32) as usize),
@@ -85,66 +81,53 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
                     opt_slice_mut(at_arr.as_mut_ptr(), (cnt as u32) as usize),
                     &mut missing_tid,
                 ) {
-                    return crate::status_of(
-                        eb,
-                        sift_pg_invariant_fail(
-                            c"scope cached slab: winning Top-K row tid not found in heap".as_ptr(),
-                        ),
+                    return sift_pg_invariant_fail(
+                        c"scope cached slab: winning Top-K row tid not found in heap".as_ptr(),
                     );
                 }
                 for q in 0..cnt {
                     let off = (*order.add(q)).offset_from(base) as usize;
-                    crate::try_status!(crate::status_of(
-                        eb,
-                        sift_pg_w5a_rowbuf_copy_cells(
-                            rb,
-                            at_arr[q] as i32,
-                            leaves,
-                            nleaves,
-                            cells.add(off * cell_stride).cast(),
-                            out
-                        )
-                    ));
+                    sift_pg_w5a_rowbuf_copy_cells(
+                        rb,
+                        at_arr[q] as i32,
+                        leaves,
+                        nleaves,
+                        cells.add(off * cell_stride).cast(),
+                        out,
+                    )?;
                 }
-                SiftStatus::Ok
+                Ok(())
             });
         } else {
             let mut href = false;
-            pg_rs_call(p.rel, |eb| {
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_pg_w5a_l0_slab_read(
-                        p.rel,
-                        sref.part_id,
-                        sref.slab_blk,
-                        rb,
-                        p.store.cast(),
-                        p.snap,
-                        &mut href
-                    )
-                ));
+            crate::pg_try_fn(p.rel, || {
+                sift_pg_w5a_l0_slab_read(
+                    p.rel,
+                    sref.part_id,
+                    sref.slab_blk,
+                    rb,
+                    p.store.cast(),
+                    p.snap,
+                    &mut href,
+                )?;
                 for q in 0..cnt {
                     let raw_r = *a.row.add((*(*order.add(q))).row as usize);
                     if raw_r >= (*rb).n as u32 {
-                        return crate::status_of(
-                            eb,
-                            sift_pg_invariant_fail(c"scope cached slab: row out of range".as_ptr()),
+                        return sift_pg_invariant_fail(
+                            c"scope cached slab: row out of range".as_ptr(),
                         );
                     }
                     let off = (*order.add(q)).offset_from(base) as usize;
-                    crate::try_status!(crate::status_of(
-                        eb,
-                        sift_pg_w5a_rowbuf_copy_cells(
-                            rb,
-                            raw_r as i32,
-                            leaves,
-                            nleaves,
-                            cells.add(off * cell_stride).cast(),
-                            out
-                        )
-                    ));
+                    sift_pg_w5a_rowbuf_copy_cells(
+                        rb,
+                        raw_r as i32,
+                        leaves,
+                        nleaves,
+                        cells.add(off * cell_stride).cast(),
+                        out,
+                    )?;
                 }
-                SiftStatus::Ok
+                Ok(())
             });
         }
         sift_pg_w5a_rowbuf_free(rb);
@@ -376,8 +359,8 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
             unsafe { sift_pin_cache_unpin(pin) };
         }
         if !built_ok {
-            let mut eb = SiftErrBuf::default();
-            let _ = unsafe { sift_host_pg_mcxt_delete(cx, &mut eb) };
+            let _eb = SiftErrBuf::default();
+            unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast()) };
             free_mask(&mask);
             return false;
         }
@@ -394,8 +377,8 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         }
         unsafe {
             fold_dv_entry(p_ptr, &built, scope_key, span, k);
-            let mut eb = SiftErrBuf::default();
-            let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
+            let _eb = SiftErrBuf::default();
+            sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
         }
     }
     free_mask(&mask);

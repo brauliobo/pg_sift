@@ -205,7 +205,8 @@ where
                 }
             }
         }
-        let key_ord = scope_root_ordinal_checked(sv.meta, root, err)?;
+        let key_ord =
+            scope_root_ordinal_checked(sv.meta, root).map_err(|e| crate::status_of(err, Err(e)))?;
         let months = key_months(sc, root, key, &q, Some(w), inexact, err)?;
         if *inexact {
             return Ok(false);
@@ -368,7 +369,8 @@ where
                     if !gc.is_null() {
                         let take_res = if have {
                             scube_flatten_leaves(gc);
-                            scube_take_out(&mut acc, gc, &q, err)
+                            scube_take_out(&mut acc, gc, &q)
+                                .map_err(|e| crate::status_of(err, Err(e)))
                         } else {
                             Ok(ok)
                         };
@@ -643,8 +645,9 @@ pub unsafe fn dist_check(
                     sp.excl_col == 0,
                     c.shape,
                     &mut ec,
-                    err,
-                )? {
+                )
+                .map_err(|e| crate::status_of(err, Err(e)))?
+                {
                     let lf = &*ec.leaf.add(m as usize);
                     if (lf.zflags & SIFT_SLA_SKIP) != 0 {
                         scube_free(&mut ec);

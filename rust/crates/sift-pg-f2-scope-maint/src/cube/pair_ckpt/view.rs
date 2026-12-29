@@ -26,14 +26,18 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_next(
                     (ptr::from_mut(&mut it.cur_mem).cast::<c_void>()).cast()
                 )
             ));
-            let r: u32 = match crate::f2::cube::read_pod(it.v.s, it.v.refs + idx * 4, err) {
+            let r: u32 = match crate::f2::cube::read_pod(it.v.s, it.v.refs + idx * 4)
+                .map_err(|e| crate::status_of(err, Err(e)))
+            {
                 Ok(v) => v,
                 Err(st) => return st,
             };
             let (mut count, mut first) = (1u32, it.v.refs / 4 + idx);
             if (r & SIFT_ENT_ROUTE_MULTI) != 0 {
                 let off = u64::from(r & !SIFT_ENT_ROUTE_MULTI);
-                count = match crate::f2::cube::read_pod(it.v.s, it.v.over + off * 4, err) {
+                count = match crate::f2::cube::read_pod(it.v.s, it.v.over + off * 4)
+                    .map_err(|e| crate::status_of(err, Err(e)))
+                {
                     Ok(v) => v,
                     Err(st) => return st,
                 };
@@ -44,8 +48,10 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_next(
             it.m_idx += 1;
         }
         let read_key_at = |pos: u64| -> Result<i64, SiftStatus> {
-            let ord: u32 = crate::f2::cube::read_pod(it.v.s, pos * 4, err)?;
-            crate::f2::cube::read_pod(it.v.s, it.v.keys + u64::from(ord) * 8, err)
+            let ord: u32 = crate::f2::cube::read_pod(it.v.s, pos * 4)
+                .map_err(|e| crate::status_of(err, Err(e)))?;
+            crate::f2::cube::read_pod(it.v.s, it.v.keys + u64::from(ord) * 8)
+                .map_err(|e| crate::status_of(err, Err(e)))
         };
         let p0 = it.pos;
         it.pos += 1;
@@ -78,13 +84,13 @@ pub unsafe fn sift_rs_f2a_ent_route_iter_open(
     s: &SiftScopeSectionC,
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         sift_f2a_phase_visit_pck2(13);
         *out = ptr::null_mut();
         let mut v = SiftRouteViewC::default();
-        let ok = sift_pg_base::try_status!(value, ent_route_view_open_inner(s, &mut v, err));
+        let ok = ent_route_view_open_inner(s, &mut v)?;
         if !ok {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let st_box = Box::new(RouteIterState {
             v,
@@ -94,12 +100,12 @@ pub unsafe fn sift_rs_f2a_ent_route_iter_open(
             end: 0,
         });
         let raw = Box::into_raw(st_box).cast::<c_void>();
-        let st = crate::status_of(err, sift_f2a_pck2_make_ent_route_iter(raw, out));
+        let st = sift_f2a_pck2_make_ent_route_iter(raw, out);
         if !st.is_ok() {
             drop(Box::from_raw(raw.cast::<RouteIterState>()));
         }
         st
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_member_iter_open(
     m: &SiftScopeMetaC,
@@ -413,8 +419,7 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
                 first_multi = cur_mem;
             }
         }
-        let mut eb_c = SiftErrBuf::default();
-        let _ = crate::status_of(&mut eb_c, sift_f2a_pair_iter_close(it));
+        let _ = sift_f2a_pair_iter_close(it);
         crate::try_status!(status);
         let mut keys: Vec<i64> = seen.into_iter().collect();
         keys.sort_unstable();

@@ -391,7 +391,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         cur_off: 0,
     };
     crate::call_host_ptr(|err| unsafe {
-        merge_slices(jr, dest, &mut slice_base, &mut l0, &mut *err)
+        crate::status_of(&mut *err, merge_slices(jr, dest, &mut slice_base, &mut l0))
     })?;
     let mut em: SiftEmitC = FromZeros::new_zeroed();
     let em = unsafe {
@@ -612,13 +612,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             sift_scpool_close(em_pool);
         }
     } else {
-        let mut eb_c = SiftErrBuf::default();
         unsafe {
             sift_emit_stream_abort(st_ptr);
             if mp_inited {
                 sift_scpool_close_unwind(&mut *mp_pool);
             }
-            let _ = crate::status_of(&mut eb_c, sift_rs_f2a_pcw_close(pcw));
+            let _ = sift_rs_f2a_pcw_close(pcw);
             sift_scpool_close_unwind(&mut *em_pool);
         }
     }

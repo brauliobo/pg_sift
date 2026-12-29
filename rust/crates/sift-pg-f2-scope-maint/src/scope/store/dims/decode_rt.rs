@@ -110,78 +110,60 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
             let prev = sift_pg_mcxt_switch(cx);
             let mut plan_ptr: *mut CSiftScopeDimPlan = ptr::null_mut();
             {
-                pg_rs_call(p.rel, |eb| {
+                crate::pg_try_fn(p.rel, || {
                     Phase::CanonPlanOf.visit();
-                    let pl = crate::f2::scope::store::common::host_alloc_cur(
+                    let pl = crate::f2::scope::store::common::host_palloc(
                         size_of::<CSiftScopeDimPlan>(),
                         true,
-                        eb,
-                    )
+                    )?
                     .cast::<CSiftScopeDimPlan>();
                     if pl.is_null() {
-                        return SiftStatus::ErrOom;
+                        return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
                     }
                     let mut n = 0u32;
-                    crate::try_status!(crate::status_of(
-                        eb,
-                        sift_rs_f2a_scope_dict_count(p.meta.cast(), &mut n)
-                    ));
-                    crate::try_status!(crate::status_of(
-                        eb,
-                        sift_pg_w4_cdict_create(cx, &mut (*pl).lookup)
-                    ));
+                    sift_rs_f2a_scope_dict_count(p.meta.cast(), &mut n)?;
+                    sift_pg_w4_cdict_create(cx, &mut (*pl).lookup)?;
                     let cap = n.max(1) as usize;
-                    let ds = crate::f2::scope::store::common::host_alloc_cur(
+                    let ds = crate::f2::scope::store::common::host_palloc(
                         cap * size_of::<*mut c_char>(),
                         false,
-                        eb,
-                    )
+                    )?
                     .cast::<*mut c_char>();
-                    let dl = crate::f2::scope::store::common::host_alloc_cur(cap * 4, false, eb)
-                        .cast::<u32>();
+                    let dl =
+                        crate::f2::scope::store::common::host_palloc(cap * 4, false)?.cast::<u32>();
                     if ds.is_null() || dl.is_null() {
-                        return SiftStatus::ErrOom;
+                        return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
                     }
                     (*pl).dict_str = ds;
                     (*pl).dict_len = dl;
                     for c in 0..n {
                         let (mut owned, mut s_p, mut slen) =
                             (ptr::null_mut::<c_char>(), ptr::null::<c_char>(), 0u32);
-                        crate::try_status!(crate::status_of(
-                            eb,
-                            sift_rs_f2a_scope_dict_get(
-                                p.meta.cast(),
-                                c,
-                                &mut slen,
-                                &mut owned,
-                                &mut s_p
-                            )
-                        ));
+                        sift_rs_f2a_scope_dict_get(
+                            p.meta.cast(),
+                            c,
+                            &mut slen,
+                            &mut owned,
+                            &mut s_p,
+                        )?;
                         *dl.add(c as usize) = slen;
                         let mut interned = 0u32;
-                        crate::try_status!(crate::status_of(
-                            eb,
-                            sift_pg_w4_cdict_intern((*pl).lookup, s_p, slen, &mut interned)
-                        ));
+                        sift_pg_w4_cdict_intern((*pl).lookup, s_p, slen, &mut interned)?;
                         if interned != c {
-                            return crate::status_of(
-                                eb,
-                                sift_pg_invariant_fail(
-                                    c"scope object: repeated dictionary string".as_ptr(),
-                                ),
+                            return sift_pg_invariant_fail(
+                                c"scope object: repeated dictionary string".as_ptr(),
                             );
                         }
                         *ds.add(c as usize) = if !owned.is_null() {
                             owned
                         } else {
-                            let cp = crate::f2::scope::store::common::host_alloc_cur(
+                            let cp = crate::f2::scope::store::common::host_palloc(
                                 (slen as usize) + 1,
                                 false,
-                                eb,
-                            )
+                            )?
                             .cast::<c_char>();
                             if cp.is_null() {
-                                return SiftStatus::ErrOom;
+                                return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
                             }
                             if slen > 0 {
                                 ptr::copy_nonoverlapping(s_p, cp, slen as usize);
@@ -192,7 +174,7 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
                     }
                     (*pl).ndict = n;
                     plan_ptr = pl;
-                    SiftStatus::Ok
+                    Ok(())
                 });
                 let _ = sift_pg_mcxt_switch(prev);
             }

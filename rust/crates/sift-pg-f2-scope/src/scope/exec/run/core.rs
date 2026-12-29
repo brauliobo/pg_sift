@@ -118,7 +118,8 @@ unsafe fn prepare_set(
                         _ => {
                             let mut len = 0u32;
                             let p = sift_f2e_pg_varlena_bytes(d as *const c_char, &mut len);
-                            let v = scope_dict_find(sv.meta, p, len, err)?;
+                            let v = scope_dict_find(sv.meta, p, len)
+                                .map_err(|e| crate::status_of(err, Err(e)))?;
                             if v >= 0 {
                                 vals.push(v);
                             } else {
@@ -158,7 +159,7 @@ unsafe fn prepare_set(
         targets.sort();
         targets.dedup();
         set.missing = true;
-        let ndict = scope_dict_count(sv.meta, err)?;
+        let ndict = scope_dict_count(sv.meta).map_err(|e| crate::status_of(err, Err(e)))?;
         let mut matched = Vec::new();
         for code in 0..ndict {
             let Some((s_ptr, len, owned)) = scope_dict_get_raw(sv.meta, code, err)? else {
@@ -243,7 +244,8 @@ pub unsafe fn dim_set_init_preds(
         let mut vals = Vec::with_capacity(pr.nvals as usize);
         for pv in sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) {
             let code = if is_str {
-                scope_dict_find(sv.meta, pv.v.s, pv.len, err)?
+                scope_dict_find(sv.meta, pv.v.s, pv.len)
+                    .map_err(|e| crate::status_of(err, Err(e)))?
             } else {
                 pv.v.i
             };
@@ -277,7 +279,8 @@ pub unsafe fn meta_topk_in_reach_impl(
         for i in 0..(nkeys.max(0) as usize) {
             let key = *keys.add(i);
             let mut scratch = SiftScopeL2RootC::default();
-            let r = scope_l2_find(&*meta, key, &mut scratch, err)?;
+            let r = scope_l2_find(&*meta, key, &mut scratch)
+                .map_err(|e| crate::status_of(err, Err(e)))?;
             if r.is_null() {
                 continue;
             }
@@ -528,7 +531,9 @@ pub unsafe fn verify_member_cover(
                 return Ok(true);
             }
             let (live, nlive, got_live) =
-                match fetch_live_key_members(base, owner.cast(), sp, snap, km, keys[0], err) {
+                match fetch_live_key_members(base, owner.cast(), sp, snap, km, keys[0])
+                    .map_err(|e| crate::status_of(err, Err(e)))
+                {
                     Ok(v) => v,
                     Err(st) => {
                         crate::host::sift_agg_scope_union_probe_close(&mut pr);
@@ -558,7 +563,8 @@ pub unsafe fn verify_member_cover(
             return Ok(ok);
         }
         let (live, nlive, got_live) =
-            fetch_live_key_members(base, owner.cast(), sp, snap, km, keys[0], err)?;
+            fetch_live_key_members(base, owner.cast(), sp, snap, km, keys[0])
+                .map_err(|e| crate::status_of(err, Err(e)))?;
         if !got_live {
             *fallback = c"live scope member set exceeds memory budget for coverage proof".as_ptr();
             return Ok(false);
@@ -708,28 +714,23 @@ unsafe fn fetch_live_key_members(
     snap: *mut sift_abi::HostSnap,
     km: *mut u8,
     key: i64,
-    err: &mut SiftErrBuf,
-) -> Result<(*mut i64, i32, bool), SiftStatus> {
+) -> Result<(*mut i64, i32, bool), sift_host::SiftError> {
     unsafe {
         let (mut live, mut nlive, mut got) = (ptr::null_mut::<i64>(), 0i32, false);
-        let st = crate::status_of(
-            err,
-            f2s_pg_live_key_members(
-                base,
-                owner,
-                sp.is_table,
-                sp.ord,
-                snap,
-                km,
-                key,
-                &mut live,
-                &mut nlive,
-                &mut got,
-            ),
-        );
-        if st != SiftStatus::Ok {
+        if let Err(e) = f2s_pg_live_key_members(
+            base,
+            owner,
+            sp.is_table,
+            sp.ord,
+            snap,
+            km,
+            key,
+            &mut live,
+            &mut nlive,
+            &mut got,
+        ) {
             pg_pfree(live);
-            return Err(st);
+            return Err(e);
         }
         Ok((live, nlive, got))
     }

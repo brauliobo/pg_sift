@@ -89,11 +89,8 @@ unsafe fn sift_scube_write(d: *mut StringInfoDataC, c: *const SiftScopeCubeAccC)
 fn si_append(d: &mut StringInfoDataC, bytes: &[u8]) {
     if !bytes.is_empty() {
         unsafe {
-            pg_global::call(|eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w6a_si_append(d, bytes.as_ptr().cast(), bytes.len() as i32),
-                )
+            crate::pg_try_fn(core::ptr::null_mut(), || {
+                sift_pg_w6a_si_append(d, bytes.as_ptr().cast(), bytes.len() as i32)
             })
         };
     }
@@ -270,8 +267,8 @@ pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *m
                 si_append(&mut d, &buf);
             }
         }
-        pg_global::call(|eb| {
-            crate::status_of(eb, sift_pg_w6a_md5_hex(d.data, d.len as usize, hex_out))
+        crate::pg_try_fn(core::ptr::null_mut(), || {
+            sift_pg_w6a_md5_hex(d.data, d.len as usize, hex_out)
         });
     }
 }

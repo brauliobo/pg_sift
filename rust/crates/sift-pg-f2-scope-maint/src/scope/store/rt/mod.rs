@@ -233,8 +233,8 @@ pub(crate) unsafe fn scope_bytes_read(
     dst: *mut c_void,
 ) {
     unsafe {
-        pg_global::call(|eb| {
-            crate::status_of(eb, sift_f2a_bytes_read(s, off, len as u64, dst.cast()))
+        crate::pg_try_fn(core::ptr::null_mut(), || {
+            sift_f2a_bytes_read(s, off, len as u64, dst.cast())
         })
     };
 }

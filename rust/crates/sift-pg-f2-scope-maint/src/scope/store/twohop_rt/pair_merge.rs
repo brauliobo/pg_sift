@@ -19,9 +19,8 @@ use crate::scope::store::pg::{
     sift_pg_w5b_probe_keys, sift_pg_w5b_scan_pairs,
 };
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_read_members(
@@ -131,11 +130,8 @@ pub(crate) unsafe fn sift_f2s_merge_pairs(
     unsafe {
         Phase::MergePairs.visit();
         let mut mem = [0u64; 14];
-        pg_global::call(|eb| {
-            crate::status_of(
-                eb,
-                sift_pg_w5b_mem_init(mem.as_mut_ptr().cast(), c"scope pairs".as_ptr(), 4),
-            )
+        crate::pg_try_fn(core::ptr::null_mut(), || {
+            sift_pg_w5b_mem_init(mem.as_mut_ptr().cast(), c"scope pairs".as_ptr(), 4)
         });
         let pairs = sift_scope_spool_new(mem.as_mut_ptr().cast(), SIFT_RUN_INDEXED);
         for pass in 0..2 {
@@ -143,9 +139,9 @@ pub(crate) unsafe fn sift_f2s_merge_pairs(
             let nm = (*pm).nmembers;
             for i in 0..nm {
                 let mut sp = SiftScopeMemberSpanC::default();
-                pg_global::call(|eb| {
-                    crate::try_status!(sift_host_check_interrupts(eb));
-                    crate::status_of(eb, sift_rs_f2a_spm_member_at(&*pm, i, &mut sp))
+                crate::pg_try_fn(core::ptr::null_mut(), || {
+                    sift_pg_base::pg::check_interrupts()?;
+                    sift_rs_f2a_spm_member_at(&*pm, i, &mut sp)
                 });
                 if pass == 0
                     && ch.n > 0
@@ -155,20 +151,16 @@ pub(crate) unsafe fn sift_f2s_merge_pairs(
                 }
                 for j in sp.first..sp.end {
                     let (mut ord, mut key) = (0u32, 0i64);
-                    pg_global::call(|eb| {
-                        crate::try_status!(crate::status_of(
-                            eb,
-                            sift_rs_f2a_spm_ordinal_at(&*pm, j, &mut ord)
-                        ));
-                        crate::status_of(eb, sift_rs_f2a_spm_key_of(pm, ord, &mut key))
+                    crate::pg_try_fn(core::ptr::null_mut(), || {
+                        sift_rs_f2a_spm_ordinal_at(&*pm, j, &mut ord)?;
+                        sift_rs_f2a_spm_key_of(pm, ord, &mut key)
                     });
                     sift_scope_spool_put(pairs, sp.id, key);
                 }
             }
         }
         {
-            let mut eb = SiftErrBuf::default();
-            let _ = crate::status_of(&mut eb, sift_rs_f2a_spm_free(base));
+            let _ = sift_rs_f2a_spm_free(base);
             spool_map(
                 c"scope pair merge map",
                 pairs,

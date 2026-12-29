@@ -151,7 +151,7 @@ pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
         let lens = common::host_alloc_cur(lens_bytes, false, err).cast::<u32>();
         let data = common::host_alloc_cur(dbytes.max(1), false, err).cast::<c_char>();
         if lens.is_null() || data.is_null() {
-            let _ = crate::status_of(err, sift_pg_buffile_close(&mut f, true));
+            let _ = sift_pg_buffile_close(&mut f, true);
             return SiftStatus::ErrOom;
         }
         let st2 = crate::status_of(
@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
             sift_pg_buffile_read_exact(f, lens.cast(), u64::from(n) * (size_of::<u32>() as u64)),
         );
         if st2 != SiftStatus::Ok {
-            let _ = crate::status_of(err, sift_pg_buffile_close(&mut f, true));
+            let _ = sift_pg_buffile_close(&mut f, true);
             return st2;
         }
         if dbytes > 0 {
@@ -168,7 +168,7 @@ pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
                 sift_pg_buffile_read_exact(f, data.cast(), dbytes as u64),
             );
             if st3 != SiftStatus::Ok {
-                let _ = crate::status_of(err, sift_pg_buffile_close(&mut f, true));
+                let _ = sift_pg_buffile_close(&mut f, true);
                 return st3;
             }
         }

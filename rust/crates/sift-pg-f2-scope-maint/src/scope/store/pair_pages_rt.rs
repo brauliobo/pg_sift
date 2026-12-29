@@ -2,9 +2,7 @@ use super::hooks_exec2::{sift_rs_f2b_pair_pages_layout, sift_rs_f2b_pair_share_s
 use super::pairs_probe::{sift_rs_f2b_pair_attach, sift_rs_f2b_pair_share};
 #[cfg(feature = "testing")]
 use super::pg_leaf::sift_pg_debug1;
-use super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_invariant_fail, sift_pg_mcxt_create,
-};
+use super::pg_leaf::{sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create};
 use super::spool::ScopeSpool;
 use super::v3_rt::sift_pg_v3_load_pairs;
 use crate::c::sift_host_alloc;
@@ -134,9 +132,10 @@ const _: () = {
 pub unsafe fn sift_f2s_pair_attach(rf: *const CPairRef, pg: *const c_void) -> SiftScopePairMapC {
     unsafe {
         let mut r = SiftScopePairMapC::default();
-        crate::pg_status(ptr::null_mut(), |eb| {
-            crate::status_of(eb, sift_rs_f2b_pair_attach(rf, pg.cast(), &raw mut r))
-        });
+        crate::pg_try_rs(
+            ptr::null_mut(),
+            sift_rs_f2b_pair_attach(rf, pg.cast(), &raw mut r),
+        );
         r
     }
 }
@@ -146,12 +145,10 @@ pub(crate) unsafe fn sift_f2s_pair_share(
 ) -> CPairRef {
     unsafe {
         let mut r: CPairRef = core::mem::zeroed();
-        crate::pg_status(ptr::null_mut(), |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_pair_share(pm.cast(), pg.cast(), (&raw mut r).cast()),
-            )
-        });
+        crate::pg_try_rs(
+            ptr::null_mut(),
+            sift_rs_f2b_pair_share(pm.cast(), pg.cast(), (&raw mut r).cast()),
+        );
         r
     }
 }
@@ -182,8 +179,7 @@ unsafe fn prb(
     b: u64,
     last: &mut u64,
     dst: &mut PBlk,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let _ = &p;
     Phase::ReadBlock.visit();
     #[cfg(feature = "testing")]
@@ -191,21 +187,18 @@ unsafe fn prb(
         p.reqs += 1;
     }
     if *last == b {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     let rs = unsafe {
-        crate::status_of(
-            err,
-            sift_pg_file_rw(
-                col_file,
-                dst.raw.as_mut_ptr().cast(),
-                F2B_BLK_BYTES,
-                (b * (F2B_BLK_BYTES as u64)) as i64,
-                false,
-            ),
+        sift_pg_file_rw(
+            col_file,
+            dst.raw.as_mut_ptr().cast(),
+            F2B_BLK_BYTES,
+            (b * (F2B_BLK_BYTES as u64)) as i64,
+            false,
         )
     };
-    if rs == SiftStatus::Ok {
+    if rs.is_ok() {
         *last = b;
         #[cfg(feature = "testing")]
         if !p.probe.quiet {
@@ -225,7 +218,7 @@ unsafe fn prcb(
         let file = (*col).file;
         let tag_ptr = &mut (*col).tag[s];
         let data_ptr = &mut (*col).data[s];
-        let rs = prb(&mut *p, file, b, tag_ptr, data_ptr, err);
+        let rs = crate::status_of(err, prb(&mut *p, file, b, tag_ptr, data_ptr));
         if rs != SiftStatus::Ok {
             Err(rs)
         } else {
@@ -350,7 +343,10 @@ unsafe extern "C" fn plb_cb(a: *mut c_void, m: i64) -> u32 {
                     let file = (*p).mem.file;
                     let mut last_v = (*p).last[lvu];
                     let mut fence = (*p).fences[lvu];
-                    crate::try_status!(prb(&mut *p, file, blk_no, &mut last_v, &mut fence, eb));
+                    crate::try_status!(crate::status_of(
+                        eb,
+                        prb(&mut *p, file, blk_no, &mut last_v, &mut fence)
+                    ));
                     (*p).last[lvu] = last_v;
                     (*p).fences[lvu] = fence;
                     &raw const (*p).fences[lvu]
@@ -396,8 +392,8 @@ unsafe extern "C" fn pcls_cb(a: *mut crate::scope::store::structs::CScopeParts) 
             sift_pg_file_close(p.ords.file);
         }
         let cx = sift_pg_mcxt_of(a);
-        let mut eb = SiftErrBuf::default();
-        let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
+        let _eb = SiftErrBuf::default();
+        sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
     }
 }
 fn pil(p: &mut PPages) {
@@ -579,9 +575,9 @@ unsafe fn emit_member_span(
     p: &mut PPages,
     sp: SiftScopeMemberSpanC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if p.sref.npairs == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if sp.end - sp.first == 1 {
             p.sref.nsingle += 1;
@@ -600,10 +596,10 @@ unsafe fn emit_member_span(
         if (p.sref.nmembers as usize).is_multiple_of(F2B_FAN) {
             let blk = p.mem.data[0];
             let mem_ptr = &raw mut p.mem;
-            return crate::status_of(&mut *err, pwb(p, &mut *mem_ptr, &blk));
+            return pwb(p, &mut *mem_ptr, &blk);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
     pairs: *mut c_void,
@@ -721,13 +717,9 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
             for i in 0..cnt_lv {
                 let n = (F2B_FAN as u32).min(cnt_prev - i * (F2B_FAN as u32));
                 let mut tmp = PBlk::default();
-                crate::try_status!(prb(
-                    p,
-                    mfile,
-                    base_prev + u64::from(i),
-                    &mut ls,
-                    &mut tmp,
-                    &mut *err
+                crate::try_status!(crate::status_of(
+                    &mut *err,
+                    prb(p, mfile, base_prev + u64::from(i), &mut ls, &mut tmp)
                 ));
                 let last_id = (*tmp
                     .raw

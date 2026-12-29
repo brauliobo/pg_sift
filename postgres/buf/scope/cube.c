@@ -355,32 +355,6 @@ SiftStatus sift_pg_cube_scope_meta_fit(void *p_0, void *p_1, SiftErrBuf *err) { 
 		if (old != NULL) \
 			MemoryContextSwitchTo(old); \
 	)
-SiftStatus sift_pg_cube_memory_context_switch_to(void *p_0, void *p_1, void *p_2, uint32 n_1, SiftErrBuf *err) {
-	CUBE_IN_CONTEXT(
-		src->head(src->arg, n_1, p_1);
-	); }
-SiftStatus sift_pg_cube_memory_context_switch_to_12_1(void *p_0, void *p_1, void *p_2, uint32 n_1, SiftErrBuf *err) {
-	CUBE_IN_CONTEXT(
-		src->cube(src->arg, n_1, p_1);
-	); }
-SiftStatus sift_pg_cube_memory_context_switch_to_12_2(void *p_0, void *p_1, void *p_2, void *p_3, uint32 n_1, SiftErrBuf *err) {
-	CUBE_IN_CONTEXT(
-		src->rows(src->arg, n_1, p_1, p_3);
-	); }
-SiftStatus sift_pg_cube_memory_context_switch_to_12_3(void *p_0, void *p_1, void *p_2, uint32 n_1, uint32 *n_2, bool *b_0, SiftErrBuf *err) {
-	CUBE_IN_CONTEXT(
-		if (((*b_0) = (src != NULL && src->runs != NULL)))
-			(*n_2) = src->runs(src->arg, n_1, p_1);
-	); }
-SiftStatus sift_pg_cube_memory_context_switch_to_12_4(void *p_0, void *p_1, void *p_2, uint32 n_1, uint32 *n_2, uint32 n_3, uint32 n_4, SiftErrBuf *err) {
-	CUBE_IN_CONTEXT(
-		(*n_2) = src->tail_ring(src->arg, n_1, n_3, n_4, p_1);
-	); }
-SiftStatus sift_pg_cube_memory_context_switch_to_12_5(void *p_0, void *p_1, void *p_2, void *p_3, uint32 n_1, uint32 n_2, uint32 n_3, bool *b_0, SiftErrBuf *err) {
-	CUBE_IN_CONTEXT(
-		if (((*b_0) = (src->member_mask != NULL)))
-			src->member_mask(src->arg, p_1, n_1, n_2, n_3, p_3);
-	); }
 SiftStatus sift_pg_cube_memory_context_switch_to_12_6(void *p_0, void *p_2, void *p_3, uint32 n_1, uint32 n_2, bool *b_0, SiftErrBuf *err) {
 	CUBE_IN_CONTEXT(
 		(*b_0) = src->part_preagg(src->arg, n_1, n_2, sift_f2a_preagg_emit_cell, p_3);
@@ -400,7 +374,6 @@ SiftStatus sift_pg_cube_scope_spill_window(void *p_0, void *p_1, void *p_2, uint
 		dst->raw_len += blk;
 	); }
 SiftStatus sift_pg_cube_scope_spill_read_block(void *p_0, void *p_1, void *p_2, void *p_3, uint32 n_1, uint32 n_2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_scope_spill_read_block(p_0, n_1, n_2, p_1, p_2, p_3)); }
-SiftStatus sift_pg_cube_read(void *p_0, void *p_1, uint64 u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(((const SiftScopeSection *) p_0)->read(((const SiftScopeSection *) p_0)->arg, u_0, u_1, p_1)); }
 SiftStatus sift_pg_cube_nblks(void *p_0, void **p_1, uint64 *u_0, uint32 *n_1, uint32 *n_2, uint32 *n_3, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		SiftScopeSpill *s = p_0;
 		(*n_1) = s->nblks;
@@ -409,20 +382,12 @@ SiftStatus sift_pg_cube_nblks(void *p_0, void **p_1, uint64 *u_0, uint32 *n_1, u
 		(*u_0) = s->raw_len;
 		(*p_1) = s->wbuf;
 	); }
-SiftStatus sift_pg_cube_value_15_0(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(((void (*) (void *)) p_0) (p_1)); }
 SiftStatus sift_pg_cube_sift_scope_gran_ref(void *p_0, void *p_1, void *p_2, void **p_3, SiftErrBuf *err) { SIFT_LEAF_TRY(*(SiftScopeGranRef *) (*p_3) = ((SiftJoinRefFn) p_0) (p_1, *(const SiftScopeGranRef *) p_2)); }
-SiftStatus sift_pg_cube_sift_mpost_hit_cb(void *p_0, void *p_1, int64 i_0, uint32 n_1, SiftErrBuf *err) { SIFT_LEAF_TRY(((SiftMpostHitCb) p_0) (p_1, i_0, n_1)); }
 SiftStatus sift_pg_cube_sift_pair_diff_cb(void *p_0, void *p_1, int64 i_0, int64 i_1, uint64 u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(((SiftPairDiffCb) p_0) (p_1, i_0, i_1, u_0, u_1)); }
-SiftStatus sift_pg_cube_value_15_5(void *p_0, void *p_1, int64 i_0, int64 i_1, SiftErrBuf *err) { SIFT_LEAF_TRY(((void (*) (void *, int64, int64)) p_0) (p_1, i_0, i_1)); }
 SiftStatus sift_pg_cube_sift_f2_gate(SiftErrBuf *err) { SIFT_LEAF_TRY(SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_EM)); }
 SiftStatus sift_pg_cube_colz_require(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_colz_require(SIFT_CC_ALG_LZ4, p_0)); }
 SiftStatus sift_pg_cube_sift_scope_merge_keys_fn(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, void *p_5, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(((SiftScopeMergeKeysFn) p_0) (p_1, p_2, b_0, p_3, p_4, p_5)); }
 SiftStatus sift_pg_cube_sift_scope_merge_months_fn(void *p_0, void *p_1, void *p_2, SiftErrBuf *err) { SIFT_LEAF_TRY(((SiftScopeMergeMonthsFn) p_0) (p_1, p_2)); }
-SiftStatus sift_pg_cube_range_done(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(((const SiftScopeMergeJob *) p_0)->range_done()); }
-SiftStatus sift_pg_cube_await_ranges(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(((const SiftScopeMergeJob *) p_0)->await_ranges(p_0, ((const SiftScopeMergeJob *) p_0)->range_arg)); }
-SiftStatus sift_pg_cube_borrow(void *p_0, void *p_1, uint64 u_0, uint64 u_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*b_0) = ((SiftScopeWrite *) p_0)->borrow(((SiftScopeWrite *) p_0)->arg, p_1, u_0, u_1)); }
-SiftStatus sift_pg_cube_write(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(((const SiftScopePartSource *) p_0)->write(((const SiftScopePartSource *) p_0)->arg, p_1)); }
-SiftStatus sift_pg_cube_write_owners(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(((const SiftScopePartSource *) p_0)->write_owners(((const SiftScopePartSource *) p_0)->arg, p_1)); }
 SiftStatus sift_pg_cube_rebuild_cost(void *p_0, void *p_1, uint64 u_0, uint64 u_1, uint32 n_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*b_0) = ((const SiftScopeBuildSpec *) p_0)->rebuild_cost != NULL &&
 						   ((const SiftScopeBuildSpec *) p_0)
 							   ->rebuild_cost(((const SiftScopeBuildSpec *) p_0)->rebuild_arg, p_1, n_1, u_0, u_1));

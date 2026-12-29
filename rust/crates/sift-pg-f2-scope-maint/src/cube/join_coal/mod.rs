@@ -28,7 +28,7 @@ use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err};
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_pg_base::guard::opt_slice;
 pub(crate) mod merge_l2;
 use crate::f2::consts::SIFT_SCOPE_L1_MIN;
@@ -118,7 +118,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 dr.bloom_off = blkr.len as u32;
                 let bytes_len = (nmembers as usize) * size_of::<i64>();
                 let slice = core::slice::from_raw_parts(members.cast::<u8>(), bytes_len);
-                crate::call_host_ptr(|err| si_append(blk.cast(), slice, err))?;
+                si_append(blk.cast(), slice)?;
                 dr.bloom_len = bytes_len as u32;
             } else if nmembers <= L1_JOIN_MEMBERS_CAP {
                 let nb = sift_bloom_blocks(nmembers);
@@ -128,7 +128,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 for &mem in opt_slice(members, nmembers as usize) {
                     sift_bloom_add(bits.as_mut_ptr().cast::<c_char>(), nb, mem);
                 }
-                crate::call_host_ptr(|err| si_append(blk.cast(), &bits, err))?;
+                si_append(blk.cast(), &bits)?;
                 dr.bloom_len = blen as u32;
                 dr.flags |= SIFT_L1_HAS_BLOOM;
             }
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
             }
             dr.bloom_off = blkr.len as u32;
             let slice = core::slice::from_raw_parts(raw_bloom.cast::<u8>(), raw_bloom_len as usize);
-            crate::call_host_ptr(|err| si_append(blk.cast(), slice, err))?;
+            si_append(blk.cast(), slice)?;
             dr.bloom_len = raw_bloom_len;
             dr.flags |= SIFT_L1_HAS_BLOOM;
         }

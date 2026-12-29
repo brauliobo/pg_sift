@@ -15,7 +15,6 @@ use crate::f2::cube::wire::{put_pod, si_append};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::meas_mask::SIFT_SCOPE_MEAS_WORDS;
 #[inline]
 fn mm_next(m: &mut SiftMeasMaskC) -> Option<u32> {
@@ -30,19 +29,19 @@ pub unsafe fn sift_rs_f2a_em_dm_encode(
     out: *mut c_void,
     len_out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if dm.is_null() {
             {
                 *len_out = 0
             };
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let dmr = &*dm;
         if !dmr.valid || dmr.day_mask == 0 {
             {
                 *len_out = 0
             };
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let lim = nmeas.min(SIFT_SCOPE_MEAS_CAP);
         let mut full = SiftMeasMaskC::default();
@@ -100,22 +99,21 @@ pub unsafe fn sift_rs_f2a_em_dm_encode(
             }
             SIFT_EM_DM_WIDE_LEN
         };
-        let st = si_append(out, &buf, err);
+        let st = si_append(out, &buf);
         if st.is_ok() {
             {
                 *len_out = ret_len
             };
         }
         st
-    })
+    }
 }
 pub(crate) unsafe fn em_dm_wire_len_inner(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     entry_dmlen: u8,
     len_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     let slen = unsafe { sift_f2a_section_len(sec) };
     if entry_dmlen < SIFT_EM_DM_WIDE_LEN {
         *len_out = u32::from(entry_dmlen);
@@ -125,15 +123,7 @@ pub(crate) unsafe fn em_dm_wire_len_inner(
         return Ok(false);
     }
     let mut wlen = 0u16;
-    let st = unsafe {
-        crate::status_of(
-            err,
-            sift_f2a_bytes_read(sec, off, 2, ptr::from_mut(&mut wlen).cast()),
-        )
-    };
-    if !st.is_ok() {
-        return Err(st);
-    }
+    unsafe { sift_f2a_bytes_read(sec, off, 2, ptr::from_mut(&mut wlen).cast()) }?;
     let min_hdr = (size_of::<u16>() + size_of::<u32>() + size_of::<u16>()) as u16;
     if wlen < min_hdr || usize::from(wlen) > SIFT_EM_DM_WIRE_BYTES || u64::from(wlen) > slen - off {
         return Ok(false);
@@ -374,7 +364,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
     unknown_out: *mut bool,
     ret_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         {
             *any_row_out = false;
             *present_mask_out = SiftMeasMaskC::default();
@@ -385,32 +375,24 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
         let em_sec = sift_f2a_meta_em_sec(m.cast());
         let mut hdr = SiftScopeEntityMonthHeaderC::default();
         let mut opened = false;
-        let st = crate::status_of(err, sift_f2a_em_open_sec_hdr(em_sec, &mut hdr, &mut opened));
+        let st = sift_f2a_em_open_sec_hdr(em_sec, &mut hdr, &mut opened);
         if !st.is_ok() || !opened {
             return st;
         }
         let mo_lo = scope_month_of(sift_scope_day_start(day_lo));
         let mo_hi = scope_month_of(sift_scope_day_start(day_hi));
         let mut at = 0u32;
-        crate::try_status!({
-            crate::status_of(
-                err,
-                sift_f2a_em_find_entity(em_sec, &hdr, entity_id, &mut at),
-            )
-        });
+        { sift_f2a_em_find_entity(em_sec, &hdr, entity_id, &mut at) }?;
         let mut present = SiftMeasMaskC::default();
         let mut skip = SiftMeasMaskC::default();
         let mut any_row = false;
         let ent_sz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
         while at < hdr.nentries {
-            let e: SiftScopeEntityMonthEntryC = match crate::f2::cube::read_pod(
-                em_sec,
-                hdr.entries_off + u64::from(at) * ent_sz,
-                err,
-            ) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let e: SiftScopeEntityMonthEntryC =
+                match crate::f2::cube::read_pod(em_sec, hdr.entries_off + u64::from(at) * ent_sz) {
+                    Ok(v) => v,
+                    Err(e) => return Err(e),
+                };
             if e.entity_id != entity_id {
                 break;
             }
@@ -436,33 +418,25 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
                 let mut dmbuf = [0u8; SIFT_EM_DM_WIRE_BYTES];
                 let mut dm_bytes = 0u32;
                 let dm_off = hdr.cubes_off + e.cube_off + u64::from(e.cube_len);
-                let fit = match em_dm_wire_len_inner(
-                    em_sec,
-                    dm_off,
-                    e.day_mask_len,
-                    &mut dm_bytes,
-                    err,
-                ) {
+                let fit = match em_dm_wire_len_inner(em_sec, dm_off, e.day_mask_len, &mut dm_bytes)
+                {
                     Ok(v) => v,
-                    Err(st) => return st,
+                    Err(e) => return Err(e),
                 };
                 if !fit || (dm_bytes as usize) > dmbuf.len() {
                     {
                         *unknown_out = true
                     };
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
-                crate::try_status!({
-                    crate::status_of(
-                        err,
-                        sift_f2a_bytes_read(
-                            em_sec,
-                            dm_off,
-                            u64::from(dm_bytes),
-                            dmbuf.as_mut_ptr().cast(),
-                        ),
+                {
+                    sift_f2a_bytes_read(
+                        em_sec,
+                        dm_off,
+                        u64::from(dm_bytes),
+                        dmbuf.as_mut_ptr().cast(),
                     )
-                });
+                }?;
                 let mut dm = core::mem::MaybeUninit::<SiftEmDayMasksC>::zeroed();
                 if !{
                     sift_em_dm_decode(
@@ -475,7 +449,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
                     {
                         *unknown_out = true
                     };
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 let dm = dm.assume_init();
                 if (dm.day_mask & want_bits) != 0 {
@@ -489,26 +463,23 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
                     }
                 }
             } else if w0 == mo_d0 && w1 == mo_d1 {
-                crate::try_status!({
-                    crate::status_of(
-                        err,
-                        sift_f2a_em_read_cube_presence(
-                            m,
-                            &hdr,
-                            &e,
-                            meas_mask,
-                            true,
-                            &mut any_row,
-                            &mut present,
-                            &mut skip,
-                        ),
+                {
+                    sift_f2a_em_read_cube_presence(
+                        m,
+                        &hdr,
+                        &e,
+                        meas_mask,
+                        true,
+                        &mut any_row,
+                        &mut present,
+                        &mut skip,
                     )
-                });
+                }?;
             } else {
                 {
                     *unknown_out = true
                 };
-                return SiftStatus::Ok;
+                return Ok(());
             }
             if mm_any(mm_and(skip, meas_mask)) {
                 break;
@@ -529,6 +500,6 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
             *skip_mask_out = skip;
             *ret_out = any_row;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

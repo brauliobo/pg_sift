@@ -50,6 +50,19 @@ pub fn check_status(status: sift_abi::SiftStatus) -> Result<(), sift_abi::SiftSt
 }
 #[cfg(feature = "host-pg")]
 #[inline]
+pub unsafe fn pg_try_fn(
+    rel: *mut sift_abi::HostRel,
+    f: impl FnOnce() -> Result<(), sift_host::SiftError>,
+) {
+    unsafe { sift_pg_base::pg::frame::pg_result(rel, f) }
+}
+#[cfg(feature = "host-pg")]
+#[inline]
+pub unsafe fn cast_fn_ptr<F: Copy>(p: *const core::ffi::c_void) -> F {
+    unsafe { core::ptr::read((&raw const p).cast::<F>()) }
+}
+#[cfg(feature = "host-pg")]
+#[inline]
 pub fn call_host_ptr(
     f: impl FnOnce(*mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
 ) -> Result<(), sift_host::SiftError> {

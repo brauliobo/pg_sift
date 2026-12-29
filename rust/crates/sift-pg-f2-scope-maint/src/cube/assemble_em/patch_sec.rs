@@ -42,42 +42,40 @@ unsafe fn sec_key_bound(
     upper: bool,
     pos_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let (mut hi, rsz) = (nrec, u64::from(rec_size));
-        let read_ko = |idx: u32| -> Result<u32, SiftStatus> {
-            unsafe { crate::f2::cube::read_pod(sec, recs_off + u64::from(idx) * rsz, err) }
-        };
-        if lo < nrec {
-            let ko = sift_pg_base::try_status!(value, read_ko(lo));
-            if (!upper && ko >= key_ord) || (upper && ko > key_ord) {
-                *pos_out = lo;
-                return SiftStatus::Ok;
-            }
-            if upper && ko == key_ord {
-                let mut p = lo + 1;
-                while p < nrec && p - lo < 8 {
-                    let ko = sift_pg_base::try_status!(value, read_ko(p));
-                    if ko > key_ord {
-                        *pos_out = p;
-                        return SiftStatus::Ok;
-                    }
-                    p += 1;
+    let (mut hi, rsz) = (nrec, u64::from(rec_size));
+    let read_ko = |idx: u32| -> Result<u32, sift_host::SiftError> {
+        unsafe { crate::f2::cube::read_pod(sec, recs_off + u64::from(idx) * rsz) }
+    };
+    if lo < nrec {
+        let ko = read_ko(lo)?;
+        if (!upper && ko >= key_ord) || (upper && ko > key_ord) {
+            *pos_out = lo;
+            return Ok(());
+        }
+        if upper && ko == key_ord {
+            let mut p = lo + 1;
+            while p < nrec && p - lo < 8 {
+                let ko = read_ko(p)?;
+                if ko > key_ord {
+                    *pos_out = p;
+                    return Ok(());
                 }
-                lo = p;
+                p += 1;
             }
+            lo = p;
         }
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let ko = sift_pg_base::try_status!(value, read_ko(mid));
-            if ko < key_ord || (upper && ko == key_ord) {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
+    }
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let ko = read_ko(mid)?;
+        if ko < key_ord || (upper && ko == key_ord) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
         }
-        *pos_out = lo;
-        SiftStatus::Ok
-    })
+    }
+    *pos_out = lo;
+    Ok(())
 }
 pub(super) unsafe fn patch_desc_section(
     out: *mut SiftScopeWriteC,
@@ -174,7 +172,9 @@ pub(super) unsafe fn patch_desc_section(
             crate::try_status!(stream_old_recs(cur, lo.saturating_sub(cur), &mut new_nrec));
             while pi < pat_nrec {
                 let ko: u32 =
-                    match crate::f2::cube::read_pod(pat_sec, pat_roff + u64::from(pi) * rsz, err) {
+                    match crate::f2::cube::read_pod(pat_sec, pat_roff + u64::from(pi) * rsz)
+                        .map_err(|e| crate::status_of(err, Err(e)))
+                    {
                         Ok(v) => v,
                         Err(st) => return st,
                     };
@@ -381,14 +381,13 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
                 cur = hi;
             }
             while pi < pat_nentries {
-                let mut pe: SiftScopePartContribEntryC = match crate::f2::cube::read_pod(
-                    pat_sec,
-                    pat_dir_off + u64::from(pi) * esz,
-                    err,
-                ) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let mut pe: SiftScopePartContribEntryC =
+                    match crate::f2::cube::read_pod(pat_sec, pat_dir_off + u64::from(pi) * esz)
+                        .map_err(|e| crate::status_of(err, Err(e)))
+                    {
+                        Ok(v) => v,
+                        Err(st) => return st,
+                    };
                 if pe.key_ord < ord {
                     pi += 1;
                     continue;

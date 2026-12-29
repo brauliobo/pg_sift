@@ -218,19 +218,14 @@ pub(crate) unsafe fn view_l1_node_span(
     nd: *const SiftScopeL1NodeC,
     rel_off: u32,
     len: u32,
-    err: *mut SiftErrBuf,
-) -> Result<(*mut c_char, *const c_char), SiftStatus> {
+) -> Result<(*mut c_char, *const c_char), sift_host::SiftError> {
     unsafe {
         let mut l1b = 0u64;
-        crate::check_status(crate::status_of(
-            err,
-            sift_rs_f2a_scope_l1_base(old, nd, &mut l1b),
-        ))?;
+        sift_rs_f2a_scope_l1_base(old, nd, &mut l1b)?;
         crate::f2::cube::bytes_view(
             ptr::from_ref(&(*old).l1),
             l1b + u64::from(rel_off),
             u64::from(len),
-            err,
         )
     }
 }
@@ -392,7 +387,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
                     sift_f2a_scope_root_at(old, k, &mut root)
                 ));
                 for v in 0..root.l1_count {
-                    let nd1 = match crate::f2::cube::scope_node_at_val(old, root.l1_first + v, err)
+                    let nd1 = match crate::f2::cube::scope_node_at_val(old, root.l1_first + v)
+                        .map_err(|e| crate::status_of(err, Err(e)))
                     {
                         Ok(v) => v,
                         Err(st) => return st,

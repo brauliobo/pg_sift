@@ -421,23 +421,15 @@ pub(crate) unsafe fn sift_pg_register_latest_snap(
 pub(crate) unsafe fn sift_pg_w5a_latest_snap(
     out: &mut *mut sift_abi::HostSnap,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_p0 = core::ptr::null_mut();
-        let st = unsafe { storage::sift_f2s_pg_get_latest_snapshot(&raw mut a_p0, err) };
-        *out = a_p0;
-        st
+    sift_pg_base::guard::call_host(|err| unsafe {
+        storage::sift_f2s_pg_get_latest_snapshot(out, err)
     })
 }
 pub(crate) unsafe fn sift_pg_w6b_latest_snapshot(
     out: &mut *mut sift_abi::HostSnap,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_p0 = core::ptr::null_mut();
-        let st = unsafe {
-            storage::sift_f2s_pg_register_snapshot_w6b_latest_snapshot(&raw mut a_p0, err)
-        };
-        *out = a_p0;
-        st
+    sift_pg_base::guard::call_host(|err| unsafe {
+        storage::sift_f2s_pg_register_snapshot_w6b_latest_snapshot(out, err)
     })
 }
 pub(crate) unsafe fn sift_pg_w6b_tx_snapshot(
@@ -455,12 +447,8 @@ pub(crate) unsafe fn sift_pg_w5b_maint_snap(
     reg: bool,
     out: &mut *mut sift_abi::HostSnap,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_p0 = core::ptr::null_mut();
-        let st =
-            unsafe { storage::sift_f2s_pg_vacuum_maint_snap(u64::from(reg), &raw mut a_p0, err) };
-        *out = a_p0;
-        st
+    sift_pg_base::guard::call_host(|err| unsafe {
+        storage::sift_f2s_pg_vacuum_maint_snap(u64::from(reg), out, err)
     })
 }
 /* ---- Plan / Store / Readiness / Maint / Granule / DV / L0 / KeyStore / Par ---- */

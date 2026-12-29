@@ -12,9 +12,9 @@ use crate::host::sift_f2_pull_stats;
 use crate::shared::{CSiftAggStreamIn, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftVec};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::SiftStatus;
 use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 unsafe fn unpack_elem_var_const(
     q: *const c_void,
@@ -398,8 +398,7 @@ pub(crate) unsafe fn xtest_materialize_rem(
     b: &CSiftF2ExtBatch,
     ev: &mut [[CSiftVec; UN_XELEM_COLS]; UN_XSTREAMS],
     rem: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let x = &*u.x;
         for s in 0..(u.nst.max(0) as usize) {
@@ -429,22 +428,19 @@ pub(crate) unsafe fn xtest_materialize_rem(
             for pc in 0..nchild {
                 let c = u.st[s].child_slot[pc] as usize;
                 if ev[s][c].r#type == SVEC_DICT32 {
-                    crate::try_status!(crate::status_of(
-                        err,
-                        unnest_materialize_dict_inner(
-                            u,
-                            s as i32,
-                            c as i32,
-                            es,
-                            lo,
-                            hi,
-                            &mut ev[s][c]
-                        )
-                    ));
+                    unnest_materialize_dict_inner(
+                        u,
+                        s as i32,
+                        c as i32,
+                        es,
+                        lo,
+                        hi,
+                        &mut ev[s][c],
+                    )?;
                 }
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(crate) unsafe fn decide_tests(
@@ -479,7 +475,10 @@ pub(crate) unsafe fn decide_tests(
             let handled = xtest_eval_inner(u, b, &in_arr);
             let rem = ((1u32 << nt) - 1) & !handled;
             if rem != 0 {
-                crate::try_status!(xtest_materialize_rem(u, b, &mut ev, rem, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    xtest_materialize_rem(u, b, &mut ev, rem)
+                ));
                 crate::try_status!(crate::status_of(
                     err,
                     u_pg_row_tests_eval(u, in_arr.as_ptr(), rem)

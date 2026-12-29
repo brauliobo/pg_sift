@@ -17,14 +17,10 @@ unsafe fn sift_f2a_test_probed_pairmap(
 ) -> *mut SiftScopePairMapC {
     unsafe {
         let mut cx = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let _ = crate::status_of(
-            &mut eb,
-            super::abi::sift_f2a_allocset_exact_create(
-                crate::host::sift_r3_current_mcxt(),
-                c"scope probe test".as_ptr(),
-                &mut cx,
-            ),
+        let _ = super::abi::sift_f2a_allocset_exact_create(
+            crate::host::sift_r3_current_mcxt(),
+            c"scope probe test".as_ptr(),
+            &mut cx,
         );
         let mut mem: sift_pg_base::abi::engine::CMemTracker = FromZeros::new_zeroed();
         crate::host::sift_mem_init_sub(
@@ -316,26 +312,20 @@ fn scenario_ceilings(t: &mut TCheck) {
         m.monthmap.read = (sparse_read as *const u8).cast();
         m.monthmap.arg = (&raw const sp).cast_mut().cast();
         let mut nm = 0u32;
-        let _ = crate::status_of(
-            &mut eb,
-            super::topk::monthmap::sift_rs_f2a_scope_monthmap_nmonths(
-                (&raw const m),
-                &recs[1].root,
-                &mut nm,
-            ),
+        let _ = super::topk::monthmap::sift_rs_f2a_scope_monthmap_nmonths(
+            (&raw const m),
+            &recs[1].root,
+            &mut nm,
         );
         t.chk(nm == 1, "64-bit monthmap nmonths");
         let mut got_bk: [SiftScopeMonthBucketC; 1] = FromZeros::new_zeroed();
         let mut nbk = 0u32;
-        let _ = crate::status_of(
-            &mut eb,
-            super::topk::monthmap::sift_rs_f2a_scope_monthmap_buckets(
-                (&raw const m),
-                &recs[1].root,
-                got_bk.as_mut_ptr(),
-                1,
-                &mut nbk,
-            ),
+        let _ = super::topk::monthmap::sift_rs_f2a_scope_monthmap_buckets(
+            (&raw const m),
+            &recs[1].root,
+            got_bk.as_mut_ptr(),
+            1,
+            &mut nbk,
         );
         t.chk(
             nbk == 1 && got_bk[0].month_id == 202_601,
@@ -343,16 +333,13 @@ fn scenario_ceilings(t: &mut TCheck) {
         );
         let mut got_ords = [0u32; 4];
         let mut ng = 0u32;
-        let _ = crate::status_of(
-            &mut eb,
-            super::topk::rings::sift_rs_f2a_scope_monthmap_granules(
-                (&raw const m),
-                &recs[1].root,
-                202_601,
-                got_ords.as_mut_ptr(),
-                4,
-                &mut ng,
-            ),
+        let _ = super::topk::rings::sift_rs_f2a_scope_monthmap_granules(
+            (&raw const m),
+            &recs[1].root,
+            202_601,
+            got_ords.as_mut_ptr(),
+            4,
+            &mut ng,
         );
         t.chk(
             ng == 2 && got_ords[0] == 1 && got_ords[1] == 3,
@@ -390,7 +377,6 @@ fn scenario_ceilings(t: &mut TCheck) {
 fn scenario_probed(t: &mut TCheck) {
     unsafe {
         const N: usize = 3000;
-        let mut eb = SiftErrBuf::default();
         let mut pairs = Vec::with_capacity(N);
         for _ in 0..N {
             pairs.push(SiftScopeMemberKeyC {
@@ -407,17 +393,11 @@ fn scenario_probed(t: &mut TCheck) {
             let (mut lo, mut hi, mut has) = (0u64, 0u64, false);
             let (mut plo, mut phi, mut phas) = (0u64, 0u64, false);
             {
-                let _ = crate::status_of(
-                    &mut eb,
-                    super::pairmap::diff::sift_rs_f2a_spm_find(
-                        held, member, &mut lo, &mut hi, &mut has,
-                    ),
+                let _ = super::pairmap::diff::sift_rs_f2a_spm_find(
+                    held, member, &mut lo, &mut hi, &mut has,
                 );
-                let _ = crate::status_of(
-                    &mut eb,
-                    super::pairmap::diff::sift_rs_f2a_spm_find(
-                        probed, member, &mut plo, &mut phi, &mut phas,
-                    ),
+                let _ = super::pairmap::diff::sift_rs_f2a_spm_find(
+                    probed, member, &mut plo, &mut phi, &mut phas,
                 );
             }
             t.chk(
@@ -429,45 +409,30 @@ fn scenario_probed(t: &mut TCheck) {
                     let (mut hk, mut pord, mut pk) = (0i64, 0u32, 0i64);
                     {
                         let hord = *(*held).key_ordinals.add((lo + q) as usize);
-                        let _ = crate::status_of(
-                            &mut eb,
-                            super::pairmap::sift_rs_f2a_spm_key_of(held, hord, &mut hk),
+                        let _ = super::pairmap::sift_rs_f2a_spm_key_of(held, hord, &mut hk);
+                        let _ = super::pairmap::sift_rs_f2a_spm_ordinal_at(
+                            &*probed,
+                            plo + q,
+                            &mut pord,
                         );
-                        let _ = crate::status_of(
-                            &mut eb,
-                            super::pairmap::sift_rs_f2a_spm_ordinal_at(
-                                &*probed,
-                                plo + q,
-                                &mut pord,
-                            ),
-                        );
-                        let _ = crate::status_of(
-                            &mut eb,
-                            super::pairmap::sift_rs_f2a_spm_key_of(probed, pord, &mut pk),
-                        );
+                        let _ = super::pairmap::sift_rs_f2a_spm_key_of(probed, pord, &mut pk);
                     }
                     t.chk(hk == pk, "probed key mismatch");
                 }
             }
             let (mut hpk, mut ppk) = (0i64, 0i64);
             {
-                let _ = crate::status_of(
-                    &mut eb,
-                    super::pairmap::diff::sift_rs_f2a_spm_primary_key(
-                        held,
-                        member,
-                        ptr::null_mut(),
-                        &mut hpk,
-                    ),
+                let _ = super::pairmap::diff::sift_rs_f2a_spm_primary_key(
+                    held,
+                    member,
+                    ptr::null_mut(),
+                    &mut hpk,
                 );
-                let _ = crate::status_of(
-                    &mut eb,
-                    super::pairmap::diff::sift_rs_f2a_spm_primary_key(
-                        probed,
-                        member,
-                        ptr::null_mut(),
-                        &mut ppk,
-                    ),
+                let _ = super::pairmap::diff::sift_rs_f2a_spm_primary_key(
+                    probed,
+                    member,
+                    ptr::null_mut(),
+                    &mut ppk,
                 );
             }
             t.chk(hpk == ppk, "probed primary_key mismatch");
@@ -478,23 +443,17 @@ fn scenario_probed(t: &mut TCheck) {
             while width < 40 {
                 let (mut hh, mut ph) = (false, false);
                 {
-                    let _ = crate::status_of(
-                        &mut eb,
-                        super::pairmap::diff::sift_rs_f2a_spm_range_hits(
-                            held,
-                            lo,
-                            lo + width,
-                            &mut hh,
-                        ),
+                    let _ = super::pairmap::diff::sift_rs_f2a_spm_range_hits(
+                        held,
+                        lo,
+                        lo + width,
+                        &mut hh,
                     );
-                    let _ = crate::status_of(
-                        &mut eb,
-                        super::pairmap::diff::sift_rs_f2a_spm_range_hits(
-                            probed,
-                            lo,
-                            lo + width,
-                            &mut ph,
-                        ),
+                    let _ = super::pairmap::diff::sift_rs_f2a_spm_range_hits(
+                        probed,
+                        lo,
+                        lo + width,
+                        &mut ph,
                     );
                 }
                 t.chk(hh == ph, "probed range_hits mismatch");
@@ -516,42 +475,28 @@ fn scenario_probed(t: &mut TCheck) {
             *(*held).scope_keys.add((*held).nkeys as usize - 1),
         ];
         let mut sub = ptr::null_mut();
-        let _ = crate::status_of(
-            &mut eb,
-            super::pairmap::sift_rs_f2a_spm_probed_subset(&*probed, want.as_ptr(), 3, &mut sub),
-        );
+        let _ = super::pairmap::sift_rs_f2a_spm_probed_subset(&*probed, want.as_ptr(), 3, &mut sub);
         let sub_nkeys = (*sub).nkeys;
         t.chk(sub_nkeys <= 3, "probed subset nkeys");
         for member in -5i64..2200 {
             let mut it = super::empty_owners();
             {
-                let _ = crate::status_of(
-                    &mut eb,
-                    super::pairmap::diff::sift_rs_f2a_spm_owners(sub, member, &mut it),
-                );
+                let _ = super::pairmap::diff::sift_rs_f2a_spm_owners(sub, member, &mut it);
             }
             let (mut count, mut exp) = (0u32, 0u32);
             loop {
                 let (mut ord, mut has) = (0u32, false);
                 {
-                    let _ = crate::status_of(
-                        &mut eb,
-                        super::pairmap::diff::sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has),
-                    );
+                    let _ = super::pairmap::diff::sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has);
                 }
                 if !has {
                     break;
                 }
                 let (mut sk, mut owns) = (0i64, false);
                 {
-                    let _ = crate::status_of(
-                        &mut eb,
-                        super::pairmap::sift_rs_f2a_spm_key_of(sub, ord, &mut sk),
-                    );
-                    let _ = crate::status_of(
-                        &mut eb,
-                        super::pairmap::diff::sift_rs_f2a_spm_owns_key(held, member, sk, &mut owns),
-                    );
+                    let _ = super::pairmap::sift_rs_f2a_spm_key_of(sub, ord, &mut sk);
+                    let _ =
+                        super::pairmap::diff::sift_rs_f2a_spm_owns_key(held, member, sk, &mut owns);
                 }
                 t.chk(ord < sub_nkeys && owns, "probed subset owner mismatch");
                 count += 1;
@@ -560,10 +505,8 @@ fn scenario_probed(t: &mut TCheck) {
                 let mut owns = false;
                 {
                     let sk = *(*sub).scope_keys.add(w as usize);
-                    let _ = crate::status_of(
-                        &mut eb,
-                        super::pairmap::diff::sift_rs_f2a_spm_owns_key(held, member, sk, &mut owns),
-                    );
+                    let _ =
+                        super::pairmap::diff::sift_rs_f2a_spm_owns_key(held, member, sk, &mut owns);
                 }
                 if owns {
                     exp += 1;
@@ -577,9 +520,9 @@ fn scenario_probed(t: &mut TCheck) {
                 (*held).nmembers,
                 (*held).npairs
             );
-            let _ = crate::status_of(&mut eb, super::pairmap::sift_rs_f2a_spm_free(sub));
-            let _ = crate::status_of(&mut eb, super::pairmap::sift_rs_f2a_spm_free(probed));
-            let _ = crate::status_of(&mut eb, super::pairmap::sift_rs_f2a_spm_free(held));
+            let _ = super::pairmap::sift_rs_f2a_spm_free(sub);
+            let _ = super::pairmap::sift_rs_f2a_spm_free(probed);
+            let _ = super::pairmap::sift_rs_f2a_spm_free(held);
             s
         };
         t.outl(&line);
@@ -671,37 +614,30 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
                 FromZeros::new_zeroed(),
                 FromZeros::new_zeroed(),
             );
-            let add_all =
-                |dst: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, n: usize, eb: &mut SiftErrBuf| {
-                    let _ = crate::status_of(
-                        eb,
-                        super::cube::ops::sift_rs_f2a_scube_add_rows(
-                            dst,
-                            r,
-                            ptr::null(),
-                            n as u32,
-                            ptr::null(),
-                            ptr::null(),
-                        ),
-                    );
-                };
+            let add_all = |dst: &mut SiftScopeCubeAccC,
+                           r: &SiftScopeRowsC,
+                           n: usize,
+                           _eb: &mut SiftErrBuf| {
+                let _ = super::cube::ops::sift_rs_f2a_scube_add_rows(
+                    dst,
+                    r,
+                    ptr::null(),
+                    n as u32,
+                    ptr::null(),
+                    ptr::null(),
+                );
+            };
             {
-                let _ =
-                    crate::status_of(&mut eb, super::cube::sift_rs_f2a_scube_init(&mut a, shape));
-                let _ =
-                    crate::status_of(&mut eb, super::cube::sift_rs_f2a_scube_init(&mut b, shape));
-                let _ =
-                    crate::status_of(&mut eb, super::cube::sift_rs_f2a_scube_init(&mut ab, shape));
+                let _ = super::cube::sift_rs_f2a_scube_init(&mut a, shape);
+                let _ = super::cube::sift_rs_f2a_scube_init(&mut b, shape);
+                let _ = super::cube::sift_rs_f2a_scube_init(&mut ab, shape);
             }
             add_all(&mut a, &r1, n1, &mut eb);
             add_all(&mut b, &r2, n2, &mut eb);
             add_all(&mut ab, &r1, n1, &mut eb);
             add_all(&mut ab, &r2, n2, &mut eb);
             {
-                let _ = crate::status_of(
-                    &mut eb,
-                    super::cube::ops::sift_rs_f2a_scube_merge(&mut a, &b, ptr::null()),
-                );
+                let _ = super::cube::ops::sift_rs_f2a_scube_merge(&mut a, &b, ptr::null());
             }
             t.chk(
                 a.row_count == ab.row_count && a.row_count == (n1 + n2) as u64,

@@ -274,46 +274,39 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
     grans: &mut *mut u32,
     ng_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *grans = ptr::null_mut();
         *ng_out = 0;
         let p = &*p_ptr;
         let s_ptr = p.s.add(idx as usize);
         let (s, mask) = (&*s_ptr, &*mask_ptr);
         if s.part_gen == 0 || !rmask_want_span(mask, s.base, s.ng) {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut is_dirty = false;
-        let st = crate::status_of(
-            err,
-            sift_rs_f2b_slot_dirty(p_ptr, s_ptr.cast(), &mut is_dirty),
-        );
-        if st != SiftStatus::Ok || !is_dirty {
+        let st = sift_rs_f2b_slot_dirty(p_ptr, s_ptr.cast(), &mut is_dirty);
+        if st.is_err() || !is_dirty {
             return st;
         }
-        let out = crate::f2::scope::store::common::host_alloc_cur(
+        let out = crate::f2::scope::store::common::host_palloc(
             (s.ng.max(1) as usize) * size_of::<u32>(),
             false,
-            err,
-        )
+        )?
         .cast::<u32>();
         if out.is_null() {
-            return SiftStatus::ErrOom;
+            return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
         let mut cnt = 0usize;
         if !s.unseen && !p.need_summary_excl {
             let mut excl = false;
-            let st = crate::status_of(
-                err,
-                sift_pg_over_dv_meta_excludes(p_ptr, s_ptr, &p.gone_span, &mut excl),
-            );
-            if st != SiftStatus::Ok {
+            let st = sift_pg_over_dv_meta_excludes(p_ptr, s_ptr, &p.gone_span, &mut excl);
+            if st.is_err() {
                 sift_host_free(out);
                 return st;
             }
             if !excl {
-                let st = crate::status_of(err, sift_pg_over_slot_dv(p_ptr, s_ptr.cast()));
-                if st != SiftStatus::Ok {
+                let st = sift_pg_over_slot_dv(p_ptr, s_ptr.cast());
+                if st.is_err() {
                     sift_host_free(out);
                     return st;
                 }
@@ -334,22 +327,19 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
             }
         } else if !s.unseen {
             let mut dir = ptr::null();
-            let st = crate::status_of(err, sift_pg_over_slot_gdir(p_ptr, s_ptr.cast(), &mut dir));
-            if st != SiftStatus::Ok {
+            let st = sift_pg_over_slot_gdir(p_ptr, s_ptr.cast(), &mut dir);
+            if st.is_err() {
                 sift_host_free(out);
                 return st;
             }
             let mut any_excl = false;
-            let st = crate::status_of(
-                err,
-                sift_pg_over_slot_excl(p_ptr, s_ptr.cast(), &mut any_excl),
-            );
-            if st != SiftStatus::Ok {
+            let st = sift_pg_over_slot_excl(p_ptr, s_ptr.cast(), &mut any_excl);
+            if st.is_err() {
                 sift_host_free(out);
                 return st;
             }
-            let st = crate::status_of(err, sift_pg_over_slot_dv(p_ptr, s_ptr.cast()));
-            if st != SiftStatus::Ok {
+            let st = sift_pg_over_slot_dv(p_ptr, s_ptr.cast());
+            if st.is_err() {
                 sift_host_free(out);
                 return st;
             }
@@ -395,8 +385,8 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
             *grans = out;
             *ng_out = cnt as u32;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_gone_materialize_begin(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
@@ -405,22 +395,18 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_begin(
     page: &mut *mut c_void,
     old_cx: &mut *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let gone_cx = (*p_ptr).gone_cx;
         let old = sift_pg_mcxt_switch(gone_cx);
         *old_cx = old;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_over_rowset_new_room(p_ptr, total, rowset)
-        ));
-        let pg =
-            crate::f2::scope::store::common::host_alloc_cur(SIFT_PART_READ_PAGE_SIZE, true, err);
+        sift_pg_over_rowset_new_room(p_ptr, total, rowset)?;
+        let pg = crate::f2::scope::store::common::host_palloc(SIFT_PART_READ_PAGE_SIZE, true)?;
         if pg.is_null() {
-            return SiftStatus::ErrOom;
+            return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
         *page = pg.cast();
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_gone_materialize_gran(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
@@ -499,50 +485,40 @@ pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
     nm: &mut u32,
     ms: &mut *mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *hm = !p.meta.is_null();
         *kf = false;
         *nm = 0;
         *ms = ptr::null_mut();
         if p.meta.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (mut sc, mut r) = (SiftScopeL2RootC::default(), ptr::null());
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_scope_l2_find_ord(&*p.meta, key, &mut sc, ptr::null_mut(), &mut r),
-        );
-        if st != SiftStatus::Ok || r.is_null() {
+        let st = sift_rs_f2a_scope_l2_find_ord(&*p.meta, key, &mut sc, ptr::null_mut(), &mut r);
+        if st.is_err() || r.is_null() {
             return st;
         }
         *kf = true;
         let mut nmonths = 0u32;
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_scope_monthmap_nmonths(p.meta, &*r, &mut nmonths),
-        );
-        if st != SiftStatus::Ok || nmonths == 0 {
+        let st = sift_rs_f2a_scope_monthmap_nmonths(p.meta, &*r, &mut nmonths);
+        if st.is_err() || nmonths == 0 {
             return st;
         }
         let mut bk = vec![SiftScopeMonthBucketC::default(); nmonths as usize];
         let mut got = 0u32;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_scope_monthmap_buckets(p.meta, &*r, bk.as_mut_ptr(), nmonths, &mut got)
-        ));
-        let m_out =
-            (crate::f2::scope::store::common::host_alloc_cur((nmonths as usize) * 4, false, err))
-                .cast::<i32>();
+        sift_rs_f2a_scope_monthmap_buckets(p.meta, &*r, bk.as_mut_ptr(), nmonths, &mut got)?;
+        let m_out = (crate::f2::scope::store::common::host_palloc((nmonths as usize) * 4, false)?)
+            .cast::<i32>();
         if m_out.is_null() {
-            return SiftStatus::ErrOom;
+            return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
         for (i, b) in bk.iter().enumerate() {
             *m_out.add(i) = b.month_id;
         }
         *nm = nmonths;
         *ms = m_out;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
     p: &CScopeParts,
@@ -550,42 +526,37 @@ pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
     ks: &mut *mut i64,
     ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *nk = 0;
         *ks = ptr::null_mut();
         *ok = false;
         if p.nfkeys > 0 {
             let bytes = (p.nfkeys as usize) * size_of::<i64>();
-            let buf =
-                crate::f2::scope::store::common::host_alloc_cur(bytes, false, err).cast::<i64>();
+            let buf = crate::f2::scope::store::common::host_palloc(bytes, false)?.cast::<i64>();
             if buf.is_null() {
-                return SiftStatus::ErrOom;
+                return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
             }
             ptr::copy_nonoverlapping(p.fkeys, buf, p.nfkeys as usize);
             *ks = buf;
             *nk = p.nfkeys;
             *ok = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if !p.meta.is_null() {
             let m_nkeys = (*p.meta).hdr.nkeys;
             if m_nkeys <= 256 {
                 let buf = if m_nkeys > 0 {
-                    let b = (crate::f2::scope::store::common::host_alloc_cur(
+                    let b = (crate::f2::scope::store::common::host_palloc(
                         (m_nkeys as usize) * size_of::<i64>(),
                         false,
-                        err,
-                    ))
+                    )?)
                     .cast::<i64>();
                     if b.is_null() {
-                        return SiftStatus::ErrOom;
+                        return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
                     }
                     for i in 0..m_nkeys {
                         let mut sc = SiftScopeL2RootC::default();
-                        crate::try_status!(crate::status_of(
-                            err,
-                            sift_f2a_scope_root_at(p.meta, i, &mut sc)
-                        ));
+                        sift_f2a_scope_root_at(p.meta, i, &mut sc)?;
                         *b.add(i as usize) = sc.scope_key;
                     }
                     b
@@ -597,6 +568,6 @@ pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
                 *ok = true;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

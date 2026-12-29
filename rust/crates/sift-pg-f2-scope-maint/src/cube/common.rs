@@ -161,10 +161,10 @@ pub(crate) unsafe fn sort_lazy_table<T, K: Ord>(
     *last = 0;
 }
 #[inline]
-pub(crate) fn lower_bound_u32(
+pub(crate) fn lower_bound_u32<E>(
     mut hi: u32,
-    mut is_lt: impl FnMut(u32) -> Result<bool, SiftStatus>,
-) -> Result<u32, SiftStatus> {
+    mut is_lt: impl FnMut(u32) -> Result<bool, E>,
+) -> Result<u32, E> {
     let mut lo = 0u32;
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
@@ -180,30 +180,23 @@ pub(crate) fn lower_bound_u32(
 pub(crate) unsafe fn scope_node_at_val(
     m: *const crate::cube::abi::SiftScopeMetaC,
     idx: u32,
-    err: &mut SiftErrBuf,
-) -> Result<abi::SiftScopeL1NodeC, SiftStatus> {
+) -> Result<abi::SiftScopeL1NodeC, sift_host::SiftError> {
     let mut nd = abi::SiftScopeL1NodeC::default();
-    let st = unsafe { crate::status_of(err, abi::sift_f2a_scope_node_at(m, idx, &mut nd)) };
-    if st.is_ok() { Ok(nd) } else { Err(st) }
+    unsafe { abi::sift_f2a_scope_node_at(m, idx, &mut nd)? };
+    Ok(nd)
 }
 #[inline]
 pub(crate) unsafe fn resolve_root_ord(
     m: *const abi::SiftScopeMetaC,
     root: *const abi::SiftScopeL2RootC,
     cached_ord: u32,
-    err: *mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> Result<u32, sift_host::SiftError> {
     if cached_ord != u32::MAX {
         return Ok(cached_ord);
     }
     let mut ord = u32::MAX;
-    let st = unsafe {
-        crate::status_of(
-            err,
-            object::sift_rs_f2a_scope_root_ordinal(&*m, root, &mut ord),
-        )
-    };
-    if st.is_ok() { Ok(ord) } else { Err(st) }
+    unsafe { object::sift_rs_f2a_scope_root_ordinal(&*m, root, &mut ord)? };
+    Ok(ord)
 }
 pub(crate) unsafe fn ensure_key_excl(
     ex: *mut *mut abi::SiftKeyExclC,
@@ -246,23 +239,16 @@ pub(crate) unsafe fn free_excl_tables(
 #[inline]
 pub(crate) unsafe fn create_temp_mcxt(
     name: *const core::ffi::c_char,
-    err: &mut SiftErrBuf,
-) -> Result<*mut HostMemCtx, SiftStatus> {
+) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     let caller_cx = crate::host::sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
-    let st = unsafe {
-        crate::status_of(
-            err,
-            abi::sift_f2a_allocset_exact_create(caller_cx, name, &mut cx),
-        )
-    };
-    if st.is_ok() { Ok(cx) } else { Err(st) }
+    unsafe { abi::sift_f2a_allocset_exact_create(caller_cx, name, &mut cx)? };
+    Ok(cx)
 }
 #[inline]
 pub(crate) unsafe fn read_sec_tail_pod<T: Default>(
     sec: *const crate::cube::abi::SiftScopeSectionC,
-    err: *mut SiftErrBuf,
-) -> Result<Option<(u64, T)>, SiftStatus> {
+) -> Result<Option<(u64, T)>, sift_host::SiftError> {
     unsafe {
         if sec.is_null() {
             return Ok(None);
@@ -272,7 +258,7 @@ pub(crate) unsafe fn read_sec_tail_pod<T: Default>(
         if slen < sz {
             return Ok(None);
         }
-        let val: T = read_pod(sec, slen - sz, err)?;
+        let val: T = read_pod(sec, slen - sz)?;
         Ok(Some((slen, val)))
     }
 }
@@ -281,11 +267,11 @@ pub(crate) unsafe fn for_each_timed_row(
     rr: &abi::SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
-    mut on_row: impl FnMut(u32, i64) -> SiftStatus,
-) -> SiftStatus {
+    mut on_row: impl FnMut(u32, i64) -> Result<(), sift_host::SiftError>,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if rr.time.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         for i in 0..nsel {
             let row = if sel.is_null() {
@@ -297,9 +283,9 @@ pub(crate) unsafe fn for_each_timed_row(
                 continue;
             }
             let ts = *rr.time.add(row as usize);
-            crate::try_status!(on_row(row, ts));
+            on_row(row, ts)?;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 #[inline]
@@ -364,13 +350,11 @@ pub(crate) unsafe fn read_pod_at<T: Default>(
     sec: &abi::SiftScopeSectionC,
     base: u64,
     idx: u32,
-    err: *mut SiftErrBuf,
-) -> Result<T, SiftStatus> {
+) -> Result<T, sift_host::SiftError> {
     unsafe {
         read_pod(
             ptr::from_ref(sec),
             base + u64::from(idx) * (core::mem::size_of::<T>() as u64),
-            err,
         )
     }
 }
@@ -550,17 +534,14 @@ pub(crate) unsafe fn read_bytes(
     off: u64,
     len: u64,
     dst: *mut u8,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
-    let st = unsafe { crate::status_of(err, abi::sift_f2a_bytes_read(sec, off, len, dst)) };
-    if st.is_ok() { Ok(()) } else { Err(st) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { abi::sift_f2a_bytes_read(sec, off, len, dst) }
 }
 #[inline]
 pub(crate) unsafe fn read_pod<T: Default>(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
-    err: *mut SiftErrBuf,
-) -> Result<T, SiftStatus> {
+) -> Result<T, sift_host::SiftError> {
     let mut val = T::default();
     unsafe {
         read_bytes(
@@ -568,7 +549,6 @@ pub(crate) unsafe fn read_pod<T: Default>(
             off,
             core::mem::size_of::<T>() as u64,
             ptr::from_mut(&mut val).cast(),
-            err,
         )?;
     }
     Ok(val)
@@ -578,20 +558,10 @@ pub(crate) unsafe fn bytes_view(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     len: u64,
-    err: *mut SiftErrBuf,
-) -> Result<(*mut core::ffi::c_char, *const core::ffi::c_char), SiftStatus> {
+) -> Result<(*mut core::ffi::c_char, *const core::ffi::c_char), sift_host::SiftError> {
     let (mut owned, mut bytes) = (ptr::null_mut(), ptr::null());
-    let st = unsafe {
-        crate::status_of(
-            err,
-            abi::sift_f2a_bytes_view(sec, off, len, &mut owned, &mut bytes),
-        )
-    };
-    if st.is_ok() {
-        Ok((owned, bytes))
-    } else {
-        Err(st)
-    }
+    unsafe { abi::sift_f2a_bytes_view(sec, off, len, &mut owned, &mut bytes)? };
+    Ok((owned, bytes))
 }
 pub use crate::f2::consts::EM_HLL_M;
 pub const SIFT_AGG_USECS_PER_DAY: i64 = 86_400_000_000;

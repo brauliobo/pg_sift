@@ -162,15 +162,15 @@ impl ProberState {
             crate::check_status(crate::status_of(&mut *err, keymap_hold_opt(mb, true)))?;
             let st4 = crate::status_of(&mut *err, keymap_hold_opt(ma, true));
             if st4 != SiftStatus::Ok {
-                let _ = crate::status_of(&mut *err, keymap_hold_opt(mb, false));
+                let _ = keymap_hold_opt(mb, false);
                 return Err(st4);
             }
             Ok(pr)
         }
     }
     pub(crate) unsafe fn end(&mut self, err: *mut SiftErrBuf) {
-        let _ = unsafe { crate::status_of(&mut *err, keymap_hold_opt(self.ma, false)) };
-        let _ = unsafe { crate::status_of(&mut *err, keymap_hold_opt(self.mb, false)) };
+        let _ = unsafe { keymap_hold_opt(self.ma, false) };
+        let _ = unsafe { keymap_hold_opt(self.mb, false) };
         let _ = unsafe {
             crate::scope::store::pg::storage::sift_f2s_pg_ixscan_end(
                 self.scan.as_mut_ptr().cast(),
@@ -390,7 +390,7 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
             }
             let st_h2 = crate::status_of(err, keymap_hold_opt(mb, true));
             if st_h2 != SiftStatus::Ok {
-                let _ = crate::status_of(err, keymap_hold_opt(ma, false));
+                let _ = keymap_hold_opt(ma, false);
                 sift_pg_w4_index_close_nolock(ix);
                 return st_h2;
             }
@@ -473,8 +473,8 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
                     }
                 }
             }
-            let _ = crate::status_of(err, keymap_hold_opt(mb, false));
-            let _ = crate::status_of(err, keymap_hold_opt(ma, false));
+            let _ = keymap_hold_opt(mb, false);
+            let _ = keymap_hold_opt(ma, false);
             if ret_st == SiftStatus::Ok && !read.is_null() {
                 let mut ma_u_u1: u64 = 0;
                 let _ = crate::scope::store::pg::access::sift_f2s_pg_mem_used_fuse_par_merge_worker(

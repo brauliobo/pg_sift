@@ -37,7 +37,7 @@ use crate::scope::store::rt::scope_root_at as sift_scope_root_at;
 use crate::shared::{SiftMeasMaskC, SiftPartDesc};
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::zero::FromZeros;
 mod part_open_callbacks;
 pub(crate) use self::part_open_callbacks::*;
@@ -87,14 +87,8 @@ pub(super) unsafe fn sift_pg_w5b_plan_hydrated_get(
 pub(super) unsafe fn sift_pg_w5b_bridge_pin(
     p: *mut CScopeParts,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
-        unsafe {
-            crate::guard::run_ffi(err, || {
-                super::bridge_skip::sift_rs_f2b_bridge_pin(p.cast(), cx, (*p).rel)
-            })
-        }
-    })
+    let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
+    unsafe { (|| super::bridge_skip::sift_rs_f2b_bridge_pin(p.cast(), cx, (*p).rel))() }
 }
 #[inline]
 pub(super) unsafe fn sift_pg_w5b_bridge_mark_repl(
@@ -102,14 +96,10 @@ pub(super) unsafe fn sift_pg_w5b_bridge_mark_repl(
     gens: *const u64,
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
-        unsafe {
-            crate::guard::run_ffi(err, || {
-                super::bridge_skip::sift_rs_f2b_bridge_mark_replacements(p.cast(), cx, gens, n)
-            })
-        }
-    })
+    let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
+    unsafe {
+        (|| super::bridge_skip::sift_rs_f2b_bridge_mark_replacements(p.cast(), cx, gens, n))()
+    }
 }
 #[inline]
 pub(super) unsafe fn sift_pg_w5b_bridge_mark_unnamed(
@@ -118,21 +108,19 @@ pub(super) unsafe fn sift_pg_w5b_bridge_mark_unnamed(
     part_id: u64,
     dead: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
-        unsafe {
-            crate::guard::run_ffi(err, || {
-                super::bridge_skip::sift_rs_f2b_bridge_mark_unnamed(
-                    p.cast(),
-                    cx,
-                    d.cast(),
-                    (*d).part_gen,
-                    part_id,
-                    dead,
-                )
-            })
-        }
-    })
+    let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
+    unsafe {
+        (|| {
+            super::bridge_skip::sift_rs_f2b_bridge_mark_unnamed(
+                p.cast(),
+                cx,
+                d.cast(),
+                (*d).part_gen,
+                part_id,
+                dead,
+            )
+        })()
+    }
 }
 #[inline]
 pub(super) unsafe fn sift_pg_w5b_bridge_unpin(
@@ -190,8 +178,7 @@ pub(crate) unsafe fn sift_f2s_close_reader(sc: &mut CScopeHandle) {
         if !p.is_null() {
             let pm = (*p).pm.cast::<SiftScopePairMapC>();
             if !pm.is_null() && !((*pm).probe).is_null() {
-                let mut eb = SiftErrBuf::default();
-                let _ = crate::status_of(&mut eb, sift_rs_f2a_spm_free(pm));
+                let _ = sift_rs_f2a_spm_free(pm);
             }
         }
         sift_scope_meta_close(&mut sc.meta);

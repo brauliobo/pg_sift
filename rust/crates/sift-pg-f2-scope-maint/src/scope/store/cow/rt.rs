@@ -717,7 +717,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
         };
         if st != SiftStatus::Ok {
             let _ = unsafe { sift_pg_mcxt_switch(prev) };
-            let _ = unsafe { sift_host_pg_mcxt_delete(cx, err) };
+            unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast()) };
             return st;
         }
         let mut dir = ptr::null();
@@ -734,7 +734,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
         };
         if st != SiftStatus::Ok {
             let _ = unsafe { sift_pg_mcxt_switch(prev) };
-            let _ = unsafe { sift_host_pg_mcxt_delete(cx, err) };
+            unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast()) };
             return st;
         }
         *dir_out = dir;
@@ -749,8 +749,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_close_cx(cx: *mut HostMemCtx, prev: 
             let _ = sift_pg_mcxt_switch(prev);
         }
         if !cx.is_null() {
-            let mut eb = SiftErrBuf::zero();
-            let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
+            let _eb = SiftErrBuf::zero();
+            sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
         }
     }
 }

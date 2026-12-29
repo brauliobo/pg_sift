@@ -327,8 +327,7 @@ pub(super) fn check_key_plan(
 }
 pub(super) unsafe fn bind_list_and_aggs(
     tp: &mut TwoScopePlan,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (inner, outer, ext, store) = (&*tp.inner_spec, &*tp.outer_spec, &*tp.ext, &*tp.store);
         let el = &(&*inner.ext).elem;
@@ -397,16 +396,13 @@ pub(super) unsafe fn bind_list_and_aggs(
                         return Ok(false);
                     }
                     let (mut sp_bytes, mut sp_len, mut cl_ok) = (ptr::null_mut(), 0i64, false);
-                    crate::check_status(crate::status_of(
-                        err,
-                        clause_text_equality(
-                            tp.inner_spec.cast_mut().cast(),
-                            ext.agg_fclause[j],
-                            &mut sp_bytes,
-                            &mut sp_len,
-                            &mut cl_ok,
-                        ),
-                    ))?;
+                    clause_text_equality(
+                        tp.inner_spec.cast_mut().cast(),
+                        ext.agg_fclause[j],
+                        &mut sp_bytes,
+                        &mut sp_len,
+                        &mut cl_ok,
+                    )?;
                     if !cl_ok {
                         return Ok(false);
                     }
@@ -643,8 +639,7 @@ pub(super) unsafe fn scope_members_match(
     dim: &CSiftStarDim,
     sc: *const u8,
     key: i64,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if dim.shape.null_safe != 0
             || dim.shape.date_to_ts_mask != 0
@@ -676,10 +671,7 @@ pub(super) unsafe fn scope_members_match(
             member: ptr::null_mut(),
             nkeys: ptr::null_mut(),
         };
-        crate::check_status(crate::status_of(
-            err,
-            scope_member_set(sc.cast_mut(), (&raw mut members).cast(), key),
-        ))?;
+        scope_member_set(sc.cast_mut(), (&raw mut members).cast(), key)?;
         if members.member.is_null() || members.n != dim.nexact {
             return Ok(false);
         }

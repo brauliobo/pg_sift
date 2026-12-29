@@ -68,7 +68,7 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
     loss: *mut SiftScopeSubLossC,
     mask_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (mut tmp, mut copied) = (NONE_CUBE.0, false);
         let meas_mask = mm_or(need.meas_mask, need.map_mask);
         let (init_ndims, init_nrollups) = (
@@ -76,13 +76,13 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
             u32::from((*dst).shape.nrollups),
         );
         let groups = need_group_mask(need, init_ndims, init_nrollups);
-        let src = match scube_align(dst, src_in, &mut tmp, &mut copied, err) {
+        let src = match scube_align(dst, src_in, &mut tmp, &mut copied) {
             Ok(p) => p,
             Err(st) => {
                 if copied {
                     sift_scube_free(&mut tmp);
                 }
-                return st;
+                return Err(st);
             }
         };
         let (dr, sr, lr) = (&mut *dst, &*src, &mut *loss);
@@ -91,21 +91,19 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
             if copied {
                 sift_scube_free(&mut tmp);
             }
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope cube subtract: more rows out than in",
-            );
+            ));
         }
         if !shape_equal_ref(&s, &sr.shape) {
             if copied {
                 sift_scube_free(&mut tmp);
             }
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope cube subtract: shapes differ",
-            );
+            ));
         }
         let (mut mask, rem_rows) = (0u32, dr.row_count - sr.row_count);
         for m in 0..u32::from(s.nmeas) {
@@ -175,10 +173,7 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
             } else {
                 let mut ext_loss = SiftMeasMaskC::default();
                 let mut flt_loss = SiftMeasMaskC::default();
-                let st = crate::status_of(
-                    err,
-                    sdim_sub_checked(dr, dd, sd, &mut ext_loss, &mut flt_loss),
-                );
+                let st = sdim_sub_checked(dr, dd, sd, &mut ext_loss, &mut flt_loss);
                 if !st.is_ok() {
                     if copied {
                         sift_scube_free(&mut tmp);
@@ -209,8 +204,8 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
             sift_scube_free(&mut tmp);
         }
         *mask_out = mask;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe extern "C" fn sift_scube_group(
     a: *const SiftScopeCubeAccC,
@@ -341,7 +336,7 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
     map: *const SiftScopeDictMapC,
     bin_cut: *const [f64; 2],
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let tr = &mut *t;
         let mut cur_mid: Option<i32> = None;
         let mut cur_c: *mut SiftScopeCubeAccC = ptr::null_mut();
@@ -376,10 +371,7 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
                 cur_c = ptr::null_mut();
                 cur_mid = None;
                 let mut c = ptr::null_mut();
-                crate::try_status!(crate::status_of(
-                    err,
-                    smonth_get_inner(t, mid, shape, &mut c)
-                ));
+                smonth_get_inner(t, mid, shape, &mut c)?;
                 cur_mid = Some(mid);
                 cur_c = c;
                 let cs = (*c).shape;
@@ -390,15 +382,12 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
                     cur_before = sift_scube_bytes(c);
                 }
             }
-            crate::try_status!(crate::status_of(
-                err,
-                scube_add_row_inner(cur_c, r, row, map, bin_cut)
-            ));
-            SiftStatus::Ok
+            scube_add_row_inner(cur_c, r, row, map, bin_cut)?;
+            Ok(())
         });
         flush(tr, cur_c, cur_flat, cur_before, cur_nl);
         st
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_smonth_merge_cube(
     t: *mut SiftScopeMonthTableC,

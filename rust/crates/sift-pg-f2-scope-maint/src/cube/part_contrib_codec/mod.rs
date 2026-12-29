@@ -235,7 +235,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
             (*excl_all).row_count > 0
         };
         let hdr_pos = crate::c::sift_host_stringinfo_len(out.cast()) as usize;
-        crate::call_host_ptr(|err| si_append(out, &buf, err))?;
+        si_append(out, &buf)?;
         if has_days {
             let mark = crate::c::sift_host_stringinfo_len(out.cast());
             sift_rs_f2a_l1_days_write(days, out)?;

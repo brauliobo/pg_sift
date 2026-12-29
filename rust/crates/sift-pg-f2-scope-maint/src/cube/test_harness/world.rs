@@ -309,16 +309,13 @@ fn build_and_verify(
                     }
                 }
                 {
-                    let _ = crate::status_of(
-                        &mut eb,
-                        crate::f2::cube::object::sift_rs_f2a_scope_meta_close(&mut meta),
-                    );
+                    let _ = crate::f2::cube::object::sift_rs_f2a_scope_meta_close(&mut meta);
                 }
             }
         }
         {
             pfree(out_buf.data);
-            let _ = crate::status_of(&mut eb, crate::f2::cube::pairmap::sift_rs_f2a_spm_free(pm));
+            let _ = crate::f2::cube::pairmap::sift_rs_f2a_spm_free(pm);
         }
         (evictions, l1_flushes, spilled_keys, peak_bytes, runs)
     }
@@ -466,10 +463,7 @@ pub(super) fn run_world_scenario(scenario: &str, t: &mut TCheck) {
                 sec.p = sec_buf.data.cast_const();
                 sec.len = sec_buf.len as u64;
                 let mut nent = 0u32;
-                let _ = crate::status_of(
-                    &mut eb,
-                    crate::f2::cube::ent_month_read::sift_rs_f2a_em_nentries(&sec, &mut nent),
-                );
+                let _ = crate::f2::cube::ent_month_read::sift_rs_f2a_em_nentries(&sec, &mut nent);
                 pfree(sec_buf.data);
             }
         }

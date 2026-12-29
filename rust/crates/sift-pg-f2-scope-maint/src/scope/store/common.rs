@@ -357,18 +357,13 @@ pub(crate) unsafe fn host_alloc_cur(bytes: usize, zero: bool, err: *mut SiftErrB
 pub(crate) unsafe fn mcxt_create_child(
     name: &core::ffi::CStr,
     exact: bool,
-    err: &mut SiftErrBuf,
-) -> Result<*mut HostMemCtx, SiftStatus> {
+) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     let parent = super::pg_leaf::sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
-    let rs = unsafe {
+    crate::call_host_ptr(|err| unsafe {
         crate::scope::store::pg::sift_pg_mcxt_create(parent, name.as_ptr(), exact, &mut cx, err)
-    };
-    if rs != SiftStatus::Ok {
-        Err(rs)
-    } else {
-        Ok(cx)
-    }
+    })?;
+    Ok(cx)
 }
 #[inline]
 pub(crate) unsafe fn mcxt_create_switch(
@@ -450,20 +445,14 @@ pub(crate) fn union_u16(a: &[u16], b: &[u16], out: &mut [u16]) -> u32 {
 pub(crate) unsafe fn horizon_begin_pair(rel: *mut HostRel, summary: *mut sift_abi::HostRel) {
     if summary != rel.cast() {
         unsafe {
-            sift_pg_base::pg::frame::pg_rs_call(rel, |eb| {
-                crate::try_status!(crate::status_of(
-                    eb,
-                    crate::scope::store::pg::sift_pg_horizon_vac_begin(rel)
-                ));
-                let s2 = crate::status_of(
-                    eb,
-                    crate::scope::store::pg::sift_pg_horizon_vac_begin(summary),
-                );
-                if s2 != SiftStatus::Ok {
+            crate::pg_try_fn(rel, || {
+                crate::scope::store::pg::sift_pg_horizon_vac_begin(rel)?;
+                let s2 = crate::scope::store::pg::sift_pg_horizon_vac_begin(summary);
+                if s2.is_err() {
                     crate::host::sift_horizon_vacuum_read_end(rel);
                     return s2;
                 }
-                SiftStatus::Ok
+                Ok(())
             });
         }
     }

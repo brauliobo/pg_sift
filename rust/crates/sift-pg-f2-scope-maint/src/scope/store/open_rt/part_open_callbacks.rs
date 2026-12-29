@@ -5,9 +5,7 @@ use super::super::ent_cb_rt::{sift_f2s_entity, sift_f2s_source};
 use super::super::ent_rt::sift_f2s_parts_add;
 use super::super::named_parts::{CBridgeDeletes, CBridgeRecord, CPlanPartition, CScopeReadMask};
 use super::super::open::{COpenRequest, COpenResult, sift_rs_f2b_scope_open};
-use super::super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
-};
+use super::super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create, sift_pg_mcxt_switch};
 use super::super::scan_storage::CSiftScopeStorage;
 use super::super::slot_abi::{
     CPlanSnapshot, CScopeRowSetFull, parts_field, sift_pg_w5a_store_time_cols,
@@ -168,8 +166,8 @@ pub(super) unsafe fn scope_abandon(
         sift_pg_w4_xs_fallback(reason);
         sift_f2s_close_reader(&mut *o.sc);
         let _ = sift_pg_mcxt_switch(o.old);
-        let mut eb = SiftErrBuf::default();
-        let _ = sift_host_pg_mcxt_delete(o.cx, &mut eb);
+        let _eb = SiftErrBuf::default();
+        sift_pg_base::pg::mcxt::pg_mcxt_delete((o.cx).cast());
         if o.heap != o.rel {
             sift_pg_w4_table_close_nolock(o.heap);
         }

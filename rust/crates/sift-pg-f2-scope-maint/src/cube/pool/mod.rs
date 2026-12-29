@@ -1,6 +1,5 @@
 use crate::c::{
     sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_write,
-    sift_host_check_interrupts,
 };
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS,
@@ -13,9 +12,7 @@ use crate::f2::cube::abi::{
     sift_f2a_spill_read, sift_f2a_spill_seal, sift_f2a_spill_seek, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::wire::si_append;
-use crate::f2::cube::{
-    palloc, palloc_in, pfree, regrow_in, repalloc_or_alloc, set_err, set_err_hint,
-};
+use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in, repalloc_or_alloc, set_err_hint};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -327,7 +324,10 @@ pub unsafe fn sift_rs_f2a_scpool_append(
             crate::try_status!(pool_write(pr, data.cast::<c_char>(), len, err));
         } else {
             let sl = core::slice::from_raw_parts(data.cast::<u8>(), len as usize);
-            crate::try_status!(si_append(ptr::from_mut(&mut pr.bytes).cast(), sl, err));
+            crate::try_status!(crate::status_of(
+                err,
+                si_append(ptr::from_mut(&mut pr.bytes).cast(), sl)
+            ));
             if !pr.shared.is_null() && (pr.bytes.maxlen as u64) < pr.shared_held {
                 let refund = pr.shared_held - (pr.bytes.maxlen as u64);
                 let shared = &mut *pr.shared;
@@ -467,17 +467,14 @@ unsafe fn append_ref(
 }
 #[inline]
 fn bytes_check(s: &SiftScopeSectionC, off: u64, len: u64) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        if off <= s.len && len <= s.len - off {
-            SiftStatus::Ok
-        } else {
-            set_err(
-                err,
-                SiftStatus::ErrCorruptOtherData,
-                "corrupt scope object: section byte range exceeds section length",
-            )
-        }
-    })
+    if off <= s.len && len <= s.len - off {
+        Ok(())
+    } else {
+        Err(crate::err_of(
+            SiftStatus::ErrCorruptOtherData,
+            "corrupt scope object: section byte range exceeds section length",
+        ))
+    }
 }
 pub unsafe fn sift_rs_f2a_scpool_borrow(
     arg: *mut SiftScopePoolC,

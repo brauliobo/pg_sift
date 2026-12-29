@@ -223,7 +223,7 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
         crate::try_status!(unsafe { crate::status_of(err, keymap_hold_opt(ma, true)) });
         let st2 = unsafe { crate::status_of(err, keymap_hold_opt(mb, true)) };
         if st2 != SiftStatus::Ok {
-            let _ = unsafe { crate::status_of(err, keymap_hold_opt(ma, false)) };
+            let _ = unsafe { keymap_hold_opt(ma, false) };
             return st2;
         }
         let mut ctx = JournalCtx {
@@ -260,8 +260,8 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
                 err,
             )
         };
-        let _ = unsafe { crate::status_of(err, keymap_hold_opt(mb, false)) };
-        let _ = unsafe { crate::status_of(err, keymap_hold_opt(ma, false)) };
+        let _ = unsafe { keymap_hold_opt(mb, false) };
+        let _ = unsafe { keymap_hold_opt(ma, false) };
         *visits_out = ctx.visits;
         st
     })
@@ -286,8 +286,9 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                     p.heap,
                     ow.cast(),
                     sc.spec,
-                    &mut *err,
-                ) {
+                )
+                .map_err(|e| crate::status_of(&mut *err, Err(e)))
+                {
                     Ok(v) => v,
                     Err(st) => return st,
                 };
@@ -329,7 +330,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
             }
             let st_h2 = crate::status_of(&mut *err, keymap_hold_opt(p.km, true));
             if st_h2 != SiftStatus::Ok {
-                let _ = crate::status_of(&mut *err, keymap_hold_opt(mm, false));
+                let _ = keymap_hold_opt(mm, false);
                 sift_pg_w4_index_close_nolock(ix.cast());
                 sift_pg_w4_table_close_nolock(prel.cast());
                 return st_h2;
@@ -475,8 +476,8 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                 scan.as_mut_ptr().cast(),
                 err,
             );
-            let _ = crate::status_of(&mut *err, keymap_hold_opt(p.km, false));
-            let _ = crate::status_of(&mut *err, keymap_hold_opt(mm, false));
+            let _ = keymap_hold_opt(p.km, false);
+            let _ = keymap_hold_opt(mm, false);
             sift_pg_w4_index_close_nolock(ix.cast());
             sift_pg_w4_table_close_nolock(prel.cast());
             sift_pg_base::try_status!(ret_st);

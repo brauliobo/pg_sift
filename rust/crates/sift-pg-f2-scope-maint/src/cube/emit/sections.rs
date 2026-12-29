@@ -3,15 +3,11 @@ unsafe fn l0_read_checked_batch(
     emr: &SiftEmitC,
     pos: u32,
     batch: &mut [SiftScopeL0SliceEntryC; L0_EMIT_BATCH],
-    err: *mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let mut take = 0u32;
-        crate::check_status(crate::status_of(
-            err,
-            l0_read_batch(emr, pos, batch, &mut take),
-        ))?;
-        crate::check_status(sift_host_check_interrupts(err))?;
+        l0_read_batch(emr, pos, batch, &mut take)?;
+        sift_pg_base::pg::check_interrupts()?;
         Ok(take)
     }
 }
@@ -49,33 +45,30 @@ pub unsafe fn sift_rs_f2a_scope_stream_range(
     off: u64,
     len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (or, sr) = (&mut *out, &*section);
         if !bytes_fit(sr, off, len) {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrCorruptOtherData,
                 "corrupt scope object: section byte range exceeds section length",
-            );
+            ));
         }
         if !sr.p.is_null() {
-            return crate::status_of(
-                err,
-                sift_f2a_scope_write(out, (sr.p.add(off as usize).cast::<u8>()).cast::<u8>(), len),
+            return sift_f2a_scope_write(
+                out,
+                (sr.p.add(off as usize).cast::<u8>()).cast::<u8>(),
+                len,
             );
         }
         if len == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if !or.borrow.is_null() {
             let mut borrowed = false;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_scope_write_borrow(out, section, off, len, &mut borrowed)
-            ));
+            sift_f2a_scope_write_borrow(out, section, off, len, &mut borrowed)?;
             if borrowed {
                 or.len += len;
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         let cap = 64 * 1024u64;
@@ -83,20 +76,13 @@ pub unsafe fn sift_rs_f2a_scope_stream_range(
         let mut at = 0u64;
         while at < len {
             let n = cap.min(len - at);
-            crate::try_status!(sift_host_check_interrupts(err));
-            if let Err(st) =
-                crate::f2::cube::read_bytes(section, off + at, n, buf.as_mut_ptr().cast(), err)
-            {
-                return st;
-            }
-            crate::try_status!(crate::status_of(
-                err,
-                crate::f2::cube::write_bytes_st(out, &buf[..n as usize])
-            ));
+            sift_pg_base::pg::check_interrupts()?;
+            crate::f2::cube::read_bytes(section, off + at, n, buf.as_mut_ptr().cast())?;
+            crate::f2::cube::write_bytes_st(out, &buf[..n as usize])?;
             at += n;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_rs_f2a_emit_block(
     out: *mut SiftScopeWriteC,
@@ -315,8 +301,10 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
         let mut pos = 0u32;
         while pos < emr.l0_nentries {
             let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
-            let take =
-                crate::call_host_val(|err| l0_read_checked_batch(emr, pos, &mut batch, err))?;
+            let take = crate::call_host_val(|err| {
+                l0_read_checked_batch(emr, pos, &mut batch)
+                    .map_err(|e| crate::status_of(err, Err(e)))
+            })?;
             for i in 0..take {
                 let entry = l0_expand_entry(emr, &mut batch, take, i);
                 if entry.cube_len == 0 {
@@ -360,8 +348,10 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
             while pos < emr.l0_nentries {
                 let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
                 let mut hi = [0u32; L0_EMIT_BATCH];
-                let take =
-                    crate::call_host_val(|err| l0_read_checked_batch(emr, pos, &mut batch, err))?;
+                let take = crate::call_host_val(|err| {
+                    l0_read_checked_batch(emr, pos, &mut batch)
+                        .map_err(|e| crate::status_of(err, Err(e)))
+                })?;
                 for i in 0..take {
                     let entry = l0_expand_entry(emr, &mut batch, take, i);
                     let off = if entry.cube_len > 0 {

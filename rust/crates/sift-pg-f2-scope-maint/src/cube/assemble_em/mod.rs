@@ -86,34 +86,27 @@ unsafe fn em_collect_section_ents(
     sec: *const SiftScopeSectionC,
     out: &mut Vec<i64>,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let slen = (*sec).len;
         let hsz = size_of::<SiftScopeEntityMonthHeaderC>() as u64;
         if slen < hsz {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let hdr: SiftScopeEntityMonthHeaderC = match crate::f2::cube::read_pod(sec, slen - hsz, err)
-        {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let hdr: SiftScopeEntityMonthHeaderC = crate::f2::cube::read_pod(sec, slen - hsz)?;
         if hdr.magic != SIFT_ENT_MONTH_MAGIC || hdr.nentries == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
         let mut buf = [SiftScopeEntityMonthEntryC::default(); 64];
         let (mut prev, mut have, mut pos) = (0i64, false, 0u32);
         while pos < hdr.nentries {
             let take = 64u32.min(hdr.nentries - pos);
-            if let Err(st) = crate::f2::cube::read_bytes(
+            crate::f2::cube::read_bytes(
                 sec,
                 hdr.entries_off + u64::from(pos) * esz,
                 u64::from(take) * esz,
                 buf.as_mut_ptr().cast(),
-                err,
-            ) {
-                return st;
-            }
+            )?;
             for e in buf.iter().take(take as usize) {
                 if !have || e.entity_id != prev {
                     out.push(e.entity_id);
@@ -123,8 +116,8 @@ unsafe fn em_collect_section_ents(
             }
             pos += take;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_refresh_job_changed(
     job: &mut crate::cube::abi::RustRefreshJob,

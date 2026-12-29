@@ -351,84 +351,60 @@ pub(crate) unsafe fn sift_f2b_hook_dims_hold_run(
     spec_ptr: *const CScopeBuildSpec,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
-        let (st, cfg, spec) = unsafe { (&*p.store.cast::<CF2Store>(), &*cfg_ptr, &*spec_ptr) };
-        let cols = unsafe { (*st.schema).cols };
-        let mut ok = true;
-        for d in 0..usize::from(spec.shape.ndims) {
-            if !ok {
-                break;
-            }
-            let desc = &spec.dim_desc[d];
-            let lf = i32::from(desc.leaf);
-            if lf < 0
-                || lf >= st.ncols
-                || lf == cfg.member_leaf
-                || lf == cfg.time_leaf
-                || lf == p.excl_leaf
-            {
-                ok = false;
-                break;
-            }
-            let col = unsafe { &*cols.add(lf as usize) };
-            let rs = match desc.kind {
-                SIFT_SDIM_INT => unsafe {
-                    crate::status_of(err, sift_pg_dims_hold_leaf(p_ptr.cast(), lf, 0, &mut ok))
-                },
-                SIFT_SDIM_DICT => {
-                    let kind = if col.path.is_null() || unsafe { *col.path == 0 } {
-                        0
-                    } else {
-                        1
-                    };
-                    unsafe {
-                        crate::status_of(
-                            err,
-                            sift_pg_dims_hold_leaf(p_ptr.cast(), lf, kind, &mut ok),
-                        )
-                    }
-                }
-                SIFT_SDIM_KEY_EXISTS => unsafe {
-                    crate::status_of(err, sift_pg_dims_hold_leaf(p_ptr.cast(), lf, 2, &mut ok))
-                },
-                SIFT_SDIM_ARR_FLAGS => {
-                    if col.parent < 0 {
-                        ok = false;
-                        SiftStatus::Ok
-                    } else {
-                        let s1 = unsafe {
-                            crate::status_of(
-                                err,
-                                sift_pg_dims_hold_leaf(
-                                    p_ptr.cast(),
-                                    i32::from(col.parent),
-                                    1,
-                                    &mut ok,
-                                ),
-                            )
-                        };
-                        if s1 == SiftStatus::Ok && ok {
-                            unsafe {
-                                crate::status_of(
-                                    err,
-                                    sift_pg_dims_hold_leaf(p_ptr.cast(), lf, 1, &mut ok),
-                                )
-                            }
-                        } else {
-                            s1
-                        }
-                    }
-                }
-                _ => SiftStatus::Ok,
-            };
-            sift_pg_base::try_status!(rs);
+    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let (st, cfg, spec) = unsafe { (&*p.store.cast::<CF2Store>(), &*cfg_ptr, &*spec_ptr) };
+    let cols = unsafe { (*st.schema).cols };
+    let mut ok = true;
+    for d in 0..usize::from(spec.shape.ndims) {
+        if !ok {
+            break;
         }
+        let desc = &spec.dim_desc[d];
+        let lf = i32::from(desc.leaf);
+        if lf < 0
+            || lf >= st.ncols
+            || lf == cfg.member_leaf
+            || lf == cfg.time_leaf
+            || lf == p.excl_leaf
         {
-            *ok_out = ok
+            ok = false;
+            break;
+        }
+        let col = unsafe { &*cols.add(lf as usize) };
+        let rs = match desc.kind {
+            SIFT_SDIM_INT => unsafe { sift_pg_dims_hold_leaf(p_ptr.cast(), lf, 0, &mut ok) },
+            SIFT_SDIM_DICT => {
+                let kind = if col.path.is_null() || unsafe { *col.path == 0 } {
+                    0
+                } else {
+                    1
+                };
+                unsafe { sift_pg_dims_hold_leaf(p_ptr.cast(), lf, kind, &mut ok) }
+            }
+            SIFT_SDIM_KEY_EXISTS => unsafe { sift_pg_dims_hold_leaf(p_ptr.cast(), lf, 2, &mut ok) },
+            SIFT_SDIM_ARR_FLAGS => {
+                if col.parent < 0 {
+                    ok = false;
+                    Ok(())
+                } else {
+                    let s1 = unsafe {
+                        sift_pg_dims_hold_leaf(p_ptr.cast(), i32::from(col.parent), 1, &mut ok)
+                    };
+                    if s1.is_ok() && ok {
+                        unsafe { sift_pg_dims_hold_leaf(p_ptr.cast(), lf, 1, &mut ok) }
+                    } else {
+                        s1
+                    }
+                }
+            }
+            _ => Ok(()),
         };
-        SiftStatus::Ok
-    })
+        rs?;
+    }
+    {
+        *ok_out = ok
+    };
+    Ok(())
 }
 pub(crate) unsafe fn sift_f2b_hook_dims_layout_run(
     st_ptr: *const CF2Store,

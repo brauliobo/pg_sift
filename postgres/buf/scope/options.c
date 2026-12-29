@@ -715,29 +715,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_gate_scope_handoff_end(SiftErrBuf *error), SIFT_F
 PG_LEAF(SiftStatus sift_f2s_pg_gate_scope_next(SiftErrBuf *error), SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_NEXT);)
 PG_LEAF(SiftStatus sift_f2s_pg_gate_build_scan(SiftErrBuf *error), SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);)
 PG_LEAF(SiftStatus sift_f2s_pg_gate_scope_deltas(SiftErrBuf *error), SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_DELTAS);)
-PG_LEAF(SiftStatus sift_f2s_pg_call_sec_read_raw(void *p0, void *p1, void *p2, uint64 u1, uint64 u2,
-												 SiftErrBuf *error),
-		void (*fn)(void *, uint64, uint64, void *);
-		memcpy(&fn, &p0, sizeof(fn));
-		fn(p1, u1, u2, p2);)
-PG_LEAF(SiftStatus sift_f2s_pg_call_write_append(void *p0, void *p1, void *p2, uint64 u1, SiftErrBuf *error),
-		void (*fn)(void *, const void *, uint64);
-		memcpy(&fn, &p0, sizeof(fn));
-		fn(p1, p2, u1);)
-PG_LEAF(SiftStatus sift_f2s_pg_call_write_at(void *p0, void *p1, void *p2, uint64 u1, uint64 u2, SiftErrBuf *error),
-		void (*fn)(void *, uint64, const void *, uint64);
-		memcpy(&fn, &p0, sizeof(fn));
-		fn(p1, u1, p2, u2);)
-PG_LEAF(SiftStatus sift_f2s_pg_call_write_mark(void *p0, void *p1, uint64 u1, uint64 u2, uint64 u3,
-											   SiftErrBuf *error),
-		void (*fn)(void *, uint64, uint64, uint16);
-		memcpy(&fn, &p0, sizeof(fn));
-		fn(p1, u1, u2, (uint16) u3);)
-PG_LEAF(SiftStatus sift_f2s_pg_call_write_mark_reused(void *p0, void *p1, uint64 u1, uint64 u2, uint64 u3,
-													  uint64 *out_u4, SiftErrBuf *error),
-		bool (*fn)(void *, uint64, uint64, uint16);
-		memcpy(&fn, &p0, sizeof(fn));
-		(*out_u4) = fn(p1, u1, u2, (uint16) u3);)
 PG_LEAF(SiftStatus sift_f2s_pg_memory_context_alloc_zero(void *p0, void *p1, void *p2, uint64 u1,
 														 SiftErrBuf *error),
 		MemoryContextCallback *cb = MemoryContextAllocZero((MemoryContext) p0, sizeof(*cb));

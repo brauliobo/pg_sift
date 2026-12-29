@@ -11,7 +11,7 @@ unsafe fn topk_ensure_loaded(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result
         );
         st.into_result()?;
         b.cx = cx;
-        let ok = match topk_load_fences(b, err) {
+        let ok = match topk_load_fences(b).map_err(|e| crate::status_of(err, Err(e))) {
             Ok(v) => v,
             Err(st) => {
                 b.cx = ptr::null_mut();
@@ -87,7 +87,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
                 ),
             );
         }
-        let ptr_raw = sift_pg_base::try_status!(value, unpack_block(b, lo, stored, raw, err));
+        let ptr_raw = sift_pg_base::try_status!(
+            value,
+            unpack_block(b, lo, stored, raw).map_err(|e| crate::status_of(err, Err(e)))
+        );
         if len > 0 {
             ptr::copy_nonoverlapping(
                 ptr_raw.add((off - a.raw_off) as usize),
@@ -364,7 +367,8 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
                 )?;
             } else {
                 let p = crate::call_host_val(|err| {
-                    unpack_block(b, n - 1, last_stored as u32, last_raw as u32, err)
+                    unpack_block(b, n - 1, last_stored as u32, last_raw as u32)
+                        .map_err(|e| crate::status_of(err, Err(e)))
                 })?;
                 ptr::copy_nonoverlapping(p, raw.as_mut_ptr(), last_raw as usize);
             }

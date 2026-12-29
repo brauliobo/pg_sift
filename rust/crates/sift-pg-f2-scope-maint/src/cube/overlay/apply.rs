@@ -141,14 +141,10 @@ unsafe fn strides_overlap(
     e: *const sift_abi::HostScopeEntity,
     gidx: u32,
     span: &SiftScopeSpanC,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (mut st_ptr, mut n) = (ptr::null(), 0u32);
-        crate::check_status(crate::status_of(
-            err,
-            sift_f2a_ent_strides(e, gidx, &mut st_ptr, &mut n),
-        ))?;
+        sift_f2a_ent_strides(e, gidx, &mut st_ptr, &mut n)?;
         if n == 0 {
             return Ok(true);
         }
@@ -237,7 +233,7 @@ unsafe fn key_granules_slice(
         let mut read = 0u32;
         for w in want {
             let gidx = refs[w as usize].global_granule_idx;
-            if !strides_overlap(e, gidx, span, err)? {
+            if !strides_overlap(e, gidx, span).map_err(|e| crate::status_of(err, Err(e)))? {
                 continue;
             }
             let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();

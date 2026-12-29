@@ -25,7 +25,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
     lr: u64,
     scap: i32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let (p, mr) = (&mut *p_ptr, &*mr_ptr);
         p.lazy_v3 = true;
         p.lazy_old = old;
@@ -34,29 +34,22 @@ pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
         p.mr_n = mr.n;
         p.mr_version = mr.version;
         p.lazy_loaded = md;
-        let so = (crate::f2::scope::store::common::host_alloc_cur(
-            (scap.max(1) as usize) * 4,
-            false,
-            err,
-        ))
-        .cast::<i32>();
+        let so = (crate::f2::scope::store::common::host_palloc((scap.max(1) as usize) * 4, false)?)
+            .cast::<i32>();
         if so.is_null() {
-            return SiftStatus::ErrOom;
+            return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
         p.slot_order = so;
         for i in 0..p.n.max(0) {
             *p.slot_order.add(i as usize) = i;
         }
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_gen_map_init(&mut p.part_id_map, (mr.n.max(1)) as u32)
-        ));
+        sift_pg_gen_map_init(&mut p.part_id_map, (mr.n.max(1)) as u32)?;
         for k in 0..mr.n.max(0) as usize {
             let pid = (*mr.entries.add(k)).part_id;
             sift_pg_gen_map_put(&mut p.part_id_map, pid + 1, k as u32);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_refresh_parts_run(
     h: *mut c_void,
@@ -70,32 +63,22 @@ pub(crate) unsafe fn sift_f2b_hook_refresh_parts_run(
     diff_ptr: *const CSiftF2PartDiff,
     out_ptr: &mut *mut crate::scope::store::structs::CScopeParts,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let cx = match crate::f2::scope::store::common::mcxt_create_child(
-            c"scope refresh parts",
-            false,
-            err,
-        ) {
-            Ok(c) => c,
-            Err(st) => return st,
-        };
+    unsafe {
+        let cx = crate::f2::scope::store::common::mcxt_create_child(c"scope refresh parts", false)?;
         let _context = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        crate::status_of(
-            err,
-            refresh_parts_in_cx(
-                h,
-                rel,
-                st,
-                cfg,
-                sn,
-                pm,
-                mr_ptr.cast(),
-                old_ptr,
-                diff_ptr,
-                out_ptr,
-            ),
+        refresh_parts_in_cx(
+            h,
+            rel,
+            st,
+            cfg,
+            sn,
+            pm,
+            mr_ptr.cast(),
+            old_ptr,
+            diff_ptr,
+            out_ptr,
         )
-    })
+    }
 }
 pub(super) unsafe fn refresh_parts_in_cx(
     h: *mut c_void,

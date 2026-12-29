@@ -359,8 +359,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
             let rel_st = if loop_st == SiftStatus::Ok {
                 crate::status_of(err, mem_release_st(mem))
             } else {
-                let mut ignored = SiftErrBuf::default();
-                let _ = crate::status_of(&mut ignored, mem_release_st(mem));
+                let _ = mem_release_st(mem);
                 loop_st
             };
             crate::try_status!(loop_st);
@@ -417,8 +416,7 @@ fn translate_stored_st(
             ),
         );
         if st != SiftStatus::Ok {
-            let mut ignored = SiftErrBuf::default();
-            let _ = crate::status_of(&mut ignored, mem_release_st(mem));
+            let _ = mem_release_st(mem);
             super::host_pfree(m as *mut u8);
             return Err(st);
         }
@@ -763,8 +761,7 @@ pub unsafe fn sift_rs_f2b_owns_cell(
             crate::try_status!(crate::status_of(err, mem_hold_st(mem)));
             let lu = mem_code_st(mem, cell.s, cell.len, err);
             if let Err(st) = lu {
-                let mut ignored = SiftErrBuf::default();
-                let _ = crate::status_of(&mut ignored, mem_release_st(mem));
+                let _ = mem_release_st(mem);
                 return st;
             }
             crate::try_status!(crate::status_of(err, mem_release_st(mem)));

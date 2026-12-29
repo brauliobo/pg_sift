@@ -52,13 +52,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     out: *mut StringInfoDataC,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut job = ptr::null_mut();
         let st = {
             sift_f2a_phase_visit_refresh(5);
-            crate::status_of(err, sift_f2a_rjob_alloc(&mut job))
+            sift_f2a_rjob_alloc(&mut job)
         };
-        crate::try_status!(st);
+        st?;
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (sinfo, oldr) = {
             sift_f2a_refresh_spec_info_raw(&*spec, &raw mut sinfo);
@@ -81,12 +81,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         } else {
             ptr::null_mut()
         };
-        let mut status = crate::status_of(
-            err,
-            sift_rs_f2a_v3_copy_parts(old, parts, part_ids, part_phys_first),
-        );
+        let mut status = sift_rs_f2a_v3_copy_parts(old, parts, part_ids, part_phys_first);
         if status.is_ok() {
-            status = crate::status_of(err, sift_rs_f2a_refresh_kept_init(job, &*spec));
+            status = sift_rs_f2a_refresh_kept_init(job, &*spec);
         }
         let mut hits: Vec<Vec<u32>> = vec![Vec::new(); (ndirty as usize).max(1)];
         if status.is_ok() {
@@ -100,7 +97,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
                 src,
                 (sinfo.flags & SIFT_SMETA_CODED_MEM) != 0,
                 &mut hits,
-                err,
             );
         }
         let (mut held, mut held_off) = (ptr::null_mut(), ptr::null_mut());
@@ -113,7 +109,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
                 &mut hits,
                 &mut held,
                 &mut held_off,
-                err,
             );
         }
         let plans = palloc(
@@ -133,21 +128,18 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
                 } else {
                     (ptr::null(), 0)
                 };
-                status = crate::status_of(
-                    err,
-                    plan_dirty_key(
-                        old,
-                        spec,
-                        pm,
-                        dk,
-                        src,
-                        hit_k,
-                        hk,
-                        nhk,
-                        plans.add(k),
-                        sub_g_ptr,
-                        job,
-                    ),
+                status = plan_dirty_key(
+                    old,
+                    spec,
+                    pm,
+                    dk,
+                    src,
+                    hit_k,
+                    hk,
+                    nhk,
+                    plans.add(k),
+                    sub_g_ptr,
+                    job,
                 );
                 if !status.is_ok() {
                     break;
@@ -163,20 +155,16 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
                 &keys,
                 (sinfo.flags & SIFT_SMETA_MULTISET) != 0,
                 &mut sub,
-                err,
             );
         }
         if status.is_ok() {
-            status = crate::status_of(
-                err,
-                pass_list(
-                    oldr.hdr.total_granules as u32,
-                    0,
-                    0,
-                    opt_slice(plans, ndirty as usize),
-                    &mut pass,
-                    &mut npass,
-                ),
+            status = pass_list(
+                oldr.hdr.total_granules as u32,
+                0,
+                0,
+                opt_slice(plans, ndirty as usize),
+                &mut pass,
+                &mut npass,
             );
         }
         if status.is_ok() {
@@ -203,25 +191,21 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
                 ptr::null(),
                 0,
             );
-            status = crate::status_of(
-                err,
-                sift_rs_f2a_refresh_job_changed(&mut *job, dirty, ndirty),
-            );
+            status = sift_rs_f2a_refresh_job_changed(&mut *job, dirty, ndirty);
         }
         if status.is_ok() {
-            status = crate::status_of(err, sift_rs_f2a_refresh_run(job, src, out, stats));
+            status = sift_rs_f2a_refresh_run(job, src, out, stats);
         }
         if status.is_ok() {
             sift_f2a_rjob_flush_stats(job, stats);
         }
-        let mut eb_c = SiftErrBuf::default();
         let mut snap = SiftRefreshJobSnapC::default();
         if !sub.is_null() {
-            let _ = crate::status_of(&mut eb_c, sift_rs_f2a_spm_free(sub));
+            let _ = sift_rs_f2a_spm_free(sub);
         }
         pfree(pass);
         sift_f2a_rjob_set_plans(&mut *job, plans, ndirty);
-        let _ = crate::status_of(&mut eb_c, sift_rs_f2a_refresh_free_plans(job));
+        let _ = sift_rs_f2a_refresh_free_plans(job);
         sift_f2a_rjob_get(&*job, &raw mut snap);
         let sn = snap;
         pfree(parts);
@@ -230,7 +214,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         pfree(sn.changed);
         sift_f2a_rjob_free(job);
         status
-    })
+    }
 }
 /* ---- Touched-key discovery for part swaps ---- */
 struct TouchedHitCtx {
@@ -388,8 +372,7 @@ unsafe fn retire_parts(
     old: &SiftScopeMetaC,
     swap: &SiftScopePartSwapC,
     parts: *mut SiftScopePartMapEntryC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nparts = {
             sift_f2a_phase_visit_refresh(6);
@@ -401,7 +384,7 @@ unsafe fn retire_parts(
         for &pgen in opt_slice(swap.old_gens, swap.nold as usize) {
             let Ok(mut pos) = ix.binary_search_by_key(&pgen, |&(g, _)| g) else {
                 let msg = format!("scope refresh: part {pgen} is not in the summary");
-                return set_err(err, SiftStatus::ErrInvariant, &msg);
+                return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
             };
             while pos > 0 && ix[pos - 1].0 == pgen {
                 pos -= 1;
@@ -411,7 +394,7 @@ unsafe fn retire_parts(
                 pos += 1;
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(super) unsafe fn prepare_part_swap(
@@ -425,8 +408,7 @@ pub(super) unsafe fn prepare_part_swap(
     job: *mut crate::cube::abi::RustRefreshJob,
     retired_out: &mut Vec<SiftScopeGranRangeC>,
     proceed_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         *proceed_out = false;
         let (oldr, swr) = {
@@ -453,19 +435,13 @@ pub(super) unsafe fn prepare_part_swap(
             ptr::null_mut()
         };
         let mut ndirty_part_ids = 0u32;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_v3_copy_parts(old, parts, part_ids, part_phys_first)
-        ));
-        crate::try_status!(retire_parts(&*(old), swr, parts, err));
+        sift_rs_f2a_v3_copy_parts(old, parts, part_ids, part_phys_first)?;
+        retire_parts(&*(old), swr, parts)?;
         for p in 0..oldr.hdr.nparts {
             let pe = &*parts.add(p as usize);
             if pe.part_gen == 0 {
                 let mut old_pe = SiftScopePartMapEntryC::default();
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_part_at(old, p, &mut old_pe)
-                ));
+                sift_f2a_scope_part_at(old, p, &mut old_pe)?;
                 if old_pe.part_gen != 0 {
                     retired_out.push(SiftScopeGranRangeC {
                         lo: pe.base_granule_idx,
@@ -524,29 +500,25 @@ pub(super) unsafe fn prepare_part_swap(
                 "scope summary live granule count {live_granules} exceeds {} limit",
                 u32::MAX
             );
-            return set_err_hint(
-                err,
+            return Err(crate::err_of_hint(
                 SiftStatus::ErrLimit,
                 &msg,
                 "Partition the table or reduce rows per scope summary.",
-            );
+            ));
         }
         if total64 > u64::from(u32::MAX) {
-            let st = crate::status_of(
-                err,
-                sift_f2a_refresh_compact_rebuild(
-                    old,
-                    &*spec,
-                    pm,
-                    parts,
-                    part_ids,
-                    part_phys_first,
-                    nparts,
-                    src,
-                    out,
-                    stats,
-                    c"part_compaction".as_ptr(),
-                ),
+            let st = sift_f2a_refresh_compact_rebuild(
+                old,
+                &*spec,
+                pm,
+                parts,
+                part_ids,
+                part_phys_first,
+                nparts,
+                src,
+                out,
+                stats,
+                c"part_compaction".as_ptr(),
             );
             pfree(parts);
             pfree(part_ids);
@@ -577,7 +549,7 @@ pub(super) unsafe fn prepare_part_swap(
             swr.old_gens,
             swr.nold,
         );
-        let st = crate::status_of(err, sift_rs_f2a_refresh_kept_init(job, &*spec));
+        let st = sift_rs_f2a_refresh_kept_init(job, &*spec);
         if st.is_ok() {
             *proceed_out = true;
         }

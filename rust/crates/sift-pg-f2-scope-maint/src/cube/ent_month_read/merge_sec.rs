@@ -109,8 +109,9 @@ pub unsafe fn sift_rs_f2a_em_stitch(
                 c.hdr.cubes_off + c.cur.cube_off + u64::from(c.cur.cube_len),
                 c.cur.day_mask_len,
                 &mut dm_bytes,
-                err,
-            ) {
+            )
+            .map_err(|e| crate::status_of(err, Err(e)))
+            {
                 Ok(b) => b,
                 Err(st) => return st,
             };
@@ -248,8 +249,8 @@ unsafe fn em_merge_sections_impl(
                             c.hdr.cubes_off + e.cube_off + u64::from(e.cube_len),
                             e.day_mask_len,
                             &mut dm_bytes,
-                            err,
-                        )?
+                        )
+                        .map_err(|e| crate::status_of(err, Err(e)))?
                     };
                     if !dm_ok {
                         return Err(set_err(
@@ -271,8 +272,8 @@ unsafe fn em_merge_sections_impl(
                         c.sec,
                         c.hdr.cubes_off + e.cube_off,
                         u64::from(e.cube_len) + u64::from(dm_bytes),
-                        err,
-                    )?
+                    )
+                    .map_err(|e| crate::status_of(err, Err(e)))?
                 };
                 let mut have = false;
                 let st = unsafe {

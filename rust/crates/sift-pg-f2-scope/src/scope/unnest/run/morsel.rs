@@ -239,7 +239,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_end(
             let _ = sift_r3_rs_pull_end(p.u.pull, err);
         }
         if !p.map.is_null() {
-            let _ = crate::status_of(err, u_pg_map_end(p.map));
+            let _ = u_pg_map_end(p.map);
         }
         let cx = p.cx;
         sift_f2_unnest_close((&raw mut p.u).cast());

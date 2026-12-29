@@ -152,7 +152,7 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
             flags: SIFT_DAYBLOCK_KEY_PACK | if is_lz4 { SIFT_DAYBLOCK_LZ4 } else { 0 },
             pad: [0; 3],
         };
-        crate::call_host_ptr(|err| si_append(out_buf.cast(), stored_bytes, err))?;
+        si_append(out_buf.cast(), stored_bytes)?;
         *ok_out = true;
         Ok(())
     }
@@ -312,8 +312,7 @@ pub(crate) unsafe fn lz4_wrap_read_ex_inner(
     raw_len: &mut u32,
     owned: &mut bool,
     is_sparse: *mut bool,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         *owned = false;
         sift_pg_base::guard::write_opt(is_sparse, false);
@@ -331,7 +330,7 @@ pub(crate) unsafe fn lz4_wrap_read_ex_inner(
             return Ok(false);
         }
         sift_pg_base::guard::write_opt(is_sparse, alg == 3);
-        crate::check_status(crate::status_of(err, require_lz4()))?;
+        require_lz4()?;
         let mut rlen_bytes = [0u8; 4];
         ptr::copy_nonoverlapping(bytes.add(1).cast::<u8>(), rlen_bytes.as_mut_ptr(), 4);
         let rlen = u32::from_ne_bytes(rlen_bytes);

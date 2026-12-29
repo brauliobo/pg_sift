@@ -400,18 +400,15 @@ pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
             let mut cw = crate::f2::cube::empty_write();
             cw.append = (v3_collect_append as *const ()).cast();
             cw.arg = col_ptr.cast();
-            crate::call_host_ptr(|err| {
-                cube::sift_pg_cube_write(em.source.cast_mut().cast(), (&raw mut cw).cast(), err)
-            })?;
+            let ps = &*em.source.cast::<SiftScopePartSourceC>();
+            let wf: unsafe extern "C" fn(*mut u8, *mut SiftScopeWriteC) =
+                crate::cast_fn_ptr(ps.write);
+            sift_pg_base::pg::pg_try_call(|| wf(ps.arg.cast(), &raw mut cw))?;
             (*col_ptr).nparts = 0;
             (*col_ptr).collecting_owners = true;
-            crate::call_host_ptr(|err| {
-                cube::sift_pg_cube_write_owners(
-                    em.source.cast_mut().cast(),
-                    (&raw mut cw).cast(),
-                    err,
-                )
-            })?;
+            let of: unsafe extern "C" fn(*mut u8, *mut SiftScopeWriteC) =
+                crate::cast_fn_ptr(ps.write_owners);
+            sift_pg_base::pg::pg_try_call(|| of(ps.arg.cast(), &raw mut cw))?;
             *parts_out = parts.cast_const();
             *owners_out = owners.cast_const();
             *phys_first_out = ptr::null();
@@ -465,15 +462,11 @@ pub unsafe fn sift_f2a_gran_source_head(
     g: u32,
     out: *mut SiftScopeGranHeadC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        cube::sift_pg_cube_memory_context_switch_to(
-            src.cast_mut().cast(),
-            out.cast(),
-            Default::default(),
-            g,
-            err,
-        )
-    })
+    unsafe {
+        let f: unsafe extern "C" fn(*mut u8, u32, *mut SiftScopeGranHeadC) =
+            crate::cast_fn_ptr((*src).head);
+        sift_pg_base::pg::pg_try_call(|| f((*src).arg.cast(), g, out))
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_allocset_create(

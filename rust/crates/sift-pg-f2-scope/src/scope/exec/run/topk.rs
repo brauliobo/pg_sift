@@ -31,16 +31,10 @@ const TOPN_WINDOW_READ_MAX: u32 = 4096;
 pub(super) unsafe fn rel_schema_first(
     rel: *mut HostRel,
     is_table: bool,
-    err: &mut SiftErrBuf,
-) -> Result<(*const crate::shared::CColDef, *const i32, *const i16), SiftStatus> {
+) -> Result<(*const crate::shared::CColDef, *const i32, *const i16), sift_host::SiftError> {
     let (mut cols_p, mut first_p, mut indkey_p) =
         (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-    crate::check_status(unsafe {
-        crate::status_of(
-            err,
-            relation_store_shape(is_table, rel, &mut cols_p, &mut first_p, &mut indkey_p),
-        )
-    })?;
+    unsafe { relation_store_shape(is_table, rel, &mut cols_p, &mut first_p, &mut indkey_p) }?;
     Ok((cols_p.cast(), first_p.cast(), indkey_p.cast()))
 }
 pub unsafe fn cell_datum(
@@ -124,7 +118,8 @@ unsafe fn excl_time_never_null(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let sv = scope_view(sc);
-        let key_ord = scope_root_ordinal_checked(sv.meta, root, err)?;
+        let key_ord =
+            scope_root_ordinal_checked(sv.meta, root).map_err(|e| crate::status_of(err, Err(e)))?;
         if key_ord == u32::MAX {
             return Ok(true);
         }
@@ -319,7 +314,9 @@ unsafe fn topn_collect_key(
 ) -> Result<Option<Vec<TopRowC>>, SiftStatus> {
     let sv = unsafe { scope_view(sc) };
     let mut rbuf = SiftScopeL2RootC::default();
-    let root = unsafe { scope_l2_find(&*sv.meta, key, &mut rbuf, err)? };
+    let root = unsafe {
+        scope_l2_find(&*sv.meta, key, &mut rbuf).map_err(|e| crate::status_of(err, Err(e)))?
+    };
     let edited = sv.nchanged > 0;
     let want = if edited { sp.limit * 2 } else { sp.limit } as u32;
     let lo = if w.ranged { w.lo } else { i64::MIN };

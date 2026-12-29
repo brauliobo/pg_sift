@@ -408,18 +408,17 @@ pub(crate) unsafe fn sift_scube_clear(a: *mut SiftScopeCubeAccC) {
             *slot = d;
         }
         let (sets, shape) = (ar.dset, ar.shape);
-        let mut eb = SiftErrBuf::default();
         if mm_any(ar.null_leaves) || ar.leaf.is_null() {
             if !ar.leaf.is_null() {
                 pfree(ar.leaf);
             }
             {
-                let _ = crate::status_of(&mut eb, scube_init_group_inner(a, shape));
+                let _ = scube_init_group_inner(a, shape);
             }
         } else {
             let leaf = ar.leaf;
             {
-                let _ = crate::status_of(&mut eb, scube_view_inner(a, shape, leaf));
+                let _ = scube_view_inner(a, shape, leaf);
             }
         }
         for (i, d) in keep[..ndall].iter().enumerate() {

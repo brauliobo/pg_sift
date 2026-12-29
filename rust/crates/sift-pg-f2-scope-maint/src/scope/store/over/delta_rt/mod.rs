@@ -488,18 +488,12 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
         let (mut settled, mut settled_after) = (false, 0u64);
         if can_cache {
             let (mut st, mut pd) = (CChainStamp::default(), CChainStamp::default());
-            pg_rs_call(p.rel, |eb| {
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_pg_w5a_l0_slab_stamp(p.rel, e.part_id, tv.l0_head, &mut st)
-                ));
+            crate::pg_try_fn(p.rel, || {
+                sift_pg_w5a_l0_slab_stamp(p.rel, e.part_id, tv.l0_head, &mut st)?;
                 if tv.pd_head != INVALID_BLOCK_NUMBER {
-                    return crate::status_of(
-                        eb,
-                        sift_pg_w5a_pend_del_stamp(p.rel, e.part_id, tv.pd_head, &mut pd),
-                    );
+                    return sift_pg_w5a_pend_del_stamp(p.rel, e.part_id, tv.pd_head, &mut pd);
                 }
-                SiftStatus::Ok
+                Ok(())
             });
             let slab_s =
                 st.count == 0 || (st.max_xid != 0 && snap_xmin != 0 && st.max_xid < snap_xmin);
@@ -627,22 +621,16 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
             }
         }
         let (mut rb, mut href) = (ptr::null_mut(), false);
-        pg_rs_call(p.rel, |eb| {
-            crate::try_status!(crate::status_of(
-                eb,
-                sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb)
-            ));
-            crate::status_of(
-                eb,
-                sift_pg_w5a_l0_slab_read(
-                    p.rel,
-                    e.part_id,
-                    tv.l0_head,
-                    rb,
-                    p.store.cast(),
-                    p.snap,
-                    &mut href,
-                ),
+        crate::pg_try_fn(p.rel, || {
+            sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb)?;
+            sift_pg_w5a_l0_slab_read(
+                p.rel,
+                e.part_id,
+                tv.l0_head,
+                rb,
+                p.store.cast(),
+                p.snap,
+                &mut href,
             )
         });
         if can_cache {

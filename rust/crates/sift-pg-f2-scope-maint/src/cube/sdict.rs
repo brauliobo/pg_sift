@@ -3,7 +3,7 @@ use crate::f2::cube::abi::{
     SiftScopeDictC, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_meta_dict_info,
     sift_f2a_section_len,
 };
-use crate::f2::cube::{palloc_in, pfree, regrow_in, set_err};
+use crate::f2::cube::{palloc_in, pfree, regrow_in};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
@@ -118,56 +118,41 @@ pub unsafe fn sift_rs_f2a_scope_dict_get(
     owned: &mut *mut c_char,
     out_ptr: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut sec = ptr::null();
         let mut wide = false;
         let mut n: u32 = 0;
         let slen = {
             sift_f2a_meta_dict_info(m.cast(), &mut sec, &mut wide);
             let slen = sift_f2a_section_len(sec);
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_bytes_read(sec, 0, 4, ptr::from_mut(&mut n).cast())
-            ));
+            sift_f2a_bytes_read(sec, 0, 4, ptr::from_mut(&mut n).cast())?;
             slen
         };
         let off_sz: u64 = if wide { 8 } else { 4 };
         if 4u64 + (u64::from(n) + 1) * off_sz > slen {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope object: invalid dictionary size",
-            );
+            ));
         }
         if code >= n {
             *out_ptr = ptr::null();
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (a, b) = if wide {
-            let pair: [u64; 2] = match crate::f2::cube::read_pod(sec, 4 + u64::from(code) * 8, err)
-            {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let pair: [u64; 2] = crate::f2::cube::read_pod(sec, 4 + u64::from(code) * 8)?;
             (pair[0], pair[1])
         } else {
-            let pair: [u32; 2] = match crate::f2::cube::read_pod(sec, 4 + u64::from(code) * 4, err)
-            {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let pair: [u32; 2] = crate::f2::cube::read_pod(sec, 4 + u64::from(code) * 4)?;
             (u64::from(pair[0]), u64::from(pair[1]))
         };
         let (byte_off, sl) = match sdict_validate_entry(slen, n, wide, a, b) {
             Ok(v) => v,
-            Err(msg) => return set_err(err, SiftStatus::ErrInvariant, msg),
+            Err(msg) => return Err(crate::err_of(SiftStatus::ErrInvariant, msg)),
         };
         *len_out = sl;
-        crate::status_of(
-            err,
-            sift_f2a_bytes_view(sec, byte_off, u64::from(sl), owned, out_ptr),
-        )
-    })
+        sift_f2a_bytes_view(sec, byte_off, u64::from(sl), owned, out_ptr)
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_dict_count(
     m: *const c_void,

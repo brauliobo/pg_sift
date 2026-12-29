@@ -276,20 +276,17 @@ pub unsafe fn sift_rs_f2a_l1_days_write(
     days: *const SiftScopeDayTableC,
     out: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if days.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let dr = &*days;
         if dr.n == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         sift_sday_sort(days);
         let (mut dense_raw, mut cb) = (Vec::new(), Vec::new());
-        crate::try_status!(crate::status_of(
-            err,
-            write_dense_days_vec(dr, &mut dense_raw, &mut cb)
-        ));
+        write_dense_days_vec(dr, &mut dense_raw, &mut cb)?;
         let mut dense_out = Vec::new();
         lz4_wrap_write_alg_vec(&dense_raw, 0, &mut dense_out);
         if !sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed) {
@@ -305,19 +302,16 @@ pub unsafe fn sift_rs_f2a_l1_days_write(
                     let prev = (*dr.e.add((i - 1) as usize)).day_id;
                     put_var(&mut sp_raw, (i64::from(did) - i64::from(prev) - 1) as u64);
                 }
-                crate::try_status!(crate::status_of(
-                    err,
-                    sparse_write_day_vec(&mut sp_raw, dr, i, vf)
-                ));
+                sparse_write_day_vec(&mut sp_raw, dr, i, vf)?;
             }
             let mut sp_out = Vec::new();
             lz4_wrap_write_alg_vec(&sp_raw, 2, &mut sp_out);
             if sp_out.len() < dense_out.len() {
-                return si_append(out, &sp_out, err);
+                return si_append(out, &sp_out);
             }
         }
-        si_append(out, &dense_out, err)
-    })
+        si_append(out, &dense_out)
+    }
 }
 unsafe fn write_dense_days_vec(
     dr: &SiftScopeDayTableC,
@@ -358,8 +352,9 @@ pub unsafe fn sift_rs_f2a_l1_days_read_range(
             &mut rlen,
             &mut owned,
             &mut is_sparse,
-            err,
-        ) {
+        )
+        .map_err(|e| crate::status_of(err, Err(e)))
+        {
             Ok(v) => v,
             Err(st) => return st,
         };
@@ -459,19 +454,16 @@ pub unsafe fn sift_rs_f2a_l1_excl_write(
     days: *const SiftScopeDayTableC,
     out: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if all.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let ar = &*all;
         if ar.row_count == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (mut raw, mut cb) = (Vec::new(), Vec::new());
-        crate::try_status!(crate::status_of(
-            err,
-            scube_write_ex_vec(&mut cb, ar, ptr::null_mut(), 2)
-        ));
+        scube_write_ex_vec(&mut cb, ar, ptr::null_mut(), 2)?;
         put_var(&mut raw, cb.len() as u64);
         raw.extend_from_slice(&cb);
         sift_smonth_sort(months);
@@ -480,24 +472,18 @@ pub unsafe fn sift_rs_f2a_l1_excl_write(
         for i in 0..mr.n {
             let me = &*mr.e.add(i as usize);
             cb.clear();
-            crate::try_status!(crate::status_of(
-                err,
-                scube_write_ex_vec(&mut cb, &me.cube, ptr::null_mut(), 2)
-            ));
+            scube_write_ex_vec(&mut cb, &me.cube, ptr::null_mut(), 2)?;
             put_var(&mut raw, wire_zig(i64::from(me.month_id)));
             put_var(&mut raw, cb.len() as u64);
             raw.extend_from_slice(&cb);
         }
         sift_sday_sort(days);
         let dr = &*days;
-        crate::try_status!(crate::status_of(
-            err,
-            write_dense_days_vec(dr, &mut raw, &mut cb)
-        ));
+        write_dense_days_vec(dr, &mut raw, &mut cb)?;
         let mut wrapped = Vec::new();
         lz4_wrap_write_alg_vec(&raw, 0, &mut wrapped);
-        si_append(out, &wrapped, err)
-    })
+        si_append(out, &wrapped)
+    }
 }
 pub(crate) unsafe fn l1_excl_fold_days_range_inner(
     bytes: *const c_char,
@@ -512,15 +498,9 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let (mut raw, mut rlen, mut owned) = (ptr::null_mut(), 0u32, false);
-        let ok = lz4_wrap_read_ex_inner(
-            bytes,
-            len,
-            &mut raw,
-            &mut rlen,
-            &mut owned,
-            ptr::null_mut(),
-            err,
-        )?;
+        let ok =
+            lz4_wrap_read_ex_inner(bytes, len, &mut raw, &mut rlen, &mut owned, ptr::null_mut())
+                .map_err(|e| crate::status_of(err, Err(e)))?;
         if !ok {
             return Ok(false);
         }

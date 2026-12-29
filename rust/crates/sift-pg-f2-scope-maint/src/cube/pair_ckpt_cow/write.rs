@@ -211,15 +211,11 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
 pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: *mut CowOverlayState) {
     unsafe {
         let mut p = Box::from_raw(arg);
-        let mut eb = SiftErrBuf::default();
         if p.has_mat {
-            let _ = crate::status_of(
-                &mut eb,
-                sift_f2a_scpool_close(p.mat_pool.as_mut_ptr().cast(), false),
-            );
+            let _ = sift_f2a_scpool_close(p.mat_pool.as_mut_ptr().cast(), false);
         }
         if !p.edits.is_null() {
-            let _ = crate::status_of(&mut eb, sift_rs_f2a_spm_free(p.edits));
+            let _ = sift_rs_f2a_spm_free(p.edits);
         }
     }
 }

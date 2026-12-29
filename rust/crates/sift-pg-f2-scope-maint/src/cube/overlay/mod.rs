@@ -90,15 +90,11 @@ unsafe fn old_member(
     e: *const HostScopeEntity,
     key: i64,
     member: i64,
-    err: *mut SiftErrBuf,
-) -> Result<OldMember, SiftStatus> {
+) -> Result<OldMember, sift_host::SiftError> {
     unsafe {
         if !r.is_null() {
             let (mut answered, mut owns) = (false, false);
-            crate::check_status(crate::status_of(
-                err,
-                sift_f2a_ent_old_owns(e, member, key, &mut answered, &mut owns),
-            ))?;
+            sift_f2a_ent_old_owns(e, member, key, &mut answered, &mut owns)?;
             if answered {
                 return Ok(if owns { OldMember::Yes } else { OldMember::No });
             }
@@ -106,15 +102,9 @@ unsafe fn old_member(
             let mut seen = OldMember::No;
             for i in 0..rr.l1_count {
                 let mut nd = SiftScopeL1NodeC::default();
-                crate::check_status(crate::status_of(
-                    err,
-                    sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd),
-                ))?;
+                sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd)?;
                 let mut has = false;
-                crate::check_status(crate::status_of(
-                    err,
-                    sift_f2a_scope_node_has_member(m, &nd, member, &mut has),
-                ))?;
+                sift_f2a_scope_node_has_member(m, &nd, member, &mut has)?;
                 if !has {
                     continue;
                 }
@@ -173,7 +163,9 @@ pub unsafe fn sift_rs_f2a_scope_overlay_classify(
             let mem = *changed.add(i as usize);
             let mut own = false;
             sift_f2a_ent_owns(e, mem, key, &mut own)?;
-            let was = crate::call_host_val(|err| old_member(m, r, e, key, mem, err))?;
+            let was = crate::call_host_val(|err| {
+                old_member(m, r, e, key, mem).map_err(|e| crate::status_of(err, Err(e)))
+            })?;
             *or.changed.add(or.nchanged as usize) = mem;
             or.nchanged += 1;
             if own {
@@ -313,15 +305,11 @@ unsafe fn scan_node(
     e: *const HostScopeEntity,
     ed: &SiftScopeEditC,
     sum: *mut SiftScopeCubeAccC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
         let mut n = 0u32;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_scope_node_refs(m, nd, refs.as_mut_ptr(), &mut n)
-        ));
+        sift_f2a_scope_node_refs(m, nd, refs.as_mut_ptr(), &mut n)?;
         let want_filter = (meta_flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0
             && !q.unfiltered_excl;
         for gr in &refs[..n as usize] {
@@ -334,10 +322,7 @@ unsafe fn scan_node(
                 &mut rows
             };
             let (mut dead, mut map) = (ptr::null(), ptr::null());
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_ent_granule_rows(e, gr.global_granule_idx, rows, &mut dead, &mut map)
-            ));
+            sift_f2a_ent_granule_rows(e, gr.global_granule_idx, rows, &mut dead, &mut map)?;
             let rows = rows.as_rows();
             for i in 0..rows.n {
                 if !(row_wanted(rows, i as usize, dead, q.month)) {
@@ -345,20 +330,14 @@ unsafe fn scan_node(
                 }
                 let mem = *rows.member.add(i as usize);
                 let mut owns = false;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns)
-                ));
+                sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns)?;
                 if !owns || has_member(opt_slice(ed.own, ed.nown as usize), ed.nown, mem) {
                     continue;
                 }
-                crate::try_status!(crate::status_of(
-                    err,
-                    scube_add_row_inner(sum, rows, i, map, slot_cut)
-                ));
+                scube_add_row_inner(sum, rows, i, map, slot_cut)?;
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 unsafe fn nodes_cube(
@@ -408,8 +387,9 @@ unsafe fn nodes_cube(
                 };
                 let cov = sift_f2a_derived_classify_leaf(l1_ok, false, has_dv, has_rel);
                 if cov != SIFT_COV_DIRECT {
-                    crate::check_status(scan_node(
-                        m, meta_flags, slot_cut, rr, &nd, q, e, ed, out, err,
+                    crate::check_status(crate::status_of(
+                        err,
+                        scan_node(m, meta_flags, slot_cut, rr, &nd, q, e, ed, out),
                     ))?;
                 } else {
                     let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();

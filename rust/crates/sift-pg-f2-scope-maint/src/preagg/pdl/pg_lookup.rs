@@ -69,7 +69,7 @@ leaf!(sift_pdl_pg_f2_track_install(p0: *mut c_void, p1: *mut c_void, u0: u64) ->
 leaf!(sift_pdl_pg_col_drain_writers(u0: u64, u1: u64) -> ());
 leaf!(sift_pdl_pg_jrnl_on(p0: *mut c_void) -> (out_u0: u64));
 leaf!(sift_pdl_pg_conn_relation_oid(p0: *mut c_void, p1: *mut c_void, u0: u64, u1: u64, u2: u64) -> (out_u0: u64));
-leaf!(sift_pdl_pg_conn_keys_free(p0: *mut c_void) -> ());
+pg_try_fn!(sift_pdl_pg_conn_keys_free(p0: *mut c_void) -> () => crate::host::sift_conn_keys_free(p0.cast()));
 leaf!(sift_pdl_pg_conn_depend(p0: *mut c_void, p1: *mut c_void) -> ());
 leaf!(sift_pdl_pg_col_row_key_unique(i2: i64, p0: *mut c_void) -> (out_u0: u64));
 leaf!(sift_pdl_pg_agg_relid_has_rls(u0: u64) -> (out_u0: u64));

@@ -16,35 +16,29 @@ pub unsafe fn sift_rs_f2a_scope_slice_cube_needs_stored(
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mr = &*m;
         if slice_id >= mr.hdr.nl0_slices {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut scratch = SiftScopeL0SliceEntryC::default();
-        let slice = match slice_at(mr, slice_id, &mut scratch, err) {
+        let slice = match slice_at(mr, slice_id, &mut scratch) {
             Ok(p) => &*p,
-            Err(st) => return st,
+            Err(e) => return Err(e),
         };
         let mut off = 0u64;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_scope_l0_cube_off(m, slice_id, slice, &mut off)
-        ));
-        crate::status_of(
-            err,
-            sift_rs_f2a_scube_read_needs(
-                ptr::from_ref(&mr.l0),
-                off,
-                slice.cube_len,
-                distinct,
-                dim_bins,
-                out,
-                ok_out,
-            ),
+        sift_rs_f2a_scope_l0_cube_off(m, slice_id, slice, &mut off)?;
+        sift_rs_f2a_scube_read_needs(
+            ptr::from_ref(&mr.l0),
+            off,
+            slice.cube_len,
+            distinct,
+            dim_bins,
+            out,
+            ok_out,
         )
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_slice_cube(
     m: *const SiftScopeMetaC,
@@ -75,7 +69,7 @@ unsafe fn classify_key_read(
             Some(r) => *r,
             None => {
                 let mut scratch = SiftScopeL2RootC::default();
-                *root_at(mr, key_ord, &mut scratch, err)?
+                *root_at(mr, key_ord, &mut scratch).map_err(|e| crate::status_of(err, Err(e)))?
             }
         };
         if has_overlay {
@@ -127,7 +121,10 @@ unsafe fn footer_count_off(
     err: &mut SiftErrBuf,
 ) -> Result<Option<(u32, u64)>, SiftStatus> {
     let (mut cnt, mut pool, mut off) = (0u32, 0u64, 0u64);
-    if unsafe { footer_read(sec, &mut cnt, &mut pool, rec_sz, &mut off, None, err)? } {
+    if unsafe {
+        footer_read(sec, &mut cnt, &mut pool, rec_sz, &mut off, None)
+            .map_err(|e| crate::status_of(err, Err(e)))?
+    } {
         Ok(Some((cnt, off)))
     } else {
         Ok(None)
@@ -144,7 +141,8 @@ unsafe fn with_dayblock_view(
         if !bytes_fit(&*sec, off, u64::from(len)) {
             return Ok(false);
         }
-        let (owned, bytes) = crate::f2::cube::bytes_view(sec, off, u64::from(len), err)?;
+        let (owned, bytes) = crate::f2::cube::bytes_view(sec, off, u64::from(len))
+            .map_err(|e| crate::status_of(err, Err(e)))?;
         let mut ok = false;
         let st = run(bytes, &mut ok);
         pfree(owned);
@@ -210,7 +208,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_key_year_cube_mask_with_root(
             let mut scratch = SiftScopeL2RootC::default();
             let r = match cached_root {
                 Some(ref r) => r,
-                None => match root_at(mr, key_ord, &mut scratch, err) {
+                None => match root_at(mr, key_ord, &mut scratch)
+                    .map_err(|e| crate::status_of(err, Err(e)))
+                {
                     Ok(p) => &*p,
                     Err(st) => return st,
                 },
@@ -330,7 +330,8 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
         let hi_mo = scope_month_of(sift_scope_day_start(hi_day));
         let esz = size_of::<SiftScopeDayBlockEntryC>() as u64;
         let read_entry = |idx: u32| -> Result<SiftScopeDayBlockEntryC, SiftStatus> {
-            crate::f2::cube::read_pod(sec, entries_off + u64::from(idx) * esz, err)
+            crate::f2::cube::read_pod(sec, entries_off + u64::from(idx) * esz)
+                .map_err(|e| crate::status_of(err, Err(e)))
         };
         let (mut lo, mut hi) = (0u32, cnt);
         while lo < hi {

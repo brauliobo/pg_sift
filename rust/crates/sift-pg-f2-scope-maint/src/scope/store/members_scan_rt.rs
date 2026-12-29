@@ -73,8 +73,8 @@ pub(crate) unsafe fn member_mask_probe_rust(
     })?;
     let rs = sift_rs_f2b_mem_hold(mem.cast());
     if rs.is_err() {
-        let mut eb2 = SiftErrBuf::default();
-        let _ = unsafe { sift_host_pg_mcxt_delete(batch, &mut eb2) };
+        let _eb2 = SiftErrBuf::default();
+        unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete((batch).cast()) };
         return rs;
     }
     let mut status: Result<(), sift_host::SiftError> = Ok(());
@@ -140,15 +140,13 @@ pub(crate) unsafe fn member_mask_probe_rust(
             }
         }
         let _ = unsafe { sift_pg_mcxt_switch(cx.cast()) };
-        let mut eb_r = SiftErrBuf::default();
-        let _ =
-            unsafe { crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(batch, &mut eb_r) };
+        let _eb_r = SiftErrBuf::default();
+        unsafe { sift_pg_base::pg::mcxt::pg_mcxt_reset((batch).cast()) };
         at += chunk;
     }
-    let mut eb_rel = SiftErrBuf::default();
-    let _ = crate::status_of(&mut eb_rel, sift_rs_f2b_mem_release(mem.cast()));
-    let mut eb_del = SiftErrBuf::default();
-    let _ = unsafe { sift_host_pg_mcxt_delete(batch, &mut eb_del) };
+    let _ = sift_rs_f2b_mem_release(mem.cast());
+    let _eb_del = SiftErrBuf::default();
+    unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete((batch).cast()) };
     status
 }
 pub(crate) unsafe fn members_cubes_scan_rust(

@@ -117,8 +117,7 @@ pub(super) unsafe fn store_slice(
     gidx: u32,
     cube: *const SiftScopeCubeAccC,
     id_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let out = sp.output;
         let direct = !out.is_null() && !(*out).append.is_null();
@@ -126,12 +125,11 @@ pub(super) unsafe fn store_slice(
         let off = if direct { (*out).len } else { (*v.l0pool).len };
         let id = u64::from(sp.slice_base) + (*v.entries_pool).len / entry_bytes;
         if id >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
-            return set_err_hint(
-                err,
+            return Err(crate::err_of_hint(
                 SiftStatus::ErrLimit,
                 "too many level-0 scope slices",
                 "Use fewer keys per member or cluster the scope.",
-            );
+            ));
         }
         let cr = &*cube;
         let mut e = SiftScopeL0SliceEntryC {
@@ -144,31 +142,20 @@ pub(super) unsafe fn store_slice(
         };
         let mut sb = StringInfoDataC::default();
         strinfo_init(&mut sb);
-        let mut status = crate::status_of(
-            err,
-            sift_rs_f2a_scube_write_opt(ptr::from_mut(&mut sb).cast(), cube, ptr::null_mut()),
-        );
+        let mut status =
+            sift_rs_f2a_scube_write_opt(ptr::from_mut(&mut sb).cast(), cube, ptr::null_mut());
         if status.is_ok() {
             e.cube_len = sb.len as u32;
             if direct {
-                status = crate::status_of(
-                    err,
-                    sift_f2a_scope_write(out, sb.data.cast(), sb.len as u64),
-                );
+                status = sift_f2a_scope_write(out, sb.data.cast(), sb.len as u64);
             } else {
-                status = crate::status_of(
-                    err,
-                    sift_rs_f2a_scpool_append(v.l0pool, sb.data.cast(), sb.len as u64),
-                );
+                status = sift_rs_f2a_scpool_append(v.l0pool, sb.data.cast(), sb.len as u64);
             }
         }
         pfree(sb.data);
-        crate::try_status!(status);
+        status?;
         sift_f2a_bld_testing_dir_hash(b, &e);
-        status = crate::status_of(
-            err,
-            sift_rs_f2a_scpool_append(v.entries_pool, ptr::from_ref(&e).cast(), entry_bytes),
-        );
+        status = sift_rs_f2a_scpool_append(v.entries_pool, ptr::from_ref(&e).cast(), entry_bytes);
         if status.is_ok() {
             *id_out = id as u32;
         }
@@ -196,7 +183,7 @@ pub(super) unsafe fn granule_whole(
     mut ord: u32,
     all_excl: bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut gc: SiftScopeGranCubeC = FromZeros::new_zeroed();
         let mut remapped = SiftScopeCubeAccC::default();
         let mut have_remapped = false;
@@ -209,14 +196,11 @@ pub(super) unsafe fn granule_whole(
         let single = h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max;
         let ht = sp.time_leaf >= 0;
         let nrings = *v.nrings;
-        let mut status = SiftStatus::Ok;
+        let mut status: Result<(), sift_host::SiftError> = Ok(());
         loop {
             if key_takes(v, sp, ord, gidx) {
                 if !cube_read {
-                    status = crate::status_of(
-                        err,
-                        sift_f2a_gran_source_cube(src, gidx, *v.caller_ptr, &raw mut gc),
-                    );
+                    status = sift_f2a_gran_source_cube(src, gidx, *v.caller_ptr, &raw mut gc);
                     if !status.is_ok() {
                         break;
                     }
@@ -227,16 +211,11 @@ pub(super) unsafe fn granule_whole(
                         stored = gcr.all;
                         if !gcr.map.is_null() {
                             let old_c = sift_f2a_mcxt_switch(v.gran_cx);
-                            status = crate::status_of(
-                                err,
-                                scube_init_inner(&raw mut remapped, (*gcr.all).shape),
-                            );
+                            status = scube_init_inner(&raw mut remapped, (*gcr.all).shape);
                             if status.is_ok() {
                                 have_remapped = true;
-                                status = crate::status_of(
-                                    err,
-                                    sift_rs_f2a_scube_merge(&raw mut remapped, gcr.all, gcr.map),
-                                );
+                                status =
+                                    sift_rs_f2a_scube_merge(&raw mut remapped, gcr.all, gcr.map);
                                 stored = &raw const remapped;
                             }
                             sift_f2a_mcxt_switch(old_c);
@@ -246,33 +225,27 @@ pub(super) unsafe fn granule_whole(
                         }
                     }
                     if single && em_want(v, gidx) && sbld_em_in_shard(sp, h.member.min) {
-                        status = crate::status_of(
-                            err,
-                            em_fold_granule(v, sp, src, gidx, h, &raw const gc, u8::from(all_excl)),
-                        );
+                        status =
+                            em_fold_granule(v, sp, src, gidx, h, &raw const gc, u8::from(all_excl));
                         if !status.is_ok() {
                             break;
                         }
                     }
                 }
-                let k = match sbld_prepare_key(b, ord, err) {
+                let k = match sbld_prepare_key(b, ord) {
                     Ok(v) => v,
-                    Err(st) => {
-                        status = st;
+                    Err(e) => {
+                        status = Err(e);
                         break;
                     }
                 };
-                status = crate::status_of(
-                    err,
-                    sift_rs_f2a_sbld_fold_gran_cube(b, k, &raw const gc, all_excl),
-                );
+                status = sift_rs_f2a_sbld_fold_gran_cube(b, k, &raw const gc, all_excl);
                 if !status.is_ok() {
                     break;
                 }
                 if single {
                     let coded = !(*k).members_unknown;
-                    status =
-                        crate::status_of(err, sift_rs_f2a_sbld_member_note(k, h.member.min, coded));
+                    status = sift_rs_f2a_sbld_member_note(k, h.member.min, coded);
                     if !status.is_ok() {
                         break;
                     }
@@ -302,16 +275,13 @@ pub(super) unsafe fn granule_whole(
                         }
                         if !tail_read[r as usize] {
                             let prev = sift_f2a_mcxt_switch(*v.caller_ptr);
-                            status = crate::status_of(
-                                err,
-                                sift_f2a_bld_src_tail_ring(
-                                    src,
-                                    gidx,
-                                    r,
-                                    SIFT_SCOPE_TOPK_CAP as u32,
-                                    tail[r as usize].as_mut_ptr(),
-                                    &mut nt[r as usize],
-                                ),
+                            status = sift_f2a_bld_src_tail_ring(
+                                src,
+                                gidx,
+                                r,
+                                SIFT_SCOPE_TOPK_CAP as u32,
+                                tail[r as usize].as_mut_ptr(),
+                                &mut nt[r as usize],
                             );
                             sift_f2a_mcxt_switch(prev);
                             if !status.is_ok() {
@@ -339,20 +309,20 @@ pub(super) unsafe fn granule_whole(
                     SIFT_SCOPE_PURE_GRANULE
                 };
                 if !stored.is_null() {
-                    status = store_slice(b, v, sp, gidx, stored, &mut slice, err);
+                    status = store_slice(b, v, sp, gidx, stored, &mut slice);
                     if !status.is_ok() {
                         break;
                     }
                 }
                 sift_rs_f2a_sbld_ref_append(&mut *k, gidx, slice);
-                status = crate::status_of(err, close_ref(b, v, k));
+                status = close_ref(b, v, k);
                 if !status.is_ok() {
                     break;
                 }
             }
             let mut more = false;
             if !owners.pm.is_null() {
-                status = crate::status_of(err, spm_next_res(&mut owners, &mut ord, &mut more));
+                status = spm_next_res(&mut owners, &mut ord, &mut more);
                 if !status.is_ok() {
                     break;
                 }
@@ -367,14 +337,11 @@ pub(super) unsafe fn granule_whole(
             && em_want(v, gidx)
             && sbld_em_in_shard(sp, h.member.min)
         {
-            status = crate::status_of(
-                err,
-                em_fold_granule(v, sp, src, gidx, h, ptr::null(), u8::from(all_excl)),
-            );
+            status = em_fold_granule(v, sp, src, gidx, h, ptr::null(), u8::from(all_excl));
         }
         if have_remapped {
             sift_scube_free(&raw mut remapped);
         }
         status
-    })
+    }
 }

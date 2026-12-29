@@ -92,8 +92,7 @@ pub(super) unsafe fn put_key(
     nnodes: u32,
     extra: *const NodeRecC,
     out: &mut StringInfoDataC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let kr = unsafe { &*k };
     let total_nodes = nnodes + u32::from(!extra.is_null());
     let rk = RawKey {
@@ -117,47 +116,39 @@ pub(super) unsafe fn put_key(
         if !extra.is_null() {
             strinfo_append(out, extra.cast(), size_of::<NodeRecC>());
         }
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_key_tables_put(out, &kr.l2_all, &kr.l2_months, &kr.l2_days)
-        ));
+        sift_rs_f2a_key_tables_put(out, &kr.l2_all, &kr.l2_months, &kr.l2_days)?;
         if !kr.excl.is_null() {
             let er = &*kr.excl;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_key_tables_put(out, &er.all, &er.months, &er.days)
-            ));
+            sift_rs_f2a_key_tables_put(out, &er.all, &er.months, &er.days)?;
         }
         put_rings(out, opt_slice(kr.ring, (*v.nrings) as usize));
         put_mmap(out, &kr.mmap);
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub(super) unsafe fn rd_bytes(
     r: &mut RawRd,
     dst: *mut u8,
     n: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rem = r.end.offset_from(r.p) as usize;
         if rem < n {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope build: a damaged run record",
-            );
+            ));
         }
         if n > 0 {
             ptr::copy_nonoverlapping(r.p, dst, n);
             r.p = r.p.add(n);
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
-unsafe fn rd_u32(r: &mut RawRd, out: &mut u32, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn rd_u32(r: &mut RawRd, out: &mut u32) -> Result<(), sift_host::SiftError> {
     let mut b = [0u8; 4];
-    let st = unsafe { rd_bytes(r, b.as_mut_ptr(), 4, err) };
+    let st = unsafe { rd_bytes(r, b.as_mut_ptr(), 4) };
     if st.is_ok() {
         *out = u32::from_ne_bytes(b);
     }
@@ -170,7 +161,7 @@ unsafe fn rd_blob(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut len = 0u32;
-        crate::call_host_ptr(|err| rd_u32(r, &mut len, err))?;
+        crate::call_host_ptr(|err| crate::status_of(err, rd_u32(r, &mut len)))?;
         let rem = r.end.offset_from(r.p) as usize;
         if rem < len as usize {
             return Err(crate::err_of(
@@ -227,10 +218,10 @@ unsafe fn fold_tables(
     crate::call_host_ptr(|err| unsafe {
         crate::try_status!(crate::status_of(err, fold_cube(r, all)));
         let mut nmonths = 0u32;
-        crate::try_status!(rd_u32(r, &mut nmonths, err));
+        crate::try_status!(crate::status_of(err, rd_u32(r, &mut nmonths)));
         for _ in 0..nmonths {
             let mut mo_u = 0u32;
-            crate::try_status!(rd_u32(r, &mut mo_u, err));
+            crate::try_status!(crate::status_of(err, rd_u32(r, &mut mo_u)));
             crate::try_status!(rd_and_merge_cube(
                 r,
                 "scope build: a damaged month cube in a run record",
@@ -286,58 +277,42 @@ unsafe fn fold_rings(
     r: &mut RawRd,
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let nrings = (*v.nrings) as usize;
         for q in 0..nrings {
             let (mut n, mut dropped, mut excl_bits) = (0u32, 0u8, 0u64);
-            crate::try_status!(rd_u32(r, &mut n, err));
-            crate::try_status!(rd_bytes(r, &mut dropped, 1, err));
-            crate::try_status!(rd_bytes(
-                r,
-                ptr::from_mut(&mut excl_bits).cast::<u8>(),
-                8,
-                err
-            ));
+            rd_u32(r, &mut n)?;
+            rd_bytes(r, &mut dropped, 1)?;
+            rd_bytes(r, ptr::from_mut(&mut excl_bits).cast::<u8>(), 8)?;
             let rq = k.ring.add(q);
             for i in 0..n {
                 let mut e: SiftScopeNewestC = FromZeros::new_zeroed();
-                crate::try_status!(rd_bytes(
-                    r,
-                    (&raw mut e).cast::<u8>(),
-                    size_of::<SiftScopeNewestC>(),
-                    err,
-                ));
+                rd_bytes(r, (&raw mut e).cast::<u8>(), size_of::<SiftScopeNewestC>())?;
                 let is_excl = ((excl_bits >> i) & 1) != 0;
                 sift_topk_offer_excl(rq, e.time, e.gidx, e.row_ord, is_excl);
             }
             (*rq).dropped |= dropped != 0;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
-unsafe fn rd_u32_val(r: &mut RawRd, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
+unsafe fn rd_u32_val(r: &mut RawRd) -> Result<u32, sift_host::SiftError> {
     let mut v = 0u32;
-    let st = unsafe { rd_u32(r, &mut v, err) };
-    if st.is_ok() { Ok(v) } else { Err(st) }
+    unsafe { rd_u32(r, &mut v) }?;
+    Ok(v)
 }
 unsafe fn fold_mmap(r: &mut RawRd, k: *mut KeyAccC, base: u32) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        let n = sift_pg_base::try_status!(value, rd_u32_val(r, err));
+    unsafe {
+        let n = rd_u32_val(r)?;
         for _ in 0..n {
-            let (mo_u, nord) = sift_pg_base::try_status!(
-                value,
-                rd_u32_val(r, err).and_then(|m| Ok((m, rd_u32_val(r, err)?)))
-            );
+            let (mo_u, nord) = rd_u32_val(r).and_then(|m| Ok((m, rd_u32_val(r)?)))?;
             for _ in 0..nord {
-                let o = sift_pg_base::try_status!(value, rd_u32_val(r, err));
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_mmap_add(&mut (*k).mmap, mo_u as i32, base + o)
-                ));
+                let o = rd_u32_val(r)?;
+                sift_rs_f2a_mmap_add(&mut (*k).mmap, mo_u as i32, base + o)?;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(super) unsafe fn fold_key_body(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -402,56 +377,35 @@ pub(super) unsafe fn fold_key(
     r: &mut RawRd,
     l1_sec: *const SiftScopeSectionC,
     nodes: *mut SiftScopePoolC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_bld_phase_visit(1);
         let mut rk: RawKey = FromZeros::new_zeroed();
-        crate::try_status!(rd_bytes(
-            r,
-            (&raw mut rk).cast::<u8>(),
-            size_of::<RawKey>(),
-            err
-        ));
+        rd_bytes(r, (&raw mut rk).cast::<u8>(), size_of::<RawKey>())?;
         let mut run_nodes = crate::f2::cube::empty_section();
-        crate::try_status!(crate::status_of(
-            err,
-            fold_key_body(b, v, sp, k, r, &rk, &mut run_nodes)
-        ));
+        fold_key_body(b, v, sp, k, r, &rk, &mut run_nodes)?;
         if rk.spill_file >= 0 {
             (*k).spill_file = rk.spill_file;
             (*k).spill_off = rk.spill_off;
             (*k).spill_arrival = rk.spill_arrival;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_sbld_unspill(b, k, l1_sec, &run_nodes, rk.nnodes)
-            ));
+            sift_rs_f2a_sbld_unspill(b, k, l1_sec, &run_nodes, rk.nnodes)?;
         }
         if rk.l2_from_l1 {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_sbld_l2_from_nodes(b, k, &*l1_sec, &run_nodes, rk.nnodes)
-            ));
+            sift_rs_f2a_sbld_l2_from_nodes(b, k, &*l1_sec, &run_nodes, rk.nnodes)?;
         }
         let narr = (*k).narrivals;
         for j in 0..rk.nnodes {
             let mut node: NodeRecC = FromZeros::new_zeroed();
-            crate::try_status!(crate::status_of(
-                err,
-                sbld_node_at(&run_nodes, j, &mut node)
-            ));
+            sbld_node_at(&run_nodes, j, &mut node)?;
             node.first_arrival += narr;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scpool_append(
-                    nodes,
-                    ptr::from_ref(&node).cast(),
-                    size_of::<NodeRecC>() as u64
-                )
-            ));
+            sift_rs_f2a_scpool_append(
+                nodes,
+                ptr::from_ref(&node).cast(),
+                size_of::<NodeRecC>() as u64,
+            )?;
         }
         (*k).narrivals += rk.narrivals;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 /* ---- Runs: write, cut, merge, raw iterator ---- */

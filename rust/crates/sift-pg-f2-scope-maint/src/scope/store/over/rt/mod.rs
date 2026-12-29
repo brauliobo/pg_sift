@@ -78,31 +78,25 @@ pub(crate) unsafe fn slot_tix(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -
         let old = unsafe { sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr)) };
         let (mut raw, mut len) = (ptr::null_mut(), 0u64);
         unsafe {
-            pg_rs_call((*p_ptr).rel, |eb| {
-                let rs = crate::status_of(
-                    eb,
-                    sift_pg_w5a_part_read_section(
-                        (*p_ptr).rel,
-                        part,
-                        SEC_TID_INDEX,
-                        &mut raw,
-                        &mut len,
-                    ),
+            crate::pg_try_fn((*p_ptr).rel, || {
+                let rs = sift_pg_w5a_part_read_section(
+                    (*p_ptr).rel,
+                    part,
+                    SEC_TID_INDEX,
+                    &mut raw,
+                    &mut len,
                 );
                 let _ = sift_pg_mcxt_switch(old);
-                sift_pg_base::try_status!(rs);
+                rs?;
                 let phdr = &(*part).hdr;
                 if raw.is_null() || len != u64::from(phdr.ngranules) * 24 {
-                    return crate::status_of(
-                        eb,
-                        sift_pg_w5a_seg_corrupt(
-                            (*p_ptr).rel,
-                            phdr.part_gen,
-                            c"The part has no usable TID index.".as_ptr(),
-                        ),
+                    return sift_pg_w5a_seg_corrupt(
+                        (*p_ptr).rel,
+                        phdr.part_gen,
+                        c"The part has no usable TID index.".as_ptr(),
                     );
                 }
-                SiftStatus::Ok
+                Ok(())
             });
         }
         s.tix = raw;
@@ -126,21 +120,17 @@ pub(crate) unsafe fn slot_px(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) ->
             let (mut dead, mut ndead) = (ptr::null_mut::<u64>(), 0i32);
             let mut idx = ptr::null();
             unsafe {
-                pg_rs_call(p.rel, |eb| {
-                    crate::try_status!(crate::status_of(
-                        eb,
-                        sift_pg_w5a_pending_dead_head(
-                            p.rel,
-                            s.part_id,
-                            (*p.tails.add(k)).pd_head,
-                            p.snap,
-                            &mut dead,
-                            &mut ndead
-                        )
-                    ));
+                crate::pg_try_fn(p.rel, || {
+                    sift_pg_w5a_pending_dead_head(
+                        p.rel,
+                        s.part_id,
+                        (*p.tails.add(k)).pd_head,
+                        p.snap,
+                        &mut dead,
+                        &mut ndead,
+                    )?;
                     let old = sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr));
-                    let rs =
-                        crate::status_of(eb, sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx));
+                    let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx);
                     let _ = sift_pg_mcxt_switch(old);
                     sift_pg_base::guard::free_opt(dead);
                     rs
@@ -175,7 +165,7 @@ pub(crate) unsafe fn sift_f2s_unseen_rows(
     let mut vers: *mut [u32; 2] = ptr::null_mut();
     let px = unsafe { (*s_ptr.cast::<CScopeSlotFull>()).px };
     unsafe {
-        pg_rs_call(p.rel, |eb| {
+        crate::pg_try_fn(p.rel, || {
             if !px.is_null() {
                 let gm = sift_f2s_slot_gran_map(p_ptr, s_ptr, g);
                 let hit = sift_pg_w5a_cdi_gran_remaps(gm)
@@ -186,19 +176,13 @@ pub(crate) unsafe fn sift_f2s_unseen_rows(
                         slot_tix(p_ptr, s_ptr).add(g as usize).cast(),
                     );
                 if hit {
-                    crate::try_status!(crate::status_of(
-                        eb,
-                        sift_pg_w5a_cdi_read_tids(p.rel, part, dir, g, gm, &mut tids)
-                    ));
+                    sift_pg_w5a_cdi_read_tids(p.rel, part, dir, g, gm, &mut tids)?;
                 }
             }
             if !sift_pg_w5a_vis_granule_inserts_settled(&s.d, dir.add(g as usize), xmin) {
-                return crate::status_of(
-                    eb,
-                    sift_pg_w5a_part_read_vers(p.rel, part, dir, g, &mut vers),
-                );
+                return sift_pg_w5a_part_read_vers(p.rel, part, dir, g, &mut vers);
             }
-            SiftStatus::Ok
+            Ok(())
         });
     }
     if tids.is_null() && vers.is_null() {

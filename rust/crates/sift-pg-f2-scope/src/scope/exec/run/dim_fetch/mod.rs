@@ -293,7 +293,8 @@ pub unsafe fn dim_prepare_common(
         {
             if flt.op == SDFLT_EQ_STR {
                 let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), flt.str_idx);
-                let code = scope_dict_find(sv.meta, s_p, s_len, err)?;
+                let code = scope_dict_find(sv.meta, s_p, s_len)
+                    .map_err(|e| crate::status_of(err, Err(e)))?;
                 let fe = &mut *dx.filters.add(f);
                 fe.str_code = if code >= 0 { code } else { -1 };
                 fe.str_missing = code < 0;
@@ -336,7 +337,8 @@ pub unsafe fn dim_prepare_common(
                 let idx = (fc >> 16) & 0x7FFF;
                 if tag == SCOPE_FCLAUSE_DIM_EQ_STR {
                     let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), idx);
-                    let code = scope_dict_find(sv.meta, s_p, s_len, err)?;
+                    let code = scope_dict_find(sv.meta, s_p, s_len)
+                        .map_err(|e| crate::status_of(err, Err(e)))?;
                     *ex.fclause_code.add(j) = if code >= 0 { code } else { -1 };
                     *ex.fclause_missing.add(j) = code < 0;
                 } else if tag == SCOPE_FCLAUSE_DIM_EQ_INT {

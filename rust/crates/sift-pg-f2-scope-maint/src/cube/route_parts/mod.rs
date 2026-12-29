@@ -266,8 +266,11 @@ impl RoutePartCur {
             if sec.is_null() || (*sec).len == 0 {
                 return SiftStatus::Ok;
             }
-            let ok =
-                sift_pg_base::try_status!(value, ent_route_view_open_inner(sec, &mut self.v, err));
+            let ok = sift_pg_base::try_status!(
+                value,
+                ent_route_view_open_inner(sec, &mut self.v)
+                    .map_err(|e| crate::status_of(err, Err(e)))
+            );
             if !ok {
                 return SiftStatus::Ok;
             }

@@ -16,8 +16,8 @@ use crate::scope::store::pg::{
     sift_pg_transform_to_scope_log, sift_pg_visit_derived_summary,
 };
 use crate::scope::store::pg_leaf::{
-    enter_temp_mcxt, sift_host_pg_mcxt_delete, sift_pg_manifest_new_gen, sift_pg_mcxt_switch,
-    sift_pg_part_open, sift_pg_part_read_sec,
+    enter_temp_mcxt, sift_pg_manifest_new_gen, sift_pg_mcxt_switch, sift_pg_part_open,
+    sift_pg_part_read_sec,
 };
 use crate::scope::store::prebuilt_lineage::{
     CSiftLineageFoldBuf, CSiftLineageFoldedRow, CSiftLineageLog, sift_f2s_lineage_free,
@@ -483,35 +483,29 @@ unsafe extern "C" fn collect_summary_gens_cb(
 pub(crate) unsafe fn sift_f2b_hook_lineage_prune_run(
     rel: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         if sift_f2s_lineage_has_consumers(rel.cast()) {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (mut oref, mut found) = (CSiftManifestScopeRef::default(), false);
-        let rs = crate::status_of(
-            err,
-            sift_pg_transform_find_lineage_ref(rel, &mut oref, &mut found),
-        );
-        if rs != SiftStatus::Ok || !found {
+        let rs = sift_pg_transform_find_lineage_ref(rel, &mut oref, &mut found);
+        if rs.is_err() || !found {
             return rs;
         }
-        let (cx, ocx) = match enter_temp_mcxt(c"sift lineage prune".as_ptr(), err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (cx, ocx) = enter_temp_mcxt(c"sift lineage prune".as_ptr())?;
         let mut locked = false;
         let mut log = CSiftLineageLog::default();
-        let status = crate::status_of(err, lineage_prune_in_cx(rel, &oref, &mut locked, &mut log));
+        let status = lineage_prune_in_cx(rel, &oref, &mut locked, &mut log);
         {
             sift_f2s_lineage_free(&mut log);
             let _ = sift_pg_mcxt_switch(ocx.cast());
-            let _ = sift_host_pg_mcxt_delete(cx.cast(), err);
+            sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
             if locked {
                 sift_pg_lineage_unlock(rel);
             }
         }
         status
-    })
+    }
 }
 unsafe fn lineage_prune_in_cx(
     rel: *mut HostRel,

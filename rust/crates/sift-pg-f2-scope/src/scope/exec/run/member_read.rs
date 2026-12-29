@@ -162,14 +162,14 @@ unsafe fn load_member_cube_with_delta(
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        let has =
-            scope_entity_month_cube(meta, eid, mo_lo, mo_hi, true, incl_excl, em_sh, acc, err)?;
+        let has = scope_entity_month_cube(meta, eid, mo_lo, mo_hi, true, incl_excl, em_sh, acc)
+            .map_err(|e| crate::status_of(err, Err(e)))?;
         if !has {
             scube_init(acc, em_sh, err)?;
         }
         if !gone_c.is_null() && (*gone_c).row_count > 0 {
             let tok = if has {
-                match scube_take_out(acc, gone_c, qn, err) {
+                match scube_take_out(acc, gone_c, qn).map_err(|e| crate::status_of(err, Err(e))) {
                     Ok(t) => t,
                     Err(s) => {
                         scube_free(acc);
@@ -252,7 +252,8 @@ where
         };
         *keys_read = keys_read.wrapping_add(1);
         let mut rbuf = SiftScopeL2RootC::default();
-        let r = scope_l2_find(&*sv.meta, key, &mut rbuf, err)?;
+        let r =
+            scope_l2_find(&*sv.meta, key, &mut rbuf).map_err(|e| crate::status_of(err, Err(e)))?;
         let (mut delta, mut nruns) = (MemberDeltaBuf::default(), 0u32);
         if !sv.added.is_null() {
             crate::check_status(f2s_pg_entity_op(
@@ -304,15 +305,9 @@ where
             }
         }
         if sv.nchanged > 0 {
-            let mut ed = scope_overlay_classify_checked(
-                sv.meta,
-                r,
-                key,
-                sv.entity,
-                sv.changed,
-                sv.nchanged,
-                err,
-            )?;
+            let mut ed =
+                scope_overlay_classify_checked(sv.meta, r, key, sv.entity, sv.changed, sv.nchanged)
+                    .map_err(|e| crate::status_of(err, Err(e)))?;
             if !ed.exact {
                 crate::f2::cube::overlay::sift_scope_edit_free(&mut ed);
                 *inexact = true;
@@ -644,8 +639,8 @@ where
                             incl_excl,
                             em_sh,
                             &mut all_c,
-                            err,
-                        )?;
+                        )
+                        .map_err(|e| crate::status_of(err, Err(e)))?;
                         let mut all_rows = if has_all { all_c.row_count } else { 0 };
                         if all_rows > 0 {
                             scube_free(&mut all_c);
@@ -691,17 +686,9 @@ pub unsafe fn read_ent_cube(
         let sv = scope_view(sc);
         let mut shape = cube.shape;
         shape.ndsets = 0;
-        let got = scope_entity_month_cube(
-            sv.meta,
-            id,
-            mo_lo,
-            mo_hi,
-            true,
-            sp.excl_col == 0,
-            shape,
-            ec,
-            err,
-        )?;
+        let got =
+            scope_entity_month_cube(sv.meta, id, mo_lo, mo_hi, true, sp.excl_col == 0, shape, ec)
+                .map_err(|e| crate::status_of(err, Err(e)))?;
         if !got {
             scube_init(ec, shape, err)?;
         }

@@ -329,8 +329,9 @@ unsafe fn collect_dim_groups(
                 tp.excl_col == 0,
                 c.shape,
                 &mut ec,
-                err,
-            ) {
+            )
+            .map_err(|e| crate::status_of(err, Err(e)))
+            {
                 Ok(g) => g,
                 Err(s) => {
                     ret = Err(s);
@@ -448,8 +449,9 @@ unsafe fn collect_flat_group(
                     tp.excl_col == 0,
                     c.shape,
                     &mut ec,
-                    err,
-                )?) {
+                )
+                .map_err(|e| crate::status_of(err, Err(e)))?)
+                {
                     continue;
                 }
                 let lf = &*ec.leaf.add(avg_slot);

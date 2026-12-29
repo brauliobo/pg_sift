@@ -271,18 +271,17 @@ pub unsafe fn sift_rs_f2a_sday_add_rows(
     _map: *const SiftScopeDictMapC,
     bin_cut: *const [f64; 2],
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let rr = r;
         crate::f2::cube::for_each_timed_row(r, sel, nsel, |row, ts| {
             if !sift_day_time_ok(ts) {
-                return SiftStatus::Ok;
+                return Ok(());
             }
-            let de =
-                sift_pg_base::try_status!(value, sday_slot(t, sift_scope_day_of(ts), shape, err));
+            let de = crate::call_host_val(|err| sday_slot(t, sift_scope_day_of(ts), shape, err))?;
             sday_add_leaf_row(&*t, &mut *de, rr, row, bin_cut);
-            SiftStatus::Ok
+            Ok(())
         })
-    })
+    }
 }
 unsafe fn sday_merge_leaves(
     t: &SiftScopeDayTableC,

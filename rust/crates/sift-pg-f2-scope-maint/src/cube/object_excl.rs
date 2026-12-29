@@ -34,11 +34,10 @@ unsafe fn excl_find_key(
     key_ord: u32,
     ft: &mut SiftScopeExclFooterC,
     ek: &mut SiftScopeExclKeyC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let Some((slen, tail)) =
-            crate::f2::cube::read_sec_tail_pod::<SiftScopeExclFooterC>(excl_sec, err)?
+            crate::f2::cube::read_sec_tail_pod::<SiftScopeExclFooterC>(excl_sec)?
         else {
             return Ok(false);
         };
@@ -56,15 +55,12 @@ unsafe fn excl_find_key(
         let mut hi = ft.nkeys;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            crate::check_status(crate::status_of(
-                err,
-                sift_f2a_bytes_read(
-                    excl_sec,
-                    ft.keys_off + u64::from(mid) * ek_sz,
-                    ek_sz,
-                    ptr::from_mut(ek).cast(),
-                ),
-            ))?;
+            sift_f2a_bytes_read(
+                excl_sec,
+                ft.keys_off + u64::from(mid) * ek_sz,
+                ek_sz,
+                ptr::from_mut(ek).cast(),
+            )?;
             match ek.key_ord.cmp(&key_ord) {
                 Ordering::Equal => return Ok(true),
                 Ordering::Less => lo = mid + 1,
@@ -81,23 +77,19 @@ unsafe fn excl_find_cell<T: Copy>(
     key_at: usize,
     key: i32,
     cell: &mut T,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let sz = size_of::<T>() as u64;
         let mut lo = 0u32;
         let mut hi = n;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            crate::check_status(crate::status_of(
-                err,
-                sift_f2a_bytes_read(
-                    excl_sec,
-                    base + u64::from(mid) * sz,
-                    sz,
-                    ptr::from_mut(cell).cast(),
-                ),
-            ))?;
+            sift_f2a_bytes_read(
+                excl_sec,
+                base + u64::from(mid) * sz,
+                sz,
+                ptr::from_mut(cell).cast(),
+            )?;
             let mut kb = [0u8; 4];
             ptr::copy_nonoverlapping(
                 ptr::from_ref(cell).cast::<u8>().add(key_at),
@@ -141,7 +133,9 @@ unsafe fn excl_lookup_key(
         sift_f2a_meta_excl_info(m, &mut excl_sec, &mut flags);
         let mut ft = SiftScopeExclFooterC::default();
         let mut ek = SiftScopeExclKeyC::default();
-        let found = match excl_find_key(excl_sec, key_ord, &mut ft, &mut ek, err) {
+        let found = match excl_find_key(excl_sec, key_ord, &mut ft, &mut ek)
+            .map_err(|e| crate::status_of(err, Err(e)))
+        {
             Ok(v) => v,
             Err(st) => return ExclLookup::Done(st),
         };
@@ -210,15 +204,9 @@ impl ExclReadCtx {
     ) -> SiftStatus {
         unsafe {
             let mut cell = T::default();
-            let found = match excl_find_cell(
-                self.excl_sec,
-                dir.0,
-                dir.1,
-                key.0,
-                key.1,
-                &mut cell,
-                self.err,
-            ) {
+            let found = match excl_find_cell(self.excl_sec, dir.0, dir.1, key.0, key.1, &mut cell)
+                .map_err(|e| crate::status_of(self.err, Err(e)))
+            {
                 Ok(v) => v,
                 Err(st) => return st,
             };
@@ -327,8 +315,9 @@ unsafe fn read_excl_dayblocks(
         *ok_out = false;
         return Ok(None);
     }
-    let ft: SiftScopeExclFooterC =
-        unsafe { crate::f2::cube::read_pod(excl_sec, slen - ft_sz, err) }?;
+    let ft: SiftScopeExclFooterC = unsafe {
+        crate::f2::cube::read_pod(excl_sec, slen - ft_sz).map_err(|e| crate::status_of(err, Err(e)))
+    }?;
     if ft.ndayblocks == 0 {
         *ok_out = empty_ok;
         return Ok(None);
@@ -464,47 +453,37 @@ pub unsafe fn sift_rs_f2a_scope_excl_months(
     months: &mut *mut i32,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         *months = ptr::null_mut();
         *n_out = 0;
         let mut is_pl = false;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_v3_key_is_part_local(m, key_ord, &mut is_pl)
-        ));
+        sift_f2a_v3_key_is_part_local(m, key_ord, &mut is_pl)?;
         if is_pl {
-            return crate::status_of(err, sift_f2a_v3_excl_months(m, key_ord, months, n_out));
+            return sift_f2a_v3_excl_months(m, key_ord, months, n_out);
         }
         let mut excl_sec = ptr::null();
         let mut flags = 0u32;
         sift_f2a_meta_excl_info(m, &mut excl_sec, &mut flags);
         let mut ft = SiftScopeExclFooterC::default();
         let mut ek = SiftScopeExclKeyC::default();
-        let found = sift_pg_base::try_status!(
-            value,
-            excl_find_key(excl_sec, key_ord, &mut ft, &mut ek, err)
-        );
+        let found = excl_find_key(excl_sec, key_ord, &mut ft, &mut ek)?;
         if !found || ek.nmonths == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let nm = usize::from(ek.nmonths);
         let out = palloc(nm * size_of::<i32>(), false).cast::<i32>();
         let mc_sz = size_of::<SiftScopeExclMonthCellC>() as u64;
         for i in 0..nm {
-            let mc: SiftScopeExclMonthCellC = match crate::f2::cube::read_pod(
+            let mc: SiftScopeExclMonthCellC = crate::f2::cube::read_pod(
                 excl_sec,
                 ft.months_off + (u64::from(ek.month_dir_off) + i as u64) * mc_sz,
-                err,
-            ) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            )?;
             *out.add(i) = mc.month_id;
         }
         *months = out;
         *n_out = u32::from(ek.nmonths);
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_ring_excl_mask_ord(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -512,7 +491,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_excl_mask_ord(
     ring: u32,
     mask_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         *mask_out = 0;
         let mut excl_sec = ptr::null();
         let mut flags = 0u32;
@@ -523,19 +502,19 @@ pub unsafe fn sift_rs_f2a_scope_ring_excl_mask_ord(
             || ring >= SIFT_SCOPE_TOPK_RINGS_CAP as u32
             || ord == u32::MAX
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut ft = SiftScopeExclFooterC::default();
         let mut ek = SiftScopeExclKeyC::default();
-        match excl_find_key(excl_sec, ord, &mut ft, &mut ek, err) {
+        match excl_find_key(excl_sec, ord, &mut ft, &mut ek) {
             Ok(true) => {
                 *mask_out = ek.ring_excl_mask[ring as usize];
-                SiftStatus::Ok
+                Ok(())
             }
-            Ok(false) => SiftStatus::Ok,
-            Err(st) => st,
+            Ok(false) => Ok(()),
+            Err(e) => Err(e),
         }
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_ring_excl_mask(
     m: *const crate::cube::abi::SiftScopeMetaC,

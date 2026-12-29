@@ -352,8 +352,7 @@ unsafe fn pcw_push_entry(
     part_id: u64,
     off: u64,
     len: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let e = SiftScopePartContribEntryC {
             key_ord,
@@ -379,10 +378,7 @@ unsafe fn pcw_push_entry(
             let mut dir_sec = crate::f2::cube::empty_section();
             sift_f2a_scpool_section(dir_pool.cast(), &mut dir_sec);
             let last: SiftScopePartContribEntryC =
-                match crate::f2::cube::read_pod(&dir_sec, dir_sec.len - esz, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                crate::f2::cube::read_pod(&dir_sec, dir_sec.len - esz)?;
             Some((last.key_ord, last.part_id))
         } else {
             None
@@ -390,58 +386,34 @@ unsafe fn pcw_push_entry(
         match ost.observe_push(prev, key_ord, part_id) {
             PcontribPushAction::AppendOrdered => {
                 if !ost.dir_inited() {
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_f2a_scpool_init(dir_pool, wr.own_cx, wr.pool_inline)
-                    ));
+                    sift_f2a_scpool_init(dir_pool, wr.own_cx, wr.pool_inline)?;
                     sift_f2a_scpool_attach_budget(dir_pool.cast(), sort_budget);
                     ost.set_dir_inited(true);
                 }
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scpool_append(dir_pool.cast(), ptr::from_ref(&e).cast(), esz)
-                ));
+                sift_f2a_scpool_append(dir_pool.cast(), ptr::from_ref(&e).cast(), esz)?;
             }
             PcontribPushAction::SpillToSort => {
                 if ost.dir_inited() {
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_f2a_scpool_seal(dir_pool.cast())
-                    ));
+                    sift_f2a_scpool_seal(dir_pool.cast())?;
                     let mut dir_sec = crate::f2::cube::empty_section();
                     sift_f2a_scpool_section(dir_pool.cast(), &mut dir_sec);
                     for i in 0..wr.nentries {
                         let old_e: SiftScopePartContribEntryC =
-                            match crate::f2::cube::read_pod(&dir_sec, u64::from(i) * esz, err) {
-                                Ok(v) => v,
-                                Err(st) => return st,
-                            };
-                        crate::try_status!(crate::status_of(
-                            err,
-                            sift_f2a_scsort_put(entry_sort, ptr::from_ref(&old_e).cast())
-                        ));
+                            crate::f2::cube::read_pod(&dir_sec, u64::from(i) * esz)?;
+                        sift_f2a_scsort_put(entry_sort, ptr::from_ref(&old_e).cast())?;
                     }
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_f2a_scpool_close(dir_pool.cast(), false)
-                    ));
+                    sift_f2a_scpool_close(dir_pool.cast(), false)?;
                     ost.set_dir_inited(false);
                 }
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scsort_put(entry_sort, ptr::from_ref(&e).cast())
-                ));
+                sift_f2a_scsort_put(entry_sort, ptr::from_ref(&e).cast())?;
             }
             PcontribPushAction::PushToSort => {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scsort_put(entry_sort, ptr::from_ref(&e).cast())
-                ));
+                sift_f2a_scsort_put(entry_sort, ptr::from_ref(&e).cast())?;
             }
         }
         wr.pad = ost.to_pad();
         wr.nentries += 1;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 unsafe fn append_contribution(
@@ -461,7 +433,7 @@ unsafe fn append_contribution(
         let pool = raw.cast();
         let off = sift_f2a_scpool_len(pool);
         crate::try_status!(append(pool, u64::from(len)));
-        pcw_push_entry(wr, key_ord, part_id, off, len, err)
+        crate::status_of(err, pcw_push_entry(wr, key_ord, part_id, off, len))
     }
 }
 pub unsafe fn sift_rs_f2a_pcw_add_bytes(
@@ -506,22 +478,19 @@ pub unsafe fn sift_rs_f2a_pcw_copy_section(
 unsafe fn pcontrib_cursor_key_at(
     cur: &SiftPcontribCursorC,
     idx: u32,
-    err: *mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let sec = cur.dir_sec.cast::<u8>();
         if cur.is_v3 {
             let e: ScopeKeyPartEntryC = crate::f2::cube::read_pod(
                 sec.cast(),
                 cur.dir_off + u64::from(idx) * (size_of::<ScopeKeyPartEntryC>() as u64),
-                err,
             )?;
             Ok(e.key_ord)
         } else {
             let e: SiftScopePartContribEntryC = crate::f2::cube::read_pod(
                 sec.cast(),
                 cur.dir_off + u64::from(idx) * (size_of::<SiftScopePartContribEntryC>() as u64),
-                err,
             )?;
             Ok(e.key_ord)
         }
@@ -572,16 +541,13 @@ unsafe fn pcontrib_cursor_span(
     lo: &mut u32,
     hi: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         *blob_sec = cur.blob_sec;
         *dir_off = cur.dir_off;
         *is_v3 = cur.is_v3;
         while cur.pos < cur.nentries {
             if !cur.has_next {
-                cur.next_key_ord = match pcontrib_cursor_key_at(cur, cur.pos, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                cur.next_key_ord = pcontrib_cursor_key_at(cur, cur.pos)?;
                 cur.has_next = true;
             }
             if cur.next_key_ord >= ord {
@@ -593,15 +559,12 @@ unsafe fn pcontrib_cursor_span(
         *lo = cur.pos;
         if cur.pos >= cur.nentries || cur.next_key_ord > ord {
             *hi = cur.pos;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         cur.pos += 1;
         cur.has_next = false;
         while cur.pos < cur.nentries {
-            cur.next_key_ord = match pcontrib_cursor_key_at(cur, cur.pos, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            cur.next_key_ord = pcontrib_cursor_key_at(cur, cur.pos)?;
             cur.has_next = true;
             if cur.next_key_ord != ord {
                 break;
@@ -610,6 +573,6 @@ unsafe fn pcontrib_cursor_span(
             cur.has_next = false;
         }
         *hi = cur.pos;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

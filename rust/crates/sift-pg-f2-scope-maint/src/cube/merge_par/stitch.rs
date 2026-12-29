@@ -3,21 +3,12 @@ use super::*;
 pub(super) unsafe fn handoff_read_pod<T: Default>(
     hr: *mut c_void,
     off: u64,
-    err: &mut SiftErrBuf,
-) -> Result<T, SiftStatus> {
+) -> Result<T, sift_host::SiftError> {
     let mut v = T::default();
-    let st = unsafe {
-        crate::status_of(
-            err,
-            sift_f2a_handoff_read(
-                hr,
-                off,
-                size_of::<T>() as u64,
-                (ptr::from_mut(&mut v).cast::<c_void>()).cast(),
-            ),
-        )
-    };
-    if st.is_ok() { Ok(v) } else { Err(st) }
+    unsafe {
+        sift_f2a_handoff_read(hr, off, size_of::<T>() as u64, ptr::from_mut(&mut v).cast())?;
+    }
+    Ok(v)
 }
 pub(super) unsafe fn for_each_handoff_batch<T: Copy + Default>(
     hr: *mut c_void,

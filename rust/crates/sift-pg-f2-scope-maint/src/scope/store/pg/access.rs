@@ -28,11 +28,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_gate_scope_next();
     pub(super) fn sift_f2s_pg_gate_build_scan();
     pub(super) fn sift_f2s_pg_gate_scope_deltas();
-    pub(super) fn sift_f2s_pg_call_sec_read_raw(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u1: u64, u2: u64);
-    pub(super) fn sift_f2s_pg_call_write_append(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u1: u64);
-    pub(super) fn sift_f2s_pg_call_write_at(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u1: u64, u2: u64);
-    pub(super) fn sift_f2s_pg_call_write_mark(p0: *mut c_void, p1: *mut c_void, u1: u64, u2: u64, u3: u64);
-    pub(super) fn sift_f2s_pg_call_write_mark_reused(p0: *mut c_void, p1: *mut c_void, u1: u64, u2: u64, u3: u64, out_u4: *mut u64);
     pub(super) fn sift_f2s_pg_call_added_cube(i0: i64, p0: *mut c_void, p1: *mut c_void, p2: *mut SiftScopeSpan, p3: *mut SiftScopeCubeAcc, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_owns(i0: i64, i1: i64, p0: *mut sift_abi::HostScope, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_alloc_set_context_create_internal(p0: *mut HostMemCtx, p1: *mut core::ffi::c_char, u1: u64, out_p2: *mut *mut HostMemCtx);

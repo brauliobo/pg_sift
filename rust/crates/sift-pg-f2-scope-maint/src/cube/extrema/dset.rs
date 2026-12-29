@@ -348,8 +348,7 @@ pub(crate) fn dim_key_checked(
     map: *const SiftScopeDictMapC,
     d: u32,
     v: i64,
-    err: *mut SiftErrBuf,
-) -> Result<i64, SiftStatus> {
+) -> Result<i64, sift_host::SiftError> {
     unsafe {
         if map.is_null() || v < 0 {
             return Ok(v);
@@ -360,8 +359,7 @@ pub(crate) fn dim_key_checked(
             return Ok(v);
         }
         if (v as u64) >= u64::from(mref.nmap[d as usize]) {
-            return Err(set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope cube: dictionary code outside its part dictionary",
             ));

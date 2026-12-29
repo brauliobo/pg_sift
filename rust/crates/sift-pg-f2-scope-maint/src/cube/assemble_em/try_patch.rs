@@ -183,13 +183,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             let prev_cx = sift_f2a_mcxt_switch(key_cx);
             let mut fbuf = SiftScopeL2RootC::default();
             let has_f = match crate::call_host_val(|err| {
-                crate::f2::cube::assemble::seek_fresh_key(
-                    fresh,
-                    &mut fresh_ik,
-                    pl.key,
-                    &mut fbuf,
-                    err,
-                )
+                crate::f2::cube::assemble::seek_fresh_key(fresh, &mut fresh_ik, pl.key, &mut fbuf)
+                    .map_err(|e| crate::status_of(err, Err(e)))
             }) {
                 Ok(v) => v,
                 Err(e) => {
@@ -382,18 +377,14 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             || old_l1_pool + pat_l1_pool + 64 > u64::from(u32::MAX)
             || old_l2_pool + pat_l2_pool + 64 > u64::from(u32::MAX)
         {
-            let mut eb_c = SiftErrBuf::default();
             {
                 if track_pcontrib {
                     let _ = sift_rs_f2a_pcw_close(&raw mut pat_pcw);
                 }
                 if use_opt {
-                    let _ = crate::status_of(
-                        &mut eb_c,
-                        sift_rs_f2a_opt_writers_close(&mut *&raw mut opt_wr, false),
-                    );
+                    let _ = sift_rs_f2a_opt_writers_close(&mut *&raw mut opt_wr, false);
                 }
-                let _ = crate::status_of(&mut eb_c, sift_rs_f2a_scope_meta_close(patched));
+                let _ = sift_rs_f2a_scope_meta_close(patched);
                 sift_scpool_close(&raw mut pat_pool);
             }
             return Ok(());
@@ -418,8 +409,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 crate::f2::cube::read_pod(
                     ptr::from_ref(&patched.l1),
                     pat_l1_roff + u64::from(j) * l1sz,
-                    err,
                 )
+                .map_err(|e| crate::status_of(err, Err(e)))
             })?;
             let mut b = 0u64;
             sift_rs_f2a_scope_l1_base(patched, &d, &mut b)?;
@@ -490,7 +481,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 l2sz,
             )?;
             let mut r: SiftScopeL2RootC = match crate::call_host_val(|err| {
-                crate::f2::cube::read_pod_at(&patched.l2, pat_l2_roff, ip, err)
+                crate::f2::cube::read_pod_at(&patched.l2, pat_l2_roff, ip)
+                    .map_err(|e| crate::status_of(err, Err(e)))
             }) {
                 Ok(v) => v,
                 Err(st) => return Err(st),
@@ -686,7 +678,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         }
         emr.part_contrib = zero_sec;
         emr.entity_month = zero_sec;
-        let mut eb_c = SiftErrBuf::default();
         {
             if have_em_pool {
                 sift_scpool_close(&raw mut em_pool);
@@ -698,7 +689,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 let _ = sift_rs_f2a_pcw_close(&raw mut pat_pcw);
             }
             sift_scpool_close(&raw mut mp_pool);
-            let _ = crate::status_of(&mut eb_c, sift_rs_f2a_scope_meta_close(patched));
+            let _ = sift_rs_f2a_scope_meta_close(patched);
             sift_scpool_close(&raw mut pat_pool);
         }
         if status.is_ok() {

@@ -30,10 +30,9 @@ use crate::scope::store::rt::scope_root_at as sift_scope_root_at;
 use crate::scope::store::types::sift_pg_rel_locator_copy;
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLT_BOOL, SIFT_COLT_DATE};
 use sift_abi::pg::USECS_PER_DAY;
-use sift_abi::{HostRel, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
 pub mod scope_handle;
 pub use self::scope_handle::*;
 pub(super) use crate::f2::consts::{SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH};
@@ -433,40 +432,37 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
         }
         let mut sc = ptr::null_mut();
         if summary != rel.cast() {
-            pg_rs_call(rel.cast(), |eb| {
-                crate::try_status!(crate::status_of(eb, sift_pg_w4_horizon_begin(rel.cast())));
-                let s2 = crate::status_of(eb, sift_pg_w4_horizon_begin(summary.cast()));
-                if s2 != SiftStatus::Ok {
+            crate::pg_try_fn(rel.cast(), || {
+                sift_pg_w4_horizon_begin(rel.cast())?;
+                let s2 = sift_pg_w4_horizon_begin(summary.cast());
+                if s2.is_err() {
                     sift_pg_w4_horizon_end(rel.cast());
                     return s2;
                 }
-                let s3 = crate::status_of(
-                    eb,
-                    sift_pg_w4_scope_open_raw(
-                        storage_ptr,
-                        ord,
-                        snap,
-                        excl_col,
-                        true,
-                        keys,
-                        nkeys,
-                        km,
-                        measures,
-                        dim_mask,
-                        maps.cast(),
-                        span,
-                        distinct,
-                        complete_maps,
-                        dim_bins,
-                        &mut sc,
-                    ),
+                let s3 = sift_pg_w4_scope_open_raw(
+                    storage_ptr,
+                    ord,
+                    snap,
+                    excl_col,
+                    true,
+                    keys,
+                    nkeys,
+                    km,
+                    measures,
+                    dim_mask,
+                    maps.cast(),
+                    span,
+                    distinct,
+                    complete_maps,
+                    dim_bins,
+                    &mut sc,
                 );
-                if s3 != SiftStatus::Ok {
+                if s3.is_err() {
                     sift_pg_w4_horizon_end(summary.cast());
                     sift_pg_w4_horizon_end(rel.cast());
                     return s3;
                 }
-                SiftStatus::Ok
+                Ok(())
             });
             if sc.is_null() {
                 sift_pg_w4_horizon_end(summary.cast());

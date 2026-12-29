@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DICT64, SIFT_SMETA_EM_DAY_MASKS,
     SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_CUBE,
@@ -31,12 +30,12 @@ use crate::f2::cube::pool::{
     sift_rs_f2a_scope_sections_equal, sift_rs_f2a_scpool_init, sift_scpool_attach_budget,
     sift_scpool_close, sift_scpool_close_unwind, sift_scpool_section,
 };
-use crate::f2::cube::{palloc, pfree, set_err_hint};
+use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 pub(crate) mod serial;
 pub(crate) use serial::{
     sift_rs_f2a_merge_keys_serial, sift_rs_f2a_scope_merge_key_range, sift_rs_f2a_scope_merge_with,
@@ -159,8 +158,7 @@ unsafe fn merge_slices(
     out: *mut SiftScopeWriteC,
     base: &mut [u32],
     l0: &mut MergeL0,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_merge(1);
         l0.job = job;
@@ -170,12 +168,11 @@ unsafe fn merge_slices(
             let total = u64::from(l0.n) + u64::from(m.hdr.nl0_slices);
             if total >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
                 let msg = format!("scope summary has {total} level-0 slices");
-                return set_err_hint(
-                    err,
+                return Err(crate::err_of_hint(
                     SiftStatus::ErrLimit,
                     &msg,
                     "Use fewer keys per member or cluster the scope.",
-                );
+                ));
             }
             *base_s = l0.n;
             l0.n = total as u32;
@@ -184,27 +181,21 @@ unsafe fn merge_slices(
                 let mut batch = [SiftScopeL0SliceEntryC::default(); 64];
                 let mut hi = [0u32; 64];
                 let take = 64u32.min(m.hdr.nl0_slices - pos);
-                crate::try_status!(sift_host_check_interrupts(err));
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_bytes_read(
-                        ptr::from_ref(&m.l0),
-                        m.slices_off + u64::from(pos) * esz,
-                        u64::from(take) * esz,
-                        batch.as_mut_ptr().cast()
-                    )
-                ));
+                sift_pg_base::pg::check_interrupts()?;
+                sift_f2a_bytes_read(
+                    ptr::from_ref(&m.l0),
+                    m.slices_off + u64::from(pos) * esz,
+                    u64::from(take) * esz,
+                    batch.as_mut_ptr().cast(),
+                )?;
                 if m.l0_off64 {
                     let hi_off = m.slices_off + u64::from(m.hdr.nl0_slices) * esz;
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_f2a_bytes_read(
-                            ptr::from_ref(&m.l0),
-                            hi_off + u64::from(pos) * 4,
-                            u64::from(take) * 4,
-                            hi.as_mut_ptr().cast()
-                        )
-                    ));
+                    sift_f2a_bytes_read(
+                        ptr::from_ref(&m.l0),
+                        hi_off + u64::from(pos) * 4,
+                        u64::from(take) * 4,
+                        hi.as_mut_ptr().cast(),
+                    )?;
                 }
                 for j in 0..(take as usize) {
                     let off = if m.l0_off64 {
@@ -216,10 +207,7 @@ unsafe fn merge_slices(
                         continue;
                     }
                     if off != start + bytes {
-                        crate::try_status!(crate::status_of(
-                            err,
-                            stream_l0_run(out, m, start, bytes)
-                        ));
+                        stream_l0_run(out, m, start, bytes)?;
                         start = off;
                         bytes = 0;
                     }
@@ -227,9 +215,9 @@ unsafe fn merge_slices(
                 }
                 pos += take;
             }
-            crate::try_status!(crate::status_of(err, stream_l0_run(out, m, start, bytes)));
+            stream_l0_run(out, m, start, bytes)?;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 fn stream_l0_run(

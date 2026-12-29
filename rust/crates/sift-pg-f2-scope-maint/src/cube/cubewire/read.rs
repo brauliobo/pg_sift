@@ -289,31 +289,21 @@ pub(crate) unsafe fn scube_read_header_inner(
     len: u32,
     h: &mut SiftScopeCubeHeaderC,
     hdr_len: &mut u32,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let slen = sift_f2a_section_len(s);
         if (len as usize) < size_of::<u16>() || off > slen || u64::from(len) > slen - off {
             return Ok(false);
         }
         let mut flags = 0u16;
-        let st = crate::status_of(
-            err,
-            sift_f2a_bytes_read(s, off, 2, ptr::from_mut(&mut flags).cast()),
-        );
-        if !st.is_ok() {
-            return Err(st);
-        }
+        sift_f2a_bytes_read(s, off, 2, ptr::from_mut(&mut flags).cast())?;
         if (flags & SIFT_SCUBE_COMPACT) != 0 {
             if (flags & !SIFT_SCUBE_KNOWN) != 0 || (flags & SIFT_SCUBE_LZ4) != 0 {
                 return Ok(false);
             }
             let mut hbuf = [0u8; 32];
             let take = (len as usize).min(hbuf.len());
-            crate::check_status(crate::status_of(
-                err,
-                sift_f2a_bytes_read(s, off, take as u64, hbuf.as_mut_ptr().cast()),
-            ))?;
+            sift_f2a_bytes_read(s, off, take as u64, hbuf.as_mut_ptr().cast())?;
             let mut c = WireCurC::from_raw(hbuf.as_ptr().add(2).cast::<c_char>(), take - 2);
             *h = SiftScopeCubeHeaderC::default();
             h.flags = flags;
@@ -355,10 +345,7 @@ pub(crate) unsafe fn scube_read_header_inner(
             if len < hsz {
                 return Ok(false);
             }
-            crate::check_status(crate::status_of(
-                err,
-                sift_f2a_bytes_read(s, off, u64::from(hsz), ptr::from_mut(h).cast()),
-            ))?;
+            sift_f2a_bytes_read(s, off, u64::from(hsz), ptr::from_mut(h).cast())?;
             *hdr_len = hsz;
         }
         if (h.flags & !SIFT_SCUBE_KNOWN) != 0
@@ -402,8 +389,7 @@ unsafe fn read_ext_kind(
     wmask: u16,
     dim_bins: bool,
     ext_mode: u8,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if (pmask & wmask) == 0 {
             (*a).partial = true;
@@ -413,8 +399,7 @@ unsafe fn read_ext_kind(
             return Ok(false);
         }
         let (mut fbuf, mut flen) = (ptr::null_mut(), 0u32);
-        let got =
-            opt_stream_read_frame_inner(m, magic, ord, is_dset, true, &mut fbuf, &mut flen, err)?;
+        let got = opt_stream_read_frame_inner(m, magic, ord, is_dset, true, &mut fbuf, &mut flen)?;
         if !got {
             return Ok(false);
         }
@@ -440,8 +425,7 @@ unsafe fn load_ext_streams(
     tail_len: u32,
     need: SiftScopeNeedMaskC,
     a: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let Some((dmask, gmask, dord, gord)) = decode_ext_tail(tail, tail_len, h.flags) else {
             return Ok(false);
@@ -460,7 +444,6 @@ unsafe fn load_ext_streams(
                 u16::from(want_d),
                 false,
                 0,
-                err,
             )? {
                 return Ok(false);
             }
@@ -476,7 +459,6 @@ unsafe fn load_ext_streams(
                 want_g,
                 need.dim_bins,
                 ext_wire_mode(h.flags),
-                err,
             )? {
                 return Ok(false);
             }
@@ -495,7 +477,9 @@ pub(crate) unsafe fn scube_read_ext_inner(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
-        if !scube_read_header_inner(s, off, len, &mut h, &mut hlen, err)? {
+        if !scube_read_header_inner(s, off, len, &mut h, &mut hlen)
+            .map_err(|e| crate::status_of(err, Err(e)))?
+        {
             return Ok(false);
         }
         len -= hlen;
@@ -503,8 +487,8 @@ pub(crate) unsafe fn scube_read_ext_inner(
         let read_tail = (h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) != 0
             || (want_d != 0 && (h.flags & SIFT_SCUBE_DSET_FRAME) != 0);
         let view_len = if read_tail { len } else { h.comp_len };
-        let (owned, p) =
-            crate::f2::cube::bytes_view(s, off + u64::from(hlen), u64::from(view_len), err)?;
+        let (owned, p) = crate::f2::cube::bytes_view(s, off + u64::from(hlen), u64::from(view_len))
+            .map_err(|e| crate::status_of(err, Err(e)))?;
         let mut ok = if (h.flags & SIFT_SCUBE_LZ4) == 0 {
             if h.comp_len == h.raw_len {
                 get_payload(p, h.raw_len, &h, a, m, want_d, need.dim_bins)
@@ -540,7 +524,9 @@ pub(crate) unsafe fn scube_read_ext_inner(
         let mut res = Ok(ok);
         if ok && (h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) != 0 {
             let tail = p.add(h.comp_len as usize);
-            match load_ext_streams(m, &h, tail, len - h.comp_len, need, a, err) {
+            match load_ext_streams(m, &h, tail, len - h.comp_len, need, a)
+                .map_err(|e| crate::status_of(err, Err(e)))
+            {
                 Ok(v) => {
                     ok = v;
                     if !ok {

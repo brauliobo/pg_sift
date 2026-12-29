@@ -32,7 +32,7 @@ pub(crate) use crate::scope::store::pg::{
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::ffi::{CRelFileLocator, CSiftSecDirEntry};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftStatus};
 use std::ffi::CString;
 /// Exact C ABI layout of `SiftPartHeaderData` prefix up to `nrows`.
 #[repr(C)]
@@ -181,28 +181,25 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_view(
     owned_out: &mut *mut u8,
     view_out: &mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *owned_out = ptr::null_mut();
         if !s.p.is_null() {
             *view_out = s.p.add(off as usize);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if len == 0 {
             *view_out = ptr::null();
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let buf = crate::f2::scope::store::common::host_alloc_cur(len as usize, false, err);
+        let buf = crate::f2::scope::store::common::host_palloc(len as usize, false)?;
         if buf.is_null() {
-            return SiftStatus::ErrOom;
+            return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_call_sec_read(s.read, s.arg, s.off + off, len, buf.cast())
-        ));
+        sift_pg_call_sec_read(s.read, s.arg, s.off + off, len, buf.cast())?;
         *owned_out = buf;
         *view_out = buf;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_scope_write(
     out: *mut SiftScopeWriteC,
@@ -433,19 +430,17 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_route_opt_info(
 }
 pub(crate) unsafe fn create_temp_mcxt(
     name: *const c_char,
-    err: &mut SiftErrBuf,
-) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
+) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
     let cur = sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
-    crate::check_status(unsafe { sift_pg_mcxt_create(cur, name, false, &mut cx, err) })?;
+    crate::call_host_ptr(|err| unsafe { sift_pg_mcxt_create(cur, name, false, &mut cx, err) })?;
     Ok(cx)
 }
 pub(crate) unsafe fn enter_temp_mcxt(
     name: *const c_char,
-    err: &mut SiftErrBuf,
-) -> Result<(*mut c_void, *mut c_void), SiftStatus> {
+) -> Result<(*mut c_void, *mut c_void), sift_host::SiftError> {
     unsafe {
-        let cx = create_temp_mcxt(name, err)?;
+        let cx = create_temp_mcxt(name)?;
         let old = sift_pg_mcxt_switch(cx);
         Ok((cx.cast(), old.cast()))
     }

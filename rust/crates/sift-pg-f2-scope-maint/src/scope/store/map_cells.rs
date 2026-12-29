@@ -297,8 +297,8 @@ pub unsafe fn sift_rs_f2b_scope_cells(
             }
             k = e;
         }
-        let mut eb = SiftErrBuf::uninit_header();
-        let _ = sift_host_pg_mcxt_delete(cx, eb.as_mut_ptr());
+        let _eb = SiftErrBuf::uninit_header();
+        sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
         res
     }
 }

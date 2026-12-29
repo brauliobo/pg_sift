@@ -1,4 +1,4 @@
-use crate::c::{sift_host_buffile_close, sift_host_check_interrupts};
+use crate::c::sift_host_buffile_close;
 use crate::f2::cube::abi::{
     KeyAccC, SIFT_HOMES_LACK, SIFT_SCOPE_BUILD_MEM_DEF, SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP,
     SIFT_SCOPE_MIN_SLICE_ROWS, SIFT_SCOPE_POOL_INLINE, SIFT_SCOPE_PURE_GRANULE,
@@ -56,11 +56,11 @@ use crate::f2::cube::route::{
     sift_rs_f2a_homes_fit, sift_rs_f2a_homes_keep_part, sift_rs_f2a_homes_runs,
 };
 use crate::f2::cube::sdict::{sift_rs_f2a_scope_dict_get, sift_sdict_init, sift_sdict_intern};
-use crate::f2::cube::{palloc_in, pfree, repalloc_or_alloc, set_err, set_err_hint};
+use crate::f2::cube::{palloc_in, pfree, repalloc_or_alloc};
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 const L1_MEMBERS_CAP: u32 = 4096;
@@ -487,17 +487,13 @@ pub fn sift_rs_f2a_sbld_ref_append(k: &mut KeyAccC, gidx: u32, slice_id: u32) {
 pub(super) unsafe fn sbld_prepare_key(
     b: *mut crate::cube::abi::RustScopeBuild,
     ord: u32,
-    err: *mut SiftErrBuf,
-) -> Result<*mut KeyAccC, SiftStatus> {
+) -> Result<*mut KeyAccC, sift_host::SiftError> {
     unsafe {
-        crate::check_status(crate::status_of(err, sift_rs_f2a_sbld_cut_if_full(b)))?;
+        sift_rs_f2a_sbld_cut_if_full(b)?;
         let mut k = ptr::null_mut();
-        crate::check_status(crate::status_of(
-            err,
-            sift_rs_f2a_sbld_key_acc(b, ord, &mut k),
-        ))?;
-        let st = crate::status_of(err, sift_rs_f2a_sbld_part_switch(b, k));
-        if st.is_ok() { Ok(k) } else { Err(st) }
+        sift_rs_f2a_sbld_key_acc(b, ord, &mut k)?;
+        sift_rs_f2a_sbld_part_switch(b, k)?;
+        Ok(k)
     }
 }
 pub(crate) mod cut;

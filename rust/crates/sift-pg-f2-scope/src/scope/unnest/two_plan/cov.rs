@@ -380,16 +380,13 @@ pub(crate) unsafe fn ts_cov_inner(
         }
         if !probe.is_null() {
             let mut mk = ptr::null_mut();
-            let _ = crate::status_of(
-                err,
-                t_pg_slot_ops(
-                    ptr::null_mut(),
-                    probe,
-                    2,
-                    &mut mk,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                ),
+            let _ = t_pg_slot_ops(
+                ptr::null_mut(),
+                probe,
+                2,
+                &mut mk,
+                ptr::null_mut(),
+                ptr::null_mut(),
             );
         }
         close_stars(&mut opened);

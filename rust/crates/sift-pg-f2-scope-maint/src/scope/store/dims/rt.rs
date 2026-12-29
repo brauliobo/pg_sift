@@ -38,7 +38,7 @@ use crate::scope::store::pg::{
     sift_pg_w4_slot_zone_flags, sift_pg_w4_unsupported_dims_err,
 };
 use crate::scope::store::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
+    sift_host_current_mcxt, sift_pg_mcxt_create, sift_pg_mcxt_switch,
 };
 use crate::scope::store::query_rt::sift_pg_over_slot_gdir;
 use crate::scope::store::state::sift_rs_f2b_plan_dict_find;
@@ -403,8 +403,8 @@ pub(crate) unsafe fn sift_f2b_dim_seen_begin(
 pub(crate) unsafe fn sift_f2b_dim_seen_end(r_ptr: *mut CDimReader) {
     unsafe {
         let r = &mut *r_ptr;
-        let mut eb = SiftErrBuf::zero();
-        let _ = sift_host_pg_mcxt_delete(r.seen_cx, &mut eb);
+        let _eb = SiftErrBuf::zero();
+        sift_pg_base::pg::mcxt::pg_mcxt_delete((r.seen_cx).cast());
     }
 }
 /* ---- 2. Public C-ABI dimension functions (part 1) ---- */
@@ -414,28 +414,22 @@ fn key_order_leaf(store: &CF2Store, leaf: i32) -> bool {
 pub(crate) unsafe fn sift_f2s_dim_leaf_exact_all(p_ptr: *mut CScopeParts, leaf: i32) -> bool {
     let mut res = true;
     unsafe {
-        pg_rs_call((*p_ptr).rel, |eb| {
+        crate::pg_try_fn((*p_ptr).rel, || {
             let p = &*p_ptr;
             for i in 0..p.n.max(0) as usize {
                 let s = p.s.add(i);
                 let mut phys = -1i32;
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_pg_slot_phys_direct(p_ptr, s.cast(), leaf, true, &mut phys)
-                ));
+                sift_pg_slot_phys_direct(p_ptr, s.cast(), leaf, true, &mut phys)?;
                 let mut ex = false;
                 if phys >= 0 {
-                    crate::try_status!(crate::status_of(
-                        eb,
-                        sift_pg_slot_leaf_exact(p_ptr, s.cast(), phys, &mut ex)
-                    ));
+                    sift_pg_slot_leaf_exact(p_ptr, s.cast(), phys, &mut ex)?;
                 }
                 if phys < 0 || !ex {
                     res = false;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
             }
-            SiftStatus::Ok
+            Ok(())
         });
     }
     res
@@ -451,27 +445,21 @@ pub(crate) unsafe fn sift_f2s_dim_key_exists_selective(p_ptr: *mut CScopeParts, 
             Vec::with_capacity(total as usize),
             Vec::with_capacity(total as usize),
         );
-        pg_rs_call(p.rel, |eb| {
+        crate::pg_try_fn(p.rel, || {
             for i in 0..p.n.max(0) as usize {
                 let s = p.s.add(i);
                 let mut gd_arr = ptr::null();
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_pg_over_slot_gdir(p_ptr, s.cast(), &mut gd_arr)
-                ));
+                sift_pg_over_slot_gdir(p_ptr, s.cast(), &mut gd_arr)?;
                 let pf = (*s).phys_first;
                 for off in 0..(*s).ng {
                     let g = pf + off;
                     nr.push((*gd_arr.add(g as usize)).nrows);
                     let mut flags = 0u32;
-                    crate::try_status!(crate::status_of(
-                        eb,
-                        sift_pg_w4_slot_zone_flags(p_ptr, s, leaf, g, &mut flags)
-                    ));
+                    sift_pg_w4_slot_zone_flags(p_ptr, s, leaf, g, &mut flags)?;
                     zf.push(flags);
                 }
             }
-            SiftStatus::Ok
+            Ok(())
         });
         sift_rs_f2b_dim_kex_selective(&nr[..total as usize], &zf[..total as usize])
     }
@@ -648,8 +636,8 @@ pub(crate) unsafe fn sift_f2s_dims_infer(
             pg_global::result(|| {
                 sift_rs_f2b_dims_infer(&inp, (&raw mut reader).cast(), raw.as_mut_ptr(), &mut nraw)
             });
-            let mut eb = SiftErrBuf::zero();
-            let _ = sift_host_pg_mcxt_delete(reader.scratch, &mut eb);
+            let _eb = SiftErrBuf::zero();
+            sift_pg_base::pg::mcxt::pg_mcxt_delete((reader.scratch).cast());
             if (!sift_f2s_dims_finalize(
                 raw.as_mut_ptr(),
                 nraw,
@@ -734,7 +722,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
             )
         });
         let mut eb = SiftErrBuf::zero();
-        let _ = sift_host_pg_mcxt_delete(reader.scratch, &mut eb);
+        sift_pg_base::pg::mcxt::pg_mcxt_delete((reader.scratch).cast());
         if ok {
             let n = vec.n.max(1) as usize;
             let ds = crate::f2::scope::store::common::host_alloc_cur(
@@ -761,7 +749,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
                 spec.append_dict_n = plan.ndict - nold;
             }
         } else {
-            let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
+            sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
         }
         if !vec.items.is_null() {
             sift_host_free(vec.items);
@@ -775,15 +763,12 @@ pub(crate) unsafe fn sift_f2s_dims_seed(
 ) {
     unsafe {
         if !plan.is_null() && (*plan).ndict > 0 {
-            pg_global::call(|eb| {
-                crate::status_of(
-                    eb,
-                    sift_pg_w4_build_seed_strs(
-                        &mut *b,
-                        (*plan).dict_str.cast(),
-                        (*plan).dict_len,
-                        (*plan).ndict,
-                    ),
+            crate::pg_try_fn(core::ptr::null_mut(), || {
+                sift_pg_w4_build_seed_strs(
+                    &mut *b,
+                    (*plan).dict_str.cast(),
+                    (*plan).dict_len,
+                    (*plan).ndict,
                 )
             });
         }

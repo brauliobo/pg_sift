@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DICT64,
     SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH,
@@ -30,35 +29,18 @@ use crate::f2::cube::kept::{
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 use sift_pg_base::zero::FromZeros;
-pub(super) unsafe fn seek_fresh_key_st(
-    fresh: *const SiftScopeMetaC,
-    fresh_ik: &mut u32,
-    key: i64,
-    fbuf: &mut SiftScopeL2RootC,
-    status: &mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> bool {
-    match unsafe { seek_fresh_key(fresh, fresh_ik, key, fbuf, err) } {
-        Ok(v) => v,
-        Err(st) => {
-            *status = st;
-            false
-        }
-    }
-}
 pub(crate) unsafe fn seek_fresh_key(
     fresh: *const SiftScopeMetaC,
     fresh_ik: &mut u32,
     key: i64,
     fbuf: &mut SiftScopeL2RootC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let nkeys = (*fresh).hdr.nkeys;
         while *fresh_ik < nkeys {
-            crate::check_status(crate::status_of(err, scope_root_at(fresh, *fresh_ik, fbuf)))?;
+            scope_root_at(fresh, *fresh_ik, fbuf)?;
             if fbuf.scope_key >= key {
                 return Ok(fbuf.scope_key == key);
             }
@@ -69,7 +51,7 @@ pub(crate) unsafe fn seek_fresh_key(
 }
 pub(super) struct PeekStep {
     pub(super) prev_cx: *mut HostMemCtx,
-    pub(super) st: SiftStatus,
+    pub(super) res: Result<(), sift_host::SiftError>,
     pub(super) take_left: bool,
 }
 
@@ -81,22 +63,21 @@ pub(super) unsafe fn peek_merge_step(
     ip: u32,
     snap: &SiftRefreshJobSnapC,
     key_cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> Result<(bool, PeekStep), SiftStatus> {
+) -> Result<(bool, PeekStep), sift_host::SiftError> {
     unsafe {
         let has = idx < nkeys;
         if has {
-            crate::check_status(crate::status_of(err, scope_root_at(meta, idx, buf)))?;
+            scope_root_at(meta, idx, buf)?;
         }
         let prev_cx = sift_f2a_mcxt_switch(key_cx);
-        let st = sift_host_check_interrupts(err);
+        let res = sift_pg_base::pg::check_interrupts();
         let take_left =
             ip >= snap.nplans || (has && { buf.scope_key < (*snap.plans.add(ip as usize)).key });
         Ok((
             has,
             PeekStep {
                 prev_cx,
-                st,
+                res,
                 take_left,
             },
         ))

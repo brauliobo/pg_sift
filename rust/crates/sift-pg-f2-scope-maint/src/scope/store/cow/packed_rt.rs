@@ -17,7 +17,6 @@ use crate::scope::store::impact_members::CScopeKeyRangeChunk;
 use crate::scope::store::pack_open::{
     CSiftManifestScopeRef, sift_rs_f2b_scope_file_read, sift_rs_f2b_scope_file_seek,
 };
-use crate::scope::store::pg_leaf::sift_host_pg_mcxt_delete;
 #[cfg(feature = "testing")]
 use crate::scope::store::pg_leaf::{
     count_extent_bytes, count_extent_payload, count_extent_reuses, count_extent_writes,
@@ -107,9 +106,9 @@ impl PackedOut {
             cap: 0,
         }
     }
-    pub(crate) unsafe fn close(&mut self, unwind: bool, err: *mut SiftErrBuf) {
+    pub(crate) unsafe fn close(&mut self, unwind: bool, _err: *mut SiftErrBuf) {
         if !self.file.is_null() {
-            let _ = unsafe { crate::status_of(err, sift_pg_buffile_close(&mut self.file, unwind)) };
+            let _ = unsafe { sift_pg_buffile_close(&mut self.file, unwind) };
         }
         self.bytes.clear();
         self.bytes.shrink_to_fit();
@@ -210,23 +209,13 @@ pub(crate) unsafe extern "C" fn pmark_reused_cb(
 pub(crate) unsafe extern "C" fn pappend_cb(arg: *mut c_void, bs: *const c_void, len: u64) {
     let o = unsafe { &mut *arg.cast::<PackedOut>() };
     unsafe {
-        pg_global::call(|eb| {
+        crate::pg_try_fn(core::ptr::null_mut(), || {
             if o.file.is_null()
                 && (len > o.limit || (o.bytes.len() as u64) > o.limit.saturating_sub(len))
             {
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_pg_buffile_create_temp(o.mcxt, &mut o.file)
-                ));
+                sift_pg_buffile_create_temp(o.mcxt, &mut o.file)?;
                 if !o.bytes.is_empty() {
-                    crate::try_status!(crate::status_of(
-                        eb,
-                        sift_pg_buffile_write(
-                            o.file,
-                            o.bytes.as_ptr().cast(),
-                            o.bytes.len() as u64
-                        )
-                    ));
+                    sift_pg_buffile_write(o.file, o.bytes.as_ptr().cast(), o.bytes.len() as u64)?;
                     o.bytes.clear();
                     o.bytes.shrink_to_fit();
                 }
@@ -234,22 +223,16 @@ pub(crate) unsafe extern "C" fn pappend_cb(arg: *mut c_void, bs: *const c_void, 
             }
             if !o.file.is_null() {
                 if !o.file_at_end {
-                    crate::try_status!(crate::status_of(
-                        eb,
-                        sift_rs_f2b_scope_file_seek(o.file, o.phys_len)
-                    ));
+                    sift_rs_f2b_scope_file_seek(o.file, o.phys_len)?;
                     o.file_at_end = true;
                 }
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_pg_buffile_write(o.file, bs.cast(), len)
-                ));
+                sift_pg_buffile_write(o.file, bs.cast(), len)?;
             } else if len > 0 {
                 o.bytes
                     .extend_from_slice(slice::from_raw_parts(bs.cast::<u8>(), len as usize));
             }
             o.phys_len += len;
-            SiftStatus::Ok
+            Ok(())
         });
     }
 }
@@ -282,12 +265,9 @@ pub(crate) unsafe extern "C" fn pwrite_at_cb(
     if !o.file.is_null() {
         o.file_at_end = false;
         unsafe {
-            pg_global::call(|eb| {
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_rs_f2b_scope_file_seek(o.file, ph)
-                ));
-                crate::status_of(eb, sift_pg_buffile_write(o.file, bs.cast(), n))
+            crate::pg_try_fn(core::ptr::null_mut(), || {
+                sift_rs_f2b_scope_file_seek(o.file, ph)?;
+                sift_pg_buffile_write(o.file, bs.cast(), n)
             });
         }
     } else if n > 0 {
@@ -546,8 +526,9 @@ unsafe fn store_extent(
             let cx = match crate::f2::scope::store::common::mcxt_create_child(
                 c"sift scope extent write",
                 false,
-                err,
-            ) {
+            )
+            .map_err(|e| crate::status_of(err, Err(e)))
+            {
                 Ok(c) => c,
                 Err(st) => return st,
             };
@@ -556,7 +537,7 @@ unsafe fn store_extent(
                 let b = sift_host_alloc(cx, ptr::null_mut(), len as usize, 0, false, err);
                 if b.is_null() {
                     let _ = sift_pg_mcxt_switch(pv);
-                    let _ = sift_host_pg_mcxt_delete(cx, err);
+                    sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
                     return SiftStatus::ErrOom;
                 }
                 fill_slice_cb((&raw mut slc).cast(), 0, len, b.cast());
@@ -602,7 +583,7 @@ unsafe fn store_extent(
                 };
             }
             let _ = sift_pg_mcxt_switch(pv);
-            let _ = sift_host_pg_mcxt_delete(cx, err);
+            sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
             sift_pg_base::try_status!(st);
         }
         *off = SIFT_SCOPE_EXTENT_BIT | (u64::from(sl) << 32);

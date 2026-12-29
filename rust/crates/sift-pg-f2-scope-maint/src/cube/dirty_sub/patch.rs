@@ -203,11 +203,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             ndr.ref_off
         };
         let blen = (block_end(ndr) - u64::from(old_base)) as u32;
-        let (owned, blk) =
-            match unsafe { crate::f2::cube::dirty::view_l1_node_span(old, nd, 0, blen, err) } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+        let (owned, blk) = match unsafe {
+            crate::f2::cube::dirty::view_l1_node_span(old, nd, 0, blen)
+                .map_err(|e| crate::status_of(err, Err(e)))
+        } {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
         let mut nd_all: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let mut nd_mo: SiftScopeMonthTableC = FromZeros::new_zeroed();
         let mut nd_day: SiftScopeDayTableC = FromZeros::new_zeroed();
@@ -294,14 +296,16 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         }
         if !adds.is_null() {
             let st = unsafe {
-                add_leaves(
-                    nd_all,
-                    if has_time { nd_mo } else { ptr::null_mut() },
-                    if has_time { nd_day } else { ptr::null_mut() },
-                    l1_sh,
-                    adds,
-                    ngrans,
+                crate::status_of(
                     &mut *err,
+                    add_leaves(
+                        nd_all,
+                        if has_time { nd_mo } else { ptr::null_mut() },
+                        if has_time { nd_day } else { ptr::null_mut() },
+                        l1_sh,
+                        adds,
+                        ngrans,
+                    ),
                 )
             };
             if !st.is_ok() {

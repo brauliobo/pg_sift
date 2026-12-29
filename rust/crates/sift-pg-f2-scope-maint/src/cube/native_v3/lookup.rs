@@ -2,14 +2,12 @@ use super::*;
 unsafe fn read_gen_run(
     info: &V3MetaInfo,
     i: u32,
-    err: *mut SiftErrBuf,
-) -> Result<ScopeGenerationRunV3C, SiftStatus> {
+) -> Result<ScopeGenerationRunV3C, sift_host::SiftError> {
     let run_sz = size_of::<ScopeGenerationRunV3C>() as u64;
     unsafe {
         crate::f2::cube::read_pod(
             info.part_dir,
             runs_base_off(&info.root_v3) + u64::from(i) * run_sz,
-            err,
         )
     }
 }
@@ -21,7 +19,9 @@ pub unsafe fn sift_rs_f2a_v3_part_at(
     unsafe {
         let info = query_v3_info(m);
         sift_f2a_scope_index_check(i, info.nparts)?;
-        let run = crate::call_host_val(|err| read_gen_run(&info, i, err))?;
+        let run = crate::call_host_val(|err| {
+            read_gen_run(&info, i).map_err(|e| crate::status_of(err, Err(e)))
+        })?;
         *out = SiftScopePartMapEntryC {
             part_gen: run.part_gen,
             base_granule_idx: run.local_base as u32,
@@ -41,7 +41,9 @@ pub unsafe fn sift_rs_f2a_v3_part_phys_first_at(
             *out = 0;
             return Ok(());
         }
-        let run = crate::call_host_val(|err| read_gen_run(&info, i, err))?;
+        let run = crate::call_host_val(|err| {
+            read_gen_run(&info, i).map_err(|e| crate::status_of(err, Err(e)))
+        })?;
         *out = run.physical_first;
         Ok(())
     }
@@ -51,12 +53,12 @@ pub unsafe fn sift_rs_f2a_v3_part_owner_at(
     i: u32,
     out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(6);
         let info = query_v3_info(m);
         if i >= info.nparts || info.root_v3.npartitions == 0 {
             *out = 0;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let run_sz = size_of::<ScopeGenerationRunV3C>() as u64;
         let p_sz = size_of::<ScopePartitionV3C>() as u64;
@@ -64,26 +66,20 @@ pub unsafe fn sift_rs_f2a_v3_part_owner_at(
         let (mut lo, mut hi) = (0u64, info.root_v3.npartitions);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let sp: ScopePartitionV3C = match crate::f2::cube::read_pod(
-                info.part_dir,
-                info.root_v3.directory_off + mid * p_sz,
-                err,
-            ) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let sp: ScopePartitionV3C =
+                crate::f2::cube::read_pod(info.part_dir, info.root_v3.directory_off + mid * p_sz)?;
             if target_off < sp.generation_runs_off {
                 hi = mid;
             } else if target_off >= sp.generation_runs_off + sp.generation_runs_count * run_sz {
                 lo = mid + 1;
             } else {
                 *out = sp.partition_id;
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         *out = 0;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_v3_copy_parts(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -120,8 +116,7 @@ unsafe fn v3_find_run_in_part(
     sp: &ScopePartitionV3C,
     gidx: u64,
     run_out: &mut ScopeGenerationRunV3C,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(8);
         let run_sz = size_of::<ScopeGenerationRunV3C>() as u64;
@@ -129,7 +124,7 @@ unsafe fn v3_find_run_in_part(
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let run: ScopeGenerationRunV3C =
-                crate::f2::cube::read_pod(part_dir, sp.generation_runs_off + mid * run_sz, err)?;
+                crate::f2::cube::read_pod(part_dir, sp.generation_runs_off + mid * run_sz)?;
             if run.local_base + u64::from(run.granule_count) <= gidx {
                 lo = mid + 1;
             } else {
@@ -137,8 +132,7 @@ unsafe fn v3_find_run_in_part(
             }
         }
         if lo < sp.generation_runs_count {
-            *run_out =
-                crate::f2::cube::read_pod(part_dir, sp.generation_runs_off + lo * run_sz, err)?;
+            *run_out = crate::f2::cube::read_pod(part_dir, sp.generation_runs_off + lo * run_sz)?;
             return Ok(gidx >= run_out.local_base
                 && gidx < run_out.local_base + u64::from(run_out.granule_count));
         }
@@ -150,8 +144,7 @@ unsafe fn v3_part_dir_find_at_inner(
     partition_id: u64,
     pidx_out: *mut u64,
     out: &mut ScopePartitionV3C,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(9);
         let info = query_v3_info(m);
@@ -160,15 +153,12 @@ unsafe fn v3_part_dir_find_at_inner(
         let mut hi = info.root_v3.npartitions;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            crate::check_status(crate::status_of(
-                err,
-                sift_f2a_bytes_read(
-                    info.part_dir,
-                    info.root_v3.directory_off + mid * p_sz,
-                    p_sz,
-                    ptr::from_mut(out).cast(),
-                ),
-            ))?;
+            sift_f2a_bytes_read(
+                info.part_dir,
+                info.root_v3.directory_off + mid * p_sz,
+                p_sz,
+                ptr::from_mut(out).cast(),
+            )?;
             match out.partition_id.cmp(&partition_id) {
                 Ordering::Equal => {
                     sift_pg_base::guard::write_opt(pidx_out, mid);
@@ -188,15 +178,10 @@ pub unsafe fn sift_rs_f2a_v3_part_dir_find_at(
     out: *mut ScopePartitionV3C,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        match v3_part_dir_find_at_inner(m, partition_id, pidx_out, &mut *out, err) {
-            Ok(ok) => {
-                *ok_out = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    })
+    unsafe {
+        *ok_out = v3_part_dir_find_at_inner(m, partition_id, pidx_out, &mut *out)?;
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_v3_resolve_local(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -206,32 +191,26 @@ pub unsafe fn sift_rs_f2a_v3_resolve_local(
     physical_granule: *mut u32,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(10);
         let mut sp = ScopePartitionV3C::default();
-        let found = match v3_part_dir_find_at_inner(m, partition_id, ptr::null_mut(), &mut sp, err)
-        {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let found = v3_part_dir_find_at_inner(m, partition_id, ptr::null_mut(), &mut sp)?;
         if !found {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let info = query_v3_info(m);
         let mut run = ScopeGenerationRunV3C::default();
-        let hit = sift_pg_base::try_status!(
-            value,
-            v3_find_run_in_part(info.part_dir, &sp, local_granule, &mut run, err)
-        );
+        let hit = v3_find_run_in_part(info.part_dir, &sp, local_granule, &mut run)?;
         store_run_hit(
             hit.then_some(&run),
             local_granule,
             part_gen,
             physical_granule,
             &mut *(ok_out),
-        )
-    })
+        );
+        Ok(())
+    }
 }
 unsafe fn store_run_hit(
     run: Option<&ScopeGenerationRunV3C>,
@@ -264,13 +243,13 @@ unsafe fn v3_find_gidx_part_run(
         let info = query_v3_info(m);
         let p_sz = size_of::<ScopePartitionV3C>() as u64;
         for p in 0..info.root_v3.npartitions {
-            let sp: ScopePartitionV3C = crate::f2::cube::read_pod(
-                info.part_dir,
-                info.root_v3.directory_off + p * p_sz,
-                err,
-            )?;
+            let sp: ScopePartitionV3C =
+                crate::f2::cube::read_pod(info.part_dir, info.root_v3.directory_off + p * p_sz)
+                    .map_err(|e| crate::status_of(err, Err(e)))?;
             let mut run = ScopeGenerationRunV3C::default();
-            if v3_find_run_in_part(info.part_dir, &sp, gidx, &mut run, err)? {
+            if v3_find_run_in_part(info.part_dir, &sp, gidx, &mut run)
+                .map_err(|e| crate::status_of(err, Err(e)))?
+            {
                 return Ok(Some((sp, run)));
             }
         }
@@ -318,15 +297,15 @@ pub unsafe fn sift_rs_f2a_v3_route_read_hdr(
     hdr: *mut ScopeKeyPartRouteHdrC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        match v3_route_read_hdr_inner(m, &mut *hdr, err) {
+    unsafe {
+        match v3_route_read_hdr_inner(m, &mut *hdr) {
             Ok(ok) => {
                 *ok_out = ok;
-                SiftStatus::Ok
+                Ok(())
             }
-            Err(st) => st,
+            Err(st) => Err(st),
         }
-    })
+    }
 }
 pub(crate) unsafe fn v3_route_key_range_inner(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -335,22 +314,18 @@ pub(crate) unsafe fn v3_route_key_range_inner(
     lo_out: &mut u32,
     hi_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(13);
         let info = query_v3_info(m);
         let e_sz = size_of::<ScopeKeyPartEntryC>() as u64;
-        let read_entry = |idx: u32| -> Result<ScopeKeyPartEntryC, SiftStatus> {
-            crate::f2::cube::read_pod(
-                info.key_part_route,
-                hdr.entries_off + u64::from(idx) * e_sz,
-                err,
-            )
+        let read_entry = |idx: u32| -> Result<ScopeKeyPartEntryC, sift_host::SiftError> {
+            crate::f2::cube::read_pod(info.key_part_route, hdr.entries_off + u64::from(idx) * e_sz)
         };
         let (mut lo, mut span) = (0u32, hdr.nentries);
         while span > 0 {
             let half = span >> 1;
             let mid = lo + half;
-            let e = sift_pg_base::try_status!(value, read_entry(mid));
+            let e = read_entry(mid)?;
             if e.key_ord < key_ord {
                 lo = mid + 1;
                 span -= half + 1;
@@ -360,15 +335,15 @@ pub(crate) unsafe fn v3_route_key_range_inner(
         }
         *lo_out = lo;
         while lo < hdr.nentries {
-            let e = sift_pg_base::try_status!(value, read_entry(lo));
+            let e = read_entry(lo)?;
             if e.key_ord != key_ord {
                 break;
             }
             lo += 1;
         }
         *hi_out = lo;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn sum_entry_cube_lens<T: Default>(
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -380,7 +355,10 @@ unsafe fn sum_entry_cube_lens<T: Default>(
     let e_sz = size_of::<T>() as u64;
     let mut live = 0u64;
     for i in 0..nentries {
-        let e: T = unsafe { crate::f2::cube::read_pod(sec, base_off + u64::from(i) * e_sz, err)? };
+        let e: T = unsafe {
+            crate::f2::cube::read_pod(sec, base_off + u64::from(i) * e_sz)
+                .map_err(|e| crate::status_of(err, Err(e)))?
+        };
         live += u64::from(cube_len_of(&e));
     }
     Ok(live)
@@ -395,7 +373,10 @@ pub unsafe fn sift_rs_f2a_v3_unreachable_bytes(
         if info.is_v3 {
             let cubes_len = sift_f2a_section_len(info.part_cubes);
             let mut hdr = ScopeKeyPartRouteHdrC::default();
-            let ok = sift_pg_base::try_status!(value, v3_route_read_hdr_inner(m, &mut hdr, err));
+            let ok = sift_pg_base::try_status!(
+                value,
+                v3_route_read_hdr_inner(m, &mut hdr).map_err(|e| crate::status_of(err, Err(e)))
+            );
             if !ok {
                 *out = cubes_len;
                 return SiftStatus::Ok;
@@ -418,7 +399,8 @@ pub unsafe fn sift_rs_f2a_v3_unreachable_bytes(
         let mut hdr = SiftScopePartContribHdrC::default();
         let ok = sift_pg_base::try_status!(
             value,
-            pcontrib_read_hdr_inner(info.part_contrib, &mut hdr, err)
+            pcontrib_read_hdr_inner(info.part_contrib, &mut hdr)
+                .map_err(|e| crate::status_of(err, Err(e)))
         );
         if !ok || hdr.magic != SIFT_PART_CONTRIB_MAGIC {
             *out = 0;

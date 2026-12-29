@@ -23,8 +23,8 @@ pub(crate) use crate::scope::store::pg::{
 #[cfg(feature = "testing")]
 use crate::scope::store::pg_leaf::sift_pg_debug1;
 use crate::scope::store::pg_leaf::{
-    create_temp_mcxt, enter_temp_mcxt, sift_host_current_mcxt, sift_host_pg_mcxt_delete,
-    sift_pg_mcxt_switch, sift_pg_part_open_desc,
+    create_temp_mcxt, enter_temp_mcxt, sift_host_current_mcxt, sift_pg_mcxt_switch,
+    sift_pg_part_open_desc,
 };
 use crate::scope::store::refresh::budget::{CSiftF2PartDiff, sift_f2s_due};
 use crate::scope::store::refresh::parts::{sift_f2s_v3_plan_diff_free, sift_rs_f2b_v3_plan_diff};
@@ -42,7 +42,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
 /// Exact C ABI mirror of `SiftScopeBuildSpec` budget fields (offsets 2192..2216).
@@ -110,28 +110,21 @@ unsafe fn read_input_part(
     inp: &CScopeInput,
     file: &mut *mut sift_abi::HostBufFile,
     i: u32,
-    err: &mut SiftErrBuf,
-) -> Result<CScopeInputPart, SiftStatus> {
+) -> Result<CScopeInputPart, sift_host::SiftError> {
     unsafe {
         if inp.nparts <= inp.local.len() as u32 {
             return Ok(inp.local[i as usize]);
         }
         if file.is_null() {
             let cur = sift_host_current_mcxt();
-            crate::check_status(crate::status_of(
-                err,
-                sift_pg_fileset_open_parts_rd(cur, inp.files.as_ptr().cast_mut().cast(), file),
-            ))?;
+            sift_pg_fileset_open_parts_rd(cur, inp.files.as_ptr().cast_mut().cast(), file)?;
         }
         let mut part: CScopeInputPart = core::mem::zeroed();
-        crate::check_status(crate::status_of(
-            err,
-            sift_pg_buffile_read_exact(
-                *file,
-                (&raw mut part).cast(),
-                size_of::<CScopeInputPart>() as u64,
-            ),
-        ))?;
+        sift_pg_buffile_read_exact(
+            *file,
+            (&raw mut part).cast(),
+            size_of::<CScopeInputPart>() as u64,
+        )?;
         Ok(part)
     }
 }
@@ -144,45 +137,39 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
     total_out: &mut u32,
     out_ptr: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut src = full.cast::<CScopeInput>();
         if src.is_null() && !mr.is_null() && (*mr.cast::<CManifestRead>()).n > 0 {
-            let cx = match create_temp_mcxt(c"sift scope slice capture".as_ptr(), err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let cx = create_temp_mcxt(c"sift scope slice capture".as_ptr())?;
             let mut tmp: CScopeCursor = core::mem::zeroed();
             tmp.rel = rel;
             tmp.cx = cx;
-            let rs = crate::status_of(err, sift_f2b_hook_capture_run(&raw mut tmp, mr.cast(), 0));
-            let _ = sift_host_pg_mcxt_delete(cx, err);
-            sift_pg_base::try_status!(rs);
+            let rs = sift_f2b_hook_capture_run(&raw mut tmp, mr.cast(), 0);
+            sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
+            rs?;
             src = tmp.input;
         }
         if src.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let sref = &*src;
         *total_out = sref.nparts;
         if sref.nparts <= 1 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut inf = ptr::null_mut();
         let mut nbs = Vec::with_capacity(sref.nparts as usize);
         for i in 0..sref.nparts {
-            let p = match read_input_part(sref, &mut inf, i, err) {
+            let p = match read_input_part(sref, &mut inf, i) {
                 Ok(v) => v,
-                Err(st) => {
-                    let _ = crate::status_of(err, sift_pg_buffile_close(&mut inf, true));
-                    return st;
+                Err(e) => {
+                    let _ = sift_pg_buffile_close(&mut inf, true);
+                    return Err(e);
                 }
             };
             nbs.push(p.d.nbytes);
         }
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_buffile_close(&mut inf, false)
-        ));
+        sift_pg_buffile_close(&mut inf, false)?;
         let mut bytes = 0u64;
         let take = sift_rs_f2b_input_slice_take(
             opt_slice(nbs.as_ptr(), sref.nparts as usize),
@@ -191,12 +178,11 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
             &mut bytes,
         );
         if take >= sref.nparts {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let out_raw =
-            crate::f2::scope::store::common::host_alloc_cur(size_of::<CScopeInput>(), true, err);
+        let out_raw = crate::f2::scope::store::common::host_palloc(size_of::<CScopeInput>(), true)?;
         if out_raw.is_null() {
-            return SiftStatus::ErrOom;
+            return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
         let out = &mut *out_raw.cast::<CScopeInput>();
         let mut acc = InputSliceAccC::default();
@@ -204,12 +190,12 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
         out.has_l0 = sref.has_l0;
         out.frontier = src;
         for i in 0..take {
-            let mut pt = match read_input_part(sref, &mut inf, i, err) {
+            let mut pt = match read_input_part(sref, &mut inf, i) {
                 Ok(v) => v,
-                Err(st) => {
-                    let _ = crate::status_of(err, sift_pg_buffile_close(&mut inf, true));
-                    let _ = crate::status_of(err, sift_pg_buffile_close(&mut outf, true));
-                    return st;
+                Err(e) => {
+                    let _ = sift_pg_buffile_close(&mut inf, true);
+                    let _ = sift_pg_buffile_close(&mut outf, true);
+                    return Err(e);
                 }
             };
             pt.base = sift_rs_f2b_input_slice_accum(
@@ -226,40 +212,31 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
                 out.nparts += 1;
             } else {
                 if outf.is_null() {
-                    let rs = crate::status_of(
-                        err,
-                        sift_pg_fileset_create_parts(out.files.as_mut_ptr().cast(), &mut outf),
-                    );
-                    if rs != SiftStatus::Ok {
-                        let _ = crate::status_of(err, sift_pg_buffile_close(&mut inf, true));
+                    let rs = sift_pg_fileset_create_parts(out.files.as_mut_ptr().cast(), &mut outf);
+                    if rs.is_err() {
+                        let _ = sift_pg_buffile_close(&mut inf, true);
                         return rs;
                     }
-                    let rs = crate::status_of(
-                        err,
-                        sift_pg_buffile_write(
-                            outf,
-                            out.local.as_ptr().cast(),
-                            size_of::<[CScopeInputPart; 12]>() as u64,
-                        ),
+                    let rs = sift_pg_buffile_write(
+                        outf,
+                        out.local.as_ptr().cast(),
+                        size_of::<[CScopeInputPart; 12]>() as u64,
                     );
-                    if rs != SiftStatus::Ok {
-                        let _ = crate::status_of(err, sift_pg_buffile_close(&mut inf, true));
-                        let _ = crate::status_of(err, sift_pg_buffile_close(&mut outf, true));
+                    if rs.is_err() {
+                        let _ = sift_pg_buffile_close(&mut inf, true);
+                        let _ = sift_pg_buffile_close(&mut outf, true);
                         return rs;
                     }
                     ptr::write_bytes(out.local.as_mut_ptr(), 0, out.local.len());
                 }
-                let rs = crate::status_of(
-                    err,
-                    sift_pg_buffile_write(
-                        outf,
-                        (&raw const pt).cast(),
-                        size_of::<CScopeInputPart>() as u64,
-                    ),
+                let rs = sift_pg_buffile_write(
+                    outf,
+                    (&raw const pt).cast(),
+                    size_of::<CScopeInputPart>() as u64,
                 );
-                if rs != SiftStatus::Ok {
-                    let _ = crate::status_of(err, sift_pg_buffile_close(&mut inf, true));
-                    let _ = crate::status_of(err, sift_pg_buffile_close(&mut outf, true));
+                if rs.is_err() {
+                    let _ = sift_pg_buffile_close(&mut inf, true);
+                    let _ = sift_pg_buffile_close(&mut outf, true);
                     return rs;
                 }
                 out.nparts += 1;
@@ -273,59 +250,47 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
         out.last_part_id = acc.last_part_id;
         out.ndistinct_parts = acc.ndistinct_parts;
         out.multi_part_ids = acc.multi_part_ids;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_buffile_close(&mut inf, false)
-        ));
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_fileset_export_close(&mut outf)
-        ));
+        sift_pg_buffile_close(&mut inf, false)?;
+        sift_pg_fileset_export_close(&mut outf)?;
         *partial_out = true;
         sift_f2b_hook_budget_log_slice(take, sref.nparts, bytes, cap, true);
         *out_ptr = out_raw.cast();
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
     rel: *mut HostRel,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut store = ptr::null_mut();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_f2_store_open(rel, &mut store)
-        ));
+        sift_pg_f2_store_open(rel, &mut store)?;
         let nscope = sift_f2b_hook_cfg_nscopes(store);
         *ok_out = true;
         if nscope <= 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let (cx, old) = match enter_temp_mcxt(c"sift scope refresh due".as_ptr(), err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (cx, old) = enter_temp_mcxt(c"sift scope refresh due".as_ptr())?;
         let mut snap = ptr::null_mut();
-        let rs = crate::status_of(err, sift_pg_register_latest_snap(&mut snap));
-        if rs != SiftStatus::Ok {
+        let rs = sift_pg_register_latest_snap(&mut snap);
+        if rs.is_err() {
             let _ = sift_pg_mcxt_switch(old.cast());
-            let _ = sift_host_pg_mcxt_delete(cx.cast(), err);
+            sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
             return rs;
         }
-        let rs = crate::status_of(err, sift_pg_horizon_vac_begin(rel));
-        if rs != SiftStatus::Ok {
+        let rs = sift_pg_horizon_vac_begin(rel);
+        if rs.is_err() {
             if !snap.is_null() {
                 sift_pg_snap_unregister(snap);
             }
             let _ = sift_pg_mcxt_switch(old.cast());
-            let _ = sift_host_pg_mcxt_delete(cx.cast(), err);
+            sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
             return rs;
         }
         let mut due = SIFT_SCOPE_FRESH;
         let mut mr: CManifestRead = core::mem::zeroed();
-        let mut status = crate::status_of(err, sift_pg_manifest_read_range(rel, &mut mr));
-        if status == SiftStatus::Ok {
+        let mut status = sift_pg_manifest_read_range(rel, &mut mr);
+        if status.is_ok() {
             for s in 0..nscope {
                 if due == SIFT_SCOPE_URGENT {
                     break;
@@ -335,17 +300,14 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
                 }
                 let mut m: SiftScopeMetaC = core::mem::zeroed();
                 let mut opened = false;
-                status = crate::status_of(
-                    err,
-                    sift_pg_scope_object_open(
-                        rel,
-                        s,
-                        (&raw mut m).cast(),
-                        SIFT_SMETA_OPEN_LAZY_TOPK,
-                        &mut opened,
-                    ),
+                status = sift_pg_scope_object_open(
+                    rel,
+                    s,
+                    (&raw mut m).cast(),
+                    SIFT_SMETA_OPEN_LAZY_TOPK,
+                    &mut opened,
                 );
-                if status != SiftStatus::Ok {
+                if status.is_err() {
                     break;
                 }
                 if !opened {
@@ -356,16 +318,14 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
                 sift_f2s_diff_parts(rel, (&raw const m), (&raw const mr).cast(), &mut d);
                 let mut pedits = 0u32;
                 if !snap.is_null() {
-                    status = crate::status_of(
-                        err,
-                        sift_pg_pair_edits_count(rel, s, (&raw const m).cast(), snap, &mut pedits),
-                    );
+                    status =
+                        sift_pg_pair_edits_count(rel, s, (&raw const m).cast(), snap, &mut pedits);
                 }
-                let close_st = crate::status_of(err, sift_rs_f2a_scope_meta_close(&mut m));
-                if status != SiftStatus::Ok {
+                let close_st = sift_rs_f2a_scope_meta_close(&mut m);
+                if status.is_err() {
                     break;
                 }
-                if close_st != SiftStatus::Ok {
+                if close_st.is_err() {
                     status = close_st;
                     break;
                 }
@@ -377,16 +337,13 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
         }
         sift_pg_horizon_vac_end(rel);
         let _ = sift_pg_mcxt_switch(old.cast());
-        let _ = sift_host_pg_mcxt_delete(cx.cast(), err);
-        sift_pg_base::try_status!(status);
+        sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
+        status?;
         if due != SIFT_SCOPE_FRESH {
-            return crate::status_of(
-                err,
-                sift_pg_maint_request_scope(rel, due == SIFT_SCOPE_URGENT, ok_out),
-            );
+            return sift_pg_maint_request_scope(rel, due == SIFT_SCOPE_URGENT, ok_out);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_part_shape_run(
     rel: *mut HostRel,
@@ -395,38 +352,30 @@ pub(crate) unsafe fn sift_f2b_hook_part_shape_run(
     ng: *mut u32,
     nr: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let d = unsafe { &*d_ptr.cast::<CSiftPartDesc>() };
-        unsafe {
-            *ng = d.ngranules;
-            *nr = d.nrows;
-        }
-        if d.ngranules == 0 && d.nrows != 0 {
-            let (sc, old) = match unsafe { enter_temp_mcxt(c"sift scope part shape".as_ptr(), err) }
-            {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            let mut pt = ptr::null_mut();
-            let rs = unsafe {
-                crate::status_of(
-                    err,
-                    sift_pg_part_open_desc(rel, d_ptr.cast(), part_id, &mut pt),
-                )
-            };
-            if rs == SiftStatus::Ok {
-                let p = unsafe { &*pt };
-                unsafe {
-                    *ng = p.hdr.ngranules;
-                    *nr = p.hdr.nrows;
-                }
+    let d = unsafe { &*d_ptr.cast::<CSiftPartDesc>() };
+    unsafe {
+        *ng = d.ngranules;
+        *nr = d.nrows;
+    }
+    if d.ngranules == 0 && d.nrows != 0 {
+        let (sc, old) = match unsafe { enter_temp_mcxt(c"sift scope part shape".as_ptr()) } {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        let mut pt = ptr::null_mut();
+        let rs = unsafe { sift_pg_part_open_desc(rel, d_ptr.cast(), part_id, &mut pt) };
+        if rs.is_ok() {
+            let p = unsafe { &*pt };
+            unsafe {
+                *ng = p.hdr.ngranules;
+                *nr = p.hdr.nrows;
             }
-            let _ = unsafe { sift_pg_mcxt_switch(old.cast()) };
-            let _ = unsafe { sift_host_pg_mcxt_delete(sc.cast(), err) };
-            return rs;
         }
-        SiftStatus::Ok
-    })
+        let _ = unsafe { sift_pg_mcxt_switch(old.cast()) };
+        unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(sc.cast()) };
+        return rs;
+    }
+    Ok(())
 }
 fn sort_dedup_u64_in_place(ptr: *mut u64, n: u32) -> u32 {
     if n <= 1 || ptr.is_null() {
@@ -450,21 +399,18 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
     allow_v3_skip: bool,
     d_ptr: *mut CSiftF2PartDiff,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let (old, mr, d) = (&*old_ptr, &*mr_ptr.cast::<CManifestRead>(), &mut *d_ptr);
         let mut v3p: CV3DiffPlan = core::mem::zeroed();
         let mut v3f = false;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2b_v3_plan_diff(
-                &*old_ptr,
-                &*mr_ptr.cast::<CManifestRead>(),
-                allow_v3_skip,
-                &raw mut v3p,
-                d_ptr,
-                &mut v3f
-            )
-        ));
+        sift_rs_f2b_v3_plan_diff(
+            &*old_ptr,
+            &*mr_ptr.cast::<CManifestRead>(),
+            allow_v3_skip,
+            &raw mut v3p,
+            d_ptr,
+            &mut v3f,
+        )?;
         let nman = if v3f {
             v3p.dirty_nman
         } else {
@@ -487,49 +433,36 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
         let mut av_hz = 0u64;
         Phase::DiffPartsWithMode.visit();
         if av_on {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), &mut av_rows)
-            ));
-            crate::try_status!(crate::status_of(err, sift_pg_horizon_u64(rel, &mut av_hz)));
+            sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), &mut av_rows)?;
+            sift_pg_horizon_u64(rel, &mut av_hz)?;
         }
         if !v3f {
-            crate::try_status!(crate::status_of(err, sift_pg_meta_map(old_ptr, &mut named)));
+            sift_pg_meta_map(old_ptr, &mut named)?;
         }
         let np_map: *const CGenMap = if v3f {
             &raw const v3p.named
         } else {
             &raw const named
         };
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_gen_map_init(&mut live, nman.max(1))
-        ));
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_gen_map_init(&mut covered, nman.max(1))
-        ));
+        sift_pg_gen_map_init(&mut live, nman.max(1))?;
+        sift_pg_gen_map_init(&mut covered, nman.max(1))?;
         d.retired =
-            crate::f2::scope::store::common::host_alloc_cur((nold as usize).max(1) * 8, false, err)
-                .cast();
-        d.added = crate::f2::scope::store::common::host_alloc_cur(
+            crate::f2::scope::store::common::host_palloc((nold as usize).max(1) * 8, false)?.cast();
+        d.added = crate::f2::scope::store::common::host_palloc(
             (nman as usize).max(1) * size_of::<CScopeNewPart>(),
             false,
-            err,
-        )
+        )?
         .cast();
         d.added_bytes =
-            crate::f2::scope::store::common::host_alloc_cur((nman as usize).max(1) * 8, false, err)
-                .cast();
+            crate::f2::scope::store::common::host_palloc((nman as usize).max(1) * 8, false)?.cast();
         d.absorbing =
-            crate::f2::scope::store::common::host_alloc_cur((nman as usize).max(1) * 8, false, err)
-                .cast();
+            crate::f2::scope::store::common::host_palloc((nman as usize).max(1) * 8, false)?.cast();
         if d.retired.is_null()
             || d.added.is_null()
             || d.added_bytes.is_null()
             || d.absorbing.is_null()
         {
-            return SiftStatus::ErrOom;
+            return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
         #[cfg(feature = "testing")]
         let mut dirty = 0;
@@ -540,10 +473,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
             let e = &*mr.entries.add(k);
             let pid = e.part_id;
             let (mut parts, mut np) = (ptr::null_mut::<CSiftPartDesc>(), 0i32);
-            crate::try_status!(crate::status_of(
-                err,
-                sift_pg_manifest_read_parts(rel, e, &mut parts, &mut np)
-            ));
+            sift_pg_manifest_read_parts(rel, e, &mut parts, &mut np)?;
             Phase::DiffPartitionParts.visit();
             #[cfg(feature = "testing")]
             {
@@ -558,17 +488,14 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
                     continue;
                 }
                 let (mut ng, mut nr) = (0u32, 0u64);
-                let rs = crate::status_of(
-                    err,
-                    sift_f2b_hook_part_shape_run(
-                        rel,
-                        core::ptr::from_ref(pd).cast(),
-                        pid as u32,
-                        &mut ng,
-                        &mut nr,
-                    ),
+                let rs = sift_f2b_hook_part_shape_run(
+                    rel,
+                    core::ptr::from_ref(pd).cast(),
+                    pid as u32,
+                    &mut ng,
+                    &mut nr,
                 );
-                if rs != SiftStatus::Ok {
+                if rs.is_err() {
                     sift_pg_base::guard::free_opt(parts);
                     return rs;
                 }
@@ -620,10 +547,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
                 (*v3p.runs.add(e as usize)).part_gen
             } else {
                 let mut pe = SiftScopePartMapEntryC::default();
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_part_at(old_ptr, e, &mut pe)
-                ));
+                sift_f2a_scope_part_at(old_ptr, e, &mut pe)?;
                 pe.part_gen
             };
             let mut at = 0u32;
@@ -639,19 +563,16 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
         d.nabsorbing = sort_dedup_u64_in_place(d.absorbing, d.nabsorbing);
         if d.nretired > 0 {
             let mut cov_ok = false;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_pg_bridge_coverage(
-                    rel.cast(),
-                    d.retired,
-                    d.nretired,
-                    &live,
-                    np_map,
-                    &mut covered,
-                    &mut bu_rows,
-                    &mut cov_ok
-                )
-            ));
+            sift_pg_bridge_coverage(
+                rel.cast(),
+                d.retired,
+                d.nretired,
+                &live,
+                np_map,
+                &mut covered,
+                &mut bu_rows,
+                &mut cov_ok,
+            )?;
             if cov_ok {
                 d.nbridged = d.nretired;
                 for i in 0..(d.nadded as usize) {
@@ -673,6 +594,6 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
         if v3f {
             sift_f2s_v3_plan_diff_free((&raw mut v3p).cast());
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

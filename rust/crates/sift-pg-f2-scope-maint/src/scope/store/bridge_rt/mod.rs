@@ -30,7 +30,6 @@ use sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 pub mod bridge_lifecycle;
 pub use self::bridge_lifecycle::*;
@@ -124,11 +123,8 @@ pub(super) fn loc_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
 pub(super) fn bridge_get(create: bool) -> *mut BridgeShmState {
     let mut ptr_out = ptr::null_mut();
     unsafe {
-        pg_global::call(|eb| {
-            crate::status_of(
-                eb,
-                sift_pg_w6a_bridge_shm(create, size_of::<BridgeShmState>(), &mut ptr_out),
-            )
+        crate::pg_try_fn(core::ptr::null_mut(), || {
+            sift_pg_w6a_bridge_shm(create, size_of::<BridgeShmState>(), &mut ptr_out)
         });
     }
     ptr_out.cast()
@@ -272,8 +268,8 @@ pub(super) unsafe fn bridge_input_extents(
             }
             if st != SiftStatus::Ok {
                 {
-                    let mut eb2 = SiftErrBuf::default();
-                    let _ = sift_host_pg_mcxt_delete(cx, &mut eb2);
+                    let _eb2 = SiftErrBuf::default();
+                    sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
                     pg_rs_call(rel, |e| {
                         *e = eb;
                         st

@@ -121,14 +121,11 @@ pub unsafe fn sift_rs_f2a_sday_write_cube(
     idx: u32,
     out: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut buf = Vec::new();
-        crate::try_status!(crate::status_of(
-            err,
-            sday_write_cube_vec(&*t, idx, &mut buf)
-        ));
-        si_append(out, &buf, err)
-    })
+        sday_write_cube_vec(&*t, idx, &mut buf)?;
+        si_append(out, &buf)
+    }
 }
 pub(crate) fn dayblock_pack_month_vec(
     key_ord: u32,

@@ -377,7 +377,7 @@ unsafe fn level_impl(
             let cfg_snap = tp.cfg;
             let store_ref = &*tp.store;
             if !check_inner_joins_common(inner, store_ref, &cfg_snap, star, Some(&mut tp), err)?
-                || !bind_list_and_aggs(&mut tp, err)?
+                || !bind_list_and_aggs(&mut tp).map_err(|e| crate::status_of(err, Err(e)))?
                 || !bind_quals_and_dims(&mut tp, heap, keys, nkeys, err)?
             {
                 return Ok(false);
@@ -439,7 +439,8 @@ unsafe fn level_impl(
                 return Ok(false);
             }
             if !tp.scope_dim.is_null()
-                && !scope_members_match(&*tp.scope_dim, sc.cast(), scope_key, err)?
+                && !scope_members_match(&*tp.scope_dim, sc.cast(), scope_key)
+                    .map_err(|e| crate::status_of(err, Err(e)))?
             {
                 return Ok(false);
             }
@@ -467,7 +468,8 @@ unsafe fn level_impl(
                     df.set = dim_set_init_preds(pr, sc, df.is_str, err)?;
                 } else if df.is_str && pr.op == SIFT_COL_CMP_EQ {
                     let pv = &*pr.vals;
-                    df.str_code = scope_dict_find(sv.meta, pv.v.s, pv.len, err)?;
+                    df.str_code = scope_dict_find(sv.meta, pv.v.s, pv.len)
+                        .map_err(|e| crate::status_of(err, Err(e)))?;
                     df.str_missing = df.str_code < 0;
                 }
             }
@@ -485,7 +487,8 @@ unsafe fn level_impl(
             *delta_mode_out = crate::f2::scope::store::delta::serve::sift_f2_scope_mode(sc)
                 == SIFT_SERVE_DELTA_CUBE;
             let mut rbuf = SiftScopeL2RootC::default();
-            let root = scope_l2_find(&*sv.meta, scope_key, &mut rbuf, err)?;
+            let root = scope_l2_find(&*sv.meta, scope_key, &mut rbuf)
+                .map_err(|e| crate::status_of(err, Err(e)))?;
             if tp.has_month_key {
                 let mut inex = false;
                 tp.months = key_months(sc, root, scope_key, &q, None, &mut inex, err)?;

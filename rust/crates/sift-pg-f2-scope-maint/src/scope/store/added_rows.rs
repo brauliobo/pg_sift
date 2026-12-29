@@ -1,5 +1,4 @@
 use super::caches::CSiftScopeSpan;
-use super::map_cells::sift_host_pg_mcxt_delete;
 use super::{host_palloc, host_pfree, status_to_err};
 pub use crate::f2::consts::SIFT_F2S_SRC_CACHED_SLAB;
 use crate::scope::store::over::core::{
@@ -473,7 +472,7 @@ pub unsafe fn sift_rs_f2b_added_cells(
             }
             k = e;
         }
-        let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
+        sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
         res
     }
 }

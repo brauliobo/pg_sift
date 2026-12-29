@@ -45,8 +45,7 @@ unsafe fn repair_l2_from_slices(
     l2: *mut SiftKeySubStateC,
     loss_all: &SiftScopeSubLossC,
     loss_mo: &SiftScopeSubLossC,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let need_all = sub_loss_any_group(loss_all);
         let need_mo = sub_loss_any_group(loss_mo);
@@ -58,10 +57,7 @@ unsafe fn repair_l2_from_slices(
             return Ok(false);
         }
         let mut repair: SiftScopeCubeAccC = FromZeros::new_zeroed();
-        crate::check_status(crate::status_of(
-            err,
-            scube_init_inner(&raw mut repair, l2r.shape),
-        ))?;
+        scube_init_inner(&raw mut repair, l2r.shape)?;
         let repair = &mut repair;
         let mut seen = mm_zero();
         let mut exact = true;
@@ -79,20 +75,15 @@ unsafe fn repair_l2_from_slices(
                 0
             };
             let mut node = SiftScopeL1NodeC::default();
-            let st = crate::status_of(err, sift_f2a_scope_node_at(old, l1_first + i, &mut node));
-            if !st.is_ok() {
+            if let Err(e) = sift_f2a_scope_node_at(old, l1_first + i, &mut node) {
                 sift_scube_free(repair);
-                return Err(st);
+                return Err(e);
             }
             let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
             let mut nr = 0u32;
-            let st = crate::status_of(
-                err,
-                sift_rs_f2a_scope_node_refs(old, &node, refs.as_mut_ptr(), &mut nr),
-            );
-            if !st.is_ok() {
+            if let Err(e) = sift_rs_f2a_scope_node_refs(old, &node, refs.as_mut_ptr(), &mut nr) {
                 sift_scube_free(repair);
-                return Err(st);
+                return Err(e);
             }
             for (j, &gref) in refs.iter().take(node.nrefs as usize).enumerate() {
                 if !exact {
@@ -107,20 +98,16 @@ unsafe fn repair_l2_from_slices(
                 }
                 let mut cube = SiftScopeCubeAccC::default();
                 let mut ok = false;
-                let st = crate::status_of(
-                    err,
-                    sift_f2a_scope_slice_cube_needs(
-                        old,
-                        gref.slice_id,
-                        true,
-                        true,
-                        &raw mut cube,
-                        &mut ok,
-                    ),
-                );
-                if !st.is_ok() {
+                if let Err(e) = sift_f2a_scope_slice_cube_needs(
+                    old,
+                    gref.slice_id,
+                    true,
+                    true,
+                    &raw mut cube,
+                    &mut ok,
+                ) {
                     sift_scube_free(repair);
-                    return Err(st);
+                    return Err(e);
                 }
                 exact = ok;
                 if exact {
@@ -170,7 +157,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
         };
         let ord = sift_pg_base::try_status!(
             value,
-            crate::f2::cube::resolve_root_ord(old, pr.old, pr.old_ord, err)
+            crate::f2::cube::resolve_root_ord(old, pr.old, pr.old_ord)
+                .map_err(|e| crate::status_of(err, Err(e)))
         );
         if ord == u32::MAX {
             return SiftStatus::Ok;
@@ -564,7 +552,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             losses.ex.groups = mm_zero();
         }
         if status.is_ok() && exact {
-            match repair_l2_from_slices(old, pr, l2, &losses.all, &losses.mo, &mut *err) {
+            match repair_l2_from_slices(old, pr, l2, &losses.all, &losses.mo)
+                .map_err(|e| crate::status_of(&mut *err, Err(e)))
+            {
                 Ok(v) => exact = v,
                 Err(st) => status = st,
             }

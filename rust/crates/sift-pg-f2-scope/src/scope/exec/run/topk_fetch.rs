@@ -85,7 +85,8 @@ pub unsafe fn topk_run(
         }
         sp.limit = (limit + offset) as i32;
         sp.offset = offset as i32;
-        let (cols, first, indkey) = rel_schema_first(rel, sp.is_table, err)?;
+        let (cols, first, indkey) =
+            rel_schema_first(rel, sp.is_table).map_err(|e| crate::status_of(err, Err(e)))?;
         let is_patched = |lf: i32| -> bool {
             !sv.patched_leaves.is_null() && *sv.patched_leaves.add(lf as usize)
         };

@@ -66,11 +66,7 @@ pub unsafe fn sift_rs_f2a_em_out_init_budget(
         sift_f2a_scpool_init(eor.entries_pool.as_mut_ptr().cast(), mcxt, pool_limit)?;
         let st = sift_f2a_scpool_init(eor.fences_pool.as_mut_ptr().cast(), mcxt, pool_limit);
         if !st.is_ok() {
-            let mut eb_c = SiftErrBuf::default();
-            let _ = crate::status_of(
-                &mut eb_c,
-                sift_f2a_scpool_close(eor.entries_pool.as_mut_ptr().cast(), false),
-            );
+            let _ = sift_f2a_scpool_close(eor.entries_pool.as_mut_ptr().cast(), false);
             return st;
         }
         if !budget.is_null() {
@@ -340,28 +336,25 @@ pub unsafe fn sift_rs_f2a_em_find_entity(
     entity_id: i64,
     pos_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let hr = {
             *pos_out = 0;
             hdr
         };
         if hr.nentries == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut lo = 0u32;
         let mut hi = hr.nfences;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let mut fv = 0i64;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_bytes_read(
-                    sec,
-                    hr.fences_off + u64::from(mid) * 8,
-                    8,
-                    ptr::from_mut(&mut fv).cast()
-                )
-            ));
+            sift_f2a_bytes_read(
+                sec,
+                hr.fences_off + u64::from(mid) * 8,
+                8,
+                ptr::from_mut(&mut fv).cast(),
+            )?;
             if fv < entity_id {
                 lo = mid + 1;
             } else {
@@ -375,10 +368,7 @@ pub unsafe fn sift_rs_f2a_em_find_entity(
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let e: SiftScopeEntityMonthEntryC =
-                match crate::f2::cube::read_pod(sec, hr.entries_off + u64::from(mid) * esz, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                crate::f2::cube::read_pod(sec, hr.entries_off + u64::from(mid) * esz)?;
             if e.entity_id < entity_id {
                 lo = mid + 1;
             } else {
@@ -386,8 +376,8 @@ pub unsafe fn sift_rs_f2a_em_find_entity(
             }
         }
         *pos_out = lo;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 /// `EmLeafC` does not track second-extrema (`min2_pack`/`max2_pack`), so clear
 /// any leaf top2 synthesized when `scube_merge` combines single-value partial

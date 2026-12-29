@@ -146,29 +146,16 @@ pub(crate) unsafe fn sift_f2b_hook_spm_owners(
     m: i64,
     it: *mut CSiftScopeOwners,
 ) {
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe {
-        crate::status_of(
-            &mut eb,
-            sift_rs_f2a_spm_owners(pm.cast(), m, &mut *it.cast::<SiftScopeOwnersC>()),
-        )
-    };
+    let _ = unsafe { sift_rs_f2a_spm_owners(pm.cast(), m, &mut *it.cast::<SiftScopeOwnersC>()) };
 }
 pub(crate) unsafe fn sift_f2b_hook_spm_next(it: *mut CSiftScopeOwners, ord: &mut u32) -> bool {
     let mut has = false;
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe {
-        crate::status_of(
-            &mut eb,
-            sift_rs_f2a_spm_next(&mut *it.cast::<SiftScopeOwnersC>(), ord, &mut has),
-        )
-    };
+    let _ = unsafe { sift_rs_f2a_spm_next(&mut *it.cast::<SiftScopeOwnersC>(), ord, &mut has) };
     has
 }
 pub(crate) unsafe fn sift_f2b_hook_spm_key_of(pm: *const c_void, ord: u32) -> i64 {
     let mut key = 0i64;
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { crate::status_of(&mut eb, sift_rs_f2a_spm_key_of(pm.cast(), ord, &mut key)) };
+    let _ = unsafe { sift_rs_f2a_spm_key_of(pm.cast(), ord, &mut key) };
     key
 }
 pub(crate) unsafe fn sift_f2b_hook_rowset_set_index(
@@ -384,31 +371,29 @@ pub(crate) unsafe fn sift_f2b_hook_px_build_granules(
     tids: *mut u64,
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let s = unsafe { &mut *s_ptr.cast::<CScopeSlot>() };
-        s.px_gran_built = true;
-        if (s.d.ext_flags & SIFT_PART_EXT_SLAB) != 0 {
-            return SiftStatus::Ok;
-        }
-        let pcx = unsafe { sift_pg_mcxt_of(p_ptr) };
-        let old = unsafe { sift_pg_mcxt_switch(pcx) };
-        let mut ok = false;
-        let st = unsafe {
-            crate::guard::run_ffi(err, || {
-                sift_rs_f2b_tid_granules(
-                    p_ptr,
-                    s_ptr.cast(),
-                    tids,
-                    n,
-                    &mut s.px_gran,
-                    &mut s.px_ngran,
-                    &mut ok,
-                )
-            })
-        };
-        let _ = unsafe { sift_pg_mcxt_switch(old) };
-        st
-    })
+    let s = unsafe { &mut *s_ptr.cast::<CScopeSlot>() };
+    s.px_gran_built = true;
+    if (s.d.ext_flags & SIFT_PART_EXT_SLAB) != 0 {
+        return Ok(());
+    }
+    let pcx = unsafe { sift_pg_mcxt_of(p_ptr) };
+    let old = unsafe { sift_pg_mcxt_switch(pcx) };
+    let mut ok = false;
+    let st = unsafe {
+        (|| {
+            sift_rs_f2b_tid_granules(
+                p_ptr,
+                s_ptr.cast(),
+                tids,
+                n,
+                &mut s.px_gran,
+                &mut s.px_ngran,
+                &mut ok,
+            )
+        })()
+    };
+    let _ = unsafe { sift_pg_mcxt_switch(old) };
+    st
 }
 pub(crate) unsafe fn sift_f2b_hook_pend_need_mask(
     p_ptr: *const CScopeParts,

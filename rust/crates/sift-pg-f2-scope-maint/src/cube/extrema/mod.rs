@@ -4,11 +4,11 @@ use crate::f2::cube::abi::{
     SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeLeafAggC,
     SiftScopeNeedMaskC, SiftScopeShapeC,
 };
-use crate::f2::cube::{palloc, pfree, set_err};
+use crate::f2::cube::{palloc, pfree};
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_f2_wire::meas_mask::SiftMeasMask;
 pub(crate) mod dset;
 use crate::f2::consts::SIFT_EXT_TOP2_CNT_SAT;

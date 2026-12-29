@@ -45,7 +45,6 @@ use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::pg::frame::pg_rs_call;
 pub mod pair_currency;
 pub use self::pair_currency::*;
 pub(super) use crate::abi::consts::SIFT_CONN_OVERFLOW;
@@ -359,16 +358,10 @@ pub(crate) unsafe fn sift_f2s_delta_only(
     let mut store_raw = ptr::null_mut();
     let mut snap = ptr::null_mut();
     unsafe {
-        pg_rs_call(base.cast(), |eb| {
-            crate::try_status!(crate::status_of(
-                eb,
-                sift_pg_f2_store_open(base, &mut store_raw)
-            ));
-            crate::try_status!(crate::status_of(
-                eb,
-                sift_pg_w5b_maint_snap(false, &mut snap)
-            ));
-            crate::status_of(eb, sift_pg_w5b_plan_ensure_inputs(base, &mut plan))
+        crate::pg_try_fn(base.cast(), || {
+            sift_pg_f2_store_open(base, &mut store_raw)?;
+            sift_pg_w5b_maint_snap(false, &mut snap)?;
+            sift_pg_w5b_plan_ensure_inputs(base, &mut plan)
         });
     }
     let pl = unsafe { &*plan };

@@ -9,7 +9,7 @@ use crate::f2::cube::abi::{
     sift_f2a_section_len,
 };
 use crate::f2::cube::pairmap::{spm_next_res, spm_owners_res};
-use crate::f2::cube::{align8_u64, palloc_in, set_err};
+use crate::f2::cube::{align8_u64, palloc_in};
 use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -145,8 +145,7 @@ pub(crate) fn sift_ent_route_base_len(hr: &SiftEntRouteHeaderC) -> u64 {
 pub(crate) unsafe fn ent_route_view_open_inner(
     s: *const SiftScopeSectionC,
     v: &mut SiftRouteViewC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     if s.is_null() {
         return Ok(false);
     }
@@ -155,12 +154,7 @@ pub(crate) unsafe fn ent_route_view_open_inner(
     if slen < hsz {
         return Ok(false);
     }
-    crate::check_status(unsafe {
-        crate::status_of(
-            err,
-            sift_f2a_bytes_read(s, 0, hsz, ptr::from_mut(&mut v.h).cast()),
-        )
-    })?;
+    unsafe { sift_f2a_bytes_read(s, 0, hsz, ptr::from_mut(&mut v.h).cast()) }?;
     let known = SIFT_ENT_ROUTE_HAS_PARTS | SIFT_ENT_ROUTE_MULT | SIFT_ENT_ROUTE_EXACT;
     let expect_fences = u64::from(v.h.nentities).div_ceil(u64::from(SIFT_ENT_ROUTE_FENCE));
     if v.h.magic != SIFT_ENT_ROUTE_MAGIC
@@ -176,7 +170,7 @@ pub(crate) unsafe fn ent_route_view_open_inner(
         if len + ph_sz > slen {
             return Ok(false);
         }
-        let ph: SiftEntRoutePartsHdrC = unsafe { crate::f2::cube::read_pod(s, len, err)? };
+        let ph: SiftEntRoutePartsHdrC = unsafe { crate::f2::cube::read_pod(s, len)? };
         let tail = ph_sz
             + u64::from(ph.nparts) * 8
             + u64::from(ph.nentries) * (size_of::<SiftEntRoutePartTripleC>() as u64);
@@ -201,7 +195,7 @@ pub unsafe extern "C" fn sift_rs_f2a_ent_route_check(
 ) -> SiftStatus {
     unsafe {
         let mut v = SiftRouteViewC::default();
-        match ent_route_view_open_inner(s, &mut v, err) {
+        match ent_route_view_open_inner(s, &mut v).map_err(|e| crate::status_of(err, Err(e))) {
             Ok(ok) => {
                 *ok_out = ok;
                 SiftStatus::Ok
@@ -215,56 +209,49 @@ unsafe fn get_i64(
     s: *const SiftScopeSectionC,
     base: u64,
     i: u32,
-    err: *mut SiftErrBuf,
-) -> Result<i64, SiftStatus> {
-    unsafe { crate::f2::cube::read_pod(s, base + u64::from(i) * 8, err) }
+) -> Result<i64, sift_host::SiftError> {
+    unsafe { crate::f2::cube::read_pod(s, base + u64::from(i) * 8) }
 }
 #[inline]
 unsafe fn get_u32(
     s: *const SiftScopeSectionC,
     base: u64,
     i: u32,
-    err: *mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
-    unsafe { crate::f2::cube::read_pod(s, base + u64::from(i) * 4, err) }
+) -> Result<u32, sift_host::SiftError> {
+    unsafe { crate::f2::cube::read_pod(s, base + u64::from(i) * 4) }
 }
 pub(crate) unsafe fn route_member_inner(
     v: &SiftRouteViewC,
     at: u32,
     out: &mut SiftScopeMemberSpanC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        let ref_w = sift_pg_base::try_status!(value, get_u32(v.s, v.refs, at, err));
+    unsafe {
+        let ref_w = get_u32(v.s, v.refs, at)?;
         let (mut first, mut count) = (v.refs / 4 + u64::from(at), 1u32);
         if (ref_w & SIFT_ENT_ROUTE_MULTI) != 0 {
             let mut off = ref_w & !SIFT_ENT_ROUTE_MULTI;
             if off >= v.h.noverflow {
-                return set_err(
-                    err,
+                return Err(crate::err_of(
                     SiftStatus::ErrInvariant,
                     "scope route: a reference outside the overflow pool",
-                );
+                ));
             }
-            count = match get_u32(v.s, v.over, off, err) {
-                Ok(c) => c,
-                Err(st) => return st,
-            };
+            count = get_u32(v.s, v.over, off)?;
             off += 1;
             if count <= 1 || u64::from(off) + u64::from(count) > u64::from(v.h.noverflow) {
-                return set_err(
-                    err,
+                return Err(crate::err_of(
                     SiftStatus::ErrInvariant,
                     "scope route: an overflow record that does not fit the pool",
-                );
+                ));
             }
             first = v.over / 4 + u64::from(off);
         }
-        let id = sift_pg_base::try_status!(value, get_i64(v.s, v.ids, at, err));
+        let id = get_i64(v.s, v.ids, at)?;
         *out = SiftScopeMemberSpanC {
             id,
             first,
             end: first + u64::from(count),
         };
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

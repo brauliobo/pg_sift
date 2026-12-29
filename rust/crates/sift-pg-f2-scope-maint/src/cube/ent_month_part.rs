@@ -145,7 +145,7 @@ unsafe fn em_part_row(
     row: u32,
     map: *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut valid = mm_zero();
         let mut skip = mm_zero();
         let mut dims = 0u8;
@@ -186,7 +186,7 @@ unsafe fn em_part_row(
             if !r.dim[di].is_null() {
                 dims |= 1u8 << d;
                 let raw_v = *r.dim[di].add(ri);
-                let dk = sift_pg_base::try_status!(value, dim_key_checked(map, d, raw_v, err));
+                let dk = dim_key_checked(map, d, raw_v)?;
                 values[n] = dk;
                 n += 1;
             }
@@ -200,10 +200,7 @@ unsafe fn em_part_row(
         let pf = &mut a.parts[pidx];
         let est_len = 72usize + n * 8;
         if (pf.frame.len as usize) + est_len >= BLCKSZ {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_em_flush_frame(pf.f, &mut pf.frame)
-            ));
+            sift_f2a_em_flush_frame(pf.f, &mut pf.frame)?;
         }
         let mut enc = Vec::with_capacity(est_len);
         put_u8(&mut enc, flags);
@@ -222,10 +219,10 @@ unsafe fn em_part_row(
         for &v in &values[..n] {
             enc.extend_from_slice(&v.to_ne_bytes());
         }
-        crate::try_status!(si_append(ptr::from_mut(&mut pf.frame).cast(), &enc, err));
+        si_append(ptr::from_mut(&mut pf.frame).cast(), &enc)?;
         pf.n += 1;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_em_add_row_key(
     a: *mut SiftEntityMonthAccC,

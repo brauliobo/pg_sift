@@ -83,12 +83,10 @@ pub(crate) unsafe fn sift_rs_f2b_storage_publish(
     expected: *const CSiftManifestScopeRef,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let summaries = storage.summaries;
-        crate::guard::run_ffi(err, || {
-            sift_rs_f2b_commit_scopes_cas(summaries.cast(), sref, expected, 1, ok_out)
-        })
-    })
+        (|| sift_rs_f2b_commit_scopes_cas(summaries.cast(), sref, expected, 1, ok_out))()
+    }
 }
 pub(crate) use super::storage_rt::sift_f2b_hook_write_sections_run as sift_rs_f2b_write_sections;
 pub(crate) unsafe fn sift_rs_f2b_expect_refs(

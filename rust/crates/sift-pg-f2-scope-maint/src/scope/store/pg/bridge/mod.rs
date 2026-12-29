@@ -320,27 +320,24 @@ pub(crate) unsafe fn sift_pg_over_slot_part(
     s: *mut CScopeSlot,
     out: *mut *mut sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let sl = &mut *s;
         if sl.part.is_null() {
             let old = sift_pg_mcxt_switch(sift_pg_mcxt_of(p));
             let mut pt = ptr::null_mut();
-            let st = crate::status_of(
-                err,
-                sift_pg_part_open_desc(
-                    (*p).rel,
-                    (&raw const sl.d).cast(),
-                    sl.part_id as u32,
-                    &mut pt,
-                ),
+            let st = sift_pg_part_open_desc(
+                (*p).rel,
+                (&raw const sl.d).cast(),
+                sl.part_id as u32,
+                &mut pt,
             );
             let _ = sift_pg_mcxt_switch(old);
-            sift_pg_base::try_status!(st);
+            st?;
             sl.part = pt;
         }
         *out = sl.part;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_pg_over_slot_of(
     p: *mut crate::scope::store::structs::CScopeParts,

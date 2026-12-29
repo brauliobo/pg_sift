@@ -31,8 +31,8 @@ use crate::scope::store::scan_storage::CSiftScopeStorage;
 use crate::shared::CSiftPartitionEntry;
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
+use sift_abi::HostRel;
 pub(crate) use sift_abi::ffi::CSiftExtent;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 /// Exact C ABI mirror of `ScopeObjectOutput` (1480 bytes).
 #[repr(C)]
@@ -304,14 +304,12 @@ pub(crate) fn payload_pages(bytes: u64) -> u64 {
 pub(crate) unsafe fn enter_temp_mcxt_vac(
     rel: *mut HostRel,
     name: *const c_char,
-    err: &mut SiftErrBuf,
-) -> Result<(*mut sift_abi::HostMemCtx, *mut sift_abi::HostMemCtx), SiftStatus> {
-    let (cx, old) = unsafe { crate::scope::store::pg_leaf::enter_temp_mcxt(name, err)? };
-    let st = unsafe { crate::status_of(err, sift_pg_horizon_vac_begin(rel)) };
-    if st != SiftStatus::Ok {
+) -> Result<(*mut sift_abi::HostMemCtx, *mut sift_abi::HostMemCtx), sift_host::SiftError> {
+    let (cx, old) = unsafe { crate::scope::store::pg_leaf::enter_temp_mcxt(name)? };
+    if let Err(e) = unsafe { sift_pg_horizon_vac_begin(rel) } {
         let _ = unsafe { crate::scope::store::pg_leaf::sift_pg_mcxt_switch(old.cast()) };
-        let _ = unsafe { crate::scope::store::pg_leaf::sift_host_pg_mcxt_delete(cx.cast(), err) };
-        return Err(st);
+        unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast()) };
+        return Err(e);
     }
     Ok((cx.cast(), old.cast()))
 }

@@ -30,8 +30,8 @@ fn match_dim_cell_check_inex(
         &mut [],
         &mut [],
         &mut inex,
-        err,
-    )?;
+    )
+    .map_err(|e| crate::status_of(err, Err(e)))?;
     if inex {
         *inexact = true;
         return Ok(None);
@@ -389,8 +389,9 @@ fn find_or_insert_ext(
             &b.out_nulls,
             vals,
             nulls,
-            err,
-        )? {
+        )
+        .map_err(|e| crate::status_of(err, Err(e)))?
+        {
             return Ok(idx);
         }
         h = (h + 1) & mask;
@@ -609,8 +610,9 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                     &mut rvals,
                     &mut rnulls,
                     &mut inex,
-                    err,
-                ) {
+                )
+                .map_err(|e| crate::status_of(err, Err(e)))
+                {
                     Ok(v) => v,
                     Err(st) => return st,
                 };

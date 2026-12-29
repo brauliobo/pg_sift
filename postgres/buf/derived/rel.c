@@ -513,8 +513,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_prepare_build(void *p0, void *p1, void *p2, void 
 PG_LEAF(SiftStatus sift_pdl_pg_prepare_concurrent_scan(void *p0, void *p1, void *p2, SiftErrBuf *error),
 		const SiftDerivedOps *ops = p0;
 		ops->prepare_concurrent_scan(p1, p2);)
-PG_LEAF(SiftStatus sift_pdl_pg_progress_build(void *p0, void *p1, void *p2, SiftErrBuf *error), sift_progress_build(p0, p1, p2);)
-PG_LEAF(SiftStatus sift_pdl_pg_progress_build_end(SiftErrBuf *error), sift_progress_build_end();)
 PG_LEAF(SiftStatus sift_pdl_pg_f2_progress_parts(void *p0, uint64 u0, uint64 u1, SiftErrBuf *error), sift_f2_progress_parts(p0, u0, (int) u1);)
 PG_LEAF(SiftStatus sift_pdl_pg_f2_progress_heap(void *p0, SiftErrBuf *error), sift_f2_progress_heap(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_f2_progress_phase(uint64 u0, SiftErrBuf *error), sift_f2_progress_phase((int) u0);
@@ -551,8 +549,6 @@ PG_LEAF(
 	})
 PG_LEAF(SiftStatus sift_pdl_pg_push_active_snapshot(void *p0, SiftErrBuf *error), PushActiveSnapshot(p0 ? p0 : GetTransactionSnapshot());)
 PG_LEAF(SiftStatus sift_pdl_pg_pop_active_snapshot(SiftErrBuf *error), PopActiveSnapshot();)
-PG_LEAF(SiftStatus sift_pdl_pg_horizon_read_guard(void *p0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = sift_horizon_read_guard(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_horizon_read_unguard(void *p0, uint64 u0, SiftErrBuf *error), sift_horizon_read_unguard(p0, u0 != 0);)
 uint64 sift_pdl_owner(const void *p0) {
 	Relation r = (Relation) p0;
 	return r->rd_rel->relowner;

@@ -417,19 +417,16 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
             }
             let (mut dead, mut ndead) = (ptr::null_mut::<u64>(), 0i32);
             let mut idx = ptr::null();
-            pg_rs_call(p.rel, |eb| {
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_pg_w5a_pending_dead_head(
-                        p.rel,
-                        e.part_id,
-                        tail.pd_head,
-                        p.snap,
-                        &mut dead,
-                        &mut ndead
-                    )
-                ));
-                let rs = crate::status_of(eb, sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx));
+            crate::pg_try_fn(p.rel, || {
+                sift_pg_w5a_pending_dead_head(
+                    p.rel,
+                    e.part_id,
+                    tail.pd_head,
+                    p.snap,
+                    &mut dead,
+                    &mut ndead,
+                )?;
+                let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx);
                 sift_pg_base::guard::free_opt(dead);
                 rs
             });

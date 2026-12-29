@@ -96,8 +96,8 @@ pub(super) unsafe fn with_v3_months_slice<T>(
             part_cubes,
             payload_off + u64::from(bh.all_len),
             u64::from(bh.months_len),
-            err,
-        )?;
+        )
+        .map_err(|e| crate::status_of(err, Err(e)))?;
         let msl = slice::from_raw_parts(mb.cast::<u8>(), bh.months_len as usize);
         let res = f(msl);
         if !owned.is_null() {
@@ -143,7 +143,7 @@ where
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(15);
         let mut hdr = ScopeKeyPartRouteHdrC::default();
-        if !v3_route_read_hdr_inner(m, &mut hdr, err)? {
+        if !v3_route_read_hdr_inner(m, &mut hdr).map_err(|e| crate::status_of(err, Err(e)))? {
             return Ok(false);
         }
         let (mut lo, mut hi) = (0u32, 0u32);
@@ -160,8 +160,8 @@ where
             let e: ScopeKeyPartEntryC = crate::f2::cube::read_pod(
                 info.key_part_route,
                 hdr.entries_off + u64::from(i) * e_sz,
-                err,
-            )?;
+            )
+            .map_err(|e| crate::status_of(err, Err(e)))?;
             if u64::from(e.cube_len) < bh_sz
                 || e.cube_off > cubes_len
                 || u64::from(e.cube_len) > cubes_len - e.cube_off
@@ -169,7 +169,8 @@ where
                 return Ok(false);
             }
             let bh: SiftScopePartContribBlobHdrC =
-                crate::f2::cube::read_pod(info.part_cubes, e.cube_off, err)?;
+                crate::f2::cube::read_pod(info.part_cubes, e.cube_off)
+                    .map_err(|e| crate::status_of(err, Err(e)))?;
             let hsize = pcontrib_hdr_size(&bh);
             if e.cube_len < hsize
                 || u64::from(hsize)
@@ -183,7 +184,8 @@ where
             }
             if (bh.flags & SIFT_PCONTRIB_FLAG_BOUNDS) != 0 {
                 let bounds: SiftScopePartContribBoundsC =
-                    crate::f2::cube::read_pod(info.part_cubes, e.cube_off + bh_sz, err)?;
+                    crate::f2::cube::read_pod(info.part_cubes, e.cube_off + bh_sz)
+                        .map_err(|e| crate::status_of(err, Err(e)))?;
                 if bounds.sub_span_bytes != bh.months_len + bh.days_len {
                     return Ok(false);
                 }

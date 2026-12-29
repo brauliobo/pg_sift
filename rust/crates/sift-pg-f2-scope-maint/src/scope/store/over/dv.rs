@@ -9,7 +9,6 @@ use crate::scope::store::over::core::{
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use core::ffi::c_void;
 use core::{ptr, slice};
-use sift_abi::SiftErrBuf;
 use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
 use sift_f2_scope_store::delta_plan::dv_match_prefix_granule;
 pub const SIFT_GONE_MANY: i32 = 2;
@@ -192,17 +191,13 @@ fn gone_open(
                     gr.rows.len() as u32,
                 );
                 if let Err(e) = r_x {
-                    let mut eb = SiftErrBuf::uninit_header();
-                    let _ = crate::status_of(
-                        eb.as_mut_ptr(),
-                        sift_f2b_hook_gone_materialize_end(
-                            p,
-                            ptr::null_mut(),
-                            page.cast(),
-                            old_cx,
-                            false,
-                            0,
-                        ),
+                    let _ = sift_f2b_hook_gone_materialize_end(
+                        p,
+                        ptr::null_mut(),
+                        page.cast(),
+                        old_cx,
+                        false,
+                        0,
                     );
                     return Err(e);
                 }

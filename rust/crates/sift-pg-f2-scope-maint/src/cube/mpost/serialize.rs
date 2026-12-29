@@ -5,15 +5,17 @@ fn encode_member_grans(
     grans: &[u32],
     use_v2: bool,
     used_bitmap: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     sift_f2a_phase_visit_mpost(5);
     if grans.is_empty() {
-        return set_err(err, SiftStatus::ErrInvariant, "mpost: empty granule list");
+        return Err(crate::err_of(
+            SiftStatus::ErrInvariant,
+            "mpost: empty granule list",
+        ));
     }
     if use_v2 && grans.len() == 1 {
         put_var(dst, u64::from(grans[0]) << 1);
-        return SiftStatus::Ok;
+        return Ok(());
     }
     run_tmp.clear();
     let (mut nruns, mut i) = (0u32, 0usize);
@@ -51,7 +53,7 @@ fn encode_member_grans(
         put_var(dst, run_tag);
         dst.extend_from_slice(run_tmp);
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
     w: *mut SiftMpostWriterC,
@@ -277,13 +279,15 @@ impl PartBuildState {
             );
         }
         self.blk_prev = member;
-        crate::try_status!(encode_member_grans(
-            &mut self.blk_buf,
-            &mut self.run_tmp,
-            grans,
-            w.use_v2,
-            &mut self.used_bitmap,
+        crate::try_status!(crate::status_of(
             err,
+            encode_member_grans(
+                &mut self.blk_buf,
+                &mut self.run_tmp,
+                grans,
+                w.use_v2,
+                &mut self.used_bitmap
+            )
         ));
         self.blk_nmem += 1;
         if u32::from(self.blk_nmem) == SIFT_MPOST_BLOCK || self.blk_buf.len() >= 32768 {

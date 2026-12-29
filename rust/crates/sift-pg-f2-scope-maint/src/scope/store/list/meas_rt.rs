@@ -8,7 +8,7 @@ use crate::scope::store::cfg::structs::{
     CBuildSharedCodecs, CF2Store, CScopeCfgFull, sift_pg_def_map_key, sift_pg_part_dict_load,
     sift_pg_slot_leaf_exact, sift_pg_slot_phys_direct,
 };
-use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
+use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::list::meas_exec::{
     CSiftScopeListMeasures, ListColMetaFfi, ListP1ColFfi, sift_rs_f2b_list_entry_mask,
     sift_rs_f2b_list_reads, sift_rs_f2b_list_value_leaf, sift_rs_f2b_lists_buckets_match,
@@ -22,7 +22,7 @@ use crate::scope::store::pg::sift_pg_w4_granule_elems;
 pub(crate) use crate::scope::store::pg::{
     sift_pg_w4_granule_tags, sift_pg_w4_path_granule_exact, sift_pg_w4_slot_exc,
 };
-use crate::scope::store::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_mcxt_switch};
+use crate::scope::store::pg_leaf::sift_pg_mcxt_switch;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::shared::SiftMeasMaskC;
 use core::ffi::{c_char, c_void};
@@ -411,8 +411,9 @@ unsafe extern "C" fn list_scan_part_cb(
                 let cx = match crate::f2::scope::store::common::mcxt_create_child(
                     c"sift list enum scan",
                     false,
-                    &mut *err,
-                ) {
+                )
+                .map_err(|e| crate::status_of(&mut *err, Err(e)))
+                {
                     Ok(c) => c,
                     Err(st) => return st,
                 };
@@ -441,13 +442,13 @@ unsafe extern "C" fn list_scan_part_cb(
                         }
                     }
                     let _ = sift_pg_mcxt_switch(old_cx);
-                    let _ = sift_host_pg_mcxt_reset(cx, err);
+                    sift_pg_base::pg::mcxt::pg_mcxt_reset((cx).cast());
                     if rs != SiftStatus::Ok {
-                        let _ = sift_host_pg_mcxt_delete(cx, err);
+                        sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
                         return rs;
                     }
                 }
-                let _ = sift_host_pg_mcxt_delete(cx, err);
+                sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
             }
         }
         SiftStatus::Ok

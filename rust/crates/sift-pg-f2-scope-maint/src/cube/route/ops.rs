@@ -13,7 +13,9 @@ pub unsafe fn sift_rs_f2a_route_ordinal(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let v = &*(arg);
-        let k = crate::call_host_val(|err| get_u32(v.s, pos * 4, 0, err))?;
+        let k = crate::call_host_val(|err| {
+            get_u32(v.s, pos * 4, 0).map_err(|e| crate::status_of(err, Err(e)))
+        })?;
         if k >= v.h.nhome_keys {
             return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
@@ -29,16 +31,16 @@ pub unsafe fn sift_rs_f2a_route_key(
     pos: u32,
     out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let v = &*(arg);
-        match get_i64(v.s, v.keys, pos, err) {
+        match get_i64(v.s, v.keys, pos) {
             Ok(val) => {
                 *out = val;
-                SiftStatus::Ok
+                Ok(())
             }
-            Err(st) => st,
+            Err(e) => Err(e),
         }
-    })
+    }
 }
 pub(crate) unsafe fn ent_route_view_homes_inner(
     v: &SiftRouteViewC,
@@ -74,17 +76,17 @@ pub(crate) unsafe fn ent_route_lookup_inner(
     max: u32,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *out = 0;
         let mut v = SiftRouteViewC::default();
-        let ok = sift_pg_base::try_status!(value, ent_route_view_open_inner(section, &mut v, err));
+        let ok = ent_route_view_open_inner(section, &mut v)?;
         if !ok || v.h.nentities == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (mut lo, mut hi) = (0u32, v.h.nfences);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let fv = sift_pg_base::try_status!(value, get_i64(v.s, v.fences, mid, err));
+            let fv = get_i64(v.s, v.fences, mid)?;
             if fv <= entity_id {
                 lo = mid + 1;
             } else {
@@ -92,27 +94,24 @@ pub(crate) unsafe fn ent_route_lookup_inner(
             }
         }
         if lo == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let f = lo - 1;
         lo = f * SIFT_ENT_ROUTE_FENCE;
         hi = v.h.nentities.min(lo + SIFT_ENT_ROUTE_FENCE);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let id = sift_pg_base::try_status!(value, get_i64(v.s, v.ids, mid, err));
+            let id = get_i64(v.s, v.ids, mid)?;
             match id.cmp(&entity_id) {
                 Ordering::Equal => {
-                    return crate::status_of(
-                        err,
-                        ent_route_view_homes_inner(&v, mid, homes, max, out),
-                    );
+                    return ent_route_view_homes_inner(&v, mid, homes, max, out);
                 }
                 Ordering::Less => lo = mid + 1,
                 Ordering::Greater => hi = mid,
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn meta_route_info(
     m: *const c_void,
@@ -185,82 +184,76 @@ pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
     m: *const c_void,
     exact_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let (_, member_keys, pair_ckpt_v2, flags) = meta_route_info(m);
         if (*pair_ckpt_v2).len > 0 {
-            return crate::status_of(
-                err,
-                crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(
-                    (pair_ckpt_v2.cast::<c_void>()).cast(),
-                    exact_out,
-                ),
+            return crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(
+                (pair_ckpt_v2.cast::<c_void>()).cast(),
+                exact_out,
             );
         }
         let mut v = SiftRouteViewC::default();
-        match ent_route_view_open_inner(member_keys, &mut v, err) {
+        match ent_route_view_open_inner(member_keys, &mut v) {
             Ok(true) => {
                 *exact_out =
                     (v.h.flags & SIFT_ENT_ROUTE_EXACT) != 0 || (flags & SIFT_SMETA_MULTISET) == 0;
-                SiftStatus::Ok
+                Ok(())
             }
             Ok(false) => {
                 *exact_out = false;
-                SiftStatus::Ok
+                Ok(())
             }
-            Err(st) => st,
+            Err(st) => Err(st),
         }
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_ent_route_gen(
     m: *const c_void,
     max_part_gen: &mut u64,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let (ent_route, _, _, _) = meta_route_info(m);
         let mut v = SiftRouteViewC::default();
-        match ent_route_view_open_inner(ent_route, &mut v, err) {
+        match ent_route_view_open_inner(ent_route, &mut v) {
             Ok(true) => {
                 *max_part_gen = v.h.max_part_gen;
                 *ok_out = true;
-                SiftStatus::Ok
+                Ok(())
             }
             Ok(false) => {
                 *ok_out = false;
-                SiftStatus::Ok
+                Ok(())
             }
-            Err(st) => st,
+            Err(st) => Err(st),
         }
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_member_pairmap(
     m: *const c_void,
     out: *mut *mut SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *out = ptr::null_mut();
         let (_, member_keys, pair_ckpt_v2, _) = meta_route_info(m);
         if (*pair_ckpt_v2).len > 0 {
-            return crate::status_of(
-                err,
-                crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_pairmap(
-                    (pair_ckpt_v2.cast::<c_void>()).cast(),
-                    out,
-                ),
+            return crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_pairmap(
+                (pair_ckpt_v2.cast::<c_void>()).cast(),
+                out,
             );
         }
         let mut v = SiftRouteViewC::default();
-        match ent_route_view_open_inner(member_keys, &mut v, err) {
+        match ent_route_view_open_inner(member_keys, &mut v) {
             Ok(true) => {}
-            Ok(false) => return SiftStatus::Ok,
-            Err(st) => return st,
+            Ok(false) => return Ok(()),
+            Err(e) => return Err(e),
         }
         let (mut npairs, mut nsingle) = (u64::from(v.h.nentities), v.h.nentities);
         let (mut has_multi, mut first_multi) = (false, 0i64);
         if v.h.noverflow > 0 {
             for i in 0..v.h.nentities {
                 let mut span = SiftScopeMemberSpanC::default();
-                crate::try_status!(crate::status_of(err, route_member_inner(&v, i, &mut span)));
+                route_member_inner(&v, i, &mut span)?;
                 let cnt = span.end - span.first;
                 if cnt == 1 {
                     continue;
@@ -273,17 +266,14 @@ pub unsafe fn sift_rs_f2a_scope_member_pairmap(
                 }
             }
         }
-        crate::status_of(
-            err,
-            sift_f2a_route_init_probe(
-                &v,
-                npairs,
-                nsingle,
-                (v.h.flags & SIFT_ENT_ROUTE_MULT) != 0,
-                has_multi,
-                first_multi,
-                out,
-            ),
+        sift_f2a_route_init_probe(
+            &v,
+            npairs,
+            nsingle,
+            (v.h.flags & SIFT_ENT_ROUTE_MULT) != 0,
+            has_multi,
+            first_multi,
+            out,
         )
-    })
+    }
 }

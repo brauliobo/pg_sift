@@ -11,8 +11,7 @@ use super::hooks_exec2::{
     sift_rs_f2b_verify_absorbed_subset,
 };
 use super::pg_leaf::{
-    create_temp_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_switch, sift_pg_part_open_desc,
-    sift_pg_seg_corrupt,
+    create_temp_mcxt, sift_pg_mcxt_switch, sift_pg_part_open_desc, sift_pg_seg_corrupt,
 };
 use super::scan_storage::CSiftScopeStorage;
 use super::structs::{CScopeParts, CScopeSlot};
@@ -220,7 +219,9 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
         let p = &*p_ptr;
         let sc = &*p.sc.cast::<CScopeCfgFull>();
         let a = &mut *a_ptr.cast::<SiftScopeAbsorbedC>();
-        let cx = match create_temp_mcxt(c"sift scope counted cells".as_ptr(), err) {
+        let cx = match create_temp_mcxt(c"sift scope counted cells".as_ptr())
+            .map_err(|e| crate::status_of(err, Err(e)))
+        {
             Ok(v) => v,
             Err(st) => return st,
         };
@@ -392,7 +393,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                 break;
             }
         }
-        let _ = sift_host_pg_mcxt_delete(cx, err);
+        sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
         status
     })
 }

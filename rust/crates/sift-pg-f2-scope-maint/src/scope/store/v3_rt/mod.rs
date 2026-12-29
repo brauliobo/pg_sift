@@ -82,22 +82,18 @@ pub(super) unsafe fn v3_can_skip(
     old: &SiftScopeMetaC,
     mr: &CManifestRead,
     ask: bool,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if !ask || !is_native_v3(old) || old.hdr.max_part_gen == 0 || old.root_v3.npartitions == 0 {
             return Ok(false);
         }
         let mut p0 = CScopePartitionV3::default();
-        crate::check_status(crate::status_of(
-            err,
-            sift_f2b_hook_bytes_read(
-                (&raw const old.part_dir).cast(),
-                old.root_v3.directory_off,
-                size_of::<CScopePartitionV3>() as u64,
-                (&raw mut p0).cast(),
-            ),
-        ))?;
+        sift_f2b_hook_bytes_read(
+            (&raw const old.part_dir).cast(),
+            old.root_v3.directory_off,
+            size_of::<CScopePartitionV3>() as u64,
+            (&raw mut p0).cast(),
+        )?;
         let single_zero =
             p0.partition_id == 0 && (mr.n > 1 || (mr.n == 1 && (*mr.entries).part_id != 0));
         Ok(!single_zero)
@@ -228,7 +224,10 @@ pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
     sift_pg_base::guard::call_host(|err| unsafe {
         ptr::write_bytes(pl_ptr, 0, 1);
         let (old, mr) = (old_ptr, mr_ptr);
-        let ok = sift_pg_base::try_status!(value, v3_can_skip(old, mr, ask, err));
+        let ok = sift_pg_base::try_status!(
+            value,
+            v3_can_skip(old, mr, ask).map_err(|e| crate::status_of(err, Err(e)))
+        );
         *ok_out = ok;
         if !ok {
             return SiftStatus::Ok;
@@ -282,8 +281,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_free(i_ptr: *mut CV3RunIndex) {
 pub(crate) unsafe fn sift_f2b_hook_refresh_parts_free(
     p: *mut crate::scope::store::structs::CScopeParts,
 ) {
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { crate::status_of(&mut eb, sift_pg_mem_delete_release_of(p)) };
+    let _ = unsafe { sift_pg_mem_delete_release_of(p) };
 }
 pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
     old_ptr: *const SiftScopeMetaC,
@@ -301,7 +299,10 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
         let idx = &mut *idx_ptr;
         ptr::write_bytes(idx, 0, 1);
         let (old, mr) = (&*old_ptr, &*mr_ptr);
-        let can = sift_pg_base::try_status!(value, v3_can_skip(old, mr, al, err));
+        let can = sift_pg_base::try_status!(
+            value,
+            v3_can_skip(old, mr, al).map_err(|e| crate::status_of(err, Err(e)))
+        );
         let (md, nr, ld, lz, lr) = if can {
             let sc = sift_pg_base::try_status!(value, v3_scan(old, mr, fp, nfp, err));
             idx.runs = sc.runs;

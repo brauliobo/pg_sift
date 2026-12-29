@@ -30,7 +30,6 @@ use crate::scope::store::{
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_abi::SiftErrBuf;
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_COMPACT_BYTES, SIFT_SCOPE_CTREE_MAGIC,
     SIFT_SCOPE_CTREE_MAX_CHUNKS, SIFT_SCOPE_CTREE_VER, SIFT_SCOPE_CTREE_VER_OPT_SPLIT,
@@ -51,11 +50,8 @@ unsafe extern "C" fn read_cold_cb(arg: *mut c_void, off: u64, len: u64, dst: *mu
         let mm = src.monthmap;
         let lo = off.max(mm.raw_off);
         let hi = (off + len).min(mm.raw_off + mm.raw_len);
-        let mut eb = SiftErrBuf::default();
-        let _ = crate::status_of(
-            &mut eb,
-            crate::scope::store::pg_leaf::sift_f2b_hook_bytes_read(src.raw, off, len, dst.cast()),
-        );
+        let _ =
+            crate::scope::store::pg_leaf::sift_f2b_hook_bytes_read(src.raw, off, len, dst.cast());
         if hi > lo {
             ptr::write_bytes(
                 dst.cast::<u8>().add((lo - off) as usize),

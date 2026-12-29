@@ -368,9 +368,15 @@ pub(super) unsafe fn stream_pack_topk_block(
             {
                 or.len = start as i32;
                 if legacy {
-                    crate::try_status!(si_append(out.cast(), &raw32.to_ne_bytes(), err));
+                    crate::try_status!(crate::status_of(
+                        err,
+                        si_append(out.cast(), &raw32.to_ne_bytes())
+                    ));
                 }
-                crate::try_status!(si_append(out.cast(), &packed[..clen], err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    si_append(out.cast(), &packed[..clen])
+                ));
                 *packed_out = true;
             }
         }
@@ -411,35 +417,29 @@ pub(super) unsafe fn stream_topk_append_raw(
     rec: &SiftKeyRecC,
     bytes: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if rec.topk_wide != s.wide {
-            return crate::status_of(
-                err,
-                stream_put_ring_as(&mut s.topk_blk, rec, s.wide, s.nrings),
-            );
+            return stream_put_ring_as(&mut s.topk_blk, rec, s.wide, s.nrings);
         }
         if !rec.from.is_null() {
             if bytes == 0 {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let fm = &*rec.from;
             let off = scope_ring_offset(&rec.root);
             let mut tmp = vec![0u8; bytes as usize];
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_bytes_read(
-                    ptr::from_ref(&fm.topk),
-                    off,
-                    u64::from(bytes),
-                    tmp.as_mut_ptr().cast()
-                )
-            ));
-            return si_append(ptr::from_mut(&mut s.topk_blk).cast(), &tmp, err);
+            sift_f2a_bytes_read(
+                ptr::from_ref(&fm.topk),
+                off,
+                u64::from(bytes),
+                tmp.as_mut_ptr().cast(),
+            )?;
+            return si_append(ptr::from_mut(&mut s.topk_blk).cast(), &tmp);
         }
         if bytes > 0 {
             let sl = core::slice::from_raw_parts(rec.topk.cast::<u8>(), bytes as usize);
-            return si_append(ptr::from_mut(&mut s.topk_blk).cast(), sl, err);
+            return si_append(ptr::from_mut(&mut s.topk_blk).cast(), sl);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

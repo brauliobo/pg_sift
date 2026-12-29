@@ -434,9 +434,12 @@ impl EmRunWriter {
                 put_var(&mut hdr, u64::from(dm_bytes));
             }
             self.prev = k.entity_id as u64;
-            crate::try_status!(si_append(ptr::from_mut(&mut self.fbuf).cast(), &hdr, err));
+            crate::try_status!(crate::status_of(
+                err,
+                si_append(ptr::from_mut(&mut self.fbuf).cast(), &hdr)
+            ));
             let body = core::slice::from_raw_parts(self.cb.data.cast::<u8>(), self.cb.len as usize);
-            let st = si_append(ptr::from_mut(&mut self.fbuf).cast(), body, err);
+            let st = crate::status_of(err, si_append(ptr::from_mut(&mut self.fbuf).cast(), body));
             if st.is_ok() {
                 self.run.n += 1;
             }

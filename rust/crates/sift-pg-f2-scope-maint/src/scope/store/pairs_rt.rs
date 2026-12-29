@@ -157,8 +157,7 @@ unsafe fn obj_from_meta(
     ch: *const i64,
     nch: u32,
     exact: &mut bool,
-    err: &mut SiftErrBuf,
-) -> Result<*mut SiftScopePairMapC, SiftStatus> {
+) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
         let sc = &*p.sc.cast::<CScopeCfgFull>();
         let ow = if sc.owner.is_null() {
@@ -187,28 +186,16 @@ unsafe fn obj_from_meta(
         let mut kb = vec![0i64; 64];
         for &m_id in opt_slice(ch, nch as usize) {
             let mut nk = 0u32;
-            crate::check_status(crate::status_of(
-                err,
-                sift_rs_f2a_scope_member_keys(
-                    p.meta.cast(),
-                    m_id,
-                    kb.as_mut_ptr(),
-                    kb.len() as u32,
-                    &mut nk,
-                ),
-            ))?;
+            sift_rs_f2a_scope_member_keys(
+                p.meta.cast(),
+                m_id,
+                kb.as_mut_ptr(),
+                kb.len() as u32,
+                &mut nk,
+            )?;
             if (nk as usize) > kb.len() {
                 kb.resize(nk as usize, 0);
-                crate::check_status(crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_member_keys(
-                        p.meta.cast(),
-                        m_id,
-                        kb.as_mut_ptr(),
-                        nk,
-                        &mut nk,
-                    ),
-                ))?;
+                sift_rs_f2a_scope_member_keys(p.meta.cast(), m_id, kb.as_mut_ptr(), nk, &mut nk)?;
             }
             for &k in kb.iter().take(nk as usize) {
                 if !probed || sift_rs_f2b_i64_in_sorted(opt_slice(p.fkeys, p.nfkeys as usize), k) {
@@ -411,7 +398,7 @@ unsafe fn object_pairs_in_rdr(
                         }
                     }
                 }
-                let _ = crate::status_of(&mut *err, sift_rs_f2a_spm_free(lv));
+                let _ = sift_rs_f2a_spm_free(lv);
                 match patch_with(cpm, p.pair_changed, p.npair_changed, &mut nw, &mut *err) {
                     Ok(v) => v,
                     Err(st) => return st,
@@ -452,7 +439,8 @@ unsafe fn object_pairs_in_rdr(
             p.npair_changed = p.nchanged;
             let opm = sift_pg_base::try_status!(
                 value,
-                obj_from_meta(p, pm_live, pr, p.changed, p.nchanged, &mut ex, &mut *err)
+                obj_from_meta(p, pm_live, pr, p.changed, p.nchanged, &mut ex)
+                    .map_err(|e| crate::status_of(&mut *err, Err(e)))
             );
             p.pm_object = opm.cast();
             p.pair_unknown = if ex { ptr::null() } else { p.changed };
@@ -481,7 +469,8 @@ unsafe fn object_pairs_in_rdr(
                         unk = ach;
                         if nunk > 0 {
                             let mut rex = false;
-                            reb = match obj_from_meta(p, spm, false, ach, nunk, &mut rex, &mut *err)
+                            reb = match obj_from_meta(p, spm, false, ach, nunk, &mut rex)
+                                .map_err(|e| crate::status_of(&mut *err, Err(e)))
                             {
                                 Ok(v) => v,
                                 Err(st) => return st,
@@ -678,7 +667,7 @@ unsafe fn object_pairs_in_rdr(
                 }
                 let keep_pm = if pr { opm } else { pm_live };
                 if !reb.is_null() && reb != keep_pm {
-                    let _ = crate::status_of(&mut *err, sift_rs_f2a_spm_free(reb));
+                    let _ = sift_rs_f2a_spm_free(reb);
                 }
             }
             pm_live

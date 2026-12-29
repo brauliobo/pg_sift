@@ -1,14 +1,12 @@
 use super::impact_slice::{InputSliceAccC, sift_rs_f2b_input_slice_accum};
 use super::pack_open::sift_rs_f2b_scope_file_seek;
 use super::pg_leaf::{
-    create_temp_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_switch, sift_pg_mem_used,
-    sift_pg_part_open_desc,
+    create_temp_mcxt, sift_pg_mcxt_switch, sift_pg_mem_used, sift_pg_part_open_desc,
 };
 #[cfg(feature = "testing")]
 use super::pg_leaf::{debug1_str, sift_pg_mcxt_allocated};
 use super::structs::CScopeSlot;
 use super::{INVALID_BLOCK_NUMBER, SIFT_PAGE_PAYLOAD};
-use crate::c::sift_host_check_interrupts;
 use crate::scope::store::Phase;
 use crate::scope::store::chunk::cow::sift_f2b_hook_scope_write;
 use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
@@ -29,7 +27,7 @@ use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::pg::frame::pg_rs_call;
 const SIFT_SOURCE_CURSOR_BYTES: usize = 2824;
@@ -39,8 +37,7 @@ unsafe fn input_add(
     scan: &mut CScopeCursor,
     d: &CSiftPartDesc,
     part_id: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let inp = &mut *scan.input;
         let mut part = CScopeInputPart {
@@ -53,34 +50,28 @@ unsafe fn input_add(
         if part.d.ngranules == 0 {
             let old = sift_pg_mcxt_switch(scan.cx);
             let mut pt = ptr::null_mut();
-            let st = crate::status_of(
-                err,
-                sift_pg_part_open_desc(
-                    scan.rel,
-                    core::ptr::from_ref(d).cast(),
-                    part_id as u32,
-                    &mut pt,
-                ),
+            let st = sift_pg_part_open_desc(
+                scan.rel,
+                core::ptr::from_ref(d).cast(),
+                part_id as u32,
+                &mut pt,
             );
-            if st == SiftStatus::Ok {
+            if st.is_ok() {
                 part.d.ngranules = (*pt).hdr.ngranules;
             }
             let _ = sift_pg_mcxt_switch(old);
-            let _ = sift_host_pg_mcxt_reset(scan.cx, err);
-            if st != SiftStatus::Ok {
+            sift_pg_base::pg::mcxt::pg_mcxt_reset((scan.cx).cast());
+            if st.is_err() {
                 return st;
             }
             if part.d.ngranules == 0 {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         if inp.nparts == u32::MAX || part.d.ngranules > u32::MAX - inp.granules {
-            return crate::status_of(
-                err,
-                sift_pg_limit_exceeded_err(
-                    c"too many granules for a scope summary".as_ptr(),
-                    c"A scope summary can address at most 4294967295 granules.".as_ptr(),
-                ),
+            return sift_pg_limit_exceeded_err(
+                c"too many granules for a scope summary".as_ptr(),
+                c"A scope summary can address at most 4294967295 granules.".as_ptr(),
             );
         }
         let local_len = inp.local.len() as u32;
@@ -88,28 +79,19 @@ unsafe fn input_add(
             inp.local[inp.nparts as usize] = part;
         } else {
             if scan.file.is_null() {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_pg_fileset_create_parts(inp.files.as_mut_ptr().cast(), &mut scan.file)
-                ));
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_pg_buffile_write(
-                        scan.file,
-                        inp.local.as_ptr().cast(),
-                        size_of::<[CScopeInputPart; 12]>() as u64
-                    )
-                ));
-                ptr::write_bytes(inp.local.as_mut_ptr(), 0, inp.local.len());
-            }
-            crate::try_status!(crate::status_of(
-                err,
+                sift_pg_fileset_create_parts(inp.files.as_mut_ptr().cast(), &mut scan.file)?;
                 sift_pg_buffile_write(
                     scan.file,
-                    (&raw const part).cast(),
-                    size_of::<CScopeInputPart>() as u64
-                )
-            ));
+                    inp.local.as_ptr().cast(),
+                    size_of::<[CScopeInputPart; 12]>() as u64,
+                )?;
+                ptr::write_bytes(inp.local.as_mut_ptr(), 0, inp.local.len());
+            }
+            sift_pg_buffile_write(
+                scan.file,
+                (&raw const part).cast(),
+                size_of::<CScopeInputPart>() as u64,
+            )?;
         }
         let mut acc = InputSliceAccC {
             rows: inp.rows,
@@ -140,15 +122,14 @@ unsafe fn input_add(
         inp.last_part_id = acc.last_part_id;
         inp.ndistinct_parts = acc.ndistinct_parts;
         inp.multi_part_ids = acc.multi_part_ids;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 unsafe fn capture_entry(
     scan: &mut CScopeCursor,
     entry: &CSiftPartitionEntry,
     flags: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut c_buf = [0u64; SIFT_SOURCE_CURSOR_BYTES / 8];
         let mut pg: CSourcePage = core::mem::zeroed();
@@ -156,16 +137,13 @@ unsafe fn capture_entry(
         sift_pg_source_begin(c_buf.as_mut_ptr().cast(), entry);
         loop {
             let mut has = false;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_pg_source_next(
-                    scan.rel,
-                    entry,
-                    c_buf.as_mut_ptr().cast(),
-                    &mut pg,
-                    &mut has
-                )
-            ));
+            sift_pg_source_next(
+                scan.rel,
+                entry,
+                c_buf.as_mut_ptr().cast(),
+                &mut pg,
+                &mut has,
+            )?;
             if !has {
                 break;
             }
@@ -176,11 +154,11 @@ unsafe fn capture_entry(
             }
             for i in 0..(pg.n as usize) {
                 if part_at_watermark(&pg.parts[i], flags) {
-                    crate::try_status!(input_add(scan, &pg.parts[i], entry.part_id, err));
+                    input_add(scan, &pg.parts[i], entry.part_id)?;
                 }
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 unsafe extern "C" fn capture_part_cb(
@@ -193,15 +171,14 @@ unsafe extern "C" fn capture_part_cb(
     unsafe {
         let s = &mut *arg.cast::<CScopeCursor>();
         (*s.input).has_l0 |= (*t).l0_head != INVALID_BLOCK_NUMBER;
-        pg_rs_call(s.rel, |eb| capture_entry(s, &*e, 0, eb));
+        pg_rs_call(s.rel, |eb| crate::status_of(eb, capture_entry(s, &*e, 0)));
         false
     }
 }
 unsafe fn input_at(
     scan: &mut CScopeCursor,
     i: u32,
-    err: &mut SiftErrBuf,
-) -> Result<CScopeInputPart, SiftStatus> {
+) -> Result<CScopeInputPart, sift_host::SiftError> {
     unsafe {
         let inp = &mut *scan.input;
         Phase::InputAt.visit();
@@ -210,34 +187,21 @@ unsafe fn input_at(
         }
         if scan.file.is_null() {
             let parent = sift_pg_mcxt_parent(scan.cx);
-            crate::check_status(crate::status_of(
-                err,
-                sift_pg_fileset_open_parts_rd(
-                    parent,
-                    inp.files.as_mut_ptr().cast(),
-                    &mut scan.file,
-                ),
-            ))?;
+            sift_pg_fileset_open_parts_rd(parent, inp.files.as_mut_ptr().cast(), &mut scan.file)?;
             scan.next = 0;
         }
         if scan.next != i {
-            crate::check_status(crate::status_of(
-                err,
-                sift_rs_f2b_scope_file_seek(
-                    scan.file,
-                    u64::from(i) * (size_of::<CScopeInputPart>() as u64),
-                ),
-            ))?;
+            sift_rs_f2b_scope_file_seek(
+                scan.file,
+                u64::from(i) * (size_of::<CScopeInputPart>() as u64),
+            )?;
         }
         let mut part: CScopeInputPart = core::mem::zeroed();
-        crate::check_status(crate::status_of(
-            err,
-            sift_pg_buffile_read_exact(
-                scan.file,
-                (&raw mut part).cast(),
-                size_of::<CScopeInputPart>() as u64,
-            ),
-        ))?;
+        sift_pg_buffile_read_exact(
+            scan.file,
+            (&raw mut part).cast(),
+            size_of::<CScopeInputPart>() as u64,
+        )?;
         scan.next = i + 1;
         Ok(part)
     }
@@ -246,28 +210,22 @@ unsafe extern "C" fn write_parts_cb(arg: *mut c_void, out: *mut c_void) {
     unsafe {
         let s = &mut *arg.cast::<CScopeCursor>();
         Phase::WriteParts.visit();
-        pg_rs_call(s.rel, |eb| {
+        crate::pg_try_fn(s.rel, || {
             let n = (*s.input).nparts;
             for i in 0..n {
-                let p = match input_at(s, i, eb) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let p = input_at(s, i)?;
                 let e = CScopePartMapEntry {
                     part_gen: p.d.part_gen,
                     base_granule_idx: p.base,
                     ngranules: p.d.ngranules,
                 };
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_f2b_hook_scope_write(
-                        out.cast(),
-                        (&raw const e).cast(),
-                        size_of::<CScopePartMapEntry>() as u64
-                    )
-                ));
+                sift_f2b_hook_scope_write(
+                    out.cast(),
+                    (&raw const e).cast(),
+                    size_of::<CScopePartMapEntry>() as u64,
+                )?;
             }
-            crate::status_of(eb, sift_pg_buffile_close(&mut s.file, false))
+            sift_pg_buffile_close(&mut s.file, false)
         });
     }
 }
@@ -275,23 +233,17 @@ unsafe extern "C" fn write_owners_cb(arg: *mut c_void, out: *mut c_void) {
     unsafe {
         let s = &mut *arg.cast::<CScopeCursor>();
         Phase::WriteOwners.visit();
-        pg_rs_call(s.rel, |eb| {
+        crate::pg_try_fn(s.rel, || {
             let n = (*s.input).nparts;
             for i in 0..n {
-                let p = match input_at(s, i, eb) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_f2b_hook_scope_write(
-                        out.cast(),
-                        (&raw const p.part_id).cast(),
-                        size_of::<u64>() as u64
-                    )
-                ));
+                let p = input_at(s, i)?;
+                sift_f2b_hook_scope_write(
+                    out.cast(),
+                    (&raw const p.part_id).cast(),
+                    size_of::<u64>() as u64,
+                )?;
             }
-            crate::status_of(eb, sift_pg_buffile_close(&mut s.file, false))
+            sift_pg_buffile_close(&mut s.file, false)
         });
     }
 }
@@ -300,64 +252,54 @@ pub(crate) unsafe fn sift_f2b_hook_snapshot_run(
     version: &mut u64,
     out_ptr: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         Phase::Snapshot.visit();
-        let inp =
-            (crate::f2::scope::store::common::host_alloc_cur(size_of::<CScopeInput>(), true, err))
-                .cast::<CScopeInput>();
+        let inp = (crate::f2::scope::store::common::host_palloc(size_of::<CScopeInput>(), true)?)
+            .cast::<CScopeInput>();
         if inp.is_null() {
-            return SiftStatus::ErrOom;
+            return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
-        let cx = match create_temp_mcxt(c"sift scope manifest".as_ptr(), err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let cx = create_temp_mcxt(c"sift scope manifest".as_ptr())?;
         let mut sc: CScopeCursor = core::mem::zeroed();
         sc.rel = rel;
         sc.input = inp;
         sc.cx = cx;
-        let st = crate::status_of(
-            err,
-            sift_pg_struct_walk_partitions(rel, capture_part_cb, (&raw mut sc).cast(), version),
-        );
-        let _ = sift_host_pg_mcxt_delete(cx, err);
-        if st != SiftStatus::Ok {
-            let _ = crate::status_of(err, sift_pg_buffile_close(&mut sc.file, true));
+        let st =
+            sift_pg_struct_walk_partitions(rel, capture_part_cb, (&raw mut sc).cast(), version);
+        sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
+        if st.is_err() {
+            let _ = sift_pg_buffile_close(&mut sc.file, true);
             return st;
         }
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_fileset_export_close(&mut sc.file)
-        ));
+        sift_pg_fileset_export_close(&mut sc.file)?;
         #[cfg(feature = "testing")]
         debug1_str(&format!(
             "scope summary manifest parts={} max={}",
             sc.descriptors, sc.max_parts
         ));
         *out_ptr = inp.cast();
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_capture_run(
     scan_ptr: *mut CScopeCursor,
     mr_ptr: *const CManifestRead,
     flags: u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         Phase::Capture.visit();
         let (scan, mr) = (&mut *scan_ptr, &*mr_ptr);
-        let inp =
-            (crate::f2::scope::store::common::host_alloc_cur(size_of::<CScopeInput>(), true, err))
-                .cast::<CScopeInput>();
+        let inp = (crate::f2::scope::store::common::host_palloc(size_of::<CScopeInput>(), true)?)
+            .cast::<CScopeInput>();
         if inp.is_null() {
-            return SiftStatus::ErrOom;
+            return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
         scan.input = inp;
         for entry in sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) {
-            crate::try_status!(capture_entry(scan, entry, flags, err));
+            capture_entry(scan, entry, flags)?;
         }
-        crate::status_of(err, sift_pg_fileset_export_close(&mut scan.file))
-    })
+        sift_pg_fileset_export_close(&mut scan.file)
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_cursor_source(scan_ptr: *mut CScopeCursor) {
     let scan = unsafe { &mut *scan_ptr };
@@ -419,87 +361,69 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_part_run(
     i: u32,
     out: &mut *mut crate::scope::store::structs::CScopeParts,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let s = unsafe { &mut *s_ptr };
-        if !s.part.is_null() && s.index == i {
-            *out = s.part;
-            return SiftStatus::Ok;
-        }
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        let st = unsafe { crate::status_of(err, release_cursor_part(s)) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let pt = match unsafe { input_at(s, i, err) } {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let old = unsafe { sift_pg_mcxt_switch(s.cx) };
-        s.index = i;
-        let mut part = ptr::null_mut();
-        let mut sl_ptr = ptr::null_mut();
-        let mut st = unsafe {
-            crate::status_of(
-                err,
-                sift_pg_scan_parts_new(s.rel, s.store, s.heap, s.cfg, s.snap, s.pm, 1, &mut part),
+    let s = unsafe { &mut *s_ptr };
+    if !s.part.is_null() && s.index == i {
+        *out = s.part;
+        return Ok(());
+    }
+    sift_pg_base::pg::check_interrupts()?;
+    let st = unsafe { release_cursor_part(s) };
+    if st.is_err() {
+        return st;
+    }
+    let pt = match unsafe { input_at(s, i) } {
+        Ok(v) => v,
+        Err(e) => return Err(e),
+    };
+    let old = unsafe { sift_pg_mcxt_switch(s.cx) };
+    s.index = i;
+    let mut part = ptr::null_mut();
+    let mut sl_ptr = ptr::null_mut();
+    let mut st = unsafe {
+        sift_pg_scan_parts_new(s.rel, s.store, s.heap, s.cfg, s.snap, s.pm, 1, &mut part)
+    };
+    if st.is_ok() {
+        s.part = part;
+        st = unsafe {
+            sift_pg_scan_parts_add(
+                part,
+                &pt.d,
+                pt.part_id,
+                pt.base,
+                pt.d.ngranules,
+                &mut sl_ptr,
             )
         };
-        if st == SiftStatus::Ok {
-            s.part = part;
-            st = unsafe {
-                crate::status_of(
-                    err,
-                    sift_pg_scan_parts_add(
-                        part,
-                        &pt.d,
-                        pt.part_id,
-                        pt.base,
-                        pt.d.ngranules,
-                        &mut sl_ptr,
-                    ),
-                )
-            };
-        }
-        if st == SiftStatus::Ok {
-            let sl = unsafe { &mut *sl_ptr.cast::<CScopeSlot>() };
-            sl.scan = s_ptr.cast();
-            sl.end = sl.ng;
-            s.source.active_gen = sl.part_gen;
-            s.source.active_part_id = sl.part_id;
-            s.opened += 1;
-            st = unsafe {
-                crate::status_of(
-                    err,
-                    sift_pg_mcxt_create_exact(
-                        s.cx,
-                        c"sift scope metadata window".as_ptr(),
-                        &mut sl.window,
-                    ),
-                )
-            };
-        }
-        let _ = unsafe { sift_pg_mcxt_switch(old) };
-        if st == SiftStatus::Ok {
-            *out = s.part;
-        }
-        st
-    })
+    }
+    if st.is_ok() {
+        let sl = unsafe { &mut *sl_ptr.cast::<CScopeSlot>() };
+        sl.scan = s_ptr.cast();
+        sl.end = sl.ng;
+        s.source.active_gen = sl.part_gen;
+        s.source.active_part_id = sl.part_id;
+        s.opened += 1;
+        st = unsafe {
+            sift_pg_mcxt_create_exact(s.cx, c"sift scope metadata window".as_ptr(), &mut sl.window)
+        };
+    }
+    let _ = unsafe { sift_pg_mcxt_switch(old) };
+    if st.is_ok() {
+        *out = s.part;
+    }
+    st
 }
 pub(crate) unsafe fn sift_f2b_hook_cursor_find_run(
     s_ptr: *mut CScopeCursor,
     g: u32,
     idx_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let s = &mut *s_ptr;
         Phase::CursorFind.visit();
         let (mut lo, mut hi) = (0u32, (*s.input).nparts);
         while lo + 1 < hi {
             let mid = lo + (hi - lo) / 2;
-            let part = match input_at(s, mid, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let part = input_at(s, mid)?;
             if part.base <= g {
                 lo = mid;
             } else {
@@ -507,8 +431,8 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_find_run(
             }
         }
         *idx_out = lo;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_scan_run(
     scan_ptr: *mut CScopeCursor,

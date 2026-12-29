@@ -111,15 +111,10 @@ unsafe fn put_ring_as(
         Ok(())
     }
 }
-fn pack_block_vec(
-    block: &mut Vec<u8>,
-    legacy: bool,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+fn pack_block_vec(block: &mut Vec<u8>, legacy: bool) -> Result<bool, sift_host::SiftError> {
     let raw_len = block.len() as u64;
     if raw_len > u64::from(u32::MAX) {
-        return Err(set_err(
-            err,
+        return Err(crate::err_of(
             SiftStatus::ErrInvariant,
             "scope object: rings exceed 4 GiB block limit",
         ));
@@ -190,7 +185,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
     wide: bool,
     flags_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let n = nrecs.div_ceil(SIFT_SCOPE_KEY_BLOCK);
         let start = sift_f2a_write_len(out);
         let rec_sl = if nrecs == 0 {
@@ -200,12 +195,9 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
         };
         let mut block = Vec::new();
         if n <= 1 {
-            crate::try_status!(crate::status_of(
-                err,
-                write_block_vec(&mut block, 0, rec_sl, nrings, wide)
-            ));
-            let lz4 = sift_pg_base::try_status!(value, pack_block_vec(&mut block, true, err));
-            let st = crate::status_of(err, crate::f2::cube::write_bytes_st(out, &block));
+            write_block_vec(&mut block, 0, rec_sl, nrings, wide)?;
+            let lz4 = pack_block_vec(&mut block, true)?;
+            let st = crate::f2::cube::write_bytes_st(out, &block);
             if st.is_ok() {
                 *flags_out = if lz4 { SIFT_SEC_LZ4 } else { 0 };
             }
@@ -222,24 +214,16 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
                 stored_off,
             };
             block.clear();
-            crate::try_status!(crate::status_of(
-                err,
-                write_block_vec(
-                    &mut block,
-                    raw,
-                    &mut rec_sl[first..first + cnt],
-                    nrings,
-                    wide
-                )
-            ));
+            write_block_vec(
+                &mut block,
+                raw,
+                &mut rec_sl[first..first + cnt],
+                nrings,
+                wide,
+            )?;
             raw += block.len() as u64;
-            if let Err(st) = pack_block_vec(&mut block, false, err) {
-                return st;
-            }
-            crate::try_status!(crate::status_of(
-                err,
-                crate::f2::cube::write_bytes_st(out, &block)
-            ));
+            pack_block_vec(&mut block, false)?;
+            crate::f2::cube::write_bytes_st(out, &block)?;
         }
         let end_stored = sift_f2a_write_len(out) - start;
         dir[n as usize] = SiftScopeTopKBlock64C {
@@ -247,21 +231,17 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
             stored_off: end_stored,
         };
         let mut flags = 0u32;
-        crate::try_status!(crate::status_of(
-            err,
-            blocks::write_topk_fences_dir(out, &dir, &mut flags)
-        ));
+        blocks::write_topk_fences_dir(out, &dir, &mut flags)?;
         *flags_out = flags;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn unpack_block(
     b: &mut TopKBlocks,
     i: u32,
     stored: u32,
     raw: u32,
-    err: *mut SiftErrBuf,
-) -> Result<*mut u8, SiftStatus> {
+) -> Result<*mut u8, sift_host::SiftError> {
     unsafe {
         let mut victim = 0usize;
         for s in 0..TOPK_CACHE_SLOTS {
@@ -276,22 +256,18 @@ unsafe fn unpack_block(
         }
         let (mut owned, mut packed) = (ptr::null_mut(), ptr::null());
         let stored_off = (*b.fences.add(i as usize)).stored_off;
-        crate::check_status(crate::status_of(
-            err,
-            sift_f2a_bytes_view(
-                ptr::from_ref(&b.disk),
-                stored_off,
-                u64::from(stored),
-                &mut owned,
-                &mut packed,
-            ),
-        ))?;
-        let st = crate::status_of(err, require_lz4());
-        if !st.is_ok() {
+        sift_f2a_bytes_view(
+            ptr::from_ref(&b.disk),
+            stored_off,
+            u64::from(stored),
+            &mut owned,
+            &mut packed,
+        )?;
+        if let Err(e) = require_lz4() {
             if !owned.is_null() {
                 pfree(owned);
             }
-            return Err(st);
+            return Err(e);
         }
         if b.cache[victim].cap < raw as usize {
             b.cache[victim].raw = regrow_in(b.cx, b.cache[victim].raw.cast(), raw as usize);
@@ -306,8 +282,7 @@ unsafe fn unpack_block(
             pfree(owned);
         }
         if !ok {
-            return Err(set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrCorruptOtherData,
                 "invalid compressed scope ring block",
             ));
@@ -318,7 +293,7 @@ unsafe fn unpack_block(
         Ok(b.cache[victim].raw)
     }
 }
-unsafe fn topk_load_fences(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+unsafe fn topk_load_fences(b: &mut TopKBlocks) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let n = b.count;
         let entry_sz = if b.wide {
@@ -338,21 +313,15 @@ unsafe fn topk_load_fences(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result<b
         )
         .cast::<SiftScopeTopKBlock64C>();
         if b.wide {
-            crate::check_status(crate::status_of(
-                err,
-                sift_f2a_bytes_read(ptr::from_ref(&b.disk), dir, bytes as u64, b.fences.cast()),
-            ))?;
+            sift_f2a_bytes_read(ptr::from_ref(&b.disk), dir, bytes as u64, b.fences.cast())?;
         } else {
             let mut small = vec![SiftScopeTopKBlockC::default(); n as usize + 1];
-            crate::check_status(crate::status_of(
-                err,
-                sift_f2a_bytes_read(
-                    ptr::from_ref(&b.disk),
-                    dir,
-                    bytes as u64,
-                    small.as_mut_ptr().cast(),
-                ),
-            ))?;
+            sift_f2a_bytes_read(
+                ptr::from_ref(&b.disk),
+                dir,
+                bytes as u64,
+                small.as_mut_ptr().cast(),
+            )?;
             for (i, sm) in small.iter().enumerate() {
                 *b.fences.add(i) = SiftScopeTopKBlock64C {
                     raw_off: u64::from(sm.raw_off),
@@ -374,7 +343,7 @@ unsafe fn topk_load_fences(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result<b
                 return Ok(false);
             }
             if stored < raw {
-                crate::check_status(crate::status_of(err, require_lz4()))?;
+                require_lz4()?;
             }
         }
         b.loaded = true;

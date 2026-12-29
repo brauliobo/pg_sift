@@ -116,7 +116,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
         ));
         let m = &mut *m_ptr.cast::<SiftScopeMetaC>();
         if !dm_ok {
-            let _ = crate::status_of(err, sift_rs_f2a_scope_meta_close(m));
+            let _ = sift_rs_f2a_scope_meta_close(m);
             sift_host_free(dm_raw);
             sift_host_free(raw);
             return SiftStatus::Ok;
@@ -125,8 +125,8 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
         let m_v3 = (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
         let dm_v3 = (dmr.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
         if m_v3 != dm_v3 {
-            let _ = crate::status_of(err, sift_rs_f2a_scope_meta_close(dm));
-            let _ = crate::status_of(err, sift_rs_f2a_scope_meta_close(m));
+            let _ = sift_rs_f2a_scope_meta_close(dm);
+            let _ = sift_rs_f2a_scope_meta_close(m);
             sift_host_free(dm_raw);
             sift_host_free(raw);
             return SiftStatus::Ok;

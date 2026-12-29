@@ -9,13 +9,13 @@ pub(super) unsafe fn pack_day_table(
     cap: *mut u32,
     dir_mcxt: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if dt.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let dtr = &*dt;
         if dtr.n == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         sift_sday_sort(dt);
         if !sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed) {
@@ -28,15 +28,12 @@ pub(super) unsafe fn pack_day_table(
             };
             *kp_data = 0;
             let (mut kp_entry, mut kp_ok) = (SiftScopeDayBlockEntryC::default(), false);
-            let st = crate::status_of(
-                err,
-                sift_rs_f2a_dayblock_pack_key(
-                    key_ord,
-                    dt,
-                    ptr::from_mut(&mut kp_si).cast(),
-                    &mut kp_entry,
-                    &mut kp_ok,
-                ),
+            let st = sift_rs_f2a_dayblock_pack_key(
+                key_ord,
+                dt,
+                ptr::from_mut(&mut kp_si).cast(),
+                &mut kp_entry,
+                &mut kp_ok,
             );
             if !st.is_ok() {
                 pfree(kp_si.data);
@@ -50,18 +47,15 @@ pub(super) unsafe fn pack_day_table(
                     let (mid, j) = month_run_end(dtr, k);
                     let mut e = SiftScopeDayBlockEntryC::default();
                     let off_now = pm_buf.len() as u64;
-                    let st = crate::status_of(
-                        err,
-                        dayblock_pack_month_vec(
-                            key_ord,
-                            mid,
-                            dtr,
-                            k,
-                            j - k,
-                            off_now,
-                            &mut pm_buf,
-                            &mut e,
-                        ),
+                    let st = dayblock_pack_month_vec(
+                        key_ord,
+                        mid,
+                        dtr,
+                        k,
+                        j - k,
+                        off_now,
+                        &mut pm_buf,
+                        &mut e,
                     );
                     if !st.is_ok() {
                         pfree(kp_si.data);
@@ -76,31 +70,22 @@ pub(super) unsafe fn pack_day_table(
                     + pm_buf.len() as u64;
                 let st = if kp_cost < pm_cost {
                     kp_entry.off = sift_f2a_write_len(out) - base;
-                    let mut wst = crate::status_of(
-                        err,
-                        sift_f2a_scope_write(out, kp_si.data.cast(), kp_si.len as u64),
-                    );
+                    let mut wst = sift_f2a_scope_write(out, kp_si.data.cast(), kp_si.len as u64);
                     if wst.is_ok() {
-                        wst = crate::status_of(
-                            err,
-                            excl::dir_push(dir_mcxt, entries, ne, cap, 64, kp_entry),
-                        );
+                        wst = excl::dir_push(dir_mcxt, entries, ne, cap, 64, kp_entry);
                     }
                     wst
                 } else {
                     let at = sift_f2a_write_len(out) - base;
                     let mut wst = if !pm_buf.is_empty() {
-                        crate::status_of(err, crate::f2::cube::write_bytes_st(out, &pm_buf))
+                        crate::f2::cube::write_bytes_st(out, &pm_buf)
                     } else {
-                        SiftStatus::Ok
+                        Ok(())
                     };
                     if wst.is_ok() {
                         for mut pme in pm_entries {
                             pme.off += at;
-                            wst = crate::status_of(
-                                err,
-                                excl::dir_push(dir_mcxt, entries, ne, cap, 64, pme),
-                            );
+                            wst = excl::dir_push(dir_mcxt, entries, ne, cap, 64, pme);
                             if !wst.is_ok() {
                                 break;
                             }
@@ -118,22 +103,13 @@ pub(super) unsafe fn pack_day_table(
             let (mid, j) = month_run_end(dtr, i);
             let at = sift_f2a_write_len(out) - base;
             let (mut buf, mut e) = (Vec::new(), SiftScopeDayBlockEntryC::default());
-            crate::try_status!(crate::status_of(
-                err,
-                dayblock_pack_month_vec(key_ord, mid, dtr, i, j - i, at, &mut buf, &mut e)
-            ));
-            crate::try_status!(crate::status_of(
-                err,
-                crate::f2::cube::write_bytes_st(out, &buf)
-            ));
-            crate::try_status!(crate::status_of(
-                err,
-                excl::dir_push(dir_mcxt, entries, ne, cap, 64, e)
-            ));
+            dayblock_pack_month_vec(key_ord, mid, dtr, i, j - i, at, &mut buf, &mut e)?;
+            crate::f2::cube::write_bytes_st(out, &buf)?;
+            excl::dir_push(dir_mcxt, entries, ne, cap, 64, e)?;
             i = j;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 fn month_run_end(dtr: &SiftScopeDayTableC, start: u32) -> (i32, u32) {
     unsafe {
@@ -159,53 +135,43 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
     cap: *mut u32,
     dir_mcxt: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let rr = &*r;
         if !rr.l2_days.is_null() {
-            return crate::status_of(
-                err,
-                pack_day_table(key_ord, rr.l2_days, out, base, entries, ne, cap, dir_mcxt),
-            );
+            return pack_day_table(key_ord, rr.l2_days, out, base, entries, ne, cap, dir_mcxt);
         }
         if !rr.from.is_null() {
             let (mut l2_year, mut dayblocks, mut excl) = (ptr::null(), ptr::null(), ptr::null());
             sift_f2a_meta_dayblock_emit_secs(rr.from, &mut l2_year, &mut dayblocks, &mut excl);
             if sift_f2a_section_len(dayblocks) == 0 {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let (mut cnt, mut pool, mut off) = (0u32, 0u64, 0u64);
-            let ok = match read_sec_footer(
+            let ok = read_sec_footer(
                 dayblocks,
                 size_of::<SiftScopeDayBlockEntryC>() as u64,
                 &mut cnt,
                 &mut pool,
                 &mut off,
-                err,
-            ) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            )?;
             if ok && cnt > 0 {
-                return crate::status_of(
-                    err,
-                    copy_dayblock_run(
-                        dayblocks,
-                        off,
-                        cnt,
-                        rr.from_ord,
-                        key_ord,
-                        out,
-                        base,
-                        entries,
-                        ne,
-                        cap,
-                        dir_mcxt,
-                    ),
+                return copy_dayblock_run(
+                    dayblocks,
+                    off,
+                    cnt,
+                    rr.from_ord,
+                    key_ord,
+                    out,
+                    base,
+                    entries,
+                    ne,
+                    cap,
+                    dir_mcxt,
                 );
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe extern "C" fn sift_rs_f2a_emit_dayblocks(
     out: *mut crate::cube::abi::SiftScopeWriteC,

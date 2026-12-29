@@ -353,7 +353,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                     }
                     sift_pg_base::guard::free_opt(keys_ptr);
                     if !edits.is_null() {
-                        let _ = crate::status_of(err, sift_rs_f2a_spm_free(edits));
+                        let _ = sift_rs_f2a_spm_free(edits);
                     }
                 }
             }

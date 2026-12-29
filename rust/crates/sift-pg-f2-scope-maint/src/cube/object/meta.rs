@@ -3,29 +3,26 @@ pub unsafe fn sift_rs_f2a_scope_meta_ensure_topk(
     m: *mut SiftScopeMetaC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mr = &mut *m;
         let mut ok = true;
         if mr.topk_packed {
             if mr.topk.read == sift_f2a_topk_read_blocks_fn() {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_topk_open_blocks(m, false, &mut ok)
-                ));
+                sift_rs_f2a_scope_topk_open_blocks(m, false, &mut ok)?;
             } else {
                 let old = sift_f2a_mcxt_switch(mr.topk_cx);
-                let res = topk_unpack(mr, true, err);
+                let res = topk_unpack(mr, true);
                 sift_f2a_mcxt_switch(old);
                 match res {
                     Ok(v) => ok = v,
-                    Err(st) => return st,
+                    Err(e) => return Err(e),
                 }
             }
             mr.topk_packed = !ok;
         }
         *ok_out = ok;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn open_checked_sec(
     objr: &SiftScopeSectionC,
@@ -64,8 +61,7 @@ unsafe fn open_footer_table<T>(
     out_hi: Option<&mut bool>,
     off_out: &mut u64,
     ptr_out: &mut *const T,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     let mut off = 0u64;
     if !unsafe {
         footer_open(
@@ -76,7 +72,6 @@ unsafe fn open_footer_table<T>(
             lazy,
             expect_hi,
             out_hi,
-            err,
         )?
     } {
         return Ok(false);
@@ -101,7 +96,9 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
         if len < tr_sz {
             return SiftStatus::Ok;
         }
-        let tr: SiftScopeTrailerC = match crate::f2::cube::read_pod(obj, len - tr_sz, err) {
+        let tr: SiftScopeTrailerC = match crate::f2::cube::read_pod(obj, len - tr_sz)
+            .map_err(|e| crate::status_of(err, Err(e)))
+        {
             Ok(v) => v,
             Err(st) => return st,
         };
@@ -119,8 +116,9 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             tr.dir_off,
             u64::from(tr.nsec) * dir_esz,
             dir_arr.as_mut_ptr().cast(),
-            err,
-        ) {
+        )
+        .map_err(|e| crate::status_of(err, Err(e)))
+        {
             return st;
         }
         let dir = &dir_arr[..tr.nsec as usize];
@@ -341,7 +339,8 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
                 return SiftStatus::Ok;
             }
             let dm_sec = ptr::from_ref(&mr.dims_meta).cast::<u8>();
-            let dmh: SiftScopeDimsMetaHdrC = match crate::f2::cube::read_pod(dm_sec.cast(), 0, err)
+            let dmh: SiftScopeDimsMetaHdrC = match crate::f2::cube::read_pod(dm_sec.cast(), 0)
+                .map_err(|e| crate::status_of(err, Err(e)))
             {
                 Ok(v) => v,
                 Err(st) => return st,
@@ -367,7 +366,8 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             ] {
                 if cnt > 0 {
                     if let Err(st) =
-                        crate::f2::cube::read_bytes(dm_sec.cast(), doff, sz, dst.cast(), err)
+                        crate::f2::cube::read_bytes(dm_sec.cast(), doff, sz, dst.cast())
+                            .map_err(|e| crate::status_of(err, Err(e)))
                     {
                         return st;
                     }
@@ -386,8 +386,8 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
                 Some(&mut mr.l0_off64),
                 &mut mr.slices_off,
                 &mut mr.slices,
-                err,
             )
+            .map_err(|e| crate::status_of(err, Err(e)))
             .and_then(|ok0| {
                 if !ok0 {
                     return Ok(false);
@@ -400,8 +400,8 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
                     Some(&mut mr.l1_off64),
                     &mut mr.nodes_off,
                     &mut mr.nodes,
-                    err,
                 )
+                .map_err(|e| crate::status_of(err, Err(e)))
             })
             .and_then(|ok1| {
                 if !ok1 {
@@ -415,8 +415,8 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
                     None,
                     &mut mr.roots_off,
                     &mut mr.roots,
-                    err,
                 )
+                .map_err(|e| crate::status_of(err, Err(e)))
             }) {
                 Ok(v) => v,
                 Err(st) => return st,
@@ -458,7 +458,8 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             *ok_out = true;
             return SiftStatus::Ok;
         }
-        match topk_unpack(mr, topk_flags == SIFT_SEC_LZ4, err) {
+        match topk_unpack(mr, topk_flags == SIFT_SEC_LZ4).map_err(|e| crate::status_of(err, Err(e)))
+        {
             Ok(ok) => {
                 *ok_out = ok;
                 SiftStatus::Ok
@@ -471,15 +472,14 @@ unsafe fn l2_find_ordinal(
     m: &SiftScopeMetaC,
     scope_key: i64,
     out: *mut SiftScopeL2RootC,
-    err: *mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let nf = (m.keydir.len / 8) as u32;
         let (mut lo, mut hi) = (0u32, nf);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let fence: i64 =
-                crate::f2::cube::read_pod(ptr::from_ref(&m.keydir), u64::from(mid) * 8, err)?;
+                crate::f2::cube::read_pod(ptr::from_ref(&m.keydir), u64::from(mid) * 8)?;
             if fence <= scope_key {
                 lo = mid + 1;
             } else {
@@ -496,7 +496,7 @@ unsafe fn l2_find_ordinal(
             let mid = lo + (hi - lo) / 2;
             let mut scratch = SiftScopeL2RootC::default();
             let dst = if !out.is_null() { out } else { &mut scratch };
-            let r = root_at(m, mid, dst, err)?;
+            let r = root_at(m, mid, dst)?;
             let rk = (*r).scope_key;
             if rk == scope_key {
                 return Ok(mid);
@@ -517,36 +517,36 @@ pub unsafe fn sift_rs_f2a_scope_l2_find_ord(
     ord_out: *mut u32,
     res_out: *mut *const SiftScopeL2RootC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mr = m;
-        let ord = sift_pg_base::try_status!(value, l2_find_ordinal(mr, scope_key, out, err));
+        let ord = l2_find_ordinal(mr, scope_key, out)?;
         sift_pg_base::guard::write_opt(ord_out, ord);
         if ord == u32::MAX {
             *res_out = ptr::null();
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        match root_at(mr, ord, out, err) {
+        match root_at(mr, ord, out) {
             Ok(ptr_r) => {
                 *res_out = ptr_r;
-                SiftStatus::Ok
+                Ok(())
             }
-            Err(st) => st,
+            Err(e) => Err(e),
         }
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_root_ordinal(
     m: &SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ord_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (mr, rr) = (m, &*r);
-        match l2_find_ordinal(mr, rr.scope_key, ptr::null_mut(), err) {
+        match l2_find_ordinal(mr, rr.scope_key, ptr::null_mut()) {
             Ok(ord) => {
                 *ord_out = ord;
-                SiftStatus::Ok
+                Ok(())
             }
-            Err(st) => st,
+            Err(e) => Err(e),
         }
-    })
+    }
 }

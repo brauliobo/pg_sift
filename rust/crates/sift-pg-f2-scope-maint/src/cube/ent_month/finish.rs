@@ -196,21 +196,21 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_cube_map(
     src: *const SiftScopeCubeAccC,
     map: *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if a.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (ar, sr) = (&mut *a, &*src);
         if sr.row_count == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        match em_accept_entity(a, entity_id, err) {
+        match em_accept_entity(a, entity_id) {
             Ok(true) => {}
-            Ok(false) => return SiftStatus::Ok,
-            Err(st) => return st,
+            Ok(false) => return Ok(()),
+            Err(e) => return Err(e),
         }
         if ar.n > 0 && em_mem_used(ar) > ar.budget {
-            crate::try_status!(crate::status_of(err, sift_rs_f2a_em_spill(a)));
+            sift_rs_f2a_em_spill(a)?;
         }
         let k = EmKeyC {
             entity_id,
@@ -220,18 +220,17 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_cube_map(
             pad: [0; 3],
         };
         let mut slot = ptr::null_mut();
-        let st = crate::status_of(err, sift_rs_f2a_em_get(a, k, false, &mut slot));
+        let st = sift_rs_f2a_em_get(a, k, false, &mut slot);
         if !st.is_ok() || slot.is_null() {
             return st;
         }
-        crate::status_of(err, em_slot_add_cube(ar, slot, sr, map, true))
-    })
+        em_slot_add_cube(ar, slot, sr, map, true)
+    }
 }
 unsafe fn em_accept_entity(
     a: *mut SiftEntityMonthAccC,
     entity_id: i64,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let ar = &mut *a;
         if ar.sparse {
@@ -244,7 +243,7 @@ unsafe fn em_accept_entity(
         ar.calls = ar.calls.wrapping_add(1);
         if (ar.calls & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
             let mut ab = false;
-            crate::check_status(crate::status_of(err, sift_rs_f2a_em_aborted(a, &mut ab)))?;
+            sift_rs_f2a_em_aborted(a, &mut ab)?;
             if ab {
                 return Ok(false);
             }
@@ -259,10 +258,9 @@ unsafe fn try_fold_rows_used(
     entity_id: i64,
     is_excl: u8,
     used_rows_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     let mut folded = false;
-    crate::check_status(unsafe { fold_rows(a, src, gidx, entity_id, is_excl, &mut folded, err) })?;
+    unsafe { fold_rows(a, src, gidx, entity_id, is_excl, &mut folded) }?;
     if folded {
         *used_rows_out = true;
     }
@@ -285,15 +283,15 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_row_map(
     map: *const SiftScopeDictMapC,
     is_excl: u8,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if a.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (ar, rr) = (&mut *a, &*r);
-        match em_accept_entity(a, entity_id, err) {
+        match em_accept_entity(a, entity_id) {
             Ok(true) => {}
-            Ok(false) => return SiftStatus::Ok,
-            Err(st) => return st,
+            Ok(false) => return Ok(()),
+            Err(e) => return Err(e),
         }
         let ri = row as usize;
         let month_id =
@@ -309,8 +307,8 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_row_map(
             is_excl,
             pad: [0; 3],
         };
-        crate::status_of(err, sift_rs_f2a_em_add_row_key(a, &k, r, row, map))
-    })
+        sift_rs_f2a_em_add_row_key(a, &k, r, row, map)
+    }
 }
 unsafe fn fold_rows(
     a: *mut SiftEntityMonthAccC,
@@ -319,30 +317,23 @@ unsafe fn fold_rows(
     entity_id: i64,
     is_excl: u8,
     folded_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         *folded_out = false;
         let (mut has_rows, mut has_cube) = (false, false);
         sift_f2a_gran_source_caps(src, &mut has_rows, &mut has_cube);
         if !has_rows {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut rows = SiftScopeRowsFullC::default();
         let mut map = ptr::null();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_gran_source_rows_direct(src, gidx, &raw mut rows, &mut map)
-        ));
+        sift_f2a_gran_source_rows_direct(src, gidx, &raw mut rows, &mut map)?;
         let rb = (&rows).as_rows();
         for r in 0..rb.n {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_em_add_row_map(a, entity_id, rb, r, map, is_excl)
-            ));
+            sift_rs_f2a_em_add_row_map(a, entity_id, rb, r, map, is_excl)?;
         }
         *folded_out = true;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
@@ -355,26 +346,23 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
     is_excl: u8,
     used_rows_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         *used_rows_out = false;
         if !sift_em_live(a) {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let hr = &*h;
         let entity_id = hr.member.min;
         if by_month && hr.time.nnull > 0 && hr.time.nnull < hr.nrows {
-            match try_fold_rows_used(a, src, gidx, entity_id, is_excl, &mut *(used_rows_out), err) {
-                Ok(true) => return SiftStatus::Ok,
+            match try_fold_rows_used(a, src, gidx, entity_id, is_excl, &mut *(used_rows_out)) {
+                Ok(true) => return Ok(()),
                 Ok(false) => {}
-                Err(st) => return st,
+                Err(e) => return Err(e),
             }
         }
         let mut own: SiftScopeGranCubeC = FromZeros::new_zeroed();
         if gc.is_null() {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_gran_source_cube_direct(src, gidx, &raw mut own)
-            ));
+            sift_f2a_gran_source_cube_direct(src, gidx, &raw mut own)?;
             gc = &raw const own;
         }
         let gcr = &*gc;
@@ -382,45 +370,39 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
             let mt = &*gcr.months;
             if mt.n > 0 {
                 for me in sift_pg_base::guard::opt_slice(mt.e, mt.n.max(0) as usize) {
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_rs_f2a_em_add_cube_map(
-                            a,
-                            entity_id,
-                            me.month_id,
-                            is_excl,
-                            &me.cube,
-                            gcr.map
-                        )
-                    ));
+                    sift_rs_f2a_em_add_cube_map(
+                        a,
+                        entity_id,
+                        me.month_id,
+                        is_excl,
+                        &me.cube,
+                        gcr.map,
+                    )?;
                 }
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         if by_month && hr.time.nnull == 0 && hr.nrows > 0 {
-            match try_fold_rows_used(a, src, gidx, entity_id, is_excl, &mut *(used_rows_out), err) {
-                Ok(true) => return SiftStatus::Ok,
+            match try_fold_rows_used(a, src, gidx, entity_id, is_excl, &mut *(used_rows_out)) {
+                Ok(true) => return Ok(()),
                 Ok(false) => {}
-                Err(st) => return st,
+                Err(e) => return Err(e),
             }
         }
         if !gcr.all.is_null() {
             if (*gcr.all).row_count > 0 {
-                return crate::status_of(
-                    err,
-                    sift_rs_f2a_em_add_cube_map(
-                        a,
-                        entity_id,
-                        SIFT_SCOPE_NO_MONTH,
-                        is_excl,
-                        gcr.all,
-                        gcr.map,
-                    ),
+                return sift_rs_f2a_em_add_cube_map(
+                    a,
+                    entity_id,
+                    SIFT_SCOPE_NO_MONTH,
+                    is_excl,
+                    gcr.all,
+                    gcr.map,
                 );
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_em_finish(
     a: *mut SiftEntityMonthAccC,

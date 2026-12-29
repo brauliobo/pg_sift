@@ -146,9 +146,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             }
         }
         if !tmp.is_empty() {
-            crate::call_host_ptr(|err| {
-                si_append(ptr::from_mut(&mut kr.l1_rows).cast(), &tmp, err)
-            })?;
+            si_append(ptr::from_mut(&mut kr.l1_rows).cast(), &tmp)?;
         }
         let fold_at = if kr.nrefs + 1 < SIFT_SCOPE_L1_MIN {
             SIFT_L1_ROWBUF_FOLD_SMALL

@@ -357,7 +357,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_f2_track_install(void *p0, void *p1, uint64 u0, S
 PG_LEAF(SiftStatus sift_pdl_pg_col_drain_writers(uint64 u0, uint64 u1, SiftErrBuf *error), sift_col_drain_writers((Oid) u0, (LOCKMODE) u1);)
 PG_LEAF(SiftStatus sift_pdl_pg_jrnl_on(void *p0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = sift_jrnl_on(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_conn_relation_oid(void *p0, void *p1, uint64 u0, uint64 u1, uint64 u2, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = sift_conn_relation_oid((Oid) u0, p0, p1, (LOCKMODE) u1, u2 != 0);)
-PG_LEAF(SiftStatus sift_pdl_pg_conn_keys_free(void *p0, SiftErrBuf *error), sift_conn_keys_free(p0);)
 PG_LEAF(SiftStatus sift_pdl_pg_conn_depend(void *p0, void *p1, SiftErrBuf *error), sift_conn_depend(p0, p1);)
 PG_LEAF(SiftStatus sift_pdl_pg_col_row_key_unique(int64 i2, void *p0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = sift_col_row_key_unique(p0, (AttrNumber) i2);)
 PG_LEAF(SiftStatus sift_pdl_pg_agg_relid_has_rls(uint64 u0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = agg_relid_has_rls((Oid) u0);)

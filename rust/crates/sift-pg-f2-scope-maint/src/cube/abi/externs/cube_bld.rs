@@ -256,15 +256,11 @@ pub unsafe fn sift_f2a_sbld_preagg_head(
     gidx: u32,
     head: *mut SiftScopeGranHeadC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        cube::sift_pg_cube_memory_context_switch_to(
-            src_v.cast_mut().cast(),
-            head.cast(),
-            (*b_v).caller.cast(),
-            gidx,
-            err,
-        )
-    })
+    unsafe {
+        let f: unsafe extern "C" fn(*mut c_void, u32, *mut SiftScopeGranHeadC) =
+            crate::cast_fn_ptr((*src_v).head);
+        super::build::gran_src_in_ctx((*b_v).caller, || f((*src_v).arg, gidx, head))
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_sbld_preagg_call(

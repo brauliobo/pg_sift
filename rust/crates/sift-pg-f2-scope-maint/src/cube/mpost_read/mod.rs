@@ -38,18 +38,12 @@ unsafe fn mpost_read_hdr(
     s: &SiftScopeSectionC,
     h: &mut SiftMemberPostHdrC,
     total_blocks: Option<&mut u64>,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     let hsz = size_of::<SiftMemberPostHdrC>() as u64;
     if s.len < hsz {
         return Ok(false);
     }
-    crate::check_status(unsafe {
-        crate::status_of(
-            err,
-            sift_f2a_bytes_read(ptr::from_ref(s), 0, hsz, ptr::from_mut(h).cast()),
-        )
-    })?;
+    unsafe { sift_f2a_bytes_read(ptr::from_ref(s), 0, hsz, ptr::from_mut(h).cast()) }?;
     let valid_ver = (h.magic == SIFT_MPOST_MAGIC && h.version == SIFT_MPOST_VER)
         || (h.magic == SIFT_MPOST_V2_MAGIC && h.version == SIFT_MPOST_V2_VER);
     if !valid_ver
@@ -211,10 +205,9 @@ pub(super) unsafe fn mpost_read_block_desc(
     s: &SiftScopeSectionC,
     h: &SiftMemberPostHdrC,
     idx: u64,
-    err: *mut SiftErrBuf,
-) -> Result<SiftMemberPostBlockC, SiftStatus> {
+) -> Result<SiftMemberPostBlockC, sift_host::SiftError> {
     let bsz = size_of::<SiftMemberPostBlockC>() as u64;
-    unsafe { crate::f2::cube::read_pod(ptr::from_ref(s), h.blocks_off + idx * bsz, err) }
+    unsafe { crate::f2::cube::read_pod(ptr::from_ref(s), h.blocks_off + idx * bsz) }
 }
 pub(super) unsafe fn mpost_with_block_view<R>(
     s: &SiftScopeSectionC,
@@ -228,8 +221,8 @@ pub(super) unsafe fn mpost_with_block_view<R>(
             ptr::from_ref(s),
             h.data_off + blk.data_off,
             u64::from(blk.data_len),
-            err,
-        )?;
+        )
+        .map_err(|e| crate::status_of(err, Err(e)))?;
         let res = run(raw);
         pfree(owned);
         res
@@ -309,7 +302,10 @@ unsafe fn mpost_validate_part(
     let mut sum_members = 0u64;
     let mut prev_member = 0i64;
     for bi in 0..p.block_count {
-        let blk = unsafe { mpost_read_block_desc(s, h, u64::from(p.block_first + bi), err)? };
+        let blk = unsafe {
+            mpost_read_block_desc(s, h, u64::from(p.block_first + bi))
+                .map_err(|e| crate::status_of(err, Err(e)))?
+        };
         if if bi == 0 {
             blk.first_member != p.member_lo
         } else {
@@ -338,7 +334,7 @@ pub unsafe fn sift_rs_f2a_mpost_check(
         };
         let mut h = SiftMemberPostHdrC::default();
         let mut nb = 0u64;
-        match mpost_read_hdr(sr, &mut h, Some(&mut nb), err) {
+        match mpost_read_hdr(sr, &mut h, Some(&mut nb)).map_err(|e| crate::status_of(err, Err(e))) {
             Ok(true) => {}
             Ok(false) => return SiftStatus::Ok,
             Err(st) => return st,
@@ -353,8 +349,9 @@ pub unsafe fn sift_rs_f2a_mpost_check(
                 s,
                 sr.len - u64::from(h.reserved),
                 u64::from(h.reserved),
-                err,
-            ) {
+            )
+            .map_err(|e| crate::status_of(err, Err(e)))
+            {
                 Ok(v) => v,
                 Err(st) => return st,
             };
@@ -368,7 +365,9 @@ pub unsafe fn sift_rs_f2a_mpost_check(
         let mut prev_pid = 0u64;
         for i in 0..h.nparts {
             let p: SiftMemberPostPartC =
-                match crate::f2::cube::read_pod(s, h.parts_off + u64::from(i) * psz, err) {
+                match crate::f2::cube::read_pod(s, h.parts_off + u64::from(i) * psz)
+                    .map_err(|e| crate::status_of(err, Err(e)))
+                {
                     Ok(v) => v,
                     Err(st) => return st,
                 };
@@ -383,7 +382,10 @@ pub unsafe fn sift_rs_f2a_mpost_check(
             prev_pid = p.part_id;
         }
         for i in 0..nb {
-            let b = sift_pg_base::try_status!(value, mpost_read_block_desc(sr, &h, i, err));
+            let b = sift_pg_base::try_status!(
+                value,
+                mpost_read_block_desc(sr, &h, i).map_err(|e| crate::status_of(err, Err(e)))
+            );
             if b.flags != 0
                 || b.nmembers == 0
                 || u32::from(b.nmembers) > SIFT_MPOST_BLOCK
@@ -416,7 +418,8 @@ unsafe fn mpost_lookup_in_part(
         let mut hi = p.block_count;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + mid), err)?;
+            let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + mid))
+                .map_err(|e| crate::status_of(err, Err(e)))?;
             if blk.first_member <= member {
                 lo = mid + 1;
             } else {
@@ -426,7 +429,8 @@ unsafe fn mpost_lookup_in_part(
         if lo == 0 {
             return Ok(LookupStatus::Absent);
         }
-        let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + lo - 1), err)?;
+        let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + lo - 1))
+            .map_err(|e| crate::status_of(err, Err(e)))?;
         if blk.flags != 0
             || blk.nmembers == 0
             || u32::from(blk.nmembers) > SIFT_MPOST_BLOCK

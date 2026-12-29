@@ -434,14 +434,12 @@ unsafe fn close_sources(
 ) {
     unsafe {
         let st = state_tail(st_ptr);
-        let mut eb = SiftErrBuf::uninit_header();
         for os in opened.iter_mut() {
             if !os.sc.is_null() {
                 if st.from_summary {
                     let sv = scope_view(os.sc);
                     if !sv.summary.is_null() {
-                        let _ =
-                            crate::status_of(eb.as_mut_ptr(), release_relation(sv.summary.cast()));
+                        let _ = release_relation(sv.summary.cast());
                     }
                 }
                 scope_close(os.sc);

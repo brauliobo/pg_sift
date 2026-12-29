@@ -119,12 +119,10 @@ unsafe fn table_entry_at<T: Copy>(
     idx: u32,
     scratch: *mut T,
     copy_if_direct: bool,
-    err: *mut SiftErrBuf,
-) -> Result<*const T, SiftStatus> {
+) -> Result<*const T, sift_host::SiftError> {
     unsafe {
         if idx >= count {
-            return Err(set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrCorruptOtherData,
                 "corrupt scope object: index out of range",
             ));
@@ -136,15 +134,12 @@ unsafe fn table_entry_at<T: Copy>(
             }
             return Ok(p);
         }
-        crate::check_status(crate::status_of(
-            err,
-            sift_f2a_bytes_read(
-                ptr::from_ref(sec),
-                base_off + u64::from(idx) * (size_of::<T>() as u64),
-                size_of::<T>() as u64,
-                scratch.cast(),
-            ),
-        ))?;
+        sift_f2a_bytes_read(
+            ptr::from_ref(sec),
+            base_off + u64::from(idx) * (size_of::<T>() as u64),
+            size_of::<T>() as u64,
+            scratch.cast(),
+        )?;
         Ok(scratch.cast_const())
     }
 }
@@ -152,27 +147,14 @@ unsafe fn root_at(
     m: &SiftScopeMetaC,
     ord: u32,
     scratch: *mut SiftScopeL2RootC,
-    err: *mut SiftErrBuf,
-) -> Result<*const SiftScopeL2RootC, SiftStatus> {
-    unsafe {
-        table_entry_at(
-            m.roots,
-            &m.l2,
-            m.roots_off,
-            m.hdr.nkeys,
-            ord,
-            scratch,
-            true,
-            err,
-        )
-    }
+) -> Result<*const SiftScopeL2RootC, sift_host::SiftError> {
+    unsafe { table_entry_at(m.roots, &m.l2, m.roots_off, m.hdr.nkeys, ord, scratch, true) }
 }
 unsafe fn node_at(
     m: &SiftScopeMetaC,
     idx: u32,
     scratch: &mut SiftScopeL1NodeC,
-    err: *mut SiftErrBuf,
-) -> Result<*const SiftScopeL1NodeC, SiftStatus> {
+) -> Result<*const SiftScopeL1NodeC, sift_host::SiftError> {
     unsafe {
         table_entry_at(
             m.nodes,
@@ -182,7 +164,6 @@ unsafe fn node_at(
             idx,
             scratch,
             false,
-            err,
         )
     }
 }
@@ -190,8 +171,7 @@ unsafe fn slice_at(
     m: &SiftScopeMetaC,
     idx: u32,
     scratch: &mut SiftScopeL0SliceEntryC,
-    err: &mut SiftErrBuf,
-) -> Result<*const SiftScopeL0SliceEntryC, SiftStatus> {
+) -> Result<*const SiftScopeL0SliceEntryC, sift_host::SiftError> {
     unsafe {
         table_entry_at(
             m.slices,
@@ -201,7 +181,6 @@ unsafe fn slice_at(
             idx,
             scratch,
             false,
-            err,
         )
     }
 }
@@ -209,20 +188,8 @@ unsafe fn part_at(
     m: &SiftScopeMetaC,
     idx: u32,
     scratch: &mut SiftScopePartMapEntryC,
-    err: *mut SiftErrBuf,
-) -> Result<*const SiftScopePartMapEntryC, SiftStatus> {
-    unsafe {
-        table_entry_at(
-            m.parts,
-            &m.partmap,
-            0,
-            m.hdr.nparts,
-            idx,
-            scratch,
-            false,
-            err,
-        )
-    }
+) -> Result<*const SiftScopePartMapEntryC, sift_host::SiftError> {
+    unsafe { table_entry_at(m.parts, &m.partmap, 0, m.hdr.nparts, idx, scratch, false) }
 }
 unsafe fn resolve_off64(
     sec: &SiftScopeSectionC,
@@ -318,21 +285,14 @@ unsafe fn footer_read(
     rec_size: u64,
     recs_off: &mut u64,
     has_hi: Option<&mut bool>,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if s.len < 16 {
             return Ok(false);
         }
         let mut f = [0u32; 2];
-        crate::check_status(crate::status_of(
-            err,
-            sift_f2a_bytes_read(ptr::from_ref(s), s.len - 16, 8, f.as_mut_ptr().cast()),
-        ))?;
-        crate::check_status(crate::status_of(
-            err,
-            sift_f2a_bytes_read(ptr::from_ref(s), s.len - 8, 8, ptr::from_mut(pool).cast()),
-        ))?;
+        sift_f2a_bytes_read(ptr::from_ref(s), s.len - 16, 8, f.as_mut_ptr().cast())?;
+        sift_f2a_bytes_read(ptr::from_ref(s), s.len - 8, 8, ptr::from_mut(pool).cast())?;
         *count = f[0];
         let hi = (f[1] & SIFT_SEC_FOOTER_OFF64) != 0;
         let extra = if hi { u64::from(f[0]) * 4 } else { 0 };
@@ -358,11 +318,10 @@ unsafe fn footer_open(
     lazy: bool,
     expect_hi: bool,
     out_hi: Option<&mut bool>,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     if !lazy {
         let (mut cnt, mut pool, mut hi) = (0u32, 0u64, false);
-        if !unsafe { footer_read(s, &mut cnt, &mut pool, rec_size, off, Some(&mut hi), err)? }
+        if !unsafe { footer_read(s, &mut cnt, &mut pool, rec_size, off, Some(&mut hi))? }
             || cnt != expect
         {
             return Ok(false);
@@ -463,11 +422,7 @@ fn rings_valid(h: &SiftScopeMetaHeaderC, nrings: &mut u32) -> bool {
     *nrings = u32::from(d.ntopk_rings);
     true
 }
-unsafe fn topk_unpack(
-    m: &mut SiftScopeMetaC,
-    lz4: bool,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+unsafe fn topk_unpack(m: &mut SiftScopeMetaC, lz4: bool) -> Result<bool, sift_host::SiftError> {
     unsafe {
         m.topk_stored = m.topk.len;
         if !lz4 {
@@ -477,15 +432,12 @@ unsafe fn topk_unpack(
             return Ok(false);
         }
         let mut raw_len = 0u32;
-        crate::check_status(crate::status_of(
-            err,
-            sift_f2a_bytes_read(
-                ptr::from_ref(&m.topk),
-                0,
-                4,
-                ptr::from_mut(&mut raw_len).cast(),
-            ),
-        ))?;
+        sift_f2a_bytes_read(
+            ptr::from_ref(&m.topk),
+            0,
+            4,
+            ptr::from_mut(&mut raw_len).cast(),
+        )?;
         let clen = m.topk.len - 4;
         let max_raw = u64::from(m.hdr.nkeys)
             * u64::from(m.ntopk_rings)
@@ -497,19 +449,13 @@ unsafe fn topk_unpack(
         {
             return Ok(false);
         }
-        crate::check_status(crate::status_of(
-            err,
-            sift_f2a_colz_require_lz4(c"scope topk".as_ptr()),
-        ))?;
+        sift_f2a_colz_require_lz4(c"scope topk".as_ptr())?;
         let raw = palloc(raw_len as usize, false).cast::<c_char>();
         let (mut owned, mut view) = (ptr::null_mut(), ptr::null());
-        let st = crate::status_of(
-            err,
-            sift_f2a_bytes_view(ptr::from_ref(&m.topk), 4, clen, &mut owned, &mut view),
-        );
-        if !st.is_ok() {
+        if let Err(e) = sift_f2a_bytes_view(ptr::from_ref(&m.topk), 4, clen, &mut owned, &mut view)
+        {
             pfree(raw);
-            return Err(st);
+            return Err(e);
         }
         let mut dec_eb = SiftErrBuf::default();
         let dec_st = sift_host_lz4_decompress(
@@ -533,16 +479,13 @@ unsafe fn topk_unpack(
 pub unsafe fn sift_rs_f2a_scope_meta_trim(
     m: *const SiftScopeMetaC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mr = &*m;
         if !mr.chunk_trim.is_null() && !mr.chunk_reader.is_null() {
-            return crate::status_of(
-                &mut *err,
-                sift_f2a_call_void_cb(mr.chunk_trim, mr.chunk_reader),
-            );
+            return sift_f2a_call_void_cb(mr.chunk_trim, mr.chunk_reader);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_meta_close(
     m: *mut SiftScopeMetaC,

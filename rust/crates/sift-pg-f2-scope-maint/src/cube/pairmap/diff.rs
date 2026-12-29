@@ -203,33 +203,25 @@ pub unsafe fn sift_rs_f2a_spm_primary_key(
     multi: *mut bool,
     key_out: &mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut it = crate::f2::cube::empty_owners();
-        unsafe {
-            crate::try_status!(crate::status_of(err, spm_owners_res(pm, member, &mut it)));
-            let (mut first, mut found) = (0u32, false);
-            crate::try_status!(crate::status_of(
-                err,
-                spm_next_res(&mut it, &mut first, &mut found)
-            ));
-            if !multi.is_null() {
-                let (mut second, mut has_second) = (0u32, false);
-                if found {
-                    crate::try_status!(crate::status_of(
-                        err,
-                        spm_next_res(&mut it, &mut second, &mut has_second)
-                    ));
-                }
-                *multi = found && has_second;
-            }
+    let mut it = crate::f2::cube::empty_owners();
+    unsafe {
+        spm_owners_res(pm, member, &mut it)?;
+        let (mut first, mut found) = (0u32, false);
+        spm_next_res(&mut it, &mut first, &mut found)?;
+        if !multi.is_null() {
+            let (mut second, mut has_second) = (0u32, false);
             if found {
-                crate::status_of(err, spm_key_of_res(&*pm, first, &mut *key_out))
-            } else {
-                *key_out = SIFT_SCOPE_UNASSIGNED_KEY;
-                SiftStatus::Ok
+                spm_next_res(&mut it, &mut second, &mut has_second)?;
             }
+            *multi = found && has_second;
         }
-    })
+        if found {
+            spm_key_of_res(&*pm, first, &mut *key_out)
+        } else {
+            *key_out = SIFT_SCOPE_UNASSIGNED_KEY;
+            Ok(())
+        }
+    }
 }
 pub(crate) unsafe fn sift_spm_single_pct(pmr: &SiftScopePairMapC) -> u32 {
     unsafe {

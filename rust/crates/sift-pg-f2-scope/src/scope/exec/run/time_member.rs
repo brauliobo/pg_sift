@@ -106,15 +106,9 @@ pub unsafe fn key_months(
         if sv.nchanged == 0 {
             return Ok(all);
         }
-        let mut ed = scope_overlay_classify_checked(
-            sv.meta,
-            root,
-            key,
-            sv.entity,
-            sv.changed,
-            sv.nchanged,
-            err,
-        )?;
+        let mut ed =
+            scope_overlay_classify_checked(sv.meta, root, key, sv.entity, sv.changed, sv.nchanged)
+                .map_err(|e| crate::status_of(err, Err(e)))?;
         let em_len = (*sv.meta).entity_month.len;
         let mut need: Vec<i64> = Vec::new();
         for &eid in sift_pg_base::guard::opt_slice(ed.own, ed.nown as usize) {
@@ -313,7 +307,8 @@ where
         }
         let sv = scope_view(sc);
         let m = &*sv.meta;
-        let key_ord = scope_root_ordinal_checked(sv.meta, root, err)?;
+        let key_ord =
+            scope_root_ordinal_checked(sv.meta, root).map_err(|e| crate::status_of(err, Err(e)))?;
         let months = key_months(sc, root, key, &q, Some(w), inexact, err)?;
         if *inexact {
             return Ok(false);

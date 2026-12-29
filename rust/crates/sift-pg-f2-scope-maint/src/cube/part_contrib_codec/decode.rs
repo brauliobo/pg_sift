@@ -136,11 +136,10 @@ pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
 pub(crate) unsafe fn pcontrib_read_hdr_inner(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     hdr: &mut SiftScopePartContribHdrC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     let hsz = size_of::<SiftScopePartContribHdrC>() as u64;
     let Some((slen, tail)) =
-        (unsafe { crate::f2::cube::read_sec_tail_pod::<SiftScopePartContribHdrC>(sec, err)? })
+        (unsafe { crate::f2::cube::read_sec_tail_pod::<SiftScopePartContribHdrC>(sec)? })
     else {
         return Ok(false);
     };
@@ -156,15 +155,15 @@ pub unsafe fn sift_rs_f2a_pcontrib_read_hdr(
     hdr: *mut SiftScopePartContribHdrC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        match pcontrib_read_hdr_inner(sec, &mut *hdr, err) {
+    unsafe {
+        match pcontrib_read_hdr_inner(sec, &mut *hdr) {
             Ok(ok) => {
                 *ok_out = ok;
-                SiftStatus::Ok
+                Ok(())
             }
-            Err(st) => st,
+            Err(st) => Err(st),
         }
-    })
+    }
 }
 pub(crate) unsafe fn pcontrib_key_range_inner(
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -173,31 +172,28 @@ pub(crate) unsafe fn pcontrib_key_range_inner(
     lo_out: &mut u32,
     hi_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let e_sz = size_of::<SiftScopePartContribEntryC>() as u64;
         let mut lo = match crate::f2::cube::lower_bound_u32(hdr.nentries, |mid| {
             let e: SiftScopePartContribEntryC =
-                crate::f2::cube::read_pod(sec, hdr.dir_off + u64::from(mid) * e_sz, err)?;
+                crate::f2::cube::read_pod(sec, hdr.dir_off + u64::from(mid) * e_sz)?;
             Ok(e.key_ord < key_ord)
         }) {
             Ok(v) => v,
-            Err(st) => return st,
+            Err(e) => return Err(e),
         };
         *lo_out = lo;
         while lo < hdr.nentries {
             let e: SiftScopePartContribEntryC =
-                match crate::f2::cube::read_pod(sec, hdr.dir_off + u64::from(lo) * e_sz, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                crate::f2::cube::read_pod(sec, hdr.dir_off + u64::from(lo) * e_sz)?;
             if e.key_ord != key_ord {
                 break;
             }
             lo += 1;
         }
         *hi_out = lo;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_pcontrib_key_range(
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -376,7 +372,8 @@ pub(crate) unsafe fn load_cold_opts(
                     return Ok(None);
                 }
                 let (owned, bytes) =
-                    crate::f2::cube::bytes_view(blob_sec, cube_off, u64::from(cube_len), err)?;
+                    crate::f2::cube::bytes_view(blob_sec, cube_off, u64::from(cube_len))
+                        .map_err(|e| crate::status_of(err, Err(e)))?;
                 if (cube_len as usize) >= bh_sz {
                     let mut bhdr = SiftScopePartContribBlobHdrC::default();
                     ptr::copy_nonoverlapping(

@@ -11,7 +11,7 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::dayblock::{sift_sday_free, sift_sday_init};
 use crate::f2::cube::wire::si_append;
-use crate::f2::cube::{palloc, pfree, set_err};
+use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -80,17 +80,16 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
     job: *mut crate::cube::abi::RustRefreshJob,
     p: *mut SiftCubeKeyPlanC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let pr = &mut *p;
         if pr.kept_cube.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if pr.kept_months.is_null() != pr.kept_days.is_null() {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope refresh: kept months without days",
-            );
+            ));
         }
         let flags: u8 = (if !pr.kept_months.is_null() {
             KEPT_TIME
@@ -106,7 +105,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         sift_smonth_init(&raw mut no_months);
         sift_sday_init(&raw mut no_days);
         let mut buf = crate::f2::cube::stringinfo_new(1024);
-        let st = si_append(ptr::from_mut(&mut buf).cast(), &[flags], err);
+        let st = si_append(ptr::from_mut(&mut buf).cast(), &[flags]);
         if !st.is_ok() {
             pfree(buf.data);
             return st;
@@ -121,7 +120,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         } else {
             ptr::from_ref(&no_days)
         };
-        let st = crate::status_of(err, sift_f2a_key_tables_put(&mut buf, pr.kept_cube, mp, dp));
+        let st = sift_f2a_key_tables_put(&mut buf, pr.kept_cube, mp, dp);
         if !st.is_ok() {
             pfree(buf.data);
             return st;
@@ -129,10 +128,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         if !pr.kept_excl.is_null() {
             let st = {
                 let ex = &*pr.kept_excl;
-                crate::status_of(
-                    err,
-                    sift_f2a_key_tables_put(&mut buf, &ex.all, &ex.months, &ex.days),
-                )
+                sift_f2a_key_tables_put(&mut buf, &ex.all, &ex.months, &ex.days)
             };
             if !st.is_ok() {
                 pfree(buf.data);
@@ -143,15 +139,12 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         let kept_pool = (&raw mut (*job).kept).cast::<u8>();
         pr.kept_off = sift_f2a_scpool_len(kept_pool.cast());
         pr.kept_len = buf.len as u32;
-        let st = crate::status_of(
-            err,
-            sift_f2a_scpool_append(kept_pool.cast(), buf.data.cast(), buf.len as u64),
-        );
+        let st = sift_f2a_scpool_append(kept_pool.cast(), buf.data.cast(), buf.len as u64);
         pfree(buf.data);
-        crate::try_status!(st);
+        st?;
         sift_plan_free_kept(p);
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_refresh_kept_load(
     job: *const crate::cube::abi::RustRefreshJob,

@@ -275,7 +275,8 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
         let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
         let hdr_ok = sift_pg_base::try_status!(
             value,
-            scube_read_header_inner(sec, off, len, &mut h, &mut hlen, err)
+            scube_read_header_inner(sec, off, len, &mut h, &mut hlen)
+                .map_err(|e| crate::status_of(err, Err(e)))
         );
         if !hdr_ok {
             return set_err(
@@ -286,7 +287,8 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
         }
         let (owned, bytes) = sift_pg_base::try_status!(
             value,
-            crate::f2::cube::bytes_view(sec, off, u64::from(len), err)
+            crate::f2::cube::bytes_view(sec, off, u64::from(len))
+                .map_err(|e| crate::status_of(err, Err(e)))
         );
         let mut status = SiftStatus::Ok;
         let all_need = crate::f2::cube::delta::need_all_mask();
@@ -410,31 +412,29 @@ unsafe fn rebind_one_opt_frame(
     out: &mut Vec<u8>,
     missing_msg: &str,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (mut fbuf, mut flen) = (ptr::null_mut(), 0u32);
-        match opt_stream_read_frame_inner(
-            src, magic, ord, is_dset, false, &mut fbuf, &mut flen, err,
-        ) {
+        match opt_stream_read_frame_inner(src, magic, ord, is_dset, false, &mut fbuf, &mut flen) {
             Ok(true) => {
                 let fsl = if flen == 0 {
                     &[][..]
                 } else {
                     slice::from_raw_parts(fbuf.cast::<u8>(), flen as usize)
                 };
-                let app = opt_stream_append_inner(dst_stream, fsl, err);
+                let app = opt_stream_append_inner(dst_stream, fsl);
                 pfree(fbuf);
                 match app {
                     Ok(new_ord) => {
                         put_var(out, u64::from(new_ord));
-                        SiftStatus::Ok
+                        Ok(())
                     }
-                    Err(e) => e,
+                    Err(e) => Err(e),
                 }
             }
-            Ok(false) => set_err(err, SiftStatus::ErrInvariant, missing_msg),
-            Err(e) => e,
+            Ok(false) => Err(crate::err_of(SiftStatus::ErrInvariant, missing_msg)),
+            Err(e) => Err(e),
         }
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_opt_rebind_cube(
     out: *mut c_void,
@@ -444,14 +444,11 @@ pub unsafe fn sift_rs_f2a_opt_rebind_cube(
     len: u32,
     dst_opt: *mut SiftOptWritersC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut buf = Vec::new();
-        crate::try_status!(crate::status_of(
-            err,
-            opt_rebind_cube_vec(&mut buf, src, sec, off, len, dst_opt)
-        ));
-        si_append(out, &buf, err)
-    })
+        opt_rebind_cube_vec(&mut buf, src, sec, off, len, dst_opt)?;
+        si_append(out, &buf)
+    }
 }
 pub unsafe fn sift_rs_f2a_opt_rebind_months(
     src: *const crate::cube::abi::SiftScopeMetaC,
@@ -467,18 +464,15 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
     blk: *mut c_void,
     mdir_rel_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut cells = vec![SiftScopeMonthCellC::default(); nmonths as usize];
         if nmonths > 0 {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_bytes_read(
-                    sec,
-                    dir_abs,
-                    u64::from(nmonths) * (size_of::<SiftScopeMonthCellC>() as u64),
-                    cells.as_mut_ptr().cast()
-                )
-            ));
+            sift_f2a_bytes_read(
+                sec,
+                dir_abs,
+                u64::from(nmonths) * (size_of::<SiftScopeMonthCellC>() as u64),
+                cells.as_mut_ptr().cast(),
+            )?;
         }
         let mut cur_len = crate::c::sift_host_stringinfo_len(blk.cast()) as u32;
         let mut out_buf = Vec::new();
@@ -494,17 +488,14 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
             let cat = cur_len;
             let before = out_buf.len();
             if cell.cube_len > 0 {
-                crate::try_status!(crate::status_of(
-                    err,
-                    opt_rebind_cube_vec(
-                        &mut out_buf,
-                        src,
-                        sec,
-                        cbase + u64::from(cell.cube_off),
-                        cell.cube_len,
-                        opt
-                    )
-                ));
+                opt_rebind_cube_vec(
+                    &mut out_buf,
+                    src,
+                    sec,
+                    cbase + u64::from(cell.cube_off),
+                    cell.cube_len,
+                    opt,
+                )?;
             }
             let wrote = (out_buf.len() - before) as u32;
             cell.cube_off = cat;
@@ -519,10 +510,10 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
             );
             out_buf.extend_from_slice(cbytes);
         }
-        let st = si_append(blk, &out_buf, err);
+        let st = si_append(blk, &out_buf);
         if st.is_ok() {
             *mdir_rel_out = mdir_rel;
         }
         st
-    })
+    }
 }

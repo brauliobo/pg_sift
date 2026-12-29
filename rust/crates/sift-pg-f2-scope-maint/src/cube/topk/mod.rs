@@ -25,7 +25,7 @@ use crate::f2::cube::object_excl::{
     sift_rs_f2a_scope_excl_months, sift_rs_f2a_scope_ring_excl_mask,
 };
 use crate::f2::cube::wire::{put_pod, si_append};
-use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err, set_err_hint};
+use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -576,15 +576,14 @@ pub unsafe fn sift_mmap_free(a: *mut SiftMonthMapAccC) {
 unsafe fn remap_arrival(
     ranges: *const SiftScopeSectionC,
     arrival: u32,
-    err: *mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
         crate::f2::cube::abi::sift_f2a_bld_phase_visit(9);
         let rsz = size_of::<SiftArrivalRangeC>() as u64;
         let mut hi = ((*ranges).len / rsz) as u32;
         let mut lo = 0u32;
-        let read_range = |idx: u32| -> Result<SiftArrivalRangeC, SiftStatus> {
-            crate::f2::cube::read_pod(ranges, u64::from(idx) * rsz, err)
+        let read_range = |idx: u32| -> Result<SiftArrivalRangeC, sift_host::SiftError> {
+            crate::f2::cube::read_pod(ranges, u64::from(idx) * rsz)
         };
         while lo + 1 < hi {
             let mid = lo + (hi - lo) / 2;

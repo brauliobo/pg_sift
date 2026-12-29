@@ -129,7 +129,7 @@ unsafe fn nonnull_rows(
                 ),
             );
             let _ = sift_pg_mcxt_switch(old);
-            let _ = sift_host_pg_mcxt_reset(xcx, eb);
+            sift_pg_base::pg::mcxt::pg_mcxt_reset((xcx).cast());
             rs
         });
         u32::from(n)
@@ -831,23 +831,17 @@ pub(crate) unsafe fn sift_f2s_parts_of_manifest(
     unsafe {
         let (p, mr) = (&*p_ptr, mr_ptr);
         let mut base = 0u32;
-        pg_rs_call(p.rel, |eb| {
+        crate::pg_try_fn(p.rel, || {
             for e in opt_slice(mr.entries, mr.n.max(0) as usize) {
                 let (mut parts, mut np) = (ptr::null_mut::<CSiftPartDesc>(), 0i32);
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_pg_manifest_read_parts(p.rel, e, &mut parts, &mut np)
-                ));
+                sift_pg_manifest_read_parts(p.rel, e, &mut parts, &mut np)?;
                 for pd in opt_slice(parts, np.max(0) as usize) {
                     let at_wm = (flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
                     if !at_wm {
                         continue;
                     }
                     let mut part = ptr::null_mut();
-                    crate::try_status!(crate::status_of(
-                        eb,
-                        sift_pg_w5a_part_open_desc(p.rel, pd, e.part_id as u32, &mut part)
-                    ));
+                    sift_pg_w5a_part_open_desc(p.rel, pd, e.part_id as u32, &mut part)?;
                     let ng = (*part).hdr.ngranules;
                     if ng == 0 {
                         continue;
@@ -857,7 +851,7 @@ pub(crate) unsafe fn sift_f2s_parts_of_manifest(
                     base += ng;
                 }
             }
-            SiftStatus::Ok
+            Ok(())
         });
         let _ = size_of::<CF2Store>();
     }

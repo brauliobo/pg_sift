@@ -4,9 +4,7 @@ use super::super::cur_twohop::{
     sift_rs_f2b_range_resume_match, sift_rs_f2b_range_resume_record, sift_rs_f2b_watermark_ahead,
     sift_rs_f2b_watermark_set,
 };
-use super::super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
-};
+use super::super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create, sift_pg_mcxt_switch};
 use super::super::scope_open_rt::sift_f2s_base_bins_match;
 use super::super::slot_abi::{CPlanSnapshot, sift_pg_w5a_in_xact_xid};
 use super::super::storage_api::sift_f2s_readiness_memo;
@@ -136,8 +134,8 @@ pub(super) unsafe fn delta_park(
                 if !(*prev).ckpt.cx.is_null() {
                     sift_f2s_checkpoint_diff_free((&raw mut (*prev).ckpt).cast());
                 }
-                let mut eb = SiftErrBuf::default();
-                let _ = sift_host_pg_mcxt_delete((*prev).cx, &mut eb);
+                let _eb = SiftErrBuf::default();
+                sift_pg_base::pg::mcxt::pg_mcxt_delete(((*prev).cx).cast());
             }
         }
         let mg = meta_part_gen(&*m);
@@ -344,8 +342,8 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
         if !d_ptr.is_null() {
             let d = &mut *d_ptr;
             if !d.journal_cx.is_null() {
-                let mut eb = SiftErrBuf::default();
-                let _ = sift_host_pg_mcxt_delete(d.journal_cx, &mut eb);
+                let _eb = SiftErrBuf::default();
+                sift_pg_base::pg::mcxt::pg_mcxt_delete((d.journal_cx).cast());
             }
             pg_rs_call(rel, |eb| {
                 sift_pg_mcxt_create(
@@ -388,8 +386,7 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
             return current;
         }
         if !edits.is_null() {
-            let mut eb = SiftErrBuf::default();
-            let _ = crate::status_of(&mut eb, sift_rs_f2a_spm_free(edits));
+            let _ = sift_rs_f2a_spm_free(edits);
         }
         sift_pg_w5b_conn_keys_free(&mut changed);
         current
@@ -567,16 +564,16 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
         crate::pg_result(rel, || sift_pg_f2_store_open(rel, &mut store_raw));
         let store = store_raw.cast::<CF2Store>();
         let mut ok = false;
-        pg_rs_call(rel, |eb| {
-            let s1 = crate::status_of(eb, sift_pg_w4_horizon_begin(rel));
-            if s1 != SiftStatus::Ok {
+        crate::pg_try_fn(rel, || {
+            let s1 = sift_pg_w4_horizon_begin(rel);
+            if s1.is_err() {
                 sift_pg_w5b_unreg_snap(snap);
                 return s1;
             }
             if sift_f2s_supported(rel.cast(), store_raw, ord) {
                 let mut plan_raw = ptr::null();
-                let s2 = crate::status_of(eb, sift_pg_w4_plan_cache_get(rel, &mut plan_raw));
-                if s2 != SiftStatus::Ok {
+                let s2 = sift_pg_w4_plan_cache_get(rel, &mut plan_raw);
+                if s2.is_err() {
                     sift_pg_w5b_unreg_snap(snap);
                     sift_pg_w4_horizon_end(rel);
                     return s2;
@@ -606,7 +603,7 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
             }
             sift_pg_w5b_unreg_snap(snap);
             sift_pg_w4_horizon_end(rel);
-            SiftStatus::Ok
+            Ok(())
         });
         ok
     }

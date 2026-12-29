@@ -742,27 +742,22 @@ pub unsafe fn read_summary(
                     let mut mt = SiftScopeMonthTableC::default();
                     crate::f2::cube::cube::sift_smonth_init(&raw mut mt);
                     st.kr_mt = &mut mt;
-                    for &k in &grp.keys {
-                        if !ok {
-                            break;
-                        }
-                        let mut rbuf = SiftScopeL2RootC::default();
-                        let r = match scope_l2_find(&*sv.meta, k, &mut rbuf, err) {
-                            Ok(p) => p,
-                            Err(s) => {
-                                st.kr_mt = ptr::null_mut();
-                                crate::f2::cube::cube::sift_smonth_free(&raw mut mt);
-                                return Err(s);
+                    let mut run = || -> Result<(), SiftStatus> {
+                        for &k in &grp.keys {
+                            if !ok {
+                                break;
                             }
-                        };
-                        match read_months_for(st_ptr, sc, r, k, &q, w, err) {
-                            Ok(o) => ok = o,
-                            Err(s) => {
-                                st.kr_mt = ptr::null_mut();
-                                crate::f2::cube::cube::sift_smonth_free(&raw mut mt);
-                                return Err(s);
-                            }
+                            let mut rbuf = SiftScopeL2RootC::default();
+                            let r = scope_l2_find(&*sv.meta, k, &mut rbuf)
+                                .map_err(|e| crate::status_of(err, Err(e)))?;
+                            ok = read_months_for(st_ptr, sc, r, k, &q, w, err)?;
                         }
+                        Ok(())
+                    };
+                    if let Err(s) = run() {
+                        st.kr_mt = ptr::null_mut();
+                        crate::f2::cube::cube::sift_smonth_free(&raw mut mt);
+                        return Err(s);
                     }
                     st.kr_mt = ptr::null_mut();
                     let mut err_out = SiftStatus::Ok;
@@ -799,7 +794,9 @@ pub unsafe fn read_summary(
                             break;
                         }
                         let mut rbuf = SiftScopeL2RootC::default();
-                        let r = match scope_l2_find(&*sv.meta, k, &mut rbuf, err) {
+                        let r = match scope_l2_find(&*sv.meta, k, &mut rbuf)
+                            .map_err(|e| crate::status_of(err, Err(e)))
+                        {
                             Ok(p) => p,
                             Err(s) => {
                                 st.merge = saved;
@@ -851,7 +848,8 @@ pub unsafe fn read_summary(
             let mut ok = true;
             for (i, &k) in keys.iter().enumerate() {
                 let mut rbuf = SiftScopeL2RootC::default();
-                let root = scope_l2_find(&*sv.meta, k, &mut rbuf, err)?;
+                let root = scope_l2_find(&*sv.meta, k, &mut rbuf)
+                    .map_err(|e| crate::status_of(err, Err(e)))?;
                 if !st.kr_vals.is_null() {
                     let (kv, kn) = (*st.kr_vals.add(i), *st.kr_nulls.add(i));
                     st.cur_kr_vals = kv;

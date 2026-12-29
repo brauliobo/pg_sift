@@ -339,7 +339,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                 if sp_raw.is_null() || cands_raw.is_null() {
                     let _ = sift_pg_mcxt_switch(old);
                     sift_host_free(oids);
-                    let _ = sift_host_pg_mcxt_delete(cx, eb);
+                    sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
                     return SiftStatus::ErrOom;
                 }
                 let sp = &mut *sp_raw.cast::<CSiblingPreagg>();
@@ -446,7 +446,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                 }
                 if sp.ncands == 0 {
                     let _ = sift_pg_mcxt_switch(old);
-                    let _ = sift_host_pg_mcxt_delete(cx, eb);
+                    sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
                     return SiftStatus::Ok;
                 }
                 if sp.ncands > 1 {

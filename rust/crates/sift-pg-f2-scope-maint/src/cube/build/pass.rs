@@ -3,21 +3,19 @@ fn live_rows(
     sp: &SiftBuildSpecSnapC,
     h: &SiftScopeGranHeadC,
     out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     if (sp.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) == 0 {
         *out = h.nrows - h.nabsorbed;
-        return SiftStatus::Ok;
+        return Ok(());
     }
     if !h.has_filter_zone {
-        return set_err(
-            err,
+        return Err(crate::err_of(
             SiftStatus::ErrInvariant,
             "scope build: a granule of a null filtered scope has the zone of its filter leaf",
-        );
+        ));
     }
     *out = h.filter.nnull;
-    SiftStatus::Ok
+    Ok(())
 }
 unsafe fn part_idx_in(parts: *const SiftScopePartMapEntryC, nparts: u32, gidx: u32) -> u32 {
     let (mut lo, mut span) = (0u32, nparts);
@@ -49,7 +47,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (v, sp) = {
             let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
@@ -58,7 +56,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         let dual = (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let old_cx = sift_f2a_mcxt_switch(v.acc_cx);
         *v.caller_ptr = old_cx;
-        let mut status = sift_host_check_interrupts(err);
+        let mut status = sift_pg_base::pg::check_interrupts();
         if !status.is_ok() {
             sift_f2a_mcxt_switch(old_cx);
             return status;
@@ -91,7 +89,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         };
         sift_em_set_part(*v.em_ptr, *v.cur_part_id);
         let prev = sift_f2a_mcxt_switch(*v.caller_ptr);
-        status = crate::status_of(err, sift_f2a_gran_source_head(src, gidx, &mut h));
+        status = sift_f2a_gran_source_head(src, gidx, &mut h);
         sift_f2a_mcxt_switch(prev);
         if !status.is_ok() {
             *v.in_granule = false;
@@ -100,17 +98,14 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         }
         *v.stats_core.add(CUBE_GRANULES) += 1;
         if h.nrows > 0 && (sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0 {
-            status = crate::status_of(
-                err,
-                sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, *v.caller_ptr),
-            );
+            status = sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, *v.caller_ptr);
             if status.is_ok() {
                 let pgen = if has_source {
                     active_gen
                 } else {
                     part_gen_in(*v.parts_ptr, *v.nparts, gidx)
                 };
-                status = crate::status_of(err, sift_rs_f2a_homes_keep_part(&mut *v.homes, pgen));
+                status = sift_rs_f2a_homes_keep_part(&mut *v.homes, pgen);
             }
         }
         if status.is_ok()
@@ -123,22 +118,19 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
             } else {
                 ptr::null()
             };
-            status = crate::status_of(
-                err,
-                sift_rs_f2a_mpost_note_granule(
-                    v.mpost,
-                    *v.cur_part_id,
-                    gidx,
-                    &h,
-                    ptr::null(),
-                    homes,
-                    *v.caller_ptr,
-                ),
+            status = sift_rs_f2a_mpost_note_granule(
+                v.mpost,
+                *v.cur_part_id,
+                gidx,
+                &h,
+                ptr::null(),
+                homes,
+                *v.caller_ptr,
             );
         }
         let mut nlive = 0u32;
         if status.is_ok() {
-            status = live_rows(&sp, &h, &mut nlive, err);
+            status = live_rows(&sp, &h, &mut nlive);
         }
         if status.is_ok() {
             if h.nrows == 0 || (nlive == 0 && !dual) {
@@ -147,20 +139,14 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 let mut owners = crate::f2::cube::empty_owners();
                 let (mut first, mut found) = (0u32, false);
                 if h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max {
-                    status = crate::status_of(
-                        err,
-                        first_owner(v.pm, h.member.min, &mut owners, &mut first, &mut found),
-                    );
+                    status = first_owner(v.pm, h.member.min, &mut owners, &mut first, &mut found);
                 }
                 if status.is_ok() {
                     if found {
-                        status = crate::status_of(
-                            err,
-                            granule_whole(b, &v, &sp, src, gidx, &h, owners, first, true),
-                        );
+                        status = granule_whole(b, &v, &sp, src, gidx, &h, owners, first, true);
                     } else {
                         let mut _t = false;
-                        status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut _t, err);
+                        status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut _t);
                     }
                 }
                 if status.is_ok() {
@@ -168,7 +154,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 }
             } else if sp.row_filter || nlive < h.nrows || h.nabsorbed > 0 {
                 let mut touched = false;
-                status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut touched, err);
+                status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut touched);
                 if status.is_ok() {
                     *v.stats_core
                         .add(if touched { ST_IMPURE } else { ST_SKIPPED }) += 1;
@@ -176,23 +162,14 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
             } else if h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max {
                 let mut owners = crate::f2::cube::empty_owners();
                 let (mut first, mut found) = (0u32, false);
-                status = crate::status_of(
-                    err,
-                    first_owner(v.pm, h.member.min, &mut owners, &mut first, &mut found),
-                );
+                status = first_owner(v.pm, h.member.min, &mut owners, &mut first, &mut found);
                 if status.is_ok() {
                     if found {
                         *v.stats_core.add(ST_PURE) += 1;
-                        status = crate::status_of(
-                            err,
-                            granule_whole(b, &v, &sp, src, gidx, &h, owners, first, false),
-                        );
+                        status = granule_whole(b, &v, &sp, src, gidx, &h, owners, first, false);
                     } else {
                         if em_want(&v, gidx) && sbld_em_in_shard(&sp, h.member.min) {
-                            status = crate::status_of(
-                                err,
-                                em_fold_granule(&v, &sp, src, gidx, &h, ptr::null(), 0),
-                            );
+                            status = em_fold_granule(&v, &sp, src, gidx, &h, ptr::null(), 0);
                         }
                         if status.is_ok() {
                             *v.stats_core.add(ST_SKIPPED) += 1;
@@ -206,27 +183,19 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
             {
                 let mut ord = -1i32;
                 if h.key.min != SIFT_SCOPE_UNASSIGNED_KEY {
-                    status =
-                        crate::status_of(err, spm_key_ordinal_res(&*v.pm, h.key.min, &mut ord));
+                    status = spm_key_ordinal_res(&*v.pm, h.key.min, &mut ord);
                 }
                 if status.is_ok() && (sp.flags & SIFT_SMETA_CLUSTERED_11) != 0 {
-                    status = crate::status_of(
-                        err,
-                        sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, *v.caller_ptr),
-                    );
+                    status = sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, *v.caller_ptr);
                 }
                 let (mut fit, o) = (0u32, ord as u32);
                 if status.is_ok() {
-                    status =
-                        crate::status_of(err, sift_rs_f2a_homes_fit(&*v.homes, v.pm, o, &mut fit));
+                    status = sift_rs_f2a_homes_fit(&*v.homes, v.pm, o, &mut fit);
                 }
                 if status.is_ok() && ord >= 0 && (fit & SIFT_HOMES_LACK) == 0 {
                     *v.stats_core.add(ST_PURE) += 1;
                     let empty_ow = crate::f2::cube::empty_owners();
-                    status = crate::status_of(
-                        err,
-                        granule_whole(b, &v, &sp, src, gidx, &h, empty_ow, o, false),
-                    );
+                    status = granule_whole(b, &v, &sp, src, gidx, &h, empty_ow, o, false);
                 }
                 if status.is_ok() {
                     if fit != 0 {
@@ -237,67 +206,61 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                             o
                         };
                         let mut _t = false;
-                        status = granule_cut(b, &v, &sp, src, gidx, &h, skip, &mut _t, err);
+                        status = granule_cut(b, &v, &sp, src, gidx, &h, skip, &mut _t);
                     } else {
                         if ord < 0 {
                             *v.stats_core.add(ST_SKIPPED) += 1;
                         }
                         if em_want(&v, gidx) {
-                            status = crate::status_of(err, em_fold_rows(&v, &sp, src, gidx));
+                            status = em_fold_rows(&v, &sp, src, gidx);
                         }
                     }
                 }
             } else {
                 let mut hits_range = true;
                 if h.member.has_min_max {
-                    status = crate::status_of(
-                        err,
-                        sift_rs_f2a_spm_range_hits(
-                            v.pm,
-                            h.member.min,
-                            h.member.max,
-                            &mut hits_range,
-                        ),
+                    status = sift_rs_f2a_spm_range_hits(
+                        v.pm,
+                        h.member.min,
+                        h.member.max,
+                        &mut hits_range,
                     );
                 }
                 if status.is_ok() && h.member.has_min_max && !hits_range {
                     if sbld_mpost_want(&v, gidx) && (sp.flags & SIFT_SMETA_CLUSTERED_PP) == 0 {
-                        status = crate::status_of(
-                            err,
-                            sift_rs_f2a_mpost_note_granule(
-                                v.mpost,
-                                *v.cur_part_id,
-                                gidx,
-                                &h,
-                                src,
-                                ptr::null(),
-                                *v.caller_ptr,
-                            ),
+                        status = sift_rs_f2a_mpost_note_granule(
+                            v.mpost,
+                            *v.cur_part_id,
+                            gidx,
+                            &h,
+                            src,
+                            ptr::null(),
+                            *v.caller_ptr,
                         );
                     }
                     if status.is_ok() {
                         *v.stats_core.add(ST_SKIPPED) += 1;
                         if em_want(&v, gidx) {
-                            status = crate::status_of(err, em_fold_rows(&v, &sp, src, gidx));
+                            status = em_fold_rows(&v, &sp, src, gidx);
                         }
                     }
                 } else if status.is_ok() {
                     *v.stats_core.add(ST_IMPURE) += 1;
                     let mut _t = false;
-                    status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut _t, err);
+                    status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut _t);
                 }
             }
         }
         if status.is_ok() {
             *v.run_granules += 1;
             *v.in_granule = false;
-            status = crate::status_of(err, sift_rs_f2a_sbld_enforce_budget(b));
+            status = sift_rs_f2a_sbld_enforce_budget(b);
         } else {
             *v.in_granule = false;
         }
         sift_f2a_mcxt_switch(old_cx);
         status
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_build_pass2(
     b: *mut crate::cube::abi::RustScopeBuild,

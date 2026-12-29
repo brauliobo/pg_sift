@@ -132,14 +132,9 @@ unsafe fn scan_months(
             if set.n == set.e.len() && !ms.hi_open && ms.hi <= set.e[0].time {
                 break;
             }
-            let ng = match monthmap_bucket_granules_inner(
-                m,
-                r,
-                bucket,
-                ords.as_mut_ptr(),
-                ng_cap,
-                err,
-            ) {
+            let ng = match monthmap_bucket_granules_inner(m, r, bucket, ords.as_mut_ptr(), ng_cap)
+                .map_err(|e| crate::status_of(err, Err(e)))
+            {
                 Ok(v) => v as usize,
                 Err(st) => return st,
             };

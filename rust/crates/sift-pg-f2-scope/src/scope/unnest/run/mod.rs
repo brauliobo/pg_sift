@@ -698,25 +698,21 @@ unsafe fn open_run_with_router(
     router: *const c_void,
     stats: *mut sift_abi::handles::SiftAggScanStats,
     star: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        crate::check_status(crate::status_of(
-            err,
-            unnest_open_run_inner(
-                u,
-                spec.cast(),
-                g,
-                rows,
-                heap,
-                index,
-                keys,
-                nkeys,
-                snap,
-                stats.cast(),
-                star,
-            ),
-        ))?;
+        unnest_open_run_inner(
+            u,
+            spec.cast(),
+            g,
+            rows,
+            heap,
+            index,
+            keys,
+            nkeys,
+            snap,
+            stats.cast(),
+            star,
+        )?;
         if u.where_empty || (!star.is_null() && sift_agg_star_joins_none(star.cast())) {
             return Ok(false);
         }
@@ -761,8 +757,9 @@ pub unsafe fn sift_rs_agg_unnest_scan_rows(
     let u = unsafe { &mut *u_ptr };
     let active = match unsafe {
         open_run_with_router(
-            u, spec, totals, rows, heap, index, keys, nkeys, snap, router, stats, star, err,
+            u, spec, totals, rows, heap, index, keys, nkeys, snap, router, stats, star,
         )
+        .map_err(|e| crate::status_of(err, Err(e)))
     } {
         Ok(a) => a,
         Err(st) => return st,
@@ -818,8 +815,9 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
             router.cast(),
             stats,
             star.cast(),
-            &mut *err,
-        ) {
+        )
+        .map_err(|e| crate::status_of(&mut *err, Err(e)))
+        {
             Ok(a) => a,
             Err(st) => return st,
         };

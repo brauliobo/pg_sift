@@ -141,25 +141,19 @@ pub(crate) unsafe fn parts_pairs(p_ptr: *mut CScopeParts) -> *mut SiftScopePairM
             };
             let mut out_pm = ptr::null_mut();
             {
-                pg_rs_call(p.rel, |eb| {
+                crate::pg_try_fn(p.rel, || {
                     let mut snap = p.snap;
                     if snap.is_null() {
-                        crate::try_status!(crate::status_of(
-                            eb,
-                            sift_pg_w5a_latest_snap(&mut snap)
-                        ));
+                        sift_pg_w5a_latest_snap(&mut snap)?;
                     }
-                    crate::status_of(
-                        eb,
-                        sift_pg_v3_load_pairs(
-                            p.heap,
-                            owner.cast(),
-                            p.sc.cast(),
-                            snap,
-                            p.km,
-                            false,
-                            &mut out_pm,
-                        ),
+                    sift_pg_v3_load_pairs(
+                        p.heap,
+                        owner.cast(),
+                        p.sc.cast(),
+                        snap,
+                        p.km,
+                        false,
+                        &mut out_pm,
                     )
                 });
                 let _ = sift_pg_mcxt_switch(old);
@@ -591,17 +585,16 @@ pub(crate) unsafe fn decode_sel(
                 if ((*chunks_hdr.add((phys + 1) as usize)).flags & SIFT_CHUNK_HAS_OVERFLOW) != 0 {
                     let mut tag = vec![0u8; gv.gd.nrows.max(1) as usize];
                     let mut un: *mut u8 = ptr::null_mut();
-                    pg_rs_call(p.rel, |eb| {
-                        un = crate::f2::scope::store::common::host_alloc_cur(
+                    crate::pg_try_fn(p.rel, || {
+                        un = crate::f2::scope::store::common::host_palloc(
                             sel.n.max(1) as usize,
                             false,
-                            eb,
-                        )
+                        )?
                         .cast();
                         if un.is_null() {
-                            return SiftStatus::ErrOom;
+                            return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
                         }
-                        crate::status_of(eb, sift_pg_w4_granule_tags(&gv.v, phys, tag.as_mut_ptr()))
+                        sift_pg_w4_granule_tags(&gv.v, phys, tag.as_mut_ptr())
                     });
                     sift_rs_f2b_rewrite_overflow_nulls(
                         opt_slice(r.meas_null[m], sel.n as usize),

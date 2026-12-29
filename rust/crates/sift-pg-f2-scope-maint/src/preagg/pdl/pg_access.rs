@@ -123,8 +123,8 @@ leaf!(
     ) -> ()
 );
 leaf!(sift_pdl_pg_prepare_concurrent_scan(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> ());
-leaf!(sift_pdl_pg_progress_build(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> ());
-leaf!(sift_pdl_pg_progress_build_end() -> ());
+pg_try_fn!(sift_pdl_pg_progress_build(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> () => crate::host::sift_progress_build(p0.cast(), p1.cast(), p2.cast()));
+pg_try_fn!(sift_pdl_pg_progress_build_end() -> () => crate::host::sift_progress_build_end());
 leaf!(sift_pdl_pg_f2_progress_parts(p0: *mut c_void, u0: u64, u1: u64) -> ());
 leaf!(sift_pdl_pg_f2_progress_heap(p0: *mut c_void) -> ());
 leaf!(sift_pdl_pg_f2_progress_phase(u0: u64) -> ());
@@ -146,5 +146,5 @@ leaf!(sift_pdl_pg_register_demand_cleanup() -> ());
 pg_try_fn!(sift_pdl_pg_xact_touch() -> () => sift_xact_touch());
 leaf!(sift_pdl_pg_push_active_snapshot(p0: *mut c_void) -> ());
 leaf!(sift_pdl_pg_pop_active_snapshot() -> ());
-leaf!(sift_pdl_pg_horizon_read_guard(p0: *mut c_void) -> (out_u0: u64));
-leaf!(sift_pdl_pg_horizon_read_unguard(p0: *mut c_void, u0: u64) -> ());
+pg_try_fn!(sift_pdl_pg_horizon_read_guard(p0: *mut c_void) -> u64 => u64::from(crate::host::sift_horizon_read_guard(p0.cast())));
+pg_try_fn!(sift_pdl_pg_horizon_read_unguard(p0: *mut c_void, u0: u64) -> () => crate::host::sift_horizon_read_unguard(p0.cast(), u0 != 0));

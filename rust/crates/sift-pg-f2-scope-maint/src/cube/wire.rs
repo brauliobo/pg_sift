@@ -7,7 +7,6 @@ use crate::f2::cube::extrema::{
     dim_rec, leaf_at, meas_cmp_shape, mm_andnot, mm_any, mm_or, mm_set, mm_test, rec_ext_mut,
     rec_m_mut,
 };
-use crate::f2::cube::set_err;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -204,11 +203,13 @@ pub fn put_pod<T: Copy>(out: &mut Vec<u8>, val: &T) {
     out.extend_from_slice(bytes);
 }
 #[inline]
-pub unsafe fn si_append(si: *mut c_void, data: &[u8], err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn si_append(si: *mut c_void, data: &[u8]) -> Result<(), sift_host::SiftError> {
     if data.is_empty() {
-        return SiftStatus::Ok;
+        return Ok(());
     }
-    unsafe { sift_host_stringinfo_append(si.cast(), data.as_ptr(), data.len(), err) }
+    crate::call_host_ptr(|err| unsafe {
+        sift_host_stringinfo_append(si.cast(), data.as_ptr(), data.len(), err)
+    })
 }
 #[inline]
 pub fn scope_inner_lz4() -> bool {
@@ -218,17 +219,14 @@ pub fn scope_inner_lz4() -> bool {
 }
 #[inline]
 pub fn require_lz4() -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        if unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) } {
-            SiftStatus::Ok
-        } else {
-            set_err(
-                err,
-                SiftStatus::ErrUnsupported,
-                "pg_sift was built without lz4 support",
-            )
-        }
-    })
+    if unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) } {
+        Ok(())
+    } else {
+        Err(crate::err_of(
+            SiftStatus::ErrUnsupported,
+            "pg_sift was built without lz4 support",
+        ))
+    }
 }
 pub fn lz4_try_compress(src: &[u8]) -> Option<Vec<u8>> {
     unsafe {

@@ -302,7 +302,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
             if !(*buf).data.is_null() {
                 *(*buf).data = 0;
             }
-            crate::call_host_ptr(|err| si_append(buf.cast(), &encoded, err))?;
+            si_append(buf.cast(), &encoded)?;
         }
         let data_off = sift_f2a_scpool_len(pool);
         let blk = SiftPairBlockV2C {
@@ -520,8 +520,7 @@ pub unsafe fn sift_rs_f2a_pck2_write_pairs(
         sift_rs_f2a_spm_iter_open(pm, &mut it)?;
         let mcxt = sift_host_current_mcxt();
         let st = sift_rs_f2a_pck2_write_iter(out, it, mcxt, SIFT_SCOPE_POOL_INLINE);
-        let mut eb_c = SiftErrBuf::default();
-        let _ = crate::status_of(&mut eb_c, sift_f2a_pair_iter_close(it));
+        let _ = sift_f2a_pair_iter_close(it);
         st
     }
 }

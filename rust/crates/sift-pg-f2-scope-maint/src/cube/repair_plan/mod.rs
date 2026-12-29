@@ -49,8 +49,7 @@ use crate::f2::cube::part_contrib::shape_needs_pcontrib;
 unsafe fn count_dirty_granules(
     old: *const SiftScopeMetaC,
     p: &SiftCubeKeyPlanC,
-    err: &mut SiftErrBuf,
-) -> Result<u64, SiftStatus> {
+) -> Result<u64, sift_host::SiftError> {
     if p.old.is_null() || p.dirty_node.is_null() {
         return Ok(0);
     }
@@ -66,7 +65,7 @@ unsafe fn count_dirty_granules(
         if !dn && mask == 0 {
             continue;
         }
-        let nd = unsafe { crate::f2::cube::scope_node_at_val(old, l1_first + i, err)? };
+        let nd = unsafe { crate::f2::cube::scope_node_at_val(old, l1_first + i)? };
         total += if dn {
             u64::from(nd.nrefs)
         } else {
@@ -99,7 +98,8 @@ unsafe fn estimate_part_local(
         let mut node_pids = vec![0u64; n as usize];
         let mut dparts: Vec<u64> = Vec::new();
         for i in 0..n {
-            let nd = crate::f2::cube::scope_node_at_val(old, l1_first + i, err)?;
+            let nd = crate::f2::cube::scope_node_at_val(old, l1_first + i)
+                .map_err(|e| crate::status_of(err, Err(e)))?;
             let mut pid = 0u64;
             crate::check_status(crate::status_of(
                 err,
@@ -127,7 +127,8 @@ unsafe fn estimate_part_local(
                 ncold += 1;
                 continue;
             }
-            let nd = crate::f2::cube::scope_node_at_val(old, l1_first + i, err)?;
+            let nd = crate::f2::cube::scope_node_at_val(old, l1_first + i)
+                .map_err(|e| crate::status_of(err, Err(e)))?;
             if retired.is_empty() {
                 part_live += u64::from(nd.nrefs);
             } else {
@@ -214,7 +215,8 @@ unsafe fn plan_meas_only_repair(
             if !ok {
                 restore_dirty_masks(pr, &saved_node, saved_refs.as_deref());
             } else {
-                *after_part_grans = count_dirty_granules(old, pr, err)?;
+                *after_part_grans =
+                    count_dirty_granules(old, pr).map_err(|e| crate::status_of(err, Err(e)))?;
             }
             Ok(ok)
         };

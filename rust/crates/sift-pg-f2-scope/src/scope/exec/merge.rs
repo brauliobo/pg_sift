@@ -120,20 +120,13 @@ fn fill_cube_dsets(
     ndsets: u8,
     overflow: [bool; 2],
     ids: [&[i64]; 2],
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         for d in 0..usize::from(ndsets).min(2) {
             if overflow[d] {
-                crate::check_status(crate::status_of(
-                    err,
-                    pg_merge_scube_dset_append(dst, d as u32, ptr::null(), 1),
-                ))?;
+                pg_merge_scube_dset_append(dst, d as u32, ptr::null(), 1)?;
             } else if !ids[d].is_empty() {
-                crate::check_status(crate::status_of(
-                    err,
-                    pg_merge_scube_dset_append(dst, d as u32, ids[d].as_ptr(), ids[d].len() as u32),
-                ))?;
+                pg_merge_scube_dset_append(dst, d as u32, ids[d].as_ptr(), ids[d].len() as u32)?;
             }
         }
         Ok(())
@@ -589,8 +582,9 @@ fn build_row_cube(
             shape.ndsets,
             row.dset_overflow,
             [&row.dset_ids[0], &row.dset_ids[1]],
-            err,
-        ) {
+        )
+        .map_err(|e| crate::status_of(err, Err(e)))
+        {
             crate::f2::scope::exec::run::pg::scube_free(&mut cube);
             return Err(st);
         }

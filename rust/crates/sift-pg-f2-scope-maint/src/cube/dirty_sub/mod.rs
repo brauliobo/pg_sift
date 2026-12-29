@@ -230,40 +230,27 @@ unsafe fn add_leaves(
     l1_sh: SiftScopeShapeC,
     adds: *const SiftKeySubStateC,
     n: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_dirty_sub(0);
         for ag in sift_pg_base::guard::opt_slice(adds, n as usize) {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scube_merge_leaves(all, &ag.all)
-            ));
+            sift_rs_f2a_scube_merge_leaves(all, &ag.all)?;
             if !mo.is_null() {
                 let mor = &mut *mo;
                 for ame in sift_pg_base::guard::opt_slice(ag.months.e, ag.months.n as usize) {
                     let mut c = ptr::null_mut();
-                    crate::try_status!(crate::status_of(
-                        err,
-                        smonth_get_inner(mo, ame.month_id, l1_sh, &mut c)
-                    ));
+                    smonth_get_inner(mo, ame.month_id, l1_sh, &mut c)?;
                     let before = sift_scube_bytes(c);
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_rs_f2a_scube_merge_leaves(c, &ame.cube)
-                    ));
+                    sift_rs_f2a_scube_merge_leaves(c, &ame.cube)?;
                     let after = sift_scube_bytes(c);
                     mor.bytes = mor.bytes.wrapping_add(after.wrapping_sub(before));
                 }
             }
             if !day.is_null() {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_sday_merge(day, l1_sh, &ag.days, ptr::null())
-                ));
+                sift_rs_f2a_sday_merge(day, l1_sh, &ag.days, ptr::null())?;
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 unsafe fn sub_cube_proj(
@@ -441,13 +428,10 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
     bin_cut: *const [f64; 2],
     is_excl: bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let (dr, rr) = (&mut *dst, &*rows);
         let (all, months, days) = if is_excl {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scope_sub_state_ensure_excl(dst)
-            ));
+            sift_rs_f2a_scope_sub_state_ensure_excl(dst)?;
             let ex = &mut *dr.excl;
             (
                 ptr::from_mut(&mut ex.all),
@@ -461,27 +445,16 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
                 ptr::from_mut(&mut dr.days),
             )
         };
-        crate::try_status!(crate::status_of(
-            err,
-            scube_add_row_inner(all, rows, r, map, bin_cut)
-        ));
+        scube_add_row_inner(all, rows, r, map, bin_cut)?;
         let has_t = dr.has_time
             && !rr.time.is_null()
             && (rr.time_null.is_null() || { *rr.time_null.add(r as usize) == 0 });
         if has_t {
-            crate::try_status!({
-                crate::status_of(
-                    err,
-                    sift_rs_f2a_smonth_add_rows(months, dr.shape, rows, &r, 1, map, bin_cut),
-                )
-            });
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_sday_add_rows(days, dr.l1_sh, &*rows, &r, 1, map, bin_cut)
-            ));
+            { sift_rs_f2a_smonth_add_rows(months, dr.shape, rows, &r, 1, map, bin_cut) }?;
+            sift_rs_f2a_sday_add_rows(days, dr.l1_sh, &*rows, &r, 1, map, bin_cut)?;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) mod granule;
 pub(crate) mod patch;

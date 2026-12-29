@@ -70,9 +70,13 @@ fn probe_lookup_table(
             }
         }
         let mask = tbl.cap - 1;
-        let mut h = (table_tuple_hash(ls.pg_ctx, tbl, &ik, &tk, err)? as usize) & mask;
+        let mut h = (table_tuple_hash(ls.pg_ctx, tbl, &ik, &tk)
+            .map_err(|e| crate::status_of(err, Err(e)))? as usize)
+            & mask;
         while tbl.used[h] != 0 {
-            if table_tuple_eq(ls.pg_ctx, tbl, h, &ik, &tk, err)? {
+            if table_tuple_eq(ls.pg_ctx, tbl, h, &ik, &tk)
+                .map_err(|e| crate::status_of(err, Err(e)))?
+            {
                 return Ok(Some(h));
             }
             h = (h + 1) & mask;
@@ -215,8 +219,8 @@ pub(crate) fn find_or_add_bucket(
                 &b.dnulls,
                 dvals,
                 dnulls,
-                err,
-            )?;
+            )
+            .map_err(|e| crate::status_of(err, Err(e)))?;
         }
         if same {
             for (i, lg) in ls.group_specs.iter().enumerate() {
@@ -450,9 +454,9 @@ impl LookupAccum {
                     return Ok(false);
                 }
             }
-            if !crate::f2::scope::exec::map_dim::prepare_gone_checked(
-                sc, prep.span, inexact, &mut *err,
-            )? {
+            if !crate::f2::scope::exec::map_dim::prepare_gone_checked(sc, prep.span, inexact)
+                .map_err(|e| crate::status_of(&mut *err, Err(e)))?
+            {
                 return Ok(false);
             }
             let mut rvals = vec![0usize; info.ngroup_dims.max(0) as usize];
@@ -498,8 +502,8 @@ impl LookupAccum {
                                     &mut rvals,
                                     &mut rnulls,
                                     inexact,
-                                    &mut *err,
-                                )?
+                                )
+                                .map_err(|e| crate::status_of(&mut *err, Err(e)))?
                             {
                                 continue;
                             }

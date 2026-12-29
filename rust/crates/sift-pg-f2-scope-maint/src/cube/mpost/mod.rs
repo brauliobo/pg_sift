@@ -13,7 +13,7 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::part_contrib::sift_u64_sort_dedup;
 use crate::f2::cube::wire::{WireCurC, put_var};
-use crate::f2::cube::{palloc, pfree, set_err};
+use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;
 use core::mem::size_of;

@@ -70,20 +70,14 @@ pub(super) fn group_datums_eq(
     a_nulls: &[bool],
     b_vals: &[Datum],
     b_nulls: &[bool],
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     for i in 0..ngroup_key_dims {
         if a_nulls[i] != b_nulls[i] {
             return Ok(false);
         }
         if !b_nulls[i] {
             let mut eq = false;
-            crate::check_status(unsafe {
-                crate::status_of(
-                    err,
-                    pg_scope_ext_group_eq(ext, i as i32, a_vals[i], b_vals[i], &mut eq),
-                )
-            })?;
+            unsafe { pg_scope_ext_group_eq(ext, i as i32, a_vals[i], b_vals[i], &mut eq) }?;
             if !eq {
                 return Ok(false);
             }
@@ -189,12 +183,9 @@ pub(super) fn prepare_gone_checked(
     sc: *mut HostScope,
     span: ScopeSpanC,
     inexact: &mut bool,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     let mut gone_ok = false;
-    crate::check_status(unsafe {
-        crate::status_of(err, pg_scope_prepare_gone(sc, span, &mut gone_ok))
-    })?;
+    unsafe { pg_scope_prepare_gone(sc, span, &mut gone_ok) }?;
     if !gone_ok {
         *inexact = true;
     }
@@ -277,8 +268,7 @@ pub(super) fn match_and_resolve_dim_cell(
     rvals: &mut [Datum],
     rnulls: &mut [bool],
     inexact: &mut bool,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let matched = sift_f2_scope_ext_cell_matches(sp, sc, dx, keys, dim_slot.as_ptr(), inexact);
         if *inexact || !matched {
@@ -288,20 +278,17 @@ pub(super) fn match_and_resolve_dim_cell(
             return Ok(true);
         }
         let mut ok = false;
-        crate::check_status(crate::status_of(
-            err,
-            sift_rs_scope_resolve_dim_out(
-                sp,
-                sc,
-                ext,
-                keys,
-                dim_slot.as_ptr(),
-                rvals.as_mut_ptr(),
-                rnulls.as_mut_ptr(),
-                inexact,
-                &mut ok,
-            ),
-        ))?;
+        sift_rs_scope_resolve_dim_out(
+            sp,
+            sc,
+            ext,
+            keys,
+            dim_slot.as_ptr(),
+            rvals.as_mut_ptr(),
+            rnulls.as_mut_ptr(),
+            inexact,
+            &mut ok,
+        )?;
         Ok(!*inexact && ok)
     }
 }
@@ -413,15 +400,8 @@ fn find_map_dim_bucket(
         let idx = (ht[h as usize] - 1) as usize;
         let b = &buckets[idx];
         if b.grp_idx == grp_idx
-            && group_datums_eq(
-                ext,
-                ngroup_key_dims,
-                &b.out_vals,
-                &b.out_nulls,
-                vals,
-                nulls,
-                err,
-            )?
+            && group_datums_eq(ext, ngroup_key_dims, &b.out_vals, &b.out_nulls, vals, nulls)
+                .map_err(|e| crate::status_of(err, Err(e)))?
         {
             return Ok(Some(idx));
         }
@@ -465,7 +445,9 @@ fn count_dim_distinct(
             *inexact = true;
             return Ok(false);
         };
-        if !prepare_gone_checked(sc, prep.span, inexact, &mut *err)? {
+        if !prepare_gone_checked(sc, prep.span, inexact)
+            .map_err(|e| crate::status_of(&mut *err, Err(e)))?
+        {
             return Ok(false);
         }
         let ngd = info.ngroup_dims.max(0) as usize;
@@ -511,8 +493,8 @@ fn count_dim_distinct(
                             &mut rvals,
                             &mut rnulls,
                             inexact,
-                            &mut *err,
-                        )?
+                        )
+                        .map_err(|e| crate::status_of(&mut *err, Err(e)))?
                     {
                         continue;
                     }
@@ -642,8 +624,9 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
                     return Ok(None);
                 }
                 let ok = match_and_resolve_dim_cell(
-                    sp, sc, dx, ext, rv.keys, &dim_slot, true, rvals, rnulls, inex, &mut *err,
-                )?;
+                    sp, sc, dx, ext, rv.keys, &dim_slot, true, rvals, rnulls, inex,
+                )
+                .map_err(|e| crate::status_of(&mut *err, Err(e)))?;
                 Ok(ok.then_some(rv))
             };
         for i in 0..sd.ngroups {

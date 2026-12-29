@@ -442,19 +442,16 @@ pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut 
             mem_n,
             m_buf.as_mut_ptr(),
         );
-        pg_rs_call(p.rel, |eb| {
+        crate::pg_try_fn(p.rel, || {
             for i in 0..n as usize {
                 let (mut key, mut multi) = (0i64, false);
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_rs_f2a_spm_primary_key(pm, m_buf[i], &mut multi, &mut key)
-                ));
+                sift_rs_f2a_spm_primary_key(pm, m_buf[i], &mut multi, &mut key)?;
                 *out.add(i) = CEntHome {
                     entity_id: m_buf[i],
                     home: key,
                 };
             }
-            SiftStatus::Ok
+            Ok(())
         });
         n
     }
@@ -533,27 +530,18 @@ pub(crate) unsafe extern "C" fn ent_owns_count(
             );
         }
         let mut owners = 0u32;
-        pg_rs_call((*p_ptr).rel, |eb| {
+        crate::pg_try_fn((*p_ptr).rel, || {
             let mut it: SiftScopeOwnersC = core::mem::zeroed();
-            crate::try_status!(crate::status_of(
-                eb,
-                sift_rs_f2a_spm_owners(pm_ptr, member, &mut it)
-            ));
+            sift_rs_f2a_spm_owners(pm_ptr, member, &mut it)?;
             if it.end - it.pos <= u64::from(nkeys) {
                 while !(semi && owners > 0) {
                     let (mut ord, mut has) = (0u32, false);
-                    crate::try_status!(crate::status_of(
-                        eb,
-                        sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has)
-                    ));
+                    sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has)?;
                     if !has {
                         break;
                     }
                     let mut k = 0i64;
-                    crate::try_status!(crate::status_of(
-                        eb,
-                        sift_rs_f2a_spm_key_of(pm_ptr, ord, &mut k)
-                    ));
+                    sift_rs_f2a_spm_key_of(pm_ptr, ord, &mut k)?;
                     if sift_rs_f2b_i64_in_sorted(
                         sift_pg_base::guard::opt_slice(keys, nkeys as usize),
                         k,
@@ -567,16 +555,13 @@ pub(crate) unsafe extern "C" fn ent_owns_count(
                         break;
                     }
                     let mut hit = false;
-                    crate::try_status!(crate::status_of(
-                        eb,
-                        sift_rs_f2a_spm_owns_key(pm_ptr, member, *keys.add(j), &mut hit)
-                    ));
+                    sift_rs_f2a_spm_owns_key(pm_ptr, member, *keys.add(j), &mut hit)?;
                     if hit {
                         owners += 1;
                     }
                 }
             }
-            SiftStatus::Ok
+            Ok(())
         });
         owners
     }

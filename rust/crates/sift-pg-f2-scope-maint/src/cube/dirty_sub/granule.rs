@@ -105,8 +105,8 @@ pub(super) unsafe fn collect_granule_contrib(
             && (!outr.has_time || !has_rows_cb)
             && has_cube_cb
         {
-            let gran_cx =
-                crate::f2::cube::create_temp_mcxt(c"scope subtract granule".as_ptr(), err)?;
+            let gran_cx = crate::f2::cube::create_temp_mcxt(c"scope subtract granule".as_ptr())
+                .map_err(|e| crate::status_of(err, Err(e)))?;
             let mut gc = SiftScopeGranCubeC::default();
             let st = crate::status_of(
                 err,
@@ -147,7 +147,8 @@ pub(super) unsafe fn collect_granule_contrib(
         if !has_rows_cb {
             return Ok(false);
         }
-        let gran_cx = crate::f2::cube::create_temp_mcxt(c"scope subtract granule".as_ptr(), err)?;
+        let gran_cx = crate::f2::cube::create_temp_mcxt(c"scope subtract granule".as_ptr())
+            .map_err(|e| crate::status_of(err, Err(e)))?;
         let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
         let rows = {
             let p = &raw mut rows;

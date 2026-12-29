@@ -174,9 +174,10 @@ pub unsafe fn sift_f2a_call_void_cb(
     cb: *const c_void,
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        cube::sift_pg_cube_value_15_0(cb.cast_mut(), arg, err)
-    })
+    unsafe {
+        let f: unsafe extern "C" fn(*mut u8) = crate::cast_fn_ptr(cb);
+        sift_pg_base::pg::pg_try_call(|| f(arg.cast()))
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_map_meas_read(
@@ -463,15 +464,11 @@ pub unsafe fn sift_f2a_gran_source_cube(
     gran_cx: *mut HostMemCtx,
     gc: *mut SiftScopeGranCubeC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        cube::sift_pg_cube_memory_context_switch_to_12_1(
-            src.cast_mut().cast(),
-            gc.cast(),
-            gran_cx.cast(),
-            gidx,
-            err,
-        )
-    })
+    unsafe {
+        let f: unsafe extern "C" fn(*mut u8, u32, *mut SiftScopeGranCubeC) =
+            crate::cast_fn_ptr((*src).cube);
+        super::build::gran_src_in_ctx(gran_cx, || f((*src).arg.cast(), gidx, gc))
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_gran_source_rows(
@@ -481,16 +478,15 @@ pub unsafe fn sift_f2a_gran_source_rows(
     rows: *mut SiftScopeRowsFullC,
     map_out: *mut *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        cube::sift_pg_cube_memory_context_switch_to_12_2(
-            src.cast_mut().cast(),
-            rows.cast(),
-            gran_cx.cast(),
-            map_out.cast(),
-            gidx,
-            err,
-        )
-    })
+    unsafe {
+        let f: unsafe extern "C" fn(
+            *mut c_void,
+            u32,
+            *mut SiftScopeRowsFullC,
+            *mut *const SiftScopeDictMapC,
+        ) = crate::cast_fn_ptr((*src).rows);
+        super::build::gran_src_in_ctx(gran_cx, || f((*src).arg, gidx, rows, map_out))
+    }
 }
 #[inline]
 pub unsafe fn sift_f2a_spec_sub_info(

@@ -114,7 +114,9 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                 ok = false;
                 break;
             }
-            match mpost_read_hdr(&mr.member_postings, &mut sh, None, err) {
+            match mpost_read_hdr(&mr.member_postings, &mut sh, None)
+                .map_err(|e| crate::status_of(err, Err(e)))
+            {
                 Ok(true) => {}
                 Ok(false) => {
                     ok = false;
@@ -188,8 +190,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                 ),
             );
         }
-        let mut eb_close = SiftErrBuf::default();
-        let _ = crate::status_of(&mut eb_close, sift_rs_f2a_mpost_close(acc));
+        let _ = sift_rs_f2a_mpost_close(acc);
         free_job_tmp(srcs, metas);
         crate::try_status!(status);
         *ok_out = ok;
@@ -258,7 +259,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                 if !chk {
                     return Ok(false);
                 }
-                mpost_read_hdr(sec, hdr, None, err)
+                mpost_read_hdr(sec, hdr, None).map_err(|e| crate::status_of(err, Err(e)))
             };
         if has_old {
             match check_and_read_hdr(&oldr.member_postings, &mut oh) {
@@ -339,11 +340,9 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             let (mut l, mut r) = (0u32, h.nparts);
             while l < r {
                 let m = l + ((r - l) >> 1);
-                *out = crate::f2::cube::read_pod(
-                    ptr::from_ref(sec),
-                    h.parts_off + u64::from(m) * psz,
-                    err,
-                )?;
+                *out =
+                    crate::f2::cube::read_pod(ptr::from_ref(sec), h.parts_off + u64::from(m) * psz)
+                        .map_err(|e| crate::status_of(err, Err(e)))?;
                 match out.part_id.cmp(&pid) {
                     core::cmp::Ordering::Less => l = m + 1,
                     core::cmp::Ordering::Greater => r = m,
@@ -450,7 +449,9 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                             );
                             if status.is_ok() && tmp_sec.len > 0 {
                                 let mut th = SiftMemberPostHdrC::default();
-                                match mpost_read_hdr(&tmp_sec, &mut th, None, err) {
+                                match mpost_read_hdr(&tmp_sec, &mut th, None)
+                                    .map_err(|e| crate::status_of(err, Err(e)))
+                                {
                                     Ok(true) => {
                                         for ti in 0..th.nparts {
                                             let mut tp = SiftMemberPostPartC::default();
@@ -485,15 +486,10 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                                     Err(st) => status = st,
                                 }
                             }
-                            let mut eb_tp = SiftErrBuf::default();
-                            let _ = crate::status_of(
-                                &mut eb_tp,
-                                sift_f2a_scpool_close(tmp_pool.as_mut_ptr().cast(), false),
-                            );
+                            let _ = sift_f2a_scpool_close(tmp_pool.as_mut_ptr().cast(), false);
                         }
                     }
-                    let mut eb_ac = SiftErrBuf::default();
-                    let _ = crate::status_of(&mut eb_ac, sift_rs_f2a_mpost_close(acc));
+                    let _ = sift_rs_f2a_mpost_close(acc);
                 }
             }
             pfree(new_pl.spans);
@@ -501,8 +497,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
         if status.is_ok() && ok && w.nparts > 0 {
             status = crate::status_of(err, sift_rs_f2a_mpost_mw_serialize(w, out_pool, out_sec));
         }
-        let mut eb_close = SiftErrBuf::default();
-        let _ = crate::status_of(&mut eb_close, sift_rs_f2a_mpost_mw_close(w));
+        let _ = sift_rs_f2a_mpost_mw_close(w);
         crate::try_status!(status);
         *ok_out = ok;
         SiftStatus::Ok

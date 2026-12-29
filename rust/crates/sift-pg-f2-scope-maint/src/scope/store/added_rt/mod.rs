@@ -93,15 +93,12 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
     hr: &mut bool,
     rb: *mut SiftScopeL2RootC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let sc = &*sc_ptr;
         let p = &*sc.entity.arg;
         let (rs, mut r) = (rb, ptr::null());
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, rs, ptr::null_mut(), &mut r),
-        );
-        sift_pg_base::try_status!(st);
+        let st = sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, rs, ptr::null_mut(), &mut r);
+        st?;
         *ch = sc.changed;
         *nch = sc.nchanged;
         if !p.key_edits.is_null() && p.nkey_edits > 0 {
@@ -122,8 +119,8 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
         if !r.is_null() && r != rs {
             *rs = *r;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
     sc_ptr: *mut CScopeHandle,

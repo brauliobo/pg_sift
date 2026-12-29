@@ -602,7 +602,7 @@ pub unsafe fn two_scope_emit_groups(
             {
                 Ok(c) => c,
                 Err(st) => {
-                    let _ = crate::status_of(err, drop_tuple_slot(probe_slot));
+                    let _ = drop_tuple_slot(probe_slot);
                     return Err(st);
                 }
             };
@@ -611,7 +611,7 @@ pub unsafe fn two_scope_emit_groups(
             Ok(cx) => cx,
             Err(st) => {
                 if !probe_slot.is_null() {
-                    let _ = crate::status_of(err, drop_tuple_slot(probe_slot));
+                    let _ = drop_tuple_slot(probe_slot);
                 }
                 if !spine_cx.is_null() {
                     let _ = free_expression_context(spine_cx, err);
@@ -746,7 +746,7 @@ pub unsafe fn two_scope_emit_groups(
             }
         }
         if !probe_slot.is_null() {
-            let _ = crate::status_of(err, drop_tuple_slot(probe_slot));
+            let _ = drop_tuple_slot(probe_slot);
         }
         if !spine_cx.is_null() {
             let _ = free_expression_context(spine_cx, err);

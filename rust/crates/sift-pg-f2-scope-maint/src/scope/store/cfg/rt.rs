@@ -841,33 +841,26 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_col(
     att: i16,
     out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let st = unsafe { &*st_ptr.cast::<CF2Store>() };
-        let l = unsafe { sift_f2b_hook_cfg_fact_leaf(rel.cast(), st_ptr.cast(), att) };
-        let bad = if l < 0 {
-            true
-        } else {
-            let d = unsafe { &*(*st.schema).cols.add(l as usize) };
-            d.attno == 0
-                || (!d.path.is_null() && unsafe { *d.path != 0 })
-                || (d.flags
-                    & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE | SIFT_COLD_LOSSY | SIFT_COLD_NOIMAGE))
-                    != 0
-                || d.kind != SIFT_COLK_SCALAR
-                || d.store == SIFT_COLS_VAR
-        };
-        if bad {
-            let s = CString::new(att.to_string()).unwrap();
-            return unsafe {
-                crate::status_of(
-                    &mut *err,
-                    sift_pg_bad_opt_err(c"WHERE column".as_ptr(), s.as_ptr()),
-                )
-            };
-        }
-        *out = l;
-        SiftStatus::Ok
-    })
+    let st = unsafe { &*st_ptr.cast::<CF2Store>() };
+    let l = unsafe { sift_f2b_hook_cfg_fact_leaf(rel.cast(), st_ptr.cast(), att) };
+    let bad = if l < 0 {
+        true
+    } else {
+        let d = unsafe { &*(*st.schema).cols.add(l as usize) };
+        d.attno == 0
+            || (!d.path.is_null() && unsafe { *d.path != 0 })
+            || (d.flags
+                & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE | SIFT_COLD_LOSSY | SIFT_COLD_NOIMAGE))
+                != 0
+            || d.kind != SIFT_COLK_SCALAR
+            || d.store == SIFT_COLS_VAR
+    };
+    if bad {
+        let s = CString::new(att.to_string()).unwrap();
+        return unsafe { sift_pg_bad_opt_err(c"WHERE column".as_ptr(), s.as_ptr()) };
+    }
+    *out = l;
+    Ok(())
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_init(

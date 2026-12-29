@@ -6,31 +6,21 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
     max: u32,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         sift_f2a_phase_visit_pck2(4);
         *n_out = 0;
         let (mut h, mut hok) = (SiftPairCkptV2HdrC::default(), false);
-        let st = crate::status_of(err, sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut hok));
+        let st = sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut hok);
         if !st.is_ok() || !hok || h.nblocks == 0 {
             return st;
         }
         let (mut bidx, mut blk, mut found) = (0u64, SiftPairBlockV2C::default(), false);
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_pck2_find_block(s, &h, member, &mut bidx, &mut blk, &mut found),
-        );
+        let st = sift_rs_f2a_pck2_find_block(s, &h, member, &mut bidx, &mut blk, &mut found);
         if !st.is_ok() || !found {
             return st;
         }
-        let (owned, raw) = match crate::f2::cube::bytes_view(
-            s,
-            h.data_off + blk.data_off,
-            u64::from(blk.data_len),
-            err,
-        ) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (owned, raw) =
+            crate::f2::cube::bytes_view(s, h.data_off + blk.data_off, u64::from(blk.data_len))?;
         let mut cur = WireCurC::from_raw(raw, blk.data_len as usize);
         let mut cur_mem = blk.first_member;
         let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
@@ -64,7 +54,7 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
                 }
                 pfree(owned);
                 *n_out = total.min(u64::from(u32::MAX)) as u32;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             if cur_mem > member {
                 break;
@@ -80,8 +70,8 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
             }
         }
         pfree(owned);
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 /* ---- Streaming Iterators (Pck2Iter, SpmIter, RouteIter) ---- */
 struct Pck2IterState {

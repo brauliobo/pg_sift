@@ -1,8 +1,8 @@
 use super::INVALID_BLOCK_NUMBER;
 use super::pack_open::CSiftManifestScopeRef;
 use super::pg_leaf::{
-    sift_host_pg_mcxt_delete, sift_pg_manifest_new_gen, sift_pg_mcxt_switch, sift_pg_part_open,
-    sift_pg_part_open_desc, sift_pg_part_read_sec, sift_pg_part_section,
+    sift_pg_manifest_new_gen, sift_pg_mcxt_switch, sift_pg_part_open, sift_pg_part_open_desc,
+    sift_pg_part_read_sec, sift_pg_part_section,
 };
 use super::scan_storage::sift_rs_f2b_write_sections;
 use crate::f2::consts::{
@@ -54,21 +54,10 @@ unsafe extern "C" fn rw_cb(a: *mut c_void) {
     let w = unsafe { &*a.cast::<RWrArg>() };
     let mut rf = CSiftManifestScopeRef::default();
     unsafe {
-        crate::pg_status(w.ix.cast(), |eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_write_sections(
-                    w.ix.cast(),
-                    0,
-                    w.secs,
-                    w.ns,
-                    w.gen_id,
-                    w.nr,
-                    w.nd,
-                    &mut rf,
-                ),
-            )
-        });
+        crate::pg_try_rs(
+            w.ix.cast(),
+            sift_rs_f2b_write_sections(w.ix.cast(), 0, w.secs, w.ns, w.gen_id, w.nr, w.nd, &mut rf),
+        );
     }
 }
 fn raise_cut(p: *const sift_pg_col::host::types::CSiftPart, hw: u32, cut: &mut u32) -> bool {
@@ -138,60 +127,42 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
     sg: u64,
     moved_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        *moved_out = false;
-        let prev = unsafe { &*prev_ptr.cast::<SiftDerivedLedger>() };
-        let mut has_cow = false;
-        for i in 0..prev.n {
-            let mut r = SiftDerivedRecord::default();
-            crate::try_status!(unsafe {
-                crate::status_of(err, sift_pg_derived_get(prev, i, &mut r))
-            });
-            if r.link.derived_gen != 0 {
-                let mut pt = ptr::null_mut();
-                let st = unsafe {
-                    crate::status_of(
-                        err,
-                        sift_pg_part_open_desc(ix.cast(), (&raw const r.part).cast(), 0, &mut pt),
-                    )
-                };
-                sift_pg_base::try_status!(st);
-                if !unsafe { sift_pg_part_section(pt, SEC_SCOPE_COW_DIR) }.is_null() {
-                    has_cow = true;
-                    break;
-                }
+    *moved_out = false;
+    let prev = unsafe { &*prev_ptr.cast::<SiftDerivedLedger>() };
+    let mut has_cow = false;
+    for i in 0..prev.n {
+        let mut r = SiftDerivedRecord::default();
+        unsafe { sift_pg_derived_get(prev, i, &mut r) }?;
+        if r.link.derived_gen != 0 {
+            let mut pt = ptr::null_mut();
+            let st = unsafe {
+                sift_pg_part_open_desc(ix.cast(), (&raw const r.part).cast(), 0, &mut pt)
+            };
+            st?;
+            if !unsafe { sift_pg_part_section(pt, SEC_SCOPE_COW_DIR) }.is_null() {
+                has_cow = true;
+                break;
             }
         }
-        if !has_cow {
-            return unsafe {
-                crate::status_of(
-                    err,
-                    sift_pg_derived_move_idle_tail(ix, prev, guard, sg, moved_out),
-                )
-            };
-        }
-        let hw = unsafe { sift_pg_col_meta_high_water(ix.cast()) };
-        let dm = prev.nblocks.max(1) as u32;
-        let (cx, old_cx) = match unsafe {
-            super::pg_leaf::enter_temp_mcxt(c"sift scope tail relocate".as_ptr(), err)
-        } {
+    }
+    if !has_cow {
+        return unsafe { sift_pg_derived_move_idle_tail(ix, prev, guard, sg, moved_out) };
+    }
+    let hw = unsafe { sift_pg_col_meta_high_water(ix.cast()) };
+    let dm = prev.nblocks.max(1) as u32;
+    let (cx, old_cx) =
+        match unsafe { super::pg_leaf::enter_temp_mcxt(c"sift scope tail relocate".as_ptr()) } {
             Ok(v) => v,
-            Err(st) => return st,
+            Err(e) => return Err(e),
         };
-        let mut moved = false;
-        let st = unsafe {
-            crate::status_of(
-                err,
-                relocate_tail_in_cx(ix, prev, guard, sg, hw, dm, &mut moved),
-            )
-        };
-        let _ = unsafe { sift_pg_mcxt_switch(old_cx.cast()) };
-        let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), err) };
-        if st == SiftStatus::Ok {
-            *moved_out = moved;
-        }
-        st
-    })
+    let mut moved = false;
+    let st = unsafe { relocate_tail_in_cx(ix, prev, guard, sg, hw, dm, &mut moved) };
+    let _ = unsafe { sift_pg_mcxt_switch(old_cx.cast()) };
+    unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast()) };
+    if st.is_ok() {
+        *moved_out = moved;
+    }
+    st
 }
 unsafe fn relocate_tail_in_cx(
     ix: *mut sift_abi::HostRel,

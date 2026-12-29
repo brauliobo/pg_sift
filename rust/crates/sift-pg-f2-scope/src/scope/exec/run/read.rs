@@ -229,13 +229,11 @@ pub(crate) unsafe fn emit_empty_map(
     emit_fn: *const c_void,
     arg: *mut PgCustomScanState,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        if unsafe { crate::scope::exec::run::abi::spec_is_scalar(sp) } {
-            unsafe { crate::status_of(err, pg_scope_emit_zero_map(sp, key, emit_fn, arg)) }
-        } else {
-            SiftStatus::Ok
-        }
-    })
+    if unsafe { crate::scope::exec::run::abi::spec_is_scalar(sp) } {
+        unsafe { pg_scope_emit_zero_map(sp, key, emit_fn, arg) }
+    } else {
+        Ok(())
+    }
 }
 pub(crate) unsafe fn pg_scope_emit_zero_map(
     sp: *const CScopeSpec,
@@ -329,18 +327,8 @@ pub(crate) unsafe fn pg_scope_prepare_gone(
     span: ScopeSpanC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let sv = unsafe { scope_view(sc) };
-        unsafe {
-            crate::guard::run_ffi(err, || {
-                crate::f2::scope::store::over::dv::sift_rs_f2b_prepare_gone(
-                    sv.parts,
-                    to_f2b_span(span),
-                    ok_out,
-                )
-            })
-        }
-    })
+    let sv = unsafe { scope_view(sc) };
+    crate::f2::scope::store::over::dv::sift_rs_f2b_prepare_gone(sv.parts, to_f2b_span(span), ok_out)
 }
 pub(crate) unsafe fn pg_scope_read_ent_cube_impl(
     sc: *mut HostScope,

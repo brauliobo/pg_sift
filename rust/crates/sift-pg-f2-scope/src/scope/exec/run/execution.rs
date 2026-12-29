@@ -146,39 +146,31 @@ pub(crate) unsafe fn pg_merge_ctx_new(
     }
 }
 pub(crate) unsafe fn pg_merge_ctx_free(mut ptr: *mut u8) {
-    let mut eb = SiftErrBuf::uninit_header();
     let _ = unsafe {
-        crate::status_of(
-            eb.as_mut_ptr(),
-            f2s_pg_merge_op(
-                &mut ptr,
-                0,
-                false,
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            ),
+        f2s_pg_merge_op(
+            &mut ptr,
+            0,
+            false,
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
         )
     };
 }
 unsafe fn merge_ctx_ptrs(mut ptr: *mut u8) -> [*mut u8; 3] {
     let mut out = [ptr::null_mut(); 3];
-    let mut eb = SiftErrBuf::uninit_header();
     let _ = unsafe {
-        crate::status_of(
-            eb.as_mut_ptr(),
-            f2s_pg_merge_op(
-                &mut ptr,
-                1,
-                false,
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                out.as_mut_ptr(),
-                ptr::null_mut(),
-            ),
+        f2s_pg_merge_op(
+            &mut ptr,
+            1,
+            false,
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            out.as_mut_ptr(),
+            ptr::null_mut(),
         )
     };
     out

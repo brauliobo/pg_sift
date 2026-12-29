@@ -34,7 +34,7 @@ use crate::f2::cube::wire::{
     put_leaf_ext_top2, put_mm, put_pod, put_time_counts, put_u8, put_var, require_lz4,
     scope_inner_lz4, si_append, wire_mm_len, wire_unzig, wire_unzig128, wire_zig,
 };
-use crate::f2::cube::{palloc, pfree, set_err};
+use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
@@ -266,13 +266,12 @@ pub(crate) unsafe fn scube_write_ex_vec(
     opt: *mut SiftOptWritersC,
     top2_min_rows: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if a.partial {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope cube: refusing to serialize partially loaded cube",
-            );
+            ));
         }
         let ext_dsets = !opt.is_null() && a.shape.ndsets > 0;
         let ext_groups = !opt.is_null() && (a.shape.ndims > 0 || a.shape.nrollups > 0);
@@ -405,19 +404,13 @@ pub(crate) unsafe fn scube_write_ex_vec(
             if ext_dsets && dmask != 0 {
                 let mut f = Vec::new();
                 put_dset_frame_vec(&mut f, a, dmask);
-                let ord = sift_pg_base::try_status!(
-                    value,
-                    opt_stream_append_inner(&mut opt_ref.dset, &f, err)
-                );
+                let ord = opt_stream_append_inner(&mut opt_ref.dset, &f)?;
                 put_var(out, u64::from(ord));
             }
             if ext_groups && gmask != 0 {
                 let mut f = Vec::new();
                 put_group_frame_vec(&mut f, a, gmask, wire_bin_meas, ext_mode);
-                let ord = sift_pg_base::try_status!(
-                    value,
-                    opt_stream_append_inner(&mut opt_ref.group, &f, err)
-                );
+                let ord = opt_stream_append_inner(&mut opt_ref.group, &f)?;
                 put_var(out, u64::from(ord));
             }
         } else if a.shape.ndsets > 0 {
@@ -425,8 +418,8 @@ pub(crate) unsafe fn scube_write_ex_vec(
                 put_one_dset_vec(out, a, d);
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_scube_write_ex(
     out: *mut c_void,
@@ -434,14 +427,11 @@ pub unsafe fn sift_rs_f2a_scube_write_ex(
     opt: *mut SiftOptWritersC,
     top2_min_rows: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut buf = Vec::new();
-        crate::try_status!(crate::status_of(
-            err,
-            scube_write_ex_vec(&mut buf, &*a, opt, top2_min_rows)
-        ));
-        si_append(out, &buf, err)
-    })
+        scube_write_ex_vec(&mut buf, &*a, opt, top2_min_rows)?;
+        si_append(out, &buf)
+    }
 }
 pub unsafe fn sift_rs_f2a_scube_write_opt(
     out: *mut c_void,
