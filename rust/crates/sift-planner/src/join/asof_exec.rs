@@ -7,8 +7,7 @@ pub(crate) use crate::hybrid_scan::OID_TIMESTAMP;
 use core::cmp::Ordering;
 use sift_abi::pg::TIMESTAMPTZOID;
 
-use crate::join::exec::CSiftAsofStats;
-use crate::join::exec::SIFT_ASOF_BACKWARD;
+use crate::join::exec::{CSiftAsofStats, SIFT_ASOF_BACKWARD};
 use crate::unnest_exec::opt_bit_at;
 
 pub(crate) const BT_LESS_STRAT: i32 = 1;

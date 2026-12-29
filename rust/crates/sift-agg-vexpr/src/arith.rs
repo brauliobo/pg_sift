@@ -142,6 +142,38 @@ fn arith_signed<T: CheckedInt>(
     }
 }
 
+fn eval_i16_op(op: VecOpCode, x: i64, y: i64) -> Result<i32, VexprErrKind> {
+    let res = match op {
+        VecOpCode::Add => x + y,
+        VecOpCode::Sub => x - y,
+        VecOpCode::Mul => x * y,
+        VecOpCode::Div => {
+            if y == 0 {
+                return Err(VexprErrKind::DivisionByZero);
+            }
+            if y == -1 && x == i64::from(i16::MIN) {
+                return Err(VexprErrKind::Int2OutOfRange);
+            }
+            x / y
+        }
+        VecOpCode::Mod => {
+            if y == 0 {
+                return Err(VexprErrKind::DivisionByZero);
+            }
+            if y == -1 {
+                return Ok(0);
+            }
+            x % y
+        }
+        VecOpCode::Neg => -x,
+        VecOpCode::Abs => x.abs(),
+    };
+    if res < i64::from(i16::MIN) || res > i64::from(i16::MAX) {
+        return Err(VexprErrKind::Int2OutOfRange);
+    }
+    Ok(res as i32)
+}
+
 /// Checked `i16` (stored in `i32` lanes) arithmetic matching PG `int2*` semantics.
 pub fn arith_i16(
     op: VecOpCode,
@@ -158,42 +190,13 @@ pub fn arith_i16(
         let i = usize::from(r);
         let x = i64::from(a[i]);
         let y = i64::from(b.map_or(imm, |bs| bs[i]));
-        let res = match op {
-            VecOpCode::Add => x + y,
-            VecOpCode::Sub => x - y,
-            VecOpCode::Mul => x * y,
-            VecOpCode::Div => {
-                if y == 0 {
-                    fail.record(u32::from(r), VexprErrKind::DivisionByZero);
-                    out[i] = 0;
-                    continue;
-                }
-                if y == -1 && x == i64::from(i16::MIN) {
-                    fail.record(u32::from(r), VexprErrKind::Int2OutOfRange);
-                    out[i] = 0;
-                    continue;
-                }
-                x / y
+        match eval_i16_op(op, x, y) {
+            Ok(v) => out[i] = v,
+            Err(kind) => {
+                fail.record(u32::from(r), kind);
+                out[i] = 0;
             }
-            VecOpCode::Mod => {
-                if y == 0 {
-                    fail.record(u32::from(r), VexprErrKind::DivisionByZero);
-                    out[i] = 0;
-                    continue;
-                }
-                if y == -1 {
-                    out[i] = 0;
-                    continue;
-                }
-                x % y
-            }
-            VecOpCode::Neg => -x,
-            VecOpCode::Abs => x.abs(),
-        };
-        if res < i64::from(i16::MIN) || res > i64::from(i16::MAX) {
-            fail.record(u32::from(r), VexprErrKind::Int2OutOfRange);
         }
-        out[i] = res as i32;
     }
 }
 
@@ -239,99 +242,59 @@ trait CheckedFloat: Copy {
     fn f_abs(self) -> Self;
 }
 
-impl CheckedFloat for f32 {
-    #[inline]
-    fn from_f64(x: f64) -> Self {
-        x as Self
-    }
-    #[inline]
-    fn to_f64(self) -> f64 {
-        f64::from(self)
-    }
-    #[inline]
-    fn is_zero(self) -> bool {
-        self == 0.0
-    }
-    #[inline]
-    fn is_inf(self) -> bool {
-        self.is_infinite()
-    }
-    #[inline]
-    fn is_nan_val(self) -> bool {
-        self.is_nan()
-    }
-    #[inline]
-    fn f_add(self, rhs: Self) -> Self {
-        self + rhs
-    }
-    #[inline]
-    fn f_sub(self, rhs: Self) -> Self {
-        self - rhs
-    }
-    #[inline]
-    fn f_mul(self, rhs: Self) -> Self {
-        self * rhs
-    }
-    #[inline]
-    fn f_div(self, rhs: Self) -> Self {
-        self / rhs
-    }
-    #[inline]
-    fn f_neg(self) -> Self {
-        -self
-    }
-    #[inline]
-    fn f_abs(self) -> Self {
-        self.abs()
-    }
+macro_rules! impl_checked_float {
+    ($t:ty) => {
+        impl CheckedFloat for $t {
+            #[inline]
+            fn from_f64(x: f64) -> Self {
+                x as Self
+            }
+            #[inline]
+            fn to_f64(self) -> f64 {
+                f64::from(self)
+            }
+            #[inline]
+            fn is_zero(self) -> bool {
+                self == 0.0
+            }
+            #[inline]
+            fn is_inf(self) -> bool {
+                self.is_infinite()
+            }
+            #[inline]
+            fn is_nan_val(self) -> bool {
+                self.is_nan()
+            }
+            #[inline]
+            fn f_add(self, rhs: Self) -> Self {
+                self + rhs
+            }
+            #[inline]
+            fn f_sub(self, rhs: Self) -> Self {
+                self - rhs
+            }
+            #[inline]
+            fn f_mul(self, rhs: Self) -> Self {
+                self * rhs
+            }
+            #[inline]
+            fn f_div(self, rhs: Self) -> Self {
+                self / rhs
+            }
+            #[inline]
+            fn f_neg(self) -> Self {
+                -self
+            }
+            #[inline]
+            fn f_abs(self) -> Self {
+                self.abs()
+            }
+        }
+    };
 }
 
-impl CheckedFloat for f64 {
-    #[inline]
-    fn from_f64(x: f64) -> Self {
-        x
-    }
-    #[inline]
-    fn to_f64(self) -> f64 {
-        self
-    }
-    #[inline]
-    fn is_zero(self) -> bool {
-        self == 0.0
-    }
-    #[inline]
-    fn is_inf(self) -> bool {
-        self.is_infinite()
-    }
-    #[inline]
-    fn is_nan_val(self) -> bool {
-        self.is_nan()
-    }
-    #[inline]
-    fn f_add(self, rhs: Self) -> Self {
-        self + rhs
-    }
-    #[inline]
-    fn f_sub(self, rhs: Self) -> Self {
-        self - rhs
-    }
-    #[inline]
-    fn f_mul(self, rhs: Self) -> Self {
-        self * rhs
-    }
-    #[inline]
-    fn f_div(self, rhs: Self) -> Self {
-        self / rhs
-    }
-    #[inline]
-    fn f_neg(self) -> Self {
-        -self
-    }
-    #[inline]
-    fn f_abs(self) -> Self {
-        self.abs()
-    }
-}
+impl_checked_float!(f32);
+impl_checked_float!(f64);
 
 fn arith_float_generic<F: CheckedFloat>(
     op: VecOpCode,

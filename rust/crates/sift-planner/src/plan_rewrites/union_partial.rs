@@ -2,15 +2,9 @@
 //! rewrites an aggregate (or `SELECT DISTINCT`) over a `UNION ALL` subquery or
 //! single-ref CTE into partial aggregates pushed into each arm and combined above.
 
-use sift_abi::pg::BOOLOID;
-use sift_abi::pg::FLOAT4OID;
-use sift_abi::pg::FLOAT8OID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::NUMERICOID;
-use sift_abi::pg::TEXTOID;
-use sift_abi::pg::VARCHAROID;
+use sift_abi::pg::{
+    BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, VARCHAROID,
+};
 use std::collections::{BTreeSet, HashSet};
 
 use super::{
@@ -332,7 +326,7 @@ fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
                 break;
             }
         }
-        if setop == 0 || host.ext0(UP_HAS_CTE_REF, setop, 0, 0)?[0] != 0 {
+        if setop == 0 || host.ext1(UP_HAS_CTE_REF, setop)? != 0 {
             return Ok(false);
         }
     } else {
@@ -382,7 +376,7 @@ fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
                 && v.varno == rti
                 && v.attno > 0
                 && discriminates(host, sh.rtable, &arms, col_types, col_colls, v.attno)?
-                && host.ext0(UP_KEY_IN_ALL_SETS, q, u64::from(sgref), 0)?[0] != 0
+                && host.ext2(UP_KEY_IN_ALL_SETS, q, u64::from(sgref))? != 0
             {
                 disjoint = true;
                 break;
@@ -482,8 +476,8 @@ fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
             part_at.push(-1);
         } else if kind == PartialKind::Avg {
             part_at.push(parts.len() as i32);
-            parts.push(host.ext0(UP_PART_OF, a, 0, 0)?[0]);
-            parts.push(host.ext0(UP_PART_OF, a, 0, 1)?[0]);
+            parts.push(host.ext1(UP_PART_OF, a)?);
+            parts.push(host.ext_u64(UP_PART_OF, a, 0, 1)?);
         } else {
             part_at.push(parts.len() as i32);
             parts.push(a);
@@ -516,7 +510,7 @@ fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
                     &[rti as i32, (keys.len() + 1) as i32, dm[1] as i32, 0],
                     &mut [],
                 )?[0];
-                host.ext0(UP_BUILD_COMBINED, a, v, 0)?[0]
+                host.ext2(UP_BUILD_COMBINED, a, v)?
             }
             PartialKind::Avg => {
                 let s0 = host.ext0(UP_BUILD_COMBINED, parts[at as usize], u64::from(rti), attno)?;
@@ -541,7 +535,7 @@ fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
                     &mut [],
                 )?[0]
             }
-            PartialKind::Same => host.ext0(UP_BUILD_COMBINED, a, u64::from(rti), -attno)?[0],
+            PartialKind::Same => host.ext_u64(UP_BUILD_COMBINED, a, u64::from(rti), -attno)?,
             PartialKind::Sum => {
                 let ov = host.ext0(UP_BUILD_COMBINED, a, u64::from(rti), attno)?;
                 let atype = host.br0(BR_NODE_META, a, 0, 0)?[0];

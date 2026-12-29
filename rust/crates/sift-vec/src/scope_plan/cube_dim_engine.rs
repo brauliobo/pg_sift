@@ -3,56 +3,16 @@
 
 use crate::scope_plan::ScopeHost;
 
-use crate::scope_plan::AGG_AVG;
-use crate::scope_plan::AGG_COUNT;
-use crate::scope_plan::AGG_COUNT_STAR;
-use crate::scope_plan::AGG_MAX;
-use crate::scope_plan::AGG_MIN;
-use crate::scope_plan::AGG_SUM;
-use crate::scope_plan::LAYOUT_LC_STR_CAP;
-use crate::scope_plan::LC_FLT_EQ;
-use crate::scope_plan::LC_FLT_IS_NOT_NULL;
-use crate::scope_plan::LC_FLT_IS_NULL;
-use crate::scope_plan::LC_FLT_NE;
-use crate::scope_plan::MAX_LC_FILTERS;
-use crate::scope_plan::OID_INT8;
-use crate::scope_plan::OID_TEXT;
-use crate::scope_plan::OID_TEXTARRAY;
-use crate::scope_plan::SE_CHECK_INTERRUPTS;
-use crate::scope_plan::SE_COLL_DET;
-use crate::scope_plan::SE_COLL_IS_DET;
-use crate::scope_plan::SE_CONTAIN_VOLATILE;
-use crate::scope_plan::SE_EXPR_MAY_RAISE;
-use crate::scope_plan::SE_NODE_COLLS_DET;
-use crate::scope_plan::SE_OPCODE;
-use crate::scope_plan::SE_RETURNS_SET;
-use crate::scope_plan::SN_AGGREF;
-use crate::scope_plan::SN_FUNCEXPR;
-use crate::scope_plan::SN_NULLTEST;
-use crate::scope_plan::SN_OPEXPR;
-use crate::scope_plan::SN_PARAM;
-use crate::scope_plan::SN_RESTRICTINFO;
-use crate::scope_plan::SN_TLE;
-use crate::scope_plan::ST_AGGREF;
-use crate::scope_plan::ST_ALT_SUBPLAN;
-use crate::scope_plan::ST_ARRAYEXPR;
-use crate::scope_plan::ST_CONST;
-use crate::scope_plan::ST_CURRENTOF;
-use crate::scope_plan::ST_FUNCEXPR;
-use crate::scope_plan::ST_GROUPINGFUNC;
-use crate::scope_plan::ST_INT_OID_XID_LIST;
-use crate::scope_plan::ST_NEXTVALUE;
-use crate::scope_plan::ST_NULLTEST;
-use crate::scope_plan::ST_OPEXPR;
-use crate::scope_plan::ST_PARAM;
-use crate::scope_plan::ST_PHV;
-use crate::scope_plan::ST_QUERY;
-use crate::scope_plan::ST_SUBLINK;
-use crate::scope_plan::ST_SUBPLAN;
-use crate::scope_plan::ST_SUBSCRIPTING;
-use crate::scope_plan::ST_VAR;
-use crate::scope_plan::ST_WINDOWFUNC;
-use crate::scope_plan::ScopeHostExt;
+use crate::scope_plan::{
+    AGG_AVG, AGG_COUNT, AGG_COUNT_STAR, AGG_MAX, AGG_MIN, AGG_SUM, LAYOUT_LC_STR_CAP, LC_FLT_EQ,
+    LC_FLT_IS_NOT_NULL, LC_FLT_IS_NULL, LC_FLT_NE, MAX_LC_FILTERS, OID_INT8, OID_TEXT,
+    OID_TEXTARRAY, SE_CHECK_INTERRUPTS, SE_COLL_DET, SE_COLL_IS_DET, SE_CONTAIN_VOLATILE,
+    SE_EXPR_MAY_RAISE, SE_NODE_COLLS_DET, SE_OPCODE, SE_RETURNS_SET, SN_AGGREF, SN_FUNCEXPR,
+    SN_NULLTEST, SN_OPEXPR, SN_PARAM, SN_RESTRICTINFO, SN_TLE, ST_AGGREF, ST_ALT_SUBPLAN,
+    ST_ARRAYEXPR, ST_CONST, ST_CURRENTOF, ST_FUNCEXPR, ST_GROUPINGFUNC, ST_INT_OID_XID_LIST,
+    ST_NEXTVALUE, ST_NULLTEST, ST_OPEXPR, ST_PARAM, ST_PHV, ST_QUERY, ST_SUBLINK, ST_SUBPLAN,
+    ST_SUBSCRIPTING, ST_VAR, ST_WINDOWFUNC, ScopeHostExt,
+};
 
 const F_TEXTEQ: u32 = 67;
 const F_TEXTNE: u32 = 157;
@@ -199,14 +159,14 @@ pub fn run_try_list_cube<H: ScopeHost>(
             break;
         }
         let rel = h.srel(root, 100 + r)?[0];
-        if h.ext0(LC_TRY_REL_FN, root, rel, 0)?[0] != 0 {
+        if h.ext2(LC_TRY_REL_FN, root, rel)? != 0 {
             if lc_rel != 0 {
                 return Ok(false);
             }
             lc_rel = rel;
         }
     }
-    if lc_rel == 0 || h.ext0(LC_TRY_REL_FN, root, lc_rel, 1)?[0] == 0 {
+    if lc_rel == 0 || h.ext_u64(LC_TRY_REL_FN, root, lc_rel, 1)? == 0 {
         return Ok(false);
     }
     let jlen = h.srel(root, 2)?[0] as i32;
@@ -247,7 +207,7 @@ pub(crate) fn run_compile_lc_pred<H: ScopeHost>(
     if n == 0 {
         return Ok(None);
     }
-    let nflt = h.ext0(LC_VAR_COL, p, 0, 2)?[0] as usize;
+    let nflt = h.ext_u64(LC_VAR_COL, p, 0, 2)? as usize;
     if nflt >= MAX_LC_FILTERS {
         return Ok(None);
     }
@@ -347,7 +307,7 @@ pub(crate) type LcAggOut = (i32, i32, u32, i32);
 
 /// Matches `sift_agg_scope_list_cube_agg` returning `(kind, attno, arg_typid, fclause)`.
 pub fn run_lc_agg<H: ScopeHost>(h: &H, p: u64, a: u64) -> Result<Option<LcAggOut>, H::Error> {
-    let flags = h.ext0(LC_VAR_COL, p, 0, 3)?[0];
+    let flags = h.ext_u64(LC_VAR_COL, p, 0, 3)?;
     if flags == 0 {
         return Ok(None);
     }
@@ -566,7 +526,7 @@ pub fn run_map_arg_chain<H: ScopeHost>(h: &H, mut e: u64) -> Result<(u64, u64), 
                 if ks[0] == 0 {
                     return Ok((0, 0));
                 }
-                path = h.ext0(DE_LCONS_STR, ks[1], path, 0)?[0];
+                path = h.ext2(DE_LCONS_STR, ks[1], path)?;
             } else if fn_oid == F_JSONB_EXTRACT_PATH {
                 let (atag, a_in) = h.strip_relabel(a1)?;
                 let mut seg = 0u64;
@@ -578,7 +538,7 @@ pub fn run_map_arg_chain<H: ScopeHost>(h: &H, mut e: u64) -> Result<(u64, u64), 
                         if ks[0] == 0 {
                             return Ok((0, 0));
                         }
-                        seg = h.ext0(DE_LCONS_STR, ks[1], seg, 1)?[0];
+                        seg = h.ext_u64(DE_LCONS_STR, ks[1], seg, 1)?;
                     }
                 } else if atag == ST_CONST {
                     let ci = h.sconst(a_in)?;

@@ -2,11 +2,7 @@
 //! range/bound non-emptiness proving, strict-clause coverage, and retained PG
 //! guard-path selection (`src/agg/join/dim_guard.c`).
 
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::TIMESTAMPOID;
-use sift_abi::pg::TIMESTAMPTZOID;
+use sift_abi::pg::{DATEOID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 pub const PG_INT4RANGEOID: u32 = 3904;
 pub const PG_TSRANGEOID: u32 = 3908;
 pub(crate) const PG_TSTZRANGEOID: u32 = 3910;

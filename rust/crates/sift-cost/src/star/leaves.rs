@@ -2,8 +2,7 @@
 //! candidate index ordering, IOS Var validation, qual-pushdown barrier
 //! planning, and batch mask/raises bit scanning (`src/agg/star/leaves.c`).
 
-use sift_abi::agg::SVEC_BOOL;
-use sift_abi::agg::SVEC_DATUM;
+use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM};
 /// Moves `prefer_oid` (if non-zero) to the front of `oids`, removing duplicates,
 /// and returns the new length (`pick_index`).
 pub fn leaves_order_candidates(prefer_oid: u32, oids: &mut [u32], len: usize) -> usize {

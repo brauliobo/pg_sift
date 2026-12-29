@@ -1,13 +1,9 @@
 //! Safe integer, date, timestamp, and interval range algebra (`#![forbid(unsafe_code)]`).
 //!
 
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::TIMESTAMPOID;
-use sift_abi::pg::TIMESTAMPTZOID;
-use sift_abi::pg::USECS_PER_DAY;
+use sift_abi::pg::{
+    DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY,
+};
 const DATETIME_MIN_JULIAN: i32 = 0;
 const POSTGRES_EPOCH_JDATE: i32 = 2_451_545;
 const DATE_END_JULIAN: i32 = 2_147_483_494;

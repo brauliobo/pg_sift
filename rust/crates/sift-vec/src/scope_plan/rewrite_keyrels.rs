@@ -6,27 +6,12 @@ use std::collections::HashSet;
 
 use crate::scope_plan::ScopeHost;
 
-use crate::scope_plan::SE_ANDS_EXPLICIT;
-use crate::scope_plan::SE_ANDS_IMPLICIT;
-use crate::scope_plan::SE_CONTAIN_VARS_LVL1;
-use crate::scope_plan::SE_CONTAIN_VOLATILE;
-use crate::scope_plan::SE_ELEM_ARRAY_TYPE;
-use crate::scope_plan::SE_HASHABLE_DET;
-use crate::scope_plan::SE_NODE_QUIET;
-use crate::scope_plan::SE_PLAIN_VAR;
-use crate::scope_plan::SE_PULL_VARNOS;
-use crate::scope_plan::SN_FROMEXPR;
-use crate::scope_plan::SN_OPEXPR;
-use crate::scope_plan::SN_SCALAR_ARRAY_OP;
-use crate::scope_plan::SN_SUBLINK;
-use crate::scope_plan::SN_TLE;
-use crate::scope_plan::ST_OPEXPR;
-use crate::scope_plan::ST_PARAM;
-use crate::scope_plan::ST_SCALAR_ARRAY_OP;
-use crate::scope_plan::ST_SUBLINK;
-use crate::scope_plan::ST_VAR;
-use crate::scope_plan::ScopeHostExt;
-use crate::scope_plan::is_int_type;
+use crate::scope_plan::{
+    SE_ANDS_EXPLICIT, SE_ANDS_IMPLICIT, SE_CONTAIN_VARS_LVL1, SE_CONTAIN_VOLATILE,
+    SE_ELEM_ARRAY_TYPE, SE_HASHABLE_DET, SE_NODE_QUIET, SE_PLAIN_VAR, SE_PULL_VARNOS, SN_FROMEXPR,
+    SN_OPEXPR, SN_SCALAR_ARRAY_OP, SN_SUBLINK, SN_TLE, ST_OPEXPR, ST_PARAM, ST_SCALAR_ARRAY_OP,
+    ST_SUBLINK, ST_VAR, ScopeHostExt, is_int_type,
+};
 
 /// Pure graph tree verification matching `side_is_tree` in `src/agg/scope/key_rels.c`.
 ///
@@ -349,7 +334,7 @@ pub(crate) fn run_key_rels_side<H: ScopeHost>(
         if r < 0 {
             break;
         }
-        if h.ext0(KR_SIDE_REL_OK, root, 0, r)?[0] == 0 {
+        if h.ext_u64(KR_SIDE_REL_OK, root, 0, r)? == 0 {
             return Ok(None);
         }
         side_vec.push(r as u32);
@@ -403,7 +388,7 @@ pub(crate) fn run_key_rels_side<H: ScopeHost>(
             *slot = pv;
         }
         let v0t = h.svar_type(vs[0])?[0] as u32;
-        if h.ext0(KR_EC_EQ_UNIQUE, ec, u64::from(v0t), 0)?[0] == 0 {
+        if h.ext2(KR_EC_EQ_UNIQUE, ec, u64::from(v0t))? == 0 {
             return Ok(None);
         }
         let v0f = h.svar(vs[0])?;
@@ -461,7 +446,7 @@ pub(crate) fn run_key_rels_side<H: ScopeHost>(
     if !verify_key_side_tree(root_varno, root_unique, &side_vec, &edges) {
         return Ok(None);
     }
-    let gexprs_all = h.ext0(KR_GROUP_EXPRS, root, 0, 0)?[0];
+    let gexprs_all = h.ext1(KR_GROUP_EXPRS, root)?;
     let ng = h.slist_len(gexprs_all)?;
     let mut grp_exprs = 0u64;
     for i in 0..ng {
@@ -516,7 +501,7 @@ pub fn run_try_key_rels<H: ScopeHost>(
         if f < 0 {
             break;
         }
-        if h.ext0(KR_TRY_PAIR, root, 0, f)?[0] == 0 {
+        if h.ext_u64(KR_TRY_PAIR, root, 0, f)? == 0 {
             continue;
         }
         let mut s = -1i32;
@@ -640,7 +625,7 @@ pub fn run_scope_placed<H: ScopeHost>(h: &H, ps: u64) -> Result<i32, H::Error> {
     if run_stmt_has(h, ps, 0)? {
         return Ok(0);
     }
-    let rels = h.ext0(HO_COLLECT_SCOPE_RELS, ps, 0, 0)?[0];
+    let rels = h.ext1(HO_COLLECT_SCOPE_RELS, ps)?;
     if rels == 0 {
         return Ok(0);
     }

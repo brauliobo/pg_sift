@@ -722,6 +722,26 @@ pub(crate) trait PlanTailExt: PlanTailHost {
         let (t, m, c) = self.expr_type_info(expr)?;
         Ok(self.build_const_null(t | (u64::from(m as u32) << 32), c)?)
     }
+
+    #[inline]
+    fn ext0(&self, op: u32, a: u64, b: u64, c: u64, d: i32) -> Result<[u64; 4], Self::Error> {
+        self.ext(op, a, b, c, d, &[], &[])
+    }
+
+    #[inline]
+    fn ext1(&self, op: u32, a: u64, d: i32) -> Result<u64, Self::Error> {
+        Ok(self.ext(op, a, 0, 0, d, &[], &[])?[0])
+    }
+
+    #[inline]
+    fn ext2(&self, op: u32, a: u64, b: u64, d: i32) -> Result<u64, Self::Error> {
+        Ok(self.ext(op, a, b, 0, d, &[], &[])?[0])
+    }
+
+    #[inline]
+    fn ext3(&self, op: u32, a: u64, b: u64, c: u64, d: i32) -> Result<u64, Self::Error> {
+        Ok(self.ext(op, a, b, c, d, &[], &[])?[0])
+    }
 }
 
 impl<H: PlanTailHost + ?Sized> PlanTailExt for H {}

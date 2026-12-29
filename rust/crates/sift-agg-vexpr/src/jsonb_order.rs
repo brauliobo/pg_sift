@@ -5,21 +5,11 @@
 
 use std::collections::BTreeSet;
 
-use crate::ast::EK_BOOL_AND;
-use crate::ast::EK_BOOL_NOT;
-use crate::ast::EK_BOOL_OR;
-use crate::ast::EK_CASE;
-use crate::ast::EK_COALESCE;
-use crate::ast::EK_JSONEXPR;
-use crate::ast::EK_MINMAX;
-use crate::ast::EK_OP;
-use crate::ast::EK_ROWCMP;
-use crate::ast::EK_VAR;
-use crate::ast::F_JSONB_EXISTS;
-use crate::ast::PgAstHost;
-use crate::ast::PgPtr;
-use crate::pipe::mode_keeps_fact;
-use crate::pipe::mode_preserves_dim;
+use crate::ast::{
+    EK_BOOL_AND, EK_BOOL_NOT, EK_BOOL_OR, EK_CASE, EK_COALESCE, EK_JSONEXPR, EK_MINMAX, EK_OP,
+    EK_ROWCMP, EK_VAR, F_JSONB_EXISTS, PgAstHost, PgPtr,
+};
+use crate::pipe::{mode_keeps_fact, mode_preserves_dim};
 
 pub(crate) const SIFT_AGG_JVIRT_SPAN: i32 = 1024;
 pub(crate) const SIFT_AGG_ELEM_VATT: i32 = 8192;

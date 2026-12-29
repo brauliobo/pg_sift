@@ -5,29 +5,13 @@
 
 use crate::scope_plan::ScopeHost;
 
-use crate::scope_plan::BT_EQUAL;
-use crate::scope_plan::SE_ACT_STRAT;
-use crate::scope_plan::SE_CONTAIN_SUBPLANS;
-use crate::scope_plan::SE_CONTAIN_VAR;
-use crate::scope_plan::SE_CONTAIN_VARS_LVL1;
-use crate::scope_plan::SE_CONTAIN_VOLATILE;
-use crate::scope_plan::SE_ELEM_ARRAY_TYPE;
-use crate::scope_plan::SN_NULLTEST;
-use crate::scope_plan::SN_OPEXPR;
-use crate::scope_plan::SN_PARAM;
-use crate::scope_plan::SN_SCALAR_ARRAY_OP;
-use crate::scope_plan::SN_SUBLINK;
-use crate::scope_plan::SN_TLE;
-use crate::scope_plan::ST_CONST;
-use crate::scope_plan::ST_NULLTEST;
-use crate::scope_plan::ST_OPEXPR;
-use crate::scope_plan::ST_PARAM;
-use crate::scope_plan::ST_SCALAR_ARRAY_OP;
-use crate::scope_plan::ST_SUBLINK;
-use crate::scope_plan::ST_VAR;
-use crate::scope_plan::ScopeHostExt;
-use crate::scope_plan::is_int_type;
 use crate::scope_plan::periods_math::const_hi_micros;
+use crate::scope_plan::{
+    BT_EQUAL, SE_ACT_STRAT, SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VARS_LVL1,
+    SE_CONTAIN_VOLATILE, SE_ELEM_ARRAY_TYPE, SN_NULLTEST, SN_OPEXPR, SN_PARAM, SN_SCALAR_ARRAY_OP,
+    SN_SUBLINK, SN_TLE, ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_PARAM, ST_SCALAR_ARRAY_OP, ST_SUBLINK,
+    ST_VAR, ScopeHostExt, is_int_type,
+};
 
 pub(crate) const CV_PLAIN_SELECT: u32 = 101;
 pub(crate) const CV_PLAIN_REL_RTE: u32 = 102;
@@ -109,10 +93,7 @@ fn check_sublink_eq<H: ScopeHost>(
     outer_att: i16,
     paramid: i32,
 ) -> Result<bool, H::Error> {
-    if testexpr == 0
-        || h.stag(testexpr)? != ST_OPEXPR
-        || h.ext0(CV_INT_EQ_OP, testexpr, 0, 0)?[0] == 0
-    {
+    if testexpr == 0 || h.stag(testexpr)? != ST_OPEXPR || h.ext1(CV_INT_EQ_OP, testexpr)? == 0 {
         return Ok(false);
     }
     let args = h.snode(testexpr, SN_OPEXPR)?[0];
@@ -134,7 +115,7 @@ fn check_sublink_eq<H: ScopeHost>(
 
 /// Matches `sift_agg_scope_nested_arm` in `src/agg/scope/cover.c`.
 pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u64>, H::Error> {
-    if h.ext0(CV_PLAIN_SELECT, b, 1, 0)?[0] == 0 {
+    if h.ext2(CV_PLAIN_SELECT, b, 1)? == 0 {
         return Ok(None);
     }
     let qi = h.squery(b, 0)?;
@@ -175,8 +156,8 @@ pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u6
         } else {
             r0
         };
-        if h.ext0(CV_PLAIN_REL_RTE, b, u64::from(leg_via_rel), m)?[0] == 0
-            || h.ext0(CV_PLAIN_REL_RTE, b, u64::from(leg_rel), g)?[0] == 0
+        if h.ext_u64(CV_PLAIN_REL_RTE, b, u64::from(leg_via_rel), m)? == 0
+            || h.ext_u64(CV_PLAIN_REL_RTE, b, u64::from(leg_rel), g)? == 0
             || !is_var_att(h, te_expr, m, leg_via_member)?
         {
             return Ok(None);
@@ -189,7 +170,7 @@ pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u6
             if qtag == ST_SUBLINK || h.sexpr_bool(SE_CONTAIN_SUBPLANS, q, 0)? {
                 return Ok(None);
             }
-            if qtag == ST_OPEXPR && h.ext0(CV_INT_EQ_OP, q, 0, 0)?[0] != 0 {
+            if qtag == ST_OPEXPR && h.ext1(CV_INT_EQ_OP, q)? != 0 {
                 let args = h.snode(q, SN_OPEXPR)?[0];
                 let a0 = h.slist_nth(args, 0)?;
                 let a1 = h.slist_nth(args, 1)?;
@@ -206,9 +187,9 @@ pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u6
             {
                 continue;
             }
-            if h.ext0(CV_ONLY_VARNO, q, 0, m)?[0] != 0 {
+            if h.ext_u64(CV_ONLY_VARNO, q, 0, m)? != 0 {
                 on_via = h.slist_append(on_via, q)?;
-            } else if h.ext0(CV_ONLY_VARNO, q, 0, g)?[0] != 0 {
+            } else if h.ext_u64(CV_ONLY_VARNO, q, 0, g)? != 0 {
                 on_group = h.slist_append(on_group, q)?;
             } else {
                 return Ok(None);
@@ -222,7 +203,7 @@ pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u6
             return Ok(None);
         }
         m = h.slist_nth_int(rtis, 0)?;
-        if h.ext0(CV_PLAIN_REL_RTE, b, u64::from(leg_via_rel), m)?[0] == 0
+        if h.ext_u64(CV_PLAIN_REL_RTE, b, u64::from(leg_via_rel), m)? == 0
             || !is_var_att(h, te_expr, m, leg_via_member)?
         {
             return Ok(None);
@@ -238,7 +219,7 @@ pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u6
                 sl = q;
             } else if is_not_null(h, q, m, leg_via_join)? || is_not_null(h, q, m, leg_via_member)? {
                 continue;
-            } else if h.ext0(CV_ONLY_VARNO, q, 0, m)?[0] != 0
+            } else if h.ext_u64(CV_ONLY_VARNO, q, 0, m)? != 0
                 && !h.sexpr_bool(SE_CONTAIN_SUBPLANS, q, 0)?
             {
                 on_via = h.slist_append(on_via, q)?;
@@ -336,7 +317,7 @@ pub fn run_match_mat_cte<H: ScopeHost>(
         return Ok(None);
     }
     let d = info[1];
-    if h.ext0(CV_PLAIN_SELECT, d, 1, 0)?[0] == 0 || h.ext0(CV_QUERY_RLS, d, 0, 0)?[0] != 0 {
+    if h.ext2(CV_PLAIN_SELECT, d, 1)? == 0 || h.ext1(CV_QUERY_RLS, d)? != 0 {
         return Ok(None);
     }
     let dqi = h.squery(d, 0)?;
@@ -349,7 +330,7 @@ pub fn run_match_mat_cte<H: ScopeHost>(
         return Ok(None);
     }
     let dim_rti = h.slist_nth_int(fl_rtis, 0)?;
-    if h.ext0(CV_PLAIN_REL_RTE, d, 0, dim_rti)?[0] == 0
+    if h.ext_u64(CV_PLAIN_REL_RTE, d, 0, dim_rti)? == 0
         || h.sexpr_bool(SE_CONTAIN_VOLATILE, quals, 0)?
     {
         return Ok(None);
@@ -383,7 +364,7 @@ pub fn run_match_mat_cte<H: ScopeHost>(
         if h.stag(q)? != ST_SUBLINK {
             continue;
         }
-        let lhs = h.ext0(CV_ANY_SUBLINK_LHS, q, 0, 0)?[0];
+        let lhs = h.ext1(CV_ANY_SUBLINK_LHS, q)?;
         if lhs == 0 || h.stag(lhs)? != ST_VAR {
             continue;
         }
@@ -412,13 +393,12 @@ pub fn run_match_mat_cte<H: ScopeHost>(
             }
         }
         if !nt_ok
-            || h.ext0(
+            || h.ext_u64(
                 CV_TABLE_COL_UNIQUE,
                 u64::from(dim_oid),
                 0,
                 i32::from(cand_att),
-            )?[0]
-                == 0
+            )? == 0
         {
             continue;
         }
@@ -445,7 +425,7 @@ pub fn run_match_mat_cte<H: ScopeHost>(
             continue;
         }
         let sub = h.snode(q, SN_SUBLINK)?[1];
-        if h.sexpr_bool(SE_CONTAIN_VARS_LVL1, sub, 0)? || h.ext0(CV_QUERY_RLS, sub, 0, 1)?[0] != 0 {
+        if h.sexpr_bool(SE_CONTAIN_VARS_LVL1, sub, 0)? || h.ext_u64(CV_QUERY_RLS, sub, 0, 1)? != 0 {
             continue;
         }
         let cand_matched = if nlegs == 1 {
@@ -454,7 +434,7 @@ pub fn run_match_mat_cte<H: ScopeHost>(
             }
             sub
         } else if nlegs == 2 {
-            let m = h.ext0(CV_MATCH_TWO_PATHS, sub, legs, 0)?[0];
+            let m = h.ext2(CV_MATCH_TWO_PATHS, sub, legs)?;
             if m == 0 {
                 continue;
             }
@@ -462,15 +442,7 @@ pub fn run_match_mat_cte<H: ScopeHost>(
         } else {
             return Ok(None);
         };
-        let _ = h.ext(
-            CV_MAT_CTE_FINISH,
-            p,
-            lhs,
-            i32::from(cand_d_att),
-            &[],
-            &[],
-            &mut [],
-        )?;
+        let _ = h.ext0(CV_MAT_CTE_FINISH, p, lhs, i32::from(cand_d_att))?;
         return Ok(Some(cand_matched));
     }
     Ok(None)
@@ -503,7 +475,7 @@ pub fn run_compile_member_cover<H: ScopeHost>(
     if lhs == 0 || ltag != ST_VAR {
         return Ok(false);
     }
-    if h.ext0(CV_MEMBER_COVER_INFO, p, lhs, 1)?[0] as i32 != member_col {
+    if h.ext_u64(CV_MEMBER_COVER_INFO, p, lhs, 1)? as i32 != member_col {
         return Ok(false);
     }
     if !is_int_type(h.sexpr_type(lhs)?.0)
@@ -520,7 +492,7 @@ pub fn run_compile_member_cover<H: ScopeHost>(
     {
         return Ok(false);
     }
-    if h.stag(rhs)? == ST_CONST && h.ext0(CV_MEMBER_COVER_CHECK_CONST, p, rhs, 0)?[0] == 0 {
+    if h.stag(rhs)? == ST_CONST && h.ext2(CV_MEMBER_COVER_CHECK_CONST, p, rhs)? == 0 {
         return Ok(false);
     }
     let _ = h.ext0(CV_MEMBER_COVER_SET, p, rhs, 0)?;
@@ -544,7 +516,7 @@ pub fn run_topk_in_reach<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error> 
             continue;
         }
         let ci = h.sconst(e)?;
-        let strat = h.ext0(CV_TOPK_REACH_CALL, p, 0, 1 + i)?[0] as i32;
+        let strat = h.ext_u64(CV_TOPK_REACH_CALL, p, 0, 1 + i)? as i32;
         if let Some(b) = const_hi_micros(time_type, ci[1] as u32, ci[0] != 0, ci[2] as i64, strat) {
             if !have_hi || b < hi {
                 hi = b;
@@ -555,7 +527,7 @@ pub fn run_topk_in_reach<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error> 
     if !have_hi {
         return Ok(true);
     }
-    Ok(h.ext0(CV_TOPK_REACH_CALL, p, hi as u64, -1)?[0] != 0)
+    Ok(h.ext_u64(CV_TOPK_REACH_CALL, p, hi as u64, -1)? != 0)
 }
 
 #[derive(Clone, Copy)]
@@ -663,7 +635,7 @@ pub fn run_cover_semi<H: ScopeHost>(h: &H, root: u64, rels: u64) -> Result<(u32,
                 nother += 1;
                 continue;
             }
-            let has_idx = h.ext0(CV_REL_HAS_PAIRS_IDX, root, rels, varno as i32)?[0] != 0;
+            let has_idx = h.ext_u64(CV_REL_HAS_PAIRS_IDX, root, rels, varno as i32)? != 0;
             ncand += 1;
             if cover_semi_cand_better(has_idx, rel_rows, varno, cur.varno, cur.indexed, cur.rows) {
                 cur = CoverBest {
@@ -706,7 +678,7 @@ fn match_single_rel_subquery<H: ScopeHost>(
     expected_rel: u32,
     expected_member: i16,
 ) -> Result<Option<(i32, u64, i32)>, H::Error> {
-    if h.ext0(CV_PLAIN_SELECT, sub, 0, 0)?[0] == 0 {
+    if h.ext1(CV_PLAIN_SELECT, sub)? == 0 {
         return Ok(None);
     }
     let sqi = h.squery(sub, 0)?;
@@ -723,7 +695,7 @@ fn match_single_rel_subquery<H: ScopeHost>(
     }
     let srti = h.slist_nth_int(s_rtis, 0)?;
     let ste = h.snode(h.slist_nth(sqi[3], 0)?, SN_TLE)?;
-    if h.ext0(CV_PLAIN_REL_RTE, sub, u64::from(expected_rel), srti)?[0] == 0
+    if h.ext_u64(CV_PLAIN_REL_RTE, sub, u64::from(expected_rel), srti)? == 0
         || !is_var_att(h, ste[0], srti, expected_member)?
     {
         return Ok(None);

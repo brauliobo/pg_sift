@@ -110,7 +110,7 @@ fn coalesce_column<H: PlanTailHost>(
     {
         return Ok(0);
     }
-    let nn = h.ext(PN_EXT_NEVER_NULL, root, col, 0, 0, &[], &[])?[0] != 0;
+    let nn = h.ext2(PN_EXT_NEVER_NULL, root, col, 0)? != 0;
     if !nn && default_passes(h, root, op, ce1, other, side == 0)? {
         return Ok(0);
     }
@@ -200,7 +200,7 @@ pub(crate) fn run_implied_qual<H: PlanTailHost>(
                     }
                 }
                 if found == 0 && oi.opno == PT_OID_TEXT_LIKE_OP {
-                    h.ext(PN_EXT_LIKE_RUN, clause, 0, 0, 0, &[], &[])?[0]
+                    h.ext1(PN_EXT_LIKE_RUN, clause, 0)?
                 } else {
                     found
                 }

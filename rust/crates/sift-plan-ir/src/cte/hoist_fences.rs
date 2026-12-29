@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::cte::hoist::deferred_fence_tag_loc;
 use crate::cte::hoist_driver::CteHoistHost;
 use crate::pg_ast::{
-    PG_RTE_FUNCTION, PG_RTE_LATERAL, PG_RTE_SUBQUERY, PgPtr, collect_child_queries,
+    PG_RTE_FUNCTION, PG_RTE_LATERAL, PG_RTE_SUBQUERY, PgPtr, collect_child_queries, list_ptrs,
 };
 
 fn collect_srf_exprs<H: CteHoistHost>(
@@ -19,21 +19,19 @@ fn collect_srf_exprs<H: CteHoistHost>(
     if q.is_none() || depth > 4 {
         return Ok(());
     }
-    let rtable = host.query_info(q).rtable;
-    for i in 0..host.list_len(rtable) {
-        let rte_ptr = host.list_nth(rtable, i);
+    for rte_ptr in list_ptrs(host, host.query_info(q).rtable) {
         let rte = host.rte_info(rte_ptr);
-        if rte.kind == PG_RTE_FUNCTION && (depth >= 0 || (rte.flags & PG_RTE_LATERAL) != 0) {
-            let fns = host.rte_info(rte_ptr).aux;
-            for j in 0..host.list_len(fns) {
-                if let Some((fe, loc)) = host.rtf_jsonb_funcexpr(host.list_nth(fns, j))? {
+        let lateral = (rte.flags & PG_RTE_LATERAL) != 0;
+        if rte.kind == PG_RTE_FUNCTION && (depth >= 0 || lateral) {
+            for fn_ptr in list_ptrs(host, rte.aux) {
+                if let Some((fe, loc)) = host.rtf_jsonb_funcexpr(fn_ptr)? {
                     fes.push(fe);
                     locs.push(loc);
                 }
             }
         } else if rte.kind == PG_RTE_SUBQUERY
             && rte.subquery.is_some()
-            && (depth >= 0 || (rte.flags & PG_RTE_LATERAL) != 0 || fence_rtes.contains(&rte_ptr))
+            && (depth >= 0 || lateral || fence_rtes.contains(&rte_ptr))
         {
             collect_srf_exprs(host, rte.subquery, fence_rtes, depth + 1, fes, locs)?;
         }
@@ -52,14 +50,10 @@ fn collect_deferred_walk<H: CteHoistHost>(
         return Ok(());
     }
     host.check_stack_and_int()?;
-    let qi = host.query_info(q);
-    let mut f_rtes = Vec::new();
-    for i in 0..host.list_len(qi.rtable) {
-        let rte = host.list_nth(qi.rtable, i);
-        if deferred_set.contains(&rte) {
-            f_rtes.push(rte);
-        }
-    }
+    let f_rtes: Vec<PgPtr> = list_ptrs(host, host.query_info(q).rtable)
+        .into_iter()
+        .filter(|rte| deferred_set.contains(rte))
+        .collect();
     if !f_rtes.is_empty() {
         let mut fes = Vec::new();
         let mut locs = Vec::new();
@@ -128,16 +122,13 @@ pub fn run_join_needs_deferred_fence<H: CteHoistHost>(
     host: &mut H,
     root: PgPtr,
 ) -> Result<bool, H::Error> {
-    let rtable = host.planner_info_rtable(root);
-    for i in 0..host.list_len(rtable) {
-        let rte_ptr = host.list_nth(rtable, i);
+    for rte_ptr in list_ptrs(host, host.planner_info_rtable(root)) {
         let rte = host.rte_info(rte_ptr);
         if rte.kind != PG_RTE_FUNCTION {
             continue;
         }
-        let fns = host.rte_info(rte_ptr).aux;
-        for j in 0..host.list_len(fns) {
-            if let Some((_, loc)) = host.rtf_jsonb_funcexpr(host.list_nth(fns, j))?
+        for fn_ptr in list_ptrs(host, rte.aux) {
+            if let Some((_, loc)) = host.rtf_jsonb_funcexpr(fn_ptr)?
                 && loc <= crate::cte::hoist::DEFERRED_LOC_BASE
             {
                 return Ok(true);

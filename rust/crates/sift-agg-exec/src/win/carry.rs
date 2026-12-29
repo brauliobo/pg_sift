@@ -4,17 +4,10 @@
 //! Drained from `agg1_exec_ffi/win_carry.rs` (originally `src/agg/win/carry.c`).
 
 use core::mem::size_of;
-use sift_abi::agg::SVEC_F64;
-use sift_abi::agg::SVEC_I32;
-use sift_abi::agg::SVEC_I64;
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::FLOAT8OID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-use sift_abi::pg::TIMESTAMPOID;
-use sift_abi::pg::TIMESTAMPTZOID;
+use sift_abi::agg::{SVEC_F64, SVEC_I32, SVEC_I64};
+use sift_abi::pg::{
+    DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, PG_MAX_ALLOC_SIZE, TIMESTAMPOID, TIMESTAMPTZOID,
+};
 
 const CARRY_FIRST_SLOTS: usize = 4096;
 

@@ -3,8 +3,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use crate::cte::projection_driver::CteProjectionHost;
-use crate::cte::projection_driver::ancestor;
+use crate::cte::projection_driver::{CteProjectionHost, ancestor};
 use crate::pg_ast::{
     PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_INNER, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF,
     PG_Q_HAS_DISTINCT, PG_Q_HAS_DISTINCT_ON, PG_Q_HAS_LIMIT, PG_Q_HAS_MOD_CTE, PG_Q_HAS_ROW_SEC,

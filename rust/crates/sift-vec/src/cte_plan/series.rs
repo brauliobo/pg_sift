@@ -1,22 +1,11 @@
 //! Safe series/VALUES evaluation, non-emptiness, quietness, and multi-row
 //! tracking for `src/agg/plan/cte_read_series.c`.
 
-use crate::cte_plan::QF_DISTINCT;
-use crate::cte_plan::QF_FROM_ONE_REF;
-use crate::cte_plan::QF_GROUP;
-use crate::cte_plan::QF_GSETS;
-use crate::cte_plan::QF_HAS_AGGS;
-use crate::cte_plan::QF_HAS_JT;
-use crate::cte_plan::QF_HAVING;
-use crate::cte_plan::QF_JT_QUALS;
-use crate::cte_plan::QF_LIMIT;
-use crate::cte_plan::QF_OFFSET;
-use crate::cte_plan::QF_ROWMARKS;
-use crate::cte_plan::QF_SELECT;
-use crate::cte_plan::QF_SETOP;
-use crate::cte_plan::QF_SUBLINKS;
-use crate::cte_plan::QF_TARGET_SRFS;
-use crate::cte_plan::QF_WINDOW;
+use crate::cte_plan::{
+    QF_DISTINCT, QF_FROM_ONE_REF, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_HAS_JT, QF_HAVING,
+    QF_JT_QUALS, QF_LIMIT, QF_OFFSET, QF_ROWMARKS, QF_SELECT, QF_SETOP, QF_SUBLINKS,
+    QF_TARGET_SRFS, QF_WINDOW,
+};
 
 /// Evaluates `generate_series` for `int4`/`int8` with overflow-safe wrapping math.
 ///

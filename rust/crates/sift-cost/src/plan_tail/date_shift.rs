@@ -309,12 +309,12 @@ fn date_shift_safe_to_place<H: PlanTailHost>(
         if qi.jointree != 0 {
             let jq = h.read_from(qi.jointree)?[1];
             if jq != 0 {
-                quals = h.ext(DS_EXT_APPEND_AND, quals, jq, 0, 0, &[], &[])?[0];
+                quals = h.ext2(DS_EXT_APPEND_AND, quals, jq, 0)?;
             }
         }
         for ri in h.list_collect(baserestrict)? {
             let clause = h.read_rinfo(ri)?[0];
-            quals = h.ext(DS_EXT_APPEND_AND, quals, clause, 0, 0, &[], &[])?[0];
+            quals = h.ext2(DS_EXT_APPEND_AND, quals, clause, 0)?;
         }
         if quals != 0 && date_in_range_or(h, base, lo as i32, hi as i32, quals, qi.rtable)? {
             return Ok(true);
@@ -333,7 +333,7 @@ pub fn run_place_date_shift_key<H: PlanTailHost>(
     out_expr: u64,
     group_exprs: u64,
 ) -> Result<bool, H::Error> {
-    let pinfo = h.ext(DS_EXT_PLAN_INFO, 0, 0, 0, 0, &[], &[])?;
+    let pinfo = h.ext0(DS_EXT_PLAN_INFO, 0, 0, 0, 0)?;
     let q = pinfo[0];
     if (h.query_info(q)?.flags & PT_QF_HAS_GSETS) != 0 {
         return Ok(false);
@@ -427,5 +427,5 @@ pub fn run_place_date_shift_key<H: PlanTailHost>(
     } else {
         return Ok(false);
     }
-    Ok(h.ext(DS_EXT_PLACE_KEYS, base, shift_var, 0, 0, &[], &[])?[0] != 0)
+    Ok(h.ext2(DS_EXT_PLACE_KEYS, base, shift_var, 0)? != 0)
 }

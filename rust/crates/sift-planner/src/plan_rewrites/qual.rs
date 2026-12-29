@@ -184,7 +184,7 @@ fn col_opfamily<H: PlanHost>(
     if jleaf > 0 {
         Ok(host.br0(BR_CATALOG, u64::from(typid), 10, 0)?[0] as u32)
     } else {
-        Ok(host.ext0(QL_PLAN_FLAGS, p, attno as u64, 1)?[0] as u32)
+        Ok(host.ext_u64(QL_PLAN_FLAGS, p, attno as u64, 1)? as u32)
     }
 }
 
@@ -220,7 +220,7 @@ fn qual_compare<H: PlanHost>(host: &H, p: u64, op_node: u64) -> Result<u64, H::E
     let mut r = domain_column(host, host.nth_ptr(op[0], 1)?)?;
     let mut opno = op[1] as u32;
     let mut commuted = false;
-    if host.node_tag(r)? == NT_VAR && host.ext0(QL_OPERAND_CHECK, p, l, 0)?[0] != 0 {
+    if host.node_tag(r)? == NT_VAR && host.ext2(QL_OPERAND_CHECK, p, l)? != 0 {
         opno = host.br0(BR_CATALOG, u64::from(opno), 1, 0)?[2] as u32;
         if opno == 0 {
             return Ok(0);
@@ -338,11 +338,11 @@ fn qual_in_list<H: PlanHost>(host: &H, p: u64, sa: u64) -> Result<u64, H::Error>
     let arr_ok = if host.node_tag(arr)? == NT_CONST {
         !host.const_head(arr)?.is_null
     } else if is_table {
-        host.ext0(QL_OPERAND_CHECK, p, arr, 2)?[0] != 0
-    } else if is_unnest && host.ext0(QL_OPERAND_CHECK, p, arr, 3)?[0] != 0 {
-        host.ext0(QL_OPERAND_CHECK, p, arr, 2)?[0] != 0 && !in_filter
+        host.ext_u64(QL_OPERAND_CHECK, p, arr, 2)? != 0
+    } else if is_unnest && host.ext_u64(QL_OPERAND_CHECK, p, arr, 3)? != 0 {
+        host.ext_u64(QL_OPERAND_CHECK, p, arr, 2)? != 0 && !in_filter
     } else {
-        host.ext0(QL_OPERAND_CHECK, p, arr, 1)?[0] != 0
+        host.ext_u64(QL_OPERAND_CHECK, p, arr, 1)? != 0
     };
     if !arr_ok {
         return Ok(0);
@@ -385,7 +385,7 @@ fn qual_in_list<H: PlanHost>(host: &H, p: u64, sa: u64) -> Result<u64, H::Error>
         let btype = host.br0(BR_CATALOG, u64::from(atype), 3, 0)?[1] as u32;
         let etype = host.br0(BR_CATALOG, u64::from(btype), 3, 0)?[2] as u32;
         let eb = host.br0(BR_CATALOG, u64::from(etype), 3, 0)?[1] as u32;
-        if host.ext0(QL_MAKE_IN, u64::from(col_typid), u64::from(eb), -2)?[0] != 0 {
+        if host.ext_u64(QL_MAKE_IN, u64::from(col_typid), u64::from(eb), -2)? != 0 {
             return Ok(0);
         }
     }
@@ -403,13 +403,13 @@ fn qual_in_list<H: PlanHost>(host: &H, p: u64, sa: u64) -> Result<u64, H::Error>
     {
         return Ok(0);
     }
-    Ok(host.ext0(QL_MAKE_IN, sa, lhs, attno)?[0])
+    Ok(host.ext_u64(QL_MAKE_IN, sa, lhs, attno)?)
 }
 
 fn qual_null_test<H: PlanHost>(host: &H, p: u64, nt: u64) -> Result<u64, H::Error> {
     let dp = host.ext0(QL_DOC_PRESENT, p, nt, 1)?;
     if dp[0] != 0 {
-        return Ok(host.ext0(QL_NULL_TEST_BUILD, p, nt, -1)?[0]);
+        return Ok(host.ext_u64(QL_NULL_TEST_BUILD, p, nt, -1)?);
     }
     let (arg, flags) = host.nulltest_fields(nt)?;
     if (flags & 4) != 0 {
@@ -433,13 +433,13 @@ fn qual_null_test<H: PlanHost>(host: &H, p: u64, nt: u64) -> Result<u64, H::Erro
         {
             return Ok(0);
         }
-        return Ok(host.ext0(QL_NULL_TEST_BUILD, nt, arg, i32::from(vh.attno))?[0]);
+        return Ok(host.ext_u64(QL_NULL_TEST_BUILD, nt, arg, i32::from(vh.attno))?);
     }
     let kc = host.ext0(QL_KEY_COL, p, arg, 1)?;
     if kc[0] == 0 {
         return Ok(0);
     }
-    Ok(host.ext0(QL_NULL_TEST_BUILD, nt, arg, kc[1] as i32)?[0])
+    Ok(host.ext_u64(QL_NULL_TEST_BUILD, nt, arg, kc[1] as i32)?)
 }
 
 fn qual_bool_column<H: PlanHost>(host: &H, p: u64, clause: u64) -> Result<u64, H::Error> {
@@ -447,16 +447,16 @@ fn qual_bool_column<H: PlanHost>(host: &H, p: u64, clause: u64) -> Result<u64, H
         return Ok(0);
     }
     if let Some(arg) = host.not_arg(clause)? {
-        let eq = host.ext0(QL_BOOL_EQ, arg, 0, 0)?[0];
+        let eq = host.ext1(QL_BOOL_EQ, arg)?;
         return qual_compare(host, p, eq);
     }
-    let eq_t = host.ext0(QL_BOOL_EQ, clause, 1, 0)?[0];
+    let eq_t = host.ext2(QL_BOOL_EQ, clause, 1)?;
     let q = qual_compare(host, p, eq_t)?;
     if q != 0 || host.node_tag(clause)? == NT_VAR {
         return Ok(q);
     }
     let neg = host.br0(BR_NODE_META, clause, 16, 0)?[0];
-    let eq_f = host.ext0(QL_BOOL_EQ, neg, 0, 0)?[0];
+    let eq_f = host.ext1(QL_BOOL_EQ, neg)?;
     qual_compare(host, p, eq_f)
 }
 
@@ -486,13 +486,13 @@ pub(crate) fn run_index_qual<H: PlanHost>(host: &H, p: u64, clause: u64) -> Resu
         if q != 0 {
             return Ok(q);
         }
-        let jt = host.ext0(QL_JSON_TEXT, p, clause, 0)?[0];
+        let jt = host.ext2(QL_JSON_TEXT, p, clause)?;
         if jt != 0 {
             return Ok(jt);
         }
         return qual_bool_column(host, p, clause);
     }
-    if host.ext0(QL_MAKE_IN, clause, 0, -1)?[0] != 0 {
+    if host.ext_u64(QL_MAKE_IN, clause, 0, -1)? != 0 {
         return qual_in_list(host, p, clause);
     }
     if tag == NT_NULLTEST {
@@ -562,7 +562,7 @@ pub(crate) fn run_guarded_qual<H: PlanHost>(
             let gm = host.ext0(QL_RI_META, g, root, 1)?;
             let (g_pseudo, g_sec, g_clause) = (gm[0] != 0, gm[1], gm[2]);
             if !g_pseudo && g_sec == sec_lvl && host.nodes_equal(g_clause, guard)? {
-                found = !host.is_volatile(guard)? && host.ext0(QL_RI_META, root, guard, 2)?[0] == 0;
+                found = !host.is_volatile(guard)? && host.ext_u64(QL_RI_META, root, guard, 2)? == 0;
                 break;
             }
         }
@@ -610,7 +610,7 @@ fn compile_clause<H: PlanHost>(
         0
     };
     if q == 0 && !is_pseudo {
-        q = host.ext0(QL_CLAUSE_HELP, p, cl, 1)?[0];
+        q = host.ext_u64(QL_CLAUSE_HELP, p, cl, 1)?;
     }
     if q != 0 {
         let conj = run_conjuncts(host, q)?;
@@ -623,7 +623,7 @@ fn compile_clause<H: PlanHost>(
         let _ = host.ext0(QL_CLAUSE_HELP, p, jq, 5)?;
         return Ok(true);
     }
-    if host.ext0(QL_CLAUSE_HELP, p, ri, 6)?[0] == 0
+    if host.ext_u64(QL_CLAUSE_HELP, p, ri, 6)? == 0
         && batch_clause(host, p, cl, allow_imply, imply_idx, bq_stage)?
     {
         let _ = host.ext0(QL_CLAUSE_HELP, p, ri, 7)?;
@@ -689,7 +689,7 @@ pub(crate) fn run_compile_quals<H: PlanHost>(host: &H, p: u64) -> Result<bool, H
     let mut doc_batch = 0u64;
     for i in 0..n {
         let ri = host.nth_ptr(ordered, i)?;
-        if host.ext0(QL_INITPLAN_UNSAFE, p, ri, 0)?[0] != 0 {
+        if host.ext2(QL_INITPLAN_UNSAFE, p, ri)? != 0 {
             return Ok(false);
         }
         let pre = host.ext0(QL_COMPILE_STEP, p, ri, 0)?;

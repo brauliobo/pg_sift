@@ -3,8 +3,7 @@
 //!
 //! Exact safe port of `src/agg/osa/tdigest.c`, with zero `f64::mul_add`.
 
-use sift_abi::bytes::u32_at;
-use sift_abi::bytes::u64_at;
+use sift_abi::bytes::{u32_at, u64_at};
 use std::cmp::Ordering;
 
 use sift_host::SiftError;

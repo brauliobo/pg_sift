@@ -4,11 +4,59 @@
 //! Preserves exact wire compatibility with `sift_agg_scope_spec_pack` /
 //! `sift_agg_scope_spec_unpack` and every invariant check.
 
-use crate::scope_plan::LAYOUT_LC_STR_CAP;
-use crate::scope_plan::LAYOUT_MEAS_CAP;
-use crate::scope_plan::LOOKUP_MAX_KEYS;
-use crate::scope_plan::MAX_BIN_BANDS;
-use crate::scope_plan::MAX_LC_FILTERS;
+use crate::scope_plan::{
+    LAYOUT_LC_STR_CAP, LAYOUT_MEAS_CAP, LOOKUP_MAX_KEYS, MAX_BIN_BANDS, MAX_LC_FILTERS,
+};
+
+#[inline]
+const fn split_u64(v: u64) -> [i32; 2] {
+    [(v >> 32) as u32 as i32, v as u32 as i32]
+}
+
+#[inline]
+const fn join_u64(hi: i32, lo: i32) -> u64 {
+    ((hi as u32 as u64) << 32) | (lo as u32 as u64)
+}
+
+struct IntReader<'a>(&'a [i32]);
+
+impl<'a> IntReader<'a> {
+    fn take(&mut self, n: usize, err: SpecCodecError) -> Result<&'a [i32], SpecCodecError> {
+        let (head, tail) = self.0.split_at_checked(n).ok_or(err)?;
+        self.0 = tail;
+        Ok(head)
+    }
+
+    fn try_arr<const N: usize>(&mut self) -> Option<[i32; N]> {
+        let (head, tail) = self.0.split_at_checked(N)?;
+        self.0 = tail;
+        head.try_into().ok()
+    }
+
+    fn take_arr<const N: usize>(
+        &mut self,
+        err: SpecCodecError,
+    ) -> Result<[i32; N], SpecCodecError> {
+        self.try_arr().ok_or(err)
+    }
+
+    fn take_u8s(&mut self, n: usize, err: SpecCodecError) -> Result<Vec<u8>, SpecCodecError> {
+        Ok(self.take(n, err)?.iter().map(|&v| v as u8).collect())
+    }
+
+    fn take_chunks<const K: usize, T>(
+        &mut self,
+        n: usize,
+        err: SpecCodecError,
+        f: impl Fn([i32; K]) -> T,
+    ) -> Result<Vec<T>, SpecCodecError> {
+        let slice = self.take(n.checked_mul(K).ok_or(err)?, err)?;
+        Ok(slice
+            .chunks_exact(K)
+            .map(|c| f(c.try_into().unwrap()))
+            .collect())
+    }
+}
 
 /// Header word count of the primary packed `ScopeSpec` integer list.
 pub(crate) const SPEC_HEADER_LEN: usize = 38;
@@ -233,6 +281,7 @@ pub fn pack_spec_ints(
     let mut out =
         Vec::with_capacity(SPEC_HEADER_LEN + cols.len() + bound_strat.len() + aggs.len() * 6);
     let b = |v: bool| i32::from(v);
+    let [gen_hi, gen_lo] = split_u64(h.summary_gen);
     out.extend_from_slice(&[
         h.relid as i32,
         h.ord,
@@ -269,17 +318,17 @@ pub fn pack_spec_ints(
         h.fetch_index as i32,
         h.fetch_col,
         h.summary_oid as i32,
-        (h.summary_gen >> 32) as u32 as i32,
-        h.summary_gen as u32 as i32,
+        gen_hi,
+        gen_lo,
         h.offset,
     ]);
-    for i in 0..h.ncols.max(0) as usize {
-        out.push(cols.get(i).copied().unwrap_or(0));
-    }
-    let nb = (h.nlo + h.nhi).max(0) as usize;
-    for i in 0..nb {
-        out.push(bound_strat.get(i).copied().unwrap_or(0));
-    }
+    let pad = |out: &mut Vec<i32>, src: &[i32], n: usize| {
+        let take = src.len().min(n);
+        out.extend_from_slice(&src[..take]);
+        out.resize(out.len() + (n - take), 0);
+    };
+    pad(&mut out, cols, h.ncols.max(0) as usize);
+    pad(&mut out, bound_strat, (h.nlo + h.nhi).max(0) as usize);
     for a in aggs.iter().take(h.naggs.max(0) as usize) {
         out.extend_from_slice(&[
             a.kind,
@@ -298,79 +347,70 @@ pub(crate) type UnpackedPrimarySpec = (ScopeSpecHeader, Vec<i32>, Vec<i32>, Vec<
 
 /// Decodes and validates the primary `ints` list of `ScopeSpec`.
 pub fn unpack_spec_ints(ints: &[i32]) -> Result<UnpackedPrimarySpec, SpecCodecError> {
-    if ints.len() < SPEC_HEADER_LEN {
-        return Err(SpecCodecError::HeaderTooShort);
-    }
-    let fl = |i: usize| ints[i] != 0;
-    let oid = |i: usize| ints[i] as u32;
+    let mut r = IntReader(ints);
+    let hdr = r.take(SPEC_HEADER_LEN, SpecCodecError::HeaderTooShort)?;
+    let fl = |i: usize| hdr[i] != 0;
+    let oid = |i: usize| hdr[i] as u32;
     let h = ScopeSpecHeader {
         relid: oid(0),
-        ord: ints[1],
+        ord: hdr[1],
         by_key: fl(2),
         key_type: oid(3),
         key_given: fl(4),
         ranged: fl(5),
-        nlo: ints[6],
-        nhi: ints[7],
+        nlo: hdr[6],
+        nhi: hdr[7],
         time_type: oid(8),
         grouped_const: fl(9),
         by_month: fl(10),
         month_type: oid(11),
-        excl_col: ints[12],
-        ncols: ints[13],
-        naggs: ints[14],
+        excl_col: hdr[12],
+        ncols: hdr[13],
+        naggs: hdr[14],
         is_table: fl(15),
         scan: fl(16),
-        member_col: ints[17],
+        member_col: hdr[17],
         topk: fl(18),
-        ring_col: ints[19],
+        ring_col: hdr[19],
         nulls_first: fl(20),
         leaf_not_null: fl(21),
-        limit: ints[22],
+        limit: hdr[22],
         key_array: fl(23),
-        tie_col: ints[24],
+        tie_col: hdr[24],
         tie_desc: fl(25),
         once: fl(26),
         month_utc: fl(27),
         month_zoned: fl(28),
         key_rel: fl(29),
-        nperiods: ints[30],
-        nlabels: ints[31],
+        nperiods: hdr[30],
+        nlabels: hdr[31],
         fetch_index: oid(32),
-        fetch_col: ints[33],
+        fetch_col: hdr[33],
         summary_oid: oid(34),
-        summary_gen: (u64::from(oid(35)) << 32) | u64::from(oid(36)),
-        offset: ints[37],
+        summary_gen: join_u64(hdr[35], hdr[36]),
+        offset: hdr[37],
     };
     if h.ncols < 0 || h.nlo < 0 || h.nhi < 0 || h.naggs < 0 {
         return Err(SpecCodecError::BodyTooShort);
     }
-    let need = SPEC_HEADER_LEN as i64
-        + i64::from(h.ncols)
-        + i64::from(h.nlo)
-        + i64::from(h.nhi)
-        + i64::from(h.naggs) * 6;
-    if need > ints.len() as i64 {
-        return Err(SpecCodecError::BodyTooShort);
-    }
-    let mut at = SPEC_HEADER_LEN;
-    let cols = ints[at..at + h.ncols as usize].to_vec();
-    at += h.ncols as usize;
-    let nb = (h.nlo + h.nhi) as usize;
-    let bound_strat = ints[at..at + nb].to_vec();
-    at += nb;
-    let mut aggs = Vec::with_capacity(h.naggs as usize);
-    for _ in 0..h.naggs as usize {
-        aggs.push(SpecAggWire {
-            kind: ints[at],
-            attno: ints[at + 1],
-            typid: ints[at + 2] as u32,
-            restype: ints[at + 3] as u32,
-            scale: ints[at + 4],
-            fclause: ints[at + 5],
-        });
-        at += 6;
-    }
+    let cols = r
+        .take(h.ncols as usize, SpecCodecError::BodyTooShort)?
+        .to_vec();
+    let bound_strat = r
+        .take((h.nlo + h.nhi) as usize, SpecCodecError::BodyTooShort)?
+        .to_vec();
+    let aggs = r.take_chunks(
+        h.naggs as usize,
+        SpecCodecError::BodyTooShort,
+        |[kind, attno, typid, restype, scale, fclause]| SpecAggWire {
+            kind,
+            attno,
+            typid: typid as u32,
+            restype: restype as u32,
+            scale,
+            fclause,
+        },
+    )?;
     Ok((h, cols, bound_strat, aggs))
 }
 
@@ -386,8 +426,7 @@ pub fn pack_spec_extra(e: &ScopeSpecExtra, nperiods: i32) -> Vec<i32> {
         e.topk_dims.len() as i32,
     ]);
     for kg in &e.key_rel_groups {
-        ints.push(kg.typid as i32);
-        ints.push(kg.coll as i32);
+        ints.extend_from_slice(&[kg.typid as i32, kg.coll as i32]);
     }
     for td in &e.topk_dims {
         ints.extend_from_slice(&[
@@ -398,25 +437,23 @@ pub fn pack_spec_extra(e: &ScopeSpecExtra, nperiods: i32) -> Vec<i32> {
             td.fk_type as i32,
         ]);
     }
-    let tail_after_shift = e.has_period_shift
-        || e.has_member_cover
+    let has_tail_core = e.has_member_cover
         || e.has_member_rel
-        || e.has_member_subset
         || e.has_cover_probe
         || e.fallback_final
         || !e.lookups.is_empty()
         || e.nbin_bands > 0
         || e.list_cube;
+    let tail_after_shift = e.has_period_shift || e.has_member_subset || has_tail_core;
     let tail_after_member = e.map_each || tail_after_shift;
-    let tail_after_topk = e.month_shifted || e.by_member || tail_after_member;
-    if tail_after_topk {
-        let st = e.shift_time as u64;
+    if e.month_shifted || e.by_member || tail_after_member {
+        let [hi, lo] = split_u64(e.shift_time as u64);
         ints.extend_from_slice(&[
             i32::from(e.month_shifted),
             e.shift_months,
             e.shift_days,
-            (st >> 32) as u32 as i32,
-            st as u32 as i32,
+            hi,
+            lo,
             i32::from(e.by_member) | (i32::from(e.member_rollup) << 1),
         ]);
     }
@@ -436,37 +473,20 @@ pub fn pack_spec_extra(e: &ScopeSpecExtra, nperiods: i32) -> Vec<i32> {
             ints.push(i32::from(e.map_slots.get(i).copied().unwrap_or(0)));
         }
     }
-    let tail_period_block = e.has_period_shift
-        || e.has_member_cover
-        || e.has_member_rel
-        || e.has_cover_probe
-        || e.fallback_final
-        || !e.lookups.is_empty()
-        || e.nbin_bands > 0
-        || e.list_cube;
-    if tail_period_block {
+    if e.has_period_shift || has_tail_core {
         let np = if e.has_period_shift { nperiods } else { 0 };
         ints.push(np);
         for i in 0..np.max(0) as usize {
             let iv = e.period_shifts.get(i).copied().unwrap_or_default();
-            let t = iv.time as u64;
-            ints.extend_from_slice(&[iv.month, iv.day, (t >> 32) as u32 as i32, t as u32 as i32]);
+            let [hi, lo] = split_u64(iv.time as u64);
+            ints.extend_from_slice(&[iv.month, iv.day, hi, lo]);
         }
-        if e.has_member_cover
-            || e.has_member_rel
-            || e.has_member_subset
-            || e.has_cover_probe
-            || e.fallback_final
-            || !e.lookups.is_empty()
-            || e.nbin_bands > 0
-            || e.list_cube
-        {
+        if e.has_member_subset || has_tail_core {
             let mr = i32::from(e.has_member_rel)
                 | (i32::from(e.has_member_subset) << 1)
                 | (i32::from(e.fallback_final) << 2)
                 | (i32::from(e.has_cover_probe) << 3);
-            ints.push(i32::from(e.has_member_cover));
-            ints.push(mr);
+            ints.extend_from_slice(&[i32::from(e.has_member_cover), mr]);
         }
         if !e.lookups.is_empty() || e.nbin_bands > 0 || e.list_cube || e.has_cover_probe {
             ints.extend_from_slice(&[
@@ -491,8 +511,7 @@ pub fn pack_spec_extra(e: &ScopeSpecExtra, nperiods: i32) -> Vec<i32> {
             }
         }
         if e.nbin_bands > 0 || e.list_cube || e.has_cover_probe {
-            ints.push(e.nbin_bands);
-            ints.push(e.bin_band_meas);
+            ints.extend_from_slice(&[e.nbin_bands, e.bin_band_meas]);
             for i in 0..e.nbin_bands.max(0) as usize {
                 ints.push(i32::from(e.bin_band_masks.get(i).copied().unwrap_or(0)));
             }
@@ -504,9 +523,7 @@ pub fn pack_spec_extra(e: &ScopeSpecExtra, nperiods: i32) -> Vec<i32> {
                 e.lc_group_str.len() as i32,
                 e.lc_filters.len() as i32,
             ]);
-            for &s in &e.lc_group_str {
-                ints.push(i32::from(s));
-            }
+            ints.extend(e.lc_group_str.iter().map(|&s| i32::from(s)));
             for f in &e.lc_filters {
                 ints.extend_from_slice(&[
                     i32::from(f.str_idx),
@@ -517,13 +534,8 @@ pub fn pack_spec_extra(e: &ScopeSpecExtra, nperiods: i32) -> Vec<i32> {
             }
         }
         if e.has_cover_probe {
-            let ck = e.cover_key as u64;
-            ints.extend_from_slice(&[
-                e.cover_scope_ix as i32,
-                e.cover_scope_ord,
-                (ck >> 32) as u32 as i32,
-                ck as u32 as i32,
-            ]);
+            let [hi, lo] = split_u64(e.cover_key as u64);
+            ints.extend_from_slice(&[e.cover_scope_ix as i32, e.cover_scope_ord, hi, lo]);
         }
     }
     ints
@@ -539,203 +551,147 @@ pub fn unpack_spec_extra(
     if ints.is_empty() {
         return Ok(e);
     }
-    if ints.len() < 3 {
+    let mut r = IntReader(ints);
+    let [nkr, nkey_rel_key_groups, ntd] = r.take_arr(SpecCodecError::ExtraCorrupt)?;
+    e.nkey_rel_key_groups = nkey_rel_key_groups;
+    if nkr < 0 || ntd < 0 || ntd as usize != quals_len {
         return Err(SpecCodecError::ExtraCorrupt);
     }
-    let nkr = ints[0];
-    e.nkey_rel_key_groups = ints[1];
-    let ntd = ints[2];
-    let mut at: usize = 3;
-    if nkr < 0
-        || ntd < 0
-        || ntd as usize != quals_len
-        || (at as i64) + i64::from(nkr) * 2 + i64::from(ntd) * 5 > ints.len() as i64
-    {
-        return Err(SpecCodecError::ExtraCorrupt);
+    e.key_rel_groups = r.take_chunks(
+        nkr as usize,
+        SpecCodecError::ExtraCorrupt,
+        |[typid, coll]| SpecKeyGroupWire {
+            typid: typid as u32,
+            coll: coll as u32,
+        },
+    )?;
+    e.topk_dims = r.take_chunks(
+        ntd as usize,
+        SpecCodecError::ExtraCorrupt,
+        |[left, pk_index, fk_col, fk_att, fk_type]| SpecTopkDimWire {
+            left: left != 0,
+            pk_index: pk_index as u32,
+            fk_col,
+            fk_att: fk_att as i16,
+            fk_type: fk_type as u32,
+        },
+    )?;
+    if let Some([ms, sm, sd, hi, lo, bm]) = r.try_arr() {
+        e.month_shifted = ms != 0;
+        e.shift_months = sm;
+        e.shift_days = sd;
+        e.shift_time = join_u64(hi, lo) as i64;
+        e.by_member = (bm & 1) != 0;
+        e.member_rollup = (bm & 2) != 0;
     }
-    for _ in 0..nkr as usize {
-        e.key_rel_groups.push(SpecKeyGroupWire {
-            typid: ints[at] as u32,
-            coll: ints[at + 1] as u32,
-        });
-        at += 2;
-    }
-    for _ in 0..ntd as usize {
-        e.topk_dims.push(SpecTopkDimWire {
-            left: ints[at] != 0,
-            pk_index: ints[at + 1] as u32,
-            fk_col: ints[at + 2],
-            fk_att: ints[at + 3] as i16,
-            fk_type: ints[at + 4] as u32,
-        });
-        at += 5;
-    }
-    if at + 6 <= ints.len() {
-        let hi = ints[at + 3] as u32 as u64;
-        let lo = ints[at + 4] as u32 as u64;
-        e.month_shifted = ints[at] != 0;
-        e.shift_months = ints[at + 1];
-        e.shift_days = ints[at + 2];
-        e.shift_time = ((hi << 32) | lo) as i64;
-        e.by_member = (ints[at + 5] & 1) != 0;
-        e.member_rollup = (ints[at + 5] & 2) != 0;
-        at += 6;
-    }
-    if at + 4 <= ints.len() {
-        let mf = ints[at];
+    if let Some([mf, ng, na, mask]) = r.try_arr() {
         e.map_each = (mf & 1) != 0;
         e.map_distinct_id = (mf & 2) != 0;
-        e.nmap_groups = ints[at + 1];
-        e.nmap_active = ints[at + 2];
-        e.map_agg_mask = ints[at + 3] as u32;
-        at += 4;
-        let nslots = if e.map_each { e.nmap_active.max(1) } else { 0 };
-        if e.nmap_groups < 0
-            || e.nmap_active < 0
-            || e.nmap_active as usize > LAYOUT_MEAS_CAP
-            || (at as i64) + i64::from(nslots) > ints.len() as i64
-        {
+        e.nmap_groups = ng;
+        e.nmap_active = na;
+        e.map_agg_mask = mask as u32;
+        if ng < 0 || na < 0 || na as usize > LAYOUT_MEAS_CAP {
             return Err(SpecCodecError::MapEachCorrupt);
         }
-        for _ in 0..nslots as usize {
-            e.map_slots.push(ints[at] as u8);
-            at += 1;
-        }
+        let nslots = if e.map_each { na.max(1) as usize } else { 0 };
+        e.map_slots = r.take_u8s(nslots, SpecCodecError::MapEachCorrupt)?;
     }
-    if at < ints.len() {
-        let np = ints[at];
-        at += 1;
-        if np < 0
-            || (np != 0 && np != nperiods)
-            || (at as i64) + i64::from(np) * 4 > ints.len() as i64
-        {
+    if let Some([np]) = r.try_arr() {
+        if np < 0 || (np != 0 && np != nperiods) {
             return Err(SpecCodecError::PeriodShiftCorrupt);
         }
         if np > 0 {
             e.has_period_shift = true;
-            for _ in 0..np as usize {
-                let hi = ints[at + 2] as u32 as u64;
-                let lo = ints[at + 3] as u32 as u64;
-                e.period_shifts.push(SpecIntervalWire {
-                    month: ints[at],
-                    day: ints[at + 1],
-                    time: ((hi << 32) | lo) as i64,
-                });
-                at += 4;
-            }
+            e.period_shifts = r.take_chunks(
+                np as usize,
+                SpecCodecError::PeriodShiftCorrupt,
+                |[month, day, hi, lo]| SpecIntervalWire {
+                    month,
+                    day,
+                    time: join_u64(hi, lo) as i64,
+                },
+            )?;
         }
-        if at + 2 <= ints.len() {
-            let mr = ints[at + 1];
-            e.has_member_cover = ints[at] != 0;
+        if let Some([mc, mr]) = r.try_arr() {
+            e.has_member_cover = mc != 0;
             e.has_member_rel = (mr & 1) != 0;
             e.has_member_subset = (mr & 2) != 0;
             e.fallback_final = (mr & 4) != 0;
             e.has_cover_probe = (mr & 8) != 0;
-            at += 2;
         }
-        if at + 3 <= ints.len() {
-            let nlk = ints[at];
-            let nlkg = ints[at + 1];
-            let nlkk = ints[at + 2];
-            at += 3;
+        if let Some([nlk, nlkg, nlkk]) = r.try_arr() {
             if nlk < 0 || nlkg < 0 || nlkk < 0 || nlkk > nlkg {
                 return Err(SpecCodecError::LookupsCorrupt);
             }
             e.nlookup_key_groups = nlkk;
             for _ in 0..nlk as usize {
-                if at + 3 > ints.len() {
-                    return Err(SpecCodecError::LookupCorrupt);
-                }
-                let left = ints[at] != 0;
-                let nkeys = ints[at + 1];
-                let nout = ints[at + 2];
-                at += 3;
-                if nkeys < 1
-                    || nkeys as usize > LOOKUP_MAX_KEYS
-                    || nout < 0
-                    || (at as i64) + i64::from(nkeys) * 4 > ints.len() as i64
-                {
+                let [left, nkeys, nout] = r.take_arr(SpecCodecError::LookupCorrupt)?;
+                if nkeys < 1 || nkeys as usize > LOOKUP_MAX_KEYS || nout < 0 {
                     return Err(SpecCodecError::LookupKeysCorrupt);
                 }
-                let mut keys = Vec::with_capacity(nkeys as usize);
-                for _ in 0..nkeys as usize {
-                    keys.push(SpecLookupKeyWire {
-                        kind: ints[at] as u8,
-                        dim: ints[at + 1],
-                        typid: ints[at + 2] as u32,
-                        coll: ints[at + 3] as u32,
-                    });
-                    at += 4;
-                }
-                e.lookups.push(SpecLookupJoinWire { left, nout, keys });
+                let keys = r.take_chunks(
+                    nkeys as usize,
+                    SpecCodecError::LookupKeysCorrupt,
+                    |[kind, dim, typid, coll]| SpecLookupKeyWire {
+                        kind: kind as u8,
+                        dim,
+                        typid: typid as u32,
+                        coll: coll as u32,
+                    },
+                )?;
+                e.lookups.push(SpecLookupJoinWire {
+                    left: left != 0,
+                    nout,
+                    keys,
+                });
             }
-            if (at as i64) + i64::from(nlkg) * 5 > ints.len() as i64 {
-                return Err(SpecCodecError::LookupGroupsCorrupt);
-            }
-            for _ in 0..nlkg as usize {
-                let fl = ints[at + 4];
-                e.lookup_groups.push(SpecLookupGroupWire {
-                    typid: ints[at] as u32,
-                    coll: ints[at + 1] as u32,
-                    lookup: ints[at + 2],
-                    attr: ints[at + 3],
+            e.lookup_groups = r.take_chunks(
+                nlkg as usize,
+                SpecCodecError::LookupGroupsCorrupt,
+                |[typid, coll, lookup, attr, fl]| SpecLookupGroupWire {
+                    typid: typid as u32,
+                    coll: coll as u32,
+                    lookup,
+                    attr,
                     is_key: (fl & 1) != 0,
                     has_map_key: (fl & 2) != 0,
-                });
-                at += 5;
-            }
+                },
+            )?;
         }
-        if at + 2 <= ints.len() {
-            let nb = ints[at];
-            let meas = ints[at + 1];
-            at += 2;
-            if nb < 0
-                || nb as usize > MAX_BIN_BANDS
-                || (at as i64) + i64::from(nb) > ints.len() as i64
-            {
+        if let Some([nb, meas]) = r.try_arr() {
+            if nb < 0 || nb as usize > MAX_BIN_BANDS {
                 return Err(SpecCodecError::BinBandsCorrupt);
             }
             e.nbin_bands = nb;
             e.bin_band_meas = meas;
-            for _ in 0..nb as usize {
-                e.bin_band_masks.push(ints[at] as u8);
-                at += 1;
-            }
+            e.bin_band_masks = r.take_u8s(nb as usize, SpecCodecError::BinBandsCorrupt)?;
         }
-        if at + 4 <= ints.len() {
-            e.list_cube = ints[at] != 0;
-            e.lc_group_idx = ints[at + 1] as u8;
-            let ngs = ints[at + 2];
-            let nfl = ints[at + 3];
-            at += 4;
+        if let Some([lc, gi, ngs, nfl]) = r.try_arr() {
+            e.list_cube = lc != 0;
+            e.lc_group_idx = gi as u8;
             if ngs < 0
                 || nfl < 0
                 || ngs as usize > LAYOUT_LC_STR_CAP
                 || nfl as usize > MAX_LC_FILTERS
-                || (at as i64) + i64::from(ngs) + i64::from(nfl) * 4 > ints.len() as i64
             {
                 return Err(SpecCodecError::ListCubeCorrupt);
             }
-            for _ in 0..ngs as usize {
-                e.lc_group_str.push(ints[at] as u8);
-                at += 1;
-            }
-            for _ in 0..nfl as usize {
-                e.lc_filters.push(SpecLcFilterWire {
-                    str_idx: ints[at] as u8,
-                    op: ints[at + 1] as u8,
-                    is_where: ints[at + 2] as u8,
-                    val_idx: ints[at + 3] as i16,
-                });
-                at += 4;
-            }
+            e.lc_group_str = r.take_u8s(ngs as usize, SpecCodecError::ListCubeCorrupt)?;
+            e.lc_filters = r.take_chunks(
+                nfl as usize,
+                SpecCodecError::ListCubeCorrupt,
+                |[str_idx, op, is_where, val_idx]| SpecLcFilterWire {
+                    str_idx: str_idx as u8,
+                    op: op as u8,
+                    is_where: is_where as u8,
+                    val_idx: val_idx as i16,
+                },
+            )?;
         }
-        if at + 4 <= ints.len() {
-            let hi = ints[at + 2] as u32 as u64;
-            let lo = ints[at + 3] as u32 as u64;
-            e.cover_scope_ix = ints[at] as u32;
-            e.cover_scope_ord = ints[at + 1];
-            e.cover_key = ((hi << 32) | lo) as i64;
+        if let Some([ix, ord, hi, lo]) = r.try_arr() {
+            e.cover_scope_ix = ix as u32;
+            e.cover_scope_ord = ord;
+            e.cover_key = join_u64(hi, lo) as i64;
         }
     }
     Ok(e)
@@ -797,25 +753,25 @@ pub struct InputLayoutParams {
 /// Computes and validates `SiftScopeInputLayout` identically to `sift_agg_scope_input_layout`.
 pub fn compute_input_layout(p: InputLayoutParams) -> Result<ScopeInputLayout, InputLayoutError> {
     let periods = p.nperiods.max(1);
+    let slot = |cur: &mut i32, cond: bool| -> i32 {
+        if cond {
+            let v = *cur;
+            *cur += 1;
+            v
+        } else {
+            -1
+        }
+    };
+    let span = |cur: &mut i32, n: i32| -> (i32, i32) {
+        let v = *cur;
+        *cur += n;
+        (v, n)
+    };
     let mut ps = 1;
-    let ps_dim_joins = (ps, p.ndim_joins);
-    ps += p.ndim_joins;
-    let ps_key_rel = if p.key_rel {
-        let cur = ps;
-        ps += 1;
-        cur
-    } else {
-        -1
-    };
-    let ps_member_rel = if p.has_member_rel {
-        let cur = ps;
-        ps += 1;
-        cur
-    } else {
-        -1
-    };
-    let ps_lookups = (ps, p.nlookups);
-    ps += p.nlookups;
+    let ps_dim_joins = span(&mut ps, p.ndim_joins);
+    let ps_key_rel = slot(&mut ps, p.key_rel);
+    let ps_member_rel = slot(&mut ps, p.has_member_rel);
+    let ps_lookups = span(&mut ps, p.nlookups);
     if p.n_ps >= 0 && ps != p.n_ps {
         return Err(InputLayoutError::PsMismatch {
             actual: p.n_ps,
@@ -823,51 +779,21 @@ pub fn compute_input_layout(p: InputLayoutParams) -> Result<ScopeInputLayout, In
         });
     }
     let mut e = 0;
-    let expr_key = if p.key_given {
-        let cur = e;
-        e += 1;
-        cur
-    } else {
-        -1
-    };
-    let expr_lo = (e, periods * p.nlo);
-    e += expr_lo.1;
-    let expr_hi = (e, periods * p.nhi);
-    e += expr_hi.1;
-    let expr_dim_sets = (e, p.n_sets);
-    e += p.n_sets;
+    let expr_key = slot(&mut e, p.key_given);
+    let expr_lo = span(&mut e, periods * p.nlo);
+    let expr_hi = span(&mut e, periods * p.nhi);
+    let expr_dim_sets = span(&mut e, p.n_sets);
     let (dn, dfn, lkn) = if !p.topk && !p.scan {
         (p.n_dim_nulls, p.n_dim_flt_nulls, p.n_lookup_nulls)
     } else {
         (0, 0, 0)
     };
-    let expr_dim_nulls = (e, dn);
-    e += dn;
-    let expr_dim_flt_nulls = (e, dfn);
-    e += dfn;
-    let expr_lookup_nulls = (e, lkn);
-    e += lkn;
-    let expr_limit = if p.topk && p.limit == 0 {
-        let cur = e;
-        e += 1;
-        cur
-    } else {
-        -1
-    };
-    let expr_offset = if p.topk && p.offset < 0 {
-        let cur = e;
-        e += 1;
-        cur
-    } else {
-        -1
-    };
-    let expr_member_cover = if p.has_member_cover {
-        let cur = e;
-        e += 1;
-        cur
-    } else {
-        -1
-    };
+    let expr_dim_nulls = span(&mut e, dn);
+    let expr_dim_flt_nulls = span(&mut e, dfn);
+    let expr_lookup_nulls = span(&mut e, lkn);
+    let expr_limit = slot(&mut e, p.topk && p.limit == 0);
+    let expr_offset = slot(&mut e, p.topk && p.offset < 0);
+    let expr_member_cover = slot(&mut e, p.has_member_cover);
     let (expr_scan_params, n_exprs) = if p.scan {
         let tail = if p.n_exprs >= 0 { p.n_exprs - e } else { 0 };
         if tail < 0 {

@@ -3,22 +3,6 @@
 
 use crate::scope_plan::ScopeHost;
 
-use crate::scope_plan::BOUND_FLAG_UTC_ONLY;
-use crate::scope_plan::BT_GREATER;
-use crate::scope_plan::BT_GREATER_EQUAL;
-use crate::scope_plan::BT_LESS;
-use crate::scope_plan::BT_LESS_EQUAL;
-use crate::scope_plan::COL_KIND_PERIOD;
-use crate::scope_plan::OID_DATE;
-use crate::scope_plan::OID_INTERVAL;
-use crate::scope_plan::OID_TEXT;
-use crate::scope_plan::OID_VARCHAR;
-use crate::scope_plan::SE_COLL_IS_DET;
-use crate::scope_plan::SE_CONTAIN_VOLATILE;
-use crate::scope_plan::SE_DEF_BTREE_OPF;
-use crate::scope_plan::SE_IS_AND;
-use crate::scope_plan::SE_IS_OR;
-use crate::scope_plan::SE_OPF_BTORDER;
 pub(crate) use crate::scope_plan::SN_BOOLEXPR;
 pub(crate) use crate::scope_plan::SN_CASEEXPR;
 pub(crate) use crate::scope_plan::SN_CASEWHEN;
@@ -28,28 +12,21 @@ pub(crate) use crate::scope_plan::SN_NULLTEST;
 pub(crate) use crate::scope_plan::SN_OPEXPR;
 pub(crate) use crate::scope_plan::SN_RESTRICTINFO;
 pub(crate) use crate::scope_plan::SN_TLE;
-use crate::scope_plan::ST_CONST;
-use crate::scope_plan::ST_OPEXPR;
-use crate::scope_plan::ST_RTREF;
-use crate::scope_plan::ST_VAR;
-use crate::scope_plan::ScopeHostExt;
 use crate::scope_plan::periods_case_engine::refine_one_label;
 pub use crate::scope_plan::periods_case_engine::run_period_case_label;
 pub use crate::scope_plan::periods_case_engine::run_period_same_labels;
-use crate::scope_plan::periods_math::PG_DATE_NOBEGIN;
-use crate::scope_plan::periods_math::PG_DATE_NOEND;
-use crate::scope_plan::periods_math::PG_TS_NOBEGIN;
-use crate::scope_plan::periods_math::PG_TS_NOEND;
-use crate::scope_plan::periods_math::SpanNorm;
-use crate::scope_plan::periods_math::TimeSpan;
-use crate::scope_plan::periods_math::negate_interval_checked;
-use crate::scope_plan::periods_math::norm_span;
-use crate::scope_plan::periods_math::period_label_type_ok;
-use crate::scope_plan::periods_math::span_contains;
-use crate::scope_plan::periods_math::spans_pairwise_disjoint;
-use crate::scope_plan::periods_math::tighten_hi;
-use crate::scope_plan::periods_math::tighten_lo;
+use crate::scope_plan::periods_math::{
+    PG_DATE_NOBEGIN, PG_DATE_NOEND, PG_TS_NOBEGIN, PG_TS_NOEND, SpanNorm, TimeSpan,
+    negate_interval_checked, norm_span, period_label_type_ok, span_contains,
+    spans_pairwise_disjoint, tighten_hi, tighten_lo,
+};
 use crate::scope_plan::scope_col_slot;
+use crate::scope_plan::{
+    BOUND_FLAG_UTC_ONLY, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL, COL_KIND_PERIOD,
+    OID_DATE, OID_INTERVAL, OID_TEXT, OID_VARCHAR, SE_COLL_IS_DET, SE_CONTAIN_VOLATILE,
+    SE_DEF_BTREE_OPF, SE_IS_AND, SE_IS_OR, SE_OPF_BTORDER,
+};
+use crate::scope_plan::{ST_CONST, ST_OPEXPR, ST_RTREF, ST_VAR, ScopeHostExt};
 
 pub(crate) const SN_COERCE_IO: i32 = 3;
 pub(crate) const SN_BOOLTEST: i32 = 8;
@@ -133,7 +110,7 @@ pub fn run_period_col<H: ScopeHost>(h: &H, p: u64, n: u64) -> Result<i32, H::Err
     if !ok {
         return Ok(0);
     }
-    let idx = h.ext0(PE_ADD_PERIOD_EXPR, p, n, 0)?[0] as i32;
+    let idx = h.ext2(PE_ADD_PERIOD_EXPR, p, n)? as i32;
     Ok(scope_col_slot(COL_KIND_PERIOD, idx))
 }
 
@@ -143,7 +120,7 @@ pub fn run_periods_begin<H: ScopeHost>(h: &H, p: u64) -> Result<(), H::Error> {
     if info[1] != 0 {
         return Ok(());
     }
-    let fact_br = h.ext0(PE_PLAN_LISTS, p, 0, 2)?[0];
+    let fact_br = h.ext_u64(PE_PLAN_LISTS, p, 0, 2)?;
     let n = h.slist_len(fact_br)?;
     for i in 0..n {
         let ri = h.slist_nth(fact_br, i)?;
@@ -333,8 +310,8 @@ fn make_span_bounds<H: ScopeHost>(
     s: TimeSpan,
 ) -> Result<(u64, u64), H::Error> {
     if s.empty {
-        let n1 = h.ext0(PE_MAKE_NULL_CONST, u64::from(time_type), 0, 0)?[0];
-        let n2 = h.ext0(PE_MAKE_NULL_CONST, u64::from(time_type), 0, 0)?[0];
+        let n1 = h.ext1(PE_MAKE_NULL_CONST, u64::from(time_type))?;
+        let n2 = h.ext1(PE_MAKE_NULL_CONST, u64::from(time_type))?;
         return Ok((n1, n2));
     }
     let (lo_v, hi_v) = if time_type == OID_DATE {
@@ -356,14 +333,11 @@ fn make_span_bounds<H: ScopeHost>(
             if s.hi.has { s.hi.val } else { PG_TS_NOEND },
         )
     };
-    let r = h.ext(
+    let r = h.ext0(
         PE_MAKE_SPAN_CONST,
         lo_v as u64,
         hi_v as u64,
         time_type as i32,
-        &[],
-        &[],
-        &mut [],
     )?;
     Ok((r[0], r[1]))
 }
@@ -469,12 +443,12 @@ pub fn run_compile_periods<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error
     let mut time_type = info1[1] as u32;
     let period_rel = info1[2];
     let root = info1[0];
-    let shift_att = h.ext0(PE_PLAN_INFO, p, 0, 2)?[0] as i32;
+    let shift_att = h.ext_u64(PE_PLAN_INFO, p, 0, 2)? as i32;
 
     let orig_lists = h.ext0(PE_PLAN_LISTS, p, 0, 0)?;
     let (mut shared_lo, mut shared_hi, mut shared_lo_s, mut shared_hi_s) =
         (orig_lists[0], orig_lists[1], orig_lists[2], orig_lists[3]);
-    let pexprs = h.ext0(PE_PLAN_LISTS, p, 0, 1)?[0];
+    let pexprs = h.ext_u64(PE_PLAN_LISTS, p, 0, 1)?;
     let npexprs = h.slist_len(pexprs)?;
 
     let mut rows_vec: Vec<u64> = Vec::new();
@@ -563,7 +537,7 @@ pub fn run_compile_periods<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error
             let nq = h.slist_len(quals)?;
             for qi in 0..nq {
                 let q = h.slist_nth(quals, qi)?;
-                if h.stag(q)? != ST_OPEXPR || h.ext0(PE_COMPILE_WINDOW_QUAL, p, q, 0)?[0] == 0 {
+                if h.stag(q)? != ST_OPEXPR || h.ext2(PE_COMPILE_WINDOW_QUAL, p, q)? == 0 {
                     return Ok(false);
                 }
             }
@@ -615,7 +589,7 @@ pub fn run_compile_periods<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error
                 }
                 for qi in 0..nq {
                     let q = h.slist_nth(qlist, qi)?;
-                    if h.stag(q)? != ST_OPEXPR || h.ext0(PE_COMPILE_WINDOW_QUAL, p, q, 0)?[0] == 0 {
+                    if h.stag(q)? != ST_OPEXPR || h.ext2(PE_COMPILE_WINDOW_QUAL, p, q)? == 0 {
                         return Ok(false);
                     }
                 }

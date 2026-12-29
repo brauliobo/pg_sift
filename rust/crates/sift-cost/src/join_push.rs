@@ -2,11 +2,7 @@
 //! skew/probe pricing, fact-probe path analysis, safe `now()` timestamp bounds,
 //! small-side key deduplication, and chunked scan planning (`src/agg/join/push.c`).
 
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::USECS_PER_DAY;
+use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, USECS_PER_DAY};
 /// Pushdown constants (`src/agg/join/push.c`).
 pub const PUSH_SORTED_MIN_VALS: i32 = 4096;
 pub(crate) const PUSH_SKEW_FLOOR: f64 = 2.0;

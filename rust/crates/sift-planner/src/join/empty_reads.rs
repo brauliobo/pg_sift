@@ -1,9 +1,7 @@
 //! Pure-Rust empty-dimension fact-read analysis, probe-key-first path analysis,
 //! and dimension null-skip / none-mask classification (`src/agg/join/empty_reads.c`).
 
-use crate::join::order_plan::JOIN_KIND_HASH;
-use crate::join::order_plan::JOIN_KIND_MERGE;
-use crate::join::order_plan::JOIN_KIND_NEST;
+use crate::join::order_plan::{JOIN_KIND_HASH, JOIN_KIND_MERGE, JOIN_KIND_NEST};
 use crate::join::shape_plan::RelSet;
 
 pub const SAGG_EMPTY_NONE: u32 = 0;

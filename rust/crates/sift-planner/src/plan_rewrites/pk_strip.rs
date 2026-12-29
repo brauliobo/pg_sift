@@ -270,7 +270,7 @@ fn remove_from_jointree<H: PlanHost>(
                     removed,
                     collapsed_jrti,
                 )?;
-                let _ = host.ext(PK_SET_JOIN, jt, nl, 2, &[], &[], &mut [])?;
+                let _ = host.ext0(PK_SET_JOIN, jt, nl, 2)?;
                 Ok(jt)
             } else {
                 Ok(jt)
@@ -441,7 +441,7 @@ fn outer_selfref<H: PlanHost>(
     base: usize,
     start_depth: u32,
 ) -> Result<bool, H::Error> {
-    let items = host.ext0(PK_COLLECT_CTE_RTES, root_node, u64::from(start_depth), 0)?[0];
+    let items = host.ext2(PK_COLLECT_CTE_RTES, root_node, u64::from(start_depth))?;
     let n = host.len_of(items)?;
     let mut found = false;
     let mut i = 0;
@@ -509,7 +509,7 @@ fn null_unread_outputs<H: PlanHost>(host: &H, qstack: &[u64], cte: u64) -> Resul
             && !host.bms_member(read_bms, i32::from(tle.resno))?
             && host.node_tag(tle.expr)? != NT_CONST
             && !host.is_volatile(tle.expr)?
-            && host.ext0(PK_NULL_TLE, tle_ptr, 0, 0)?[0] != 0
+            && host.ext1(PK_NULL_TLE, tle_ptr)? != 0
             && !outer_selfref(host, tle.expr, qstack, 0, 1)?
         {
             let _ = host.ext0(PK_NULL_TLE, tle_ptr, 0, 1)?;

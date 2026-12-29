@@ -2,14 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use crate::cte::read_eval::cte_body_filters;
-use crate::cte::read_eval::cte_inlined_ok;
-use crate::cte::read_eval::eval_exact_reader_update;
-use crate::cte::read_eval::float_agg_ok;
-use crate::cte::read_eval::is_float_arith_oid;
-use crate::cte::read_eval::is_passthrough_wrapper;
-use crate::cte::read_eval::lat_fence_needed;
-use crate::cte::read_eval::query_keeps_rows;
+use crate::cte::read_eval::{
+    cte_body_filters, cte_inlined_ok, eval_exact_reader_update, float_agg_ok, is_float_arith_oid,
+    is_passthrough_wrapper, lat_fence_needed, query_keeps_rows,
+};
 
 use crate::pg_ast::{
     PG_JOIN_FULL, PG_NODE_COALESCE, PG_NODE_CONST, PG_NODE_FROM_EXPR, PG_NODE_FUNC_EXPR,
@@ -17,6 +13,7 @@ use crate::pg_ast::{
     PG_NODE_RELABEL, PG_NODE_SETOP, PG_NODE_TARGET_ENTRY, PG_NODE_VAR, PG_Q_HAS_AGGS,
     PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_SELECT, PG_RTE_CTE,
     PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr, PgVarInfo,
+    collect_child_queries, list_ptrs,
 };
 
 /// Extracted properties of one target entry for `tlist_raising_ok` / `postagg_mat_dep_ok`.
@@ -160,8 +157,8 @@ pub fn run_from_has_full_join<H: CteReadEvalHost>(
             || run_from_has_full_join(host, ji.a)?
             || run_from_has_full_join(host, ji.b)?),
         PG_NODE_FROM_EXPR => {
-            for i in 0..host.list_len(ji.a) {
-                if run_from_has_full_join(host, host.list_nth(ji.a, i))? {
+            for item in list_ptrs(host, ji.a) {
+                if run_from_has_full_join(host, item)? {
                     return Ok(true);
                 }
             }
@@ -184,8 +181,8 @@ pub fn run_full_join_reads_both<H: CteReadEvalHost>(
     let ji = host.join_info(n);
     match ji.kind {
         PG_NODE_FROM_EXPR => {
-            for i in 0..host.list_len(ji.a) {
-                if run_full_join_reads_both(host, host.list_nth(ji.a, i), readers)? {
+            for item in list_ptrs(host, ji.a) {
+                if run_full_join_reads_both(host, item, readers)? {
                     return Ok(true);
                 }
             }
@@ -261,8 +258,8 @@ fn merged_key_leaves<H: CteReadEvalHost>(
         return merged_key_leaves(host, q, arg, leaves, covered);
     }
     if kind == PG_NODE_COALESCE {
-        for i in 0..host.list_len(arg) {
-            if !merged_key_leaves(host, q, host.list_nth(arg, i), leaves, covered)? {
+        for item in list_ptrs(host, arg) {
+            if !merged_key_leaves(host, q, item, leaves, covered)? {
                 return Ok(false);
             }
         }
@@ -337,26 +334,8 @@ fn tree_writes_or_locks<H: CteReadEvalHost>(host: &mut H, q: PgPtr) -> Result<bo
     if (qi.flags & PG_Q_SELECT) == 0 || (qi.flags & PG_Q_HAS_ROWMARKS) != 0 {
         return Ok(true);
     }
-    for i in 0..host.list_len(qi.ctes) {
-        let cte = host.cte_info(host.list_nth(qi.ctes, i));
-        if cte.ctequery.is_some()
-            && host.node_kind(cte.ctequery) == PG_NODE_QUERY
-            && tree_writes_or_locks(host, cte.ctequery)?
-        {
-            return Ok(true);
-        }
-    }
-    for i in 0..host.list_len(qi.rtable) {
-        let rte = host.rte_info(host.list_nth(qi.rtable, i));
-        if rte.kind == PG_RTE_SUBQUERY
-            && rte.subquery.is_some()
-            && tree_writes_or_locks(host, rte.subquery)?
-        {
-            return Ok(true);
-        }
-    }
-    for sub_q in host.collect_sublink_queries(q)? {
-        if tree_writes_or_locks(host, sub_q)? {
+    for child in collect_child_queries(host, q, true)? {
+        if tree_writes_or_locks(host, child)? {
             return Ok(true);
         }
     }
@@ -374,30 +353,15 @@ fn tree_outer_selfref<H: CteReadEvalHost>(
     host.check_stack_and_int()?;
     let next_d = depth + 1;
     let qi = host.query_info(q);
-    for i in 0..host.list_len(qi.rtable) {
-        let rte = host.rte_info(host.list_nth(qi.rtable, i));
+    for rte_ptr in list_ptrs(host, qi.rtable) {
+        let rte = host.rte_info(rte_ptr);
         if rte.kind == PG_RTE_CTE && (rte.flags & PG_RTE_SELF_REF) != 0 && rte.ctelevelsup >= next_d
         {
             return Ok(true);
         }
-        if rte.kind == PG_RTE_SUBQUERY
-            && rte.subquery.is_some()
-            && tree_outer_selfref(host, rte.subquery, next_d)?
-        {
-            return Ok(true);
-        }
     }
-    for i in 0..host.list_len(qi.ctes) {
-        let cte = host.cte_info(host.list_nth(qi.ctes, i));
-        if cte.ctequery.is_some()
-            && host.node_kind(cte.ctequery) == PG_NODE_QUERY
-            && tree_outer_selfref(host, cte.ctequery, next_d)?
-        {
-            return Ok(true);
-        }
-    }
-    for sub_q in host.collect_sublink_queries(q)? {
-        if tree_outer_selfref(host, sub_q, next_d)? {
+    for child in collect_child_queries(host, q, true)? {
+        if tree_outer_selfref(host, child, next_d)? {
             return Ok(true);
         }
     }
@@ -509,13 +473,13 @@ pub(crate) fn run_col_evaluated<H: CteReadEvalHost>(
     used: PgPtr,
 ) -> Result<bool, H::Error> {
     let qi = host.query_info(q);
-    for i in 0..host.list_len(qi.gclause) {
-        if host.sgc_expr_is_col(q, host.list_nth(qi.gclause, i), rti, col)? {
+    for g in list_ptrs(host, qi.gclause) {
+        if host.sgc_expr_is_col(q, g, rti, col)? {
             return Ok(true);
         }
     }
-    for i in 0..host.list_len(qi.tlist) {
-        let (kept, expr) = host.te_kept_and_expr(host.list_nth(qi.tlist, i), all, used);
+    for te in list_ptrs(host, qi.tlist) {
+        let (kept, expr) = host.te_kept_and_expr(te, all, used);
         if kept && host.agg_arg_has_col(expr, rti, col)? {
             return Ok(true);
         }
@@ -560,8 +524,8 @@ pub fn run_conds_on_folded<H: CteReadEvalHost>(
     rti: u32,
     folded: PgPtr,
 ) -> Result<bool, H::Error> {
-    for i in 0..host.list_len(conds) {
-        if !host.cond_on_folded_ok(host.list_nth(conds, i), rti, folded)? {
+    for cond in list_ptrs(host, conds) {
+        if !host.cond_on_folded_ok(cond, rti, folded)? {
             return Ok(false);
         }
     }
@@ -739,8 +703,8 @@ pub(crate) fn run_float_arith_node_ok<H: CteReadEvalHost>(
     match host.node_kind(n) {
         PG_NODE_VAR | PG_NODE_CONST => Ok(true),
         PG_NODE_LIST => {
-            for i in 0..host.list_len(n) {
-                if !run_float_arith_node_ok(host, host.list_nth(n, i), q)? {
+            for item in list_ptrs(host, n) {
+                if !run_float_arith_node_ok(host, item, q)? {
                     return Ok(false);
                 }
             }

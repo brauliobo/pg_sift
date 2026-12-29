@@ -101,17 +101,14 @@ pub fn find_smallest_parent_set(
     set_groups: &[u32],
     done: &[bool],
 ) -> Option<usize> {
-    let mut best: Option<(usize, u32)> = None;
-    for p in 0..set_masks.len() {
-        if !done[p] || (target_mask & !set_masks[p]) != 0 {
-            continue;
-        }
-        let g = set_groups[p];
-        if best.is_none_or(|(_, bg)| g < bg) {
-            best = Some((p, g));
-        }
-    }
-    best.map(|(idx, _)| idx)
+    set_masks
+        .iter()
+        .zip(set_groups)
+        .zip(done)
+        .enumerate()
+        .filter(|&(_, ((&mask, _), &is_done))| is_done && (target_mask & !mask) == 0)
+        .min_by_key(|&(_, ((_, &g), _))| g)
+        .map(|(p, _)| p)
 }
 
 /// Maps each key index in `to_kidx` to its position in `from_kidx`.

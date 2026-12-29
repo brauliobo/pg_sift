@@ -1,10 +1,7 @@
 //! Safe Rust Top-N table batch scanning & order-preserving key conversion
 //! (`src/agg/topn/tbl_src.c`, `#![forbid(unsafe_code)]`).
 
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::FLOAT8OID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
+use sift_abi::pg::{DATEOID, FLOAT8OID, INT2OID, INT4OID};
 pub const VEC_I32: u32 = 1;
 
 /// Order-preserving `f64 -> i64` bijection matching `sift_f64_order_i64` (`src/agg/two/ffi.h`).

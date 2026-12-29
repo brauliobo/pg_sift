@@ -56,8 +56,7 @@ pub fn drive_upper_paths<H: ScopePlanHost>(host: &mut H) {
     }
     let (a, b) = host.upper_rel_pair();
     let mut has_why = false;
-    for swap in 0..2 {
-        let (f_rti, p_rti) = if swap == 0 { (a, b) } else { (b, a) };
+    for (f_rti, p_rti) in [(a, b), (b, a)] {
         let (ok, partitioned) = host.setup_pair_plan(f_rti, p_rti);
         if !ok {
             continue;
@@ -233,15 +232,9 @@ fn drive_compile_topk<H: ScopeTopkHost>(host: &mut H, limit: i32, offset: i32) -
         if !host.match_and_key_bound(ord) {
             continue;
         }
-        let mut step_ok = true;
-        for step in 0..6u8 {
-            if !host.check_step(step) {
-                host.set_why_if_unset(topk_refusal_why(step));
-                step_ok = false;
-                break;
-            }
-        }
-        if step_ok && host.semi_ok() {
+        if let Some(step) = (0..6u8).find(|&s| !host.check_step(s)) {
+            host.set_why_if_unset(topk_refusal_why(step));
+        } else if host.semi_ok() {
             ok = true;
         }
     }

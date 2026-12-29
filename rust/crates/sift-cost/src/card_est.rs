@@ -54,14 +54,10 @@ fn mcv_find<C: ColCardStatsSource>(cs: &C, v: u64, is_hash: bool) -> Option<f64>
     if (cs.flags() & CSTAT_HAS_MCV) == 0 {
         return None;
     }
-    let n = cs.n_mcv().min(CARD_MCV_MAX);
-    for i in 0..n {
-        let m = cs.mcv(i);
-        if m.val_or_hash == v && ((m.flags & MCV_IS_HASH) != 0) == is_hash {
-            return Some(f64::from(m.freq));
-        }
-    }
-    None
+    (0..cs.n_mcv().min(CARD_MCV_MAX))
+        .map(|i| cs.mcv(i))
+        .find(|m| m.val_or_hash == v && ((m.flags & MCV_IS_HASH) != 0) == is_hash)
+        .map(|m| f64::from(m.freq))
 }
 
 fn eq_rest<C: ColCardStatsSource>(cs: &C) -> (f64, f64) {
@@ -89,6 +85,14 @@ fn out_of_range<C: ColCardStatsSource>(cs: &C, v: u64, is_hash: bool) -> bool {
         && ((v as i64) < cs.min_i64() || (v as i64) > cs.max_i64())
 }
 
+fn sort_pred_vals(slice: &mut [u64], is_hash: bool) {
+    if is_hash {
+        slice.sort_unstable();
+    } else {
+        sift_host::sort::sort_unstable_by_key(slice, |&x| x as i64);
+    }
+}
+
 fn prepare_pred_vals<'a>(
     p: &CardPredRef<'a>,
     scratch: &mut [u64],
@@ -111,11 +115,7 @@ fn prepare_pred_vals<'a>(
         let off = *scratch_used;
         let dst = &mut scratch[off..off + n];
         dst.copy_from_slice(p.vals);
-        if p.is_hash {
-            dst.sort_unstable();
-        } else {
-            sift_host::sort::sort_unstable_by_key(&mut dst[..], |&x| x as i64);
-        }
+        sort_pred_vals(dst, p.is_hash);
         let mut w = 1usize;
         for r in 1..n {
             if dst[r] != dst[w - 1] {
@@ -127,11 +127,7 @@ fn prepare_pred_vals<'a>(
         return PredVals::Scratch { off, len: w };
     }
     let mut v = p.vals.to_vec();
-    if p.is_hash {
-        v.sort_unstable();
-    } else {
-        sift_host::sort::sort_unstable_by_key(&mut v[..], |&x| x as i64);
-    }
+    sort_pred_vals(&mut v, p.is_hash);
     v.dedup();
     PredVals::Owned(v)
 }

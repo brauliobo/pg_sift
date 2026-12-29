@@ -1,28 +1,12 @@
 //! EC-safe quals and lateral-after-body walkers split from `left_engine`.
 
-use crate::cte_plan::JOIN_KIND_INNER;
-use crate::cte_plan::JOIN_KIND_LEFT;
-use crate::cte_plan::QF_FROM_ONE_REF1_FN;
-use crate::cte_plan::left_engine::LEXT_FOLDED_Q;
-use crate::cte_plan::left_engine::LEXT_LAT_FN_OK;
-use crate::cte_plan::left_spine::ec_conjunct_step;
-use crate::cte_plan::left_spine::lat_inner_subquery_ok;
-use crate::cte_plan::left_spine::lat_outer_query_ok;
-use crate::cte_plan::pg::PgAstExt;
-use crate::cte_plan::pg::RF_HAS_SEC;
-use crate::cte_plan::pg::RF_LATERAL;
-use crate::cte_plan::pg::RK_FUNCTION;
-use crate::cte_plan::pg::RK_SUBQUERY;
-use crate::cte_plan::pg::TAG_CONST;
-use crate::cte_plan::pg::TAG_FROM;
-use crate::cte_plan::pg::TAG_FUNC;
-use crate::cte_plan::pg::TAG_JOIN;
-use crate::cte_plan::pg::TAG_LIST;
-use crate::cte_plan::pg::TAG_NULLTEST;
-use crate::cte_plan::pg::TAG_OP;
-use crate::cte_plan::pg::TAG_REF;
-use crate::cte_plan::pg::TAG_VAR;
-use crate::cte_plan::pg::{CteRead, PgAstHost};
+use crate::cte_plan::left_engine::{LEXT_FOLDED_Q, LEXT_LAT_FN_OK};
+use crate::cte_plan::left_spine::{ec_conjunct_step, lat_inner_subquery_ok, lat_outer_query_ok};
+use crate::cte_plan::pg::{
+    CteRead, PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RK_FUNCTION, RK_SUBQUERY, TAG_CONST,
+    TAG_FROM, TAG_FUNC, TAG_JOIN, TAG_LIST, TAG_NULLTEST, TAG_OP, TAG_REF, TAG_VAR,
+};
+use crate::cte_plan::{JOIN_KIND_INNER, JOIN_KIND_LEFT, QF_FROM_ONE_REF1_FN};
 
 fn lhs_in_seen<H: PgAstHost>(h: &H, seen: u64, lhs: u64) -> Result<bool, H::Error> {
     if lhs == 0 {
@@ -249,7 +233,7 @@ fn run_lat_fn_rte_ok<H: PgAstHost>(
     if ff[2] == 0 || h.ast().expr_raise(ff[0], expr_q)? {
         return Ok(false);
     }
-    Ok(h.ext(LEXT_LAT_FN_OK, fe, fn_rte, var_depth, &[], &[], &mut [])?[0] != 0)
+    Ok(h.ext_u64(LEXT_LAT_FN_OK, fe, fn_rte, var_depth)? != 0)
 }
 
 /// Safe-Rust implementation of `sift_cte_lateral_subq_after_body_ok`.
@@ -285,7 +269,7 @@ pub fn run_lat_subq_after_body<H: PgAstHost>(
         {
             return Ok(false);
         }
-        let sub = h.ext(LEXT_FOLDED_Q, ri[1], 0, 0, &[], &[], &mut [])?[0];
+        let sub = h.ext1(LEXT_FOLDED_Q, ri[1])?;
         if sub == 0 {
             return Ok(false);
         }

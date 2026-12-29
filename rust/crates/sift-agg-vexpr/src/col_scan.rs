@@ -3,17 +3,10 @@
 //!
 //! 100% `#![forbid(unsafe_code)]`.
 
-use crate::ast::EK_BOOL_AND;
-use crate::ast::EK_BOOL_NOT;
-use crate::ast::EK_BOOL_OR;
-use crate::ast::EK_NULLTEST;
-use crate::ast::EK_OP;
-use crate::ast::EK_ROWCMP;
-use crate::ast::EK_SCALAR_ARRAY;
-use crate::ast::EK_VAR;
-use crate::ast::OID_BOOL;
-use crate::ast::PgAstHost;
-use crate::ast::PgPtr;
+use crate::ast::{
+    EK_BOOL_AND, EK_BOOL_NOT, EK_BOOL_OR, EK_NULLTEST, EK_OP, EK_ROWCMP, EK_SCALAR_ARRAY, EK_VAR,
+    OID_BOOL, PgAstHost, PgPtr,
+};
 
 pub(crate) const SIFT_HEAP_VISIT_OPS: f64 = 7.0;
 

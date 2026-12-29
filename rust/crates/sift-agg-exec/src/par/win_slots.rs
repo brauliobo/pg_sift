@@ -7,8 +7,7 @@
 
 use crate::topn_scan::VEC_I32;
 use crate::win::frame_math::MODE_WINDOW;
-use crate::win::regroup::VEC_F64;
-use crate::win::regroup::VEC_I64;
+use crate::win::regroup::{VEC_F64, VEC_I64};
 /// Checks whether a parallel window spec + input column types qualify for thread-pool execution
 /// (`sift_agg_par_win_wanted`).
 #[must_use]

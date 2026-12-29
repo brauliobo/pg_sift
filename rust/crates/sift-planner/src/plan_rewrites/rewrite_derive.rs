@@ -696,7 +696,7 @@ pub fn run_derive_of<H: PlanHost>(
             return Ok(Some(etype));
         }
     }
-    if host.ext0(RW_VN_DERIVE, rs, e, 0)?[0] != 0 {
+    if host.ext2(RW_VN_DERIVE, rs, e)? != 0 {
         return Ok(Some(etype));
     }
     Ok(None)

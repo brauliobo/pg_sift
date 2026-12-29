@@ -180,6 +180,14 @@ pub struct PgVarInfo {
     pub varattno: i16,
 }
 
+impl PgVarInfo {
+    /// True for a current-level user attribute (`levelsup == 0 && varattno > 0`).
+    #[inline]
+    pub(crate) const fn is_local_user(self) -> bool {
+        self.levelsup == 0 && self.varattno > 0
+    }
+}
+
 /// Shared read/primitive host trait over PostgreSQL AST nodes.
 pub trait PgAstRead {
     type Error;
@@ -206,6 +214,20 @@ pub trait PgAstRead {
     fn list_append_unique_ptr(&mut self, list: PgPtr, elem: PgPtr) -> Result<PgPtr, Self::Error>;
     fn bms_add(&mut self, bms: PgPtr, x: i32) -> Result<PgPtr, Self::Error>;
     fn collect_sublink_queries(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
+}
+
+/// Returns true when any node in `seen` equals `target` via `PgAstRead::equal`.
+pub(crate) fn contains_equal<H: PgAstRead + ?Sized>(
+    h: &mut H,
+    seen: &[PgPtr],
+    target: PgPtr,
+) -> Result<bool, H::Error> {
+    for &prev in seen {
+        if h.equal(target, prev)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Copies all pointer elements of a PG `List` into a stack-backed `StackVec<PgPtr, 16>`.

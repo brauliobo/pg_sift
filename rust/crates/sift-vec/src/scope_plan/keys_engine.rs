@@ -4,43 +4,15 @@
 
 use crate::scope_plan::ScopeHost;
 
-use crate::scope_plan::AGG_COUNT_DISTINCT;
-use crate::scope_plan::BT_EQUAL;
-use crate::scope_plan::BT_GREATER;
-use crate::scope_plan::BT_LESS;
-use crate::scope_plan::BT_LESS_EQUAL;
-use crate::scope_plan::COL_KEYS;
-use crate::scope_plan::FCLAUSE_DIST_DIM;
-use crate::scope_plan::FCLAUSE_DIST_NOTNULL;
-use crate::scope_plan::SE_AGG_ACT_STRAT;
-use crate::scope_plan::SE_ANDS_IMPLICIT;
-use crate::scope_plan::SE_COLL_IS_DET;
-use crate::scope_plan::SE_COMMUTATOR;
-use crate::scope_plan::SE_CONTAIN_AGG_WIN;
-use crate::scope_plan::SE_CONTAIN_SUBPLANS;
-use crate::scope_plan::SE_CONTAIN_VAR;
-use crate::scope_plan::SE_CONTAIN_VOLATILE;
-use crate::scope_plan::SE_ELEM_ARRAY_TYPE;
-use crate::scope_plan::SE_TYPE_INFO;
-use crate::scope_plan::SN_AGGREF;
-use crate::scope_plan::SN_BOOLEXPR;
-use crate::scope_plan::SN_CASEEXPR;
-use crate::scope_plan::SN_CASEWHEN;
-use crate::scope_plan::SN_NULLTEST;
-use crate::scope_plan::SN_OPEXPR;
-use crate::scope_plan::SN_RESTRICTINFO;
-use crate::scope_plan::SN_SCALAR_ARRAY_OP;
-use crate::scope_plan::SN_TLE;
-use crate::scope_plan::ST_BOOLEXPR;
-use crate::scope_plan::ST_CASEEXPR;
-use crate::scope_plan::ST_CONST;
-use crate::scope_plan::ST_NULLTEST;
-use crate::scope_plan::ST_OPEXPR;
-use crate::scope_plan::ST_SCALAR_ARRAY_OP;
-use crate::scope_plan::ST_VAR;
-use crate::scope_plan::STRATEGY_NE;
-use crate::scope_plan::ScopeHostExt;
-use crate::scope_plan::TOPK_MAX_KEYS;
+use crate::scope_plan::{
+    AGG_COUNT_DISTINCT, BT_EQUAL, BT_GREATER, BT_LESS, BT_LESS_EQUAL, COL_KEYS, FCLAUSE_DIST_DIM,
+    FCLAUSE_DIST_NOTNULL, SE_AGG_ACT_STRAT, SE_ANDS_IMPLICIT, SE_COLL_IS_DET, SE_COMMUTATOR,
+    SE_CONTAIN_AGG_WIN, SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VOLATILE,
+    SE_ELEM_ARRAY_TYPE, SE_TYPE_INFO, SN_AGGREF, SN_BOOLEXPR, SN_CASEEXPR, SN_CASEWHEN,
+    SN_NULLTEST, SN_OPEXPR, SN_RESTRICTINFO, SN_SCALAR_ARRAY_OP, SN_TLE, ST_BOOLEXPR, ST_CASEEXPR,
+    ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_SCALAR_ARRAY_OP, ST_VAR, STRATEGY_NE, ScopeHostExt,
+    TOPK_MAX_KEYS,
+};
 
 /// Keys extension opcodes (`ext_cb`).
 pub(crate) const KY_PLAN_INFO: u32 = 100;
@@ -211,7 +183,7 @@ pub fn run_distinct_count<H: ScopeHost>(
     if arg == 0 || h.stag(arg)? != ST_VAR {
         return Ok(None);
     }
-    let col = h.ext0(KY_INDEX_COL, p, arg, 0)?[0] as i32;
+    let col = h.ext2(KY_INDEX_COL, p, arg)? as i32;
     if col <= 0 {
         return Ok(None);
     }
@@ -231,7 +203,7 @@ pub fn run_distinct_count<H: ScopeHost>(
         if flt != 0 || map_each || has_leaf {
             return Ok(None);
         }
-        let s = h.ext0(KY_SCALAR_DIM, p, arg, 0)?[0] as i32;
+        let s = h.ext2(KY_SCALAR_DIM, p, arg)? as i32;
         if s < 0 {
             return Ok(None);
         }
@@ -248,7 +220,7 @@ pub fn run_distinct_count<H: ScopeHost>(
             return Ok(None);
         }
         let (_, nt_arg) = h.strip_relabel(nt[0])?;
-        let s = h.ext0(KY_MEASURE_OF, p, nt_arg, 0)?[0] as i32;
+        let s = h.ext2(KY_MEASURE_OF, p, nt_arg)? as i32;
         if s < 0 {
             return Ok(None);
         }
@@ -289,23 +261,19 @@ fn key_args<H: ScopeHost>(
         opno = h.sexpr_u64(SE_COMMUTATOR, u64::from(opno), 0)? as u32;
     }
     if opno == 0
-        || h.ext(
+        || h.ext_u64(
             KY_KEY_EQUALITY,
             u64::from(key_type),
             u64::from(opno),
             inputcollid as i32,
-            &[],
-            &[],
-            &mut [],
-        )?[0]
-            == 0
+        )? == 0
     {
         return Ok(None);
     }
     let lhs_ok = if inner {
         ltag == ST_VAR && h.svar(l)?[1] as i16 == leg_key
     } else {
-        ltag == ST_VAR && h.ext0(KY_PAIRS_ATTNO, p, l, 0)?[0] as i16 == leg_key
+        ltag == ST_VAR && h.ext2(KY_PAIRS_ATTNO, p, l)? as i16 == leg_key
     };
     if !lhs_ok {
         return Ok(None);
@@ -319,17 +287,7 @@ fn key_args<H: ScopeHost>(
     } else {
         rtype
     };
-    if h.ext(
-        KY_KEY_CODES,
-        p,
-        u64::from(key_type),
-        cmp_type as i32,
-        &[],
-        &[],
-        &mut [],
-    )?[0]
-        == 0
-    {
+    if h.ext_u64(KY_KEY_CODES, p, u64::from(key_type), cmp_type as i32)? == 0 {
         return Ok(None);
     }
     Ok(Some(r))
@@ -416,7 +374,7 @@ pub fn run_key_filter<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error> {
             nkeys += 1;
         } else {
             rest_outer = h.slist_append(rest_outer, clause)?;
-            if h.ext0(KY_READS_OTHER, p, clause, 0)?[0] != 0 {
+            if h.ext2(KY_READS_OTHER, p, clause)? != 0 {
                 other = true;
             }
         }
@@ -429,7 +387,7 @@ pub fn run_key_filter<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error> {
             nkeys += 1;
         } else {
             rest_inner = h.slist_append(rest_inner, q)?;
-            if h.ext0(KY_READS_OTHER, p, q, 1)?[0] != 0 {
+            if h.ext_u64(KY_READS_OTHER, p, q, 1)? != 0 {
                 other = true;
             }
         }
@@ -451,9 +409,9 @@ pub fn run_key_filter<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error> {
         return Ok(false);
     }
     let pred_ok = if pairs_query != 0 {
-        h.ext0(KY_PAIRS_PRED_OK, p, rest_inner, 1)?[0] != 0
+        h.ext_u64(KY_PAIRS_PRED_OK, p, rest_inner, 1)? != 0
     } else {
-        h.ext0(KY_PAIRS_PRED_OK, p, rest_outer, 0)?[0] != 0
+        h.ext2(KY_PAIRS_PRED_OK, p, rest_outer)? != 0
     };
     if !pred_ok {
         return Ok(false);
@@ -475,8 +433,8 @@ pub fn run_bin_filter<H: ScopeHost>(h: &H, p: u64, n: u64) -> Result<Option<(i32
         if nt[2] != 0 {
             return Ok(None);
         }
-        let m = h.ext0(KY_MEASURE_OF, p, nt[0], 0)?[0] as i32;
-        if m < 0 || h.ext0(KY_BIN_CUT, p, 0, m)?[0] == 0 {
+        let m = h.ext2(KY_MEASURE_OF, p, nt[0])? as i32;
+        if m < 0 || h.ext_u64(KY_BIN_CUT, p, 0, m)? == 0 {
             return Ok(None);
         }
         // IS_NULL == 0 -> 32, IS_NOT_NULL == 1 -> 31
@@ -503,7 +461,7 @@ pub fn run_bin_filter<H: ScopeHost>(h: &H, p: u64, n: u64) -> Result<Option<(i32
             return Ok(None);
         }
         let v = f64::from_bits(cd[1]);
-        let m = h.ext0(KY_MEASURE_OF, p, l, 0)?[0] as i32;
+        let m = h.ext2(KY_MEASURE_OF, p, l)? as i32;
         if m < 0 {
             return Ok(None);
         }

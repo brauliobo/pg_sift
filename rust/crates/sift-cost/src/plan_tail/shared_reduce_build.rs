@@ -17,15 +17,13 @@ pub enum SharedReduceOp {
 }
 
 fn mul_copies<H: PlanTailHost>(h: &H, expr: u64, typ: u64, copies: u64) -> Result<u64, H::Error> {
-    Ok(h.ext(
+    Ok(h.ext3(
         SR_EXT_APPLY_C,
         expr,
         typ,
         copies,
         SharedReduceOp::MulCopies as i32,
-        &[],
-        &[],
-    )?[0])
+    )?)
 }
 
 fn remap_setop_to_fact<H: PlanTailHost>(
@@ -295,14 +293,12 @@ pub(crate) fn apply_shared_reduce<H: PlanTailHost>(
             v
         },
     )?;
-    let _ = h.ext(
+    let _ = h.ext0(
         SR_EXT_APPLY_C,
         sr.setop,
         new_arms[0],
         sr.arms[0].ref_rti as u64,
         SharedReduceOp::UpdateSetopCols as i32,
-        &[],
-        &[],
     )?;
     let qi = h.query_info(sr.q)?;
     for rte in h.list_collect(qi.rtable)? {

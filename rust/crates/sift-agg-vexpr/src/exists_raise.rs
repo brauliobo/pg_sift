@@ -3,17 +3,12 @@
 //!
 //! 100% `#![forbid(unsafe_code)]`.
 
-use crate::ast::F_JSONB_TO_RECORDSET;
-use crate::ast::PgPtr;
-use crate::ast::RTEK_FUNCTION;
-use crate::ast::RTEK_RELATION;
+use crate::ast::{F_JSONB_TO_RECORDSET, PgPtr, RTEK_FUNCTION, RTEK_RELATION};
 use crate::jsonb_check::jsonb_srf_want_type;
 use crate::lateral_keys::LateralKeysHost;
-use crate::pipe::JMODE_RANGE_SMALL;
-use crate::pipe::JMODE_RIGHT_EQUI;
-use crate::pipe::mode_anti;
-use crate::pipe::mode_keeps_fact;
-use crate::pipe::mode_preserves_dim;
+use crate::pipe::{
+    JMODE_RANGE_SMALL, JMODE_RIGHT_EQUI, mode_anti, mode_keeps_fact, mode_preserves_dim,
+};
 
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ExistsShapeSnap {

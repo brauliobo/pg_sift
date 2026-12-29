@@ -53,7 +53,7 @@ pub fn compute_forced_scan_work(
 }
 
 fn plan_children<H: PlanTailHost>(h: &H, p: u64) -> Result<(u64, Vec<u64>), H::Error> {
-    let info = h.ext(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0, &[], &[])?;
+    let info = h.ext0(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0)?;
     let mut kids = Vec::new();
     if info[1] != 0 {
         kids.push(info[1]);
@@ -83,7 +83,7 @@ fn find_cte_subplan_in<H: PlanTailHost>(
         return Ok(None);
     }
     h.check_interrupts()?;
-    let m = h.ext(AK_EXT_CTE_SP_MATCH, stmt, root, ctename, 0, &[], &[])?;
+    let m = h.ext0(AK_EXT_CTE_SP_MATCH, stmt, root, ctename, 0)?;
     if m[0] != 0 {
         return Ok(Some((m[0], m[1] as i32)));
     }
@@ -121,16 +121,16 @@ fn plan_reads_cte<H: PlanTailHost>(h: &H, p: u64, cte_plan_id: i32) -> Result<bo
     h.check_interrupts()?;
     match h.tag(p)? {
         PT_TAG_CTESCAN => {
-            let id = h.ext(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 1, &[], &[])?[0] as i32;
+            let id = h.ext1(AK_EXT_PLAN_NODE_INFO, p, 1)? as i32;
             Ok(id == cte_plan_id)
         }
         PT_TAG_SUBQUERY_SCAN => {
-            let sub = h.ext(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0, &[], &[])?[3];
+            let sub = h.ext0(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0)?[3];
             plan_reads_cte(h, sub, cte_plan_id)
         }
         PT_TAG_RESULT | PT_TAG_SORT | PT_TAG_UNIQUE | PT_TAG_AGG | PT_TAG_HASH
         | PT_TAG_MATERIAL | PT_TAG_LIMIT | PT_TAG_MEMOIZE => {
-            let lt = h.ext(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0, &[], &[])?[1];
+            let lt = h.ext0(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0)?[1];
             plan_reads_cte(h, lt, cte_plan_id)
         }
         _ => Ok(false),
@@ -150,7 +150,7 @@ fn sum_cte_probe_work<H: PlanTailHost>(
     h.check_interrupts()?;
     let (flags, kids) = plan_children(h, p)?;
     if h.tag(p)? == PT_TAG_NESTLOOP {
-        let info = h.ext(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0, &[], &[])?;
+        let info = h.ext0(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0)?;
         let (outer, inner) = (info[1], info[2]);
         if outer != 0
             && inner != 0
@@ -158,7 +158,7 @@ fn sum_cte_probe_work<H: PlanTailHost>(
             && !matches!(h.tag(inner)?, PT_TAG_MATERIAL | PT_TAG_MEMOIZE)
             && (flags & 2) != 0
         {
-            let icost_bits = h.ext(AK_EXT_PLAN_NODE_INFO, inner, 0, 0, 2, &[], &[])?[0];
+            let icost_bits = h.ext1(AK_EXT_PLAN_NODE_INFO, inner, 2)?;
             *arms += 1;
             *per_key_cost += f64::from_bits(icost_bits);
         }
@@ -312,7 +312,7 @@ fn find_probe_cte_candidate<H: PlanTailHost>(
             sum_cte_probe_work(h, plain_root, pid, &mut arms, &mut pkc)?;
             let best_arms = best.as_ref().map_or(0, |b| b.probe_arms);
             if arms >= 2 && pkc > 0.0 && arms > best_arms {
-                let cinfo = h.ext(AK_EXT_PLAN_NODE_INFO, plan, 0, 0, 2, &[], &[])?;
+                let cinfo = h.ext0(AK_EXT_PLAN_NODE_INFO, plan, 0, 0, 2)?;
                 best = Some(ProbeCteCand {
                     cte_idx: idx as i32,
                     ctename: pci[0],
@@ -337,7 +337,7 @@ fn routed_arms_valid<H: PlanTailHost>(h: &H, routed_root: u64) -> Result<bool, H
         if t == PT_TAG_APPEND || t == PT_TAG_MERGE_APPEND {
             break;
         }
-        let info = h.ext(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0, &[], &[])?;
+        let info = h.ext0(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0)?;
         if t == PT_TAG_CUSTOM_SCAN {
             if h.list_len(info[3])? != 1 {
                 return Ok(false);
@@ -356,7 +356,7 @@ fn routed_arms_valid<H: PlanTailHost>(h: &H, routed_root: u64) -> Result<bool, H
     if t != PT_TAG_APPEND && t != PT_TAG_MERGE_APPEND {
         return Ok(false);
     }
-    let arms = h.ext(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0, &[], &[])?[3];
+    let arms = h.ext0(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0)?[3];
     if h.list_len(arms)? != 2 {
         return Ok(false);
     }
@@ -376,25 +376,25 @@ pub fn run_try_adaptive_key_plan<H: PlanTailHost>(
     if alt_snap == 0 {
         return Ok(0);
     }
-    let plain_root = h.ext(AK_EXT_STMT_INFO, plain, 0, 0, 0, &[], &[])?[0];
+    let plain_root = h.ext1(AK_EXT_STMT_INFO, plain, 0)?;
     let Some(cand) = find_probe_cte_candidate(h, parse, alt_snap, plain, plain_root)? else {
         return Ok(0);
     };
     let mut need_force = false;
-    let scan_work = if h.ext(AK_EXT_RUNS_AGG, rewritten, 0, 0, 0, &[], &[])?[0] != 0 {
-        let rew_root = h.ext(AK_EXT_STMT_INFO, rewritten, 0, 0, 0, &[], &[])?[0];
+    let scan_work = if h.ext1(AK_EXT_RUNS_AGG, rewritten, 0)? != 0 {
+        let rew_root = h.ext1(AK_EXT_STMT_INFO, rewritten, 0)?;
         let Some((rew_cte, _)) = find_cte_subplan_in(h, rewritten, rew_root, cand.ctename)? else {
             return Ok(0);
         };
-        let rcost = f64::from_bits(h.ext(AK_EXT_PLAN_NODE_INFO, rew_root, 0, 0, 2, &[], &[])?[0]);
-        let ccost = f64::from_bits(h.ext(AK_EXT_PLAN_NODE_INFO, rew_cte, 0, 0, 2, &[], &[])?[0]);
+        let rcost = f64::from_bits(h.ext1(AK_EXT_PLAN_NODE_INFO, rew_root, 2)?);
+        let ccost = f64::from_bits(h.ext1(AK_EXT_PLAN_NODE_INFO, rew_cte, 2)?);
         (rcost - ccost).max(0.0)
     } else {
-        let forced = h.ext(AK_EXT_PLAN_FORCED_AGG, alt_snap, plain, 0, 0, &[], &[])?[0];
-        if forced == 0 || h.ext(AK_EXT_RUNS_AGG, forced, 0, 0, 0, &[], &[])?[0] == 0 {
+        let forced = h.ext2(AK_EXT_PLAN_FORCED_AGG, alt_snap, plain, 0)?;
+        if forced == 0 || h.ext1(AK_EXT_RUNS_AGG, forced, 0)? == 0 {
             return Ok(0);
         }
-        let froot = h.ext(AK_EXT_STMT_INFO, forced, 0, 0, 0, &[], &[])?[0];
+        let froot = h.ext1(AK_EXT_STMT_INFO, forced, 0)?;
         let Some((rew_cte, _)) = find_cte_subplan_in(h, forced, froot, cand.ctename)? else {
             return Ok(0);
         };
@@ -402,15 +402,14 @@ pub fn run_try_adaptive_key_plan<H: PlanTailHost>(
         if agg_node == 0 {
             return Ok(0);
         }
-        let fcost = f64::from_bits(h.ext(AK_EXT_PLAN_NODE_INFO, froot, 0, 0, 2, &[], &[])?[0]);
-        let acost = f64::from_bits(h.ext(AK_EXT_PLAN_NODE_INFO, agg_node, 0, 0, 2, &[], &[])?[0]);
-        let ccost = f64::from_bits(h.ext(AK_EXT_PLAN_NODE_INFO, rew_cte, 0, 0, 2, &[], &[])?[0]);
+        let fcost = f64::from_bits(h.ext1(AK_EXT_PLAN_NODE_INFO, froot, 2)?);
+        let acost = f64::from_bits(h.ext1(AK_EXT_PLAN_NODE_INFO, agg_node, 2)?);
+        let ccost = f64::from_bits(h.ext1(AK_EXT_PLAN_NODE_INFO, rew_cte, 2)?);
         let inside = find_cte_subplan_in(h, forced, agg_node, cand.ctename)?.is_some();
         need_force = true;
         compute_forced_scan_work(fcost, acost, ccost, inside)
     };
-    let plain_cost =
-        f64::from_bits(h.ext(AK_EXT_PLAN_NODE_INFO, plain_root, 0, 0, 2, &[], &[])?[0]);
+    let plain_cost = f64::from_bits(h.ext1(AK_EXT_PLAN_NODE_INFO, plain_root, 2)?);
     let Some(threshold) = compute_adaptive_threshold(
         plain_cost,
         cand.cte_cost,
@@ -420,31 +419,21 @@ pub fn run_try_adaptive_key_plan<H: PlanTailHost>(
     ) else {
         return Ok(0);
     };
-    let adaptive = h.ext(
+    let adaptive = h.ext3(
         AK_EXT_BUILD_ADAPTIVE,
         parse,
         alt_snap,
         threshold as u64,
         cand.cte_idx,
-        &[],
-        &[],
-    )?[0];
+    )?;
     if adaptive == 0 {
         return Ok(0);
     }
-    let routed = h.ext(
-        AK_EXT_PLAN_ROUTED,
-        adaptive,
-        u64::from(need_force),
-        0,
-        0,
-        &[],
-        &[],
-    )?[0];
-    if routed == 0 || h.ext(AK_EXT_RUNS_AGG, routed, 0, 0, 0, &[], &[])?[0] == 0 {
+    let routed = h.ext2(AK_EXT_PLAN_ROUTED, adaptive, u64::from(need_force), 0)?;
+    if routed == 0 || h.ext1(AK_EXT_RUNS_AGG, routed, 0)? == 0 {
         return Ok(0);
     }
-    let rroot = h.ext(AK_EXT_STMT_INFO, routed, 0, 0, 0, &[], &[])?[0];
+    let rroot = h.ext1(AK_EXT_STMT_INFO, routed, 0)?;
     if routed_arms_valid(h, rroot)? {
         Ok(routed)
     } else {

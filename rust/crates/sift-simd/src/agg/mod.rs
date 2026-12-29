@@ -454,95 +454,67 @@ pub(super) fn crc32c_hw<S: Copy>(
         }
         crc = narrow(c);
     }
-    if rem >= 4 {
-        // SAFETY: `rem >= 4` guarantees 4 readable bytes at `p`.
-        unsafe {
-            crc = step32(crc, u32::from_le(p.cast::<u32>().read_unaligned()));
-            p = p.add(4);
-        }
-        rem -= 4;
+    // SAFETY: `rem < 8` after the 8-byte loop above, and `p` covers `rem` readable bytes.
+    unsafe { tail_lt8(crc, p, rem, step32, step16, step8) }
+}
+
+/// Processes a `< 8`-byte tail at `p` in little-endian 4/2/1-byte chunks.
+#[inline(always)]
+pub(crate) unsafe fn tail_lt8<A>(
+    mut acc: A,
+    p: *const u8,
+    rem: usize,
+    on_u32: impl FnOnce(A, u32) -> A,
+    on_u16: impl FnOnce(A, u16) -> A,
+    on_u8: impl FnOnce(A, u8) -> A,
+) -> A {
+    // SAFETY: caller guarantees `rem < 8` and `p` has `rem` readable bytes.
+    let mut s = unsafe { core::slice::from_raw_parts(p, rem) };
+    if let Some((h, t)) = s.split_first_chunk::<4>() {
+        acc = on_u32(acc, u32::from_le_bytes(*h));
+        s = t;
     }
-    if rem >= 2 {
-        // SAFETY: `rem >= 2` guarantees 2 readable bytes at `p`.
-        unsafe {
-            crc = step16(crc, u16::from_le(p.cast::<u16>().read_unaligned()));
-            p = p.add(2);
-        }
-        rem -= 2;
+    if let Some((h, t)) = s.split_first_chunk::<2>() {
+        acc = on_u16(acc, u16::from_le_bytes(*h));
+        s = t;
     }
-    if rem != 0 {
-        // SAFETY: `rem == 1` guarantees 1 readable byte at `p`.
-        crc = step8(crc, unsafe { *p });
+    if let Some(&b) = s.first() {
+        acc = on_u8(acc, b);
     }
-    crc
+    acc
 }
 
 // ---------------------------------------------------------------------------
 // Scalar reference kernels
 // ---------------------------------------------------------------------------
 
-pub fn cmp_i32_scalar(out: &mut [u64], v: &[i32], op: CmpOp, c: i32) {
-    let n = v.len();
-    let nw = n.div_ceil(64).min(out.len());
-    for (w, slot) in out[..nw].iter_mut().enumerate() {
-        let start = w * 64;
-        let end = n.min(start + 64);
-        let mut word = 0u64;
-        for (j, &x) in v[start..end].iter().enumerate() {
-            let cmp = i32::from(x > c) - i32::from(x < c);
-            word |= u64::from(op_holds(op, cmp)) << j;
-        }
-        *slot = word;
+#[inline(always)]
+fn cmp_scalar<T: Copy>(out: &mut [u64], v: &[T], op: CmpOp, cmp: impl Fn(T) -> i32) {
+    for (slot, chunk) in out.iter_mut().zip(v.chunks(64)) {
+        *slot = chunk.iter().enumerate().fold(0u64, |w, (j, &x)| {
+            w | (u64::from(op_holds(op, cmp(x))) << j)
+        });
     }
+}
+
+pub fn cmp_i32_scalar(out: &mut [u64], v: &[i32], op: CmpOp, c: i32) {
+    cmp_scalar(out, v, op, |x| i32::from(x > c) - i32::from(x < c));
 }
 
 pub fn cmp_i64_scalar(out: &mut [u64], v: &[i64], op: CmpOp, c: i64) {
-    let n = v.len();
-    let nw = n.div_ceil(64).min(out.len());
-    for (w, slot) in out[..nw].iter_mut().enumerate() {
-        let start = w * 64;
-        let end = n.min(start + 64);
-        let mut word = 0u64;
-        for (j, &x) in v[start..end].iter().enumerate() {
-            let cmp = i32::from(x > c) - i32::from(x < c);
-            word |= u64::from(op_holds(op, cmp)) << j;
-        }
-        *slot = word;
-    }
+    cmp_scalar(out, v, op, |x| i32::from(x > c) - i32::from(x < c));
 }
 
 pub fn cmp_f64_scalar(out: &mut [u64], v: &[f64], op: CmpOp, c: f64) {
-    let n = v.len();
-    let nw = n.div_ceil(64).min(out.len());
-    for (w, slot) in out[..nw].iter_mut().enumerate() {
-        let start = w * 64;
-        let end = n.min(start + 64);
-        let mut word = 0u64;
-        for (j, &x) in v[start..end].iter().enumerate() {
-            word |= u64::from(op_holds(op, f8_cmp(x, c))) << j;
-        }
-        *slot = word;
-    }
+    cmp_scalar(out, v, op, |x| f8_cmp(x, c));
 }
 
 pub fn in_set_i64_scalar(out: &mut [u64], v: &[i64], set: &[i64]) {
-    let n = v.len();
-    let nw = n.div_ceil(64).min(out.len());
-    for (w, slot) in out[..nw].iter_mut().enumerate() {
-        let start = w * 64;
-        let end = n.min(start + 64);
-        let mut word = 0u64;
-        for (j, &x) in v[start..end].iter().enumerate() {
-            let mut found = false;
-            for &s in set {
-                if x == s {
-                    found = true;
-                    break;
-                }
-            }
-            word |= u64::from(found) << j;
-        }
-        *slot = word;
+    for (slot, chunk) in out.iter_mut().zip(v.chunks(64)) {
+        *slot = chunk
+            .iter()
+            .enumerate()
+            .fold(0u64, |w, (j, x)| w | (u64::from(set.contains(x)) << j));
     }
 }
 

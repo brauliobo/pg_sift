@@ -2,20 +2,18 @@
 
 use std::collections::BTreeSet;
 
-use crate::cte::read_eval::TlistRaiseEntry;
-use crate::cte::read_eval::eval_expr_refs_rtis;
-use crate::cte::read_eval::eval_tlist_raising;
-use crate::cte::read_eval::postagg_mat_dep_eligible;
-use crate::cte::read_eval::quiet_own_raises_eligible;
-use crate::cte::read_eval_driver::CteReadEvalHost;
-use crate::cte::read_eval_driver::append_fence_rtis;
-use crate::cte::read_eval_driver::bms_to_set;
-use crate::cte::read_eval_driver::run_body_filters;
+use crate::cte::read_eval::{
+    TlistRaiseEntry, eval_expr_refs_rtis, eval_tlist_raising, postagg_mat_dep_eligible,
+    quiet_own_raises_eligible,
+};
+use crate::cte::read_eval_driver::{
+    CteReadEvalHost, append_fence_rtis, bms_to_set, run_body_filters,
+};
 use crate::pg_ast::{
     PG_JOIN_INNER, PG_JOIN_LEFT, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_RANGE_TBL_REF,
     PG_NODE_VAR, PG_Q_HAS_AGGS, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_HAVING, PG_Q_HAS_SETOPS,
     PG_Q_HAS_SORT, PG_Q_SELECT, PG_RTE_FUNCTION, PG_RTE_JOIN, PG_RTE_LATERAL, PG_RTE_RELATION,
-    PG_RTE_SEC_QUALS, PG_RTE_SUBQUERY, PgPtr, PgVarInfo,
+    PG_RTE_SEC_QUALS, PG_RTE_SUBQUERY, PgPtr, PgVarInfo, list_ptrs, rte_at,
 };
 
 fn cte_projects_plain_column<H: CteReadEvalHost>(
@@ -38,15 +36,10 @@ fn cte_projects_plain_column<H: CteReadEvalHost>(
         levelsup,
         ..
     } = host.var_info(expr);
-    let rtable = host.query_info(q).rtable;
-    if levelsup != 0 || varno < 1 || (varno as usize) > host.list_len(rtable) {
+    let Some(rte) = (levelsup == 0).then(|| rte_at(host, q, varno)).flatten() else {
         return Ok(false);
-    }
-    if host
-        .rte_info(host.list_nth(rtable, (varno - 1) as usize))
-        .kind
-        == PG_RTE_RELATION
-    {
+    };
+    if host.rte_info(rte).kind == PG_RTE_RELATION {
         return Ok(true);
     }
     if attno <= 0 {
@@ -75,16 +68,13 @@ fn cte_projects_derived<H: CteReadEvalHost>(
     parents_tf: PgPtr,
 ) -> Result<bool, H::Error> {
     let mut stack = PgPtr::default();
-    for i in 0..host.list_len(parents_tf) {
-        stack = host.list_cons(host.list_nth(parents_tf, i), stack)?;
+    for p in list_ptrs(host, parents_tf) {
+        stack = host.list_cons(p, stack)?;
     }
     stack = host.list_cons(body, stack)?;
-    let tlist = host.query_info(body).tlist;
     let mut derived = false;
-    for i in 0..host.list_len(tlist) {
-        let te = host.list_nth(tlist, i);
-        let (resjunk, _) = host.te_expr_only(te);
-        if !resjunk && !cte_projects_plain_column(host, body, stack, te, 0)? {
+    for te in list_ptrs(host, host.query_info(body).tlist) {
+        if !host.te_expr_only(te).0 && !cte_projects_plain_column(host, body, stack, te, 0)? {
             derived = true;
             break;
         }
@@ -104,14 +94,14 @@ fn subq_has_lateral_jsonb_srf<H: CteReadEvalHost>(
     if (qi.flags & (PG_Q_HAS_AGGS | PG_Q_HAS_GROUP_CLAUSE)) != 0 {
         return Ok(false);
     }
-    for i in 0..host.list_len(qi.rtable) {
-        let rptr = host.list_nth(qi.rtable, i);
+    for rptr in list_ptrs(host, qi.rtable) {
         let r = host.rte_info(rptr);
-        if r.kind == PG_RTE_FUNCTION && (r.flags & PG_RTE_LATERAL) != 0 {
-            let fns = host.rte_info(rptr).aux;
-            if host.list_len(fns) == 1 && host.rtf_is_jsonb_srf(host.list_nth(fns, 0))? {
-                return Ok(true);
-            }
+        if r.kind == PG_RTE_FUNCTION
+            && (r.flags & PG_RTE_LATERAL) != 0
+            && host.list_len(r.aux) == 1
+            && host.rtf_is_jsonb_srf(host.list_nth(r.aux, 0))?
+        {
+            return Ok(true);
         }
     }
     Ok(false)
@@ -134,8 +124,8 @@ fn tree_join_quals_raise<H: CteReadEvalHost>(
             Ok(tree_join_quals_raise(host, chk, ji.a)? || tree_join_quals_raise(host, chk, ji.b)?)
         }
         PG_NODE_FROM_EXPR => {
-            for i in 0..host.list_len(ji.a) {
-                if tree_join_quals_raise(host, chk, host.list_nth(ji.a, i))? {
+            for item in list_ptrs(host, ji.a) {
+                if tree_join_quals_raise(host, chk, item)? {
                     return Ok(true);
                 }
             }

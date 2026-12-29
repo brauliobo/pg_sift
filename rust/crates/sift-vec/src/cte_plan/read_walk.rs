@@ -8,17 +8,11 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use crate::cte_plan::QF_DISTINCT;
-use crate::cte_plan::QF_GROUP;
-use crate::cte_plan::QF_GSETS;
-use crate::cte_plan::QF_HAS_AGGS;
-use crate::cte_plan::QF_HAS_JT;
-use crate::cte_plan::QF_LIMIT;
-use crate::cte_plan::QF_OFFSET;
-use crate::cte_plan::QF_ROWMARKS;
-use crate::cte_plan::QF_SETOP;
-use crate::cte_plan::QF_WINDOW;
 use crate::cte_plan::read_walk_from::{ComputeQFlagsArgs, compute_q_flags};
+use crate::cte_plan::{
+    QF_DISTINCT, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_HAS_JT, QF_LIMIT, QF_OFFSET, QF_ROWMARKS,
+    QF_SETOP, QF_WINDOW,
+};
 
 /// `rt_flags` bits matching `cte_read_int.h`.
 pub const RT_WHOLE: u8 = 1;

@@ -4,11 +4,7 @@
 use core::cmp::Ordering;
 use sift_abi::bytes::u32_at;
 
-use crate::agg2::asof_cmp2;
-use crate::agg2::asof_lower_bound;
-use crate::agg2::asof_qualifies;
-use crate::agg2::series_advance;
-use crate::agg2::series_within;
+use crate::agg2::{asof_cmp2, asof_lower_bound, asof_qualifies, series_advance, series_within};
 use crate::unnest_exec::opt_bit_at;
 
 pub const SIFT_ASOF_BACKWARD: u32 = 0;

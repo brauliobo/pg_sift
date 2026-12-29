@@ -1,13 +1,10 @@
 //! Pure-Rust join-shape cost modeling, probe-attribute hop chasing, dimension chaining,
 //! element-key demotion, and shape eligibility predicates (`src/agg/join/shape.c`).
 
-use crate::join::shape_plan::SAGG_J_ANTI_EQUI;
-use crate::join::shape_plan::SAGG_J_INNER_EQUI;
-use crate::join::shape_plan::SAGG_J_LEFT_EQUI;
-use crate::join::shape_plan::SAGG_J_RANGE_ANTI;
-use crate::join::shape_plan::SAGG_J_RANGE_SEMI;
-use crate::join::shape_plan::SAGG_J_RANGE_SMALL;
-use crate::join::shape_plan::SAGG_J_SEMI_EQUI;
+use crate::join::shape_plan::{
+    SAGG_J_ANTI_EQUI, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_RANGE_ANTI, SAGG_J_RANGE_SEMI,
+    SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI,
+};
 
 /// Compact per-dimension key descriptor for hop-chasing `fact_probe_att`.
 #[derive(Copy, Clone, Debug, Default)]

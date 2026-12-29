@@ -71,16 +71,7 @@ fn expr_proven_notnull<H: PlanTailHost>(h: &H, q: u64, e_in: u64) -> Result<bool
     }
     let rte = h.rt_fetch(v.varno, qi.rtable)?;
     if h.rte_info(rte)?.kind() == PT_RK_RELATION
-        && h.ext(
-            AR_EXT_REL_ATT_NOTNULL,
-            rte,
-            v.varattno as i64 as u64,
-            0,
-            0,
-            &[],
-            &[],
-        )?[0]
-            != 0
+        && h.ext2(AR_EXT_REL_ATT_NOTNULL, rte, v.varattno as i64 as u64, 0)? != 0
     {
         return Ok(true);
     }

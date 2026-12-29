@@ -8,12 +8,10 @@ use sift_abi::pg::{
     BOOLOID, BPCHAROID, DATEOID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, UUIDOID, VARCHAROID,
 };
 
-use crate::unnest::exists::ELEM_FN_EACH;
-use crate::unnest::exists::ELEM_FN_MEMBERS;
-use crate::unnest::plan::SAGG_J_INNER_EQUI;
-use crate::unnest::plan::SAGG_J_LEFT_EQUI;
-use crate::unnest::plan::SAGG_J_RANGE_SMALL;
-use crate::unnest::plan::SAGG_J_SEMI_EQUI;
+use crate::unnest::exists::{ELEM_FN_EACH, ELEM_FN_MEMBERS};
+use crate::unnest::plan::{
+    SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI,
+};
 
 /// Per-dim metadata input to [`classify_two_filter_dims`].
 #[derive(Copy, Clone, Debug, Default)]

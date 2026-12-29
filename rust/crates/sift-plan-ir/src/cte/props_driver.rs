@@ -1,11 +1,8 @@
 //! Safe Rust driver for generate_series non-emptiness/safety, unnullable FROM analysis,
 //! and EXISTS-same-SRF checks (`src/agg/plan/cte_read_props.c`).
 
-use crate::cte::body_driver::CAL_END_DAY;
-use crate::cte::body_driver::CAL_MIN_DAY;
-use crate::cte::body_driver::CAL_USECS_PER_DAY;
-use crate::cte::props_series::CtePropsSeriesHost;
-use crate::cte::props_series::eval_series_fn_driver;
+use crate::cte::body_driver::{CAL_END_DAY, CAL_MIN_DAY, CAL_USECS_PER_DAY};
+use crate::cte::props_series::{CtePropsSeriesHost, eval_series_fn_driver};
 use crate::pg_ast::{
     EC_ALLOW_EXPR_EQ, EC_LEVEL0_ONLY, PG_JOIN_ANTI, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT,
     PG_JOIN_SEMI, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF,

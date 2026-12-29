@@ -3,39 +3,19 @@
 
 use std::collections::BTreeSet;
 
-use crate::cte_plan::JOIN_KIND_INNER;
-use crate::cte_plan::JOIN_KIND_LEFT;
-use crate::cte_plan::QF_GROUP;
-use crate::cte_plan::QF_GSETS;
-use crate::cte_plan::QF_HAS_AGGS;
-use crate::cte_plan::QF_ROWMARKS;
-use crate::cte_plan::QF_SELECT;
-use crate::cte_plan::QF_SETOP;
-use crate::cte_plan::QF_SUBLINKS;
-use crate::cte_plan::QF_TARGET_SRFS;
-use crate::cte_plan::QF_WINDOW;
-use crate::cte_plan::lateral::is_fromless_row;
-use crate::cte_plan::lateral::is_function_rows;
-use crate::cte_plan::lateral::is_joined_rows;
-use crate::cte_plan::lateral::is_one_row_shape;
-use crate::cte_plan::lateral::is_plain_rows;
-use crate::cte_plan::lateral::is_raising_lookup_shape;
-use crate::cte_plan::lateral::mapping_subquery_shape_ok;
+use crate::cte_plan::lateral::{
+    is_fromless_row, is_function_rows, is_joined_rows, is_one_row_shape, is_plain_rows,
+    is_raising_lookup_shape, mapping_subquery_shape_ok,
+};
 use crate::cte_plan::left_engine::run_rte_subquery;
-use crate::cte_plan::pg::PgAstExt;
-use crate::cte_plan::pg::RF_LATERAL;
-use crate::cte_plan::pg::RF_SEC_BARRIER;
-use crate::cte_plan::pg::RK_CTE;
-use crate::cte_plan::pg::RK_FUNCTION;
-use crate::cte_plan::pg::RK_RELATION;
-use crate::cte_plan::pg::RK_SUBQUERY;
-use crate::cte_plan::pg::TAG_CONST;
-use crate::cte_plan::pg::TAG_FROM;
-use crate::cte_plan::pg::TAG_FUNC;
-use crate::cte_plan::pg::TAG_JOIN;
-use crate::cte_plan::pg::TAG_REF;
-use crate::cte_plan::pg::TAG_VAR;
-use crate::cte_plan::pg::{CteRead, PgAstHost};
+use crate::cte_plan::pg::{
+    CteRead, PgAstExt, PgAstHost, RF_LATERAL, RF_SEC_BARRIER, RK_CTE, RK_FUNCTION, RK_RELATION,
+    RK_SUBQUERY, TAG_CONST, TAG_FROM, TAG_FUNC, TAG_JOIN, TAG_REF, TAG_VAR,
+};
+use crate::cte_plan::{
+    JOIN_KIND_INNER, JOIN_KIND_LEFT, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_ROWMARKS, QF_SELECT,
+    QF_SETOP, QF_SUBLINKS, QF_TARGET_SRFS, QF_WINDOW,
+};
 
 /// Module-local extension ops for `lateral_inline.c` (`op >= 400`).
 pub(crate) const LATC_SLOT: u32 = 400;
@@ -52,20 +32,20 @@ pub(crate) const LATC_COLLECT_SUBLINKS: u32 = 410;
 pub(crate) const LATC_COLS_WHOLE: u32 = 411;
 
 fn slot_read<H: PgAstHost>(h: &mut H, at: u64) -> Result<u64, H::Error> {
-    Ok(h.ext(LATC_SLOT, at, 0, 0, &[], &[], &mut [])?[0])
+    Ok(h.ext1(LATC_SLOT, at)?)
 }
 
 fn join_child_slots<H: PgAstHost>(h: &mut H, j: u64) -> Result<(u64, u64), H::Error> {
-    let r = h.ext(LATC_SLOT, j, 0, 1, &[], &[], &mut [])?;
+    let r = h.ext0(LATC_SLOT, j, 0, 1)?;
     Ok((r[0], r[1]))
 }
 
 fn from_elem_slot<H: PgAstHost>(h: &mut H, fl: u64, idx: i32) -> Result<u64, H::Error> {
-    Ok(h.ext(LATC_SLOT, fl, 0, idx + 2, &[], &[], &mut [])?[0])
+    Ok(h.ext_u64(LATC_SLOT, fl, 0, idx + 2)?)
 }
 
 fn slot_write<H: PgAstHost>(h: &mut H, at: u64, val: u64) -> Result<(), H::Error> {
-    let _ = h.ext(LATC_SLOT, at, val, -1, &[], &[], &mut [])?;
+    let _ = h.ext0(LATC_SLOT, at, val, -1)?;
     Ok(())
 }
 
@@ -86,7 +66,7 @@ fn one_row_query<H: PgAstHost>(h: &mut H, sq: u64) -> Result<bool, H::Error> {
     if !is_one_row_shape(qi[0], vol) {
         return Ok(false);
     }
-    Ok(h.ext(LATC_ONE_ROW_LIMIT, sq, 0, 0, &[], &[], &mut [])?[0] != 0)
+    Ok(h.ext1(LATC_ONE_ROW_LIMIT, sq)? != 0)
 }
 
 fn fromless_row<H: PgAstHost>(h: &mut H, rte: u64) -> Result<bool, H::Error> {
@@ -318,7 +298,7 @@ fn inline_in<H: PgAstHost>(h: &mut H, q: u64, at: u64) -> Result<bool, H::Error>
             }
         }
     }
-    if h.ext(LATC_COLS_WHOLE, q, jrti as u64, rti, &[], &[], &mut [])?[0] != 0 {
+    if h.ext_u64(LATC_COLS_WHOLE, q, jrti as u64, rti)? != 0 {
         return Ok(false);
     }
     if !raising_inline_ok(h, q, rti, jrti, &raising, node)? {
@@ -586,7 +566,7 @@ fn inline_mapping_at<H: PgAstHost>(h: &mut H, stack: &[u64], at: u64) -> Result<
         return Ok(false);
     }
     let jrti = h.ast().join_alias(outer)?[0] as i32;
-    if h.ext(LATC_COLS_WHOLE, q, jrti as u64, rti, &[], &[], &mut [])?[0] != 0 {
+    if h.ext_u64(LATC_COLS_WHOLE, q, jrti as u64, rti)? != 0 {
         return Ok(false);
     }
     let _ = h.ext(
@@ -622,7 +602,7 @@ fn walk_mappings<H: PgAstHost>(h: &mut H, stack: &mut Vec<u64>, q: u64) -> Resul
             found |= walk_mappings(h, stack, ri[1])?;
         }
     }
-    let sls = h.ext(LATC_COLLECT_SUBLINKS, q, 0, 0, &[], &[], &mut [])?[0];
+    let sls = h.ext1(LATC_COLLECT_SUBLINKS, q)?;
     let ns = h.list_len(sls)?;
     for i in 0..ns {
         found |= walk_mappings(h, stack, h.list_nth(sls, i)?)?;
@@ -716,7 +696,7 @@ fn place_dimension_unnest<H: PgAstHost>(h: &mut H, q: u64, at: u64) -> Result<bo
         return Ok(false);
     }
     let rtf = h.list_nth(ri[1], 0)?;
-    let uf = h.ext(LATC_UNNEST_FN, rtf, 0, 0, &[], &[], &mut [])?;
+    let uf = h.ext0(LATC_UNNEST_FN, rtf, 0, 0)?;
     if uf[0] == 0 {
         return Ok(false);
     }
@@ -835,7 +815,7 @@ fn drop_in<H: PgAstHost>(
         return Ok(jt);
     }
     if jrti != 0 {
-        let _ = h.ext(LATC_SET_JOIN_INNER, q, 0, jrti, &[], &[], &mut [])?;
+        let _ = h.ext0(LATC_SET_JOIN_INNER, q, 0, jrti)?;
     }
     Ok(jf[1])
 }
@@ -865,7 +845,7 @@ pub fn run_drop_level<H: PgAstHost>(h: &mut H, q: u64) -> Result<(), H::Error> {
         }
     }
     if (qi[0] & QF_SUBLINKS) != 0 {
-        let sls = h.ext(LATC_COLLECT_SUBLINKS, q, 0, 1, &[], &[], &mut [])?[0];
+        let sls = h.ext_u64(LATC_COLLECT_SUBLINKS, q, 0, 1)?;
         let ns = h.list_len(sls)?;
         for i in 0..ns {
             run_drop_level(h, h.list_nth(sls, i)?)?;

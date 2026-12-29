@@ -1,11 +1,8 @@
 //! Safe Rust driver for `generate_series` argument non-emptiness, date-bound,
 //! and multi-row evaluation (`src/agg/plan/cte_read_props.c`).
 
-use crate::cte::body_driver::CAL_END_DAY;
-use crate::cte::body_driver::CAL_MIN_DAY;
-use crate::cte::props_driver::SeriesEvalResult;
-use crate::cte::props_driver::int_series_eval;
-use crate::cte::props_driver::interval_max_days;
+use crate::cte::body_driver::{CAL_END_DAY, CAL_MIN_DAY};
+use crate::cte::props_driver::{SeriesEvalResult, int_series_eval, interval_max_days};
 use crate::pg_ast::{PgAstRead, PgPtr};
 
 /// Folded `pg_catalog.generate_series` call arguments.

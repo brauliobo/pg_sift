@@ -2,23 +2,14 @@
 //! [`PgAstHost`] (`#![forbid(unsafe_code)]`).
 
 use crate::cte_plan::left_engine::run_rte_subquery;
-use crate::cte_plan::pg::PgAstExt;
-use crate::cte_plan::pg::RF_HAS_SEC;
-use crate::cte_plan::pg::RF_LATERAL;
-use crate::cte_plan::pg::RF_SEC_BARRIER;
-use crate::cte_plan::pg::RK_VALUES;
-use crate::cte_plan::pg::TAG_CONST;
-use crate::cte_plan::pg::TAG_FUNC;
-use crate::cte_plan::pg::TAG_LIST;
-use crate::cte_plan::pg::TAG_VAR;
-use crate::cte_plan::pg::{CteRead, PgAstHost};
-use crate::cte_plan::series::eval_series_cmp_multi;
-use crate::cte_plan::series::eval_series_int;
-use crate::cte_plan::series::eval_series_numeric_p1;
-use crate::cte_plan::series::eval_series_ts_p1;
-use crate::cte_plan::series::series_distinct_vals_ok;
-use crate::cte_plan::series::simple_values_query_ok;
-use crate::cte_plan::series::{ValuesInspectFinishArgs, values_inspect_finish};
+use crate::cte_plan::pg::{
+    CteRead, PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RF_SEC_BARRIER, RK_VALUES, TAG_CONST,
+    TAG_FUNC, TAG_LIST, TAG_VAR,
+};
+use crate::cte_plan::series::{
+    ValuesInspectFinishArgs, eval_series_cmp_multi, eval_series_int, eval_series_numeric_p1,
+    eval_series_ts_p1, series_distinct_vals_ok, simple_values_query_ok, values_inspect_finish,
+};
 
 /// Module-local extension ops for `cte_read_series.c` (`op >= 300`).
 pub(crate) const SEXT_FIND_SRF: u32 = 300;
@@ -98,15 +89,7 @@ pub(crate) fn run_eval_series_row<H: PgAstHost>(
     if f0[0] != 0 || f1[0] != 0 || (c2 != 0 && f2[0] != 0) {
         return Ok((true, false, false, false, 0, 0));
     }
-    let kind = h.ext(
-        SEXT_SERIES_FN_INFO,
-        u64::from(funcid),
-        0,
-        0,
-        &[],
-        &[],
-        &mut [],
-    )?[0];
+    let kind = h.ext1(SEXT_SERIES_FN_INFO, u64::from(funcid))?;
     let nonemp;
     let mut multi = false;
     let mut second = 0u64;
@@ -137,15 +120,12 @@ pub(crate) fn run_eval_series_row<H: PgAstHost>(
             nonemp = ne;
             multi = mu;
             if nonemp && need_multi && multi {
-                second = h.ext(
+                second = h.ext_u64(
                     SEXT_MAKE_CONST,
                     f0[1],
                     sec as u64,
                     if is_i4 { 1 } else { 2 },
-                    &[],
-                    &[],
-                    &mut [],
-                )?[0];
+                )?;
             }
         }
         3 => {
@@ -250,11 +230,11 @@ fn eval_values_targetlist<H: PgAstHost>(
             if tf[2] != 0 {
                 continue;
             }
-            let sr = h.ext(SEXT_SUBST_ROW, tf[0], row, rti, &[], &[], &mut [])?;
+            let sr = h.ext0(SEXT_SUBST_ROW, tf[0], row, rti)?;
             if sr[0] == 0 {
                 return Ok(0);
             }
-            let fr = h.ext(SEXT_FOLD_VALUES, sr[1], 0, 0, &[], &[], &mut [])?;
+            let fr = h.ext0(SEXT_FOLD_VALUES, sr[1], 0, 0)?;
             if fr[0] == 0 || h.ast().may_raise(fr[1])? {
                 return Ok(0);
             }
@@ -361,7 +341,7 @@ pub fn run_values_query_inspect<H: PgAstHost>(
     if values_rows == 0 {
         return Ok((false, false, false));
     }
-    let sf = h.ext(SEXT_FIND_SRF, qi[3], 0, 0, &[], &[], &mut [])?;
+    let sf = h.ext0(SEXT_FIND_SRF, qi[3], 0, 0)?;
     let srf_count = sf[0] as i32;
     let series_fn = sf[1];
     let srf_bad = sf[2] != 0;
@@ -386,7 +366,7 @@ pub fn run_values_query_inspect<H: PgAstHost>(
                 return Ok((false, false, false));
             }
             if series_fn != 0 {
-                let hs = h.ext(SEXT_FIND_SRF, ft[1], 0, 0, &[], &[], &mut [])?;
+                let hs = h.ext0(SEXT_FIND_SRF, ft[1], 0, 0)?;
                 is_srf[idx] = u8::from(hs[0] > 0);
             }
             tes.push(te);
@@ -408,22 +388,14 @@ pub fn run_values_query_inspect<H: PgAstHost>(
         let mut first = 0u64;
         let mut second = 0u64;
         if series_fn != 0 {
-            let sr = h.ext(SEXT_SUBST_ROW, series_ff[0], row, rti, &[], &[], &mut [])?;
+            let sr = h.ext0(SEXT_SUBST_ROW, series_ff[0], row, rti)?;
             if sr[0] == 0 || h.tag(sr[1])? != TAG_LIST {
                 return Ok((false, false, false));
             }
             let na = h.list_len(sr[1])?;
             let mut args_folded = 0u64;
             for ai in 0..na {
-                let af = h.ext(
-                    SEXT_FOLD_VALUES,
-                    h.list_nth(sr[1], ai)?,
-                    0,
-                    0,
-                    &[],
-                    &[],
-                    &mut [],
-                )?;
+                let af = h.ext0(SEXT_FOLD_VALUES, h.list_nth(sr[1], ai)?, 0, 0)?;
                 if af[0] == 0 {
                     return Ok((false, false, false));
                 }
@@ -443,12 +415,11 @@ pub fn run_values_query_inspect<H: PgAstHost>(
         for ti in 0..ntl {
             let te = h.list_nth(qi[3], ti)?;
             let expr = h.ast().target_fields(te)?[0];
-            let has_s =
-                series_fn != 0 && h.ext(SEXT_FIND_SRF, expr, 0, 0, &[], &[], &mut [])?[0] > 0;
+            let has_s = series_fn != 0 && h.ext1(SEXT_FIND_SRF, expr)? > 0;
             if has_s {
-                let ct = h.ext(SEXT_MAKE_CASETEST, series_fn, 0, 0, &[], &[], &mut [])?[0];
+                let ct = h.ext1(SEXT_MAKE_CASETEST, series_fn)?;
                 let rep = h.ext(SEXT_REPLACE_PTR, expr, series_fn, 0, &[ct], &[], &mut [])?[0];
-                let sr = h.ext(SEXT_SUBST_ROW, rep, row, rti, &[], &[], &mut [])?;
+                let sr = h.ext0(SEXT_SUBST_ROW, rep, row, rti)?;
                 if sr[0] == 0 {
                     all_quiet = false;
                 } else if let Some(folded) = h.fold_spine(sr[1])? {
@@ -459,11 +430,11 @@ pub fn run_values_query_inspect<H: PgAstHost>(
                     all_quiet = false;
                 }
             } else {
-                let sr = h.ext(SEXT_SUBST_ROW, expr, row, rti, &[], &[], &mut [])?;
+                let sr = h.ext0(SEXT_SUBST_ROW, expr, row, rti)?;
                 if sr[0] == 0 {
                     return Ok((false, false, false));
                 }
-                let fr = h.ext(SEXT_FOLD_VALUES, sr[1], 0, 0, &[], &[], &mut [])?;
+                let fr = h.ext0(SEXT_FOLD_VALUES, sr[1], 0, 0)?;
                 if fr[0] == 0 {
                     return Ok((false, false, false));
                 }
@@ -494,12 +465,12 @@ pub fn run_values_query_inspect<H: PgAstHost>(
                         expr =
                             h.ext(SEXT_REPLACE_PTR, expr, series_fn, 0, &[repl], &[], &mut [])?[0];
                     }
-                    let sr = h.ext(SEXT_SUBST_ROW, expr, row, rti, &[], &[], &mut [])?;
+                    let sr = h.ext0(SEXT_SUBST_ROW, expr, row, rti)?;
                     if sr[0] == 0 {
                         multi_ok = false;
                         break;
                     }
-                    let fr = h.ext(SEXT_FOLD_VALUES, sr[1], 0, 0, &[], &[], &mut [])?;
+                    let fr = h.ext0(SEXT_FOLD_VALUES, sr[1], 0, 0)?;
                     if fr[0] == 0 || h.ast().may_raise(fr[1])? {
                         multi_ok = false;
                         break;
@@ -568,7 +539,7 @@ pub fn run_series_column_ref<H: PgAstHost>(
 fn nonnull_series_col<H: PgAstHost>(h: &mut H, mut n: u64, rti: i32) -> Result<bool, H::Error> {
     if h.tag(n)? == TAG_FUNC {
         let ff = h.ast().function_fields(n)?;
-        if h.ext(SEXT_IS_DATE_TS_FN, ff[1], 0, 0, &[], &[], &mut [])?[0] != 0 {
+        if h.ext1(SEXT_IS_DATE_TS_FN, ff[1])? != 0 {
             n = h.list_nth(ff[0], 0)?;
         }
     }
@@ -681,7 +652,7 @@ pub fn run_series_multi_ok<H: PgAstHost>(
                 if fr[0] == 0 {
                     return Ok(false);
                 }
-                let fv = h.ext(SEXT_FOLD_VALUES, fr[1], 0, 0, &[], &[], &mut [])?;
+                let fv = h.ext0(SEXT_FOLD_VALUES, fr[1], 0, 0)?;
                 if fv[0] == 0 {
                     return Ok(false);
                 }

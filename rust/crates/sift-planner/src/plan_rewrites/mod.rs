@@ -295,6 +295,18 @@ pub(crate) trait PlanHostOps: PlanHost {
         self.ext(op, a, b, c, &[], &[], &mut [])
     }
 
+    fn ext1(&self, op: u32, a: u64) -> Result<u64, Self::Error> {
+        Ok(self.ext0(op, a, 0, 0)?[0])
+    }
+
+    fn ext2(&self, op: u32, a: u64, b: u64) -> Result<u64, Self::Error> {
+        Ok(self.ext0(op, a, b, 0)?[0])
+    }
+
+    fn ext_u64(&self, op: u32, a: u64, b: u64, c: i32) -> Result<u64, Self::Error> {
+        Ok(self.ext0(op, a, b, c)?[0])
+    }
+
     fn build_ptr_list(&self, items: &[u64]) -> Result<u64, Self::Error> {
         let mut list = 0u64;
         for &item in items {

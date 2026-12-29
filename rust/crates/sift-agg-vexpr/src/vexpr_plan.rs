@@ -13,8 +13,7 @@ use sift_vec::VEC_WORDS;
 
 use crate::agg_root::agg_vec_type_decode;
 use crate::arith::pow10_i64;
-use crate::ext::lookup_extract_field;
-use crate::ext::lookup_trunc_unit;
+use crate::ext::{lookup_extract_field, lookup_trunc_unit};
 
 pub use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,

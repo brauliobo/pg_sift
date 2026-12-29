@@ -1,8 +1,6 @@
 //! `KLL1` single-sketch wire encoder, validator, and decoder.
 
-use sift_abi::bytes::u16_at;
-use sift_abi::bytes::u32_at;
-use sift_abi::bytes::u64_at;
+use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_host::SiftError;
 
 use super::{

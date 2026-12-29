@@ -89,7 +89,7 @@ fn host_attno<H: PlanHost>(host: &H, p: u64, attno: i32) -> Result<i32, H::Error
     if attno <= 0 {
         return Ok(0);
     }
-    Ok(host.ext0(CL_HOST_ATT, p, attno as u64, 0)?[0] as i32)
+    Ok(host.ext2(CL_HOST_ATT, p, attno as u64)? as i32)
 }
 
 fn host_holds<H: PlanHost>(host: &H, p: u64, att: i32, cls: u64) -> Result<bool, H::Error> {
@@ -100,19 +100,11 @@ fn host_holds<H: PlanHost>(host: &H, p: u64, att: i32, cls: u64) -> Result<bool,
 }
 
 fn host_scale<H: PlanHost>(host: &H, p: u64, att: i32) -> Result<i32, H::Error> {
-    Ok(host.ext0(CL_HOST_ATT, p, att as u64, -1)?[0] as i32)
+    Ok(host.ext_u64(CL_HOST_ATT, p, att as u64, -1)? as i32)
 }
 
 fn write_col<H: PlanHost>(host: &H, attno: i32, typid: u32, scale: i32) -> Result<(), H::Error> {
-    let _ = host.ext(
-        CL_COL_WRITE,
-        attno as u32 as u64,
-        u64::from(typid),
-        scale,
-        &[],
-        &[],
-        &mut [],
-    )?;
+    let _ = host.ext0(CL_COL_WRITE, attno as u32 as u64, u64::from(typid), scale)?;
     Ok(())
 }
 
@@ -174,7 +166,7 @@ pub fn run_datum_column_of<H: PlanHost>(host: &H, p: u64, e: u64) -> Result<bool
     if e == 0 || host.node_tag(e)? != NT_VAR {
         return Ok(false);
     }
-    let relid = host.ext0(CL_PLAN_HEAD, p, 0, 0)?[0] as u32;
+    let relid = host.ext1(CL_PLAN_HEAD, p)? as u32;
     let vh = host.var_head(e)?;
     let vartype = host.br0(BR_NODE_META, e, 0, 0)?[0] as u32;
     if vh.varno != relid
@@ -197,7 +189,7 @@ pub fn run_plan_doc_column<H: PlanHost>(host: &H, p: u64, e: u64) -> Result<bool
     if e == 0 || host.node_tag(e)? != NT_VAR {
         return Ok(false);
     }
-    let relid = host.ext0(CL_PLAN_HEAD, p, 0, 0)?[0] as u32;
+    let relid = host.ext1(CL_PLAN_HEAD, p)? as u32;
     let vh = host.var_head(e)?;
     let vartype = host.br0(BR_NODE_META, e, 0, 0)?[0] as u32;
     if vh.varno != relid || vh.levelsup != 0 || vartype != JSONBOID {
@@ -220,7 +212,7 @@ pub fn run_plan_read_column<H: PlanHost>(
 ) -> Result<bool, H::Error> {
     Ok(run_column_of(host, p, e, numeric_ok)?
         || run_datum_column_of(host, p, e)?
-        || host.ext0(CL_SPECIAL_COL, p, e, 1)?[0] != 0)
+        || host.ext_u64(CL_SPECIAL_COL, p, e, 1)? != 0)
 }
 
 /// Safe-Rust implementation of `sift_agg_plan_expr_column`.
@@ -284,7 +276,7 @@ pub fn run_member_of<H: PlanHost>(host: &H, p: u64, e: u64) -> Result<bool, H::E
     if path_nil && !is_length {
         return Ok(true);
     }
-    Ok(host.ext0(CL_MEMBER_TRY, p, mr[3], 2)?[0] != 0)
+    Ok(host.ext_u64(CL_MEMBER_TRY, p, mr[3], 2)? != 0)
 }
 
 /// Safe-Rust implementation of `sift_agg_read_of`.
@@ -296,7 +288,7 @@ pub fn run_read_of<H: PlanHost>(
 ) -> Result<bool, H::Error> {
     Ok(run_column_of(host, p, e, numeric_ok)?
         || run_plan_expr_column(host, p, e)?
-        || host.ext0(CL_SPECIAL_COL, p, e, 2)?[0] != 0
+        || host.ext_u64(CL_SPECIAL_COL, p, e, 2)? != 0
         || run_member_of(host, p, e)?
         || run_plan_read_column(host, p, e, numeric_ok)?)
 }
@@ -340,10 +332,10 @@ fn join_derive_ok<H: PlanHost>(host: &H, p: u64, e: u64) -> Result<bool, H::Erro
         return Ok(true);
     }
     let is_piped = (flags & 8) != 0;
-    if is_piped && !run_piped_keeps_fact(host, p)? && host.ext0(CL_DERIVE_TRY, p, e, 2)?[0] != 0 {
+    if is_piped && !run_piped_keeps_fact(host, p)? && host.ext_u64(CL_DERIVE_TRY, p, e, 2)? != 0 {
         return Ok(false);
     }
-    if host.ext0(CL_DERIVE_TRY, p, e, 3)?[0] != 0 {
+    if host.ext_u64(CL_DERIVE_TRY, p, e, 3)? != 0 {
         return Ok(false);
     }
     let vars = host.br0(BR_WALK_COLLECT, e, 4, 0)?[0];
@@ -364,7 +356,7 @@ pub fn run_derived_col<H: PlanHost>(host: &H, p: u64, e: u64, key: bool) -> Resu
     if pg_derive || !join_derive_ok(host, p, e)? {
         return Ok(false);
     }
-    Ok(host.ext0(CL_DERIVE_TRY, p, e, i32::from(key))?[0] != 0)
+    Ok(host.ext_u64(CL_DERIVE_TRY, p, e, i32::from(key))? != 0)
 }
 
 /// Safe-Rust implementation of `sift_agg_pg_derived_col`.
@@ -380,9 +372,9 @@ pub fn run_pg_derived_col<H: PlanHost>(
     }
     let e2 = pr[1];
     if !join_derive_ok(host, p, e2)? {
-        return Ok(host.ext0(CL_PG_DERIVE_RUN, p, e2, if key { 3 } else { 2 })?[0] != 0);
+        return Ok(host.ext_u64(CL_PG_DERIVE_RUN, p, e2, if key { 3 } else { 2 })? != 0);
     }
-    Ok(host.ext0(CL_PG_DERIVE_RUN, p, e2, i32::from(key))?[0] != 0)
+    Ok(host.ext_u64(CL_PG_DERIVE_RUN, p, e2, i32::from(key))? != 0)
 }
 
 /// Safe-Rust implementation of `sift_agg_single_refused`.
@@ -394,7 +386,7 @@ pub fn run_single_refused<H: PlanHost>(host: &H, p: u64) -> Result<(), H::Error>
     let (why, why_at) = (r[1], r[2]);
     let mut detail = 0u64;
     if why == AGG_REFUSE_WHERE && why_at != 0 {
-        let relid = host.ext0(CL_PLAN_HEAD, p, 0, 0)?[0] as u32;
+        let relid = host.ext1(CL_PLAN_HEAD, p)? as u32;
         let vars = host.br0(BR_WALK_COLLECT, why_at, 2, 0)?[0];
         let n = host.len_of(vars)?;
         let mut unheld = 0i16;
@@ -411,9 +403,9 @@ pub fn run_single_refused<H: PlanHost>(host: &H, p: u64) -> Result<(), H::Error>
         }
         host.drop_list(vars)?;
         if unheld > 0 {
-            detail = host.ext0(CL_REFUSE_DETAIL, p, unheld as u64, 1)?[0];
+            detail = host.ext_u64(CL_REFUSE_DETAIL, p, unheld as u64, 1)?;
         } else if host.is_volatile(why_at)? {
-            detail = host.ext0(CL_REFUSE_DETAIL, p, 0, 2)?[0];
+            detail = host.ext_u64(CL_REFUSE_DETAIL, p, 0, 2)?;
         }
     }
     let _ = host.ext0(CL_REFUSE_DETAIL, p, detail, 3)?;
@@ -435,5 +427,5 @@ pub fn run_json_vars<H: PlanHost>(
         return Ok(e);
     }
     let mode = i32::from(values) | (i32::from(truth) << 1);
-    Ok(host.ext0(CL_JSON_VARS, p, e, mode)?[0])
+    Ok(host.ext_u64(CL_JSON_VARS, p, e, mode)?)
 }

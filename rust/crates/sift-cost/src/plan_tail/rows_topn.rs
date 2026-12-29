@@ -136,7 +136,7 @@ fn collect_outs<H: PlanTailHost>(h: &H, n: u64, outs: &mut Vec<u64>) -> Result<(
             Ok(())
         }
         _ => {
-            if h.ext(RT_EXT_OP, n, 0, 0, RowsTopnOp::IsScore as i32, &[], &[])?[0] != 0 {
+            if h.ext1(RT_EXT_OP, n, RowsTopnOp::IsScore as i32)? != 0 {
                 outs.push(n);
                 return Ok(());
             }
@@ -154,15 +154,7 @@ pub(crate) fn run_rows_window_aggs<H: PlanTailHost>(h: &H, n: u64) -> Result<u64
         return Ok(0);
     }
     if h.tag(n)? == PT_TAG_WINFUNC {
-        return Ok(h.ext(
-            RT_EXT_OP,
-            n,
-            0,
-            0,
-            RowsTopnOp::WindowAggref as i32,
-            &[],
-            &[],
-        )?[0]);
+        return Ok(h.ext1(RT_EXT_OP, n, RowsTopnOp::WindowAggref as i32)?);
     }
     let kids = h.walk_children(n, 1, 0)?;
     let mut out = Vec::with_capacity(kids.len());
@@ -174,15 +166,7 @@ pub(crate) fn run_rows_window_aggs<H: PlanTailHost>(h: &H, n: u64) -> Result<u64
 
 /// Entrypoint for `sift_agg_rows_outputs`.
 pub(crate) fn run_rows_outputs<H: PlanTailHost>(h: &H) -> Result<bool, H::Error> {
-    let meta = h.ext(
-        RT_EXT_OP,
-        0,
-        0,
-        0,
-        RowsTopnOp::RowsPlanMeta as i32,
-        &[],
-        &[],
-    )?;
+    let meta = h.ext0(RT_EXT_OP, 0, 0, 0, RowsTopnOp::RowsPlanMeta as i32)?;
     let (exprs, relid, rows_from_store, q) = (meta[0], meta[1] as u32, meta[2] != 0, meta[3]);
     let mut vars = Vec::new();
     collect_outs(h, exprs, &mut vars)?;
@@ -220,29 +204,16 @@ pub(crate) fn run_rows_outputs<H: PlanTailHost>(h: &H) -> Result<bool, H::Error>
                         break;
                     }
                 }
-                h.ext(
+                h.ext3(
                     RT_EXT_OP,
                     n,
                     u64::from(whole),
                     entry,
                     RowsTopnOp::TotalOut as i32,
-                    &[],
-                    &[],
-                )?[0]
-                    != 0
+                )? != 0
             }
             _ => {
-                if h.ext(
-                    RT_EXT_OP,
-                    n,
-                    entry,
-                    0,
-                    RowsTopnOp::ScoreOut as i32,
-                    &[],
-                    &[],
-                )?[0]
-                    != 0
-                {
+                if h.ext2(RT_EXT_OP, n, entry, RowsTopnOp::ScoreOut as i32)? != 0 {
                     true
                 } else if h.tag(n)? != PT_TAG_VAR {
                     false
@@ -251,31 +222,12 @@ pub(crate) fn run_rows_outputs<H: PlanTailHost>(h: &H) -> Result<bool, H::Error>
                     if v.varlevelsup != 0 {
                         false
                     } else if v.varno != relid {
-                        h.ext(RT_EXT_OP, n, entry, 0, RowsTopnOp::DimOut as i32, &[], &[])?[0] != 0
+                        h.ext2(RT_EXT_OP, n, entry, RowsTopnOp::DimOut as i32)? != 0
                     } else if v.varattno <= 0 || v.has_nulling {
                         false
                     } else if rows_from_store {
-                        h.ext(
-                            RT_EXT_OP,
-                            n,
-                            entry,
-                            0,
-                            RowsTopnOp::StoreOut as i32,
-                            &[],
-                            &[],
-                        )?[0]
-                            != 0
-                    } else if h.ext(
-                        RT_EXT_OP,
-                        n,
-                        entry,
-                        0,
-                        RowsTopnOp::SortKeyOut as i32,
-                        &[],
-                        &[],
-                    )?[0]
-                        != 0
-                    {
+                        h.ext2(RT_EXT_OP, n, entry, RowsTopnOp::StoreOut as i32)? != 0
+                    } else if h.ext2(RT_EXT_OP, n, entry, RowsTopnOp::SortKeyOut as i32)? != 0 {
                         true
                     } else {
                         h.ext(
@@ -306,18 +258,7 @@ fn strip_score_null<H: PlanTailHost>(
     relid: u32,
     scored: bool,
 ) -> Result<Option<u64>, H::Error> {
-    if scored
-        && h.ext(
-            RT_EXT_OP,
-            n,
-            relid as u64,
-            1,
-            RowsTopnOp::IsScore as i32,
-            &[],
-            &[],
-        )?[0]
-            != 0
-    {
+    if scored && h.ext3(RT_EXT_OP, n, relid as u64, 1, RowsTopnOp::IsScore as i32)? != 0 {
         return Ok(Some(h.build_const_null(
             PT_OID_FLOAT4 | (u64::from((-1i32) as u32) << 32),
             PT_OID_INVALID,
@@ -383,30 +324,13 @@ fn row_raises<H: PlanTailHost>(
     } else {
         row_part(h, n, relid, scored)?
     };
-    let stripped = h.ext(
-        RT_EXT_OP,
-        e,
-        0,
-        0,
-        RowsTopnOp::StripJsonCasts as i32,
-        &[],
-        &[],
-    )?[0];
-    Ok(h.ext(
-        RT_EXT_OP,
-        stripped,
-        0,
-        0,
-        RowsTopnOp::PlannedRaise as i32,
-        &[],
-        &[],
-    )?[0]
-        != 0)
+    let stripped = h.ext1(RT_EXT_OP, e, RowsTopnOp::StripJsonCasts as i32)?;
+    Ok(h.ext1(RT_EXT_OP, stripped, RowsTopnOp::PlannedRaise as i32)? != 0)
 }
 
 /// Entrypoint for `topn_rows.c:rows_quiet`.
 pub(crate) fn run_rows_quiet<H: PlanTailHost>(h: &H) -> Result<(bool, bool), H::Error> {
-    let m = h.ext(RT_EXT_OP, 0, 0, 0, RowsTopnOp::QuietMeta as i32, &[], &[])?;
+    let m = h.ext0(RT_EXT_OP, 0, 0, 0, RowsTopnOp::QuietMeta as i32)?;
     let (q, rinfos, flags, sorted_exprs) = (m[0], m[1], m[2], m[3]);
     let relid = (flags & 0xFFFF_FFFF) as u32;
     let scored = ((flags >> 32) & 1) != 0;
@@ -420,45 +344,18 @@ pub(crate) fn run_rows_quiet<H: PlanTailHost>(h: &H) -> Result<(bool, bool), H::
     for ri in h.list_collect(rinfos)? {
         let info = h.read_rinfo(ri)?;
         if info[1] == 0 {
-            let s = h.ext(
-                RT_EXT_OP,
-                info[0],
-                0,
-                0,
-                RowsTopnOp::StripJsonCasts as i32,
-                &[],
-                &[],
-            )?[0];
+            let s = h.ext1(RT_EXT_OP, info[0], RowsTopnOp::StripJsonCasts as i32)?;
             clauses = h.lappend(clauses, s)?;
         }
     }
-    let rinfos_raise = clauses != 0
-        && h.ext(
-            RT_EXT_OP,
-            clauses,
-            1,
-            0,
-            RowsTopnOp::PlannedRaise as i32,
-            &[],
-            &[],
-        )?[0]
-            != 0;
+    let rinfos_raise =
+        clauses != 0 && h.ext2(RT_EXT_OP, clauses, 1, RowsTopnOp::PlannedRaise as i32)? != 0;
     let unbounded = rinfos_raise || row_raises(h, sorted_exprs, relid, scored, has_offset)?;
     let bounded = !unbounded && lead_simple;
     let sort_clause = h.read_ordering(q)?[1];
     let tied = h.list_copy_tail(sort_clause, ntopk)?;
-    let mut raises = (unbounded
-        && h.ext(
-            RT_EXT_OP,
-            0,
-            0,
-            0,
-            RowsTopnOp::ReadsInOrder as i32,
-            &[],
-            &[],
-        )?[0]
-            != 0)
-        || jexpr_row;
+    let mut raises =
+        (unbounded && h.ext1(RT_EXT_OP, 0, RowsTopnOp::ReadsInOrder as i32)? != 0) || jexpr_row;
     let sc_list = h.list_collect(sort_clause)?;
     for te in h.list_collect(qi.target_list)? {
         let ti = h.tle_info(te)?;
@@ -472,26 +369,8 @@ pub(crate) fn run_rows_quiet<H: PlanTailHost>(h: &H) -> Result<(bool, bool), H::
             }
         }
         if unbounded && h.expr_has_winfunc(ti.expr)? != 0 {
-            let s = h.ext(
-                RT_EXT_OP,
-                ti.expr,
-                0,
-                0,
-                RowsTopnOp::StripJsonCasts as i32,
-                &[],
-                &[],
-            )?[0];
-            if h.ext(
-                RT_EXT_OP,
-                s,
-                0,
-                0,
-                RowsTopnOp::PlannedRaise as i32,
-                &[],
-                &[],
-            )?[0]
-                != 0
-            {
+            let s = h.ext1(RT_EXT_OP, ti.expr, RowsTopnOp::StripJsonCasts as i32)?;
+            if h.ext1(RT_EXT_OP, s, RowsTopnOp::PlannedRaise as i32)? != 0 {
                 raises = true;
             }
         }
@@ -500,16 +379,7 @@ pub(crate) fn run_rows_quiet<H: PlanTailHost>(h: &H) -> Result<(bool, bool), H::
         } else {
             has_offset
                 || with_ties
-                || h.ext(
-                    RT_EXT_OP,
-                    ti.expr,
-                    0,
-                    0,
-                    RowsTopnOp::OutputLate as i32,
-                    &[],
-                    &[],
-                )?[0]
-                    == 0
+                || h.ext1(RT_EXT_OP, ti.expr, RowsTopnOp::OutputLate as i32)? == 0
         };
         if check_row && row_raises(h, ti.expr, relid, scored, has_offset)? {
             raises = true;

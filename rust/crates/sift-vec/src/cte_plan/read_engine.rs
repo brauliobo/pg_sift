@@ -4,31 +4,17 @@
 use super::read_walk::{BeginLevelArgs, NoteCteChildArgs, NoteRtableChildArgs};
 use std::collections::BTreeSet;
 
-use crate::cte_plan::JOIN_KIND_FULL;
-use crate::cte_plan::QF_FROM_ONE_REF;
-use crate::cte_plan::QF_LIMIT;
-use crate::cte_plan::QF_OFFSET;
-use crate::cte_plan::QF_ROWMARKS;
-use crate::cte_plan::QF_TARGET_SRFS;
-use crate::cte_plan::pg::PgAstExt;
-use crate::cte_plan::pg::RF_LATERAL;
-use crate::cte_plan::pg::RK_CTE;
-use crate::cte_plan::pg::RK_SUBQUERY;
-use crate::cte_plan::pg::TAG_JOIN;
-use crate::cte_plan::pg::TAG_REF;
-use crate::cte_plan::pg::{CteRead, PgAstHost};
-use crate::cte_plan::read_walk::BEGIN_ABORTED;
-use crate::cte_plan::read_walk::BEGIN_CACHED;
-use crate::cte_plan::read_walk::CteReadSession;
-use crate::cte_plan::read_walk::OWN_BRANCH_ONLY_HOIST;
-use crate::cte_plan::read_walk::OWN_BRANCH_POSTAGG_MAT;
-use crate::cte_plan::read_walk::OWN_BRANCH_QUIET_OWN;
-use crate::cte_plan::read_walk::READER_QUIET;
-use crate::cte_plan::read_walk::READER_RAISES;
-use crate::cte_plan::read_walk::RT_LOCAL_UNCOND_W;
-use crate::cte_plan::read_walk::RT_UNCOND;
-use crate::cte_plan::read_walk::RT_UNCOND_W;
-use crate::cte_plan::read_walk::RT_WHOLE;
+use crate::cte_plan::pg::{
+    CteRead, PgAstExt, PgAstHost, RF_LATERAL, RK_CTE, RK_SUBQUERY, TAG_JOIN, TAG_REF,
+};
+use crate::cte_plan::read_walk::{
+    BEGIN_ABORTED, BEGIN_CACHED, CteReadSession, OWN_BRANCH_ONLY_HOIST, OWN_BRANCH_POSTAGG_MAT,
+    OWN_BRANCH_QUIET_OWN, READER_QUIET, READER_RAISES, RT_LOCAL_UNCOND_W, RT_UNCOND, RT_UNCOND_W,
+    RT_WHOLE,
+};
+use crate::cte_plan::{
+    JOIN_KIND_FULL, QF_FROM_ONE_REF, QF_LIMIT, QF_OFFSET, QF_ROWMARKS, QF_TARGET_SRFS,
+};
 
 /// Module-local extension ops for `cte_read.c` (`op >= 200`).
 pub(crate) const REXT_FOLDED_Q: u32 = 200;
@@ -171,7 +157,7 @@ impl ReadEngine {
         if st == BEGIN_ABORTED {
             return Ok((true, READER_RAISES, true, false, false, false, Vec::new()));
         }
-        let f = h.ext(REXT_FOLDED_Q, q, 0, 0, &[], &[], &mut [])?[0];
+        let f = h.ext1(REXT_FOLDED_Q, q)?;
         if f == 0 {
             self.sess.mark_fold_failed();
             return Ok((true, READER_RAISES, true, false, false, false, Vec::new()));
@@ -183,16 +169,14 @@ impl ReadEngine {
         let nrtable = h.list_len(qi[1])? as usize;
         let mut rt_flags = vec![0u8; nrtable + 1];
         let rconds = if fi[2] != 0 {
-            h.ext(REXT_READER_CONDS, f, 0, 0, &[], &[], &mut [])?[0]
+            h.ext1(REXT_READER_CONDS, f)?
         } else {
             0
         };
-        let grouped_bounds = h.ext(REXT_GROUPED_BOUNDS, q, 0, 0, &[], &[], &mut [])?[0] != 0;
+        let grouped_bounds = h.ext1(REXT_GROUPED_BOUNDS, q)? != 0;
         let no_where_conds = fi[2] != 0 && rconds == 0 && !h.ast().replaces(fi2[2])?;
         let has_lo = (qi[0] & (QF_LIMIT | QF_OFFSET)) != 0;
-        let is_union_all = qi2[0] != 0
-            && !has_lo
-            && h.ext(REXT_UNION_ALL, qi2[0], 0, 0, &[], &[], &mut [])?[0] != 0;
+        let is_union_all = qi2[0] != 0 && !has_lo && h.ext1(REXT_UNION_ALL, qi2[0])? != 0;
         let tlist_rep = h.ast().replaces(qi[3])?;
         let q_flags = self.sess.init_frame(
             qi[0],
@@ -230,7 +214,7 @@ impl ReadEngine {
                     full_join = f0;
                 }
             }
-            fj_leaves_bms = h.ext(REXT_FJ_LEAVES, f, full_join, 0, &[], &[], &mut [])?[0];
+            fj_leaves_bms = h.ext2(REXT_FJ_LEAVES, f, full_join)?;
             if ff[1] == 0 {
                 self.walk_from_props(h, f, fi[2], q_flags, &mut rt_flags)?;
             } else if uncond {
@@ -249,7 +233,7 @@ impl ReadEngine {
                         && fi2[2] == 0
                         && qi2[0] == 0
                         && (qi[0] & (QF_ROWMARKS | QF_TARGET_SRFS)) == 0
-                        && h.ext(REXT_FJ_MERGED_OK, f, fj_leaves_bms, 0, &[], &[], &mut [])?[0] != 0
+                        && h.ext2(REXT_FJ_MERGED_OK, f, fj_leaves_bms)? != 0
                     {
                         let mflags = RT_UNCOND
                             | (if whole { RT_WHOLE } else { 0 })
@@ -291,7 +275,7 @@ impl ReadEngine {
             let is_target = rkind == RK_CTE
                 && (ri[2] as usize) < self.stack.len()
                 && self.stack[ri[2] as usize] == self.owner
-                && h.ext(REXT_RTE_IS_TARGET, rte, 0, 0, &[], &[], &mut [])?[0] != 0;
+                && h.ext1(REXT_RTE_IS_TARGET, rte)? != 0;
 
             if is_target {
                 let cols_bms = h.ext(
@@ -391,7 +375,7 @@ impl ReadEngine {
                 } else {
                     self.child_outputs(h, f, rti, outputs)?
                 };
-                if setop && h.ext(REXT_UNION_ALL, qi2[0], 0, 0, &[], &[], &mut [])?[0] == 0 {
+                if setop && h.ext1(REXT_UNION_ALL, qi2[0])? == 0 {
                     child.guaranteed.all = true;
                     child.possible.all = true;
                 }
@@ -481,8 +465,7 @@ impl ReadEngine {
             let cte = h.list_nth(qi2[1], ci)?;
             let cinfo = h.ast().cte_fields(cte, 0)?;
             let refcnt = cinfo[2] as i32;
-            let is_self =
-                q == self.owner && h.ext(REXT_CTE_IS_TARGET, cte, 0, 0, &[], &[], &mut [])?[0] != 0;
+            let is_self = q == self.owner && h.ext1(REXT_CTE_IS_TARGET, cte)? != 0;
             if refcnt > 0 && !is_self && !h.cte_inlined(cte)? {
                 let cte_u = (cinfo[0] & 1) != 0 && self.sess.uncond_ctes.contains(&cte);
                 let all_out = ReaderOutputs {
@@ -525,7 +508,7 @@ impl ReadEngine {
                     ref_in_reading: ref_in,
                 });
                 if cur {
-                    let _ = h.ext(REXT_RW_MUT, cte, 0, 1, &[], &[], &mut [])?;
+                    let _ = h.ext0(REXT_RW_MUT, cte, 0, 1)?;
                 }
                 if !cdeps.is_empty() {
                     let _ = h.ext(REXT_RW_MUT, cte, 0, 2, &cdeps, &[], &mut [])?;
@@ -539,7 +522,7 @@ impl ReadEngine {
             && !child_uncond_rtis.is_empty()
         {
             let cbms = vec_to_bms(h, &child_uncond_rtis)?;
-            let cov = h.ext(REXT_FROM_COVERS_UNCOND, fi[2], cbms, 0, &[], &[], &mut [])?[0] != 0;
+            let cov = h.ext2(REXT_FROM_COVERS_UNCOND, fi[2], cbms)? != 0;
             h.bms_free(cbms)?;
             if cov {
                 self.sess.note_from_covers_uncond();
@@ -577,21 +560,13 @@ impl ReadEngine {
                         lat_fail = true;
                         break;
                     }
-                    let _ = h.ext(
-                        REXT_RECORD_FENCE,
-                        q,
-                        all_bms,
-                        lr[1] as i32,
-                        &[],
-                        &[],
-                        &mut [],
-                    )?;
+                    let _ = h.ext0(REXT_RECORD_FENCE, q, all_bms, lr[1] as i32)?;
                 }
                 h.bms_free(reach_bms)?;
                 h.bms_free(all_bms)?;
             }
 
-            let sl_list = h.ext(REXT_COLLECT_SUBLINKS, f, 0, 0, &[], &[], &mut [])?[0];
+            let sl_list = h.ext1(REXT_COLLECT_SUBLINKS, f)?;
             let nsl = h.list_len(sl_list)?;
             let mut sw_unc = false;
             let mut sw_raises = READER_QUIET;
@@ -618,7 +593,7 @@ impl ReadEngine {
             }
             h.list_free(sl_list)?;
 
-            let is_safe_q = h.ext(REXT_CHECK_SAFE, q, 0, 0, &[], &[], &mut [])?[0] != 0;
+            let is_safe_q = h.ext1(REXT_CHECK_SAFE, q)? != 0;
             let (check_mbar, skip_own_tlist, rest_cov, need_own) = self.sess.note_post_sublinks(
                 sw_unc,
                 sw_raises,
@@ -633,7 +608,7 @@ impl ReadEngine {
                 0
             };
             if self.sess.note_mat_barrier(mbar) {
-                let _ = h.ext(REXT_RW_MUT, mbar, 0, 3, &[], &[], &mut [])?;
+                let _ = h.ext0(REXT_RW_MUT, mbar, 0, 3)?;
             }
             let mut pre_scan_raises = true;
             let mut own_raises = false;
@@ -657,7 +632,7 @@ impl ReadEngine {
                     .map(|fr| fr.mat_bar_ctes.clone())
                     .unwrap_or_default();
                 for m in mbars {
-                    let _ = h.ext(REXT_RW_MUT, m, 0, 3, &[], &[], &mut [])?;
+                    let _ = h.ext0(REXT_RW_MUT, m, 0, 3)?;
                 }
             }
             if own_raises {
@@ -766,8 +741,7 @@ impl ReadEngine {
         let fj_wu = !fj_vec.is_empty()
             && (fj_vec[0] as usize) < rt_flags.len()
             && (rt_flags[fj_vec[0] as usize] & (RT_WHOLE | RT_UNCOND)) == (RT_WHOLE | RT_UNCOND);
-        let has_fj = full_join != 0
-            || (fi[2] != 0 && h.ext(REXT_HAS_FJ, fi[2], 0, 0, &[], &[], &mut [])?[0] != 0);
+        let has_fj = full_join != 0 || (fi[2] != 0 && h.ext1(REXT_HAS_FJ, fi[2])? != 0);
         let rrs = self
             .sess
             .active_frame()
@@ -776,7 +750,7 @@ impl ReadEngine {
         let (out, deps) = self.sess.finish_frame(has_fj, &fj_vec, fj_wu);
         if !self.sess.aborted && !self.sess.full_join_order_needed && rrs.len() > 1 {
             let rbms = vec_to_bms(h, &rrs)?;
-            if h.ext(REXT_FJ_READS_BOTH, fi[2], rbms, 0, &[], &[], &mut [])?[0] != 0 {
+            if h.ext2(REXT_FJ_READS_BOTH, fi[2], rbms)? != 0 {
                 self.sess.full_join_order_needed = true;
             }
             h.bms_free(rbms)?;
@@ -815,8 +789,7 @@ impl ReadEngine {
             },
         };
         let _ = self.walk_level(h, top, &init, true, true)?;
-        let resolved =
-            self.sess.quiet_body || h.ext(REXT_RESOLVE_UNCOND, 0, 0, 0, &[], &[], &mut [])?[0] != 0;
+        let resolved = self.sess.quiet_body || h.ext1(REXT_RESOLVE_UNCOND, 0)? != 0;
         let (ok, copies, serial_append, fj_order, keep_mat) =
             self.sess.finalize(has_full_join_out, resolved);
         Ok((

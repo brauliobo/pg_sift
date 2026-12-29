@@ -13,6 +13,13 @@ use crate::jsonb_rules::{
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
 pub struct JqNodeId(pub u64);
 
+impl JqNodeId {
+    #[inline]
+    pub(crate) const fn is_null(self) -> bool {
+        self.0 == 0
+    }
+}
+
 pub const JQN_VAR: u8 = 1;
 pub const JQN_CONST: u8 = 2;
 pub const JQN_OP: u8 = 3;
@@ -117,33 +124,65 @@ pub trait JqHost {
     ) -> Result<JqLeafMeta, SiftError>;
 }
 
-fn text_const<H: JqHost>(h: &mut H, id: JqNodeId) -> Result<Option<Vec<u8>>, SiftError> {
-    if id.0 == 0 {
-        return Ok(None);
+impl JqNodeView {
+    #[inline]
+    const fn is_op_or_func(&self) -> bool {
+        self.kind == JQN_OP || self.kind == JQN_FUNC
     }
-    let n = h.inspect(id)?;
-    if n.kind == JQN_CONST && (n.flags & JQNF_ISNULL) == 0 && n.typid == JQ_OID_TEXT {
-        Ok(n.text)
-    } else {
-        Ok(None)
+
+    #[inline]
+    const fn is_call(&self, fn_kind: u8, arity: usize) -> bool {
+        self.is_op_or_func() && self.fn_kind == fn_kind && self.list_len == arity
+    }
+
+    #[inline]
+    const fn is_nonnull_const(&self, typid: u32) -> bool {
+        self.kind == JQN_CONST && (self.flags & JQNF_ISNULL) == 0 && self.typid == typid
     }
 }
 
-fn path_key<H: JqHost>(h: &mut H, id: JqNodeId) -> Result<Option<Vec<u8>>, SiftError> {
-    if id.0 == 0 {
+fn inspect_opt<H: JqHost>(h: &mut H, id: JqNodeId) -> Result<Option<JqNodeView>, SiftError> {
+    if id.is_null() {
+        Ok(None)
+    } else {
+        Ok(Some(h.inspect(id)?))
+    }
+}
+
+fn inspect_var<H: JqHost>(h: &mut H, id: JqNodeId) -> Result<Option<JqNodeId>, SiftError> {
+    Ok(inspect_opt(h, id)?.and_then(|d| (d.kind == JQN_VAR).then_some(d.raw)))
+}
+
+fn text_const<H: JqHost>(h: &mut H, id: JqNodeId) -> Result<Option<Vec<u8>>, SiftError> {
+    Ok(inspect_opt(h, id)?
+        .and_then(|n| n.is_nonnull_const(JQ_OID_TEXT).then_some(n.text).flatten()))
+}
+
+fn text_array_items<H: JqHost>(h: &mut H, id: JqNodeId) -> Result<Option<Vec<Vec<u8>>>, SiftError> {
+    let Some(arr) = inspect_opt(h, id)? else {
+        return Ok(None);
+    };
+    if !arr.is_nonnull_const(JQ_OID_TEXTARRAY) {
         return Ok(None);
     }
-    let n = h.inspect(id)?;
+    let mut items = Vec::with_capacity(arr.list_len);
+    for i in 0..arr.list_len {
+        if let Some(s) = h.array_text(arr.raw, i)? {
+            items.push(s);
+        }
+    }
+    Ok(Some(items))
+}
+
+fn path_key<H: JqHost>(h: &mut H, id: JqNodeId) -> Result<Option<Vec<u8>>, SiftError> {
+    let Some(n) = inspect_opt(h, id)? else {
+        return Ok(None);
+    };
     if n.kind == JQN_ARRAY && n.list_len == 1 {
         let e0 = h.list_node(n.list, 0)?;
         return text_const(h, e0);
     }
-    if n.kind == JQN_CONST
-        && (n.flags & JQNF_ISNULL) == 0
-        && n.typid == JQ_OID_TEXTARRAY
-        && n.varno == 1
-        && n.list_len == 1
-    {
+    if n.is_nonnull_const(JQ_OID_TEXTARRAY) && n.varno == 1 && n.list_len == 1 {
         return h.array_text(n.raw, 0);
     }
     Ok(None)
@@ -177,15 +216,12 @@ fn path_member<H: JqHost>(
     } else {
         JQF_EXT_PATH
     };
-    if (n.kind != JQN_OP && n.kind != JQN_FUNC) || n.fn_kind != want_fn || n.list_len != 2 {
+    if !n.is_call(want_fn, 2) {
         return Ok(None);
     }
-    let Some(key) = path_key(h, n.arg1)? else {
+    let Some(key) = path_key(h, n.arg1)?.filter(|k| jsonb_object_key(k)) else {
         return Ok(None);
     };
-    if !jsonb_object_key(&key) {
-        return Ok(None);
-    }
     let doc = h.inspect(n.arg0)?;
     Ok((doc.kind == JQN_VAR).then_some((doc.raw, key)))
 }
@@ -197,118 +233,90 @@ pub(crate) fn jq_parse_member<H: JqHost>(
     root: JqNodeId,
     mut as_text: bool,
 ) -> Result<Option<(JqNodeId, Vec<u8>)>, SiftError> {
-    if root.0 == 0 {
+    let Some(mut n) = inspect_opt(h, root)? else {
         return Ok(None);
-    }
-    let mut n = h.inspect(root)?;
+    };
     if let Some(hit) = path_member(h, &n, as_text)? {
         return Ok(Some(hit));
     }
     if as_text
-        && (n.kind == JQN_OP || n.kind == JQN_FUNC)
-        && n.fn_kind == JQF_EXT_PATH_TEXT
-        && n.list_len == 2
-        && n.arg1.0 != 0
+        && n.is_call(JQF_EXT_PATH_TEXT, 2)
+        && inspect_opt(h, n.arg1)?
+            .is_some_and(|a1| a1.is_nonnull_const(JQ_OID_TEXTARRAY) && a1.varno == 0)
     {
-        let a1 = h.inspect(n.arg1)?;
-        if a1.kind == JQN_CONST
-            && (a1.flags & JQNF_ISNULL) == 0
-            && a1.typid == JQ_OID_TEXTARRAY
-            && a1.varno == 0
-        {
-            if n.arg0.0 == 0 {
-                return Ok(None);
-            }
-            n = h.inspect(n.arg0)?;
-            as_text = false;
-        }
+        let Some(inner) = inspect_opt(h, n.arg0)? else {
+            return Ok(None);
+        };
+        n = inner;
+        as_text = false;
     }
     if n.kind == JQN_SUBSCRIPT {
         if as_text {
             return Ok(None);
         }
-        let Some(mut keys) = subscript_keys(h, &n)? else {
+        let Some(mut keys) = subscript_keys(h, &n)?.filter(|k| k.len() == 1) else {
             return Ok(None);
         };
-        if keys.len() != 1 || n.arg0.0 == 0 {
-            return Ok(None);
-        }
-        let doc = h.inspect(n.arg0)?;
-        return Ok((doc.kind == JQN_VAR).then_some((doc.raw, keys.swap_remove(0))));
+        return Ok(inspect_var(h, n.arg0)?.map(|doc| (doc, keys.swap_remove(0))));
     }
     let want_fn = if as_text {
         JQF_OBJ_FIELD_TEXT
     } else {
         JQF_OBJ_FIELD
     };
-    if (n.kind != JQN_OP && n.kind != JQN_FUNC)
-        || n.fn_kind != want_fn
-        || n.list_len != 2
-        || n.arg0.0 == 0
-    {
+    if !n.is_call(want_fn, 2) {
         return Ok(None);
     }
-    let doc = h.inspect(n.arg0)?;
-    let Some(key) = text_const(h, n.arg1)? else {
+    let Some(doc) = inspect_var(h, n.arg0)? else {
         return Ok(None);
     };
-    Ok((doc.kind == JQN_VAR).then_some((doc.raw, key)))
+    Ok(text_const(h, n.arg1)?.map(|key| (doc, key)))
 }
 
 /// Parses a chain of `->`, `->>`, `#>`, `#>>`, and `['k']` subscripts down to a JSONB `Var`.
 pub(crate) fn jq_parse_chain<H: JqHost>(
     h: &mut H,
-    mut cur: JqNodeId,
+    cur: JqNodeId,
 ) -> Result<Option<(JqNodeId, Vec<Vec<u8>>)>, SiftError> {
-    if cur.0 == 0 {
+    let Some(mut n) = inspect_opt(h, cur)? else {
         return Ok(None);
-    }
+    };
     let mut rev_chunks: Vec<Vec<Vec<u8>>> = Vec::new();
-    let mut n = h.inspect(cur)?;
     loop {
-        if n.kind == JQN_SUBSCRIPT {
+        let keys = if n.kind == JQN_SUBSCRIPT {
             let Some(keys) = subscript_keys(h, &n)? else {
                 return Ok(None);
             };
-            rev_chunks.push(keys);
-            cur = n.arg0;
-            if cur.0 == 0 {
-                return Ok(None);
-            }
-            n = h.inspect(cur)?;
-            continue;
-        }
-        let is_link = (n.kind == JQN_OP || n.kind == JQN_FUNC)
+            keys
+        } else if n.is_op_or_func()
             && n.list_len == 2
             && matches!(
                 n.fn_kind,
                 JQF_OBJ_FIELD | JQF_OBJ_FIELD_TEXT | JQF_EXT_PATH | JQF_EXT_PATH_TEXT
-            );
-        if !is_link {
-            break;
-        }
-        let key = if n.fn_kind == JQF_OBJ_FIELD || n.fn_kind == JQF_OBJ_FIELD_TEXT {
-            text_const(h, n.arg1)?
+            )
+        {
+            let key = if matches!(n.fn_kind, JQF_OBJ_FIELD | JQF_OBJ_FIELD_TEXT) {
+                text_const(h, n.arg1)?
+            } else {
+                path_key(h, n.arg1)?.filter(|k| jsonb_object_key(k))
+            };
+            let Some(k) = key else {
+                return Ok(None);
+            };
+            vec![k]
         } else {
-            path_key(h, n.arg1)?.filter(|k| jsonb_object_key(k))
+            break;
         };
-        let Some(k) = key else {
+        rev_chunks.push(keys);
+        let Some(next) = inspect_opt(h, n.arg0)? else {
             return Ok(None);
         };
-        rev_chunks.push(vec![k]);
-        cur = n.arg0;
-        if cur.0 == 0 {
-            return Ok(None);
-        }
-        n = h.inspect(cur)?;
+        n = next;
     }
     if n.kind != JQN_VAR || n.typid != JQ_OID_JSONB {
         return Ok(None);
     }
-    let mut path = Vec::new();
-    for chunk in rev_chunks.into_iter().rev() {
-        path.extend(chunk);
-    }
+    let path = rev_chunks.into_iter().rev().flatten().collect();
     Ok(Some((n.raw, path)))
 }
 
@@ -317,7 +325,7 @@ fn parse_typeof_test<H: JqHost>(
     n: &JqNodeView,
 ) -> Result<Option<(JqNodeId, u32)>, SiftError> {
     if n.kind == JQN_NULLTEST && n.sub_kind == JQ_NT_IS_NOT_NULL && (n.flags & JQNF_ARGISROW) == 0 {
-        return Ok((n.arg0.0 != 0).then_some((n.arg0, JQ_ALL_TYPE_MASK)));
+        return Ok((!n.arg0.is_null()).then_some((n.arg0, JQ_ALL_TYPE_MASK)));
     }
     if n.kind == JQN_OP
         && n.fn_kind == JQF_TEXTEQ
@@ -337,29 +345,20 @@ fn parse_typeof_test<H: JqHost>(
         && n.fn_kind == JQF_TEXTEQ
         && (n.flags & JQNF_COLL_DET) != 0
         && n.list_len == 2
-        && n.arg1.0 != 0
     {
-        let arr = h.inspect(n.arg1)?;
-        if arr.kind != JQN_CONST || (arr.flags & JQNF_ISNULL) != 0 || arr.typid != JQ_OID_TEXTARRAY
-        {
+        let Some(items) = text_array_items(h, n.arg1)? else {
             return Ok(None);
-        }
-        let mut mask = 0u32;
-        for i in 0..arr.list_len {
-            if let Some(name) = h.array_text(arr.raw, i)? {
-                mask |= jsonb_type_bit(&name);
-            }
-        }
+        };
+        let mask = items.iter().fold(0u32, |m, name| m | jsonb_type_bit(name));
         return Ok(Some((n.arg0, mask)));
     }
     Ok(None)
 }
 
 fn eval_read<H: JqHost>(h: &mut H, root: JqNodeId) -> Result<Option<JqEvalOut>, SiftError> {
-    if root.0 == 0 {
+    let Some(n) = inspect_opt(h, root)? else {
         return Ok(None);
-    }
-    let n = h.inspect(root)?;
+    };
     let (inner, typid) = if n.kind == JQN_COERCE_IO {
         if !jq_coerce_typid_ok(n.typid, true) {
             return Ok(None);
@@ -370,13 +369,10 @@ fn eval_read<H: JqHost>(h: &mut H, root: JqNodeId) -> Result<Option<JqEvalOut>, 
     };
     let (doc, keys) = if let Some((doc, k)) = jq_parse_member(h, inner, true)? {
         (doc, vec![k])
-    } else if inner.0 != 0 && h.inspect(inner)?.typid == JQ_OID_TEXT {
-        let Some((doc, path)) = jq_parse_chain(h, inner)? else {
+    } else if inspect_opt(h, inner)?.is_some_and(|x| x.typid == JQ_OID_TEXT) {
+        let Some((doc, path)) = jq_parse_chain(h, inner)?.filter(|(_, p)| p.len() >= 2) else {
             return Ok(None);
         };
-        if path.len() < 2 {
-            return Ok(None);
-        }
         (doc, path)
     } else {
         return Ok(None);
@@ -415,44 +411,35 @@ fn eval_map_member<H: JqHost>(
     is_table: bool,
     null_cast_raises: bool,
 ) -> Result<Option<JqEvalOut>, SiftError> {
-    if root.0 == 0 {
+    let Some(n) = inspect_opt(h, root)? else {
         return Ok(None);
-    }
-    let n = h.inspect(root)?;
+    };
     if !is_table
-        && (n.kind == JQN_OP || n.kind == JQN_FUNC)
-        && n.fn_kind == JQF_JSONB_EQ
-        && n.list_len == 2
-        && n.arg1.0 != 0
+        && n.is_call(JQF_JSONB_EQ, 2)
+        && let Some(rhs) = inspect_opt(h, n.arg1)?
+        && rhs.is_nonnull_const(JQ_OID_JSONB)
+        && (rhs.flags & (JQNF_NUM_SCALAR | JQNF_NUM_EXACT)) == (JQNF_NUM_SCALAR | JQNF_NUM_EXACT)
+        && (-(1i64 << 53)..=(1i64 << 53)).contains(&rhs.num_val)
+        && let Some((doc, path)) = jq_parse_chain(h, n.arg0)?
+        && !path.is_empty()
     {
-        let rhs = h.inspect(n.arg1)?;
-        if rhs.kind == JQN_CONST
-            && (rhs.flags & JQNF_ISNULL) == 0
-            && rhs.typid == JQ_OID_JSONB
-            && (rhs.flags & JQNF_NUM_SCALAR) != 0
-            && (rhs.flags & JQNF_NUM_EXACT) != 0
-            && (-(1i64 << 53)..=(1i64 << 53)).contains(&rhs.num_val)
-            && let Some((doc, path)) = jq_parse_chain(h, n.arg0)?
-            && !path.is_empty()
+        let m = h.leaf_meta(doc, &path, true)?;
+        if m.att > 0
+            && m.leaf >= 0
+            && m.varattno < JQ_IXPR_VATT
+            && m.store == JQ_COLS_F8
+            && m.kind == JQ_COLK_SCALAR
         {
-            let m = h.leaf_meta(doc, &path, true)?;
-            if m.att > 0
-                && m.leaf >= 0
-                && m.varattno < JQ_IXPR_VATT
-                && m.store == JQ_COLS_F8
-                && m.kind == JQ_COLK_SCALAR
-            {
-                return Ok(Some(JqEvalOut {
-                    kind: JQ_RES_NUMERIC_EQ,
-                    att: m.att,
-                    leaf: m.leaf,
-                    doc,
-                    typid: JQ_OID_BOOL,
-                    num_val: rhs.num_val,
-                    keys: path,
-                    ..JqEvalOut::default()
-                }));
-            }
+            return Ok(Some(JqEvalOut {
+                kind: JQ_RES_NUMERIC_EQ,
+                att: m.att,
+                leaf: m.leaf,
+                doc,
+                typid: JQ_OID_BOOL,
+                num_val: rhs.num_val,
+                keys: path,
+                ..JqEvalOut::default()
+            }));
         }
     }
     let (doc, path, typid, jsonb_cast) = if n.kind == JQN_FUNC
@@ -464,21 +451,16 @@ fn eval_map_member<H: JqHost>(
             return Ok(None);
         };
         (doc, path, n.typid, true)
-    } else if (n.kind == JQN_OP || n.kind == JQN_FUNC)
-        && n.fn_kind == JQF_EXISTS
-        && n.list_len == 2
-        && n.arg0.0 != 0
-    {
-        let doc = h.inspect(n.arg0)?;
+    } else if n.is_call(JQF_EXISTS, 2) {
+        let Some(doc) = inspect_var(h, n.arg0)? else {
+            return Ok(None);
+        };
         let Some(key) = text_const(h, n.arg1)? else {
             return Ok(None);
         };
-        if doc.kind != JQN_VAR {
-            return Ok(None);
-        }
-        (doc.raw, vec![key], JQ_OID_BOOL, false)
+        (doc, vec![key], JQ_OID_BOOL, false)
     } else {
-        let mut typid = if (n.kind == JQN_OP || n.kind == JQN_FUNC) && n.fn_kind == JQF_OBJ_FIELD {
+        let mut typid = if n.is_op_or_func() && n.fn_kind == JQF_OBJ_FIELD {
             JQ_OID_JSONB
         } else {
             JQ_OID_TEXT
@@ -492,13 +474,10 @@ fn eval_map_member<H: JqHost>(
         } else {
             n.raw
         };
-        if cur.0 == 0 {
+        let Some(cn) = inspect_opt(h, cur)? else {
             return Ok(None);
-        }
-        let cn = h.inspect(cur)?;
-        if (cn.kind != JQN_OP && cn.kind != JQN_FUNC)
-            || (cn.typid != JQ_OID_TEXT && typid != JQ_OID_JSONB)
-        {
+        };
+        if !cn.is_op_or_func() || (cn.typid != JQ_OID_TEXT && typid != JQ_OID_JSONB) {
             return Ok(None);
         }
         let Some((doc, path)) = jq_parse_chain(h, cur)? else {
@@ -548,24 +527,18 @@ fn eval_qual<H: JqHost>(
     root: JqNodeId,
     presence_only: bool,
 ) -> Result<Option<JqEvalOut>, SiftError> {
-    if root.0 == 0 {
+    let Some(n) = inspect_opt(h, root)? else {
         return Ok(None);
-    }
-    let n = h.inspect(root)?;
-    if (n.kind == JQN_OP || n.kind == JQN_FUNC)
-        && n.fn_kind == JQF_EXISTS
-        && n.list_len == 2
-        && n.arg0.0 != 0
-    {
+    };
+    if n.is_call(JQF_EXISTS, 2) {
         let Some(key) = text_const(h, n.arg1)? else {
             return Ok(None);
         };
-        let doc = h.inspect(n.arg0)?;
-        if doc.kind != JQN_VAR {
+        let Some(doc) = inspect_var(h, n.arg0)? else {
             return Ok(None);
-        }
+        };
         let keys = vec![key];
-        let m = h.leaf_meta(doc.raw, &keys, false)?;
+        let m = h.leaf_meta(doc, &keys, false)?;
         let ok = m.att > 0
             && m.leaf >= 0
             && !m.is_table
@@ -580,7 +553,7 @@ fn eval_qual<H: JqHost>(
             att: m.att,
             leaf: m.leaf,
             vatt: JQ_JPRES_VATT + m.leaf,
-            doc: doc.raw,
+            doc,
             keys,
             ..JqEvalOut::default()
         }));
@@ -591,14 +564,10 @@ fn eval_qual<H: JqHost>(
     let Some((call_id, mask)) = parse_typeof_test(h, &n)? else {
         return Ok(None);
     };
-    if call_id.0 == 0 {
+    let Some(call) = inspect_opt(h, call_id)? else {
         return Ok(None);
-    }
-    let call = h.inspect(call_id)?;
-    if (call.kind != JQN_OP && call.kind != JQN_FUNC)
-        || call.fn_kind != JQF_TYPEOF
-        || call.list_len != 1
-    {
+    };
+    if !call.is_call(JQF_TYPEOF, 1) {
         return Ok(None);
     }
     let Some((doc, key)) = jq_parse_member(h, call.arg0, false)? else {
@@ -625,11 +594,10 @@ fn eval_presence_expr<H: JqHost>(
     root: JqNodeId,
     use_member: bool,
 ) -> Result<Option<JqEvalOut>, SiftError> {
-    if root.0 == 0 {
+    let Some(n) = inspect_opt(h, root)? else {
         return Ok(None);
-    }
-    let n = h.inspect(root)?;
-    if (n.kind != JQN_OP && n.kind != JQN_FUNC) || n.list_len != 2 || n.arg0.0 == 0 {
+    };
+    if !n.is_op_or_func() || n.list_len != 2 {
         return Ok(None);
     }
     let kind = match n.fn_kind {
@@ -638,35 +606,24 @@ fn eval_presence_expr<H: JqHost>(
         JQF_EXISTS_ALL => JQ_RES_EXISTS_ALL,
         _ => return Ok(None),
     };
-    let doc = h.inspect(n.arg0)?;
-    if doc.kind != JQN_VAR {
+    let Some(doc) = inspect_var(h, n.arg0)? else {
         return Ok(None);
-    }
-    let mut keys = Vec::new();
-    if n.fn_kind == JQF_EXISTS {
+    };
+    let keys = if n.fn_kind == JQF_EXISTS {
         let Some(k) = text_const(h, n.arg1)? else {
             return Ok(None);
         };
-        keys.push(k);
+        vec![k]
     } else {
-        if n.arg1.0 == 0 {
+        let Some(items) = text_array_items(h, n.arg1)? else {
             return Ok(None);
-        }
-        let arr = h.inspect(n.arg1)?;
-        if arr.kind != JQN_CONST || (arr.flags & JQNF_ISNULL) != 0 || arr.typid != JQ_OID_TEXTARRAY
-        {
-            return Ok(None);
-        }
-        for i in 0..arr.list_len {
-            if let Some(k) = h.array_text(arr.raw, i)? {
-                keys.push(k);
-            }
-        }
-    }
+        };
+        items
+    };
     Ok(Some(JqEvalOut {
         kind,
         empty_keys: keys.is_empty(),
-        doc: doc.raw,
+        doc,
         keys,
         ..JqEvalOut::default()
     }))
@@ -724,39 +681,31 @@ pub fn jq_eval<H: JqHost>(
         JQ_MODE_READ => eval_read(h, root),
         JQ_MODE_MAP_MEMBER => eval_map_member(h, root, (flags & 1) != 0, (flags & 2) != 0),
         JQ_MODE_TEXT_QUAL => {
-            if root.0 == 0 {
+            let Some(n) = inspect_opt(h, root)? else {
                 return Ok(None);
-            }
-            let n = h.inspect(root)?;
+            };
             if n.kind != JQN_OP
                 || n.fn_kind != JQF_TEXTEQ
                 || n.list_len != 2
                 || (n.flags & JQNF_BYTES_EQ) == 0
-                || n.arg0.0 == 0
-                || n.arg1.0 == 0
             {
                 return Ok(None);
             }
-            let mut l = h.inspect(n.arg0)?;
-            let mut r = h.inspect(n.arg1)?;
+            let (Some(mut l), Some(mut r)) = (inspect_opt(h, n.arg0)?, inspect_opt(h, n.arg1)?)
+            else {
+                return Ok(None);
+            };
             if l.kind == JQN_CONST && r.kind != JQN_CONST {
                 core::mem::swap(&mut l, &mut r);
             }
-            if r.kind != JQN_CONST || (r.flags & JQNF_ISNULL) != 0 || r.typid != JQ_OID_TEXT {
+            if !r.is_nonnull_const(JQ_OID_TEXT)
+                || !r.text.as_deref().is_some_and(jsonb_text_unambiguous)
+            {
                 return Ok(None);
             }
-            let Some(ctext) = r.text.as_deref() else {
+            let Some(mut parsed) = eval_read(h, l.raw)?.filter(|p| p.typid == JQ_OID_TEXT) else {
                 return Ok(None);
             };
-            if !jsonb_text_unambiguous(ctext) {
-                return Ok(None);
-            }
-            let Some(mut parsed) = eval_read(h, l.raw)? else {
-                return Ok(None);
-            };
-            if parsed.typid != JQ_OID_TEXT {
-                return Ok(None);
-            }
             parsed.aux = r.raw;
             Ok(Some(parsed))
         }
@@ -764,10 +713,9 @@ pub fn jq_eval<H: JqHost>(
             eval_presence_expr(h, root, mode == JQ_MODE_PRESENCE_MEMBER)
         }
         JQ_MODE_TYPEOF_LEAF => {
-            if root.0 == 0 {
+            let Some(n) = inspect_opt(h, root)? else {
                 return Ok(None);
-            }
-            let n = h.inspect(root)?;
+            };
             if n.kind != JQN_FUNC || n.fn_kind != JQF_TYPEOF || n.list_len != 1 {
                 return Ok(None);
             }

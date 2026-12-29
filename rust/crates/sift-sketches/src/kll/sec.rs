@@ -1,8 +1,6 @@
 //! `SEC_KLL` (`KLS1`) section builder, validator, and binary-search reader.
 
-use sift_abi::bytes::u16_at;
-use sift_abi::bytes::u32_at;
-use sift_abi::bytes::u64_at;
+use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_host::SiftError;
 
 use super::{

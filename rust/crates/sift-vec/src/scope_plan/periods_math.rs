@@ -2,21 +2,10 @@
 //! multi-arm CASE span splitting, and period label validation shared by
 //! `src/agg/scope/{periods.c,periods_case.c,cover.c}`.
 
-use crate::scope_plan::BOUND_FLAG_UTC_ONLY;
-use crate::scope_plan::BT_LESS_EQUAL;
-use crate::scope_plan::OID_BOOL;
-use crate::scope_plan::OID_DATE;
-use crate::scope_plan::OID_INT2;
-use crate::scope_plan::OID_INT4;
-use crate::scope_plan::OID_INT8;
-use crate::scope_plan::OID_JSON;
-use crate::scope_plan::OID_JSONB;
-use crate::scope_plan::OID_TEXT;
-use crate::scope_plan::OID_TIMESTAMP;
-use crate::scope_plan::OID_TIMESTAMPTZ;
-use crate::scope_plan::OID_UNKNOWN;
-use crate::scope_plan::OID_UUID;
-use crate::scope_plan::OID_VARCHAR;
+use crate::scope_plan::{
+    BOUND_FLAG_UTC_ONLY, BT_LESS_EQUAL, OID_BOOL, OID_DATE, OID_INT2, OID_INT4, OID_INT8, OID_JSON,
+    OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ, OID_UNKNOWN, OID_UUID, OID_VARCHAR,
+};
 
 /// PostgreSQL date/timestamp epoch and finite range constants.
 pub const PG_DATE_NOBEGIN: i32 = i32::MIN;

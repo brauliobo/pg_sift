@@ -54,18 +54,12 @@ struct Unwrap<'a, F> {
     found: bool,
     rows: usize,
     depth: i32,
-    why: Option<&'static str>,
 }
 
 impl<F> Unwrap<'_, F>
 where
     F: FnMut(&[u8], &mut [u8]) -> Result<(), &'static str>,
 {
-    fn fail(&mut self, msg: &'static str) -> bool {
-        self.why = Some(msg);
-        false
-    }
-
     fn put(&mut self, bytes: &[u8]) {
         if let Some(ref mut buf) = self.out {
             buf.extend_from_slice(bytes);
@@ -76,67 +70,62 @@ where
         self.out.as_ref().map_or(0, |b| b.len())
     }
 
-    fn byte_values(&mut self, p: &[u8], v: &mut [i64]) -> bool {
+    fn byte_values(&self, p: &[u8]) -> Result<Vec<i64>, &'static str> {
         let n = self.rows;
         let bw = usize::from(p[1]);
         let base = u64_at(p, 8);
+        let mut v = vec![0i64; n];
         if p[0] == SIFT_CCN_BSS {
             if !(2..=8).contains(&bw)
                 || (NODE_HEAD as u64) + rup8((n as u64) * (bw as u64)) > p.len() as u64
             {
-                return self.fail("a byte plane node of a chunk is shorter than its rows");
+                return Err("a byte plane node of a chunk is shorter than its rows");
             }
-            for (i, dst) in v.iter_mut().enumerate().take(n) {
-                let mut x = 0u64;
-                for b in 0..bw {
-                    x |= u64::from(p[NODE_HEAD + b * n + i]) << (8 * b);
-                }
+            for (i, dst) in v.iter_mut().enumerate() {
+                let x = (0..bw).fold(0u64, |acc, b| {
+                    acc | (u64::from(p[NODE_HEAD + b * n + i]) << (8 * b))
+                });
                 *dst = base.wrapping_add(x) as i64;
             }
-            return true;
+            return Ok(v);
         }
         let ckpts = (n - 1) / ROW_BLOCK;
         let res_off = NODE_HEAD + 8 + 8 * ckpts;
         if !(1..=4).contains(&bw)
             || (res_off as u64) + rup8((n as u64) * (bw as u64)) > p.len() as u64
         {
-            return self.fail("a byte delta node of a chunk is shorter than its rows");
+            return Err("a byte delta node of a chunk is shorter than its rows");
         }
         let mind = u64_at(p, NODE_HEAD);
         let mut cur = base;
         v[0] = cur as i64;
-        for (i, dst) in v.iter_mut().enumerate().take(n).skip(1) {
+        for (i, dst) in v.iter_mut().enumerate().skip(1) {
             let mut x_bytes = [0u8; 8];
             let at = res_off + i * bw;
             x_bytes[..bw].copy_from_slice(&p[at..at + bw]);
-            let x = u64::from_ne_bytes(x_bytes);
-            cur = cur.wrapping_add(mind).wrapping_add(x);
+            cur = cur
+                .wrapping_add(mind)
+                .wrapping_add(u64::from_ne_bytes(x_bytes));
             *dst = cur as i64;
         }
-        true
+        Ok(v)
     }
 
-    fn node_bytes(&mut self, p: &[u8]) -> bool {
+    fn node_bytes(&mut self, p: &[u8]) -> Result<(), &'static str> {
         if self.rows < 2 {
-            return self.fail("a chunk has a byte node of fewer than two values");
+            return Err("a chunk has a byte node of fewer than two values");
         }
         self.found = true;
         if self.out.is_none() {
-            return true;
+            return Ok(());
         }
-        let mut v = vec![0i64; self.rows];
-        if !self.byte_values(p, &mut v) {
-            return false;
-        }
-        let mut lo = v[0];
-        let mut hi = v[0];
-        for &val in &v[1..] {
-            lo = lo.min(val);
-            hi = hi.max(val);
-        }
+        let v = self.byte_values(p)?;
+        let (lo, hi) = v
+            .iter()
+            .copied()
+            .fold((v[0], v[0]), |(lo, hi), x| (lo.min(x), hi.max(x)));
         let bw = bytes_for((hi as u64).wrapping_sub(lo as u64)) as usize;
-        let hdr = [SIFT_CCN_FORBYTE, bw as u8, 0, 0, 0, 0, 0, 0];
-        self.put(&hdr);
+        self.put(&[SIFT_CCN_FORBYTE, bw as u8, 0, 0, 0, 0, 0, 0]);
         self.put(&lo.to_ne_bytes());
         for &val in &v {
             let diff = (val as u64).wrapping_sub(lo as u64);
@@ -144,9 +133,14 @@ where
         }
         let raw_len = (self.rows as u64) * (bw as u64);
         let pad = (rup8(raw_len) - raw_len) as usize;
-        let zero = [0u8; 8];
-        self.put(&zero[..pad]);
-        true
+        self.put(&[0u8; 8][..pad]);
+        Ok(())
+    }
+
+    fn patch_len(&mut self, at: usize, len: u32) {
+        if let Some(ref mut buf) = self.out {
+            buf[at..at + 4].copy_from_slice(&len.to_ne_bytes());
+        }
     }
 
     fn node_children(
@@ -157,9 +151,9 @@ where
         two: bool,
         rows_a: usize,
         rows_b: usize,
-    ) -> bool {
+    ) -> Result<(), &'static str> {
         if head > p.len() {
-            return self.fail("a node of a chunk is shorter than its head");
+            return Err("a node of a chunk is shorter than its head");
         }
         let na = u32_at(p, len_off) as usize;
         let nb = if two {
@@ -168,81 +162,62 @@ where
             0
         };
         if (head as u64) + (na as u64) + (nb as u64) > p.len() as u64 {
-            return self.fail("a node of a chunk is longer than its parent says");
+            return Err("a node of a chunk is longer than its parent says");
         }
         if rows_a > SIFT_CC_MAXROWS || rows_b > SIFT_CC_MAXROWS {
-            return self.fail("a node of a chunk has a child of more rows than a chunk holds");
+            return Err("a node of a chunk has a child of more rows than a chunk holds");
         }
         let saved_rows = self.rows;
         let start = self.out_len();
         self.put(&p[..head]);
         self.rows = rows_a;
         let mark_a = self.out_len();
-        if !self.node(&p[head..head + na]) {
-            return false;
-        }
-        let fresh_a = (self.out_len() - mark_a) as u32;
-        if let Some(ref mut buf) = self.out {
-            buf[start + len_off..start + len_off + 4].copy_from_slice(&fresh_a.to_ne_bytes());
-        }
+        self.node(&p[head..head + na])?;
+        self.patch_len(start + len_off, (self.out_len() - mark_a) as u32);
         if two {
             self.rows = rows_b;
             let mark_b = self.out_len();
-            if !self.node(&p[head + na..head + na + nb]) {
-                return false;
-            }
-            let fresh_b = (self.out_len() - mark_b) as u32;
-            if let Some(ref mut buf) = self.out {
-                buf[start + len_off + 4..start + len_off + 8]
-                    .copy_from_slice(&fresh_b.to_ne_bytes());
-            }
+            self.node(&p[head + na..head + na + nb])?;
+            self.patch_len(start + len_off + 4, (self.out_len() - mark_b) as u32);
         }
         self.rows = saved_rows;
         self.put(&p[head + na + nb..]);
-        true
+        Ok(())
     }
 
-    fn node_wrap(&mut self, p: &[u8]) -> bool {
+    fn node_wrap(&mut self, p: &[u8]) -> Result<(), &'static str> {
         let rawlen = u32_at(p, 4) as usize;
         let clen = u32_at(p, 8) as usize;
         if p[1] == SIFT_CC_ALG_LZ4 {
             self.put(p);
-            return true;
+            return Ok(());
         }
         if p[1] != SIFT_CC_ALG_ZSTD {
-            return self.fail("a chunk has a wrapper that is neither LZ4 nor zstd");
+            return Err("a chunk has a wrapper that is neither LZ4 nor zstd");
         }
         if 16u64 + (clen as u64) > p.len() as u64 {
-            return self.fail("a wrapper of a chunk is longer than its parent says");
+            return Err("a wrapper of a chunk is longer than its parent says");
         }
         if rawlen < NODE_HEAD
             || (rawlen & 7) != 0
             || (rawlen as u64) > (self.rows as u64) * 9 + 4096 + 64
         {
-            return self.fail("a wrapper of a chunk unwraps to a length out of range");
+            return Err("a wrapper of a chunk unwraps to a length out of range");
         }
         self.found = true;
         if self.out.is_none() {
-            return true;
+            return Ok(());
         }
         let mut buf = vec![0u8; rawlen];
-        if let Err(msg) = (self.zstd_decompress)(&p[16..16 + clen], &mut buf) {
-            return self.fail(msg);
-        }
-        if !self.node(&buf) {
-            if self.why.is_none() {
-                self.why = Some("a zstd wrapper of a chunk does not unwrap");
-            }
-            return false;
-        }
-        true
+        (self.zstd_decompress)(&p[16..16 + clen], &mut buf)?;
+        self.node(&buf)
     }
 
-    fn node_at(&mut self, p: &[u8]) -> bool {
+    fn node_at(&mut self, p: &[u8]) -> Result<(), &'static str> {
         match p[0] {
             SIFT_CCN_CONST | SIFT_CCN_FORBIT | SIFT_CCN_FORBYTE | SIFT_CCN_DELTA => {
                 self.put(p);
-                true
+                Ok(())
             }
             SIFT_CCN_RLE | SIFT_CCN_DICT => {
                 let ra = u32_at(p, 4) as usize;
@@ -256,21 +231,21 @@ where
             SIFT_CCN_SCALE => self.node_children(p, 24, 4, false, self.rows, 0),
             SIFT_CCN_WRAP => self.node_wrap(p),
             SIFT_CCN_DELTA_BYTE | SIFT_CCN_BSS => self.node_bytes(p),
-            _ => self.fail("a chunk has a node the device does not know"),
+            _ => Err("a chunk has a node the device does not know"),
         }
     }
 
-    fn node(&mut self, p: &[u8]) -> bool {
+    fn node(&mut self, p: &[u8]) -> Result<(), &'static str> {
         if self.depth > SIFT_CC_MAXDEPTH {
-            return self.fail("the nodes of a chunk are nested too deep");
+            return Err("the nodes of a chunk are nested too deep");
         }
         if p.len() < NODE_HEAD {
-            return self.fail("a node of a chunk is shorter than its head");
+            return Err("a node of a chunk is shorter than its head");
         }
         self.depth += 1;
-        let ok = self.node_at(p);
+        let res = self.node_at(p);
         self.depth -= 1;
-        ok
+        res
     }
 }
 
@@ -298,11 +273,8 @@ where
         found: false,
         rows,
         depth: 0,
-        why: None,
     };
-    if !look.node(root) {
-        return Err(look.why.unwrap_or("invalid GPU chunk blob"));
-    }
+    look.node(root)?;
     if !look.found {
         return Ok(BlobUnwrapOutcome::Unchanged);
     }
@@ -314,11 +286,8 @@ where
         found: false,
         rows,
         depth: 0,
-        why: None,
     };
-    if !work.node(root) {
-        return Err(work.why.unwrap_or("failed to unwrap GPU chunk blob"));
-    }
+    work.node(root)?;
     tmp.extend_from_slice(&bytes[bytes.len() - BLOB_TAIL..]);
     Ok(BlobUnwrapOutcome::Rewritten(tmp))
 }

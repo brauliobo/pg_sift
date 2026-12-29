@@ -2,15 +2,10 @@
 //! element qual operators, and window frame bit packing (`src/agg/unnest/{jsonb,array_elem,
 //! late,month_shift,elem_quals,cells_two_dead}.c`, `src/agg/win/{runner,window}.c`).
 
-use crate::agg_tail::F_FLOAT8_JSONB;
-use crate::agg_tail::F_INT2_JSONB;
-use crate::agg_tail::F_INT4_JSONB;
-use crate::agg_tail::F_INT8_JSONB;
-use crate::agg_tail::SAGG_V_INT2;
-use crate::agg_tail::SAGG_V_INT4;
-use crate::agg_tail::SAGG_V_INT8;
-use crate::unnest::plan::SAGG_E_EACH;
-use crate::unnest::plan::SAGG_E_EACH_TEXT;
+use crate::agg_tail::{
+    F_FLOAT8_JSONB, F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, SAGG_V_INT2, SAGG_V_INT4, SAGG_V_INT8,
+};
+use crate::unnest::plan::{SAGG_E_EACH, SAGG_E_EACH_TEXT};
 use sift_abi::pg::{FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID};
 // PG fmgroids (`utils/fmgroids.h`)
 const F_NUMERIC_EQ: u32 = 1718;

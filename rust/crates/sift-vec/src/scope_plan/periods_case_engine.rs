@@ -3,87 +3,27 @@
 
 use crate::scope_plan::ScopeHost;
 
-use crate::scope_plan::BT_EQUAL;
-use crate::scope_plan::BT_GREATER;
-use crate::scope_plan::BT_GREATER_EQUAL;
-use crate::scope_plan::BT_LESS;
-use crate::scope_plan::OID_CSTRING;
-use crate::scope_plan::OID_DATE;
-use crate::scope_plan::OID_INTERVAL;
-use crate::scope_plan::OID_JSONB;
-use crate::scope_plan::OID_TEXT;
-use crate::scope_plan::OID_TIMESTAMP;
-use crate::scope_plan::OID_TIMESTAMPTZ;
-use crate::scope_plan::OID_VARCHAR;
-use crate::scope_plan::SE_ACT_STRAT;
-use crate::scope_plan::SE_CHECK_INTERRUPTS;
-use crate::scope_plan::SE_COLL_DET;
-use crate::scope_plan::SE_COMMUTATOR;
-use crate::scope_plan::SE_CONTAIN_SUBPLANS;
-use crate::scope_plan::SE_CONTAIN_VOLATILE;
-use crate::scope_plan::SE_DEF_BTREE_OPF;
-use crate::scope_plan::SE_EXPR_MAY_RAISE;
-use crate::scope_plan::SE_FUNC_VOLATILE;
-use crate::scope_plan::SE_GUC_INDEP_IO;
-use crate::scope_plan::SE_HAS_PARAM;
-use crate::scope_plan::SE_IS_AND;
-use crate::scope_plan::SE_NODE_COLLS_DET;
-use crate::scope_plan::SE_OPCODE;
-use crate::scope_plan::SE_OPF_BTORDER;
-use crate::scope_plan::SE_RETURNS_SET;
-use crate::scope_plan::ST_BOOLEXPR;
-use crate::scope_plan::ST_BOOLTEST;
-use crate::scope_plan::ST_CASEEXPR;
-use crate::scope_plan::ST_CASETEST;
-use crate::scope_plan::ST_CASEWHEN;
-use crate::scope_plan::ST_COALESCE;
-use crate::scope_plan::ST_COERCE_IO;
-use crate::scope_plan::ST_CONST;
-use crate::scope_plan::ST_DISTINCT;
-use crate::scope_plan::ST_FUNCEXPR;
-use crate::scope_plan::ST_INT_OID_XID_LIST;
-use crate::scope_plan::ST_LIST;
-use crate::scope_plan::ST_NULLIF;
-use crate::scope_plan::ST_NULLTEST;
-use crate::scope_plan::ST_OPEXPR;
-use crate::scope_plan::ST_RELABEL;
-use crate::scope_plan::ST_VAR;
-use crate::scope_plan::ScopeHostExt;
-use crate::scope_plan::periods_engine::PE_CONST_DATUM_EQ;
-use crate::scope_plan::periods_engine::PE_CONST_TEXT_BYTES;
-use crate::scope_plan::periods_engine::PE_DERIVED_SUBST_EVAL;
-use crate::scope_plan::periods_engine::PE_MAKE_NULL_CONST;
-use crate::scope_plan::periods_engine::PE_PLAN_INFO;
-use crate::scope_plan::periods_engine::PE_READ_INTERVAL;
-use crate::scope_plan::periods_engine::PE_SHIFT_TS_CONST;
-use crate::scope_plan::periods_engine::PE_TEXT_DATE_IN;
-use crate::scope_plan::periods_engine::PE_TIME_VAR;
-use crate::scope_plan::periods_engine::SN_BOOLEXPR;
-use crate::scope_plan::periods_engine::SN_BOOLTEST;
-use crate::scope_plan::periods_engine::SN_CASEEXPR;
-use crate::scope_plan::periods_engine::SN_CASEWHEN;
-use crate::scope_plan::periods_engine::SN_COALESCE;
-use crate::scope_plan::periods_engine::SN_COERCE_IO;
-use crate::scope_plan::periods_engine::SN_FUNCEXPR;
-use crate::scope_plan::periods_engine::SN_NULLTEST;
-use crate::scope_plan::periods_engine::SN_OPEXPR;
-use crate::scope_plan::periods_engine::SN_RELABEL;
-use crate::scope_plan::periods_engine::check_label_type_ok;
-use crate::scope_plan::periods_engine::is_period_values_label;
-use crate::scope_plan::periods_math::PG_TS_NOBEGIN;
-use crate::scope_plan::periods_math::PG_TS_NOEND;
-use crate::scope_plan::periods_math::SpanNorm;
-use crate::scope_plan::periods_math::TimeSpan;
-use crate::scope_plan::periods_math::bound_finite;
-use crate::scope_plan::periods_math::date_to_ts_checked;
-use crate::scope_plan::periods_math::guc_indep_io_or_uuid;
-use crate::scope_plan::periods_math::guc_indep_jsonb_arg;
-use crate::scope_plan::periods_math::negate_interval_checked;
-use crate::scope_plan::periods_math::norm_span;
-use crate::scope_plan::periods_math::refine_span_by_arms;
-use crate::scope_plan::periods_math::text_is_safe_date_literal;
-use crate::scope_plan::periods_math::tighten_hi;
-use crate::scope_plan::periods_math::tighten_lo;
+use crate::scope_plan::periods_engine::{
+    PE_CONST_DATUM_EQ, PE_CONST_TEXT_BYTES, PE_DERIVED_SUBST_EVAL, PE_MAKE_NULL_CONST,
+    PE_PLAN_INFO, PE_READ_INTERVAL, PE_SHIFT_TS_CONST, PE_TEXT_DATE_IN, PE_TIME_VAR, SN_BOOLEXPR,
+    SN_BOOLTEST, SN_CASEEXPR, SN_CASEWHEN, SN_COALESCE, SN_COERCE_IO, SN_FUNCEXPR, SN_NULLTEST,
+    SN_OPEXPR, SN_RELABEL, check_label_type_ok, is_period_values_label,
+};
+use crate::scope_plan::periods_math::{
+    PG_TS_NOBEGIN, PG_TS_NOEND, SpanNorm, TimeSpan, bound_finite, date_to_ts_checked,
+    guc_indep_io_or_uuid, guc_indep_jsonb_arg, negate_interval_checked, norm_span,
+    refine_span_by_arms, text_is_safe_date_literal, tighten_hi, tighten_lo,
+};
+use crate::scope_plan::{
+    BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, OID_CSTRING, OID_DATE, OID_INTERVAL,
+    OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ, OID_VARCHAR, SE_ACT_STRAT,
+    SE_CHECK_INTERRUPTS, SE_COLL_DET, SE_COMMUTATOR, SE_CONTAIN_SUBPLANS, SE_CONTAIN_VOLATILE,
+    SE_DEF_BTREE_OPF, SE_EXPR_MAY_RAISE, SE_FUNC_VOLATILE, SE_GUC_INDEP_IO, SE_HAS_PARAM,
+    SE_IS_AND, SE_NODE_COLLS_DET, SE_OPCODE, SE_OPF_BTORDER, SE_RETURNS_SET, ST_BOOLEXPR,
+    ST_BOOLTEST, ST_CASEEXPR, ST_CASETEST, ST_CASEWHEN, ST_COALESCE, ST_COERCE_IO, ST_CONST,
+    ST_DISTINCT, ST_FUNCEXPR, ST_INT_OID_XID_LIST, ST_LIST, ST_NULLIF, ST_NULLTEST, ST_OPEXPR,
+    ST_RELABEL, ST_VAR, ScopeHostExt,
+};
 
 const F_TIMESTAMP_DATE: u32 = 2024;
 const F_DATE_TIMESTAMP: u32 = 2029;
@@ -127,11 +67,11 @@ fn case_test<H: ScopeHost>(
     let mut opno = op[1] as u32;
     let (_, mut l) = h.strip_relabel(h.slist_nth(args, 0)?)?;
     let (_, mut r) = h.strip_relabel(h.slist_nth(args, 1)?)?;
-    if h.ext0(PE_TIME_VAR, p, l, 0)?[0] == 0 {
+    if h.ext2(PE_TIME_VAR, p, l)? == 0 {
         core::mem::swap(&mut l, &mut r);
         opno = h.sexpr_u64(SE_COMMUTATOR, u64::from(opno), 0)? as u32;
     }
-    if h.ext0(PE_TIME_VAR, p, l, 0)?[0] == 0 || h.stag(r)? != ST_CONST || opno == 0 {
+    if h.ext2(PE_TIME_VAR, p, l)? == 0 || h.stag(r)? != ST_CONST || opno == 0 {
         return Ok(None);
     }
     let rc = h.sconst(r)?;
@@ -204,7 +144,7 @@ fn case_arm_span<H: ScopeHost>(
 fn cast_text_to_date<H: ScopeHost>(h: &H, c: u64) -> Result<u64, H::Error> {
     let ci = h.sconst(c)?;
     if ci[0] != 0 {
-        return Ok(h.ext0(PE_MAKE_NULL_CONST, u64::from(OID_DATE), 0, 0)?[0]);
+        return Ok(h.ext1(PE_MAKE_NULL_CONST, u64::from(OID_DATE))?);
     }
     let ctype = ci[1] as u32;
     if ctype != OID_TEXT && ctype != OID_VARCHAR {
@@ -216,7 +156,7 @@ fn cast_text_to_date<H: ScopeHost>(h: &H, c: u64) -> Result<u64, H::Error> {
     if len > buf.len() || !text_is_safe_date_literal(&buf[..len]) {
         return Ok(0);
     }
-    Ok(h.ext0(PE_TEXT_DATE_IN, c, 0, 0)?[0])
+    Ok(h.ext1(PE_TEXT_DATE_IN, c)?)
 }
 
 fn unwrap_date_cast<H: ScopeHost>(h: &H, n: u64) -> Result<(u64, bool), H::Error> {
@@ -336,7 +276,7 @@ pub(crate) fn unwrap_case_expr<H: ScopeHost>(
         out.ce = n;
         return Ok(case_expr_ok(h, p, n, out.text_to_date, allow_any_type)?.then_some(out));
     }
-    let period_relid = h.ext0(PE_PLAN_INFO, p, 0, 0)?[0] as u32;
+    let period_relid = h.ext1(PE_PLAN_INFO, p)? as u32;
     if period_relid == 0 {
         return Ok(None);
     }
@@ -533,7 +473,7 @@ fn walk_list<H: ScopeHost>(
 }
 
 fn expr_may_raise<H: ScopeHost>(h: &H, p: u64, n: u64) -> Result<bool, H::Error> {
-    let root = h.ext0(PE_PLAN_INFO, p, 0, 1)?[0];
+    let root = h.ext_u64(PE_PLAN_INFO, p, 0, 1)?;
     Ok(h.sexpr_bool(SE_CONTAIN_VOLATILE, n, 0)?
         || h.sexpr_bool(SE_CONTAIN_SUBPLANS, n, 0)?
         || h.sexpr_bool(SE_HAS_PARAM, n, 0)?
@@ -566,7 +506,7 @@ fn derived_case_label<H: ScopeHost>(
     {
         return Ok(None);
     }
-    let period_relid = h.ext0(PE_PLAN_INFO, p, 0, 0)?[0] as u32;
+    let period_relid = h.ext1(PE_PLAN_INFO, p)? as u32;
     let mut specs = Vec::new();
     if !derived_label_walk(h, p, period_relid, n, &mut specs)? || specs.is_empty() {
         return Ok(None);
@@ -595,7 +535,7 @@ pub fn run_period_same_labels<H: ScopeHost>(h: &H, a: u64, b: u64) -> Result<boo
         if ia[0] != ib[0] || ia[1] != ib[1] {
             return Ok(false);
         }
-        if ia[0] == 0 && h.ext0(PE_CONST_DATUM_EQ, ca, cb, 0)?[0] == 0 {
+        if ia[0] == 0 && h.ext2(PE_CONST_DATUM_EQ, ca, cb)? == 0 {
             return Ok(false);
         }
     }
@@ -635,12 +575,11 @@ fn eval_case_shift<H: ScopeHost>(
     }
     let ci = h.sconst(c)?;
     if ci[0] != 0 || ici[0] != 0 {
-        return Ok(h.ext0(
+        return Ok(h.ext2(
             PE_MAKE_NULL_CONST,
             u64::from(spec.final_type),
             u64::from(spec.final_coll),
-            0,
-        )?[0]);
+        )?);
     }
     let iv_r = h.ext0(PE_READ_INTERVAL, iv_c, 0, 0)?;
     if iv_r[0] == 0 {
@@ -688,12 +627,7 @@ fn refine_span_with_ce<H: ScopeHost>(
     let casetype = (cf[3] & 0xFFFF_FFFF) as u32;
     let casecoll = (cf[3] >> 32) as u32;
     if in_span.empty {
-        let nc = h.ext0(
-            PE_MAKE_NULL_CONST,
-            u64::from(casetype),
-            u64::from(casecoll),
-            0,
-        )?[0];
+        let nc = h.ext2(PE_MAKE_NULL_CONST, u64::from(casetype), u64::from(casecoll))?;
         return Ok(Some(vec![(in_span, nc)]));
     }
     let nw = h.slist_len(args)?;
@@ -720,12 +654,7 @@ fn refine_span_with_ce<H: ScopeHost>(
         } else if defresult != 0 {
             defresult
         } else {
-            h.ext0(
-                PE_MAKE_NULL_CONST,
-                u64::from(casetype),
-                u64::from(casecoll),
-                0,
-            )?[0]
+            h.ext2(PE_MAKE_NULL_CONST, u64::from(casetype), u64::from(casecoll))?
         };
         out.push((sp, val));
     }

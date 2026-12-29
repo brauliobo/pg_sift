@@ -37,15 +37,7 @@ fn ph_join_list<H: PlanTailHost>(
     h: &H,
     root: u64,
 ) -> Result<sift_host::StackVec<u64, 16>, H::Error> {
-    let list = h.ext(
-        PH_EXT_OP,
-        root,
-        0,
-        0,
-        PlaceholderOp::JoinInfoList as i32,
-        &[],
-        &[],
-    )?[0];
+    let list = h.ext1(PH_EXT_OP, root, PlaceholderOp::JoinInfoList as i32)?;
     h.list_collect(list)
 }
 
@@ -59,15 +51,7 @@ fn elem_left_join<H: PlanTailHost>(h: &H, root: u64, oj: u32) -> Result<bool, H:
                 if r < 0 {
                     break;
                 }
-                if h.ext(
-                    PH_EXT_OP,
-                    root,
-                    r as u64,
-                    0,
-                    PlaceholderOp::RtKind as i32,
-                    &[],
-                    &[],
-                )?[0]
+                if h.ext2(PH_EXT_OP, root, r as u64, PlaceholderOp::RtKind as i32)?
                     == PT_RK_FUNCTION
                 {
                     return Ok(true);
@@ -120,15 +104,7 @@ fn one_rel_placeholder<H: PlanTailHost>(h: &H, root: u64, phv: u64) -> Result<bo
     if pi[3] != 0 || h.is_volatile(pi[0])? {
         return Ok(false);
     }
-    let eval_at = h.ext(
-        PH_EXT_OP,
-        root,
-        phv,
-        0,
-        PlaceholderOp::EvalAt as i32,
-        &[],
-        &[],
-    )?[0];
+    let eval_at = h.ext2(PH_EXT_OP, root, phv, PlaceholderOp::EvalAt as i32)?;
     Ok(bms_singleton(h, eval_at)?.is_some())
 }
 
@@ -138,27 +114,8 @@ pub fn run_nulled_placeholder<H: PlanTailHost>(h: &H, n: u64, root: u64) -> Resu
         return Ok(false);
     }
     if h.tag(n)? == PT_TAG_PHV {
-        let oj = h.ext(
-            PH_EXT_OP,
-            root,
-            n,
-            0,
-            PlaceholderOp::OuterNulling as i32,
-            &[],
-            &[],
-        )?[0];
-        if !bms_empty(h, oj)?
-            && h.ext(
-                PH_EXT_OP,
-                root,
-                n,
-                0,
-                PlaceholderOp::IsExpr as i32,
-                &[],
-                &[],
-            )?[0]
-                == 0
-        {
+        let oj = h.ext2(PH_EXT_OP, root, n, PlaceholderOp::OuterNulling as i32)?;
+        if !bms_empty(h, oj)? && h.ext2(PH_EXT_OP, root, n, PlaceholderOp::IsExpr as i32)? == 0 {
             let pi = h.read_phv(n)?;
             let single_ok = if let Some(oid) = bms_singleton(h, oj)? {
                 elem_left_join(h, root, oid)? || fact_left_join(h, root, oid, pi[1])?
@@ -186,15 +143,7 @@ pub fn run_placeholder_unwrap<H: PlanTailHost>(
     mut n: u64,
 ) -> Result<u64, H::Error> {
     while n != 0 && h.tag(n)? == PT_TAG_PHV {
-        let oj = h.ext(
-            PH_EXT_OP,
-            root,
-            n,
-            0,
-            PlaceholderOp::OuterNulling as i32,
-            &[],
-            &[],
-        )?[0];
+        let oj = h.ext2(PH_EXT_OP, root, n, PlaceholderOp::OuterNulling as i32)?;
         if !bms_empty(h, oj)? && !input_nulled_by(h, root, n, oj)? {
             break;
         }
@@ -236,15 +185,7 @@ fn kept_dims_join<H: PlanTailHost>(
     let Some(oid) = bms_singleton(h, oj)? else {
         return Ok(false);
     };
-    let list = h.ext(
-        PH_EXT_OP,
-        c.root,
-        0,
-        0,
-        PlaceholderOp::JoinInfoList as i32,
-        &[],
-        &[],
-    )?[0];
+    let list = h.ext1(PH_EXT_OP, c.root, PlaceholderOp::JoinInfoList as i32)?;
     for sj in h.list_collect(list)? {
         let si = h.read_sjinfo(sj)?;
         if (si[0] & 0xFFFF_FFFF) as u32 == oid && join_nulls(h, sj, c.relid)? {
@@ -261,15 +202,7 @@ fn scan_side<H: PlanTailHost>(h: &H, c: &PhContents, phv: u64) -> Result<bool, H
 }
 
 fn fact_nulled<H: PlanTailHost>(h: &H, c: &PhContents, phv: u64) -> Result<bool, H::Error> {
-    let oj = h.ext(
-        PH_EXT_OP,
-        c.root,
-        phv,
-        0,
-        PlaceholderOp::OuterNulling as i32,
-        &[],
-        &[],
-    )?[0];
+    let oj = h.ext2(PH_EXT_OP, c.root, phv, PlaceholderOp::OuterNulling as i32)?;
     let Some(oid) = bms_singleton(h, oj)? else {
         return Ok(false);
     };
@@ -279,25 +212,9 @@ fn fact_nulled<H: PlanTailHost>(h: &H, c: &PhContents, phv: u64) -> Result<bool,
 
 fn kept_by<H: PlanTailHost>(h: &H, c: &PhContents, oj: u32) -> Result<u64, H::Error> {
     let arg = if oj == c.elem_oj && c.elem_oj != 0 {
-        h.ext(
-            PH_EXT_OP,
-            0,
-            0,
-            0,
-            PlaceholderOp::ElemPresentVar as i32,
-            &[],
-            &[],
-        )?[0]
+        h.ext1(PH_EXT_OP, 0, PlaceholderOp::ElemPresentVar as i32)?
     } else {
-        h.ext(
-            PH_EXT_OP,
-            oj as u64,
-            0,
-            0,
-            PlaceholderOp::FactPresent as i32,
-            &[],
-            &[],
-        )?[0]
+        h.ext1(PH_EXT_OP, oj as u64, PlaceholderOp::FactPresent as i32)?
     };
     if arg == 0 {
         return Ok(0);
@@ -319,29 +236,11 @@ fn contents_mutator<H: PlanTailHost>(h: &H, n: u64, c: &mut PhContents) -> Resul
     }
     let phexpr = h.read_phv(n)?[0];
     let e = contents_mutator(h, phexpr, c)?;
-    let ojs = h.ext(
-        PH_EXT_OP,
-        c.root,
-        n,
-        0,
-        PlaceholderOp::OuterNulling as i32,
-        &[],
-        &[],
-    )?[0];
+    let ojs = h.ext2(PH_EXT_OP, c.root, n, PlaceholderOp::OuterNulling as i32)?;
     if bms_empty(h, ojs)? {
         return Ok(e);
     }
-    if h.ext(
-        PH_EXT_OP,
-        c.root,
-        n,
-        0,
-        PlaceholderOp::IsExpr as i32,
-        &[],
-        &[],
-    )?[0]
-        != 0
-    {
+    if h.ext2(PH_EXT_OP, c.root, n, PlaceholderOp::IsExpr as i32)? != 0 {
         return Ok(h.ext(
             PH_EXT_OP,
             c.root,
@@ -354,26 +253,10 @@ fn contents_mutator<H: PlanTailHost>(h: &H, n: u64, c: &mut PhContents) -> Resul
     }
     if kept_dims_join(h, c, n, ojs)? {
         if scan_side(h, c, n)? {
-            return Ok(h.ext(
-                PH_EXT_OP,
-                n,
-                e,
-                0,
-                PlaceholderOp::BelowJoin as i32,
-                &[],
-                &[],
-            )?[0]);
+            return Ok(h.ext2(PH_EXT_OP, n, e, PlaceholderOp::BelowJoin as i32)?);
         }
         let bt = h.build_const_bool(1)?;
-        let bj = h.ext(
-            PH_EXT_OP,
-            n,
-            bt,
-            0,
-            PlaceholderOp::BelowJoin as i32,
-            &[],
-            &[],
-        )?[0];
+        let bj = h.ext2(PH_EXT_OP, n, bt, PlaceholderOp::BelowJoin as i32)?;
         return Ok(h.build_case_when(bj, e)?);
     }
     let mut kept = 0u64;
@@ -407,7 +290,7 @@ fn contents_mutator<H: PlanTailHost>(h: &H, n: u64, c: &mut PhContents) -> Resul
 }
 
 fn init_contents<H: PlanTailHost>(h: &H, key: bool, outer: bool) -> Result<PhContents, H::Error> {
-    let m = h.ext(PH_EXT_OP, 0, 0, 0, PlaceholderOp::PlanMeta as i32, &[], &[])?;
+    let m = h.ext0(PH_EXT_OP, 0, 0, 0, PlaceholderOp::PlanMeta as i32)?;
     let root = m[0];
     let relid = (m[1] & 0xFFFF_FFFF) as u32;
     let elem_oj = (m[1] >> 32) as u32;

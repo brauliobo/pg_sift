@@ -7,11 +7,8 @@ use crate::dim_guard::{
     mode_keeps_fact, mode_preserves_dim,
 };
 use crate::star::cost::STAR_MAX_DIMS;
-use sift_abi::agg::SAGG_C_I32;
-use sift_abi::agg::SAGG_C_I64;
-use sift_abi::pg::FLOAT4OID;
-use sift_abi::pg::FLOAT8OID;
-use sift_abi::pg::NUMERICOID;
+use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
+use sift_abi::pg::{FLOAT4OID, FLOAT8OID, NUMERICOID};
 
 /// Role constants matching `src/agg/ffi.h`.
 pub const ROLE_FACT: i32 = -2;

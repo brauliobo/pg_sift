@@ -61,7 +61,7 @@ fn ord_ext<H: PlanTailHost>(
     c: u64,
     op: OrderPlanOp,
 ) -> Result<[u64; 4], H::Error> {
-    h.ext(ORD_EXT_OP, a, b, c, op as i32, &[], &[])
+    h.ext0(ORD_EXT_OP, a, b, c, op as i32)
 }
 
 fn strip_nulling<H: PlanTailHost>(h: &H, n: u64) -> Result<u64, H::Error> {
@@ -154,7 +154,7 @@ fn key_ref<H: PlanTailHost>(h: &H, n: u64, k: &mut KeyRef) -> Result<u64, H::Err
 fn wants_of<H: PlanTailHost>(h: &H, pathkeys: u64) -> Result<Vec<Want>, H::Error> {
     let mut wants = Vec::new();
     for pk in h.list_collect(pathkeys)? {
-        let meta = h.ext(ORD_EXT_OP, pk, 0, 0, OrderPlanOp::PkMeta as i32, &[], &[])?;
+        let meta = h.ext0(ORD_EXT_OP, pk, 0, 0, OrderPlanOp::PkMeta as i32)?;
         let members = meta[2];
         let mut exprs = Vec::new();
         let mut types = Vec::new();
@@ -198,15 +198,7 @@ fn add_item<H: PlanTailHost>(
         ok: true,
     };
     let by = key_ref(h, e, &mut kr)?;
-    let sortop = h.ext(
-        ORD_EXT_OP,
-        pk,
-        ty,
-        0,
-        OrderPlanOp::PkSortop as i32,
-        &[],
-        &[],
-    )?[0];
+    let sortop = h.ext2(ORD_EXT_OP, pk, ty, OrderPlanOp::PkSortop as i32)?;
     if !kr.ok || kr.pos < 0 || sortop == PT_OID_INVALID {
         return Ok(false);
     }
@@ -293,15 +285,7 @@ fn sub_wants<H: PlanTailHost>(
     rel: u64,
     wants: &[Want],
 ) -> Result<Option<Vec<Want>>, H::Error> {
-    let si = h.ext(
-        ORD_EXT_OP,
-        rel,
-        0,
-        0,
-        OrderPlanOp::SubqInfo as i32,
-        &[],
-        &[],
-    )?;
+    let si = h.ext0(ORD_EXT_OP, rel, 0, 0, OrderPlanOp::SubqInfo as i32)?;
     let relid = si[0] as u32;
     let sub_tlist = si[2];
     let mut out = Vec::with_capacity(wants.len());
@@ -367,36 +351,19 @@ fn of_partition<H: PlanTailHost>(
 }
 
 fn want_matches<H: PlanTailHost>(h: &H, a: &Want, b: &Want) -> Result<bool, H::Error> {
-    let ma = h.ext(ORD_EXT_OP, a.pk, 0, 0, OrderPlanOp::PkMeta as i32, &[], &[])?;
-    let mb = h.ext(ORD_EXT_OP, b.pk, 0, 0, OrderPlanOp::PkMeta as i32, &[], &[])?;
+    let ma = h.ext0(ORD_EXT_OP, a.pk, 0, 0, OrderPlanOp::PkMeta as i32)?;
+    let mb = h.ext0(ORD_EXT_OP, b.pk, 0, 0, OrderPlanOp::PkMeta as i32)?;
     if ma[0] != mb[0] || ma[1] != mb[1] {
         return Ok(false);
     }
     for (&ea, &ta) in a.exprs.iter().zip(a.types.iter()) {
-        let op_a = h.ext(
-            ORD_EXT_OP,
-            a.pk,
-            ta,
-            0,
-            OrderPlanOp::PkSortop as i32,
-            &[],
-            &[],
-        )?[0];
+        let op_a = h.ext2(ORD_EXT_OP, a.pk, ta, OrderPlanOp::PkSortop as i32)?;
         if op_a == PT_OID_INVALID {
             continue;
         }
         for (&eb, &tb) in b.exprs.iter().zip(b.types.iter()) {
             if ta == tb
-                && op_a
-                    == h.ext(
-                        ORD_EXT_OP,
-                        b.pk,
-                        tb,
-                        0,
-                        OrderPlanOp::PkSortop as i32,
-                        &[],
-                        &[],
-                    )?[0]
+                && op_a == h.ext2(ORD_EXT_OP, b.pk, tb, OrderPlanOp::PkSortop as i32)?
                 && h.equal(ea, eb)?
             {
                 return Ok(true);
@@ -412,15 +379,7 @@ fn window_wants<H: PlanTailHost>(
     wp: u64,
     wants: &[Want],
 ) -> Result<Option<(Vec<Want>, u64)>, H::Error> {
-    let wi = h.ext(
-        ORD_EXT_OP,
-        subroot,
-        wp,
-        0,
-        OrderPlanOp::WinInfo as i32,
-        &[],
-        &[],
-    )?;
+    let wi = h.ext0(ORD_EXT_OP, subroot, wp, 0, OrderPlanOp::WinInfo as i32)?;
     let (win_pks, part_clause, proc_tlist, input) = (wi[0], wi[1], wi[2], wi[3]);
     let win_wants = wants_of(h, win_pks)?;
     let n = wants.len().min(win_wants.len());
@@ -448,7 +407,7 @@ fn window_wants<H: PlanTailHost>(
     }
     let mut out = Vec::with_capacity(wants.len() + win_wants.len());
     for w in wants {
-        let coll = h.ext(ORD_EXT_OP, w.pk, 0, 0, OrderPlanOp::PkMeta as i32, &[], &[])?[1];
+        let coll = h.ext0(ORD_EXT_OP, w.pk, 0, 0, OrderPlanOp::PkMeta as i32)?[1];
         let mut exprs = Vec::new();
         let mut types = Vec::new();
         for (&e, &t) in w.exprs.iter().zip(w.types.iter()) {
@@ -478,28 +437,18 @@ fn reorder_chain<H: PlanTailHost>(
 ) -> Result<u64, H::Error> {
     match h.tag(path)? {
         PT_TAG_PROJ_PATH => {
-            let sub = h.ext(
-                ORD_EXT_OP,
-                path,
-                0,
-                0,
-                OrderPlanOp::PathSub as i32,
-                &[],
-                &[],
-            )?[0];
+            let sub = h.ext1(ORD_EXT_OP, path, OrderPlanOp::PathSub as i32)?;
             let below = reorder_chain(h, subroot, sub, wants)?;
             if below == 0 {
                 return Ok(0);
             }
-            Ok(h.ext(
+            Ok(h.ext3(
                 ORD_EXT_OP,
                 subroot,
                 path,
                 below,
                 OrderPlanOp::CreateProj as i32,
-                &[],
-                &[],
-            )?[0])
+            )?)
         }
         PT_TAG_WINAGG_PATH => {
             let Some((bw, input)) = window_wants(h, subroot, path, wants)? else {
@@ -531,19 +480,11 @@ fn reorder_chain<H: PlanTailHost>(
             }
             let ok = want_items(h, bg[1], bg[2] as usize, wants)?;
             let res = if ok {
-                h.ext(
-                    ORD_EXT_OP,
-                    subroot,
-                    path,
-                    0,
-                    OrderPlanOp::OrderedCopy as i32,
-                    &[],
-                    &[],
-                )?[0]
+                h.ext2(ORD_EXT_OP, subroot, path, OrderPlanOp::OrderedCopy as i32)?
             } else {
                 0
             };
-            let _ = h.ext(ORD_EXT_OP, 0, 0, 0, OrderPlanOp::BuildEnd as i32, &[], &[])?;
+            let _ = h.ext0(ORD_EXT_OP, 0, 0, 0, OrderPlanOp::BuildEnd as i32)?;
             Ok(res)
         }
     }
@@ -561,34 +502,18 @@ fn order_alternatives<H: PlanTailHost>(
         return Ok(());
     }
     for &pks in wanted {
-        let bg = h.ext(
-            ORD_EXT_OP,
-            cp,
-            0,
-            0,
-            OrderPlanOp::BuildBegin as i32,
-            &[],
-            &[],
-        )?;
+        let bg = h.ext0(ORD_EXT_OP, cp, 0, 0, OrderPlanOp::BuildBegin as i32)?;
         if bg[0] == 0 {
             break;
         }
         let wants = wants_of(h, pks)?;
         if want_items(h, bg[1], bg[2] as usize, &wants)? {
-            let np = h.ext(
-                ORD_EXT_OP,
-                root,
-                cp,
-                pks,
-                OrderPlanOp::OrderedCopy as i32,
-                &[],
-                &[],
-            )?[0];
+            let np = h.ext3(ORD_EXT_OP, root, cp, pks, OrderPlanOp::OrderedCopy as i32)?;
             if np != 0 {
                 out_paths.push(np);
             }
         }
-        let _ = h.ext(ORD_EXT_OP, 0, 0, 0, OrderPlanOp::BuildEnd as i32, &[], &[])?;
+        let _ = h.ext0(ORD_EXT_OP, 0, 0, 0, OrderPlanOp::BuildEnd as i32)?;
     }
     Ok(())
 }
@@ -599,15 +524,7 @@ pub(crate) fn run_order_paths<H: PlanTailHost>(
     root: u64,
     out_rel: u64,
 ) -> Result<(), H::Error> {
-    let op = h.ext(
-        ORD_EXT_OP,
-        out_rel,
-        0,
-        0,
-        OrderPlanOp::OutPaths as i32,
-        &[],
-        &[],
-    )?;
+    let op = h.ext0(ORD_EXT_OP, out_rel, 0, 0, OrderPlanOp::OutPaths as i32)?;
     let pathlist = op[0];
     let force = op[1] != 0;
     let paths = h.list_collect(pathlist)?;
@@ -627,17 +544,7 @@ pub(crate) fn run_order_paths<H: PlanTailHost>(
     if !has_custom {
         return Ok(());
     }
-    let wanted = h.list_collect(
-        h.ext(
-            ORD_EXT_OP,
-            root,
-            0,
-            0,
-            OrderPlanOp::RootOrders as i32,
-            &[],
-            &[],
-        )?[0],
-    )?;
+    let wanted = h.list_collect(h.ext1(ORD_EXT_OP, root, OrderPlanOp::RootOrders as i32)?)?;
     let mut added = Vec::new();
     for &p in &paths {
         if h.tag(p)? == PT_TAG_CUSTOM_PATH {
@@ -651,15 +558,7 @@ pub(crate) fn run_order_paths<H: PlanTailHost>(
         }
     }
     for np in added {
-        let _ = h.ext(
-            ORD_EXT_OP,
-            out_rel,
-            np,
-            0,
-            OrderPlanOp::AddPath as i32,
-            &[],
-            &[],
-        )?;
+        let _ = h.ext0(ORD_EXT_OP, out_rel, np, 0, OrderPlanOp::AddPath as i32)?;
     }
     Ok(())
 }
@@ -671,29 +570,11 @@ pub(crate) fn run_order_push_paths<H: PlanTailHost>(
     out_rel: u64,
     cp: u64,
 ) -> Result<(), H::Error> {
-    let wanted = h.list_collect(
-        h.ext(
-            ORD_EXT_OP,
-            root,
-            1,
-            0,
-            OrderPlanOp::RootOrders as i32,
-            &[],
-            &[],
-        )?[0],
-    )?;
+    let wanted = h.list_collect(h.ext2(ORD_EXT_OP, root, 1, OrderPlanOp::RootOrders as i32)?)?;
     let mut added = Vec::new();
     order_alternatives(h, root, cp, &wanted, &mut added)?;
     for np in added {
-        let _ = h.ext(
-            ORD_EXT_OP,
-            out_rel,
-            np,
-            0,
-            OrderPlanOp::AddPath as i32,
-            &[],
-            &[],
-        )?;
+        let _ = h.ext0(ORD_EXT_OP, out_rel, np, 0, OrderPlanOp::AddPath as i32)?;
     }
     Ok(())
 }

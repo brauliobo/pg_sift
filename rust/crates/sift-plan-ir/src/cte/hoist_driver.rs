@@ -2,28 +2,14 @@
 //! unconditional-reachability barrier resolution, and deferred fences
 //! (`src/agg/plan/cte_hoist.c`).
 
-use crate::cte::hoist::CTE_MAT_CORR_AGG_SUBLINK;
-use crate::cte::hoist::CTE_MAT_HAS_LIMIT;
-use crate::cte::hoist::CTE_MAT_HAS_QUERY;
-use crate::cte::hoist::CTE_MAT_HAS_SRFS;
-use crate::cte::hoist::CTE_MAT_IS_INLINED;
-use crate::cte::hoist::CTE_MAT_VOLATILE;
-use crate::cte::hoist::CteSafeQueryGraph;
-use crate::cte::hoist::CteUnnullableRef;
-use crate::cte::hoist::HOIST_HAS_AGG_OR_WIN;
-use crate::cte::hoist::HOIST_IS_ANY_SUBLINK;
-use crate::cte::hoist::HOIST_IS_SELECT;
-use crate::cte::hoist::HOIST_NO_CTES;
-use crate::cte::hoist::HOIST_NO_MOD_CTE;
-use crate::cte::hoist::HOIST_NO_OUTER_REF;
-use crate::cte::hoist::HOIST_NO_ROWMARKS;
-use crate::cte::hoist::HOIST_NON_VOLATILE;
-use crate::cte::hoist::SafeQueryDep;
-use crate::cte::hoist::alloc_next_hoisted_id;
-use crate::cte::hoist::cte_needs_materialization;
-use crate::cte::hoist::cte_sublink_hoistable;
-use crate::cte::hoist::is_hoistable_cte_ref;
-use crate::cte::hoist::resolve_uncond_reach_ctes;
+use crate::cte::hoist::{
+    CTE_MAT_CORR_AGG_SUBLINK, CTE_MAT_HAS_LIMIT, CTE_MAT_HAS_QUERY, CTE_MAT_HAS_SRFS,
+    CTE_MAT_IS_INLINED, CTE_MAT_VOLATILE, CteSafeQueryGraph, CteUnnullableRef,
+    HOIST_HAS_AGG_OR_WIN, HOIST_IS_ANY_SUBLINK, HOIST_IS_SELECT, HOIST_NO_CTES, HOIST_NO_MOD_CTE,
+    HOIST_NO_OUTER_REF, HOIST_NO_ROWMARKS, HOIST_NON_VOLATILE, SafeQueryDep, alloc_next_hoisted_id,
+    cte_needs_materialization, cte_sublink_hoistable, is_hoistable_cte_ref,
+    resolve_uncond_reach_ctes,
+};
 
 use crate::pg_ast::{
     PG_JOIN_ANTI, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR,
@@ -31,7 +17,7 @@ use crate::pg_ast::{
     PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT,
     PG_Q_HAS_MOD_CTE, PG_Q_HAS_OFFSET, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS,
     PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr,
-    collect_child_queries,
+    collect_child_queries, list_ptrs,
 };
 
 /// Minimal info for a `FunctionScan` hit candidate in a `PlannedStmt`.
@@ -141,8 +127,8 @@ pub fn run_has_agg_or_window<H: CteHoistHost>(
         }
         PG_NODE_FROM_EXPR => {
             let ji = host.join_info(n);
-            for i in 0..host.list_len(ji.a) {
-                if run_has_agg_or_window(host, host.list_nth(ji.a, i), q, depth)? {
+            for item in list_ptrs(host, ji.a) {
+                if run_has_agg_or_window(host, item, q, depth)? {
                     return Ok(true);
                 }
             }
@@ -327,29 +313,8 @@ fn find_ancestors_rec<H: CteHoistHost>(
         out.push(q);
         return Ok(true);
     }
-    let qi = host.query_info(q);
-    for i in 0..host.list_len(qi.ctes) {
-        let cte = host.cte_info(host.list_nth(qi.ctes, i));
-        if cte.ctequery.is_some()
-            && host.node_kind(cte.ctequery) == PG_NODE_QUERY
-            && find_ancestors_rec(host, cte.ctequery, target, out)?
-        {
-            out.push(q);
-            return Ok(true);
-        }
-    }
-    for i in 0..host.list_len(qi.rtable) {
-        let rte = host.rte_info(host.list_nth(qi.rtable, i));
-        if rte.kind == PG_RTE_SUBQUERY
-            && rte.subquery.is_some()
-            && find_ancestors_rec(host, rte.subquery, target, out)?
-        {
-            out.push(q);
-            return Ok(true);
-        }
-    }
-    for sub_q in host.collect_sublink_queries(q)? {
-        if find_ancestors_rec(host, sub_q, target, out)? {
+    for child in collect_child_queries(host, q, true)? {
+        if find_ancestors_rec(host, child, target, out)? {
             out.push(q);
             return Ok(true);
         }

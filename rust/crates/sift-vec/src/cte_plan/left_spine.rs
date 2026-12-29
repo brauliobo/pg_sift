@@ -1,27 +1,11 @@
 //! Safe CTE LEFT-JOIN spine, grouped barrier, tautological join qual, EC-safe
 //! qual, and lateral-after-body evaluators (`src/agg/plan/cte_read_left.c`).
 
-use crate::cte_plan::QF_CTES;
-use crate::cte_plan::QF_DISTINCT;
-use crate::cte_plan::QF_FROM_ONE;
-use crate::cte_plan::QF_FROM_ONE_FN;
-use crate::cte_plan::QF_FROM_ONE_JOIN;
-use crate::cte_plan::QF_GROUP;
-use crate::cte_plan::QF_GSETS;
-use crate::cte_plan::QF_HAS_AGGS;
-use crate::cte_plan::QF_HAS_JT;
-use crate::cte_plan::QF_HAVING;
-use crate::cte_plan::QF_JT_QUALS;
-use crate::cte_plan::QF_LIMIT;
-use crate::cte_plan::QF_MOD_CTE;
-use crate::cte_plan::QF_OFFSET;
-use crate::cte_plan::QF_RLS;
-use crate::cte_plan::QF_ROWMARKS;
-use crate::cte_plan::QF_SELECT;
-use crate::cte_plan::QF_SETOP;
-use crate::cte_plan::QF_SUBLINKS;
-use crate::cte_plan::QF_TARGET_SRFS;
-use crate::cte_plan::QF_WINDOW;
+use crate::cte_plan::{
+    QF_CTES, QF_DISTINCT, QF_FROM_ONE, QF_FROM_ONE_FN, QF_FROM_ONE_JOIN, QF_GROUP, QF_GSETS,
+    QF_HAS_AGGS, QF_HAS_JT, QF_HAVING, QF_JT_QUALS, QF_LIMIT, QF_MOD_CTE, QF_OFFSET, QF_RLS,
+    QF_ROWMARKS, QF_SELECT, QF_SETOP, QF_SUBLINKS, QF_TARGET_SRFS, QF_WINDOW,
+};
 
 /// Spine proof modes matching `SiftCteSpineProof`.
 pub const SPINE_PROOF_NONEMPTY: u8 = 0;

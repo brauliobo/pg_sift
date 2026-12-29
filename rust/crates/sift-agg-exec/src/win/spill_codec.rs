@@ -2,11 +2,7 @@
 //! (`src/agg/win/spill.c`, `#![forbid(unsafe_code)]`).
 
 use crate::topn_scan::VEC_I32;
-use sift_abi::pg::BYTEAOID;
-use sift_abi::pg::FLOAT8OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::NUMERICOID;
-use sift_abi::pg::TEXTOID;
+use sift_abi::pg::{BYTEAOID, FLOAT8OID, INT8OID, NUMERICOID, TEXTOID};
 use sift_simd::agg::f8_cmp;
 
 use crate::win::regroup::{
@@ -68,43 +64,14 @@ pub const fn spill_value_type(kind: SpillKeyKind, datum_ktype: u32) -> u32 {
 #[inline]
 #[must_use]
 pub const fn spill_value_op(kind: SpillKeyKind, desc: bool, klt: u32, kgt: u32) -> u32 {
-    match kind {
-        SpillKeyKind::Int8 => {
-            if desc {
-                PG_INT8_GT
-            } else {
-                PG_INT8_LT
-            }
-        }
-        SpillKeyKind::Float8 => {
-            if desc {
-                PG_FLOAT8_GT
-            } else {
-                PG_FLOAT8_LT
-            }
-        }
-        SpillKeyKind::Text => {
-            if desc {
-                PG_TEXT_GT
-            } else {
-                PG_TEXT_LT
-            }
-        }
-        SpillKeyKind::Numeric | SpillKeyKind::Datum => {
-            if desc {
-                kgt
-            } else {
-                klt
-            }
-        }
-        SpillKeyKind::Bytea => {
-            if desc {
-                PG_BYTEA_GT
-            } else {
-                PG_BYTEA_LT
-            }
-        }
-    }
+    let (lt, gt) = match kind {
+        SpillKeyKind::Int8 => (PG_INT8_LT, PG_INT8_GT),
+        SpillKeyKind::Float8 => (PG_FLOAT8_LT, PG_FLOAT8_GT),
+        SpillKeyKind::Text => (PG_TEXT_LT, PG_TEXT_GT),
+        SpillKeyKind::Numeric | SpillKeyKind::Datum => (klt, kgt),
+        SpillKeyKind::Bytea => (PG_BYTEA_LT, PG_BYTEA_GT),
+    };
+    if desc { gt } else { lt }
 }
 
 /// Returns the state-code of a real non-null, non-NaN value (`value_code`).
@@ -163,21 +130,23 @@ impl WinSpillCodec {
     ) -> Self {
         let ncols = types.len();
         let n_ord = ord_slots.len();
-        let mut ord = Vec::with_capacity(n_ord);
-        let mut ord_is_float = Vec::with_capacity(n_ord);
         let mut raw_keys = can_raw_keys;
-        for k in 0..n_ord {
-            let slot = ord_slots[k];
-            let kind = spill_key_kind(types[slot]);
-            raw_keys &= matches!(kind, SpillKeyKind::Int8 | SpillKeyKind::Float8);
-            ord_is_float.push(kind == SpillKeyKind::Float8);
-            ord.push(SpillOrdMeta {
-                slot,
-                kind,
-                desc: ord_desc[k],
-                nulls_first: ord_nulls_first[k],
-            });
-        }
+        let ord: Vec<SpillOrdMeta> = ord_slots
+            .iter()
+            .zip(ord_desc)
+            .zip(ord_nulls_first)
+            .map(|((&slot, &desc), &nulls_first)| {
+                let kind = spill_key_kind(types[slot]);
+                raw_keys &= matches!(kind, SpillKeyKind::Int8 | SpillKeyKind::Float8);
+                SpillOrdMeta {
+                    slot,
+                    kind,
+                    desc,
+                    nulls_first,
+                }
+            })
+            .collect();
+        let ord_is_float = ord.iter().map(|m| m.kind == SpillKeyKind::Float8).collect();
         Self {
             ncols,
             types: types.to_vec(),

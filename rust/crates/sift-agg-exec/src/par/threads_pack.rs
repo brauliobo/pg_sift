@@ -2,22 +2,13 @@
 //! deterministic `fsum_of_double`, and emit-row unpacking for `src/agg/par/threads_pg*.c`
 //! (`#![forbid(unsafe_code)]`).
 
-use sift_abi::agg::SAGG_AVG;
-use sift_abi::agg::SAGG_COUNT;
-use sift_abi::agg::SAGG_COUNT_DISTINCT;
-use sift_abi::agg::SAGG_COUNT_STAR;
-use sift_abi::agg::SAGG_MAX;
-use sift_abi::agg::SAGG_MIN;
-use sift_abi::agg::SAGG_SUM;
-use sift_abi::agg::SIFT_STR_NULL;
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::FLOAT8OID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::NUMERICOID;
-use sift_abi::pg::TIMESTAMPOID;
-use sift_abi::pg::TIMESTAMPTZOID;
+use sift_abi::agg::{
+    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
+    SIFT_STR_NULL,
+};
+use sift_abi::pg::{
+    DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
+};
 pub(crate) const PAR_SIGN_FLIP: u64 = 1u64 << 63;
 
 const FSUM_BITS: i32 = 26;

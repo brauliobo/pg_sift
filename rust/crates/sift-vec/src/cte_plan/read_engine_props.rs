@@ -1,40 +1,21 @@
 //! Helper walkers (`cte_target`, `lateral_nonempty_rarg`, `walk_from_props`,
 //! `post_srf_whole_reader`, `child_outputs`) split from `read_engine`.
 
-use crate::cte_plan::JOIN_KIND_FULL;
-use crate::cte_plan::JOIN_KIND_INNER;
-use crate::cte_plan::JOIN_KIND_LEFT;
-use crate::cte_plan::JOIN_KIND_RIGHT;
-use crate::cte_plan::left_engine::run_left_nonempty_walk;
-use crate::cte_plan::left_engine::run_left_spine_ok;
+use crate::cte_plan::left_engine::{run_left_nonempty_walk, run_left_spine_ok};
 use crate::cte_plan::left_spine::SPINE_PROOF_NONEMPTY;
-use crate::cte_plan::pg::PgAstExt;
-use crate::cte_plan::pg::RF_HAS_SEC;
-use crate::cte_plan::pg::RF_LATERAL;
-use crate::cte_plan::pg::RF_SELF_REF;
-use crate::cte_plan::pg::RK_CTE;
-use crate::cte_plan::pg::RK_FUNCTION;
-use crate::cte_plan::pg::RK_SUBQUERY;
-use crate::cte_plan::pg::TAG_CONST;
-use crate::cte_plan::pg::TAG_FROM;
-use crate::cte_plan::pg::TAG_JOIN;
-use crate::cte_plan::pg::TAG_REF;
-use crate::cte_plan::pg::{CteRead, PgAstHost};
-use crate::cte_plan::read_engine::REXT_CHILD_COLS;
-use crate::cte_plan::read_engine::REXT_FOLDED_Q;
-use crate::cte_plan::read_engine::REXT_HAS_LHS_VAR;
-use crate::cte_plan::read_engine::REXT_LHS_RELS;
-use crate::cte_plan::read_engine::REXT_POST_SRF_CHECK;
-use crate::cte_plan::read_engine::REXT_SUB_QUALS_OK;
-use crate::cte_plan::read_engine::ReadEngine;
-use crate::cte_plan::read_engine::ReaderCols;
-use crate::cte_plan::read_engine::ReaderOutputs;
-use crate::cte_plan::read_engine::bms_to_vec;
-use crate::cte_plan::read_walk::RT_LOCAL_UNCOND_W;
-use crate::cte_plan::read_walk::RT_UNCOND;
-use crate::cte_plan::read_walk::RT_UNCOND_W;
-use crate::cte_plan::read_walk_from::lateral_rarg_subquery_step;
-use crate::cte_plan::read_walk_from::{PostSrfReaderShapeOkArgs, post_srf_reader_shape_ok};
+use crate::cte_plan::pg::{
+    CteRead, PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RF_SELF_REF, RK_CTE, RK_FUNCTION,
+    RK_SUBQUERY, TAG_CONST, TAG_FROM, TAG_JOIN, TAG_REF,
+};
+use crate::cte_plan::read_engine::{
+    REXT_CHILD_COLS, REXT_FOLDED_Q, REXT_HAS_LHS_VAR, REXT_LHS_RELS, REXT_POST_SRF_CHECK,
+    REXT_SUB_QUALS_OK, ReadEngine, ReaderCols, ReaderOutputs, bms_to_vec,
+};
+use crate::cte_plan::read_walk::{RT_LOCAL_UNCOND_W, RT_UNCOND, RT_UNCOND_W};
+use crate::cte_plan::read_walk_from::{
+    PostSrfReaderShapeOkArgs, lateral_rarg_subquery_step, post_srf_reader_shape_ok,
+};
+use crate::cte_plan::{JOIN_KIND_FULL, JOIN_KIND_INNER, JOIN_KIND_LEFT, JOIN_KIND_RIGHT};
 
 fn is_const_true_or_null<H: PgAstHost>(h: &mut H, n: u64) -> Result<bool, H::Error> {
     Ok(n == 0 || (h.tag(n)? == TAG_CONST && h.ast().const_fields(n)?[3] != 0))
@@ -82,7 +63,7 @@ impl ReadEngine {
         if t != TAG_REF {
             return Ok(false);
         }
-        let lhs = h.ext(REXT_LHS_RELS, larg, 0, 0, &[], &[], &mut [])?[0];
+        let lhs = h.ext1(REXT_LHS_RELS, larg)?;
         if lhs == 0 {
             return Ok(false);
         }
@@ -110,7 +91,7 @@ impl ReadEngine {
             if (rf & 0xF) != RK_SUBQUERY || (rf & RF_LATERAL) == 0 || (rf & RF_HAS_SEC) != 0 {
                 return Ok(false);
             }
-            let sub = h.ext(REXT_FOLDED_Q, ri[1], 0, 0, &[], &[], &mut [])?[0];
+            let sub = h.ext1(REXT_FOLDED_Q, ri[1])?;
             if sub == 0 {
                 return Ok(false);
             }
@@ -121,8 +102,7 @@ impl ReadEngine {
                 0
             };
             let vol = h.ast().volatile(sub)?;
-            let sq_ok =
-                sqi[2] != 0 && h.ext(REXT_SUB_QUALS_OK, sjt_q, 0, 0, &[], &[], &mut [])?[0] != 0;
+            let sq_ok = sqi[2] != 0 && h.ext1(REXT_SUB_QUALS_OK, sjt_q)? != 0;
             let step = lateral_rarg_subquery_step(depth, sqi[0], vol, sq_ok);
             if step != 2 {
                 return Ok(step == 1);

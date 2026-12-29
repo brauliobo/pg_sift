@@ -4,19 +4,12 @@
 //!
 //! 100% `#![forbid(unsafe_code)]`.
 
-use crate::ast::EK_VAR;
-use crate::ast::PgAstHost;
-use crate::ast::PgPtr;
-use crate::ast::RTEK_CTE;
-use crate::ast::RTEK_FUNCTION;
-use crate::ast::RTEK_RELATION;
-use crate::ast::RTEK_SUBQUERY;
-use crate::ast::RTEK_VALUES;
-use crate::pipe::JMODE_INNER_EQUI;
-use crate::pipe::JMODE_RANGE_SEMI;
-use crate::pipe::JMODE_RANGE_SMALL;
-use crate::pipe::JMODE_SEMI_EQUI;
-use crate::pipe::mode_preserves_dim;
+use crate::ast::{
+    EK_VAR, PgAstHost, PgPtr, RTEK_CTE, RTEK_FUNCTION, RTEK_RELATION, RTEK_SUBQUERY, RTEK_VALUES,
+};
+use crate::pipe::{
+    JMODE_INNER_EQUI, JMODE_RANGE_SEMI, JMODE_RANGE_SMALL, JMODE_SEMI_EQUI, mode_preserves_dim,
+};
 
 pub(crate) const DEFAULT_NUM_DISTINCT: f64 = 200.0;
 pub(crate) const ROLE_FACT: i32 = -2;

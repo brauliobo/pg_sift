@@ -5,9 +5,7 @@ use sift_abi::pg::{
     BTLESS_STRATEGY_NUMBER, BTLESSEQUAL_STRATEGY_NUMBER, DATEOID, INT4OID, INT8OID,
 };
 
-use crate::plan_tail::SIFT_AGG_XFLAG_VATT;
-use crate::plan_tail::SIFT_AGG_XTESTS;
-use crate::plan_tail::upsert_bounded_slot;
+use crate::plan_tail::{SIFT_AGG_XFLAG_VATT, SIFT_AGG_XTESTS, upsert_bounded_slot};
 
 /// PostgreSQL `datatype/timestamp.h` constants for finite `DATE` boundary clamping.
 pub(crate) const PG_POSTGRES_EPOCH_JDATE: i32 = 2_451_545;

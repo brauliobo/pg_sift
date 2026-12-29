@@ -177,7 +177,7 @@ pub(crate) fn run_index_as_parent<H: PlanHost>(
     let ncols = info[2] as usize;
     let mut keys = Vec::with_capacity(ncols);
     for i in 0..ncols {
-        let orig = host.ext0(PT_INDEX_AS_PARENT, ix, i as u64, 2)?[0] as i16;
+        let orig = host.ext_u64(PT_INDEX_AS_PARENT, ix, i as u64, 2)? as i16;
         let mapped = run_top_attno_of(host, root, leaf, top, orig)?;
         if mapped == 0 && orig != 0 {
             return Ok(0);
@@ -304,7 +304,7 @@ fn compiles_alike<H: PlanHost>(
     pg_derive: bool,
     scratch_cx: u64,
 ) -> Result<bool, H::Error> {
-    let old_cx = host.ext0(PT_CTX_OP, scratch_cx, 0, 1)?[0];
+    let old_cx = host.ext_u64(PT_CTX_OP, scratch_cx, 0, 1)?;
     let mut ok = false;
     if let Some((sig, indexprs, indpred)) = read_sig_bytes(host, src_ptr, 0, pg_derive)? {
         if let Some(cached) =
@@ -334,7 +334,7 @@ fn source_alike<H: PlanHost>(
 ) -> Result<Option<u64>, H::Error> {
     for pass in 0..2 {
         for &s in leaf_srcs {
-            let same = host.ext0(PT_SAME_DEF, template, s, 0)?[0] != 0;
+            let same = host.ext2(PT_SAME_DEF, template, s)? != 0;
             if same == (pass == 0) && compiles_alike(host, cache, s, layout, pg_derive, scratch_cx)?
             {
                 return Ok(Some(s));
@@ -356,8 +356,8 @@ pub(crate) fn run_compile_partitions<H: PlanHost>(
     if nleaves == 0 || nleaves > usize::from(u16::MAX) {
         return Ok(false);
     }
-    let old_cx = host.ext0(PT_CTX_OP, 0, 0, 0)?[0];
-    let ls_cx = host.ext0(PT_CTX_OP, old_cx, 0, 4)?[0];
+    let old_cx = host.ext1(PT_CTX_OP, 0)?;
+    let ls_cx = host.ext_u64(PT_CTX_OP, old_cx, 0, 4)?;
     let _ = host.ext0(PT_CTX_OP, ls_cx, 0, 1)?;
 
     let mut leaf_srcs: Vec<Vec<u64>> = Vec::with_capacity(nleaves);
@@ -381,7 +381,7 @@ pub(crate) fn run_compile_partitions<H: PlanHost>(
                     host,
                     root,
                     leaf,
-                    host.ext0(PT_ALLOC_ATTNOS, parent, 0, 0)?[0] as u32,
+                    host.ext1(PT_ALLOC_ATTNOS, parent)? as u32,
                     ix,
                 )?;
                 if pix != 0 {
@@ -398,8 +398,8 @@ pub(crate) fn run_compile_partitions<H: PlanHost>(
         leaf_srcs.push(kept);
     }
     let _ = host.ext0(PT_CTX_OP, old_cx, 0, 1)?;
-    let attempt_cx = host.ext0(PT_CTX_OP, old_cx, 1, 4)?[0];
-    let scratch_cx = host.ext0(PT_CTX_OP, old_cx, 2, 4)?[0];
+    let attempt_cx = host.ext_u64(PT_CTX_OP, old_cx, 1, 4)?;
+    let scratch_cx = host.ext_u64(PT_CTX_OP, old_cx, 2, 4)?;
 
     let mut miss = 0usize;
     let mut matched_template = 0u64;
@@ -495,7 +495,7 @@ pub(crate) fn run_partitioned_rel_ok<H: PlanHost>(
     root: u64,
     rel: u64,
 ) -> Result<bool, H::Error> {
-    Ok(host.ext0(PT_REL_OK, root, rel, 0)?[0] != 0)
+    Ok(host.ext2(PT_REL_OK, root, rel)? != 0)
 }
 
 /// Runs plain or partitioned fact-path emission (`sift_agg_fact_paths`).
@@ -507,7 +507,7 @@ pub(crate) fn run_fact_paths<H: PlanHost>(
 ) -> Result<(), H::Error> {
     if run_partitioned_rel_ok(host, root, fact)? {
         let leaves = run_live_leaves(host, root, fact)?;
-        let first_plan = host.ext0(PT_FACT_PLAIN, root, fact, 1)?[0];
+        let first_plan = host.ext_u64(PT_FACT_PLAIN, root, fact, 1)?;
         if run_compile_partitions(host, root, fact, leaves, first_plan)? {
             let _ = host.ext0(PT_FACT_PLAIN, first_plan, leaves, 2)?;
         }
@@ -526,7 +526,7 @@ pub(crate) fn run_groups_end_with_partition<H: PlanHost>(
     spec: u64,
 ) -> Result<bool, H::Error> {
     let info = host.ext0(PT_GROUPS_END_INFO, root, parent, 0)?;
-    let spec_ok = host.ext0(PT_GROUPS_END_INFO, spec, 0, 1)?[0] != 0;
+    let spec_ok = host.ext_u64(PT_GROUPS_END_INFO, spec, 0, 1)? != 0;
     if !spec_ok || info[0] == 0 {
         return Ok(false);
     }

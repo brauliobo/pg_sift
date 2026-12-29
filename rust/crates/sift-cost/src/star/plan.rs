@@ -6,10 +6,8 @@ use crate::dim_guard::{MODE_INNER_EQUI, mode_keeps_fact};
 use crate::model::{
     SIFT_STAR_DENSE_LOAD_OPS, SIFT_STAR_DENSE_PROBE_OPS, SIFT_STAR_LOAD_OPS, SIFT_STAR_PROBE_OPS,
 };
-use crate::star::dim_cost::STAR_MAX_KEYS;
-use crate::star::dim_cost::STAR_MAX_PAY;
-use sift_abi::agg::SAGG_C_I32;
-use sift_abi::agg::SAGG_C_I64;
+use crate::star::dim_cost::{STAR_MAX_KEYS, STAR_MAX_PAY};
+use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
 use sift_abi::pg::NUMERICOID;
 
 /// `SiftAggSrc` discriminant for table/index attribute (`SAGG_SRC_ATTR`).

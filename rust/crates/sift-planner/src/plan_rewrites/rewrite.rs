@@ -125,7 +125,7 @@ pub(crate) fn run_collapse_offset_sums<H: PlanHost>(host: &H, node: u64) -> Resu
                 let opargs = op[0];
                 let opno = op[1] as u32;
                 if host.len_of(opargs)? == 2
-                    && host.ext0(RW_COLLAPSE_WALK, u64::from(opno), 1, 0)?[0] != 0
+                    && host.ext2(RW_COLLAPSE_WALK, u64::from(opno), 1)? != 0
                 {
                     let mut fbuf = [0u8; 64];
                     let flen = op_func_name(host, opno, &mut fbuf)?;
@@ -168,7 +168,7 @@ pub(crate) fn run_collapse_offset_sums<H: PlanHost>(host: &H, node: u64) -> Resu
             }
         }
     }
-    Ok(host.ext0(RW_COLLAPSE_WALK, node, 0, 0)?[0])
+    Ok(host.ext1(RW_COLLAPSE_WALK, node)?)
 }
 
 fn injective_var<H: PlanHost>(host: &H, mut e: u64) -> Result<Option<(u64, bool)>, H::Error> {
@@ -241,7 +241,7 @@ fn fixed_by_restrict<H: PlanHost>(
     let n = host.len_of(baserestrict)?;
     for i in 0..n {
         let ri = host.nth_ptr(baserestrict, i)?;
-        let clause = host.ext0(RW_RI_INFO, ri, 0, 0)?[0];
+        let clause = host.ext1(RW_RI_INFO, ri)?;
         if host.node_tag(clause)? != NT_OP {
             continue;
         }
@@ -262,7 +262,7 @@ fn fixed_by_restrict<H: PlanHost>(
         if host.contains_var(other)? || host.is_volatile(other)? {
             continue;
         }
-        let incoll = host.ext0(RW_RI_INFO, clause, 1, 0)?[0] as u32;
+        let incoll = host.ext2(RW_RI_INFO, clause, 1)? as u32;
         if !mapped
             && opfamily != 0
             && host.br0(BR_CATALOG, u64::from(opno), 2, opfamily as i32)?[0] == BTEQUAL_STRAT
@@ -335,7 +335,7 @@ fn col_fixed<H: PlanHost>(
         let mut all_sets = true;
         for s in 0..nsets {
             let set = host.nth_ptr(gsets, s)?;
-            if host.ext0(RW_SGC_INFO, set, sgref as u64, 1)?[0] == 0 {
+            if host.ext_u64(RW_SGC_INFO, set, sgref as u64, 1)? == 0 {
                 all_sets = false;
                 break;
             }
@@ -369,7 +369,7 @@ fn unique_key<H: PlanHost>(
 ) -> Result<bool, H::Error> {
     let ri = host.ext0(RW_REL_INFO, rel, 0, 0)?;
     let (relid, relids, notnull, baserestrict) = (ri[0] as u32, ri[1], ri[2], ri[3]);
-    let idxlist = host.ext0(RW_REL_INFO, rel, 0, 1)?[0];
+    let idxlist = host.ext_u64(RW_REL_INFO, rel, 0, 1)?;
     if eqop == 0 || !host.bms_member(notnull, i32::from(attno))? {
         return Ok(false);
     }
@@ -493,7 +493,7 @@ pub(crate) fn run_distinct_key_of_row<H: PlanHost>(
         return Ok(false);
     }
     let x = host.var_head(arg)?;
-    let relid = host.ext0(RW_REL_INFO, rel, 0, 0)?[0] as u32;
+    let relid = host.ext1(RW_REL_INFO, rel)? as u32;
     if x.levelsup != 0 || x.varno != relid || x.attno <= 0 {
         return Ok(false);
     }
@@ -531,7 +531,7 @@ pub(crate) fn run_count_present_vars<H: PlanHost>(
         return Ok(0);
     }
     let joininfo = host.ext0(RW_REL_INFO, rel, 0, 1)?[1];
-    let table_oid = host.ext0(RW_ROOT_REL, root, u64::from(relid), 2)?[0] as u32;
+    let table_oid = host.ext_u64(RW_ROOT_REL, root, u64::from(relid), 2)? as u32;
     let mut present_atts = std::collections::BTreeSet::new();
     let mut m = -1i32;
     loop {

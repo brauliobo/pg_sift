@@ -1,10 +1,7 @@
 //! Pure-Rust join-shape construction, special-join algebra, reachability ordering,
 //! dimension chaining, lookup cost modeling, and shape predicates (`src/agg/join/shape.c`).
 
-use crate::join::order_plan::PG_JOIN_ANTI;
-use crate::join::order_plan::PG_JOIN_FULL;
-use crate::join::order_plan::PG_JOIN_LEFT;
-use crate::join::order_plan::PG_JOIN_SEMI;
+use crate::join::order_plan::{PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_LEFT, PG_JOIN_SEMI};
 use crate::star_run_plan::star_preserves_dim;
 
 pub const SHAPE_MAX_DIMS: usize = 16;
@@ -142,15 +139,14 @@ impl RelSet {
 
     pub fn difference(&self, other: &Self) -> Self {
         let mut out = sift_host::StackVec::with_capacity(self.0.len());
-        let (mut i, mut j) = (0usize, 0usize);
-        while i < self.0.len() {
-            while j < other.0.len() && other.0[j] < self.0[i] {
+        let mut j = 0usize;
+        for &x in &self.0 {
+            while j < other.0.len() && other.0[j] < x {
                 j += 1;
             }
-            if j >= other.0.len() || other.0[j] != self.0[i] {
-                out.push(self.0[i]);
+            if other.0.get(j) != Some(&x) {
+                out.push(x);
             }
-            i += 1;
         }
         Self(out)
     }

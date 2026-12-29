@@ -5,22 +5,11 @@
 
 use crate::scope_plan::ScopeHost;
 
-use crate::scope_plan::SE_CONTAIN_SUBPLANS;
-use crate::scope_plan::SE_CONTAIN_VAR;
-use crate::scope_plan::SE_CONTAIN_VARS_LVL1;
-use crate::scope_plan::SE_CONTAIN_VOLATILE;
-use crate::scope_plan::SE_ELEM_ARRAY_TYPE;
-use crate::scope_plan::SE_PLAIN_VAR;
-use crate::scope_plan::SN_OPEXPR;
-use crate::scope_plan::SN_PARAM;
-use crate::scope_plan::SN_SUBLINK;
-use crate::scope_plan::SN_TLE;
-use crate::scope_plan::ST_OPEXPR;
-use crate::scope_plan::ST_PARAM;
-use crate::scope_plan::ST_SUBLINK;
-use crate::scope_plan::ST_VAR;
-use crate::scope_plan::ScopeHostExt;
-use crate::scope_plan::is_int_type;
+use crate::scope_plan::{
+    SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VARS_LVL1, SE_CONTAIN_VOLATILE,
+    SE_ELEM_ARRAY_TYPE, SE_PLAIN_VAR, SN_OPEXPR, SN_PARAM, SN_SUBLINK, SN_TLE, ST_OPEXPR, ST_PARAM,
+    ST_SUBLINK, ST_VAR, ScopeHostExt, is_int_type,
+};
 
 /// Maximum route candidates kept per `AggPlan`.
 pub const ROUTE_CANDS_MAX: usize = 8;
@@ -197,7 +186,7 @@ pub fn run_any_sublink_lhs<H: ScopeHost>(h: &H, sl: u64) -> Result<u64, H::Error
     if slf[0] != 2 || slf[1] == 0 || slf[3] == 0 || slf[2] == 0 || h.stag(slf[2])? != ST_OPEXPR {
         return Ok(0);
     }
-    if h.ext0(RM_INT_EQ_OP, slf[2], 0, 0)?[0] == 0 {
+    if h.ext1(RM_INT_EQ_OP, slf[2])? == 0 {
         return Ok(0);
     }
     let args = h.snode(slf[2], SN_OPEXPR)?[0];
@@ -246,7 +235,7 @@ fn route_exists_key<H: ScopeHost>(
     let nq = h.slist_len(quals)?;
     for i in 0..nq {
         let q = h.slist_nth(quals, i)?;
-        if h.stag(q)? != ST_OPEXPR || h.ext0(RM_INT_EQ_OP, q, 0, 0)?[0] == 0 {
+        if h.stag(q)? != ST_OPEXPR || h.ext1(RM_INT_EQ_OP, q)? == 0 {
             continue;
         }
         let args = h.snode(q, SN_OPEXPR)?[0];
@@ -282,7 +271,7 @@ fn route_query_key<H: ScopeHost>(
     nlegs: i32,
     depth: i32,
 ) -> Result<Option<u64>, H::Error> {
-    if depth >= 4 || d == 0 || h.ext0(RM_QUERY_SUB_OK, d, 0, 0)?[0] == 0 {
+    if depth >= 4 || d == 0 || h.ext1(RM_QUERY_SUB_OK, d)? == 0 {
         return Ok(None);
     }
     let qi = h.squery(d, 0)?;
@@ -326,7 +315,7 @@ fn route_query_key_vars<H: ScopeHost>(
         let mut changed = false;
         for i in 0..nq {
             let q = h.slist_nth(quals, i)?;
-            if h.stag(q)? != ST_OPEXPR || h.ext0(RM_INT_EQ_OP, q, 0, 0)?[0] == 0 {
+            if h.stag(q)? != ST_OPEXPR || h.ext1(RM_INT_EQ_OP, q)? == 0 {
                 continue;
             }
             let args = h.snode(q, SN_OPEXPR)?[0];
@@ -358,9 +347,9 @@ fn route_query_key_vars<H: ScopeHost>(
         let leg0_key = ((li[1] >> 16) & 0xFFFF) as i16;
         let leg0_pred = li[2];
         for v in &eq {
-            if h.ext0(RM_PLAIN_REL_RTE, d, u64::from(leg0_rel), v.rti)?[0] == 0
+            if h.ext_u64(RM_PLAIN_REL_RTE, d, u64::from(leg0_rel), v.rti)? == 0
                 || v.att != leg0_member
-                || h.ext0(RM_PRED_COVERS, leg0_pred, quals, v.rti)?[0] == 0
+                || h.ext_u64(RM_PRED_COVERS, leg0_pred, quals, v.rti)? == 0
             {
                 continue;
             }
@@ -395,7 +384,7 @@ fn route_query_key_vars<H: ScopeHost>(
         let slf = h.snode(q, SN_SUBLINK)?;
         // EXISTS_SUBLINK == 0
         if slf[0] == 0 {
-            if slf[1] == 0 || slf[3] == 0 || h.ext0(RM_QUERY_SUB_OK, slf[1], 0, 1)?[0] == 0 {
+            if slf[1] == 0 || slf[3] == 0 || h.ext_u64(RM_QUERY_SUB_OK, slf[1], 0, 1)? == 0 {
                 continue;
             }
             if let Some(k) = route_exists_key(h, d, &eq, slf[1], legs, nlegs, depth + 1)? {
@@ -414,7 +403,7 @@ fn route_query_key_vars<H: ScopeHost>(
             continue;
         }
         let sub = slf[1];
-        if h.sexpr_bool(SE_CONTAIN_VARS_LVL1, sub, 0)? || h.ext0(RM_QUERY_RLS, sub, 0, 0)?[0] != 0 {
+        if h.sexpr_bool(SE_CONTAIN_VARS_LVL1, sub, 0)? || h.ext1(RM_QUERY_RLS, sub)? != 0 {
             continue;
         }
         if nlegs == 1 {
@@ -422,7 +411,7 @@ fn route_query_key_vars<H: ScopeHost>(
                 return Ok(Some(k));
             }
         } else if nlegs == 2 {
-            let matched = h.ext0(RM_MATCH_TWO_PATHS, sub, legs, 0)?[0];
+            let matched = h.ext2(RM_MATCH_TWO_PATHS, sub, legs)?;
             if matched != 0
                 && let Some(k) = route_query_key(h, matched, 1, legs, 1, depth + 1)?
             {
@@ -495,7 +484,7 @@ pub(crate) fn run_equal_att<H: ScopeHost>(
         }
         if has_fact && found_var != 0 {
             let vt = h.svar_type(found_var)?[0] as u32;
-            if h.ext0(RP_EQUAL_ATT_CHECK, ec, u64::from(vt), 0)?[0] != 0 {
+            if h.ext2(RP_EQUAL_ATT_CHECK, ec, u64::from(vt))? != 0 {
                 return Ok(h.svar(found_var)?[1] as i16);
             }
         }
@@ -573,7 +562,7 @@ pub fn run_route_attach<H: ScopeHost>(h: &H, p: u64) -> Result<(), H::Error> {
         let _ = h.ext0(RP_ATTACH_COMMIT, p, 0, ncands)?;
         return Ok(());
     }
-    if h.ext0(RP_ATTACH_MEMBERS, p, 0, ndims)?[0] != 0 {
+    if h.ext_u64(RP_ATTACH_MEMBERS, p, 0, ndims)? != 0 {
         return Ok(());
     }
     if cand_dim != 0 {

@@ -2,8 +2,7 @@
 
 use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
-use sift_abi::hash::SIFT_FIB64;
-use sift_abi::hash::splitmix64;
+use sift_abi::hash::{SIFT_FIB64, splitmix64};
 const WIDE_KEY_XOR: u64 = 0xABCD_EF01_2345_6789;
 const MODE_DISTINCT: u32 = 2;
 const MODE_UNGROUPED: u32 = 3;

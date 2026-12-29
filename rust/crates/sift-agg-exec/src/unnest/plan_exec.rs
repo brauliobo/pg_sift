@@ -2,30 +2,15 @@
 //! and `src/agg/exec/scan.c`.
 
 use crate::agg_tail::SAGG_SRC_DIM;
-use crate::unnest::plan::SAGG_E_EACH;
-use crate::unnest::plan::SAGG_E_EACH_TEXT;
-use crate::unnest::plan::SAGG_SRC_ATTR;
-use crate::unnest::plan::SAGG_SRC_ELEM;
-use sift_abi::agg::SAGG_AVG;
-use sift_abi::agg::SAGG_AVG_DISTINCT;
-use sift_abi::agg::SAGG_C_DATUM;
-use sift_abi::agg::SAGG_C_NONE;
-use sift_abi::agg::SAGG_C_TEXT;
-use sift_abi::agg::SAGG_COUNT_DISTINCT;
-use sift_abi::agg::SAGG_COUNT_ROWS;
-use sift_abi::pg::BOOLOID;
-use sift_abi::pg::BPCHAROID;
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::FLOAT8OID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::JSONBOID;
-use sift_abi::pg::NUMERICOID;
-use sift_abi::pg::TEXTOID;
-use sift_abi::pg::TIMESTAMPOID;
-use sift_abi::pg::TIMESTAMPTZOID;
-use sift_abi::pg::VARCHAROID;
+use crate::unnest::plan::{SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_SRC_ATTR, SAGG_SRC_ELEM};
+use sift_abi::agg::{
+    SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_DATUM, SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT_DISTINCT,
+    SAGG_COUNT_ROWS,
+};
+use sift_abi::pg::{
+    BOOLOID, BPCHAROID, DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID,
+    TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
+};
 const SIFT_AGG_SCALE_DATUM: i16 = -1;
 const SIFT_AGG_JLEAF_VATT: i16 = sift_abi::agg::JSON_LEAF_VIRTUAL_ATT as i16;
 const SIFT_AGG_JVIRT_VATT: i16 = 3 << 13;

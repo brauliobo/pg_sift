@@ -208,38 +208,32 @@ fn lut_hit(lutbits: &[u64], x: u32) -> bool {
 // Scalar reference kernels
 // ---------------------------------------------------------------------------
 
-pub fn for_i64_u8_scalar(src: &[u8], base: i64, dst: &mut [i64]) {
-    let n = src.len().min(dst.len());
-    for i in 0..n {
-        dst[i] = base.wrapping_add(i64::from(src[i]));
+#[inline(always)]
+fn for_i64_scalar<T: Copy>(src: &[T], base: i64, dst: &mut [i64], widen: impl Fn(T) -> u64) {
+    for (d, &s) in dst.iter_mut().zip(src) {
+        *d = (base as u64).wrapping_add(widen(s)) as i64;
     }
+}
+
+pub fn for_i64_u8_scalar(src: &[u8], base: i64, dst: &mut [i64]) {
+    for_i64_scalar(src, base, dst, u64::from);
 }
 
 pub fn for_i64_u16_scalar(src: &[u16], base: i64, dst: &mut [i64]) {
-    let n = src.len().min(dst.len());
-    for i in 0..n {
-        dst[i] = base.wrapping_add(i64::from(src[i]));
-    }
+    for_i64_scalar(src, base, dst, u64::from);
 }
 
 pub fn for_i64_u32_scalar(src: &[u32], base: i64, dst: &mut [i64]) {
-    let n = src.len().min(dst.len());
-    for i in 0..n {
-        dst[i] = base.wrapping_add(i64::from(src[i]));
-    }
+    for_i64_scalar(src, base, dst, u64::from);
 }
 
 pub fn for_i64_u64_scalar(src: &[u64], base: i64, dst: &mut [i64]) {
-    let n = src.len().min(dst.len());
-    for i in 0..n {
-        dst[i] = (base as u64).wrapping_add(src[i]) as i64;
-    }
+    for_i64_scalar(src, base, dst, |x| x);
 }
 
 pub fn for_i64_sel_u64_scalar(src: &[u64], idx: &[u32], base: i64, dst: &mut [i64]) {
-    let n = idx.len().min(dst.len());
-    for k in 0..n {
-        dst[k] = (base as u64).wrapping_add(src[idx[k] as usize]) as i64;
+    for (d, &i) in dst.iter_mut().zip(idx) {
+        *d = (base as u64).wrapping_add(src[i as usize]) as i64;
     }
 }
 

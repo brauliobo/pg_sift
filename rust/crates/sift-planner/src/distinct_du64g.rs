@@ -79,6 +79,11 @@ pub struct Du64GCore {
     recent_val: [u64; 4],
 }
 
+#[inline]
+const fn bytes_of<T>(n: u64) -> u64 {
+    n * (size_of::<T>() as u64)
+}
+
 impl Du64GCore {
     pub fn new(budget_bytes: u64, radix_cap: u64) -> Self {
         Self {
@@ -104,15 +109,15 @@ impl Du64GCore {
 
     pub fn bytes(&self) -> u64 {
         let base = 128u64 // mirrors C `sizeof(SiftDu64G)`
-            + (self.tab.len() as u64) * (size_of::<SiftDuPair>() as u64)
+            + bytes_of::<SiftDuPair>(self.tab.len() as u64)
             + self.bk_bytes
-            + (self.scratch.len() as u64) * (size_of::<u32>() as u64);
-        let gbytes = if self.bk.is_some() {
-            (u64::from(self.max_gid) + 1) * (size_of::<u64>() as u64)
+            + bytes_of::<u32>(self.scratch.len() as u64);
+        let ng = if self.bk.is_some() {
+            u64::from(self.max_gid) + 1
         } else {
-            (self.gcount.len() as u64) * (size_of::<u64>() as u64)
+            self.gcount.len() as u64
         };
-        base + gbytes
+        base + bytes_of::<u64>(ng)
     }
 
     #[inline]
@@ -132,7 +137,7 @@ impl Du64GCore {
             return true;
         }
         let target = (self.gcount.len() * 2).max((g + 1).next_power_of_two());
-        let extra = (target as u64) * (size_of::<u64>() as u64);
+        let extra = bytes_of::<u64>(target as u64);
         if !self.admit(self.bytes() + extra, stats) {
             return false;
         }
@@ -143,10 +148,7 @@ impl Du64GCore {
     fn pairs_grow(&mut self, stats: Option<&mut SiftDuStats>) -> bool {
         let ocap = self.tab.len();
         let ncap = ocap * 2;
-        if !self.admit(
-            self.bytes() + (ncap as u64) * (size_of::<SiftDuPair>() as u64),
-            stats,
-        ) {
+        if !self.admit(self.bytes() + bytes_of::<SiftDuPair>(ncap as u64), stats) {
             return false;
         }
         let mut next = vec![SiftDuPair::default(); ncap];
@@ -179,10 +181,10 @@ impl Du64GCore {
         }
         let mut caps = [0usize; DU64G_BUCKETS];
         let mut total_bytes = dir_bytes;
-        for i in 0..DU64G_BUCKETS {
-            if counts[i] > 0 {
-                caps[i] = counts[i].max(DU64G_BUCKET_FIRST).next_power_of_two();
-                total_bytes += (caps[i] as u64) * (size_of::<SiftDuPair>() as u64);
+        for (cap, &cnt) in caps.iter_mut().zip(&counts) {
+            if cnt > 0 {
+                *cap = cnt.max(DU64G_BUCKET_FIRST).next_power_of_two();
+                total_bytes += bytes_of::<SiftDuPair>(*cap as u64);
             }
         }
         if !self.admit(live + total_bytes, stats.as_deref_mut()) {
@@ -233,11 +235,7 @@ impl Du64GCore {
         let cap = ((len * 2).max(64)).next_power_of_two() as u64;
         let need_grow = cap > (self.scratch.len() as u64);
         if cap > window
-            || (need_grow
-                && !self.admit(
-                    self.bytes() + cap * (size_of::<u32>() as u64),
-                    stats.as_deref_mut(),
-                ))
+            || (need_grow && !self.admit(self.bytes() + bytes_of::<u32>(cap), stats.as_deref_mut()))
         {
             if !is_final {
                 return false;
@@ -334,7 +332,7 @@ impl Du64GCore {
         }
         let gid = e.gid1 - 1;
         let counters = if gid > self.max_gid {
-            u64::from(gid - self.max_gid) * (size_of::<u64>() as u64)
+            bytes_of::<u64>(u64::from(gid - self.max_gid))
         } else {
             0
         };
@@ -347,13 +345,13 @@ impl Du64GCore {
             let ncap = (bcap * 2).max(DU64G_BUCKET_FIRST);
             if ncap <= u32::MAX as usize
                 && self.admit(
-                    self.bytes() + counters + (ncap as u64) * (size_of::<SiftDuPair>() as u64),
+                    self.bytes() + counters + bytes_of::<SiftDuPair>(ncap as u64),
                     stats.as_deref_mut(),
                 )
             {
                 if let Some(bks) = self.bk.as_mut() {
                     bks[bidx].p.reserve(ncap - bcap);
-                    self.bk_bytes += ((ncap - bcap) as u64) * (size_of::<SiftDuPair>() as u64);
+                    self.bk_bytes += bytes_of::<SiftDuPair>((ncap - bcap) as u64);
                     bks[bidx].cap = ncap;
                 }
             } else if bcap == 0

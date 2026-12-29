@@ -1,7 +1,6 @@
 //! Pure-Rust t-digest quantile interpolation and `TDG1` binary wire codec.
 
-use sift_abi::bytes::u32_at;
-use sift_abi::bytes::u64_at;
+use sift_abi::bytes::{u32_at, u64_at};
 pub(crate) const TD_MAGIC: u32 = 0x5444_4731; // "TDG1"
 pub const TD_WIRE_HDR_BYTES: usize = 64;
 pub(crate) const TD_DEFAULT_COMPRESSION: f64 = 100.0;

@@ -4,78 +4,20 @@
 //! 100% `#![forbid(unsafe_code)]`.
 
 use crate::agg_root::agg_json_value_type_safe;
-use crate::ast::EK_AGGREF;
-use crate::ast::EK_COALESCE;
-use crate::ast::EK_COERCE_IO;
-use crate::ast::EK_CONST;
-use crate::ast::EK_FIELDSELECT;
-use crate::ast::EK_FUNC;
-use crate::ast::EK_NULLIF;
-use crate::ast::EK_OP;
-use crate::ast::EK_RTE;
-use crate::ast::EK_VAR;
-use crate::ast::F_COUNT_ANY;
-use crate::ast::F_COUNT_STAR;
-use crate::ast::F_FLOAT4_INT2;
-use crate::ast::F_FLOAT4_INT4;
-use crate::ast::F_FLOAT4_INT8;
-use crate::ast::F_FLOAT4DIV;
-use crate::ast::F_FLOAT4MI;
-use crate::ast::F_FLOAT4MUL;
-use crate::ast::F_FLOAT4PL;
-use crate::ast::F_FLOAT8_FLOAT4;
-use crate::ast::F_FLOAT8_INT2;
-use crate::ast::F_FLOAT8_INT4;
-use crate::ast::F_FLOAT8_INT8;
-use crate::ast::F_FLOAT8DIV;
-use crate::ast::F_FLOAT8MI;
-use crate::ast::F_FLOAT8MUL;
-use crate::ast::F_FLOAT8PL;
-use crate::ast::F_FLOAT48DIV;
-use crate::ast::F_FLOAT48MI;
-use crate::ast::F_FLOAT48MUL;
-use crate::ast::F_FLOAT48PL;
-use crate::ast::F_FLOAT84DIV;
-use crate::ast::F_FLOAT84MI;
-use crate::ast::F_FLOAT84MUL;
-use crate::ast::F_FLOAT84PL;
-use crate::ast::F_INT4_INT2;
-use crate::ast::F_INT4_NUMERIC;
-use crate::ast::F_INT8_INT2;
-use crate::ast::F_INT8_INT4;
-use crate::ast::F_INT8PL;
-use crate::ast::F_JSON_BUILD_OBJECT_ANY;
-use crate::ast::F_JSON_BUILD_OBJECT_EMPTY;
-use crate::ast::F_JSONB_ARRAY_ELEMENTS;
-use crate::ast::F_JSONB_ARRAY_ELEMENTS_TEXT;
-use crate::ast::F_JSONB_BUILD_OBJECT_ANY;
-use crate::ast::F_JSONB_BUILD_OBJECT_EMPTY;
-use crate::ast::F_JSONB_EACH;
-use crate::ast::F_JSONB_EACH_TEXT;
-use crate::ast::F_JSONB_EXTRACT_PATH_TEXT;
-use crate::ast::F_JSONB_OBJECT_FIELD_TEXT;
-use crate::ast::F_JSONB_TO_RECORDSET;
-use crate::ast::F_SUM_INT8;
-use crate::ast::OID_BOOL;
-use crate::ast::OID_FLOAT4;
-use crate::ast::OID_FLOAT8;
-use crate::ast::OID_INT2;
-use crate::ast::OID_INT4;
-use crate::ast::OID_INT8;
-use crate::ast::OID_JSON;
-use crate::ast::OID_JSONB;
-use crate::ast::OID_NUMERIC;
-use crate::ast::OID_TEXT;
-use crate::ast::OID_TEXTARRAY;
-use crate::ast::OID_UNKNOWN;
-use crate::ast::OID_VARCHAR;
-use crate::ast::PgAstHost;
-use crate::ast::PgPtr;
-use crate::ast::RTEK_CTE;
-use crate::ast::RTEK_FUNCTION;
-use crate::ast::RTEK_JOIN;
-use crate::ast::RTEK_RELATION;
-use crate::ast::RTEK_SUBQUERY;
+use crate::ast::{
+    EK_AGGREF, EK_COALESCE, EK_COERCE_IO, EK_CONST, EK_FIELDSELECT, EK_FUNC, EK_NULLIF, EK_OP,
+    EK_RTE, EK_VAR, F_COUNT_ANY, F_COUNT_STAR, F_FLOAT4_INT2, F_FLOAT4_INT4, F_FLOAT4_INT8,
+    F_FLOAT4DIV, F_FLOAT4MI, F_FLOAT4MUL, F_FLOAT4PL, F_FLOAT8_FLOAT4, F_FLOAT8_INT2,
+    F_FLOAT8_INT4, F_FLOAT8_INT8, F_FLOAT8DIV, F_FLOAT8MI, F_FLOAT8MUL, F_FLOAT8PL, F_FLOAT48DIV,
+    F_FLOAT48MI, F_FLOAT48MUL, F_FLOAT48PL, F_FLOAT84DIV, F_FLOAT84MI, F_FLOAT84MUL, F_FLOAT84PL,
+    F_INT4_INT2, F_INT4_NUMERIC, F_INT8_INT2, F_INT8_INT4, F_INT8PL, F_JSON_BUILD_OBJECT_ANY,
+    F_JSON_BUILD_OBJECT_EMPTY, F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT,
+    F_JSONB_BUILD_OBJECT_ANY, F_JSONB_BUILD_OBJECT_EMPTY, F_JSONB_EACH, F_JSONB_EACH_TEXT,
+    F_JSONB_EXTRACT_PATH_TEXT, F_JSONB_OBJECT_FIELD_TEXT, F_JSONB_TO_RECORDSET, F_SUM_INT8,
+    OID_BOOL, OID_FLOAT4, OID_FLOAT8, OID_INT2, OID_INT4, OID_INT8, OID_JSON, OID_JSONB,
+    OID_NUMERIC, OID_TEXT, OID_TEXTARRAY, OID_UNKNOWN, OID_VARCHAR, PgAstHost, PgPtr, RTEK_CTE,
+    RTEK_FUNCTION, RTEK_JOIN, RTEK_RELATION, RTEK_SUBQUERY,
+};
 
 #[inline]
 pub fn is_exact_jsonb_srf(fid: u32) -> bool {

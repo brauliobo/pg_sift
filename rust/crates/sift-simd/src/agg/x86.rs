@@ -14,7 +14,7 @@ use core::arch::x86_64::{
 use super::{
     CmpOp, F8_NAN_BITS, ak_f8_key, any_row_selected, cmp_f64_scalar, cmp_i32_scalar,
     cmp_i64_scalar, cmp_sel, crc32c_hw, f8_extrema_resolve, f64_tail_sum, hash_lanes,
-    ht_next_occupied_scalar, in_set_i64_scalar, selected,
+    ht_next_occupied_scalar, in_set_i64_scalar, selected, tail_lt8,
 };
 use crate::blocks::{lanes_word, word_blocks};
 use crate::vec_x86::{
@@ -24,33 +24,18 @@ use crate::vec_x86::{
 
 #[inline]
 #[target_feature(enable = "sse4.2")]
-unsafe fn crc32c_tail_lt8(mut crc: u32, p: *const u8, rem: usize) -> u32 {
+unsafe fn crc32c_tail_lt8(crc: u32, p: *const u8, rem: usize) -> u32 {
     use core::arch::x86_64::{_mm_crc32_u8, _mm_crc32_u16, _mm_crc32_u32};
-    // SAFETY: caller guarantees `rem < 8` and `p` has `rem` readable bytes.
+    // SAFETY: caller guarantees `rem < 8` and `p` has `rem` readable bytes; SSE4.2 is enabled.
     unsafe {
-        match rem {
-            0 => crc,
-            1 => _mm_crc32_u8(crc, *p),
-            2 => _mm_crc32_u16(crc, u16::from_le(p.cast::<u16>().read_unaligned())),
-            3 => {
-                crc = _mm_crc32_u16(crc, u16::from_le(p.cast::<u16>().read_unaligned()));
-                _mm_crc32_u8(crc, *p.add(2))
-            }
-            4 => _mm_crc32_u32(crc, u32::from_le(p.cast::<u32>().read_unaligned())),
-            5 => {
-                crc = _mm_crc32_u32(crc, u32::from_le(p.cast::<u32>().read_unaligned()));
-                _mm_crc32_u8(crc, *p.add(4))
-            }
-            6 => {
-                crc = _mm_crc32_u32(crc, u32::from_le(p.cast::<u32>().read_unaligned()));
-                _mm_crc32_u16(crc, u16::from_le(p.add(4).cast::<u16>().read_unaligned()))
-            }
-            _ => {
-                crc = _mm_crc32_u32(crc, u32::from_le(p.cast::<u32>().read_unaligned()));
-                crc = _mm_crc32_u16(crc, u16::from_le(p.add(4).cast::<u16>().read_unaligned()));
-                _mm_crc32_u8(crc, *p.add(6))
-            }
-        }
+        tail_lt8(
+            crc,
+            p,
+            rem,
+            |c, w| _mm_crc32_u32(c, w),
+            |c, w| _mm_crc32_u16(c, w),
+            |c, b| _mm_crc32_u8(c, b),
+        )
     }
 }
 
@@ -113,29 +98,15 @@ pub unsafe fn crc32c_update_sse42(crc: u32, data: &[u8]) -> u32 {
 unsafe fn read_tail_lt8(p: *const u8, rem: usize) -> u64 {
     // SAFETY: caller guarantees `rem < 8` and `p` has `rem` readable bytes.
     unsafe {
-        match rem {
-            0 => 0,
-            1 => u64::from(*p),
-            2 => u64::from(u16::from_le(p.cast::<u16>().read_unaligned())),
-            3 => {
-                u64::from(u16::from_le(p.cast::<u16>().read_unaligned()))
-                    | (u64::from(*p.add(2)) << 16)
-            }
-            4 => u64::from(u32::from_le(p.cast::<u32>().read_unaligned())),
-            5 => {
-                u64::from(u32::from_le(p.cast::<u32>().read_unaligned()))
-                    | (u64::from(*p.add(4)) << 32)
-            }
-            6 => {
-                u64::from(u32::from_le(p.cast::<u32>().read_unaligned()))
-                    | (u64::from(u16::from_le(p.add(4).cast::<u16>().read_unaligned())) << 32)
-            }
-            _ => {
-                u64::from(u32::from_le(p.cast::<u32>().read_unaligned()))
-                    | (u64::from(u16::from_le(p.add(4).cast::<u16>().read_unaligned())) << 32)
-                    | (u64::from(*p.add(6)) << 48)
-            }
-        }
+        tail_lt8(
+            (0u64, 0u32),
+            p,
+            rem,
+            |(_, _), w| (u64::from(w), 32),
+            |(v, s), w| (v | (u64::from(w) << s), s + 16),
+            |(v, s), b| (v | (u64::from(b) << s), s),
+        )
+        .0
     }
 }
 
@@ -295,28 +266,17 @@ macro_rules! cmp_avx2 {
         #[inline(never)]
         #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
         pub unsafe fn $name(out: &mut [u64], v: &[$elem], op: CmpOp, c: $elem) {
-            let n = v.len();
-            let nw = n.div_ceil(64).min(out.len());
             let vc = $set1(c);
-            let mut w = 0usize;
-            while w < nw && (w + 1) * 64 <= n {
-                let mut word = 0u64;
-                for k in 0..64 / $lanes {
-                    // SAFETY: `(w + 1) * 64 <= n` guarantees a whole lane group at `w * 64 + k * $lanes`.
-                    let vx = load256(unsafe {
-                        &*v.as_ptr()
-                            .add(w * 64 + k * $lanes)
-                            .cast::<[$elem; $lanes]>()
-                    });
-                    word |=
-                        cmp_sel(op, $bits($gt(vc, vx)), $bits($eq(vx, vc)), $full) << (k * $lanes);
-                }
-                out[w] = word;
-                w += 1;
-            }
-            if w < nw {
-                $scalar(&mut out[w..nw], &v[w * 64..], op, c);
-            }
+            let lane = |x: &[$elem; $lanes]| {
+                let vx = load256(x);
+                cmp_sel(op, $bits($gt(vc, vx)), $bits($eq(vx, vc)), $full)
+            };
+            word_blocks(
+                v,
+                out,
+                |rows, slot| *slot = lanes_word(rows, lane),
+                |v, out| $scalar(out, v, op, c),
+            );
         }
     };
 }

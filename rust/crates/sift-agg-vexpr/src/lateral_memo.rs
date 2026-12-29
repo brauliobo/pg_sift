@@ -3,10 +3,7 @@
 //!
 //! 100% `#![forbid(unsafe_code)]`.
 
-use crate::ast::PgAstHost;
-use crate::ast::PgPtr;
-use crate::ast::RTEK_CTE;
-use crate::ast::RTEK_FUNCTION;
+use crate::ast::{PgAstHost, PgPtr, RTEK_CTE, RTEK_FUNCTION};
 
 pub const SIFT_DEFERRED_LOC_BASE: i32 = -100000;
 

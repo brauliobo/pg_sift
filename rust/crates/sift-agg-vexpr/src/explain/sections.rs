@@ -123,6 +123,23 @@ impl<'a> LineBuilder<'a> {
         });
     }
 
+    fn with(
+        ops: &'a mut Vec<ExplainOp>,
+        flags: ExplainFlags,
+        label: &'static str,
+        f: impl FnOnce(&mut Self),
+    ) {
+        let mut l = Self::begin(ops, flags, label);
+        f(&mut l);
+        l.end();
+    }
+
+    fn ints(&mut self, rows: &[(&str, &str, u64, bool)]) {
+        for &(prop, key, val, keep) in rows {
+            self.int(prop, key, val as i64, keep);
+        }
+    }
+
     fn end(self) {
         if !self.flags.is_text {
             self.ops.push(ExplainOp::CloseGroup {
@@ -144,11 +161,11 @@ fn emit_int_section(
     label: &'static str,
     rows: &[(&str, &str, i64, bool)],
 ) {
-    let mut l = LineBuilder::begin(ops, flags, label);
-    for &(prop, key, val, keep) in rows {
-        l.int(prop, key, val, keep);
-    }
-    l.end();
+    LineBuilder::with(ops, flags, label, |l| {
+        for &(prop, key, val, keep) in rows {
+            l.int(prop, key, val, keep);
+        }
+    });
 }
 
 pub(crate) fn build_storage_and_coverage(
@@ -157,32 +174,24 @@ pub(crate) fn build_storage_and_coverage(
     st: &ExplainStats<'_>,
 ) {
     if st.parts_scanned + st.parts_pruned_key + st.parts_pruned_time + st.l0_slabs_read > 0 {
-        let mut l = LineBuilder::begin(ops, flags, "Storage Parts");
-        l.int("Scanned", "scanned", st.parts_scanned as i64, true);
-        l.int(
-            "Pruned By Key",
-            "pruned by key",
-            st.parts_pruned_key as i64,
-            true,
-        );
-        l.int(
-            "Pruned By Time",
-            "pruned by time",
-            st.parts_pruned_time as i64,
-            true,
-        );
         let slab_lbl = if st.l0_slabs_read == 1 {
             "write buffer slab read"
         } else {
             "write buffer slabs read"
         };
-        l.int(
-            "Write Buffer Slabs Read",
-            slab_lbl,
-            st.l0_slabs_read as i64,
-            false,
-        );
-        l.end();
+        LineBuilder::with(ops, flags, "Storage Parts", |l| {
+            l.ints(&[
+                ("Scanned", "scanned", st.parts_scanned, true),
+                ("Pruned By Key", "pruned by key", st.parts_pruned_key, true),
+                (
+                    "Pruned By Time",
+                    "pruned by time",
+                    st.parts_pruned_time,
+                    true,
+                ),
+                ("Write Buffer Slabs Read", slab_lbl, st.l0_slabs_read, false),
+            ]);
+        });
     }
 
     if st.cov_direct != 0
@@ -193,83 +202,78 @@ pub(crate) fn build_storage_and_coverage(
         || st.has_planned_preagg
         || st.has_actual_preagg
     {
-        let mut l = LineBuilder::begin(ops, flags, "Derived Coverage");
-        if (st.has_planned_preagg || st.has_actual_preagg) && (flags.sift_wanted || !flags.is_text)
-        {
-            l.text(
-                "Planned Source",
-                "planned source",
-                st.planned_preagg_name.unwrap_or("base"),
-            );
-            l.text(
-                "Actual Source",
-                "actual source",
-                st.actual_preagg_name.unwrap_or("base"),
-            );
-            if st.actual_preagg_cube_set {
-                l.int("Cube", "cube", i64::from(st.actual_preagg_cube), true);
+        LineBuilder::with(ops, flags, "Derived Coverage", |l| {
+            if (st.has_planned_preagg || st.has_actual_preagg)
+                && (flags.sift_wanted || !flags.is_text)
+            {
+                l.text(
+                    "Planned Source",
+                    "planned source",
+                    st.planned_preagg_name.unwrap_or("base"),
+                );
+                l.text(
+                    "Actual Source",
+                    "actual source",
+                    st.actual_preagg_name.unwrap_or("base"),
+                );
+                if st.actual_preagg_cube_set {
+                    l.int("Cube", "cube", i64::from(st.actual_preagg_cube), true);
+                }
             }
-        }
-        l.int(
-            "Direct Granules",
-            "direct granules",
-            st.cov_direct as i64,
-            true,
-        );
-        l.int(
-            "Corrected Parts",
-            "corrected parts",
-            st.cov_parts as i64,
-            false,
-        );
-        l.int(
-            "Corrected Granules",
-            "corrected granules",
-            st.cov_granules as i64,
-            false,
-        );
-        if st.cov_residual > 0 || flags.sift_wanted {
-            l.int(
-                "Residual Granules",
-                "residual granules",
-                st.cov_residual as i64,
-                false,
-            );
-        }
-        l.int(
-            "Column Delta Rows",
-            "column delta rows",
-            st.cov_updates as i64,
-            false,
-        );
-        l.int(
-            "Unrelated Updates Ignored",
-            "unrelated updates ignored",
-            st.cov_ignored as i64,
-            false,
-        );
-        l.int(
-            "Deleted Rows Subtracted",
-            "deleted rows subtracted",
-            st.cov_deletes as i64,
-            false,
-        );
-        l.int(
-            "Inserted Rows Scanned",
-            "inserted rows scanned",
-            st.cov_inserts as i64,
-            false,
-        );
-        l.int(
-            "Overlay Peak Bytes",
-            "overlay peak bytes",
-            st.cov_peak as i64,
-            false,
-        );
-        if !st.cov_reason.is_empty() {
-            l.text("Fallback Reason", "fallback reason", st.cov_reason);
-        }
-        l.end();
+            l.ints(&[
+                ("Direct Granules", "direct granules", st.cov_direct, true),
+                ("Corrected Parts", "corrected parts", st.cov_parts, false),
+                (
+                    "Corrected Granules",
+                    "corrected granules",
+                    st.cov_granules,
+                    false,
+                ),
+            ]);
+            if st.cov_residual > 0 || flags.sift_wanted {
+                l.int(
+                    "Residual Granules",
+                    "residual granules",
+                    st.cov_residual as i64,
+                    false,
+                );
+            }
+            l.ints(&[
+                (
+                    "Column Delta Rows",
+                    "column delta rows",
+                    st.cov_updates,
+                    false,
+                ),
+                (
+                    "Unrelated Updates Ignored",
+                    "unrelated updates ignored",
+                    st.cov_ignored,
+                    false,
+                ),
+                (
+                    "Deleted Rows Subtracted",
+                    "deleted rows subtracted",
+                    st.cov_deletes,
+                    false,
+                ),
+                (
+                    "Inserted Rows Scanned",
+                    "inserted rows scanned",
+                    st.cov_inserts,
+                    false,
+                ),
+                (
+                    "Overlay Peak Bytes",
+                    "overlay peak bytes",
+                    st.cov_peak,
+                    false,
+                ),
+            ]);
+            if !st.cov_reason.is_empty() {
+                l.text("Fallback Reason", "fallback reason", st.cov_reason);
+            }
+        });
     }
 
     if st.global_rollups_used > 0 {
@@ -476,15 +480,17 @@ pub(crate) fn build_work_and_exec(
     workers_planned: i32,
 ) {
     if st.bm25_hits > 0 || st.hybrid_col_grans > 0 {
-        let mut l = LineBuilder::begin(ops, flags, "Search and Columnar Work");
-        l.int("BM25 Matches", "BM25 matches", st.bm25_hits as i64, true);
-        l.int(
-            "Columnar Granules",
-            "columnar granules",
-            st.hybrid_col_grans as i64,
-            true,
-        );
-        l.end();
+        LineBuilder::with(ops, flags, "Search and Columnar Work", |l| {
+            l.ints(&[
+                ("BM25 Matches", "BM25 matches", st.bm25_hits, true),
+                (
+                    "Columnar Granules",
+                    "columnar granules",
+                    st.hybrid_col_grans,
+                    true,
+                ),
+            ]);
+        });
     }
 
     let scope = st.scope_l2_hits > 0
@@ -493,58 +499,60 @@ pub(crate) fn build_work_and_exec(
         || st.log_vet_rows > 0
         || !flags.is_text;
     if scope {
-        let mut l = LineBuilder::begin(ops, flags, "Scope Work");
         let l2_lbl = if st.scope_l2_hits == 1 {
             "stored summary hit"
         } else {
             "stored summary hits"
         };
-        l.int("Stored Summary Hits", l2_lbl, st.scope_l2_hits as i64, true);
-        l.int(
-            "Rows From Stored Top-N",
-            "rows from stored Top-N",
-            st.scope_topk_ring_rows as i64,
-            true,
-        );
-        l.int(
-            "Top-N Rows Spilled",
-            "Top-N rows spilled",
-            st.scope_topk_spill_rows as i64,
-            true,
-        );
-        if st.log_vet_rows > 0 {
-            l.int(
-                "Rows Checked Against Log",
-                "rows checked against log",
-                st.log_vet_rows as i64,
-                false,
-            );
-        }
-        l.int(
-            "Rows Checked Against Heap",
-            "rows checked against heap",
-            st.heap_vet_rows as i64,
-            true,
-        );
-        if st.heap_vet_rows > 0 && flags.sift_wanted {
-            if flags.is_text {
-                l.buf.push_str(" (");
-                l.buf.push_str(&format_vet_text(
-                    st.heap_vet_blocks,
-                    st.heap_rows_dead,
-                    &st.heap_vet_why,
-                ));
-                l.buf.push(')');
-            } else {
-                emit_vet_structured(
-                    l.ops,
-                    st.heap_vet_blocks,
-                    st.heap_rows_dead,
-                    &st.heap_vet_why,
+        LineBuilder::with(ops, flags, "Scope Work", |l| {
+            l.ints(&[
+                ("Stored Summary Hits", l2_lbl, st.scope_l2_hits, true),
+                (
+                    "Rows From Stored Top-N",
+                    "rows from stored Top-N",
+                    st.scope_topk_ring_rows,
+                    true,
+                ),
+                (
+                    "Top-N Rows Spilled",
+                    "Top-N rows spilled",
+                    st.scope_topk_spill_rows,
+                    true,
+                ),
+            ]);
+            if st.log_vet_rows > 0 {
+                l.int(
+                    "Rows Checked Against Log",
+                    "rows checked against log",
+                    st.log_vet_rows as i64,
+                    false,
                 );
             }
-        }
-        l.end();
+            l.int(
+                "Rows Checked Against Heap",
+                "rows checked against heap",
+                st.heap_vet_rows as i64,
+                true,
+            );
+            if st.heap_vet_rows > 0 && flags.sift_wanted {
+                if flags.is_text {
+                    l.buf.push_str(" (");
+                    l.buf.push_str(&format_vet_text(
+                        st.heap_vet_blocks,
+                        st.heap_rows_dead,
+                        &st.heap_vet_why,
+                    ));
+                    l.buf.push(')');
+                } else {
+                    emit_vet_structured(
+                        l.ops,
+                        st.heap_vet_blocks,
+                        st.heap_rows_dead,
+                        &st.heap_vet_why,
+                    );
+                }
+            }
+        });
     }
 
     let mut l = LineBuilder::begin(ops, flags, "Execution");
@@ -604,24 +612,21 @@ pub(crate) fn build_work_and_exec(
         st.late_mat_saved_bytes as i64,
         false,
     );
-    l.int(
-        "Deferred Decoding Early Exits",
-        "deferred decoding early exits",
-        st.late_mat_early_exits as i64,
-        false,
-    );
-    l.int(
-        "Sparse Decodes",
-        "sparse decodes",
-        st.sparse_decodes as i64,
-        false,
-    );
-    l.int(
-        "Filter Reorders",
-        "filter reorders",
-        st.adapt_reorders as i64,
-        false,
-    );
+    l.ints(&[
+        (
+            "Deferred Decoding Early Exits",
+            "deferred decoding early exits",
+            st.late_mat_early_exits,
+            false,
+        ),
+        ("Sparse Decodes", "sparse decodes", st.sparse_decodes, false),
+        (
+            "Filter Reorders",
+            "filter reorders",
+            st.adapt_reorders,
+            false,
+        ),
+    ]);
     if flags.verbose
         && let Some(gm) = st.group_mode
     {
@@ -632,33 +637,35 @@ pub(crate) fn build_work_and_exec(
     if st.par_ran
         && let Some(ps) = st.par_strategy
     {
-        let mut l = LineBuilder::begin(ops, flags, "Parallel Work");
-        l.text("Strategy", "strategy", ps);
-        l.int(
-            "Work Batches Stolen",
-            "work batches stolen",
-            st.par_morsels_stolen as i64,
-            true,
-        );
-        l.int(
-            "Hash Partitions",
-            "hash partitions",
-            st.par_radix_parts as i64,
-            st.par_radix_parts > 0 || st.par_escalated,
-        );
-        l.int(
-            "Partial Records Merged",
-            "partial records merged",
-            st.par_partial_recs as i64,
-            true,
-        );
-        l.bytes(
-            "Partial Merge Bytes",
-            "partial merge size",
-            st.par_partial_bytes as i64,
-            true,
-        );
-        l.end();
+        LineBuilder::with(ops, flags, "Parallel Work", |l| {
+            l.text("Strategy", "strategy", ps);
+            l.ints(&[
+                (
+                    "Work Batches Stolen",
+                    "work batches stolen",
+                    st.par_morsels_stolen,
+                    true,
+                ),
+                (
+                    "Hash Partitions",
+                    "hash partitions",
+                    st.par_radix_parts,
+                    st.par_radix_parts > 0 || st.par_escalated,
+                ),
+                (
+                    "Partial Records Merged",
+                    "partial records merged",
+                    st.par_partial_recs,
+                    true,
+                ),
+            ]);
+            l.bytes(
+                "Partial Merge Bytes",
+                "partial merge size",
+                st.par_partial_bytes as i64,
+                true,
+            );
+        });
     }
 }
 
@@ -728,46 +735,46 @@ pub(crate) fn build_io_mem_and_tail(
 
     let any_comp = st.mem_comp_peak.iter().fold(0u64, |acc, &v| acc | v);
     if any_comp > 0 && (!flags.is_text || flags.verbose || flags.sift_wanted) {
-        let mut l = LineBuilder::begin(ops, flags, "Memory Components");
-        for i in 0..AMEM_COUNT {
-            if st.mem_comp_peak[i] > 0 {
-                l.bytes(
-                    MEM_COMP_KEYS[i],
-                    MEM_COMP_LABELS[i],
-                    st.mem_comp_peak[i] as i64,
-                    true,
-                );
+        LineBuilder::with(ops, flags, "Memory Components", |l| {
+            for i in 0..AMEM_COUNT {
+                if st.mem_comp_peak[i] > 0 {
+                    l.bytes(
+                        MEM_COMP_KEYS[i],
+                        MEM_COMP_LABELS[i],
+                        st.mem_comp_peak[i] as i64,
+                        true,
+                    );
+                }
             }
-        }
-        l.end();
+        });
     }
 
     if flags.sift_wanted || (!flags.is_text && flags.verbose) {
-        let mut l = LineBuilder::begin(ops, flags, "Decode Bytes");
-        l.bytes(
-            "Compressed Bytes",
-            "compressed",
-            st.bytes_compressed as i64,
-            true,
-        );
-        l.bytes("Decoded Bytes", "decoded", st.bytes_decoded as i64, true);
-        l.end();
+        LineBuilder::with(ops, flags, "Decode Bytes", |l| {
+            l.bytes(
+                "Compressed Bytes",
+                "compressed",
+                st.bytes_compressed as i64,
+                true,
+            );
+            l.bytes("Decoded Bytes", "decoded", st.bytes_decoded as i64, true);
+        });
     }
 
     if flags.sift_wanted {
-        let mut l = LineBuilder::begin(ops, flags, "Cache Hits");
-        for i in 0..CACHE_CLS_COUNT {
-            if !flags.is_text {
-                l.uint_prop(CACHE_HIT_PROPS[i], None, st.cache_hits[i]);
-                l.uint_prop(CACHE_MISS_PROPS[i], None, st.cache_misses[i]);
-            } else {
-                l.push_item(&format!(
-                    "{}={}/{}",
-                    CACHE_CLS_NAMES[i], st.cache_hits[i], st.cache_misses[i]
-                ));
+        LineBuilder::with(ops, flags, "Cache Hits", |l| {
+            for i in 0..CACHE_CLS_COUNT {
+                if !flags.is_text {
+                    l.uint_prop(CACHE_HIT_PROPS[i], None, st.cache_hits[i]);
+                    l.uint_prop(CACHE_MISS_PROPS[i], None, st.cache_misses[i]);
+                } else {
+                    l.push_item(&format!(
+                        "{}={}/{}",
+                        CACHE_CLS_NAMES[i], st.cache_hits[i], st.cache_misses[i]
+                    ));
+                }
             }
-        }
-        l.end();
+        });
     }
 
     if let Some(reason) = st.fallback_reason {
@@ -778,10 +785,15 @@ pub(crate) fn build_io_mem_and_tail(
     }
 
     if flags.verbose && st.dict_shared_hits + st.dict_shared_misses > 0 {
-        let mut l = LineBuilder::begin(ops, flags, "Shared Dictionary Cache");
-        l.int("Hits", "hits", st.dict_shared_hits, true);
-        l.int("Misses", "misses", st.dict_shared_misses, true);
-        l.end();
+        emit_int_section(
+            ops,
+            flags,
+            "Shared Dictionary Cache",
+            &[
+                ("Hits", "hits", st.dict_shared_hits, true),
+                ("Misses", "misses", st.dict_shared_misses, true),
+            ],
+        );
     }
 
     if flags.verbose && (st.dict_mat_elems > 0 || st.xtest_elems_tested > 0 || st.dim_probes > 0) {

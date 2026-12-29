@@ -3,46 +3,20 @@
 
 use std::collections::BTreeSet;
 
-use crate::cte_plan::QF_DISTINCT;
-use crate::cte_plan::QF_FROM_ONE_REF;
-use crate::cte_plan::QF_GROUP;
-use crate::cte_plan::QF_GSETS;
-use crate::cte_plan::QF_HAS_AGGS;
-use crate::cte_plan::QF_HAS_JT;
-use crate::cte_plan::QF_HAVING;
-use crate::cte_plan::QF_JT_QUALS;
-use crate::cte_plan::QF_LIMIT;
-use crate::cte_plan::QF_OFFSET;
-use crate::cte_plan::QF_ROWMARKS;
-use crate::cte_plan::QF_SELECT;
-use crate::cte_plan::QF_SETOP;
-use crate::cte_plan::QF_SUBLINKS;
-use crate::cte_plan::QF_TARGET_SRFS;
-use crate::cte_plan::QF_WINDOW;
-use crate::cte_plan::left_spine::SPINE_ACT_CONTINUE;
-use crate::cte_plan::left_spine::SPINE_ACT_SERIES;
-use crate::cte_plan::left_spine::SPINE_ACT_TARGET_SERIES;
-use crate::cte_plan::left_spine::SPINE_PROOF_DISTINCT;
-use crate::cte_plan::left_spine::SPINE_PROOF_NONEMPTY;
-use crate::cte_plan::left_spine::const_pair_matches;
-use crate::cte_plan::left_spine::spine_hop_query_step;
-use crate::cte_plan::pg::PgAstExt;
-use crate::cte_plan::pg::RF_HAS_SEC;
-use crate::cte_plan::pg::RF_LATERAL;
-use crate::cte_plan::pg::RF_SELF_REF;
-use crate::cte_plan::pg::RF_VALUES_NONEMPTY;
-use crate::cte_plan::pg::RK_CTE;
-use crate::cte_plan::pg::RK_GROUP;
-use crate::cte_plan::pg::RK_SUBQUERY;
-use crate::cte_plan::pg::RK_VALUES;
-use crate::cte_plan::pg::TAG_CONST;
-use crate::cte_plan::pg::TAG_DISTINCT;
-use crate::cte_plan::pg::TAG_NOT;
-use crate::cte_plan::pg::TAG_OP;
-use crate::cte_plan::pg::TAG_REF;
-use crate::cte_plan::pg::TAG_SETOP;
-use crate::cte_plan::pg::TAG_VAR;
-use crate::cte_plan::pg::{CteRead, PgAstHost};
+use crate::cte_plan::left_spine::{
+    SPINE_ACT_CONTINUE, SPINE_ACT_SERIES, SPINE_ACT_TARGET_SERIES, SPINE_PROOF_DISTINCT,
+    SPINE_PROOF_NONEMPTY, const_pair_matches, spine_hop_query_step,
+};
+use crate::cte_plan::pg::{
+    CteRead, PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RF_SELF_REF, RF_VALUES_NONEMPTY, RK_CTE,
+    RK_GROUP, RK_SUBQUERY, RK_VALUES, TAG_CONST, TAG_DISTINCT, TAG_NOT, TAG_OP, TAG_REF, TAG_SETOP,
+    TAG_VAR,
+};
+use crate::cte_plan::{
+    QF_DISTINCT, QF_FROM_ONE_REF, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_HAS_JT, QF_HAVING,
+    QF_JT_QUALS, QF_LIMIT, QF_OFFSET, QF_ROWMARKS, QF_SELECT, QF_SETOP, QF_SUBLINKS,
+    QF_TARGET_SRFS, QF_WINDOW,
+};
 
 pub use crate::cte_plan::left_lat_engine::run_from_contains_rti;
 pub use crate::cte_plan::left_lat_engine::run_lat_fn_after_body;

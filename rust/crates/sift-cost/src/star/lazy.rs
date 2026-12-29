@@ -3,16 +3,8 @@
 //! per-query shared cache payload merging (`src/agg/star/lazy.c`).
 
 use crate::dim_guard::{BT_GREATER, BT_LESS, MODE_LEFT_EQUI};
-use crate::star::dim_cost::STAR_MAX_KEYS;
-use crate::star::dim_cost::STAR_MAX_PAY;
-use crate::star::dim_cost::STAR_SSC_INT;
-use crate::star::dim_cost::STAR_SSC_STR;
-use sift_abi::pg::BPCHAROID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::TEXTOID;
-use sift_abi::pg::VARCHAROID;
+use crate::star::dim_cost::{STAR_MAX_KEYS, STAR_MAX_PAY, STAR_SSC_INT, STAR_SSC_STR};
+use sift_abi::pg::{BPCHAROID, INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
 
 /// `INDOPTION_*` flags (mirrors `catalog/pg_index.h`).
 pub const PG_INDOPTION_DESC: i16 = 0x0001;

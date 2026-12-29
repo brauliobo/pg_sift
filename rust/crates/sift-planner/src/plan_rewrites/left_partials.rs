@@ -11,11 +11,7 @@ use super::{
     QF_HAS_SUBLINKS, QF_HAS_WINDOW, QF_ONE_FROM_JOIN, QF_SELECT, RTE_F_HAS_SEC, RTE_F_LATERAL,
     RTE_F_SEC_BARRIER, RTE_F_SELF_REF, RTE_K_CTE, RTE_K_RELATION, RTE_K_SUBQUERY, RTE_K_VALUES,
 };
-use sift_abi::pg::FLOAT8OID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::NUMERICOID;
+use sift_abi::pg::{FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID};
 
 /// Module-local extension opcodes handled by `src/agg/plan/left_partials.c`.
 pub(crate) const LP_GROUP_CLAUSES: u32 = 300;
@@ -119,7 +115,7 @@ fn pullable_sub<H: PlanHost>(host: &H, s: u64) -> Result<bool, H::Error> {
 }
 
 fn deep_may_raise<H: PlanHost>(host: &H, q: u64, n: u64) -> Result<bool, H::Error> {
-    let e = host.ext0(LP_DEEP_SUB, q, n, 0)?[0];
+    let e = host.ext2(LP_DEEP_SUB, q, n)?;
     Ok(e == 0 || host.may_raise(e)?)
 }
 
@@ -130,7 +126,7 @@ fn null_with_r<H: PlanHost>(host: &H, q: u64, rti: u32, n: u64) -> Result<bool, 
     if host.is_nonstrict(n)? {
         return Ok(false);
     }
-    let deep = host.ext0(LP_DEEP_SUB, q, n, 0)?[0];
+    let deep = host.ext2(LP_DEEP_SUB, q, n)?;
     if deep == 0 || host.is_nonstrict(deep)? {
         return Ok(false);
     }
@@ -141,7 +137,7 @@ fn null_with_r<H: PlanHost>(host: &H, q: u64, rti: u32, n: u64) -> Result<bool, 
 }
 
 fn unmovable<H: PlanHost>(host: &H, n: u64, rti: u32) -> Result<bool, H::Error> {
-    Ok(host.is_volatile(n)? || host.ext0(LP_HAS_VAR_SPEC, n, u64::from(rti), 0)?[0] != 0)
+    Ok(host.is_volatile(n)? || host.ext2(LP_HAS_VAR_SPEC, n, u64::from(rti))? != 0)
 }
 
 fn values_list<H: PlanHost>(host: &H, rte_ptr: u64) -> Result<bool, H::Error> {
@@ -354,13 +350,13 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
     }
 
     // volatile_per_row(q)
-    let group_clause = host.ext0(LP_GROUP_CLAUSES, q, 0, 0)?[0];
+    let group_clause = host.ext1(LP_GROUP_CLAUSES, q)?;
     let ng = host.len_of(group_clause)?;
     let mut group_exprs = Vec::with_capacity(ng);
     let mut group_sgcs = Vec::with_capacity(ng);
     for i in 0..ng {
         let sgc = host.nth_ptr(group_clause, i)?;
-        let e = host.ext0(LP_UNGROUP_SGC, q, sgc, 0)?[0];
+        let e = host.ext2(LP_UNGROUP_SGC, q, sgc)?;
         if host.is_volatile(e)? {
             return Ok(false);
         }
@@ -377,7 +373,7 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
     let jrti = host.join_index(join_ptr)?;
     if jh.kind != 1
         || host.node_tag(jh.rarg)? != NT_REF
-        || host.ext0(LP_JOIN_MERGED, q, u64::from(jrti), 0)?[0] != 0
+        || host.ext2(LP_JOIN_MERGED, q, u64::from(jrti))? != 0
     {
         return Ok(false);
     }
@@ -411,7 +407,7 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
     if sub == 0
         || !pullable_sub(host, sub)?
         || (host.query_head(sub)?.flags & QF_HAS_SORT) != 0
-        || host.ext0(LP_SUB_MAY_RAISE, q, sub, rti as i32)?[0] != 0
+        || host.ext_u64(LP_SUB_MAY_RAISE, q, sub, rti as i32)? != 0
     {
         return Ok(false);
     }
@@ -484,7 +480,7 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
         }
         let only_rti = has_rti && cnt == 1 + usize::from(has_jrti);
         if !only_rti
-            || host.ext0(LP_HAS_VAR_SPEC, ge, u64::from(jrti), 1)?[0] != 0
+            || host.ext_u64(LP_HAS_VAR_SPEC, ge, u64::from(jrti), 1)? != 0
             || deep_may_raise(host, q, ge)?
         {
             return Ok(false);
@@ -567,8 +563,7 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
         if (l_rte.flags & RTE_F_HAS_SEC) != 0 {
             return Ok(false);
         }
-        let is_plain_rel =
-            l_rte.kind == RTE_K_RELATION && host.ext0(LP_RTE_REL_INFO, l_ptr, 0, 0)?[0] != 0;
+        let is_plain_rel = l_rte.kind == RTE_K_RELATION && host.ext1(LP_RTE_REL_INFO, l_ptr)? != 0;
         if !is_plain_rel && !values_list(host, l_ptr)? {
             return Ok(false);
         }
@@ -583,7 +578,7 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
                 all_conds = host.push_ptr(all_conds, host.nth_ptr(ow, i)?)?;
             }
         }
-        if host.ext0(LP_HAS_VAR_SPEC, all_conds, 0, 2)?[0] != 0 || host.may_raise(all_conds)? {
+        if host.ext_u64(LP_HAS_VAR_SPEC, all_conds, 0, 2)? != 0 || host.may_raise(all_conds)? {
             return Ok(false);
         }
         let crels = host.pull_varnos(all_conds)?;
@@ -647,7 +642,7 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
     let mut group_repls = Vec::with_capacity(r_groups.len());
     for (i, &g) in r_groups.iter().enumerate() {
         let nt = host.br0(BR_MAKE_EXPR, k0_col, 6, 1)?[0];
-        let nr = host.ext0(LP_APPLY_REWRITE, g, u64::from(rti), 3)?[0];
+        let nr = host.ext_u64(LP_APPLY_REWRITE, g, u64::from(rti), 3)?;
         let gm = host.br0(BR_NODE_META, g, 0, 0)?;
         let def = mk_r_col(
             host,
@@ -707,9 +702,9 @@ pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bo
             };
             let sums = mk_lp_agg(host, sums_fn, NUMERICOID, cs, 0)?;
             let cnts = mk_lp_agg(host, FN_SUM_INT8, NUMERICOID, cc, 0)?;
-            host.ext0(LP_APPLY_REWRITE, sums, cnts, 4)?[0]
+            host.ext_u64(LP_APPLY_REWRITE, sums, cnts, 4)?
         } else {
-            let part = host.ext0(LP_APPLY_REWRITE, a, 0, 5)?[0];
+            let part = host.ext_u64(LP_APPLY_REWRITE, a, 0, 5)?;
             let col = add_part_col(host, &mut parts, base_at, rti, jrti, part)?;
             match kind_i {
                 0 => {

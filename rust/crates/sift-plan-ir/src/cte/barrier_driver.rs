@@ -11,7 +11,7 @@ use crate::pg_ast::{
     PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_OFFSET, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS,
     PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_LATERAL,
     PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr, RT_LOCAL_UNCOND_W,
-    RT_UNCOND, RT_UNCOND_W, RT_WHOLE, find_cte_by_name, list_ptrs, rte_at,
+    RT_UNCOND, RT_UNCOND_W, RT_WHOLE, contains_equal, find_cte_by_name, list_ptrs, rte_at,
 };
 
 /// Expression safety bitflags returned by `CteBarrierHost::expr_flags`.
@@ -108,29 +108,7 @@ fn barrier_expr_vars_ok<H: CteBarrierHost>(h: &mut H, n: PgPtr) -> Result<bool, 
         return Ok(false);
     }
     let vars = h.pull_vars(n)?;
-    if vars.is_empty() {
-        return Ok(false);
-    }
-    for vp in vars {
-        let v = h.var_info(vp);
-        if v.levelsup != 0 || v.varattno <= 0 {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-fn seen_contains_equal<H: CteBarrierHost>(
-    h: &mut H,
-    seen: &[PgPtr],
-    target: PgPtr,
-) -> Result<bool, H::Error> {
-    for &prev in seen {
-        if h.equal(target, prev)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    Ok(!vars.is_empty() && vars.into_iter().all(|vp| h.var_info(vp).is_local_user()))
 }
 
 fn barrier_post_op_ok<H: CteBarrierHost>(
@@ -149,7 +127,7 @@ fn barrier_post_op_ok<H: CteBarrierHost>(
         } else {
             (info.u0_const_isnull, info.u1)
         };
-        if k_null || !barrier_expr_vars_ok(h, lhs)? || seen_contains_equal(h, seen, lhs)? {
+        if k_null || !barrier_expr_vars_ok(h, lhs)? || contains_equal(h, seen, lhs)? {
             return Ok(false);
         }
         seen.push(lhs);
@@ -185,7 +163,7 @@ fn barrier_quals_ok<H: CteBarrierHost>(
                 return Ok(false);
             }
             let v = h.var_info(info.u0);
-            if v.levelsup != 0 || v.varattno <= 0 || seen_contains_equal(h, &seen, info.u0)? {
+            if v.levelsup != 0 || v.varattno <= 0 || contains_equal(h, &seen, info.u0)? {
                 return Ok(false);
             }
             seen.push(info.u0);
@@ -251,7 +229,7 @@ fn barrier_post_agg_qual_ok<H: CteBarrierHost>(
     let lhs = h.unwrap_relabel(raw_lhs);
     if lhs.is_none()
         || (h.expr_flags(lhs)? & BAR_F_HAS_AGG) == 0
-        || seen_contains_equal(h, seen_post, lhs)?
+        || contains_equal(h, seen_post, lhs)?
     {
         return Ok(false);
     }
@@ -383,8 +361,8 @@ fn join_on_pure_equijoin<H: CteBarrierHost>(
         let lr = lrels.contains(&lv.varno) && rrels.contains(&rv.varno);
         let rl = rrels.contains(&lv.varno) && lrels.contains(&rv.varno);
         if lr == rl
-            || seen_contains_equal(h, &seen_vars, info.u0)?
-            || seen_contains_equal(h, &seen_vars, info.u1)?
+            || contains_equal(h, &seen_vars, info.u0)?
+            || contains_equal(h, &seen_vars, info.u1)?
         {
             return Ok(false);
         }

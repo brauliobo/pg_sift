@@ -329,16 +329,12 @@ fn trace_unique_for_key<H: PlanTailHost>(
     let ri = h.rte_info(rte)?;
     match ri.kind() {
         PT_RK_RELATION => {
-            if h.ext(
+            if h.ext2(
                 SR_EXT_REL_ATT_UNIQUE_NN,
                 ri.relid,
                 vd.varattno as i64 as u64,
                 0,
-                0,
-                &[],
-                &[],
-            )?[0]
-                != 0
+            )? != 0
             {
                 Ok(Some(ri.relid))
             } else {
@@ -755,7 +751,7 @@ fn analyze_shared_reduce<H: PlanTailHost>(
         state_aggs: Vec::new(),
         copies_col: 0,
     };
-    let exact_float = h.ext(SR_EXT_EXACT_FLOAT, 0, 0, 0, 0, &[], &[])?[0] != 0;
+    let exact_float = h.ext1(SR_EXT_EXACT_FLOAT, 0, 0)? != 0;
     let mut ok = true;
     collect_aggs(h, &mut sr, qi.target_list, exact_float, &mut ok)?;
     let hav = h.read_grouping(q)?[2];

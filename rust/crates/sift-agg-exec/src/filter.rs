@@ -58,6 +58,15 @@ pub fn init_active_mask(
     words
 }
 
+#[inline(always)]
+fn valid_word(all_valid: bool, valid: Option<&[u64]>, w: usize) -> u64 {
+    if all_valid {
+        u64::MAX
+    } else {
+        valid.map_or(0, |v| v[w])
+    }
+}
+
 /// Evaluates `IS NULL` / `IS NOT NULL` over `words` bitmap words.
 pub fn eval_null_pred_mask(
     words: usize,
@@ -73,13 +82,7 @@ pub fn eval_null_pred_mask(
         if rows == 0 {
             continue;
         }
-        let vv = if all_valid {
-            u64::MAX
-        } else {
-            valid.map_or(0, |v| v[w])
-        };
-        let vn = nan.map_or(0, |n| n[w]);
-        let vm = vv | vn;
+        let vm = valid_word(all_valid, valid, w) | nan.map_or(0, |n| n[w]);
         any[w] |= rows & if want_not_null { vm } else { !vm };
     }
 }
@@ -95,12 +98,7 @@ pub(crate) fn eval_valid_rows_mask(
     mut pred: impl FnMut(usize) -> bool,
 ) {
     for w in 0..words {
-        let vm = if all_valid {
-            u64::MAX
-        } else {
-            valid.map_or(0, |v| v[w])
-        };
-        let mut rows = (src_mask[w] & !any[w]) & vm;
+        let mut rows = (src_mask[w] & !any[w]) & valid_word(all_valid, valid, w);
         while rows != 0 {
             let bit = rows.trailing_zeros() as usize;
             rows &= rows - 1;
@@ -120,13 +118,24 @@ pub fn mark_all_valid_rows(
     any: &mut [u64; VEC_WORDS],
 ) {
     for w in 0..words {
-        let vm = if all_valid {
-            u64::MAX
-        } else {
-            valid.map_or(0, |v| v[w])
-        };
-        any[w] |= (src_mask[w] & !any[w]) & vm;
+        any[w] |= (src_mask[w] & !any[w]) & valid_word(all_valid, valid, w);
     }
+}
+
+#[inline(always)]
+fn eval_cmp_mask<T: Copy>(
+    words: usize,
+    all_valid: bool,
+    valid: Option<&[u64]>,
+    data: &[T],
+    op: u32,
+    src_mask: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
+    cmp: impl Fn(T) -> i32,
+) {
+    eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {
+        op_holds(op, cmp(data[r]))
+    });
 }
 
 /// Evaluates `col <op> rhs` for `i32` lane slices.
@@ -140,8 +149,8 @@ pub fn eval_i32_cmp_mask(
     src_mask: &[u64; VEC_WORDS],
     any: &mut [u64; VEC_WORDS],
 ) {
-    eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {
-        op_holds(op, cmp_i64(i64::from(data[r]), rhs))
+    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| {
+        cmp_i64(i64::from(x), rhs)
     });
 }
 
@@ -156,8 +165,8 @@ pub fn eval_i64_cmp_mask(
     src_mask: &[u64; VEC_WORDS],
     any: &mut [u64; VEC_WORDS],
 ) {
-    eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {
-        op_holds(op, cmp_i64(data[r], rhs))
+    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| {
+        cmp_i64(x, rhs)
     });
 }
 
@@ -172,8 +181,8 @@ pub fn eval_bool_cmp_mask(
     src_mask: &[u64; VEC_WORDS],
     any: &mut [u64; VEC_WORDS],
 ) {
-    eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {
-        op_holds(op, cmp_i64(i64::from(data[r]), rhs))
+    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| {
+        cmp_i64(i64::from(x), rhs)
     });
 }
 
@@ -188,8 +197,8 @@ pub fn eval_f64_cmp_mask(
     src_mask: &[u64; VEC_WORDS],
     any: &mut [u64; VEC_WORDS],
 ) {
-    eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {
-        op_holds(op, f8_cmp(data[r], rhs))
+    eval_cmp_mask(words, all_valid, valid, data, op, src_mask, any, |x| {
+        f8_cmp(x, rhs)
     });
 }
 

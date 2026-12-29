@@ -35,80 +35,51 @@ impl<'a> KllSpecCol<'a> {
     /// per-part column caps (`enforce_cap == true` matches `sift_kll_spec_parse`
     /// with `cols == NULL`; `false` matches `cols != NULL`).
     pub fn parse_spec(opt: &'a str, enforce_cap: bool) -> Result<Vec<Self>, SiftError> {
-        let b = opt.as_bytes();
-        let mut p = skip_blank(b, 0);
+        let mut cur = Cursor(opt);
+        cur.skip_ws();
         let mut cols: Vec<Self> = Vec::new();
         let mut nkll = 0usize;
 
-        while p < b.len() {
-            let kind_start = p;
-            while p < b.len() && is_name_char(b[p]) {
-                p += 1;
-            }
-            if p == kind_start {
+        while !cur.0.is_empty() {
+            let kind = cur.take_while(is_name_char);
+            if kind.is_empty() {
                 return Err(SiftError::syntax("expected hll(...) or kll(...)"));
             }
-            let kind = &b[kind_start..p];
-            let is_kll = kind == b"kll";
-            if !is_kll && kind != b"hll" {
-                return Err(SiftError::syntax("a sketch is hll(...) or kll(...)"));
-            }
-            p = skip_blank(b, p);
-            if b.get(p) != Some(&b'(') {
+            let is_kll = match kind {
+                "kll" => true,
+                "hll" => false,
+                _ => return Err(SiftError::syntax("a sketch is hll(...) or kll(...)")),
+            };
+            cur.skip_ws();
+            if !cur.eat('(') {
                 return Err(SiftError::syntax(
                     "a sketch kind is followed by its columns in parentheses",
                 ));
             }
-            p += 1;
             loop {
-                p = skip_blank(b, p);
-                let mut k = KLL_K_DEFAULT;
-                let quoted = b.get(p) == Some(&b'"');
-                let raw_name: &'a str;
-                if quoted {
-                    p += 1;
-                    let name_start = p;
-                    while p < b.len() && (b[p] != b'"' || b.get(p + 1) == Some(&b'"')) {
-                        p += if b[p] == b'"' { 2 } else { 1 };
-                    }
-                    if b.get(p) != Some(&b'"') || p == name_start {
-                        return Err(SiftError::syntax(
-                            "a quoted column name is not closed or is empty",
-                        ));
-                    }
-                    raw_name = &opt[name_start..p];
-                    p += 1;
+                cur.skip_ws();
+                let (raw_name, quoted) = if cur.eat('"') {
+                    let name = cur.take_quoted()?;
+                    (name, true)
                 } else {
-                    let name_start = p;
-                    while p < b.len() && is_name_char(b[p]) {
-                        p += 1;
-                    }
-                    if p == name_start {
+                    let name = cur.take_while(is_name_char);
+                    if name.is_empty() {
                         return Err(SiftError::syntax("expected a column name"));
                     }
-                    raw_name = &opt[name_start..p];
-                }
-                p = skip_blank(b, p);
-                if b.get(p) == Some(&b'(') {
+                    (name, false)
+                };
+                cur.skip_ws();
+                let k = if cur.eat('(') {
                     if is_kll {
-                        parse_param_k(b, &mut p, &mut k)
-                            .map_err(|msg| SiftError::syntax(msg.to_owned()))?;
+                        cur.parse_param_k()
+                            .map_err(|msg| SiftError::syntax(msg.to_owned()))?
                     } else {
-                        let mut depth = 0usize;
-                        while p < b.len() {
-                            if b[p] == b'(' {
-                                depth += 1;
-                            } else if b[p] == b')' {
-                                depth -= 1;
-                                if depth == 0 {
-                                    p += 1;
-                                    break;
-                                }
-                            }
-                            p += 1;
-                        }
+                        cur.skip_parens();
+                        KLL_K_DEFAULT
                     }
-                }
+                } else {
+                    KLL_K_DEFAULT
+                };
                 if cols
                     .iter()
                     .any(|c| c.is_kll == is_kll && c.raw_name == raw_name)
@@ -134,26 +105,22 @@ impl<'a> KllSpecCol<'a> {
                     is_kll,
                     quoted,
                 });
-                if is_kll {
-                    nkll += 1;
-                }
-                p = skip_blank(b, p);
-                if b.get(p) == Some(&b',') {
-                    p += 1;
+                nkll += usize::from(is_kll);
+                cur.skip_ws();
+                if cur.eat(',') {
                     continue;
                 }
-                if b.get(p) != Some(&b')') {
+                if !cur.eat(')') {
                     return Err(SiftError::syntax(
                         "a column list ends with a closing parenthesis",
                     ));
                 }
-                p += 1;
                 break;
             }
-            p = skip_blank(b, p);
-            if matches!(b.get(p), Some(b';' | b',')) {
-                p = skip_blank(b, p + 1);
-            } else if p < b.len() {
+            cur.skip_ws();
+            if cur.eat(';') || cur.eat(',') {
+                cur.skip_ws();
+            } else if !cur.0.is_empty() {
                 return Err(SiftError::syntax("sketches are separated by a semicolon"));
             }
         }
@@ -161,42 +128,86 @@ impl<'a> KllSpecCol<'a> {
     }
 }
 
-fn skip_blank(s: &[u8], mut i: usize) -> usize {
-    while i < s.len() && matches!(s[i], b' ' | b'\t' | b'\n' | b'\r') {
-        i += 1;
+struct Cursor<'a>(&'a str);
+
+impl<'a> Cursor<'a> {
+    fn skip_ws(&mut self) {
+        self.0 = self.0.trim_start_matches([' ', '\t', '\n', '\r']);
     }
-    i
+
+    fn eat(&mut self, ch: char) -> bool {
+        if let Some(rest) = self.0.strip_prefix(ch) {
+            self.0 = rest;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn take_while(&mut self, pred: impl Fn(u8) -> bool) -> &'a str {
+        let len = self.0.as_bytes().iter().take_while(|&&b| pred(b)).count();
+        let (head, tail) = self.0.split_at(len);
+        self.0 = tail;
+        head
+    }
+
+    fn take_quoted(&mut self) -> Result<&'a str, SiftError> {
+        let b = self.0.as_bytes();
+        let mut p = 0usize;
+        while p < b.len() && (b[p] != b'"' || b.get(p + 1) == Some(&b'"')) {
+            p += if b[p] == b'"' { 2 } else { 1 };
+        }
+        if b.get(p) != Some(&b'"') || p == 0 {
+            return Err(SiftError::syntax(
+                "a quoted column name is not closed or is empty",
+            ));
+        }
+        let name = &self.0[..p];
+        self.0 = &self.0[p + 1..];
+        Ok(name)
+    }
+
+    fn skip_parens(&mut self) {
+        let mut depth = 1usize;
+        for (i, b) in self.0.as_bytes().iter().enumerate() {
+            match b {
+                b'(' => depth += 1,
+                b')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        self.0 = &self.0[i + 1..];
+                        return;
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.0 = "";
+    }
+
+    fn parse_param_k(&mut self) -> Result<u16, &'static str> {
+        self.skip_ws();
+        if !self.eat('k') {
+            return Err("a column takes only the parameter k, as name(k=200)");
+        }
+        self.skip_ws();
+        if !self.eat('=') {
+            return Err("a column takes only the parameter k, as name(k=200)");
+        }
+        self.skip_ws();
+        let digits = self.take_while(|b| b.is_ascii_digit());
+        self.skip_ws();
+        if digits.is_empty() || digits.len() > 5 || !self.eat(')') {
+            return Err("k must be a number, as name(k=200)");
+        }
+        let v: u32 = digits.parse().unwrap_or(u32::MAX);
+        if v < u32::from(KLL_K_MIN) || v > u32::from(KLL_K_MAX) {
+            return Err("k must be between 64 and 1024");
+        }
+        Ok(v as u16)
+    }
 }
 
 fn is_name_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
-}
-
-fn parse_param_k(s: &[u8], pos: &mut usize, k: &mut u16) -> Result<(), &'static str> {
-    let mut p = skip_blank(s, *pos + 1);
-    if s.get(p) != Some(&b'k') {
-        return Err("a column takes only the parameter k, as name(k=200)");
-    }
-    p = skip_blank(s, p + 1);
-    if s.get(p) != Some(&b'=') {
-        return Err("a column takes only the parameter k, as name(k=200)");
-    }
-    p = skip_blank(s, p + 1);
-    let mut v = 0u32;
-    let mut digits = 0usize;
-    while p < s.len() && s[p].is_ascii_digit() {
-        v = v.saturating_mul(10).saturating_add(u32::from(s[p] - b'0'));
-        p += 1;
-        digits += 1;
-    }
-    p = skip_blank(s, p);
-    if digits == 0 || digits > 5 || s.get(p) != Some(&b')') {
-        return Err("k must be a number, as name(k=200)");
-    }
-    if v < u32::from(KLL_K_MIN) || v > u32::from(KLL_K_MAX) {
-        return Err("k must be between 64 and 1024");
-    }
-    *k = v as u16;
-    *pos = p + 1;
-    Ok(())
 }

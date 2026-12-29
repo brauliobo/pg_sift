@@ -3,9 +3,7 @@
 
 use crate::scope_plan::ScopeHost;
 
-use crate::scope_plan::ST_CUSTOMPATH;
-use crate::scope_plan::ST_GATHERPATH;
-use crate::scope_plan::ScopeHostExt;
+use crate::scope_plan::{ST_CUSTOMPATH, ST_GATHERPATH, ScopeHostExt};
 
 /// Cost model constants matching `sift-cost` and `src/agg/scope/path.c`.
 pub(crate) const SCOPE_OPEN_OPS: f64 = 40_000.0;
@@ -248,7 +246,7 @@ pub fn candidate_cost_total(read_total: f64, pages: f64, has_key_rows: bool, key
 
 /// Computes `sift_agg_scope_take_child` via [`ScopeHost`].
 pub fn run_take_child<H: ScopeHost>(h: &H, out_rel: u64, limit: f64) -> Result<u64, H::Error> {
-    let plist = h.ext0(PA_PATH_INFO, out_rel, 0, 0)?[0];
+    let plist = h.ext1(PA_PATH_INFO, out_rel)?;
     let n = h.slist_len(plist)?;
     let mut best = 0u64;
     let mut best_c = 0.0f64;
@@ -281,7 +279,7 @@ pub(crate) fn run_scope_sift_fallback<H: ScopeHost>(
     scope_cp: u64,
     max_cost: f64,
 ) -> Result<u64, H::Error> {
-    let plist = h.ext0(PA_PATH_INFO, out_rel, 0, 0)?[0];
+    let plist = h.ext1(PA_PATH_INFO, out_rel)?;
     let n = h.slist_len(plist)?;
     let mut best = 0u64;
     let mut best_cost = 0.0f64;
@@ -298,7 +296,7 @@ pub(crate) fn run_scope_sift_fallback<H: ScopeHost>(
         if (flags & 0xF) != 0xF || total >= max_cost {
             continue;
         }
-        let pk_ok = h.ext0(PA_PATH_INFO, scope_cp, cand, 4)?[0] != 0;
+        let pk_ok = h.ext_u64(PA_PATH_INFO, scope_cp, cand, 4)? != 0;
         if !pk_ok {
             continue;
         }
@@ -310,7 +308,7 @@ pub(crate) fn run_scope_sift_fallback<H: ScopeHost>(
     if best == 0 {
         return Ok(0);
     }
-    Ok(h.ext0(PA_COPY_PATH, best, 0, 0)?[0])
+    Ok(h.ext1(PA_COPY_PATH, best)?)
 }
 
 /// Matches `sift_agg_scope_out_has_summary_path`.
@@ -323,7 +321,7 @@ pub fn run_out_has_summary_path<H: ScopeHost>(h: &H, out_rel: u64) -> Result<boo
         return Ok(true);
     }
     let normal = f64::from_bits(st[1]);
-    let plist = h.ext0(PA_PATH_INFO, out_rel, 0, 0)?[0];
+    let plist = h.ext1(PA_PATH_INFO, out_rel)?;
     let n = h.slist_len(plist)?;
     for i in 0..n {
         let path = h.slist_nth(plist, i)?;
@@ -333,7 +331,7 @@ pub fn run_out_has_summary_path<H: ScopeHost>(h: &H, out_rel: u64) -> Result<boo
         if !is_scope_cp || (normal >= 0.0 && total >= normal) {
             continue;
         }
-        let is_scan = h.ext0(PA_UNPACK_IS_SCAN, path, 0, 0)?[0];
+        let is_scan = h.ext1(PA_UNPACK_IS_SCAN, path)?;
         if is_scan == 1 {
             return Ok(true);
         }
@@ -346,7 +344,7 @@ pub fn run_detach_summary_paths<H: ScopeHost>(h: &H, out_rel: u64) -> Result<(u6
     let st = h.ext0(PA_DETACH_STATE, out_rel, 0, 1)?;
     let prev_skip = st[0];
     let normal = f64::from_bits(st[1]);
-    let plist = h.ext0(PA_PATH_INFO, out_rel, 0, 0)?[0];
+    let plist = h.ext1(PA_PATH_INFO, out_rel)?;
     let n = h.slist_len(plist)?;
     let mut to_detach = Vec::new();
     let mut skip_preagg = false;
@@ -383,7 +381,7 @@ pub fn run_reattach_summary_paths<H: ScopeHost>(
     detached: u64,
     prev_skip: u64,
 ) -> Result<(), H::Error> {
-    let nan_float_sum = detached != 0 && h.ext0(PA_DETACH_STATE, root, out_rel, 3)?[0] != 0;
+    let nan_float_sum = detached != 0 && h.ext_u64(PA_DETACH_STATE, root, out_rel, 3)? != 0;
     let _ = h.ext0(PA_DETACH_STATE, prev_skip, 0, 2)?;
     let n = h.slist_len(detached)?;
     for i in 0..n {

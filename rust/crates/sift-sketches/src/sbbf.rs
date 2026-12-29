@@ -6,11 +6,8 @@
 //! - Block selection: `(((hash >> 32) * nblocks) >> 32)` (multiply-shift, arbitrary `nblocks >= 1`).
 //! - Word `j` bit: `1u32 << (((hash as u32).wrapping_mul(SBBF_SALT[j])) >> 27)`.
 
-use sift_abi::bytes::u32_at;
-use sift_abi::bytes::u64_at;
-use sift_abi::hash::SIFT_FIB64;
-use sift_abi::hash::fmix64;
-use sift_abi::hash::fold64;
+use sift_abi::bytes::{u32_at, u64_at};
+use sift_abi::hash::{SIFT_FIB64, fmix64, fold64};
 use sift_host::SiftError;
 
 /// Bytes per split block (256 bits, matching `SIFT_SBBF_BLOCK_BYTES`).

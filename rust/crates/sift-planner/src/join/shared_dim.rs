@@ -1,10 +1,9 @@
 //! Pure-Rust shared-dimension lookup cache, canonical PG `nodeToString` normalizer,
 //! and plan-canonicalization eligibility rules (`src/agg/join/shared_dim.c`).
 
-use crate::join::shape_plan::SAGG_J_ANTI_EQUI;
-use crate::join::shape_plan::SAGG_J_RANGE_ANTI;
-use crate::join::shape_plan::SAGG_J_RANGE_SEMI;
-use crate::join::shape_plan::SAGG_J_SEMI_EQUI;
+use crate::join::shape_plan::{
+    SAGG_J_ANTI_EQUI, SAGG_J_RANGE_ANTI, SAGG_J_RANGE_SEMI, SAGG_J_SEMI_EQUI,
+};
 use crate::star_run_plan::{star_is_period, star_preserves_dim};
 
 pub const SHARED_DIM_MAX_KEYS: usize = 8;
