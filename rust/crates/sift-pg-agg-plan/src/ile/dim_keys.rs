@@ -50,17 +50,15 @@ fn fact_key_list(
     let fw = native::rel_info_raw(fact as *mut _)?;
     let fact_id = fw[0] as u32;
     let br = u64_ptr::<c_void>(fw[6]);
-    for i in 0..list_len(br.cast_const().cast())? {
-        let cl = u64_ptr::<sift_abi::PgNode>(
-            native::restriction_raw(list_nth(br.cast_const().cast(), i)?)?[0],
-        );
-        let Some((v, arr, sa_opno, ic)) = saop_or_binary(cl.cast_const().cast())? else {
+    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
+        let cl = u64_ptr::<sift_abi::PgNode>(native::restriction_raw(item)?[0]);
+        let Some((v, arr, sa_opno, ic)) = saop_or_binary(cl.cast_const().cast()) else {
             continue;
         };
-        if node_tag(v)? != TAG_VAR {
+        if node_tag(v) != TAG_VAR {
             continue;
         }
-        let arr_ok = match node_tag(arr)? {
+        let arr_ok = match node_tag(arr) {
             TAG_CONST => (pg_fields::const_info(arr.cast()) >> 32) == 0,
             TAG_PARAM => (native_ast::param(arr.cast()) & 0xff) as u32 == PARAM_EXTERN,
             _ => false,
@@ -104,8 +102,7 @@ fn cheapest_index_path(
         cost = f64::from_bits(bw[2]);
     }
     let plist = u64_ptr::<c_void>(native::join_path_raw(0, rel, 0, 0, 0, 0, 0, 0, 0)?[2]);
-    for i in 0..list_len(plist.cast_const().cast())? {
-        let p = list_nth(plist.cast_const().cast(), i)?;
+    for p in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((plist).cast()) } {
         let pw = native::join_path_raw(2, p, 0, 0, 0, 0, 0, 0, 0)?;
         let p_cost = f64::from_bits(pw[4]);
         if (pw[0] & 3) == 0 && (!serial_plan(found)? || p_cost + extra < cost) {
@@ -154,8 +151,7 @@ pub unsafe fn sift_agg_dim_path(
         let d2 = native::join_path_raw(0, dim, 0, 0, 0, 0, 0, 0, 0)?;
         let mut best = u64_ptr::<c_void>(d2[4]);
         let plist = u64_ptr::<c_void>(d2[2]);
-        for i in 0..list_len(plist.cast_const().cast())? {
-            let p = list_nth(plist.cast_const().cast(), i)?;
+        for p in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((plist).cast()) {
             let pw = native::join_path_raw(2, p, 0, 0, 0, 0, 0, 0, 0)?;
             let b_cost = f64::from_bits(native::join_path_raw(2, best, 0, 0, 0, 0, 0, 0, 0)?[4]);
             if (pw[0] & 3) == 0
@@ -167,7 +163,7 @@ pub unsafe fn sift_agg_dim_path(
         let dw = native::rel_info_raw(dim as *mut _)?;
         let rte = native::rte_ptr(root as *mut _, dw[0])?;
         let rfl = native_ast::rte_flags(rte.cast())?;
-        if node_tag(best.cast_const().cast())? == TAG_INDEX_PATH
+        if node_tag(best.cast_const().cast()) == TAG_INDEX_PATH
             && (dw[3] & 1) != 0
             && (rfl & 0xff) as u32 == RTE_RELATION
             && ((rfl >> 16) & 1) == 0
@@ -204,8 +200,8 @@ pub unsafe fn sift_agg_dim_path(
                 continue;
             }
             let sa_args = u64_ptr::<sift_abi::PgNode>(native_ast::scalar_args(sa.cast()));
-            let col = list_nth(sa_args.cast_const().cast(), 0)?;
-            let arr_node = list_nth(sa_args.cast_const().cast(), 1)?;
+            let col = list_nth(sa_args.cast_const().cast(), 0);
+            let arr_node = list_nth(sa_args.cast_const().cast(), 1);
             if pg_fields::var_type(kk.cast()) != pg_fields::var_type(col.cast())
                 || pg_fields::var_collation(kk.cast()) != pg_fields::var_collation(col.cast())
             {
@@ -214,7 +210,7 @@ pub unsafe fn sift_agg_dim_path(
             let pair = native::expression_ptr(copy_object(kk.cast())?, 13, arr_node)?;
             let c = native::copy_index_ptr(sa.cast_mut(), 0, pair, ptr::null_mut(), 0)?;
             let cond = native::change_ptr(root, 8, c, 0)?;
-            if node_tag(arr_node)? == TAG_PARAM {
+            if node_tag(arr_node) == TAG_PARAM {
                 conds = list_append(conds, cond)?;
                 continue;
             }
@@ -239,8 +235,7 @@ pub unsafe fn sift_agg_dim_path(
                 let kk_coll = pg_fields::var_collation(kk.cast()) as u32;
                 let sa_opno = native_ast::scalar_op(sa.cast()) as u32;
                 let sa_coll = native_ast::scalar_collation(sa.cast()) as u32;
-                for i in 0..list_len(ixs.cast_const().cast())? {
-                    let ix = list_nth(ixs.cast_const().cast(), i)?;
+                for ix in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) {
                     let ix3 = native::index_info_raw(ix as *mut _)?;
                     let ix5 = native::join_path_raw(1, ix, 0, 0, 0, 0, 0, 0, 0)?;
                     if ix3[0] != u64::from(BTREE_AM_OID) || !index_complete_impl(ix)? {
@@ -309,7 +304,7 @@ fn foreign_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
-    match node_tag(n)? {
+    match node_tag(n) {
         TAG_PARAM => return Ok((native_ast::param(n.cast()) & 0xff) as u32 != PARAM_EXTERN),
         TAG_SUBPLAN | TAG_ALT_SUBPLAN | TAG_PLACEHOLDER_VAR => return Ok(true),
         _ => {}
@@ -350,11 +345,10 @@ fn nloops(
     let o_relids = native::join_path_raw(0, o_par, 0, 0, 0, 0, 0, 0, 0)?[7];
     let i_par = native::join_path_raw(2, i, 0, 0, 0, 0, 0, 0, 0)?[7];
     let i_plist = u64_ptr::<c_void>(native::join_path_raw(0, i_par, 0, 0, 0, 0, 0, 0, 0)?[2]);
-    for k in 0..list_len(i_plist.cast_const().cast())? {
-        let p = list_nth(i_plist.cast_const().cast(), k)?;
+    for p in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((i_plist).cast()) } {
         let pw = native::join_path_raw(2, p, 0, 0, 0, 0, 0, 0, 0)?;
         if (pw[0] & 1) != 0
-            && matches!(node_tag(p)?, TAG_INDEX_PATH | TAG_BITMAP_HEAP_PATH)
+            && matches!(node_tag(p), TAG_INDEX_PATH | TAG_BITMAP_HEAP_PATH)
             && native::expression_bool(pw[6] as usize as *mut sift_abi::PgNode, 7, o_relids)?
         {
             let nl = native::join_path_ptr(7, root, jr, o, p, 0, 0, 0, 0)?;
@@ -372,8 +366,7 @@ pub unsafe fn sift_agg_dim_join_paths(
 ) -> Result<*mut PgList, sift_host::SiftError> {
     let mut ps: *mut PgList = ptr::null_mut();
     let plist = u64_ptr::<c_void>(native::join_path_raw(0, jrel, 0, 0, 0, 0, 0, 0, 0)?[2]);
-    for i in 0..list_len(plist.cast_const().cast())? {
-        let p = list_nth(plist.cast_const().cast(), i)?;
+    for p in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((plist).cast()) } {
         if (native::join_path_raw(2, p, 0, 0, 0, 0, 0, 0, 0)?[0] & 1) == 0 {
             ps = list_append(ps, p)?;
         }
@@ -459,10 +452,10 @@ pub unsafe fn sift_agg_dim_keys_join(
         let fbr = u64_ptr::<c_void>(fw[6]);
         let mut quals: *mut PgList = ptr::null_mut();
         let mut ok = true;
-        for i in 0..list_len(fbr.cast_const().cast())? {
-            let cl = u64_ptr::<c_void>(
-                native::restriction_raw(list_nth(fbr.cast_const().cast(), i)?)?[0],
-            );
+        for item in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((fbr).cast()) }
+        {
+            let cl = u64_ptr::<c_void>(native::restriction_raw(item)?[0]);
             let c = copy_object(cl.cast_const().cast())?;
             if foreign_walk(c)? || native_ast::volatile(c.cast())? != 0 {
                 ok = false;
@@ -532,21 +525,19 @@ pub unsafe fn sift_agg_dim_keys_plan(
     root: *mut sift_abi::HostPlannerInfo,
     dim_paths: *const PgList,
 ) -> Result<(), sift_host::SiftError> {
-    for i in 0..list_len(dim_paths.cast())? {
-        let path = list_nth(dim_paths.cast(), i)?;
+    for path in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((dim_paths).cast()) }
+    {
         let rel = u64_ptr::<c_void>(native::join_path_raw(2, path, 0, 0, 0, 0, 0, 0, 0)?[7]);
         let rw = fields::relation((rel).cast());
         if rw[3] != u64::from(RTE_RELATION) || rw[2] == 0 {
             continue;
         }
         let br = u64_ptr::<c_void>(rw[4]);
-        let last_ri = list_nth(
-            br.cast_const().cast(),
-            list_len(br.cast_const().cast())? - 1,
-        )?;
+        let last_ri = list_nth(br.cast_const().cast(), list_len(br.cast_const().cast()) - 1);
         let cl = u64_ptr::<c_void>(native::restriction_raw(last_ri as *mut _)?[0]);
         let sa_args = u64_ptr::<sift_abi::PgNode>(native_ast::scalar_args(cl.cast()));
-        let prm = list_nth(sa_args.cast_const().cast(), 1)?;
+        let prm = list_nth(sa_args.cast_const().cast(), 1);
         leaf::init_plan(root, rw[2], prm)?;
     }
     Ok(())
@@ -555,8 +546,8 @@ fn find_tlist_expr(
     tl: *const PgList,
     e: *const sift_abi::PgNode,
 ) -> Result<Option<i32>, SiftError> {
-    for i in 0..list_len(tl.cast())? {
-        let te = list_nth(tl.cast(), i)?;
+    for i in 0..list_len(tl.cast()) {
+        let te = list_nth(tl.cast(), i);
         let te_ex = pg_fields::target_expr(te.cast()).cast::<c_void>();
         if nodes_equal(te_ex.cast_const().cast(), e)? {
             return Ok(Some(i + 1));
@@ -575,14 +566,14 @@ fn push_key_to_leaves(
     }
     let pw = native::state_raw(plan, 0, 0, ptr::null_mut(), 0)?;
     let tl = u64_ptr::<c_void>(pw[0]);
-    if col_idx <= 0 || col_idx > list_len(tl.cast_const().cast())? {
+    if col_idx <= 0 || col_idx > list_len(tl.cast_const().cast()) {
         return Ok(false);
     }
-    let tle = list_nth(tl.cast_const().cast(), col_idx - 1)?;
+    let tle = list_nth(tl.cast_const().cast(), col_idx - 1);
     let tle_ex = pg_fields::target_expr(tle.cast()).cast::<c_void>();
     let lt = u64_ptr::<c_void>(pw[1]);
     let rt = u64_ptr::<c_void>(pw[2]);
-    match node_tag(plan)? {
+    match node_tag(plan) {
         DIM_TAG_SUBQUERY_SCAN => {
             let sub = native::state_ptr(plan, 1, 0, ptr::null_mut(), 0)?;
             push_key_to_leaves(sub, col_idx, fact, fatt)
@@ -592,8 +583,10 @@ fn push_key_to_leaves(
         DIM_TAG_APPEND => {
             let aps = native::state_ptr(plan, 1, 0, ptr::null_mut(), 0)?;
             let mut any = false;
-            for i in 0..list_len(aps)? {
-                any |= push_key_to_leaves(list_nth(aps, i)?, col_idx, fact, fatt)?;
+            for item in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((aps).cast()) }
+            {
+                any |= push_key_to_leaves(item, col_idx, fact, fatt)?;
             }
             Ok(any)
         }
@@ -602,7 +595,7 @@ fn push_key_to_leaves(
             if jt != JOIN_INNER && jt != JOIN_SEMI {
                 return Ok(false);
             }
-            if node_tag(tle_ex.cast_const().cast())? == TAG_VAR {
+            if node_tag(tle_ex.cast_const().cast()) == TAG_VAR {
                 let vv = pg_fields::var_info(tle_ex.cast());
                 let vno = (vv & 0xffff) as u32;
                 let vatt = ((vv >> 16) & 0xffff) as i16;
@@ -639,14 +632,14 @@ fn push_key_to_leaves(
             let sa = fact_key_list(fact, fatt)?;
             if !sa.is_null() {
                 let sa_args = u64_ptr::<sift_abi::PgNode>(native_ast::scalar_args(sa.cast()));
-                let a0 = list_nth(sa_args.cast_const().cast(), 0)?;
+                let a0 = list_nth(sa_args.cast_const().cast(), 0);
                 if dt == pg_fields::var_type(a0.cast()) as u32
                     && dc == pg_fields::var_collation(a0.cast()) as u32
                 {
                     let pair = native::expression_ptr(
                         copy_object(tle_ex.cast_const().cast())?,
                         13,
-                        copy_object(list_nth(sa_args.cast_const().cast(), 1)?)?,
+                        copy_object(list_nth(sa_args.cast_const().cast(), 1))?,
                     )?;
                     ex = native::copy_index_ptr(sa.cast_mut(), 0, pair, ptr::null_mut(), 0)?;
                 }
@@ -655,16 +648,16 @@ fn push_key_to_leaves(
                 let fw = native::rel_info_raw(fact as *mut _)?;
                 let fid = fw[0] as u32;
                 let fbr = u64_ptr::<c_void>(fw[6]);
-                for i in 0..list_len(fbr.cast_const().cast())? {
-                    let cl = u64_ptr::<c_void>(
-                        native::restriction_raw(list_nth(fbr.cast_const().cast(), i)?)?[0],
-                    );
-                    let Some((l, r, _, _)) = opexpr_binary(cl.cast_const().cast())? else {
+                for item in unsafe {
+                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((fbr).cast())
+                } {
+                    let cl = u64_ptr::<c_void>(native::restriction_raw(item)?[0]);
+                    let Some((l, r, _, _)) = opexpr_binary(cl.cast_const().cast()) else {
                         continue;
                     };
-                    let (v, k) = if node_tag(l)? == TAG_VAR && node_tag(r)? == TAG_CONST {
+                    let (v, k) = if node_tag(l) == TAG_VAR && node_tag(r) == TAG_CONST {
                         (l, r)
-                    } else if node_tag(r)? == TAG_VAR && node_tag(l)? == TAG_CONST {
+                    } else if node_tag(r) == TAG_VAR && node_tag(l) == TAG_CONST {
                         (r, l)
                     } else {
                         continue;
@@ -755,9 +748,9 @@ pub unsafe extern "C" fn sift_agg_dim_keys_filter(
             }
             let ex = &*x;
             let nd = ex.ndims.clamp(0, 16) as usize;
-            let np = list_len(custom_plans.cast())?;
+            let np = list_len(custom_plans.cast());
             for d in 0..(np.max(0) as usize).min(nd) {
-                let plan = list_nth(custom_plans.cast(), d as i32)?;
+                let plan = list_nth(custom_plans.cast(), d as i32);
                 let xd = &ex.dim[d];
                 if (xd.mode != SAGG_J_SEMI_EQUI && xd.mode != SAGG_J_INNER_EQUI) || xd.probed {
                     continue;

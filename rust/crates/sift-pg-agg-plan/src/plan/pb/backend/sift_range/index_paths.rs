@@ -4,9 +4,10 @@ use crate::plan::consts;
 use crate::plan::host::client::{fd_get, fd_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::pack;
 use crate::plan::host::snapshot;
-use crate::plan::host::{inspect, invoke, operations, pg};
+use crate::plan::host::{inspect, operations, pg};
 use core::ffi::c_void;
 use sift_abi::PgList;
+use sift_pg_base::pg::pg_try_call;
 pub fn add_relation_paths(
     root: *mut sift_abi::PgNode,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -14,7 +15,7 @@ pub fn add_relation_paths(
     rti: u64,
 ) -> Result<(), SiftError> {
     crate::ile::sip_plan::sip_rel_paths_impl(root.cast(), rel.cast(), rte.cast())?;
-    invoke::void_ptr_ptr_u32_ptr(
+    crate::plan::host::invoke::void_ptr_ptr_u32_ptr(
         sift_agg_col_scan_rel_paths as *mut sift_abi::PgNode,
         root,
         rel.cast(),
@@ -58,11 +59,13 @@ pub fn can_use_index(
 ) -> Result<u64, SiftError> {
     let [rt, rl, ix, sp] = [root, rel.cast(), index.cast(), spec];
     let ops = if !ix.is_null() && fd_get(ix, FD_INDEXOPTINFO_HYPOTHETICAL) == 0 {
-        invoke::ptr_u32_bool(
-            sift_store_ops_for_oid as *mut sift_abi::PgNode,
-            fd_get(ix, FD_INDEXOPTINFO_INDEXOID),
-            0,
-        )?
+        unsafe {
+            pg_try_call(|| {
+                (sift_store_ops_for_oid((fd_get(ix, FD_INDEXOPTINFO_INDEXOID)) as u32, false))
+                    .cast_mut()
+                    .cast::<sift_abi::PgNode>()
+            })
+        }?
     } else {
         ptr::null_mut()
     };
@@ -91,11 +94,23 @@ pub fn index_selectivity(
     clauses: *mut PgList,
 ) -> Result<f64, SiftError> {
     let ioid = fd_get(index.cast(), FD_INDEXOPTINFO_INDEXOID);
-    let ops = invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut sift_abi::PgNode, ioid, 0)?;
+    let ops = unsafe {
+        pg_try_call(|| {
+            (sift_store_ops_for_oid((ioid) as u32, false))
+                .cast_mut()
+                .cast::<sift_abi::PgNode>()
+        })
+    }?;
     bridge::tail::answer_fraction(ops, spec, clauses, ioid)
 }
 pub fn range_prune(quals: *mut sift_abi::PgNode, index_id: u64) -> Result<f64, SiftError> {
-    let ops = invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut sift_abi::PgNode, index_id, 0)?;
+    let ops = unsafe {
+        pg_try_call(|| {
+            (sift_store_ops_for_oid((index_id) as u32, false))
+                .cast_mut()
+                .cast::<sift_abi::PgNode>()
+        })
+    }?;
     bridge::tail::prune_fraction(ops, quals, index_id)
 }
 #[derive(Debug, Default)]
@@ -145,11 +160,13 @@ pub fn open_flags(
     })
 }
 pub fn cached_open(relid: u64, is_table: u64) -> Result<u64, SiftError> {
-    let ops = invoke::ptr_u32_bool(
-        sift_store_ops_for_oid as *mut sift_abi::PgNode,
-        relid,
-        u64::from(is_table != 0),
-    )?;
+    let ops = unsafe {
+        pg_try_call(|| {
+            (sift_store_ops_for_oid((relid) as u32, is_table != 0))
+                .cast_mut()
+                .cast::<sift_abi::PgNode>()
+        })
+    }?;
     let features = inspect::features(ops);
     Ok(if (features.scope & 4) != 0 {
         let ins = [relid];
@@ -254,7 +271,7 @@ pub fn plan_index(plan: *mut sift_abi::PgNode) -> Result<PlanIndexResult, SiftEr
 }
 pub fn visible_blocks(relid: u64) -> Result<f64, SiftError> {
     let rel = pg::table_open(relid, sift_pg_base::pg::LockMode::NO_LOCK)?;
-    let result = invoke::u32_ptr(sift_vis_nblocks as *mut sift_abi::PgNode, rel)? as f64;
+    let result = unsafe { pg_try_call(|| u64::from(sift_vis_nblocks(rel.cast()))) }? as f64;
     pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK)?;
     Ok(result)
 }
@@ -262,7 +279,13 @@ pub fn leading_attribute(index: *mut sift_abi::HostIndexOptInfo) -> Result<i64, 
     let ioid = fd_get(index.cast(), FD_INDEXOPTINFO_INDEXOID);
     let nc = fd_get(index.cast(), FD_INDEXOPTINFO_NCOLUMNS);
     let ik = fd_ptr(index.cast(), FD_INDEXOPTINFO_INDEXKEYS);
-    let ops = invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut sift_abi::PgNode, ioid, 0)?;
+    let ops = unsafe {
+        pg_try_call(|| {
+            (sift_store_ops_for_oid((ioid) as u32, false))
+                .cast_mut()
+                .cast::<sift_abi::PgNode>()
+        })
+    }?;
     let features = inspect::features(ops);
     let mut res = 0i64;
     if (features.order & (1 << 10)) != 0 {
@@ -430,7 +453,7 @@ pub fn read_columns(
     } else {
         m
     };
-    let bq = invoke::ptr_ptr_ptr(
+    let bq = crate::plan::host::invoke::ptr_ptr_ptr(
         sift_agg_bq_pg_clauses as *mut sift_abi::PgNode,
         index.cast(),
         quals,
@@ -460,7 +483,7 @@ pub fn cardinality_leaf(column: i64, index_id: u64) -> Result<i64, SiftError> {
     )?))
 }
 pub fn table_lead(relid: u64) -> Result<i64, SiftError> {
-    Ok(invoke::i16_u32(sift_agg_table_lead as *mut sift_abi::PgNode, relid)? as i64)
+    Ok(unsafe { pg_try_call(|| (sift_agg_table_lead((relid) as u32)) as i64 as u64) }? as i64)
 }
 pub fn may_own(access_method: u64) -> Result<u64, SiftError> {
     Ok(u64::from(sift_store_ops_may_own(
@@ -493,19 +516,21 @@ pub fn granule_cells(
     spec: *mut sift_abi::PgNode,
     rows: f64,
 ) -> Result<f64, SiftError> {
-    Ok(f64::from_bits(invoke::f64_ptr_ptr_ptr_f64(
-        sift_agg_preagg_granule_cells as *mut sift_abi::PgNode,
-        view,
-        index.cast(),
-        spec,
-        rows.to_bits(),
-    )?))
+    Ok(f64::from_bits(
+        crate::plan::host::invoke::f64_ptr_ptr_ptr_f64(
+            sift_agg_preagg_granule_cells as *mut sift_abi::PgNode,
+            view,
+            index.cast(),
+            spec,
+            rows.to_bits(),
+        )?,
+    ))
 }
 pub fn base_clauses(
     index: *mut sift_abi::HostIndexOptInfo,
     quals: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr(
+    Ok(crate::plan::host::invoke::ptr_ptr_ptr(
         sift_agg_bq_pg_clauses as *mut sift_abi::PgNode,
         index.cast(),
         quals,

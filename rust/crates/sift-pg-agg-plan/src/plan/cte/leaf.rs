@@ -25,9 +25,8 @@ pub fn fd_ptr<T>(p: *const T, id: u16) -> *mut sift_abi::PgNode {
 }
 
 #[inline]
-pub fn fd_set_ptr<T, U>(p: *mut T, id: u16, v: *mut U) -> Result<(), SiftError> {
+pub fn fd_set_ptr<T, U>(p: *mut T, id: u16, v: *mut U) {
     ap_host::fd_set_ptr(p.cast(), id, v);
-    Ok(())
 }
 
 #[inline]
@@ -36,9 +35,8 @@ pub fn fd_get<T>(p: *const T, id: u16) -> u64 {
 }
 
 #[inline]
-pub fn fd_set<T>(p: *mut T, id: u16, v: u64) -> Result<(), SiftError> {
+pub fn fd_set<T>(p: *mut T, id: u16, v: u64) {
     ap_host::fd_set(p.cast(), id, v);
-    Ok(())
 }
 
 /// Returns `(raw_node_tag, node_kind_ext, plan_kind)`.

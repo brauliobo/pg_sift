@@ -5,13 +5,14 @@ use crate::plan::host::client::{
 };
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
 use crate::plan::host::fields::*;
-use crate::plan::host::{inlines, invoke};
+use crate::plan::host::inlines;
 use crate::plan::host::{operations, pg};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::float4;
+use sift_pg_base::pg::pg_try_call;
 #[repr(C)]
 struct NullableDatum {
     value: u64,
@@ -98,50 +99,41 @@ unsafe extern "C" {
     fn DeleteExpandedObject(d: u64);
     fn repalloc_extended(p: *mut c_void, sz: usize, flags: c_int) -> *mut c_void;
 }
-fn hbytes_room(b: *mut ApHugeBytes, more: usize) -> Result<*mut u8, SiftError> {
-    let hb = unsafe { &mut *b };
-    let need = hb.len + more;
-    if need > hb.cap {
-        let mut ncap = hb.cap.max(1024);
-        while ncap < need {
-            ncap = if ncap <= usize::MAX / 2 {
-                ncap * 2
+impl ApHugeBytes {
+    fn room(&mut self, more: usize) -> Result<*mut u8, SiftError> {
+        let need = self.len + more;
+        if need > self.cap {
+            let mut ncap = self.cap.max(1024);
+            while ncap < need {
+                ncap = if ncap <= usize::MAX / 2 {
+                    ncap * 2
+                } else {
+                    need
+                };
+            }
+            self.cap = ncap;
+            self.buf = if self.buf.is_null() {
+                unsafe {
+                    pg_try_call(|| MemoryContextAllocExtended(self.cx.cast(), ncap, 1).cast::<u8>())
+                }?
             } else {
-                need
+                unsafe { pg_try_call(|| repalloc_extended(self.buf.cast(), ncap, 1).cast::<u8>()) }?
             };
         }
-        hb.cap = ncap;
-        hb.buf = if hb.buf.is_null() {
-            invoke::ptr_ptr_size_int(
-                MemoryContextAllocExtended as *mut PgNode,
-                hb.cx.cast(),
-                ncap as u64,
-                1,
-            )?
-            .cast()
+        Ok(if self.buf.is_null() {
+            ptr::null_mut()
         } else {
-            invoke::ptr_ptr_size_int(
-                repalloc_extended as *mut PgNode,
-                hb.buf.cast(),
-                ncap as u64,
-                1,
-            )?
-            .cast()
-        };
+            unsafe { self.buf.add(self.len) }
+        })
     }
-    Ok(if hb.buf.is_null() {
-        ptr::null_mut()
-    } else {
-        unsafe { hb.buf.add(hb.len) }
-    })
-}
-fn hbytes_put(b: *mut ApHugeBytes, src: *const u8, n: usize) -> Result<(), SiftError> {
-    if n > 0 {
-        let dst = hbytes_room(b, n)?;
-        unsafe { ptr::copy_nonoverlapping(src, dst, n) };
+    fn put(&mut self, src: *const u8, n: usize) -> Result<(), SiftError> {
+        if n > 0 {
+            let dst = self.room(n)?;
+            unsafe { ptr::copy_nonoverlapping(src, dst, n) };
+        }
+        self.len += n;
+        Ok(())
     }
-    unsafe { (*b).len += n };
-    Ok(())
 }
 #[inline]
 fn fc_set_arg(fc: *mut PgNode, idx: usize, val: u64, isnull: bool) {
@@ -261,40 +253,53 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             ];
             let (init_txt, init_null) = (cat.kind as u64, cat.index != 0);
             let (aggregate, function) = (cat.object_aggregate as u64, cat.object_function as u64);
-            let uid = invoke::u32(GetUserId as *mut PgNode)?;
-            let ar0 =
-                invoke::int_u32_u32_u32_u32(object_aclcheck as *mut PgNode, 1255, fnoid, uid, 128)?
-                    as i64;
+            let uid = unsafe { pg_try_call(|| (GetUserId()) as u64) }?;
+            let ar0 = unsafe {
+                pg_try_call(|| {
+                    (object_aclcheck((1255) as u32, (fnoid) as u32, (uid) as u32, (128) as u32))
+                        as i64 as u64
+                })
+            }? as i64;
             if ar0 != 0 {
-                let nm = invoke::ptr_u32(get_func_name as *mut PgNode, fnoid)?;
-                invoke::void_int_int_ptr(aclcheck_error as *mut PgNode, ar0 as u64, aggregate, nm)?;
+                let nm = unsafe {
+                    pg_try_call(|| (get_func_name((fnoid) as u32)).cast::<sift_abi::PgNode>())
+                }?;
+                unsafe {
+                    pg_try_call(|| {
+                        aclcheck_error((ar0 as u64) as i32, (aggregate) as i32, nm.cast());
+                    })
+                }?;
             }
             for f in [tfn_id, ffn] {
                 if f != 0 {
-                    let ar = invoke::int_u32_u32_u32_u32(
-                        object_aclcheck as *mut PgNode,
-                        1255,
-                        f,
-                        owner,
-                        128,
-                    )? as i64;
+                    let ar = unsafe {
+                        pg_try_call(|| {
+                            (object_aclcheck(
+                                (1255) as u32,
+                                (f) as u32,
+                                (owner) as u32,
+                                (128) as u32,
+                            )) as i64 as u64
+                        })
+                    }? as i64;
                     if ar != 0 {
-                        let nm = invoke::ptr_u32(get_func_name as *mut PgNode, f)?;
-                        invoke::void_int_int_ptr(
-                            aclcheck_error as *mut PgNode,
-                            ar as u64,
-                            function,
-                            nm,
-                        )?;
+                        let nm = unsafe {
+                            pg_try_call(|| (get_func_name((f) as u32)).cast::<sift_abi::PgNode>())
+                        }?;
+                        unsafe {
+                            pg_try_call(|| {
+                                aclcheck_error((ar as u64) as i32, (function) as i32, nm.cast());
+                            })
+                        }?;
                     }
                 }
             }
             let mut in_t = [0u32; 100];
-            let n_a = invoke::int_ptr_ptr(
-                get_aggregate_argtypes as *mut PgNode,
-                ref_p.cast(),
-                in_t.as_mut_ptr().cast(),
-            )? as i64;
+            let n_a = unsafe {
+                pg_try_call(|| {
+                    (get_aggregate_argtypes(ref_p.cast(), in_t.as_mut_ptr().cast())) as i64 as u64
+                })
+            }? as i64;
             let nargs = list_length(u2p(args).cast()) as i64;
             let ndirect = list_length(u2p(adir).cast()) as i64;
             let spec_j =
@@ -304,13 +309,16 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             let hyp = (akind as u8) == b'h';
             let distinct = adist != 0;
             let sorted = ordered || distinct || aord != 0;
-            let tty = invoke::u32_u32_u32_ptr_int(
-                resolve_aggregate_transtype as *mut PgNode,
-                fnoid,
-                ag_tty,
-                in_t.as_ptr().cast_mut().cast(),
-                n_a as u64,
-            )?;
+            let tty = unsafe {
+                pg_try_call(|| {
+                    (resolve_aggregate_transtype(
+                        (fnoid) as u32,
+                        (ag_tty) as u32,
+                        in_t.as_ptr().cast_mut().cast(),
+                        (n_a as u64) as i32,
+                    )) as u64
+                })
+            }?;
             let t_ti = pg::type_layout(tty as u32)?;
             let r_ti = pg::type_layout(aty as u32)?;
             fd_set(nga, FD_AGGGENAGG_J, j as u64);
@@ -330,19 +338,22 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             fd_set(nga, FD_AGGGENAGG_RBYVAL, r_ti.byval);
             fd_set(nga, FD_AGGGENAGG_NDIRECT, ndirect as u64);
             let mut e: *mut PgNode = ptr::null_mut();
-            invoke::void_ptr_int_int_bool_u32_u32_u32_u32_ptr_ptr(
-                build_aggregate_transfn_expr as *mut PgNode,
-                in_t.as_ptr().cast_mut().cast(),
-                n_a as u64,
-                ndirect as u64,
-                u64::from(avar != 0),
-                tty,
-                icoll,
-                tfn_id,
-                0,
-                (&raw mut e).cast(),
-                ptr::null_mut(),
-            )?;
+            unsafe {
+                pg_try_call(|| {
+                    build_aggregate_transfn_expr(
+                        in_t.as_ptr().cast_mut().cast(),
+                        (n_a as u64) as i32,
+                        (ndirect as u64) as i32,
+                        avar != 0,
+                        (tty) as u32,
+                        (icoll) as u32,
+                        (tfn_id) as u32,
+                        (0) as u32,
+                        (&raw mut e).cast(),
+                        ptr::null_mut(),
+                    );
+                })
+            }?;
             let tfc = gen_init_fn(
                 tfn_id,
                 e,
@@ -358,16 +369,19 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             fd_set_ptr(nga, FD_AGGGENAGG_PERTRANS_AGGREF, ref_p);
             if ffn != 0 {
                 let nfinal = if fextra != 0 { n_a + 1 } else { ndirect + 1 };
-                invoke::void_ptr_int_u32_u32_u32_u32_ptr(
-                    build_aggregate_finalfn_expr as *mut PgNode,
-                    in_t.as_ptr().cast_mut().cast(),
-                    nfinal as u64,
-                    tty,
-                    aty,
-                    icoll,
-                    ffn,
-                    (&raw mut e).cast(),
-                )?;
+                unsafe {
+                    pg_try_call(|| {
+                        build_aggregate_finalfn_expr(
+                            in_t.as_ptr().cast_mut().cast(),
+                            (nfinal as u64) as i32,
+                            (tty) as u32,
+                            (aty) as u32,
+                            (icoll) as u32,
+                            (ffn) as u32,
+                            (&raw mut e).cast(),
+                        );
+                    })
+                }?;
                 let ffc = gen_init_fn(
                     ffn,
                     e,
@@ -393,45 +407,55 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                 fd_set_ptr(nga, FD_AGGGENAGG_CFC, cfc);
             }
             if sfn != 0 {
-                invoke::void_u32_ptr(
-                    build_aggregate_serialfn_expr as *mut PgNode,
-                    sfn,
-                    (&raw mut e).cast(),
-                )?;
+                unsafe {
+                    pg_try_call(|| {
+                        build_aggregate_serialfn_expr((sfn) as u32, (&raw mut e).cast());
+                    })
+                }?;
                 let sfc = gen_init_fn(sfn, e, fd_addr(nga, FD_AGGGENAGG_SERIALFN), 1, 0, gas)?;
-                invoke::void_u32_ptr(
-                    build_aggregate_deserialfn_expr as *mut PgNode,
-                    dfn,
-                    (&raw mut e).cast(),
-                )?;
+                unsafe {
+                    pg_try_call(|| {
+                        build_aggregate_deserialfn_expr((dfn) as u32, (&raw mut e).cast());
+                    })
+                }?;
                 let dfc = gen_init_fn(dfn, e, fd_addr(nga, FD_AGGGENAGG_DESERIALFN), 2, 0, gas)?;
                 fd_set_ptr(nga, FD_AGGGENAGG_SFC, sfc);
                 fd_set_ptr(nga, FD_AGGGENAGG_DFC, dfc);
             }
             if !init_null {
                 let (mut infn, mut iop) = (0u32, 0u32);
-                invoke::void_u32_ptr_ptr(
-                    getTypeInputInfo as *mut PgNode,
-                    tty,
-                    (&raw mut infn).cast(),
-                    (&raw mut iop).cast(),
-                )?;
-                let cs = invoke::ptr_ptr(
-                    text_to_cstring as *mut PgNode,
-                    init_txt as usize as *mut PgNode,
-                )?;
-                let iv = invoke::u64_u32_ptr_u32_i32(
-                    OidInputFunctionCall as *mut PgNode,
-                    u64::from(infn),
-                    cs,
-                    u64::from(iop),
-                    (-1i64) as u64,
-                )?;
+                unsafe {
+                    pg_try_call(|| {
+                        getTypeInputInfo(
+                            (tty) as u32,
+                            (&raw mut infn).cast(),
+                            (&raw mut iop).cast(),
+                        );
+                    })
+                }?;
+                let cs = unsafe {
+                    pg_try_call(|| {
+                        (text_to_cstring((init_txt as usize as *mut PgNode).cast()))
+                            .cast::<sift_abi::PgNode>()
+                    })
+                }?;
+                let iv = unsafe {
+                    pg_try_call(|| {
+                        (OidInputFunctionCall(
+                            (u64::from(infn)) as u32,
+                            cs.cast(),
+                            (u64::from(iop)) as u32,
+                            ((-1i64) as u64) as i32,
+                        )) as u64
+                    })
+                }?;
                 fd_set(nga, FD_AGGGENAGG_INITVAL, iv);
             }
             let dir = pg::alloc_zero((ndirect.max(1) as u64) * 8)?;
             let dirnull = pg::alloc_zero(ndirect.max(1) as u64)?;
-            let ec = invoke::ptr(CreateStandaloneExprContext as *mut PgNode)?;
+            let ec = unsafe {
+                pg_try_call(|| (CreateStandaloneExprContext()).cast::<sift_abi::PgNode>())
+            }?;
             fd_set_ptr(nga, FD_AGGGENAGG_DIR, dir);
             fd_set_ptr(nga, FD_AGGGENAGG_DIRNULL, dirnull);
             fd_set_ptr(nga, FD_AGGGENAGG_CX, ec);
@@ -498,7 +522,11 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     };
                     operations::pg_star_build(&mut ea)?;
                     if ea.final_fn != 0 {
-                        invoke::void_u64(DeleteExpandedObject as *mut PgNode, ov)?;
+                        unsafe {
+                            pg_try_call(|| {
+                                DeleteExpandedObject(ov);
+                            })
+                        }?;
                     } else {
                         let _ = pg::free(u2p(ov))?;
                     }
@@ -568,33 +596,39 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                 if !sfc.is_null() {
                     fc_set_arg(sfc, 0, a.final_fn, false);
                     let (raw, _) = gen_invoke(gn.cast(), ga.cast(), sfc, false, false)?;
-                    let r = invoke::ptr_ptr(
-                        pg_detoast_datum_packed as *mut PgNode,
-                        raw as usize as *mut PgNode,
-                    )?;
+                    let r = unsafe {
+                        pg_try_call(|| {
+                            (pg_detoast_datum_packed((raw as usize as *mut PgNode).cast()))
+                                .cast::<sift_abi::PgNode>()
+                        })
+                    }?;
                     let len = varsize_any(r.cast()) as u32;
-                    hbytes_put(buf, (&raw const len).cast(), 4)?;
-                    hbytes_put(buf, r.cast(), len as usize)?;
+                    let hb = unsafe { &mut *buf };
+                    hb.put((&raw const len).cast(), 4)?;
+                    hb.put(r.cast(), len as usize)?;
                 } else {
-                    let sz = invoke::size_u64_bool_bool_int(
-                        datumEstimateSpace as *mut PgNode,
-                        a.final_fn,
-                        0,
-                        tbv,
-                        tlen,
-                    )? as usize;
+                    let sz = unsafe {
+                        pg_try_call(|| {
+                            (datumEstimateSpace(a.final_fn, false, (tbv) != 0, (tlen) as i32))
+                                as u64
+                        })
+                    }? as usize;
                     let len = sz as u32;
-                    hbytes_put(buf, (&raw const len).cast(), 4)?;
-                    let mut at = hbytes_room(buf, sz)?;
-                    invoke::void_u64_bool_bool_int_ptr(
-                        datumSerialize as *mut PgNode,
-                        a.final_fn,
-                        0,
-                        tbv,
-                        tlen,
-                        (&raw mut at).cast(),
-                    )?;
-                    unsafe { (*buf).len += sz };
+                    let hb = unsafe { &mut *buf };
+                    hb.put((&raw const len).cast(), 4)?;
+                    let mut at = hb.room(sz)?;
+                    unsafe {
+                        pg_try_call(|| {
+                            datumSerialize(
+                                a.final_fn,
+                                false,
+                                (tbv) != 0,
+                                (tlen) as i32,
+                                (&raw mut at).cast(),
+                            );
+                        })
+                    }?;
+                    hb.len += sz;
                 }
                 let _ = pg::switch(old);
                 inlines::reset_expr_context(tmp)?;
@@ -615,11 +649,11 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                 } else {
                     let mut at = tail.cast_const();
                     let mut nl = false;
-                    invoke::u64_ptr_ptr(
-                        datumRestore as *mut PgNode,
-                        (&raw mut at).cast(),
-                        (&raw mut nl).cast(),
-                    )?
+                    unsafe {
+                        pg_try_call(|| {
+                            (datumRestore((&raw mut at).cast(), (&raw mut nl).cast())) as u64
+                        })
+                    }?
                 };
                 let _ = pg::switch(old);
                 *a = crate::plan::host::operations::ApStarBuild::default()
@@ -646,7 +680,10 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                 if !is_nan {
                     (0u64, true)
                 } else {
-                    (invoke::u64(sift_col_nan_numeric as *mut PgNode)?, false)
+                    (
+                        unsafe { pg_try_call(|| (sift_col_nan_numeric()) as u64) }?,
+                        false,
+                    )
                 }
             } else {
                 let d_val = match vty {
@@ -660,24 +697,35 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     }
                     5 => {
                         let i128v = unsafe { &*vdata.cast::<ApI128>().add(r) };
-                        invoke::u64_wide_int(
-                            sift_agg_scaled_numeric as *mut PgNode,
-                            i128v.lo,
-                            i128v.hi as u64,
-                            col.scale as u64,
-                        )?
+                        unsafe {
+                            pg_try_call(|| {
+                                (sift_agg_scaled_numeric(
+                                    sift_abi::ffi::CSiftI128 {
+                                        lo: i128v.lo,
+                                        hi: i128v.hi,
+                                    },
+                                    col.scale,
+                                )) as u64
+                            })
+                        }?
                     }
                     7 => {
                         let sv = unsafe { &*vdata.cast::<ApStrView>().add(r) };
-                        (invoke::ptr_ptr_int(
-                            cstring_to_text_with_len as *mut PgNode,
-                            strview_bytes(sv).cast_mut(),
-                            u64::from(sv.len),
-                        )?) as usize as u64
+                        (unsafe {
+                            pg_try_call(|| {
+                                (cstring_to_text_with_len(
+                                    (strview_bytes(sv).cast_mut()).cast(),
+                                    (u64::from(sv.len)) as i32,
+                                ))
+                                .cast::<sift_abi::PgNode>()
+                            })
+                        }?) as usize as u64
                     }
-                    8 => {
-                        invoke::u64_ptr_u16(sift_agg_dict_text as *mut PgNode, v.cast(), r as u64)?
-                    }
+                    8 => crate::plan::host::invoke::u64_ptr_u16(
+                        sift_agg_dict_text as *mut PgNode,
+                        v.cast(),
+                        r as u64,
+                    )?,
                     10 => unsafe { *vdata.cast::<u64>().add(r) },
                     _ => {
                         let x: i64 = if vty == 1 {
@@ -688,18 +736,19 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                             unsafe { *vdata.cast::<i64>().add(r) }
                         };
                         if col.typid == 1700 {
-                            invoke::u64_wide_int(
-                                sift_agg_scaled_numeric as *mut PgNode,
-                                x as u64,
-                                if x < 0 { u64::MAX } else { 0 },
-                                col.scale as u64,
-                            )?
+                            unsafe {
+                                pg_try_call(|| {
+                                    (sift_agg_scaled_numeric(
+                                        sift_abi::ffi::CSiftI128 {
+                                            lo: x as u64,
+                                            hi: if x < 0 { -1 } else { 0 },
+                                        },
+                                        col.scale,
+                                    )) as u64
+                                })
+                            }?
                         } else {
-                            invoke::u64_u32_u64(
-                                group_int_datum as *mut PgNode,
-                                u64::from(col.typid),
-                                x as u64,
-                            )?
+                            unsafe { pg_try_call(|| (group_int_datum(col.typid, x)) as u64) }?
                         }
                     }
                 };

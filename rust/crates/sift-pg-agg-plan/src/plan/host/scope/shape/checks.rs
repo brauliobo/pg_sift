@@ -6,6 +6,7 @@ use crate::plan::qual::jsonb;
 use crate::plan::tail::rows_out;
 use core::ptr;
 use sift_abi::PgNode;
+use sift_pg_base::pg::pg_try_call;
 use sift_plan_ir::pg_ast::PgPtr;
 
 pub(crate) fn type_class(node: u64) -> Result<u64, SiftError> {
@@ -68,10 +69,13 @@ pub(crate) fn body_raises(
     )?))
 }
 pub(crate) fn agg_raises(node: u64) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        agg_aggref_raises as *mut sift_abi::PgNode,
-        node as usize as *mut sift_abi::PgNode,
-    )?)
+    Ok(unsafe {
+        pg_try_call(|| {
+            u64::from(agg_aggref_raises(
+                (node as usize as *mut sift_abi::PgNode).cast(),
+            ))
+        })
+    }?)
 }
 pub(crate) fn limit_raises(node: PgPtr) -> Result<u64, SiftError> {
     Ok(u64::from(safety_pred::limit_raises_impl(node.raw.cast())?))
@@ -95,10 +99,7 @@ pub(crate) fn exec_param(node: PgPtr) -> Result<u64, SiftError> {
     )?))
 }
 pub(crate) fn user_compared(node: u64) -> Result<u64, SiftError> {
-    Ok(invoke::bool_u32(
-        agg_type_user_compared as *mut sift_abi::PgNode,
-        node,
-    )?)
+    Ok(unsafe { pg_try_call(|| u64::from(agg_type_user_compared((node) as u32))) }?)
 }
 pub(crate) fn sort_raises(node: PgPtr, other: PgPtr) -> Result<u64, SiftError> {
     Ok(u64::from(safety::sort_raises_impl(
@@ -126,10 +127,12 @@ pub(crate) fn number_cast(node: u64) -> Result<u64, SiftError> {
     Ok(u64::from(sift_agg_jsonb_number_cast(node as u32)))
 }
 pub(crate) fn placeholder_above(node: u64) -> Result<*mut PgNode, SiftError> {
-    Ok(invoke::ptr_ptr(
-        sift_agg_placeholder_above_join as *mut sift_abi::PgNode,
-        node as usize as *mut sift_abi::PgNode,
-    )?
+    Ok(unsafe {
+        pg_try_call(|| {
+            (sift_agg_placeholder_above_join((node as usize as *mut sift_abi::PgNode).cast()))
+                .cast::<sift_abi::PgNode>()
+        })
+    }?
     .cast())
 }
 pub(crate) fn outer_refs(node: PgPtr, other: u64) -> Result<u64, SiftError> {
@@ -165,11 +168,13 @@ pub(crate) fn range_ref(node: u64) -> Result<u64, SiftError> {
     pg::make_rtr(node as u32)
 }
 pub(crate) fn store_ops(node: u64, other: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_u32_bool(
-        sift_store_ops_for_oid as *mut sift_abi::PgNode,
-        node,
-        u64::from(other != 0),
-    )?)
+    Ok(unsafe {
+        pg_try_call(|| {
+            (sift_store_ops_for_oid((node) as u32, other != 0))
+                .cast_mut()
+                .cast::<sift_abi::PgNode>()
+        })
+    }?)
 }
 pub(crate) fn derives_raising(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(
@@ -180,7 +185,7 @@ pub(crate) fn dropped_raises(
     node: *mut sift_abi::PgNode,
     other: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(unsafe { agg_query_dropped_may_raise((node).cast(), (other).cast()) }.map(u64::from)?)
+    Ok(unsafe { agg_query_dropped_may_raise(node.cast(), other.cast()) }.map(u64::from)?)
 }
 pub(crate) fn query_outer_refs(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(safety_pred::outer_refs_impl(
@@ -206,10 +211,7 @@ pub(crate) fn transition_raises(node: *mut sift_abi::PgNode) -> Result<u64, Sift
     Ok(unsafe { agg_aggref_trans_raises((node).cast_const().cast()) }.map(u64::from)?)
 }
 pub(crate) fn unplanned_raises(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        agg_unplanned_node_may_raise as *mut sift_abi::PgNode,
-        node,
-    )?)
+    Ok(unsafe { pg_try_call(|| u64::from(agg_unplanned_node_may_raise(node.cast()))) }?)
 }
 pub(crate) fn plain_var(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok((ast_helpers::plain_var_impl(node)) as usize as u64)
@@ -227,28 +229,28 @@ pub(crate) fn outer_vars(node: *mut sift_abi::PgNode, other: u64) -> Result<u64,
     )?))
 }
 pub(crate) fn jsonb_srf(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        sift_agg_has_jsonb_srf as *mut sift_abi::PgNode,
-        node,
-    )?)
+    Ok(unsafe { pg_try_call(|| u64::from(sift_agg_has_jsonb_srf(node.cast()))) }?)
 }
 pub(crate) fn exact_bounded(
     node: *mut sift_abi::PgNode,
     other: *mut sift_abi::PgNode,
     third: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_ptr(
-        sift_agg_cte_body_exact_bounded as *mut sift_abi::PgNode,
-        node,
-        other,
-        third,
-    )?)
+    Ok(unsafe {
+        pg_try_call(|| {
+            u64::from(sift_agg_cte_body_exact_bounded(
+                node.cast(),
+                other.cast(),
+                third.cast(),
+            ))
+        })
+    }?)
 }
 pub(crate) fn drop_restated(
     node: *mut sift_abi::PgNode,
     other: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
+    Ok(crate::plan::host::invoke::bool_ptr_ptr(
         sift_agg_cte_drop_restated as *mut sift_abi::PgNode,
         node,
         other,
@@ -258,21 +260,17 @@ pub(crate) fn quiet_subplan(
     node: *mut sift_abi::PgNode,
     other: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
-        sift_agg_subplan_is_quiet as *mut sift_abi::PgNode,
-        node,
-        other,
-    )?)
+    Ok(unsafe { pg_try_call(|| u64::from(sift_agg_subplan_is_quiet(node.cast(), other.cast()))) }?)
 }
 pub(crate) fn having_safe(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(unsafe { sift_gset_having_safe((node).cast()) }.map(u64::from)?)
+    Ok(unsafe { sift_gset_having_safe(node.cast()) }.map(u64::from)?)
 }
 pub(crate) fn strip_arithmetic(
     node: *mut sift_abi::PgNode,
     other: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(
-        unsafe { sift_gset_strip_bounded_arith((node).cast(), (other).cast()) }
+        unsafe { sift_gset_strip_bounded_arith(node.cast(), other.cast()) }
             .map(|p| p.cast::<sift_abi::PgNode>())?,
     )
 }
@@ -286,16 +284,13 @@ pub(crate) fn placeholder_below(node: *mut sift_abi::PgNode) -> Result<u64, Sift
     Ok(u64::from(rows_out::ph_below_join(node)))
 }
 pub(crate) fn pgexpr_exec(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        sift_agg_pgexpr_exec as *mut sift_abi::PgNode,
-        node,
-    )?)
+    Ok(unsafe { pg_try_call(|| u64::from(sift_agg_pgexpr_exec(node.cast()))) }?)
 }
 pub(crate) fn elem_reads(
     node: *mut sift_abi::PgNode,
     other: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr(
+    Ok(crate::plan::host::invoke::ptr_ptr_ptr(
         sift_agg_elem_reads_as_vars as *mut sift_abi::PgNode,
         node,
         other,
@@ -305,10 +300,8 @@ pub(crate) fn tests_split(
     node: *mut sift_abi::PgNode,
     other: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(
-        unsafe { sift_agg_tests_split((node).cast(), (other).cast()) }
-            .map(|p| p.cast::<sift_abi::PgNode>())?,
-    )
+    Ok(unsafe { sift_agg_tests_split(node.cast(), other.cast()) }
+        .map(|p| p.cast::<sift_abi::PgNode>())?)
 }
 pub(crate) fn case_when(
     node: u64,
@@ -321,13 +314,17 @@ pub(crate) fn single_rel_query(
     other: *mut sift_abi::PgNode,
     third: u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr_ptr_ptr(
-        sift_agg_single_rel_query as *mut sift_abi::PgNode,
-        node,
-        ptr::null_mut(),
-        other,
-        third as usize as *mut sift_abi::PgNode,
-    )?)
+    Ok(unsafe {
+        pg_try_call(|| {
+            (sift_agg_single_rel_query(
+                node.cast(),
+                ptr::null_mut(),
+                other.cast(),
+                (third as usize as *mut sift_abi::PgNode).cast(),
+            ))
+            .cast::<sift_abi::PgNode>()
+        })
+    }?)
 }
 pub(crate) fn quiet_param(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(unsafe { sift_agg_quiet_param((node).cast_const().cast()) }
@@ -338,7 +335,7 @@ pub(crate) fn resolve_values(
     other: *mut sift_abi::PgNode,
 ) -> Result<*mut PgNode, SiftError> {
     Ok(
-        unsafe { sift_cte_resolve_values_rtes((node).cast(), (other).cast()) }
+        unsafe { sift_cte_resolve_values_rtes(node.cast(), other.cast()) }
             .map(|p| p.cast::<sift_abi::PgNode>())?
             .cast(),
     )

@@ -10,8 +10,7 @@ use super::{
     PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND, PB_TAG_SORT as TAG_SORT,
     PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, TAG_BITMAP_AND,
     TAG_BITMAP_OR, TAG_GATHER, TAG_GATHER_MERGE, TAG_GROUP, TAG_INCSORT, TAG_PROJECTSET,
-    TAG_RESULT, TAG_WINDOWAGG, list_len, list_nth, list_nth_oid, node_tag, pg_mcxt_delete,
-    pg_mcxt_reset, pg_mcxt_switch,
+    TAG_RESULT, TAG_WINDOWAGG, list_nth, node_tag, pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::consts::{TAG_CONST, TAG_VAR};
@@ -71,8 +70,8 @@ pub fn plan_top_arm_used_rs(p: *const sift_abi::PgNode, arm: u32) -> bool {
             _ => return false,
         }
     };
-    for i in 0..list_len(kids) {
-        if plan_top_arm_used_rs(list_nth(kids, i), arm) {
+    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((kids).cast()) } {
+        if plan_top_arm_used_rs(item, arm) {
             return true;
         }
     }
@@ -99,8 +98,7 @@ fn collect_derived_scan(
         push_unique_u32(oids, proj_oid);
         push_unique_u32(ams, proj_am);
     }
-    for i in 0..list_len(scope_oids_list) {
-        let oid = list_nth_oid(scope_oids_list.cast(), i);
+    for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid((scope_oids_list).cast()) } {
         if oid != 0 {
             push_unique_u32(oids, oid);
             push_unique_u32(ams, scope_am);
@@ -153,11 +151,12 @@ fn collect_derived_node(
         let pe = query::tail::plan_extra(plan.cast_mut());
         kids = pe.children;
     }
-    for i in 0..list_len(kids) {
-        collect_derived_node(list_nth(kids, i), subplans, scratch, oids, ams)?;
+    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((kids).cast()) } {
+        collect_derived_node(item, subplans, scratch, oids, ams)?;
     }
-    for i in 0..list_len(init_plan) {
-        let sp = list_nth(init_plan, i);
+    for sp in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((init_plan).cast()) }
+    {
         let plan_id = query::node_fields::subplan_id(sp) as i32;
         if plan_id > 0 {
             collect_derived_node(
@@ -186,14 +185,10 @@ pub fn stmt_collect_derived_rs(
     let subplans = psi.subplans;
     let res = (|| -> Result<(), SiftError> {
         collect_derived_node(plan_tree, subplans, scratch.cast(), &mut oids, &mut ams)?;
-        for i in 0..list_len(subplans.cast()) {
-            collect_derived_node(
-                list_nth(subplans.cast(), i),
-                subplans,
-                scratch.cast(),
-                &mut oids,
-                &mut ams,
-            )?;
+        for item in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((subplans).cast()) }
+        {
+            collect_derived_node(item, subplans, scratch.cast(), &mut oids, &mut ams)?;
         }
         Ok(())
     })();

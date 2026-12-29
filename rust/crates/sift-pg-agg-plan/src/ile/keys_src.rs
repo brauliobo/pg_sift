@@ -5,8 +5,8 @@ use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 use crate::hooks::{pg_fields, sift_rs_table_spec_prune_adjust};
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_INDEX_ONLY_SCAN, TAG_INDEX_SCAN, TAG_SEQ_SCAN, list_len, list_nth, node_tag, pg_alloc_in,
-    pg_globals, u64_ptr,
+    TAG_INDEX_ONLY_SCAN, TAG_INDEX_SCAN, TAG_SEQ_SCAN, list_len, node_tag, pg_alloc_in, pg_globals,
+    u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::abi::rewrite::CSiftAggCostIn;
@@ -36,9 +36,10 @@ pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
     let mut found = false;
     if rm[0] != 0 && col_am != 0 {
         let ixs = native::relation_ptr(2, rel, 0)?;
-        for i in 0..list_len(ixs)? {
-            let ix = crate::plan::host::client::list_oid(ixs.cast(), i as i64);
-            if leaf::access_method(ix)? as u32 == col_am && !native::relation_bool(10, ix, 0)? {
+        for ix in unsafe { sift_pg_base::pg::ast::list_iter_oid(ixs.cast()) } {
+            if leaf::access_method(u64::from(ix))? as u32 == col_am
+                && !native::relation_bool(10, u64::from(ix), 0)?
+            {
                 found = true;
                 break;
             }
@@ -46,8 +47,7 @@ pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
     }
     if !found && rm[1] == RELKIND_PARTITIONED_TABLE {
         let chs = native::relation_ptr(5, u64::from(relid), 0)?;
-        for i in 0..list_len(chs)? {
-            let ch = crate::plan::host::client::list_oid(chs.cast(), i as i64) as u32;
+        for ch in unsafe { sift_pg_base::pg::ast::list_iter_oid(chs.cast()) } {
             if rel_scannable_impl(ch)? {
                 found = true;
                 break;
@@ -74,16 +74,8 @@ pub fn rel_has_source_impl(
         return Ok(true);
     }
     let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
-    for i in 0..list_len(ixs.cast_const().cast())? {
-        if native::scan_cost_bool(
-            0,
-            list_nth(ixs.cast_const().cast(), i)?,
-            ptr::null_mut(),
-            0,
-            0,
-            0,
-            0,
-        )? {
+    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) } {
+        if native::scan_cost_bool(0, item, ptr::null_mut(), 0, 0, 0, 0)? {
             return Ok(true);
         }
     }
@@ -133,9 +125,8 @@ fn qual_cols(rel: *mut sift_abi::PgNode, key: i16) -> Result<*mut sift_abi::PgNo
     };
     let rw = native::rel_info_raw(rel as *mut _)?;
     let br = u64_ptr::<c_void>(rw[6]);
-    for i in 0..list_len(br.cast_const().cast())? {
-        let cl = native::restriction_raw(list_nth(br.cast_const().cast(), i)?)?[0] as usize
-            as *mut sift_abi::PgNode;
+    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
+        let cl = native::restriction_raw(item)?[0] as usize as *mut sift_abi::PgNode;
         cols = native::attributes_ptr(cl, rw[0], cols as *mut _)?;
     }
     Ok(cols)
@@ -235,8 +226,7 @@ fn table_qual_cost_impl(
     leaf::init_table((&raw mut inp).cast(), heap)?;
     leaf::close_table(heap, NO_LOCK as u64)?;
     let mut per = 0.0f64;
-    for i in 0..list_len(vqual.cast())? {
-        let cl = list_nth(vqual.cast(), i)?;
+    for cl in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((vqual).cast()) } {
         if native::scan_cost_bool(
             7,
             (&raw const inp).cast_mut().cast::<sift_abi::PgNode>(),
@@ -370,7 +360,7 @@ pub(crate) fn rel_sources(
 ) -> Result<(*mut CSiftAggRelSource, usize), SiftError> {
     unsafe {
         let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
-        let cap = (1 + list_len(ixs.cast_const().cast())?).max(1) as usize;
+        let cap = (1 + list_len(ixs.cast_const().cast())).max(1) as usize;
         let out = pg_alloc_in(
             ptr::null_mut(),
             cap * mem::size_of::<CSiftAggRelSource>(),
@@ -392,11 +382,11 @@ pub(crate) fn rel_sources(
             leaf::close_table(heap, NO_LOCK as u64)?;
             n += 1;
         }
-        for i in 0..list_len(ixs.cast_const().cast())? {
+        for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) {
             if n == cap {
                 break;
             }
-            let ix = list_nth(ixs.cast_const().cast(), i)?;
+            let ix = item;
             if !native::scan_cost_bool(0, ix, ptr::null_mut(), 0, 0, 0, 0)? {
                 continue;
             }
@@ -512,7 +502,7 @@ pub unsafe extern "C" fn sift_agg_plan_scan_quals(
             let plan = u64_ptr::<c_void>(
                 native::state_raw(ps.cast_mut().cast(), 2, 0, ptr::null_mut(), 0)?[0],
             );
-            match node_tag(plan.cast_const().cast())? {
+            match node_tag(plan.cast_const().cast()) {
                 TAG_SEQ_SCAN => {
                     let qual = u64_ptr::<c_void>(
                         native::state_raw(plan.cast(), 0, 0, ptr::null_mut(), 0)?[3],
@@ -561,8 +551,10 @@ pub unsafe extern "C" fn sift_agg_rescan_propagate(node: *mut sift_abi::PgNode) 
         let w = native::state_raw(node.cast(), 4, 0, ptr::null_mut(), 0)?;
         let ps = u64_ptr::<c_void>(w.first().copied().unwrap_or(0));
         let cps = u64_ptr::<c_void>(w.get(1).copied().unwrap_or(0));
-        for i in 0..list_len(cps.cast_const().cast())? {
-            rescan_child_impl(ps.cast(), list_nth(cps.cast_const().cast(), i)?)?;
+        for item in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((cps).cast()) }
+        {
+            rescan_child_impl(ps.cast(), item)?;
         }
         Ok(())
     })

@@ -8,8 +8,9 @@ use crate::plan::host::client::{
 };
 use crate::plan::host::client::{list_length, read};
 use crate::plan::host::inlines::{copy_string, host_op};
-use crate::plan::host::{inspect, invoke, pg};
+use crate::plan::host::{inspect, pg};
 use core::ffi::c_void;
+use sift_pg_base::pg::pg_try_call;
 type Ptr = *mut sift_abi::PgNode;
 pub(crate) struct GroupPlan {
     pub root: *mut sift_abi::HostPlannerInfo,
@@ -20,11 +21,7 @@ pub(crate) struct GroupPlan {
 }
 pub(crate) fn deparse_context(oid: u64) -> Result<Ptr, SiftError> {
     let ap = pg::relation_name(oid)?;
-    Ok(invoke::ptr_ptr_int(
-        deparse_context_for as *mut sift_abi::PgNode,
-        ap,
-        oid,
-    )?)
+    unsafe { pg_try_call(|| deparse_context_for(ap.cast(), oid as u32).cast()) }
 }
 pub(crate) fn advice_column(b: Ptr, at: i64) -> Result<(Ptr, u64), SiftError> {
     let relation_info = inspect::relation_info(b);
@@ -68,16 +65,15 @@ pub(crate) fn deparse_quals(
     let an = unsafe { advice_qual_mut(exp.cast(), (&raw mut cx).cast(), &mut st, &mut eb) };
     let dp = if cx.valid
         && (remap
-            || invoke::bool_ptr_bool(sift_derived_predicate_ok as *mut sift_abi::PgNode, quals, 1)?
+            || unsafe { pg_try_call(|| u64::from(sift_derived_predicate_ok(quals.cast(), true))) }?
                 != 0)
     {
-        invoke::ptr_ptr_ptr_bool_bool(
-            deparse_expression as *mut sift_abi::PgNode,
-            an.cast(),
-            context,
-            0,
-            0,
-        )?
+        unsafe {
+            pg_try_call(|| {
+                (deparse_expression(an.cast(), context.cast(), false, false))
+                    .cast::<sift_abi::PgNode>()
+            })
+        }?
     } else {
         ptr::null_mut()
     };
@@ -107,12 +103,11 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
         let mut ky = 0i64;
         let key_ok = |vt: u64, vc: u64| -> Result<bool, SiftError> {
             Ok(
-                invoke::bool_u32(sift_scope_word_type as *mut sift_abi::PgNode, vt)? != 0
-                    || invoke::ptr_u32_u32(
-                        sift_keymap_column_refusal as *mut sift_abi::PgNode,
-                        vt,
-                        vc,
-                    )?
+                pg_try_call(|| u64::from(sift_scope_word_type((vt) as u32)))? != 0
+                    || pg_try_call(|| {
+                        (sift_keymap_column_refusal((vt) as u32, (vc) as u32))
+                            .cast::<sift_abi::PgNode>()
+                    })?
                     .is_null(),
             )
         };
@@ -209,13 +204,14 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
         );
         let sql_p = copy_string(sql.as_ptr().cast_mut().cast())?;
         let rows = f64::from_bits(read::relopt_rows(rl)) as i64;
-        invoke::void_u32_ptr_i64_ptr(
-            sift_stats_index_advice as *mut sift_abi::PgNode,
-            tb,
-            c"scope_join_missing".as_ptr().cast_mut().cast(),
-            rows as u64,
-            sql_p,
-        )?;
+        pg_try_call(|| {
+            sift_stats_index_advice(
+                (tb) as u32,
+                c"scope_join_missing".as_ptr().cast_mut().cast(),
+                (rows as u64) as i64,
+                sql_p.cast(),
+            );
+        })?;
         Ok(())
     }
 }
@@ -243,13 +239,12 @@ pub(crate) fn factor_sum(
 pub(crate) fn open_source(source: Ptr) -> Result<Ptr, SiftError> {
     let oid = fd_get(source, FD_SIFTAGGRELSOURCE_RELOID);
     let it = fd_get(source, FD_SIFTAGGRELSOURCE_IS_TABLE);
-    Ok(invoke::ptr_u32_bool_int_ptr(
-        sift_agg_source_open as *mut sift_abi::PgNode,
-        oid,
-        it,
-        1,
-        core::ptr::null_mut(),
-    )?)
+    Ok(unsafe {
+        pg_try_call(|| {
+            (sift_agg_source_open((oid) as u32, (it) != 0, (1) as i32, core::ptr::null_mut()))
+                .cast::<sift_abi::PgNode>()
+        })
+    }?)
 }
 pub(crate) fn compile_path(
     group: &GroupPlan,
@@ -263,7 +258,7 @@ pub(crate) fn compile_path(
         FD_AGGPLAN_BATCH_OK,
         FD_AGGPLAN_NUMERIC_PATHS,
     )?;
-    if unsafe { sift_agg_plan_bind((p).cast(), (source).cast_const().cast(), (relation).cast()) }
+    if unsafe { sift_agg_plan_bind(p.cast(), (source).cast_const().cast(), relation.cast()) }
         .map(u64::from)?
         == 0
     {
@@ -292,7 +287,7 @@ pub(crate) fn add_path(
     } else {
         ptr::null_mut()
     };
-    invoke::void_ptr_ptr_ptr_ptr(
+    crate::plan::host::invoke::void_ptr_ptr_ptr_ptr(
         sift_agg_add_group_path as *mut sift_abi::PgNode,
         plan,
         group.output.cast(),
@@ -300,7 +295,7 @@ pub(crate) fn add_path(
         hv,
     )?;
     if parallel
-        && invoke::bool_ptr_ptr(
+        && crate::plan::host::invoke::bool_ptr_ptr(
             sift_agg_outputs_as_written as *mut sift_abi::PgNode,
             plan,
             hv,
@@ -320,10 +315,8 @@ pub(crate) fn add_path(
         fd_set(pp, FD_AGGPLAN_NUMERIC_PATHS, 1);
         fd_set(pp, FD_AGGPLAN_NO_REWRITE, 1);
         fd_set(pp, FD_AGGPLAN_PAR_ONLY, 1);
-        if unsafe {
-            sift_agg_plan_bind((pp).cast(), (source).cast_const().cast(), (relation).cast())
-        }
-        .map(u64::from)?
+        if unsafe { sift_agg_plan_bind(pp.cast(), (source).cast_const().cast(), relation.cast()) }
+            .map(u64::from)?
             != 0
         {
             fd_set(pp, FD_AGGPLAN_CHECK_PATH_AVG, cpa);
@@ -332,7 +325,7 @@ pub(crate) fn add_path(
                 group.extra,
                 group.expressions,
             )? {
-                invoke::void_ptr_ptr_ptr_ptr(
+                crate::plan::host::invoke::void_ptr_ptr_ptr_ptr(
                     sift_agg_add_group_path as *mut sift_abi::PgNode,
                     pp,
                     group.output.cast(),
@@ -346,12 +339,11 @@ pub(crate) fn add_path(
 }
 pub(crate) fn close_source(relation: Ptr, source: Ptr) -> Result<(), SiftError> {
     let it = fd_get(source, FD_SIFTAGGRELSOURCE_IS_TABLE);
-    invoke::void_ptr_bool_int(
-        sift_agg_source_close as *mut sift_abi::PgNode,
-        relation,
-        it,
-        0,
-    )?;
+    unsafe {
+        pg_try_call(|| {
+            sift_agg_source_close(relation.cast(), (it) != 0, (0) as i32);
+        })
+    }?;
     Ok(())
 }
 pub(crate) fn compile_head(
@@ -368,7 +360,13 @@ pub(crate) fn compile_head(
             fd_get(group.input.cast(), FD_RELOPTINFO_RELID),
         )?;
         let rid = fd_get(ra.cast_const().cast(), FD_RANGETBLENTRY_RELID);
-        let ops = invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut sift_abi::PgNode, rid, 1)?;
+        let ops = unsafe {
+            pg_try_call(|| {
+                (sift_store_ops_for_oid((rid) as u32, true))
+                    .cast_mut()
+                    .cast::<sift_abi::PgNode>()
+            })
+        }?;
         fd_set(p, FD_AGGPLAN_RELID, rid);
         fd_set_ptr(p, FD_AGGPLAN_OPS, ops);
         fd_set(p, FD_AGGPLAN_IS_TABLE, 1);
@@ -390,7 +388,7 @@ pub(crate) fn compile_head(
         cols_api::plan_index_rs(p, index_rel)?;
     }
     let ok = !fd_ptr(p, FD_AGGPLAN_OPS).is_null()
-        && invoke::bool_ptr_ptr_ptr(
+        && crate::plan::host::invoke::bool_ptr_ptr_ptr(
             sift_agg_compile_head as *mut sift_abi::PgNode,
             p,
             group.extra,
@@ -416,12 +414,12 @@ pub(crate) fn text_qual(p: Ptr, restriction: Ptr, limit: i64) -> Result<bool, Si
     let tql = fd_ptr(p, FD_AGGPLAN_TEXT_QUALS);
     let mut br = ptr::null_mut::<sift_abi::PgList>();
     let ix = if fd_get(rl, FD_RELOPTINFO_RELOPTKIND) == 0 {
-        invoke::ptr_ptr_ptr_ptr(
-            sift_agg_text_match as *mut sift_abi::PgNode,
-            rl,
-            restriction,
-            (&raw mut br).cast(),
-        )?
+        unsafe {
+            pg_try_call(|| {
+                (sift_agg_text_match(rl.cast(), restriction.cast(), (&raw mut br).cast()))
+                    .cast::<sift_abi::PgNode>()
+            })
+        }?
     } else {
         ptr::null_mut()
     };
@@ -483,12 +481,15 @@ pub(crate) fn score_column(plan: Ptr, expr: Ptr, column: Ptr) -> Result<u64, Sif
     let mut mx = false;
     let ok = sok != 0
         && !expr.is_null()
-        && invoke::bool_ptr_u32_ptr(
-            sift_is_score_expr as *mut sift_abi::PgNode,
-            expr,
-            read::relopt_relid(rl),
-            (&raw mut mx).cast(),
-        )? != 0
+        && unsafe {
+            pg_try_call(|| {
+                u64::from(sift_is_score_expr(
+                    expr.cast(),
+                    (read::relopt_relid(rl)) as u32,
+                    (&raw mut mx).cast(),
+                ))
+            })
+        }? != 0
         && !mx;
     if ok {
         unsafe { ptr::write_bytes(column.cast::<u8>(), 0, 44) };
@@ -514,15 +515,18 @@ fn new_plan(
 }
 pub(crate) fn can_raise(query: Ptr, aggregate: Ptr, args: Ptr) -> Result<bool, SiftError> {
     Ok(
-        invoke::bool_ptr(agg_aggref_raises as *mut sift_abi::PgNode, aggregate)? != 0
+        unsafe { pg_try_call(|| u64::from(agg_aggref_raises(aggregate.cast()))) }? != 0
             || safety_pred::query_expr_may_raise_impl(query, args)?,
     )
 }
 pub(crate) fn is_score(expr: Ptr, relation: u64) -> Result<bool, SiftError> {
-    Ok(invoke::bool_ptr_u32_ptr(
-        sift_is_score_expr as *mut sift_abi::PgNode,
-        expr,
-        relation,
-        core::ptr::null_mut(),
-    )? != 0)
+    Ok(unsafe {
+        pg_try_call(|| {
+            u64::from(sift_is_score_expr(
+                expr.cast(),
+                (relation) as u32,
+                core::ptr::null_mut(),
+            ))
+        })
+    }? != 0)
 }

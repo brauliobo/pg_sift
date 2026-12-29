@@ -86,7 +86,7 @@ pub fn wrap_rte_offset_zero_rs(rte: *mut PgNode) -> Result<(), SiftError> {
             && fd_ptr(sub, FD_Q_LIMIT_CNT).is_null()
         {
             let zero = make_int_const(INT8OID, false, 0)?.cast::<sift_abi::PgNode>();
-            fd_set_ptr(sub, FD_Q_LIMIT_OFF, zero)?;
+            fd_set_ptr(sub, FD_Q_LIMIT_OFF, zero);
         }
         return Ok(());
     }
@@ -109,9 +109,9 @@ pub fn wrap_rte_offset_zero_rs(rte: *mut PgNode) -> Result<(), SiftError> {
     let inner = expressions::copy_node(PgPtr::new(rte))?
         .raw
         .cast::<sift_abi::PgNode>();
-    fd_set(inner, FD_RTE_CTE_LVL, fd_get(inner, FD_RTE_CTE_LVL) + 1)?;
-    fd_set_ptr(inner, FD_RTE_ALIAS, ptr::null_mut::<c_void>())?;
-    fd_set(inner, FD_RTE_IN_FROM, 1)?;
+    fd_set(inner, FD_RTE_CTE_LVL, fd_get(inner, FD_RTE_CTE_LVL) + 1);
+    fd_set_ptr(inner, FD_RTE_ALIAS, ptr::null_mut::<c_void>());
+    fd_set(inner, FD_RTE_IN_FROM, 1);
     let mut tlist = 0u64;
     for i in 0..n {
         let nm_node = p_list_nth(colnames, i).cast::<sift_abi::PgNode>();
@@ -135,15 +135,15 @@ pub fn wrap_rte_offset_zero_rs(rte: *mut PgNode) -> Result<(), SiftError> {
         sub,
         FD_Q_LIMIT_OFF,
         make_int_const(INT8OID, false, 0)?.cast::<sift_abi::PgNode>(),
-    )?;
-    fd_set(rte, FD_RTE_KIND, PG_RTE_SUBQUERY)?;
-    fd_set_ptr(rte, FD_RTE_SUBQUERY, sub)?;
-    fd_set_ptr(rte, FD_RTE_CTENAME, ptr::null_mut::<c_void>())?;
-    fd_set(rte, FD_RTE_CTE_LVL, 0)?;
-    fd_set(rte, FD_RTE_SELF_REF, 0)?;
-    fd_set_ptr(rte, FD_RTE_COLTYPES, ptr::null_mut::<c_void>())?;
-    fd_set_ptr(rte, FD_RTE_COLTYPMODS, ptr::null_mut::<c_void>())?;
-    fd_set_ptr(rte, FD_RTE_COLCOLLS, ptr::null_mut::<c_void>())?;
+    );
+    fd_set(rte, FD_RTE_KIND, PG_RTE_SUBQUERY);
+    fd_set_ptr(rte, FD_RTE_SUBQUERY, sub);
+    fd_set_ptr(rte, FD_RTE_CTENAME, ptr::null_mut::<c_void>());
+    fd_set(rte, FD_RTE_CTE_LVL, 0);
+    fd_set(rte, FD_RTE_SELF_REF, 0);
+    fd_set_ptr(rte, FD_RTE_COLTYPES, ptr::null_mut::<c_void>());
+    fd_set_ptr(rte, FD_RTE_COLTYPMODS, ptr::null_mut::<c_void>());
+    fd_set_ptr(rte, FD_RTE_COLCOLLS, ptr::null_mut::<c_void>());
     Ok(())
 }
 pub fn hit_deferred_fences_rs(
@@ -239,7 +239,7 @@ impl CteHoistHost for PgCteHost {
         )?
         .raw
         .cast::<sift_abi::PgNode>();
-        fd_set_ptr(chk, FD_Q_JOINTREE, fr)?;
+        fd_set_ptr(chk, FD_Q_JOINTREE, fr);
         let b1 = checks::body_raises(
             PgPtr::new(dp),
             PgPtr::new(chk),
@@ -300,7 +300,7 @@ impl CteHoistHost for PgCteHost {
         )?
         .raw
         .cast::<sift_abi::PgNode>();
-        fd_set_ptr(chk, FD_Q_JOINTREE, jt)?;
+        fd_set_ptr(chk, FD_Q_JOINTREE, jt);
         let r = checks::body_raises(
             parents_tf,
             PgPtr::new(chk),
@@ -320,18 +320,18 @@ impl CteHoistHost for PgCteHost {
         let name_str = format!("sift_hoisted_{id}");
         let name_pg =
             with_cstr(&name_str, |s| expressions::copy_string(s.cast()))?.cast::<PgNode>();
-        fd_set_ptr(cte, FD_CTE_NAME, name_pg.cast::<sift_abi::PgNode>())?;
-        fd_set(cte, FD_CTE_MAT, PG_CTE_MAT_ALWAYS)?;
-        fd_set_ptr(cte, FD_CTE_QUERY, sub)?;
-        fd_set(cte, FD_CTE_REFCOUNT, 1)?;
-        fd_set(rte, FD_RTE_KIND, PG_RTE_CTE)?;
-        fd_set_ptr(rte, FD_RTE_CTENAME, name_pg.cast::<sift_abi::PgNode>())?;
-        fd_set(rte, FD_RTE_CTE_LVL, 2)?;
-        fd_set(rte, FD_RTE_IN_FROM, 1)?;
+        fd_set_ptr(cte, FD_CTE_NAME, name_pg.cast::<sift_abi::PgNode>());
+        fd_set(cte, FD_CTE_MAT, PG_CTE_MAT_ALWAYS);
+        fd_set_ptr(cte, FD_CTE_QUERY, sub);
+        fd_set(cte, FD_CTE_REFCOUNT, 1);
+        fd_set(rte, FD_RTE_KIND, PG_RTE_CTE);
+        fd_set_ptr(rte, FD_RTE_CTENAME, name_pg.cast::<sift_abi::PgNode>());
+        fd_set(rte, FD_RTE_CTE_LVL, 2);
+        fd_set(rte, FD_RTE_IN_FROM, 1);
         let eref = expressions::make_alias(PgPtr::new(name_pg), Default::default())?
             .raw
             .cast::<sift_abi::PgNode>();
-        fd_set_ptr(rte, FD_RTE_EREF, eref)?;
+        fd_set_ptr(rte, FD_RTE_EREF, eref);
         let (mut cnames, mut ctypes, mut cmods, mut ccolls, mut tlist) = (
             0u64,
             ptr::null_mut::<PgNode>(),
@@ -369,14 +369,14 @@ impl CteHoistHost for PgCteHost {
             let te = make_tle(v.cast(), attno, Some(&cname), false)?;
             tlist = p_lappend(tlist, te)?;
         }
-        fd_set(cte, FD_CTE_COLNAMES, cnames)?;
-        fd_set_ptr(cte, FD_CTE_COLTYPES, ctypes.cast::<sift_abi::PgNode>())?;
-        fd_set_ptr(cte, FD_CTE_COLTYPMODS, cmods.cast::<sift_abi::PgNode>())?;
-        fd_set_ptr(cte, FD_CTE_COLCOLLS, ccolls.cast::<sift_abi::PgNode>())?;
-        fd_set(eref, FD_ALIAS_COLNAMES, cnames)?;
-        fd_set_ptr(rte, FD_RTE_COLTYPES, ctypes.cast::<sift_abi::PgNode>())?;
-        fd_set_ptr(rte, FD_RTE_COLTYPMODS, cmods.cast::<sift_abi::PgNode>())?;
-        fd_set_ptr(rte, FD_RTE_COLCOLLS, ccolls.cast::<sift_abi::PgNode>())?;
+        fd_set(cte, FD_CTE_COLNAMES, cnames);
+        fd_set_ptr(cte, FD_CTE_COLTYPES, ctypes.cast::<sift_abi::PgNode>());
+        fd_set_ptr(cte, FD_CTE_COLTYPMODS, cmods.cast::<sift_abi::PgNode>());
+        fd_set_ptr(cte, FD_CTE_COLCOLLS, ccolls.cast::<sift_abi::PgNode>());
+        fd_set(eref, FD_ALIAS_COLNAMES, cnames);
+        fd_set_ptr(rte, FD_RTE_COLTYPES, ctypes.cast::<sift_abi::PgNode>());
+        fd_set_ptr(rte, FD_RTE_COLTYPMODS, cmods.cast::<sift_abi::PgNode>());
+        fd_set_ptr(rte, FD_RTE_COLCOLLS, ccolls.cast::<sift_abi::PgNode>());
         let wrap = checks::single_rel_query(rte, ptr::null_mut(), tlist)?;
         client::fd_set_ptr(sl.raw.cast(), FD_SL_SUBSELECT, wrap);
         Ok(PgPtr::new(cte))

@@ -50,7 +50,7 @@ impl CteJoinPinHost for PgCteHost {
         let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
         let shell = expressions::alloc_zero(q_sz)?;
         expressions::copy_bytes(shell, q.raw.cast(), q_sz)?;
-        fd_set(shell, FD_Q_RTABLE, 0)?;
+        fd_set(shell, FD_Q_RTABLE, 0);
         let r = checks::query_raises(shell)? != 0;
         pg::free(shell)?;
         Ok(r)

@@ -96,7 +96,7 @@ fn const_finite_bound(n: *const sift_abi::PgNode) -> Result<Option<(ArithBound, 
             INT2OID | INT4OID | INT8OID => ci.integer as f64,
             FLOAT4OID | FLOAT8OID => ci.float,
             NUMERICOID => {
-                let (finite, number) = backend::run::tail::constant_double(n.cast_mut())?;
+                let (finite, number) = backend::run::constant_double(n.cast_mut())?;
                 if !finite {
                     return Ok(None);
                 }

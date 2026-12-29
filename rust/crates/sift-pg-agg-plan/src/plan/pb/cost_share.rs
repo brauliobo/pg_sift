@@ -7,7 +7,7 @@ use super::cost::{
 };
 use super::price::{index_prune_rs, lead_heap_att_rs};
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_next_member, list_len, list_member_ptr, list_nth,
+    PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_iter, list_len, list_member_ptr, list_nth,
     node_tag, pg_copy_object, pg_lappend,
 };
 use crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
@@ -102,12 +102,10 @@ fn cte_keys_clause(
         return Ok(None);
     }
     let brli = query::rel_lists(pr.cast());
-    for i in 0..list_len(brli.restrictions.cast()) {
-        if let Some((cl, keys)) = const_keys_clause(
-            list_nth(brli.restrictions.cast(), i),
-            vi.varno as u32,
-            vi.attno as i16,
-        )? {
+    for item in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((brli.restrictions).cast())
+    } {
+        if let Some((cl, keys)) = const_keys_clause(item, vi.varno as u32, vi.attno as i16)? {
             let copy = pg_copy_object(cl)?;
             let oi = query::tail::op_func_info(copy);
             let fcopy = pg_copy_object(fvar)?;
@@ -126,12 +124,8 @@ fn subquery_limit(
     }
     let ri = query::rel_info(rel.cast_mut().cast());
     if ri.kind == RELOPT_JOINREL {
-        let (mut best, mut r) = (-1.0f64, -1);
-        loop {
-            r = bms_next_member(ri.relids, r);
-            if r < 0 {
-                break;
-            }
+        let mut best = -1.0f64;
+        for r in unsafe { bms_iter(ri.relids.cast()) } {
             let pr = query::planner_rel(root, r as i64);
             let sub_lim = subquery_limit(root, pr);
             if sub_lim >= 0.0 && (best < 0.0 || sub_lim < best) {
@@ -201,8 +195,9 @@ fn off_key_quals(
     let relid = ri.relid;
     let rli = query::rel_lists(rel.cast());
     let mut rest: *mut sift_abi::PgNode = ptr::null_mut();
-    for i in 0..list_len(rli.restrictions.cast()) {
-        let r = list_nth(rli.restrictions.cast(), i);
+    for r in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rli.restrictions).cast())
+    } {
         let rii = query::restrict_info(r);
         let ex = pg::ast_varattnos(rii.clause, relid)?;
         if lead == 0 || !bms_is_member((lead as i32) - FIRST_LOW_INVALID_HEAP_ATT, ex.cast()) {

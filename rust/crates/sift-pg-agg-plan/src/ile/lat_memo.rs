@@ -51,7 +51,7 @@ pub fn lat_levels_walk(
     if n.is_null() {
         return Ok(());
     }
-    match node_tag(n)? {
+    match node_tag(n) {
         TAG_VAR => {
             let up = ((pg_fields::var_info(n.cast()) >> 32) & 0xffff) as u32;
             r.local |= up == 0;
@@ -62,7 +62,7 @@ pub fn lat_levels_walk(
         }
         TAG_PLACEHOLDER_VAR => {
             let pw = native::make_raw(1, n, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
-            if pw[0] != 0 && pw[1] == 1 && node_tag(u64_ptr(pw[2]))? == TAG_VAR {
+            if pw[0] != 0 && pw[1] == 1 && node_tag(u64_ptr(pw[2])) == TAG_VAR {
                 return lat_levels_walk(u64_ptr(pw[2]), r);
             }
             r.deeper = true;
@@ -102,15 +102,15 @@ pub fn lat_lift_columns_impl(
     }
     let mut ok = true;
     let res = tree_mutate(n, false, 0, |cur| {
-        if node_tag(cur)? == TAG_PLACEHOLDER_VAR {
+        if node_tag(cur) == TAG_PLACEHOLDER_VAR {
             let pw = native::make_raw(1, cur, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
-            if pw[0] != 0 && pw[1] == 1 && node_tag(u64_ptr(pw[2]))? == TAG_VAR {
+            if pw[0] != 0 && pw[1] == 1 && node_tag(u64_ptr(pw[2])) == TAG_VAR {
                 let (lifted, lok) = lat_lift_columns_impl(u64_ptr(pw[2]), map)?;
                 ok &= lok;
                 return Ok(MutAction::Replace(lifted));
             }
         }
-        if node_tag(cur)? != TAG_VAR {
+        if node_tag(cur) != TAG_VAR {
             return Ok(MutAction::Recurse);
         }
         let v = copy_object(cur)?;
@@ -137,14 +137,16 @@ fn path_has_func_scan(p: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if (pw[0] & 1) != 0 {
         return Ok(true);
     }
-    match node_tag(p)? {
+    match node_tag(p) {
         TAG_NEST_PATH | LAT_MEMO_TAG_HASH_PATH | LAT_MEMO_TAG_MERGE_PATH => {
             Ok(path_has_func_scan(u64_ptr(pw[4]))? || path_has_func_scan(u64_ptr(pw[5]))?)
         }
         TAG_CUSTOM_PATH => {
             let cps = u64_ptr::<c_void>(pw[4]);
-            for i in 0..list_len(cps.cast_const().cast())? {
-                if path_has_func_scan(list_nth(cps.cast_const().cast(), i)?)? {
+            for item in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((cps).cast()) }
+            {
+                if path_has_func_scan(item)? {
                     return Ok(true);
                 }
             }
@@ -161,7 +163,7 @@ fn path_has_func_scan(p: *const sift_abi::PgNode) -> Result<bool, SiftError> {
 }
 fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let rtable = pg_fields::rtable(keys.cast()).cast::<c_void>();
-    let n = list_len(rtable.cast_const().cast())? as usize;
+    let n = list_len(rtable.cast_const().cast()) as usize;
     if n > 18 {
         return Ok(false);
     }
@@ -174,13 +176,13 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut out_from = list_append(ptr::null_mut(), native::upper_ptr(16, 1, 0, 0, 0, 0, 0, 0)?)?;
     for idx in 0..n {
         let i = idx + 1;
-        let rte = list_nth(rtable.cast_const().cast(), idx as i32)?;
+        let rte = list_nth(rtable.cast_const().cast(), idx as i32);
         let rw = fields::rte((rte).cast());
         let is_lat = ((native_ast::rte_flags(rte.cast())? >> 19) & 1) != 0;
         if is_lat && rw[0] == RTE_FUNCTION {
             lat_set = native::change_ptr(lat_set, 2, i as u64, 0)?;
             lat_rtes = list_append(lat_rtes, rte)?;
-            lat_map[i] = 1 + (list_len(lat_rtes.cast())? as u32);
+            lat_map[i] = 1 + (list_len(lat_rtes.cast()) as u32);
             out_from = list_append(
                 out_from,
                 native::upper_ptr(16, u64::from(lat_map[i]), 0, 0, 0, 0, 0, 0)?,
@@ -190,7 +192,7 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
                 raise_cte_level(rte, 1);
             }
             sub_rtes = list_append(sub_rtes, rte)?;
-            base_map[i] = list_len(sub_rtes.cast())? as u32;
+            base_map[i] = list_len(sub_rtes.cast()) as u32;
             sub_from = list_append(
                 sub_from,
                 native::upper_ptr(16, u64::from(base_map[i]), 0, 0, 0, 0, 0, 0)?,
@@ -206,12 +208,12 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let conjs = u64_ptr::<sift_abi::PgNode>(native_ast::implicit(kquals.cast_const())?);
     let mut sub_quals: *mut PgList = ptr::null_mut();
     let mut out_quals: *mut PgList = ptr::null_mut();
-    for i in 0..list_len(conjs.cast_const().cast())? {
-        let qual = list_nth(conjs.cast_const().cast(), i)?;
+    for qual in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((conjs).cast()) }
+    {
         let vnos = native::varnos_ptr(ptr::null_mut(), qual as *mut _)?;
         if !native::bitmap_bool(vnos, 2, lat_set)? {
             let bq = tree_mutate(qual, false, 0, |cur| {
-                if node_tag(cur)? == TAG_VAR {
+                if node_tag(cur) == TAG_VAR {
                     let v = copy_object(cur)?;
                     let vv = pg_fields::var_info(v.cast());
                     if ((vv >> 32) & 0xffff) == 0 {
@@ -239,7 +241,7 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut sub_tl: *mut PgList = ptr::null_mut();
     let mut mutate_outer = |node: *mut PgList| -> Result<*mut sift_abi::PgNode, SiftError> {
         tree_mutate(node.cast(), false, 0, |cur| {
-            if node_tag(cur)? != TAG_VAR {
+            if node_tag(cur) != TAG_VAR {
                 return Ok(MutAction::Recurse);
             }
             let vv = pg_fields::var_info(cur.cast());
@@ -264,10 +266,11 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
                 if base_map[vno] > 0 {
                     let sub_vno = base_map[vno];
                     let mut found_resno: i16 = 0;
-                    for j in 0..list_len(sub_tl.cast())? {
-                        let cand = list_nth(sub_tl.cast(), j)?;
+                    for cand in unsafe {
+                        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((sub_tl).cast())
+                    } {
                         let cex = pg_fields::target_expr(cand.cast()).cast::<c_void>();
-                        if node_tag(cex.cast_const().cast())? == TAG_VAR {
+                        if node_tag(cex.cast_const().cast()) == TAG_VAR {
                             let cvv = pg_fields::var_info(cex.cast());
                             if (cvv & 0xffff) as u32 == sub_vno
                                 && ((cvv >> 16) & 0xffff) as i16 == vatt
@@ -290,7 +293,7 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
                             vc,
                             0,
                         )?;
-                        let nm = format!("c{}\0", list_len(sub_tl.cast())? + 1);
+                        let nm = format!("c{}\0", list_len(sub_tl.cast()) + 1);
                         let te = leaf::append_named_target((&raw mut sub_tl).cast(), mv, &nm)?;
                         found_resno = ((pg_fields::target_info(te.cast()) >> 33) & 0xffff) as i16;
                     }
@@ -307,15 +310,17 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
             Ok(MutAction::Recurse)
         })
     };
-    for i in 0..list_len(lat_rtes.cast())? {
-        let rte = list_nth(lat_rtes.cast(), i)?;
+    for rte in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((lat_rtes).cast()) }
+    {
         let fns = u64_ptr::<sift_abi::PgNode>(fields::rte((rte).cast())[4]);
         let nfns = mutate_outer(fns.cast())?;
         fd_set_ptr(rte, FD_RANGETBLENTRY_FUNCTIONS, nfns);
-        for j in 0..list_len(nfns)? {
-            let fe =
-                fields::range_function((list_nth(nfns, j)?).cast())[0] as *mut sift_abi::PgNode;
-            if node_tag(fe)? == TAG_FUNCEXPR
+        for item in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((nfns).cast()) }
+        {
+            let fe = fields::range_function((item).cast())[0] as *mut sift_abi::PgNode;
+            if node_tag(fe) == TAG_FUNCEXPR
                 && (fd_get(fe, FD_FUNCEXPR_LOCATION) as i64) <= i64::from(SIFT_DEFERRED_LOC_BASE)
             {
                 fd_set(fe, FD_FUNCEXPR_LOCATION, u64::MAX);
@@ -324,8 +329,7 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     out_quals = mutate_outer(out_quals)?.cast();
     let ktl = pg_fields::targets(keys.cast());
-    for i in 0..list_len(ktl)? {
-        let te = list_nth(ktl, i)?;
+    for te in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ktl).cast()) } {
         let ex = pg_fields::target_expr(te.cast()).cast::<c_void>();
         let nex = mutate_outer(ex.cast())?;
         fd_set_ptr(te, FD_TARGETENTRY_EXPR, nex);
@@ -398,10 +402,13 @@ impl LateralMemoHost for IleMemoBridge {
         res
     }
     fn rtf_has_deferred_loc(&mut self, functions: PgPtr) -> Result<bool, SiftError> {
-        for i in 0..list_len(u64_ptr(functions))? {
-            let fe = fields::range_function((list_nth(u64_ptr(functions), i)?).cast())[0]
-                as *mut sift_abi::PgNode;
-            if node_tag(fe)? == crate::ile::pg::TAG_FUNCEXPR
+        for item in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(u64_ptr::<sift_pg_sys::List>(
+                functions,
+            ))
+        } {
+            let fe = fields::range_function((item).cast())[0] as *mut sift_abi::PgNode;
+            if node_tag(fe) == crate::ile::pg::TAG_FUNCEXPR
                 && (fd_get(fe, FD_FUNCEXPR_LOCATION) as i64) <= i64::from(SIFT_DEFERRED_LOC_BASE)
             {
                 return Ok(true);
@@ -418,12 +425,12 @@ impl LateralMemoHost for IleMemoBridge {
         let planned = leaf::plan_subquery(root, kq, aliasname)?;
         let fw = native::upper_raw(4, planned, 1, 0, 0, 0, 0, 0)?;
         let fp = fw[2] as usize as *mut sift_abi::PgNode;
-        let loop_p = if node_tag(fp)? == TAG_PROJECTION_PATH {
+        let loop_p = if node_tag(fp) == TAG_PROJECTION_PATH {
             native::path_info_raw(fp)?[1] as usize as *mut sift_abi::PgNode
         } else {
             fp
         };
-        if node_tag(loop_p)? == TAG_NEST_PATH {
+        if node_tag(loop_p) == TAG_NEST_PATH {
             let lw = native::path_info_raw(loop_p)?;
             let run = native::upper_f64(23, lw[5], 0, 0, 0, 0, 0, 0)?;
             if run >= 0.0 {
@@ -445,7 +452,7 @@ impl LateralMemoHost for IleMemoBridge {
         if rt.is_null() {
             return Ok(false);
         }
-        let krte = list_nth(rt.cast_const().cast(), 0)?;
+        let krte = list_nth(rt.cast_const().cast(), 0);
         let rw = fields::rte((krte).cast());
         if rw[0] == u64::from(RTE_SUBQUERY) {
             let sub = pg_fields::subquery(krte.cast());

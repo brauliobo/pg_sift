@@ -35,7 +35,7 @@ const RAISE_IGNORE_BC_TRUNC: u32 = 16;
 const RAISE_ROOT_QUALS: u32 = 32;
 use super::safety::*;
 use crate::abi::consts::{AGGKIND_NORMAL, ARRAY_SUBLINK, PARAM_EXEC, PARAM_EXTERN};
-pub unsafe extern "C" fn initplan_of(
+pub unsafe fn initplan_of(
     root: *mut sift_abi::HostPlannerInfo,
     prm: *const sift_abi::PgNode,
 ) -> *mut sift_abi::PgNode {
@@ -211,7 +211,7 @@ fn tread_walk(n: *const sift_abi::PgNode, t: &mut TRead) -> Result<bool, SiftErr
     if n.is_null() {
         return Ok(false);
     }
-    match node_tag(n)? {
+    match node_tag(n) {
         TAG_VAR => {
             let vv = pg_fields::var_info(n.cast());
             let vno = (vv & 0xffff) as u32;
@@ -247,7 +247,7 @@ fn nulled_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
-    if node_tag(n)? == TAG_VAR {
+    if node_tag(n) == TAG_VAR {
         return Ok((pg_fields::var_info(n.cast()) >> 48) == 0);
     }
     for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
@@ -262,7 +262,7 @@ pub fn indexed_expr_impl(
     queries: &[u64],
     virtual_top: bool,
 ) -> Result<bool, SiftError> {
-    let tag = node_tag(n)?;
+    let tag = node_tag(n);
     if tag != TAG_FUNCEXPR && tag != TAG_OPEXPR {
         return Ok(false);
     }
@@ -284,16 +284,16 @@ pub fn indexed_expr_impl(
     }
     let q = queries[queries.len() - 1 - (t.lup as usize)] as usize as *mut PgNode;
     let rt = pg_fields::rtable(q.cast_const()).cast::<sift_abi::PgNode>();
-    if t.varno as i32 > list_len(rt)? {
+    if t.varno as i32 > list_len(rt) {
         return Ok(false);
     }
-    let rte = list_nth(rt, (t.varno as i32) - 1)?;
+    let rte = list_nth(rt, (t.varno as i32) - 1);
     let rw = fields::rte((rte).cast());
     if rw[0] != u64::from(RTE_RELATION) {
         return Ok(false);
     }
     let e = tree_mutate(n, false, 0, |cur| {
-        if node_tag(cur)? == TAG_VAR {
+        if node_tag(cur) == TAG_VAR {
             let cp = copy_object(cur)?;
             leaf::localize_var(cp)?;
             return Ok(MutAction::Replace(cp));
@@ -527,7 +527,7 @@ pub(crate) fn cte_body_expr_may_raise_stack_impl(
     qc: *const PgList,
     uq: bool,
 ) -> Result<bool, SiftError> {
-    let iq = !n.is_null() && node_tag(n)? == 17;
+    let iq = !n.is_null() && node_tag(n) == 17;
     let ptf_sl = crate::plan::host::client::ptr_list_slice(ptf.cast());
     let qc_sl = crate::plan::host::client::ptr_list_slice(qc.cast());
     let quals = if uq && !iq && !body.is_null() {
@@ -698,7 +698,7 @@ fn aggs_rwalk(n: *mut sift_abi::PgNode, q: *mut sift_abi::PgNode) -> Result<bool
     if n.is_null() {
         return Ok(false);
     }
-    if node_tag(n)? == TAG_AGGREF {
+    if node_tag(n) == TAG_AGGREF {
         return query_expr_may_raise_impl(q, n);
     }
     for ch in pg_children_iter(u64_p(n), 0, 0, true)? {
@@ -784,10 +784,10 @@ fn sp_runs_at_start(
         fields::global((glob as usize as *const sift_abi::PgNode).cast())[0],
     );
     let plan_id = fields::subplan((sp).cast())[0] as i32;
-    if plan_id < 1 || plan_id > list_len(subroots.cast_const().cast())? {
+    if plan_id < 1 || plan_id > list_len(subroots.cast_const().cast()) {
         return Ok(false);
     }
-    let sub = list_nth(subroots.cast_const().cast(), plan_id - 1)?;
+    let sub = list_nth(subroots.cast_const().cast(), plan_id - 1);
     let sparse = fields::planner((sub).cast())[1];
     let qfl = fields::query((sparse as usize as *const sift_abi::PgNode).cast())[7];
     if (qfl & 8) != 0 || native_ast::volatile(sparse as *const _)? != 0 {
@@ -832,7 +832,7 @@ pub fn initplan_ok_impl(
         let subroots = u64_ptr::<sift_abi::PgNode>(
             fields::global((glob as usize as *const sift_abi::PgNode).cast())[0],
         );
-        let sub = list_nth(subroots.cast_const().cast(), (w[0] as i32) - 1)?;
+        let sub = list_nth(subroots.cast_const().cast(), (w[0] as i32) - 1);
         let sparse = u64_ptr::<sift_abi::PgNode>(fields::planner((sub).cast())[1]);
         return super::keys_src::query_one_row_at_most_impl(sparse.cast_const().cast());
     }

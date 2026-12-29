@@ -120,30 +120,30 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
 ) -> bool {
     unsafe {
         ile_pg_entry!(false, {
-            if node_tag(clause.cast())? != TAG_OPEXPR {
+            if node_tag(clause.cast()) != TAG_OPEXPR {
                 return Ok(false);
             }
             let op_args = pg_fields::op_args(clause.cast()).cast::<c_void>();
-            if list_len(op_args.cast_const().cast())? != 2 {
+            if list_len(op_args.cast_const().cast()) != 2 {
                 return Ok(false);
             }
-            let mut l = list_nth(op_args.cast_const().cast(), 0)?;
-            let mut r = list_nth(op_args.cast_const().cast(), 1)?;
-            if node_tag(l)? != TAG_FUNCEXPR {
+            let mut l = list_nth(op_args.cast_const().cast(), 0);
+            let mut r = list_nth(op_args.cast_const().cast(), 1);
+            if node_tag(l) != TAG_FUNCEXPR {
                 mem::swap(&mut l, &mut r);
             }
-            if node_tag(l)? != TAG_FUNCEXPR {
+            if node_tag(l) != TAG_FUNCEXPR {
                 return Ok(false);
             }
             let f_args = pg_fields::func_args(l.cast());
-            if list_len(f_args)? != 2 {
+            if list_len(f_args) != 2 {
                 return Ok(false);
             }
             let fid = pg_fields::function(l.cast()) as u32;
             let (x, ttype, win, year4) = match fid {
                 F_TO_CHAR_TIMESTAMP_TEXT | F_TO_CHAR_TIMESTAMPTZ_TEXT => {
-                    let k = list_nth(f_args, 1)?;
-                    if node_tag(k)? != TAG_CONST || (pg_fields::const_info(k.cast()) >> 32) != 0 {
+                    let k = list_nth(f_args, 1);
+                    if node_tag(k) != TAG_CONST || (pg_fields::const_info(k.cast()) >> 32) != 0 {
                         return Ok(false);
                     }
                     let s = native::text_ptr(k as *mut _)?.cast::<c_char>();
@@ -164,8 +164,8 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 | F_EXTRACT_TEXT_TIMESTAMPTZ
                 | F_DATE_PART_TEXT_TIMESTAMP
                 | F_DATE_PART_TEXT_TIMESTAMPTZ => {
-                    let k = list_nth(f_args, 0)?;
-                    if node_tag(k)? != TAG_CONST || (pg_fields::const_info(k.cast()) >> 32) != 0 {
+                    let k = list_nth(f_args, 0);
+                    if node_tag(k) != TAG_CONST || (pg_fields::const_info(k.cast()) >> 32) != 0 {
                         return Ok(false);
                     }
                     let s = native::text_ptr(k as *mut _)?.cast::<c_char>();
@@ -184,8 +184,8 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 }
                 _ => return Ok(false),
             };
-            let var = list_nth(f_args, x)?;
-            if node_tag(var)? != TAG_VAR {
+            let var = list_nth(f_args, x);
+            if node_tag(var) != TAG_VAR {
                 return Ok(false);
             }
             let vv = pg_fields::var_info(var.cast());
@@ -210,7 +210,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             if native_ast::strategy(u32::from(opno), (opf) as u32)? != BT_EQUAL_STRATEGY {
                 return Ok(false);
             }
-            let (operand, isnull) = if node_tag(r)? == TAG_CONST {
+            let (operand, isnull) = if node_tag(r) == TAG_CONST {
                 let kv = pg_fields::const_info(r.cast());
                 let nul = (kv >> 32) != 0;
                 let val = if nul {
@@ -221,7 +221,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 let raw_val = leaf::constant_value(r)?;
                 let _ = val;
                 (raw_val, nul)
-            } else if node_tag(r)? == TAG_PARAM {
+            } else if node_tag(r) == TAG_PARAM {
                 let pw = native::param_raw(r as *mut _, params.cast(), core::ptr::null_mut())?;
                 if pw[0] != 2 && pw[0] != 3 {
                     return Ok(false);
@@ -346,7 +346,7 @@ pub(crate) fn text_index_ok(ix: *const sift_abi::PgNode) -> Result<bool, SiftErr
     Ok(w[0] == cat[0] && (flags & 1) == 0 && ((flags & 2) == 0 || (flags & 4) != 0))
 }
 fn text_query_given(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    match node_tag(q)? {
+    match node_tag(q) {
         TAG_PARAM => {
             let pv = native_ast::param(q.cast());
             Ok((pv & 0xff) == u64::from(PARAM_EXTERN) && (pv >> 32) as u32 == TEXTOID)
@@ -368,10 +368,10 @@ pub unsafe extern "C" fn sift_agg_text_match(
             *branches = ptr::null_mut();
             let rw = native::rel_paths_raw(rel as *mut _)?;
             let ixs = u64_ptr::<c_void>(rw[0]);
-            let nix = list_len(ixs.cast_const().cast())?;
+            let nix = list_len(ixs.cast_const().cast());
             let mut has_text_idx = false;
             for i in 0..nix {
-                if text_index_ok(list_nth(ixs.cast_const().cast(), i)?)? {
+                if text_index_ok(list_nth(ixs.cast_const().cast(), i))? {
                     has_text_idx = true;
                     break;
                 }
@@ -380,22 +380,22 @@ pub unsafe extern "C" fn sift_agg_text_match(
                 return Ok(ptr::null_mut());
             }
             let clause = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
-            let is_or = node_tag(clause.cast_const().cast())? == TAG_BOOLEXPR
+            let is_or = node_tag(clause.cast_const().cast()) == TAG_BOOLEXPR
                 && native_ast::bool_kind(clause.cast()) == OR_EXPR;
             let clauses = if is_or {
                 u64_ptr::<sift_abi::PgNode>(native_ast::bool_args(clause.cast()))
             } else {
                 list_append(ptr::null_mut(), clause.cast())?.cast()
             };
-            let nc = list_len(clauses.cast_const().cast())?;
+            let nc = list_len(clauses.cast_const().cast());
             let mut text: *mut sift_abi::PgNode = ptr::null_mut();
             let mut out_br: *mut PgList = ptr::null_mut();
             for c in 0..nc {
-                let branch = list_nth(clauses.cast_const().cast(), c)?;
+                let branch = list_nth(clauses.cast_const().cast(), c);
                 let mut found: *mut sift_abi::PgNode = ptr::null_mut();
                 let mut q: *mut sift_abi::PgNode = ptr::null_mut();
                 for i in 0..nix {
-                    let ix = list_nth(ixs.cast_const().cast(), i)?;
+                    let ix = list_nth(ixs.cast_const().cast(), i);
                     let ixw = native::index_info_raw(ix as *mut _)?;
                     if text_index_ok(ix)?
                         && leaf::relation_kind(ixw[1])? == u64::from(RELKIND_INDEX)
@@ -426,8 +426,7 @@ fn text_clause_impl(
     let cat = native::catalog_raw()?;
     let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
     let clause = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
-    for i in 0..list_len(ixs.cast_const().cast())? {
-        let ix = list_nth(ixs.cast_const().cast(), i)?;
+    for ix in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) } {
         let ixw = native::index_info_raw(ix as *mut _)?;
         if ixw[0] == cat[0]
             && (ixw[5] & 1) == 0
@@ -457,8 +456,7 @@ pub unsafe fn sift_agg_search_key_first(
     let tuples = f64::from_bits(rw[4]);
     let br = u64_ptr::<c_void>(rw[6]);
     let mut own: *mut PgList = ptr::null_mut();
-    for i in 0..list_len(br.cast_const().cast())? {
-        let ri = list_nth(br.cast_const().cast(), i)?;
+    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
         if !text_clause_impl(rel.cast(), ri)? {
             own = list_append(own, ri)?;
         }
@@ -470,8 +468,8 @@ pub unsafe fn sift_agg_search_key_first(
     let cat = native::catalog_raw()?;
     let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
     let mut by_key = false;
-    'outer: for i in 0..list_len(ixs.cast_const().cast())? {
-        let ix = list_nth(ixs.cast_const().cast(), i)?;
+    'outer: for i in 0..list_len(ixs.cast_const().cast()) {
+        let ix = list_nth(ixs.cast_const().cast(), i);
         let ixw = native::index_info_raw(ix as *mut _)?;
         let key0 = ixw[3] as i64 as i16;
         let opf0 = ixw[4] as u32;
@@ -480,24 +478,24 @@ pub unsafe fn sift_agg_search_key_first(
         {
             continue;
         }
-        for j in 0..list_len(own.cast())? {
-            let ri = list_nth(own.cast(), j)?;
+        for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((own).cast()) }
+        {
             let cl = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
             let mut col: *mut sift_abi::PgNode = ptr::null_mut();
             let mut other: *mut sift_abi::PgNode = ptr::null_mut();
-            match node_tag(cl.cast_const().cast())? {
+            match node_tag(cl.cast_const().cast()) {
                 TAG_NULLTEST => {
                     col = u64_ptr(native_ast::null_arg(cl.cast()));
                 }
                 TAG_OPEXPR => {
                     let oargs = pg_fields::op_args(cl.cast()).cast::<c_void>();
                     let opno = pg_fields::operator(cl.cast()) as u32;
-                    if list_len(oargs.cast_const().cast())? == 2
+                    if list_len(oargs.cast_const().cast()) == 2
                         && native::family_contains_bool(u64::from(opno), u64::from(opf0))?
                     {
-                        let a0 = list_nth(oargs.cast_const().cast(), 0)?;
-                        let a1 = list_nth(oargs.cast_const().cast(), 1)?;
-                        if node_tag(a0)? == TAG_VAR
+                        let a0 = list_nth(oargs.cast_const().cast(), 0);
+                        let a1 = list_nth(oargs.cast_const().cast(), 1);
+                        if node_tag(a0) == TAG_VAR
                             && (pg_fields::var_info(a0.cast()) & 0xffff) as u32 == relid
                         {
                             col = a0;
@@ -510,7 +508,7 @@ pub unsafe fn sift_agg_search_key_first(
                 }
                 _ => {}
             }
-            if !col.is_null() && node_tag(col)? == TAG_VAR {
+            if !col.is_null() && node_tag(col) == TAG_VAR {
                 let vv = pg_fields::var_info(col.cast());
                 let vno = (vv & 0xffff) as u32;
                 let vatt = ((vv >> 16) & 0xffff) as i16;
@@ -761,7 +759,7 @@ pub unsafe fn sift_agg_text_open(
                     native::close_ptr(2, u64::from(sp.text_indexoid), ACCESS_SHARE_LOCK as u64)?;
                 leaf::count_scan(index)?;
                 let ist = native::rank_ptr(0, index, cx, 0, 0)?;
-                let narms = list_len(sp.text_queries.cast_const().cast())?.max(0) as usize;
+                let narms = list_len(sp.text_queries.cast_const().cast()).max(0) as usize;
                 let scored =
                     native::rank_bool(1, spec.cast_mut().cast(), core::ptr::null_mut(), 0, 0)?;
                 let t = Box::new(RsAggText {
@@ -800,7 +798,7 @@ pub unsafe fn sift_agg_text_open(
                             "sift agg text score requires a single query arm",
                         ));
                     }
-                    let arm0 = list_nth(sp.text_queries.cast_const().cast(), 0)?;
+                    let arm0 = list_nth(sp.text_queries.cast_const().cast(), 0);
                     let plan = native::rank_ptr(2, ist, arm0, SIFT_BIND_SCORE, 0)?;
                     tr.plans[0] = plan;
                     if !plan.is_null() {
@@ -817,7 +815,7 @@ pub unsafe fn sift_agg_text_open(
                     }
                 } else {
                     for i in 0..narms {
-                        let armi = list_nth(sp.text_queries.cast_const().cast(), i as i32)?;
+                        let armi = list_nth(sp.text_queries.cast_const().cast(), i as i32);
                         let plan = native::rank_ptr(2, ist, armi, 0, 0)?;
                         tr.plans[i] = plan;
                         if plan.is_null() {

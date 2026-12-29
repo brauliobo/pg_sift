@@ -105,11 +105,11 @@ fn safe_int_divisor(name: &str, args: *mut sift_abi::PgNode) -> Result<bool, Sif
     if !name.starts_with("int") || (!name.contains("div") && !name.contains("mod")) {
         return Ok(false);
     }
-    if list_len(args)? != 2 {
+    if list_len(args) != 2 {
         return Ok(false);
     }
-    let k = list_nth(args, 1)?;
-    if node_tag(k)? != TAG_CONST {
+    let k = list_nth(args, 1);
+    if node_tag(k) != TAG_CONST {
         return Ok(false);
     }
     let kv = pg_fields::const_info(k.cast());
@@ -120,24 +120,24 @@ fn safe_int_divisor(name: &str, args: *mut sift_abi::PgNode) -> Result<bool, Sif
     Ok(v != 0 && v != -1)
 }
 fn path_call_raises(args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let n = list_len(args)?;
+    let n = list_len(args);
     let path = if n >= 2 {
-        list_nth(args, 1)?
+        list_nth(args, 1)
     } else {
         ptr::null_mut()
     };
     let vars = if n >= 3 {
-        list_nth(args, 2)?
+        list_nth(args, 2)
     } else {
         ptr::null_mut()
     };
     let silent = if n >= 4 {
-        list_nth(args, 3)?
+        list_nth(args, 3)
     } else {
         ptr::null_mut()
     };
     let no_object = if !vars.is_null() {
-        if node_tag(vars)? != TAG_CONST {
+        if node_tag(vars) != TAG_CONST {
             true
         } else {
             let kv = pg_fields::const_info(vars.cast());
@@ -147,7 +147,7 @@ fn path_call_raises(args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         false
     };
     let quiet = !silent.is_null()
-        && node_tag(silent)? == TAG_CONST
+        && node_tag(silent) == TAG_CONST
         && (pg_fields::const_info(silent.cast()) >> 32) == 0
         && (leaf::constant_value(silent)? != 0);
     if no_object {
@@ -157,7 +157,7 @@ fn path_call_raises(args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         return Ok(false);
     }
     if path.is_null()
-        || node_tag(path)? != TAG_CONST
+        || node_tag(path) != TAG_CONST
         || (pg_fields::const_info(path.cast()) >> 32) != 0
     {
         return Ok(true);
@@ -165,11 +165,11 @@ fn path_call_raises(args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     super::jsonb::jsp_raises_const(path)
 }
 fn field_raises(args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    if list_len(args)? != 3 {
+    if list_len(args) != 3 {
         return Ok(true);
     }
-    let k = list_nth(args, 2)?;
-    if node_tag(k)? != TAG_CONST {
+    let k = list_nth(args, 2);
+    if node_tag(k) != TAG_CONST {
         return Ok(true);
     }
     let kv = pg_fields::const_info(k.cast());
@@ -179,8 +179,8 @@ fn text_const_arg(
     args: *mut sift_abi::PgNode,
     idx: i32,
 ) -> Result<Option<Option<*mut sift_abi::PgNode>>, SiftError> {
-    let n = list_nth(args, idx)?;
-    if node_tag(n)? != TAG_CONST {
+    let n = list_nth(args, idx);
+    if node_tag(n) != TAG_CONST {
         return Ok(None);
     }
     let kv = pg_fields::const_info(n.cast());
@@ -211,7 +211,7 @@ fn cal_unit_raises(
     ) {
         return Ok(true);
     }
-    let nargs = list_len(args)?;
+    let nargs = list_len(args);
     let max_args = if part { 2 } else { 3 };
     if nargs < 2 || nargs > max_args {
         return Ok(true);
@@ -258,7 +258,7 @@ fn cal_unit_raises(
     }
     let min_idx = if src == "timestamp_trunc" { 14 } else { 6 };
     if !ignore_bc_trunc && !part && idx >= min_idx {
-        let ts_raw = list_nth(args, 1)?;
+        let ts_raw = list_nth(args, 1);
         if ts_arg_safe_in_quals_impl(ts_raw, quals, rtable, queries, false)? {
             return Ok(false);
         }
@@ -267,10 +267,10 @@ fn cal_unit_raises(
         let end_ts = cw[5] as i64;
         let mut lo_us = min_ts + 366_002i64 * USECS_PER_DAY;
         let ts_arg = pg_fields::strip(ts_raw.cast());
-        if idx < 20 && !ts_arg.is_null() && node_tag(ts_arg)? == TAG_FUNCEXPR {
+        if idx < 20 && !ts_arg.is_null() && node_tag(ts_arg) == TAG_FUNCEXPR {
             let f_args = pg_fields::func_args(ts_arg.cast());
             let fid = pg_fields::function(ts_arg.cast()) as u32;
-            if list_len(f_args)? == 1 && (fid == F_TIMESTAMP_DATE || fid == F_TIMESTAMPTZ_DATE) {
+            if list_len(f_args) == 1 && (fid == F_TIMESTAMP_DATE || fid == F_TIMESTAMPTZ_DATE) {
                 lo_us = min_ts;
             }
         }
@@ -286,11 +286,11 @@ fn cal_unit_raises(
     Ok(false)
 }
 fn setting_raises(args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    if list_len(args)? < 1 {
+    if list_len(args) < 1 {
         return Ok(true);
     }
-    let nm = list_nth(args, 0)?;
-    if node_tag(nm)? != TAG_CONST {
+    let nm = list_nth(args, 0);
+    if node_tag(nm) != TAG_CONST {
         return Ok(true);
     }
     let kv = pg_fields::const_info(nm.cast());
@@ -306,16 +306,16 @@ pub fn agg_json_value_type_safe(t: u32, is_jsonb: bool) -> bool {
     json_value_type_safe(t, is_jsonb)
 }
 fn build_object_raises(args: *mut sift_abi::PgNode, is_jsonb: bool) -> Result<bool, SiftError> {
-    let n = list_len(args)?;
+    let n = list_len(args);
     if n % 2 != 0 {
         return Ok(true);
     }
     for i in 0..n {
-        let a = list_nth(args, i)?;
+        let a = list_nth(args, i);
         let et = expr_type(a)?;
         let t = leaf::base_type(et)? as u32;
         if i % 2 == 0 {
-            if node_tag(a)? != TAG_CONST
+            if node_tag(a) != TAG_CONST
                 || (pg_fields::const_info(a.cast()) >> 32) != 0
                 || !matches!(
                     t,
@@ -335,7 +335,7 @@ fn jsonb_array_input_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError>
     if ty != JSONBOID {
         return Ok(!json_value_type_safe(ty, true));
     }
-    match node_tag(n)? {
+    match node_tag(n) {
         TAG_CONST => {
             if (pg_fields::const_info(n.cast()) >> 32) != 0 {
                 return Ok(false);
@@ -344,8 +344,9 @@ fn jsonb_array_input_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError>
         }
         TAG_CASE_EXPR => {
             let whens = u64_ptr::<sift_abi::PgNode>(native_ast::case_arms(n.cast()));
-            for i in 0..list_len(whens.cast_const().cast())? {
-                let w = list_nth(whens.cast_const().cast(), i)?;
+            for w in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((whens).cast()) }
+            {
                 let res = u64_ptr::<sift_abi::PgNode>(native_ast::when_result(w.cast()));
                 if jsonb_array_input_raises(res.cast())? {
                     return Ok(true);
@@ -362,8 +363,10 @@ fn jsonb_array_input_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError>
             let variadic = native::expression_bool(n, 17, 0)?;
             if !variadic && (fid == F_JSONB_BUILD_OBJECT_ANY || fid == F_JSONB_BUILD_ARRAY_ANY) {
                 let fargs = pg_fields::func_args(n.cast());
-                for i in 0..list_len(fargs)? {
-                    if jsonb_array_input_raises(list_nth(fargs, i)?)? {
+                for item in unsafe {
+                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((fargs).cast())
+                } {
+                    if jsonb_array_input_raises(item)? {
                         return Ok(true);
                     }
                 }
@@ -375,8 +378,7 @@ fn jsonb_array_input_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError>
     }
 }
 fn build_array_raises(args: *mut sift_abi::PgNode, is_jsonb: bool) -> Result<bool, SiftError> {
-    for i in 0..list_len(args)? {
-        let a = list_nth(args, i)?;
+    for a in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((args).cast()) } {
         let r = if is_jsonb {
             jsonb_array_input_raises(a)?
         } else {
@@ -394,33 +396,33 @@ fn series_ts_safe(
     queries: *mut PgList,
 ) -> Result<bool, SiftError> {
     let d = pg_fields::strip(d.cast());
-    if d.is_null() || node_tag(d)? != TAG_VAR || rtable.is_null() {
+    if d.is_null() || node_tag(d) != TAG_VAR || rtable.is_null() {
         return Ok(false);
     }
     let vv = pg_fields::var_info(d.cast());
     let vno = (vv & 0xffff) as i32;
     let vatt = ((vv >> 16) & 0xffff) as i16;
-    if ((vv >> 32) & 0xffff) != 0 || vatt != 1 || vno < 1 || vno > list_len(rtable.cast())? {
+    if ((vv >> 32) & 0xffff) != 0 || vatt != 1 || vno < 1 || vno > list_len(rtable.cast()) {
         return Ok(false);
     }
-    let rte = list_nth(rtable.cast(), vno - 1)?;
+    let rte = list_nth(rtable.cast(), vno - 1);
     let rw = fields::rte((rte).cast());
     let fns = u64_ptr::<c_void>(rw[4]);
-    if rw[0] != RTE_FUNCTION || list_len(fns.cast_const().cast())? != 1 {
+    if rw[0] != RTE_FUNCTION || list_len(fns.cast_const().cast()) != 1 {
         return Ok(false);
     }
-    let f = fields::range_function((list_nth(fns.cast_const().cast(), 0)?).cast())[0]
+    let f = fields::range_function((list_nth(fns.cast_const().cast(), 0)).cast())[0]
         as *mut sift_abi::PgNode;
-    if node_tag(f)? != TAG_FUNCEXPR {
+    if node_tag(f) != TAG_FUNCEXPR {
         return Ok(false);
     }
     let fid = pg_fields::function(f.cast()) as u32;
     let fargs = pg_fields::func_args(f.cast());
-    if (fid != F_GENERATE_SERIES_TS && fid != F_GENERATE_SERIES_TSTZ) || list_len(fargs)? != 3 {
+    if (fid != F_GENERATE_SERIES_TS && fid != F_GENERATE_SERIES_TSTZ) || list_len(fargs) != 3 {
         return Ok(false);
     }
-    let step = list_nth(fargs, 2)?;
-    if node_tag(step)? != TAG_CONST {
+    let step = list_nth(fargs, 2);
+    if node_tag(step) != TAG_CONST {
         return Ok(false);
     }
     let sk = pg_fields::const_info(step.cast());
@@ -440,7 +442,7 @@ fn series_ts_safe(
     Ok(slo >= -200_000
         && shi <= 200_000
         && time_in_range_impl(
-            list_nth(fargs, 0)?,
+            list_nth(fargs, 0),
             lo_us,
             hi_us,
             false,
@@ -448,7 +450,7 @@ fn series_ts_safe(
             rtable,
         )?
         && time_in_range_impl(
-            list_nth(fargs, 1)?,
+            list_nth(fargs, 1),
             lo_us,
             hi_us,
             false,
@@ -463,7 +465,7 @@ fn series_ts_op_safe(
     rtable: *mut PgList,
     queries: *mut PgList,
 ) -> Result<bool, SiftError> {
-    if list_len(args)? != 2 {
+    if list_len(args) != 2 {
         return Ok(false);
     }
     let iv_first = match name {
@@ -476,8 +478,8 @@ fn series_ts_op_safe(
         "interval_pl_date" | "interval_pl_timestamp" | "interval_pl_timestamptz" => true,
         _ => return Ok(false),
     };
-    let iv = list_nth(args, i32::from(!iv_first))?;
-    let ts = list_nth(args, i32::from(iv_first))?;
+    let iv = list_nth(args, i32::from(!iv_first));
+    let ts = list_nth(args, i32::from(iv_first));
     let Some((lo, hi)) = interval_day_bounds_impl(iv, rtable, queries)? else {
         return Ok(false);
     };
@@ -512,8 +514,8 @@ pub fn name_raises(
         return Ok(true);
     }
     match name {
-        "numeric" => Ok(list_len(args)? == 2),
-        "substring" => Ok(list_len(args)? == 3),
+        "numeric" => Ok(list_len(args) == 2),
+        "substring" => Ok(list_len(args) == 3),
         "split_part" => field_raises(args),
         "generate_series" => series_raises_impl(args),
         "current_setting" => setting_raises(args),
@@ -530,9 +532,9 @@ pub fn name_raises(
             cal_unit_raises(name, args, true, quals, rtable, queries, ignore_bc_trunc)
         }
         "text_substr" | "bytea_substr" => {
-            let n = list_len(args)?;
+            let n = list_len(args);
             let last = if n > 0 {
-                list_nth(args, n - 1)?
+                list_nth(args, n - 1)
             } else {
                 ptr::null_mut()
             };
@@ -632,7 +634,7 @@ pub fn user_compared(typid: u32, depth: i32) -> Result<bool, SiftError> {
     Ok(false)
 }
 pub fn node_raises_itself_impl(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    match node_tag(n)? {
+    match node_tag(n) {
         TAG_COERCE_TO_DOMAIN | TAG_JSON_EXPR | TAG_JSON_CTOR_EXPR | TAG_XML_EXPR
         | TAG_TABLE_FUNC | TAG_NEXT_VALUE_EXPR => Ok(true),
         TAG_COERCE_VIA_IO => cast_raises_impl(n),
@@ -673,7 +675,7 @@ pub fn rte_raises_itself_impl(rte: *const sift_abi::PgNode) -> Result<bool, Sift
     if inh {
         let chs = native::children_ptr(u64::from(relid))?;
         let mut found = false;
-        for i in 0..list_len(chs)? {
+        for i in 0..list_len(chs) {
             let ch = client::list_oid(chs.cast(), i as i64);
             if leaf::relation_kind(ch)? == RELKIND_FOREIGN_TABLE {
                 found = true;

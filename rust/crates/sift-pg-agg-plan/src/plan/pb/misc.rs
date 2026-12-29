@@ -137,8 +137,7 @@ pub fn cut_find_rs(
     cuts: *mut sift_abi::PgList,
     a: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    for i in 0..list_len(cuts.cast_const().cast()) {
-        let c = list_nth(cuts.cast_const().cast(), i);
+    for c in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((cuts).cast()) } {
         if pg_equal(c, a)? {
             return Ok(c);
         }
@@ -384,7 +383,7 @@ pub fn text_qual_of_rs(
     if varno != relid || varlevelsup != 0 || varattno <= 0 || (bt != TEXTOID && bt != VARCHAROID) {
         return Ok(false);
     }
-    let (lit_bytes, lit_len) = backend::run::tail::literal_bytes(r)?;
+    let (lit_bytes, lit_len) = backend::run::literal_bytes(r)?;
     if kind == 1 || kind == 2 {
         query::node_fields::write_text_qual(
             q,

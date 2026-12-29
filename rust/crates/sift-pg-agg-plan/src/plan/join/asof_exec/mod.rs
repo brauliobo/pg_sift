@@ -285,8 +285,7 @@ pub fn sift_agg_asof_paths(
             let jr_exprs =
                 join_host::structs::relation(jr.cast())?[3] as usize as *mut sift_abi::PgNode;
             let nsub = list_len(id.sub_attno.cast())?;
-            for i in 0..list_len(jr_exprs.cast())? {
-                let e = list_nth(jr_exprs.cast(), i)?.cast::<c_void>();
+            for e in sift_pg_base::pg::ast::list_iter_ptr::<c_void>((jr_exprs).cast()) {
                 if pg_node_tag(e.cast())? != 1 {
                     return Ok(());
                 }
@@ -327,8 +326,7 @@ pub fn sift_agg_asof_paths(
             if !found_host {
                 let ixs = join_host::structs::relation_subquery(dim_rel)?[2] as usize
                     as *mut sift_abi::PgNode;
-                for i in 0..list_len(ixs.cast())? {
-                    let ix = list_nth(ixs.cast(), i)?.cast::<c_void>();
+                for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>((ixs).cast()) {
                     let ix0 = join_host::structs::tail::index(ix.cast())?;
                     if ((ix0[2] >> 32) & 3) == 0 && join_host::ext::rel_ordered(ix0[0], 0)? != 0 {
                         join_host::ext::tail::input_init_info((&raw mut inp).cast(), ix.cast())?;
@@ -423,8 +421,10 @@ pub fn asof_plan_path(
     ])?;
     let mut ints = list_concat(list_copy(head.cast())?, tail_ints)?;
     let ir_id = list_nth_int(head.cast(), 4)? as u32;
-    for i in 0..list_len(tlist.cast())? {
-        let te_expr = join_host::structs::target(list_nth(tlist.cast(), i)?.cast())?[0];
+    for item in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::HostIndexOptInfo>((tlist).cast())
+    } {
+        let te_expr = join_host::structs::target(item.cast())?[0];
         let (vno, vatt, _, _, _, _, _) = pg_var_info(te_expr as usize as *mut sift_abi::PgNode)?;
         let pair = if vno == ir_id {
             list_make_ints(&[1, list_nth_int(sub_attno.cast(), (vatt - 1) as usize)?])?

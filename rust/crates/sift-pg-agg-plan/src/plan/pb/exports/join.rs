@@ -3,26 +3,14 @@ pub unsafe fn sift_agg_join_fact_probe_quals(
     r: *mut sift_abi::PgNode,
     sh: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
-    let mut request = crate::plan::pb::backend::jstar_fuse::join_inputs::ProbeQuals {
-        root: r.cast(),
-        shape: sh.cast(),
-    };
-    (request.execute())?;
-    Ok(request.root.cast())
+    crate::plan::pb::backend::jstar_fuse::join_inputs::probe_quals(r, sh)
 }
 pub unsafe fn sift_agg_join_dim_raises(
     r: *mut sift_abi::PgNode,
     d: *mut sift_abi::PgNode,
     pq: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut request = crate::plan::pb::backend::jstar_fuse::join_inputs::DimensionQuals {
-        root: r.cast(),
-        dimension: d.cast(),
-        quals: pq.cast(),
-        ..Default::default()
-    };
-    (request.execute())?;
-    Ok(request.raises != 0)
+    crate::plan::pb::backend::jstar_fuse::join_inputs::dimension_quals(r, d, pq)
 }
 pub unsafe extern "C" fn sift_agg_fuse_describe(
     ar: *mut sift_abi::handles::SiftAggFuseArm,
@@ -177,7 +165,7 @@ pub unsafe extern "C" fn sift_agg_range_join_periods(
         )
     })
 }
-pub unsafe extern "C" fn sift_agg_scope_spec_pack(
+pub unsafe fn sift_agg_scope_spec_pack(
     s: *mut sift_abi::handles::ScopeSpec,
 ) -> *mut sift_abi::PgList {
     planner_entry(|| crate::plan::pb::range_win::scope_spec_pack_rs(s.cast())).cast()
@@ -195,20 +183,12 @@ pub unsafe extern "C" fn sift_datebin_raise(s: u32) {
 pub unsafe fn sift_agg_scope_close(
     p: *mut sift_abi::handles::ScopePlan,
 ) -> Result<(), sift_host::SiftError> {
-    let mut request =
-        crate::plan::pb::backend::win_scope::scope_summary::CloseScope { plan: p.cast() };
-    (request.execute())?;
-    Ok(())
+    crate::plan::pb::backend::win_scope::scope_summary::close_scope(p.cast())
 }
 pub unsafe fn sift_agg_scope_count(
     p: *mut sift_abi::handles::ScopePlan,
 ) -> Result<c_int, sift_host::SiftError> {
-    let mut request = crate::plan::pb::backend::win_scope::scope_summary::FinishSummary {
-        plan: p.cast(),
-        ..Default::default()
-    };
-    (request.execute())?;
-    Ok(request.count as c_int)
+    Ok(crate::plan::pb::backend::win_scope::scope_summary::finish_summary(p.cast())? as c_int)
 }
 pub unsafe extern "C" fn sift_agg_marker_joins(p: *mut crate::plan::abi::rewrite::CAggPlan) {
     planner_entry(|| crate::plan::pb::scope::marker_joins_rs(p.cast()))
@@ -228,24 +208,26 @@ pub unsafe extern "C" fn sift_agg_marker_begin(
     e: *mut sift_abi::PgExecutorState,
     ef: c_int,
 ) {
-    let mut request = crate::plan::pb::backend::win_scope::scope_summary::BindMarker {
-        state: s.cast(),
-        estate: e.cast(),
-        flags: i64::from(ef),
-    };
-    planner_entry(|| request.execute());
+    planner_entry(|| {
+        crate::plan::pb::backend::win_scope::scope_summary::bind_marker(
+            s.cast(),
+            e.cast(),
+            i64::from(ef),
+        )
+    });
 }
 pub unsafe fn sift_agg_marker_explain(
     m: *mut sift_abi::handles::SiftAggMarker,
     ix: u32,
     es: *mut sift_abi::PgExplainState,
 ) {
-    let mut request = crate::plan::pb::backend::win_scope::scope_summary::ExplainScopeMarker {
-        marker: m.cast(),
-        explain: es,
-        index: u64::from(ix),
-    };
-    planner_entry(|| request.execute());
+    planner_entry(|| {
+        crate::plan::pb::backend::win_scope::scope_summary::explain_scope_marker(
+            m.cast(),
+            es,
+            u64::from(ix),
+        )
+    });
 }
 pub unsafe fn sift_agg_stat_int_span(
     root: *mut sift_abi::HostPlannerInfo,

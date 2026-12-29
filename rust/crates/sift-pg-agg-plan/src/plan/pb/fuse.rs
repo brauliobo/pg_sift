@@ -45,8 +45,7 @@ fn bounded_keys_rs(
     let mut shi = [0i64; SIFT_FUSE_MAX_SPANS];
     let mut sn = 0usize;
     let mut has_array = false;
-    for i in 0..list_len(quals.cast()) {
-        let q = list_nth(quals.cast(), i);
+    for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((quals).cast()) } {
         let tag = node_tag(q.cast());
         if tag == TAG_OPEXPR {
             let oi = query::tail::op_func_info(q);
@@ -81,7 +80,7 @@ fn bounded_keys_rs(
             if node_tag(arr.cast()) != TAG_CONST {
                 return Ok(None);
             }
-            let Some(values) = backend::run::tail::constant_array(arr, Some(list_nth(oi.args, 0)))?
+            let Some(values) = backend::run::constant_array(arr, Some(list_nth(oi.args, 0)))?
             else {
                 return Ok(None);
             };
@@ -136,16 +135,15 @@ pub fn may_union_rs(
     a_arm: *const sift_abi::PgNode,
     b_arm: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let mut info = sift_pg_base::req!(backend::jstar_fuse::fuse::FuseArm; arm: a_arm.cast_mut(), spec: b_arm.cast_mut());
-    info.execute()?;
+    let info = backend::jstar_fuse::fuse::fuse_arm(a_arm.cast_mut(), b_arm.cast_mut());
     if (info.flags & 3) == 3 {
         return Ok(true); // both look up
     }
-    if info.count > 0 && info.count == info.keys && info.columns > 0 && info.groups > 0 {
+    if info.lead_a > 0 && info.lead_a == info.lead_b && info.keys_a > 0 && info.keys_b > 0 {
         return Ok(true);
     }
-    let qa = QualSet::build(info.arm.cast())?;
-    let qb = QualSet::build(info.spec.cast())?;
+    let qa = QualSet::build(info.quals_a.cast())?;
+    let qb = QualSet::build(info.quals_b.cast())?;
     for &(h, q) in &qa.ents {
         if qb.has(h, q)? {
             return Ok(true);
@@ -159,21 +157,14 @@ pub fn fuse_describe_rs(
     is_table: bool,
     spec: *const sift_abi::handles::SiftAggSpec,
 ) -> Result<(), SiftError> {
-    let mut init = backend::jstar_fuse::fuse::ArmKeys::default();
-    init.arm = arm;
-    init.relation = rel.cast();
-    init.spec = spec.cast_mut().cast();
-    init.table = u64::from(is_table);
-    init.execute()?;
-    let lead_att = init.count as i32;
-    let indexqual = init.arm;
-    let opf = init.valid as u32;
+    let (lead_att, indexqual, opf) =
+        backend::jstar_fuse::fuse::arm_keys(arm, rel.cast(), spec.cast_mut().cast(), is_table)?;
     if lead_att <= 0 || opf == 0 {
         return Ok(());
     }
     let mut lead: *mut sift_abi::PgNode = ptr::null_mut();
-    for i in 0..list_len(indexqual.cast()) {
-        let q = list_nth(indexqual.cast(), i);
+    for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indexqual).cast()) }
+    {
         let ex = pg::ast_varattnos(q, INDEX_VAR as u64)?;
         if bms_is_member(lead_att - FIRST_LOW_INVALID_HEAP_ATT, ex.cast()) {
             lead = pg_lappend(lead, q)?;
@@ -230,25 +221,17 @@ fn own_quals_from_sets(
     Ok(own)
 }
 pub fn fuse_gates_fit_rs(c: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let mut ci = sift_pg_base::req!(backend::jstar_fuse::fuse::GateContext; cohort: c.cast_mut());
-    ci.execute()?;
-    let cx = ci.cohort;
+    let (cx, same_keys, narms, union_n) = backend::jstar_fuse::fuse::gate_context(c.cast_mut())?;
     let old = pg_mcxt_switch(cx.cast())?;
-    let narms = ci.count as usize;
-    let same_keys = (ci.same_keys & 1) != 0;
-    let union_n = ci.keys as usize;
     let res = (|| -> Result<bool, SiftError> {
         let mut qsets = Vec::with_capacity(narms);
         let mut specs = Vec::with_capacity(narms);
         let mut all_lookup = true;
         for i in 0..narms {
-            let mut ai = backend::jstar_fuse::fuse::CohortArm::default();
-            ai.cohort = c.cast_mut();
-            ai.index = i as i64;
-            ai.execute()?;
-            all_lookup &= ai.flags != 0;
-            specs.push(ai.cohort);
-            qsets.push(QualSet::build(ai.quals)?);
+            let (spec, quals, piped) = backend::jstar_fuse::fuse::cohort_arm(c.cast_mut(), i);
+            all_lookup &= piped;
+            specs.push(spec);
+            qsets.push(QualSet::build(quals)?);
         }
         let common = common_quals_from_sets(&qsets)?;
         if narms > 1 && !same_keys && union_n == 0 && common.is_null() && !all_lookup {
@@ -276,35 +259,21 @@ pub fn fuse_prep_pass_rs(
     is_part: bool,
     nkeys_out: *mut i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut ci = sift_pg_base::req!(backend::jstar_fuse::fuse::CohortInfo; cohort: c);
-    ci.execute()?;
-    let narms = ci.count as usize;
-    let same_keys = (ci.same_keys & 1) != 0;
+    let (narms, same_keys) = backend::jstar_fuse::fuse::cohort_info(c);
     let mut qsets = Vec::with_capacity(narms);
     let mut common: *mut sift_abi::PgNode = ptr::null_mut();
     let mut quals: *mut sift_abi::PgList = ptr::null_mut();
     if !same_keys {
         for i in 0..narms {
-            let mut qi = backend::jstar_fuse::fuse::FuseScanArm::default();
-            qi.arm = c;
-            qi.spec = arms;
-            qi.index = i as i64;
-            qi.scan = u64::from(is_part);
-            qi.execute()?;
-            qsets.push(QualSet::build(qi.arm.cast())?);
+            let iq = backend::jstar_fuse::fuse::fuse_scan_arm(c, arms, i, is_part);
+            qsets.push(QualSet::build(iq.cast())?);
         }
         common = common_quals_from_sets(&qsets)?;
-        if !is_part {
-            let mut uq = backend::jstar_fuse::fuse::ArmQuals {
-                cohort: c,
-                relation: src.cast_mut().cast(),
-                quals: common.cast(),
-            };
-            uq.execute()?;
-            quals = uq.cohort.cast();
+        quals = if !is_part {
+            backend::jstar_fuse::fuse::arm_quals(c, src.cast_mut().cast(), common.cast())?
         } else {
-            quals = common.cast();
-        }
+            common.cast()
+        };
     }
     let keys = crate::plan::host::exec::bridge::scan_keys(
         ps.cast(),

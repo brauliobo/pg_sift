@@ -49,10 +49,11 @@ pub unsafe fn spill_create(
     cx: *mut HostMemCtx,
     nparts: u32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut a = sift_pg_base::req!(planner::SpillCreate; value0: u64::from(nparts));
-    a.arg0 = cx.cast();
-    a.execute()?;
-    Ok(core::ptr::with_exposed_provenance_mut(a.value0 as usize))
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_agg_exec::abi::handles::sift_spill_create(cx.cast(), nparts).cast()
+        })
+    }
 }
 pub unsafe fn spill_put(
     s: *mut sift_abi::PgNode,
@@ -61,19 +62,21 @@ pub unsafe fn spill_put(
     bytes: *const u8,
     len: u32,
 ) -> Result<(), SiftError> {
-    let mut a = planner::SpillPut::default();
-    a.arg0 = s;
-    a.arg1 = bytes.cast_mut().cast();
-    a.value0 = u64::from(part);
-    a.value1 = tag;
-    a.value2 = u64::from(len);
-    a.execute()
+    planner::SpillPut {
+        arg0: s,
+        arg1: bytes.cast_mut().cast(),
+        value0: u64::from(part),
+        value1: tag,
+        value2: u64::from(len),
+    }
+    .execute()
 }
 pub unsafe fn spill_rewind(s: *mut sift_abi::PgNode, part: u32) -> Result<(), SiftError> {
-    let mut a = planner::SpillRewind::default();
-    a.arg0 = s;
-    a.value0 = u64::from(part);
-    a.execute()
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_agg_exec::abi::handles::sift_spill_rewind(s.cast(), part);
+        })
+    }
 }
 pub unsafe fn spill_get(
     s: *mut sift_abi::PgNode,
@@ -83,39 +86,50 @@ pub unsafe fn spill_get(
     cap: *mut u32,
     len: *mut u32,
 ) -> Result<bool, SiftError> {
-    let mut a = sift_pg_base::req!(planner::SpillGet; arg0: s, arg1: tag.cast(), arg2: buf.cast(), arg3: cap.cast(), arg4: len.cast(), value0: u64::from(part));
+    let mut a = planner::SpillGet {
+        arg0: s,
+        arg1: tag.cast(),
+        arg2: buf.cast(),
+        arg3: cap.cast(),
+        arg4: len.cast(),
+        value0: u64::from(part),
+    };
     a.execute()?;
     Ok(a.value0 != 0)
 }
 pub unsafe fn spill_drop(s: *mut sift_abi::PgNode, part: u32) {
-    let mut a = planner::SpillDrop::default();
-    a.arg0 = s;
-    a.value0 = u64::from(part);
-    let _ = a.execute();
+    let _ = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_agg_exec::abi::handles::sift_spill_drop(s.cast(), part);
+        })
+    };
 }
 pub unsafe fn spill_free(s: *mut sift_abi::PgNode) {
-    let mut a = planner::SpillFree::default();
-    a.arg0 = s;
-    let _ = a.execute();
+    let _ = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_agg_exec::abi::handles::sift_spill_free(s.cast());
+        })
+    };
 }
 pub unsafe fn gj_bits_open(cx: *mut HostMemCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let a = sift_pg_base::req!(planner::GjBitsOpen; arg0: cx.cast()).run()?;
-    Ok(core::ptr::with_exposed_provenance_mut(a.value0 as usize))
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::ile::util::sift_gj_bits_open(cx.cast())) }
 }
 pub unsafe fn gj_bits_get(b: *mut sift_abi::PgNode, ord: u64) -> Result<bool, SiftError> {
-    let a = sift_pg_base::req!(planner::GjBitsGet; arg0: b, value0: ord).run()?;
-    Ok(a.value0 != 0)
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::ile::util::sift_gj_bits_get(b, ord)) }
 }
 pub unsafe fn gj_bits_set(b: *mut sift_abi::PgNode, ord: u64) -> Result<(), SiftError> {
-    let mut a = planner::GjBitsSet::default();
-    a.arg0 = b;
-    a.value0 = ord;
-    a.execute()
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::ile::util::sift_gj_bits_set(b, ord);
+        })
+    }
 }
 pub unsafe fn gj_bits_close(b: *mut sift_abi::PgNode) {
-    let mut a = planner::GjBitsClose::default();
-    a.arg0 = b;
-    let _ = a.execute();
+    let _ = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::ile::util::sift_gj_bits_close(b);
+        })
+    };
 }
 pub unsafe fn probe_numeric_wire(
     v: *const sift_abi::PgNode,
@@ -239,11 +253,7 @@ pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
     unsafe {
         let lazy = (*d).lazy;
         if !lazy.is_null() {
-            pg_global::call(|eb| {
-                let mut a = planner::StarLazyClose::default();
-                a.arg0 = lazy.cast();
-                a.call(eb)
-            });
+            crate::plan::star::lazy::exec::sift_star_lazy_close(lazy.cast());
             (*d).lazy = ptr::null_mut();
         }
         sift_rs_star_dim_free_buffers(d);
@@ -256,19 +266,11 @@ pub unsafe extern "C" fn sift_star_probe(
 ) -> u32 {
     unsafe {
         if !(*d).lazy.is_null() {
-            let mut n = 0u32;
-            pg_global::call(|eb| {
-                let mut a = planner::StarLazyProbe::default();
-                a.arg0 = d.cast_mut().cast();
-                a.arg1 = p.cast_mut().cast();
-                a.arg2 = match_out.cast();
-                let st = a.call(eb);
-                if st.is_ok() {
-                    n = a.value0 as u32;
-                }
-                st
-            });
-            return n;
+            return crate::plan::star::host::sift_star_lazy_probe(
+                d.cast_mut().cast(),
+                p.cast_mut().cast(),
+                match_out.cast(),
+            );
         }
         sift_rs_star_probe(&*d, &*p, match_out)
     }

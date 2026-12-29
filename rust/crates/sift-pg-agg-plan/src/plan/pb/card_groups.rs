@@ -30,8 +30,9 @@ fn own_quals_sel(
     let rli = query::rel_lists(rel.cast());
     let baserestrict = rli.restrictions;
     let mut own: *mut sift_abi::PgNode = ptr::null_mut();
-    for i in 0..list_len(baserestrict.cast()) {
-        let ri = list_nth(baserestrict.cast(), i);
+    for ri in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((baserestrict).cast()) }
+    {
         let rii = query::restrict_info(ri.cast());
         let ex = backend::run::expression_vars(rii.clause.cast())?;
         let vars = ex;
@@ -148,8 +149,7 @@ fn calendar_groups(
     let mut v: *const sift_abi::PgNode = ptr::null();
     let mut other_rels: Vec<i32> = Vec::new();
     let mut ok = true;
-    for i in 0..list_len(vars.cast()) {
-        let x = list_nth(vars.cast(), i);
+    for x in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((vars).cast()) } {
         let vi = query::var_info(x.cast());
         if vi.levelsup != 0 {
             ok = false;
@@ -390,16 +390,20 @@ pub fn card_groups_rs(
         let ex = backend::run::expression_vars((list_nth(group_exprs.cast(), i as i32)).cast())?;
         let vars = ex;
         let mut dim_only = !vars.is_null();
-        for j in 0..list_len(vars.cast()) {
-            let vi = query::var_info(list_nth(vars.cast(), j).cast());
+        for item in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((vars).cast()) }
+        {
+            let vi = query::var_info(item.cast());
             if vi.levelsup != 0 || vi.varno as u32 == relid {
                 dim_only = false;
                 break;
             }
         }
         if dim_only {
-            for j in 0..list_len(vars.cast()) {
-                let vi = query::var_info(list_nth(vars.cast(), j).cast());
+            for item in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((vars).cast()) }
+            {
+                let vi = query::var_info(item.cast());
                 let ba = pg::bms_add_member(dim_key_rels.cast(), vi.varno as i64)?;
                 dim_key_rels = ba.cast();
             }

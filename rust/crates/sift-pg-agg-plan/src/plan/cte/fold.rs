@@ -166,7 +166,7 @@ impl CteFoldHost for PgCteHost {
                 frte,
                 field,
                 client::list_ptr(parts.raw.cast(), index as i64).cast::<c_void>(),
-            )?;
+            );
         }
         Ok(PgPtr::new(frte))
     }
@@ -179,18 +179,18 @@ impl CteFoldHost for PgCteHost {
         let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
         let fq = expressions::alloc_zero(q_sz)?.cast::<PgNode>();
         expressions::copy_bytes((fq).cast(), q.raw.cast(), q_sz)?;
-        fd_set_ptr(fq, FD_Q_TLIST, client::list_ptr(parts.raw.cast(), 0))?;
+        fd_set_ptr(fq, FD_Q_TLIST, client::list_ptr(parts.raw.cast(), 0));
         fd_set_ptr(
             fq,
             FD_Q_JOINTREE,
             client::list_ptr(parts.raw.cast(), 1).cast::<c_void>(),
-        )?;
+        );
         fd_set_ptr(
             fq,
             FD_Q_HAVING,
             client::list_ptr(parts.raw.cast(), 2).cast::<c_void>(),
-        )?;
-        fd_set_ptr(fq, FD_Q_RTABLE, pg_list_from(rtes.iter().copied())?.raw)?;
+        );
+        fd_set_ptr(fq, FD_Q_RTABLE, pg_list_from(rtes.iter().copied())?.raw);
         Ok(PgPtr::new(fq))
     }
     fn rte_has_top_jsonb_srf(&mut self, rte: PgPtr) -> Result<bool, SiftError> {
@@ -266,13 +266,13 @@ impl CteFoldHost for PgCteHost {
                 ctx.body as usize as *mut sift_abi::PgNode,
                 ctx.name_ptr as usize as *mut sift_abi::PgNode,
             )?;
-            fd_set_ptr(c, FD_Q_CTES, ptr::null_mut::<sift_abi::PgNode>())?;
+            fd_set_ptr(c, FD_Q_CTES, ptr::null_mut::<sift_abi::PgNode>());
             strip_sublinks(c.cast(), true)?;
             c.cast::<PgNode>()
         } else {
             let c = expressions::alloc_zero(q_sz)?;
             expressions::copy_bytes(c, f.raw.cast(), q_sz)?;
-            fd_set_ptr(c, FD_Q_CTES, ptr::null_mut::<sift_abi::PgNode>())?;
+            fd_set_ptr(c, FD_Q_CTES, ptr::null_mut::<sift_abi::PgNode>());
             if has_dummy_rte {
                 let dummy = dummy_cte_rte(0)?;
                 let mut rt = 0u64;
@@ -283,14 +283,14 @@ impl CteFoldHost for PgCteHost {
                             && fd_get(r as usize as *mut sift_abi::PgNode, FD_RTE_SELF_REF) == 0);
                     rt = p_lappend(rt, if replace { dummy } else { r })?;
                 }
-                fd_set(c, FD_Q_RTABLE, rt)?;
+                fd_set(c, FD_Q_RTABLE, rt);
                 free_rt = true;
             }
             c.cast::<PgNode>()
         };
         let nq = expressions::alloc_zero(q_sz)?.cast::<PgNode>();
         expressions::copy_bytes((nq).cast(), chk.cast(), q_sz)?;
-        fd_set_ptr(nq, FD_Q_JOINTREE, ptr::null_mut::<sift_abi::PgNode>())?;
+        fd_set_ptr(nq, FD_Q_JOINTREE, ptr::null_mut::<sift_abi::PgNode>());
         Ok((PgPtr::new(chk), PgPtr::new(nq), free_rt))
     }
     fn rte_exprs_may_raise(&mut self, no_quals: PgPtr, rte: PgPtr) -> Result<bool, SiftError> {

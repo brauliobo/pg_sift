@@ -51,7 +51,7 @@ fn array_datum_of(
     params: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<(i32, u64), SiftError> {
-    match node_tag(e)? {
+    match node_tag(e) {
         TAG_CONST => {
             let kv = pg_fields::const_info(e.cast());
             let nul = (kv >> 32) != 0;
@@ -151,28 +151,28 @@ pub unsafe extern "C" fn sift_agg_inset_of(
 ) -> bool {
     unsafe {
         ile_pg_entry!(false, {
-            let sa = if node_tag(clause.cast())? == TAG_RESTRICTINFO {
+            let sa = if node_tag(clause.cast()) == TAG_RESTRICTINFO {
                 u64_ptr::<sift_abi::PgNode>(native::restriction_raw(clause as *mut _)?[0])
                     .cast_const()
             } else {
                 clause.cast()
             };
-            if node_tag(sa.cast())? != TAG_SCALAR_ARRAY_OP {
+            if node_tag(sa.cast()) != TAG_SCALAR_ARRAY_OP {
                 return Ok(false);
             }
             let saw = native_ast::scalar_op(sa.cast());
             let opno = saw as u32;
             let use_or = (saw >> 32) != 0;
             let args = u64_ptr::<sift_abi::PgNode>(native_ast::scalar_args(sa.cast()));
-            if !use_or || list_len(args.cast_const().cast())? != 2 {
+            if !use_or || list_len(args.cast_const().cast()) != 2 {
                 return Ok(false);
             }
             let opname = native::opname_ptr(u64::from(opno))?.cast::<c_char>();
             if cstr_ref(opname) != Some("=") {
                 return Ok(false);
             }
-            let var = list_nth(args.cast_const().cast(), 0)?;
-            if node_tag(var)? != TAG_VAR {
+            let var = list_nth(args.cast_const().cast(), 0);
+            if node_tag(var) != TAG_VAR {
                 return Ok(false);
             }
             let vv = pg_fields::var_info(var.cast());
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_agg_inset_of(
             let mut n: c_int = 0;
             if !array_ints_impl(
                 keep,
-                list_nth(args.cast_const().cast(), 1)?,
+                list_nth(args.cast_const().cast(), 1),
                 vtype,
                 params.cast(),
                 estate,
@@ -219,10 +219,10 @@ pub unsafe extern "C" fn sift_agg_text_cost(
 ) -> f64 {
     ile_pg_entry!(0.0, {
         let mut queries: *mut PgList = ptr::null_mut();
-        for i in 0..super::pg::list_len(arms.cast())? {
+        for i in 0..super::pg::list_len(arms.cast()) {
             queries = crate::ile::pg::list_concat(
                 queries,
-                crate::ile::pg::list_nth(arms.cast(), i)?.cast(),
+                crate::ile::pg::list_nth(arms.cast(), i).cast(),
             )?;
         }
         let rw = native::rel_info_raw(rel as *mut _)?;

@@ -46,7 +46,7 @@ fn has_non_zero_cost(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         return Ok(false);
     }
     if matches!(
-        node_tag(n)?,
+        node_tag(n),
         TAG_SUBLINK | TAG_SUBPLAN | TAG_FUNCEXPR | TAG_COERCE_VIA_IO | TAG_OPEXPR
     ) {
         return Ok(true);
@@ -69,8 +69,7 @@ fn indpred_checked_before(
     }
     let preds = native::relation_ptr(3, ir, 0)?;
     let qlist = u64_ptr::<sift_abi::PgNode>(native_ast::implicit(quals.cast())?);
-    for i in 0..list_len(qlist.cast_const().cast())? {
-        let c = list_nth(qlist.cast_const().cast(), i)?;
+    for c in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((qlist).cast()) } {
         if query_expr_may_raise_impl(q.cast_mut(), c)? && !has_non_zero_cost(c)? {
             return Ok(false);
         }
@@ -78,14 +77,15 @@ fn indpred_checked_before(
     if quals.is_null() {
         return Ok(false);
     }
-    for j in 0..list_len(preds)? {
-        let pred = copy_object(list_nth(preds, j)?)?;
+    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((preds).cast()) }
+    {
+        let pred = copy_object(item)?;
         leaf::change_vars(pred, 1, u64::from(fact_varno))?;
         let mut matched = false;
-        for i in 0..list_len(qlist.cast_const().cast())? {
-            let c = list_nth(qlist.cast_const().cast(), i)?;
+        for c in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((qlist).cast()) }
+        {
             if matches!(
-                node_tag(c)?,
+                node_tag(c),
                 TAG_NULLTEST | JSONB_EXACT_TAG_BOOLEANTEST | TAG_VAR
             ) && native_ast::volatile(c.cast())? == 0
                 && !query_expr_may_raise_impl(q.cast_mut(), c)?
@@ -133,13 +133,13 @@ pub fn exact_schema_covers_path_impl(
             0,
         );
     }
-    if !path.is_null() && list_len(path.cast())? != 1 {
+    if !path.is_null() && list_len(path.cast()) != 1 {
         return Ok(false);
     }
     let want = if path.is_null() {
         None
     } else {
-        cstr_ref(native::string_value_ptr(list_nth(path.cast(), 0)?)?.cast())
+        cstr_ref(native::string_value_ptr(list_nth(path.cast(), 0))?.cast())
     };
     let ncols = native::json_raw(8, cs.cast_mut(), 0, 0, 0, 0, 0)?[0] as i32;
     for l in 0..ncols {
@@ -261,7 +261,7 @@ pub fn rel_exact_bounded_impl(
     let mut ok = false;
     if rm[1] != RELKIND_PARTITIONED_TABLE && rm[2] == 0 {
         let ixs = native::relation_ptr(2, heap, 0)?;
-        for i in 0..list_len(ixs)? {
+        for i in 0..list_len(ixs) {
             let ix = client::list_oid(ixs.cast(), i as i64) as u32;
             if leaf::access_method(u64::from(ix))? as u32 != col_am
                 || native::relation_bool(10, u64::from(ix), 0)?
@@ -299,7 +299,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
     if n == 0 || !w.ok {
         return Ok(());
     }
-    if node_tag(u64_ptr(n))? == TAG_QUERY {
+    if node_tag(u64_ptr(n)) == TAG_QUERY {
         if w.seen.contains(&n) {
             return Ok(());
         }
@@ -321,8 +321,14 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
             }
             if cstk != 0 {
                 let saved = mem::take(&mut w.stack);
-                for i in 0..list_len(u64_ptr(cstk))? {
-                    w.stack.push(u64_p(list_nth(u64_ptr(cstk), i)?));
+                for item in unsafe {
+                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(u64_ptr::<
+                        sift_pg_sys::List,
+                    >(
+                        cstk
+                    ))
+                } {
+                    w.stack.push(u64_p(item));
                 }
                 crate::plan::host::pg::free_list(cstk as *mut sift_abi::PgNode)?;
                 body_raising_walk(cq, w)?;
@@ -342,7 +348,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_agg_cte_body_exact_bounded(
+pub unsafe fn sift_agg_cte_body_exact_bounded(
     top: *const c_void,
     parents_top_first: *const PgList,
     cte: *const c_void,
@@ -352,7 +358,7 @@ pub unsafe extern "C" fn sift_agg_cte_body_exact_bounded(
             return Ok(false);
         }
         let cteq = fields::cte((cte.cast_mut()).cast())[2];
-        if node_tag(u64_ptr(cteq))? != TAG_QUERY {
+        if node_tag(u64_ptr(cteq)) != TAG_QUERY {
             return Ok(false);
         }
         let mut w = BodyWalk {
@@ -362,9 +368,10 @@ pub unsafe extern "C" fn sift_agg_cte_body_exact_bounded(
             saw_raising: false,
             ok: true,
         };
-        for i in 0..list_len(parents_top_first.cast())? {
-            w.stack
-                .insert(0, u64_p(list_nth(parents_top_first.cast(), i)?));
+        for item in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((parents_top_first).cast())
+        } {
+            w.stack.insert(0, u64_p(item));
         }
         body_raising_walk(cteq, &mut w)?;
         Ok(w.ok && w.saw_raising)
@@ -434,10 +441,11 @@ pub unsafe fn sift_agg_unnest_tests_exact_safe(
     if !x.unnest || x.ntests == 0 {
         return Ok(false);
     }
-    for i in 0..list_len(x.test_quals.cast_const().cast())? {
-        let tq = list_nth(x.test_quals.cast_const().cast(), i)?;
+    for tq in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((x.test_quals).cast()) }
+    {
         for j in 0..3 {
-            if planned_expr_may_raise_impl(u64_ptr(pw[0]), list_nth(tq, j)?)? {
+            if planned_expr_may_raise_impl(u64_ptr(pw[0]), list_nth(tq, j))? {
                 return Ok(false);
             }
         }
@@ -504,14 +512,14 @@ fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
     if n.is_null() {
         return Ok(sub);
     }
-    while node_tag(n.cast_const().cast())? == TAG_SET_COMBINE_STMT {
+    while node_tag(n.cast_const().cast()) == TAG_SET_COMBINE_STMT {
         let w = fields::set_operation((n).cast());
         if w[0] != SET_COMBINE_UNION || w[1] == 0 {
             return Ok(0);
         }
         n = w[2] as usize as *mut PgNode;
     }
-    if node_tag(n.cast_const().cast())? != TAG_RANGETBLREF {
+    if node_tag(n.cast_const().cast()) != TAG_RANGETBLREF {
         return Ok(0);
     }
     let rti = native_ast::rtindex(n.cast_const());
@@ -523,7 +531,7 @@ fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
     }
 }
 fn shallow_call_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let tag = node_tag(n)?;
+    let tag = node_tag(n);
     if tag == TAG_FUNCEXPR || tag == TAG_OPEXPR {
         let copy = copy_object(n)?;
         let args = if tag == TAG_FUNCEXPR {
@@ -531,9 +539,9 @@ fn shallow_call_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         } else {
             pg_fields::op_args(copy.cast()).cast()
         };
-        for i in 0..list_len(args)? {
-            let a = list_nth(args, i)?;
-            if node_tag(a)? != TAG_CONST {
+        for i in 0..list_len(args) {
+            let a = list_nth(args, i);
+            if node_tag(a) != TAG_CONST {
                 let prm = quiet_param_impl(a)?;
                 client::list_replace(args.cast(), i as i64, prm);
             }
@@ -598,7 +606,7 @@ impl JsonbExactHost for IleExactBridge {
         Ok((w[0], w[1] as i64 as i16))
     }
     fn make_text_const_path(&mut self, const_node: PgPtr) -> Result<PgPtr, SiftError> {
-        if node_tag(u64_ptr(const_node))? != TAG_CONST {
+        if node_tag(u64_ptr(const_node)) != TAG_CONST {
             return Ok(0);
         }
         let kv = pg_fields::const_info(const_node as *const _);
@@ -684,7 +692,7 @@ fn exact_expr_walk(n: *mut sift_abi::PgNode, cx: &mut CExactQueryCx) -> Result<(
     if n.is_null() || cx.bad {
         return Ok(());
     }
-    if node_tag(n)? == TAG_QUERY {
+    if node_tag(n) == TAG_QUERY {
         let saved = cx.stack;
         cx.stack = (native::cons_ptr(n as *mut _, cx.stack as *mut _)?).cast();
         let fl = (leaf::examine_rtes()? | leaf::skip_aliases()?) as i32;

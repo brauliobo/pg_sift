@@ -103,16 +103,11 @@ pub const PB_TAG_HASH: u64 = 78;
 pub const PB_TAG_SEQ_SCAN: u64 = 79;
 use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
 use crate::plan::host::client;
-pub use backend::query::map_pb_tag as node_tag;
-pub fn bms_next_member(bms: *const PgBitmapset, prev: i32) -> i32 {
-    if bms.is_null() {
-        return -2;
-    }
-    client::bitmap(bms).next(prev)
-}
 pub(crate) use crate::plan::host::pg::{
     append as pg_lappend, list1 as pg_list_make1, list2 as pg_list_make2, list3 as pg_list_make3,
 };
+pub use backend::query::map_pb_tag as node_tag;
+pub use sift_pg_base::pg::ast::{bms_iter, list_iter_int, list_iter_oid, list_iter_ptr};
 pub fn pg_list_free(list: *mut PgList) -> Result<(), SiftError> {
     if !list.is_null() {
         pg::free_list(list.cast())?;

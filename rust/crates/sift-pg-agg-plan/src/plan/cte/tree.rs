@@ -322,13 +322,13 @@ pub fn no_sql_func(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
 
 pub fn dummy_cte_rte(sec_quals: u64) -> Result<u64, SiftError> {
     let rte = expressions::new_rte()?.raw.cast::<sift_abi::PgNode>();
-    fd_set(rte, FD_RTE_KIND, PG_RTE_VALUES)?;
+    fd_set(rte, FD_RTE_KIND, PG_RTE_VALUES);
     let alias = with_cstr("cte", |s| {
         expressions::make_alias(PgPtr::new(s), Default::default())
             .map(|p: PgPtr| p.raw.cast::<sift_abi::PgNode>())
     })?;
-    fd_set_ptr(rte, FD_RTE_EREF, alias)?;
-    fd_set(rte, FD_RTE_SEC_QUALS, sec_quals)?;
+    fd_set_ptr(rte, FD_RTE_EREF, alias);
+    fd_set(rte, FD_RTE_SEC_QUALS, sec_quals);
     Ok((rte) as usize as u64)
 }
 
@@ -348,12 +348,12 @@ fn strip_sublinks_rec(
         let sub = fd_ptr(node, FD_SL_SUBSELECT).cast::<PgNode>();
         if !sub.is_null() && node_tags(sub.cast()).1 == NK_QUERY {
             let clean = expressions::new_query()?.raw.cast::<sift_abi::PgNode>();
-            fd_set(clean, FD_Q_CMD_TYPE, PG_CMD_SELECT)?;
+            fd_set(clean, FD_Q_CMD_TYPE, PG_CMD_SELECT);
             fd_set(
                 clean,
                 FD_Q_HAS_AGGS,
                 checks::query_one_row(PgPtr::new(sub))?,
-            )?;
+            );
             let slt = fd_get(node, FD_SL_TYPE);
             let tlist = read::query_target_list(sub).cast::<sift_abi::PgNode>();
             if (slt == PG_SL_ARRAY || slt == PG_SL_EXPR) && !tlist.is_null() {
@@ -363,9 +363,9 @@ fn strip_sublinks_rec(
                 let te = expressions::target_entry(PgPtr::new(nc), 1, Default::default(), 0)?
                     .raw
                     .cast::<sift_abi::PgNode>();
-                fd_set(clean, FD_Q_TLIST, p_lappend(0, (te) as usize as u64)?)?;
+                fd_set(clean, FD_Q_TLIST, p_lappend(0, (te) as usize as u64)?);
             }
-            fd_set_ptr(node, FD_SL_SUBSELECT, clean)?;
+            fd_set_ptr(node, FD_SL_SUBSELECT, clean);
         }
         return strip_sublinks_rec(fd_ptr(node, FD_SL_TESTEXPR), strip_sl, depth);
     }
@@ -561,7 +561,7 @@ pub fn child_cols_read(
     let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
     let rest = expressions::alloc_zero(q_sz)?;
     expressions::copy_bytes(rest, q, q_sz)?;
-    fd_set(rest, FD_Q_TLIST, 0)?;
+    fd_set(rest, FD_Q_TLIST, 0);
     let kids = walk_children(rest, true, QTW_IGNORE_JOINALIASES)?;
     for c in kids {
         if guaranteed {
@@ -680,9 +680,9 @@ pub fn postagg_raises(
             &mut raises,
         )?
     };
-    fd_set(chk, FD_Q_TLIST, tl)?;
+    fd_set(chk, FD_Q_TLIST, tl);
     let hv = strip(fd_ptr(chk, FD_Q_HAVING), &mut raises)?;
-    fd_set_ptr(chk, FD_Q_HAVING, hv as usize as *mut sift_abi::PgNode)?;
+    fd_set_ptr(chk, FD_Q_HAVING, hv as usize as *mut sift_abi::PgNode);
     if raises {
         return Ok(true);
     }
@@ -729,7 +729,7 @@ pub fn body_may_raise(chk: *mut PgNode) -> Result<bool, SiftError> {
         FD_Q_SCLAUSE,
         FD_Q_HAVING,
     ] {
-        fd_set(rest, f, 0)?;
+        fd_set(rest, f, 0);
     }
     let rr = checks::query_raises(rest)? != 0;
     pg::free(rest)?;

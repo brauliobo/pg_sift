@@ -32,8 +32,12 @@ fn plan_has_sift(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         return Ok(true);
     }
     if matches!(tag, 6 | 13 | 14) && p2[2] != 0 {
-        for i in 0..list_len(p2[2] as usize as *mut sift_abi::PgList)? {
-            if plan_has_sift(list_nth(p2[2] as usize as *mut sift_abi::PgList, i)?.cast())? {
+        for item in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::HostIndexOptInfo>(
+                (p2[2] as usize as *mut sift_abi::PgList).cast(),
+            )
+        } {
+            if plan_has_sift(item.cast())? {
                 return Ok(true);
             }
         }
@@ -116,8 +120,10 @@ pub fn path_has_sift(
     }
     if tag == 5 || tag == 6 {
         let subs = join_host::complex::tail::path_children(p)?[0] as usize as *mut sift_abi::PgNode;
-        for i in 0..list_len(subs.cast())? {
-            if path_has_sift(root, list_nth(subs.cast(), i)?.cast(), allow_base_rel)? {
+        for item in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::HostIndexOptInfo>((subs).cast())
+        } {
+            if path_has_sift(root, item.cast(), allow_base_rel)? {
                 return Ok(true);
             }
         }
@@ -242,11 +248,12 @@ pub fn cb_walk_collect_aggs(ctx: *mut sift_abi::PgNode, n: u64) -> Result<bool, 
         if tag == 12 {
             return Ok(false);
         }
-        for i in 0..list_len(bp.keys as usize as *mut sift_abi::PgList)? {
-            if pg_equal(
-                n as usize as *mut sift_abi::PgNode,
-                list_nth(bp.keys as usize as *mut sift_abi::PgList, i)?.cast(),
-            )? {
+        for item in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::HostIndexOptInfo>(
+                (bp.keys as usize as *mut sift_abi::PgList).cast(),
+            )
+        } {
+            if pg_equal(n as usize as *mut sift_abi::PgNode, item.cast())? {
                 return Ok(false);
             }
         }
@@ -334,8 +341,11 @@ pub fn cb_mutate_remap_outer(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u64, 
         return Ok(0);
     }
     let c = unsafe { &*ctx.cast::<RemapOuterCtx>() };
-    for i in 0..list_len(c.tlist as usize as *mut sift_abi::PgList)? {
-        let te = list_nth(c.tlist as usize as *mut sift_abi::PgList, i)?.cast::<c_void>();
+    for te in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<c_void>(
+            (c.tlist as usize as *mut sift_abi::PgList).cast(),
+        )
+    } {
         let ti = join_host::structs::target(te.cast())?;
         if ti[2] == 0
             && pg_equal(
@@ -400,8 +410,7 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             if has_native {
                 break;
             }
-            for i in 0..list_len(pl.cast())? {
-                let mut q = list_nth(pl.cast(), i)?.cast::<c_void>();
+            for mut q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>((pl).cast()) } {
                 while !q.is_null() {
                     let tag = (join_host::complex::tail::path_info(q.cast())?[0] & 0xff) as u32;
                     if tag == 13 {
@@ -467,8 +476,7 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             ok: true,
             keys_pass: false,
         };
-        for i in 0..list_len(gexprs.cast())? {
-            let k = list_nth(gexprs.cast(), i)?.cast::<c_void>();
+        for k in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>((gexprs).cast()) } {
             if !expr_resolvable(bp.in_pt, k as usize as u64)? {
                 return Ok(());
             }
@@ -492,8 +500,12 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             }
         }
         let (mut scan_tlist, mut agg_items) = (0u64, 0u64);
-        for i in 0..list_len(bp.keys as usize as *mut sift_abi::PgList)? {
-            let k = pg_copy_object(list_nth(bp.keys as usize as *mut sift_abi::PgList, i)?.cast())?;
+        for item in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::HostIndexOptInfo>(
+                (bp.keys as usize as *mut sift_abi::PgList).cast(),
+            )
+        } {
+            let k = pg_copy_object(item.cast())?;
             let resno = (list_len(scan_tlist as usize as *mut sift_abi::PgList)? + 1) as u64;
             scan_tlist = list_append(scan_tlist, join_host::make_target_entry(k, resno)?)?;
         }
@@ -575,8 +587,7 @@ pub fn bagg_plan_path(
     let rp = (&raw mut rctx).cast::<c_void>();
     let mut keys_out = 0u64;
     let keys_in = list_nth(priv_l.cast(), 1)?.cast::<c_void>();
-    for i in 0..list_len(keys_in.cast())? {
-        let k = list_nth(keys_in.cast(), i)?.cast::<c_void>();
+    for k in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>((keys_in).cast()) } {
         let m = cb_mutate_remap_outer(rp.cast(), pg_copy_object(k.cast())?)?;
         let dres = if m != 0 && pg_node_tag(m as usize as *mut sift_abi::PgNode)? == 1 {
             let v = pg_var_info(m as usize as *mut sift_abi::PgNode)?;

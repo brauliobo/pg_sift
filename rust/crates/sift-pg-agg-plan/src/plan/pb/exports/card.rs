@@ -16,7 +16,7 @@ pub unsafe extern "C" fn sift_agg_base_lead_att(
 ) -> i16 {
     planner_entry(|| crate::plan::pb::cost_share::base_lead_att(ri, tb, ix))
 }
-pub unsafe extern "C" fn sift_agg_join_key_share(
+pub unsafe fn sift_agg_join_key_share(
     r: *mut sift_abi::PgNode,
     f: *mut sift_abi::HostRelOptInfo,
     ld: i16,
@@ -230,24 +230,12 @@ pub unsafe fn sift_agg_series_column(
     v: *mut sift_abi::PgNode,
     o: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut request = crate::plan::pb::backend::jstar_fuse::SeriesColumn {
-        plan: p,
-        variable: v,
-        output: o,
-        ..Default::default()
-    };
-    (request.execute())?;
-    Ok(request.found != 0)
+    Ok(crate::plan::pb::backend::jstar_fuse::series_column(p, v, o))
 }
 pub unsafe fn sift_agg_series_quals(
     sh: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut request = crate::plan::pb::backend::jstar_fuse::join_inputs::ElementColumn {
-        shape: sh,
-        ..Default::default()
-    };
-    (request.execute())?;
-    Ok(request.found != 0)
+    crate::plan::pb::backend::jstar_fuse::join_inputs::element_column(sh)
 }
 pub unsafe extern "C" fn sift_agg_semi_paths(
     r: *mut sift_abi::HostPlannerInfo,

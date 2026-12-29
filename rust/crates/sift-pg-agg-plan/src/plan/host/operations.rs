@@ -50,7 +50,7 @@ pub(crate) fn cte_host(a: &mut ApCteHost) -> Result<(), SiftError> {
 pg_operation!(pg_scope_catalog, sift_ap_scope_catalog, ApScopeCatalog);
 #[inline]
 pub(crate) fn scope_catalog(a: &mut ApScopeCatalog) -> Result<(), SiftError> {
-    if scope::run::tail::scope_catalog(a)? || scope::compose::scope_catalog(a)? {
+    if scope::run::scope_catalog(a)? || scope::compose::scope_catalog(a)? {
         Ok(())
     } else {
         pg_scope_catalog(a)

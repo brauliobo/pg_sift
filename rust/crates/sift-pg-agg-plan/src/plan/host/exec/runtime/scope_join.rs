@@ -1,13 +1,16 @@
 #![cfg(feature = "host-pg")]
 use super::*;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, field_pointer, list_node, read};
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::inlines;
 use crate::plan::host::operations::ApScopeExec;
-use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, pg};
 use core::ffi::c_void;
 use sift_abi::PgNode;
-fn scope_in_u(ctx: *const sift_abi::HostMemCtx, i: usize) -> u64 {
+use sift_pg_base::pg::pg_try_call;
+pub(super) fn scope_in_p(ctx: *const sift_abi::HostMemCtx, i: usize) -> *mut PgNode {
+    u2p(scope_in_u(ctx, i))
+}
+pub(super) fn scope_in_u(ctx: *const sift_abi::HostMemCtx, i: usize) -> u64 {
     if ctx.is_null() {
         0
     } else {
@@ -19,38 +22,37 @@ fn scope_exec_scan_src(a: &mut ApScopeExec, p0: *mut u8, p1: *mut u8) -> Result<
     let in_u = |i| scope_in_u(ctx, i);
     let ops = u2p(in_u(1));
     let src = pg::alloc_zero(struct_size(SZ_SIFTAGGSCANSRC))?;
-    let m = in_u(2) as usize as *mut PgNode;
+    let m = scope_in_p(ctx, 2);
     let nk = in_u(4) as i64;
     let nkeys = nk + i64::from(!m.is_null());
-    crate::plan::host::client::fd_set_ptr(src, FD_SIFTAGGSCANSRC_SPEC, p0);
-    crate::plan::host::client::fd_set_ptr(src, FD_SIFTAGGSCANSRC_HEAP, p1);
-    crate::plan::host::client::fd_set_ptr(
-        src,
-        FD_SIFTAGGSCANSRC_INDEX,
-        in_u(0) as usize as *mut PgNode,
-    );
-    crate::plan::host::client::fd_set_ptr(
-        src,
-        FD_SIFTAGGSCANSRC_OPS,
-        in_u(1) as usize as *mut PgNode,
-    );
-    crate::plan::host::client::fd_set(src, FD_SIFTAGGSCANSRC_ROUTER, in_u(3));
-    crate::plan::host::client::fd_set_ptr(
-        src,
-        FD_SIFTAGGSCANSRC_KEYS,
-        in_u(5) as usize as *mut PgNode,
-    );
-    crate::plan::host::client::fd_set(src, FD_SIFTAGGSCANSRC_NKEYS, nkeys as u64);
-    crate::plan::host::client::fd_set(src, FD_SIFTAGGSCANSRC_RTKEYS, in_u(6));
-    fd_set(src, FD_SIFTAGGSCANSRC_NRT, in_u(7));
+    for (fd, v) in [
+        (FD_SIFTAGGSCANSRC_SPEC, p0.cast()),
+        (FD_SIFTAGGSCANSRC_HEAP, p1.cast()),
+        (FD_SIFTAGGSCANSRC_INDEX, scope_in_p(ctx, 0)),
+        (FD_SIFTAGGSCANSRC_OPS, ops),
+        (FD_SIFTAGGSCANSRC_KEYS, scope_in_p(ctx, 5)),
+    ] {
+        fd_set_ptr(src, fd, v);
+    }
+    for (fd, v) in [
+        (FD_SIFTAGGSCANSRC_ROUTER, in_u(3)),
+        (FD_SIFTAGGSCANSRC_NKEYS, nkeys as u64),
+        (FD_SIFTAGGSCANSRC_RTKEYS, in_u(6)),
+        (FD_SIFTAGGSCANSRC_NRT, in_u(7)),
+    ] {
+        fd_set(src, fd, v);
+    }
     if !m.is_null() {
         let sk_n = in_u(5) + (nk as u64) * struct_size(SZ_SCANKEYDATA);
-        invoke::void_ptr_i16_ptr(
-            sift_agg_scope_member_key as *mut PgNode,
-            sk_n as usize as *mut PgNode,
-            in_u(8),
-            m,
-        )?;
+        unsafe {
+            pg_try_call(|| {
+                sift_agg_scope_member_key(
+                    (sk_n as usize as *mut PgNode).cast(),
+                    (in_u(8)) as i16,
+                    m.cast(),
+                )
+            })
+        }?;
     }
     let in_p = |k| in_u(k) as usize as *mut PgNode;
     let scan_callback = |group, method| field_pointer(field_pointer(ops, group), method);
@@ -66,23 +68,26 @@ fn scope_exec_scan_src(a: &mut ApScopeExec, p0: *mut u8, p1: *mut u8) -> Result<
             in_p(10),
             in_p(3),
             in_p(13),
-            core::ptr::null_mut(),
+            ptr::null_mut(),
         )?;
         a.action = 0;
         return Ok(());
     }
     let mut sb = u2p(in_u(11)).cast::<core::ffi::c_char>().cast_const();
     let w = if in_u(14) == 0 {
-        invoke::int_ptr_ptr_ptr_i16_ptr_ptr_ptr(
-            sift_agg_par_run as *mut PgNode,
-            src,
-            in_p(9),
-            m,
-            in_u(8),
-            in_p(10),
-            in_p(13),
-            (&raw mut sb).cast(),
-        )? as i64
+        unsafe {
+            pg_try_call(|| {
+                (sift_agg_par_run(
+                    src.cast(),
+                    (in_p(9)).cast(),
+                    m.cast(),
+                    (in_u(8)) as i16,
+                    (in_p(10)).cast(),
+                    (in_p(13)).cast(),
+                    (&raw mut sb).cast(),
+                )) as i64 as u64
+            })
+        }? as i64
     } else {
         0
     };
@@ -96,13 +101,13 @@ fn scope_exec_scan_src(a: &mut ApScopeExec, p0: *mut u8, p1: *mut u8) -> Result<
             in_p(5),
             nkeys as u64,
             in_p(10),
-            core::ptr::null_mut(),
+            ptr::null_mut(),
             0,
             in_p(3),
             in_p(13),
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
         )?;
     }
     a.action = w as u64;
@@ -136,25 +141,25 @@ fn scope_exec_store_ops(
         let mut m = 0u64;
         if sc != 0 {
             let s = u2p(sc);
-            let br = fd_get(s, FD_SIFTSCOPEOPS_BUILD_ROUTER);
-            let bmr = fd_get(s, FD_SIFTSCOPEOPS_BUILD_MEMBER_ROUTER);
-            let rc = fd_get(s, FD_SIFTSCOPEOPS_ROUTER_COUNTS);
-            let ri = fd_get(s, FD_SIFTSCOPEOPS_ROUTER_INTERSECT);
-            let re = fd_get(s, FD_SIFTSCOPEOPS_ROUTER_EQUAL);
-            let rk = fd_get(s, FD_SIFTSCOPEOPS_ROUTE_KEY);
-            let rm = fd_get(s, FD_SIFTSCOPEOPS_ROUTE_MEMBER);
-            let kr = fd_ptr(s, FD_SIFTSCOPEOPS_KEY_ROWS);
-            let rse = fd_ptr(s, FD_SIFTSCOPEOPS_ROUTE_SHARE_EST);
-            m |= 1
-                | (u64::from(br != 0) << 1)
-                | (u64::from(bmr != 0) << 2)
-                | (u64::from(rc != 0) << 3)
-                | (u64::from(ri != 0) << 4)
-                | (u64::from(re != 0) << 5)
-                | (u64::from(rk != 0) << 6)
-                | (u64::from(rm != 0) << 7)
-                | (u64::from(!kr.is_null()) << 8)
-                | (u64::from(!rse.is_null()) << 9);
+            m |= 1;
+            for (bit, fd) in [
+                FD_SIFTSCOPEOPS_BUILD_ROUTER,
+                FD_SIFTSCOPEOPS_BUILD_MEMBER_ROUTER,
+                FD_SIFTSCOPEOPS_ROUTER_COUNTS,
+                FD_SIFTSCOPEOPS_ROUTER_INTERSECT,
+                FD_SIFTSCOPEOPS_ROUTER_EQUAL,
+                FD_SIFTSCOPEOPS_ROUTE_KEY,
+                FD_SIFTSCOPEOPS_ROUTE_MEMBER,
+                FD_SIFTSCOPEOPS_KEY_ROWS,
+                FD_SIFTSCOPEOPS_ROUTE_SHARE_EST,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if fd_get(s, fd) != 0 {
+                    m |= 1 << (bit + 1);
+                }
+            }
         }
         if jb != 0 {
             let ev = fd_get(u2p(jb), FD_SIFTJSONBOPS_EXACT_VALUES);
@@ -189,15 +194,15 @@ fn scope_exec_store_ops(
     } else if b == 2 {
         a.action = (invoke::ptr_ptr_ptr_ptr(
             field_pointer(u2p(sc), FD_SIFTSCOPEOPS_ROUTER_INTERSECT),
-            in_u(0) as usize as *mut PgNode,
-            in_u(1) as usize as *mut PgNode,
-            in_u(2) as usize as *mut PgNode,
+            scope_in_p(ctx, 0),
+            scope_in_p(ctx, 1),
+            scope_in_p(ctx, 2),
         )?) as usize as u64;
     } else if b == 3 {
         let (mut kp, mut tot) = (0i64, 0i64);
         invoke::void_ptr_ptr_ptr(
             field_pointer(u2p(sc), FD_SIFTSCOPEOPS_ROUTER_COUNTS),
-            in_u(0) as usize as *mut PgNode,
+            scope_in_p(ctx, 0),
             (&raw mut kp).cast(),
             (&raw mut tot).cast(),
         )?;
@@ -205,15 +210,15 @@ fn scope_exec_store_ops(
         a.action = kp as u64;
         a.mode = tot as u64;
         a.flags = if !rn.is_null() {
-            invoke::u32_ptr(rn, in_u(0) as usize as *mut PgNode)?
+            invoke::u32_ptr(rn, scope_in_p(ctx, 0))?
         } else {
             0
         };
     } else if b == 4 {
         a.action = invoke::bool_ptr_ptr(
             field_pointer(u2p(sc), FD_SIFTSCOPEOPS_ROUTER_EQUAL),
-            in_u(0) as usize as *mut PgNode,
-            in_u(1) as usize as *mut PgNode,
+            scope_in_p(ctx, 0),
+            scope_in_p(ctx, 1),
         )?;
     } else if b == 5 {
         let scp = if in_u(5) != 0 { in_u(5) } else { sc };
@@ -242,7 +247,7 @@ fn scope_exec_store_ops(
                 rse,
                 in_u(0),
                 in_u(1),
-                in_u(2) as usize as *mut PgNode,
+                scope_in_p(ctx, 2),
                 in_u(3),
                 (&raw mut ex).cast(),
             )?
@@ -254,10 +259,10 @@ fn scope_exec_store_ops(
         let (mut ord_v, mut ks, mut sm): (c_int, *mut PgNode, u32) = (0, ptr::null_mut(), 0);
         a.action = invoke::bool_ptr_ptr_ptr_ptr_i16_i16_ptr_ptr_ptr(
             field_pointer(u2p(sc), FD_SIFTSCOPEOPS_ROUTE_KEY),
-            in_u(0) as usize as *mut PgNode,
-            in_u(1) as usize as *mut PgNode,
-            in_u(2) as usize as *mut PgNode,
-            in_u(3) as usize as *mut PgNode,
+            scope_in_p(ctx, 0),
+            scope_in_p(ctx, 1),
+            scope_in_p(ctx, 2),
+            scope_in_p(ctx, 3),
             in_u(4),
             in_u(5),
             (&raw mut ord_v).cast(),
@@ -285,7 +290,7 @@ fn scope_exec_summary(a: &mut ApScopeExec, b: u64) -> Result<(), SiftError> {
                 in_u(0),
                 in_u(1),
                 in_u(2),
-                in_u(3) as usize as *mut PgNode,
+                scope_in_p(ctx, 3),
                 in_u(4),
                 (&raw mut pub_v).cast(),
                 (&raw mut dm).cast(),
@@ -308,7 +313,7 @@ fn scope_exec_summary(a: &mut ApScopeExec, b: u64) -> Result<(), SiftError> {
                         in_u(1),
                         in_u(2),
                         in_u(3),
-                        in_u(4) as usize as *mut PgNode,
+                        scope_in_p(ctx, 4),
                         in_u(5),
                     )?
                 } else {
@@ -339,7 +344,7 @@ fn scope_exec_summary(a: &mut ApScopeExec, b: u64) -> Result<(), SiftError> {
             3 => {
                 let fp = fd_ptr(a.scope.cast_const().cast(), FD_SIFTSCOPEOPS_RING_COL);
                 if !fp.is_null() {
-                    invoke::bool_ptr_int(fp, in_u(0) as usize as *mut PgNode, in_u(1))?
+                    invoke::bool_ptr_int(fp, scope_in_p(ctx, 0), in_u(1))?
                 } else {
                     0
                 }
@@ -355,7 +360,7 @@ fn scope_exec_summary(a: &mut ApScopeExec, b: u64) -> Result<(), SiftError> {
         };
     } else {
         let arg = |i| in_u(i) as usize as *mut PgNode;
-        let none = core::ptr::null_mut();
+        let none = ptr::null_mut();
         let o = a.scope;
         a.action = match b {
             10 => invoke::bool_u32_bool_int_int(
@@ -393,7 +398,7 @@ fn scope_exec_summary(a: &mut ApScopeExec, b: u64) -> Result<(), SiftError> {
                 in_u(0),
                 u64::from(in_u(1) != 0),
                 in_u(2),
-                in_u(3) as usize as *mut PgNode,
+                scope_in_p(ctx, 3),
             )?,
             14 => {
                 (invoke::ptr_ptr_ptr_ptr_ptr(
@@ -401,10 +406,10 @@ fn scope_exec_summary(a: &mut ApScopeExec, b: u64) -> Result<(), SiftError> {
                         field_pointer(o, FD_SIFTSTOREOPS_ZONE).cast_const().cast(),
                         FD_SIFTZONEOPS_COMPILE_QUALS,
                     ),
-                    in_u(0) as usize as *mut PgNode,
-                    in_u(1) as usize as *mut PgNode,
-                    in_u(2) as usize as *mut PgNode,
-                    in_u(3) as usize as *mut PgNode,
+                    scope_in_p(ctx, 0),
+                    scope_in_p(ctx, 1),
+                    scope_in_p(ctx, 2),
+                    scope_in_p(ctx, 3),
                 )?) as usize as u64
             }
             15 => {
@@ -413,9 +418,9 @@ fn scope_exec_summary(a: &mut ApScopeExec, b: u64) -> Result<(), SiftError> {
                         field_pointer(o, FD_SIFTSTOREOPS_ZONE).cast_const().cast(),
                         FD_SIFTZONEOPS_BIND_QUALS,
                     ),
-                    in_u(0) as usize as *mut PgNode,
-                    in_u(1) as usize as *mut PgNode,
-                    in_u(2) as usize as *mut PgNode,
+                    scope_in_p(ctx, 0),
+                    scope_in_p(ctx, 1),
+                    scope_in_p(ctx, 2),
                 )?;
                 0
             }
@@ -464,20 +469,20 @@ fn scope_exec_summary(a: &mut ApScopeExec, b: u64) -> Result<(), SiftError> {
                         field_pointer(o, FD_SIFTSTOREOPS_SCOPE).cast_const().cast(),
                         FD_SIFTSCOPEOPS_KEY_MEMBERS,
                     ),
-                    in_u(0) as usize as *mut PgNode,
-                    in_u(1) as usize as *mut PgNode,
+                    scope_in_p(ctx, 0),
+                    scope_in_p(ctx, 1),
                     in_u(2),
-                    in_u(3) as usize as *mut PgNode,
+                    scope_in_p(ctx, 3),
                     in_u(4),
-                    in_u(5) as usize as *mut PgNode,
+                    scope_in_p(ctx, 5),
                     in_u(6),
                     in_u(7),
-                    in_u(8) as usize as *mut PgNode,
+                    scope_in_p(ctx, 8),
                     in_u(9),
-                    in_u(10) as usize as *mut PgNode,
+                    scope_in_p(ctx, 10),
                     u64::from(in_u(11) != 0),
-                    in_u(12) as usize as *mut PgNode,
-                    in_u(13) as usize as *mut PgNode,
+                    scope_in_p(ctx, 12),
+                    scope_in_p(ctx, 13),
                 )?;
                 0
             }
@@ -485,9 +490,10 @@ fn scope_exec_summary(a: &mut ApScopeExec, b: u64) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn scope_exec(a: &mut crate::plan::host::operations::ApScopeExec) -> Result<bool, SiftError> {
+pub fn scope_exec(a: &mut ApScopeExec) -> Result<bool, SiftError> {
     let (sub, b) = (a.action, a.mode);
     let [p0, p1] = [a.scope, a.state];
+    let ctx = a.context.cast_const();
     let in_u = |i: usize| -> u64 {
         if a.context.is_null() {
             0
@@ -505,19 +511,22 @@ pub fn scope_exec(a: &mut crate::plan::host::operations::ApScopeExec) -> Result<
                     d: in_u(3) as i64,
                     e: u2p(in_u(4)).cast_const().cast(),
                 };
-                invoke::void_ptr_ptr_ptr_ptr(
-                    sift_agg_scope_show as *mut PgNode,
-                    (&raw const sh).cast_mut().cast(),
-                    in_u(5) as usize as *mut PgNode,
-                    in_u(6) as usize as *mut PgNode,
-                    p0.cast(),
-                )?;
+                unsafe {
+                    pg_try_call(|| {
+                        sift_agg_scope_show(
+                            (&raw const sh).cast_mut().cast(),
+                            scope_in_p(ctx, 5).cast(),
+                            scope_in_p(ctx, 6).cast(),
+                            p0.cast(),
+                        )
+                    })
+                }?;
             } else {
                 invoke::void_ptr_int_ptr_bool_ptr(
                     sift_agg_scope_show_scan as *mut PgNode,
-                    in_u(0) as usize as *mut PgNode,
+                    scope_in_p(ctx, 0),
                     in_u(1),
-                    in_u(2) as usize as *mut PgNode,
+                    scope_in_p(ctx, 2),
                     u64::from(in_u(3) != 0),
                     p0.cast(),
                 )?;
@@ -527,62 +536,69 @@ pub fn scope_exec(a: &mut crate::plan::host::operations::ApScopeExec) -> Result<
             let nk = in_u(0) as i64;
             if nk == 0 {
                 if in_u(7) == 1 {
-                    a.action = invoke::bool_ptr_int_ptr(
-                        index_getnext_slot as *mut PgNode,
-                        p0.cast(),
-                        1,
-                        p1.cast(),
-                    )?;
+                    a.action = unsafe {
+                        pg_try_call(|| u64::from(index_getnext_slot(p0.cast(), 1, p1.cast())))
+                    }?;
                 } else {
-                    invoke::void_ptr(ExecDropSingleTupleTableSlot as *mut PgNode, p1.cast())?;
-                    invoke::void_ptr(index_endscan as *mut PgNode, p0.cast())?;
+                    unsafe {
+                        pg_try_call(|| {
+                            ExecDropSingleTupleTableSlot(p1.cast());
+                            index_endscan(p0.cast());
+                        })
+                    }?;
                     a.action = 0;
                 }
                 return Ok(true);
             }
             let sk_sz = struct_size(SZ_SCANKEYDATA) as usize;
             let mut sk = [0u64; 32];
-            invoke::void_ptr_i16_u16_u32_u64(
-                ScanKeyInit as *mut PgNode,
-                sk.as_mut_ptr().cast(),
-                in_u(1),
-                3,
-                in_u(2),
-                in_u(3),
-            )?;
-            if nk == 2 {
-                invoke::void_ptr_i16_u16_u32_u64(
-                    ScanKeyInit as *mut PgNode,
-                    (unsafe { sk.as_mut_ptr().byte_add(sk_sz) }).cast(),
-                    in_u(4),
-                    3,
-                    in_u(5),
-                    in_u(6),
-                )?;
-            }
+            unsafe {
+                pg_try_call(|| {
+                    ScanKeyInit(
+                        sk.as_mut_ptr().cast(),
+                        in_u(1) as i16,
+                        3,
+                        in_u(2) as u32,
+                        in_u(3),
+                    );
+                    if nk == 2 {
+                        ScanKeyInit(
+                            sk.as_mut_ptr().byte_add(sk_sz).cast(),
+                            in_u(4) as i16,
+                            3,
+                            in_u(5) as u32,
+                            in_u(6),
+                        );
+                    }
+                })
+            }?;
             let sc = inlines::sift_index_beginscan(
                 a.scope.cast(),
                 a.state.cast(),
                 u2p(in_u(7)).cast(),
                 nk,
             )?;
-            invoke::void_ptr_ptr_int_ptr_int(
-                index_rescan as *mut PgNode,
-                sc,
-                sk.as_ptr().cast_mut().cast(),
-                nk as u64,
-                core::ptr::null_mut(),
-                0,
-            )?;
-            let sl = invoke::ptr_ptr_ptr(
-                table_slot_create as *mut PgNode,
-                p0.cast(),
-                core::ptr::null_mut(),
-            )?;
+            let sl: *mut PgNode = unsafe {
+                pg_try_call(|| {
+                    index_rescan(
+                        sc.cast(),
+                        sk.as_ptr().cast_mut().cast(),
+                        nk as i32,
+                        ptr::null_mut(),
+                        0,
+                    );
+                    table_slot_create(p0.cast(), ptr::null_mut()).cast()
+                })
+            }?;
             if nk == 2 {
-                a.action = invoke::bool_ptr_int_ptr(index_getnext_slot as *mut PgNode, sc, 1, sl)?;
-                invoke::void_ptr(ExecDropSingleTupleTableSlot as *mut PgNode, sl)?;
-                invoke::void_ptr(index_endscan as *mut PgNode, sc)?;
+                a.action = unsafe {
+                    pg_try_call(|| {
+                        let ok = u64::from(index_getnext_slot(sc.cast(), 1, sl.cast()));
+                        ExecDropSingleTupleTableSlot(sl.cast());
+                        index_endscan(sc.cast());
+                        ok
+                    })
+                }?;
             } else {
                 a.scope = sc.cast();
                 a.state = sl.cast();
@@ -591,80 +607,101 @@ pub fn scope_exec(a: &mut crate::plan::host::operations::ApScopeExec) -> Result<
         2 if b == 2 || b == 3 => {
             if b == 2 {
                 let mut n: u32 = 0;
-                a.scope = (invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr(
-                    sift_scope_members as *mut PgNode,
-                    p0.cast(),
-                    in_u(0) as usize as *mut PgNode,
-                    in_u(1) as usize as *mut PgNode,
-                    core::ptr::null_mut(),
-                    in_u(2) as usize as *mut PgNode,
-                    in_u(3) as usize as *mut PgNode,
-                    1,
-                    (&raw mut n).cast(),
-                )?)
+                a.scope = (unsafe {
+                    pg_try_call(|| {
+                        (sift_scope_members(
+                            p0.cast(),
+                            scope_in_p(ctx, 0).cast(),
+                            scope_in_p(ctx, 1).cast(),
+                            ptr::null_mut(),
+                            scope_in_p(ctx, 2).cast(),
+                            scope_in_p(ctx, 3).cast(),
+                            1,
+                            (&raw mut n).cast(),
+                        ))
+                        .cast::<PgNode>()
+                    })
+                }?)
                 .cast();
                 a.action = u64::from(n);
             } else {
                 a.action = u64::from(
-                    invoke::u32_ptr_int_ptr_ptr(
-                        sift_scope_take as *mut PgNode,
-                        p0.cast(),
-                        in_u(0),
-                        in_u(1) as usize as *mut PgNode,
-                        in_u(2) as usize as *mut PgNode,
-                    )? == 0,
+                    unsafe {
+                        pg_try_call(|| {
+                            (sift_scope_take(
+                                p0.cast(),
+                                (in_u(0)) as i32,
+                                scope_in_p(ctx, 1).cast(),
+                                scope_in_p(ctx, 2).cast(),
+                            )) as u64
+                        })
+                    }? == 0,
                 );
             }
         }
         3 => {
             if b == 4 {
                 a.action = fd_get(a.scope.cast_const().cast(), FD_SIFTAGGGROUP_SPEC);
-                a.mode = invoke::bool_ptr(sift_agg_group_takes_cells as *mut PgNode, p0.cast())?;
+                a.mode =
+                    unsafe { pg_try_call(|| u64::from(sift_agg_group_takes_cells(p0.cast()))) }?;
             } else {
                 a.action = match b {
                     0 => {
-                        (invoke::ptr_ptr_ptr_ptr(
-                            sift_agg_group_new as *mut PgNode,
-                            p0.cast(),
-                            in_u(0) as usize as *mut PgNode,
-                            in_u(1) as usize as *mut PgNode,
-                        )?) as usize as u64
+                        (unsafe {
+                            pg_try_call(|| {
+                                (sift_agg_group_new(
+                                    p0.cast(),
+                                    scope_in_p(ctx, 0).cast(),
+                                    scope_in_p(ctx, 1).cast(),
+                                ))
+                                .cast::<PgNode>()
+                            })
+                        }?) as usize as u64
                     }
                     1 => {
-                        invoke::void_ptr(sift_agg_group_finish as *mut PgNode, p0.cast())?;
+                        unsafe { pg_try_call(|| sift_agg_group_finish(p0.cast())) }?;
                         0
                     }
                     2 => {
-                        invoke::void_ptr(sift_agg_group_free as *mut PgNode, p0.cast())?;
+                        unsafe { pg_try_call(|| sift_agg_group_free(p0.cast())) }?;
                         0
                     }
-                    3 => invoke::bool_ptr_ptr_ptr(
-                        sift_agg_group_next as *mut PgNode,
-                        p0.cast(),
-                        in_u(0) as usize as *mut PgNode,
-                        in_u(1) as usize as *mut PgNode,
-                    )?,
+                    3 => unsafe {
+                        pg_try_call(|| {
+                            u64::from(sift_agg_group_next(
+                                p0.cast(),
+                                scope_in_p(ctx, 0).cast(),
+                                scope_in_p(ctx, 1).cast(),
+                            ))
+                        })
+                    }?,
                     5 => {
                         let in_p = |k| in_u(k) as usize as *mut PgNode;
-                        invoke::void_ptr_ptr_ptr_ptr(
-                            sift_agg_group_update as *mut PgNode,
-                            p0.cast(),
-                            in_p(0),
-                            in_p(1),
-                            in_p(2),
-                        )?;
+                        unsafe {
+                            pg_try_call(|| {
+                                sift_agg_group_update(
+                                    p0.cast(),
+                                    (in_p(0)).cast(),
+                                    (in_p(1)).cast(),
+                                    (in_p(2)).cast(),
+                                )
+                            })
+                        }?;
                         0
                     }
                     6 => {
                         let in_p = |k| in_u(k) as usize as *mut PgNode;
-                        invoke::void_ptr_ptr_ptr_ptr_ptr(
-                            sift_agg_group_update_cells as *mut PgNode,
-                            p0.cast(),
-                            in_p(0),
-                            in_p(1),
-                            in_p(2),
-                            in_p(3),
-                        )?;
+                        unsafe {
+                            pg_try_call(|| {
+                                sift_agg_group_update_cells(
+                                    p0.cast(),
+                                    (in_p(0)).cast(),
+                                    (in_p(1)).cast(),
+                                    (in_p(2)).cast(),
+                                    (in_p(3)).cast(),
+                                )
+                            })
+                        }?;
                         0
                     }
                     7 => {
@@ -672,11 +709,11 @@ pub fn scope_exec(a: &mut crate::plan::host::operations::ApScopeExec) -> Result<
                         0
                     }
                     9 => {
-                        invoke::void_ptr_ptr(
-                            sift_agg_exec_begin as *mut PgNode,
-                            p0.cast(),
-                            in_u(0) as usize as *mut PgNode,
-                        )?;
+                        unsafe {
+                            pg_try_call(|| {
+                                sift_agg_exec_begin(p0.cast(), scope_in_p(ctx, 0).cast())
+                            })
+                        }?;
                         0
                     }
                     10 => {
@@ -687,27 +724,30 @@ pub fn scope_exec(a: &mut crate::plan::host::operations::ApScopeExec) -> Result<
                         let base = u2p(in_u(0));
                         let jq = fd_ptr(base, FD_SIFTAGGSPEC_JSONQUAL);
                         let iq = fd_ptr(base, FD_SIFTAGGSPEC_INDEXQUAL);
-                        invoke::void_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(
-                            sift_agg_qual_scankeys as *mut PgNode,
-                            p0.cast(),
-                            jq,
-                            in_u(1) as usize as *mut PgNode,
-                            iq,
-                            1,
-                            in_u(2) as usize as *mut PgNode,
-                            in_u(3) as usize as *mut PgNode,
-                            in_u(4) as usize as *mut PgNode,
-                            in_u(5) as usize as *mut PgNode,
-                        )?;
+                        unsafe {
+                            pg_try_call(|| {
+                                sift_agg_qual_scankeys(
+                                    p0.cast(),
+                                    jq.cast(),
+                                    scope_in_p(ctx, 1).cast(),
+                                    iq.cast(),
+                                    1,
+                                    scope_in_p(ctx, 2).cast(),
+                                    scope_in_p(ctx, 3).cast(),
+                                    scope_in_p(ctx, 4).cast(),
+                                    scope_in_p(ctx, 5).cast(),
+                                )
+                            })
+                        }?;
                         0
                     }
                     13 => {
                         invoke::void_ptr_ptr_ptr_ptr(
                             a.scope.cast(),
-                            in_u(0) as usize as *mut PgNode,
-                            in_u(1) as usize as *mut PgNode,
-                            in_u(2) as usize as *mut PgNode,
-                            in_u(3) as usize as *mut PgNode,
+                            scope_in_p(ctx, 0),
+                            scope_in_p(ctx, 1),
+                            scope_in_p(ctx, 2),
+                            scope_in_p(ctx, 3),
                         )?;
                         0
                     }
@@ -731,259 +771,4 @@ pub fn scope_exec(a: &mut crate::plan::host::operations::ApScopeExec) -> Result<
     );
     Ok(true)
 }
-pub fn join_exec(a: &mut crate::plan::host::operations::ApJoinExec) -> Result<bool, SiftError> {
-    let [p0, p1] = [a.join, a.context.cast()];
-    let in_u = |i: usize| -> u64 {
-        if a.input.is_null() {
-            0
-        } else {
-            unsafe { *a.input.cast::<u64>().add(i) }
-        }
-    };
-    match a.action {
-        0 => {
-            let cols = [in_u(0) as i16, in_u(1) as i16];
-            let ops = [in_u(2) as u32, in_u(3) as u32];
-            let colls = [0u32, 0u32];
-            let nf = [false, false];
-            let g0 = snapshot::planner_settings();
-            a.join = (invoke::ptr_ptr_int_ptr_ptr_ptr_ptr_int_ptr_int(
-                tuplesort_begin_heap as *mut PgNode,
-                p0.cast(),
-                2,
-                cols.as_ptr().cast_mut().cast(),
-                ops.as_ptr().cast_mut().cast(),
-                colls.as_ptr().cast_mut().cast(),
-                nf.as_ptr().cast_mut().cast(),
-                g0.work_mem as u64,
-                core::ptr::null_mut(),
-                0,
-            )?)
-            .cast();
-        }
-        1 => {
-            invoke::void_ptr_ptr(tuplesort_puttupleslot as *mut PgNode, p0.cast(), p1.cast())?;
-        }
-        2 => {
-            invoke::void_ptr(tuplesort_performsort as *mut PgNode, p0.cast())?;
-        }
-        3 => {
-            a.action = invoke::bool_ptr_bool_bool_ptr_ptr(
-                tuplesort_gettupleslot as *mut PgNode,
-                p0.cast(),
-                1,
-                0,
-                p1.cast(),
-                core::ptr::null_mut(),
-            )?
-        }
-        4 => {
-            invoke::void_ptr(tuplesort_end as *mut PgNode, p0.cast())?;
-        }
-        5 => {
-            invoke::void_ptr(InstrEndLoop as *mut PgNode, p0.cast())?;
-            let base = a.join;
-            let nt = fd_get(base.cast_const().cast(), FD_INSTRUMENTATION_NTUPLES);
-            let nf1 = fd_get(base.cast_const().cast(), FD_INSTRUMENTATION_NFILTERED1);
-            let nf2 = fd_get(base.cast_const().cast(), FD_INSTRUMENTATION_NFILTERED2);
-            let nl = fd_get(base.cast_const().cast(), FD_INSTRUMENTATION_NLOOPS);
-            *a = crate::plan::host::operations::ApJoinExec::default().with_d(&[
-                f64::from_bits(nt),
-                f64::from_bits(nf1),
-                f64::from_bits(nf2),
-                f64::from_bits(nl),
-            ]);
-        }
-        6 => {
-            a.action = invoke::bool_ptr_ptr_ptr(
-                planstate_tree_walker_impl as *mut PgNode,
-                p0.cast(),
-                p1.cast(),
-                a.input.cast(),
-            )?
-        }
-        7 => match a.kind {
-            1 => {
-                invoke::void_ptr_bool_ptr(
-                    ExplainPropertyBool as *mut PgNode,
-                    p1.cast(),
-                    u64::from(in_u(0) != 0),
-                    p0.cast(),
-                )?;
-            }
-            2 => {
-                invoke::void_ptr_ptr_i64_ptr(
-                    ExplainPropertyInteger as *mut PgNode,
-                    p1.cast(),
-                    in_u(0) as usize as *mut PgNode,
-                    in_u(1),
-                    p0.cast(),
-                )?;
-            }
-            _ => {
-                invoke::void_ptr_ptr_u64_ptr(
-                    ExplainPropertyUInteger as *mut PgNode,
-                    p1.cast(),
-                    in_u(0) as usize as *mut PgNode,
-                    in_u(1),
-                    p0.cast(),
-                )?;
-            }
-        },
-        8 => {
-            a.join = (invoke::ptr_ptr_ptr(
-                sift_mem_allocset_exact_create as *mut PgNode,
-                p0.cast(),
-                p1.cast(),
-            )?)
-            .cast()
-        }
-        9 => {
-            let rt = field_pointer(a.join, FD_ESTATE_ES_RANGE_TABLE);
-            let rte = list_node(rt.cast(), a.tag as i64 - 1);
-            a.action = read::rte_relid(rte);
-        }
-        12 => {
-            let ops = a.join;
-            if a.kind == 0 {
-                let mut pidx = 0u32;
-                let fp = fd_ptr(
-                    field_pointer(ops, FD_SIFTSTOREOPS_CONN).cast_const().cast(),
-                    FD_SIFTCONNOPS_CONN,
-                );
-                let [a0, a1, a2, a3, a4] = core::array::from_fn(in_u);
-                a.kind = invoke::int_ptr_ptr_i16_u32_i16_ptr(
-                    fp,
-                    a0 as usize as *mut PgNode,
-                    a1 as usize as *mut PgNode,
-                    a2,
-                    a3,
-                    a4,
-                    (&raw mut pidx).cast(),
-                )? as i64;
-                a.action = u64::from(pidx);
-            } else if a.kind == 1 {
-                let mut bf = false;
-                let fp = fd_ptr(
-                    field_pointer(ops, FD_SIFTSTOREOPS_CONN).cast_const().cast(),
-                    FD_SIFTCONNOPS_PROOF,
-                );
-                a.join = (invoke::ptr_ptr_int_ptr_ptr(
-                    fp,
-                    in_u(0) as usize as *mut PgNode,
-                    in_u(1),
-                    in_u(2) as usize as *mut PgNode,
-                    (&raw mut bf).cast(),
-                )?)
-                .cast();
-                a.action = u64::from(bf);
-            } else if a.kind == 2 {
-                let zn = field_pointer(ops, FD_SIFTSTOREOPS_ZONE);
-                let base = u2p(in_u(0));
-                let iq = fd_ptr(base, FD_SIFTAGGSPEC_INDEXQUAL);
-                let jq = fd_ptr(base, FD_SIFTAGGSPEC_JSONQUAL);
-                let g0 = snapshot::planner_settings();
-                let sq = invoke::ptr_ptr_ptr_ptr_ptr(
-                    field_pointer(zn.cast_const().cast(), FD_SIFTZONEOPS_COMPILE_QUALS),
-                    in_u(1) as usize as *mut PgNode,
-                    iq,
-                    jq,
-                    g0.current_context.cast(),
-                )?;
-                invoke::void_ptr_ptr_ptr(
-                    field_pointer(zn.cast_const().cast(), FD_SIFTZONEOPS_BIND_QUALS),
-                    in_u(1) as usize as *mut PgNode,
-                    sq,
-                    in_u(2) as usize as *mut PgNode,
-                )?;
-                invoke::void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(
-                    field_pointer(zn.cast_const().cast(), FD_SIFTZONEOPS_SCAN_TABLE),
-                    in_u(0) as usize as *mut PgNode,
-                    in_u(3) as usize as *mut PgNode,
-                    in_u(1) as usize as *mut PgNode,
-                    sq,
-                    in_u(4) as usize as *mut PgNode,
-                    core::ptr::null_mut(),
-                    0,
-                    in_u(5) as usize as *mut PgNode,
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                )?;
-            } else {
-                let zn = field_pointer(ops, FD_SIFTSTOREOPS_ZONE);
-                let base = u2p(in_u(0));
-                let iq = fd_ptr(base, FD_SIFTAGGSPEC_INDEXQUAL);
-                let jq = fd_ptr(base, FD_SIFTAGGSPEC_JSONQUAL);
-                let (mut keys, mut rtkeys) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
-                let (mut nkeys, mut nrt): (c_int, c_int) = (0, 0);
-                invoke::void_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(
-                    sift_agg_qual_scankeys as *mut PgNode,
-                    in_u(1) as usize as *mut PgNode,
-                    jq,
-                    in_u(3) as usize as *mut PgNode,
-                    iq,
-                    0,
-                    (&raw mut keys).cast(),
-                    (&raw mut nkeys).cast(),
-                    (&raw mut rtkeys).cast(),
-                    (&raw mut nrt).cast(),
-                )?;
-                if nrt > 0 {
-                    invoke::void_ptr_ptr_int(
-                        ExecIndexEvalRuntimeKeys as *mut PgNode,
-                        in_u(2) as usize as *mut PgNode,
-                        rtkeys.cast(),
-                        nrt as u64,
-                    )?;
-                }
-                let rtr = invoke::ptr_ptr(
-                    sift_agg_scope_router as *mut PgNode,
-                    in_u(0) as usize as *mut PgNode,
-                )?;
-                invoke::void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_int_ptr_ptr_ptr_ptr_ptr(
-                    field_pointer(zn.cast_const().cast(), FD_SIFTZONEOPS_SCAN_RUN),
-                    in_u(0) as usize as *mut PgNode,
-                    in_u(4) as usize as *mut PgNode,
-                    in_u(5) as usize as *mut PgNode,
-                    in_u(3) as usize as *mut PgNode,
-                    keys.cast(),
-                    nkeys as u64,
-                    in_u(6) as usize as *mut PgNode,
-                    core::ptr::null_mut(),
-                    0,
-                    rtr,
-                    in_u(7) as usize as *mut PgNode,
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                )?;
-            }
-        }
-        13 => a.action = u64::from(inlines::is_parallel_worker()?),
-        14 => {
-            a.action = invoke::bool_ptr_ptr(
-                field_pointer(a.join.cast_const().cast(), FD_SIFTAGGSOURCE_NEXT),
-                p0.cast(),
-                p1.cast(),
-            )?
-        }
-        15 => {
-            if a.kind == 1 {
-                invoke::void_ptr_int_u64(
-                    field_pointer(a.join.cast_const().cast(), FD_SIFTAGGSOURCE_RAISE),
-                    p0.cast(),
-                    a.tag,
-                    a.timestamp,
-                )?;
-            } else {
-                invoke::void_ptr(
-                    field_pointer(a.join.cast_const().cast(), FD_SIFTAGGSOURCE_CLOSE),
-                    p0.cast(),
-                )?;
-            }
-        }
-        _ => return Ok(false),
-    }
-    Ok(true)
-}
+pub use super::join_exec::join_exec;

@@ -249,10 +249,10 @@ fn sip_build(
     max_bytes: u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
-        let ints = list_nth(st.priv_list.cast(), 0)?;
-        let dim_oid = list_nth_int(ints.cast(), 2)? as u32;
-        let key_att = list_nth_int(ints.cast(), 5)? as i16;
-        let est_rows = f64::from(list_nth_int(ints.cast(), 6)?);
+        let ints = list_nth(st.priv_list.cast(), 0);
+        let dim_oid = list_nth_int(ints.cast(), 2) as u32;
+        let key_att = list_nth_int(ints.cast(), 5) as i16;
+        let est_rows = f64::from(list_nth_int(ints.cast(), 6));
         let dim = native::close_ptr(0, u64::from(dim_oid), ACCESS_SHARE_LOCK as u64)?;
         let csw = native::custom_state_raw(css, 0, ptr::null_mut())?;
         let ec = u64_ptr::<c_void>(csw[5]);
@@ -354,11 +354,11 @@ fn sip_key_input(
     enter: bool,
     inp: &mut SiftAggInputC,
 ) -> Result<c_int, SiftError> {
-    let ints = list_nth(st.priv_list.cast(), 0)?;
-    let src_oid = list_nth_int(ints.cast(), 0)? as u32;
-    let fact_rti = list_nth_int(ints.cast(), 1)? as u32;
-    let fact_key = list_nth_int(ints.cast(), 4)? as i16;
-    let is_table = list_nth_int(ints.cast(), 7)? != 0;
+    let ints = list_nth(st.priv_list.cast(), 0);
+    let src_oid = list_nth_int(ints.cast(), 0) as u32;
+    let fact_rti = list_nth_int(ints.cast(), 1) as u32;
+    let fact_key = list_nth_int(ints.cast(), 4) as i16;
+    let is_table = list_nth_int(ints.cast(), 7) != 0;
     let source = native::explain_ptr(
         0,
         u64::from(src_oid),
@@ -391,11 +391,11 @@ fn sip_run(
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ints = list_nth(st.priv_list.cast(), 0)?;
-        let pushed = list_nth(st.priv_list.cast(), SIFT_SIP_PRIV_FACT_QUALS)?;
-        let src_oid = list_nth_int(ints.cast(), 0)? as u32;
-        let fact_rti = list_nth_int(ints.cast(), 1)? as u32;
-        let covered_flag = list_nth_int(ints.cast(), 8)? != 0;
+        let ints = list_nth(st.priv_list.cast(), 0);
+        let pushed = list_nth(st.priv_list.cast(), SIFT_SIP_PRIV_FACT_QUALS);
+        let src_oid = list_nth_int(ints.cast(), 0) as u32;
+        let fact_rti = list_nth_int(ints.cast(), 1) as u32;
+        let covered_flag = list_nth_int(ints.cast(), 8) != 0;
         let mut inp: SiftAggInputC = mem::zeroed();
         let slot = sip_key_input(st, css, estate, st.dsm.is_null(), &mut inp)?;
         let esw = native::custom_state_raw(estate.cast(), 3, ptr::null_mut())?;
@@ -516,7 +516,7 @@ pub unsafe extern "C" fn sift_ile_sip_begin(
                 as *mut sift_abi::PgNode;
             let mut st = Box::new(RsSipState::new_empty());
             st.priv_list = priv_l.cast();
-            let dim_q = list_nth(priv_l.cast_const().cast(), SIFT_SIP_PRIV_DIM_QUALS)?;
+            let dim_q = list_nth(priv_l.cast_const().cast(), SIFT_SIP_PRIV_DIM_QUALS);
             st.dimqual = native::custom_state_ptr(dim_q, 5, ptr::null_mut())?;
             sift_agg_sip_begin_attrs(
                 cur_rel,
@@ -841,10 +841,10 @@ pub unsafe extern "C" fn sift_ile_sip_explain(
         } else {
             &st.stats
         };
-        let ints = list_nth(st.priv_list.cast(), 0)?;
-        let src_oid = list_nth_int(ints.cast(), 0)? as u32;
-        let dim_oid = list_nth_int(ints.cast(), 2)? as u32;
-        let is_table = list_nth_int(ints.cast(), 7)? != 0;
+        let ints = list_nth(st.priv_list.cast(), 0);
+        let src_oid = list_nth_int(ints.cast(), 0) as u32;
+        let dim_oid = list_nth_int(ints.cast(), 2) as u32;
+        let is_table = list_nth_int(ints.cast(), 7) != 0;
         native::explain(6, es, 0, u64::from(src_oid), u64::from(is_table))?;
         leaf::explain_lookup(es, dim_oid)?;
         if st.ran || st.has_par_totals {

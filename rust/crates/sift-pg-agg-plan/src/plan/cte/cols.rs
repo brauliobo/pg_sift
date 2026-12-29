@@ -188,7 +188,7 @@ pub fn col_mut_rs(p: *mut sift_abi::PgNode, node: u64, mode: i32) -> Result<u64,
             ])?[0] as usize as *mut sift_abi::PgNode;
             if !pr.is_null() {
                 let nt = expressions::copy_node(pg_ptr(n))?.raw.cast::<c_void>();
-                fd_set_ptr(nt, FD_NTEST_ARG, pr)?;
+                fd_set_ptr(nt, FD_NTEST_ARG, pr);
                 return Ok(Some((nt) as usize as u64));
             }
         }
@@ -326,8 +326,8 @@ pub fn load_generated_cols_rs(p: *mut sift_abi::PgNode) -> Result<u64, SiftError
             )?;
             gen_list = p_lappend(gen_list, p_list_make2(me, v)?)?;
         }
-        fd_set(p, FD_AP_GEN, gen_list)?;
-        fd_set(p, FD_AP_GEN_LOADED, 1)?;
+        fd_set(p, FD_AP_GEN, gen_list);
+        fd_set(p, FD_AP_GEN_LOADED, 1);
         Ok(gen_list)
     })();
     let _ = pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK);
@@ -357,7 +357,7 @@ fn commit_derive_col(
         checks::may_raise(PgPtr::new(expr))?
     };
     if raises != 0 {
-        fd_set(p, FD_AP_DERIVE_RAISES, 1)?;
+        fd_set(p, FD_AP_DERIVE_RAISES, 1);
     }
     // SAFETY: `co` points to a valid caller-provided `CSiftAggCol`.
     let dst = unsafe { &mut *co.cast::<CSiftAggCol>() };
@@ -531,7 +531,7 @@ fn cols_ext(
                     .enumerate()
                 {
                     if pg_equal(pg_ptr(kn), PgPtr::new(mem))? {
-                        fd_set(co, FD_COL_JMEMBER, (idx + 1) as u64)?;
+                        fd_set(co, FD_COL_JMEMBER, (idx + 1) as u64);
                         out[0] = 1;
                         found = true;
                         break;
@@ -540,8 +540,8 @@ fn cols_ext(
                 if !found && p_list_len(jmembers) < PL_MAX_JMEMBERS {
                     let nj = p_lappend((jmembers) as usize as u64, (mem) as usize as u64)? as usize
                         as *mut sift_abi::PgNode;
-                    fd_set_ptr(spec, FD_SPEC_JMEMBERS, nj)?;
-                    fd_set(co, FD_COL_JMEMBER, p_list_len(nj) as u64)?;
+                    fd_set_ptr(spec, FD_SPEC_JMEMBERS, nj);
+                    fd_set(co, FD_COL_JMEMBER, p_list_len(nj) as u64);
                     out[0] = 1;
                 }
             } else {

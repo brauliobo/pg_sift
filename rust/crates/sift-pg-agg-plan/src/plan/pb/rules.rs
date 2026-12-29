@@ -81,8 +81,9 @@ pub use self::path_is_agg_rs as sift_agg_path_is_agg;
 fn pathlist_normal_cost(rel: *const sift_abi::HostRelOptInfo, k: f64) -> f64 {
     let ri = query::rel_info(rel.cast_mut().cast());
     let (pathlist, mut c) = (ri.paths, -1.0);
-    for i in 0..list_len(pathlist.cast()) {
-        let path = list_nth(pathlist.cast(), i);
+    for path in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pathlist).cast()) }
+    {
         if path_is_agg_rs(path.cast()) {
             continue;
         }
@@ -231,8 +232,8 @@ pub fn tid_bounds_rs(
     let (mut bounded, mut lo) = (false, 0u64);
     let mut hi = SIFT_AGG_TID_END;
     let mut rest: *mut sift_abi::PgNode = ptr::null_mut();
-    for i in 0..list_len(clauses.cast()) {
-        let ri = list_nth(clauses.cast(), i);
+    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) }
+    {
         let rii = query::restrict_info(ri.cast());
         let pseudoconst = (rii.flags & 1) != 0;
         if !pseudoconst && let Some((code, key)) = tid_bound(relid, rii.clause.cast_const().cast())

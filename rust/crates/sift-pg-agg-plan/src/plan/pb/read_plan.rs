@@ -207,8 +207,10 @@ fn rewritten_unnest_fanout(plan: *const sift_abi::PgNode) -> Result<f64, SiftErr
             }
         }
         let pe = query::tail::plan_extra(plan.cast_mut());
-        for i in 0..list_len(pe.children) {
-            let f = rewritten_unnest_fanout(list_nth(pe.children, i))?;
+        for item in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pe.children).cast())
+        } {
+            let f = rewritten_unnest_fanout(item)?;
             if f > 0.0 {
                 return Ok(f);
             }
@@ -223,8 +225,10 @@ fn rewritten_unnest_fanout(plan: *const sift_abi::PgNode) -> Result<f64, SiftErr
     }
     if tag == TAG_APPEND || tag == TAG_MERGE_APPEND {
         let pe = query::tail::plan_extra(plan.cast_mut());
-        for i in 0..list_len(pe.children) {
-            let f = rewritten_unnest_fanout(list_nth(pe.children, i))?;
+        for item in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pe.children).cast())
+        } {
+            let f = rewritten_unnest_fanout(item)?;
             if f > 0.0 {
                 return Ok(f);
             }
@@ -291,8 +295,7 @@ fn same_cte_self_join(node: *const sift_abi::PgNode) -> bool {
         return false;
     }
     let mut cte_id = -1i32;
-    for i in 0..list_len(clauses) {
-        let c = list_nth(clauses, i);
+    for c in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
         if node_tag(c) != TAG_OPEXPR {
             return false;
         }
@@ -466,8 +469,9 @@ fn plan_equiv_walk(
         let plans = pe.children;
         let (mut sum, mut raw, mut w_rows, mut s_rows, mut e_rows) = (0.0, 0.0, 0.0, 0.0, 0.0);
         let mut any_probe = false;
-        for i in 0..list_len(plans) {
-            let ch = list_nth(plans, i);
+        for ch in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((plans).cast()) }
+        {
             let cpi = query::tail::plan_info(ch);
             let (cc, cs, crows, cp) = plan_equiv_walk(stmt, ch, unnest_fanout)?;
             sum += cc;

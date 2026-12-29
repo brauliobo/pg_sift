@@ -122,7 +122,7 @@ fn strip_nulling_field(
             )?
             .raw
             .cast::<sift_abi::PgNode>();
-            fd_set(node, null_fd, (del) as usize as u64)?;
+            fd_set(node, null_fd, (del) as usize as u64);
         }
     }
     Ok(())
@@ -207,14 +207,14 @@ impl GsetHost for PgCteHost {
                 FD_Q_TLIST,
                 (checks::strip_arithmetic(p.cast(), read::query_target_list(p).cast())?) as usize
                     as u64,
-            )?;
+            );
             fd_set_ptr(
                 chk,
                 FD_Q_HAVING,
                 expressions::copy_node(PgPtr::new(fd_ptr(p, FD_Q_HAVING).cast::<PgNode>()))?
                     .raw
                     .cast::<sift_abi::PgNode>(),
-            )?;
+            );
             pe = !postagg_raises(chk.cast(), false, false, true)?;
             pg::free(chk)?;
         }

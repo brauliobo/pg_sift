@@ -1,3 +1,4 @@
+use sift_pg_base::pg::pg_try_call;
 #[cfg(feature = "host-pg")]
 pub mod index_paths;
 #[cfg(feature = "host-pg")]
@@ -23,7 +24,7 @@ use crate::plan::host::client::{
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::pack;
-use crate::plan::host::{inspect, invoke, operations, pg};
+use crate::plan::host::{inspect, operations, pg};
 use crate::plan::ir::emit_cost::sift_agg_plan_read_share;
 use crate::plan::pb::exports::card::{
     sift_agg_card_leaf, sift_agg_cte_root, sift_agg_lead_heap_att, sift_agg_reads_other_score,
@@ -56,7 +57,7 @@ pub fn card_col_stats(
     let mx = fd_get(cs, FD_SIFTCOLCARDSTATS_MAX_I64);
     let ov = fd_get(cs, FD_SIFTCOLCARDSTATS_ZONE_OVERLAP_RATIO);
     let mean = if tot > 0 {
-        f64::from_bits(invoke::f64_ptr(
+        f64::from_bits(crate::plan::host::invoke::f64_ptr(
             sift_card_mean as *mut sift_abi::PgNode,
             cs.cast_mut(),
         )?)
@@ -101,7 +102,8 @@ pub fn text_operator(
     collation: u64,
 ) -> Result<TextOperatorResult, SiftError> {
     let name = crate::plan::host::inlines::sift_pg_catalog_opname(operator, function)?;
-    let bytes_equal = invoke::bool_u32(sift_text_bytes_equal as *mut sift_abi::PgNode, collation)?;
+    let bytes_equal =
+        unsafe { pg_try_call(|| u64::from(sift_text_bytes_equal((collation) as u32))) }?;
     Ok(TextOperatorResult { name, bytes_equal })
 }
 #[derive(Debug, Default)]
@@ -134,7 +136,7 @@ pub struct DerivedSourcesResult {
 }
 pub fn derived_sources(scan: *mut sift_abi::PgNode) -> Result<DerivedSourcesResult, SiftError> {
     let cs = scan;
-    let po = invoke::u32_ptr(sift_agg_proj_sort_derived_oid as *mut sift_abi::PgNode, cs)?;
+    let po = unsafe { pg_try_call(|| u64::from(sift_agg_proj_sort_derived_oid(cs.cast()))) }?;
     let (mut dp, mut dl, mut ss) = (0u64, 0u64, 0u64);
     let mut so = ptr::null_mut();
     let flags = inspect::scan_flags(cs);
@@ -142,10 +144,12 @@ pub fn derived_sources(scan: *mut sift_abi::PgNode) -> Result<DerivedSourcesResu
     if (flags & 8) != 0 && !cp.is_null() {
         let scopes = list_node(cp.cast(), 0);
         for i in 0..list_length(scopes.cast()) as i64 {
-            let sc = invoke::ptr_ptr(
-                sift_agg_scope_spec_unpack as *mut sift_abi::PgNode,
-                list_ptr(scopes.cast(), i).cast(),
-            )?;
+            let sc = unsafe {
+                pg_try_call(|| {
+                    (sift_agg_scope_spec_unpack(list_ptr(scopes.cast(), i).cast()))
+                        .cast::<sift_abi::PgNode>()
+                })
+            }?;
             if !sc.is_null() {
                 let soid = fd_get(sc, FD_SCOPESPEC_SUMMARY_OID);
                 if soid != 0 {
@@ -176,7 +180,7 @@ pub fn derived_sources(scan: *mut sift_abi::PgNode) -> Result<DerivedSourcesResu
 }
 pub fn format_one_index(index_id: u64) -> Result<u64, SiftError> {
     let ap = pg::index_relation(index_id, 0)?;
-    invoke::bool_u32(sift_tbl_is_f1_oid as *mut sift_abi::PgNode, ap)
+    unsafe { pg_try_call(|| u64::from(sift_tbl_is_f1_oid((ap) as u32))) }
 }
 pub fn scan_fraction(scan: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
     let cp = fd_ptr(scan, FD_CUSTOMSCAN_CUSTOM_PRIVATE).cast::<sift_abi::PgList>();
@@ -195,11 +199,13 @@ pub fn scan_fraction(scan: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
             let gl = fd_get(ext, FD_SIFTAGGEXT_ELEM_GROUP_LEAF);
             let img = fd_get(ext, FD_SIFTAGGEXT_ELEM_IMAGE);
             if un != 0 && (gl as i64) >= 0 && img == 0 {
-                let vw = invoke::ptr_u32_bool(
-                    sift_agg_rel_card_view as *mut sift_abi::PgNode,
-                    rid,
-                    u64::from(it != 0),
-                )?;
+                let vw = unsafe {
+                    pg_try_call(|| {
+                        sift_agg_rel_card_view(rid as u32, it != 0)
+                            .cast_mut()
+                            .cast::<sift_abi::PgNode>()
+                    })
+                }?;
                 if !vw.is_null() {
                     if let Some((_, tot, nl, _, _, mean, _)) = card_col_stats(vw, gl as u32 as u64)?
                     {
@@ -263,11 +269,9 @@ pub fn read_estimate(
     } else {
         (-1.0f64).to_bits()
     };
-    let kp = f64::from_bits(invoke::f64_ptr_f64(
-        sift_agg_plan_read_share as *mut sift_abi::PgNode,
-        p,
-        rows.to_bits(),
-    )?);
+    let kp = f64::from_bits(unsafe {
+        pg_try_call(|| (sift_agg_plan_read_share(p.cast(), rows)).to_bits())
+    }?);
     if !rt.is_null() {
         fd_set(rt, FD_SIFTAGGSCOPEROUTE_SHARE, sv);
     }
@@ -309,7 +313,7 @@ pub fn aggregate_kind(
     type_id: u64,
 ) -> Result<AggregateKindResult, SiftError> {
     let mut k = 0u32;
-    let matched = invoke::bool_ptr_u32_ptr(
+    let matched = crate::plan::host::invoke::bool_ptr_u32_ptr(
         sift_agg_ext_kind as *mut sift_abi::PgNode,
         name,
         type_id,
@@ -347,7 +351,10 @@ pub fn type_features(
     let dk = u64::from(sift_dkey_datum_type(ty as u32));
     let av = u64::from(crate::plan::host::inlines::sift_agg_arg_val_type(ty));
     let pa = if let Some(expr) = expr {
-        invoke::bool_ptr(sift_agg_path_avg_needs_check as *mut sift_abi::PgNode, expr)?
+        crate::plan::host::invoke::bool_ptr(
+            sift_agg_path_avg_needs_check as *mut sift_abi::PgNode,
+            expr,
+        )?
     } else {
         0
     };
@@ -399,18 +406,22 @@ pub fn hashed_column(
     let ix = index;
     let ic = i64::from(safety_pred::index_col_impl(ix.cast(), attno as i16));
     let lf = if ic >= 0 {
-        invoke::int_ptr_int(
-            sift_agg_card_leaf as *mut sift_abi::PgNode,
-            ix.cast(),
-            ic as u64,
-        )? as i64
+        unsafe {
+            pg_try_call(|| (sift_agg_card_leaf(ix.cast(), (ic as u64) as i32)) as i64 as u64)
+        }? as i64
     } else {
         -1
     };
     let hyp = fd_get(ix.cast(), FD_INDEXOPTINFO_HYPOTHETICAL);
     let ioid = fd_get(ix.cast(), FD_INDEXOPTINFO_INDEXOID);
     let vw = if hyp == 0 && lf >= 0 {
-        invoke::ptr_u32_bool(sift_agg_rel_card_view as *mut sift_abi::PgNode, ioid, 0)?
+        unsafe {
+            pg_try_call(|| {
+                sift_agg_rel_card_view(ioid as u32, false)
+                    .cast_mut()
+                    .cast::<sift_abi::PgNode>()
+            })
+        }?
     } else {
         ptr::null_mut()
     };
@@ -421,7 +432,7 @@ pub fn hashed_column(
             let cv = fd_get(expr, FD_CONST_CONSTVALUE);
             if (fl & 512) != 0 && cnl == 0 && (cty == 25 || cty == 1043) {
                 let dt = pg::packed_bytes(cv)?;
-                let h = invoke::u64_ptr_u32(
+                let h = crate::plan::host::invoke::u64_ptr_u32(
                     sift_mstats_hash_bytes as *mut sift_abi::PgNode,
                     dt.data,
                     dt.len,
@@ -480,13 +491,16 @@ pub fn json_column(
                 ptr::null::<sift_abi::PgNode>(),
                 ptr::null::<core::ffi::c_char>(),
             );
-            if invoke::bool_ptr_bool_ptr_ptr(
-                sift_agg_json_member as *mut sift_abi::PgNode,
-                arg,
-                1,
-                (&raw mut v).cast(),
-                (&raw mut k).cast(),
-            )? != 0
+            if unsafe {
+                pg_try_call(|| {
+                    u64::from(sift_agg_json_member(
+                        arg.cast(),
+                        true,
+                        (&raw mut v).cast(),
+                        (&raw mut k).cast(),
+                    ))
+                })
+            }? != 0
             {
                 dc = pg::ast_strip_relabel(v.cast_mut().cast());
                 ky = k.cast_mut().cast();
@@ -503,8 +517,13 @@ pub fn json_column(
             let cl = i64::from(safety_pred::index_col_impl(ix.cast(), va as i16));
             if cl >= 0 {
                 let ioid = fd_get(ix.cast(), FD_INDEXOPTINFO_INDEXOID);
-                let ops =
-                    invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut sift_abi::PgNode, ioid, 0)?;
+                let ops = unsafe {
+                    pg_try_call(|| {
+                        (sift_store_ops_for_oid((ioid) as u32, false))
+                            .cast_mut()
+                            .cast::<sift_abi::PgNode>()
+                    })
+                }?;
                 let features = inspect::features(ops);
                 if (features.json & (1 << 14)) != 0 {
                     let ks = pg::make_string(ky, 1)?;
@@ -578,16 +597,15 @@ pub fn scannable(relid: u64) -> Result<u64, SiftError> {
     )?))
 }
 pub fn unforced_cost(cost: f64) -> Result<f64, SiftError> {
-    Ok(f64::from_bits(invoke::f64_f64(
+    Ok(f64::from_bits(crate::plan::host::invoke::f64_f64(
         sift_agg_unforced as *mut sift_abi::PgNode,
         cost.to_bits(),
     )?))
 }
 pub fn participants(workers: i64) -> Result<f64, SiftError> {
-    Ok(f64::from_bits(invoke::f64_int(
-        sift_agg_par_participants as *mut sift_abi::PgNode,
-        workers as u64,
-    )?))
+    Ok(f64::from_bits(unsafe {
+        pg_try_call(|| (sift_agg_par_participants((workers as u64) as i32)).to_bits())
+    }?))
 }
 pub fn inheritors(relid: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::inheritors(
@@ -596,17 +614,19 @@ pub fn inheritors(relid: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     )
 }
 pub fn relation_cardinality(relid: u64, is_table: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_u32_bool(
-        sift_agg_rel_card_view as *mut sift_abi::PgNode,
-        relid,
-        u64::from(is_table != 0),
-    )?)
+    unsafe {
+        pg_try_call(|| {
+            sift_agg_rel_card_view(relid as u32, is_table != 0)
+                .cast_mut()
+                .cast::<sift_abi::PgNode>()
+        })
+    }
 }
 pub fn nulled_placeholder(
     placeholder: *mut sift_abi::PgNode,
     root: *mut sift_abi::HostPlannerInfo,
 ) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr(
+    crate::plan::host::invoke::bool_ptr_ptr(
         sift_agg_nulled_placeholder as *mut sift_abi::PgNode,
         placeholder,
         root.cast(),
@@ -633,7 +653,7 @@ pub fn relation_flags(
     )
 }
 pub fn const_array_len(expr: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    invoke::u32_ptr(sift_agg_const_array_len as *mut sift_abi::PgNode, expr)
+    unsafe { pg_try_call(|| u64::from(sift_agg_const_array_len(expr.cast()))) }
 }
 pub fn index_owned(index: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::rewrites::plan::index_owned_impl(
@@ -641,7 +661,10 @@ pub fn index_owned(index: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     )?))
 }
 pub fn aggregate_direction(aggref: *mut sift_abi::PgNode) -> Result<i64, SiftError> {
-    Ok(invoke::int_ptr(sift_argext_aggref_dir as *mut sift_abi::PgNode, aggref)? as i64)
+    Ok(
+        crate::plan::host::invoke::int_ptr(sift_argext_aggref_dir as *mut sift_abi::PgNode, aggref)?
+            as i64,
+    )
 }
 pub fn refused_at(
     plan: *mut sift_abi::PgNode,
@@ -659,7 +682,7 @@ pub fn rte_has_rls(
     root: *mut sift_abi::HostPlannerInfo,
     rte: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr(agg_rte_has_rls as *mut sift_abi::PgNode, root.cast(), rte)
+    unsafe { pg_try_call(|| u64::from(agg_rte_has_rls(root.cast(), rte.cast()))) }
 }
 fn unique_bound(rel: *mut sift_abi::HostRelOptInfo, rows: &mut u32) -> Result<u64, SiftError> {
     unsafe { sift_agg_rel_unique_in_bound((rel).cast_const().cast(), (ptr::from_mut(rows)).cast()) }

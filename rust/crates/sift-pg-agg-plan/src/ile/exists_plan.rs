@@ -43,7 +43,7 @@ pub fn exists_subplan_impl(
     clause: *const sift_abi::PgNode,
 ) -> Result<*const sift_abi::PgNode, SiftError> {
     if !clause.is_null()
-        && node_tag(clause)? == TAG_SUBPLAN
+        && node_tag(clause) == TAG_SUBPLAN
         && fields::subplan((clause.cast_mut()).cast())[1] as u32 == EXISTS_SUBLINK
     {
         Ok(clause)
@@ -65,7 +65,7 @@ pub fn subst_subplan(
     let par_param = u64_ptr::<c_void>(spw[5]);
     let sp_args = u64_ptr::<c_void>(spw[6]);
     tree_mutate(node, false, 0, |n| {
-        if !map.is_empty() && node_tag(n)? == TAG_VAR {
+        if !map.is_empty() && node_tag(n) == TAG_VAR {
             let v = copy_object(n)?;
             let vv = pg_fields::var_info(v.cast());
             let vno = (vv & 0xffff) as usize;
@@ -77,7 +77,7 @@ pub fn subst_subplan(
             }
             return Ok(MutAction::Replace(v));
         }
-        if node_tag(n)? == TAG_PARAM {
+        if node_tag(n) == TAG_PARAM {
             let pv = native_ast::param(n.cast());
             let kind = (pv & 0xff) as u32;
             let pid = ((pv >> 8) & 0xffff) as i16 as i32;
@@ -85,14 +85,14 @@ pub fn subst_subplan(
                 return Ok(MutAction::Replace(copy_object(n)?));
             }
             if kind == PARAM_EXEC {
-                for k in 0..list_len(par_param.cast_const().cast())? {
+                for k in 0..list_len(par_param.cast_const().cast()) {
                     if crate::plan::host::client::list_int(par_param.cast(), k as i64) as i64 as i32
                         == pid
                     {
                         return Ok(MutAction::Replace(copy_object(list_nth(
                             sp_args.cast_const().cast(),
                             k,
-                        )?)?));
+                        ))?));
                     }
                 }
             }
@@ -103,7 +103,7 @@ pub fn subst_subplan(
         }
         if !map.is_empty()
             && matches!(
-                node_tag(n)?,
+                node_tag(n),
                 TAG_SUBPLAN | TAG_ALT_SUBPLAN | TAG_PLACEHOLDER_VAR
             )
         {
@@ -250,7 +250,7 @@ impl ExistsPlanHost for IleExHost {
             (
                 sw[3] != 0,
                 sw[4] != 0,
-                list_len(u64_ptr(sw[6]))? == list_len(u64_ptr(sw[5]))?,
+                list_len(u64_ptr(sw[6])) == list_len(u64_ptr(sw[5])),
                 sw[0] as i32,
             )
         } else {
@@ -302,7 +302,7 @@ impl ExistsPlanHost for IleExHost {
             let subroots = u64_ptr::<c_void>(
                 fields::global((glob as usize as *const sift_abi::PgNode).cast())[0],
             );
-            self.sub = list_nth(subroots.cast_const().cast(), plan_id - 1)?;
+            self.sub = list_nth(subroots.cast_const().cast(), plan_id - 1);
             let srw = fields::planner((self.sub).cast());
             let sr2 = native::make_raw(
                 11,
@@ -336,13 +336,14 @@ impl ExistsPlanHost for IleExHost {
             let arr_sz = srw[7] as usize;
             let eq_l = u64_ptr::<c_void>(native::planner_raw(self.sub as *mut _)?[2]);
             let mut ecs = Vec::new();
-            for i in 0..list_len(eq_l.cast_const().cast())? {
-                let ecw = native::equivalence_raw(list_nth(eq_l.cast_const().cast(), i)?)?;
+            for elem in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((eq_l).cast()) {
+                let ecw = native::equivalence_raw(elem)?;
                 let srcs = u64_ptr::<c_void>(ecw[2]);
                 let mut all_p = true;
-                for j in 0..list_len(srcs.cast_const().cast())? {
-                    let cr = native::restriction_raw(list_nth(srcs.cast_const().cast(), j)?)?[1]
-                        as usize as *mut sift_abi::PgBitmapset;
+                for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((srcs).cast())
+                {
+                    let cr =
+                        native::restriction_raw(item)?[1] as usize as *mut sift_abi::PgBitmapset;
                     let mut hp = false;
                     let mut r = bitmap(cr).next(-1);
                     while r >= 0 {
@@ -360,8 +361,8 @@ impl ExistsPlanHost for IleExHost {
                 }
                 ecs.push(ExEcIr {
                     has_const: (ecw[5] & 1) != 0,
-                    nmembers: list_len(u64_ptr(ecw[3]))?,
-                    nsources: list_len(srcs.cast_const().cast())?,
+                    nmembers: list_len(u64_ptr(ecw[3])),
+                    nsources: list_len(srcs.cast_const().cast()),
                     all_sources_have_plain: all_p,
                 });
             }
@@ -392,18 +393,9 @@ impl ExistsPlanHost for IleExHost {
             }
             let jil = u64_ptr::<c_void>(sr2[3]);
             let mut sjs = Vec::new();
-            for i in 0..list_len(jil.cast_const().cast())? {
-                let sjw = native::make_raw(
-                    9,
-                    list_nth(jil.cast_const().cast(), i)?,
-                    0,
-                    0,
-                    0,
-                    0,
-                    ptr::null_mut(),
-                    0,
-                    ptr::null_mut(),
-                )?;
+            for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((jil).cast()) {
+                let sjw =
+                    native::make_raw(9, item, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
                 let rhs_sing = bitmap(u64_ptr(sjw[2])).membership() == BMS_SINGLETON;
                 let rhs_rti = if rhs_sing {
                     leaf::singleton_member(sjw[2] as usize as *mut sift_abi::PgNode)? as u32
@@ -509,7 +501,7 @@ impl ExistsPlanHost for IleExHost {
                 reset_subquery(cp);
                 self.map[lid as usize] = leaf::append_rte(self.root, cp)? as u32;
             }
-            self.outer_resid_len = list_len(s.resid.cast())?;
+            self.outer_resid_len = list_len(s.resid.cast());
             Ok(true)
         }
     }
@@ -524,8 +516,8 @@ impl ExistsPlanHost for IleExHost {
             };
             let eout_relids = native::join_path_raw(0, eout, 0, 0, 0, 0, 0, 0, 0)?[7];
             let br = u64_ptr::<c_void>(native::rel_info_raw(el as *mut _)?[6]);
-            for i in 0..list_len(br.cast_const().cast())? {
-                let c = self.in_root(list_nth(br.cast_const().cast(), i)?)?;
+            for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) {
+                let c = self.in_root(item)?;
                 if c.is_null() {
                     return Ok(false);
                 }
@@ -552,8 +544,7 @@ impl ExistsPlanHost for IleExHost {
         let rel = unsafe { *arr.add(rel_id as usize) };
         let ji = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[7]);
         let mut out = Vec::new();
-        for i in 0..list_len(ji.cast_const().cast())? {
-            let ri = list_nth(ji.cast_const().cast(), i)?;
+        for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ji).cast()) } {
             let riw = native::make_raw(13, ri, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
             let (mut ov, mut ip) = (false, false);
             for &pid in plain_ids {
@@ -598,8 +589,7 @@ impl ExistsPlanHost for IleExHost {
         let ji = u64_ptr::<c_void>(rw[7]);
         let br = u64_ptr::<c_void>(rw[6]);
         let mut jv = Vec::new();
-        for i in 0..list_len(ji.cast_const().cast())? {
-            let ri = list_nth(ji.cast_const().cast(), i)?;
+        for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ji).cast()) } {
             let pushed =
                 (native::make_raw(13, ri, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[3] & 4)
                     != 0;
@@ -615,12 +605,15 @@ impl ExistsPlanHost for IleExHost {
         let mut ev = Vec::new();
         if !is_left {
             let ecs = u64_ptr::<c_void>(native::planner_raw(self.sub as *mut _)?[2]);
-            for i in 0..list_len(ecs.cast_const().cast())? {
-                let ecw = native::equivalence_raw(list_nth(ecs.cast_const().cast(), i)?)?;
-                if (ecw[5] & 1) == 0 && list_len(u64_ptr(ecw[3]))? > 1 {
+            for item in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ecs).cast()) }
+            {
+                let ecw = native::equivalence_raw(item)?;
+                if (ecw[5] & 1) == 0 && list_len(u64_ptr(ecw[3])) > 1 {
                     let srcs = u64_ptr::<c_void>(ecw[2]);
-                    for j in 0..list_len(srcs.cast_const().cast())? {
-                        let ri = list_nth(srcs.cast_const().cast(), j)?;
+                    for ri in unsafe {
+                        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((srcs).cast())
+                    } {
                         let cr = native::restriction_raw(ri as *mut _)?[1];
                         let in_cr = native::bitmap_bool(cr, 1, u64::from(rel_id))?;
                         ev.push(ExClauseMeta {
@@ -636,8 +629,7 @@ impl ExistsPlanHost for IleExHost {
             }
         }
         let mut bv = Vec::new();
-        for i in 0..list_len(br.cast_const().cast())? {
-            let ri = list_nth(br.cast_const().cast(), i)?;
+        for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
             let cl = native::restriction_raw(ri as *mut _)?[0];
             let hsp = native::upper_bool(27, cl, self.sp.cast_mut(), 0, 0, 0, 0, 0)?;
             bv.push(ExClauseMeta {
@@ -757,10 +749,10 @@ impl ExistsPlanHost for IleExHost {
             let d_idx = (td_dim as usize) + di;
             let jd = &s.dim[d_idx];
             let mut on_ok = true;
-            for j in 0..list_len(jd.on.cast())? {
-                let cl = u64_ptr::<sift_abi::PgNode>(
-                    native::restriction_raw(list_nth(jd.on.cast(), j)?)?[0],
-                );
+            for item in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((jd.on).cast()) }
+            {
+                let cl = u64_ptr::<sift_abi::PgNode>(native::restriction_raw(item)?[0]);
                 on_ok &= !node_may_raise_impl(cl.cast())?
                     && native_ast::volatile(cl.cast())? == 0
                     && native::upper_bool(24, self.root, cl, 0, 0, 0, 0, 0)?;
@@ -774,7 +766,7 @@ impl ExistsPlanHost for IleExHost {
                     || (!node_may_raise_impl(ke.cast_mut().cast())?
                         && native_ast::volatile(ke.cast())? == 0
                         && native::upper_bool(24, self.root, ke.cast_mut(), 0, 0, 0, 0, 0)?);
-                let pr_is_var = !pr.is_null() && node_tag(pr.cast())? == TAG_VAR;
+                let pr_is_var = !pr.is_null() && node_tag(pr.cast()) == TAG_VAR;
                 let pr_ok = !pr.is_null()
                     && (pr_is_var
                         || (!native::operand_bool(3, pr.cast_mut(), 0, 0, ptr::null_mut())?
@@ -788,9 +780,9 @@ impl ExistsPlanHost for IleExHost {
                     (native::vars_ptr(pr as *mut _)?).cast()
                 };
                 let voff = vars.len() as u32;
-                let nv = list_len(vlist.cast())?;
+                let nv = list_len(vlist.cast());
                 for vi in 0..nv {
-                    let v = list_nth(vlist.cast(), vi)?;
+                    let v = list_nth(vlist.cast(), vi);
                     let vv = pg_fields::var_info(v.cast());
                     let role = leaf::join_role(self.sh.cast(), v)? as i64 as i32;
                     vars.push(ExProbeVarIr {
@@ -895,20 +887,20 @@ impl ExistsPlanHost for IleExHost {
                 let kty = pg_fields::var_type((jd.key[0]) as *const _) as u32;
                 if katt >= 1 && kty == DATERANGEOID {
                     let vlists = u64_ptr::<c_void>(rw[5]);
-                    let nr = list_len(vlists.cast_const().cast())?;
+                    let nr = list_len(vlists.cast_const().cast());
                     let col = i32::from(katt) - 1;
                     let mut all_ok = (1..=64).contains(&nr);
                     for i in 0..nr {
                         if !all_ok {
                             break;
                         }
-                        let row = list_nth(vlists.cast_const().cast(), i)?;
-                        if col >= list_len(row)? {
+                        let row = list_nth(vlists.cast_const().cast(), i);
+                        if col >= list_len(row) {
                             all_ok = false;
                             break;
                         }
-                        let c = list_nth(row, col)?;
-                        if node_tag(c)? != TAG_CONST {
+                        let c = list_nth(row, col);
+                        if node_tag(c) != TAG_CONST {
                             all_ok = false;
                             break;
                         }
@@ -917,7 +909,7 @@ impl ExistsPlanHost for IleExHost {
                     }
                     if all_ok {
                         for i in 0..nr {
-                            let c = list_nth(list_nth(vlists.cast_const().cast(), i)?, col)?;
+                            let c = list_nth(list_nth(vlists.cast_const().cast(), i), col);
                             let dw = native::literal_raw(c as *mut _, 6, 1082)?;
                             let fl = dw[1];
                             let empty = (fl & 1) != 0;

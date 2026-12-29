@@ -8,7 +8,7 @@ use super::price::{f_prune, index_view, lead_heap_att_rs, stats_parts};
 use super::range::range_join_prune_rs;
 use super::{PB_TAG_SAOP as TAG_SAOP, backend};
 use super::{
-    TAG_RINFO, bms_is_member, bms_next_member, list_len, list_nth, node_tag, pg_copy_object,
+    TAG_RINFO, bms_is_member, bms_iter, list_iter_ptr, list_nth, node_tag, pg_copy_object,
     pg_expr_walk, pg_lappend,
 };
 use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
@@ -137,7 +137,7 @@ fn one_col_bytes(
         && (leaf as u32) < sv.ncols
         && !ix.is_null()
     {
-        if let Some(stats) = backend::run::tail::array_column_stats(ix.cast_mut(), icol as i64)? {
+        if let Some(stats) = backend::run::array_column_stats(ix.cast_mut(), icol as i64)? {
             bytes += image_bytes_exact(
                 stats.distinct_count,
                 stats.width,
@@ -158,12 +158,8 @@ fn cols_bytes(
     stored: bool,
     unsized_b: f64,
 ) -> Result<f64, SiftError> {
-    let (mut bytes, mut a) = (0.0, -1);
-    loop {
-        a = bms_next_member(cols, a);
-        if a < 0 {
-            break;
-        }
+    let mut bytes = 0.0;
+    for a in unsafe { bms_iter(cols.cast()) } {
         bytes += one_col_bytes(view, ix, index_cols, rel, wide, stored, unsized_b, a)?.0;
     }
     Ok(bytes)
@@ -180,12 +176,8 @@ fn filter_bytes(
     unsized_b: f64,
     keep: Option<&[f64]>,
 ) -> Result<f64, SiftError> {
-    let (mut bytes, mut a) = (0.0, -1);
-    loop {
-        a = bms_next_member(filter, a);
-        if a < 0 {
-            break;
-        }
+    let mut bytes = 0.0;
+    for a in unsafe { bms_iter(filter.cast()) } {
         let (b, leaf) = one_col_bytes(view, ix, index_cols, rel, wide, stored, unsized_b, a)?;
         let scale = if let Some(kp) = keep
             && leaf >= 0
@@ -206,12 +198,8 @@ fn leaves_bytes(
     stored: bool,
     unsized_b: f64,
 ) -> f64 {
-    let (mut bytes, mut l) = (0.0, -1);
-    loop {
-        l = bms_next_member(leaves, l);
-        if l < 0 {
-            break;
-        }
+    let mut bytes = 0.0;
+    for l in unsafe { bms_iter(leaves.cast()) } {
         bytes += leaf_stat_bytes(view, l, stored, unsized_b);
     }
     bytes
@@ -229,12 +217,8 @@ fn image_ops(
     let reloid = rti.relid;
     let gc = query::guc_costs();
     let gran_rows = gc.granule_rows as f64;
-    let (mut ops, mut a) = (0.0, -1);
-    loop {
-        a = bms_next_member(cols, a);
-        if a < 0 {
-            break;
-        }
+    let mut ops = 0.0;
+    for a in unsafe { bms_iter(cols.cast()) } {
         let ia = backend::sift_range::index_paths::column_estimate(
             root.cast(),
             rel.cast_mut(),
@@ -263,8 +247,9 @@ fn pg_qual_cost(
     let gc = query::guc_costs();
     let cpu_op = gc.operator_cost;
     let mut per_row = 0.0;
-    for i in 0..list_len(pg_vquals.cast()) {
-        let clause = list_nth(pg_vquals.cast(), i);
+    for clause in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pg_vquals).cast()) }
+    {
         let qc = pg::qual_cost(clause, root.cast(), 0)?;
         let ex = backend::run::array_column_count(clause.cast())?;
         per_row += qc.per_tuple + (ex as f64) * SIFT_ARRAY_IMAGE_ROW_OPS * cpu_op;
@@ -280,8 +265,7 @@ pub fn in_lists_cost(
     let mut ops = 0.0;
     let sv_opt = unsafe { view.as_ref() };
     let total_gran = sv_opt.map_or(1.0, |sv| sv.total_granules.max(1) as f64);
-    for i in 0..list_len(clauses.cast()) {
-        let n = list_nth(clauses.cast(), i);
+    for n in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
         let cl = if node_tag(n.cast()) == TAG_RINFO {
             let rii = query::restrict_info(n.cast());
             rii.clause
@@ -378,19 +362,14 @@ fn pg_qual_rows_cost(
     let mut pg: *mut sift_abi::PgNode = ptr::null_mut();
     let mut cols: *mut sift_abi::PgBitmapset = ptr::null_mut();
     let mut ops = 0.0;
-    for i in 0..list_len(pg_vquals.cast()) {
-        let own = pg_copy_object(list_nth(pg_vquals.cast(), i).cast())?;
+    for own_src in unsafe { list_iter_ptr::<sift_abi::PgNode>(pg_vquals.cast()) } {
+        let own = pg_copy_object(own_src.cast())?;
         let ex = backend::run::remap_columns(own.cast(), cols, relid as u64)?;
         cols = ex.cast();
         let _ = match_walk(own.cast(), &mut ops)?;
         pg = pg_lappend(pg, own)?;
     }
-    let mut a = -1;
-    loop {
-        a = bms_next_member(cols, a);
-        if a < 0 {
-            break;
-        }
+    for a in unsafe { bms_iter(cols.cast()) } {
         let ja = backend::sift_range::index_paths::json_leaf(
             core::ptr::null_mut(),
             (a + FIRST_LOW_INVALID_HEAP_ATT) as i64,

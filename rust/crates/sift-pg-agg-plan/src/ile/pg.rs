@@ -81,18 +81,18 @@ where
 }
 /* ---- Shared AST / List / Catalog convenience wrappers ---- */
 #[inline]
-pub fn list_len(l: *const sift_abi::PgNode) -> Result<i32, SiftError> {
+pub fn list_len(l: *const sift_abi::PgNode) -> i32 {
     if l.is_null() {
-        return Ok(0);
+        return 0;
     }
-    Ok(pg_fields::length(l.cast()) as i32)
+    pg_fields::length(l.cast()) as i32
 }
 #[inline]
-pub fn node_tag(n: *const sift_abi::PgNode) -> Result<i32, SiftError> {
+pub fn node_tag(n: *const sift_abi::PgNode) -> i32 {
     if n.is_null() {
-        return Ok(0);
+        return 0;
     }
-    Ok(pg_fields::tag(n.cast()) as i32)
+    pg_fields::tag(n.cast()) as i32
 }
 #[inline]
 pub fn expr_type(n: *const sift_abi::PgNode) -> Result<u32, SiftError> {
@@ -192,17 +192,17 @@ pub struct PgGlobals {
 #[inline]
 pub fn opexpr_binary(
     n: *const sift_abi::PgNode,
-) -> Result<Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, u32, u32)>, SiftError> {
-    if n.is_null() || node_tag(n)? != TAG_OPEXPR {
-        return Ok(None);
+) -> Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, u32, u32)> {
+    if n.is_null() || node_tag(n) != TAG_OPEXPR {
+        return None;
     }
     let args = pg_fields::op_args(n.cast()).cast::<sift_abi::PgNode>();
-    if list_len(args)? != 2 {
-        return Ok(None);
+    if list_len(args) != 2 {
+        return None;
     }
     let opno = pg_fields::operator(n.cast()) as u32;
     let coll = pg_fields::op_collation(n.cast()) as u32;
-    Ok(Some((list_nth(args, 0)?, list_nth(args, 1)?, opno, coll)))
+    Some((list_nth(args, 0), list_nth(args, 1), opno, coll))
 }
 #[inline]
 pub unsafe fn write_opt_pair(val: Option<(i64, i64)>, lo_out: *mut i64, hi_out: *mut i64) -> bool {
@@ -218,22 +218,22 @@ pub unsafe fn write_opt_pair(val: Option<(i64, i64)>, lo_out: *mut i64, hi_out: 
 #[inline]
 pub fn saop_or_binary(
     n: *const sift_abi::PgNode,
-) -> Result<Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, u32, u32)>, SiftError> {
-    if n.is_null() || node_tag(n)? != TAG_SCALAR_ARRAY_OP {
-        return Ok(None);
+) -> Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, u32, u32)> {
+    if n.is_null() || node_tag(n) != TAG_SCALAR_ARRAY_OP {
+        return None;
     }
     let s0 = native_ast::scalar_op(n.cast());
     let args = u64_ptr::<sift_abi::PgNode>(native_ast::scalar_args(n.cast()));
-    if (s0 >> 32) == 0 || list_len(args.cast_const().cast())? != 2 {
-        return Ok(None);
+    if (s0 >> 32) == 0 || list_len(args.cast_const().cast()) != 2 {
+        return None;
     }
     let coll = native_ast::scalar_collation(n.cast()) as u32;
-    Ok(Some((
-        list_nth(args.cast_const().cast(), 0)?,
-        list_nth(args.cast_const().cast(), 1)?,
+    Some((
+        list_nth(args.cast_const().cast(), 0),
+        list_nth(args.cast_const().cast(), 1),
         s0 as u32,
         coll,
-    )))
+    ))
 }
 pub fn make_subquery_dim_rel(
     root: *mut sift_abi::HostPlannerInfo,
@@ -341,14 +341,14 @@ pub(super) fn reset_subquery(rte: *mut sift_abi::PgNode) {
     );
     fd_set(rte, FD_RANGETBLENTRY_LATERAL, 0);
 }
-pub fn list_nth(l: *const sift_abi::PgNode, idx: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(client::list_node(l.cast(), i64::from(idx)).cast())
+pub fn list_nth(l: *const sift_abi::PgNode, idx: i32) -> *mut sift_abi::PgNode {
+    client::list_node(l.cast(), i64::from(idx)).cast()
 }
-pub fn list_nth_int(l: *const PgList, idx: i32) -> Result<i32, SiftError> {
-    Ok(client::list_int(l, i64::from(idx)) as i32)
+pub fn list_nth_int(l: *const PgList, idx: i32) -> i32 {
+    client::list_int(l, i64::from(idx)) as i32
 }
-pub fn list_nth_oid(l: *const PgList, idx: i32) -> Result<u32, SiftError> {
-    Ok(client::list_oid(l, i64::from(idx)) as u32)
+pub fn list_nth_oid(l: *const PgList, idx: i32) -> u32 {
+    client::list_oid(l, i64::from(idx)) as u32
 }
 pub fn list_copy(l: *const PgList) -> Result<*mut PgList, SiftError> {
     Ok(native::copy_list_ptr(l as *mut _)?.cast())

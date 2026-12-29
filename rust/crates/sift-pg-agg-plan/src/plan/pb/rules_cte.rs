@@ -7,9 +7,8 @@ use super::rules::{
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC,
     PB_TAG_JOINEXPR as TAG_JOINEXPR, PB_TAG_PHV as TAG_PHV, PB_TAG_QUERY as TAG_QUERY,
-    PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_member_int, list_nth, list_nth_int,
-    list_nth_oid, node_tag, pg_check_interrupts, pg_copy_object, pg_equal, pg_expr_mut, pg_lappend,
-    walk_query_tree,
+    PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_member_int, list_nth, list_nth_int, node_tag,
+    pg_check_interrupts, pg_copy_object, pg_equal, pg_expr_mut, pg_lappend, walk_query_tree,
 };
 use crate::plan::consts::{
     AGG_REFUSE_KEY, JOIN_LEFT, QFEAT_EX_DIST_AGG, QFEAT_EX_HAS_AGGS, QFEAT_EX_HAVING_AGGS,
@@ -76,8 +75,9 @@ fn query_features(
             }
         }
         let (rtable, mut nreal) = (qi.rtable, 0);
-        for i in 0..list_len(rtable.cast()) {
-            let r = list_nth(rtable.cast(), i);
+        for r in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rtable).cast()) }
+        {
             if inspect::group_entry(r) != 0 {
                 continue;
             }
@@ -228,8 +228,8 @@ fn ref_in_all_sets(sets: *const PgList, ref_id: u32) -> bool {
     if sets.is_null() {
         return false;
     }
-    for i in 0..list_len(sets.cast()) {
-        if !list_member_int(list_nth(sets.cast(), i).cast(), ref_id as i32) {
+    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((sets).cast()) } {
+        if !list_member_int(item.cast(), ref_id as i32) {
             return false;
         }
     }
@@ -380,8 +380,7 @@ pub(super) fn const_key_groupings_rs(
             let gf = const_key_grouping(si.sort_ref as u32, c)?;
             let cur_out = *out;
             let mut dup = false;
-            for j in 0..list_len(cur_out) {
-                let seen = list_nth(cur_out, j);
+            for seen in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((cur_out).cast()) {
                 if !pg_equal(seen, gf)? {
                     continue;
                 }
@@ -408,8 +407,9 @@ fn phv_mut(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     if !node.is_null() && node_tag(node) == TAG_PHV {
         let nid = query::node_fields::placeholder_id(node);
-        for i in 0..list_len(phvs) {
-            let phv = list_nth(phvs, i);
+        for phv in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((phvs).cast()) }
+        {
             if query::node_fields::placeholder_id(phv) == nid {
                 return pg_copy_object(phv);
             }
@@ -430,8 +430,7 @@ pub(super) fn const_keys_output_rs(
         return Ok(tlist.cast());
     }
     let mut phvs: *mut sift_abi::PgNode = ptr::null_mut();
-    for i in 0..list_len(tlist.cast()) {
-        let te = list_nth(tlist.cast(), i);
+    for te in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((tlist).cast()) } {
         let ti = query::tail::tle_info(te);
         let k = const_of(ti.expr);
         let gf = output_grouping(gsets, ti.sort_ref as u32, k, scan_tlist)?;
@@ -472,8 +471,7 @@ fn rel_att_notnull(rte: *const sift_abi::PgNode, att: i16) -> Result<bool, SiftE
     } else {
         pg::oid_list(relid as u64)?
     };
-    for i in 0..list_len(rels) {
-        let oid = list_nth_oid(rels.cast(), i);
+    for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid((rels).cast()) } {
         let relkind = pg::relation_kind(oid as u64)? as c_char;
         let catt = if oid == relid {
             att
@@ -490,12 +488,11 @@ fn rel_att_notnull(rte: *const sift_abi::PgNode, att: i16) -> Result<bool, SiftE
     Ok(true)
 }
 fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
-    let (rel, att_ok, indexes) = backend::run::tail::not_null_indexes(relid as u64, attno as i64)?;
+    let (rel, att_ok, indexes) = backend::run::not_null_indexes(relid as u64, attno as i64)?;
     let mut ok = false;
     let mut loop_err = Ok(());
     if att_ok {
-        for i in 0..list_len(indexes) {
-            let idxoid = list_nth_oid(indexes.cast(), i);
+        for idxoid in unsafe { sift_pg_base::pg::ast::list_iter_oid((indexes).cast()) } {
             match pg::lookup_index(u64::from(idxoid), i64::from(attno)) {
                 Ok(index) => {
                     if index.found != 0

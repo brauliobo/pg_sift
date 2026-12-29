@@ -382,7 +382,7 @@ impl CtePropsHost for PgCteHost {
                     let outer = expressions::copy_node(pg_ptr(n))?
                         .raw
                         .cast::<sift_abi::PgNode>();
-                    fd_set(outer, FD_VAR_LVLSUP, read::var_levelsup(outer) + 1)?;
+                    fd_set(outer, FD_VAR_LVLSUP, read::var_levelsup(outer) + 1);
                     other = true;
                     return Ok(Some((outer) as usize as u64));
                 }
@@ -559,7 +559,7 @@ impl CtePropsHost for PgCteHost {
                 (last_rti as usize).saturating_sub(1),
             )
             .cast::<sift_abi::PgNode>();
-            fd_set_ptr(rte, FD_RTE_FUNCS, ptr::null_mut::<c_void>())?;
+            fd_set_ptr(rte, FD_RTE_FUNCS, ptr::null_mut::<c_void>());
         }
         if pg_contain_volatile(PgPtr::new(chk_sq))?
             || checks::query_extern_param(PgPtr::new(chk_sq))? != 0

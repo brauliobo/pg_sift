@@ -180,27 +180,9 @@ pub fn list_make_ints(items: &[i32]) -> Result<u64, SiftError> {
     join_host::complex::make_ints(&vals).map(|v| u64_p(v[0]))
 }
 pub fn bms_members(bms: *mut PgNode) -> Result<Vec<u32>, SiftError> {
-    let mut out = Vec::new();
-    if bms.is_null() {
-        return Ok(out);
-    }
-    let mut base = 0u32;
-    loop {
-        let ch = join_host::complex::window(bms, u64::from(base))?;
-        for (wi, &w) in ch[..3].iter().enumerate() {
-            let mut bits = w;
-            while bits != 0 {
-                let tz = bits.trailing_zeros();
-                out.push(base + (wi as u32) * 64 + tz);
-                bits &= bits - 1;
-            }
-        }
-        if ch[3] == 0 {
-            break;
-        }
-        base = ch[3] as u32;
-    }
-    Ok(out)
+    Ok(unsafe { sift_pg_base::pg::ast::bms_iter(bms.cast()) }
+        .map(|m| m as u32)
+        .collect())
 }
 pub fn bms_from_u32s(ids: &[u32]) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
     let vals: Vec<u64> = ids.iter().map(|&x| u64::from(x)).collect();

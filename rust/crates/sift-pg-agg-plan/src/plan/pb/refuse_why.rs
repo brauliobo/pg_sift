@@ -12,8 +12,8 @@ use super::{
     PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, backend,
 };
 use super::{
-    TAG_BITMAP_INDEX_SCAN, TAG_EXECUTESTMT, TAG_GROUP, cstr_opt, list_len, list_nth, list_nth_oid,
-    node_tag, pg_copy_object, pg_lappend, pg_mcxt_switch,
+    TAG_BITMAP_INDEX_SCAN, TAG_EXECUTESTMT, TAG_GROUP, cstr_opt, list_nth, node_tag,
+    pg_copy_object, pg_lappend, pg_mcxt_switch,
 };
 use crate::plan::consts::RTE_RELATION_WORD as RTE_RELATION;
 use crate::plan::consts::{
@@ -49,14 +49,17 @@ pub fn plan_has_rs(
         }
     } else {
         let kids = backend::run::path_properties::extra_children(p.cast_mut().cast())?;
-        for i in 0..list_len(kids.cast()) {
-            if plan_has_rs(list_nth(kids.cast(), i), subplans, test)? {
+        for item in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((kids).cast()) }
+        {
+            if plan_has_rs(item, subplans, test)? {
                 return Ok(true);
             }
         }
     }
-    for i in 0..list_len(init_plan.cast()) {
-        let sp = list_nth(init_plan.cast(), i);
+    for sp in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((init_plan).cast()) }
+    {
         let plan_id = query::node_fields::subplan_id(sp) as i32;
         if plan_id > 0 && plan_has_rs(list_nth(subplans.cast(), plan_id - 1), subplans, test)? {
             return Ok(true);
@@ -159,18 +162,17 @@ fn tables_have_source(
     let tbl_am = cat.table_am as u32;
     let psi = query::tail::pstmt_info(ps.cast_mut().cast());
     let rtable = psi.rtable;
-    for i in 0..list_len(rtable.cast()) {
-        let rte = list_nth(rtable.cast(), i);
+    for rte in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rtable).cast()) }
+    {
         let rti = query::rte_info(rte.cast());
         if rti.kind != RTE_RELATION {
             continue;
         }
         let relid = rti.relid;
-        let (rel, rel_am, idx_list) = backend::run::tail::relation_indexes(relid)?;
+        let (rel, rel_am, idx_list) = backend::run::relation_indexes(relid)?;
         let mut found = rel_am == tbl_am;
         let mut close_err = Ok(());
-        for j in 0..list_len(idx_list.cast()) {
-            let ix = list_nth_oid(idx_list.cast(), j);
+        for ix in unsafe { sift_pg_base::pg::ast::list_iter_oid((idx_list).cast()) } {
             match pg::relation_am(ix as u64) {
                 Ok(am) => {
                     if am as u32 == amoid {
@@ -270,7 +272,7 @@ fn why_index_arm(
             None,
         );
     }
-    let again = backend::run::tail::replan(
+    let again = backend::run::replan(
         raw.cast(),
         sql.cast_mut().cast(),
         ptypes.cast_mut(),
@@ -354,7 +356,7 @@ fn why_select(
     Ok(())
 }
 pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    let [raw, sql, stmt, store, desc, cur_cx] = backend::run::tail::explain_input(fcinfo)?;
+    let [raw, sql, stmt, store, desc, cur_cx] = backend::run::explain_input(fcinfo)?;
     let sql = sql.cast::<c_char>();
     let saved_explain = {
         let gf = query::guc_flags();
@@ -371,11 +373,12 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
     let run_res = (|| -> Result<(), SiftError> {
         if node_tag(stmt.cast()) == TAG_EXECUTESTMT {
             let ([eraw, qstr, stmt_list, ptypes, params, cplan, estate], nparams) =
-                backend::run::tail::prepared_plan(stmt, sql.cast())?;
+                backend::run::prepared_plan(stmt, sql.cast())?;
             let qstr = qstr.cast::<c_char>();
             let mut inner_res = Ok(());
-            for i in 0..list_len(stmt_list.cast()) {
-                let ps = list_nth(stmt_list.cast(), i);
+            for ps in unsafe {
+                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((stmt_list).cast())
+            } {
                 let psi = query::tail::pstmt_info(ps.cast());
                 if psi.command == CMD_SELECT {
                     if let Err(e) =
@@ -386,13 +389,14 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
                     }
                 }
             }
-            let _ = backend::run::tail::release_plan(cplan, estate.cast());
+            let _ = backend::run::release_plan(cplan, estate.cast());
             inner_res
         } else {
             let again_raw = pg_copy_object(raw.cast())?;
-            let stmts = backend::run::tail::plan_queries(raw.cast(), sql.cast())?;
-            for i in 0..list_len(stmts.cast()) {
-                let ps = list_nth(stmts.cast(), i);
+            let stmts = backend::run::plan_queries(raw.cast(), sql.cast())?;
+            for ps in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((stmts).cast()) }
+            {
                 let psi = query::tail::pstmt_info(ps.cast());
                 if psi.command == CMD_SELECT {
                     why_select(
@@ -465,8 +469,9 @@ pub fn explain_take_rs() -> Result<*mut sift_abi::PgNode, SiftError> {
     let old = pg_mcxt_switch(cx)?;
     let mut kept: *mut sift_abi::PgNode = ptr::null_mut();
     let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-        for i in 0..list_len(notes.cast()) {
-            let note = list_nth(notes.cast(), i);
+        for note in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((notes).cast()) }
+        {
             let (slug_ptr, coid) = backend::run::path_properties::note_candidate(note)?;
             let slug_p = slug_ptr.cast::<c_char>();
             let is_cost = unsafe { cstr_opt(slug_p) } == Some("cost");

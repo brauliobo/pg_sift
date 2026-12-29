@@ -10,7 +10,7 @@ use super::{
     PB_TAG_MERGE_PATH as TAG_MERGE_PATH, PB_TAG_NEST_PATH as TAG_NEST_PATH,
     PB_TAG_PROJ_PATH as TAG_PROJ_PATH, PB_TAG_SAOP as TAG_SAOP, PB_TAG_SEQ_SCAN as TAG_SEQ_SCAN,
     PB_TAG_SORT_PATH as TAG_SORT_PATH, TAG_GATHER_PATH, TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH,
-    bms_is_empty, list_len, list_nth, node_tag, pg_lappend, pg_list_free,
+    bms_is_empty, list_nth, node_tag, pg_lappend, pg_list_free,
 };
 use crate::plan::consts::{
     BTREE_AM_OID, RTE_RELATION_WORD as RTE_RELATION, SIFT_SUBSELECT_RUN_OPS,
@@ -160,8 +160,9 @@ pub fn native_read_cost_rs(
         let ii = query::index_info(indexinfo);
         let ix_pages = ii.pages as f64;
         let mut clauses: *mut sift_abi::PgList = ptr::null_mut();
-        for i in 0..list_len(indexclauses) {
-            let ic = list_nth(indexclauses, i);
+        for ic in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast())
+        } {
             let mi = query::node_fields::restriction(ic);
             clauses = pg_lappend(clauses.cast(), mi)?.cast();
         }
@@ -197,8 +198,9 @@ fn param_keyed(scan: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     let pe = query::tail::path_extra(q.cast_mut());
     let indexclauses = pe.inner;
-    for i in 0..list_len(indexclauses) {
-        let ic = list_nth(indexclauses, i);
+    for ic in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast()) }
+    {
         let mi = query::node_fields::index_clause(ic);
         let ex = backend::run::param_ids(mi)?;
         if !bms_is_empty(ex.cast()) {
@@ -211,8 +213,9 @@ fn in_list_keys(ip: *const sift_abi::PgNode) -> Result<f64, SiftError> {
     let mut keys = 1.0f64;
     let pe = query::tail::path_extra(ip.cast_mut());
     let indexclauses = pe.inner;
-    for i in 0..list_len(indexclauses) {
-        let ic = list_nth(indexclauses, i);
+    for ic in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast()) }
+    {
         let mi = query::node_fields::index_clause(ic);
         let cl = mi;
         if node_tag(cl) == TAG_SAOP {
@@ -272,8 +275,9 @@ fn whole_index_only(ip: *const sift_abi::PgNode) -> bool {
     }
     let pe = query::tail::path_extra(ip.cast_mut());
     let indexclauses = pe.inner;
-    for i in 0..list_len(indexclauses) {
-        let ic = list_nth(indexclauses, i);
+    for ic in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast()) }
+    {
         if query::node_fields::index_column(ic) == 0 {
             return false;
         }
@@ -298,8 +302,10 @@ fn rel_scannable(
         }
     }
     let indexlist = ri.indexes;
-    for i in 0..list_len(indexlist) {
-        let ca = backend::sift_range::index_owned(list_nth(indexlist, i))?;
+    for item in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indexlist).cast()) }
+    {
+        let ca = backend::sift_range::index_owned(item)?;
         if ca != 0 {
             return Ok(true);
         }
@@ -383,8 +389,9 @@ pub fn dim_price(
         let cpaths = pe.outer;
         if !cpaths.is_null() {
             let (mut sum, mut raw) = (0.0, 0.0);
-            for i in 0..list_len(cpaths) {
-                let p = list_nth(cpaths, i);
+            for p in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((cpaths).cast()) }
+            {
                 sum += dim_price(root, p, keyed, fact_relid, fact)?;
                 let cpi = query::tail::path_info(p);
                 raw += cpi.total;

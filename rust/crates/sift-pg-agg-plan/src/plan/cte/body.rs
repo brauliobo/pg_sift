@@ -79,7 +79,7 @@ impl CteBodyHost for PgCteHost {
             FD_Q_SCLAUSE,
             FD_Q_HAVING,
         ] {
-            fd_set(rest, f, 0)?;
+            fd_set(rest, f, 0);
         }
         let cjt = fd_ptr(chk_body, FD_Q_JOINTREE);
         if !fd_ptr(rest, FD_Q_JOINTREE).is_null() && !cjt.is_null() {
@@ -89,7 +89,7 @@ impl CteBodyHost for PgCteHost {
             )?
             .raw
             .cast::<c_void>();
-            fd_set_ptr(rest, FD_Q_JOINTREE, fr)?;
+            fd_set_ptr(rest, FD_Q_JOINTREE, fr);
         }
         Ok((PgPtr::new(chk_body), PgPtr::new(rest)))
     }

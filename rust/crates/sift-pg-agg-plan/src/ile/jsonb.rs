@@ -200,7 +200,7 @@ pub fn jp_const_numeric_impl(
     n: *const sift_abi::PgNode,
     path: *const PgList,
 ) -> Result<bool, SiftError> {
-    if n.is_null() || node_tag(n)? != crate::ile::pg::TAG_CONST {
+    if n.is_null() || node_tag(n) != crate::ile::pg::TAG_CONST {
         return Ok(false);
     }
     let kv = pg_fields::const_info(n.cast());
@@ -211,7 +211,7 @@ pub fn jp_const_numeric_impl(
     if !native::jsonpath_bool(0, n.cast_mut(), v.as_mut_ptr().cast(), ptr::null_mut())? {
         return Ok(false);
     }
-    let plen = list_len(path.cast())?;
+    let plen = list_len(path.cast());
     let mut matched = 0i32;
     let mut next = [0u64; 8];
     let mut more = false;
@@ -231,7 +231,7 @@ pub fn jp_const_numeric_impl(
         if nw[0] != JPI_KEY || matched >= plen {
             break;
         }
-        let want_p = native::string_value_ptr(list_nth(path.cast(), matched)?)?.cast();
+        let want_p = native::string_value_ptr(list_nth(path.cast(), matched))?.cast();
         let Some(want) = cstr_ref(want_p) else {
             return Ok(false);
         };
@@ -317,7 +317,7 @@ fn numeric_cast_path(
     n: *mut sift_abi::PgNode,
     col: &mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
-    if !matches!(node_tag(n)?, TAG_COERCE_VIA_IO | TAG_FUNCEXPR) {
+    if !matches!(node_tag(n), TAG_COERCE_VIA_IO | TAG_FUNCEXPR) {
         return Ok(false);
     }
     let et = native_ast::expr_type(n.cast())? as u32;
@@ -362,8 +362,8 @@ pub unsafe fn sift_agg_fact_numeric_paths(
     let rw = native::rel_info_raw(rel as *mut _)?;
     let br = u64_ptr::<c_void>(rw[6]);
     let (mut leaves_bms, mut min_cast_cost) = (ptr::null_mut(), 1e100f64);
-    for i in 0..list_len(br.cast_const().cast())? {
-        let riw = native::restriction_raw(list_nth(br.cast_const().cast(), i)?)?;
+    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
+        let riw = native::restriction_raw(item)?;
         if (riw[6] & 1) != 0 {
             continue;
         }
@@ -385,12 +385,16 @@ pub unsafe fn sift_agg_fact_numeric_paths(
                 bms_free(leaves_bms.cast())?;
                 return Ok(ptr::null_mut());
             }
-            for j in 0..list_len(indpred.cast_const().cast())? {
-                let pred = copy_object(list_nth(indpred.cast_const().cast(), j)?)?;
+            for elem in unsafe {
+                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indpred).cast())
+            } {
+                let pred = copy_object(elem)?;
                 leaf::change_vars(pred, 1, rw[0])?;
                 let mut matched = false;
-                for i in 0..list_len(br.cast_const().cast())? {
-                    let riw = native::restriction_raw(list_nth(br.cast_const().cast(), i)?)?;
+                for item in
+                    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) }
+                {
+                    let riw = native::restriction_raw(item)?;
                     if (riw[6] & 1) != 0
                         || native_ast::volatile((riw[0]) as *const _)? != 0
                         || planned_expr_may_raise_after_impl(
@@ -586,7 +590,7 @@ pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
             }
             let spec_p = u64_ptr::<CSiftAggSpec>(native::json_raw(1, p, 0, 0, 0, 0, 0)?[0]);
             (tree_mutate(node.cast(), false, 0, |n| {
-                match node_tag(n)? {
+                match node_tag(n) {
                     TAG_VAR => {
                         let vatt =
                             i32::from(((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16);
@@ -606,7 +610,7 @@ pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
                             return Ok(MutAction::Replace(quiet_param_impl(n)?));
                         }
                         let jv = native::json_ptr(7, p, n, 0, 0, 0, 0)?;
-                        if node_tag(jv)? == TAG_VAR {
+                        if node_tag(jv) == TAG_VAR {
                             let vatt =
                                 i32::from(((pg_fields::var_info(jv.cast()) >> 16) & 0xffff) as i16);
                             if json_check_vatt_safe_impl(p.cast_const().cast(), vatt)? {
@@ -645,7 +649,7 @@ pub unsafe extern "C" fn sift_agg_jsonb_expr_typeof_checked(
         )
     })
 }
-pub unsafe extern "C" fn sift_agg_has_jsonb_srf(q: *const c_void) -> bool {
+pub unsafe fn sift_agg_has_jsonb_srf(q: *const c_void) -> bool {
     ile_pg_entry!(false, {
         let mut h = PgAstBridge;
         query_has_jsonb_srf(&mut h, u64_p(q.cast_mut()))

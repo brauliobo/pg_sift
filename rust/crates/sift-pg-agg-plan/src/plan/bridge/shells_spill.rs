@@ -150,7 +150,7 @@ pub unsafe fn sift_star_radix_stream_nulls(
     }
 }
 /* ---- jsonb_array_elements_text & array length AST helpers ---- */
-pub unsafe extern "C" fn sift_agg_elems_rte(
+pub unsafe fn sift_agg_elems_rte(
     rtf: *const c_void,
     v: *const c_void,
     out: *mut CSiftAggElemRte,
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn sift_agg_elems_rte(
     }
     ok
 }
-pub unsafe extern "C" fn sift_agg_elems_seed(
+pub unsafe fn sift_agg_elems_seed(
     r: *const CSiftAggLeaves,
     e: *mut CSiftAggXElem,
     key: *const c_char,

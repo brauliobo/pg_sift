@@ -357,13 +357,13 @@ impl PgAstHost for SeriesHost {
                     ct,
                     FD_CTEST_TYPID,
                     fd_get(a as usize as *mut sift_abi::PgNode, FD_FE_RETTYPE),
-                )?;
-                fd_set(ct, FD_CTEST_TYPMOD, (-1i32) as i64 as u64)?;
+                );
+                fd_set(ct, FD_CTEST_TYPMOD, (-1i32) as i64 as u64);
                 fd_set(
                     ct,
                     FD_CTEST_COLL,
                     fd_get(a as usize as *mut sift_abi::PgNode, FD_FE_COLLID),
-                )?;
+                );
                 out[0] = (ct) as usize as u64;
             }
             305 => {

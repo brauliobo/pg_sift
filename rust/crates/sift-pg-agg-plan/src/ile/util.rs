@@ -338,7 +338,7 @@ pub fn node_hash_impl(n: *const sift_abi::PgNode) -> Result<u64, SiftError> {
     if n.is_null() {
         return Ok(0);
     }
-    let tag = node_tag(n)?;
+    let tag = node_tag(n);
     let mut h = tag as u64;
     match tag {
         TAG_CONST => {
@@ -395,10 +395,10 @@ pub fn node_hash_impl(n: *const sift_abi::PgNode) -> Result<u64, SiftError> {
     }
 }
 pub fn list_hash_impl(l: *const PgList) -> Result<u64, SiftError> {
-    let n = list_len(l.cast())?;
+    let n = list_len(l.cast());
     let mut h = n as u64;
     for i in 0..n {
-        let item = list_nth(l.cast(), i)?;
+        let item = list_nth(l.cast(), i);
         h = sift_rs_hash_combine64(h, node_hash_impl(item)?);
     }
     Ok(h)
@@ -438,7 +438,7 @@ fn session_value_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
-    match node_tag(n)? {
+    match node_tag(n) {
         TAG_SQL_VALUE_FUNC | TAG_NEXT_VALUE_EXPR => return Ok(true),
         TAG_COERCE_VIA_IO => {
             let w = native::coercion_raw(n as *mut _)?;
@@ -454,10 +454,10 @@ fn session_value_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
             let res_t = pg_fields::result_type(n.cast()) as u32;
             if res_t == CSTRINGOID {
                 let args = pg_fields::func_args(n.cast());
-                if list_len(args)? != 1 {
+                if list_len(args) != 1 {
                     return Ok(true);
                 }
-                let a0_t = expr_type(list_nth(args, 0)?)?;
+                let a0_t = expr_type(list_nth(args, 0))?;
                 if !native::guc_bool(0, u64::from(a0_t))? {
                     return Ok(true);
                 }
@@ -479,7 +479,7 @@ pub(crate) fn packed_expr_matches(
     if n.is_null() {
         return Ok(false);
     }
-    match node_tag(n)? {
+    match node_tag(n) {
         TAG_LIST => {
             for &item in crate::plan::host::client::ptr_list_slice(n.cast()) {
                 if packed_expr_matches(u64_ptr(item), volatile_only)? {

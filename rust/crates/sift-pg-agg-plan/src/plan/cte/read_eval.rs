@@ -447,11 +447,11 @@ impl CteReadEvalHost for PgCteHost {
         let mut stripped = false;
         if strip_float {
             let nt = strip_safe_aggs_rs(self, raw_tlist.cast(), chk, quiet_args, &mut stripped)?;
-            fd_set(chk, FD_Q_TLIST, nt)?;
+            fd_set(chk, FD_Q_TLIST, nt);
             if strip_having {
                 let nh = strip_safe_aggs_rs(self, raw_having.cast(), chk, quiet_args, &mut false)?
                     as usize as *mut sift_abi::PgNode;
-                fd_set_ptr(chk, FD_Q_HAVING, nh)?;
+                fd_set_ptr(chk, FD_Q_HAVING, nh);
             }
         }
         Ok((
@@ -465,7 +465,7 @@ impl CteReadEvalHost for PgCteHost {
         let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
         let nq = expressions::alloc_zero(q_sz)?.cast::<PgNode>();
         expressions::copy_bytes((nq).cast(), chk.raw.cast(), q_sz)?;
-        fd_set_ptr(nq, FD_Q_JOINTREE, ptr::null_mut::<c_void>())?;
+        fd_set_ptr(nq, FD_Q_JOINTREE, ptr::null_mut::<c_void>());
         let r =
             checks::query_expr_raises(PgPtr::new(nq), super::leaf::child(rte, FD_RTE_FUNCS))? != 0;
         pg::free(nq.cast::<sift_abi::PgNode>())?;
@@ -479,7 +479,7 @@ impl CteReadEvalHost for PgCteHost {
         let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
         let nq = expressions::alloc_zero(q_sz)?.cast::<PgNode>();
         expressions::copy_bytes((nq).cast(), chk.raw.cast(), q_sz)?;
-        fd_set_ptr(nq, FD_Q_JOINTREE, ptr::null_mut::<c_void>())?;
+        fd_set_ptr(nq, FD_Q_JOINTREE, ptr::null_mut::<c_void>());
         let l4 = p_list_make4(
             client::fd_ptr(rte.raw.cast(), FD_RTE_VALUES),
             client::fd_get(rte.raw.cast(), FD_RTE_SEC_QUALS),

@@ -4,6 +4,7 @@ use crate::plan::host::inlines::scalar_array;
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, pg};
 use crate::plan::node::datum;
+use sift_pg_base::pg::pg_try_call;
 pub fn bind_marker(
     spec: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
@@ -16,12 +17,13 @@ pub fn bind_marker(
         return Ok(());
     }
     let relid = fd_get(s, FD_SIFTAGGSPEC_RELID);
-    let ix = invoke::ptr_u32_u32(index_open as *mut sift_abi::PgNode, relid, 1)?;
+    let ix = unsafe { pg_try_call(|| (index_open(relid as u32, 1)).cast::<sift_abi::PgNode>()) }?;
     let indrelid = fd_get(
         field_pointer(ix, FD_RELATIONDATA_RD_INDEX),
         FD_FORMDATA_PG_INDEX_INDRELID,
     );
-    let hp = invoke::ptr_u32_u32(table_open as *mut sift_abi::PgNode, indrelid, 1)?;
+    let hp =
+        unsafe { pg_try_call(|| (table_open(indrelid as u32, 1)).cast::<sift_abi::PgNode>()) }?;
     let ord = fd_get(m, FD_SIFTAGGMARKER_ORD);
     let mcol = fd_get(m, FD_SIFTAGGMARKER_MEMBER_COL);
     let mks = fd_ptr(m, FD_SIFTAGGMARKER_KEYS);
@@ -42,7 +44,9 @@ pub fn bind_marker(
         let dc = pg::array_values(da.array, 20, 8, 1, i64::from(b'd'))?;
         (dc.values, dc.count)
     };
-    let ops = invoke::ptr_u32_bool(sift_store_ops_require as *mut sift_abi::PgNode, relid, 0)?;
+    let ops = unsafe {
+        pg_try_call(|| (sift_store_ops_require((relid) as u32, false)).cast::<sift_abi::PgNode>())
+    }?;
     let sc = field_pointer(ops, FD_SIFTSTOREOPS_SCOPE);
     let snap = fd_ptr(es.cast(), FD_ESTATE_ES_SNAPSHOT);
     let qcx = fd_ptr(es.cast(), FD_ESTATE_ES_QUERY_CXT);
@@ -100,7 +104,7 @@ pub fn bind_marker(
         i64::from(mm.n),
         ti.len,
     )?;
-    let arr_ty = invoke::u32_u32(get_array_type as *mut sift_abi::PgNode, at_ty)?;
+    let arr_ty = unsafe { pg_try_call(|| (get_array_type((at_ty) as u32)) as u64) }?;
     let cn = pg::make_const(arr_ty, -1, 0, -1, (ca) as usize as u64, 0, 0)?;
     let sa = scalar_array(vr, cn, eq, oc.function, at_coll)?;
     fd_set_ptr(m, FD_SIFTAGGMARKER_QUAL, sa);
@@ -117,8 +121,16 @@ pub fn bind_marker(
         )?;
         fd_set(m, FD_SIFTAGGMARKER_UNITS_SKIPPED, (tt - kp) as u64);
     }
-    invoke::void_ptr_u32(table_close as *mut sift_abi::PgNode, hp, 0)?;
-    invoke::void_ptr_u32(index_close as *mut sift_abi::PgNode, ix, 0)?;
+    unsafe {
+        pg_try_call(|| {
+            table_close(hp.cast(), 0);
+        })
+    }?;
+    unsafe {
+        pg_try_call(|| {
+            index_close(ix.cast(), 0);
+        })
+    }?;
     Ok(())
 }
 pub fn set_key_spans(
@@ -162,15 +174,18 @@ pub fn star_keys(
         ranges: ptr::null_mut(),
         empty: false,
     }; CAP];
-    let np = invoke::int_ptr_ptr_ptr_ptr_ptr_ptr(
-        sift_agg_star_attr_pushes as *mut sift_abi::PgNode,
-        state,
-        att.as_mut_ptr().cast(),
-        xd.as_mut_ptr().cast(),
-        dm.as_mut_ptr().cast(),
-        key.as_mut_ptr().cast(),
-        ps.as_mut_ptr().cast(),
-    )? as usize;
+    let np = unsafe {
+        pg_try_call(|| {
+            (sift_agg_star_attr_pushes(
+                state.cast(),
+                att.as_mut_ptr().cast(),
+                xd.as_mut_ptr().cast(),
+                dm.as_mut_ptr().cast(),
+                key.as_mut_ptr().cast(),
+                ps.as_mut_ptr().cast(),
+            )) as i64 as u64
+        })
+    }? as usize;
     let nk = key_count as usize;
     let ix = index;
     let sk_sz = struct_size(SZ_SCANKEYDATA) as usize;
@@ -231,17 +246,22 @@ pub fn star_keys(
         };
         if bd {
             for (strategy, operator, value) in [(4, ge, ps[i].lo), (2, le, ps[i].hi)] {
-                invoke::void_ptr_int_i16_u16_u32_u32_u32_u64(
-                    ScanKeyEntryInitialize as *mut sift_abi::PgNode,
-                    (p2u(out) + (no * sk_sz) as u64) as usize as *mut sift_abi::PgNode,
-                    0,
-                    at as u64,
-                    strategy,
-                    ty,
-                    coll,
-                    opcode(operator)?,
-                    int_key_datum(ty as u32, value),
-                )?;
+                let op_code = opcode(operator)? as u32;
+                unsafe {
+                    pg_try_call(|| {
+                        ScanKeyEntryInitialize(
+                            ((p2u(out) + (no * sk_sz) as u64) as usize as *mut sift_abi::PgNode)
+                                .cast(),
+                            0,
+                            at as i16,
+                            strategy as u16,
+                            ty as u32,
+                            coll as u32,
+                            op_code,
+                            int_key_datum(ty as u32, value),
+                        );
+                    })
+                }?;
                 no += 1;
             }
         }
@@ -281,11 +301,15 @@ pub fn star_keys(
                     let row = unsafe { *ps[i].rows.add(j) } as usize;
                     let ptr_j = arena + unsafe { *col_arr.add(row) };
                     if nat {
-                        (invoke::ptr_ptr_int(
-                            cstring_to_text_with_len as *mut sift_abi::PgNode,
-                            ptr_j as usize as *mut sift_abi::PgNode,
-                            u64::from(unsafe { *len_arr.add(row) }),
-                        )?) as usize as u64
+                        (unsafe {
+                            pg_try_call(|| {
+                                (cstring_to_text_with_len(
+                                    (ptr_j as usize as *mut sift_abi::PgNode).cast(),
+                                    (u64::from(*len_arr.add(row))) as i32,
+                                ))
+                                .cast::<sift_abi::PgNode>()
+                            })
+                        }?) as usize as u64
                     } else {
                         ptr_j
                     }
@@ -301,24 +325,28 @@ pub fn star_keys(
                 nks as i64,
                 ti.len,
             )?;
-            invoke::void_ptr_int_i16_u16_u32_u32_u32_u64(
-                ScanKeyEntryInitialize as *mut sift_abi::PgNode,
-                (p2u(out) + (no * sk_sz) as u64) as usize as *mut sift_abi::PgNode,
-                0x0020,
-                at as u64,
-                3,
-                ty,
-                coll,
-                opcode(eq)?,
-                (ca) as usize as u64,
-            )?;
+            let op_code = opcode(eq)? as u32;
+            unsafe {
+                pg_try_call(|| {
+                    ScanKeyEntryInitialize(
+                        ((p2u(out) + (no * sk_sz) as u64) as usize as *mut sift_abi::PgNode).cast(),
+                        0x0020,
+                        at as i16,
+                        3,
+                        ty as u32,
+                        coll as u32,
+                        op_code,
+                        ca as usize as u64,
+                    );
+                })
+            }?;
             no += 1;
         }
         fl = pg::bms_add_member(fl.cast(), i64::from(att[i]))?.cast();
     }
     unsafe { *count.cast::<c_int>() = no as i32 };
     let nfl = crate::plan::host::client::bitmap(fl.cast()).count();
-    invoke::void_ptr_u32(
+    crate::plan::host::invoke::void_ptr_u32(
         sift_agg_star_set_key_filters as *mut sift_abi::PgNode,
         state,
         nfl,
@@ -343,7 +371,7 @@ pub fn scope_readiness(
 ) -> Result<u64, SiftError> {
     let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
     let dr = fd_ptr(sc, FD_SIFTSCOPEOPS_DERIVED_READINESS);
-    let snap = invoke::ptr(GetActiveSnapshot as *mut sift_abi::PgNode)?;
+    let snap = unsafe { pg_try_call(|| (GetActiveSnapshot()).cast::<sift_abi::PgNode>()) }?;
     let result = if !dr.is_null() {
         invoke::u32_ptr_ptr_ptr(dr, base, summary, snap)?
     } else {

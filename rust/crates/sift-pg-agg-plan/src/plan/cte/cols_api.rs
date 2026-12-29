@@ -189,9 +189,9 @@ pub fn plan_opfamily_rs(p: *mut sift_abi::PgNode, att: i32) -> u32 {
 }
 pub fn plan_table_rs(p: *mut sift_abi::PgNode, relid: u32) -> Result<bool, SiftError> {
     let ops = checks::store_ops(u64::from(relid), 1)?;
-    fd_set_ptr(p, FD_AP_OPS, ops)?;
+    fd_set_ptr(p, FD_AP_OPS, ops);
     let is_tab = !ops.is_null() && run::load_schema(p, u64::from(relid), 1)? != 0;
-    fd_set(p, FD_AP_IS_TABLE, u64::from(is_tab))?;
+    fd_set(p, FD_AP_IS_TABLE, u64::from(is_tab));
     let sch = fd_addr(p, FD_AP_SCH);
     let tab_att = fd_ptr(p, FD_AP_TAB_ATT);
     if is_tab && !tab_att.is_null() {
@@ -221,9 +221,9 @@ pub fn plan_table_rs(p: *mut sift_abi::PgNode, relid: u32) -> Result<bool, SiftE
                 &mut pof,
             );
         }
-        fd_set_ptr(sch, FD_SCH_ATT_FIRST, pf.cast::<c_void>())?;
-        fd_set_ptr(sch, FD_SCH_ATT_NLEAVES, pnl.cast::<c_void>())?;
-        fd_set_ptr(sch, FD_SCH_ATT_OPFAM, pof.cast::<c_void>())?;
+        fd_set_ptr(sch, FD_SCH_ATT_FIRST, pf.cast::<c_void>());
+        fd_set_ptr(sch, FD_SCH_ATT_NLEAVES, pnl.cast::<c_void>());
+        fd_set_ptr(sch, FD_SCH_ATT_OPFAM, pof.cast::<c_void>());
         if as_ptr != 0 {
             for i in 1..=na {
                 let ta = arr_get(tab_att, 2, (i - 1) as u64, true) as i32;
@@ -241,8 +241,8 @@ pub fn plan_table_rs(p: *mut sift_abi::PgNode, relid: u32) -> Result<bool, SiftE
                 }
             }
         }
-        fd_set(sch, FD_SCH_NATTS, na as i64 as u64)?;
-        fd_set(sch, FD_SCH_ATTS, as_ptr)?;
+        fd_set(sch, FD_SCH_NATTS, na as i64 as u64);
+        fd_set(sch, FD_SCH_ATTS, as_ptr);
     } else if is_tab
         && fd_get(sch, FD_SCH_LEAVES) != 0
         && (expressions::json_features(p)? & 32) != 0
@@ -272,7 +272,7 @@ pub fn plan_index_rs(
     irel: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     let colrel = expressions::index_relation(irel)?;
-    fd_set_ptr(p, FD_AP_COLREL, colrel)?;
+    fd_set_ptr(p, FD_AP_COLREL, colrel);
     if !colrel.is_null() {
         cte::columns(&[
             8,
@@ -291,9 +291,9 @@ pub fn plan_index_rs(
     } else {
         checks::store_ops(irid, 0)?.cast()
     };
-    fd_set_ptr(p, FD_AP_OPS, ops)?;
+    fd_set_ptr(p, FD_AP_OPS, ops);
     if !ops.is_null() && run::load_schema(p, irid, 0)? == 0 {
-        fd_set_ptr(p, FD_AP_OPS, ptr::null_mut::<sift_abi::PgNode>())?;
+        fd_set_ptr(p, FD_AP_OPS, ptr::null_mut::<sift_abi::PgNode>());
     }
     cte::columns(&[8, u64_p(p), 5, u64_p(irel), 0, 0, 0, 0])?;
     Ok(())

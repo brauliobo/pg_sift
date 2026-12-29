@@ -63,7 +63,7 @@ fn unit_of(f: *const sift_abi::PgNode, is_field: bool) -> Result<Option<StepUnit
     if ci.is_null != 0 || ci.typid as u32 != TEXTOID {
         return Ok(None);
     }
-    let text = backend::run::tail::constant_text(k)?;
+    let text = backend::run::constant_text(k)?;
     let s = unsafe { CStr::from_ptr(text.cast::<c_char>()) }
         .to_str()
         .unwrap_or("");
@@ -80,7 +80,7 @@ fn bin_step(f: *const sift_abi::handles::FuncExpr) -> Result<i64, SiftError> {
     if node_tag(s.cast()) != TAG_CONST || node_tag(o.cast()) != TAG_CONST {
         return Ok(0);
     }
-    let origin = backend::run::tail::interval_origin(s, o)?;
+    let origin = backend::run::interval_origin(s, o)?;
     let Some((months, days, time, origin)) = origin else {
         return Ok(0);
     };
@@ -94,9 +94,7 @@ pub fn utc_zone_rs(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if ci.is_null != 0 || ci.typid as u32 != TEXTOID {
         return Ok(false);
     }
-    let mut qa = sift_pg_base::req!(backend::jstar_fuse::fuse::ZoneText; constant: e.cast_mut());
-    qa.execute()?;
-    Ok(qa.valid != 0)
+    backend::jstar_fuse::fuse::zone_text_is_utc(e.cast_mut())
 }
 fn call_step(
     n: *const sift_abi::PgNode,
@@ -410,12 +408,7 @@ pub(super) fn export_step_open(
     if us > 0 {
         unsafe { *c.cast::<*const sift_abi::PgNode>() = col };
     }
-    let mut qa = backend::jstar_fuse::fuse::CalendarStep::default();
-    qa.zone = cx.cast(); // cx
-    qa.step = o; // out
-    qa.micros = us;
-    qa.flags = u64::from(local);
-    qa.execute()?;
+    backend::jstar_fuse::fuse::calendar_step(cx.cast(), o, us, local)?;
     Ok(u64::from(us > 0))
 }
 pub(super) fn export_resolve_tz(

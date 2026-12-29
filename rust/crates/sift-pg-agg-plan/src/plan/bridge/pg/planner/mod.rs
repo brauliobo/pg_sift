@@ -201,10 +201,6 @@ direct_request!(
     }
 );
 pg_request!(GetTleByResno, sift_pg_plan_get_tle_by_resno, in arg0: *mut sift_abi::PgNode, in number1: i64, out value0: u64);
-direct_request!(GjBitsClose { arg0: *mut sift_abi::PgNode } |a| { crate::ile::util::sift_gj_bits_close(a.arg0); });
-direct_request!(GjBitsGet { arg0: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64::from(crate::ile::util::sift_gj_bits_get(a.arg0, a.value0)); });
-direct_request!(GjBitsOpen { arg0: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64_p(crate::ile::util::sift_gj_bits_open(a.arg0)); });
-direct_request!(GjBitsSet { arg0: *mut sift_abi::PgNode, value0: u64 } |a| { crate::ile::util::sift_gj_bits_set(a.arg0, a.value0); });
 nothrow_request!(HashDestroy { arg0: *mut sift_abi::PgNode } |a| { externs::hash_destroy(a.arg0.cast()); });
 pg_request!(HybridBEmit, sift_pg_plan_hybrid_b_emit, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, in arg2: *mut sift_abi::PgNode);
 request!(HybridChunk { variant: i64, arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, value0: u64 } |a, err| match a.variant { 0 => sift_pg_plan_hybrid_b_chunk(a.arg0, a.arg1, a.arg2, &raw mut a.value0, err), 1 => sift_pg_plan_hybrid_b_chunk_pages(a.arg0, a.arg1, a.arg2, &raw mut a.value0, err), _ => unreachable!() });
@@ -288,14 +284,8 @@ pg_request!(SiftJparBuildFn, sift_pg_plan_sift_jpar_build_fn, in arg0: *mut sift
 pg_request!(SiftPlanCount, sift_pg_plan_sift_plan_count);
 pg_request!(SiftStarUnmatchedFn, sift_pg_plan_sift_star_unmatched_fn, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, in arg2: *mut sift_abi::PgNode, in number1: i64);
 pg_request!(SlotGetattr, sift_pg_plan_slot_getattr, in arg0: *mut sift_abi::PgNode, in number1: i64, out value0: u64, out value1: u64);
-direct_request!(SpillCreate { arg0: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64_p(sift_pg_agg_exec::abi::handles::sift_spill_create(a.arg0.cast(), a.value0 as u32)); });
-direct_request!(SpillDrop { arg0: *mut sift_abi::PgNode, value0: u64 } |a| { sift_pg_agg_exec::abi::handles::sift_spill_drop(a.arg0.cast(), a.value0 as u32); });
-direct_request!(SpillFree { arg0: *mut sift_abi::PgNode } |a| { sift_pg_agg_exec::abi::handles::sift_spill_free(a.arg0.cast()); });
 pg_request!(SpillGet, sift_pg_plan_spill_get, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, in arg2: *mut sift_abi::PgNode, in arg3: *mut sift_abi::PgNode, in arg4: *mut sift_abi::PgNode, out value0: u64);
 pg_request!(SpillPut, sift_pg_plan_spill_put, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, in value0: u64, in value1: u64, in value2: u64);
-direct_request!(SpillRewind { arg0: *mut sift_abi::PgNode, value0: u64 } |a| { sift_pg_agg_exec::abi::handles::sift_spill_rewind(a.arg0.cast(), a.value0 as u32); });
-direct_request!(StarLazyClose { arg0: *mut sift_abi::PgNode } |a| { crate::plan::star::lazy::exec::sift_star_lazy_close(a.arg0.cast()); });
-direct_request!(StarLazyProbe { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64::from(crate::plan::star::host::sift_star_lazy_probe(a.arg0.cast(), a.arg1.cast(), a.arg2.cast())); });
 pg_request!(StripDisableCost, sift_pg_plan_strip_disable_cost, in arg0: *mut sift_abi::PgNode, out value0: u64);
 nothrow_request!(TableClose { arg0: *mut sift_abi::PgNode } |a| { externs::table_close(a.arg0.cast(), 0); });
 pg_request!(TextDatumGetCstring, sift_pg_plan_text_datum_get_cstring, out value0: u64);

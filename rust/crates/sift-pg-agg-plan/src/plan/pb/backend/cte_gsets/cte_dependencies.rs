@@ -1,33 +1,26 @@
 use super::*;
 use crate::plan::cte::scan;
-use crate::plan::host::client::{
-    fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, read,
-};
-use crate::plan::host::{invoke, pg};
-#[derive(Default)]
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, read};
+use crate::plan::host::pg;
+use sift_pg_base::pg::pg_try_call;
 pub(crate) struct WalkFlags {
     pub(crate) fences: i64,
     pub(crate) skipped: i64,
     pub(crate) hits: i64,
-    pub(crate) walk: *mut sift_abi::PgNode,
     pub(crate) flags: u64,
 }
-impl WalkFlags {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let uc = fd_get(a.walk, FD_CTEWALK_UNION_COLLAPSED);
-        let sa = fd_get(a.walk, FD_CTEWALK_SERIAL_APPEND_NEEDED);
-        let fj = fd_get(a.walk, FD_CTEWALK_FULL_JOIN_ORDER_NEEDED);
-        let ueb = fd_get(a.walk, FD_CTEWALK_UNION_EXACT_BOUNDED);
-        let urr = fd_ptr(a.walk, FD_CTEWALK_UNION_RAISING_RELS);
-        let ma = fd_get(a.walk, FD_CTEWALK_MATERIALIZED_AGG);
-        let sd = fd_get(a.walk, FD_CTEWALK_SCOPE_DIMENSIONS);
-        let pd = fd_get(a.walk, FD_CTEWALK_PLAIN_DIMENSION);
-        let ml = fd_get(a.walk, FD_CTEWALK_MATERIALIZED_LATERAL);
-        let fn_ = fd_get(a.walk, FD_CTEWALK_FOUND);
-        let sk = fd_get(a.walk, FD_CTEWALK_SCOPE_KEYS);
-        let hs = fd_get(a.walk, FD_CTEWALK_HOISTED);
-        let fl = uc
+pub(crate) fn walk_flags(walk: *mut sift_abi::PgNode) -> WalkFlags {
+    let uc = fd_get(walk, FD_CTEWALK_UNION_COLLAPSED);
+    let sa = fd_get(walk, FD_CTEWALK_SERIAL_APPEND_NEEDED);
+    let fj = fd_get(walk, FD_CTEWALK_FULL_JOIN_ORDER_NEEDED);
+    let ueb = fd_get(walk, FD_CTEWALK_UNION_EXACT_BOUNDED);
+    let urr = fd_ptr(walk, FD_CTEWALK_UNION_RAISING_RELS);
+    let ma = fd_get(walk, FD_CTEWALK_MATERIALIZED_AGG);
+    let sd = fd_get(walk, FD_CTEWALK_SCOPE_DIMENSIONS);
+    let pd = fd_get(walk, FD_CTEWALK_PLAIN_DIMENSION);
+    let ml = fd_get(walk, FD_CTEWALK_MATERIALIZED_LATERAL);
+    WalkFlags {
+        flags: uc
             | (sa << 1)
             | (fj << 2)
             | (u64::from(ueb != 0 && urr.is_null()) << 3)
@@ -35,550 +28,414 @@ impl WalkFlags {
             | (u64::from(urr.is_null()) << 5)
             | (sd << 6)
             | (pd << 7)
-            | (ml << 8);
-        *a = Self {
-            flags: fl,
-            fences: fn_ as i64,
-            skipped: sk as i64,
-            hits: hs as i64,
-            ..Default::default()
-        };
-        Ok(())
+            | (ml << 8),
+        fences: fd_get(walk, FD_CTEWALK_FOUND) as i64,
+        skipped: fd_get(walk, FD_CTEWALK_SCOPE_KEYS) as i64,
+        hits: fd_get(walk, FD_CTEWALK_HOISTED) as i64,
     }
 }
-#[derive(Default)]
-pub(crate) struct DeferredHit {
-    pub(crate) count: i64,
-    pub(crate) query: *mut sift_abi::PgNode,
+pub(crate) fn deferred_hit(
+    query: *mut sift_abi::PgNode,
+    count: i32,
+) -> Result<(*mut sift_abi::PgNode, i32), sift_host::SiftError> {
+    let h = unsafe { sift_cte_hit_deferred_fences(query.cast(), count) }
+        .map(|p| p.cast::<sift_abi::PgNode>())?;
+    let n = if h.is_null() {
+        0
+    } else {
+        crate::plan::host::client::bitmap(h.cast()).count() as i32
+    };
+    Ok((h, n))
 }
-impl DeferredHit {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let h = unsafe { sift_cte_hit_deferred_fences((a.query).cast(), (a.count as u64) as i32) }
-            .map(|p| p.cast::<sift_abi::PgNode>())?;
-        *a = Self {
-            query: h,
-            count: if h.is_null() {
-                0
-            } else {
-                crate::plan::host::client::bitmap(h.cast()).count() as i64
-            },
-        };
-        Ok(())
+pub(crate) fn deferred_wrap(
+    query: *mut sift_abi::PgNode,
+    walk: *mut sift_abi::PgNode,
+    predicates: *mut sift_abi::PgNode,
+    partial: bool,
+) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+    let mut pq = predicates;
+    unsafe {
+        pg_try_call(|| {
+            sift_cte_wrap_deferred_fences(query.cast(), walk.cast());
+        })
+    }?;
+    if partial {
+        unsafe {
+            pg_try_call(|| {
+                sift_cte_tag_deferred_fences(query.cast(), walk.cast());
+            })
+        }?;
+        pq = pg::ast_copy(predicates)?;
+        unsafe {
+            pg_try_call(|| {
+                sift_cte_restore_deferred_fences(query.cast());
+            })
+        }?;
+    }
+    let _ = pg::bms_free(walk)?;
+    Ok(pq)
+}
+pub(crate) fn deferred_fences(
+    query: *mut sift_abi::PgNode,
+    walk: *mut sift_abi::PgNode,
+) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), sift_host::SiftError> {
+    let df = fd_ptr(walk, FD_CTEWALK_DEFERRED_FENCE_RTES);
+    let fn_ = unsafe {
+        pg_try_call(|| {
+            (sift_cte_collect_deferred_fences(query.cast(), df.cast())).cast::<sift_abi::PgNode>()
+        })
+    }?;
+    let _ = pg::free_list(df)?;
+    fd_set_ptr(
+        walk,
+        FD_CTEWALK_DEFERRED_FENCE_RTES,
+        core::ptr::null_mut::<sift_abi::PgNode>(),
+    );
+    let q = if !fn_.is_null() {
+        unsafe {
+            pg_try_call(|| {
+                sift_cte_tag_deferred_fences(fn_.cast(), core::ptr::null_mut());
+            })
+        }?;
+        let cp = pg::ast_copy(query)?;
+        unsafe {
+            pg_try_call(|| {
+                sift_cte_restore_deferred_fences(fn_.cast());
+            })
+        }?;
+        cp
+    } else {
+        query
+    };
+    Ok((q, fn_))
+}
+pub(crate) fn join_order(
+    root: *mut sift_abi::PgNode,
+    left: *mut sift_abi::PgNode,
+    right: *mut sift_abi::PgNode,
+) -> Result<bool, sift_host::SiftError> {
+    let origins = fd_ptr(right, FD_CTEWALK_JOIN_ORIGINS);
+    Ok(unsafe {
+        pg_try_call(|| {
+            u64::from(sift_cte_same_join_order(
+                root.cast(),
+                left.cast(),
+                origins.cast(),
+            ))
+        })
+    }? != 0)
+}
+pub(crate) fn join_shape(
+    root: *mut sift_abi::PgNode,
+    left: *mut sift_abi::PgNode,
+    right: *mut sift_abi::PgNode,
+) -> Result<bool, sift_host::SiftError> {
+    let origins = fd_ptr(right, FD_CTEWALK_JOIN_ORIGINS);
+    Ok(unsafe {
+        pg_try_call(|| {
+            u64::from(sift_cte_swapped_join_order(
+                root.cast(),
+                left.cast(),
+                origins.cast(),
+            ))
+        })
+    }? != 0)
+}
+pub(crate) fn union_safe(
+    query: *mut sift_abi::PgNode,
+    walk: *mut sift_abi::PgNode,
+    plain: bool,
+) -> bool {
+    unsafe {
+        crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe(
+            query.cast(),
+            fd_ptr(walk, FD_CTEWALK_UNION_RAISING_RELS).cast(),
+            plain,
+        )
     }
 }
-#[derive(Default)]
-pub(crate) struct DeferredWrap {
-    pub(crate) query: *mut sift_abi::PgNode,
-    pub(crate) walk: *mut sift_abi::PgNode,
-    pub(crate) predicates: *mut sift_abi::PgNode,
-    pub(crate) flags: u64,
+pub(crate) fn tag_inputs(
+    query: *mut sift_abi::PgNode,
+    walk: *mut sift_abi::PgNode,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        pg_try_call(|| {
+            sift_cte_tag_join_inputs(query.cast(), (fd_ptr(walk, FD_CTEWALK_JOIN_ORIGINS)).cast());
+        })
+    }?;
+    Ok(())
 }
-impl DeferredWrap {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let mut pq = a.predicates;
-        invoke::void_ptr_ptr(
-            sift_cte_wrap_deferred_fences as *mut sift_abi::PgNode,
-            a.query,
-            a.walk,
-        )?;
-        if a.flags != 0 {
-            invoke::void_ptr_ptr(
-                sift_cte_tag_deferred_fences as *mut sift_abi::PgNode,
-                a.query,
-                a.walk,
-            )?;
-            pq = pg::ast_copy(a.predicates)?;
-            invoke::void_ptr(
-                sift_cte_restore_deferred_fences as *mut sift_abi::PgNode,
-                a.query,
-            )?;
-        }
-        let _ = pg::bms_free(a.walk)?;
-        a.query = pq;
-        Ok(())
-    }
+pub(crate) fn reader_context(
+    parent: *mut sift_abi::HostMemCtx,
+    name: *const sift_abi::PgNode,
+) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
+    Ok(pg::create_context(parent.cast(), name.cast_mut())?.cast())
 }
-#[derive(Default)]
-pub(crate) struct DeferredFences {
-    pub(crate) query: *mut sift_abi::PgNode,
-    pub(crate) walk: *mut sift_abi::PgNode,
+pub(crate) fn prepare_filters(
+    query: *mut sift_abi::PgNode,
+    walk: *mut sift_abi::PgNode,
+) -> Result<(), sift_host::SiftError> {
+    let km = crate::plan::cte::exports::prepare_filters_impl(query, true)?;
+    fd_set_ptr(walk, FD_CTEWALK_KEEP_MATERIALIZED, km);
+    let uc = crate::plan::host::invoke::bool_ptr_ptr_ptr(
+        sift_agg_union_cte_collapse as *mut sift_abi::PgNode,
+        query,
+        fd_addr(walk, FD_CTEWALK_UNION_RAISING_RELS),
+        fd_addr(walk, FD_CTEWALK_UNION_EXACT_BOUNDED),
+    )?;
+    fd_set(walk, FD_CTEWALK_UNION_COLLAPSED, uc);
+    Ok(())
 }
-impl DeferredFences {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let w = a.walk;
-        let df = fd_ptr(w, FD_CTEWALK_DEFERRED_FENCE_RTES);
-        let fn_ = invoke::ptr_ptr_ptr(
-            sift_cte_collect_deferred_fences as *mut sift_abi::PgNode,
-            a.query,
-            df,
-        )?;
-        let _ = pg::free_list(df)?;
-        fd_set_ptr(
-            w,
-            FD_CTEWALK_DEFERRED_FENCE_RTES,
-            core::ptr::null_mut::<sift_abi::PgNode>(),
-        );
-        let q = if !fn_.is_null() {
-            invoke::void_ptr_ptr(
-                sift_cte_tag_deferred_fences as *mut sift_abi::PgNode,
-                fn_,
-                core::ptr::null_mut(),
-            )?;
-            let cp = pg::ast_copy(a.query)?;
-            invoke::void_ptr(
-                sift_cte_restore_deferred_fences as *mut sift_abi::PgNode,
-                fn_,
-            )?;
-            cp
-        } else {
-            a.query
-        };
-        *a = Self {
-            query: q,
-            walk: fn_,
-        };
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct JoinOrder {
-    pub(crate) root: *mut sift_abi::PgNode,
-    pub(crate) left: *mut sift_abi::PgNode,
-    pub(crate) right: *mut sift_abi::PgNode,
-    pub(crate) equal: u64,
-}
-impl JoinOrder {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let compare = sift_cte_same_join_order as *mut sift_abi::PgNode;
-        let origins = fd_ptr(a.right, FD_CTEWALK_JOIN_ORIGINS);
-        a.equal = invoke::bool_ptr_ptr_ptr(compare, a.root, a.left, origins)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct JoinShape {
-    pub(crate) root: *mut sift_abi::PgNode,
-    pub(crate) left: *mut sift_abi::PgNode,
-    pub(crate) right: *mut sift_abi::PgNode,
-    pub(crate) equal: u64,
-}
-impl JoinShape {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let compare = sift_cte_swapped_join_order as *mut sift_abi::PgNode;
-        let origins = fd_ptr(a.right, FD_CTEWALK_JOIN_ORIGINS);
-        a.equal = invoke::bool_ptr_ptr_ptr(compare, a.root, a.left, origins)?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct UnionSafe {
-    pub(crate) query: *mut sift_abi::PgNode,
-    pub(crate) walk: *mut sift_abi::PgNode,
-    pub(crate) safe: u64,
-    pub(crate) flags: u64,
-}
-impl UnionSafe {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let w = a.walk;
-        a.safe = u64::from(unsafe {
-            crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe(
-                a.query.cast(),
-                fd_ptr(w, FD_CTEWALK_UNION_RAISING_RELS).cast(),
-                a.flags != 0,
-            )
-        });
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct TagInputs {
-    pub(crate) query: *mut sift_abi::PgNode,
-    pub(crate) walk: *mut sift_abi::PgNode,
-}
-impl TagInputs {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let w = a.walk;
-        invoke::void_ptr_ptr(
-            sift_cte_tag_join_inputs as *mut sift_abi::PgNode,
-            a.query,
-            fd_ptr(w, FD_CTEWALK_JOIN_ORIGINS),
-        )?;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct ReaderContext {
-    pub(crate) parent: *mut sift_abi::HostMemCtx,
-    pub(crate) name: *mut sift_abi::PgNode,
-}
-impl ReaderContext {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        a.parent = pg::create_context(a.parent.cast(), a.name)?.cast();
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct PrepareFilters {
-    pub(crate) query: *mut sift_abi::PgNode,
-    pub(crate) walk: *mut sift_abi::PgNode,
-}
-impl PrepareFilters {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let w = a.walk;
-        let km = crate::plan::cte::exports::prepare_filters_impl(a.query, true)?;
-        fd_set_ptr(w, FD_CTEWALK_KEEP_MATERIALIZED, km);
-        let uc = invoke::bool_ptr_ptr_ptr(
-            sift_agg_union_cte_collapse as *mut sift_abi::PgNode,
-            a.query,
-            fd_addr(w, FD_CTEWALK_UNION_RAISING_RELS),
-            fd_addr(w, FD_CTEWALK_UNION_EXACT_BOUNDED),
-        )?;
-        fd_set(w, FD_CTEWALK_UNION_COLLAPSED, uc);
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct ValuesRows {
-    pub(crate) root: *mut sift_abi::PgNode,
-    pub(crate) relation: *mut sift_abi::PgNode,
-    pub(crate) values: *mut sift_abi::PgNode,
-    pub(crate) resolved: u64,
-}
-impl ValuesRows {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let mut vl = ptr::null_mut::<sift_abi::PgNode>();
-        a.resolved = u64::from(unsafe {
-            crate::plan::cte::exports::sift_cte_resolve_rte_values_rows(
-                a.root,
-                a.relation,
-                a.values,
-                0,
-                (&raw mut vl).cast(),
-            )
-        });
-        a.root = vl.cast();
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct ValuesRelation {
-    pub(crate) index: i64,
-    pub(crate) copy: *mut sift_abi::PgNode,
-    pub(crate) relation: *mut sift_abi::PgNode,
-    pub(crate) values: *mut sift_abi::PgNode,
-}
-impl ValuesRelation {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let [cp, rt, vl] = [a.copy, a.relation, a.values];
-        let vr = pg::make_or_copy(2, core::ptr::null_mut())?;
-        let ct = fd_ptr(rt, FD_RANGETBLENTRY_COLTYPES);
-        let ctm = fd_ptr(rt, FD_RANGETBLENTRY_COLTYPMODS);
-        let cco = fd_ptr(rt, FD_RANGETBLENTRY_COLCOLLATIONS);
-        let al = fd_ptr(rt, FD_RANGETBLENTRY_ALIAS);
-        let er = fd_ptr(rt, FD_RANGETBLENTRY_EREF);
-        let ifc = fd_get(rt, FD_RANGETBLENTRY_INFROMCL);
-        let cpy = |v: *mut sift_abi::PgNode| -> Result<*mut sift_abi::PgNode, SiftError> {
-            pg::ast_copy(v)
-        };
-        fd_set(vr, FD_RANGETBLENTRY_RTEKIND, 5);
-        fd_set_ptr(vr, FD_RANGETBLENTRY_VALUES_LISTS, vl);
-        fd_set_ptr(vr, FD_RANGETBLENTRY_COLTYPES, cpy(ct)?);
-        fd_set_ptr(vr, FD_RANGETBLENTRY_COLTYPMODS, cpy(ctm)?);
-        fd_set_ptr(vr, FD_RANGETBLENTRY_COLCOLLATIONS, cpy(cco)?);
-        fd_set_ptr(vr, FD_RANGETBLENTRY_ALIAS, cpy(al)?);
-        fd_set_ptr(vr, FD_RANGETBLENTRY_EREF, cpy(er)?);
-        fd_set(vr, FD_RANGETBLENTRY_INFROMCL, ifc);
-        crate::plan::host::client::list_replace(read::query_rtable(cp).cast(), a.index, vr);
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct CopyValues {
-    pub(crate) cursor_options: i64,
-    pub(crate) query: *mut sift_abi::PgNode,
-    pub(crate) query_string: *mut sift_abi::PgNode,
-    pub(crate) params: *mut sift_abi::PgNode,
-    pub(crate) context: *mut sift_abi::PgNode,
-    pub(crate) plan: *mut sift_abi::PgNode,
-    pub(crate) alternative: *mut sift_abi::PgNode,
-    pub(crate) stats: *mut sift_abi::PgNode,
-    pub(crate) extra: *mut sift_abi::PgNode,
-    pub(crate) explain_state: *mut sift_abi::PgNode,
-}
-impl CopyValues {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let mut ap = crate::plan::host::operations::ApPlanHooks::default();
-        ap.set_p_slice(
+pub(crate) fn values_rows(
+    root: *mut sift_abi::PgNode,
+    relation: *mut sift_abi::PgNode,
+    values: *mut sift_abi::PgNode,
+) -> Option<*mut sift_abi::PgNode> {
+    let mut vl = ptr::null_mut::<sift_abi::PgNode>();
+    let ok = unsafe {
+        crate::plan::cte::exports::sift_cte_resolve_rte_values_rows(
+            root,
+            relation,
+            values,
             0,
-            &[
-                a.query,
-                a.query_string,
-                a.params,
-                a.context,
-                a.plan,
-                a.alternative,
-                a.stats,
-                a.extra,
-            ],
+            (&raw mut vl).cast(),
+        )
+    };
+    ok.then_some(vl)
+}
+pub(crate) fn values_relation(
+    copy: *mut sift_abi::PgNode,
+    rt: *mut sift_abi::PgNode,
+    vl: *mut sift_abi::PgNode,
+    index: i64,
+) -> Result<(), sift_host::SiftError> {
+    let vr = pg::make_or_copy(2, core::ptr::null_mut())?;
+    fd_set(vr, FD_RANGETBLENTRY_RTEKIND, 5);
+    fd_set_ptr(vr, FD_RANGETBLENTRY_VALUES_LISTS, vl);
+    for fd in [
+        FD_RANGETBLENTRY_COLTYPES,
+        FD_RANGETBLENTRY_COLTYPMODS,
+        FD_RANGETBLENTRY_COLCOLLATIONS,
+        FD_RANGETBLENTRY_ALIAS,
+        FD_RANGETBLENTRY_EREF,
+    ] {
+        fd_set_ptr(vr, fd, pg::ast_copy(fd_ptr(rt, fd))?);
+    }
+    fd_set(
+        vr,
+        FD_RANGETBLENTRY_INFROMCL,
+        fd_get(rt, FD_RANGETBLENTRY_INFROMCL),
+    );
+    crate::plan::host::client::list_replace(read::query_rtable(copy).cast(), index, vr);
+    Ok(())
+}
+pub(crate) fn copy_values(
+    pp: crate::plan::pb::cte::PlannerParams,
+    alt_snap: *mut sift_abi::PgNode,
+    plan_cx: *mut sift_abi::HostMemCtx,
+    caller_cx: *mut sift_abi::HostMemCtx,
+    plain: *const sift_abi::PgNode,
+    rewritten: *const sift_abi::handles::PlannedStmt,
+) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+    let mut ap = crate::plan::host::operations::ApPlanHooks::default();
+    ap.set_p_slice(
+        0,
+        &[
+            pp.parse,
+            pp.query_string.cast_mut(),
+            pp.bound_params,
+            alt_snap,
+            plan_cx.cast(),
+            caller_cx.cast(),
+            plain.cast_mut(),
+            rewritten.cast_mut().cast(),
+        ],
+    );
+    ap.kind = pp.cursor_options as i64;
+    Ok(op_d(3, 3, ap)?.query.cast())
+}
+pub(crate) fn competing_index(
+    root: *mut sift_abi::PgNode,
+    relation: *mut sift_abi::PgNode,
+) -> Result<bool, sift_host::SiftError> {
+    sift_plan_ir::cte::policy_driver::run_fact_has_competing_index(
+        &mut crate::plan::bridge::pg_ast::PgCteHost,
+        crate::plan::bridge::pg_ast::from_ptr(root.cast()),
+        crate::plan::bridge::pg_ast::from_ptr(relation.cast()),
+    )
+}
+pub(crate) fn local_walk(
+    query: *mut sift_abi::PgNode,
+    walk: *mut sift_abi::PgNode,
+    filters: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+    let lw = pg::alloc_zero(struct_size(SZ_CTEWALK))?;
+    let km = crate::plan::cte::exports::prepare_filters_impl(query, true)?;
+    fd_set_ptr(lw, FD_CTEWALK_MEMO, walk);
+    fd_set_ptr(lw, FD_CTEWALK_JOIN_ORIGINS, filters);
+    fd_set(lw, FD_CTEWALK_SHARE_LATERAL, 1);
+    fd_set_ptr(lw, FD_CTEWALK_KEEP_MATERIALIZED, km);
+    Ok(lw)
+}
+pub(crate) fn store_cost(
+    query: *mut sift_abi::PgNode,
+    walk: *mut sift_abi::PgNode,
+) -> Result<f64, sift_host::SiftError> {
+    unsafe {
+        sift_cte_tuplestore_cost(
+            query.cast(),
+            fd_ptr(walk, FD_CTEWALK_SHARED_LATERAL_NAMES).cast(),
+        )
+    }
+}
+pub(crate) fn union_budget(
+    query: *mut sift_abi::PgNode,
+) -> Result<(bool, i32), sift_host::SiftError> {
+    let mut ma: c_int = 0;
+    let allowed = crate::plan::host::invoke::bool_ptr_ptr(
+        sift_agg_union_buckets_rewrite as *mut sift_abi::PgNode,
+        query,
+        (&raw mut ma).cast(),
+    )? != 0;
+    Ok((allowed, ma))
+}
+pub(crate) fn has_row_marks(query: *const sift_abi::handles::Query) -> bool {
+    fd_get(query.cast(), FD_QUERY_ROWMARKS) != 0
+}
+pub(crate) fn prepare_proof(
+    ow: *mut sift_abi::PgNode,
+    cte: *mut sift_abi::PgNode,
+    wk: *mut sift_abi::PgNode,
+    mark_dimensions: bool,
+) -> Result<bool, sift_host::SiftError> {
+    let ap = crate::plan::host::operations::ApPlanHooks {
+        query: ow.cast(),
+        sql: cte.cast(),
+        statement: wk.cast(),
+        ..Default::default()
+    };
+    if op_d(3, 4, ap)?.action == 0
+        || crate::plan::host::client::contains_ptr(
+            field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED).cast(),
+            cte,
+        ) != 0
+    {
+        return Ok(false);
+    }
+    let oc = scan::enter_proof_cx_rs(wk)?;
+    let top = fd_ptr(wk, FD_CTEWALK_TOP);
+    let sq = fd_ptr(wk, FD_CTEWALK_SAFE_QUERIES);
+    let fc = fd_ptr(wk, FD_CTEWALK_FOLDED_CACHE);
+    let kd = u64::from(sift_plan_ir::cte::scope_driver::run_cte_quiet_dimension(
+        &mut crate::plan::bridge::pg_ast::PgCteHost,
+        crate::plan::bridge::pg_ast::from_ptr(cte.cast()),
+        crate::plan::bridge::pg_ast::from_ptr(top.cast()),
+        crate::plan::bridge::pg_ast::from_ptr(ow.cast()),
+        crate::plan::bridge::pg_ast::from_ptr(sq.cast()),
+        crate::plan::bridge::pg_ast::from_ptr(fc.cast()),
+    )?);
+    let _ = pg::switch(oc);
+    if kd == 0 {
+        return Ok(false);
+    }
+    fd_set(wk, FD_CTEWALK_SCOPE_DIMENSIONS, 1);
+    if mark_dimensions {
+        if kd == 1 {
+            fd_set(wk, FD_CTEWALK_PLAIN_DIMENSION, 1);
+        }
+        fd_set(cte, FD_COMMONTABLEEXPR_CTEMATERIALIZED, 2);
+        fd_set(
+            wk,
+            FD_CTEWALK_FOUND,
+            (fd_get(wk, FD_CTEWALK_FOUND) as i64 + 1) as u64,
         );
-        ap.kind = a.cursor_options;
-        a.query = op_d(3, 3, ap)?.query.cast();
-        Ok(())
     }
+    Ok(true)
 }
-#[derive(Default)]
-pub(crate) struct CompetingIndex {
-    pub(crate) root: *mut sift_abi::PgNode,
-    pub(crate) relation: *mut sift_abi::PgNode,
-    pub(crate) found: u64,
-}
-impl CompetingIndex {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        a.found = u64::from(
-            sift_plan_ir::cte::policy_driver::run_fact_has_competing_index(
-                &mut crate::plan::bridge::pg_ast::PgCteHost,
-                crate::plan::bridge::pg_ast::from_ptr(a.root.cast()),
-                crate::plan::bridge::pg_ast::from_ptr(a.relation.cast()),
-            )?,
-        );
-        Ok(())
+pub(crate) fn end_proof(
+    owner: *mut sift_abi::PgNode,
+    w: *mut sift_abi::PgNode,
+    scope_only: bool,
+) -> Result<(), sift_host::SiftError> {
+    let pcx = fd_ptr(w, FD_CTEWALK_PROOF_CX);
+    let mm = fd_ptr(w, FD_CTEWALK_MEMO);
+    let km = fd_ptr(w, FD_CTEWALK_KEEP_MATERIALIZED);
+    let hr = fd_ptr(w, FD_CTEWALK_HOIST_READS);
+    let fr = fd_ptr(w, FD_CTEWALK_FENCE_RTES);
+    if !pcx.is_null() {
+        let _ = pg::delete_context(pcx)?;
     }
-}
-#[derive(Default)]
-pub(crate) struct LocalWalk {
-    pub(crate) query: *mut sift_abi::PgNode,
-    pub(crate) walk: *mut sift_abi::PgNode,
-    pub(crate) filters: *mut sift_abi::PgNode,
-}
-impl LocalWalk {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let lw = pg::alloc_zero(struct_size(SZ_CTEWALK))?;
-        let km = crate::plan::cte::exports::prepare_filters_impl(a.query, true)?;
-        fd_set_ptr(lw, FD_CTEWALK_MEMO, a.walk);
-        fd_set_ptr(lw, FD_CTEWALK_JOIN_ORIGINS, a.filters);
-        fd_set(lw, FD_CTEWALK_SHARE_LATERAL, 1);
-        fd_set_ptr(lw, FD_CTEWALK_KEEP_MATERIALIZED, km);
-        a.query = lw;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct StoreCost {
-    pub(crate) cost: f64,
-    pub(crate) query: *mut sift_abi::PgNode,
-    pub(crate) plan: *mut sift_abi::PgNode,
-}
-impl StoreCost {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let w = a.plan;
-        a.cost = f64::from_bits(
+    fd_set_ptr(
+        w,
+        FD_CTEWALK_PROOF_CX,
+        core::ptr::null_mut::<sift_abi::PgNode>(),
+    );
+    fd_set_ptr(
+        w,
+        FD_CTEWALK_FOLDED_CACHE,
+        core::ptr::null_mut::<sift_abi::PgNode>(),
+    );
+    fd_set_ptr(
+        w,
+        FD_CTEWALK_KEEP_MATERIALIZED,
+        core::ptr::null_mut::<sift_abi::PgNode>(),
+    );
+    let wq = fd_ptr(mm, FD_SCANMEMO_WITH_QUERIES);
+    let _ = pg::free_list(wq)?;
+    fd_set_ptr(
+        mm,
+        FD_SCANMEMO_WITH_QUERIES,
+        core::ptr::null_mut::<sift_abi::PgNode>(),
+    );
+    let _ = pg::free_list(km)?;
+    if !scope_only {
+        let mut h: c_int = fd_get(w, FD_CTEWALK_HOISTED) as i32;
+        for rd in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(hr.cast()) } {
+            let ow = fd_ptr(rd, FD_CTEREAD_KEY_OWNER);
+            let cte = fd_ptr(rd, FD_CTEREAD_KEY_CTE);
+            let deps = fd_ptr(rd, FD_CTEREAD_DEPS);
             unsafe {
-                sift_cte_tuplestore_cost(
-                    (a.query).cast(),
-                    (fd_ptr(w, FD_CTEWALK_SHARED_LATERAL_NAMES)).cast(),
-                )
-            }
-            .map(f64::to_bits)?,
-        );
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct UnionBudget {
-    pub(crate) count: i64,
-    pub(crate) query: *mut sift_abi::PgNode,
-    pub(crate) allowed: u64,
-}
-impl UnionBudget {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let mut ma: c_int = 0;
-        a.allowed = invoke::bool_ptr_ptr(
-            sift_agg_union_buckets_rewrite as *mut sift_abi::PgNode,
-            a.query,
-            (&raw mut ma).cast(),
-        )?;
-        a.count = i64::from(ma);
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct RowMarks {
-    pub(crate) query: *mut sift_abi::PgNode,
-    pub(crate) present: u64,
-}
-impl RowMarks {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        a.present = u64::from(fd_get(a.query, FD_QUERY_ROWMARKS) != 0);
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct PrepareProof {
-    pub(crate) owner: *mut sift_abi::PgNode,
-    pub(crate) cte: *mut sift_abi::PgNode,
-    pub(crate) walk: *mut sift_abi::PgNode,
-    pub(crate) valid: u64,
-    pub(crate) flags: u64,
-}
-impl PrepareProof {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let mut ap = crate::plan::host::operations::ApPlanHooks::default();
-        let [ow, cte, wk] = [a.owner, a.cte, a.walk];
-        ap.query = ow.cast();
-        ap.sql = cte.cast();
-        ap.statement = wk.cast();
-        if op_d(3, 4, ap)?.action == 0
-            || crate::plan::host::client::contains_ptr(
-                field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED).cast(),
-                cte,
-            ) != 0
-        {
-            a.valid = 0;
-            return Ok(());
+                pg_try_call(|| {
+                    sift_cte_hoist_in_body_and_deps(
+                        owner.cast(),
+                        ow.cast(),
+                        cte.cast(),
+                        deps.cast(),
+                        (&raw mut h).cast(),
+                    );
+                })
+            }?;
         }
-        let oc = scan::enter_proof_cx_rs(wk)?;
-        let top = fd_ptr(wk, FD_CTEWALK_TOP);
-        let sq = fd_ptr(wk, FD_CTEWALK_SAFE_QUERIES);
-        let fc = fd_ptr(wk, FD_CTEWALK_FOLDED_CACHE);
-        let kd = u64::from(sift_plan_ir::cte::scope_driver::run_cte_quiet_dimension(
-            &mut crate::plan::bridge::pg_ast::PgCteHost,
-            crate::plan::bridge::pg_ast::from_ptr(cte.cast()),
-            crate::plan::bridge::pg_ast::from_ptr(top.cast()),
-            crate::plan::bridge::pg_ast::from_ptr(ow.cast()),
-            crate::plan::bridge::pg_ast::from_ptr(sq.cast()),
-            crate::plan::bridge::pg_ast::from_ptr(fc.cast()),
-        )?);
-        let _ = pg::switch(oc);
-        if kd == 0 {
-            a.valid = 0;
-            return Ok(());
-        }
-        fd_set(wk, FD_CTEWALK_SCOPE_DIMENSIONS, 1);
-        if a.flags != 0 {
-            if kd == 1 {
-                fd_set(wk, FD_CTEWALK_PLAIN_DIMENSION, 1);
-            }
-            fd_set(cte, FD_COMMONTABLEEXPR_CTEMATERIALIZED, 2);
-            fd_set(
-                wk,
-                FD_CTEWALK_FOUND,
-                (fd_get(wk, FD_CTEWALK_FOUND) as i64 + 1) as u64,
-            );
-        }
-        a.valid = 1;
-        Ok(())
-    }
-}
-#[derive(Default)]
-pub(crate) struct EndProof {
-    pub(crate) owner: *mut sift_abi::PgNode,
-    pub(crate) walk: *mut sift_abi::PgNode,
-    pub(crate) flags: u64,
-}
-impl EndProof {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let w = a.walk;
-        let mut ap = crate::plan::host::operations::ApPlanHooks::default();
-        let pcx = fd_ptr(w, FD_CTEWALK_PROOF_CX);
-        let mm = fd_ptr(w, FD_CTEWALK_MEMO);
-        let km = fd_ptr(w, FD_CTEWALK_KEEP_MATERIALIZED);
-        let hr = fd_ptr(w, FD_CTEWALK_HOIST_READS);
-        let fr = fd_ptr(w, FD_CTEWALK_FENCE_RTES);
-        if !pcx.is_null() {
-            let _ = pg::delete_context(pcx)?;
-        }
+        fd_set(w, FD_CTEWALK_HOISTED, h as i64 as u64);
+        let _ = pg::free_list(hr)?;
         fd_set_ptr(
             w,
-            FD_CTEWALK_PROOF_CX,
+            FD_CTEWALK_HOIST_READS,
             core::ptr::null_mut::<sift_abi::PgNode>(),
         );
-        fd_set_ptr(
-            w,
-            FD_CTEWALK_FOLDED_CACHE,
-            core::ptr::null_mut::<sift_abi::PgNode>(),
-        );
-        fd_set_ptr(
-            w,
-            FD_CTEWALK_KEEP_MATERIALIZED,
-            core::ptr::null_mut::<sift_abi::PgNode>(),
-        );
-        let wq = fd_ptr(mm, FD_SCANMEMO_WITH_QUERIES);
-        let _ = pg::free_list(wq)?;
-        fd_set_ptr(
-            mm,
-            FD_SCANMEMO_WITH_QUERIES,
-            core::ptr::null_mut::<sift_abi::PgNode>(),
-        );
-        let _ = pg::free_list(km)?;
-        if a.flags == 0 {
-            let mut h: c_int = fd_get(w, FD_CTEWALK_HOISTED) as i32;
-            for i in 0..list_length(hr.cast()) as i64 {
-                let rd = list_node(hr.cast(), i).cast();
-                let ow = fd_ptr(rd, FD_CTEREAD_KEY_OWNER);
-                let cte = fd_ptr(rd, FD_CTEREAD_KEY_CTE);
-                let deps = fd_ptr(rd, FD_CTEREAD_DEPS);
-                invoke::void_ptr_ptr_ptr_ptr_ptr(
-                    sift_cte_hoist_in_body_and_deps as *mut sift_abi::PgNode,
-                    a.owner,
-                    ow,
-                    cte,
-                    deps,
-                    (&raw mut h).cast(),
-                )?;
-            }
-            fd_set(w, FD_CTEWALK_HOISTED, h as i64 as u64);
-            let _ = pg::free_list(hr)?;
-            fd_set_ptr(
-                w,
-                FD_CTEWALK_HOIST_READS,
-                core::ptr::null_mut::<sift_abi::PgNode>(),
-            );
-            for i in 0..list_length(fr.cast()) as i64 {
-                unsafe { sift_cte_wrap_rte_offset_zero((list_ptr(fr.cast(), i)).cast()) }?;
-            }
-            let _ = pg::free_list(fr)?;
-            fd_set_ptr(
-                w,
-                FD_CTEWALK_FENCE_RTES,
-                core::ptr::null_mut::<sift_abi::PgNode>(),
-            );
+        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(fr.cast()) } {
+            unsafe { sift_cte_wrap_rte_offset_zero(item.cast()) }?;
         }
-        ap.query = w.cast();
-        let _ = op_d(3, 5, ap)?;
-        Ok(())
+        let _ = pg::free_list(fr)?;
+        fd_set_ptr(
+            w,
+            FD_CTEWALK_FENCE_RTES,
+            core::ptr::null_mut::<sift_abi::PgNode>(),
+        );
     }
+    let ap = crate::plan::host::operations::ApPlanHooks {
+        query: w.cast(),
+        ..Default::default()
+    };
+    let _ = op_d(3, 5, ap)?;
+    Ok(())
 }
-#[derive(Default)]
-pub(crate) struct NewWalk {
-    pub(crate) walk: *mut sift_abi::PgNode,
-}
-impl NewWalk {
-    pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
-        let a = self;
-        let aw = pg::alloc_zero(struct_size(SZ_CTEWALK))?;
-        fd_set_ptr(aw, FD_CTEWALK_MEMO, fd_ptr(a.walk, FD_CTEWALK_MEMO));
-        a.walk = aw;
-        Ok(())
-    }
+pub(crate) fn new_walk(
+    walk: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+    let aw = pg::alloc_zero(struct_size(SZ_CTEWALK))?;
+    fd_set_ptr(aw, FD_CTEWALK_MEMO, fd_ptr(walk, FD_CTEWALK_MEMO));
+    Ok(aw)
 }
 pub fn plan_readers(
     params: crate::plan::pb::cte::PlannerParams,

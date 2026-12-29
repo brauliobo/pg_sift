@@ -188,7 +188,7 @@ fn real_pred(
     let c = match ci.typid as u32 {
         FLOAT8OID | FLOAT4OID => ci.float,
         NUMERICOID => {
-            let (_, number) = backend::run::tail::constant_double(k.cast_mut().cast())?;
+            let (_, number) = backend::run::constant_double(k.cast_mut().cast())?;
             number
         }
         _ => return Ok(false),
@@ -318,7 +318,7 @@ fn in_pred(
     if node_tag(arr.cast()) == TAG_CONST {
         let ci = query::const_info(arr.cast());
         if ci.is_null == 0 {
-            if let Some(values) = backend::run::tail::constant_array(arr, None)? {
+            if let Some(values) = backend::run::constant_array(arr, None)? {
                 let Some(idx) = o.add_pred(SCP_IN, leaf) else {
                     return Ok(false);
                 };
@@ -382,7 +382,7 @@ pub fn const_array_len_rs(e: *const sift_abi::PgNode) -> Result<u32, SiftError> 
     if ci.is_null != 0 {
         return Ok(0);
     }
-    let count = backend::run::tail::array_count(e.cast_mut())?;
+    let count = backend::run::array_count(e.cast_mut())?;
     Ok(count)
 }
 pub fn card_expr_pred(

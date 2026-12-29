@@ -38,10 +38,10 @@ pub fn enter_proof_cx_rs(w: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNo
     let pcx = fd_ptr(w, FD_CW_PROOF_CX);
     if pcx.is_null() {
         let new_cx = expressions::proof_context(old_cx)?;
-        fd_set_ptr(w, FD_CW_PROOF_CX, new_cx)?;
+        fd_set_ptr(w, FD_CW_PROOF_CX, new_cx);
         expressions::switch_context(new_cx)?;
         let fc = folded_cache_new()?;
-        fd_set_ptr(w, FD_CW_FOLDED_CACHE, fc.raw.cast::<sift_abi::PgNode>())?;
+        fd_set_ptr(w, FD_CW_FOLDED_CACHE, fc.raw.cast::<sift_abi::PgNode>());
     } else {
         expressions::switch_context(pcx)?;
     }
@@ -381,7 +381,7 @@ impl CteScanHost for PgCteHost {
         let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
         let nq = expressions::alloc_zero(q_sz)?.cast::<PgNode>();
         expressions::copy_bytes((nq).cast(), body.raw.cast(), q_sz)?;
-        fd_set_ptr(nq, FD_Q_JOINTREE, core::ptr::null_mut::<c_void>())?;
+        fd_set_ptr(nq, FD_Q_JOINTREE, core::ptr::null_mut::<c_void>());
         let r = checks::query_expr_raises(
             PgPtr::new(nq),
             PgPtr::new(read::query_target_list(nq).cast()),

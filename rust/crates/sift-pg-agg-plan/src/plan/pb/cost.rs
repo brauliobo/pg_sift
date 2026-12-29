@@ -3,8 +3,8 @@ use super::backend::query;
 use super::card_groups::card_groups_rs;
 use super::cost_scan::key_pg_ndv_rs;
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_next_member, list_len, list_nth, node_tag,
-    pg_expr_mut, pg_lappend, pg_list_free, pg_list_make1,
+    PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_iter, list_len, list_nth, node_tag, pg_expr_mut,
+    pg_lappend, pg_list_free, pg_list_make1,
 };
 use crate::plan::consts::{
     RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE, RTE_FUNCTION, RTE_RELATION_WORD as RTE_RELATION,
@@ -46,8 +46,10 @@ pub fn card_leaf_rs(ix: *const sift_abi::HostIndexOptInfo, col: i32) -> Result<i
 pub fn card_ndistinct_stats_rs(rel: *const sift_abi::HostRelOptInfo) -> bool {
     let rli = query::rel_lists(rel.cast_mut().cast());
     let statlist = rli.stats;
-    for i in 0..list_len(statlist.cast()) {
-        if query::node_fields::stats_kind(list_nth(statlist.cast(), i)) == STATS_EXT_NDISTINCT {
+    for item in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((statlist).cast()) }
+    {
+        if query::node_fields::stats_kind(item) == STATS_EXT_NDISTINCT {
             return true;
         }
     }
@@ -214,8 +216,10 @@ pub fn preagg_answered_rs(
     let relid = ri.relid as u32;
     let rli = query::rel_lists(rel.cast_mut().cast());
     let mut quals: *mut sift_abi::PgNode = ptr::null_mut();
-    for i in 0..list_len(rli.restrictions.cast()) {
-        let rii = query::restrict_info(list_nth(rli.restrictions.cast(), i).cast());
+    for item in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rli.restrictions).cast())
+    } {
+        let rii = query::restrict_info(item.cast());
         quals = pg_lappend(quals, probe_qual_mut(rii.clause.cast(), relid)?)?;
     }
     let ans = backend::sift_range::index_paths::index_selectivity(
@@ -290,12 +294,8 @@ fn lookup_counted(
 ) -> Result<bool, SiftError> {
     let ri = query::rel_info(lookup.cast_mut().cast());
     if ri.kind == RELOPT_JOINREL {
-        let (mut all, mut r) = (true, -1);
-        loop {
-            r = bms_next_member(ri.relids, r);
-            if r < 0 {
-                break;
-            }
+        let mut all = true;
+        for r in unsafe { bms_iter(ri.relids.cast()) } {
             let pr = query::planner_rel(root, r as i64);
             if !pr.is_null() {
                 all &= lookup_counted(root, pr)?;
@@ -312,8 +312,10 @@ fn lookup_counted(
         let mi = query::node_fields::range_function(list_nth(rti.functions.cast(), 0));
         if node_tag(mi.cast()) == TAG_FUNCEXPR {
             let fi = query::tail::op_func_info(mi);
-            for i in 0..list_len(fi.args) {
-                if node_tag(list_nth(fi.args, i).cast()) != TAG_CONST {
+            for item in unsafe {
+                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((fi.args).cast())
+            } {
+                if node_tag(item.cast()) != TAG_CONST {
                     return Ok(false);
                 }
             }
@@ -324,8 +326,10 @@ fn lookup_counted(
         return Ok(false);
     }
     let rli = query::rel_lists(lookup.cast_mut().cast());
-    for i in 0..list_len(rli.restrictions.cast()) {
-        if !filter_counted(root, list_nth(rli.restrictions.cast(), i))? {
+    for item in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rli.restrictions).cast())
+    } {
+        if !filter_counted(root, item)? {
             return Ok(false);
         }
     }

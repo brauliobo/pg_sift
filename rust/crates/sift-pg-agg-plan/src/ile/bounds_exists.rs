@@ -53,14 +53,14 @@ pub unsafe extern "C" fn agg_int_const_in(n: *mut c_void, lo: i64, hi: i64, null
     ile_pg_entry!(false, { int_const_in_impl(n.cast(), lo, hi, null_ok) })
 }
 pub fn series_raises_impl(args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let t = expr_type(list_nth(args, 0)?)?;
+    let t = expr_type(list_nth(args, 0))?;
     if t != INT4OID && t != INT8OID {
         return Ok(true);
     }
-    if list_len(args)? != 3 {
+    if list_len(args) != 3 {
         return Ok(false);
     }
-    let step = list_nth(args, 2)?;
+    let step = list_nth(args, 2);
     Ok(!int_const_in_impl(step, 1, i64::MAX, false)?
         && !int_const_in_impl(step, i64::MIN, -1, false)?)
 }
@@ -189,18 +189,17 @@ fn same_srf_contract(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Result
     if outer.r#fn != SAGG_E_RECORDSET {
         return Ok(true);
     }
-    let ni = list_len(inner.names.cast())?;
-    let no = list_len(outer.names.cast())?;
+    let ni = list_len(inner.names.cast());
+    let no = list_len(outer.names.cast());
     for i in 0..ni {
-        let iname = cstr_ref(native::string_value_ptr(list_nth(inner.names.cast(), i)?)?.cast());
+        let iname = cstr_ref(native::string_value_ptr(list_nth(inner.names.cast(), i))?.cast());
         let itype = crate::plan::host::client::list_oid(inner.types, i as i64) as u32;
         if itype == TEXTOID || itype == JSONBOID {
             continue;
         }
         let mut found = false;
         for j in 0..no {
-            let oname =
-                cstr_ref(native::string_value_ptr(list_nth(outer.names.cast(), j)?)?.cast());
+            let oname = cstr_ref(native::string_value_ptr(list_nth(outer.names.cast(), j))?.cast());
             let otype = crate::plan::host::client::list_oid(outer.types, j as i64) as u32;
             if oname == iname && otype == itype {
                 found = true;
@@ -228,10 +227,10 @@ fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftErr
         }
         p = w;
     }
-    if !p.is_null() && node_tag(p)? == TAG_CUSTOM_PATH {
+    if !p.is_null() && node_tag(p) == TAG_CUSTOM_PATH {
         return Ok(true);
     }
-    if p.is_null() || node_tag(p)? != TAG_NEST_PATH {
+    if p.is_null() || node_tag(p) != TAG_NEST_PATH {
         return Ok(false);
     }
     let npw = native::checked_raw(3, p, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?;
@@ -241,7 +240,7 @@ fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftErr
     let mut inn = u64_ptr::<c_void>(npw[2]);
     let outer = u64_ptr::<c_void>(npw[3]);
     while !inn.is_null() {
-        if node_tag(inn.cast_const().cast())? == BOUNDS_EXISTS_TAG_MEMOIZE_PATH {
+        if node_tag(inn.cast_const().cast()) == BOUNDS_EXISTS_TAG_MEMOIZE_PATH {
             inn = u64_ptr(
                 native::checked_raw(
                     3,
@@ -346,10 +345,10 @@ impl ExistsRaiseHost for IleExistsBridge {
             };
             let mut same = false;
             if !s.semi && !s.elem.is_null() && !s.elem_left && !s.test_dims.is_null() {
-                let td_len = list_len(s.test_dims.cast())?;
+                let td_len = list_len(s.test_dims.cast());
                 if td_len > 0 {
                     let td =
-                        &*list_nth(s.test_dims.cast(), td_len - 1)?.cast::<CSiftAggExistsTestDim>();
+                        &*list_nth(s.test_dims.cast(), td_len - 1).cast::<CSiftAggExistsTestDim>();
                     if !td.elem_rel.is_null() {
                         let td_relid = native::rel_info_raw(td.elem_rel as *mut _)?[0] as u32;
                         let er1 = native::rte_ptr(root as *mut _, u64::from(elem_relid))?;
@@ -433,8 +432,10 @@ impl ExistsRaiseHost for IleExistsBridge {
     }
     fn is_test_dim_elem(&mut self, sh: PgPtr, rel: PgPtr) -> Result<bool, SiftError> {
         let tds = unsafe { (*u64_ptr::<CSiftAggJoinShape>(sh)).test_dims };
-        for i in 0..list_len(tds.cast())? {
-            let td = unsafe { &*list_nth(tds.cast(), i)?.cast::<CSiftAggExistsTestDim>() };
+        for item in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((tds).cast()) }
+        {
+            let td = unsafe { &*item.cast::<CSiftAggExistsTestDim>() };
             if td.elem_rel == rel as usize as *mut _ {
                 return Ok(true);
             }
@@ -474,10 +475,10 @@ impl ExistsRaiseHost for IleExistsBridge {
         unsafe {
             let s = &mut *u64_ptr::<CSiftAggJoinShape>(sh);
             if !s.semi && !s.test_dims.is_null() {
-                let n = list_len(s.test_dims.cast())?;
+                let n = list_len(s.test_dims.cast());
                 if n > 0 {
                     let td =
-                        &mut *list_nth(s.test_dims.cast(), n - 1)?.cast::<CSiftAggExistsTestDim>();
+                        &mut *list_nth(s.test_dims.cast(), n - 1).cast::<CSiftAggExistsTestDim>();
                     td.outer_covered = true;
                 }
             } else {

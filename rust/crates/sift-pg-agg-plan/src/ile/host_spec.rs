@@ -34,29 +34,8 @@ pub unsafe fn sift_agg_ext_new() -> Result<*mut CSiftAggExt, sift_host::SiftErro
     ext_new_impl()
 }
 fn list_to_ints(l: *const PgList) -> Vec<i32> {
-    if l.is_null() {
-        return Vec::new();
-    }
-    let layout = sift_pg_sys::pg_layout();
-    // SAFETY: `l` is a live PostgreSQL integer `List` and `layout` provides its field offsets.
-    unsafe {
-        let len = ptr::read_unaligned(l.cast::<u8>().add(layout.list_length).cast::<i32>());
-        if len <= 0 {
-            return Vec::new();
-        }
-        let n = len as usize;
-        let elems =
-            ptr::read_unaligned(l.cast::<u8>().add(layout.list_elements).cast::<*const u8>());
-        let stride = layout.size_listcell;
-        let int_off = layout.cell_int;
-        let mut out: Vec<i32> = Vec::with_capacity(n);
-        let dst = out.as_mut_ptr();
-        for i in 0..n {
-            *dst.add(i) = ptr::read_unaligned(elems.add(i * stride + int_off).cast::<i32>());
-        }
-        out.set_len(n);
-        out
-    }
+    // SAFETY: `l` is null or a live PostgreSQL integer `List`.
+    unsafe { sift_pg_base::pg::ast::list_iter_int(l.cast()) }.collect()
 }
 fn list_make_ptrs(items: &[*mut sift_abi::PgNode]) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut l: *mut PgList = ptr::null_mut();
@@ -735,8 +714,7 @@ pub unsafe extern "C" fn sift_agg_xdim_key_col(xd: *const CSiftAggXDim, k: c_int
 }
 fn col_pos(plan: *const sift_abi::PgNode, varno: u32, attno: i16) -> Result<i16, SiftError> {
     let tlist = read::plan_targetlist(plan.cast_mut());
-    for i in 0..list_length(tlist) {
-        let te = list_ptr(tlist, i as i64).cast::<c_void>();
+    for te in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>((tlist).cast()) } {
         let v = plain_var_impl((read::tle_expr(te)).cast());
         if !v.is_null()
             && read::var_attno(v) as i16 == attno

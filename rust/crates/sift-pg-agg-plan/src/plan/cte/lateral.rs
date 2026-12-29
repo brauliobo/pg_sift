@@ -85,7 +85,7 @@ fn split_null_mut_rec(
                         expressions::bitmap_union(PgPtr::new(nr), PgPtr::new(dim_null))?
                             .raw
                             .cast::<sift_abi::PgNode>(),
-                    )?;
+                    );
                 } else if vno == elem_rti {
                     fd_set_ptr(
                         v,
@@ -93,7 +93,7 @@ fn split_null_mut_rec(
                         expressions::bitmap_union(PgPtr::new(nr), PgPtr::new(elem_null))?
                             .raw
                             .cast::<sift_abi::PgNode>(),
-                    )?;
+                    );
                 }
             }
             return Ok(Some((v) as usize as u64));
@@ -340,7 +340,7 @@ fn output_of(
     let new_tl = expressions::insert(PgPtr::new(tlist), at as u64, PgPtr::new(te))?
         .raw
         .cast::<sift_abi::PgNode>();
-    fd_set_ptr(s, FD_Q_TLIST, new_tl)?;
+    fd_set_ptr(s, FD_Q_TLIST, new_tl);
     let eref = fd_ptr(rte, FD_RTE_EREF);
     let sn = with_cstr(name, |sp| {
         expressions::make_string(PgPtr::new(sp)).map(|p: PgPtr| p.raw.cast::<sift_abi::PgNode>())
@@ -349,13 +349,13 @@ fn output_of(
         eref,
         FD_ALIAS_COLNAMES,
         p_lappend(fd_get(eref, FD_ALIAS_COLNAMES), (sn) as usize as u64)?,
-    )?;
+    );
     for (idx, &o) in p_list_slice(new_tl).iter().enumerate() {
         fd_set(
             o as usize as *mut sift_abi::PgNode,
             FD_TE_RESNO,
             (idx + 1) as u64,
-        )?;
+        );
     }
     Ok(read::tle_resno(te) as i16)
 }
@@ -383,7 +383,7 @@ fn hoist_mut(
             let cp = expressions::copy_node(pg_ptr(n))?
                 .raw
                 .cast::<sift_abi::PgNode>();
-            fd_set(cp, FD_VAR_LVLSUP, lvl - 1)?;
+            fd_set(cp, FD_VAR_LVLSUP, lvl - 1);
             return Ok(Some((cp) as usize as u64));
         }
         Ok(None)
@@ -414,9 +414,9 @@ fn gate_each_expr(
         FD_NTEST_ARG,
         make_var(elem_rti, 1, TEXTOID, -1, PL_DEFAULT_COLLATION_OID, 0)? as usize
             as *mut sift_abi::PgNode,
-    )?;
-    fd_set(nt, FD_NTEST_TYPE, PG_NTEST_IS_NOT_NULL)?;
-    fd_set(nt, FD_NTEST_LOC, (-1i32) as i64 as u64)?;
+    );
+    fd_set(nt, FD_NTEST_TYPE, PG_NTEST_IS_NOT_NULL);
+    fd_set(nt, FD_NTEST_LOC, (-1i32) as i64 as u64);
     checks::case_when((nt) as usize as u64, (e).cast())
 }
 fn reads_walk_rec(
@@ -572,7 +572,7 @@ impl PgAstHost for LatHost {
                         let hoisted =
                             hoist_mut(orig, c as u32, sub, rte)? as usize as *mut sift_abi::PgNode;
                         cols[(idx - 1) as usize] = (checks::case_when(found, hoisted)?).cast();
-                        fd_set_ptr(te, FD_TE_EXPR, make_null_const_like(orig.cast())?)?;
+                        fd_set_ptr(te, FD_TE_EXPR, make_null_const_like(orig.cast())?);
                     }
                 } else {
                     let sub_quals = fd_ptr(fd_ptr(sub, FD_Q_JOINTREE), FD_FROM_QUALS);
@@ -611,7 +611,7 @@ impl PgAstHost for LatHost {
                                     .cast::<sift_abi::PgNode>())
                                 .cast()
                             },
-                        )?;
+                        );
                     }
                     if jrti != 0 {
                         let jrte = p_list_nth(
@@ -619,7 +619,7 @@ impl PgAstHost for LatHost {
                             (jrti - 1) as usize,
                         )
                         .cast::<sift_abi::PgNode>();
-                        fd_set(jrte, FD_RTE_JTYPE, PG_JOIN_INNER)?;
+                        fd_set(jrte, FD_RTE_JTYPE, PG_JOIN_INNER);
                     }
                     arr_set(
                         b as usize as *mut sift_abi::PgNode,
@@ -711,8 +711,8 @@ impl PgAstHost for LatHost {
                         e
                     });
                 }
-                fd_set_ptr(outer, FD_JOIN_RARG, fd_ptr(map, FD_JOIN_LARG))?;
-                fd_set_ptr(map, FD_JOIN_LARG, outer)?;
+                fd_set_ptr(outer, FD_JOIN_RARG, fd_ptr(map, FD_JOIN_LARG));
+                fd_set_ptr(map, FD_JOIN_LARG, outer);
                 arr_set(
                     b as usize as *mut sift_abi::PgNode,
                     8,
@@ -725,7 +725,7 @@ impl PgAstHost for LatHost {
                     (elem_rti - 1) as usize,
                 )
                 .cast::<sift_abi::PgNode>();
-                fd_set(erte, FD_RTE_LATERAL, 1)?;
+                fd_set(erte, FD_RTE_LATERAL, 1);
                 let spec = InlineSpec {
                     rti: c as u32,
                     outer_oj: if is_left {
@@ -767,7 +767,7 @@ impl PgAstHost for LatHost {
                     )?
                     .raw
                     .cast::<sift_abi::PgNode>(),
-                )?;
+                );
                 arr_set(
                     b as usize as *mut sift_abi::PgNode,
                     8,
@@ -778,7 +778,7 @@ impl PgAstHost for LatHost {
                     j,
                     FD_JOIN_LARG,
                     arr_get(member, 8, 0, false) as usize as *mut sift_abi::PgNode,
-                )?;
+                );
                 arr_set(member, 8, 0, (j) as usize as u64)?;
                 if !p_bms_empty(crossed.cast()) {
                     ast_helpers::add_nulling_relids_impl(
@@ -802,7 +802,7 @@ impl PgAstHost for LatHost {
                 p_list_free(l2);
                 if !bad {
                     let quals = fd_get(b as usize as *mut sift_abi::PgNode, FD_JOIN_QUALS);
-                    fd_set(b as usize as *mut sift_abi::PgNode, FD_JOIN_QUALS, 0)?;
+                    fd_set(b as usize as *mut sift_abi::PgNode, FD_JOIN_QUALS, 0);
                     let jrti = fd_get(b as usize as *mut sift_abi::PgNode, FD_JOIN_RTI) as u32;
                     let found = (|| -> Result<bool, SiftError> {
                         for ch in walk_children(
@@ -822,7 +822,7 @@ impl PgAstHost for LatHost {
                         }
                         Ok(false)
                     })();
-                    fd_set(b as usize as *mut sift_abi::PgNode, FD_JOIN_QUALS, quals)?;
+                    fd_set(b as usize as *mut sift_abi::PgNode, FD_JOIN_QUALS, quals);
                     bad = found?;
                 }
                 p_bms_free(around.cast());
@@ -834,7 +834,7 @@ impl PgAstHost for LatHost {
                     (c as usize).saturating_sub(1),
                 )
                 .cast::<sift_abi::PgNode>();
-                fd_set(rte, FD_RTE_JTYPE, PG_JOIN_INNER)?;
+                fd_set(rte, FD_RTE_JTYPE, PG_JOIN_INNER);
             }
             410 => {
                 let mut qs = 0u64;

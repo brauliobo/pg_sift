@@ -49,9 +49,7 @@ fn plan_adaptive_alt(
     plain: *const PgNode,
     rewritten: *const sift_abi::handles::PlannedStmt,
 ) -> Result<*mut PgNode, SiftError> {
-    let mut aw_a = backend::cte_gsets::cte_dependencies::NewWalk { walk: w };
-    aw_a.execute()?;
-    let aw = aw_a.walk;
+    let aw = backend::cte_gsets::cte_dependencies::new_walk(w)?;
     let mut acx = ptr::null_mut();
     let alt_snap = super::cte::cte_prepare_variant_rs(
         pp.parse,
@@ -62,8 +60,7 @@ fn plan_adaptive_alt(
         aw,
         &raw mut acx,
     )?;
-    let mut wi = sift_pg_base::req!(backend::cte_gsets::cte_dependencies::WalkFlags; walk: aw);
-    wi.execute()?;
+    let wi = backend::cte_gsets::cte_dependencies::walk_flags(aw);
     let _ = cte_rewrite_rs(
         alt_snap,
         wi.fences as i32,
@@ -71,21 +68,11 @@ fn plan_adaptive_alt(
         (wi.flags & 1) != 0,
     )?;
     let _ = pg_mcxt_switch(caller)?;
-    let mut a = backend::cte_gsets::cte_dependencies::CopyValues::default();
-    a.query = pp.parse;
-    a.query_string = pp.query_string.cast_mut();
-    a.params = pp.bound_params;
-    a.context = alt_snap.cast();
-    a.plan = cx.cast();
-    a.alternative = caller.cast();
-    a.stats = plain.cast_mut();
-    a.extra = rewritten.cast_mut().cast();
-    a.explain_state = pp.explain_state.cast();
-    a.cursor_options = pp.cursor_options as i64;
-    let res = a.execute();
+    let res = backend::cte_gsets::cte_dependencies::copy_values(
+        pp, alt_snap, cx, caller, plain, rewritten,
+    );
     let _ = pg_mcxt_delete(acx);
-    res?;
-    Ok(a.query)
+    res
 }
 pub(super) fn plan_cte_alt_rs(
     pp: PlannerParams,
@@ -102,8 +89,7 @@ pub(super) fn plan_cte_alt_rs(
     let (alt, fences) = prepare_fences(alt_orig, w)?;
     let mut plain = unsafe { *plain_out };
     let mut trial = sift_pg_base::req!(CteTrial; cx);
-    let mut wi = sift_pg_base::req!(backend::cte_gsets::cte_dependencies::WalkFlags; walk: w);
-    wi.execute()?;
+    let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
     let union_collapsed = (wi.flags & 1) != 0;
     let full_join_order = (wi.flags & 4) != 0;
     let bounded_u = (wi.flags & 8) != 0;
@@ -165,12 +151,9 @@ pub(super) fn plan_cte_alt_rs(
     }
     let mut plain_trial = CteTrial::default();
     trial_refresh(&mut plain_trial, plain.cast())?;
-    let mut psafe = backend::cte_gsets::cte_dependencies::UnionSafe::default();
-    psafe.query = plain;
-    psafe.walk = w;
-    psafe.flags = 1;
-    psafe.execute()?;
-    if psafe.safe == 0 || (rewrites.3 && !rewrites.2 && found == 0 && plain_trial.has_scope) {
+    if !backend::cte_gsets::cte_dependencies::union_safe(plain, w, true)
+        || (rewrites.3 && !rewrites.2 && found == 0 && plain_trial.has_scope)
+    {
         trial_discard(&mut trial, None, 0, 0.0)?;
         unsafe { *best_cx = ptr::null_mut() };
         return Ok(plain);
@@ -195,9 +178,7 @@ pub(super) fn plan_cte_alt_rs(
     let mut agg_ok = alt_agg_ok(w, rewrites.4, &plain_trial, &trial)?;
     let mut order_ok = alternative_order_ok(w.cast(), plain.cast(), &trial)?;
     if agg_ok && !order_ok && !alt_retry.is_null() {
-        let mut sw = sift_pg_base::req!(backend::cte_gsets::cte_dependencies::JoinShape; root: plain.cast(), left: trial.stmt.cast(), right: w);
-        sw.execute()?;
-        if sw.equal != 0 {
+        if backend::cte_gsets::cte_dependencies::join_shape(plain.cast(), trial.stmt.cast(), w)? {
             let sc = stmt_total_cost(trial.stmt);
             trial_reset_arms(&mut trial, sc, plain_cost)?;
             query::hashjoin(false);
@@ -311,8 +292,7 @@ pub(super) fn plan_dim_alt_rs(
     let mut pcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
     let caller = pg_mcxt_switch(trial.cx)?;
     let (alt, fences) = prepare_fences(pp.parse, w)?;
-    let mut wi = sift_pg_base::req!(backend::cte_gsets::cte_dependencies::WalkFlags; walk: w);
-    wi.execute()?;
+    let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
     let union_collapsed = (wi.flags & 1) != 0;
     let full_join_order = (wi.flags & 4) != 0;
     let raising_empty = (wi.flags & 32) != 0;
@@ -346,21 +326,17 @@ pub(super) fn plan_dim_alt_rs(
             plain = unsafe { *plain_out };
             own_plain = true;
         } else {
-            let mut tsafe = backend::cte_gsets::cte_dependencies::UnionSafe::default();
-            tsafe.query = trial.stmt.cast();
-            tsafe.walk = w;
-            tsafe.flags = 0;
-            tsafe.execute()?;
             if alternative_order_ok(w.cast(), ptr::null(), &trial)?
-                && tsafe.safe != 0
+                && backend::cte_gsets::cte_dependencies::union_safe(trial.stmt.cast(), w, false)
                 && trial.has_agg
             {
                 let mut skip_plain =
                     trial.has_scope || stmt_has_dominated_sift_agg(trial.stmt.cast())?;
                 if !skip_plain {
-                    let mut comp = sift_pg_base::req!(backend::cte_gsets::cte_dependencies::CompetingIndex; root: trial.stmt.cast(), relation: orig_parse.cast_mut().cast());
-                    comp.execute()?;
-                    skip_plain = comp.found == 0;
+                    skip_plain = !backend::cte_gsets::cte_dependencies::competing_index(
+                        trial.stmt.cast(),
+                        orig_parse.cast_mut().cast(),
+                    )?;
                 }
                 if skip_plain {
                     return Ok(trial.stmt.cast());
@@ -398,18 +374,9 @@ pub(super) fn plan_dim_alt_rs(
         && !plain_dim
         && !agg_force
         && !plan_no_costlier_rs(ppsi.plan, tpsi.plan, CTE_COST_FUZZ)?;
-    let mut psafe = backend::cte_gsets::cte_dependencies::UnionSafe::default();
-    psafe.query = plain;
-    psafe.walk = w;
-    psafe.flags = 1;
-    psafe.execute()?;
-    let mut tsafe = backend::cte_gsets::cte_dependencies::UnionSafe::default();
-    tsafe.query = trial.stmt.cast();
-    tsafe.walk = w;
-    tsafe.flags = 0;
-    tsafe.execute()?;
-    let safe =
-        alternative_order_ok(w.cast(), plain.cast(), &trial)? && psafe.safe != 0 && tsafe.safe != 0;
+    let safe = alternative_order_ok(w.cast(), plain.cast(), &trial)?
+        && backend::cte_gsets::cte_dependencies::union_safe(plain, w, true)
+        && backend::cte_gsets::cte_dependencies::union_safe(trial.stmt.cast(), w, false);
     let mut plain_cost = stmt_total_cost(plain.cast());
     let fuzz = if union_collapsed { 1.0 } else { CTE_COST_FUZZ };
     let result = if safe
@@ -471,16 +438,9 @@ pub(super) fn plan_lateral_share_alt_rs(
     } else {
         ptr::null_mut()
     };
-    let mut lw_a = backend::cte_gsets::cte_dependencies::LocalWalk {
-        query: lat,
-        walk: memo,
-        filters: join_origins.cast_mut(),
-    };
-    lw_a.execute()?;
-    let lw = lw_a.query;
+    let lw = backend::cte_gsets::cte_dependencies::local_walk(lat, memo, join_origins.cast_mut())?;
     cte_inline_ctes_rs(lat, lw, false, false)?;
-    let mut wi = sift_pg_base::req!(backend::cte_gsets::cte_dependencies::WalkFlags; walk: lw);
-    wi.execute()?;
+    let wi = backend::cte_gsets::cte_dependencies::walk_flags(lw);
     if (wi.flags & 256) == 0 {
         let _ = pg_mcxt_switch(caller);
         trial_discard(&mut trial, None, 0, 0.0)?;
@@ -500,24 +460,17 @@ pub(super) fn plan_lateral_share_alt_rs(
         best_cost,
         true,
     )?;
-    let mut wi2 = sift_pg_base::req!(backend::cte_gsets::cte_dependencies::WalkFlags; walk: lw);
-    wi2.execute()?;
+    let wi2 = backend::cte_gsets::cte_dependencies::walk_flags(lw);
     if (wi2.flags & 4) != 0 && plain.is_null() {
         let _ = pg_mcxt_switch(trial.cx)?;
-        backend::cte_gsets::cte_dependencies::TagInputs {
-            query: plain_q,
-            walk: lw,
-        }
-        .execute()?;
+        backend::cte_gsets::cte_dependencies::tag_inputs(plain_q, lw)?;
         plain = plan_postgres_rs(PlannerParams {
             parse: plain_q,
             ..pp
         })?;
         let _ = pg_mcxt_switch(caller)?;
     }
-    let mut tc = sift_pg_base::req!(backend::cte_gsets::cte_dependencies::StoreCost; query: trial.stmt.cast(), plan: lw);
-    tc.execute()?;
-    let extra = tc.cost;
+    let extra = backend::cte_gsets::cte_dependencies::store_cost(trial.stmt.cast(), lw)?;
     let order_ok = alternative_order_ok(lw.cast(), plain.cast(), &trial)?;
     let tpsi = query::tail::pstmt_info(trial.stmt.cast());
     let bpsi = query::tail::pstmt_info(best.cast());
@@ -598,19 +551,11 @@ pub(super) fn plan_union_buckets_alt_rs(
     if !query_has_setops_walk(pp.parse)? {
         return Ok(ptr::null_mut());
     }
-    let mut ca = backend::cte_gsets::NamedContext::default();
-    ca.parent = caller;
-    let nm = "sift union buckets plan";
-    ca.name = nm.as_ptr().cast_mut().cast();
-    ca.length = nm.len() as u64;
-    ca.execute()?;
-    let mut trial = sift_pg_base::req!(CteTrial; cx: ca.parent);
+    let cx = backend::cte_gsets::named_context(caller, "sift union buckets plan")?;
+    let mut trial = sift_pg_base::req!(CteTrial; cx);
     let _ = pg_mcxt_switch(trial.cx)?;
     let alt = pg_copy_object(pp.parse.cast())?;
-    let mut ub = sift_pg_base::req!(backend::cte_gsets::cte_dependencies::UnionBudget; query: alt);
-    ub.execute()?;
-    let ok = ub.allowed != 0;
-    let max_arms = ub.count as i32;
+    let (ok, max_arms) = backend::cte_gsets::cte_dependencies::union_budget(alt)?;
     if !ok {
         let _ = pg_mcxt_switch(caller);
         trial_discard(&mut trial, None, 0, 0.0)?;

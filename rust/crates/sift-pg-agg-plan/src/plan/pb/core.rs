@@ -13,9 +13,8 @@ use crate::plan::ir::shape_refuse::{
 use crate::plan::pb::backend;
 use crate::plan::pb::backend::query;
 use crate::plan::pb::{
-    PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, bms_next_member,
-    list_len, list_nth, node_tag, pg_lappend, pg_list_make3, pg_mcxt_switch, pg_pstrdup,
-    pg_pstrdup_c,
+    PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, bms_iter, list_len,
+    list_nth, node_tag, pg_lappend, pg_list_make3, pg_mcxt_switch, pg_pstrdup, pg_pstrdup_c,
 };
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -275,12 +274,7 @@ pub fn plan_base_relids_rs(
     let pi = query::planner_info(root);
     let simple_size = pi.array_size as i32;
     let mut base: *mut sift_abi::PgBitmapset = ptr::null_mut();
-    let mut r = -1;
-    loop {
-        r = bms_next_member(relids, r);
-        if r < 0 {
-            break;
-        }
+    for r in unsafe { bms_iter(relids.cast()) } {
         if r < simple_size {
             let pr = query::planner_rel(root, r as i64);
             let sub = pr;

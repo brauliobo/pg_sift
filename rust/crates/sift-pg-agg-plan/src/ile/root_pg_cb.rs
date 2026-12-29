@@ -63,7 +63,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 out[4] = i64::from(client::read::var_typmod(vp) as i32) as u64;
                 out[5] = client::read::var_collid(vp);
             }
-            31 => match node_tag(u64_ptr(a))? {
+            31 => match node_tag(u64_ptr(a)) {
                 TAG_OPEXPR => {
                     let o0 = pg_fields::operator(a as *const _);
                     let opno = o0 & 0xffff_ffff;
@@ -97,7 +97,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             }
             35 => {
                 let n = pg_fields::strip(a as *const _).cast::<PgNode>();
-                if !n.is_null() && node_tag(n.cast_const().cast())? == TAG_CONST {
+                if !n.is_null() && node_tag(n.cast_const().cast()) == TAG_CONST {
                     let kv = pg_fields::const_info(n.cast_const());
                     if (kv >> 32) == 0 && (kv as u32) == TEXTOID {
                         let s = native::text_ptr(n.cast())?.cast::<c_char>();
@@ -108,7 +108,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             }
             36 => {
                 let n = pg_fields::strip(a as *const _).cast::<PgNode>();
-                if !n.is_null() && node_tag(n.cast_const().cast())? == TAG_CONST {
+                if !n.is_null() && node_tag(n.cast_const().cast()) == TAG_CONST {
                     let kv = pg_fields::const_info(n.cast_const());
                     if (kv >> 32) == 0 && (kv as u32) == JSONBOID {
                         let jw = native::json_vars_raw(n.cast())?;
@@ -161,10 +161,10 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 out[7] = rw[6];
             }
             47 => {
-                if list_len(u64_ptr(a))? == 1 {
-                    let fe = fields::range_function((list_nth(u64_ptr(a), 0)?).cast())[0]
+                if list_len(u64_ptr(a)) == 1 {
+                    let fe = fields::range_function((list_nth(u64_ptr(a), 0)).cast())[0]
                         as *mut sift_abi::PgNode;
-                    if node_tag(fe)? == TAG_FUNCEXPR {
+                    if node_tag(fe) == TAG_FUNCEXPR {
                         out[0] = u64_p(fe);
                     }
                 }
@@ -173,7 +173,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 let cw = fields::cte((a as usize as *const sift_abi::PgNode).cast());
                 out[0] = cw[0];
                 out[1] = cw[1];
-                out[2] = if node_tag(u64_ptr(cw[2]))? == TAG_QUERY {
+                out[2] = if node_tag(u64_ptr(cw[2])) == TAG_QUERY {
                     cw[2]
                 } else {
                     0
@@ -251,9 +251,10 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 if !sh.elem.is_null() && native::rel_info_raw(sh.elem as *mut _)?[0] == b {
                     out[0] = u64_p(sh.elem);
                 } else {
-                    for i in 0..list_len(sh.test_dims.cast())? {
-                        let td =
-                            &*list_nth(sh.test_dims.cast(), i)?.cast::<CSiftAggExistsTestDim>();
+                    for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+                        (sh.test_dims).cast(),
+                    ) {
+                        let td = &*item.cast::<CSiftAggExistsTestDim>();
                         if !td.elem_rel.is_null()
                             && native::rel_info_raw(td.elem_rel as *mut _)?[0] == b
                         {

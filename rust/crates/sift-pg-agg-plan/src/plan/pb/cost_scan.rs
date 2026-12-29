@@ -170,11 +170,7 @@ pub fn spec_cols_keys_derive_rs(
         Ok((vj.is_json != 0).then_some((vj.leaf - 1) as i32))
     };
     let mut to_del: Vec<i32> = Vec::new();
-    let mut a = -1;
-    while {
-        a = super::bms_next_member(filter, a);
-        a >= 0
-    } {
+    for a in unsafe { super::bms_iter(filter.cast()) } {
         if let Some(leaf) = vatt_json_leaf(a + FIRST_LOW_INVALID_HEAP_ATT)? {
             filter_leaves = bms_add_member_raw(filter_leaves, leaf)?.cast();
             to_del.push(a);
@@ -188,11 +184,7 @@ pub fn spec_cols_keys_derive_rs(
         let dm = pg::bms_del_members(filter.cast(), del_bms.cast())?;
         filter = dm.cast();
     }
-    a = -1;
-    while {
-        a = super::bms_next_member(virt.cast(), a);
-        a >= 0
-    } {
+    for a in unsafe { super::bms_iter(virt.cast()) } {
         let att = a + FIRST_LOW_INVALID_HEAP_ATT;
         if let Some(leaf) = vatt_json_leaf(att)? {
             filter_leaves = bms_add_member_raw(filter_leaves, leaf)?.cast();
@@ -244,10 +236,14 @@ pub fn spec_cols_keys_derive_rs(
     }
     if !sp.ext.is_null() {
         let ext = unsafe { &*sp.ext };
-        for i in 0..list_len(ext.jexpr.cast()) {
-            let va = backend::run::expression_vars(list_nth(ext.jexpr.cast(), i).cast())?;
-            for j in 0..list_len(va.cast()) {
-                let vi = query::var_info(list_nth(va.cast(), j).cast());
+        for elem in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ext.jexpr).cast()) }
+        {
+            let va = backend::run::expression_vars(elem.cast())?;
+            for item in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((va).cast()) }
+            {
+                let vi = query::var_info(item.cast());
                 let idx = vi.attno as i32;
                 if idx >= 1 && idx <= ext.nrcol {
                     let rc = ext.rcol[(idx - 1) as usize];
@@ -275,8 +271,7 @@ pub(crate) fn quals_sel_rs(
     var_relid: i32,
 ) -> Result<f64, SiftError> {
     let mut unest = 0u64;
-    for i in 0..list_len(quals.cast()) {
-        let q = list_nth(quals.cast(), i);
+    for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((quals).cast()) } {
         if node_tag(q.cast()) != TAG_RINFO {
             unest += 1;
         } else {
@@ -310,8 +305,10 @@ pub(crate) fn aggs_row_cost_rs(
     let cpu_op = gc.operator_cost;
     let mut per_tuple = 0.0f64;
     let mut ops = 0.0f64;
-    for i in 0..list_len(sp.genref.cast()) {
-        let ai = query::tail::aggref_info(list_nth(sp.genref.cast(), i).cast());
+    for item in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((sp.genref).cast()) }
+    {
+        let ai = query::tail::aggref_info(item.cast());
         let agg = pg::lookup_aggregate(ai.function, root.cast())?;
         per_tuple += agg.cost;
         if agg.internal != 0 {
@@ -326,8 +323,9 @@ pub(crate) fn aggs_row_cost_rs(
     }
     if !sp.ext.is_null() {
         let ext = unsafe { &*sp.ext };
-        for i in 0..list_len(ext.jexpr.cast()) {
-            let je = list_nth(ext.jexpr.cast(), i);
+        for je in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ext.jexpr).cast()) }
+        {
             let va = backend::run::expression_vars(je.cast())?;
             let mut has_dim = false;
             let nv = list_len(va.cast());
@@ -358,8 +356,9 @@ pub(super) fn distinct_sort_cost_rs(
     let agginfos = pi;
     let mut seen: Vec<i32> = Vec::new();
     let mut cost = 0.0f64;
-    for i in 0..list_len(agginfos.cast()) {
-        let info = list_nth(agginfos.cast(), i);
+    for info in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((agginfos).cast()) }
+    {
         let ai = query::node_fields::aggregate_info(info);
         let aref = ai.aggref;
         let transno = ai.transno as i32;
@@ -409,8 +408,8 @@ fn cheap_native_path(
     if pi.startup.max(pi.total - pi.startup) >= open {
         return Ok(false);
     }
-    for i in 0..list_len(clauses.cast()) {
-        let ic = list_nth(clauses.cast(), i);
+    for ic in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) }
+    {
         let mi = query::node_fields::index_clause(ic);
         let cl = mi;
         if node_tag(cl.cast()) == TAG_OPEXPR {
@@ -518,8 +517,10 @@ pub(super) fn two_shared_savings_rs(arm_paths: *const sift_abi::PgList) -> f64 {
         }
         let pe = query::tail::path_extra(p);
         let mut children = 0.0;
-        for j in 0..list_len(pe.outer.cast()) {
-            let cpi = query::tail::path_info(list_nth(pe.outer.cast(), j).cast());
+        for item in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pe.outer).cast()) }
+        {
+            let cpi = query::tail::path_info(item.cast());
             children += cpi.total;
         }
         owns.push((pi.total - children).max(0.0));
@@ -546,8 +547,9 @@ fn unwrap_dim_scan(mut p: *const sift_abi::PgNode) -> *const sift_abi::handles::
 pub(super) fn two_dim_cost_rs(arm_paths: *const sift_abi::PgList) -> Result<f64, SiftError> {
     let params = PgCostParams::from(snapshot_cost_params());
     let mut extra = 0.0f64;
-    for i in 0..list_len(arm_paths.cast()) {
-        let mut p = list_nth(arm_paths.cast(), i);
+    for mut p in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((arm_paths).cast()) }
+    {
         while !p.is_null() && matches!(node_tag(p.cast()), TAG_SUBQUERY_PATH | TAG_PROJ_PATH) {
             let pe = query::tail::path_extra(p);
             p = pe.outer;
@@ -610,8 +612,7 @@ fn dim_has_lazy_btree_rs(rel: *const sift_abi::HostRelOptInfo, xd: *const CSiftA
     }
     let ri = query::rel_info(rel.cast_mut().cast());
     let ixlist = ri.indexes;
-    for i in 0..list_len(ixlist.cast()) {
-        let ix = list_nth(ixlist.cast(), i);
+    for ix in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ixlist).cast()) } {
         let ii = query::index_info(ix.cast());
         if ii.am != 403
             || (!ii.predicate.is_null() && (ii.flags & 2) == 0)

@@ -13,6 +13,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
+use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::{guard, host_result};
 macro_rules! pack {
     ($args:ident, $($field:ident $([$offset:literal])? = $values:expr),+ $(,)?) => {{
@@ -353,10 +354,11 @@ pub fn sift_agg_spec_free(spec: *mut sift_abi::PgNode) -> Result<(), SiftError> 
         let _ = pg::free(ext)?;
     }
     if !route.is_null() {
-        invoke::void_ptr(
-            route_cache::sift_agg_scope_route_free as *mut sift_abi::PgNode,
-            route,
-        )?;
+        unsafe {
+            pg_try_call(|| {
+                route_cache::sift_agg_scope_route_free(route.cast());
+            })
+        }?;
     }
     let _ = pg::free(spec)?;
     Ok(())
@@ -579,12 +581,8 @@ pub fn sift_rank_verify_doc(
             }
             return Ok(true);
         }
-        if invoke::bool_ptr_ptr_ptr(
-            hooks::sift_vis_fetch as *mut sift_abi::PgNode,
-            vis,
-            tid,
-            slot,
-        )? == 0
+        if pg_try_call(|| u64::from(hooks::sift_vis_fetch(vis.cast(), tid.cast(), slot.cast())))?
+            == 0
         {
             return Ok(false);
         }
@@ -833,16 +831,16 @@ pub fn sift_hash_budget() -> Result<u64, SiftError> {
     Ok(unsafe { hooks::sift_r3_dist_hash_budget() })
 }
 pub fn sift_vn_rewrite_aggs(e: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_bool(
-        exports::sift_vn_rewrite_aggs_opts as *mut sift_abi::PgNode,
-        e,
-        1,
-    )?)
+    Ok(unsafe {
+        pg_try_call(|| {
+            (exports::sift_vn_rewrite_aggs_opts(e.cast(), true)).cast::<sift_abi::PgNode>()
+        })
+    }?)
 }
 pub fn sift_vn_rewrite_tlist(
     tl: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_bool(
+    Ok(crate::plan::host::invoke::ptr_ptr_bool(
         exports::sift_vn_rewrite_tlist_opts as *mut sift_abi::PgNode,
         tl,
         1,

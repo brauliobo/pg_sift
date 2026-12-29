@@ -39,7 +39,7 @@ fn remap_single_var(
         if !ok {
             return Ok(MutAction::Replace(ptr::null_mut()));
         }
-        match node_tag(cur)? {
+        match node_tag(cur) {
             TAG_VAR => {
                 let v = copy_object(cur)?;
                 let vv = pg_fields::var_info(v.cast());
@@ -81,7 +81,7 @@ fn rel_key_side(
     {
         return Ok(None);
     }
-    if node_tag(side)? == TAG_VAR {
+    if node_tag(side) == TAG_VAR {
         let vv = pg_fields::var_info(side.cast());
         if (vv & 0xffff) as u32 == relid
             && ((vv >> 32) & 0xffff) == 0
@@ -113,10 +113,10 @@ fn clause_has_later_dim(
     at: i32,
 ) -> Result<bool, SiftError> {
     let vars = native::vars_ptr(clause as *mut _)?;
-    let n = list_len(vars)?;
+    let n = list_len(vars);
     let mut roles = Vec::with_capacity(n.max(0) as usize);
     for i in 0..n {
-        let v = list_nth(vars, i)?;
+        let v = list_nth(vars, i);
         let vno = (pg_fields::var_info(v.cast()) & 0xffff) as u32;
         let r = if vno == relid {
             at
@@ -138,10 +138,11 @@ fn add_rel_equi_keys(
     is_left: bool,
 ) -> Result<bool, SiftError> {
     let jd_ptr = unsafe { &raw mut (*sh).dim[at as usize] };
-    for i in 0..list_len(on_clauses.cast())? {
-        let c = list_nth(on_clauses.cast(), i)?;
+    for c in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((on_clauses).cast()) }
+    {
         let cl = u64_ptr::<c_void>(native::restriction_raw(c as *mut _)?[0]);
-        let is_op = node_tag(cl.cast_const().cast())? == TAG_OPEXPR;
+        let is_op = node_tag(cl.cast_const().cast()) == TAG_OPEXPR;
         let may_raise = node_may_raise_impl(cl.cast())?;
         let is_vol = native_ast::volatile(cl.cast())? != 0;
         let c_rels = native::varnos_ptr(root as *mut _, cl as *mut _)?;
@@ -150,7 +151,7 @@ fn add_rel_equi_keys(
         bms_free(c_rels)?;
         let (nargs, opno, icoll, coll_det, op_ok, a, b) = if is_op {
             let args = pg_fields::op_args(cl.cast()).cast::<c_void>();
-            let na = list_len(args.cast_const().cast())?;
+            let na = list_len(args.cast_const().cast());
             let on = pg_fields::operator(cl.cast()) as u32;
             let ic = pg_fields::op_collation(cl.cast()) as u32;
             let cd = native::guc_bool(2, u64::from(ic))?;
@@ -160,14 +161,14 @@ fn add_rel_equi_keys(
                 && native::operand_bool(
                     22,
                     u64::from(on),
-                    u64::from(expr_type(list_nth(args.cast_const().cast(), 0)?)?),
+                    u64::from(expr_type(list_nth(args.cast_const().cast(), 0))?),
                     0,
                     ptr::null_mut(),
                 )?;
             let (a0, a1) = if ok {
                 (
-                    list_nth(args.cast_const().cast(), 0)?,
-                    list_nth(args.cast_const().cast(), 1)?,
+                    list_nth(args.cast_const().cast(), 0),
+                    list_nth(args.cast_const().cast(), 1),
                 )
             } else {
                 (ptr::null_mut(), ptr::null_mut())
@@ -207,8 +208,9 @@ fn add_rel_equi_keys(
             EXISTS_REL_ACT_PUSH_BASE => {
                 let remapped = copy_object(cl.cast_const().cast())?;
                 let vars = native::vars_ptr(remapped as *mut _)?;
-                for j in 0..list_len(vars)? {
-                    let v = list_nth(vars, j)?;
+                for v in unsafe {
+                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((vars).cast())
+                } {
                     remap_var(v, Some(u64::from(sub_relid)), None, None);
                 }
                 let ri = native::change_ptr(root, 8, remapped, 0)?;
@@ -223,7 +225,7 @@ fn add_rel_equi_keys(
                 };
                 let probe = if is_a { b } else { a };
                 let role = leaf::expression_role(sh.cast(), probe)? as i64 as i32;
-                let p_var = node_tag(probe)? == TAG_VAR;
+                let p_var = node_tag(probe) == TAG_VAR;
                 let p_ok = p_var || native::upper_bool(24, root, probe, 0, 0, 0, 0, 0)?;
                 if exists_rel_probe_ok(eff_op, role, at, p_var, p_ok)
                     && native::upper_bool(
@@ -296,10 +298,10 @@ pub fn exists_plain_rel_dim_impl(
         return Ok(false);
     }
     let mut qlist: *mut PgList = ptr::null_mut();
-    for i in 0..list_len(base_clauses.cast())? {
-        let cl = u64_ptr::<sift_abi::PgNode>(
-            native::restriction_raw(list_nth(base_clauses.cast(), i)?)?[0],
-        );
+    for item in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((base_clauses).cast()) }
+    {
+        let cl = u64_ptr::<sift_abi::PgNode>(native::restriction_raw(item)?[0]);
         let Some(q) = remap_single_var(cl.cast(), r_id)? else {
             return Ok(false);
         };
@@ -348,7 +350,7 @@ pub fn exists_plain_rel_dim_impl(
         );
         list_append(
             ptr::null_mut(),
-            copy_object(list_nth(rps.cast_const().cast(), (rw[3] as i32) - 1)?)?,
+            copy_object(list_nth(rps.cast_const().cast(), (rw[3] as i32) - 1))?,
         )?
     } else {
         fd_set(qrte, FD_RANGETBLENTRY_PERMINFOINDEX, 0);
@@ -394,9 +396,9 @@ pub fn exists_plain_rel_dim_impl(
     }
     let target = native::upper_ptr(5, 0, 0, 0, 0, 0, 0, 0)?;
     let rt_exprs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[1]);
-    for i in 0..list_len(rt_exprs.cast_const().cast())? {
-        let n = list_nth(rt_exprs.cast_const().cast(), i)?;
-        if node_tag(n)? != TAG_VAR || ((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16 <= 0 {
+    for n in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rt_exprs).cast()) }
+    {
+        if node_tag(n) != TAG_VAR || ((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16 <= 0 {
             return Ok(false);
         }
         let col = copy_object(n)?;
@@ -409,8 +411,9 @@ pub fn exists_plain_rel_dim_impl(
             leaf::add_new_column(target, copy_object(jd.key[k].cast())?)?;
         } else {
             let vars = native::vars_ptr(jd.kexpr[k].cast_mut().cast())?;
-            for j in 0..list_len(vars)? {
-                let v = list_nth(vars, j)?;
+            for v in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((vars).cast()) }
+            {
                 let vv = pg_fields::var_info(v.cast());
                 if (vv & 0xffff) as u32 == relid && ((vv >> 16) & 0xffff) as i16 > 0 {
                     leaf::add_new_column(target, copy_object(v)?)?;
@@ -418,12 +421,12 @@ pub fn exists_plain_rel_dim_impl(
             }
         }
     }
-    for i in 0..list_len(jd.on.cast())? {
-        let cl = native::restriction_raw(list_nth(jd.on.cast(), i)?)?[0] as usize
-            as *mut sift_abi::PgNode;
+    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((jd.on).cast()) }
+    {
+        let cl = native::restriction_raw(item)?[0] as usize as *mut sift_abi::PgNode;
         let vars = native::vars_ptr(cl)?;
-        for j in 0..list_len(vars)? {
-            let v = list_nth(vars, j)?;
+        for v in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((vars).cast()) }
+        {
             let vv = pg_fields::var_info(v.cast());
             if (vv & 0xffff) as u32 == relid && ((vv >> 16) & 0xffff) as i16 > 0 {
                 leaf::add_new_column(target, copy_object(v)?)?;
@@ -444,8 +447,8 @@ pub fn exists_plain_rel_dim_impl(
         )?[3],
     );
     let mut is_anti = false;
-    for i in 0..list_len(jil.cast_const().cast())? {
-        let sjw = leaf::node_parts(9, list_nth(jil.cast_const().cast(), i)?)?;
+    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((jil).cast()) } {
+        let sjw = leaf::node_parts(9, item)?;
         if sjw[0] == JOIN_ANTI
             && bitmap(u64_ptr(sjw[2])).membership() == BMS_SINGLETON
             && leaf::singleton_member(sjw[2] as usize as *mut sift_abi::PgNode)? as u32 == r_id
@@ -473,7 +476,7 @@ pub fn exists_plain_rel_dim_impl(
             && !jd.null_safe[0]
             && jd.kexpr[0].is_null()
             && !jd.key[0].is_null()
-            && node_tag(jd.key[0].cast())? == TAG_VAR
+            && node_tag(jd.key[0].cast()) == TAG_VAR
         {
             anti_var = copy_object(jd.key[0].cast())?;
         }

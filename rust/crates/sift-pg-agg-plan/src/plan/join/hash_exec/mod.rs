@@ -106,12 +106,16 @@ pub fn join_plan_path(
     if !resid_in.is_null() || !post_in.is_null() {
         let mut rm = JoinRemap::new(otl, itl, false);
         let rmp = (&raw mut rm).cast::<c_void>();
-        for i in 0..list_len(resid_in.cast())? {
-            let q = pg_copy_object(list_nth(resid_in.cast(), i)?.cast())?;
+        for item in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::HostIndexOptInfo>((resid_in).cast())
+        } {
+            let q = pg_copy_object(item.cast())?;
             resid_out = list_append(resid_out, cb_mutate_remap_join_vars(rmp.cast(), q)?)?;
         }
-        for i in 0..list_len(post_in.cast())? {
-            let q = pg_copy_object(list_nth(post_in.cast(), i)?.cast())?;
+        for item in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::HostIndexOptInfo>((post_in).cast())
+        } {
+            let q = pg_copy_object(item.cast())?;
             post_out = list_append(post_out, cb_mutate_remap_join_vars(rmp.cast(), q)?)?;
         }
     }
