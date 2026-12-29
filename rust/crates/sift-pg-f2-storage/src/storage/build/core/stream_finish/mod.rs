@@ -3,7 +3,6 @@ pub use self::exports::{sift_r3_part_stream_abort, sift_r3_part_stream_finish};
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule::CStringInfoData;
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::core::build::run_status;
 use crate::f2::storage::build::core::stream_write::stream_flush_granule_impl;
 use crate::f2::storage::build::core::{

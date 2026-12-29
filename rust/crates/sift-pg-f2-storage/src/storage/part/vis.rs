@@ -6,10 +6,9 @@ use crate::f2::storage::abi::base::{
     CGranuleDesc, CPartDesc, CPendDelRec, CVisStats, INVALID_BLOCK_NUMBER, SEC_TID_INDEX,
     SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, SIFT_PART_FLAG_ALL_VISIBLE,
     SIFT_PART_FLAG_DV_SETTLED, SIFT_PART_FLAG_UNFROZEN, pg_free, sift_f2d_dv_cursor_find,
-    sift_f2d_dv_cursor_init, sift_f2d_dv_granule, sift_f2d_dv_read_try, sift_f2d_mcxt_create,
-    sift_f2d_mcxt_delete, sift_f2d_mcxt_switch, sift_f2d_part_granule_dir_try,
-    sift_f2d_part_open_desc_try, sift_f2d_part_read_sec_try, sift_f2d_part_read_tids_try,
-    sift_f2d_part_read_vers_try, sift_f2d_pdel_idx_build, sift_f2d_pdel_idx_has,
+    sift_f2d_dv_cursor_init, sift_f2d_dv_granule, sift_f2d_mcxt_create, sift_f2d_mcxt_delete,
+    sift_f2d_part_granule_dir_try, sift_f2d_part_open_desc_try, sift_f2d_part_read_sec_try,
+    sift_f2d_part_read_tids_try, sift_f2d_pdel_idx_build, sift_f2d_pdel_idx_has,
     sift_f2d_pdel_idx_may_hit, sift_f2d_read_next_fxid, sift_f2d_snap_info,
     sift_f2d_xid_cache_init, sift_f2d_xid_cache_snap_type, sift_f2d_xid_fxid_at,
     sift_f2d_xid_horizon_status, sift_f2d_xid_horizon_value, sift_f2d_xid_snapshot_sees,
@@ -187,9 +186,9 @@ pub unsafe fn sift_rs_part_inserts_visible(
                 continue;
             }
             let mut vers = ptr::null_mut();
-            sift_pg_base::host_result!(sift_f2d_part_read_vers_try(
-                rel, part, dir_ptr, g, &mut vers
-            ))?;
+            crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(
+                rel, part, dir_ptr, g, &mut vers,
+            )?;
             let mut vis = true;
             for &rv in sift_pg_base::guard::opt_slice(vers, usize::from(gd.nrows)) {
                 if !sift_vis_inserted_cached(xc.as_mut_ptr().cast(), rv.xmin, rv.cmin) {
@@ -225,45 +224,42 @@ pub unsafe fn sift_rs_part_try_seal(
         if cx.is_null() {
             return Err(err_from_buf(SiftStatus::ErrOom, &eb));
         }
-        let old = sift_f2d_mcxt_switch(cx);
-        let res = (|| -> Result<bool, sift_host::SiftError> {
-            let (part_ptr, dir_ptr, ng) = open_part_and_gdir(rel, d, part_id)?;
-            for g in 0..ng {
-                let mut vers = ptr::null_mut();
-                sift_pg_base::host_result!(sift_f2d_part_read_vers_try(
-                    rel,
-                    part_ptr.cast(),
-                    dir_ptr,
-                    g,
-                    &mut vers
-                ))?;
-                let nrows = usize::from((*dir_ptr.add(g as usize)).nrows);
-                if !vers.is_null() {
-                    let mut all_ok = true;
-                    for r in 0..nrows {
-                        let xmin = (*vers.add(r)).xmin;
-                        if !xid_is_normal(xmin) {
-                            continue;
+        let sealed = {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+            let res = (|| -> Result<bool, sift_host::SiftError> {
+                let (part_ptr, dir_ptr, ng) = open_part_and_gdir(rel, d, part_id)?;
+                for g in 0..ng {
+                    let mut vers = ptr::null_mut();
+                    crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(
+                        rel,
+                        part_ptr.cast(),
+                        dir_ptr,
+                        g,
+                        &mut vers,
+                    )?;
+                    let nrows = usize::from((*dir_ptr.add(g as usize)).nrows);
+                    if !vers.is_null() {
+                        let all_ok = sift_pg_base::guard::opt_slice(vers, nrows)
+                            .iter()
+                            .all(|rv| {
+                                if !xid_is_normal(rv.xmin) {
+                                    return true;
+                                }
+                                let hst = sift_f2d_xid_horizon_status(hc, rv.xmin);
+                                hst == SIFT_H_COMMITTED_OLD || hst == SIFT_H_COMMITTED_NEW
+                            });
+                        pg_free(vers.cast::<u8>());
+                        if !all_ok {
+                            return Ok(false);
                         }
-                        let hst = sift_f2d_xid_horizon_status(hc, xmin);
-                        if hst != SIFT_H_COMMITTED_OLD && hst != SIFT_H_COMMITTED_NEW {
-                            all_ok = false;
-                            break;
-                        }
-                    }
-                    pg_free(vers.cast::<u8>());
-                    if !all_ok {
-                        return Ok(false);
                     }
                 }
-            }
-            Ok(true)
-        })();
-
-        sift_f2d_mcxt_switch(old);
-        sift_f2d_mcxt_delete(cx);
-
-        let sealed = res?;
+                Ok(true)
+            })();
+            drop(_mcxt);
+            sift_f2d_mcxt_delete(cx);
+            res?
+        };
         if sealed {
             (*d).flags |= SIFT_PART_FLAG_ALL_VISIBLE as u16;
         }
@@ -349,13 +345,14 @@ pub unsafe fn sift_rs_part_count_visible(
         }
         let mut dv = ptr::null_mut();
         if d.dv_blk != INVALID_BLOCK_NUMBER {
-            sift_pg_base::host_result!(sift_f2d_dv_read_try(
+            let mut slen = 0u32;
+            crate::f2::storage::l0::delvec::sift_r3_dv_read_stream(
                 rel,
                 &d,
-                part_id,
                 grows.as_ptr(),
-                &mut dv
-            ))?;
+                &mut slen,
+                &mut dv,
+            )?;
             let dvr = &*dv;
             d.dv_max_xid = dvr.stream_xid_max;
             d.flags = (d.flags & !(SIFT_PART_FLAG_DV_SETTLED as u16))
@@ -395,13 +392,13 @@ pub unsafe fn sift_rs_part_count_visible(
             }
             let mut vers = ptr::null_mut();
             if !granule_inserts_settled(&d, gd, sx) {
-                sift_pg_base::host_result!(sift_f2d_part_read_vers_try(
+                crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(
                     rel,
                     part_ptr.cast(),
                     dir_ptr,
                     g,
-                    &mut vers
-                ))?;
+                    &mut vers,
+                )?;
             }
             let mut tids = ptr::null_mut();
             if hit {

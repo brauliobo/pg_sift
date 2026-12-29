@@ -2,9 +2,8 @@ use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
     CGranuleDesc, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_TID_HASH, SIFT_GRANULE_ROWS, pg_alloc,
     pg_free, sift_f2d_alloc_huge, sift_f2d_cache_adopt_and_commit, sift_f2d_cache_room,
-    sift_f2d_mcxt_create, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
+    sift_f2d_mcxt_create, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
     sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_tids_try, sift_f2d_part_section,
-    sift_f2d_pin_granule_tids_try,
 };
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftRows};
 use crate::f2::storage::common::{

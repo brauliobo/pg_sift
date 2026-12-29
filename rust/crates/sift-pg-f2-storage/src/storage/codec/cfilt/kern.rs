@@ -21,36 +21,36 @@ fn range_width_scan(n: u32, out: &mut [u64], mut in_range: impl FnMut(usize) -> 
     }
 }
 #[inline]
-pub(crate) fn range_width_u16(packed: &[u8], n: u32, a: u16, span: u16, out: &mut [u64]) {
+fn range_width_bytes<const W: usize>(
+    packed: &[u8],
+    n: u32,
+    out: &mut [u64],
+    mut pred: impl FnMut([u8; W]) -> bool,
+) {
     range_width_scan(n, out, |idx| {
-        let o = idx * 2;
-        u16::from_le_bytes([packed[o], packed[o + 1]]).wrapping_sub(a) <= span
+        let o = idx * W;
+        let Ok(arr) = <[u8; W]>::try_from(&packed[o..o + W]) else {
+            return false;
+        };
+        pred(arr)
+    });
+}
+#[inline]
+pub(crate) fn range_width_u16(packed: &[u8], n: u32, a: u16, span: u16, out: &mut [u64]) {
+    range_width_bytes::<2>(packed, n, out, |b| {
+        u16::from_le_bytes(b).wrapping_sub(a) <= span
     });
 }
 #[inline]
 pub(crate) fn range_width_u32(packed: &[u8], n: u32, a: u32, span: u32, out: &mut [u64]) {
-    range_width_scan(n, out, |idx| {
-        let o = idx * 4;
-        u32::from_le_bytes([packed[o], packed[o + 1], packed[o + 2], packed[o + 3]]).wrapping_sub(a)
-            <= span
+    range_width_bytes::<4>(packed, n, out, |b| {
+        u32::from_le_bytes(b).wrapping_sub(a) <= span
     });
 }
 #[inline]
 pub(crate) fn range_width_u64(packed: &[u8], n: u32, a: u64, span: u64, out: &mut [u64]) {
-    range_width_scan(n, out, |idx| {
-        let o = idx * 8;
-        u64::from_le_bytes([
-            packed[o],
-            packed[o + 1],
-            packed[o + 2],
-            packed[o + 3],
-            packed[o + 4],
-            packed[o + 5],
-            packed[o + 6],
-            packed[o + 7],
-        ])
-        .wrapping_sub(a)
-            <= span
+    range_width_bytes::<8>(packed, n, out, |b| {
+        u64::from_le_bytes(b).wrapping_sub(a) <= span
     });
 }
 fn unpack_block(src: &[u8], bits: u32, cnt: u32, out: &mut [u64; BLOCK as usize]) {
@@ -67,26 +67,19 @@ fn unpack_block(src: &[u8], bits: u32, cnt: u32, out: &mut [u64; BLOCK as usize]
         for (i, slot) in out.iter_mut().take(cnt as usize).enumerate() {
             let bitpos = i * (bits as usize);
             let byte = bitpos >> 3;
-            let w = u64::from_le_bytes([
-                p[byte],
-                p[byte + 1],
-                p[byte + 2],
-                p[byte + 3],
-                p[byte + 4],
-                p[byte + 5],
-                p[byte + 6],
-                p[byte + 7],
-            ]);
-            *slot = (w >> (bitpos & 7)) & mask;
+            let Ok(arr) = <[u8; 8]>::try_from(&p[byte..byte + 8]) else {
+                continue;
+            };
+            *slot = (u64::from_le_bytes(arr) >> (bitpos & 7)) & mask;
         }
     } else {
         for (i, slot) in out.iter_mut().take(cnt as usize).enumerate() {
             let bitpos = i * (bits as usize);
             let byte = bitpos >> 3;
-            let mut arr = [0u8; 16];
-            arr.copy_from_slice(&p[byte..byte + 16]);
-            let w = u128::from_le_bytes(arr);
-            *slot = ((w >> (bitpos & 7)) as u64) & mask;
+            let Ok(arr) = <[u8; 16]>::try_from(&p[byte..byte + 16]) else {
+                continue;
+            };
+            *slot = ((u128::from_le_bytes(arr) >> (bitpos & 7)) as u64) & mask;
         }
     }
 }

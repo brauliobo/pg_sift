@@ -38,7 +38,6 @@ use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_key_plan_try, sift_f2d_lazy_granule_load_try, sift_f2d_pin_daymask_try,
     sift_f2d_pin_exc_try, sift_f2d_pin_zones_try, sift_f2d_pred_sets_new, sift_f2d_prune_leaves,
     sift_f2d_router_part_ngranules, sift_f2d_skip_open_try, sift_f2d_skip_probe_kind_try,
-    sift_f2d_skip_query_try,
 };
 use crate::f2::storage::root::stor::{
     sift_f2d_col_rel_schema, sift_f2d_f2_rel, sift_f2d_mask_and_gran,

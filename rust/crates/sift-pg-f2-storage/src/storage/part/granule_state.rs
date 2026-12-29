@@ -15,7 +15,6 @@ use sift_f2_part::granule_state::{
     SIFT_GRANULE_STATE_VERSION, SIFT_GRANULE_STATE_VERSION_LEGACY, SIFT_GSTATE_EXACT_DIGEST,
     SIFT_GSTATE_HASH_SEED0, SIFT_GSTATE_HASH_SEED1, SIFT_GSTATE_HDR_KNOWN, SIFT_GSTATE_KNOWN,
 };
-use sift_pg_base::host_result;
 #[cfg(not(feature = "testing"))]
 #[inline]
 fn f2d_phase_visit(_which: i32) {}
@@ -358,6 +357,5 @@ pub unsafe fn sift_rs_granule_state_read(
 pub unsafe fn sift_rs_granule_state_ensure_compat(
     rel: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_f2d_ensure_gstate_compat_try(rel)) }?;
-    Ok(())
+    unsafe { sift_f2d_ensure_gstate_compat_try(rel) }
 }

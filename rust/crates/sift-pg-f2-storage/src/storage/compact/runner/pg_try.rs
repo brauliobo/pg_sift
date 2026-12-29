@@ -1,6 +1,4 @@
-use crate::f2::storage::abi::base::{
-    CExtent, CGranuleDesc, sift_f2d_mcxt_delete, sift_f2d_mcxt_switch,
-};
+use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, sift_f2d_mcxt_delete};
 pub use crate::f2::storage::abi::consts::{
     PG_EXCLUSIVE_LOCK, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE, SIFT_PART_COMPACT,
 };
@@ -386,22 +384,7 @@ pub unsafe fn run_pg_call_out<R: Copy, F: FnOnce() -> Result<R, SiftError>>(
     }
 }
 /* ---- RAII Drop guards ---- */
-pub(crate) struct McxtSwitchGuard {
-    prev: *mut HostMemCtx,
-}
-impl McxtSwitchGuard {
-    pub(crate) unsafe fn switch(cx: *mut HostMemCtx) -> Self {
-        let prev = unsafe { sift_f2d_mcxt_switch(cx) };
-        Self { prev }
-    }
-}
-impl Drop for McxtSwitchGuard {
-    fn drop(&mut self) {
-        if !self.prev.is_null() {
-            unsafe { sift_f2d_mcxt_switch(self.prev) };
-        }
-    }
-}
+pub(crate) use sift_pg_base::pg::PgMcxtGuard as McxtSwitchGuard;
 #[derive(Debug)]
 pub struct McxtOwnedGuard {
     pub(crate) cx: *mut HostMemCtx,

@@ -1,10 +1,12 @@
-use crate::f2::storage::abi::base::{
-    CDv, CGranuleDesc, CPartBuf, CPartDesc, CRowVer, CSecDirEntry,
-};
+use crate::f2::storage::abi::base::{CGranuleDesc, CPartBuf, CSecDirEntry};
 pub use crate::pg::externs::sift_r3_host_read_next_fxid;
+#[inline]
+pub unsafe fn sift_f2d_read_next_fxid() -> u64 {
+    unsafe { sift_r3_host_read_next_fxid() }
+}
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
 #[inline]
 pub unsafe fn sift_f2d_hash_bytes_ext(data: *const u8, len: c_int, seed: u64) -> u64 {
     unsafe { crate::c::sift_host_hash_bytes_ext(data, len.max(0) as usize, seed) }
@@ -15,10 +17,6 @@ pub use crate::f2::storage::part::base::read::sift_r3_part_read_section as sift_
 pub use crate::f2::storage::part::base::read::sift_r3_part_read_section_bytes as sift_f2d_part_read_sec_bytes_try;
 pub use crate::f2::storage::part::base::read::sift_r3_part_read_section_kept as sift_f2d_part_read_sec_kept_try;
 pub use crate::f2::storage::part::base::sift_r3_part_open_desc as sift_f2d_part_open_desc_try;
-#[inline]
-pub unsafe fn sift_f2d_read_next_fxid() -> u64 {
-    unsafe { sift_r3_host_read_next_fxid() }
-}
 #[inline]
 pub unsafe fn sift_f2d_page_init_packed(page: *mut u8) {
     unsafe {
@@ -110,59 +108,8 @@ pub unsafe fn sift_f2d_part_granule_dir_try(
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_part_read_vers_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    dir: *const CGranuleDesc,
-    g: u32,
-    out_ptr: &mut *mut CRowVer,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut vers = ptr::null_mut();
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(
-                rel, part, dir, g, &mut vers,
-            )
-        })
-    };
-    *out_ptr = vers;
-    st
-}
-#[inline]
-pub unsafe fn sift_f2d_pin_granule_tids_try(
-    rel: *mut HostRel,
-    pin: *mut c_void,
-    g: u32,
-    tids: *mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_granule_tids(rel, pin, g, tids)
-        })
-    }
-}
-#[inline]
 pub unsafe fn sift_f2d_cache_room(bytes: u64) -> bool {
     unsafe { crate::f2::storage::l0::gbuf::sift_cache_room(bytes as usize) }
-}
-#[inline]
-pub unsafe fn sift_f2d_point_dir_open_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    cx: *mut HostMemCtx,
-    out_ptr: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut pd = ptr::null_mut();
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::part::point_dir::sift_rs_point_dir_open(rel, part, cx, &mut pd)
-        })
-    };
-    *out_ptr = pd.cast();
-    st
 }
 pub use crate::f2::storage::l0::ops::href::sift_r3_l0h_xid_fxid_at as sift_f2d_xid_fxid_at;
 #[inline]
@@ -176,26 +123,6 @@ pub unsafe fn sift_f2d_xid_horizon_status(hc: *mut c_void, xid: u32) -> c_int {
 #[inline]
 pub unsafe fn sift_f2d_pdel_idx_build(tids: *const u64, n: c_int) -> *mut c_void {
     unsafe { crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_build(tids, n).cast() }
-}
-#[inline]
-pub unsafe fn sift_f2d_dv_read_try(
-    rel: *mut HostRel,
-    desc: *const CPartDesc,
-    _part_id: u32,
-    grows: *const u16,
-    out_dv: &mut *mut CDv,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let (mut slen, mut dv) = (0u32, ptr::null_mut());
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::delvec::sift_r3_dv_read_stream(
-                rel, desc, grows, &mut slen, &mut dv,
-            )
-        })
-    };
-    *out_dv = dv;
-    st
 }
 pub use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule as sift_f2d_dv_granule;
 /* ---- xform / marks / l0 / root / point_dir / prune / build_tier_anchor direct-Rust hooks ---- */

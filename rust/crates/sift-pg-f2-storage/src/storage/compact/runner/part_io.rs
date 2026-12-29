@@ -75,11 +75,7 @@ pub unsafe fn sift_rs_compact_release_part(
     rel_ext: *mut *mut CExtent,
     nrel: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_f2d_compact_release_part_try(part, rel_ext, nrel, eb)
-        })
-    })
+    unsafe { sift_f2d_compact_release_part_try(part, rel_ext, nrel) }
 }
 pub unsafe fn sift_compact_preagg_slack(
     parts: *const u8,
@@ -115,9 +111,7 @@ pub unsafe fn sift_rs_compact_release_outputs_dv(
     rel: *mut sift_abi::HostRel,
     out: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::guard::run_host_try(err, |eb| sift_f2d_dv_release_try(rel, out, eb))
-    })
+    unsafe { crate::f2::storage::l0::delvec::sift_r3_dv_release(rel, out.cast()) }
 }
 pub unsafe fn sift_compact_release_outputs(
     p_0: *mut sift_abi::HostRel,

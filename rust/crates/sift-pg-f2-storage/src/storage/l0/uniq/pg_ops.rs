@@ -1,6 +1,6 @@
 use crate::c::sift_host_free;
 use crate::f2::storage::abi::base::CColValue;
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
 use crate::f2::storage::build::du::{DeleteMetadata, UniqueIndex, WriteDeletes, reset_mcxt};
 use crate::f2::storage::l0::uniq::pg::{
@@ -24,6 +24,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
+use sift_pg_base::pg::PgMcxtGuard;
 pub unsafe fn sift_r3_uniq_insert_state_try(
     index: *mut HostRel,
     info: *mut sift_abi::PgIndexInfo,
@@ -35,9 +36,8 @@ pub unsafe fn sift_r3_uniq_insert_state_try(
         if u.is_null() {
             let ii_cx = ir.context;
             let has_exprs = ir.mode != 0;
-            let old = sift_r3_mcxt_current();
-            sift_r3_mcxt_switch(ii_cx.cast());
-            let init_res = (|| -> Result<*mut c_void, SiftError> {
+            u = {
+                let _mcxt = PgMcxtGuard::switch(ii_cx.cast());
                 let mut ar = sift_pg_base::req!(UniqueIndex; mode: 5, index: ii_cx.cast(), value: size_of::<UniqueInsert>() as u64);
                 ar.executor_result()?;
                 let ui = ar.heap.cast::<UniqueInsert>();
@@ -58,10 +58,8 @@ pub unsafe fn sift_r3_uniq_insert_state_try(
                     info,
                     estate: estate.cast(),
                 };
-                Ok(ui.cast())
-            })();
-            sift_r3_mcxt_switch(old);
-            u = init_res?;
+                ui.cast()
+            };
             let mut sr =
                 sift_pg_base::req!(DeleteMetadata; kind: 3, relation: info.cast(), state: u.cast());
             sr.inspect(8);

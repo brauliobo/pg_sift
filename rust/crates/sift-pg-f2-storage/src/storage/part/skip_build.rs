@@ -129,31 +129,22 @@ unsafe fn row_hash(c: &CColIn, r: usize) -> u64 {
         skip_hash_bytes(str_at(c, r))
     }
 }
+#[inline]
+unsafe fn opt_add<T>(p: *const T, n: usize) -> *const T {
+    if p.is_null() { p } else { unsafe { p.add(n) } }
+}
 fn colin_slice(c: &CColIn, from: usize) -> CColIn {
     unsafe {
-        let mut s = *c;
-        if !s.i.is_null() {
-            s.i = s.i.add(from);
+        CColIn {
+            i: opt_add(c.i, from),
+            f: opt_add(c.f, from),
+            s: opt_add(c.s, from),
+            slen: opt_add(c.slen, from),
+            isnull: opt_add(c.isnull, from),
+            tag: opt_add(c.tag, from),
+            dcode: opt_add(c.dcode, from),
+            ..*c
         }
-        if !s.f.is_null() {
-            s.f = s.f.add(from);
-        }
-        if !s.s.is_null() {
-            s.s = s.s.add(from);
-        }
-        if !s.slen.is_null() {
-            s.slen = s.slen.add(from);
-        }
-        if !s.isnull.is_null() {
-            s.isnull = s.isnull.add(from);
-        }
-        if !s.tag.is_null() {
-            s.tag = s.tag.add(from);
-        }
-        if !s.dcode.is_null() {
-            s.dcode = s.dcode.add(from);
-        }
-        s
     }
 }
 fn distinct_hashes(b: &mut Builder, c: &CColIn, n: usize, cap: usize) -> usize {

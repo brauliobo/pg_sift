@@ -13,7 +13,6 @@ use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry, CSiftRowBuf,
 };
 use crate::f2::storage::build::compact_hooks::{ScratchCx, open_maint_part};
-use crate::f2::storage::build::hooks::sift_f2d_dv_read_try;
 use crate::f2::storage::build::pruning_hooks::{
     read_col_meta_page, sift_f2d_compact_release_part_try,
 };
@@ -424,7 +423,9 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         for i in 0..n_us {
             let d = &*at[i];
             res.rows_in += d.nrows;
-            let st = sift_f2d_compact_release_part_try(src[i].cast(), rel_ext, nrel, err);
+            let st = crate::guard::run_ffi(err, || {
+                sift_f2d_compact_release_part_try(src[i].cast(), rel_ext, nrel)
+            });
             sift_pg_base::try_status!(st);
             let mut dir = ptr::null_mut();
             let st = sift_f2d_part_granule_dir_try(rel, src[i].cast(), &mut dir, err);
@@ -433,14 +434,16 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             let grows: Vec<u16> = (0..ng as usize).map(|g| (*dir.add(g)).nrows).collect();
             let mut dv = ptr::null_mut();
             if d.dv_blk != INVALID_BLOCK_NUMBER {
-                let st = sift_f2d_dv_read_try(
-                    rel,
-                    at[i].cast(),
-                    part_id as u32,
-                    grows.as_ptr(),
-                    &mut dv,
-                    err,
-                );
+                let mut slen = 0u32;
+                let st = crate::guard::run_ffi(err, || {
+                    crate::f2::storage::l0::delvec::sift_r3_dv_read_stream(
+                        rel,
+                        at[i].cast(),
+                        grows.as_ptr(),
+                        &mut slen,
+                        &mut dv,
+                    )
+                });
                 sift_pg_base::try_status!(st);
             }
             dvin.push(CDvJoinIn {

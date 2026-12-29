@@ -4,8 +4,7 @@ use crate::f2::storage::abi::base::{
     sift_f2d_col_def_store, sift_f2d_col_def_type, sift_f2d_daymask_open_into,
     sift_f2d_dyn_deserialize_in_try, sift_f2d_part_classify_exc_try, sift_f2d_part_granule_dir_try,
     sift_f2d_part_read_sec_kept_try, sift_f2d_part_read_sec_try, sift_f2d_part_section,
-    sift_f2d_pin_open_scan_try, sift_f2d_pin_sync_growth, sift_f2d_point_dir_open_try,
-    sift_f2d_range_zone_read_try,
+    sift_f2d_pin_open_scan_try, sift_f2d_pin_sync_growth, sift_f2d_range_zone_read_try,
 };
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
 use core::ffi::{c_int, c_void};
@@ -250,11 +249,8 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
                 }
                 let ent = &mut *cache.add(idx);
                 if (ent.flags & EXC_CLS_LOADED) == 0 {
-                    let gdir = pr.gdir.cast_const();
-                    let mut tm = 0u16;
-                    let fl = sift_pg_base::guard::host_out(0u8, |output, eb| {
-                        sift_f2d_part_classify_exc_try(rel, part, gdir, g, col, &mut tm, output, eb)
-                    })?;
+                    let (tm, fl) =
+                        sift_f2d_part_classify_exc_try(rel, part, pr.gdir.cast_const(), g, col)?;
                     *ent = ExcClassEntry {
                         tag_mask: tm,
                         flags: fl,
@@ -272,14 +268,11 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
             host_result!(sift_f2d_part_granule_dir_try(rel, part, &mut owned_gdir))?;
             owned_gdir.cast_const()
         };
-        let mut tm = 0u16;
-        let mut fl = 0u8;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2d_part_classify_exc_try(rel, part, gdir, g, col, &mut tm, &mut fl, &mut eb);
+        let cls_res = sift_f2d_part_classify_exc_try(rel, part, gdir, g, col);
         if !owned_gdir.is_null() {
             pg_free(owned_gdir.cast::<u8>());
         }
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let (tm, fl) = cls_res?;
         let cls = ExcClassEntry {
             tag_mask: tm,
             flags: fl,
@@ -357,9 +350,7 @@ unsafe fn classify_exc_lazy(
     if gdir.is_null() {
         unsafe { host_result!(sift_f2d_part_granule_dir_try(rel, part, gdir)) }?;
     }
-    let (tm, fl) = sift_pg_base::guard::host_out((0u16, 0u8), |(tm, fl), eb| unsafe {
-        sift_f2d_part_classify_exc_try(rel, part, *gdir, granule, col, tm, fl, eb)
-    })?;
+    let (tm, fl) = unsafe { sift_f2d_part_classify_exc_try(rel, part, *gdir, granule, col)? };
     Ok(ExcClassEntry {
         tag_mask: tm,
         flags: fl,
@@ -540,10 +531,14 @@ pub unsafe fn sift_rs_f2_pin_point(
         let pin_p = pin.cast::<CSiftF2PartPin>();
         if !(*pin_p).point_read {
             let (part, cx) = ((*pin_p).part.cast::<u8>(), (*pin_p).cx);
-            let p = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_f2d_point_dir_open_try(rel, part.cast(), cx, output, eb)
-            })?;
-            (*pin_p).point = p;
+            let mut pd = ptr::null_mut();
+            crate::f2::storage::part::point_dir::sift_rs_point_dir_open(
+                rel,
+                part.cast(),
+                cx,
+                &mut pd,
+            )?;
+            (*pin_p).point = pd.cast();
             (*pin_p).point_read = true;
             sift_f2d_pin_sync_growth(pin.cast());
         }

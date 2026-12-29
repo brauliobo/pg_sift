@@ -144,27 +144,21 @@ fn build_run_recs(dels: *const CStageDel, run: &DelRun, top_xid: u32) -> Vec<CPe
     out
 }
 unsafe fn sort_dels(dels: *mut CStageDel, n: c_int) {
-    let _ = unsafe {
-        crate::guard::run_ffi(ptr::null_mut(), || {
-            crate::storage::l0::ops::stage::flush::sift_rs_stage_sort_dels(dels, n)
-        })
-    };
+    let _ = unsafe { crate::storage::l0::ops::stage::flush::sift_rs_stage_sort_dels(dels, n) };
 }
 unsafe fn find_del_run(dels: *const CStageDel, n: c_int, p: &CStagePart) -> DelRun {
     let (mut from, mut to, mut nupd) = (0, 0, 0);
     let _ = unsafe {
-        crate::guard::run_ffi(ptr::null_mut(), || {
-            crate::storage::l0::ops::stage::flush::sift_rs_stage_find_del_run(
-                dels,
-                n,
-                -1,
-                p.key_lo.as_ptr(),
-                p.key_hi.as_ptr(),
-                &mut from,
-                &mut to,
-                &mut nupd,
-            )
-        })
+        crate::storage::l0::ops::stage::flush::sift_rs_stage_find_del_run(
+            dels,
+            n,
+            -1,
+            p.key_lo.as_ptr(),
+            p.key_hi.as_ptr(),
+            &mut from,
+            &mut to,
+            &mut nupd,
+        )
     };
     DelRun {
         from: from as usize,

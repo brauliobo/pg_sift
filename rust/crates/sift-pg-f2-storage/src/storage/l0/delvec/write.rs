@@ -92,11 +92,7 @@ fn kind_of(g: &CDvGran) -> u16 {
 fn palette_of(g: &CDvGran, uniq: &mut [CDvXmaxEntry; SIFT_DVG_RLE_MAX_UNIQ + 2]) -> usize {
     let mut u = 0usize;
     for &xr in unsafe { sift_pg_base::guard::opt_slice(g.xmax, g.ndead as usize) } {
-        let mut k = 0;
-        while k < u && uniq[k] != xr {
-            k += 1;
-        }
-        if k == u {
+        if !uniq[..u].contains(&xr) {
             if u > SIFT_DVG_RLE_MAX_UNIQ {
                 return u;
             }

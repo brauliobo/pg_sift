@@ -5,11 +5,10 @@ use crate::f2::storage::abi::structs::{
 };
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_F2_FMT_2_4;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::digest::CompactLineageGran;
 use sift_f2_wire::transform_log::SiftTransformState;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result_out;
 const SIFT_GSTATE_HASH_SEED0: u64 = 0x9E37_79B9_7F4A_7C15;
 const SIFT_GSTATE_HASH_SEED1: u64 = 0xBF58_476D_1CE4_E5B9;
@@ -46,33 +45,11 @@ pub struct CGranuleState {
 }
 const _: () = assert!(core::mem::size_of::<CTransformColDigest>() == 24);
 const _: () = assert!(core::mem::size_of::<CGranuleState>() == 56);
+use crate::f2::storage::build::delta_hooks::{sift_f2d_cd_att_bit, sift_f2d_f24_ext_write_allowed};
 use crate::f2::storage::build::hooks::sift_f2d_hash_bytes_ext;
 use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_meta_resolve_minor_try, sift_f2d_rowbuf_to_col_in,
 };
-#[inline]
-pub(crate) unsafe fn sift_f2d_granule_state_serialize_cols_try(
-    entries: *const c_void,
-    nentries: u32,
-    cols: *const CTransformColDigest,
-    ncols: u32,
-    hdr_flags: u16,
-    out_ptr: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::build::pruning_hooks::sift_f2d_granule_state_serialize_cols_try(
-            entries,
-            nentries,
-            cols.cast(),
-            ncols,
-            hdr_flags,
-            out_ptr,
-            err,
-        )
-    }
-}
-use crate::f2::storage::build::delta_hooks::{sift_f2d_cd_att_bit, sift_f2d_f24_ext_write_allowed};
 use crate::f2::storage::root::stor::{sift_f2d_store_delta_attnum, sift_f2d_store_open_try};
 #[inline]
 fn digest_mix(h0: &mut u64, h1: &mut u64, data: *const u8, len: c_int) {
@@ -460,14 +437,16 @@ pub unsafe fn sift_rs_xform_build_folded_gs(
         if entries.is_empty() {
             return Ok(());
         }
-        host_result!(sift_f2d_granule_state_serialize_cols_try(
+        let mut len = 0u64;
+        crate::f2::storage::part::granule_state::sift_rs_granule_state_serialize_cols(
             entries.as_ptr().cast(),
             entries.len() as u32,
-            cols_buf.as_ptr(),
+            cols_buf.as_ptr().cast(),
             cols_buf.len() as u32,
             SIFT_GSTATE_HDR_FOLDED,
-            out_ptr
-        ))?;
+            &mut len,
+            out_ptr,
+        )?;
         Ok(())
     }
 }

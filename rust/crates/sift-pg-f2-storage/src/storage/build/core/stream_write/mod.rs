@@ -13,7 +13,6 @@ pub(super) unsafe fn begin_preagg_with_plan(
     unsafe { *w.pa() = sift_r3_bs_preagg_begin_try(*w.rel(), plan.cast(), *w.pa_cap())? };
     Ok(())
 }
-use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CColIn, CPartBuf, CPendDelRec};
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleIn, sift_f2d_gran_part_buf_reset};
 use crate::f2::storage::abi::granule_gp::{
@@ -45,7 +44,7 @@ use crate::f2::storage::codec::p1::{
     CBuildSharedCodecs, rowbuf_values, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os,
     sift_r3_p1_preagg_v2_plan_try,
 };
-use crate::f2::storage::common::{err_from_buf, scope_alloc, scope_free, status_from_eb};
+use crate::f2::storage::common::{scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::{
     CGranuleSummaryState, SIFT_GDESC_HAS_PREAGG, SIFT_GDESC_PREAGG_SKIP, SIFT_PROMO_NONE,
 };

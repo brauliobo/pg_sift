@@ -71,7 +71,7 @@ use crate::f2::storage::build::delta_hooks::{
 use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
 use crate::f2::storage::build::metadata_hooks::sift_f2d_xid_horizon_next;
 use crate::f2::storage::build::pruning_hooks::{
-    sift_f2d_compact_release_part_try, sift_f2d_dv_release_try, sift_f2d_mf_find_key_try,
+    sift_f2d_compact_release_part_try, sift_f2d_mf_find_key_try,
 };
 use crate::f2::storage::root::stor::{
     sift_f2d_compact_drop_cols_wide_try, sift_f2d_compact_drop_row_wide_try,

@@ -105,6 +105,315 @@ pub(super) fn scan_dv_mask64<T>(
         })
     }
 }
+pub(super) fn scan_lazy_granule_open_desc(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    g: u32,
+    gd: *const CGranuleDesc,
+    lg: *mut super::types::CSiftLazyGranule,
+) -> Result<(), SiftError> {
+    unsafe { pg_try(move || sift_lazy_granule_open_desc(rel, part, g, gd, lg.cast())) }
+}
+pub(super) fn scan_pin_zones(
+    rel: *mut sift_abi::HostRel,
+    pin: *mut crate::f2::storage::abi::structs::CSiftF2PartPin,
+    col: c_int,
+) -> Result<*const crate::f2::storage::l0::zone_verdict::SiftZone, SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::root::trampolines::sift_f2_pin_zones(rel, pin.cast(), col).cast()
+        })
+    }
+}
+pub(super) fn scan_pin_tidx(
+    rel: *mut sift_abi::HostRel,
+    pin: *mut crate::f2::storage::abi::structs::CSiftF2PartPin,
+) -> Result<*const c_void, SiftError> {
+    unsafe {
+        pg_try(move || crate::f2::storage::l0::gbuf::gbuf::sift_f2_pin_tidx(rel, pin.cast()).cast())
+    }
+}
+pub(super) fn scan_pin_dv_granule(
+    rel: *mut sift_abi::HostRel,
+    pin: *mut crate::f2::storage::abi::structs::CSiftF2PartPin,
+    g: u32,
+) -> Result<*const c_void, SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::l0::gbuf::dv::sift_f2_pin_dv_granule(rel, pin.cast(), g).cast()
+        })
+    }
+}
+pub(super) fn scan_zones_exclude(
+    rel: *mut sift_abi::HostRel,
+    s: *mut sift_abi::HostF2Scan,
+    schema: *const sift_pg_table::types::CSiftColSchema,
+    pin: *mut crate::f2::storage::abi::structs::CSiftF2PartPin,
+    g: u32,
+    nrows: u32,
+    exc: *const crate::f2::storage::abi::base::CVariantExcSummary,
+    nexc: c_int,
+) -> Result<bool, SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::host::sift_f2_zones_exclude(
+                rel,
+                s,
+                schema.cast(),
+                pin.cast(),
+                g,
+                nrows,
+                exc.cast_mut().cast(),
+                nexc,
+            )
+        })
+    }
+}
+pub(super) fn scan_dyn_prune_granule(
+    rel: *mut sift_abi::HostRel,
+    s: *mut sift_abi::HostF2Scan,
+    schema: *const sift_pg_table::types::CSiftColSchema,
+    pin: *mut crate::f2::storage::abi::structs::CSiftF2PartPin,
+    g: u32,
+    gm: *const c_void,
+) -> Result<c_int, SiftError> {
+    unsafe {
+        pg_try(move || {
+            let info = CScanPgInfo::load(s);
+            crate::f2::storage::store::scan_rows::sift_f2_dyn_prune_granule(
+                rel,
+                schema,
+                pin,
+                info.dyn_preds.cast(),
+                info.ndyn_preds,
+                g,
+                gm.cast(),
+                false,
+            )
+        })
+    }
+}
+pub(super) fn scan_call_part_sink(
+    s: *mut sift_abi::HostF2Scan,
+    desc: *const crate::f2::storage::abi::structs::CSiftPartDesc,
+    clean: bool,
+) -> Result<bool, SiftError> {
+    unsafe {
+        pg_try(move || {
+            let info = CScanPgInfo::load(s);
+            let mut tids_unneeded = info.flag(FLG_TIDS_UNNEEDED);
+            let r = sift_f2_call_part_sink(s, desc.cast(), clean, &mut tids_unneeded);
+            sift_scan_pg_set(s, 1, usize::from(tids_unneeded));
+            r
+        })
+    }
+}
+pub(super) fn scan_point(
+    rel: *mut sift_abi::HostRel,
+    s: *mut sift_abi::HostF2Scan,
+    schema: *const sift_pg_table::types::CSiftColSchema,
+    pin: *mut crate::f2::storage::abi::structs::CSiftF2PartPin,
+    patched: bool,
+    pc: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    unsafe { pg_try(move || sift_f2_scan_point(rel, s, schema.cast(), pin.cast(), patched, pc)) }
+}
+pub(super) fn scan_pin_hold(
+    rel: *mut sift_abi::HostRel,
+    desc: *const crate::f2::storage::abi::structs::CSiftPartDesc,
+    part_id: u32,
+) -> Result<*mut crate::f2::storage::abi::structs::CSiftF2PartPin, SiftError> {
+    unsafe {
+        pg_try(move || {
+            let pin =
+                crate::f2::storage::root::trampolines::sift_f2_scan_pin(rel, desc.cast(), part_id);
+            sift_f2_pin_hold(pin.cast()).cast()
+        })
+    }
+}
+pub(super) fn scan_maint_note_part(
+    rel: *mut sift_abi::HostRel,
+    e: *const crate::f2::storage::abi::structs::CSiftPartitionEntry,
+) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::compact::runner::vac::maint_api::sift_f2_maint_note_parts(
+                rel, e, 1, false,
+            );
+        })
+    }
+}
+pub(super) fn scan_pending_index_head(
+    rel: *mut sift_abi::HostRel,
+    part_id: u64,
+    pd_head: u32,
+    snap: *mut sift_abi::HostSnap,
+    staged_px: *const sift_abi::HostPendingIndex,
+) -> Result<*mut sift_abi::HostPendingIndex, SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::root::entry::sift_f2_pending_index_head(
+                rel, part_id, pd_head, snap, staged_px,
+            )
+            .cast()
+        })
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) fn scan_decode_view(
+    schema: *const sift_pg_table::types::CSiftColSchema,
+    gv: *const crate::f2::storage::abi::granule::CGranuleView,
+    views: *mut crate::f2::storage::abi::structs::CColView,
+    leaf: c_int,
+    n: c_int,
+    want_dict: bool,
+    want_payloads: bool,
+    rows: *const u16,
+    nrows: c_int,
+) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            let vslot = views.add(leaf as usize);
+            if (*vslot).isnull.is_null() {
+                let col_def = (*schema).cols.add(leaf as usize);
+                *vslot = crate::f2::storage::root::view::sift_f2_decode_view(
+                    col_def.cast(),
+                    gv.cast_mut(),
+                    leaf,
+                    n,
+                    want_dict,
+                    rows,
+                    nrows,
+                );
+            }
+            if want_payloads {
+                crate::f2::storage::root::view::sift_f2_decode_payloads(gv.cast_mut(), leaf, vslot);
+            }
+        })
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) fn scan_decode_views(
+    s: *mut sift_abi::HostF2Scan,
+    schema: *const sift_pg_table::types::CSiftColSchema,
+    gv: *const crate::f2::storage::abi::granule::CGranuleView,
+    decided: Option<*const bool>,
+    n: c_int,
+    rows: *const u16,
+    nrows: c_int,
+    views: *mut crate::f2::storage::abi::structs::CColView,
+) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            if let Some(dec) = decided {
+                crate::host::sift_f2_scan_decode_pred_views(
+                    s,
+                    schema.cast(),
+                    gv.cast(),
+                    dec,
+                    n,
+                    rows,
+                    nrows,
+                    views.cast(),
+                );
+            } else {
+                crate::host::sift_f2_scan_decode_payload_views(
+                    s,
+                    schema.cast(),
+                    gv.cast(),
+                    n,
+                    rows,
+                    nrows,
+                    views.cast(),
+                );
+            }
+        })
+    }
+}
+pub(super) fn scan_granule_tids_head(
+    gv: *const crate::f2::storage::abi::granule::CGranuleView,
+    n: c_int,
+    out: *mut u64,
+) -> Result<(), SiftError> {
+    unsafe { pg_try(move || sift_granule_tids_head(gv.cast(), n, out)) }
+}
+pub(super) fn scan_sink_verdict(
+    s: *mut sift_abi::HostF2Scan,
+    verdict: c_int,
+    live: *mut u64,
+    maybe: *mut u64,
+    r: c_int,
+) -> Result<(), SiftError> {
+    unsafe { pg_try(move || sift_f2_sink_verdict(s, verdict, live, maybe, r)) }
+}
+pub(super) fn scan_part_open_desc(
+    rel: *mut sift_abi::HostRel,
+    desc: *const crate::f2::storage::abi::structs::CSiftPartDesc,
+    part_id: u32,
+) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::part::base::api::sift_part_open_desc(rel, desc.cast(), part_id)
+        })
+    }
+}
+pub(super) fn scan_part_read_gdesc(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    g: u32,
+) -> Result<CGranuleDesc, SiftError> {
+    unsafe { pg_try(move || sift_part_read_gdesc(rel, part, g)) }
+}
+pub(super) fn scan_pin_is_cached(
+    rel: *mut sift_abi::HostRel,
+    desc: *const crate::f2::storage::abi::structs::CSiftPartDesc,
+) -> Result<bool, SiftError> {
+    unsafe {
+        pg_try(move || {
+            let st = crate::f2::storage::store::sift_f2_store_open(rel);
+            crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_is_cached(rel, st, desc.cast())
+        })
+    }
+}
+pub(super) fn scan_seed_filter(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    desc: *const crate::f2::storage::abi::structs::CSiftPartDesc,
+    s: *mut sift_abi::HostF2Scan,
+) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            let info = CScanPgInfo::load(s);
+            crate::f2::storage::part::marks::sift_f2_seed_filter(
+                rel,
+                part,
+                desc.cast(),
+                info.preds,
+                info.npreds,
+                info.lf_ptr,
+            );
+        })
+    }
+}
+pub(super) fn scan_point_cands_verify(
+    s: *mut sift_abi::HostF2Scan,
+    gv: *const crate::f2::storage::abi::granule::CGranuleView,
+    cand: *mut u16,
+    ncand: c_int,
+) -> Result<(c_int, c_int), SiftError> {
+    unsafe {
+        pg_try(move || {
+            let info = CScanPgInfo::load(s);
+            let n = crate::f2::storage::part::point_dir::candidates::sift_point_cands_verify(
+                info.cands.cast(),
+                gv.cast(),
+                cand,
+                ncand,
+            );
+            (n, (*info.cands).pred_idx)
+        })
+    }
+}
 pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), SiftError> {
     let ap: *mut CScanOp = a;
     unsafe {
@@ -163,57 +472,6 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                         )
                     };
                 }
-                10 => {
-                    sift_lazy_granule_open_desc(a.rel, a.part, a.g, a.p0.cast(), a.lg.cast());
-                }
-                12 => {
-                    a.p0 = if a.k >= 0 {
-                        crate::f2::storage::root::trampolines::sift_f2_pin_zones(
-                            a.rel,
-                            a.pin.cast(),
-                            a.k,
-                        )
-                        .cast_mut()
-                        .cast()
-                    } else if a.k == -1 {
-                        crate::f2::storage::l0::gbuf::gbuf::sift_f2_pin_tidx(a.rel, a.pin.cast())
-                            .cast_mut()
-                            .cast()
-                    } else {
-                        crate::f2::storage::l0::gbuf::dv::sift_f2_pin_dv_granule(
-                            a.rel,
-                            a.pin.cast(),
-                            a.g,
-                        )
-                        .cast_mut()
-                        .cast()
-                    };
-                }
-                13 => {
-                    a.b0 = crate::host::sift_f2_zones_exclude(
-                        a.rel,
-                        a.s,
-                        a.schema.cast(),
-                        a.pin.cast(),
-                        a.g,
-                        a.u0 as u32,
-                        a.p0,
-                        a.n,
-                    );
-                }
-                14 => {
-                    let info = CScanPgInfo::load(a.s);
-                    a.n = crate::f2::storage::store::scan_rows::sift_f2_dyn_prune_granule(
-                        a.rel,
-                        a.schema,
-                        a.pin,
-                        info.dyn_preds.cast(),
-                        info.ndyn_preds,
-                        a.g,
-                        a.p0.cast(),
-                        false,
-                    );
-                }
                 15 => {
                     sift_f2_prefetch_window(
                         a.rel,
@@ -269,16 +527,6 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                         );
                     }
                 }
-                22 => {
-                    let info = CScanPgInfo::load(a.s);
-                    let mut tids_unneeded = info.flag(FLG_TIDS_UNNEEDED);
-                    a.b0 = sift_f2_call_part_sink(a.s, a.desc.cast(), a.b1, &mut tids_unneeded);
-                    sift_scan_pg_set(a.s, 1, usize::from(tids_unneeded));
-                }
-                23 => {
-                    a.p0 =
-                        sift_f2_scan_point(a.rel, a.s, a.schema.cast(), a.pin.cast(), a.b0, a.p1);
-                }
                 24 => {
                     a.b0 = if a.b2 {
                         sift_f2_part_dicts_answer(a.rel, a.s, a.e.cast(), a.b1, a.pin.cast(), a.px)
@@ -331,14 +579,6 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                         );
                     }
                 }
-                27 => {
-                    let pin = crate::f2::storage::root::trampolines::sift_f2_scan_pin(
-                        a.rel,
-                        a.desc.cast(),
-                        (*a.e).part_id as u32,
-                    );
-                    a.pin = sift_f2_pin_hold(pin.cast()).cast();
-                }
                 28 => {
                     let f = &*a.f.cast::<CSiftF2Rel>();
                     let rb = crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new(
@@ -385,21 +625,6 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                     )
                     .cast();
                 }
-                32 => {
-                    crate::f2::storage::compact::runner::vac::maint_api::sift_f2_maint_note_parts(
-                        a.rel, a.e, 1, false,
-                    );
-                }
-                33 => {
-                    a.p0 = crate::f2::storage::root::entry::sift_f2_pending_index_head(
-                        a.rel,
-                        (*a.e).part_id,
-                        a.g,
-                        a.snap,
-                        a.px,
-                    )
-                    .cast();
-                }
                 34 => {
                     let cb: unsafe extern "C" fn(
                         *mut sift_abi::HostF2Scan,
@@ -437,50 +662,6 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                     .cast_mut())
                     .cast();
                 }
-                40 => {
-                    let views = a.p0.cast::<crate::f2::storage::abi::structs::CColView>();
-                    let vslot = views.add(a.k as usize);
-                    if (*vslot).isnull.is_null() {
-                        let col_def = (*a.schema).cols.add(a.k as usize);
-                        *vslot = crate::f2::storage::root::view::sift_f2_decode_view(
-                            col_def.cast(),
-                            a.gv,
-                            a.k,
-                            a.n,
-                            a.b0,
-                            a.p1.cast(),
-                            a.g as i32,
-                        );
-                    }
-                    if a.b1 {
-                        crate::f2::storage::root::view::sift_f2_decode_payloads(a.gv, a.k, vslot);
-                    }
-                }
-                41 => {
-                    if a.b0 {
-                        crate::host::sift_f2_scan_decode_pred_views(
-                            a.s,
-                            a.schema.cast(),
-                            a.gv.cast(),
-                            a.p0.cast(),
-                            a.n,
-                            a.p1.cast(),
-                            a.k,
-                            a.p2.cast(),
-                        );
-                    } else {
-                        crate::host::sift_f2_scan_decode_payload_views(
-                            a.s,
-                            a.schema.cast(),
-                            a.gv.cast(),
-                            a.n,
-                            a.p1.cast(),
-                            a.k,
-                            a.p2.cast(),
-                        );
-                    }
-                }
-                42 => sift_granule_tids_head(a.gv.cast(), a.n, a.p0.cast()),
                 43 => {
                     let info = CScanPgInfo::load(a.s);
                     let def = info.flag(super::types::FLG_SINK_DEFERRED);
@@ -553,18 +734,6 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                     } else {
                         0
                     };
-                }
-                46 => sift_f2_sink_verdict(a.s, a.k, a.p0.cast(), a.p1.cast(), a.n),
-                47 => {
-                    a.p0 = crate::f2::storage::part::base::api::sift_part_open_desc(
-                        a.rel,
-                        a.desc.cast(),
-                        (*a.e).part_id as u32,
-                    )
-                    .cast();
-                }
-                48 => {
-                    *a.p0.cast::<CGranuleDesc>() = sift_part_read_gdesc(a.rel, a.part, a.g);
                 }
                 49 => {
                     let info = CScanPgInfo::load(a.s);
@@ -663,14 +832,6 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                         let _ = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, call_old);
                     }
                 }
-                56 => {
-                    let st = crate::f2::storage::store::sift_f2_store_open(a.rel);
-                    a.b0 = crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_is_cached(
-                        a.rel,
-                        st,
-                        a.desc.cast(),
-                    );
-                }
                 57 => {
                     let cb = if a.b0 {
                         super::sparse_run::sift_rs_scan_group_load_leaves as *const u8
@@ -690,28 +851,6 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                         cb.cast(),
                         a.p3,
                     );
-                }
-                58 => {
-                    let info = CScanPgInfo::load(a.s);
-                    crate::f2::storage::part::marks::sift_f2_seed_filter(
-                        a.rel,
-                        a.part,
-                        a.desc.cast(),
-                        info.preds,
-                        info.npreds,
-                        info.lf_ptr,
-                    );
-                }
-                59 => {
-                    let info = CScanPgInfo::load(a.s);
-                    a.n = crate::f2::storage::part::point_dir::candidates::sift_point_cands_verify(
-                        info.cands.cast(),
-                        a.gv.cast(),
-                        a.p0.cast(),
-                        a.n,
-                    );
-                    a.k = (*info.cands).pred_idx;
-                    a.g = (*(*info.cands).pred).col as u32;
                 }
                 _ => {}
             }

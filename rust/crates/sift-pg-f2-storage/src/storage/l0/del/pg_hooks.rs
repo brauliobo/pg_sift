@@ -49,9 +49,7 @@ pub unsafe extern "C" fn sift_pd_xlog_redo(r_ptr: *mut XLogReaderState) {
     }
 }
 fn pd_xlog_damage(msg: &str) -> Result<(), SiftError> {
-    let mut cbuf = Vec::with_capacity(msg.len() + 1);
-    cbuf.extend_from_slice(msg.as_bytes());
-    cbuf.push(0);
+    let cbuf = std::ffi::CString::new(msg).unwrap_or_default();
     let mut r =
         sift_pg_base::req!(WriteDeletes; kind: 9, relation: (cbuf.as_ptr().cast_mut()).cast());
     unsafe { r.pending_result() }
@@ -66,8 +64,8 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
         if len < size_of::<CXlPdAppend>() {
             return pd_xlog_damage(&format!("sift pend_del append record of {len} bytes"));
         }
-        let recs = data.cast::<CXlPdAppend>();
-        let first_is_new = (*recs).is_new;
+        let recs_ptr = data.cast::<CXlPdAppend>();
+        let first_is_new = (*recs_ptr).is_new;
         let npages = if first_is_new > 1 { first_is_new } else { 1 } as usize;
         if npages > MAX_GENERIC_XLOG_PAGES {
             return pd_xlog_damage(&format!("sift pend_del append batch of {npages} pages"));
@@ -78,9 +76,10 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
                 "sift pend_del append batch short ({len} < {hdr_bytes})"
             ));
         }
+        let recs = sift_pg_base::guard::opt_slice(recs_ptr, npages);
         let mut total_held: usize = 0;
-        for i in 0..npages {
-            let held = { (*recs.add(i)).held } as usize;
+        for rec in recs {
+            let held = rec.held as usize;
             if held > SIFT_PEND_DEL_CAP {
                 return pd_xlog_damage(&format!("sift pend_del append held {held} exceeds cap"));
             }
@@ -98,12 +97,11 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
             ));
         }
         let mut enc = data.add(hdr_bytes).cast::<CPendDelRec>();
-        for i in 0..npages {
-            let rec = recs.add(i);
-            let mut br = sift_pg_base::req!(WriteDeletes; kind: 8, mode: i32::from(legacy), oid: i as u32, relation: r_ptr.cast(), snapshot: rec.cast(), page: enc.cast());
+        for (i, rec) in recs.iter().enumerate() {
+            let mut br = sift_pg_base::req!(WriteDeletes; kind: 8, mode: i32::from(legacy), oid: i as u32, relation: r_ptr.cast(), snapshot: core::ptr::from_ref(rec).cast_mut().cast(), page: enc.cast());
 
             br.pending_result()?;
-            enc = enc.add((*rec).held as usize);
+            enc = enc.add(rec.held as usize);
         }
         Ok(())
     }

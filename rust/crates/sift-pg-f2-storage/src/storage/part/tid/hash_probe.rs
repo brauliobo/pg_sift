@@ -214,17 +214,15 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                 let mut filled = 0usize;
                 let build_res = (|| -> Result<(), sift_host::SiftError> {
                     for g in 0..ng {
-                        let old = sift_f2d_mcxt_switch(scratch);
-                        let mut teb = SiftErrBuf::default();
-                        let st = sift_f2d_pin_granule_tids_try(
-                            rel,
-                            pin.cast(),
-                            g,
-                            tids.as_mut_ptr(),
-                            &mut teb,
-                        );
-                        sift_f2d_mcxt_switch(old);
-                        sift_pg_base::pg::error::check_status(st, &teb)?;
+                        {
+                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
+                            crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_granule_tids(
+                                rel,
+                                pin.cast(),
+                                g,
+                                tids.as_mut_ptr(),
+                            )?;
+                        }
                         let gnrows = usize::from((*gdir.add(g as usize)).nrows);
                         for &t in &tids[..gnrows] {
                             *entries.add(filled) = (t << GRANULE_BITS) | u64::from(g);

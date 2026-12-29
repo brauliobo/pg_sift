@@ -110,16 +110,10 @@ pub(crate) unsafe fn scan_run_granule_impl(
             let chunk = (*(*info.cands).pred).col + 1;
             let bytes = super::op_dispatch_ops::scan_lazy_granule_load(rel, lg, &[chunk])?;
             sift_scan_pg_gran_stat(s, GSTAT_BYTES_COMP, bytes);
-            let mut vop = CScanOp {
-                s,
-                gv: &raw mut v,
-                p0: cand.cast_mut().cast(),
-                n: ncand,
-                ..Default::default()
-            };
-            pg_op(59, &mut vop)?;
-            ncand = vop.n;
-            *decided.add(vop.k as usize) = true;
+            let (vn, vk) =
+                super::op_dispatch_ops::scan_point_cands_verify(s, &v, cand.cast_mut(), ncand)?;
+            ncand = vn;
+            *decided.add(vk as usize) = true;
             sift_scan_pg_gran_stat(s, GSTAT_POINT_ROWS, ncand.max(0) as u64);
         }
         let cands_opt = if ncand >= 0 {
@@ -254,15 +248,13 @@ pub(crate) unsafe fn scan_run_granule_impl(
             crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, outer_cx);
             if info.flag(FLG_HAS_SINK) {
                 if hv == V_MAYBE as i32 && !info.flag(FLG_SINK_MAYBE) {
-                    let mut sop = CScanOp {
+                    super::op_dispatch_ops::scan_sink_verdict(
                         s,
-                        k: V_MAYBE as i32,
-                        p0: sink_live.as_mut_ptr().cast(),
-                        p1: sink_maybe.as_mut_ptr().cast(),
-                        n: 0,
-                        ..Default::default()
-                    };
-                    pg_op(46, &mut sop)?;
+                        V_MAYBE as i32,
+                        sink_live.as_mut_ptr(),
+                        sink_maybe.as_mut_ptr(),
+                        0,
+                    )?;
                 }
                 if hv == V_YES as i32 {
                     sink_live[..nwords].copy_from_slice(&active[..nwords]);
@@ -358,19 +350,16 @@ pub(crate) unsafe fn scan_run_granule_impl(
         } else {
             ptr::null()
         };
-        let mut dop = CScanOp {
+        super::op_dispatch_ops::scan_decode_views(
             s,
             schema,
-            gv: &raw mut v,
-            p0: decided.cast(),
+            &v,
+            Some(decided),
             n,
-            p1: rows_ptr.cast_mut().cast(),
-            k: nrows,
-            p2: views.cast(),
-            b0: true,
-            ..Default::default()
-        };
-        pg_op(41, &mut dop)?;
+            rows_ptr,
+            nrows,
+            views,
+        )?;
         if !gm.is_null() {
             let mut gl = F2GroupLoadCtx {
                 rel,
@@ -449,15 +438,13 @@ pub(crate) unsafe fn scan_run_granule_impl(
                     let word = sink_maybe[w];
                     if word != 0 {
                         let r = (w * 64 + word.trailing_zeros() as usize) as c_int;
-                        let mut sop = CScanOp {
+                        super::op_dispatch_ops::scan_sink_verdict(
                             s,
-                            k: V_MAYBE as i32,
-                            p0: sink_live.as_mut_ptr().cast(),
-                            p1: sink_maybe.as_mut_ptr().cast(),
-                            n: r,
-                            ..Default::default()
-                        };
-                        pg_op(46, &mut sop)?;
+                            V_MAYBE as i32,
+                            sink_live.as_mut_ptr(),
+                            sink_maybe.as_mut_ptr(),
+                            r,
+                        )?;
                     }
                 }
             }

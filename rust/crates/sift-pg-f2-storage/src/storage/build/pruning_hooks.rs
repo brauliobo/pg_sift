@@ -79,33 +79,6 @@ pub unsafe fn sift_f2d_skip_open_try(
     res
 }
 #[inline]
-pub unsafe fn sift_f2d_skip_query_try(
-    skip: *mut c_void,
-    col_def: *const c_void,
-    pred: *const CColPred,
-    part_dict: *const c_void,
-    pset: *mut c_void,
-    out_ptr: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut q = ptr::null_mut();
-        let st = crate::guard::run_ffi(err, || {
-            crate::f2::storage::part::skip_probe::sift_rs_skip_query(
-                skip.cast(),
-                col_def,
-                pred,
-                part_dict.cast(),
-                pset.cast(),
-                &mut q,
-            )
-        });
-        *out_ptr = q.cast();
-        st
-    }
-}
-
-#[inline]
 pub unsafe fn sift_f2d_skip_probe_kind_try(
     index: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -168,63 +141,22 @@ pub unsafe fn sift_f2d_rowbuf_to_col_in(
     };
     *out_cols = r.cols.cast();
 }
-#[inline]
-pub unsafe fn sift_f2d_granule_state_serialize_cols_try(
-    entries: *const c_void,
-    nentries: u32,
-    cols: *const c_void,
-    ncols: u32,
-    hdr_flags: u16,
-    out_ptr: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut len = 0u64;
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::part::granule_state::sift_rs_granule_state_serialize_cols(
-                entries.cast(),
-                nentries,
-                cols.cast(),
-                ncols,
-                hdr_flags,
-                &mut len,
-                out_ptr,
-            )
-        })
-    }
-}
 pub use crate::f2::storage::abi::base::sift_f2d_current_mcxt as sift_f2d_current_memctx;
 #[inline]
 pub unsafe fn sift_f2d_compact_release_part_try(
     part: *const sift_pg_col::host::types::CSiftPart,
     rel_ext: *mut *mut CExtent,
     nrel: *mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut nb = 0;
         let mut exts = ptr::null_mut();
-        let st = crate::guard::run_ffi(err, || {
-            crate::f2::storage::part::base::read::sift_r3_part_blocks(part, &mut nb, &mut exts)
-        });
-        sift_pg_base::try_status!(st);
+        crate::f2::storage::part::base::read::sift_r3_part_blocks(part, &mut nb, &mut exts)?;
         if nb > 0 {
             sift_pg_core::sys::root::extent::sift_ext_append(rel_ext.cast(), nrel, exts.cast(), nb);
             crate::c::sift_host_free(exts);
         }
-        SiftStatus::Ok
-    }
-}
-#[inline]
-pub unsafe fn sift_f2d_dv_release_try(
-    rel: *mut HostRel,
-    d: *const c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::delvec::sift_r3_dv_release(rel, d.cast())
-        })
+        Ok(())
     }
 }
 #[inline]
@@ -254,6 +186,23 @@ pub unsafe fn sift_f2d_limit_defaults_bytes() -> u64 {
 pub unsafe fn sift_f2d_limit_defaults_total_bytes() -> u64 {
     unsafe { crate::c::sift_host_limit_get(c"defaults_total_bytes".as_ptr(), 64 << 20) as u64 }
 }
+pub(crate) unsafe fn read_col_meta_page_res(
+    rel: *mut HostRel,
+) -> Result<sift_f2_manifest::wire::SiftColMetaPageData, sift_host::SiftError> {
+    let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
+    unsafe {
+        crate::f2::storage::meta::plan::sift_rs_col_meta_read_tail_inline(
+            rel,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+            core::ptr::from_mut(&mut meta).cast::<u8>(),
+        )?;
+    }
+    Ok(meta)
+}
 pub(crate) unsafe fn read_col_meta_page(
     rel: *mut HostRel,
     meta: &mut sift_f2_manifest::wire::SiftColMetaPageData,
@@ -261,15 +210,8 @@ pub(crate) unsafe fn read_col_meta_page(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            crate::f2::storage::meta::plan::sift_rs_col_meta_read_tail_inline(
-                rel,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                ptr::null_mut(),
-                core::ptr::from_mut(meta).cast::<u8>(),
-            )
+            *meta = read_col_meta_page_res(rel)?;
+            Ok(())
         })
     }
 }
@@ -278,15 +220,10 @@ pub unsafe fn sift_f2d_key_trusted_gen_read(
     hash_out: &mut u32,
     change_gen_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
-        let st = unsafe { read_col_meta_page(rel, &mut meta, err) };
-        if st == SiftStatus::Ok {
-            *hash_out = meta.active_key_order_hash;
-            *change_gen_out = meta.key_order_change_gen;
-        }
-        st
-    })
+    let meta = unsafe { read_col_meta_page_res(rel)? };
+    *hash_out = meta.active_key_order_hash;
+    *change_gen_out = meta.key_order_change_gen;
+    Ok(())
 }
 pub unsafe fn sift_f2d_part_pd_head_try(
     rel: *mut HostRel,

@@ -76,21 +76,21 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
                 .max(prev_demand);
         if need_scratch > cur.scratch_cap {
             let new_cap = need_scratch.max(cur.scratch_cap.saturating_mul(2));
-            let old = sift_r3_mcxt_current();
-            sift_r3_mcxt_switch(sift_r3_st_chunk_cx(core::ptr::from_ref(cur).cast()));
-            let res = if !cur.scratch_buf.is_null() {
-                let mut eb = SiftErrBuf::default();
-                let q = sift_r3_rb_repalloc_huge(cur.scratch_buf.cast(), new_cap, &mut eb);
-                if q.is_null() {
-                    Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb))
+            cur.scratch_buf = {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_r3_st_chunk_cx(
+                    core::ptr::from_ref(cur).cast(),
+                ));
+                if !cur.scratch_buf.is_null() {
+                    let mut eb = SiftErrBuf::default();
+                    let q = sift_r3_rb_repalloc_huge(cur.scratch_buf.cast(), new_cap, &mut eb);
+                    if q.is_null() {
+                        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+                    }
+                    q.cast::<c_char>()
                 } else {
-                    Ok(q.cast::<c_char>())
+                    scope_alloc_huge(new_cap)?.cast::<c_char>()
                 }
-            } else {
-                scope_alloc_huge(new_cap).map(|q| q.cast::<c_char>())
             };
-            sift_r3_mcxt_switch(old);
-            cur.scratch_buf = res?;
             cur.scratch_cap = new_cap;
         }
         cur.scratch_used = 0;
@@ -203,88 +203,83 @@ pub(crate) unsafe fn stage_cursor_open_impl(
     comp_scratch: *mut CStringInfoData,
 ) -> Result<*mut CStageSliceCursor, SiftError> {
     unsafe {
-        let old = sift_r3_mcxt_current();
-        sift_r3_mcxt_switch(merge_cx);
-        let res = (|| -> Result<*mut CStageSliceCursor, SiftError> {
-            let ext = scope_alloc(core::mem::size_of::<CStageSliceCursorExt>(), true)?
-                .cast::<CStageSliceCursorExt>();
-            let cur = &mut (*ext).pub_;
-            let sl = &*slice_ptr;
-            cur.slice = slice_ptr.cast();
-            cur.spec = spec.cast();
-            cur.is_group_parent = is_group_parent;
-            cur.mem_base = if !mem_base.is_null() {
-                mem_base.cast::<c_char>().add(sl.offset as usize)
-            } else {
-                ptr::null()
-            };
-            cur.spill_file = spill_file;
-            cur.owns_file = owns_file;
-            cur.comp_scratch = comp_scratch;
-            let mut shdr = CStageSliceHdr::default();
-            if !mem_base.is_null() {
-                ptr::copy_nonoverlapping(
-                    cur.mem_base.cast::<u8>(),
-                    (&raw mut shdr).cast(),
-                    core::mem::size_of::<CStageSliceHdr>(),
-                );
-                cur.mem_off = core::mem::size_of::<CStageSliceHdr>();
-                if shdr.magic != STAGE_SLICE_MAGIC {
-                    return Err(corrupt_err("sift: staged build slice header corrupt"));
-                }
-                cur.nchunks = shdr.nchunks;
-                cur.streaming = shdr.nchunks == 0;
-                if !cur.streaming {
-                    let hbytes = (shdr.nchunks as usize) * core::mem::size_of::<CStageChunkHdr>();
-                    cur.chunk_hdrs = scope_alloc(hbytes, false)?;
-                    ptr::copy_nonoverlapping(
-                        cur.mem_base.cast::<u8>().add(cur.mem_off),
-                        cur.chunk_hdrs.cast(),
-                        hbytes,
-                    );
-                    cur.mem_off += hbytes;
-                }
-            } else {
-                sift_r3_st_stats_add(STAT_BUF_FILE_SEEKS, 1);
-                let mut eb = SiftErrBuf::default();
-                check_host(
-                    sift_host_buffile_seek(spill_file, sl.fileno, sl.offset, 0, &mut eb),
-                    &eb,
-                )?;
-                if !owns_file {
-                    (cur.next_fileno, cur.next_offset) = sift_r3_stage_buffile_tell(spill_file)?;
-                }
-                cursor_read_spill(
-                    cur,
-                    (&raw mut shdr).cast(),
-                    core::mem::size_of::<CStageSliceHdr>(),
-                )?;
-                if shdr.magic != STAGE_SLICE_MAGIC {
-                    return Err(corrupt_err("sift: staged build slice header corrupt"));
-                }
-                cur.nchunks = shdr.nchunks;
-                cur.streaming = shdr.nchunks == 0;
-                if !cur.streaming {
-                    let hbytes = (shdr.nchunks as usize) * core::mem::size_of::<CStageChunkHdr>();
-                    cur.chunk_hdrs = scope_alloc(hbytes, false)?;
-                    cursor_read_spill(cur, cur.chunk_hdrs.cast(), hbytes)?;
-                }
-                if cur.streaming || cur.nchunks > 1 {
-                    let mut cap = io_cap.max(4096);
-                    if sl.comp_len > 0 && sl.comp_len < cap {
-                        cap = sl
-                            .comp_len
-                            .max(core::mem::size_of::<CStageSliceHdr>() as u32);
-                    }
-                    cur.io_cap = cap;
-                    cur.io_buf = scope_alloc(cap as usize, false)?.cast();
-                }
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(merge_cx);
+        let ext = scope_alloc(core::mem::size_of::<CStageSliceCursorExt>(), true)?
+            .cast::<CStageSliceCursorExt>();
+        let cur = &mut (*ext).pub_;
+        let sl = &*slice_ptr;
+        cur.slice = slice_ptr.cast();
+        cur.spec = spec.cast();
+        cur.is_group_parent = is_group_parent;
+        cur.mem_base = if !mem_base.is_null() {
+            mem_base.cast::<c_char>().add(sl.offset as usize)
+        } else {
+            ptr::null()
+        };
+        cur.spill_file = spill_file;
+        cur.owns_file = owns_file;
+        cur.comp_scratch = comp_scratch;
+        let mut shdr = CStageSliceHdr::default();
+        if !mem_base.is_null() {
+            ptr::copy_nonoverlapping(
+                cur.mem_base.cast::<u8>(),
+                (&raw mut shdr).cast(),
+                core::mem::size_of::<CStageSliceHdr>(),
+            );
+            cur.mem_off = core::mem::size_of::<CStageSliceHdr>();
+            if shdr.magic != STAGE_SLICE_MAGIC {
+                return Err(corrupt_err("sift: staged build slice header corrupt"));
             }
-            let _ = load_chunk(cur)?;
-            Ok(cur as *mut CStageSliceCursor)
-        })();
-        sift_r3_mcxt_switch(old);
-        res
+            cur.nchunks = shdr.nchunks;
+            cur.streaming = shdr.nchunks == 0;
+            if !cur.streaming {
+                let hbytes = (shdr.nchunks as usize) * core::mem::size_of::<CStageChunkHdr>();
+                cur.chunk_hdrs = scope_alloc(hbytes, false)?;
+                ptr::copy_nonoverlapping(
+                    cur.mem_base.cast::<u8>().add(cur.mem_off),
+                    cur.chunk_hdrs.cast(),
+                    hbytes,
+                );
+                cur.mem_off += hbytes;
+            }
+        } else {
+            sift_r3_st_stats_add(STAT_BUF_FILE_SEEKS, 1);
+            let mut eb = SiftErrBuf::default();
+            check_host(
+                sift_host_buffile_seek(spill_file, sl.fileno, sl.offset, 0, &mut eb),
+                &eb,
+            )?;
+            if !owns_file {
+                (cur.next_fileno, cur.next_offset) = sift_r3_stage_buffile_tell(spill_file)?;
+            }
+            cursor_read_spill(
+                cur,
+                (&raw mut shdr).cast(),
+                core::mem::size_of::<CStageSliceHdr>(),
+            )?;
+            if shdr.magic != STAGE_SLICE_MAGIC {
+                return Err(corrupt_err("sift: staged build slice header corrupt"));
+            }
+            cur.nchunks = shdr.nchunks;
+            cur.streaming = shdr.nchunks == 0;
+            if !cur.streaming {
+                let hbytes = (shdr.nchunks as usize) * core::mem::size_of::<CStageChunkHdr>();
+                cur.chunk_hdrs = scope_alloc(hbytes, false)?;
+                cursor_read_spill(cur, cur.chunk_hdrs.cast(), hbytes)?;
+            }
+            if cur.streaming || cur.nchunks > 1 {
+                let mut cap = io_cap.max(4096);
+                if sl.comp_len > 0 && sl.comp_len < cap {
+                    cap = sl
+                        .comp_len
+                        .max(core::mem::size_of::<CStageSliceHdr>() as u32);
+                }
+                cur.io_cap = cap;
+                cur.io_buf = scope_alloc(cap as usize, false)?.cast();
+            }
+        }
+        let _ = load_chunk(cur)?;
+        Ok(cur as *mut CStageSliceCursor)
     }
 }
 pub(crate) unsafe fn stage_cursor_close_impl(
@@ -417,18 +412,12 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
         let cmin = if cur.all_frozen { 0 } else { *cur.cmin.add(r) };
         if ext.emit_cells.is_null() {
             let nc = spec.ncols.max(1) as usize;
-            let old = sift_r3_mcxt_current();
-            sift_r3_mcxt_switch(sift_r3_st_chunk_cx(cur_ptr.cast()));
-            let alloc_res = (|| -> Result<(), SiftError> {
-                ext.emit_ncols = nc as i32;
-                ext.emit_cells = scope_alloc(nc * core::mem::size_of::<CCell>(), false)?.cast();
-                ext.emit_elem = scope_alloc(nc * 8, true)?.cast();
-                ext.emit_elem_buf = scope_alloc(nc * 8, true)?.cast();
-                ext.emit_elem_cap = scope_alloc(nc * 4, true)?.cast();
-                Ok(())
-            })();
-            sift_r3_mcxt_switch(old);
-            alloc_res?;
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_r3_st_chunk_cx(cur_ptr.cast()));
+            ext.emit_ncols = nc as i32;
+            ext.emit_cells = scope_alloc(nc * core::mem::size_of::<CCell>(), false)?.cast();
+            ext.emit_elem = scope_alloc(nc * 8, true)?.cast();
+            ext.emit_elem_buf = scope_alloc(nc * 8, true)?.cast();
+            ext.emit_elem_cap = scope_alloc(nc * 4, true)?.cast();
         }
         let cells = ext.emit_cells;
         let elem = ext.emit_elem;
@@ -449,26 +438,22 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
                     *elem.add(c) = ptr::null_mut();
                 } else {
                     if cnt as u32 > *ext.emit_elem_cap.add(c) {
-                        let old = sift_r3_mcxt_current();
-                        sift_r3_mcxt_switch(sift_r3_st_chunk_cx(cur_ptr.cast()));
                         let ncap = (cnt as u32)
                             .max(16)
                             .max((*ext.emit_elem_cap.add(c)).saturating_mul(2));
                         let bytes = (ncap as usize) * core::mem::size_of::<CCell>();
                         let prev = *ext.emit_elem_buf.add(c);
-                        let res = if !prev.is_null() {
-                            let mut eb = SiftErrBuf::default();
-                            let q = sift_host_realloc(prev.cast(), ptr::null_mut(), bytes, &mut eb);
-                            if q.is_null() {
-                                Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb))
+                        *ext.emit_elem_buf.add(c) = {
+                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_r3_st_chunk_cx(
+                                cur_ptr.cast(),
+                            ));
+                            if !prev.is_null() {
+                                crate::f2::storage::common::host_realloc(prev.cast(), bytes)?
+                                    .cast::<CCell>()
                             } else {
-                                Ok(q.cast::<CCell>())
+                                scope_alloc(bytes, false)?.cast::<CCell>()
                             }
-                        } else {
-                            scope_alloc(bytes, false).map(|q| q.cast::<CCell>())
                         };
-                        sift_r3_mcxt_switch(old);
-                        *ext.emit_elem_buf.add(c) = res?;
                         *ext.emit_elem_cap.add(c) = ncap;
                     }
                     let buf = *ext.emit_elem_buf.add(c);

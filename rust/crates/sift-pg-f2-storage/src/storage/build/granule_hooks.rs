@@ -101,15 +101,13 @@ use crate::f2::storage::root::stor::{
 };
 #[inline]
 fn set_err_msg(err: *mut SiftErrBuf, status: SiftStatus, msg: &str) -> SiftStatus {
-    if !err.is_null() {
+    if let Some(eb) = unsafe { err.as_mut() } {
         let bytes = msg.as_bytes();
-        let n = bytes.len().min(255);
-        unsafe {
-            (*err).status = status as u32;
-            (*err).msg_len = n as u32;
-            ptr::copy_nonoverlapping(bytes.as_ptr(), (*err).msg.as_mut_ptr(), n);
-            *(*err).msg.as_mut_ptr().add(n) = 0;
-        }
+        let n = bytes.len().min(eb.msg.len() - 1);
+        eb.status = status as u32;
+        eb.msg_len = n as u32;
+        eb.msg[..n].copy_from_slice(&bytes[..n]);
+        eb.msg[n] = 0;
     }
     status
 }
@@ -134,13 +132,14 @@ pub unsafe fn sift_f2d_part_key_marks_load_try(
             return SiftStatus::Ok;
         }
         let part_cx = sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(part.cast());
-        let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
-        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(part_cx);
-        let cache = pg_alloc(part_cx, core::mem::size_of::<W5KeyMarksCache>(), true)
-            .cast::<W5KeyMarksCache>();
-        let (mut len, mut blob) = (0u64, ptr::null_mut());
-        let st = sift_f2d_part_read_sec_try(rel, part, SEC_KEY_MARKS, &mut len, &mut blob, err);
-        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old);
+        let (cache, len, blob, st) = {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx);
+            let cache = pg_alloc(part_cx, core::mem::size_of::<W5KeyMarksCache>(), true)
+                .cast::<W5KeyMarksCache>();
+            let (mut len, mut blob) = (0u64, ptr::null_mut());
+            let st = sift_f2d_part_read_sec_try(rel, part, SEC_KEY_MARKS, &mut len, &mut blob, err);
+            (cache, len, blob, st)
+        };
         sift_pg_base::try_status!(st);
         if cache.is_null() {
             return SiftStatus::ErrOom;

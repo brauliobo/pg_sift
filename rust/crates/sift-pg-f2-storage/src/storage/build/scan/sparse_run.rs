@@ -35,9 +35,9 @@ use crate::host::{sift_f2_colview_decoded_bytes, sift_f2_scan_rows_to};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_l0::scan_algo::{
     active_rows_sparse, collect_unloaded_leaf_chunks, compute_deferred_active_mask,
     extract_mask_rows, slab_batch_page_has_overlap, slab_href_any_wanted,
@@ -291,19 +291,9 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                             }
                         }
                     }
-                    let mut dop = CScanOp {
-                        schema: d.schema,
-                        gv: d.v.cast_mut(),
-                        p0: d.views.cast(),
-                        k: leaf,
-                        n: d.n,
-                        b0: want_dict,
-                        b1: mop.b1,
-                        p1: rows_ptr.cast_mut().cast(),
-                        g: nrows as u32,
-                        ..Default::default()
-                    };
-                    pg_op(40, &mut dop)?;
+                    super::op_dispatch_ops::scan_decode_view(
+                        d.schema, d.v, d.views, leaf, d.n, want_dict, mop.b1, rows_ptr, nrows,
+                    )?;
                     if !info.grans.is_null() {
                         let bdec =
                             sift_f2_colview_decoded_bytes(d.views.add(lu), d.n, rows_ptr, nrows);
@@ -313,19 +303,9 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                     decoded_bloom |=
                         crate::manifest::col_delta::cd_att_bit((leaf + 1) as i16);
                 } else if mop.b1 && (*d.views.add(lu)).xpay.is_null() {
-                    let mut dop = CScanOp {
-                        schema: d.schema,
-                        gv: d.v.cast_mut(),
-                        p0: d.views.cast(),
-                        k: leaf,
-                        n: d.n,
-                        b0: false,
-                        b1: true,
-                        p1: rows_ptr.cast_mut().cast(),
-                        g: nrows as u32,
-                        ..Default::default()
-                    };
-                    pg_op(40, &mut dop)?;
+                    super::op_dispatch_ops::scan_decode_view(
+                        d.schema, d.v, d.views, leaf, d.n, false, true, rows_ptr, nrows,
+                    )?;
                 }
             }
             if any_decoded
@@ -371,17 +351,17 @@ pub(crate) unsafe fn sift_rs_scan_group_load_leaves(
             }
             for &leaf in ls {
                 if leaf >= 0 && leaf < nc && ((*g.views.add(leaf as usize)).isnull).is_null() {
-                    let mut dop = CScanOp {
-                        schema: g.schema,
-                        gv: g.v.cast_mut(),
-                        p0: g.views.cast(),
-                        k: leaf,
-                        n: g.n,
-                        b0: false,
-                        b1: false,
-                        ..Default::default()
-                    };
-                    pg_op(40, &mut dop)?;
+                    super::op_dispatch_ops::scan_decode_view(
+                        g.schema,
+                        g.v,
+                        g.views,
+                        leaf,
+                        g.n,
+                        false,
+                        false,
+                        ptr::null(),
+                        0,
+                    )?;
                 }
             }
             Ok(())
@@ -427,18 +407,9 @@ pub(crate) unsafe fn load_decode_payload(
             }
         } else {
             load_payload_chunks_impl(rel, s, lg, payload_tids)?;
-            let mut dop = CScanOp {
-                s,
-                schema,
-                gv: v.cast_mut(),
-                n,
-                p1: rows_ptr.cast_mut().cast(),
-                k: nrows,
-                p2: views.cast(),
-                b0: false,
-                ..Default::default()
-            };
-            pg_op(41, &mut dop)?;
+            super::op_dispatch_ops::scan_decode_views(
+                s, schema, v, None, n, rows_ptr, nrows, views,
+            )?;
         }
         if payload_tids {
             *tids_out = pg_alloc_cur((n.max(1) as usize) * size_of::<u64>(), false)?.cast();
@@ -447,22 +418,12 @@ pub(crate) unsafe fn load_decode_payload(
             } else {
                 n
             };
-            let mut top = CScanOp {
-                gv: v.cast_mut(),
-                n: lim,
-                p0: (*tids_out).cast(),
-                ..Default::default()
-            };
-            pg_op(42, &mut top)?;
+            super::op_dispatch_ops::scan_granule_tids_head(v, lim, *tids_out)?;
         }
         if !gm.is_null() {
             if defer {
                 if payload_tids {
-                    let mut reb = SiftErrBuf::default();
-                    let st = crate::guard::run_ffi(&mut reb, || {
-                        sift_rs_cdi_remap_tids(gm.cast(), *tids_out, n)
-                    });
-                    sift_pg_base::pg::error::check_status(st, &reb)?;
+                    sift_rs_cdi_remap_tids(gm.cast(), *tids_out, n)?;
                 }
                 hit = gran_remaps(gm.cast()) && !px.is_null();
             } else {

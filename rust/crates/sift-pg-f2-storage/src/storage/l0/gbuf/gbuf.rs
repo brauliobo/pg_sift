@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::granule::{CChunkRef, CStrCell};
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CENC_ALL_NULL, SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_HAS_KINDS,
-    SIFT_CHUNK_HAS_OVERFLOW, SIFT_ENC_MASK, sift_r3_mcxt_switch,
+    SIFT_CHUNK_HAS_OVERFLOW, SIFT_ENC_MASK,
 };
 use crate::f2::storage::codec::p1::{sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os};
 use crate::f2::storage::common::{PgFreePtr, corrupt_err, raw_slice, raw_slice_mut, scope_alloc};
@@ -45,14 +45,12 @@ fn gbuf_tids_impl(gb: CGbufPtr) -> Result<*const u64, SiftError> {
     unsafe {
         let (cur_tids, nrows) = (*gb.tids(), gb.nrows() as usize);
         if cur_tids.is_null() {
-            let old = sift_r3_mcxt_switch(gb.cx().cast());
-            let res = (|| -> Result<*mut u64, SiftError> {
+            let tids = {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gb.cx().cast());
                 let tids = scope_alloc(nrows.max(1) * 8, false)?.cast::<u64>();
                 sift_rs_granule_tids_head(gb.view(), nrows as i32, tids)?;
-                Ok(tids)
-            })();
-            let _ = sift_r3_mcxt_switch(old);
-            let tids = res?;
+                tids
+            };
             let tids_slice = {
                 *gb.tids() = tids;
                 raw_slice(tids, nrows)
@@ -67,12 +65,13 @@ fn gbuf_tids_impl(gb: CGbufPtr) -> Result<*const u64, SiftError> {
 }
 fn tid_table_build(gb: CGbufPtr) -> Result<(), SiftError> {
     unsafe {
-        let (nrows, old) = (gb.nrows() as usize, sift_r3_mcxt_switch(gb.cx().cast()));
+        let nrows = gb.nrows() as usize;
         let cap = tid_ht_cap(nrows);
         let mask = (cap - 1) as u32;
-        let res = scope_alloc(cap * 2, true);
-        let _ = sift_r3_mcxt_switch(old);
-        let ht_ptr = res?.cast::<u16>();
+        let ht_ptr = {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gb.cx().cast());
+            scope_alloc(cap * 2, true)?.cast::<u16>()
+        };
         let (tids, ht) = (raw_slice(*gb.tids(), nrows), raw_slice_mut(ht_ptr, cap));
         tid_ht_build(tids, ht);
         *gb.tid_ht_mask() = mask;
@@ -124,8 +123,8 @@ fn decode_column(gb: CGbufPtr, phys: c_int, kind: c_int) -> Result<(), SiftError
             };
             let _ = sift_cache_room(nrows * (1 + vbytes + usize::from(tagged)));
         }
-        let old = sift_r3_mcxt_switch(gb.cx().cast());
-        let res = (|| -> Result<(), SiftError> {
+        {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gb.cx().cast());
             let p = phys as usize;
             let isnull = scope_alloc(nrows.max(1), false)?.cast::<bool>();
             *gb.col_isnull().add(p) = isnull;
@@ -156,12 +155,7 @@ fn decode_column(gb: CGbufPtr, phys: c_int, kind: c_int) -> Result<(), SiftError
                 *gb.col_tag().add(p) = ct;
             }
             *gb.col_decoded().add(p) = true;
-            Ok(())
-        })();
-        {
-            let _ = sift_r3_mcxt_switch(old);
         }
-        res?;
         gbuf_resync(gb);
         Ok(())
     }
@@ -258,7 +252,7 @@ pub unsafe fn sift_r3_pin_tidx(
         let pin = CPinPtr(pin_p.cast());
         if (*pin.tidx()).is_null() {
             let (st, eb, sec, len, ng) = {
-                let old = sift_r3_mcxt_switch(pin.cx().cast());
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pin.cx().cast());
                 let (mut len, mut sec) = (0u64, ptr::null_mut());
                 let mut eb = SiftErrBuf::uninit_header();
                 let st = sift_r3_del_part_read_sec_try(
@@ -269,7 +263,6 @@ pub unsafe fn sift_r3_pin_tidx(
                     &mut sec,
                     eb.as_mut_ptr(),
                 );
-                let _ = sift_r3_mcxt_switch(old);
                 let ng = pin.part().byte_add(48).cast::<u32>().read_unaligned() as u64;
                 (st, eb, sec, len, ng)
             };

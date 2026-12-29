@@ -121,12 +121,8 @@ fn inline_str(c: &CChunk, k: u32) -> Result<(*const c_char, u32), SiftError> {
     unsafe {
         let table = inline_table(c);
         let base = c.body.cast::<u8>().add(4 * k as usize);
-        let mut b0 = [0u8; 4];
-        let mut b1 = [0u8; 4];
-        ptr::copy_nonoverlapping(base, b0.as_mut_ptr(), 4);
-        ptr::copy_nonoverlapping(base.add(4), b1.as_mut_ptr(), 4);
-        let o0 = u32::from_ne_bytes(b0);
-        let o1 = u32::from_ne_bytes(b1);
+        let o0 = base.cast::<u32>().read_unaligned();
+        let o1 = base.add(4).cast::<u32>().read_unaligned();
         if o1 < o0 || (o1 as u64) > (c.body_len as u64 - table) {
             return Err(corrupt_err(
                 "sift: an inline string of a chunk is past its end",
@@ -142,12 +138,8 @@ fn view_str(c: &CChunk, k: u32) -> Result<(*const c_char, u32), SiftError> {
         let at = c
             .body
             .add((k as usize) * core::mem::size_of::<SiftStrView>());
-        let mut raw = [0u8; 16];
-        ptr::copy_nonoverlapping(at.cast::<u8>(), raw.as_mut_ptr(), 16);
-        let vlen = u32::from_ne_bytes([raw[0], raw[1], raw[2], raw[3]]);
-        let voff = u64::from_ne_bytes([
-            raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15],
-        ]);
+        let vlen = at.cast::<u32>().read_unaligned();
+        let voff = at.cast::<u8>().add(8).cast::<u64>().read_unaligned();
         if vlen > 12 && !range_within(voff, vlen as u64, c.body_len as u64 - table) {
             return Err(corrupt_err(format!(
                 "sift: a string of a chunk lies outside its {} bytes",
@@ -168,9 +160,7 @@ pub(crate) fn chunk_open_str_inline_impl(
     unsafe {
         let table = inline_table(c);
         body_holds(c, table)?;
-        let mut b0 = [0u8; 4];
-        ptr::copy_nonoverlapping(c.body.cast::<u8>(), b0.as_mut_ptr(), 4);
-        let first = u32::from_ne_bytes(b0);
+        let first = c.body.cast::<u32>().read_unaligned();
         if first != 0 {
             return Err(corrupt_err(format!(
                 "sift: the strings of an inline chunk start at {first}"
@@ -207,9 +197,7 @@ fn check_row_list(rf: &CChunkRef, p: *const u8, nrows: c_int) -> Result<(), Sift
     unsafe {
         let nulls = (rf.enc & SIFT_ENC_NULL_SPARSE) != 0;
         check_validity_ref(rf, nrows)?;
-        let mut lb = [0u8; 2];
-        ptr::copy_nonoverlapping(p, lb.as_mut_ptr(), 2);
-        let listed = u16::from_ne_bytes(lb) as u32;
+        let listed = u32::from(p.cast::<u16>().read_unaligned());
         let expect = if nulls {
             nrows as u32 - rf.nnonnull
         } else {
@@ -223,9 +211,7 @@ fn check_row_list(rf: &CChunkRef, p: *const u8, nrows: c_int) -> Result<(), Sift
         }
         let mut prev = -1i32;
         for i in 0..listed as usize {
-            let mut rb = [0u8; 2];
-            ptr::copy_nonoverlapping(p.add(2 + 2 * i), rb.as_mut_ptr(), 2);
-            let row = u16::from_ne_bytes(rb) as i32;
+            let row = i32::from(p.add(2 + 2 * i).cast::<u16>().read_unaligned());
             if row >= nrows || row <= prev {
                 return Err(corrupt_err(format!(
                     "sift: a list of rows is not ascending inside its {nrows} rows"
@@ -242,9 +228,7 @@ fn blob_len(p: *const c_char, avail: u32, what: &str) -> Result<u32, SiftError> 
             "sift: {what} of 0 bytes does not fit its chunk of {avail}"
         )));
     }
-    let mut lb = [0u8; 4];
-    unsafe { ptr::copy_nonoverlapping(p.cast::<u8>(), lb.as_mut_ptr(), 4) };
-    let len = u32::from_le_bytes(lb);
+    let len = u32::from_le(unsafe { p.cast::<u32>().read_unaligned() });
     if !range_within(8, maxalign_u64(len as u64), avail as u64) {
         return Err(corrupt_err(format!(
             "sift: {what} of {len} bytes does not fit its chunk of {avail}"

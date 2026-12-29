@@ -190,16 +190,8 @@ pub(crate) unsafe fn sparse_part_scan_impl(
         {
             return Ok(false);
         }
-        if sift_cache_limit_bytes() > 0 {
-            let mut cop = CScanOp {
-                rel,
-                desc: d,
-                ..Default::default()
-            };
-            pg_op(56, &mut cop)?;
-            if cop.b0 {
-                return Ok(false);
-            }
+        if sift_cache_limit_bytes() > 0 && super::op_dispatch_ops::scan_pin_is_cached(rel, d)? {
+            return Ok(false);
         }
         let mut gids = [0u32; SPARSE_PART_MAX_GRANULES];
         let ng = sift_scope_router_part_granules(
@@ -233,14 +225,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
         pg_mcxt_reset(part_cx);
         let _rg = ResetGuard(part_cx.cast());
         let _mg = McxtRestoreGuard::switch_to(part_cx);
-        let mut pop = CScanOp {
-            rel,
-            desc: d,
-            e,
-            ..Default::default()
-        };
-        pg_op(47, &mut pop)?;
-        let part = pop.p0.cast::<CSiftPart>();
+        let part = super::op_dispatch_ops::scan_part_open_desc(rel, d, (*e).part_id as u32)?;
         let zs = sift_part_section(part, SEC_ZONES);
         let mut need_tix = CScanOp {
             s,
@@ -291,14 +276,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
         };
         sift_scan_pg_misc_cb(8, &mut rpop);
         for i in 0..ng as usize {
-            let mut gdop = CScanOp {
-                rel,
-                part,
-                g: gids[i],
-                p0: (&raw mut gds[i]).cast(),
-                ..Default::default()
-            };
-            pg_op(48, &mut gdop)?;
+            gds[i] = super::op_dispatch_ops::scan_part_read_gdesc(rel, part, gids[i])?;
         }
         let mut zpop = CScanOp {
             rel,
@@ -574,23 +552,10 @@ pub(crate) unsafe fn sparse_part_scan_impl(
             return Ok(true);
         }
         if !info.flag(FLG_AF_SEEN_ANY) {
-            let mut sop = CScanOp {
-                rel,
-                part,
-                desc: d,
-                s,
-                ..Default::default()
-            };
-            pg_op(58, &mut sop)?;
+            super::op_dispatch_ops::scan_seed_filter(rel, part, d, s)?;
         }
         if info.npreds > 0 && info.flag(FLG_HAS_PART_SINK) {
-            let mut psop = CScanOp {
-                s,
-                desc: d,
-                b1: false,
-                ..Default::default()
-            };
-            pg_op(22, &mut psop)?;
+            let _ = super::op_dispatch_ops::scan_call_part_sink(s, d, false)?;
         }
         let info2 = CScanPgInfo::load(s);
         sift_scan_pg_set(s, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED)));
@@ -772,15 +737,13 @@ pub(crate) unsafe fn sparse_part_scan_impl(
                     sift_scan_pg_stat(STAT_SPARSE, 1);
                 }
                 let mut lg: CSiftLazyGranule = FromZeros::new_zeroed();
-                let mut lop = CScanOp {
+                super::op_dispatch_ops::scan_lazy_granule_open_desc(
                     rel,
                     part,
                     g,
-                    p0: (&raw const gds[i]).cast_mut().cast(),
-                    lg: &raw mut lg,
-                    ..Default::default()
-                };
-                pg_op(10, &mut lop)?;
+                    &raw const gds[i],
+                    &raw mut lg,
+                )?;
                 scan_run_granule_impl(
                     rel,
                     s,

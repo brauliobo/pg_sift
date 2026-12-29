@@ -116,41 +116,24 @@ fn morton_cmp(p: &ClusterPlan<'_>, r1: c_int, r2: c_int) -> Ordering {
         .cmp(&p.morton[r2 as usize])
         .then_with(|| tid_cmp(p.rb, r1, r2))
 }
-fn reverse_runs(p: &ClusterPlan<'_>, perm: &mut [c_int], lo: usize, hi: usize, c: usize) {
-    perm[lo..hi].reverse();
-    let mut a = lo;
-    while a < hi {
-        let mut b = a + 1;
-        while b < hi && same_cell(p.rb, c, perm[a], perm[b]) {
-            b += 1;
-        }
-        perm[a..b].reverse();
-        a = b;
+fn reverse_runs(p: &ClusterPlan<'_>, perm: &mut [c_int], c: usize) {
+    perm.reverse();
+    for run in perm.chunk_by_mut(|&a, &b| same_cell(p.rb, c, a, b)) {
+        run.reverse();
     }
 }
-fn snake(
-    p: &ClusterPlan<'_>,
-    perm: &mut [c_int],
-    lo: usize,
-    hi: usize,
-    level: usize,
-    reverse: bool,
-) {
+fn snake(p: &ClusterPlan<'_>, perm: &mut [c_int], level: usize, reverse: bool) {
     if reverse {
-        reverse_runs(p, perm, lo, hi, p.cols[level]);
+        reverse_runs(p, perm, p.cols[level]);
     }
     if level + 1 >= p.ncols {
         return;
     }
-    let (mut a, mut j) = (lo, 0usize);
-    while a < hi {
-        let mut b = a + 1;
-        while b < hi && same_cell(p.rb, p.cols[level], perm[a], perm[b]) {
-            b += 1;
-        }
-        snake(p, perm, a, b, level + 1, (j & 1) != 0);
-        a = b;
-        j += 1;
+    for (j, run) in perm
+        .chunk_by_mut(|&x, &y| same_cell(p.rb, p.cols[level], x, y))
+        .enumerate()
+    {
+        snake(p, run, level + 1, (j & 1) != 0);
     }
 }
 fn morton_axis_cmp(p: &ClusterPlan<'_>, axis: usize, r1: c_int, r2: c_int) -> Ordering {
@@ -232,7 +215,7 @@ pub(super) fn order_rows(p: &ClusterPlan<'_>, perm: &mut [c_int], limit: usize) 
                 sift_host::sort::sort_by(&mut perm[lo..hi], &mut |&a, &b| hilbert_cmp(p, a, b));
             } else {
                 sift_host::sort::sort_by(&mut perm[lo..hi], &mut |&a, &b| snake_cmp(p, a, b));
-                snake(p, perm, lo, hi, 0, (g & 1) != 0);
+                snake(p, &mut perm[lo..hi], 0, (g & 1) != 0);
             }
         }
         lo = hi;

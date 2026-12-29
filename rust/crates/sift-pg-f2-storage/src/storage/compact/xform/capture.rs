@@ -58,7 +58,6 @@ struct CGranuleStateRec {
 }
 const _: () = assert!(core::mem::size_of::<CGranuleStateRec>() == 56);
 use crate::f2::storage::build::delta_hooks::sift_f2d_cd_att_bit;
-use crate::f2::storage::compact::digest::sift_f2d_granule_state_serialize_cols_try;
 use crate::f2::storage::compact::runner::pg_leaves::sift_f2c_fold_vtable;
 fn fold_query(
     rel: *mut HostRel,
@@ -335,16 +334,18 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
         if entries.is_empty() {
             return Ok(());
         }
-        sift_pg_base::host_result!(sift_f2d_ensure_gstate_compat_try(rel))?;
+        sift_f2d_ensure_gstate_compat_try(rel)?;
         let mut sec = ptr::null_mut();
-        sift_pg_base::host_result!(sift_f2d_granule_state_serialize_cols_try(
+        let mut len = 0u64;
+        crate::f2::storage::part::granule_state::sift_rs_granule_state_serialize_cols(
             entries.as_ptr().cast(),
             entries.len() as u32,
-            cols_buf.as_ptr(),
+            cols_buf.as_ptr().cast(),
             cols_buf.len() as u32,
             SIFT_GSTATE_HDR_FOLDED,
-            &mut sec
-        ))?;
+            &mut len,
+            &mut sec,
+        )?;
         let sec_len = 16u64 + (entries.len() as u64) * 56 + (cols_buf.len() as u64) * 24;
         *out_ptr = sec;
         *len_out = sec_len;

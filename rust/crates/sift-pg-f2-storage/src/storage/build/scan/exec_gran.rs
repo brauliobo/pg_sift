@@ -182,19 +182,16 @@ unsafe fn granule_ruled_out(
             decided[k] = zv == ZoneVerdict::ZAll;
         }
         if !zone_skip && info.nzones > 0 {
-            let mut zop = CScanOp {
+            zone_skip = super::op_dispatch_ops::scan_zones_exclude(
                 rel,
                 s,
                 schema,
                 pin,
                 g,
-                u0: u64::from(nrows),
-                p0: exc.cast_mut().cast(),
-                n: nexc,
-                ..Default::default()
-            };
-            pg_op(13, &mut zop)?;
-            zone_skip = zop.b0;
+                u32::from(nrows),
+                exc,
+                nexc,
+            )?;
         }
         if !zone_skip && pp.dm_use && !pp.daymask.is_null() {
             let mut dm_op = CScanOp {
@@ -227,22 +224,14 @@ unsafe fn granule_ruled_out(
         }
         if info.ndyn_preds > 0 {
             let gm = sift_cdi_map_granule(pp.cd_map.cast(), g);
-            let mut dop = CScanOp {
-                rel,
-                s,
-                schema,
-                pin,
-                g,
-                p0: gm.cast_mut().cast(),
-                ..Default::default()
-            };
-            pg_op(14, &mut dop)?;
-            if dop.n == SIFT_STORE_PRUNE_ZONE {
+            let verdict =
+                super::op_dispatch_ops::scan_dyn_prune_granule(rel, s, schema, pin, g, gm.cast())?;
+            if verdict == SIFT_STORE_PRUNE_ZONE {
                 sift_scan_pg_stat(STAT_ZONE_SKIPPED, 1);
                 sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ZONE, 1);
                 return Ok(true);
             }
-            if dop.n == SIFT_STORE_PRUNE_SKIP {
+            if verdict == SIFT_STORE_PRUNE_SKIP {
                 sift_scan_pg_gran_stat(s, GSTAT_PRUNED_SKIP, 1);
                 return Ok(true);
             }
@@ -272,14 +261,7 @@ unsafe fn scan_granules(
         };
         sift_scan_pg_misc_cb(6, &mut need_tix);
         let tix = if need_tix.b0 {
-            let mut top = CScanOp {
-                rel,
-                pin,
-                k: -1,
-                ..Default::default()
-            };
-            pg_op(12, &mut top)?;
-            top.p0
+            super::op_dispatch_ops::scan_pin_tidx(rel, pin)?.cast_mut()
         } else {
             ptr::null_mut()
         };
@@ -287,29 +269,16 @@ unsafe fn scan_granules(
         let mut zones = vec![ptr::null::<SiftZone>(); np];
         for k in 0..info.npreds.max(0) as usize {
             let col = (*info.preds.add(k)).col;
-            let mut zop = CScanOp {
-                rel,
-                pin,
-                k: col,
-                ..Default::default()
-            };
-            pg_op(12, &mut zop)?;
-            zones[k] = if zop.p0.is_null() {
+            let zp = super::op_dispatch_ops::scan_pin_zones(rel, pin, col)?;
+            zones[k] = if zp.is_null() {
                 ptr::null()
             } else {
-                zop.p0.cast::<SiftZone>().add(g0 as usize)
+                zp.add(g0 as usize)
             };
         }
         let bound_zones = if !info.bound.is_null() {
             let bcol = *info.sink_leaves.add(info.bound_sink_leaf as usize);
-            let mut bop = CScanOp {
-                rel,
-                pin,
-                k: bcol,
-                ..Default::default()
-            };
-            pg_op(12, &mut bop)?;
-            bop.p0.cast::<SiftZone>()
+            super::op_dispatch_ops::scan_pin_zones(rel, pin, bcol)?
         } else {
             ptr::null()
         };
@@ -432,15 +401,7 @@ unsafe fn scan_granules(
                     continue;
                 }
             }
-            let mut dvop = CScanOp {
-                rel,
-                pin,
-                k: -2,
-                g,
-                ..Default::default()
-            };
-            pg_op(12, &mut dvop)?;
-            let dg = dvop.p0;
+            let dg = super::op_dispatch_ops::scan_pin_dv_granule(rel, pin, g)?.cast_mut();
             if mask.is_null() && info.flag(FLG_HAS_PINWIN) {
                 let mut pwop = CScanOp {
                     rel,
@@ -534,15 +495,13 @@ unsafe fn scan_granules(
                 if !info.preloaded.is_null() {
                     lg = *(*info.preloaded).granule;
                 } else {
-                    let mut lop = CScanOp {
+                    super::op_dispatch_ops::scan_lazy_granule_open_desc(
                         rel,
                         part,
                         g,
-                        p0: dir.add(g as usize).cast(),
-                        lg: &raw mut lg,
-                        ..Default::default()
-                    };
-                    pg_op(10, &mut lop)?;
+                        dir.add(g as usize),
+                        &raw mut lg,
+                    )?;
                     sift_scan_pg_gran_stat(s, GSTAT_BYTES_COMP, u64::from(lg.prefix_len));
                 }
                 scan_run_granule_impl(
@@ -646,17 +605,11 @@ unsafe fn price_filter(
                 !has_dict && p.op == COL_CMP_EQ && { (*schema.cols.add(p.col as usize)).store }
                     == SIFT_COLS_INT;
             let esel = if is_int_eq {
-                let mut zop = CScanOp {
-                    rel,
-                    pin,
-                    k: p.col,
-                    ..Default::default()
-                };
-                pg_op(12, &mut zop)?;
-                if zop.p0.is_null() {
+                let zp = super::op_dispatch_ops::scan_pin_zones(rel, pin, p.col)?;
+                if zp.is_null() {
                     1.0
                 } else {
-                    let zs = crate::guard::opt_slice(zop.p0.cast::<SiftZone>(), ng);
+                    let zs = crate::guard::opt_slice(zp, ng);
                     let pairs: Vec<(i64, i64, u32)> = zs
                         .iter()
                         .map(|z| (z.min_bits as i64, z.max_bits as i64, z.flags))
@@ -748,27 +701,19 @@ pub(crate) unsafe fn part_open_slot_impl(
         let info = CScanPgInfo::load(s);
         price_filter(rel, s, &info, pin, &cxr.pp, &*(schema))?;
         if info.npreds > 0 && info.flag(FLG_HAS_PART_SINK) {
-            let mut psop = CScanOp {
-                s,
-                desc: info.part,
-                b1: false,
-                ..Default::default()
-            };
-            pg_op(22, &mut psop)?;
+            let _ = super::op_dispatch_ops::scan_call_part_sink(s, info.part, false)?;
         }
         let info2 = CScanPgInfo::load(s);
         sift_scan_pg_set(s, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED)));
-        let mut ptop = CScanOp {
+        let pt = super::op_dispatch_ops::scan_point(
             rel,
             s,
             schema,
             pin,
-            b0: patched,
-            p1: (&raw mut cxr.pc).cast(),
-            ..Default::default()
-        };
-        pg_op(23, &mut ptop)?;
-        sift_scan_pg_set(s, 3, ptop.p0 as usize);
+            patched,
+            (&raw mut cxr.pc).cast(),
+        )?;
+        sift_scan_pg_set(s, 3, pt as usize);
         Ok(true)
     }
 }

@@ -250,13 +250,7 @@ unsafe fn scan_part(
             return Ok(());
         }
         let has_cd = !tv.is_null() && (*tv).has_col_delta;
-        let mut pop = CScanOp {
-            rel,
-            desc: d,
-            e,
-            ..Default::default()
-        };
-        pg_op(27, &mut pop)?;
+        let pin = super::op_dispatch_ops::scan_pin_hold(rel, d, (*e).part_id as u32)?;
         struct PinGuard(*mut CSiftF2PartPin);
         impl Drop for PinGuard {
             fn drop(&mut self) {
@@ -267,7 +261,7 @@ unsafe fn scan_part(
                 unsafe { sift_scan_pg_misc_cb(1, &mut mop) };
             }
         }
-        let _pg = PinGuard(pop.pin);
+        let _pg = PinGuard(pin);
         let info = CScanPgInfo::load(s);
         let use_part_cx = !info.flag(FLG_HAS_PINWIN);
         let (_reset_guard, part_cx) = ensure_part_cx_guard(s, &info)?;
@@ -283,7 +277,7 @@ unsafe fn scan_part(
         let mut zop = CScanOp {
             rel,
             s,
-            pin: pop.pin,
+            pin,
             e,
             desc: d,
             px,
@@ -293,7 +287,7 @@ unsafe fn scan_part(
         };
         pg_op(24, &mut zop)?;
         if !zop.b0 {
-            scan_pinned(rel, s, f, schema, e, tv, ver, pop.pin, px, snap)?;
+            scan_pinned(rel, s, f, schema, e, tv, ver, pin, px, snap)?;
         }
         Ok(())
     }
@@ -400,15 +394,7 @@ pub(crate) unsafe fn scan_slab_impl(
         for &r in &live_rows[..nlive] {
             let verdict = { sift_f2_row_verdict(schema.cast(), s, views, decided, r) } as c_int;
             if has_sink {
-                let mut sop = CScanOp {
-                    s,
-                    k: verdict,
-                    p0: live.cast(),
-                    p1: maybe.cast(),
-                    n: r,
-                    ..Default::default()
-                };
-                pg_op(46, &mut sop)?;
+                super::op_dispatch_ops::scan_sink_verdict(s, verdict, live, maybe, r)?;
             } else if verdict != V_NO as i32 {
                 scan_emit_impl(s, schema, tids[r as usize], verdict, views, r)?;
             }
@@ -516,12 +502,7 @@ pub(crate) unsafe fn walk_units_impl(
                 continue;
             }
             let in_window = sift_f2_entry_meets_time(e.cast(), &win as *const CF2TimeWin);
-            let mut mop = CScanOp {
-                rel,
-                e,
-                ..Default::default()
-            };
-            pg_op(32, &mut mop)?;
+            super::op_dispatch_ops::scan_maint_note_part(rel, e)?;
             let slab_ok = !info.flag(FLG_SURVEY)
                 && sift_f2_l0_bounds_wanted(
                     tv.cast(),
@@ -564,16 +545,13 @@ pub(crate) unsafe fn walk_units_impl(
                     continue;
                 }
                 if want_px && !loaded {
-                    let mut pop = CScanOp {
+                    px = super::op_dispatch_ops::scan_pending_index_head(
                         rel,
-                        e,
-                        g: (*tv).pd_head,
+                        (*e).part_id,
+                        (*tv).pd_head,
                         snap,
-                        px: staged_px,
-                        ..Default::default()
-                    };
-                    pg_op(33, &mut pop)?;
-                    px = pop.p0.cast();
+                        staged_px,
+                    )?;
                     pxg.0 = px;
                     loaded = true;
                 }
@@ -647,14 +625,7 @@ unsafe extern "C" fn collect_unit_cb(
                 && ur.px.is_null()
                 && (*ur.d).dv_blk == INVALID_BLK
                 && !patched;
-            let mut psop = CScanOp {
-                s,
-                desc: ur.d,
-                b1: clean,
-                ..Default::default()
-            };
-            pg_op(22, &mut psop)?;
-            answered = psop.b0;
+            answered = super::op_dispatch_ops::scan_call_part_sink(s, ur.d, clean)?;
         }
         let info2 = CScanPgInfo::load(s);
         sift_scan_pg_set(s, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED)));

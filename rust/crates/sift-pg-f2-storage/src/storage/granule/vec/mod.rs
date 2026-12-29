@@ -48,35 +48,35 @@ fn load_word(bits: *const u8, nbytes: u32, at: u32) -> u64 {
 }
 fn bits_slice(bits: *const u8, nbytes: u32, from: c_int, n: c_int, words: *mut u64) {
     unsafe {
-        ptr::write_bytes(words, 0, SIFT_VEC_WORDS);
-        let mut w = 0;
-        while w * 64 < n {
-            let bit = (from + 64 * w) as u32;
+        let ws = sift_pg_base::guard::opt_slice_mut(words, SIFT_VEC_WORDS);
+        ws.fill(0);
+        for (w, slot) in ws.iter_mut().take((n as usize).div_ceil(64)).enumerate() {
+            let bit = (from as u32) + 64 * (w as u32);
             let sh = bit & 7;
             let lo = load_word(bits, nbytes, bit >> 3);
-            let v = if sh == 0 {
+            *slot = if sh == 0 {
                 lo
             } else {
                 (lo >> sh) | (load_word(bits, nbytes, (bit >> 3) + 8) << (64 - sh))
             };
-            *words.add(w as usize) = v;
-            w += 1;
         }
         if (n & 63) != 0 {
-            *words.add((n >> 6) as usize) &= (1u64 << (n & 63)) - 1;
+            ws[(n >> 6) as usize] &= (1u64 << (n & 63)) - 1;
         }
     }
 }
 fn validity_slice(c: &CChunk, from: c_int, n: c_int, words: *mut u64) {
     unsafe {
         let flags = (*c.ref_).flags;
+        let ws = sift_pg_base::guard::opt_slice_mut(words, SIFT_VEC_WORDS);
         if (flags & SIFT_CHUNK_ALL_NULL) != 0 {
-            ptr::write_bytes(words, 0, SIFT_VEC_WORDS);
+            ws.fill(0);
         } else if c.validity.is_null() {
-            ptr::write_bytes(words, 0, SIFT_VEC_WORDS);
-            ptr::write_bytes(words.cast::<u8>(), 0xFF, ((n >> 6) as usize) * 8);
+            let full = (n >> 6) as usize;
+            ws[..full].fill(u64::MAX);
+            ws[full..].fill(0);
             if (n & 63) != 0 {
-                *words.add((n >> 6) as usize) = (1u64 << (n & 63)) - 1;
+                ws[full] = (1u64 << (n & 63)) - 1;
             }
         } else {
             bits_slice(c.validity, ((c.nrows + 7) >> 3) as u32, from, n, words);

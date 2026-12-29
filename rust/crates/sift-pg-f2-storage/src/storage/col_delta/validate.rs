@@ -89,14 +89,17 @@ impl RemapPages {
         self.dirty = false;
     }
     fn flush(&mut self) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
         if self.file < 0 {
-            let st = unsafe { sift_cd_pg_tmp_open(&mut self.file, &mut eb) };
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            unsafe { sift_pg_base::host_result!(sift_cd_pg_tmp_open(&mut self.file)) }?;
         }
         self.writes += 1;
-        let st = unsafe { sift_cd_pg_tmp_write(self.file, self.page.cast(), self.offset, &mut eb) };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        unsafe {
+            sift_pg_base::host_result!(sift_cd_pg_tmp_write(
+                self.file,
+                self.page.cast(),
+                self.offset
+            ))
+        }?;
         Ok(())
     }
     fn at(&mut self, mut pos: u64, write: bool) -> Result<*mut u8, SiftError> {
