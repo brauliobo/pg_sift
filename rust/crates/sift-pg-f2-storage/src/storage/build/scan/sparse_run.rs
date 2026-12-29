@@ -260,7 +260,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                 loaded,
             );
             if !chunks.is_empty() {
-                super::op_dispatch_ops::scan_lazy_granule_load(d.rel, d.lg, &chunks)?;
+                super::filters::load_framed(d.s, d.rel, d.lg, &chunks, rows_ptr, nrows)?;
             }
             let info = CScanPgInfo::load(d.s);
             let mut any_decoded = false;

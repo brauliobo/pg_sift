@@ -92,9 +92,25 @@ pub(super) fn put(a: &CScanOp) -> Result<(), SiftError> {
     call_host(|err| unsafe { sift_scan_put(a.s, a.schema, a.u0, a.b0, a.p0, a.k, err) })
 }
 
-pub(super) fn load(a: &CScanOp) -> Result<(), SiftError> {
+pub(super) fn load_framed(
+    scan: *mut HostF2Scan,
+    rel: *mut HostRel,
+    lg: *mut CSiftLazyGranule,
+    chunks: &[i32],
+    rows: *const u16,
+    nrows: i32,
+) -> Result<(), SiftError> {
     call_host(|err| unsafe {
-        sift_scan_load(a.s, a.rel, a.lg, a.p0.cast(), a.n, a.p1.cast(), a.k, err)
+        sift_scan_load(
+            scan,
+            rel,
+            lg,
+            chunks.as_ptr(),
+            chunks.len() as i32,
+            rows,
+            nrows,
+            err,
+        )
     })
 }
 

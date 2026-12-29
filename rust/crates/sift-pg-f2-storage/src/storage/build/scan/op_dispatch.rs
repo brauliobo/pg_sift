@@ -443,7 +443,6 @@ pub(crate) fn dispatch_scan_pg_op(op: c_int, a: &mut CScanOp) -> Result<(), Sift
     match op {
         1 => super::filters::put(a),
         3 => super::filters::compile(a),
-        9 if a.b0 => super::filters::load(a),
         16 => super::filters::take(a),
         36 => super::filters::count(a),
         38 => super::filters::finish(a),
