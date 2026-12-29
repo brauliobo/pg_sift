@@ -3,8 +3,7 @@ use crate::f2::manifest::col_delta_diff::{
     sift_f2_pred_move, sift_rs_diff_finish_shred,
 };
 use crate::f2::manifest::fsm::rt_release::release_inner;
-use crate::f2::manifest::mf::io::CSiftStructRead;
-use crate::f2::manifest::mf::rt_read::{struct_read_end_inner, struct_read_push_inner};
+use crate::f2::manifest::mf::rt_read::StructReadGuard;
 use crate::f2::storage::abi::base::{CExtent, CRelFileLocator};
 use crate::f2::storage::abi::consts::{INDEX_MAX_KEYS, SIFT_PRED_BOTH};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
@@ -309,16 +308,8 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
     meta_out: *mut u8,
 ) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
-        let mut read = unsafe { core::mem::zeroed::<CSiftStructRead>() };
-        struct_read_push_inner(rel, &mut read, true)?;
-        struct EndG(*mut CSiftStructRead);
-        impl Drop for EndG {
-            fn drop(&mut self) {
-                let _ = struct_read_end_inner(unsafe { &mut *self.0 });
-            }
-        }
-        let _eg = EndG(&mut read);
-        let (pg, _) = { buf_page_and_blk(read.meta) };
+        let read = StructReadGuard::lock(rel)?;
+        let (pg, _) = { buf_page_and_blk(read.as_ref().meta) };
         let meta_ptr = unsafe { pg.add(24) };
         let m = unsafe { &*meta_ptr.cast::<sift_f2_manifest::wire::SiftColMetaPageData>() };
         let base_end = size_of::<sift_f2_manifest::wire::SiftColMetaPageData>()

@@ -42,20 +42,10 @@ unsafe fn load_snap(
             &eb,
         )?;
         let caller = sift_f2s3_chk_mcxt_switch(scratch);
-        let mut sread = [0u8; 256];
-        let mut struct_active = false;
         let res = (|| -> Result<bool, SiftError> {
+            let struct_guard = crate::f2::manifest::mf::rt_read::StructReadGuard::begin(rel)?;
             let mut mr: CSiftManifestRead = FromZeros::new_zeroed();
-            sift_f2s3_cache_read_dir_try(
-                rel,
-                &mut at,
-                &mut mr,
-                &mut scopes,
-                &mut nscopes,
-                true,
-                sread.as_mut_ptr().cast(),
-            )?;
-            struct_active = true;
+            sift_f2s3_cache_read_dir_try(rel, &mut at, &mut mr, &mut scopes, &mut nscopes)?;
             let sn = usize::try_from((*src).npartitions).unwrap_or(0);
             let nn = usize::try_from(mr.n).unwrap_or(0);
             let ns = usize::try_from(nscopes).unwrap_or(0);
@@ -146,8 +136,7 @@ unsafe fn load_snap(
                 pl.nparts = np;
                 leaf::f2r_count_partlists_read();
             }
-            sift_f2s3_cache_struct_end(sread.as_mut_ptr().cast());
-            struct_active = false;
+            drop(struct_guard);
             let sr = &mut *s;
             let scope_maps = if sr.scope_maps.is_null() || ns == 0 {
                 ptr::null_mut()
@@ -391,9 +380,6 @@ unsafe fn load_snap(
             sr.total_bytes = at.total_bytes;
             Ok(admitted)
         })();
-        if struct_active {
-            sift_f2s3_cache_struct_end(sread.as_mut_ptr().cast());
-        }
         sift_f2s3_chk_mcxt_switch(caller);
         pg_mcxt_delete(scratch);
         let admitted = res?;

@@ -51,17 +51,8 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
     mr: *mut CSiftManifestRead,
     scopes: *mut *mut CSiftManifestScopeRef,
     nscopes: *mut c_int,
-    keep_struct: bool,
-    sread: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if keep_struct {
-            crate::f2::manifest::mf::rt_read::struct_read_push_inner(
-                rel,
-                &mut *sread.cast(),
-                false,
-            )?;
-        }
         leaf::f2r_read_leaf_dir();
         let mut page = sift_f2_manifest::wire::SiftColMetaPageData::default();
         let mut sc_ptr = ptr::null_mut();
@@ -92,9 +83,6 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
         }
         Ok(())
     }
-}
-pub(super) unsafe fn sift_f2s3_cache_struct_end(sread: *mut c_void) {
-    unsafe { crate::f2::manifest::mf::rt_read::struct_read_end_inner(&*sread.cast()) };
 }
 pub(super) unsafe fn sift_f2s3_cache_meta_shm_try(
     rel: *mut HostRel,

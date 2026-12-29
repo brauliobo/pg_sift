@@ -1,7 +1,4 @@
-use crate::f2::manifest::mf::io::CSiftStructRead;
-use crate::f2::manifest::mf::rt_read::{
-    find_key_ver_inner, mf_read_meta_inner, struct_read_end_inner, struct_read_push_inner,
-};
+use crate::f2::manifest::mf::rt_read::{StructReadGuard, find_key_ver_inner, mf_read_meta_inner};
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartitionEntry};
 use crate::f2::storage::common::pg_mcxt_reset;
@@ -134,14 +131,6 @@ pub(super) unsafe fn loc_slab_check_rs(
             *in_range_out = tmax != 0 && tid >= tmin && tid <= tmax;
             Ok(())
         })
-    }
-}
-struct LocStructGuard(CSiftStructRead, bool);
-impl Drop for LocStructGuard {
-    fn drop(&mut self) {
-        if self.1 {
-            struct_read_end_inner(&self.0);
-        }
     }
 }
 struct LocPinGuard(*mut CSiftF2PartPin);
@@ -341,9 +330,7 @@ pub(super) unsafe fn loc_point_rs(
                 guarded,
                 done: false,
             };
-            let mut rd: CSiftStructRead = zeroed();
-            struct_read_push_inner(rel, &mut rd, false)?;
-            let sr = LocStructGuard(rd, true);
+            let sr = StructReadGuard::begin(rel)?;
             let plan_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 f2e_loc_plan(rel, pins.cast(), false, output, eb)
             })?;
@@ -543,7 +530,7 @@ pub(super) unsafe fn loc_point_rs(
                         f2e_loc_finish(
                             rel,
                             v.cast_mut().cast(),
-                            (&raw const sr.0).cast_mut().cast(),
+                            ptr::from_ref(sr.as_ref()).cast_mut().cast(),
                             loc.cast(),
                             remap.cast_mut(),
                             check.cast_mut(),
@@ -560,7 +547,8 @@ pub(super) unsafe fn loc_point_rs(
                     cv = (*v).manifest_version;
                     let mut ok = if published {
                         found
-                            && crate::f2::manifest::mf::rt_read::recheck_version_inner(&sr.0)? == cv
+                            && crate::f2::manifest::mf::rt_read::recheck_version_inner(sr.as_ref())?
+                                == cv
                     } else if found && remap.is_null() {
                         check.is_null()
                             || crate::f2::manifest::mf::rt_read::entry_current_inner(
@@ -581,7 +569,7 @@ pub(super) unsafe fn loc_point_rs(
                             && now.manifest_gen == (*loc).entry.manifest_gen;
                     }
                     if !ok && published && !found {
-                        let m = mf_read_meta_inner(&sr.0, None)?;
+                        let m = mf_read_meta_inner(sr.as_ref(), None)?;
                         ok = m.manifest_version == cv;
                     }
                     if (att != 0 && (range.is_null() || !found)) || ok {

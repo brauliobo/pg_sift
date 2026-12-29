@@ -126,7 +126,7 @@ use self::prims::{
     sift_f2s3_cache_init_cx_try, sift_f2s3_cache_meta_shm_try, sift_f2s3_cache_preagg_free,
     sift_f2s3_cache_preagg_get, sift_f2s3_cache_preagg_put_try, sift_f2s3_cache_preagg_set_cov,
     sift_f2s3_cache_read_dir_try, sift_f2s3_cache_scope_map_key, sift_f2s3_cache_scope_map_read,
-    sift_f2s3_cache_scope_map_sizeof, sift_f2s3_cache_scope_map_write, sift_f2s3_cache_struct_end,
+    sift_f2s3_cache_scope_map_sizeof, sift_f2s3_cache_scope_map_write,
 };
 #[inline]
 pub(crate) unsafe fn ensure_lifecycle(s: *mut CSiftPlanSnapshot) -> u64 {
@@ -488,8 +488,6 @@ pub unsafe fn sift_plan_cache_directory(rel: *mut HostRel) -> CSiftManifestRead 
                     &mut meta,
                     out,
                     ptr::null_mut(),
-                    ptr::null_mut(),
-                    false,
                     ptr::null_mut(),
                 )?;
                 Ok(())

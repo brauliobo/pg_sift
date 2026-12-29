@@ -1,11 +1,9 @@
 use crate::abi::consts::SIFT_CDLA_INDEXED_DIR;
 use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
 use crate::f2::manifest::common::CSiftPartTailView;
-use crate::f2::manifest::mf::io::{CSiftSourceCursor, CSiftSourcePage, CSiftStructRead, free_opt};
+use crate::f2::manifest::mf::io::{CSiftSourceCursor, CSiftSourcePage, free_opt};
 use crate::f2::manifest::mf::rt_parts::{sift_source_begin, sift_source_close, source_next_inner};
-use crate::f2::manifest::mf::rt_read::{
-    open_walk_from_read, struct_read_end_inner, struct_read_push_inner, walk_entries_inner,
-};
+use crate::f2::manifest::mf::rt_read::{StructReadGuard, open_walk_from_read, walk_entries_inner};
 use crate::f2::manifest::mf::rt_tail::part_tail_read_captured_inner;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::consts::{SIFT_PAR_VIEW_MAGIC, SIFT_PARTENTRY_HAS_COL_DELTA};
@@ -142,12 +140,6 @@ impl Drop for ParMcxtGuard {
         }
     }
 }
-struct ParStructGuard(CSiftStructRead);
-impl Drop for ParStructGuard {
-    fn drop(&mut self) {
-        struct_read_end_inner(&self.0);
-    }
-}
 struct WalkInlDrop(*mut SiftPartitionEntry);
 impl Drop for WalkInlDrop {
     fn drop(&mut self) {
@@ -229,10 +221,8 @@ where
             };
             par_emit_rs(&mut stream, &page)
         })?;
-        let mut rd: CSiftStructRead = FromZeros::new_zeroed();
-        struct_read_push_inner(rel, &mut rd, false)?;
-        let sr = ParStructGuard(rd);
-        let walk = open_walk_from_read(rel, &sr.0)?;
+        let sr = StructReadGuard::begin(rel)?;
+        let walk = open_walk_from_read(rel, sr.as_ref())?;
         let _wi = WalkInlDrop(walk.inl);
         let ver = walk.version;
         walk_entries_inner(&walk, |e| {

@@ -229,11 +229,11 @@ pub(crate) unsafe fn sift_derived_schedule(
             } else {
                 (*build).budget
             };
-            let mut read_buf = [0u8; 24]; // sizeof(SiftStructRead) == 24
+            let mut read_buf = [0u64; 3]; // sizeof(SiftStructRead) == 24, 8-byte aligned
             sift_pdl_pg_struct_read_begin((*base).rel.cast(), read_buf.as_mut_ptr().cast())?;
             let mut scheduled = false;
             let body_res = (|| -> Result<(), SiftError> {
-                let mut walk_buf = [0u8; 48]; // sizeof(SiftManifestWalk) == 48
+                let mut walk_buf = [0u64; 6]; // sizeof(SiftManifestWalk) == 48, 8-byte aligned
                 sift_pdl_pg_manifest_walk_open(
                     read_buf.as_mut_ptr().cast(),
                     walk_buf.as_mut_ptr().cast(),
@@ -260,7 +260,7 @@ pub(crate) unsafe fn sift_derived_schedule(
                     pw as i32
                 };
                 let walk_rel = *(walk_buf.as_ptr().cast::<*mut c_void>());
-                let walk_ver = *(walk_buf.as_ptr().add(32).cast::<u64>());
+                let walk_ver = *(walk_buf.as_ptr().cast::<u8>().add(32).cast::<u64>());
                 let meta_ok = sift_pdl_pg_buffer_is_valid(walk_rel)?;
                 let mut rp = SiftScheduleRunPlanC::default();
                 sift_derived_schedule_plan_run(SiftDerivedSchedulePlanRunArgs {
