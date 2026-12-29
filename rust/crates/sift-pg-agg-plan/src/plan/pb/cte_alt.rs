@@ -23,6 +23,29 @@ use crate::plan::consts::{
     CMD_SELECT, QTW_EXAMINE_RTES_BEFORE, RTE_RELATION_WORD as RTE_RELATION,
     RTE_SUBQUERY_WORD as RTE_SUBQUERY,
 };
+fn stmt_has_dominated_sift_agg(stmt: *const PgNode) -> Result<bool, SiftError> {
+    if stmt.is_null() {
+        return Ok(false);
+    }
+    let mut found = false;
+    crate::plan::cte::tree::stmt_walk(stmt.cast_mut(), &mut |p, _| {
+        if node_tag(p) == super::PB_TAG_CUSTOM_SCAN {
+            if super::misc_plan::plan_arm_rs(p) == 3 {
+                found = true;
+                return Ok(crate::plan::cte::tree::PlanWalkAct::Stop);
+            }
+            if super::misc_plan::has_agg_spec_rs(p) {
+                let da = backend::sift_range::derived_sources(p)?;
+                if da.preagg != 0 || da.list_preagg != 0 || da.summary != 0 {
+                    found = true;
+                    return Ok(crate::plan::cte::tree::PlanWalkAct::Stop);
+                }
+            }
+        }
+        Ok(crate::plan::cte::tree::PlanWalkAct::Continue)
+    })?;
+    Ok(found)
+}
 fn plan_adaptive_alt(
     pp: PlannerParams,
     w: *mut PgNode,
@@ -334,14 +357,20 @@ pub(super) fn plan_dim_alt_rs(
             tsafe.walk = w;
             tsafe.flags = 0;
             tsafe.execute()?;
-            let mut comp = sift_pg_base::req!(backend::cte_gsets::cte_dependencies::CompetingIndex; root: trial.stmt.cast(), relation: orig_parse.cast_mut().cast());
-            comp.execute()?;
             if alternative_order_ok(w.cast(), ptr::null(), &trial)?
                 && tsafe.safe != 0
                 && trial.has_agg
-                && comp.found == 0
             {
-                return Ok(trial.stmt.cast());
+                let mut skip_plain =
+                    trial.has_scope || stmt_has_dominated_sift_agg(trial.stmt.cast())?;
+                if !skip_plain {
+                    let mut comp = sift_pg_base::req!(backend::cte_gsets::cte_dependencies::CompetingIndex; root: trial.stmt.cast(), relation: orig_parse.cast_mut().cast());
+                    comp.execute()?;
+                    skip_plain = comp.found == 0;
+                }
+                if skip_plain {
+                    return Ok(trial.stmt.cast());
+                }
             }
             let (p_stmt, p_cx) = plan_in_cx(
                 PlannerParams {

@@ -156,30 +156,20 @@ pub(crate) unsafe fn sift_rs_f2b_commit_scopes_cas(
         sift_f2b_hook_commit_scopes_cas_run(rel, refs, expect, nrefs, applied_out)
     }
 }
-fn readiness_memo_eval(
+fn readiness_memo_eval_with_env(
     base: *mut sift_abi::HostRel,
     summary: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
+    is_ser: bool,
+    is_mvcc: bool,
+    has_memo: bool,
+    epoch: u64,
+    base_oid: u32,
+    sum_oid: u32,
+    inval: u64,
+    cid: u32,
+    snap_cid: u32,
 ) -> Result<i32, sift_host::SiftError> {
-    let (mut is_ser, mut is_mvcc, mut has_memo) = (false, false, false);
-    let (mut epoch, mut inval) = (0u64, 0u64);
-    let (mut base_oid, mut sum_oid, mut cid, mut snap_cid) = (0u32, 0u32, 0u32, 0u32);
-    unsafe {
-        sift_f2b_hook_readiness_env(
-            base,
-            summary.cast(),
-            snap.cast(),
-            &mut is_ser,
-            &mut is_mvcc,
-            &mut has_memo,
-            &mut epoch,
-            &mut base_oid,
-            &mut sum_oid,
-            &mut inval,
-            &mut cid,
-            &mut snap_cid,
-        );
-    }
     let key = ReadinessKey {
         base_oid,
         summary_oid: sum_oid,
@@ -230,6 +220,35 @@ fn readiness_memo_eval(
     }
     Ok(status)
 }
+fn readiness_memo_eval(
+    base: *mut sift_abi::HostRel,
+    summary: *mut sift_abi::HostRel,
+    snap: *mut sift_abi::HostSnap,
+) -> Result<i32, sift_host::SiftError> {
+    let (mut is_ser, mut is_mvcc, mut has_memo) = (false, false, false);
+    let (mut epoch, mut inval) = (0u64, 0u64);
+    let (mut base_oid, mut sum_oid, mut cid, mut snap_cid) = (0u32, 0u32, 0u32, 0u32);
+    unsafe {
+        sift_f2b_hook_readiness_env(
+            base,
+            summary.cast(),
+            snap.cast(),
+            &mut is_ser,
+            &mut is_mvcc,
+            &mut has_memo,
+            &mut epoch,
+            &mut base_oid,
+            &mut sum_oid,
+            &mut inval,
+            &mut cid,
+            &mut snap_cid,
+        );
+    }
+    readiness_memo_eval_with_env(
+        base, summary, snap, is_ser, is_mvcc, has_memo, epoch, base_oid, sum_oid, inval, cid,
+        snap_cid,
+    )
+}
 pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -259,7 +278,20 @@ pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
     } else if snap.is_null() || !is_mvcc {
         SIFT_SCOPE_SNAPSHOT
     } else {
-        readiness_memo_eval(rel, ptr::null_mut(), snap)?
+        readiness_memo_eval_with_env(
+            rel,
+            ptr::null_mut(),
+            snap,
+            is_ser,
+            is_mvcc,
+            has_memo,
+            epoch,
+            bo,
+            so,
+            inval,
+            cid,
+            scid,
+        )?
     };
     *status_out = status;
     Ok(())
